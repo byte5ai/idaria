@@ -14,7 +14,7 @@ import type { ConversationMessageHub } from './hub.js';
  * The service for one calling plugin. There is no "is the engine" check
  * here: every operation is bound to a process, and a process is the caller's
  * only if the caller opened an execution scope for it, which only the plugin
- * that delivers the agent's archetype can (#2090).
+ * that delivers the agent's blueprint can (#2090).
  */
 export function createProcessConversationMessagesService(deps: {
   readonly hub: ConversationMessageHub;

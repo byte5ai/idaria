@@ -20,7 +20,7 @@ import {
   resetConductorOnlyLogFold,
 } from '../packages/harness-orchestrator/src/conductorOnlyGate.js';
 import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { removedConductorOnlyTools, updateConfirmationReasons } from '../src/plugins/archetypeUpdateConfirmation.js';
+import { removedConductorOnlyTools, updateConfirmationReasons } from '../src/plugins/blueprintUpdateConfirmation.js';
 import { assertConductorOnlyDeclarations } from '../src/plugins/toolPluginRuntime.js';
 
 // #2663 — this file's handle on the source instance of the scope (one per module instance).

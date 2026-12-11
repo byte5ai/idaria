@@ -18,7 +18,7 @@ import type {
   DirectoryResolveKey,
   OAuthProviderDescriptor,
   Plugin,
-  PluginArchetype,
+  PluginBlueprint,
   PluginJobSchedule,
   PluginJobSpec,
   PluginKind,
@@ -43,7 +43,7 @@ import { parseTurnUploadsDeclaration } from '../turnUploads/declaration.js';
 import { isDeclarableMemoryTree } from '../platform/memoryTrees.js';
 import { parseSqlPermission } from '../platform/pluginSqlGrants.js';
 import { readPersonDataSummary } from '../platform/pluginPersonData.js';
-import { readArchetypeManifest, type ArchetypeManifestDescriptor } from './archetypeManifest.js';
+import { readBlueprintManifest, renamedBlueprintBlockOf, type BlueprintManifestDescriptor } from './blueprintManifest.js';
 import { readMcpDependencies, readSetupCatalogId } from './mcpDependencies.js';
 import { readAgentTemplates, type AgentTemplate } from './agentTemplateManifest.js';
 import {
@@ -576,7 +576,7 @@ function warnDeprecatedUninstallPolicy(id: string, doc: Record<string, unknown>)
 }
 
 /** The descriptor in the JSON-safe shape of the admin API (mutable copies). */
-function toPluginArchetype(descriptor: ArchetypeManifestDescriptor): PluginArchetype {
+function toPluginBlueprint(descriptor: BlueprintManifestDescriptor): PluginBlueprint {
   return {
     id: descriptor.id,
     omits: [...descriptor.omits],
@@ -813,23 +813,25 @@ export function adaptManifestV1(
     return null;
   }
   const kind: PluginKind = typeof rawKind === 'string' ? (rawKind as PluginKind) : 'agent';
-  // The descriptor of the archetype the plugin delivers. Read strictly: the
+  // The descriptor of the blueprint the plugin delivers. Read strictly: the
   // kernel enforces it, so a block it cannot read in full rejects the manifest.
-  let archetype: ArchetypeManifestDescriptor | undefined;
-  if (kind === 'archetype') {
-    const read = readArchetypeManifest(doc['archetype']);
+  let blueprint: BlueprintManifestDescriptor | undefined;
+  if (kind === 'blueprint') {
+    // ADR 0457 — the former name of the block is named in the rejection.
+    const formerBlock = doc['blueprint'] === undefined ? renamedBlueprintBlockOf(doc) : undefined;
+    const read = formerBlock ? { error: formerBlock.message } : readBlueprintManifest(doc['blueprint']);
     if ('error' in read) {
       console.warn(`[catalog] manifest rejected: plugin '${id}': ${read.error}.`);
       return null;
     }
-    archetype = read.descriptor;
-  } else if (doc['archetype'] !== undefined && doc['archetype'] !== null) {
+    blueprint = read.descriptor;
+  } else if (doc['blueprint'] !== undefined && doc['blueprint'] !== null) {
     console.warn(
-      `[manifest:${id}] an \`archetype:\` block is only read for identity.kind 'archetype' (this plugin is '${kind}') — ignored.`,
+      `[manifest:${id}] a \`blueprint:\` block is only read for identity.kind 'blueprint' (this plugin is '${kind}') — ignored.`,
     );
   }
   // Spec 2042 §5.10 — inactive presets the operator turns into agents. Read
-  // strictly for the same reason as the archetype block above.
+  // strictly for the same reason as the blueprint block above.
   const templatesRead = readAgentTemplates(doc['agent_templates'], kind);
   if ('error' in templatesRead) {
     console.warn(`[catalog] manifest rejected: plugin '${id}': ${templatesRead.error}.`);
@@ -996,7 +998,7 @@ export function adaptManifestV1(
   if (setupGuide) result = { ...result, setup_guide: setupGuide };
   if (setupProfile) result = { ...result, setup_profile: setupProfile };
   if (channel) result = { ...result, channel };
-  if (archetype) result = { ...result, archetype: toPluginArchetype(archetype) };
+  if (blueprint) result = { ...result, blueprint: toPluginBlueprint(blueprint) };
   if (agentTemplates.length > 0) result = { ...result, agent_templates: [...agentTemplates] };
   if (mcpDependencies.length > 0) {
     result = {

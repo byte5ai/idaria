@@ -1,6 +1,6 @@
 // System notices owed outside a turn (spec 2042 §5.10, INV-7, criterion 37).
 //
-// When an agent goes out of service — disabled, deleted, or its archetype
+// When an agent goes out of service — disabled, deleted, or its blueprint
 // plugin removed — each affected home conversation gets ONE registered
 // `system` notice. This is the #2045 seam the end-of-service procedure calls
 // (`agentEndOfService.ts`), made real:

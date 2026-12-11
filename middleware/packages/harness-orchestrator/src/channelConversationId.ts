@@ -4,9 +4,9 @@
 // for a conversation. The turn carried only the session scope, into which
 // every adapter folds things of its own (`<channelId>::<id>`, `teams-<id>`,
 // and for a bot with its own identity `teams-<botKey>-<id>`), and the kernel
-// took it apart again. It did not know the bot-key form, so a facilitator's
+// took it apart again. It did not know the bot-key form, so a moderator's
 // tools were told the conversation was `28:<appId>-19:meeting_…@thread.v2`:
-// readiness asked Graph about that string, got a 400, and no facilitation
+// readiness asked Graph about that string, got a 400, and no moderation
 // could start in Teams.
 //
 // The channel now STATES the id (`TurnOrigin.channelConversationId`), and the

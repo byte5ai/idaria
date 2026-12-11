@@ -1,7 +1,7 @@
-// #2089 (spec 2043 §5.3) — link requests: a person addresses a facilitator
+// #2089 (spec 2043 §5.3) — link requests: a person addresses a moderator
 // INSIDE a group conversation in which none of its processes reads (the chat
 // of a scheduled meeting), while the agent runs processes there that may
-// link one. The turn asks the archetype plugin first, as a typed request.
+// link one. The turn asks the blueprint plugin first, as a typed request.
 //
 // The kernel records the request (the conversation, the author as the turn
 // states it, the processes it was offered to) and hands the plugin the text,

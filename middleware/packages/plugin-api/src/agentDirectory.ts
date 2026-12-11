@@ -38,7 +38,7 @@ export interface AgentDirectoryAgent {
   readonly display_name: string;
   readonly short_description: string | null;
   readonly avatar_url: string | null;
-  readonly archetype: string | null;
+  readonly blueprint: string | null;
 }
 
 /** What an unaddressed message reaches: the default agent, or why none. */

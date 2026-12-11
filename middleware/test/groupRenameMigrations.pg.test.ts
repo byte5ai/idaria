@@ -151,7 +151,7 @@ describe('ADR 0463 — Conductor migration 0023 against role-shaped data (pg)', 
     );
     await db.query(
       `INSERT INTO conductor_ephemeral_attachments (agent_slug, channel_type, channel_key, role_key, expires_at)
-       VALUES ('facilitator', 'teams', 'conv-1', 'approvers', now() + interval '1 day')`,
+       VALUES ('moderator', 'teams', 'conv-1', 'approvers', now() + interval '1 day')`,
     );
     return { workflowId, runId };
   }

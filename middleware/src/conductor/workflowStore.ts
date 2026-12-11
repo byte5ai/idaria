@@ -170,7 +170,7 @@ export class ConductorWorkflowStore {
     return r.rows.map((row) => ({ workflow: toWorkflow(row), graph: row.graph }));
   }
 
-  /** #330 round 4 — the operator lens over live facilitations: every not-yet-
+  /** #330 round 4 — the operator lens over live moderations: every not-yet-
    *  reaped ephemeral workflow. Deliberately a separate method: the library
    *  list() above stays user-authored-only by contract. */
   async listEphemeralActive(): Promise<ConductorWorkflow[]> {

@@ -89,7 +89,7 @@ export interface ContestedRelation {
 }
 
 export interface AttributionWarning {
-  readonly code: 'kernel_relation_named' | 'archetype_name_shared' | 'ledger_unreadable';
+  readonly code: 'kernel_relation_named' | 'blueprint_name_shared' | 'ledger_unreadable';
   readonly name: string;
 }
 
@@ -260,9 +260,9 @@ export function attributeRelations(input: AttributionInput): Attribution {
   return { relations, named_outside_prefix: outside, unattributed, contested, warnings };
 }
 
-/** Other known ids that fold to the same archetype names (`@a/b` and `a-b`).
+/** Other known ids that fold to the same blueprint names (`@a/b` and `a-b`).
  *  Their schema and roles are then not this plugin's alone. */
-export function idsSharingArchetypeNames(pluginId: string, knownIds: readonly string[]): string[] {
+export function idsSharingBlueprintNames(pluginId: string, knownIds: readonly string[]): string[] {
   const folded = sanitizedPluginPrefix(pluginId);
   return [...new Set(knownIds)].filter((id) => id !== pluginId && sanitizedPluginPrefix(id) === folded).sort();
 }

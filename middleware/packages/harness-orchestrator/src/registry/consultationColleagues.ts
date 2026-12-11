@@ -7,24 +7,24 @@
 
 import type { AgentRow, ConfigSnapshot, ConsultationPairRow } from './configStore.js';
 
-const FACILITATOR = 'facilitator';
+const MODERATOR = 'moderator';
 
 function displayName(agent: AgentRow): string {
   return agent.identityName?.trim() || agent.name;
 }
 
-/** The names of the agents `agentId` may consult: active pair, live, not a facilitator. */
+/** The names of the agents `agentId` may consult: active pair, live, not a moderator. */
 export function consultableColleaguesOf(agentId: string, snap: ConfigSnapshot | undefined): string[] {
   const pairs: readonly ConsultationPairRow[] = snap?.consultationPairs ?? [];
   if (pairs.length === 0) return [];
   const byId = new Map((snap?.agents ?? []).map((a) => [a.id, a]));
   const self = byId.get(agentId);
-  if (!self || self.archetype === FACILITATOR) return [];
+  if (!self || self.blueprint === MODERATOR) return [];
   const names = new Set<string>();
   for (const pair of pairs) {
     if (pair.fromAgentId !== agentId) continue;
     const colleague = byId.get(pair.toAgentId);
-    if (!colleague || colleague.archetype === FACILITATOR || colleague.status !== 'enabled') continue;
+    if (!colleague || colleague.blueprint === MODERATOR || colleague.status !== 'enabled') continue;
     names.add(displayName(colleague));
   }
   return [...names].sort((a, b) => a.localeCompare(b));

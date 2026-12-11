@@ -1,14 +1,14 @@
 /**
- * #2043 rollout — a roster is read AS the facilitator.
+ * #2043 rollout — a roster is read AS the moderator.
  *
- * The first live facilitation opened with an empty participant list: the
+ * The first live moderation opened with an empty participant list: the
  * roster contract carried no agent and no channel key, so the Teams adapter
  * read the roster through the instance's default bot, which is not in the
- * facilitator's chat.
+ * moderator's chat.
  *
  * These tests go through the service object exactly as a plugin gets it
  * (`serviceRegistry.get('conversationRosters', { pluginId })`) and call it
- * the way the facilitator plugin 1.0.3 does: three positional arguments.
+ * the way the moderator plugin 1.0.3 does: three positional arguments.
  */
 
 import { strict as assert } from 'node:assert';
@@ -44,7 +44,7 @@ function setup(opts: { engine?: string | null } = {}) {
     getRoster: (...args: unknown[]) => {
       asked.push(args);
       const key = (args[1] as { asChannelKey?: string } | undefined)?.asChannelKey;
-      // The default bot is not in this chat; the facilitator's bot is.
+      // The default bot is not in this chat; the moderator's bot is.
       return Promise.resolve(key === MONA_KEY ? rosterAs('mona') : undefined);
     },
   } as never);
@@ -65,7 +65,7 @@ function setup(opts: { engine?: string | null } = {}) {
 }
 
 describe("'conversationRosters' as a plugin calls it", () => {
-  it('the engine, three positional arguments: the roster is read as the facilitator, not as the default bot', async () => {
+  it('the engine, three positional arguments: the roster is read as the moderator, not as the default bot', async () => {
     const h = setup();
     const roster = await h.as(ENGINE).getRoster('teams', CHAT, { agentSlug: 'mona' });
     assert.deepEqual(roster, rosterAs('mona'));
@@ -87,7 +87,7 @@ describe("'conversationRosters' as a plugin calls it", () => {
     assert.match(h.logs.join('\n'), /agent 'hr' has no identity of its own on 'teams'/);
   });
 
-  it('only the facilitation engine may read a roster as an agent', async () => {
+  it('only the moderation engine may read a roster as an agent', async () => {
     const h = setup();
     assert.equal(await h.as('@acme/snoop').getRoster('teams', CHAT, { agentSlug: 'mona' }), undefined);
     assert.deepEqual(h.asked, []);

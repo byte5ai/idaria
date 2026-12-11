@@ -26,7 +26,7 @@ interface Binding {
   channelKey: string;
 }
 
-const AGENT = { id: 'a-1', slug: 'dritter', name: 'Dritter', archetype: 'standard', status: 'enabled' };
+const AGENT = { id: 'a-1', slug: 'dritter', name: 'Dritter', blueprint: 'standard', status: 'enabled' };
 
 class FakeStore {
   /** #2315 — per-resource config revisions. */

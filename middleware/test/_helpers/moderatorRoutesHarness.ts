@@ -1,8 +1,8 @@
 /**
- * Route harness for the facilitator suites: the operator agents, channels
+ * Route harness for the moderator suites: the operator agents, channels
  * and builder routers over fakes that record every mutating call.
  *
- * Originally part of: #2060 — write-time refusals for facilitator-kind agents (spec 2043 §2.3).
+ * Originally part of: #2060 — write-time refusals for moderator-kind agents (spec 2043 §2.3).
  *
  * Every omission an operator could try to configure is refused by the route
  * that would write it, with a stable `error`/`omission` pair and a message
@@ -40,14 +40,14 @@ interface FakeAgent {
   description: string | null;
   privacyProfile: 'default';
   status: 'enabled';
-  archetype: 'standard' | 'facilitator';
+  blueprint: 'standard' | 'moderator';
   /** #2055 — the harness agents serve everyone, like agents that predate 0083. */
   availableToEveryone: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
 
-function agent(slug: string, archetype: FakeAgent['archetype']): FakeAgent {
+function agent(slug: string, blueprint: FakeAgent['blueprint']): FakeAgent {
   return {
     id: `id-${slug}`,
     slug,
@@ -55,7 +55,7 @@ function agent(slug: string, archetype: FakeAgent['archetype']): FakeAgent {
     description: null,
     privacyProfile: 'default',
     status: 'enabled',
-    archetype,
+    blueprint,
     availableToEveryone: true,
     createdAt: new Date(0),
     updatedAt: new Date(0),
@@ -77,10 +77,10 @@ export interface RoutesHarness {
   identitySaves: number;
   /** S3c — the grants the store holds (`listAgentPlugins`); default none. */
   grants: { agentId: string; pluginId: string; enabled: boolean; config: Record<string, unknown> }[];
-  /** Plugin ids the catalog describes as archetype plugins, with the
-   *  archetype each delivers. Default: the engine and the second engine
-   *  deliver `facilitator`. */
-  archetypePlugins: Record<string, string>;
+  /** Plugin ids the catalog describes as blueprint plugins, with the
+   *  blueprint each delivers. Default: the engine and the second engine
+   *  deliver `moderator`. */
+  blueprintPlugins: Record<string, string>;
   /** #2060 — what `graph.getSkill(id)` answers; default: a moderation
    *  method for {@link SKILL_ID}. */
   skills: Record<string, { id: string; name: string; description: string | null; body: string; frontmatter: Record<string, unknown> }>;
@@ -89,7 +89,7 @@ export interface RoutesHarness {
 }
 
 /** Register the harness hooks inside a `describe`. State resets per test:
- *  a facilitator `mara`, a standard agent `hr`, the engine and one business
+ *  a moderator `mara`, a standard agent `hr`, the engine and one business
  *  plugin the engine granted SQL. */
 export function routesHarness(): RoutesHarness {
   const h = {} as RoutesHarness;
@@ -98,8 +98,8 @@ export function routesHarness(): RoutesHarness {
   let base: string;
 
   const provides: Record<string, string[]> = {
-    [ENGINE]: ['facilitationEngine@1'],
-    '@acme/second-engine': ['facilitationEngine@1'],
+    [ENGINE]: ['moderationEngine@1'],
+    '@acme/second-engine': ['moderationEngine@1'],
     [ODOO]: [],
   };
 
@@ -131,8 +131,8 @@ export function routesHarness(): RoutesHarness {
       // #2315 — config revisions are bookkeeping, not a write under test.
       configRevisions: revisions.configRevisions,
       claimConfigRevision: revisions.claimConfigRevision,
-      createAgent: (input: { slug: string; name: string; archetype?: string }) => {
-        const created = agent(input.slug, (input.archetype ?? 'standard') as FakeAgent['archetype']);
+      createAgent: (input: { slug: string; name: string; blueprint?: string }) => {
+        const created = agent(input.slug, (input.blueprint ?? 'standard') as FakeAgent['blueprint']);
         h.agents.push(created);
         return Promise.resolve(created);
       },
@@ -159,7 +159,7 @@ export function routesHarness(): RoutesHarness {
             return (id: string) => Promise.resolve(h.skills[id]);
           }
           if (prop === 'listMcpServers') return () => Promise.resolve([{ id: SERVER_ID, name: 'crm' }]);
-          // #2060 — the facilitator holds every skill as a working mode.
+          // #2060 — the moderator holds every skill as a working mode.
           if (prop === 'listAgentsByWorkingModeSkillId') return () => Promise.resolve(['id-mara']);
           return (...args: unknown[]) => {
             h.writes.push(`graph.${prop}(${JSON.stringify(args).slice(0, 60)})`);
@@ -194,22 +194,22 @@ export function routesHarness(): RoutesHarness {
         getConfigStore: () => store(),
         getRegistry: () => registry,
         getChatSessionStore: () => undefined,
-        getFacilitationEngineState: () => h.engineState,
+        getModerationEngineState: () => h.engineState,
         getInstalledRegistry: () => ({ list: () => h.installed }) as never,
         getPluginCatalog: () =>
           ({
             get: (id: string) => {
               if (!(id in provides)) return undefined;
-              const archetypeId = h.archetypePlugins[id];
+              const blueprintId = h.blueprintPlugins[id];
               return {
                 plugin: {
                   id,
                   // #2054 — grants are for capability plugins; the fixtures
-                  // that are no archetype plugin are integrations.
+                  // that are no blueprint plugin are integrations.
                   kind: 'integration',
                   provides: provides[id],
-                  ...(archetypeId
-                    ? { kind: 'archetype', archetype: { id: archetypeId, omits: [], adds: [], requires: [], noun: archetypeId } }
+                  ...(blueprintId
+                    ? { kind: 'blueprint', blueprint: { id: blueprintId, omits: [], adds: [], requires: [], noun: blueprintId } }
                     : {}),
                 },
               };
@@ -270,8 +270,8 @@ export function routesHarness(): RoutesHarness {
         frontmatter: {},
       },
     };
-    h.archetypePlugins = { [ENGINE]: 'facilitator', '@acme/second-engine': 'facilitator' };
-    h.agents = [agent('mara', 'facilitator'), agent('hr', 'standard')];
+    h.blueprintPlugins = { [ENGINE]: 'moderator', '@acme/second-engine': 'moderator' };
+    h.agents = [agent('mara', 'moderator'), agent('hr', 'standard')];
     h.installed = [
       { id: ENGINE, status: 'active' },
       { id: ODOO, status: 'active' },
@@ -298,7 +298,7 @@ export function routesHarness(): RoutesHarness {
     messagePattern: RegExp,
   ): void {
     assert.equal(res.status, 409, JSON.stringify(res.json));
-    assert.equal(res.json['error'], 'facilitator_omission');
+    assert.equal(res.json['error'], 'blueprint_omission');
     assert.equal(res.json['omission'], omission);
     assert.match(String(res.json['message']), messagePattern);
     assert.deepEqual(h.writes, [], 'a refusal writes nothing');

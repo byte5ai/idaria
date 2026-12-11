@@ -3,7 +3,7 @@
 // plan and its issues out. An `error` blocks applying the plan; a `warning`
 // is shown and does not.
 
-import { STANDARD_ARCHETYPE } from '@idaria/orchestrator';
+import { STANDARD_BLUEPRINT } from '@idaria/orchestrator';
 
 import { normalizeAgentArea } from '../agents/agentArea.js';
 import { isPreviewDraftAgentSlug } from '../plugins/builder/previewDraftAgents.js';
@@ -121,9 +121,9 @@ function agentIssues(
   if (!existing && (inventory.reservedSlugs.includes(agent.slug) || isPreviewDraftAgentSlug(agent.slug))) {
     issues.push(error('slug_reserved', `${at}.slug`, `the slug "${agent.slug}" is reserved`));
   }
-  if (existing && existing.archetype !== STANDARD_ARCHETYPE) {
+  if (existing && existing.blueprint !== STANDARD_BLUEPRINT) {
     issues.push(
-      error('archetype', `${at}.slug`, `"${agent.slug}" is an agent of archetype "${existing.archetype}"; a plan changes standard agents only`),
+      error('blueprint', `${at}.slug`, `"${agent.slug}" is an agent of blueprint "${existing.blueprint}"; a plan changes standard agents only`),
     );
   }
   if (!existing && !agent.instructions) {
@@ -244,7 +244,7 @@ function teamIssues(plan: WorkforcePlan, known: ReadonlyMap<string, string>, inv
   plan.teams.forEach((team, t) => {
     const at = `teams.${String(t)}`;
     if (!known.has(team.lead)) issues.push(error('unknown_agent', `${at}.lead`, `"${team.lead}" is neither in the plan nor an agent of this instance`));
-    else if (known.get(team.lead) !== STANDARD_ARCHETYPE) issues.push(error('archetype', `${at}.lead`, `"${team.lead}" is not a standard agent`));
+    else if (known.get(team.lead) !== STANDARD_BLUEPRINT) issues.push(error('blueprint', `${at}.lead`, `"${team.lead}" is not a standard agent`));
     // ADR-0387, ADR-0366 — the instance default agent stays on the base modules:
     // the team is recorded, but it does not let this lead ask its members.
     if (inventory.teamConsultation && team.lead === instanceDefaultSlug(inventory) && team.members.length > 0) {
@@ -258,7 +258,7 @@ function teamIssues(plan: WorkforcePlan, known: ReadonlyMap<string, string>, inv
         issues.push(error('unknown_agent', path, `"${member}" is neither in the plan nor an agent of this instance`));
         return;
       }
-      if (known.get(member) !== STANDARD_ARCHETYPE) issues.push(error('archetype', path, `"${member}" is not a standard agent`));
+      if (known.get(member) !== STANDARD_BLUEPRINT) issues.push(error('blueprint', path, `"${member}" is not a standard agent`));
       if (member === team.lead) {
         issues.push(error('team_self', path, `"${member}" cannot be a member of its own team`));
         return;
@@ -325,7 +325,7 @@ function consultationIssues(plan: WorkforcePlan, known: ReadonlyMap<string, stri
     for (const side of ['from', 'to'] as const) {
       const slug = pair[side];
       if (!known.has(slug)) issues.push(error('unknown_agent', `${at}.${side}`, `"${slug}" is neither in the plan nor an agent of this instance`));
-      else if (known.get(slug) !== STANDARD_ARCHETYPE) issues.push(error('archetype', `${at}.${side}`, `"${slug}" is not a standard agent and neither consults nor is consulted`));
+      else if (known.get(slug) !== STANDARD_BLUEPRINT) issues.push(error('blueprint', `${at}.${side}`, `"${slug}" is not a standard agent and neither consults nor is consulted`));
     }
     if (pair.from === pair.to) issues.push(error('consult_self', at, `"${pair.from}" cannot consult itself`));
     // ADR-0387 — a lead asks its direct member through the team: no grant is
@@ -392,12 +392,12 @@ export function checkWorkforcePlan(raw: unknown, inventory: WorkforceInventory):
     issues.push(...agentIssues(agent, index, existingBySlug.get(agent.slug), inventory, colleagues));
   });
 
-  // slug → archetype of every agent a relation may name.
+  // slug → blueprint of every agent a relation may name.
   const known = new Map<string, string>([
-    ...inventory.agents.map((agent) => [agent.slug, agent.archetype] as const),
+    ...inventory.agents.map((agent) => [agent.slug, agent.blueprint] as const),
     ...plan.agents
       .filter((agent) => !existingBySlug.has(agent.slug))
-      .map((agent) => [agent.slug, STANDARD_ARCHETYPE] as const),
+      .map((agent) => [agent.slug, STANDARD_BLUEPRINT] as const),
   ]);
   issues.push(...teamIssues(plan, known, inventory), ...consultationIssues(plan, known, inventory));
   issues.push(...reachIssues(plan, inventory));

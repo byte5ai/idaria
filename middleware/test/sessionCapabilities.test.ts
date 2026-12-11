@@ -412,12 +412,12 @@ describe('session events (meeting lifecycle)', () => {
 });
 
 describe('plugin-facing services', () => {
-  it('answer the facilitation engine only', async () => {
+  it('answer the moderation engine only', async () => {
     const s = await setup();
     await readAll(s.messages, 'mara');
     s.readiness.register('c', { channelType: 'teams', check: () => Promise.resolve(READY) });
-    const engine = { callerPluginId: ENGINE, isEngine: () => true, isBoundFacilitator: (slug: string) => slug === 'mara' };
-    const other = { callerPluginId: '@acme/crm', isEngine: () => false, isBoundFacilitator: () => true };
+    const engine = { callerPluginId: ENGINE, isEngine: () => true, isBoundModerator: (slug: string) => slug === 'mara' };
+    const other = { callerPluginId: '@acme/crm', isEngine: () => false, isBoundModerator: () => true };
     assert.deepEqual(await createChannelReadinessService(s.hub, engine).check(request), READY);
     const refused = await createChannelReadinessService(s.hub, other).check(request);
     assert.equal(refused.ready, false);
@@ -442,7 +442,7 @@ describe('plugin-facing services', () => {
     assert.deepEqual([baseline.modality, baseline.inputs], ['chat', ['text']]);
   });
 
-  it('are scoped to a facilitator bound to the calling engine, and decided at delivery', async () => {
+  it('are scoped to a moderator bound to the calling engine, and decided at delivery', async () => {
     const s = await setup();
     await readAll(s.messages, 'mara');
     const asked: string[] = [];
@@ -465,15 +465,15 @@ describe('plugin-facing services', () => {
       },
     });
     let bound = new Set(['mara']);
-    const engine = { callerPluginId: ENGINE, isEngine: () => true, isBoundFacilitator: (slug: string) => bound.has(slug) };
+    const engine = { callerPluginId: ENGINE, isEngine: () => true, isBoundModerator: (slug: string) => bound.has(slug) };
     const readiness = createChannelReadinessService(s.hub, engine);
     const capabilities = createSessionCapabilitiesService(s.hub, engine);
 
-    // `nora` has an identity, but is not a facilitator this engine runs (a
-    // standard agent's bot, or another engine's facilitator).
+    // `nora` has an identity, but is not a moderator this engine runs (a
+    // standard agent's bot, or another engine's moderator).
     const foreign = { ...request, agentSlug: 'nora' };
     const check = await readiness.check(foreign);
-    assert.deepEqual([check.ready, check.missing[0]!.message], [false, 'the agent is not a facilitator bound to the calling engine']);
+    assert.deepEqual([check.ready, check.missing[0]!.message], [false, 'the agent is not a moderator bound to the calling engine']);
     const repair = await readiness.repairConsent!(foreign);
     assert.deepEqual([repair.outcome, repair.outcome === 'failed' && repair.code], ['failed', 'unsupported']);
     assert.equal((await capabilities.getSnapshot(foreign)).modality, 'chat');

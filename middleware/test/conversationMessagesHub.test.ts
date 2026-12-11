@@ -34,7 +34,7 @@ const OTHER_CHAT = '19:other@thread.v2';
 const MARA = processOf('mara');
 
 describe('conversationMessages: subscribe', () => {
-  it('subscribes a process of a facilitator with its own identity, idempotently', async () => {
+  it('subscribes a process of a moderator with its own identity, idempotently', async () => {
     const f = hubFixture(new InMemoryConversationMessageStore());
     assert.deepEqual(await readAll(f, 'mara'), { outcome: 'subscribed', mode: 'all' });
     assert.deepEqual(await readAll(f, 'mara'), { outcome: 'subscribed', mode: 'all' });
@@ -47,7 +47,7 @@ describe('conversationMessages: subscribe', () => {
   });
 
   const refusals: readonly [string, string, RegExp, ((f: ReturnType<typeof hubFixture>) => void)?][] = [
-    ['hr', 'not_facilitator', /does not add conversation messages/],
+    ['hr', 'not_moderator', /does not add conversation messages/],
     ['ida', 'no_identity', /no identity of its own/],
     ['ghost', 'unavailable', /not active/],
     ['mara', 'not_present', /not observed in this conversation/, (f) => f.present.clear()],

@@ -6,8 +6,8 @@
  * agent is built with, never a second rendering of it.
  */
 
-import { applyArchetypeContract } from './registry/facilitatorNeutrality.js';
-import type { ArchetypeId } from './registry/archetype.js';
+import { applyBlueprintContract } from './registry/moderatorNeutrality.js';
+import type { BlueprintId } from './registry/blueprint.js';
 import { DEFAULT_AGENT_IDENTITY, withIdentityRules } from './management/agentIdentityPrompt.js';
 import {
   buildAnswerVerbosityBlock,
@@ -191,7 +191,7 @@ function joinSections(first: string | undefined, second: string): string {
 
 /** What {@link assembleAgentIdentity} reads about one agent. */
 export interface AgentIdentityLayerInput {
-  readonly archetype?: ArchetypeId | undefined;
+  readonly blueprint?: BlueprintId | undefined;
   readonly identityInstructions?: string | undefined;
   readonly identityReplacesBase?: boolean | undefined;
   readonly identityName?: string | undefined;
@@ -203,7 +203,7 @@ export interface AgentIdentityLayerInput {
 /**
  * The whole identity section an agent is built with: the platform identity
  * (else {@link DEFAULT_AGENT_IDENTITY}), layered by {@link withAgentIdentity},
- * then the identity rules (#2056) and, last, the archetype's role contract
+ * then the identity rules (#2056) and, last, the blueprint's role contract
  * (#2060). `identityText` overrides `input.identityInstructions` — the
  * per-family variant of the compiled text (#1033) runs through the very same
  * layering, so a fallback model keeps the agent's base, name and description.
@@ -220,8 +220,8 @@ export function assembleAgentIdentity(
     identityShortDescription: input.identityShortDescription,
     identityLongDescription: input.identityLongDescription,
   });
-  return applyArchetypeContract(
-    input.archetype,
+  return applyBlueprintContract(
+    input.blueprint,
     withIdentityRules(layered, input.consultableColleagues),
   );
 }

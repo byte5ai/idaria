@@ -1,9 +1,9 @@
 /**
- * #2066 — per-agent settings of an archetype (spec 2043 §7): a facilitator's
+ * #2066 — per-agent settings of a blueprint (spec 2043 §7): a moderator's
  * default methods and reminder policy.
  *
- *   1. THE MANIFEST DECLARES THE FIELDS (`archetype.agent_settings`), read
- *      strictly: the facilitator plugin's block (fixture copy) parses, an
+ *   1. THE MANIFEST DECLARES THE FIELDS (`blueprint.agent_settings`), read
+ *      strictly: the moderator plugin's block (fixture copy) parses, an
  *      unknown type or a duplicate key rejects the manifest.
  *   2. VALUES ARE VALIDATED against the fields; `null` clears a field so the
  *      plugin's instance setting applies again; stale values are not passed on.
@@ -21,25 +21,25 @@ import express from 'express';
 import { parse as parseYaml } from 'yaml';
 
 import {
-  effectiveArchetypeAgentSettings,
-  getArchetype,
-  validateArchetypeAgentSettings,
-  type ArchetypeAgentSetting,
-  type ArchetypeAgentSettingValue,
-} from '@idaria/orchestrator/dist/registry/archetype.js';
+  effectiveBlueprintAgentSettings,
+  getBlueprint,
+  validateBlueprintAgentSettings,
+  type BlueprintAgentSetting,
+  type BlueprintAgentSettingValue,
+} from '@idaria/orchestrator/dist/registry/blueprint.js';
 import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
-import type { AgentArchetypeSettingsStore } from '../src/platform/agentArchetypeSettingsStore.js';
-import { readArchetypeManifest } from '../src/plugins/archetypeManifest.js';
-import { createOperatorAgentArchetypeSettingsRouter } from '../src/routes/operatorAgentArchetypeSettings.js';
-import { registerArchetype } from './_helpers/kernelBootHandles.js';
+import type { AgentBlueprintSettingsStore } from '../src/platform/agentBlueprintSettingsStore.js';
+import { readBlueprintManifest } from '../src/plugins/blueprintManifest.js';
+import { createOperatorAgentBlueprintSettingsRouter } from '../src/routes/operatorAgentBlueprintSettings.js';
+import { registerBlueprint } from './_helpers/kernelBootHandles.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
 
 async function fixtureBlock(): Promise<Record<string, unknown>> {
-  const raw = await fs.readFile(new URL('./fixtures/archetype-plugin.manifest.yaml', import.meta.url), 'utf-8');
-  return (parseYaml(raw) as { archetype: Record<string, unknown> }).archetype;
+  const raw = await fs.readFile(new URL('./fixtures/blueprint-plugin.manifest.yaml', import.meta.url), 'utf-8');
+  return (parseYaml(raw) as { blueprint: Record<string, unknown> }).blueprint;
 }
 
-const FIELDS: readonly ArchetypeAgentSetting[] = [
+const FIELDS: readonly BlueprintAgentSetting[] = [
   {
     key: 'default_decision_method',
     type: 'enum',
@@ -52,9 +52,9 @@ const FIELDS: readonly ArchetypeAgentSetting[] = [
   { key: 'reminder_offsets_hours', type: 'number_list', label: 'Reminders', maxItems: 3 },
 ];
 
-describe('archetype agent settings: manifest (#2066)', () => {
-  it("reads the facilitator plugin's agent_settings", async () => {
-    const read = readArchetypeManifest(await fixtureBlock());
+describe('blueprint agent settings: manifest (#2066)', () => {
+  it("reads the moderator plugin's agent_settings", async () => {
+    const read = readBlueprintManifest(await fixtureBlock());
     assert.ok('descriptor' in read, JSON.stringify(read));
     const settings = read.descriptor.agentSettings ?? [];
     assert.deepEqual(
@@ -76,7 +76,7 @@ describe('archetype agent settings: manifest (#2066)', () => {
   });
 
   it('a block without agent_settings has none', () => {
-    const read = readArchetypeManifest({ id: 'coach', omits: [] });
+    const read = readBlueprintManifest({ id: 'coach', omits: [] });
     assert.ok('descriptor' in read);
     assert.equal(read.descriptor.agentSettings, undefined);
   });
@@ -93,32 +93,32 @@ describe('archetype agent settings: manifest (#2066)', () => {
       ['not a list', /must be a list/],
     ];
     for (const [agentSettings, error] of cases) {
-      const read = readArchetypeManifest({ ...base, agent_settings: agentSettings });
+      const read = readBlueprintManifest({ ...base, agent_settings: agentSettings });
       assert.ok('error' in read, JSON.stringify(agentSettings));
       assert.match(read.error, error);
     }
   });
 });
 
-describe('archetype agent settings: validation (#2066)', () => {
+describe('blueprint agent settings: validation (#2066)', () => {
   const descriptor = { agentSettings: FIELDS };
 
   it('accepts declared values and null as "use the instance setting"', () => {
     assert.deepEqual(
-      validateArchetypeAgentSettings(descriptor, {
+      validateBlueprintAgentSettings(descriptor, {
         default_decision_method: 'consent',
         reminder_offsets_hours: [48, 4],
       }),
       { settings: { default_decision_method: 'consent', reminder_offsets_hours: [48, 4] } },
     );
     assert.deepEqual(
-      validateArchetypeAgentSettings(descriptor, { default_decision_method: null, reminder_offsets_hours: [] }),
+      validateBlueprintAgentSettings(descriptor, { default_decision_method: null, reminder_offsets_hours: [] }),
       { settings: { default_decision_method: null, reminder_offsets_hours: null } },
     );
   });
 
   it('refuses an undeclared key, an unknown option and a bad list', () => {
-    const checked = validateArchetypeAgentSettings(descriptor, {
+    const checked = validateBlueprintAgentSettings(descriptor, {
       tone: 'loud',
       default_decision_method: 'dictator',
       reminder_offsets_hours: [24, -1],
@@ -128,27 +128,27 @@ describe('archetype agent settings: validation (#2066)', () => {
       checked.issues.map((i) => i.key),
       ['tone', 'default_decision_method', 'reminder_offsets_hours'],
     );
-    assert.ok('issues' in validateArchetypeAgentSettings(descriptor, { reminder_offsets_hours: [1e300] }));
-    const tooMany = validateArchetypeAgentSettings(descriptor, { reminder_offsets_hours: [1, 2, 3, 4] });
+    assert.ok('issues' in validateBlueprintAgentSettings(descriptor, { reminder_offsets_hours: [1e300] }));
+    const tooMany = validateBlueprintAgentSettings(descriptor, { reminder_offsets_hours: [1, 2, 3, 4] });
     assert.ok('issues' in tooMany);
-    assert.ok('issues' in validateArchetypeAgentSettings(descriptor, ['x']));
-    assert.ok('issues' in validateArchetypeAgentSettings(undefined, { default_decision_method: 'consent' }));
+    assert.ok('issues' in validateBlueprintAgentSettings(descriptor, ['x']));
+    assert.ok('issues' in validateBlueprintAgentSettings(undefined, { default_decision_method: 'consent' }));
   });
 
   it('passes on only stored values that still fit the fields', () => {
     assert.deepEqual(
-      effectiveArchetypeAgentSettings(descriptor, {
+      effectiveBlueprintAgentSettings(descriptor, {
         default_decision_method: 'single',
         reminder_offsets_hours: [12],
         dropped: true,
       }),
       { reminder_offsets_hours: [12] },
     );
-    assert.deepEqual(effectiveArchetypeAgentSettings(descriptor, null), {});
+    assert.deepEqual(effectiveBlueprintAgentSettings(descriptor, null), {});
   });
 });
 
-describe('archetype agent settings: route (#2066)', () => {
+describe('blueprint agent settings: route (#2066)', () => {
   const stored = new Map<string, Record<string, unknown>>();
   const audits: AuditEntryInput[] = [];
   let writes = 0;
@@ -156,9 +156,9 @@ describe('archetype agent settings: route (#2066)', () => {
   let base = '';
   let dispose: () => void = () => {};
 
-  const store: AgentArchetypeSettingsStore = {
+  const store: AgentBlueprintSettingsStore = {
     get: (agentId) => Promise.resolve(stored.get(agentId) ?? {}),
-    merge: (agentId, changes: Readonly<Record<string, ArchetypeAgentSettingValue | null>>) => {
+    merge: (agentId, changes: Readonly<Record<string, BlueprintAgentSettingValue | null>>) => {
       writes += 1;
       const next: Record<string, unknown> = { ...(stored.get(agentId) ?? {}) };
       for (const [key, value] of Object.entries(changes)) {
@@ -170,18 +170,18 @@ describe('archetype agent settings: route (#2066)', () => {
     },
   };
 
-  const agents: Record<string, { id: string; archetype: string }> = {
-    mara: { id: 'id-mara', archetype: 'facilitator' },
-    hr: { id: 'id-hr', archetype: 'standard' },
+  const agents: Record<string, { id: string; blueprint: string }> = {
+    mara: { id: 'id-mara', blueprint: 'moderator' },
+    hr: { id: 'id-hr', blueprint: 'standard' },
   };
 
   before(async () => {
-    dispose = registerArchetype({ ...getArchetype('facilitator')!, source: '@idaria/agent-facilitator', agentSettings: FIELDS });
+    dispose = registerBlueprint({ ...getBlueprint('moderator')!, source: '@idaria/agent-facilitator', agentSettings: FIELDS });
     const app = express();
     app.use(express.json());
     app.use(
       '/agents',
-      createOperatorAgentArchetypeSettingsRouter({
+      createOperatorAgentBlueprintSettingsRouter({
         getAgent: (slug) => Promise.resolve(agents[slug]),
         getStore: () => store,
         recordAudit: (entry) => {
@@ -214,11 +214,11 @@ describe('archetype agent settings: route (#2066)', () => {
     return { status: res.status, json: (await res.json()) as Record<string, unknown> };
   };
 
-  it('answers the fields of the archetype and only the set values', async () => {
+  it('answers the fields of the blueprint and only the set values', async () => {
     stored.set('id-mara', { reminder_offsets_hours: [24] });
-    const res = await call('GET', '/agents/mara/archetype-settings');
+    const res = await call('GET', '/agents/mara/blueprint-settings');
     assert.equal(res.status, 200);
-    assert.equal(res.json['archetype'], 'facilitator');
+    assert.equal(res.json['blueprint'], 'moderator');
     assert.deepEqual(
       (res.json['fields'] as { key: string; max_items: number | null }[]).map((f) => [f.key, f.max_items]),
       [
@@ -229,39 +229,39 @@ describe('archetype agent settings: route (#2066)', () => {
     assert.deepEqual(res.json['values'], { reminder_offsets_hours: [24] });
   });
 
-  it('stores a facilitator default, clears another and audits the change', async () => {
+  it('stores a moderator default, clears another and audits the change', async () => {
     stored.set('id-mara', { reminder_offsets_hours: [24] });
-    const res = await call('PUT', '/agents/mara/archetype-settings', {
+    const res = await call('PUT', '/agents/mara/blueprint-settings', {
       settings: { default_decision_method: 'consent', reminder_offsets_hours: null },
     });
     assert.equal(res.status, 200, JSON.stringify(res.json));
     assert.deepEqual(res.json['values'], { default_decision_method: 'consent' });
     assert.deepEqual(stored.get('id-mara'), { default_decision_method: 'consent' });
     assert.equal(audits.length, 1);
-    assert.equal(audits[0]!.action, 'agent.archetype_settings_change');
+    assert.equal(audits[0]!.action, 'agent.blueprint_settings_change');
     assert.equal(audits[0]!.target, 'agent:id-mara');
     assert.deepEqual(audits[0]!.before, { reminder_offsets_hours: [24] });
   });
 
   it('refuses invalid values with 422 and writes nothing', async () => {
-    const res = await call('PUT', '/agents/mara/archetype-settings', {
+    const res = await call('PUT', '/agents/mara/blueprint-settings', {
       settings: { default_decision_method: 'dictator' },
     });
     assert.equal(res.status, 422);
-    assert.equal(res.json['error'], 'invalid_archetype_settings');
+    assert.equal(res.json['error'], 'invalid_blueprint_settings');
     assert.equal(writes, 0);
     assert.equal(audits.length, 0);
   });
 
   it('a standard agent has no fields, and every value is refused', async () => {
-    const read = await call('GET', '/agents/hr/archetype-settings');
+    const read = await call('GET', '/agents/hr/blueprint-settings');
     assert.deepEqual(read.json['fields'], []);
-    const write = await call('PUT', '/agents/hr/archetype-settings', { settings: { default_decision_method: 'consent' } });
+    const write = await call('PUT', '/agents/hr/blueprint-settings', { settings: { default_decision_method: 'consent' } });
     assert.equal(write.status, 422);
     assert.equal(writes, 0);
   });
 
   it('answers 404 for an unknown agent', async () => {
-    assert.equal((await call('GET', '/agents/ghost/archetype-settings')).status, 404);
+    assert.equal((await call('GET', '/agents/ghost/blueprint-settings')).status, 404);
   });
 });

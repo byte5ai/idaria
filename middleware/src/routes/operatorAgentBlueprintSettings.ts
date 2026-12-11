@@ -1,7 +1,7 @@
-// GET/PUT /api/v1/operator/agents/:slug/archetype-settings (#2066, spec 2043
-// §7) — the per-agent settings the agent's archetype declares: for a
-// facilitator its default methods and reminder policy. The fields come from
-// the archetype descriptor (the archetype plugin's manifest); the values are
+// GET/PUT /api/v1/operator/agents/:slug/blueprint-settings (#2066, spec 2043
+// §7) — the per-agent settings the agent's blueprint declares: for a
+// moderator its default methods and reminder policy. The fields come from
+// the blueprint descriptor (the blueprint plugin's manifest); the values are
 // validated against them, stored on the agent row and handed to the plugin
 // with the agent's profile. An unset field means the plugin's instance
 // setting applies; the answer says which fields are set.
@@ -9,43 +9,43 @@
 import { Router, type Request, type Response } from 'express';
 
 import {
-  archetypeOf,
-  effectiveArchetypeAgentSettings,
-  getArchetype,
-  validateArchetypeAgentSettings,
-  type ArchetypeAgentSetting,
-  type ArchetypeText,
+  blueprintOf,
+  effectiveBlueprintAgentSettings,
+  getBlueprint,
+  validateBlueprintAgentSettings,
+  type BlueprintAgentSetting,
+  type BlueprintText,
 } from '@idaria/orchestrator';
 
 import { auditActorFromRequest, type AuditEntryInput } from '../auth/adminAuditLog.js';
-import type { AgentArchetypeSettingsStore } from '../platform/agentArchetypeSettingsStore.js';
+import type { AgentBlueprintSettingsStore } from '../platform/agentBlueprintSettingsStore.js';
 
-export interface ArchetypeSettingFieldDto {
+export interface BlueprintSettingFieldDto {
   readonly key: string;
-  readonly type: ArchetypeAgentSetting['type'];
-  readonly label: ArchetypeText;
-  readonly help: ArchetypeText | null;
-  readonly options: readonly { readonly value: string; readonly label: ArchetypeText }[] | null;
+  readonly type: BlueprintAgentSetting['type'];
+  readonly label: BlueprintText;
+  readonly help: BlueprintText | null;
+  readonly options: readonly { readonly value: string; readonly label: BlueprintText }[] | null;
   readonly max_items: number | null;
 }
 
-export interface ArchetypeSettingsDto {
-  readonly archetype: string;
-  readonly fields: readonly ArchetypeSettingFieldDto[];
+export interface BlueprintSettingsDto {
+  readonly blueprint: string;
+  readonly fields: readonly BlueprintSettingFieldDto[];
   /** Only the fields that are set; a missing key = the instance setting. */
   readonly values: Readonly<Record<string, unknown>>;
 }
 
-export interface OperatorAgentArchetypeSettingsDeps {
-  readonly getAgent: (slug: string) => Promise<{ readonly id: string; readonly archetype?: string } | undefined>;
-  readonly getStore: () => AgentArchetypeSettingsStore | undefined;
+export interface OperatorAgentBlueprintSettingsDeps {
+  readonly getAgent: (slug: string) => Promise<{ readonly id: string; readonly blueprint?: string } | undefined>;
+  readonly getStore: () => AgentBlueprintSettingsStore | undefined;
   readonly recordAudit?: (entry: AuditEntryInput) => Promise<void>;
   readonly log?: (message: string) => void;
 }
 
-export function archetypeSettingFields(
-  fields: readonly ArchetypeAgentSetting[] | undefined,
-): ArchetypeSettingFieldDto[] {
+export function blueprintSettingFields(
+  fields: readonly BlueprintAgentSetting[] | undefined,
+): BlueprintSettingFieldDto[] {
   return (fields ?? []).map((f) => ({
     key: f.key,
     type: f.type,
@@ -61,16 +61,16 @@ const slugOf = (req: Request): string => {
   return typeof raw === 'string' ? raw : '';
 };
 
-export function createOperatorAgentArchetypeSettingsRouter(deps: OperatorAgentArchetypeSettingsDeps): Router {
+export function createOperatorAgentBlueprintSettingsRouter(deps: OperatorAgentBlueprintSettingsDeps): Router {
   const router = Router();
 
   const load = async (
     req: Request,
     res: Response,
-  ): Promise<{ agent: { id: string; archetype?: string }; store: AgentArchetypeSettingsStore } | undefined> => {
+  ): Promise<{ agent: { id: string; blueprint?: string }; store: AgentBlueprintSettingsStore } | undefined> => {
     const store = deps.getStore();
     if (!store) {
-      res.status(503).json({ error: 'archetype_settings_unavailable', message: 'No database is configured.' });
+      res.status(503).json({ error: 'blueprint_settings_unavailable', message: 'No database is configured.' });
       return undefined;
     }
     const agent = await deps.getAgent(slugOf(req));
@@ -81,36 +81,36 @@ export function createOperatorAgentArchetypeSettingsRouter(deps: OperatorAgentAr
     return { agent, store };
   };
 
-  const dto = (agent: { archetype?: string }, stored: unknown): ArchetypeSettingsDto => {
-    const archetype = archetypeOf(agent);
-    const descriptor = getArchetype(archetype);
+  const dto = (agent: { blueprint?: string }, stored: unknown): BlueprintSettingsDto => {
+    const blueprint = blueprintOf(agent);
+    const descriptor = getBlueprint(blueprint);
     return {
-      archetype,
-      fields: archetypeSettingFields(descriptor?.agentSettings),
-      values: effectiveArchetypeAgentSettings(descriptor, stored),
+      blueprint,
+      fields: blueprintSettingFields(descriptor?.agentSettings),
+      values: effectiveBlueprintAgentSettings(descriptor, stored),
     };
   };
 
-  router.get('/:slug/archetype-settings', async (req: Request, res: Response) => {
+  router.get('/:slug/blueprint-settings', async (req: Request, res: Response) => {
     try {
       const loaded = await load(req, res);
       if (!loaded) return;
       res.json(dto(loaded.agent, await loaded.store.get(loaded.agent.id)));
     } catch (err) {
-      deps.log?.(`[archetype-settings] read failed: ${err instanceof Error ? err.message : String(err)}`);
+      deps.log?.(`[blueprint-settings] read failed: ${err instanceof Error ? err.message : String(err)}`);
       res.status(500).json({ error: 'internal', message: 'The settings could not be read.' });
     }
   });
 
-  router.put('/:slug/archetype-settings', async (req: Request, res: Response) => {
+  router.put('/:slug/blueprint-settings', async (req: Request, res: Response) => {
     try {
       const loaded = await load(req, res);
       if (!loaded) return;
       const { agent, store } = loaded;
-      const descriptor = getArchetype(archetypeOf(agent));
-      const checked = validateArchetypeAgentSettings(descriptor, (req.body ?? {}).settings);
+      const descriptor = getBlueprint(blueprintOf(agent));
+      const checked = validateBlueprintAgentSettings(descriptor, (req.body ?? {}).settings);
       if ('issues' in checked) {
-        res.status(422).json({ error: 'invalid_archetype_settings', issues: checked.issues });
+        res.status(422).json({ error: 'invalid_blueprint_settings', issues: checked.issues });
         return;
       }
       const before = dto(agent, await store.get(agent.id)).values;
@@ -122,14 +122,14 @@ export function createOperatorAgentArchetypeSettingsRouter(deps: OperatorAgentAr
       const after = dto(agent, stored);
       await deps.recordAudit?.({
         actor: auditActorFromRequest(req),
-        action: 'agent.archetype_settings_change',
+        action: 'agent.blueprint_settings_change',
         target: `agent:${agent.id}`,
         before,
         after: after.values,
       });
       res.json(after);
     } catch (err) {
-      deps.log?.(`[archetype-settings] write failed: ${err instanceof Error ? err.message : String(err)}`);
+      deps.log?.(`[blueprint-settings] write failed: ${err instanceof Error ? err.message : String(err)}`);
       res.status(500).json({ error: 'internal', message: 'The settings could not be saved.' });
     }
   });

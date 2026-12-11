@@ -1,7 +1,7 @@
 // Write-through backing store for the kernel-side invite index (#330
 // follow-up). The in-memory map in ObservedConversationInvites stays the hot
 // path; this store only makes it survive restarts — a deploy between the
-// Teams invite and the facilitation start must not force a re-invite.
+// Teams invite and the moderation start must not force a re-invite.
 
 import type { Pool } from 'pg';
 

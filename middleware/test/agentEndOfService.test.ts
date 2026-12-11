@@ -1,8 +1,8 @@
 /**
  * #2088 (K2b) — end of service of an agent.
  *
- * Disabling an agent, deleting it and removing its archetype plugin all take
- * it out of service. Before the change takes effect: the archetype plugin
+ * Disabling an agent, deleting it and removing its blueprint plugin all take
+ * it out of service. Before the change takes effect: the blueprint plugin
  * ends its processes (while agent and plugin are still there, so it can
  * close them in the agent's own voice), the kernel ends every message
  * subscription whatever the plugin answered, each affected conversation is
@@ -19,32 +19,32 @@ import { after, before, beforeEach, describe, it } from 'node:test';
 
 import express from 'express';
 
-import type { AgentEndOfServiceReason, ArchetypeProcessesService } from '@idaria/plugin-api';
+import type { AgentEndOfServiceReason, BlueprintProcessesService } from '@idaria/plugin-api';
 import type { AgentTombstone, ConfigStore, OrchestratorRegistry, SystemNoticeRequest } from '@idaria/orchestrator';
 
 import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
 import { createAgentEndOfService } from '../src/platform/agentEndOfService.js';
-import { guardArchetypePluginUninstall } from '../src/platform/archetypeUninstallGuard.js';
+import { guardBlueprintPluginUninstall } from '../src/platform/blueprintUninstallGuard.js';
 import { createOperatorAgentsRouter } from '../src/routes/operatorAgents.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
 import { signedInAs } from './_helpers/requestIdentity.js';
 
 const ENGINE = '@idaria/agent-facilitator';
-const MARA = { id: 'id-mara', slug: 'mara', name: 'Mara', archetype: 'facilitator', status: 'enabled' };
-const HR = { id: 'id-hr', slug: 'hr', name: 'HR', archetype: 'standard', status: 'enabled' };
+const MARA = { id: 'id-mara', slug: 'mara', name: 'Mara', blueprint: 'moderator', status: 'enabled' };
+const HR = { id: 'id-hr', slug: 'hr', name: 'HR', blueprint: 'standard', status: 'enabled' };
 const HOME = { channelType: 'teams', conversationId: '19:offsite@thread.v2' };
 const SESSION = { channelType: 'teams', conversationId: '19:meeting_session@thread.v2' };
 const ACTOR = { email: 'marcel@example.test' };
 
 function setup(
-  opts: { processes?: ArchetypeProcessesService | undefined; timeoutMs?: number; revoke?: 'works' | 'fails' } = {},
+  opts: { processes?: BlueprintProcessesService | undefined; timeoutMs?: number; revoke?: 'works' | 'fails' } = {},
 ) {
   const order: string[] = [];
   const audits: AuditEntryInput[] = [];
   const notices: SystemNoticeRequest[] = [];
   const logs: string[] = [];
   let subscriptions = [HOME, { channelType: 'teams', conversationId: '19:other@thread.v2' }];
-  const defaultProcesses: ArchetypeProcessesService = {
+  const defaultProcesses: BlueprintProcessesService = {
     endProcessesOfAgent: (request) => {
       order.push(`plugin.endProcessesOfAgent(${request.agentSlug}, ${request.reason})`);
       return Promise.resolve({
@@ -54,7 +54,7 @@ function setup(
   };
   const service = 'processes' in opts ? opts.processes : defaultProcesses;
   const endOfService = createAgentEndOfService({
-    processesFor: (archetypeId) => (archetypeId === 'facilitator' ? service : undefined),
+    processesFor: (blueprintId) => (blueprintId === 'moderator' ? service : undefined),
     endSubscriptionsOf: (agentSlug, reason) => {
       order.push(`kernel.endSubscriptionsOf(${agentSlug}, ${reason})`);
       const ended = agentSlug === 'mara' ? subscriptions : [];
@@ -151,7 +151,7 @@ describe('end of service: the procedure', () => {
         after: {
           slug: 'mara',
           name: 'Mara',
-          archetype: 'facilitator',
+          blueprint: 'moderator',
           reason: 'agent_deleted',
           process_outcome: 'ended',
           processes: [
@@ -201,13 +201,13 @@ describe('end of service: the procedure', () => {
 
     const silent = setup({ processes: { endProcessesOfAgent: () => new Promise(() => undefined) }, timeoutMs: 30 });
     const started = Date.now();
-    const b = await silent.endOfService.run(MARA, 'archetype_plugin_removed', ACTOR);
+    const b = await silent.endOfService.run(MARA, 'blueprint_plugin_removed', ACTOR);
     assert.ok(Date.now() - started < 2_000, 'bounded wait');
     assert.deepEqual([b.processOutcome, b.processDetail, b.subscriptionsEnded.length], ['failed', 'no answer within 30 ms', 2]);
     assert.equal((silent.audits[0]?.after as { process_outcome: string }).process_outcome, 'failed');
   });
 
-  it('an archetype without a process service, and a standard agent: the kernel part still runs', async () => {
+  it('a blueprint without a process service, and a standard agent: the kernel part still runs', async () => {
     const none = setup({ processes: undefined });
     const a = await none.endOfService.run(MARA, 'agent_disabled', ACTOR);
     assert.deepEqual([a.processOutcome, a.subscriptionsEnded.length], ['not_supported', 2]);
@@ -247,10 +247,10 @@ describe('end of service: the procedure', () => {
         kept.push(`${notice.kind}:${notice.agentSlug ?? ''}:${notice.agentName}:${notice.channelKey}`);
       },
     });
-    const report = await endOfService.run(MARA, 'archetype_plugin_removed', ACTOR);
+    const report = await endOfService.run(MARA, 'blueprint_plugin_removed', ACTOR);
     assert.deepEqual(kept, [
-      `archetype_plugin_removed:mara:Mara:${HOME.conversationId}`,
-      `archetype_plugin_removed:mara:Mara:${SESSION.conversationId}`,
+      `blueprint_plugin_removed:mara:Mara:${HOME.conversationId}`,
+      `blueprint_plugin_removed:mara:Mara:${SESSION.conversationId}`,
     ]);
     assert.equal(report.noticesOwed, 2);
   });
@@ -266,12 +266,12 @@ describe('end of service: the procedure', () => {
   });
 });
 
-describe('kernel-guarded uninstall of an archetype plugin', () => {
-  const archetypePlugin = (id: string, archetypeId: string) => ({
+describe('kernel-guarded uninstall of a blueprint plugin', () => {
+  const blueprintPlugin = (id: string, blueprintId: string) => ({
     id,
-    plugin: { kind: 'archetype', archetype: { id: archetypeId, omits: [], adds: [], requires: [], noun: 'x' } },
+    plugin: { kind: 'blueprint', blueprint: { id: blueprintId, omits: [], adds: [], requires: [], noun: 'x' } },
   });
-  function sources(plugins: ReturnType<typeof archetypePlugin>[]) {
+  function sources(plugins: ReturnType<typeof blueprintPlugin>[]) {
     return () => ({
       installedRegistry: { list: () => plugins.map((p) => ({ id: p.id, status: 'active' })) } as never,
       catalog: { get: (id: string) => plugins.find((p) => p.id === id) } as never,
@@ -283,8 +283,8 @@ describe('kernel-guarded uninstall of an archetype plugin', () => {
     const disabled: string[] = [];
     let reloads = 0;
     const agents = [MARA, { ...MARA, id: 'id-nora', slug: 'nora', name: 'Nora' }, { ...MARA, id: 'id-ida', slug: 'ida', status: 'disabled' }, HR];
-    const outcome = await guardArchetypePluginUninstall(ENGINE, {
-      sources: sources([archetypePlugin(ENGINE, 'facilitator')]),
+    const outcome = await guardBlueprintPluginUninstall(ENGINE, {
+      sources: sources([blueprintPlugin(ENGINE, 'moderator')]),
       agents: () => ({
         list: () => Promise.resolve(agents),
         disable: (id) => {
@@ -303,49 +303,49 @@ describe('kernel-guarded uninstall of an archetype plugin', () => {
         return Promise.resolve();
       },
     });
-    assert.equal(outcome?.archetypeId, 'facilitator');
+    assert.equal(outcome?.blueprintId, 'moderator');
     assert.deepEqual(outcome?.agents.map((a) => [a.slug, a.disabled, a.report.reason]), [
-      ['mara', true, 'archetype_plugin_removed'],
-      ['nora', true, 'archetype_plugin_removed'],
+      ['mara', true, 'blueprint_plugin_removed'],
+      ['nora', true, 'blueprint_plugin_removed'],
     ]);
     assert.deepEqual(disabled, ['id-mara', 'id-nora'], 'the standard agent and the already disabled one are left alone');
     // For each agent: its processes and subscriptions end BEFORE it is disabled.
     assert.ok(
-      h.order.indexOf('plugin.endProcessesOfAgent(mara, archetype_plugin_removed)') < h.order.indexOf('disable(id-mara)'),
+      h.order.indexOf('plugin.endProcessesOfAgent(mara, blueprint_plugin_removed)') < h.order.indexOf('disable(id-mara)'),
     );
-    assert.ok(h.order.indexOf('kernel.endSubscriptionsOf(mara, archetype plugin removed)') < h.order.indexOf('disable(id-mara)'));
+    assert.ok(h.order.indexOf('kernel.endSubscriptionsOf(mara, blueprint plugin removed)') < h.order.indexOf('disable(id-mara)'));
     const disableAudits = h.audits.filter((a) => a.action === 'agent.disable');
     assert.equal(disableAudits.length, 2);
     assert.deepEqual(disableAudits[0]?.after, {
       status: 'disabled',
       slug: 'mara',
-      archetype: 'facilitator',
-      reason: 'archetype_plugin_removed',
+      blueprint: 'moderator',
+      reason: 'blueprint_plugin_removed',
       plugin: ENGINE,
     });
-    assert.equal(disableAudits[0]?.actor.email, 'system:archetype-plugin-uninstall');
+    assert.equal(disableAudits[0]?.actor.email, 'system:blueprint-plugin-uninstall');
     assert.equal(reloads, 1);
   });
 
-  it('another plugin, or one that is not an archetype plugin: nothing is touched', async () => {
+  it('another plugin, or one that is not a blueprint plugin: nothing is touched', async () => {
     const h = setup();
     const deps = {
-      sources: sources([archetypePlugin(ENGINE, 'facilitator')]),
+      sources: sources([blueprintPlugin(ENGINE, 'moderator')]),
       agents: () => ({
         list: () => Promise.reject(new Error('must not be asked')),
         disable: () => Promise.reject(new Error('must not be asked')),
       }),
       endOfService: h.endOfService,
     };
-    assert.equal(await guardArchetypePluginUninstall('@idaria/integration-odoo', deps), undefined);
+    assert.equal(await guardBlueprintPluginUninstall('@idaria/integration-odoo', deps), undefined);
     assert.deepEqual(h.order, []);
   });
 
   it('a store that fails does not stop the uninstall', async () => {
     const h = setup();
     const logs: string[] = [];
-    const outcome = await guardArchetypePluginUninstall(ENGINE, {
-      sources: sources([archetypePlugin(ENGINE, 'facilitator')]),
+    const outcome = await guardBlueprintPluginUninstall(ENGINE, {
+      sources: sources([blueprintPlugin(ENGINE, 'moderator')]),
       agents: () => ({
         list: () => Promise.resolve([MARA]),
         disable: () => Promise.reject(new Error('connection lost')),
@@ -362,25 +362,25 @@ describe('kernel-guarded uninstall of an archetype plugin', () => {
     const revoked: string[] = [];
     const logs: string[] = [];
     const base = {
-      sources: sources([archetypePlugin(ENGINE, 'facilitator')]),
+      sources: sources([blueprintPlugin(ENGINE, 'moderator')]),
       agents: () => ({ list: () => Promise.resolve([{ ...MARA, status: 'disabled' }]), disable: () => Promise.resolve() }),
       endOfService: h.endOfService,
       log: (m: string) => logs.push(m),
     };
-    await guardArchetypePluginUninstall(ENGINE, {
+    await guardBlueprintPluginUninstall(ENGINE, {
       ...base,
       revokeExecutionOfPlugin: (pluginId, reason) => {
         revoked.push(`${pluginId}: ${reason}`);
         return Promise.resolve({ scopesEnded: 2 });
       },
     });
-    assert.deepEqual(revoked, [`${ENGINE}: archetype plugin removed`]);
+    assert.deepEqual(revoked, [`${ENGINE}: blueprint plugin removed`]);
     assert.match(logs.join('\n'), /2 further execution scope\(s\) ended/);
-    const outcome = await guardArchetypePluginUninstall(ENGINE, {
+    const outcome = await guardBlueprintPluginUninstall(ENGINE, {
       ...base,
       revokeExecutionOfPlugin: () => Promise.reject(new Error('connection lost')),
     });
-    assert.equal(outcome?.archetypeId, 'facilitator');
+    assert.equal(outcome?.blueprintId, 'moderator');
     assert.match(logs.join('\n'), /revoking the execution scopes of '@idaria\/agent-facilitator' failed: connection lost/);
   });
 });
@@ -423,7 +423,7 @@ describe('agent routes: disable, delete, deleted agents, purge', () => {
           id,
           slug: agent.slug,
           name: agent.name,
-          archetype: agent.archetype,
+          blueprint: agent.blueprint,
           deletedAt: new Date().toISOString(),
           deletedBy: deletedBy ?? null,
         };
@@ -455,7 +455,7 @@ describe('agent routes: disable, delete, deleted agents, purge', () => {
               agentId: agent.id,
               agentSlug: agent.slug,
               agentName: agent.name,
-              archetype: 'facilitator',
+              blueprint: 'moderator',
               reason,
               processOutcome: 'ended' as const,
               processes: [{ processId: 'fac-7', ...HOME, outcome: 'aborted' as const, reportPosted: true }],
@@ -530,7 +530,7 @@ describe('agent routes: disable, delete, deleted agents, purge', () => {
     order = [];
     await call('PATCH', '/mara', { status: 'enabled' });
     assert.deepEqual(order, ['store.updateAgent(id-mara, {"status":"enabled"})', 'audit(agent.disable)']);
-    assert.deepEqual(audits.at(-1)?.after, { status: 'enabled', slug: 'mara', archetype: 'facilitator' });
+    assert.deepEqual(audits.at(-1)?.after, { status: 'enabled', slug: 'mara', blueprint: 'moderator' });
   });
 
   it('delete: end of service, then a tombstone, and the agent is in the list of deleted agents', async () => {
@@ -538,14 +538,14 @@ describe('agent routes: disable, delete, deleted agents, purge', () => {
     assert.equal(res.status, 200);
     assert.deepEqual(order, ['endOfService(mara, agent_deleted)', 'store.deleteAgent(id-mara, operator@example.com)', 'audit(agent.delete)']);
     const tombstone = res.json['tombstone'] as Record<string, unknown>;
-    assert.deepEqual([tombstone['slug'], tombstone['name'], tombstone['archetype'], tombstone['purgeable_without_confirmation']], [
+    assert.deepEqual([tombstone['slug'], tombstone['name'], tombstone['blueprint'], tombstone['purgeable_without_confirmation']], [
       'mara',
       'Mara',
-      'facilitator',
+      'moderator',
       false,
     ]);
     assert.equal((res.json['end_of_service'] as { reason: string }).reason, 'agent_deleted');
-    assert.deepEqual(audits[0]?.before, { slug: 'mara', name: 'Mara', status: 'enabled', archetype: 'facilitator' });
+    assert.deepEqual(audits[0]?.before, { slug: 'mara', name: 'Mara', status: 'enabled', blueprint: 'moderator' });
 
     const list = await call('GET', '/deleted');
     assert.equal(list.json['retention_days'], 30);

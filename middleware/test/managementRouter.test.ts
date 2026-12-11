@@ -218,7 +218,7 @@ describe('management router — deleted agent stays named (criterion 39)', () =>
     id: 'id-a',
     slug: 'a',
     name: 'Anton',
-    archetype: 'standard',
+    blueprint: 'standard',
     deletedAt: NOW.toISOString(),
     deletedBy: null,
   };
@@ -327,9 +327,9 @@ describe('management router — installed group membership', () => {
   });
 });
 
-describe('management router — facilitator', () => {
-  it('a facilitator is never reached through a binding or as a default agent', () => {
-    const fac = agent('fac', { archetype: 'facilitator' });
+describe('management router — moderator', () => {
+  it('a moderator is never reached through a binding or as a default agent', () => {
+    const fac = agent('fac', { blueprint: 'moderator' });
     const snap = snapshot({
       agents: [fac],
       channelBindings: [{ channelType: 'teams', channelKey: 'conv', agentId: fac.id, createdAt: NOW }],

@@ -3,7 +3,7 @@
 // reports, and handing it to the plugin whose process reads there.
 //
 // Every subscription belongs to a PROCESS of the plugin that created it (a
-// facilitation). What a process may read follows its execution scopes and the
+// moderation). What a process may read follows its execution scopes and the
 // conversation's reservation (`processAccess`). The earlier form, one
 // subscription per agent and conversation without a process, is gone (#2067).
 //
@@ -26,7 +26,7 @@
 // queue), so "created, then edited" cannot be stored the other way round.
 
 import { typedReplyAsCardAnswer, type OpenCardQuestion, type OpenCardQuestionStore } from '../openCardQuestions.js';
-import { archetypeAdds, type ArchetypeBearer } from '@idaria/orchestrator';
+import { blueprintAdds, type BlueprintBearer } from '@idaria/orchestrator';
 import type { ConversationMessageEvent } from '@idaria/channel-sdk';
 import type {
   ChannelReadinessReport,
@@ -83,7 +83,7 @@ export interface ConversationMessageHubDeps {
   /** The agent behind a slug, as the registry knows it. */
   readonly resolveAgent: (
     agentSlug: string,
-  ) => ({ readonly id: string; readonly slug: string } & ArchetypeBearer) | undefined;
+  ) => ({ readonly id: string; readonly slug: string } & BlueprintBearer) | undefined;
   /** The agent's OWN identity on a channel; never the default bot. */
   readonly identityFor: (agentSlug: string, channelType: string) => { channelKey: string } | undefined;
   /** Was this identity observed in the conversation? */
@@ -234,7 +234,7 @@ export class ConversationMessageHub {
 
   /**
    * #2088 — end of service: end every subscription of this agent, now. Used
-   * before an agent is disabled or deleted and before its archetype plugin
+   * before an agent is disabled or deleted and before its blueprint plugin
    * is removed; the periodic reconcile would get there too, but only after
    * the change, and the order matters (nothing may still be delivered for an
    * agent that is being taken out of service).
@@ -669,7 +669,7 @@ export class ConversationMessageHub {
   /**
    * Subscribe a process to a conversation, or change the mode of its
    * subscription. `all` needs the reservation, every mode an open scope. The
-   * agent's archetype must add conversation messages, the agent needs an
+   * agent's blueprint must add conversation messages, the agent needs an
    * identity of its own that was observed in the conversation, and for `all`
    * the channel must state that it can deliver every message (readiness).
    */
@@ -699,8 +699,8 @@ export class ConversationMessageHub {
     }
     const agent = this.deps.resolveAgent(scope.agentSlug);
     if (!agent) return refused('unavailable', `agent '${scope.agentSlug}' is not active`);
-    if (!archetypeAdds(agent, 'conversation_messages')) {
-      return refused('not_facilitator', `the archetype of agent '${scope.agentSlug}' does not add conversation messages`);
+    if (!blueprintAdds(agent, 'conversation_messages')) {
+      return refused('not_moderator', `the blueprint of agent '${scope.agentSlug}' does not add conversation messages`);
     }
     const identity = this.deps.identityFor(scope.agentSlug, scope.channelType);
     if (!identity) {

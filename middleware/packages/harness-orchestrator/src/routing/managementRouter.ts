@@ -38,9 +38,9 @@ export interface RoutingAgentRecord {
   readonly availableChannels: readonly string[] | null;
   /** Named people (`user:<id>`) and groups (`group:<key>`). */
   readonly availablePrincipals: readonly string[];
-  /** False when the archetype omits being reached through a binding (facilitator). */
+  /** False when the blueprint omits being reached through a binding (moderator). */
   readonly bindable: boolean;
-  /** False when the archetype omits the default-agent group (facilitator). */
+  /** False when the blueprint omits the default-agent group (moderator). */
   readonly defaultable: boolean;
 }
 

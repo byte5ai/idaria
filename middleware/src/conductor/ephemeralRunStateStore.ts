@@ -1,8 +1,8 @@
 // Durable per-run state for ephemeral runs (#330 follow-up, migration 0012).
 //
-// Why: on 2026-10-15 a deploy restart wiped the Facilitator plugin's in-memory
-// store while its durable facilitation run kept ticking hourly against "no
-// active facilitation known". Runs survive restarts; the plugin's knowledge of
+// Why: on 2026-10-15 a deploy restart wiped the Moderator plugin's in-memory
+// store while its durable moderation run kept ticking hourly against "no
+// active moderation known". Runs survive restarts; the plugin's knowledge of
 // them did not. This store gives an agent two owner-scoped seams: read back
 // every active ephemeral run it created (with the context it was started with
 // and the last state blob it saved), and upsert that blob.

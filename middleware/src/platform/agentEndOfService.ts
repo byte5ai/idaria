@@ -1,12 +1,12 @@
 // End of service of an agent (#2088, spec 2042 §5.10).
 //
-// Disabling an agent, deleting it, and removing the archetype plugin that
-// delivers its archetype all take the agent out of service. Before the change
+// Disabling an agent, deleting it, and removing the blueprint plugin that
+// delivers its blueprint all take the agent out of service. Before the change
 // takes effect the kernel ends what the agent was doing, in this order:
 //
 //   1. THE PLUGIN ENDS ITS PROCESSES, while the agent is still enabled and
-//      the plugin still installed. The processes of an archetype (for a
-//      facilitator: facilitations) are the plugin's; it closes each one
+//      the plugin still installed. The processes of a blueprint (for a
+//      moderator: moderations) are the plugin's; it closes each one
 //      properly, which includes telling the conversation in the agent's own
 //      voice that the process is over. That is the agent ending its own
 //      work, not a `system` notice.
@@ -26,14 +26,14 @@
 
 import type {
   AgentEndOfServiceReason,
-  ArchetypeProcessEnded,
-  ArchetypeProcessesService,
+  BlueprintProcessEnded,
+  BlueprintProcessesService,
 } from '@idaria/plugin-api';
-import { archetypeOf, type ArchetypeBearer, type SystemNoticeRequest } from '@idaria/orchestrator';
+import { blueprintOf, type BlueprintBearer, type SystemNoticeRequest } from '@idaria/orchestrator';
 
 import type { AuditActor, AuditEntryInput } from '../auth/adminAuditLog.js';
 
-export interface EndOfServiceAgent extends ArchetypeBearer {
+export interface EndOfServiceAgent extends BlueprintBearer {
   readonly id: string;
   readonly slug: string;
   readonly name: string;
@@ -47,7 +47,7 @@ export interface EndedSubscription {
 export type ProcessEndOutcome =
   /** The plugin answered; `processes` lists what was running. */
   | 'ended'
-  /** The archetype's plugin provides no service for this (or none is installed). */
+  /** The blueprint's plugin provides no service for this (or none is installed). */
   | 'not_supported'
   /** The service threw, or did not answer within the bound. */
   | 'failed';
@@ -56,12 +56,12 @@ export interface EndOfServiceReport {
   readonly agentId: string;
   readonly agentSlug: string;
   readonly agentName: string;
-  readonly archetype: string;
+  readonly blueprint: string;
   readonly reason: AgentEndOfServiceReason;
   readonly processOutcome: ProcessEndOutcome;
   /** Why step 1 is `failed`, for the operator. */
   readonly processDetail?: string;
-  readonly processes: readonly ArchetypeProcessEnded[];
+  readonly processes: readonly BlueprintProcessEnded[];
   readonly subscriptionsEnded: readonly EndedSubscription[];
   /** #2090 — execution scopes the kernel ended (none can authorize an action
    *  any more) and conversations whose reservation it released. */
@@ -74,8 +74,8 @@ export interface EndOfServiceReport {
 }
 
 export interface AgentEndOfServiceDeps {
-  /** The process service of an archetype, from the plugin that delivers it. */
-  readonly processesFor: (archetypeId: string) => ArchetypeProcessesService | undefined;
+  /** The process service of a blueprint, from the plugin that delivers it. */
+  readonly processesFor: (blueprintId: string) => BlueprintProcessesService | undefined;
   /** Absent = no message store (no database): nothing to end. */
   readonly endSubscriptionsOf?: (agentSlug: string, reason: string) => Promise<readonly EndedSubscription[]>;
   /**
@@ -106,16 +106,16 @@ export const DEFAULT_PROCESS_END_TIMEOUT_MS = 20_000;
 const REASON_TEXT: Record<AgentEndOfServiceReason, string> = {
   agent_disabled: 'agent disabled',
   agent_deleted: 'agent deleted',
-  archetype_plugin_removed: 'archetype plugin removed',
+  blueprint_plugin_removed: 'blueprint plugin removed',
 };
 
 const NOTICE_KIND: Record<AgentEndOfServiceReason, SystemNoticeRequest['kind']> = {
   agent_disabled: 'agent_disabled',
   agent_deleted: 'agent_deleted',
-  archetype_plugin_removed: 'archetype_plugin_removed',
+  blueprint_plugin_removed: 'blueprint_plugin_removed',
 };
 
-function isProcess(value: unknown): value is ArchetypeProcessEnded {
+function isProcess(value: unknown): value is BlueprintProcessEnded {
   if (value === null || typeof value !== 'object') return false;
   const p = value as Record<string, unknown>;
   return (
@@ -127,7 +127,7 @@ function isProcess(value: unknown): value is ArchetypeProcessEnded {
 }
 
 /** Only fields of the contract, bounded: the report goes into the audit. */
-function readProcesses(value: unknown): ArchetypeProcessEnded[] {
+function readProcesses(value: unknown): BlueprintProcessEnded[] {
   const list = (value as { ended?: unknown } | null)?.ended;
   if (!Array.isArray(list)) return [];
   return list.filter(isProcess).slice(0, 200).map((p) => ({
@@ -153,9 +153,9 @@ export function createAgentEndOfService(deps: AgentEndOfServiceDeps): AgentEndOf
     agent: EndOfServiceAgent,
     reason: AgentEndOfServiceReason,
   ): Promise<Pick<EndOfServiceReport, 'processOutcome' | 'processDetail' | 'processes'>> {
-    let service: ArchetypeProcessesService | undefined;
+    let service: BlueprintProcessesService | undefined;
     try {
-      service = deps.processesFor(archetypeOf(agent));
+      service = deps.processesFor(blueprintOf(agent));
     } catch {
       service = undefined;
     }
@@ -176,7 +176,7 @@ export function createAgentEndOfService(deps: AgentEndOfServiceDeps): AgentEndOf
       return { processOutcome: 'ended', processes: readProcesses(answer) };
     } catch (err) {
       const detail = (err instanceof Error ? err.message : String(err)).slice(0, 500);
-      log(`[end-of-service] the archetype plugin did not end the processes of '${agent.slug}': ${detail}`);
+      log(`[end-of-service] the blueprint plugin did not end the processes of '${agent.slug}': ${detail}`);
       return { processOutcome: 'failed', processDetail: detail, processes: [] };
     } finally {
       if (timer) clearTimeout(timer);
@@ -185,7 +185,7 @@ export function createAgentEndOfService(deps: AgentEndOfServiceDeps): AgentEndOf
 
   return {
     async run(agent, reason, actor) {
-      const archetype = archetypeOf(agent);
+      const blueprint = blueprintOf(agent);
       const processes = await endProcesses(agent, reason);
 
       let subscriptionsEnded: readonly EndedSubscription[] = [];
@@ -259,7 +259,7 @@ export function createAgentEndOfService(deps: AgentEndOfServiceDeps): AgentEndOf
         agentId: agent.id,
         agentSlug: agent.slug,
         agentName: agent.name,
-        archetype,
+        blueprint,
         reason,
         ...processes,
         subscriptionsEnded,
@@ -276,7 +276,7 @@ export function createAgentEndOfService(deps: AgentEndOfServiceDeps): AgentEndOf
           after: {
             slug: agent.slug,
             name: agent.name,
-            archetype,
+            blueprint,
             reason,
             process_outcome: report.processOutcome,
             ...(report.processDetail !== undefined ? { process_detail: report.processDetail } : {}),
@@ -292,7 +292,7 @@ export function createAgentEndOfService(deps: AgentEndOfServiceDeps): AgentEndOf
         log(`[end-of-service] audit for '${agent.slug}' failed: ${err instanceof Error ? err.message : String(err)}`);
       }
       log(
-        `[end-of-service] '${agent.slug}' (${archetype}): ${REASON_TEXT[reason]}; processes ${report.processOutcome} (${String(report.processes.length)}), subscriptions ended ${String(subscriptionsEnded.length)}, execution scopes ended ${String(scopesEnded)}, reservations released ${String(reservationsReleased.length)}`,
+        `[end-of-service] '${agent.slug}' (${blueprint}): ${REASON_TEXT[reason]}; processes ${report.processOutcome} (${String(report.processes.length)}), subscriptions ended ${String(subscriptionsEnded.length)}, execution scopes ended ${String(scopesEnded)}, reservations released ${String(reservationsReleased.length)}`,
       );
       return report;
     },

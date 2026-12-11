@@ -57,7 +57,7 @@ describe('agents.area (pg, ADR-0377)', { skip: !pgAvailable }, () => {
         description text,
         privacy_profile text NOT NULL DEFAULT 'default',
         status text NOT NULL DEFAULT 'enabled',
-        archetype text NOT NULL DEFAULT 'standard',
+        blueprint text NOT NULL DEFAULT 'standard',
         model_routing jsonb,
         canvas_position jsonb,
         created_at timestamptz NOT NULL DEFAULT now(),

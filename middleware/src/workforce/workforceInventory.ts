@@ -4,7 +4,7 @@
 // the compile are pure functions of a plan and this.
 
 import {
-  archetypeOf,
+  blueprintOf,
   kernelCapabilityEntries,
   type AgentRow,
   type ConfigStore,
@@ -33,7 +33,7 @@ export interface InventoryAgent {
   readonly slug: string;
   readonly name: string;
   readonly description: string | null;
-  readonly archetype: string;
+  readonly blueprint: string;
   readonly area: string | null;
   readonly isInstanceDefault: boolean;
   readonly availableToEveryone: boolean;
@@ -192,7 +192,7 @@ function capabilityOf(
     writes: Object.values(plugin.tool_side_effects ?? {}).includes('write'),
     networkOutbound: plugin.permissions_summary?.network_outbound ?? [],
     templates: (plugin.agent_templates ?? [])
-      .filter((template) => template.archetype === 'standard')
+      .filter((template) => template.blueprint === 'standard')
       .map((template) => ({
         id: template.id,
         name: template.name,
@@ -305,7 +305,7 @@ export async function readWorkforceInventory(deps: WorkforceInventoryDeps): Prom
         slug: agent.slug,
         name: agent.name,
         description: agent.description,
-        archetype: archetypeOf(agent),
+        blueprint: blueprintOf(agent),
         area: agent.area ?? null,
         isInstanceDefault: agent.slug === defaultSlug,
         availableToEveryone: agent.availableToEveryone === true,

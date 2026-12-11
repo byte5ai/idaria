@@ -1,10 +1,10 @@
 // Direct message as an agent's OWN channel identity (#2043): the
 // `asAgentSlug` branch of the targeted-send service.
 //
-// A facilitator reminds a person privately, or reports to the initiator, as
+// A moderator reminds a person privately, or reports to the initiator, as
 // itself. Rules, each a named outcome and never a throw:
 //
-//   - only 'user:<id>' principals; a group fan-out is not a facilitator's reach
+//   - only 'user:<id>' principals; a group fan-out is not a moderator's reach
 //   - the agent has an identity of its own on the channel, else `no_identity`
 //   - the agent moderates a conversation the recipient is part of (roster or
 //     a stored message of theirs), else `not_permitted`
@@ -116,7 +116,7 @@ export async function sendDirectAsOwnIdentity(
       principalId,
       unreachable(
         'not_permitted',
-        `'${principalId}' is not part of a conversation agent '${input.asAgentSlug}' moderates — it only writes to people of its own facilitations`,
+        `'${principalId}' is not part of a conversation agent '${input.asAgentSlug}' moderates — it only writes to people of its own moderations`,
       ),
     );
   }

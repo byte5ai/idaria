@@ -5,7 +5,7 @@ import type { PluginKind } from '../api/admin-v1.js';
  *
  * A `Record` over every kind, on purpose: the dispatch sites used to be
  * `switch` statements whose `default` was the agent runtime, so a kind added
- * to the manifest but not to one of them (#2088: `archetype` in the update
+ * to the manifest but not to one of them (#2088: `blueprint` in the update
  * and the deactivation path) was started a second time as an agent plugin, or
  * never stopped. A new kind without an entry here does not compile.
  *
@@ -21,8 +21,8 @@ const RUNTIME_OF_KIND: Readonly<Record<PluginKind, PluginRuntime>> = {
   integration: 'tool',
   skill: 'tool',
   model: 'tool',
-  // #2088 — an archetype plugin runs like a system function.
-  archetype: 'tool',
+  // #2088 — a blueprint plugin runs like a system function.
+  blueprint: 'tool',
   'system-function': 'tool',
   // Data-only packages run in the tool runtime, which starts no code for
   // them (`isDataOnlyPlugin`).

@@ -1,8 +1,8 @@
 /**
- * Native facilitators, kernel contract suite (#2068, kernel half; epic #2043):
+ * Native moderators, kernel contract suite (#2068, kernel half; epic #2043):
  * what is refused, who gets nothing, and when the kernel ends a subscription
- * on its own. The walk-through of one facilitation is in
- * `facilitatorContract.pg.test.ts`; both share `_helpers/facilitatorContractSuite.ts`.
+ * on its own. The walk-through of one moderation is in
+ * `moderatorContract.pg.test.ts`; both share `_helpers/moderatorContractSuite.ts`.
  *
  * The engine reaches the kernel as a plugin does since #2067: through an
  * execution scope of a process, `conversationMessages@2`, `agentTurn@2` and
@@ -21,20 +21,20 @@ import {
   CHAT_2,
   CHAT_3,
   contractSuite,
-} from './_helpers/facilitatorContractSuite.js';
+} from './_helpers/moderatorContractSuite.js';
 import {
-  bootFacilitatorKernel,
+  bootModeratorKernel,
   BUSINESS_PLUGIN,
   CHANNEL_TYPE,
   ENGINE_PLUGIN,
-} from './_helpers/facilitatorKernelHarness.js';
+} from './_helpers/moderatorKernelHarness.js';
 
 /** What a refused send says: the code, and why the execution authorization refused. */
 function refusalOf(outcome: { outcome: string; code?: string; executionCode?: string }): (string | undefined)[] {
   return [outcome.outcome, outcome.code, outcome.executionCode];
 }
 
-await contractSuite('native facilitators: kernel contract, guards (pg)', 'facilitatorGuards', (c) => {
+await contractSuite('native moderators: kernel contract, guards (pg)', 'moderatorGuards', (c) => {
   /** A turn request under a scope; the scope and process are the caller's claim. */
   const turnAs = (agentSlug: string, scopeId: string, processId: string, input: string) => ({
     agentSlug,
@@ -51,24 +51,24 @@ await contractSuite('native facilitators: kernel contract, guards (pg)', 'facili
   });
 
   it('a private request for help gets the refusal without a model call', async () => {
-    await c.facilitator('mara', 'aaaa-mara');
+    await c.moderator('mara', 'aaaa-mara');
     const bundle = c.k.registry.get('mara')!.built.bundle.agent;
     const answer = await bundle.chat({
       userMessage: 'Can you summarise our Q3 numbers?',
       userId: ANNA,
       origin: { channelType: CHANNEL_TYPE, scope: { kind: 'personal', userId: ANNA } },
     });
-    assert.match(answer.text, /facilitator, not an assistant/);
+    assert.match(answer.text, /moderator, not an assistant/);
     assert.equal(c.k.model.requests.length, 0);
   });
 
-  it('every enforced omission is refused for a facilitator', async () => {
-    await c.facilitator('mara', 'aaaa-mara');
+  it('every enforced omission is refused for a moderator', async () => {
+    await c.moderator('mara', 'aaaa-mara');
     await c.k.api('POST', '/agents', { slug: 'hr', name: 'hr' });
     const refused = async (method: string, path: string, body: unknown, omission: string): Promise<void> => {
       const res = await c.k.api(method, path, body);
       assert.equal(res.status, 409, `${method} ${path}: ${JSON.stringify(res.json)}`);
-      assert.deepEqual([res.json['error'], res.json['omission']], ['facilitator_omission', omission], path);
+      assert.deepEqual([res.json['error'], res.json['omission']], ['blueprint_omission', omission], path);
     };
     await refused('PATCH', '/agents/mara/plugins', { id: BUSINESS_PLUGIN, enabled: true }, 'plugin_grant');
     await refused('PUT', '/agents/mara/plugins', { plugins: [{ id: ENGINE_PLUGIN }, { id: BUSINESS_PLUGIN }] }, 'plugin_grant');
@@ -93,7 +93,7 @@ await contractSuite('native facilitators: kernel contract, guards (pg)', 'facili
     );
 
     // And the runtime, whatever reached the tables: a hand-written business
-    // grant gives the built facilitator nothing.
+    // grant gives the built moderator nothing.
     await c.pool.query(
       `INSERT INTO agent_plugins (agent_id, plugin_id, enabled) VALUES ($1, $2, true)`,
       [mara!.id, BUSINESS_PLUGIN],
@@ -106,7 +106,7 @@ await contractSuite('native facilitators: kernel contract, guards (pg)', 'facili
     assert.equal(orchestrator.offeredToolNames().has('crm_lookup'), false);
     assert.match(await orchestrator.dispatchTool('crm_lookup', {}), /not available to this agent/);
     assert.match(await orchestrator.dispatchTool('memory', { command: 'view', path: '/memories' }), /unknown tool|not available/i);
-    assert.equal(orchestrator.offeredToolNames().has('facilitation_start'), true);
+    assert.equal(orchestrator.offeredToolNames().has('moderation_start'), true);
   });
 
   it('a standard agent cannot use any of it', async () => {
@@ -122,9 +122,9 @@ await contractSuite('native facilitators: kernel contract, guards (pg)', 'facili
     await c.pool.query(`INSERT INTO agent_plugins (agent_id, plugin_id, enabled) VALUES ($1, $2, true)`, [hr!.id, ENGINE_PLUGIN]);
     await c.k.registry.reload();
     const orchestrator = c.k.registry.get('hr')!.built.orchestrator as unknown as { offeredToolNames(): ReadonlySet<string> };
-    assert.equal(orchestrator.offeredToolNames().has('facilitation_start'), false);
+    assert.equal(orchestrator.offeredToolNames().has('moderation_start'), false);
 
-    // No execution scope for an agent whose archetype the engine does not
+    // No execution scope for an agent whose blueprint the engine does not
     // deliver: there is no process of a standard agent to act for.
     const home = { channelType: CHANNEL_TYPE, conversationId: CHAT };
     const scope = await c.k.engine.execution.openScope({
@@ -138,9 +138,9 @@ await contractSuite('native facilitators: kernel contract, guards (pg)', 'facili
     assert.equal((await c.pool.query('SELECT 1 FROM conversation_reservations')).rows.length, 0, 'the chat is not reserved');
 
     const subscribe = await c.k.engine.messages.subscribe({ ...c.scope('hr'), processId: 'hr-1' }, { mode: 'all' });
-    assert.equal(subscribe.outcome === 'refused' && subscribe.code, 'not_facilitator');
+    assert.equal(subscribe.outcome === 'refused' && subscribe.code, 'not_moderator');
     const addressed = await c.k.engine.messages.subscribe({ ...c.scope('hr'), processId: 'hr-1' }, { mode: 'addressed' });
-    assert.equal(addressed.outcome === 'refused' && addressed.code, 'not_facilitator');
+    assert.equal(addressed.outcome === 'refused' && addressed.code, 'not_moderator');
     assert.equal(c.readsAll(hrKey), false);
     c.k.channel.core.emitConversationMessage!(c.event({}, hrKey));
     await c.flush();
@@ -155,8 +155,8 @@ await contractSuite('native facilitators: kernel contract, guards (pg)', 'facili
       authorization: { scopeId: 'no-such-scope', processId: 'hr-1', phase: 'active', purpose: 'moderation', emission: 'template' },
     });
     assert.deepEqual(refusalOf(post), ['unreachable', 'not_authorized', 'unknown_scope']);
-    // Not under the scope of a real facilitation either: a scope is one agent's.
-    await c.facilitator('mara', 'aaaa-mara', CHAT_2);
+    // Not under the scope of a real moderation either: a scope is one agent's.
+    await c.moderator('mara', 'aaaa-mara', CHAT_2);
     const mara = await c.moderate('mara', CHAT_2);
     const borrowedTurn = await c.k.engine.agentTurn.runTurn(turnAs('hr', mara.scopeId, mara.processId, 'hello'));
     assert.equal(borrowedTurn.outcome === 'refused' && borrowedTurn.code, 'not_bound');
@@ -172,15 +172,15 @@ await contractSuite('native facilitators: kernel contract, guards (pg)', 'facili
     assert.deepEqual(c.k.channel.sent, []);
   });
 
-  it('a plugin that is not the engine gets nothing, even for a real facilitation', async () => {
-    const maraKey = await c.facilitator('mara', 'aaaa-mara');
+  it('a plugin that is not the engine gets nothing, even for a real moderation', async () => {
+    const maraKey = await c.moderator('mara', 'aaaa-mara');
     const process = await c.moderate('mara');
     c.k.channel.core.emitConversationMessage!(c.event({}, maraKey));
     await c.flush();
     assert.equal((await c.k.engine.messages.listSince(process.scope)).events.length, 1, 'the engine has the event');
 
     // The other plugin knows everything a process is named by. It still has
-    // no scope: it cannot open one for a facilitator, and the engine's are
+    // no scope: it cannot open one for a moderator, and the engine's are
     // not its own.
     const snoop = c.k.servicesAs(BUSINESS_PLUGIN);
     const own = await snoop.execution.openScope({
@@ -237,28 +237,28 @@ await contractSuite('native facilitators: kernel contract, guards (pg)', 'facili
     assert.deepEqual(spent?.used, { actions: 0, modelCalls: 0 }, 'nothing was drawn from the engine\'s scope');
   });
 
-  it('the engine reaches facilitators in the other order too: installed after they exist', async () => {
+  it('the engine reaches moderators in the other order too: installed after they exist', async () => {
     await c.k.stop();
-    c.k = await bootFacilitatorKernel({ pool: c.pool, installed: [BUSINESS_PLUGIN] });
-    await c.k.api('POST', '/agents', { slug: 'mara', name: 'mara', archetype: 'facilitator' });
+    c.k = await bootModeratorKernel({ pool: c.pool, installed: [BUSINESS_PLUGIN] });
+    await c.k.api('POST', '/agents', { slug: 'mara', name: 'mara', blueprint: 'moderator' });
     const mara = await c.k.store.getAgentBySlug('mara');
     assert.deepEqual(await c.k.store.listAgentPlugins(mara!.id), [], 'no engine yet');
-    const status = await c.k.api('GET', '/agents/facilitation-engine');
+    const status = await c.k.api('GET', '/agents/moderation-engine');
     assert.deepEqual([status.json['state'], status.json['available']], ['none', false]);
     c.k.installed = [BUSINESS_PLUGIN, ENGINE_PLUGIN];
     await c.k.propagateInstall();
     assert.deepEqual((await c.k.store.listAgentPlugins(mara!.id)).map((p) => p.pluginId), [ENGINE_PLUGIN]);
     const orchestrator = c.k.registry.get('mara')!.built.orchestrator as unknown as { offeredToolNames(): ReadonlySet<string> };
-    assert.equal(orchestrator.offeredToolNames().has('facilitation_start'), true);
-    assert.equal((await c.k.api('GET', '/agents/facilitation-engine')).json['state'], 'bound');
+    assert.equal(orchestrator.offeredToolNames().has('moderation_start'), true);
+    assert.equal((await c.k.api('GET', '/agents/moderation-engine')).json['state'], 'bound');
   });
 
   it('the kernel ends a subscription when its ground is gone: engine, agent, identity', async () => {
-    // Three facilitations, each in a chat of its own: a chat is reserved for
+    // Three moderations, each in a chat of its own: a chat is reserved for
     // one process.
-    const maraKey = await c.facilitator('mara', 'aaaa-mara', CHAT);
-    const noraKey = await c.facilitator('nora', 'bbbb-nora', CHAT_2);
-    const idaKey = await c.facilitator('ida', 'cccc-ida', CHAT_3);
+    const maraKey = await c.moderator('mara', 'aaaa-mara', CHAT);
+    const noraKey = await c.moderator('nora', 'bbbb-nora', CHAT_2);
+    const idaKey = await c.moderator('ida', 'cccc-ida', CHAT_3);
     const mara = await c.moderate('mara', CHAT);
     await c.moderate('nora', CHAT_2);
     await c.moderate('ida', CHAT_3);
@@ -307,16 +307,16 @@ await contractSuite('native facilitators: kernel contract, guards (pg)', 'facili
         message: { text },
         authorization: mara.authorization,
       });
-    assert.equal((await send('this facilitation was interrupted')).outcome, 'delivered');
+    assert.equal((await send('this moderation was interrupted')).outcome, 'delivered');
     // …and with the scope ended, sending as the agent is over.
     await c.k.engine.execution.endScope(mara.scopeId, 'interrupted');
     assert.deepEqual(refusalOf(await send('still here?')), ['unreachable', 'not_authorized', 'scope_ended']);
-    assert.deepEqual(c.sent().map((s) => s.message.text), ['this facilitation was interrupted']);
+    assert.deepEqual(c.sent().map((s) => s.message.text), ['this moderation was interrupted']);
   });
 
   it('a deleted agent leaves no silenced conversation behind, and an uninstalled engine ends everything', async () => {
-    const maraKey = await c.facilitator('mara', 'aaaa-mara', CHAT);
-    const noraKey = await c.facilitator('nora', 'bbbb-nora', CHAT_2);
+    const maraKey = await c.moderator('mara', 'aaaa-mara', CHAT);
+    const noraKey = await c.moderator('nora', 'bbbb-nora', CHAT_2);
     await c.moderate('mara', CHAT);
     const nora = await c.moderate('nora', CHAT_2);
     c.k.messagesWiring.enableReconcile();
@@ -363,8 +363,8 @@ await contractSuite('native facilitators: kernel contract, guards (pg)', 'facili
   });
 
   it('a second machine learns of a subscribe and of its end through NOTIFY', async () => {
-    const maraKey = await c.facilitator('mara', 'aaaa-mara');
-    const other = await bootFacilitatorKernel({ pool: c.pool, listen: true });
+    const maraKey = await c.moderator('mara', 'aaaa-mara');
+    const other = await bootModeratorKernel({ pool: c.pool, listen: true });
     try {
       const seenThere = (): boolean => other.channel.core.isAllMessagesSubscribed!(CHANNEL_TYPE, CHAT, maraKey);
       assert.equal(seenThere(), false);
@@ -377,7 +377,7 @@ await contractSuite('native facilitators: kernel contract, guards (pg)', 'facili
       // The process ends its scope on this machine; this machine ends the
       // subscription, and the other one hears of it.
       c.k.messagesWiring.enableReconcile();
-      await c.k.engine.execution.endScope(process.scopeId, 'facilitation closed');
+      await c.k.engine.execution.endScope(process.scopeId, 'moderation closed');
       await until(false);
       assert.equal(seenThere(), false);
     } finally {
@@ -388,8 +388,8 @@ await contractSuite('native facilitators: kernel contract, guards (pg)', 'facili
   it('a forged NOTIFY changes nothing: the listener reads its state from the tables', async () => {
     // Any role that can log in may NOTIFY on the kernel's channels (a
     // plugin's database role too), with any payload.
-    const maraKey = await c.facilitator('mara', 'aaaa-mara');
-    const other = await bootFacilitatorKernel({ pool: c.pool, listen: true });
+    const maraKey = await c.moderator('mara', 'aaaa-mara');
+    const other = await bootModeratorKernel({ pool: c.pool, listen: true });
     try {
       const seenThere = (): boolean => other.channel.core.isAllMessagesSubscribed!(CHANNEL_TYPE, CHAT, maraKey);
       const rows = async (): Promise<unknown[]> =>

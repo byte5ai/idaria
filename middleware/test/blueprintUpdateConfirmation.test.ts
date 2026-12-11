@@ -1,6 +1,6 @@
 /**
- * #2088 — an update of an INSTALLED plugin that makes it an archetype plugin,
- * changes what its archetype is allowed, or moves its tables into its own
+ * #2088 — an update of an INSTALLED plugin that makes it a blueprint plugin,
+ * changes what its blueprint is allowed, or moves its tables into its own
  * schema is refused until the operator confirms it (rollout defect D32: such
  * updates ran at once, without a word).
  */
@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import { parse as parseYaml } from 'yaml';
 
 import type { Plugin } from '../src/api/admin-v1.js';
-import { archetypeUpdateReasons } from '../src/plugins/archetypeUpdateConfirmation.js';
+import { blueprintUpdateReasons } from '../src/plugins/blueprintUpdateConfirmation.js';
 import { ingestFailureStatus } from '../src/plugins/ingestErrorContract.js';
 import { InMemoryInstalledRegistry } from '../src/plugins/installedRegistry.js';
 import type { PluginCatalog } from '../src/plugins/manifestLoader.js';
@@ -22,28 +22,28 @@ import { PackageUploadService } from '../src/plugins/packageUploadService.js';
 import type { UploadedPackage, UploadedPackageStore } from '../src/plugins/uploadedPackageStore.js';
 import { buildZip } from './_helpers/pluginPackageZip.js';
 
-const DESCRIPTOR = { id: 'facilitator', omits: ['memory', 'tool_grant'], adds: ['agent_turn'], requires: ['own_channel_identity'], noun: 'a facilitator' };
+const DESCRIPTOR = { id: 'moderator', omits: ['memory', 'tool_grant'], adds: ['agent_turn'], requires: ['own_channel_identity'], noun: 'a moderator' };
 const tool = { kind: 'tool', requires: ['graphPool'] } as never;
-const archetypeOnPool = { kind: 'archetype', archetype: DESCRIPTOR, requires: ['graphPool@^1'] } as never;
-const archetypeOwnDb = { kind: 'archetype', archetype: DESCRIPTOR, requires: [] } as never;
+const blueprintOnPool = { kind: 'blueprint', blueprint: DESCRIPTOR, requires: ['graphPool@^1'] } as never;
+const blueprintOwnDb = { kind: 'blueprint', blueprint: DESCRIPTOR, requires: [] } as never;
 
-describe('#2088 archetypeUpdateReasons', () => {
+describe('#2088 blueprintUpdateReasons', () => {
   it('spec 2042 §5.10: an update that makes a plugin a system function is confirmed; one that already is one is not', () => {
     const systemFunction = { kind: 'system-function', requires: [] } as never;
-    assert.deepEqual(archetypeUpdateReasons(tool, systemFunction), ['becomes_system_function']);
-    assert.deepEqual(archetypeUpdateReasons({ kind: 'model' } as never, systemFunction), ['becomes_system_function']);
-    assert.deepEqual(archetypeUpdateReasons(systemFunction, systemFunction), []);
+    assert.deepEqual(blueprintUpdateReasons(tool, systemFunction), ['becomes_system_function']);
+    assert.deepEqual(blueprintUpdateReasons({ kind: 'model' } as never, systemFunction), ['becomes_system_function']);
+    assert.deepEqual(blueprintUpdateReasons(systemFunction, systemFunction), []);
   });
 
-  it('a plugin that becomes an archetype plugin, with or without its own database', () => {
-    assert.deepEqual(archetypeUpdateReasons(tool, archetypeOnPool), ['becomes_archetype']);
-    assert.deepEqual(archetypeUpdateReasons(tool, archetypeOwnDb), ['becomes_archetype', 'moves_database']);
+  it('a plugin that becomes a blueprint plugin, with or without its own database', () => {
+    assert.deepEqual(blueprintUpdateReasons(tool, blueprintOnPool), ['becomes_blueprint']);
+    assert.deepEqual(blueprintUpdateReasons(tool, blueprintOwnDb), ['becomes_blueprint', 'moves_database']);
   });
 
-  it('an archetype plugin that stops asking for the shared pool moves its tables', () => {
-    assert.deepEqual(archetypeUpdateReasons(archetypeOnPool, archetypeOwnDb), ['moves_database']);
-    const optional = { kind: 'archetype', archetype: DESCRIPTOR, optional_requires: ['graphPool'] } as never;
-    assert.deepEqual(archetypeUpdateReasons(optional, archetypeOwnDb), ['moves_database']);
+  it('a blueprint plugin that stops asking for the shared pool moves its tables', () => {
+    assert.deepEqual(blueprintUpdateReasons(blueprintOnPool, blueprintOwnDb), ['moves_database']);
+    const optional = { kind: 'blueprint', blueprint: DESCRIPTOR, optional_requires: ['graphPool'] } as never;
+    assert.deepEqual(blueprintUpdateReasons(optional, blueprintOwnDb), ['moves_database']);
   });
 
   it('a change of what the kernel enforces, in any of the lists or the id', () => {
@@ -51,37 +51,37 @@ describe('#2088 archetypeUpdateReasons', () => {
       { ...DESCRIPTOR, omits: ['memory'] },
       { ...DESCRIPTOR, adds: ['agent_turn', 'conversation_messages'] },
       { ...DESCRIPTOR, requires: [] },
-      { ...DESCRIPTOR, id: 'moderator' },
+      { ...DESCRIPTOR, id: 'mediator' },
     ]) {
-      const next = { kind: 'archetype', archetype: changed, requires: [] } as never;
-      assert.deepEqual(archetypeUpdateReasons(archetypeOwnDb, next), ['descriptor_changed']);
+      const next = { kind: 'blueprint', blueprint: changed, requires: [] } as never;
+      assert.deepEqual(blueprintUpdateReasons(blueprintOwnDb, next), ['descriptor_changed']);
     }
   });
 
   it('a plain version bump needs nothing: same lists in another order, other texts', () => {
     const reordered = {
-      kind: 'archetype',
-      archetype: { ...DESCRIPTOR, omits: ['tool_grant', 'memory'], noun: 'a moderator', roleContract: 'new words', label: 'Moderator' },
+      kind: 'blueprint',
+      blueprint: { ...DESCRIPTOR, omits: ['tool_grant', 'memory'], noun: 'a moderator', roleContract: 'new words', label: 'Moderator' },
       requires: [],
     } as never;
-    assert.deepEqual(archetypeUpdateReasons(archetypeOwnDb, reordered), []);
-    assert.deepEqual(archetypeUpdateReasons(archetypeOnPool, archetypeOnPool), []);
+    assert.deepEqual(blueprintUpdateReasons(blueprintOwnDb, reordered), []);
+    assert.deepEqual(blueprintUpdateReasons(blueprintOnPool, blueprintOnPool), []);
   });
 
-  it('never asks for an update to something that is not an archetype plugin', () => {
-    assert.deepEqual(archetypeUpdateReasons(tool, tool), []);
-    assert.deepEqual(archetypeUpdateReasons(archetypeOwnDb, tool), []);
+  it('never asks for an update to something that is not a blueprint plugin', () => {
+    assert.deepEqual(blueprintUpdateReasons(tool, tool), []);
+    assert.deepEqual(blueprintUpdateReasons(blueprintOwnDb, tool), []);
   });
 });
 
-describe('#2088 the ingest refuses an unconfirmed archetype update of an installed plugin', () => {
+describe('#2088 the ingest refuses an unconfirmed blueprint update of an installed plugin', () => {
   const ID = '@e2e/arch-own';
   let packagesDir: string;
   let manifest: string;
 
   beforeEach(async () => {
-    packagesDir = await fs.mkdtemp(path.join(os.tmpdir(), 'idaria-archetype-update-'));
-    manifest = await fs.readFile(new URL('./fixtures/archetype-plugin.manifest.yaml', import.meta.url), 'utf-8');
+    packagesDir = await fs.mkdtemp(path.join(os.tmpdir(), 'idaria-blueprint-update-'));
+    manifest = await fs.readFile(new URL('./fixtures/blueprint-plugin.manifest.yaml', import.meta.url), 'utf-8');
   });
   afterEach(async () => {
     await fs.rm(packagesDir, { recursive: true, force: true });
@@ -142,12 +142,12 @@ describe('#2088 the ingest refuses an unconfirmed archetype update of an install
       'dist/plugin.mjs': 'export function activate() {}\n',
       'migrations/0001_init.sql': 'CREATE TABLE IF NOT EXISTS plg_e2e_arch_own_things (id int);\n',
     });
-    const ingest = (confirmArchetype?: boolean) =>
+    const ingest = (confirmBlueprint?: boolean) =>
       service.ingest({
         fileBuffer: zip,
         originalFilename: 'arch-own-0.5.2.zip',
         uploadedBy: 'operator@example.test',
-        ...(confirmArchetype ? { confirmArchetype: true } : {}),
+        ...(confirmBlueprint ? { confirmBlueprint: true } : {}),
       }) as Promise<{ ok: boolean; code?: string; message?: string; details?: Record<string, unknown>; params?: unknown }>;
     return { ingest, packages, activations: () => activations };
   }
@@ -156,11 +156,11 @@ describe('#2088 the ingest refuses an unconfirmed archetype update of an install
     const h = await setup({ installedPlugin: { kind: 'tool', requires: ['graphPool'] } as never, installed: true });
     const refused = await h.ingest();
     assert.equal(refused.ok, false);
-    assert.equal(refused.code, 'package.archetype_confirmation_required');
-    assert.deepEqual(refused.details?.['reasons'], ['becomes_archetype', 'moves_database']);
-    assert.equal((refused.details?.['archetype'] as { id: string }).id, 'facilitator');
+    assert.equal(refused.code, 'package.blueprint_confirmation_required');
+    assert.deepEqual(refused.details?.['reasons'], ['becomes_blueprint', 'moves_database']);
+    assert.equal((refused.details?.['blueprint'] as { id: string }).id, 'moderator');
     assert.deepEqual(refused.params, { pluginId: ID, fromVersion: '0.5.1', toVersion: '0.5.2' });
-    assert.equal(ingestFailureStatus('package.archetype_confirmation_required'), 409);
+    assert.equal(ingestFailureStatus('package.blueprint_confirmation_required'), 409);
     assert.equal(h.packages.get(ID)?.version, '0.5.1');
     assert.equal(h.activations(), 0);
   });
@@ -178,10 +178,10 @@ describe('#2088 the ingest refuses an unconfirmed archetype update of an install
     assert.equal((await h.ingest()).ok, true);
   });
 
-  it('asks nothing for a plain version bump of the same archetype plugin', async () => {
-    const descriptor = (parseYaml(manifest) as { archetype: { id: string; omits: string[]; adds: string[]; requires: string[] } }).archetype;
+  it('asks nothing for a plain version bump of the same blueprint plugin', async () => {
+    const descriptor = (parseYaml(manifest) as { blueprint: { id: string; omits: string[]; adds: string[]; requires: string[] } }).blueprint;
     const h = await setup({
-      installedPlugin: { kind: 'archetype', archetype: descriptor, requires: [], optional_requires: [] } as never,
+      installedPlugin: { kind: 'blueprint', blueprint: descriptor, requires: [], optional_requires: [] } as never,
       installed: true,
     });
     const result = await h.ingest();

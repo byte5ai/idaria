@@ -109,7 +109,7 @@ describe('ADR-0416 · the ingest of an update that declares permissions.director
         fileBuffer: zip,
         originalFilename: 'directory-1.1.0.zip',
         uploadedBy: 'operator@example.test',
-        ...(confirm ? { confirmArchetype: true } : {}),
+        ...(confirm ? { confirmBlueprint: true } : {}),
       }) as Promise<{ ok: boolean; code?: string; message?: string; details?: Record<string, unknown> }>;
     return { ingest, packages };
   }
@@ -117,7 +117,7 @@ describe('ADR-0416 · the ingest of an update that declares permissions.director
   it('is refused until confirmed and names the declaration', async () => {
     const h = await setup(false, true);
     const refused = await h.ingest();
-    assert.equal(refused.code, 'package.archetype_confirmation_required');
+    assert.equal(refused.code, 'package.blueprint_confirmation_required');
     assert.deepEqual(refused.details?.['reasons'], ['adds_directory']);
     assert.deepEqual(refused.details?.['directory_resolve'], ['email']);
     assert.equal(h.packages.get(ID)?.version, '1.0.0');

@@ -532,7 +532,7 @@ void describe('#470 C16 — the grant takes effect in-process', () => {
   });
 
   void it('#2043 — tells the kernel after the re-activation, and a failing follow-up does not fail the consent', async () => {
-    // What is derived from a grant (which plugin is the facilitation engine)
+    // What is derived from a grant (which plugin is the moderation engine)
     // must be current when the answer goes out: the operator granted SQL and
     // the engine status still said `ungranted` until a cache aged out.
     const seen: string[] = [];
@@ -557,8 +557,8 @@ void describe('#470 C16 — the grant takes effect in-process', () => {
   });
 
   void it('#2043 — grant views are refreshed after the write and before the re-activation', async () => {
-    // The engine re-subscribes its live facilitations in activate(); with a
-    // stale view the kernel refused that as "not the facilitation engine".
+    // The engine re-subscribes its live moderations in activate(); with a
+    // stale view the kernel refused that as "not the moderation engine".
     const seen: string[] = [];
     const h = await makeHarness({
       declarePaths: [],

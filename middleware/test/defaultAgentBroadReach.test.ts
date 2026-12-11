@@ -34,7 +34,7 @@ interface Harness {
 async function harness(grantsOfMira: string[]): Promise<Harness> {
   const audits: AuditEntryInput[] = [];
   const upserts: Array<{ agentId: string | null }> = [];
-  const mira = { id: 'a-mira', slug: 'mira', name: 'Mira', status: 'enabled', archetype: 'standard' };
+  const mira = { id: 'a-mira', slug: 'mira', name: 'Mira', status: 'enabled', blueprint: 'standard' };
   const record = {
     id: mira.id,
     slug: mira.slug,

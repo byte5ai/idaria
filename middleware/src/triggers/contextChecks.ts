@@ -8,7 +8,7 @@ import type { StepExecutors } from './triggerChain.js';
 import type { TriggerStore } from './triggerStore.js';
 import type { Trigger, TriggerContextKind } from './types.js';
 
-/** A context whose liveness some module knows (a meeting, a facilitation). */
+/** A context whose liveness some module knows (a meeting, a moderation). */
 export type ContextLivenessProbe = (kind: TriggerContextKind, contextId: string) => Promise<boolean | undefined>;
 
 export function storeContextChecks(

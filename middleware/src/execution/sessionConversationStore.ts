@@ -138,7 +138,7 @@ export class SessionConversationStore {
         [input.channelType, input.conversationId],
       );
       const holder = held.rows[0] ? toReservation(held.rows[0]) : undefined;
-      if (holder && holder.holderKind === 'archetype_process' && holder.pluginId === input.pluginId && holder.processId === input.processId) {
+      if (holder && holder.holderKind === 'blueprint_process' && holder.pluginId === input.pluginId && holder.processId === input.processId) {
         return { ok: true, reservation: holder };
       }
       if (input.linkRequestId === undefined) {
@@ -148,7 +148,7 @@ export class SessionConversationStore {
         const home = await client.query<{ release_reason: string | null }>(
           `SELECT release_reason FROM conversation_reservations
             WHERE plugin_id = $1 AND process_id = $2 AND channel_type = $3 AND conversation_id = $4
-              AND holder_kind = 'archetype_process' AND role = 'home'
+              AND holder_kind = 'blueprint_process' AND role = 'home'
             ORDER BY reserved_at DESC LIMIT 1`,
           [input.pluginId, input.processId, input.channelType, input.conversationId],
         );
@@ -158,7 +158,7 @@ export class SessionConversationStore {
           const again = await client.query<ReservationDbRow>(
             `INSERT INTO conversation_reservations
                (channel_type, conversation_id, holder_kind, agent_id, plugin_id, process_id, role)
-             VALUES ($1, $2, 'archetype_process', $3, $4, $5, 'home')
+             VALUES ($1, $2, 'blueprint_process', $3, $4, $5, 'home')
              ON CONFLICT (channel_type, conversation_id) WHERE released_at IS NULL DO NOTHING
              RETURNING ${RESERVATION_COLS}`,
             [input.channelType, input.conversationId, input.agentId, input.pluginId, input.processId],
@@ -193,7 +193,7 @@ export class SessionConversationStore {
       const inserted = await client.query<ReservationDbRow>(
         `INSERT INTO conversation_reservations
            (channel_type, conversation_id, holder_kind, agent_id, plugin_id, process_id, role, session_state, session_id)
-         VALUES ($1, $2, 'archetype_process', $3, $4, $5, 'session', 'scheduled', $6)
+         VALUES ($1, $2, 'blueprint_process', $3, $4, $5, 'session', 'scheduled', $6)
          ON CONFLICT (channel_type, conversation_id) WHERE released_at IS NULL DO NOTHING
          RETURNING ${RESERVATION_COLS}`,
         [input.channelType, input.conversationId, input.agentId, input.pluginId, input.processId, input.sessionId ?? null],
@@ -236,7 +236,7 @@ export class SessionConversationStore {
     const res = await this.pool.query<ReservationDbRow>(
       `SELECT ${RESERVATION_COLS} FROM conversation_reservations
         WHERE plugin_id = $1 AND process_id = $2 AND channel_type = $3 AND conversation_id = $4
-          AND holder_kind = 'archetype_process' AND role = 'session'
+          AND holder_kind = 'blueprint_process' AND role = 'session'
         ORDER BY (released_at IS NULL) DESC, reserved_at DESC LIMIT 1`,
       [input.pluginId, input.processId, input.channelType, input.conversationId],
     );
@@ -261,7 +261,7 @@ export class SessionConversationStore {
       const res = await client.query<ReservationDbRow>(
         `SELECT ${RESERVATION_COLS} FROM conversation_reservations
           WHERE plugin_id = $1 AND process_id = $2 AND channel_type = $3 AND conversation_id = $4
-            AND holder_kind = 'archetype_process' AND role = 'session'
+            AND holder_kind = 'blueprint_process' AND role = 'session'
           ORDER BY (released_at IS NULL) DESC, reserved_at DESC LIMIT 1
           FOR UPDATE`,
         [input.pluginId, input.processId, input.channelType, input.conversationId],

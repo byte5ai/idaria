@@ -65,11 +65,11 @@ describe('conversationSend', () => {
       GROUND,
     );
     assert.equal(noIdentity.outcome === 'unreachable' ? noIdentity.code : '', 'no_identity');
-    // An agent whose archetype does not add posting as itself: not permitted,
+    // An agent whose blueprint does not add posting as itself: not permitted,
     // whatever was authorized.
     const notAdded = createConversationSendService({
       providers,
-      ownIdentity: { identityFor: () => ({ channelKey: '28:bot' }), archetypeAddsOwnIdentitySend: () => false },
+      ownIdentity: { identityFor: () => ({ channelKey: '28:bot' }), blueprintAddsOwnIdentitySend: () => false },
       log: () => undefined,
     });
     const closed = await notAdded.sendToConversation(

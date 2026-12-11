@@ -23,7 +23,7 @@ import type { NativeToolCallContext } from '@idaria/plugin-api';
 
 import { channelConversationId } from './channelConversationId.js';
 import { conversationPrincipal } from './conversationPrincipal.js';
-import { currentEngineTurn } from './facilitatorAgent.js';
+import { currentEngineTurn } from './moderatorAgent.js';
 import { kernelRecordAgreesWith, kernelTurnRecord } from './kernelTurnIdentity.js';
 import type { HeldWriter } from './bootHandles.js';
 import { assertKernelBuilt } from './kernelBuilt.js';
@@ -69,7 +69,7 @@ export function currentToolCallContext(): NativeToolCallContext | undefined {
  * channel identity of the turn. `TurnOrigin.principal` is NOT that form for
  * every channel. Discord, Slack and Telegram state the routing principal of
  * spec 2042 §5.3 there (`user:discord-user:<id>`, `user:<e-mail>`), which keys
- * selections and availability, not message authors. A facilitator that keyed
+ * selections and availability, not message authors. A moderator that keyed
  * the initiator by it counted the same person twice. The stated principal is
  * only the fallback for a turn without a channel user (web chat).
  */

@@ -1,6 +1,6 @@
 // Conversation-membership event fan-out (#330 B2 seam). Channel adapters emit
 // via `core.emitConversationEvent?.(event)`; kernel-side consumers (the
-// Facilitator's bot_added handshake, future group-aware agents) subscribe
+// Moderator's bot_added handshake, future group-aware agents) subscribe
 // here. Deliberately separate from ctx.events.emit / the Conductor
 // EventRouter: these are typed transport-lifecycle events, not
 // manifest-declared domain events — a bridge can be added by a consumer

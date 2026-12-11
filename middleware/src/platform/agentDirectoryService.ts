@@ -10,7 +10,7 @@ import {
   ADDRESSABLE_STATUS,
   ChannelResolver,
   ManagementRouter,
-  archetypeOf,
+  blueprintOf,
   speakerFor,
   type OrchestratorRegistry,
 } from '@idaria/orchestrator';
@@ -52,7 +52,7 @@ export function buildAgentDirectory(
         display_name: a.displayName,
         short_description: row?.identityShortDescription ?? null,
         avatar_url: speaker?.avatarUrl ?? null,
-        archetype: row ? archetypeOf(row) : null,
+        blueprint: row ? blueprintOf(row) : null,
       };
     })
     .sort((x, y) => x.display_name.localeCompare(y.display_name));

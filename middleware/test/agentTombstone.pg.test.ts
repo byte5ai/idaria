@@ -65,12 +65,6 @@ describe('agent tombstones (pg, migration 0072)', { skip: !pgAvailable }, () => 
     await bootstrap.end();
     pool = new Pool({ connectionString: PG_URL, max: 3, options: `-c search_path=${SCHEMA},public` });
     await runMultiOrchestratorMigrations(pool, () => undefined, MIGRATIONS_DIR);
-    // The CI schema job applies everything twice. 0081 (#2055) redefines the
-    // guard 0072 creates (the fallback setting it read is gone), so a second
-    // pass reapplies both, in order, like the job does.
-    for (const file of ['0072_agent_tombstones.sql', '0081_agent_default_entries.sql']) {
-      await pool.query(await readFile(resolve(MIGRATIONS_DIR, file), 'utf8'));
-    }
     store = new ConfigStore(pool);
     graph = new AgentGraphStore(pool);
   });
@@ -84,7 +78,7 @@ describe('agent tombstones (pg, migration 0072)', { skip: !pgAvailable }, () => 
     const sales = await agentWithChildren('sales');
     const tombstone = await store.deleteAgent(sales.id, 'marcel@example.test');
     assert.deepEqual(
-      [tombstone?.id, tombstone?.slug, tombstone?.name, tombstone?.archetype, tombstone?.deletedBy],
+      [tombstone?.id, tombstone?.slug, tombstone?.name, tombstone?.blueprint, tombstone?.deletedBy],
       [sales.id, 'sales', 'SALES', 'standard', 'marcel@example.test'],
     );
     assert.ok(Date.parse(tombstone!.deletedAt) > 0);
@@ -165,11 +159,11 @@ describe('agent tombstones (pg, migration 0072)', { skip: !pgAvailable }, () => 
     assert.equal(await store.purgeAgent(standard.id), true);
   });
 
-  it('#2055: a facilitator cannot be a default agent (default_agent_not_facilitator)', async () => {
-    const mara = await store.createAgent({ slug: 'mara-default', name: 'Mara', archetype: 'facilitator' });
+  it('#2055: a moderator cannot be a default agent (default_agent_not_moderator)', async () => {
+    const mara = await store.createAgent({ slug: 'mara-default', name: 'Mara', blueprint: 'moderator' });
     await assert.rejects(
       store.routing.upsertDefaultEntry({ principal: 'user:anna@example.com', channelType: null, agentId: mara.id }),
-      (err: { constraint?: string }) => err.constraint === 'default_agent_not_facilitator',
+      (err: { constraint?: string }) => err.constraint === 'default_agent_not_moderator',
     );
     await store.purgeAgent((await store.deleteAgent(mara.id))!.id);
   });
@@ -189,14 +183,14 @@ describe('agent tombstones (pg, migration 0072)', { skip: !pgAvailable }, () => 
     assert.equal(await store.purgeAgent(tombstone.id), false);
   });
 
-  it('a facilitator keeps its archetype as a tombstone', async () => {
-    const mara = await store.createAgent({ slug: 'mara', name: 'Mara', archetype: 'facilitator' });
+  it('a moderator keeps its blueprint as a tombstone', async () => {
+    const mara = await store.createAgent({ slug: 'mara', name: 'Mara', blueprint: 'moderator' });
     const tombstone = await store.deleteAgent(mara.id);
-    assert.equal(tombstone?.archetype, 'facilitator');
-    const row = await pool.query<{ archetype: string; status: string }>(
-      'SELECT archetype, status FROM agents WHERE id = $1',
+    assert.equal(tombstone?.blueprint, 'moderator');
+    const row = await pool.query<{ blueprint: string; status: string }>(
+      'SELECT blueprint, status FROM agents WHERE id = $1',
       [mara.id],
     );
-    assert.deepEqual(row.rows[0], { archetype: 'facilitator', status: 'disabled' });
+    assert.deepEqual(row.rows[0], { blueprint: 'moderator', status: 'disabled' });
   });
 });

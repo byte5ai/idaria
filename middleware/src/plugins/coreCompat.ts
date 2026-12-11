@@ -117,19 +117,19 @@ const LEGACY_GRANTS_REASON =
  * Why a version below its minimum cannot start, per plugin (default: the
  * retired legacy service grants of #1463).
  *
- * `@idaria/agent-facilitator` before 1.0.0 ran a facilitation as a Conductor
- * pattern and through kernel services that were removed when facilitators
- * became native (#2043). On this core it still loaded: `query_facilitator`
+ * `@idaria/agent-facilitator` before 1.0.0 ran a moderation as a Conductor
+ * pattern and through kernel services that were removed when moderators
+ * became native (#2043). On this core it still loaded: its query tool
  * stayed on every agent it was attached to, its start failed inside
- * ("ephemeral pattern 'facilitation' not found") and the group was told "the
- * facilitation is started" while nothing ran. Nothing was posted through
+ * (its Conductor pattern no longer exists) and the group was told "the
+ * moderation is started" while nothing ran. Nothing was posted through
  * another bot, but an agent that offers a moderation that cannot run is what
- * the native facilitator exists to prevent, so the core does not start it.
+ * the native moderator exists to prevent, so the core does not start it.
  */
 export const MINIMUM_STARTABLE_REASONS: Readonly<Record<string, string>> = Object.freeze({
   '@idaria/agent-facilitator':
-    'it runs facilitations through the Conductor pattern and kernel services that were removed ' +
-    'when facilitators became native; it would offer moderations that cannot start',
+    'it runs moderations through the Conductor pattern and kernel services that were removed ' +
+    'when moderators became native; it would offer moderations that cannot start',
 });
 
 /** A plugin version this core refuses to start (see {@link startableRefusal}). */

@@ -88,7 +88,7 @@ const TEMPLATES: Record<SystemNoticeCode, Record<NoticeLocale, Template>> = {
     de: (a) => `Das ist der eigene Bot von ${a}: Hier antwortet immer ${a}. Andere Agenten erreichst du über ihren eigenen Bot oder den gemeinsamen Bot.`,
     en: (a) => `This is ${a}'s own bot: ${a} always answers here. Reach other agents through their own bot or the shared bot.`,
   },
-  archetype_plugin_removed: {
+  blueprint_plugin_removed: {
     de: (a) =>
       `${a} steht nicht mehr zur Verfügung: Das Plugin für die Rolle von ${a} wurde entfernt. Laufende Abläufe von ${a} wurden abgebrochen; ausstehende Abschlussnachrichten werden nicht mehr gesendet. Bitte wende dich an deinen Administrator.`,
     en: (a) =>

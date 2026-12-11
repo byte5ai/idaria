@@ -22,7 +22,7 @@ function tenant(chats: number): TeamsTargetDirectory {
     teams: {
       available: true,
       items: [
-        { id: 'c6031502-025c-4297-92c6-b734e17e46c5', displayName: 'idaria facilitator test team' },
+        { id: 'c6031502-025c-4297-92c6-b734e17e46c5', displayName: 'idaria moderator test team' },
         { id: '11111111-2222-4333-8444-555555555555', displayName: 'Vertrieb' },
       ],
     },
@@ -92,9 +92,9 @@ describe('teams target directory: bounded, shared, searchable (#2043 D8)', () =>
     assert.deepEqual(byMember.chats.items.map((chat) => chat.id), ['19:0701@thread.v2']);
     assert.deepEqual([byMember.chats.total, byMember.chats.matched], [725, 1]);
     assert.equal(byMember.teams.matched, 0);
-    const byTeam = pageOfTeamsTargets(directory, { q: 'FACILITATOR' });
+    const byTeam = pageOfTeamsTargets(directory, { q: 'MODERATOR' });
     assert.ok(byTeam.teams.available);
-    assert.deepEqual(byTeam.teams.items.map((team) => team.displayName), ['idaria facilitator test team']);
+    assert.deepEqual(byTeam.teams.items.map((team) => team.displayName), ['idaria moderator test team']);
     const byId = pageOfTeamsTargets(directory, { q: '19:0003@' });
     assert.ok(byId.chats.available);
     assert.equal(byId.chats.matched, 1);

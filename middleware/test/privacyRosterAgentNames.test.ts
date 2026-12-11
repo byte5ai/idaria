@@ -260,7 +260,7 @@ describe('OrchestratorRegistry.agentNames — the roster behind agentNames@1', (
           id: '00000000-0000-0000-0000-0000000000b3',
           slug: 'clippy',
           name: CLIPPY,
-          archetype: 'standard',
+          blueprint: 'standard',
           deletedAt: '2026-11-23T00:00:00.000Z',
           deletedBy: null,
         },

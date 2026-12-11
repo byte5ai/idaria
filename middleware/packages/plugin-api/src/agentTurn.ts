@@ -4,7 +4,7 @@
 // sends it through its own outbox.
 //
 // The turn runs inside the agent's normal envelope: its identity prompt
-// (including the neutrality block for facilitators), model policy, privacy
+// (including the neutrality block for moderators), model policy, privacy
 // shield and receipts all apply. Kernel-published, optional.
 
 import type {
@@ -46,13 +46,13 @@ export type AgentTurnOutcome =
  *  defaults of the engine live in the engine's own tables. */
 export interface AgentProfile {
   agentSlug: string;
-  /** @deprecated the previous name of {@link archetype}; removed together
+  /** @deprecated the previous name of {@link blueprint}; removed together
    *  with the `agents.kind` column. */
-  kind: 'standard' | 'facilitator';
-  /** The agent's archetype (`agents.archetype`, #2088): `standard`, or one
-   *  an archetype plugin registered. Absent on a kernel older than 1.58.0:
+  kind: 'standard' | 'moderator';
+  /** The agent's blueprint (`agents.blueprint`, #2088): `standard`, or one
+   *  a blueprint plugin registered. Absent on a kernel older than 1.58.0:
    *  read {@link kind}. */
-  archetype?: string;
+  blueprint?: string;
   /** The name the agent wears (its identity's display name, else its label). */
   displayName: string;
   shortDescription?: string;
@@ -62,13 +62,13 @@ export interface AgentProfile {
   ownIdentityChannelTypes: readonly string[];
   /**
    * #2066 — the settings the operator gave this agent, for the fields its
-   * archetype declares (`archetype.agent_settings` in the archetype plugin's
+   * blueprint declares (`blueprint.agent_settings` in the blueprint plugin's
    * manifest): a string for an `enum` field, a list of numbers for a
    * `number_list` field. Only fields that are set appear; a missing key means
    * the plugin's own instance setting applies. Absent on a kernel older than
    * 1.80.0, and when nothing is set.
    */
-  archetypeSettings?: Readonly<Record<string, string | readonly number[]>>;
+  blueprintSettings?: Readonly<Record<string, string | readonly number[]>>;
 }
 
 export interface AgentTurnService {

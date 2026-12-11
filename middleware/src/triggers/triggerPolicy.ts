@@ -276,7 +276,7 @@ export function parseActions(
   // can tell "nothing new" for it, so it runs (within its budget).
   if (firstTurn >= 0 && !hasCheckBeforeTurn && kind !== 'wake_at' && origin === 'agent') {
     const prefix: TriggerStep[] = [];
-    if (contextKind === 'meeting' || contextKind === 'facilitation') prefix.push({ type: 'check', check: 'context_live' });
+    if (contextKind === 'meeting' || contextKind === 'moderation') prefix.push({ type: 'check', check: 'context_live' });
     if (kind === 'wake_every') prefix.push({ type: 'check', check: 'new_activity' });
     return { ok: true, value: [...prefix, ...steps] };
   }

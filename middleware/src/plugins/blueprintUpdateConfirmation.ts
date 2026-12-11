@@ -1,13 +1,13 @@
 // #2088 — when replacing an INSTALLED plugin's version needs the operator's
 // explicit confirmation.
 //
-// Installing an archetype plugin is confirmed at the install job. An update
+// Installing a blueprint plugin is confirmed at the install job. An update
 // swaps the running instance without one, so the same decisions could arrive
 // unseen with a new version:
 //
-//   becomes_archetype    the plugin was an ordinary plugin and now delivers
-//                        an agent archetype;
-//   descriptor_changed   what agents of its archetype may do and never get
+//   becomes_blueprint    the plugin was an ordinary plugin and now delivers
+//                        an agent blueprint;
+//   descriptor_changed   what agents of its blueprint may do and never get
 //                        differs from the installed version;
 //   moves_database       the new version keeps its tables in its own schema
 //                        (it no longer asks for the shared pool): the tables
@@ -48,14 +48,14 @@
 //                        version: its tool can reach agents that hold the
 //                        plugin. Adding the flag narrows and needs nothing.
 //
-// A plain version bump of an archetype plugin needs no confirmation.
+// A plain version bump of a blueprint plugin needs no confirmation.
 
-import type { Plugin, PluginArchetype } from '../api/admin-v1.js';
-import { ownsItsDatabase } from '../platform/archetypeDatabase.js';
+import type { Plugin, PluginBlueprint } from '../api/admin-v1.js';
+import { ownsItsDatabase } from '../platform/blueprintDatabase.js';
 import { addsTurnUploads } from '../turnUploads/declaration.js';
 
-export type ArchetypeUpdateReason =
-  | 'becomes_archetype'
+export type BlueprintUpdateReason =
+  | 'becomes_blueprint'
   | 'descriptor_changed'
   | 'moves_database'
   | 'becomes_system_function'
@@ -65,7 +65,7 @@ export type ArchetypeUpdateReason =
   | 'adds_turn_uploads'
   | 'removes_conductor_only';
 
-type Described = Pick<Plugin, 'kind' | 'archetype'> & {
+type Described = Pick<Plugin, 'kind' | 'blueprint'> & {
   readonly permissions_summary?: Pick<
     Plugin['permissions_summary'],
     'kernel_capabilities' | 'directory_resolve' | 'direct_messages' | 'turn_uploads'
@@ -79,23 +79,23 @@ const sorted = (values: readonly string[] | undefined): string[] => [...(values 
 
 /** What the kernel enforces of a descriptor: its id and the three lists.
  *  Labels and texts may change without a confirmation. */
-function enforcedPart(archetype: PluginArchetype | undefined): string {
+function enforcedPart(blueprint: PluginBlueprint | undefined): string {
   return JSON.stringify({
-    id: archetype?.id ?? null,
-    omits: sorted(archetype?.omits),
-    adds: sorted(archetype?.adds),
-    requires: sorted(archetype?.requires),
+    id: blueprint?.id ?? null,
+    omits: sorted(blueprint?.omits),
+    adds: sorted(blueprint?.adds),
+    requires: sorted(blueprint?.requires),
   });
 }
 
-export function archetypeUpdateReasons(installed: Described, next: Described): ArchetypeUpdateReason[] {
+export function blueprintUpdateReasons(installed: Described, next: Described): BlueprintUpdateReason[] {
   if (next.kind === 'system-function') {
     return installed.kind === 'system-function' ? [] : ['becomes_system_function'];
   }
-  if (next.kind !== 'archetype') return [];
-  const reasons: ArchetypeUpdateReason[] = [];
-  if (installed.kind !== 'archetype') reasons.push('becomes_archetype');
-  else if (enforcedPart(installed.archetype) !== enforcedPart(next.archetype)) reasons.push('descriptor_changed');
+  if (next.kind !== 'blueprint') return [];
+  const reasons: BlueprintUpdateReason[] = [];
+  if (installed.kind !== 'blueprint') reasons.push('becomes_blueprint');
+  else if (enforcedPart(installed.blueprint) !== enforcedPart(next.blueprint)) reasons.push('descriptor_changed');
   if (ownsItsDatabase(next) && !ownsItsDatabase(installed)) reasons.push('moves_database');
   return reasons;
 }
@@ -133,11 +133,11 @@ export function removedConductorOnlyTools(
 }
 
 /** Every reason an update of an installed plugin needs the operator's
- *  explicit confirmation: the archetype/kind reasons, ADR-0407's, ADR-0416's,
+ *  explicit confirmation: the blueprint/kind reasons, ADR-0407's, ADR-0416's,
  *  ADR-0420's and ADR-0415's. */
-export function updateConfirmationReasons(installed: Described, next: Described): ArchetypeUpdateReason[] {
+export function updateConfirmationReasons(installed: Described, next: Described): BlueprintUpdateReason[] {
   return [
-    ...archetypeUpdateReasons(installed, next),
+    ...blueprintUpdateReasons(installed, next),
     ...(addedKernelCapabilities(installed, next).length > 0 ? (['adds_kernel_capabilities'] as const) : []),
     ...(addsDirectory(installed, next) ? (['adds_directory'] as const) : []),
     ...(addedDirectMessageChannels(installed, next).length > 0 ? (['adds_direct_messages'] as const) : []),

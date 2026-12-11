@@ -295,14 +295,14 @@ test('SC-008: binding-move surfaces on next resolve (registry diff handles in-fl
   );
 });
 
-test('#2060: a binding to a facilitator is rejected at resolve time, never answered through a foreign bot', async () => {
+test('#2060: a binding to a moderator is rejected at resolve time, never answered through a foreign bot', async () => {
   const mara = '00000000-0000-0000-0000-0000000000f1';
   const registry = await buildRegistry({
     ...twoAgentSnap,
-    agents: [...twoAgentSnap.agents, agent('mara', mara, { archetype: 'facilitator' })],
+    agents: [...twoAgentSnap.agents, agent('mara', mara, { blueprint: 'moderator' })],
     channelBindings: [
       ...twoAgentSnap.channelBindings,
-      // The default bot's key, bound to the facilitator by hand.
+      // The default bot's key, bound to the moderator by hand.
       { channelType: 'teams', channelKey: '28:default-bot', agentId: mara, createdAt: new Date(0) },
     ],
     // …while its OWN bot routes to it.
@@ -342,7 +342,7 @@ test('#2088: a conversation bound to a deleted agent is refused; the default age
     ],
     channelIdentities: [{ channelType: 'teams', channelKey: '28:gone-bot', agentId: gone }],
     tombstones: [
-      { id: gone, slug: 'mira', name: 'Mira', archetype: 'standard', deletedAt: '2026-11-19T10:00:00.000Z', deletedBy: null },
+      { id: gone, slug: 'mira', name: 'Mira', blueprint: 'standard', deletedAt: '2026-11-19T10:00:00.000Z', deletedBy: null },
     ],
   } as ConfigSnapshot;
   const registry = await buildRegistry(snapshot);

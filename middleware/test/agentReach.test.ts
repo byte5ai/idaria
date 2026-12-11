@@ -179,7 +179,7 @@ describe('isCapabilityPlugin', () => {
     assert.equal(isCapabilityPlugin(p('@a/teams', 'channel')), false);
     assert.equal(isCapabilityPlugin(p('@a/llm', 'model')), false);
     assert.equal(isCapabilityPlugin(p('@a/memory', 'system-function')), false);
-    assert.equal(isCapabilityPlugin(p('@a/facilitator', 'archetype')), false);
+    assert.equal(isCapabilityPlugin(p('@a/moderator', 'blueprint')), false);
     assert.equal(isCapabilityPlugin(p('@idaria/orchestrator', 'tool')), false);
     assert.equal(isCapabilityPlugin(p('@a/ref', 'agent', { is_reference_only: true })), false);
     assert.equal(isCapabilityPlugin(undefined), false);

@@ -1,5 +1,5 @@
 /**
- * #2088 (spec A §5.10, criterion 37) — the database of an archetype plugin
+ * #2088 (spec A §5.10, criterion 37) — the database of a blueprint plugin
  * that owns it (its manifest does not require the shared pool), against a
  * real Postgres.
  *
@@ -31,14 +31,14 @@ import { runMultiOrchestratorMigrations } from '../packages/harness-orchestrator
 import { adaptManifestV1 } from '../src/plugins/manifestLoader.js';
 import type { PluginCatalog } from '../src/plugins/manifestLoader.js';
 import {
-  ArchetypeDatabaseError,
+  BlueprintDatabaseError,
   revokeCreateStatement,
-  archetypeDatabaseNames,
-  createArchetypeDatabase,
+  blueprintDatabaseNames,
+  createBlueprintDatabase,
   ownDatabaseEdges,
   ownsItsDatabase,
-  type ArchetypeDatabase,
-} from '../src/platform/archetypeDatabase.js';
+  type BlueprintDatabase,
+} from '../src/platform/blueprintDatabase.js';
 import {
   type CreatePluginContextOptions,
 } from '../src/platform/pluginContext.js';
@@ -50,7 +50,7 @@ import {
 import { createPluginContext } from './_helpers/kernelBuiltFactories.js';
 
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
-  label: 'archetypeDatabase',
+  label: 'blueprintDatabase',
   vars: ['PLUGIN_SQL_PG_TEST_URL', 'GRAPH_PG_TEST_URL', 'DATABASE_URL'],
   timeoutMs: 1_500,
 });
@@ -73,15 +73,15 @@ const KERNEL_TABLES = [
 const RUN = randomBytes(4).toString('hex');
 const PLUGIN = `@k3t${RUN}/arch`;
 const SIBLING = `@k3t${RUN}/arch-x`;
-const NAMES = archetypeDatabaseNames(PLUGIN);
+const NAMES = blueprintDatabaseNames(PLUGIN);
 const LEDGER = `${NAMES.tablePrefix}migrations`;
 const SECRET = randomBytes(32);
 
-const FACILITATOR_BLOCK = {
+const MODERATOR_BLOCK = {
   id: `k3t${RUN}`,
-  label: { en: 'Test archetype', de: 'Testarchetyp' },
-  label_plural: { en: 'Test archetypes', de: 'Testarchetypen' },
-  description: { en: 'An archetype for the database tests.', de: 'Ein Archetyp für die Datenbanktests.' },
+  label: { en: 'Test blueprint', de: 'Testblueprint' },
+  label_plural: { en: 'Test blueprints', de: 'Testblueprints' },
+  description: { en: 'A blueprint for the database tests.', de: 'Ein Blueprint für die Datenbanktests.' },
   noun: 'a test agent',
   omits: [],
   adds: [],
@@ -105,7 +105,7 @@ async function codeOf(work: () => Promise<unknown>): Promise<string | undefined>
   return undefined;
 }
 
-describe('#2088 archetype plugin database', { skip: !pgAvailable }, () => {
+describe('#2088 blueprint plugin database', { skip: !pgAvailable }, () => {
   const adminRole = `k3t_admin_${RUN}`;
   const plainRole = `k3t_plain_${RUN}`;
   const database = `k3t_db_${RUN}`;
@@ -113,7 +113,7 @@ describe('#2088 archetype plugin database', { skip: !pgAvailable }, () => {
   let superuser: Pool;
   let admin: Pool;
   let adminUrl: string;
-  let db: ArchetypeDatabase;
+  let db: BlueprintDatabase;
   let root: string;
   const logs: string[] = [];
 
@@ -153,7 +153,7 @@ describe('#2088 archetype plugin database', { skip: !pgAvailable }, () => {
       `CREATE TABLE IF NOT EXISTS ${NAMES.tablePrefix}things (id serial PRIMARY KEY, label text NOT NULL);
        CREATE TABLE ${NAMES.tablePrefix}votes (id bigserial PRIMARY KEY, thing_id int NOT NULL REFERENCES ${NAMES.tablePrefix}things (id), choice text NOT NULL);`,
     );
-    db = createArchetypeDatabase({
+    db = createBlueprintDatabase({
       adminPool: () => admin,
       connectionString: adminUrl,
       secret: SECRET,
@@ -178,9 +178,9 @@ describe('#2088 archetype plugin database', { skip: !pgAvailable }, () => {
   function catalog(opts: { requiresPool?: boolean } = {}): PluginCatalog {
     const manifest = {
       schema_version: '1',
-      identity: { id: PLUGIN, kind: 'archetype', domain: 'test.k3', name: 'K3', version: '1.0.0' },
+      identity: { id: PLUGIN, kind: 'blueprint', domain: 'test.k3', name: 'K3', version: '1.0.0' },
       ...(opts.requiresPool ? { requires: ['graphPool@^1'] } : {}),
-      archetype: FACILITATOR_BLOCK,
+      blueprint: MODERATOR_BLOCK,
       permissions: { sql: { ledger: LEDGER, migrations: 'migrations' } },
     };
     const plugin = adaptManifestV1(manifest);
@@ -204,7 +204,7 @@ describe('#2088 archetype plugin database', { skip: !pgAvailable }, () => {
       serviceRegistry,
       sqlGranted: true,
       packageRoot: root,
-      ...(withDatabase ? { archetypeDatabase: await db.ensure(PLUGIN) } : {}),
+      ...(withDatabase ? { blueprintDatabase: await db.ensure(PLUGIN) } : {}),
       nativeToolRegistry: { register: stub, registerHandler: stub },
       routeRegistry: { register: stub, disposeBySource: () => 0 },
       jobScheduler: { register: stub, stopForPlugin: (): void => {} },
@@ -312,7 +312,7 @@ describe('#2088 archetype plugin database', { skip: !pgAvailable }, () => {
 
   it('runs migrations as the migration role in the schema; the runtime role writes the tables but not the ledger', async () => {
     const ctx = await context(true);
-    assert.ok(ctx.sql?.query && ctx.sql.transaction, 'an archetype plugin gets query and transaction');
+    assert.ok(ctx.sql?.query && ctx.sql.transaction, 'a blueprint plugin gets query and transaction');
     assert.equal(ctx.sql.schema, NAMES.schema);
     assert.equal(ctx.sql.seedLedger, undefined, 'no access to the core ledger');
 
@@ -424,7 +424,7 @@ describe('#2088 archetype plugin database', { skip: !pgAvailable }, () => {
   });
 
   it('is idempotent, also when two replicas set the database up at the same moment', async () => {
-    const other = createArchetypeDatabase({ adminPool: () => admin, connectionString: adminUrl, secret: SECRET });
+    const other = createBlueprintDatabase({ adminPool: () => admin, connectionString: adminUrl, secret: SECRET });
     try {
       const [a, b] = await Promise.all([db.ensure(PLUGIN), other.ensure(PLUGIN)]);
       assert.equal(a.runtimeRole, b.runtimeRole);
@@ -449,7 +449,7 @@ describe('#2088 archetype plugin database', { skip: !pgAvailable }, () => {
       await assert.rejects(
         () => db.ensure(PLUGIN),
         (err: unknown) =>
-          err instanceof ArchetypeDatabaseError &&
+          err instanceof BlueprintDatabaseError &&
           err.code === 'not_isolated' &&
           err.message.includes('public.agents'),
       );
@@ -478,7 +478,7 @@ describe('#2088 archetype plugin database', { skip: !pgAvailable }, () => {
       await assert.rejects(
         () => db.ensure(PLUGIN),
         (err: unknown) =>
-          err instanceof ArchetypeDatabaseError &&
+          err instanceof BlueprintDatabaseError &&
           err.code === 'not_isolated' &&
           err.message.includes(NAMES.migrationRole) &&
           err.message.includes('in schema public') &&
@@ -494,7 +494,7 @@ describe('#2088 archetype plugin database', { skip: !pgAvailable }, () => {
 
   it('says what the administrator has to run when the kernel\'s user may not create roles', async () => {
     const plain = new Pool({ connectionString: withUser(PG_URL as string, plainRole, adminPassword, database), max: 1 });
-    const limited = createArchetypeDatabase({
+    const limited = createBlueprintDatabase({
       adminPool: () => plain,
       connectionString: adminUrl,
       secret: SECRET,
@@ -503,12 +503,12 @@ describe('#2088 archetype plugin database', { skip: !pgAvailable }, () => {
       await assert.rejects(
         () => limited.ensure(`@k3t${RUN}/other`),
         (err: unknown) =>
-          err instanceof ArchetypeDatabaseError &&
+          err instanceof BlueprintDatabaseError &&
           err.code === 'cannot_create_roles' &&
           /CREATEROLE/.test(err.message),
       );
       const roles = await admin.query('SELECT 1 FROM pg_roles WHERE rolname = $1', [
-        archetypeDatabaseNames(`@k3t${RUN}/other`).runtimeRole,
+        blueprintDatabaseNames(`@k3t${RUN}/other`).runtimeRole,
       ]);
       assert.equal(roles.rowCount, 0, 'nothing half-created');
     } finally {
@@ -557,7 +557,7 @@ describe('#2088 archetype plugin database', { skip: !pgAvailable }, () => {
       uiRouteCatalog: { register: stub, registerNav: stub, disposeBySource: () => 0 },
       jobScheduler: { register: stub, stopForPlugin: (): void => {} },
       sqlGrantStore: { get: async (): Promise<{ ledger: string }> => ({ ledger: LEDGER }) },
-      archetypeDatabase: db,
+      blueprintDatabase: db,
       log: (msg: string): void => void runtimeLogs.push(msg),
     } as unknown as ToolPluginRuntimeDeps);
 
@@ -612,10 +612,10 @@ describe('#2088 archetype plugin database', { skip: !pgAvailable }, () => {
     const before = await context(true);
     await before.sql!.runMigrations({ dir: 'processes' });
     await before.sql!.query!(`INSERT INTO ${NAMES.tablePrefix}processes (id, state, step) VALUES ('p-1', 'active', 3), ('p-2', 'closed', 9)`);
-    // Restart: every pool of the kernel's archetype databases is gone; a new
+    // Restart: every pool of the kernel's blueprint databases is gone; a new
     // instance logs the plugin in again with the same derived credentials.
     await db.closeAll();
-    db = createArchetypeDatabase({ adminPool: () => admin, connectionString: adminUrl, secret: SECRET, log: (m) => void logs.push(m) });
+    db = createBlueprintDatabase({ adminPool: () => admin, connectionString: adminUrl, secret: SECRET, log: (m) => void logs.push(m) });
     const after = await context(true);
     const open = await after.sql!.query!<{ id: string; step: number }>(
       `SELECT id, step FROM ${NAMES.tablePrefix}processes WHERE state = 'active'`,
@@ -627,21 +627,21 @@ describe('#2088 archetype plugin database', { skip: !pgAvailable }, () => {
   });
 
   it('answers no_database without a pool', async () => {
-    const none = createArchetypeDatabase({ adminPool: () => undefined, connectionString: undefined, secret: SECRET });
+    const none = createBlueprintDatabase({ adminPool: () => undefined, connectionString: undefined, secret: SECRET });
     await assert.rejects(
       () => none.ensure(PLUGIN),
-      (err: unknown) => err instanceof ArchetypeDatabaseError && err.code === 'no_database',
+      (err: unknown) => err instanceof BlueprintDatabaseError && err.code === 'no_database',
     );
   });
 });
 
 describe('#2088 which plugin owns its database', () => {
-  it('an archetype plugin that asks for no pool; every other plugin keeps what it has', () => {
-    assert.equal(ownsItsDatabase({ kind: 'archetype' }), true);
-    assert.equal(ownsItsDatabase({ kind: 'archetype', requires: ['facilitation.followup@^1'] }), true);
-    assert.equal(ownsItsDatabase({ kind: 'archetype', requires: ['graphPool@^1'] }), false);
-    assert.equal(ownsItsDatabase({ kind: 'archetype', requires: ['graphPool'] }), false);
-    assert.equal(ownsItsDatabase({ kind: 'archetype', optional_requires: ['graphPool@^1'] }), false);
+  it('a blueprint plugin that asks for no pool; every other plugin keeps what it has', () => {
+    assert.equal(ownsItsDatabase({ kind: 'blueprint' }), true);
+    assert.equal(ownsItsDatabase({ kind: 'blueprint', requires: ['moderation.followup@^1'] }), true);
+    assert.equal(ownsItsDatabase({ kind: 'blueprint', requires: ['graphPool@^1'] }), false);
+    assert.equal(ownsItsDatabase({ kind: 'blueprint', requires: ['graphPool'] }), false);
+    assert.equal(ownsItsDatabase({ kind: 'blueprint', optional_requires: ['graphPool@^1'] }), false);
     for (const kind of ['system-function', 'tool', 'integration', 'agent', 'channel']) {
       assert.equal(ownsItsDatabase({ kind }), false, kind);
     }
@@ -651,9 +651,9 @@ describe('#2088 which plugin owns its database', () => {
 describe('#2088 boot order of a plugin that owns its database', () => {
   const plugins: Record<string, Parameters<typeof ownsItsDatabase>[0] & { provides?: string[]; permissions_summary?: { sql?: unknown } }> = {
     kg: { kind: 'system-function', provides: ['graphPool@1', 'knowledgeGraph@1'] },
-    own: { kind: 'archetype', permissions_summary: { sql: { ledger: 'x' } } },
-    ownNoSql: { kind: 'archetype', permissions_summary: {} },
-    shared: { kind: 'archetype', requires: ['graphPool@^1'], permissions_summary: { sql: { ledger: 'y' } } },
+    own: { kind: 'blueprint', permissions_summary: { sql: { ledger: 'x' } } },
+    ownNoSql: { kind: 'blueprint', permissions_summary: {} },
+    shared: { kind: 'blueprint', requires: ['graphPool@^1'], permissions_summary: { sql: { ledger: 'y' } } },
     tool: { kind: 'tool', permissions_summary: { sql: { ledger: 'z' } } },
   };
 
@@ -666,17 +666,17 @@ describe('#2088 boot order of a plugin that owns its database', () => {
   });
 });
 
-describe('#2088 archetype database names', () => {
+describe('#2088 blueprint database names', () => {
   it('derives schema and roles from the plugin id and stays inside the identifier limit', () => {
-    assert.deepEqual(archetypeDatabaseNames('@idaria/agent-facilitator'), {
+    assert.deepEqual(blueprintDatabaseNames('@idaria/agent-facilitator'), {
       schema: 'plg_idaria_agent_facilitator',
       runtimeRole: 'idaria_plg_idaria_agent_facilitator_rt',
       migrationRole: 'idaria_plg_idaria_agent_facilitator_mig',
       tablePrefix: 'plg_idaria_agent_facilitator_',
     });
     const long = (tail: string): string => `@acme/${'a-very-long-plugin-name-'.repeat(3)}${tail}`;
-    const a = archetypeDatabaseNames(long('one'));
-    const b = archetypeDatabaseNames(long('two'));
+    const a = blueprintDatabaseNames(long('one'));
+    const b = blueprintDatabaseNames(long('two'));
     for (const name of [a.schema, a.runtimeRole, a.migrationRole]) {
       assert.ok(name.length <= 63 && /^[a-z][a-z0-9_]*$/.test(name), name);
     }

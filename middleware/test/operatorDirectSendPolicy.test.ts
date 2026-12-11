@@ -43,7 +43,7 @@ import { conductorActions } from './_helpers/conductorActions.js';
 import {
   addedDirectMessageChannels,
   updateConfirmationReasons,
-} from '../src/plugins/archetypeUpdateConfirmation.js';
+} from '../src/plugins/blueprintUpdateConfirmation.js';
 import { openAgentTurn } from './_helpers/kernelBootHandles.js';
 
 const BERLIN_WEEKDAYS = { timezone: 'Europe/Berlin', weekdays: [1, 2, 3, 4, 5] as const, from: '09:00', until: '17:00' };

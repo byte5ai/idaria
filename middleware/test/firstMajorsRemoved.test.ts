@@ -1,5 +1,5 @@
 /**
- * #2067 (K6.3, the contract step) — the first majors of the facilitator
+ * #2067 (K6.3, the contract step) — the first majors of the moderator
  * services are no longer provided.
  *
  * `agentTurn`, `conversationMessages` and `conversationSend` each got a second

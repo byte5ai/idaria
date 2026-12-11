@@ -16,7 +16,7 @@
 //     wins — a message to the agent's bot goes to that agent and to nobody
 //     else, without a model in between;
 //   - outbound: the answer goes out through the bot that received the turn,
-//     and kernel-initiated posts (`conversationSend@1`, facilitation, consulted
+//     and kernel-initiated posts (`conversationSend@1`, moderation, consulted
 //     agents) carry `asChannelKey` = this key, which the provider honours or
 //     refuses (`supports.asChannelKey`).
 //

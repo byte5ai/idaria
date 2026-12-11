@@ -76,8 +76,8 @@ export type EmissionType = (typeof EMISSION_TYPES)[number];
  * - `identity_guard_blocked`: the identity guard refused the agent's text.
  * - `identity_guard_unavailable`: the guard could not decide (error or
  *   timeout); fail-closed, the text stays unpublished.
- * - `archetype_plugin_removed`: the plugin that delivers the agent's
- *   archetype was uninstalled; the agent is disabled and its running
+ * - `blueprint_plugin_removed`: the plugin that delivers the agent's
+ *   blueprint was uninstalled; the agent is disabled and its running
  *   processes ended without their closing documents (spec §5.10). Posted
  *   once in each affected home conversation.
  * - `model_unavailable`: the agent's model policy pins a primary whose
@@ -102,8 +102,8 @@ export const SYSTEM_NOTICE_CODES = [
   // Spec 2042 §5.3 — `/agent` sent to an agent's own bot: that bot is always
   // this agent, there is nothing to select.
   'agent_own_bot',
-  // Spec 2042 §5.10 — end of service after the archetype plugin was removed.
-  'archetype_plugin_removed',
+  // Spec 2042 §5.10 — end of service after the blueprint plugin was removed.
+  'blueprint_plugin_removed',
   // #1877 — the pinned primary is unavailable and the policy allows no fallback.
   'model_unavailable',
 ] as const;
@@ -215,7 +215,7 @@ export type EmitOutcome =
 /**
  * The single emitter. Kernel-owned; every user-visible output passes it.
  * Plugins never emit to people themselves: capability results go to the
- * calling agent as data, archetype plugins post through the kernel's send
+ * calling agent as data, blueprint plugins post through the kernel's send
  * services, which emit on the agent's behalf.
  */
 export interface AnswerEmitter {

@@ -665,7 +665,7 @@ describe('naming an agent is not open to other plugins', () => {
   const rule = /only a system function may name an agent/;
 
   it('is decided by the installed manifest kind, for every tool, memory included', async () => {
-    for (const kind of ['integration', 'tool', 'channel', 'model', 'archetype']) {
+    for (const kind of ['integration', 'tool', 'channel', 'model', 'blueprint']) {
       // Even with a declared dependency, and for an agent that holds the plugin itself.
       const h = harness({ kind, dependsOn: [ODOO] });
       for (const name of [ODOO_TOOL, EXECUTE, DELIVER_DATA, OWN_TOOL, MEMORY, MODEL_ONLY_TOOL, 'no_such_tool']) {

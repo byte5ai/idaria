@@ -1,10 +1,10 @@
-// #2043 — a facilitator gets the facilitation engine without an operator
+// #2043 — a moderator gets the moderation engine without an operator
 // clicking "grant".
 //
-// The engine is the one thing a facilitator may be granted (and the one thing
+// The engine is the one thing a moderator may be granted (and the one thing
 // it cannot work without), so the grant is not a decision anyone has to take.
-// It is attached in both orders: when a facilitator is created and an engine
-// is bound, and when an engine is installed or replaced while facilitators
+// It is attached in both orders: when a moderator is created and an engine
+// is bound, and when an engine is installed or replaced while moderators
 // exist. Nothing else is ever attached here.
 //
 // Insert-if-absent, like every kernel attach: an existing row is the
@@ -12,25 +12,25 @@
 // than one, attaches nothing.
 
 import type { ConfigStore } from '@idaria/orchestrator';
-import { FACILITATOR_ARCHETYPE, archetypeOf, isArchetype, type ArchetypeBearer } from '@idaria/orchestrator';
+import { MODERATOR_BLUEPRINT, blueprintOf, isBlueprint, type BlueprintBearer } from '@idaria/orchestrator';
 
 import {
-  foreignArchetypeGrants,
-  resolveFacilitationEngine,
-  type FacilitationEngineSources,
-} from './facilitatorGuard.js';
+  foreignBlueprintGrants,
+  resolveModerationEngine,
+  type ModerationEngineSources,
+} from './moderatorGuard.js';
 
 type AttachStore = Pick<ConfigStore, 'listAgents' | 'listAgentPlugins' | 'upsertAgentPlugin'>;
 
-/** Attach the bound engine to one facilitator. Returns the plugin id that was
+/** Attach the bound engine to one moderator. Returns the plugin id that was
  *  attached, or `undefined` when nothing changed. */
-export async function attachEngineToFacilitator(
+export async function attachEngineToModerator(
   store: Pick<ConfigStore, 'listAgentPlugins' | 'upsertAgentPlugin'>,
-  agent: { readonly id: string; readonly slug: string } & ArchetypeBearer,
-  sources: FacilitationEngineSources,
+  agent: { readonly id: string; readonly slug: string } & BlueprintBearer,
+  sources: ModerationEngineSources,
 ): Promise<string | undefined> {
-  if (!isArchetype(agent, FACILITATOR_ARCHETYPE)) return undefined;
-  const engine = resolveFacilitationEngine(sources);
+  if (!isBlueprint(agent, MODERATOR_BLUEPRINT)) return undefined;
+  const engine = resolveModerationEngine(sources);
   if (engine.state !== 'bound') return undefined;
   const rows = await store.listAgentPlugins(agent.id);
   if (rows.some((row) => row.pluginId === engine.pluginId)) return undefined;
@@ -38,43 +38,43 @@ export async function attachEngineToFacilitator(
   return engine.pluginId;
 }
 
-/** Attach the bound engine to every facilitator that has no row for it.
+/** Attach the bound engine to every moderator that has no row for it.
  *  Returns the slugs that changed. */
-export async function attachEngineToFacilitators(
+export async function attachEngineToModerators(
   store: AttachStore,
-  sources: FacilitationEngineSources,
+  sources: ModerationEngineSources,
   log: (message: string) => void = () => undefined,
 ): Promise<string[]> {
-  if (resolveFacilitationEngine(sources).state !== 'bound') return [];
+  if (resolveModerationEngine(sources).state !== 'bound') return [];
   const changed: string[] = [];
   for (const agent of await store.listAgents()) {
     try {
-      if (await attachEngineToFacilitator(store, agent, sources)) changed.push(agent.slug);
+      if (await attachEngineToModerator(store, agent, sources)) changed.push(agent.slug);
     } catch (err) {
       log(
-        `[facilitator] attaching the facilitation engine to '${agent.slug}' failed: ${err instanceof Error ? err.message : String(err)}`,
+        `[moderator] attaching the moderation engine to '${agent.slug}' failed: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
   }
   if (changed.length > 0) {
-    log(`[facilitator] facilitation engine attached to: ${changed.join(', ')}`);
+    log(`[moderator] moderation engine attached to: ${changed.join(', ')}`);
   }
   return changed;
 }
 
 /**
  * What the kernel does at boot and whenever installed plugins change: first
- * register which archetypes are delivered, and by whom; then attach the
- * engine to the facilitators and rebuild them.
+ * register which blueprints are delivered, and by whom; then attach the
+ * engine to the moderators and rebuild them.
  *
- * The archetype sync does not depend on the agent runtime. It runs even when
+ * The blueprint sync does not depend on the agent runtime. It runs even when
  * there is no config store yet (an instance without LLM access, where the
  * orchestrator does not publish one): the descriptor in force must be the
  * plugin's from the start, not the kernel's seed until the next restart.
  * Attaching needs the config store and is skipped without one. A failed sync
  * attaches nothing: the attach is decided on the registered descriptors.
  */
-export async function syncArchetypesAndAttachEngine<S extends AttachStore>(deps: {
+export async function syncBlueprintsAndAttachEngine<S extends AttachStore>(deps: {
   readonly sync: () => Promise<unknown>;
   readonly getStore: () => S | undefined;
   readonly attach: (store: S) => Promise<unknown>;
@@ -84,58 +84,58 @@ export async function syncArchetypesAndAttachEngine<S extends AttachStore>(deps:
   try {
     await deps.sync();
   } catch (err) {
-    deps.log(`[middleware] archetype sync FAILED: ${err instanceof Error ? err.message : String(err)}`);
+    deps.log(`[middleware] blueprint sync FAILED: ${err instanceof Error ? err.message : String(err)}`);
     return;
   }
   const store = deps.getStore();
   if (!store) return;
   try {
     await deps.attach(store);
-    // Always: the registry rebuilds the facilitators whose effective engine
+    // Always: the registry rebuilds the moderators whose effective engine
     // grant changed, with or without a new row (boot, grant, revoke).
     await deps.reload();
   } catch (err) {
-    deps.log(`[middleware] facilitation engine attach FAILED: ${err instanceof Error ? err.message : String(err)}`);
+    deps.log(`[middleware] moderation engine attach FAILED: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 
-/** One grant {@link revokeForeignArchetypeGrants} removed. */
-export interface RevokedArchetypeGrant {
+/** One grant {@link revokeForeignBlueprintGrants} removed. */
+export interface RevokedBlueprintGrant {
   readonly agentSlug: string;
   readonly pluginId: string;
-  /** The archetype the plugin delivers (not the agent's own). */
-  readonly archetype: string;
+  /** The blueprint the plugin delivers (not the agent's own). */
+  readonly blueprint: string;
 }
 
 /**
- * S3c — remove every grant of an archetype plugin from an agent of ANOTHER
- * archetype (for example the facilitation engine on a standard agent). Such a
+ * S3c — remove every grant of a blueprint plugin from an agent of ANOTHER
+ * blueprint (for example the moderation engine on a standard agent). Such a
  * grant is never valid (#2088) and is refused on every write path; rows from
  * before the rule stay behind and block the operator's replace of the
  * agent's grant set. Runs at boot and whenever installed plugins or grants
  * change, before the engine is attached. Logs every removal; a failure on one
  * agent does not stop the others. Returns what it removed.
  */
-export async function revokeForeignArchetypeGrants(
+export async function revokeForeignBlueprintGrants(
   store: Pick<ConfigStore, 'listAgents' | 'listAgentPlugins' | 'removeAgentPlugin'>,
-  catalog: FacilitationEngineSources['catalog'],
+  catalog: ModerationEngineSources['catalog'],
   log: (message: string) => void = () => undefined,
-): Promise<RevokedArchetypeGrant[]> {
+): Promise<RevokedBlueprintGrant[]> {
   if (!catalog) return [];
-  const revoked: RevokedArchetypeGrant[] = [];
+  const revoked: RevokedBlueprintGrant[] = [];
   for (const agent of await store.listAgents()) {
     try {
-      const foreign = foreignArchetypeGrants(agent, await store.listAgentPlugins(agent.id), catalog);
+      const foreign = foreignBlueprintGrants(agent, await store.listAgentPlugins(agent.id), catalog);
       for (const grant of foreign) {
         await store.removeAgentPlugin(agent.id, grant.pluginId);
-        revoked.push({ agentSlug: agent.slug, pluginId: grant.pluginId, archetype: grant.archetype });
+        revoked.push({ agentSlug: agent.slug, pluginId: grant.pluginId, blueprint: grant.blueprint });
         log(
-          `[archetype] removed the grant of '${grant.pluginId}' from agent '${agent.slug}': it delivers the archetype '${grant.archetype}', the agent is '${archetypeOf(agent)}'`,
+          `[blueprint] removed the grant of '${grant.pluginId}' from agent '${agent.slug}': it delivers the blueprint '${grant.blueprint}', the agent is '${blueprintOf(agent)}'`,
         );
       }
     } catch (err) {
       log(
-        `[archetype] checking the grants of '${agent.slug}' for foreign archetype plugins failed: ${err instanceof Error ? err.message : String(err)}`,
+        `[blueprint] checking the grants of '${agent.slug}' for foreign blueprint plugins failed: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
   }

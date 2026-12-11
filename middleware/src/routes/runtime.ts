@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { removedConductorOnlyTools } from '../plugins/archetypeUpdateConfirmation.js';
+import { removedConductorOnlyTools } from '../plugins/blueprintUpdateConfirmation.js';
 import type { Request, Response } from 'express';
 
 import { isDeepStrictEqual } from 'node:util';

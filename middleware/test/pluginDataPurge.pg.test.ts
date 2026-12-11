@@ -3,16 +3,16 @@
  *
  * The kernel side connects as a role that is NOT a superuser: it owns its
  * database and may create roles, which is what a hosted Postgres gives an
- * instance. The archetype schema and roles are created by the real
- * `createArchetypeDatabase`, so the purge has to drop what the kernel
+ * instance. The blueprint schema and roles are created by the real
+ * `createBlueprintDatabase`, so the purge has to drop what the kernel
  * actually creates, with the rights the kernel actually has.
  *
  * Asserted: exactly what is dropped (evidence from APPLIED migration files,
- * the included unattributed table, the archetype schema and roles) and what
+ * the included unattributed table, the blueprint schema and roles) and what
  * is kept (another plugin's table under the colliding prefix, an unattributed
  * table nobody included, a table named outside the prefix, a kernel table);
  * nothing dropped when the audit insert fails, the inventory changed, an
- * object outside the archetype schema depends on it, or the kernel lacks
+ * object outside the blueprint schema depends on it, or the kernel lacks
  * CREATEROLE; the migration runner waits on the same namespace lock; the
  * real dev-platform DDL is emptied by one TRUNCATE.
  */
@@ -30,7 +30,7 @@ import { Pool } from 'pg';
 
 import { endAndDisconnect, probePgTest } from './_helpers/pgTestDb.js';
 
-import { archetypeDatabaseNames, createArchetypeDatabase } from '../src/platform/archetypeDatabase.js';
+import { blueprintDatabaseNames, createBlueprintDatabase } from '../src/platform/blueprintDatabase.js';
 import { readKeptObjectKeyPrefixes, recordKeptObjectKeyPrefix } from '../src/platform/keptObjectKeyPrefixes.js';
 import { createPersonDataDeclarationStore } from '../src/platform/personDataDeclarationStore.js';
 import { inventoryDigest } from '../src/platform/pluginDataInventory.js';
@@ -50,7 +50,7 @@ const MIDDLEWARE = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const RUN = randomBytes(4).toString('hex');
 const PLUGIN = `@k5t${RUN}/x`;
 const SIBLING = `@k5t${RUN}/x-y`;
-const NAMES = archetypeDatabaseNames(PLUGIN);
+const NAMES = blueprintDatabaseNames(PLUGIN);
 const P = NAMES.tablePrefix; // plg_k5t<run>_x_
 const LEDGER = `${P}migrations`;
 const FREE_TABLE = `notion_like_${RUN}`;
@@ -154,14 +154,14 @@ describe('#2574 plugin data purge (Postgres)', { skip: !pgAvailable }, () => {
       await admin.query(await readFile(join(MIDDLEWARE, 'migrations', file), 'utf8'));
     }
 
-    // The archetype database first, while `public` holds nothing to move.
-    const archetype = createArchetypeDatabase({ adminPool: () => admin, connectionString: adminUrl, secret: randomBytes(32) });
-    const handle = await archetype.ensure(PLUGIN);
+    // The blueprint database first, while `public` holds nothing to move.
+    const blueprint = createBlueprintDatabase({ adminPool: () => admin, connectionString: adminUrl, secret: randomBytes(32) });
+    const handle = await blueprint.ensure(PLUGIN);
     await handle.withMigrationPool((pool) =>
       pool.query(`CREATE TABLE ${P}process (id int PRIMARY KEY); INSERT INTO ${P}process VALUES (1), (2);
                   CREATE VIEW ${P}process_v AS SELECT id FROM ${P}process;`),
     );
-    await archetype.closeAll();
+    await blueprint.closeAll();
 
     root = await mkdtemp(join(tmpdir(), 'k5-plugin-data-'));
     await packageWith(join(root, 'x'), {
@@ -233,10 +233,10 @@ describe('#2574 plugin data purge (Postgres)', { skip: !pgAvailable }, () => {
     );
     assert.ok(!JSON.stringify(inv).includes(`${P}y_data`));
     assert.equal(inv.ledger_present, true);
-    assert.equal(inv.archetype.schema_exists, true);
-    assert.deepEqual([...inv.archetype.roles].sort(), [NAMES.migrationRole, NAMES.runtimeRole].sort());
-    assert.equal(inv.archetype.agents_stay_disabled, true);
-    const proc = inv.archetype.relations.find((r) => r.name === `${P}process`);
+    assert.equal(inv.blueprint.schema_exists, true);
+    assert.deepEqual([...inv.blueprint.roles].sort(), [NAMES.migrationRole, NAMES.runtimeRole].sort());
+    assert.equal(inv.blueprint.agents_stay_disabled, true);
+    const proc = inv.blueprint.relations.find((r) => r.name === `${P}process`);
     assert.equal(proc?.estimated, true, "the kernel may not read the migration role's table: estimate");
   });
 
@@ -255,7 +255,7 @@ describe('#2574 plugin data purge (Postgres)', { skip: !pgAvailable }, () => {
   it('lists the plugin and the unknown plg_ name; never the installed sibling', async () => {
     const listing = await service().listLeftovers();
     const mine = listing.plugins.find((p) => p.plugin_id === PLUGIN);
-    assert.ok(mine?.ledger && mine.has_archetype && mine.rows_estimated);
+    assert.ok(mine?.ledger && mine.has_blueprint && mine.rows_estimated);
     assert.equal(mine.relations, 4);
     assert.ok(!listing.plugins.some((p) => p.plugin_id === SIBLING));
     assert.ok(listing.unknown_namespaces.some((n) => n.kind === 'relation' && n.name === GONE));
@@ -283,7 +283,7 @@ describe('#2574 plugin data purge (Postgres)', { skip: !pgAvailable }, () => {
     assert.ok(memoryDirs.has(`/memories/agents/${PLUGIN}`));
   });
 
-  it('S10: refuses when an object outside the archetype schema depends on it', async () => {
+  it('S10: refuses when an object outside the blueprint schema depends on it', async () => {
     await superuserInDb.query(`CREATE VIEW public.k5_outside_v AS SELECT id FROM "${NAMES.schema}"."${P}process"`);
     try {
       const svc = service();
@@ -295,7 +295,7 @@ describe('#2574 plugin data purge (Postgres)', { skip: !pgAvailable }, () => {
     }
   });
 
-  it('refuses when an archetype role owns an object outside its schema (no DROP OWNED BY beyond the preview)', async () => {
+  it('refuses when a blueprint role owns an object outside its schema (no DROP OWNED BY beyond the preview)', async () => {
     const outside = `k5_owned_${RUN}`;
     await superuserInDb.query(`CREATE TABLE public.${outside} (id int); ALTER TABLE public.${outside} OWNER TO ${NAMES.runtimeRole}`);
     try {
@@ -334,7 +334,7 @@ describe('#2574 plugin data purge (Postgres)', { skip: !pgAvailable }, () => {
         PLUGIN_NAMESPACE_LOCK_NS,
         pluginNamespaceLockKey(PLUGIN),
       ]);
-      assert.equal(pluginNamespaceLockKey(PLUGIN), NAMES.schema, 'the archetype setup lock (S8)');
+      assert.equal(pluginNamespaceLockKey(PLUGIN), NAMES.schema, 'the blueprint setup lock (S8)');
       await assert.rejects(
         runPluginMigrations({ pool: admin, pluginId: PLUGIN, ledger: `${P}lockprobe`, dir }),
         /timed out after \d+ms waiting for the migration lock/,
@@ -346,7 +346,7 @@ describe('#2574 plugin data purge (Postgres)', { skip: !pgAvailable }, () => {
     assert.ok(!(await relationsIn('public')).includes(`${P}lockprobe`), 'the runner created nothing while locked out');
   });
 
-  it('drops exactly the attributed relations, the included ones, the archetype schema and roles; keeps the rest', async () => {
+  it('drops exactly the attributed relations, the included ones, the blueprint schema and roles; keeps the rest', async () => {
     const svc = service();
     const include = [`${P}stray`, FREE_TABLE];
     const digest = inventoryDigest(await svc.inventory(PLUGIN, include));
@@ -360,12 +360,12 @@ describe('#2574 plugin data purge (Postgres)', { skip: !pgAvailable }, () => {
       assert.ok(left.includes(kept), `${kept} is kept`);
     }
     assert.deepEqual([...result.dropped], [LEDGER, `${P}items`, `${P}items_v`, `${P}stray`, `${P}ticket`, FREE_TABLE].sort());
-    assert.equal(await schemaExists(), false, 'archetype schema dropped');
+    assert.equal(await schemaExists(), false, 'blueprint schema dropped');
     const roles = await admin.query('SELECT rolname FROM pg_roles WHERE rolname = ANY($1::text[])', [
       [NAMES.migrationRole, NAMES.runtimeRole],
     ]);
-    assert.equal(roles.rowCount, 0, 'archetype roles dropped');
-    assert.equal(result.archetype_dropped, true);
+    assert.equal(roles.rowCount, 0, 'blueprint roles dropped');
+    assert.equal(result.blueprint_dropped, true);
     assert.deepEqual(result.memory, { deleted: [`/memories/agents/${PLUGIN}`], failed: [] });
 
     const audit = await admin.query<{ target: string; actor_email: string; after: { phase: string } }>(

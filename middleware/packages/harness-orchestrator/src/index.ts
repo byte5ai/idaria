@@ -203,65 +203,65 @@ export type {
 // #2088 — tombstones: a deleted agent's row stays; readers say what they mean.
 export { liveAgentRow, ofLiveAgent, tombstoneSlug } from './registry/tombstones.js';
 export type { AgentTombstone } from './registry/tombstones.js';
-// #2088 — archetypes: the registry and the one question call sites ask.
+// #2088 — blueprints: the registry and the one question call sites ask.
 export {
-  ARCHETYPE_ADDITIONS,
-  ARCHETYPE_AGENT_SETTING_TYPES,
-  ARCHETYPE_OMISSIONS,
-  ARCHETYPE_REQUIREMENTS,
-  ArchetypeOmissionError,
-  FACILITATOR_ARCHETYPE,
-  STANDARD_ARCHETYPE,
-  archetypeAdds,
-  archetypeOf,
-  archetypeOmits,
-  archetypeRequires,
-  assertArchetypeAllows,
-  effectiveArchetypeAgentSettings,
-  getArchetype,
-  isArchetype,
-  isArchetypeId,
-  listArchetypes,
-  parseArchetype,
-  validateArchetypeAgentSettings,
-} from './registry/archetype.js';
-// #2696 — the registry's writer is a boot handle (`installArchetypeRegistry`),
+  BLUEPRINT_ADDITIONS,
+  BLUEPRINT_AGENT_SETTING_TYPES,
+  BLUEPRINT_OMISSIONS,
+  BLUEPRINT_REQUIREMENTS,
+  BlueprintOmissionError,
+  MODERATOR_BLUEPRINT,
+  STANDARD_BLUEPRINT,
+  blueprintAdds,
+  blueprintOf,
+  blueprintOmits,
+  blueprintRequires,
+  assertBlueprintAllows,
+  effectiveBlueprintAgentSettings,
+  getBlueprint,
+  isBlueprint,
+  isBlueprintId,
+  listBlueprints,
+  parseBlueprint,
+  validateBlueprintAgentSettings,
+} from './registry/blueprint.js';
+// #2696 — the registry's writer is a boot handle (`installBlueprintRegistry`),
 // imported from the module; the index exports its type only.
 export type {
-  ArchetypeAddition,
-  ArchetypeAgentSetting,
-  ArchetypeRegistrar,
-  ArchetypeAgentSettingIssue,
-  ArchetypeAgentSettingOption,
-  ArchetypeAgentSettingType,
-  ArchetypeAgentSettingValue,
-  ArchetypeBearer,
-  ArchetypeDescriptor,
-  ArchetypeRequirement,
-  ArchetypeText,
-  ArchetypeId,
-  ArchetypeOmission,
-} from './registry/archetype.js';
-// #2043 — kernel-side seams of the facilitator runtime. #2697 — the engine-turn
+  BlueprintAddition,
+  BlueprintAgentSetting,
+  BlueprintRegistrar,
+  BlueprintAgentSettingIssue,
+  BlueprintAgentSettingOption,
+  BlueprintAgentSettingType,
+  BlueprintAgentSettingValue,
+  BlueprintBearer,
+  BlueprintDescriptor,
+  BlueprintRequirement,
+  BlueprintText,
+  BlueprintId,
+  BlueprintOmission,
+} from './registry/blueprint.js';
+// #2043 — kernel-side seams of the moderator runtime. #2697 — the engine-turn
 // opener is a boot handle (`installEngineTurns`) for the kernel's `agentTurn`
 // service only, imported from the module; it is not in the index.
 export { channelConversationId, conversationIdCandidates } from './channelConversationId.js';
 export {
   currentEngineTurn,
-  facilitationNotSetUpText,
-  facilitatorRefusalText,
+  moderationNotSetUpText,
+  moderatorRefusalText,
   isGroupTurn,
-  wrapFacilitatorAgent,
-} from './facilitatorAgent.js';
+  wrapModeratorAgent,
+} from './moderatorAgent.js';
 export type {
   EngineDrivenConversationLookup,
   EngineTurnRunner,
   EngineTurnScope,
-  FacilitatorRuntimeLookup,
+  ModeratorRuntimeLookup,
   OwnPostCountLookup,
   PrivateTurnLookup,
   AddressedTurnLookup,
-} from './facilitatorAgent.js';
+} from './moderatorAgent.js';
 export { conversationPrincipal } from './conversationPrincipal.js';
 // #2697 — the binder (`installToolCallContext`) is taken by the CLI runtime
 // when it loads; the index exports the builder and the reader only.
@@ -271,12 +271,12 @@ export {
 } from './toolCallContext.js';
 export type { ToolCallContextRunner } from './toolCallContext.js';
 export {
-  FACILITATOR_NEUTRALITY_BLOCK,
-  FACILITATOR_NEUTRALITY_HEADING,
-  applyArchetypeContract,
+  MODERATOR_NEUTRALITY_BLOCK,
+  MODERATOR_NEUTRALITY_HEADING,
+  applyBlueprintContract,
   roleContractOf,
-  withFacilitatorNeutrality,
-} from './registry/facilitatorNeutrality.js';
+  withModeratorNeutrality,
+} from './registry/moderatorNeutrality.js';
 export {
   AGENT_TO_AGENT_MODES,
   isAgentToAgentEnabled,

@@ -22,7 +22,7 @@
 // providers while it activates, so the real owner holds its type before any
 // event flows.
 //
-// Scope, deliberately narrow: the facilitator surfaces and the membership
+// Scope, deliberately narrow: the moderator surfaces and the membership
 // event, and (ADR 0452) routes, routers and sockets, which register under the
 // plugin's own id only. Turn handling and the older provider registries keep
 // their existing contract; they have their own ownership rules.

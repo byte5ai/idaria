@@ -1,20 +1,20 @@
 /**
- * #2060 — what a facilitator's `ChatAgent` answers outside a facilitation
- * (spec 2043 §2.3, "assistance outside a facilitation").
+ * #2060 — what a moderator's `ChatAgent` answers outside a moderation
+ * (spec 2043 §2.3, "assistance outside a moderation").
  *
- * A facilitator is not an assistant. Every chat surface ends in the bundle's
+ * A moderator is not an assistant. Every chat surface ends in the bundle's
  * `ChatAgent`, so this wrapper is the one place that decides, without a model
  * call, whether a turn reaches the model at all:
  *
- *   - a turn the facilitation ENGINE runs (`installEngineTurns`, the `agentTurn`
+ *   - a turn the moderation ENGINE runs (`installEngineTurns`, the `agentTurn`
  *     service) always does: it is the moderation itself;
- *   - a turn from a GROUP conversation does, when the facilitation engine is
- *     usable: that is where a person asks the facilitator to start, and the
+ *   - a turn from a GROUP conversation does, when the moderation engine is
+ *     usable: that is where a person asks the moderator to start, and the
  *     model only has the engine's tools and the neutrality contract to answer
  *     with. Without a usable engine it gets a fixed "not set up" answer;
  *   - everything else — a personal chat, the web chat, an API call, a
  *     workflow step, a turn whose origin nobody stated — gets a fixed,
- *     friendly refusal that says what the facilitator does.
+ *     friendly refusal that says what the moderator does.
  *
  * Fail-closed in the direction that matters: a turn that cannot be placed in
  * a group is treated as a private request for help. The refusal is not
@@ -53,7 +53,7 @@ export interface EngineTurnScope {
  */
 const engineTurns = new AsyncLocalStorage<EngineTurnScope>();
 
-/** Runs `fn` as a turn of the facilitation engine. */
+/** Runs `fn` as a turn of the moderation engine. */
 export type EngineTurnRunner = <T>(scope: EngineTurnScope, fn: () => T) => T;
 
 let engineTurnsInstalled = false;
@@ -89,9 +89,9 @@ export function isGroupTurn(input: ChatTurnInput): boolean {
   return origin.scope.kind === 'conversation' && origin.conversationType === 'group';
 }
 
-/** Said in a group when facilitation is not set up on the instance (spec
- *  2043 §0): the facilitator says so and does nothing else. */
-export function facilitationNotSetUpText(opts: {
+/** Said in a group when moderation is not set up on the instance (spec
+ *  2043 §0): the moderator says so and does nothing else. */
+export function moderationNotSetUpText(opts: {
   readonly name?: string | undefined;
   readonly locale?: string | undefined;
 }): string {
@@ -103,12 +103,12 @@ export function facilitationNotSetUpText(opts: {
     );
   }
   return (
-    `${name ? `I am ${name}. ` : ''}Facilitation is not set up on this instance yet, ` +
+    `${name ? `I am ${name}. ` : ''}Moderation is not set up on this instance yet, ` +
     'so there is nothing I can do here right now. Please contact your administrator.'
   );
 }
 
-export function facilitatorRefusalText(opts: {
+export function moderatorRefusalText(opts: {
   readonly name?: string | undefined;
   readonly locale?: string | undefined;
 }): string {
@@ -122,38 +122,38 @@ export function facilitatorRefusalText(opts: {
     );
   }
   return (
-    `${name ? `I am ${name}, a facilitator` : 'I am a facilitator'}, not an assistant: ` +
+    `${name ? `I am ${name}, a moderator` : 'I am a moderator'}, not an assistant: ` +
     'I cannot answer questions or take on tasks. ' +
     'I moderate decisions, votes, prioritisations and similar group processes. ' +
-    'If you are planning one, add me to the group chat and ask me there to start a facilitation.'
+    'If you are planning one, add me to the group chat and ask me there to start a moderation.'
   );
 }
 
 /**
  * The kernel's statement for a turn a channel started in a group where no
- * facilitation runs yet. Every sentence is something the kernel checked
+ * moderation runs yet. Every sentence is something the kernel checked
  * before it let the turn reach the model (see `dispose`).
  */
 export function groupTurnStatement(channelType: string | undefined): string {
   return [
     '# Where this message comes from (stated by the platform)',
     `- A GROUP conversation${channelType ? ` on ${channelType}` : ''}. You are present in it under your own identity; it is not a private chat.`,
-    '- The facilitation engine is set up, and no facilitation is running in this conversation yet.',
-    '- If the group asks for a facilitation, set it up here with your tools. Never ask to be added to another chat first.',
+    '- The moderation engine is set up, and no moderation is running in this conversation yet.',
+    '- If the group asks for a moderation, set it up here with your tools. Never ask to be added to another chat first.',
     '- You keep no memory between messages of this conversation: the next message reaches you without this one and without your answer. A setup you only describe is lost. Record it with your tools in this same turn, then ask the group to confirm or adjust.',
   ].join('\n');
 }
 
-/** Does the facilitation engine drive this conversation for this agent? */
+/** Does the moderation engine drive this conversation for this agent? */
 export type EngineDrivenConversationLookup = (
   agentSlug: string,
   channelType: string,
   conversationId: string,
 ) => boolean;
 
-/** What the kernel answers the orchestrator about a facilitator at turn
- *  time (service `facilitatorConversations`). */
-export interface FacilitatorRuntimeLookup {
+/** What the kernel answers the orchestrator about a moderator at turn
+ *  time (service `moderatorConversations`). */
+export interface ModeratorRuntimeLookup {
   isEngineDriven: EngineDrivenConversationLookup;
   isEngineUsable(agentSlug: string): boolean;
   /** How many messages went out to this conversation as the agent's OWN
@@ -171,7 +171,7 @@ export interface FacilitatorRuntimeLookup {
 /**
  * #2089 — a group turn in a conversation the engine does not drive, where a
  * process of the agent may still listen for messages that address it (a
- * facilitation in follow-up). `true`: a process takes the message and the
+ * moderation in follow-up). `true`: a process takes the message and the
  * turn stays silent; `false`: the agent's ordinary turn answers.
  *
  * `{ answer }` (#2089, a link request in a conversation no process reads,
@@ -190,7 +190,7 @@ export type AddressedTurnLookup = (
 ) => Promise<boolean | { readonly answer: string }>;
 
 /**
- * #2089 — a private message to the facilitator from a person who takes part
+ * #2089 — a private message to the moderator from a person who takes part
  * in one of its running processes: the answer of that process, or
  * `undefined` when none takes the message (then the fixed refusal is given).
  */
@@ -205,7 +205,7 @@ export type OwnPostCountLookup = (
   conversationId: string,
 ) => number;
 
-export interface FacilitatorAgentDeps {
+export interface ModeratorAgentDeps {
   readonly agentSlug?: string | undefined;
   readonly name?: string | undefined;
   readonly locale?: string | undefined;
@@ -218,7 +218,7 @@ export interface FacilitatorAgentDeps {
    */
   readonly isEngineDriven?: EngineDrivenConversationLookup;
   /**
-   * Can the facilitation engine run a facilitation for this agent right now
+   * Can the moderation engine run a moderation for this agent right now
    * (bound, trusted, active, reporting itself available, granted to the
    * agent)? Absent or `false` = no: a group turn then gets the fixed "not set
    * up" answer and never reaches the model, which would have no tool to act
@@ -226,8 +226,8 @@ export interface FacilitatorAgentDeps {
    */
   readonly isEngineUsable?: (agentSlug: string) => boolean;
   /**
-   * The engine posts as the facilitator. When it did so DURING a turn the
-   * channel started (the mention that opens a facilitation: the engine posts
+   * The engine posts as the moderator. When it did so DURING a turn the
+   * channel started (the mention that opens a moderation: the engine posts
    * the handshake from inside the tool call), the turn's own answer would be
    * a second message about the same thing, in the model's words instead of
    * the engine's. That answer is dropped. A turn in which the engine posted
@@ -236,8 +236,8 @@ export interface FacilitatorAgentDeps {
   readonly ownPostCount?: OwnPostCountLookup;
   /**
    * #2089 — asked for a request that is not from a group, before the fixed
-   * refusal: a participant of a running facilitation gets that
-   * facilitation's status in the private chat (spec 2043 §5.3).
+   * refusal: a participant of a running moderation gets that
+   * moderation's status in the private chat (spec 2043 §5.3).
    */
   readonly privateTurn?: PrivateTurnLookup;
   /**
@@ -262,8 +262,8 @@ export interface FacilitatorAgentDeps {
 
 type TurnDisposition = 'model' | 'refuse' | 'engine_driven' | 'not_set_up';
 
-export function wrapFacilitatorAgent(inner: ChatAgent, deps: FacilitatorAgentDeps): ChatAgent {
-  const refusal = (): string => facilitatorRefusalText(deps);
+export function wrapModeratorAgent(inner: ChatAgent, deps: ModeratorAgentDeps): ChatAgent {
+  const refusal = (): string => moderatorRefusalText(deps);
   const engineDrives = (input: ChatTurnInput): boolean => {
     const { isEngineDriven, agentSlug } = deps;
     if (!isEngineDriven || !agentSlug || !input.origin) return false;
@@ -285,19 +285,19 @@ export function wrapFacilitatorAgent(inner: ChatAgent, deps: FacilitatorAgentDep
     if (currentEngineTurn() !== undefined) return 'model';
     if (!isGroupTurn(input)) {
       deps.log?.(
-        `[facilitator] refused a request for assistance (scope=${input.origin?.scope.kind ?? 'none'})`,
+        `[moderator] refused a request for assistance (scope=${input.origin?.scope.kind ?? 'none'})`,
       );
       return 'refuse';
     }
     if (!engineUsable()) {
       deps.log?.(
-        `[facilitator] '${deps.agentSlug ?? '?'}' answered "not set up": no usable facilitation engine`,
+        `[moderator] '${deps.agentSlug ?? '?'}' answered "not set up": no usable moderation engine`,
       );
       return 'not_set_up';
     }
     if (engineDrives(input)) {
       deps.log?.(
-        `[facilitator] '${deps.agentSlug ?? '?'}' channel turn suppressed: the facilitation engine drives this conversation`,
+        `[moderator] '${deps.agentSlug ?? '?'}' channel turn suppressed: the moderation engine drives this conversation`,
       );
       return 'engine_driven';
     }
@@ -310,7 +310,7 @@ export function wrapFacilitatorAgent(inner: ChatAgent, deps: FacilitatorAgentDep
     disposition === 'refuse'
       ? refusal()
       : disposition === 'not_set_up'
-        ? facilitationNotSetUpText(deps)
+        ? moderationNotSetUpText(deps)
         : '';
   /** A fixed text as a turn answer: marked like every other answer of this
    *  agent. An empty text (engine-driven) stays empty and unmarked. */
@@ -328,7 +328,7 @@ export function wrapFacilitatorAgent(inner: ChatAgent, deps: FacilitatorAgentDep
       return deps.disclose(answer, input);
     } catch (err) {
       deps.log?.(
-        `[facilitator] AI disclosure of a fixed answer failed: ${err instanceof Error ? err.message : String(err)}`,
+        `[moderator] AI disclosure of a fixed answer failed: ${err instanceof Error ? err.message : String(err)}`,
       );
       return { answer };
     }
@@ -363,7 +363,7 @@ export function wrapFacilitatorAgent(inner: ChatAgent, deps: FacilitatorAgentDep
   const enginePostedSince = (input: ChatTurnInput, before: number): boolean => {
     if (ownPosts(input) <= before) return false;
     deps.log?.(
-      `[facilitator] '${deps.agentSlug ?? '?'}' turn answer dropped: the facilitation engine posted in this turn`,
+      `[moderator] '${deps.agentSlug ?? '?'}' turn answer dropped: the moderation engine posted in this turn`,
     );
     return true;
   };
@@ -385,11 +385,11 @@ export function wrapFacilitatorAgent(inner: ChatAgent, deps: FacilitatorAgentDep
         ...(typeof replyTo === 'string' && replyTo.length > 0 ? { replyToMessageId: replyTo } : {}),
       });
     } catch (err) {
-      deps.log?.(`[facilitator] private message lookup failed: ${err instanceof Error ? err.message : String(err)}`);
+      deps.log?.(`[moderator] private message lookup failed: ${err instanceof Error ? err.message : String(err)}`);
       return undefined;
     }
     if (answer === undefined || answer.length === 0) return undefined;
-    deps.log?.(`[facilitator] '${agentSlug}' answered a participant's private message from a running process`);
+    deps.log?.(`[moderator] '${agentSlug}' answered a participant's private message from a running process`);
     if (!deps.disclose) return { answer };
     try {
       return deps.disclose(answer, input);
@@ -415,7 +415,7 @@ export function wrapFacilitatorAgent(inner: ChatAgent, deps: FacilitatorAgentDep
       });
       if (taken) {
         deps.log?.(
-          `[facilitator] '${agentSlug}' channel turn suppressed: a process of the agent takes the message that addresses it`,
+          `[moderator] '${agentSlug}' channel turn suppressed: a process of the agent takes the message that addresses it`,
         );
       }
       if (typeof taken === 'object' && taken !== null && typeof taken.answer === 'string') {
@@ -423,7 +423,7 @@ export function wrapFacilitatorAgent(inner: ChatAgent, deps: FacilitatorAgentDep
       }
       return taken === true ? {} : false;
     } catch (err) {
-      deps.log?.(`[facilitator] addressed message lookup failed: ${err instanceof Error ? err.message : String(err)}`);
+      deps.log?.(`[moderator] addressed message lookup failed: ${err instanceof Error ? err.message : String(err)}`);
       return false;
     }
   };

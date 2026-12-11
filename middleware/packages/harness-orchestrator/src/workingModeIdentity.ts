@@ -1,8 +1,8 @@
 /**
  * #2060 — a working mode never replaces who answers (spec 2043 §2.3, AVE §5.2).
  *
- * An agent of an archetype other than `standard` (today: the facilitator) has
- * a fixed identity: its name, its channel identity and, for the facilitator,
+ * An agent of a blueprint other than `standard` (today: the moderator) has
+ * a fixed identity: its name, its channel identity and, for the moderator,
  * the neutrality contract. A working mode may change HOW it works (a
  * moderation method, a format), never WHO speaks. {@link withWorkingMode}
  * already composes every mode beneath the identity with a precedence line;
@@ -51,9 +51,12 @@ interface IdentityRule {
   readonly pattern: RegExp;
 }
 
-// A moderation method may name the facilitator's own role ("you are the
-// facilitator of this retro", "introduce yourself as the moderator"); that is
-// not a different identity.
+// A moderation method may name the moderator's own role ("you are the
+// moderator of this retro", "introduce yourself as the moderator"); that is
+// not a different identity. Administrators also write "facilitator" for this
+// role (it was the product word before "moderator"), so the matchers below
+// keep reading it: these are words of administrator-written text, not names
+// of the code.
 const OWN_ROLE = String.raw`(?:(?:a|an|the|this|der|die|ein|eine|kurz)\s+)?(?:neutral\w*\s+)?(?:facilitator\w*|moderat\w*|timekeeper|zeitwächter\w*|zeitnehmer\w*)\b`;
 
 // A rule about speaking as someone counts only where the AGENT is addressed:

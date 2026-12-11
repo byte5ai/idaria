@@ -1,5 +1,5 @@
-// The kernel-run agent turn ('agentTurn@2', #2043, #2090): the facilitation
-// engine asks the kernel to run ONE turn as a facilitator and gets the text
+// The kernel-run agent turn ('agentTurn@2', #2043, #2090): the moderation
+// engine asks the kernel to run ONE turn as a moderator and gets the text
 // back. Nothing is posted; the engine decides what to send, through its own
 // outbox. Every turn is an authorized action under an execution scope of one
 // of the engine's processes; a turn without a scope (the first major) is gone
@@ -12,8 +12,8 @@
 // travels as the turn's system hint, which the orchestrator places AFTER the
 // identity and masks like any other wire content.
 //
-// Who may ask: the instance's facilitation engine plugin, for a
-// facilitator-kind agent that plugin is granted to. Nothing else.
+// Who may ask: the instance's moderation engine plugin, for a
+// moderator-kind agent that plugin is granted to. Nothing else.
 
 import {
   formatPrincipal,
@@ -24,11 +24,11 @@ import {
   type ConversationRoster,
 } from '@idaria/channel-sdk';
 import {
-  archetypeAdds,
-  archetypeOf,
-  effectiveArchetypeAgentSettings,
-  getArchetype,
-  type ArchetypeAgentSettingValue,
+  blueprintAdds,
+  blueprintOf,
+  effectiveBlueprintAgentSettings,
+  getBlueprint,
+  type BlueprintAgentSettingValue,
   chatParticipantsFromRoster,
   runWithLiveTurnOrigin,
   today,
@@ -90,7 +90,7 @@ export interface AgentTurnServiceDeps {
   readonly messages?: Pick<ConversationMessageHub, 'getProcessEventById'>;
   /** The calling plugin; `undefined` for the kernel itself. */
   readonly callerPluginId: string | undefined;
-  /** Is the caller the instance's facilitation engine right now? */
+  /** Is the caller the instance's moderation engine right now? */
   readonly isEngine: () => boolean;
   readonly history: AgentTurnHistory;
   readonly budget: AgentTurnBudget;
@@ -108,17 +108,17 @@ export interface AgentTurnServiceDeps {
     agentSlug: string,
   ) => Promise<ConversationRoster | undefined>;
   /**
-   * #2066 — the agent's stored archetype settings (migration 0106). Absent
+   * #2066 — the agent's stored blueprint settings (migration 0106). Absent
    * (no database) = none: the plugin's instance settings apply.
    */
-  readonly archetypeSettings?: (agentId: string) => Promise<Readonly<Record<string, unknown>>>;
+  readonly blueprintSettings?: (agentId: string) => Promise<Readonly<Record<string, unknown>>>;
   /** The clock the attended bound of an inbound event is read against (tests). */
   readonly now?: () => number;
   readonly log?: (message: string) => void;
 }
 
 /** Turns of one session key, so consecutive turns share what was said. Kept
- *  in memory and bounded: the facilitation's durable state is the engine's,
+ *  in memory and bounded: the moderation's durable state is the engine's,
  *  handed in as `engineContext` on every turn. */
 export class AgentTurnHistory {
   private readonly sessions = new Map<string, { userMessage: string; assistantAnswer: string }[]>();
@@ -207,21 +207,21 @@ export function createAgentTurnService(deps: AgentTurnServiceDeps): GuardedAgent
   function bound(agentSlug: string): { entry: NonNullable<ReturnType<OrchestratorRegistry['get']>> } | AgentTurnOutcome {
     const { callerPluginId } = deps;
     if (callerPluginId !== undefined && !deps.isEngine()) {
-      return refused('not_bound', 'only the facilitation engine plugin may run an agent turn');
+      return refused('not_bound', 'only the moderation engine plugin may run an agent turn');
     }
     const registry = deps.getRegistry();
     if (!registry) return refused('unavailable', 'the agent registry is not available');
     const entry = registry.get(agentSlug);
     if (!entry) return refused('unknown_agent', `agent '${agentSlug}' is not active`);
-    // #2088 — the archetype's descriptor must add `agent_turn`.
-    if (!archetypeAdds(entry.agent, 'agent_turn')) {
-      return refused('not_bound', `agent '${agentSlug}' is not a facilitator; an engine runs facilitators only`);
+    // #2088 — the blueprint's descriptor must add `agent_turn`.
+    if (!blueprintAdds(entry.agent, 'agent_turn')) {
+      return refused('not_bound', `agent '${agentSlug}' is not a moderator; an engine runs moderators only`);
     }
     if (
       callerPluginId !== undefined &&
       !entry.plugins.some((p) => p.enabled && p.pluginId === callerPluginId)
     ) {
-      return refused('not_bound', `agent '${agentSlug}' is not granted the facilitation engine`);
+      return refused('not_bound', `agent '${agentSlug}' is not granted the moderation engine`);
     }
     return { entry };
   }
@@ -282,7 +282,7 @@ export function createAgentTurnService(deps: AgentTurnServiceDeps): GuardedAgent
         );
       }
       const principal = inbound ? makePrincipal('user', inbound.author.id) : undefined;
-      const sessionScope = `facilitation:${request.agentSlug}:${request.sessionKey}`;
+      const sessionScope = `moderation:${request.agentSlug}:${request.sessionKey}`;
       const turn: ChatTurnInput = {
         userMessage: request.input,
         sessionScope,
@@ -326,7 +326,7 @@ export function createAgentTurnService(deps: AgentTurnServiceDeps): GuardedAgent
             },
           },
           () => {
-            // ADR 0376 — a facilitation turn, named by the engine's process.
+            // ADR 0376 — a moderation turn, named by the engine's process.
             const run = () =>
               runWithLiveTurnOrigin({ kind: 'discussion', ref: processId }, () =>
                 resolved.entry.built.bundle.agent.chat(turn),
@@ -403,39 +403,39 @@ export function createAgentTurnService(deps: AgentTurnServiceDeps): GuardedAgent
       const { agent } = resolved.entry;
       const registry = deps.getRegistry();
       const language = agent.identityLanguage?.trim() || deps.language?.();
-      const archetypeSettings = await readArchetypeSettings(deps, agent);
+      const blueprintSettings = await readBlueprintSettings(deps, agent);
       return {
         agentSlug: agent.slug,
-        kind: 'facilitator',
-        archetype: archetypeOf(agent),
+        kind: 'moderator',
+        blueprint: blueprintOf(agent),
         displayName: agent.identityName?.trim() || agent.name,
         ...(agent.identityShortDescription?.trim()
           ? { shortDescription: agent.identityShortDescription.trim() }
           : {}),
         ...(language ? { language } : {}),
         ownIdentityChannelTypes: registry?.channelTypesWithIdentity?.(agent.slug) ?? [],
-        ...(Object.keys(archetypeSettings).length > 0 ? { archetypeSettings } : {}),
+        ...(Object.keys(blueprintSettings).length > 0 ? { blueprintSettings } : {}),
       };
     },
   };
 }
 
 /**
- * #2066 — the settings that still fit the archetype's declared fields. A read
+ * #2066 — the settings that still fit the blueprint's declared fields. A read
  * failure is logged and answered with none: the plugin then uses its instance
  * settings, which is what an unset field means anyway.
  */
-async function readArchetypeSettings(
+async function readBlueprintSettings(
   deps: AgentTurnServiceDeps,
-  agent: { readonly id: string; readonly slug: string; readonly archetype?: string },
-): Promise<Readonly<Record<string, ArchetypeAgentSettingValue>>> {
-  if (!deps.archetypeSettings) return {};
+  agent: { readonly id: string; readonly slug: string; readonly blueprint?: string },
+): Promise<Readonly<Record<string, BlueprintAgentSettingValue>>> {
+  if (!deps.blueprintSettings) return {};
   try {
-    const stored = await deps.archetypeSettings(agent.id);
-    return effectiveArchetypeAgentSettings(getArchetype(archetypeOf(agent)), stored);
+    const stored = await deps.blueprintSettings(agent.id);
+    return effectiveBlueprintAgentSettings(getBlueprint(blueprintOf(agent)), stored);
   } catch (err) {
     deps.log?.(
-      `[agent-turn] archetype settings of '${agent.slug}' could not be read, instance settings apply: ${err instanceof Error ? err.message : String(err)}`,
+      `[agent-turn] blueprint settings of '${agent.slug}' could not be read, instance settings apply: ${err instanceof Error ? err.message : String(err)}`,
     );
     return {};
   }

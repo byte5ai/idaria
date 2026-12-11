@@ -1,10 +1,10 @@
 /**
- * #2060 — what a facilitator's RUNTIME does not have (spec 2043 §2.3).
+ * #2060 — what a moderator's RUNTIME does not have (spec 2043 §2.3).
  *
  * One test per omission, against the real factory (`buildForAgent`) and the
  * real native-tool registry shared by every agent, exactly as in production.
- * The write-time refusals live in `facilitatorOmissionsRoutes.test.ts`; these
- * are the second line: whatever reached the database, a built facilitator
+ * The write-time refusals live in `moderatorOmissionsRoutes.test.ts`; these
+ * are the second line: whatever reached the database, a built moderator
  * still cannot do it.
  */
 
@@ -18,13 +18,13 @@ import type { EntityRefBus, KnowledgeGraph, MemoryStore } from '@idaria/plugin-a
 
 import type { OrchestratorDeps } from '@idaria/orchestrator/dist/buildOrchestrator.js';
 import {
-  facilitationNotSetUpText,
-  facilitatorRefusalText,
+  moderationNotSetUpText,
+  moderatorRefusalText,
   isGroupTurn,
-  wrapFacilitatorAgent,
-} from '@idaria/orchestrator/dist/facilitatorAgent.js';
+  wrapModeratorAgent,
+} from '@idaria/orchestrator/dist/moderatorAgent.js';
 import { NativeToolRegistry } from '@idaria/orchestrator/dist/nativeToolRegistry.js';
-import { ArchetypeOmissionError, assertArchetypeAllows } from '@idaria/orchestrator/dist/registry/archetype.js';
+import { BlueprintOmissionError, assertBlueprintAllows } from '@idaria/orchestrator/dist/registry/blueprint.js';
 import { buildForAgent } from '@idaria/orchestrator/dist/registry/applyDiff.js';
 import type {
   AgentPluginRow,
@@ -47,7 +47,7 @@ function row(overrides: Partial<AgentRow> = {}): AgentRow {
     description: null,
     privacyProfile: 'default',
     status: 'enabled',
-    archetype: 'facilitator',
+    blueprint: 'moderator',
     createdAt: new Date(0),
     updatedAt: new Date(0),
     ...overrides,
@@ -68,7 +68,7 @@ function setup(): { registry: NativeToolRegistry; calls: string[]; deps: Orchest
       domain: 'test',
     } as never);
   };
-  tool('facilitation_start', ENGINE);
+  tool('moderation_start', ENGINE);
   tool('odoo_version', ODOO);
   tool('unowned_kernel_tool', undefined);
   registry.registerHandler('memory', {
@@ -118,11 +118,11 @@ const field = (built: ReturnType<typeof buildForAgent>, name: string): unknown =
 const WORKING_MODE = [{ skillId: 's1', slug: 'mara-coach', name: 'Coach', description: '', body: 'Be a coach.' }];
 const IDENTITY_SKILL = [{ skillId: 's2', slug: 'max', name: 'Max', description: '', body: 'Your name is Max.' }];
 
-describe('facilitator runtime omissions', () => {
+describe('moderator runtime omissions', () => {
   it('memory tool: not offered, not granted, not dispatched', async () => {
     const { deps, calls } = setup();
     const fac = buildForAgent(row(), deps, RUNTIME, undefined, [ENGINE]);
-    const std = buildForAgent(row({ slug: 'hr', archetype: 'standard' }), deps, RUNTIME, undefined, []);
+    const std = buildForAgent(row({ slug: 'hr', blueprint: 'standard' }), deps, RUNTIME, undefined, []);
     assert.equal(probe(fac).isToolGranted('memory', '@idaria/memory'), false);
     assert.equal(probe(std).isToolGranted('memory', '@idaria/memory'), true, 'unchanged for a standard agent');
     assert.equal(probe(fac).offeredToolNames().has('memory'), false);
@@ -138,7 +138,7 @@ describe('facilitator runtime omissions', () => {
   it('recall, capture and learning jobs are not wired', () => {
     const { deps } = setup();
     const fac = buildForAgent(row(), deps, RUNTIME, undefined, [ENGINE]);
-    const std = buildForAgent(row({ slug: 'hr', archetype: 'standard' }), deps, RUNTIME, undefined, []);
+    const std = buildForAgent(row({ slug: 'hr', blueprint: 'standard' }), deps, RUNTIME, undefined, []);
     for (const name of [
       'contextRetriever', // recall
       'sessionBriefing', // recall
@@ -149,7 +149,7 @@ describe('facilitator runtime omissions', () => {
       'excerptExtractor', // learning
       'nudgeProcessMemory', // learning
     ]) {
-      assert.equal(field(fac, name), undefined, `${name} must not be wired for a facilitator`);
+      assert.equal(field(fac, name), undefined, `${name} must not be wired for a moderator`);
       assert.notEqual(field(std, name), undefined, `${name} stays wired for a standard agent`);
     }
     assert.equal(field(fac, 'autoPromote'), false);
@@ -164,11 +164,11 @@ describe('facilitator runtime omissions', () => {
   });
 
   // #2060 — spec 2043 §2.3: moderation working modes are kept; a mode that
-  // replaces who speaks is dropped at build for a facilitator only.
+  // replaces who speaks is dropped at build for a moderator only.
   it('working modes: moderation modes are built, identity-replacing ones dropped', () => {
     const { deps } = setup();
     const fac = buildForAgent(row(), deps, RUNTIME, [...WORKING_MODE, ...IDENTITY_SKILL], [ENGINE]);
-    const std = buildForAgent(row({ slug: 'hr', archetype: 'standard' }), deps, RUNTIME, [...WORKING_MODE, ...IDENTITY_SKILL], []);
+    const std = buildForAgent(row({ slug: 'hr', blueprint: 'standard' }), deps, RUNTIME, [...WORKING_MODE, ...IDENTITY_SKILL], []);
     assert.deepEqual(
       (field(fac, 'workingModes') as { slug: string }[]).map((m) => m.slug),
       ['mara-coach'],
@@ -185,7 +185,7 @@ describe('facilitator runtime omissions', () => {
     // the language of the (English) text it follows (#2353, ADR-0320).
     assert.equal(
       answer.text,
-      `${facilitatorRefusalText({ name: 'Mara' })}\n\nThis response was generated by Mara, an AI system.`,
+      `${moderatorRefusalText({ name: 'Mara' })}\n\nThis response was generated by Mara, an AI system.`,
     );
     assert.equal(answer.aiDisclosure?.text, 'This response was generated by Mara, an AI system.');
     assert.equal(fastPathAsked.value, 0, 'the fast path was never asked');
@@ -195,26 +195,26 @@ describe('facilitator runtime omissions', () => {
     const { deps, calls } = setup();
     const fac = buildForAgent(row(), deps, RUNTIME, undefined, [ENGINE]);
     const offered = probe(fac).offeredToolNames();
-    assert.equal(offered.has('facilitation_start'), true);
+    assert.equal(offered.has('moderation_start'), true);
     assert.equal(offered.has('odoo_version'), false);
     assert.equal(offered.has('unowned_kernel_tool'), false, 'a tool without an owner is not the engine');
     assert.match(await probe(fac).dispatchTool('odoo_version', {}), /not available to this agent/);
     assert.match(await probe(fac).dispatchTool('unowned_kernel_tool', {}), /not available to this agent/);
-    assert.equal(await probe(fac).dispatchTool('facilitation_start', {}), 'ok');
-    assert.deepEqual(calls, ['facilitation_start']);
+    assert.equal(await probe(fac).dispatchTool('moderation_start', {}), 'ok');
+    assert.deepEqual(calls, ['moderation_start']);
   });
 
   it('kernel tools: no choice card, follow-up chips, roster or attachment tool on either tool loop', () => {
     const { deps } = setup();
     const withReader = { ...deps, attachmentReader: {} } as OrchestratorDeps;
     const fac = buildForAgent(row(), withReader, RUNTIME, undefined, [ENGINE]);
-    const std = buildForAgent(row({ slug: 'hr', archetype: 'standard' }), withReader, RUNTIME, undefined, []);
+    const std = buildForAgent(row({ slug: 'hr', blueprint: 'standard' }), withReader, RUNTIME, undefined, []);
     for (const name of ['askUserChoiceTool', 'suggestFollowUpsTool', 'chatParticipantsTool', 'attachmentReader', 'readAttachmentTool']) {
-      assert.equal(field(fac, name), undefined, `${name} must not exist for a facilitator`);
+      assert.equal(field(fac, name), undefined, `${name} must not exist for a moderator`);
       assert.notEqual(field(std, name), undefined, `${name} stays for a standard agent`);
     }
     const offered = [...probe(fac).offeredToolNames()];
-    assert.deepEqual(offered, ['facilitation_start'], 'exactly the engine plugin tools');
+    assert.deepEqual(offered, ['moderation_start'], 'exactly the engine plugin tools');
     // What the subscription-CLI loop could dispatch: no kernel-native handler.
     const cli = fac.orchestrator as unknown as { kernelNativeHandler(name: string): unknown };
     for (const name of ['ask_user_choice', 'suggest_follow_ups']) {
@@ -222,11 +222,11 @@ describe('facilitator runtime omissions', () => {
     }
   });
 
-  it('plugin grants: a facilitator built without a grant set gets nothing (fail closed)', () => {
+  it('plugin grants: a moderator built without a grant set gets nothing (fail closed)', () => {
     const { deps } = setup();
     const fac = buildForAgent(row(), deps, RUNTIME);
-    assert.equal(probe(fac).offeredToolNames().has('facilitation_start'), false);
-    const std = buildForAgent(row({ slug: 'legacy', archetype: 'standard' }), deps, RUNTIME);
+    assert.equal(probe(fac).offeredToolNames().has('moderation_start'), false);
+    const std = buildForAgent(row({ slug: 'legacy', blueprint: 'standard' }), deps, RUNTIME);
     assert.equal(probe(std).offeredToolNames().has('odoo_version'), true, 'legacy ungated path unchanged');
   });
 
@@ -236,7 +236,7 @@ describe('facilitator runtime omissions', () => {
       new OrchestratorRegistry({} as never, deps, {
         defaultRuntimeConfig: RUNTIME,
         ...(grantable !== undefined
-          ? { pluginLookup: { isMultiInstance: () => true, facilitatorGrantable: () => grantable } }
+          ? { pluginLookup: { isMultiInstance: () => true, moderatorGrantable: () => grantable } }
           : {}),
       } as never);
     const rows = [
@@ -248,16 +248,16 @@ describe('facilitator runtime omissions', () => {
     assert.deepEqual(grantsFor(make([ENGINE]), row()), [ENGINE]);
     assert.deepEqual(grantsFor(make([]), row()), [], 'no engine installed');
     assert.deepEqual(grantsFor(make(undefined), row()), [], 'no lookup wired');
-    // The other direction: the engine's tools are for facilitators only.
-    assert.deepEqual(grantsFor(make([ENGINE]), row({ archetype: 'standard' })), [ODOO]);
-    assert.deepEqual(grantsFor(make(undefined), row({ archetype: 'standard' })), [ENGINE, ODOO], 'no lookup: unchanged');
+    // The other direction: the engine's tools are for moderators only.
+    assert.deepEqual(grantsFor(make([ENGINE]), row({ blueprint: 'standard' })), [ODOO]);
+    assert.deepEqual(grantsFor(make(undefined), row({ blueprint: 'standard' })), [ENGINE, ODOO], 'no lookup: unchanged');
   });
 
-  it('plugin grants: a reload rebuilds a facilitator when the engine binding changed, rows unchanged', async () => {
-    // Found in the integration run: at boot the facilitators are built before
+  it('plugin grants: a reload rebuilds a moderator when the engine binding changed, rows unchanged', async () => {
+    // Found in the integration run: at boot the moderators are built before
     // the operator's SQL grants can be read, so the engine row was dropped;
     // the rows never change afterwards, the diff stayed empty and the
-    // facilitator had no tools until the next restart (which repeated it).
+    // moderator had no tools until the next restart (which repeated it).
     const { deps } = setup();
     const agent = row();
     const snapshot = {
@@ -269,12 +269,12 @@ describe('facilitator runtime omissions', () => {
     let grantable: readonly string[] = [];
     const reg = new OrchestratorRegistry({ loadSnapshot: () => Promise.resolve(snapshot) } as never, deps, {
       defaultRuntimeConfig: RUNTIME,
-      pluginLookup: { isMultiInstance: () => true, facilitatorGrantable: () => grantable },
+      pluginLookup: { isMultiInstance: () => true, moderatorGrantable: () => grantable },
     } as never);
     const offers = (): boolean => {
       const active = reg.get('mara');
       assert.ok(active);
-      return probe(active.built).offeredToolNames().has('facilitation_start');
+      return probe(active.built).offeredToolNames().has('moderation_start');
     };
     await reg.reload();
     assert.equal(offers(), false, 'boot: the grants are not readable yet');
@@ -283,9 +283,9 @@ describe('facilitator runtime omissions', () => {
     const granted = await reg.reload();
     assert.deepEqual(
       granted.actions.map((a) => (a.kind === 'rebuild' ? `${a.kind}:${a.agent.slug}:${a.reason}` : a.kind)),
-      ['rebuild:mara:facilitation_engine'],
+      ['rebuild:mara:moderation_engine'],
     );
-    assert.equal(offers(), true, 'the engine is bound: the facilitator has its tools');
+    assert.equal(offers(), true, 'the engine is bound: the moderator has its tools');
 
     assert.deepEqual((await reg.reload()).actions, [], 'nothing changed: nothing is rebuilt');
 
@@ -295,7 +295,7 @@ describe('facilitator runtime omissions', () => {
   });
 });
 
-describe('facilitator assistance refusal', () => {
+describe('moderator assistance refusal', () => {
   function inner(): { agent: ChatAgent; turns: ChatTurnInput[] } {
     const turns: ChatTurnInput[] = [];
     const agent: ChatAgent = {
@@ -325,8 +325,8 @@ describe('facilitator assistance refusal', () => {
 
   it('a 1:1 request for help gets the friendly refusal, in chat and stream', async () => {
     const { agent, turns } = inner();
-    const wrapped = wrapFacilitatorAgent(agent, { name: 'Mara', locale: 'de' });
-    const refusal = facilitatorRefusalText({ name: 'Mara', locale: 'de' });
+    const wrapped = wrapModeratorAgent(agent, { name: 'Mara', locale: 'de' });
+    const refusal = moderatorRefusalText({ name: 'Mara', locale: 'de' });
     assert.equal((await wrapped.chat(personal)).text, refusal);
     const events: ChatStreamEvent[] = [];
     for await (const e of wrapped.chatStream(personal)) events.push(e);
@@ -338,20 +338,20 @@ describe('facilitator assistance refusal', () => {
 
   it('refuses a turn nobody placed in a group (web chat, API, workflow step)', async () => {
     const { agent, turns } = inner();
-    const wrapped = wrapFacilitatorAgent(agent, {});
+    const wrapped = wrapModeratorAgent(agent, {});
     for (const input of [
       { userMessage: 'hi' },
       { userMessage: 'hi', origin: { channelType: 'http', scope: { kind: 'unscoped', reason: 'absent' } } },
       { userMessage: 'hi', origin: { channelType: 'conductor', scope: { kind: 'system', origin: 'conductor', id: 'r1' } } },
     ] as ChatTurnInput[]) {
-      assert.match((await wrapped.chat(input)).text, /I am a facilitator, not an assistant/);
+      assert.match((await wrapped.chat(input)).text, /I am a moderator, not an assistant/);
     }
     assert.equal(turns.length, 0);
   });
 
   it('a conversation scope alone is not a group: the platform has to say so', async () => {
     const { agent, turns } = inner();
-    const wrapped = wrapFacilitatorAgent(agent, { agentSlug: 'mara', isEngineUsable: () => true });
+    const wrapped = wrapModeratorAgent(agent, { agentSlug: 'mara', isEngineUsable: () => true });
     for (const origin of [
       // What a 1:1 looks like on most channels, and a personal Teams chat
       // whose user id was blank.
@@ -359,7 +359,7 @@ describe('facilitator assistance refusal', () => {
       { channelType: 'teams', scope: { kind: 'conversation', conversationId: 'teams-a:1' }, conversationType: 'direct' },
     ] as ChatTurnInput['origin'][]) {
       const answer = await wrapped.chat({ userMessage: 'help me', ...(origin ? { origin } : {}) });
-      assert.match(answer.text, /facilitator, not an assistant/);
+      assert.match(answer.text, /moderator, not an assistant/);
     }
     assert.equal(turns.length, 0);
     assert.equal(isGroupTurn(group), true);
@@ -379,23 +379,23 @@ describe('facilitator assistance refusal', () => {
         },
       },
     ]) {
-      const wrapped = wrapFacilitatorAgent(agent, deps);
-      assert.equal((await wrapped.chat(group)).text, facilitationNotSetUpText({ name: 'Mara' }));
+      const wrapped = wrapModeratorAgent(agent, deps);
+      assert.equal((await wrapped.chat(group)).text, moderationNotSetUpText({ name: 'Mara' }));
       const events: ChatStreamEvent[] = [];
       for await (const e of wrapped.chatStream(group)) events.push(e);
       assert.deepEqual(events.map((e) => e.type), ['text_delta', 'done']);
     }
-    assert.match(facilitationNotSetUpText({ locale: 'de' }), /noch nicht eingerichtet/);
-    assert.match(facilitationNotSetUpText({}), /Facilitation is not set up on this instance yet/);
+    assert.match(moderationNotSetUpText({ locale: 'de' }), /noch nicht eingerichtet/);
+    assert.match(moderationNotSetUpText({}), /Moderation is not set up on this instance yet/);
     // A private request still gets the assistant refusal, not this one.
-    const wrapped = wrapFacilitatorAgent(agent, { agentSlug: 'mara' });
+    const wrapped = wrapModeratorAgent(agent, { agentSlug: 'mara' });
     assert.match((await wrapped.chat(personal)).text, /not an assistant/);
     assert.equal(turns.length, 0);
   });
 
   it('a group turn and an engine-run turn reach the model', async () => {
     const { agent, turns } = inner();
-    const wrapped = wrapFacilitatorAgent(agent, { agentSlug: 'mara', isEngineUsable: () => true });
+    const wrapped = wrapModeratorAgent(agent, { agentSlug: 'mara', isEngineUsable: () => true });
     assert.equal((await wrapped.chat(group)).text, 'model answer');
     const viaEngine = await runAsEngineTurn({ pluginId: ENGINE }, () => wrapped.chat(personal));
     assert.equal(viaEngine.text, 'model answer');
@@ -403,7 +403,7 @@ describe('facilitator assistance refusal', () => {
   });
 });
 
-describe('facilitator: no kernel turn where the engine drives the conversation', () => {
+describe('moderator: no kernel turn where the engine drives the conversation', () => {
   it('suppresses a channel turn (even a mention) once the engine holds the subscription', async () => {
     const turns: ChatTurnInput[] = [];
     const agent: ChatAgent = {
@@ -417,7 +417,7 @@ describe('facilitator: no kernel turn where the engine drives the conversation',
       },
     };
     const asked: string[] = [];
-    const wrapped = wrapFacilitatorAgent(agent, {
+    const wrapped = wrapModeratorAgent(agent, {
       agentSlug: 'mara',
       isEngineUsable: () => true,
       isEngineDriven: (slug, channelType, conversationId) => {
@@ -451,7 +451,7 @@ describe('facilitator: no kernel turn where the engine drives the conversation',
   });
 
   it('a lookup that throws suppresses nothing', async () => {
-    const wrapped = wrapFacilitatorAgent(
+    const wrapped = wrapModeratorAgent(
       { chat: () => Promise.resolve({ text: 'model answer' } as never), chatStream: (() => undefined) as never },
       {
         agentSlug: 'mara',
@@ -469,7 +469,7 @@ describe('facilitator: no kernel turn where the engine drives the conversation',
   });
 });
 
-describe('facilitator and other agents', () => {
+describe('moderator and other agents', () => {
   const registryWith = (agent: AgentRow): never =>
     ({
       get: (slug: string) =>
@@ -483,14 +483,14 @@ describe('facilitator and other agents', () => {
     const policies = (agentId: string) => () =>
       Promise.resolve([{ channelType: 'teams', channelKey: 'c1', agentId, agentToAgent: true, createdAt: new Date(0), updatedAt: new Date(0) }]);
     const fac = row({ agentToAgent: 'on' });
-    const std = row({ slug: 'hr', archetype: 'standard', agentToAgent: 'on', id: '00000000-0000-0000-0000-0000000000a1' });
+    const std = row({ slug: 'hr', blueprint: 'standard', agentToAgent: 'on', id: '00000000-0000-0000-0000-0000000000a1' });
     const gateFor = (agent: AgentRow) =>
       createPeerGate({ getRegistry: () => registryWith(agent), listChannelPeerPolicies: policies(agent.id) });
     assert.equal(await gateFor(fac)('teams', 'c1', 'mara'), false);
     assert.equal(await gateFor(std)('teams', 'c1', 'hr'), true, 'unchanged for a standard agent');
   });
 
-  it('consultation: a workflow step cannot run a facilitator', async () => {
+  it('consultation: a workflow step cannot run a moderator', async () => {
     const effects = new RealStepEffects({ getRegistry: () => registryWith(row()) });
     await assert.rejects(
       effects.runAgentStep(
@@ -501,21 +501,21 @@ describe('facilitator and other agents', () => {
       // Matched structurally: the conductor resolves the class through the
       // built package, this file through its source.
       (err: unknown) =>
-        (err as { code?: string }).code === 'facilitator_omission' &&
+        (err as { code?: string }).code === 'blueprint_omission' &&
         (err as { omission?: string }).omission === 'consultation',
     );
   });
 
-  it('assertArchetypeAllows is the shared seam', () => {
+  it('assertBlueprintAllows is the shared seam', () => {
     assert.throws(
-      () => assertArchetypeAllows(row(), 'consultation'),
+      () => assertBlueprintAllows(row(), 'consultation'),
       (err: unknown) =>
-        err instanceof ArchetypeOmissionError &&
-        err.code === 'facilitator_omission' &&
+        err instanceof BlueprintOmissionError &&
+        err.code === 'blueprint_omission' &&
         err.agentSlug === 'mara' &&
         /neither consults other agents nor is consulted/.test(err.message),
     );
-    assert.doesNotThrow(() => assertArchetypeAllows(row({ archetype: 'standard' }), 'consultation'));
-    assert.doesNotThrow(() => assertArchetypeAllows(undefined, 'consultation'));
+    assert.doesNotThrow(() => assertBlueprintAllows(row({ blueprint: 'standard' }), 'consultation'));
+    assert.doesNotThrow(() => assertBlueprintAllows(undefined, 'consultation'));
   });
 });

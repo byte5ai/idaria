@@ -1,5 +1,5 @@
 // 'conversationSend@2' (#2091): every post, direct message, card update and
-// readiness check of an archetype agent is an authorized action.
+// readiness check of a blueprint agent is an authorized action.
 //
 // The kernel takes the authorization from the named execution scope first
 // (#2090): the target must be one the scope lists, and the scope must be

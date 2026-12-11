@@ -1,11 +1,11 @@
 /**
- * #2043 — one message, not two, when a facilitation opens.
+ * #2043 — one message, not two, when a moderation opens.
  *
  * Found in the integration run with the real engine: the mention that opens a
- * facilitation runs a kernel turn; inside it the engine posts the handshake as
- * the facilitator, and then the channel posted the turn's own answer next to
+ * moderation runs a kernel turn; inside it the engine posts the handshake as
+ * the moderator, and then the channel posted the turn's own answer next to
  * it (the model's paraphrase of the rules). The kernel counts what went out as
- * the facilitator's own identity and drops the answer of a channel-started
+ * the moderator's own identity and drops the answer of a channel-started
  * turn during which the engine posted. A turn in which the engine posted
  * nothing (the setup is still being agreed) keeps its answer.
  */
@@ -15,7 +15,7 @@ import { describe, it } from 'node:test';
 
 import { applyAiDisclosure, InMemoryDisclosureSeenStore, resolveAiDisclosure } from '@idaria/channel-sdk';
 import type { ChatAgent, ChatStreamEvent, ChatTurnInput } from '@idaria/channel-sdk';
-import { wrapFacilitatorAgent } from '@idaria/orchestrator';
+import { wrapModeratorAgent } from '@idaria/orchestrator';
 import { runAsEngineTurn } from './_helpers/kernelBootHandles.js';
 
 import { ConversationSendRegistry } from '../src/channels/conversationSendRegistry.js';
@@ -34,7 +34,7 @@ const INPUT: ChatTurnInput = {
 } as ChatTurnInput;
 
 /** A model turn that "calls a tool" (`duringTurn`) and then answers. */
-function facilitator(duringTurn: () => void) {
+function moderator(duringTurn: () => void) {
   const posts = createOwnIdentityPostLog();
   const logs: string[] = [];
   const inner: ChatAgent = {
@@ -49,7 +49,7 @@ function facilitator(duringTurn: () => void) {
       yield { type: 'done', answer: 'The vote is open.', toolCalls: 1, iterations: 2 } as ChatStreamEvent;
     },
   };
-  const agent = wrapFacilitatorAgent(inner, {
+  const agent = wrapModeratorAgent(inner, {
     agentSlug: 'mara',
     isEngineUsable: () => true,
     isEngineDriven: () => false,
@@ -65,15 +65,15 @@ async function collect(stream: AsyncGenerator<ChatStreamEvent>): Promise<ChatStr
   return events;
 }
 
-describe('facilitator turn answer vs. the engine posting in the same turn', () => {
-  it('chat: the answer is dropped when the engine posted as the facilitator during the turn', async () => {
-    const f = facilitator(() => f.posts.record('mara', 'teams', CONVERSATION));
+describe('moderator turn answer vs. the engine posting in the same turn', () => {
+  it('chat: the answer is dropped when the engine posted as the moderator during the turn', async () => {
+    const f = moderator(() => f.posts.record('mara', 'teams', CONVERSATION));
     assert.equal((await f.agent.chat(INPUT)).text, '');
-    assert.match(f.logs.join('\n'), /turn answer dropped: the facilitation engine posted in this turn/);
+    assert.match(f.logs.join('\n'), /turn answer dropped: the moderation engine posted in this turn/);
   });
 
   it('chatStream: what was streamed is retracted and the final answer is empty', async () => {
-    const f = facilitator(() => f.posts.record('mara', 'teams', CONVERSATION));
+    const f = moderator(() => f.posts.record('mara', 'teams', CONVERSATION));
     const events = await collect(f.agent.chatStream(INPUT));
     assert.deepEqual(
       events.map((e) => e.type),
@@ -86,14 +86,14 @@ describe('facilitator turn answer vs. the engine posting in the same turn', () =
   });
 
   it('the answer stays when the engine posted nothing (the setup is still being agreed)', async () => {
-    const f = facilitator(() => undefined);
+    const f = moderator(() => undefined);
     assert.equal((await f.agent.chat(INPUT)).text, 'The vote is open, here are the rules again.');
     const events = await collect(f.agent.chatStream(INPUT));
     assert.equal((events.at(-1) as { answer: string }).answer, 'The vote is open.');
   });
 
   it('posts in another conversation or by another agent do not count', async () => {
-    const f = facilitator(() => {
+    const f = moderator(() => {
       f.posts.record('mara', 'teams', '19:another@thread.v2');
       f.posts.record('nora', 'teams', CONVERSATION);
     });
@@ -101,7 +101,7 @@ describe('facilitator turn answer vs. the engine posting in the same turn', () =
   });
 
   it('an engine turn keeps its text: the engine decides what is posted', async () => {
-    const f = facilitator(() => f.posts.record('mara', 'teams', CONVERSATION));
+    const f = moderator(() => f.posts.record('mara', 'teams', CONVERSATION));
     const answer = await runAsEngineTurn({ pluginId: ENGINE }, () => f.agent.chat(INPUT));
     assert.equal(answer.text, 'The vote is open, here are the rules again.');
   });
@@ -143,7 +143,7 @@ describe('facilitator turn answer vs. the engine posting in the same turn', () =
   });
 });
 
-describe('facilitator group turn: what the model is told', () => {
+describe('moderator group turn: what the model is told', () => {
   function capture(): { agent: ChatAgent; seen: ChatTurnInput[] } {
     const seen: ChatTurnInput[] = [];
     const inner: ChatAgent = {
@@ -157,7 +157,7 @@ describe('facilitator group turn: what the model is told', () => {
       },
     };
     return {
-      agent: wrapFacilitatorAgent(inner, { agentSlug: 'mara', isEngineUsable: () => true, isEngineDriven: () => false }),
+      agent: wrapModeratorAgent(inner, { agentSlug: 'mara', isEngineUsable: () => true, isEngineDriven: () => false }),
       seen,
     };
   }
@@ -167,7 +167,7 @@ describe('facilitator group turn: what the model is told', () => {
     await f.agent.chat(INPUT);
     await collect(f.agent.chatStream({ ...INPUT, extraSystemHint: 'caller hint' }));
     assert.match(f.seen[0]?.extraSystemHint ?? '', /A GROUP conversation on teams\. You are present in it under your own identity/);
-    assert.match(f.seen[0]?.extraSystemHint ?? '', /no facilitation is running in this conversation yet/);
+    assert.match(f.seen[0]?.extraSystemHint ?? '', /no moderation is running in this conversation yet/);
     assert.match(f.seen[0]?.extraSystemHint ?? '', /You keep no memory between messages[^\n]*Record it with your tools in this same turn/);
     assert.match(f.seen[1]?.extraSystemHint ?? '', /then ask the group to confirm or adjust\.\n\ncaller hint$/);
     assert.equal(INPUT.extraSystemHint, undefined, 'the input of the caller is not changed');
@@ -180,7 +180,7 @@ describe('facilitator group turn: what the model is told', () => {
   });
 });
 
-describe('facilitator fixed answers carry the agent AI disclosure (#2043)', () => {
+describe('moderator fixed answers carry the agent AI disclosure (#2043)', () => {
   const never: ChatAgent = {
     chat: () => Promise.reject(new Error('the model must not run')),
     // eslint-disable-next-line require-yield
@@ -192,7 +192,7 @@ describe('facilitator fixed answers carry the agent AI disclosure (#2043)', () =
   function agentWithDisclosure(off = false) {
     const disclosure = resolveAiDisclosure({ locale: 'en', assistantName: 'Mara' })!;
     const seen = new InMemoryDisclosureSeenStore();
-    return wrapFacilitatorAgent(never, {
+    return wrapModeratorAgent(never, {
       agentSlug: 'mara',
       locale: 'en',
       // The engine is not usable: a group turn gets the fixed "not set up" text.
@@ -221,14 +221,14 @@ describe('facilitator fixed answers carry the agent AI disclosure (#2043)', () =
     const off = await agentWithDisclosure(true).chat(INPUT);
     assert.doesNotMatch(off.text, /AI system/);
     assert.equal(off.aiDisclosure, undefined);
-    const plain = await wrapFacilitatorAgent(never, { agentSlug: 'mara', isEngineUsable: () => false }).chat(INPUT);
+    const plain = await wrapModeratorAgent(never, { agentSlug: 'mara', isEngineUsable: () => false }).chat(INPUT);
     assert.equal(plain.aiDisclosure, undefined);
     assert.ok(plain.text.length > 0);
   });
 
   it('a suppressed turn (the engine drives the conversation) stays empty and unmarked', async () => {
     let asked = 0;
-    const agent = wrapFacilitatorAgent(never, {
+    const agent = wrapModeratorAgent(never, {
       agentSlug: 'mara',
       isEngineUsable: () => true,
       isEngineDriven: () => true,

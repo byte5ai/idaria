@@ -1,7 +1,7 @@
 /**
  * #2090 — the plugin-facing execution authorization, one facade per calling
  * plugin. The store keeps the durable facts; this file is the rules that need
- * to know WHO asks: only the plugin that delivers the agent's archetype is
+ * to know WHO asks: only the plugin that delivers the agent's blueprint is
  * answered, and only about its own processes and scopes.
  */
 
@@ -61,7 +61,7 @@ const CLOSING_PURPOSES: ReadonlySet<string> = new Set(CLOSING_SCOPE_PURPOSES);
 export interface ExecutionAgent {
   readonly id: string;
   readonly slug: string;
-  readonly archetype: string;
+  readonly blueprint: string;
   readonly enabled: boolean;
 }
 
@@ -71,8 +71,8 @@ export interface ExecutionAuthorizationDeps {
   readonly callerPluginId: string;
   /** A live (not deleted) agent by slug. */
   readonly resolveAgent: (slug: string) => ExecutionAgent | undefined;
-  /** The plugin that delivers an archetype, if exactly one does. */
-  readonly archetypePluginIdFor: (archetypeId: string) => string | undefined;
+  /** The plugin that delivers a blueprint, if exactly one does. */
+  readonly blueprintPluginIdFor: (blueprintId: string) => string | undefined;
   /** `configuring`: how long it may last at most. */
   readonly configuringMaxMs: number;
   /**
@@ -161,13 +161,13 @@ export function createExecutionAuthorizationService(
   const { store, callerPluginId } = deps;
   const now = deps.now ?? (() => new Date());
 
-  /** The agent, if the caller delivers its archetype and it is in service. */
+  /** The agent, if the caller delivers its blueprint and it is in service. */
   const permittedAgent = (slug: unknown): ExecutionAgent | ExecutionRefusal => {
     if (!isId(slug)) return refuse('invalid_request', 'agentSlug is required');
     const agent = deps.resolveAgent(slug);
     if (!agent) return refuse('unknown_agent', `no agent '${slug}'`);
-    if (deps.archetypePluginIdFor(agent.archetype) !== callerPluginId) {
-      return refuse('not_permitted', `agent '${slug}' is not of an archetype this plugin delivers`);
+    if (deps.blueprintPluginIdFor(agent.blueprint) !== callerPluginId) {
+      return refuse('not_permitted', `agent '${slug}' is not of a blueprint this plugin delivers`);
     }
     if (!agent.enabled) return refuse('not_permitted', `agent '${slug}' is disabled`);
     return agent;
@@ -604,7 +604,7 @@ export function createExecutionAuthorizationService(
       await store.release({
         channelType: target.channelType,
         conversationId: target.conversationId,
-        holderKind: 'archetype_process',
+        holderKind: 'blueprint_process',
         pluginId: callerPluginId,
         processId: request.processId,
         reason: typeof request.reason === 'string' && request.reason ? request.reason : 'released',

@@ -123,7 +123,7 @@ describe('PluginRouteRegistry', () => {
 
   it('#2043 — accepts a plain (req, res) handler and serves it under the prefix', async () => {
     // A plugin package ships unbundled and need not import Express for a
-    // handful of routes. The facilitation engine hands over such a function;
+    // handful of routes. The moderation engine hands over such a function;
     // refusing it failed the plugin's whole activation.
     const reg = newTestRouteRegistry();
     const dispose = reg.register(

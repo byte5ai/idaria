@@ -172,7 +172,7 @@ describe('conversationMessages: CoreApi and retention', () => {
     try {
       await readAll(f, 'mara');
       await f.hub.ingest(messageEvent());
-      now += 20 * 24 * HOUR; // a long facilitation: still subscribed, nothing goes
+      now += 20 * 24 * HOUR; // a long moderation: still subscribed, nothing goes
       await job.tick();
       assert.equal((await f.hub.listProcessEventsSince(MARA, ENGINE)).events.length, 1);
 

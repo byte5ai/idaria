@@ -1,7 +1,7 @@
 // Sending as an agent's OWN channel identity (#2043): what the conversation
 // send and the targeted (DM) send share.
 //
-// A facilitator never speaks through another agent's bot. So an own-identity
+// A moderator never speaks through another agent's bot. So an own-identity
 // send resolves the agent's identity and stops with `no_identity` when there
 // is none; there is no fallback to the default bot. Permission does not come
 // from an ephemeral attachment (the discussion relay's scope): a post into a
@@ -40,11 +40,11 @@ export interface OwnIdentityDeps {
     opts?: { readonly asChannelKey?: string },
   ) => Promise<ConversationRoster | undefined>;
   /**
-   * #2088 — does the agent's archetype add posting as its own identity
+   * #2088 — does the agent's blueprint add posting as its own identity
    * (`own_identity_send` in its descriptor)? Absent = not asked (hosts
    * without an agent registry, unit tests).
    */
-  readonly archetypeAddsOwnIdentitySend?: (agentSlug: string) => boolean;
+  readonly blueprintAddsOwnIdentitySend?: (agentSlug: string) => boolean;
   /** The AI marking of what an agent posts as itself; see
    *  {@link markOwnIdentityMessage}. Absent = the text goes out as given. */
   readonly disclosure?: OwnIdentityDisclosure;
@@ -113,10 +113,10 @@ export function markOwnIdentityMessage(
   };
 }
 
-/** The refusal for an agent whose archetype does not add own-identity sends. */
+/** The refusal for an agent whose blueprint does not add own-identity sends. */
 export function ownIdentitySendNotAdded(deps: OwnIdentityDeps | undefined, agentSlug: string): string | undefined {
-  if (!deps?.archetypeAddsOwnIdentitySend || deps.archetypeAddsOwnIdentitySend(agentSlug)) return undefined;
-  return `the archetype of agent '${agentSlug}' does not add posting as its own identity`;
+  if (!deps?.blueprintAddsOwnIdentitySend || deps.blueprintAddsOwnIdentitySend(agentSlug)) return undefined;
+  return `the blueprint of agent '${agentSlug}' does not add posting as its own identity`;
 }
 
 export function unreachable(

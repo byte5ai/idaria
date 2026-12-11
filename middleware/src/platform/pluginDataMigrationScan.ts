@@ -21,7 +21,7 @@
 import { readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 
-import { ownsItsDatabase } from './archetypeDatabase.js';
+import { ownsItsDatabase } from './blueprintDatabase.js';
 import { DEFAULT_MIGRATIONS_DIR } from './pluginSqlGrants.js';
 import type { PluginCatalog, PluginCatalogEntry } from '../plugins/manifestLoader.js';
 
@@ -59,7 +59,7 @@ export interface PluginEvidence {
   readonly ledger: string | null;
   /** Parsed `.sql` files, by file name (the ledger's `filename`). */
   readonly files: ReadonlyMap<string, FileScan>;
-  /** An archetype plugin with its own schema: its unqualified names live
+  /** A blueprint plugin with its own schema: its unqualified names live
    *  there, and the schema is dropped whole. */
   readonly ownsDatabase: boolean;
   readonly warnings: readonly MigrationScanWarning[];

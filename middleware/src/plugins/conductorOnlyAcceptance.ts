@@ -7,7 +7,7 @@
 
 import type { Plugin } from '../api/admin-v1.js';
 
-import { removedConductorOnlyTools } from './archetypeUpdateConfirmation.js';
+import { removedConductorOnlyTools } from './blueprintUpdateConfirmation.js';
 import type { InstalledRegistry } from './installedRegistry.js';
 
 /** The installed version declared tools `conductor_only` this version no longer declares so. */

@@ -2,7 +2,7 @@
  * #2043 D22 — a 403 right after creating the app registration is not missing
  * consent.
  *
- * Live: the first provisioning run of a new facilitator failed 8 s after
+ * Live: the first provisioning run of a new moderator failed 8 s after
  * `POST /applications` with `consent_missing … Application.ReadWrite.OwnedBy`,
  * although that permission is granted (it had just created the application).
  * The re-run succeeded. The connector reports every 403 as missing consent;

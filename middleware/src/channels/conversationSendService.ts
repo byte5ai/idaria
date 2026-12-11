@@ -11,7 +11,7 @@
 // resolved against those.
 //
 // Two earlier permissions are gone: an ephemeral attachment with a post
-// through the channel's default bot (#330 C3b, the plugin-era facilitation),
+// through the channel's default bot (#330 C3b, the plugin-era moderation),
 // and a message subscription without a process (the first major of
 // 'conversationSend', removed with #2067). Agent discussions never used this
 // service; they speak through `sayService`.

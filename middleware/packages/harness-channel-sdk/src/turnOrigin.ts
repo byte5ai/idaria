@@ -71,7 +71,7 @@ export interface TurnOrigin {
    * also what a 1:1 on most channels looks like, and member count says
    * nothing (a two-person chat with a bot app is a group to Teams). Absent =
    * unknown, and consumers treat unknown as `direct`, the same rule as
-   * `IncomingTurn.conversationType`. A facilitator answers a request to
+   * `IncomingTurn.conversationType`. A moderator answers a request to
    * start a moderation only where this says `group`.
    */
   readonly conversationType?: 'direct' | 'group';

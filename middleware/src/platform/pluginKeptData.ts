@@ -2,7 +2,7 @@
  * #2650 (ADR 0441) — what an earlier installation of a plugin id left that a
  * new installation would see without anyone being asked: its memory trees,
  * rows in its plugin-owned kernel tables, and the object-store files behind
- * those rows. SQL relations, an archetype schema and roles are not part of
+ * those rows. SQL relations, a blueprint schema and roles are not part of
  * this: the first SQL grant asks about them (ADR 0425 D4).
  *
  * Bounded on purpose (ADR 0441 §3): memory is an existence scan (no sizes, no

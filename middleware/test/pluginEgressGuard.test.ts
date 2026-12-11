@@ -246,14 +246,14 @@ describe('the guard on fetch and node:http', () => {
   });
 });
 
-describe('direct HTTP to a model provider from archetype and capability plugins (criterion 37)', () => {
+describe('direct HTTP to a model provider from blueprint and capability plugins (criterion 37)', () => {
   type DirectCaller = {
     readonly viaHttps: (url: string) => Promise<number>;
     readonly viaHttp: (url: string) => Promise<number>;
   };
   const permissions: Record<string, PluginEgressPermission> = {
-    // An archetype plugin in `public-web` mode that also lists the provider.
-    '@acme/archetype': perm({ publicWeb: true, hosts: ['api.anthropic.com'] }),
+    // A blueprint plugin in `public-web` mode that also lists the provider.
+    '@acme/blueprint': perm({ publicWeb: true, hosts: ['api.anthropic.com'] }),
     // A capability plugin that lists providers as ordinary outbound hosts.
     '@acme/capability': perm({ hosts: ['api.openai.com', 'api.anthropic.com'] }),
   };

@@ -264,11 +264,11 @@ export class InstallService {
   // -------------------------------------------------------------------------
 
   /**
-   * `opts.confirmedArchetype` (#2088): the operator's explicit confirmation
+   * `opts.confirmedBlueprint` (#2088): the operator's explicit confirmation
    * that a new kind of agent is added. Required for a plugin of kind
-   * `archetype`, ignored for every other kind.
+   * `blueprint`, ignored for every other kind.
    */
-  create(pluginId: string, opts: { readonly confirmedArchetype?: boolean } = {}): InstallJob {
+  create(pluginId: string, opts: { readonly confirmedBlueprint?: boolean } = {}): InstallJob {
     const entry = this.assertInstallable(pluginId, opts);
     const setupSchema = extractSetupSchema(entry);
 
@@ -298,7 +298,7 @@ export class InstallService {
    */
   assertInstallable(
     pluginId: string,
-    opts: { readonly confirmedArchetype?: boolean } = {},
+    opts: { readonly confirmedBlueprint?: boolean } = {},
   ): PluginCatalogEntry {
     const entry = this.deps.catalog.get(pluginId);
     if (!entry) {
@@ -384,24 +384,24 @@ export class InstallService {
       }
     }
 
-    // #2088 — an archetype plugin adds a new kind of agent to the instance:
+    // #2088 — a blueprint plugin adds a new kind of agent to the instance:
     // what agents of it may do and never get is decided by its descriptor,
     // not by per-agent grants. That is installed only on an explicit
     // confirmation, and the refusal carries what is being confirmed so the
     // UI shows exactly the descriptor the kernel will enforce.
-    if (entry.plugin.kind === 'archetype' && opts.confirmedArchetype !== true) {
+    if (entry.plugin.kind === 'blueprint' && opts.confirmedBlueprint !== true) {
       throw new InstallError(
-        'install.archetype_confirmation_required',
-        `'${pluginId}' adds the agent archetype '${entry.plugin.archetype?.id ?? '?'}' to this instance; confirm the install explicitly`,
+        'install.blueprint_confirmation_required',
+        `'${pluginId}' adds the agent blueprint '${entry.plugin.blueprint?.id ?? '?'}' to this instance; confirm the install explicitly`,
         409,
-        { archetype: entry.plugin.archetype ?? null },
+        { blueprint: entry.plugin.blueprint ?? null },
       );
     }
     // Spec 2042 §5.10 — a system function is infrastructure of idaria itself;
-    // it is installed on an explicit confirmation, like an archetype. The
+    // it is installed on an explicit confirmation, like a blueprint. The
     // same flag carries both confirmations: the operator confirmed exactly
     // the kind the refusal named.
-    if (entry.plugin.kind === 'system-function' && opts.confirmedArchetype !== true) {
+    if (entry.plugin.kind === 'system-function' && opts.confirmedBlueprint !== true) {
       throw new InstallError(
         'install.system_function_confirmation_required',
         `'${pluginId}' is a system function (infrastructure of idaria itself); confirm the install explicitly`,
@@ -1124,7 +1124,7 @@ export class InstallService {
     await removal;
     await this.recordBuiltInOptOut(agentId);
     // #2088 — the plugin is no longer installed NOW; whoever derives state
-    // from the set of installed plugins (the archetype registry) reads it
+    // from the set of installed plugins (the blueprint registry) reads it
     // here, not in `onUninstall`, which runs while the entry still exists.
     if (this.deps.onUninstalled) {
       try {

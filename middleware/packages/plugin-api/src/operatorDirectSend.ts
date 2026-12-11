@@ -3,7 +3,7 @@
  * or a job of a plugin) lets an agent write a first private message to a
  * person of the directory, as that agent's own channel identity.
  *
- * `targetedSend` with `asAgentSlug` stays what it is: a facilitator writes to
+ * `targetedSend` with `asAgentSlug` stays what it is: a moderator writes to
  * people of a conversation it moderates. This service is the other ground: the
  * operator granted the calling plugin a policy (which agents, which people,
  * how many messages, in which hours), and the kernel applies that policy to

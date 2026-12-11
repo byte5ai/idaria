@@ -101,7 +101,7 @@ export const WORKFORCE_OPEN_POINT_KINDS = [
   'capability_not_installed',
   /** The capability is installed but not usable right now. */
   'capability_unavailable',
-  /** Something a plan cannot express (removing, another archetype, a channel). */
+  /** Something a plan cannot express (removing, another blueprint, a channel). */
   'unsupported',
   /** The prompt left something open that the operator has to decide. */
   'question',

@@ -3,8 +3,8 @@ import type { Request, Response } from 'express';
 import { z } from 'zod';
 
 import {
-  archetypeOf,
-  assertArchetypeAllows,
+  blueprintOf,
+  assertBlueprintAllows,
   ConfigValidationError,
   type ChannelIdentityRow,
   type ConfigStore,
@@ -13,7 +13,7 @@ import {
 
 import type { ChannelDirectoryRegistry } from '../channels/channelDirectoryRegistry.js';
 import { recordOperatorAudit, type AdminAuditLog } from '../auth/adminAuditLog.js';
-import { respondFacilitatorRefusal } from '../platform/facilitatorGuard.js';
+import { respondModeratorRefusal } from '../platform/moderatorGuard.js';
 import { endBoundRoom, giveBoundRoom, roomAccessView, type BindingRoomAccess } from './bindingRoomAccess.js';
 import { answerInternalError, failedText } from './internalErrorAnswer.js';
 
@@ -139,7 +139,7 @@ export function createOperatorChannelsRouter(
   }
 
   function badRequest(res: Response, err: unknown): void {
-    if (respondFacilitatorRefusal(res, err)) return;
+    if (respondModeratorRefusal(res, err)) return;
     if (err instanceof ConfigValidationError) {
       res
         .status(409)
@@ -254,12 +254,12 @@ export function createOperatorChannelsRouter(
         agents: agents
           .filter((a) => a.status === 'enabled')
           // #2043 — `kind` rides along so the dashboard can leave
-          // facilitators out of the binding picker without a second request
+          // moderators out of the binding picker without a second request
           // (a binding to one is refused anyway).
           .map((a) => ({
             slug: a.slug,
             name: a.name,
-            archetype: archetypeOf(a),
+            blueprint: blueprintOf(a),
           })),
         instance_default_slug,
         directory_types: live.directory.types(),
@@ -303,8 +303,8 @@ export function createOperatorChannelsRouter(
         res.status(404).json({ error: 'agent_not_found', slug: body.agent_slug });
         return;
       }
-      // #2060 — never a binding to a facilitator; it has its own bot or none.
-      assertArchetypeAllows(target, 'channel_binding');
+      // #2060 — never a binding to a moderator; it has its own bot or none.
+      assertBlueprintAllows(target, 'channel_binding');
       // #2055 — a binding names only an agent that serves this channel
       // (availability, spec 2042 §5.3); otherwise every message there would
       // get "not available" while the screen shows the binding.

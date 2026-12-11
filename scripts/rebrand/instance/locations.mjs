@@ -43,7 +43,7 @@ export const ROW_LOCATIONS = Object.freeze([
   { table: 'plugin_public_path_grants', columns: [id('plugin_id')] },
   { table: 'plugin_verdicts', columns: [id('plugin_id')] },
   { table: 'dev_repo_plugin_grants', columns: [id('plugin_id')] },
-  { table: 'agent_archetypes', columns: [id('source')] },
+  { table: 'agent_blueprints', columns: [id('source')] },
   { table: 'generated_objects', columns: [id('producer'), token('scope')] },
   // Channel types are full plugin ids (`@omadia/channel-api`).
   { table: 'channel_bindings', columns: [id('channel_type')] },

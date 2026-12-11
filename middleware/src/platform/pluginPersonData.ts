@@ -35,7 +35,7 @@ import {
 } from '@idaria/plugin-api';
 
 import type { PluginPersonDataSummary } from '../api/admin-v1.js';
-import { archetypeDatabaseNames, ownsItsDatabase } from './archetypeDatabase.js';
+import { blueprintDatabaseNames, ownsItsDatabase } from './blueprintDatabase.js';
 import { KERNEL_PERSON_DATA_DECLARATIONS } from './kernelPersonData.js';
 import { KERNEL_SQL_RELATIONS } from './kernelSqlRelations.js';
 import { memoryTreesFor } from './memoryTrees.js';
@@ -264,7 +264,7 @@ export async function recordPersonDataDeclarations(opts: RecordPersonDataOptions
   const result = await store.record({
     pluginId: agentId,
     pluginVersion: plugin.version ?? 'unknown',
-    schemaName: ownsItsDatabase(plugin) ? archetypeDatabaseNames(agentId).schema : null,
+    schemaName: ownsItsDatabase(plugin) ? blueprintDatabaseNames(agentId).schema : null,
     ledger: plugin.permissions_summary.sql?.ledger ?? null,
     tables,
     personPaths,

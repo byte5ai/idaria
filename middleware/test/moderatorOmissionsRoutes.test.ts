@@ -1,24 +1,24 @@
 /**
- * #2060 — write-time refusals for facilitator-kind agents (spec 2043 §2.3).
+ * #2060 — write-time refusals for moderator-kind agents (spec 2043 §2.3).
  *
  * Every omission an operator could try to configure is refused by the route
  * that would write it, with a stable `error`/`omission` pair and a message
  * that says why, and WITHOUT a write. The fakes record every mutating call,
  * so "refused" also means "nothing changed". The engine side (status, grant,
- * attach) is in `facilitatorEngineRoutes.test.ts`.
+ * attach) is in `moderatorEngineRoutes.test.ts`.
  */
 
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import { ENGINE, ODOO, routesHarness, SERVER_ID, SKILL_ID } from './_helpers/facilitatorRoutesHarness.js';
+import { ENGINE, ODOO, routesHarness, SERVER_ID, SKILL_ID } from './_helpers/moderatorRoutesHarness.js';
 
-describe('facilitator omissions: operator routes', () => {
+describe('moderator omissions: operator routes', () => {
   const h = routesHarness();
 
   it('plugin grant: a business plugin is refused (toggle and replace)', async () => {
     const toggle = await h.call('PATCH', '/agents/mara/plugins', { id: ODOO, enabled: true });
-    h.assertRefused(toggle, 'plugin_grant', /only '@idaria\/agent-facilitator' \(the facilitation engine\) can be granted/);
+    h.assertRefused(toggle, 'plugin_grant', /only '@idaria\/agent-facilitator' \(the moderation engine\) can be granted/);
     assert.deepEqual(toggle.json['refused_plugins'], [ODOO]);
     const replace = await h.call('PUT', '/agents/mara/plugins', {
       plugins: [{ id: ENGINE }, { id: ODOO, enabled: true }],
@@ -37,12 +37,12 @@ describe('facilitator omissions: operator routes', () => {
 
   it('default agent designation is refused', async () => {
     // #2055 — no `PUT /agents/fallback` any more: the default-agent table
-    // refuses a facilitator entry before writing (and migration 0081's
-    // trigger `default_agent_not_facilitator` refuses it in the database).
+    // refuses a moderator entry before writing (and migration 0081's
+    // trigger `default_agent_not_moderator` refuses it in the database).
     const res = await h.call('PUT', '/default-agents', { principal: null, channel_type: null, agent_slug: 'mara' });
     assert.equal(res.status, 409, JSON.stringify(res.json));
     // #2060's stable refusal contract, as `PUT /fallback` answered it.
-    assert.equal(res.json['error'], 'facilitator_omission');
+    assert.equal(res.json['error'], 'blueprint_omission');
     assert.equal(res.json['omission'], 'default_agent');
     assert.deepEqual(h.writes, [], 'a refusal writes nothing');
   });
@@ -78,7 +78,7 @@ describe('facilitator omissions: operator routes', () => {
       quality: { sycophancy: 'off' },
     });
     assert.equal(res.status, 422, JSON.stringify(res.json));
-    assert.equal(res.json['error'], 'facilitator_contract_violation');
+    assert.equal(res.json['error'], 'moderator_contract_violation');
     assert.deepEqual(
       (res.json['issues'] as { path: string; rule: string }[]).map((i) => `${i.path}:${i.rule}`),
       ['instructions:partiality', 'personality.axes.sarcasm:personality_axis_above_bound', 'quality.sycophancy:sycophancy_guard_off'],
@@ -123,7 +123,7 @@ describe('facilitator omissions: operator routes', () => {
 
   // #2060, review change 2026-11-18: working modes that add moderation
   // methods are allowed; identity replacement is refused.
-  it('a moderation working mode is saved for a facilitator', async () => {
+  it('a moderation working mode is saved for a moderator', async () => {
     const res = await h.call('POST', '/builder/agents/mara/working-modes', { skillId: SKILL_ID });
     assert.equal(res.status, 200, JSON.stringify(res.json));
     assert.equal(res.json['skillId'], SKILL_ID);
@@ -141,7 +141,7 @@ describe('facilitator omissions: operator routes', () => {
     };
     const res = await h.call('POST', '/builder/agents/mara/working-modes', { skillId: PERSONALITY });
     assert.equal(res.status, 422, JSON.stringify(res.json));
-    assert.equal(res.json['error'], 'facilitator_contract_violation');
+    assert.equal(res.json['error'], 'moderator_contract_violation');
     const rules = (res.json['issues'] as { path: string; rule: string }[]).map((i) => `${i.path}:${i.rule}`);
     assert.ok(rules.includes('working_mode.frontmatter.personality:identity_replacement'), rules.join());
     assert.ok(rules.includes('working_mode.body:identity_replacement'), rules.join());
@@ -150,10 +150,10 @@ describe('facilitator omissions: operator routes', () => {
     assert.deepEqual(h.writes, [], 'a refusal writes nothing');
   });
 
-  it('editing a skill that is a facilitator working mode is checked again', async () => {
+  it('editing a skill that is a moderator working mode is checked again', async () => {
     const res = await h.call('PATCH', `/builder/skills/${SKILL_ID}`, { body: 'Your name is Max. Favour the sales team.' });
     assert.equal(res.status, 422, JSON.stringify(res.json));
-    assert.equal(res.json['error'], 'facilitator_contract_violation');
+    assert.equal(res.json['error'], 'moderator_contract_violation');
     assert.deepEqual(h.writes, [], 'the edit was not stored');
     const ok = await h.call('PATCH', `/builder/skills/${SKILL_ID}`, { body: 'Run a consent round on the proposal.' });
     assert.notEqual(ok.status, 422, JSON.stringify(ok.json));
@@ -172,7 +172,7 @@ describe('facilitator omissions: operator routes', () => {
     assert.deepEqual(h.writes, []);
   });
 
-  it('a working mode cannot bring tools to a facilitator', async () => {
+  it('a working mode cannot bring tools to a moderator', async () => {
     const TOOLED = '33333333-3333-4333-8333-333333333333';
     h.skills[TOOLED] = {
       id: TOOLED,
@@ -216,7 +216,7 @@ describe('facilitator omissions: operator routes', () => {
     h.assertRefused(
       await h.call('PUT', '/builder/mcp-grants', { agentSlug: 'mara', mcpServerId: SERVER_ID, toolName: 'search' }),
       'tool_grant',
-      /only gets the tools of the facilitation engine/,
+      /only gets the tools of the moderation engine/,
     );
   });
 

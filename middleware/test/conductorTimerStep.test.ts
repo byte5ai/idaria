@@ -17,7 +17,7 @@ describe('validate — timer step rules', () => {
     entryStepId: 'w',
     steps: [
       { id: 'w', kind: 'timer', timer: { duration: 'PT1H' }, fallbackTransitionId: 't-tick' },
-      { id: 'a', kind: 'agent', agentId: 'facilitator', prompt: 'p' },
+      { id: 'a', kind: 'agent', agentId: 'moderator', prompt: 'p' },
     ],
     transitions: [{ id: 't-tick', source: 'w', target: 'a' }],
   };
@@ -129,10 +129,10 @@ describe('ConductorRunExecutor — timer park + tick loop', () => {
   const graph: WorkflowGraph = {
     entryStepId: 'moderate',
     steps: [
-      { id: 'moderate', kind: 'agent', agentId: 'facilitator', prompt: 'assess', fallbackTransitionId: 't-exhausted' },
+      { id: 'moderate', kind: 'agent', agentId: 'moderator', prompt: 'assess', fallbackTransitionId: 't-exhausted' },
       { id: 'wait', kind: 'timer', timer: { duration: 'PT1S' }, fallbackTransitionId: 't-tick' },
-      { id: 'done', kind: 'agent', agentId: 'facilitator', prompt: 'report' },
-      { id: 'aborted', kind: 'agent', agentId: 'facilitator', prompt: 'abort' },
+      { id: 'done', kind: 'agent', agentId: 'moderator', prompt: 'report' },
+      { id: 'aborted', kind: 'agent', agentId: 'moderator', prompt: 'abort' },
     ],
     transitions: [
       { id: 't-met', source: 'moderate', target: 'done', guard: { op: 'eq', path: 'stepResult.data.dodMet', value: true } },

@@ -1,7 +1,7 @@
-// Contract-suite harness (#2068, kernel half): the kernel's facilitator
+// Contract-suite harness (#2068, kernel half): the kernel's moderator
 // surface composed from the REAL modules over Postgres — config store,
 // orchestrator registry and agent build, native tool registry, service
-// registry with per-caller services, CoreApi, the archetype registry, the
+// registry with per-caller services, CoreApi, the blueprint registry, the
 // execution authorization (scopes and reservations), message hub, send
 // services, agentTurn, readiness and session capabilities, and the operator
 // routes — with three stand-ins at the edges:
@@ -9,7 +9,7 @@
 //   - a SIMULATED CHANNEL of type 'teams' (the only type agents have their
 //     own identities on): roster, readiness, send providers that record what
 //     was sent and AS WHOM, and the emit side of CoreApi;
-//   - a FIXTURE ENGINE plugin (kind `archetype`, delivers `facilitator`)
+//   - a FIXTURE ENGINE plugin (kind `blueprint`, delivers `moderator`)
 //     that reaches the kernel only through the service registry as itself
 //     (`executionAuthorization`, `conversationMessages@2`, `agentTurn@2`,
 //     `conversationSend@2`) and registers native tools. Like a real engine it
@@ -35,12 +35,12 @@ import type {
 import {
   ConfigStore,
   AgentGraphStore,
-  archetypeAdds,
-  FACILITATOR_ARCHETYPE,
-  getArchetype,
+  blueprintAdds,
+  MODERATOR_BLUEPRINT,
+  getBlueprint,
   NativeToolRegistry,
   OrchestratorRegistry,
-  type FacilitatorRuntimeLookup,
+  type ModeratorRuntimeLookup,
   type OrchestratorDeps,
 } from '@idaria/orchestrator';
 import {
@@ -50,10 +50,10 @@ import {
   CONVERSATION_SEND_V2_SERVICE_NAME,
   EntityRefBus,
   EXECUTION_AUTHORIZATION_SERVICE_NAME,
-  FACILITATION_ENGINE_CAPABILITY,
+  MODERATION_ENGINE_CAPABILITY,
   InMemoryNudgeRegistry,
   SESSION_CAPABILITIES_SERVICE_NAME,
-  type ArchetypeProcessesService,
+  type BlueprintProcessesService,
   type ChannelReadinessService,
   type ExecutionAuthorizationService,
   type NativeToolCallContext,
@@ -71,9 +71,9 @@ import {
   type ConversationMessagesWiring,
 } from '../../src/channels/conversationMessages/wiring.js';
 import {
-  createFacilitatorRuntimeLookup,
-  FACILITATOR_CONVERSATIONS_SERVICE,
-} from '../../src/platform/facilitatorRuntimeService.js';
+  createModeratorRuntimeLookup,
+  MODERATOR_CONVERSATIONS_SERVICE,
+} from '../../src/platform/moderatorRuntimeService.js';
 import { ConversationSendRegistry } from '../../src/channels/conversationSendRegistry.js';
 import { createConversationSendService } from '../../src/channels/conversationSendService.js';
 import { createCoreApi } from '../../src/channels/coreApi.js';
@@ -86,14 +86,14 @@ import { TargetedSendRegistry } from '../../src/channels/targetedSendRegistry.js
 import { wireExecutionAuthorization, type ExecutionWiring } from '../../src/execution/wiring.js';
 import { createAgentEndOfService } from '../../src/platform/agentEndOfService.js';
 import { createSystemNoticeOutbox, type SystemNoticeOutbox } from '../../src/platform/systemNoticeOutbox.js';
-import { createArchetypeRegistrySync } from '../../src/platform/archetypeRegistrySync.js';
-import { markKernelBuilt, registerArchetype, runAsEngineTurn } from './kernelBootHandles.js';
-import { guardArchetypePluginUninstall } from '../../src/platform/archetypeUninstallGuard.js';
-import { attachEngineToFacilitators } from '../../src/platform/facilitatorEngineAttach.js';
+import { createBlueprintRegistrySync } from '../../src/platform/blueprintRegistrySync.js';
+import { markKernelBuilt, registerBlueprint, runAsEngineTurn } from './kernelBootHandles.js';
+import { guardBlueprintPluginUninstall } from '../../src/platform/blueprintUninstallGuard.js';
+import { attachEngineToModerators } from '../../src/platform/moderatorEngineAttach.js';
 import {
-  facilitatorGrantablePluginIds,
-  type FacilitationEngineSources,
-} from '../../src/platform/facilitatorGuard.js';
+  moderatorGrantablePluginIds,
+  type ModerationEngineSources,
+} from '../../src/platform/moderatorGuard.js';
 import { ObservedConversationInvites } from '../../src/platform/observedConversationInvites.js';
 import { ServiceRegistry } from '../../src/platform/serviceRegistry.js';
 import { createAgentBuilderRouter } from '../../src/routes/agentBuilder.js';
@@ -103,7 +103,7 @@ import { listenLoopback } from './listenLoopback.js';
 import { signedInAs } from './requestIdentity.js';
 import { scriptedModel, type ScriptedModel } from './scriptedModel.js';
 
-import type { FixtureEngine, FixtureProcess, PluginServices, SimulatedChannel } from './facilitatorKernelTypes.js';
+import type { FixtureEngine, FixtureProcess, PluginServices, SimulatedChannel } from './moderatorKernelTypes.js';
 
 export { systemText, type ModelStep, type ScriptedModel } from './scriptedModel.js';
 export type {
@@ -112,9 +112,9 @@ export type {
   PluginServices,
   RecordedSend,
   SimulatedChannel,
-} from './facilitatorKernelTypes.js';
+} from './moderatorKernelTypes.js';
 
-export const ENGINE_PLUGIN = '@fixture/facilitation-engine';
+export const ENGINE_PLUGIN = '@fixture/moderation-engine';
 export const BUSINESS_PLUGIN = '@fixture/crm';
 export const CHANNEL_PLUGIN = '@fixture/channel-teams';
 export const CHANNEL_TYPE = 'teams';
@@ -131,7 +131,7 @@ export interface HarnessOptions {
   readonly statuses?: Record<string, string>;
 }
 
-export interface FacilitatorKernel {
+export interface ModeratorKernel {
   readonly store: ConfigStore;
   readonly registry: OrchestratorRegistry;
   readonly services: ServiceRegistry;
@@ -154,54 +154,54 @@ export interface FacilitatorKernel {
   /** Give an agent its own Teams identity (as provisioning would). */
   provisionIdentity(agentSlug: string, appId: string): Promise<string>;
   api(method: string, path: string, body?: unknown): Promise<{ status: number; json: Record<string, unknown> }>;
-  /** What the install hook does: register the archetype the plugin delivers,
-   *  attach the engine to facilitators, reload. */
+  /** What the install hook does: register the blueprint the plugin delivers,
+   *  attach the engine to moderators, reload. */
   propagateInstall(): Promise<void>;
-  /** What the uninstall hook does for an archetype plugin, in its order: the
-   *  agents of its archetype go out of service, every execution scope of the
+  /** What the uninstall hook does for a blueprint plugin, in its order: the
+   *  agents of its blueprint go out of service, every execution scope of the
    *  plugin ends, then the plugin's own `onUninstall` runs (its failure is
-   *  caught, as `InstallService` does), then the plugin and its archetype
+   *  caught, as `InstallService` does), then the plugin and its blueprint
    *  descriptor are gone. */
   uninstall(pluginId: string, opts?: { readonly onUninstall?: () => Promise<void> }): Promise<void>;
   /** The engine's process service the end of service asks (`undefined` = it has none). */
-  processes: ArchetypeProcessesService | undefined;
+  processes: BlueprintProcessesService | undefined;
   /** The `system` notices owed outside a turn (criterion 37), on this database. */
   readonly notices: SystemNoticeOutbox;
   stop(): Promise<void>;
 }
 
-// The fixture engine's manifest states the archetype it delivers in full, as
-// an archetype plugin's does. It is the kernel's own facilitator contract
-// (read before any plugin registered one), so what a facilitator omits and
+// The fixture engine's manifest states the blueprint it delivers in full, as
+// a blueprint plugin's does. It is the kernel's own moderator contract
+// (read before any plugin registered one), so what a moderator omits and
 // gets is the same in this suite as on an instance without a descriptor from
-// a plugin; what changes is WHO delivers the archetype, which is what the
+// a plugin; what changes is WHO delivers the blueprint, which is what the
 // execution authorization asks.
-const FACILITATOR_CONTRACT = getArchetype(FACILITATOR_ARCHETYPE)!;
-const ENGINE_ARCHETYPE = {
-  id: FACILITATOR_ARCHETYPE,
-  omits: [...FACILITATOR_CONTRACT.omits],
-  adds: [...(FACILITATOR_CONTRACT.adds ?? [])],
-  requires: [...(FACILITATOR_CONTRACT.requires ?? [])],
-  noun: FACILITATOR_CONTRACT.noun,
-  ...(FACILITATOR_CONTRACT.omissionReasons ? { omissionReasons: FACILITATOR_CONTRACT.omissionReasons } : {}),
+const MODERATOR_CONTRACT = getBlueprint(MODERATOR_BLUEPRINT)!;
+const ENGINE_BLUEPRINT = {
+  id: MODERATOR_BLUEPRINT,
+  omits: [...MODERATOR_CONTRACT.omits],
+  adds: [...(MODERATOR_CONTRACT.adds ?? [])],
+  requires: [...(MODERATOR_CONTRACT.requires ?? [])],
+  noun: MODERATOR_CONTRACT.noun,
+  ...(MODERATOR_CONTRACT.omissionReasons ? { omissionReasons: MODERATOR_CONTRACT.omissionReasons } : {}),
 };
 
-const PROVIDES: Record<string, { kind: string; provides: string[]; archetype?: typeof ENGINE_ARCHETYPE }> = {
-  [ENGINE_PLUGIN]: { kind: 'archetype', archetype: ENGINE_ARCHETYPE, provides: [FACILITATION_ENGINE_CAPABILITY] },
+const PROVIDES: Record<string, { kind: string; provides: string[]; blueprint?: typeof ENGINE_BLUEPRINT }> = {
+  [ENGINE_PLUGIN]: { kind: 'blueprint', blueprint: ENGINE_BLUEPRINT, provides: [MODERATION_ENGINE_CAPABILITY] },
   [BUSINESS_PLUGIN]: { kind: 'integration', provides: ['crm@1'] },
 };
 
-// The archetype descriptors are one registry per process, so one sync serves
+// The blueprint descriptors are one registry per process, so one sync serves
 // every kernel a test file boots (a restart, a second machine). It follows
 // the kernel booted last; two kernels that run side by side have the same
 // plugins installed.
-const archetypeSources: { current: () => FacilitationEngineSources; pool?: Pool } = {
+const blueprintSources: { current: () => ModerationEngineSources; pool?: Pool } = {
   current: () => ({ installedRegistry: undefined, catalog: undefined }),
 };
-const archetypeRegistry = createArchetypeRegistrySync({
-  sources: () => archetypeSources.current(),
-  register: registerArchetype,
-  rows: () => archetypeSources.pool,
+const blueprintRegistry = createBlueprintRegistrySync({
+  sources: () => blueprintSources.current(),
+  register: registerBlueprint,
+  rows: () => blueprintSources.pool,
 });
 
 /** Budget and deadline of the scopes the fixture engine opens: wide enough
@@ -209,7 +209,7 @@ const archetypeRegistry = createArchetypeRegistrySync({
 const FIXTURE_BUDGET = { actions: 50, modelCalls: 50 };
 const FIXTURE_DEADLINE_MS = 24 * 3_600_000;
 
-export async function bootFacilitatorKernel(options: HarnessOptions): Promise<FacilitatorKernel> {
+export async function bootModeratorKernel(options: HarnessOptions): Promise<ModeratorKernel> {
   const { pool } = options;
   const logs: string[] = [];
   const log = (m: string): void => void logs.push(m);
@@ -220,7 +220,7 @@ export async function bootFacilitatorKernel(options: HarnessOptions): Promise<Fa
     engineState: { pluginId: ENGINE_PLUGIN, version: '1.0.0', available: true } as unknown,
   };
 
-  const engineSources = (): FacilitationEngineSources => ({
+  const engineSources = (): ModerationEngineSources => ({
     installedRegistry: {
       list: () => kernel.installed.map((id) => ({ id, status: kernel.statuses[id] ?? 'active' })),
     } as never,
@@ -230,8 +230,8 @@ export async function bootFacilitatorKernel(options: HarnessOptions): Promise<Fa
   });
 
   const services = new ServiceRegistry();
-  const runtimeLookup = (): FacilitatorRuntimeLookup =>
-    services.get<FacilitatorRuntimeLookup>(FACILITATOR_CONVERSATIONS_SERVICE)!;
+  const runtimeLookup = (): ModeratorRuntimeLookup =>
+    services.get<ModeratorRuntimeLookup>(MODERATOR_CONVERSATIONS_SERVICE)!;
   const store = new ConfigStore(pool);
   const nativeTools = new NativeToolRegistry();
   const model = scriptedModel();
@@ -248,7 +248,7 @@ export async function bootFacilitatorKernel(options: HarnessOptions): Promise<Fa
     assistantIdentity: 'You are the platform assistant.',
     isEngineDrivenConversation: (slug: string, channelType: string, conversationId: string) =>
       runtimeLookup().isEngineDriven(slug, channelType, conversationId),
-    isFacilitationEngineUsable: (slug: string) => runtimeLookup().isEngineUsable(slug),
+    isModerationEngineUsable: (slug: string) => runtimeLookup().isEngineUsable(slug),
     // ADR 0447 rule 2 — the agents this registry builds are kernel-built holders.
     markKernelBuilt,
   } as unknown as OrchestratorDeps;
@@ -257,14 +257,14 @@ export async function bootFacilitatorKernel(options: HarnessOptions): Promise<Fa
     pluginLookup: {
       isMultiInstance: () => true,
       isInstalled: (id: string) => kernel.installed.includes(id),
-      facilitatorGrantable: () => facilitatorGrantablePluginIds(engineSources()),
+      moderatorGrantable: () => moderatorGrantablePluginIds(engineSources()),
     },
   });
-  // An installed archetype plugin registers the archetype it delivers, before
+  // An installed blueprint plugin registers the blueprint it delivers, before
   // any agent of it is built.
-  archetypeSources.current = engineSources;
-  archetypeSources.pool = pool;
-  await archetypeRegistry.sync();
+  blueprintSources.current = engineSources;
+  blueprintSources.pool = pool;
+  await blueprintRegistry.sync();
   await registry.start();
   const getRegistry = (): OrchestratorRegistry => registry;
 
@@ -281,8 +281,8 @@ export async function bootFacilitatorKernel(options: HarnessOptions): Promise<Fa
   // A holder: the services wired first ask for the message hub lazily.
   const wiring: { messages?: ConversationMessagesWiring } = {};
   services.provide(
-    FACILITATOR_CONVERSATIONS_SERVICE,
-    createFacilitatorRuntimeLookup({
+    MODERATOR_CONVERSATIONS_SERVICE,
+    createModeratorRuntimeLookup({
       getRegistry,
       getMessages: () => wiring.messages?.hub,
       engineSources,
@@ -343,7 +343,7 @@ export async function bootFacilitatorKernel(options: HarnessOptions): Promise<Fa
   const ownIdentity = {
     identityFor: (slug: string, channelType: string) => registry.channelIdentityFor(slug, channelType),
     subscriptions: messagesWiring.hub,
-    archetypeAddsOwnIdentitySend: (slug: string) => archetypeAdds(registry.get(slug)?.agent, 'own_identity_send'),
+    blueprintAddsOwnIdentitySend: (slug: string) => blueprintAdds(registry.get(slug)?.agent, 'own_identity_send'),
     getRoster: (channelType: string, conversationId: string) => rosters.getRoster(channelType, conversationId),
   };
   publishSendServices({
@@ -460,7 +460,7 @@ export async function bootFacilitatorKernel(options: HarnessOptions): Promise<Fa
     conversationId: string,
     channelType = CHANNEL_TYPE,
   ): Promise<FixtureProcess> => {
-    const processId = `facilitation-${randomUUID()}`;
+    const processId = `moderation-${randomUUID()}`;
     const home = { channelType, conversationId };
     const configuring = await own.execution.openScope({
       agentSlug,
@@ -517,10 +517,10 @@ export async function bootFacilitatorKernel(options: HarnessOptions): Promise<Fa
       domain: 'fixture',
     } as never);
   };
-  // `facilitation_start` does what an engine does on first contact: it takes
+  // `moderation_start` does what an engine does on first contact: it takes
   // the conversation from the kernel's context, never from its input.
-  registerTool('facilitation_start', ENGINE_PLUGIN, async (input, context) => {
-    engine.toolCalls.push({ tool: 'facilitation_start', input, context });
+  registerTool('moderation_start', ENGINE_PLUGIN, async (input, context) => {
+    engine.toolCalls.push({ tool: 'moderation_start', input, context });
     if (!context?.agentSlug || !context.channelType || !context.conversationId) {
       return 'Error: no conversation in the tool call context';
     }
@@ -533,7 +533,7 @@ export async function bootFacilitatorKernel(options: HarnessOptions): Promise<Fa
     const outcome = await engine.messages.subscribe(process.scope, { mode: 'all' });
     if (outcome.outcome !== 'subscribed') return `Error: ${outcome.code}: ${outcome.message}`;
     engine.started.push(process);
-    return 'facilitation started';
+    return 'moderation started';
   });
   registerTool('record_contribution', ENGINE_PLUGIN, async (input, context) => {
     engine.toolCalls.push({ tool: 'record_contribution', input, context });
@@ -554,7 +554,7 @@ export async function bootFacilitatorKernel(options: HarnessOptions): Promise<Fa
       getChatSessionStore: () => undefined,
       getInstalledRegistry: () => engineSources().installedRegistry as never,
       getPluginCatalog: () => engineSources().catalog as never,
-        getFacilitationEngineState: () => kernel.engineState,
+        getModerationEngineState: () => kernel.engineState,
     }),
   );
   app.use(
@@ -584,9 +584,9 @@ export async function bootFacilitatorKernel(options: HarnessOptions): Promise<Fa
     locale: () => 'de',
     log,
   });
-  const processHolder: { current: ArchetypeProcessesService | undefined } = { current: undefined };
+  const processHolder: { current: BlueprintProcessesService | undefined } = { current: undefined };
   const endOfService = createAgentEndOfService({
-    processesFor: (archetypeId) => (archetypeId === FACILITATOR_ARCHETYPE ? processHolder.current : undefined),
+    processesFor: (blueprintId) => (blueprintId === MODERATOR_BLUEPRINT ? processHolder.current : undefined),
     endSubscriptionsOf: (agentSlug, reason) => messagesWiring.hub.endAllOf(agentSlug, reason),
     revokeExecution: async (agentId, reason) => {
       const revoked = await execution.store.revokeAll({ agentId }, reason);
@@ -609,10 +609,10 @@ export async function bootFacilitatorKernel(options: HarnessOptions): Promise<Fa
     execution,
     logs,
     notices,
-    get processes(): ArchetypeProcessesService | undefined {
+    get processes(): BlueprintProcessesService | undefined {
       return processHolder.current;
     },
-    set processes(next: ArchetypeProcessesService | undefined) {
+    set processes(next: BlueprintProcessesService | undefined) {
       processHolder.current = next;
     },
     get installed(): string[] {
@@ -656,12 +656,12 @@ export async function bootFacilitatorKernel(options: HarnessOptions): Promise<Fa
       return { status: res.status, json };
     },
     async propagateInstall() {
-      await archetypeRegistry.sync();
-      const changed = await attachEngineToFacilitators(store, engineSources(), log);
+      await blueprintRegistry.sync();
+      const changed = await attachEngineToModerators(store, engineSources(), log);
       if (changed.length > 0) await registry.reload();
     },
     async uninstall(pluginId, opts) {
-      await guardArchetypePluginUninstall(pluginId, {
+      await guardBlueprintPluginUninstall(pluginId, {
         sources: engineSources,
         agents: () => ({
           list: () => store.listAgents(),
@@ -682,7 +682,7 @@ export async function bootFacilitatorKernel(options: HarnessOptions): Promise<Fa
         log(`[install] onUninstall hook failed for ${pluginId}: ${err instanceof Error ? err.message : String(err)}`);
       }
       kernel.installed = kernel.installed.filter((id) => id !== pluginId);
-      await archetypeRegistry.sync();
+      await blueprintRegistry.sync();
       await messagesWiring.reconcileNow();
     },
     async stop() {

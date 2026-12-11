@@ -14,7 +14,7 @@ import { createOperatorAgentsRouter } from '../src/routes/operatorAgents.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
 import { FakeConfigRevisions } from './_helpers/fakeConfigRevisions.js';
 
-const AGENT = { id: 'a-1', slug: 'fallback', name: 'Standard', archetype: 'standard', status: 'enabled' };
+const AGENT = { id: 'a-1', slug: 'fallback', name: 'Standard', blueprint: 'standard', status: 'enabled' };
 const ROWS = [
   { agentId: 'a-1', pluginId: '@idaria/ui-orchestrator', config: {}, enabled: true },
   { agentId: 'a-1', pluginId: '@idaria/odoo', config: { x: 1 }, enabled: true },

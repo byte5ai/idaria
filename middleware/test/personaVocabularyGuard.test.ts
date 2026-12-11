@@ -23,7 +23,7 @@ import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { readAgentTemplates } from '../src/plugins/agentTemplateManifest.js';
-import { readArchetypeManifest } from '../src/plugins/archetypeManifest.js';
+import { readBlueprintManifest } from '../src/plugins/blueprintManifest.js';
 
 const MIDDLEWARE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ROOTS = ['src', 'packages', 'test', 'assets'];
@@ -54,7 +54,7 @@ const ALLOWED: Readonly<Record<string, { readonly lines: number; readonly why: s
   'src/plugins/builder/previewChatService.ts': { lines: 1, why: 'names the retired spec keys' },
   'src/platform/kernelSqlRelations.ts': { lines: 2, why: 'the old relation name stays protected from plugins' },
   // Named rejections of a renamed manifest word.
-  'src/plugins/archetypeManifest.ts': { lines: 1, why: 'renamed omission, rejected by name' },
+  'src/plugins/blueprintManifest.ts': { lines: 1, why: 'renamed omission, rejected by name' },
   'src/plugins/agentTemplateManifest.ts': { lines: 1, why: 'renamed template key, rejected by name' },
   'src/routes/operatorAgents.ts': { lines: 4, why: 'renamed identity field, refused by name' },
   // Shipped text that tells a plugin author which keys are refused.
@@ -148,20 +148,20 @@ describe('persona vocabulary guard (ADR 0460, ADR 0461)', () => {
 });
 
 describe('a manifest that still uses a renamed word is rejected by name', () => {
-  it('ADR 0460: archetype.omits naming persona_skill', () => {
-    const read = readArchetypeManifest({ id: 'coach', omits: ['memory', 'persona_skill'] });
+  it('ADR 0460: blueprint.omits naming persona_skill', () => {
+    const read = readBlueprintManifest({ id: 'coach', omits: ['memory', 'persona_skill'] });
     assert.ok('error' in read);
-    assert.match(read.error, /archetype\.omits names 'persona_skill', which is called 'working_mode' since ADR 0460/);
+    assert.match(read.error, /blueprint\.omits names 'persona_skill', which is called 'working_mode' since ADR 0460/);
   });
 
-  it('ADR 0460: archetype.omission_reasons keyed by persona_skill', () => {
-    const read = readArchetypeManifest({ id: 'coach', omits: ['working_mode'], omission_reasons: { persona_skill: 'no modes' } });
+  it('ADR 0460: blueprint.omission_reasons keyed by persona_skill', () => {
+    const read = readBlueprintManifest({ id: 'coach', omits: ['working_mode'], omission_reasons: { persona_skill: 'no modes' } });
     assert.ok('error' in read);
-    assert.match(read.error, /archetype\.omission_reasons names 'persona_skill', which is called 'working_mode'/);
+    assert.match(read.error, /blueprint\.omission_reasons names 'persona_skill', which is called 'working_mode'/);
   });
 
   it('ADR 0460: the new omission value is read', () => {
-    const read = readArchetypeManifest({ id: 'coach', omits: ['working_mode'], omission_reasons: { working_mode: 'no modes' } });
+    const read = readBlueprintManifest({ id: 'coach', omits: ['working_mode'], omission_reasons: { working_mode: 'no modes' } });
     assert.ok('descriptor' in read, JSON.stringify(read));
     assert.deepEqual(read.descriptor.omits, ['working_mode']);
   });

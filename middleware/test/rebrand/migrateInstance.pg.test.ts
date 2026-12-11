@@ -3,7 +3,7 @@
  *
  * The "before" state cannot be produced by this branch's migrations (they
  * already use the new names), so it is built from them plus SQL fixtures:
- * rows under old ids, an archetype plugin's old-named schema, roles, ledger,
+ * rows under old ids, a blueprint plugin's old-named schema, roles, ledger,
  * trigger and function, a plugin with its tables and ledger in `public`, and
  * an unchanged id whose roles still carry the old role stem.
  *
@@ -31,7 +31,7 @@ import { runConductorMigrations } from '../../src/conductor/migrator.js';
 import { runRoutineMigrations } from '../../src/plugins/routines/migrator.js';
 import { runProfileSnapshotMigrations } from '../../src/profileSnapshots/migrator.js';
 import { runProfileStorageMigrations } from '../../src/profileStorage/migrator.js';
-import { createArchetypeDatabase, type ArchetypeDatabase } from '../../src/platform/archetypeDatabase.js';
+import { createBlueprintDatabase, type BlueprintDatabase } from '../../src/platform/blueprintDatabase.js';
 import { runPluginMigrations } from '../../src/platform/pluginMigrations.js';
 import { PostgresPluginSqlGrantStore } from '../../src/platform/pluginSqlGrantStore.js';
 import { PostgresPublicPathGrantStore } from '../../src/platform/publicPathGrantStore.js';
@@ -82,7 +82,7 @@ const q = (s: string): string => `"${s}"`;
 function migrationFile(fold: string): string {
   return `CREATE TABLE IF NOT EXISTS plg_${fold}_things (id serial PRIMARY KEY, label text NOT NULL UNIQUE);
 CREATE TABLE IF NOT EXISTS plg_${fold}_events (id bigserial PRIMARY KEY, kind text NOT NULL CONSTRAINT plg_${fold}_events_kind_check CHECK (kind <> ''), channel_type text);
-CREATE TABLE IF NOT EXISTS plg_${fold}_facilitations (id serial PRIMARY KEY, channel_type text NOT NULL, conversation_id text NOT NULL, UNIQUE (channel_type, conversation_id));
+CREATE TABLE IF NOT EXISTS plg_${fold}_moderations (id serial PRIMARY KEY, channel_type text NOT NULL, conversation_id text NOT NULL, UNIQUE (channel_type, conversation_id));
 CREATE OR REPLACE FUNCTION plg_${fold}_events_append_only() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   RAISE EXCEPTION 'plg_${fold}_events is append-only';
@@ -123,7 +123,7 @@ describe('ADR-0362 instance migration on Postgres', { skip: !pgAvailable }, () =
   let packageDir: string;
   let agentId: string;
   let receiptsBefore: string;
-  let db: ArchetypeDatabase | undefined;
+  let db: BlueprintDatabase | undefined;
   const lines: string[] = [];
 
   const options = (apply: boolean, extra: Partial<MigrationOptions> = {}): MigrationOptions => ({
@@ -140,8 +140,8 @@ describe('ADR-0362 instance migration on Postgres', { skip: !pgAvailable }, () =
     ...extra,
   });
 
-  /** An archetype plugin's database as the kernel created it BEFORE the rename. */
-  async function createOldArchetype(fold: string, roleStem: string): Promise<void> {
+  /** A blueprint plugin's database as the kernel created it BEFORE the rename. */
+  async function createOldBlueprint(fold: string, roleStem: string): Promise<void> {
     const rt = `${roleStem}${fold}_rt`;
     const mig = `${roleStem}${fold}_mig`;
     const schema = `plg_${fold}`;
@@ -165,7 +165,7 @@ describe('ADR-0362 instance migration on Postgres', { skip: !pgAvailable }, () =
       await c.query(`INSERT INTO plg_${fold}_migrations (filename, checksum) VALUES ('0001_init.sql', $1)`, [sha(migrationFile(fold))]);
       await c.query(`INSERT INTO plg_${fold}_things (label) VALUES ('kept-1'), ('kept-2')`);
       await c.query(`INSERT INTO plg_${fold}_events (kind, channel_type) VALUES ('created', '@omadia/channel-teams')`);
-      await c.query(`INSERT INTO plg_${fold}_facilitations (channel_type, conversation_id) VALUES ('@omadia/channel-teams', 'c1'), ('slack', 'c2')`);
+      await c.query(`INSERT INTO plg_${fold}_moderations (channel_type, conversation_id) VALUES ('@omadia/channel-teams', 'c1'), ('slack', 'c2')`);
       await c.query(`REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON plg_${fold}_migrations FROM ${q(rt)}`);
       await c.query('RESET ROLE');
       await c.query('COMMIT');
@@ -256,9 +256,9 @@ describe('ADR-0362 instance migration on Postgres', { skip: !pgAvailable }, () =
 
 
     // ── plugin objects ──────────────────────────────────────────────────────
-    await createOldArchetype(ARCH_FOLD_OLD, 'omadia_plg_');
-    await createOldArchetype(KEEP_FOLD, 'omadia_plg_');
-    await createOldArchetype(GEO_FOLD_OLD, 'omadia_plg_');
+    await createOldBlueprint(ARCH_FOLD_OLD, 'omadia_plg_');
+    await createOldBlueprint(KEEP_FOLD, 'omadia_plg_');
+    await createOldBlueprint(GEO_FOLD_OLD, 'omadia_plg_');
     await admin.query(
       `CREATE TABLE plg_omadia_rbt${RUN}_pub_migrations (filename text PRIMARY KEY, checksum text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now());
        INSERT INTO plg_omadia_rbt${RUN}_pub_migrations (filename, checksum) VALUES ('0001.sql', 'abc');
@@ -290,10 +290,10 @@ describe('ADR-0362 instance migration on Postgres', { skip: !pgAvailable }, () =
     await vault.set('__registries__', 'omadia-public', 'hub-token');
     await vault.setMany('@omadia/mcp-oauth', { 'token/crm/u1/access': 'a', 'token/crm/u1/refresh': 'r', other: 'o' });
 
-    // ── the renamed package of the archetype plugin ─────────────────────────
+    // ── the renamed package of the blueprint plugin ─────────────────────────
     packageDir = join(root, 'pkg');
     await mkdir(join(packageDir, 'migrations'), { recursive: true });
-    await writeFile(join(packageDir, 'manifest.yaml'), `schema_version: "1"\nidentity:\n  id: "${ARCH_NEW}"\n  kind: "archetype"\n  version: "2.0.0"\npermissions:\n  sql:\n    ledger: "plg_${ARCH_FOLD_NEW}_migrations"\n    migrations: "migrations"\n`);
+    await writeFile(join(packageDir, 'manifest.yaml'), `schema_version: "1"\nidentity:\n  id: "${ARCH_NEW}"\n  kind: "blueprint"\n  version: "2.0.0"\npermissions:\n  sql:\n    ledger: "plg_${ARCH_FOLD_NEW}_migrations"\n    migrations: "migrations"\n`);
     await writeFile(join(packageDir, 'migrations', '0001_init.sql'), migrationFile(ARCH_FOLD_NEW));
   });
 
@@ -437,7 +437,7 @@ describe('ADR-0362 instance migration on Postgres', { skip: !pgAvailable }, () =
     assert.deepEqual(await one(`SELECT checksum FROM plg_idaria_rbt${RUN}_pub_migrations`), { checksum: 'abc' }, '--skip-ledger-checksums keeps them');
 
     // The kernel's own ensure() finds the renamed schema with its rows.
-    db = createArchetypeDatabase({ adminPool: () => admin, connectionString: adminUrl, secret: randomBytes(32), log: () => undefined });
+    db = createBlueprintDatabase({ adminPool: () => admin, connectionString: adminUrl, secret: randomBytes(32), log: () => undefined });
     const handle = await db.ensure(ARCH_NEW);
     assert.equal(handle.schema, `plg_${ARCH_FOLD_NEW}`);
     assert.deepEqual(handle.moved, []);
@@ -447,7 +447,7 @@ describe('ADR-0362 instance migration on Postgres', { skip: !pgAvailable }, () =
     assert.equal(count.rows[0]?.n, '2', 'the function body names the renamed table');
     await assert.rejects(() => handle.sql.query(`UPDATE plg_${ARCH_FOLD_NEW}_events SET kind = 'x'`), new RegExp(`plg_${ARCH_FOLD_NEW}_events is append-only`));
     // Plugin-owned rows: id columns rewritten; the append-only log is left and reported.
-    const fac = await handle.sql.query<{ channel_type: string }>(`SELECT channel_type FROM plg_${ARCH_FOLD_NEW}_facilitations ORDER BY conversation_id`);
+    const fac = await handle.sql.query<{ channel_type: string }>(`SELECT channel_type FROM plg_${ARCH_FOLD_NEW}_moderations ORDER BY conversation_id`);
     assert.deepEqual(fac.rows, [{ channel_type: '@idaria/channel-teams' }, { channel_type: 'slack' }]);
     const ev = await handle.sql.query<{ channel_type: string }>(`SELECT channel_type FROM plg_${ARCH_FOLD_NEW}_events`);
     assert.deepEqual(ev.rows, [{ channel_type: '@omadia/channel-teams' }]);

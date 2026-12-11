@@ -17,7 +17,7 @@ import { listenLoopback } from '../_helpers/listenLoopback.js';
 const writes: string[] = [];
 
 function agent(slug: string) {
-  return { id: `id-${slug}`, slug, archetype: null } as never;
+  return { id: `id-${slug}`, slug, blueprint: null } as never;
 }
 
 describe('operator consultation router — preview draft agents', () => {

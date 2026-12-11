@@ -235,7 +235,7 @@ describe('#2048 — which room a turn is', () => {
   });
 });
 
-describe('#2048 — a facilitator turn reads its conversation roster', () => {
+describe('#2048 — a moderator turn reads its conversation roster', () => {
   const roster = (over: Partial<ConversationRoster>): ConversationRoster => ({
     conversationType: 'group',
     participants: [
@@ -415,9 +415,9 @@ describe('#2048 — the orchestrator installs the floor on both turn paths', () 
     });
   });
 
-  // Live 2026-11-20: a facilitator is built without memory, so it had no
+  // Live 2026-11-20: a moderator is built without memory, so it had no
   // knowledge graph, so nobody in its group resolved, and the floor refused
-  // every tool of a running facilitation.
+  // every tool of a running moderation.
   const groupTurn = {
     ...REQUEST,
     origin: { channelType: 'teams', scope: { kind: 'conversation' as const, conversationId: '19:x' } },

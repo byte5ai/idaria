@@ -43,16 +43,16 @@ let cached;
 /** The kernel functions this tool uses, loaded once. */
 export async function loadKernel() {
   if (cached) return cached;
-  const [grants, archetype, migrations, zip] = await Promise.all([
+  const [grants, blueprint, migrations, zip] = await Promise.all([
     distModule('platform/pluginSqlGrants.js'),
-    distModule('platform/archetypeDatabase.js'),
+    distModule('platform/blueprintDatabase.js'),
     distModule('platform/pluginMigrations.js'),
     distModule('plugins/zipExtractor.js'),
   ]);
   cached = {
     sanitizedPluginPrefix: grants.sanitizedPluginPrefix,
     PLUGIN_LEDGER_NAMESPACE: grants.PLUGIN_LEDGER_NAMESPACE,
-    archetypeDatabaseNames: archetype.archetypeDatabaseNames,
+    blueprintDatabaseNames: blueprint.blueprintDatabaseNames,
     migrationChecksum: migrations.migrationChecksum,
     listMigrationFiles: migrations.listMigrationFiles,
     extractZipToDir: zip.extractZipToDir,

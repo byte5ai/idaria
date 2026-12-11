@@ -1,8 +1,8 @@
 /**
  * Migration 0128 (ADR-0366) against a real Postgres: existing standard agents
  * keep the kernel capabilities they had, as visible `kernel:<capability>`
- * grant rows (also agents of plugin-provided archetypes); the instance
- * default, a facilitator and a deleted agent get none. Applied twice, like schema CI does.
+ * grant rows (also agents of plugin-provided blueprints); the instance
+ * default, a moderator and a deleted agent get none. Applied twice, like schema CI does.
  *
  * Own schema (search_path pinned) so parallel pg suites never collide.
  */
@@ -50,8 +50,11 @@ describe('migration 0128 — kernel capability grants for existing agents', { sk
     const earlier = (await readdir(MIGRATIONS)).filter((f) => f.endsWith('.sql') && f < MIGRATION).sort();
     for (const f of earlier) await pool.query(await readFile(resolve(MIGRATIONS, f), 'utf8'));
 
+    // The database as it was when 0128 ran: the rows below are written in the
+    // names of that time (migration 0155 and 0156 renamed them afterwards).
+
     await pool.query(`INSERT INTO agent_archetypes (id, source) VALUES ('consultant', '@acme/consultant') ON CONFLICT DO NOTHING`);
-    for (const [slug, archetype] of [
+    for (const [slug, blueprint] of [
       ['vertrieb', 'standard'],
       ['empfang', 'standard'],
       ['moderation', 'facilitator'],
@@ -60,7 +63,7 @@ describe('migration 0128 — kernel capability grants for existing agents', { sk
     ] as const) {
       const { rows } = await pool.query<{ id: string }>(
         `INSERT INTO agents (slug, name, archetype) VALUES ($1, $1, $2) RETURNING id`,
-        [slug, archetype],
+        [slug, blueprint],
       );
       ids[slug] = rows[0]!.id;
     }
@@ -90,7 +93,7 @@ describe('migration 0128 — kernel capability grants for existing agents', { sk
     assert.deepEqual(await grantsOf('vertrieb'), expected);
   });
 
-  it('grants them to an agent of a plugin-provided archetype too', async () => {
+  it('grants them to an agent of a plugin-provided blueprint too', async () => {
     assert.equal((await grantsOf('berater')).length, KERNEL_CAPABILITY_IDS.length);
   });
 
@@ -102,7 +105,7 @@ describe('migration 0128 — kernel capability grants for existing agents', { sk
     assert.equal(rows[0]?.enabled, false);
   });
 
-  it('gives the instance default, a facilitator and a deleted agent nothing', async () => {
+  it('gives the instance default, a moderator and a deleted agent nothing', async () => {
     assert.deepEqual(await grantsOf('empfang'), []);
     assert.deepEqual(await grantsOf('moderation'), []);
     assert.deepEqual(await grantsOf('geloescht'), []);

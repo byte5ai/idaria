@@ -117,7 +117,7 @@ describe('ADR-0423 · removes_conductor_only across an ingest', () => {
         fileBuffer: zip,
         originalFilename: 'conductor-only-1.1.0.zip',
         uploadedBy: 'operator@example.test',
-        ...(confirm ? { confirmArchetype: true } : {}),
+        ...(confirm ? { confirmBlueprint: true } : {}),
       }) as Promise<{ ok: boolean; code?: string; message?: string; details?: Record<string, unknown> }>;
     return { ingest, packages, registry };
   }
@@ -125,7 +125,7 @@ describe('ADR-0423 · removes_conductor_only across an ingest', () => {
   it('refuses with the tools and the agents that would gain them; confirming records the new declaration', async () => {
     const h = await setup();
     const refused = await h.ingest();
-    assert.equal(refused.code, 'package.archetype_confirmation_required');
+    assert.equal(refused.code, 'package.blueprint_confirmation_required');
     assert.deepEqual(refused.details?.['reasons'], ['removes_conductor_only']);
     assert.deepEqual(refused.details?.['conductor_only_removed'], ['expenses_send']);
     assert.deepEqual(refused.details?.['agents_gaining_tools'], ['belegbert']);

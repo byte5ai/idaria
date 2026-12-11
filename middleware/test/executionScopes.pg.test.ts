@@ -29,7 +29,7 @@ import { createExecutionGrantsService, createGrantVerificationService } from '..
 import { ExecutionScopeStore } from '../src/execution/scopeStore.js';
 import { SessionConversationStore } from '../src/execution/sessionConversationStore.js';
 import { createScopedSendService } from '../src/channels/scopedSendService.js';
-import { wrapFacilitatorAgent } from '@idaria/orchestrator/dist/facilitatorAgent.js';
+import { wrapModeratorAgent } from '@idaria/orchestrator/dist/moderatorAgent.js';
 import { admitModelCall } from '../packages/llm-provider-api/src/index.js';
 import { meterModelCalls } from '../packages/harness-usage-telemetry/src/index.js';
 import { AgentTurnBudget, AgentTurnHistory, createScopedAgentTurnService } from '../src/agents/agentTurnService.js';
@@ -44,7 +44,7 @@ const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
 const MIGRATIONS_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'migrations');
 const SCHEMA = `execution_scopes_${String(process.pid)}`;
 const ENGINE = '@idaria/agent-facilitator';
-const OTHER = '@acme/other-archetype';
+const OTHER = '@acme/other-blueprint';
 const HOUR = 3_600_000;
 
 describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, () => {
@@ -68,7 +68,7 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
       store: s,
       callerPluginId: pluginId,
       resolveAgent: (slug) => agents.get(slug),
-      archetypePluginIdFor: (archetype) => (archetype === 'facilitator' ? ENGINE : archetype === 'other' ? OTHER : undefined),
+      blueprintPluginIdFor: (blueprint) => (blueprint === 'moderator' ? ENGINE : blueprint === 'other' ? OTHER : undefined),
       configuringMaxMs: 72 * HOUR,
       sessions,
       notReadyForAll: (_agent, _channel, conversationId) => Promise.resolve(notReady.get(conversationId)),
@@ -110,9 +110,9 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
     await pool.query(await readFile(resolve(MIGRATIONS_DIR, '0074_execution_authorization_emission.sql'), 'utf8'));
     await pool.query(await readFile(resolve(MIGRATIONS_DIR, '0076_execution_grants.sql'), 'utf8'));
     const config = new ConfigStore(pool);
-    for (const [slug, archetype] of [['mara', 'facilitator'], ['finn', 'facilitator'], ['otto', 'other'], ['stan', 'standard']] as const) {
+    for (const [slug, blueprint] of [['mara', 'moderator'], ['finn', 'moderator'], ['otto', 'other'], ['stan', 'standard']] as const) {
       const agent = await config.createAgent({ slug, name: slug });
-      agents.set(slug, { id: agent.id, slug, archetype, enabled: true });
+      agents.set(slug, { id: agent.id, slug, blueprint, enabled: true });
     }
     store = new ExecutionScopeStore(pool);
     sessions = new SessionConversationStore(pool);
@@ -125,7 +125,7 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
   });
 
   describe('who may open a scope', () => {
-    it('only the plugin that delivers the agent\'s archetype, for an enabled agent', async () => {
+    it('only the plugin that delivers the agent\'s blueprint, for an enabled agent', async () => {
       const base = { processId: process(), kind: 'configuring' as const, budget: { actions: 1, modelCalls: 0 }, home: chat() };
       assert.equal(code(await engine.openScope({ ...base, agentSlug: 'otto' })), 'not_permitted');
       assert.equal(code(await engine.openScope({ ...base, agentSlug: 'stan' })), 'not_permitted');
@@ -388,11 +388,11 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
     function turns(calls: () => number) {
       let ran = 0;
       const entry = {
-        agent: { id: agents.get('mara')!.id, slug: 'mara', name: 'mara', status: 'enabled', archetype: 'facilitator' },
+        agent: { id: agents.get('mara')!.id, slug: 'mara', name: 'mara', status: 'enabled', blueprint: 'moderator' },
         plugins: [{ pluginId: ENGINE, enabled: true }],
         built: {
           bundle: {
-            agent: wrapFacilitatorAgent(
+            agent: wrapModeratorAgent(
               {
                 chat: async () => {
                   ran += 1;
@@ -630,7 +630,7 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
     describe('criterion 59 across the kernel boundary: the last session ends exactly at the deadline', () => {
       /**
        * The two jobs due at the same moment run in either order: the
-       * session's end (its closing is opened) and the facilitation's
+       * session's end (its closing is opened) and the moderation's
        * deadline (the active scope goes into its wait). In both, the wait
        * only stands once the closing is open, only consent, status and stop
        * run during it, the summary goes out under its own closing, and the
@@ -722,7 +722,7 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
   });
 
   describe('reservations', () => {
-    it('a conversation hosts one process: a second facilitation and an agent discussion are refused', async () => {
+    it('a conversation hosts one process: a second moderation and an agent discussion are refused', async () => {
       const first = await activeProcess();
       const budget = { actions: 1, modelCalls: 0 };
       assert.equal(
@@ -731,9 +731,9 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
       );
       const discussion = await store.reserve({ ...first.home, holderKind: 'agent_discussion', processId: 'discussion:1', role: 'home' });
       assert.equal(discussion.ok, false);
-      assert.equal(!discussion.ok && discussion.heldBy?.holderKind, 'archetype_process');
+      assert.equal(!discussion.ok && discussion.heldBy?.holderKind, 'blueprint_process');
 
-      // And the other way round: a running discussion blocks a facilitation.
+      // And the other way round: a running discussion blocks a moderation.
       const talk = chat();
       assert.equal((await store.reserve({ ...talk, holderKind: 'agent_discussion', processId: 'discussion:2', role: 'home' })).ok, true);
       const blocked = await engine.openScope({ agentSlug: 'mara', processId: process(), kind: 'configuring', budget, home: talk });
@@ -1153,7 +1153,7 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
         store,
         callerPluginId: ENGINE,
         resolveAgent: (slug) => agents.get(slug),
-        archetypePluginIdFor: () => ENGINE,
+        blueprintPluginIdFor: () => ENGINE,
         configuringMaxMs: 72 * HOUR,
         onAccessChanged: () => void notified.push('changed'),
       });
@@ -1188,7 +1188,7 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
 
     it('ends everything of a plugin at its uninstall', async () => {
       const finn = await activeProcess(undefined, 'finn');
-      const revoked = await store.revokeAll({ pluginId: ENGINE }, 'archetype plugin removed');
+      const revoked = await store.revokeAll({ pluginId: ENGINE }, 'blueprint plugin removed');
       assert.ok(revoked.scopes.some((s) => s.id === finn.scope.id));
       assert.equal((await store.listOpenScopes(100)).filter((s) => s.pluginId === ENGINE).length, 0);
     });
@@ -1233,12 +1233,12 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
       const starting = await discussion('pending_fresh');
       const stale = await discussion('pending_expired');
       const orphan = await discussion('none');
-      const facilitation = await activeProcess();
+      const moderation = await activeProcess();
       const sql = await readFile(resolve(MIGRATIONS_DIR, MIGRATION), 'utf8');
       await pool.query(sql);
       await pool.query(sql); // idempotent
       assert.deepEqual(
-        [await held(running), await held(starting), await held(stale), await held(orphan), await held(facilitation.home.conversationId)],
+        [await held(running), await held(starting), await held(stale), await held(orphan), await held(moderation.home.conversationId)],
         [true, true, false, false, true],
       );
       const reason = await pool.query<{ release_reason: string }>(
@@ -1260,8 +1260,8 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
         [await held(running), await held(stale), await held(orphan), await held(justReserved)],
         [true, false, false, true],
       );
-      // A facilitation can take the freed conversation.
-      const taken = await store.reserve({ channelType: 'teams', conversationId: stale, holderKind: 'archetype_process', pluginId: ENGINE, processId: process(), role: 'home' });
+      // A moderation can take the freed conversation.
+      const taken = await store.reserve({ channelType: 'teams', conversationId: stale, holderKind: 'blueprint_process', pluginId: ENGINE, processId: process(), role: 'home' });
       assert.equal(taken.ok, true);
     });
 

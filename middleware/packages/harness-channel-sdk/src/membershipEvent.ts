@@ -1,6 +1,6 @@
 // Conversation-membership lifecycle events (#330 B2 seam, shipped with B1):
 // "the agent was invited / members changed", emitted by a channel adapter via
-// `core.emitConversationEvent?.(event)`. The Facilitator uses `bot_added` (and
+// `core.emitConversationEvent?.(event)`. The Moderator uses `bot_added` (and
 // WHO added it) as its explicit, announced entry into a group — nobody is
 // moderated covertly.
 
@@ -71,7 +71,7 @@ export interface MembersRemovedEvent extends ConversationEventBase {
 /** #330 field report round 3 — the agent observed it is ALREADY a member of a
  *  group conversation (an inbound group message is transport-verified proof of
  *  membership; a bot added long ago never gets another `bot_added`). This is
- *  an ELIGIBILITY signal only: consumers may record that a facilitation COULD
+ *  an ELIGIBILITY signal only: consumers may record that a moderation COULD
  *  bind here, but must not eagerly bind or announce anything — the deliberate
  *  entry stays `bot_added`. `addedBy` carries the message's verified sender
  *  (the person engaging the agent), best-effort like on `bot_added`. */

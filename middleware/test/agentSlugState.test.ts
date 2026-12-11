@@ -156,7 +156,7 @@ describe('agent slug state: retire and remaining', () => {
 describe('agent slug state: delete, then create with the same slug', () => {
   let server: Server;
   let base = '';
-  let agents: Array<{ id: string; slug: string; name: string; status: string; archetype: string }> = [];
+  let agents: Array<{ id: string; slug: string; name: string; status: string; blueprint: string }> = [];
   let tombstones: AgentTombstone[] = [];
   let audits: AuditEntryInput[] = [];
   let memory: InMemoryMemoryStore;
@@ -182,7 +182,7 @@ describe('agent slug state: delete, then create with the same slug', () => {
           slug: input.slug,
           name: input.name,
           status: 'enabled',
-          archetype: 'standard',
+          blueprint: 'standard',
           contextMemory: 'off',
         };
         agents = [...agents, row];
@@ -197,7 +197,7 @@ describe('agent slug state: delete, then create with the same slug', () => {
           id,
           slug: agent.slug,
           name: agent.name,
-          archetype: agent.archetype,
+          blueprint: agent.blueprint,
           deletedAt: new Date().toISOString(),
           deletedBy: null,
         };

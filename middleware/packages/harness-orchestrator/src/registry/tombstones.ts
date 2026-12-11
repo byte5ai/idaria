@@ -58,7 +58,7 @@ export interface AgentTombstone {
   /** The slug it had while it lived. */
   readonly slug: string;
   readonly name: string;
-  readonly archetype: string;
+  readonly blueprint: string;
   /** ISO 8601. */
   readonly deletedAt: string;
   readonly deletedBy: string | null;

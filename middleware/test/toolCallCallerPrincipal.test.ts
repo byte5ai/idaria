@@ -7,7 +7,7 @@
  * `author.principalId`. Discord, Slack and Telegram state the routing
  * principal of spec 2042 §5.3 on `TurnOrigin.principal`
  * (`user:discord-user:<id>`, `user:telegram-chat:<id>`, `user:<e-mail>`), and
- * the kernel copied it into the tool call. The facilitator then held the
+ * the kernel copied it into the tool call. The moderator then held the
  * initiator under one key and the same person's ballot under another: the
  * protocol named them twice and "everyone voted" never came.
  *

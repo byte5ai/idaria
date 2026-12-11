@@ -1,4 +1,4 @@
-// Shared setup of the facilitator kernel contract suite (#2068): one schema
+// Shared setup of the moderator kernel contract suite (#2068): one schema
 // per test file with the whole core migration series, a fresh kernel per test
 // and the small builders the tests share.
 
@@ -13,12 +13,12 @@ import type { ChatTurnInput, ConversationMessageEvent } from '@idaria/channel-sd
 import { runMultiOrchestratorMigrations } from '@idaria/orchestrator';
 
 import {
-  bootFacilitatorKernel,
+  bootModeratorKernel,
   CHANNEL_PLUGIN,
   CHANNEL_TYPE,
-  type FacilitatorKernel,
-} from './facilitatorKernelHarness.js';
-import type { FixtureProcess, RecordedSend } from './facilitatorKernelTypes.js';
+  type ModeratorKernel,
+} from './moderatorKernelHarness.js';
+import type { FixtureProcess, RecordedSend } from './moderatorKernelTypes.js';
 import { probePgTest } from './pgTestDb.js';
 
 export const CHAT = '19:offsite@thread.v2';
@@ -34,14 +34,14 @@ const MIGRATIONS_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..', '.
 export interface ContractContext {
   pool: Pool;
   /** The kernel of the current test; a test may replace it (a restart). */
-  k: FacilitatorKernel;
+  k: ModeratorKernel;
   scope(agentSlug: string, conversationId?: string): { agentSlug: string; channelType: string; conversationId: string };
   /** A platform event as the simulated channel emits it, one second later each call. */
   event(over: Partial<ConversationMessageEvent>, botKey: string): ConversationMessageEvent;
   /** A turn the channel adapter starts for a mention in the group chat. */
   groupMention(text: string, conversationId?: string): ChatTurnInput;
-  /** A facilitator with its own identity, present in the chat. Returns its bot key. */
-  facilitator(slug: string, appId: string, conversationId?: string): Promise<string>;
+  /** A moderator with its own identity, present in the chat. Returns its bot key. */
+  moderator(slug: string, appId: string, conversationId?: string): Promise<string>;
   /** The engine starts a process for the agent in the chat and subscribes it
    *  to every message there. */
   moderate(agentSlug: string, conversationId?: string): Promise<FixtureProcess>;
@@ -109,8 +109,8 @@ export async function contractSuite(
           conversationType: 'group',
         },
       }),
-      async facilitator(slug: string, appId: string, conversationId = CHAT): Promise<string> {
-        const created = await c.k.api('POST', '/agents', { slug, name: slug, archetype: 'facilitator' });
+      async moderator(slug: string, appId: string, conversationId = CHAT): Promise<string> {
+        const created = await c.k.api('POST', '/agents', { slug, name: slug, blueprint: 'moderator' });
         assert.equal(created.status, 201, JSON.stringify(created.json));
         const key = await c.k.provisionIdentity(slug, appId);
         c.k.channel.botAdded(conversationId);
@@ -160,7 +160,7 @@ export async function contractSuite(
       await c.pool.query('DELETE FROM agent_teams_identities');
       await c.pool.query('DELETE FROM agents');
       await c.pool.query('DELETE FROM system_notice_outbox');
-      c.k = await bootFacilitatorKernel({ pool: c.pool });
+      c.k = await bootModeratorKernel({ pool: c.pool });
       c.k.channel.rosters.set(CHAT, {
         conversationType: 'group',
         partial: false,

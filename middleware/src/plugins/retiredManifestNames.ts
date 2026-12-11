@@ -1,6 +1,6 @@
 /**
- * ADR 0460, ADR 0461, ADR 0462 — a manifest that still uses a name the hard
- * cut removed, and the one refusal every door gives for it.
+ * ADR 0460, ADR 0461, ADR 0462, ADR 0456, ADR 0457 — a manifest that still
+ * uses a name the hard cut removed, and the one refusal every door gives for it.
  *
  * The loader rejects such a manifest (`adaptManifestV1`): it reads no alias
  * and rewrites nothing. A rejection alone only reaches the kernel log, so the
@@ -16,11 +16,11 @@
  *
  * The names themselves are spelled where they are read: the removed
  * permission in `retiredPluginPermissions.ts`, the renamed omissions in
- * `archetypeManifest.ts`, the renamed template key in
+ * `blueprintManifest.ts`, the renamed template key in
  * `agentTemplateManifest.ts`. Nothing here keeps an old name alive.
  */
 import { renamedTemplateKeyOf } from './agentTemplateManifest.js';
-import { renamedOmissionOf } from './archetypeManifest.js';
+import { renamedBlueprintBlockOf, renamedBlueprintIdOf, renamedOmissionOf } from './blueprintManifest.js';
 import { retiredPermissionMessage, retiredPermissionOf } from './retiredPluginPermissions.js';
 
 /** The last segment of the refusal code (`package.<reason>`, `install.<reason>`). */
@@ -28,7 +28,7 @@ export type RetiredManifestNameReason = 'retired_permission' | 'retired_manifest
 
 export interface RetiredManifestName {
   readonly reason: RetiredManifestNameReason;
-  /** Path in the manifest (`permissions.<key>`, `archetype.omits`, `agent_templates[0].<key>`). */
+  /** Path in the manifest (`permissions.<key>`, `blueprint.omits`, `agent_templates[0].<key>`). */
   readonly field: string;
   /** The name the manifest still uses. */
   readonly name: string;
@@ -51,7 +51,7 @@ function asRecord(v: unknown): Record<string, unknown> | undefined {
 
 /**
  * The retired name a parsed manifest document uses, if any. Follows the
- * loader: the `archetype:` block counts only for `identity.kind: archetype`
+ * loader: the `blueprint:` block counts only for `identity.kind: blueprint`
  * (the loader ignores it for every other kind), templates count wherever the
  * block stands.
  */
@@ -67,9 +67,13 @@ export function retiredManifestNameOf(manifest: unknown): RetiredManifestName | 
       message: retiredPermissionMessage(),
     };
   }
-  const omission =
-    asRecord(doc['identity'])?.['kind'] === 'archetype' ? renamedOmissionOf(doc['archetype']) : undefined;
-  if (omission) return { reason: 'retired_manifest_name', ...omission };
+  if (asRecord(doc['identity'])?.['kind'] === 'blueprint') {
+    const inBlock =
+      (doc['blueprint'] === undefined ? renamedBlueprintBlockOf(doc) : undefined) ??
+      renamedBlueprintIdOf(doc['blueprint']) ??
+      renamedOmissionOf(doc['blueprint']);
+    if (inBlock) return { reason: 'retired_manifest_name', ...inBlock };
+  }
   const templateKey = renamedTemplateKeyOf(doc['agent_templates']);
   if (templateKey) return { reason: 'retired_manifest_name', ...templateKey };
   return undefined;

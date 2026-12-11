@@ -29,12 +29,12 @@ import type { PluginStatusRegistry } from '../platform/pluginStatusRegistry.js';
 import type { UiRouteCatalog } from '../platform/uiRouteCatalog.js';
 import type { ServiceRegistry } from '../platform/serviceRegistry.js';
 import {
-  ArchetypeDatabaseError,
+  BlueprintDatabaseError,
   ownDatabaseEdges,
   ownsItsDatabase,
-  type ArchetypeDatabase,
-  type ArchetypeDatabaseHandle,
-} from '../platform/archetypeDatabase.js';
+  type BlueprintDatabase,
+  type BlueprintDatabaseHandle,
+} from '../platform/blueprintDatabase.js';
 import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelCapabilityGrantStore.js';
 import { pruneUndeclaredDirectMessageGrant, type DirectMessageGrantStore } from '../channels/operatorDirectSend/grantStore.js';
 import { pruneUndeclaredKernelCapabilityGrants } from '../platform/pluginKernelCapabilityGrants.js';
@@ -79,7 +79,7 @@ import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js
 
 /**
  * Runtime for every plugin kind that is not a channel: tools, integrations,
- * skills, models, archetypes and idaria's own infrastructure plugins
+ * skills, models, blueprints and idaria's own infrastructure plugins
  * (`pluginRuntimeOf` → `tool`).
  *
  * A plugin's `activate(ctx)` registers into the kernel's native-tool /
@@ -187,10 +187,10 @@ export interface ToolPluginRuntimeDeps {
   kernelCapabilityGrantStore?: PluginKernelCapabilityGrantStore;
   /** ADR-0420 — narrowed to the declaration at activation. */
   directMessageGrantStore?: DirectMessageGrantStore;
-  /** #2088 — sets up the schema and the two database roles of an archetype
+  /** #2088 — sets up the schema and the two database roles of a blueprint
    *  plugin that owns its database, before its context is built. Absent (no
    *  database, narrow test contexts): such a plugin gets no `ctx.sql`. */
-  archetypeDatabase?: ArchetypeDatabase;
+  blueprintDatabase?: BlueprintDatabase;
   /** Canvas-output autodiscovery: manifest capability entries declaring
    *  `canvas_output: true` are resolved into this registry on (de)activation
    *  so the ui-orchestrator can derive its sentinel allow-set without
@@ -339,7 +339,7 @@ export class ToolPluginRuntime {
     for (const id of ids) {
       const catalogEntry = this.deps.catalog.get(id);
       if (!catalogEntry) continue;
-      // Every kind this runtime runs (`pluginRuntimeOf`), archetype plugins
+      // Every kind this runtime runs (`pluginRuntimeOf`), blueprint plugins
       // included (#2088): they register tools and jobs for their agents.
       if (pluginRuntimeOf(catalogEntry.plugin.kind) !== 'tool') continue;
       // OB-29-5 — builder-reference plugins never run (see activate()).
@@ -442,7 +442,7 @@ export class ToolPluginRuntime {
           // #2088 — a plugin without its database does not run, and waiting
           // for three failed boots would show it as active meanwhile. Recorded
           // at once; the next boot tries again (see retryErroredPlugins).
-          if (err instanceof ArchetypeDatabaseError) {
+          if (err instanceof BlueprintDatabaseError) {
             await this.deps.registry.markActivationBlocked(id, describeActivationFailure(err));
             continue;
           }
@@ -598,23 +598,23 @@ export class ToolPluginRuntime {
       tag: '[tool-runtime]',
     });
 
-    // #2088 — an archetype plugin that does not require `graphPool` has its
+    // #2088 — a blueprint plugin that does not require `graphPool` has its
     // database in its own schema under its own roles. Set up here, before the
     // context exists, for the same reason the grant is read here. A failure
     // fails the activation: the plugin has no other database.
-    let archetypeDatabase: ArchetypeDatabaseHandle | undefined;
+    let blueprintDatabase: BlueprintDatabaseHandle | undefined;
     if (
       ownsItsDatabase(catalogEntry.plugin) &&
       sqlGranted &&
-      this.deps.archetypeDatabase
+      this.deps.blueprintDatabase
     ) {
-      archetypeDatabase = await withTimeout(
-        this.deps.archetypeDatabase.ensure(agentId),
+      blueprintDatabase = await withTimeout(
+        this.deps.blueprintDatabase.ensure(agentId),
         MIGRATION_TIMEOUT_MS,
         `database setup of ${agentId} timed out after ${String(MIGRATION_TIMEOUT_MS / 1000)}s`,
       );
       log(
-        `[tool-runtime] ${agentId}: database is schema '${archetypeDatabase.schema}' as role '${archetypeDatabase.runtimeRole}' (migrations as '${archetypeDatabase.migrationRole}')`,
+        `[tool-runtime] ${agentId}: database is schema '${blueprintDatabase.schema}' as role '${blueprintDatabase.runtimeRole}' (migrations as '${blueprintDatabase.migrationRole}')`,
       );
     }
 
@@ -629,7 +629,7 @@ export class ToolPluginRuntime {
       catalog: this.deps.catalog,
       serviceRegistry: this.deps.serviceRegistry,
       sqlGranted,
-      ...(archetypeDatabase ? { archetypeDatabase } : {}),
+      ...(blueprintDatabase ? { blueprintDatabase } : {}),
       packageRoot: packagePath,
       nativeToolRegistry: this.deps.nativeToolRegistry,
       routeRegistry: this.deps.pluginRouteRegistry,
@@ -702,7 +702,7 @@ export class ToolPluginRuntime {
       // threw would otherwise make every retry fail with 'duplicate
       // provider' instead of the real activation error.
       // #2043 — and its tools. A plugin that registered tools and then threw
-      // (the facilitation engine registers its tools before its routes) left
+      // (the moderation engine registers its tools before its routes) left
       // them in the registry; the retry after the operator fixed the cause
       // then failed with "duplicate native-tool name" for good.
       this.rollBack(agentId, lease);
@@ -1058,7 +1058,7 @@ export class ToolPluginRuntime {
    * for this one.
    */
   private async releaseDatabase(agentId: string): Promise<void> {
-    const databases = this.deps.archetypeDatabase;
+    const databases = this.deps.blueprintDatabase;
     if (!databases) return;
     const timeoutMs = this.deps.closeTimeoutMs ?? CLOSE_TIMEOUT_MS;
     try {

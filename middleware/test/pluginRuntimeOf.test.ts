@@ -2,8 +2,8 @@
  * #2088 — every manifest kind has a runtime.
  *
  * The update path and the deactivation path each had a `switch` over the kind
- * whose `default` was the agent runtime. Kind `archetype` was added to the
- * install path only: an update to an archetype version started the new
+ * whose `default` was the agent runtime. Kind `blueprint` was added to the
+ * install path only: an update to a blueprint version started the new
  * version as an agent plugin next to the running old one ("duplicate
  * provider", previous version kept), and an uninstall never stopped it.
  */
@@ -24,7 +24,7 @@ describe('#2088 runtime of a plugin kind', () => {
       skill: 'tool',
       channel: 'channel',
       model: 'tool',
-      archetype: 'tool',
+      blueprint: 'tool',
       'system-function': 'tool',
       'agent-template': 'tool',
       agent: 'none',

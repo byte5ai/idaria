@@ -1,30 +1,37 @@
-// The `archetype:` block of a manifest of kind `archetype` (#2088, spec 2042
-// §5.10): the descriptor of the archetype the plugin delivers.
+// The `blueprint:` block of a manifest of kind `blueprint` (#2088, spec 2042
+// §5.10): the descriptor of the blueprint the plugin delivers.
 //
 // The kernel ENFORCES the descriptor, so it reads it strictly. An omission,
 // addition or requirement it does not know is not skipped: it cannot enforce
 // what it does not know, and a descriptor that is silently narrower than the
-// plugin wrote would let agents of the archetype have what their archetype
+// plugin wrote would let agents of the blueprint have what their blueprint
 // says they never get. Such a manifest is rejected.
 
 import {
-  ARCHETYPE_ADDITIONS,
-  ARCHETYPE_AGENT_SETTING_TYPES,
-  ARCHETYPE_OMISSIONS,
-  ARCHETYPE_REQUIREMENTS,
-  STANDARD_ARCHETYPE,
-  isArchetypeId,
-  type ArchetypeAddition,
-  type ArchetypeAgentSetting,
-  type ArchetypeAgentSettingOption,
-  type ArchetypeDescriptor,
-  type ArchetypeOmission,
-  type ArchetypeRequirement,
-  type ArchetypeText,
+  BLUEPRINT_ADDITIONS,
+  BLUEPRINT_AGENT_SETTING_TYPES,
+  BLUEPRINT_OMISSIONS,
+  BLUEPRINT_REQUIREMENTS,
+  STANDARD_BLUEPRINT,
+  isBlueprintId,
+  type BlueprintAddition,
+  type BlueprintAgentSetting,
+  type BlueprintAgentSettingOption,
+  type BlueprintDescriptor,
+  type BlueprintOmission,
+  type BlueprintRequirement,
+  type BlueprintText,
 } from '@idaria/orchestrator';
 
+import {
+  BLUEPRINT_RENAME_ADR,
+  currentBlueprintIdOf,
+  FORMER_BLUEPRINT_KEY,
+  MODERATOR_RENAME_ADR,
+} from './formerBlueprintNames.js';
+
 /** The descriptor as a manifest states it; the kernel adds `source`. */
-export type ArchetypeManifestDescriptor = Omit<ArchetypeDescriptor, 'source'>;
+export type BlueprintManifestDescriptor = Omit<BlueprintDescriptor, 'source'>;
 
 const MAX_LABEL = 120;
 const MAX_NOUN = 80;
@@ -36,7 +43,7 @@ const isObject = (raw: unknown): raw is Record<string, unknown> =>
 const isText = (raw: unknown, max: number): raw is string =>
   typeof raw === 'string' && raw.trim().length > 0 && raw.length <= max;
 
-function readText(raw: unknown, max: number): ArchetypeText | undefined | 'invalid' {
+function readText(raw: unknown, max: number): BlueprintText | undefined | 'invalid' {
   if (raw === undefined || raw === null) return undefined;
   if (typeof raw === 'string') return isText(raw, max) ? raw.trim() : 'invalid';
   if (!isObject(raw)) return 'invalid';
@@ -57,13 +64,13 @@ function readList<T extends string>(
   required: boolean,
 ): { value: T[] } | { error: string } {
   if (raw === undefined || raw === null) {
-    return required ? { error: `archetype.${field} is required (a list; it may be empty)` } : { value: [] };
+    return required ? { error: `blueprint.${field} is required (a list; it may be empty)` } : { value: [] };
   }
-  if (!Array.isArray(raw)) return { error: `archetype.${field} must be a list` };
+  if (!Array.isArray(raw)) return { error: `blueprint.${field} must be a list` };
   const unknown = raw.filter((entry) => typeof entry !== 'string' || !vocabulary.includes(entry as T));
   if (unknown.length > 0) {
     return {
-      error: `archetype.${field} names ${unknown.map((u) => JSON.stringify(u)).join(', ')}, which this kernel cannot enforce (it knows: ${vocabulary.join(', ')})`,
+      error: `blueprint.${field} names ${unknown.map((u) => JSON.stringify(u)).join(', ')}, which this kernel cannot enforce (it knows: ${vocabulary.join(', ')})`,
     };
   }
   return { value: [...new Set(raw as T[])] };
@@ -74,14 +81,14 @@ function readList<T extends string>(
  * still names the old value is rejected with the new one in the message (a
  * hard cut: the kernel reads no alias and rewrites nothing on load).
  */
-const RENAMED_OMISSIONS: Readonly<Record<string, { readonly to: ArchetypeOmission; readonly adr: string }>> = {
+const RENAMED_OMISSIONS: Readonly<Record<string, { readonly to: BlueprintOmission; readonly adr: string }>> = {
   persona_skill: { to: 'working_mode', adr: 'ADR 0460' },
   sub_agent: { to: 'helper', adr: 'ADR 0462' },
 };
 
 /** A renamed word a manifest still uses: where, which, and what to write. */
 export interface RenamedManifestWord {
-  /** Path in the manifest, as the refusal names it (`archetype.omits`). */
+  /** Path in the manifest, as the refusal names it (`blueprint.omits`). */
   readonly field: string;
   readonly name: string;
   readonly renamedTo: string;
@@ -94,10 +101,10 @@ function renamedOmissionIn(names: readonly unknown[], field: string): RenamedMan
     const current = typeof name === 'string' && Object.hasOwn(RENAMED_OMISSIONS, name) ? RENAMED_OMISSIONS[name] : undefined;
     if (current !== undefined) {
       return {
-        field: `archetype.${field}`,
+        field: `blueprint.${field}`,
         name: String(name),
         renamedTo: current.to,
-        message: `archetype.${field} names '${String(name)}', which is called '${current.to}' since ${current.adr}: rename it in the manifest`,
+        message: `blueprint.${field} names '${String(name)}', which is called '${current.to}' since ${current.adr}: rename it in the manifest`,
       };
     }
   }
@@ -105,18 +112,56 @@ function renamedOmissionIn(names: readonly unknown[], field: string): RenamedMan
 }
 
 /**
- * The renamed omission an `archetype:` block still names, in `omits` or as a
- * key of `omission_reasons`. Read by {@link readArchetypeManifest}, and by the
+ * The renamed omission an `blueprint:` block still names, in `omits` or as a
+ * key of `omission_reasons`. Read by {@link readBlueprintManifest}, and by the
  * refusals of upload, install and boot (`retiredManifestNames.ts`), which
  * carry the same message to the person who has to change the manifest.
  */
-export function renamedOmissionOf(rawArchetype: unknown): RenamedManifestWord | undefined {
-  if (!isObject(rawArchetype)) return undefined;
-  const omits = rawArchetype['omits'];
+export function renamedOmissionOf(rawBlueprint: unknown): RenamedManifestWord | undefined {
+  if (!isObject(rawBlueprint)) return undefined;
+  const omits = rawBlueprint['omits'];
   const inOmits = Array.isArray(omits) ? renamedOmissionIn(omits, 'omits') : undefined;
   if (inOmits) return inOmits;
-  const reasons = rawArchetype['omission_reasons'];
+  const reasons = rawBlueprint['omission_reasons'];
   return isObject(reasons) ? renamedOmissionIn(Object.keys(reasons), 'omission_reasons') : undefined;
+}
+
+/**
+ * ADR 0457 — the block had another name (`formerBlueprintNames.ts`). A
+ * manifest of kind `blueprint` that still carries it is rejected with the new
+ * name (a hard cut: the kernel does not read the old block as the new one).
+ */
+export function renamedBlueprintBlockOf(doc: unknown): RenamedManifestWord | undefined {
+  if (!isObject(doc) || !Object.hasOwn(doc, FORMER_BLUEPRINT_KEY)) return undefined;
+  return {
+    field: FORMER_BLUEPRINT_KEY,
+    name: FORMER_BLUEPRINT_KEY,
+    renamedTo: 'blueprint',
+    message: `the block '${FORMER_BLUEPRINT_KEY}:' is called 'blueprint:' since ${BLUEPRINT_RENAME_ADR}: rename it in the manifest`,
+  };
+}
+
+/**
+ * ADR 0456 — a blueprint id that was renamed, stated under `field` of a
+ * manifest. The kernel seeds `moderator`; a plugin that still delivers the
+ * former id, or a template that still names it, would register a second
+ * blueprint next to it that none of the kernel's moderator rules know. It is
+ * rejected with the new id in the message.
+ */
+export function renamedBlueprintId(value: unknown, field: string): RenamedManifestWord | undefined {
+  const current = currentBlueprintIdOf(value);
+  if (current === undefined) return undefined;
+  return {
+    field,
+    name: String(value),
+    renamedTo: current,
+    message: `${field} names the blueprint '${String(value)}', which is called '${current}' since ${MODERATOR_RENAME_ADR}: rename it in the manifest`,
+  };
+}
+
+/** The renamed id a `blueprint:` block still delivers. */
+export function renamedBlueprintIdOf(rawBlueprint: unknown): RenamedManifestWord | undefined {
+  return isObject(rawBlueprint) ? renamedBlueprintId(rawBlueprint['id'], 'blueprint.id') : undefined;
 }
 
 /** The rejection of a renamed omission named under `field`, if there is one. */
@@ -130,19 +175,19 @@ const MAX_LIST_ITEMS = 20;
 const SETTING_KEY_RE = /^[a-z][a-z0-9_]{0,62}$/;
 
 /**
- * #2066 — `archetype.agent_settings`: fields the operator sets per agent of
- * the archetype. Read as strictly as the rest of the block: a type the kernel
+ * #2066 — `blueprint.agent_settings`: fields the operator sets per agent of
+ * the blueprint. Read as strictly as the rest of the block: a type the kernel
  * cannot validate rejects the manifest.
  */
-function readAgentSettings(raw: unknown): { value: ArchetypeAgentSetting[] } | { error: string } {
+function readAgentSettings(raw: unknown): { value: BlueprintAgentSetting[] } | { error: string } {
   if (raw === undefined || raw === null) return { value: [] };
   if (!Array.isArray(raw) || raw.length > MAX_SETTINGS) {
-    return { error: `archetype.agent_settings must be a list of up to ${String(MAX_SETTINGS)} fields` };
+    return { error: `blueprint.agent_settings must be a list of up to ${String(MAX_SETTINGS)} fields` };
   }
-  const out: ArchetypeAgentSetting[] = [];
+  const out: BlueprintAgentSetting[] = [];
   const keys = new Set<string>();
   for (const [index, entry] of raw.entries()) {
-    const at = `archetype.agent_settings[${String(index)}]`;
+    const at = `blueprint.agent_settings[${String(index)}]`;
     if (!isObject(entry)) return { error: `${at} must be a map` };
     const key = entry['key'];
     if (typeof key !== 'string' || !SETTING_KEY_RE.test(key)) {
@@ -161,7 +206,7 @@ function readAgentSettings(raw: unknown): { value: ArchetypeAgentSetting[] } | {
       if (!Array.isArray(rawOptions) || rawOptions.length === 0 || rawOptions.length > MAX_OPTIONS) {
         return { error: `${at}.options must be a list of 1..${String(MAX_OPTIONS)} options` };
       }
-      const options: ArchetypeAgentSettingOption[] = [];
+      const options: BlueprintAgentSettingOption[] = [];
       for (const option of rawOptions) {
         const value = isObject(option) ? option['value'] : undefined;
         const optionLabel = isObject(option) ? readText(option['label'], MAX_LABEL) : 'invalid';
@@ -182,67 +227,69 @@ function readAgentSettings(raw: unknown): { value: ArchetypeAgentSetting[] } | {
       continue;
     }
     return {
-      error: `${at}.type ${JSON.stringify(type)} is not a setting type this kernel can validate (it knows: ${ARCHETYPE_AGENT_SETTING_TYPES.join(', ')})`,
+      error: `${at}.type ${JSON.stringify(type)} is not a setting type this kernel can validate (it knows: ${BLUEPRINT_AGENT_SETTING_TYPES.join(', ')})`,
     };
   }
   return { value: out };
 }
 
 /**
- * Read the `archetype:` block. `error` says why the manifest is rejected.
+ * Read the `blueprint:` block. `error` says why the manifest is rejected.
  */
-export function readArchetypeManifest(
+export function readBlueprintManifest(
   raw: unknown,
-): { descriptor: ArchetypeManifestDescriptor } | { error: string } {
-  if (!isObject(raw)) return { error: "a plugin of kind 'archetype' needs an `archetype:` block" };
+): { descriptor: BlueprintManifestDescriptor } | { error: string } {
+  if (!isObject(raw)) return { error: "a plugin of kind 'blueprint' needs a `blueprint:` block" };
   const id = raw['id'];
-  if (!isArchetypeId(id)) {
-    return { error: 'archetype.id must be 1..63 characters: a lowercase letter, then lowercase letters, digits, hyphens' };
+  const renamedId = renamedBlueprintId(id, 'blueprint.id');
+  if (renamedId) return { error: renamedId.message };
+  if (!isBlueprintId(id)) {
+    return { error: 'blueprint.id must be 1..63 characters: a lowercase letter, then lowercase letters, digits, hyphens' };
   }
-  if (id === STANDARD_ARCHETYPE) return { error: "archetype.id 'standard' is the built-in archetype and cannot be delivered by a plugin" };
+  if (id === STANDARD_BLUEPRINT) return { error: "blueprint.id 'standard' is the built-in blueprint and cannot be delivered by a plugin" };
 
   const renamedOmit = Array.isArray(raw['omits']) ? renamedOmissionError(raw['omits'], 'omits') : undefined;
   if (renamedOmit !== undefined) return { error: renamedOmit };
-  const omits = readList<ArchetypeOmission>(raw['omits'], ARCHETYPE_OMISSIONS, 'omits', true);
+  const omits = readList<BlueprintOmission>(raw['omits'], BLUEPRINT_OMISSIONS, 'omits', true);
   if ('error' in omits) return omits;
-  const adds = readList<ArchetypeAddition>(raw['adds'], ARCHETYPE_ADDITIONS, 'adds', false);
+  const adds = readList<BlueprintAddition>(raw['adds'], BLUEPRINT_ADDITIONS, 'adds', false);
   if ('error' in adds) return adds;
-  const requires = readList<ArchetypeRequirement>(raw['requires'], ARCHETYPE_REQUIREMENTS, 'requires', false);
+  const requires = readList<BlueprintRequirement>(raw['requires'], BLUEPRINT_REQUIREMENTS, 'requires', false);
   if ('error' in requires) return requires;
 
   const noun = raw['noun'];
-  if (noun !== undefined && !isText(noun, MAX_NOUN)) return { error: `archetype.noun must be 1..${String(MAX_NOUN)} characters` };
+  if (noun !== undefined && !isText(noun, MAX_NOUN)) return { error: `blueprint.noun must be 1..${String(MAX_NOUN)} characters` };
 
-  const texts: { label?: ArchetypeText; labelPlural?: ArchetypeText; description?: ArchetypeText } = {};
+  const texts: { label?: BlueprintText; labelPlural?: BlueprintText; description?: BlueprintText } = {};
   for (const [field, key, max] of [
     ['label', 'label', MAX_LABEL],
     ['label_plural', 'labelPlural', MAX_LABEL],
     ['description', 'description', MAX_TEXT],
   ] as const) {
     const text = readText(raw[field], max);
-    if (text === 'invalid') return { error: `archetype.${field} must be a text or an { en, de } map of texts up to ${String(max)} characters` };
+    if (text === 'invalid') return { error: `blueprint.${field} must be a text or an { en, de } map of texts up to ${String(max)} characters` };
     if (text !== undefined) texts[key] = text;
   }
 
-  let omissionReasons: Partial<Record<ArchetypeOmission, string>> | undefined;
+  let omissionReasons: Partial<Record<BlueprintOmission, string>> | undefined;
   const rawReasons = raw['omission_reasons'];
   if (rawReasons !== undefined && rawReasons !== null) {
-    if (!isObject(rawReasons)) return { error: 'archetype.omission_reasons must be a map of omission to text' };
+    if (!isObject(rawReasons)) return { error: 'blueprint.omission_reasons must be a map of omission to text' };
     omissionReasons = {};
     const renamedReason = renamedOmissionError(Object.keys(rawReasons), 'omission_reasons');
     if (renamedReason !== undefined) return { error: renamedReason };
     for (const [omission, reason] of Object.entries(rawReasons)) {
-      if (!omits.value.includes(omission as ArchetypeOmission)) {
-        return { error: `archetype.omission_reasons names '${omission}', which is not in archetype.omits` };
+      if (!omits.value.includes(omission as BlueprintOmission)) {
+        return { error: `blueprint.omission_reasons names '${omission}', which is not in blueprint.omits` };
       }
-      if (!isText(reason, MAX_TEXT)) return { error: `archetype.omission_reasons.${omission} must be a text` };
-      omissionReasons[omission as ArchetypeOmission] = reason.trim();
+      if (!isText(reason, MAX_TEXT)) return { error: `blueprint.omission_reasons.${omission} must be a text` };
+      omissionReasons[omission as BlueprintOmission] = reason.trim();
     }
   }
 
   const roleContract = raw['role_contract'];
   if (roleContract !== undefined && roleContract !== null && !isText(roleContract, MAX_ROLE_CONTRACT)) {
-    return { error: `archetype.role_contract must be a text of up to ${String(MAX_ROLE_CONTRACT)} characters` };
+    return { error: `blueprint.role_contract must be a text of up to ${String(MAX_ROLE_CONTRACT)} characters` };
   }
 
   const agentSettings = readAgentSettings(raw['agent_settings']);
@@ -254,7 +301,7 @@ export function readArchetypeManifest(
       omits: omits.value,
       adds: adds.value,
       requires: requires.value,
-      noun: typeof noun === 'string' ? noun.trim() : `an agent of the archetype '${id}'`,
+      noun: typeof noun === 'string' ? noun.trim() : `an agent of the blueprint '${id}'`,
       ...texts,
       ...(omissionReasons && Object.keys(omissionReasons).length > 0 ? { omissionReasons } : {}),
       ...(typeof roleContract === 'string' ? { roleContract: roleContract.trim() } : {}),

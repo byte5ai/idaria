@@ -1,43 +1,45 @@
 // The `agent_templates:` block of a manifest (spec 2042 §5.10, ADR-0014).
 //
 // An agent template is a preset of identity, personality and suggested
-// capabilities for an agent of an existing archetype. It is INACTIVE
+// capabilities for an agent of an existing blueprint. It is INACTIVE
 // metadata: nothing in it runs, it grants nothing and it is never an
 // actor. Only the operator turns a template into an agent, in the Agent
 // Builder; the kernel serves the template as a prefill of that form
 // (`GET /api/v1/admin/agent-templates/prefill`).
 //
-// The block is read strictly, like the `archetype:` block: a template the
+// The block is read strictly, like the `blueprint:` block: a template the
 // kernel cannot read in full rejects the manifest, so an author learns at
 // upload that a field was dropped, instead of an operator later creating an
 // agent from a preset that is silently narrower than its package says.
 
 import { z } from 'zod';
 
-import { ANSWER_VERBOSITY_LEVELS, isArchetypeId, STANDARD_ARCHETYPE } from '@idaria/orchestrator';
+import { ANSWER_VERBOSITY_LEVELS, isBlueprintId, STANDARD_BLUEPRINT } from '@idaria/orchestrator';
 
 import type { PluginKind } from '../api/admin-v1.js';
-import type { RenamedManifestWord } from './archetypeManifest.js';
+import { renamedBlueprintId, type RenamedManifestWord } from './blueprintManifest.js';
+import { BLUEPRINT_RENAME_ADR, FORMER_BLUEPRINT_KEY } from './formerBlueprintNames.js';
 import { PersonalityConfigSchema, QualityConfigSchema } from './builder/agentSpec.js';
 
 /** Kinds whose packages may carry templates besides what they deliver:
- *  capability plugins (a template that uses the capability), archetype
- *  plugins (presets for agents of their archetype) and template packages. */
+ *  capability plugins (a template that uses the capability), blueprint
+ *  plugins (presets for agents of their blueprint) and template packages. */
 const TEMPLATE_CARRYING_KINDS: ReadonlySet<PluginKind> = new Set<PluginKind>([
   'integration',
   'tool',
   'skill',
-  'archetype',
+  'blueprint',
   'agent-template',
 ]);
 
 /**
- * ADR 0461 — template keys that were renamed. A template that still carries
- * the old key rejects the manifest with the new key in the message (a hard
- * cut: the kernel reads no alias and rewrites nothing on load).
+ * ADR 0461, ADR 0457 — template keys that were renamed. A template that still
+ * carries the old key rejects the manifest with the new key in the message (a
+ * hard cut: the kernel reads no alias and rewrites nothing on load).
  */
-const RENAMED_TEMPLATE_KEYS: Readonly<Record<string, string>> = {
-  persona: 'personality',
+const RENAMED_TEMPLATE_KEYS: Readonly<Record<string, { readonly to: string; readonly adr: string }>> = {
+  persona: { to: 'personality', adr: 'ADR 0461' },
+  [FORMER_BLUEPRINT_KEY]: { to: 'blueprint', adr: BLUEPRINT_RENAME_ADR },
 };
 
 function renamedTemplateKeyIn(entry: unknown, index: number): RenamedManifestWord | undefined {
@@ -48,16 +50,18 @@ function renamedTemplateKeyIn(entry: unknown, index: number): RenamedManifestWor
       return {
         field,
         name: old,
-        renamedTo: current,
-        message: `${field}: the key is called '${current}' since ADR 0461: rename it in the manifest`,
+        renamedTo: current.to,
+        message: `${field}: the key is called '${current.to}' since ${current.adr}: rename it in the manifest`,
       };
     }
   }
-  return undefined;
+  // ADR 0456 — the blueprint the template is for, under its former id.
+  return renamedBlueprintId((entry as { blueprint?: unknown }).blueprint, `agent_templates[${String(index)}].blueprint`);
 }
 
 /**
- * The renamed key a template of an `agent_templates:` list still carries.
+ * The renamed key, or the renamed blueprint id, a template of an
+ * `agent_templates:` list still carries.
  * Read by {@link readAgentTemplates}, and by the refusals of upload, install
  * and boot (`retiredManifestNames.ts`).
  */
@@ -84,8 +88,8 @@ const text = (max: number) => z.string().trim().min(1).max(max);
 export const AgentTemplateSchema = z
   .object({
     id: z.string().regex(TEMPLATE_ID_PATTERN, 'a lowercase letter, then lowercase letters, digits, hyphens (max 63)'),
-    /** The archetype of the agents this preset is for; `standard` when absent. */
-    archetype: z.string().refine(isArchetypeId, 'an archetype id').optional(),
+    /** The blueprint of the agents this preset is for; `standard` when absent. */
+    blueprint: z.string().refine(isBlueprintId, 'a blueprint id').optional(),
     /** The proposed name of the agent. */
     name: text(120),
     short_description: text(80).optional(),
@@ -109,9 +113,9 @@ export const AgentTemplateSchema = z
 
 export type AgentTemplateManifest = z.infer<typeof AgentTemplateSchema>;
 
-/** A template as the catalog keeps it: the archetype is always resolved. */
-export type AgentTemplate = Omit<AgentTemplateManifest, 'archetype' | 'capabilities'> & {
-  readonly archetype: string;
+/** A template as the catalog keeps it: the blueprint is always resolved. */
+export type AgentTemplate = Omit<AgentTemplateManifest, 'blueprint' | 'capabilities'> & {
+  readonly blueprint: string;
   readonly capabilities: readonly string[];
 };
 
@@ -131,7 +135,7 @@ export function readAgentTemplates(raw: unknown, kind: PluginKind): AgentTemplat
       : { templates: [] };
   }
   if (!TEMPLATE_CARRYING_KINDS.has(kind)) {
-    return { error: `\`agent_templates:\` is not read for identity.kind '${kind}'; capability, archetype and agent-template plugins carry templates` };
+    return { error: `\`agent_templates:\` is not read for identity.kind '${kind}'; capability, blueprint and agent-template plugins carry templates` };
   }
   if (!Array.isArray(raw)) return { error: '`agent_templates:` must be a list' };
   if (raw.length === 0 && isTemplatePackage) {
@@ -155,10 +159,10 @@ export function readAgentTemplates(raw: unknown, kind: PluginKind): AgentTemplat
       return { error: `agent_templates[${String(i)}].id '${parsed.data.id}' is declared twice` };
     }
     seen.add(parsed.data.id);
-    const { archetype, capabilities, ...rest } = parsed.data;
+    const { blueprint, capabilities, ...rest } = parsed.data;
     templates.push({
       ...rest,
-      archetype: archetype ?? STANDARD_ARCHETYPE,
+      blueprint: blueprint ?? STANDARD_BLUEPRINT,
       capabilities: [...new Set(capabilities ?? [])],
     });
   }

@@ -27,7 +27,7 @@ import { NEVER_WRITTEN_TABLES } from './locations.mjs';
 import { loadKernel, middlewareDependency, MIDDLEWARE_DIR } from './kernel.mjs';
 import { resolveInstancePaths } from './paths.mjs';
 import { applyLedgers, findLedgers, ledgerBlocker, planLedgers, readBundledPackages, readPluginPackage } from './ledgers.mjs';
-import { newArchetypeDatabaseNames, NEW_OBJECT_PREFIX, OLD_OBJECT_PREFIX, tablePrefixPair } from './names.mjs';
+import { newBlueprintDatabaseNames, NEW_OBJECT_PREFIX, OLD_OBJECT_PREFIX, tablePrefixPair } from './names.mjs';
 import {
   applyObjects, assertObjectPrivileges, bodyReplacements, planFunctionBodies, planPrefixedObjects, planSchemasAndRoles,
 } from './objects.mjs';
@@ -49,7 +49,7 @@ const LOCK_WAIT_MS = 5_000;
 async function knownPluginIds(client, installed, extraIds) {
   const ids = new Set([...Object.keys(installed?.agents ?? {}), ...extraIds]);
   if (!client) return ids;
-  for (const [table, col] of [['plugin_sql_grants', 'plugin_id'], ['agent_plugins', 'plugin_id'], ['agent_archetypes', 'source'], ['plugin_mcp_grants', 'plugin_id']]) {
+  for (const [table, col] of [['plugin_sql_grants', 'plugin_id'], ['agent_plugins', 'plugin_id'], ['agent_blueprints', 'source'], ['plugin_mcp_grants', 'plugin_id']]) {
     const present = (await client.query('SELECT to_regclass($1) IS NOT NULL AS p', [`public.${table}`])).rows[0].p;
     if (!present) continue;
     for (const r of (await client.query(`SELECT DISTINCT "${col}" AS v FROM public."${table}" WHERE "${col}" IS NOT NULL`)).rows) ids.add(r.v);
@@ -105,7 +105,7 @@ async function planDatabase(client, kernel, ctx, opts, reporter, { allIds, packa
     },
   });
   const pluginRows = await planPluginRows(client, idMap);
-  const schemaOfNewId = (newId) => newArchetypeDatabaseNames(kernel, newId).schema;
+  const schemaOfNewId = (newId) => newBlueprintDatabaseNames(kernel, newId).schema;
   const plan = { rows, registry, trees, cimd, schemas: sr.schemas, roles: sr.roles, objects, functions, ledgers, pluginRows, prefixPairs: ctx.prefixPairs, schemaOfNewId };
   const problems = [...sr.problems, ...objects.problems, ...pluginRows.flatMap((t) => t.collisions ?? [])];
   return { plan, problems };

@@ -13,7 +13,7 @@ import {
  * `plugins/agentTemplateManifest.ts` reads, so an export pastes into the
  * manifest of a capability plugin or an `agent-template` package.
  *
- * What goes in: the agent's archetype, its name, its authored identity
+ * What goes in: the agent's blueprint, its name, its authored identity
  * (descriptions, instructions, language, verbosity, personality, quality) and the
  * ids of the capability plugins it is granted, and its `upload_ingest` when it
  * is `off` (ADR-0433: the setting is part of an exported template; `on` is the
@@ -28,7 +28,7 @@ export interface AgentTemplateExportInput {
   readonly slug: string;
   /** The agent's own name (`agents.name`); the authored display name wins. */
   readonly name: string;
-  readonly archetype: string;
+  readonly blueprint: string;
   readonly identity: AgentIdentityRecord | undefined;
   /** Ids of the capability plugins the agent is granted (enabled rows). */
   readonly capabilities: readonly string[];
@@ -82,7 +82,7 @@ export function agentTemplateFromAgent(input: AgentTemplateExportInput): AgentTe
   };
   const entry = {
     id: templateIdFromSlug(input.slug),
-    archetype: input.archetype,
+    blueprint: input.blueprint,
     name: present(i?.displayName) ?? input.name,
     ...Object.fromEntries(Object.entries(optional).filter(([, v]) => v !== undefined)),
     capabilities: [...input.capabilities],

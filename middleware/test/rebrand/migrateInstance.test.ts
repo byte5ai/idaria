@@ -15,7 +15,7 @@ import Database from 'better-sqlite3';
 
 import { createFakeDockerCli } from './_fakeDockerCli.js';
 import { FileSecretVault } from '../../src/secrets/fileVault.js';
-import { archetypeDatabaseNames } from '../../src/platform/archetypeDatabase.js';
+import { blueprintDatabaseNames } from '../../src/platform/blueprintDatabase.js';
 
 import {
   applyDocker,
@@ -30,8 +30,8 @@ import {
   mapMemoryPath,
   mapObjectName,
   NEVER_WRITTEN_TABLES,
-  newArchetypeDatabaseNames,
-  oldArchetypeDatabaseNames,
+  newBlueprintDatabaseNames,
+  oldBlueprintDatabaseNames,
   parseMapPairs,
   planDocker,
   planJsonFiles,
@@ -167,32 +167,32 @@ describe('rebrand id mapping', () => {
 
 describe('rebrand database names (old rule vs the kernel rule)', () => {
   it('derives the pre-rename names exactly as the old kernel did (golden values from commit f35435669)', () => {
-    assert.deepEqual(oldArchetypeDatabaseNames(kernel, '@omadia/agent-facilitator'), {
+    assert.deepEqual(oldBlueprintDatabaseNames(kernel, '@omadia/agent-facilitator'), {
       schema: 'plg_omadia_agent_facilitator',
       runtimeRole: 'omadia_plg_omadia_agent_facilitator_rt',
       migrationRole: 'omadia_plg_omadia_agent_facilitator_mig',
       tablePrefix: 'plg_omadia_agent_facilitator_',
     });
     // Over 63 chars: cut + HMAC digest under the OLD key 'omadia-identifier'.
-    assert.deepEqual(oldArchetypeDatabaseNames(kernel, LONG_OLD), {
+    assert.deepEqual(oldBlueprintDatabaseNames(kernel, LONG_OLD), {
       schema: 'plg_omadia_agent_with_a_really_quite_extraordinarily_l_366fe6e4',
       runtimeRole: 'omadia_plg_omadia_agent_with_a_really_quite_extraor_71ba8db4_rt',
       migrationRole: 'omadia_plg_omadia_agent_with_a_really_quite_extrao_71ba8db4_mig',
       tablePrefix: 'plg_omadia_agent_with_a_really_quite_extraordinarily_long_plugin_name_x_',
     });
     // An id outside the old scope keeps its schema but its roles change stem.
-    const geo = oldArchetypeDatabaseNames(kernel, 'de.byte5.agent.geo-analyst');
+    const geo = oldBlueprintDatabaseNames(kernel, 'de.byte5.agent.geo-analyst');
     assert.equal(geo.schema, 'plg_de_byte5_agent_geo_analyst');
     assert.equal(geo.runtimeRole, 'omadia_plg_de_byte5_agent_geo_analyst_rt');
   });
 
   it('takes the new names from the kernel, incl. the new digest', () => {
-    const fresh = newArchetypeDatabaseNames(kernel, LONG_NEW);
-    assert.deepEqual(fresh, archetypeDatabaseNames(LONG_NEW));
+    const fresh = newBlueprintDatabaseNames(kernel, LONG_NEW);
+    assert.deepEqual(fresh, blueprintDatabaseNames(LONG_NEW));
     assert.equal(fresh.schema, 'plg_idaria_agent_with_a_really_quite_extraordinarily_l_f11d48a2');
     assert.equal(fresh.runtimeRole, 'idaria_plg_idaria_agent_with_a_really_quite_extraor_e9eee256_rt');
-    assert.notEqual(fresh.schema.slice(-8), oldArchetypeDatabaseNames(kernel, LONG_OLD).schema.slice(-8), 'the digest differs, so a prefix swap would be wrong');
-    assert.equal(newArchetypeDatabaseNames(kernel, '@idaria/agent-geo-analyst').runtimeRole, 'idaria_plg_idaria_agent_geo_analyst_rt');
+    assert.notEqual(fresh.schema.slice(-8), oldBlueprintDatabaseNames(kernel, LONG_OLD).schema.slice(-8), 'the digest differs, so a prefix swap would be wrong');
+    assert.equal(newBlueprintDatabaseNames(kernel, '@idaria/agent-geo-analyst').runtimeRole, 'idaria_plg_idaria_agent_geo_analyst_rt');
   });
 
   it('keeps the short rule identical to a prefix swap and fits 63 chars', () => {

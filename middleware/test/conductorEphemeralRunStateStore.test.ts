@@ -62,11 +62,11 @@ describe('ConductorEphemeralRunStateStore.listOwnActiveRuns', () => {
     const { pool } = fakePool(() => ({
       rows: [
         {
-          run_id: RUN_ID, workflow_id: 'wf-1', workflow_slug: 'eph-facilitation-1', expires_at: expires,
-          context: { goal: 'g' }, pattern_id: 'facilitation', state: { v: 1 },
+          run_id: RUN_ID, workflow_id: 'wf-1', workflow_slug: 'eph-moderation-1', expires_at: expires,
+          context: { goal: 'g' }, pattern_id: 'moderation', state: { v: 1 },
         },
         {
-          run_id: 'run-2', workflow_id: 'wf-2', workflow_slug: 'eph-facilitation-2', expires_at: '2026-10-17T11:00:00.000Z',
+          run_id: 'run-2', workflow_id: 'wf-2', workflow_slug: 'eph-moderation-2', expires_at: '2026-10-17T11:00:00.000Z',
           context: null, pattern_id: '', state: [1, 2],
         },
       ],
@@ -75,11 +75,11 @@ describe('ConductorEphemeralRunStateStore.listOwnActiveRuns', () => {
 
     assert.deepEqual(rows, [
       {
-        runId: RUN_ID, workflowId: 'wf-1', workflowSlug: 'eph-facilitation-1', expiresAt: expires,
-        context: { goal: 'g' }, patternId: 'facilitation', state: { v: 1 },
+        runId: RUN_ID, workflowId: 'wf-1', workflowSlug: 'eph-moderation-1', expiresAt: expires,
+        context: { goal: 'g' }, patternId: 'moderation', state: { v: 1 },
       },
       {
-        runId: 'run-2', workflowId: 'wf-2', workflowSlug: 'eph-facilitation-2',
+        runId: 'run-2', workflowId: 'wf-2', workflowSlug: 'eph-moderation-2',
         expiresAt: new Date('2026-10-17T11:00:00.000Z'), context: {}, patternId: null, state: null,
       },
     ]);

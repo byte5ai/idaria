@@ -7,9 +7,9 @@
 // the process throws, so an earlier one fails the boot.
 
 export { installCliProfile, type CliProfileSetter } from '@idaria/orchestrator/dist/cliProfile.js';
-export { installArchetypeRegistry } from '@idaria/orchestrator/dist/registry/archetype.js';
+export { installBlueprintRegistry } from '@idaria/orchestrator/dist/registry/blueprint.js';
 export { installRouterLookups } from '@idaria/orchestrator/dist/routing/managementRouter.js';
-export { installEngineTurns } from '@idaria/orchestrator/dist/facilitatorAgent.js';
+export { installEngineTurns } from '@idaria/orchestrator/dist/moderatorAgent.js';
 export { installConsultationRuns } from '@idaria/orchestrator/dist/consultation/consultationScope.js';
 
 // #2716 / ADR 0442 rule 14 — the setters only this module's importer

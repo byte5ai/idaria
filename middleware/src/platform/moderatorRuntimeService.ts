@@ -1,11 +1,11 @@
-// What the orchestrator asks the kernel about a facilitator at turn time
-// (#2043), published as `facilitatorConversations`:
+// What the orchestrator asks the kernel about a moderator at turn time
+// (#2043), published as `moderatorConversations`:
 //
 //   isEngineDriven  the engine holds the agent's message subscription for the
 //                   conversation, so it drives every turn there and a
 //                   channel-started turn is suppressed;
-//   isEngineUsable  a facilitation can actually be run for this agent. If
-//                   not, a facilitator says that facilitation is not set up
+//   isEngineUsable  a moderation can actually be run for this agent. If
+//                   not, a moderator says that moderation is not set up
 //                   and does nothing else (spec 2043 §0) instead of reaching
 //                   a model that has no tool to act with.
 //
@@ -14,7 +14,7 @@
 // active, it reports itself available (its own state object: Postgres and
 // grant in place), and it is granted to this agent.
 
-import type { FacilitatorRuntimeLookup, OrchestratorRegistry } from '@idaria/orchestrator';
+import type { ModeratorRuntimeLookup, OrchestratorRegistry } from '@idaria/orchestrator';
 
 import type { ConversationMessageHub } from '../channels/conversationMessages/hub.js';
 import type { OwnIdentityPostLog } from '../channels/ownIdentityPostLog.js';
@@ -22,12 +22,12 @@ import type { AddressedMessageRouter } from '../channels/addressedMessageRouter.
 import type { LinkRequestRouter } from '../channels/linkRequestRouter.js';
 import type { PrivateMessageRouter } from '../channels/privateMessageRouter.js';
 import {
-  resolveFacilitationEngine,
-  type FacilitationEngineSources,
-} from './facilitatorGuard.js';
+  resolveModerationEngine,
+  type ModerationEngineSources,
+} from './moderatorGuard.js';
 
 /** Service name; the orchestrator plugin declares it under `optional_requires`. */
-export const FACILITATOR_CONVERSATIONS_SERVICE = 'facilitatorConversations';
+export const MODERATOR_CONVERSATIONS_SERVICE = 'moderatorConversations';
 
 export type EngineUnusableReason =
   | 'none'
@@ -53,9 +53,9 @@ interface ReportedEngineState {
   unavailableReason?: unknown;
 }
 
-/** The instance-wide answer: is there an engine that can run facilitations? */
-export function engineUsability(sources: FacilitationEngineSources, reported: unknown): EngineUsability {
-  const engine = resolveFacilitationEngine(sources);
+/** The instance-wide answer: is there an engine that can run moderations? */
+export function engineUsability(sources: ModerationEngineSources, reported: unknown): EngineUsability {
+  const engine = resolveModerationEngine(sources);
   if (engine.state === 'none') return { usable: false, reason: 'none' };
   if (engine.state === 'ambiguous') return { usable: false, reason: 'ambiguous' };
   const { pluginId } = engine;
@@ -79,10 +79,10 @@ export function engineUsability(sources: FacilitationEngineSources, reported: un
   return { usable: true, pluginId, ...(version !== undefined ? { version } : {}) };
 }
 
-export function createFacilitatorRuntimeLookup(deps: {
+export function createModeratorRuntimeLookup(deps: {
   getRegistry: () => OrchestratorRegistry | undefined;
   getMessages: () => Pick<ConversationMessageHub, 'readsEverything'> | undefined;
-  engineSources: () => FacilitationEngineSources;
+  engineSources: () => ModerationEngineSources;
   /** The state object the engine plugin publishes, or `undefined`. */
   reportedEngineState: () => unknown;
   /** Counts own-identity posts per agent and conversation. */
@@ -93,7 +93,7 @@ export function createFacilitatorRuntimeLookup(deps: {
   getAddressedMessages?: () => Pick<AddressedMessageRouter, 'route'> | undefined;
   /** #2089 — a link request in a conversation no process of the agent reads. */
   getLinkRequests?: () => Pick<LinkRequestRouter, 'route'> | undefined;
-}): FacilitatorRuntimeLookup {
+}): ModeratorRuntimeLookup {
   return {
     privateTurn: async (agentSlug, message) => {
       const agent = deps.getRegistry()?.get(agentSlug)?.agent;
@@ -117,7 +117,7 @@ export function createFacilitatorRuntimeLookup(deps: {
     isEngineDriven: (agentSlug, channelType, conversationId) =>
       // #2089 — a subscription of either major that reads every message. A
       // process that only gets ADDRESSED messages (its follow-up) does not
-      // drive the conversation: the facilitator's ordinary turn still runs.
+      // drive the conversation: the moderator's ordinary turn still runs.
       deps.getMessages()?.readsEverything({ agentSlug, channelType, conversationId }) === true,
     isEngineUsable: (agentSlug) => {
       const usability = engineUsability(deps.engineSources(), deps.reportedEngineState());

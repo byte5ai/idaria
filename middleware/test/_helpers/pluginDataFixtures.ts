@@ -22,7 +22,7 @@ export function inventory(overrides: Partial<PluginDataInventory> = {}): PluginD
     named_outside_prefix: [],
     unattributed: [{ ...table('plg_x_stray', 5), also_prefix_of: [], evidence: null }],
     contested: [],
-    archetype: {
+    blueprint: {
       schema: 'plg_x',
       schema_exists: false,
       relations: [],

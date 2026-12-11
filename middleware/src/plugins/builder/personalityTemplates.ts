@@ -1,5 +1,5 @@
 /**
- * Ready-made personality archetypes for quick agent calibration.
+ * Ready-made personality blueprints for quick agent calibration.
  *
  * Ported from `byte5ai/kemia@main:src/lib/templates.ts`. kemia's full
  * template carries `role.{jobTitle,tasks,boundaries,behaviorRules}`

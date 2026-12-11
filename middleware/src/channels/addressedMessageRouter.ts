@@ -1,6 +1,6 @@
-// #2089 — who answers a message that addresses a facilitator in a group
+// #2089 — who answers a message that addresses a moderator in a group
 // conversation where one of its processes listens in `addressed` mode (a
-// facilitation in follow-up).
+// moderation in follow-up).
 //
 // Such a mention arrives twice: as a turn the channel starts for the agent,
 // and as an event for the process's subscription. Left alone, both answer.

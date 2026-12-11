@@ -1,29 +1,29 @@
 /**
- * #2088 — agent archetypes (migration 0070, spec 2042 §5.1 and §5.10).
+ * #2088 — agent blueprints (migration 0070, spec 2042 §5.1 and §5.10).
  *
- * The archetype is the job profile of an agent: fixed when the agent is
- * created, never switched. `standard` is built in. Every further archetype
+ * The blueprint is the job profile of an agent: fixed when the agent is
+ * created, never switched. `standard` is built in. Every further blueprint
  * has a DESCRIPTOR the kernel enforces: what agents of it deliberately omit.
- * No call site asks "is this a facilitator?" to decide whether something is
- * allowed; it asks {@link archetypeOmits}, and the descriptor answers.
+ * No call site asks "is this a moderator?" to decide whether something is
+ * allowed; it asks {@link blueprintOmits}, and the descriptor answers.
  *
- * Until archetype plugins ship their own descriptor (manifest kind
- * `archetype`), the `facilitator` descriptor is seeded here with exactly the
+ * Until blueprint plugins ship their own descriptor (manifest kind
+ * `blueprint`), the `moderator` descriptor is seeded here with exactly the
  * omissions of spec 2043 §2.3.
  *
- * DENY BY DEFAULT. An archetype without a registered descriptor (its plugin
+ * DENY BY DEFAULT. A blueprint without a registered descriptor (its plugin
  * is gone, or this process does not know it) omits EVERYTHING. The previous
  * rule read an unknown value as `standard`, which would run such an agent
  * with every omission switched off.
  */
 
-export type ArchetypeId = string;
+export type BlueprintId = string;
 
-export const STANDARD_ARCHETYPE = 'standard';
-export const FACILITATOR_ARCHETYPE = 'facilitator';
+export const STANDARD_BLUEPRINT = 'standard';
+export const MODERATOR_BLUEPRINT = 'moderator';
 
-/** What an archetype can deliberately leave out of the agent model. */
-export const ARCHETYPE_OMISSIONS = [
+/** What a blueprint can deliberately leave out of the agent model. */
+export const BLUEPRINT_OMISSIONS = [
   'plugin_grant',
   'tool_grant',
   'memory',
@@ -36,11 +36,11 @@ export const ARCHETYPE_OMISSIONS = [
   'helper',
   'assistance',
 ] as const;
-export type ArchetypeOmission = (typeof ARCHETYPE_OMISSIONS)[number];
+export type BlueprintOmission = (typeof BLUEPRINT_OMISSIONS)[number];
 
 /**
- * What an archetype ADDS to the agent model: kernel services its plugin may
- * use for agents of the archetype, and for nobody else. The kernel gives a
+ * What a blueprint ADDS to the agent model: kernel services its plugin may
+ * use for agents of the blueprint, and for nobody else. The kernel gives a
  * service only when the descriptor lists it.
  *  - `conversation_messages`: every human message of a conversation the
  *    agent moderates, with platform-stated authorship;
@@ -49,325 +49,325 @@ export type ArchetypeOmission = (typeof ARCHETYPE_OMISSIONS)[number];
  *    channel identity;
  *  - `session_capabilities`: what a live session's channel can do.
  */
-export const ARCHETYPE_ADDITIONS = [
+export const BLUEPRINT_ADDITIONS = [
   'conversation_messages',
   'agent_turn',
   'own_identity_send',
   'session_capabilities',
 ] as const;
-export type ArchetypeAddition = (typeof ARCHETYPE_ADDITIONS)[number];
+export type BlueprintAddition = (typeof BLUEPRINT_ADDITIONS)[number];
 
 /**
- * What an agent of the archetype must have before it can work.
+ * What an agent of the blueprint must have before it can work.
  *  - `own_channel_identity`: its own identity on the channel it works in; it
  *    never speaks through another agent's.
  */
-export const ARCHETYPE_REQUIREMENTS = ['own_channel_identity'] as const;
-export type ArchetypeRequirement = (typeof ARCHETYPE_REQUIREMENTS)[number];
+export const BLUEPRINT_REQUIREMENTS = ['own_channel_identity'] as const;
+export type BlueprintRequirement = (typeof BLUEPRINT_REQUIREMENTS)[number];
 
 /** A text in the operator's languages; a plain string is shown as written. */
-export type ArchetypeText = string | Readonly<Partial<Record<'en' | 'de', string>>>;
+export type BlueprintText = string | Readonly<Partial<Record<'en' | 'de', string>>>;
 
 /** One choice of an `enum` agent setting. */
-export interface ArchetypeAgentSettingOption {
+export interface BlueprintAgentSettingOption {
   readonly value: string;
-  readonly label: ArchetypeText;
+  readonly label: BlueprintText;
 }
 
-interface ArchetypeAgentSettingBase {
+interface BlueprintAgentSettingBase {
   /** Lowercase letters, digits, underscores; unique within the descriptor. */
   readonly key: string;
-  readonly label: ArchetypeText;
-  readonly help?: ArchetypeText;
+  readonly label: BlueprintText;
+  readonly help?: BlueprintText;
 }
 
 /**
- * #2066 — a setting the operator can give each agent of the archetype (spec
- * 2043 §7: a facilitator's default methods and reminder policy). The archetype
+ * #2066 — a setting the operator can give each agent of the blueprint (spec
+ * 2043 §7: a moderator's default methods and reminder policy). The blueprint
  * plugin declares the fields; the kernel validates, stores and shows them and
  * hands the values to the plugin with the agent's profile. A field left unset
  * means the plugin's own instance setting applies.
  */
-export type ArchetypeAgentSetting =
-  | (ArchetypeAgentSettingBase & {
+export type BlueprintAgentSetting =
+  | (BlueprintAgentSettingBase & {
       readonly type: 'enum';
-      readonly options: readonly ArchetypeAgentSettingOption[];
+      readonly options: readonly BlueprintAgentSettingOption[];
     })
-  | (ArchetypeAgentSettingBase & {
+  | (BlueprintAgentSettingBase & {
       readonly type: 'number_list';
       /** At most this many entries; each a positive number. */
       readonly maxItems: number;
     });
 
-export const ARCHETYPE_AGENT_SETTING_TYPES = ['enum', 'number_list'] as const;
-export type ArchetypeAgentSettingType = (typeof ARCHETYPE_AGENT_SETTING_TYPES)[number];
+export const BLUEPRINT_AGENT_SETTING_TYPES = ['enum', 'number_list'] as const;
+export type BlueprintAgentSettingType = (typeof BLUEPRINT_AGENT_SETTING_TYPES)[number];
 
 /** A stored value of an agent setting. */
-export type ArchetypeAgentSettingValue = string | readonly number[];
+export type BlueprintAgentSettingValue = string | readonly number[];
 
-export interface ArchetypeDescriptor {
-  readonly id: ArchetypeId;
+export interface BlueprintDescriptor {
+  readonly id: BlueprintId;
   /** Who registered it: `'kernel'` (built in or kernel-seeded) or a plugin id. */
   readonly source: string;
-  /** What agents of this archetype never get. */
-  readonly omits: readonly ArchetypeOmission[];
-  /** What the archetype adds; absent = nothing. */
-  readonly adds?: readonly ArchetypeAddition[];
+  /** What agents of this blueprint never get. */
+  readonly omits: readonly BlueprintOmission[];
+  /** What the blueprint adds; absent = nothing. */
+  readonly adds?: readonly BlueprintAddition[];
   /** What an agent of it needs before it can work; absent = nothing. */
-  readonly requires?: readonly ArchetypeRequirement[];
-  /** How a refusal names such an agent ("a facilitator"). */
+  readonly requires?: readonly BlueprintRequirement[];
+  /** How a refusal names such an agent ("a moderator"). */
   readonly noun: string;
-  /** Name of the archetype for the operator ("Facilitator"), plural form
-   *  for the directory section ("Facilitators"), and one paragraph on what
+  /** Name of the blueprint for the operator ("Moderator"), plural form
+   *  for the directory section ("Moderators"), and one paragraph on what
    *  agents of it do. Absent = the kernel's own texts, or the id. */
-  readonly label?: ArchetypeText;
-  readonly labelPlural?: ArchetypeText;
-  readonly description?: ArchetypeText;
+  readonly label?: BlueprintText;
+  readonly labelPlural?: BlueprintText;
+  readonly description?: BlueprintText;
   /** Why, per omission; said to the operator in the refusal. */
-  readonly omissionReasons?: Readonly<Partial<Record<ArchetypeOmission, string>>>;
+  readonly omissionReasons?: Readonly<Partial<Record<BlueprintOmission, string>>>;
   /**
    * The role contract: a fixed block that closes the identity of every agent
-   * of the archetype, after the operator's own sections, and that no identity
-   * setting removes (for the facilitator the neutrality contract). Absent =
-   * the kernel's own block for that archetype, if it has one.
+   * of the blueprint, after the operator's own sections, and that no identity
+   * setting removes (for the moderator the neutrality contract). Absent =
+   * the kernel's own block for that blueprint, if it has one.
    */
   readonly roleContract?: string;
   /** Per-agent settings the operator can set; absent = none. */
-  readonly agentSettings?: readonly ArchetypeAgentSetting[];
+  readonly agentSettings?: readonly BlueprintAgentSetting[];
 }
 
-const STANDARD_DESCRIPTOR: ArchetypeDescriptor = Object.freeze({
-  id: STANDARD_ARCHETYPE,
+const STANDARD_DESCRIPTOR: BlueprintDescriptor = Object.freeze({
+  id: STANDARD_BLUEPRINT,
   source: 'kernel',
   omits: Object.freeze([]),
   noun: 'a standard agent',
 });
 
 /** Spec 2043 §2.3, row by row. */
-const FACILITATOR_DESCRIPTOR: ArchetypeDescriptor = Object.freeze({
-  id: FACILITATOR_ARCHETYPE,
+const MODERATOR_DESCRIPTOR: BlueprintDescriptor = Object.freeze({
+  id: MODERATOR_BLUEPRINT,
   source: 'kernel',
   // Spec 2043 §2.3: working modes that add moderation methods are allowed;
   // the working-mode route and the build refuse a mode that replaces who
   // speaks (`findWorkingModeIdentityReplacement`, #2060).
-  omits: Object.freeze(ARCHETYPE_OMISSIONS.filter((o) => o !== 'working_mode')),
-  adds: Object.freeze([...ARCHETYPE_ADDITIONS]),
-  requires: Object.freeze([...ARCHETYPE_REQUIREMENTS]),
-  noun: 'a facilitator',
+  omits: Object.freeze(BLUEPRINT_OMISSIONS.filter((o) => o !== 'working_mode')),
+  adds: Object.freeze([...BLUEPRINT_ADDITIONS]),
+  requires: Object.freeze([...BLUEPRINT_REQUIREMENTS]),
+  noun: 'a moderator',
   omissionReasons: Object.freeze({
     plugin_grant:
-      'a facilitator only gets the tools of the facilitation engine; business plugins would make it partial',
+      'a moderator only gets the tools of the moderation engine; business plugins would make it partial',
     tool_grant:
-      'a facilitator only gets the tools of the facilitation engine; other tool grants would make it partial',
+      'a moderator only gets the tools of the moderation engine; other tool grants would make it partial',
     memory:
-      'a facilitator has no general memory; its only memory is the record of each facilitation',
+      'a moderator has no general memory; its only memory is the record of each moderation',
     default_agent:
-      'a facilitator cannot be the default agent; it never answers for or as someone',
+      'a moderator cannot be the default agent; it never answers for or as someone',
     channel_binding:
-      'a facilitator speaks only as its own channel identity; a channel binding would let it answer through another bot',
-    fast_path: 'a facilitator does not use the fast lane',
-    agent_to_agent: 'a facilitator neither talks to other agents nor is addressed by them',
-    consultation: 'a facilitator neither consults other agents nor is consulted by them',
-    helper: 'a facilitator has no helpers and is not attached to other agents',
-    assistance: 'a facilitator is not an assistant; it only moderates',
+      'a moderator speaks only as its own channel identity; a channel binding would let it answer through another bot',
+    fast_path: 'a moderator does not use the fast lane',
+    agent_to_agent: 'a moderator neither talks to other agents nor is addressed by them',
+    consultation: 'a moderator neither consults other agents nor is consulted by them',
+    helper: 'a moderator has no helpers and is not attached to other agents',
+    assistance: 'a moderator is not an assistant; it only moderates',
   }),
 });
 
 /** What the kernel ships itself, restored when a plugin's descriptor goes. */
-const SEEDED: ReadonlyMap<ArchetypeId, ArchetypeDescriptor> = new Map([
+const SEEDED: ReadonlyMap<BlueprintId, BlueprintDescriptor> = new Map([
   [STANDARD_DESCRIPTOR.id, STANDARD_DESCRIPTOR],
-  [FACILITATOR_DESCRIPTOR.id, FACILITATOR_DESCRIPTOR],
+  [MODERATOR_DESCRIPTOR.id, MODERATOR_DESCRIPTOR],
 ]);
 
 // #2696 / ADR 0442 — one registry per package instance, module-private: no key
 // in the global symbol registry reaches it. The kernel loads this package once;
 // a second copy (a plugin that bundles it, a test that imports `src` beside
 // `dist`) gets a registry of its own that no kernel reader sees.
-type Registry = Map<ArchetypeId, ArchetypeDescriptor>;
-const archetypes: Registry = new Map(SEEDED);
+type Registry = Map<BlueprintId, BlueprintDescriptor>;
+const blueprints: Registry = new Map(SEEDED);
 
-const ARCHETYPE_ID_RE = /^[a-z][a-z0-9-]{0,62}$/;
+const BLUEPRINT_ID_RE = /^[a-z][a-z0-9-]{0,62}$/;
 
-export function isArchetypeId(raw: unknown): raw is ArchetypeId {
-  return typeof raw === 'string' && ARCHETYPE_ID_RE.test(raw);
+export function isBlueprintId(raw: unknown): raw is BlueprintId {
+  return typeof raw === 'string' && BLUEPRINT_ID_RE.test(raw);
 }
 
 /**
- * Register (or replace) the descriptor of an archetype. `standard` is the
+ * Register (or replace) the descriptor of a blueprint. `standard` is the
  * kernel's own and cannot be redefined. Returns a disposer that removes the
- * descriptor again, after which agents of that archetype omit everything.
+ * descriptor again, after which agents of that blueprint omit everything.
  */
-export type ArchetypeRegistrar = (descriptor: ArchetypeDescriptor) => () => void;
+export type BlueprintRegistrar = (descriptor: BlueprintDescriptor) => () => void;
 
 let registrarInstalled = false;
 
 /**
- * #2696 / ADR 0442 — the one writer of the archetype registry. The kernel takes
+ * #2696 / ADR 0442 — the one writer of the blueprint registry. The kernel takes
  * it when its module loads, before any plugin is loaded, and hands it to the
- * archetype sync only; every later call throws. Not in the package index.
+ * blueprint sync only; every later call throws. Not in the package index.
  */
-export function installArchetypeRegistry(): ArchetypeRegistrar {
-  if (registrarInstalled) throw new Error('the archetype registry writer is already installed');
+export function installBlueprintRegistry(): BlueprintRegistrar {
+  if (registrarInstalled) throw new Error('the blueprint registry writer is already installed');
   registrarInstalled = true;
-  return registerArchetype;
+  return registerBlueprint;
 }
 
-function registerArchetype(descriptor: ArchetypeDescriptor): () => void {
-  if (!isArchetypeId(descriptor.id)) {
-    throw new Error(`archetype id '${String(descriptor.id)}' is not valid (lowercase, digits, hyphens)`);
+function registerBlueprint(descriptor: BlueprintDescriptor): () => void {
+  if (!isBlueprintId(descriptor.id)) {
+    throw new Error(`blueprint id '${String(descriptor.id)}' is not valid (lowercase, digits, hyphens)`);
   }
-  if (descriptor.id === STANDARD_ARCHETYPE) {
-    throw new Error("the archetype 'standard' is built in and cannot be redefined");
+  if (descriptor.id === STANDARD_BLUEPRINT) {
+    throw new Error("the blueprint 'standard' is built in and cannot be redefined");
   }
-  const unknown = descriptor.omits.filter((o) => !ARCHETYPE_OMISSIONS.includes(o));
+  const unknown = descriptor.omits.filter((o) => !BLUEPRINT_OMISSIONS.includes(o));
   if (unknown.length > 0) {
-    throw new Error(`archetype '${descriptor.id}' names unknown omissions: ${unknown.join(', ')}`);
+    throw new Error(`blueprint '${descriptor.id}' names unknown omissions: ${unknown.join(', ')}`);
   }
-  const unknownAdds = (descriptor.adds ?? []).filter((a) => !ARCHETYPE_ADDITIONS.includes(a));
+  const unknownAdds = (descriptor.adds ?? []).filter((a) => !BLUEPRINT_ADDITIONS.includes(a));
   if (unknownAdds.length > 0) {
-    throw new Error(`archetype '${descriptor.id}' names unknown additions: ${unknownAdds.join(', ')}`);
+    throw new Error(`blueprint '${descriptor.id}' names unknown additions: ${unknownAdds.join(', ')}`);
   }
-  const unknownRequires = (descriptor.requires ?? []).filter((r) => !ARCHETYPE_REQUIREMENTS.includes(r));
+  const unknownRequires = (descriptor.requires ?? []).filter((r) => !BLUEPRINT_REQUIREMENTS.includes(r));
   if (unknownRequires.length > 0) {
-    throw new Error(`archetype '${descriptor.id}' names unknown requirements: ${unknownRequires.join(', ')}`);
+    throw new Error(`blueprint '${descriptor.id}' names unknown requirements: ${unknownRequires.join(', ')}`);
   }
-  const frozen: ArchetypeDescriptor = Object.freeze({
+  const frozen: BlueprintDescriptor = Object.freeze({
     ...descriptor,
     omits: Object.freeze([...descriptor.omits]),
     adds: Object.freeze([...(descriptor.adds ?? [])]),
     requires: Object.freeze([...(descriptor.requires ?? [])]),
   });
-  const previous = archetypes.get(frozen.id);
-  archetypes.set(frozen.id, frozen);
+  const previous = blueprints.get(frozen.id);
+  blueprints.set(frozen.id, frozen);
   return () => {
-    if (archetypes.get(frozen.id) !== frozen) return;
-    // What was there before comes back: for `facilitator` the kernel's seed,
+    if (blueprints.get(frozen.id) !== frozen) return;
+    // What was there before comes back: for `moderator` the kernel's seed,
     // which stays the fallback while an engine plugin without a descriptor of
     // its own is still supported. Anything else is gone, and its agents omit
     // everything.
     const seed = SEEDED.get(frozen.id);
-    if (seed) archetypes.set(frozen.id, seed);
-    else if (previous && previous.source === 'kernel') archetypes.set(frozen.id, previous);
-    else archetypes.delete(frozen.id);
+    if (seed) blueprints.set(frozen.id, seed);
+    else if (previous && previous.source === 'kernel') blueprints.set(frozen.id, previous);
+    else blueprints.delete(frozen.id);
   };
 }
 
-/** Does the archetype of this agent add `addition`? Unknown archetype = no. */
-export function archetypeAdds(agent: ArchetypeBearer | undefined | null, addition: ArchetypeAddition): boolean {
+/** Does the blueprint of this agent add `addition`? Unknown blueprint = no. */
+export function blueprintAdds(agent: BlueprintBearer | undefined | null, addition: BlueprintAddition): boolean {
   if (!agent) return false;
-  return getArchetype(archetypeOf(agent))?.adds?.includes(addition) === true;
+  return getBlueprint(blueprintOf(agent))?.adds?.includes(addition) === true;
 }
 
-export function archetypeRequires(
-  agent: ArchetypeBearer | undefined | null,
-  requirement: ArchetypeRequirement,
+export function blueprintRequires(
+  agent: BlueprintBearer | undefined | null,
+  requirement: BlueprintRequirement,
 ): boolean {
   if (!agent) return false;
-  return getArchetype(archetypeOf(agent))?.requires?.includes(requirement) === true;
+  return getBlueprint(blueprintOf(agent))?.requires?.includes(requirement) === true;
 }
 
-export function getArchetype(id: ArchetypeId): ArchetypeDescriptor | undefined {
-  return archetypes.get(id);
+export function getBlueprint(id: BlueprintId): BlueprintDescriptor | undefined {
+  return blueprints.get(id);
 }
 
-export function listArchetypes(): ArchetypeDescriptor[] {
-  return [...archetypes.values()];
+export function listBlueprints(): BlueprintDescriptor[] {
+  return [...blueprints.values()];
 }
 
-/** What an agent row says about its archetype. */
-export interface ArchetypeBearer {
-  readonly archetype?: ArchetypeId | undefined;
+/** What an agent row says about its blueprint. */
+export interface BlueprintBearer {
+  readonly blueprint?: BlueprintId | undefined;
 }
 
-/** The archetype stored for a row; a row without one is a standard agent. */
-export function parseArchetype(rawArchetype: unknown): ArchetypeId {
-  return isArchetypeId(rawArchetype) ? rawArchetype : STANDARD_ARCHETYPE;
+/** The blueprint stored for a row; a row without one is a standard agent. */
+export function parseBlueprint(rawBlueprint: unknown): BlueprintId {
+  return isBlueprintId(rawBlueprint) ? rawBlueprint : STANDARD_BLUEPRINT;
 }
 
-export function archetypeOf(agent: ArchetypeBearer | undefined | null): ArchetypeId {
-  return parseArchetype(agent?.archetype);
+export function blueprintOf(agent: BlueprintBearer | undefined | null): BlueprintId {
+  return parseBlueprint(agent?.blueprint);
 }
 
-export function isArchetype(agent: ArchetypeBearer | undefined | null, id: ArchetypeId): boolean {
-  return agent !== undefined && agent !== null && archetypeOf(agent) === id;
+export function isBlueprint(agent: BlueprintBearer | undefined | null, id: BlueprintId): boolean {
+  return agent !== undefined && agent !== null && blueprintOf(agent) === id;
 }
 
 /**
  * THE question every write path and every runtime path asks before it hands
- * an agent something an archetype can leave out. Unknown archetype = yes.
+ * an agent something a blueprint can leave out. Unknown blueprint = yes.
  */
-export function archetypeOmits(agent: ArchetypeBearer | undefined | null, omission: ArchetypeOmission): boolean {
+export function blueprintOmits(agent: BlueprintBearer | undefined | null, omission: BlueprintOmission): boolean {
   if (!agent) return false;
-  const descriptor = getArchetype(archetypeOf(agent));
+  const descriptor = getBlueprint(blueprintOf(agent));
   return descriptor ? descriptor.omits.includes(omission) : true;
 }
 
 /**
- * Thrown wherever an agent is offered something its archetype omits. A
+ * Thrown wherever an agent is offered something its blueprint omits. A
  * distinct class so routes map it to a 4xx with a stable `code`. The code
- * still reads `facilitator_omission`: clients match on it, and it is renamed
- * together with the `kind` column, not before.
+ * names the mechanism, not one blueprint: it is thrown for every blueprint
+ * other than `standard`.
  */
-export class ArchetypeOmissionError extends Error {
-  readonly code = 'facilitator_omission';
+export class BlueprintOmissionError extends Error {
+  readonly code = 'blueprint_omission';
   constructor(
-    readonly omission: ArchetypeOmission,
+    readonly omission: BlueprintOmission,
     readonly agentSlug: string,
-    readonly archetype: ArchetypeId = FACILITATOR_ARCHETYPE,
+    readonly blueprint: BlueprintId = MODERATOR_BLUEPRINT,
   ) {
-    super(ArchetypeOmissionError.describe(omission, agentSlug, archetype));
-    this.name = 'ArchetypeOmissionError';
+    super(BlueprintOmissionError.describe(omission, agentSlug, blueprint));
+    this.name = 'BlueprintOmissionError';
   }
 
-  private static describe(omission: ArchetypeOmission, agentSlug: string, archetype: ArchetypeId): string {
-    const descriptor = getArchetype(archetype);
+  private static describe(omission: BlueprintOmission, agentSlug: string, blueprint: BlueprintId): string {
+    const descriptor = getBlueprint(blueprint);
     if (!descriptor) {
-      return `agent "${agentSlug}" has the archetype '${archetype}', which is not registered on this instance: nothing is granted to it`;
+      return `agent "${agentSlug}" has the blueprint '${blueprint}', which is not registered on this instance: nothing is granted to it`;
     }
-    const reason = descriptor.omissionReasons?.[omission] ?? `the archetype '${archetype}' omits ${omission}`;
+    const reason = descriptor.omissionReasons?.[omission] ?? `the blueprint '${blueprint}' omits ${omission}`;
     return `agent "${agentSlug}" is ${descriptor.noun}: ${reason}`;
   }
 }
 
-export function assertArchetypeAllows(
-  agent: (ArchetypeBearer & { readonly slug: string }) | undefined | null,
-  omission: ArchetypeOmission,
+export function assertBlueprintAllows(
+  agent: (BlueprintBearer & { readonly slug: string }) | undefined | null,
+  omission: BlueprintOmission,
 ): void {
-  if (agent && archetypeOmits(agent, omission)) {
-    throw new ArchetypeOmissionError(omission, agent.slug, archetypeOf(agent));
+  if (agent && blueprintOmits(agent, omission)) {
+    throw new BlueprintOmissionError(omission, agent.slug, blueprintOf(agent));
   }
 }
 
 /** Largest number a `number_list` value may hold (hours, points): a bound
  *  against nonsense, not a domain rule; the plugin checks its own. */
-export const ARCHETYPE_SETTING_MAX_NUMBER = 10_000;
+export const BLUEPRINT_SETTING_MAX_NUMBER = 10_000;
 
-export interface ArchetypeAgentSettingIssue {
+export interface BlueprintAgentSettingIssue {
   readonly key: string;
   readonly message: string;
 }
 
 /**
  * #2066 — check settings an operator wants to store for an agent of the
- * archetype against the descriptor's fields. `null` (or an empty list) for a
+ * blueprint against the descriptor's fields. `null` (or an empty list) for a
  * key clears it: the plugin's instance setting applies again. A key the
  * descriptor does not declare, or a value of the wrong shape, is an issue;
  * nothing is stored then.
  */
-export function validateArchetypeAgentSettings(
-  descriptor: Pick<ArchetypeDescriptor, 'agentSettings'> | undefined,
+export function validateBlueprintAgentSettings(
+  descriptor: Pick<BlueprintDescriptor, 'agentSettings'> | undefined,
   raw: unknown,
-): { readonly settings: Readonly<Record<string, ArchetypeAgentSettingValue | null>> } | { readonly issues: readonly ArchetypeAgentSettingIssue[] } {
+): { readonly settings: Readonly<Record<string, BlueprintAgentSettingValue | null>> } | { readonly issues: readonly BlueprintAgentSettingIssue[] } {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
     return { issues: [{ key: '', message: 'settings must be an object of key to value' }] };
   }
   const fields = new Map((descriptor?.agentSettings ?? []).map((f) => [f.key, f]));
-  const issues: ArchetypeAgentSettingIssue[] = [];
-  const settings: Record<string, ArchetypeAgentSettingValue | null> = {};
+  const issues: BlueprintAgentSettingIssue[] = [];
+  const settings: Record<string, BlueprintAgentSettingValue | null> = {};
   for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
     const field = fields.get(key);
     if (!field) {
-      issues.push({ key, message: 'this archetype has no such setting' });
+      issues.push({ key, message: 'this blueprint has no such setting' });
       continue;
     }
     if (value === null || (Array.isArray(value) && value.length === 0)) {
@@ -386,12 +386,12 @@ export function validateArchetypeAgentSettings(
       !Array.isArray(value) ||
       value.length > field.maxItems ||
       !value.every(
-        (n) => typeof n === 'number' && Number.isFinite(n) && n > 0 && n <= ARCHETYPE_SETTING_MAX_NUMBER,
+        (n) => typeof n === 'number' && Number.isFinite(n) && n > 0 && n <= BLUEPRINT_SETTING_MAX_NUMBER,
       )
     ) {
       issues.push({
         key,
-        message: `must be a list of up to ${String(field.maxItems)} positive numbers of at most ${String(ARCHETYPE_SETTING_MAX_NUMBER)}`,
+        message: `must be a list of up to ${String(field.maxItems)} positive numbers of at most ${String(BLUEPRINT_SETTING_MAX_NUMBER)}`,
       });
       continue;
     }
@@ -405,14 +405,14 @@ export function validateArchetypeAgentSettings(
  * the UI shows. A value the descriptor no longer declares (the plugin dropped
  * a field, or changed its options) is left out rather than passed on.
  */
-export function effectiveArchetypeAgentSettings(
-  descriptor: Pick<ArchetypeDescriptor, 'agentSettings'> | undefined,
+export function effectiveBlueprintAgentSettings(
+  descriptor: Pick<BlueprintDescriptor, 'agentSettings'> | undefined,
   stored: unknown,
-): Readonly<Record<string, ArchetypeAgentSettingValue>> {
+): Readonly<Record<string, BlueprintAgentSettingValue>> {
   if (stored === null || typeof stored !== 'object' || Array.isArray(stored)) return {};
-  const out: Record<string, ArchetypeAgentSettingValue> = {};
+  const out: Record<string, BlueprintAgentSettingValue> = {};
   for (const [key, value] of Object.entries(stored as Record<string, unknown>)) {
-    const checked = validateArchetypeAgentSettings(descriptor, { [key]: value });
+    const checked = validateBlueprintAgentSettings(descriptor, { [key]: value });
     if ('settings' in checked) {
       const v = checked.settings[key];
       if (v !== null && v !== undefined) out[key] = v;

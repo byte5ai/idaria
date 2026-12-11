@@ -67,7 +67,7 @@ export function agentEndedText(agentName: string, reason: string): string {
   if (reason === 'agent_deleted') {
     return `paused: its agent '${agentName}' was deleted; delete the routine or create it again with another agent`;
   }
-  if (reason === 'archetype_plugin_removed') {
+  if (reason === 'blueprint_plugin_removed') {
     return `paused: the plugin behind its agent '${agentName}' was removed; resume the routine once the agent runs again`;
   }
   return `paused: its agent '${agentName}' was disabled; resume the routine once the agent is enabled again`;

@@ -69,8 +69,8 @@ const ALLOW_LIST: readonly AllowedPath[] = [
     reason: "the Claude Code CLI's own tool name on the deny list and the comment about it: a third-party concept",
   },
   {
-    pattern: /^src\/plugins\/archetypeManifest\.ts$/,
-    reason: 'the renamed archetype omission, spelled once to reject a manifest that still names it',
+    pattern: /^src\/plugins\/blueprintManifest\.ts$/,
+    reason: 'the renamed blueprint omission, spelled once to reject a manifest that still names it',
   },
   {
     pattern: /^test\/retiredManifestNames\.test\.ts$/,

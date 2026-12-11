@@ -15,7 +15,7 @@ import {
   type SecurityPosture,
 } from '@idaria/channel-sdk';
 import { KernelAgentSelectionService } from './management/agentSelection.js';
-import type { FacilitatorRuntimeLookup } from './facilitatorAgent.js';
+import type { ModeratorRuntimeLookup } from './moderatorAgent.js';
 import type { ConversationContextLookup } from './conversationContextAgent.js';
 import type {
   SecurityPostureSetup,
@@ -293,7 +293,7 @@ export function kernelHumanNames(
   return () => services.getOptional<HumanNamesProvider>(HUMAN_NAMES_SERVICE)?.() ?? null;
 }
 /** #2043 — kernel-published lookup, see `OrchestratorDeps.isEngineDrivenConversation`. */
-export const FACILITATOR_CONVERSATIONS_SERVICE = 'facilitatorConversations';
+export const MODERATOR_CONVERSATIONS_SERVICE = 'moderatorConversations';
 /** #2316 (ADR-0279) — kernel-published, see `OrchestratorDeps.conversationContext`. */
 export const CONVERSATION_CONTEXT_SERVICE = 'conversationContext';
 
@@ -1343,27 +1343,27 @@ export async function activate(
     // no conversation is engine-driven and no engine is usable.
     isEngineDrivenConversation: (agentSlug, channelType, conversationId) =>
       ctx.services
-        .getOptional<FacilitatorRuntimeLookup>(FACILITATOR_CONVERSATIONS_SERVICE)
+        .getOptional<ModeratorRuntimeLookup>(MODERATOR_CONVERSATIONS_SERVICE)
         ?.isEngineDriven(agentSlug, channelType, conversationId) ?? false,
-    isFacilitationEngineUsable: (agentSlug) =>
+    isModerationEngineUsable: (agentSlug) =>
       ctx.services
-        .getOptional<FacilitatorRuntimeLookup>(FACILITATOR_CONVERSATIONS_SERVICE)
+        .getOptional<ModeratorRuntimeLookup>(MODERATOR_CONVERSATIONS_SERVICE)
         ?.isEngineUsable(agentSlug) ?? false,
-    facilitatorOwnPostCount: (agentSlug, channelType, conversationId) =>
+    moderatorOwnPostCount: (agentSlug, channelType, conversationId) =>
       ctx.services
-        .getOptional<FacilitatorRuntimeLookup>(FACILITATOR_CONVERSATIONS_SERVICE)
+        .getOptional<ModeratorRuntimeLookup>(MODERATOR_CONVERSATIONS_SERVICE)
         ?.ownPostCount?.(agentSlug, channelType, conversationId) ?? 0,
-    // #2089 — a participant's private message to a facilitator.
-    facilitatorPrivateTurn: async (agentSlug, message) =>
+    // #2089 — a participant's private message to a moderator.
+    moderatorPrivateTurn: async (agentSlug, message) =>
       ctx.services
-        .getOptional<FacilitatorRuntimeLookup>(FACILITATOR_CONVERSATIONS_SERVICE)
+        .getOptional<ModeratorRuntimeLookup>(MODERATOR_CONVERSATIONS_SERVICE)
         ?.privateTurn?.(agentSlug, message),
     // #2089 — a mention in a conversation where a process listens for them.
     // #2089 — and a link request in a conversation no process reads yet: a
     // fixed answer may come back.
-    facilitatorAddressedTurn: async (agentSlug, message) => {
+    moderatorAddressedTurn: async (agentSlug, message) => {
       const taken = await ctx.services
-        .getOptional<FacilitatorRuntimeLookup>(FACILITATOR_CONVERSATIONS_SERVICE)
+        .getOptional<ModeratorRuntimeLookup>(MODERATOR_CONVERSATIONS_SERVICE)
         ?.addressedTurn?.(agentSlug, message);
       return typeof taken === 'object' && taken !== null ? taken : taken === true;
     },

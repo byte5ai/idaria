@@ -11,7 +11,7 @@ export const AGENT_RUNTIME_PLUGIN_ID = '@idaria/orchestrator';
  * A capability plugin delivers capabilities an operator grants to agents one
  * by one: kinds `integration`, `tool` and `skill`. Installing it grants it to
  * no agent; the install flow only OFFERS it to agents the operator picks.
- * Every other plugin (channel, model, archetype, system function, template) is
+ * Every other plugin (channel, model, blueprint, system function, template) is
  * never granted to an agent and never offered.
  *
  * Kind `agent` is retired (its plugins became capability plugins with agent

@@ -31,12 +31,12 @@
  */
 
 import {
-  FACILITATOR_ARCHETYPE,
+  MODERATOR_BLUEPRINT,
   UNKNOWN_PERSONALITY_FAMILY,
-  archetypeOf,
+  blueprintOf,
   isModelRef,
-  applyArchetypeContract,
-  type ArchetypeId,
+  applyBlueprintContract,
+  type BlueprintId,
 } from '@idaria/orchestrator';
 import type { ModelPolicy } from '@idaria/plugin-api';
 
@@ -55,7 +55,7 @@ import {
   type PersonalityModelFamily,
 } from '../plugins/personalityDelta.js';
 import { compileSycophancyGuard } from '../plugins/sycophancyGuard.js';
-import { FACILITATOR_DEFAULT_SYCOPHANCY } from './facilitatorContract.js';
+import { MODERATOR_DEFAULT_SYCOPHANCY } from './moderatorContract.js';
 
 export interface ComposeAgentIdentityPromptInput {
   /** The operator's own text about this agent. */
@@ -65,11 +65,11 @@ export interface ComposeAgentIdentityPromptInput {
   /** Which model family the personality deltas are computed against. */
   readonly family: PersonalityModelFamily;
   /**
-   * #2060 — the agent's kind. For a `facilitator` the neutrality contract is
+   * #2060 — the agent's kind. For a `moderator` the neutrality contract is
    * appended as the LAST section, whatever the operator authored, and the
    * sycophancy guard is never off. Absent = `standard`.
    */
-  readonly archetype?: ArchetypeId;
+  readonly blueprint?: BlueprintId;
 }
 
 export interface ComposedAgentIdentityPrompt {
@@ -101,11 +101,11 @@ export function composeAgentIdentityPrompt(
   );
   if (boundaries.text.length > 0) sections.push(boundaries.text);
 
-  const isFacilitator = input.archetype === FACILITATOR_ARCHETYPE;
+  const isModerator = input.blueprint === MODERATOR_BLUEPRINT;
   const configuredSycophancy = input.quality?.sycophancy;
   const sycophancy = compileSycophancyGuard(
-    isFacilitator && (configuredSycophancy === undefined || configuredSycophancy === 'off')
-      ? FACILITATOR_DEFAULT_SYCOPHANCY
+    isModerator && (configuredSycophancy === undefined || configuredSycophancy === 'off')
+      ? MODERATOR_DEFAULT_SYCOPHANCY
       : configuredSycophancy,
   );
   if (sycophancy.length > 0) sections.push(sycophancy);
@@ -114,7 +114,7 @@ export function composeAgentIdentityPrompt(
   return {
     // #2060 — LAST, and present even when nothing was authored: "empty in,
     // empty out" holds for a standard agent only.
-    text: applyArchetypeContract(input.archetype, authored),
+    text: applyBlueprintContract(input.blueprint, authored),
     droppedBoundaryPresets: boundaries.droppedIds,
   };
 }
@@ -135,7 +135,7 @@ export interface AgentPersonalityFamilySource {
   readonly modelRouting?: Record<string, unknown> | null;
   readonly modelPolicy?: ModelPolicy;
   /** #2060 — carried so the recompose path compiles the kind's contract. */
-  readonly archetype?: ArchetypeId;
+  readonly blueprint?: BlueprintId;
 }
 
 /**
@@ -189,7 +189,7 @@ export function composeForFamilies(
     instructions: string | null;
     personality: PersonalityConfig | null;
     quality: QualityConfig | null;
-    archetype?: ArchetypeId;
+    blueprint?: BlueprintId;
   },
   families: readonly PersonalityModelFamily[],
 ): { primary: ComposedAgentIdentityPrompt; family: PersonalityModelFamily; byFamily: Record<string, string> } {
@@ -311,7 +311,7 @@ export async function recomposeStaleIdentities(
           instructions: identity.instructions,
           personality: identity.personality,
           quality: identity.quality,
-          archetype: archetypeOf(agent),
+          blueprint: blueprintOf(agent),
         },
         agentPersonalityFamilies(agent, deps.registry?.runModelFor?.(agent)),
       );

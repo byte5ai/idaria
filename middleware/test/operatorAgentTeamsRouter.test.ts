@@ -1,7 +1,7 @@
 /**
  * ADR-0384 — the operator routes of an agent team: members are added and
  * removed on the lead with its own revision, a member may have several leads, a team
- * never contains its lead, facilitators stay outside, and every change is
+ * never contains its lead, moderators stay outside, and every change is
  * audited on both agents. The answers name what a consultation lead → member
  * lacks and write none of it.
  */
@@ -171,7 +171,7 @@ describe('operator teams router (ADR-0384)', () => {
       agent('accounting'),
       agent('hr'),
       agent('clerk'),
-      agent('moderator', { archetype: 'facilitator' } as Partial<AgentRow>),
+      agent('moderator', { blueprint: 'moderator' } as Partial<AgentRow>),
     ];
     teams = new FakeTeams();
     revisions = new Map();
@@ -499,14 +499,14 @@ describe('operator teams router (ADR-0384)', () => {
     assert.equal((await json(res))['error'], 'self_member');
   });
 
-  it('keeps facilitators outside, as lead and as member', async () => {
+  it('keeps moderators outside, as lead and as member', async () => {
     for (const [lead, member] of [
       ['management', 'moderator'],
       ['moderator', 'hr'],
     ] as const) {
       const res = await put(lead, member);
       assert.equal(res.status, 409, `${lead} → ${member}`);
-      assert.equal((await json(res))['error'], 'archetype_omits');
+      assert.equal((await json(res))['error'], 'blueprint_omits');
     }
     assert.equal(teams.edges.length, 0);
   });

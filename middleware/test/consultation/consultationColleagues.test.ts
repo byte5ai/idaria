@@ -36,7 +36,7 @@ function snap(overrides: Partial<ConfigSnapshot> = {}): ConfigSnapshot {
     agents: [
       agent(ANNA, 'anna'),
       agent(BEN, 'ben', { identityName: 'Ben Sales' }),
-      agent(FAC, 'fac', { archetype: 'facilitator' }),
+      agent(FAC, 'fac', { blueprint: 'moderator' }),
       agent(OFF, 'off', { status: 'disabled' }),
     ],
     agentPlugins: [],
@@ -46,7 +46,7 @@ function snap(overrides: Partial<ConfigSnapshot> = {}): ConfigSnapshot {
 }
 
 describe('consultable colleagues', () => {
-  it('names the active pairs by display name; no facilitator, no disabled agent, no reverse direction', () => {
+  it('names the active pairs by display name; no moderator, no disabled agent, no reverse direction', () => {
     const s = snap({
       consultationPairs: [
         { fromAgentId: ANNA, toAgentId: BEN },
@@ -72,7 +72,7 @@ describe('consultable colleagues', () => {
     assert.ok(rebuilt(diffSnapshots(granted, before), 'anna'), 'a revoke rebuilds too');
 
     const renamed = snap({
-      agents: [agent(ANNA, 'anna'), agent(BEN, 'ben', { identityName: 'Ben Vertrieb' }), agent(FAC, 'fac', { archetype: 'facilitator' }), agent(OFF, 'off', { status: 'disabled' })],
+      agents: [agent(ANNA, 'anna'), agent(BEN, 'ben', { identityName: 'Ben Vertrieb' }), agent(FAC, 'fac', { blueprint: 'moderator' }), agent(OFF, 'off', { status: 'disabled' })],
       consultationPairs: [{ fromAgentId: ANNA, toAgentId: BEN }],
     });
     assert.ok(rebuilt(diffSnapshots(granted, renamed), 'anna'));

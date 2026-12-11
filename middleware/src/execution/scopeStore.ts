@@ -42,7 +42,7 @@ export interface KillSwitch {
 
 export interface ReservationRow extends ConversationReservation {
   readonly id: string;
-  readonly holderKind: 'archetype_process' | 'agent_discussion';
+  readonly holderKind: 'blueprint_process' | 'agent_discussion';
   readonly agentId?: string;
   readonly pluginId?: string;
 }
@@ -137,7 +137,7 @@ export interface ReservationDbRow {
   id: string;
   channel_type: string;
   conversation_id: string;
-  holder_kind: 'archetype_process' | 'agent_discussion';
+  holder_kind: 'blueprint_process' | 'agent_discussion';
   agent_id: string | null;
   plugin_id: string | null;
   process_id: string;
@@ -231,7 +231,7 @@ export class ExecutionScopeStore {
         const reserved = await insertReservation(client, {
           channelType: input.home.channelType,
           conversationId: input.home.conversationId,
-          holderKind: 'archetype_process',
+          holderKind: 'blueprint_process',
           agentId: input.agentId,
           pluginId: input.pluginId,
           processId: input.processId,
@@ -241,7 +241,7 @@ export class ExecutionScopeStore {
           return {
             ok: false,
             code: 'conversation_busy',
-            message: 'another process (a facilitation or an agent discussion) holds this conversation',
+            message: 'another process (a moderation or an agent discussion) holds this conversation',
           };
         }
       }
@@ -249,7 +249,7 @@ export class ExecutionScopeStore {
       // A conversation target must be one this process holds or held.
       const held = await client.query<{ channel_type: string; conversation_id: string }>(
         `SELECT channel_type, conversation_id FROM conversation_reservations
-          WHERE plugin_id = $1 AND process_id = $2 AND holder_kind = 'archetype_process'`,
+          WHERE plugin_id = $1 AND process_id = $2 AND holder_kind = 'blueprint_process'`,
         [input.pluginId, input.processId],
       );
       const foreign = input.targets.find(
@@ -445,7 +445,7 @@ export class ExecutionScopeStore {
   async reserve(input: {
     channelType: string;
     conversationId: string;
-    holderKind: 'archetype_process' | 'agent_discussion';
+    holderKind: 'blueprint_process' | 'agent_discussion';
     agentId?: string;
     pluginId?: string;
     processId: string;
@@ -466,7 +466,7 @@ export class ExecutionScopeStore {
   async release(input: {
     channelType: string;
     conversationId: string;
-    holderKind: 'archetype_process' | 'agent_discussion';
+    holderKind: 'blueprint_process' | 'agent_discussion';
     pluginId?: string;
     processId?: string;
     reason: string;
@@ -531,11 +531,11 @@ export class ExecutionScopeStore {
       `SELECT
          EXISTS (SELECT 1 FROM conversation_reservations r
                   WHERE r.plugin_id = $1 AND r.process_id = $2 AND r.channel_type = $3
-                    AND r.conversation_id = $4 AND r.holder_kind = 'archetype_process'
+                    AND r.conversation_id = $4 AND r.holder_kind = 'blueprint_process'
                     AND r.released_at IS NULL) AS reserved,
          EXISTS (SELECT 1 FROM conversation_reservations r
                   WHERE r.plugin_id = $1 AND r.process_id = $2 AND r.channel_type = $3
-                    AND r.conversation_id = $4 AND r.holder_kind = 'archetype_process') AS ever_reserved,
+                    AND r.conversation_id = $4 AND r.holder_kind = 'blueprint_process') AS ever_reserved,
          EXISTS (SELECT 1 FROM execution_scopes sc
                   WHERE sc.plugin_id = $1 AND sc.process_id = $2 AND sc.state = 'open'
                     AND sc.deadline > now()) AS open_scope,
@@ -544,7 +544,7 @@ export class ExecutionScopeStore {
        LEFT JOIN LATERAL (
          SELECT true AS present, r.session_state, r.released_at FROM conversation_reservations r
           WHERE r.plugin_id = $1 AND r.process_id = $2 AND r.channel_type = $3
-            AND r.conversation_id = $4 AND r.holder_kind = 'archetype_process' AND r.role = 'session'
+            AND r.conversation_id = $4 AND r.holder_kind = 'blueprint_process' AND r.role = 'session'
           ORDER BY (r.released_at IS NULL) DESC, r.reserved_at DESC LIMIT 1) s ON true`,
       [input.pluginId, input.processId, input.channelType, input.conversationId],
     );
@@ -599,7 +599,7 @@ export class ExecutionScopeStore {
       );
       const reservations = await client.query<ReservationDbRow>(
         `UPDATE conversation_reservations SET released_at = now(), release_reason = $2
-          WHERE ${column} = $1 AND released_at IS NULL AND holder_kind = 'archetype_process'
+          WHERE ${column} = $1 AND released_at IS NULL AND holder_kind = 'blueprint_process'
           RETURNING ${RESERVATION_COLS}`,
         [value, reason.slice(0, 200)],
       );
@@ -622,14 +622,14 @@ export class ExecutionScopeStore {
       );
       const reservations = await client.query(
         `UPDATE conversation_reservations r SET released_at = now(), release_reason = 'no_open_scope'
-          WHERE r.released_at IS NULL AND r.holder_kind = 'archetype_process'
+          WHERE r.released_at IS NULL AND r.holder_kind = 'blueprint_process'
             AND NOT EXISTS (
               SELECT 1 FROM execution_scopes sc
                WHERE sc.plugin_id = r.plugin_id AND sc.process_id = r.process_id AND sc.state = 'open')`,
       );
       // An agent discussion holds its conversation only while its attachment
       // is alive (rollout defect D34: reservations of discussions that were
-      // not running blocked facilitations). The Conductor's table comes from
+      // not running blocked moderations). The Conductor's table comes from
       // its own migrator and may not exist yet.
       const conductor = await client.query<{ present: boolean }>(
         "SELECT to_regclass('conductor_ephemeral_attachments') IS NOT NULL AS present",
@@ -749,7 +749,7 @@ async function insertReservation(
   input: {
     channelType: string;
     conversationId: string;
-    holderKind: 'archetype_process' | 'agent_discussion';
+    holderKind: 'blueprint_process' | 'agent_discussion';
     agentId?: string;
     pluginId?: string;
     processId: string;

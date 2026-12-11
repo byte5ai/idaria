@@ -73,7 +73,7 @@ export function admitModelCall(operation: ModelOperation = 'complete'): void {
 const REFUSAL_NAMES: ReadonlySet<string> = new Set([
   'ModelCallNotCoveredError',
   'ModelCallRefusedError',
-  // plugin-api: an archetype plugin's `ctx.llm` outside an execution scope.
+  // plugin-api: a blueprint plugin's `ctx.llm` outside an execution scope.
   'LlmScopeRequiredError',
 ]);
 

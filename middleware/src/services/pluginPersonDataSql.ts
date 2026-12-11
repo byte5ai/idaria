@@ -98,7 +98,7 @@ function ident(name: string): string {
   return q(name);
 }
 
-/** Schema names come from the catalog or `archetypeDatabaseNames`; same charset. */
+/** Schema names come from the catalog or `blueprintDatabaseNames`; same charset. */
 function relation(table: ResolvedTable): string {
   return `${ident(table.schema)}.${ident(table.table)} AS t`;
 }

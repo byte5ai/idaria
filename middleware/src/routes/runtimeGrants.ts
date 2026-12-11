@@ -175,7 +175,7 @@ export interface GrantRouteDeps extends DirectMessageGrantDeps {
   restartPending?: (agentId: string) => boolean;
   /** #2043 — runs after a consent change was written and the plugin was
    *  re-activated, for kernel state that is DERIVED from grants (which plugin
-   *  is the facilitation engine). Without it that state waited for a cache to
+   *  is the moderation engine). Without it that state waited for a cache to
    *  age out, so the operator granted SQL and was still told "not granted".
    *  Must not throw; a throw is logged and never fails the consent. */
   onGrantsChanged?: (agentId: string) => Promise<void>;

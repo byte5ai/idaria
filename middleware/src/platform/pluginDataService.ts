@@ -14,7 +14,7 @@ import type { Pool, PoolClient } from 'pg';
 import type { BuiltInOptOutStore } from '../plugins/builtInOptOuts.js';
 import type { InstalledRegistry } from '../plugins/installedRegistry.js';
 import type { PluginCatalog } from '../plugins/manifestLoader.js';
-import { archetypeDatabaseNames } from './archetypeDatabase.js';
+import { blueprintDatabaseNames } from './blueprintDatabase.js';
 import { PLUGIN_OWNED_KERNEL_RELATIONS } from './kernelSqlRelations.js';
 import type { PersonDataDeclarationStore, StoredDeclarations } from './personDataDeclarationStore.js';
 import { pluginTablePrefix, type DeclarationIndex } from './pluginDataAttribution.js';
@@ -65,15 +65,15 @@ export interface LeftoverPlugin {
   readonly relations: number;
   /** Unattributed relations under the prefix (kept unless included). */
   readonly unattributed: number;
-  /** Rows of the attributed, unattributed and archetype-schema relations,
+  /** Rows of the attributed, unattributed and blueprint-schema relations,
    *  from `reltuples`. */
   readonly estimated_rows: number;
   /** Always true: the listing never counts exactly. */
   readonly rows_estimated: true;
-  /** An archetype schema or role of the plugin exists. */
-  readonly has_archetype: boolean;
-  readonly archetype_schema: boolean;
-  readonly archetype_roles: number;
+  /** A blueprint schema or role of the plugin exists. */
+  readonly has_blueprint: boolean;
+  readonly blueprint_schema: boolean;
+  readonly blueprint_roles: number;
   /** Rows in the plugin-owned kernel tables (estimate). */
   readonly owned_rows: number;
   readonly kernel_tables_with_rows: number;
@@ -149,11 +149,11 @@ export function summaryOf(inv: PluginDataInventory): LeftoverPlugin {
     ledger: inv.ledger_present,
     relations: inv.relations.length,
     unattributed: inv.unattributed.length,
-    estimated_rows: sumRows([...inv.relations, ...inv.unattributed, ...inv.archetype.relations]),
+    estimated_rows: sumRows([...inv.relations, ...inv.unattributed, ...inv.blueprint.relations]),
     rows_estimated: true,
-    has_archetype: inv.archetype.schema_exists || inv.archetype.roles.length > 0,
-    archetype_schema: inv.archetype.schema_exists,
-    archetype_roles: inv.archetype.roles.length,
+    has_blueprint: inv.blueprint.schema_exists || inv.blueprint.roles.length > 0,
+    blueprint_schema: inv.blueprint.schema_exists,
+    blueprint_roles: inv.blueprint.roles.length,
     owned_rows: sumRows(inv.kernel_tables),
     kernel_tables_with_rows: inv.kernel_tables.filter((t) => t.rows === null || t.rows > 0).length,
     memory_trees: inv.memory.length,
@@ -173,7 +173,7 @@ const NAMESPACE_SQL = `
   ORDER BY 1, 2`;
 
 /** The `plg_` names no known id accounts for (by prefix, evidence, a
- *  declaration or archetype names). */
+ *  declaration or blueprint names). */
 export function unknownNamespaces(
   rows: readonly UnknownNamespace[],
   ctx: Pick<InventoryContext, 'knownIds' | 'evidence' | 'declarations'>,
@@ -186,7 +186,7 @@ export function unknownNamespaces(
   const schemas = new Set<string>();
   const roles = new Set<string>();
   for (const id of ctx.knownIds) {
-    const names = archetypeDatabaseNames(id);
+    const names = blueprintDatabaseNames(id);
     schemas.add(names.schema);
     roles.add(names.runtimeRole);
     roles.add(names.migrationRole);

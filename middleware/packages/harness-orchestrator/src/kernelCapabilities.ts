@@ -19,7 +19,7 @@
  * classified here, or it is refused for every agent with a grant set.
  */
 
-/** Tools every agent of the archetype `standard` holds, the instance default included. */
+/** Tools every agent of the blueprint `standard` holds, the instance default included. */
 export const BASE_MODULE_TOOL_NAMES: ReadonlySet<string> = new Set([
   'memory',
   'read_attachment',

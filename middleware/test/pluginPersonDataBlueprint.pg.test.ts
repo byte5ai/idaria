@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 import { Pool } from 'pg';
 
-import { archetypeDatabaseNames, createArchetypeDatabase } from '../src/platform/archetypeDatabase.js';
+import { blueprintDatabaseNames, createBlueprintDatabase } from '../src/platform/blueprintDatabase.js';
 import { createPersonDataDeclarationStore } from '../src/platform/personDataDeclarationStore.js';
 import { buildPersonValueSets } from '../src/services/personIdentityValues.js';
 import { createPluginPersonDataLayer } from '../src/services/pluginPersonDataPurge.js';
@@ -24,14 +24,14 @@ import { endAndDisconnect, probePgTest } from './_helpers/pgTestDb.js';
  */
 
 const { url: PG_URL, reachable: pgUp } = await probePgTest({
-  label: 'pluginPersonDataArchetype',
+  label: 'pluginPersonDataBlueprint',
   vars: ['GRAPH_PG_TEST_URL', 'MEMORY_PG_TEST_URL'],
 });
 
 const MIDDLEWARE = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const RUN = randomBytes(4).toString('hex');
 const PLUGIN = `@f0426t${RUN}/votes`;
-const NAMES = archetypeDatabaseNames(PLUGIN);
+const NAMES = blueprintDatabaseNames(PLUGIN);
 
 // The person: fictional.
 const AAD = 'aad1aad1-0000-4000-8000-0000000000a1';
@@ -77,8 +77,8 @@ describe('plugin person data in an own database (ADR 0426, ADR 0166) with a non-
     admin = new Pool({ connectionString: adminUrl, max: 2 });
     await admin.query(await readFile(join(MIDDLEWARE, 'migrations', '0149_plugin_person_data_declarations.sql'), 'utf8'));
 
-    const archetype = createArchetypeDatabase({ adminPool: () => admin, connectionString: adminUrl, secret: randomBytes(32) });
-    const handle = await archetype.ensure(PLUGIN);
+    const blueprint = createBlueprintDatabase({ adminPool: () => admin, connectionString: adminUrl, secret: randomBytes(32) });
+    const handle = await blueprint.ensure(PLUGIN);
     await handle.withMigrationPool((pool) =>
       pool.query(`
         CREATE TABLE ballots (id serial PRIMARY KEY, voter text NOT NULL);
@@ -87,7 +87,7 @@ describe('plugin person data in an own database (ADR 0426, ADR 0166) with a non-
         INSERT INTO members (principal_id, display_name) VALUES ('${PRINCIPAL}', 'Testperson Alpha'), ('user:testperson-beta', 'Testperson Beta');
       `),
     );
-    await archetype.closeAll();
+    await blueprint.closeAll();
     // Reads for the assertions, as the superuser in the test database.
     const su = new URL(PG_URL as string);
     su.pathname = `/${database}`;

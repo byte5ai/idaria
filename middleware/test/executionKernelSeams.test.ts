@@ -92,11 +92,11 @@ describe('#2090 agent discussions share the conversation reservation', () => {
     assert.deepEqual(calls, ['reserve(teams, conv-1)', 'upsertPending', 'createEphemeralRun']);
   });
 
-  it('is refused while a facilitation holds the conversation, and claims nothing', async () => {
+  it('is refused while a moderation holds the conversation, and claims nothing', async () => {
     const { service, calls } = discussion({ reserve: false });
     await assert.rejects(
       () => service.start(START),
-      (err: unknown) => err instanceof DiscussionConversationBusyError && /a facilitation is running/.test(err.message),
+      (err: unknown) => err instanceof DiscussionConversationBusyError && /a moderation is running/.test(err.message),
     );
     assert.deepEqual(calls, ['reserve(teams, conv-1)']);
   });
@@ -415,7 +415,7 @@ describe('#2090 operator routes: open scopes and the kill switch', () => {
   });
 
   it('lists every held conversation, also one no running discussion stands behind (D34)', async () => {
-    reservations = [RESERVATION, { ...RESERVATION, id: '55555555-5555-4555-8555-555555555555', holderKind: 'archetype_process', agentId: 'id-mara', pluginId: '@idaria/agent-facilitator', processId: 'fac-7' }];
+    reservations = [RESERVATION, { ...RESERVATION, id: '55555555-5555-4555-8555-555555555555', holderKind: 'blueprint_process', agentId: 'id-mara', pluginId: '@idaria/agent-facilitator', processId: 'fac-7' }];
     const res = await call('GET', '/');
     assert.deepEqual(res.json['reservations'], [
       {
@@ -433,7 +433,7 @@ describe('#2090 operator routes: open scopes and the kill switch', () => {
         id: '55555555-5555-4555-8555-555555555555',
         channel_type: 'teams',
         conversation_id: '19:stale@thread.v2',
-        holder_kind: 'archetype_process',
+        holder_kind: 'blueprint_process',
         agent_slug: 'mara',
         plugin_id: '@idaria/agent-facilitator',
         process_id: 'fac-7',

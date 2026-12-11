@@ -45,7 +45,7 @@ export interface SimulatedChannel {
 
 // ── fixture engine plugin ──────────────────────────────────────────────────
 
-/** The kernel services a plugin runs a facilitation with, as that plugin
+/** The kernel services a plugin runs a moderation with, as that plugin
  *  gets them from the service registry. */
 export interface PluginServices {
   readonly execution: ExecutionAuthorizationService;
@@ -55,7 +55,7 @@ export interface PluginServices {
   readonly targetedSend: TargetedSendService;
 }
 
-/** One process (a facilitation) of the fixture engine: its open `active`
+/** One process (a moderation) of the fixture engine: its open `active`
  *  execution scope, and the conversation it was started in. */
 export interface FixtureProcess {
   readonly processId: string;
@@ -72,7 +72,7 @@ export interface FixtureEngine extends PluginServices {
   readonly capabilities: SessionCapabilitiesService;
   /** Every tool call the engine's tools received, with the kernel's context. */
   readonly toolCalls: { tool: string; input: unknown; context: NativeToolCallContext | undefined }[];
-  /** The processes its `facilitation_start` tool started and subscribed. */
+  /** The processes its `moderation_start` tool started and subscribed. */
   readonly started: FixtureProcess[];
   /**
    * Start a process for an agent in a conversation: a `configuring` scope

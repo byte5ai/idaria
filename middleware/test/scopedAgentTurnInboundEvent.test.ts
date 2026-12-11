@@ -17,7 +17,7 @@ import type { ExecutionAuthorizationService, ScopedAgentTurnRequest } from '@ida
 
 import { meterModelCalls } from '../packages/harness-usage-telemetry/src/index.js';
 import { admitModelCall } from '../packages/llm-provider-api/src/index.js';
-import { wrapFacilitatorAgent } from '@idaria/orchestrator/dist/facilitatorAgent.js';
+import { wrapModeratorAgent } from '@idaria/orchestrator/dist/moderatorAgent.js';
 import { AgentTurnBudget, AgentTurnHistory, createScopedAgentTurnService } from '../src/agents/agentTurnService.js';
 import { ConversationMessageHub, type ProcessAccess } from '../src/channels/conversationMessages/hub.js';
 import { createProcessConversationMessagesService } from '../src/channels/conversationMessages/service.js';
@@ -25,13 +25,13 @@ import { InMemoryConversationMessageStore } from '../src/channels/conversationMe
 import { CONVERSATION, ENGINE, MARA_KEY, messageEvent } from './_helpers/conversationMessagesFixture.js';
 import { runAsEngineTurn } from './_helpers/kernelBootHandles.js';
 
-const OTHER_PLUGIN = '@acme/other-archetype';
+const OTHER_PLUGIN = '@acme/other-blueprint';
 
 function setup() {
   const access = new Map<string, ProcessAccess>();
   const hub = new ConversationMessageHub({
     store: new InMemoryConversationMessageStore(),
-    resolveAgent: (slug) => (slug === 'mara' ? { id: 'id-mara', slug, archetype: 'facilitator' } : undefined),
+    resolveAgent: (slug) => (slug === 'mara' ? { id: 'id-mara', slug, blueprint: 'moderator' } : undefined),
     identityFor: (slug) => (slug === 'mara' ? { channelKey: MARA_KEY } : undefined),
     isBotPresent: () => Promise.resolve(true),
     checkReadiness: () => Promise.resolve({ ready: true, installed: true, canReadAllMessages: true, canPost: true, missing: [] } as never),
@@ -52,9 +52,9 @@ function setup() {
     chatStream: (() => undefined) as never,
   };
   const entry = {
-    agent: { id: 'id-mara', slug: 'mara', name: 'mara', status: 'enabled', archetype: 'facilitator' },
+    agent: { id: 'id-mara', slug: 'mara', name: 'mara', status: 'enabled', blueprint: 'moderator' },
     plugins: [{ pluginId: ENGINE, enabled: true }],
-    built: { bundle: { agent: wrapFacilitatorAgent(inner, { agentSlug: 'mara' }) } },
+    built: { bundle: { agent: wrapModeratorAgent(inner, { agentSlug: 'mara' }) } },
   };
   const execution = {
     listScopes: (processId: string) =>

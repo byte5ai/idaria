@@ -58,7 +58,7 @@ const AGENT = {
   description: null,
   privacyProfile: 'default',
   status: 'enabled',
-  archetype: 'standard',
+  blueprint: 'standard',
   modelPolicy: { primary: { provider: 'anthropic', model: SONNET.modelId }, fallback: 'none' },
   createdAt: new Date(0),
   updatedAt: new Date(0),

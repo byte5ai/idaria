@@ -27,7 +27,7 @@ import {
 } from '../src/directory/directoryPeopleService.js';
 import { InMemoryDirectoryResolveQuota, readDailyLimit } from '../src/directory/directoryResolveQuota.js';
 import type { DirectoryPerson, DirectorySyncState } from '../src/directory/directoryStore.js';
-import { addsDirectory, updateConfirmationReasons } from '../src/plugins/archetypeUpdateConfirmation.js';
+import { addsDirectory, updateConfirmationReasons } from '../src/plugins/blueprintUpdateConfirmation.js';
 import { adaptManifestV1, type PluginCatalog, type PluginCatalogEntry } from '../src/plugins/manifestLoader.js';
 import { type CreatePluginContextOptions } from '../src/platform/pluginContext.js';
 import { KERNEL_SERVICE_CALLER, ServiceRegistry } from '../src/platform/serviceRegistry.js';

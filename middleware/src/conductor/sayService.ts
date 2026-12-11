@@ -252,7 +252,7 @@ export class ConductorSayService {
       return {
         said: false,
         reason: 'foreign_workflow',
-        message: `${input.channelType}/${conversationId} is bound to another workflow — refusing to speak into a foreign facilitation`,
+        message: `${input.channelType}/${conversationId} is bound to another workflow — refusing to speak into a foreign moderation`,
       };
     }
 

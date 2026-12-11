@@ -1,7 +1,7 @@
 /**
- * #2088 (spec A §5.10) — the database of an archetype plugin.
+ * #2088 (spec A §5.10) — the database of a blueprint plugin.
  *
- * An archetype plugin owns its engine and process tables. One that does not
+ * A blueprint plugin owns its engine and process tables. One that does not
  * require the shared pool ({@link ownsItsDatabase}) is not handed the pool the
  * kernel writes its own data through. It gets:
  *
@@ -54,7 +54,7 @@ import {
 
 /**
  * Whether a plugin's database is its own schema instead of the shared pool:
- * a plugin of kind `archetype` whose manifest asks for no pool-shaped
+ * a plugin of kind `blueprint` whose manifest asks for no pool-shaped
  * capability (`graphPool`).
  *
  * The manifest line is the plugin's opt-in, and it has to be the plugin's:
@@ -67,7 +67,7 @@ export function ownsItsDatabase(plugin: {
   readonly requires?: readonly string[];
   readonly optional_requires?: readonly string[];
 }): boolean {
-  if (plugin.kind !== 'archetype') return false;
+  if (plugin.kind !== 'blueprint') return false;
   const asked = [...(plugin.requires ?? []), ...(plugin.optional_requires ?? [])];
   return !asked.some((ref) => POOL_SHAPED_CAPABILITIES.has(ref.split('@')[0]?.trim() ?? ''));
 }
@@ -109,7 +109,7 @@ export function ownDatabaseEdges(
 /** Advisory-lock namespace of the setup transaction (core migrators: 4410,
  *  plugin migrations: 4420). #2574: the same lock as `PLUGIN_NAMESPACE_LOCK_NS`
  *  (migration runner and data purge), keyed on the same schema name. */
-export const ARCHETYPE_DATABASE_LOCK_NS = 4_421;
+export const BLUEPRINT_DATABASE_LOCK_NS = 4_421;
 const SETUP_LOCK_WAIT_MS = 5_000;
 /** `CREATE ROLE` semantics this module relies on (the creator may grant the
  *  role to itself with `SET`) exist from Postgres 16 on. */
@@ -119,7 +119,7 @@ const MAX_IDENTIFIER_LENGTH = 63;
 const INVALID_PASSWORD_SQLSTATE = '28P01';
 const INSUFFICIENT_PRIVILEGE_SQLSTATE = '42501';
 
-export type ArchetypeDatabaseErrorCode =
+export type BlueprintDatabaseErrorCode =
   | 'no_database'
   | 'postgres_too_old'
   | 'cannot_create_roles'
@@ -128,23 +128,23 @@ export type ArchetypeDatabaseErrorCode =
 
 /** Thrown when the plugin's database cannot be set up or is not limited to
  *  its schema. The activation fails; the plugin never runs with more. */
-export class ArchetypeDatabaseError extends Error {
-  public readonly code: ArchetypeDatabaseErrorCode;
+export class BlueprintDatabaseError extends Error {
+  public readonly code: BlueprintDatabaseErrorCode;
   public readonly pluginId: string;
   constructor(
     pluginId: string,
-    code: ArchetypeDatabaseErrorCode,
+    code: BlueprintDatabaseErrorCode,
     why: string,
     options?: { cause?: unknown },
   ) {
-    super(`archetype plugin '${pluginId}': database not available (${code}): ${why}`, options);
-    this.name = 'ArchetypeDatabaseError';
+    super(`blueprint plugin '${pluginId}': database not available (${code}): ${why}`, options);
+    this.name = 'BlueprintDatabaseError';
     this.code = code;
     this.pluginId = pluginId;
   }
 }
 
-export interface ArchetypeDatabaseNames {
+export interface BlueprintDatabaseNames {
   readonly schema: string;
   readonly runtimeRole: string;
   readonly migrationRole: string;
@@ -155,7 +155,7 @@ export interface ArchetypeDatabaseNames {
 
 /** Every name is derived from the kernel-known plugin id, never from the
  *  manifest. All of them are lowercase `[a-z0-9_]`. */
-export function archetypeDatabaseNames(pluginId: string): ArchetypeDatabaseNames {
+export function blueprintDatabaseNames(pluginId: string): BlueprintDatabaseNames {
   const folded = sanitizedPluginPrefix(pluginId);
   return {
     schema: fitIdentifier(`${PLUGIN_LEDGER_NAMESPACE}${folded}`, ''),
@@ -174,11 +174,11 @@ function fitIdentifier(stem: string, suffix: string): string {
   return `${stem.slice(0, room)}_${digest}${suffix}`;
 }
 
-/** Plugin-facing half: what `ctx.sql` adds for an archetype plugin. */
-export type ArchetypeSql = Required<Pick<SqlAccessor, 'schema' | 'query' | 'transaction'>>;
+/** Plugin-facing half: what `ctx.sql` adds for a blueprint plugin. */
+export type BlueprintSql = Required<Pick<SqlAccessor, 'schema' | 'query' | 'transaction'>>;
 
-export interface ArchetypeDatabaseHandle extends ArchetypeDatabaseNames {
-  readonly sql: ArchetypeSql;
+export interface BlueprintDatabaseHandle extends BlueprintDatabaseNames {
+  readonly sql: BlueprintSql;
   /** What THIS call moved out of `public` (empty on every later one): table
    *  names as they are, other objects with their kind (`function f()`). */
   readonly moved: readonly string[];
@@ -187,7 +187,7 @@ export interface ArchetypeDatabaseHandle extends ArchetypeDatabaseNames {
   withMigrationPool<T>(work: (pool: Pool) => Promise<T>): Promise<T>;
 }
 
-export interface ArchetypeDatabaseDeps {
+export interface BlueprintDatabaseDeps {
   /** The kernel's own pool, resolved per call (it is published late in boot). */
   readonly adminPool: () => Pool | undefined;
   /** The kernel's connection string. The plugin roles connect to the same
@@ -201,10 +201,10 @@ export interface ArchetypeDatabaseDeps {
   readonly log?: (msg: string) => void;
 }
 
-export interface ArchetypeDatabase {
+export interface BlueprintDatabase {
   /** Create what is missing, move the plugin's tables out of `public` once,
    *  verify the roles reach nothing else, and open the runtime pool. */
-  ensure(pluginId: string): Promise<ArchetypeDatabaseHandle>;
+  ensure(pluginId: string): Promise<BlueprintDatabaseHandle>;
   /** Close the plugin's runtime pool. Schema, tables and roles stay. */
   release(pluginId: string): Promise<void>;
   closeAll(): Promise<void>;
@@ -212,19 +212,31 @@ export interface ArchetypeDatabase {
 
 const q = (identifier: string): string => `"${identifier.replace(/"/g, '""')}"`;
 
-export function createArchetypeDatabase(deps: ArchetypeDatabaseDeps): ArchetypeDatabase {
+/**
+ * The password of a plugin's database role, derived from the instance secret.
+ *
+ * The label inside the HMAC carries the word the code used before "blueprint"
+ * and stays byte-identical: it is an input of the derivation, not a name
+ * anyone reads. Another label would change the password of every plugin role
+ * of every instance at once (frozen name, pinned by
+ * `test/blueprintVocabularyGuard.test.ts`).
+ */
+export function blueprintRolePassword(secret: Buffer, role: string): string {
+  return `A1-${createHmac('sha256', secret).update(`idaria:archetype-db:v1:${role}`).digest('base64url')}`;
+}
+
+export function createBlueprintDatabase(deps: BlueprintDatabaseDeps): BlueprintDatabase {
   const log = deps.log ?? (() => undefined);
   const runtimePools = new Map<string, Pool>();
 
-  const passwordOf = (role: string): string =>
-    `A1-${createHmac('sha256', deps.secret).update(`idaria:archetype-db:v1:${role}`).digest('base64url')}`;
+  const passwordOf = (role: string): string => blueprintRolePassword(deps.secret, role);
 
   const connectionStringOf = (pluginId: string, role: string): string => {
     let url: URL;
     try {
       url = new URL(deps.connectionString ?? '');
     } catch (err) {
-      throw new ArchetypeDatabaseError(
+      throw new BlueprintDatabaseError(
         pluginId,
         'no_database',
         'the kernel has no database address in URL form (DATABASE_URL)',
@@ -244,7 +256,7 @@ export function createArchetypeDatabase(deps: ArchetypeDatabaseDeps): ArchetypeD
     });
     // An idle client that errors must not take the process down.
     pool.on('error', (err) => {
-      log(`[archetype-db] ${pluginId}: idle connection of ${role} failed: ${err.message}`);
+      log(`[blueprint-db] ${pluginId}: idle connection of ${role} failed: ${err.message}`);
     });
     return pool;
   };
@@ -261,18 +273,18 @@ export function createArchetypeDatabase(deps: ArchetypeDatabaseDeps): ArchetypeD
       user = await probe();
     } catch (err) {
       if ((err as { code?: unknown } | null)?.code !== INVALID_PASSWORD_SQLSTATE) {
-        throw new ArchetypeDatabaseError(pluginId, 'login_failed', `role ${role} cannot connect: ${messageOf(err)}`, { cause: err });
+        throw new BlueprintDatabaseError(pluginId, 'login_failed', `role ${role} cannot connect: ${messageOf(err)}`, { cause: err });
       }
-      log(`[archetype-db] ${pluginId}: password of ${role} refused, setting the derived one again`);
+      log(`[blueprint-db] ${pluginId}: password of ${role} refused, setting the derived one again`);
       await admin.query(`ALTER ROLE ${q(role)} PASSWORD '${passwordOf(role)}'`);
       try {
         user = await probe();
       } catch (again) {
-        throw new ArchetypeDatabaseError(pluginId, 'login_failed', `role ${role} cannot connect after its password was reset: ${messageOf(again)}`, { cause: again });
+        throw new BlueprintDatabaseError(pluginId, 'login_failed', `role ${role} cannot connect after its password was reset: ${messageOf(again)}`, { cause: again });
       }
     }
     if (user !== role) {
-      throw new ArchetypeDatabaseError(pluginId, 'login_failed', `connected as '${user}', expected '${role}'`);
+      throw new BlueprintDatabaseError(pluginId, 'login_failed', `connected as '${user}', expected '${role}'`);
     }
   };
 
@@ -280,9 +292,9 @@ export function createArchetypeDatabase(deps: ArchetypeDatabaseDeps): ArchetypeD
     async ensure(pluginId) {
       const admin = deps.adminPool();
       if (!admin) {
-        throw new ArchetypeDatabaseError(pluginId, 'no_database', 'the kernel runs without a database');
+        throw new BlueprintDatabaseError(pluginId, 'no_database', 'the kernel runs without a database');
       }
-      const names = archetypeDatabaseNames(pluginId);
+      const names = blueprintDatabaseNames(pluginId);
       const moved = await setUp(admin, pluginId, names, passwordOf, log);
 
       await runtimePools.get(pluginId)?.end().catch(() => undefined);
@@ -335,7 +347,7 @@ function messageOf(err: unknown): string {
  * client: a held client is a held server session only without a pooler, and
  * code written against that assumption breaks behind one.
  */
-export function scopedSql(pool: Pool, schema: string): ArchetypeSql {
+export function scopedSql(pool: Pool, schema: string): BlueprintSql {
   const result = <R extends Record<string, unknown>>(res: {
     rows: R[];
     rowCount: number | null;
@@ -389,7 +401,7 @@ export function scopedSql(pool: Pool, schema: string): ArchetypeSql {
 async function setUp(
   admin: Pool,
   pluginId: string,
-  names: ArchetypeDatabaseNames,
+  names: BlueprintDatabaseNames,
   passwordOf: (role: string) => string,
   log: (msg: string) => void,
 ): Promise<string[]> {
@@ -399,7 +411,7 @@ async function setUp(
     try {
       await client.query(`SET LOCAL lock_timeout = '${String(SETUP_LOCK_WAIT_MS)}ms'`);
       await client.query('SELECT pg_advisory_xact_lock($1::int, hashtext($2)::int)', [
-        ARCHETYPE_DATABASE_LOCK_NS,
+        BLUEPRINT_DATABASE_LOCK_NS,
         names.schema,
       ]);
       await assertServerVersion(client, pluginId);
@@ -415,14 +427,14 @@ async function setUp(
       await assertIsolated(client, pluginId, names);
       await client.query('COMMIT');
       if (moved.all.length > 0) {
-        log(`[archetype-db] ${pluginId}: moved ${String(moved.all.length)} object(s) from public to ${names.schema}: ${moved.all.join(', ')}`);
+        log(`[blueprint-db] ${pluginId}: moved ${String(moved.all.length)} object(s) from public to ${names.schema}: ${moved.all.join(', ')}`);
       }
       return moved.all;
     } catch (err) {
       await client.query('ROLLBACK').catch(() => undefined);
-      if (err instanceof ArchetypeDatabaseError) throw err;
+      if (err instanceof BlueprintDatabaseError) throw err;
       if ((err as { code?: unknown } | null)?.code === INSUFFICIENT_PRIVILEGE_SQLSTATE) {
-        throw new ArchetypeDatabaseError(
+        throw new BlueprintDatabaseError(
           pluginId,
           'cannot_create_roles',
           `the kernel's database user may not create roles or schemas (${messageOf(err)}). ` +
@@ -444,10 +456,10 @@ async function assertServerVersion(client: PoolClient, pluginId: string): Promis
   );
   const version = res.rows[0]?.v ?? 0;
   if (version < MIN_SERVER_VERSION_NUM) {
-    throw new ArchetypeDatabaseError(
+    throw new BlueprintDatabaseError(
       pluginId,
       'postgres_too_old',
-      `archetype plugins need Postgres 16 or newer, this server reports ${String(version)}`,
+      `blueprint plugins need Postgres 16 or newer, this server reports ${String(version)}`,
     );
   }
 }
@@ -473,19 +485,19 @@ async function ensureRole(
     );
     // Same transaction as the CREATE: no session of this role exists yet.
     await client.query(`ALTER ROLE ${q(role)} SET search_path = ${q(schema)}`);
-    log(`[archetype-db] ${pluginId}: created role ${role}`);
+    log(`[blueprint-db] ${pluginId}: created role ${role}`);
     return;
   }
   const config = existing.rows[0]?.rolconfig ?? [];
   if (!config.some((entry) => entry === wanted || entry === `search_path="${schema}"`)) {
     await client.query(`ALTER ROLE ${q(role)} SET search_path = ${q(schema)}`);
     log(
-      `[archetype-db] ${pluginId}: role ${role} existed without its search_path; set now. Server sessions a pooler already holds keep the old value until they are recycled; kernel-opened transactions set it themselves.`,
+      `[blueprint-db] ${pluginId}: role ${role} existed without its search_path; set now. Server sessions a pooler already holds keep the old value until they are recycled; kernel-opened transactions set it themselves.`,
     );
   }
 }
 
-async function ensureSchema(client: PoolClient, names: ArchetypeDatabaseNames): Promise<void> {
+async function ensureSchema(client: PoolClient, names: BlueprintDatabaseNames): Promise<void> {
   const owner = await client.query<{ owner: string }>(
     'SELECT r.rolname AS owner FROM pg_namespace n JOIN pg_roles r ON r.oid = n.nspowner WHERE n.nspname = $1',
     [names.schema],
@@ -519,7 +531,7 @@ async function ensureSchema(client: PoolClient, names: ArchetypeDatabaseNames): 
 async function moveOwnObjects(
   client: PoolClient,
   pluginId: string,
-  names: ArchetypeDatabaseNames,
+  names: BlueprintDatabaseNames,
 ): Promise<{ tables: string[]; all: string[] }> {
   const prefix = [names.tablePrefix, names.tablePrefix.length];
   const foreign = await longerPrefixesOfOtherPlugins(client, pluginId, names.tablePrefix);
@@ -600,7 +612,7 @@ async function longerPrefixesOfOtherPlugins(
     [pluginId],
   );
   return others.rows
-    .map((row) => archetypeDatabaseNames(row.plugin_id).tablePrefix)
+    .map((row) => blueprintDatabaseNames(row.plugin_id).tablePrefix)
     .filter((prefix) => prefix !== ownPrefix && prefix.startsWith(ownPrefix));
 }
 
@@ -608,7 +620,7 @@ async function longerPrefixesOfOtherPlugins(
  *  creates from now on, and on the tables that were just moved in. */
 async function grantRuntime(
   client: PoolClient,
-  names: ArchetypeDatabaseNames,
+  names: BlueprintDatabaseNames,
   moved: readonly string[],
 ): Promise<void> {
   const schema = q(names.schema);
@@ -648,7 +660,7 @@ export function revokeCreateStatement(schema: string, role?: string): string {
 async function assertIsolated(
   client: PoolClient,
   pluginId: string,
-  names: ArchetypeDatabaseNames,
+  names: BlueprintDatabaseNames,
 ): Promise<void> {
   for (const role of [names.runtimeRole, names.migrationRole]) {
     const attrs = await client.query<{ elevated: boolean; memberships: number }>(
@@ -659,7 +671,7 @@ async function assertIsolated(
     );
     const row = attrs.rows[0];
     if (!row || row.elevated || row.memberships > 0) {
-      throw new ArchetypeDatabaseError(
+      throw new BlueprintDatabaseError(
         pluginId,
         'not_isolated',
         `role ${role} ${!row ? 'is missing' : row.elevated ? 'carries an elevated attribute' : 'is a member of another role'}`,
@@ -680,7 +692,7 @@ async function assertIsolated(
     );
     const schemas = writable.rows.map((r) => r.nspname);
     if (schemas.length > 0) {
-      throw new ArchetypeDatabaseError(
+      throw new BlueprintDatabaseError(
         pluginId,
         'not_isolated',
         `role ${role} may create objects outside ${names.schema}, in schema ${schemas.join(', ')}. Fix, as the database owner: ${writable.rows
@@ -699,7 +711,7 @@ async function assertIsolated(
       [role, names.schema],
     );
     if ((reach.rowCount ?? 0) > 0) {
-      throw new ArchetypeDatabaseError(
+      throw new BlueprintDatabaseError(
         pluginId,
         'not_isolated',
         `role ${role} holds rights outside ${names.schema}: ${reach.rows.map((r) => r.rel).join(', ')}`,

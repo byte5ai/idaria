@@ -2,7 +2,7 @@
  * The one principal of a person inside a group conversation (ADR 0032):
  * `user:<channel user id>`, trimmed and lower-cased (`makePrincipal`).
  *
- * Every path that names a person to a facilitation uses this helper: the
+ * Every path that names a person to a moderation uses this helper: the
  * caller of a tool call (`buildToolCallContext`), the author of a stored
  * message and a roster participant (`principalOfChannelUser`), and the
  * caller of an engine turn (`agentTurn@2`). It is NOT the routing principal

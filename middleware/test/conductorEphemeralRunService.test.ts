@@ -155,7 +155,7 @@ function harness(opts?: {
 
 const RUN_ID = '0b9f6c1e-3d2a-4c5b-8e7f-1a2b3c4d5e6f';
 
-const VALID_INPUT = { agentId: 'facilitator-1', patternId: 'demo', slots: { agents: { worker: 'real-agent' } } };
+const VALID_INPUT = { agentId: 'moderator-1', patternId: 'demo', slots: { agents: { worker: 'real-agent' } } };
 
 describe('ConductorEphemeralRunService.createEphemeralRun', () => {
   it('rejects invalid boundary input with typed errors', async () => {
@@ -228,7 +228,7 @@ describe('ConductorEphemeralRunService.createEphemeralRun', () => {
     assert.equal(pub.origin, 'ephemeral');
     assert.equal(pub.expectNew, true);
     assert.equal(pub.enable, true);
-    assert.equal(pub.createdByAgent, 'facilitator-1');
+    assert.equal(pub.createdByAgent, 'moderator-1');
     // published_by is a UUID column for human operators — an agent handle in
     // there breaks the INSERT against real Postgres (#330 field report).
     assert.equal(pub.publishedBy, null);
@@ -241,7 +241,7 @@ describe('ConductorEphemeralRunService.createEphemeralRun', () => {
     const start = started[0]!;
     assert.equal(start.slug, pub.slug);
     assert.equal(start.triggerKind, 'agent');
-    assert.deepEqual(start.triggerSource, { agentId: 'facilitator-1', patternId: 'demo' });
+    assert.deepEqual(start.triggerSource, { agentId: 'moderator-1', patternId: 'demo' });
     assert.deepEqual(start.payload, { goal: 'sort roles' });
 
     assert.equal(out.runId, 'run-1');
@@ -265,7 +265,7 @@ describe('ConductorEphemeralRunService.createEphemeralRun', () => {
     await assert.rejects(service.createEphemeralRun(VALID_INPUT), boom);
     // startRun can throw AFTER the durable run row exists — the cancel request
     // covers that orphan before the definition leaves listReapable via the reap.
-    assert.deepEqual(cancelRequests, [{ id: 'wf-1', by: 'agent:facilitator-1' }]);
+    assert.deepEqual(cancelRequests, [{ id: 'wf-1', by: 'agent:moderator-1' }]);
     assert.deepEqual(reaped, ['wf-1']);
     assert.deepEqual(hardDeleted, ['wf-1']);
   });
@@ -274,7 +274,7 @@ describe('ConductorEphemeralRunService.createEphemeralRun', () => {
 const OWN_ROW: OwnActiveRunRow = {
   runId: RUN_ID,
   workflowId: 'wf-1',
-  workflowSlug: 'eph-facilitation-abcd1234',
+  workflowSlug: 'eph-moderation-abcd1234',
   expiresAt: new Date('2026-08-22T10:00:00.000Z'),
   context: {
     goal: 'sort roles',
@@ -284,22 +284,22 @@ const OWN_ROW: OwnActiveRunRow = {
     transcript: [],
     transcriptText: 'x',
   },
-  patternId: 'facilitation',
+  patternId: 'moderation',
   state: { v: 1, phase: 'active' },
 };
 
 describe('ConductorEphemeralRunService owner-scoped run state', () => {
   it('listOwnRuns maps rows, strips executor-owned keys and returns ISO expiresAt', async () => {
     const h = harness({ ownRuns: [OWN_ROW] });
-    const runs = await h.service.listOwnRuns({ agentId: '  facilitator-1 ' });
+    const runs = await h.service.listOwnRuns({ agentId: '  moderator-1 ' });
 
-    assert.deepEqual(h.listCalls, [{ agentId: 'facilitator-1', now: NOW }]);
+    assert.deepEqual(h.listCalls, [{ agentId: 'moderator-1', now: NOW }]);
     assert.deepEqual(runs, [
       {
         runId: RUN_ID,
         workflowId: 'wf-1',
-        workflowSlug: 'eph-facilitation-abcd1234',
-        patternId: 'facilitation',
+        workflowSlug: 'eph-moderation-abcd1234',
+        patternId: 'moderation',
         expiresAt: '2026-08-22T10:00:00.000Z',
         payload: { goal: 'sort roles', conversationId: 'conv-1' },
         state: { v: 1, phase: 'active' },
@@ -315,7 +315,7 @@ describe('ConductorEphemeralRunService owner-scoped run state', () => {
 
   it('saveRunState validates agentId, runId, state shape and size before touching the store', async () => {
     const h = harness();
-    const ok = { agentId: 'facilitator-1', runId: RUN_ID, state: { v: 1 } };
+    const ok = { agentId: 'moderator-1', runId: RUN_ID, state: { v: 1 } };
     await assert.rejects(h.service.saveRunState({ ...ok, agentId: '' }), EphemeralInvalidInputError);
     await assert.rejects(h.service.saveRunState({ ...ok, runId: 'run-1' }), EphemeralInvalidInputError);
     for (const bad of [null, [], new Date(), 'x']) {
@@ -343,10 +343,10 @@ describe('ConductorEphemeralRunService owner-scoped run state', () => {
   it('saveRunState reports the owner-guarded upsert result', async () => {
     const saved = harness({ upsertResult: true });
     assert.deepEqual(
-      await saved.service.saveRunState({ agentId: 'facilitator-1', runId: RUN_ID, state: { v: 1 } }),
+      await saved.service.saveRunState({ agentId: 'moderator-1', runId: RUN_ID, state: { v: 1 } }),
       { saved: true },
     );
-    assert.deepEqual(saved.upserts, [{ agentId: 'facilitator-1', runId: RUN_ID, state: { v: 1 } }]);
+    assert.deepEqual(saved.upserts, [{ agentId: 'moderator-1', runId: RUN_ID, state: { v: 1 } }]);
 
     const foreign = harness({ upsertResult: false });
     assert.deepEqual(
@@ -358,17 +358,17 @@ describe('ConductorEphemeralRunService owner-scoped run state', () => {
   it('saveRunState maps the schema size CHECK to EphemeralInvalidInputError and rethrows other errors', async () => {
     const tooBig = harness({ upsertResult: new RunStateSizeExceededError() });
     await assert.rejects(
-      tooBig.service.saveRunState({ agentId: 'facilitator-1', runId: RUN_ID, state: { v: 1 } }),
+      tooBig.service.saveRunState({ agentId: 'moderator-1', runId: RUN_ID, state: { v: 1 } }),
       EphemeralInvalidInputError,
     );
     const boom = new Error('pg down');
     const failing = harness({ upsertResult: boom });
-    await assert.rejects(failing.service.saveRunState({ agentId: 'facilitator-1', runId: RUN_ID, state: {} }), boom);
+    await assert.rejects(failing.service.saveRunState({ agentId: 'moderator-1', runId: RUN_ID, state: {} }), boom);
   });
 
   it('cancelOwnRun answers not_found for a foreign/unknown run without calling the executor', async () => {
     const h = harness({ ownedRun: null });
-    assert.deepEqual(await h.service.cancelOwnRun({ agentId: 'facilitator-1', runId: RUN_ID }), {
+    assert.deepEqual(await h.service.cancelOwnRun({ agentId: 'moderator-1', runId: RUN_ID }), {
       cancelled: false,
       reason: 'not_found',
     });
@@ -378,7 +378,7 @@ describe('ConductorEphemeralRunService owner-scoped run state', () => {
 
   it('cancelOwnRun answers already_ended for a terminal own run without calling the executor', async () => {
     const h = harness({ ownedRun: { runId: RUN_ID, status: 'completed' } });
-    assert.deepEqual(await h.service.cancelOwnRun({ agentId: 'facilitator-1', runId: RUN_ID }), {
+    assert.deepEqual(await h.service.cancelOwnRun({ agentId: 'moderator-1', runId: RUN_ID }), {
       cancelled: false,
       reason: 'already_ended',
     });
@@ -388,10 +388,10 @@ describe('ConductorEphemeralRunService owner-scoped run state', () => {
   it('cancelOwnRun cancels an active own run via executor.cancelRun and logs the reason', async () => {
     const h = harness({ ownedRun: { runId: RUN_ID, status: 'waiting' } });
     assert.deepEqual(
-      await h.service.cancelOwnRun({ agentId: 'facilitator-1', runId: RUN_ID, reason: 'stopped by initiator' }),
+      await h.service.cancelOwnRun({ agentId: 'moderator-1', runId: RUN_ID, reason: 'stopped by initiator' }),
       { cancelled: true },
     );
-    assert.deepEqual(h.cancels, [{ runId: RUN_ID, by: 'agent:facilitator-1' }]);
+    assert.deepEqual(h.cancels, [{ runId: RUN_ID, by: 'agent:moderator-1' }]);
     // Not the reaper path: no workflow-wide cancel request.
     assert.equal(h.cancelRequests.length, 0);
     assert.ok(h.logs.some((l) => l.includes('cancelled') && l.includes('stopped by initiator')));
@@ -399,7 +399,7 @@ describe('ConductorEphemeralRunService owner-scoped run state', () => {
 
   it('cancelOwnRun neutralizes control characters in the logged reason', async () => {
     const h = harness({ ownedRun: { runId: RUN_ID, status: 'running' } });
-    await h.service.cancelOwnRun({ agentId: 'facilitator-1', runId: RUN_ID, reason: 'ok\n[conductor] forged line\u001b[31m' });
+    await h.service.cancelOwnRun({ agentId: 'moderator-1', runId: RUN_ID, reason: 'ok\n[conductor] forged line\u001b[31m' });
     const line = h.logs.find((l) => l.includes('cancel by agent'));
     assert.ok(line);
     assert.ok(!/[\u0000-\u001f]/.test(line), 'no raw control characters reach the log');
@@ -408,12 +408,12 @@ describe('ConductorEphemeralRunService owner-scoped run state', () => {
 
   it('cancelOwnRun maps races: RunAlreadyEndedError → already_ended, WorkflowNotFoundError → not_found', async () => {
     const ended = harness({ cancelRunError: new RunAlreadyEndedError('ended') });
-    assert.deepEqual(await ended.service.cancelOwnRun({ agentId: 'facilitator-1', runId: RUN_ID }), {
+    assert.deepEqual(await ended.service.cancelOwnRun({ agentId: 'moderator-1', runId: RUN_ID }), {
       cancelled: false,
       reason: 'already_ended',
     });
     const gone = harness({ cancelRunError: new WorkflowNotFoundError('gone') });
-    assert.deepEqual(await gone.service.cancelOwnRun({ agentId: 'facilitator-1', runId: RUN_ID }), {
+    assert.deepEqual(await gone.service.cancelOwnRun({ agentId: 'moderator-1', runId: RUN_ID }), {
       cancelled: false,
       reason: 'not_found',
     });
@@ -422,10 +422,10 @@ describe('ConductorEphemeralRunService owner-scoped run state', () => {
   it('cancelOwnRun rethrows unexpected executor errors and validates its input', async () => {
     const boom = new Error('lease lost');
     const h = harness({ cancelRunError: boom });
-    await assert.rejects(h.service.cancelOwnRun({ agentId: 'facilitator-1', runId: RUN_ID }), boom);
-    await assert.rejects(h.service.cancelOwnRun({ agentId: 'facilitator-1', runId: 'nope' }), EphemeralInvalidInputError);
+    await assert.rejects(h.service.cancelOwnRun({ agentId: 'moderator-1', runId: RUN_ID }), boom);
+    await assert.rejects(h.service.cancelOwnRun({ agentId: 'moderator-1', runId: 'nope' }), EphemeralInvalidInputError);
     await assert.rejects(
-      h.service.cancelOwnRun({ agentId: 'facilitator-1', runId: RUN_ID, reason: 42 as unknown as string }),
+      h.service.cancelOwnRun({ agentId: 'moderator-1', runId: RUN_ID, reason: 42 as unknown as string }),
       EphemeralInvalidInputError,
     );
   });

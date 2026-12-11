@@ -1,7 +1,7 @@
 /**
  * The kernel-run agent turn and the tool call context (#2043).
  *
- * The facilitation engine asks the kernel to run one turn as a facilitator
+ * The moderation engine asks the kernel to run one turn as a moderator
  * and gets the text back unposted; tools called in that turn are told, by the
  * kernel, which agent, conversation, stored event and caller they serve.
  *
@@ -27,14 +27,14 @@ import type {
 import type { OrchestratorDeps } from '@idaria/orchestrator/dist/buildOrchestrator.js';
 import {
   currentEngineTurn,
-  wrapFacilitatorAgent,
-} from '@idaria/orchestrator/dist/facilitatorAgent.js';
+  wrapModeratorAgent,
+} from '@idaria/orchestrator/dist/moderatorAgent.js';
 import { isUnattendedWork } from '@idaria/orchestrator/dist/unattendedWork.js';
 import { liveTurnStartOf, type LiveTurnOrigin } from '@idaria/orchestrator/dist/liveTurns.js';
 import { NativeToolRegistry } from '@idaria/orchestrator/dist/nativeToolRegistry.js';
 import { buildForAgent } from '@idaria/orchestrator/dist/registry/applyDiff.js';
 import type { AgentRow } from '@idaria/orchestrator/dist/registry/configStore.js';
-import { getArchetype } from '@idaria/orchestrator/dist/registry/archetype.js';
+import { getBlueprint } from '@idaria/orchestrator/dist/registry/blueprint.js';
 import {
   buildToolCallContext,
   currentToolCallContext,
@@ -56,11 +56,11 @@ import {
   readAll,
 } from './_helpers/conversationMessagesFixture.js';
 import { cliTurnToolCallContext } from './_helpers/cliToolCallBinding.js';
-import { openAgentTurn, registerArchetype, runAsEngineTurn } from './_helpers/kernelBootHandles.js';
+import { openAgentTurn, registerBlueprint, runAsEngineTurn } from './_helpers/kernelBootHandles.js';
 import { ToolDispatchService } from './_helpers/kernelBuiltHolders.js';
 
 /** The process of the engine that runs the turns of this suite. */
-const PROCESS = 'facilitation-7';
+const PROCESS = 'moderation-7';
 
 const RUNTIME = { model: 'm', maxTokens: 100, maxToolIterations: 4 };
 
@@ -72,7 +72,7 @@ function row(overrides: Partial<AgentRow> = {}): AgentRow {
     description: null,
     privacyProfile: 'default',
     status: 'enabled',
-    archetype: 'facilitator',
+    blueprint: 'moderator',
     identityName: 'Mara',
     identityShortDescription: 'Moderates decisions.',
     createdAt: new Date(0),
@@ -85,14 +85,14 @@ describe('NativeToolCallContext', () => {
   function setup(): { deps: OrchestratorDeps; registry: NativeToolRegistry; seen: (NativeToolCallContext | undefined)[] } {
     const registry = new NativeToolRegistry();
     const seen: (NativeToolCallContext | undefined)[] = [];
-    registry.register('facilitation_status', {
-      spec: { name: 'facilitation_status', description: 's', input_schema: { type: 'object', properties: {} } },
+    registry.register('moderation_status', {
+      spec: { name: 'moderation_status', description: 's', input_schema: { type: 'object', properties: {} } },
       handler: async (_input: unknown, context?: NativeToolCallContext) => {
         seen.push(context);
         return 'ok';
       },
       agentId: ENGINE,
-      domain: 'facilitation',
+      domain: 'moderation',
     } as never);
     const deps = {
       client: new Anthropic({ apiKey: 'test-key' }),
@@ -177,14 +177,14 @@ describe('NativeToolCallContext', () => {
     const turn = openAgentTurn(built.orchestrator as never, undefined, { turnId: 't1', toolCall });
     await turn.run(() =>
       turnContext.run({ turnId: 't1', turnDate: '2026-11-18', toolCall }, () =>
-        orchestrator.dispatchTool('facilitation_status', {}),
+        orchestrator.dispatchTool('moderation_status', {}),
       ),
     );
     // Outside any turn the handler still learns which agent dispatched it.
-    await orchestrator.dispatchTool('facilitation_status', {});
+    await orchestrator.dispatchTool('moderation_status', {});
     // #2716 — a turn scope's copy without the kernel's record states nothing.
     await turnContext.run({ turnId: 't2', turnDate: '2026-11-18', toolCall }, () =>
-      orchestrator.dispatchTool('facilitation_status', {}),
+      orchestrator.dispatchTool('moderation_status', {}),
     );
     assert.deepEqual(seen, [toolCall, { agentSlug: 'mara' }, { agentSlug: 'mara' }]);
   });
@@ -196,8 +196,8 @@ describe('NativeToolCallContext', () => {
     // The CLI runtime restores a snapshot before a loopback dispatch; the
     // context is bound inside it (#2697: only the CLI runtime binds it).
     const runInCliTurn = await cliTurnToolCallContext('mara', groupTurn);
-    await runInCliTurn(() => dispatch.dispatch('facilitation_status', {}));
-    await dispatch.dispatch('facilitation_status', {});
+    await runInCliTurn(() => dispatch.dispatch('moderation_status', {}));
+    await dispatch.dispatch('moderation_status', {});
     assert.deepEqual(seen, [toolCall, { agentSlug: 'mara' }]);
     assert.deepEqual(runInCliTurn(() => currentToolCallContext()), toolCall);
     assert.equal(currentToolCallContext(), undefined);
@@ -222,7 +222,7 @@ describe('agentTurn service', () => {
       isEngine?: boolean;
       perMinute?: number;
       channels?: string[];
-      archetypeSettings?: (agentId: string) => Promise<Record<string, unknown>>;
+      blueprintSettings?: (agentId: string) => Promise<Record<string, unknown>>;
       now?: () => number;
     } = {},
   ) {
@@ -251,7 +251,7 @@ describe('agentTurn service', () => {
     };
     const agent = row(options.agent);
     // The real refusal gate in front of the fake model: an engine turn must pass it.
-    const bundleAgent = agent.archetype === 'facilitator' ? wrapFacilitatorAgent(inner, { agentSlug: 'mara' }) : inner;
+    const bundleAgent = agent.blueprint === 'moderator' ? wrapModeratorAgent(inner, { agentSlug: 'mara' }) : inner;
     const entry = {
       agent,
       plugins: options.granted === false ? [] : [{ pluginId: ENGINE, enabled: true }],
@@ -264,7 +264,7 @@ describe('agentTurn service', () => {
           get: (slug: string) => (slug === 'mara' ? entry : undefined),
           channelTypesWithIdentity: () => options.channels ?? ['teams'],
         }) as never,
-      ...(options.archetypeSettings ? { archetypeSettings: options.archetypeSettings } : {}),
+      ...(options.blueprintSettings ? { blueprintSettings: options.blueprintSettings } : {}),
       ...(options.now ? { now: options.now } : {}),
       // The turn looks its inbound event up among the events of its process.
       messages: f.hub,
@@ -281,7 +281,7 @@ describe('agentTurn service', () => {
     };
     const request = {
       agentSlug: 'mara',
-      sessionKey: 'facilitation-7',
+      sessionKey: 'moderation-7',
       channelType: 'teams',
       conversationId: CONVERSATION,
       inboundEventId: stored.eventId,
@@ -354,13 +354,13 @@ describe('agentTurn service', () => {
     assert.equal(inboundEventIsAttended({ receivedAt: 'not a date' }, at), false);
   });
 
-  it('states the facilitation process as the origin of its listed turn (ADR 0376)', async () => {
+  it('states the moderation process as the origin of its listed turn (ADR 0376)', async () => {
     const { service, request, seen } = await setup();
     assert.equal((await service.runTurn(request)).outcome, 'completed');
     assert.deepEqual(seen[0]?.origin, { kind: 'discussion', ref: PROCESS });
   });
 
-  it('runs one turn as the facilitator and returns the text', async () => {
+  it('runs one turn as the moderator and returns the text', async () => {
     const { service, request, seen, stored } = await setup();
     assert.deepEqual(await service.runTurn(request), {
       outcome: 'completed',
@@ -370,7 +370,7 @@ describe('agentTurn service', () => {
     const { input, engine, toolCall } = seen[0]!;
     assert.equal(input.userMessage, request.input);
     assert.equal(input.extraSystemHint, request.engineContext, 'engine state rides as the turn hint, after the identity');
-    assert.equal(input.sessionScope, 'facilitation:mara:facilitation-7');
+    assert.equal(input.sessionScope, 'moderation:mara:moderation-7');
     assert.deepEqual(input.origin, {
       channelType: 'teams',
       scope: { kind: 'conversation', conversationId: CONVERSATION },
@@ -393,7 +393,7 @@ describe('agentTurn service', () => {
     await service.runTurn(request);
     setAnswer('Two contributions are still open.');
     await service.runTurn({ ...request, inboundEventId: undefined, input: 'Timer: remind the group.' });
-    await service.runTurn({ ...request, sessionKey: 'facilitation-8', inboundEventId: undefined });
+    await service.runTurn({ ...request, sessionKey: 'moderation-8', inboundEventId: undefined });
     assert.deepEqual(seen[0]!.input.priorTurns, []);
     assert.deepEqual(seen[1]!.input.priorTurns, [
       { userMessage: request.input, assistantAnswer: 'Recorded for you: A > C > B.' },
@@ -410,10 +410,10 @@ describe('agentTurn service', () => {
     const a = await notEngine.service.runTurn(notEngine.request);
     assert.deepEqual([a.outcome, a.outcome === 'refused' && a.code], ['refused', 'not_bound']);
 
-    const standard = await setup({ agent: { archetype: 'standard' } });
+    const standard = await setup({ agent: { blueprint: 'standard' } });
     const b = await standard.service.runTurn(standard.request);
     assert.equal(b.outcome === 'refused' && b.code, 'not_bound');
-    assert.match(b.outcome === 'refused' ? b.message : '', /runs facilitators only/);
+    assert.match(b.outcome === 'refused' ? b.message : '', /runs moderators only/);
 
     const ungranted = await setup({ granted: false });
     const c = await ungranted.service.runTurn(ungranted.request);
@@ -435,7 +435,7 @@ describe('agentTurn service', () => {
       assert.equal(outcome.outcome === 'refused' && outcome.code, 'unavailable');
     }
     // Another process of the same plugin did not receive the event either.
-    const otherProcess = await service.runTurn(request, 'facilitation-8');
+    const otherProcess = await service.runTurn(request, 'moderation-8');
     assert.equal(otherProcess.outcome === 'refused' && otherProcess.code, 'unavailable');
     const invalid = await service.runTurn({ ...request, input: '' });
     assert.equal(invalid.outcome === 'refused' && invalid.code, 'unavailable');
@@ -468,13 +468,13 @@ describe('agentTurn service', () => {
     assert.deepEqual(seen[1]!.input.priorTurns, []);
   });
 
-  it('getProfile answers for a bound facilitator only', async () => {
+  it('getProfile answers for a bound moderator only', async () => {
     const { service } = await setup({ agent: { identityLanguage: 'en-GB' } });
     assert.deepEqual(await service.getProfile('mara'), {
       agentSlug: 'mara',
       // Deprecated in the plugin API, still answered (no major for one field).
-      kind: 'facilitator',
-      archetype: 'facilitator',
+      kind: 'moderator',
+      blueprint: 'moderator',
       displayName: 'Mara',
       shortDescription: 'Moderates decisions.',
       language: 'en-GB',
@@ -486,21 +486,21 @@ describe('agentTurn service', () => {
     assert.equal(profile?.language, 'de', 'falls back to the installation language');
     assert.equal(await service.getProfile('ghost'), undefined);
     assert.equal(await (await setup({ isEngine: false })).service.getProfile('mara'), undefined);
-    assert.equal(await (await setup({ agent: { archetype: 'standard' } })).service.getProfile('mara'), undefined);
+    assert.equal(await (await setup({ agent: { blueprint: 'standard' } })).service.getProfile('mara'), undefined);
   });
 
   // #2066 — field scenario without Teams: the profile names the channels the
-  // kernel routes an own bot of the facilitator on, Teams or not.
+  // kernel routes an own bot of the moderator on, Teams or not.
   it('getProfile names an own identity on Telegram on an instance without Teams', async () => {
     const { service } = await setup({ channels: ['telegram'] });
     assert.deepEqual((await service.getProfile('mara'))?.ownIdentityChannelTypes, ['telegram']);
   });
 
-  // #2066 — the facilitator's own defaults reach the plugin with its profile;
-  // only values that fit the archetype's declared fields, none when unset.
-  it('getProfile carries the facilitator settings its archetype declares', async () => {
-    const dispose = registerArchetype({
-      ...getArchetype('facilitator')!,
+  // #2066 — the moderator's own defaults reach the plugin with its profile;
+  // only values that fit the blueprint's declared fields, none when unset.
+  it('getProfile carries the moderator settings its blueprint declares', async () => {
+    const dispose = registerBlueprint({
+      ...getBlueprint('moderator')!,
       source: '@idaria/agent-facilitator',
       agentSettings: [
         {
@@ -518,7 +518,7 @@ describe('agentTurn service', () => {
     try {
       const seenIds: string[] = [];
       const { service } = await setup({
-        archetypeSettings: (agentId) => {
+        blueprintSettings: (agentId) => {
           seenIds.push(agentId);
           return Promise.resolve({
             default_decision_method: 'consent',
@@ -528,17 +528,17 @@ describe('agentTurn service', () => {
         },
       });
       const profile = await service.getProfile('mara');
-      assert.deepEqual(profile?.archetypeSettings, {
+      assert.deepEqual(profile?.blueprintSettings, {
         default_decision_method: 'consent',
         reminder_offsets_hours: [48, 4],
       });
       assert.equal(seenIds.length, 1);
-      const unset = await (await setup({ archetypeSettings: () => Promise.resolve({}) })).service.getProfile('mara');
-      assert.equal(unset?.archetypeSettings, undefined, 'nothing set = the instance settings apply');
+      const unset = await (await setup({ blueprintSettings: () => Promise.resolve({}) })).service.getProfile('mara');
+      assert.equal(unset?.blueprintSettings, undefined, 'nothing set = the instance settings apply');
       const failing = await (
-        await setup({ archetypeSettings: () => Promise.reject(new Error('db down')) })
+        await setup({ blueprintSettings: () => Promise.reject(new Error('db down')) })
       ).service.getProfile('mara');
-      assert.equal(failing?.archetypeSettings, undefined, 'a failed read falls back to the instance settings');
+      assert.equal(failing?.blueprintSettings, undefined, 'a failed read falls back to the instance settings');
       assert.equal(failing?.agentSlug, 'mara');
     } finally {
       dispose();

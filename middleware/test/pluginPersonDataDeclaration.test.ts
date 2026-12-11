@@ -166,13 +166,13 @@ describe('person-data declaration in the manifest (ADR 0426 K1)', () => {
     // Memory paths alone need no database access.
     assert.deepEqual(personDataIssues(PLUGIN, pluginWith({ memory: { trees: ['acme'], person_paths: ['acme/p/{email}'] } })), []);
     // A plugin that owns its database (ADR 0166) has its own access.
-    assert.deepEqual(personDataIssues(PLUGIN, pluginWith({ sql: { tables: validTables } }, { kind: 'archetype', requires: [] })), []);
+    assert.deepEqual(personDataIssues(PLUGIN, pluginWith({ sql: { tables: validTables } }, { kind: 'blueprint', requires: [] })), []);
   });
 
   it('a plugin that owns its database names tables of its own schema', () => {
     const plugin = pluginWith(
       { sql: { ledger: LEDGER, tables: [{ name: 'users', person: 'none' }] } },
-      { kind: 'archetype', requires: [] },
+      { kind: 'blueprint', requires: [] },
     );
     assert.deepEqual(personDataIssues(PLUGIN, plugin), []);
   });

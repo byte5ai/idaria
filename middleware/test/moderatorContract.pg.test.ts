@@ -1,16 +1,16 @@
 /**
- * Native facilitators, kernel contract suite (#2068, kernel half; epic #2043):
- * one facilitation from creation to purge, and what several facilitators and
+ * Native moderators, kernel contract suite (#2068, kernel half; epic #2043):
+ * one moderation from creation to purge, and what several moderators and
  * a meeting look like to the engine.
  *
  * End to end through the real kernel modules on Postgres, with a simulated
  * channel, a fixture engine plugin and a scripted model at the provider seam
- * (`_helpers/facilitatorKernelHarness.ts`). The engine works as a plugin
- * does since #2067: a facilitation is a process with an execution scope, and
+ * (`_helpers/moderatorKernelHarness.ts`). The engine works as a plugin
+ * does since #2067: a moderation is a process with an execution scope, and
  * it reads (`conversationMessages@2`), runs turns (`agentTurn@2`) and posts
  * (`conversationSend@2`) as that process. The engine plugin's own suite runs
  * the mirror image against a fake kernel; this one is what that fake has to
- * be true to. What is refused is in `facilitatorContractGuards.pg.test.ts`.
+ * be true to. What is refused is in `moderatorContractGuards.pg.test.ts`.
  */
 
 import { strict as assert } from 'node:assert';
@@ -24,19 +24,19 @@ import {
   CHAT,
   contractSuite,
   NEUTRALITY,
-} from './_helpers/facilitatorContractSuite.js';
+} from './_helpers/moderatorContractSuite.js';
 import {
-  bootFacilitatorKernel,
+  bootModeratorKernel,
   CHANNEL_PLUGIN,
   CHANNEL_TYPE,
   ENGINE_PLUGIN,
   systemText,
-} from './_helpers/facilitatorKernelHarness.js';
+} from './_helpers/moderatorKernelHarness.js';
 
-await contractSuite('native facilitators: kernel contract (pg)', 'facilitatorContract', (c) => {
-  it('walks one facilitation from creation to purge', async () => {
+await contractSuite('native moderators: kernel contract (pg)', 'moderatorContract', (c) => {
+  it('walks one moderation from creation to purge', async () => {
     // 1. Create → the engine is attached without a grant click.
-    const maraKey = await c.facilitator('mara', 'AAAA-MARA');
+    const maraKey = await c.moderator('mara', 'AAAA-MARA');
     assert.equal(maraKey, '28:aaaa-mara');
     const agent = await c.k.store.getAgentBySlug('mara');
     assert.deepEqual(
@@ -46,20 +46,20 @@ await contractSuite('native facilitators: kernel contract (pg)', 'facilitatorCon
 
     // 2. First contact: a mention in the group reaches the model, with the
     //    engine's tools only and the neutrality block closing the identity.
-    c.k.model.script({ tool: 'facilitation_start' }, { text: 'I will moderate this. Goal?' });
+    c.k.model.script({ tool: 'moderation_start' }, { text: 'I will moderate this. Goal?' });
     const bundle = c.k.registry.get('mara')!.built.bundle.agent;
     const first = await bundle.chat(c.groupMention('@mara please run a vote on the offsite date'));
     assert.equal(first.text.includes('I will moderate this. Goal?'), true);
     const request = c.k.model.requests[0]!;
     const toolNames = (request.tools ?? []).map((t) => t.name);
-    assert.ok(toolNames.includes('facilitation_start') && toolNames.includes('record_contribution'));
+    assert.ok(toolNames.includes('moderation_start') && toolNames.includes('record_contribution'));
     assert.equal(toolNames.includes('crm_lookup'), false, 'no business tool');
     assert.equal(toolNames.includes('memory'), false, 'no memory tool');
     const system = systemText(request);
     assert.ok(system.includes(NEUTRALITY));
     // The tool learned its conversation from the kernel, not from the model.
     assert.deepEqual(c.k.engine.toolCalls[0], {
-      tool: 'facilitation_start',
+      tool: 'moderation_start',
       input: {},
       context: {
         agentSlug: 'mara',
@@ -112,7 +112,7 @@ await contractSuite('native facilitators: kernel contract (pg)', 'facilitatorCon
     c.k.model.script({ tool: 'record_contribution', input: { ranking: ['A', 'C', 'B'] } }, { text: 'Recorded for you: A > C > B.' });
     const turn = await c.k.engine.agentTurn.runTurn({
       agentSlug: 'mara',
-      sessionKey: 'facilitation-1',
+      sessionKey: 'moderation-1',
       channelType: CHANNEL_TYPE,
       conversationId: CHAT,
       inboundEventId: vote.eventId,
@@ -228,7 +228,7 @@ await contractSuite('native facilitators: kernel contract (pg)', 'facilitatorCon
     // 10. Restart: a new kernel over the same database. The process, its
     //     scope and its subscription are rows, so the engine carries on.
     await c.k.stop();
-    c.k = await bootFacilitatorKernel({ pool: c.pool, graceMs: 0 });
+    c.k = await bootModeratorKernel({ pool: c.pool, graceMs: 0 });
     assert.equal(c.readsAll(maraKey), true, 'the subscription survived');
     c.k.channel.core.emitConversationMessage!(c.event({ kind: 'edited', revision: 1, text: 'C > A > B' }, maraKey));
     c.k.channel.core.emitConversationMessage!(c.event({ messageId: 'm2', author: { kind: 'teams-aad', id: BEN }, text: 'B > A > C' }, maraKey));
@@ -249,7 +249,7 @@ await contractSuite('native facilitators: kernel contract (pg)', 'facilitatorCon
     //     it: the gate applies again, sending is over, events are purged
     //     after the grace period (0 here).
     c.k.messagesWiring.enableReconcile();
-    await c.k.engine.execution.endScope(process.scopeId, 'facilitation closed');
+    await c.k.engine.execution.endScope(process.scopeId, 'moderation closed');
     await c.until('the subscription ends with the last open scope', () => !c.readsAll(maraKey));
     assert.equal(await c.k.engine.messages.modeOf(process.scope), undefined);
     const late = await c.k.engine.conversationSend.sendToConversation({
@@ -271,9 +271,9 @@ await contractSuite('native facilitators: kernel contract (pg)', 'facilitatorCon
     assert.deepEqual((await c.k.engine.messages.listSince(process.scope)).events, []);
   });
 
-  it('two facilitators in one conversation: one process holds it at a time, each keeps its own record', async () => {
-    const maraKey = await c.facilitator('mara', 'aaaa-mara');
-    const noraKey = await c.facilitator('nora', 'bbbb-nora');
+  it('two moderators in one conversation: one process holds it at a time, each keeps its own record', async () => {
+    const maraKey = await c.moderator('mara', 'aaaa-mara');
+    const noraKey = await c.moderator('nora', 'bbbb-nora');
     const mara = await c.moderate('mara');
 
     // The chat is reserved for mara's process. Nora's cannot start there, and
@@ -350,14 +350,14 @@ await contractSuite('native facilitators: kernel contract (pg)', 'facilitatorCon
     );
 
     // One ending does not end the other.
-    await c.k.engine.execution.endScope(mara.scopeId, 'facilitation closed');
+    await c.k.engine.execution.endScope(mara.scopeId, 'moderation closed');
     await c.until('the subscription of the ended process ends', async () => (await c.k.engine.messages.modeOf(mara.scope)) === undefined);
     assert.equal(c.readsAll(noraKey), true);
     assert.equal(await c.k.engine.messages.modeOf(nora.scope), 'all');
   });
 
-  it('without an identity of its own a facilitator is refused everywhere, never the default bot', async () => {
-    const created = await c.k.api('POST', '/agents', { slug: 'ida', name: 'ida', archetype: 'facilitator' });
+  it('without an identity of its own a moderator is refused everywhere, never the default bot', async () => {
+    const created = await c.k.api('POST', '/agents', { slug: 'ida', name: 'ida', blueprint: 'moderator' });
     assert.equal(created.status, 201);
     c.k.channel.botAdded(CHAT);
     // The scope is the engine's permission to act for the agent; the identity
@@ -386,7 +386,7 @@ await contractSuite('native facilitators: kernel contract (pg)', 'facilitatorCon
   });
 
   it('subscribe needs presence and readiness; both are reported with their reason', async () => {
-    await c.k.api('POST', '/agents', { slug: 'mara', name: 'mara', archetype: 'facilitator' });
+    await c.k.api('POST', '/agents', { slug: 'mara', name: 'mara', blueprint: 'moderator' });
     await c.k.provisionIdentity('mara', 'aaaa-mara');
     const process = await c.k.engine.openProcess('mara', CHAT);
     const absent = await c.k.engine.messages.subscribe(process.scope, { mode: 'all' });
@@ -418,7 +418,7 @@ await contractSuite('native facilitators: kernel contract (pg)', 'facilitatorCon
   });
 
   it('meeting lifecycle events reach the engine only for a moderated conversation', async () => {
-    await c.facilitator('mara', 'aaaa-mara');
+    await c.moderator('mara', 'aaaa-mara');
     const seen: string[] = [];
     c.k.engine.capabilities.onSessionEvent!('mara', (e) => void seen.push(`${e.kind}:${e.participants?.[0]?.principalId ?? '-'}`));
     const emit = (kind: 'session_started' | 'participant_joined', at: string): void =>

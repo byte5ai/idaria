@@ -79,18 +79,18 @@ export function createInstallRouter(deps: InstallDeps): Router {
         .json({ code: 'install.invalid_plugin_id', message: 'missing id' });
       return;
     }
-    const body = req.body as { confirm_archetype?: unknown; adopt_kept_data?: unknown } | undefined;
+    const body = req.body as { confirm_blueprint?: unknown; adopt_kept_data?: unknown } | undefined;
     let job: InstallCreateResponse['job'];
     let adopted: KeptDataSummary | undefined;
     try {
-      // #2088 — the explicit confirmation an archetype plugin needs; any other
+      // #2088 — the explicit confirmation a blueprint plugin needs; any other
       // value than `true` is "not confirmed".
-      const confirmedArchetype = body?.confirm_archetype === true;
-      deps.service.assertInstallable(pluginId, { confirmedArchetype });
+      const confirmedBlueprint = body?.confirm_blueprint === true;
+      deps.service.assertInstallable(pluginId, { confirmedBlueprint });
       const kept = await askAboutKeptData(deps, pluginId, body?.adopt_kept_data === true, res);
       if (kept === null) return;
       adopted = kept;
-      job = deps.service.create(pluginId, { confirmedArchetype });
+      job = deps.service.create(pluginId, { confirmedBlueprint });
     } catch (err) {
       if (
         deps.enrichMissingCapability &&

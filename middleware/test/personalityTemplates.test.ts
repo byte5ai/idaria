@@ -8,7 +8,7 @@ import {
 } from '../src/plugins/builder/personalityTemplates.ts';
 
 describe('PERSONALITY_TEMPLATES registry (issue #53)', () => {
-  it('ships 6 archetypes', () => {
+  it('ships 6 blueprints', () => {
     assert.equal(PERSONALITY_TEMPLATES.length, 6);
     const ids = PERSONALITY_TEMPLATES.map((t) => t.id).sort();
     assert.deepEqual(ids, [

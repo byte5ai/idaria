@@ -31,7 +31,7 @@ import {
   removedConductorOnlyTools,
   addedKernelCapabilities,
   updateConfirmationReasons,
-} from './archetypeUpdateConfirmation.js';
+} from './blueprintUpdateConfirmation.js';
 import type { DirectMessageGrantStore } from '../channels/operatorDirectSend/grantStore.js';
 import { cleanUpBindings, type AccessScopeGrantStore } from '../accessScopes/accessScopeGrantStore.js';
 import type { AdminAuditLog } from '../auth/adminAuditLog.js';
@@ -93,12 +93,12 @@ export interface IngestInput {
   reviewedInstallation?: InstalledManifestReview;
   /**
    * #2088 — the caller's explicit confirmation of an update that makes an
-   * installed plugin an archetype plugin, changes what its archetype is
+   * installed plugin a blueprint plugin, changes what its blueprint is
    * allowed, or moves its tables into its own schema (see
-   * `archetypeUpdateConfirmation.ts`). Absent or false, such an ingest is
-   * refused with `package.archetype_confirmation_required`.
+   * `blueprintUpdateConfirmation.ts`). Absent or false, such an ingest is
+   * refused with `package.blueprint_confirmation_required`.
    */
-  confirmArchetype?: boolean;
+  confirmBlueprint?: boolean;
 }
 
 export interface InstalledManifestReview {
@@ -187,7 +187,7 @@ export const INGEST_CONFLICT_CODES: ReadonlySet<string> = new Set([
   'package.duplicate_version',
   'package.downgrade_blocked',
   'package.install_review_stale',
-  'package.archetype_confirmation_required',
+  'package.blueprint_confirmation_required',
 ]);
 
 export interface PackageUploadServiceDeps {
@@ -668,7 +668,7 @@ export class PackageUploadService {
         );
       }
 
-      // --- 9a'. Archetype confirmation on an update (#2088) ----------------
+      // --- 9a'. Blueprint confirmation on an update (#2088) ----------------
       // Only for a plugin that is installed: `onPackageReady` swaps its
       // running instance further down, with no install job (where a fresh
       // install is confirmed) in between.
@@ -690,15 +690,15 @@ export class PackageUploadService {
             ],
           }
         : undefined;
-      if (replacedPlugin && installedDeclaration && this.deps.registry?.has(plugin.id) && input.confirmArchetype !== true) {
+      if (replacedPlugin && installedDeclaration && this.deps.registry?.has(plugin.id) && input.confirmBlueprint !== true) {
         const reasons = updateConfirmationReasons(installedDeclaration, plugin);
         if (reasons.length > 0) {
           return fail(
-            'package.archetype_confirmation_required',
-            `Version ${plugin.version} of ${plugin.id} changes what the plugin is to this instance (${reasons.join(', ')}); confirm the update explicitly (confirm_archetype).`,
+            'package.blueprint_confirmation_required',
+            `Version ${plugin.version} of ${plugin.id} changes what the plugin is to this instance (${reasons.join(', ')}); confirm the update explicitly (confirm_blueprint).`,
             {
               reasons,
-              archetype: plugin.archetype ?? null,
+              blueprint: plugin.blueprint ?? null,
               ...(reasons.includes('adds_kernel_capabilities')
                 ? { kernel_capabilities: addedKernelCapabilities(replacedPlugin, plugin) }
                 : {}),
@@ -733,12 +733,12 @@ export class PackageUploadService {
 
       // --- 9a'''. A confirmed `removes_conductor_only` (ADR-0423) -----------
       // The operator confirmed it here (upload, or Hub install with
-      // `confirm_archetype`). Recorded right before the activation that
+      // `confirm_blueprint`). Recorded right before the activation that
       // follows the swap (see there), so an ingest that fails before it
       // records nothing.
       const acceptConductorOnly =
         installedDeclaration !== undefined &&
-        input.confirmArchetype === true &&
+        input.confirmBlueprint === true &&
         removedConductorOnlyTools(installedDeclaration, plugin).length > 0;
 
       // --- 9a''. Kernel-capability grants follow the declaration (ADR-0407) --

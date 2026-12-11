@@ -3,7 +3,7 @@
 // sending follow the same table; sending is enforced by the execution
 // authorization, reading here.
 //
-//   scheduled   messages addressed to the facilitator   -> 'addressed'
+//   scheduled   messages addressed to the moderator   -> 'addressed'
 //   live        every human message                     -> 'all'
 //   confirming  every human message                     -> 'all'
 //   closed      nothing (the reservation is released)   -> 'none'

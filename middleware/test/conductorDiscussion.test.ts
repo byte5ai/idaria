@@ -269,7 +269,7 @@ describe('ConductorDiscussionService', () => {
     const { service, created } = serviceHarness({
       id: 'a',
       workflowId: 'wf-other',
-      agentSlug: 'facilitator',
+      agentSlug: 'moderator',
       channelType: 'teams',
       channelKey: 'conv-1',
       groupKey: null,

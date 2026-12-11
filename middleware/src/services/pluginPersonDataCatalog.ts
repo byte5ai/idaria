@@ -19,7 +19,7 @@ import {
   type PersonRowDeclaration,
 } from '@idaria/plugin-api';
 
-import { archetypeDatabaseNames } from '../platform/archetypeDatabase.js';
+import { blueprintDatabaseNames } from '../platform/blueprintDatabase.js';
 import { KERNEL_PERSON_DATA_DECLARATIONS, type KernelTableDeclaration } from '../platform/kernelPersonData.js';
 import { KERNEL_SQL_RELATIONS } from '../platform/kernelSqlRelations.js';
 import { sqlstateOf } from '../platform/pluginDataErrors.js';
@@ -169,7 +169,7 @@ function storedRowProblem(
   // A schema is only ever the plugin's own (ADR 0166); any other is not data
   // the kernel wrote.
   if (row.schemaName !== null) {
-    return row.schemaName === archetypeDatabaseNames(row.pluginId).schema ? undefined : 'invalid_declaration';
+    return row.schemaName === blueprintDatabaseNames(row.pluginId).schema ? undefined : 'invalid_declaration';
   }
   // On the shared schema the ledger is stored only for a version that
   // declared `permissions.sql` (it is required there); without it the plugin
@@ -209,7 +209,7 @@ function pluginEntries(
       ledger: row.ledger,
       withdrawn: row.withdrawn,
       declaredBy: 'plugin',
-      ...(row.schemaName !== null ? { actAs: archetypeDatabaseNames(row.pluginId).migrationRole } : {}),
+      ...(row.schemaName !== null ? { actAs: blueprintDatabaseNames(row.pluginId).migrationRole } : {}),
     });
   }
   return entries;
@@ -331,7 +331,7 @@ async function readLedgerGuarded(
   let outcome: LedgerReading | { readonly sqlStateClass: string };
   try {
     await client.query(`SET LOCAL lock_timeout = '${String(LEDGER_READ_LOCK_TIMEOUT_MS)}ms'`);
-    outcome = await readLedger(client, ledger, archetypeDatabaseNames(pluginId).schema, shared);
+    outcome = await readLedger(client, ledger, blueprintDatabaseNames(pluginId).schema, shared);
   } catch (err) {
     outcome = { sqlStateClass: sqlStateClassOf(err) };
   }
@@ -345,7 +345,7 @@ async function readLedgerGuarded(
  * the migration files its own ledger records as applied create. Kernel
  * relations are never a plugin's. Read-only; each ledger is read by
  * {@link readLedgerGuarded}. A ledger in the shared schema the kernel may not
- * read (42501) is reported as well; an archetype ledger it may not read is
+ * read (42501) is reported as well; a blueprint ledger it may not read is
  * not (the kernel holds its role without INHERIT; that plugin's tables are
  * its schema's).
  */
@@ -434,7 +434,7 @@ function undeclaredPlugins(
   const owners: Owner[] = [...candidates.keys()].map((id) => ({
     id,
     prefix: pluginTablePrefix(id),
-    schema: archetypeDatabaseNames(id).schema,
+    schema: blueprintDatabaseNames(id).schema,
     ledger: candidates.get(id) ?? null,
   }));
   const ledgers = new Map(owners.map((o) => [o.id, o.ledger]));

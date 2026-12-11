@@ -263,7 +263,7 @@ describe('#2574 plugin data purge procedure', () => {
     assert.deepEqual(result.dropped, ['plg_x_migrations']);
   });
 
-  it('takes the namespace lock (keyed like the archetype setup), then the ledger lock', async () => {
+  it('takes the namespace lock (keyed like the blueprint setup), then the ledger lock', async () => {
     const t = setup();
     const digest = await t.digest();
     await purgePluginData(t.deps, { pluginId: 'x', include: [], digest, actor: ACTOR });

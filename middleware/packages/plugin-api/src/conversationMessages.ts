@@ -1,5 +1,5 @@
 // Authenticated inbound conversation messages ('conversationMessages@1',
-// #2043): how an engine plugin (the facilitator) sees EVERY human message of a
+// #2043): how an engine plugin (the moderator) sees EVERY human message of a
 // group conversation it moderates, with authorship it cannot make up.
 //
 // The kernel persists each inbound message event the channel emits for a
@@ -113,7 +113,7 @@ export interface MessageTranscriptSegment {
 }
 
 export interface ConversationMessageScope {
-  /** The subscribing agent's slug. Must be a facilitator-kind agent with its
+  /** The subscribing agent's slug. Must be a moderator-kind agent with its
    *  own identity on the channel. */
   agentSlug: string;
   channelType: string;
@@ -125,11 +125,11 @@ export type ConversationMessageSubscribeOutcome =
   | {
       outcome: 'refused';
       /** 'no_identity': the agent has no own identity on this channel.
-       *  'not_facilitator': the agent kind may not receive all messages.
+       *  'not_moderator': the agent kind may not receive all messages.
        *  'not_present': the agent's bot was never observed in the conversation.
        *  'not_ready': the channel reported it cannot deliver all messages
        *  (see the readiness service for the precise reason). */
-      code: 'no_identity' | 'not_facilitator' | 'not_present' | 'not_ready' | 'unavailable';
+      code: 'no_identity' | 'not_moderator' | 'not_present' | 'not_ready' | 'unavailable';
       message: string;
     };
 
@@ -170,10 +170,10 @@ export interface ConversationMessagesService {
    * now? The exact form of what an engine otherwise has to infer from a
    * refused send or an empty replay: after its own restart, a revoked grant
    * or a disabled agent the kernel may have ended a subscription, and the
-   * engine has to reconcile its live facilitations against that. Read from
+   * engine has to reconcile its live moderations against that. Read from
    * the store, not from a cache, so it is right directly after boot. Answers
    * only for the caller's own subscriptions: `false` for another plugin's, for
-   * a caller that is not the facilitation engine, and for an unknown scope.
+   * a caller that is not the moderation engine, and for an unknown scope.
    * Optional: absent on a kernel before plugin-api 1.56.0.
    */
   isSubscribed?(scope: ConversationMessageScope): Promise<boolean>;
@@ -206,7 +206,7 @@ export interface MessageCardAnswer {
  * The second major: `ctx.services.get('conversationMessages@2')`, declared
  * as `conversationMessages@^2` under `optional_requires`.
  *
- * A subscription belongs to one PROCESS (a facilitation) and has a mode.
+ * A subscription belongs to one PROCESS (a moderation) and has a mode.
  * Every read names the process and returns only what that process received in
  * that conversation; a later process in the same conversation has its own
  * subscription and sees none of an earlier one's events.
@@ -247,7 +247,7 @@ export type ProcessSubscribeOutcome =
       outcome: 'refused';
       code:
         | 'no_identity'
-        | 'not_facilitator'
+        | 'not_moderator'
         | 'not_present'
         | 'not_ready'
         | 'unavailable'
@@ -300,7 +300,7 @@ export interface ProcessConversationMessagesService {
    * handler only when that person is a person target of an open execution
    * scope of one of the caller's processes of this agent. The handler decides
    * what it is: a status request it answers (`handled: true` with the text
-   * and the scope the answer is drawn from), or nothing of the facilitation
+   * and the scope the answer is drawn from), or nothing of the moderation
    * (`handled: false`). The kernel takes the authorization for the answer
    * (a direct message to that person under that scope; a `status_only`
    * person gets a `status` answer only) and gives the text as the agent's
@@ -315,7 +315,7 @@ export interface ProcessConversationMessagesService {
   /**
    * Who answers a message that ADDRESSES the agent in a group conversation
    * where one of the caller's processes listens in `addressed` mode (a
-   * facilitation in follow-up)? Optional: absent on a kernel that predates
+   * moderation in follow-up)? Optional: absent on a kernel that predates
    * it.
    *
    * Without a handler such a mention has two takers: the agent's ordinary
@@ -357,7 +357,7 @@ export interface ProcessConversationMessagesService {
    * The handler decides quickly whether the message asks to link this
    * conversation to one of `processIds`. The kernel guarantees only that the
    * request was made inside this conversation by `principalId`; whether that
-   * person may link (for a facilitation: an active home participant who
+   * person may link (for a moderation: an active home participant who
    * names it) is the PLUGIN's check. The readiness of the conversation at
    * link time is the plugin's check too; the kernel checks it again before
    * the session goes `live`. `handled: true` keeps the agent's

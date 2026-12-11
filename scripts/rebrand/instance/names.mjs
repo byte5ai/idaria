@@ -1,13 +1,13 @@
 /**
  * Database names of a plugin, under the OLD and the NEW rule.
  *
- * New names come from the kernel itself (`archetypeDatabaseNames`,
- * middleware/src/platform/archetypeDatabase.ts). Old names cannot: the rename
+ * New names come from the kernel itself (`blueprintDatabaseNames`,
+ * middleware/src/platform/blueprintDatabase.ts). Old names cannot: the rename
  * changed the role stem (`omadia_plg_` -> `idaria_plg_`) and the HMAC key that
  * shortens names longer than 63 characters (`omadia-identifier` ->
  * `idaria-identifier`). The old rule is therefore spelled out here, copied
  * from the kernel as it was before the rename (commit f35435669,
- * archetypeDatabase.ts lines 157-175). `sanitizedPluginPrefix` did not change
+ * blueprintDatabase.ts lines 157-175). `sanitizedPluginPrefix` did not change
  * and is the kernel's.
  */
 import { createHmac } from 'node:crypto';
@@ -24,8 +24,8 @@ export function fitIdentifierOld(stem, suffix) {
   return `${stem.slice(0, room)}_${digest}${suffix}`;
 }
 
-/** The pre-rename `archetypeDatabaseNames`, for an old plugin id. */
-export function oldArchetypeDatabaseNames(kernel, pluginId) {
+/** The pre-rename `blueprintDatabaseNames`, for an old plugin id. */
+export function oldBlueprintDatabaseNames(kernel, pluginId) {
   const folded = kernel.sanitizedPluginPrefix(pluginId);
   const ns = kernel.PLUGIN_LEDGER_NAMESPACE;
   return {
@@ -37,15 +37,15 @@ export function oldArchetypeDatabaseNames(kernel, pluginId) {
 }
 
 /** The kernel's names for a new plugin id. */
-export function newArchetypeDatabaseNames(kernel, pluginId) {
-  return kernel.archetypeDatabaseNames(pluginId);
+export function newBlueprintDatabaseNames(kernel, pluginId) {
+  return kernel.blueprintDatabaseNames(pluginId);
 }
 
 /** Old -> new object-name prefix for one id pair (`plg_omadia_x_` -> `plg_idaria_x_`). */
 export function tablePrefixPair(kernel, oldId, newId) {
   return {
-    from: oldArchetypeDatabaseNames(kernel, oldId).tablePrefix,
-    to: newArchetypeDatabaseNames(kernel, newId).tablePrefix,
+    from: oldBlueprintDatabaseNames(kernel, oldId).tablePrefix,
+    to: newBlueprintDatabaseNames(kernel, newId).tablePrefix,
   };
 }
 

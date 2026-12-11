@@ -30,7 +30,7 @@ import {
 import { createPluginDataPreviewTokens, PLUGIN_DATA_PREVIEW_TTL_MS } from '../src/platform/pluginDataPreviewToken.js';
 import { declarationEvidence, summaryOf, unknownNamespaces } from '../src/platform/pluginDataService.js';
 import {
-  archetypeDropStatements,
+  blueprintDropStatements,
   dropStatements,
   purgeTargets,
   truncateStatement,
@@ -529,9 +529,9 @@ describe('#2574 statements: every identifier quoted, kernel tables never dropped
     assert.equal(truncateStatement(inventory()), null);
   });
 
-  it('drops the archetype schema as its owner, then each role after DROP OWNED BY', () => {
+  it('drops the blueprint schema as its owner, then each role after DROP OWNED BY', () => {
     const inv = inventory({
-      archetype: {
+      blueprint: {
         schema: 'plg_x',
         schema_exists: true,
         relations: [],
@@ -540,7 +540,7 @@ describe('#2574 statements: every identifier quoted, kernel tables never dropped
         agents_stay_disabled: true,
       },
     });
-    assert.deepEqual(archetypeDropStatements(inv), [
+    assert.deepEqual(blueprintDropStatements(inv), [
       'GRANT "idaria_plg_x_mig" TO CURRENT_USER WITH SET TRUE, INHERIT FALSE',
       'SET LOCAL ROLE "idaria_plg_x_mig"',
       'DROP SCHEMA "plg_x" CASCADE',
@@ -558,11 +558,11 @@ describe('#2574 statements: every identifier quoted, kernel tables never dropped
     ]);
   });
 
-  it('keeps an archetype schema another known id folds to as well', () => {
+  it('keeps a blueprint schema another known id folds to as well', () => {
     const inv = inventory({
-      archetype: { schema: 'plg_x', schema_exists: true, relations: [], roles: [], shared_with: ['x-'], agents_stay_disabled: true },
+      blueprint: { schema: 'plg_x', schema_exists: true, relations: [], roles: [], shared_with: ['x-'], agents_stay_disabled: true },
     });
-    assert.deepEqual(archetypeDropStatements(inv), []);
+    assert.deepEqual(blueprintDropStatements(inv), []);
   });
 });
 

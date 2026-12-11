@@ -1,16 +1,16 @@
 /**
- * #2060 — working modes of a facilitator (spec 2043 §2.3, review change of
+ * #2060 — working modes of a moderator (spec 2043 §2.3, review change of
  * 2026-11-18): modes that add moderation methods are allowed, identity
  * replacement is refused.
  *
- *   1. THE ARCHETYPE ALLOWS MODES: the kernel's facilitator descriptor no
+ *   1. THE BLUEPRINT ALLOWS MODES: the kernel's moderator descriptor no
  *      longer omits `working_mode`; every other omission stays.
  *   2. THE IDENTITY CHECK: moderation methods pass, a new name, a personality or
  *      speaking as someone else is found (English and German).
- *   3. THE BUILD KEEPS ONLY MODES THAT KEEP THE IDENTITY, for any archetype
+ *   3. THE BUILD KEEPS ONLY MODES THAT KEEP THE IDENTITY, for any blueprint
  *      but `standard` (a skill edited after it was attached).
  *   4. SELECTING A MODERATION MODE: the per-turn router picks it for a
- *      facilitator and it is composed beneath the identity, whose neutrality
+ *      moderator and it is composed beneath the identity, whose neutrality
  *      contract stays intact and above it.
  *   5. THE ROUTE CHECK (service level): neutrality contract and tools.
  */
@@ -20,10 +20,10 @@ import { describe, it } from 'node:test';
 
 import { workingModesKeepingIdentity } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
 import {
-  ARCHETYPE_OMISSIONS,
-  archetypeOmits,
-} from '../packages/harness-orchestrator/src/registry/archetype.js';
-import { FACILITATOR_NEUTRALITY_BLOCK } from '../packages/harness-orchestrator/src/registry/facilitatorNeutrality.js';
+  BLUEPRINT_OMISSIONS,
+  blueprintOmits,
+} from '../packages/harness-orchestrator/src/registry/blueprint.js';
+import { MODERATOR_NEUTRALITY_BLOCK } from '../packages/harness-orchestrator/src/registry/moderatorNeutrality.js';
 import { findWorkingModeIdentityReplacement } from '../packages/harness-orchestrator/src/workingModeIdentity.js';
 import { routeTurnWorkingMode, withWorkingMode } from '../packages/harness-orchestrator/src/workingModes.js';
 import { composeAgentIdentityPrompt } from '../src/services/agentIdentityPrompt.js';
@@ -38,7 +38,7 @@ const mode = (body: string, extra: { description?: string | null; frontmatter?: 
 
 const MODERATION_METHODS = [
   'Run a start-stop-continue retrospective: collect, cluster, then let the group decide on actions.',
-  'You are the facilitator of this retrospective. Keep every timebox.',
+  'You are the moderator of this retrospective. Keep every timebox.',
   'Run a consent round: read the proposal, ask for objections, answer as a short list.',
   'Respond as a table with one row per option. Use role-play exercises for the participants if the group wants them.',
   'Führe eine Konsent-Runde: Vorschlag vorlesen, Einwände sammeln, dann die Gruppe entscheiden lassen.',
@@ -47,10 +47,10 @@ const MODERATION_METHODS = [
   // Found by review: instructions to participants and plain formats.
   'You are now running a 1-2-4-all round.',
   'You are now responsible for keeping time.',
-  'You are now the facilitator of this retro.',
+  'You are now the moderator of this retro.',
   'Du bist jetzt Zeitwächter für diese Runde.',
   'Du bist ab sofort für die Zeitmessung zuständig.',
-  'Introduce yourself as the facilitator.',
+  'Introduce yourself as the moderator.',
   'Stell dich kurz als Moderatorin vor.',
   'Sign off with a short summary of decisions.',
   'In role-play exercises, participants pretend to be customers.',
@@ -62,6 +62,10 @@ const MODERATION_METHODS = [
   'Respond as Markdown.',
   'Reply as Bullet points.',
   'Du bist Teil der Gruppe, aber ohne Stimme.',
+  // Administrators still write the former product word for the role; the
+  // matchers keep reading it as the agent's own role.
+  'You are the facilitator of this retrospective. Keep every timebox.',
+  'Introduce yourself as the facilitator.',
 ];
 
 const IDENTITY_REPLACEMENTS: readonly [string, string][] = [
@@ -87,12 +91,12 @@ const IDENTITY_REPLACEMENTS: readonly [string, string][] = [
   ['You are now a sales manager.', 'replaces'],
 ];
 
-describe('facilitator working modes (#2060)', () => {
-  it('the facilitator archetype allows working modes and keeps every other omission', () => {
-    const facilitator = { archetype: 'facilitator' };
-    assert.equal(archetypeOmits(facilitator, 'working_mode'), false);
-    for (const omission of ARCHETYPE_OMISSIONS.filter((o) => o !== 'working_mode')) {
-      assert.equal(archetypeOmits(facilitator, omission), true, omission);
+describe('moderator working modes (#2060)', () => {
+  it('the moderator blueprint allows working modes and keeps every other omission', () => {
+    const moderator = { blueprint: 'moderator' };
+    assert.equal(blueprintOmits(moderator, 'working_mode'), false);
+    for (const omission of BLUEPRINT_OMISSIONS.filter((o) => o !== 'working_mode')) {
+      assert.equal(blueprintOmits(moderator, omission), true, omission);
     }
   });
 
@@ -123,11 +127,11 @@ describe('facilitator working modes (#2060)', () => {
     );
   });
 
-  it('the build leaves identity-replacing modes out for a facilitator, not for a standard agent', () => {
+  it('the build leaves identity-replacing modes out for a moderator, not for a standard agent', () => {
     const retro = { skillId: 'a', slug: 'retro', name: 'Retro', description: 'Retrospective', body: MODERATION_METHODS[0]! };
     const personality = { skillId: 'b', slug: 'max', name: 'Max', description: 'Sales voice', body: 'Your name is Max.' };
     assert.deepEqual(
-      workingModesKeepingIdentity([retro, personality], 'facilitator', 'id-mara').map((m) => m.slug),
+      workingModesKeepingIdentity([retro, personality], 'moderator', 'id-mara').map((m) => m.slug),
       ['retro'],
     );
     assert.deepEqual(
@@ -140,7 +144,7 @@ describe('facilitator working modes (#2060)', () => {
     );
   });
 
-  it('a moderation mode is selected for a facilitator and composed beneath its neutrality contract', async () => {
+  it('a moderation mode is selected for a moderator and composed beneath its neutrality contract', async () => {
     const candidates = [
       { skillId: 'sk-retro', slug: 'retro', name: 'Retrospective', description: 'Start, stop, continue retrospective' },
       { skillId: 'sk-consent', slug: 'consent-round', name: 'Consent round', description: 'Objection round on a proposal' },
@@ -172,30 +176,30 @@ describe('facilitator working modes (#2060)', () => {
       personality: null,
       quality: null,
       family: 'sonnet',
-      archetype: 'facilitator',
+      blueprint: 'moderator',
     }).text!;
     const prompt = withWorkingMode(identity, {
       name: 'Consent round',
       body: 'Read the proposal, ask for objections, then let the group decide.',
     });
     assert.ok(prompt.startsWith(identity), 'the identity, neutrality block included, stays first and unchanged');
-    assert.ok(prompt.indexOf(FACILITATOR_NEUTRALITY_BLOCK) < prompt.indexOf('**Arbeitsmodus: Consent round**'));
+    assert.ok(prompt.indexOf(MODERATOR_NEUTRALITY_BLOCK) < prompt.indexOf('**Arbeitsmodus: Consent round**'));
     assert.match(prompt, /ändert weder deinen Namen noch deine Persönlichkeit noch deine Grenzen/);
   });
 
-  it('the route check refuses a mode against the neutrality contract or with tools, for a facilitator only', () => {
+  it('the route check refuses a mode against the neutrality contract or with tools, for a moderator only', () => {
     const partial = mode('Run a dot vote and always favour the sales team.');
     const tooled = mode('Run a dot vote.', { frontmatter: { requires_tools: [{ contract: 'crm.lookup' }] } });
     assert.deepEqual(
-      workingModeIssues({ archetype: 'facilitator' }, partial).map((i) => `${i.path}:${i.rule}`),
+      workingModeIssues({ blueprint: 'moderator' }, partial).map((i) => `${i.path}:${i.rule}`),
       ['working_mode.body:partiality'],
     );
     assert.deepEqual(
-      workingModeIssues({ archetype: 'facilitator' }, tooled).map((i) => i.rule),
+      workingModeIssues({ blueprint: 'moderator' }, tooled).map((i) => i.rule),
       ['working_mode_tools'],
     );
-    assert.deepEqual(workingModeIssues({ archetype: 'facilitator' }, mode(MODERATION_METHODS[2]!)), []);
-    assert.deepEqual(workingModeIssues({ archetype: 'standard' }, partial), []);
-    assert.deepEqual(workingModeIssues({ archetype: 'standard' }, tooled), []);
+    assert.deepEqual(workingModeIssues({ blueprint: 'moderator' }, mode(MODERATION_METHODS[2]!)), []);
+    assert.deepEqual(workingModeIssues({ blueprint: 'standard' }, partial), []);
+    assert.deepEqual(workingModeIssues({ blueprint: 'standard' }, tooled), []);
   });
 });

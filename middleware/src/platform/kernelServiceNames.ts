@@ -53,7 +53,7 @@ export const KERNEL_PUBLISHED_SERVICE_NAMES: ReadonlySet<string> = new Set([
   'eventCatalogRegistry',
   'executionAuthorization',
   'executionGrants',
-  'facilitatorConversations',
+  'moderatorConversations',
   'fileLinkRenewal',
   'generatedObjects',
   'grantVerification',
