@@ -207,7 +207,7 @@ export interface McpServerRow {
   readonly lastScanError?: string | null;
   /** Marketplace provenance (issue #455). `manual` for pre-0010 rows. */
   readonly source: 'manual' | 'marketplace';
-  readonly registryId: string | null;
+  readonly mcpSourceId: string | null;
   readonly license: string | null;
   readonly author: string | null;
   readonly sourceUrl: string | null;
@@ -388,7 +388,7 @@ export interface McpServerInput {
   readonly status?: 'enabled' | 'disabled';
   /** Marketplace provenance (epic #459 W3, issue #455). Defaults to manual. */
   readonly source?: 'manual' | 'marketplace';
-  readonly registryId?: string | null;
+  readonly mcpSourceId?: string | null;
   readonly license?: string | null;
   readonly author?: string | null;
   readonly sourceUrl?: string | null;
@@ -410,17 +410,17 @@ export interface SkillToolBindingRow {
   readonly boundAt: Date;
 }
 
-/** One configured MCP registry catalog source (issue #455). */
-export interface McpRegistryRow {
+/** One configured MCP source catalog source (issue #455). */
+export interface McpSourceRow {
   readonly id: string;
   readonly name: string;
   readonly url: string;
   readonly authKind: 'none' | 'bearer';
   // NOTE: the bearer token is intentionally absent from the persisted row.
   // It is a secret-at-rest and lives ONLY in the SecretVault (namespace
-  // `@idaria/mcp-registry`, key = id) — see McpRegistrySecretService and
+  // `@idaria/mcp-registry`, key = id) — see McpSourceSecretService and
   // migration 0020 (issue #463 item 5). Resolve it at runtime when building
-  // the McpRegistryClient's McpRegistryConfig.
+  // the McpSourceClient's McpSourceConfig.
   /** Catalog-API dialect selecting the client normalizer (issue #455 W7). */
   readonly kind: 'official' | 'smithery' | 'generic';
   readonly createdAt: Date;
@@ -535,7 +535,7 @@ interface McpServerDbRow {
   last_scan_error?: string | null;
   // Marketplace provenance (issue #455); absent on pre-0010 rows in tests.
   source?: 'manual' | 'marketplace';
-  registry_id?: string | null;
+  mcp_source_id?: string | null;
   license?: string | null;
   author?: string | null;
   source_url?: string | null;
@@ -550,18 +550,18 @@ interface McpServerDbRow {
   plugin_only?: boolean;
 }
 
-interface McpRegistryDbRow {
+interface McpSourceDbRow {
   id: string;
   name: string;
   url: string;
   auth_kind: 'none' | 'bearer';
   // token column still exists (migration 0020, expand phase) but is never
-  // mapped onto McpRegistryRow — the secret lives in the vault, not the row.
+  // mapped onto McpSourceRow — the secret lives in the vault, not the row.
   kind?: 'official' | 'smithery' | 'generic';
   created_at: Date;
 }
 
-function mapMcpRegistry(r: McpRegistryDbRow): McpRegistryRow {
+function mapMcpSource(r: McpSourceDbRow): McpSourceRow {
   return {
     id: r.id,
     name: r.name,
@@ -882,7 +882,7 @@ function mapMcpServer(r: McpServerDbRow): McpServerRow {
     lastScanAt: r.last_scan_at ?? null,
     lastScanError: r.last_scan_error ?? null,
     source: r.source ?? 'manual',
-    registryId: r.registry_id ?? null,
+    mcpSourceId: r.mcp_source_id ?? null,
     license: r.license ?? null,
     author: r.author ?? null,
     sourceUrl: r.source_url ?? null,
@@ -1958,52 +1958,52 @@ export class AgentGraphStore {
     return (result.rowCount ?? 0) > 0;
   }
 
-  // ── MCP registries (epic #459 W3, issue #455) ──────────────────────────────
+  // ── MCP sources (epic #459 W3, issue #455) ──────────────────────────────
 
-  async listMcpRegistries(): Promise<readonly McpRegistryRow[]> {
-    const { rows } = await this.pool.query<McpRegistryDbRow>(
-      'SELECT * FROM mcp_registries ORDER BY created_at',
+  async listMcpSources(): Promise<readonly McpSourceRow[]> {
+    const { rows } = await this.pool.query<McpSourceDbRow>(
+      'SELECT * FROM mcp_sources ORDER BY created_at',
     );
-    return rows.map(mapMcpRegistry);
+    return rows.map(mapMcpSource);
   }
 
-  async createMcpRegistry(input: {
+  async createMcpSource(input: {
     readonly name: string;
     readonly url: string;
     readonly authKind?: 'none' | 'bearer';
     readonly kind?: 'official' | 'smithery' | 'generic';
-  }): Promise<McpRegistryRow> {
+  }): Promise<McpSourceRow> {
     // The bearer token is NOT written here — the caller persists it to the
-    // vault via McpRegistrySecretService.setToken(row.id, token) after create.
-    const { rows } = await this.pool.query<McpRegistryDbRow>(
-      `INSERT INTO mcp_registries (name, url, auth_kind, kind)
+    // vault via McpSourceSecretService.setToken(row.id, token) after create.
+    const { rows } = await this.pool.query<McpSourceDbRow>(
+      `INSERT INTO mcp_sources (name, url, auth_kind, kind)
        VALUES ($1,$2,COALESCE($3,'none'),COALESCE($4,'generic'))
        RETURNING *`,
       [input.name, input.url, input.authKind ?? null, input.kind ?? null],
     );
-    return mapMcpRegistry(rows[0]!);
+    return mapMcpSource(rows[0]!);
   }
 
-  async deleteMcpRegistry(id: string): Promise<void> {
+  async deleteMcpSource(id: string): Promise<void> {
     // The vault token (if any) is removed by the caller via
-    // McpRegistrySecretService.deleteToken(id) — the store has no vault handle.
-    await this.pool.query('DELETE FROM mcp_registries WHERE id = $1', [id]);
+    // McpSourceSecretService.deleteToken(id) — the store has no vault handle.
+    await this.pool.query('DELETE FROM mcp_sources WHERE id = $1', [id]);
   }
 
   // ── Legacy plaintext token backfill (issue #463 item 5) ────────────────────
   // Source + clear helpers for the one-time boot migration of any pre-0020
-  // plaintext `mcp_registries.token` into the vault. Kept separate from
-  // mapMcpRegistry so the secret never rides on the ordinary row type.
+  // plaintext `mcp_sources.token` into the vault. Kept separate from
+  // mapMcpSource so the secret never rides on the ordinary row type.
 
-  async listLegacyMcpRegistryTokens(): Promise<readonly { id: string; token: string }[]> {
+  async listLegacyMcpSourceTokens(): Promise<readonly { id: string; token: string }[]> {
     const { rows } = await this.pool.query<{ id: string; token: string }>(
-      `SELECT id, token FROM mcp_registries WHERE token IS NOT NULL`,
+      `SELECT id, token FROM mcp_sources WHERE token IS NOT NULL`,
     );
     return rows;
   }
 
-  async clearLegacyMcpRegistryToken(id: string): Promise<void> {
-    await this.pool.query('UPDATE mcp_registries SET token = NULL WHERE id = $1', [id]);
+  async clearLegacyMcpSourceToken(id: string): Promise<void> {
+    await this.pool.query('UPDATE mcp_sources SET token = NULL WHERE id = $1', [id]);
   }
 
   /** Bump the config epoch of every grant on a server (epic #459, codex
@@ -2527,7 +2527,7 @@ export class AgentGraphStore {
     try {
       const { rows } = await this.pool.query<McpServerDbRow>(
         `INSERT INTO mcp_servers
-           (name, transport, endpoint, headers, secret_ref, status, source, registry_id, license, author, source_url, config_schema, catalog_id, plugin_only)
+           (name, transport, endpoint, headers, secret_ref, status, source, mcp_source_id, license, author, source_url, config_schema, catalog_id, plugin_only)
          VALUES ($1,$2,$3,COALESCE($4::jsonb,'{}'::jsonb),$5,COALESCE($6,'enabled'),COALESCE($7,'manual'),$8,$9,$10,$11,COALESCE($12::jsonb,'[]'::jsonb),$13,COALESCE($14,false))
          RETURNING *`,
         [
@@ -2538,7 +2538,7 @@ export class AgentGraphStore {
           input.secretRef ?? null,
           input.status ?? null,
           input.source ?? null,
-          input.registryId ?? null,
+          input.mcpSourceId ?? null,
           input.license ?? null,
           input.author ?? null,
           input.sourceUrl ?? null,

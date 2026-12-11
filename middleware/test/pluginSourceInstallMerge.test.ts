@@ -5,9 +5,9 @@ import type { Server } from 'node:http';
 import { createHash } from 'node:crypto';
 import express from 'express';
 
-import { RegistryClient, type RegistryClientDeps } from '../src/plugins/registryClient.js';
+import { PluginSourceClient, type PluginSourceClientDeps } from '../src/plugins/pluginSourceClient.js';
 import { createStoreRouter } from '../src/routes/store.js';
-import { createRegistryInstallRouter } from '../src/routes/registryInstall.js';
+import { createPluginSourceInstallRouter } from '../src/routes/pluginSourceInstall.js';
 import type { Plugin } from '../src/api/admin-v1.js';
 import type { PluginCatalog } from '../src/plugins/manifestLoader.js';
 import { InMemoryInstalledRegistry, type InstalledRegistry } from '../src/plugins/installedRegistry.js';
@@ -56,7 +56,7 @@ function indexJson(extraPlugins: unknown[] = []): string {
   });
 }
 
-function mockFetch(routes: Record<string, () => Response>): RegistryClientDeps['fetchImpl'] {
+function mockFetch(routes: Record<string, () => Response>): PluginSourceClientDeps['fetchImpl'] {
   return async (input) => {
     const url = typeof input === 'string' ? input : String(input);
     return routes[url]?.() ?? new Response('nf', { status: 404 });
@@ -126,13 +126,13 @@ const fakeRegistry = {
 
 // --- C3: store merge -------------------------------------------------------
 
-describe('store router · remote registry merge (C3)', () => {
+describe('store router · remote source merge (C3)', () => {
   let server: Server;
   let base: string;
 
   before(async () => {
-    const client = new RegistryClient({
-      registries: [{ name: 'idaria-public', url: HUB }],
+    const client = new PluginSourceClient({
+      sources: [{ name: 'idaria-public', url: HUB }],
       log: () => {},
       fetchImpl: mockFetch({
         [`${HUB}/registry/index.json`]: () =>
@@ -184,7 +184,7 @@ describe('store router · remote registry merge (C3)', () => {
     await new Promise<void>((r) => server.close(() => r()));
   });
 
-  it('merges remote plugins, local wins on collision and keeps no hub source (#1459)', async () => {
+  it('merges remote plugins, local wins on collision and keeps no source (#1459)', async () => {
     const body = (await (await fetch(base)).json()) as { items: Plugin[]; total: number };
     const byId = new Map(body.items.map((p) => [p.id, p]));
 
@@ -194,7 +194,7 @@ describe('store router · remote registry merge (C3)', () => {
 
     // collision: the LOCAL dup wins on content (name + install_state). This
     // router has no package provenance, so nothing says the local bytes are
-    // the hub's artifact — no `source` (#1459). Provenance-aware tagging is
+    // the source's artifact — no `source` (#1459). Provenance-aware tagging is
     // covered in storeCatalogProjection.test.ts.
     assert.equal(byId.get('@x/dup')!.name, 'Dup Local');
     assert.equal(byId.get('@x/dup')!.install_state, 'installed');
@@ -204,7 +204,7 @@ describe('store router · remote registry merge (C3)', () => {
     const office = byId.get('@idaria/plugin-office')!;
     assert.equal(office.install_state, 'available');
     assert.equal(office.signed, false);
-    assert.equal(office.source?.registry, 'idaria-public');
+    assert.equal(office.source?.name, 'idaria-public');
     assert.equal(office.source?.sha256, ZIP_SHA);
     assert.deepEqual(office.provides, ['office@1']);
   });
@@ -218,10 +218,10 @@ describe('store router · remote registry merge (C3)', () => {
   });
 });
 
-describe('store router · degrades when a registry is down', () => {
-  it('returns local items even if the registry fetch fails', async () => {
-    const client = new RegistryClient({
-      registries: [{ name: 'down', url: 'https://down.test' }],
+describe('store router · degrades when a source is down', () => {
+  it('returns local items even if the source fetch fails', async () => {
+    const client = new PluginSourceClient({
+      sources: [{ name: 'down', url: 'https://down.test' }],
       log: () => {},
       fetchImpl: mockFetch({}), // every fetch 404s
     });
@@ -242,9 +242,9 @@ describe('store router · degrades when a registry is down', () => {
 });
 
 describe('store router · detail resolves a remote-only plugin (C3)', () => {
-  it('GET /:id returns the hub plugin with source; 404 for unknown', async () => {
-    const client = new RegistryClient({
-      registries: [{ name: 'idaria-public', url: HUB }],
+  it('GET /:id returns the source plugin with source; 404 for unknown', async () => {
+    const client = new PluginSourceClient({
+      sources: [{ name: 'idaria-public', url: HUB }],
       log: () => {},
       fetchImpl: mockFetch({
         [`${HUB}/registry/index.json`]: () => new Response(indexJson()),
@@ -259,7 +259,7 @@ describe('store router · detail resolves a remote-only plugin (C3)', () => {
       assert.equal(res.status, 200);
       const body = (await res.json()) as { plugin: Plugin; install_available: boolean };
       assert.equal(body.plugin.id, '@idaria/plugin-office');
-      assert.equal(body.plugin.source?.registry, 'idaria-public');
+      assert.equal(body.plugin.source?.name, 'idaria-public');
       assert.equal(body.install_available, true);
 
       const miss = await fetch(`${base}/${encodeURIComponent('@x/ghost')}`);
@@ -270,7 +270,7 @@ describe('store router · detail resolves a remote-only plugin (C3)', () => {
   });
 });
 
-describe('store router · setup_guide flows from the registry manifest_summary', () => {
+describe('store router · setup_guide flows from the source manifest_summary', () => {
   const GUIDE = {
     en: '## Create a Discord bot\n1. Open the Developer Portal …',
     de: '## Discord-Bot anlegen\n1. Developer Portal öffnen …',
@@ -314,9 +314,9 @@ describe('store router · setup_guide flows from the registry manifest_summary',
     });
   }
 
-  it('GET /:id surfaces plugin.setup_guide for a hub-only plugin', async () => {
-    const client = new RegistryClient({
-      registries: [{ name: 'idaria-public', url: HUB }],
+  it('GET /:id surfaces plugin.setup_guide for a source-only plugin', async () => {
+    const client = new PluginSourceClient({
+      sources: [{ name: 'idaria-public', url: HUB }],
       log: () => {},
       fetchImpl: mockFetch({
         [`${HUB}/registry/index.json`]: () => new Response(indexWithGuide()),
@@ -337,9 +337,9 @@ describe('store router · setup_guide flows from the registry manifest_summary',
     }
   });
 
-  it('omits setup_guide when the registry advertises none', async () => {
-    const client = new RegistryClient({
-      registries: [{ name: 'idaria-public', url: HUB }],
+  it('omits setup_guide when the source advertises none', async () => {
+    const client = new PluginSourceClient({
+      sources: [{ name: 'idaria-public', url: HUB }],
       log: () => {},
       fetchImpl: mockFetch({
         [`${HUB}/registry/index.json`]: () => new Response(indexJson()),
@@ -411,12 +411,12 @@ function indexWith(id: string, latest: string): string {
 
 const TEAMS = '@idaria/channel-teams';
 
-async function storeServer(catalogPlugins: Plugin[], installed: Record<string, string>, hubLatest: string) {
-  const client = new RegistryClient({
-    registries: [{ name: 'idaria-public', url: HUB }],
+async function storeServer(catalogPlugins: Plugin[], installed: Record<string, string>, sourceLatest: string) {
+  const client = new PluginSourceClient({
+    sources: [{ name: 'idaria-public', url: HUB }],
     log: () => {},
     fetchImpl: mockFetch({
-      [`${HUB}/registry/index.json`]: () => new Response(indexWith(TEAMS, hubLatest)),
+      [`${HUB}/registry/index.json`]: () => new Response(indexWith(TEAMS, sourceLatest)),
     }),
   });
   const app = express();
@@ -434,7 +434,7 @@ async function storeServer(catalogPlugins: Plugin[], installed: Record<string, s
 }
 
 describe('store router · update detection (C6)', () => {
-  it('flags update-available + available_version when the hub is newer', async () => {
+  it('flags update-available + available_version when the source is newer', async () => {
     const { server, base } = await storeServer(
       [plugin(TEAMS, { version: '0.10.1', kind: 'channel' })],
       { [TEAMS]: '0.10.1' },
@@ -446,14 +446,14 @@ describe('store router · update detection (C6)', () => {
       assert.equal(t.install_state, 'update-available');
       assert.equal(t.available_version, '0.11.0');
       // #1459 — an update is offered whatever the installed bytes' origin;
-      // the hub `source` tag needs provenance this fixture does not have.
+      // the `source` tag needs provenance this fixture does not have.
       assert.equal(t.source, undefined);
     } finally {
       await new Promise<void>((r) => server.close(() => r()));
     }
   });
 
-  it('stays installed when the hub is NOT newer (numeric semver: 0.10.1 > 0.2.0)', async () => {
+  it('stays installed when the source is NOT newer (numeric semver: 0.10.1 > 0.2.0)', async () => {
     const { server, base } = await storeServer(
       [plugin(TEAMS, { version: '0.10.1', kind: 'channel' })],
       { [TEAMS]: '0.10.1' },
@@ -464,7 +464,7 @@ describe('store router · update detection (C6)', () => {
       const t = body.items.find((p) => p.id === TEAMS)!;
       assert.equal(t.install_state, 'installed');
       assert.equal(t.available_version, undefined);
-      assert.equal(t.source, undefined, 'no hub source without provenance (#1459)');
+      assert.equal(t.source, undefined, 'no source without provenance (#1459)');
     } finally {
       await new Promise<void>((r) => server.close(() => r()));
     }
@@ -491,15 +491,15 @@ describe('store router · update detection (C6)', () => {
 
 // --- C2: remote install ----------------------------------------------------
 
-describe('registry install router (C2)', () => {
+describe('source install router (C2)', () => {
   let server: Server;
   let base: string;
   let ingestCalls: IngestInput[];
   let ingestResult: IngestResult;
 
   const makeClient = () =>
-    new RegistryClient({
-      registries: [{ name: 'idaria-public', url: HUB }],
+    new PluginSourceClient({
+      sources: [{ name: 'idaria-public', url: HUB }],
       log: () => {},
       fetchImpl: mockFetch({
         [`${HUB}/registry/index.json`]: () => new Response(indexJson()),
@@ -518,8 +518,8 @@ describe('registry install router (C2)', () => {
     const app = express();
     app.use(express.json());
     app.use(
-      '/install/registry',
-      createRegistryInstallRouter({
+      '/install/source',
+      createPluginSourceInstallRouter({
         client: makeClient(),
         packageUpload: fakeUpload,
         catalog: fakeCatalog([]),
@@ -527,7 +527,7 @@ describe('registry install router (C2)', () => {
       }),
     );
     server = await listenLoopback(app);
-    base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/install/registry`;
+    base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/install/source`;
   });
 
   after(async () => {
@@ -555,14 +555,14 @@ describe('registry install router (C2)', () => {
     const body = (await res.json()) as Record<string, unknown>;
     assert.equal(body['plugin_id'], '@idaria/plugin-office');
     assert.equal(body['version'], '0.1.0');
-    assert.equal(body['registry'], 'idaria-public');
+    assert.equal(body['source'], 'idaria-public');
     assert.match(String((body['next'] as Record<string, string>)['install']), /\/api\/v1\/install\/plugins\//);
 
-    // ingest got the verified bytes + a registry-attributed uploadedBy
+    // ingest got the verified bytes + a source-attributed uploadedBy
     assert.equal(ingestCalls.length, 1);
     assert.ok(ingestCalls[0]!.fileBuffer.equals(ZIP));
     assert.equal(ingestCalls[0]!.sha256, ZIP_SHA);
-    assert.equal(ingestCalls[0]!.uploadedBy, 'registry:idaria-public');
+    assert.equal(ingestCalls[0]!.uploadedBy, 'source:idaria-public');
   });
 
   it('404 for an unknown plugin and an unknown version', async () => {
@@ -663,7 +663,7 @@ describe('registry install router (C2)', () => {
 // to land on the catch-all 500 with the pipeline's code dropped. Driven through
 // the real resolver: the target ingests, its parent is refused, and the parent
 // does not turn up in the catalog afterwards.
-describe('registry install router · a refused depends_on parent', () => {
+describe('source install router · a refused depends_on parent', () => {
   const PARENT = '@idaria/integration-parent';
   const PARENT_ZIP = Buffer.from('PK\x03\x04 parent plugin zip');
   const PARENT_SHA = createHash('sha256').update(PARENT_ZIP).digest('hex');
@@ -696,8 +696,8 @@ describe('registry install router · a refused depends_on parent', () => {
 
   it('answers 409 with the ingest code instead of 500', async () => {
     const ingested: string[] = [];
-    const client = new RegistryClient({
-      registries: [{ name: 'idaria-public', url: HUB }],
+    const client = new PluginSourceClient({
+      sources: [{ name: 'idaria-public', url: HUB }],
       log: () => {},
       fetchImpl: mockFetch({
         [`${HUB}/registry/index.json`]: () => new Response(indexJson([parentEntry()])),
@@ -732,8 +732,8 @@ describe('registry install router · a refused depends_on parent', () => {
     const app = express();
     app.use(express.json());
     app.use(
-      '/install/registry',
-      createRegistryInstallRouter({
+      '/install/source',
+      createPluginSourceInstallRouter({
         client,
         packageUpload,
         // The target is in the catalog with an unmet parent; the parent is not,
@@ -745,7 +745,7 @@ describe('registry install router · a refused depends_on parent', () => {
       }),
     );
     const server = await listenLoopback(app);
-    const base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/install/registry`;
+    const base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/install/source`;
     try {
       const res = await fetch(`${base}/${encodeURIComponent('@idaria/plugin-office')}`, {
         method: 'POST',
@@ -762,15 +762,15 @@ describe('registry install router · a refused depends_on parent', () => {
   });
 });
 
-describe('registry install router · no registries configured', () => {
+describe('source install router · no sources configured', () => {
   it('409 when nothing is configured', async () => {
-    const client = new RegistryClient({ registries: [], log: () => {} });
+    const client = new PluginSourceClient({ sources: [], log: () => {} });
     const fakeUpload = { ingest: async () => ({ ok: true }) } as unknown as PackageUploadService;
     const app = express();
     app.use(express.json());
     app.use(
-      '/install/registry',
-      createRegistryInstallRouter({
+      '/install/source',
+      createPluginSourceInstallRouter({
         client,
         packageUpload: fakeUpload,
         catalog: fakeCatalog([]),
@@ -778,7 +778,7 @@ describe('registry install router · no registries configured', () => {
       }),
     );
     const server = await listenLoopback(app);
-    const base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/install/registry`;
+    const base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/install/source`;
     try {
       const res = await fetch(`${base}/${encodeURIComponent('@idaria/plugin-office')}`, { method: 'POST' });
       assert.equal(res.status, 409);

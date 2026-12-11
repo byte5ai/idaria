@@ -5,12 +5,12 @@ import express from 'express';
 
 import {
   MAX_INDEX_TIMEOUT_MS,
-  RegistryClient,
-  type RegistryClientDeps,
-} from '../src/plugins/registryClient.js';
+  PluginSourceClient,
+  type PluginSourceClientDeps,
+} from '../src/plugins/pluginSourceClient.js';
 import { describeError } from '../src/platform/describeError.js';
 import { createStoreRouter } from '../src/routes/store.js';
-import { createRegistryInstallRouter } from '../src/routes/registryInstall.js';
+import { createPluginSourceInstallRouter } from '../src/routes/pluginSourceInstall.js';
 import type { Plugin, StoreListResponse } from '../src/api/admin-v1.js';
 import type { PluginCatalog } from '../src/plugins/manifestLoader.js';
 import type { InstalledRegistry } from '../src/plugins/installedRegistry.js';
@@ -18,19 +18,19 @@ import type { PackageUploadService } from '../src/plugins/packageUploadService.j
 import { listenLoopback } from './_helpers/listenLoopback.js';
 
 /**
- * #1458 — one slow registry must not hold the store hostage: bounded fetches
- * (body included), cached outcomes, one in-flight fetch per registry.
- * #1482 — a failing registry is reported with its reason, also to the store
+ * #1458 — one slow source must not hold the store hostage: bounded fetches
+ * (body included), cached outcomes, one in-flight fetch per source.
+ * #1482 — a failing source is reported with its reason, also to the store
  * and the install route.
  */
 
 const SHA = 'a'.repeat(64);
 const silent = (): void => {};
 
-function indexJson(registryUrl: string, ids: string[] = ['@x/remote']): string {
+function indexJson(sourceUrl: string, ids: string[] = ['@x/remote']): string {
   return JSON.stringify({
     schema_version: '1',
-    registry: { name: 'r', url: registryUrl },
+    registry: { name: 'r', url: sourceUrl },
     generated_at: '',
     plugins: ids.map((id) => ({
       id,
@@ -41,7 +41,7 @@ function indexJson(registryUrl: string, ids: string[] = ['@x/remote']): string {
         {
           version: '1.0.0',
           sha256: SHA,
-          download_url: `${registryUrl}/registry/${id}/1.0.0/plugin.zip`,
+          download_url: `${sourceUrl}/registry/${id}/1.0.0/plugin.zip`,
         },
       ],
     })),
@@ -50,7 +50,7 @@ function indexJson(registryUrl: string, ids: string[] = ['@x/remote']): string {
 
 /** A fetch that never answers, like `nc -lk`, but honours the abort signal
  *  the way undici does. */
-const hangingFetch: RegistryClientDeps['fetchImpl'] = (_url, init) =>
+const hangingFetch: PluginSourceClientDeps['fetchImpl'] = (_url, init) =>
   new Promise<Response>((_resolve, reject) => {
     init?.signal?.addEventListener('abort', () => {
       reject(Object.assign(new Error('This operation was aborted'), { name: 'AbortError' }));
@@ -58,7 +58,7 @@ const hangingFetch: RegistryClientDeps['fetchImpl'] = (_url, init) =>
   });
 
 /** Headers arrive, then the body stalls until the signal aborts it. */
-const stalledBodyFetch: RegistryClientDeps['fetchImpl'] = async (_url, init) => {
+const stalledBodyFetch: PluginSourceClientDeps['fetchImpl'] = async (_url, init) => {
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
       controller.enqueue(new TextEncoder().encode('{"schema_version":'));
@@ -72,7 +72,7 @@ const stalledBodyFetch: RegistryClientDeps['fetchImpl'] = async (_url, init) => 
 
 function counting(
   respond: () => Response | Promise<Response>,
-): { fetchImpl: RegistryClientDeps['fetchImpl']; calls: () => number } {
+): { fetchImpl: PluginSourceClientDeps['fetchImpl']; calls: () => number } {
   let n = 0;
   return {
     fetchImpl: async () => {
@@ -85,29 +85,29 @@ function counting(
 
 const REG = { name: 'pub', url: 'https://hub.test' };
 
-describe('RegistryClient · deadline (#1458)', () => {
-  it('times out a registry that never answers', async () => {
-    const c = new RegistryClient({ registries: [REG], log: silent, timeoutMs: 50, fetchImpl: hangingFetch });
+describe('PluginSourceClient · deadline (#1458)', () => {
+  it('times out a source that never answers', async () => {
+    const c = new PluginSourceClient({ sources: [REG], log: silent, timeoutMs: 50, fetchImpl: hangingFetch });
     const started = Date.now();
     const { errors, sources } = await c.listAll();
     assert.ok(Date.now() - started < 2_000, 'bounded by the deadline');
-    assert.equal(errors[0]?.code, 'registry.timeout');
+    assert.equal(errors[0]?.code, 'plugin_source.timeout');
     assert.equal(sources[0]?.ok, false);
-    assert.equal(sources[0]?.error?.code, 'registry.timeout');
+    assert.equal(sources[0]?.error?.code, 'plugin_source.timeout');
   });
 
   it('the deadline covers the body, not only the headers', async () => {
-    const c = new RegistryClient({ registries: [REG], log: silent, timeoutMs: 50, fetchImpl: stalledBodyFetch });
+    const c = new PluginSourceClient({ sources: [REG], log: silent, timeoutMs: 50, fetchImpl: stalledBodyFetch });
     const started = Date.now();
     const { errors } = await c.listAll();
     assert.ok(Date.now() - started < 2_000, 'a stalled body is cut off too');
-    assert.equal(errors[0]?.code, 'registry.timeout');
+    assert.equal(errors[0]?.code, 'plugin_source.timeout');
   });
 
   it('clamps a configured deadline above the store budget', async () => {
     const logs: string[] = [];
-    const c = new RegistryClient({
-      registries: [REG],
+    const c = new PluginSourceClient({
+      sources: [REG],
       log: (m) => logs.push(m),
       timeoutMs: 15_000,
       fetchImpl: hangingFetch,
@@ -118,10 +118,10 @@ describe('RegistryClient · deadline (#1458)', () => {
   });
 });
 
-describe('RegistryClient · cache (#1458)', () => {
-  it('reuses a fetched index instead of asking the registry again', async () => {
+describe('PluginSourceClient · cache (#1458)', () => {
+  it('reuses a fetched index instead of asking the source again', async () => {
     const { fetchImpl, calls } = counting(() => new Response(indexJson(REG.url)));
-    const c = new RegistryClient({ registries: [REG], log: silent, fetchImpl });
+    const c = new PluginSourceClient({ sources: [REG], log: silent, fetchImpl });
     await c.listAll();
     await c.listAll();
     await c.listAll();
@@ -131,8 +131,8 @@ describe('RegistryClient · cache (#1458)', () => {
   it('remembers a failure, and asks again once it expired', async () => {
     let now = 1_000_000;
     const { fetchImpl, calls } = counting(() => new Response('down', { status: 503 }));
-    const c = new RegistryClient({
-      registries: [REG],
+    const c = new PluginSourceClient({
+      sources: [REG],
       log: silent,
       fetchImpl,
       failureTtlMs: 60_000,
@@ -140,7 +140,7 @@ describe('RegistryClient · cache (#1458)', () => {
     });
     await c.listAll();
     await c.listAll();
-    assert.equal(calls(), 1, 'a failed registry is not hammered on every view');
+    assert.equal(calls(), 1, 'a failed source is not hammered on every view');
     now += 60_001;
     await c.listAll();
     assert.equal(calls(), 2);
@@ -155,7 +155,7 @@ describe('RegistryClient · cache (#1458)', () => {
       await gate;
       return new Response(indexJson(REG.url));
     });
-    const c = new RegistryClient({ registries: [REG], log: silent, fetchImpl });
+    const c = new PluginSourceClient({ sources: [REG], log: silent, fetchImpl });
     const all = Promise.all(Array.from({ length: 20 }, () => c.listAll()));
     release!();
     const results = await all;
@@ -163,10 +163,10 @@ describe('RegistryClient · cache (#1458)', () => {
     assert.ok(results.every((r) => r.plugins.length === 1));
   });
 
-  it('setRegistries drops the cache, so a changed url is fetched', async () => {
+  it('setSources drops the cache, so a changed url is fetched', async () => {
     const seen: string[] = [];
-    const c = new RegistryClient({
-      registries: [REG],
+    const c = new PluginSourceClient({
+      sources: [REG],
       log: silent,
       fetchImpl: async (url) => {
         seen.push(String(url));
@@ -174,7 +174,7 @@ describe('RegistryClient · cache (#1458)', () => {
       },
     });
     await c.listAll();
-    c.setRegistries([{ name: 'pub', url: 'https://other.test' }]);
+    c.setSources([{ name: 'pub', url: 'https://other.test' }]);
     await c.listAll();
     assert.deepEqual(seen, [
       'https://hub.test/registry/index.json',
@@ -188,8 +188,8 @@ describe('RegistryClient · cache (#1458)', () => {
       release = r;
     });
     const seen: string[] = [];
-    const c = new RegistryClient({
-      registries: [REG],
+    const c = new PluginSourceClient({
+      sources: [REG],
       log: silent,
       fetchImpl: async (url) => {
         seen.push(String(url));
@@ -201,7 +201,7 @@ describe('RegistryClient · cache (#1458)', () => {
       },
     });
     const stale = c.listAll();
-    c.setRegistries([{ name: 'pub', url: 'https://other.test' }]);
+    c.setSources([{ name: 'pub', url: 'https://other.test' }]);
     release!();
     await stale;
     const fresh = await c.listAll();
@@ -211,8 +211,8 @@ describe('RegistryClient · cache (#1458)', () => {
 
   it('a failed artifact download drops the cached index', async () => {
     const { fetchImpl, calls } = counting(() => new Response(indexJson(REG.url)));
-    const c = new RegistryClient({
-      registries: [REG],
+    const c = new PluginSourceClient({
+      sources: [REG],
       log: silent,
       fetchImpl: async (url, init) =>
         String(url).endsWith('plugin.zip')
@@ -222,7 +222,7 @@ describe('RegistryClient · cache (#1458)', () => {
     const { plugins } = await c.listAll();
     const ver = plugins[0]!.entry.versions[0]!;
     await assert.rejects(
-      c.fetchPackage({ registry: 'pub', downloadUrl: ver.download_url, sha256: ver.sha256 }),
+      c.fetchPackage({ source: 'pub', downloadUrl: ver.download_url, sha256: ver.sha256 }),
     );
     await c.listAll();
     assert.equal(calls(), 2, 'the index is fetched again after the artifact 404');
@@ -230,8 +230,8 @@ describe('RegistryClient · cache (#1458)', () => {
 
   it('logs a failure once per fetch, not once per cached read', async () => {
     const logs: string[] = [];
-    const c = new RegistryClient({
-      registries: [REG],
+    const c = new PluginSourceClient({
+      sources: [REG],
       log: (m) => logs.push(m),
       fetchImpl: async () => new Response('x', { status: 404 }),
     });
@@ -241,10 +241,10 @@ describe('RegistryClient · cache (#1458)', () => {
   });
 });
 
-describe('RegistryClient · status and causes (#1482)', () => {
-  it('reports one source per registry, in configured order', async () => {
-    const c = new RegistryClient({
-      registries: [REG, { name: 'down', url: 'https://down.test' }],
+describe('PluginSourceClient · status and causes (#1482)', () => {
+  it('reports one source per source, in configured order', async () => {
+    const c = new PluginSourceClient({
+      sources: [REG, { name: 'down', url: 'https://down.test' }],
       log: silent,
       fetchImpl: async (url) =>
         String(url).startsWith(REG.url)
@@ -259,7 +259,7 @@ describe('RegistryClient · status and causes (#1482)', () => {
     );
     assert.equal(sources[1]!.name, 'down');
     assert.equal(sources[1]!.ok, false);
-    assert.equal(sources[1]!.error?.code, 'registry.index_http');
+    assert.equal(sources[1]!.error?.code, 'plugin_source.index_http');
     assert.match(sources[1]!.error!.message, /404/);
     assert.ok(!Number.isNaN(Date.parse(sources[1]!.checked_at)));
   });
@@ -268,15 +268,15 @@ describe('RegistryClient · status and causes (#1482)', () => {
     const refused = Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:9999'), {
       code: 'ECONNREFUSED',
     });
-    const c = new RegistryClient({
-      registries: [REG],
+    const c = new PluginSourceClient({
+      sources: [REG],
       log: silent,
       fetchImpl: async () => {
         throw new TypeError('fetch failed', { cause: refused });
       },
     });
     const { errors } = await c.listAll();
-    assert.equal(errors[0]?.code, 'registry.network');
+    assert.equal(errors[0]?.code, 'plugin_source.network');
     assert.match(errors[0]!.message, /ECONNREFUSED 127\.0\.0\.1:9999/);
 
     assert.equal(
@@ -357,10 +357,10 @@ async function withApp(
   }
 }
 
-describe('store router · a hanging registry (#1458)', () => {
-  it('answers within the deadline with local plugins and the registry status', async () => {
-    const client = new RegistryClient({
-      registries: [{ name: 'haenger', url: 'http://hang.test' }],
+describe('store router · a hanging source (#1458)', () => {
+  it('answers within the deadline with local plugins and the source status', async () => {
+    const client = new PluginSourceClient({
+      sources: [{ name: 'haenger', url: 'http://hang.test' }],
       log: silent,
       timeoutMs: 100,
       fetchImpl: hangingFetch,
@@ -374,30 +374,30 @@ describe('store router · a hanging registry (#1458)', () => {
         assert.equal(res.status, 200);
         const body = (await res.json()) as StoreListResponse;
         assert.deepEqual(body.items.map((p) => p.id), ['@x/local']);
-        assert.equal(body.registries?.length, 1);
-        assert.equal(body.registries?.[0]?.name, 'haenger');
-        assert.equal(body.registries?.[0]?.ok, false);
-        assert.equal(body.registries?.[0]?.error?.code, 'registry.timeout');
+        assert.equal(body.sources?.length, 1);
+        assert.equal(body.sources?.[0]?.name, 'haenger');
+        assert.equal(body.sources?.[0]?.ok, false);
+        assert.equal(body.sources?.[0]?.error?.code, 'plugin_source.timeout');
       },
     );
   });
 
-  it('omits `registries` when none is configured', async () => {
-    const client = new RegistryClient({ registries: [], log: silent });
+  it('omits `sources` when none is configured', async () => {
+    const client = new PluginSourceClient({ sources: [], log: silent });
     await withApp(
       (app) => app.use('/store', createStoreRouter({ catalog, registry: noneInstalled, client })),
       async (base) => {
         const body = (await (await fetch(`${base}/store`)).json()) as StoreListResponse;
-        assert.equal(body.registries, undefined);
+        assert.equal(body.sources, undefined);
       },
     );
   });
 });
 
-describe('registry install router · a registry that cannot be read (#1482)', () => {
-  it('answers 502 registry_unavailable naming the registry, not 404 plugin_not_found', async () => {
-    const client = new RegistryClient({
-      registries: [{ name: 'idaria-public', url: 'https://hub.test' }],
+describe('source install router · a source that cannot be read (#1482)', () => {
+  it('answers 502 source_unavailable naming the source, not 404 plugin_not_found', async () => {
+    const client = new PluginSourceClient({
+      sources: [{ name: 'idaria-public', url: 'https://hub.test' }],
       log: silent,
       fetchImpl: async () => new Response('nope', { status: 404 }),
     });
@@ -405,26 +405,26 @@ describe('registry install router · a registry that cannot be read (#1482)', ()
     await withApp(
       (app) =>
         app.use(
-          '/install/registry',
-          createRegistryInstallRouter({ client, packageUpload, catalog, registry: noneInstalled }),
+          '/install/source',
+          createPluginSourceInstallRouter({ client, packageUpload, catalog, registry: noneInstalled }),
         ),
       async (base) => {
         const res = await fetch(
-          `${base}/install/registry/${encodeURIComponent('@idaria/integration-odoo')}`,
+          `${base}/install/source/${encodeURIComponent('@idaria/integration-odoo')}`,
           { method: 'POST' },
         );
         assert.equal(res.status, 502);
         const body = (await res.json()) as { code: string; message: string };
-        assert.equal(body.code, 'registry_install.registry_unavailable');
+        assert.equal(body.code, 'source_install.source_unavailable');
         assert.match(body.message, /idaria-public/);
         assert.match(body.message, /404/);
       },
     );
   });
 
-  it('still answers 404 when every registry was read and the plugin is absent', async () => {
-    const client = new RegistryClient({
-      registries: [REG],
+  it('still answers 404 when every source was read and the plugin is absent', async () => {
+    const client = new PluginSourceClient({
+      sources: [REG],
       log: silent,
       fetchImpl: async () => new Response(indexJson(REG.url)),
     });
@@ -432,23 +432,23 @@ describe('registry install router · a registry that cannot be read (#1482)', ()
     await withApp(
       (app) =>
         app.use(
-          '/install/registry',
-          createRegistryInstallRouter({ client, packageUpload, catalog, registry: noneInstalled }),
+          '/install/source',
+          createPluginSourceInstallRouter({ client, packageUpload, catalog, registry: noneInstalled }),
         ),
       async (base) => {
-        const res = await fetch(`${base}/install/registry/${encodeURIComponent('@x/ghost')}`, {
+        const res = await fetch(`${base}/install/source/${encodeURIComponent('@x/ghost')}`, {
           method: 'POST',
         });
         assert.equal(res.status, 404);
-        assert.equal(((await res.json()) as { code: string }).code, 'registry_install.plugin_not_found');
+        assert.equal(((await res.json()) as { code: string }).code, 'source_install.plugin_not_found');
       },
     );
   });
 });
 
-describe('registry install router · a version published after the index was cached (#2043 rollout)', () => {
+describe('source install router · a version published after the index was cached (#2043 rollout)', () => {
   /** An index whose plugin gains version 1.1.0 from the second read on. */
-  function republishingHub(): { fetchImpl: RegistryClientDeps['fetchImpl']; indexReads: () => number } {
+  function republishingHub(): { fetchImpl: PluginSourceClientDeps['fetchImpl']; indexReads: () => number } {
     let indexReads = 0;
     return {
       indexReads: () => indexReads,
@@ -474,7 +474,7 @@ describe('registry install router · a version published after the index was cac
     query: string,
   ): Promise<{ status: number; code: string | undefined; indexReads: number }> {
     const hub = republishingHub();
-    const client = new RegistryClient({ registries: [REG], log: silent, fetchImpl: hub.fetchImpl });
+    const client = new PluginSourceClient({ sources: [REG], log: silent, fetchImpl: hub.fetchImpl });
     await client.listAll(); // the cache every store page fills
     assert.equal(hub.indexReads(), 1);
     const packageUpload = { ingest: async () => ({ ok: true }) } as unknown as PackageUploadService;
@@ -482,11 +482,11 @@ describe('registry install router · a version published after the index was cac
     await withApp(
       (app) =>
         app.use(
-          '/install/registry',
-          createRegistryInstallRouter({ client, packageUpload, catalog, registry: noneInstalled }),
+          '/install/source',
+          createPluginSourceInstallRouter({ client, packageUpload, catalog, registry: noneInstalled }),
         ),
       async (base) => {
-        const res = await fetch(`${base}/install/registry/${encodeURIComponent('@x/remote')}${query}`, {
+        const res = await fetch(`${base}/install/source/${encodeURIComponent('@x/remote')}${query}`, {
           method: 'POST',
         });
         const body = (await res.json()) as { code?: string };
@@ -499,7 +499,7 @@ describe('registry install router · a version published after the index was cac
 
   it('reads the index once more instead of answering version_not_found', async () => {
     const result = await install('?version=1.1.0');
-    assert.notEqual(result.code, 'registry_install.version_not_found');
+    assert.notEqual(result.code, 'source_install.version_not_found');
     // It went on to the download (which this fake fails on the checksum).
     assert.notEqual(result.status, 404);
     assert.ok(result.indexReads >= 2, 'the index was read again');
@@ -508,13 +508,13 @@ describe('registry install router · a version published after the index was cac
   it('a version that does not exist is still 404, after exactly one more read', async () => {
     const result = await install('?version=9.9.9');
     assert.equal(result.status, 404);
-    assert.equal(result.code, 'registry_install.version_not_found');
+    assert.equal(result.code, 'source_install.version_not_found');
     assert.equal(result.indexReads, 2);
   });
 
   it('a version the cached index lists costs no extra read', async () => {
     const result = await install('?version=1.0.0');
-    assert.notEqual(result.code, 'registry_install.version_not_found');
+    assert.notEqual(result.code, 'source_install.version_not_found');
     assert.equal(result.indexReads, 1);
   });
 });

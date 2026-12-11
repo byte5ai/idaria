@@ -1,20 +1,20 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import type { RegistryPluginEntry } from '../src/api/registry-v1.js';
+import type { PluginSourcePluginEntry } from '../src/api/plugin-source-v1.js';
 import type { InstallChainResolution } from '../src/plugins/capabilityResolver.js';
 import type { InstalledAgent } from '../src/plugins/installedRegistry.js';
-import { addRegistryCapabilityProviders } from '../src/plugins/registryCapabilityProviders.js';
+import { addPluginSourceCapabilityProviders } from '../src/plugins/pluginSourceCapabilityProviders.js';
 
 /**
  * #1463 — with `integration-odoo` 0.2.0 installed (`provides: []`), the local
  * catalog has no provider for `odoo.client@^1`; the Hub's 0.2.1 has. The
  * missing-capability answer must say "update", not "upload".
  */
-function hubEntry(
+function sourceEntry(
   id: string,
   versions: Array<{ version: string; provides?: string[]; compat_core?: string }>,
-): RegistryPluginEntry {
+): PluginSourcePluginEntry {
   return {
     id,
     name: id === '@idaria/integration-odoo' ? 'Odoo Connector' : id,
@@ -35,15 +35,15 @@ function hubEntry(
       published_at: '2026-10-01T00:00:00Z',
       manifest_summary: { provides: v.provides ?? [] },
     })),
-  } as RegistryPluginEntry;
+  } as PluginSourcePluginEntry;
 }
 
 const HUB = [
-  hubEntry('@idaria/integration-odoo', [
+  sourceEntry('@idaria/integration-odoo', [
     { version: '0.2.0' },
     { version: '0.2.1', provides: ['odoo.client@1', 'odoo.agentToolkit.hr@1'] },
   ]),
-  hubEntry('@acme/other', [{ version: '1.0.0', provides: ['unrelated@1'] }]),
+  sourceEntry('@acme/other', [{ version: '1.0.0', provides: ['unrelated@1'] }]),
 ];
 
 function chain(...capabilities: string[]): InstallChainResolution {
@@ -66,10 +66,10 @@ const installedOdoo = {
   config: {},
 };
 
-describe('#1463 — addRegistryCapabilityProviders', () => {
+describe('#1463 — addPluginSourceCapabilityProviders', () => {
   it('offers the Hub update of an installed, outdated provider', async () => {
-    const out = await addRegistryCapabilityProviders(chain('odoo.client@^1'), {
-      listRegistryPlugins: async () => HUB,
+    const out = await addPluginSourceCapabilityProviders(chain('odoo.client@^1'), {
+      listSourcePlugins: async () => HUB,
       registry: registryWith([installedOdoo]),
     });
     assert.deepEqual(out.available_providers[0]!.providers, [
@@ -81,33 +81,33 @@ describe('#1463 — addRegistryCapabilityProviders', () => {
         install_state: 'update-available',
         already_installed: true,
         active: false,
-        source: 'registry',
+        origin: 'plugin_source',
         update_from: '0.2.0',
       },
     ]);
   });
 
   it('offers a plain Hub install when the provider is not installed', async () => {
-    const out = await addRegistryCapabilityProviders(chain('odoo.agentToolkit.hr@^1'), {
-      listRegistryPlugins: async () => HUB,
+    const out = await addPluginSourceCapabilityProviders(chain('odoo.agentToolkit.hr@^1'), {
+      listSourcePlugins: async () => HUB,
       registry: registryWith([]),
     });
     const [ref] = out.available_providers[0]!.providers;
-    assert.equal(ref?.source, 'registry');
+    assert.equal(ref?.origin, 'plugin_source');
     assert.equal(ref?.already_installed, false);
     assert.equal(ref?.update_from, undefined);
   });
 
   it('skips a Hub latest that is not newer than the installed one, or that this core refuses', async () => {
-    const current = await addRegistryCapabilityProviders(chain('odoo.client@^1'), {
-      listRegistryPlugins: async () => HUB,
+    const current = await addPluginSourceCapabilityProviders(chain('odoo.client@^1'), {
+      listSourcePlugins: async () => HUB,
       registry: registryWith([{ ...installedOdoo, installed_version: '0.2.1' }]),
     });
     assert.deepEqual(current.available_providers[0]!.providers, []);
 
-    const refused = await addRegistryCapabilityProviders(chain('odoo.client@^1'), {
-      listRegistryPlugins: async () => [
-        hubEntry('@idaria/integration-odoo', [
+    const refused = await addPluginSourceCapabilityProviders(chain('odoo.client@^1'), {
+      listSourcePlugins: async () => [
+        sourceEntry('@idaria/integration-odoo', [
           { version: '0.2.1', provides: ['odoo.client@1'], compat_core: '>=9.0' },
         ]),
       ],
@@ -137,8 +137,8 @@ describe('#1463 — addRegistryCapabilityProviders', () => {
       ],
     };
     let listed = false;
-    const same = await addRegistryCapabilityProviders(withCatalog, {
-      listRegistryPlugins: async () => {
+    const same = await addPluginSourceCapabilityProviders(withCatalog, {
+      listSourcePlugins: async () => {
         listed = true;
         return HUB;
       },
@@ -149,8 +149,8 @@ describe('#1463 — addRegistryCapabilityProviders', () => {
 
     const logs: string[] = [];
     const down = chain('odoo.client@^1');
-    const out = await addRegistryCapabilityProviders(down, {
-      listRegistryPlugins: () => Promise.reject(new Error('hub down')),
+    const out = await addPluginSourceCapabilityProviders(down, {
+      listSourcePlugins: () => Promise.reject(new Error('hub down')),
       registry: registryWith([]),
       log: (m) => logs.push(m),
     });

@@ -3,19 +3,19 @@ import { strict as assert } from 'node:assert';
 import { createHash } from 'node:crypto';
 
 import {
-  RegistryClient,
-  RegistryError,
-  type RegistryClientDeps,
-} from '../src/plugins/registryClient.js';
-import { parseRegistries } from '../src/config.js';
-import type { RegistryIndexV1 } from '../src/api/registry-v1.js';
+  PluginSourceClient,
+  PluginSourceError,
+  type PluginSourceClientDeps,
+} from '../src/plugins/pluginSourceClient.js';
+import { parsePluginSources } from '../src/config.js';
+import type { PluginSourceIndexV1 } from '../src/api/plugin-source-v1.js';
 
 // --- helpers ---------------------------------------------------------------
 
 const ZIP = Buffer.from('PK\x03\x04 fake zip payload');
 const ZIP_SHA = createHash('sha256').update(ZIP).digest('hex');
 
-function indexFixture(overrides: Partial<RegistryIndexV1> = {}): RegistryIndexV1 {
+function indexFixture(overrides: Partial<PluginSourceIndexV1> = {}): PluginSourceIndexV1 {
   return {
     schema_version: '1',
     registry: { name: 'idaria-public', url: 'https://hub.test' },
@@ -52,7 +52,7 @@ function indexFixture(overrides: Partial<RegistryIndexV1> = {}): RegistryIndexV1
 /** Build a fetch mock from a url→responder map. */
 function mockFetch(
   routes: Record<string, () => Response>,
-): RegistryClientDeps['fetchImpl'] {
+): PluginSourceClientDeps['fetchImpl'] {
   return async (input) => {
     const url = typeof input === 'string' ? input : String(input);
     const responder = routes[url];
@@ -65,34 +65,34 @@ function mockFetch(
 
 const silent = () => {};
 
-/** assert.rejects matcher that checks the RegistryError `.code` contract. */
+/** assert.rejects matcher that checks the PluginSourceError `.code` contract. */
 function hasCode(code: string) {
   return (e: unknown): true => {
-    assert.ok(e instanceof RegistryError, `expected RegistryError, got ${String(e)}`);
-    assert.equal((e as RegistryError).code, code);
+    assert.ok(e instanceof PluginSourceError, `expected PluginSourceError, got ${String(e)}`);
+    assert.equal((e as PluginSourceError).code, code);
     return true;
   };
 }
 
-function client(deps: Partial<RegistryClientDeps>): RegistryClient {
-  return new RegistryClient({
-    registries: [{ name: 'idaria-public', url: 'https://hub.test' }],
+function client(deps: Partial<PluginSourceClientDeps>): PluginSourceClient {
+  return new PluginSourceClient({
+    sources: [{ name: 'idaria-public', url: 'https://hub.test' }],
     log: silent,
     ...deps,
   });
 }
 
-// --- parseRegistries -------------------------------------------------------
+// --- parsePluginSources -------------------------------------------------------
 
-describe('parseRegistries', () => {
+describe('parsePluginSources', () => {
   it('returns [] for unset / empty', () => {
-    assert.deepEqual(parseRegistries(undefined, silent), []);
-    assert.deepEqual(parseRegistries('', silent), []);
-    assert.deepEqual(parseRegistries('   ', silent), []);
+    assert.deepEqual(parsePluginSources(undefined, silent), []);
+    assert.deepEqual(parsePluginSources('', silent), []);
+    assert.deepEqual(parsePluginSources('   ', silent), []);
   });
 
   it('parses a valid array with optional token', () => {
-    const out = parseRegistries(
+    const out = parsePluginSources(
       '[{"name":"pub","url":"https://hub.test"},{"name":"priv","url":"https://x.io","token":"secret"}]',
       silent,
     );
@@ -102,17 +102,17 @@ describe('parseRegistries', () => {
   });
 
   it('drops malformed JSON, non-array, bad entries, dup names', () => {
-    assert.deepEqual(parseRegistries('{not json', silent), []);
-    assert.deepEqual(parseRegistries('{"name":"x"}', silent), []); // not array
+    assert.deepEqual(parsePluginSources('{not json', silent), []);
+    assert.deepEqual(parsePluginSources('{"name":"x"}', silent), []); // not array
     assert.deepEqual(
-      parseRegistries('[{"name":"x"},{"url":"https://y.io"}]', silent),
+      parsePluginSources('[{"name":"x"},{"url":"https://y.io"}]', silent),
       [],
     ); // each missing the other field
     assert.deepEqual(
-      parseRegistries('[{"name":"x","url":"not a url"}]', silent),
+      parsePluginSources('[{"name":"x","url":"not a url"}]', silent),
       [],
     );
-    const dup = parseRegistries(
+    const dup = parsePluginSources(
       '[{"name":"x","url":"https://a.io"},{"name":"x","url":"https://b.io"}]',
       silent,
     );
@@ -123,7 +123,7 @@ describe('parseRegistries', () => {
 
 // --- fetchIndex ------------------------------------------------------------
 
-describe('RegistryClient.fetchIndex', () => {
+describe('PluginSourceClient.fetchIndex', () => {
   const reg = { name: 'idaria-public', url: 'https://hub.test' };
 
   it('fetches and parses a well-formed index', async () => {
@@ -172,8 +172,8 @@ describe('RegistryClient.fetchIndex', () => {
       }),
     });
     await assert.rejects(() => c.fetchIndex(reg), (e: unknown) => {
-      assert.ok(e instanceof RegistryError);
-      assert.equal((e as RegistryError).code, 'registry.index_http');
+      assert.ok(e instanceof PluginSourceError);
+      assert.equal((e as PluginSourceError).code, 'plugin_source.index_http');
       return true;
     });
   });
@@ -184,7 +184,7 @@ describe('RegistryClient.fetchIndex', () => {
         'https://hub.test/registry/index.json': () => new Response('{nope'),
       }),
     });
-    await assert.rejects(() => badJson.fetchIndex(reg), hasCode('registry.index_parse'));
+    await assert.rejects(() => badJson.fetchIndex(reg), hasCode('plugin_source.index_parse'));
 
     const badVer = client({
       fetchImpl: mockFetch({
@@ -192,7 +192,7 @@ describe('RegistryClient.fetchIndex', () => {
           new Response(JSON.stringify({ schema_version: '2', plugins: [] })),
       }),
     });
-    await assert.rejects(() => badVer.fetchIndex(reg), hasCode('registry.index_version'));
+    await assert.rejects(() => badVer.fetchIndex(reg), hasCode('plugin_source.index_version'));
   });
 
   it('rejects an oversized index via content-length', async () => {
@@ -205,14 +205,14 @@ describe('RegistryClient.fetchIndex', () => {
           }),
       }),
     });
-    await assert.rejects(() => c.fetchIndex(reg), hasCode('registry.too_large'));
+    await assert.rejects(() => c.fetchIndex(reg), hasCode('plugin_source.too_large'));
   });
 });
 
 // --- listAll ---------------------------------------------------------------
 
-describe('RegistryClient.listAll', () => {
-  it('merges registries, first-wins on id collision, records errors', async () => {
+describe('PluginSourceClient.listAll', () => {
+  it('merges sources, first-wins on id collision, records errors', async () => {
     const pubIdx = indexFixture();
     const privIdx = indexFixture({
       registry: { name: 'priv', url: 'https://priv.test' },
@@ -234,9 +234,9 @@ describe('RegistryClient.listAll', () => {
       ],
     });
 
-    const c = new RegistryClient({
+    const c = new PluginSourceClient({
       log: silent,
-      registries: [
+      sources: [
         { name: 'idaria-public', url: 'https://hub.test' },
         { name: 'priv', url: 'https://priv.test', token: 'tk' },
         { name: 'down', url: 'https://down.test' },
@@ -254,19 +254,19 @@ describe('RegistryClient.listAll', () => {
     const { plugins, errors } = await c.listAll();
     const ids = plugins.map((p) => p.entry.id).sort();
     assert.deepEqual(ids, ['@idaria/plugin-office', '@priv/secret']);
-    // office came from the public registry (first wins)
+    // office came from the public source (first wins)
     const office = plugins.find((p) => p.entry.id === '@idaria/plugin-office');
-    assert.equal(office!.registry, 'idaria-public');
-    // the unreachable registry is reported, not thrown
+    assert.equal(office!.source, 'idaria-public');
+    // the unreachable source is reported, not thrown
     assert.equal(errors.length, 1);
-    assert.equal(errors[0]!.registry, 'down');
+    assert.equal(errors[0]!.source, 'down');
   });
 
-  it('passes the bearer token for private registries', async () => {
+  it('passes the bearer token for private sources', async () => {
     let seenAuth: string | null = null;
-    const c = new RegistryClient({
+    const c = new PluginSourceClient({
       log: silent,
-      registries: [{ name: 'priv', url: 'https://priv.test', token: 'sekret' }],
+      sources: [{ name: 'priv', url: 'https://priv.test', token: 'sekret' }],
       fetchImpl: async (_url, init) => {
         seenAuth =
           (init?.headers as Record<string, string> | undefined)?.[
@@ -286,7 +286,7 @@ describe('RegistryClient.listAll', () => {
 
 // --- fetchPackage ----------------------------------------------------------
 
-describe('RegistryClient.fetchPackage', () => {
+describe('PluginSourceClient.fetchPackage', () => {
   const downloadUrl =
     'https://hub.test/registry/@idaria/plugin-office/0.1.0/plugin.zip';
 
@@ -295,7 +295,7 @@ describe('RegistryClient.fetchPackage', () => {
       fetchImpl: mockFetch({ [downloadUrl]: () => new Response(ZIP) }),
     });
     const out = await c.fetchPackage({
-      registry: 'idaria-public',
+      source: 'idaria-public',
       downloadUrl,
       sha256: ZIP_SHA,
     });
@@ -310,15 +310,15 @@ describe('RegistryClient.fetchPackage', () => {
     await assert.rejects(
       () =>
         c.fetchPackage({
-          registry: 'idaria-public',
+          source: 'idaria-public',
           downloadUrl,
           sha256: 'a'.repeat(64),
         }),
-      hasCode('registry.sha256_mismatch'),
+      hasCode('plugin_source.sha256_mismatch'),
     );
   });
 
-  it('pins the download host to the registry host', async () => {
+  it('pins the download host to the source host', async () => {
     const c = client({
       fetchImpl: mockFetch({
         'https://evil.test/x.zip': () => new Response(ZIP),
@@ -327,20 +327,20 @@ describe('RegistryClient.fetchPackage', () => {
     await assert.rejects(
       () =>
         c.fetchPackage({
-          registry: 'idaria-public',
+          source: 'idaria-public',
           downloadUrl: 'https://evil.test/x.zip',
           sha256: ZIP_SHA,
         }),
-      hasCode('registry.host_mismatch'),
+      hasCode('plugin_source.host_mismatch'),
     );
   });
 
-  it('throws for an unknown registry name', async () => {
+  it('throws for an unknown source name', async () => {
     const c = client({ fetchImpl: mockFetch({}) });
     await assert.rejects(
       () =>
-        c.fetchPackage({ registry: 'nope', downloadUrl, sha256: ZIP_SHA }),
-      hasCode('registry.unknown'),
+        c.fetchPackage({ source: 'nope', downloadUrl, sha256: ZIP_SHA }),
+      hasCode('plugin_source.unknown'),
     );
   });
 
@@ -351,8 +351,8 @@ describe('RegistryClient.fetchPackage', () => {
     });
     await assert.rejects(
       () =>
-        c.fetchPackage({ registry: 'idaria-public', downloadUrl, sha256: ZIP_SHA }),
-      hasCode('registry.too_large'),
+        c.fetchPackage({ source: 'idaria-public', downloadUrl, sha256: ZIP_SHA }),
+      hasCode('plugin_source.too_large'),
     );
   });
 });

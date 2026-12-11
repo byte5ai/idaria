@@ -91,7 +91,7 @@ async function makeHarness(opts: StubOptions = {}): Promise<Harness> {
     discoveredTools: [],
     delegation: 'service',
     source: 'manual',
-    registryId: null,
+    mcpSourceId: null,
     license: null,
     author: null,
     sourceUrl: null,

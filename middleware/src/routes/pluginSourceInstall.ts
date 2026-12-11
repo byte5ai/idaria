@@ -1,8 +1,9 @@
 import { Router } from 'express';
 import type { Request, Response } from 'express';
 
-import type { RegistryClient } from '../plugins/registryClient.js';
-import { RegistryError } from '../plugins/registryClient.js';
+import type { PluginSourceClient } from '../plugins/pluginSourceClient.js';
+import { PluginSourceError } from '../plugins/pluginSourceClient.js';
+import { uploadedBySource } from '../plugins/pluginSourceStoredNames.js';
 import type {
   IngestSuccess,
   PackageUploadService,
@@ -22,8 +23,8 @@ import { isTruthyFlag } from '../http/requestFlags.js';
 import { checkCoreCompat } from '../plugins/coreCompat.js';
 import { answerInternalError, REQUEST_FAILED_TEXT } from './internalErrorAnswer.js';
 
-export interface RegistryInstallDeps {
-  client: RegistryClient;
+export interface PluginSourceInstallDeps {
+  client: PluginSourceClient;
   /** Existing ZIP-ingest pipeline — remote install just feeds it a buffer. */
   packageUpload: PackageUploadService;
   /** Catalog + installed-registry — needed to resolve the target's
@@ -39,12 +40,12 @@ export interface RegistryInstallDeps {
 }
 
 /**
- * Remote-install endpoint — fetch a plugin ZIP from a configured registry and
+ * Remote-install endpoint — fetch a plugin ZIP from a configured source and
  * feed it into the EXISTING upload pipeline. Mounted at
- * /api/v1/install/registry behind requireAuth, only when PACKAGE_UPLOAD_ENABLED
+ * /api/v1/install/source behind requireAuth, only when PACKAGE_UPLOAD_ENABLED
  * (it reuses `PackageUploadService.ingest`).
  *
- *   POST /:id            install the latest version of `<id>` from the registry
+ *   POST /:id            install the latest version of `<id>` from the source
  *   POST /:id?version=X  install a specific version
  *   POST /:id?version=X&allow_downgrade=1
  *                        …even when X is OLDER than the installed version
@@ -78,20 +79,20 @@ export interface RegistryInstallDeps {
  * `params`, `details`) as the ZIP upload and the builder install
  * (`ingestErrorContract.ts`), for the target and for a refused parent alike.
  */
-export function createRegistryInstallRouter(deps: RegistryInstallDeps): Router {
+export function createPluginSourceInstallRouter(deps: PluginSourceInstallDeps): Router {
   const router = Router();
   const log = deps.log ?? (() => {});
 
   router.post('/:id', async (req: Request, res: Response) => {
     const id = readParam(req, 'id');
     if (!id) {
-      res.status(400).json({ code: 'registry_install.missing_id' });
+      res.status(400).json({ code: 'source_install.missing_id' });
       return;
     }
-    if (!deps.client.hasRegistries()) {
+    if (!deps.client.hasSources()) {
       res.status(409).json({
-        code: 'registry_install.no_registries',
-        message: 'no plugin registries are configured',
+        code: 'source_install.no_sources',
+        message: 'no plugin sources are configured',
       });
       return;
     }
@@ -99,7 +100,7 @@ export function createRegistryInstallRouter(deps: RegistryInstallDeps): Router {
     try {
       // The index is cached for minutes. A version asked for by number that
       // the cached index does not list was most likely published since: read
-      // that registry once more before answering "no such version" (found at
+      // that source once more before answering "no such version" (found at
       // the #2043 rollout, 40 s after a publish). Once per request, and only
       // for an explicit version, so a typo costs one extra fetch.
       let listing = await deps.client.listAll();
@@ -108,31 +109,31 @@ export function createRegistryInstallRouter(deps: RegistryInstallDeps): Router {
         const cached = listing.plugins.find((p) => p.entry.id === id);
         if (cached && !cached.entry.versions.some((v) => v.version === requestedVersion)) {
           log(
-            `[registry] ${id}@${requestedVersion} is not in the cached index of '${cached.registry}' — reading the index again`,
+            `[plugin-source] ${id}@${requestedVersion} is not in the cached index of '${cached.source}' — reading the index again`,
           );
-          deps.client.invalidate(cached.registry);
+          deps.client.invalidate(cached.source);
           listing = await deps.client.listAll();
         }
       }
       const { plugins, errors } = listing;
       const resolved = plugins.find((p) => p.entry.id === id);
       if (!resolved && errors.length > 0) {
-        // #1482 — not finding the plugin proves nothing when a registry
-        // could not be read: it may well be in there. Name the registry that
+        // #1482 — not finding the plugin proves nothing when a source
+        // could not be read: it may well be in there. Name the source that
         // failed instead of answering "not found".
         res.status(502).json({
-          code: 'registry_install.registry_unavailable',
-          message: `no plugin '${id}' in the readable registries; could not read ${errors
-            .map((e) => `'${e.registry}' (${e.message})`)
+          code: 'source_install.source_unavailable',
+          message: `no plugin '${id}' in the readable sources; could not read ${errors
+            .map((e) => `'${e.source}' (${e.message})`)
             .join(', ')}`,
-          params: { registries: errors.map((e) => e.registry).join(', ') },
+          params: { sources: errors.map((e) => e.source).join(', ') },
         });
         return;
       }
       if (!resolved) {
         res.status(404).json({
-          code: 'registry_install.plugin_not_found',
-          message: `no plugin '${id}' in any configured registry`,
+          code: 'source_install.plugin_not_found',
+          message: `no plugin '${id}' in any configured source`,
         });
         return;
       }
@@ -153,7 +154,7 @@ export function createRegistryInstallRouter(deps: RegistryInstallDeps): Router {
       const verEntry = resolved.entry.versions.find((v) => v.version === wanted);
       if (!verEntry) {
         res.status(404).json({
-          code: 'registry_install.version_not_found',
+          code: 'source_install.version_not_found',
           message: `plugin '${id}' has no version '${wanted}'`,
         });
         return;
@@ -198,11 +199,11 @@ export function createRegistryInstallRouter(deps: RegistryInstallDeps): Router {
       } = { plugin_id: id, version: verEntry.version };
       if (alreadyPresent) {
         log(
-          `[registry] ${id}@${verEntry.version} from '${resolved.registry}' is already present — skipped download and ingest`,
+          `[plugin-source] ${id}@${verEntry.version} from '${resolved.source}' is already present — skipped download and ingest`,
         );
       } else {
         const { buffer, sha256 } = await deps.client.fetchPackage({
-          registry: resolved.registry,
+          source: resolved.source,
           downloadUrl: verEntry.download_url,
           sha256: verEntry.sha256,
         });
@@ -210,7 +211,7 @@ export function createRegistryInstallRouter(deps: RegistryInstallDeps): Router {
         const result = await deps.packageUpload.ingest({
           fileBuffer: buffer,
           originalFilename: `${sanitize(id)}-${verEntry.version}.zip`,
-          uploadedBy: `registry:${resolved.registry}`,
+          uploadedBy: uploadedBySource(resolved.source),
           sha256,
           ...(allowDowngrade ? { allowDowngrade: true } : {}),
           ...(confirmArchetype ? { confirmArchetype: true } : {}),
@@ -228,7 +229,7 @@ export function createRegistryInstallRouter(deps: RegistryInstallDeps): Router {
         // verified and registered, but it still has to go through the install
         // wizard (configure + activate) before it serves anything.
         log(
-          `[registry] ingested ${result.plugin_id}@${result.version} from '${resolved.registry}' — package registered, not yet installed`,
+          `[plugin-source] ingested ${result.plugin_id}@${result.version} from '${resolved.source}' — package registered, not yet installed`,
         );
       }
 
@@ -248,7 +249,7 @@ export function createRegistryInstallRouter(deps: RegistryInstallDeps): Router {
         ok: true,
         plugin_id: ingested.plugin_id,
         version: ingested.version,
-        registry: resolved.registry,
+        source: resolved.source,
         ...(alreadyPresent ? { already_present: true } : {}),
         // #1455 — present only when this ingest replaced another version.
         // Without it a caller cannot tell an update from a downgrade.
@@ -278,7 +279,7 @@ export function createRegistryInstallRouter(deps: RegistryInstallDeps): Router {
         },
       });
     } catch (err) {
-      if (err instanceof RegistryError) {
+      if (err instanceof PluginSourceError) {
         // network / sha256 / host-pin failures are upstream problems → 502
         res.status(502).json({ code: err.code, message: err.message });
         return;
@@ -300,7 +301,7 @@ export function createRegistryInstallRouter(deps: RegistryInstallDeps): Router {
         );
         return;
       }
-      answerInternalError(res, { code: 'registry_install.internal', text: REQUEST_FAILED_TEXT }, err, 'registry-install');
+      answerInternalError(res, { code: 'source_install.internal', text: REQUEST_FAILED_TEXT }, err, 'plugin-source-install');
     }
   });
 

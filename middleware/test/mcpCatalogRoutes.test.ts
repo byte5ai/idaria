@@ -71,7 +71,7 @@ function row(over: Partial<McpServerRow> = {}): McpServerRow {
     createdAt: new Date(0),
     updatedAt: new Date(0),
     source: 'manual',
-    registryId: null,
+    mcpSourceId: null,
     license: null,
     author: null,
     sourceUrl: null,
@@ -106,7 +106,7 @@ async function start(opts: {
   toolGrants?: Partial<ToolGrantRow>[];
   pluginGrants?: PluginMcpGrantRow[];
   workflows?: { slug: string; name: string }[];
-  hubDown?: boolean;
+  sourceDown?: boolean;
   metadata?: DiscoveredAuth | null;
   noCatalog?: boolean;
 }): Promise<Harness> {
@@ -131,7 +131,7 @@ async function start(opts: {
   const catalog = new McpCuratedCatalog({
     listSources: async () => [{ name: 'idaria-public', url: 'https://registry.idaria.ai' }],
     fetchImpl: (async () => {
-      if (opts.hubDown) throw new TypeError('fetch failed');
+      if (opts.sourceDown) throw new TypeError('fetch failed');
       return new Response(JSON.stringify(CATALOG_DOC), { status: 200 });
     }) as typeof fetch,
     checkUrl: async () => null,
@@ -196,7 +196,7 @@ describe('POST /mcp-servers/:id/catalog-test (only reads)', () => {
       [{ servers: [row({ status: 'disabled' })] }, 'pleo_get_employees', 409, 'mcp_server_disabled'],
       [{ servers: [row({ endpoint: 'https://elsewhere.example/mcp' })] }, 'pleo_get_employees', 409, 'mcp_server_endpoint_mismatch'],
       [{ servers: [row({ catalogId: 'gone' })] }, 'pleo_get_employees', 404, 'catalog_entry_not_found'],
-      [{ hubDown: true }, 'pleo_get_employees', 503, 'catalog_unavailable'],
+      [{ sourceDown: true }, 'pleo_get_employees', 503, 'catalog_unavailable'],
       [{ noCatalog: true }, 'pleo_get_employees', 503, 'no_catalog_source'],
       [{ servers: [] }, 'pleo_get_employees', 404, 'mcp_server_not_found'],
     ];
@@ -260,8 +260,8 @@ describe('POST /mcp-servers/from-catalog', () => {
     assert.deepEqual(h.created, []);
   });
 
-  it('answers the catalog search with a typed status when the hub is down', async () => {
-    const h = await start({ hubDown: true });
+  it('answers the catalog search with a typed status when the source is down', async () => {
+    const h = await start({ sourceDown: true });
     const res = await fetch(`${h.base}/mcp-catalog?q=pleo`);
     assert.equal(res.status, 200);
     assert.equal(((await res.json()) as Record<string, unknown>)['status'], 'catalog_unavailable');

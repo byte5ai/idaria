@@ -5,7 +5,7 @@ import { describeError } from '../src/platform/describeError.js';
 
 // #1704 — `describeError` is the whole diagnosis for an outbound failure: undici
 // reports every transport error as a bare "fetch failed" and keeps the reason in
-// `err.cause`. Its callers (`registryClient.ts` since #1482, Conductor's webhook
+// `err.cause`. Its callers (`pluginSourceClient.ts` since #1482, Conductor's webhook
 // dispatcher and retry worker) only ever construct ONE level of cause, so the
 // chain walk this module added is asserted here rather than through them.
 

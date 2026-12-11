@@ -348,7 +348,7 @@ export type {
   McpDelegation,
   McpOAuthClientAcquisition,
   McpOAuthTokenInvalidReason,
-  McpRegistryRow,
+  McpSourceRow,
   McpServerInput,
   McpServerRow,
   McpToolVerdictAckRow,

@@ -18,6 +18,7 @@ import type { InstalledAgent, InstalledRegistry } from './installedRegistry.js';
 import type { PluginCatalog } from './manifestLoader.js';
 import type { SecretVault } from '../secrets/vault.js';
 import type { UploadedPackageStore } from './uploadedPackageStore.js';
+import { FAST_LANE_PLUGIN_ID } from './fastLaneStoredConfig.js';
 import { applyEnvSeeds, type EnvSeed } from './envSeededConfig.js';
 
 const DIAGRAMS_TOOL_ID = '@idaria/diagrams';
@@ -33,7 +34,7 @@ const VERIFIER_TOOL_ID = '@idaria/verifier';
 /** The canvas orchestrator — a standalone plugin (Hub / ZIP upload), not a
  *  built-in. Named here only as a key-mirror target. */
 const UI_ORCHESTRATOR_TOOL_ID = '@idaria/ui-orchestrator';
-const FAST_LANE_TOOL_ID = '@idaria/fast-path';
+const FAST_LANE_TOOL_ID = FAST_LANE_PLUGIN_ID;
 /** Providers whose API keys are mirrored into the canvas plugin's scope. */
 const MIRRORED_PROVIDERS = ['anthropic', 'openai', 'mistral'] as const;
 

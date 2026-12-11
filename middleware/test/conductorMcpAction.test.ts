@@ -23,7 +23,7 @@ function server(over: Partial<McpServerRow> = {}): McpServerRow {
     createdAt: new Date(0),
     updatedAt: new Date(0),
     source: 'manual',
-    registryId: null,
+    mcpSourceId: null,
     license: null,
     author: null,
     sourceUrl: null,

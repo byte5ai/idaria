@@ -2,10 +2,10 @@ import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
 
 import {
-  McpRegistrySecretService,
-  backfillMcpRegistryTokens,
-  type McpRegistryTokenBackfillStore,
-} from '../src/services/mcpRegistrySecretService.js';
+  McpSourceSecretService,
+  backfillMcpSourceTokens,
+  type McpSourceTokenBackfillStore,
+} from '../src/services/mcpSourceSecretService.js';
 
 /** In-memory Vault double keyed by `${namespace}${key}`. */
 function fakeVault() {
@@ -25,23 +25,23 @@ function fakeVault() {
 
 const NS = '@idaria/mcp-registry';
 
-describe('McpRegistrySecretService', () => {
-  it('stores the token in the registry vault namespace keyed by registry id', async () => {
+describe('McpSourceSecretService', () => {
+  it('stores the token in the source vault namespace keyed by source id', async () => {
     const vault = fakeVault();
-    const svc = new McpRegistrySecretService({ vault });
+    const svc = new McpSourceSecretService({ vault });
     await svc.setToken('reg-1', 'sk-secret');
     assert.equal(vault.store.get(`${NS}reg-1`), 'sk-secret');
     assert.equal(await svc.getToken('reg-1'), 'sk-secret');
   });
 
   it('returns undefined when no token is stored', async () => {
-    const svc = new McpRegistrySecretService({ vault: fakeVault() });
+    const svc = new McpSourceSecretService({ vault: fakeVault() });
     assert.equal(await svc.getToken('missing'), undefined);
   });
 
   it('deletes the token', async () => {
     const vault = fakeVault();
-    const svc = new McpRegistrySecretService({ vault });
+    const svc = new McpSourceSecretService({ vault });
     await svc.setToken('reg-1', 'sk-secret');
     await svc.deleteToken('reg-1');
     assert.equal(await svc.getToken('reg-1'), undefined);
@@ -52,30 +52,30 @@ describe('McpRegistrySecretService', () => {
 /** Store double recording legacy-token reads and the columns it cleared. */
 function fakeBackfillStore(
   initial: { id: string; token: string }[],
-): McpRegistryTokenBackfillStore & { cleared: string[]; remaining: () => { id: string; token: string }[] } {
+): McpSourceTokenBackfillStore & { cleared: string[]; remaining: () => { id: string; token: string }[] } {
   let rows = [...initial];
   const cleared: string[] = [];
   return {
     cleared,
     remaining: () => rows,
-    listLegacyMcpRegistryTokens: async () => rows,
-    clearLegacyMcpRegistryToken: async (id: string) => {
+    listLegacyMcpSourceTokens: async () => rows,
+    clearLegacyMcpSourceToken: async (id: string) => {
       cleared.push(id);
       rows = rows.filter((r) => r.id !== id);
     },
   };
 }
 
-describe('backfillMcpRegistryTokens', () => {
+describe('backfillMcpSourceTokens', () => {
   it('moves every legacy plaintext token into the vault and clears the column', async () => {
     const vault = fakeVault();
-    const secrets = new McpRegistrySecretService({ vault });
+    const secrets = new McpSourceSecretService({ vault });
     const store = fakeBackfillStore([
       { id: 'reg-1', token: 'tok-1' },
       { id: 'reg-2', token: 'tok-2' },
     ]);
 
-    const moved = await backfillMcpRegistryTokens({ store, secrets });
+    const moved = await backfillMcpSourceTokens({ store, secrets });
 
     assert.equal(moved, 2);
     assert.equal(await secrets.getToken('reg-1'), 'tok-1');
@@ -86,12 +86,12 @@ describe('backfillMcpRegistryTokens', () => {
 
   it('is a no-op when there is nothing to migrate (idempotent second pass)', async () => {
     const vault = fakeVault();
-    const secrets = new McpRegistrySecretService({ vault });
+    const secrets = new McpSourceSecretService({ vault });
     const store = fakeBackfillStore([{ id: 'reg-1', token: 'tok-1' }]);
 
-    assert.equal(await backfillMcpRegistryTokens({ store, secrets }), 1);
+    assert.equal(await backfillMcpSourceTokens({ store, secrets }), 1);
     // second pass: column already cleared, nothing left to do
-    assert.equal(await backfillMcpRegistryTokens({ store, secrets }), 0);
+    assert.equal(await backfillMcpSourceTokens({ store, secrets }), 0);
     assert.equal(store.cleared.length, 1);
   });
 });

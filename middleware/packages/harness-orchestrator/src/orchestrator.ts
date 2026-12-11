@@ -1064,7 +1064,7 @@ export interface OrchestratorOptions {
   pendingMcpInput?: PendingMcpInputStore;
   /**
    * W2-1 (#544) — performs the replay. The orchestrator holds no `McpManager`
-   * (and must not: it would drag the MCP registry into the kernel), so the
+   * (and must not: it would drag the MCP source into the kernel), so the
    * forced re-call is injected. Absent → a card answer is treated as an
    * ordinary user message.
    */

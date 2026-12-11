@@ -1,75 +1,77 @@
 // ===========================================================================
-// RegistryConfigStore — admin-managed, persistent registry configuration.
+// PluginSourceConfigStore — admin-managed, persistent source configuration.
 // ---------------------------------------------------------------------------
-// The set of plugin registries Core pulls from is RUNTIME config, managed via
+// The set of plugin sources Core pulls from is RUNTIME config, managed via
 // the admin UI (not an immutable env var). The non-secret view (name + url)
 // lives in the platform_settings KV (Postgres); bearer tokens are secrets and
 // live in the encrypted SecretVault under a synthetic owner namespace — never
 // in plaintext jsonb, never returned in a listing.
 //
-// On first boot the store is seeded: from `REGISTRY_URLS` if the operator set
-// it (`'[]'` = no registry), otherwise with the public default
+// On first boot the store is seeded: from `PLUGIN_SOURCES` if the operator set
+// it (`'[]'` = no source), otherwise with the public default
 // `registry.idaria.ai`. After seeding the list is fully admin-editable and the env
 // var is no longer consulted — a list the admin emptied stays empty (#1483).
 //
 // Backend-agnostic: the same logic runs against Postgres (PlatformSettingsStore
-// structurally satisfies `RegistrySettingsKV`) or an in-memory KV for DB-less
+// structurally satisfies `PluginSourceSettingsKV`) or an in-memory KV for DB-less
 // boots and tests.
 // ===========================================================================
 
-import type { RegistryConfigEntry } from '../api/registry-v1.js';
+import type { PluginSourceConfigEntry } from '../api/plugin-source-v1.js';
 import type { SecretVault } from '../secrets/vault.js';
 
-/** Public default registry seeded when nothing else is configured. */
-export const DEFAULT_REGISTRY: { name: string; url: string } = {
+/** Public default source seeded when nothing else is configured. */
+export const DEFAULT_PLUGIN_SOURCE: { name: string; url: string } = {
   name: 'idaria-public',
   url: 'https://registry.idaria.ai',
 };
 
-/** Synthetic SecretVault owner namespace for registry bearer tokens. Not a
- *  real agent id, so it never surfaces in any per-agent secret listing. */
-export const REGISTRY_VAULT_OWNER = '__registries__';
+/** Synthetic SecretVault owner namespace for source bearer tokens. Not a
+ *  real agent id, so it never surfaces in any per-agent secret listing.
+ *  Frozen name: it keys the stored tokens of private sources, and renaming it
+ *  would cut every updated instance off them. */
+export const PLUGIN_SOURCE_VAULT_OWNER = '__registries__';
 
-/** platform_settings key holding the non-secret registry list. */
-export const SETTING_REGISTRY_LIST = 'registry.list';
+/** platform_settings key holding the non-secret source list. */
+export const SETTING_PLUGIN_SOURCE_LIST = 'plugin_source.list';
 
 const NAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
 
-/** Persisted, non-secret view of a configured registry. */
-export interface StoredRegistry {
+/** Persisted, non-secret view of a configured source. */
+export interface StoredPluginSource {
   name: string;
   url: string;
-  /** True iff a bearer token is stored in the vault for this registry. */
+  /** True iff a bearer token is stored in the vault for this source. */
   has_token: boolean;
 }
 
 /** Minimal KV the store needs. `PlatformSettingsStore` satisfies this. */
-export interface RegistrySettingsKV {
+export interface PluginSourceSettingsKV {
   get<T>(key: string): Promise<T | null>;
   set(key: string, value: unknown): Promise<void>;
 }
 
-export class RegistryConfigError extends Error {
+export class PluginSourceConfigError extends Error {
   readonly code: string;
   readonly status: number;
   constructor(code: string, message: string, status: number) {
     super(message);
-    this.name = 'RegistryConfigError';
+    this.name = 'PluginSourceConfigError';
     this.code = code;
     this.status = status;
   }
 }
 
-export interface RegistryConfigStore {
+export interface PluginSourceConfigStore {
   /** #1483 — true once the list was ever written (seeded or edited), also
    *  when it is empty now. Tells a first boot from a deliberate removal. */
   isInitialized(): Promise<boolean>;
   /** Persist the current list as-is, so an empty seed counts as written. */
   markInitialized(): Promise<void>;
-  /** Resolved entries incl. tokens — feeds the RegistryClient. */
-  list(): Promise<RegistryConfigEntry[]>;
+  /** Resolved entries incl. tokens — feeds the PluginSourceClient. */
+  list(): Promise<PluginSourceConfigEntry[]>;
   /** Non-secret listing for the admin UI (never leaks tokens). */
-  listPublic(): Promise<StoredRegistry[]>;
+  listPublic(): Promise<StoredPluginSource[]>;
   add(input: { name: string; url: string; token?: string }): Promise<void>;
   update(
     name: string,
@@ -78,50 +80,50 @@ export interface RegistryConfigStore {
   remove(name: string): Promise<void>;
 }
 
-export interface VaultBackedRegistryConfigStoreDeps {
-  settings: RegistrySettingsKV;
+export interface VaultBackedPluginSourceConfigStoreDeps {
+  settings: PluginSourceSettingsKV;
   vault: SecretVault;
 }
 
 /**
- * Default `RegistryConfigStore` — non-secret list in the KV, tokens in the
- * vault. Works over any `RegistrySettingsKV` (Postgres or in-memory).
+ * Default `PluginSourceConfigStore` — non-secret list in the KV, tokens in the
+ * vault. Works over any `PluginSourceSettingsKV` (Postgres or in-memory).
  */
-export class VaultBackedRegistryConfigStore implements RegistryConfigStore {
-  constructor(private readonly deps: VaultBackedRegistryConfigStoreDeps) {}
+export class VaultBackedPluginSourceConfigStore implements PluginSourceConfigStore {
+  constructor(private readonly deps: VaultBackedPluginSourceConfigStoreDeps) {}
 
-  private async readList(): Promise<StoredRegistry[]> {
-    const raw = await this.deps.settings.get<StoredRegistry[]>(
-      SETTING_REGISTRY_LIST,
+  private async readList(): Promise<StoredPluginSource[]> {
+    const raw = await this.deps.settings.get<StoredPluginSource[]>(
+      SETTING_PLUGIN_SOURCE_LIST,
     );
     return Array.isArray(raw) ? raw : [];
   }
 
-  private async writeList(list: StoredRegistry[]): Promise<void> {
-    await this.deps.settings.set(SETTING_REGISTRY_LIST, list);
+  private async writeList(list: StoredPluginSource[]): Promise<void> {
+    await this.deps.settings.set(SETTING_PLUGIN_SOURCE_LIST, list);
   }
 
   async isInitialized(): Promise<boolean> {
     // `readList` maps "never written" and "emptied" to the same [] — the raw
     // value does not: an emptied list is stored as [], a fresh one is null.
-    return (await this.deps.settings.get(SETTING_REGISTRY_LIST)) !== null;
+    return (await this.deps.settings.get(SETTING_PLUGIN_SOURCE_LIST)) !== null;
   }
 
   async markInitialized(): Promise<void> {
     await this.writeList(await this.readList());
   }
 
-  async listPublic(): Promise<StoredRegistry[]> {
+  async listPublic(): Promise<StoredPluginSource[]> {
     return this.readList();
   }
 
-  async list(): Promise<RegistryConfigEntry[]> {
+  async list(): Promise<PluginSourceConfigEntry[]> {
     const stored = await this.readList();
-    const out: RegistryConfigEntry[] = [];
+    const out: PluginSourceConfigEntry[] = [];
     for (const r of stored) {
-      const entry: RegistryConfigEntry = { name: r.name, url: r.url };
+      const entry: PluginSourceConfigEntry = { name: r.name, url: r.url };
       if (r.has_token) {
-        const token = await this.deps.vault.get(REGISTRY_VAULT_OWNER, r.name);
+        const token = await this.deps.vault.get(PLUGIN_SOURCE_VAULT_OWNER, r.name);
         if (token) entry.token = token;
       }
       out.push(entry);
@@ -138,15 +140,15 @@ export class VaultBackedRegistryConfigStore implements RegistryConfigStore {
     assertUrl(input.url);
     const list = await this.readList();
     if (list.some((r) => r.name === input.name)) {
-      throw new RegistryConfigError(
-        'registry_config.duplicate',
-        `a registry named '${input.name}' already exists`,
+      throw new PluginSourceConfigError(
+        'source_config.duplicate',
+        `a source named '${input.name}' already exists`,
         409,
       );
     }
     const hasToken = typeof input.token === 'string' && input.token.length > 0;
     if (hasToken) {
-      await this.deps.vault.set(REGISTRY_VAULT_OWNER, input.name, input.token!);
+      await this.deps.vault.set(PLUGIN_SOURCE_VAULT_OWNER, input.name, input.token!);
     }
     list.push({ name: input.name, url: input.url, has_token: hasToken });
     await this.writeList(list);
@@ -167,10 +169,10 @@ export class VaultBackedRegistryConfigStore implements RegistryConfigStore {
     }
     if (patch.token !== undefined) {
       if (patch.token === null || patch.token === '') {
-        await this.deps.vault.deleteKey(REGISTRY_VAULT_OWNER, name);
+        await this.deps.vault.deleteKey(PLUGIN_SOURCE_VAULT_OWNER, name);
         row.has_token = false;
       } else {
-        await this.deps.vault.set(REGISTRY_VAULT_OWNER, name, patch.token);
+        await this.deps.vault.set(PLUGIN_SOURCE_VAULT_OWNER, name, patch.token);
         row.has_token = true;
       }
     }
@@ -182,14 +184,14 @@ export class VaultBackedRegistryConfigStore implements RegistryConfigStore {
     const list = await this.readList();
     const next = list.filter((r) => r.name !== name);
     if (next.length === list.length) throw notFound(name);
-    await this.deps.vault.deleteKey(REGISTRY_VAULT_OWNER, name);
+    await this.deps.vault.deleteKey(PLUGIN_SOURCE_VAULT_OWNER, name);
     await this.writeList(next);
   }
 }
 
-/** In-memory `RegistrySettingsKV` for DB-less boots and tests. JSON round-trips
+/** In-memory `PluginSourceSettingsKV` for DB-less boots and tests. JSON round-trips
  *  on read to mimic Postgres jsonb (no aliasing of the stored value). */
-export class InMemoryRegistrySettings implements RegistrySettingsKV {
+export class InMemoryPluginSourceSettings implements PluginSourceSettingsKV {
   private readonly map = new Map<string, string>();
   async get<T>(key: string): Promise<T | null> {
     const raw = this.map.get(key);
@@ -202,19 +204,19 @@ export class InMemoryRegistrySettings implements RegistrySettingsKV {
 
 /**
  * Seed the store on first boot, and only then (#1483). `seed` is the parsed
- * `REGISTRY_URLS`: `undefined` when the variable is unset (→ the public
+ * `PLUGIN_SOURCES`: `undefined` when the variable is unset (→ the public
  * default `registry.idaria.ai`), `[]` when the operator set it to `'[]'` (→ no
- * registry). Once the list has been written — by this seed or by an admin —
+ * source). Once the list has been written — by this seed or by an admin —
  * this is a no-op, so a list the admin emptied stays empty across restarts.
  * Safe to call on every boot.
  */
-export async function seedRegistriesOnFirstBoot(
-  store: RegistryConfigStore,
-  seed: RegistryConfigEntry[] | undefined,
+export async function seedPluginSourcesOnFirstBoot(
+  store: PluginSourceConfigStore,
+  seed: PluginSourceConfigEntry[] | undefined,
   log: (msg: string) => void = (m) => console.log(m),
 ): Promise<void> {
   if (await store.isInitialized()) return;
-  const toSeed: RegistryConfigEntry[] = seed ?? [{ ...DEFAULT_REGISTRY }];
+  const toSeed: PluginSourceConfigEntry[] = seed ?? [{ ...DEFAULT_PLUGIN_SOURCE }];
   let added = 0;
   for (const r of toSeed) {
     try {
@@ -222,7 +224,7 @@ export async function seedRegistriesOnFirstBoot(
       added++;
     } catch (err) {
       log(
-        `[registry] seed skipped '${r.name}': ${
+        `[plugin-source] seed skipped '${r.name}': ${
           err instanceof Error ? err.message : String(err)
         }`,
       );
@@ -231,16 +233,16 @@ export async function seedRegistriesOnFirstBoot(
   if (toSeed.length > 0 && added === 0) {
     // Nothing the operator asked for could be stored (a vault outage, say).
     // Leave the list unwritten so the next boot tries again, rather than
-    // recording "deliberately empty" and losing the configured registries.
-    log('[registry] seeding failed for every registry — will retry on next boot');
+    // recording "deliberately empty" and losing the configured sources.
+    log('[plugin-source] seeding failed for every source — will retry on next boot');
     return;
   }
   await store.markInitialized();
   log(
     toSeed.length === 0
-      ? '[registry] REGISTRY_URLS is empty — starting without a plugin registry'
-      : `[registry] seeded ${toSeed.length} default registr${
-          toSeed.length === 1 ? 'y' : 'ies'
+      ? '[plugin-source] PLUGIN_SOURCES is empty — starting without a plugin source'
+      : `[plugin-source] seeded ${toSeed.length} default source${
+          toSeed.length === 1 ? '' : 's'
         } (${toSeed.map((r) => r.name).join(', ')})`,
   );
 }
@@ -249,8 +251,8 @@ export async function seedRegistriesOnFirstBoot(
 
 function assertName(name: string): void {
   if (typeof name !== 'string' || !NAME_RE.test(name)) {
-    throw new RegistryConfigError(
-      'registry_config.invalid_name',
+    throw new PluginSourceConfigError(
+      'source_config.invalid_name',
       "name must match /^[a-z0-9][a-z0-9._-]{0,63}$/i",
       400,
     );
@@ -262,25 +264,25 @@ function assertUrl(url: string): void {
   try {
     parsed = new URL(url);
   } catch {
-    throw new RegistryConfigError(
-      'registry_config.invalid_url',
+    throw new PluginSourceConfigError(
+      'source_config.invalid_url',
       `'${url}' is not a valid URL`,
       400,
     );
   }
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-    throw new RegistryConfigError(
-      'registry_config.invalid_url',
-      'registry url must be http(s)',
+    throw new PluginSourceConfigError(
+      'source_config.invalid_url',
+      'source url must be http(s)',
       400,
     );
   }
 }
 
-function notFound(name: string): RegistryConfigError {
-  return new RegistryConfigError(
-    'registry_config.not_found',
-    `no registry named '${name}'`,
+function notFound(name: string): PluginSourceConfigError {
+  return new PluginSourceConfigError(
+    'source_config.not_found',
+    `no source named '${name}'`,
     404,
   );
 }

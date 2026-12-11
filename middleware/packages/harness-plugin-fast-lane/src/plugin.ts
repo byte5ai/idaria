@@ -7,6 +7,7 @@ import {
   type PrivacyGuardService,
 } from '@idaria/plugin-api';
 
+import { assertNoRetiredConfigKey } from './retiredConfigKeys.js';
 import { createFastLaneService, FAST_LANE_SERVICE } from './service.js';
 
 /**
@@ -26,6 +27,9 @@ export interface FastLanePluginHandle {
 }
 
 export async function activate(ctx: PluginContext): Promise<FastLanePluginHandle> {
+  // A retired setup key that is still stored refuses the start: read as
+  // nothing, an emptied tool list would switch the fast lane back on.
+  assertNoRetiredConfigKey((key) => ctx.config?.get<unknown>(key));
   ctx.log('activating fast-lane');
   const services = ctx.services as PluginContext['services'] | undefined;
   const privacyGuard = (): PrivacyGuardService | undefined =>

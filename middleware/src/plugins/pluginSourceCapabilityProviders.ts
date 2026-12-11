@@ -1,6 +1,6 @@
 import { parseCapabilityRef } from '@idaria/plugin-api';
 
-import type { RegistryPluginEntry } from '../api/registry-v1.js';
+import type { PluginSourcePluginEntry } from '../api/plugin-source-v1.js';
 import type {
   CapabilityProviderRef,
   InstallChainResolution,
@@ -20,7 +20,7 @@ import { versionDirection } from './versionDirection.js';
  *
  * For each capability the catalog cannot provide, this looks at the latest Hub
  * version of every listed plugin (`manifest_summary.provides`) and adds it as a
- * `source: 'registry'` candidate: `update_from` set when that plugin is
+ * `origin: 'plugin_source'` candidate: `update_from` set when that plugin is
  * installed at an older version ("update Odoo Connector 0.2.0 → 0.2.1"), a
  * plain Hub install otherwise. A latest version this core cannot run, and an
  * installed plugin already at (or past) the Hub's latest, are skipped — they
@@ -30,10 +30,10 @@ import { versionDirection } from './versionDirection.js';
  * Never throws: an unreachable Hub leaves the chain unchanged, which is the
  * answer the operator got before.
  */
-export async function addRegistryCapabilityProviders(
+export async function addPluginSourceCapabilityProviders(
   chain: InstallChainResolution,
   deps: {
-    readonly listRegistryPlugins: () => Promise<readonly RegistryPluginEntry[]>;
+    readonly listSourcePlugins: () => Promise<readonly PluginSourcePluginEntry[]>;
     readonly registry: Pick<InstalledRegistry, 'get'>;
     readonly log?: (message: string) => void;
   },
@@ -41,9 +41,9 @@ export async function addRegistryCapabilityProviders(
   if (!chain.available_providers.some((e) => e.providers.length === 0)) {
     return chain;
   }
-  let plugins: readonly RegistryPluginEntry[];
+  let plugins: readonly PluginSourcePluginEntry[];
   try {
-    plugins = await deps.listRegistryPlugins();
+    plugins = await deps.listSourcePlugins();
   } catch (err) {
     deps.log?.(
       `[install] Hub lookup for missing capability providers failed: ${err instanceof Error ? err.message : String(err)}`,
@@ -62,7 +62,7 @@ export async function addRegistryCapabilityProviders(
         return entry;
       }
       const providers = plugins
-        .map((p) => registryProviderRef(p, wanted, deps.registry))
+        .map((p) => sourceProviderRef(p, wanted, deps.registry))
         .filter((ref): ref is CapabilityProviderRef => ref !== null)
         .sort((a, b) => a.id.localeCompare(b.id));
       return providers.length > 0 ? { ...entry, providers } : entry;
@@ -70,8 +70,8 @@ export async function addRegistryCapabilityProviders(
   };
 }
 
-function registryProviderRef(
-  plugin: RegistryPluginEntry,
+function sourceProviderRef(
+  plugin: PluginSourcePluginEntry,
   wanted: { name: string; major: number },
   registry: Pick<InstalledRegistry, 'get'>,
 ): CapabilityProviderRef | null {
@@ -107,7 +107,7 @@ function registryProviderRef(
     install_state: installed ? 'update-available' : 'available',
     already_installed: installed !== undefined,
     active: installed?.status === 'active',
-    source: 'registry',
+    origin: 'plugin_source',
     ...(installed ? { update_from: installed.installed_version } : {}),
   };
 }

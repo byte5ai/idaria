@@ -4,7 +4,7 @@
  * Before this module the create route validated only the stdio switch and the
  * blocked-host rule: an empty name or endpoint was stored, an endpoint without
  * a scheme was saved and failed only at Discover, and a bad transport, a
- * non-UUID id or a duplicate registry name surfaced as a 500 carrying the raw
+ * non-UUID id or a duplicate source name surfaced as a 500 carrying the raw
  * Postgres message. Every check here answers 400/404/409 with a stable `code`
  * the web UI translates.
  *
@@ -21,7 +21,7 @@ export type McpTransport = 'stdio' | 'http' | 'sse';
 
 const TRANSPORTS: ReadonlySet<string> = new Set(['stdio', 'http', 'sse']);
 
-/** Longest server or registry name accepted; the UI shows it in one line. */
+/** Longest server or source name accepted; the UI shows it in one line. */
 export const MAX_MCP_NAME_LENGTH = 120;
 
 /** A `{placeholder}` template segment, substituted from the server's config
@@ -56,7 +56,7 @@ function refusal(code: string, message: string): McpInputRefusal {
 }
 
 /** Name: trimmed, non-empty, bounded. Returns the trimmed name when valid. */
-export function checkMcpName(raw: unknown, what: 'server' | 'registry'): string | McpInputRefusal {
+export function checkMcpName(raw: unknown, what: 'server' | 'source'): string | McpInputRefusal {
   const name = typeof raw === 'string' ? raw.trim() : '';
   if (name === '') {
     return { ...refusal('name_required', `a ${what} name is required`), error: `invalid_mcp_${what}` };
@@ -120,10 +120,10 @@ export function validateMcpServerInput(body: unknown): ValidMcpServerInput | Mcp
 }
 
 /**
- * Express middleware for `/mcp-servers/:id…` and `/mcp-registries/:id…`: a
+ * Express middleware for `/mcp-servers/:id…` and `/mcp-sources/:id…`: a
  * non-UUID id is a 404 before any handler runs, instead of a Postgres
  * `invalid input syntax for type uuid` 500. Literal sibling routes
- * (`/mcp-servers/rescan-all`, `/mcp-servers/from-registry`) are let through.
+ * (`/mcp-servers/rescan-all`, `/mcp-servers/from-source`) are let through.
  */
 export function requireUuidMcpId(literalSegments: ReadonlySet<string>) {
   return (req: Request, res: Response, next: NextFunction): void => {
@@ -136,7 +136,7 @@ export function requireUuidMcpId(literalSegments: ReadonlySet<string>) {
   };
 }
 
-/** Postgres unique-violation, for the duplicate-registry 409. */
+/** Postgres unique-violation, for the duplicate-source 409. */
 export function isUniqueViolation(err: unknown): boolean {
   return (
     typeof err === 'object' &&

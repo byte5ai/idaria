@@ -24,7 +24,7 @@ function row(transport: 'stdio' | 'http', keys: readonly string[]): McpServerRow
     discoveredTools: [],
     delegation: 'service',
     source: 'marketplace',
-    registryId: null,
+    mcpSourceId: null,
     license: null,
     author: null,
     sourceUrl: null,

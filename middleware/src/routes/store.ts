@@ -4,7 +4,7 @@ import type { Request, Response } from 'express';
 import type {
   Plugin,
   PluginSetupField,
-  RegistrySourceStatus,
+  PluginSourceStatus,
   StoreGetResponse,
   StoreListResponse,
 } from '../api/admin-v1.js';
@@ -17,6 +17,7 @@ import type {
   RetiredKindPackage,
 } from '../plugins/manifestLoader.js';
 import type { UploadedPackageStore } from '../plugins/uploadedPackageStore.js';
+import { uploadedBySource } from '../plugins/pluginSourceStoredNames.js';
 import {
   extractPermissions,
   parseSetupProfile,
@@ -33,9 +34,9 @@ import {
   findProvidesCollision,
 } from '../plugins/capabilityResolver.js';
 import type {
-  RegistryClient,
-  ResolvedRegistryPlugin,
-} from '../plugins/registryClient.js';
+  PluginSourceClient,
+  ResolvedSourcePlugin,
+} from '../plugins/pluginSourceClient.js';
 import { answerInternalError, READ_FAILED_TEXT, WRITE_FAILED_TEXT } from './internalErrorAnswer.js';
 import { sessionOf } from '../auth/requestIdentity.js';
 import { signedInEmail } from '../auth/signedInUser.js';
@@ -45,12 +46,12 @@ interface StoreDeps {
   registry: InstalledRegistry;
   hasBuilderDraft?: (email: string, pluginId: string) => Promise<boolean>;
   hasSelfExtensionTemplates?: (pluginId: string) => boolean;
-  /** Optional remote registries. When present, their plugins are merged into
+  /** Optional remote sources. When present, their plugins are merged into
    *  the list with `install_state: 'available'` + a `source` marker so the
-   *  operator can install from the hub. A local plugin of the same id wins,
-   *  unless it is an uninstalled hub download the hub has since moved past;
-   *  a registry fetch failure never breaks the local listing. */
-  client?: RegistryClient;
+   *  operator can install from the source. A local plugin of the same id wins,
+   *  unless it is an uninstalled source download the source has since moved past;
+   *  a source fetch failure never breaks the local listing. */
+  client?: PluginSourceClient;
   /** Spec 004 — read-only access to plugins' pushed `ctx.status` so the list
    *  and detail responses can carry `action_status` for the badge/banner. */
   pluginStatusRegistry?: PluginStatusRegistry;
@@ -73,10 +74,10 @@ interface StoreDeps {
    *  can offer to remove it. Optional: without it no entry carries the flag.
    *
    *  #1459 — also where an ingested package came from. A local plugin whose
-   *  id the hub also lists carries the hub `source` only when its package was
-   *  downloaded FROM that registry (`uploaded_by: 'registry:<name>'`); an
+   *  id the source also lists carries the `source` only when its package was
+   *  downloaded FROM that source (`uploaded_by: 'source:<name>'`); an
    *  operator upload or a built-in keeps no `source`, whatever version it is.
-   *  Without it no local entry is ever tagged with a hub source. */
+   *  Without it no local entry is ever tagged with a `source`. */
   uploadedPackages?: Pick<UploadedPackageStore, 'get'>;
 }
 
@@ -109,7 +110,7 @@ function withActionStatus(
  * Contract lives in `src/api/admin-v1.ts` (`Plugin`, `StoreListResponse`,
  * `StoreGetResponse`). Mounted at /api/v1/store/plugins.
  *
- *   GET /        — list all known plugins, local and hub-only, sorted by
+ *   GET /        — list all known plugins, local and source-only, sorted by
  *                  display name (#1471). `?search=` matches name, id and the
  *                  English and localized descriptions; `?category=` matches
  *                  a manifest category.
@@ -119,10 +120,10 @@ function withActionStatus(
  * is small enough that we return it in full; cursor plumbing is wired but
  * inert until the catalog grows.
  *
- * #1469 / #1459 — `source` means "these bytes are (or would be) the hub's
- * artifact": set on hub-only entries and on local packages downloaded from
- * that registry, never on uploads or built-ins. Together with `install_state`
- * that gives the store page a partition: installed, else hub (`source` set),
+ * #1469 / #1459 — `source` means "these bytes are (or would be) the source's
+ * artifact": set on source-only entries and on local packages downloaded from
+ * that source, never on uploads or built-ins. Together with `install_state`
+ * that gives the store page a partition: installed, else source (`source` set),
  * else local.
  */
 export function createStoreRouter(deps: StoreDeps): Router {
@@ -144,30 +145,30 @@ export function createStoreRouter(deps: StoreDeps): Router {
         // are not intended for operator install — they are a pattern source
         // for the BuilderAgent via BUILDER_REFERENCE_ESSENTIALS.
         .filter((plugin) => plugin.is_reference_only !== true);
-      // Every local id, BEFORE search/category: a hub copy whose local twin
-      // was filtered out must be dropped, not re-added as a hub-only
+      // Every local id, BEFORE search/category: a source copy whose local twin
+      // was filtered out must be dropped, not re-added as a source-only
       // `available` entry — that would list an installed plugin as
-      // installable as soon as `?search=` matches only the hub's text.
+      // installable as soon as `?search=` matches only the source's text.
       const localIds = new Set(local.map((p) => p.id));
       const items: Plugin[] = local
         .filter((plugin) => matchesSearch(plugin, search))
         .filter((plugin) => matchesCategory(plugin, category));
 
-      // Merge remote-registry plugins (the "store sources"). On an id collision
+      // Merge remote-source plugins (the "store sources"). On an id collision
       // the LOCAL entry wins on content (version, install_state, permissions).
-      // It carries the hub `source` only when its package really is the hub's
-      // download (#1459), and an installed one leaves the hub tab for the
+      // It carries the `source` only when its package really is the source's
+      // download (#1459), and an installed one leaves the sources tab for the
       // installed tab (#1469) — the page partitions on install_state first.
-      // The exception is a hub download nobody installed: once the hub has a
-      // newer version the store offers that one (`hubOfferOverStaleDownload`).
-      // A registry hiccup degrades to local-only, never 500s.
+      // The exception is a source download nobody installed: once the source has a
+      // newer version the store offers that one (`sourceOfferOverStaleDownload`).
+      // A source hiccup degrades to local-only, never 500s.
       //
       // #1458 — "never breaks the local listing" used to hold for fast
-      // failures only: a hanging registry delayed this response past the web
+      // failures only: a hanging source delayed this response past the web
       // UI's budget. The client now bounds every fetch below that budget and
-      // caches outcomes; `registries` tells the UI which source answered.
-      let sources: RegistrySourceStatus[] | undefined;
-      if (deps.client?.hasRegistries()) {
+      // caches outcomes; `sources` tells the UI which source answered.
+      let sources: PluginSourceStatus[] | undefined;
+      if (deps.client?.hasSources()) {
         // id → index into `items`, so a colliding remote entry can enrich the
         // local plugin in place rather than being dropped.
         const indexById = new Map(items.map((p, i) => [p.id, i]));
@@ -178,11 +179,11 @@ export function createStoreRouter(deps: StoreDeps): Router {
           for (const resolved of plugins) {
             const existingIdx = indexById.get(resolved.entry.id);
             if (existingIdx !== undefined) {
-              // Enrich the local entry with the hub `source` and, when the hub
+              // Enrich the local entry with the `source` and, when the source
               // advertises a newer version than what's installed, flag it as
               // `update-available` (C6). Replace with a copy — catalog plugin
               // objects are shared across requests and must not be mutated.
-              items[existingIdx] = enrichWithRegistry(
+              items[existingIdx] = enrichWithSource(
                 items[existingIdx]!,
                 resolved,
                 deps.registry,
@@ -191,7 +192,7 @@ export function createStoreRouter(deps: StoreDeps): Router {
               continue;
             }
             if (localIds.has(resolved.entry.id)) continue;
-            const remote = registryEntryToPlugin(resolved);
+            const remote = sourceEntryToPlugin(resolved);
             if (
               matchesSearch(remote, search) &&
               matchesCategory(remote, category)
@@ -202,7 +203,7 @@ export function createStoreRouter(deps: StoreDeps): Router {
           }
         } catch (err) {
           console.warn(
-            `[store] remote registry merge skipped: ${
+            `[store] remote source merge skipped: ${
               err instanceof Error ? err.message : String(err)
             }`,
           );
@@ -212,8 +213,8 @@ export function createStoreRouter(deps: StoreDeps): Router {
       // OM-16 — decorate with the kernel-derived readiness alongside the
       // push-based action_status. Same insertion point, same "never breaks the
       // response" contract: `withReadiness` swallows its own failures.
-      // #1471 — one order across local and hub-only entries. The catalog sorts
-      // its own entries, but hub-only ones used to follow in index order.
+      // #1471 — one order across local and source-only entries. The catalog sorts
+      // its own entries, but source-only ones used to follow in index order.
       items.sort(byDisplayName);
       const decorated = await Promise.all(
         items.map((p) =>
@@ -234,7 +235,7 @@ export function createStoreRouter(deps: StoreDeps): Router {
         items: decorated,
         next_cursor: null,
         total: decorated.length,
-        ...(sources ? { registries: sources } : {}),
+        ...(sources ? { sources } : {}),
       };
       res.json(body);
     } catch (err) {
@@ -253,18 +254,18 @@ export function createStoreRouter(deps: StoreDeps): Router {
 
       const entry = deps.catalog.get(id) ?? retiredKindEntryOf(deps.catalog, id);
       if (!entry) {
-        // Not local — try the remote registries so a hub-only plugin's detail
+        // Not local — try the remote sources so a source-only plugin's detail
         // page resolves (otherwise the store list would link to a 404).
         const remote = await resolveRemotePlugin(deps.client, id);
         if (remote) {
-          // OM-06 / #671 — a hub-only entry is exactly where this used to go
+          // OM-06 / #671 — a source-only entry is exactly where this used to go
           // wrong: no local manifest, so nothing checked whether an active
           // plugin already provides the same capability, and the store
           // advertised an install that `InstallService.create` then refused
-          // with 409. The registry summary carries `provides`, so the same
+          // with 409. The source summary carries `provides`, so the same
           // rule applies here.
-          // `?? []` is load-bearing: a registry summary may omit `provides`
-          // entirely (older hub payloads, and every fixture that predates
+          // `?? []` is load-bearing: a source summary may omit `provides`
+          // entirely (older source payloads, and every fixture that predates
           // this), and iterating undefined would 500 the detail page — a
           // strictly worse outcome than the button this is trying to fix.
           const remoteCollision = findProvidesCollision(
@@ -329,9 +330,9 @@ export function createStoreRouter(deps: StoreDeps): Router {
           ? deps.uploadedPackages?.get(id)
           : undefined;
       if (uploaded) {
-        const resolved = await resolveRegistryEntry(deps.client, id);
+        const resolved = await resolveSourceEntry(deps.client, id);
         const offer = resolved
-          ? hubOfferOverStaleDownload(plugin, resolved, deps.uploadedPackages)
+          ? sourceOfferOverStaleDownload(plugin, resolved, deps.uploadedPackages)
           : undefined;
         const same = resolved?.entry.versions.find(
           (v) =>
@@ -346,7 +347,7 @@ export function createStoreRouter(deps: StoreDeps): Router {
           plugin = {
             ...plugin,
             source: {
-              registry: resolved.registry,
+              name: resolved.source,
               download_url: same.download_url,
               sha256: same.sha256,
             },
@@ -354,16 +355,16 @@ export function createStoreRouter(deps: StoreDeps): Router {
         }
       }
       // C6 — update detection on the detail page: if this installed plugin is
-      // also advertised by a registry with a newer version, flag it (+ source).
-      if (plugin.install_state === 'installed' && deps.client?.hasRegistries()) {
+      // also advertised by a source with a newer version, flag it (+ source).
+      if (plugin.install_state === 'installed' && deps.client?.hasSources()) {
         try {
-          const resolved = await resolveRegistryEntry(deps.client, id);
+          const resolved = await resolveSourceEntry(deps.client, id);
           // #1459 — the same provenance + update rule as the list.
           if (resolved) {
-            plugin = enrichWithRegistry(plugin, resolved, deps.registry, deps.uploadedPackages);
+            plugin = enrichWithSource(plugin, resolved, deps.registry, deps.uploadedPackages);
           }
         } catch {
-          // registry hiccup → keep the local 'installed' view, never 500
+          // source hiccup → keep the local 'installed' view, never 500
         }
       }
       // OM-06 / #671 — `install_state === 'available'` only says the plugin is
@@ -592,8 +593,8 @@ function matchesCategory(plugin: Plugin, category: string | undefined): boolean 
   return plugin.categories.includes(category);
 }
 
-/** Resolve a single plugin id against the remote registries (for the detail
- *  endpoint). Returns null if absent or any registry is unreachable. */
+/** Resolve a single plugin id against the remote sources (for the detail
+ *  endpoint). Returns null if absent or any source is unreachable. */
 /** The English fallback line for `blocking_reasons` (OM-06 / #671).
  *
  *  `blocking_reasons` is a list of server-authored strings the client can only
@@ -604,20 +605,20 @@ function matchesCategory(plugin: Plugin, category: string | undefined): boolean 
 const alreadyProvidedReason = describeProviderCollision;
 
 async function resolveRemotePlugin(
-  client: RegistryClient | undefined,
+  client: PluginSourceClient | undefined,
   id: string,
 ): Promise<Plugin | null> {
-  const resolved = await resolveRegistryEntry(client, id);
-  return resolved ? registryEntryToPlugin(resolved) : null;
+  const resolved = await resolveSourceEntry(client, id);
+  return resolved ? sourceEntryToPlugin(resolved) : null;
 }
 
-/** The registry entry for `id`, or null — no registries, not listed, or a
- *  registry hiccup (which must never fail a store response). */
-async function resolveRegistryEntry(
-  client: RegistryClient | undefined,
+/** The source entry for `id`, or null — no sources, not listed, or a
+ *  source hiccup (which must never fail a store response). */
+async function resolveSourceEntry(
+  client: PluginSourceClient | undefined,
   id: string,
-): Promise<ResolvedRegistryPlugin | null> {
-  if (!client?.hasRegistries()) return null;
+): Promise<ResolvedSourcePlugin | null> {
+  if (!client?.hasSources()) return null;
   try {
     const { plugins } = await client.listAll();
     return plugins.find((p) => p.entry.id === id) ?? null;
@@ -626,55 +627,55 @@ async function resolveRegistryEntry(
   }
 }
 
-/** The `source` marker for a remote registry entry: the download coordinates
+/** The `source` marker for a remote source entry: the download coordinates
  *  of its latest advertised version. */
-function registrySource(
-  resolved: ResolvedRegistryPlugin,
+function sourceRef(
+  resolved: ResolvedSourcePlugin,
 ): NonNullable<Plugin['source']> {
-  const { registry, entry } = resolved;
+  const { source, entry } = resolved;
   const ver =
     entry.versions.find((v) => v.version === entry.latest_version) ??
     entry.versions[0]!;
-  return { registry, download_url: ver.download_url, sha256: ver.sha256 };
+  return { name: source, download_url: ver.download_url, sha256: ver.sha256 };
 }
 
-/** #1459 — the hub `source` a LOCAL plugin may carry: only when its ingested
- *  package was downloaded from that very registry. The coordinates are those
+/** #1459 — the `source` a LOCAL plugin may carry: only when its ingested
+ *  package was downloaded from that very source. The coordinates are those
  *  of the downloaded version and the checksum is the one recorded at ingest,
- *  not the hub's latest artifact. An operator upload, a built-in or a
- *  local-dev package gets none: the hub listing the same id says nothing about
+ *  not the source's latest artifact. An operator upload, a built-in or a
+ *  local-dev package gets none: the source listing the same id says nothing about
  *  where these bytes came from. */
-function hubSourceForLocal(
+function sourceRefForLocal(
   id: string,
-  resolved: ResolvedRegistryPlugin,
+  resolved: ResolvedSourcePlugin,
   packages: StoreDeps['uploadedPackages'],
 ): Plugin['source'] | undefined {
   const pkg = packages?.get(id);
-  if (!pkg || pkg.uploaded_by !== `registry:${resolved.registry}`) return undefined;
+  if (!pkg || pkg.uploaded_by !== uploadedBySource(resolved.source)) return undefined;
   // A version the index no longer lists has no coordinates to name; pairing
   // the latest artifact's URL with this package's checksum would be wrong.
   const ver = resolved.entry.versions.find((v) => v.version === pkg.version);
   if (!ver) return undefined;
   return {
-    registry: resolved.registry,
+    name: resolved.source,
     download_url: ver.download_url,
     sha256: pkg.sha256 || ver.sha256,
   };
 }
 
-/** The hub's entry for a plugin whose local package is an out-of-date hub
+/** The source's entry for a plugin whose local package is an out-of-date source
  *  download nobody installed — opening the install dialog fetches the package,
  *  so cancelling it leaves one behind. That package is a download, not a
  *  choice: unlike an install or an operator's own upload it must not hide the
- *  hub's newer version. Stays `removable_package`, the old files are still
+ *  source's newer version. Stays `removable_package`, the old files are still
  *  there until the install replaces them. */
-function hubOfferOverStaleDownload(
+function sourceOfferOverStaleDownload(
   existing: Plugin,
-  resolved: ResolvedRegistryPlugin,
+  resolved: ResolvedSourcePlugin,
   packages: StoreDeps['uploadedPackages'],
 ): Plugin | undefined {
   // An uninstalled download of a retired kind (`agent`, or one that is gone:
-  // `incompatible` for that reason alone) yields to the hub's migrated
+  // `incompatible` for that reason alone) yields to the source's migrated
   // version too.
   const retiredOnly =
     existing.install_state === 'incompatible' &&
@@ -682,39 +683,39 @@ function hubOfferOverStaleDownload(
     isInstallableKind(resolved.entry.kind);
   if (existing.install_state !== 'available' && !retiredOnly) return undefined;
   const pkg = packages?.get(existing.id);
-  if (!pkg || pkg.uploaded_by !== `registry:${resolved.registry}`) return undefined;
+  if (!pkg || pkg.uploaded_by !== uploadedBySource(resolved.source)) return undefined;
   if (!isNewerVersion(resolved.entry.latest_version, pkg.version)) return undefined;
-  return { ...registryEntryToPlugin(resolved), removable_package: true };
+  return { ...sourceEntryToPlugin(resolved), removable_package: true };
 }
 
-/** Enrich a local store entry with its hub `source` (when its package is the
- *  hub's download, #1459), and flag it as `update-available` (C6) when the hub
+/** Enrich a local store entry with its `source` (when its package is the
+ *  source's download, #1459), and flag it as `update-available` (C6) when the source
  *  advertises a newer version than the installed one — whatever the origin of
  *  the installed bytes. Only installed plugins are eligible — an `available`
- *  or `incompatible` entry keeps its state, except an out-of-date hub download
- *  (`hubOfferOverStaleDownload`). Returns a copy (catalog objects are shared
+ *  or `incompatible` entry keeps its state, except an out-of-date source download
+ *  (`sourceOfferOverStaleDownload`). Returns a copy (catalog objects are shared
  *  across requests and must not be mutated). */
-function enrichWithRegistry(
+function enrichWithSource(
   existing: Plugin,
-  resolved: ResolvedRegistryPlugin,
+  resolved: ResolvedSourcePlugin,
   registry: InstalledRegistry,
   packages: StoreDeps['uploadedPackages'],
 ): Plugin {
-  const offer = hubOfferOverStaleDownload(existing, resolved, packages);
+  const offer = sourceOfferOverStaleDownload(existing, resolved, packages);
   if (offer) return offer;
   const source =
     existing.source ??
-    hubSourceForLocal(existing.id, resolved, packages);
+    sourceRefForLocal(existing.id, resolved, packages);
   const withSource = source ? { ...existing, source } : { ...existing };
   if (existing.install_state === 'installed') {
-    const hubLatest = resolved.entry.latest_version;
+    const sourceLatest = resolved.entry.latest_version;
     const installedVersion =
       registry.get(existing.id)?.installed_version ?? existing.version;
-    if (isNewerVersion(hubLatest, installedVersion)) {
+    if (isNewerVersion(sourceLatest, installedVersion)) {
       return {
         ...withSource,
         install_state: 'update-available',
-        available_version: hubLatest,
+        available_version: sourceLatest,
       };
     }
   }
@@ -749,15 +750,15 @@ function isNewerVersion(candidate: string, current: string): boolean {
   return false;
 }
 
-/** Map a remote registry entry → the `Plugin` shape the store list returns.
- *  Uses the latest advertised version. The registry's `manifest_summary` is a
+/** Map a remote source entry → the `Plugin` shape the store list returns.
+ *  Uses the latest advertised version. The source's `manifest_summary` is a
  *  display teaser; the authoritative summary is computed from the real
  *  manifest once the package is fetched + ingested. The permissions are
  *  projected anyway (#1457): the detail page is where an operator reviews them
  *  BEFORE installing, and the install flow never shows memory, graph or
  *  network access. They go through the same parser as a local manifest, so an
  *  untrusted or malformed block degrades to "declared none" field by field. */
-export function registryEntryToPlugin(resolved: ResolvedRegistryPlugin): Plugin {
+export function sourceEntryToPlugin(resolved: ResolvedSourcePlugin): Plugin {
   const { entry } = resolved;
   const ver =
     entry.versions.find((v) => v.version === entry.latest_version) ??
@@ -770,7 +771,7 @@ export function registryEntryToPlugin(resolved: ResolvedRegistryPlugin): Plugin 
     summary.setup_guide && Object.keys(summary.setup_guide).length > 0
       ? summary.setup_guide
       : undefined;
-  // OM-15 (#602) — re-validate the untrusted registry teaser through the same
+  // OM-15 (#602) — re-validate the untrusted source teaser through the same
   // parser the local catalog uses, so a malformed remote profile degrades to
   // "no prerequisites row" instead of a raw/partial object on the card.
   const setupProfile = parseSetupProfile(summary.setup_profile);
@@ -799,7 +800,7 @@ export function registryEntryToPlugin(resolved: ResolvedRegistryPlugin): Plugin 
       entry.id,
     ),
     integrations_summary: [],
-    // Spec 2042 §5.10 — a registry version of a retired kind is listed, never
+    // Spec 2042 §5.10 — a source version of a retired kind is listed, never
     // offered: the install would be refused.
     install_state: isInstallableKind(entry.kind) ? 'available' : 'incompatible',
     ...(isInstallableKind(entry.kind)
@@ -811,7 +812,7 @@ export function registryEntryToPlugin(resolved: ResolvedRegistryPlugin): Plugin 
     requires: Array.isArray(summary.requires) ? summary.requires : [],
     // #795 — optional prerequisites travel with the teaser so the consent UI
     // can list them as "optional" rather than silently omitting them. Same
-    // defensive shape as the two above: an untrusted registry payload that
+    // defensive shape as the two above: an untrusted source payload that
     // sends a non-array is treated as "declared none".
     ...(Array.isArray(summary.optional_requires)
       ? { optional_requires: summary.optional_requires }
@@ -820,11 +821,11 @@ export function registryEntryToPlugin(resolved: ResolvedRegistryPlugin): Plugin 
     privacy_class: 'default',
     ...(setupGuide ? { setup_guide: setupGuide } : {}),
     ...(setupProfile ? { setup_profile: setupProfile } : {}),
-    source: registrySource(resolved),
+    source: sourceRef(resolved),
   };
 }
 
-/** The registry payload is untrusted: anything but a plain object is
+/** The source payload is untrusted: anything but a plain object is
  *  "declared none". */
 function asPermissionsRecord(
   value: unknown,

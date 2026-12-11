@@ -30,7 +30,7 @@ import semver from 'semver';
 export const PLUGIN_API_PACKAGE = '@idaria/plugin-api';
 
 /** The range of a manifest without `compat.core`, as manifestLoader and
- *  registryClient default it. */
+ *  pluginSourceClient default it. */
 export const DEFAULT_COMPAT_CORE = '>=2.0 <3.0';
 
 /** What {@link checkCoreCompat} reads from a catalog entry's `plugin`. */

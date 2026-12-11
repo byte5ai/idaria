@@ -2,15 +2,15 @@ import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
 
 import {
-  McpRegistryClient,
-  McpRegistryError,
-  type McpRegistryConfig,
-} from '../src/services/mcpRegistryClient.js';
+  McpSourceClient,
+  McpSourceError,
+  type McpSourceConfig,
+} from '../src/services/mcpSourceClient.js';
 
-const REGISTRY: McpRegistryConfig = {
+const SOURCE: McpSourceConfig = {
   id: 'reg-1',
   name: 'official',
-  url: 'https://registry.example',
+  url: 'https://source.example',
   authKind: 'none',
   token: null,
 };
@@ -50,10 +50,10 @@ function fetchOk(doc: unknown): typeof fetch {
     })) as unknown as typeof fetch;
 }
 
-describe('McpRegistryClient', () => {
+describe('McpSourceClient', () => {
   it('normalizes official-shape entries: remotes, npm packages, browse-only', async () => {
-    const client = new McpRegistryClient({ fetchImpl: fetchOk(OFFICIAL_DOC), log: () => {} });
-    const entries = await client.catalog(REGISTRY);
+    const client = new McpSourceClient({ fetchImpl: fetchOk(OFFICIAL_DOC), log: () => {} });
+    const entries = await client.catalog(SOURCE);
     assert.equal(entries.length, 3);
     const [http, npm, browseOnly] = entries;
     assert.equal(http?.transport, 'http');
@@ -67,18 +67,18 @@ describe('McpRegistryClient', () => {
   });
 
   it('searches name and description case-insensitively', async () => {
-    const client = new McpRegistryClient({ fetchImpl: fetchOk(OFFICIAL_DOC), log: () => {} });
-    const hits = await client.search(REGISTRY, 'BILLING');
+    const client = new McpSourceClient({ fetchImpl: fetchOk(OFFICIAL_DOC), log: () => {} });
+    const hits = await client.search(SOURCE, 'BILLING');
     assert.equal(hits.entries.length, 1);
     assert.equal(hits.entries[0]?.id, 'io.github.acme/billing');
-    assert.equal(hits.scope, 'registry');
+    assert.equal(hits.scope, 'source');
   });
 
   it('resolve throws catalog_entry_not_found for unknown ids', async () => {
-    const client = new McpRegistryClient({ fetchImpl: fetchOk(OFFICIAL_DOC), log: () => {} });
+    const client = new McpSourceClient({ fetchImpl: fetchOk(OFFICIAL_DOC), log: () => {} });
     await assert.rejects(
-      client.resolve(REGISTRY, 'nope'),
-      (err: unknown) => err instanceof McpRegistryError && err.code === 'catalog_entry_not_found',
+      client.resolve(SOURCE, 'nope'),
+      (err: unknown) => err instanceof McpSourceError && err.code === 'catalog_entry_not_found',
     );
   });
 
@@ -88,23 +88,23 @@ describe('McpRegistryClient', () => {
       calls += 1;
       return fetchOk(OFFICIAL_DOC)(...args);
     }) as typeof fetch;
-    const client = new McpRegistryClient({ fetchImpl: counting, log: () => {} });
-    await client.catalog(REGISTRY);
-    await client.catalog(REGISTRY);
+    const client = new McpSourceClient({ fetchImpl: counting, log: () => {} });
+    await client.catalog(SOURCE);
+    await client.catalog(SOURCE);
     assert.equal(calls, 1);
-    client.invalidate(REGISTRY.id);
-    await client.catalog(REGISTRY);
+    client.invalidate(SOURCE.id);
+    await client.catalog(SOURCE);
     assert.equal(calls, 2);
   });
 
-  it('sends the bearer token for authed registries', async () => {
+  it('sends the bearer token for authed sources', async () => {
     let seenAuth: string | null = null;
     const capturing: typeof fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       seenAuth = (init?.headers as Record<string, string> | undefined)?.['authorization'] ?? null;
       return fetchOk(OFFICIAL_DOC)(input, init);
     }) as typeof fetch;
-    const client = new McpRegistryClient({ fetchImpl: capturing, log: () => {} });
-    await client.catalog({ ...REGISTRY, id: 'reg-2', authKind: 'bearer', token: 's3cret' });
+    const client = new McpSourceClient({ fetchImpl: capturing, log: () => {} });
+    await client.catalog({ ...SOURCE, id: 'reg-2', authKind: 'bearer', token: 's3cret' });
     assert.equal(seenAuth, 'Bearer s3cret');
   });
 
@@ -118,8 +118,8 @@ describe('McpRegistryClient', () => {
         { name: 'plainhttp', remotes: [{ type: 'http', url: 'http://mcp.public.example/http' }] },
       ],
     };
-    const client = new McpRegistryClient({ fetchImpl: fetchOk(doc), log: () => {} });
-    const byName = new Map((await client.catalog(REGISTRY)).map((e) => [e.name, e]));
+    const client = new McpSourceClient({ fetchImpl: fetchOk(doc), log: () => {} });
+    const byName = new Map((await client.catalog(SOURCE)).map((e) => [e.name, e]));
     assert.equal(byName.get('public')?.transport, 'http');
     assert.equal(byName.get('metadata')?.transport, null);
     assert.equal(byName.get('loopback')?.transport, null);
@@ -135,8 +135,8 @@ describe('McpRegistryClient', () => {
         { name: 'dashdash', packages: [{ registry_name: 'npm', name: '--yes' }] },
       ],
     };
-    const client = new McpRegistryClient({ fetchImpl: fetchOk(doc), log: () => {} });
-    const byName = new Map((await client.catalog(REGISTRY)).map((e) => [e.name, e]));
+    const client = new McpSourceClient({ fetchImpl: fetchOk(doc), log: () => {} });
+    const byName = new Map((await client.catalog(SOURCE)).map((e) => [e.name, e]));
     assert.equal(byName.get('ok')?.endpoint, 'npx -y -- @acme/notes-mcp');
     assert.equal(byName.get('flag')?.transport, null);
     assert.equal(byName.get('dashdash')?.transport, null);
@@ -149,8 +149,8 @@ describe('McpRegistryClient', () => {
         { server: { name: 'io.x/a', version: '2.0.0', remotes: [{ type: 'streamable-http', url: 'https://a.example/mcp' }] }, _meta: { isLatest: true } },
       ],
     };
-    const client = new McpRegistryClient({ fetchImpl: fetchOk(doc), log: () => {} });
-    const entries = await client.catalog(REGISTRY);
+    const client = new McpSourceClient({ fetchImpl: fetchOk(doc), log: () => {} });
+    const entries = await client.catalog(SOURCE);
     assert.equal(entries.length, 1);
     assert.equal(entries[0]?.version, '2.0.0');
   });
@@ -161,8 +161,8 @@ describe('McpRegistryClient', () => {
         { server: { name: 'io.x/np', packages: [{ registryType: 'npm', identifier: '@acme/tool-mcp', transport: { type: 'stdio' } }] } },
       ],
     };
-    const client = new McpRegistryClient({ fetchImpl: fetchOk(doc), log: () => {} });
-    const entries = await client.catalog(REGISTRY);
+    const client = new McpSourceClient({ fetchImpl: fetchOk(doc), log: () => {} });
+    const entries = await client.catalog(SOURCE);
     assert.equal(entries[0]?.transport, 'stdio');
     assert.equal(entries[0]?.endpoint, 'npx -y -- @acme/tool-mcp');
   });
@@ -184,8 +184,8 @@ describe('McpRegistryClient', () => {
       const body = url.includes('/servers/acme') ? detail : list;
       return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
     }) as typeof fetch;
-    const smithery = { ...REGISTRY, id: 'sm', name: 'smithery', kind: 'smithery' as const };
-    const client = new McpRegistryClient({ fetchImpl, log: () => {} });
+    const smithery = { ...SOURCE, id: 'sm', name: 'smithery', kind: 'smithery' as const };
+    const client = new McpSourceClient({ fetchImpl, log: () => {} });
     const entries = await client.catalog(smithery);
     assert.equal(entries.length, 2);
     const search = entries.find((e) => e.id === 'acme/search');
@@ -207,8 +207,8 @@ describe('McpRegistryClient', () => {
         headers: { 'content-type': 'application/json' },
       });
     }) as typeof fetch;
-    const smithery = { ...REGISTRY, id: 'sm2', name: 'smithery', kind: 'smithery' as const };
-    const client = new McpRegistryClient({ fetchImpl, log: () => {} });
+    const smithery = { ...SOURCE, id: 'sm2', name: 'smithery', kind: 'smithery' as const };
+    const client = new McpSourceClient({ fetchImpl, log: () => {} });
     await assert.rejects(client.resolve(smithery, 'acme/evil'), /blocked_host|not_importable|refused/);
   });
 
@@ -218,20 +218,20 @@ describe('McpRegistryClient', () => {
         { qualifiedName: 'acme/x', displayName: 'X', remote: true, homepage: 'javascript:alert(1)' },
       ],
     };
-    const smithery = { ...REGISTRY, id: 'sm3', name: 'smithery', kind: 'smithery' as const };
-    const client = new McpRegistryClient({ fetchImpl: fetchOk(doc), log: () => {} });
+    const smithery = { ...SOURCE, id: 'sm3', name: 'smithery', kind: 'smithery' as const };
+    const client = new McpSourceClient({ fetchImpl: fetchOk(doc), log: () => {} });
     const entries = await client.catalog(smithery);
     assert.equal(entries[0]?.sourceUrl, null);
   });
 
   it('resolve refuses a marketplace endpoint on a literal internal host', async () => {
-    // Generic registry whose catalog entry carries an internal https remote —
+    // Generic source whose catalog entry carries an internal https remote —
     // the sync host block (via resolve's assertUntrustedEndpointSafe) refuses it.
     const doc = {
       servers: [{ name: 'io.x/internal', remotes: [{ type: 'http', url: 'https://192.168.0.5/mcp' }] }],
     };
-    const client = new McpRegistryClient({ fetchImpl: fetchOk(doc), log: () => {} });
-    const entries = await client.catalog(REGISTRY);
+    const client = new McpSourceClient({ fetchImpl: fetchOk(doc), log: () => {} });
+    const entries = await client.catalog(SOURCE);
     // Internal remote never became an endpoint at normalize time (browse-only):
     assert.equal(entries[0]?.transport, null);
     assert.equal(entries[0]?.endpoint, null);
@@ -243,9 +243,9 @@ describe('McpRegistryClient', () => {
       seen.push(String(input));
       return fetchOk(OFFICIAL_DOC)(input);
     }) as typeof fetch;
-    const official = { ...REGISTRY, id: 'of', kind: 'official' as const };
-    const smithery = { ...REGISTRY, id: 'sm', kind: 'smithery' as const };
-    const client = new McpRegistryClient({ fetchImpl, log: () => {} });
+    const official = { ...SOURCE, id: 'of', kind: 'official' as const };
+    const smithery = { ...SOURCE, id: 'sm', kind: 'smithery' as const };
+    const client = new McpSourceClient({ fetchImpl, log: () => {} });
     await client.search(official, 'postgres');
     await client.search(smithery, 'postgres');
     assert.ok(seen.some((u) => u.includes('/v0/servers') && u.includes('search=postgres')), 'official uses ?search=');
@@ -261,8 +261,8 @@ describe('McpRegistryClient', () => {
       const body = u.includes('search=io.x') ? searchDoc : browse;
       return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
     }) as typeof fetch;
-    const official = { ...REGISTRY, id: 'of2', kind: 'official' as const };
-    const client = new McpRegistryClient({ fetchImpl, log: () => {} });
+    const official = { ...SOURCE, id: 'of2', kind: 'official' as const };
+    const client = new McpSourceClient({ fetchImpl, log: () => {} });
     // Not in browse cache, but resolve() looks it up by id server-side:
     const resolved = await client.resolve(official, 'io.x/deep');
     assert.equal(resolved.endpoint, 'https://deep.example/mcp');
@@ -275,8 +275,8 @@ describe('McpRegistryClient', () => {
       if (url.includes('/v0/servers')) return new Response('not found', { status: 404 });
       return fetchOk(plainDoc)(input, init);
     }) as typeof fetch;
-    const client = new McpRegistryClient({ fetchImpl, log: () => {} });
-    const entries = await client.catalog({ ...REGISTRY, id: 'reg-3' });
+    const client = new McpSourceClient({ fetchImpl, log: () => {} });
+    const entries = await client.catalog({ ...SOURCE, id: 'reg-3' });
     assert.equal(entries.length, 1);
     assert.equal(entries[0]?.transport, 'sse');
     // Issue #541: an sse-only entry stays importable (the MCP removal window is
@@ -295,8 +295,8 @@ describe('McpRegistryClient', () => {
         if (String(input).includes('/v0/servers')) return new Response('nf', { status: 404 });
         return fetchOk(doc)(input, init);
       }) as typeof fetch;
-      const client = new McpRegistryClient({ fetchImpl, log: () => {} });
-      return (await client.catalog({ ...REGISTRY, id: 'reg-541' }))[0];
+      const client = new McpSourceClient({ fetchImpl, log: () => {} });
+      return (await client.catalog({ ...SOURCE, id: 'reg-541' }))[0];
     }
 
     it('prefers the streamable-http remote when an entry offers sse too', async () => {
@@ -333,8 +333,8 @@ describe('McpRegistryClient', () => {
         if (String(input).includes('/v0/servers')) return new Response('nf', { status: 404 });
         return fetchOk(doc)(input, init);
       }) as typeof fetch;
-      const client = new McpRegistryClient({ fetchImpl, log: () => {} });
-      const entry = (await client.catalog({ ...REGISTRY, id: 'reg-541b' }))[0];
+      const client = new McpSourceClient({ fetchImpl, log: () => {} });
+      const entry = (await client.catalog({ ...SOURCE, id: 'reg-541b' }))[0];
       assert.equal(entry?.transport, 'stdio');
       assert.equal(entry?.transportDeprecated, false);
     });
@@ -345,8 +345,8 @@ describe('McpRegistryClient', () => {
   // marketplace search reacted by spending FOUR full timeouts on it: two
   // candidate URLs for the server-side search, then two more for the
   // local-filter fallback. At the 15s default that is a ~60s spinner with no
-  // feedback, which reads as "search is broken" rather than "registry is down".
-  describe('unreachable registry fails fast', () => {
+  // feedback, which reads as "search is broken" rather than "source is down".
+  describe('unreachable source fails fast', () => {
     /** A host that never answers: every attempt rejects at the transport level. */
     function deadHost(counter: { n: number }): typeof fetch {
       return (async () => {
@@ -355,24 +355,24 @@ describe('McpRegistryClient', () => {
       }) as unknown as typeof fetch;
     }
 
-    it('does not retry a dead official registry through the local-filter fallback', async () => {
+    it('does not retry a dead official source through the local-filter fallback', async () => {
       const calls = { n: 0 };
-      const client = new McpRegistryClient({ fetchImpl: deadHost(calls), log: () => {} });
-      const official = { ...REGISTRY, id: 'dead-official', kind: 'official' as const };
+      const client = new McpSourceClient({ fetchImpl: deadHost(calls), log: () => {} });
+      const official = { ...SOURCE, id: 'dead-official', kind: 'official' as const };
       await assert.rejects(
         client.search(official, 'strava'),
-        (err: unknown) => err instanceof McpRegistryError && err.code === 'transport_failed',
+        (err: unknown) => err instanceof McpSourceError && err.code === 'transport_failed',
       );
       // One attempt: the /v0/servers search URL. The bare base URL is not a
-      // catalog endpoint for a typed `official` registry, and the local-filter
+      // catalog endpoint for a typed `official` source, and the local-filter
       // fallback must not re-run against the same dead host.
       assert.equal(calls.n, 1);
     });
 
-    it('keeps the base-URL candidate for a generic registry', async () => {
+    it('keeps the base-URL candidate for a generic source', async () => {
       const calls = { n: 0 };
-      const client = new McpRegistryClient({ fetchImpl: deadHost(calls), log: () => {} });
-      await assert.rejects(client.catalog({ ...REGISTRY, id: 'dead-generic' }));
+      const client = new McpSourceClient({ fetchImpl: deadHost(calls), log: () => {} });
+      await assert.rejects(client.catalog({ ...SOURCE, id: 'dead-generic' }));
       // /v0/servers then the plain document at the base URL — the `generic`
       // shape genuinely lives at one of the two, so both are still probed.
       assert.equal(calls.n, 2);
@@ -387,19 +387,19 @@ describe('McpRegistryClient', () => {
             reject(err);
           });
         })) as unknown as typeof fetch;
-      const client = new McpRegistryClient({ fetchImpl: stalls, log: () => {}, timeoutMs: 20 });
-      const official = { ...REGISTRY, id: 'slow-official', kind: 'official' as const };
+      const client = new McpSourceClient({ fetchImpl: stalls, log: () => {}, timeoutMs: 20 });
+      const official = { ...SOURCE, id: 'slow-official', kind: 'official' as const };
       await assert.rejects(
         client.search(official, 'strava'),
-        (err: unknown) => err instanceof McpRegistryError && err.code === 'timeout',
+        (err: unknown) => err instanceof McpSourceError && err.code === 'timeout',
       );
     });
 
-    // The fast-fail must key off TRANSPORT failure only. A registry that
+    // The fast-fail must key off TRANSPORT failure only. A source that
     // answers 200 with a non-JSON body is answering — the local-filter
     // fallback is exactly the rescue path for it, and labelling it
     // "unreachable" would both skip that path and misinform the operator.
-    it('still falls back to the local filter when the registry answers badly', async () => {
+    it('still falls back to the local filter when the source answers badly', async () => {
       let calls = 0;
       const answersHtml: typeof fetch = (async () => {
         calls += 1;
@@ -408,11 +408,11 @@ describe('McpRegistryClient', () => {
           headers: { 'content-type': 'text/html' },
         });
       }) as unknown as typeof fetch;
-      const client = new McpRegistryClient({ fetchImpl: answersHtml, log: () => {} });
-      const official = { ...REGISTRY, id: 'html-official', kind: 'official' as const };
+      const client = new McpSourceClient({ fetchImpl: answersHtml, log: () => {} });
+      const official = { ...SOURCE, id: 'html-official', kind: 'official' as const };
       await assert.rejects(
         client.search(official, 'strava'),
-        (err: unknown) => err instanceof McpRegistryError && err.code === 'bad_catalog_shape',
+        (err: unknown) => err instanceof McpSourceError && err.code === 'bad_catalog_shape',
       );
       // Two attempts: the server-side search, then the local-filter fallback's
       // catalog() — NOT short-circuited after the first, because the host
@@ -422,8 +422,8 @@ describe('McpRegistryClient', () => {
 
     it('does not re-dial a host that just refused, until an explicit refresh', async () => {
       const calls = { n: 0 };
-      const client = new McpRegistryClient({ fetchImpl: deadHost(calls), log: () => {} });
-      const official = { ...REGISTRY, id: 'sticky-dead', kind: 'official' as const };
+      const client = new McpSourceClient({ fetchImpl: deadHost(calls), log: () => {} });
+      const official = { ...SOURCE, id: 'sticky-dead', kind: 'official' as const };
 
       await assert.rejects(client.search(official, 'strava'));
       assert.equal(calls.n, 1);
@@ -462,15 +462,15 @@ describe('McpRegistryClient', () => {
 
     it('filters the cached catalog instead of surfacing the search failure', async () => {
       const calls = { search: 0 };
-      const client = new McpRegistryClient({
+      const client = new McpSourceClient({
         fetchImpl: browseOkSearchDead(calls),
         log: () => {},
       });
-      const official = { ...REGISTRY, id: 'search-dead', kind: 'official' as const };
+      const official = { ...SOURCE, id: 'search-dead', kind: 'official' as const };
 
       // The UI's auto-load browses first, which fills the cache.
       const browsed = await client.search(official, '');
-      assert.equal(browsed.scope, 'registry');
+      assert.equal(browsed.scope, 'source');
       assert.equal(browsed.entries.length, 3);
 
       const hits = await client.search(official, 'billing');
@@ -482,11 +482,11 @@ describe('McpRegistryClient', () => {
 
     it('keeps serving the cached page while the host stays suppressed', async () => {
       const calls = { search: 0 };
-      const client = new McpRegistryClient({
+      const client = new McpSourceClient({
         fetchImpl: browseOkSearchDead(calls),
         log: () => {},
       });
-      const official = { ...REGISTRY, id: 'search-dead-2', kind: 'official' as const };
+      const official = { ...SOURCE, id: 'search-dead-2', kind: 'official' as const };
       await client.search(official, '');
 
       await client.search(official, 'billing');
@@ -504,11 +504,11 @@ describe('McpRegistryClient', () => {
         calls.n += 1;
         throw new TypeError('fetch failed');
       }) as unknown as typeof fetch;
-      const client = new McpRegistryClient({ fetchImpl: dead, log: () => {} });
-      const official = { ...REGISTRY, id: 'nothing-cached', kind: 'official' as const };
+      const client = new McpSourceClient({ fetchImpl: dead, log: () => {} });
+      const official = { ...SOURCE, id: 'nothing-cached', kind: 'official' as const };
       await assert.rejects(
         client.search(official, 'billing'),
-        (err: unknown) => err instanceof McpRegistryError && err.code === 'transport_failed',
+        (err: unknown) => err instanceof McpSourceError && err.code === 'transport_failed',
       );
       assert.equal(calls.n, 1);
     });

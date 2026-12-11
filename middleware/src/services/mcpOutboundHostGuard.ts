@@ -188,7 +188,7 @@ export class McpEndpointRefusedError extends Error {
 }
 
 /** True for an error the connect guard raised (by `name` and `code`, see
- *  above — `McpRegistryError` uses `blocked_host` too). */
+ *  above — `McpSourceError` uses `blocked_host` too). */
 export function isMcpEndpointRefusal(
   err: unknown,
 ): err is { readonly code: McpEndpointRefusalCode; readonly message: string } {

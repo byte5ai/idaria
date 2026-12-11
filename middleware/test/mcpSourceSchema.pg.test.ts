@@ -12,8 +12,8 @@ import { AgentGraphStore, runMultiOrchestratorMigrations } from '@idaria/orchest
 import { probePgTest } from './_helpers/pgTestDb.js';
 
 /**
- * PG-gated coverage for the MCP registry / OAuth schema in
- * `middleware/migrations` (0010 registries, 0013 registry kinds, 0014 the
+ * PG-gated coverage for the MCP source / OAuth schema in
+ * `middleware/migrations` (0010 sources, 0013 source kinds, 0014 the
  * top-level grant unique index, 0015/0016 OAuth 2.1 + PKCE).
  *
  * Context (W0-4): `middleware/migrations` was absent from the CI `schema`
@@ -35,7 +35,7 @@ import { probePgTest } from './_helpers/pgTestDb.js';
  * Skips when no test Postgres is reachable, mirroring the other pg tests.
  */
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
-  label: 'mcpRegistrySchema',
+  label: 'mcpSourceSchema',
   vars: ['GRAPH_PG_TEST_URL', 'MEMORY_PG_TEST_URL', 'WS5_PG_TEST_URL'],
 });
 
@@ -85,17 +85,17 @@ async function expectRejected(pool: Pool, sql: string, params: readonly unknown[
   assert.fail(`expected the statement to be rejected: ${sql}`);
 }
 
-describe('MCP registry + OAuth schema (pg)', { skip: !pgAvailable }, () => {
+describe('MCP source + OAuth schema (pg)', { skip: !pgAvailable }, () => {
   const pool = probePool;
 
   async function cleanup(): Promise<void> {
     // mcp_servers cascades to oauth tokens/flows and to agent_tool_grants;
-    // agents cascades to its grants. Registries are referenced by
-    // mcp_servers.registry_id with ON DELETE SET NULL, so order matters only
+    // agents cascades to its grants. Sources are referenced by
+    // mcp_servers.mcp_source_id with ON DELETE SET NULL, so order matters only
     // for readability here.
     await pool.query('DELETE FROM mcp_servers WHERE name LIKE $1', [`${TENANT}%`]);
     await pool.query('DELETE FROM agents WHERE slug LIKE $1', [`${TENANT}%`]);
-    await pool.query('DELETE FROM mcp_registries WHERE name LIKE $1', [`${TENANT}%`]);
+    await pool.query('DELETE FROM mcp_sources WHERE name LIKE $1', [`${TENANT}%`]);
     await pool.query('DELETE FROM mcp_oauth_clients WHERE issuer LIKE $1', [`${TENANT}%`]);
   }
 
@@ -108,15 +108,15 @@ describe('MCP registry + OAuth schema (pg)', { skip: !pgAvailable }, () => {
   // file-level `after` hook rather than here.
   after(cleanup);
 
-  it('seeds the official and smithery registries with their catalog kinds (0010 + 0013)', async () => {
+  it('seeds the official and smithery sources with their catalog kinds (0010 + 0013)', async () => {
     const { rows } = await pool.query<{ name: string; kind: string; auth_kind: string }>(
-      `SELECT name, kind, auth_kind FROM mcp_registries
+      `SELECT name, kind, auth_kind FROM mcp_sources
         WHERE name IN ('official', 'smithery') ORDER BY name`,
     );
 
     // 0010 seeds `official` before 0013 adds `kind`; 0013's UPDATE is what
     // lifts it off the 'generic' column default. A silent no-op there would
-    // leave the official registry using the wrong catalog normalizer.
+    // leave the official source using the wrong catalog normalizer.
     assert.deepEqual(
       rows.map((r) => [r.name, r.kind, r.auth_kind]),
       [
@@ -126,40 +126,40 @@ describe('MCP registry + OAuth schema (pg)', { skip: !pgAvailable }, () => {
     );
   });
 
-  it('constrains registry kind and auth_kind to the known sets (0010 + 0013)', async () => {
+  it('constrains source kind and auth_kind to the known sets (0010 + 0013)', async () => {
     const badKind = await expectRejected(
       pool,
-      `INSERT INTO mcp_registries (name, url, auth_kind, kind)
+      `INSERT INTO mcp_sources (name, url, auth_kind, kind)
        VALUES ($1, 'https://reg.invalid', 'none', 'not-a-kind')`,
       [`${TENANT}bad-kind`],
     );
-    assert.equal(badKind.code, '23514', 'unknown registry kind must fail the CHECK');
+    assert.equal(badKind.code, '23514', 'unknown source kind must fail the CHECK');
 
     const badAuth = await expectRejected(
       pool,
-      `INSERT INTO mcp_registries (name, url, auth_kind)
+      `INSERT INTO mcp_sources (name, url, auth_kind)
        VALUES ($1, 'https://reg.invalid', 'basic')`,
       [`${TENANT}bad-auth`],
     );
-    assert.equal(badAuth.code, '23514', 'unknown registry auth_kind must fail the CHECK');
+    assert.equal(badAuth.code, '23514', 'unknown source auth_kind must fail the CHECK');
   });
 
-  it('defaults marketplace provenance to manual and detaches on registry delete (0010)', async () => {
-    const registry = await pool.query<{ id: string }>(
-      `INSERT INTO mcp_registries (name, url, auth_kind, kind)
+  it('defaults marketplace provenance to manual and detaches on source delete (0010)', async () => {
+    const source = await pool.query<{ id: string }>(
+      `INSERT INTO mcp_sources (name, url, auth_kind, kind)
        VALUES ($1, 'https://reg.invalid', 'none', 'generic') RETURNING id`,
-      [`${TENANT}registry`],
+      [`${TENANT}source`],
     );
-    const registryId = registry.rows[0]!.id;
+    const sourceId = source.rows[0]!.id;
 
-    const server = await pool.query<{ id: string; source: string; registry_id: string | null }>(
+    const server = await pool.query<{ id: string; source: string; mcp_source_id: string | null }>(
       `INSERT INTO mcp_servers (name, transport, endpoint)
        VALUES ($1, 'http', 'https://srv.invalid/mcp')
-       RETURNING id, source, registry_id`,
+       RETURNING id, source, mcp_source_id`,
       [`${TENANT}server`],
     );
     assert.equal(server.rows[0]!.source, 'manual', 'pre-marketplace rows are implicitly manual');
-    assert.equal(server.rows[0]!.registry_id, null);
+    assert.equal(server.rows[0]!.mcp_source_id, null);
 
     const badSource = await expectRejected(
       pool,
@@ -168,18 +168,18 @@ describe('MCP registry + OAuth schema (pg)', { skip: !pgAvailable }, () => {
     );
     assert.equal(badSource.code, '23514', 'source is restricted to manual|marketplace');
 
-    await pool.query(`UPDATE mcp_servers SET source = 'marketplace', registry_id = $1 WHERE id = $2`, [
-      registryId,
+    await pool.query(`UPDATE mcp_servers SET source = 'marketplace', mcp_source_id = $1 WHERE id = $2`, [
+      sourceId,
       server.rows[0]!.id,
     ]);
 
     // Deleting a catalog source must orphan the imported server, not delete it.
-    await pool.query('DELETE FROM mcp_registries WHERE id = $1', [registryId]);
-    const after = await pool.query<{ source: string; registry_id: string | null }>(
-      'SELECT source, registry_id FROM mcp_servers WHERE id = $1',
+    await pool.query('DELETE FROM mcp_sources WHERE id = $1', [sourceId]);
+    const after = await pool.query<{ source: string; mcp_source_id: string | null }>(
+      'SELECT source, mcp_source_id FROM mcp_servers WHERE id = $1',
       [server.rows[0]!.id],
     );
-    assert.equal(after.rows[0]!.registry_id, null, 'ON DELETE SET NULL must keep the server row');
+    assert.equal(after.rows[0]!.mcp_source_id, null, 'ON DELETE SET NULL must keep the server row');
     assert.equal(after.rows[0]!.source, 'marketplace');
   });
 
@@ -448,9 +448,9 @@ describe('middleware/migrations idempotency under data (pg)', { skip: !pgAvailab
       [`${TENANT}reapply-agent`],
     );
     await pool.query(
-      `INSERT INTO mcp_registries (name, url, auth_kind, kind)
+      `INSERT INTO mcp_sources (name, url, auth_kind, kind)
        VALUES ($1, 'https://reg.invalid', 'none', 'generic')`,
-      [`${TENANT}reapply-registry`],
+      [`${TENANT}reapply-source`],
     );
     await pool.query(
       `INSERT INTO agent_tool_grants (agent_id, tool_kind, tool_ref, mcp_server_id)
@@ -477,11 +477,11 @@ describe('middleware/migrations idempotency under data (pg)', { skip: !pgAvailab
     }
 
     // The seeded rows must survive, and the seed INSERTs in 0010/0013 must not
-    // have duplicated their registries.
-    const registries = await pool.query<{ name: string }>(
-      `SELECT name FROM mcp_registries WHERE name IN ('official', 'smithery')`,
+    // have duplicated their sources.
+    const sources = await pool.query<{ name: string }>(
+      `SELECT name FROM mcp_sources WHERE name IN ('official', 'smithery')`,
     );
-    assert.equal(registries.rowCount, 2, 'ON CONFLICT DO NOTHING keeps the seed rows unique');
+    assert.equal(sources.rowCount, 2, 'ON CONFLICT DO NOTHING keeps the seed rows unique');
 
     const grants = await pool.query('SELECT 1 FROM agent_tool_grants WHERE agent_id = $1', [
       agent.rows[0]!.id,

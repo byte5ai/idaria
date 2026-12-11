@@ -11,7 +11,7 @@ import { adaptManifestV1 } from '../src/plugins/manifestLoader.js';
 // The manifest's `setup.guide` (a `{ <locale>: markdown }` map) must reach the
 // store `Plugin` so the web-ui can render a localized third-party installation
 // guide. This covers the LOCAL plugin path (adaptManifestV1); the
-// remote/registry path is covered in registryInstallMerge.test.ts.
+// remote/registry path is covered in pluginSourceInstallMerge.test.ts.
 
 function baseManifest(setup: Record<string, unknown>): Record<string, unknown> {
   return {

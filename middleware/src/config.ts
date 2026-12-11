@@ -3,11 +3,12 @@ import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import { z } from 'zod';
 
-import type { RegistryConfigEntry } from './api/registry-v1.js';
+import type { PluginSourceConfigEntry } from './api/plugin-source-v1.js';
 import { isClientAddressPolicy } from './auth/clientAddress.js';
 import { SETUP_TOKEN_MAX_LENGTH, SETUP_TOKEN_MIN_LENGTH } from './auth/setupToken.js';
 import { isPublicSchemeMode, isTrustedProxyList } from './http/requestTrust.js';
 import { retiredHelperEnvIssues } from './retiredHelperEnv.js';
+import { retiredPluginSourceEnvIssues } from './retiredPluginSourceEnv.js';
 
 // Resolve .env relative to this file so the server works from any CWD.
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -887,20 +888,20 @@ export const ConfigSchema = z.object({
    *  zipping/uploading every iteration. Default is unset (disabled). */
   PLUGIN_DEV_DIR: z.string().optional(),
 
-  // Remote plugin registries (the plugin "store"). JSON array of
-  // {url,name,token?} entries — Core fetches each registry's `index.json`,
+  // Remote plugin sources (the plugin "store"). JSON array of
+  // {url,name,token?} entries — Core fetches each source's `index.json`,
   // merges them (first-wins on id collision), and installs ZIPs through the
   // EXISTING upload pipeline. Read on FIRST boot only (the list is admin-managed
-  // afterwards): unset → the public registry.idaria.ai; '[]' → no remote registry,
+  // afterwards): unset → the public registry.idaria.ai; '[]' → no remote source,
   // the instance runs standalone and manual ZIP upload still works (#1483).
   // `token`, when present,
-  // is sent as `Authorization: Bearer` (how a private hub is
+  // is sent as `Authorization: Bearer` (how a private source is
   // consumed). Example:
-  //   REGISTRY_URLS='[{"name":"idaria-public","url":"https://registry.idaria.ai"}]'
-  REGISTRY_URLS: z.string().optional(),
-  // #1458 — deadline for one registry's index (headers + body). Kept below
+  //   PLUGIN_SOURCES='[{"name":"idaria-public","url":"https://registry.idaria.ai"}]'
+  PLUGIN_SOURCES: z.string().optional(),
+  // #1458 — deadline for one source's index (headers + body). Kept below
   // the web UI's 10 s server-side fetch budget; values above 8000 are clamped.
-  REGISTRY_FETCH_TIMEOUT_MS: z.coerce
+  PLUGIN_SOURCE_FETCH_TIMEOUT_MS: z.coerce
     .number()
     .int()
     .positive()
@@ -1002,7 +1003,7 @@ export function resolveStateDir(
 function loadConfig(): Config {
   // ADR 0462 — a retired variable that is still set refuses boot. It is not
   // read as its successor: the deployment's configuration has to change.
-  const retired = retiredHelperEnvIssues(process.env);
+  const retired = [...retiredHelperEnvIssues(process.env), ...retiredPluginSourceEnvIssues(process.env)];
   if (retired.length > 0) {
     throw new Error(`Invalid configuration:\n${retired.join('\n')}`);
   }
@@ -1046,33 +1047,33 @@ function loadConfig(): Config {
 export const config: Config = loadConfig();
 
 /**
- * Parse `REGISTRY_URLS` into a validated list of registry config entries.
+ * Parse `PLUGIN_SOURCES` into a validated list of source config entries.
  * Defensive by design: malformed JSON or invalid entries are logged and
- * dropped rather than crashing boot — a misconfigured registry must never
+ * dropped rather than crashing boot — a misconfigured source must never
  * take the whole middleware down, it just means "no remote store".
  * Exported standalone so it is unit-testable without booting the server.
  */
-export function parseRegistries(
+export function parsePluginSources(
   raw: string | undefined,
   log: (msg: string) => void = (m) => console.warn(m),
-): RegistryConfigEntry[] {
+): PluginSourceConfigEntry[] {
   if (!raw || raw.trim() === '') return [];
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch (err) {
     log(
-      `[config] REGISTRY_URLS is not valid JSON — ignoring (no remote registry): ${
+      `[config] PLUGIN_SOURCES is not valid JSON — ignoring (no remote source): ${
         err instanceof Error ? err.message : String(err)
       }`,
     );
     return [];
   }
   if (!Array.isArray(parsed)) {
-    log('[config] REGISTRY_URLS must be a JSON array — ignoring.');
+    log('[config] PLUGIN_SOURCES must be a JSON array — ignoring.');
     return [];
   }
-  const out: RegistryConfigEntry[] = [];
+  const out: PluginSourceConfigEntry[] = [];
   const seenNames = new Set<string>();
   for (const item of parsed) {
     if (typeof item !== 'object' || item === null) continue;
@@ -1080,22 +1081,22 @@ export function parseRegistries(
     const url = typeof rec['url'] === 'string' ? rec['url'].trim() : '';
     const name = typeof rec['name'] === 'string' ? rec['name'].trim() : '';
     if (!url || !name) {
-      log('[config] REGISTRY_URLS entry missing url/name — skipped.');
+      log('[config] PLUGIN_SOURCES entry missing url/name — skipped.');
       continue;
     }
     try {
        
       new URL(url);
     } catch {
-      log(`[config] REGISTRY_URLS entry '${name}' has a malformed url — skipped.`);
+      log(`[config] PLUGIN_SOURCES entry '${name}' has a malformed url — skipped.`);
       continue;
     }
     if (seenNames.has(name)) {
-      log(`[config] REGISTRY_URLS duplicate name '${name}' — skipped.`);
+      log(`[config] PLUGIN_SOURCES duplicate name '${name}' — skipped.`);
       continue;
     }
     seenNames.add(name);
-    const entry: RegistryConfigEntry = { url, name };
+    const entry: PluginSourceConfigEntry = { url, name };
     if (typeof rec['token'] === 'string' && rec['token']) {
       entry.token = rec['token'];
     }
@@ -1105,16 +1106,16 @@ export function parseRegistries(
 }
 
 /**
- * #1483 — `REGISTRY_URLS` as a first-boot seed. `undefined` means "the
+ * #1483 — `PLUGIN_SOURCES` as a first-boot seed. `undefined` means "the
  * operator said nothing" (unset, blank, or unusable — the seeder then uses
- * the public default hub); `[]` means the operator wrote `'[]'` and wants an
- * instance without a registry. `parseRegistries` alone cannot tell the two
+ * the public default source); `[]` means the operator wrote `'[]'` and wants an
+ * instance without a source. `parsePluginSources` alone cannot tell the two
  * apart: it returns [] for both.
  */
-export function registrySeedFromEnv(
+export function pluginSourceSeedFromEnv(
   raw: string | undefined,
   log: (msg: string) => void = (m) => console.warn(m),
-): RegistryConfigEntry[] | undefined {
+): PluginSourceConfigEntry[] | undefined {
   if (!raw || raw.trim() === '') return undefined;
   let parsed: unknown;
   try {
@@ -1123,6 +1124,6 @@ export function registrySeedFromEnv(
     parsed = undefined;
   }
   if (Array.isArray(parsed) && parsed.length === 0) return [];
-  const entries = parseRegistries(raw, log);
+  const entries = parsePluginSources(raw, log);
   return entries.length > 0 ? entries : undefined;
 }

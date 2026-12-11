@@ -14,7 +14,7 @@ import {
 } from '../src/services/mcpCuratedCatalog.js';
 import { McpAuthDiscoveryError, type DiscoveredAuth } from '../src/services/mcpAuthDiscovery.js';
 
-const HUB = { registry: 'idaria-public', trusted: true };
+const HUB = { name: 'idaria-public', trusted: true };
 
 function pleoEntry(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -185,8 +185,8 @@ describe('verifyCatalogEntry (RFC 9728 / 8414)', () => {
     assert.equal(none.verdict, 'mismatch');
   });
 
-  it('never verifies an entry from another registry', async () => {
-    const [entry] = parseCatalogDocument(doc(pleoEntry()), { registry: 'customer', trusted: false });
+  it('never verifies an entry from another source', async () => {
+    const [entry] = parseCatalogDocument(doc(pleoEntry()), { name: 'customer', trusted: false });
     assert.ok(entry);
     let asked = false;
     const result = await verifyCatalogEntry(entry, async () => {
@@ -203,7 +203,7 @@ describe('McpCuratedCatalog listing outcomes', () => {
     new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   const allowAll = async (): Promise<null> => null;
 
-  it('reports no_catalog_source without registries', async () => {
+  it('reports no_catalog_source without sources', async () => {
     const catalog = new McpCuratedCatalog({ listSources: async () => [], checkUrl: allowAll, log: () => {} });
     assert.deepEqual(await catalog.list(), { status: 'no_catalog_source' });
   });
@@ -220,7 +220,7 @@ describe('McpCuratedCatalog listing outcomes', () => {
     assert.equal(listing.status === 'catalog_unavailable' && listing.reason, 'unsupported_catalog_version');
   });
 
-  it('treats a 404 as a registry without a catalog, and orders vouched entries first', async () => {
+  it('treats a 404 as a source without a catalog, and orders vouched entries first', async () => {
     const fetchImpl = (async (url: string | URL) => {
       const u = String(url);
       if (u.startsWith('https://registry.idaria.ai/')) return json(doc(pleoEntry()));
@@ -243,7 +243,7 @@ describe('McpCuratedCatalog listing outcomes', () => {
     assert.deepEqual(listing.entries.map((e) => [e.catalogId, e.source.trusted]), [['pleo', true], ['acme', false]]);
     assert.deepEqual(listing.unavailableSources, []);
     const found = await catalog.trustedEntry('acme');
-    assert.equal(found.status, 'not_found', 'an entry from another registry is not a catalog entry');
+    assert.equal(found.status, 'not_found', 'an entry from another source is not a catalog entry');
   });
 
   it('answers catalog_unavailable, not not_found, for a missing entry while a source is down', async () => {
@@ -263,7 +263,7 @@ describe('McpCuratedCatalog listing outcomes', () => {
     assert.equal((await catalog.trustedEntry('pleo')).status, 'catalog_unavailable');
   });
 
-  it('never follows a redirect and refuses a registry the outbound rule refuses', async () => {
+  it('never follows a redirect and refuses a source the outbound rule refuses', async () => {
     let sawRedirectMode: string | undefined;
     const catalog = new McpCuratedCatalog({
       listSources: async () => [{ name: 'idaria-public', url: 'https://registry.idaria.ai' }],

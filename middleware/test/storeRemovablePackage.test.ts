@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { createHash } from 'node:crypto';
 import express from 'express';
 
-import { RegistryClient } from '../src/plugins/registryClient.js';
+import { PluginSourceClient } from '../src/plugins/pluginSourceClient.js';
 import { createStoreRouter } from '../src/routes/store.js';
 import type { Plugin } from '../src/api/admin-v1.js';
 import type { PluginCatalog } from '../src/plugins/manifestLoader.js';
@@ -82,7 +82,7 @@ const fakeRegistry = {
 } as unknown as InstalledRegistry;
 
 
-function hubIndex(id: string, versions: string[]): string {
+function sourceIndex(id: string, versions: string[]): string {
   return JSON.stringify({
     schema_version: '1',
     registry: { name: 'idaria-public', url: HUB },
@@ -118,16 +118,16 @@ async function detail(opts: {
   uploaded: string[];
   /** version + sha256 of the stored package; default: the plugin's version, SHA. */
   stored?: { version: string; sha256: string };
-  hub?: { id: string; versions: string[] };
+  source?: { id: string; versions: string[] };
   id: string;
 }): Promise<Plugin> {
-  const client = opts.hub
-    ? new RegistryClient({
-        registries: [{ name: 'idaria-public', url: HUB }],
+  const client = opts.source
+    ? new PluginSourceClient({
+        sources: [{ name: 'idaria-public', url: HUB }],
         log: () => {},
         fetchImpl: async (input) =>
           String(input) === `${HUB}/registry/index.json`
-            ? new Response(hubIndex(opts.hub!.id, opts.hub!.versions))
+            ? new Response(sourceIndex(opts.source!.id, opts.source!.versions))
             : new Response('nf', { status: 404 }),
       })
     : undefined;
@@ -194,10 +194,10 @@ describe('store router · Hub source on a fetched, not installed package (#1495)
     const p = await detail({
       plugins: [plugin('@x/agent', { version: '0.2.8' })],
       uploaded: ['@x/agent'],
-      hub: { id: '@x/agent', versions: ['0.2.8', '0.3.0'] },
+      source: { id: '@x/agent', versions: ['0.2.8', '0.3.0'] },
       id: '@x/agent',
     });
-    assert.equal(p.source?.registry, 'idaria-public');
+    assert.equal(p.source?.name, 'idaria-public');
     assert.equal(p.source?.download_url, `${HUB}/registry/0.2.8/plugin.zip`);
   });
 
@@ -205,7 +205,7 @@ describe('store router · Hub source on a fetched, not installed package (#1495)
     const p = await detail({
       plugins: [plugin('@x/builtin', { version: '0.2.8' })],
       uploaded: [],
-      hub: { id: '@x/builtin', versions: ['0.2.8'] },
+      source: { id: '@x/builtin', versions: ['0.2.8'] },
       id: '@x/builtin',
     });
     assert.equal(p.source, undefined);
@@ -216,7 +216,7 @@ describe('store router · Hub source on a fetched, not installed package (#1495)
       plugins: [plugin('@x/agent', { version: '0.2.8' })],
       uploaded: ['@x/agent'],
       stored: { version: '0.2.8', sha256: 'c'.repeat(64) },
-      hub: { id: '@x/agent', versions: ['0.2.8'] },
+      source: { id: '@x/agent', versions: ['0.2.8'] },
       id: '@x/agent',
     });
     assert.equal(p.source, undefined);
@@ -226,7 +226,7 @@ describe('store router · Hub source on a fetched, not installed package (#1495)
     const p = await detail({
       plugins: [plugin('@x/agent', { version: '9.9.9' })],
       uploaded: ['@x/agent'],
-      hub: { id: '@x/agent', versions: ['0.2.8'] },
+      source: { id: '@x/agent', versions: ['0.2.8'] },
       id: '@x/agent',
     });
     assert.equal(p.source, undefined);

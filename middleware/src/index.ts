@@ -26,7 +26,7 @@ import {
 import express from 'express';
 import type { RequestHandler } from 'express';
 import cookieParser from 'cookie-parser';
-import { config, registrySeedFromEnv } from './config.js';
+import { config, pluginSourceSeedFromEnv } from './config.js';
 import { LLM_SETUP_HINT } from './llmSetupHint.js';
 import { attachmentStoreHealth, selectAttachmentStore } from './platform/attachmentStore.js';
 import type { MemoryStore } from '@idaria/plugin-api';
@@ -274,23 +274,23 @@ import type {
 } from '@idaria/plugin-api';
 import { createHarnessAdminUiRouter } from './routes/harnessAdminUi.js';
 import { createPluginUiStaticRouter } from './routes/pluginUiStatic.js';
-import { createStoreRouter, registryEntryToPlugin } from './routes/store.js';
+import { createStoreRouter, sourceEntryToPlugin } from './routes/store.js';
 import { computeReadiness } from './plugins/readiness.js';
 import { createInstallRouter } from './routes/install.js';
 import { readGrantSnapshot } from './routes/runtimeGrants.js';
-import { createAdminRegistriesRouter } from './routes/adminRegistries.js';
-import { RegistryClient } from './plugins/registryClient.js';
-import { addRegistryCapabilityProviders } from './plugins/registryCapabilityProviders.js';
+import { createAdminPluginSourcesRouter } from './routes/adminPluginSources.js';
+import { PluginSourceClient } from './plugins/pluginSourceClient.js';
+import { addPluginSourceCapabilityProviders } from './plugins/pluginSourceCapabilityProviders.js';
 import type { InstallChainResolution } from './plugins/capabilityResolver.js';
 import {
-  VaultBackedRegistryConfigStore,
-  InMemoryRegistrySettings,
-  seedRegistriesOnFirstBoot,
-  type RegistrySettingsKV,
-} from './plugins/registryConfigStore.js';
+  VaultBackedPluginSourceConfigStore,
+  InMemoryPluginSourceSettings,
+  seedPluginSourcesOnFirstBoot,
+  type PluginSourceSettingsKV,
+} from './plugins/pluginSourceConfigStore.js';
 import { createProfilesRouter } from './routes/profiles.js';
 import { createPackagesRouter } from './routes/packages.js';
-import { createRegistryInstallRouter } from './routes/registryInstall.js';
+import { createPluginSourceInstallRouter } from './routes/pluginSourceInstall.js';
 import { createRuntimeRouter } from './routes/runtime.js';
 import { createAdminSettingsRouter } from './routes/adminSettings.js';
 import { createAdminProvidersRouter } from './routes/adminProviders.js';
@@ -530,6 +530,8 @@ import {
   PendingFlowStore,
 } from './plugins/oauth/index.js';
 import { blockRetiredAgentPlugins, noRuntimeError } from './plugins/retiredAgentPlugins.js';
+import { rewriteFastLaneStoredConfig } from './plugins/fastLaneStoredConfig.js';
+import { movePluginSourceListSetting, rewriteUploadedBySourcePrefix } from './plugins/pluginSourceStoredNames.js';
 import { invokeDeclaredAction, pluginToolOwner } from './platform/pluginToolInvoker.js';
 import { createWorkflowResultPurge, type WorkflowResultPurge } from './conductor/typedResultPurge.js';
 import { JobScheduler } from './plugins/jobScheduler.js';
@@ -776,9 +778,9 @@ import { CIMD_METADATA_PATH, cimdMetadataUrl } from './services/mcpCimd.js';
 import { createMcpClientMetadataRouter } from './routes/mcpClientMetadata.js';
 import { McpConfigService } from './services/mcpConfigService.js';
 import {
-  McpRegistrySecretService,
-  backfillMcpRegistryTokens,
-} from './services/mcpRegistrySecretService.js';
+  McpSourceSecretService,
+  backfillMcpSourceTokens,
+} from './services/mcpSourceSecretService.js';
 import { AgentGraphStore } from '@idaria/orchestrator';
 import { McpCuratedCatalog } from './services/mcpCuratedCatalog.js';
 import { listWorkflowsUsingMcpServer } from './conductor/mcpServerUsage.js';
@@ -1279,7 +1281,7 @@ async function main(): Promise<void> {
   const mcpServerSettingSource: McpServerSettingSource = {
     listMcpServers: () => requireMcpGraph().listMcpServers(),
   };
-  // ADR-0418 — the curated catalog reads the plugin registries' store list,
+  // ADR-0418 — the curated catalog reads the plugin sources' store list,
   // which is built further down; the operator routes resolve it per request.
   const mcpCuratedCatalogRef: { current?: McpCuratedCatalog } = {};
   // #2522 — a plugin's own sandbox (ADR-0407) is removed on uninstall and on
@@ -1550,6 +1552,9 @@ async function main(): Promise<void> {
     uploadedPackagesDir,
   );
   await uploadedPackageStore.load();
+  // Packages downloaded while a plugin source was called a registry keep
+  // their provenance under the current prefix.
+  await rewriteUploadedBySourcePrefix(uploadedPackageStore);
   // So that dynamic imports from uploaded packages can find their peerDependencies
   // (Node-Resolver walks up the dir hierarchy until it hits `node_modules/`),
   // we place a symlink at the packages-root pointing to the host node_modules.
@@ -1737,6 +1742,9 @@ async function main(): Promise<void> {
     INSTALLED_REGISTRY_PATH,
   );
   await installedRegistry.load();
+  // The fast lane's setup keys follow the glossary; stored values are moved
+  // before any plugin reads them, so a switched-off fast lane stays off.
+  await rewriteFastLaneStoredConfig(installedRegistry);
   // ADR 0446 — the Teams attachment prefix, one source for the Teams key
   // space of `tigrisStore@1` and the object deletion of ADR-0425/0426: the
   // plugin's setup field, else `TEAMS_ATTACHMENT_KEY_PREFIX`.
@@ -2758,7 +2766,7 @@ async function main(): Promise<void> {
   let conductorWebhookInboundDepsRef: ConductorWebhookInboundDeps | undefined;
 
   // --- Runtime plugin activation propagation ------------------------
-  // A plugin activated AFTER boot (operator install, Hub/registry install,
+  // A plugin activated AFTER boot (operator install, Hub/source install,
   // package re-upload, self-extension) may be the facilitation engine or carry
   // conversation subscriptions; `propagatePluginInstall` reconciles both. It
   // resolves its services LIVE from the serviceRegistry on every call, so it
@@ -4045,19 +4053,19 @@ async function main(): Promise<void> {
     );
   }
 
-  // MCP registry bearer tokens live in the vault, never on the DB row
+  // MCP source bearer tokens live in the vault, never on the DB row
   // (issue #463 item 5). Move any legacy plaintext token (pre-0020) into the
   // vault on boot — idempotent, a no-op once the column is NULL.
-  const mcpRegistrySecrets = graphPool
-    ? new McpRegistrySecretService({ vault: secretVault })
+  const mcpSourceSecrets = graphPool
+    ? new McpSourceSecretService({ vault: secretVault })
     : undefined;
-  if (graphPool && mcpRegistrySecrets) {
-    await backfillMcpRegistryTokens({
+  if (graphPool && mcpSourceSecrets) {
+    await backfillMcpSourceTokens({
       store: new AgentGraphStore(graphPool),
-      secrets: mcpRegistrySecrets,
+      secrets: mcpSourceSecrets,
       log: (m) => console.log(m),
     }).catch((e: unknown) =>
-      console.error('[middleware] mcp registry token backfill failed:', e),
+      console.error('[middleware] mcp source token backfill failed:', e),
     );
   }
 
@@ -6318,7 +6326,7 @@ async function main(): Promise<void> {
           readinessOf: async (plugin) =>
             (await computeReadiness(plugin, installedRegistry, secretVault, undefined, pluginStatusRegistry)).state,
           listOfferedPlugins: async () =>
-            registryClient.hasRegistries() ? (await registryClient.listAll()).plugins.map(registryEntryToPlugin) : [],
+            pluginSourceClient.hasSources() ? (await pluginSourceClient.listAll()).plugins.map(sourceEntryToPlugin) : [],
           instanceDefaultSlug: () => registry.instanceDefaultSlug(),
           reservedSlugs: [...RESERVED_AGENT_SLUGS],
           // ADR-0384 — the team relation as the plan sees it (slugs of live agents).
@@ -6759,7 +6767,7 @@ async function main(): Promise<void> {
           }
         : {}),
       ...(mcpConfigService ? { mcpConfig: mcpConfigService } : {}),
-      ...(mcpRegistrySecrets ? { mcpRegistrySecrets } : {}),
+      ...(mcpSourceSecrets ? { mcpSourceSecrets } : {}),
       // Issue #1342 — stdio switch + durable trace of saved stdio servers.
       // Closure: adminAudit is constructed
       // further down, and stays undefined without Postgres (log line only).
@@ -8169,50 +8177,52 @@ async function main(): Promise<void> {
     });
   }
 
-  // ── Plugin registries (the "store sources") ───────────────────────────────
+  // ── Plugin sources (the "store sources") ───────────────────────────────
   // Admin-managed, persistent: the non-secret list lives in platform_settings
   // (Postgres) when a graphPool is present, else an in-memory KV (DB-less boot
   // re-seeds the default each start). Bearer tokens live in the encrypted
-  // vault. Seeded on first boot only (#1483) from REGISTRY_URLS ('[]' = none),
-  // else the public default registry.idaria.ai. The live RegistryClient is reloaded from the store here and
+  // vault. Seeded on first boot only (#1483) from PLUGIN_SOURCES ('[]' = none),
+  // else the public default registry.idaria.ai. The live PluginSourceClient is reloaded from the store here and
   // again after every admin mutation, so changes apply without a restart.
-  const registrySettings: RegistrySettingsKV = graphPool
-    ? new PlatformSettingsStore(graphPool)
-    : new InMemoryRegistrySettings();
-  const registryConfigStore = new VaultBackedRegistryConfigStore({
-    settings: registrySettings,
+  const pluginSourcePlatformSettings = graphPool ? new PlatformSettingsStore(graphPool) : undefined;
+  // The list stored while a plugin source was called a registry moves to its
+  // current key before the seed below looks for it.
+  if (pluginSourcePlatformSettings) await movePluginSourceListSetting(pluginSourcePlatformSettings);
+  const pluginSourceSettings: PluginSourceSettingsKV = pluginSourcePlatformSettings ?? new InMemoryPluginSourceSettings();
+  const pluginSourceConfigStore = new VaultBackedPluginSourceConfigStore({
+    settings: pluginSourceSettings,
     vault: secretVault,
   });
-  await seedRegistriesOnFirstBoot(
-    registryConfigStore,
-    registrySeedFromEnv(config.REGISTRY_URLS),
+  await seedPluginSourcesOnFirstBoot(
+    pluginSourceConfigStore,
+    pluginSourceSeedFromEnv(config.PLUGIN_SOURCES),
     (m) => console.log(m),
   );
-  // ADR-0418 — `/registry/mcp-catalog.json` of the same registries; only the
+  // ADR-0418 — `/registry/mcp-catalog.json` of the same sources; only the
   // idaria Hub's entries are vouched for (`mcpCuratedCatalog.ts`).
   mcpCuratedCatalogRef.current = new McpCuratedCatalog({
-    listSources: () => registryConfigStore.list(),
+    listSources: () => pluginSourceConfigStore.list(),
     log: (m) => console.log(m),
   });
-  const registryClient = new RegistryClient({
-    registries: await registryConfigStore.list(),
-    timeoutMs: config.REGISTRY_FETCH_TIMEOUT_MS,
+  const pluginSourceClient = new PluginSourceClient({
+    sources: await pluginSourceConfigStore.list(),
+    timeoutMs: config.PLUGIN_SOURCE_FETCH_TIMEOUT_MS,
     log: (m) => console.log(m),
   });
   app.use(
-    '/api/v1/admin/registries',
+    '/api/v1/admin/plugin-sources',
     requireAuth,
-    createAdminRegistriesRouter({
-      store: registryConfigStore,
-      client: registryClient,
-      // #1487 — registry changes belong in the admin audit trail.
+    createAdminPluginSourcesRouter({
+      store: pluginSourceConfigStore,
+      client: pluginSourceClient,
+      // #1487 — source changes belong in the admin audit trail.
       ...(adminAudit ? { audit: adminAudit } : {}),
       log: (m) => console.log(m),
     }),
   );
   console.log(
-    `[middleware] registry admin endpoints ready at /api/v1/admin/registries (auth: required, sources: ${
-      registryClient.registryNames().join(', ') || 'none'
+    `[middleware] source admin endpoints ready at /api/v1/admin/plugin-sources (auth: required, sources: ${
+      pluginSourceClient.sourceNames().join(', ') || 'none'
     })`,
   );
 
@@ -8226,10 +8236,10 @@ async function main(): Promise<void> {
         Boolean(packageUploadService && await draftStore.findByPublishedAgentId(email, pluginId)),
       hasSelfExtensionTemplates: (pluginId) =>
         Boolean(packageUploadService && selfExtendRegistry.templates(pluginId).length > 0),
-      client: registryClient,
+      client: pluginSourceClient,
       // #1490 — flags uploaded-but-not-installed packages as removable.
-      // #1459 — and gives package provenance: only a hub download carries the
-      // hub `source` tag, never an operator upload of the same id.
+      // #1459 — and gives package provenance: only a source download carries the
+      // `source` tag, never an operator upload of the same id.
       uploadedPackages: uploadedPackageStore,
       pluginStatusRegistry,
       // OM-16 — key-name-only vault access so the store can report whether an
@@ -8307,13 +8317,13 @@ async function main(): Promise<void> {
       // #1463 — a capability the local catalog cannot provide may be provided
       // by the Hub's newer version of an installed parent.
       // Only offered where the wizard can act on it: Hub installs go through
-      // /api/v1/install/registry, which needs the package-upload subsystem.
-      ...(registryClient.hasRegistries() && config.PACKAGE_UPLOAD_ENABLED
+      // /api/v1/install/source, which needs the package-upload subsystem.
+      ...(pluginSourceClient.hasSources() && config.PACKAGE_UPLOAD_ENABLED
         ? {
             enrichMissingCapability: (chain: InstallChainResolution) =>
-              addRegistryCapabilityProviders(chain, {
-                listRegistryPlugins: async () =>
-                  (await registryClient.listAll()).plugins.map((p) => p.entry),
+              addPluginSourceCapabilityProviders(chain, {
+                listSourcePlugins: async () =>
+                  (await pluginSourceClient.listAll()).plugins.map((p) => p.entry),
                 registry: installedRegistry,
                 log: (m) => console.warn(m),
               }),
@@ -8565,14 +8575,14 @@ async function main(): Promise<void> {
       `[middleware] package upload endpoints ready at /api/v1/install/packages (maxBytes=${config.PACKAGE_UPLOAD_MAX_BYTES}, auth: required)`,
     );
 
-    // Remote-install: fetch a ZIP from a configured registry and feed it into
+    // Remote-install: fetch a ZIP from a configured source and feed it into
     // the same ingest pipeline. Gated by PACKAGE_UPLOAD_ENABLED because it
     // reuses packageUploadService.
     app.use(
-      '/api/v1/install/registry',
+      '/api/v1/install/source',
       requireAuth,
-      createRegistryInstallRouter({
-        client: registryClient,
+      createPluginSourceInstallRouter({
+        client: pluginSourceClient,
         packageUpload: packageUploadService,
         catalog: pluginCatalog,
         registry: installedRegistry,
@@ -8581,7 +8591,7 @@ async function main(): Promise<void> {
       }),
     );
     console.log(
-      '[middleware] registry install endpoint ready at /api/v1/install/registry (auth: required)',
+      '[middleware] source install endpoint ready at /api/v1/install/source (auth: required)',
     );
   } else {
     console.log('[middleware] package upload DISABLED (PACKAGE_UPLOAD_ENABLED=false)');

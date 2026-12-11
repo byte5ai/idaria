@@ -2,8 +2,8 @@
 // installation-effort profile. The local catalog path is covered by
 // `setupProfileManifest.test.ts`; this proves the branch that actually matters
 // for the Google Workspace plugin, which ships via `hub.idaria.ai` and reaches
-// the store only through the registry teaser (`manifest_summary.setup_profile`)
-// projected by `registryEntryToPlugin`. Assertions read the plugin OUT of the
+// the store only through the source teaser (`manifest_summary.setup_profile`)
+// projected by `sourceEntryToPlugin`. Assertions read the plugin OUT of the
 // real GET /store response, not a projection helper in isolation.
 
 import { describe, it, before, after } from 'node:test';
@@ -12,7 +12,7 @@ import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import express from 'express';
 
-import { RegistryClient, type RegistryClientDeps } from '../src/plugins/registryClient.js';
+import { PluginSourceClient, type PluginSourceClientDeps } from '../src/plugins/pluginSourceClient.js';
 import { createStoreRouter } from '../src/routes/store.js';
 import type { Plugin } from '../src/api/admin-v1.js';
 import type { PluginCatalog } from '../src/plugins/manifestLoader.js';
@@ -59,7 +59,7 @@ function indexJson(plugins: unknown[]): string {
   });
 }
 
-function mockFetch(body: string): RegistryClientDeps['fetchImpl'] {
+function mockFetch(body: string): PluginSourceClientDeps['fetchImpl'] {
   return async (input) => {
     const url = typeof input === 'string' ? input : String(input);
     return url === `${HUB}/registry/index.json`
@@ -96,8 +96,8 @@ describe('store router · remote setup_profile projection (OM-15 #602)', () => {
   let base: string;
 
   before(async () => {
-    const client = new RegistryClient({
-      registries: [{ name: 'idaria-public', url: HUB }],
+    const client = new PluginSourceClient({
+      sources: [{ name: 'idaria-public', url: HUB }],
       log: () => {},
       fetchImpl: mockFetch(
         indexJson([

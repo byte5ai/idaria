@@ -2,19 +2,19 @@
  * ADR-0418 — the curated MCP catalog.
  *
  * A static document the Hub serves next to the plugin index,
- * `<registry>/registry/mcp-catalog.json`: the registry format the kernel
+ * `<registry>/registry/mcp-catalog.json`: the source format the kernel
  * already reads (`{ "servers": [...] }`, entries in `server.json` shape) plus a
- * `catalog` object per entry. The kernel reads it from the plugin registries the
+ * `catalog` object per entry. The kernel reads it from the plugin sources the
  * instance has configured; nothing of it ships in the core or is persisted.
  *
  * Trust: only an entry served by `registry.idaria.ai` is a catalog entry in the
  * sense of ADR-0418 (`trusted: true`) — it may be checked, shown as the
- * vendor's and connected from. An entry from any other configured registry is
- * returned as a registry hit (`trusted: false`, "not from the vendor").
+ * vendor's and connected from. An entry from any other configured source is
+ * returned as a source hit (`trusted: false`, "not from the vendor").
  *
  * Every entry is untrusted input: a `catalog` object that does not parse in
  * full drops the entry (never completed from defaults), the remote must pass
- * the untrusted-remote rule of the registry client (https, public host), and
+ * the untrusted-remote rule of the source client (https, public host), and
  * only a Streamable-HTTP remote qualifies.
  */
 
@@ -22,7 +22,7 @@ import { canonicalIssuer, McpAuthDiscovery, McpAuthDiscoveryError, sameIssuer, D
 import type { DiscoveredAuth } from './mcpAuthDiscovery.js';
 import { BlockedOutboundAddressError, guardedOutboundFetch } from './guardedOutboundFetch.js';
 import { checkOperatorOutboundUrl } from './mcpOutboundHostGuard.js';
-import { normalizeMcpCatalogServer } from './mcpRegistryClient.js';
+import { normalizeMcpCatalogServer } from './mcpSourceClient.js';
 import { MCP_CATALOG_ID_RE, MCP_TOOL_NAME_RE } from '../plugins/mcpDependencies.js';
 
 /** The one source whose catalog entries are vouched for (ADR-0418, ADR-0365). */
@@ -34,7 +34,7 @@ const TRUSTED_CATALOG_ORIGINS: ReadonlySet<string> = new Set([
 ]);
 /** The catalog format this kernel reads (`catalog_version` on the document). */
 export const MCP_CATALOG_VERSION = 1;
-/** Where a registry serves the catalog, relative to its base URL. */
+/** Where a source serves the catalog, relative to its base URL. */
 export const MCP_CATALOG_PATH = '/registry/mcp-catalog.json';
 
 const DEFAULT_TIMEOUT_MS = 10_000;
@@ -73,8 +73,8 @@ export interface CuratedMcpEntry {
   readonly testTools: readonly string[];
   /** The plugin built for the service, if any. */
   readonly plugin: string | null;
-  /** Which configured registry served it, and whether it is vouched for. */
-  readonly source: { readonly registry: string; readonly trusted: boolean };
+  /** Which configured source served it, and whether it is vouched for. */
+  readonly source: { readonly name: string; readonly trusted: boolean };
 }
 
 export interface CatalogSource {
@@ -110,15 +110,15 @@ export interface VerificationResult {
 }
 
 /**
- * True for an entry served by the vouched Hub. The registry URL must be the
+ * True for an entry served by the vouched Hub. The source URL must be the
  * Hub's canonical base: its origin, no path beyond `/`, no query, fragment or
  * credentials. `https://registry.idaria.ai/someone-elses/` is the same origin
  * but not the Hub's catalog, so it is no vouched source.
  */
-export function isTrustedCatalogSource(registryUrl: string): boolean {
+export function isTrustedCatalogSource(sourceUrl: string): boolean {
   let parsed: URL;
   try {
-    parsed = new URL(registryUrl);
+    parsed = new URL(sourceUrl);
   } catch {
     return false;
   }
@@ -173,7 +173,7 @@ function parseAuth(v: unknown): CatalogAuth | null {
  */
 export function parseCatalogEntry(
   raw: unknown,
-  source: { registry: string; trusted: boolean },
+  source: { name: string; trusted: boolean },
 ): CuratedMcpEntry | null {
   const outer = record(raw);
   if (!outer) return null;
@@ -245,7 +245,7 @@ export class CatalogFormatError extends Error {
  */
 export function parseCatalogDocument(
   doc: unknown,
-  source: { registry: string; trusted: boolean },
+  source: { name: string; trusted: boolean },
 ): CuratedMcpEntry[] {
   const root = record(doc);
   if (root?.['catalog_version'] !== MCP_CATALOG_VERSION) {
@@ -336,13 +336,13 @@ export async function verifyCatalogEntry(
 }
 
 export interface McpCuratedCatalogDeps {
-  /** The plugin registries the instance has configured (the "store sources"). */
+  /** The plugin sources the instance has configured (the "store sources"). */
   readonly listSources: () => Promise<readonly CatalogSource[]>;
   readonly fetchImpl?: typeof fetch;
   readonly timeoutMs?: number;
   readonly discovery?: Pick<McpAuthDiscovery, 'discover'>;
   readonly log?: (msg: string) => void;
-  /** Outbound rule for the registry URL; default the operator-target rule. */
+  /** Outbound rule for the source URL; default the operator-target rule. */
   readonly checkUrl?: (url: string) => Promise<{ readonly code: string } | null>;
 }
 
@@ -350,7 +350,7 @@ type SourceFetch =
   | { readonly kind: 'entries'; readonly entries: readonly CuratedMcpEntry[] }
   | { readonly kind: 'unavailable'; readonly reason: string };
 
-/** Reads, caches and searches the catalog of every configured registry. */
+/** Reads, caches and searches the catalog of every configured source. */
 export class McpCuratedCatalog {
   private readonly fetchImpl: typeof fetch;
   private readonly timeoutMs: number;
@@ -360,7 +360,7 @@ export class McpCuratedCatalog {
 
   constructor(private readonly deps: McpCuratedCatalogDeps) {
     // Connect-time SSRF guard: the address checked is the address connected to,
-    // so a registry name that rebinds to a private address after the URL check
+    // so a source name that rebinds to a private address after the URL check
     // reaches nothing. A catalog on a private address is therefore unreadable;
     // only the public Hub can vouch for an entry anyway (ADR-0418).
     this.fetchImpl = deps.fetchImpl ?? guardedOutboundFetch;
@@ -369,7 +369,7 @@ export class McpCuratedCatalog {
     this.log = deps.log ?? ((m) => console.log(m));
   }
 
-  /** Every entry of every configured registry, trusted ones first. */
+  /** Every entry of every configured source, trusted ones first. */
   async list(): Promise<CatalogListing> {
     const sources = await this.deps.listSources();
     if (sources.length === 0) return { status: 'no_catalog_source' };
@@ -410,8 +410,8 @@ export class McpCuratedCatalog {
     const entry = listing.entries.find((e) => e.source.trusted && e.catalogId === catalogId);
     if (entry) return { status: 'ok', entry };
     // The Hub did not answer: absence of the entry says nothing (fail closed, not "unknown").
-    const hubDown = listing.unavailableSources.length > 0;
-    return hubDown ? { status: 'catalog_unavailable', reason: 'a catalog source did not answer' } : { status: 'not_found' };
+    const sourceDown = listing.unavailableSources.length > 0;
+    return sourceDown ? { status: 'catalog_unavailable', reason: 'a catalog source did not answer' } : { status: 'not_found' };
   }
 
   verify(entry: CuratedMcpEntry): Promise<VerificationResult> {
@@ -438,7 +438,7 @@ export class McpCuratedCatalog {
 
   private async fetchUncached(source: CatalogSource): Promise<SourceFetch> {
     const url = `${source.url.replace(/\/+$/, '')}${MCP_CATALOG_PATH}`;
-    // Registry URLs are operator configuration: the operator outbound host rule applies.
+    // Source URLs are operator configuration: the operator outbound host rule applies.
     const refusal = await (this.deps.checkUrl ?? checkOperatorOutboundUrl)(url);
     if (refusal) return { kind: 'unavailable', reason: refusal.code };
     const controller = new AbortController();
@@ -453,13 +453,13 @@ export class McpCuratedCatalog {
         // A redirect could carry the token to a host nobody configured.
         redirect: 'error',
       });
-      // The registry answered that it serves no catalog: no entries, not an outage.
+      // The source answered that it serves no catalog: no entries, not an outage.
       if (res.status === 404) return { kind: 'entries', entries: [] };
       if (!res.ok) return { kind: 'unavailable', reason: `http_${String(res.status)}` };
       const body = await readCapped(res);
       if (body === null) return { kind: 'unavailable', reason: 'catalog_too_large' };
       const entries = parseCatalogDocument(JSON.parse(body) as unknown, {
-        registry: source.name,
+        name: source.name,
         trusted: isTrustedCatalogSource(source.url),
       });
       this.log(`[mcpCatalog] "${source.name}": ${String(entries.length)} catalog entries`);
