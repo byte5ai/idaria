@@ -115,8 +115,8 @@ describe('fast lane — stored setup keys are moved before plugin bootstrap', ()
     assert.equal(logs.length, 1);
 
     // Read back from disk, as the next boot does.
-    const stored = (await loaded()).get(FAST_LANE_PLUGIN_ID)!.config;
-    assert.deepEqual(stored, {
+    const stored: Readonly<Record<string, unknown>> = (await loaded()).get(FAST_LANE_PLUGIN_ID)!.config;
+    assert.deepEqual({ ...stored }, {
       unrelated: 'kept',
       fast_lane_tools: '',
       fast_lane_channels: 'none',

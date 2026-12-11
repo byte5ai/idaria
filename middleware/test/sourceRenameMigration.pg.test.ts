@@ -16,8 +16,9 @@
  */
 
 import { strict as assert } from 'node:assert';
+import { execFileSync } from 'node:child_process';
 import { readFile, readdir } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+import { basename, dirname, resolve } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -25,7 +26,6 @@ import { Pool } from 'pg';
 
 import { AgentGraphStore } from '@idaria/orchestrator';
 
-import { supersededMigrations } from '../scripts/migration-reapply-skips.mjs';
 import { PlatformSettingsStore } from '../src/auth/platformSettings.js';
 import { SETTING_PLUGIN_SOURCE_LIST } from '../src/plugins/pluginSourceConfigStore.js';
 import { probePgTest } from './_helpers/pgTestDb.js';
@@ -193,7 +193,13 @@ describe('migration 0159 — plugin and MCP sources', { skip: !pgAvailable }, ()
   });
 
   it('the re-apply pass skips exactly the earlier files that name the old table or column', () => {
-    const skipped = supersededMigrations(MIGRATIONS);
+    // The script CI runs, as CI runs it: one file name per line.
+    const skipped = execFileSync(process.execPath, [resolve(HERE, '..', 'scripts', 'migration-reapply-skips.mjs'), MIGRATIONS], {
+      encoding: 'utf8',
+    })
+      .split('\n')
+      .filter((line) => line.length > 0)
+      .map((line) => basename(line));
     for (const file of ['0010_mcp_registries.sql', '0013_mcp_registry_kinds.sql', '0020_mcp_registry_token_vault.sql']) {
       assert.ok(skipped.includes(file), `${file} would fail on re-apply`);
     }
