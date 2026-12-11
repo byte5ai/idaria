@@ -10,6 +10,7 @@ import { describe, it } from 'node:test';
 
 import { storeContextChecks } from '../src/triggers/contextChecks.js';
 import { DEFAULT_TRIGGER_LIMITS } from '../src/triggers/triggerPolicy.js';
+import { RETIRED_EVENT_CHAT_KEY } from '../src/triggers/retiredEventPayloadKey.js';
 import { TriggerService } from '../src/triggers/triggerService.js';
 import type { TriggerStore } from '../src/triggers/triggerStore.js';
 import type { Occurrence, Trigger } from '../src/triggers/types.js';
@@ -79,5 +80,54 @@ describe('a bot\'s own post is no activity', () => {
       'm2',
     );
     assert.deepEqual(noted, []);
+  });
+});
+
+describe('an event that names its chat by the retired payload key', () => {
+  const hook = (id: string, contextKind: string, contextId: string): Trigger =>
+    ({ id, agentSlug: 'mira', kind: 'on_event', contextKind, contextId, deliveryRef: null, eventFilter: null }) as unknown as Trigger;
+  const rig = () => {
+    const enqueued: string[] = [];
+    const logs: string[] = [];
+    const store = {
+      noteActivity: async () => undefined,
+      listHooks: async () => [hook('in-chat-a', 'chat', 'teams:A'), hook('in-meeting-a', 'meeting', 'teams:A'), hook('task-wide', 'task', 't-1')],
+      enqueueEvent: async (hookId: string) => {
+        enqueued.push(hookId);
+        return true;
+      },
+    } as unknown as TriggerStore;
+    const service = new TriggerService({
+      store,
+      limits: DEFAULT_TRIGGER_LIMITS,
+      eventSources: () => [],
+      checkDataAction: () => undefined,
+      targetAllowed: () => true,
+      now: () => T0,
+      log: (m: string) => logs.push(m),
+    });
+    return { enqueued, logs, service };
+  };
+
+  it('does not reach a hook bound to another chat, and says why', async () => {
+    const { enqueued, logs, service } = rig();
+    // A plugin of before the rename: the chat is B, under the old key.
+    await service.onEvent('x.happened', { channelType: 'teams', [RETIRED_EVENT_CHAT_KEY]: 'B' }, 'e1');
+    assert.deepEqual(enqueued, ['task-wide']);
+    assert.equal(logs.length, 1);
+    assert.match(logs[0]!, /renamed to 'chatId'/);
+  });
+
+  it('an event of the current key still reaches only its chat, and one without a chat reaches every hook', async () => {
+    const a = rig();
+    await a.service.onEvent('x.happened', { channelType: 'teams', chatId: 'A' }, 'e2');
+    assert.deepEqual(a.enqueued, ['in-chat-a', 'in-meeting-a', 'task-wide']);
+    const b = rig();
+    await b.service.onEvent('x.happened', { channelType: 'teams', chatId: 'B' }, 'e3');
+    assert.deepEqual(b.enqueued, ['task-wide']);
+    const none = rig();
+    await none.service.onEvent('x.happened', { channelType: 'teams' }, 'e4');
+    assert.deepEqual(none.enqueued, ['in-chat-a', 'in-meeting-a', 'task-wide']);
+    assert.deepEqual(none.logs, []);
   });
 });

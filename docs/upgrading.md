@@ -924,6 +924,25 @@ the database backup together with the old image.
   change: the hashed tuple of a chat scope keeps its first part, so every existing memory tree
   is found again. Audit rows keep their old action strings.
 
+  Also moved: the `pass` map and the `stepResult.conversationId` filter path of stored workflow
+  triggers (Conductor `0024`; a step's own guard keeps its `stepResult` paths), the payload of
+  trigger occurrences that wait to fire, the payload of persisted invites, and the key
+  `fastLaneDecision` in stored web chats (memory `0003`).
+
+  **Channel plugins: the delivery reference `{ kind: "channel", channelId, conversationId }`
+  is rewritten to `chatId` in every place the kernel stores it** (`routines.chat_ref`,
+  `agent_triggers.delivery_ref` and `target.ref`, `agent_recipient_grants.delivery_ref`,
+  `credential_ask_deliveries.chat_ref`, `conductor_channel_bindings.chat_ref`). A channel plugin
+  that writes this shape and reads it back (Slack, Discord, Telegram, WhatsApp, iMessage) must
+  read `chatId` from its updated version on; with an older plugin version a migrated reference
+  does not parse and proactive delivery to it fails until the plugin is updated. References of
+  another shape are the plugin's own and are not touched.
+
+  **Events a plugin emits: the payload key of the chat is `chatId`.** The kernel does not read
+  `conversationId`. An event that still carries only the old key is not heard by a hook bound
+  to a chat or a meeting (the log names the event and both keys); hooks that are not bound to
+  a chat hear it as before.
+
   Processes that are running during the update keep running: their subscriptions,
   reservations, scopes and workflow runs are moved, not ended. SQL of your own that reads
   these tables (dashboards, exports) must use the new names.

@@ -9,6 +9,7 @@ import { evaluatePredicate } from '@idaria/conductor-core';
 import type { JsonObject, Predicate } from '@idaria/conductor-core';
 
 import { asChannelKeyOf, isOwnBotAuthor } from './ownBot.js';
+import { namesChatByRetiredKey, retiredEventChatKeyMessage } from './retiredEventPayloadKey.js';
 import { validateTriggerRequest, type TriggerEnvelope, type TriggerLimits } from './triggerPolicy.js';
 import { eventOccurrenceKey, firstDue, nextDue, runsUntil } from './triggerSchedule.js';
 import { spendMonth, type CreateResult, type TriggerStore } from './triggerStore.js';
@@ -137,8 +138,15 @@ export class TriggerService {
       await this.deps.store.noteActivity('meeting', chatContextId(channel, chatId), now);
     }
     const hooks = await this.deps.store.listHooks(eventId, now);
+    // An event that names its chat by the retired key is about a chat the
+    // kernel cannot read: a chat-bound hook must not hear it as "no chat".
+    const unreadableChat = namesChatByRetiredKey(payload);
+    if (unreadableChat && hooks.some((h) => h.contextKind === 'chat' || h.contextKind === 'meeting')) {
+      this.deps.log?.(`[triggers] ${retiredEventChatKeyMessage(eventId)}`);
+    }
     let enqueued = 0;
     for (const hook of hooks) {
+      if (unreadableChat && (hook.contextKind === 'chat' || hook.contextKind === 'meeting')) continue;
       if (!this.hookMatches(hook, payload, chatId)) continue;
       const added = await this.deps.store.enqueueEvent(hook.id, eventOccurrenceKey(eventId, eventKey), now, { ...payload });
       if (added) enqueued += 1;

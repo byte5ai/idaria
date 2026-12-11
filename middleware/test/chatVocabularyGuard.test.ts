@@ -162,6 +162,10 @@ const ALLOWED_PLACES: readonly AllowedPlace[] = [
     reason: 'runs the applied knowledge-graph migration 0031 alone, in the shape it creates (before 0043 renames the table)',
   },
   {
+    file: /^src\/triggers\/retiredEventPayloadKey\.ts$/,
+    reason: 'the one module that spells the former payload key of an event, so a chat-bound hook does not hear such an event as "no chat"',
+  },
+  {
     file: /^test\/botPresenceStoredRef\.pg\.test\.ts$/,
     reason: 'stores a Bot Framework reference as Teams sends it and pins that the kernel reads the topic under Microsoft\'s key',
   },
