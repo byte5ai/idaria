@@ -404,8 +404,8 @@ describe("inside an agent's turn, the agent's grant decides", () => {
   });
 
   it('keeps the instance default on the base modules, whatever its grant rows say', async () => {
-    // For a system module, which is part of every turn it runs in.
-    const h = harness({ kind: 'system-module' });
+    // For a system function, which is part of every turn it runs in.
+    const h = harness({ kind: 'system-function' });
     await assertRefused(h, () => h.inTurn(DEFAULT_SLUG, () => h.invoke(EXECUTE)), NOT_HELD);
     await assertRefused(h, () => h.inTurn(DEFAULT_SLUG, () => h.invoke(ODOO_TOOL)), NOT_HELD);
     assert.equal(await h.inTurn(DEFAULT_SLUG, () => h.invoke(DELIVER_DATA)), 'deliver_data: ok');
@@ -419,13 +419,13 @@ describe("inside an agent's turn, the agent's grant decides", () => {
     await assertRefused(h, () => h.inTurn('stranger', () => h.invoke(EXECUTE)), NEEDS_AGENT);
     // The instance default holds no plugin at all (base only).
     await assertRefused(h, () => h.inTurn(DEFAULT_SLUG, () => h.invoke(DELIVER_DATA)), NEEDS_AGENT);
-    // A system module is infrastructure of every turn.
-    const systemModule = harness({ kind: 'system-module' });
-    assert.equal(await systemModule.inTurn('stranger', () => systemModule.invoke(ODOO_TOOL)), `${ODOO_TOOL}: ok`);
+    // A system function is infrastructure of every turn.
+    const systemFunction = harness({ kind: 'system-function' });
+    assert.equal(await systemFunction.inTurn('stranger', () => systemFunction.invoke(ODOO_TOOL)), `${ODOO_TOOL}: ok`);
   });
 
   it('is not widened by the manifest of the calling plugin', async () => {
-    const h = harness({ kind: 'system-module', dependsOn: [ODOO] });
+    const h = harness({ kind: 'system-function', dependsOn: [ODOO] });
     await assertRefused(h, () => h.inTurn('plain', () => h.invoke(EXECUTE)), NOT_HELD);
     await assertRefused(h, () => h.inTurn('plain', () => h.invoke(ODOO_TOOL)), NOT_HELD);
   });
@@ -523,17 +523,17 @@ describe('with no agent, a plugin acts on its own account', () => {
     const h = harness({ dependsOn: [ODOO] });
     await assertRefused(h, () => h.invoke(EXECUTE), NEEDS_AGENT);
     await assertRefused(h, () => h.invoke(DELIVER_DATA), NEEDS_AGENT);
-    const systemModule = harness({ kind: 'system-module', dependsOn: [ODOO] });
+    const systemFunction = harness({ kind: 'system-function', dependsOn: [ODOO] });
     await capturingWarnings(async () => {
-      await assertRefused(systemModule, () => systemModule.invoke(EXECUTE), NAME_THE_AGENT);
-      await assertRefused(systemModule, () => systemModule.invoke(DELIVER_DATA), NAME_THE_AGENT);
+      await assertRefused(systemFunction, () => systemFunction.invoke(EXECUTE), NAME_THE_AGENT);
+      await assertRefused(systemFunction, () => systemFunction.invoke(DELIVER_DATA), NAME_THE_AGENT);
     });
   });
 
   it("runs another plugin's tool only for a declared dependant, direct or through its chain", async () => {
     const stranger = harness();
     await assertRefused(stranger, () => stranger.invoke(ODOO_TOOL), /depends_on/);
-    for (const kind of ['integration', 'system-module']) {
+    for (const kind of ['integration', 'system-function']) {
       const dependant = harness({ kind, dependsOn: [ODOO] });
       assert.equal(await dependant.invoke(ODOO_TOOL), `${ODOO_TOOL}: ok`);
       assert.equal(await dependant.invoke(ODOO_BASE_TOOL), `${ODOO_BASE_TOOL}: ok`);
@@ -544,7 +544,7 @@ describe('with no agent, a plugin acts on its own account', () => {
 
 describe('kernel tools bound to one agent never run through invoke', () => {
   it('whoever calls, and for whichever agent', async () => {
-    for (const kind of ['integration', 'system-module']) {
+    for (const kind of ['integration', 'system-function']) {
       const h = harness({ kind });
       for (const name of [ASK_USER_CHOICE, FIND_FREE_SLOTS, QUERY_KNOWLEDGE_GRAPH]) {
         await assertRefused(h, () => h.invoke(name), OWN_LOOP_ONLY);
@@ -552,41 +552,41 @@ describe('kernel tools bound to one agent never run through invoke', () => {
         await assertRefused(h, () => actingAgent.run(h.grantsOf('dev'), () => h.invoke(name)), OWN_LOOP_ONLY);
       }
     }
-    const systemModule = harness({ kind: 'system-module' });
-    await assertRefused(systemModule, () => systemModule.invoke(FIND_FREE_SLOTS, idOf('dev')), OWN_LOOP_ONLY);
+    const systemFunction = harness({ kind: 'system-function' });
+    await assertRefused(systemFunction, () => systemFunction.invoke(FIND_FREE_SLOTS, idOf('dev')), OWN_LOOP_ONLY);
   });
 });
 
-describe('a system module gets no exception', () => {
-  const systemModule = (): Harness => harness({ kind: 'system-module' });
+describe('a system function gets no exception', () => {
+  const systemFunction = (): Harness => harness({ kind: 'system-function' });
 
   it("is refused another plugin's tool when it names no agent, and told what to do", async () => {
-    const h = systemModule();
+    const h = systemFunction();
     await assertRefused(h, () => h.invoke(ODOO_TOOL), /name the agent the call runs for \(options\.agentId/);
   });
 
   it('gets the cause in the log once, with plugin and tool name and without the input', async () => {
-    const h = systemModule();
+    const h = systemFunction();
     const warnings = await capturingWarnings(async () => {
       for (let i = 0; i < 3; i += 1) await assert.rejects(() => h.invoke(ODOO_TOOL));
       await assert.rejects(() => h.invoke(EXECUTE));
     });
     assert.equal(warnings.length, 1);
-    assert.match(warnings[0] ?? '', /system module '@acme\/caller' ran 'odoo_version' .* without naming the agent/);
+    assert.match(warnings[0] ?? '', /system function '@acme\/caller' ran 'odoo_version' .* without naming the agent/);
     assert.doesNotMatch(warnings.join('\n'), /SECRET-INPUT-2417/);
   });
 
   it('gets that log line for a kernel tool as well (a canvas action of an older helper)', async () => {
-    const h = systemModule();
+    const h = systemFunction();
     const warnings = await capturingWarnings(async () => {
       await assertRefused(h, () => h.invoke('list_triggers'), NAME_THE_AGENT);
       await assert.rejects(() => h.invoke('list_triggers'));
     });
     assert.equal(warnings.length, 1);
-    assert.match(warnings[0] ?? '', /system module '@acme\/caller' ran 'list_triggers' .* without naming the agent/);
+    assert.match(warnings[0] ?? '', /system function '@acme\/caller' ran 'list_triggers' .* without naming the agent/);
   });
 
-  it('logs nothing for a plugin that is no system module', async () => {
+  it('logs nothing for a plugin that is no system function', async () => {
     const h = harness();
     const warnings = await capturingWarnings(async () => {
       await assert.rejects(() => h.invoke(ODOO_TOOL));
@@ -596,25 +596,25 @@ describe('a system module gets no exception', () => {
   });
 
   it('gets no memory outside its own declared scope', async () => {
-    const h = systemModule();
+    const h = systemFunction();
     await assertRefused(h, () => h.invoke(MEMORY), /permissions\.memory/);
     await assertRefused(h, () => h.inTurn('dev', () => h.invoke(MEMORY)), /permissions\.memory/);
     await assertRefused(h, () => h.invoke(MEMORY, idOf('dev')), /permissions\.memory/);
   });
 
   it("gets no tool that runs only as the agent's own tool call", async () => {
-    const h = systemModule();
+    const h = systemFunction();
     await assertRefused(h, () => h.invoke(MODEL_ONLY_TOOL), OWN_LOOP_ONLY);
     await assertRefused(h, () => h.inTurn('dev', () => h.invoke(MODEL_ONLY_TOOL)), OWN_LOOP_ONLY);
     await assertRefused(h, () => h.invoke(MODEL_ONLY_TOOL, idOf('dev')), OWN_LOOP_ONLY);
   });
 });
 
-describe('a system module that names the agent it acts for', () => {
-  const systemModule = (): Harness => harness({ kind: 'system-module' });
+describe('a system function that names the agent it acts for', () => {
+  const systemFunction = (): Harness => harness({ kind: 'system-function' });
 
   it('runs what that agent holds and nothing it does not hold', async () => {
-    const h = systemModule();
+    const h = systemFunction();
     assert.equal(await h.invoke(ODOO_TOOL, idOf('dev')), `${ODOO_TOOL}: ok`);
     assert.equal(await h.invoke(EXECUTE, idOf('dev')), 'execute: ok');
     await assertRefused(h, () => h.invoke(ODOO_TOOL, idOf('plain')), NOT_HELD);
@@ -622,14 +622,14 @@ describe('a system module that names the agent it acts for', () => {
   });
 
   it('keeps the instance default on the base modules', async () => {
-    const h = systemModule();
+    const h = systemFunction();
     await assertRefused(h, () => h.invoke(ODOO_TOOL, idOf(DEFAULT_SLUG)), NOT_HELD);
     await assertRefused(h, () => h.invoke(EXECUTE, idOf(DEFAULT_SLUG)), NOT_HELD);
     assert.equal(await h.invoke(DELIVER_DATA, idOf(DEFAULT_SLUG)), 'deliver_data: ok');
   });
 
   it('is refused for an agent the kernel does not serve: unknown, disabled, a slug, not a string', async () => {
-    const h = systemModule();
+    const h = systemFunction();
     const rule = /named agent is not available/;
     await assertRefused(h, () => h.invoke(ODOO_TOOL, 'a0000000-0000-4000-8000-00000000ffff'), rule);
     await assertRefused(h, () => h.invoke(ODOO_TOOL, idOf('paused')), rule);
@@ -644,25 +644,25 @@ describe('a system module that names the agent it acts for', () => {
   });
 
   it('is refused without a registry', async () => {
-    const h = harness({ kind: 'system-module' }, { registry: false });
+    const h = harness({ kind: 'system-function' }, { registry: false });
     await assertRefused(h, () => h.invoke(ODOO_TOOL, idOf('dev')), /named agent is not available/);
   });
 
   it('wins over the turn the call happens to run inside', async () => {
-    const h = systemModule();
+    const h = systemFunction();
     await assertRefused(h, () => h.inTurn('dev', () => h.invoke(ODOO_TOOL, idOf('plain'))), NOT_HELD);
     assert.equal(await h.inTurn('plain', () => h.invoke(ODOO_TOOL, idOf('dev'))), `${ODOO_TOOL}: ok`);
   });
 
   it('still runs its own tool', async () => {
-    const h = systemModule();
+    const h = systemFunction();
     assert.equal(await h.invoke(OWN_TOOL, idOf('plain')), `${OWN_TOOL}: ok`);
   });
 
 });
 
 describe('naming an agent is not open to other plugins', () => {
-  const rule = /only a system module may name an agent/;
+  const rule = /only a system function may name an agent/;
 
   it('is decided by the installed manifest kind, for every tool, memory included', async () => {
     for (const kind of ['integration', 'tool', 'channel', 'model', 'archetype']) {
@@ -675,7 +675,7 @@ describe('naming an agent is not open to other plugins', () => {
   });
 
   it('gives a plugin missing from the catalogue nothing', async () => {
-    const h = harness({ kind: 'system-module' }, { inCatalog: false });
+    const h = harness({ kind: 'system-function' }, { inCatalog: false });
     await assertRefused(h, () => h.invoke(ODOO_TOOL, idOf('dev')), rule);
     await assertRefused(h, () => h.invoke(ODOO_TOOL), /depends_on/);
     await assertRefused(h, () => h.invoke(EXECUTE), NEEDS_AGENT);
@@ -684,14 +684,14 @@ describe('naming an agent is not open to other plugins', () => {
 
 describe('kernel code that states the agent it acts for (the fast lane)', () => {
   it("is checked against that agent's grant", async () => {
-    const h = harness({ kind: 'system-module' });
+    const h = harness({ kind: 'system-function' });
     await assertRefused(h, () => actingAgent.run(h.grantsOf('plain'), () => h.invoke(ODOO_TOOL)), NOT_HELD);
     await assertRefused(h, () => actingAgent.run(h.grantsOf(DEFAULT_SLUG), () => h.invoke(ODOO_TOOL)), NOT_HELD);
     assert.equal(await actingAgent.run(h.grantsOf('dev'), () => h.invoke(ODOO_TOOL)), `${ODOO_TOOL}: ok`);
   });
 
   it('wins over the turn it was entered in', async () => {
-    const h = harness({ kind: 'system-module' });
+    const h = harness({ kind: 'system-function' });
     await assertRefused(
       h,
       () => h.inTurn('dev', () => actingAgent.run(h.grantsOf('plain'), () => h.invoke(ODOO_TOOL))),
@@ -704,7 +704,7 @@ describe('kernel code that states the agent it acts for (the fast lane)', () => 
   });
 
   it('gives way to an agent turn that starts inside it, also after that turn ended', async () => {
-    const h = harness({ kind: 'system-module' });
+    const h = harness({ kind: 'system-function' });
     await assertRefused(
       h,
       () => actingAgent.run(h.grantsOf('dev'), () => h.inTurn('plain', () => h.invoke(ODOO_TOOL))),
@@ -727,7 +727,7 @@ describe('kernel code that states the agent it acts for (the fast lane)', () => 
   });
 
   it('ends when the stated work returns: what it left running acts for nobody', async () => {
-    const h = harness({ kind: 'system-module' });
+    const h = harness({ kind: 'system-function' });
     let fromInsideTheScope: (() => Promise<string>) | undefined;
     await actingAgent.run(h.grantsOf('dev'), async () => {
       fromInsideTheScope = AsyncLocalStorage.bind(() => h.invoke(ODOO_TOOL));
@@ -756,12 +756,12 @@ describe('the services the decision rests on are not a plugin\'s to read or repl
   };
 
   it('refuses the raw tool registry, whatever the manifest declares', () => {
-    const h = harness({ kind: 'system-module' });
+    const h = harness({ kind: 'system-function' });
     assert.throws(() => h.ctx.services.get('nativeToolRegistry'), { name: 'ServiceNotDeclaredError' });
   });
 
   it('refuses reading, replacing and publishing the registry of agents', async () => {
-    const h = harness({ kind: 'system-module' });
+    const h = harness({ kind: 'system-function' });
     assert.throws(() => h.ctx.services.get('orchestratorRegistry'), { name: 'ServiceNotDeclaredError' });
     assert.throws(() => h.ctx.services.replace('orchestratorRegistry', fakeRegistry), {
       name: 'ServiceNotDeclaredError',
@@ -771,13 +771,13 @@ describe('the services the decision rests on are not a plugin\'s to read or repl
   });
 
   it('refuses publishing the registry of agents while the name is free', async () => {
-    const h = harness({ kind: 'system-module' }, { registry: false });
+    const h = harness({ kind: 'system-function' }, { registry: false });
     assert.throws(() => h.ctx.services.provide('orchestratorRegistry', fakeRegistry), /may not publish this service/);
     await assertRefused(h, () => h.invoke(ODOO_TOOL, idOf('plain')), /named agent is not available/);
   });
 
   it('keeps both open to a bundled module', () => {
-    const h = harness({ kind: 'system-module', origin: 'bundled' });
+    const h = harness({ kind: 'system-function', origin: 'bundled' });
     assert.equal(h.ctx.services.get('nativeToolRegistry'), h.nativeToolRegistry);
     assert.ok(h.ctx.services.get('orchestratorRegistry'));
   });
@@ -830,8 +830,8 @@ describe('ADR-0407 — a kernel capability the operator granted the plugin', () 
     assert.deepEqual(h.executeScopes, [undefined]);
   });
 
-  it('serves a system module that names no agent as well', async () => {
-    const h = harness({ ...declaring, kind: 'system-module' }, { operatorGrants: [SANDBOX] });
+  it('serves a system function that names no agent as well', async () => {
+    const h = harness({ ...declaring, kind: 'system-function' }, { operatorGrants: [SANDBOX] });
     assert.equal(await h.invoke(EXECUTE), 'execute: ok');
     assert.deepEqual(h.executeScopes, [`plugin:${CALLER}`]);
   });
@@ -857,8 +857,8 @@ describe('ADR-0407 — a kernel capability the operator granted the plugin', () 
     assert.equal(h.grantReads(), 2);
   });
 
-  it('#2523 — a system module in an agent turn is decided by that agent, without a read', async () => {
-    const h = harness({ ...declaring, kind: 'system-module' }, { operatorGrants: [SANDBOX] });
+  it('#2523 — a system function in an agent turn is decided by that agent, without a read', async () => {
+    const h = harness({ ...declaring, kind: 'system-function' }, { operatorGrants: [SANDBOX] });
     // `plain` holds the plugin but not the sandbox; `stranger` holds the sandbox.
     await assertRefused(h, () => h.inTurn('plain', () => h.invoke(EXECUTE)), NOT_HELD);
     assert.equal(await h.inTurn('stranger', () => h.invoke(EXECUTE)), 'execute: ok');
@@ -873,8 +873,8 @@ describe('ADR-0407 — a kernel capability the operator granted the plugin', () 
   });
 });
 
-describe('ADR 0413 — a system module brings no model-facing tools', () => {
-  const SM_TOOL = 'adr0413_system_module_tool';
+describe('ADR 0413 — a system function brings no model-facing tools', () => {
+  const SM_TOOL = 'adr0413_system_function_tool';
   const register = (h: Harness, name: string): void => {
     const fn = h.ctx.tools.register;
     assert.ok(fn, 'ctx.tools.register must be present');
@@ -882,15 +882,15 @@ describe('ADR 0413 — a system module brings no model-facing tools', () => {
   };
 
   it('keeps the registration and names it once; only a legacy grant row of the module offers the tool', async () => {
-    const h = harness({ kind: 'system-module' });
+    const h = harness({ kind: 'system-function' });
     const warnings = await capturingWarnings(async () => {
       register(h, SM_TOOL);
     });
-    assert.ok(h.nativeToolRegistry.get(SM_TOOL), 'published system modules keep their registration');
+    assert.ok(h.nativeToolRegistry.get(SM_TOOL), 'published system functions keep their registration');
     assert.equal(warnings.filter((l) => l.includes(SM_TOOL) && /ADR 0413/.test(l)).length, 1, warnings.join('\n'));
     // its own tool stays callable for the module (ui-orchestrator ≤ 0.6.x)
     assert.equal(await h.invoke(SM_TOOL), `${SM_TOOL}: ok`);
-    // A new grant of a system module is refused (`not_a_capability_plugin`), so
+    // A new grant of a system function is refused (`not_a_capability_plugin`), so
     // an agent's grant set does not hold it, and the instance default never does.
     assert.equal(h.grantsOf('stranger').isToolGranted(SM_TOOL, CALLER), false);
     assert.equal(h.grantsOf(DEFAULT_SLUG).isToolGranted(SM_TOOL, CALLER), false);

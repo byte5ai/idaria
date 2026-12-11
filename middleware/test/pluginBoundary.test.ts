@@ -42,6 +42,8 @@ import type { UploadedPackage, UploadedPackageStore } from '../src/plugins/uploa
 
 /** ADR 0458 — the kind that is gone. Named only to prove it is refused. */
 const GONE_KIND = 'extension';
+/** ADR 0459 — the former spelling of `system-function`. Named only to prove it is refused. */
+const FORMER_SYSTEM_KIND = 'system-module';
 
 describe('spec 2042 §5.10 — plugin kinds', () => {
   it('knows the delivery kinds and the retired `agent`, nothing else', () => {
@@ -53,7 +55,7 @@ describe('spec 2042 §5.10 — plugin kinds', () => {
       'integration',
       'model',
       'skill',
-      'system-module',
+      'system-function',
       'tool',
     ]);
     assert.ok(!(PLUGIN_KINDS as readonly string[]).includes('provider'));
@@ -62,21 +64,21 @@ describe('spec 2042 §5.10 — plugin kinds', () => {
     for (const { kind } of retiredManifestKinds()) {
       assert.ok(!(PLUGIN_KINDS as readonly string[]).includes(kind), kind);
     }
-    assert.deepEqual(retiredManifestKinds().map((r) => r.kind), [GONE_KIND]);
+    assert.deepEqual(retiredManifestKinds().map((r) => r.kind), [GONE_KIND, FORMER_SYSTEM_KIND]);
   });
 
   it('only capabilities are granted to agents', () => {
     assert.deepEqual([...CAPABILITY_PLUGIN_KINDS].sort(), ['integration', 'skill', 'tool']);
   });
 
-  it('never installs the retired kind `agent`; asks before an archetype or a system module', () => {
+  it('never installs the retired kind `agent`; asks before an archetype or a system function', () => {
     assert.equal(isInstallableKind('agent'), false);
     assert.equal(isLegacyKind('agent'), true);
     for (const kind of PLUGIN_KINDS.filter((k) => k !== 'agent')) {
       assert.equal(isInstallableKind(kind), true);
       assert.equal(isLegacyKind(kind), false);
     }
-    assert.deepEqual(PLUGIN_KINDS.filter(installNeedsConfirmation).sort(), ['archetype', 'system-module']);
+    assert.deepEqual(PLUGIN_KINDS.filter(installNeedsConfirmation).sort(), ['archetype', 'system-function']);
   });
 
   it('an agent template is data only; a skill package is when it ships no code', () => {
@@ -151,7 +153,7 @@ function buildZip(files: Record<string, string>): Promise<Buffer> {
   });
 }
 
-function manifest(kind: PluginKind | typeof GONE_KIND, extra = '', withEntry = true): string {
+function manifest(kind: PluginKind | typeof GONE_KIND | typeof FORMER_SYSTEM_KIND, extra = '', withEntry = true): string {
   return `schema_version: "1"
 
 identity:
@@ -314,12 +316,22 @@ describe('spec 2042 §6 criterion 15 — the boundary at ingest', () => {
   });
 
   it('ADR 0458 (upload): refuses a package of a kind that is gone by name, also as an update', async () => {
-    for (const installed of [undefined, 'system-module'] as const) {
+    for (const installed of [undefined, 'system-function'] as const) {
       const r = await ingest({ 'manifest.yaml': manifest(GONE_KIND), ...code }, installed);
       assert.equal(r.ok, false);
       assert.equal(r.code, 'package.retired_kind', 'the named code, not package.manifest_invalid');
       assert.deepEqual(r.params, { pluginId: '@test/boundary', kind: GONE_KIND });
-      assert.match(r.message ?? '', /kind 'extension' is retired.*declare 'system-module' or 'model' instead/);
+      assert.match(r.message ?? '', /kind 'extension' is retired.*declare 'system-function' or 'model' instead/);
+    }
+  });
+
+  it('ADR 0459 (upload): refuses the former kind of a system function by name, also as an update', async () => {
+    for (const installed of [undefined, 'system-function'] as const) {
+      const r = await ingest({ 'manifest.yaml': manifest(FORMER_SYSTEM_KIND), ...code }, installed);
+      assert.equal(r.ok, false);
+      assert.equal(r.code, 'package.retired_kind', 'the named code, not package.manifest_invalid');
+      assert.deepEqual(r.params, { pluginId: '@test/boundary', kind: FORMER_SYSTEM_KIND });
+      assert.match(r.message ?? '', /kind 'system-module' is retired.*declare 'system-function' instead \(ADR 0459\)/);
     }
   });
 
@@ -375,7 +387,7 @@ describe('ADR 0458 — a package of a kind that is gone', () => {
     const retired = catalog.retiredKindOf(ID);
     assert.equal(retired?.kind, GONE_KIND);
     assert.equal(retired?.version, '1.0.0');
-    assert.deepEqual(retired?.successors, ['system-module', 'model']);
+    assert.deepEqual(retired?.successors, ['system-function', 'model']);
     assert.equal(catalog.retiredKindOf('@test/current'), undefined);
     assert.equal(catalog.retiredKindOf('@test/unknown'), undefined);
     assert.ok(
@@ -400,7 +412,7 @@ describe('ADR 0458 — a package of a kind that is gone', () => {
     const result = activationResultOf(registry.get(ID));
     assert.equal(result?.state, 'errored');
     assert.equal(result?.error_code, 'kind_retired');
-    assert.match(result?.error ?? '', /retired kind 'extension'.*version of kind 'system-module' or 'model'/);
+    assert.match(result?.error ?? '', /retired kind 'extension'.*version of kind 'system-function' or 'model'/);
     assert.deepEqual(registry.get(ID)?.config, { region: 'eu' }, 'its config stays for the updated version');
     assert.equal(registry.get('@test/current')?.status, 'active');
 
@@ -441,7 +453,7 @@ describe('ADR 0458 — a package of a kind that is gone', () => {
         assert.equal(err.code, 'install.retired_kind');
         assert.equal(err.status, 422);
         assert.deepEqual(err.details, { kind: GONE_KIND });
-        assert.match(err.message, /install a version that declares 'system-module' or 'model'/);
+        assert.match(err.message, /install a version that declares 'system-function' or 'model'/);
         return true;
       });
     }

@@ -63,8 +63,8 @@ describe('agent_templates: manifest block', () => {
     }
   });
 
-  it('rejects templates on channel, model and system-module plugins', () => {
-    for (const kind of ['channel', 'model', 'system-module'] as const) {
+  it('rejects templates on channel, model and system-function plugins', () => {
+    for (const kind of ['channel', 'model', 'system-function'] as const) {
       assert.equal(adaptManifestV1(manifest(kind, [HANNA]), () => undefined), null, kind);
     }
   });

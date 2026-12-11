@@ -30,7 +30,7 @@ function packageRoot(dir: string, id: string): string {
       `  id: "${id}"`,
       '  name: "Origin probe"',
       '  version: "1.0.0"',
-      '  kind: "system-module"',
+      '  kind: "system-function"',
       '  domain: "test.origin"',
       '  origin: bundled',
       'source:',

@@ -78,7 +78,7 @@ describe('retired agent plugins (S3c)', () => {
     const result = activationResultOf(registry.get(GONE));
     assert.equal(result?.state, 'errored');
     assert.equal(result?.error_code, 'kind_retired');
-    assert.match(result?.error ?? '', /retired kind 'extension'.*update it to a version of kind 'system-module' or 'model', or uninstall it/);
+    assert.match(result?.error ?? '', /retired kind 'extension'.*update it to a version of kind 'system-function' or 'model', or uninstall it/);
     assert.deepEqual(registry.get(GONE)?.config, { region: 'eu' }, 'its config stays for the replacing version');
     assert.equal(registry.get(TOOL)?.status, 'active');
     assert.equal(logs.length, 1);
@@ -132,6 +132,24 @@ describe('retired agent plugins (S3c)', () => {
     assert.match(activationResultOf(registry.get(OWN))?.error ?? '', /retired kind 'extension'/);
     assert.equal(logs.length, 3, 'each is still reported at boot');
     assert.equal(logs.filter((m) => /earlier block 'provider_conflict' stays/.test(m)).length, 2);
+  });
+
+  it('ADR 0459: records an installed plugin of the former kind `system-module` and names `system-function`', async () => {
+    const FORMER = '@idaria/ui-orchestrator';
+    const registry = await registryWith(FORMER, TOOL);
+    const blocked = await blockRetiredAgentPlugins({
+      registry,
+      catalog: catalog({ [TOOL]: 'integration' }, { [FORMER]: 'system-module' }),
+      log: () => undefined,
+    });
+
+    assert.deepEqual(blocked, [FORMER]);
+    const result = activationResultOf(registry.get(FORMER));
+    assert.equal(result?.state, 'errored');
+    assert.equal(result?.error_code, 'kind_retired');
+    assert.match(result?.error ?? '', /retired kind 'system-module'.*update it to a version of kind 'system-function', or uninstall it/);
+    assert.deepEqual(registry.get(FORMER)?.config, { region: 'eu' }, 'its config stays for the replacing version');
+    assert.equal(registry.get(TOOL)?.status, 'active');
   });
 
   it('never throws when the registry write fails, and goes on with the next plugin', async () => {

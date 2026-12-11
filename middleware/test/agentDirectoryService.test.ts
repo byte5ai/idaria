@@ -127,7 +127,7 @@ describe('agentDirectory@1 — the service', () => {
   it('is given to channel plugins only', () => {
     const kinds: Record<string, string> = {
       '@idaria/ui-channel': 'channel',
-      '@idaria/ui-orchestrator': 'system-module',
+      '@idaria/ui-orchestrator': 'system-function',
       '@acme/tool': 'tool',
     };
     const registry = new ServiceRegistry();

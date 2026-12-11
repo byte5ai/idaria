@@ -66,7 +66,7 @@ export interface ToolInvokeGateDeps {
   readonly installedKind: PluginKind | undefined;
   /** The plugin's `depends_on` chain, without the plugin itself. */
   readonly dependsOn: readonly string[];
-  /** The registry of built agents, for an agent a system module names by id.
+  /** The registry of built agents, for an agent a system function names by id.
    *  Resolved per call: it is published after the first plugins activate. */
   readonly agentRegistry: () => AgentGrantsRegistry | undefined;
   readonly warn: (line: string) => void;
@@ -138,7 +138,7 @@ function targetOf(toolName: string, tool: InvokedTool): ToolInvokeTarget {
 
 export function createToolInvokeGate(deps: ToolInvokeGateDeps): ToolInvokeGate {
   const { pluginId } = deps;
-  const callerIsSystemModule = deps.installedKind === 'system-module';
+  const callerIsSystemFunction = deps.installedKind === 'system-function';
   const callerDependsOn: ReadonlySet<string> = new Set(deps.dependsOn);
 
   // Same answer as `agentEnvelope@1`: an enabled agent the registry serves,
@@ -166,7 +166,7 @@ export function createToolInvokeGate(deps: ToolInvokeGateDeps): ToolInvokeGate {
     return turn !== undefined ? { kind: 'turn', grants: turn.grants } : { kind: 'none' };
   };
 
-  // A system module built before plugin-api 1.118.0 runs tools for an agent
+  // A system function built before plugin-api 1.118.0 runs tools for an agent
   // without naming it and is refused. Said once per activation, with
   // what to do, so the cause is in the log and not only in the plugin's own
   // handling of the rejection. Plugin and tool name only, never the input.
@@ -175,13 +175,13 @@ export function createToolInvokeGate(deps: ToolInvokeGateDeps): ToolInvokeGate {
     if (warnedAgentNotNamed) return;
     warnedAgentNotNamed = true;
     deps.warn(
-      `[plugins] system module '${pluginId}' ran '${toolName}' through ctx.tools.invoke without naming the agent it acts for; the call was refused (ADR-0393). Update the plugin to a version built for @idaria/plugin-api 1.118.0 or later. Further refusals of this plugin are not logged.`,
+      `[plugins] system function '${pluginId}' ran '${toolName}' through ctx.tools.invoke without naming the agent it acts for; the call was refused (ADR-0393). Update the plugin to a version built for @idaria/plugin-api 1.118.0 or later. Further refusals of this plugin are not logged.`,
     );
   };
 
   const gate: ToolInvokeGate = {
     assertMayNameAgent(toolName, namedAgentId) {
-      if (namedAgentId === undefined || callerIsSystemModule) return;
+      if (namedAgentId === undefined || callerIsSystemFunction) return;
       throw new ToolInvokePermissionError(
         toolInvokeRefusalMessage(pluginId, toolName, 'naming_an_agent_not_allowed'),
       );
@@ -208,11 +208,11 @@ export function createToolInvokeGate(deps: ToolInvokeGateDeps): ToolInvokeGate {
       const capability = operatorGrantableCapabilityOf(targetOf(toolName, tool));
       if (capability === undefined) return undefined;
       // #2523 — in the turn of an agent that holds this plugin (or for a
-      // system module) the agent's grant decides; reading the operator grant
+      // system function) the agent's grant decides; reading the operator grant
       // there would cost a database round trip for nothing.
       const onOwnAccount = runsOnOwnAccount({
         agent: agentOf(undefined),
-        callerIsSystemModule,
+        callerIsSystemFunction,
         callerPluginId: pluginId,
       });
       return onOwnAccount ? capability : undefined;
@@ -220,7 +220,7 @@ export function createToolInvokeGate(deps: ToolInvokeGateDeps): ToolInvokeGate {
     assertCovered(toolName, tool, namedAgentId, operatorKernelCapabilities) {
       const decision = decideToolInvoke({
         callerPluginId: pluginId,
-        callerIsSystemModule,
+        callerIsSystemFunction,
         callerDependsOn,
         tool: targetOf(toolName, tool),
         agent: agentOf(namedAgentId),
@@ -229,7 +229,7 @@ export function createToolInvokeGate(deps: ToolInvokeGateDeps): ToolInvokeGate {
           : {}),
       });
       if (decision.allowed) return decision.via;
-      if (decision.reason === 'system_module_names_no_agent') warnAgentNotNamedOnce(toolName);
+      if (decision.reason === 'system_function_names_no_agent') warnAgentNotNamedOnce(toolName);
       throw new ToolInvokePermissionError(
         toolInvokeRefusalMessage(pluginId, toolName, decision.reason),
       );

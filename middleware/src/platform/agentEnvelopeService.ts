@@ -10,7 +10,7 @@ import type { PluginKind } from '../api/admin-v1.js';
 
 /**
  * Spec 2042 §5.2 / INV-7 — `agentEnvelope@1`: the envelope of ONE agent, by
- * `agents.id`, for a system module that works on that agent's behalf (the
+ * `agents.id`, for a system function that works on that agent's behalf (the
  * canvas presentation helper). A pure lookup in the agent registry: no model,
  * no routing decision (the channel already checked that the user may reach
  * the agent). An agent that cannot serve — unknown, not enabled, not built —
@@ -28,9 +28,9 @@ export interface AgentEnvelopeSource<TAgent> {
 }
 
 export class AgentEnvelopeRefusedError extends Error {
-  readonly code = 'agent_envelope.not_system_module';
+  readonly code = 'agent_envelope.not_system_function';
   constructor(pluginId: string) {
-    super(`'agentEnvelope' is only given to system modules; plugin '${pluginId}' is not one`);
+    super(`'agentEnvelope' is only given to system functions; plugin '${pluginId}' is not one`);
     this.name = 'AgentEnvelopeRefusedError';
   }
 }
@@ -57,7 +57,7 @@ export function createAgentEnvelopeResolver<TAgent>(
 export type EnvelopeAgentFacade<TAgent> = (agent: TAgent, caller: ServiceCaller) => TAgent;
 
 /**
- * The service as the registry publishes it: per caller, system modules only.
+ * The service as the registry publishes it: per caller, system functions only.
  * The agent of an envelope is never the kernel's own object: `wrapAgent`
  * builds the caller's facade for it, and the envelope is a new, frozen
  * object.
@@ -70,7 +70,7 @@ export function agentEnvelopeService<TAgent>(
   const resolver = createAgentEnvelopeResolver(source);
   return perCallerService((caller) => {
     const kind = kindOf(caller.pluginId);
-    if (kind !== 'system-module') {
+    if (kind !== 'system-function') {
       throw new AgentEnvelopeRefusedError(caller.pluginId);
     }
     return Object.freeze({

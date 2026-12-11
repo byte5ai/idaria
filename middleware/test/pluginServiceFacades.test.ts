@@ -436,7 +436,7 @@ describe('#2550 · agentEnvelope@1 hands out a facade (ADR-0408, ADR-0409 rules 
     registry.provide(
       AGENT_ENVELOPE_SERVICE_NAME,
       agentEnvelopeService<ChatAgent>(
-        (id) => (id === HELPER ? ('system-module' as never) : undefined),
+        (id) => (id === HELPER ? ('system-function' as never) : undefined),
         () => source,
         (a, c) => guardChatAgent(a, c.agentId, rules, () => undefined),
       ),
@@ -505,13 +505,13 @@ describe('#2550 · agentEnvelope@1 hands out a facade (ADR-0408, ADR-0409 rules 
     assert.equal(ran?.canvasSentinelSink, sink);
   });
 
-  it('is still refused to a plugin that is not a system module', () => {
+  it('is still refused to a plugin that is not a system function', () => {
     const registry = new ServiceRegistry();
     registry.provide(
       AGENT_ENVELOPE_SERVICE_NAME,
       agentEnvelopeService<ChatAgent>(() => 'tool' as never, () => undefined, (a) => a),
     );
-    assert.throws(() => registry.get(AGENT_ENVELOPE_SERVICE_NAME, caller), /system modules/);
+    assert.throws(() => registry.get(AGENT_ENVELOPE_SERVICE_NAME, caller), /system functions/);
   });
 });
 

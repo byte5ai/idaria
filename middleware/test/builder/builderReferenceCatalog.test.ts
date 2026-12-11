@@ -12,7 +12,7 @@ type AnyPlugin = any;
 
 function makeEntry(opts: {
   id: string;
-  kind: 'agent' | 'integration' | 'channel' | 'system-module';
+  kind: 'agent' | 'integration' | 'channel' | 'system-function';
   version: string;
   source_path: string;
 }): PluginCatalogEntry {
@@ -95,7 +95,7 @@ describe('resolveBuilderReferenceCatalog', () => {
         }),
         makeEntry({
           id: 'de.byte5.tool.baz',
-          kind: 'system-module',
+          kind: 'system-function',
           version: '0.1.0',
           source_path: '/abs/packages/tool-baz/manifest.yaml',
         }),

@@ -19,7 +19,7 @@ import express from 'express';
 import yazl from 'yazl';
 import { NativeToolRegistry } from '@idaria/orchestrator';
 
-import type { Plugin } from '../src/api/admin-v1.js';
+import type { Plugin, PluginKind } from '../src/api/admin-v1.js';
 import { legacyServiceGrantsFor } from '../src/platform/pluginServiceGrants.js';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
 import { UiRouteCatalog } from '../src/platform/uiRouteCatalog.js';
@@ -33,8 +33,15 @@ import type { UploadedPackage, UploadedPackageStore } from '../src/plugins/uploa
 import { createStoreRouter } from '../src/routes/store.js';
 import { newTestRouteRegistry } from './_helpers/routeRegistry.js';
 
-/** The kind that is gone. Named only to prove it is refused. */
-const GONE_KIND = 'extension';
+/**
+ * The kinds that are gone, each with a kind its current version declares.
+ * Named only to prove they are refused: `extension` (ADR 0458) and
+ * `system-module`, which became `system-function` (ADR 0459).
+ */
+const GONE_KINDS: ReadonlyArray<readonly [gone: string, current: PluginKind]> = [
+  ['extension', 'model'],
+  ['system-module', 'system-function'],
+];
 const IMPORTED = '__retiredKindPackageImported';
 
 function manifest(input: { id: string; kind: string; version: string; capabilities?: readonly string[] }): string {
@@ -165,7 +172,8 @@ async function installed(registry: InMemoryInstalledRegistry, id: string, versio
   });
 }
 
-describe('ADR 0458 — an installed package of a kind that is gone', () => {
+// prettier-ignore
+for (const [GONE_KIND, CURRENT_KIND] of GONE_KINDS) describe(`ADR 0458, ADR 0459 — an installed package of the retired kind '${GONE_KIND}'`, () => {
   let root: string;
   let warn: typeof console.warn;
   let log: typeof console.log;
@@ -226,7 +234,7 @@ describe('ADR 0458 — an installed package of a kind that is gone', () => {
       const ID = '@idaria/orchestrator';
       const builtIn = await writePackage(
         path.join(root, 'built-in'),
-        { id: ID, kind: 'system-module', version: '2.0.0' },
+        { id: ID, kind: 'system-function', version: '2.0.0' },
         'built-in',
       );
       const uploaded = await writePackage(
@@ -348,13 +356,13 @@ describe('ADR 0458 — an installed package of a kind that is gone', () => {
         assert.equal(shown?.name, `Fixture ${INSTALLED}`);
         assert.equal(shown?.readiness?.state, 'errored');
         assert.equal(shown?.readiness?.error_code, 'kind_retired');
-        assert.match(shown?.readiness?.error_detail ?? '', /update it to a version of kind 'system-module' or 'model'/);
+        assert.match(shown?.readiness?.error_detail ?? '', new RegExp(`update it to a version of kind .*'${CURRENT_KIND}'`));
         assert.notEqual(shown?.kind as string, GONE_KIND, 'the response never carries the kind as `kind`');
 
         const left = byId.get(LEFT);
         assert.equal(left?.install_state, 'incompatible');
         assert.equal(left?.removable_package, true);
-        assert.match((left?.incompatibility_reasons ?? []).join(' '), /kind 'extension' is retired/);
+        assert.match((left?.incompatibility_reasons ?? []).join(' '), new RegExp(`kind '${GONE_KIND}' is retired`));
 
         assert.equal(byId.get(TOOL)?.retired_kind, undefined);
 
@@ -436,7 +444,7 @@ describe('ADR 0458 — an installed package of a kind that is gone', () => {
         },
       } as unknown as ConstructorParameters<typeof PackageUploadService>[0]);
       const zip = await buildZip({
-        'manifest.yaml': manifest({ id: ID, kind: 'model', version: '1.0.0', capabilities: input.newCapabilities }),
+        'manifest.yaml': manifest({ id: ID, kind: CURRENT_KIND, version: '1.0.0', capabilities: input.newCapabilities }),
         'plugin.ts': entryFile('new'),
       });
       const run = (confirmArchetype?: boolean) =>
@@ -454,7 +462,7 @@ describe('ADR 0458 — an installed package of a kind that is gone', () => {
       const result = await h.run();
       assert.equal(result.ok, true, JSON.stringify(result));
       assert.deepEqual(h.started, [ID]);
-      assert.equal(h.catalog.get(ID)?.plugin.kind, 'model');
+      assert.equal(h.catalog.get(ID)?.plugin.kind, CURRENT_KIND);
       assert.equal(h.catalog.retiredKindOf(ID), undefined);
       const entry = h.registry.get(ID);
       assert.equal(entry?.status, 'active');

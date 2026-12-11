@@ -364,7 +364,7 @@ export const KERNEL_ONLY_SERVICE_NAMES: ReadonlySet<string> = new Set([
  *    included. A plugin runs tools through `ctx.tools.invoke`, which asks
  *    whose grant covers the call; the raw registry asks nothing.
  *  - `orchestratorRegistry`: every built agent with its grant check. The
- *    kernel reads it to answer for an agent a system module names; a plugin
+ *    kernel reads it to answer for an agent a system function names; a plugin
  *    that could publish or wrap it would answer in the kernel's place.
  *
  *  - `consultation` (#2525 / ADR-0409): the consultation broker takes the
@@ -533,7 +533,7 @@ export const RAW_MODEL_SERVICE_NAMES: ReadonlySet<string> = new Set(['anthropicC
  * S3b):
  *
  *   - `allow`   — not a raw model service; a model plugin (it is one); or one
- *     of the kernel's own system modules (agent runtime, verifier, fast lane
+ *     of the kernel's own system functions (agent runtime, verifier, fast lane
  *     …), the gateway's trusted callers;
  *   - `refuse`  — every other plugin: it reaches models through `ctx.llm`, in
  *     its caller's context.
@@ -550,7 +550,7 @@ export function rawModelServiceAccess(input: {
 }): 'allow' | 'refuse' {
   if (!RAW_MODEL_SERVICE_NAMES.has(input.name)) return 'allow';
   if (input.kind === 'model') return 'allow';
-  if (input.bundled && input.kind === 'system-module') return 'allow';
+  if (input.bundled && input.kind === 'system-function') return 'allow';
   return 'refuse';
 }
 

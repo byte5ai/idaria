@@ -11,7 +11,7 @@
  * An agent that cannot serve (unknown, disabled, not built) has no envelope:
  * the helper refuses the turn and never falls back to another agent.
  *
- * Given only to plugins of kind `system-module`.
+ * Given only to plugins of kind `system-function`.
  */
 
 /** Service name of the resolver (`agentEnvelope@1`). */

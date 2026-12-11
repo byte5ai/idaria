@@ -129,7 +129,7 @@ import {
 } from './memoryAccessor.js';
 import { SCRATCH_DIR } from './paths.js';
 import { assertMayRegisterToolName } from './reservedKernelToolNames.js';
-import { warnSystemModuleTool } from './systemModuleTools.js';
+import { warnSystemFunctionTool } from './systemFunctionTools.js';
 import {
   BOUNDED_GRAPH_SERVICE_NAMES,
   boundGraphService,
@@ -976,9 +976,9 @@ export function createPluginContext(
         // ADR-0423 — stamped from the manifest, on both registration calls.
         ...conductorOnlyFlag(spec.name),
       });
-      // ADR 0413 — a system module's model-facing tool can be granted to no
+      // ADR 0413 — a system function's model-facing tool can be granted to no
       // agent; name it once it is registered.
-      warnSystemModuleTool(catalogEntry?.plugin.kind, agentId, spec.name);
+      warnSystemFunctionTool(catalogEntry?.plugin.kind, agentId, spec.name);
       return whileLive(dispose);
     },
     registerHandler(name, handler, options) {

@@ -34,7 +34,7 @@ const OWN_TOOL: ToolInvokeTarget = { ...kernelTool('own_read'), ownerPluginId: C
 function request(over: Partial<ToolInvokeRequest>): ToolInvokeRequest {
   return {
     callerPluginId: CALLER,
-    callerIsSystemModule: false,
+    callerIsSystemFunction: false,
     callerDependsOn: new Set(),
     tool: OTHER_TOOL,
     agent: { kind: 'none' },
@@ -53,7 +53,7 @@ function grants(answer: boolean, seen: unknown[][] = [], holdsCaller = true): Ag
 }
 
 /** Everything a manifest can say in the caller's favour. */
-const EVERY_DECLARATION = { callerDependsOn: new Set([OTHER]), callerIsSystemModule: true };
+const EVERY_DECLARATION = { callerDependsOn: new Set([OTHER]), callerIsSystemFunction: true };
 
 describe("a call that runs in an agent's turn", () => {
   it('asks that agent with the tool, its owner and its scope', () => {
@@ -102,10 +102,10 @@ describe("a turn lends its agent's reach only to code of that agent's envelope",
     );
   });
 
-  it('a system module is part of every turn it runs in', () => {
+  it('a system function is part of every turn it runs in', () => {
     assert.deepEqual(
       decideToolInvoke(
-        request({ tool: OTHER_TOOL, agent: turnOfAnAgentThatDoesNotHoldTheCaller, callerIsSystemModule: true }),
+        request({ tool: OTHER_TOOL, agent: turnOfAnAgentThatDoesNotHoldTheCaller, callerIsSystemFunction: true }),
       ),
       { allowed: true, via: 'agent_grant' },
     );
@@ -120,10 +120,10 @@ describe('a call kernel code states the agent for (the fast lane)', () => {
     assert.deepEqual(acting(false), { allowed: false, reason: 'agent_not_granted' });
     assert.deepEqual(
       decideToolInvoke(
-        request({ callerIsSystemModule: true, agent: { kind: 'acting', grants: grants(true, [], false) } }),
+        request({ callerIsSystemFunction: true, agent: { kind: 'acting', grants: grants(true, [], false) } }),
       ),
       { allowed: true, via: 'agent_grant' },
-      'a system module (the fast-path module) is part of every agent it acts for',
+      'a system function (the fast-path module) is part of every agent it acts for',
     );
   });
 
@@ -141,11 +141,11 @@ describe('a call kernel code states the agent for (the fast lane)', () => {
 });
 
 describe('a call for an agent the plugin names', () => {
-  it("is a system module's right: that agent's grant decides", () => {
+  it("is a system function's right: that agent's grant decides", () => {
     const seen: unknown[][] = [];
     const named = (answer: boolean) =>
       decideToolInvoke(
-        request({ callerIsSystemModule: true, agent: { kind: 'named', grants: grants(answer, seen) } }),
+        request({ callerIsSystemFunction: true, agent: { kind: 'named', grants: grants(answer, seen) } }),
       );
     assert.deepEqual(named(true), { allowed: true, via: 'agent_grant' });
     assert.deepEqual(named(false), { allowed: false, reason: 'agent_not_granted' });
@@ -185,10 +185,10 @@ describe('a call that runs for no agent', () => {
         { allowed: false, reason: 'kernel_tool_needs_an_agent' },
         tool.name,
       );
-      // A system module is told what it has to do instead: name the agent.
+      // A system function is told what it has to do instead: name the agent.
       assert.deepEqual(
         decideToolInvoke(request({ tool, ...EVERY_DECLARATION })),
-        { allowed: false, reason: 'system_module_names_no_agent' },
+        { allowed: false, reason: 'system_function_names_no_agent' },
         tool.name,
       );
     }
@@ -202,10 +202,10 @@ describe('a call that runs for no agent', () => {
     });
   });
 
-  it('makes no exception for a system module, and tells it what to do', () => {
-    assert.deepEqual(decideToolInvoke(request({ callerIsSystemModule: true })), {
+  it('makes no exception for a system function, and tells it what to do', () => {
+    assert.deepEqual(decideToolInvoke(request({ callerIsSystemFunction: true })), {
       allowed: false,
-      reason: 'system_module_names_no_agent',
+      reason: 'system_function_names_no_agent',
     });
     assert.deepEqual(decideToolInvoke(request(EVERY_DECLARATION)), {
       allowed: true,
@@ -240,7 +240,7 @@ describe("a plugin's own tool", () => {
     );
     assert.deepEqual(
       decideToolInvoke(
-        request({ tool: OWN_TOOL, callerIsSystemModule: true, agent: { kind: 'named', grants: undefined } }),
+        request({ tool: OWN_TOOL, callerIsSystemFunction: true, agent: { kind: 'named', grants: undefined } }),
       ),
       { allowed: true, via: 'own_tool' },
     );
@@ -259,8 +259,8 @@ describe('the refusal text', () => {
     assert.match(textOf('other_read', 'plugin_not_a_dependency'), /depends_on/);
     assert.match(textOf('execute', 'agent_not_granted'), /does not hold it/);
     assert.match(textOf('ask_user_choice', 'bound_to_the_agents_own_loop'), /only as the agent's own tool call/);
-    assert.match(textOf('other_read', 'system_module_names_no_agent'), /name the agent .*options\.agentId/);
-    assert.match(textOf('other_read', 'naming_an_agent_not_allowed'), /only a system module may name an agent/);
+    assert.match(textOf('other_read', 'system_function_names_no_agent'), /name the agent .*options\.agentId/);
+    assert.match(textOf('other_read', 'naming_an_agent_not_allowed'), /only a system function may name an agent/);
     assert.match(textOf('other_read', 'named_agent_unavailable'), /named agent is not available/);
   });
 });
@@ -271,7 +271,7 @@ describe('ADR-0407 — an operator grant of a kernel capability', () => {
   it('covers a kernel tool of that capability when no agent is behind the call', () => {
     assert.deepEqual(decideToolInvoke(request({ tool: EXECUTE, ...granted })), { allowed: true, via: 'operator_grant' });
     assert.deepEqual(
-      decideToolInvoke(request({ tool: EXECUTE, callerIsSystemModule: true, ...granted })),
+      decideToolInvoke(request({ tool: EXECUTE, callerIsSystemFunction: true, ...granted })),
       { allowed: true, via: 'operator_grant' },
     );
   });
@@ -290,7 +290,7 @@ describe('ADR-0407 — an operator grant of a kernel capability', () => {
       { allowed: false, reason: 'agent_not_granted' },
     );
     assert.deepEqual(
-      decideToolInvoke(request({ tool: EXECUTE, agent: { kind: 'named', grants: grants(false) }, callerIsSystemModule: true, ...granted })),
+      decideToolInvoke(request({ tool: EXECUTE, agent: { kind: 'named', grants: grants(false) }, callerIsSystemFunction: true, ...granted })),
       { allowed: false, reason: 'agent_not_granted' },
     );
   });

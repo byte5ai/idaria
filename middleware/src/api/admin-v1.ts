@@ -453,7 +453,7 @@ export type PluginKind =
   /** Infrastructure of idaria itself (agent runtime, verifier, fast lane,
    *  memory system, Conductor …). Never attached to an agent; installing it
    *  needs a confirmation. */
-  | 'system-module'
+  | 'system-function'
   /** Presets of identity, personality and suggested capabilities that the
    *  operator turns into agents. Inactive metadata; never runs itself. */
   | 'agent-template'
@@ -467,7 +467,7 @@ export type PluginKind =
 /** Every manifest `kind` this kernel accepts. Anything else is rejected at
  *  ingest: a kind the kernel does not know is not silently run as another.
  *  `provider` and `ui` were never kernel kinds and stay rejected. A kind that
- *  was one and is gone (ADR 0458) is rejected too, but named in the refusal
+ *  was one and is gone (ADR 0458, ADR 0459) is rejected too, but named in the
  *  (`plugins/retiredPluginKinds.ts`). */
 export const PLUGIN_KINDS = [
   'integration',
@@ -476,7 +476,7 @@ export const PLUGIN_KINDS = [
   'channel',
   'model',
   'archetype',
-  'system-module',
+  'system-function',
   'agent-template',
   'agent',
 ] as const;
@@ -511,7 +511,7 @@ export function isLegacyKind(kind: PluginKind): boolean {
  *  new kind of agent, or infrastructure of idaria itself. (The retired kinds
  *  are not installed at all.) */
 export function installNeedsConfirmation(kind: PluginKind): boolean {
-  return kind === 'archetype' || kind === 'system-module';
+  return kind === 'archetype' || kind === 'system-function';
 }
 
 /**

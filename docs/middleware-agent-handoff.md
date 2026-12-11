@@ -1043,7 +1043,7 @@ Jetzt entscheidet `decideToolInvoke` (`src/platform/toolInvokeGrant.ts`, Fakten 
   Agenten, also dieselbe Frage wie im Tool-Loop. Der Instanz-Standard bleibt bei den
   Basis-Modulen, ein Facilitator bei seiner strengeren Regel. Das Manifest des aufrufenden
   Plugins erweitert hier nichts. Für welchen Agenten, in dieser Reihenfolge:
-  1. Ein **System-Modul nennt ihn**: `invoke(name, input, { agentId })` (`ToolInvokeOptions`,
+  1. Eine **Systemfunktion nennt ihn**: `invoke(name, input, { agentId })` (`ToolInvokeOptions`,
      plugin-api 1.118.0) mit der `agents.id` aus `AgentEnvelope.agentId`. Nur für einen
      aktivierten Agenten der Registry; unbekannt oder deaktiviert ist eine Ablehnung. Jedes
      andere Plugin, das `agentId` übergibt, wird abgelehnt (Kind aus dem installierten
@@ -1061,7 +1061,7 @@ Jetzt entscheidet `decideToolInvoke` (`src/platform/toolInvokeGrant.ts`, Fakten 
      öffnet sich darin als eigener.
 
   Bei 2 und 3 leiht der Agent seine Reichweite nur Code seiner Hülle: einem Plugin, das er
-  hält (`Orchestrator.holdsPlugin`), oder einem System-Modul. Ein Plugin, das dort nur Code
+  hält (`Orchestrator.holdsPlugin`), oder einer Systemfunktion. Ein Plugin, das dort nur Code
   hat (Turn-Hook eines nicht gewährten Plugins, ein Service, den die Fast Lane fragt), handelt
   auf eigene Rechnung.
 - **Ohne Agent** (Job, Route, Aktivierung, oder ein Turn-Scope, den kein Orchestrator geöffnet
@@ -1156,7 +1156,7 @@ Namen sind nach ihrer Form reserviert (#2554, `RESERVED_KERNEL_TOOL_NAME_PREFIXE
 ändert. Tests: `test/pluginContextReservedToolNames.test.ts`,
 `test/toolPluginRuntimeToolRollback.test.ts`.
 
-Ein System-Modul, das keinen Agenten nennt (`ui-orchestrator` vor der Version für plugin-api
+Eine Systemfunktion, die keinen Agenten nennt (`ui-orchestrator` vor der Version für plugin-api
 1.118.0), wird abgelehnt, bei Plugin- wie bei Kernel-Tools; die erste Ablehnung nach einer
 Aktivierung steht einmal im Log
 (`without naming the agent it acts for`). Tests: `test/toolInvokeGrant.test.ts`,
@@ -1857,20 +1857,20 @@ Canvas-Orchestrator (PR-9, erster Consumer).
 > `uiOrchestrator*.test.ts` und die Canvas-Hälften der Fast-Path-/Privacy-Tests)
 > liegen dort unter `packages/ui-orchestrator/test/`.
 
-> **Stand 2026-12-08 (ADR 0413, idaria#2510): Canvas-Publish ist ein Grant.** Ein
-> System-Modul bringt keine modellseitigen Tools, weil nur Capability-Plugins gegrantet
+> **Stand 2026-12-08 (ADR 0413, idaria#2510): Canvas-Publish ist ein Grant.** Eine
+> Systemfunktion bringt keine modellseitigen Tools, weil nur Capability-Plugins gegrantet
 > werden können. `canvas_publish_rows`/`_choice`/`_lumen` (Namen unverändert) registriert ab
 > `ui-orchestrator` 0.7.0 das Capability-Plugin `@idaria/canvas-publish` (kind `tool`, gleiches
 > Repo); es leitet an den Service `canvasPublish@1` des Helpers weiter, der Handler, Privacy-
 > Auflösung und Provenance hält. Der Agent eines Canvas braucht den Grant; bietet
 > `offeredToolNames()` des Envelope-Agenten kein Canvas-Output-Tool an (nicht gegrantet oder
 > nicht aktiv), beantwortet der Helper eine neue Ansicht als Chat mit Hinweis statt leerem
-> Canvas; deterministische Aktionen anderer Plugins und Refresh laufen weiter. `ctx.tools.register` eines
-> System-Moduls bleibt registriert und wird einmal pro Plugin und Tool geloggt
-> (`src/platform/systemModuleTools.ts`).
+> Canvas; deterministische Aktionen anderer Plugins und Refresh laufen weiter. `ctx.tools.register` einer
+> Systemfunktion bleibt registriert und wird einmal pro Plugin und Tool geloggt
+> (`src/platform/systemFunctionTools.ts`).
 
 Neues Plugin-Package `packages/idaria-ui-orchestrator/` (`@idaria/ui-orchestrator`,
-heute `kind: system-module`) — wird vom `builtInPackageStore` automatisch entdeckt (jeder
+heute `kind: system-function`) — wird vom `builtInPackageStore` automatisch entdeckt (jeder
 `packages/*`-Ordner mit gültiger `manifest.yaml`), **kein Boot-Edit nötig**. Es
 publiziert `canvasChatAgent@1` (runtime bare-key `canvasChatAgent`) — den
 Service, an den ein Canvas-Channel via `channel.dispatch_service` (PR-6)
@@ -5178,7 +5178,7 @@ getauscht. Tests: `test/orchestratorExtrasProviderResolution.test.ts`,
 
 ### Provider-Pool-Invalidierung bei Credential-Änderung (#1080)
 
-**Ein Kernel-Pool für die Systemmodule (#2240, ADR-0215).** Orchestrator,
+**Ein Kernel-Pool für die Systemfunktionen (#2240, ADR-0215).** Orchestrator,
 Verifier und orchestrator-extras bauen ihre Provider nur noch aus dem
 Kernel-`llmProviderPool` (`optional_requires: llmProviderPool@1`); Provider-API-Keys
 liegen in einem Vault-Scope, `KERNEL_PROVIDER_CREDENTIAL_SCOPE`
@@ -5994,7 +5994,7 @@ zurücksetzen“, B3d) gibt es nicht mehr.
   angeboten wird, entscheidet allein `isCapabilityPlugin`
   (`plugins/capabilityPlugins.ts`): Kinds `integration`, `tool`, `skill` (und
   ein noch installiertes `agent`-Paket). Channels, Models, Archetypen,
-  System-Module, Templates, `@idaria/orchestrator` und Reference-only-Plugins
+  Systemfunktionen, Templates, `@idaria/orchestrator` und Reference-only-Plugins
   werden nie angeboten.
 - Bleibt: das Anhängen der Facilitation-Engine an Facilitator-Agenten
   (`platform/facilitatorEngineAttach.ts`, `attachFacilitationEngine` in
@@ -6346,10 +6346,10 @@ Details im gleichnamigen Abschnitt am Ende dieses Dokuments. Neue Routen
 - `GET /api/v1/admin/agent-templates`, `GET /api/v1/admin/agent-templates/prefill`.
 - Kernel-Service `maintenanceRun@1` (Embedding-Backfill als Maintenance-Run).
 - Kernel-Services `operatorJobs@1` und `modelPassthrough@1`, nur für
-  `system-module` (`src/platform/modelPassthrough.ts`): ein System-Modul mit
+  `system-function` (`src/platform/modelPassthrough.ts`): eine Systemfunktion mit
   eigener Modell-Schleife (dev-platform) öffnet einen Operator-Job und leitet
   Anthropic-Messages-Anfragen über den Kernel, der die Credentials hält.
-- Kernel-Service `agentEnvelope@1` (S3b, nur für `system-module`,
+- Kernel-Service `agentEnvelope@1` (S3b, nur für `system-function`,
   `src/platform/agentEnvelopeService.ts`): die Hülle genau eines Agenten per
   `agents.id`, ohne Modell; für `@idaria/ui-orchestrator`. Details im
   Abschnitt „S3b: Contract-Schritt“ am Ende.
@@ -8914,8 +8914,8 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
   Log, Laufkontext oder Memory.
 - **Canvas-Publish als Grant (ADR 0413) — Reste:** (1) Plugin-Seite in `byte5ai/idaria-ui-support`:
   `@idaria/canvas-publish` 0.1.0 und `@idaria/ui-orchestrator` 0.7.0 (eigener PR; Merge dort
-  publiziert auf den Hub). (2) Mit dem nächsten plugin-api-Major `ctx.tools.register` eines
-  System-Moduls ablehnen statt nur protokollieren (`platform/systemModuleTools.ts`).
+  publiziert auf den Hub). (2) Mit dem nächsten plugin-api-Major `ctx.tools.register` einer
+  Systemfunktion ablehnen statt nur protokollieren (`platform/systemFunctionTools.ts`).
   (3) Operator-UI: im Install-Flow von `@idaria/canvas-publish` die Agenten anbieten, an die ein
   Canvas gebunden ist. (4) Die Namen `canvas_publish_*` sind nur per Name vertraut (Privacy-Guard-
   Producer-Liste, Canvas-Output-Allow-Set des Helpers); für `@idaria/canvas-publish` reservieren
@@ -9107,7 +9107,7 @@ abgelehnt (Sub-Agent kriegt `Error: hr_red_line_field — field \`wage\``
   seit ADR 0458 nicht mehr, siehe „Plugin-Kind entfernt“ am Ende), Modell-Gateway und Netz-Sandbox
   setzen immer durch (`MODEL_GATEWAY_MODE`/`PLUGIN_EGRESS_MODE` nicht mehr
   gelesen), rohe Modell-Services nur für `model`-Plugins und die eigenen
-  System-Module des Kerns, Tools ohne Wirkungsdeklaration wie `write`
+  Systemfunktionen des Kerns, Tools ohne Wirkungsdeklaration wie `write`
   geprüft. Siehe „S3b: Contract-Schritt“ am Ende. Vor dem Deploy muss
   `GET /api/v1/admin/model-gateway` auf der Live-Instanz leer sein, und der
   Plugin-Release-Train (Kinds, Templates, `side_effects`, kein roher
@@ -13771,20 +13771,20 @@ geändert hat, steht unten in „S3b: Contract-Schritt“.
 ### Plugin-Kinds und Grenze
 
 - `PluginKind` (`src/api/admin-v1.ts`): `integration`, `tool`, `skill`,
-  `channel`, `model`, `archetype`, `system-module`, `agent-template`, dazu
+  `channel`, `model`, `archetype`, `system-function`, `agent-template`, dazu
   das ausgemusterte `agent` (seit S3b weder Upload noch Installation noch
   Update, siehe unten). Ein zweites ausgemustertes Kind, das der Kern wie
-  `system-module` las, ist seit ADR 0458 kein Kind mehr; ein Paket, das es
+  `system-function` las, ist seit ADR 0458 kein Kind mehr; ein Paket, das es
   noch deklariert, wird namentlich abgelehnt (siehe „Plugin-Kind entfernt“ am
   Ende). Laufzeitwahl
   `src/plugins/pluginRuntimeOf.ts`; `agent-template` und ein `skill` ohne
   Code sind reine Daten (`isDataOnlyPlugin`).
 - Ingest-Grenze `src/plugins/pluginBoundary.ts`: Persona/Speaker/
   Personality/System-Prompt, `prompt_partial`-Skills und `AGENT.md` außerhalb
-  einer Vorlage → `422 package.persona_declared`. `system-module` und
+  einer Vorlage → `422 package.persona_declared`. `system-function` und
   `archetype` verlangen beim Installieren eine Bestätigung
-  (`409 install.system_module_confirmation_required`).
-- Built-ins: 9 × `system-module`, 4 × `model`. Die Builder-Referenzen
+  (`409 install.system_function_confirmation_required`).
+- Built-ins: 9 × `system-function`, 4 × `model`. Die Builder-Referenzen
   `agent-seo-analyst` (`tool`) und `agent-reference-maximum` (`integration`)
   sind seit S2 Capabilities.
 
@@ -13898,21 +13898,21 @@ Spec 2042 §5.10, Kriterium 15. Branch `feat/2042-s3b-plugin-contract`.
   Update eines Pakets eines ausgemusterten Kinds → `422 package.retired_kind`
   (`checkPluginBoundary`, ohne Ausnahme für bereits installierte Pakete) bzw.
   `422 install.retired_kind` (`InstallService`). Die migrierte Version
-  (Capability, `system-module`, `model`) wird angenommen. Installierte Pakete
+  (Capability, `system-function`, `model`) wird angenommen. Installierte Pakete
   laufen als Altbestand weiter (`isLegacyKind`, web-ui: Chip
   „Legacy“/„Altbestand“ und `LegacyKindNotice` auf der Plugin-Seite). Der
   Store listet Registry- und lokale Pakete eines ausgemusterten Kinds als
   `incompatible` (`src/routes/store.ts`). Seit S3c startet ein
   installiertes `agent`-Paket nicht mehr (`kind_retired`).
-- **System-Modul per Update:** `archetypeUpdateReasons`
+- **Systemfunktion per Update:** `archetypeUpdateReasons`
   (`src/plugins/archetypeUpdateConfirmation.ts`) meldet
-  `becomes_system_module`, bestätigt mit demselben `confirm_archetype`. Der
+  `becomes_system_function`, bestätigt mit demselben `confirm_archetype`. Der
   Voraussetzungs-Wizard (`RequiresWizard`) hält bei
-  `install.system_module_confirmation_required` an und fragt, statt den
+  `install.system_function_confirmation_required` an und fragt, statt den
   Schritt scheitern zu lassen.
 - **Gateway und Sandbox immer `enforce`:** `MODEL_GATEWAY_MODE` und
   `PLUGIN_EGRESS_MODE` entfernt (§10). `rawModelServiceAccess` kennt nur noch
-  `allow` (`model`-Plugin, mitgeliefertes System-Modul) und `refuse`.
+  `allow` (`model`-Plugin, mitgelieferte Systemfunktion) und `refuse`.
 - **Aufrufstellen:** Feldklassifizierung als Operator-Job
   `privacy_field_classification`, Boot-Graph-Backfill als Maintenance-Run
   `graph_backfill`, KG-Embedding-Sweep nur mit `maintenanceRun@1`,
@@ -13929,8 +13929,8 @@ Spec 2042 §5.10, Kriterium 15. Branch `feat/2042-s3b-plugin-contract`.
   `AgentEnvelopeResolver`): `resolve(agentId)` liefert für `agents.id` den
   Chat-Agenten genau dieses Agenten aus der Live-Registry, ohne Modell und
   ohne Routing; unbekannt, nicht aktiviert oder nicht gebaut → `undefined`,
-  nie ein anderer Agent. Nur für System-Module
-  (`agent_envelope.not_system_module` sonst). Verbraucher: der
+  nie ein anderer Agent. Nur für Systemfunktionen
+  (`agent_envelope.not_system_function` sonst). Verbraucher: der
   Canvas-Präsentationshelfer `@idaria/ui-orchestrator`.
 - **`piiFields` an der Tool-Registrierung:** `ToolRegistrationOptions.piiFields`
   (`ctx.tools.register`/`registerHandler`) wird an der nativen
@@ -14239,7 +14239,7 @@ Spec 2042 §5.10, ADR-0014/0017. Folgt auf S3b (#2152).
   Secrets bleiben für die Version, die es ersetzt. Es ist kein
   Capability-Plugin mehr (`isCapabilityPlugin`), also nicht zuweisbar. Web-UI:
   Text für `kind_retired`, `LegacyKindNotice` sagt nicht mehr „läuft weiter“.
-  (Das zweite ausgemusterte Kind lief damals als Systemmodul weiter; seit
+  (Das zweite ausgemusterte Kind lief damals als Systemfunktion weiter; seit
   ADR 0458 startet auch ein solches Paket nicht mehr.)
 - **Canvas-Output/Deterministic-Action:** Autodiscovery jetzt in
   `toolPluginRuntime.ts`. Conductor-Aktionsschritte rufen ein vom Plugin
@@ -14611,10 +14611,10 @@ und ohne Doppel-Lesen.
 
 - **Kein Kind mehr:** `extension` steht weder in `PluginKind` noch in `PLUGIN_KINDS`
   (`src/api/admin-v1.ts`). `effectiveKind` ist gelöscht; jede Prüfung vergleicht das Kind
-  direkt (`=== 'system-module'`, `=== 'model'` …). Der Manifest-Loader lehnt ein solches
+  direkt (`=== 'system-function'`, `=== 'model'` …). Der Manifest-Loader lehnt ein solches
   Manifest ab wie jedes unbekannte Kind, es entsteht kein Katalog-Eintrag.
 - **Eine Tabelle:** `src/plugins/retiredPluginKinds.ts` führt die Kinds, die es einmal gab,
-  mit ihren Nachfolgern (`extension` → `system-module` oder `model`). Sie dient nur der
+  mit ihren Nachfolgern (`extension` → `system-function` oder `model`). Sie dient nur der
   Meldung. Das nächste entfernte Kind ist dort eine Zeile.
 - **Laden:** `PluginCatalog.load` merkt sich für ein abgelehntes Paket, welches entfernte Kind
   es deklariert (`loadRetiredKindManifest`, `PluginCatalog.retiredKindOf`).
@@ -14646,7 +14646,7 @@ und ohne Doppel-Lesen.
   den Store-Eintrag mit `retired_kind: "extension"`: installiert → `installed` mit Readiness
   `errored`/`kind_retired` (und `update-available`, wenn ein Hub eine neuere Version hat),
   nicht installiert → `incompatible` und entfernbar. `kind` dieses Eintrags ist
-  `system-module` und ordnet ihn nur ein. Das „Legacy“-Chip dafür braucht `retired_kind` in
+  `system-function` und ordnet ihn nur ein. Das „Legacy“-Chip dafür braucht `retired_kind` in
   `byte5ai/idaria-admin` (offen).
 - **Reparatur ohne Neustart:** Upload oder Hub-Installation der aktuellen Version ist ein
   normales Update. `PackageUploadService` nimmt als installierte Deklaration
@@ -14678,3 +14678,44 @@ und ohne Doppel-Lesen.
 - **Folgt außerhalb dieses Repos:** `byte5ai/idaria-admin` (Store-Filter, `LegacyKindNotice`,
   Kind-Union), `idaria-hub` (Kind-Liste des Registry-Vertrags). Upgrade-Hinweis:
   `docs/upgrading.md`.
+
+## Plugin-Kind umbenannt: `system-module` → `system-function` (ADR 0459, 2026-12-11)
+
+Harter Schnitt nach dem Glossar vom 2026-12-08 (Produktwort „Systemfunktion“, ADR 0454): der
+alte Name steht in keinem Bezeichner, Manifest, Code, Log oder Test mehr, ohne Alias und ohne
+Doppel-Lesen. Keine Migration, weil das Kind nicht in der Datenbank steht (es kommt aus
+`identity.kind` der `manifest.yaml` und aus dem Hub-Index).
+
+- **Kind:** `PluginKind` und `PLUGIN_KINDS` (`src/api/admin-v1.ts`) führen `system-function`;
+  die neun Built-in-Manifeste (`harness-{knowledge-graph-inmemory,knowledge-graph-neon,memory,
+  memory-postgres,orchestrator,orchestrator-extras,plugin-fast-path,plugin-plan-runner,verifier}`)
+  deklarieren es.
+- **Bezeichner:** `src/platform/systemFunctionTools.ts` (`systemFunctionToolNotice`,
+  `createSystemFunctionToolWarner`, `warnSystemFunctionTool`), `systemFunctionOnlyService`
+  (`platform/modelPassthrough.ts`), `ToolInvokeRequest.callerIsSystemFunction` und der
+  Ablehnungsgrund `system_function_names_no_agent` (`platform/toolInvokeGrant.ts`).
+- **Codes (Wert geändert):** `install.system_function_confirmation_required` (409),
+  `becomes_system_function` (`details.reasons[]` der Update-Bestätigung),
+  `agent_envelope.not_system_function`, `model_passthrough.not_system_function`. Kein
+  Routenpfad und kein Request-Feld trägt den Namen; `confirm_archetype` bleibt.
+- **Altes Kind = entferntes Kind:** `system-module` ist eine Zeile in
+  `src/plugins/retiredPluginKinds.ts` (Nachfolger `system-function`) und läuft durch dieselbe
+  Mechanik wie `extension` oben: installiert → `errored`/`kind_retired` mit Meldung, Upload
+  `422 package.retired_kind`, Installation `422 install.retired_kind`, Id gesperrt, Store
+  zeigt `retired_kind: "system-module"`, Reparatur ohne Neustart durch die aktuelle Version.
+  Die Upload-Meldung nennt das ADR der jeweiligen Zeile (`RetiredManifestKind.adr`).
+- **Update-Lücke (akzeptiert):** der alte Kern kennt nur `system-module`, der neue nur
+  `system-function`. `@idaria/dev-platform` und `@idaria/ui-orchestrator` stehen nach dem
+  Kernel-Update auf `kind_retired`, bis ihre aktuelle Version installiert ist; ein Rollback des
+  Kerns hat dieselbe Lücke in der Gegenrichtung. Siehe `docs/upgrading.md`.
+- **plugin-api:** nur Doc-Kommentare, kein Symbol, API-Snapshot unverändert.
+- **Wächter:** `test/systemFunctionVocabularyGuard.test.ts` schlägt fehl, wenn der alte Name
+  außerhalb der Tabelle und ihrer Tests in `middleware/src`, `middleware/packages` oder
+  `middleware/test` auftaucht.
+- **Tests:** `test/systemFunctionTools.test.ts`, `test/retiredKindPackage.test.ts` (jeder Fall
+  für beide Zeilen der Tabelle), `test/pluginBoundary.test.ts`,
+  `test/retiredAgentPlugins.test.ts`, `test/archetypePlugins.test.ts`.
+- **Offen (andere Repos):** `byte5ai/idaria-admin` (Kind-Wert, Store-Filter, die zwei Codes,
+  Message-Keys; muss im selben Release per Pin-Bump kommen), `idaria-hub`
+  (`lib/registry-v1.ts`), `idaria-dev-platform`, `idaria-ui-support`, `idaria-plugin-starter`,
+  `idaria-website`.

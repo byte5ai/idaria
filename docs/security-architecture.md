@@ -861,7 +861,7 @@ not read).
   (`422 package.persona_declared`), and every package of the retired kind
   `agent`, also as the update of a package installed under that kind
   (`422 package.retired_kind`, `422 install.retired_kind`). The kind
-  `extension` is gone (ADR 0458): no check reads it as a system module any
+  `extension` is gone (ADR 0458): no check reads it as a system function any
   more. A package that still declares it has no catalog entry, is refused
   with the same two codes, and an installed one is recorded `errored` with
   `kind_retired` and starts no code (`src/plugins/retiredPluginKinds.ts`).
@@ -872,8 +872,8 @@ not read).
   `kind_retired` at boot and on every reactivation or update
   (`src/plugins/retiredAgentPlugins.ts`), and is no capability plugin, so it
   cannot be granted. An update
-  that makes a plugin a system module needs the explicit confirmation of a
-  fresh install (`becomes_system_module`). Agent templates
+  that makes a plugin a system function needs the explicit confirmation of a
+  fresh install (`becomes_system_function`). Agent templates
   (`agent_templates:`, `src/plugins/agentTemplateManifest.ts`) are inactive
   data, read strictly; the admin API only serves them as a prefill and
   creates and grants nothing.
@@ -889,7 +889,7 @@ not read).
   the plugin. The call sites and their contexts: `docs/model-gateway-call-sites.md`.
 - **No raw model service for a plugin.** `anthropicClient`, `llm` and
   `llmProviderPool` are refused to every plugin except `model` plugins and
-  the kernel's own bundled system modules (`rawModelServiceAccess`,
+  the kernel's own bundled system functions (`rawModelServiceAccess`,
   `src/platform/pluginServiceGrants.ts`). Other plugins reach models through
   `ctx.llm`, in their caller's context; an archetype plugin's `ctx.llm` works
   only inside an execution scope.
@@ -907,11 +907,11 @@ not read).
   its approved client the moment the registry stops publishing it. Gap:
   a per-caller factory registration is a function and cannot be marked; no
   model service is registered that way.
-- **One agent's envelope for a system module.** `agentEnvelope@1`
+- **One agent's envelope for a system function.** `agentEnvelope@1`
   (`src/platform/agentEnvelopeService.ts`) resolves an agent by `agents.id`
   to its own chat agent: a lookup in the live agent registry, no model, no
   routing. An unknown, disabled or unbuilt agent has no envelope, and no
-  other agent is returned in its place. Only system modules get it (the
+  other agent is returned in its place. Only system functions get it (the
   canvas presentation helper `@idaria/ui-orchestrator`). The envelope's agent
   is the `chatAgent@1` facade (ADR-0408, #2550), never the kernel agent, and
   its turns follow ADR-0409 rules 4, 5 and 7: the user only from the kernel
@@ -931,7 +931,7 @@ not read).
   (`src/platform/agentDirectoryService.ts`) is given to `channel` plugins only
   and answers the function behind `GET /api/v1/agents/directory`; it lists,
   never authorises.
-- **A system module's own model loop goes through the kernel.** The dev
+- **A system function's own model loop goes through the kernel.** The dev
   platform's coding jobs run the Claude CLI in a container against the
   module's Anthropic-compatible proxy. The proxy holds no provider key: it
   opens an operator job (`operatorJobs@1`) and forwards each request through
@@ -939,7 +939,7 @@ not read).
   four protocol headers, admits the call in the job's context and hands the
   response back with auth-like headers dropped and the key scrubbed from
   the body (also across stream chunks). Both
-  services are given only to `system-module` plugins, and a job object is
+  services are given only to `system-function` plugins, and a job object is
   valid only for the plugin the kernel issued it to.
 - **Network sandbox** (`src/platform/pluginEgressGuard.ts`). `ctx.http` has
   always enforced the allow-list, but the global `fetch` and `node:http(s)`
@@ -1031,7 +1031,7 @@ hostile code): a plugin that imports its own `undici` or opens sockets with
 `node:net`/`node:tls` directly is not seen (integration-odoo did so with
 `ODOO_INSECURE_TLS=true` until 0.7.0, byte5ai/idaria-integration-odoo#10; a
 host with a private CA now gets operator-set TLS trust, ADR-0395); the DNS-rebinding check runs
-only in `ctx.http`'s guarded dispatcher; bundled packages (system modules,
+only in `ctx.http`'s guarded dispatcher; bundled packages (system functions,
 built-in adapters) count as kernel code; a model server on a local or
 private host (a local Ollama) is not a model endpoint, because the host is
 shared with every other local service; a plugin that hands the kernel a
@@ -1360,7 +1360,7 @@ follow-up). The accessor now decides per call (`decideToolInvoke` in
 | the plugin's own tool | always |
 | a kernel tool bound to one agent's own instances (`ask_user_choice`, `suggest_follow_ups`, `get_chat_participants`, `find_free_slots`, `book_meeting`, `query_knowledge_graph`) | never: its registry handler serves the most recently built agent, not the agent the call runs for |
 | runs for an agent | that agent's `Orchestrator.isToolGranted`, the question the tool loop asks. The instance default stays base only, a facilitator keeps its stricter rule. The calling plugin's manifest widens nothing here |
-| runs in an agent's turn or fast lane, but the agent does not hold the calling plugin and the caller is no system module | as with no agent |
+| runs in an agent's turn or fast lane, but the agent does not hold the calling plugin and the caller is no system function | as with no agent |
 | no agent, kernel tool | never, base modules included. The way to open a capability is an operator grant on a manifest declaration (ADR-0407, follows) |
 | no agent, another plugin's tool | only when the caller lists the owning plugin in `depends_on`. No plugin kind is exempt |
 | `memory`, `modelDispatchOnly` tools | as before: own scope only (#909), never (#2319). Checked first |
@@ -1370,7 +1370,7 @@ handler is not called.
 
 **Which agent a call runs for**, the first that applies:
 
-1. *A system module names it:* `ctx.tools.invoke(name, input, { agentId })`
+1. *A system function names it:* `ctx.tools.invoke(name, input, { agentId })`
    (plugin-api 1.118.0), the `agents.id` from `AgentEnvelope.agentId`. Served
    only for an enabled agent of the registry; unknown or disabled is a refusal.
 2. *Kernel code states it:* the fast lane's wrapper
@@ -1384,7 +1384,7 @@ handler is not called.
    (`outsideAgentTurn`) and opens its own.
 
 For 2 and 3 the agent lends its reach only to code of its envelope: a plugin
-it holds (`Orchestrator.holdsPlugin`) or a system module. Any other plugin
+it holds (`Orchestrator.holdsPlugin`) or a system function. Any other plugin
 with code in that stretch acts on its own account.
 
 **The facts are the kernel's.** Whose turn it is lives in a store private to
@@ -1446,25 +1446,25 @@ plugin including bundled modules, because which of them exist changes with the
 agents and MCP servers.
 
 **Who may name an agent.** Only a plugin whose installed manifest says
-`kind: system-module`. The kind is read from the catalogue entry when the
-plugin's context is built, never from the call, and a system module enters an
+`kind: system-function`. The kind is read from the catalogue entry when the
+plugin's context is built, never from the call, and a system function enters an
 instance only on the operator's explicit confirmation
-(`install.system_module_confirmation_required`, `becomes_system_module` on
+(`install.system_function_confirmation_required`, `becomes_system_function` on
 update). It is the predicate that publishes `agentEnvelope@1`: a module that
 may run turns in an agent's envelope gains nothing by running one tool the
 agent holds. Every other plugin that passes `agentId` is refused before any
 tool is looked at. Plugins granted to an agent may not name it: outside a turn
 that would let a plugin choose among the agents that hold it.
 
-**No exception by kind.** A system module that names no agent is refused like
+**No exception by kind.** A system function that names no agent is refused like
 any plugin (owner decision 2026-12-07). The first such refusal after an
 activation is logged once (plugin and tool name, never the input), because a
 canvas helper built before plugin-api 1.118.0 otherwise only shows fast-path
 misses.
 
-**Residual risks (accepted, ADR-0393).** A system module chooses the agent it
+**Residual risks (accepted, ADR-0393).** A system function chooses the agent it
 names; the reach is that agent's grants, and it is the trust `agentEnvelope@1`
-already places in system modules. `depends_on` is the plugin's own
+already places in system functions. `depends_on` is the plugin's own
 declaration, not an operator grant. The plugin boundary is the contract of
 `ctx` and the published services; no accessor binds more. A streamed turn its
 consumer neither finishes nor closes is not ended.
@@ -1819,7 +1819,7 @@ operator grants each capability for that plugin on its consent surface
 - What `kernel:sandbox` grants is code execution with the sandbox profile's network reach,
   wider than the plugin's own network permissions. The install step and the grants panel say
   so; the audit row records who granted it.
-- A call that runs for an agent whose envelope holds the plugin (or that a system module
+- A call that runs for an agent whose envelope holds the plugin (or that a system function
   names) is decided by that agent's grants alone; the plugin's grant does not widen them.
   Code of a plugin inside the turn of an agent that does not hold it acts on its own account,
   so its grant applies there, in its own sandbox. Agent-bound kernel tools and
@@ -2881,7 +2881,7 @@ one agent everything needs a second, explicit yes.
   installed retired `agent` package counts too) with
   `400 not_a_capability_plugin`. Never a capability: the agent runtime itself
   (`@idaria/orchestrator`), reference-only plugins, channels, models,
-  archetypes, system modules and templates. Rows that already exist stay.
+  archetypes, system functions and templates. Rows that already exist stay.
 - **Preview draft agents are never addressable** (#2049). A Plugin Builder
   preview runs as an `agents` row with status `draft` under the reserved slug
   prefix `builder-preview-`: the registry never builds it, create refuses the
@@ -5754,7 +5754,7 @@ At a minimum, your deployment vault holds:
 Nothing from this list should appear in `git grep` output of this repository.
 If it does, that is a bug — file an issue and rotate.
 
-### Provider API keys: one kernel scope for the system modules (#2240, ADR-0215)
+### Provider API keys: one kernel scope for the system functions (#2240, ADR-0215)
 
 LLM provider API keys (`provider:<id>/api_key`, the legacy `anthropic_api_key`)
 live in ONE vault scope, `KERNEL_PROVIDER_CREDENTIAL_SCOPE`

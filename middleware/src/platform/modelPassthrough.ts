@@ -7,7 +7,7 @@ import type { ModelWorkHandle, ModelWorkRuns } from './modelWorkRuns.js';
 
 /**
  * Spec 2042 §5.10 — operator jobs and Anthropic Messages passthrough for
- * system modules (`operatorJobs@1`, `modelPassthrough@1`, plugin-api
+ * system functions (`operatorJobs@1`, `modelPassthrough@1`, plugin-api
  * `modelPassthrough.ts`).
  *
  * The module holds no model credentials and talks to no model API: the
@@ -18,7 +18,7 @@ import type { ModelWorkHandle, ModelWorkRuns } from './modelWorkRuns.js';
  * itself is refused.
  */
 
-/** Ceilings on what a system module may ask for one job. */
+/** Ceilings on what a system function may ask for one job. */
 const MAX_JOB_CALLS = 10_000;
 const MAX_JOB_DEADLINE_MS = 24 * 60 * 60 * 1000;
 const JOB_KIND_PATTERN = /^[a-z][a-z0-9_-]{0,59}$/;
@@ -33,7 +33,7 @@ export class ModelPassthroughError extends Error {
       | 'model_passthrough.unknown_job'
       | 'model_passthrough.no_credentials'
       | 'model_passthrough.invalid_job'
-      | 'model_passthrough.not_system_module',
+      | 'model_passthrough.not_system_function',
     message: string,
   ) {
     super(message);
@@ -130,20 +130,20 @@ export function createModelPassthrough(deps: ModelPassthroughDeps): ModelPassthr
 
 /**
  * The service a caller resolves: built for its plugin id, refused to every
- * plugin that is not a system module (a capability or archetype plugin
+ * plugin that is not a system function (a capability or archetype plugin
  * reaches models through `ctx.llm` in its caller's context).
  */
-export function systemModuleOnlyService<T>(
+export function systemFunctionOnlyService<T>(
   name: string,
   kindOf: (pluginId: string) => PluginKind | undefined,
   make: (pluginId: string) => T,
 ): PerCallerFactory<T> {
   return perCallerService((caller): T => {
     const kind = kindOf(caller.pluginId);
-    if (kind !== 'system-module') {
+    if (kind !== 'system-function') {
       throw new ModelPassthroughError(
-        'model_passthrough.not_system_module',
-        `'${name}' is only given to system modules; plugin '${caller.pluginId}' reaches models through ctx.llm`,
+        'model_passthrough.not_system_function',
+        `'${name}' is only given to system functions; plugin '${caller.pluginId}' reaches models through ctx.llm`,
       );
     }
     return make(caller.pluginId);

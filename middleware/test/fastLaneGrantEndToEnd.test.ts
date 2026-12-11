@@ -70,7 +70,7 @@ function fastPathCatalog(): PluginCatalog {
   const entry = {
     plugin: {
       id: FAST_PATH,
-      kind: 'system-module',
+      kind: 'system-function',
       name: FAST_PATH,
       version: '0.7.0',
       domain: 'idaria.fast-path',

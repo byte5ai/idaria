@@ -46,7 +46,7 @@ import {
 /** The vault scope the kernel provider pool reads provider API keys from. */
 export const KERNEL_PROVIDER_CREDENTIAL_SCOPE = '@idaria/orchestrator';
 
-/** System modules whose own scope held provider API keys before ADR-0215. */
+/** System functions whose own scope held provider API keys before ADR-0215. */
 export const LEGACY_PROVIDER_CREDENTIAL_SCOPES: readonly string[] = [
   '@idaria/verifier',
   '@idaria/orchestrator-extras',
@@ -199,7 +199,7 @@ async function consolidateOAuthScope(
 
 /**
  * Clear every provider API key and OAuth token copy out of the legacy
- * system-module scopes (see the module comment). Safe to run on every boot.
+ * system-function scopes (see the module comment). Safe to run on every boot.
  */
 export async function consolidateProviderCredentials(
   vault: CredentialVault,
@@ -212,16 +212,16 @@ export async function consolidateProviderCredentials(
   }
   if (report.oauthCopiesRemoved.length > 0) {
     log(
-      `[vault] provider OAuth copies removed from system-module scopes (#2313): ${report.oauthCopiesRemoved.join(', ')}` +
+      `[vault] provider OAuth copies removed from system-function scopes (#2313): ${report.oauthCopiesRemoved.join(', ')}` +
         (report.oauthAdopted.length > 0 ? ` — newer copy kept in the kernel scope from: ${report.oauthAdopted.join(', ')}` : ''),
     );
   }
   if (report.deduplicated.length > 0) {
-    log(`[vault] duplicate provider keys removed from system-module scopes (ADR-0215): ${report.deduplicated.join(', ')}`);
+    log(`[vault] duplicate provider keys removed from system-function scopes (ADR-0215): ${report.deduplicated.join(', ')}`);
   }
   if (report.superseded.length > 0) {
     log(
-      `[vault] WARNING: provider keys held only by a system module, or differing from the key under LLM access, were renamed to '${SUPERSEDED_KEY_PREFIX}<key>' and are no longer read (ADR-0215): ${report.superseded.join(', ')} — enter the key under Admin → LLM access if it should be used`,
+      `[vault] WARNING: provider keys held only by a system function, or differing from the key under LLM access, were renamed to '${SUPERSEDED_KEY_PREFIX}<key>' and are no longer read (ADR-0215): ${report.superseded.join(', ')} — enter the key under Admin → LLM access if it should be used`,
     );
   }
   return report;

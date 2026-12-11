@@ -359,21 +359,76 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
+## Next release — the plugin kind `system-module` is now `system-function` (ADR 0459)
+
+**Breaking** for an instance that has a system function installed that is not built in (the
+Dev Platform `@idaria/dev-platform`, the UI orchestrator `@idaria/ui-orchestrator`, or one of
+your own), for plugin authors who declare `kind: "system-module"`, and for every client that
+matches one of the codes below. The built-in system functions (agent runtime, verifier, fast
+lane, plan runner, memory, knowledge graph) are renamed with the kernel and need nothing.
+
+- **There is a gap, and it is accepted.** The old kernel only knows `system-module`, the new
+  one only `system-function`; no plugin version runs on both. After the kernel update an
+  installed plugin that still declares `system-module` does not start. The store lists it as
+  installed and not started, with the code `kind_retired` and a message that names
+  `system-function`. Without the UI orchestrator the canvas in the web chat does not answer
+  until its current version is installed.
+- **Right after the update**, install the current version of each such plugin from the store,
+  or upload it. The plugin starts in the same step, without a restart. Configuration and
+  secrets are taken over; grants and access-scope bindings stay for everything both versions
+  declare, and the update asks for confirmation when the current version declares more, as
+  every update does. If the old manifest cannot be read at all, the grants of the plugin are
+  removed and have to be given again.
+- **The hub must serve the new kind.** The kernel drops a registry entry whose kind it does
+  not know. A hub that still lists a version as `system-module` shows no update for it; upload
+  the package instead.
+- **Operator UI.** Update the UI together with the kernel (the pinned UI of the release). An
+  older UI does not recognise the install confirmation below and files the kind under its
+  fallback group.
+- **A rollback of the kernel** to the release before brings the same gap in the other
+  direction: a plugin already updated to `system-function` is an unknown kind there and has to
+  be replaced by its older version. There is no database migration in this change.
+- **Upload and install** of a package of kind `system-module` answer
+  `422 package.retired_kind` and `422 install.retired_kind` with the kind in `params.kind` /
+  `details.kind`. An uploaded one under the id of a built-in plugin blocks that id until it is
+  uninstalled, as described for `extension` below.
+- **API: values and codes that changed.** No route path and no request field changed.
+
+  | Where | Before | Now |
+  |---|---|---|
+  | `kind` in store and catalog responses, `plugins[].kind` of `GET /admin/domains` | `system-module` | `system-function` |
+  | install refusal, HTTP 409 (`details.kind` likewise) | `install.system_module_confirmation_required` | `install.system_function_confirmation_required` |
+  | update confirmation, `details.reasons[]` | `becomes_system_module` | `becomes_system_function` |
+  | refusal of `agentEnvelope@1` | `agent_envelope.not_system_module` | `agent_envelope.not_system_function` |
+  | refusal of `operatorJobs@1` / `modelPassthrough@1` | `model_passthrough.not_system_module` | `model_passthrough.not_system_function` |
+  | store record of a package that still declares the old kind | — | `retired_kind: "system-module"`, `kind: "system-function"` as the listing value |
+
+- **Logs.** Kernel lines that said `system module '…'` and `system-module scopes` say
+  `system function '…'` and `system-function scopes`. Adjust log filters that match them.
+- **Plugin authors:** declare `kind: "system-function"`. Nothing else in the manifest and no
+  symbol of `@idaria/plugin-api` changes; the services `agentEnvelope@1`, `operatorJobs@1`,
+  `modelPassthrough@1` and `ctx.tools.invoke(..., { agentId })` keep their names. A plugin
+  that matches the two refusal codes above follows them.
+- **No environment variable, config key or database column** carries the old name; nothing to
+  change there.
+
 ## Next release — the plugin kind `extension` is gone (ADR 0458)
 
 **Breaking** for an instance that still has a plugin version of kind `extension` installed,
 and for plugin authors who still declare it.
 
 - **Check before you update.** Since v0.210.0 an installed package of kind `extension` kept
-  running as legacy, read as a system module. That ends: the kernel no longer knows the kind.
+  running as legacy, read as a system function (then called system module). That ends: the kernel no longer knows the kind.
   Such a plugin does not start after the update. The store still lists it, as installed and
   not started, with the code `kind_retired` and a message that names the kind to update to. If it is one of the LLM
   plugins (`idaria-llm-anthropic`, `-openai`, `-mistral`, `-minimax`, `-ollama`,
   `-seibertgpt`), the instance has no model until you install its current version.
   On the plugin page these plugins carry the "Legacy" chip (as do plugins of kind `agent`,
-  which this change does not touch). Update each one of kind `extension` to its
-  current version (kind `model` for the LLM plugins, `system-module` for the Dev Platform and
-  the UI orchestrator) **before** you update the kernel. Its configuration, secrets and
+  which this change does not touch). Update each LLM plugin of kind `extension` to its
+  current version (kind `model`) **before** you update the kernel. The Dev Platform and the UI
+  orchestrator are system functions: their current version declares `system-function`, which
+  only the new kernel knows, so they are updated right **after** the kernel update (see "the
+  plugin kind `system-module` is now `system-function`" above). Configuration, secrets and
   grants stay.
 - **After the update**, a plugin that was missed is repaired the same way: install the
   current version from the store, or upload it. The plugin starts in the same step, without
@@ -412,11 +467,11 @@ and for plugin authors who still declare it.
   `incompatible`.
 - **API.** `kind` in the store and catalog responses and in `GET /admin/domains` is never
   `"extension"` any more. A store record of such a package carries `retired_kind:
-  "extension"` instead; its `kind` is `system-module` and only places the record in the list.
+  "extension"` instead; its `kind` is `system-function` and only places the record in the list.
 - **Network sandbox.** Only a plugin of kind `model` counts as a model plugin. A manifest
   with an `llm_provider:` block and another kind no longer does: its calls to model
   endpoints are refused and its hosts are not treated as model endpoints. Declare `model`.
-- **Plugin authors:** declare `model` (a model provider) or `system-module` (infrastructure
+- **Plugin authors:** declare `model` (a model provider) or `system-function` (infrastructure
   of idaria). Kind `agent` is unchanged: still retired, still read.
 
 ## Next release — a failed workflow action takes its fallback; unattended failures open an incident (ADR 0419)
@@ -465,9 +520,9 @@ and for plugin authors who still declare it.
 
 ## Next release — canvas publishing is a grant (ADR 0413)
 
-A system module brings no model-facing tools
+A system function brings no model-facing tools
 ([ADR-0413](adr/0413-a-system-module-brings-no-model-facing-tools.md)): only capability plugins
-can be granted to an agent, so a system module's tools reached no agent that could be granted them
+can be granted to an agent, so a system function's tools reached no agent that could be granted them
 (idaria#2510). The canvas publish tools (`canvas_publish_rows`, `canvas_publish_choice`,
 `canvas_publish_lumen`) move from the canvas helper into the capability plugin
 `@idaria/canvas-publish` (`idaria-ui-support`).
@@ -480,11 +535,11 @@ can be granted to an agent, so a system module's tools reached no agent that cou
   is missing; deterministic actions of other plugins and refreshes keep working. Grant rows
   for `@idaria/ui-orchestrator` from before #2054 stop giving the tools once the helper is on
   0.7.0. Older helper versions keep working on the new kernel as before.
-- **Plugin authors.** A system module that calls `ctx.tools.register` still gets its tool
-  registered, and the kernel log names it once: `system module '…' registered the
+- **Plugin authors.** A system function that calls `ctx.tools.register` still gets its tool
+  registered, and the kernel log names it once: `system function '…' registered the
   model-facing tool '…'`. Move such a tool into a capability plugin that requires a service of
-  the system module. To learn whether an agent's model is offered a tool right now (registered,
-  active and granted), a system module reads `offeredToolNames()` of the envelope's agent.
+  the system function. To learn whether an agent's model is offered a tool right now (registered,
+  active and granted), a system function reads `offeredToolNames()` of the envelope's agent.
 - No migration, no new environment variable.
 
 ## Next release — `ctx.tools.invoke` runs a tool only inside a grant (ADR 0393)
@@ -499,11 +554,11 @@ the call ([ADR-0393](adr/0393-a-plugin-runs-a-tool-only-inside-a-grant.md)).
   version on the new kernel, canvas turns are still answered by the agent, but the canvas
   fast path, canvas refresh, row details and native deterministic actions stop; an action may
   end without a visible answer. The kernel log then carries one line per activation:
-  `system module '…' ran '…' through ctx.tools.invoke without naming the agent it acts for`.
+  `system function '…' ran '…' through ctx.tools.invoke without naming the agent it acts for`.
 - **Plugin authors.** Invoking the plugin's own tools needs no change. Inside an agent's turn
   the call runs only for tools that agent itself may call, and only for a plugin that agent
-  holds (or a system module). Outside a turn no kernel tool runs, and another plugin's tool needs that plugin under
-  `depends_on` (directly or through the dependency chain). A system module that runs a tool for an agent names it:
+  holds (or a system function). Outside a turn no kernel tool runs, and another plugin's tool needs that plugin under
+  `depends_on` (directly or through the dependency chain). A system function that runs a tool for an agent names it:
   `ctx.tools.invoke(name, input, { agentId })` with the id from `AgentEnvelope.agentId`. The
   kernel's question cards, calendar, roster and graph tools never run through
   `ctx.tools.invoke`. A refused call rejects with an error named `ToolInvokePermissionError`.
@@ -546,7 +601,7 @@ the call ([ADR-0393](adr/0393-a-plugin-runs-a-tool-only-inside-a-grant.md)).
   `optional_requires`, activate as before and get nothing back: the name is reserved, no plugin
   may publish it. Update the plugin anyway.
 - **Plugin authors.** Run a tool for an agent with `ctx.tools.invoke(name, input, { agentId })`
-  (system modules, plugin-api 1.118.0). `ctx.services.get('agentToolInvoker')` answers
+  (system functions, plugin-api 1.118.0). `ctx.services.get('agentToolInvoker')` answers
   `undefined`, and `ctx.services.provide('agentToolInvoker', …)` throws.
 - No migration, no new environment variable.
 
@@ -698,7 +753,8 @@ the expand step below. **Breaking for operators** who relied on `observe`.
    kind answers `422 package.retired_kind` / `422 install.retired_kind`, also
    when the package is already installed under that kind. Install the
    migrated version instead: a capability (`tool`, `integration`) plus an
-   agent built in the Agent Builder, or a `system-module` or `model`. The
+   agent built in the Agent Builder, or a `system-module` (named `system-function` since
+   ADR 0459, see above) or `model`. The
    store lists registry and local packages of a retired kind as
    `incompatible`. A profile bundle or snapshot that brings such a package
    at another version, or onto a fresh instance, fails to import it with

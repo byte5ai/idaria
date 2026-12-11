@@ -1,5 +1,5 @@
 /**
- * Spec 2042 §5.10 — model access for a system module that runs a model loop
+ * Spec 2042 §5.10 — model access for a system function that runs a model loop
  * outside the kernel's own turn (the dev platform's coding jobs, where the
  * Claude CLI inside a job container speaks the Anthropic Messages API).
  *
@@ -10,10 +10,10 @@
  * provider credentials, admits the call inside the job's execution context
  * and returns the provider's response as it is (streamed).
  *
- * Both services are given only to plugins of kind `system-module`.
+ * Both services are given only to plugins of kind `system-function`.
  */
 
-/** One operator job, opened by the kernel for a system module. */
+/** One operator job, opened by the kernel for a system function. */
 export interface OperatorJob {
   readonly id: string;
   /** Aborted when an operator cancels the job and at its deadline. */

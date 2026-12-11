@@ -6,15 +6,15 @@
  * kernel's own, so without a rule here a plugin reaches tools no agent was
  * granted. The rule, in order:
  *
- *  - naming an agent (`options.agentId`) is a system module's right, like
+ *  - naming an agent (`options.agentId`) is a system function's right, like
  *    `agentEnvelope@1`; any other plugin that names one is refused;
  *  - a plugin's own tool: always (it could call its handler directly);
  *  - a kernel tool whose registry handler serves one agent's own instances
  *    (question cards, calendar, graph, roster): never. It belongs to that
  *    agent's tool loop, and the handler here is not the acting agent's;
- *  - the call runs for an agent (named by a system module; or stated by
+ *  - the call runs for an agent (named by a system function; or stated by
  *    kernel code or the agent whose turn it is, when that agent holds the
- *    calling plugin or the caller is a system module): that agent's grant and nothing
+ *    calling plugin or the caller is a system function): that agent's grant and nothing
  *    else, asked with the same `isToolGranted` the model's tool loop uses, so
  *    the instance default's base-only rule (ADR-0366) and a facilitator's
  *    stricter rule hold here too;
@@ -62,9 +62,9 @@ export type ToolInvokeAgent =
 
 export interface ToolInvokeRequest {
   readonly callerPluginId: string;
-  /** The caller is infrastructure of the instance (`kind: system-module` in
+  /** The caller is infrastructure of the instance (`kind: system-function` in
    *  its installed manifest). Decides one thing: whether it may name an agent. */
-  readonly callerIsSystemModule: boolean;
+  readonly callerIsSystemFunction: boolean;
   /** The plugins the caller declares it builds on (`depends_on`, transitive). */
   readonly callerDependsOn: ReadonlySet<string>;
   readonly tool: ToolInvokeTarget;
@@ -82,7 +82,7 @@ export type ToolInvokeRefusal =
   | 'bound_to_the_agents_own_loop'
   | 'kernel_tool_needs_an_agent'
   | 'plugin_not_a_dependency'
-  | 'system_module_names_no_agent';
+  | 'system_function_names_no_agent';
 
 export type ToolInvokeDecision =
   | {
@@ -103,7 +103,7 @@ export function decideToolInvoke(req: ToolInvokeRequest): ToolInvokeDecision {
   const { tool, agent } = req;
   // First, so a plugin that may not name an agent learns it on every call,
   // its own tools included.
-  if (agent.kind === 'named' && !req.callerIsSystemModule) return refuse('naming_an_agent_not_allowed');
+  if (agent.kind === 'named' && !req.callerIsSystemFunction) return refuse('naming_an_agent_not_allowed');
   if (tool.ownerPluginId !== undefined && tool.ownerPluginId === req.callerPluginId) {
     return allow('own_tool');
   }
@@ -118,15 +118,15 @@ export function decideToolInvoke(req: ToolInvokeRequest): ToolInvokeDecision {
 /**
  * An agent the kernel knows (its turn, or its fast lane) lends its reach
  * only to code that is part of that agent's envelope: a plugin the agent
- * holds, or a system module. Any other plugin with code in that stretch (a
+ * holds, or a system function. Any other plugin with code in that stretch (a
  * turn hook, a service the fast lane asks) acts on its own account.
  */
 function agentLendsReach(
-  req: Pick<ToolInvokeRequest, 'agent' | 'callerIsSystemModule' | 'callerPluginId'>,
+  req: Pick<ToolInvokeRequest, 'agent' | 'callerIsSystemFunction' | 'callerPluginId'>,
 ): boolean {
   const { agent } = req;
   if (agent.kind !== 'acting' && agent.kind !== 'turn') return false;
-  return req.callerIsSystemModule || agent.grants.holdsPlugin(req.callerPluginId);
+  return req.callerIsSystemFunction || agent.grants.holdsPlugin(req.callerPluginId);
 }
 
 /**
@@ -136,7 +136,7 @@ function agentLendsReach(
  * the operator grant for those calls.
  */
 export function runsOnOwnAccount(
-  req: Pick<ToolInvokeRequest, 'agent' | 'callerIsSystemModule' | 'callerPluginId'>,
+  req: Pick<ToolInvokeRequest, 'agent' | 'callerIsSystemFunction' | 'callerPluginId'>,
 ): boolean {
   return req.agent.kind !== 'named' && !agentLendsReach(req);
 }
@@ -152,9 +152,9 @@ function decideOnOwnAccount(req: ToolInvokeRequest): ToolInvokeDecision {
   // of that capability, never one scoped to an orchestrator; agent-bound
   // tools were refused above.
   if (isOperatorGrantedKernelTool(req)) return allow('operator_grant');
-  // A system module is refused like every other plugin; its refusal says what
+  // A system function is refused like every other plugin; its refusal says what
   // it has to do instead (name the agent).
-  if (req.callerIsSystemModule) return refuse('system_module_names_no_agent');
+  if (req.callerIsSystemFunction) return refuse('system_function_names_no_agent');
   // No kernel tool runs without an agent otherwise.
   if (tool.ownerPluginId === undefined) return refuse('kernel_tool_needs_an_agent');
   return refuse('plugin_not_a_dependency');
@@ -187,7 +187,7 @@ export function toolInvokeRefusalMessage(
   const head = `tools.invoke: plugin '${callerPluginId}' may not invoke '${toolName}'`;
   switch (reason) {
     case 'naming_an_agent_not_allowed':
-      return `${head} for a named agent — only a system module may name an agent (options.agentId)`;
+      return `${head} for a named agent — only a system function may name an agent (options.agentId)`;
     case 'named_agent_unavailable':
       return `${head} — the named agent is not available`;
     case 'agent_not_granted':
@@ -198,7 +198,7 @@ export function toolInvokeRefusalMessage(
       return `${head} — a kernel tool runs only for an agent that holds it`;
     case 'plugin_not_a_dependency':
       return `${head} — outside an agent's turn a plugin reaches another plugin's tool only when it lists that plugin under depends_on`;
-    case 'system_module_names_no_agent':
+    case 'system_function_names_no_agent':
       return `${head} — name the agent the call runs for (options.agentId, @idaria/plugin-api 1.118.0); a version of this plugin built for it is needed`;
   }
 }
