@@ -43,9 +43,9 @@ merged into it at least weekly (merged, not rebased, when more than one person w
 passes the same gates as any other pull request. A pull request into `main` needs one approval from
 a code owner listed in the repository's code-owner file; a push after an approval dismisses it, and
 the most recent push must be approved by someone other than its pusher. The server's rules on `main`
-refuse direct pushes, force pushes and merges without the approval and the required checks. The
-local commit guard of ADR-0157 stays. The owner's emergency bypass stays, noted in a changelog
-fragment.
+refuse direct pushes, force pushes and merges without the approval and the required checks, for
+admins too; the owner's bypass can merge a pull request past them but cannot push directly. The
+local commit guard of ADR-0157 stays. An emergency bypass merge is noted in a changelog fragment.
 
 ## Consequences
 
@@ -54,8 +54,8 @@ fragment.
 - 🔴 **Bad:** A larger feature still ends in a large pull request; the draft from day one spreads the
   review over the work but does not make it smaller.
 - 🔴 **Bad:** A direct push to `main` is refused by the server instead of locally, one step later.
-- 🔴 **Bad (accepted residual):** The approval rules are repository settings the owner changes;
-  until they are switched on, the rule is documented but not enforced.
+- 🔴 **Bad (accepted residual):** The rules are repository settings, not code; anyone with admin
+  rights can change them.
 
 ## Rules
 
@@ -63,3 +63,6 @@ The rules that implement this decision: [CIP-7](../areas/ci-process.md#cip-7),
 [CIP-14](../areas/ci-process.md#cip-14), [DOC-19](../areas/product-docs.md#doc-19).
 
 ## Changes
+
+- 2026-12-11, #2979: the approval rules are switched on in the ruleset, the classic branch protection
+  is removed, and the owner's bypass can no longer push directly.

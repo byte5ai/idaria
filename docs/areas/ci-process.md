@@ -187,23 +187,23 @@ order); labels are read when a run starts, so a label set after the push needs a
 
 ## Landing pull requests
 
-<a id="cip-12"></a>**CIP-12** — `main` lands without "up to date": the required checks are not strict (`strict: false` in
-the classic branch protection, `strict_required_status_checks_policy: false` in the ruleset "Protect Main"), and the
-ruleset has no `merge_queue` rule; adding a queue again is a new decision. What stays: the five required checks
+<a id="cip-12"></a>**CIP-12** — `main` lands without "up to date": the required checks are not strict
+(`strict_required_status_checks_policy: false` in the ruleset "Protect Main", the only protection on `main`; there is no
+classic branch protection), and the ruleset has no `merge_queue` rule; adding a queue again is a new decision. What stays: the five required checks
 (`middleware (lint + typecheck + test)`, `schema (migrations on pgvector)`, `desktop (typecheck + test)`,
-`audit (high+critical block) (middleware)`, `audit (high+critical block) (desktop)`), `enforce_admins` and the pull
-request requirement. Squash merges take the pull request title as subject (`squash_merge_commit_title: PR_TITLE`), so
+`audit (high+critical block) (middleware)`, `audit (high+critical block) (desktop)`) and the pull request rule
+([CIP-14](#cip-14)); a ruleset binds admins too, only its bypass actor is exempt. Squash merges take the pull request title as subject (`squash_merge_commit_title: PR_TITLE`), so
 the title's Conventional Commit type decides the next release's version ([DEP-6](deployment.md#dep-6)). One coordinating session lands,
 serially, over REST: `gh api -X PUT repos/byte5ai/idaria/pulls/<n>/merge -f merge_method=squash -f sha=<head>`, only with
 the required checks green on the current head, never when `mergeable_state` is `dirty` or `blocked`, never with
 `update-branch` (a conflicting pull request goes back to its author, one merely behind lands as it is), about 30 s apart.
 After each batch it checks the `push` runs on `main`; when `main` turns red, landing stops and a fix goes first. Fork pull
 requests land only after review. The `merge_group` trigger, the `scope` answer for merge groups (always full) and the
-pin job's merge-group guard stay in `ci.yml` and do nothing while no queue exists. The way back to strict is
-`gh api -X PATCH …/branches/main/protection/required_status_checks -F strict=true` plus the ruleset flag. Known deviation:
+pin job's merge-group guard stay in `ci.yml` and do nothing while no queue exists. The way back to strict is the
+ruleset flag `strict_required_status_checks_policy`. Known deviation:
 see [#2953](https://github.com/byte5ai/idaria/issues/2953). Accepted by the owner: two pull requests that are each green can break `main` together; the guards are procedure of the coordinating session, not
-enforced by GitHub. The ruleset's bypass actor (the owner) stays for emergencies; a bypass merge is noted in a
-changelog fragment.
+enforced by GitHub. The ruleset's bypass actor (the owner) stays for emergencies ([CIP-14](#cip-14)); a bypass merge is noted
+in a changelog fragment.
 *Source: ADR 0437; ADR 0158; ADR 0381.*
 
 <a id="cip-14"></a>**CIP-14** — `main` is the only long-lived branch. Every change starts on a topic branch from `main`
@@ -211,10 +211,14 @@ changelog fragment.
 built on one branch and lands in one pull request: the draft opens on the first day, `main` is merged into it at least
 weekly (merged, not rebased, when more than one person pushes to it), and it passes the same gates as any other pull
 request. A pull request into `main` needs one approval from a code owner listed in `.github/CODEOWNERS`; a push after
-an approval dismisses it, and the most recent push must be approved by someone other than its pusher. The ruleset on
-`main` refuses direct pushes, force pushes and merges without the approval and the required checks; these approval
-settings are changed by the owner in the repository settings. The owner's emergency bypass stays, noted in a changelog
-fragment. Known deviation: see [#2772](https://github.com/byte5ai/idaria/issues/2772). Accepted: a larger feature still
+an approval dismisses it, the most recent push must be approved by someone other than its pusher, and every review
+thread must be resolved. The ruleset "Protect Main" holds this as its `pull_request` rule (one approving review,
+`require_code_owner_review`, `dismiss_stale_reviews_on_push`, `require_last_push_approval`,
+`required_review_thread_resolution`, squash as the only allowed merge method); merge commits and rebase merges are also
+off in the repository settings, and a merged branch is deleted. The ruleset refuses deletion, direct pushes, force pushes
+and merges without the approval and the required checks, for admins too. Its one bypass actor, the owner, has
+`pull_request` mode: he can merge a pull request past the rules but cannot push to `main` directly; a bypass merge is
+noted in a changelog fragment. Accepted: anyone with admin rights can change the ruleset; a larger feature still
 ends in one large pull request, and a direct push is refused by the server, not locally.
 *Source: ADR 0454.*
 

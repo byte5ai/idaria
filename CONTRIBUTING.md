@@ -178,7 +178,7 @@ Three rules keep that from turning into a surprise at the end:
   warns when code changes without a fragment; set the label `no-changelog`
   when there is nothing to record.
 - `docs/CHANGELOG.md` is a periodically-refreshed *mirror* of the release
-  data, not auto-committed on every release (`main`'s branch protection
+  data, not auto-committed on every release (`main`'s ruleset
   requires a PR, and this org doesn't allow GitHub Actions to open pull
   requests — a bot-PR-per-release isn't actually less manual work than not
   having one). Refresh it in a pull request labelled `changelog-fold` with
