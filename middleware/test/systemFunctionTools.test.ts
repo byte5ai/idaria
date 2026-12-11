@@ -1,6 +1,6 @@
 /**
- * ADR 0413 — a system module brings no model-facing tools. The kernel keeps
- * the registration (published system modules call their tools as their own)
+ * ADR 0413 — a system function brings no model-facing tools. The kernel keeps
+ * the registration (published system functions call their tools as their own)
  * and names it once per plugin and tool.
  */
 
@@ -12,8 +12,8 @@ import {
   systemFunctionToolNotice,
 } from '../src/platform/systemFunctionTools.js';
 
-describe('ADR 0413 · model-facing tools of a system module', () => {
-  it('names a system module that registers a tool', () => {
+describe('ADR 0413 · model-facing tools of a system function', () => {
+  it('names a system function that registers a tool', () => {
     const notice = systemFunctionToolNotice('system-function', '@idaria/ui-orchestrator', 'canvas_publish_rows');
     assert.match(notice ?? '', /'@idaria\/ui-orchestrator'.*'canvas_publish_rows'.*ADR 0413/);
   });

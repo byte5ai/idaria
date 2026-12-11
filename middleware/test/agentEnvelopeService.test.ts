@@ -1,6 +1,6 @@
 /**
  * Spec 2042 §5.2 / INV-7 — `agentEnvelope@1`: the envelope of one agent, by
- * id, for a system module working on its behalf (the canvas presentation
+ * id, for a system function working on its behalf (the canvas presentation
  * helper). A lookup without a model; an agent that cannot serve has no
  * envelope, and no other agent is ever handed out in its place. Only system
  * modules get the service.
@@ -43,7 +43,7 @@ describe('agentEnvelope@1', () => {
     assert.equal(createAgentEnvelopeResolver(() => lying).resolve('id-other'), undefined);
   });
 
-  it('is given to system modules only', () => {
+  it('is given to system functions only', () => {
     const kinds: Record<string, string> = {
       '@idaria/ui-orchestrator': 'system-function',
       '@acme/tool': 'tool',

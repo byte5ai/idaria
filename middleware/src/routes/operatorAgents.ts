@@ -2344,7 +2344,7 @@ export function createOperatorAgentsRouter(
   /**
    * #2054 — spec 2042 §5.10: an agent is granted capability plugins (and an
    * archetype plugin of its own archetype, the facilitator's engine). A NEW
-   * grant of anything else (channel, model, system module, template) is
+   * grant of anything else (channel, model, system function, template) is
    * refused with 400 `not_a_capability_plugin`; rows the agent already has
    * stay as they are. Answers and returns `true` when refused. Without a
    * plugin catalog wired (test seams) nothing can be classified and the

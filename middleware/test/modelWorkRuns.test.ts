@@ -194,7 +194,7 @@ describe('raw model services', () => {
     assert.equal(access('llmProviderPool', 'system-function', false), 'refuse');
   });
 
-  it('stay with model plugins and the kernel’s own system modules', () => {
+  it('stay with model plugins and the kernel’s own system functions', () => {
     assert.equal(access('llmProviderPool', 'model', false), 'allow');
     assert.equal(access('llmProviderPool', 'system-function', true), 'allow');
     assert.equal(access('llm', 'system-function', true), 'allow');

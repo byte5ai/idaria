@@ -30,7 +30,7 @@ import { isPublicIp } from './ssrfGuard.js';
  * it that plugin's request; a frame in kernel code makes it the kernel's,
  * which is what a request on a plugin's behalf through `ctx.http`, `ctx.llm`
  * or a kernel service is. Packages that ship inside the image are kernel
- * code (system modules, built-in adapters) and are not guarded here.
+ * code (system functions, built-in adapters) and are not guarded here.
  *
  * Modes: `enforce` (the kernel, since the contract step S3b) refuses the
  * request and records it once per plugin, host and reason; `observe` lets

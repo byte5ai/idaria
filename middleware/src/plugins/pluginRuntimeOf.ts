@@ -21,7 +21,7 @@ const RUNTIME_OF_KIND: Readonly<Record<PluginKind, PluginRuntime>> = {
   integration: 'tool',
   skill: 'tool',
   model: 'tool',
-  // #2088 — an archetype plugin runs like a system module.
+  // #2088 — an archetype plugin runs like a system function.
   archetype: 'tool',
   'system-function': 'tool',
   // Data-only packages run in the tool runtime, which starts no code for

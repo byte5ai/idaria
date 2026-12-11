@@ -965,7 +965,7 @@ export interface ToolsAccessor {
    *    grants and `kernel:<capability>` grants; the instance default holds
    *    the base modules only). The manifest widens nothing here. For any
    *    other plugin in that turn the call counts as one with no agent;
-   *  - a system module that runs a tool FOR an agent outside that agent's
+   *  - a system function that runs a tool FOR an agent outside that agent's
    *    turn names the agent ({@link ToolInvokeOptions.agentId}); the kernel
    *    then asks the same question for that agent;
    *  - with no agent: no kernel tool; another plugin's tool only when that
@@ -983,7 +983,7 @@ export interface ToolInvokeOptions {
   /**
    * `agents.id` of the agent this call runs for: the same id as
    * `AgentEnvelope.agentId`. The kernel then runs the tool only when that
-   * agent itself may call it. System modules only, like `agentEnvelope@1`;
+   * agent itself may call it. System functions only, like `agentEnvelope@1`;
    * any other plugin that names an agent is refused, for every tool name. An
    * id the kernel serves no enabled agent for is refused too. A kernel older
    * than plugin-api 1.118.0 ignores the option.
@@ -2534,7 +2534,7 @@ export class LlmScopeRequiredError extends Error {
  * (`anthropicClient`, `llm`, `llmProviderPool`). Raw model clients and
  * provider pools are never granted to plugins: a plugin reaches models only
  * through `ctx.llm`, inside the calling agent's execution context. Model
- * plugins (kind `model`) and the kernel's own system modules are the
+ * plugins (kind `model`) and the kernel's own system functions are the
  * exceptions.
  */
 export class RawModelServiceRefusedError extends Error {

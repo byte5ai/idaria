@@ -137,7 +137,7 @@ function classDefaultsFor(providerId: ProviderId): Partial<Record<ModelClass, st
 }
 
 /** Store a provider's OAuth tokens in the kernel scope only (#2313, ADR-0215:
- *  provider credentials live in one scope; the system modules read the kernel
+ *  provider credentials live in one scope; the system functions read the kernel
  *  pool), then reactivate the installed LLM plugins so they re-read. */
 async function storeProviderOAuthTokens(
   deps: AdminProvidersDeps,

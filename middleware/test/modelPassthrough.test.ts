@@ -1,5 +1,5 @@
 /**
- * Spec 2042 §5.10 — a system module's model loop goes through the kernel:
+ * Spec 2042 §5.10 — a system function's model loop goes through the kernel:
  * operator jobs (`operatorJobs@1`) bound it, the passthrough
  * (`modelPassthrough@1`) adds the instance's credentials and admits each
  * call inside the job. The module holds no provider key.
@@ -46,7 +46,7 @@ const request = (job: Parameters<ReturnType<typeof setup>['passthrough']['forwar
   body: '{"model":"claude-sonnet-5","messages":[]}',
 });
 
-describe('model passthrough for system modules', () => {
+describe('model passthrough for system functions', () => {
   it('forwards inside the operator job with the instance key, dropping client credentials', async () => {
     setModelGatewayMode('enforce');
     const { sent, jobs, passthrough, runs } = setup();
@@ -126,7 +126,7 @@ describe('model passthrough for system modules', () => {
     assert.equal(sent[0]?.url, 'https://api.anthropic.com/v1/messages');
   });
 
-  it('is given only to system modules', () => {
+  it('is given only to system functions', () => {
     const { services } = setup();
     const kinds: Record<string, string> = { '@idaria/dev-platform': 'system-function', '@acme/tool': 'tool', '@acme/coach': 'archetype' };
     const registry = new ServiceRegistry();

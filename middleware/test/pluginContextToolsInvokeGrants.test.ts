@@ -404,7 +404,7 @@ describe("inside an agent's turn, the agent's grant decides", () => {
   });
 
   it('keeps the instance default on the base modules, whatever its grant rows say', async () => {
-    // For a system module, which is part of every turn it runs in.
+    // For a system function, which is part of every turn it runs in.
     const h = harness({ kind: 'system-function' });
     await assertRefused(h, () => h.inTurn(DEFAULT_SLUG, () => h.invoke(EXECUTE)), NOT_HELD);
     await assertRefused(h, () => h.inTurn(DEFAULT_SLUG, () => h.invoke(ODOO_TOOL)), NOT_HELD);
@@ -419,7 +419,7 @@ describe("inside an agent's turn, the agent's grant decides", () => {
     await assertRefused(h, () => h.inTurn('stranger', () => h.invoke(EXECUTE)), NEEDS_AGENT);
     // The instance default holds no plugin at all (base only).
     await assertRefused(h, () => h.inTurn(DEFAULT_SLUG, () => h.invoke(DELIVER_DATA)), NEEDS_AGENT);
-    // A system module is infrastructure of every turn.
+    // A system function is infrastructure of every turn.
     const systemFunction = harness({ kind: 'system-function' });
     assert.equal(await systemFunction.inTurn('stranger', () => systemFunction.invoke(ODOO_TOOL)), `${ODOO_TOOL}: ok`);
   });
@@ -557,7 +557,7 @@ describe('kernel tools bound to one agent never run through invoke', () => {
   });
 });
 
-describe('a system module gets no exception', () => {
+describe('a system function gets no exception', () => {
   const systemFunction = (): Harness => harness({ kind: 'system-function' });
 
   it("is refused another plugin's tool when it names no agent, and told what to do", async () => {
@@ -572,7 +572,7 @@ describe('a system module gets no exception', () => {
       await assert.rejects(() => h.invoke(EXECUTE));
     });
     assert.equal(warnings.length, 1);
-    assert.match(warnings[0] ?? '', /system module '@acme\/caller' ran 'odoo_version' .* without naming the agent/);
+    assert.match(warnings[0] ?? '', /system function '@acme\/caller' ran 'odoo_version' .* without naming the agent/);
     assert.doesNotMatch(warnings.join('\n'), /SECRET-INPUT-2417/);
   });
 
@@ -583,10 +583,10 @@ describe('a system module gets no exception', () => {
       await assert.rejects(() => h.invoke('list_triggers'));
     });
     assert.equal(warnings.length, 1);
-    assert.match(warnings[0] ?? '', /system module '@acme\/caller' ran 'list_triggers' .* without naming the agent/);
+    assert.match(warnings[0] ?? '', /system function '@acme\/caller' ran 'list_triggers' .* without naming the agent/);
   });
 
-  it('logs nothing for a plugin that is no system module', async () => {
+  it('logs nothing for a plugin that is no system function', async () => {
     const h = harness();
     const warnings = await capturingWarnings(async () => {
       await assert.rejects(() => h.invoke(ODOO_TOOL));
@@ -610,7 +610,7 @@ describe('a system module gets no exception', () => {
   });
 });
 
-describe('a system module that names the agent it acts for', () => {
+describe('a system function that names the agent it acts for', () => {
   const systemFunction = (): Harness => harness({ kind: 'system-function' });
 
   it('runs what that agent holds and nothing it does not hold', async () => {
@@ -662,7 +662,7 @@ describe('a system module that names the agent it acts for', () => {
 });
 
 describe('naming an agent is not open to other plugins', () => {
-  const rule = /only a system module may name an agent/;
+  const rule = /only a system function may name an agent/;
 
   it('is decided by the installed manifest kind, for every tool, memory included', async () => {
     for (const kind of ['integration', 'tool', 'channel', 'model', 'archetype']) {
@@ -830,7 +830,7 @@ describe('ADR-0407 — a kernel capability the operator granted the plugin', () 
     assert.deepEqual(h.executeScopes, [undefined]);
   });
 
-  it('serves a system module that names no agent as well', async () => {
+  it('serves a system function that names no agent as well', async () => {
     const h = harness({ ...declaring, kind: 'system-function' }, { operatorGrants: [SANDBOX] });
     assert.equal(await h.invoke(EXECUTE), 'execute: ok');
     assert.deepEqual(h.executeScopes, [`plugin:${CALLER}`]);
@@ -857,7 +857,7 @@ describe('ADR-0407 — a kernel capability the operator granted the plugin', () 
     assert.equal(h.grantReads(), 2);
   });
 
-  it('#2523 — a system module in an agent turn is decided by that agent, without a read', async () => {
+  it('#2523 — a system function in an agent turn is decided by that agent, without a read', async () => {
     const h = harness({ ...declaring, kind: 'system-function' }, { operatorGrants: [SANDBOX] });
     // `plain` holds the plugin but not the sandbox; `stranger` holds the sandbox.
     await assertRefused(h, () => h.inTurn('plain', () => h.invoke(EXECUTE)), NOT_HELD);
@@ -873,7 +873,7 @@ describe('ADR-0407 — a kernel capability the operator granted the plugin', () 
   });
 });
 
-describe('ADR 0413 — a system module brings no model-facing tools', () => {
+describe('ADR 0413 — a system function brings no model-facing tools', () => {
   const SM_TOOL = 'adr0413_system_function_tool';
   const register = (h: Harness, name: string): void => {
     const fn = h.ctx.tools.register;
@@ -886,11 +886,11 @@ describe('ADR 0413 — a system module brings no model-facing tools', () => {
     const warnings = await capturingWarnings(async () => {
       register(h, SM_TOOL);
     });
-    assert.ok(h.nativeToolRegistry.get(SM_TOOL), 'published system modules keep their registration');
+    assert.ok(h.nativeToolRegistry.get(SM_TOOL), 'published system functions keep their registration');
     assert.equal(warnings.filter((l) => l.includes(SM_TOOL) && /ADR 0413/.test(l)).length, 1, warnings.join('\n'));
     // its own tool stays callable for the module (ui-orchestrator ≤ 0.6.x)
     assert.equal(await h.invoke(SM_TOOL), `${SM_TOOL}: ok`);
-    // A new grant of a system module is refused (`not_a_capability_plugin`), so
+    // A new grant of a system function is refused (`not_a_capability_plugin`), so
     // an agent's grant set does not hold it, and the instance default never does.
     assert.equal(h.grantsOf('stranger').isToolGranted(SM_TOOL, CALLER), false);
     assert.equal(h.grantsOf(DEFAULT_SLUG).isToolGranted(SM_TOOL, CALLER), false);

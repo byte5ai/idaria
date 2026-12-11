@@ -102,7 +102,7 @@ describe("a turn lends its agent's reach only to code of that agent's envelope",
     );
   });
 
-  it('a system module is part of every turn it runs in', () => {
+  it('a system function is part of every turn it runs in', () => {
     assert.deepEqual(
       decideToolInvoke(
         request({ tool: OTHER_TOOL, agent: turnOfAnAgentThatDoesNotHoldTheCaller, callerIsSystemFunction: true }),
@@ -123,7 +123,7 @@ describe('a call kernel code states the agent for (the fast lane)', () => {
         request({ callerIsSystemFunction: true, agent: { kind: 'acting', grants: grants(true, [], false) } }),
       ),
       { allowed: true, via: 'agent_grant' },
-      'a system module (the fast-path module) is part of every agent it acts for',
+      'a system function (the fast-path module) is part of every agent it acts for',
     );
   });
 
@@ -141,7 +141,7 @@ describe('a call kernel code states the agent for (the fast lane)', () => {
 });
 
 describe('a call for an agent the plugin names', () => {
-  it("is a system module's right: that agent's grant decides", () => {
+  it("is a system function's right: that agent's grant decides", () => {
     const seen: unknown[][] = [];
     const named = (answer: boolean) =>
       decideToolInvoke(
@@ -185,7 +185,7 @@ describe('a call that runs for no agent', () => {
         { allowed: false, reason: 'kernel_tool_needs_an_agent' },
         tool.name,
       );
-      // A system module is told what it has to do instead: name the agent.
+      // A system function is told what it has to do instead: name the agent.
       assert.deepEqual(
         decideToolInvoke(request({ tool, ...EVERY_DECLARATION })),
         { allowed: false, reason: 'system_function_names_no_agent' },
@@ -202,7 +202,7 @@ describe('a call that runs for no agent', () => {
     });
   });
 
-  it('makes no exception for a system module, and tells it what to do', () => {
+  it('makes no exception for a system function, and tells it what to do', () => {
     assert.deepEqual(decideToolInvoke(request({ callerIsSystemFunction: true })), {
       allowed: false,
       reason: 'system_function_names_no_agent',
@@ -260,7 +260,7 @@ describe('the refusal text', () => {
     assert.match(textOf('execute', 'agent_not_granted'), /does not hold it/);
     assert.match(textOf('ask_user_choice', 'bound_to_the_agents_own_loop'), /only as the agent's own tool call/);
     assert.match(textOf('other_read', 'system_function_names_no_agent'), /name the agent .*options\.agentId/);
-    assert.match(textOf('other_read', 'naming_an_agent_not_allowed'), /only a system module may name an agent/);
+    assert.match(textOf('other_read', 'naming_an_agent_not_allowed'), /only a system function may name an agent/);
     assert.match(textOf('other_read', 'named_agent_unavailable'), /named agent is not available/);
   });
 });

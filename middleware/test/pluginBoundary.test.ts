@@ -69,7 +69,7 @@ describe('spec 2042 §5.10 — plugin kinds', () => {
     assert.deepEqual([...CAPABILITY_PLUGIN_KINDS].sort(), ['integration', 'skill', 'tool']);
   });
 
-  it('never installs the retired kind `agent`; asks before an archetype or a system module', () => {
+  it('never installs the retired kind `agent`; asks before an archetype or a system function', () => {
     assert.equal(isInstallableKind('agent'), false);
     assert.equal(isLegacyKind('agent'), true);
     for (const kind of PLUGIN_KINDS.filter((k) => k !== 'agent')) {

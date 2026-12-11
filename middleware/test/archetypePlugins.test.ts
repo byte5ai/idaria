@@ -101,7 +101,7 @@ describe('manifest kind', () => {
   it('rejects a kind the kernel does not know instead of loading it as an agent plugin', () => {
     // `provider` and `ui` were never kernel kinds (spec 2042 §5.10 retires
     // them in the Hub's vocabulary); a typo stays a typo.
-    for (const kind of ['archetyp', 'systemmodule', 'provider', 'ui', 'Agent', 42, '']) {
+    for (const kind of ['archetyp', 'systemfunction', 'provider', 'ui', 'Agent', 42, '']) {
       const { plugin, warnings } = load(manifest({ kind, archetype: undefined }));
       assert.equal(plugin, null, `kind ${JSON.stringify(kind)} must be rejected`);
       assert.match(warnings, /manifest rejected: plugin '@idaria\/agent-facilitator' has identity\.kind .* which this kernel does not know \(it knows: integration, tool, skill, channel, model, archetype, system-function, agent-template, agent\)/);

@@ -218,11 +218,11 @@ export * from './executionGrants.js';
 export * from './speaker.js';
 // Spec 2042 §5.10 — maintenance runs of the model gateway (`maintenanceRun@1`).
 export * from './maintenanceRun.js';
-// Spec 2042 §5.10 — operator jobs and model passthrough for system modules
+// Spec 2042 §5.10 — operator jobs and model passthrough for system functions
 // (`operatorJobs@1`, `modelPassthrough@1`).
 export * from './modelPassthrough.js';
 
-// Spec 2042 §5.2 — the envelope of one agent for a system module working on
+// Spec 2042 §5.2 — the envelope of one agent for a system function working on
 // its behalf (`agentEnvelope@1`, the canvas presentation helper).
 export * from './agentEnvelope.js';
 

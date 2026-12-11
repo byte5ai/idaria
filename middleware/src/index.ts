@@ -1914,7 +1914,7 @@ async function main(): Promise<void> {
   // runtime today; the model-policy validation (W2) reads `usable()` from it.
   // #1080 — created here, before the provider-plugin boot loop below, so the
   // catalog register/unregister helpers can invalidate it.
-  // #2240 / ADR-0215 — the ONE pool of the system modules: the orchestrator,
+  // #2240 / ADR-0215 — the ONE pool of the system functions: the orchestrator,
   // the verifier and orchestrator-extras build their providers from it, so a
   // key rotation (vault write → `invalidate` below) reaches all of them.
   const kernelProviderPool = createLlmProviderPool({
@@ -3566,7 +3566,7 @@ async function main(): Promise<void> {
     ),
   );
 
-  // Spec 2042 §5.10 — a system module running a model loop of its own (the
+  // Spec 2042 §5.10 — a system function running a model loop of its own (the
   // dev platform's coding jobs) opens an operator job and forwards its model
   // requests through the kernel, which holds the credentials. Only plugins
   // of kind `system-function` get either service.
@@ -3586,7 +3586,7 @@ async function main(): Promise<void> {
     MODEL_PASSTHROUGH_SERVICE_NAME,
     systemFunctionOnlyService(MODEL_PASSTHROUGH_SERVICE_NAME, kindOfPlugin, modelPassthrough.passthroughFor),
   );
-  // Spec 2042 §5.2 — one agent's envelope for a system module working on its
+  // Spec 2042 §5.2 — one agent's envelope for a system function working on its
   // behalf (the canvas presentation helper): a lookup in the live agent
   // registry, resolved per call (the registry is rebuilt on reactivation).
   // #2550 / ADR-0408 / ADR-0409 — the envelope's agent is a facade with the

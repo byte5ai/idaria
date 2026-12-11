@@ -6,15 +6,15 @@
  * kernel's own, so without a rule here a plugin reaches tools no agent was
  * granted. The rule, in order:
  *
- *  - naming an agent (`options.agentId`) is a system module's right, like
+ *  - naming an agent (`options.agentId`) is a system function's right, like
  *    `agentEnvelope@1`; any other plugin that names one is refused;
  *  - a plugin's own tool: always (it could call its handler directly);
  *  - a kernel tool whose registry handler serves one agent's own instances
  *    (question cards, calendar, graph, roster): never. It belongs to that
  *    agent's tool loop, and the handler here is not the acting agent's;
- *  - the call runs for an agent (named by a system module; or stated by
+ *  - the call runs for an agent (named by a system function; or stated by
  *    kernel code or the agent whose turn it is, when that agent holds the
- *    calling plugin or the caller is a system module): that agent's grant and nothing
+ *    calling plugin or the caller is a system function): that agent's grant and nothing
  *    else, asked with the same `isToolGranted` the model's tool loop uses, so
  *    the instance default's base-only rule (ADR-0366) and a facilitator's
  *    stricter rule hold here too;
@@ -118,7 +118,7 @@ export function decideToolInvoke(req: ToolInvokeRequest): ToolInvokeDecision {
 /**
  * An agent the kernel knows (its turn, or its fast lane) lends its reach
  * only to code that is part of that agent's envelope: a plugin the agent
- * holds, or a system module. Any other plugin with code in that stretch (a
+ * holds, or a system function. Any other plugin with code in that stretch (a
  * turn hook, a service the fast lane asks) acts on its own account.
  */
 function agentLendsReach(
@@ -152,7 +152,7 @@ function decideOnOwnAccount(req: ToolInvokeRequest): ToolInvokeDecision {
   // of that capability, never one scoped to an orchestrator; agent-bound
   // tools were refused above.
   if (isOperatorGrantedKernelTool(req)) return allow('operator_grant');
-  // A system module is refused like every other plugin; its refusal says what
+  // A system function is refused like every other plugin; its refusal says what
   // it has to do instead (name the agent).
   if (req.callerIsSystemFunction) return refuse('system_function_names_no_agent');
   // No kernel tool runs without an agent otherwise.
@@ -187,7 +187,7 @@ export function toolInvokeRefusalMessage(
   const head = `tools.invoke: plugin '${callerPluginId}' may not invoke '${toolName}'`;
   switch (reason) {
     case 'naming_an_agent_not_allowed':
-      return `${head} for a named agent — only a system module may name an agent (options.agentId)`;
+      return `${head} for a named agent — only a system function may name an agent (options.agentId)`;
     case 'named_agent_unavailable':
       return `${head} — the named agent is not available`;
     case 'agent_not_granted':

@@ -387,14 +387,14 @@ export class InstallService {
         { archetype: entry.plugin.archetype ?? null },
       );
     }
-    // Spec 2042 §5.10 — a system module is infrastructure of idaria itself;
+    // Spec 2042 §5.10 — a system function is infrastructure of idaria itself;
     // it is installed on an explicit confirmation, like an archetype. The
     // same flag carries both confirmations: the operator confirmed exactly
     // the kind the refusal named.
     if (entry.plugin.kind === 'system-function' && opts.confirmedArchetype !== true) {
       throw new InstallError(
         'install.system_function_confirmation_required',
-        `'${pluginId}' is a system module (infrastructure of idaria itself); confirm the install explicitly`,
+        `'${pluginId}' is a system function (infrastructure of idaria itself); confirm the install explicitly`,
         409,
         { kind: entry.plugin.kind },
       );
