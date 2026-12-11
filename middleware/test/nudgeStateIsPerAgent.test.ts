@@ -21,7 +21,7 @@ import { createNudgeTurnCounter } from '../packages/harness-agent-runtime/src/nu
  * Nudge state belongs to ONE agent, not to the process.
  *
  * The pipeline keys cooldowns, suppressions and open-emission follow-ups on
- * `(agentId, nudgeId)`. That key was the literal string `'agent-runtime'` for
+ * `(agentId, nudgeId)`. That key was one literal string, the same for
  * every agent in the process, which is invisible in a single-agent deployment
  * and wrong in every multi-agent one: agent A emitting a nudge put it on
  * cooldown for agent B, and B's next turn could mark A's emission as followed.
@@ -147,10 +147,5 @@ test('each agent reads its own nudge state, not a process-wide key', async () =>
     agentIds,
     ['hr', 'sales'],
     'two agents in one process must not share one nudge-state key',
-  );
-  assert.equal(
-    agentIds.includes('agent-runtime'),
-    false,
-    'the literal process-wide key must be gone',
   );
 });

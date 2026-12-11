@@ -4001,7 +4001,7 @@ export class AgentRuntime {
     if (!stateStore) return;
 
     const sessionScope = input.sessionScope ?? '';
-    // THIS Agent, not the literal `'agent-runtime'` this used to be. The state
+    // THIS Agent, not the one literal key this used to be. The state
     // store keys cooldowns and open-emission follow-ups on `(agentId,
     // nudgeId)`, so a shared constant made every Agent in the process share
     // one nudge budget: agent A emitting a nudge put it on cooldown for agent
@@ -4009,7 +4009,7 @@ export class AgentRuntime {
     // deployments are unaffected — `this.agentId` defaults to `'default'` and
     // there is only ever one of them.
     //
-    // Existing rows keyed `'agent-runtime'` are simply no longer read, which
+    // Existing rows under that former literal key are simply no longer read, which
     // resets cooldowns once. That is the cheap direction of the error: a nudge
     // fires again, rather than being suppressed by a key nobody owns.
     const agentId = this.agentId;

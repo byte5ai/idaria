@@ -145,14 +145,14 @@ describe('createChannelDispatcher', () => {
     assert.deepEqual(input.target, { kind: 'item', containerId: 'courses', itemKey: 'k-7' });
   });
 
-  it('yields a single error event when no agent is registered (criterion 12: without saying "agent-runtime")', async () => {
+  it('yields a single error event when no agent is registered (criterion 12: in product words)', async () => {
     const dispatcher = createChannelDispatcher({
       getChannelBlock: () => undefined,
       getAgentBundle: () => undefined,
     });
     const events = await collect(dispatcher.streamTurn({ ...turn, channelId: 'x' }));
     assert.deepEqual(events, [{ type: 'error', message: NO_AGENT_AVAILABLE_MESSAGE }]);
-    assert.doesNotMatch(NO_AGENT_AVAILABLE_MESSAGE, /agentRuntime/i);
+    assert.doesNotMatch(NO_AGENT_AVAILABLE_MESSAGE, /runtime/i);
   });
 
   // ── US7 per-binding routing ───────────────────────────────────────────────
