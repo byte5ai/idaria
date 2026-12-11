@@ -167,9 +167,9 @@ export const KERNEL_SQL_RELATIONS: ReadonlySet<string> = new Set([
   'mcp_oauth_tokens',
   'mcp_registries',
   'mcp_servers',
+  'mcp_sources',
   'mcp_tool_verdict_acknowledgements',
   // Name of the time before core 0158; protected like `agent_channel_identities`.
-  'mcp_sources',
   'mcp_tool_verdict_acks',
   'mcp_tool_verdicts',
   'memory_acl_audit',
