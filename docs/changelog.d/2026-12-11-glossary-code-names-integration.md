@@ -15,6 +15,11 @@ The four rename units (ADR 0459 to 0463) are merged into one branch. On top of t
   (`@idaria/orchestrator`) blocked at once with the new activation code `config_key_retired`
   and a message naming `helper_model`; the next start tries again, so removing the key is
   enough.
+- **Migrations 0154 (core) and Conductor 0023 no longer stop on a workflow with the slug
+  `groups`.** A removed workflow is ignored; a live one is renamed to `groups-workflow` (with
+  a number if that is taken), workflow triggers that name it follow, and the boot log carries
+  `conductor.reserved_slug_renamed` (the Conductor migrator now logs notices a migration
+  raises by code).
 - **Docs:** `compat.core` examples say `">=2.0 <3.0"` and state the rule.
 - `KERNEL_SQL_RELATIONS` keeps `agent_persona_skills` and `agent_subagents` (migrations 0006
   and 0003 still create them).

@@ -23,9 +23,9 @@
 -- Not rewritten: `admin_audit` rows. The audit trail keeps the words of its
 -- time (ADR 0463); new rows use the new names.
 --
--- REFUSAL: `/conductors/groups` is a reserved route segment from now on. The
--- Conductor series refuses a workflow with the slug `groups`; this file checks
--- the same first, so neither series renames anything on such a database.
+-- `/conductors/groups` is a reserved route segment from now on. A workflow
+-- with the slug `groups` does not stop this file: the Conductor series
+-- (0023_groups.sql) gives a live one a free slug and says so in the boot log.
 --
 -- Rollback: none. An older kernel cannot read these names (ADR 0463, residual
 -- risk; docs/upgrading.md).
@@ -40,19 +40,6 @@
 -- renames-column: audience_role_grants.role_key group_key
 -- renames-column: audience_role_denials.role_key group_key
 -- renames-column: dev_repos.approver_role_key approver_group_key
-
-DO $$
-DECLARE
-  taken TEXT;
-BEGIN
-  IF to_regclass('conductor_workflows') IS NOT NULL THEN
-    EXECUTE $q$SELECT id::text FROM conductor_workflows WHERE lower(slug) = 'groups' LIMIT 1$q$ INTO taken;
-    IF taken IS NOT NULL THEN
-      RAISE EXCEPTION 'conductor.reserved_slug_in_use: workflow % has the slug "groups", which is a reserved route segment from this version on (ADR 0463). Give the workflow another slug on the previous version, then update again.', taken;
-    END IF;
-  END IF;
-END
-$$;
 
 -- Audience grants and denials of a group.
 DO $$

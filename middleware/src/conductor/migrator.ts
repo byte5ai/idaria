@@ -30,11 +30,15 @@ const LOCK_KEY = '_conductor_migrations';
  */
 export const CONDUCTOR_MIGRATION_LOCK_WAIT_MS = 2_000;
 
+/** A notice a migration raises on purpose, by its code (`conductor.reserved_slug_renamed: …`). */
+const NAMED_NOTICE = /^conductor\.[a-z_]+: /;
+
 /**
  * Apply pending Conductor SQL migrations against the shared Postgres pool.
  * Tracking lives in `_conductor_migrations`, independent of the other
  * subsystem migrators. Mirrors `runAuthMigrations` line for line so the
- * migrators stay diff-comparable.
+ * migrators stay diff-comparable, with one addition: the notices a migration
+ * raises by code (`conductor.<code>: …`) are written to the log.
  *
  * Idempotent: each file runs in its own transaction, recorded only on commit.
  *
@@ -100,7 +104,21 @@ export async function runConductorMigrations(
           continue;
         }
         log(`[conductor] applying migration ${file}`);
-        await client.query(sql);
+        // A migration that changes something an administrator has to know
+        // about (ADR 0463: a workflow slug that became a reserved route
+        // segment) says so with `RAISE NOTICE 'conductor.<code>: …'`. Those
+        // notices go to the boot log; Postgres' own ("already exists,
+        // skipping") do not.
+        const onNotice = (notice: { message?: string }): void => {
+          const message = notice.message ?? '';
+          if (NAMED_NOTICE.test(message)) log(`[conductor] migration ${file}: ${message}`);
+        };
+        client.on('notice', onNotice);
+        try {
+          await client.query(sql);
+        } finally {
+          client.removeListener('notice', onNotice);
+        }
         await client.query(
           'INSERT INTO _conductor_migrations (id) VALUES ($1)',
           [file],

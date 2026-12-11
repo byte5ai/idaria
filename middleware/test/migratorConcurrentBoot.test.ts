@@ -252,6 +252,10 @@ function makeFake(script: FakeScript = {}): Fake {
     async connect(): Promise<PoolClient> {
       return {
         query,
+        // The Conductor migrator listens for the notices a migration raises on
+        // purpose (ADR 0463) and takes the listener off again.
+        on(): void {},
+        removeListener(): void {},
         release(destroy?: boolean): void {
           releases.push(destroy === true);
         },

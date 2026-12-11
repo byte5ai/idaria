@@ -5,8 +5,9 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, before, describe, it } from 'node:test';
 
-import { Client } from 'pg';
+import { Client, Pool } from 'pg';
 
+import { runConductorMigrations } from '../src/conductor/migrator.js';
 import { probePgTest } from './_helpers/pgTestDb.js';
 
 // ADR 0463 — the two migrations that turn `role` into `group` (core 0154,
@@ -268,15 +269,147 @@ describe('ADR 0463 — Conductor migration 0023 against role-shaped data (pg)', 
     });
   });
 
-  it('refuses a workflow with the slug "groups" by name, before it renames anything', async () => {
-    await inFreshSchema(async (db) => {
-      await applyAll(db, CONDUCTOR_DIR, filesBefore(CONDUCTOR_DIR, CONDUCTOR_FILE));
-      await db.query(`INSERT INTO conductor_workflows (slug, name) VALUES ('groups', 'Groups')`);
-      await db.query('BEGIN');
-      await assert.rejects(db.query(rename), /conductor\.reserved_slug_in_use.*slug "groups"/);
-      await db.query('ROLLBACK');
-      assert.equal(await relationExists(db, 'conductor_roles'), true, 'nothing was renamed');
-      assert.equal(await relationExists(db, 'conductor_groups'), false);
+  // The slug `groups` became a reserved route segment. No version of the
+  // kernel can change a slug, so the migration must never stop on one.
+  describe('a workflow with the slug "groups"', () => {
+    const CHAIN_GRAPH = (source: string) => ({
+      entryStepId: 'a',
+      triggers: [
+        { id: 'manual', kind: 'manual' },
+        { id: 'after', kind: 'workflow', sourceWorkflows: ['sign-off', source, 'other'], outcomes: ['completed'] },
+      ],
+      steps: [{ id: 'a', kind: 'end' }],
+    });
+
+    async function slugs(db: Client): Promise<string[]> {
+      const r = await db.query<{ slug: string }>('SELECT slug FROM conductor_workflows');
+      return r.rows.map((row) => row.slug).sort();
+    }
+
+    function notices(db: Client): string[] {
+      const seen: string[] = [];
+      db.on('notice', (n) => seen.push(n.message ?? ''));
+      return seen;
+    }
+
+    it('a removed one is left alone and does not stop the migration', async () => {
+      await inFreshSchema(async (db) => {
+        await applyAll(db, CONDUCTOR_DIR, filesBefore(CONDUCTOR_DIR, CONDUCTOR_FILE));
+        await seedOldShape(db);
+        await db.query(`INSERT INTO conductor_workflows (slug, name, reaped_at) VALUES ('groups', 'Groups', now())`);
+        const seen = notices(db);
+        await db.query(rename);
+        assert.equal(await relationExists(db, 'conductor_groups'), true, 'the rename ran');
+        assert.deepEqual(await slugs(db), ['groups', 'sign-off']);
+        assert.deepEqual(seen.filter((m) => m.startsWith('conductor.')), []);
+      });
+    });
+
+    it('a live one gets the slug groups-workflow, triggers that name it follow, and a notice says so', async () => {
+      await inFreshSchema(async (db) => {
+        await applyAll(db, CONDUCTOR_DIR, filesBefore(CONDUCTOR_DIR, CONDUCTOR_FILE));
+        const ids = await seedOldShape(db);
+        const taken = await db.query<{ id: string }>(
+          `INSERT INTO conductor_workflows (slug, name) VALUES ('groups', 'Groups') RETURNING id`,
+        );
+        const groupsId = taken.rows[0]!.id;
+        const version = await db.query<{ id: string }>(
+          `INSERT INTO conductor_workflow_versions (workflow_id, version, graph) VALUES ($1, 1, $2) RETURNING id`,
+          [groupsId, JSON.stringify({ entryStepId: 'a', triggers: [{ id: 'manual', kind: 'manual' }], steps: [{ id: 'a', kind: 'end' }] })],
+        );
+        await db.query(`INSERT INTO conductor_runs (workflow_version_id, status, trigger_kind) VALUES ($1, 'completed', 'manual')`, [
+          version.rows[0]!.id,
+        ]);
+        // Another workflow starts when a run of `groups` ends: published and as a draft.
+        const follower = await db.query<{ id: string }>(
+          `INSERT INTO conductor_workflows (slug, name) VALUES ('follow-up', 'Follow-up') RETURNING id`,
+        );
+        await db.query(`INSERT INTO conductor_workflow_versions (workflow_id, version, graph) VALUES ($1, 1, $2)`, [
+          follower.rows[0]!.id,
+          JSON.stringify(CHAIN_GRAPH('groups')),
+        ]);
+        await db.query(`INSERT INTO conductor_workflow_drafts (workflow_id, graph) VALUES ($1, $2)`, [
+          follower.rows[0]!.id,
+          JSON.stringify(CHAIN_GRAPH('groups')),
+        ]);
+
+        const seen = notices(db);
+        await db.query(rename);
+
+        assert.deepEqual(await slugs(db), ['follow-up', 'groups-workflow', 'sign-off']);
+        const renamed = await db.query<{ id: string }>(`SELECT id FROM conductor_workflows WHERE slug = 'groups-workflow'`);
+        assert.equal(renamed.rows[0]?.id, groupsId, 'the same workflow, with its versions and runs');
+        const runs = await db.query<{ n: string }>(
+          `SELECT count(*)::text AS n FROM conductor_runs r JOIN conductor_workflow_versions v ON v.id = r.workflow_version_id WHERE v.workflow_id = $1`,
+          [groupsId],
+        );
+        assert.equal(runs.rows[0]?.n, '1');
+
+        for (const table of ['conductor_workflow_versions', 'conductor_workflow_drafts']) {
+          const g = await db.query<{ graph: ReturnType<typeof CHAIN_GRAPH> }>(
+            `SELECT graph FROM ${table} WHERE workflow_id = $1`,
+            [follower.rows[0]!.id],
+          );
+          assert.deepEqual(g.rows[0]?.graph, CHAIN_GRAPH('groups-workflow'), `${table}: the trigger names the new slug, order kept`);
+        }
+        // The rest of the migration ran over the same data.
+        const signOff = await db.query<{ graph: GraphLike }>('SELECT graph FROM conductor_workflow_versions WHERE workflow_id = $1', [
+          ids.workflowId,
+        ]);
+        assert.equal(signOff.rows[0]?.graph.steps.find((st) => st.human)?.human?.principal.kind, 'group');
+
+        const named = seen.filter((m) => m.startsWith('conductor.reserved_slug_renamed: '));
+        assert.equal(named.length, 1, seen.join('\n'));
+        assert.ok(named[0]?.includes(groupsId) && named[0].includes('"groups"') && named[0].includes('"groups-workflow"'), named[0]);
+
+        // A second run finds nothing to rename.
+        const again = notices(db);
+        await db.query(rename);
+        assert.deepEqual(await slugs(db), ['follow-up', 'groups-workflow', 'sign-off']);
+        assert.deepEqual(again.filter((m) => m.startsWith('conductor.')), []);
+      });
+    });
+
+    it('takes the next free number when groups-workflow is taken, also by a removed workflow and in another case', async () => {
+      await inFreshSchema(async (db) => {
+        await applyAll(db, CONDUCTOR_DIR, filesBefore(CONDUCTOR_DIR, CONDUCTOR_FILE));
+        await db.query(
+          `INSERT INTO conductor_workflows (slug, name, reaped_at) VALUES
+             ('Groups', 'Groups', NULL),
+             ('groups-workflow', 'Taken', NULL),
+             ('Groups-Workflow-2', 'Removed', now())`,
+        );
+        await db.query(rename);
+        assert.deepEqual(await slugs(db), ['Groups-Workflow-2', 'groups-workflow', 'groups-workflow-3']);
+      });
+    });
+
+    it('the migrator writes the rename to the boot log', async () => {
+      const schema = `grp_mig_${randomBytes(6).toString('hex')}`;
+      const pool = new Pool({ connectionString: PG_URL, options: `-c search_path=${schema}`, max: 1 });
+      try {
+        await pool.query(`CREATE SCHEMA ${schema}`);
+        const before = filesBefore(CONDUCTOR_DIR, CONDUCTOR_FILE);
+        for (const file of before) await pool.query(readFileSync(join(CONDUCTOR_DIR, file), 'utf8'));
+        // The ledger as a kernel of the previous version left it.
+        await pool.query(`CREATE TABLE _conductor_migrations (id TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())`);
+        for (const file of before) await pool.query('INSERT INTO _conductor_migrations (id) VALUES ($1)', [file]);
+        const wf = await pool.query<{ id: string }>(`INSERT INTO conductor_workflows (slug, name) VALUES ('groups', 'Groups') RETURNING id`);
+
+        const log: string[] = [];
+        await runConductorMigrations(pool, (m) => log.push(m));
+
+        const line = log.find((m) => m.includes('conductor.reserved_slug_renamed'));
+        assert.ok(line, log.join('\n'));
+        assert.match(line, /^\[conductor\] migration 0023_groups\.sql: conductor\.reserved_slug_renamed: workflow /);
+        assert.ok(line.includes(wf.rows[0]!.id) && line.includes('"groups-workflow"'));
+        assert.equal(log.some((m) => /already exists, skipping/.test(m)), false, "Postgres' own notices stay out of the log");
+        const slug = await pool.query<{ slug: string }>('SELECT slug FROM conductor_workflows');
+        assert.deepEqual(slug.rows.map((r) => r.slug), ['groups-workflow']);
+      } finally {
+        await pool.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`).catch(() => undefined);
+        await pool.end();
+      }
     });
   });
 });
@@ -388,15 +521,15 @@ describe('ADR 0463 — core migration 0154 against role-shaped data (pg)', { ski
     });
   });
 
-  it('refuses a workflow with the slug "groups" by name', async () => {
+  it('does not stop on a workflow with the slug "groups": the Conductor series renames it', async () => {
     await inFreshSchema(async (db) => {
       await applyAll(db, CORE_DIR, filesBefore(CORE_DIR, CORE_FILE));
       await db.query(`CREATE TABLE conductor_workflows (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), slug TEXT NOT NULL)`);
       await db.query(`INSERT INTO conductor_workflows (slug) VALUES ('Groups')`);
-      await db.query('BEGIN');
-      await assert.rejects(db.query(rename), /conductor\.reserved_slug_in_use/);
-      await db.query('ROLLBACK');
-      assert.equal(await relationExists(db, 'audience_role_grants'), true, 'nothing was renamed');
+      await db.query(rename);
+      assert.equal(await relationExists(db, 'audience_group_grants'), true);
+      const slug = await db.query<{ slug: string }>('SELECT slug FROM conductor_workflows');
+      assert.deepEqual(slug.rows.map((r) => r.slug), ['Groups'], 'the core series does not touch workflows');
     });
   });
 });

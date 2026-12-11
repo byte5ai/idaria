@@ -518,10 +518,19 @@ everywhere. The old names are not read any more; there is no alias.
   After them an older image cannot run on this database: it looks for `conductor_roles` and
   `audience_role_grants` and does not read `group:` principals. Admin → Update can put the
   previous image back, but not the previous schema. To go back, restore the backup.
-- **A workflow with the slug `groups` stops the update.** `/conductors/groups` is a reserved
-  path now. Both migrations check first and fail with `conductor.reserved_slug_in_use` and the
-  workflow's id, before anything is renamed; the previous version keeps running. Give that
-  workflow another slug there, then update again. The slug `roles` is free again.
+- **A workflow with the slug `groups` is renamed by the update.** `/conductors/groups` is a
+  reserved path now, and no version can change a slug by hand, so the Conductor migration
+  does it: a live workflow with that slug (in any case, `Groups` too) becomes
+  `groups-workflow`, or `groups-workflow-2`, `-3`, … if that is taken. Its versions, runs,
+  schedules and incidents stay with it, and workflow triggers of other workflows that name
+  it are rewritten to the new slug. A workflow that was removed keeps its slug and is not
+  touched. **To find out whether it happened,** look for this line in the kernel log of the
+  first start after the update:
+  `[conductor] migration 0023_groups.sql: conductor.reserved_slug_renamed: workflow <id> had the slug "groups" … Its slug is now "groups-workflow"`,
+  or look for `groups-workflow` in the workflow list. **What you have to change:** everything
+  outside the kernel that addresses the workflow by its slug, that is bookmarks, scripts and
+  callers of `…/conductors/groups/…` and of its webhook address. The slug `roles` is free
+  again.
 - **Update the Operator UI together with the kernel.** The release pins a matching UI. An older
   UI gets 404 on the group routes and its saves of availability and access-scope bindings are
   refused.

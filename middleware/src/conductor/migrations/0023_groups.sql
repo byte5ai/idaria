@@ -27,10 +27,20 @@
 --   * admin_audit rows (`conductor.role_*`, `conductor-role:<key>`) — the audit
 --     trail is not rewritten (ADR 0463); new rows use the new names.
 --
--- REFUSAL: `/conductors/groups` is a reserved route segment from now on. A
--- workflow with the slug `groups` would be shadowed by it, so the file stops
--- before it changes anything and names the workflow. Rename the workflow on the
--- previous version, then update again.
+-- RESERVED SLUG: `/conductors/groups` is a reserved route segment from now on,
+-- and a workflow with the slug `groups` would be shadowed by it. No version of
+-- the kernel can change a slug, so refusing here would leave an upgrade that
+-- only hand-written SQL could unblock. This file renames instead:
+--   * a workflow that was removed (`reaped_at` set) is left alone: nothing
+--     routes to it, and its slug cannot be taken again either way;
+--   * a live workflow gets the first free of `groups-workflow`,
+--     `groups-workflow-2`, `groups-workflow-3`, …; workflow triggers of other
+--     workflows that name it (`triggers[].sourceWorkflows`, published versions
+--     and drafts) follow, so the chain keeps running;
+--   * each rename raises `NOTICE conductor.reserved_slug_renamed: …`, which the
+--     migrator writes to the boot log (docs/upgrading.md says where to look).
+-- Not rewritten: `conductor_template_instantiations.workflow_slug`, a record of
+-- the slug a workflow was created under.
 --
 -- Rollback: none. An older kernel cannot read these names (ADR 0463, residual
 -- risk; docs/upgrading.md).
@@ -45,16 +55,59 @@
 -- renames-column: conductor_role_assignments.holder_id member_id
 -- renames-column: conductor_ephemeral_attachments.role_key group_key
 
+-- A helper for the life of this file: one graph in, the same graph out with
+-- `old_slug` replaced by `new_slug` in every `triggers[].sourceWorkflows`.
+-- Trigger order and the order inside each list are kept.
+CREATE OR REPLACE FUNCTION conductor_0023_source_slug(graph JSONB, old_slug TEXT, new_slug TEXT) RETURNS JSONB AS $$
+  SELECT CASE
+    WHEN jsonb_typeof(graph -> 'triggers') IS DISTINCT FROM 'array' THEN graph
+    ELSE jsonb_set(graph, '{triggers}', COALESCE((
+      SELECT jsonb_agg(
+               CASE
+                 WHEN jsonb_typeof(tr -> 'sourceWorkflows') = 'array' AND (tr -> 'sourceWorkflows') ? old_slug
+                 THEN jsonb_set(tr, '{sourceWorkflows}', (
+                        SELECT jsonb_agg(CASE WHEN src = to_jsonb(old_slug) THEN to_jsonb(new_slug) ELSE src END ORDER BY src_ord)
+                          FROM jsonb_array_elements(tr -> 'sourceWorkflows') WITH ORDINALITY AS s(src, src_ord)))
+                 ELSE tr
+               END
+               ORDER BY ord)
+        FROM jsonb_array_elements(graph -> 'triggers') WITH ORDINALITY AS e(tr, ord)
+    ), '[]'::jsonb))
+  END
+$$ LANGUAGE sql IMMUTABLE;
+
 DO $$
 DECLARE
-  taken TEXT;
+  wf RECORD;
+  candidate TEXT;
+  n INTEGER;
 BEGIN
-  SELECT id::text INTO taken FROM conductor_workflows WHERE lower(slug) = 'groups' LIMIT 1;
-  IF taken IS NOT NULL THEN
-    RAISE EXCEPTION 'conductor.reserved_slug_in_use: workflow % has the slug "groups", which is a reserved route segment from this version on (ADR 0463). Give the workflow another slug on the previous version, then update again.', taken;
-  END IF;
+  FOR wf IN
+    SELECT id, slug FROM conductor_workflows
+     WHERE lower(slug) = 'groups' AND reaped_at IS NULL
+     ORDER BY created_at, id
+  LOOP
+    candidate := 'groups-workflow';
+    n := 1;
+    WHILE EXISTS (SELECT 1 FROM conductor_workflows WHERE lower(slug) = candidate) LOOP
+      n := n + 1;
+      candidate := 'groups-workflow-' || n;
+    END LOOP;
+
+    UPDATE conductor_workflows SET slug = candidate, updated_at = now() WHERE id = wf.id;
+    UPDATE conductor_workflow_versions
+       SET graph = conductor_0023_source_slug(graph, wf.slug, candidate)
+     WHERE graph IS DISTINCT FROM conductor_0023_source_slug(graph, wf.slug, candidate);
+    UPDATE conductor_workflow_drafts
+       SET graph = conductor_0023_source_slug(graph, wf.slug, candidate)
+     WHERE graph IS DISTINCT FROM conductor_0023_source_slug(graph, wf.slug, candidate);
+
+    RAISE NOTICE 'conductor.reserved_slug_renamed: workflow % had the slug "%", which is a reserved route segment from this version on (ADR 0463). Its slug is now "%": its page, its run and webhook addresses and workflow triggers that name it use the new slug.', wf.id, wf.slug, candidate;
+  END LOOP;
 END
 $$;
+
+DROP FUNCTION conductor_0023_source_slug(JSONB, TEXT, TEXT);
 
 -- Tables, columns, index and constraint names.
 DO $$

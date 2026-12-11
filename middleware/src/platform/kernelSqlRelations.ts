@@ -80,6 +80,7 @@ export const KERNEL_SQL_RELATIONS: ReadonlySet<string> = new Set([
   'channel_bindings',
   // Helper of Conductor migration 0023, dropped at the end of that file.
   'conductor_0023_group_graph',
+  'conductor_0023_source_slug',
   'conductor_await_responses',
   'conductor_awaits',
   'conductor_channel_bindings',

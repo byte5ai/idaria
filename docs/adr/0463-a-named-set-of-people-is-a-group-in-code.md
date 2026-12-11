@@ -115,11 +115,21 @@ Chosen option: **A**.
    same check at install. A targeted send to `role:<key>`, an availability entry or an
    access-scope binding in the old form is refused as an invalid principal, with a message that
    names `group:<key>`. Nothing rewrites an old value on load.
-7. **A workflow with the slug `groups` stops the update.** `/conductors/groups` would shadow
-   `/conductors/:slug` for it. Both migration files check first and raise
-   `conductor.reserved_slug_in_use` with the workflow's id, before either renames anything, so
-   the instance stays on the old schema and the previous image keeps running. The operator
-   gives the workflow another slug there and updates again.
+7. **A workflow with the slug `groups` is renamed by the migration.** `/conductors/groups`
+   would shadow `/conductors/:slug` for it. Refusing the update was considered and dropped:
+   no version of the kernel can change a slug, and deleting a workflow with run history only
+   marks it removed and keeps the slug, so a refusal could only be unblocked with hand-written
+   SQL on the production database. Conductor `0023_groups.sql` therefore gives a live workflow
+   whose slug is `groups` (compared in lower case, as the router does) the first free of
+   `groups-workflow`, `groups-workflow-2`, `groups-workflow-3`, …, and rewrites
+   `triggers[].sourceWorkflows` of published versions and drafts that name it. A removed
+   workflow (`reaped_at` set) is left alone: nothing routes to it. Each rename raises
+   `NOTICE conductor.reserved_slug_renamed: …` with the workflow's id and both slugs, and the
+   Conductor migrator writes notices of that form to the boot log. The core file checks
+   nothing. Accepted: addresses outside the kernel that carry the old slug (bookmarks, callers
+   of the workflow's routes and webhook) stop working and have to follow;
+   `conductor_template_instantiations.workflow_slug` keeps the slug the workflow was created
+   under.
 8. **`group:` is the prefix of two wire forms, and they cannot meet.** A principal
    `group:<key>` names a Conductor group an administrator keeps. A `ScopeId`
    `{ kind: 'group', groupRef }`, written `group:<groupRef>`, is the owner scope of a skill or
