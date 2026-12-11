@@ -57,7 +57,7 @@ IDARIA_VERSION=v0.3.0 docker compose up -d                              # pin a 
 
 # build locally: fetch the admin UI source first, then build both images
 node scripts/admin-ui-checkout.mjs
-docker compose -f docker-compose.yaml -f docker-compose.build.yaml up -d --build
+NODE_VERSION="$(cat .nvmrc)" docker compose -f docker-compose.yaml -f docker-compose.build.yaml up -d --build
 ```
 
 The admin UI source is not part of this repository: it lives in

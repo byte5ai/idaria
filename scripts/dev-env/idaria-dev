@@ -151,7 +151,9 @@ resolve_kernel_image() {
       tag="${LOCAL_IMAGE_REPO}:${sha}-dirty"
     fi
     log "building the kernel from ${root} as ${tag} (first build takes several minutes)" >&2
-    docker build --build-arg "IDARIA_VERSION=dev-${sha}" -t "${tag}" "${root}" >&2
+    docker build --build-arg "IDARIA_VERSION=dev-${sha}" \
+      --build-arg "NODE_VERSION=$(tr -d '[:space:]' < "${root}/.nvmrc")" \
+      -t "${tag}" "${root}" >&2
     echo "${tag}"
     return
   fi

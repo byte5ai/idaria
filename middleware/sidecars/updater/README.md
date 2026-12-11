@@ -16,7 +16,8 @@ everything else and no source checkout is needed. To run a locally built one,
 build it under the same name first:
 
 ```bash
-docker build -t ghcr.io/byte5ai/idaria-updater:latest middleware/sidecars/updater
+docker build -t ghcr.io/byte5ai/idaria-updater:latest \
+  --build-arg NODE_VERSION="$(cat .nvmrc)" middleware/sidecars/updater
 ```
 
 ## Why a sidecar at all

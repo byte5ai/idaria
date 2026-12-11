@@ -9389,7 +9389,10 @@ Request und bei jedem WebSocket-Upgrade. Offen:
   Electrons eingebettetem Node (`ELECTRON_RUN_AS_NODE`, `desktop/src/supervisor.ts`), seit
   Electron 44 also Node 24 (Electron 45: 24.22). Server-Images, Entwicklung, CI und der
   Desktop-Release-Build, der den Kernel installiert und baut, laufen seit 2026-12-11 auf Node 26
-  (vorher Node 22; `docs/security-architecture.md` §4a). `engines` in
+  (vorher Node 22; `docs/security-architecture.md` §4a). Die Version steht nur in `.nvmrc`:
+  beide Dockerfiles (Root und Updater-Sidecar) nehmen sie als Pflicht-Build-Argument
+  `NODE_VERSION`, das CI, Release-Build, `docker-compose.build.yaml` und `idaria-dev` aus
+  `.nvmrc` übergeben (DEP-16); Node-Patches kommen per `.nvmrc`-Bump, nicht per Dependabot. `engines` in
   `middleware/package.json` ist deshalb `>=26.0.0 <27`: Mit `engine-strict`
   (`middleware/.npmrc`) ist es ein Install-Gate für genau diese Toolchain, wie
   `scripts/check-node-version.mjs` (prüft die Major-Version, nicht mehr die native ABI) vor

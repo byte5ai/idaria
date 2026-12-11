@@ -150,6 +150,13 @@ version; the release pipeline builds the published middleware image with it `tru
 ([MOD-12](models.md#mod-12)). Known deviation: see [#2944](https://github.com/byte5ai/idaria/issues/2944).
 *Source: ADR 0364; ADR 0086.*
 
+<a id="dep-16"></a>**DEP-16** — `.nvmrc` holds the one Node version of the in-tree images: the root `Dockerfile` and the
+updater sidecar's take it as the required build argument `NODE_VERSION` for every `node` base image, and a build without
+it stops before pulling anything. `publish-images.yml`, `build.yml`, `docker-compose.build.yaml` (from the environment,
+`NODE_VERSION="$(cat .nvmrc)"`) and `scripts/dev-env/idaria-dev` pass it; the operator UI's Dockerfile pins its own.
+Accepted by the maintainers: Dependabot cannot follow a `FROM` built from an argument, so it proposes no Node
+image updates; a Node release, security fixes included, reaches the images only through a `.nvmrc` bump by hand.
+
 ## The image and the entrypoint
 
 <a id="dep-11"></a>**DEP-11** — The middleware image creates the system user `idaria-mcp` (own group, home

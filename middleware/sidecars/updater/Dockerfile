@@ -10,7 +10,11 @@
 # It never mounts /var/run/docker.sock. All Engine access goes through the
 # docker-socket-proxy service defined in docker-compose.update.yaml, whose
 # endpoint allowlist is visible in that file.
-FROM node:26.15.0-alpine
+#
+# The Node version comes from the repo's `.nvmrc`, like the middleware image's:
+#   docker build --build-arg NODE_VERSION="$(cat .nvmrc)" middleware/sidecars/updater
+ARG NODE_VERSION
+FROM node:${NODE_VERSION:?pass--build-arg-NODE_VERSION-from-.nvmrc}-alpine
 
 RUN apk add --no-cache tini
 
@@ -28,7 +32,7 @@ ENV UPDATER_PORT=8090
 ARG IDARIA_VERSION=
 ENV IDARIA_VERSION=${IDARIA_VERSION}
 
-# node:26-alpine ships a `node` user (uid 1000); run unprivileged. The bind
+# node:<version>-alpine ships a `node` user (uid 1000); run unprivileged. The bind
 # mount of the project .env must be writable by this uid — see the overlay.
 USER node
 
