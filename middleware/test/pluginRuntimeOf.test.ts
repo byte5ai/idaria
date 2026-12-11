@@ -25,7 +25,7 @@ describe('#2088 runtime of a plugin kind', () => {
       channel: 'channel',
       model: 'tool',
       archetype: 'tool',
-      'system-module': 'tool',
+      'system-function': 'tool',
       'agent-template': 'tool',
       agent: 'none',
     });

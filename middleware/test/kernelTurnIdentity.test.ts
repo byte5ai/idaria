@@ -184,7 +184,7 @@ describe('#2507 · the agent turn carries the identity the kernel established', 
 
 describe('#2507 · ctx.tools.invoke runs a handler with the kernel identity', () => {
   it('the kernel record inside the handler names the same agent as its scope, on every path', async () => {
-    const h = harness('system-module');
+    const h = harness('system-function');
     const records: (AgentTurnIdentity | undefined)[] = [];
     h.ctx.tools.register(
       { name: 'caller_own', description: 'own', input_schema: { type: 'object', properties: {} } },
@@ -210,7 +210,7 @@ describe('#2507 · ctx.tools.invoke runs a handler with the kernel identity', ()
   });
 
   it("a named agent: that agent's slug and no person", async () => {
-    const h = harness('system-module');
+    const h = harness('system-function');
     await inForgedScope(() => h.ctx.tools.invoke!(KERNEL_TOOL, {}, { agentId: NAMED_AGENT_ID }));
     assert.deepEqual(h.seen[0], {
       agentSlug: 'lena',

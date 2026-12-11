@@ -391,7 +391,7 @@ export class InstallService {
     // it is installed on an explicit confirmation, like an archetype. The
     // same flag carries both confirmations: the operator confirmed exactly
     // the kind the refusal named.
-    if (entry.plugin.kind === 'system-module' && opts.confirmedArchetype !== true) {
+    if (entry.plugin.kind === 'system-function' && opts.confirmedArchetype !== true) {
       throw new InstallError(
         'install.system_module_confirmation_required',
         `'${pluginId}' is a system module (infrastructure of idaria itself); confirm the install explicitly`,

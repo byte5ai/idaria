@@ -2539,7 +2539,7 @@ async function main(): Promise<void> {
   });
   modelCatalogSync.start(config.LLM_MODEL_DISCOVERY_INTERVAL_MS);
 
-  // Runtime for capability, model, archetype and system-module plugins
+  // Runtime for capability, model, archetype and system-function plugins
   // (`pluginRuntimeOf` → `tool`). Their activate() registers directly into
   // the kernel's native-tool / route registries.
   // Service-type auto-discovery (no-restart): tracks which `serviceTypeRegistry`
@@ -3569,7 +3569,7 @@ async function main(): Promise<void> {
   // Spec 2042 §5.10 — a system module running a model loop of its own (the
   // dev platform's coding jobs) opens an operator job and forwards its model
   // requests through the kernel, which holds the credentials. Only plugins
-  // of kind `system-module` get either service.
+  // of kind `system-function` get either service.
   const modelPassthrough = createModelPassthrough({
     runs: modelWork,
     anthropic: () => {

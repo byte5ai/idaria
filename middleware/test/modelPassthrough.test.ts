@@ -128,7 +128,7 @@ describe('model passthrough for system modules', () => {
 
   it('is given only to system modules', () => {
     const { services } = setup();
-    const kinds: Record<string, string> = { '@idaria/dev-platform': 'system-module', '@acme/tool': 'tool', '@acme/coach': 'archetype' };
+    const kinds: Record<string, string> = { '@idaria/dev-platform': 'system-function', '@acme/tool': 'tool', '@acme/coach': 'archetype' };
     const registry = new ServiceRegistry();
     registry.provide(
       'operatorJobs',

@@ -95,7 +95,7 @@ const INDEX = JSON.stringify({
           network: { outbound: ['api.github.com'] },
         }),
       ],
-      { kind: 'system-module' },
+      { kind: 'system-function' },
     ),
     // Spec 2042 §5.10 — a hub entry of the retired kind `agent`.
     hubEntry('@acme/hub-agent', 'Hub Agent', [hubVersion('@acme/hub-agent', '1.0.0', HUB_SHA_033)], { kind: 'agent' }),

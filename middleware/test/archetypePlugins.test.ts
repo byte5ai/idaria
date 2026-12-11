@@ -104,7 +104,7 @@ describe('manifest kind', () => {
     for (const kind of ['archetyp', 'systemmodule', 'provider', 'ui', 'Agent', 42, '']) {
       const { plugin, warnings } = load(manifest({ kind, archetype: undefined }));
       assert.equal(plugin, null, `kind ${JSON.stringify(kind)} must be rejected`);
-      assert.match(warnings, /manifest rejected: plugin '@idaria\/agent-facilitator' has identity\.kind .* which this kernel does not know \(it knows: integration, tool, skill, channel, model, archetype, system-module, agent-template, agent\)/);
+      assert.match(warnings, /manifest rejected: plugin '@idaria\/agent-facilitator' has identity\.kind .* which this kernel does not know \(it knows: integration, tool, skill, channel, model, archetype, system-function, agent-template, agent\)/);
     }
   });
 
@@ -119,7 +119,7 @@ describe('manifest kind', () => {
   });
 
   it('keeps every known kind, and a manifest without the field stays an agent plugin', () => {
-    for (const kind of ['agent', 'integration', 'channel', 'tool', 'skill', 'model', 'system-module', 'agent-template']) {
+    for (const kind of ['agent', 'integration', 'channel', 'tool', 'skill', 'model', 'system-function', 'agent-template']) {
       const doc = manifest({ kind, archetype: undefined });
       // A template package delivers at least one template (spec 2042 §5.10).
       if (kind === 'agent-template') doc['agent_templates'] = [{ id: 'hr', name: 'Hanna' }];

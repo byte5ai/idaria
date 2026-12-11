@@ -4,7 +4,7 @@ identity:
   id: "@idaria/orchestrator"
   name: "Agent Runtime"
   version: "0.1.0"
-  kind: "system-module"
+  kind: "system-function"
   domain: "core.orchestrator"
   description:
     en: "Runs the chat itself. It decides which tools an agent uses in each turn, brings memory and the knowledge graph into the answer, and has the result checked before it goes out. Every channel, from Teams to the web interface, talks to this plugin."

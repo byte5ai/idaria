@@ -78,7 +78,7 @@ describe('retired agent plugins (S3c)', () => {
     const result = activationResultOf(registry.get(GONE));
     assert.equal(result?.state, 'errored');
     assert.equal(result?.error_code, 'kind_retired');
-    assert.match(result?.error ?? '', /retired kind 'extension'.*update it to a version of kind 'system-module' or 'model', or uninstall it/);
+    assert.match(result?.error ?? '', /retired kind 'extension'.*update it to a version of kind 'system-function' or 'model', or uninstall it/);
     assert.deepEqual(registry.get(GONE)?.config, { region: 'eu' }, 'its config stays for the replacing version');
     assert.equal(registry.get(TOOL)?.status, 'active');
     assert.equal(logs.length, 1);

@@ -29,7 +29,7 @@ export function systemModuleToolNotice(
   pluginId: string,
   toolName: string,
 ): string | undefined {
-  if (kind !== 'system-module') return undefined;
+  if (kind !== 'system-function') return undefined;
   return (
     `[plugins] system module '${pluginId}' registered the model-facing tool '${toolName}': ` +
     'no agent can be granted it, because only capability plugins can be granted (ADR 0413). ' +

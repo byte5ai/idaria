@@ -453,7 +453,7 @@ export type PluginKind =
   /** Infrastructure of idaria itself (agent runtime, verifier, fast lane,
    *  memory system, Conductor …). Never attached to an agent; installing it
    *  needs a confirmation. */
-  | 'system-module'
+  | 'system-function'
   /** Presets of identity, personality and suggested capabilities that the
    *  operator turns into agents. Inactive metadata; never runs itself. */
   | 'agent-template'
@@ -476,7 +476,7 @@ export const PLUGIN_KINDS = [
   'channel',
   'model',
   'archetype',
-  'system-module',
+  'system-function',
   'agent-template',
   'agent',
 ] as const;
@@ -511,7 +511,7 @@ export function isLegacyKind(kind: PluginKind): boolean {
  *  new kind of agent, or infrastructure of idaria itself. (The retired kinds
  *  are not installed at all.) */
 export function installNeedsConfirmation(kind: PluginKind): boolean {
-  return kind === 'archetype' || kind === 'system-module';
+  return kind === 'archetype' || kind === 'system-function';
 }
 
 /**

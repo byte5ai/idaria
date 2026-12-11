@@ -10,7 +10,7 @@
  * provider credentials, admits the call inside the job's execution context
  * and returns the provider's response as it is (streamed).
  *
- * Both services are given only to plugins of kind `system-module`.
+ * Both services are given only to plugins of kind `system-function`.
  */
 
 /** One operator job, opened by the kernel for a system module. */

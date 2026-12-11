@@ -833,8 +833,8 @@ describe('ADR-0447 rule 10 — the kernel factories under src/ built without the
           : undefined,
     };
     const deps = {
-      pluginId: '@acme/system-module',
-      installedKind: 'system-module' as never,
+      pluginId: '@acme/system-function',
+      installedKind: 'system-function' as never,
       dependsOn: [],
       agentRegistry: () => registry,
       warn: () => undefined,

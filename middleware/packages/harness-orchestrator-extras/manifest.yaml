@@ -4,7 +4,7 @@ identity:
   id: "@idaria/orchestrator-extras"
   name: "Agent Runtime Extras"
   version: "0.3.1"
-  kind: "system-module"
+  kind: "system-function"
   domain: "core.orchestrator-extras"
   description:
     en: "Adds the steps around a chat turn that make answers better over time. It looks up relevant context before the turn, records facts in the knowledge graph afterwards, and recognises what a message is about."

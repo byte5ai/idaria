@@ -550,7 +550,7 @@ export function rawModelServiceAccess(input: {
 }): 'allow' | 'refuse' {
   if (!RAW_MODEL_SERVICE_NAMES.has(input.name)) return 'allow';
   if (input.kind === 'model') return 'allow';
-  if (input.bundled && input.kind === 'system-module') return 'allow';
+  if (input.bundled && input.kind === 'system-function') return 'allow';
   return 'refuse';
 }
 

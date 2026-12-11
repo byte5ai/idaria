@@ -4,7 +4,7 @@ identity:
   id: "@idaria/verifier"
   name: "Answer Verifier"
   version: "0.2.0"
-  kind: "system-module"
+  kind: "system-function"
   domain: "core.verifier"
   description:
     en: "Checks an answer before it reaches the user. It takes the claims apart, compares them against the knowledge graph and the source systems, and asks for a correction when something does not hold. The verdicts are kept, so contradictions become visible."

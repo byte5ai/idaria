@@ -436,7 +436,7 @@ describe('#2550 · agentEnvelope@1 hands out a facade (ADR-0408, ADR-0409 rules 
     registry.provide(
       AGENT_ENVELOPE_SERVICE_NAME,
       agentEnvelopeService<ChatAgent>(
-        (id) => (id === HELPER ? ('system-module' as never) : undefined),
+        (id) => (id === HELPER ? ('system-function' as never) : undefined),
         () => source,
         (a, c) => guardChatAgent(a, c.agentId, rules, () => undefined),
       ),

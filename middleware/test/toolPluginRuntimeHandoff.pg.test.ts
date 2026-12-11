@@ -194,7 +194,7 @@ describe('#470 C15 pre-activate ledger handoff', { skip: !pgAvailable }, () => {
         id: pluginId,
         name: pluginId,
         version: '1.0.0',
-        kind: 'system-module',
+        kind: 'system-function',
         domain: 'test.adopt',
       },
       lifecycle: { entry: 'dist/plugin.js' },

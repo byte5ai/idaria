@@ -14,7 +14,7 @@ import {
 
 describe('ADR 0413 · model-facing tools of a system module', () => {
   it('names a system module that registers a tool', () => {
-    const notice = systemModuleToolNotice('system-module', '@idaria/ui-orchestrator', 'canvas_publish_rows');
+    const notice = systemModuleToolNotice('system-function', '@idaria/ui-orchestrator', 'canvas_publish_rows');
     assert.match(notice ?? '', /'@idaria\/ui-orchestrator'.*'canvas_publish_rows'.*ADR 0413/);
   });
 
@@ -28,9 +28,9 @@ describe('ADR 0413 · model-facing tools of a system module', () => {
   it('warns once per plugin and tool', () => {
     const lines: string[] = [];
     const warn = createSystemModuleToolWarner((line) => lines.push(line));
-    warn('system-module', '@idaria/ui-orchestrator', 'canvas_publish_rows');
-    warn('system-module', '@idaria/ui-orchestrator', 'canvas_publish_rows');
-    warn('system-module', '@idaria/ui-orchestrator', 'canvas_publish_lumen');
+    warn('system-function', '@idaria/ui-orchestrator', 'canvas_publish_rows');
+    warn('system-function', '@idaria/ui-orchestrator', 'canvas_publish_rows');
+    warn('system-function', '@idaria/ui-orchestrator', 'canvas_publish_lumen');
     warn('tool', '@idaria/canvas-publish', 'canvas_publish_rows');
     assert.equal(lines.length, 2);
   });

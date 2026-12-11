@@ -75,7 +75,7 @@ function pluginOf(spec: {
       id: spec.id,
       name: spec.id,
       version: '1.0.0',
-      kind: 'system-module',
+      kind: 'system-function',
       domain: 'test.hardening',
     },
     requires: spec.requires ?? [],

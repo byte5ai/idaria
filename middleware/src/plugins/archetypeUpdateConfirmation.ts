@@ -89,8 +89,8 @@ function enforcedPart(archetype: PluginArchetype | undefined): string {
 }
 
 export function archetypeUpdateReasons(installed: Described, next: Described): ArchetypeUpdateReason[] {
-  if (next.kind === 'system-module') {
-    return installed.kind === 'system-module' ? [] : ['becomes_system_module'];
+  if (next.kind === 'system-function') {
+    return installed.kind === 'system-function' ? [] : ['becomes_system_module'];
   }
   if (next.kind !== 'archetype') return [];
   const reasons: ArchetypeUpdateReason[] = [];

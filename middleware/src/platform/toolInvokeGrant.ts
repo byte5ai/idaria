@@ -62,7 +62,7 @@ export type ToolInvokeAgent =
 
 export interface ToolInvokeRequest {
   readonly callerPluginId: string;
-  /** The caller is infrastructure of the instance (`kind: system-module` in
+  /** The caller is infrastructure of the instance (`kind: system-function` in
    *  its installed manifest). Decides one thing: whether it may name an agent. */
   readonly callerIsSystemModule: boolean;
   /** The plugins the caller declares it builds on (`depends_on`, transitive). */

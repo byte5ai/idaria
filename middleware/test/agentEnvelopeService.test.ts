@@ -45,7 +45,7 @@ describe('agentEnvelope@1', () => {
 
   it('is given to system modules only', () => {
     const kinds: Record<string, string> = {
-      '@idaria/ui-orchestrator': 'system-module',
+      '@idaria/ui-orchestrator': 'system-function',
       '@acme/tool': 'tool',
     };
     const registry = new ServiceRegistry();

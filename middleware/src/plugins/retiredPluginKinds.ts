@@ -16,7 +16,7 @@ import type { PluginKind } from '../api/admin-v1.js';
  * is the single place a retired kind is listed; add the next one here.
  */
 const RETIRED_MANIFEST_KINDS: ReadonlyMap<string, readonly PluginKind[]> = new Map<string, readonly PluginKind[]>([
-  ['extension', ['system-module', 'model']],
+  ['extension', ['system-function', 'model']],
 ]);
 
 /** A retired kind and the kinds that replace it. */
@@ -37,7 +37,7 @@ export function retiredManifestKinds(): readonly RetiredManifestKind[] {
   return [...RETIRED_MANIFEST_KINDS].map(([kind, successors]) => ({ kind, successors }));
 }
 
-/** `'system-module' or 'model'` — the kinds to declare instead. */
+/** `'system-function' or 'model'` — the kinds to declare instead. */
 export function successorKindsText(retired: RetiredManifestKind): string {
   return retired.successors.map((k) => `'${k}'`).join(' or ');
 }
