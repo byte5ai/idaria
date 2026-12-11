@@ -147,7 +147,9 @@ filtered, privacy refusal, boundary, invalid plan, tool not permitted): the inne
 Miss after the query ran (`tool-error`, `truncated`, `unmappable`, `empty-result`,
 `summary-unresolvable`; a planned column no returned record fills is `unmappable`, booked as a plan failure,
 and the cache is not written): the executed call goes to the agent as `ChatTurnInput.fastLaneCall` (output
-cut at 12,000 characters) and replays as its first tool round (`prefetchedOutput`), not run again; the CLI
+cut at 12,000 characters) and replays as its first tool round (`prefetchedOutput`), not run again: it passes the
+normal dispatch with the handler skipped and its input masked through the turn's prompt map, the run trace lists
+the call, so the verifier counts it as evidence, and a data-free note tells the agent not to repeat it; the CLI
 path gets a data-free hint. An agent-routed turn passes `routeHint` and `planHint`. Learned plans and the
 answer cache store no row data (literal-stripped inputs and examples in one memory file); without a Privacy
 Shield the cache stores nothing. Accepted: one quick model check per message on every non-canvas channel; a
