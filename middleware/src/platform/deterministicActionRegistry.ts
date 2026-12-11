@@ -14,7 +14,7 @@
  * don't declare it and keep using the compose/skeleton path ("the real magic"
  * of idaria UI — the model decides the shape from the data).
  *
- * Deny-by-default is preserved: a tool reaches the fast-path ONLY when it both
+ * Deny-by-default is preserved: a tool reaches the fast-lane ONLY when it both
  * declares `deterministic_action: true` here AND remains canvas-output
  * authorised for its sentinel to resolve. Registration is automatic per
  * manifest; the orchestrator's `deterministic_action_tools` config field stays

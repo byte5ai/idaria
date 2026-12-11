@@ -1,5 +1,5 @@
 /**
- * Spec 2042 §6 criterion 33, §5.12 fast-path row — the agent's boundaries
+ * Spec 2042 §6 criterion 33, §5.12 fast-lane row — the agent's boundaries
  * over the fast lane's planner summary.
  *
  * The summary is `prose`: a fast model wrote its template, and it goes out

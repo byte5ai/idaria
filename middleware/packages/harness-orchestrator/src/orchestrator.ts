@@ -7657,7 +7657,7 @@ export class Orchestrator {
    */
   private async resolveTurnModel(
     userMessage: string,
-    /** the fast-path triage's verdict for this turn (`ChatTurnInput.routeHint`)
+    /** the fast-lane triage's verdict for this turn (`ChatTurnInput.routeHint`)
      *  — taken as the routing decision, no second classifier call */
     routeHint?: 'simple' | 'complex',
   ): Promise<{
@@ -13064,7 +13064,7 @@ export class Orchestrator {
    * tools, domain tools). Called outside a turn scope, per-turn extras
    * (chat roster, Privacy v4 verbs) are simply absent and a per-turn
    * `isAvailable` that needs the scope hides its tool: the set errs small.
-   * The fast path (fastPathAgent.ts) may only run tools in this set.
+   * The fast lane (fastLaneAgent.ts) may only run tools in this set.
    */
   offeredToolNames(): ReadonlySet<string> {
     return new Set(
@@ -13091,7 +13091,7 @@ export class Orchestrator {
    * read-only, each with its own `invoke` (the domain tool's handler —
    * `ctx.tools.invoke` cannot reach a per-agent MCP tool), name-ordered
    * (`ChatAgent.offeredToolDefinitions`). Kernel tools (no `agentId`) and
-   * tools that declare `writeCapabilities` are left out; the fast path's
+   * tools that declare `writeCapabilities` are left out; the fast lane's
    * read classifier still decides which of the rest it plans for.
    * Plugin/server-authored text only — no turn data.
    */
@@ -13111,11 +13111,11 @@ export class Orchestrator {
         description: tool.spec.description,
         input_schema: tool.spec.input_schema,
         readOnly: true,
-        invoke: (input: unknown) => this.invokeFastPathMcpTool(tool, input),
+        invoke: (input: unknown) => this.invokeFastLaneMcpTool(tool, input),
       });
     }
     // a helper's own tools, `via` its domain tool: offered only while the
-    // domain tool is; the fast path's allow-list + read classifier decide
+    // domain tool is; the fast lane's allow-list + read classifier decide
     const names = new Set(out.map((d) => d.name));
     for (const tool of this.domainToolsByName.values()) {
       if (tool.helperTools === undefined || tool.mcpServerId !== undefined || !offered.has(tool.name)) continue;
@@ -13128,7 +13128,7 @@ export class Orchestrator {
           input_schema: inner.input_schema,
           via: tool.name,
           ...(tool.agentId !== undefined ? { agentId: tool.agentId } : {}),
-          invoke: (input: unknown) => this.invokeFastPathHelperTool(tool, inner, input),
+          invoke: (input: unknown) => this.invokeFastLaneHelperTool(tool, inner, input),
         });
       }
     }
@@ -13136,18 +13136,18 @@ export class Orchestrator {
   }
 
   /**
-   * Run an offered read-only MCP tool for the deterministic fast path —
+   * Run an offered read-only MCP tool for the deterministic fast lane —
    * outside a model turn, so the per-call checks of `dispatchToolInner` are
    * repeated here: still THIS instance's tool, still offered, plugin ready
    * and granted. Only with an attributable caller (`mcpUserKey` of the
    * surrounding turn scope): without one a per-user server would fail
    * closed anyway and a shared one would audit `unattributed` — so it
-   * refuses, and the fast path misses to the agent.
+   * refuses, and the fast lane misses to the agent.
    */
-  private async invokeFastPathMcpTool(tool: DomainTool, input: unknown): Promise<string> {
-    this.assertFastPathToolOffered(tool);
+  private async invokeFastLaneMcpTool(tool: DomainTool, input: unknown): Promise<string> {
+    this.assertFastLaneToolOffered(tool);
     if (!turnContext.current()?.mcpUserKey) {
-      throw new Error(`fast path: no attributable caller for ${tool.name}`);
+      throw new Error(`fast lane: no attributable caller for ${tool.name}`);
     }
     return tool.handle(input);
   }
@@ -13156,30 +13156,30 @@ export class Orchestrator {
    * The checks a model turn makes on a domain tool before it runs: still THIS
    * instance's tool, still offered, plugin ready and granted.
    */
-  private assertFastPathToolOffered(tool: DomainTool): void {
+  private assertFastLaneToolOffered(tool: DomainTool): void {
     const name = tool.name;
     if (this.domainToolsByName.get(name) !== tool || !this.offeredToolNames().has(name)) {
-      throw new Error(`fast path: tool ${name} is no longer offered`);
+      throw new Error(`fast lane: tool ${name} is no longer offered`);
     }
     if (!this.isToolAvailable(tool.agentId) || !this.isDomainToolGranted(tool)) {
-      throw new Error(`fast path: tool ${name} is not available to this agent`);
+      throw new Error(`fast lane: tool ${name} is not available to this agent`);
     }
   }
 
   /**
-   * Run a helper's own tool for the deterministic fast path — `via` its
+   * Run a helper's own tool for the deterministic fast lane — `via` its
    * domain tool, outside a model turn — with the checks a model turn would
-   * make on that domain tool ({@link assertFastPathToolOffered}) and, like an
+   * make on that domain tool ({@link assertFastLaneToolOffered}) and, like an
    * MCP read, only with an attributable caller of the kernel's turn scope.
    */
-  private async invokeFastPathHelperTool(
+  private async invokeFastLaneHelperTool(
     tool: DomainTool,
     inner: { readonly name: string; handle(input: unknown): Promise<string> },
     input: unknown,
   ): Promise<string> {
-    this.assertFastPathToolOffered(tool);
+    this.assertFastLaneToolOffered(tool);
     if (!turnContext.current()?.mcpUserKey) {
-      throw new Error(`fast path: no attributable caller for ${inner.name}`);
+      throw new Error(`fast lane: no attributable caller for ${inner.name}`);
     }
     return inner.handle(input);
   }

@@ -9,7 +9,7 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import { displayCell, mapRefreshRecords } from '../packages/harness-plugin-fast-path/src/refreshRecipes.js';
+import { displayCell, mapRefreshRecords } from '../packages/harness-plugin-fast-lane/src/refreshRecipes.js';
 
 describe('displayCell', () => {
   it('many2one pair → its name', () => {

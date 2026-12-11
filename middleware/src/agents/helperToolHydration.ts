@@ -485,7 +485,7 @@ export function mcpGrantToDomainTool(
     mcpServerId: cfg.id,
     mcpServerName: cfg.name,
     // only when the native name kept the WHOLE tool name: a 64-char cut can
-    // drop the verb the fast path's name check relies on
+    // drop the verb the fast lane's name check relies on
     ...(descriptor.readOnlyHint === true && spec.name === untruncatedMcpName(cfg.name, descriptor.name)
       ? { readOnly: true }
       : {}),

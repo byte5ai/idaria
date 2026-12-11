@@ -3436,7 +3436,7 @@ export function createOperatorAgentsRouter(
   });
 
   // ── fast lane (#1876, spec 2042 §8 item 10) ───────────────────────────
-  // The fast path is the agent's own fast lane: simple data questions are
+  // The fast lane is the agent's own fast lane: simple data questions are
   // answered without the full agent loop, under the agent's identity. The
   // operator switches it per agent; a facilitator never has one.
   router.get('/:slug/fast-lane', async (req: Request, res: Response) => {
@@ -3450,7 +3450,7 @@ export function createOperatorAgentsRouter(
         res.status(404).json({ error: 'not_found' });
         return;
       }
-      const available = !archetypeOmits(agent, 'fast_path');
+      const available = !archetypeOmits(agent, 'fast_lane');
       res.json({
         slug: agent.slug,
         enabled: available && agent.fastLane !== false,
@@ -3475,7 +3475,7 @@ export function createOperatorAgentsRouter(
         res.status(404).json({ error: 'not_found' });
         return;
       }
-      if (body.enabled) assertArchetypeAllows(agent, 'fast_path');
+      if (body.enabled) assertArchetypeAllows(agent, 'fast_lane');
       const previous = agent.fastLane !== false;
       const revision = await claimRevision(live.store, agent.id, 'fast_lane', expected);
       await live.store.updateAgent(agent.id, { fastLane: body.enabled });

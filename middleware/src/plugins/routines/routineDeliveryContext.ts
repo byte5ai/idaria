@@ -20,7 +20,7 @@ export const MAX_DELIVERY_CHARS = 2_000;
 /**
  * ADR 0244 — only deliveries of the last day: older reports are not context
  * of today's turn. Since #2317 (ADR-0278) the block travels as
- * `conversationContextHint`, which keeps the chat on the fast path and is
+ * `conversationContextHint`, which keeps the chat on the fast lane and is
  * dropped (not the turn) when it cannot be masked.
  */
 export const DELIVERY_CONTEXT_WINDOW_MS = 24 * 60 * 60 * 1000;

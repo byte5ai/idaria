@@ -725,7 +725,7 @@ export interface PrivacyStoredTextScopeRequest {
    * Scheduling lane of the run's C1 (NER sidecar) calls. Default
    * `background`: memory jobs and learned-example masking run off any
    * turn's critical path. `interactive` for a mask a turn is waiting on
-   * (the fast-path triage, the canvas skeleton composer, the in-place
+   * (the fast-lane triage, the canvas skeleton composer, the in-place
    * planner) — the sidecar serves those first. Results are identical.
    */
   readonly priority?: PrivacyStoredTextPriority;

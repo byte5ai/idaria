@@ -122,7 +122,7 @@ export interface AgentRow {
   readonly agentToAgent?: AgentToAgentMode;
   /**
    * #1876 — the agent's fast lane switch (`agents.fast_lane`, 0096): may the
-   * fast path answer simple data questions for it? Absent on a DB that
+   * fast lane answer simple data questions for it? Absent on a DB that
    * predates 0096, which reads as on (today's behaviour).
    */
   readonly fastLane?: boolean;

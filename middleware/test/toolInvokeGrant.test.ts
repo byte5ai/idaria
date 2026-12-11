@@ -123,7 +123,7 @@ describe('a call kernel code states the agent for (the fast lane)', () => {
         request({ callerIsSystemFunction: true, agent: { kind: 'acting', grants: grants(true, [], false) } }),
       ),
       { allowed: true, via: 'agent_grant' },
-      'a system function (the fast-path module) is part of every agent it acts for',
+      'a system function (the fast-lane module) is part of every agent it acts for',
     );
   });
 

@@ -18,7 +18,7 @@ import { InMemorySecretVault } from '../src/secrets/vault.js';
  */
 
 const CANVAS = '@idaria/ui-orchestrator';
-const FAST_PATH = '@idaria/fast-path';
+const FAST_LANE = '@idaria/fast-path';
 const KEY = providerApiKeyVaultKey('anthropic');
 
 async function boot(installCanvas: boolean): Promise<InMemorySecretVault> {
@@ -50,7 +50,7 @@ describe('provider key mirror → standalone canvas plugin', () => {
   it('copies nothing into the scope of a canvas plugin that is not installed', async () => {
     const vault = await boot(false);
     assert.equal(await vault.get(CANVAS, KEY), undefined);
-    assert.equal(await vault.get(FAST_PATH, KEY), 'sk-test', 'the built-in fast path is unaffected');
+    assert.equal(await vault.get(FAST_LANE, KEY), 'sk-test', 'the built-in fast lane is unaffected');
   });
 
   it('mirrors the keys once the canvas plugin is installed', async () => {

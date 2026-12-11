@@ -63,7 +63,7 @@ import {
   wrapChatAgentWithConversationContext,
   type ConversationContextLookup,
 } from './conversationContextAgent.js';
-import { wrapChatAgentWithFastPath, type FastPathTriagePort } from './fastPathAgent.js';
+import { wrapChatAgentWithFastLane, type FastLaneTriagePort } from './fastLaneAgent.js';
 import { uploadIngestDecider, wrapChatAgentWithUploadIngest } from './uploadIngest.js';
 import type { Microsoft365Accessor } from './microsoft365-shim.js';
 import type { NativeToolRegistry } from './nativeToolRegistry.js';
@@ -327,7 +327,7 @@ export interface AgentRuntimeConfig {
    * NOTHING the archetype's descriptor omits (`archetypeOmits`). For a
    * `facilitator` that is everything that would make a moderator partial: no
    * memory tool or binder, no recall, capture or learning, no knowledge
-   * graph, no calendar tools, no working modes, no fast path. Its identity
+   * graph, no calendar tools, no working modes, no fast lane. Its identity
    * ends with the neutrality contract, its tools are exactly those of its
    * granted plugins, and outside a group or an engine-run turn its
    * `ChatAgent` answers with a fixed refusal. Absent = `standard`.
@@ -412,12 +412,12 @@ export interface OrchestratorDeps {
    */
   readonly isPluginToolsReady?: (agentId: string) => boolean;
   /**
-   * The deterministic fast path (`fastPath@1`, `@idaria/fast-path`), resolved
+   * The deterministic fast lane (`fastLane@1`, `@idaria/fast-path`), resolved
    * LAZILY per turn. When present, every bundle agent is wrapped in
-   * {@link wrapChatAgentWithFastPath} — outside the verifier — so every
+   * {@link wrapChatAgentWithFastLane} — outside the verifier — so every
    * non-canvas channel gets the one-call triage. Absent → no wrapper.
    */
-  readonly fastPath?: () => FastPathTriagePort | undefined;
+  readonly fastLaneService?: () => FastLaneTriagePort | undefined;
   /**
    * #2043 — does the facilitation engine drive this conversation for this
    * agent (it holds the agent's message subscription there)? Then a
@@ -427,7 +427,7 @@ export interface OrchestratorDeps {
   /**
    * #2316 (ADR-0279) — the conversation's data block by session scope (a
    * channel chat's recent routine deliveries). Fills
-   * `ChatTurnInput.conversationContextHint` outside the fast path when the
+   * `ChatTurnInput.conversationContextHint` outside the fast lane when the
    * caller set none. Absent = no lookup. Not for facilitators.
    */
   readonly conversationContext?: ConversationContextLookup;
@@ -717,10 +717,10 @@ export function buildOrchestratorForAgent(
     config.agentId,
     deps.runTraceStats,
   );
-  // Fast path for every non-canvas channel — outermost, outside the verifier
-  // (fastPathAgent.ts says why a hit may bypass it). A hit is recorded
+  // Fast lane for every non-canvas channel — outermost, outside the verifier
+  // (fastLaneAgent.ts says why a hit may bypass it). A hit is recorded
   // through THIS bundle's session logger like any other turn.
-  // #2060 — a facilitator takes no fast path (it would answer for someone)
+  // #2060 — a facilitator takes no fast lane (it would answer for someone)
   // and is wrapped by the refusal gate instead; see `facilitatorAgent.ts`.
   // #2088 — one question per thing left out, answered by the descriptor.
   const omits = (omission: ArchetypeOmission): boolean => archetypeOmits(config, omission);
@@ -731,8 +731,8 @@ export function buildOrchestratorForAgent(
     ? []
     : workingModesKeepingIdentity(config.workingModes ?? [], config.archetype, config.agentId);
   // #1876 — the fast lane is the agent's own, switchable per agent.
-  const fastPathDeps =
-    isFacilitator || omits('fast_path') || config.fastLane === false ? undefined : deps.fastPath;
+  const fastLaneDeps =
+    isFacilitator || omits('fast_lane') || config.fastLane === false ? undefined : deps.fastLaneService;
   // #2085 — the agent's boundaries over its data plans: presets checked
   // deterministically, free-text rules by its classifier model.
   const dataPlanGuard = createDataPlanGuard({
@@ -758,7 +758,7 @@ export function buildOrchestratorForAgent(
         }
       : {}),
   });
-  const withFastPath = (agent: ChatAgent): ChatAgent =>
+  const withFastLane = (agent: ChatAgent): ChatAgent =>
     isFacilitator
       ? wrapFacilitatorAgent(agent, {
           agentSlug: config.agentId,
@@ -777,11 +777,11 @@ export function buildOrchestratorForAgent(
           disclose: (answer, input) => orchestrator.discloseCliAnswer(answer, input),
           log: (m) => console.log(m),
         })
-      : fastPathDeps === undefined
+      : fastLaneDeps === undefined
       ? agent
-      : wrapChatAgentWithFastPath(agent, {
-          fastPath: fastPathDeps,
-          // the tools THIS Agent's orchestrator offers — the fast path runs
+      : wrapChatAgentWithFastLane(agent, {
+          fastLaneService: fastLaneDeps,
+          // the tools THIS Agent's orchestrator offers — the fast lane runs
           // nothing else (a per-Agent tool set is respected)
           permittedTools: () => orchestrator.offeredToolNames(),
           // …and their definitions: read tools of every plugin get a generic
@@ -876,7 +876,7 @@ export function buildOrchestratorForAgent(
       }
     },
   });
-  // #2316 (ADR-0279) — outside the fast path, so its triage keeps the turn
+  // #2316 (ADR-0279) — outside the fast lane, so its triage keeps the turn
   // and a turn it hands on carries the block.
   const withConversationContext = (agent: ChatAgent): ChatAgent =>
     isFacilitator || deps.conversationContext === undefined
@@ -898,7 +898,7 @@ export function buildOrchestratorForAgent(
         // recalled when they ask "how do you know?".
         withAnswerDetailsRecall(
           withIdentityGuard(
-            withConversationContext(withFastPath(withAnswerDetailsNote(agent, answerDetails))),
+            withConversationContext(withFastLane(withAnswerDetailsNote(agent, answerDetails))),
             emitter,
             deps.markKernelBuilt,
           ),

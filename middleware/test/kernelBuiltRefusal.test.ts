@@ -47,9 +47,9 @@ import {
 } from '@idaria/orchestrator/dist/kernelBuilt.js';
 import { CliChatAgent, type CliChatAgentDeps } from '@idaria/orchestrator/dist/cliChatAgent.js';
 import {
-  wrapChatAgentWithFastPath,
-  type FastPathTriagePort,
-} from '@idaria/orchestrator/dist/fastPathAgent.js';
+  wrapChatAgentWithFastLane,
+  type FastLaneTriagePort,
+} from '@idaria/orchestrator/dist/fastLaneAgent.js';
 import type { GuardDirectoryEntry } from '@idaria/orchestrator/dist/identityGuard/deterministic.js';
 import { IdentityGuard } from '@idaria/orchestrator/dist/identityGuard/guard.js';
 import { withIdentityGuard } from '@idaria/orchestrator/dist/identityGuard/guardedChatAgent.js';
@@ -429,14 +429,14 @@ describe('ADR-0447 rule 10 — holders of @idaria/orchestrator built without the
     assert.equal(marked.reads, 1);
   });
 
-  it('wrapChatAgentWithFastPath: the acting agent refuses the triage, the turn falls to the agent', async (t) => {
+  it('wrapChatAgentWithFastLane: the acting agent refuses the triage, the turn falls to the agent', async (t) => {
     const watch = watchErrors(t);
     const run = async (
       mark: boolean,
     ): Promise<{ readonly triaged: number; readonly turns: number; readonly log: string[] }> => {
       let triaged = 0;
       const log: string[] = [];
-      const port: FastPathTriagePort = {
+      const port: FastLaneTriagePort = {
         channelEnabled: () => true,
         triageChatTurn: async () => {
           triaged += 1;
@@ -444,8 +444,8 @@ describe('ADR-0447 rule 10 — holders of @idaria/orchestrator built without the
         },
       };
       const inner = countingAgent();
-      const wrapped = wrapChatAgentWithFastPath(inner.agent, {
-        fastPath: () => port,
+      const wrapped = wrapChatAgentWithFastLane(inner.agent, {
+        fastLaneService: () => port,
         permittedTools: () => new Set(['odoo_query']),
         privacyGuarded: () => false,
         grants,

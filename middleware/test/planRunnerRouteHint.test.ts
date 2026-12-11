@@ -6,7 +6,7 @@ import type { LlmCompleteResult, PluginContext } from '@idaria/plugin-api';
 import type { TurnHook, TurnHookPayload, TurnHookPoint } from '@idaria/orchestrator';
 import { activate } from '@idaria/plugin-plan-runner';
 
-// The fast-path triage classifies every chat turn before the orchestrator
+// The fast-lane triage classifies every chat turn before the orchestrator
 // runs; on a `simple` verdict (one direct answer / one tool call) the
 // plan-runner's `onBeforeTurn` used to spend two more Haiku calls — the gate
 // and, when the gate said PLAN for an open question, a materialised plan the
@@ -83,7 +83,7 @@ const payload = (extra: Partial<TurnHookPayload> = {}): TurnHookPayload => ({
   ...extra,
 });
 
-describe('plan-runner onBeforeTurn × fast-path routeHint', () => {
+describe('plan-runner onBeforeTurn × fast-lane routeHint', () => {
   it('a `simple` verdict skips the gate and the materialiser — no model call, no plan', async () => {
     const w = await buildWorld();
     try {
@@ -91,7 +91,7 @@ describe('plan-runner onBeforeTurn × fast-path routeHint', () => {
       assert.equal(w.llmCalls, 0, 'neither the gate nor the materialiser ran');
       assert.equal(annotations, undefined, 'no plan annotation for the stream');
       assert.ok(
-        w.logs.includes('[plan-runner] skipped (fast-path routed simple)'),
+        w.logs.includes('[plan-runner] skipped (fast-lane routed simple)'),
         'the skip is logged',
       );
     } finally {

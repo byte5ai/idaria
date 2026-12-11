@@ -13,8 +13,8 @@ import { describe, it } from 'node:test';
 import {
   applyRefreshSource,
   parseRefreshSource,
-} from '../packages/harness-plugin-fast-path/src/refreshRecipes.js';
-import { createRecipeStore } from '../packages/harness-plugin-fast-path/src/recipeStore.js';
+} from '../packages/harness-plugin-fast-lane/src/refreshRecipes.js';
+import { createRecipeStore } from '../packages/harness-plugin-fast-lane/src/recipeStore.js';
 
 describe('refresh recipes (LLM-free path)', () => {
   it('parseRefreshSource whitelists shape and drops junk', () => {

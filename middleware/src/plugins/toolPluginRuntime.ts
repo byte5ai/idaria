@@ -819,7 +819,7 @@ export class ToolPluginRuntime {
     // manifest's `canvas_output: true` / `deterministic_action: true`
     // capability declarations into the kernel registries. Hot installs flow
     // through this same path, so a fresh plugin needs no orchestrator
-    // re-activation to be authorised for canvas sentinels or the fast-path.
+    // re-activation to be authorised for canvas sentinels or the fast-lane.
     const canvasOutputIds = canvasOutputToolIds(catalogEntry.manifest);
     if (canvasOutputIds.length > 0) {
       this.deps.canvasOutputRegistry?.register(agentId, canvasOutputIds);

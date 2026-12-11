@@ -16,7 +16,7 @@ export type ConversationContextLookup = (sessionScope: string, agentSlug: string
  * Fills `ChatTurnInput.conversationContextHint` from the kernel's lookup when
  * the caller set none — so a Teams, Telegram, Slack, Discord or WhatsApp turn
  * sees what routines delivered into that chat, like the web chat (ADR 0244),
- * without any channel plugin passing it. Sits outside the fast path: the field
+ * without any channel plugin passing it. Sits outside the fast lane: the field
  * is no pass-through reason there (ADR-0278), and a turn it hands on keeps it.
  * A lookup that fails costs the block, never the turn.
  */
@@ -38,7 +38,7 @@ export function wrapChatAgentWithConversationContext(
     }
   };
   return {
-    // Kept reachable for introspection, like the fast-path wrapper's.
+    // Kept reachable for introspection, like the fast-lane wrapper's.
     inner,
     async chat(input: ChatTurnInput): Promise<SemanticAnswer> {
       return inner.chat(await enrich(input));

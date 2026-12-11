@@ -18,7 +18,7 @@
  * Postgres is configured.
  *
  * Pool sizing: every in-flight request holds one client inside the first-admin
- * transaction while the fast-path `count()` and the fire-and-forget
+ * transaction while the fast-lane `count()` and the fire-and-forget
  * `markLoginNow` of the others need clients too, so the pool is sized above N.
  * A pool of 2 would serialise the requests in the pool queue and let a broken
  * handler pass for the wrong reason.

@@ -7122,7 +7122,7 @@ async function main(): Promise<void> {
             if (def.readOnly !== true) continue;
             const invokeMcp = def.invoke;
             // #547 — the rows are the call's `structuredContent`, not its
-            // text mirror (often prose). The fast-path invoker refuses a call
+            // text mirror (often prose). The fast-lane invoker refuses a call
             // without an attributable caller (a trigger firing), and an
             // unattended or identity-less call is refused by the manager
             // (ADR-0206), so the identity concern that kept MCP tools out of

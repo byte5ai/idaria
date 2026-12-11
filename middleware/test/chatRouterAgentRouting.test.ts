@@ -361,6 +361,6 @@ describe('createChatRouter (Phase A)', () => {
     });
     assert.equal(res.status, 200);
     assert.ok(seen?.conversationContextHint?.includes('Morning report'), 'the delivery is context of the turn');
-    assert.equal(seen?.extraSystemHint, undefined, 'and does not take the fast path away');
+    assert.equal(seen?.extraSystemHint, undefined, 'and does not take the fast lane away');
   });
 });

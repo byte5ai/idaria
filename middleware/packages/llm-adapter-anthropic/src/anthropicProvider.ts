@@ -557,7 +557,7 @@ function buildParams(req: LlmRequest): Record<string, unknown> {
  * 400 there: Haiku 4.5, Sonnet 4.5 and the generations before them (effort is
  * GA from the 4.6 generation; Opus 4.5 takes it behind {@link EFFORT_BETA}).
  * The `LlmRequest` contract: an adapter IGNORES an effort the model cannot
- * take, with a one-time warning — a caller's `effort: 'low'` (fast-path,
+ * take, with a one-time warning — a caller's `effort: 'low'` (fast-lane,
  * extras, verifier calls on a fast model) must never break a turn on an
  * install whose fast class is still Haiku 4.5.
  */

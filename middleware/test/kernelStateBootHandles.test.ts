@@ -308,7 +308,7 @@ function closeKernelSlotsOnce(): void {
 
 /** Every installer with named slots, and all of its slots. */
 const SLOTTED: ReadonlyArray<readonly [string, (slot: never) => unknown, readonly string[]]> = [
-  ['acting agent', installActingAgent, ['fastPath', 'kernel', 'toolInvoke']],
+  ['acting agent', installActingAgent, ['fastLane', 'kernel', 'toolInvoke']],
   ['agent turn', installAgentTurns, ['cli', 'kernel', 'orchestrator']],
   ['answer record gate', installAnswerRecordGates, ['guard', 'kernel']],
   [

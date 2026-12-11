@@ -33,7 +33,7 @@ const VERIFIER_TOOL_ID = '@idaria/verifier';
 /** The canvas orchestrator — a standalone plugin (Hub / ZIP upload), not a
  *  built-in. Named here only as a key-mirror target. */
 const UI_ORCHESTRATOR_TOOL_ID = '@idaria/ui-orchestrator';
-const FAST_PATH_TOOL_ID = '@idaria/fast-path';
+const FAST_LANE_TOOL_ID = '@idaria/fast-path';
 /** Providers whose API keys are mirrored into the canvas plugin's scope. */
 const MIRRORED_PROVIDERS = ['anthropic', 'openai', 'mistral'] as const;
 
@@ -1333,13 +1333,13 @@ async function mirrorProviderKeysToUiOrchestrator(
     const legacy = legacyProviderApiKeyVaultKey(provider);
     if (legacy !== undefined) vaultKeys.push(legacy);
   }
-  // The fast-path triage (@idaria/fast-path) makes its own `ctx.llm` call
+  // The fast-lane triage (@idaria/fast-path) makes its own `ctx.llm` call
   // too — same reason, same mirror.
   for (const [target, why, installedOnly] of [
     [UI_ORCHESTRATOR_TOOL_ID, 'canvas LLM enablement', true],
     // Built-in: may not be registered yet on a first boot (the built-in
     // bootstrap runs after this), so it is mirrored unconditionally.
-    [FAST_PATH_TOOL_ID, 'fast-path triage LLM enablement', false],
+    [FAST_LANE_TOOL_ID, 'fast-lane triage LLM enablement', false],
   ] as const) {
     if (installedOnly && !deps.registry.has(target)) continue;
     const updates: Record<string, string> = {};

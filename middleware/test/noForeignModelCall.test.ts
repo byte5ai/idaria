@@ -15,7 +15,7 @@
  *    their own agent-turn context; an unaddressed web message gets the
  *    `system` notice and the gate sees no call at all (JSON and stream).
  *  - criterion 8: the unaddressed `no_agent` turn's usage is empty; in an
- *    addressed turn of a built agent (`buildForAgent`) the fast path's
+ *    addressed turn of a built agent (`buildForAgent`) the fast lane's
  *    planning, the model routing classifier and the agent loop all run in
  *    the addressed agent's execution context.
  */
@@ -52,7 +52,7 @@ import {
 } from '@idaria/usage-telemetry';
 
 import type { OrchestratorDeps } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
-import type { FastPathTriagePort } from '../packages/harness-orchestrator/src/fastPathAgent.js';
+import type { FastLaneTriagePort } from '../packages/harness-orchestrator/src/fastLaneAgent.js';
 import { buildForAgent } from '../packages/harness-orchestrator/src/registry/applyDiff.js';
 import { SnapshotRoutingView } from '../packages/harness-orchestrator/src/registry/routingView.js';
 import type { AgentRow, ConfigSnapshot } from '../packages/harness-orchestrator/src/registry/configStore.js';
@@ -257,7 +257,7 @@ describe('criteria 8 and 14 — no model call before or instead of the agent', (
   });
 });
 
-// ── an addressed turn: fast-path planning, routing and the agent loop ──────
+// ── an addressed turn: fast-lane planning, routing and the agent loop ──────
 
 function scriptedProvider(): LlmProvider {
   const final = (text: string): LlmResponse =>
@@ -300,7 +300,7 @@ function scriptedProvider(): LlmProvider {
   } as unknown as LlmProvider;
 }
 
-function builtAgentDeps(fastPath: FastPathTriagePort): OrchestratorDeps {
+function builtAgentDeps(fastLaneService: FastLaneTriagePort): OrchestratorDeps {
   const names = new Set<string>();
   return {
     provider: scriptedProvider(),
@@ -319,19 +319,19 @@ function builtAgentDeps(fastPath: FastPathTriagePort): OrchestratorDeps {
     nudgeRegistry: new InMemoryNudgeRegistry(),
     responseGuard: () => undefined,
     privacyGuard: () => undefined,
-    fastPath: () => fastPath,
+    fastLaneService: () => fastLaneService,
     markKernelBuilt: markSrcKernelBuilt,
   } as unknown as OrchestratorDeps;
 }
 
 describe('criterion 8 — every model call of an addressed turn runs in the addressed agent', () => {
-  it('criterion 8: fast-path planning, model routing and the agent loop all run in the addressed agent envelope', async () => {
+  it('criterion 8: fast-lane planning, model routing and the agent loop all run in the addressed agent envelope', async () => {
     const recorder = recordModelCalls();
     try {
       const triaged: Array<ModelExecutionContext | undefined> = [];
       // The fast lane's planning call (its model sits behind the same gate);
       // it hands the turn to the agent without a route, so routing classifies.
-      const fastPath: FastPathTriagePort = {
+      const fastLaneService: FastLaneTriagePort = {
         channelEnabled: () => true,
         triageChatTurn: () => {
           triaged.push(currentExecutionContext());
@@ -340,7 +340,7 @@ describe('criterion 8 — every model call of an addressed turn runs in the addr
         },
       };
       const row: AgentRow = { ...agentRow('strategist'), id: '00000000-0000-0000-0000-0000000000aa' };
-      const built = buildForAgent(row, builtAgentDeps(fastPath), {
+      const built = buildForAgent(row, builtAgentDeps(fastLaneService), {
         model: 'opus',
         maxTokens: 100,
         maxToolIterations: 2,
@@ -351,7 +351,7 @@ describe('criterion 8 — every model call of an addressed turn runs in the addr
       assert.ok(String(done?.['answer'] ?? '').startsWith('Der Stand ist gut.'), JSON.stringify(done));
 
       const strategist = { kind: 'agent_turn', ownerId: 'strategist', agentSlug: 'strategist' };
-      assert.deepEqual(triaged, [strategist], 'the fast path planned outside the agent');
+      assert.deepEqual(triaged, [strategist], 'the fast lane planned outside the agent');
       assert.equal(recorder.calls.length, 3, 'planning + routing + loop');
       for (const call of recorder.calls) assert.deepEqual(call.context, strategist);
     } finally {

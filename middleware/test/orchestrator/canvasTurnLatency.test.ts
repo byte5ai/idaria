@@ -1,5 +1,5 @@
 /**
- * Canvas-turn latency — the kernel side of the canvas fast path.
+ * Canvas-turn latency — the kernel side of the canvas fast lane.
  *
  * A canvas turn (`input.canvasSessionId` set) used to pay for machinery the
  * canvas client throws away. These tests pin the four kernel changes:

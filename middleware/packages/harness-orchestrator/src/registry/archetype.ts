@@ -30,7 +30,7 @@ export const ARCHETYPE_OMISSIONS = [
   'default_agent',
   'channel_binding',
   'working_mode',
-  'fast_path',
+  'fast_lane',
   'agent_to_agent',
   'consultation',
   'helper',
@@ -165,7 +165,7 @@ const FACILITATOR_DESCRIPTOR: ArchetypeDescriptor = Object.freeze({
       'a facilitator cannot be the default agent; it never answers for or as someone',
     channel_binding:
       'a facilitator speaks only as its own channel identity; a channel binding would let it answer through another bot',
-    fast_path: 'a facilitator does not use the fast lane',
+    fast_lane: 'a facilitator does not use the fast lane',
     agent_to_agent: 'a facilitator neither talks to other agents nor is addressed by them',
     consultation: 'a facilitator neither consults other agents nor is consulted by them',
     helper: 'a facilitator has no helpers and is not attached to other agents',

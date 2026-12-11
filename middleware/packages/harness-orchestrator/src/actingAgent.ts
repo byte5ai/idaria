@@ -43,13 +43,13 @@ export interface ActingAgentRunner {
 
 /**
  * #2716 / ADR 0442 — the one way to state an acting agent. Slots: the fast
- * lane (`fastPath`) and the kernel's `ctx.tools.invoke` gate (`toolInvoke`)
+ * lane (`fastLane`) and the kernel's `ctx.tools.invoke` gate (`toolInvoke`)
  * take theirs when their modules load; `kernel` is the kernel's boot slot. A
  * second take throws. Not in the package index.
  */
-export const installActingAgent = consumerHandles<'fastPath' | 'kernel' | 'toolInvoke', ActingAgentRunner, 'fastPath' | 'toolInvoke'>(
+export const installActingAgent = consumerHandles<'fastLane' | 'kernel' | 'toolInvoke', ActingAgentRunner, 'fastLane' | 'toolInvoke'>(
   'acting agent',
-  ['fastPath', 'kernel', 'toolInvoke'],
+  ['fastLane', 'kernel', 'toolInvoke'],
   {
     async run<T>(grants: AgentTurnGrants, fn: () => Promise<T>, identity?: AgentTurnIdentity): Promise<T> {
       const scope: ActingScope = {
@@ -65,7 +65,7 @@ export const installActingAgent = consumerHandles<'fastPath' | 'kernel' | 'toolI
       }
     },
   },
-  { fastPath: 'fast-lane wrapper', toolInvoke: 'ctx.tools.invoke gate' },
+  { fastLane: 'fast-lane wrapper', toolInvoke: 'ctx.tools.invoke gate' },
 );
 
 /**

@@ -2,10 +2,10 @@ import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
 import type { ChatAgent, ChatTurnInput, SemanticAnswer } from '@idaria/channel-sdk';
-import type { FastLlm } from '../packages/harness-plugin-fast-path/src/fastPath.js';
-import { mapRefreshRecords } from '../packages/harness-plugin-fast-path/src/refreshRecipes.js';
-import { ROUTER_TOOL, routeTurn } from '../packages/harness-plugin-fast-path/src/router.js';
-import type { ChatTriageOutcome } from '../packages/harness-plugin-fast-path/src/service.js';
+import type { FastLlm } from '../packages/harness-plugin-fast-lane/src/fastLane.js';
+import { mapRefreshRecords } from '../packages/harness-plugin-fast-lane/src/refreshRecipes.js';
+import { ROUTER_TOOL, routeTurn } from '../packages/harness-plugin-fast-lane/src/router.js';
+import type { ChatTriageOutcome } from '../packages/harness-plugin-fast-lane/src/service.js';
 import {
   FAST_LANE_HANDOFF_MAX_OUTPUT_CHARS,
   FAST_LANE_HANDOFF_OMITTED_OUTPUT,
@@ -13,7 +13,7 @@ import {
   fastLaneCliHint,
   fastLaneToolResultNote,
 } from '../packages/harness-orchestrator/src/fastLaneHandoff.js';
-import { wrapChatAgentWithFastPath } from './_helpers/kernelBuiltHoldersSrc.js';
+import { wrapChatAgentWithFastLane } from './_helpers/kernelBuiltHoldersSrc.js';
 
 /**
  * W17 — fast-lane misses: a wrong map is refused (#1898), the router can say
@@ -86,8 +86,8 @@ describe('fast lane hands its executed call to the agent (#1930, #2300)', () => 
       },
       chatStream: async function* () {},
     } as unknown as ChatAgent;
-    const wrapped = wrapChatAgentWithFastPath(inner, {
-      fastPath: () => ({ channelEnabled: () => true, triageChatTurn: () => Promise.resolve(outcome) }),
+    const wrapped = wrapChatAgentWithFastLane(inner, {
+      fastLaneService: () => ({ channelEnabled: () => true, triageChatTurn: () => Promise.resolve(outcome) }),
       permittedTools: () => new Set(['odoo_query']),
       privacyGuarded: () => privacyGuarded,
       log: () => {},

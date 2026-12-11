@@ -4,7 +4,7 @@
  * The kernel provider pool (`llmProviderPool@1`, `src/index.ts`) reads the
  * scope `@idaria/orchestrator`; the scope keeps that id because every reader
  * (provider readiness, model discovery, the ChatGPT token store, the shared
- * Anthropic client, the mirrored keys of the canvas and fast-path plugins)
+ * Anthropic client, the mirrored keys of the canvas and fast-lane plugins)
  * already reads it, and renaming it would move every credential of every
  * install. The orchestrator, the verifier and orchestrator-extras build their
  * providers from that pool only.

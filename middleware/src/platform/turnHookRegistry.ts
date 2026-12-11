@@ -39,7 +39,7 @@ export interface TurnHookContext {
 
 export interface TurnHookPayload {
   readonly userMessage?: string;
-  /** `onBeforeTurn`: the fast-path triage's verdict (see `@idaria/orchestrator`). */
+  /** `onBeforeTurn`: the fast-lane triage's verdict (see `@idaria/orchestrator`). */
   readonly routeHint?: 'simple' | 'complex';
   /** `onBeforeTurn`: the decision model's plan verdict (see `@idaria/orchestrator`). */
   readonly planHint?: 'plan' | 'direct';
