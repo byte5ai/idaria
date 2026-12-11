@@ -36,7 +36,7 @@ The shell supervises, it never reimplements: it starts the embedded database, th
 the web UI, all ordinary builds shipped unpacked in the installer; the web UI is built from the
 operator-UI commit the core pins ([ADR-0364](0364-operator-ui-lives-in-its-own-repository-core-pins-a-commit.md)).
 The children run on Electron's own embedded Node, so no separate Node is installed; servers, CI and
-development run the kernel on Node 22. The kernel connects to the bundled PostgreSQL through its
+development run the kernel on Node 26. The kernel connects to the bundled PostgreSQL through its
 normal database URL and runs all existing migrations. The shell tells the kernel how it runs
 through environment it sets last, so an inherited value cannot override it, and changes defaults
 only where a single machine demands it (the kernel's mDNS advertiser is off unless the user set
@@ -64,3 +64,5 @@ The rules that implement this decision: [DEP-13](../areas/deployment.md#dep-13),
 [DSK-1](../areas/desktop.md#dsk-1), [DSK-2](../areas/desktop.md#dsk-2).
 
 ## Changes
+
+- 2026-12-11, #2980: servers, CI and development moved from Node 22 to Node 26; the decision is unchanged.

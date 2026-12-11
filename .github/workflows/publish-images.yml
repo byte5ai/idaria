@@ -160,6 +160,9 @@ jobs:
           file: ${{ matrix.dockerfile }}
           platforms: linux/${{ matrix.arch }}
           labels: ${{ steps.meta.outputs.labels }}
+          # The base images are `node:<major>` tags (DEP-16): always resolve
+          # them anew, so a release ships that line's newest Node patch.
+          pull: true
           # Pushed without a tag, by digest: half an image must never be
           # reachable under a version tag.
           outputs: type=image,name=${{ matrix.image }},push-by-digest=true,name-canonical=true,push=true

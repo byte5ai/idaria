@@ -9387,17 +9387,21 @@ Request und bei jedem WebSocket-Upgrade. Offen:
 - **Zwei Node-Majors für denselben Kernel; auf Electrons Node läuft seine Test-Suite in keinem
   CI-Job.** Entscheidung mit dem Desktop-Refresh: Die Desktop-App startet Kernel und Web-UI mit
   Electrons eingebettetem Node (`ELECTRON_RUN_AS_NODE`, `desktop/src/supervisor.ts`), seit
-  Electron 44 also Node 24.21.0 — keine Electron-Linie, die noch Sicherheitsfixes bekommt, hat
-  Node 22. Server-Images, Entwicklung, CI und der Desktop-Release-Build, der den Kernel
-  installiert und baut, bleiben auf Node 22 (`docs/security-architecture.md` §4a). `engines` in
-  `middleware/package.json` bleibt deshalb `>=22.13.0 <23`: Mit `engine-strict`
-  (`middleware/.npmrc`) ist es ein Install-Gate für genau diese Toolchain, wie
-  `scripts/check-node-version.mjs` vor `npm install` und `npm test`. Die Desktop-Laufzeit geht
-  durch keins von beiden; eine Node-24-Freigabe dort öffnete nur die Toolchain. Der Job
+  Electron 44 also Node 24 (Electron 45: 24.22). Server-Images, Entwicklung, CI und der
+  Desktop-Release-Build, der den Kernel installiert und baut, laufen seit 2026-12-11 auf Node 26
+  (vorher Node 22; `docs/security-architecture.md` §4a). `engines` in
+  `middleware/package.json` ist deshalb `>=26.0.0 <27`: Mit `engine-strict`
+  (`middleware/.npmrc`, das auch der Image-Build kopiert) ist es ein Install-Gate für genau diese
+  Toolchain. `.nvmrc` nennt nur die Major-Version; die Images bauen auf `node:26-slim` bzw.
+  `node:26-alpine` und holen beim Release mit `pull: true` den neuesten Patch dieser Linie, ohne
+  Dependabot-Eintrag (DEP-16). Die Desktop-Laufzeit geht nicht durch npm; eine
+  Node-24-Freigabe dort öffnete nur die Toolchain. Damit Kernel-Code keine API nutzt, die erst
+  Node 26 hat, kompiliert der Kernel gegen `@types/node` 24 (Dependabot ignoriert dessen
+  Majors in `/middleware`). Der Job
   `desktop (typecheck + test)` läuft auf Node 24, weil der Shell-Code im Electron-Hauptprozess
   läuft. Den Kernel prüfen unter Electrons Node bisher nur „Verify native modules load under the
   Electron ABI“ (`desktop-apps.yml`) und der Start einer gebauten App. **Offen:** ein CI-Bein,
-  das wie der Release-Build unter Node 22 installiert und baut und dann die Unit-Suite mit
+  das wie der Release-Build unter Node 26 installiert und baut und dann die Unit-Suite mit
   Electrons Binary startet, an `npm test` und seinem `pretest`-Guard vorbei, aus `middleware/`:
   `ELECTRON_RUN_AS_NODE=1 ../desktop/node_modules/.bin/electron --import tsx --test …`
   (Electron lädt sein Binary beim ersten Aufruf herunter). Electrons Binary statt
@@ -11148,12 +11152,12 @@ Ein frischer Checkout braucht diese `dist/`-Exports auch für Tests.
 
 ### Amp-Orbs (2026-11-10)
 
-`.agents/setup` bereitet den Snapshot vor: Node aus der Root-`.nvmrc` für
-den Kernel, Node 24.22.2 für Desktop-Checks, npm-Abhängigkeiten beider
+`.agents/setup` bereitet den Snapshot vor: für den Kernel das neueste Release
+der Major-Version aus der Root-`.nvmrc` (verlinkt als `node-v<major>`), Node 24.22.2 für Desktop-Checks, npm-Abhängigkeiten beider
 Lockfiles (das Operator-UI liegt seit ADR 0364 in `byte5ai/idaria-admin`) mit Dev-/Optional-Paketen, den vollständigen Middleware-/Workspace-Build,
 native SQLite-/Sharp-Probes sowie Docker Compose und Buildx. Installationen
-nutzen auf beiden Node-Versionen das mit Node 22 gelieferte npm, damit Desktop-
-Install-Skripte nicht von neueren npm-Approval-Defaults übersprungen werden.
+nutzen auf beiden Node-Versionen das npm der Kernel-Toolchain (Node 26, npm 11.21), damit
+beide Lockfiles mit demselben npm und derselben Install-Skript-Regel installiert werden.
 Downloads der Node-Archive werden per SHA-256
 geprüft. Fehlende ENV-Dateien werden aus den Vorlagen kopiert; existierende
 Dateien bleiben unverändert. Keine Logins oder produktiven Secrets im Setup.
@@ -11170,18 +11174,18 @@ den vorhandenen Container, prüft seine Bereitschaft und stellt die Shell-
 Aktivierung wieder her, ohne Installationen.
 
 **Snapshot-Grenze:** Amp verwirft Setup-Änderungen an Shell-Profilen und behält
-nur hinzugefügte PATH-Verzeichnisse. `.agents/setup` deklariert deshalb Node 22
+nur hinzugefügte PATH-Verzeichnisse. `.agents/setup` deklariert deshalb den Kernel-Node aus `.nvmrc`
 als direkten PATH-Eintrag für den Snapshot. Den Hook für den vorbereiteten
 Selektor `~/.config/idaria/orb-env.sh` registriert erst `.agents/resume` nach
 Aktivierung und bei jedem Wake erneut (idempotent). Nur während Setup einen
 `source`-Eintrag anzulegen reicht nicht: Dann startete ein frischer Orb trotz
-installierter Node-22-/24-Binaries mit Node 26. `.agents/resume.test.mjs`
+installierter Toolchain-Binaries mit dem Node des Orb-Images. `.agents/resume.test.mjs`
 prüft die durch Profile-Reset und Resume laufende Aktivierung im CI-Job
 `middleware`, inklusive Wiederholung und erhaltener Profileinträge.
 
 Der Hook in `~/.bash_profile` wählt in neuen Login-Shells die
 Toolchain anhand des Git-Roots (auch in verlinkten Worktrees): unter
-`desktop/` Node 24, sonst Node 22. Wer aus dem Root `npm --prefix desktop`
+`desktop/` Node 24, sonst den Node aus `.nvmrc` (26). Wer aus dem Root `npm --prefix desktop`
 aufruft, muss Node 24 explizit im PATH setzen; die Auswahl erfolgt beim
 Shell-Start, nicht nach jedem Verzeichniswechsel.
 

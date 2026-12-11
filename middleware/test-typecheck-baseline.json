@@ -86,7 +86,6 @@
   "test/pluginContextStatus.test.ts": 1,
   "test/plugins/zodToJsonSchemaSeoAnalyst.test.ts": 2,
   "test/privacyPromptC1Detector.test.ts": 1,
-  "test/profilesImportRoute.test.ts": 1,
   "test/profilesRouter.test.ts": 5,
   "test/profilesSnapshotsRouter.test.ts": 1,
   "test/profileStorage.test.ts": 1,

@@ -20,7 +20,7 @@ out into `./web-ui` through `.github/actions/checkout-admin-ui`, and `stage-runt
 `electron-builder.yml` read `./web-ui`; a tag cut before the split builds its own in-tree `web-ui/`). `stage-runtime.mjs`
 replaces each `@idaria/*` workspace symlink with a copy of its target and fails on a dangling one. Children run from
 Electron's own binary with `ELECTRON_RUN_AS_NODE=1` (`spawn(process.execPath)`), so the kernel runs on Electron's Node
-while servers, CI and development run Node 22. The database is a real PostgreSQL: `embeddedDb.ts` drives the bundled
+while servers, CI and development run Node 26. The database is a real PostgreSQL: `embeddedDb.ts` drives the bundled
 `initdb`/`postgres` and pgvector (`resourcesPath/idaria-pg`), and the kernel connects through its normal `DATABASE_URL`
 and runs all existing migrations. Accepted by the maintainers: two Node majors run the same kernel, and on Electron's
 Node it is checked only by the native-module load step and by starting a built app; the installer carries a Postgres

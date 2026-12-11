@@ -2114,19 +2114,22 @@ one rule about what counts as a runtime.
   its Node (`ELECTRON_RUN_AS_NODE`, `desktop/src/supervisor.ts`). Its
   advisories count like production ones, its majors are never ignored in
   Dependabot (Electron only patches its three newest majors), and the desktop's
-  `@types/node` follows Electron's embedded Node (Node 24 for Electron 44), not
-  the Node 22 of the server image. The release build's "Verify native modules
+  `@types/node` follows Electron's embedded Node (Node 24 for Electron 45), not
+  the Node 26 of the server image. The release build's "Verify native modules
   load under the Electron ABI" step is the check that the middleware's native
   modules still load under that Node.
 - **Two Node majors run the same kernel.** The server images, development and
-  CI run the kernel and the web-ui on Node 22; the desktop app runs the same
-  builds on Electron's embedded Node, Node 24 since Electron 44, because no
-  Electron line that still gets security fixes embeds Node 22. `engines` in
+  CI run the kernel on Node 26 (the web-ui on the Node its own repository
+  pins); the desktop app runs the same builds on Electron's embedded Node,
+  Node 24 since Electron 44. `engines` in
   `middleware/package.json` (an install gate through `engine-strict` in
-  `middleware/.npmrc`) and `middleware/scripts/check-node-version.mjs` pin the
-  toolchain that installs, builds and tests the kernel to Node 22, the desktop
-  release build included. The desktop runtime passes through neither, so
-  `engines` does not list Node 24. Plain Node 24 does not stand in for it
+  `middleware/.npmrc`, which the image build copies too) pins the
+  toolchain that installs, builds and tests the kernel to Node 26, the desktop
+  release build included. The desktop runtime never passes through npm, so
+  `engines` does not list Node 24. Because the older major is the one the
+  kernel must still run on, the kernel compiles against `@types/node` 24: an
+  API that only Node 26 has fails the typecheck instead of the desktop app at
+  runtime. Plain Node 24 does not stand in for it
   either: Electron's Node is built against BoringSSL, and its `node:crypto`
   offers a fraction of Node's ciphers, hashes and curves. On Electron's Node
   the kernel is checked only by that native-module step and by starting a

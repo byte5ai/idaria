@@ -15,10 +15,10 @@ The quickstart runs entirely in containers, so the host stays light:
 That is the whole list for running idaria. A local Node toolchain is only
 needed when you build the services from source or develop plugins:
 
-- **Node 22.x** for the middleware and admin UI outside Docker. The pinned
+- **Node 26.x** for the middleware and admin UI outside Docker. The major
   version lives in `.nvmrc`, so `nvm use` picks it up. The middleware blocks
-  installation on a mismatched major version, because native modules are
-  built against a specific ABI.
+  installation on a mismatched major version, so the kernel is built and
+  tested on the one Node line the images ship.
 
 See [`CONTRIBUTING.md`](../CONTRIBUTING.md) for the full from-source setup.
 
@@ -179,10 +179,9 @@ expires every object after 90 days, so this only affects recent ones). Once you
 no longer need it, remove the old volume with
 `docker volume ls | grep minio-data` and `docker volume rm <name>`.
 
-**Node version mismatch from source.** The middleware pins its Node major
-version in `.nvmrc` and stops `npm install` on a different one, because
-`better-sqlite3` and other native modules are compiled against a specific ABI.
-Run `nvm use` in the repository root before installing.
+**Node version mismatch from source.** The middleware names its Node major
+version in `.nvmrc` and `engines`, and `npm install` stops with `EBADENGINE` on
+a different one. Run `nvm use` in the repository root before installing.
 
 **Missing secrets or a rolled-back update on a deployed instance?** See
 [Deployment troubleshooting](deployment.md#troubleshooting).

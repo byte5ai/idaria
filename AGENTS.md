@@ -36,7 +36,7 @@ Das Produkt besteht aus zwei Repos (ADR 0364): `byte5ai/idaria` (dieses, Backend
 ausliefert. Ein Agent kann die Entwicklungsumgebung vollständig selbst aufsetzen; die Schritte
 sind so geschrieben, dass sie ohne Rückfrage durchlaufen.
 
-**Voraussetzungen prüfen, nicht annehmen:** `node -v` (22.22.x, siehe `.nvmrc`),
+**Voraussetzungen prüfen, nicht annehmen:** `node -v` (26.x, siehe `.nvmrc`),
 `docker compose version` (v2), `git --version`. Fehlt etwas: stoppen und melden, nichts
 systemweit installieren.
 

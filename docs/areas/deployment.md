@@ -166,6 +166,14 @@ reachable by a non-root user on Fly is an open check, and the private Machines A
 Known deviation: see [#2947](https://github.com/byte5ai/idaria/issues/2947).
 *Source: ADR 0270; ADR 0150.*
 
+<a id="dep-16"></a>**DEP-16** — The in-tree images build on `node:<major>` tags (`node:26-slim` in the root `Dockerfile`,
+`node:26-alpine` for the updater sidecar), the major that `.nvmrc` and `engines` name. `.nvmrc` holds only the major;
+`setup-node`, nvm and `.agents/setup` resolve it to that line's newest release. `publish-images.yml` builds with
+`pull: true`, so every release ships the newest Node patch of the line, and Dependabot has no `docker` entries. Both
+`npm ci` stages of the root `Dockerfile` copy `middleware/.npmrc` (`engine-strict`), so the build fails when the base
+image's major leaves `engines`. A Node major bump changes `.nvmrc`, `engines` and every `FROM` in one PR. Accepted by the
+maintainers: two builds of the same commit can run different Node patch releases of that line.
+
 ## Compose defaults
 
 <a id="dep-12"></a>**DEP-12** — The Compose stack ships stdio MCP servers off: `MCP_STDIO_ENABLED=false` in

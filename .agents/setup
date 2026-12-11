@@ -12,8 +12,13 @@ step() {
   printf '==> %s completed in %ss\n' "$label" "$((SECONDS - start))"
 }
 
-# Keep toolchains separate: the kernel enforces Node 22, desktop CI uses 24.
-node_version="$(tr -d '[:space:]' < .nvmrc)"
+# Keep toolchains separate: the kernel runs on the Node major of .nvmrc, desktop CI uses 24.
+# .nvmrc names only the major; install that line's newest release and link it
+# as node-v<major>, the directory the shell environment below puts on PATH.
+node_major="$(tr -d '[:space:]' < .nvmrc)"
+node_version="$(curl -fsSL --retry 3 https://nodejs.org/dist/index.tab |
+  awk -v prefix="v$node_major." '!found && index($1, prefix) == 1 { print substr($1, 2); found = 1 }')"
+[[ -n "$node_version" ]] || { echo "No Node $node_major release found" >&2; exit 1; }
 desktop_node_version=24.22.2
 toolchains="$HOME/.local/share/idaria/toolchains"
 scratch="$(mktemp -d)"
@@ -37,6 +42,7 @@ install_node() {
 }
 step "Node $node_version" install_node "$node_version"
 step "Desktop Node $desktop_node_version" install_node "$desktop_node_version"
+ln -sfn "node-v$node_version" "$toolchains/node-v$node_major"
 export PATH="$toolchains/node-v$node_version/bin:$PATH"
 
 packages=()
@@ -80,8 +86,8 @@ sudo docker exec idaria-orb-postgres psql -U idaria -d idaria_test -v ON_ERROR_S
 for workspace in middleware desktop; do
   version=$node_version
   [[ "$workspace" != desktop ]] || version=$desktop_node_version
-  # Use the kernel toolchain's npm for both runtimes. Node 24's bundled npm
-  # can silently skip dependency install scripts unless separately approved.
+  # Use the kernel toolchain's npm for both runtimes, so one npm, and
+  # one install-script behaviour, installs both lockfiles.
   # The local embedding adapter uses the CPU provider.
   step "Dependencies: $workspace" env PATH="$toolchains/node-v$version/bin:$PATH" \
     ONNXRUNTIME_NODE_INSTALL_CUDA=skip \
@@ -101,7 +107,7 @@ mkdir -p "$HOME/.config/idaria"
 cat > "$HOME/.config/idaria/orb-env.sh" <<EOF
 if [[ -z "\${IDARIA_ORB_ENV_LOADED:-}" ]]; then
   idaria_root=\$(git rev-parse --show-toplevel 2>/dev/null || true)
-  if [[ -f "\$idaria_root/middleware/scripts/check-node-version.mjs" && -f "\$idaria_root/.nvmrc" ]]; then
+  if [[ -f "\$idaria_root/.agents/setup" && -f "\$idaria_root/.nvmrc" ]]; then
     IDARIA_ORB_ENV_LOADED=1
     idaria_node=\$(tr -d '[:space:]' < "\$idaria_root/.nvmrc")
     case "\$PWD/" in "\$idaria_root/desktop/"*) idaria_node=$desktop_node_version ;; esac
