@@ -53,7 +53,7 @@ import { applyCoreMigrations } from '@idaria/orchestrator';
  * LOCK CONTENTION
  * ---------------
  * The migrator gives up on the advisory lock after
- * `MULTI_ORCH_MIGRATION_LOCK_WAIT_MS` (2s) and throws. That budget was sized
+ * `CORE_MIGRATION_LOCK_WAIT_MS` (2s) and throws. That budget was sized
  * for its ORIGINAL call site — inside the agent runtime plugin's `activate()`,
  * which `ToolPluginRuntime` hard-caps at 10s, and where the throw was caught
  * per-plugin: `activateAllInstalled` logged it, marked that one plugin

@@ -565,7 +565,7 @@ export class Supervisor extends EventEmitter {
       // the monorepo/Docker layout and lands in `node_modules/migrations` in
       // the packaged app — second fresh-install killer found on v0.115.0.
       // The explicit override removes the guesswork entirely.
-      MULTI_ORCH_MIGRATIONS_DIR: path.join(kernelCwd(), 'migrations'),
+      CORE_MIGRATIONS_DIR: path.join(kernelCwd(), 'migrations'),
       ...packagedPackagesEnv(packagedRuntime()),
       ...packagedVersionEnv(packagedRuntime()),
       PLATFORM_DATA_DIR: platformDataDir(),

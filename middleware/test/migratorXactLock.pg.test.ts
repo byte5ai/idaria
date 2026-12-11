@@ -20,7 +20,7 @@ import { Pool } from 'pg';
 import { probePgTest } from './_helpers/pgTestDb.js';
 
 import {
-  MULTI_ORCH_MIGRATION_LOCK_WAIT_MS,
+  CORE_MIGRATION_LOCK_WAIT_MS,
   applyCoreMigrations,
 } from '../packages/harness-agent-runtime/src/registry/migrator.js';
 
@@ -96,8 +96,8 @@ describe('migration lock (pg, transaction-scoped)', { skip: !pgAvailable }, () =
         /timed out after 2000ms waiting for the _core_migrations advisory lock; \d+ migration\(s\) still pending/,
       );
       const elapsed = Date.now() - started;
-      assert.ok(elapsed >= MULTI_ORCH_MIGRATION_LOCK_WAIT_MS - 200, `gave up after ${String(elapsed)}ms`);
-      assert.ok(elapsed < MULTI_ORCH_MIGRATION_LOCK_WAIT_MS + 3_000, `overran: ${String(elapsed)}ms`);
+      assert.ok(elapsed >= CORE_MIGRATION_LOCK_WAIT_MS - 200, `gave up after ${String(elapsed)}ms`);
+      assert.ok(elapsed < CORE_MIGRATION_LOCK_WAIT_MS + 3_000, `overran: ${String(elapsed)}ms`);
       assert.equal(await advisoryLocksHeld(), 1, 'only the holder holds the lock');
     } finally {
       await holder.query('ROLLBACK');

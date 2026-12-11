@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 
 import type { Pool, PoolClient } from 'pg';
 
+import { ADOPT_RETIRED_CORE_LEDGER_SQL } from './retiredCoreLedger.js';
+
 /**
  * Resolve the `migrations/` directory from this file's location. The path
  * converges on the right location in both layouts via four `..` steps:
@@ -16,11 +18,11 @@ import type { Pool, PoolClient } from 'pg';
  *
  * The Docker layout has no `middleware/` segment (the runtime image makes
  * the middleware dir the workdir root), so the Dockerfile must
- * `COPY middleware/migrations ./migrations`. The `MULTI_ORCH_MIGRATIONS_DIR`
+ * `COPY middleware/migrations ./migrations`. The `CORE_MIGRATIONS_DIR`
  * env var overrides the default for tests that want a fixture dir.
  */
 function defaultMigrationsDir(): string {
-  const override = process.env['MULTI_ORCH_MIGRATIONS_DIR'];
+  const override = process.env['CORE_MIGRATIONS_DIR'];
   if (override) return resolve(override);
   const here = dirname(fileURLToPath(import.meta.url));
   // Two real layouts (v0.115.0 fresh-install regression):
@@ -65,15 +67,15 @@ const LOCK_KEY = '_core_migrations';
  * a deterministic activation timeout. Exported so the budget can be asserted in a test
  * instead of trusted in a comment.
  */
-export const MULTI_ORCH_MIGRATION_LOCK_WAIT_MS = 2_000;
+export const CORE_MIGRATION_LOCK_WAIT_MS = 2_000;
 
 /**
- * Apply pending multi-agent-runtime SQL migrations.
+ * Apply the pending SQL migrations of the core series (`middleware/migrations/`).
  *
  * Mirrors `runAuthMigrations` / `runGraphMigrations` / `runRoutineMigrations`
  * line for line so the migrators stay diff-comparable. Bookkeeping table
  * `_core_migrations` is independent of the other three because
- * the multi-agent schema has its own evolution cadence.
+ * the core schema has its own evolution cadence.
  *
  * Each file is wrapped in a transaction and recorded only on commit, so a
  * partial failure leaves the tracking table consistent.
@@ -123,7 +125,7 @@ export async function applyCoreMigrations(
         // put back to the session default once the lock is held, so the
         // migration's own DDL waits exactly as it did before.
         await client.query(
-          `SET LOCAL lock_timeout = '${String(MULTI_ORCH_MIGRATION_LOCK_WAIT_MS)}ms'`,
+          `SET LOCAL lock_timeout = '${String(CORE_MIGRATION_LOCK_WAIT_MS)}ms'`,
         );
         await client.query(
           'SELECT pg_advisory_xact_lock($1::int, hashtext($2)::int)',
@@ -167,7 +169,7 @@ export async function applyCoreMigrations(
         // `bootstrap.retryErroredPlugins` classifies it as transient and
         // re-attempts activation instead of latching the plugin `errored`.
         throw new Error(
-          `[management-layer] timed out after ${String(MULTI_ORCH_MIGRATION_LOCK_WAIT_MS)}ms waiting for the ${LOCK_KEY} advisory lock; ` +
+          `[management-layer] timed out after ${String(CORE_MIGRATION_LOCK_WAIT_MS)}ms waiting for the ${LOCK_KEY} advisory lock; ` +
             `${String(stillPending.length)} migration(s) still pending (${stillPending.join(', ')}) — another replica is mid-migration, retry the boot`,
           { cause: err },
         );
@@ -188,6 +190,9 @@ export async function applyCoreMigrations(
  * outside any transaction, so the failed statement leaves nothing to roll back.
  */
 async function ensureLedger(client: PoolClient): Promise<void> {
+  // The ledger's former name is moved first: creating the ledger before the
+  // move would leave an empty one beside the applied history.
+  await client.query(ADOPT_RETIRED_CORE_LEDGER_SQL);
   try {
     await client.query(LEDGER_DDL);
   } catch (err) {

@@ -15,7 +15,7 @@ import {
   runMemoryMigrations,
 } from '../packages/harness-memory-postgres/src/migrator.js';
 import {
-  MULTI_ORCH_MIGRATION_LOCK_WAIT_MS,
+  CORE_MIGRATION_LOCK_WAIT_MS,
   applyCoreMigrations,
 } from '../packages/harness-agent-runtime/src/registry/migrator.js';
 import {
@@ -150,7 +150,7 @@ const MIGRATORS: readonly MigratorCase[] = [
     name: 'multi-agent',
     ledger: '_core_migrations',
     migrationsDir: join(MIDDLEWARE_DIR, 'migrations'),
-    budgetMs: MULTI_ORCH_MIGRATION_LOCK_WAIT_MS,
+    budgetMs: CORE_MIGRATION_LOCK_WAIT_MS,
     run: (pool, log) =>
       applyCoreMigrations(pool, log, join(MIDDLEWARE_DIR, 'migrations')),
   },
