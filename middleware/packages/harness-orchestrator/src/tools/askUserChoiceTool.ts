@@ -60,7 +60,7 @@ export const askUserChoiceToolSpec = {
     '\n' +
     '**Regeln:**\n' +
     '- Genau 2–4 Optionen. Labels max 40 Zeichen, einzigartig, kurze Verben/Substantive ("Sales", "POS", "Beide").\n' +
-    '- `value` ist optional; wird geklickt, wird `value ?? label` als neuer User-Input in die Chat injiziert.\n' +
+    '- `value` ist optional; wird geklickt, wird `value ?? label` als neuer User-Input in den Chat injiziert.\n' +
     '- `rationale` (optional, max 280 Zeichen): eine Zeile, warum du fragst. Wird unter der Frage angezeigt.\n' +
     '- Maximal **1×** pro Turn — der Turn endet nach dem Call.\n' +
     '- Ruf das Tool NICHT zusätzlich zu `render_diagram` oder Fachagent-Delegation auf — die Card verdrängt sonst andere Outputs.',

@@ -7,7 +7,7 @@
  * experimental`, `originator` and per-request `session_id` headers; supports
  * custom function tools, forced `tool_choice`, parallel tool calls and
  * `input_image` parts; `instructions` is optional. `store:false` is forced —
- * idaria never persists chats server-side.
+ * idaria never stores the message history on the provider side.
  *
  * No vendor SDK on purpose: the backend is not a public API surface, so an
  * SDK's param validation would fight it, and raw fetch keeps the npm-audit

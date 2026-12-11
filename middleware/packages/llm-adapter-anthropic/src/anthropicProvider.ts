@@ -405,7 +405,7 @@ function effectiveToolChoice(req: LlmRequest): ToolChoice | undefined {
 
 /**
  * The beta that lets a request choose what happens to a replayed thinking
- * block whose chat prefix no longer matches, and that adds
+ * block whose message prefix no longer matches, and that adds
  * `input_transformations` to every response.
  *
  * It is NOT optional once `thinking.block_binding` is sent: without the header

@@ -2,11 +2,11 @@
   "id": "discussion",
   "name": {
     "en": "Agent topic discussion",
-    "de": "Themen-Chat zwischen Agenten"
+    "de": "Agentendiskussion"
   },
   "description": {
     "en": "Two or more agents discuss one topic in a bound chat, visibly and in turns. Each turn is published into the chat and appended to the shared run transcript, which the next speaker reads — Teams never delivers one bot's message to another bot, so the exchange is relayed by the kernel. The floor rotates through ctx.participants, so the same graph serves two voices or five. It runs as long as it is still going somewhere: any speaker can end it by declaring convergence, and ctx.maxTurns is the ceiling that stops it becoming endless.",
-    "de": "Zwei oder mehr Agenten diskutieren ein Thema sichtbar und abwechselnd in einer gebundenen Chat. Jeder Beitrag wird in den Chat gepostet und an das gemeinsame Run-Transkript angehängt, das der nächste Sprecher liest — Teams stellt die Nachricht eines Bots keinem anderen Bot zu, also relayt der Kernel den Austausch. Das Rederecht wandert durch ctx.participants, dieselbe Graphstruktur trägt also zwei Stimmen oder fünf. Es läuft, solange es noch weiterführt: jeder Sprecher kann durch erklärte Konvergenz beenden, und ctx.maxTurns ist die Decke gegen Endlosigkeit."
+    "de": "Zwei oder mehr Agenten diskutieren ein Thema sichtbar und abwechselnd in einem gebundenen Chat. Jeder Beitrag wird in den Chat gepostet und an das gemeinsame Run-Transkript angehängt, das der nächste Sprecher liest — Teams stellt die Nachricht eines Bots keinem anderen Bot zu, also relayt der Kernel den Austausch. Das Rederecht wandert durch ctx.participants, dieselbe Graphstruktur trägt also zwei Stimmen oder fünf. Es läuft, solange es noch weiterführt: jeder Sprecher kann durch erklärte Konvergenz beenden, und ctx.maxTurns ist die Decke gegen Endlosigkeit."
   },
   "useCase": {
     "en": "agent dialogue",
@@ -62,7 +62,7 @@
         "label": { "en": "Discussion channel", "de": "Diskussionskanal" },
         "description": {
           "en": "Channel type of the chat the participants speak into (e.g. teams).",
-          "de": "Kanaltyp der Chat, in die die Teilnehmer sprechen (z. B. teams)."
+          "de": "Kanaltyp des Chats, in den die Teilnehmer sprechen (z. B. teams)."
         }
       }
     ]

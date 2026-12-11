@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
 
 import {
+  CHAT_SCOPE_MEMORY_KEY_KIND,
   CONTEXT_MEMORY_CHANNEL_TYPES,
   memoryAxesForOrigin,
   type MemoryAxes,
@@ -54,7 +55,7 @@ const chatPattern = (
   chatId: string,
   channelId?: string,
 ): string =>
-  `channel:${memoryContextKey(channelType, tuple('chat', channelId, chatId))}:*`;
+  `channel:${memoryContextKey(channelType, tuple(CHAT_SCOPE_MEMORY_KEY_KIND, channelId, chatId))}:*`;
 
 const groupPattern = (channelType: string, groupRef: string): string =>
   `channel:${memoryContextKey(channelType, tuple('group', groupRef))}:*`;
@@ -103,7 +104,7 @@ describe('W5 memoryAxesForOrigin — §2 row 2: Teams team channel (container pr
     );
     assert.deepEqual(axes.narrowest, {
       axis: 'channel',
-      ctxKey: memoryContextKey('teams', tuple('chat', sessionScope)),
+      ctxKey: memoryContextKey('teams', tuple(CHAT_SCOPE_MEMORY_KEY_KIND, sessionScope)),
     });
   });
 
@@ -166,7 +167,7 @@ describe('W5 memoryAxesForOrigin — §2 row 3: group chat without a container',
     assert.deepEqual([...axes.patterns], [chatPattern('telegram', '-1001234567890', 'telegram')]);
     assert.deepEqual(axes.narrowest, {
       axis: 'channel',
-      ctxKey: memoryContextKey('telegram', tuple('chat', 'telegram', '-1001234567890')),
+      ctxKey: memoryContextKey('telegram', tuple(CHAT_SCOPE_MEMORY_KEY_KIND, 'telegram', '-1001234567890')),
     });
   });
 

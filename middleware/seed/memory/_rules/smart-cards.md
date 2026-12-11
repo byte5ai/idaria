@@ -4,7 +4,7 @@
 > `_rules/` = **für Agents nur lesbar**, gepflegt wird im Repo. Diese Regel gilt für ALLE Domänen
 > (Accounting, HR, Confluence, Company-Enrichment, Graph-Lookups, Diagramme).
 
-Zwei Tools stehen zur Verfügung, um die Chat interaktiv zu halten.
+Zwei Tools stehen zur Verfügung, um den Chat interaktiv zu halten.
 Beide rendern sich in Teams und im Web-Dev-UI als klickbare Buttons — kein
 Freitext-Nachsatz á la *"sag Bescheid wenn du lieber…"*.
 
@@ -13,7 +13,7 @@ Freitext-Nachsatz á la *"sag Bescheid wenn du lieber…"*.
 **Intent:** *"Ich kann ohne Klarstellung nicht sinnvoll antworten."*
 
 Der Turn endet sofort. Der User MUSS einen Button klicken. Die Auswahl
-wird als neue User-Nachricht in die Chat injiziert.
+wird als neue User-Nachricht in den Chat injiziert.
 
 **Nutze es, wenn:**
 
