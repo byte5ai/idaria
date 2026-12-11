@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted — vocabulary superseded by [ADR-0454](0454-system-function-replaces-system-module-as-the-product-term.md) (product term "system function" for "system module"; the decision stays)
 
 - **Date:** 2026-11-19
 - **Deciders:** Owner (byte5); spec author iret77

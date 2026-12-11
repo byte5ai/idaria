@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted — vocabulary superseded by [ADR-0457](0457-blueprint-replaces-archetype-as-the-product-term.md) (product term "blueprint" for "archetype"; the decision stays)
 
 - **Date:** 2026-11-25
 - **Deciders:** Owner (byte5), from the ADR-coverage audit of 2026-11-25
