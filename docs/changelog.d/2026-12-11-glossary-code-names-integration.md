@@ -32,3 +32,6 @@ The four rename units (ADR 0459 to 0463) are merged into one branch. On top of t
 - `docs/upgrading.md` says that an `.env` copied from `.env.example` carries three of the
   renamed `SUB_AGENT_*` variables. Two comments in `coreCompat.ts` no longer present the 1.x
   range of old packages as 2.x.
+- Migration 0154 lets an access-scope binding stored at the 320-character limit keep its
+  place after `role:` became `group:` (the column check allows 321; the kernel still writes
+  at most 320).

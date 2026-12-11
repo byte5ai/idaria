@@ -521,6 +521,21 @@ describe('ADR 0463 — core migration 0154 against role-shaped data (pg)', { ski
     });
   });
 
+  it('a binding stored at the length limit still fits: the new prefix is one character longer', async () => {
+    await inFreshSchema(async (db) => {
+      await applyAll(db, CORE_DIR, filesBefore(CORE_DIR, CORE_FILE));
+      const longest = `role:${'k'.repeat(315)}`;
+      assert.equal(longest.length, 320);
+      await db.query(
+        `INSERT INTO plugin_access_scope_grants (plugin_id, scope_id, principal, granted_by) VALUES ('p', 'a.b', $1, 'ann')`,
+        [longest],
+      );
+      await db.query(rename);
+      const stored = await db.query<{ principal: string }>('SELECT principal FROM plugin_access_scope_grants');
+      assert.deepEqual(stored.rows.map((r) => r.principal), [`group:${'k'.repeat(315)}`]);
+    });
+  });
+
   it('does not stop on a workflow with the slug "groups": the Conductor series renames it', async () => {
     await inFreshSchema(async (db) => {
       await applyAll(db, CORE_DIR, filesBefore(CORE_DIR, CORE_FILE));

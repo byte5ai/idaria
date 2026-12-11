@@ -100,9 +100,12 @@ BEGIN
     UPDATE plugin_access_scope_grants
        SET principal = 'group:' || substr(principal, 6)
      WHERE left(principal, 5) = 'role:';
+    -- 321, not 320: `group:` is one character longer than `role:`, so a
+    -- binding stored at the old limit must still fit after the rewrite above.
+    -- The kernel keeps writing at most 320 (ACCESS_SCOPE_PRINCIPAL_MAX_LENGTH).
     ALTER TABLE plugin_access_scope_grants
       ADD CONSTRAINT plugin_access_scope_grants_principal_check
-      CHECK (principal ~ '^(user|group):\S(.*\S)?$' AND length(principal) <= 320);
+      CHECK (principal ~ '^(user|group):\S(.*\S)?$' AND length(principal) <= 321);
   END IF;
 END
 $$;
