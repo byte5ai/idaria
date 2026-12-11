@@ -84,6 +84,30 @@ describe('retired agent plugins (S3c)', () => {
     assert.equal(logs.length, 1);
   });
 
+  it('leaves an inactive plugin of a retired kind inactive, for agent and for a kind that is gone', async () => {
+    const GONE = '@idaria/llm-legacy';
+    const registry = await registryWith(AGENT, GONE);
+    for (const id of [AGENT, GONE]) {
+      const entry = registry.get(id);
+      assert.ok(entry);
+      await registry.register({ ...entry, status: 'inactive' });
+    }
+    const logs: string[] = [];
+    const blocked = await blockRetiredAgentPlugins({
+      registry,
+      catalog: catalog({ [AGENT]: 'agent' }, { [GONE]: 'extension' }),
+      log: (m) => logs.push(m),
+    });
+
+    assert.deepEqual(blocked, []);
+    for (const id of [AGENT, GONE]) {
+      assert.equal(registry.get(id)?.status, 'inactive');
+      assert.equal(registry.get(id)?.last_activation_error ?? null, null);
+    }
+    assert.equal(logs.length, 2, 'each is still reported at boot');
+    assert.ok(logs.every((m) => /retired kind/.test(m) && /stays inactive/.test(m)));
+  });
+
   it('never throws when the registry write fails, and goes on with the next plugin', async () => {
     const written: string[] = [];
     const registry = {

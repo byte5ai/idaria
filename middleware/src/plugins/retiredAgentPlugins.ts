@@ -55,6 +55,14 @@ export function noRuntimeError(pluginId: string, kind: string | undefined): Erro
  * with `kind_retired`. Never throws, so a registry write that fails for one
  * entry neither crashes the boot nor stops the others. Returns the ids it
  * recorded.
+ *
+ * An entry that is `inactive` is left as it is. An administrator (or a
+ * provider switch) stood it down, and the block would lose that: the update
+ * to a current version lifts `kind_retired` to `active` and starts the plugin
+ * (`PackageUploadService.liftRetiredKindBlock`). It starts nothing while it
+ * is inactive, an activation still ends in `kind_retired`
+ * (`noRuntimeError`), and the store shows it as retired from its kind, not
+ * from this record (`readiness.ts`, `retiredKindReadiness`).
  */
 export async function blockRetiredAgentPlugins(deps: {
   readonly registry: Pick<InstalledRegistry, 'list' | 'markActivationBlocked'>;
@@ -67,6 +75,10 @@ export async function blockRetiredAgentPlugins(deps: {
       deps.catalog.get(entry.id)?.plugin.kind === 'agent' ? 'agent' : deps.catalog.retiredKindOf(entry.id)?.kind;
     if (kind === undefined) continue;
     const error = new RetiredPluginKindError(entry.id, kind);
+    if (entry.status === 'inactive') {
+      deps.log(`[plugins] ${error.message} It is inactive and stays inactive.`);
+      continue;
+    }
     try {
       await deps.registry.markActivationBlocked(entry.id, { message: error.message, code: 'kind_retired' });
       blocked.push(entry.id);

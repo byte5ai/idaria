@@ -41,6 +41,7 @@ import type {
 import type { ProviderVerification } from '../platform/providerCredentialVerifier.js';
 import type { InstalledAgent, InstalledRegistry } from './installedRegistry.js';
 import { activationErrorCodeOf } from './activationFailure.js';
+import { RetiredPluginKindError } from './retiredAgentPlugins.js';
 
 export type { PluginReadiness } from '../api/admin-v1.js';
 
@@ -245,8 +246,30 @@ export async function withReadiness(
       llmProbe,
       statusProbe,
     );
-    return { ...plugin, readiness };
+    return { ...plugin, readiness: retiredKindReadiness(plugin, readiness) };
   } catch {
     return plugin;
   }
+}
+
+/**
+ * ADR 0458 — an installed plugin of a retired kind reads `errored` /
+ * `kind_retired` whatever its registry entry says. The boot records that on
+ * the entry (`blockRetiredAgentPlugins`), except for one that is `inactive`:
+ * that entry keeps its status so the update does not start a plugin that was
+ * stood down. Without this the store would show such a plugin as ready.
+ */
+function retiredKindReadiness(
+  plugin: Pick<Plugin, 'id' | 'kind' | 'retired_kind'>,
+  readiness: PluginReadiness,
+): PluginReadiness {
+  const kind = plugin.retired_kind ?? (plugin.kind === 'agent' ? 'agent' : undefined);
+  if (kind === undefined || readiness.state === 'not_installed' || readiness.state === 'errored') return readiness;
+  return {
+    state: 'errored',
+    missing_fields: [],
+    verified_at: null,
+    error_detail: new RetiredPluginKindError(plugin.id, kind).message,
+    error_code: 'kind_retired',
+  };
 }

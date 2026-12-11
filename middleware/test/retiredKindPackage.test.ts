@@ -378,24 +378,35 @@ describe('ADR 0458 — an installed package of a kind that is gone', () => {
   describe('installing the current version after the kernel update', () => {
     const ID = '@test/llm-legacy';
 
-    async function updated(input: { oldCapabilities: readonly string[]; newCapabilities: readonly string[] }) {
+    async function updated(input: {
+      oldCapabilities: readonly string[];
+      newCapabilities: readonly string[];
+      /** The old package's kind; the kind that is gone unless a test controls with a live one. */
+      oldKind?: string;
+      /** The registry status before the kernel update. */
+      status?: 'active' | 'inactive';
+    }) {
       const packagesDir = path.join(root, 'packages');
       const store = memoryStore();
       const oldDir = await writePackage(
         path.join(packagesDir, ID, '0.9.0'),
-        { id: ID, kind: GONE_KIND, version: '0.9.0', capabilities: input.oldCapabilities },
+        { id: ID, kind: input.oldKind ?? GONE_KIND, version: '0.9.0', capabilities: input.oldCapabilities },
         'old',
       );
       await store.seed(ID, '0.9.0', oldDir);
       const registry = new InMemoryInstalledRegistry();
       await installed(registry, ID, '0.9.0');
+      const before = registry.get(ID);
+      if (input.status === 'inactive' && before) await registry.register({ ...before, status: 'inactive' });
       const catalog = new PluginCatalog({
         manifestDir: path.join(root, 'none'),
         extraSources: () => store.list().map((p) => ({ packageRoot: p.path })),
       });
       await catalog.load();
-      await blockRetiredAgentPlugins({ registry, catalog, log: () => undefined });
-      assert.equal(activationResultOf(registry.get(ID))?.error_code, 'kind_retired');
+      const blocked = await blockRetiredAgentPlugins({ registry, catalog, log: () => undefined });
+      if (input.status !== 'inactive' && input.oldKind === undefined) {
+        assert.equal(activationResultOf(registry.get(ID))?.error_code, 'kind_retired');
+      }
 
       const started: string[] = [];
       const kept: string[][] = [];
@@ -430,7 +441,7 @@ describe('ADR 0458 — an installed package of a kind that is gone', () => {
           uploadedBy: 'operator@example.com',
           ...(confirmArchetype === undefined ? {} : { confirmArchetype }),
         });
-      return { registry, catalog, started, kept, run };
+      return { registry, catalog, started, kept, run, blocked, store };
     }
 
     it('starts the plugin without a restart and lifts kind_retired', async () => {
@@ -446,6 +457,50 @@ describe('ADR 0458 — an installed package of a kind that is gone', () => {
       assert.notEqual(activationResultOf(entry)?.error_code, 'kind_retired');
       assert.equal(entry?.last_activation_error ?? null, null);
       assert.deepEqual(entry?.config, { region: 'eu' }, 'the stored configuration is taken over');
+    });
+
+    it('a plugin that was inactive stays inactive and is not started by the update', async () => {
+      // The control: the same update over an old package of a live kind.
+      const control = await updated({ oldCapabilities: [], newCapabilities: [], oldKind: 'model', status: 'inactive' });
+      assert.equal((await control.run()).ok, true);
+      assert.deepEqual(control.started, []);
+      assert.equal(control.registry.get(ID)?.status, 'inactive');
+
+      const h = await updated({ oldCapabilities: [], newCapabilities: [], status: 'inactive' });
+      assert.deepEqual(h.blocked, [], 'the boot does not turn a stood-down plugin into a blocked one');
+      assert.equal(h.registry.get(ID)?.status, 'inactive');
+      assert.equal(h.registry.get(ID)?.last_activation_error ?? null, null);
+
+      // Still shown as a plugin of the retired kind, not as ready.
+      const app = express();
+      app.use('/store', createStoreRouter({ catalog: h.catalog, registry: h.registry, uploadedPackages: h.store }));
+      const server = app.listen(0, '127.0.0.1');
+      await new Promise((resolve) => server.once('listening', resolve));
+      try {
+        const base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/store`;
+        const list = (await (await fetch(base)).json()) as { items: Plugin[] };
+        const shown = list.items.find((p) => p.id === ID);
+        assert.equal(shown?.install_state, 'installed');
+        assert.equal(shown?.retired_kind, GONE_KIND);
+        assert.equal(shown?.readiness?.state, 'errored');
+        assert.equal(shown?.readiness?.error_code, 'kind_retired');
+        assert.match(shown?.readiness?.error_detail ?? '', /retired kind 'extension'/);
+      } finally {
+        await new Promise<void>((resolve) => {
+          server.close(() => {
+            resolve();
+          });
+        });
+      }
+
+      const result = await h.run();
+      assert.equal(result.ok, true, JSON.stringify(result));
+      assert.equal(h.catalog.get(ID)?.plugin.kind, 'model');
+      assert.deepEqual(h.started, [], 'the update starts nothing the administrator stood down');
+      const entry = h.registry.get(ID);
+      assert.equal(entry?.status, 'inactive');
+      assert.equal(entry?.installed_version, '1.0.0');
+      assert.deepEqual(entry?.config, { region: 'eu' });
     });
 
     it('keeps the kernel-capability grants both versions declare', async () => {
