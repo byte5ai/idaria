@@ -92,6 +92,8 @@ function fakeCatalog(): PluginCatalog {
     load: async () => undefined,
     list: () => [],
     isBundledId: () => false,
+    retiredKindOf: () => undefined,
+    retiredPackages: () => [],
   } as unknown as PluginCatalog;
 }
 

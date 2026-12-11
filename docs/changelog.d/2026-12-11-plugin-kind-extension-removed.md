@@ -5,7 +5,10 @@
 deleted. A package that still declares the kind is refused by name and never loads: an
 installed one is recorded `errored` with `kind_retired` and a message that names the kind to
 update to (`system-module` or `model`), an upload answers `422 package.retired_kind`, an install
-`422 install.retired_kind`. A hub version of that kind is no longer listed. The plugin egress
+`422 install.retired_kind`. The store still lists such a package (`retired_kind` on the
+record, readiness `kind_retired`), and it blocks its id: a built-in plugin of the same id does
+not run in its place. Installing the current version starts the plugin without a restart and
+keeps the grants both versions declare. A hub version of that kind is no longer listed. The plugin egress
 guard counts only kind `model` as a model plugin; the fallback for manifests with an
 `llm_provider:` block is removed. Kind `agent` is unchanged. Before updating, install the
 current version of every plugin that is still of kind `extension` ("Legacy" chip), the LLM

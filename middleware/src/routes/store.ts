@@ -14,6 +14,7 @@ import { BOOT_MANAGED_BUILT_IN_IDS } from '../plugins/builtInOptOuts.js';
 import type {
   PluginCatalog,
   PluginCatalogEntry,
+  RetiredKindPackage,
 } from '../plugins/manifestLoader.js';
 import type { UploadedPackageStore } from '../plugins/uploadedPackageStore.js';
 import {
@@ -132,8 +133,7 @@ export function createStoreRouter(deps: StoreDeps): Router {
       const search = asOptionalString(req.query['search']);
       const category = asOptionalString(req.query['category']);
 
-      const local: Plugin[] = deps.catalog
-        .list()
+      const local: Plugin[] = [...deps.catalog.list(), ...retiredKindEntries(deps.catalog)]
         .map((entry) =>
           withRemovablePackage(
             applyInstallState(entry, deps.registry),
@@ -251,7 +251,7 @@ export function createStoreRouter(deps: StoreDeps): Router {
         return;
       }
 
-      const entry = deps.catalog.get(id);
+      const entry = deps.catalog.get(id) ?? retiredKindEntryOf(deps.catalog, id);
       if (!entry) {
         // Not local — try the remote registries so a hub-only plugin's detail
         // page resolves (otherwise the store list would link to a 404).
@@ -510,19 +510,53 @@ function applyInstallState(
   }
   // Spec 2042 §5.10, the contract step — a package of a retired kind that is
   // not installed is never offered: the install would be refused.
-  if (!isInstallableKind(plugin.kind)) return retiredKindEntry(plugin);
+  if (plugin.retired_kind !== undefined) return retiredKindEntry(plugin, plugin.retired_kind);
+  if (!isInstallableKind(plugin.kind)) return retiredKindEntry(plugin, plugin.kind);
   return plugin;
+}
+
+/**
+ * ADR 0458 — the store record of a package whose kind is gone. The catalog
+ * has no entry for it, so without this an installed one would be missing from
+ * the list and its page would answer 404. Built from what the manifest
+ * declares (`RetiredKindPackage.declared`), marked with `retired_kind`. An
+ * installed one carries readiness `errored` with `kind_retired` like any
+ * plugin that did not start, and `update-available` when a Hub has a newer
+ * version; one that is not installed is `incompatible` and removable. A
+ * package whose manifest is unreadable beyond its kind has no record.
+ */
+function retiredKindEntryOf(
+  catalog: Pick<PluginCatalog, 'retiredKindOf'>,
+  id: string,
+): PluginCatalogEntry | undefined {
+  const retired = catalog.retiredKindOf(id);
+  return retired ? retiredKindCatalogShape(retired) : undefined;
+}
+
+function retiredKindEntries(catalog: Pick<PluginCatalog, 'retiredPackages'>): PluginCatalogEntry[] {
+  return catalog.retiredPackages().flatMap((retired) => retiredKindCatalogShape(retired) ?? []);
+}
+
+function retiredKindCatalogShape(retired: RetiredKindPackage): PluginCatalogEntry | undefined {
+  if (!retired.declared) return undefined;
+  return {
+    plugin: retired.declared.plugin,
+    manifest: retired.declared.manifest,
+    source_path: retired.source_path,
+    source_kind: 'manifest-v1',
+    origin: 'installed',
+  };
 }
 
 /** Spec 2042 §5.10 — an uninstalled package of a retired kind: listed, not
  *  offered, with the reason the install would be refused. */
-function retiredKindEntry(plugin: Plugin): Plugin {
+function retiredKindEntry(plugin: Plugin, kind: string): Plugin {
   return {
     ...plugin,
     install_state: 'incompatible',
     incompatibility_reasons: [
       ...(plugin.incompatibility_reasons ?? []),
-      `kind '${plugin.kind}' is retired: this version can no longer be installed`,
+      `kind '${kind}' is retired: this version can no longer be installed`,
     ],
   };
 }
@@ -639,11 +673,12 @@ function hubOfferOverStaleDownload(
   resolved: ResolvedRegistryPlugin,
   packages: StoreDeps['uploadedPackages'],
 ): Plugin | undefined {
-  // An uninstalled download of the retired kind `agent` (`incompatible` for
-  // that reason alone) yields to the hub's migrated version too.
+  // An uninstalled download of a retired kind (`agent`, or one that is gone:
+  // `incompatible` for that reason alone) yields to the hub's migrated
+  // version too.
   const retiredOnly =
     existing.install_state === 'incompatible' &&
-    !isInstallableKind(existing.kind) &&
+    (existing.retired_kind !== undefined || !isInstallableKind(existing.kind)) &&
     isInstallableKind(resolved.entry.kind);
   if (existing.install_state !== 'available' && !retiredOnly) return undefined;
   const pkg = packages?.get(existing.id);

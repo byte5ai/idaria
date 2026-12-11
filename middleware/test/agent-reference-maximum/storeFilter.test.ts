@@ -57,6 +57,8 @@ function makeFakeCatalog(plugins: Plugin[]): PluginCatalog {
   return {
     list: () => entries,
     get: (id: string) => entries.find((e) => e.plugin.id === id),
+    retiredKindOf: () => undefined,
+    retiredPackages: () => [],
   } as unknown as PluginCatalog;
 }
 

@@ -86,5 +86,7 @@ export function fakeCatalog(): PluginCatalog {
     // off: `PackageUploadService.ingest` calls this on every upload, and a
     // missing method is a TypeError mid-ingest rather than a clean `false`.
     isBundledId: () => false,
+    retiredKindOf: () => undefined,
+    retiredPackages: () => [],
   } as unknown as PluginCatalog;
 }

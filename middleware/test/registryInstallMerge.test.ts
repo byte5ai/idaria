@@ -106,6 +106,8 @@ function fakeCatalog(plugins: Plugin[]): PluginCatalog {
       const p = plugins.find((x) => x.id === id);
       return p ? { plugin: p, manifest: {} } : undefined;
     },
+    retiredKindOf: () => undefined,
+    retiredPackages: () => [],
   } as unknown as PluginCatalog;
 }
 

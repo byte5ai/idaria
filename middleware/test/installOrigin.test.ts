@@ -114,6 +114,8 @@ function fakeCatalog(plugins: Plugin[], bundledIds: string[] = []): PluginCatalo
         : undefined;
     },
     isBundledId: (id: string) => bundled.has(id),
+    retiredKindOf: () => undefined,
+    retiredPackages: () => [],
   } as unknown as PluginCatalog;
 }
 

@@ -366,8 +366,8 @@ and for plugin authors who still declare it.
 
 - **Check before you update.** Since v0.210.0 an installed package of kind `extension` kept
   running as legacy, read as a system module. That ends: the kernel no longer knows the kind.
-  Such a plugin does not start after the update. It is shown as not started with the code
-  `kind_retired` and a message that names the kind to update to. If it is one of the LLM
+  Such a plugin does not start after the update. The store still lists it, as installed and
+  not started, with the code `kind_retired` and a message that names the kind to update to. If it is one of the LLM
   plugins (`idaria-llm-anthropic`, `-openai`, `-mistral`, `-minimax`, `-ollama`,
   `-seibertgpt`), the instance has no model until you install its current version.
   On the plugin page these plugins carry the "Legacy" chip (as do plugins of kind `agent`,
@@ -376,14 +376,26 @@ and for plugin authors who still declare it.
   the UI orchestrator) **before** you update the kernel. Its configuration, secrets and
   grants stay.
 - **After the update**, a plugin that was missed is repaired the same way: install the
-  current version from the store. Nothing is lost; the stored configuration is taken over.
+  current version from the store, or upload it. The plugin starts in the same step, without
+  a restart. Configuration and secrets are taken over. Grants (kernel capabilities, direct
+  messages, MCP tools) and access-scope bindings stay for everything both versions declare;
+  what only the current version declares is asked for again, and the update asks for
+  confirmation in that case, as every update does. One exception: if the old package's
+  manifest cannot be read at all, the kernel cannot compare the two versions and removes
+  every grant and binding of the plugin; give them again on the plugin's page.
+- **An uploaded package of kind `extension` under the id of a built-in plugin** blocks that
+  id: neither it nor the built-in plugin starts, and the plugin shows `kind_retired`. This can
+  only happen if the id was uploaded before it became built-in or with
+  `PLUGIN_ALLOW_BUNDLED_ID_OVERRIDE=1`. Uninstall the uploaded package; the built-in plugin
+  runs again after the next start.
 - **Upload and install** of a package of kind `extension` still answer
   `422 package.retired_kind` and `422 install.retired_kind` (with the kind in `params.kind` /
   `details.kind`); the message now names the kinds to declare instead.
 - **Store.** A hub version of kind `extension` is no longer listed. It used to appear as
   `incompatible`.
 - **API.** `kind` in the store and catalog responses and in `GET /admin/domains` is never
-  `"extension"` any more.
+  `"extension"` any more. A store record of such a package carries `retired_kind:
+  "extension"` instead; its `kind` is `system-module` and only places the record in the list.
 - **Network sandbox.** Only a plugin of kind `model` counts as a model plugin. A manifest
   with an `llm_provider:` block and another kind no longer does: its calls to model
   endpoints are refused and its hosts are not treated as model endpoints. Declare `model`.

@@ -3200,7 +3200,7 @@ async function main(): Promise<void> {
 
   // Spec 2042 §5.10, ADR 0458 — the kernel runs no plugin of a retired kind:
   // `agent`, and the kinds that are gone (their manifest is rejected, the
-  // catalog keeps only which kind it declared). One still installed is
+  // id has no catalog entry, the catalog keeps what it declared). One still installed is
   // recorded `errored` (`kind_retired`) so the store shows it as not started
   // and says which kind to update to; the boot goes on. Right after the retry above
   // (which may have lifted it to `active`) and before any runtime or the

@@ -146,11 +146,11 @@ export class PluginCatalog {
 
   /**
    * ADR 0458 — packages of the last `load()` whose manifest declares a
-   * retired kind. They have no entry (the kernel reads such a kind as
+   * retired kind. Such an id has no entry (the kernel reads the kind as
    * nothing), so without this record an installed one would only be "not in
    * the catalog". Rebuilt on each `load()`.
    */
-  private retired = new Map<string, RetiredKindManifest>();
+  private retired = new Map<string, RetiredKindPackage>();
 
   /**
    * #789 — every id an `origin: 'bundled'` source offered during the last
@@ -191,7 +191,7 @@ export class PluginCatalog {
 
     const extras = this.options.extraSources?.() ?? [];
     const nextBundled = new Set<string>();
-    const nextRetired = new Map<string, RetiredKindManifest>();
+    const nextRetired = new Map<string, RetiredKindPackage>();
     for (const src of extras) {
       const manifestPath = path.join(src.packageRoot, 'manifest.yaml');
       const entry = await loadManifestFromPath(
@@ -206,7 +206,7 @@ export class PluginCatalog {
         next.set(entry.plugin.id, { ...entry, origin });
       } else {
         // ADR 0458 — a retired kind is recorded, so the refusal names it.
-        const retired = await loadRetiredKindManifest(manifestPath);
+        const retired = await loadRetiredKindPackage(manifestPath);
         if (retired) nextRetired.set(retired.pluginId, retired);
         console.warn(
           retired
@@ -214,6 +214,24 @@ export class PluginCatalog {
             : `[catalog] skipped uploaded manifest at ${manifestPath}: not a recognised schema-v1 manifest`,
         );
       }
+    }
+    // ADR 0458 — a package of a retired kind blocks its id, whatever else
+    // offers it. The runtimes resolve a package by id, the uploaded one first
+    // (`ToolPluginRuntime.resolvePackagePath`, `bootstrap.ts`,
+    // `DynamicChannelPluginResolver.packagePathOf`). An entry of a built-in
+    // package of the same id would therefore start the code of the rejected
+    // package, under the built-in manifest and its `bundled` origin. Without
+    // an entry nothing of the id is activated and it holds no right; the
+    // built-in package runs again once the retired one is removed.
+    for (const [id, retired] of nextRetired) {
+      const shadowed = next.get(id);
+      if (!shadowed) continue;
+      next.delete(id);
+      console.warn(
+        `[catalog] '${id}' is blocked: the package at ${retired.source_path} declares the retired kind ` +
+          `'${retired.kind}', so the package at ${shadowed.source_path} is not loaded under that id either. ` +
+          `Remove the retired package.`,
+      );
     }
     this.entries = next;
     this.bundled = nextBundled;
@@ -236,13 +254,17 @@ export class PluginCatalog {
   }
 
   /**
-   * ADR 0458 — the retired kind a package of `id` declares, when that is why
-   * the catalog has no entry for it. `undefined` for every id that has an
-   * entry: a readable package of the same id (a built-in one, say) is what
-   * the kernel runs, and the rejected one beside it is only logged.
+   * ADR 0458 — the retired kind a package of `id` declares. An id this
+   * answers for has no entry: the retired package blocks the id, also when a
+   * built-in package of the same id exists (see `load`).
    */
-  retiredKindOf(id: string): RetiredKindManifest | undefined {
-    return this.entries.has(id) ? undefined : this.retired.get(id);
+  retiredKindOf(id: string): RetiredKindPackage | undefined {
+    return this.retired.get(id);
+  }
+
+  /** ADR 0458 — every package of the last `load()` that declares a retired kind. */
+  retiredPackages(): RetiredKindPackage[] {
+    return [...this.retired.values()];
   }
 
   /**
@@ -302,6 +324,46 @@ export async function loadRetiredKindManifest(absPath: string): Promise<RetiredK
   try {
     const doc: unknown = parseYaml(await fs.readFile(absPath, 'utf-8'));
     return retiredKindManifestOf(doc, absPath);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * ADR 0458 — what the kernel keeps of a package whose manifest declares a
+ * retired kind: the facts a refusal names and, when the rest of the manifest
+ * is readable, what it declares.
+ */
+export interface RetiredKindPackage extends RetiredKindManifest {
+  /**
+   * The manifest's declarations (name, setup fields, permissions), parsed
+   * with the first successor kind in place of the retired one and marked
+   * with `retired_kind`. Read for two reports only: the store lists the
+   * package under it, and an update compares the grants of the installed
+   * version with it. It is in no catalog entry (`get`, `list`), so nothing
+   * activates it and no right is derived from its kind. Absent when the
+   * manifest is invalid for another reason too.
+   */
+  readonly declared?: { readonly plugin: Plugin; readonly manifest: Record<string, unknown> };
+}
+
+/**
+ * ADR 0458 — {@link loadRetiredKindManifest} plus the manifest's
+ * declarations, for the catalog.
+ */
+export async function loadRetiredKindPackage(absPath: string): Promise<RetiredKindPackage | null> {
+  try {
+    const doc: unknown = parseYaml(await fs.readFile(absPath, 'utf-8'));
+    const retired = retiredKindManifestOf(doc, absPath);
+    if (!retired) return null;
+    const root = asRecord(doc);
+    const successor = retired.successors[0];
+    if (!root || !successor) return retired;
+    const readable = { ...root, identity: { ...asRecord(root['identity']), kind: successor } };
+    // Unknown permission keys of a package that is not loaded are not reported.
+    const plugin = adaptManifestV1(readable, () => undefined);
+    if (!plugin) return retired;
+    return { ...retired, declared: { plugin: { ...plugin, retired_kind: retired.kind }, manifest: root } };
   } catch {
     return null;
   }

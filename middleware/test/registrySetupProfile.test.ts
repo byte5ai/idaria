@@ -71,6 +71,8 @@ function mockFetch(body: string): RegistryClientDeps['fetchImpl'] {
 const emptyCatalog = {
   list: () => [],
   get: () => undefined,
+  retiredKindOf: () => undefined,
+  retiredPackages: () => [],
 } as unknown as PluginCatalog;
 
 const fakeRegistry = {

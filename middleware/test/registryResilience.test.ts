@@ -332,6 +332,8 @@ function localPlugin(id: string): Plugin {
 const catalog = {
   list: () => [{ plugin: localPlugin('@x/local'), manifest: {} }],
   get: () => undefined,
+  retiredKindOf: () => undefined,
+  retiredPackages: () => [],
 } as unknown as PluginCatalog;
 
 const noneInstalled = {

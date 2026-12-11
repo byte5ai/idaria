@@ -411,17 +411,22 @@ describe('ADR 0458 — a package of a kind that is gone', () => {
     assert.equal(classifyActivationError(reactivation), 'kind_retired');
   });
 
-  it('load: a readable package under the same id wins; the rejected one beside it is not reported', async () => {
-    const shadow = path.join(root, 'shadow');
-    await fs.mkdir(shadow);
-    await fs.writeFile(path.join(shadow, 'manifest.yaml'), manifest('tool'));
+  it('load: it blocks its id; a built-in package of the same id does not stand in for it', async () => {
+    // The runtimes resolve the uploaded package first, so an entry of the
+    // built-in one would start the rejected package's code
+    // (`retiredKindPackage.test.ts` runs a runtime over this state).
+    const builtIn = path.join(root, 'built-in');
+    await fs.mkdir(builtIn);
+    await fs.writeFile(path.join(builtIn, 'manifest.yaml'), manifest('tool'));
     const both = new PluginCatalog({
       manifestDir: path.join(root, 'no-examples'),
-      extraSources: () => [{ packageRoot: shadow, origin: 'bundled' }, { packageRoot: path.join(root, 'gone') }],
+      extraSources: () => [{ packageRoot: builtIn, origin: 'bundled' }, { packageRoot: path.join(root, 'gone') }],
     });
     await both.load();
-    assert.equal(both.get(ID)?.plugin.kind, 'tool');
-    assert.equal(both.retiredKindOf(ID), undefined);
+    assert.equal(both.get(ID), undefined);
+    assert.equal(both.retiredKindOf(ID)?.kind, GONE_KIND);
+    assert.equal(pluginRuntimeOf(both.get(ID)?.plugin.kind), 'none');
+    assert.ok(warnings.some((w) => w.includes(`'${ID}' is blocked`)), 'the block is logged');
   });
 
   it('install: refuses it with install.retired_kind and the kind, not as an unknown plugin', () => {

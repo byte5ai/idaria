@@ -951,6 +951,16 @@ export interface Plugin {
    */
   is_reference_only?: boolean;
   /**
+   * ADR 0458 — set on a store record of a package whose manifest declares a
+   * kind that is gone (`retiredPluginKinds.ts`); the value is that kind. Such
+   * a package is not loaded and has no catalog entry. The store still lists
+   * it, so the operator can update or remove it: installed with readiness
+   * `errored` / `kind_retired`, otherwise `incompatible`. `kind` on such a
+   * record is the first successor kind and only says where the record is
+   * listed; no right is derived from it. Absent on every other record.
+   */
+  retired_kind?: string;
+  /**
    * ADR-0423 — capability ids the manifest declares `conductor_only: true`:
    * tools that run only as a workflow action step ("runs only as a workflow
    * step" in the manifest panel). Absent = none.

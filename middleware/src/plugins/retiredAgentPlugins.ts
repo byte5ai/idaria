@@ -14,8 +14,11 @@ import { retiredKindInstalledMessage, retiredManifestKind } from './retiredPlugi
  * Such a plugin starts no code. It is left `errored` with the code
  * `kind_retired` and a message that says what to do, so the store shows it
  * like any other plugin that did not start and the operator can update or
- * uninstall it. Its stored config, secrets and grants stay untouched: a
- * version of a current kind under the same id takes them over.
+ * uninstall it (`routes/store.ts` lists a package without a catalog entry
+ * from what the loader kept of it). This block touches no config, secret or
+ * grant. The update to a version of a current kind takes over config and
+ * secrets and keeps the grants both versions declare
+ * (`PackageUploadService`, which also lifts this block).
  */
 export class RetiredPluginKindError extends Error {
   constructor(

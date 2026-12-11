@@ -84,6 +84,8 @@ function fakeCatalog(): PluginCatalog {
     // #789 — see the note on the shared helper in _helpers/pluginPackageZip.ts.
     // This fixture's plugin id is `@test/scan-target`, which nothing bundles.
     isBundledId: () => false,
+    retiredKindOf: () => undefined,
+    retiredPackages: () => [],
   } as unknown as PluginCatalog;
 }
 

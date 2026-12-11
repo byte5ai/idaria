@@ -13,7 +13,7 @@ import {
   versionDirection,
   type VersionChangeDirection,
 } from './versionDirection.js';
-import type { PluginActivationResult } from '../api/admin-v1.js';
+import type { Plugin, PluginActivationResult } from '../api/admin-v1.js';
 import {
   activationResultOf,
   describeActivationFailure,
@@ -42,7 +42,7 @@ import { pruneMcpToolGrantsForVersion, type PluginMcpToolGrantStore } from './pl
 import type { PluginCatalog, PluginCatalogEntry } from './manifestLoader.js';
 import { loadManifestFromPath, loadRetiredKindManifest } from './manifestLoader.js';
 import { checkPluginBoundary, retiredKindViolation } from './pluginBoundary.js';
-import { isDataOnlyPlugin } from './pluginRuntimeOf.js';
+import { isDataOnlyPlugin, pluginRuntimeOf } from './pluginRuntimeOf.js';
 import type { MigrationRunner } from './migrationRunner.js';
 import {
   retirePackageDir,
@@ -544,6 +544,16 @@ export class PackageUploadService {
       const existingUploaded = this.deps.store.get(plugin.id);
       const catalogEntry = this.deps.catalog.get(plugin.id);
       const installedBefore = this.deps.registry?.get(plugin.id);
+      // ADR 0458 — what the version this ingest replaces declares. For a
+      // package of a kind that is gone the catalog has no entry; the loader
+      // kept its declarations (`RetiredKindPackage.declared`), so the update
+      // to a current kind is confirmed and keeps its grants like any other
+      // update: only what BOTH versions declare survives. Without them (the
+      // old manifest is unreadable beyond its kind) it counts as not
+      // installed and every grant is asked anew.
+      const replacedPlugin: Plugin | undefined =
+        catalogEntry?.plugin ??
+        (existingUploaded ? this.deps.catalog.retiredKindOf(plugin.id)?.declared?.plugin : undefined);
       if (input.reviewedInstallation) {
         const installedVersion = installedBefore?.installed_version ?? null;
         const { manifestFingerprint } = installedManifestForReview(catalogEntry, installedVersion);
@@ -655,18 +665,18 @@ export class PackageUploadService {
       // (`adds_directory`, details `directory_resolve`).
       // ADR-0423 — what the operator last accepted counts too: a bundled
       // reconcile may have left a dropped flag waiting for confirmation.
-      const installedDeclaration = catalogEntry
+      const installedDeclaration = replacedPlugin
         ? {
-            ...catalogEntry.plugin,
+            ...replacedPlugin,
             conductor_only_tools: [
               ...new Set([
-                ...(catalogEntry.plugin.conductor_only_tools ?? []),
+                ...(replacedPlugin.conductor_only_tools ?? []),
                 ...(this.deps.registry?.get(plugin.id)?.conductor_only_tools ?? []),
               ]),
             ],
           }
         : undefined;
-      if (catalogEntry && installedDeclaration && this.deps.registry?.has(plugin.id) && input.confirmArchetype !== true) {
+      if (replacedPlugin && installedDeclaration && this.deps.registry?.has(plugin.id) && input.confirmArchetype !== true) {
         const reasons = updateConfirmationReasons(installedDeclaration, plugin);
         if (reasons.length > 0) {
           return fail(
@@ -676,14 +686,14 @@ export class PackageUploadService {
               reasons,
               archetype: plugin.archetype ?? null,
               ...(reasons.includes('adds_kernel_capabilities')
-                ? { kernel_capabilities: addedKernelCapabilities(catalogEntry.plugin, plugin) }
+                ? { kernel_capabilities: addedKernelCapabilities(replacedPlugin, plugin) }
                 : {}),
               // ADR-0416 — what the new version declares for `directoryPeople@1`.
               ...(reasons.includes('adds_directory')
                 ? { directory_resolve: [...(plugin.permissions_summary.directory_resolve ?? [])] }
                 : {}),
               ...(reasons.includes('adds_direct_messages')
-                ? { direct_message_channels: addedDirectMessageChannels(catalogEntry.plugin, plugin) }
+                ? { direct_message_channels: addedDirectMessageChannels(replacedPlugin, plugin) }
                 : {}),
               // ADR-0415 — what the new version declares for `turnUploads@1`.
               ...(reasons.includes('adds_turn_uploads')
@@ -699,10 +709,10 @@ export class PackageUploadService {
                       : {}),
                   }
                 : {}),
-              from_version: catalogEntry.plugin.version,
+              from_version: replacedPlugin.version,
               to_version: plugin.version,
             },
-            { pluginId: plugin.id, fromVersion: catalogEntry.plugin.version, toVersion: plugin.version },
+            { pluginId: plugin.id, fromVersion: replacedPlugin.version, toVersion: plugin.version },
           );
         }
       }
@@ -726,10 +736,10 @@ export class PackageUploadService {
       // swapping in a version on top of a grant the operator never gave it is
       // worse than asking the operator to retry.
       if (this.deps.kernelCapabilityGrantStore) {
-        const installedNow = catalogEntry !== undefined && this.deps.registry?.has(plugin.id) === true;
+        const installedNow = replacedPlugin !== undefined && this.deps.registry?.has(plugin.id) === true;
         const nextDeclared = plugin.permissions_summary.kernel_capabilities ?? [];
         const keep = installedNow
-          ? (catalogEntry.plugin.permissions_summary?.kernel_capabilities ?? []).filter((capability) =>
+          ? (replacedPlugin.permissions_summary?.kernel_capabilities ?? []).filter((capability) =>
               nextDeclared.includes(capability),
             )
           : [];
@@ -763,10 +773,10 @@ export class PackageUploadService {
       // plugin that is not installed keeps none. A failed write fails the
       // ingest for the same reason.
       if (this.deps.directMessageGrantStore) {
-        const installedNow = catalogEntry !== undefined && this.deps.registry?.has(plugin.id) === true;
+        const installedNow = replacedPlugin !== undefined && this.deps.registry?.has(plugin.id) === true;
         const nextChannels = plugin.permissions_summary.direct_messages?.channels ?? [];
         const keep = installedNow
-          ? (catalogEntry.plugin.permissions_summary?.direct_messages?.channels ?? []).filter((channel) =>
+          ? (replacedPlugin.permissions_summary?.direct_messages?.channels ?? []).filter((channel) =>
               nextChannels.includes(channel),
             )
           : [];
@@ -804,12 +814,12 @@ export class PackageUploadService {
       // it for the server's catalog entry; a newly declared tool is asked anew.
       // A failed write fails the ingest, for the same reason.
       if (this.deps.mcpToolGrantStore) {
-        const installedNow = catalogEntry !== undefined && this.deps.registry?.has(plugin.id) === true;
+        const installedNow = replacedPlugin !== undefined && this.deps.registry?.has(plugin.id) === true;
         try {
           const pruned = await pruneMcpToolGrantsForVersion(
             this.deps.mcpToolGrantStore,
             plugin.id,
-            installedNow ? (catalogEntry.plugin.mcp_dependencies ?? []) : null,
+            installedNow ? (replacedPlugin.mcp_dependencies ?? []) : null,
             plugin.mcp_dependencies ?? [],
           );
           for (const change of pruned) {
@@ -883,10 +893,10 @@ export class PackageUploadService {
       // one declares anew. What goes is recorded (`access_scope.revoke`, the
       // kernel as actor). A failed delete fails the ingest before the swap.
       if (this.deps.accessScopeGrantStore) {
-        const installedNow = catalogEntry !== undefined && this.deps.registry?.has(plugin.id) === true;
+        const installedNow = replacedPlugin !== undefined && this.deps.registry?.has(plugin.id) === true;
         const nextDeclared = (plugin.permissions_summary.access_scopes ?? []).map((scope) => scope.id);
         const keep = installedNow
-          ? (catalogEntry.plugin.permissions_summary?.access_scopes ?? [])
+          ? (replacedPlugin.permissions_summary?.access_scopes ?? [])
               .map((scope) => scope.id)
               .filter((scope) => nextDeclared.includes(scope))
           : [];
@@ -1035,6 +1045,7 @@ export class PackageUploadService {
       if (acceptConductorOnly) {
         await this.deps.registry?.acceptConductorOnlyTools?.(plugin.id, plugin.conductor_only_tools ?? []);
       }
+      await this.liftRetiredKindBlock(plugin);
       let activationError: string | undefined;
       const reactivated =
         this.deps.onPackageReady !== undefined && this.shouldReactivate(plugin.id);
@@ -1140,6 +1151,9 @@ export class PackageUploadService {
    *                  floors the count at the threshold without counting an
    *                  attempt). Neither may be walked around by an upload —
    *                  `bootstrap.retryErroredPlugins` lifts them on evidence.
+   *                  The one block an upload does end is `kind_retired`,
+   *                  when the version it brings is of a kind the kernel runs
+   *                  (`liftRetiredKindBlock`, before this is asked).
    *   * `inactive` → deliberately stood down (e.g. the embedding-provider
    *                  swap in adminEmbeddingProvider.ts). An upload must not
    *                  start it again.
@@ -1153,6 +1167,36 @@ export class PackageUploadService {
     if (entry.status === 'active') return true;
     if (entry.status !== 'errored') return false;
     return (entry.activation_failure_count ?? 0) < CIRCUIT_BREAKER_THRESHOLD;
+  }
+
+  /**
+   * ADR 0458 — the block `kind_retired` ends with the version that replaces
+   * the retired one. At boot `blockRetiredAgentPlugins` records an installed
+   * plugin of a retired kind as blocked, at the circuit-breaker threshold, and
+   * `shouldReactivate` leaves a blocked entry alone. The version just ingested
+   * is the evidence that lifts it: the catalog now holds it, with a kind the
+   * kernel has a runtime for. Without this the plugin stayed `errored` with
+   * "is of the retired kind" until the next restart, although the installed
+   * version no longer was. Any other block, and a breaker latched by failed
+   * starts, stays.
+   */
+  private async liftRetiredKindBlock(plugin: Plugin): Promise<void> {
+    const registry = this.deps.registry;
+    if (!registry || this.deps.onPackageReady === undefined) return;
+    const entry = registry.get(plugin.id);
+    if (entry?.status !== 'errored' || activationResultOf(entry)?.error_code !== 'kind_retired') return;
+    const current = this.deps.catalog.get(plugin.id)?.plugin;
+    if (current?.version !== plugin.version || pluginRuntimeOf(current.kind) === 'none') return;
+    try {
+      await registry.clearActivationError(plugin.id);
+      this.log(
+        `[upload] ${plugin.id}: version ${plugin.version} is of kind '${current.kind}', the block of the retired kind is lifted`,
+      );
+    } catch (err) {
+      this.log(
+        `[upload] registry clearActivationError FAILED for ${plugin.id}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
   }
 
   /**

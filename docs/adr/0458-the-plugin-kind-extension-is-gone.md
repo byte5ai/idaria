@@ -60,23 +60,55 @@ Chosen option: **A**.
    It is read only to report:
    - **load:** the catalog keeps which retired kind a rejected package declared
      (`PluginCatalog.retiredKindOf`). At boot `blockRetiredAgentPlugins` records an installed
-     one as `errored` with the activation code `kind_retired`; a reactivation or update ends
-     in the same code. The message names the kinds to update to. Config, secrets and grants
-     stay for the updated version.
+     one as `errored` with the activation code `kind_retired`; a reactivation ends in the same
+     code. The message names the kinds to update to.
    - **upload:** `422 package.retired_kind` with `params.kind`, instead of
      `package.manifest_invalid`.
    - **install:** `422 install.retired_kind` with `details.kind`, instead of
      `404 store.plugin_not_found`, for a package that still sits in the local store.
    None of these paths loads the package or starts code of it.
-3. **The hub list.** A registry entry of kind `extension` is dropped like any entry of an
+3. **A retired package blocks its id.** The runtimes resolve a package by id and take the
+   uploaded one first. If a built-in package has the same id (an id uploaded before it became
+   built-in, or `PLUGIN_ALLOW_BUNDLED_ID_OVERRIDE=1`), a catalog entry of the built-in package
+   would start the code of the retired one, with the built-in manifest and its rights. So the
+   id has no catalog entry at all while a package of a retired kind exists under it, in
+   whatever order the sources list them: nothing of the id is activated, and it holds no
+   right of a built-in package. The built-in package runs again once the retired one is
+   removed (uninstall it in the store).
+4. **The store lists it.** The catalog keeps what the rejected manifest declares
+   (`RetiredKindPackage.declared`), parsed with the first successor kind in place of the
+   retired one. It is in no catalog entry; the store reads it to show the package, and the
+   update reads it to compare declarations (point 5). `GET /store` and `GET /store/:id` answer
+   a record with `retired_kind: "extension"`: an installed one as `installed` with readiness
+   `errored`, `error_code: "kind_retired"` and the message, and as `update-available` when a
+   Hub has a newer version; one that is not installed as `incompatible` and removable. `kind`
+   on that record is the first successor kind (`system-module`) and only says where the record
+   is listed. No right is derived from it, and the kind `extension` is never answered as
+   `kind`. A package whose manifest is invalid beyond its kind has no record.
+5. **Installing the current version repairs it without a restart.** An upload or Hub install
+   of a version of a current kind over an installed retired one is an update like any other:
+   - the block `kind_retired` is lifted as soon as the catalog holds the new version with a
+     kind the kernel runs, and the plugin is started in the same request
+     (`PackageUploadService.liftRetiredKindBlock`). A breaker latched by failed starts and
+     every other block stay as they are;
+   - config and secrets stay;
+   - kernel-capability grants, the direct-message grant, MCP tool grants and access-scope
+     bindings survive for what **both** versions declare, as in every update. What only the
+     new version declares is asked anew;
+   - the update confirmation (`package.archetype_confirmation_required`) is asked when the
+     new version adds what the old one did not declare.
+   If the old manifest is invalid beyond its kind, the kernel cannot compare: the update then
+   counts as a fresh install, every grant and binding of the id is removed and has to be given
+   again.
+6. **The hub list.** A registry entry of kind `extension` is dropped like any entry of an
    unknown kind. It is no longer listed as `incompatible`.
-4. **A model plugin is a plugin of kind `model`.** The egress guard's fallback "a manifest
+7. **A model plugin is a plugin of kind `model`.** The egress guard's fallback "a manifest
    with an `llm_provider:` block is a model plugin" is removed
    (`middleware/src/platform/pluginEgressSource.ts`). A plugin of another kind that ships such
    a block is not exempt from the rule that only model plugins reach model endpoints, and its
    hosts are not added to the list of model endpoints. Registering the provider the block
    describes (`registerProviderFromPlugin`) is unchanged and does not depend on the kind.
-5. **`agent` stays the one retired kind the kernel still reads.** Its manifest loads, the
+8. **`agent` stays the one retired kind the kernel still reads.** Its manifest loads, the
    store lists it as legacy or `incompatible`, it has no runtime (`kind_retired`), and a
    manifest without `identity.kind` still means `agent`. Removing it is a separate decision.
 
@@ -85,7 +117,15 @@ Chosen option: **A**.
 - 🟢 **Good:** the rights of a system module are held by exactly one kind; no legacy name
   carries them.
 - 🟢 **Good:** an operator sees `kind_retired` and the kind to update to in the store, not a
-  plugin that vanished.
+  plugin that vanished. The Operator UI shows the readiness error and the update offer with
+  what it has today; the "Legacy" chip for these records needs `retired_kind` and follows in
+  `byte5ai/idaria-admin`.
+- 🔴 **Bad:** a built-in plugin whose id a retired uploaded package sits on does not run
+  until that package is removed. Running the built-in one from its own path was the
+  alternative; it needs every runtime to resolve a package by the catalog entry instead of by
+  id, which is a larger change than this decision.
+- ⚪ **Neutral:** the stand-in `kind` on the store record is a successor kind, which an LLM
+  plugin is not going to be (`model`). It is a listing value; `retired_kind` is the fact.
 - 🟢 **Good:** the next retired kind is one row in one table, with the same three reports.
 - 🔴 **Bad:** breaking for an instance that still has a version of kind `extension`
   installed. That plugin stops at the update, and with an LLM plugin the instance has no
@@ -104,7 +144,7 @@ Chosen option: **A**.
 ### A — Remove the kind; refuse by name
 
 - 🟢 Hard cut and still an answer for the operator.
-- 🔴 One table and one catalog record that exist only for the report.
+- 🔴 One table and one catalog record that exist only for the report and the update.
 
 ### B — Reject like any unknown kind
 
@@ -121,10 +161,14 @@ Chosen option: **A**.
 ## More Information
 
 - Code: `middleware/src/plugins/retiredPluginKinds.ts`, `manifestLoader.ts`
-  (`loadRetiredKindManifest`, `PluginCatalog.retiredKindOf`), `retiredAgentPlugins.ts`,
-  `pluginBoundary.ts` (`retiredKindViolation`), `installService.ts`, `packageUploadService.ts`,
+  (`loadRetiredKindManifest`, `loadRetiredKindPackage`, `PluginCatalog.retiredKindOf`,
+  `retiredPackages`), `retiredAgentPlugins.ts`, `pluginBoundary.ts` (`retiredKindViolation`),
+  `installService.ts`, `packageUploadService.ts` (`replacedPlugin`, `liftRetiredKindBlock`),
+  `middleware/src/routes/store.ts` (`retiredKindEntryOf`),
   `middleware/src/platform/pluginEgressSource.ts`.
-- Tests: `middleware/test/pluginBoundary.test.ts` (load, upload, install),
+- Tests: `middleware/test/retiredKindPackage.test.ts` (a runtime over such a package, the
+  built-in id, the store, the update), `middleware/test/pluginBoundary.test.ts` (load, upload,
+  install),
   `retiredAgentPlugins.test.ts`, `archetypePlugins.test.ts`, `pluginEgressSource.test.ts`,
   `storeCatalogProjection.test.ts`.
 - Follow-up in the same wave: the kind `system-module` is renamed in a pull request of its

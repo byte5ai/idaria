@@ -14621,20 +14621,46 @@ und ohne Doppel-Lesen.
   `blockRetiredAgentPlugins` setzt ein installiertes beim Boot auf `errored` mit
   `kind_retired`; die Meldung nennt die Nachfolger-Kinds. Reaktivierung und Update enden im
   selben Code (`noRuntimeError(agentId, kind ?? pluginCatalog.retiredKindOf(agentId)?.kind)` in
-  `index.ts`). Config, Secrets und Grants bleiben für die aktualisierte Version.
+  `index.ts`).
+- **Die Id ist gesperrt:** solange unter einer Id ein Paket eines entfernten Kinds liegt, hat
+  sie keinen Katalog-Eintrag, auch wenn ein Built-in-Paket dieselbe Id hat (Reihenfolge der
+  Quellen egal). Grund: die Runtimes lösen ein Paket über die Id auf und nehmen das
+  hochgeladene zuerst (`ToolPluginRuntime.resolvePackagePath`, `bootstrap.ts`,
+  `DynamicChannelPluginResolver.packagePathOf`); ein Eintrag des Built-in-Pakets würde den
+  Code des abgelehnten Pakets mit Built-in-Rechten starten. Das Built-in-Paket läuft wieder,
+  sobald das alte Paket deinstalliert ist.
+- **Store zeigt es:** der Katalog behält, was das abgelehnte Manifest deklariert
+  (`RetiredKindPackage.declared`, gelesen mit dem ersten Nachfolger-Kind, in keinem
+  Katalog-Eintrag). `routes/store.ts` (`retiredKindEntryOf`, `retiredKindEntries`) baut daraus
+  den Store-Eintrag mit `retired_kind: "extension"`: installiert → `installed` mit Readiness
+  `errored`/`kind_retired` (und `update-available`, wenn ein Hub eine neuere Version hat),
+  nicht installiert → `incompatible` und entfernbar. `kind` dieses Eintrags ist
+  `system-module` und ordnet ihn nur ein. Das „Legacy“-Chip dafür braucht `retired_kind` in
+  `byte5ai/idaria-admin` (offen).
+- **Reparatur ohne Neustart:** Upload oder Hub-Installation der aktuellen Version ist ein
+  normales Update. `PackageUploadService` nimmt als installierte Deklaration
+  `replacedPlugin` (Katalog-Eintrag oder `declared` des alten Pakets): Update-Bestätigung und
+  die Regel „ein Grant bleibt nur für das, was beide Versionen deklarieren“ gelten wie sonst
+  (Kernel-Capabilities, Direktnachrichten, MCP-Tools, Access-Scope-Bindings).
+  `liftRetiredKindBlock` hebt die Sperre `kind_retired` auf, sobald der Katalog die neue
+  Version mit einem lauffähigen Kind führt; danach startet `onPackageReady` das Plugin. Ist
+  das alte Manifest auch sonst unlesbar, zählt das Update als Neuinstallation und alle Grants
+  der Id werden entfernt. Config und Secrets bleiben immer.
 - **Upload:** `422 package.retired_kind` mit `params.kind` (`retiredKindViolation` in
   `pluginBoundary.ts`), nicht `package.manifest_invalid`.
 - **Installation:** `422 install.retired_kind` mit `details.kind` für ein Paket, das noch im
   lokalen Store liegt, nicht `404 store.plugin_not_found`.
 - **Store:** ein Hub-Eintrag dieses Kinds wird nicht mehr gelistet (früher `incompatible`);
   `registryClient` verwirft ihn wie jeden Eintrag unbekannten Kinds. `retiredKindEntry` in
-  `routes/store.ts` erreicht nur noch `agent`.
+  `routes/store.ts` erreicht `agent` und die lokalen Pakete mit `retired_kind`.
 - **Netz-Sandbox:** Modell-Plugin ist nur noch Kind `model`. Der Rückfall „Manifest mit
   `llm_provider:`-Block zählt als Modell-Plugin“ in `platform/pluginEgressSource.ts` ist weg.
   `registerProviderFromPlugin` bleibt unabhängig vom Kind.
 - **Bleibt:** Kind `agent` und der Default „kein Kind heißt `agent`“.
 - **Log:** `[middleware] tool plugin runtime: N package(s) active` (vorher mit Kind-Liste).
-- **Tests:** `test/pluginBoundary.test.ts` (Laden, Upload, Installation),
+- **Tests:** `test/retiredKindPackage.test.ts` (echte `ToolPluginRuntime` über ein solches
+  Paket, Built-in-Id, Store, Update ohne Neustart und mit Grants),
+  `test/pluginBoundary.test.ts` (Laden, Upload, Installation),
   `test/retiredAgentPlugins.test.ts`, `test/archetypePlugins.test.ts`,
   `test/pluginEgressSource.test.ts`, `test/storeCatalogProjection.test.ts`.
 - **Folgt außerhalb dieses Repos:** `byte5ai/idaria-admin` (Store-Filter, `LegacyKindNotice`,
