@@ -60,7 +60,7 @@ Known deviation: see [#2937](https://github.com/byte5ai/idaria/issues/2937).
 *Source: ADR 0007; ADR 0168; ADR 0208; ADR 0210; ADR 0211; ADR 0213; ADR 0270.*
 
 <a id="wui-32"></a>**WUI-32** — The catalogue wizard has five steps: service (the endpoint and the check result), sign-in
-(the sign-in as the user offered after `recommended_delegation`, a shared sign-in confirmed with `confirm: true`, OAuth by link
+(the sign-in as the user offered after `recommended_sign_in_mode`, a shared sign-in confirmed with `confirm: true`, OAuth by link
 completed only by its starter, the token state), test (`tools/list`, then the entry's reading test tools through
 `POST …/mcp-servers/:id/catalog-test`, the outcome read from the typed `status`), grant (the plugin and its tool list;
 no agent and no direct workflow action) and continue (the server written into the plugin's `mcp_server` setting and the
@@ -68,7 +68,7 @@ workflow template opened). The check result shows `verified` as "checked in the 
 own mark; `mismatch` with the failed checks by name and connect refused; `unavailable` as "could not be checked" with a
 retry, connect refused until a check is `verified`. When the kernel reports `catalog_unavailable` or
 `no_catalog_source` the wizard offers entering the address by hand and says the server was not checked against the
-catalogue and is not vouched for as the vendor's. A checked Hub entry, a registry hit and an address typed by hand are
+catalogue and is not vouched for as the vendor's. A checked Hub entry, an MCP source hit and an address typed by hand are
 marked apart wherever servers are listed, and the plugin grants view shows declared MCP dependencies, granted tools per
 server and `missing[]` ([PLG-89](plugin-platform-scopes.md#plg-89)). The builder chat turns a catalogue hit for
 `missingCapabilities[].suggestedQuery` into one card per service that opens the wizard, only where the kernel reports
@@ -95,7 +95,7 @@ is the code, the plugin's sentence, the time and the plugin, never raw platform 
 ## Privacy pages
 
 <a id="wui-34"></a>**WUI-34** — When the shield is not active (`shield_active: false`, or forced without a running Privacy Shield plugin,
-`shield_forced`) the dashboard says so; nothing stops the instance. Under the org clamp (`IDARIA_PRIVACY_FORCE_GUARDED`)
+`shield_forced`) the dashboard says so; nothing stops the instance. Under the org clamp (`IDARIA_PRIVACY_FORCE_SHIELDED`)
 the plugin privacy picker shows a lock and the stored mode. The UI flags an AI-disclosure posture that deviates from the
 default (level or visible-marker frequency) and stays quiet in the delivered state or when the posture cannot be read.
 The field-classification page lives at `/privacy/fields`; it shows a declared field's `declaredBy`

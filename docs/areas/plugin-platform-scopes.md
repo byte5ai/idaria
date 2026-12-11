@@ -6,7 +6,7 @@
 `middleware/src/platform/callerBoundServicesWiring.ts`, `…/tigrisStoreFacade.ts`, `…/kernelCatalogFacades.ts`,
 `…/pluginKindGate.ts`, `middleware/src/channels/channelDirectoryFacade.ts`,
 `middleware/src/conductor/awaitResolverV2.ts`, `middleware/src/accessScopes`,
-`middleware/src/routes/runtimeGrantsAccessScopes.ts`, `…/harness-orchestrator/src/toolAccessScope.ts`,
+`middleware/src/routes/runtimeGrantsAccessScopes.ts`, `…/harness-agent-runtime/src/toolAccessScope.ts`,
 `middleware/packages/plugin-api/src/accessScopes.ts`
 **Decisions:** [ADR-0418](../adr/0418-remote-mcp-servers-come-from-a-curated-hub-catalog-and-a-plugin-is-granted-named-tools.md) remote MCP servers from
 a curated catalog, [ADR-0424](../adr/0424-a-plugin-declares-access-scopes-the-operator-binds-them-to-people-and-groups.md)

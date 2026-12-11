@@ -5,7 +5,7 @@ self-extension, plugin UI, skills, issue reporting, dev endpoints), builder-plug
 (the Plugin Builder: drafts, builds, previews, publish). Rule ids are unique across the parts. -->
 
 **Code:** `middleware/packages/harness-sandbox`, `middleware/packages/harness-publish`,
-`…/harness-orchestrator/src/tools` (`executeTool.ts`, `publishTool.ts`, `publishAccess.ts`,
+`…/harness-agent-runtime/src/tools` (`executeTool.ts`, `publishTool.ts`, `publishAccess.ts`,
 `sandboxScopeKey.ts`), `middleware/src/routes/adminSandboxes.ts`, `middleware/src/plugins/selfExtension`,
 `middleware/src/routes/pluginUiStatic.ts`, `middleware/assets/plugin-ui`, `middleware/src/services/skill*.ts`,
 `middleware/src/routes/skillPromotion.ts`, `middleware/src/issues`, `middleware/src/plugins/builder` (issue
@@ -106,7 +106,7 @@ Spec path: a new draft with the approved spec, then the Builder install; templat
 `ApprovedExtension` in `data/self-extensions.json`, replayed into the plugin's `selfExtend.apply(ctx)` on
 every activation with the same scoped `ctx` as `activate()`; the package stays read-only. New tools run through
 the same per-call privacy and tool dispatch as every other tool. Audit events
-`proposed`, `denied_escalation`, `invalid_spec`, `approved`, `narrowed`, `denied_by_operator`, `installed`,
+`proposed`, `denied_escalation`, `invalid_spec`, `approved`, `narrowed`, `denied_by_admin`, `installed`,
 `install_failed`, append-only with a sequence. Accepted: proposals and the trail live in memory (only
 approved template extensions persist); the surface still names retired concepts and a new permission
 dimension not added to it is invisible to the guard; the guard proves the manifest, not the code.
@@ -160,7 +160,7 @@ unrepresentable frontmatter lines are reported. The deterministic `skillGuard` (
 `credential_harvest`, `silent_permission_escalation`) only warns. Verdict: none → `no_signals`; one or two →
 `flagged`; three or more, or `data_exfiltration`, `credential_harvest`, `silent_permission_escalation` →
 `high_risk`. The model scan runs only on an explicit administrator action (`POST …/skills/:id/verdict/llm-scan`)
-as an operator job, never from a GET; the worse of both counts; bodies over 20,000 characters are
+as an admin job, never from a GET; the worse of both counts; bodies over 20,000 characters are
 `too_large_to_scan`; order `no_signals` < `pending` < `scan_failed` < `too_large_to_scan` < `flagged` <
 `high_risk`; a failed scan stores `scan_failed:<code>` and logs provider text only on the server.
 Acknowledgement is per `(content_hash, verifier_version)` with who and when; a description that differs

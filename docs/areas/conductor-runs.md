@@ -20,7 +20,7 @@ with the `teams.` prefix. One owner resolution serves both directions (`channelB
 always wins; the only other owned bot is the configured default bot, resolved through the chat's binding, then the
 registry; a provisioned bot whose agent is not active, and any other unknown bot, is refused; an agent speaks through its
 own bot or the default bot only when it resolves to this agent. An agent step is a consultation
-(`assertArchetypeAllows(agent, 'consultation')`), so a blueprint without it cannot run as a step. Action and human steps
+(`assertBlueprintAllows(agent, 'consultation')`), so a blueprint without it cannot run as a step. Action and human steps
 are not bound by the origin rule. Accepted: a channel-triggered workflow cannot hand the request to a second agent; a
 channel plugin omitting the bot id gets every agent step refused.
 *Source: ADR 0127; ADR 0435.*
@@ -144,7 +144,7 @@ schedule is logged once by the poll winner. `POST /conductors/emit` lists matchi
 ## Groups in code
 
 <a id="con-40"></a>**CON-40** — A named set of people is a group, its people are members. Store and
-routes: `ConductorGroupStore`, `/api/v1/operator/conductors/groups`, `/groups/:key`,
+routes: `ConductorGroupStore`, `/api/v1/admin/conductors/groups`, `/groups/:key`,
 `/groups/:key/members` (`memberId`), answers `{ groups }`, `{ group }`, `{ members }`, codes
 `conductor.group_*`; registries `GroupSourceRegistry` and `GroupMemberRegistry`; run error
 `no_group_member`, diagnostic `group_has_no_members`; graph `human.principal.kind: 'group'`, slot kind

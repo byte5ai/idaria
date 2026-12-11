@@ -36,22 +36,23 @@ languages.
   agent's job. "Agent type" stays retired.
 - Everything ADR-0015 and ADR-0022 decide stays, read with the new word, including that a
   blueprint plugin's database roles are opt-in.
-- **Code names stay for now and are open:** the manifest kind `archetype` and the stored and SDK
-  names built on the word. Whether they become `blueprint` is decided when the code is due, in a
-  pull request of its own with an ADR (manifest kind, plugin SDK, a migration). This record
-  renames no identifier.
+- **The code names followed** in
+  [ADR-0466](0466-an-agents-fixed-form-is-its-blueprint-in-code-schema-and-manifest.md): manifest
+  kind and block, the stored names and the plugin SDK say `blueprint`. This record renames no
+  identifier.
 
 ## Consequences
 
 - 🟢 **Good:** One word in both languages that says "fixed form".
-- 🔴 **Bad (accepted residual):** Product word and code name differ until the open point is
-  closed.
 - 🔴 **Bad (accepted residual):** The Agent Builder's "Bauplan", the growing description of the
-  agent being built, has the UI key `blueprint` today; it needs another key if the code follows
-  the word. The near-alike pair "Standard-Agent" and "Standard-Ansprechpartner" stays open too.
+  agent being built, has the UI key `blueprint`; since the code follows the word (ADR-0466) the
+  two share it, and the key's name is open. The near-alike pair "Standard-Agent" and "Standard-Ansprechpartner" stays open too.
 
 ## Rules
 
 The rules that implement this decision: [DOC-29](../areas/product-docs.md#doc-29).
 
 ## Changes
+
+- 2026-12-11, #2978: the open point on the code names is closed; the code says blueprint
+  (ADR-0466).

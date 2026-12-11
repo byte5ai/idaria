@@ -2,8 +2,8 @@
 
 <!-- Part 6 of the memory spec; see memory.md for the parts. -->
 
-**Code:** `packages/harness-knowledge-graph-neon/src/neonKnowledgeGraph.ts`, `…/harness-orchestrator/src/{graphNodeAccess,knowledgeGraphTool,turnAudience,sessionLogger}.ts`,
-`…/harness-orchestrator/src/tools/processMemoryTool.ts`, `…/harness-orchestrator-extras/src/{contextRetriever,promotion,bulkPromotion,mergeCandidateDetector,inconsistencyDetector}.ts`,
+**Code:** `packages/harness-knowledge-graph-neon/src/neonKnowledgeGraph.ts`, `…/harness-agent-runtime/src/{graphNodeAccess,knowledgeGraphTool,turnAudience,sessionLogger}.ts`,
+`…/harness-agent-runtime/src/tools/processMemoryTool.ts`, `…/harness-agent-runtime-extras/src/{contextRetriever,promotion,bulkPromotion,mergeCandidateDetector,inconsistencyDetector}.ts`,
 `packages/harness-knowledge-graph-neon/src/gateReevaluation.ts`
 
 ## The recall boundary

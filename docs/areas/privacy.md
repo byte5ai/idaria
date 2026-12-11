@@ -4,9 +4,9 @@
 the tests that check a rule (`<file> › <test>`, several tests of one file separated by " · "); "none" is the
 backlog of #2768. Test files are under `middleware/` unless named otherwise. -->
 
-**Code:** `…/harness-channel-sdk/src/aiDisclosure.ts`, `…/harness-orchestrator/src/aiDisclosurePosture.ts`,
+**Code:** `…/harness-channel-sdk/src/aiDisclosure.ts`, `…/harness-agent-runtime/src/aiDisclosurePosture.ts`,
 `middleware/src/health/disclosureHealth.ts`, `…/plugin-api/src/privacyMode.ts`, `middleware/src/plugins/privacyPosture.ts`,
-`…/harness-orchestrator/src/{privacyBypassResolver,mcpPrivacyBypass}.ts`, `…/harness-orchestrator-extras/src/jobPrivacy.ts`
+`…/harness-agent-runtime/src/{privacyBypassResolver,mcpPrivacyBypass}.ts`, `…/harness-agent-runtime-extras/src/jobPrivacy.ts`
 **Decisions:** [ADR-0089](../adr/0089-ai-disclosure-in-the-outgoing-contract.md) AI disclosure, [ADR-0092](../adr/0092-privacy-postures-bypass-and-org-clamp.md) privacy posture
 
 ## AI disclosure
@@ -18,7 +18,7 @@ carriers: the structured field `SemanticAnswer.aiDisclosure` on every answer (un
 streaming and non-streaming alike), and a line folded into `SemanticAnswer.text`. At the default frequency the line is
 folded on the first turn of a scope; with no scope, no seen-store or a throwing store it is folded; the other frequencies
 are [PRV-34](privacy-runtime.md#prv-34). Default on: level `standard`, source `default`. `off` counts only when
-its source is `operator` (otherwise the shipped default applies), and then neither line nor field is sent. The administrator
+its source is `admin` (otherwise the shipped default applies), and then neither line nor field is sent. The administrator
 note follows the line as its own paragraph and never replaces it; with the marking off there is no note. `/health`
 reports the resolved level per channel (levels, sources, booleans; a deviation does not change the status); boot warns
 only on a deviation from the default. Per-channel overrides apply only where a turn carries a `channelKind` (`teams`,
@@ -45,9 +45,9 @@ Tested by: `test/publicMcp/publicMcpEndpoint.e2e.test.ts` › carries the proven
 ## Privacy posture and bypass
 
 <a id="prv-3"></a>**PRV-3** — Every non-channel plugin gets the kernel-synthetic setup fields `_privacy_mode`
-(`guarded` | `bypass` | `per_tool`, default `guarded`, not required) and `_privacy_bypass_scopes` (tool names, used only
-for `per_tool`). `resolveEffectivePrivacyMode` is the one pure resolver: unset or unknown → `guarded`; `bypass` → every
-tool; `per_tool` → only listed tool names; `IDARIA_PRIVACY_FORCE_GUARDED` exactly `"true"` → always `guarded`; an
+(`shielded` | `bypass` | `per_tool`, default `shielded`, not required) and `_privacy_bypass_scopes` (tool names, used only
+for `per_tool`). `resolveEffectivePrivacyMode` is the one pure resolver: unset or unknown → `shielded`; `bypass` → every
+tool; `per_tool` → only listed tool names; `IDARIA_PRIVACY_FORCE_SHIELDED` exactly `"true"` → always `shielded`; an
 unknown mode is refused on write. An MCP server's `privacyBypass` flag is read live per dispatch through the same
 resolver. The owner decides: a kernel-registered tool follows the plugin that registered it; an ownerless native or
 domain tool (`memory`, `query_dataset`, `mcp.*`) is never bypassed; another agent's domain tool follows that agent; a
@@ -63,21 +63,21 @@ Tested by: `test/privacyV4Bypass.test.ts` › defaults to shielded when no mode 
 Tested by: `test/runtimePrivacyPostureRoute.test.ts` › refuses an unknown privacy mode and keeps the stored one
 Tested by: `test/agentRuntime/mcpKgIngestPrivacyClamp.test.ts` › control — without the clamp the bypassed server still stores its raw result
 Tested by: `test/privacyFollowups1507.test.ts` › bypasses the owner's helper toolkit tools · keeps an ownerless kernel tool guarded whatever the helper owner says · keeps another agent's domain tool on that agent's own setting · keeps a plugin-registered kernel tool on its plugin's setting
-Tested by: `test/privacyReceiptTruthfulness.test.ts` › the handle stamps the turn flag on the receipt · a guarded turn carries no flag
+Tested by: `test/privacyReceiptTruthfulness.test.ts` › the handle stamps the turn flag on the receipt · a shielded turn carries no flag
 Tested by: `test/privacyProfileInert.test.ts` › a privacy_profile-only change is a metadata update, not a rebuild · privacy_profile never appears in a rebuild reason
 
-<a id="prv-4"></a>**PRV-4** — The org clamp `IDARIA_PRIVACY_FORCE_GUARDED=true` makes every plugin, tool and MCP server
-`guarded`, and MCP-to-graph ingestion stores only the value-free digest. It fails closed: uninstalling the last
-`privacy.redact@1` provider is `409 install.privacy_guard_required`; a turn without a running provider is refused before
+<a id="prv-4"></a>**PRV-4** — The org clamp `IDARIA_PRIVACY_FORCE_SHIELDED=true` makes every plugin, tool and MCP server
+`shielded`, and MCP-to-graph ingestion stores only the value-free digest. It fails closed: uninstalling the last
+`privacy.redact@1` provider is `409 install.privacy_shield_required`; a turn without a running provider is refused before
 the inbound screener or the model see it (`PrivacyShieldRequiredError`, bilingual answer); the builder preview chat is
 refused before anything is stored or sent (`builder.privacy_shield_required`, read per turn); memory jobs outside a turn
-skip the run when no shield runs or the lookup throws. A subscription-CLI turn that must be guarded (an installed shield,
+skip the run when no shield runs or the lookup throws. A subscription-CLI turn that must be shielded (an installed shield,
 or the clamp) and has neither its own privacy handle nor a calling turn's is refused before the child is spawned
 (logged as clamp or as guard; a throwing shield check counts as active); with a handle it runs masked. Exception: an
-operator job's CLI helper (Builder agent, preview chat) is refused only under the clamp; with only a shield installed
+admin job's CLI helper (Builder agent, preview chat) is refused only under the clamp; with only a shield installed
 it runs unmasked ([BLD-27](builder-plugin-builder.md#bld-27)). Known deviation:
 see [#2855](https://github.com/byte5ai/idaria/issues/2855). Under the clamp the instance still boots and idaria Admin works, so the shield can be repaired. The
-posture is reported on the session-gated `GET /api/v1/admin/runtime/privacy-posture` (`force_guarded`, `shield_active`,
+posture is reported on the session-gated `GET /api/v1/admin/runtime/privacy-posture` (`force_shielded`, `shield_active`,
 `name_detector`, null while the shield is off), not on `/health`. The public MCP endpoint applies no bypass and serves no
 intern-exempt tool, no tool with exempt operations and no field-exempt tool, except the file producers (`render_diagram`,
 `create_xlsx`, `create_docx`) behind a per-result check.
@@ -85,12 +85,12 @@ intern-exempt tool, no tool with exempt operations and no field-exempt tool, exc
 Tested by: `test/privacyV4Bypass.test.ts` › IDARIA_PRIVACY_FORCE_SHIELDED overrides bypass back to shielded
 Tested by: `test/privacyFollowups1507.test.ts` › honours the org clamp on every path · refuses with 409 install.privacy_shield_required and keeps the plugin · allows it without the policy, for a second provider, and for other plugins
 Tested by: `test/agentRuntime/mcpKgIngestPrivacyClamp.test.ts` › stores only the value-free digest for a bypassed server while the clamp is set
-Tested by: none for the operator-job CLI sub-agent exception
+Tested by: none for the admin-job CLI sub-agent exception
 Tested by: `test/privacyResidualLeaksN15.test.ts` › refuses a turn without a running provider; the model never runs · refuses a streamed turn the same way · runs the turn as before without the policy · refuses every subscription-CLI turn under the policy, before any spawn · words the refusal in the turn language and tells the administrator why · memory jobs refuse outside a turn without a guard under the policy
 Tested by: `test/cliPrivacyShieldRefusal.test.ts` › is refused before any spawn and logs the guard as the cause · fails closed when the guard check throws
-Tested by: `test/cliBridge/cliPrivacyMasking.test.ts` › refuses a guarded turn that gets no handle (fail closed) · refuses when building the handle throws
+Tested by: `test/cliBridge/cliPrivacyMasking.test.ts` › refuses a shielded turn that gets no handle (fail closed) · refuses when building the handle throws
 Tested by: `test/privacyPreexistingLeaksN16.test.ts` › refuses before the draft is touched or a model resolved · refuses under IDARIA_PRIVACY_FORCE_SHIELDED with no guard running
-Tested by: `test/runtimePrivacyPostureRoute.test.ts` › reports an active shield and its provider · reports the org clamp exactly when the dispatch hook applies it · reports the shield as off once the guard is uninstalled · reports the name detector state of the running shield
+Tested by: `test/runtimePrivacyPostureRoute.test.ts` › reports an active shield and its provider · reports the org clamp exactly when the dispatch hook applies it · reports the shield as off once the shield is uninstalled · reports the name detector state of the running shield
 Tested by: `test/publicMcp/publicMcpPrivacyGate.test.ts` › keeps the administrator bypass off and serves no tool-error text
 Tested by: `test/privacyInternPolicy.test.ts` › never serves intern-exempt tools or tools with exempt operations · serves the file producers behind the per-result check · keeps a field-exempt tool off the public MCP endpoint
 Tested by: none for "under the clamp the instance still boots"

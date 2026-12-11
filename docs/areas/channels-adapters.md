@@ -75,14 +75,14 @@ routing key; absent = nobody is co-invited), `scopeId` on membership events and 
 container when wider than the chat; Teams the team's group id), `MembersRemovedEvent.removedBotChannelKeys`, and
 best effort `MembersAddedEvent.addedBy` (Teams passes `conversationUpdate.from`). `core.registerCoInviteProvider?.(channelId,
 provider)` is optional and feature-detected, one provider per channel type, owned like every provider and dropped on
-deactivation; `invite({ conversationId, conversationType?, leadChannelKey, memberChannelKey, scopeId?, addedBy? })` answers
+deactivation; `invite({ chatId, chatType?, leadChannelKey, memberChannelKey, scopeId?, addedBy? })` answers
 `invited`, `already_present`, `needs_human` (optional `detail`, `inviteUrl` kept only when `https:`) or `failed` (a fixed,
 secret-free `detail`), never throws for a platform refusal and never uses another bot; the optional `remove` answers
 `removed`, `already_absent` or `failed` (`detail`, `retryable`); the kernel bounds a call to 30 s and records a throw or
 timeout as `failed`. The kernel registers the `teams` provider itself: the target is `scopeId` or, for a chat, the
-conversation (a channel conversation without `scopeId` fails); it installs only an app in `catalog_uploaded` or
+chat (a channel chat without `scopeId` fails); it installs only an app in `catalog_uploaded` or
 `installed` and answers `needs_human` earlier (never starting the provisioning chain); it refuses what `POST
-/operator/agents/:slug/teams` refuses and uses no permission beyond that route's; `remove` follows `DELETE …/teams/:teamId`; an `already-absent` answer for an install
+/admin/agents/:slug/teams` refuses and uses no permission beyond that route's; `remove` follows `DELETE …/teams/:teamId`; an `already-absent` answer for an install
 younger than ten minutes is `failed`, `retryable`, as is a refusal while Graph still lists the app; a run beyond the bound
 turns `invited` when the member's `bot_added` arrives. In Teams a bot in a channel is present in every thread of it.
 Per platform: Slack `conversations.join` (public) else `conversations.invite` else `needs_human`; Discord
@@ -100,8 +100,8 @@ is claimed; `claimChannelType` claims only for a plugin whose activation runs or
 `PeopleDirectoryProvider` (`search(query, { limit })`) and the administrator picker `GET /people` (by name, answering
 `principalRef`, display name, channel type, optional e-mail; the native id stays server-side) stay beside
 `directoryPeople@1`. `targetedSend` with `asAgentSlug` keeps the moderation rule for every caller (only a person of a
-chat the agent moderates, its own identity, `supports.asChannelKey`); a `direct_messages` grant gains nothing
-there; without an agent it reaches `user:<id>` principals with a conversation reference or the members of a `group:<key>`. A
+chat the agent moderates, its own bot, `supports.asChannelKey`); a `direct_messages` grant gains nothing
+there; without an agent it reaches `user:<id>` principals with a chat reference or the members of a `group:<key>`. A
 person's answer to an administrator direct send is an ordinary turn of that agent's bot; the send opens no workflow path of its
 own. A model-free canvas answer streams the helper's surface events, `text_delta` and `done` (`iterations: 0`, no
 `turnId`). The audio meeting source is a separate, unbuilt follow-up (ADR 0287).

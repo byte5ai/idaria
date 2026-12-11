@@ -80,7 +80,7 @@ preview with agent steps costs model calls; answers needing tool data differ fro
 
 <a id="con-7"></a>**CON-7** — An action is a string id in `step.actionId` from one flat catalog: plugin deterministic-action
 tool names, the built-in `webhook.post`, and `mcp:<serverId>:<toolName>` (the server id is a uuid, so the first two
-colons delimit). A run has no acting user, so only MCP servers with `delegation === 'service'` are callable (allowlist;
+colons delimit). A run has no acting user, so only MCP servers with sign-in mode `service` (`signInMode === 'service'`) are callable (allowlist;
 `per_user` and unknown values fail closed), never a `pluginOnly` server; the invoker applies the agent runtime's
 scan-verdict and disabled-server gate and resolves the server per call; the catalog offered to builder and designer uses
 the same gate. `webhook.post` posts to an administrator URL behind the shared SSRF guard (at most 20 headers of 4,096
@@ -96,14 +96,14 @@ administrator authority whoever triggered the run; only `webhook.post` has a def
 ## Agent discussions
 
 <a id="con-8"></a>**CON-8** — `Step.say` publishes an agent step's answer into the run's chat, from
-`ctx.conversationId` (never in the graph), capped at 4,000 characters, with fenced `json` verdict blocks stripped. The
+`ctx.chatId` (never in the graph), capped at 4,000 characters, with fenced `json` verdict blocks stripped. The
 transcript is the bus: each utterance is appended to `ctx.transcript` (40 entries, rendered text at most 12,000
 characters trimmed from the front), also when delivery failed, and the next prompt interpolates `{{ctx.transcriptText}}`;
 both keys are executor-owned and stripped from start payloads; the pattern tells speakers to treat the transcript as data.
 The floor is run-derived: the chat's ephemeral attachment must belong to this run's workflow or be `pending`
 (no workflow yet, before the first `attachToWorkflow`); a lookup failure or none refuses (`no_attachment`), another
 workflow's refuses (`foreign_workflow`). Known deviation: see [#2880](https://github.com/byte5ai/idaria/issues/2880). One chat hosts one discussion (`409
-conductor.discussion_conversation_busy`). A dry run or preview never speaks. An agent posts only through its own bot, or
+conductor.discussion_chat_busy`). A dry run or preview never speaks. An agent posts only through its own bot, or
 the default bot when that resolves to it; otherwise `no_identity`; no speaker prefix, no borrowed bot. Every say outcome is
 recorded on the step (`said`, `sayError`); a failed delivery never fails the run, except `not_granted`.
 *Source: ADR 0126.*
@@ -112,7 +112,7 @@ recorded on the step (`said`, `sayError`); a failed delivery never fails the run
 conductor.discussion_agent_has_no_identity`), the peer gate of each (the agent's `agent_to_agent` switch and an enabled
 `agent_channel_policies` row for that chat; an unreadable store answers false) and mutual consultation grants of every
 pair (`403 conductor.discussion_not_granted` / `conductor.discussion_peer_disabled`; a failed lookup refuses); the chat
-start also requires every participant's bot to be present in the chat (`teams_conversation_refs`), the administrator route
+start also requires every participant's bot to be present in the chat (`teams_chat_refs`), the administrator route
 `POST /conductors/discussions` does not. Known deviation: see [#2881](https://github.com/byte5ai/idaria/issues/2881). `conductorDiscussions@1` takes neither a
 chat nor an opener: the kernel derives both from the inbound turn, and outside a channel turn the start is
 refused. A discussion run is marked `authorization: 'mutual_consultation_grants'`; before every contribution the

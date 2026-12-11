@@ -6,14 +6,15 @@ plans, tasks, prompt cache, timeouts, answers), turn-pipeline-origin.md (turn or
 turns, running turns, errors, fact-check re-reads, rules other areas deferred here). Rule ids are
 unique across the parts. -->
 
-**Code:** `middleware/packages/harness-orchestrator/src` (`orchestrator.ts`, `toolDispatchService.ts`,
-`verifierDelivery.ts`, `verifierService.ts`, `fastPathAgent.ts`, `audienceFloorGuard.ts`,
-`commandPolicyGuard.ts`, `securityScreener.ts`), `middleware/packages/harness-verifier`,
-`middleware/packages/harness-plugin-fast-path`, `middleware/packages/harness-channel-sdk/src/chatAgent.ts`
+**Code:** `middleware/packages/harness-agent-runtime/src` (`agentRuntime.ts`, `toolDispatchService.ts`,
+`factCheckDelivery.ts`, `factCheckService.ts`, `fastLaneAgent.ts`, `audienceFloorGuard.ts`,
+`commandPolicyGuard.ts`, `securityScreener.ts`), `middleware/packages/harness-fact-check`,
+`middleware/packages/harness-plugin-fast-lane`, `middleware/packages/harness-channel-sdk/src/chatAgent.ts`
 **Decisions:** [ADR-0005](../adr/0005-two-phase-confirmation-for-writes.md) two-phase confirmation for
 writes, [ADR-0040](../adr/0040-one-graph-read-boundary-per-turn.md) one graph read boundary per turn,
 [ADR-0070](../adr/0070-answer-verifier-evidence-bound-verdicts-and-enforce-delivery-gate.md) the fact check,
-[ADR-0072](../adr/0072-chat-stream-events-done-is-authoritative.md) chat stream events
+[ADR-0072](../adr/0072-chat-stream-events-done-is-authoritative.md) chat stream events,
+[ADR-0469](../adr/0469-the-check-of-an-answer-is-the-fact-check-in-code-and-its-plugin-a-new-id.md) fact check in code, [ADR-0475](../adr/0475-the-fast-lane-is-spelled-fast-lane-in-code-its-plugin-keeps-its-id.md) fast lane in code
 
 ## Writes
 
@@ -49,19 +50,19 @@ is confirmed by the model. The pipeline never throws. Contradictions found witho
 replay, tool postconditions, missing citations) block on every path. `approved` only when the extraction
 reported no coverage gap and every extracted claim (at least one) is `verified`; checked in part is
 `approved_with_disclaimer`; nothing checkable is `skipped` (reason `incomplete_coverage` when coverage was
-partial); a failed extraction is `unavailable`. `VerifierService` re-derives the status from the claims
+partial); a failed extraction is `unavailable`. `FactCheckService` re-derives the status from the claims
 (`bindVerdictToClaims`) before storing, retrying or streaming; the badge comes from the claims.
 *Source: ADR 0070.*
 
 <a id="trn-4"></a>**TRN-4** — `shadow` is the default: the fact check runs and stores, the answer goes out
-unchanged and the verdict follows as a `verifier` event. In `enforce`, while the verdict is pending only a
+unchanged and the verdict follows as a `fact-check` event. In `enforce`, while the verdict is pending only a
 closed allowlist passes (`iteration_start`, `turn_routing`, `turn_working_mode`, `tool_progress`,
 `heartbeat`, `stream_token_chunk`, `iteration_usage`, `steer_applied`); a later event type is held.
 `approved`, `skipped` and `approved_with_disclaimer` release the answer as one `text_delta` plus `done`;
 `blocked`, `unavailable`, and an `approved_with_disclaimer` whose every check that ran failed
-(`check_failed`) withhold it and deliver a localized notice with `answerSource: 'verifier-blocked'`. Known
+(`check_failed`) withhold it and deliver a localized notice with `answerSource: 'fact-check-blocked'`. Known
 deviation: see [#2825](https://github.com/byte5ai/idaria/issues/2825). A contradiction buys at most one correction retry (canvas stream turns none);
-the non-streaming path may draw a second sample of a borderline answer (`verifier_resample_on_borderline`,
+the non-streaming path may draw a second sample of a borderline answer (`fact_check_resample_on_borderline`,
 on unless `false`).
 *Source: ADR 0070.*
 
@@ -69,8 +70,8 @@ on unless `false`).
 consent, a degraded turn (not one with `answerSource: 'privacy-render'`), a bare `NO_REPLY`, system
 notices, the privacy refusal and the screening quarantine. A privacy-rendered answer is judged by the prose
 its model wrote; one with no prose is released as system data. An answer the fact check may not see behind a
-Privacy Shield is never sent to it and is withheld. The plugin always registers and publishes `verifier@1`
-only with `verifier_enabled=true`, a key for its provider, a provider other than `claude-cli`,
+Privacy Shield is never sent to it and is withheld. The plugin always registers and publishes `factCheck@1`
+only with `fact_check_enabled=true`, a key for its provider, a provider other than `claude-cli`,
 `knowledgeGraph`, and a valid model config. `enforce` does not apply to agents on the subscription-CLI
 runtime or to routines. Accepted: `enforce` removes live streaming; an answer whose claims could not be
 confirmed still goes out with its badge (#1367); a turn without a strong signal is `skipped`; a claim the
@@ -80,14 +81,14 @@ model omits from a list below the request limit is beyond any check.
 ## Stream events
 
 <a id="trn-6"></a>**TRN-6** — `done.answer` is authoritative; `text_delta` is a preview. `answerSource`
-(`'model'`, `'privacy-render'`, `'verifier-blocked'`) says why they can differ; after `verifier-blocked`
+(`'model'`, `'privacy-render'`, `'fact-check-blocked'`) says why they can differ; after `fact-check-blocked`
 the stream carried exactly one `text_delta`; `answerIsError` marks an answer that is not a result.
 `text_retract { chars }` takes back preview characters without text; `done.answer` restores the text. A
 turn ends in `done` or `error`; a turn that throws after at least one committed tool call ends in `done`
 with `degraded: true`, `committedTools` (distinct names in first-commit order) and the `correlationId`,
 never in `error`, also for non-streamed `chat()`. Every field added to `done` is optional; new information
 rides `done` where the terminal is the natural carrier (the AI disclosure does); interactive cards are
-fields of `done` (`pendingUserChoice`, `pendingMcpInput`, `pendingSlotCard`, `pendingOAuthConsent`,
+fields of `done` (`pendingClarifyingQuestion`, `pendingMcpInput`, `pendingSlotCard`, `pendingOAuthConsent`,
 `followUpOptions`). Liveness events carry no model or tool output, and a wrapper that holds content uses a
 closed allowlist. Helper traffic is `sub_iteration`, `sub_tool_use`, `sub_tool_result` keyed by
 `parentId`; `tool_use` and `tool_result` carry `foreign` for a CLI built-in tool that slipped through.
@@ -123,11 +124,11 @@ open.
 ones), empty text, structured actions, system and headless turns (schedules, Conductor steps, fact-check
 retries) and inputs carrying hints (`routeHint`, `planHint`, `fastLaneCall`, `toolsOff`) never are; the
 kernel wrapper never takes a canvas turn (the canvas runs the service through its own composer). Only read
-tools the wrapped agent offers its model now, from the configured `fast_path_tools` and, with
-`fast_path_generic_tools`, generic read tools of other plugins; an unknown tool set means no fast lane;
+tools the wrapped agent offers its model now, from the configured `fast_lane_tools` and, with
+`fast_lane_generic_tools`, generic read tools of other plugins; an unknown tool set means no fast lane;
 write tools never. The agent's boundary check runs on every plan, new or cached, before the fetch, and on
-the summary template and column labels. Administrator controls: `fast_path_channels`, `fast_path_tools`,
-`fast_path_generic_tools` and the decision-model switches.
+the summary template and column labels. Administrator controls: `fast_lane_channels`, `fast_lane_tools`,
+`fast_lane_generic_tools` and the decision-model switches.
 *Source: ADR 0074.*
 
 <a id="trn-10"></a>**TRN-10** — One triage: (0) the answer cache, no model call; (1) the user-derived part
@@ -181,3 +182,54 @@ for `deliver_data` ([AGT-29](agent-model.md#agt-29)), never a helper's inner too
 `structuredContent`, captured for that one call (a result without exactly one structured payload stays text); the call
 needs an attributable caller, and the MCP manager refuses an identity-less or unattended call.
 *Source: ADR 0206.*
+
+## Code names
+
+<a id="trn-41"></a>**TRN-41** — The check of an answer is the fact check in code, in three spellings: `factCheck`
+(identifiers, service `factCheck@1`, `ModelRole`, `SemanticAnswer.factCheck`, hook `onFactCheckBlocked`),
+`fact-check` (plugin id `@idaria/fact-check`, package `harness-fact-check`, stream event, answer source
+`fact-check-blocked`, usage source, egress stage, task `fact-check.evidence-judge`), `fact_check` (setup keys,
+tables `fact_check_verdicts` and `fact_check_contradictions`, decoration `fact_check_badge`), `FACT_CHECK_*`
+(environment). Never bare `fact`: the knowledge graph has facts. The stream of `/api/public/v1` carries the same
+names. Verdict statuses and badge values are unchanged. Stored state follows: `migrateSafetyPluginFiles` moves the
+plugin's entry, opt-out mark, vault scope and setup keys before the installed registry loads
+([PLG-135](plugin-platform-data.md#plg-135)); core `0157_privacy_shield_fact_check.sql` moves the id and the
+per-agent setup keys; knowledge-graph `0043_fact_check_tables.sql` renames the two tables and `token_usage.source`;
+memory-postgres `0002_chat_session_fact_check_keys.sql` renames `messages[].factCheck` / `factCheckBlocked` in
+stored chat sessions. Refused by name: each of the seven `VERIFIER_*` variables stops `loadConfig`
+(`src/retiredSafetyEnv.ts`); a stored `verifier_*` setup key that still reaches the plugin throws
+`RetiredConfigKeyError` in `activate()` (activation code `config_key_retired`,
+[PLG-134](plugin-platform-services.md#plg-134)). Frozen: the receipt key `verifierEgress` (typed
+`FactCheckEgressSummary`): receipts are hash-chained and signed, stored rows are never rewritten, writer and reader
+keep the key; the file names of knowledge-graph migrations 0012 and 0034. Other verifiers keep their names (PKCE
+`code_verifier`, SCRAM, `teamsSsoVerifier`, credential and scan verifiers, `verifier_version`, the receipt-chain
+verifier). A privacy provider that still implements the old projection method gets every excerpt request of the
+fact check blocked (fail closed; the method is `projectFactCheckText`). Accepted: no rollback; chat sessions in a
+file-based memory store are not rewritten. Tests: `factCheckVocabularyGuard.test.ts` ("the signed receipt keeps its
+key for the fact check requests, typed with the new name", "the receipt writer books fact check requests under that
+key", "the applied knowledge-graph migrations keep their file names"), `safetyPluginRename.test.ts` ("an enforcing
+fact check still enforces: the seeder does not replace it and the plugin publishes enforce"),
+`retiredSafetyNames.test.ts`, `shieldFactCheckRenameMigration.pg.test.ts`.
+*Source: ADR 0469.*
+
+<a id="trn-43"></a>**TRN-43** — The fast lane is spelled fast lane in code: package directory
+`harness-plugin-fast-lane`, service `fastLane@1`, setup keys `fast_lane_*`, blueprint omission `fast_lane`, the
+stream field `done.fastLaneDecision` (`FastLaneDecision*` in the channel SDK), decision tasks `fast-lane.*`, privacy
+jobs `fast-lane-triage`, `learned-fast-lane-example`, `fast-lane-answer-cache`. The per-agent switch stays `fastLane`
+/ `agents.fast_lane`; where both meet, the service getter is `fastLaneService`. Before plugin bootstrap
+`rewriteFastLaneStoredConfig` moves `fast_path_*` to `fast_lane_*` in `installed.json` (the current key wins, a
+second run changes nothing, [PLG-135](plugin-platform-data.md#plg-135)), so a fast lane switched off (`fast_lane_tools`
+empty, `fast_lane_channels` `none`) stays off. Refused by name: a retired setup key that still reaches the plugin
+throws `RetiredConfigKeyError` in `activate()` before anything is published (`config_key_retired`); `fast_path` in
+`blueprint.omits` or `omission_reasons` is refused as [PLG-132](plugin-platform.md#plg-132). Frozen: the plugin id
+and npm name `@idaria/fast-path` (installed record, vault namespace, `plugin_migrations`, grants and `depends_on` of
+other plugins key on it; the package takes the breaking version 0.8.0 because its runtime exports changed under the same
+id); the memory paths `fastpath/plans.json` and `fastpath/answer-cache.json` (the memory store is itself a plugin,
+nothing can move the files before they are read). "Fast path" as plain English for an early return elsewhere is not
+the fast lane. Not rewritten: the decision stored with earlier chat sessions. Accepted: no rollback (an older kernel
+finds no setup keys and runs the fast lane with its defaults). Tests: `fastLaneStoredConfig.test.ts` ("an instance
+that had emptied the tool list and set the channels to none keeps the fast lane off", "the real activate() refuses
+first and publishes nothing; the kernel classifies it as config_key_retired", "upload, install and boot get the same
+named refusal"), `fastLaneVocabularyGuard.test.ts` ("the plugin keeps its id and package name, in a directory that
+carries the new name", "the learned plans and the answer cache stay at their memory paths").
+*Source: ADR 0475.*

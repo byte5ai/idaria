@@ -2,10 +2,10 @@
 
 <!-- Part 3 of the turn-pipeline spec; see turn-pipeline.md for the list of parts. -->
 
-**Code:** `…/harness-orchestrator/src` (`toolCallContext.ts`, `conversationPrincipal.ts`, `toolsOffTurn.ts`,
+**Code:** `…/harness-agent-runtime/src` (`toolCallContext.ts`, `chatPrincipal.ts`, `toolsOffTurn.ts`,
 `turnContext.ts`, `liveTurns.ts`, `turnFailure.ts`, `kernelTurnIdentity.ts`, `unattendedWork.ts`,
-`fastPathAgent.ts`, `verifierJudge.ts`, `verifierScope.ts`), `middleware/packages/harness-channel-sdk/src/chatTurnError.ts`,
-`middleware/src/routes/operatorTurns.ts`
+`fastLaneAgent.ts`, `factCheckJudge.ts`, `factCheckScope.ts`), `middleware/packages/harness-channel-sdk/src/chatTurnError.ts`,
+`middleware/src/routes/adminTurns.ts`
 **Decisions:** [ADR-0072](../adr/0072-chat-stream-events-done-is-authoritative.md) chat stream events,
 [ADR-0409](../adr/0409-a-turns-identity-is-the-kernels.md) a turn's identity is the kernel's
 
@@ -16,12 +16,12 @@ user, in order: the speaker the channel named (`origin.speaker.id`), the channel
 (`channelIdentity.channelUserId`), the stated `TurnOrigin.principal` only for a turn without a channel user
 (web chat), then the turn's user id; an engine turn's stated caller wins over all. The value is the
 chat form `user:<channel user id>`, trimmed and lower-cased, never the routing form of spec 2042
-§5.3. One helper, `conversationPrincipal`, makes it for the tool caller and for stored message authors and
+§5.3. One helper, `chatPrincipal`, makes it for the tool caller and for stored message authors and
 roster participants. Accepted: a plugin needing the routing form derives it with `channelUserPrincipal`
 from `callerUserRef`.
 *Source: ADR 0032.*
 
-<a id="trn-25"></a>**TRN-25** — The kernel opens the agent turn where a turn starts (`Orchestrator.chat` and
+<a id="trn-25"></a>**TRN-25** — The kernel opens the agent turn where a turn starts (`AgentRuntime.chat` and
 `chatStream`, the subscription-CLI backend) with an `AgentTurnIdentity` (`agentSlug`, `userId`,
 `resolvedIdariaUserId`, `accountUserId`, `mcpUserKey`, `mcpUnattended`) and an `AgentTurnRecord` (`turnId`,
 `toolCall`) computed at turn start, copied field by field and frozen, plus the call audience; it ends the
@@ -83,7 +83,7 @@ uncached block.
 
 <a id="trn-29"></a>**TRN-29** — Every notice the agent runtime writes into a turn instead of or next to the
 answer (model refusal, withheld answer, degraded turn, turn failed, the CLI refusal under
-`IDARIA_PRIVACY_FORCE_GUARDED`) is in `Orchestrator.turnLocale(input)` = `detectAnswerLocale(userMessage)
+`IDARIA_PRIVACY_FORCE_SHIELDED`) is in `AgentRuntime.turnLocale(input)` = `detectAnswerLocale(userMessage)
 ?? ai_disclosure_locale`, deterministic; the CLI runtime gets it as `noticeLocale(input)`; composers
 default to German. A withheld answer's stored transcript text stays in the administrator locale. Accepted: a
 message without a clear language signal gets the administrator locale.
@@ -94,13 +94,13 @@ message without a clear language signal gets the administrator locale.
 <a id="trn-30"></a>**TRN-30** — One module-private list of running turns per process (`liveTurns()`),
 filled by the outermost wrapper `withAgentTurnExecution`: a turn enters at its first step and leaves when
 its call settles or its stream ends or closes. A routine on an in-process runtime calls the agent runtime's `runTurn`
-past that wrapper, so the routine wiring (`routineOrchestratorOf`) lists the `runTurn` call itself. Metadata only: agent slug, channel type (`http` listed as
+past that wrapper, so the routine wiring (`routineAgentRuntimeOf`) lists the `runTurn` call itself. Metadata only: agent slug, channel type (`http` listed as
 `web`), the channel's chat id, the asking agent of a consultation (as the broker states it, only
 when the consultation's agent is this turn's), start and end, tool names waiting or called (the route adds
 the registering plugin); never message text, tool input or output, a user id or a principal. Tool calls
 come from the stream, and a non-streamed loop (`chat()`, `runTurn()`, the CLI `chat()`) reports its own
 dispatches; a held-back result keeps its call open until the turn ends; reporting never fails or changes a
-turn. `GET /api/v1/operator/turns` (session, `Cache-Control: no-store`) answers `running`, `recent` (ended
+turn. `GET /api/v1/admin/turns` (session, `Cache-Control: no-store`) answers `running`, `recent` (ended
 within `linger_ms` = 15 s, at most 200), `linger_ms`, `generated_at`; an entry older than 60 minutes is
 dropped and not listed again. The list is a view: no limit, kill switch, routing or rights decision reads
 it. Accepted: an administrator sees one process's turns; a turn over 60 minutes disappears; a direct chat keyed by
@@ -127,7 +127,7 @@ the turn id of the kernel's `turn failed` log line, absent only when the turn ha
 `model`, `limit`, `internal` from the place and class of the failure, never message text; stages may be
 added in a minor version and unknown ones read as `internal`; the stream's `error` carries the
 same `stage`). The message is a fixed sentence with stage and reference; the original is `cause`, logged once.
-`ChatTurnError` means nothing committed. It is thrown in `Orchestrator.runTurn`; errors the kernel catches to
+`ChatTurnError` means nothing committed. It is thrown in `AgentRuntime.runTurn`; errors the kernel catches to
 steer a request (`ToolReplayAbortError`, blocked prompt mask, unavailable primary model) are not wrapped; a
 branded error keeps its reference; a failed turn always rejects. The stream's `error` text is the same fixed
 sentence (`composeTurnFailedText`), also on the CLI runtime.
@@ -162,9 +162,9 @@ agent's answer passes (identity guard, discretion labels) before it becomes reca
 <a id="trn-35"></a>**TRN-35** — The fast lane is the agent's: the agent is fixed first; planner,
 learned plans and answer cache are its helpers keyed by the agent; the answer goes out under its identity
 with its AI disclosure; a per-agent switch (`fast_lane`, audited `agent.fast_lane_change`); a moderator or
-a blueprint omitting `fast_path` has none; no planner or router model runs before the agent. A refused
+a blueprint omitting `fast_lane` has none; no planner or router model runs before the agent. A refused
 fast-lane tool call is a miss, and the wrapper's `offeredToolNames()` check stays as a second line. The
-triage does not consider `conversationContextHint` (routine deliveries) and never sees it; a turn handed on
+triage does not consider `chatContextHint` (routine deliveries) and never sees it; a turn handed on
 keeps it. The replayed chat tail skips routine deliveries without resetting the pending user message.
 *Source: ADR 0012 item 7; ADR 0016; ADR 0021; ADR 0393; ADR 0244; ADR 0278.*
 
@@ -180,7 +180,7 @@ graph reads run outside. HR records are read only through `odoo_hr_execute` of `
 registered with `hr.records`, via the registry's checking handler, and only when the checked agent holds the
 tool; `hr.*` and `resource.*` reach the fact check only that way. A refusal, an error text or a shortened result
 is no excerpt (the claim stays unverified). The result's scope label joins the pass's labels and the request
-(`verificationLabels`), so later passes start with it. `verifier_contradictions` rows resting on a scoped read
+(`verificationLabels`), so later passes start with it. `fact_check_contradictions` rows resting on a scoped read
 keep only claim id, type and source with a placeholder text. Graph `hr.employee` and `hr.department` nodes
 (name, work e-mail, work phone, position, department) are directory data readable without the scope. The read
 runs with the pass's turn id and agent for audit; in an unattended run an unwritable audit row refuses it.

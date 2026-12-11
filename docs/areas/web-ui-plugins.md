@@ -20,7 +20,7 @@ the same system), `network_rate_limit_per_minute`, `permissions.turn_uploads` (m
 (catalogue id and tools), and labels `conductor_only` capabilities "runs only as a workflow step" (also in the install
 wizard). Where a package is installed or uploaded, the UI carries the trust sentence: a plugin runs in the kernel
 process with the kernel's rights, and the kernel cannot tell a foreign package from byte5's. The UI's server-side
-fetches to the kernel give up after 10 s (`RSC_FETCH_TIMEOUT_MS`), above the kernel's registry index deadline (5 s,
+fetches to the kernel give up after 10 s (`RSC_FETCH_TIMEOUT_MS`), above the kernel's source index deadline (5 s,
 cap 8 s). Known deviation: see [#2926](https://github.com/byte5ai/idaria/issues/2926).
 *Source: ADR 0001; ADR 0044; ADR 0046; ADR 0047; ADR 0051; ADR 0167; ADR 0395; ADR 0407; ADR 0411; ADR 0415; ADR 0416;
 ADR 0418; ADR 0423.*

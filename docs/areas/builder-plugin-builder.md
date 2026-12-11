@@ -60,8 +60,8 @@ coalesced into the latest event of the same owner's draft when the next edit has
 within two seconds of the last (counts summed or bytes replaced, no spec values or source stored; an
 intervening event starts a new burst; agent events append). A choice card offers options, a free answer
 and dismissal, only to the draft owner (others 404), who sends `{ value }`, `{ answer }` (1–2,000 characters
-after trimming) or `{ cancel: true }` to `POST /drafts/:id/user-choice/:choiceId` (else `400
-builder.user_choice_invalid_value`); the tool gets free text as `answer`, apart from a button's `value`. It expires after
+after trimming) or `{ cancel: true }` to `POST /drafts/:id/clarifying-question/:choiceId` (else `400
+builder.clarifying_question_invalid_value`); the tool gets free text as `answer`, apart from a button's `value`. It expires after
 five minutes, and a timeout, dismissal or Stop wakes the tool and closes the card in other tabs; actions that
 need confirmation keep their own step. Accepted: the intent check is a substring match; ring buffer, choices,
 AutoFix state and last build status are in memory and single-process.
@@ -140,10 +140,10 @@ per user (LRU); extracts under `data/builder/.previews/`, wiped at boot; extract
 streams `turn_declined` before completion; later turns leave declined entries out of the model input; entries
 without a status stay readable and eligible for context. Each
 preview turn runs with session scope `builder-preview:<draftId>`; telemetry counts each draft once across its
-build and preview calls. The Builder agent and preview chat are operator jobs whose helpers run outside
-the Privacy Shield; under `IDARIA_PRIVACY_FORCE_GUARDED` the preview chat is refused before anything runs
+build and preview calls. The Builder agent and preview chat are admin jobs whose helpers run outside
+the Privacy Shield; under `IDARIA_PRIVACY_FORCE_SHIELDED` the preview chat is refused before anything runs
 (`builder.privacy_shield_required`) and a CLI helper before its spawn. Known deviation: see [#2821](https://github.com/byte5ai/idaria/issues/2821).
-Accepted by the owner: draft and tool content reach the model unmasked on a guarded instance unless the org
+Accepted by the owner: draft and tool content reach the model unmasked on a shielded instance unless the org
 policy is set. Accepted: draft code runs inside the kernel process with the kernel's privileges, and the
 context is a contract for well-behaved code, not a boundary against hostile code (acceptable only because the
 Builder is an admin tool running the administrator's own draft); the preview context is a second

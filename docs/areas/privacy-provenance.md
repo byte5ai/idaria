@@ -2,9 +2,9 @@
 
 <!-- Part 4 of the privacy spec; see privacy.md for the parts and the "Tested by" form. -->
 
-**Code:** `…/harness-orchestrator/src/{orchestratorMemoryNamespacer,datasetCellCrypto,datasetLinkKey,privacyEgress,verifierPrivacyGate}.ts`,
-`…/harness-orchestrator-extras/src/noteProvenance.ts`, `middleware/src/platform/shieldedNeighbors.ts`,
-`middleware/scripts/backfill-unprotected-provenance.ts`, `…/harness-verifier/src/`
+**Code:** `…/harness-agent-runtime/src/{agentMemoryNamespacer,datasetCellCrypto,datasetLinkKey,privacyEgress,factCheckPrivacyGate}.ts`,
+`…/harness-agent-runtime-extras/src/noteProvenance.ts`, `middleware/src/platform/shieldedNeighbors.ts`,
+`middleware/scripts/backfill-unprotected-provenance.ts`, `…/harness-fact-check/src/`
 
 ## Unprotected content
 
@@ -72,16 +72,16 @@ the wrapper holds finalize (`markPrivacyFinalizeHeld`); the pass returns without
 errors and abandoned re-entries; a pass that throws or is cut off finalizes itself and keeps its evidence; a streaming
 `done` waits for the fact check when a continuation exists. The extractor sees the wire view (prompt and answer as the
 model had them), admitted without masking again; claims come back with placeholders and are restored server-side.
-`projectVerifierText` masks claim, context and excerpts through the turn's map regardless of `mask_user_prompt`. Node
+`projectFactCheckText` masks claim, context and excerpts through the turn's map regardless of `mask_user_prompt`. Node
 ids never leave the process (snippets are `ev-1`, `ev-2`, …); behind the shield excerpts are capped at 3 snippets ×
 1,200 characters. A server-rendered answer's rows (`privacy-render`) and the privacy refusal are never verified; the
 rendered answer's prose is. A contradiction judged on a masked request is `unverified` (`contradiction_unconfirmed`):
 no correction retry, it cannot stop an answer. Fail closed: a blocked mask or projection sends nothing; a shield without
 a handed-back continuation means no verification and `enforce` withholds the answer; a provider without
-`projectVerifierText` blocks every judge request. The correction hint carries no excerpts; if the policy would alter it
+`projectFactCheckText` blocks every judge request. The correction hint carries no excerpts; if the policy would alter it
 the retry is withheld; a second answer with unresolved placeholders never replaces the first. Fact-check spans are booked
 in `verifierEgress`, one evidence row for the turn and its checks. Contradictions stored server-side
-(`verifier_contradictions`) hold restored real values, in the session log's trust zone. Accepted: the judge is weaker on
+(`fact_check_contradictions`) hold restored real values, in the session log's trust zone. Accepted: the judge is weaker on
 masked requests; spelled-out numbers and dates without a year are not compared by value.
 *Source: ADR 0099.*
 Tested by: `test/factCheckServicePrivacyEgress.test.ts` › verifies through the turn's privacy view, then finalizes once and attaches that receipt · finalizes every turn exactly once across first sample, re-sample and retry · still finalizes once when the fact check pipeline throws · still finalizes every turn when the retry run throws · verifies a server-rendered answer by its prose only — never the rendered rows · releases a system-data-only rendered answer unverified, as system data · skips a turn whose continuation has no view (privacy refusal) and still attaches its receipt · fails closed: a shield without a handed-over view means no verification · withholds a rendered answer it has no view of and that is not system data · sends a correction without truth values or value-bearing details · withholds the retry when the turn's masking would alter the hint · never returns a still-blocked retry answer that carries unresolved placeholders · is not shown when the retry is withheld — the first answer is

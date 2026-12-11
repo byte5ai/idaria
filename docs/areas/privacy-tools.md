@@ -2,9 +2,9 @@
 
 <!-- Part 7 of the privacy spec; see privacy.md for the parts and the "Tested by" form. -->
 
-**Code:** `…/harness-orchestrator/src/{toolErrorRedaction,autoMemoryGate,turnRecordWriter}.ts`, `…/plugin-api/src/toolErrorNotice.ts`,
-`…/harness-plugin-privacy-guard/src/toolErrorRedact.ts`, `middleware/src/privacy/fieldClassification/{declared,declaredRoutes}.ts`,
-`middleware/src/routes/operatorAgents.ts`; CRM notes in `byte5ai/idaria-integration-odoo`
+**Code:** `…/harness-agent-runtime/src/{toolErrorRedaction,autoMemoryGate,turnRecordWriter}.ts`, `…/plugin-api/src/toolErrorNotice.ts`,
+`…/harness-plugin-privacy-shield/src/toolErrorRedact.ts`, `middleware/src/privacy/fieldClassification/{declared,declaredRoutes}.ts`,
+`middleware/src/routes/adminAgents.ts`; CRM notes in `byte5ai/idaria-integration-odoo`
 **Decisions:** [ADR-0428](../adr/0428-automatic-memory-is-a-per-agent-switch-read-live-before-every-write.md) automatic memory switch
 
 ## Tool errors
@@ -48,7 +48,7 @@ Tested by: none for a throw from a bypassed tool and for the bypass-before-guard
 ## Automatic memory switch
 
 <a id="prv-28"></a>**PRV-28** — `agents.auto_memory` (boolean, default true) is read and set only at `GET`/`PUT
-/api/v1/operator/agents/:slug/auto-memory` (`{ enabled }`, strict boolean, `expected_revision` under resource
+/api/v1/admin/agents/:slug/auto-memory` (`{ enabled }`, strict boolean, `expected_revision` under resource
 `auto_memory`); GET reports what the runtime reads (anything but `true` is off); an unknown slug is 404; a change is
 audited `agent.auto_memory_change` with a `[security-audit]` line. The switch covers every automatic write of a turn's
 content into long-term memory: with it off a turn is written `tailOnly` (the chat's tail; no embedding, no
@@ -87,7 +87,7 @@ order only on `id`, `date`, `model`, `res_id`, `message_type`, eight fields (`id
 declare `body` in `piiFields` and ships no entry; the administrator's one scoped entry (`<read tool>:mail.message/body`) in
 `non_personal_fields` releases it, never a legacy entry. Without it `body` stays masked. `mail.message` is a person model,
 so the field is `personal`: never suggested or auto-approved or taken over; release is `confirm` with `override: true`
-([PRV-30](#prv-30)), basis `operator_override`, audit `privacy.field_override`. The field must be listed first (a read
+([PRV-30](#prv-30)), basis `admin_override`, audit `privacy.field_override`. The field must be listed first (a read
 while still masked, then a classification run). One C0 identity hit in any note masks the whole column of that result.
 Removing the entry (revert, or deleting the line) masks `body` from the next turn; what was read stays. Up to 25 rows
 reach the model with their cleared values. Every turn where it applied lists it in `operatorClearedFields`. "The model" is

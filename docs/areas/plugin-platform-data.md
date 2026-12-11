@@ -8,7 +8,8 @@
 `…/pluginDataPreviewToken.ts`, `middleware/src/routes/pluginData.ts`,
 `middleware/src/routes/runtimeGrantsExistingData.ts`, `middleware/src/routes/install.ts`
 **Decisions:** [ADR-0425](../adr/0425-plugin-data-outlives-the-uninstall-deleting-it-is-a-separate-audited-action.md) plugin data outlives the
-uninstall
+uninstall,
+[ADR-0468](../adr/0468-the-privacy-shield-has-one-name-in-code-and-its-plugin-a-new-id.md) Privacy Shield names in code, [ADR-0469](../adr/0469-the-check-of-an-answer-is-the-fact-check-in-code-and-its-plugin-a-new-id.md) fact check in code, [ADR-0474](../adr/0474-what-the-store-is-fed-from-is-a-source-in-code.md) plugin source and MCP source in code, [ADR-0475](../adr/0475-the-fast-lane-is-spelled-fast-lane-in-code-its-plugin-keeps-its-id.md) fast lane in code, [ADR-0476](../adr/0476-the-person-who-runs-an-instance-is-the-admin-in-code.md) admin in code, [ADR-0477](../adr/0477-where-people-and-agents-talk-is-a-chat-in-code-and-schema.md) chat in code, [ADR-0478](../adr/0478-the-code-that-runs-an-agents-turns-is-the-agent-runtime.md) agent runtime in code
 
 ## What belongs to a plugin
 
@@ -53,7 +54,7 @@ hint and the grant check use estimates and skip the memory scan.
 *Source: ADR 0425 D1.*
 
 <a id="plg-101"></a>**PLG-101** — Memory trees `/memories/agents/<id>` (and the legacy prefix),
-`/memories/orchestrators/<every slug>/plugins/<id>` and claimed top-level trees (with their claim records)
+`/memories/private/<every slug>/plugins/<id>` and claimed top-level trees (with their claim records)
 are deleted recursively after the SQL commit, kept if the plugin was installed meanwhile; an invalid claim
 name is skipped (`memory_tree_invalid`). Object files behind plugin-owned rows (`teams_attachments.storage_key`)
 are collected in the transaction and deleted after the commit (memory first, then objects), best effort,
@@ -69,7 +70,7 @@ knowledge-graph entities and facts, secrets (uninstall deletes them), persons (u
 <a id="plg-102"></a>**PLG-102** — Three session routes on `/api/v1/admin/runtime`: `GET /plugin-data` lists
 uninstalled known ids with leftovers (own-prefix relations, ledger, blueprint schema or roles, owned
 rows, memory trees, unattributed relations, stored declarations) and unaccounted `plg_` names, each with an
-estimate summary (`estimated_rows`, `rows_estimated: true`, `has_archetype`, `owned_rows`,
+estimate summary (`estimated_rows`, `rows_estimated: true`, `has_blueprint`, `owned_rows`,
 `memory_trees`). `GET /plugin-data/:id` returns the inventory (also for installed plugins, read-only) and,
 for a plugin not installed, a `previewToken`: an HMAC (key = HMAC-SHA256 of the session signing key,
 `idaria/plugin-data-preview/v1`) over id, selection (attributed inventory plus exactly the included
@@ -143,3 +144,43 @@ go with the plugin; a plugin with owned kernel tables and a SQL grant is asked t
 activation leave a gap (narrowed by the configure re-check); a memory store not yet published reads as no
 memory; an unreadable store blocks the install.
 *Source: ADR 0425; ADR 0441.*
+
+## Stored names after the glossary renames
+
+<a id="plg-135"></a>**PLG-135** — Stored plugin configuration outside SQL is rewritten before any plugin boots, in
+this order (`src/index.ts`): `migrateSafetyPluginFiles` (the ids of `@idaria/plugin-privacy-shield` and
+`@idaria/fact-check` in `installed.json`, the built-in opt-out marks and the vault scopes, the fact check's setup
+keys, every stored `_privacy_mode`); `rewriteAdminNamesInInstalledRegistry` (`origin: 'admin'`,
+`ai_disclosure_admin_note`); then, after the installed registry loaded, `rewriteFastLaneStoredConfig` (`fast_lane_*`)
+and `rewriteChatStoredConfig` (`ai_disclosure_frequency: per_chat`). The config keys the kernel seeded for
+`@idaria/orchestrator` are moved before its activation (`src/plugins/agentRuntimeConfigKeys.ts`). Every step is
+idempotent, a value already stored under the new name wins, and nothing is read under two names afterwards. Each
+exists because dropping the old value would change behaviour without a word: an empty deny-list, a fact check
+no longer enforcing, a lost disclosure note, a fast lane back on, another disclosure frequency. Accepted: a
+rolled-back kernel does not read the rewritten file ([DOC-31](product-docs.md#doc-31)).
+Tested by: `test/preBootstrapRewriteOrder.test.ts` › one old-shaped file comes out with every new name, and no value is lost · a second run of the whole sequence changes nothing · the kernel runs the steps in this order, all before the plugins boot
+Tested by: `test/safetyPluginRename.test.ts` › an enforcing fact check still enforces: the seeder does not replace it and the plugin publishes enforce
+Tested by: `test/adminRegistryNamesRewrite.test.ts` › is idempotent: a second run finds nothing and does not write the file
+Tested by: `test/agentRuntimeConfigKeyMove.test.ts` › an old-shaped configuration keeps every value under the new key, and the old keys are gone
+*Source: ADR 0468; ADR 0469; ADR 0475; ADR 0476; ADR 0477; ADR 0478.*
+
+<a id="plg-136"></a>**PLG-136** — What the store is fed from is a plugin source in code: `PluginSourceClient`,
+`PluginSourceConfigStore`, routes `/api/v1/admin/plugin-sources` and `/install/source/:id`, fields `sources`,
+`plugin.source`, `sourceName`, codes `plugin_source.*`, `source_install.*`, `source_config.*`, settings key
+`plugin_source.list`, environment `PLUGIN_SOURCES` and `PLUGIN_SOURCE_FETCH_TIMEOUT_MS`. Bare `source` is not
+used: it has too many meanings. "Registry" stays for the installed-plugin, service, tool, route, channel, sandbox,
+agent and model registries. Core migration `0159_plugin_and_mcp_sources.sql` moves `platform_settings`
+`registry.list` to `plugin_source.list`; `movePluginSourceListSetting` moves it again before the first-boot seed
+(core migrations run with the agent runtime's activation and the seed can come first), so an updated instance keeps
+its private sources; `rewriteUploadedBySourcePrefix` turns `uploaded_by` `registry:<name>` into `source:<name>` in
+the upload index. A set `REGISTRY_URLS` or `REGISTRY_FETCH_TIMEOUT_MS` stops `loadConfig` with the new name
+(`src/retiredPluginSourceEnv.ts`). Frozen: the hub wire format (`/registry/index.json`, its top-level key
+`registry`, `/registry/mcp-catalog.json`), the hosts `registry.idaria.ai` and `hub.idaria.ai` with the proper name
+"idaria Hub", and the vault owner `__registries__` (moving it means moving stored tokens in every instance vault).
+Audit rows written before keep `registry.*` actions, so an audit query asks for both. The MCP side is
+[MCP-50](mcp-catalog.md#mcp-50). Accepted: no rollback across the migration. Tests:
+`pluginSourceStoredNames.test.ts` ("an old-shaped list is found by the store, and the seed does not replace it with
+the public default", "the kernel config does not load while one is set, and loads without it", "the hub wire format:
+the index path, its top-level key and the catalog path"), `pluginSourceVocabularyGuard.test.ts` ("the vault owners
+and the hub wire format are spelled where the kernel reads them"), `sourceRenameMigration.pg.test.ts`.
+*Source: ADR 0474.*

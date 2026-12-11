@@ -2,8 +2,8 @@
 
 <!-- Part 3 of the channels spec; see channels.md for the parts. -->
 
-**Code:** `src/platform/teamsDelegatedSignIn.ts`, `src/services/teamsDelegatedSignInService.ts`, `src/routes/operatorTeamsSignIn.ts`,
-`src/channels/channelErrorText.ts`, `…/harness-channel-sdk/src/conversationRoster.ts`; the Teams connector in
+**Code:** `src/platform/teamsDelegatedSignIn.ts`, `src/services/teamsDelegatedSignInService.ts`, `src/routes/adminTeamsSignIn.ts`,
+`src/channels/channelErrorText.ts`, `…/harness-channel-sdk/src/chatRoster.ts`; the Teams connector in
 `byte5ai/idaria-m365-connector`
 
 ## Teams delegated sign-out
@@ -16,7 +16,7 @@ deprecated, unchanged within `@1`. `supportsDelegatedCatalogUpload` requires exa
 (`uploadToCatalogDelegated`, `startDelegatedSignIn`, `pollDelegatedSignIn`, `getDelegatedSignInStatus`,
 `refreshDelegatedToken`) and no sign-out method. Sign-out prefers `forgetLocalDelegatedTokens`, falls back to
 `revokeDelegatedSignIn`, calls nothing when neither exists or no token set is stored, and the kernel clears its own token
-store in every case (also when the provider throws); kernel names say `signOut`. `DELETE /api/v1/operator/teams/sign-in`
+store in every case (also when the provider throws); kernel names say `signOut`. `DELETE /api/v1/admin/teams/sign-in`
 answers `cleared`, `remote`, `tenantGrant: 'unchanged'` and the validated `adminConsentUrl` (absolute https only; `note`
 cut at 1,000 characters and dropped when it quotes a token). `getDelegatedSignInStatus` describes the token set handed to
 it (`signedIn: true` means a secret is stored, not that Microsoft accepts it); the kernel answers status from its own
@@ -32,7 +32,7 @@ second start; two names for one operation until `@2`.
 
 <a id="chn-19"></a>**CHN-19** — A channel plugin reports a failure with a stable lower-snake-case code, one per failure class,
 never built from platform text (`forbidden`, `not_found`, `rate_limited`, `platform_error`, `not_configured`, …), in the
-contract's `code` field where one exists (`ConversationRoster.statusCode` is optional), plus a fixed English sentence it
+contract's `code` field where one exists (`ChatRoster.statusCode` is optional), plus a fixed English sentence it
 wrote for that code (it may hold the HTTP status and values the kernel passed in; never platform error text, a response
 body, a URL, a token or a platform id); the original error goes to the plugin's log under the same code with diagnostic
 fields from an allow-list (name, code, status, request id). Every string a channel provider returns in a covered field

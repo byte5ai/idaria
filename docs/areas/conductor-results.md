@@ -39,7 +39,7 @@ unreachable|no_receipt` and message `outcome` one of `delivered|would_deliver|de
 closed (another value is invalid and a new one needs a record); `code` is checked for form. The run context holds `{ text,
 data }`, `mode` and `counts: { <summary.key>: value }`, never items or messages. `conductor_run_steps.result` keeps each
 execution's whole result with `personal_data_until` and `personal_data_removed_at`. `GET
-/api/v1/operator/conductors/:slug/runs/:runId` returns per step an optional `result` (`kind`, `mode`, `summary`,
+/api/v1/admin/conductors/:slug/runs/:runId` returns per step an optional `result` (`kind`, `mode`, `summary`,
 `itemCount`, `messageCount`, `personalDataUntil`, `personalDataRemovedAt`); `GET …/runs/:runId/items` pages positions and
 messages per step and `seq` (filters `stepId`, `status`; `limit` default 200, max 500; opaque `cursor` and `nextCursor`;
 `404` for an unknown or foreign run; `400 conductor.invalid_status` / `conductor.invalid_page`; order step, `seq`, then
@@ -70,7 +70,7 @@ after removal positions cannot be matched across runs, and labels and reasons st
 <a id="con-20"></a>**CON-20** — Action errors are typed at the source and read by `name` and status, never `instanceof` or
 the message: `action_auth_required` (auth; MCP `auth_required`), `action_unreachable` (MCP `failed`, a throw without
 status), `action_outcome_unknown` (MCP `outcome_unknown`), `action_refused` (MCP `blocked`, `input_required`, `refused`, a
-server missing, disabled, not service-delegated or denied by scan, no action registered: `ActionUnavailableError`),
+server missing, disabled, not in sign-in mode `service` or denied by scan, no action registered: `ActionUnavailableError`),
 `action_tool_error` (MCP `tool_error`), `action_plugin_error` (a plugin throw without a `ConductorActionError` code),
 `action_result_invalid`, `start_failed` (a scheduled start that failed before a run existed). A plugin's
 `ConductorActionError` code (`auth_required`, `unreachable`, `refused`, `tool_error`) maps to the `action_*` code; reading a

@@ -1,16 +1,17 @@
 # MCP — rules (server configuration, static headers, stdio servers)
 
 <!-- Part 3 of the mcp spec; see mcp.md for the parts. Paths are relative to `middleware/`; `orch` is
-`packages/harness-orchestrator/src`. The image and Compose halves of the stdio rules are in the deployment spec. -->
+`packages/harness-agent-runtime/src`. The image and Compose halves of the stdio rules are in the deployment spec. -->
 
-**Code:** `src/services/{mcpStaticHeaders,mcpConfigService,mcpStdioConfigSchema,mcpOutboundHostGuard,mcpStdioIsolationProbe,mcpRegistryClient}.ts`,
+**Code:** `src/services/{mcpStaticHeaders,mcpConfigService,mcpStdioConfigSchema,mcpOutboundHostGuard,mcpStdioIsolationProbe,mcpSourceClient}.ts`,
 `src/routes/agentBuilder.ts`, `orch/mcp/stdioIsolation.ts`, `src/config.ts`
-**Decisions:** [ADR-0211](../adr/0211-stdio-mcp-servers-share-the-middleware-trust-domain.md) stdio servers and trust
+**Decisions:** [ADR-0211](../adr/0211-stdio-mcp-servers-share-the-middleware-trust-domain.md) stdio servers and trust,
+[ADR-0473](../adr/0473-an-administrators-yes-to-a-risk-is-an-acknowledgement-in-code.md) acknowledgement in code
 
 ## Static headers and secret config
 
 <a id="mcp-14"></a>**MCP-14** — Static headers and API keys are Vault-backed templates, never row values.
-`PUT /api/v1/operator/mcp-servers/:id/headers` (and `headers` on `POST /api/v1/operator/mcp-servers`) takes
+`PUT /api/v1/admin/mcp-servers/:id/headers` (and `headers` on `POST /api/v1/admin/mcp-servers`) takes
 `[{ name, value?, secret }]`. A plain header is stored as typed; a secret header is stored on the row only as the
 template `{header_<name>}`, and its value goes to the Vault (namespace `@idaria/mcp-config`, key
 `<serverId>:header_<name>`, the name lower-cased with every non-alphanumeric as `_`). A secret header sent without a
@@ -74,7 +75,7 @@ unset) starts every stdio child through `sudo -n -E -H -u <user> -- <command> <a
 stdio spawn the connect guard runs `sudo -n -E -H -u <user> -- true` (`createStdioIsolationProbe`); success is cached
 for the process lifetime, a failure for 30 s; on failure the connect is refused with guard code
 `stdio_isolation_unavailable` (Discover answers `502 mcp_discover_failed`, like `stdio_disabled`) and no child is
-started, never a silent fallback to the kernel's user. `GET /api/v1/operator/mcp-servers` reports `stdioIsolated`
+started, never a silent fallback to the kernel's user. `GET /api/v1/admin/mcp-servers` reports `stdioIsolated`
 (run-as configured) and, while stdio is enabled and the probe fails, `stdioIsolationError` with its reason. Isolation
 removes access to secrets, not the shared network or CPU. Accepted by the owner: all stdio children share the one
 run-as user, so a hostile stdio server can read the others' `/proc/<pid>/environ` (their config values including Vault
@@ -117,3 +118,19 @@ that needs a reserved variable must set it in its own launcher, and a row that a
 after the update until the field is removed (`docs/upgrading.md`); the denylist is best effort (`npm_config_*`,
 `UV_*`, `PIP_*` stay allowed) and does not replace the trust in the administrator of MCP-18.
 *Source: ADR 0402.*
+
+<a id="mcp-49"></a>**MCP-49** — An administrator's explicit yes to a risk verdict is an acknowledgement in code:
+tables `skill_verdict_acknowledgements` and `mcp_tool_verdict_acknowledgements` (`acknowledged_by`,
+`acknowledged_at`), `plugin_verdicts.acknowledged_by|at|severity`, routes `…/verdict/acknowledgement` for skills,
+MCP tools and store plugins ([PLG-120](plugin-platform-services.md#plg-120)) answering `{ acknowledgement }`, grant
+fields `acknowledged` / `acknowledgementStale`, codes `mcp_server_has_unacknowledged_risks`,
+`mcp_tool_unacknowledged_risk`, `store.acknowledgement_failed`, audit `mcp_server.verdict_acknowledgement`. Core
+migration `0158_bot_sign_in_mode_acknowledgement.sql` renames the tables, constraints, indexes and columns; an
+acknowledgement keeps its row, content hash and time. Kept: every `receipt` name (privacy evidence, not an
+acknowledgement); incident acknowledge (`conductor.incident_acknowledged`), the reaction `acknowledge`, protocol
+acks. Audit rows written before keep `mcp_server.verdict_ack`. Accepted: no rollback (an older kernel fails on the
+verdict tables). Tests: `acknowledgementVocabularyGuard.test.ts` ("frozen: a receipt is privacy evidence and keeps
+its name", "frozen: an incident is acknowledged, and an agent reacts with acknowledge"),
+`botSignInModeAcknowledgementMigration.pg.test.ts` ("every acknowledgement survives and the store reads and writes
+the renamed columns"), `skillVerdictAcknowledgementReadPath.test.ts`.
+*Source: ADR 0473.*

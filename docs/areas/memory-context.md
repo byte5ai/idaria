@@ -2,7 +2,7 @@
 
 <!-- Part 2 of the memory spec; see memory.md for the parts. -->
 
-**Code:** `…/harness-orchestrator/src/{memoryBinder,membersMemory}.ts`, `…/harness-orchestrator/src/registry/{scopedMemoryStore,migrator}.ts`,
+**Code:** `…/harness-agent-runtime/src/{memoryBinder,membersMemory}.ts`, `…/harness-agent-runtime/src/registry/{scopedMemoryStore,migrator}.ts`,
 `packages/harness-knowledge-graph-neon/src/{decayJob,gc,accessTracker,schema,processMemoryStore}.ts`, `src/platform/coreMigrations.ts`,
 `src/services/{memoryPurge,memoryPurgeAudit,memoryPromote}.ts`, `src/routes/memoryPurge.ts`
 **Decisions:** [ADR-0116](../adr/0116-context-memory-modes-and-tiers.md) context memory, [ADR-0119](../adr/0119-independent-migration-series-per-subsystem.md) forward-only migrations
@@ -16,7 +16,7 @@ created). New agents default to `members`; core migration 0122 switched every `s
 (recording `context_memory_switched_at`, deleting nothing); other blueprints keep their mode. `MemoryBinder.forOrigin`
 derives the axes from the `TurnOrigin`, compiles the scope and builds the stack synchronously through the turn state,
 never async-local storage; stacks sit in an LRU of 256 (eviction drops a wrapper, never data). Fail closed: no origin, a
-machine scope or an unresolvable one yields exactly `['core', 'orchestrator:<slug>:*']`; a malformed `axes` degrades to
+machine scope or an unresolvable one yields exactly `['core', 'private:<slug>:*']`; a malformed `axes` degrades to
 that and logs, never throws, never widens. `off` is a routing decision in the binder. Tiers live under
 `/memories/contexts/<slug>/<axis>/<ctxKey>/`, never under the agent's tree; keys contain no `:`. From a channel plugin's
 axes only `team|channel|user:<key>:*` are accepted; anything else is dropped and logged. `members`: `forAudience` gives
@@ -29,7 +29,7 @@ copies or moves notes between tiers of one agent, never across agents, recorded 
 `/memories/core/audit/`, provenance frontmatter and a `[security-audit]` log line.
 *Source: ADR 0116; ADR 0261; ADR 0182.*
 
-<a id="mem-11"></a>**MEM-11** — `GET /api/v1/operator/agents/:slug/context-memory` returns `switchedFromOffAt` while set;
+<a id="mem-11"></a>**MEM-11** — `GET /api/v1/admin/agents/:slug/context-memory` returns `switchedFromOffAt` while set;
 any explicit mode write clears it. `PUT …/context-memory` with `mode: 'off'` for an agent whose blueprint keeps memory is
 `409 context_memory_shared_required` unless the body carries `shared: true` (checked first); never `off` for an agent
 with enabled capability grants (`409 context_memory_required`); a blueprint that omits memory (the moderator) stays
@@ -69,7 +69,7 @@ processes have opaque ids instead ([MEM-29](memory-files.md#mem-29)). `tenant_id
 default `team`); curated memory's owners are `properties->'acl_owners'` (GIN index), owner changes logged in
 `memory_acl_audit` (no foreign key). Bulk and structured data go to sidecar tables: `datasets` and `dataset_rows` (rows
 are never nodes; exactly one `PluginEntity` node per dataset), `processes` with append-only `process_history`, fact-check,
-token-usage, Teams attachment and conversation-reference tables in the graph series. Only datasets exist in the
+token-usage, Teams attachment and chat-reference tables in the graph series. Only datasets exist in the
 in-memory graph. Known deviation: see [#2869](https://github.com/byte5ai/idaria/issues/2869). A sidecar does its own access checks; the node filter covers only the
 linking node. Accepted: the database enforces little about a node's shape; table-wide operations hit all tenants;
 non-graph tables exist only where the Postgres graph provider activated.
@@ -78,7 +78,7 @@ non-graph tables exist only where the Postgres graph provider activated.
 ## Schema migrations
 
 <a id="mem-14"></a>**MEM-14** — Schema changes are forward-only SQL files in eight kernel series with their own ledgers:
-core `middleware/migrations` (`_multi_orchestrator_migrations`), `src/auth/migrations`, `src/conductor/migrations`,
+core `middleware/migrations` (`_core_migrations`), `src/auth/migrations`, `src/conductor/migrations`,
 `src/plugins/routines/migrations`, `src/profileStorage/migrations`, `src/profileSnapshots/migrations`, the graph series
 `harness-knowledge-graph-neon/src/migrations` (`_graph_migrations`) and `harness-memory-postgres/src/migrations`; a new
 table goes into its owner's series. Files are `NNNN_short_description.sql`, plain SQL, never edited after release; the

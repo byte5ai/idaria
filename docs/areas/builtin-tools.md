@@ -2,7 +2,7 @@
 
 <!-- Paths are relative to `middleware/`; `dg` is `packages/harness-diagrams/src`, `of` is
 `packages/harness-plugin-office/src`, `ws` is `packages/harness-plugin-web-search/src`, `orch` is
-`packages/harness-orchestrator/src`. -->
+`packages/harness-agent-runtime/src`. -->
 
 **Code:** `dg/{tigrisStore,cacheKey,signing,diagramsRouter,linkRenewer,perTurnBuffer,diagramService}.ts`,
 `of/{officeService,signing,documentsRouter,linkRenewer,ooxmlNormalize,provenance}.ts`, `src/routes/fileLinkRenew.ts`,
@@ -99,7 +99,7 @@ are capped (`max_source_bytes` 1 000 000, `max_png_bytes` 900 000 by default). `
 brand asset is read from the object store only under an allowlisted key prefix (`BRAND_ASSET_PREFIXES`,
 `teams-attachments/`) and only when the kernel's `attachmentKeyCheck@1` says the key is an upload bound to this
 chat, resolved per call and failing closed (no service or a `false` answer refuses with "Brand asset not
-available in this conversation"); a turn that keeps uploads from its model leaves the logo placeholder unchanged.
+available in this chat"); a turn that keeps uploads from its model leaves the logo placeholder unchanged.
 *Source: ADR 0137; ADR 0178.*
 
 <a id="tls-7"></a>**TLS-7** — Diagrams declares no capability effect in its manifest; `render_diagram`'s effect is set

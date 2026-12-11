@@ -9,7 +9,7 @@ routes the UI uses. UI paths are relative to the idaria-admin root, kernel paths
 **Code:** idaria-admin `src/lib/core/{api,middleware-proxy,public-scheme,session-token,security-headers}.ts`,
 `src/proxy.ts`, `scripts/runtime/{idaria-server,canvas-ws-proxy}.mjs`, `design/tokens.json`, `src/app/`,
 `src/lib/operator-capabilities.ts`; kernel `admin-ui.json`, `scripts/admin-ui-checkout.mjs`,
-`middleware/src/routes/operatorCapabilities.ts`
+`middleware/src/routes/adminCapabilities.ts`
 **Decisions:** [ADR-0364](../adr/0364-operator-ui-lives-in-its-own-repository-core-pins-a-commit.md) idaria Admin in its own repository
 
 ## Repository and pin
@@ -82,10 +82,10 @@ as a not-found page. Known deviation: see [#2917](https://github.com/byte5ai/ida
 
 ## Capability gating
 
-<a id="wui-6"></a>**WUI-6** — `GET /api/v1/operator/capabilities` (session-gated, `Cache-Control: no-store`) answers
+<a id="wui-6"></a>**WUI-6** — `GET /api/v1/admin/capabilities` (session-gated, `Cache-Control: no-store`) answers
 `{ capabilities: { teamsChannel, teamsProvisioner, teamsSignIn, entraDirectory, entraSignIn } }`, all booleans; a
 failed probe answers `500 { code: 'capabilities.unavailable' }`. Each flag is derived once, from the feature route's
-own check and wiring (`operatorCapabilityProbes`): `teamsChannel` = an installed channel plugin acts for `teams`
+own check and wiring (`adminCapabilityProbes`): `teamsChannel` = an installed channel plugin acts for `teams`
 (`registeredChannelTypes`); `teamsProvisioner` = `teamsProvisioner@1` published and the identity store and job runner
 wired (Postgres); `teamsSignIn` = that, plus the provisioner publishes the delegated sign-in and the sign-in service is
 wired; `entraDirectory` = the directory route mounted (Postgres) and a source registered or a tenant synced before;

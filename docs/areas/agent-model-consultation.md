@@ -3,8 +3,8 @@
 <!-- Part 2 of the agent-model spec; see agent-model.md for the list of parts. -->
 
 **Code:** `middleware/src/consultation` (broker, delivery, texts), `middleware/src/discretion`,
-`middleware/packages/harness-orchestrator/src/consultation`, `…/src/discretion`,
-`…/src/identityGuard`, `middleware/src/routes/operatorConsultation.ts`
+`middleware/packages/harness-agent-runtime/src/consultation`, `…/src/discretion`,
+`…/src/identityGuard`, `middleware/src/routes/adminConsultation.ts`
 **Decisions:** [ADR-0018](../adr/0018-consultation-instead-of-delegation.md) consultation instead of
 delegation, [ADR-0019](../adr/0019-discretion-as-information-flow-control.md) discretion as
 information flow control, [ADR-0013](../adr/0013-speaker-stamping-and-identity-guard.md) identity
@@ -26,7 +26,7 @@ allowed_capabilities, memory_access, disclosure, max_calls_per_turn, max_calls_p
 administrator-managed, audited on both agents (`agent.consultation_change`) and read fresh per call, so
 a revocation takes effect on the next call. `allowed_capabilities` defaults to none; `memory_access`
 is `none` (default) or `discreet`. A moderator can neither hold nor be the target of a grant
-(`409 archetype_omits`). Conductor discussions and relays need the same grants (see the conductor
+(`409 blueprint_omits`). Conductor discussions and relays need the same grants (see the conductor
 spec).
 *Source: ADR 0018.*
 
@@ -53,7 +53,7 @@ answer. Outside a team the wire answer is also the `redacted` view the people se
 connected to A's chat when (a) it is the web chat of a signed-in account (a routine
 delivering into the web chat does not count), or (b) it is a group chat in a messenger
 whose channel posts as a named identity (`supports.asChannelKey`), B has its own provisioned bot
-and that bot is in the chat (Teams: a row in `teams_conversation_refs`; other channels: the
+and that bot is in the chat (Teams: a row in `teams_chat_refs`; other channels: the
 bot can read the roster as itself). Everything else, and everything undeterminable, is not
 connected. The shared default bot is never an identity of its own; there is no consultation in a
 one-to-one messenger chat, and an instance with one Teams bot has none in Teams (accepted).
@@ -70,14 +70,14 @@ answers in B's place.
 a channel's own service), `consult` offers only colleagues available to that sender, built per
 turn; with none left, `consult` is not offered. A granted colleague the sender may not address is
 refused `not_available` with `COLLEAGUE_HIDDEN_MESSAGE` before any switch, grant or connection of B
-is looked up. `unknown_agent` and `archetype` also answer with `COLLEAGUE_HIDDEN_MESSAGE`; the
+is looked up. `unknown_agent` and `blueprint` also answer with `COLLEAGUE_HIDDEN_MESSAGE`; the
 reason stays in the log. A turn without a routed sender (trigger, routine, API) consults by the
 grant alone and its refusals stay hidden. Accepted: a grant does nothing for people B is not
 available to, and the tool list (and the prompt cache) differs per sender.
 *Source: ADR 0382 items 1–5.*
 
 <a id="agt-64"></a>**AGT-64** — Delivery: in a messenger the kernel posts B's answer through B's own
-bot while A's turn runs, B's words only, with the AI marking of every own-identity post; in the web
+bot while A's turn runs, B's words only, with the AI marking of every own-bot post; in the web
 chat the contribution travels on the answer and is shown as B's own message. `SemanticAnswer.
 contributions: [{ id, speaker, text, status }]` lists only what the kernel did not post (web
 contributions and failures); no renderer puts a delivered contribution inside A's message; A refers
@@ -212,7 +212,7 @@ not offered in a consultation run. This exception covers this one egress and is 
 chat passes only when every reader of this room may know it, else `readers_not_covered`.
 The writing member is asked with the lead's wording, except where [AGT-92](agent-model-teams.md#agt-92) applies. When labels were
 dropped, one discretion audit row records `egress: 'agent'`, `allowed: true`, the member slug, the
-dropped label ids and `violations: write_member_current_conversation`. Everything else of the run is
+dropped label ids and `violations: write_member_current_chat`. Everything else of the run is
 unchanged: labels it reads join and are checked at its write; its answer back passes the `agent`
 egress; its own message passes the room's `people` egress; it writes no memory through `memory`;
 what it stores with labels keeps the dropped labels (`keptLabels`). The lead keeps its full set.
@@ -240,7 +240,7 @@ characters on one line). An entry without wording says the message was delivered
 readable. Recall from other chats never shows it. The tail shows an entry only under a turn
 whose label set is known (a failed lookup shows none); those labels join the reading turn, and
 [AGT-93](agent-model-teams.md#agt-93) applies to `viaTeam` sources. When the tail shows a wording, the judge gets it as one extra
-`teamKnowledge` piece ("Earlier message of <name> in this conversation", newest first, cut at
+`teamKnowledge` piece ("Earlier message of <name> in this chat", newest first, cut at
 8,000 characters). A fact-check re-entry that replays `consult` adds the labels the first run added.
 Nothing else changes: no agent receives another agent's channel messages, and replayed
 `priorTurns` hold only the agent's own exchanges.

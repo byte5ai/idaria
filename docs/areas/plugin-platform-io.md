@@ -3,10 +3,10 @@
 <!-- Part 6 of the plugin-platform spec; see plugin-platform.md for the list of parts. -->
 
 **Code:** `middleware/src/turnUploads`, `middleware/src/directory/directoryPeopleService.ts`,
-`middleware/src/directory/directoryResolveQuota.ts`, `middleware/src/channels/operatorDirectSend`,
-`middleware/src/routes/runtimeGrantsDirectMessages.ts`, `…/harness-orchestrator/src/conductorOnlyGate.ts`,
+`middleware/src/directory/directoryResolveQuota.ts`, `middleware/src/channels/adminDirectSend`,
+`middleware/src/routes/runtimeGrantsDirectMessages.ts`, `…/harness-agent-runtime/src/conductorOnlyGate.ts`,
 `…/conductorActionScope.ts`, `…/nativeToolRegistry.ts`, `middleware/packages/plugin-api/src`
-(`turnUploads.ts`, `directoryPeople.ts`, `operatorDirectSend.ts`, `conductorOnly.ts`)
+(`turnUploads.ts`, `directoryPeople.ts`, `adminDirectSend.ts`, `conductorOnly.ts`)
 **Decisions:** [ADR-0415](../adr/0415-a-plugin-tool-reads-the-bound-uploads-of-its-turn-through-a-kernel-service.md) a plugin tool
 reads the bound uploads of its turn, [ADR-0005](../adr/0005-two-phase-confirmation-for-writes.md)
 two-phase confirmation for writes
@@ -19,10 +19,10 @@ replace it. An upload is readable only when all hold, else `not_found` without s
 runs in an open agent turn answering a person's channel message, and the turn's agent holds the calling
 plugin (consultations, trigger and routine firings, workflow steps, jobs, routes and callbacks that
 outlive the turn read nothing); (2) a channel adapter stated it and it is bound to that turn's
-chat; (3) its sender, recorded at binding as the author's chat principal (`conversationPrincipal`), is the person
+chat; (3) its sender, recorded at binding as the author's chat principal (`chatPrincipal`), is the person
 the turn answers (a quote is not rebound; a forward is the forwarder's upload; bindings without a
 recorded sender are not readable); (4) it came with the message the turn answers, or that message
-replied (`replyToMessageId`) to a message this plugin sent through the turn's agent (the `operator_direct_sends`
+replied (`replyToMessageId`) to a message this plugin sent through the turn's agent (the `admin_direct_sends`
 log); (5) it was bound after the plugin was assigned to the agent; (6) it is neither
 released nor past retention. `turn_upload_window_minutes` (default 0, at most 1,440) widens only (4) to
 the sender's uploads of the last minutes. Without Postgres the answer is `unavailable`.
@@ -105,7 +105,7 @@ opens to other publishers the declaration becomes an administrator grant (as for
 
 ## Administrator direct sends
 
-<a id="plg-82"></a>**PLG-82** — `operatorDirectSend@1` (`send(request)`, `policy()`) is a facade bound to the
+<a id="plg-82"></a>**PLG-82** — `adminDirectSend@1` (`send(request)`, `policy()`) is a facade bound to the
 calling plugin; the kernel's own code has no grant. A request names `agentSlug`, channel type, a recipient
 as directory `personId` (a UUID; never a channel id, address or principal), text (1–4,000), an
 `idempotencyKey` (1–200), optionally `dryRun` and `purpose` (`^[a-z0-9_-]{1,64}$`). The text goes out as
@@ -125,16 +125,16 @@ writes `plugin.grants_change` with the policy, naming a widening from `list` to 
 <a id="plg-83"></a>**PLG-83** — Checks in order, the first failure decides and nothing is sent: well-formed
 (`refused: invalid_request`); not inside a model turn by the kernel's own turn register (`refused:
 in_model_turn`, a brake against wrong wiring, not the boundary); policy readable, channel granted, agent
-named (`unavailable`, `not_granted`, `agent_not_allowed`); the agent's own identity on the channel with
+named (`unavailable`, `not_granted`, `agent_not_allowed`); the agent's own bot on the channel with
 `supports.asChannelKey` (`no_identity`; no bot stands in; no provider: `unavailable`); with `list`, the
 person is on it (`recipient_not_allowed`, before existence is revealed); the person exists and is active
 (`unreachable: person_not_found`, `person_inactive`); the idempotency key (`delivered` with `replayed:
 true`, `refused: in_flight`, `refused: idempotency_conflict`, `unreachable: outcome_unknown`); inside the
 window (`deferred: outside_window`; a window that never opens is `not_granted`); per-recipient, total and
 rate limits (`deferred: daily_limit`, `daily_limit_total`, `rate_limit`). Then the kernel sends through
-the channel's targeted-send provider as the agent's identity with the person's channel reference (today
+the channel's targeted-send provider as the agent's bot with the person's channel reference (today
 only Teams; other channels answer `unreachable: user_not_found`), marked AI-generated like every
-own-identity send; provider outcomes `user_not_found`, `app_not_installed`, `blocked`, `channel_error`
+own-bot send; provider outcomes `user_not_found`, `app_not_installed`, `blocked`, `channel_error`
 pass unchanged (unknown codes become `channel_error`). A deferred send is not queued.
 *Source: ADR 0420.*
 
@@ -145,12 +145,12 @@ key hash); send after commit; record `delivered` or `unreachable`. Same key: `de
 for good and is never resent; another recipient, agent, channel or text (a stored hash) is
 `idempotency_conflict`; other ended rows do not hold the key. A dry run makes every check, reserves,
 sends and counts nothing, answers `would_deliver` or the real refusal, and is logged. The outcome is a
-closed contract (`delivered` with `messageId`, `conversationId`, `deliveredAt`, `replayed`;
+closed contract (`delivered` with `messageId`, `chatId`, `deliveredAt`, `replayed`;
 `would_deliver`; `deferred` with `notBefore`; `refused`; `unreachable`), each with a code from a closed
 union; `send` never throws for them; adding a code changes the contract; the `message` is the kernel's or
 the channel plugin's bounded sentence. `delivered.messageId` is what a reply carries as
 `replyToMessageId`. A delivered send creates only its log row (no subscription, scope or membership).
-`operator_direct_sends` stores every decided request (plugin, agent, channel, person, time, outcome,
+`admin_direct_sends` stores every decided request (plugin, agent, channel, person, time, outcome,
 message id, dry-run flag, `purpose`, key hash, content hash; run and step from the kernel's action
 context; never the text), is the source of counts, idempotency and the administrator's list (`GET
 /installed/:id/direct-sends`), is kept 90 days and is purged with the person. Without a directory:

@@ -2,7 +2,7 @@
 
 <!-- Part 7 of the auth spec; see auth.md for the list of parts and the "Tested by" form. -->
 
-**Code:** `middleware/src/plugins/oauth`, `middleware/src/routes/{chatSessionAccess,chatSessions,operatorAgents,adminCredentials}.ts`,
+**Code:** `middleware/src/plugins/oauth`, `middleware/src/routes/{chatSessionAccess,chatSessions,adminAgents,adminCredentials}.ts`,
 `middleware/src/platform/agentIdentityStore.ts`, `middleware/src/channels/channelIdentityLinks.ts`,
 `middleware/src/directory/directoryConnectRoutes.ts`, `middleware/src/auth/{requestIdentity,signedInMounts,verifiedCaller}.ts`,
 `middleware/src/http/kernelAppStandIn.ts`
@@ -60,10 +60,10 @@ Tested by: `test/memoryAccess/canaryHttp.test.ts` › ${who}: no forbidden canar
 Tested by: `test/chatSessionsDeleteRoutines.test.ts` › tells another account nothing about the chat's routines and pauses none
 Tested by: none running the production wiring of the legacy owner
 
-<a id="aut-44"></a>**AUT-44** — `PUT /api/v1/operator/agents/:slug/identity` (identity, personality, quality) takes an
+<a id="aut-44"></a>**AUT-44** — `PUT /api/v1/admin/agents/:slug/identity` (identity, personality, quality) takes an
 optional `expected_revision` (a non-negative integer, else 400), compared with the identity row's revision in the
 statement that writes; a mismatch is `409 { error: 'identity_revision_conflict', code:
-'operator_agents.identity_revision_conflict', message, expected_revision, current_revision }` and nothing is written or
+'admin_agents.identity_revision_conflict', message, expected_revision, current_revision }` and nothing is written or
 rebuilt. A write equal to the stored content passes whatever revision it names. An agent without a row projects
 revision 0 (a stored row starts at 1); `expected_revision: 0` means "no row yet" (an existing row or a concurrent first
 insert gives the same 409); above 0 without a row is refused; the Teams manifest keeps its own fallback of 1. Without
@@ -79,7 +79,7 @@ Tested by: none for the Teams fallback of 1
 feature-detected): `listLinkableAccounts(cookie)`, `offerLink(cookie, { channelType, userId })`, `redeemLink({
 channelType, channelUserId, offerId })`, `linkOf(…)`, `unlink(cookie, …)`, bound to the calling plugin's channel types
 (another plugin's type is `unsupported_channel`; `web` and `api` cannot be linked). Administrator acts pass the raw `Cookie`
-of the plugin's admin request; the kernel resolves the session like `ctx.operatorAuth` (`no_session`, picker `null`); the
+of the plugin's admin request; the kernel resolves the session like `ctx.adminSession` (`no_session`, picker `null`); the
 plugin never names the actor. An offer lives in kernel memory, is used up by any redeem, failed ones included; an offer
 of another channel type or an unknown id is `unknown_offer`; the target must still be active at redeem. The channel
 redeems with the sender the platform attested, as its turns carry it (`telegram:<id>`). Unlink is audited with the
@@ -147,7 +147,7 @@ reaches its own route; error handlers untouched), applied once before the first 
 not behind the gate: the two OAuth callbacks are their own routers; the public MCP endpoint is marked
 `selfAuthenticated`. A kernel router with its own session check calls its router from inside the check (API key
 administration, public MCP bindings, the directory connect routes); a missing session is 401 (`auth.missing` /
-`auth.invalid`), missing operator auth 503. Plugin route entries of mode `session` or `teams-sso` answer 401 without the
+`auth.invalid`), missing admin session 503. Plugin route entries of mode `session` or `teams-sso` answer 401 without the
 caller's record and run scope check, body parser and router from inside that check. Plugins see `req.session` and
 `req.teamsSsoUser` as fixed, read-only views (assignment is a `TypeError`); a request that does not take them is not
 served. `req.next` ends a request: an error passes on, no error is a 404. Tests that stand in for a gate state the caller

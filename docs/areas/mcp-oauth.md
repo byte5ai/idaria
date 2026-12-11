@@ -3,9 +3,10 @@
 <!-- Part 4 of the mcp spec; see mcp.md for the parts. Paths are relative to `middleware/`. Which outbound hosts the
 OAuth client may reach is AUT-10; the Teams SSO connect path for directory people is AUT-46. -->
 
-**Code:** `src/services/{mcpOAuthService,mcpOAuthClient,mcpAuthDiscovery,mcpDelegation}.ts`, `src/routes/agentBuilder.ts`
-(`/mcp-servers/:id/authorize`, `/auth-status`, `/token`, `/delegation`, the OAuth callback), `src/index.ts`
-(`onAuthFailure`), `packages/harness-orchestrator/src/registry/agentGraphStore.ts`
+**Code:** `src/services/{mcpOAuthService,mcpOAuthClient,mcpAuthDiscovery,mcpSignInMode}.ts`, `src/routes/agentBuilder.ts`
+(`/mcp-servers/:id/authorize`, `/auth-status`, `/token`, `/sign-in-mode`, the OAuth callback), `src/index.ts`
+(`onAuthFailure`), `packages/harness-agent-runtime/src/registry/agentGraphStore.ts`
+**Decisions:** [ADR-0472](../adr/0472-how-an-mcp-server-is-signed-in-to-is-its-sign-in-mode.md) sign-in mode in code
 
 ## Starting and completing a flow
 
@@ -109,10 +110,10 @@ provider until it expires or the user revokes it; the outcome tells the user.
 
 ## Sign-in as the user and clients
 
-<a id="mcp-27"></a>**MCP-27** — `PUT /mcp-servers/:id/delegation` switching from `per_user` to `service` answers
-`409 delegation_confirmation_required` with `affects: ['chats','routines','workflows']` unless the body carries
+<a id="mcp-27"></a>**MCP-27** — `PUT /mcp-servers/:id/sign-in-mode` switching from `per_user` to `service` answers
+`409 sign_in_mode_confirmation_required` with `affects: ['chats','routines','workflows']` unless the body carries
 `confirm: true`; a malformed id is 404 `mcp_server_not_found`. The same confirmation holds where `PUT /mcp-grants`
-sets a server's sign-in mode. Every change of the sign-in mode is audited `mcp_server.delegation_change` with before and after.
+sets a server's sign-in mode. Every change of the sign-in mode is audited `mcp_server.sign_in_mode_change` with before and after.
 Under `service`, `auth-status` says `sharedAuthorization: true` and names who stored the shared token
 (`sharedAuthorizationStoredBy`). Accepted by the maintainers: API clients that switched the sign-in mode without `confirm`
 now get 409.
@@ -125,3 +126,19 @@ CIMD) and Vault secret are removed (`McpOAuthService.forgetClient`); an administ
 issuer cannot be told keeps it too, and the registration at the provider stays. Known deviation: see [#2905](https://github.com/byte5ai/idaria/issues/2905).
 Accepted by the maintainers: a gated registration issuer reads as zero-setup until its first Connect in this process.
 *Source: ADR 0208.*
+
+<a id="mcp-48"></a>**MCP-48** — How an MCP server is signed in to is its sign-in mode in code: column
+`mcp_servers.sign_in_mode` (CHECK `mcp_servers_sign_in_mode_chk`), `McpSignInMode`, `PUT
+/mcp-servers/:id/sign-in-mode`, fields `signInMode` / `signInModeScope`, catalog key `recommended_sign_in_mode`,
+codes `invalid_sign_in_mode`, `sign_in_mode_confirmation_required`, `sign_in_mode_identity_unresolved`, audit
+`mcp_server.sign_in_mode_change`. The values `per_user` and `service` are unchanged. Core migration
+`0158_bot_sign_in_mode_acknowledgement.sql` renames the column and the CHECK; no row changes. A body that still
+carries `delegation` on `PUT /mcp-servers/:id/sign-in-mode` or `PUT /mcp-grants` answers `400 retired_field` with
+`renamed_to: signInMode` and stores nothing; a catalog entry with `recommended_delegation` is a `CatalogFormatError`
+`retired_catalog_key`. Kept: Microsoft's "delegated" sign-in and tokens (`teamsDelegated*`), a third party's word.
+The key of the shared token stays `SERVICE_USER_KEY = 'operator'` ([AUT-58](auth-api.md#aut-58)). Audit rows written
+before keep `mcp_server.delegation_change` and the key `delegation`. Accepted: no rollback (an older kernel reads the
+missing column as `per_user`; shared servers stop working for routines and workflows).
+Tested by: `test/signInModeVocabularyGuard.test.ts` › frozen: the two stored values are still per_user and service
+Tested by: `test/botSignInModeAcknowledgementMigration.pg.test.ts` › every server keeps exactly the sign-in mode it had, and the CHECK still holds
+*Source: ADR 0472.*

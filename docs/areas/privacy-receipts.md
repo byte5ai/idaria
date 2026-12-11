@@ -2,8 +2,8 @@
 
 <!-- Part 3 of the privacy spec; see privacy.md for the parts and the "Tested by" form. -->
 
-**Code:** `…/harness-plugin-privacy-guard/src/{nonPersonalFields,fieldObservations}.ts`, `middleware/src/privacy/fieldClassification/`,
-`…/plugin-api/src/privacyReceipt.ts`, `…/harness-orchestrator/src/requestReceipts.ts`, `middleware/src/receipts/`,
+**Code:** `…/harness-plugin-privacy-shield/src/{nonPersonalFields,fieldObservations}.ts`, `middleware/src/privacy/fieldClassification/`,
+`…/plugin-api/src/privacyReceipt.ts`, `…/harness-agent-runtime/src/requestReceipts.ts`, `middleware/src/receipts/`,
 `middleware/scripts/verify-audit-export.mjs`
 
 ## Cleared fields
@@ -59,7 +59,7 @@ did not happen. One row per request: the evidence of all passes (first run, fact
 was cut off) merges into one `turn_receipts` row, owned by the earliest pass with evidence; on streams it goes out with
 `done` after the fact check, with `receiptId`; a subscription-CLI turn's evidence is drained once and rides its `done`. The
 store is `PgTurnReceiptStore` behind the service `turnReceiptStore`, Postgres only (the in-memory backend persists
-nothing); it is read through the session-gated `/api/v1/operator/receipts`. Best-effort: a failed write is counted
+nothing); it is read through the session-gated `/api/v1/admin/receipts`. Best-effort: a failed write is counted
 (`persistFailures`) and logged, the turn never fails, nothing is retried. Stored-text masking outside a turn books no
 evidence. Accepted: evidence never written leaves no trace in the chain and no endpoint reports `persistFailures` yet.
 *Source: ADR 0093; ADR 0195.*
@@ -92,7 +92,7 @@ nothing vouches; never `verified` without a key), `broken`. Retention: the reape
 90, DB clock) deletes chained rows only below the greatest signature-valid checkpoint; keyless or before the first
 checkpoint, by age; a reaped row above a checkpoint younger than the window is `premature_deletion`. A wiped or
 tail-truncated table is never green (`empty_chain_with_history`, `head_beyond_rows`, and `no_signed_checkpoint` after
-two intervals with a key). The same rules hold offline: the session-gated `GET /api/v1/operator/provenance/verify`, the
+two intervals with a key). The same rules hold offline: the session-gated `GET /api/v1/admin/provenance/verify`, the
 JSONL export (`idaria-audit-export-v1`) and `scripts/verify-audit-export.mjs` (only `node:crypto` and `node:fs`; exit 0
 verified, 1 broken or empty, 3 unsigned; `verified` needs `--pubkey`). Verify and export each read one REPEATABLE READ
 snapshot and walk every row. Triggers forbidding UPDATE on `turn_receipts`, UPDATE/DELETE/TRUNCATE on

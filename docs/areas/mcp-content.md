@@ -1,9 +1,9 @@
 # MCP — rules (binary content, images for the model)
 
 <!-- Part 2 of the mcp spec; see mcp.md for the parts. Paths are relative to `middleware/`; `orch` is
-`packages/harness-orchestrator/src`. -->
+`packages/harness-agent-runtime/src`. -->
 
-**Code:** `orch/mcp/mcpBinaryContent.ts`, `orch/mcp/mcpClient.ts`, `orch/orchestrator.ts` (`dispatchTool`, both tool
+**Code:** `orch/mcp/mcpBinaryContent.ts`, `orch/mcp/mcpClient.ts`, `orch/agentRuntime.ts` (`dispatchTool`, both tool
 loops), `orch/toolResultCap.ts`
 
 ## Binary content
@@ -21,12 +21,12 @@ without the shield: [TRN-39](turn-pipeline.md#trn-39).
 <a id="mcp-12"></a>**MCP-12** — `recordMcpImages`, called by `McpManager` on a successful, non-error result, collects up
 to 4 images per call, of type PNG, JPEG, GIF or WebP, valid base64 and at most 3 750 000 decoded bytes each; anything
 else keeps the placeholder of MCP-11, and nothing is downscaled (an image above the limit is not sent).
-`Orchestrator.dispatchTool` opens the capture around the dispatch. An MCP result counts as unmasked on two branches
+`AgentRuntime.dispatchTool` opens the capture around the dispatch. An MCP result counts as unmasked on two branches
 only: the administrator bypass is in force (ADR 0092, after the room's field-rights check) or no Privacy Shield is installed.
 Under a shield that masks the server the capture is dropped and the placeholder stays, so switching a server to
 "Unmasked" is also what lets its images reach the model. Images are attached only when the agent's vision setting and
 the `toolResultImages` capability of the provider this turn runs on (the routed primary or fallback,
-`orchestratorExecution`) are both true ([MOD-31](models.md#mod-31)); an unknown execution, or a result whose text
+`agentRuntimeExecution`) are both true ([MOD-31](models.md#mod-31)); an unknown execution, or a result whose text
 starts with `Error:`, attaches none.
 *Source: ADR 0272.*
 

@@ -62,9 +62,8 @@ Rückfrage), [ADR-0456](0456-moderator-replaces-facilitator-in-product-texts.md)
   than under the old rule.
 - 🟢 **Good:** Every contract change gets its own review and, where needed, its own ADR and
   migration.
-- 🔴 **Bad (accepted residual):** For a while product word and code name differ (for example
-  "administrator" and the code name `operator`); readers need the glossary's column "Code name
-  today".
+- 🔴 **Bad (accepted residual):** Where product word and code name differ (frozen names, open
+  points), readers need the glossary's column "Code name today".
 - 🔴 **Bad:** Issues, pull requests and the changelog keep the older words; they are not
   rewritten.
 - 🔴 **Bad:** The English column is a proposal until the English UI texts are counted; the open
@@ -76,3 +75,6 @@ The rules that implement this decision: [DOC-24](../areas/product-docs.md#doc-24
 [DOC-25](../areas/product-docs.md#doc-25).
 
 ## Changes
+
+- 2026-12-11, #2978: thirteen more code names followed (ADR-0466 to ADR-0478); the residual
+  no longer names `operator`.

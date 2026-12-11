@@ -4,7 +4,7 @@
 
 **Code:** `packages/harness-knowledge-graph-neon/src/{embeddingModelGate,staleVectorClear,vectorColumnMigration,embeddingBackfill}.ts`,
 `src/profileStorage`, `src/profileSnapshots`, `packages/harness-memory`, `packages/harness-memory-postgres`,
-`src/plugins/bootstrap.ts`, `src/routes/{memory,adminChats}.ts`, `…/harness-orchestrator/src/{sessionLogger,chatSessionStore}.ts`
+`src/plugins/bootstrap.ts`, `src/routes/{memory,adminChats}.ts`, `…/harness-agent-runtime/src/{sessionLogger,chatSessionStore}.ts`
 
 ## Embedding model gate
 
@@ -47,7 +47,7 @@ the graph pool). Accepted: up to 50 MB per snapshot with no retention; one healt
 `fileExists`, `directoryExists`, `readFile`, `createFile`, `writeFile`, `delete`, `rename` and the optional `appendFile`;
 text only; every path starts with `/memories`. Directories are implicit; `list` walks two levels. The Postgres store is
 one table `memory_files` (`virtual_path` primary key, `text_pattern_ops` prefix index). Layout:
-`/memories/orchestrators/<slug>/…` an agent's private tree (plugin storage under `…/plugins/<pluginId>/`), the
+`/memories/private/<slug>/…` an agent's private tree (plugin storage under `…/plugins/<pluginId>/`), the
 `agents` private tree, `/memories/contexts/<slug>/<axis>/<ctxKey>/…` context tiers, `/memories/core`, `_rules`,
 `_brand` shared, `/memories/sessions/<scope>/YYYY-MM-DD.md` transcripts, `/memories/chat-sessions/<id>.json` web chat
 tabs, `/memories/ui-prefs` per-user settings. The model never sees the physical tree: a namespacer maps `/memories` to

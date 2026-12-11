@@ -2,11 +2,12 @@
 
 <!-- Part 5 of the auth spec; see auth.md for the list of parts and the "Tested by" form. -->
 
-**Code:** `middleware/src/auth/{adminAuditLog,operatorAuthAccessor,loginFailureAudit,setupToken,loopbackOnly,publicPaths}.ts`,
+**Code:** `middleware/src/auth/{adminAuditLog,adminSessionAccessor,loginFailureAudit,setupToken,loopbackOnly,publicPaths}.ts`,
 `middleware/src/routes/{adminAudit,authSetup,authRenew,graphRouterMounts}.ts`, `middleware/src/http/{terminalHandler,uuidParam,requestFlags}.ts`,
 `middleware/test/devEndpoints/`
 **Decisions:** [ADR-0100](../adr/REDIRECTS.md#0100) audit trail, [ADR-0104](../adr/REDIRECTS.md#0104) error shape,
-[ADR-0062](../adr/REDIRECTS.md#0062) dev endpoints, [ADR-0103](../adr/REDIRECTS.md#0103) first-user setup
+[ADR-0062](../adr/REDIRECTS.md#0062) dev endpoints, [ADR-0103](../adr/REDIRECTS.md#0103) first-user setup,
+[ADR-0476](../adr/0476-the-person-who-runs-an-instance-is-the-admin-in-code.md) admin in code
 
 ## The admin audit trail
 
@@ -67,7 +68,7 @@ client error is one `warn` line; when headers were already sent the socket is de
 gate, the uuid guard and the Conductor routes answer the same shape; new routes use it. A route whose `:id` is a uuid
 column registers `requireUuidParam('<area>.not_found')` (default 404; Conductor 400). Flags in request text are read with
 `isTruthyFlag`: `1`, `true`, `yes` (trimmed, any case) are on, everything else, arrays included, off; only a route that
-opts in (`allow_downgrade`, `confirm_archetype`) reads a bare `?flag` as on. Known deviation: see [#2841](https://github.com/byte5ai/idaria/issues/2841).
+opts in (`allow_downgrade`, `confirm_blueprint`) reads a bare `?flag` as on. Known deviation: see [#2841](https://github.com/byte5ai/idaria/issues/2841).
 Accepted: many older routes still send `{ error }`; the terminal callback relies on an undeclared Express argument; the
 global JSON parser reads up to 10 MB before any route.
 *Source: ADR 0104; ADR 0424.*
@@ -131,3 +132,40 @@ Tested by: `test/auth/setupRouteConcurrency.pg.test.ts` › ${N} parallel reques
 Tested by: `test/auth/bootstrap.test.ts` › seeds through the atomic first-admin path, once · another replica seeding first is a logged skip, not a crash
 Tested by: `test/auth/loginRoute.test.ts` › refuses with 503 auth.busy while every argon2 slot is taken
 Tested by: `test/auth/loginRateLimiterFairness.test.ts` › unknown browsers cannot hold the in-flight slot reserved for known ones
+
+## Code names
+
+<a id="aut-57"></a>**AUT-57** — The person who runs an instance is the `admin` in code. Every session route
+`/api/v1/operator/<rest>` is `/api/v1/admin/<rest>`; nothing answers under the old prefix except the path of
+[AUT-58](#aut-58). Skill promotion moved to `/api/v1/admin/skill-promotions`. A plugin gets the admin session as
+`ctx.adminSession` (refusal `admin_session.unavailable`); the kernel services are `adminJobs@1` and
+`adminDirectSend@1`; the setup audience of a plugin setting is `admin`; the stored values that say who acted are
+`admin_job`, `admin_override`, `admin_grant`, `admin_cancel` and `admin`. Core migration `0160_admin_names.sql`
+renames `operator_direct_sends` to `admin_direct_sends` with its indexes and rewrites
+`model_work_runs.context_kind`, the room-access `how`, `privacy_field_candidates.decision_basis` (each with its
+CHECK) and `agent_triggers.pause_reason`; it refuses to drop a re-created old table that holds rows. Before the
+plugins start, `rewriteAdminNamesInInstalledRegistry` moves `origin` and the key `ai_disclosure_admin_note` in
+`installed.json` ([PLG-135](plugin-platform-data.md#plg-135)). Refused by name: a set
+`OPERATOR_TOOLS_DAILY_MODEL_CALLS` stops `loadConfig` with `ADMIN_TOOLS_DAILY_MODEL_CALLS`
+(`src/retiredAdminEnv.ts`); a manifest that names `operatorJobs`, `operatorDirectSend` or the audience `operator`
+is refused as [PLG-132](plugin-platform.md#plg-132). "Operator" in other senses (query, shell, formula) and the
+customer's IT administrator in a plugin's texts are untouched. Accepted: no rollback across the migration; every
+script and idaria Admin build against the old prefix breaks.
+Tested by: `test/adminRetiredNames.test.ts` › the kernel config does not load while it is set, and loads without it · the audience value, with what to write instead · the two kernel services, in requires and optional_requires, keeping the version
+Tested by: `test/adminRegistryNamesRewrite.test.ts` › is idempotent: a second run finds nothing and does not write the file
+Tested by: `test/adminRenameMigration.pg.test.ts` › renames the send log and rewrites the stored values, and a second run changes nothing · refuses to drop a re-created old table that holds rows
+Tested by: `test/adminVocabularyGuard.test.ts` › no file outside the allow-list spells it, apart from the frozen names
+*Source: ADR 0476.*
+
+<a id="aut-58"></a>**AUT-58** — Five names of the administrator rename are frozen. (1)
+`/api/v1/operator/mcp-oauth/callback`: the redirect URI registered at third-party authorization servers; the path
+stays on the closed list of public paths, and `/api/v1/operator` stays a reserved root no plugin can claim. (2)
+The keys `operatorClearedFields` and `reason: 'operator_setting'` of the privacy evidence: the record is
+hash-chained and signed, the kernel keeps writing and reading them. (3) `SERVICE_USER_KEY = 'operator'`, the key
+of the instance's shared MCP token in `mcp_oauth_tokens` / `mcp_oauth_flows`: a per-user key is an opaque subject
+of an identity provider, so no other literal is provably free of a collision. (4) `operator_direct_sends` stays in
+`kernelSqlRelations.ts` next to the new name. (5) `/api/admin`, the bearer-token surface
+([AUT-49](auth-access.md#aut-49)), is not `/api/v1/admin`: the two differ by the version segment and by how they
+authenticate. Rows of `admin_audit` and `conductor_run_steps.actor` keep the words of their time.
+Tested by: `test/adminFrozenNames.test.ts` › is a public path under its former prefix, and the renamed prefix has no such path · no plugin can claim a public path under the root the callback lives on · the receipt lists fields an administrator cleared under its stored key · a bypass states its reason with the stored value · is the literal the token table has stored since migration 0015 · both the old and the new relation name are protected · lives under /api/admin, outside /api/v1/admin
+*Source: ADR 0476.*

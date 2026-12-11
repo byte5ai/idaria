@@ -9,7 +9,7 @@ unique across the parts. -->
 `middleware/packages/llm-adapter-*`, `middleware/packages/embedding-adapter-*`,
 `middleware/packages/harness-embeddings`, `middleware/src/platform/builtinLlmProviders.ts`,
 `…/llmProviderManifest.ts`, `…/modelCatalogSync.ts`, `…/claudeCliAdapter.ts`, `…/cliBackendDetector.ts`,
-`…/cliAuthService.ts`, `…/harness-orchestrator/src/{streaming.ts,cliSpawnGate.ts,cliChatAgent.ts,registry/modelPolicy.ts}`,
+`…/cliAuthService.ts`, `…/harness-agent-runtime/src/{streaming.ts,cliSpawnGate.ts,cliChatAgent.ts,registry/modelPolicy.ts}`,
 `middleware/src/routes/adminEmbeddingProvider.ts`, `middleware/src/routes/adminProviders.ts`
 **Decisions:** [ADR-0083](../adr/0083-neutral-llm-contract-and-wire-format-adapters.md) one neutral LLM contract,
 [ADR-0003](../adr/0003-capability-based-multi-provider-middleware.md) capability-based middleware,
@@ -47,8 +47,8 @@ the gateway undetected.
 ## Model catalog
 
 <a id="mod-3"></a>**MOD-3** — A model's key is `<provider>:<modelId>`; the adapter receives only the bare
-`modelId`. Classes `fast`, `balanced`, `frontier`; roles map to a default class (orchestrator, helper,
-codegen → frontier; classifier, verifier → fast; preview → balanced); builder slugs `opus`, `sonnet`,
+`modelId`. Classes `fast`, `balanced`, `frontier`; roles map to a default class (agent, helper,
+codegen → frontier; classifier, factCheck → fast; preview → balanced); builder slugs `opus`, `sonnet`,
 `haiku` (and `fable`) are aliases. On every registration (kernel and plugin models together): unique ids,
 globally unique aliases, no alias equal to an id, nothing starting with `class:`, exactly one `classDefault`
 per class per provider with several models; a violation throws. The registry ships empty; the app registers
@@ -96,7 +96,7 @@ start on their fallback; the first after it tries the primary; `model_not_found`
 *Source: ADR 0081.*
 
 <a id="mod-7"></a>**MOD-7** — Helpers fall back to the model the agent runs this turn on
-(`TurnContextValue.orchestratorExecution`, moved after the agent's own hop; none outside an
+(`TurnContextValue.agentRuntimeExecution`, moved after the agent's own hop; none outside an
 agent turn or when equal to the helper's own); after `model_not_found` or `auth` a helper skips
 its primary for 10 minutes; transient failures hop only the run they hit. A helper's configured model must be
 one its agent's policy allows (the primary's or explicit fallback's provider, no stronger class than the

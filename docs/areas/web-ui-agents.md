@@ -13,13 +13,13 @@ An agent's reach (systems read and write, kernel capabilities, the base-only sta
 offered as grants in the agent editor and in the first-run picker (nothing preselected; none is a valid choice).
 Stored grants of the instance default agent that have no effect are named on the agent page with a hint to move them
 to a named agent. The room-access list (`GET …/agents/:slug/room-access`) is shown on the agent's page. Per-agent
-blueprint settings (`GET|PUT …/archetype-settings`, fields from `archetype.agent_settings`) are rendered generically
+blueprint settings (`GET|PUT …/blueprint-settings`, fields from `blueprint.agent_settings`) are rendered generically
 from the declared field types (`enum`, `number_list`), without plugin-specific UI; today they are mounted in the
 moderator body only. Known deviation: see [#2921](https://github.com/byte5ai/idaria/issues/2921).
 *Source: ADR 0016; ADR 0366; ADR 0401; ADR 0389; ADR 0023.*
 
 <a id="wui-12"></a>**WUI-12** — Saves send the revision the form was read at. The identity save
-(`PUT /api/v1/operator/agents/:slug/identity`) always sends `expected_revision`; on `409 identity_revision_conflict`
+(`PUT /api/v1/admin/agents/:slug/identity`) always sends `expected_revision`; on `409 identity_revision_conflict`
 the UI shows a localized "changed elsewhere" message and keeps the edit on screen; the baseline revision moves only for
 the UI's own avatar write, when that write was the sole change since the read ([AUT-44](auth-ownership.md#aut-44)). The
 panels for model policy, context memory, fast lane, agent-to-agent, availability and auto-memory send
@@ -86,7 +86,7 @@ readable to everyone) and asks for an acknowledgement before it sends `shared: t
 ([MEM-11](memory-context.md#mem-11)). Known deviation: see [#2932](https://github.com/byte5ai/idaria/issues/2932).
 *Source: ADR 0092; ADR 0261; ADR 0428; ADR 0433.*
 
-<a id="wui-27"></a>**WUI-27** — The canvas reads running turns by polling `GET /api/v1/operator/turns` every few seconds,
+<a id="wui-27"></a>**WUI-27** — The canvas reads running turns by polling `GET /api/v1/admin/turns` every few seconds,
 within the kernel's 15 s linger, and draws each running turn from its input (channel, web chat, trigger, routine,
 workflow) to the agent, and from the asking turn to the asked turn, using `origin` and `asked_by_turn`. Administrators see
 and stop running agent discussions in the execution view ([CON-9](conductor.md#con-9)). Known deviation: see [#2933](https://github.com/byte5ai/idaria/issues/2933).

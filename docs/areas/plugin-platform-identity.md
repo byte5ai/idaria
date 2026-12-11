@@ -2,7 +2,7 @@
 
 <!-- Part 5 of the plugin-platform spec; see plugin-platform.md for the list of parts. -->
 
-**Code:** `…/harness-orchestrator/src/kernelTurnIdentity.ts`, `…/turnContext.ts`, `…/actingAgent.ts`,
+**Code:** `…/harness-agent-runtime/src/kernelTurnIdentity.ts`, `…/turnContext.ts`, `…/actingAgent.ts`,
 `…/kernelBuilt.ts`, `…/bootHandles.ts`, `…/unattendedWork.ts`, `middleware/src/channels/turnOriginGuard.ts`,
 `middleware/src/channels/handedTurn.ts`, `middleware/src/channels/scopedCoreApi.ts`,
 `middleware/src/platform/bootHandles.ts`, `middleware/src/platform/toolInvokeGate.ts`,
@@ -71,7 +71,7 @@ fails closed silently.
 <a id="plg-71"></a>**PLG-71** — Every writer of state a kernel decision reads is a one-time boot handle:
 the installer returns the writer once and throws on a second call, and no installer is in the package
 index (which keeps readers such as `currentConsultation`, `isConsultationRunOf`, `currentEngineTurn`,
-`currentToolCallContext`, `installedPrincipalGroups`, `getArchetype`, `cliProfileDir`). `src/index.ts`
+`currentToolCallContext`, `installedPrincipalGroups`, `getBlueprint`, `cliProfileDir`). `src/index.ts`
 takes the kernel's handles at module load through `src/platform/bootHandles.ts`, before `main()` loads
 any uploaded plugin; an earlier take fails the boot. A writer with several holders hands itself out
 through `consumerHandles`: each holder takes its named slot once when its module loads (package holders

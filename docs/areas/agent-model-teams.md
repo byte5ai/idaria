@@ -3,7 +3,7 @@
 <!-- Part 3 of the agent-model spec; see agent-model.md for the list of parts. -->
 
 **Code:** `middleware/src/agentTeams`, `middleware/src/consultation/teamConsultation.ts`,
-`middleware/src/consultation/consultationBroker.ts`, `middleware/src/routes/operatorAgentTeams.ts`,
+`middleware/src/consultation/consultationBroker.ts`, `middleware/src/routes/adminAgentTeams.ts`,
 `middleware/src/agents/broadReachGate.ts`, `middleware/test/agentTeams.test.ts`
 **Decisions:** [ADR-0384](../adr/0384-an-agent-may-lead-a-team-of-agents.md) an agent may lead a team
 of agents, [ADR-0018](../adr/0018-consultation-instead-of-delegation.md) consultation instead of
@@ -40,19 +40,19 @@ store; the bootstrap hands the broker two questions ("does A lead B?", "which le
 exist?"), and the broker is the one run-time reader. Extending the list changes ADR 0384.
 *Source: ADR 0384 item 4; ADR 0387; ADR 0385; ADR 0386; ADR 0389.*
 
-<a id="agt-83"></a>**AGT-83** — `PUT /api/v1/operator/agents/:slug/team/members/:member` adds a member,
+<a id="agt-83"></a>**AGT-83** — `PUT /api/v1/admin/agents/:slug/team/members/:member` adds a member,
 `DELETE` on the path removes it. Adding an existing member changes nothing, moves no revision and is
 not audited. `team` is a config resource of the lead: a stale `expected_revision` is `409
 config_revision_conflict`; a refused add moves no revision; deleting a member moves the revision of
-the lead that stays. Refusals: `400 self_member`, `409 team_cycle`, `409 archetype_omits`, `409
+the lead that stays. Refusals: `400 self_member`, `409 team_cycle`, `409 blueprint_omits`, `409
 preview_draft_agent`; adding a member that has another lead is allowed and detaches nothing.
 `team` on an agent is `{ lead, leads, members }` (`leads` oldest edge first, `lead` the first);
 `GET …/agents/:slug/team` lists `leads` with status and availability; `GET
-/api/v1/operator/agent-teams` lists the pairs. Each change is audited `agent.team_change` on both
+/api/v1/admin/agent-teams` lists the pairs. Each change is audited `agent.team_change` on both
 agents. Adding a member and the team GET answer `consultation: { ready, by, reason,
 lead_may_consult, member_consultable, granted }` by the broker's rule: `by: 'team'` when the
 assignment suffices; otherwise `reason` ∈ `lead_is_default_agent`, `lead_not_active`,
-`member_not_active`, `archetype`; only for the default agent as lead do a grant and both switches
+`member_not_active`, `blueprint`; only for the default agent as lead do a grant and both switches
 make it ready (`by: 'grant'`). It cannot know the turn's person or room.
 *Source: ADR 0384 items 2c, 5.*
 

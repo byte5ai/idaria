@@ -91,7 +91,7 @@ own.
 is bundled-only (`BUNDLED_ONLY_SERVICE_NAMES`): only a module the image ships may resolve, replace or
 publish it, whatever a manifest declares, also while the name is free; `get`, `getOptional` and
 `replace` answer as undeclared (`ServiceNotDeclaredError`) and `provide` refuses. The set holds
-`nativeToolRegistry`, `orchestratorRegistry`, `consultation`, `discretion`, `configStore`,
+`nativeToolRegistry`, `agentRuntimeRegistry`, `consultation`, `discretion`, `configStore`,
 `agentIdentityStore`, `agentTeamsIdentityStore`, `agentTeamsInstallStore`, `teamsDelegatedTokenStore`,
 `teamsDelegatedSignInService`, `teamsProvisioningJobRunner`, `teamsProvisioningEventStore`,
 `teamsAppPackageAssetLoader`, `installedPluginConfigReader`, `audienceGrants`, `attachmentBindings`,
@@ -163,7 +163,7 @@ lease guards honest code only.
 
 <a id="plg-64"></a>**PLG-64** — `turnContext@1` (`TurnContextService`, plugin-api 1.128.0, declared under
 `optional_requires`) has `turnId()`, `isUnattended()` and `toolCall(): { agentSlug, channelType?,
-conversationId?, callerPrincipalId? }`; no member selects a turn, opens or changes a scope, or writes.
+chatId?, callerPrincipalId? }`; no member selects a turn, opens or changes a scope, or writes.
 `turnId()` and `toolCall()` answer for the agent turn the calling code runs in, from the kernel's record,
 while it is open, and `undefined` outside every agent turn, after it ended (also for work started in
 it), on a plugin's own account, where kernel code acts for another agent, for an acting agent without a

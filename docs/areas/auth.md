@@ -5,7 +5,7 @@ auth-api.md, auth-gates.md, auth-ownership.md, auth-access.md. "Tested by:" list
 several tests of one file separated by " · "); "none" is the backlog of #2768. -->
 
 **Code:** `middleware/src/auth`, `middleware/packages/harness-api-key-auth`, `middleware/src/routes/auth*.ts`,
-`…/harness-channel-sdk/src/securityPosture.ts`, `…/harness-orchestrator/src/securityScreener.ts`, the two `ssrfGuard.ts`
+`…/harness-channel-sdk/src/securityPosture.ts`, `…/harness-agent-runtime/src/securityScreener.ts`, the two `ssrfGuard.ts`
 **Decisions:** [ADR-0101](../adr/0101-api-keys-as-second-authentication-method.md) API keys,
 [ADR-0106](../adr/0106-operator-sessions-stateless-jwt-with-server-side-revocation.md) administrator sessions,
 [ADR-0107](../adr/0107-org-security-postures-tighten-only-inbound-screening.md) org security postures,
@@ -63,7 +63,7 @@ entry with its real outcome (`ok`, `rate_limited`, `forbidden`, `invalid_request
 `delete` to `admin_audit` with the actor from the kernel's session evaluation, never the token or its hash. A
 key-authenticated route needs the narrowest entry in the static public paths and is mounted outside the session
 gate or marked self-authenticated; key administration stays behind the administrator session (401 without one,
-`503 operator_auth.unavailable` without `operatorAuth`). Key routes answer `{ error, message }` (401
+`503 admin_session.unavailable` without `adminSession`). Key routes answer `{ error, message }` (401
 `unauthorized`, 403 `forbidden`, 429 `rate_limited`, no `Retry-After`). Accepted by the maintainers: the limit
 is per process and per limiter (N replicas allow N times, a restart clears it; the chat API and the public MCP
 endpoint each keep their own limiter, so a key used on both gets a multiple of its budget); a key carries no end
@@ -93,7 +93,7 @@ Tested by: none for HS512 and issuer `idaria`, the 4 h window, the signing key, 
 
 <a id="aut-6"></a>**AUT-6** — `evaluateSessionToken` decides validity: signature, then the allow-list gate (every
 sign-in provider except `local`), then the revocation guard. `requireAuth`, `createSessionGate` (plugin
-routes), `ctx.operatorAuth`, the channel WebSocket upgrade, open-socket re-checks and `POST /renew` call it; `GET
+routes), `ctx.adminSession`, the channel WebSocket upgrade, open-socket re-checks and `POST /renew` call it; `GET
 /me` verifies the token itself and runs only the revocation check. Known deviation: see [#2837](https://github.com/byte5ai/idaria/issues/2837).
 Revocation is a per-user version: `users.session_version`, minted as `sv` with `uid` and `sid`; a session stands
 only while the row exists, is `active`, is the same row and has that version; no cache. Sign-out, an admin
@@ -190,18 +190,18 @@ Tested by: `test/ssrfGuard.test.ts` › accepts a public https URL · refuses no
 Tested by: `test/mcpSourceClient.test.ts` › refuses internal/link-local catalog remotes · resolve refuses a marketplace endpoint on a literal internal host · smithery: refuses a detail endpoint on an internal host
 Tested by: none for "the guarded fetch is the default of the MCP OAuth and discovery clients"
 
-<a id="aut-11"></a>**AUT-11** — Administrator-configured targets: only the metadata pivot is refused. An MCP registry URL
+<a id="aut-11"></a>**AUT-11** — Administrator-configured targets: only the metadata pivot is refused. An MCP source URL
 and a manual `http`/`sse` MCP endpoint are refused for `169.254.0.0/16`, `fe80::/10`, `fd00:ec2::254`,
 `fd20:ce::254`, `169.254.x` embedded in IPv6 forms and the metadata hostnames `metadata.google.internal`,
 `metadata.goog` and `metadata`, on the literal host and on every address it resolves to; private ranges, Compose
 names and loopback stay allowed; a DNS failure is no refusal. The rule is checked on save (`400 … code: blocked_host`) and on
 every connect; a pooled connection is reused without a new check. Brokered credentials go only to the declared host,
-and redirects are never followed. Accepted: the administrator rule has a rebinding gap (the MCP transports and registry
+and redirects are never followed. Accepted: the administrator rule has a rebinding gap (the MCP transports and source
 fetch resolve again); it is a control only with `MCP_STDIO_ENABLED=false`; two `ssrfGuard.ts` modules carry
 separate range predicates.
 *Source: ADR 0108; ADR 0102; ADR 0139.*
 Tested by: `test/mcpOutboundHostGuard.test.ts` › refuses a metadata URL as blocked_host · allows private/loopback URLs · refuses a hostname that resolves to a link-local address · refuses a hostname that resolves to an IPv4-mapped link-local address · decodes the IPv4 inside every IPv6 embedding · still allows private and loopback IPv6 · refuses an http endpoint at 169.254.169.254 before any network attempt · refuses an sse endpoint whose host resolves to link-local · records the refusal as a failure and keeps sweeping the other servers
-Tested by: `test/mcpServerEndpointGuardRoute.test.ts` › POST /mcp-registries keeps accepting a private/intranet registry · POST /mcp-servers keeps accepting a private endpoint · POST /mcp-registries refuses a metadata URL with 400 blocked_host and stores nothing · POST /mcp-servers refuses an http endpoint at 169.254.169.254 and stores nothing · POST /mcp-servers refuses an sse endpoint at an IPv6 link-local literal
+Tested by: `test/mcpServerEndpointGuardRoute.test.ts` › POST /mcp-sources keeps accepting a private/intranet source · POST /mcp-servers keeps accepting a private endpoint · POST /mcp-sources refuses a metadata URL with 400 blocked_host and stores nothing · POST /mcp-servers refuses an http endpoint at 169.254.169.254 and stores nothing · POST /mcp-servers refuses an sse endpoint at an IPv6 link-local literal
 Tested by: `test/credentialBroker.test.ts` › denies (SSRF prevention): the request names a host DIFFERENT from the credential's declared host
 Tested by: `test/credentialBrokerEgress.test.ts` › does not follow a 302 to another host, and scrubs the Location
 Tested by: none for "a pooled connection is reused without a new check"

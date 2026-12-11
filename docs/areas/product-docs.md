@@ -12,7 +12,8 @@ industry English and one word per thing,
 [ADR-0465](../adr/0465-system-function-replaces-system-module-as-the-product-term.md) system function,
 [ADR-0455](../adr/0455-konsultation-is-agent-to-agent-rueckfrage-is-agent-to-person.md) Konsultation and
 Rückfrage, [ADR-0456](../adr/0456-moderator-replaces-facilitator-in-product-texts.md) moderator and
-moderation, [ADR-0457](../adr/0457-blueprint-replaces-archetype-as-the-product-term.md) blueprint
+moderation, [ADR-0457](../adr/0457-blueprint-replaces-archetype-as-the-product-term.md) blueprint,
+[ADR-0466](../adr/0466-an-agents-fixed-form-is-its-blueprint-in-code-schema-and-manifest.md) blueprint in code, [ADR-0467](../adr/0467-the-code-says-moderator-and-moderation.md) moderator and moderation in code, [ADR-0468](../adr/0468-the-privacy-shield-has-one-name-in-code-and-its-plugin-a-new-id.md) Privacy Shield names in code, [ADR-0469](../adr/0469-the-check-of-an-answer-is-the-fact-check-in-code-and-its-plugin-a-new-id.md) fact check in code, [ADR-0470](../adr/0470-an-agents-account-on-a-channel-is-its-bot-in-code.md) bot in code, [ADR-0471](../adr/0471-an-agents-question-to-a-person-is-a-clarifying-question-in-code.md) clarifying question in code, [ADR-0472](../adr/0472-how-an-mcp-server-is-signed-in-to-is-its-sign-in-mode.md) sign-in mode in code, [ADR-0473](../adr/0473-an-administrators-yes-to-a-risk-is-an-acknowledgement-in-code.md) acknowledgement in code, [ADR-0474](../adr/0474-what-the-store-is-fed-from-is-a-source-in-code.md) plugin source and MCP source in code, [ADR-0475](../adr/0475-the-fast-lane-is-spelled-fast-lane-in-code-its-plugin-keeps-its-id.md) fast lane in code, [ADR-0476](../adr/0476-the-person-who-runs-an-instance-is-the-admin-in-code.md) admin in code, [ADR-0477](../adr/0477-where-people-and-agents-talk-is-a-chat-in-code-and-schema.md) chat in code, [ADR-0478](../adr/0478-the-code-that-runs-an-agents-turns-is-the-agent-runtime.md) agent runtime in code
 
 ## Licence
 
@@ -174,10 +175,9 @@ word it has.
 `byte5ai/idaria-admin`, with a pin bump here), then the code, one pull request per term, with an ADR
 where a contract is touched (plugin-api, channel-sdk, manifest kinds, HTTP fields, migrations). The
 glossary's column "Code name today" marks a code name that has not followed: `changes` (decided; none
-today: `system-function`, `working_mode`, `personality`, `helper` and `group` are in the code,
-[DOC-30](#doc-30)), `open` (not decided; among them `operator`,
-`conversation`, `orchestrator`, `channel identity`, `registry` / `hub`, `privacy-guard`, `verifier`,
-`ack` / `receipt` and the folder `middleware/`), or no mark (the code name stays). Until a code name has
+today: the names of [DOC-30](#doc-30) and [DOC-31](#doc-31) are in the code), `open` (not decided: `receipt`
+for the privacy evidence, `evidence` for the excerpt a fact check checks against, the folder `middleware/` and
+the Builder's UI key `blueprint`), or no mark (the code name stays). Until a code name has
 changed, new code uses the code name that exists, and prose (comments, docs, UI texts, manifest labels)
 uses the product word. In a spec or ADR a retired word therefore appears only as a code name, in
 backticks.
@@ -194,24 +194,24 @@ them [PLG-11](plugin-platform.md#plg-11) and [PLG-55](plugin-platform-tools.md#p
 <a id="doc-27"></a>**DOC-27** — "Konsultation" / "consultation" is one agent asking another agent;
 "Rückfrage" / "clarifying question" is an agent asking the person. A text written between 2026-11-19 and
 2026-12-11 that says "Rückfrage" for a consultation is read with its date. "Delegation" is not used: the
-MCP setting is "Anmeldung als Nutzer" / "sign-in as the user". The code name `consultation` stays; `ask`
-(→ `clarifying_question`?) and `delegation` (→ `sign_in_as_user`?) are open.
-*Source: ADR 0455.*
+MCP setting is "Anmeldung als Nutzer" / "sign-in as the user". The code name `consultation` stays; the code says
+`clarifyingQuestion` ([TRN-42](turn-pipeline-loop.md#trn-42)) and `signInMode` ([MCP-48](mcp-oauth.md#mcp-48)).
+*Source: ADR 0455; ADR 0471; ADR 0472.*
 
 <a id="doc-28"></a>**DOC-28** — Product texts say "moderator" and "moderation", and "session" / "Sitzung"
-only for a part of a moderation. The code names stay and are open: the blueprint id `facilitator` (stored
-in `agents.archetype`, declared in a manifest), the package and repository `idaria-agent-facilitator`,
-`facilitatorContract.ts`, error codes such as `facilitator_contract_violation`, tables and events. The
+only for a part of a moderation. The code follows ([FAC-28](facilitators.md#fac-28)): the blueprint id is
+`moderator`. The plugin id `@idaria/agent-facilitator`, its repository `idaria-agent-facilitator` and its
+schema keep their names. The
 spec directory `specs/2043-native-facilitators/` keeps its name. The acceptance matrix and the user texts
 of `idaria-agent-facilitator` follow in that repository; the criteria numbers 1 to 64 do not change.
-*Source: ADR 0456.*
+*Source: ADR 0456; ADR 0467.*
 
 <a id="doc-29"></a>**DOC-29** — Product texts say "blueprint" and "blueprint plugin"; "agent type" stays
-retired. The code names stay and are open: the manifest kind `archetype`, the column `agents.archetype`,
-`archetype.agent_settings`, `AgentProfile.archetypeSettings` and the archetype registry. The Agent
+retired. The code follows ([AGT-155](agent-model-workforce.md#agt-155)): manifest kind and block `blueprint`,
+`agents.blueprint`, `blueprint.agent_settings`, `AgentProfile.blueprintSettings`. The Agent
 Builder's "Bauplan" (UI key `blueprint`) is the growing description of the agent being built, not a
-blueprint; the key needs another name if the code follows the word.
-*Source: ADR 0457.*
+blueprint; the two now share a word in code, and the key's name is open.
+*Source: ADR 0457; ADR 0466.*
 
 <a id="doc-30"></a>**DOC-30** — Five code names followed the glossary as a hard cut, each with its own
 decision: `system-function` (ADR 0459), `working_mode` (ADR 0460), `personality` (ADR 0461), `helper`
@@ -260,3 +260,30 @@ division of labour: a spec says what a feature must satisfy, an ADR records one 
 incidents, `docs/security-architecture.md` security. A change without its documentation update is not finished. How
 specs, worktrees and pull requests are worked is [CIP-7](ci-process.md#cip-7).
 *Source: ADR 0157; ADR 0451.*
+
+<a id="doc-31"></a>**DOC-31** — Thirteen more code names followed the glossary on 2026-12-11 as a hard cut, each
+with its own decision and its rule: blueprint (ADR 0466, [AGT-155](agent-model-workforce.md#agt-155)), moderator
+(ADR 0467, [FAC-28](facilitators.md#fac-28)), Privacy Shield (ADR 0468, [PRV-37](privacy-shield.md#prv-37)), fact
+check (ADR 0469, [TRN-41](turn-pipeline.md#trn-41)), bot (ADR 0470, [CHN-27](channels.md#chn-27)), clarifying
+question (ADR 0471, [TRN-42](turn-pipeline-loop.md#trn-42)), sign-in mode (ADR 0472,
+[MCP-48](mcp-oauth.md#mcp-48)), acknowledgement (ADR 0473, [MCP-49](mcp-servers.md#mcp-49)), plugin source and MCP
+source (ADR 0474, [PLG-136](plugin-platform-data.md#plg-136), [MCP-50](mcp-catalog.md#mcp-50)), fast lane (ADR
+0475, [TRN-43](turn-pipeline.md#trn-43)), admin (ADR 0476, [AUT-57](auth-api.md#aut-57)), chat (ADR 0477,
+[CHN-28](channels-turns.md#chn-28)), agent runtime (ADR 0478, [TRN-44](turn-pipeline-loop.md#trn-44)). What
+[DOC-30](#doc-30) says holds for each: no alias, no dual read, an old name a third party can still send is refused
+by name, stored data is migrated, history is not rewritten (audit rows, signed and hash-chained records, applied
+migration files, changelogs, released upgrade notes, `specs/`, the file names and bodies of earlier ADRs). A name
+that stays is frozen: listed in the term's ADR with its reason and pinned by a test, so it cannot be renamed by
+accident nor used as cover for an old word. No rollback crosses these migrations: an image rollback needs the
+database backup and the snapshot of the data volume taken before the update (accepted by the owner). One guard
+test per term fails when an old spelling returns in `middleware/src`, `middleware/packages` or `middleware/test`
+outside an allow-list that states each reason: `blueprintVocabularyGuard.test.ts`,
+`moderatorVocabularyGuard.test.ts`, `privacyShieldVocabularyGuard.test.ts`, `factCheckVocabularyGuard.test.ts`,
+`botVocabularyGuard.test.ts`, `clarifyingQuestionVocabularyGuard.test.ts`, `signInModeVocabularyGuard.test.ts`,
+`acknowledgementVocabularyGuard.test.ts`, `pluginSourceVocabularyGuard.test.ts`, `fastLaneVocabularyGuard.test.ts`,
+`adminVocabularyGuard.test.ts`, `chatVocabularyGuard.test.ts`, `agentRuntimeVocabularyGuard.test.ts`. They do not
+scan `docs/`. Refusal messages for the former blueprint and moderator names cite ADR 0457 and ADR 0456, the
+decisions on the words. Still open: `receipt` (the privacy evidence), `evidence` (the excerpt of a fact check) and
+the folder `middleware/`. idaria Admin and every plugin repository switch in the same release
+(`docs/upgrading.md`).
+*Source: ADR 0466; ADR 0467; ADR 0468; ADR 0469; ADR 0470; ADR 0471; ADR 0472; ADR 0473; ADR 0474; ADR 0475; ADR 0476; ADR 0477; ADR 0478.*

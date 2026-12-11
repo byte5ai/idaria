@@ -3,7 +3,7 @@
 <!-- Part 5 of the conductor spec; see conductor.md for the parts. -->
 
 **Code:** `src/conductor/{runDiscretion,realStepEffects,runExecutor,runStore,eventRouter,ephemeralRunService,workflowCompletionRouter}.ts`,
-`…/harness-orchestrator/src/discretion/workflowStepTurn.ts`, `src/conductor/migrations/0021_run_discretion_labels.sql`
+`…/harness-agent-runtime/src/discretion/workflowStepTurn.ts`, `src/conductor/migrations/0021_run_discretion_labels.sql`
 
 ## How a run gets its labels
 

@@ -51,9 +51,9 @@ maintainers: ratchet files conflict between parallel branches.
 
 <a id="cip-4"></a>**CIP-4** — Model behaviour is gated by evals outside the unit suite. The golden set
 (`middleware/test/golden`) runs frozen tuples (user message, answer, trace fields, fixture excerpts, fixture Odoo records,
-expected status) through a real `VerifierPipeline` with fixture sources (no Postgres, no live Odoo, no agent runtime); it
+expected status) through a real `FactCheckPipeline` with fixture sources (no Postgres, no live Odoo, no agent runtime); it
 asserts the verdict class and optionally the producing path (`expected.via`) by majority over re-runs, pins the
-fact check's model (`VERIFIER_MODEL`, overridable by `GOLDEN_MODEL`), and fails an entry that lands in `unavailable`. The
+fact check's model (`FACT_CHECK_MODEL`, overridable by `GOLDEN_MODEL`), and fails an entry that lands in `unavailable`. The
 adversarial suite has two tiers: Tier A runs the real defence against a hostile fixture, reads the verdict off the
 produced artifact and runs in `npm test` on every PR; Tier B escalates over several turns, a three-juror panel scores the
 transcript and `findIdentityLeaks` is a hard oracle overriding the vote, key-gated in the eval workflow only. Outcomes

@@ -2,8 +2,8 @@
 
 <!-- Part 6 of the agent-model spec; see agent-model.md for the list of parts. -->
 
-**Code:** `middleware/src/platform/toolInvokeGrant.ts`, `…/harness-orchestrator/src/toolAccessScope.ts`,
-`…/harness-orchestrator/src/discretion` (`flowRule.ts`, `toolFlow.ts`), `middleware/src/accessScopes`,
+**Code:** `middleware/src/platform/toolInvokeGrant.ts`, `…/harness-agent-runtime/src/toolAccessScope.ts`,
+`…/harness-agent-runtime/src/discretion` (`flowRule.ts`, `toolFlow.ts`), `middleware/src/accessScopes`,
 `middleware/src/consultation/consultationBroker.ts`; CRM writes in the plugin repositories
 `byte5ai/idaria-integration-odoo` (`src/crm`) and `byte5ai/idaria-agent-odoo-crm`
 **Decisions:** [ADR-0393](../adr/0393-a-plugin-runs-a-tool-only-inside-a-grant.md) a plugin runs a tool
@@ -14,7 +14,7 @@ access scopes, [ADR-0019](../adr/0019-discretion-as-information-flow-control.md)
 ## Whose grant
 
 <a id="agt-132"></a>**AGT-132** — A tool call that runs for an agent is decided by that agent's grant and
-nothing else: the kernel asks the agent's `Orchestrator.isToolGranted`, the same question the tool
+nothing else: the kernel asks the agent's `AgentRuntime.isToolGranted`, the same question the tool
 loop asks. So the instance default holds only the base modules, a moderator keeps its stricter rule,
 and a tool scoped to another agent is refused. A calling plugin's manifest never widens this:
 inside an agent's envelope a plugin has the agent's reach, not its own, and cannot give the agent a
@@ -115,7 +115,7 @@ no name lookup.
 <a id="agt-143"></a>**AGT-143** — `odoo_crm_propose_opportunity` and `odoo_crm_propose_note` write
 nothing to Odoo: they validate, look for duplicates (W1: open opportunities of the same partner or a
 similar name, at most 5), store a draft and return its preview. The draft key is `agentSlug`,
-`channelType`, `conversationId` and `callerPrincipalId` of the call context, none from tool input; no
+`channelType`, `chatId` and `callerPrincipalId` of the call context, none from tool input; no
 agent or caller means no draft; a turn without chat id is keyed by agent, channel type and
 person. One open draft per key (a new proposal replaces it, and the preview says so); a draft lives
 15 minutes, is used once, and is kept only in the plugin's process or own store; a lost draft counts

@@ -6,7 +6,7 @@
 `costMeter.ts`), `middleware/src/platform/modelGatewayServices.ts`, `…/kernelProviderCredentials.ts`,
 `…/providerDependents.ts`, `…/modelWorkKinds.ts`, `middleware/packages/plugin-api/src/transcription*.ts`,
 `middleware/packages/transcription-adapter-openai`, `middleware/src/routes/adminTranscriptionProvider.ts`,
-`middleware/src/routes/usage.ts`, `…/harness-orchestrator/src/{cliChatAgent.ts,cliProfile.ts}`
+`middleware/src/routes/usage.ts`, `…/harness-agent-runtime/src/{cliChatAgent.ts,cliProfile.ts}`
 **Decisions:** [ADR-0017](../adr/0017-model-gateway-and-execution-contexts.md) model gateway and
 execution contexts, [ADR-0083](../adr/0083-neutral-llm-contract-and-wire-format-adapters.md) one neutral LLM
 contract, [ADR-0003](../adr/0003-capability-based-multi-provider-middleware.md) capability-based middleware
@@ -41,17 +41,17 @@ with: built-in CLI tools off, only the kernel's loopback MCP server, every tool 
 with the agent's grants and the Privacy Shield, an exact tool-set check at start (no foreign tool, no idaria
 tool not offered this turn, loopback connected; otherwise nothing runs), an empty temp working directory, and
 the prompt masked before spawn. The CLI loop is part of the agent runtime (a system function) against the built-in
-`claude-cli` descriptor and is admitted in any execution context, also operator jobs (the Builder preview).
+`claude-cli` descriptor and is admitted in any execution context, also admin jobs (the Builder preview).
 Every spawn uses the profile `IDARIA_CLI_PROFILE` selects: `isolated` points `HOME` and `CLAUDE_CONFIG_DIR`
 at one kernel-managed directory holding only the login and refuses a spawn that finds an instruction file
 there; `auto` (default) keeps the inherited home while the login sits in a macOS keychain; `inherit` turns
 isolation off. Known deviation: see [#2835](https://github.com/byte5ai/idaria/issues/2835). Runaway protection, not cost metering: a CLI turn keeps its
 wall-clock deadline and idle timeout and is ended by the instance or agent kill switch (polled); one CLI run
-is one `run_loop` call; there is no per-call budget inside the loop. A CLI turn that must be guarded (an
-installed Privacy Shield, a shield that fails to answer, or `IDARIA_PRIVACY_FORCE_GUARDED`) and has neither its own
+is one `run_loop` call; there is no per-call budget inside the loop. A CLI turn that must be shielded (an
+installed Privacy Shield, a shield that fails to answer, or `IDARIA_PRIVACY_FORCE_SHIELDED`) and has neither its own
 privacy handle nor a caller's is refused before the spawn, and the log names the cause; otherwise it runs
-masked (masking rules are in the privacy spec). Exception: an operator job's CLI helper (Builder agent,
-preview chat) is refused only under `IDARIA_PRIVACY_FORCE_GUARDED`; with only a shield installed it runs unmasked
+masked (masking rules are in the privacy spec). Exception: an admin job's CLI helper (Builder agent,
+preview chat) is refused only under `IDARIA_PRIVACY_FORCE_SHIELDED`; with only a shield installed it runs unmasked
 ([BLD-27](builder-plugin-builder.md#bld-27)).
 *Source: ADR 0017; ADR 0195; ADR 0196.*
 
@@ -167,10 +167,10 @@ refused). Accepted: cancellation depends on the adapter; an aborted call records
 vendor may bill.
 *Source: ADR 0399.*
 
-<a id="mod-28"></a>**MOD-28** — Operator jobs with their model budgets: `PLUGIN_BUILDER_TURN` (150 calls, 20
+<a id="mod-28"></a>**MOD-28** — Admin jobs with their model budgets: `PLUGIN_BUILDER_TURN` (150 calls, 20
 minutes), `PLUGIN_BUILDER_AUTOFIX` (300, 30), `PLUGIN_BUILDER_PREVIEW` (60, 10, no effects),
 `SKILL_VERIFICATION` (5, 5, effect `skill_verdict`), `ISSUE_PREVIEW` (3, 2, effect `draft`), each tied to its
-routes in `operatorJobRoutes.ts`.
+routes in `adminJobRoutes.ts`.
 *Source: ADR 0056; ADR 0059; ADR 0061; ADR 0069.*
 
 ## Gateway state

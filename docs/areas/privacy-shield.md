@@ -2,10 +2,11 @@
 
 <!-- Part 2 of the privacy spec; see privacy.md for the parts and the "Tested by" form. -->
 
-**Code:** `…/harness-plugin-privacy-guard/src/{service,promptMask,promptSurrogates,storedTextScope,c1Detector}.ts`,
-`…/harness-plugin-privacy-guard/src/v4/`, `…/harness-orchestrator/src/{privacyInternPolicy,v4RenderSideChannel,promptSurrogateToolInput}.ts`,
+**Code:** `…/harness-plugin-privacy-shield/src/{service,promptMask,promptSurrogates,storedTextScope,c1Detector}.ts`,
+`…/harness-plugin-privacy-shield/src/v4/`, `…/harness-agent-runtime/src/{privacyInternPolicy,v4RenderSideChannel,promptSurrogateToolInput}.ts`,
 `middleware/src/platform/pluginLlmPrivacy.ts`, `middleware/sidecars/pii-detector/`
-**Decisions:** [ADR-0094](../adr/0094-privacy-shield-data-plane-boundary.md) the Privacy Shield
+**Decisions:** [ADR-0094](../adr/0094-privacy-shield-data-plane-boundary.md) the Privacy Shield,
+[ADR-0468](../adr/0468-the-privacy-shield-has-one-name-in-code-and-its-plugin-a-new-id.md) Privacy Shield names in code
 
 ## The data-plane boundary
 
@@ -65,7 +66,7 @@ substitution, is `blocked`: the turn ends with a privacy notice (`PromptMaskBloc
 model call. The user-message mask runs before the `onBeforeTurn` hooks; a later block does not claim the message stayed
 unsent. Spans are booked by type and detector only (`maskedPromptSpans`, `maskedContextSpans`). Shield-minted shapes
 (pool addresses at `example.net`, `PLATZHALTER-(CUSTOM|NAME|IDNUM)-<n>`) are not masked again; surrogates are unique
-case-insensitively. A plugin's `ctx.llm` request inside a guarded turn is masked (turn values always, detectors only with
+case-insensitively. A plugin's `ctx.llm` request inside a shielded turn is masked (turn values always, detectors only with
 `mask_user_prompt`; `blocked` fails it) and its answer restored. Accepted: by default typed text reaches the model as
 typed; names need the detector, whose outage narrows masking silently; restore is best-effort (an unmappable rewrite
 gets `PSEUDONYM_UNRESOLVED_NOTICE`); a value a tool echoes in another form than given is not masked again (case and
@@ -87,7 +88,7 @@ Tested by: `test/privacyMaskingEdges.test.ts` › still blocks a real value that
 Tested by: `test/agentRuntime/promptMaskBlockedBeforeHooks.test.ts` › runTurn: no onBeforeTurn, no model request, the refusal is delivered · chatStream: no onBeforeTurn, no model request, the refusal is delivered · a mask that blocks after the hook fired does not claim the message stayed unsent
 Tested by: `test/privacyReceiptTruthfulness.test.ts` › books a recalled / replayed answer as context with mask_user_prompt off · a replayed user message (origin context) books as context
 Tested by: `test/agentRuntime/promptMaskRewrittenSurrogate.test.ts` › an upper-cased stand-in comes back as the real address in upper case · a name read out of the stand-in that restore cannot map gets the notice
-Tested by: `test/pluginLlmPrivacy.test.ts` › guarded turn: system and messages are masked, answer and tool inputs restored · prompt masking off: turn values are still re-masked · blocked mask fails the call closed · no privacy handle: request and answer pass byte-identical
+Tested by: `test/pluginLlmPrivacy.test.ts` › shielded turn: system and messages are masked, answer and tool inputs restored · prompt masking off: turn values are still re-masked · blocked mask fails the call closed · no privacy handle: request and answer pass byte-identical
 Tested by: none for the `storedTextMask` log line
 
 ## The name detector
@@ -116,3 +117,29 @@ Tested by: `middleware/sidecars/pii-detector/test_server.py` › SelfTestTests.t
 Tested by: `test/privacyPromptMask.test.ts` › degrades to C0 (audited, masked) when the C1 detector throws · ${locale}: C0 flags zero PII-free negatives
 Tested by: `test/runtimePrivacyPostureRoute.test.ts` › reports the name detector state of the running shield · reports no name detector while the shield is off
 Tested by: none for the pinned offline model, the closed overlay ports and the locale gate
+
+## Code names
+
+<a id="prv-37"></a>**PRV-37** — The Privacy Shield has one name in code: package
+`middleware/packages/harness-plugin-privacy-shield`, plugin id `@idaria/plugin-privacy-shield`,
+`PrivacyShieldService`, codes `install.privacy_shield_required`, `privacy_shield_not_installed` and
+`builder.privacy_shield_required`. The default of `_privacy_mode` is `shielded`, the clamp is
+`IDARIA_PRIVACY_FORCE_SHIELDED` (posture field `force_shielded`); bypass and clamp keep their meaning
+([PRV-3](privacy.md#prv-3), [PRV-4](privacy.md#prv-4)). The former id and the former mode value are never read.
+Stored state follows the id: before the installed registry loads, `migrateSafetyPluginFiles`
+(`src/plugins/safetyPluginRename.ts`) moves the entry in `installed.json`, the built-in opt-out mark and the vault
+scope to the new id and rewrites every stored `_privacy_mode` ([PLG-135](plugin-platform-data.md#plg-135)); core
+migration `0157_privacy_shield_fact_check.sql` moves the id in every core table that holds one and the mode value in
+`agent_plugins.config`. An unreadable `installed.json` stops the boot instead of starting with fresh installs.
+Refused by name: a set `IDARIA_PRIVACY_FORCE_GUARDED` stops `loadConfig` with the new variable's name
+(`src/retiredSafetyEnv.ts`); a write of the mode `guarded` is refused with the value to send. Not rewritten:
+`turn_receipts` (hash-chained and signed), `admin_audit`, `discretion_flow_audit`, signed profile snapshots. Guards
+that are not the shield keep their names (identity guard, quality guard, loop guard, outbound host guard). Accepted:
+no rollback (an older kernel finds neither binding nor grant under the former id); a snapshot or exported bundle
+that lists the former id installs nothing for that entry; plugin scratch directories keyed by the former id are not
+moved.
+Tested by: `test/safetyPluginRename.test.ts` › the shield keeps its deny-list, cleared fields and mask switch under the new id · a stored privacy mode keeps its meaning for every plugin · the vault scopes follow the ids, values intact, other scopes untouched · a second boot changes nothing · an unreadable registry stops the boot instead of starting with fresh installs
+Tested by: `test/retiredSafetyNames.test.ts` › the kernel config does not load while one is set, and loads with the new names · is no mode any more, and a write of it is refused with the value to send
+Tested by: `test/shieldFactCheckRenameMigration.pg.test.ts` › the agent keeps both bindings under the new ids, with the shield settings untouched · the stored default privacy mode is renamed, the other modes are not touched · no core table holds a former id in an id column
+Tested by: `test/privacyShieldVocabularyGuard.test.ts` › no file outside the allow-list spells a former word
+*Source: ADR 0468.*

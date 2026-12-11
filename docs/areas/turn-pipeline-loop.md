@@ -2,16 +2,17 @@
 
 <!-- Part 2 of the turn-pipeline spec; see turn-pipeline.md for the list of parts. -->
 
-**Code:** `…/harness-orchestrator/src` (`toolReplayLedger.ts`, `requestTurnRecord.ts`, `turnHooks.ts`,
+**Code:** `…/harness-agent-runtime/src` (`toolReplayLedger.ts`, `requestTurnRecord.ts`, `turnHooks.ts`,
 `toolOrdering.ts`, `loopGuard.ts`, `steeringBus.ts`, `tasks/`, `answerLanguage.ts`, `fastLaneHandoff.ts`),
 `middleware/packages/harness-plugin-plan-runner`, `middleware/src/tasks/durableTaskStore.ts`
 **Decisions:** [ADR-0070](../adr/0070-answer-verifier-evidence-bound-verdicts-and-enforce-delivery-gate.md)
-the fact check, [ADR-0072](../adr/0072-chat-stream-events-done-is-authoritative.md) chat stream events
+the fact check, [ADR-0072](../adr/0072-chat-stream-events-done-is-authoritative.md) chat stream events,
+[ADR-0471](../adr/0471-an-agents-question-to-a-person-is-a-clarifying-question-in-code.md) clarifying question in code, [ADR-0478](../adr/0478-the-code-that-runs-an-agents-turns-is-the-agent-runtime.md) agent runtime in code
 
 ## Each tool call once per request
 
 <a id="trn-12"></a>**TRN-12** — A tool replay ledger is created per user request and carried on
-`turnContext.toolReplayLedger` to every seam that runs a handler (`Orchestrator.dispatchToolDeadlined`,
+`turnContext.toolReplayLedger` to every seam that runs a handler (`AgentRuntime.dispatchToolDeadlined`,
 `LocalHelper.dispatch`, `ToolDispatchService.invoke`); the first run records each outcome under (seam,
 tool name, stable-JSON input fingerprint), matched exactly. After `beginReentry` a recorded call returns its
 recorded outcome, a recorded exception included, without running the handler. A miss on re-entry runs only
@@ -38,7 +39,7 @@ domain and helper tool counts as a write on a re-entry miss; the first run's eff
 ## Plans
 
 <a id="trn-14"></a>**TRN-14** — Turn hooks (`onBeforeTurn`, `onAfterToolCall`, `onAfterTurn`,
-`onVerifierBlocked`) observe and never gate: a thrown hook is swallowed and logged, and the agent runtime
+`onFactCheckBlocked`) observe and never gate: a thrown hook is swallowed and logged, and the agent runtime
 defends with its own try/catch; a hook may return a `TurnAnnotation { channel, payload }` forwarded opaquely
 on the stream. Canvas turns do not fire `onBeforeTurn`. A cheap classifier decides per turn whether a plan
 is warranted and errs to no plan on failure (the fast lane's gate may supply the verdict); a matching learned
@@ -149,7 +150,7 @@ text stays in the administrator locale. Accepted: a prompt rule can slip, with n
 <a id="trn-23"></a>**TRN-23** — `ChatTurnInput.fastLaneCall { tool, input, output, reason, rows?, truncated?
 }` is set only by the trusted fast-lane wrapper (output shortened to 12,000 characters or replaced by an
 omission marker), never from channel input; no raw output goes into a system hint. The service's
-`ChatTriageOutcome.executed` carries the call for the post-fetch misses. `Orchestrator.fastLaneToolRound`
+`ChatTriageOutcome.executed` carries the call for the post-fetch misses. `AgentRuntime.fastLaneToolRound`
 runs in buffered and streaming turns after the user message and before the first model call: the input is
 masked leaf by leaf through the turn's prompt map, the output goes through `dispatchTool` with
 `prefetchedOutput` (guards, shield interning or bypass, error redaction, echo re-masking, ledger, labels
@@ -159,3 +160,46 @@ or ask. The subscription CLI gets only a data-free hint and may call the tool it
 pass the very same input object. Accepted: the model sees a `tool_use` it did not emit; refs published during
 the fast lane are not in the turn's collection, so record-level fact checks still re-query; the CLI duplicate call remains.
 *Source: ADR 0265; ADR 0221.*
+
+## Code names
+
+<a id="trn-42"></a>**TRN-42** — An agent's open question to a person is a pending clarifying question in code:
+`PendingClarifyingQuestion` and `pendingClarifyingQuestion` on the turn result and on `done` (channel SDK), the key
+`_pendingClarifyingQuestion` a tool result carries to raise one, `ClarifyingQuestionTool`,
+`CLARIFYING_QUESTION_TOOL_NAME`, the Builder's `ClarifyingQuestionCoordinator`, `POST
+/drafts/:id/clarifying-question/:choiceId`, codes and events `clarifying_question_*`. The model-facing tool name
+stays `ask_user_choice` (also `mcp__idaria__ask_user_choice` and the Builder's tool id): the tool offers two to four
+buttons, and a tool named for an open question would invite questions it cannot express. A tool result under the
+retired key `_pendingUserChoice` raises no card; the kernel logs it with its successor. Kept: `OutgoingChoiceCard`
+and `choice_card_*` (a rendering shape), `credential_ask`, a helper's ask. No stored data changed. Tests:
+`clarifyingQuestionVocabularyGuard.test.ts` ("frozen: the model-facing tool is still called ask_user_choice",
+"frozen: the choice card keeps its name as a rendering shape"), `retiredClarifyingQuestionKey.test.ts`.
+*Source: ADR 0471.*
+
+<a id="trn-44"></a>**TRN-44** — The code that runs one agent's turns is the agent runtime; registry, configuration
+store and core migrations are the management layer. Packages `middleware/packages/harness-agent-runtime` and
+`harness-agent-runtime-extras`; `AgentRuntime`, `buildAgentRuntime`, `AgentRuntimeRegistry` (service
+`agentRuntimeRegistry@1`), `AgentConfigStore`, `applyCoreMigrations` (ledger `_core_migrations`),
+`createChannelDispatcher`, `AgentMemoryNamespacer`; manifest domains `core.agent-runtime`,
+`core.agent-runtime-extras`, `agent-runtime.plan-runner`. `ModelRole` has `'agent'`; the usage source and the
+ToolCall `agentContext` are `'agent-runtime'`; a routine target carries `agentProfile` (`RoutineAgentProfile`), a
+run trace `agentToolCalls`. Administrator wire names: `/mcp-agents` with `{ agents }`, errors `agent_not_found`,
+`management_layer_unavailable`, `agent_runtime_failure`. Stored names move: the migrator adopts the ledger
+`_multi_orchestrator_migrations` as `_core_migrations` before it reads it and refuses when both exist in the current
+schema; `0162_agent_runtime_names.sql` moves the private memory tree ([MEM-42](memory.md#mem-42)); the knowledge
+graph's `token_usage.source`, `agentContext` values and memory paths in node properties are rewritten by a step of
+the knowledge-graph plugin that is safe for large graphs; routines `0016_routine_target_agent_profile.sql` and
+`0017_routine_run_trace_agent_names.sql` rename the keys in stored targets and run traces; the kernel-seeded config
+keys `orchestrator_model|max_tokens|model_routing` become `model|max_tokens|model_routing` before activation (new
+key wins). Refused by name: `ORCHESTRATOR_MODEL`, `ORCHESTRATOR_MAX_TOKENS`, `ORCHESTRATOR_MODEL_ROUTING` (now
+`AGENT_RUNTIME_*`) and `MULTI_ORCH_MIGRATIONS_DIR` (now `CORE_MIGRATIONS_DIR`) stop `loadConfig`
+(`src/retiredAgentRuntimeEnv.ts`); an old config key blocks the runtime's activation (`config_key_retired`,
+[PLG-134](plugin-platform-services.md#plg-134)). Frozen: the plugin ids and npm names `@idaria/orchestrator`,
+`@idaria/orchestrator-extras`, `@idaria/ui-orchestrator` and the vault scopes keyed by them (installed records,
+secrets and manifests of other repositories key on them); migration file `0001_multi_orchestrator.sql` and the
+relation `multi_orchestrator_settings` in `kernelSqlRelations.ts`. The render-note reader accepts any prefix, so
+notes stored before are still stripped. Accepted: no rollback. Tests: `agentRuntimeVocabularyGuard.test.ts` ("the
+agent runtime: plugin id, npm name, and the constants the kernel keys stored data by", "the directories around the
+frozen ids are renamed: the id is all that is left of the word"), `agentRuntimeRetiredNames.test.ts`,
+`agentRuntimeConfigKeyMove.test.ts`, `agentRuntimeRenameMigration.pg.test.ts`, `migratorConcurrentBoot.test.ts`.
+*Source: ADR 0478.*

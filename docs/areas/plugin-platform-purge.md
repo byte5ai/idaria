@@ -50,7 +50,7 @@ there fails the purge with 23505). Further unreachable reasons: `column_missing`
 `set_type_mismatch`, `set_not_nullable`, `invalid_declaration`, `kernel_relation`, `sql_not_declared`.
 Plugin-owned kernel tables are declared by the kernel in code (`KERNEL_PERSON_DATA_DECLARATIONS`):
 `teams_attachments.user_id` (`aad_object_id`, `delete`, object column `storage_key`);
-`teams_conversation_refs.ref` at `user.aadObjectId` (`delete`); the `dev_*` actor columns (`created_by`,
+`teams_chat_refs.ref` at `user.aadObjectId` (`delete`); the `dev_*` actor columns (`created_by`,
 `resolved_by`, `principal_ref`, `granted_by`; `aad_object_id`, `email`, `idaria_user_id`,
 `channel_user_id`; `pseudonym`); `dev_job_events.payload` and `dev_job_artifacts.content` as unsearched free
 text.
@@ -128,7 +128,7 @@ a version that declares once, or by the plugin-data purge.
 <a id="plg-116"></a>**PLG-116** — Accepted by the owner: a declaration is the author's statement, and a wrong
 or missing column leaves data the preview reports as reached; free text naming the person in other rows
 stays; an unfitting `set` skips the table for that purge; plugins without a declaration only warn; no
-per-row conditions (a `teams_conversation_refs` row of a group chat goes too); a running plugin is
+per-row conditions (a `teams_chat_refs` row of a group chat goes too); a running plugin is
 not told and can write the person back; a manifest can declare an outside-prefix table that is not its own
 and the purge then deletes the person's rows there under the kernel's role (bounded to plugins with
 database access, kernel relations and evidenced names excluded); a stored declaration can make another

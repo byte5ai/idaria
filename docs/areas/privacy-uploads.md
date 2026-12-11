@@ -2,14 +2,14 @@
 
 <!-- Part 8 of the privacy spec; see privacy.md for the parts and the "Tested by" form. -->
 
-**Code:** `…/harness-orchestrator/src/{uploadIngest,attachmentReaderFactory}.ts`, `…/harness-channel-sdk/src/attachmentsInfo.ts`,
-`middleware/src/routes/operatorAgents.ts`; the Odoo rules in `byte5ai/idaria-integration-odoo` (`src/hrServiceAccess.ts`,
+**Code:** `…/harness-agent-runtime/src/{uploadIngest,attachmentReaderFactory}.ts`, `…/harness-channel-sdk/src/attachmentsInfo.ts`,
+`middleware/src/routes/adminAgents.ts`; the Odoo rules in `byte5ai/idaria-integration-odoo` (`src/hrServiceAccess.ts`,
 `src/accountingExclusions.ts`, `src/requestPolicy.ts`, `src/odooEntitySync.ts`), whose tests are the evidence
 
 ## Upload ingest
 
 <a id="prv-31"></a>**PRV-31** — `agents.upload_ingest` (`on` default | `off`) is an agent runtime setting for every
-blueprint, read and written at `GET`/`PUT /api/v1/operator/agents/:slug/upload-ingest` with its own revision resource;
+blueprint, read and written at `GET`/`PUT /api/v1/admin/agents/:slug/upload-ingest` with its own revision resource;
 a change is audited `agent.upload_ingest_change` with a `[security-audit]` line. The decision fails closed: `on` only
 without a database; else the stored value; `off` when the read fails, finds no live row or an unknown value, or a chat
 agent lost its decider (logged); GET reports anything but `on` as `off`. A turn decides once when its message arrives and
@@ -33,7 +33,7 @@ NFC/NFD; a name of an earlier message handed out this turn becomes `[file]`), th
 gets the kernel's instruction that the agent cannot see file content and must not guess it. The turn record states how
 many uploads were withheld. Not covered: what the person types; images in MCP results; what a plugin does with bytes;
 what was ingested while `on`; a workflow carrying a name or link. It is not a shield mode: the shield's posture and the
-org clamp (`IDARIA_PRIVACY_FORCE_GUARDED`) never move it, and it does not change how the shield treats the rest of the
+org clamp (`IDARIA_PRIVACY_FORCE_SHIELDED`) never move it, and it does not change how the shield treats the rest of the
 turn. An exported agent template carries it (`upload_ingest: off`; `on` is the default and left out). Accepted by the owner: such an
 agent cannot help with a file, transcribe or import tables; content a channel derives itself is covered only by the
 channel reading the setting; a file name in a plugin's result is kept out by a rule and a net.

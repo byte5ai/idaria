@@ -1,21 +1,22 @@
 # Moderators — rules
 
-**Code:** kernel: `…/harness-orchestrator/src/registry/archetype.ts`, `…/registry/facilitatorNeutrality.ts`,
-`…/src/workingModeIdentity.ts`, `…/src/facilitatorAgent.ts`, `middleware/src/services/facilitatorContract.ts`,
+**Code:** kernel: `…/harness-agent-runtime/src/registry/blueprint.ts`, `…/registry/moderatorNeutrality.ts`,
+`…/src/workingModeIdentity.ts`, `…/src/moderatorAgent.ts`, `middleware/src/services/moderatorContract.ts`,
 `middleware/src/services/workingModeContract.ts`, `middleware/src/execution`, `middleware/src/channels/linkRequestRouter.ts`,
-`middleware/src/channels/conversationMessages`; plugin: `byte5ai/idaria-agent-facilitator` (engine,
+`middleware/src/channels/chatMessages`; plugin: `byte5ai/idaria-agent-facilitator` (engine,
 tables, methods, outbox, acceptance matrix)
-**Decisions:** [ADR-0022](../adr/0022-native-facilitators-as-an-archetype-plugin.md) native facilitators,
-[ADR-0015](../adr/0015-agent-archetypes-and-archetype-plugins.md) agent archetypes
+**Decisions:** [ADR-0022](../adr/0022-native-facilitators-as-an-archetype-plugin.md) native moderators,
+[ADR-0015](../adr/0015-agent-archetypes-and-archetype-plugins.md) agent blueprints,
+[ADR-0467](../adr/0467-the-code-says-moderator-and-moderation.md) moderator and moderation in code
 
 ## Blueprint and omissions
 
-<a id="fac-1"></a>**FAC-1** — The moderator is the blueprint `facilitator`, whose engine is the
-blueprint plugin `idaria-agent-facilitator` (manifest kind `archetype`); it is neither a kernel
-engine nor a mode of a standard agent. The kernel owns the blueprint registry, `agents.archetype`,
+<a id="fac-1"></a>**FAC-1** — The moderator is the blueprint `moderator`, whose engine is the
+blueprint plugin `idaria-agent-facilitator` (manifest kind `blueprint`); it is neither a kernel
+engine nor a mode of a standard agent. The kernel owns the blueprint registry, `agents.blueprint`,
 the enforced omissions, the neutrality block and personality bounds, stored inbound message events and
 process-bound reads, delivery of every group message of an active moderation, posting and direct
-messages as the moderator's own identity (`no_identity` instead of another bot; allowed targets per
+messages as the moderator's own bot (`no_identity` instead of another bot; allowed targets per
 scope), every model turn (`agentTurn`) and the execution authorization of every action, and the
 readiness and session-capability registries. The plugin owns its tables, lifecycle, contributions,
 decision methods, scheduler and outbox, transparency, process, visibility, retention, quotas,
@@ -38,11 +39,11 @@ neutrally, discloses report targets, stops on the group's "stop". Personality ax
 kernel's bounds (sarcasm ≤ 20, drama ≤ 30, humor ≤ 60, risk tolerance ≤ 60, warmth ≥ 30, mirrored in
 idaria Admin); bounds declared by a descriptor are not built, so no plugin loosens them. Administrator
 instructions are checked against the neutrality contract at save (`422
-facilitator_contract_violation`).
+moderator_contract_violation`).
 *Source: ADR 0022 (OD-F1); ADR 0023 item 4.*
 
 <a id="fac-4"></a>**FAC-4** — For every agent whose blueprint is not `standard`, `POST
-/builder/agents/:slug/working-modes` refuses with `422 facilitator_contract_violation` and findings per
+/builder/agents/:slug/working-modes` refuses with `422 moderator_contract_violation` and findings per
 rule: `identity_replacement` (identity fields such as `persona`, `personality`, `identity`, `speaker`,
 `display_name`, `avatar` in the frontmatter or the request; a new name, a persona or speaking as
 someone else in description or body, English and German, a deterministic pattern list in
@@ -55,19 +56,19 @@ can pass the pattern list.
 *Source: ADR 0023 item 1.*
 
 <a id="fac-5"></a>**FAC-5** — A blueprint descriptor may declare `agent_settings` (manifest
-`archetype.agent_settings`) of type `enum` or `number_list` with en/de labels; an unknown type refuses
-the manifest. Values are stored in `agents.archetype_settings`, validated through `GET|PUT
-/api/v1/operator/agents/:slug/archetype-settings`, audited `agent.archetype_settings_change`, and
-handed to the plugin as `AgentProfile.archetypeSettings`. An unset field means the plugin's instance
+`blueprint.agent_settings`) of type `enum` or `number_list` with en/de labels; an unknown type refuses
+the manifest. Values are stored in `agents.blueprint_settings`, validated through `GET|PUT
+/api/v1/admin/agents/:slug/blueprint-settings`, audited `agent.blueprint_settings_change`, and
+handed to the plugin as `AgentProfile.blueprintSettings`. An unset field means the plugin's instance
 setting; numbers are bounded at 10,000; a value the descriptor no longer declares is not passed; a
 save reloads the registry. The moderator declares `default_decision_method`,
 `default_prioritisation_method`, `ranked_points` and `reminder_offsets_hours`; the engine overlays them
 at setup and stores what it started with; a moderation can still agree its own.
 *Source: ADR 0023 item 2.*
 
-<a id="fac-6"></a>**FAC-6** — The agent list carries `own_identity_channels` (channel types the kernel
-routes an own identity of the agent on). idaria Admin calls a moderator ready when the engine is
-usable and attached and it has an own identity on at least one channel, naming those channels; Teams
+<a id="fac-6"></a>**FAC-6** — The agent list carries `own_bot_channels` (channel types the kernel
+routes a bot of the agent on). idaria Admin calls a moderator ready when the engine is
+usable and attached and it has a bot on at least one channel, naming those channels; Teams
 provisioning states appear only as the reason when no channel is ready. Readiness in one
 chat stays the engine's start check against the kernel's readiness and `no_identity`
 answers.
@@ -220,9 +221,9 @@ readiness and roster checks. Known deviation: see [#2784](https://github.com/byt
 *Source: ADR 0026.*
 
 <a id="fac-21"></a>**FAC-21** — A mention in a chat no process of the agent reads goes to the
-blueprint plugin as a typed `LinkRequest` (`conversationMessages@2.onLinkRequest`), not stored and
+blueprint plugin as a typed `LinkRequest` (`chatMessages@2.onLinkRequest`), not stored and
 without read access (router timeout 20 s, request valid 60 minutes). A session chat is reserved
-only with such a request from exactly that chat (`reserveConversation({ linkRequestId })`),
+only with such a request from exactly that chat (`reserveChat({ linkRequestId })`),
 atomically with its scope targets; the kernel guarantees the request was made there by the stated
 author. The kernel answers the link turn with the plugin's short answer; the model never improvises
 it. A process takes back its own home chat after losing the reservation without a link
@@ -275,7 +276,7 @@ instance. Known deviation: see [#2785](https://github.com/byte5ai/idaria/issues/
 *Source: ADR 0029; ADR 0023; ADR 0405.*
 
 <a id="fac-26"></a>**FAC-26** — Accepted by the owner: a large kernel–plugin contract surface
-(`conversationMessages`, `agentTurn`, execution authorization, scoped grants), versioned in
+(`chatMessages`, `agentTurn`, execution authorization, scoped grants), versioned in
 `@idaria/plugin-api`; no Teams test tenant.
 *Source: ADR 0022.*
 
@@ -284,3 +285,29 @@ instance. Known deviation: see [#2785](https://github.com/byte5ai/idaria/issues/
 <a id="fac-27"></a>**FAC-27** — Moderations do not run as ephemeral Conductor workflows; they are moderator-plugin
 processes under execution scopes (the Conductor's patterns hold only `discussion.json`).
 *Source: ADR 0129; ADR 0022.*
+
+## Code names
+
+<a id="fac-28"></a>**FAC-28** — The code says moderator and moderation. The blueprint id and `AgentProfile.kind`
+are `moderator`; the process is a moderation: `MODERATION_ENGINE_CAPABILITY` (`moderationEngine@1`), the follow-up
+service `moderation.followup` (`FollowupGrant.moderationId`, refusal `not_moderator`), the trigger `context_kind`
+`moderation`, the decoration `moderation_poll`, the route `…/agents/moderation-engine`, the kernel service
+`moderatorChats@1`, the code `moderator_contract_violation`. "A moderation" is the whole process; the
+`ExecutionPurpose` value `moderation` is one of its purposes and did not change. Core migration
+`0156_moderator_moderation.sql` moves the registry row `facilitator` to `moderator` keeping its `source`, with every
+agent and tombstone (the immutability trigger is dropped and re-created around the update), renames
+`agent_default_entries_refuse_moderator()` with its trigger and the raised constraint name
+`default_agent_not_moderator`, rewrites `context_kind` in `agent_triggers` and `agent_trigger_context_activity` with
+the CHECK, and replaces the three sentences of the neutrality contract in `agent_identities.composed_prompt` and
+`composed_prompts`, so a stored prompt carries the contract once. The former blueprint id is refused by name and
+never read as the new one: in a manifest and an agent template ([PLG-132](plugin-platform.md#plg-132)) and in the
+body of `POST /api/v1/admin/agents`; the refusals cite ADR 0456. Frozen: the plugin id `@idaria/agent-facilitator`
+with its schema `plg_idaria_agent_facilitator`, its roles, configuration, grants and its key in
+`MINIMUM_STARTABLE_VERSIONS`; the audit action `conductor.facilitation_terminate`; the function names of applied
+migrations in `kernelSqlRelations.ts`; `specs/2043-native-facilitators/`. The names of tables and functions inside
+the plugin's schema are the plugin's. Not the moderator: the role nouns the Privacy Shield recognises, and the
+matchers of `workingModeIdentity.ts` (an administrator may still write "facilitator"). Accepted: no rollback across
+the migration. Tests: `moderatorVocabularyGuard.test.ts` ("the engine plugin keeps its id, and with it its schema
+and roles", "the audit action of the removed Conductor lens stays a known action"),
+`blueprintModeratorRenameMigrations.pg.test.ts`, `retiredManifestNames.test.ts`.
+*Source: ADR 0467.*

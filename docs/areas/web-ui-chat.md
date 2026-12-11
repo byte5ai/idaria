@@ -65,7 +65,7 @@ cookie, and the `/bot-api` proxy forwards it ([TRN-28](turn-pipeline-origin.md#t
 whose signed link is expired at render, fails to load, or is clicked after expiry asks the kernel once
 (`POST /api/v1/files/renew`, [TLS-4](builtin-tools.md#tls-4)) and swaps in the fresh URL; a refusal shows a localized
 notice (too old, no longer available, failed). The chat's Connect card starts an MCP OAuth flow from the user's own
-session (`POST /api/v1/operator/mcp-servers/:id/authorize`) and shows the returned link; the prompt itself carries no
+session (`POST /api/v1/admin/mcp-servers/:id/authorize`) and shows the returned link; the prompt itself carries no
 URL ([MCP-22](mcp-oauth.md#mcp-22)).
 *Source: ADR 0018; ADR 0175; ADR 0266; ADR 0276; ADR 0321; ADR 0332; ADR 0350.*
 

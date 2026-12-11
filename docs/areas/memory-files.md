@@ -3,7 +3,7 @@
 <!-- Part 5 of the memory spec; see memory.md for the parts. -->
 
 **Code:** `packages/plugin-api/src/{knowledgeGraph,processMemory,pluginContext}.ts`, `packages/harness-knowledge-graph-neon/src/processMemoryStore.ts`,
-`…/harness-orchestrator/src/{chatSessionStore,sessionLogger}.ts`, `…/harness-orchestrator/src/discretion/{labelledMemoryStore,labelledProcessMemory}.ts`,
+`…/harness-agent-runtime/src/{chatSessionStore,sessionLogger}.ts`, `…/harness-agent-runtime/src/discretion/{labelledMemoryStore,labelledProcessMemory}.ts`,
 `src/plugins/routines/sessionTranscripts.ts`, `src/platform/boundedGraphServices.ts`
 
 ## Dataset date ranges
@@ -51,11 +51,11 @@ dropped by the next client PUT.
 ## Chat-history purge on deletion
 
 <a id="mem-31"></a>**MEM-31** — Deleting a web chat or a routine purges its chat history in the graph.
-`ConversationHistoryPurgeFilter.conversationScopes` takes unqualified scope keys (a node matches its bare key or
+`ChatHistoryPurgeFilter.chatScopes` takes unqualified scope keys (a node matches its bare key or
 `<agent>::<key>`; an empty list selects nothing) and runs through the same selection as the Danger-Zone purge (turns,
 runs, invocations, tool calls, plans and steps, facts derived only from those turns, the session once it has no turn
 left); `MemorableKnowledge` is not touched. `graphScopeKeysFor(rawScope)` yields both key forms (sanitized and
-injective). `purgeConversationRecords` deletes the transcripts, then the graph history, on `DELETE
+injective). `purgeChatRecords` deletes the transcripts, then the graph history, on `DELETE
 /api/chat/sessions/:id` for a stored web chat (UUID or `id-<base36>-<base36>`; other ids are deleted without purge) and
 on routine deletion (`routine:<id>`, without an owner), nowhere else. For a chat the graph purge carries the deleting
 person's idaria user id, so only their turns go; without it the graph is left alone. A scope with upper case is purged

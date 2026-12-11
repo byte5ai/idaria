@@ -2,9 +2,9 @@
 
 <!-- Part 4 of the memory spec; see memory.md for the parts. -->
 
-**Code:** `…/harness-orchestrator-extras/src/{promoteDurableRule,scratchPromotionReaper,bulkPromotion}.ts`,
+**Code:** `…/harness-agent-runtime-extras/src/{promoteDurableRule,scratchPromotionReaper,bulkPromotion}.ts`,
 `src/routes/{memoryOwnerless,memoryPurge,memoryBackend,bulkPromotion}.ts`, `src/services/{memoryPurgeUser,generatedObjects}.ts`,
-`…/harness-orchestrator/src/discretion/bulkPromotionGate.ts`
+`…/harness-agent-runtime/src/discretion/bulkPromotionGate.ts`
 **Decisions:** [ADR-0190](../adr/0190-memorable-knowledge-promotion-and-merge-lifecycle.md) a person's memory decision stands (retired turns, one promotion path)
 
 ## Owner-less memory
@@ -20,7 +20,7 @@ the bounded graph service; the delete refuses an entry with an owner (`409 memor
 `memory_acl_audit` `delete` row in the same transaction; a system delete records the nil uuid as actor. `GET
 /api/v1/admin/memory/ownerless` and `DELETE …/ownerless/:id` are session-gated; the delete writes `admin_audit`
 `memory.ownerless_delete` first and is refused when that fails (without a database it runs unrecorded). The scratch
-promotion reaper never touches plugin storage (`^/memories/orchestrators/[^/]+/plugins/`). Accepted: rules change only at
+promotion reaper never touches plugin storage (`^/memories/private/[^/]+/plugins/`). Accepted: rules change only at
 boot or purge; a deleted rule entry whose file still exists returns at the next sync.
 *Source: ADR 0185.*
 

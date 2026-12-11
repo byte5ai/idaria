@@ -2,8 +2,8 @@
 
 <!-- Part 2 of the plugin-platform spec; see plugin-platform.md for the list of parts. -->
 
-**Code:** `middleware/src/execution`, `middleware/src/platform/archetypeDatabase.ts`,
-`middleware/src/platform/archetypeUninstallGuard.ts`, `middleware/src/platform/boundedGraphServices.ts`,
+**Code:** `middleware/src/execution`, `middleware/src/platform/blueprintDatabase.ts`,
+`middleware/src/platform/blueprintUninstallGuard.ts`, `middleware/src/platform/boundedGraphServices.ts`,
 `middleware/src/platform/graphBoundaryImplementers.ts`, `middleware/src/platform/borrowedPool.ts`,
 `middleware/src/platform/sqlTableGuard.ts`, `middleware/src/platform/kernelSqlRelations.ts`,
 `middleware/src/platform/memoryTrees.ts`, `middleware/src/plugins/envSeededConfig.ts`,
@@ -11,7 +11,8 @@
 **Decisions:** [ADR-0015](../adr/0015-agent-archetypes-and-archetype-plugins.md) agent blueprints,
 [ADR-0044](../adr/0044-plugins-read-the-graph-through-bounded-services.md) bounded graph services,
 [ADR-0049](../adr/0049-plugin-api-semver-snapshot-and-compat-core.md) plugin-api versioning,
-[ADR-0462](../adr/0462-the-code-says-helper.md) helper, plugin-api 2.0.0
+[ADR-0462](../adr/0462-the-code-says-helper.md) helper, plugin-api 2.0.0,
+[ADR-0469](../adr/0469-the-check-of-an-answer-is-the-fact-check-in-code-and-its-plugin-a-new-id.md) fact check in code, [ADR-0475](../adr/0475-the-fast-lane-is-spelled-fast-lane-in-code-its-plugin-keeps-its-id.md) fast lane in code, [ADR-0478](../adr/0478-the-code-that-runs-an-agents-turns-is-the-agent-runtime.md) agent runtime in code
 
 ## Blueprint plugins
 
@@ -35,8 +36,8 @@ deviation: see [#2792](https://github.com/byte5ai/idaria/issues/2792).
 *Source: ADR 0015; ADR 0166.*
 
 <a id="plg-25"></a>**PLG-25** — Installing a blueprint plugin needs explicit confirmation that a new
-kind of agent is added (`confirm_archetype: true` → `confirmedArchetype`; else `409
-install.archetype_confirmation_required` with the descriptor in the params). Uninstalling one is
+kind of agent is added (`confirm_blueprint: true` → `confirmedBlueprint`; else `409
+install.blueprint_confirmation_required` with the descriptor in the params). Uninstalling one is
 kernel-guarded before the plugin's own `onUninstall`, while it is still installed: every enabled agent
 of the blueprint runs the end-of-service procedure (the plugin ends its processes, outcome recorded;
 message subscriptions end; scopes end and reservations are released; one `system` notice per home
@@ -80,7 +81,7 @@ nothing (public MCP endpoint included); a turn whose boundary box is empty count
 one); `beginCollection` is `kernel-only`.
 *Source: ADR 0044; ADR 0257.*
 
-<a id="plg-29"></a>**PLG-29** — `memoryStore@1` never reaches the private trees (`orchestrators`, where
+<a id="plg-29"></a>**PLG-29** — `memoryStore@1` never reaches the private trees (`private`, where
 every plugin's `ctx.memory` lives, `agents`, `contexts`, `sessions`, `chat-sessions`, `ui-prefs`,
 `_plugin-trees`) or loose files at the root (a root listing is allowed and shows only readable trees).
 Reads: `core`, the `_*` trees and the plugin's own trees; writes: only its own trees; this holds in and outside a
@@ -98,7 +99,7 @@ with no record is adopted with its data by the first declarer.
 <a id="plg-30"></a>**PLG-30** — `BOUNDARY_ONLY_SERVICE_NAMES` (`contextRetriever`,
 `sessionBriefing`, `palaiaExcerpt`, `bulkPromotion`, `bulkInconsistencyDetect`, `bulkMergeDetect`,
 `bulkExcerptMergeDetect`, `inconsistencyDetector`, `mergeCandidateDetector`, `nudgeProviders`,
-`graphLifecycle`, `conversationContext`) are `kernel-only` for every plugin that does not hold raw graph
+`graphLifecycle`, `chatContext`) are `kernel-only` for every plugin that does not hold raw graph
 services; the plugin sees `ServiceNotDeclaredError`, also on `replace`. Per-turn helpers of the same
 provider (`captureFilter`, `factExtractor`, `topicDetector`, status services) stay declarable. A plugin
 that needs recall gets a bounded form and an ADR first. Accepted: `provide` stays ungated for bounded
@@ -117,7 +118,7 @@ Postgres sees it. It also refuses unterminated strings, quoted identifiers or co
 `backslash_quote`, `set_config`, the `pg_stats*` and `pg_statistic*` views, `pg_notify`), `LISTEN` /
 `NOTIFY`, non-string query text and submittables. The checked text runs: the query config is copied
 into a frozen plain object. Plugin-owned kernel tables are usable only by their plugin
-(`@idaria/channel-teams` → `teams_conversation_refs`, `teams_attachments`; `@idaria/dev-platform` → the
+(`@idaria/channel-teams` → `teams_chat_refs`, `teams_attachments`; `@idaria/dev-platform` → the
 nine `dev_*` tables); a `plg_…` name outside the plugin's own namespace is refused.
 `kernelSqlRelations.test.ts` fails when a kernel relation is missing from the list. Known deviation:
 see [#2793](https://github.com/byte5ai/idaria/issues/2793).
@@ -270,7 +271,7 @@ is no scanner, no scheduler and no verdict row. `scheduleScan` runs fire-and-for
 ingest (upload, Hub, Builder); the verdict is cached by ZIP SHA-256 and `PLUGIN_SCANNER_VERSION`. `scan()`
 never throws: an outage, timeout, non-zero exit, non-JSON output or unknown report schema is `scan_failed`,
 never `no_signals`, and the install is unaffected. A `lifecycle.entry` the scanner would skip is refused at
-upload (`package.entry_unscannable`). The administrator acknowledges a verdict at `POST /:id/verdict/ack` (Store).
+upload (`package.entry_unscannable`). The administrator acknowledges a verdict at `POST /:id/verdict/acknowledgement` (Store).
 Accepted: the scan runs after install and activation and informs; it does not prevent.
 *Source: ADR 0061.*
 
@@ -291,7 +292,7 @@ activation and for explicit grants.
 permission `permissions.subAgents` and the reserved service-name prefix `subAgent:`; a plugin returns
 data to the agent that calls it. Renamed: `LocalHelperTool{,Spec,Result}`, `HelperNode`,
 `AgentGraph.helpers`, `ToolGrantNode.helperId`, `EdgeKind` `'helper'`, `PrivacyHelperResultV4Request`,
-`PrivacyGuardService.helperResultV4`; `TargetedSendResult.resolution` answers `{ kind: 'group', members,
+`PrivacyShieldService.helperResultV4`; `TargetedSendResult.resolution` answers `{ kind: 'group', members,
 partial }`. With it: `@idaria/llm-provider-api` 0.2.0 (`ModelRole` `'helper'`) and `@idaria/channel-sdk`
 0.5.0 (peer `^2.0.0`, `RunAgentInvocation.helper`, `Principal.groupKey`, `GroupSource*`, `GroupMember*`).
 Built-in manifests, the boilerplates and the Builder's manifests declare `compat.core: ">=2.0 <3.0"`,
@@ -310,6 +311,13 @@ configuration of `@idaria/orchestrator` throws `RetiredConfigKeyError` as the fi
 activation code `config_key_retired` and a message naming `helper_model` (not after three failed
 starts), other plugins start, and the record is cleared and the check repeated at every boot. The
 kernel is up and no agent answers until the key is removed. Each retired name is spelled in one module
-per package. Tests: `retiredConfigKeyActivate.test.ts`, `retiredConfigKeyActivation.test.ts`,
-`helperRetiredNames.test.ts`.
-*Source: ADR 0462.*
+per package. The same two mechanisms carry the renames of 2026-12-11: the retired variables of
+[PRV-37](privacy-shield.md#prv-37), [TRN-41](turn-pipeline.md#trn-41), [TRN-44](turn-pipeline-loop.md#trn-44),
+[AUT-57](auth-api.md#aut-57), [CHN-28](channels-turns.md#chn-28) and
+[PLG-136](plugin-platform-data.md#plg-136) stop `loadConfig`; a stored `orchestrator_model`,
+`orchestrator_max_tokens` or `orchestrator_model_routing` (`@idaria/orchestrator`), `verifier_*`
+(`@idaria/fact-check`) or `fast_path_*` (`@idaria/fast-path`) key that the pre-bootstrap rewrite
+([PLG-135](plugin-platform-data.md#plg-135)) did not move blocks that plugin with `config_key_retired`. Tests:
+`retiredConfigKeyActivate.test.ts`, `retiredConfigKeyActivation.test.ts`, `helperRetiredNames.test.ts`,
+`agentRuntimeRetiredNames.test.ts`, `retiredSafetyNames.test.ts`, `fastLaneStoredConfig.test.ts`.
+*Source: ADR 0462; ADR 0469; ADR 0475; ADR 0478.*

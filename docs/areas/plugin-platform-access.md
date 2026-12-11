@@ -20,7 +20,7 @@ only with all three: `requires: graphPool@^1`, a `permissions.sql` block, and an
 `plugin_sql_grants`; otherwise `SqlPermissionError` with reason `undeclared` (the author's fix) or
 `ungranted` (the administrator's). `ctx.sql` exists only with declaration and grant, never as a degraded
 accessor. Bundled plugins pass on dated ramps (`LEGACY_SQL_GRANTS_2026_08_20`, and `graphPool` for
-`@idaria/verifier`, `@idaria/orchestrator-extras`, `@idaria/orchestrator`), consulted only for catalog
+`@idaria/fact-check`, `@idaria/orchestrator-extras`, `@idaria/orchestrator`), consulted only for catalog
 origin `bundled`. The pool is borrowed (PLG-31). Arbitrary SQL by a granted plugin is the consented
 behaviour.
 *Source: ADR 0050.*
@@ -64,7 +64,7 @@ prefix the plugin declared in `permissions.public_paths`; a violation throws and
 never downgraded. A registration without the needed session handler or SSO gate throws. Stack per
 route, bound once: disposed guard → auth → caller and scope ([PLG-95](plugin-platform-scopes.md#plg-95))
 → body parser → router; a deactivated plugin's prefix answers 404, not 401. A plugin admin router may
-also verify the session itself through `ctx.operatorAuth` and fail closed with 503 where the host does
+also verify the session itself through `ctx.adminSession` and fail closed with 503 where the host does
 not publish it.
 *Source: ADR 0052; ADR 0105.*
 

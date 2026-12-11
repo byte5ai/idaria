@@ -4,7 +4,7 @@
 
 **Code:** `middleware/src/credentials` (`broker.ts`, `brokerOutbound.ts`, `brokerResponse.ts`,
 `requestMatching.ts`, `brokerEligibility.ts`, `asks.ts`, `credentialBrokerTools.ts`, `credentialBrokerWiring.ts`,
-`credentialAskNotices.ts`), `middleware/src/routes/credentialAsks.ts`, `middleware/src/routes/operatorCredentialGrants.ts`,
+`credentialAskNotices.ts`), `middleware/src/routes/credentialAsks.ts`, `middleware/src/routes/adminCredentialGrants.ts`,
 `middleware/packages/harness-channel-sdk/src/credentials.ts`
 **Decisions:** [ADR-0102](../adr/0102-credential-broker-stamps-secrets-and-owner-only-asks.md) credential keychain
 

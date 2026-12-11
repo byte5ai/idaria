@@ -4,10 +4,10 @@
 mcp-content.md (what a result carries to a model), mcp-servers.md (server configuration, headers, stdio servers),
 mcp-oauth.md (OAuth connections), mcp-public.md (the public MCP endpoint and its key bindings) and mcp-catalog.md
 (the curated catalog and servers reserved for plugins). Paths are relative
-to `middleware/` unless they name another top folder; `orch` is `packages/harness-orchestrator/src`. -->
+to `middleware/` unless they name another top folder; `orch` is `packages/harness-agent-runtime/src`. -->
 
 **Code:** `orch/mcp/mcpClient.ts` (`McpManager`), `orch/mcp/pendingMcpInput.ts`, `src/routes/agentBuilder.ts` (MCP
-routes), `src/services/mcpRescan.ts`, `src/services/mcpDelegation.ts`
+routes), `src/services/mcpRescan.ts`, `src/services/mcpSignInMode.ts`
 **Decisions:** [ADR-0143](../adr/0143-public-mcp-endpoint-is-stateless-and-default-deny.md) the public MCP endpoint, [ADR-0211](../adr/0211-stdio-mcp-servers-share-the-middleware-trust-domain.md) stdio servers and trust
 
 ## Connection pool
@@ -159,7 +159,7 @@ MCP calls are refused until boot has bound the store and refreshed once.
 *Source: ADR 0447.*
 
 <a id="mcp-47"></a>**MCP-47** — An agent's MCP grant names one tool and one server. The graph route
-`POST /api/v1/operator/agents/:slug/graph/edges` refuses a `tool_grant` whose target is an `mcp:` server node, or a
+`POST /api/v1/admin/agents/:slug/graph/edges` refuses a `tool_grant` whose target is an `mcp:` server node, or a
 `tool:mcp:` target without `toolKind: 'mcp'`, with `409 config_validation`, code `config.mcp_tool_required`. Removing an
 MCP tool grant is audited `mcp_server.agent_grant_change`.
 *Source: ADR 0238.*

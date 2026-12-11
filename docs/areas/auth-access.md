@@ -3,8 +3,8 @@
 <!-- Part 8 of the auth spec; see auth.md for the list of parts and the "Tested by" form. -->
 
 **Code:** `middleware/src/auth/publicPaths.ts`, `middleware/src/routes/adminTokenMount.ts`, `middleware/src/accessScopes`,
-`…/plugin-api/src/accessScopes.ts`, `…/harness-orchestrator/src/{toolAccessScope,turnCallAudience}.ts`,
-`middleware/src/issues/operatorGithubStore.ts`; CRM writes in `byte5ai/idaria-integration-odoo` (`src/crm/`)
+`…/plugin-api/src/accessScopes.ts`, `…/harness-agent-runtime/src/{toolAccessScope,turnCallAudience}.ts`,
+`middleware/src/issues/adminGithubStore.ts`; CRM writes in `byte5ai/idaria-integration-odoo` (`src/crm/`)
 **Decisions:** [ADR-0424](../adr/0424-a-plugin-declares-access-scopes-the-operator-binds-them-to-people-and-groups.md) access scopes, [ADR-0421](../adr/REDIRECTS.md#0421) CRM writes,
 [ADR-0014](../adr/0014-plugins-are-only-the-delivery-form.md) secrets stay in the vault
 
@@ -20,7 +20,7 @@ OAuth callback (signed single-use `state`), the Bot Framework messaging paths (i
 the CIMD document, the directory connect routes `/api/v1/directory/connect/(go|mcp)/` (Teams SSO), `POST
 /api/public/v1/chat` and the public MCP endpoint (API key). Known deviation: see [#2849](https://github.com/byte5ai/idaria/issues/2849). `publicPaths()` takes no
 configuration; entries from a shared path constant match exactly, never by a prefix that catches siblings; plugins never
-extend it; `staticPublicPathsClosedSet.test.ts` pins the array. Every ingest route (registry install, package upload,
+extend it; `staticPublicPathsClosedSet.test.ts` pins the array. Every ingest route (source install, package upload,
 Builder, profile import, runtime admin) is session-gated. Accepted: a self-authenticating route under `/api` is 401 until
 the kernel lists it; paths outside `/api` (`/p/…`, `/diagrams`, `/.well-known/…`) are outside the blanket gate and each mount
 states its own.
@@ -79,7 +79,7 @@ access for up to 30 s.
 *Source: ADR 0424.*
 Tested by: `test/accessScopes/routeAccess.test.ts` › a scoped session route admits every account and records the administrator use · admits a member the scope is bound to directly, under the directory mail address · names nobody the directory lists as deprovisioned, so no binding holds · never matches a binding against the token sign-in name: no directory source, no principal
 Tested by: `test/accessScopes/toolCheckPoint.test.ts` › refuses when a reader does not hold it, and when readers cannot be established
-Tested by: `test/accessScopes/callAudienceAndAuthority.test.ts` › never treats a group conversation as one reader, whatever scope it is filed under · names the web account, the 1:1 sender and an API key run · names an API key’s owner by the account id the key records, never by address
+Tested by: `test/accessScopes/callAudienceAndAuthority.test.ts` › never treats a group chat as one reader, whatever scope it is filed under · names the web account, the 1:1 sender and an API key run · names an API key’s owner by the account id the key records, never by address
 Tested by: `test/accessScopes/kernelHeldRecords.test.ts` › does not turn a dispatch caller with an API key into an audience
 Tested by: `test/accessScopes/reviewFindings.test.ts` › answers 403 access.scope_required and names no scope · names nobody and no administrator without a session; a non-uuid uid stays out of the actor · leaves access_scopes out of /auth/me when they cannot be read
 Tested by: `packages/plugin-api/test/accessScopes.test.ts` › carries a response that names no scope · keeps scope and reason out of what a serializer of own properties sees · answers 403 and does not call the handler without the scope

@@ -36,18 +36,17 @@ reviewed migration.
 - **Session / Sitzung** means only a part of a moderation: a chat phase or a live meeting.
 - Product texts (UI, help, docs, the glossary and the two specs of the agent model and of the
   moderator) use the new words.
-- **Code names stay for now and are open:** the blueprint id `facilitator`, the plugin
-  `idaria-agent-facilitator` and its repository, and the error codes, tables and events that carry
-  the word. Whether they become `moderator` / `moderation` is decided when the code is due, in a
-  pull request of its own with an ADR, because the blueprint id is stored with every such agent
-  and declared in a manifest. This record renames no identifier.
+- **The code names followed** in
+  [ADR-0467](0467-the-code-says-moderator-and-moderation.md): the blueprint id is `moderator`,
+  the process a moderation. The id of the plugin `idaria-agent-facilitator` and its repository
+  keep their name. This record renames no identifier.
 - Everything ADR-0022 decides stays, read with the new words.
 
 ## Consequences
 
 - 🟢 **Good:** Actor and activity share a root; the German UI needs no explanation.
-- 🔴 **Bad (accepted residual):** Product word and code name differ ("Moderator" is an agent of
-  the blueprint `facilitator`) until the open point is closed.
+- 🔴 **Bad (accepted residual):** Product word and code name differ in one place: the plugin id
+  keeps the former word (ADR-0467).
 - 🔴 **Bad (accepted residual):** "Moderation" also means content moderation elsewhere in the
   industry; idaria has no such feature, and the glossary defines the word.
 
@@ -56,3 +55,6 @@ reviewed migration.
 The rules that implement this decision: [DOC-28](../areas/product-docs.md#doc-28).
 
 ## Changes
+
+- 2026-12-11, #2978: the open point on the code names is closed; the code says moderator and
+  moderation, the plugin id stays (ADR-0467).

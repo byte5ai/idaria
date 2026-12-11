@@ -4,7 +4,7 @@
 serve under privacy is PRV-16 and the rules it names; API keys and their scopes are in the auth spec. -->
 
 **Code:** `src/mcp/{wirePublicMcp,publicMcpServer,publicMcpRouter,publicMcpPath,publicMcpKeyBindings,publicMcpKeyBindingsAdmin,publicMcpKeyBindingCascade,publicMcpPrivacy,publicMcpInputRequired,publicMcpModernMrtr,publicMcpRequestState}.ts`,
-`src/routes/publicMcpBindingsRouter.ts`, `packages/harness-orchestrator/src/{toolDispatchService,loopbackMcpServer}.ts`
+`src/routes/publicMcpBindingsRouter.ts`, `packages/harness-agent-runtime/src/{toolDispatchService,loopbackMcpServer}.ts`
 **Decisions:** [ADR-0143](../adr/0143-public-mcp-endpoint-is-stateless-and-default-deny.md) the public MCP endpoint
 
 ## The endpoint
@@ -76,7 +76,7 @@ masked input, so `secret: true` is named in prose only.
 
 ## Key bindings
 
-<a id="mcp-35"></a>**MCP-35** — `POST /api/v1/operator/public-mcp-bindings` for a key that already has a binding answers
+<a id="mcp-35"></a>**MCP-35** — `POST /api/v1/admin/public-mcp-bindings` for a key that already has a binding answers
 `409 {"error":"conflict","code":"binding_exists","binding":{…stored row}}` and writes nothing; with `"replace": true`
 it overwrites and answers `200`; a new row is `201`; a non-boolean `replace` is `400 replace_invalid_type`. Binding
 write tools must match the `mcp:write:<tool>` grammar (`[A-Za-z0-9_-]{1,64}`), else

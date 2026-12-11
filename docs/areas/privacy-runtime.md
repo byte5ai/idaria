@@ -2,9 +2,9 @@
 
 <!-- Part 9 of the privacy spec; see privacy.md for the parts and the "Tested by" form. -->
 
-**Code:** `…/harness-plugin-privacy-guard/src/{ownNames,storedTextScope}.ts`, `middleware/src/auth/humanNameDirectory.ts`,
-`…/harness-channel-sdk/src/disclosureFrequency.ts`, `…/harness-orchestrator/src/{cliTurnPrivacy,cliCallerPrivacy}.ts`,
-`…/harness-plugin-fast-path/src/{exampleMasking,answerCache,storedTextPrivacy}.ts`
+**Code:** `…/harness-plugin-privacy-shield/src/{ownNames,storedTextScope}.ts`, `middleware/src/auth/humanNameDirectory.ts`,
+`…/harness-channel-sdk/src/disclosureFrequency.ts`, `…/harness-agent-runtime/src/{cliTurnPrivacy,cliCallerPrivacy}.ts`,
+`…/harness-plugin-fast-lane/src/{exampleMasking,answerCache,storedTextPrivacy}.ts`
 
 ## Agent names
 
@@ -29,14 +29,14 @@ Tested by: `test/humanNamesRegistryWiring.test.ts` › yields null (unknown) whi
 <a id="prv-34"></a>**PRV-34** — Agents are humanised transparently, never deceptively: AI disclosure as the EU AI Act
 requires, in the most discreet form the channel offers. The structured field is on every answer; how often visible
 markers appear is an administrator setting: `channel_default` (default; the line on the first answer of a chat
-scope and channel chips on every answer), `per_answer`, `per_conversation` (the first answer of an agent, a speaker
+scope and channel chips on every answer), `per_answer`, `per_chat` (the first answer of an agent, a speaker
 change, and after a pause, default 60 minutes); a publisher without the field counts as `channel_default`; any doubt (no
 scope, no store, a throwing store) shows the marker. A capability result's label carries the privacy field
 classification; a label is lowered only by a named deterministic transformation, Privacy Shield masking being one:
 masked fields add no classification label, and a turn whose shield let classified fields through (administrator bypass) gets
 `classification:personal`.
 *Source: ADR 0013; ADR 0019; ADR 0021.*
-Tested by: `test/channelSdkPlainText.test.ts` › channel_default is today: line on the first answer, chip on every answer · per_answer marks every answer · per_conversation marks the first answer, a speaker change and a pause
+Tested by: `test/channelSdkPlainText.test.ts` › channel_default is today: line on the first answer, chip on every answer · per_answer marks every answer · per_chat marks the first answer, a speaker change and a pause
 Tested by: `test/aiDisclosure.test.ts` › the structured field rides EVERY turn, even when the line is not folded · AC2: off is honoured only through explicit administrator configuration
 Tested by: `test/aiDisclosureFrequencySetup.test.ts` › treats a publisher without the field as channel_default
 Tested by: `test/discretion/fieldRights.test.ts` › criterion 18: a classification label passes the people egress only with every reader's field right · criterion 18: under an administrator bypass the model gets the field only when every member may know it
@@ -52,7 +52,7 @@ result is re-masked and interned through the ambient handle. The stream is resto
 surrogate can be open (the last line break, or whitespace at least 96 characters back whose restored prefix agrees; a
 surrogate is never split); a room that may not see personal fields gets surrogates; `done` is authoritative. The final
 answer is the server render when one ran, restored, persisted restored, checked by the people egress; the privacy evidence rides
-`done`. A CLI helper asked inside a guarded turn is not an operator job: it masks its prompt through the caller's
+`done`. A CLI helper asked inside a shielded turn is not an admin job: it masks its prompt through the caller's
 handle without restoring, gets the v4 verbs but not `v4_render_answer`, gets surrogates restored in tool inputs and
 results re-masked, and is not spawned when the caller handle cannot mask its prompt. Routine deliveries joined as
 chat context are masked like the user's message (origin `context`); a block that cannot be masked is dropped
@@ -60,9 +60,9 @@ with a text-free log line and the turn runs; on the CLI the block is its own `Sy
 neutralised. Accepted: the stream holds back up to a line or 96 characters; the CLI's own `tool_use` events show
 placeholders.
 *Source: ADR 0195; ADR 0196; ADR 0268; ADR 0244; ADR 0278.*
-Tested by: `test/cliBridge/cliPrivacyMasking.test.ts` › masks the prompt before the spawn and restores the stream and the answer · ends a turn with a blocked mask with the notice, before any spawn, and finalizes · a masked recall block alone brings the replayed-answer note · restores a surrogate split across chunks as a whole · never cuts a long line inside a multi-word surrogate · releases text before the holdback on long lines · a helper asked inside a guarded turn masks through the caller handle and does not restore · a helper whose prompt the caller handle cannot mask is not spawned · a helper under a caller handle with the v4 data plane gets the helper directive (#2301)
+Tested by: `test/cliBridge/cliPrivacyMasking.test.ts` › masks the prompt before the spawn and restores the stream and the answer · ends a turn with a blocked mask with the notice, before any spawn, and finalizes · a masked recall block alone brings the replayed-answer note · restores a surrogate split across chunks as a whole · never cuts a long line inside a multi-word surrogate · releases text before the holdback on long lines · a helper asked inside a shielded turn masks through the caller handle and does not restore · a helper whose prompt the caller handle cannot mask is not spawned · a helper under a caller handle with the v4 data plane gets the helper directive (#2301)
 Tested by: `test/cliBridge/cliHelperCallerV4Tools2301.test.ts` › offers the v4 verb tools without the render tool · serves v4 verbs through the caller handle and refuses the render · restores surrogates in tool inputs and re-masks the result · keeps the surrogates for a tool that runs on model input
-Tested by: `test/conversationContextHint.test.ts` › masks the block through the turn · drops a block whose masking is blocked, and one whose masking throws — the turn goes on · passes the block through unprotected turns and ignores an empty one
+Tested by: `test/chatContextHint.test.ts` › masks the block through the turn · drops a block whose masking is blocked, and one whose masking throws — the turn goes on · passes the block through unprotected turns and ignores an empty one
 Tested by: none for the loopback re-mask on the main turn and the CLI `System Hint:` line
 
 ## Other holdings

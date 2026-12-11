@@ -2,7 +2,7 @@
 
 <!-- Part 6 of the conductor spec; see conductor.md for the parts. -->
 
-**Code:** `src/conductor/{realStepEffects,actionScope,routes,builderAgent,awaitWorker}.ts`, `…/harness-orchestrator/src/conductorActionScope.ts`,
+**Code:** `src/conductor/{realStepEffects,actionScope,routes,builderAgent,awaitWorker}.ts`, `…/harness-agent-runtime/src/conductorActionScope.ts`,
 `src/consultation/consultationStore.ts`, `packages/conductor-core/src/templateValueSlots.ts`
 
 ## Administrator processes
@@ -31,7 +31,7 @@ a `conductor_only` action is refused and kernel services an action calls read no
 ## Access scopes in runs
 
 <a id="con-36"></a>**CON-36** — A run a person's channel message set off is, for its agent steps, action steps and data
-actions, for the readers of that chat: the run carries `ctx.conversationId`, the readers are enumerated again at
+actions, for the readers of that chat: the run carries `ctx.chatId`, the readers are enumerated again at
 every call however long the run waited, a scoped tool runs only when every reader holds the scope, and a run without the
 reference or whose chat can no longer be enumerated in full is refused (readers are read for Teams only). A run no
 person's message set off (schedule, webhook, administrator start, `workflow` follow-up) is unattended kind `workflow`: its
@@ -69,7 +69,7 @@ generalised). When the workflow builder's agent answers with a privacy refusal, 
 `ConductorBuilderUnavailableError` instead of parsing it as a graph (`503 conductor.builder_unavailable`, also for a
 missing registry or builder agent). An agent step states its live-turn origin: `discussion` for a run carrying the
 discussion authorization, else `workflow`, with `ref` = the workflow id. Human steps keep their own reach (people the
-kernel holds a conversation reference for, group members) and never send through `operatorDirectSend@1`; no step kind
+kernel holds a chat reference for, group members) and never send through `adminDirectSend@1`; no step kind
 messages a directory person (such sends are a plugin action calling the service under its grant); a delivered direct send
 creates no Conductor state, and the person's reply is an ordinary turn of that agent's bot.
 *Source: ADR 0063; ADR 0196; ADR 0376; ADR 0420.*

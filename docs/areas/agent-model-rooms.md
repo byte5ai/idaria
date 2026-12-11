@@ -3,8 +3,8 @@
 <!-- Part 4 of the agent-model spec; see agent-model.md for the list of parts. -->
 
 **Code:** `middleware/src/agentTeams` (`teamCoInvite.ts`, `coupledRooms.ts`, `roomAccess.ts`,
-`roomAccessIndex.ts`, `operatorInstallIntents.ts`), `…/harness-orchestrator/src/routing/managementRouter.ts`,
-`middleware/src/routes/operatorAgentRoomAccess.ts`, `middleware/src/routes/bindingRoomAccess.ts`
+`roomAccessIndex.ts`, `adminInstallIntents.ts`), `…/harness-agent-runtime/src/routing/managementRouter.ts`,
+`middleware/src/routes/adminAgentRoomAccess.ts`, `middleware/src/routes/bindingRoomAccess.ts`
 **Decisions:** [ADR-0389](../adr/0389-inviting-an-agent-into-a-room-lets-the-people-in-that-room-use-it-there.md)
 inviting an agent into a room lets the people there use it,
 [ADR-0384](../adr/0384-an-agent-may-lead-a-team-of-agents.md) teams of agents
@@ -13,7 +13,7 @@ inviting an agent into a room lets the people there use it,
 
 <a id="agt-97"></a>**AGT-97** — Only a `bot_added` event that names the bot (`botChannelKey`) counts.
 The kernel resolves the agent owning the key; without a key, for the channel's default bot or for a
-deleted agent's bot nothing happens. A person's own chat (`conversationType: 'direct'`),
+deleted agent's bot nothing happens. A person's own chat (`chatType: 'direct'`),
 `bot_present` and member changes invite nobody.
 *Source: ADR 0386 item 1; ADR 0389 item 1.*
 
@@ -21,7 +21,7 @@ deleted agent's bot nothing happens. A person's own chat (`conversationType: 'di
 channel states a verified e-mail; a Teams inviter named only by Entra object id is looked up in the
 Entra directory (an active, enabled person), never through a plugin; otherwise the channel's own id
 (for example `user:teams-aad:<oid>`) stays and fails closed. When `POST
-/api/v1/operator/agents/:slug/teams` makes the kernel install the agent's app, the route notes the
+/api/v1/admin/agents/:slug/teams` makes the kernel install the agent's app, the route notes the
 signed-in administrator for that agent and target in memory for ten minutes, used once, void when the
 install does not start or is undone; while the kernel's install into that room runs or is recorded,
 the administrator is the inviter whatever person the channel names, and is checked like any person. A
@@ -36,7 +36,7 @@ routing rule (if the channel names no inviter, only a lead available to everyone
 otherwise each member is `not_available` with the reason in `detail` and the channel is not asked.
 The member's own availability is not asked; a disabled member does not come. A member needs its own
 bot on that channel type (else `no_own_bot`), and the channel type a registered
-`ConversationCoInviteProvider` (else `unsupported`). The provider call is bounded to 30 s; a throw
+`ChatCoInviteProvider` (else `unsupported`). The provider call is bounded to 30 s; a throw
 or timeout is `failed`; an `inviteUrl` is kept only if `https:`; the plugin's `detail` is clipped.
 *Source: ADR 0386 items 2–3.*
 
@@ -46,10 +46,10 @@ and for ten minutes after an `invited` or `failed` outcome; any other `bot_added
 a person inviting it, and its own members are asked for.
 *Source: ADR 0386 item 4.*
 
-<a id="agt-101"></a>**AGT-101** — `conversation_team_invites` holds one row per (channel type,
+<a id="agt-101"></a>**AGT-101** — `chat_team_invites` holds one row per (channel type,
 chat, lead, member) with `status`, `detail`, `invite_url`, `invited_by` (the person who
 added the lead); no message content, no secret. `GET
-/api/v1/operator/agents/:slug/team/invitations` lists what a lead caused, newest first. Every
+/api/v1/admin/agents/:slug/team/invitations` lists what a lead caused, newest first. Every
 `bot_added` of the lead asks again for every member: a present bot answers `already_present` (and
 keeps `brought_by_kernel` if the kernel brought it); an unchanged repeat is not audited; a waiting
 member (`needs_human`, `failed`) whose bot arrives becomes `invited` while its lead is in the room;
@@ -94,7 +94,7 @@ unknown, the channel is not asked.
 member comes with whichever lead is added, stays while another lead holds it, and its kernel-brought
 bot is taken out only when no coupling remains. When a lead comes back, its team is asked for again.
 When an agent joins a team whose lead is in rooms, `memberJoinedTeam` brings it into every room the
-lead's own bot was added to (`conversation_agent_presence`: the row ends when the bot leaves the room,
+lead's own bot was added to (`chat_agent_presence`: the row ends when the bot leaves the room,
 reported or removed by the kernel, or the agent is deleted, and reopens when the bot is added again; a bot
 that merely came along with its lead gets no row (one level), nor does a person's own chat; for a room coupled
 before migration 0133, the lead's co-invitation records, minus those ended because the lead left or was
@@ -106,7 +106,7 @@ team. The presence row grants nothing; its readers are this catch-up and room ac
 *Source: ADR 0386 item 9.*
 
 <a id="agt-106"></a>**AGT-106** — Ends the platform does not report are settled like a reported leave:
-`DELETE /api/v1/operator/agents/:slug/teams/:teamId` (also taking out the lead's kernel-brought
+`DELETE /api/v1/admin/agents/:slug/teams/:teamId` (also taking out the lead's kernel-brought
 members), removing a member from the team (in every room), and deleting an agent (before the
 delete). Disabling an agent ends nothing and removes no bot; the router suspends the exception while
 the lead is disabled. Rows stay as history and go with the purge.
@@ -143,13 +143,13 @@ event the roster is re-read and whoever is off a complete roster loses it (no co
 nothing ends or is added). Disabling the agent ends nothing.
 *Source: ADR 0389 items 6–8.*
 
-<a id="agt-110"></a>**AGT-110** — `conversation_room_access` holds one row per room, agent and person
-with giver, how (`invited`, `joined`, `bound`, `operator`) and end time. The presence row records the
+<a id="agt-110"></a>**AGT-110** — `chat_room_access` holds one row per room, agent and person
+with giver, how (`invited`, `joined`, `bound`, `admin`) and end time. The presence row records the
 last invitation's outcome (`granted`, `inviter_unknown`, `inviter_not_available`,
 `roster_unavailable`) and counts. Routing reads access through one in-memory index reloaded after
 every kernel change and every 30 s, emptied when the read fails. Every change is audited
 `agent.room_access` (actor `system:room-access` or the administrator) with channel type, room, giver and
-principals, never message content. `GET /api/v1/operator/agents/:slug/room-access` lists rooms,
+principals, never message content. `GET /api/v1/admin/agents/:slug/room-access` lists rooms,
 outcome, giver, covered and not covered; `DELETE` on a room takes access back for everyone there
 (invitation and binding rows) until the next invitation; `POST …/refresh` reads the roster now and
 covers it with the administrator as giver.
@@ -162,7 +162,7 @@ availability; no backfill.
 *Source: ADR 0389 item 11.*
 
 <a id="agt-112"></a>**AGT-112** — Binding a chat to an agent (`PUT
-/api/v1/operator/channels/binding`, canvas line) is the same act: the giver is the signed-in
+/api/v1/admin/channels/binding`, canvas line) is the same act: the giver is the signed-in
 administrator, only when that administrator may use the agent (otherwise the binding is written and gives
 nobody anything); covered is the chat's complete roster, read through the agent's own bot,
 else the channel's default bot; later joiners per AGT-108; how = `bound`. The route answers
