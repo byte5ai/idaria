@@ -3,8 +3,8 @@
 # CI's `ci.yml` verifies plumbing (lint / typecheck / unit tests) but never
 # tests LLM behaviour against the pinned model — a model bump or prompt edit can
 # silently regress agent quality (LLM weakness #13, version drift). This job
-# runs a frozen corpus through a real FactCheckPipeline and fails when a
-# known-good input regresses to a worse fact check verdict class.
+# runs a frozen corpus through a real VerifierPipeline and fails when a
+# known-good input regresses to a worse verifier verdict class.
 #
 # NOT run on pull_request: it spends real Anthropic tokens, so it runs on main
 # pushes + manual dispatch + a weekly cron (cost vs. signal). Because it never
@@ -86,7 +86,7 @@ jobs:
         if: steps.guard.outputs.run == 'true'
         run: npm install --no-save --no-audit --no-fund --os=linux --cpu=x64 sharp
 
-      - name: Build workspace packages (@idaria/fact-check + adapter dist/)
+      - name: Build workspace packages (@idaria/verifier + adapter dist/)
         if: steps.guard.outputs.run == 'true'
         run: npm run build
 
