@@ -12,8 +12,8 @@ import { describe, it } from 'node:test';
 //
 // `registry` has many meanings that stay: the installed-plugin registry, the
 // service, tool, route, channel and sandbox registries, the agent registry of
-// the orchestrator, the embedding client registry. `hub` has too: the
-// conversation message and event hubs, and `Hub` as the proper name of the
+// the agent runtime, the embedding client registry. `hub` has too: the
+// chat message and event hubs, and `Hub` as the proper name of the
 // public plugin source. The guard therefore does not forbid the words. It
 // forbids the identifiers, literals, routes and stored names that only the
 // plugin-source and MCP-source meaning ever had.
@@ -190,7 +190,7 @@ describe('glossary — the plugin registry is spelled plugin source, the MCP reg
       "allowedTools: ['SearchMcpRegistry'],",
       "return { ok: false, reason: 'registry_unavailable' };",
       "deps: Pick<BootstrapDeps, 'catalog' | 'registry' | 'log'>,",
-      'deps.log(`registry: orchestrator for "${slug}" hydrated`);',
+      'deps.log(`registry: agent runtime for "${slug}" hydrated`);',
       "const added = logged.find((l) => l.msg === 'registry: agent added');",
       '// `registry.remove` runs after the deactivate',
       'const registryClient = registry.clientFor(model);',
@@ -200,7 +200,7 @@ describe('glossary — the plugin registry is spelled plugin source, the MCP reg
       "const INDEX_PATH = '/registry/index.json';",
       "url: 'https://registry.idaria.ai',",
       'registry_type: pkg.registry_type ?? pkg.registryType,',
-      'conversationMessageHub.publish(event);',
+      'chatMessageHub.publish(event);',
       '// a Hub install goes through the same ingest',
       'const client = new PluginSourceClient({ sources });',
       'SELECT * FROM mcp_sources ORDER BY created_at',

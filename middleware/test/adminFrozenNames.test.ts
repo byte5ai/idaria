@@ -34,7 +34,7 @@ import { publicPaths, STATIC_PUBLIC_PATHS } from '../src/auth/publicPaths.js';
 import { KERNEL_SQL_RELATIONS } from '../src/platform/kernelSqlRelations.js';
 import { validateDeclaredPublicPath } from '../src/platform/publicPathGrants.js';
 import { ADMIN_TOKEN_PATH } from '../src/routes/adminTokenMount.js';
-import { SERVICE_USER_KEY } from '../src/services/mcpDelegation.js';
+import { SERVICE_USER_KEY } from '../src/services/mcpSignInMode.js';
 
 const MIDDLEWARE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (file: string): string => readFileSync(path.join(MIDDLEWARE_ROOT, file), 'utf8');
@@ -85,7 +85,7 @@ describe('frozen name: the keys of the signed privacy receipt', () => {
 
   it('the privacy shield writes the key it always wrote', () => {
     assert.match(
-      read('packages/harness-plugin-privacy-guard/src/service.ts'),
+      read('packages/harness-plugin-privacy-shield/src/service.ts'),
       /\{ operatorClearedFields: clearedByRule \}/,
     );
   });

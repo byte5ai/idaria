@@ -71,7 +71,7 @@ const FALSE_FRIEND_TOKENS = new RegExp(
     // Teams SSO token check, administrator session check.
     `[tT]eamsSso${CAP}\\w*`,
     `Teams SSO ${NOUN}`,
-    `operator-session ${NOUN}`,
+    `admin-session ${NOUN}`,
     // Provider credential check.
     `[pP]roviderCredential${CAP}`,
     // Scanners of skills, MCP tools and plugin packages.
@@ -155,7 +155,7 @@ const ALLOW_LIST: readonly AllowedPath[] = [
     reason: 'Teams SSO token check, OAuth client (PKCE) and session check',
   },
   {
-    pattern: /^(src\/plugins|test)\/oauth\/|^src\/services\/mcpOAuth(Client|Service)\.ts$|^test\/(mcpOAuth|pkceSdk|mcpRegistrySchema\.pg)\.test\.ts$|^packages\/plugin-api\/src\/pkce\.ts$|^packages\/llm-provider\/src\/oauthDeviceFlow\.ts$/,
+    pattern: /^(src\/plugins|test)\/oauth\/|^src\/services\/mcpOAuth(Client|Service)\.ts$|^test\/(mcpOAuth|pkceSdk|mcpSourceSchema\.pg)\.test\.ts$|^packages\/plugin-api\/src\/pkce\.ts$|^packages\/llm-provider\/src\/oauthDeviceFlow\.ts$/,
     reason: 'PKCE code value of an OAuth flow (RFC 7636)',
   },
   {
@@ -171,7 +171,7 @@ const ALLOW_LIST: readonly AllowedPath[] = [
     reason: 'scanners of imported skills, MCP tools and plugin packages',
   },
   {
-    pattern: /^test\/(skillVerdict\w*|skillImportVerdictResponse|pluginVerdictStore\.pg|agentBuilderOperatorJob)\.test\.ts$|^test\/adversarial\/adversarialModel\.ts$/,
+    pattern: /^test\/(skillVerdict\w*|skillImportVerdictResponse|pluginVerdictStore\.pg|agentBuilderAdminJob|botSignInModeAcknowledgementMigration\.pg)\.test\.ts$|^test\/adversarial\/adversarialModel\.ts$/,
     reason: 'tests of the skill, MCP tool and plugin package scanners',
   },
   {

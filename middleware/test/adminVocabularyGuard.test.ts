@@ -104,7 +104,7 @@ const ALLOW_LIST: readonly AllowedPath[] = [
     reason: 'the one module that spells the former file name of the UI preferences, to move the files',
   },
   {
-    pattern: /^packages\/harness-orchestrator\/src\/chatSessionAvatarPath\.ts$/,
+    pattern: /^packages\/harness-agent-runtime\/src\/chatSessionAvatarPath\.ts$/,
     reason: 'the one module that spells the former avatar route, to move it in stored web chats',
   },
   {
@@ -121,7 +121,7 @@ const ALLOW_LIST: readonly AllowedPath[] = [
   },
   // ── frozen: the shared MCP token key and the root of the callback path ────
   {
-    pattern: /^src\/services\/mcpDelegation\.ts$/,
+    pattern: /^src\/services\/mcpSignInMode\.ts$/,
     reason:
       "SERVICE_USER_KEY: the key of the instance's shared MCP token in mcp_oauth_tokens; a per-user key is an opaque identity-provider subject, so no other literal is provably free",
   },
@@ -130,11 +130,11 @@ const ALLOW_LIST: readonly AllowedPath[] = [
     reason: 'comments that quote that key literal',
   },
   {
-    pattern: /^test\/(mcpOAuth|mcpOAuthDisconnect|mcpOAuthTokenState|mcpAuthDiscoveryUnavailable|mcpServerEndpointGuardRoute|orchestrator\/mcpUserKeyProducer)\.test\.ts$/,
+    pattern: /^test\/(mcpOAuth|mcpOAuthDisconnect|mcpOAuthTokenState|mcpAuthDiscoveryUnavailable|mcpServerEndpointGuardRoute|agentRuntime\/mcpUserKeyProducer)\.test\.ts$/,
     reason: 'tests that store and resolve tokens under that key',
   },
   {
-    pattern: /^test\/(mcpRegistrySchema|mcpDelegationBackfillMigration)\.pg\.test\.ts$/,
+    pattern: /^test\/(mcpSourceSchema|mcpSignInModeBackfillMigration)\.pg\.test\.ts$/,
     reason: 'pg tests of the token table and of migration 0031, which matches that key',
   },
   {
@@ -155,7 +155,7 @@ const ALLOW_LIST: readonly AllowedPath[] = [
   },
   // ── false friends ─────────────────────────────────────────────────────────
   {
-    pattern: /^packages\/harness-plugin-fast-path\/src\/(literalStripping|refreshRecipes)\.ts$/,
+    pattern: /^packages\/harness-plugin-fast-lane\/src\/(literalStripping|refreshRecipes)\.ts$/,
     reason: 'query and domain operators (Odoo domains, FetchXML dates)',
   },
   {
@@ -171,7 +171,7 @@ const ALLOW_LIST: readonly AllowedPath[] = [
     reason: 'spreadsheet formula operators',
   },
   {
-    pattern: /^packages\/harness-plugin-privacy-guard\/src\/roleNouns\.ts$/,
+    pattern: /^packages\/harness-plugin-privacy-shield\/src\/roleNouns\.ts$/,
     reason: "a word in users' text that the privacy shield treats as a role noun",
   },
   {

@@ -9,9 +9,9 @@
  *     in the labels keyed by a file's path, refuses to overwrite a file that
  *     already exists under the new path, and is a no-op without the memory
  *     store's table;
- *   - knowledge-graph 0043 moves the usage source, the tool-call context and
+ *   - knowledge-graph 0045 moves the usage source, the tool-call context and
  *     the paths quoted in graph properties;
- *   - routines 0015 moves the routine target's profile key whatever the
+ *   - routines 0016 moves the routine target's profile key whatever the
  *     handle's column is called;
  *   - each file applied twice, like schema CI does.
  *
@@ -40,8 +40,8 @@ const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CORE_MIGRATIONS = resolve(HERE, '..', 'migrations');
 const CORE_FILE = '0162_agent_runtime_names.sql';
-const GRAPH_FILE = resolve(HERE, '..', 'packages/harness-knowledge-graph-neon/src/migrations/0043_agent_runtime_names.sql');
-const ROUTINES_FILE = resolve(HERE, '..', 'src/plugins/routines/migrations/0015_routine_target_agent_profile.sql');
+const GRAPH_FILE = resolve(HERE, '..', 'packages/harness-knowledge-graph-neon/src/migrations/0045_agent_runtime_names.sql');
+const ROUTINES_FILE = resolve(HERE, '..', 'src/plugins/routines/migrations/0016_routine_target_agent_profile.sql');
 const MEMORY_FILES_DDL = resolve(HERE, '..', 'packages/harness-memory-postgres/src/migrations/0001_memory_files.sql');
 
 const OLD_TREE = '/memories/orchestrators';
@@ -195,7 +195,7 @@ describe('migration 0162 — the private memory tree', { skip: !pgAvailable }, (
   });
 });
 
-describe('knowledge-graph 0043 and routines 0015 — stored values', { skip: !pgAvailable }, () => {
+describe('knowledge-graph 0045 and routines 0016 — stored values', { skip: !pgAvailable }, () => {
   const schema = scratch('values');
   let pool: Pool;
 
@@ -204,8 +204,8 @@ describe('knowledge-graph 0043 and routines 0015 — stored values', { skip: !pg
     // Old-shaped tables, reduced to the columns the files touch.
     await pool.query('CREATE TABLE token_usage (id SERIAL PRIMARY KEY, source TEXT NOT NULL)');
     await pool.query(`CREATE TABLE graph_nodes (id SERIAL PRIMARY KEY, type TEXT NOT NULL, properties JSONB NOT NULL DEFAULT '{}')`);
-    await pool.query('CREATE TABLE routines (id SERIAL PRIMARY KEY, conversation_ref JSONB NOT NULL, originator JSONB NULL)');
-    await pool.query(`INSERT INTO token_usage (source) VALUES ($1), ('helper research'), ('verifier')`, [OLD_SOURCE]);
+    await pool.query('CREATE TABLE routines (id SERIAL PRIMARY KEY, chat_ref JSONB NOT NULL, originator JSONB NULL)');
+    await pool.query(`INSERT INTO token_usage (source) VALUES ($1), ('helper research'), ('fact-check')`, [OLD_SOURCE]);
     await pool.query(
       `INSERT INTO graph_nodes (type, properties) VALUES
          ('ToolCall', $1), ('ToolCall', '{"agentContext":"research","toolName":"x"}'),
@@ -216,7 +216,7 @@ describe('knowledge-graph 0043 and routines 0015 — stored values', { skip: !pg
         JSON.stringify({ path: `${OLD_TREE}/mira/a.md` }),
       ],
     );
-    await pool.query(`INSERT INTO routines (conversation_ref, originator) VALUES ($1, NULL), ($2, '{"kind":"account"}'), ('[]', NULL)`, [
+    await pool.query(`INSERT INTO routines (chat_ref, originator) VALUES ($1, NULL), ($2, '{"kind":"account"}'), ('[]', NULL)`, [
       JSON.stringify({ channel: 'teams', [OLD_PROFILE_KEY]: 'inherit' }),
       JSON.stringify({ channel: 'teams' }),
     ]);
@@ -227,12 +227,12 @@ describe('knowledge-graph 0043 and routines 0015 — stored values', { skip: !pg
     await dropSchema(schema);
   });
 
-  it('0043 moves the usage source, the tool-call context and quoted paths; twice changes nothing', async () => {
+  it('0045 moves the usage source, the tool-call context and quoted paths; twice changes nothing', async () => {
     const sql = await readFile(GRAPH_FILE, 'utf8');
     await pool.query(sql);
     await pool.query(sql);
     const sources = await pool.query<{ source: string }>('SELECT source FROM token_usage ORDER BY id');
-    assert.deepEqual(sources.rows.map((r) => r.source), ['agent-runtime', 'helper research', 'verifier']);
+    assert.deepEqual(sources.rows.map((r) => r.source), ['agent-runtime', 'fact-check', 'helper research']);
     const nodes = await pool.query<{ type: string; properties: Record<string, unknown> }>(
       'SELECT type, properties FROM graph_nodes ORDER BY id',
     );
@@ -244,19 +244,19 @@ describe('knowledge-graph 0043 and routines 0015 — stored values', { skip: !pg
     ]);
   });
 
-  it('0015 renames the profile key and keeps its value; twice changes nothing', async () => {
+  it('0016 renames the profile key and keeps its value; twice changes nothing', async () => {
     const sql = await readFile(ROUTINES_FILE, 'utf8');
     await pool.query(sql);
     await pool.query(sql);
-    const rows = await pool.query<{ conversation_ref: unknown; originator: unknown }>(
-      'SELECT conversation_ref, originator FROM routines ORDER BY id',
+    const rows = await pool.query<{ chat_ref: unknown; originator: unknown }>(
+      'SELECT chat_ref, originator FROM routines ORDER BY id',
     );
-    assert.deepEqual(rows.rows.map((r) => r.conversation_ref), [{ channel: 'teams', agentProfile: 'inherit' }, { channel: 'teams' }, []]);
+    assert.deepEqual(rows.rows.map((r) => r.chat_ref), [{ channel: 'teams', agentProfile: 'inherit' }, { channel: 'teams' }, []]);
     assert.deepEqual(rows.rows[1]!.originator, { kind: 'account' });
   });
 
-  it('0015 finds the handle whatever its column is called', async () => {
-    await pool.query('ALTER TABLE routines RENAME COLUMN conversation_ref TO delivery_handle');
+  it('0016 finds the handle whatever its column is called', async () => {
+    await pool.query('ALTER TABLE routines RENAME COLUMN chat_ref TO delivery_handle');
     await pool.query(`INSERT INTO routines (delivery_handle) VALUES ($1)`, [JSON.stringify({ [OLD_PROFILE_KEY]: 'bare' })]);
     await pool.query(await readFile(ROUTINES_FILE, 'utf8'));
     const row = await pool.query<{ delivery_handle: unknown }>('SELECT delivery_handle FROM routines ORDER BY id DESC LIMIT 1');

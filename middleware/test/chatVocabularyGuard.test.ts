@@ -111,7 +111,7 @@ const ALLOWED_PLACES: readonly AllowedPlace[] = [
   {
     file: /\/migrations\/\d{4}_[a-z0-9_]+\.sql$/,
     reason:
-      'applied migrations are never edited; the renaming migrations (core 0161, knowledge-graph 0043, Conductor 0024, routines 0015) name the old objects and values they move',
+      'applied migrations are never edited; the renaming migrations (core 0161, knowledge-graph 0044, Conductor 0024, routines 0015) name the old objects and values they move',
   },
   {
     file: /^packages\/transcription-adapter-openai\//,
@@ -168,6 +168,15 @@ const ALLOWED_PLACES: readonly AllowedPlace[] = [
     file: /^test\/.*\.pg\.test\.ts$/,
     line: /\d{4}_[a-z0-9_]+\.sql|\d{4}_[a-z0-9_]+'/,
     reason: 'a pg test that applies named migration files spells their file names',
+  },
+  {
+    file: /^test\/botVocabularyGuard\.test\.ts$/,
+    line: /'migrations\/\d{4}_[a-z0-9_]+\.sql'/,
+    reason: 'the allow-list of another guard names an applied migration file',
+  },
+  {
+    file: /^test\/(adminRenameMigration|blueprintModeratorRenameMigrations)\.pg\.test\.ts$/,
+    reason: 'build old-shaped rows for core 0155, 0156 and 0160, which run before 0161 renames these tables and columns',
   },
   {
     file: /^(src|test)\//,

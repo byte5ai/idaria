@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
-import { CONVERSATION_REACTIONS } from '@idaria/plugin-api';
+import { CHAT_REACTIONS } from '@idaria/plugin-api';
 
 import { KERNEL_SQL_RELATIONS } from '../src/platform/kernelSqlRelations.js';
 import { MIDDLEWARE, vocabularyGuardTests } from './_helpers/identifierVocabularyGuard.js';
@@ -64,7 +64,7 @@ describe('the administrator\'s yes to a verdict is spelled acknowledgement', () 
       "router.post('/:slug/incident/acknowledge', handler);",
       'UPDATE conductor_workflow_incidents SET acknowledged_by = $2, acknowledged_at = now()',
       "code: 'incident_ack_failed'",
-      "export const CONVERSATION_REACTIONS = ['acknowledge'];",
+      "export const CHAT_REACTIONS = ['acknowledge'];",
       "fire('ack', () => hooks.sendAck(paceAckText(opts.locale)));",
       '"fallbackTransitionId": "t-ack-timeout",',
       'SELECT receipt FROM turn_receipts WHERE turn_id = $1',
@@ -83,6 +83,6 @@ describe('the administrator\'s yes to a verdict is spelled acknowledgement', () 
 
   it('frozen: an incident is acknowledged, and an agent reacts with acknowledge', () => {
     assert.match(readFileSync(join(MIDDLEWARE, 'src/conductor/routes.ts'), 'utf8'), /\/incident\/acknowledge/);
-    assert.deepEqual([...CONVERSATION_REACTIONS], ['acknowledge']);
+    assert.deepEqual([...CHAT_REACTIONS], ['acknowledge']);
   });
 });

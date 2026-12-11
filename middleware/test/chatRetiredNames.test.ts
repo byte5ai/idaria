@@ -26,7 +26,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { AI_DISCLOSURE_FREQUENCIES, isAiDisclosureFrequency } from '../packages/harness-channel-sdk/src/disclosureFrequency.js';
-import { ARCHETYPE_ADDITIONS } from '../packages/harness-orchestrator/src/registry/archetype.js';
+import { BLUEPRINT_ADDITIONS } from '../packages/harness-agent-runtime/src/registry/blueprint.js';
 import { KERNEL_PUBLISHED_SERVICE_NAMES } from '../src/platform/kernelServiceNames.js';
 import { CHAT_FREQUENCY, CHAT_FREQUENCY_KEY, RETIRED_CHAT_FREQUENCY, rewriteChatStoredConfig } from '../src/plugins/chatStoredConfig.js';
 import { FileInstalledRegistry } from '../src/plugins/fileInstalledRegistry.js';
@@ -186,7 +186,7 @@ ${extra}`;
       assert.ok(KERNEL_PUBLISHED_SERVICE_NAMES.has(successor), successor);
     }
     for (const successor of RENAMED_CHAT_ADDITIONS.values()) {
-      assert.ok((ARCHETYPE_ADDITIONS as readonly string[]).includes(successor), successor);
+      assert.ok((BLUEPRINT_ADDITIONS as readonly string[]).includes(successor), successor);
     }
   });
 
@@ -205,12 +205,12 @@ ${extra}`;
   });
 
   it('names the blueprint addition', () => {
-    const found = retiredManifestNameOf({ identity: { kind: 'archetype' }, archetype: { id: 'x', omits: [], adds: ['conversation_messages'] } });
+    const found = retiredManifestNameOf({ identity: { kind: 'blueprint' }, blueprint: { id: 'x', omits: [], adds: ['conversation_messages'] } });
     assert.deepEqual(
       { reason: found?.reason, field: found?.field, name: found?.name, renamedTo: found?.renamedTo },
-      { reason: 'retired_manifest_name', field: 'archetype.adds', name: 'conversation_messages', renamedTo: 'chat_messages' },
+      { reason: 'retired_manifest_name', field: 'blueprint.adds', name: 'conversation_messages', renamedTo: 'chat_messages' },
     );
-    assert.equal(renamedChatNameOf({ archetype: { adds: ['chat_messages'] } }), undefined);
+    assert.equal(renamedChatNameOf({ blueprint: { adds: ['chat_messages'] } }), undefined);
   });
 
   it('the loader rejects the manifest and says why; the corrected manifest loads', async () => {

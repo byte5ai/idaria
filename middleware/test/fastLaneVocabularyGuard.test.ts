@@ -57,7 +57,7 @@ const ALLOWED: Readonly<Record<string, string>> = {
   // The cut itself: code and tests that name the retired spelling to refuse or move it.
   'packages/harness-plugin-fast-lane/src/retiredConfigKeys.ts': 'refuses the retired setup keys by name',
   'src/plugins/fastLaneStoredConfig.ts': 'moves the retired setup keys of the stored configuration',
-  'src/plugins/archetypeManifest.ts': 'refuses the retired omission value by name',
+  'src/plugins/blueprintManifest.ts': 'refuses the retired omission value by name',
   'test/fastLaneVocabularyGuard.test.ts': 'this guard',
 };
 
@@ -78,11 +78,11 @@ const FALSE_FRIENDS: Readonly<Record<string, string>> = {
   'memoryNoteSurrogates.ts': 'no surrogate in the text',
   'mcpSourceClient.ts': 'entry found on the first page',
   'index.ts': 'agent registry reload with an empty plan (packages/harness-agent-runtime/src/registry)',
-  'orchestrator.ts': 'the hardcoded memory-tool dispatch (issue #474)',
+  'agentRuntime.ts': 'the hardcoded memory-tool dispatch (issue #474)',
   'pluginToolsReadyGate.test.ts': 'tests that dispatch',
   'slice1bUserCluster.test.ts': 'known identity at login',
   'channelIdentityAuthSubject.pg.test.ts': 'known identity at login',
-  'channelIdentityRouting.test.ts': 'known identity at login',
+  'botRouting.test.ts': 'known identity at login',
 };
 
 function isAllowed(path: string): boolean {
@@ -209,7 +209,7 @@ describe('glossary — fast lane names that stay', () => {
     const manifest = read('packages/harness-plugin-fast-lane/manifest.yaml');
     assert.match(manifest, /fastLane@1/);
     assert.match(manifest, /key: "fast_lane_tools"/);
-    assert.match(read('src/plugins/archetypeManifest.ts'), /'fast_lane'/);
+    assert.match(read('src/plugins/blueprintManifest.ts'), /'fast_lane'/);
   });
 
   it('the learned plans and the answer cache stay at their memory paths', () => {

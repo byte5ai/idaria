@@ -74,7 +74,7 @@ describe('an MCP server\'s delegation is spelled sign-in mode', () => {
       'const tokens: DelegatedTokenSet = await store.refreshDelegatedToken(tenant);',
       "res.status(409).json({ error: 'delegated_sign_in_required' });",
       '// Spec 2042 §5.4 — consultation instead of delegation.',
-      "description: 'Orchestrator, der Delegation, Eskalation und Teamstruktur steuert.',",
+      "description: 'Agent runtime, der Delegation, Eskalation und Teamstruktur steuert.',",
       'delegation.toolInnerCalls += 1;',
       '// a helper answers one delegated question',
       'delegate_id TEXT NOT NULL,',

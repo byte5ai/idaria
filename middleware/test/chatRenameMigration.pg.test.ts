@@ -1,6 +1,6 @@
 /**
  * Wave R3 — the renaming migrations against a real Postgres, with rows that
- * exist before they run: core 0161, knowledge-graph 0043, Conductor 0024 and
+ * exist before they run: core 0161, knowledge-graph 0044, Conductor 0024 and
  * routines 0015 turn the objects named after conversations into chat objects,
  * and the stored values follow.
  *
@@ -38,7 +38,7 @@ const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SERIES = {
   core: { dir: resolve(ROOT, 'migrations'), file: '0161_conversation_to_chat.sql' },
-  graph: { dir: resolve(ROOT, 'packages/harness-knowledge-graph-neon/src/migrations'), file: '0043_conversation_to_chat.sql' },
+  graph: { dir: resolve(ROOT, 'packages/harness-knowledge-graph-neon/src/migrations'), file: '0044_conversation_to_chat.sql' },
   conductor: { dir: resolve(ROOT, 'src/conductor/migrations'), file: '0024_conversation_to_chat.sql' },
   routines: { dir: resolve(ROOT, 'src/plugins/routines/migrations'), file: '0015_conversation_to_chat.sql' },
 } as const;
@@ -51,7 +51,7 @@ const TEAMS_REF = {
   bot: { id: '28:bot' },
 };
 
-describe('migrations 0161 / 0043 / 0024 / 0015 — conversation objects become chat objects', { skip: !pgAvailable }, () => {
+describe('migrations 0161 / 0044 / 0024 / 0015 — conversation objects become chat objects', { skip: !pgAvailable }, () => {
   let pool: Pool;
   let agentId: string;
   let subscriptionId: string;

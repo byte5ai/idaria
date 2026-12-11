@@ -23,7 +23,7 @@ const MIDDLEWARE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '
 /** The rename file of each series, by the directory it lives in. */
 export const CHAT_RENAME_MIGRATIONS = {
   core: '0161_conversation_to_chat.sql',
-  graph: '0043_conversation_to_chat.sql',
+  graph: '0044_conversation_to_chat.sql',
   conductor: '0024_conversation_to_chat.sql',
   routines: '0015_conversation_to_chat.sql',
 } as const;

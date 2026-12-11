@@ -407,7 +407,7 @@ names are not aliased: what still carries one is refused by name.
   | end-of-service reason and notice code `archetype_plugin_removed` | `blueprint_plugin_removed` |
   | `FACILITATION_ENGINE_CAPABILITY` (`facilitationEngine@1`) | `MODERATION_ENGINE_CAPABILITY` (`moderationEngine@1`) |
   | `FACILITATION_FOLLOWUP_SERVICE_NAME` (`facilitation.followup`), `FacilitationFollowupService`, `FollowupGrant.facilitationId` | `MODERATION_FOLLOWUP_SERVICE_NAME` (`moderation.followup`), `ModerationFollowupService`, `FollowupGrant.moderationId` |
-  | service `facilitatorConversations@1`, refusal `not_facilitator` | `moderatorConversations@1`, `not_moderator` |
+  | service `facilitatorConversations@1`, refusal `not_facilitator` | `moderatorChats@1`, `not_moderator` |
   | trigger context kind `facilitation` | `moderation` |
   | decoration id `facilitation_poll` (channel plugins render it) | `moderation_poll` |
 
@@ -729,7 +729,7 @@ the update does not come up, restore the database backup together with the old i
 the *agent runtime*; the deterministic layer below it (routing, configuration, memory scoping,
 migrations) is the *management layer*. The former word for both is gone as a hard cut: no alias,
 nothing is read under two names. The kernel moves its own stored data at boot (core migration
-`0162`, knowledge-graph `0043`, routines `0015`, and a rename of the core migration ledger before
+`0162`, knowledge-graph `0045`, routines `0016`, and a rename of the core migration ledger before
 it is read). These are renames of stored data, not additive migrations: the previous kernel does
 not find its ledger, its memory tree or its usage source again. If the update does not come up,
 restore the database backup together with the old image. Back up before you update.
@@ -791,7 +791,7 @@ What changes for callers and plugins:
   `agent_runtime_failure`; run traces answer `agentToolCalls` instead of `orchestratorToolCalls`.
 - **Plugin API (`@idaria/plugin-api` 2.0.0, unreleased).** `RoutineOrchestratorProfile` →
   `RoutineAgentProfile`; `RoutineTarget.orchestratorProfile` → `agentProfile` (stored routine
-  targets are rewritten by routines migration `0015`); `RunTrace.orchestratorToolCalls` and
+  targets are rewritten by routines migration `0016`); `RunTrace.orchestratorToolCalls` and
   `RunTraceView.orchestratorToolCalls` → `agentToolCalls`; the documented value of
   `RunToolCall.agentContext` for a top-level tool call is `'agent-runtime'`.
 - **Channel SDK.** `orchestratorToolCalls` on the turn result → `agentToolCalls`.
@@ -830,7 +830,7 @@ aliased: what still carries one is refused by name, or moved once by a migration
 
 **Back up the database before you update, and do not rely on the automatic rollback.** This
 release renames ten tables and their columns (core migration `0161_conversation_to_chat.sql`,
-knowledge-graph `0043_conversation_to_chat.sql`, Conductor `0024_conversation_to_chat.sql`,
+knowledge-graph `0044_conversation_to_chat.sql`, Conductor `0024_conversation_to_chat.sql`,
 routines `0015_conversation_to_chat.sql`). The self-updater rolls back images, not migrations:
 the previous kernel cannot read the renamed schema. If the update does not come up, restore
 the database backup together with the old image.
@@ -907,7 +907,7 @@ the database backup together with the old image.
   | `conversationRosters` | `chatRosters` |
   | `conversationEvents` | `chatEvents` |
   | `conversationContext@1` | `chatContext@1` |
-  | `facilitatorConversations@1` | `facilitatorChats@1` |
+  | `facilitatorConversations@1` | `moderatorChats@1` |
   | blueprint addition `conversation_messages` | `chat_messages` |
 
   The service majors stay; only the names change. In `@idaria/plugin-api` 2.0.0 the types

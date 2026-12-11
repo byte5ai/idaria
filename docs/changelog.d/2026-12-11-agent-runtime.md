@@ -8,8 +8,8 @@ a hard cut without aliases. The runtime is the **agent runtime** (`AgentRuntime`
 (`management_layer_unavailable`, `createChannelDispatcher`, `applyCoreMigrations`, ledger
 `_core_migrations`). Stored data follows: core migration `0162` moves the per-agent private
 memory tree to `/memories/private/<slug>/` with its discretion labels, knowledge-graph migration
-`0043` moves the usage source and the tool-call context to `agent-runtime` and the paths quoted
-in graph properties, routines migration `0015` renames the routine target's profile key to
+`0045` moves the usage source and the tool-call context to `agent-runtime` and the paths quoted
+in graph properties, routines migration `0016` renames the routine target's profile key to
 `agentProfile`, and the migrator renames the core ledger before it reads it. The environment
 variables are `AGENT_RUNTIME_MODEL`, `AGENT_RUNTIME_MAX_TOKENS`, `AGENT_RUNTIME_MODEL_ROUTING`
 and `CORE_MIGRATIONS_DIR`; an old name that is still set refuses boot. The plugin's setup keys

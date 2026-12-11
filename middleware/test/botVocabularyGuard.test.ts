@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
-import { ARCHETYPE_ADDITIONS, ARCHETYPE_REQUIREMENTS } from '@idaria/orchestrator';
+import { BLUEPRINT_ADDITIONS, BLUEPRINT_REQUIREMENTS } from '@idaria/orchestrator';
 import { PERSON_IDENTITY_FORMS } from '@idaria/plugin-api';
 
 import { MIDDLEWARE, vocabularyGuardTests } from './_helpers/identifierVocabularyGuard.js';
@@ -113,7 +113,7 @@ describe('an agent\'s channel account is spelled bot', () => {
   });
 
   it('the manifest words are the bot words', () => {
-    assert.deepEqual([...ARCHETYPE_REQUIREMENTS], ['own_bot']);
-    assert.ok((ARCHETYPE_ADDITIONS as readonly string[]).includes('own_bot_send'));
+    assert.deepEqual([...BLUEPRINT_REQUIREMENTS], ['own_bot']);
+    assert.ok((BLUEPRINT_ADDITIONS as readonly string[]).includes('own_bot_send'));
   });
 });

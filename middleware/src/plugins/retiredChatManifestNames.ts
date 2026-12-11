@@ -21,7 +21,7 @@ export const RENAMED_CHAT_CAPABILITIES: ReadonlyMap<string, string> = new Map([
   ['conversationRosters', 'chatRosters'],
   ['conversationEvents', 'chatEvents'],
   ['conversationContext', 'chatContext'],
-  ['facilitatorConversations', 'facilitatorChats'],
+  ['facilitatorConversations', 'moderatorChats'],
 ]);
 
 /** Retired value of the blueprint block's `adds` list → the value that replaces it. */

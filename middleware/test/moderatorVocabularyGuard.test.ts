@@ -49,11 +49,12 @@ const GUARD: WordGuard = {
     // Frozen names.
     'src/platform/kernelSqlRelations.ts': 'the old function names stay protected from plugins (derived from the migration files)',
     // False friends: the word in text people write, not a name of the code.
-    'packages/harness-plugin-privacy-guard/src/roleNouns.ts': 'role nouns the Privacy Shield recognises in user text',
+    'packages/harness-plugin-privacy-shield/src/roleNouns.ts': 'role nouns the Privacy Shield recognises in user text',
     'packages/harness-agent-runtime/src/workingModeIdentity.ts': 'matchers over administrator-written working modes',
     'test/moderatorWorkingModes.test.ts': 'feeds those matchers the word administrators still write',
     // The cut itself: code and tests that name the retired spelling to refuse or migrate it.
     'src/plugins/formerBlueprintNames.ts': 'the former blueprint id, spelled once to refuse it by name',
+    'src/plugins/retiredChatManifestNames.ts': 'the retired service name of the moderator chats, spelled once to refuse it by name',
     'test/retiredManifestNames.test.ts': 'proves the former blueprint id is refused in manifests',
     'test/moderatorEngineRoutes.test.ts': 'proves the former blueprint id is refused on create',
     'test/blueprintModeratorRenameMigrations.pg.test.ts': 'seeds old-shaped rows for the rename migrations',

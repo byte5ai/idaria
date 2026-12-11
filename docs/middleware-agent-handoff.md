@@ -15017,7 +15017,7 @@ zurückkommt. Die Allow-List des Guards nennt jede Ausnahme mit Grund.
   Werte: Trigger-Kontext und -Ziel `chat`, die drei Kernel-Events `chat.*`, Pfade
   `ctx.chatId` / `event.chatId`, Ziele von Execution-Scopes und -Autorisierungen, die eigenen
   Zustell-Referenzen des Kernels, offene Kartenfragen, `ai_disclosure_frequency: per_chat`).
-  KG-Serie `0043_conversation_to_chat.sql` (`teams_chat_refs`, `teams_attachments.chat_id`),
+  KG-Serie `0044_conversation_to_chat.sql` (`teams_chat_refs`, `teams_attachments.chat_id`),
   Conductor `0024_conversation_to_chat.sql` (`conductor_channel_bindings.chat_ref`,
   Lauf-Kontext, gespeicherte Graphen), Routinen `0015_conversation_to_chat.sql`
   (`routines.chat_ref`). `PgChatMessageStore` nennt zwei Namen als String

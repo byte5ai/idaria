@@ -4467,7 +4467,7 @@ export class AgentRuntime {
       const parsed = parseToolEmittedClarifyingQuestion(content);
       if (parsed) return parsed;
       if (usesRetiredClarifyingQuestionKey(content)) {
-        console.error(`[orchestrator] ${retiredClarifyingQuestionKeyMessage()}`);
+        console.error(`[agent-runtime] ${retiredClarifyingQuestionKeyMessage()}`);
       }
     }
     return undefined;

@@ -29,7 +29,7 @@ import {
 } from '../packages/harness-plugin-fast-lane/src/retiredConfigKeys.js';
 import { createFastLaneService, type FastLaneService } from '../packages/harness-plugin-fast-lane/src/service.js';
 import { classifyActivationError, isAdministratorBlockedActivation } from '../src/plugins/activationFailure.js';
-import { readArchetypeManifest } from '../src/plugins/archetypeManifest.js';
+import { readBlueprintManifest } from '../src/plugins/blueprintManifest.js';
 import {
   FAST_LANE_PLUGIN_ID,
   fastLaneConfigWithCurrentKeys,
@@ -54,7 +54,7 @@ function serviceOver(config: Readonly<Record<string, unknown>>): FastLaneService
   return createFastLaneService({
     config: { get: <T>(key: string): T | undefined => config[key] as T | undefined },
     model: 'class:fast',
-    privacyGuard: () => undefined,
+    privacyShield: () => undefined,
     privacyForced: () => false,
     log: () => undefined,
     plans: createLearnedPlanStore({ log: () => undefined }),
@@ -204,28 +204,28 @@ describe('fast lane — the retired omission value is refused by name', () => {
   const RETIRED_OMISSION = ['fast', 'path'].join('_');
 
   it('omits naming the retired value says what to write', () => {
-    const read = readArchetypeManifest({ id: 'coach', omits: ['memory', RETIRED_OMISSION] });
+    const read = readBlueprintManifest({ id: 'coach', omits: ['memory', RETIRED_OMISSION] });
     assert.ok('error' in read);
-    assert.match(read.error, new RegExp(`archetype\\.omits names '${RETIRED_OMISSION}', which is called 'fast_lane'`));
+    assert.match(read.error, new RegExp(`blueprint\\.omits names '${RETIRED_OMISSION}', which is called 'fast_lane'`));
     assert.match(read.error, /rename it in the manifest/);
   });
 
   it('omission_reasons keyed by the retired value is refused the same way', () => {
-    const read = readArchetypeManifest({ id: 'coach', omits: ['fast_lane'], omission_reasons: { [RETIRED_OMISSION]: 'no lookups' } });
+    const read = readBlueprintManifest({ id: 'coach', omits: ['fast_lane'], omission_reasons: { [RETIRED_OMISSION]: 'no lookups' } });
     assert.ok('error' in read);
-    assert.match(read.error, new RegExp(`archetype\\.omission_reasons names '${RETIRED_OMISSION}', which is called 'fast_lane'`));
+    assert.match(read.error, new RegExp(`blueprint\\.omission_reasons names '${RETIRED_OMISSION}', which is called 'fast_lane'`));
   });
 
   it('upload, install and boot get the same named refusal', () => {
-    const retired = retiredManifestNameOf({ identity: { kind: 'archetype' }, archetype: { id: 'coach', omits: [RETIRED_OMISSION] } });
+    const retired = retiredManifestNameOf({ identity: { kind: 'blueprint' }, blueprint: { id: 'coach', omits: [RETIRED_OMISSION] } });
     assert.equal(retired?.reason, 'retired_manifest_name');
-    assert.equal(retired?.field, 'archetype.omits');
+    assert.equal(retired?.field, 'blueprint.omits');
     assert.equal(retired?.name, RETIRED_OMISSION);
     assert.equal(retired?.renamedTo, 'fast_lane');
   });
 
   it('the control: the current value is accepted', () => {
-    const read = readArchetypeManifest({ id: 'coach', omits: ['fast_lane'] });
+    const read = readBlueprintManifest({ id: 'coach', omits: ['fast_lane'] });
     assert.ok(!('error' in read), 'error' in read ? read.error : '');
   });
 });

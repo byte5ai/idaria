@@ -22,7 +22,7 @@ import { rewriteAdminNames, rewriteAdminNamesInInstalledRegistry } from '../src/
 
 const AGENT_RUNTIME = '@idaria/orchestrator';
 const NOTE = 'Antworten können Fehler enthalten. Fragen an it@example.com.';
-const MANIFEST = path.resolve(import.meta.dirname, '../packages/harness-orchestrator/manifest.yaml');
+const MANIFEST = path.resolve(import.meta.dirname, '../packages/harness-agent-runtime/manifest.yaml');
 
 function oldShape(): unknown {
   return {

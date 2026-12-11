@@ -90,7 +90,7 @@ const ALLOW_LIST: readonly AllowedPath[] = [
   {
     pattern: /\/migrations\/\d{4}_[a-z0-9_]+\.sql$/,
     reason:
-      'applied migrations are never edited; the renaming migrations (core 0162, knowledge-graph 0043, routines 0015) name the old values they move',
+      'applied migrations are never edited; the renaming migrations (core 0162, knowledge-graph 0045, routines 0016) name the old values they move',
   },
   {
     pattern: /^src\/retiredAgentRuntimeEnv\.ts$/,
@@ -118,12 +118,12 @@ const ALLOW_LIST: readonly AllowedPath[] = [
     reason: 'names the applied migration file 0001 that created its tables; the file name is recorded in every ledger',
   },
   {
-    pattern: /^test\/(agentArchetype|agentIdentityStore|conversationMessages|managementLayerTables|turnUploadStore)\.pg\.test\.ts$/,
+    pattern: /^test\/(agentBlueprint|agentIdentityStore|chatMessages|managementLayerTables|turnUploadStore)\.pg\.test\.ts$/,
     reason: 'apply the applied migration file 0001 by its name, or assert on the settings table it created and 0081 dropped',
   },
   {
     pattern: /^test\/agentRuntimeRenameMigration\.pg\.test\.ts$/,
-    reason: 'builds the old-shaped rows that core 0162, knowledge-graph 0043 and routines 0015 move',
+    reason: 'builds the old-shaped rows that core 0162, knowledge-graph 0045 and routines 0016 move',
   },
 ];
 

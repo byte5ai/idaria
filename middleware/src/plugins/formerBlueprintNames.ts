@@ -8,7 +8,7 @@
  *
  *   manifest block `archetype:`            -> `blueprint:`   (`blueprintManifest.ts`)
  *   template key `agent_templates[].archetype` -> `blueprint` (`agentTemplateManifest.ts`)
- *   body field `archetype` of `POST /agents`   -> `blueprint` (`routes/operatorAgents.ts`)
+ *   body field `archetype` of `POST /agents`   -> `blueprint` (`routes/adminAgents.ts`)
  *   blueprint id `facilitator`             -> `moderator`    (all three)
  *
  * The former manifest KIND is a row of `retiredPluginKinds.ts`, with the
