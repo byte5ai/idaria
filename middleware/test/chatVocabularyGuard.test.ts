@@ -166,6 +166,10 @@ const ALLOWED_PLACES: readonly AllowedPlace[] = [
     reason: 'the one module that spells the former payload key of an event, so a chat-bound hook does not hear such an event as "no chat"',
   },
   {
+    file: /^test\/rebrand\/renamedTableLocations\.test\.ts$/,
+    reason: 'pins that the rebrand instance migration lists each renamed table under its old and its new name',
+  },
+  {
     file: /^test\/botPresenceStoredRef\.pg\.test\.ts$/,
     reason: 'stores a Bot Framework reference as Teams sends it and pins that the kernel reads the topic under Microsoft\'s key',
   },

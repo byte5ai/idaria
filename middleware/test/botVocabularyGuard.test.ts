@@ -61,6 +61,7 @@ describe('an agent\'s channel account is spelled bot', () => {
       'test/retiredManifestNames.test.ts': 'feeds manifests with the retired words in to prove they are refused by name',
       'test/botSignInModeAcknowledgementMigration.pg.test.ts': 'seeds the old-shaped table for migration 0158',
       'test/agentBots.pg.test.ts': 'reads the applied file 0105 by its name',
+      'test/rebrand/renamedTableLocations.test.ts': 'pins that the rebrand instance migration lists each renamed table under its old and its new name',
     },
     old: [
       'SELECT agent_id FROM agent_channel_identities WHERE channel_type = $1',

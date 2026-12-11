@@ -50,6 +50,7 @@ const GUARD: WordGuard = {
     'test/kernelCapabilityGrantsMigration.pg.test.ts': 'seeds rows in the names of the time migration 0128 ran',
     'test/contextMemoryOffToMembers.pg.test.ts': 'seeds rows in the names of the time migration 0122 ran',
     'test/consultation/discussionRollout.pg.test.ts': 'seeds rows in the names of the time migration 0100 ran',
+    'test/rebrand/renamedTableLocations.test.ts': 'pins that the rebrand instance migration lists each renamed table under its old and its new name',
     'test/moduleOwnTurnStores.test.ts': 'the global key of the time before ADR 0442, forged as attack input',
     [SELF]: 'this guard',
   },

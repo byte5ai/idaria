@@ -43,14 +43,20 @@ export const ROW_LOCATIONS = Object.freeze([
   { table: 'plugin_public_path_grants', columns: [id('plugin_id')] },
   { table: 'plugin_verdicts', columns: [id('plugin_id')] },
   { table: 'dev_repo_plugin_grants', columns: [id('plugin_id')] },
+  // The script runs before the first boot of the new image (docs/rebrand-instance-migration.md),
+  // on the schema the old kernel left. A table a later migration renames is therefore listed
+  // under both names; the one that does not exist is skipped with a note.
+  { table: 'agent_archetypes', columns: [id('source')] },
   { table: 'agent_blueprints', columns: [id('source')] },
   { table: 'generated_objects', columns: [id('producer'), token('scope')] },
   // Channel types are full plugin ids (`@omadia/channel-api`).
   { table: 'channel_bindings', columns: [id('channel_type')] },
   { table: 'agent_default_entries', columns: [id('channel_type')] },
   { table: 'agent_selections', columns: [id('channel_type')] },
+  { table: 'agent_channel_identities', columns: [id('channel_type')] },
   { table: 'agent_bots', columns: [id('channel_type')] },
   { table: 'agent_channel_policies', columns: [id('channel_type')] },
+  { table: 'observed_conversation_invites', columns: [id('channel_type')] },
   { table: 'observed_chat_invites', columns: [id('channel_type')] },
   { table: 'open_card_questions', columns: [id('channel_type')] },
   { table: 'system_notice_outbox', columns: [id('channel_type')] },
@@ -59,16 +65,21 @@ export const ROW_LOCATIONS = Object.freeze([
   { table: 'conductor_awaits', columns: [id('channel_type')] },
   { table: 'conductor_channel_bindings', columns: [id('channel_type'), token('channel_scope')] },
   { table: 'conductor_ephemeral_attachments', columns: [id('channel_type')] },
+  { table: 'conversation_message_subscriptions', columns: [id('channel_type'), id('plugin_id')] },
   { table: 'chat_message_subscriptions', columns: [id('channel_type'), id('plugin_id')] },
+  { table: 'conversation_reservations', columns: [id('channel_type'), id('plugin_id')] },
   { table: 'chat_reservations', columns: [id('channel_type'), id('plugin_id')] },
+  { table: 'conversation_process_messages', columns: [id('channel_type'), id('plugin_id')] },
   { table: 'chat_process_messages', columns: [id('channel_type'), id('plugin_id')] },
+  { table: 'conversation_link_requests', columns: [id('channel_type'), id('plugin_id')] },
+  { table: 'session_conversations', columns: [id('channel_type'), id('plugin_id')] },
   { table: 'chat_link_requests', columns: [id('channel_type'), id('plugin_id')] },
   { table: 'execution_scopes', columns: [id('plugin_id'), json('targets')] },
   { table: 'agents', columns: [{ name: 'available_channels', kind: 'idArray' }] },
   { table: 'agent_recipient_grants', columns: [id('channel')] },
   { table: 'credential_ask_deliveries', columns: [id('channel')] },
   { table: 'agent_triggers', columns: [id('delivery_channel'), json('target')] },
-  { table: 'routines', columns: [id('channel'), id('agent_id'), token('origin_scope'), json('chat_ref')] },
+  { table: 'routines', columns: [id('channel'), id('agent_id'), token('origin_scope'), json('conversation_ref'), json('chat_ref')] },
   { table: 'directory_people', columns: [id('source')] },
   { table: 'directory_sync_state', columns: [id('source')] },
   { table: 'credentials', columns: [id('owner_ref')] },
@@ -117,6 +128,7 @@ export const ROW_LOCATIONS = Object.freeze([
   { table: 'platform_settings', columns: [json('value')] },
   // Teams chat references (knowledge-graph 0031) carry a brand-named
   // top-level key in the stored reference (channel-teams).
+  { table: 'teams_conversation_refs', columns: [{ name: 'ref', kind: 'jsonKey', from: 'omadiaTeamAadGroupId', to: 'idariaTeamAadGroupId' }] },
   { table: 'teams_chat_refs', columns: [{ name: 'ref', kind: 'jsonKey', from: 'omadiaTeamAadGroupId', to: 'idariaTeamAadGroupId' }] },
 ]);
 

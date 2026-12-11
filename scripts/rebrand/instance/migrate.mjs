@@ -49,7 +49,7 @@ const LOCK_WAIT_MS = 5_000;
 async function knownPluginIds(client, installed, extraIds) {
   const ids = new Set([...Object.keys(installed?.agents ?? {}), ...extraIds]);
   if (!client) return ids;
-  for (const [table, col] of [['plugin_sql_grants', 'plugin_id'], ['agent_plugins', 'plugin_id'], ['agent_blueprints', 'source'], ['plugin_mcp_grants', 'plugin_id']]) {
+  for (const [table, col] of [['plugin_sql_grants', 'plugin_id'], ['agent_plugins', 'plugin_id'], ['agent_archetypes', 'source'], ['agent_blueprints', 'source'], ['plugin_mcp_grants', 'plugin_id']]) {
     const present = (await client.query('SELECT to_regclass($1) IS NOT NULL AS p', [`public.${table}`])).rows[0].p;
     if (!present) continue;
     for (const r of (await client.query(`SELECT DISTINCT "${col}" AS v FROM public."${table}" WHERE "${col}" IS NOT NULL`)).rows) ids.add(r.v);
