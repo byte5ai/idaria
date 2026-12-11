@@ -4,10 +4,10 @@
  * the system the plugin connects.
  *
  * What is readable is what the person handed over for this plugin, not the
- * history of the conversation:
+ * history of the chat:
  *
  * - the uploads of the message the current turn answers, and
- * - uploads of the same sender in the same conversation whose message replied
+ * - uploads of the same sender in the same chat whose message replied
  *   (`replyToMessageId`) to a message this plugin sent through the turn's
  *   agent (`operatorDirectSend@1`).
  *
@@ -41,7 +41,7 @@ export const TURN_UPLOAD_MAX_FILE_NAME_LENGTH = 120;
 
 /** One readable upload. Carries no bytes, no storage key and no link. */
 export interface TurnUpload {
-  /** Opaque handle, valid only in this conversation, for this sender and
+  /** Opaque handle, valid only in this chat, for this sender and
    *  this plugin. */
   readonly uploadId: string;
   /** The file name the channel stated, cleaned by the kernel: no path part,
@@ -52,7 +52,7 @@ export interface TurnUpload {
   /** The media type the channel stated. */
   readonly mediaType: string;
   readonly sizeBytes: number;
-  /** ISO-8601 instant the upload was bound to the conversation. */
+  /** ISO-8601 instant the upload was bound to the chat. */
   readonly uploadedAt: string;
   /** `true` = the file came with the message the current turn answers. */
   readonly inCurrentTurn: boolean;

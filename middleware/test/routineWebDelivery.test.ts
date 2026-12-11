@@ -36,7 +36,7 @@ import type {
 } from '../src/plugins/routines/routineStore.js';
 import {
   createWebChatProactiveSender,
-  webChatConversationRef,
+  webChatRef,
 } from '../src/plugins/routines/webChatProactiveSender.js';
 
 const TENANT = 'default';
@@ -69,7 +69,7 @@ class FakeRoutineStore {
       cron: input.cron,
       prompt: input.prompt,
       channel: input.channel,
-      conversationRef: input.conversationRef ?? {},
+      chatRef: input.chatRef ?? {},
       status: 'active',
       timeoutMs: input.timeoutMs ?? 600_000,
       createdAt: now,
@@ -120,7 +120,7 @@ const orchestrator: OrchestratorLike = {
   },
 };
 
-function createInput(conversationRef: unknown): CreateRoutineInput {
+function createInput(chatRef: unknown): CreateRoutineInput {
   return {
     tenant: TENANT,
     userId: USER,
@@ -128,7 +128,7 @@ function createInput(conversationRef: unknown): CreateRoutineInput {
     cron: '0 8 * * *',
     prompt: 'Fasse den Tag zusammen',
     channel: 'web',
-    conversationRef,
+    chatRef,
   };
 }
 
@@ -165,7 +165,7 @@ describe('#1071 — routines created from the web chat', () => {
 
   it('accepts create for channel web and delivers a manual run into the originating chat', async () => {
     const routine = await runner.createRoutine(
-      createInput(webChatConversationRef(SESSION_ID, SESSION_ID)),
+      createInput(webChatRef(SESSION_ID, SESSION_ID)),
     );
     assert.equal(routine.channel, 'web');
 
@@ -184,7 +184,7 @@ describe('#1071 — routines created from the web chat', () => {
   // only then fail at delivery — forever, since the routine stayed active.
   it('fails a routine whose chat was deleted BEFORE the agent turn, pauses it, and does not recreate the chat', async () => {
     const routine = await runner.createRoutine(
-      createInput(webChatConversationRef(SESSION_ID, SESSION_ID)),
+      createInput(webChatRef(SESSION_ID, SESSION_ID)),
     );
     await chats.delete(SESSION_ID);
 
@@ -207,7 +207,7 @@ describe('#1071 — routines created from the web chat', () => {
   // last_run_error explaining the pause.
   it('refuses a manual trigger of the auto-paused routine and keeps the pause explanation', async () => {
     const routine = await runner.createRoutine(
-      createInput(webChatConversationRef(SESSION_ID, SESSION_ID)),
+      createInput(webChatRef(SESSION_ID, SESSION_ID)),
     );
     await chats.delete(SESSION_ID);
     await runner.triggerRoutineNow(routine.id, OWNER);
@@ -221,7 +221,7 @@ describe('#1071 — routines created from the web chat', () => {
 
   it('pauses the routine when the chat vanishes while the turn runs', async () => {
     const routine = await runner.createRoutine(
-      createInput(webChatConversationRef(SESSION_ID, SESSION_ID)),
+      createInput(webChatRef(SESSION_ID, SESSION_ID)),
     );
     const deleting: OrchestratorLike = {
       async runTurn(): Promise<ChatTurnResult> {
@@ -248,7 +248,7 @@ describe('#1071 — routines created from the web chat', () => {
 
   it('records an empty answer as an error run, not as ok with nothing delivered', async () => {
     const routine = await runner.createRoutine(
-      createInput(webChatConversationRef(SESSION_ID, SESSION_ID)),
+      createInput(webChatRef(SESSION_ID, SESSION_ID)),
     );
     nextAnswer = '';
 
@@ -262,7 +262,7 @@ describe('#1071 — routines created from the web chat', () => {
 
   it('a quiet run answering NO_REPLY is recorded ok and leaves the chat untouched', async () => {
     const routine = await runner.createRoutine(
-      createInput(webChatConversationRef(SESSION_ID, SESSION_ID)),
+      createInput(webChatRef(SESSION_ID, SESSION_ID)),
     );
     nextAnswer = 'NO_REPLY';
 
@@ -276,7 +276,7 @@ describe('#1071 — routines created from the web chat', () => {
 
   it('refuses at create time a web routine with no chat to deliver into', async () => {
     await assert.rejects(
-      runner.createRoutine(createInput(webChatConversationRef('http-default'))),
+      runner.createRoutine(createInput(webChatRef('http-default'))),
       /outside a saved web chat/,
     );
     assert.equal(store.rows.size, 0);
@@ -284,21 +284,21 @@ describe('#1071 — routines created from the web chat', () => {
 });
 
 describe('spec 2042 §5.3 — a routine on an agent\'s own bot', () => {
-  const viaMira = { kind: 'channel', conversationId: '42', asChannelKey: 'tg:7000000001' };
+  const viaMira = { kind: 'channel', chatId: '42', asChannelKey: 'tg:7000000001' };
 
   function rig(ownKey: string | undefined) {
     const store = new FakeRoutineStore();
     const sent: unknown[] = [];
     const senderRegistry = new InMemoryProactiveSenderRegistry();
-    senderRegistry.register({ channel: 'telegram', send: async (opts) => void sent.push(opts.conversationRef) });
+    senderRegistry.register({ channel: 'telegram', send: async (opts) => void sent.push(opts.chatRef) });
     const runner = new RoutineRunner({
       store: store as unknown as RoutineStore,
       runsStore: new FakeRunsStore() as unknown as RoutineRunsStore,
       scheduler: new NoopScheduler(),
       getOrchestrator: () => orchestrator,
       senderRegistry,
-      deliveryRefusal: ({ conversationRef }) =>
-        (conversationRef as { asChannelKey?: string }).asChannelKey === ownKey ? undefined : 'the bot is no longer mira\'s own bot',
+      deliveryRefusal: ({ chatRef }) =>
+        (chatRef as { asChannelKey?: string }).asChannelKey === ownKey ? undefined : 'the bot is no longer mira\'s own bot',
       log: () => {},
     });
     return { store, sent, runner };
@@ -334,7 +334,7 @@ describe('W23 — routine deliveries in the web chat (#1756 #1766 #1775)', () =>
     const sender = createWebChatProactiveSender({ getStore: () => chats, warn: () => {}, now: () => 1000 });
     const receipt = { receiptId: 'r1', fieldsMasked: 2 } as unknown as NonNullable<Parameters<typeof sender.send>[0]['message']['privacyReceipt']>;
     await sender.send({
-      conversationRef: webChatConversationRef(SESSION_ID, SESSION_ID),
+      chatRef: webChatRef(SESSION_ID, SESSION_ID),
       message: { text: 'Bericht', privacyReceipt: receipt },
       routine: { id: 'r-1', name: 'Bericht', cron: '0 8 * * *' },
     });

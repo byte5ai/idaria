@@ -1,6 +1,6 @@
 /**
  * ADR-0431 — a writing team member's run starts without the context labels of
- * other conversations its lead recalled (`initialLabels`), but everything the
+ * other chats its lead recalled (`initialLabels`), but everything the
  * run stores keeps them (`keptLabels`): a stored process, note or memorable is
  * never narrower than what the run was handed, so a later turn that reuses it
  * is checked as strictly as before.
@@ -57,7 +57,7 @@ const hasEarlier = (labels: LabelSet | undefined) =>
   labels?.labels.some((l) => l.kind === 'context' && l.key === earlierChat.key) === true;
 
 describe('ADR-0431: what a writing member stores keeps what it was spared', () => {
-  it('the write passes, the stored subjects keep the recalled conversation', async () => {
+  it('the write passes, the stored subjects keep the recalled chat', async () => {
     const persisted: Array<[LabelSubjectKind, string, LabelSet]> = [];
     const port = portFor(persisted);
     const kept = unionLabels([earlierChat]);
@@ -87,7 +87,7 @@ describe('ADR-0431: what a writing member stores keeps what it was spared', () =
     const refusal = await turnContext.run({ turnId: 't2', turnDate: '2026-12-08', discretion }, () =>
       guardIntegrationEgress(port, 'crm_create', { system: CRM, effect: 'write' }),
     );
-    assert.ok(refusal, 'the stored conversation label still refuses the write');
+    assert.ok(refusal, 'the stored chat label still refuses the write');
   });
 
   it('without kept labels nothing is added', async () => {

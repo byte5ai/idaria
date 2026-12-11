@@ -19,7 +19,7 @@ import { ChatDeliveryBus, type ChatDeliveryEvent } from '../src/routes/chatDeliv
 import { createChatSessionsRouter } from '../src/routes/chatSessions.js';
 import {
   createWebChatProactiveSender,
-  webChatConversationRef,
+  webChatRef,
 } from '../src/plugins/routines/webChatProactiveSender.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
 import { signIn } from './_helpers/requestIdentity.js';
@@ -74,7 +74,7 @@ describe('#2354 — ChatDeliveryBus', () => {
 });
 
 describe('#2354 — web sender signals a stored delivery', () => {
-  const REF = webChatConversationRef('scope', 'c1');
+  const REF = webChatRef('scope', 'c1');
   const answer = (text: string): SemanticAnswer => ({ text }) as SemanticAnswer;
 
   it('signals after the append, with the delivery time', async () => {
@@ -86,7 +86,7 @@ describe('#2354 — web sender signals a stored delivery', () => {
       now: () => 42,
       onDelivered: (id, at) => signals.push([id, at]),
     });
-    await sender.send({ conversationRef: REF, message: answer('Report') } as never);
+    await sender.send({ chatRef: REF, message: answer('Report') } as never);
     assert.deepEqual(signals, [['c1', 42]]);
   });
 
@@ -97,8 +97,8 @@ describe('#2354 — web sender signals a stored delivery', () => {
       getStore: () => store,
       onDelivered: (id) => signals.push(id),
     });
-    await quiet.send({ conversationRef: REF, message: answer('NO_REPLY') } as never);
-    await assert.rejects(quiet.send({ conversationRef: REF, message: answer('Report') } as never));
+    await quiet.send({ chatRef: REF, message: answer('NO_REPLY') } as never);
+    await assert.rejects(quiet.send({ chatRef: REF, message: answer('Report') } as never));
     assert.deepEqual(signals, []);
 
     await store.save(chat('c1', ANNA));
@@ -109,7 +109,7 @@ describe('#2354 — web sender signals a stored delivery', () => {
         throw new Error('bus down');
       },
     });
-    await throwing.send({ conversationRef: REF, message: answer('Report') } as never);
+    await throwing.send({ chatRef: REF, message: answer('Report') } as never);
     const stored = await store.get('c1');
     assert.equal(stored?.messages.at(-1)?.content, 'Report');
   });

@@ -71,8 +71,8 @@ import type { TeamEdge } from '../src/agentTeams/agentTeamStore.js';
 import type { TeamsProvisionerAccessor } from '../src/platform/teamsProvisionerService.js';
 import type { BotPresenceStore } from '../src/conductor/botPresenceStore.js';
 import type { ChannelDirectoryRegistry } from '../src/channels/channelDirectoryRegistry.js';
-import type { ConversationRosterRegistry } from '../src/channels/rosterRegistry.js';
-import type { ConversationParticipant, ConversationRoster } from '@idaria/channel-sdk';
+import type { ChatRosterRegistry } from '../src/channels/rosterRegistry.js';
+import type { ChatRosterMember, ChatRoster } from '@idaria/channel-sdk';
 import type { TeamsTargetKind } from '../src/platform/teamsInstallTarget.js';
 import { sealTeamsErrorDetail } from '../src/platform/teamsProvisioningErrorSeal.js';
 import {
@@ -786,9 +786,9 @@ describe('createOperatorAgentsRouter', () => {
   /** ADR-0384 — the team edges the router sees; per test. */
   let teamEdges: TeamEdge[] = [];
   /** Chat names: what the channel directory lists, and what the live roster
-   *  answers per `channelType|conversationId`. `undefined` = source absent. */
+   *  answers per `channelType|chatId`. `undefined` = source absent. */
   let chatDirectory: Array<{ channelType: string; key: string; label: string; members?: string[] }> | undefined;
-  let chatRosters: Record<string, ConversationRoster | undefined> | undefined;
+  let chatRosters: Record<string, ChatRoster | undefined> | undefined;
   let rosterRequests: { channelType: string; id: string; asChannelKey?: string }[] = [];
   /** ADR-0420 — what removing a deleted agent from direct-message grants does. */
   let directMessageGrantRemoval: (slug: string) => Promise<string[]> = () => Promise.resolve([]);
@@ -857,14 +857,14 @@ describe('createOperatorAgentsRouter', () => {
         // …and their names: directory entries + live rosters, both per test.
         getChannelDirectory: () =>
           chatDirectory ? ({ listAll: async () => chatDirectory } as unknown as ChannelDirectoryRegistry) : undefined,
-        getConversationRosters: () =>
+        getChatRosters: () =>
           chatRosters
             ? ({
                 getRoster: async (channelType: string, id: string, opts?: { asChannelKey?: string }) => {
                   rosterRequests.push({ channelType, id, asChannelKey: opts?.asChannelKey });
                   return chatRosters?.[`${channelType}|${id}`];
                 },
-              } as unknown as ConversationRosterRegistry)
+              } as unknown as ChatRosterRegistry)
             : undefined,
         // #1033 — a two-provider catalogue; only anthropic holds a key.
         getModelPolicyContext: () => ({
@@ -1402,15 +1402,15 @@ describe('createOperatorAgentsRouter', () => {
       const asked: string[] = [];
       peerChats = {
         botAppIdsIn: async () => [],
-        recentConversations: async () => [],
-        conversationsOf: async (appId) => {
+        recentChats: async () => [],
+        chatsOf: async (appId) => {
           asked.push(appId);
           if (appId !== 'aaaa') return [];
           const at = new Date('2026-09-07T10:00:00Z');
           return [
-            { conversationId: '19:sales@thread.skype', teamsType: 'groupChat', name: 'Sales sync', updatedAt: at, botAppIds: ['aaaa', 'bbbb', 'cccc'] },
-            { conversationId: '19:ops@thread.tacv2', teamsType: 'channel', name: null, updatedAt: at, botAppIds: ['aaaa'] },
-            { conversationId: 'a:1', teamsType: 'personal', name: null, updatedAt: at, botAppIds: ['aaaa'] },
+            { chatId: '19:sales@thread.skype', teamsType: 'groupChat', name: 'Sales sync', updatedAt: at, botAppIds: ['aaaa', 'bbbb', 'cccc'] },
+            { chatId: '19:ops@thread.tacv2', teamsType: 'channel', name: null, updatedAt: at, botAppIds: ['aaaa'] },
+            { chatId: 'a:1', teamsType: 'personal', name: null, updatedAt: at, botAppIds: ['aaaa'] },
           ];
         },
       };
@@ -1450,12 +1450,12 @@ describe('createOperatorAgentsRouter', () => {
       const at = new Date('2026-09-07T10:00:00Z');
       peerChats = {
         botAppIdsIn: async () => [],
-        recentConversations: async () => [],
-        conversationsOf: async () => [
-          { conversationId: '19:dir@thread.skype', teamsType: 'groupChat', name: null, updatedAt: at, botAppIds: ['aaaa'] },
-          { conversationId: '19:roster@thread.skype', teamsType: 'groupChat', name: null, updatedAt: at, botAppIds: ['aaaa'] },
-          { conversationId: '19:titled@thread.skype', teamsType: 'groupChat', name: 'Budget 2027', updatedAt: at, botAppIds: ['aaaa'] },
-          { conversationId: '19:unknown@thread.skype', teamsType: 'groupChat', name: null, updatedAt: at, botAppIds: ['aaaa'] },
+        recentChats: async () => [],
+        chatsOf: async () => [
+          { chatId: '19:dir@thread.skype', teamsType: 'groupChat', name: null, updatedAt: at, botAppIds: ['aaaa'] },
+          { chatId: '19:roster@thread.skype', teamsType: 'groupChat', name: null, updatedAt: at, botAppIds: ['aaaa'] },
+          { chatId: '19:titled@thread.skype', teamsType: 'groupChat', name: 'Budget 2027', updatedAt: at, botAppIds: ['aaaa'] },
+          { chatId: '19:unknown@thread.skype', teamsType: 'groupChat', name: null, updatedAt: at, botAppIds: ['aaaa'] },
         ],
       };
       chatDirectory = [
@@ -1463,13 +1463,13 @@ describe('createOperatorAgentsRouter', () => {
         // Same key on another channel type must not leak across.
         { channelType: 'telegram', key: '19:roster@thread.skype', label: 'wrong channel' },
       ];
-      const person = (id: string, displayName: string, isBot = false): ConversationParticipant => ({
-        userRef: { kind: 'teams' as ConversationParticipant['userRef']['kind'], id, displayName },
+      const person = (id: string, displayName: string, isBot = false): ChatRosterMember => ({
+        userRef: { kind: 'teams' as ChatRosterMember['userRef']['kind'], id, displayName },
         isBot,
       });
       chatRosters = {
         'teams|19:roster@thread.skype': {
-          conversationType: 'group',
+          chatType: 'group',
           partial: false,
           participants: [person('u1', 'Carla Diaz'), person('u2', 'Dieter Fink'), person('b1', 'Karen', true), person('u3', 'Eva Gross'), person('u4', 'Finn Hahn')],
         },
@@ -1820,7 +1820,7 @@ describe('createOperatorAgentsRouter', () => {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ status: 'disabled' }),
     });
-    assert.equal(res.status, 200, 'its conversations get a notice naming it, not another agent');
+    assert.equal(res.status, 200, 'its chats get a notice naming it, not another agent');
     assert.equal((await store.getAgentBySlug('standard'))?.status, 'disabled');
   });
 
@@ -2273,7 +2273,7 @@ describe('createOperatorAgentsRouter', () => {
       'index.ts must pass getReadinessCause to createOperatorAgentsRouter — without it the 503 carries no cause',
     );
     // #1018 — without this the peer-chat picker has nothing to offer and the
-    // operator is back to typing conversation ids.
+    // operator is back to typing chat ids.
     assert.match(
       mount,
       /getPeerChatDirectory:/,
@@ -2287,7 +2287,7 @@ describe('createOperatorAgentsRouter', () => {
     // Without these the picker names chats by id — the very thing the field
     // test rejected — because the names live with the channel plugin.
     assert.match(mount, /getChannelDirectory:\s*\(\)\s*=>\s*channelDirectoryRegistry/, 'index.ts must hand the channel directory to the peer-chat picker');
-    assert.match(mount, /getConversationRosters:\s*\(\)\s*=>\s*conversationRosterRegistry/, 'index.ts must hand the roster registry to the peer-chat picker');
+    assert.match(mount, /getChatRosters:\s*\(\)\s*=>\s*chatRosterRegistry/, 'index.ts must hand the roster registry to the peer-chat picker');
   });
 
   it('index.ts wires syncBotConfig into the provisioning runner (wiring pin, #910)', async () => {

@@ -123,9 +123,9 @@ export async function cloneFromInstalled(
     codegenModel: source.codegenModel,
     previewModel: source.previewModel,
     // Transcripts intentionally NOT cloned — chat history belongs to the
-    // original conversation. The new draft starts with an empty Builder-
+    // original chat. The new draft starts with an empty Builder-
     // and Preview-chat pane so the operator iterates against the cloned
-    // spec, not against stale conversation context.
+    // spec, not against stale chat context.
     transcript: [],
     previewTranscript: [],
     // status defaults to 'draft' from create(); no published_agent_id

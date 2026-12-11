@@ -4,16 +4,16 @@
  *
  * Live promotion asks the active turn's labels; a stored turn has no active
  * turn, so this reads the label set its turn record persisted
- * (`persistLabels('turn', …)`, which includes the turn's own conversation
+ * (`persistLabels('turn', …)`, which includes the turn's own chat
  * label) and applies the same flow rule: the entry may land in a tier only
  * when every reader of that tier may know what the turn read. The target is
  * the owners of a member-scoped turn, otherwise the agent's own memory, whose
  * readers are not known.
  *
- * The turn's own conversation always passes into its own tier, as live. A
+ * The turn's own chat always passes into its own tier, as live. A
  * stored set does not say which context label is the turn's own, so exactly
  * one context label is read as the own one; with two or more the turn read
- * another conversation, and only readers that cover every context pass.
+ * another chat, and only readers that cover every context pass.
  *
  * Fail closed: a failed label lookup refuses the turn. A turn without stored
  * labels was written outside a labelled turn, which live promotion also lets

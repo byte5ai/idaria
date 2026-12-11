@@ -216,7 +216,7 @@ export async function promoteTurnIfSignificant(
     const significance = sigRow.rows[0]!.significance;
 
     // #1096 — a tail-only Turn exists purely so the model can see the running
-    // conversation; it is not knowledge. Promoting it would mint a
+    // chat; it is not knowledge. Promoting it would mint a
     // MemorableKnowledge, which IS visible to cross-session recall — the exact
     // door this flag closes. Relying on "sub-threshold implies below the
     // promotion threshold" would be wrong: the capture threshold and the

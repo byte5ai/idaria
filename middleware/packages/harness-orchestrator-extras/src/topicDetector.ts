@@ -1,6 +1,6 @@
 import type { LlmProvider } from '@idaria/llm-provider';
 import { collectText, textMessage } from '@idaria/llm-provider';
-import type { ConversationTurn } from '@idaria/plugin-api';
+import type { ChatHistoryTurn } from '@idaria/plugin-api';
 import { cosineSimilarity, type EmbeddingClient } from '@idaria/embeddings';
 
 import { TOPIC_CLASSIFIER_MAX_TOKENS, VERDICT_JUDGE_REASONING } from './classifierBudgets.js';
@@ -31,7 +31,7 @@ export type TopicDecision = 'continue' | 'reset' | 'ask';
 
 export interface TopicClassifyInput {
   userMessage: string;
-  history: readonly ConversationTurn[];
+  history: readonly ChatHistoryTurn[];
 }
 
 export interface TopicClassifyResult {

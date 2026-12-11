@@ -14,7 +14,7 @@ import { turnContext } from './turnContext.js';
  * ## Why per call, and not once per turn
  *
  * Spec §5.2: a turn-start snapshot is a TOCTOU hole. Somebody can join the
- * conversation between the model deciding to call a tool and the call actually
+ * chat between the model deciding to call a tool and the call actually
  * firing, and the floor must have narrowed by then. So the provider is invoked
  * **per dispatch**, which is affordable because `audienceFloor` is pure and the
  * expensive part (resolving the roster) is the provider's own business to cache
@@ -141,7 +141,7 @@ export async function guardAttachmentRead(): Promise<string | undefined> {
 
   return floor.outcome === 'closed'
     ? floor.reason
-    : 'not every participant in this conversation may read stored attachments';
+    : 'not every participant in this chat may read stored attachments';
 }
 
 /**
@@ -206,15 +206,15 @@ export async function guardContextRecall(): Promise<string | undefined> {
 
   return floor.outcome === 'closed'
     ? floor.reason
-    : 'not every participant in this conversation may read recalled context';
+    : 'not every participant in this chat may read recalled context';
 }
 
 /**
- * The capability recalling from OTHER conversations requires.
+ * The capability recalling from OTHER chats requires.
  *
  * Separate from {@link MEMORY_RECALL_CAPABILITY}, because the two questions are
  * not the same one. Recall is ACL-gated by the RECALLING user, so a hit from
- * their other conversations lands in the single prompt everyone's answer is
+ * their other chats lands in the single prompt everyone's answer is
  * derived from — the room learns something only one participant was entitled
  * to, and never asked for.
  *
@@ -228,7 +228,7 @@ export async function guardContextRecall(): Promise<string | undefined> {
 export const CROSS_SCOPE_RECALL_CAPABILITY: Capability = 'memory:recall:cross_scope';
 
 /**
- * Whether recall must be restricted to the current conversation.
+ * Whether recall must be restricted to the current chat.
  *
  * Returns `false` — unrestricted — when no provider is installed, the same
  * "not enforced ≠ closed" rule as every other guard here. A `closed` floor is
@@ -287,7 +287,7 @@ export async function guardToolEgress(name: string): Promise<string | undefined>
     name,
     floor.outcome === 'closed'
       ? floor.reason
-      : 'not every participant in this conversation is permitted to use it',
+      : 'not every participant in this chat is permitted to use it',
   );
 }
 
@@ -300,5 +300,5 @@ function audienceRefusal(name: string, reason: string): string {
   // floor closes for a systemic reason (nobody resolvable) looks like a model
   // quirk in the chat, so every refusal is logged once with its reason.
   console.warn(`[audience-floor] refused tool '${name}': ${reason}`);
-  return `Error: tool \`${name}\` was refused for this conversation — ${reason}. This is a permission boundary, not a transient failure: retrying will not help. Continue without it, or tell the user which participants would need access.`;
+  return `Error: tool \`${name}\` was refused for this chat — ${reason}. This is a permission boundary, not a transient failure: retrying will not help. Continue without it, or tell the user which participants would need access.`;
 }

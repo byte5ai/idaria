@@ -10,7 +10,7 @@
  * behaviour, unchanged here: the buffered turn extracts facts, the streamed
  * turn auto-promotes, the CLI record does both. For each: the switch off →
  * neither runs and the turn row is written tail-only (kept for the
- * conversation, not as knowledge); on → unchanged. The tool
+ * chat, not as knowledge); on → unchanged. The tool
  * result the answer carries is the content that must not be remembered when
  * the switch is off. Only the model, the session logger, the fact extractor
  * and the graph pool are recording stubs. All values are synthetic.
@@ -198,7 +198,7 @@ describe('automatic memory switch (ADR-0428) — every path a turn is remembered
       assert.ok(rec.asked() > 0, 'the switch was asked');
       assert.deepEqual(rec.facts, [], 'no facts extracted');
       assert.deepEqual(rec.promotionQueries, [], 'auto-promotion stopped at the switch');
-      assert.ok(rec.rowsTailOnly.length > 0, 'the turn is still recorded for the conversation');
+      assert.ok(rec.rowsTailOnly.length > 0, 'the turn is still recorded for the chat');
       assert.ok(
         rec.rowsTailOnly.every((t) => t === true),
         'written tail-only: no cross-session recall, never promoted later',

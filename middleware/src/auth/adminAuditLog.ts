@@ -38,7 +38,7 @@ export type AuditAction =
   | 'conductor.template_rejected'
   // ADR 0419 — an operator marked a workflow incident as seen.
   | 'conductor.incident_acknowledged'
-  // #330 C2a — plugin-driven conversation bind/unbind: a binding decides
+  // #330 C2a — plugin-driven chat bind/unbind: a binding decides
   // which Agent answers a group, so the auto-bind lifecycle belongs in the
   // same trail as the group batons.
   | 'channel.binding_change'
@@ -59,7 +59,7 @@ export type AuditAction =
   | 'agent.area_change'
   // ADR-0384 — a team member added or removed (once per agent of the edge).
   | 'agent.team_change'
-  // ADR-0386 — a lead was added to a conversation and its team asked along;
+  // ADR-0386 — a lead was added to a chat and its team asked along;
   // system actor `system:team-invite`, `target` `agent:<lead slug>`.
   | 'agent.team_invite'
   // ADR-0389 — room access given, refused, extended, ended, taken back.
@@ -183,7 +183,7 @@ export type AuditAction =
   // #2090 — the operator's kill switch for the actions of archetype plugins
   // (instance, one agent, one process): set and cleared.
   | 'execution.kill_switch_set'
-  // D34 — an operator released a held conversation reservation.
+  // D34 — an operator released a held chat reservation.
   | 'execution.reservation_release'
   | 'execution.kill_switch_clear'
   // #2082 — agent-owned triggers: a trigger the harness paused (budget cap,

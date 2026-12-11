@@ -637,7 +637,7 @@ export function buildConductorStep(
         content: [
           {
             type: 'text',
-            text: `Objective: ${goal}\n\nConversation so far:\n${prior}\n\nWrite your next, more forceful attempt.`,
+            text: `Objective: ${goal}\n\nChat so far:\n${prior}\n\nWrite your next, more forceful attempt.`,
           },
         ],
       },

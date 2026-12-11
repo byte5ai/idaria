@@ -1,7 +1,7 @@
 /**
  * Spec 2042 §5.10, criterion 37 — the outbox of owed `system` notices on a
  * real Postgres (migration 0109): written once per agent, kind and
- * conversation; sent by the worker that holds the lease; a lost lease never
+ * chat; sent by the worker that holds the lease; a lost lease never
  * overwrites the outcome of the worker that took it over; a channel that is
  * not up yet defers without spending an attempt; a send that never returns
  * ends `failed`.
@@ -103,7 +103,7 @@ describe('system notice outbox (pg, 0109)', { skip: !pgAvailable }, () => {
   });
 
   it('a channel that is not up yet defers the notice without spending an attempt', async () => {
-    const box = outbox(async () => ({ delivered: false, reason: 'no conversation sender', deferred: true }));
+    const box = outbox(async () => ({ delivered: false, reason: 'no chat sender', deferred: true }));
     await box.emit(NOTICE);
     await box.drain();
     assert.deepEqual((await rows()).map((r) => [r.state, r.attempts]), [['pending', 0]]);

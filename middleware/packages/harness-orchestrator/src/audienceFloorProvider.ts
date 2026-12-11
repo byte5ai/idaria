@@ -10,7 +10,7 @@ import {
   GroupSourceRegistry,
 } from '@idaria/channel-sdk';
 import type { PrincipalGroups } from './routing/managementRouter.js';
-import { rosterStatusOf, type ChatTurnInput, type ConversationRoster } from '@idaria/channel-sdk';
+import { rosterStatusOf, type ChatTurnInput, type ChatRoster } from '@idaria/channel-sdk';
 import type { ChannelKind, KnowledgeGraph } from '@idaria/plugin-api';
 
 import type { AudienceFloorProvider } from './audienceFloorGuard.js';
@@ -234,7 +234,7 @@ export function knowledgeGraphPrincipalResolver(
  *    dispatcher);
  *  - the public API channel (one API key, one caller);
  *  - a channel turn whose adapter-attested origin says it is a 1:1
- *    (`personal` scope or `conversationType: 'direct'`).
+ *    (`personal` scope or `chatType: 'direct'`).
  *
  * Every other channel turn is `shared` and is bounded by its roster; a channel
  * that installs none closes the floor, which is the fail-closed answer for a
@@ -260,13 +260,13 @@ export function audienceRoomFor(
     input.channelIdentity?.channelKind === 'api' ||
     input.origin?.channelType === 'api' ||
     input.origin?.scope.kind === 'personal' ||
-    input.origin?.conversationType === 'direct';
+    input.origin?.chatType === 'direct';
   if (!isOneReader) return { kind: 'shared' };
   return { kind: 'personal', owner: turnOwnerId ? makePrincipal('user', turnOwnerId) : undefined };
 }
 
 /**
- * #2048 — a {@link ChatParticipantsProvider} over a channel's conversation
+ * #2048 — a {@link ChatParticipantsProvider} over a channel's chat
  * roster, for turns that do not arrive through a channel adapter (the
  * facilitation engine's `agentTurn@2`): without one, such a turn in a group
  * would have no audience and the floor would refuse every tool.
@@ -276,7 +276,7 @@ export function audienceRoomFor(
  * as agents so they do not count as readers.
  */
 export function chatParticipantsFromRoster(
-  readRoster: () => Promise<ConversationRoster | undefined>,
+  readRoster: () => Promise<ChatRoster | undefined>,
 ): ChatParticipantsProvider {
   return async (): Promise<ChatParticipant[]> => {
     const roster = await readRoster();

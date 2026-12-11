@@ -7,9 +7,9 @@
  *          last invitation, who added it) and those it has only through a
  *          binding; per room the sources, the people covered (giver, how,
  *          whether the giver still holds the agent) and not covered
- *   DELETE /api/v1/operator/agents/:slug/room-access/:channelType/:conversationId
+ *   DELETE /api/v1/operator/agents/:slug/room-access/:channelType/:chatId
  *          take the access back for everyone there; it stays off until the next invitation
- *   POST   /api/v1/operator/agents/:slug/room-access/:channelType/:conversationId/refresh
+ *   POST   /api/v1/operator/agents/:slug/room-access/:channelType/:chatId/refresh
  *          read the roster now and cover the people on it, the operator as the giver;
  *          in a room the agent has only through a binding, the binding is drawn
  *          again (ADR-0389 item 12: the operator must hold the agent)
@@ -75,7 +75,7 @@ interface ListedRoom extends RoomAccessRoomView {
   readonly present: boolean;
 }
 
-const roomKey = (r: { channelType: string; conversationId: string }): string => `${r.channelType}\u0000${r.conversationId}`;
+const roomKey = (r: { channelType: string; chatId: string }): string => `${r.channelType}\u0000${r.chatId}`;
 
 /** The union of the rooms the bot is in and the rooms with open access rows. */
 function listRooms(rooms: readonly RoomAccessRoomView[], open: readonly RoomAccessRow[]): ListedRoom[] {
@@ -84,7 +84,7 @@ function listRooms(rooms: readonly RoomAccessRoomView[], open: readonly RoomAcce
     if (out.has(roomKey(row))) continue;
     out.set(roomKey(row), {
       channelType: row.channelType,
-      conversationId: row.conversationId,
+      chatId: row.chatId,
       scopeId: row.scopeId,
       addedBy: null,
       roomAccess: null,
@@ -124,10 +124,10 @@ export function createOperatorAgentRoomAccessRouter(options: OperatorAgentRoomAc
   /** The room named in the path, among the agent's rooms (bot present, or open access rows); otherwise 404. */
   async function roomOr404(req: Request, res: Response, agent: AgentRow): Promise<ListedRoom | undefined> {
     const channelType = req.params['channelType'];
-    const conversationId = req.params['conversationId'];
+    const chatId = req.params['chatId'];
     const [rooms, open] = await Promise.all([options.roomsOf(agent.id), options.openOf(agent.id)]);
     const room = listRooms(rooms, open).find(
-      (candidate) => candidate.channelType === channelType && candidate.conversationId === conversationId,
+      (candidate) => candidate.channelType === channelType && candidate.chatId === chatId,
     );
     if (!room) {
       res.status(404).json({ error: 'room_not_found' });
@@ -149,10 +149,10 @@ export function createOperatorAgentRoomAccessRouter(options: OperatorAgentRoomAc
       };
       res.json({
         rooms: listRooms(rooms, open).map((room) => {
-          const rows = open.filter((row) => row.channelType === room.channelType && row.conversationId === room.conversationId);
+          const rows = open.filter((row) => row.channelType === room.channelType && row.chatId === room.chatId);
           return {
             channel_type: room.channelType,
-            conversation_id: room.conversationId,
+            chat_id: room.chatId,
             scope_id: room.scopeId,
             bot_present: room.present,
             sources: [...new Set(rows.map((row) => sourceOf(row.how)))].sort(),
@@ -168,7 +168,7 @@ export function createOperatorAgentRoomAccessRouter(options: OperatorAgentRoomAc
     }
   });
 
-  router.delete('/agents/:slug/room-access/:channelType/:conversationId', async (req, res) => {
+  router.delete('/agents/:slug/room-access/:channelType/:chatId', async (req, res) => {
     try {
       const agent = await agentOr404(req, res);
       if (!agent) return;
@@ -179,7 +179,7 @@ export function createOperatorAgentRoomAccessRouter(options: OperatorAgentRoomAc
       const room = await roomOr404(req, res, agent);
       if (!room) return;
       const ended = await options.roomAccess.revoke(
-        { channelType: room.channelType, conversationId: room.conversationId, scopeId: room.scopeId ?? undefined },
+        { channelType: room.channelType, chatId: room.chatId, scopeId: room.scopeId ?? undefined },
         { id: agent.id, slug: agent.slug },
         auditActorFromRequest(req),
       );
@@ -189,7 +189,7 @@ export function createOperatorAgentRoomAccessRouter(options: OperatorAgentRoomAc
     }
   });
 
-  router.post('/agents/:slug/room-access/:channelType/:conversationId/refresh', async (req, res) => {
+  router.post('/agents/:slug/room-access/:channelType/:chatId/refresh', async (req, res) => {
     try {
       const agent = await agentOr404(req, res);
       if (!agent) return;
@@ -204,7 +204,7 @@ export function createOperatorAgentRoomAccessRouter(options: OperatorAgentRoomAc
       }
       const room = await roomOr404(req, res, agent);
       if (!room) return;
-      const place = { channelType: room.channelType, conversationId: room.conversationId, scopeId: room.scopeId ?? undefined };
+      const place = { channelType: room.channelType, chatId: room.chatId, scopeId: room.scopeId ?? undefined };
       if (!room.present) {
         // Only a binding gives the agent here: drawing it again (item 12),
         // the roster read through the channel's default identity.

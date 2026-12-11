@@ -4,7 +4,7 @@
  * The SessionLogger mirrors completed turns into the chat-session store. It
  * used to CREATE a document when none existed, for any scope that passed the
  * id regex once sanitized — so canvas (`@idaria/ui-channel::<user>::<id>`),
- * routine (`routine:<id>`) and other channel conversations showed up in the
+ * routine (`routine:<id>`) and other channel chats showed up in the
  * WebUI chat list. Pins the three parts of the fix: the mirror appends only
  * to an existing session, the raw scope is what is checked, and documents
  * the old mirror already created are recognised, purged and not re-created

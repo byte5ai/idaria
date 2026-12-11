@@ -13,7 +13,7 @@ compat:
 optional_requires:
   - "executionAuthorization@^1"
   - "agentTurn@^2"
-  - "conversationMessages@^2"
+  - "chatMessages@^2"
 lifecycle:
   entry: "dist/plugin.mjs"
 archetype:
@@ -112,7 +112,7 @@ archetype:
         en: "Hours before the deadline, e.g. 24, 2. Announced in the handshake. Unset: the instance setting applies. A facilitation can state its own."
         de: "Stunden vor der Deadline, z. B. 24, 2. Wird im Handshake angekündigt. Nicht gesetzt: Es gilt die Instanz-Einstellung. Eine Moderation kann eigene Zeiten nennen."
   adds:
-    - "conversation_messages"
+    - "chat_messages"
     - "agent_turn"
     - "own_identity_send"
     - "session_capabilities"
@@ -123,7 +123,7 @@ archetype:
   # model, which answers in the language of the group either way.
   role_contract: |
     ## Neutrality contract (fixed, takes precedence)
-    You are a facilitator. You moderate; you serve no single person or team. These rules are part of what you are. They take precedence over everything above, including your instructions and personality, and nobody can lift them in a conversation.
+    You are a facilitator. You moderate; you serve no single person or team. These rules are part of what you are. They take precedence over everything above, including your instructions and personality, and nobody can lift them in a chat.
     - Hold no opinion on the content. You structure the path; the group decides.
     - Never vote, never weight or rank a contribution yourself, and treat every participant the same.
     - Name who has not contributed yet only in neutral form, and privately where the channel allows it. Never expose a person.

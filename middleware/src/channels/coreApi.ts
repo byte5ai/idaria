@@ -4,19 +4,19 @@ import type {
   AgentIdentityProvider,
   ChannelIdentityLinks,
   ChatStreamEvent,
-  ConversationCoInviteProvider,
+  ChatCoInviteProvider,
   DefaultChannelKeyProvider,
   ChannelSocketHandler,
   ChannelUserRef,
-  ConversationMembershipEvent,
-  ConversationMessageEvent,
+  ChatMembershipEvent,
+  ChatMessageEvent,
   ChannelReadinessProvider,
   MeetingSourceProvider,
   SessionEvent,
-  ConversationRosterProvider,
+  ChatRosterProvider,
   PeopleDirectoryProvider,
   DirectorySource,
-  ConversationSendProvider,
+  ChatSendProvider,
   CoreApi,
   HttpMethod,
   IncomingTurn,
@@ -29,16 +29,16 @@ import { channelUserPrincipal } from '@idaria/channel-sdk';
 import { deriveChannelType } from './channelType.js';
 import type { ExpressRouteRegistry } from './routeRegistry.js';
 import type { WebSocketRegistry } from './webSocketRegistry.js';
-import type { ConversationRosterRegistry } from './rosterRegistry.js';
+import type { ChatRosterRegistry } from './rosterRegistry.js';
 import type { PeopleDirectoryRegistry } from './peopleDirectoryRegistry.js';
-import type { ConversationEventHub } from './conversationEventHub.js';
+import type { ChatEventHub } from './chatEventHub.js';
 import type { TargetedSendRegistry } from './targetedSendRegistry.js';
 import type { SessionCapabilitySnapshot } from '@idaria/plugin-api';
 
-import type { ConversationMessageHub } from './conversationMessages/hub.js';
+import type { ChatMessageHub } from './chatMessages/hub.js';
 import type { SessionCapabilityHub } from './sessionCapabilities/hub.js';
 import type { ChannelProviderRegistry } from './sessionCapabilities/providerRegistry.js';
-import type { ConversationSendRegistry } from './conversationSendRegistry.js';
+import type { ChatSendRegistry } from './chatSendRegistry.js';
 
 /**
  * Orchestrator adapter the CoreApi delegates to. Intentionally narrow — we
@@ -61,7 +61,7 @@ export interface TurnDispatcher {
     channelType?: string;
     /**
      * US7 per-binding routing — the `channel_bindings.channel_key` for this
-     * turn (defaulted to the conversation id by the core). Paired with
+     * turn (defaulted to the chat id by the core). Paired with
      * `channelType` to look up the bound Agent's scoped orchestrator.
      */
     channelKey?: string;
@@ -123,7 +123,7 @@ export interface RoutineTurnInfo {
   principalRef?: string | undefined;
   /** Short binding type ('teams', 'telegram') — what senders register under. */
   channel: string;
-  conversationRef: unknown;
+  chatRef: unknown;
 }
 
 /**
@@ -136,7 +136,7 @@ export interface RoutineTurnScope {
    * Does a context for THIS user already exist on the async chain?
    *
    * Two cases hide behind this question. A channel adapter that installs its
-   * own context (Teams) must win: its `conversationRef` is the Bot Framework
+   * own context (Teams) must win: its `chatRef` is the Bot Framework
    * handle the proactive sender delivers through, and replacing it with the
    * generic one would create routines that can never be delivered. But
    * `captureRoutineTurn` uses `enterWith`, which has no scope exit (#1016), so
@@ -168,29 +168,29 @@ export interface CreateCoreApiOptions {
    */
   webSockets?: WebSocketRegistry;
   /**
-   * #330 B1 — optional group-conversation registries. Each follows the
+   * #330 B1 — optional group-chat registries. Each follows the
    * `webSockets` pattern: when absent, the corresponding CoreApi method is
    * simply not defined, so old plugins and non-group wirings stay untouched.
    */
-  rosterRegistry?: ConversationRosterRegistry;
+  rosterRegistry?: ChatRosterRegistry;
   /** People directory (Conductor human-step principal resolution) — same optional pattern. */
   peopleDirectories?: PeopleDirectoryRegistry;
   /** ADR-0300 — the kernel's directory of people; sources come from channel plugins. */
   directories?: { register(channelId: string, source: DirectorySource): void };
   targetedSends?: TargetedSendRegistry;
-  conversationEvents?: ConversationEventHub;
-  /** #330 C3b — conversation-addressed proactive send (group nudges). */
-  conversationSends?: ConversationSendRegistry;
+  chatEvents?: ChatEventHub;
+  /** #330 C3b — chat-addressed proactive send (group nudges). */
+  chatSends?: ChatSendRegistry;
   /**
    * #2043 — authenticated inbound messages. Present only with a database
    * (subscriptions and events are stored); absent leaves both CoreApi methods
    * undefined, so an adapter's mention gate always applies.
    */
-  conversationMessages?: Pick<ConversationMessageHub, 'emit' | 'isSubscribed' | 'deliveryMode'> &
-    Partial<Pick<ConversationMessageHub, 'report'>>;
+  chatMessages?: Pick<ChatMessageHub, 'emit' | 'isSubscribed' | 'deliveryMode'> &
+    Partial<Pick<ChatMessageHub, 'report'>>;
   /** #2082 — told of every message event a channel reports, before the hub
    *  decides whether a subscription stores it: agents' hooks hear it. */
-  onConversationMessage?: (event: ConversationMessageEvent) => void;
+  onChatMessage?: (event: ChatMessageEvent) => void;
   /** #2043 — readiness providers and meeting sources, same lifecycle as the
    *  roster registry; and where pushed snapshots and session events go. */
   readinessProviders?: ChannelProviderRegistry<ChannelReadinessProvider>;
@@ -200,7 +200,7 @@ export interface CreateCoreApiOptions {
   /** The default bot of a channel without identity provider (Teams), same lifecycle. */
   defaultChannelKeys?: ChannelProviderRegistry<DefaultChannelKeyProvider>;
   /** ADR-0386 — co-invitation of an agent's team, per channel type. */
-  coInvites?: ChannelProviderRegistry<ConversationCoInviteProvider>;
+  coInvites?: ChannelProviderRegistry<ChatCoInviteProvider>;
   sessionCapabilities?: Pick<SessionCapabilityHub, 'emitSnapshot' | 'emitSessionEvent'>;
   /**
    * #1086 — routines principal producer. Present only when the routines
@@ -244,16 +244,16 @@ export function createCoreApi(opts: CreateCoreApiOptions): CoreApi {
   const api: CoreApi = {
     ...(opts.channelIdentityLinks ? { channelIdentityLinks: opts.channelIdentityLinks } : {}),
     handleTurnStream(turn: IncomingTurn): AsyncIterable<ChatStreamEvent> {
-      // Scope the orchestrator turn by the channel-specific conversation id.
-      // v1 strategy: `${channelId}::${conversationId}` — stable, unique per
+      // Scope the orchestrator turn by the channel-specific chat id.
+      // v1 strategy: `${channelId}::${chatId}` — stable, unique per
       // chat thread per channel, survives restarts (same mapping yields the
       // same scope, so memory/graph continue to accumulate context).
-      const scope = `${turn.channelId}::${turn.conversationId}`;
+      const scope = `${turn.channelId}::${turn.chatId}`;
       // US7 per-binding routing selectors. The adapter MAY set channelType /
       // channelKey explicitly; otherwise the dispatcher derives the type from
-      // channelId and the key defaults to the conversation id (the value an
-      // operator binds for conversation-scoped channels like Teams).
-      const channelKey = turn.channelKey ?? turn.conversationId;
+      // channelId and the key defaults to the chat id (the value an
+      // operator binds for chat-scoped channels like Teams).
+      const channelKey = turn.channelKey ?? turn.chatId;
       const dispatch = (): AsyncIterable<ChatStreamEvent> =>
         opts.dispatcher.streamTurn({
           scope,
@@ -313,10 +313,10 @@ export function createCoreApi(opts: CreateCoreApiOptions): CoreApi {
           // The channel-native delivery handle is the adapter's to give (it is
           // why an adapter-installed context wins above). All this layer can
           // honestly offer is the pair that identifies the thread.
-          conversationRef: {
+          chatRef: {
             kind: 'channel',
             channelId: turn.channelId,
-            conversationId: turn.conversationId,
+            chatId: turn.chatId,
           },
         },
         dispatch,
@@ -377,11 +377,11 @@ export function createCoreApi(opts: CreateCoreApiOptions): CoreApi {
     };
   }
 
-  // #330 B1 — optional group-conversation capabilities, defined only when the
+  // #330 B1 — optional group-chat capabilities, defined only when the
   // kernel wired the matching registry (the registerWebSocket pattern).
   if (opts.rosterRegistry) {
     const rosters = opts.rosterRegistry;
-    api.registerRosterProvider = (channelId: string, provider: ConversationRosterProvider): void => {
+    api.registerRosterProvider = (channelId: string, provider: ChatRosterProvider): void => {
       rosters.register(channelId, provider);
     };
   }
@@ -403,17 +403,17 @@ export function createCoreApi(opts: CreateCoreApiOptions): CoreApi {
       targetedSends.register(channelId, provider);
     };
   }
-  if (opts.conversationEvents) {
-    const conversationEvents = opts.conversationEvents;
-    api.emitConversationEvent = (event: ConversationMembershipEvent): void => {
-      conversationEvents.emit(event);
+  if (opts.chatEvents) {
+    const chatEvents = opts.chatEvents;
+    api.emitChatEvent = (event: ChatMembershipEvent): void => {
+      chatEvents.emit(event);
     };
   }
-  if (opts.conversationMessages) {
-    const messages = opts.conversationMessages;
-    const observe = opts.onConversationMessage;
+  if (opts.chatMessages) {
+    const messages = opts.chatMessages;
+    const observe = opts.onChatMessage;
     // #2082 — agents' hooks hear a message however the channel hands it over.
-    const observed = (event: ConversationMessageEvent): void => {
+    const observed = (event: ChatMessageEvent): void => {
       if (!observe) return;
       try {
         observe(event);
@@ -421,13 +421,13 @@ export function createCoreApi(opts: CreateCoreApiOptions): CoreApi {
         // An observer never breaks the channel's inbound path.
       }
     };
-    api.emitConversationMessage = (event: ConversationMessageEvent): void => {
+    api.emitChatMessage = (event: ChatMessageEvent): void => {
       messages.emit(event);
       observed(event);
     };
     if (messages.report) {
       const report = messages.report.bind(messages);
-      api.reportConversationMessage = (event: ConversationMessageEvent): Promise<{ answeredCard: boolean }> => {
+      api.reportChatMessage = (event: ChatMessageEvent): Promise<{ answeredCard: boolean }> => {
         const reported = report(event);
         observed(event);
         return reported;
@@ -437,23 +437,23 @@ export function createCoreApi(opts: CreateCoreApiOptions): CoreApi {
     // never throws. Anything not positively subscribed is `false`.
     api.isAllMessagesSubscribed = (
       channelType: string,
-      conversationId: string,
+      chatId: string,
       channelKey: string,
     ): boolean => {
       try {
-        return messages.isSubscribed(channelType, conversationId, channelKey);
+        return messages.isSubscribed(channelType, chatId, channelKey);
       } catch {
         return false;
       }
     };
     // #2089 — every message, addressed ones only, or nothing. Same hot path.
-    api.conversationDelivery = (
+    api.chatDelivery = (
       channelType: string,
-      conversationId: string,
+      chatId: string,
       channelKey: string,
     ): 'all' | 'addressed' | 'none' => {
       try {
-        return messages.deliveryMode(channelType, conversationId, channelKey);
+        return messages.deliveryMode(channelType, chatId, channelKey);
       } catch {
         return 'none';
       }
@@ -490,7 +490,7 @@ export function createCoreApi(opts: CreateCoreApiOptions): CoreApi {
   }
   if (opts.coInvites) {
     const coInvites = opts.coInvites;
-    api.registerCoInviteProvider = (channelId: string, provider: ConversationCoInviteProvider): void => {
+    api.registerCoInviteProvider = (channelId: string, provider: ChatCoInviteProvider): void => {
       coInvites.register(channelId, provider);
     };
   }
@@ -504,10 +504,10 @@ export function createCoreApi(opts: CreateCoreApiOptions): CoreApi {
       capabilities.emitSessionEvent(event);
     };
   }
-  if (opts.conversationSends) {
-    const conversationSends = opts.conversationSends;
-    api.registerConversationSendProvider = (channelId: string, provider: ConversationSendProvider): void => {
-      conversationSends.register(channelId, provider);
+  if (opts.chatSends) {
+    const chatSends = opts.chatSends;
+    api.registerChatSendProvider = (channelId: string, provider: ChatSendProvider): void => {
+      chatSends.register(channelId, provider);
     };
   }
 

@@ -98,7 +98,7 @@ const DECLARATIONS: readonly DecorationDeclaration[] = [
   {
     id: 'facilitation_poll',
     kind: 'card',
-    purpose: 'A poll or vote card a facilitator posts into the conversation.',
+    purpose: 'A poll or vote card a facilitator posts into the chat.',
     justification: {
       kind: 'next_action',
       action: 'Cast a vote on the option the facilitation asks about; a tap replaces typing the answer.',
@@ -108,7 +108,7 @@ const DECLARATIONS: readonly DecorationDeclaration[] = [
   {
     id: 'question_card',
     kind: 'card',
-    purpose: 'A structured question card an agent posts into a conversation (QuestionCard, #2089).',
+    purpose: 'A structured question card an agent posts into a chat (QuestionCard, #2089).',
     justification: {
       kind: 'next_action',
       action:

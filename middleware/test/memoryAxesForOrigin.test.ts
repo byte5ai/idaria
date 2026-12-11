@@ -47,14 +47,14 @@ const tuple = (...parts: ReadonlyArray<string | undefined>): string =>
  *
  * Deliberately NOT `formatSessionScope(scope)`: that is injective only over
  * the strings `parseSessionScope` emits, so keying on it lets a `group` scope
- * and a `conversation` scope whose id spells `group:<ref>` share one tier.
+ * and a `chat` scope whose id spells `group:<ref>` share one tier.
  */
-const conversationPattern = (
+const chatPattern = (
   channelType: string,
-  conversationId: string,
+  chatId: string,
   channelId?: string,
 ): string =>
-  `channel:${memoryContextKey(channelType, tuple('conversation', channelId, conversationId))}:*`;
+  `channel:${memoryContextKey(channelType, tuple('chat', channelId, chatId))}:*`;
 
 const groupPattern = (channelType: string, groupRef: string): string =>
   `channel:${memoryContextKey(channelType, tuple('group', groupRef))}:*`;
@@ -81,7 +81,7 @@ const assertContextFree = (axes: MemoryAxes, because: string): void => {
 
 describe('W5 memoryAxesForOrigin — §2 row 2: Teams team channel (container present)', () => {
   it('reaches its own channel tier and its team tier, narrowest first', () => {
-    // The literal shapes Teams produces: `teams-<conversationId>` as the session
+    // The literal shapes Teams produces: `teams-<chatId>` as the session
     // scope, `channelData.team.id` as the container.
     const sessionScope = 'teams-19:abc@thread.tacv2';
     const origin: TurnOrigin = {
@@ -97,13 +97,13 @@ describe('W5 memoryAxesForOrigin — §2 row 2: Teams team channel (container pr
     assert.deepEqual(
       [...axes.patterns],
       [
-        conversationPattern('teams', sessionScope),
+        chatPattern('teams', sessionScope),
         containerTeamPattern('teams', 'team', '19:team-a@thread.tacv2'),
       ],
     );
     assert.deepEqual(axes.narrowest, {
       axis: 'channel',
-      ctxKey: memoryContextKey('teams', tuple('conversation', sessionScope)),
+      ctxKey: memoryContextKey('teams', tuple('chat', sessionScope)),
     });
   });
 
@@ -163,10 +163,10 @@ describe('W5 memoryAxesForOrigin — §2 row 3: group chat without a container',
     const axes = memoryAxesForOrigin({ channelType: 'telegram', scope });
 
     assert.equal(axes.isContextFree, false);
-    assert.deepEqual([...axes.patterns], [conversationPattern('telegram', '-1001234567890', 'telegram')]);
+    assert.deepEqual([...axes.patterns], [chatPattern('telegram', '-1001234567890', 'telegram')]);
     assert.deepEqual(axes.narrowest, {
       axis: 'channel',
-      ctxKey: memoryContextKey('telegram', tuple('conversation', 'telegram', '-1001234567890')),
+      ctxKey: memoryContextKey('telegram', tuple('chat', 'telegram', '-1001234567890')),
     });
   });
 
@@ -180,9 +180,9 @@ describe('W5 memoryAxesForOrigin — §2 row 3: group chat without a container',
     assert.equal(axes.narrowest?.axis, 'channel');
   });
 
-  it('keeps a channel-qualified conversation apart from the bare conversation id', () => {
+  it('keeps a channel-qualified chat apart from the bare chat id', () => {
     // The channelId is part of the keyed tuple, so `a::c1` and `c1` are two
-    // partitions — collapsing them would merge two platforms' conversations.
+    // partitions — collapsing them would merge two platforms' chats.
     const qualified = memoryAxesForOrigin({
       channelType: 'telegram',
       scope: parseSessionScope('a::c1'),
@@ -201,20 +201,20 @@ describe('W5 memoryAxesForOrigin — §2 row 3: group chat without a container',
     // Design §4 has adapters construct scopes DIRECTLY, so `parseSessionScope`
     // is not on the path that would have made the wire form injective.
     const collidingPairs: ReadonlyArray<readonly [TurnOrigin['scope'], TurnOrigin['scope']]> = [
-      // group 'x'  vs  conversation 'group:x'  → both format to `group:x`
+      // group 'x'  vs  chat 'group:x'  → both format to `group:x`
       [
         { kind: 'group', groupRef: 'x' },
-        { kind: 'conversation', conversationId: 'group:x' },
+        { kind: 'chat', chatId: 'group:x' },
       ],
       // channelId 'msteams' + 'c'  vs  bare 'msteams::c' → the separator is
       // not escaped in the wire form, so both format to `msteams::c`.
       [
-        { kind: 'conversation', channelId: 'msteams', conversationId: 'c' },
-        { kind: 'conversation', conversationId: 'msteams::c' },
+        { kind: 'chat', channelId: 'msteams', chatId: 'c' },
+        { kind: 'chat', chatId: 'msteams::c' },
       ],
-      // A conversation id that spells another kind's wire form.
+      // A chat id that spells another kind's wire form.
       [
-        { kind: 'conversation', conversationId: 'personal:u1' },
+        { kind: 'chat', chatId: 'personal:u1' },
         { kind: 'group', groupRef: 'personal:u1' },
       ],
     ];
@@ -235,7 +235,7 @@ describe('W5 memoryAxesForOrigin — §2 row 3: group chat without a container',
 
 describe('#2042 memoryAxesForOrigin — the colleague channels', () => {
   for (const channelType of ['slack', 'discord', 'whatsapp', 'imessage']) {
-    it(`${channelType}: a group reaches only its own conversation tier`, () => {
+    it(`${channelType}: a group reaches only its own chat tier`, () => {
       const axes = memoryAxesForOrigin({
         channelType,
         scope: { kind: 'group', groupRef: 'g-1' },
@@ -329,7 +329,7 @@ describe('W5 memoryAxesForOrigin — §2 row 4: personal chat', () => {
 });
 
 describe('W5 memoryAxesForOrigin — §2 row 5: API turn with a tenant', () => {
-  it('reaches the tenant team tier and its own conversation tier', () => {
+  it('reaches the tenant team tier and its own chat tier', () => {
     const axes = memoryAxesForOrigin({
       channelType: 'api',
       scope: parseSessionScope('api::conv-7'),
@@ -339,7 +339,7 @@ describe('W5 memoryAxesForOrigin — §2 row 5: API turn with a tenant', () => {
     assert.deepEqual(
       [...axes.patterns],
       [
-        conversationPattern('api', 'conv-7', 'api'),
+        chatPattern('api', 'conv-7', 'api'),
         containerTeamPattern('api', 'tenant', 'acme'),
       ],
     );
@@ -347,7 +347,7 @@ describe('W5 memoryAxesForOrigin — §2 row 5: API turn with a tenant', () => {
   });
 
   it('maps an org scope with no container onto the team tier alone', () => {
-    // An org scope names a tenant-wide audience, not a conversation. Landing it
+    // An org scope names a tenant-wide audience, not a chat. Landing it
     // on the team tier is strictly NARROWER than the context-free row it would
     // otherwise take, so this is the safe direction.
     const axes = memoryAxesForOrigin({
@@ -429,7 +429,7 @@ describe('W5 memoryAxesForOrigin — §2 row 1: fail-closed', () => {
     for (const channelType of ['Teams', ' teams ', 'TEAMS']) {
       const axes = memoryAxesForOrigin({ channelType, scope: parseSessionScope('c1') });
       assert.equal(axes.isContextFree, false, channelType);
-      assert.deepEqual([...axes.patterns], [conversationPattern('teams', 'c1')], channelType);
+      assert.deepEqual([...axes.patterns], [chatPattern('teams', 'c1')], channelType);
     }
   });
 
@@ -449,7 +449,7 @@ describe('W5 memoryAxesForOrigin — §2 row 1: fail-closed', () => {
       container: { kind: 'team', id: '  ' },
     });
 
-    assert.deepEqual([...axes.patterns], [conversationPattern('teams', 'teams-19:c1@thread.tacv2')]);
+    assert.deepEqual([...axes.patterns], [chatPattern('teams', 'teams-19:c1@thread.tacv2')]);
     assert.equal(axes.narrowest?.axis, 'channel');
   });
 

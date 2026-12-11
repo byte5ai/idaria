@@ -61,7 +61,7 @@ export const AUTO_MEMORY_CLOSED: MemoryExtractionAllowed = () => Promise.resolve
  */
 /**
  * A turn row as the agent's switch lets it be stored: unchanged while it reads
- * on, otherwise tail-only (kept for its conversation, not as knowledge).
+ * on, otherwise tail-only (kept for its chat, not as knowledge).
  */
 export async function asRemembered<T extends { tailOnly?: boolean }>(
   gate: MemoryExtractionAllowed | undefined,

@@ -189,8 +189,8 @@ describe('management router — selection vs binding (criterion 36)', () => {
     agents: [agent('a'), agent('b'), agent('c')],
     channelBindings: [{ channelType: 'telegram', channelKey: 'group', agentId: 'id-a', createdAt: NOW }],
     selections: [
-      { channelType: 'telegram', conversationKey: 'group', principal: anna, agentId: 'id-b', selectedAt: NOW },
-      { channelType: 'telegram', conversationKey: 'group', principal: ben, agentId: 'id-c', selectedAt: NOW },
+      { channelType: 'telegram', chatKey: 'group', principal: anna, agentId: 'id-b', selectedAt: NOW },
+      { channelType: 'telegram', chatKey: 'group', principal: ben, agentId: 'id-c', selectedAt: NOW },
     ],
   });
 
@@ -226,7 +226,7 @@ describe('management router — deleted agent stays named (criterion 39)', () =>
     agents: [agent('b')],
     tombstones: [tombstone],
     channelBindings: [{ channelType: 'teams', channelKey: 'conv', agentId: 'id-a', createdAt: NOW }],
-    selections: [{ channelType: 'slack', conversationKey: 'dm', principal: anna, agentId: 'id-a', selectedAt: NOW }],
+    selections: [{ channelType: 'slack', chatKey: 'dm', principal: anna, agentId: 'id-a', selectedAt: NOW }],
     defaultEntries: [entry(anna, null, 'id-b')],
   });
 

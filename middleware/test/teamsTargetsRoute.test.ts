@@ -86,11 +86,11 @@ describe('GET /:slug/teams/targets with a slow tenant (#2043 D8, D14)', () => {
                 },
               }) as never,
             delegatedTokens: { read: () => Promise.resolve({ accessToken: 'x' } as never) },
-            recentConversations: async () => [
-              { conversationId: '19:meeting_abc@thread.v2', teamsType: 'groupChat', name: 'Testbesprechung', updatedAt: new Date('2026-11-18T17:05:00Z'), botAppIds: ['app-mona'] },
-              { conversationId: '19:9cdb0cd5@thread.skype;messageid=17', teamsType: 'groupChat', name: null, updatedAt: new Date('2026-11-18T12:00:00Z'), botAppIds: ['app-other'] },
-              { conversationId: 'a:1personal', teamsType: 'personal', name: null, updatedAt: new Date('2026-11-18T18:00:00Z'), botAppIds: ['app-mona'] },
-              { conversationId: '19:abc@thread.tacv2;messageid=5', teamsType: 'channel', name: 'General', updatedAt: new Date('2026-11-18T18:00:00Z'), botAppIds: ['app-mona'] },
+            recentChats: async () => [
+              { chatId: '19:meeting_abc@thread.v2', teamsType: 'groupChat', name: 'Testbesprechung', updatedAt: new Date('2026-11-18T17:05:00Z'), botAppIds: ['app-mona'] },
+              { chatId: '19:9cdb0cd5@thread.skype;messageid=17', teamsType: 'groupChat', name: null, updatedAt: new Date('2026-11-18T12:00:00Z'), botAppIds: ['app-other'] },
+              { chatId: 'a:1personal', teamsType: 'personal', name: null, updatedAt: new Date('2026-11-18T18:00:00Z'), botAppIds: ['app-mona'] },
+              { chatId: '19:abc@thread.tacv2;messageid=5', teamsType: 'channel', name: 'General', updatedAt: new Date('2026-11-18T18:00:00Z'), botAppIds: ['app-mona'] },
             ],
           } as never;
         },
@@ -111,7 +111,7 @@ describe('GET /:slug/teams/targets with a slow tenant (#2043 D8, D14)', () => {
     return (await res.json()) as Targets;
   };
 
-  it('the default answer needs no chat enumeration: teams, and the conversations the bots already know', async () => {
+  it('the default answer needs no chat enumeration: teams, and the chats the bots already know', async () => {
     const page = await get();
     assert.equal(chatEnumerations, 0, 'opening the picker does not page through the tenant');
     assert.equal(page.teams.available, true);

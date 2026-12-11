@@ -9,7 +9,7 @@ import { memoryContextKey } from '@idaria/channel-sdk';
 import { InMemoryKnowledgeGraph } from '@idaria/knowledge-graph-inmemory';
 
 import { createMemoryPurgeRouter, type MemoryPurgeDeps } from '../../src/routes/memoryPurge.js';
-import { seedConversationTurn, seedTeamsIdentity } from './conversationFixture.js';
+import { seedChatHistoryTurn, seedTeamsIdentity } from './chatFixture.js';
 import { listenLoopback } from './listenLoopback.js';
 import { signIn } from './requestIdentity.js';
 
@@ -78,11 +78,11 @@ export async function seedKg(kg: InMemoryKnowledgeGraph): Promise<void> {
     createdBy: 'test',
     involvedIdariaUserIds: [],
   });
-  // Conversation history (#1334): agent a holds a group chat Alice and Bob
+  // Chat history (#1334): agent a holds a group chat Alice and Bob
   // both spoke in, agent b one turn of Bob's.
-  await seedConversationTurn(kg, { scope: 'a::teams::group', time: '2026-10-01T10:00:00Z', userId: ALICE, tag: 'a1' });
-  await seedConversationTurn(kg, { scope: 'a::teams::group', time: '2026-10-01T10:01:00Z', userId: BOB, tag: 'a2' });
-  await seedConversationTurn(kg, { scope: 'b::web::chat', time: '2026-10-01T11:00:00Z', userId: BOB, tag: 'b1' });
+  await seedChatHistoryTurn(kg, { scope: 'a::teams::group', time: '2026-10-01T10:00:00Z', userId: ALICE, tag: 'a1' });
+  await seedChatHistoryTurn(kg, { scope: 'a::teams::group', time: '2026-10-01T10:01:00Z', userId: BOB, tag: 'a2' });
+  await seedChatHistoryTurn(kg, { scope: 'b::web::chat', time: '2026-10-01T11:00:00Z', userId: BOB, tag: 'b1' });
 }
 
 export interface Harness {
@@ -172,7 +172,7 @@ export function codes(body: Json): string[] {
 export function assertPreviewMatches(previewBody: Json, deleteBody: Json): void {
   assert.equal(deleteBody['scratchDeleted'], previewBody['scratchCount'], 'scratch');
   assert.equal(deleteBody['kgDeleted'], previewBody['kgCount'], 'MemorableKnowledge');
-  assert.equal(deleteBody['conversationDeleted'], previewBody['conversationCount'], 'conversation');
+  assert.equal(deleteBody['chatHistoryDeleted'], previewBody['chatHistoryCount'], 'chat');
 }
 
 export async function turnCount(kg: InMemoryKnowledgeGraph, scope: string): Promise<number> {

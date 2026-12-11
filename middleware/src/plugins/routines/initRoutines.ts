@@ -42,7 +42,7 @@ import { routineTurnContext } from './routineTurnContext.js';
  * That ordering is honoured by passing senders in `opts.proactiveSenders`.
  *
  * Channel plugins MUST also wrap inbound turns with
- * `withRoutineContext({tenant, userId, channel, conversationRef}, fn)` so
+ * `withRoutineContext({tenant, userId, channel, chatRef}, fn)` so
  * the `manage_routine` tool can attribute `create` calls and capture the
  * delivery handle. Without it, `create` returns an `Error: …` string and
  * the model degrades gracefully.
@@ -187,7 +187,7 @@ export async function initRoutines(
       // web chat, every `CoreApi.handleTurnStream` channel, and the channels
       // that open the scope themselves (Teams; Telegram, Discord and Slack via
       // `beginRoutineTurn`, spec 2042 §5.12). An adapter that calls `chatAgent`
-      // directly without it passes neither a channel nor a conversation, so the
+      // directly without it passes neither a channel nor a chat, so the
       // kernel cannot build one for it, and the tool would refuse every action
       // there. A call that still arrives (a stale tool list, a replay) gets
       // ROUTINE_NO_CONTEXT_ERROR.

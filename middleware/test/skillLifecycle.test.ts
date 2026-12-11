@@ -27,8 +27,8 @@ describe('isSkillOwnerScope', () => {
     assert.equal(isSkillOwnerScope({ kind: 'org', orgId: 'byte5' }), true);
   });
 
-  it('rejects conversation, system and unscoped scopes', () => {
-    assert.equal(isSkillOwnerScope({ kind: 'conversation', conversationId: 'c1' }), false);
+  it('rejects chat, system and unscoped scopes', () => {
+    assert.equal(isSkillOwnerScope({ kind: 'chat', chatId: 'c1' }), false);
     assert.equal(isSkillOwnerScope({ kind: 'system', origin: 'routine', id: 'r1' }), false);
     assert.equal(isSkillOwnerScope({ kind: 'unscoped', reason: 'absent' }), false);
   });
@@ -249,7 +249,7 @@ describe('assertHumanActor', () => {
     assert.doesNotThrow(() => assertHumanActor({ kind: 'personal', userId: 'u1' }));
     assert.doesNotThrow(() => assertHumanActor({ kind: 'group', groupRef: 'team-a' }));
     assert.doesNotThrow(() => assertHumanActor({ kind: 'org', orgId: 'byte5' }));
-    assert.doesNotThrow(() => assertHumanActor({ kind: 'conversation', conversationId: 'c1' }));
+    assert.doesNotThrow(() => assertHumanActor({ kind: 'chat', chatId: 'c1' }));
     assert.doesNotThrow(() => assertHumanActor({ kind: 'unscoped', reason: 'absent' }));
   });
 
@@ -297,7 +297,7 @@ describe('transitionSkillLifecycle', () => {
   it('rejects an invalid owner scope even for an otherwise-legal move', () => {
     const result = transitionSkillLifecycle({
       manifest,
-      ownerScope: { kind: 'conversation', conversationId: 'c1' },
+      ownerScope: { kind: 'chat', chatId: 'c1' },
       currentStatus: 'draft',
       targetStatus: 'reviewed',
       granted: new Set(),

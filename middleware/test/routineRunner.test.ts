@@ -135,7 +135,7 @@ class InMemoryRoutineStore implements RoutineStore {
       cron: input.cron,
       prompt: input.prompt,
       channel: input.channel,
-      conversationRef: input.conversationRef ?? {},
+      chatRef: input.chatRef ?? {},
       status: 'active',
       timeoutMs: input.timeoutMs ?? 600_000,
       createdAt: now,
@@ -318,7 +318,7 @@ function makeStubOrchestrator(opts: StubOrchestratorOptions = {}): {
 class StubSender implements ProactiveSender {
   public readonly channel: string;
   public readonly calls: Array<{
-    conversationRef: unknown;
+    chatRef: unknown;
     message: SemanticAnswer;
     cardBody?: readonly unknown[];
   }> = [];
@@ -329,7 +329,7 @@ class StubSender implements ProactiveSender {
   }
 
   async send(opts: {
-    conversationRef: unknown;
+    chatRef: unknown;
     message: SemanticAnswer;
     cardBody?: readonly unknown[];
   }): Promise<void> {
@@ -436,7 +436,7 @@ const baseInput: CreateRoutineInput = {
   cron: VALID_CRON,
   prompt: 'Sag hallo',
   channel: 'teams',
-  conversationRef: { conversation: { id: 'conv-1' } },
+  chatRef: { conversation: { id: 'conv-1' } },
 };
 
 describe('RoutineRunner — createRoutine', () => {
@@ -617,68 +617,68 @@ describe('RoutineRunner — createRoutine', () => {
     assert.equal(h.store.rows.size, 1, 'no duplicate row was created');
   });
 
-  // Reviewer-confirmed bug fix: `conversationRef` is caller-specified on the
+  // Reviewer-confirmed bug fix: `chatRef` is caller-specified on the
   // cold-start outreach path (`ManageRoutineTool.handleCreate` resolves it
   // from `targetEmail` via `buildEmailColdStartTarget` before calling
   // `createRoutine`), so it must be compared like `outputTemplate`, not
   // ignored. A create that agrees on cron/prompt/channel/timeoutMs/
-  // outputTemplate but resolves a DIFFERENT `conversationRef` (e.g. a
+  // outputTemplate but resolves a DIFFERENT `chatRef` (e.g. a
   // different `targetEmail`) is a genuine new request aimed at a different
   // recipient — silently reconciling to the existing row would report
   // "created" while the new recipient never gets set up and the routine
   // keeps messaging the original one.
-  it('still reports a conflict when the retry resolves a different conversationRef', async () => {
+  it('still reports a conflict when the retry resolves a different chatRef', async () => {
     const h = makeHarness();
     await h.runner.createRoutine({
       ...baseInput,
-      conversationRef: { conversation: { id: 'conv-alice' } },
+      chatRef: { conversation: { id: 'conv-alice' } },
     });
     await assert.rejects(
       () =>
         h.runner.createRoutine({
           ...baseInput,
-          conversationRef: { conversation: { id: 'conv-bob' } },
+          chatRef: { conversation: { id: 'conv-bob' } },
         }),
       RoutineNameConflictError,
     );
     assert.equal(h.store.rows.size, 1, 'the conflicting attempt created nothing');
   });
 
-  it('reconciles a retry whose conversationRef is structurally identical', async () => {
+  it('reconciles a retry whose chatRef is structurally identical', async () => {
     const h = makeHarness();
     const first = await h.runner.createRoutine({
       ...baseInput,
-      conversationRef: { conversation: { id: 'conv-alice' } },
+      chatRef: { conversation: { id: 'conv-alice' } },
     });
     // A structurally-equal but distinct object — not the same reference —
     // must still reconcile; the comparison is deep, not reference equality.
     const retry = await h.runner.createRoutine({
       ...baseInput,
-      conversationRef: { conversation: { id: 'conv-alice' } },
+      chatRef: { conversation: { id: 'conv-alice' } },
     });
     assert.equal(retry.id, first.id, 'retry must resolve to the original row');
     assert.equal(h.store.rows.size, 1, 'no duplicate row was created');
   });
 
   // Reviewer-confirmed bug fix: `store.create()` normalizes an omitted
-  // `conversationRef` to `{}` before persisting (routineStore.ts stores
-  // `JSON.stringify(input.conversationRef ?? {})`, and reads it back the
+  // `chatRef` to `{}` before persisting (routineStore.ts stores
+  // `JSON.stringify(input.chatRef ?? {})`, and reads it back the
   // same way), but `isSameRoutineRequest` used to compare the stored `{}`
   // against the RAW retry input with no equivalent `?? {}` normalization —
   // unlike `timeoutMs` and `outputTemplate`, which already apply the same
   // default the store itself uses. A genuine retry of the ordinary
-  // (non-cold-start) create path — where `conversationRef` is legitimately
+  // (non-cold-start) create path — where `chatRef` is legitimately
   // `undefined` both times — must still reconcile to the existing row
   // rather than falling through to `RoutineNameConflictError`.
-  it('reconciles a retry whose conversationRef is omitted both times', async () => {
+  it('reconciles a retry whose chatRef is omitted both times', async () => {
     const h = makeHarness();
     const first = await h.runner.createRoutine({
       ...baseInput,
-      conversationRef: undefined,
+      chatRef: undefined,
     });
     const retry = await h.runner.createRoutine({
       ...baseInput,
-      conversationRef: undefined,
+      chatRef: undefined,
     });
     assert.equal(retry.id, first.id, 'retry must resolve to the original row');
     assert.equal(h.store.rows.size, 1, 'no duplicate row was created');
@@ -803,7 +803,7 @@ describe('RoutineRunner — run-once delivery path', () => {
 
     assert.equal(sender.calls.length, 1);
     assert.equal(sender.calls[0]!.message.text, 'cron output');
-    assert.deepEqual(sender.calls[0]!.conversationRef, baseInput.conversationRef);
+    assert.deepEqual(sender.calls[0]!.chatRef, baseInput.chatRef);
 
     // Backwards-compat last_run_* path
     assert.equal(h.store.recordRunCalls.length, 1);
@@ -2005,7 +2005,7 @@ describe('#1770 / #1771 / #1772 — a routine turn is unattended and outside any
 
     // A smart-card "run now" inside a chat turn that carries a routines principal.
     await routineTurnContext.run(
-      { tenant: TENANT, userId: USER, channel: 'teams', conversationRef: {} },
+      { tenant: TENANT, userId: USER, channel: 'teams', chatRef: {} },
       () => h.runner.triggerRoutineNow(routine.id, OWNER_SCOPE),
     );
 

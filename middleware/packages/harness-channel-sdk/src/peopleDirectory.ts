@@ -7,7 +7,7 @@
  * channel plugin is the only party that can translate one into the other —
  * it owns the identity provider, the permissions and the canonical key — so
  * it contributes a searchable directory and the kernel aggregates them, in
- * the mould of `conversationRoster.ts` / `channelKeyDirectory.ts`.
+ * the mould of `chatRoster.ts` / `channelKeyDirectory.ts`.
  *
  * **No platform-level discovery via Graph / external APIs.** Same rule as the
  * channel-key directory: a Teams plugin MAY call Graph `/users`; the kernel

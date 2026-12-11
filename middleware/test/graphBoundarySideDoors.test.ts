@@ -109,19 +109,19 @@ describe('graph boundary — a plugin’s turn search inside a restricted turn',
     assert.equal(await run('u-a', 'agent-y::'), 0, 'another agent');
   });
 
-  it('an unknown room, a context-free turn of such an agent, no conversation, or no user: nothing', async () => {
+  it('an unknown room, a context-free turn of such an agent, no chat, or no user: nothing', async () => {
     for (const value of [
       { kind: 'user', userId: null, agentScopePrefix: 'agent-x::', ownScope: null },
       { kind: 'members', audience: null, agentScopePrefix: 'agent-x::' },
       { kind: 'nothing' },
-      { kind: 'conversation', scope: null },
+      { kind: 'chat', scope: null },
     ] as const) {
       assert.equal(await within(value, async () => Promise.resolve(boundTurnSearch<SearchTurnsOptions>({ query: 'x' }))), null);
     }
   });
 
-  it('enforce-strict: the conversation, matched exactly', async () => {
-    const bounded = await within({ kind: 'conversation', scope: 'agent-x::a' }, async () =>
+  it('enforce-strict: the chat, matched exactly', async () => {
+    const bounded = await within({ kind: 'chat', scope: 'agent-x::a' }, async () =>
       Promise.resolve(boundTurnSearch<SearchTurnsOptions>({ query: 'x' })),
     );
     assert.equal(bounded?.options.agentScopePrefix, 'agent-x::a');

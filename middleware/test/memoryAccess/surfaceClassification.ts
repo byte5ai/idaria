@@ -69,7 +69,7 @@ export const ROUTES: Readonly<Record<string, Classification>> = {
   'src/index.ts USE /api/v1/auth (inline)': none('auth plumbing'),
   'src/index.ts USE /api/v1/auth createAuthRouter': none('login and session; resolves the account\'s own identity in the graph'),
   'src/index.ts USE /api/v1/operator/mcp-oauth/callback createOptionalSession': none(INFRA),
-  'src/index.ts USE /api/v1/operator/turns createOperatorTurnsRouter': none('running turns as metadata (agent, channel type, conversation id, tool names); no memory, no message text, no user id (ADR 0368)'),
+  'src/index.ts USE /api/v1/operator/turns createOperatorTurnsRouter': none('running turns as metadata (agent, channel type, chat id, tool names); no memory, no message text, no user id (ADR 0368)'),
 
   // Per-person memory routes.
   'src/index.ts USE /api createChatUploadsRouter': none('#2336 (ADR-0310) — stores and deletes the session user\'s own uploads to their own chat (ledger rows of that account and chat only); reads no memory'),
@@ -203,7 +203,7 @@ export const TOOLS: Readonly<Record<string, Classification>> = {
   'packages/harness-plugin-discussion/src/plugin.ts register discussionPartnersToolSpec': none('lists agents to discuss with'),
   'src/index.ts register reqTool.name': none('request_self_extension: files a pending plugin proposal'),
   'src/plugins/routines/initRoutines.ts registerNativeTool MANAGE_ROUTINE_TOOL_NAME': none('the calling user\'s routines; routines are not memory'),
-  'src/triggers/wiring.ts registerNativeTool name': none('trigger tools (on_event, wake_at, …): the conversation\'s own triggers'),
+  'src/triggers/wiring.ts registerNativeTool name': none('trigger tools (on_event, wake_at, …): the chat\'s own triggers'),
   'src/credentials/credentialBrokerWiring.ts registerNativeTool CREDENTIAL_REQUEST_TOOL_NAME': none('#2319 — calls a declared service through the credential broker as the turn account; no memory'),
   'src/credentials/credentialBrokerWiring.ts registerNativeTool CREDENTIAL_ASK_TOOL_NAME': none('#2319 — creates a credential ask for the turn account; no memory'),
   'src/triggers/wiring.ts registerNativeTool DELIVER_DATA_TOOL_NAME': none('runs one of the agent\'s own read tools under its grants and the audience floor; the rows never reach the model'),

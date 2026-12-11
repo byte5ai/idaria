@@ -8,7 +8,7 @@ import {
 import { runGraphMigrations } from '@idaria/knowledge-graph-neon/dist/migrator.js';
 import type { Pool } from 'pg';
 
-import { seedConversationTurn, seedTeamsIdentity } from './_helpers/conversationFixture.js';
+import { seedChatHistoryTurn, seedTeamsIdentity } from './_helpers/chatFixture.js';
 import { probePgTest } from './_helpers/pgTestDb.js';
 
 // ---------------------------------------------------------------------------
@@ -142,8 +142,8 @@ describe('purgeMemorableKnowledge (KG primitive)', () => {
     void u2;
   });
 
-  // #1334 — the conversation history: Turns and everything derived from them.
-  describe('purgeConversationHistory', () => {
+  // #1334 — the chat history: Turns and everything derived from them.
+  describe('purgeChatHistory', () => {
     const ALICE = '7f1b8a52-0000-4000-8000-00000000a11c';
     const BOB = '7f1b8a52-0000-4000-8000-000000000b0b';
 
@@ -154,10 +154,10 @@ describe('purgeMemorableKnowledge (KG primitive)', () => {
       // its slug shares the `a` prefix and has a LIKE wildcard in it, so a
       // sloppy prefix match would sweep it up with agent a. Plus one legacy
       // unqualified scope, which belongs to the `default` agent.
-      await seedConversationTurn(graph, { scope: 'a::teams::group', time: '2026-10-01T10:00:00Z', userId: ALICE, tag: 'a1' });
-      await seedConversationTurn(graph, { scope: 'a::teams::group', time: '2026-10-01T10:01:00Z', userId: BOB, tag: 'a2' });
-      await seedConversationTurn(graph, { scope: 'a_b::web::chat', time: '2026-10-01T11:00:00Z', userId: BOB, tag: 'ab1' });
-      await seedConversationTurn(graph, { scope: 'legacy-scope', time: '2026-10-01T12:00:00Z', tag: 'legacy' });
+      await seedChatHistoryTurn(graph, { scope: 'a::teams::group', time: '2026-10-01T10:00:00Z', userId: ALICE, tag: 'a1' });
+      await seedChatHistoryTurn(graph, { scope: 'a::teams::group', time: '2026-10-01T10:01:00Z', userId: BOB, tag: 'a2' });
+      await seedChatHistoryTurn(graph, { scope: 'a_b::web::chat', time: '2026-10-01T11:00:00Z', userId: BOB, tag: 'ab1' });
+      await seedChatHistoryTurn(graph, { scope: 'legacy-scope', time: '2026-10-01T12:00:00Z', tag: 'legacy' });
       // A shared node the turns never own: it must survive every purge.
       await p.query(
         `INSERT INTO graph_nodes (external_id, type, tenant_id, properties)
@@ -182,9 +182,9 @@ describe('purgeMemorableKnowledge (KG primitive)', () => {
       }
       const graph = await freshGraph(pool);
       const filter = { tenantId: TENANT, agentSlug: 'a' };
-      const { count } = await graph.countConversationHistory(filter);
+      const { count } = await graph.countChatHistory(filter);
       assert.equal(count, 17, 'two turns × 8 nodes + their session');
-      const { deletedNodes } = await graph.purgeConversationHistory(filter);
+      const { deletedNodes } = await graph.purgeChatHistory(filter);
       assert.equal(deletedNodes, count);
 
       const left = await typeCounts(pool);
@@ -192,11 +192,11 @@ describe('purgeMemorableKnowledge (KG primitive)', () => {
       assert.equal(left['Session'], 2);
       assert.equal(left['Fact'], 2);
       assert.equal(left['OdooEntity'], 1);
-      assert.equal((await graph.countConversationHistory(filter)).count, 0);
+      assert.equal((await graph.countChatHistory(filter)).count, 0);
     });
 
-    // #1753 (ADR-0323) — a deleted chat or routine: one conversation, every agent.
-    it('conversationScopes: one conversation under any agent, nothing else', async (t) => {
+    // #1753 (ADR-0323) — a deleted chat or routine: one chat, every agent.
+    it('chatScopes: one chat under any agent, nothing else', async (t) => {
       if (!reachable || !pool) {
         t.skip('pgvector Postgres not configured (set WS3_PG_URL or MEMORY_PG_TEST_URL)');
         return;
@@ -204,32 +204,32 @@ describe('purgeMemorableKnowledge (KG primitive)', () => {
       const graph = await freshGraph(pool);
       // The same chat answered by a second agent, and a chat whose key only
       // ends like it: the first goes, the second stays.
-      await seedConversationTurn(graph, { scope: 'a::chat-1', time: '2026-10-01T12:30:00Z', tag: 'c1' });
-      await seedConversationTurn(graph, { scope: 'z::chat-1', time: '2026-10-01T13:00:00Z', tag: 'z1' });
-      await seedConversationTurn(graph, { scope: 'a::xchat-1', time: '2026-10-01T14:00:00Z', tag: 'x1' });
-      const filter = { tenantId: TENANT, conversationScopes: ['chat-1'] };
-      const { count } = await graph.countConversationHistory(filter);
+      await seedChatHistoryTurn(graph, { scope: 'a::chat-1', time: '2026-10-01T12:30:00Z', tag: 'c1' });
+      await seedChatHistoryTurn(graph, { scope: 'z::chat-1', time: '2026-10-01T13:00:00Z', tag: 'z1' });
+      await seedChatHistoryTurn(graph, { scope: 'a::xchat-1', time: '2026-10-01T14:00:00Z', tag: 'x1' });
+      const filter = { tenantId: TENANT, chatScopes: ['chat-1'] };
+      const { count } = await graph.countChatHistory(filter);
       assert.equal(count, 18, 'two agents × (8 nodes + session)');
-      assert.equal((await graph.purgeConversationHistory(filter)).deletedNodes, count);
+      assert.equal((await graph.purgeChatHistory(filter)).deletedNodes, count);
       const left = await typeCounts(pool);
       assert.equal(left['Turn'], 5, 'group (2), a_b, legacy and xchat turns stay');
       assert.equal(left['OdooEntity'], 1);
       assert.equal(
-        (await graph.countConversationHistory({ tenantId: TENANT, conversationScopes: [] })).count,
+        (await graph.countChatHistory({ tenantId: TENANT, chatScopes: [] })).count,
         0,
         'an empty list selects nothing',
       );
     });
 
-    it('conversationScopes + userId: only that person’s turns of the conversation', async (t) => {
+    it('chatScopes + userId: only that person’s turns of the chat', async (t) => {
       if (!reachable || !pool) {
         t.skip('pgvector Postgres not configured (set WS3_PG_URL or MEMORY_PG_TEST_URL)');
         return;
       }
       const graph = await freshGraph(pool);
-      await seedConversationTurn(graph, { scope: 'a::chat-2', time: '2026-10-02T10:00:00Z', userId: ALICE, tag: 'c2a' });
-      await seedConversationTurn(graph, { scope: 'a::chat-2', time: '2026-10-02T10:01:00Z', userId: BOB, tag: 'c2b' });
-      const res = await graph.purgeConversationHistory({ tenantId: TENANT, conversationScopes: ['chat-2'], userId: ALICE });
+      await seedChatHistoryTurn(graph, { scope: 'a::chat-2', time: '2026-10-02T10:00:00Z', userId: ALICE, tag: 'c2a' });
+      await seedChatHistoryTurn(graph, { scope: 'a::chat-2', time: '2026-10-02T10:01:00Z', userId: BOB, tag: 'c2b' });
+      const res = await graph.purgeChatHistory({ tenantId: TENANT, chatScopes: ['chat-2'], userId: ALICE });
       assert.ok(res.deletedNodes > 0);
       const turns = await pool.query<{ n: number }>(
         `SELECT count(*)::int AS n FROM graph_nodes WHERE tenant_id = $1 AND type = 'Turn' AND scope = 'a::chat-2'`,
@@ -244,7 +244,7 @@ describe('purgeMemorableKnowledge (KG primitive)', () => {
         return;
       }
       const graph = await freshGraph(pool);
-      const res = await graph.purgeConversationHistory({ tenantId: TENANT, agentSlug: 'default' });
+      const res = await graph.purgeChatHistory({ tenantId: TENANT, agentSlug: 'default' });
       assert.equal(res.deletedNodes, 9);
       assert.equal((await typeCounts(pool))['Turn'], 3);
     });
@@ -256,10 +256,10 @@ describe('purgeMemorableKnowledge (KG primitive)', () => {
       }
       const graph = await freshGraph(pool);
       const filter = { tenantId: TENANT, userId: BOB };
-      const { count } = await graph.countConversationHistory(filter);
+      const { count } = await graph.countChatHistory(filter);
       // Bob's two turns (8 each) + the a_b session he alone spoke in.
       assert.equal(count, 17);
-      assert.equal((await graph.purgeConversationHistory(filter)).deletedNodes, count);
+      assert.equal((await graph.purgeChatHistory(filter)).deletedNodes, count);
 
       const group = await graph.getSession('a::teams::group');
       assert.equal(group?.turns.length, 1, "Alice's turn and the group session stay");
@@ -279,7 +279,7 @@ describe('purgeMemorableKnowledge (KG primitive)', () => {
       const graph = await freshGraph(pool);
       const aad = '3c9d6a10-aaaa-4bbb-8ccc-0000000ca401';
       const carol = await seedTeamsIdentity(graph, aad);
-      await seedConversationTurn(graph, {
+      await seedChatHistoryTurn(graph, {
         scope: 'a::teams::dm-carol',
         time: '2026-10-02T09:00:00Z',
         userId: aad,
@@ -287,13 +287,13 @@ describe('purgeMemorableKnowledge (KG primitive)', () => {
         tag: 'carol',
       });
       const filter = { tenantId: TENANT, userId: carol };
-      const { count } = await graph.countConversationHistory(filter);
+      const { count } = await graph.countChatHistory(filter);
       assert.equal(count, 9, 'her turn (8 nodes) and her DM session');
-      assert.equal((await graph.purgeConversationHistory(filter)).deletedNodes, count);
+      assert.equal((await graph.purgeChatHistory(filter)).deletedNodes, count);
       assert.equal(await graph.getSession('a::teams::dm-carol'), null);
       const left = await typeCounts(pool);
       assert.equal(left['Turn'], 4, 'everyone else keeps their turns');
-      assert.equal(left['ChannelIdentity'], 1, 'the identity itself is not conversation history');
+      assert.equal(left['ChannelIdentity'], 1, 'the identity itself is not chat history');
     });
 
     it('a Fact or Plan without its provenance edge still goes with its Turn', async (t) => {
@@ -314,7 +314,7 @@ describe('purgeMemorableKnowledge (KG primitive)', () => {
       });
       assert.equal(ingested.turnId, turnId);
 
-      await graph.purgeConversationHistory({ tenantId: TENANT, agentSlug: 'a' });
+      await graph.purgeChatHistory({ tenantId: TENANT, agentSlug: 'a' });
       const left = await pool.query(
         `SELECT external_id FROM graph_nodes WHERE tenant_id = $1 AND external_id IN ('fact:early', 'plan:plan-early')`,
         [TENANT],
@@ -322,16 +322,16 @@ describe('purgeMemorableKnowledge (KG primitive)', () => {
       assert.equal(left.rowCount, 0);
     });
 
-    it('all: the tenant has no conversation history left, shared nodes stay', async (t) => {
+    it('all: the tenant has no chat history left, shared nodes stay', async (t) => {
       if (!reachable || !pool) {
         t.skip('pgvector Postgres not configured (set WS3_PG_URL or MEMORY_PG_TEST_URL)');
         return;
       }
       const graph = await freshGraph(pool);
       const filter = { tenantId: TENANT };
-      const { count } = await graph.countConversationHistory(filter);
+      const { count } = await graph.countChatHistory(filter);
       assert.equal(count, 35);
-      assert.equal((await graph.purgeConversationHistory(filter)).deletedNodes, count);
+      assert.equal((await graph.purgeChatHistory(filter)).deletedNodes, count);
       assert.deepEqual(await typeCounts(pool), { OdooEntity: 1 });
     });
 
@@ -342,7 +342,7 @@ describe('purgeMemorableKnowledge (KG primitive)', () => {
       }
       const graph = new NeonKnowledgeGraph({ pool, tenantId: TENANT });
       await assert.rejects(
-        () => graph.purgeConversationHistory({ tenantId: 'other' }),
+        () => graph.purgeChatHistory({ tenantId: 'other' }),
         (err: unknown) => (err as { code?: string }).code === 'tenant_mismatch',
       );
     });

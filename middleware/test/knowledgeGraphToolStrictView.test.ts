@@ -5,7 +5,7 @@ import { KnowledgeGraphTool } from '@idaria/orchestrator';
 
 /**
  * `query_knowledge_graph` under `enforce-strict` context memory: every query
- * answers from the turn's own conversation and from nothing else.
+ * answers from the turn's own chat and from nothing else.
  *
  * Without a view the tool searched the whole tenant graph, so a Telegram turn
  * found what the same agent had heard in Teams. `strictContextIsolation.test.ts`
@@ -45,24 +45,24 @@ describe('KnowledgeGraphTool — enforce-strict view', () => {
   });
   const own = { restrictToScope: OWN };
 
-  it('search_turns finds only the own conversation, exact scope not prefix', async () => {
+  it('search_turns finds only the own chat, exact scope not prefix', async () => {
     const out = parse(await tool.handle({ query: 'search_turns', text: 'Kranich' }, own));
     const scopes = (out['hits'] as Array<{ scope: string }>).map((h) => h.scope);
     assert.deepEqual(scopes, [OWN]);
   });
 
-  it('CONTROL: without a view the same search reaches the other conversation', async () => {
+  it('CONTROL: without a view the same search reaches the other chat', async () => {
     const out = parse(await tool.handle({ query: 'search_turns', text: 'Kranich' }));
     const scopes = (out['hits'] as Array<{ scope: string }>).map((h) => h.scope);
     assert.ok(scopes.includes(OTHER));
   });
 
-  it('list_sessions lists only the own conversation', async () => {
+  it('list_sessions lists only the own chat', async () => {
     const out = parse(await tool.handle({ query: 'list_sessions' }, own));
     assert.deepEqual((out['sessions'] as Array<{ scope: string }>).map((s) => s.scope), [OWN]);
   });
 
-  it('session_summary of another conversation answers like a missing one', async () => {
+  it('session_summary of another chat answers like a missing one', async () => {
     const other = parse(await tool.handle({ query: 'session_summary', scope: OTHER }, own));
     const missing = parse(await tool.handle({ query: 'session_summary', scope: 'agent-x::nope' }, own));
     assert.deepEqual(other, { scope: OTHER, error: 'not_found' });
@@ -71,20 +71,20 @@ describe('KnowledgeGraphTool — enforce-strict view', () => {
     assert.equal((mine['turns'] as unknown[]).length, 1);
   });
 
-  it('find_entity finds only entities of the own conversation', async () => {
+  it('find_entity finds only entities of the own chat', async () => {
     const out = parse(await tool.handle({ query: 'find_entity', name_contains: 'Projekt' }, own));
     const names = (out['entities'] as Array<{ displayName: string }>).map((e) => e.displayName);
     assert.deepEqual(names, ['Projekt Möwe']);
   });
 
-  it('stats counts only the own conversation', async () => {
+  it('stats counts only the own chat', async () => {
     const out = parse(await tool.handle({ query: 'stats' }, own));
     assert.equal(out['sessions'], 1);
     assert.equal(out['turns'], 1);
     assert.ok(typeof out['restricted'] === 'string');
   });
 
-  it('a turn without a conversation sees nothing at all', async () => {
+  it('a turn without a chat sees nothing at all', async () => {
     const none = { restrictToScope: null };
     const search = parse(await tool.handle({ query: 'search_turns', text: 'Kranich' }, none));
     assert.deepEqual(search['hits'], []);
@@ -97,7 +97,7 @@ describe('KnowledgeGraphTool — enforce-strict view', () => {
   });
 });
 
-describe('KnowledgeGraphTool — tail-only turns stay in their conversation (ADR-0428)', () => {
+describe('KnowledgeGraphTool — tail-only turns stay in their chat (ADR-0428)', () => {
   const USER = '00000000-0000-4000-8000-000000000001';
   const prefix = 'agent-x::';
   async function seedTailOnly(): Promise<KnowledgeGraphTool> {
@@ -113,7 +113,7 @@ describe('KnowledgeGraphTool — tail-only turns stay in their conversation (ADR
         owners: [USER],
         ...(tailOnly ? { tailOnly: true } : {}),
       });
-    // The agent's automatic memory was off for this turn: conversation only.
+    // The agent's automatic memory was off for this turn: chat only.
     await write(OTHER, '2026-10-05T09:00:00.000Z', 'Kreditlimit K-4711', true);
     await write(OTHER, '2026-10-05T09:05:00.000Z', 'Termin Freitag', false);
     await write(OWN, '2026-10-05T10:00:00.000Z', 'Notiz eigenes Gespräch', true);
@@ -122,13 +122,13 @@ describe('KnowledgeGraphTool — tail-only turns stay in their conversation (ADR
   const userView = { userId: USER, agentScopePrefix: prefix, ownScope: OWN };
   const membersView = { audienceOwners: [USER], agentScopePrefix: prefix };
 
-  it('session_summary from another conversation leaves the tail-only turn out (user view)', async () => {
+  it('session_summary from another chat leaves the tail-only turn out (user view)', async () => {
     const tool = await seedTailOnly();
     const other = parse(await tool.handle({ query: 'session_summary', scope: OTHER }, userView));
     const texts = JSON.stringify(other['turns']);
     assert.doesNotMatch(texts, /K-4711/);
-    assert.match(texts, /Termin Freitag/, 'CONTROL: the remembered turn of that conversation is there');
-    // The own conversation reads in full, as its tail does.
+    assert.match(texts, /Termin Freitag/, 'CONTROL: the remembered turn of that chat is there');
+    // The own chat reads in full, as its tail does.
     const mine = parse(await tool.handle({ query: 'session_summary', scope: OWN }, userView));
     assert.match(JSON.stringify(mine['turns']), /Notiz eigenes Gespräch/);
   });

@@ -1,5 +1,5 @@
 /**
- * #2091 — 'conversationSend@2': every post, direct message, card update and
+ * #2091 — 'chatSend@2': every post, direct message, card update and
  * readiness check is drawn from an execution scope, and the scope (not a
  * message subscription) names the targets.
  */
@@ -15,15 +15,15 @@ import type {
   SendAuthorization,
 } from '@idaria/plugin-api';
 
-import { createConversationSendService } from '../src/channels/conversationSendService.js';
+import { createChatSendService } from '../src/channels/chatSendService.js';
 import { createScopedSendService } from '../src/channels/scopedSendService.js';
 
 const ENGINE = '@idaria/agent-facilitator';
-const HOME = { channelType: 'teams', conversationId: '19:offsite@thread.v2' };
+const HOME = { channelType: 'teams', chatId: '19:offsite@thread.v2' };
 const AUTH: SendAuthorization = { scopeId: 'scope-1', processId: 'fac-7', phase: 'active', purpose: 'moderation', emission: 'template' };
 const SCOPE = { id: 'scope-1', agentSlug: 'mara', processId: 'fac-7' } as ExecutionScope;
 
-function harness(options: { refuse?: ExecutionRefusalCode; channelFails?: boolean; directConversationId?: unknown; noDatabase?: boolean; scopes?: ExecutionScope[]; noReactions?: boolean } = {}) {
+function harness(options: { refuse?: ExecutionRefusalCode; channelFails?: boolean; directChatId?: unknown; noDatabase?: boolean; scopes?: ExecutionScope[]; noReactions?: boolean } = {}) {
   const order: string[] = [];
   const authorized: AuthorizeActionRequest[] = [];
   const bound: unknown[] = [];
@@ -44,14 +44,14 @@ function harness(options: { refuse?: ExecutionRefusalCode; channelFails?: boolea
   const service = createScopedSendService({
     callerPluginId: ENGINE,
     execution: () => (options.noDatabase ? undefined : execution),
-    conversation: {
+    chat: {
       capabilities: () => ({ asOwnIdentity: true, mentions: true, poll: false, reactions: options.noReactions !== true }),
       react: (input: unknown, ground: unknown) => {
         order.push(`react(${JSON.stringify(input)})`);
         grounds.push(ground);
         return Promise.resolve(options.channelFails ? { outcome: 'unreachable', code: 'channel_error', message: 'rate limited' } : { outcome: 'reacted' });
       },
-      sendToConversation: (_input: unknown, ground: unknown) => {
+      sendToChat: (_input: unknown, ground: unknown) => {
         order.push('send');
         grounds.push(ground);
         return Promise.resolve(
@@ -71,18 +71,18 @@ function harness(options: { refuse?: ExecutionRefusalCode; channelFails?: boolea
       grounds.push({ subscriptions: subs });
       return Promise.resolve(
         options.channelFails
-          ? { outcome: 'unreachable', code: 'not_permitted', message: 'not a person of a conversation it moderates' }
-          : ({ outcome: 'delivered', messageId: 'dm-1', ...(options.directConversationId !== undefined ? { conversationId: options.directConversationId } : {}) } as never),
+          ? { outcome: 'unreachable', code: 'not_permitted', message: 'not a person of a chat it moderates' }
+          : ({ outcome: 'delivered', messageId: 'dm-1', ...(options.directChatId !== undefined ? { chatId: options.directChatId } : {}) } as never),
       );
     },
     messages: {
       subscriptionsOfProcess: () => subscriptions as never,
       // The stored event of a message: only 'ev-anna' exists for this process,
-      // in the home conversation.
-      getProcessEventById: (scope: { conversationId: string; processId: string }, plugin: string, eventId: string) => {
+      // in the home chat.
+      getProcessEventById: (scope: { chatId: string; processId: string }, plugin: string, eventId: string) => {
         order.push(`event(${eventId})`);
         return Promise.resolve(
-          eventId === 'ev-anna' && plugin === ENGINE && scope.processId === 'fac-7' && scope.conversationId === HOME.conversationId
+          eventId === 'ev-anna' && plugin === ENGINE && scope.processId === 'fac-7' && scope.chatId === HOME.chatId
             ? ({ eventId, kind: 'created', messageId: 'user-msg-9', ...HOME } as never)
             : undefined,
         );
@@ -103,13 +103,13 @@ function harness(options: { refuse?: ExecutionRefusalCode; channelFails?: boolea
 const post = { agentSlug: 'mara', ...HOME, message: { text: 'Three options are on the table.' }, authorization: AUTH };
 
 describe('#2091 a post under a scope', () => {
-  it('is authorized first, with the conversation as its target, then sent as the agent', async () => {
+  it('is authorized first, with the chat as its target, then sent as the agent', async () => {
     const h = harness();
-    const outcome = await h.service.sendToConversation(post);
+    const outcome = await h.service.sendToChat(post);
     assert.deepEqual(outcome, { outcome: 'delivered', authorizationId: 'auth-1', messageId: 'bot-msg-1', cardMessageId: 'card-msg-1' });
     assert.deepEqual(h.order, ['authorize(post)', 'send']);
     assert.deepEqual(h.authorized, [
-      { scopeId: 'scope-1', phase: 'active', purpose: 'moderation', action: 'post', target: { kind: 'conversation', ...HOME }, emission: 'template' },
+      { scopeId: 'scope-1', phase: 'active', purpose: 'moderation', action: 'post', target: { kind: 'chat', ...HOME }, emission: 'template' },
     ]);
     // The permission came from the scope: the send is handed the process's
     // subscriptions (for mentions), not asked for a subscription of its own.
@@ -118,7 +118,7 @@ describe('#2091 a post under a scope', () => {
 
   it('records which process the message and the card belong to', async () => {
     const h = harness();
-    await h.service.sendToConversation({ ...post, message: { text: 'Vote', card: { cardId: 'vote-3' } as never } });
+    await h.service.sendToChat({ ...post, message: { text: 'Vote', card: { cardId: 'vote-3' } as never } });
     const scope = { agentSlug: 'mara', ...HOME, processId: 'fac-7' };
     assert.deepEqual(h.bound, [
       { scope, plugin: ENGINE, ref: { messageId: 'bot-msg-1' } },
@@ -130,7 +130,7 @@ describe('#2091 a post under a scope', () => {
   for (const code of ['target_not_allowed', 'deadline_passed', 'budget_exhausted', 'kill_switch', 'scope_ended', 'phase_mismatch'] as const) {
     it(`sends nothing when the authorization refuses (${code})`, async () => {
       const h = harness({ refuse: code });
-      const outcome = await h.service.sendToConversation(post);
+      const outcome = await h.service.sendToChat(post);
       assert.deepEqual(outcome, { outcome: 'unreachable', code: 'not_authorized', message: `refused: ${code}`, executionCode: code });
       assert.deepEqual(h.order, ['authorize(post)']);
       assert.deepEqual(h.bound, []);
@@ -140,7 +140,7 @@ describe('#2091 a post under a scope', () => {
   it('the scope must be the named process\'s and the named agent\'s', async () => {
     for (const scopes of [[], [{ ...SCOPE, id: 'other' }], [{ ...SCOPE, agentSlug: 'finn' }]] as ExecutionScope[][]) {
       const h = harness({ scopes });
-      const outcome = await h.service.sendToConversation(post);
+      const outcome = await h.service.sendToChat(post);
       assert.equal(outcome.outcome === 'unreachable' && outcome.executionCode, 'unknown_scope');
       assert.deepEqual(h.order, []);
     }
@@ -148,7 +148,7 @@ describe('#2091 a post under a scope', () => {
 
   it('a channel failure after the authorization says so and names the spent authorization', async () => {
     const h = harness({ channelFails: true });
-    assert.deepEqual(await h.service.sendToConversation(post), {
+    assert.deepEqual(await h.service.sendToChat(post), {
       outcome: 'unreachable',
       code: 'channel_error',
       message: 'Teams said 502',
@@ -159,24 +159,24 @@ describe('#2091 a post under a scope', () => {
 
   it('refuses without a database and with a malformed request, before anything is spent', async () => {
     const none = harness({ noDatabase: true });
-    const outcome = await none.service.sendToConversation(post);
+    const outcome = await none.service.sendToChat(post);
     assert.equal(outcome.outcome === 'unreachable' && outcome.executionCode, 'unavailable');
     const h = harness();
     for (const bad of [
       { ...post, authorization: { ...AUTH, emission: 'data' as never } },
       { ...post, authorization: { ...AUTH, scopeId: '' } },
       { ...post, authorization: undefined as never },
-      { ...post, conversationId: '' },
+      { ...post, chatId: '' },
       { ...post, agentSlug: '' },
     ]) {
-      assert.equal((await h.service.sendToConversation(bad)).outcome, 'unreachable');
+      assert.equal((await h.service.sendToChat(bad)).outcome, 'unreachable');
     }
     assert.deepEqual(h.order, []);
   });
 });
 
 describe('#2091 direct messages, card updates and readiness under a scope', () => {
-  it('a direct message is authorized for the person and then checked against the process\'s conversations', async () => {
+  it('a direct message is authorized for the person and then checked against the process\'s chats', async () => {
     const h = harness();
     const outcome = await h.service.sendToPerson({
       agentSlug: 'mara',
@@ -198,22 +198,22 @@ describe('#2091 direct messages, card updates and readiness under a scope', () =
     assert.deepEqual(h.grounds, [{ subscriptions: h.subscriptions }]);
   });
 
-  it('a delivered direct message names the private conversation it went into, when the channel reports it', async () => {
+  it('a delivered direct message names the private chat it went into, when the channel reports it', async () => {
     const send = { agentSlug: 'mara', channelType: 'teams', principal: 'user:aad-anna', message: { text: 'Reminder' }, authorization: AUTH };
-    assert.deepEqual(await harness({ directConversationId: 'a:1on1-anna' }).service.sendToPerson(send), {
+    assert.deepEqual(await harness({ directChatId: 'a:1on1-anna' }).service.sendToPerson(send), {
       outcome: 'delivered',
       authorizationId: 'auth-1',
       messageId: 'dm-1',
-      conversationId: 'a:1on1-anna',
+      chatId: 'a:1on1-anna',
     });
     // A channel that reports something else than a usable id adds nothing.
     for (const junk of ['', '   ', 7, null]) {
-      const outcome = await harness({ directConversationId: junk }).service.sendToPerson(send);
+      const outcome = await harness({ directChatId: junk }).service.sendToPerson(send);
       assert.deepEqual(outcome, { outcome: 'delivered', authorizationId: 'auth-1', messageId: 'dm-1' });
     }
   });
 
-  it('a person the kernel does not find in the process\'s conversations is not written to, although the scope listed them', async () => {
+  it('a person the kernel does not find in the process\'s chats is not written to, although the scope listed them', async () => {
     const h = harness({ channelFails: true });
     const outcome = await h.service.sendToPerson({
       agentSlug: 'mara', channelType: 'teams', principal: 'user:stranger', message: { text: 'hi' }, authorization: AUTH,
@@ -221,7 +221,7 @@ describe('#2091 direct messages, card updates and readiness under a scope', () =
     assert.deepEqual(outcome, {
       outcome: 'unreachable',
       code: 'not_permitted',
-      message: 'not a person of a conversation it moderates',
+      message: 'not a person of a chat it moderates',
       authorizationId: 'auth-1',
     });
   });
@@ -237,7 +237,7 @@ describe('#2091 direct messages, card updates and readiness under a scope', () =
     assert.deepEqual(refused.order, ['authorize(direct_message)']);
   });
 
-  it('a card update is an authorized action on the conversation', async () => {
+  it('a card update is an authorized action on the chat', async () => {
     const h = harness();
     const outcome = await h.service.updateCard({ agentSlug: 'mara', ...HOME, cardMessageId: 'card-msg-1', update: { state: 'closed' } as never, authorization: AUTH });
     assert.deepEqual(outcome, { outcome: 'updated' });
@@ -245,12 +245,12 @@ describe('#2091 direct messages, card updates and readiness under a scope', () =
     assert.deepEqual(h.order, ['authorize(card_update)', 'updateCard']);
   });
 
-  it('readiness of one conversation is a check with its own purpose and no target', async () => {
+  it('readiness of one chat is a check with its own purpose and no target', async () => {
     const h = harness();
     const outcome = await h.service.checkReadiness({
       agentSlug: 'mara',
       channelType: 'teams',
-      conversationId: '19:meeting_about-to-be-linked@thread.v2',
+      chatId: '19:meeting_about-to-be-linked@thread.v2',
       authorization: { scopeId: 'scope-1', processId: 'fac-7', phase: 'active' },
     });
     assert.equal(outcome.outcome, 'checked');
@@ -265,13 +265,13 @@ describe('#2091 direct messages, card updates and readiness under a scope', () =
 
 describe('#2091 the own-identity path under an established permission', () => {
   function sendService(identity: boolean) {
-    const sent: { conversationId: string; asChannelKey?: string }[] = [];
-    const service = createConversationSendService({
+    const sent: { chatId: string; asChannelKey?: string }[] = [];
+    const service = createChatSendService({
       providers: {
         get: () => ({
           supports: { asChannelKey: true, mentions: true },
-          sendToConversation: (conversationId: string, _message: unknown, options: { asChannelKey?: string }) => {
-            sent.push({ conversationId, ...options });
+          sendToChat: (chatId: string, _message: unknown, options: { asChannelKey?: string }) => {
+            sent.push({ chatId, ...options });
             return Promise.resolve({ outcome: 'delivered', messageId: 'm-9' });
           },
         }),
@@ -291,17 +291,17 @@ describe('#2091 the own-identity path under an established permission', () => {
     const { service, sent } = sendService(true);
     // The delivery asks for the ground an authorization left; a caller that
     // comes without one posts nothing.
-    const without = await service.sendToConversation(input, undefined as never);
+    const without = await service.sendToChat(input, undefined as never);
     assert.equal(without.outcome === 'unreachable' && without.code, 'not_permitted');
     assert.deepEqual(sent, []);
-    const withGround = await service.sendToConversation(input, { subscriptions: [] });
+    const withGround = await service.sendToChat(input, { subscriptions: [] });
     assert.equal(withGround.outcome, 'delivered');
-    assert.deepEqual(sent, [{ conversationId: HOME.conversationId, asChannelKey: '28:aaaa-mara' }]);
+    assert.deepEqual(sent, [{ chatId: HOME.chatId, asChannelKey: '28:aaaa-mara' }]);
   });
 
   it('still never posts through another bot: no identity is no_identity', async () => {
     const { service, sent } = sendService(false);
-    const outcome = await service.sendToConversation(input, { subscriptions: [] });
+    const outcome = await service.sendToChat(input, { subscriptions: [] });
     assert.equal(outcome.outcome === 'unreachable' && outcome.code, 'no_identity');
     assert.deepEqual(sent, []);
   });
@@ -310,11 +310,11 @@ describe('#2091 the own-identity path under an established permission', () => {
 describe('spec 2043 §5.14 a reaction under a scope', () => {
   const reaction = { agentSlug: 'mara', ...HOME, messageEventId: 'ev-anna', reaction: 'acknowledge' as const, authorization: AUTH };
 
-  it('is authorized like a post to the conversation, as data, then set on the stored message as the agent', async () => {
+  it('is authorized like a post to the chat, as data, then set on the stored message as the agent', async () => {
     const h = harness();
     assert.deepEqual(await h.service.react!(reaction), { outcome: 'reacted', authorizationId: 'auth-1' });
     assert.deepEqual(h.authorized, [
-      { scopeId: 'scope-1', phase: 'active', purpose: 'moderation', action: 'post', target: { kind: 'conversation', ...HOME }, emission: 'data' },
+      { scopeId: 'scope-1', phase: 'active', purpose: 'moderation', action: 'post', target: { kind: 'chat', ...HOME }, emission: 'data' },
     ]);
     assert.deepEqual(h.order, [
       'event(ev-anna)',
@@ -324,11 +324,11 @@ describe('spec 2043 §5.14 a reaction under a scope', () => {
     assert.deepEqual(h.grounds, [{ subscriptions: h.subscriptions }]);
   });
 
-  it('never reacts to a message the kernel did not store for this process in this conversation', async () => {
+  it('never reacts to a message the kernel did not store for this process in this chat', async () => {
     const h = harness();
     const outcome = await h.service.react!({ ...reaction, messageEventId: 'ev-other' });
-    assert.deepEqual(outcome, { outcome: 'unreachable', code: 'not_permitted', message: 'no such message of this process in this conversation' });
-    const foreign = await h.service.react!({ ...reaction, conversationId: '19:elsewhere@thread.v2' });
+    assert.deepEqual(outcome, { outcome: 'unreachable', code: 'not_permitted', message: 'no such message of this process in this chat' });
+    const foreign = await h.service.react!({ ...reaction, chatId: '19:elsewhere@thread.v2' });
     assert.equal(foreign.outcome, 'unreachable');
     assert.ok(!h.order.some((step) => step.startsWith('react(') || step.startsWith('authorize(')), 'nothing spent, nothing set');
     const unknown = await h.service.react!({ ...reaction, reaction: 'party' as never });

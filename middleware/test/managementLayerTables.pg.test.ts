@@ -109,9 +109,9 @@ describe('management layer tables (pg, migrations 0081–0083)', { skip: !pgAvai
     );
   });
 
-  it('a selection per user and conversation, replaced on a new choice', async () => {
-    await store.routing.setSelection({ channelType: 'telegram', conversationKey: 'g', principal: 'user:anna@example.com', agentId: olderId });
-    await store.routing.setSelection({ channelType: 'telegram', conversationKey: 'g', principal: 'user:anna@example.com', agentId: fallbackId });
+  it('a selection per user and chat, replaced on a new choice', async () => {
+    await store.routing.setSelection({ channelType: 'telegram', chatKey: 'g', principal: 'user:anna@example.com', agentId: olderId });
+    await store.routing.setSelection({ channelType: 'telegram', chatKey: 'g', principal: 'user:anna@example.com', agentId: fallbackId });
     const mine = (await store.routing.listSelections()).filter((s) => s.principal === 'user:anna@example.com');
     assert.equal(mine.length, 1);
     assert.equal(mine[0]?.agentId, fallbackId);

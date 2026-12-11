@@ -114,8 +114,8 @@ describe('channelBotOwnership — inbound: which agent is the addressed bot', ()
     assert.equal(r.kind === 'agent' && r.agentSlug, 'hr');
   });
 
-  it('routes the default bot to the agent its CONVERSATION is bound to, as chat does', () => {
-    // Chat in a conversation bound to `hr` answers as `hr` through the default
+  it('routes the default bot to the agent its CHAT is bound to, as chat does', () => {
+    // Chat in a chat bound to `hr` answers as `hr` through the default
     // bot; a workflow started there must not get the fallback's permissions.
     const world = { ...PRODUCTION, bindings: { 'conv-hr': 'hr' } };
     const r = resolveAddressedBot(registry(world), 'teams', DEFAULT_BOT, defaultBotKey, 'conv-hr');
@@ -124,7 +124,7 @@ describe('channelBotOwnership — inbound: which agent is the addressed bot', ()
     assert.equal(other.kind === 'agent' && other.agentSlug, 'fallback');
   });
 
-  it('never lets a conversation binding override a provisioned bot', () => {
+  it('never lets a chat binding override a provisioned bot', () => {
     const world = { ...PRODUCTION, active: [...PRODUCTION.active, 'sales'], bindings: { 'conv-1': 'sales' } };
     const r = resolveAddressedBot(registry(world), 'teams', HR_BOT, defaultBotKey, 'conv-1');
     assert.deepEqual(r, { kind: 'agent', agentSlug: 'hr', via: 'identity' });
@@ -253,24 +253,24 @@ const attachment: EphemeralAttachment = {
 
 function conductor(world: FakeWorld, withDefault = true) {
   const reg = registry(world);
-  const sent: Array<{ conversationId: string; text: string; asChannelKey?: string }> = [];
+  const sent: Array<{ chatId: string; text: string; asChannelKey?: string }> = [];
   const say = new ConductorSayService({
-    attachments: { getByConversation: async () => attachment },
+    attachments: { getByChat: async () => attachment },
     providers: {
       get: () => ({
         channelType: 'teams',
-        async sendToConversation(
-          conversationId: string,
+        async sendToChat(
+          chatId: string,
           message: { text: string },
           opts?: { asChannelKey?: string },
         ) {
-          sent.push({ conversationId, text: message.text, ...(opts?.asChannelKey ? { asChannelKey: opts.asChannelKey } : {}) });
+          sent.push({ chatId, text: message.text, ...(opts?.asChannelKey ? { asChannelKey: opts.asChannelKey } : {}) });
           return { outcome: 'delivered' as const };
         },
       }),
     },
-    identityFor: (slug, channelType, conversationId) =>
-      speakingIdentityFor(reg, slug, channelType, withDefault ? defaultBotKey : undefined, conversationId),
+    identityFor: (slug, channelType, chatId) =>
+      speakingIdentityFor(reg, slug, channelType, withDefault ? defaultBotKey : undefined, chatId),
   });
   const effects = new RealStepEffects({
     getRegistry: () => reg,
@@ -289,25 +289,25 @@ describe('Conductor — a run started through the default bot', () => {
     const { effects, sent } = conductor(world);
     const out = await effects.runAgentStep(
       sayingStep('fallback'),
-      { botId: DEFAULT_BOT, conversationId: 'conv-1' },
+      { botId: DEFAULT_BOT, chatId: 'conv-1' },
       TEAMS_EVENT,
     );
     assert.deepEqual(world.ran, ['fallback']);
     assert.equal((out.result as { said?: boolean }).said, true);
     assert.deepEqual(sent, [
-      { conversationId: 'conv-1', text: 'answered by fallback', asChannelKey: DEFAULT_BOT },
+      { chatId: 'conv-1', text: 'answered by fallback', asChannelKey: DEFAULT_BOT },
     ]);
   });
 
-  it('in a bound conversation runs the bound agent, speaks as it, and refuses the fallback', async () => {
+  it('in a bound chat runs the bound agent, speaks as it, and refuses the fallback', async () => {
     const world: FakeWorld = { ...PRODUCTION, bindings: { 'conv-1': 'hr' }, ran: [] };
     const { effects, sent } = conductor(world);
     await assert.rejects(
-      effects.runAgentStep(sayingStep('fallback'), { botId: DEFAULT_BOT, conversationId: 'conv-1' }, TEAMS_EVENT),
+      effects.runAgentStep(sayingStep('fallback'), { botId: DEFAULT_BOT, chatId: 'conv-1' }, TEAMS_EVENT),
       /addressed to Agent 'hr'/,
     );
     assert.deepEqual(world.ran, []);
-    await effects.runAgentStep(sayingStep('hr'), { botId: DEFAULT_BOT, conversationId: 'conv-1' }, TEAMS_EVENT);
+    await effects.runAgentStep(sayingStep('hr'), { botId: DEFAULT_BOT, chatId: 'conv-1' }, TEAMS_EVENT);
     assert.deepEqual(world.ran, ['hr']);
     // `hr` has its own provisioned bot and speaks through it.
     assert.equal(sent[0]?.asChannelKey, HR_BOT);
@@ -317,7 +317,7 @@ describe('Conductor — a run started through the default bot', () => {
     const world: FakeWorld = { ...PRODUCTION, ran: [] };
     const { effects, sent } = conductor(world);
     await assert.rejects(
-      effects.runAgentStep(sayingStep('hr'), { botId: DEFAULT_BOT, conversationId: 'conv-1' }, TEAMS_EVENT),
+      effects.runAgentStep(sayingStep('hr'), { botId: DEFAULT_BOT, chatId: 'conv-1' }, TEAMS_EVENT),
       /addressed to Agent 'fallback'/,
     );
     assert.deepEqual(world.ran, []);
@@ -329,7 +329,7 @@ describe('Conductor — a run started through the default bot', () => {
       const world: FakeWorld = { ...PRODUCTION, ran: [] };
       const { effects, sent } = conductor(world);
       await assert.rejects(
-        effects.runAgentStep(sayingStep('fallback'), { botId, conversationId: 'conv-1' }, TEAMS_EVENT),
+        effects.runAgentStep(sayingStep('fallback'), { botId, chatId: 'conv-1' }, TEAMS_EVENT),
         /resolves to no active Agent/,
         botId,
       );
@@ -342,7 +342,7 @@ describe('Conductor — a run started through the default bot', () => {
     const world: FakeWorld = { ...PRODUCTION, ran: [] };
     const { effects } = conductor(world, false);
     await assert.rejects(
-      effects.runAgentStep(sayingStep('fallback'), { botId: DEFAULT_BOT, conversationId: 'conv-1' }, TEAMS_EVENT),
+      effects.runAgentStep(sayingStep('fallback'), { botId: DEFAULT_BOT, chatId: 'conv-1' }, TEAMS_EVENT),
       /resolves to no active Agent/,
     );
     assert.deepEqual(world.ran, []);

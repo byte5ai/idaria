@@ -36,8 +36,8 @@ const teamsInput = (text: string): ChatTurnInput =>
     sessionScope: 'teams-19:abc',
     origin: {
       channelType: 'teams',
-      scope: { kind: 'conversation', conversationId: 'teams-19:abc' },
-      channelConversationId: '19:abc',
+      scope: { kind: 'chat', chatId: 'teams-19:abc' },
+      channelChatId: '19:abc',
     },
   }) as ChatTurnInput;
 
@@ -71,14 +71,14 @@ describe('live turns: registry', () => {
   it('lists a turn while it runs and keeps it as recent for the linger time', () => {
     let now = 1_000;
     const registry = new LiveTurnRegistry(() => now);
-    const turn = registry.begin({ agentSlug: 'hr', channelType: 'teams', conversationId: '19:abc' });
+    const turn = registry.begin({ agentSlug: 'hr', channelType: 'teams', chatId: '19:abc' });
     turn.toolStarted('c1', 'odoo_search');
     assert.deepEqual(registry.snapshot().running, [
       {
         id: 'turn-1',
         agentSlug: 'hr',
         channelType: 'teams',
-        conversationId: '19:abc',
+        chatId: '19:abc',
         startedAt: 1_000,
         tools: [{ name: 'odoo_search', startedAt: 1_000 }],
         toolsUsed: ['odoo_search'],
@@ -127,7 +127,7 @@ describe('live turns: every agent turn is listed', () => {
     await stream.next();
     const [running] = ofAgent(slug);
     assert.equal(running?.channelType, 'teams');
-    assert.equal(running?.conversationId, '19:abc');
+    assert.equal(running?.chatId, '19:abc');
     assert.deepEqual(running?.tools.map((tool) => tool.name), ['odoo_search']);
     assert.ok(!JSON.stringify(running).includes('never listed'));
     assert.ok(!JSON.stringify(running).includes('hello'));
@@ -362,7 +362,7 @@ describe('GET /api/v1/operator/turns', () => {
     const turn = registry.begin({
       agentSlug: 'hr',
       channelType: 'teams',
-      conversationId: '19:abc',
+      chatId: '19:abc',
       origin: { kind: 'channel' },
     });
     turn.toolStarted('c1', 'mcp__idaria__odoo_search');
@@ -400,7 +400,7 @@ describe('GET /api/v1/operator/turns', () => {
             id: 'turn-1',
             agent_slug: 'hr',
             channel_type: 'teams',
-            conversation_id: '19:abc',
+            chat_id: '19:abc',
             asked_by: null,
             asked_by_turn: null,
             origin: { kind: 'channel', ref: null },
@@ -415,7 +415,7 @@ describe('GET /api/v1/operator/turns', () => {
             id: 'turn-3',
             agent_slug: 'ops',
             channel_type: null,
-            conversation_id: null,
+            chat_id: null,
             asked_by: null,
             asked_by_turn: null,
             origin: { kind: 'trigger', ref: 't-1' },
@@ -428,7 +428,7 @@ describe('GET /api/v1/operator/turns', () => {
             id: 'turn-4',
             agent_slug: 'misc',
             channel_type: null,
-            conversation_id: null,
+            chat_id: null,
             asked_by: null,
             asked_by_turn: null,
             origin: null,
@@ -443,7 +443,7 @@ describe('GET /api/v1/operator/turns', () => {
             id: 'turn-2',
             agent_slug: 'sales',
             channel_type: null,
-            conversation_id: null,
+            chat_id: null,
             asked_by: 'hr',
             asked_by_turn: 'turn-1',
             origin: { kind: 'consultation', ref: null },

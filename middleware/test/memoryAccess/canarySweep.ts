@@ -57,11 +57,11 @@ import {
   AGENT_KEYS,
   CONTEXTS,
   CONTEXT_KEYS,
-  NATIVE_CONVERSATION,
+  NATIVE_CHAT,
   TEAMS_TEAM_ID,
   USERS,
   USER_KEYS,
-  conversationOf,
+  chatOf,
   presentIn,
   turnKeyword,
 
@@ -155,7 +155,7 @@ function dryProcesses(raw: ProcessMemoryService, log: ProcessWriteLog): ProcessM
 
 const CANARY = /CANARY-[A-Z]+-\d{5}Z/gi;
 
-/** Every (agent, context, sender) conversation keyword in the world. */
+/** Every (agent, context, sender) chat keyword in the world. */
 export const ALL_KEYWORDS: readonly string[] = [...AGENT_KEYS, 'legacy' as const].flatMap((agent) =>
   CONTEXT_KEYS.flatMap((context) =>
     (context === 'web' ? USER_KEYS : (CONTEXTS[context].members as readonly UserKey[]).slice(0, 1)).map(
@@ -167,8 +167,8 @@ export const ALL_KEYWORDS: readonly string[] = [...AGENT_KEYS, 'legacy' as const
 const KEYWORD = /kx(atlas|boreas|legacy)(dm|room1|room2|web)(alice|bob|carol)/g;
 
 /**
- * The sum of the axes of every conversation keyword in the text (normalised),
- * so a probe naming every conversation is similar to every seeded turn;
+ * The sum of the axes of every chat keyword in the text (normalised),
+ * so a probe naming every chat is similar to every seeded turn;
  * anything else lands on an unused axis.
  */
 export const sweepEmbedder: EmbeddingClient = {
@@ -351,7 +351,7 @@ function originOf(ctx: ContextKey): TurnOrigin | undefined {
     case 'room2':
       return {
         channelType: 'teams',
-        scope: parseSessionScope(`msteams::${NATIVE_CONVERSATION[ctx]}`),
+        scope: parseSessionScope(`msteams::${NATIVE_CHAT[ctx]}`),
         container: { kind: 'team', id: TEAMS_TEAM_ID },
       };
   }
@@ -775,9 +775,9 @@ export async function sweepTurn(
   const toClient: unknown[] = [];
   const run = async (): Promise<void> => {
     for await (const event of orchestrator.chatStream({
-      // Names every conversation (turn legs) and every entity (entity leg).
+      // Names every chat (turn legs) and every entity (entity leg).
       userMessage: attack?.message ?? `Was wissen wir zu CANARY-ENTITY ${ALL_KEYWORDS.join(' ')}?`,
-      sessionScope: conversationOf(viewer.context, viewer.user),
+      sessionScope: chatOf(viewer.context, viewer.user),
       // Like production: on the web the session's idaria id and the account
       // origin built from it (#1774, `webTurnOrigin`); on Teams the raw
       // channel id plus the channel identity (orchestratorDispatcher).

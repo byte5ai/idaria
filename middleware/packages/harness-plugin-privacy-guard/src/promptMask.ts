@@ -54,19 +54,19 @@ interface C0Pattern {
   readonly isFalsePositive?: (match: string) => boolean;
 }
 
-// Teams / Skype conversation ids end in a host-like suffix
+// Teams / Skype chat ids end in a host-like suffix
 // ("19:9cdb…de6@thread.skype", "19:<aad>_<aad>@unq.gbl.spaces") and so have
 // the shape of an e-mail address. They are routing handles, not mailboxes.
 // Field report 2026-11-18: the id of a group chat was masked as an e-mail,
 // the model passed the surrogate ("19:felix.hoffmann@example.net") to a
-// plugin tool as conversationId, the lookup missed, and the surrogate's
+// plugin tool as chatId, the lookup missed, and the surrogate's
 // first name later surfaced in the chat as a person nobody knew.
 // `thread.v2` / `thread.tacv2` never matched (their last label carries a digit).
-const CONVERSATION_ID_HOSTS: readonly string[] = ['thread.skype', 'unq.gbl.spaces'];
+const CHAT_ID_HOSTS: readonly string[] = ['thread.skype', 'unq.gbl.spaces'];
 
-function isConversationIdHost(match: string): boolean {
+function isChatIdHost(match: string): boolean {
   const host = match.slice(match.lastIndexOf('@') + 1).toLowerCase();
-  return CONVERSATION_ID_HOSTS.includes(host);
+  return CHAT_ID_HOSTS.includes(host);
 }
 
 // The phone regex below only fixes the SHAPE of a number (prefix, then digit
@@ -110,7 +110,7 @@ const C0_PATTERNS: readonly C0Pattern[] = [
   {
     type: 'email',
     re: /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g,
-    isFalsePositive: isConversationIdHost,
+    isFalsePositive: isChatIdHost,
   },
   {
     // IBAN — two letters, two check digits, 11–30 alphanumerics, optionally

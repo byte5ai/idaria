@@ -66,11 +66,11 @@ export class ConductorEventRouter {
        */
       addressedAgent?: (eventId: string, payload: JsonObject) => string | undefined;
       /**
-       * ADR 0438 §2 — the readers of a channel conversation, for the context
+       * ADR 0438 §2 — the readers of a channel chat, for the context
        * label a channel-triggered run starts with. Absent or failing: unknown
        * readers (fail closed).
        */
-      conversationLabelReaders?: (channelType: string, conversationId: string) => Promise<Readers>;
+      chatLabelReaders?: (channelType: string, chatId: string) => Promise<Readers>;
       log?: (msg: string) => void;
     },
   ) {}
@@ -168,25 +168,25 @@ export class ConductorEventRouter {
 
   /**
    * ADR 0438 §2 — a channel event starts its run with the context label of its
-   * conversation and that room's readers; any other event with an empty set.
+   * chat and that room's readers; any other event with an empty set.
    */
   private async startLabels(eventId: string, payload: JsonObject): Promise<LabelSet> {
     if (!isChannelEvent(eventId)) return EMPTY_LABEL_SET;
-    const raw = payload['conversationId'];
-    const conversationId = typeof raw === 'string' && raw.trim() !== '' ? raw : undefined;
+    const raw = payload['chatId'];
+    const chatId = typeof raw === 'string' && raw.trim() !== '' ? raw : undefined;
     // Channel events are Teams events today (`addressedAgentForEvent`).
     const channelType = 'teams';
     let readers: Readers = UNKNOWN_READERS;
-    if (conversationId !== undefined && this.deps.conversationLabelReaders) {
+    if (chatId !== undefined && this.deps.chatLabelReaders) {
       try {
-        readers = await this.deps.conversationLabelReaders(channelType, conversationId);
+        readers = await this.deps.chatLabelReaders(channelType, chatId);
       } catch (err) {
         this.deps.log?.(
-          `[conductor] event '${eventId}': conversation readers unavailable, run starts with unknown readers: ${err instanceof Error ? err.message : String(err)}`,
+          `[conductor] event '${eventId}': chat readers unavailable, run starts with unknown readers: ${err instanceof Error ? err.message : String(err)}`,
         );
       }
     }
-    return channelEventLabels(channelType, conversationId, readers);
+    return channelEventLabels(channelType, chatId, readers);
   }
 
   private resolveAddressedAgent(eventId: string, payload: JsonObject): string | undefined {

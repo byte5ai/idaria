@@ -30,8 +30,8 @@ const ANSWER = 'Die Gehaltsliste von Lena Musterfrau lautet …';
 const SOURCE_HR: LabelSet = { labels: [{ kind: 'source', system: 'personio', restricted: true }] };
 const SOURCE_ODOO: LabelSet = { labels: [{ kind: 'source', system: 'odoo', restricted: false }] };
 const CLASSIFIED: LabelSet = { labels: [{ kind: 'classification', class: 'salary' }] };
-const roomOf = (conversationId: string, readers: Readers): LabelSet => ({
-  labels: [{ kind: 'context', key: `teams:${conversationId}`, readers }],
+const roomOf = (chatId: string, readers: Readers): LabelSet => ({
+  labels: [{ kind: 'context', key: `teams:${chatId}`, readers }],
 });
 
 function fakePort(effects: Record<string, 'read' | 'write' | 'none' | 'unknown'> = {}) {
@@ -91,7 +91,7 @@ function harness(opts: {
   withoutHandle?: boolean;
 }) {
   const seen: Seen = { ran: [], scopeLabels: [] };
-  const posts: Array<{ text: string; conversationId: string }> = [];
+  const posts: Array<{ text: string; chatId: string }> = [];
   const invoked: string[] = [];
   const logs: string[] = [];
   const { port, audits } = fakePort(opts.effects);
@@ -105,10 +105,10 @@ function harness(opts: {
     discretion,
     conductorActions,
     ...(opts.withoutHandle ? {} : { workflowStepTurns }),
-    conversationLabelReaders: async () => opts.readers ?? readersOf([ANNA]),
+    chatLabelReaders: async () => opts.readers ?? readersOf([ANNA]),
     say: {
-      say: async (input: { text: string; conversationId: string }) => {
-        posts.push({ text: input.text, conversationId: input.conversationId });
+      say: async (input: { text: string; chatId: string }) => {
+        posts.push({ text: input.text, chatId: input.chatId });
         return { said: true as const };
       },
       startTyping: () => () => undefined,
@@ -200,11 +200,11 @@ describe('agent step — the agent egress (ADR 0438 §3)', () => {
 });
 
 describe('agent step with say — the people egress (ADR 0438 §5)', () => {
-  it('posts the answer when the run may reach the conversation', async () => {
+  it('posts the answer when the run may reach the chat', async () => {
     const h = harness({ handBack: { labels: [] } });
     const labels = roomOf('conv-1', readersOf([ANNA, BEN]));
-    const exec = await h.effects.runAgentStep(sayStep(), { conversationId: 'conv-1' }, cronMeta(labels));
-    assert.deepEqual(h.posts, [{ text: ANSWER, conversationId: 'conv-1' }]);
+    const exec = await h.effects.runAgentStep(sayStep(), { chatId: 'conv-1' }, cronMeta(labels));
+    assert.deepEqual(h.posts, [{ text: ANSWER, chatId: 'conv-1' }]);
     assert.equal((exec.result as JsonObject).said, true);
     assert.equal(exec.stepError, undefined);
   });
@@ -213,7 +213,7 @@ describe('agent step with say — the people egress (ADR 0438 §5)', () => {
     const h = harness({ handBack: { labels: [] }, readers: readersOf([ANNA, BEN]) });
     // The run read in a room only Anna is in; the destination also has Ben.
     const labels = roomOf('conv-1', readersOf([ANNA]));
-    const exec = await h.effects.runAgentStep(sayStep(), { conversationId: 'conv-2' }, cronMeta(labels));
+    const exec = await h.effects.runAgentStep(sayStep(), { chatId: 'conv-2' }, cronMeta(labels));
     assert.deepEqual(h.posts, [], 'nothing reaches the chat: nobody asked');
     const result = exec.result as JsonObject;
     assert.equal(result.said, false);
@@ -228,7 +228,7 @@ describe('agent step with say — the people egress (ADR 0438 §5)', () => {
 
   it('labels added by the step itself count at its say (the grown set is checked)', async () => {
     const h = harness({ handBack: CLASSIFIED, readers: readersOf([ANNA]) });
-    const exec = await h.effects.runAgentStep(sayStep(), { conversationId: 'conv-1' }, cronMeta({ labels: [] }));
+    const exec = await h.effects.runAgentStep(sayStep(), { chatId: 'conv-1' }, cronMeta({ labels: [] }));
     assert.deepEqual(h.posts, []);
     assert.equal(exec.stepError?.code, 'discretion_refused');
   });
@@ -238,10 +238,10 @@ describe('agent step with say — the people egress (ADR 0438 §5)', () => {
     const effects = new RealStepEffects({
       getRegistry: () => registry(h.seen, { labels: [] }),
       workflowStepTurns,
-      say: { say: async () => { h.posts.push({ text: 'x', conversationId: 'x' }); return { said: true as const }; }, startTyping: () => () => undefined } as never,
-      // No discretion, no conversationLabelReaders wired.
+      say: { say: async () => { h.posts.push({ text: 'x', chatId: 'x' }); return { said: true as const }; }, startTyping: () => () => undefined } as never,
+      // No discretion, no chatLabelReaders wired.
     });
-    const exec = await effects.runAgentStep(sayStep(), { conversationId: 'conv-2' }, cronMeta(roomOf('conv-1', readersOf([ANNA]))));
+    const exec = await effects.runAgentStep(sayStep(), { chatId: 'conv-2' }, cronMeta(roomOf('conv-1', readersOf([ANNA]))));
     assert.deepEqual(h.posts, []);
     assert.equal(exec.stepError?.code, 'discretion_refused');
   });
@@ -251,21 +251,21 @@ describe('agent step with say — the people egress (ADR 0438 §5)', () => {
     const effects = new RealStepEffects({
       getRegistry: () => registry(h.seen, { labels: [] }),
       workflowStepTurns,
-      conversationLabelReaders: async () => { throw new Error('roster down'); },
-      say: { say: async () => { h.posts.push({ text: 'x', conversationId: 'x' }); return { said: true as const }; }, startTyping: () => () => undefined } as never,
+      chatLabelReaders: async () => { throw new Error('roster down'); },
+      say: { say: async () => { h.posts.push({ text: 'x', chatId: 'x' }); return { said: true as const }; }, startTyping: () => () => undefined } as never,
     });
-    const exec = await effects.runAgentStep(sayStep(), { conversationId: 'conv-2' }, cronMeta(roomOf('conv-1', readersOf([ANNA]))));
+    const exec = await effects.runAgentStep(sayStep(), { chatId: 'conv-2' }, cronMeta(roomOf('conv-1', readersOf([ANNA]))));
     assert.deepEqual(h.posts, []);
     assert.deepEqual(exec.stepError?.detail?.violations, ['check_failed']);
   });
 
   it("channel-triggered run: the withheld line goes out instead of the answer, and the step still records the refusal", async () => {
     const h = harness({ handBack: { labels: [] }, readers: readersOf([ANNA]) });
-    const context: JsonObject = { botId: BOT_KEY, conversationId: 'conv-1' };
-    // The conversation's own context passes; the classification does not.
+    const context: JsonObject = { botId: BOT_KEY, chatId: 'conv-1' };
+    // The chat's own context passes; the classification does not.
     const labels: LabelSet = { labels: [...roomOf('conv-1', readersOf([ANNA])).labels, ...CLASSIFIED.labels] };
     const exec = await h.effects.runAgentStep(sayStep(), context, channelMeta(labels));
-    assert.deepEqual(h.posts, [{ text: answerWithheldText(undefined), conversationId: 'conv-1' }]);
+    assert.deepEqual(h.posts, [{ text: answerWithheldText(undefined), chatId: 'conv-1' }]);
     assert.ok(!h.posts[0]!.text.includes('Musterfrau'));
     const result = exec.result as JsonObject;
     assert.equal(result.said, false);
@@ -276,8 +276,8 @@ describe('agent step with say — the people egress (ADR 0438 §5)', () => {
 
   it('a legacy run (no label record) posts as before', async () => {
     const h = harness({ readers: readersOf([ANNA, BEN]) });
-    const exec = await h.effects.runAgentStep(sayStep(), { conversationId: 'conv-2' }, cronMeta());
-    assert.deepEqual(h.posts, [{ text: ANSWER, conversationId: 'conv-2' }]);
+    const exec = await h.effects.runAgentStep(sayStep(), { chatId: 'conv-2' }, cronMeta());
+    assert.deepEqual(h.posts, [{ text: ANSWER, chatId: 'conv-2' }]);
     assert.equal(exec.stepError, undefined);
   });
 });

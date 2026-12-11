@@ -234,8 +234,8 @@ describe('#2578 / ADR-0427 · the agent turn carries its id and tool call contex
     sessionScope: 'conv-scope',
     origin: {
       channelType: 'teams',
-      scope: { kind: 'conversation', conversationId: 'conv-1' },
-      conversationType: 'group',
+      scope: { kind: 'chat', chatId: 'conv-1' },
+      chatType: 'group',
       speaker: { kind: 'teams-aad', id: 'Anna' },
     },
   } as never;

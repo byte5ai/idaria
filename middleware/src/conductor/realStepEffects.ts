@@ -43,7 +43,7 @@ import { DISCUSSION_AUTHORIZATION } from './discussionService.js';
 import { parseMcpActionId } from './mcpActionId.js';
 import { runError } from './runError.js';
 import {
-  conversationContextKeyOf,
+  chatContextKeyOf,
   growRunLabels,
   RunDiscretion,
   RunDiscretionRefusedError,
@@ -141,16 +141,16 @@ export interface RealStepEffectsDeps {
   actionOutputSchema?: (toolId: string) => string | undefined;
   /** Per-step hard budget in ms. MUST be < the resume worker's staleMs (default 900_000). 0 disables. */
   stepTimeoutMs?: number;
-  /** Publishes a `say` step's answer into the run's bound conversation. Absent
+  /** Publishes a `say` step's answer into the run's bound chat. Absent
    *  (no database / no channel plugin) = agent dialogue degrades to silent
    *  turns: the run still works, nothing reaches the chat. */
   say?: ConductorSayService;
   /**
-   * ADR 0424 §8 — the people of a channel conversation, enumerated again at
+   * ADR 0424 §8 — the people of a channel chat, enumerated again at
    * every call (`undefined` when they cannot be read in full). A run a
    * person's channel message set off is for them.
    */
-  conversationReaders?: (channelType: string, conversationId: string) => Promise<readonly ReaderIdentity[] | undefined>;
+  chatReaders?: (channelType: string, chatId: string) => Promise<readonly ReaderIdentity[] | undefined>;
   /**
    * ADR 0424 §10 — whether scoped tools may run in workflow steps. Off until
    * a run's state and step outputs carry discretion labels; the audiences
@@ -164,10 +164,10 @@ export interface RealStepEffectsDeps {
    */
   discretion?: RunDiscretion;
   /**
-   * ADR 0438 §5 — who reads a channel conversation now, as idaria user ids, for
+   * ADR 0438 §5 — who reads a channel chat now, as idaria user ids, for
    * the people egress of a `say`. Absent: not known (fail closed).
    */
-  conversationLabelReaders?: (channelType: string, conversationId: string) => Promise<Readers>;
+  chatLabelReaders?: (channelType: string, chatId: string) => Promise<Readers>;
   log?: (msg: string) => void;
 }
 
@@ -197,7 +197,7 @@ export class RealStepEffects implements StepEffects {
 
   /**
    * ADR 0424 §8/§9 — whom a step's tool calls are for. A run a person's
-   * channel message set off is for the readers of that conversation, read
+   * channel message set off is for the readers of that chat, read
    * again at every call through the reference the run carries; without it
    * nobody is. Any other run is unattended, and its originator is the account
    * that saved the version.
@@ -211,13 +211,13 @@ export class RealStepEffects implements StepEffects {
       return { kind: 'closed', why: 'workflow run state carries no labels' };
     }
     if (isChannelTriggered(meta)) {
-      const conversationId = typeof context['conversationId'] === 'string' ? context['conversationId'] : undefined;
-      const readersOf = this.deps.conversationReaders;
+      const chatId = typeof context['chatId'] === 'string' ? context['chatId'] : undefined;
+      const readersOf = this.deps.chatReaders;
       return {
         kind: 'readers',
         // The channel-event rule names Teams only (`isChannelEvent`).
         readers: () =>
-          conversationId && readersOf ? readersOf('teams', conversationId) : Promise.resolve(undefined),
+          chatId && readersOf ? readersOf('teams', chatId) : Promise.resolve(undefined),
       };
     }
     return {
@@ -329,7 +329,7 @@ export class RealStepEffects implements StepEffects {
         ? this.deps.say.startTyping({
             agentSlug: slug,
             channelType: step.say.channel,
-            conversationId: typeof context.conversationId === 'string' ? context.conversationId : '',
+            chatId: typeof context.chatId === 'string' ? context.chatId : '',
           })
         : () => undefined;
 
@@ -379,7 +379,7 @@ export class RealStepEffects implements StepEffects {
     const data = extractFencedJson(prose);
     // The agent-dialogue seam: without `say` an agent step's prose never leaves
     // the run context (which is why two agent bots could not converse). With
-    // it, the turn is published into the run's bound conversation — and the
+    // it, the turn is published into the run's bound chat — and the
     // OUTCOME is recorded on the step, so a silent failure can never read as a
     // delivered utterance.
     const runAfter = meta.runLabels !== undefined ? growRunLabels(meta.runLabels, addedLabels) : undefined;
@@ -428,7 +428,7 @@ export class RealStepEffects implements StepEffects {
     if (!this.deps.say) {
       return { said: false, reason: 'no_provider', message: 'no say service wired (no database / no channel plugin)' };
     }
-    const conversationId = typeof context.conversationId === 'string' ? context.conversationId : '';
+    const chatId = typeof context.chatId === 'string' ? context.chatId : '';
     const participants = discussionParticipants(context);
     // ADR 0438 §5 — a `say` is a people egress against the run's whole set, with
     // the destination's readers enumerated now. Refused: nothing of the step's text
@@ -436,7 +436,7 @@ export class RealStepEffects implements StepEffects {
     let posted = text;
     let refusal: { message: string; violations: readonly string[] } | undefined;
     if (runLabels !== undefined && runLabels.labels.length > 0) {
-      refusal = await this.sayRefusal(say.channel, conversationId, runLabels, meta, step.id, slug);
+      refusal = await this.sayRefusal(say.channel, chatId, runLabels, meta, step.id, slug);
       if (refusal) {
         if (!isChannelTriggered(meta)) {
           this.deps.log?.(`[conductor] say step '${step.id}' withheld by discretion (run ${meta.runId}); nothing posted`);
@@ -452,7 +452,7 @@ export class RealStepEffects implements StepEffects {
         agentSlug: slug,
         speaker: say.speaker ?? slug,
         channelType: say.channel,
-        conversationId,
+        chatId,
         text: posted,
         ...(participants ? { participants } : {}),
       })
@@ -472,32 +472,32 @@ export class RealStepEffects implements StepEffects {
   /** ADR 0438 §5 — the people check of a `say`; undefined = it may go out. Never throws. */
   private async sayRefusal(
     channelType: string,
-    conversationId: string,
+    chatId: string,
     labels: LabelSet,
     meta: StepMeta,
     stepId: string,
     slug: string,
   ): Promise<{ message: string; violations: readonly string[] } | undefined> {
     const refused = (violations: readonly string[]) => ({
-      message: 'the run holds information the readers of this conversation may not know',
+      message: 'the run holds information the readers of this chat may not know',
       violations,
     });
     try {
       const readers: Readers =
-        conversationId && this.deps.conversationLabelReaders
-          ? await this.deps.conversationLabelReaders(channelType, conversationId)
+        chatId && this.deps.chatLabelReaders
+          ? await this.deps.chatLabelReaders(channelType, chatId)
           : UNKNOWN_READERS;
-      // ADR 0424 §10 — a scope label reaches the people of the conversation only
+      // ADR 0424 §10 — a scope label reaches the people of the chat only
       // when they hold it, enumerated now.
-      const readersOf = this.deps.conversationReaders;
+      const readersOf = this.deps.chatReaders;
       const accessScopes = (
         await runWithCallAudience(
-          { kind: 'readers', readers: () => (conversationId && readersOf ? readersOf(channelType, conversationId) : Promise.resolve(undefined)) },
+          { kind: 'readers', readers: () => (chatId && readersOf ? readersOf(channelType, chatId) : Promise.resolve(undefined)) },
           () => scopeEgressFor(labels),
         )
       ).accessScopes;
       const target = await this.discretion.peopleTarget(readers, {
-        ...(conversationId ? { contextKey: conversationContextKeyOf(channelType, conversationId) } : {}),
+        ...(chatId ? { contextKey: chatContextKeyOf(channelType, chatId) } : {}),
         ...(accessScopes ? { accessScopes } : {}),
       });
       const decision = this.discretion.checkPeople(labels, target, { runId: meta.runId, stepId, agentSlug: slug });
@@ -749,9 +749,9 @@ function assertChannelOriginAllows(
 
   // The same owner normal chat routes this bot to: a provisioned identity, or
   // — for the configured default bot only — its binding, then the fallback.
-  const conversationId =
-    typeof context['conversationId'] === 'string' ? context['conversationId'] : undefined;
-  const owner = resolveAddressedBot(registry, 'teams', botKey, defaultBotKey, conversationId);
+  const chatId =
+    typeof context['chatId'] === 'string' ? context['chatId'] : undefined;
+  const owner = resolveAddressedBot(registry, 'teams', botKey, defaultBotKey, chatId);
   if (owner.kind === 'refused') {
     const why =
       owner.reason === 'identity-unavailable'

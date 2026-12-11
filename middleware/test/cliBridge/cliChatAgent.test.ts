@@ -911,7 +911,7 @@ describe('CliChatAgent interactive cards (#1102 Stage 2b)', () => {
 });
 
 /**
- * Issue #1087 — conversation memory on the subscription-CLI path.
+ * Issue #1087 — chat memory on the subscription-CLI path.
  *
  * The child process stays stateless by design (one fully composed plain-text
  * prompt per spawn), so the composed prompt IS the agent's memory. These tests
@@ -920,7 +920,7 @@ describe('CliChatAgent interactive cards (#1102 Stage 2b)', () => {
  * over a supplier whose turns never make it into the prompt, which is exactly
  * the bug this issue reported.
  */
-describe('CliChatAgent conversation memory (#1087)', () => {
+describe('CliChatAgent chat memory (#1087)', () => {
   function makeAgent(
     opts: {
       readonly sessionTail?: CliChatAgentDeps['sessionTail'];
@@ -1222,7 +1222,7 @@ describe('CliChatAgent conversation memory (#1087)', () => {
     assert.equal(answer.text, 'ok', 'a broken history read must not fail the turn');
     assert.equal(prompt(), 'User: now');
     assert.match(systemPromptOf(argv()), /no transcript of earlier turns/i);
-    assert.match(systemPromptOf(argv()), /never claim that no conversation/i);
+    assert.match(systemPromptOf(argv()), /never claim that no chat/i);
   });
 
   it('tells the model history is missing when no supplier is wired at all', async () => {
@@ -1459,7 +1459,7 @@ describe('CliChatAgent conversation memory (#1087)', () => {
     const { agent, prompt, argv } = makeAgent();
 
     // Something WAS there and none of it is replayable — that is a gap, not a
-    // new chat, so the model must not conclude the conversation never happened.
+    // new chat, so the model must not conclude the chat never happened.
     await agent.chat({
       userMessage: 'now',
       sessionScope: 'sess-1',
@@ -1484,17 +1484,17 @@ describe('CliChatAgent conversation memory (#1087)', () => {
     assert.ok(prompt().includes('Datei gelöscht.'), prompt());
   });
 
-  it('composeCliSystemPrompt states the missing history without denying the conversation', () => {
+  it('composeCliSystemPrompt states the missing history without denying the chat', () => {
     const withHistory = composeCliSystemPrompt('Identity.', [], {
-      conversationHistoryAvailable: true,
+      chatHistoryAvailable: true,
     });
     const without = composeCliSystemPrompt('Identity.', [], {
-      conversationHistoryAvailable: false,
+      chatHistoryAvailable: false,
     });
 
     assert.doesNotMatch(withHistory, /no transcript of earlier turns/i);
     assert.match(without, /no transcript of earlier turns/i);
-    assert.match(without, /never claim that no conversation has taken place/i);
+    assert.match(without, /never claim that no chat has taken place/i);
     // The note is additive: identity and runtime context stay untouched.
     assert.ok(without.startsWith('Identity.'), without);
   });

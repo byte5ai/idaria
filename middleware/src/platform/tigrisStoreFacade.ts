@@ -16,7 +16,7 @@
  *    overlaps a root the kernel writes under is not a key space.
  *
  * The kernel's own reads and the bundled agent runtime (which reads the bound
- * attachments of a conversation for the kernel, ADR-0178) keep the store.
+ * attachments of a chat for the kernel, ADR-0178) keep the store.
  *
  * A contract boundary, not isolation (ADR-0411).
  */

@@ -69,7 +69,7 @@ npm run test:pg
 
 ## Memory access matrix (`memoryAccess/`)
 
-`memoryAccess/world.ts` is a fixed world of people, agents, conversations and
+`memoryAccess/world.ts` is a fixed world of people, agents, chats and
 memory items, each carrying a unique canary. `memoryAccess/oracle.ts` says, by
 hand and with a source per rule, which viewer may obtain which item in each
 context-memory mode. `memoryAccess/seed.ts` writes the world into a real store.
@@ -90,7 +90,7 @@ cap never hides a row.
 `memoryAccess/canarySweep.ts` runs one real turn per viewer and mode: the agent
 is built by `buildOrchestratorForAgent`, and only the model is scripted
 (`_helpers/scriptedModel.ts`, with a responder that follows what the tools
-list). The probe names every conversation and entity, views every memory path
+list). The probe names every chat and entity, views every memory path
 and every graph query, then follows every file and session it is shown. Any
 canary the oracle forbids in what the model was sent fails
 `canarySweep.test.ts`; each mode must also deliver allowed canaries through

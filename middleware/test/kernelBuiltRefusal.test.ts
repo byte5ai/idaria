@@ -518,7 +518,7 @@ describe('ADR-0447 rule 10 — holders of @idaria/orchestrator built without the
     const inner = countingAgent();
     const context = {
       channelType: 'teams',
-      conversationKey: '19:chat',
+      chatKey: '19:chat',
       principal: 'user:anna.beispiel@example.com',
     };
     const unmarked = managementChatAgent(inner.agent, context);
@@ -779,10 +779,10 @@ describe('ADR-0447 rule 10 — the kernel factories under src/ built without the
       origin: 'agent',
       ownerKey: null,
       purpose: 'Offene Posten',
-      contextKind: 'conversation',
+      contextKind: 'chat',
       contextId: room,
       deliveryChannel: 'teams',
-      deliveryRef: { conversationId: '19:refusal' },
+      deliveryRef: { chatId: '19:refusal' },
       target: null,
       discretion: { contextKey: room, readers: readersOf(['a', 'b']), labels: unionLabels([own]) },
       until: new Date('2026-12-31T00:00:00Z'),

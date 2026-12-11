@@ -293,7 +293,7 @@ describe('CliChatAgent turn record and recall (#1391)', () => {
     // argv is visible to every process in the container (`ps`), and capped
     // at 128 KiB per argument; recalled content must never ride it.
     assert.doesNotMatch(argv[0]!.join('\n'), /Release-Freeze/);
-    assert.match(stdin[0]!, /Context recalled from earlier conversations/);
+    assert.match(stdin[0]!, /Context recalled from earlier chats/);
     assert.match(stdin[0]!, /Release-Freeze: Freitag/);
     assert.ok(
       stdin[0]!.indexOf('Release-Freeze') < stdin[0]!.indexOf('User: Wann ist der Freeze?'),

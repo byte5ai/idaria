@@ -32,7 +32,7 @@ export function isDisclosureLevel(value: unknown): value is DisclosureLevel {
 
 /**
  * Levels per classification key. Keys, most specific first:
- * - `context`: knowledge from another conversation or memory context;
+ * - `context`: knowledge from another chat or memory context;
  * - `source:<system>` / `source`: data from a connected system;
  * - `classification:<class>` / `classification`: classified data seen unmasked;
  * - `default`: everything else.
@@ -183,7 +183,7 @@ export function answerWithheldText(locale: string | undefined, cause: WithheldCa
   if (german) {
     return 'Dazu kann ich in dieser Runde nichts sagen, weil nicht alle hier diese Informationen kennen dürfen. Frag mich gern direkt.';
   }
-  return 'I cannot answer that in this conversation, because not everyone here may know the information involved. Feel free to ask me directly.';
+  return 'I cannot answer that in this chat, because not everyone here may know the information involved. Feel free to ask me directly.';
 }
 
 /**

@@ -15,13 +15,13 @@ import type { ChannelUserRef } from './incoming.js';
 export interface ChannelReadinessProvider {
   /** The `channel_bindings.channel_type` this provider serves. */
   channelType: string;
-  /** Can the identity `asChannelKey` moderate this conversation: installed
+  /** Can the identity `asChannelKey` moderate this chat: installed
    *  there, allowed to read messages without a mention, able to post? */
-  check(conversationId: string, opts: { asChannelKey: string }): Promise<ChannelReadinessReport>;
-  /** Optional: repair missing consent for that identity in the conversation
+  check(chatId: string, opts: { asChannelKey: string }): Promise<ChannelReadinessReport>;
+  /** Optional: repair missing consent for that identity in the chat
    *  (Teams: upgrade the app installation). RETURNS a failure, never throws. */
   repairConsent?(
-    conversationId: string,
+    chatId: string,
     opts: { asChannelKey: string },
   ): Promise<ChannelConsentRepairOutcome>;
 }
@@ -29,14 +29,14 @@ export interface ChannelReadinessProvider {
 /**
  * A meeting lifecycle event (#2043). The adapter emits every one it receives,
  * subscribed or not, once per receiving bot; the kernel delivers it only to
- * an engine that holds a message subscription for the conversation, removes
+ * an engine that holds a message subscription for the chat, removes
  * the duplicates and stores nothing.
  */
 export interface SessionEvent {
   /** The emitting channel plugin's catalog id. */
   channelId: string;
   channelType: string;
-  conversationId: string;
+  chatId: string;
   /** The live session (meeting) the event is about. */
   sessionRef: string;
   kind: SessionEventKind;
@@ -53,10 +53,10 @@ export interface SessionEvent {
  */
 export interface MeetingSourceProvider {
   channelType: string;
-  /** `undefined` when the provider knows nothing about the conversation; the
+  /** `undefined` when the provider knows nothing about the chat; the
    *  kernel then reports the chat baseline. */
   snapshot(
-    conversationId: string,
+    chatId: string,
     opts: { asChannelKey?: string; sessionRef?: string },
   ): Promise<SessionCapabilitySnapshot | undefined>;
 }

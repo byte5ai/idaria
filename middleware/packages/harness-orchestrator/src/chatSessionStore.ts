@@ -111,7 +111,7 @@ export interface ChatProactiveMarker {
   droppedAttachments?: number;
   droppedInteractive?: string;
   /** ADR 0424 §10 — the delivery carries data of an access scope: it is not
-   *  given to later turns as conversation context (ADR-0279). */
+   *  given to later turns as chat context (ADR-0279). */
   accessScoped?: true;
 }
 
@@ -777,7 +777,7 @@ export class ChatSessionStore {
    * - If the session doesn't exist, do nothing. Only the web client creates
    *   sessions (its PUT on create / first turn); a turn whose scope passes
    *   the id regex but was never a web chat — a canvas, routine or other
-   *   channel conversation — must not become one. Same rule as
+   *   channel chat — must not become one. Same rule as
    *   `appendProactiveMessage`.
    * - If the last two messages already match this turn (user + assistant,
    *   identical content), skip — the client's own PUT has already landed.

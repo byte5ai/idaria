@@ -118,7 +118,7 @@ export function withColleaguesNote(
   if (!delivered || notice.code !== 'identity_guard_blocked') return notice;
   const note = notice.locale.toLowerCase().startsWith('de')
     ? 'Die Beiträge der Kolleginnen und Kollegen in dieser Unterhaltung stehen für sich und sind davon nicht betroffen.'
-    : 'The messages of the colleagues in this conversation stand on their own and are not affected.';
+    : 'The messages of the colleagues in this chat stand on their own and are not affected.';
   return { ...notice, text: `${notice.text} ${note}` };
 }
 

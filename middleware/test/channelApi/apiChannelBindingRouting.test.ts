@@ -108,7 +108,7 @@ describe('channelApi — end-to-end binding routing (#1106)', () => {
     const res = await client.fetch('/chat', {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${key.token}` },
-      body: JSON.stringify({ message: 'hi', conversationId: 'c1' }),
+      body: JSON.stringify({ message: 'hi', chatId: 'c1' }),
     });
     const done = parseNdjson(await res.text()).find((e) => e['type'] === 'done');
 
@@ -129,7 +129,7 @@ describe('channelApi — end-to-end binding routing (#1106)', () => {
     const { client, apiKeys } = startServer({
       fallback: shared,
       resolveBinding: (channelType, channelKey) =>
-        managementChatAgent(undefined, { channelType, conversationKey: channelKey }, notice),
+        managementChatAgent(undefined, { channelType, chatKey: channelKey }, notice),
     });
     const key = await apiKeys.create({ label: 'unbound' });
 
@@ -158,9 +158,9 @@ describe('channelApi — end-to-end binding routing (#1106)', () => {
         boundKeys.has(channelKey)
           ? managementChatAgent(withSpeaker(tagAgent('strategist-answer'), strategist), {
               channelType,
-              conversationKey: channelKey,
+              chatKey: channelKey,
             })
-          : managementChatAgent(undefined, { channelType, conversationKey: channelKey }),
+          : managementChatAgent(undefined, { channelType, chatKey: channelKey }),
     });
     const bound = await apiKeys.create({ label: 'bound' });
     const refused = await apiKeys.create({ label: 'refused' });

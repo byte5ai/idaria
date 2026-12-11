@@ -80,7 +80,7 @@ function harness(agents: AgentRow[]) {
   };
 }
 
-const context = { channelType: 'telegram', conversationKey: 'chat-1', principal: 'user:anna@example.com', locale: 'de' };
+const context = { channelType: 'telegram', chatKey: 'chat-1', principal: 'user:anna@example.com', locale: 'de' };
 
 describe('KernelAgentSelectionService', () => {
   it('selects an available agent by display name and confirms as system', async () => {

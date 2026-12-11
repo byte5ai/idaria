@@ -338,7 +338,7 @@ describe('discretion at the tool boundary (criterion 17)', () => {
 });
 
 describe('a consultation run answers into the consulting turn\'s room', () => {
-  it('B\'s label of A\'s conversation carries A\'s readers, never an `unknown` of its own', async () => {
+  it('B\'s label of A\'s chat carries A\'s readers, never an `unknown` of its own', async () => {
     const port: DiscretionPort = {
       declarationOf: async () => undefined,
       labelsOf: async () => new Map(),
@@ -358,7 +358,7 @@ describe('a consultation run answers into the consulting turn\'s room', () => {
     } as unknown as OrchestratorOptions);
     const origin = {
       channelType: 'teams',
-      channelConversationId: '19:room@thread.tacv2;messageid=1',
+      channelChatId: '19:room@thread.tacv2;messageid=1',
       scope: { kind: 'channel', id: 'room' },
     };
     const scope = {
@@ -379,7 +379,7 @@ describe('a consultation run answers into the consulting turn\'s room', () => {
     const own = scope.result.labels?.labels.find(
       (l) => l.kind === 'context' && l.key === 'teams:19:room@thread.tacv2;messageid=1',
     );
-    assert.ok(own, 'B reports its label of A\'s conversation');
+    assert.ok(own, 'B reports its label of A\'s chat');
     assert.deepEqual(own.readers, readersOf(['u-1']));
   });
 });
@@ -445,7 +445,7 @@ describe('ADR-0431: a writing member\'s run is spared the recalled labels, what 
       agentId: 'crm',
       discretion: port,
     } as unknown as OrchestratorOptions);
-    const origin = { channelType: 'teams', channelConversationId: '19:room@thread.tacv2', scope: { kind: 'channel', id: 'room' } };
+    const origin = { channelType: 'teams', channelChatId: '19:room@thread.tacv2', scope: { kind: 'channel', id: 'room' } };
     const scope = {
       agentSlug: 'crm',
       fromAgentSlug: 'lead',

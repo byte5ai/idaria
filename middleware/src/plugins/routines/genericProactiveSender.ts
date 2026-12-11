@@ -4,7 +4,7 @@ import type { ApprovalReminder } from '@idaria/plugin-api';
 import type { ProactiveSender } from './proactiveSender.js';
 
 /**
- * Adapt a plain `(conversationRef, message) => Promise<void>` function
+ * Adapt a plain `(chatRef, message) => Promise<void>` function
  * into the `ProactiveSender` shape the routines runner consumes. Lets
  * channel plugins / kernel wiring contribute proactive senders without
  * having to subclass or implement the interface boilerplate inline.
@@ -28,7 +28,7 @@ import type { ProactiveSender } from './proactiveSender.js';
  * senderRegistry.register(teamsSender);
  * ```
  *
- * The wrapper does not interpret `conversationRef` — it's the channel
+ * The wrapper does not interpret `chatRef` — it's the channel
  * adapter's responsibility to know its own wire shape. Likewise it does
  * not translate `SemanticAnswer.text` to anything richer; channels that
  * want adaptive cards / attachments map them inside their own send-fn.
@@ -36,7 +36,7 @@ import type { ProactiveSender } from './proactiveSender.js';
 export function createProactiveSender(
   channel: string,
   send: (
-    conversationRef: unknown,
+    chatRef: unknown,
     message: SemanticAnswer & { cardBody?: readonly unknown[]; approval?: ApprovalReminder },
     routine?: { id: string; name: string; cron: string },
   ) => Promise<void>,
@@ -55,7 +55,7 @@ export function createProactiveSender(
         ...(opts.cardBody !== undefined ? { cardBody: opts.cardBody } : {}),
         ...(opts.approval !== undefined ? { approval: opts.approval } : {}),
       };
-      await send(opts.conversationRef, message, opts.routine);
+      await send(opts.chatRef, message, opts.routine);
     },
   };
 }

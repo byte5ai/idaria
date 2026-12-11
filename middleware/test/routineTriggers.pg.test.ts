@@ -159,7 +159,7 @@ describe('#2082 routines as triggers (pg)', { skip: !pgAvailable }, () => {
       cron,
       prompt: 'Fasse die offenen Tickets zusammen',
       channel: 'teams',
-      conversationRef: { conversationId: 'a:1' },
+      chatRef: { chatId: 'a:1' },
       agentSlug: 'erika',
     });
 
@@ -288,7 +288,7 @@ describe('#2082 routines as triggers (pg)', { skip: !pgAvailable }, () => {
       cron: '0 9 * * 1-5',
       prompt: 'Bericht',
       channel: 'teams',
-      conversationRef: { conversationId: 'a:1' },
+      chatRef: { chatId: 'a:1' },
       agentSlug: 'erika',
       timezone: 'Europe/Berlin',
       agentId,
@@ -335,7 +335,7 @@ describe('#2082 routines as triggers (pg)', { skip: !pgAvailable }, () => {
       cron: '0 8 * * *',
       prompt: 'Bericht',
       channel: 'teams',
-      conversationRef: { conversationId: 'a:1' },
+      chatRef: { chatId: 'a:1' },
       agentSlug: 'erika',
     });
     await waitFor(() => triggerOf(routine.id), 'the routine trigger');
@@ -359,7 +359,7 @@ describe('#2082 routines as triggers (pg)', { skip: !pgAvailable }, () => {
       cron: '0 8 * * *',
       prompt: 'Bericht',
       channel: 'web',
-      conversationRef: { kind: 'http-chat', sessionScope: chatId, sessionId: chatId },
+      chatRef: { kind: 'http-chat', sessionScope: chatId, sessionId: chatId },
     });
     assert.deepEqual((await store.listActiveForWebChat(chatId)).map((r) => r.id), [web.id]);
     assert.deepEqual(await store.listActiveForWebChat('22222222-2222-4222-8222-222222222222'), []);

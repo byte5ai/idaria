@@ -21,7 +21,7 @@ import {
   makePrincipal,
   withoutFoldedAiDisclosure,
   type ChatTurnInput,
-  type ConversationRoster,
+  type ChatRoster,
 } from '@idaria/channel-sdk';
 import {
   archetypeAdds,
@@ -48,10 +48,10 @@ import type {
   AgentProfile,
   AgentTurnOutcome,
   AgentTurnRequest,
-  ConversationMessageRecord,
+  ChatMessageRecord,
 } from '@idaria/plugin-api';
 
-import type { ConversationMessageHub } from '../channels/conversationMessages/hub.js';
+import type { ChatMessageHub } from '../channels/chatMessages/hub.js';
 
 const MAX_TEXT = 200_000;
 const MAX_KEY = 512;
@@ -74,7 +74,7 @@ export const ATTENDED_INBOUND_EVENT_MS = 10 * MINUTE_MS;
  * process's clock is clock skew and counts as fresh. One further ahead than
  * the bound itself is no plausible skew and counts as not attended.
  */
-export function inboundEventIsAttended(event: Pick<ConversationMessageRecord, 'receivedAt'>, nowMs: number): boolean {
+export function inboundEventIsAttended(event: Pick<ChatMessageRecord, 'receivedAt'>, nowMs: number): boolean {
   const receivedMs = Date.parse(event.receivedAt);
   if (!Number.isFinite(receivedMs)) return false;
   return Math.abs(nowMs - receivedMs) <= ATTENDED_INBOUND_EVENT_MS;
@@ -87,7 +87,7 @@ export interface AgentTurnServiceDeps {
   readonly engineTurns: EngineTurnRunner;
   /** For the stored inbound event a turn answers. Absent = no database; a
    *  request naming an inbound event is then refused. */
-  readonly messages?: Pick<ConversationMessageHub, 'getProcessEventById'>;
+  readonly messages?: Pick<ChatMessageHub, 'getProcessEventById'>;
   /** The calling plugin; `undefined` for the kernel itself. */
   readonly callerPluginId: string | undefined;
   /** Is the caller the instance's facilitation engine right now? */
@@ -97,16 +97,16 @@ export interface AgentTurnServiceDeps {
   /** The language the instance answers in, when configured. */
   readonly language?: () => string | undefined;
   /**
-   * #2048 — the conversation's roster, read as the agent's own identity. Gives
+   * #2048 — the chat's roster, read as the agent's own identity. Gives
    * the turn an audience, so the audience floor bounds it by the people in
-   * the conversation. Absent (or unreadable) = no roster: the floor closes for
+   * the chat. Absent (or unreadable) = no roster: the floor closes for
    * a group turn and every tool is refused, never widened.
    */
   readonly roster?: (
     channelType: string,
-    conversationId: string,
+    chatId: string,
     agentSlug: string,
-  ) => Promise<ConversationRoster | undefined>;
+  ) => Promise<ChatRoster | undefined>;
   /**
    * #2066 — the agent's stored archetype settings (migration 0106). Absent
    * (no database) = none: the plugin's instance settings apply.
@@ -231,10 +231,10 @@ export function createAgentTurnService(deps: AgentTurnServiceDeps): GuardedAgent
         !isText(request?.agentSlug, 128) ||
         !isText(request.sessionKey, MAX_KEY) ||
         !isText(request.channelType, 64) ||
-        !isText(request.conversationId, MAX_KEY) ||
+        !isText(request.chatId, MAX_KEY) ||
         !isText(request.input, MAX_TEXT)
       ) {
-        return refused('unavailable', 'agentSlug, sessionKey, channelType, conversationId and input are required');
+        return refused('unavailable', 'agentSlug, sessionKey, channelType, chatId and input are required');
       }
       if (request.engineContext !== undefined && (typeof request.engineContext !== 'string' || request.engineContext.length > MAX_TEXT)) {
         return refused('unavailable', 'engineContext must be text');
@@ -245,15 +245,15 @@ export function createAgentTurnService(deps: AgentTurnServiceDeps): GuardedAgent
 
       // The inbound event is read from the kernel's own record: the caller of
       // the turn is whoever the PLATFORM said wrote the message.
-      let inbound: ConversationMessageRecord | undefined;
+      let inbound: ChatMessageRecord | undefined;
       if (request.inboundEventId !== undefined) {
         const scope = {
           agentSlug: request.agentSlug,
           channelType: request.channelType,
-          conversationId: request.conversationId,
+          chatId: request.chatId,
         };
-        // A process reads conversations through subscriptions of its own
-        // (`conversationMessages@2`), so the event is one THAT process
+        // A process reads chats through subscriptions of its own
+        // (`chatMessages@2`), so the event is one THAT process
         // received: never another process's, also not of the same plugin.
         // The kernel itself runs no process and has no such event.
         if (deps.callerPluginId !== undefined) {
@@ -264,7 +264,7 @@ export function createAgentTurnService(deps: AgentTurnServiceDeps): GuardedAgent
         if (!inbound) {
           return refused(
             'unavailable',
-            'the inbound event is not a stored message of this conversation for this agent',
+            'the inbound event is not a stored message of this chat for this agent',
           );
         }
       }
@@ -294,7 +294,7 @@ export function createAgentTurnService(deps: AgentTurnServiceDeps): GuardedAgent
         ...(attended ? {} : { unattended: true }),
         origin: {
           channelType: request.channelType,
-          scope: { kind: 'conversation', conversationId: request.conversationId },
+          scope: { kind: 'chat', chatId: request.chatId },
           ...(principal ? { principal } : {}),
         },
       };
@@ -311,7 +311,7 @@ export function createAgentTurnService(deps: AgentTurnServiceDeps): GuardedAgent
             pluginId,
             toolContext: {
               channelType: request.channelType,
-              conversationId: request.conversationId,
+              chatId: request.chatId,
               ...(inbound ? { inboundEventId: inbound.eventId } : {}),
               ...(principal ? { callerPrincipalId: formatPrincipal(principal) } : {}),
               ...(inbound
@@ -335,7 +335,7 @@ export function createAgentTurnService(deps: AgentTurnServiceDeps): GuardedAgent
             if (!readRoster) return run();
             return turnContext.runWithChatParticipants(
               chatParticipantsFromRoster(() =>
-                readRoster(request.channelType, request.conversationId, request.agentSlug),
+                readRoster(request.channelType, request.chatId, request.agentSlug),
               ),
               run,
             );

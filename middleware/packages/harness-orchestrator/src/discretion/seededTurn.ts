@@ -1,14 +1,14 @@
 /**
  * Spec 2042 §5.11 / §5.12 (INV-9) — a turn no person started still belongs
- * to a conversation. A trigger firing's turn has no origin of its own, but its
- * trigger was created in a conversation, and the trigger keeps that turn's
- * labels and the conversation's context key. The kernel runs the firing's
+ * to a chat. A trigger firing's turn has no origin of its own, but its
+ * trigger was created in a chat, and the trigger keeps that turn's
+ * labels and the chat's context key. The kernel runs the firing's
  * turn inside {@link runWithSeededDiscretion}; the agent runtime then starts
  * the turn's discretion state from the seed instead of an empty, unknown room:
  *
- *  - the context key is the creating conversation's, so what was said there
+ *  - the context key is the creating chat's, so what was said there
  *    flows back there;
- *  - the readers are that conversation's roster as the creating turn resolved
+ *  - the readers are that chat's roster as the creating turn resolved
  *    it, stored on their own: never derived from the label set, whose room
  *    label is an intersection with older turns of the room;
  *  - the initial labels are everything the creating turn had read.
@@ -28,14 +28,14 @@ import type { LabelSet, Readers } from './labels.js';
 export interface SeededTurnDiscretion {
   /** The agent whose turn takes the seed. */
   readonly agentSlug: string;
-  /** The creating conversation's context key. */
+  /** The creating chat's context key. */
   readonly contextKey: string;
-  /** Who reads that conversation, as the creating turn resolved it. */
+  /** Who reads that chat, as the creating turn resolved it. */
   readonly readers: Readers;
-  /** What the creating turn had read, its own conversation label included. */
+  /** What the creating turn had read, its own chat label included. */
   readonly labels: LabelSet;
   /**
-   * The classifications every reader of that conversation could know when
+   * The classifications every reader of that chat could know when
    * the trigger was created (field rights, criterion 18). Absent = none: a
    * firing then restores, renders and bypasses nothing (fail closed).
    */

@@ -1,5 +1,5 @@
 // Persistence for ephemeral attachments (#330 C2a): the auto-provisioned
-// conversation binding + per-conversation initiator group tied to one
+// chat binding + per-chat initiator group tied to one
 // facilitation. Lifecycle mirrors the ephemeral workflow — 'pending' from
 // auto-bind until facilitation_start, 'attached' once a workflow exists,
 // gone after the reap callback (or the pending-expiry sweep) cleaned up.
@@ -46,7 +46,7 @@ function toAttachment(r: AttachmentRow): EphemeralAttachment {
 export class ConductorEphemeralAttachmentsStore {
   constructor(private readonly pool: Pool) {}
 
-  /** Record the auto-bind for a conversation. Idempotent per conversation:
+  /** Record the auto-bind for a chat. Idempotent per chat:
    *  a repeated invite refreshes the pending expiry (and re-stamps the owning
    *  agent, review L2) but never resets an 'attached' row back to pending —
    *  the running facilitation owns it. */
@@ -96,7 +96,7 @@ export class ConductorEphemeralAttachmentsStore {
     return r.rows[0] ? toAttachment(r.rows[0]) : undefined;
   }
 
-  async getByConversation(channelType: string, channelKey: string): Promise<EphemeralAttachment | undefined> {
+  async getByChat(channelType: string, channelKey: string): Promise<EphemeralAttachment | undefined> {
     const r = await this.pool.query<AttachmentRow>(
       `SELECT ${COLS} FROM conductor_ephemeral_attachments
         WHERE channel_type = $1 AND channel_key = $2`,
@@ -127,7 +127,7 @@ export class ConductorEphemeralAttachmentsStore {
 
   /** Pending rows past their expiry — invites that never became a
    *  facilitation. The sweep unbinds them so a blank invite cannot hold a
-   *  group's conversation binding forever. */
+   *  group's chat binding forever. */
   async listExpiredPending(now: Date): Promise<EphemeralAttachment[]> {
     const r = await this.pool.query<AttachmentRow>(
       `SELECT ${COLS} FROM conductor_ephemeral_attachments

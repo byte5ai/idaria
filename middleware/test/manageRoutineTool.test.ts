@@ -41,7 +41,7 @@ const ctx: ManageRoutineContext = {
   tenant: TENANT,
   userId: USER,
   channel: 'teams',
-  conversationRef: CONV_REF,
+  chatRef: CONV_REF,
 };
 
 function fakeRoutine(overrides: Partial<Routine> = {}): Routine {
@@ -54,7 +54,7 @@ function fakeRoutine(overrides: Partial<Routine> = {}): Routine {
     cron: '0 9 * * 1',
     prompt: 'morning ping',
     channel: 'teams',
-    conversationRef: CONV_REF,
+    chatRef: CONV_REF,
     status: 'active',
     timeoutMs: 600_000,
     createdAt: now,
@@ -173,7 +173,7 @@ describe('ManageRoutineTool — create', () => {
     // OM-82 (#993) — the message no longer blames the caller ("outside a
     // channel turn"). #1086 — nor does it claim a runtime fault an operator
     // could fix: a missing context now means a channel no producer covers.
-    assert.match(result, /^Error: routines are not available in this conversation/);
+    assert.match(result, /^Error: routines are not available in this chat/);
     assert.doesNotMatch(result, /outside a channel/);
     assert.doesNotMatch(result, /wiring|operator/i);
     assert.equal(calls.length, 0);
@@ -275,7 +275,7 @@ describe('ManageRoutineTool — create with targetEmail (cold-start outreach)', 
     assert.equal(calls.length, 0);
   });
 
-  it('builds a cold-start conversationRef when authorized', async () => {
+  it('builds a cold-start chatRef when authorized', async () => {
     const { runner, calls } = stubRunner();
     const authedCtx: ManageRoutineContext = { ...ctx, canTargetOthers: true };
     const tool = new ManageRoutineTool({
@@ -289,21 +289,21 @@ describe('ManageRoutineTool — create with targetEmail (cold-start outreach)', 
     const payload = JSON.parse(result);
     assert.equal(payload.action, 'created');
     assert.equal(calls.length, 1);
-    const input = calls[0]!.args[0] as { conversationRef: Record<string, unknown> };
-    assert.equal(input.conversationRef.kind, 'coldStart');
-    assert.equal(input.conversationRef.channel, 'teams');
-    assert.deepEqual(input.conversationRef.recipient, {
+    const input = calls[0]!.args[0] as { chatRef: Record<string, unknown> };
+    assert.equal(input.chatRef.kind, 'coldStart');
+    assert.equal(input.chatRef.channel, 'teams');
+    assert.deepEqual(input.chatRef.recipient, {
       by: 'email',
       email: 'recipient@byte5.de',
     });
-    assert.equal(input.conversationRef.orchestratorProfile, 'bare');
-    assert.deepEqual(input.conversationRef.createdBy, {
+    assert.equal(input.chatRef.orchestratorProfile, 'bare');
+    assert.deepEqual(input.chatRef.createdBy, {
       tenant: TENANT,
       userId: USER,
     });
   });
 
-  it('falls back to the caller conversationRef when targetEmail is absent', async () => {
+  it('falls back to the caller chatRef when targetEmail is absent', async () => {
     const { runner, calls } = stubRunner();
     const authedCtx: ManageRoutineContext = { ...ctx, canTargetOthers: true };
     const tool = new ManageRoutineTool({
@@ -311,8 +311,8 @@ describe('ManageRoutineTool — create with targetEmail (cold-start outreach)', 
       resolveContext: () => authedCtx,
     });
     await tool.handle(baseArgs);
-    const input = calls[0]!.args[0] as { conversationRef: unknown };
-    assert.deepEqual(input.conversationRef, CONV_REF);
+    const input = calls[0]!.args[0] as { chatRef: unknown };
+    assert.deepEqual(input.chatRef, CONV_REF);
   });
 });
 
@@ -519,7 +519,7 @@ describe('#2339 — manage_routine run_now', () => {
     assert.equal(parsed.routine.id, ID);
   });
 
-  it('needs an id and a conversation', async () => {
+  it('needs an id and a chat', async () => {
     const { runner, calls } = stubRunner();
     assert.match(await new ManageRoutineTool({ runner, resolveContext: () => ctx }).handle({ action: 'run_now' }), /^Error: `run_now` requires `id`/);
     assert.match(await new ManageRoutineTool({ runner, resolveContext: () => undefined }).handle({ action: 'run_now', id: ID }), /^Error/);

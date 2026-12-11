@@ -170,7 +170,7 @@ describe('criteria 8 and 14 — no model call before or instead of the agent', (
 
   // The kernel's web routing (src/index.ts `routeWebTurn`) over the resolver.
   const routeWebTurn = (request: WebRouteRequest): WebRouteResult => {
-    const result = resolver.resolve('web', request.conversationKey, {
+    const result = resolver.resolve('web', request.chatKey, {
       ...(request.principal ? { principal: request.principal } : {}),
       ...(request.explicitSlug ? { explicitSlug: request.explicitSlug } : {}),
       locale: 'en',

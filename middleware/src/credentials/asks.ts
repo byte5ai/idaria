@@ -10,7 +10,7 @@
  * before anything new gets built. It carries the PATTERN, not the table:
  * `conductor_awaits` is FK'd `NOT NULL` to `run_id`/`step_id` — every row
  * belongs to a workflow run and step. A keychain ask has neither; it is a
- * standalone request an agent makes mid-conversation, not a step inside a
+ * standalone request an agent makes mid-chat, not a step inside a
  * Conductor workflow. Reusing the table would mean inventing a fake run and
  * step for every ask, which is not a reuse, it is a disguise.
  *

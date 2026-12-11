@@ -89,7 +89,7 @@ describe('room access (pg, ADR-0389)', { skip: !pgAvailable }, () => {
 
   const input = (principal: string, over: Partial<RoomAccessInput> = {}): RoomAccessInput => ({
     channelType: 'teams',
-    conversationId: CHAT,
+    chatId: CHAT,
     scopeId: null,
     agentId: ids['management']!,
     principal,
@@ -106,7 +106,7 @@ describe('room access (pg, ADR-0389)', { skip: !pgAvailable }, () => {
     assert.equal(statements, 1, 'one batch insert');
     const index = new RoomAccessIndex({ store });
     await index.refresh();
-    assert.deepEqual(index.giversOf(ids['management']!, 'teams', { conversationId: CHAT }, 'user:p299@example.org'), [
+    assert.deepEqual(index.giversOf(ids['management']!, 'teams', { chatId: CHAT }, 'user:p299@example.org'), [
       { givenBy: 'user:marta@example.org' },
     ]);
   });
@@ -137,7 +137,7 @@ describe('room access (pg, ADR-0389)', { skip: !pgAvailable }, () => {
     // `how` and `source` agree, or the row is refused.
     await assert.rejects(
       pool.query(
-        `INSERT INTO conversation_room_access (channel_type, conversation_id, agent_id, principal, given_by, how, source)
+        `INSERT INTO chat_room_access (channel_type, chat_id, agent_id, principal, given_by, how, source)
          VALUES ('teams', 'x', $1, 'user:x@example.org', 'user:y@example.org', 'bound', 'invitation')`,
         [ids['management']],
       ),
@@ -157,7 +157,7 @@ describe('room access (pg, ADR-0389)', { skip: !pgAvailable }, () => {
   });
 
   it('the presence row keeps what the last invitation came to, and the latecomers', async () => {
-    await teams.notePresence({ channelType: 'teams', conversationId: CHAT, scopeId: null, agentId: ids['management']!, addedBy: 'user:marta@example.org' });
+    await teams.notePresence({ channelType: 'teams', chatId: CHAT, scopeId: null, agentId: ids['management']!, addedBy: 'user:marta@example.org' });
     await teams.noteRoomAccess('teams', CHAT, ids['management']!, {
       outcome: 'granted',
       detail: null,
@@ -174,11 +174,11 @@ describe('room access (pg, ADR-0389)', { skip: !pgAvailable }, () => {
     assert.equal(room?.roomAccess?.notCovered, 2);
     assert.deepEqual(room?.roomAccess?.uncovered.map((p) => p.name), ['dora', 'erik']);
     assert.deepEqual(await teams.presentIn('teams', [CHAT]), [
-      { agentId: ids['management'], conversationId: CHAT, outcome: 'granted' },
+      { agentId: ids['management'], chatId: CHAT, outcome: 'granted' },
     ]);
     // The column takes only the outcomes of the ADR.
     await assert.rejects(
-      pool.query(`UPDATE conversation_agent_presence SET room_access_outcome = 'too_many_people'`),
+      pool.query(`UPDATE chat_agent_presence SET room_access_outcome = 'too_many_people'`),
       /check constraint/,
     );
   });

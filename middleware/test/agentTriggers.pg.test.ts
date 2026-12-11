@@ -97,7 +97,7 @@ describe('#2082 agent triggers (pg, migration 0093)', { skip: !pgAvailable }, ()
     const service = new TriggerService({
       store,
       limits: l,
-      eventSources: () => [{ eventId: 'conversation.message.created', source: 'kernel' }],
+      eventSources: () => [{ eventId: 'chat.message.created', source: 'kernel' }],
       checkDataAction: () => undefined,
       targetAllowed: () => false,
       now,
@@ -121,11 +121,11 @@ describe('#2082 agent triggers (pg, migration 0093)', { skip: !pgAvailable }, ()
     agentSlug: slug,
     origin: 'agent',
     ownerKey: null,
-    contextKind: 'conversation',
+    contextKind: 'chat',
     contextId: `teams:19:${slug}`,
     liveContext: false,
     deliveryChannel: 'teams',
-    deliveryRef: { conversationId: `19:${slug}` },
+    deliveryRef: { chatId: `19:${slug}` },
     discretion: null,
     createdBy: `agent:${slug}`,
     ...over,
@@ -186,7 +186,7 @@ describe('#2082 agent triggers (pg, migration 0093)', { skip: !pgAvailable }, ()
     await pool.query('DELETE FROM execution_kill_switches');
   });
 
-  describe('INV-9 — the creating conversation\'s discretion', () => {
+  describe('INV-9 — the creating chat\'s discretion', () => {
     it('is stored with the trigger and read back; a row without it has none', async () => {
       const { service, store } = rig();
       const labels = unionLabels([
@@ -283,7 +283,7 @@ describe('#2082 agent triggers (pg, migration 0093)', { skip: !pgAvailable }, ()
       assert.equal(after1?.lastOutcome, 'nothing');
       assert.equal(after1?.consecutiveFailures, 0);
       // Something new arrives: the next firing reaches the model.
-      await r.service.onEvent('conversation.message.created', { channelType: 'teams', conversationId: '19:erika' }, 'm1');
+      await r.service.onEvent('chat.message.created', { channelType: 'teams', chatId: '19:erika' }, 'm1');
       clock = new Date(clock.getTime() + 15 * MIN);
       await r.worker.tick();
       assert.equal(calls.turns, 1);
@@ -329,7 +329,7 @@ describe('#2082 agent triggers (pg, migration 0093)', { skip: !pgAvailable }, ()
       const env = envFor('meet', { contextKind: 'meeting', contextId: 'teams:19:meeting-1', liveContext: true });
       const hook = await create(r.service, 'on_event', {
         purpose: 'Neue Beiträge',
-        event: 'conversation.message.created',
+        event: 'chat.message.created',
         until: at(2 * HOUR),
         max_fires: 100,
         actions: [{ type: 'post', template: 'Danke für den Beitrag' }],
@@ -353,7 +353,7 @@ describe('#2082 agent triggers (pg, migration 0093)', { skip: !pgAvailable }, ()
       assert.ok(audit.every((a) => a.detail.reason === 'context_ended'));
       assert.equal(audit[0]?.at.getTime(), audit[1]?.at.getTime(), 'one transaction, one timestamp');
       // A late event for the ended meeting enqueues nothing.
-      assert.equal(await r.service.onEvent('conversation.message.created', { channelType: 'teams', conversationId: '19:meeting-1' }, 'late'), 0);
+      assert.equal(await r.service.onEvent('chat.message.created', { channelType: 'teams', chatId: '19:meeting-1' }, 'late'), 0);
     });
   });
 
@@ -370,7 +370,7 @@ describe('#2082 agent triggers (pg, migration 0093)', { skip: !pgAvailable }, ()
       }, env);
       await create(r.service, 'on_event', {
         purpose: 'Offene Beiträge',
-        event: 'conversation.message.created',
+        event: 'chat.message.created',
         until: at(60 * MIN + 30_000),
         max_fires: 50,
         filter: { op: 'eq', path: 'ctx.kind', value: 'question' },
@@ -385,8 +385,8 @@ describe('#2082 agent triggers (pg, migration 0093)', { skip: !pgAvailable }, ()
       for (let minute = 1; minute <= 60; minute += 1) {
         clock = new Date(clock.getTime() + MIN);
         if (minute % 7 === 0) {
-          await r.service.onEvent('conversation.message.created', { channelType: 'teams', conversationId: '19:meeting-2', kind: 'question', author: `p${String(minute)}` }, `q${String(minute)}`);
-          await r.service.onEvent('conversation.message.created', { channelType: 'teams', conversationId: '19:meeting-2', kind: 'chat', author: 'x' }, `c${String(minute)}`);
+          await r.service.onEvent('chat.message.created', { channelType: 'teams', chatId: '19:meeting-2', kind: 'question', author: `p${String(minute)}` }, `q${String(minute)}`);
+          await r.service.onEvent('chat.message.created', { channelType: 'teams', chatId: '19:meeting-2', kind: 'chat', author: 'x' }, `c${String(minute)}`);
         }
         await r.worker.tick();
       }

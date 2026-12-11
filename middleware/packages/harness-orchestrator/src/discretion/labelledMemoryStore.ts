@@ -46,7 +46,7 @@ const SUBJECT = 'memory_file' as const;
 export interface LabelledMemoryStoreOptions {
   /**
    * Whether reading a file adds its labels to the turn (default true). The
-   * session logger's store sets false: it re-reads the conversation's own
+   * session logger's store sets false: it re-reads the chat's own
    * transcript to append to it, which is no new information for the turn.
    */
   readonly labelReads?: boolean;

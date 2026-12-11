@@ -106,7 +106,7 @@ function setup(world: World = {}) {
   });
   const invite = (overrides: Record<string, unknown> = {}) =>
     provider.invite({
-      conversationId: CHANNEL,
+      chatId: CHANNEL,
       leadChannelKey: '28:mgmt-app',
       memberChannelKey: '28:hr-app',
       scopeId: TEAM,
@@ -114,7 +114,7 @@ function setup(world: World = {}) {
     });
   const remove = (overrides: Record<string, unknown> = {}) =>
     provider.remove!({
-      conversationId: CHANNEL,
+      chatId: CHANNEL,
       leadChannelKey: '28:mgmt-app',
       memberChannelKey: '28:hr-app',
       scopeId: TEAM,
@@ -137,9 +137,9 @@ describe('Teams co-invite provider (kernel)', () => {
     assert.deepEqual(t.enqueued, [{ agentId: 'agent-hr', teamId: TEAM, targetKind: 'team' }]);
   });
 
-  it('installs into a group chat by the conversation itself', async () => {
+  it('installs into a group chat by the chat itself', async () => {
     const t = setup();
-    assert.deepEqual(await t.invite({ conversationId: CHAT, scopeId: undefined }), { status: 'invited' });
+    assert.deepEqual(await t.invite({ chatId: CHAT, scopeId: undefined }), { status: 'invited' });
     assert.deepEqual(t.enqueued, [{ agentId: 'agent-hr', teamId: CHAT, targetKind: 'group-chat' }]);
   });
 
@@ -149,7 +149,7 @@ describe('Teams co-invite provider (kernel)', () => {
     assert.deepEqual(t.enqueued, []);
   });
 
-  it('never guesses the team of a channel conversation', async () => {
+  it('never guesses the team of a channel chat', async () => {
     const t = setup();
     const outcome = await t.invite({ scopeId: undefined });
     assert.equal(outcome.status, 'failed');
@@ -186,7 +186,7 @@ describe('Teams co-invite provider (kernel)', () => {
 
   it('asks for a person where the connector cannot install into a chat', async () => {
     const t = setup({ chatInstall: false });
-    assert.equal((await t.invite({ conversationId: CHAT, scopeId: undefined })).status, 'needs_human');
+    assert.equal((await t.invite({ chatId: CHAT, scopeId: undefined })).status, 'needs_human');
     assert.deepEqual(t.enqueued, []);
   });
 
@@ -225,7 +225,7 @@ describe('Teams co-invite provider (kernel)', () => {
 
     it('removes from a chat through the chat removal', async () => {
       const t = setup({ bindings: [{ teamId: CHAT, teamsAppId: 'app-hr', targetKind: 'group-chat' }] });
-      assert.deepEqual(await t.remove({ conversationId: CHAT, scopeId: undefined }), { status: 'removed' });
+      assert.deepEqual(await t.remove({ chatId: CHAT, scopeId: undefined }), { status: 'removed' });
       assert.deepEqual(t.uninstalled, [['chat', { chatId: CHAT, teamsAppId: 'app-hr' }]]);
     });
 

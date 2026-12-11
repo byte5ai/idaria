@@ -79,7 +79,7 @@ export const VIEWERLESS_GRAPH_READ_ALLOWLIST = {
   'packages/harness-orchestrator-extras/src/kgWalkPayload.ts':
     'the orchestrator passes every payload through boundToViewer before the client sees it (#1825)',
   'packages/harness-orchestrator-extras/src/sessionBriefing.ts':
-    'the orchestrator calls it with this agent\'s own conversation scope and never in members mode',
+    'the orchestrator calls it with this agent\'s own chat scope and never in members mode',
   'packages/harness-orchestrator-extras/src/topicClustering.ts':
     'list/getWithMembers gate every member with the viewer (#1851); re-clustering is an operator job',
 

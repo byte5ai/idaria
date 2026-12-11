@@ -49,10 +49,10 @@ function fixture(): { root: InMemoryMemoryStore; binder: MemoryBinder } {
   return { root, binder };
 }
 
-function teamsChannel(conversationId: string, teamId?: string): TurnOrigin {
+function teamsChannel(chatId: string, teamId?: string): TurnOrigin {
   return {
     channelType: 'teams',
-    scope: { kind: 'conversation', channelId: 'msteams', conversationId },
+    scope: { kind: 'chat', channelId: 'msteams', chatId },
     ...(teamId ? { container: { kind: 'team' as const, id: teamId } } : {}),
   };
 }
@@ -322,38 +322,38 @@ test('the audit log cannot be removed or moved through a parent or a non-canonic
 
 test('two structurally different scopes that format alike do not share a tier', async () => {
   // `formatSessionScope` is injective only over the strings `parseSessionScope`
-  // emits, and §4 has adapters build conversation scopes directly. Without the
+  // emits, and §4 has adapters build chat scopes directly. Without the
   // kind discriminator in the key, `{kind:'group', groupRef:'x'}` and
-  // `{kind:'conversation', conversationId:'group:x'}` both format to `group:x`
+  // `{kind:'chat', chatId:'group:x'}` both format to `group:x`
   // and land in ONE memory tier — two different chats reading each other.
   const { binder } = fixture();
   const group = binder.forOrigin({
     channelType: 'teams',
     scope: { kind: 'group', groupRef: 'x' },
   });
-  const conversation = binder.forOrigin({
+  const chat = binder.forOrigin({
     channelType: 'teams',
-    scope: { kind: 'conversation', conversationId: 'group:x' },
+    scope: { kind: 'chat', chatId: 'group:x' },
   });
 
-  assert.notEqual(group.axes.narrowest?.ctxKey, conversation.axes.narrowest?.ctxKey);
-  assert.notEqual(group, conversation);
+  assert.notEqual(group.axes.narrowest?.ctxKey, chat.axes.narrowest?.ctxKey);
+  assert.notEqual(group, chat);
 
   await createNote(group, '/memories/note.md', 'group only');
-  assert.equal(await conversation.store.fileExists('/memories/note.md'), false);
+  assert.equal(await chat.store.fileExists('/memories/note.md'), false);
   assert.equal(await group.store.readFile('/memories/note.md'), 'group only');
 });
 
-test('a digest-shaped conversation id cannot pre-image another context tier', async () => {
+test('a digest-shaped chat id cannot pre-image another context tier', async () => {
   // The other half of the same property, one layer down: an id that LOOKS like
   // a produced key must not be carried through verbatim, or a caller who can
-  // name their own conversation could address a hashed context's tree.
+  // name their own chat could address a hashed context's tree.
   const { binder } = fixture();
   const hashed = binder.forOrigin(teamsChannel('19:chan-a@thread.tacv2', 'team-a'));
   const hashedKey = hashed.axes.narrowest?.ctxKey;
   assert.ok(hashedKey);
 
-  // Feed the produced key back in as if it were a raw conversation id.
+  // Feed the produced key back in as if it were a raw chat id.
   const idHalf = hashedKey.slice(hashedKey.indexOf('~') + 1);
   const impostor = binder.forOrigin(teamsChannel(idHalf, 'team-a'));
 
@@ -444,7 +444,7 @@ test('rules under /memories/_rules/ are readable but never writable by an agent'
   await binder.forOrigin(undefined).store.writeFile('/memories/_brand/logo.md', 'ok');
 });
 
-// No agent may delete or move the conversation transcripts: the plain `core`
+// No agent may delete or move the chat transcripts: the plain `core`
 // of a context-free turn (mode "Off", or any turn without a channel context)
 // granted writes on `/memories/sessions/`, so one `delete /memories/sessions`
 // wiped every agent's transcripts. The kernel writes them on the root store.

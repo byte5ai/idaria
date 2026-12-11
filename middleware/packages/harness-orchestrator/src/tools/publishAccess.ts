@@ -52,7 +52,7 @@ import type { PublishStore } from '@idaria/publish';
  * A `personal:<userId>` scope's `userId` IS the same idaria-user-id space
  * `resolveOrCreateChannelIdentity` returns (#575/#333), so it is safe to
  * build a `Principal` directly from it (`makePrincipal('user', userId)`)
- * without a roster join. Every OTHER scope kind (`conversation`, `group`,
+ * without a roster join. Every OTHER scope kind (`chat`, `group`,
  * `org`, `system`, `unscoped`) has no single owning individual to resolve —
  * a non-owner caller on one of those scopes cannot hold a publish grant in
  * this version, full stop (denied, not silently treated as ungranted-but-

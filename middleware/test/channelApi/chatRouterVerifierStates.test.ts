@@ -56,7 +56,7 @@ async function verifierEventOnTheWire(
       rateLimiter: createRateLimiter(),
       core: {
         handleTurnStream(turn: IncomingTurn) {
-          return service.chatStream({ userMessage: turn.text, sessionScope: turn.conversationId });
+          return service.chatStream({ userMessage: turn.text, sessionScope: turn.chatId });
         },
       },
     }),
@@ -66,7 +66,7 @@ async function verifierEventOnTheWire(
   const res = await client.fetch('/chat', {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${created.token}` },
-    body: JSON.stringify({ message: 'Wie hoch ist die Rechnung?', conversationId: 'conv-states' }),
+    body: JSON.stringify({ message: 'Wie hoch ist die Rechnung?', chatId: 'conv-states' }),
   });
   assert.equal(res.status, 200);
   const body = await res.text();

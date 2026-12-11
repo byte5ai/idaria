@@ -20,14 +20,14 @@ function reminderAwait() {
 }
 
 function makeWorker(opts: {
-  bindings: Record<string, unknown>; // memberId -> conversationRef
+  bindings: Record<string, unknown>; // memberId -> chatRef
   members: string[];
   reminders?: unknown[];
   responded?: string[]; // responders already recorded (quorum='all' filtering)
   withSender?: boolean;
   claimWins?: boolean;
 }) {
-  const sent: Array<{ conversationRef: unknown; text: string }> = [];
+  const sent: Array<{ chatRef: unknown; text: string }> = [];
   const claims: string[] = [];
   const unreachableCalls: Array<{ id: string; unreachable: boolean }> = [];
   const awaitStore = {
@@ -46,7 +46,7 @@ function makeWorker(opts: {
     },
   } as unknown as ConductorChannelBindingStore;
   const sender: ProactiveSenderLike = {
-    async send({ conversationRef, message }) { sent.push({ conversationRef, text: message.text }); },
+    async send({ chatRef, message }) { sent.push({ chatRef, text: message.text }); },
   };
   const worker = new ConductorAwaitWorker({
     awaitStore,
@@ -125,6 +125,6 @@ describe('ConductorAwaitWorker reminders', () => {
     });
     await worker.tick();
     assert.equal(sent.length, 1); // only bob is nudged
-    assert.deepEqual(sent[0]!.conversationRef, { conv: 'B' });
+    assert.deepEqual(sent[0]!.chatRef, { conv: 'B' });
   });
 });

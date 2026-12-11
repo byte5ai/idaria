@@ -36,7 +36,7 @@ function discussionService(opts: {
       },
     } as never,
     attachments: {
-      getByConversation: async () => undefined,
+      getByChat: async () => undefined,
       upsertPending: async () => ({}) as EphemeralAttachment,
       attachToWorkflow: async () => undefined,
     } as never,
@@ -44,7 +44,7 @@ function discussionService(opts: {
   return { service, created };
 }
 
-const start = { channelType: 'teams', conversationId: 'conv-1', topic: 'Budget' };
+const start = { channelType: 'teams', chatId: 'conv-1', topic: 'Budget' };
 
 describe('discussion start — one authorization on every path', () => {
   it('hands the start labels it is given to the run, and none when it is given none (ADR 0438)', async () => {
@@ -101,11 +101,11 @@ describe('say — a revoked grant bites at the next utterance', () => {
   function sayService(granted: boolean) {
     const sent: string[] = [];
     const service = new ConductorSayService({
-      attachments: { getByConversation: async () => attachment },
+      attachments: { getByChat: async () => attachment },
       providers: {
         get: () => ({
           channelType: 'teams',
-          sendToConversation: async (_c: string, m: { text: string }) => {
+          sendToChat: async (_c: string, m: { text: string }) => {
             sent.push(m.text);
             return { outcome: 'delivered' as const };
           },
@@ -122,7 +122,7 @@ describe('say — a revoked grant bites at the next utterance', () => {
     agentSlug: 'hr',
     speaker: 'HR',
     channelType: 'teams',
-    conversationId: 'conv-1',
+    chatId: 'conv-1',
     text: 'Beitrag',
   };
 
@@ -174,7 +174,7 @@ describe('agent step — a revoked grant ends the discussion run', () => {
   const step = { id: 'speak', kind: 'agent', agentId: 'hr', prompt: 'p', say: { channel: 'teams' } } as unknown as Step;
   const meta = { runId: 'run-1', workflowId: 'wf-1', triggerKind: 'manual' as const } as never;
   const discussionContext = {
-    conversationId: 'conv-1',
+    chatId: 'conv-1',
     participants: ['hr', 'accounting'],
     authorization: DISCUSSION_AUTHORIZATION,
   };
@@ -214,7 +214,7 @@ describe('agent step — a revoked grant ends the discussion run', () => {
   it('checks nothing for a workflow that only happens to have participants', async () => {
     const turns = { n: 0 };
     const { effects: fx, said } = effects(turns, 'accounting');
-    await fx.runAgentStep(step, { conversationId: 'conv-1', participants: ['hr', 'accounting'] }, meta);
+    await fx.runAgentStep(step, { chatId: 'conv-1', participants: ['hr', 'accounting'] }, meta);
     assert.equal(turns.n, 1);
     assert.equal(said[0]?.participants, undefined);
   });

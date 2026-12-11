@@ -35,8 +35,8 @@ import { memoryContextKey, type ScopeId } from './scopeId.js';
 
 /**
  * The three context tiers a turn can reach, narrowest-first in the sense that
- * matters here: `channel` and `user` are per-conversation, `team` spans the
- * conversations of one container.
+ * matters here: `channel` and `user` are per-chat, `team` spans the
+ * chats of one container.
  */
 export type MemoryAxis = 'team' | 'channel' | 'user';
 
@@ -47,12 +47,12 @@ export type MemoryAxis = 'team' | 'channel' | 'user';
  * beside the `sessionScope` it already builds — see §4 of the design for the
  * per-channel recipes (Teams: `parseSessionScope(sessionScope)` plus
  * `channelData.team?.id`; Telegram: `chat.type` decides personal vs.
- * conversation and never yields a container).
+ * chat and never yields a container).
  */
 export interface TurnOrigin {
   /** Plugin-/Channel-Typ, z.B. 'teams' | 'telegram' | 'http' | 'api'. */
   readonly channelType: string;
-  /** Conversation-Scope des Turns — bestehender #575-Typ. */
+  /** Chat-Scope des Turns — bestehender #575-Typ. */
   readonly scope: ScopeId;
   /** Umgebender Container, wenn die Plattform einen liefert (Teams-Team, API-Mandant). */
   readonly container?: { readonly kind: 'team' | 'tenant'; readonly id: string };
@@ -66,19 +66,19 @@ export interface TurnOrigin {
    */
   readonly principal?: Principal;
   /**
-   * Is this a group conversation, as the PLATFORM reports it (#2043)? A
-   * positive statement, not something to infer: a `conversation` scope is
+   * Is this a group chat, as the PLATFORM reports it (#2043)? A
+   * positive statement, not something to infer: a `chat` scope is
    * also what a 1:1 on most channels looks like, and member count says
    * nothing (a two-person chat with a bot app is a group to Teams). Absent =
    * unknown, and consumers treat unknown as `direct`, the same rule as
-   * `IncomingTurn.conversationType`. A facilitator answers a request to
+   * `IncomingTurn.chatType`. A facilitator answers a request to
    * start a moderation only where this says `group`.
    */
-  readonly conversationType?: 'direct' | 'group';
+  readonly chatType?: 'direct' | 'group';
   /**
-   * The channel-native id of the conversation this turn came from, exactly
-   * as the adapter uses it for conversation references, message
-   * subscriptions (`isAllMessagesSubscribed`, `emitConversationMessage`) and
+   * The channel-native id of the chat this turn came from, exactly
+   * as the adapter uses it for chat references, message
+   * subscriptions (`isAllMessagesSubscribed`, `emitChatMessage`) and
    * posts (#2043). STATED by the channel so that nobody has to take the
    * session scope apart: {@link scope} folds in adapter-specific parts (a
    * channel prefix, a bot key) that are not part of the id.
@@ -86,13 +86,13 @@ export interface TurnOrigin {
    * Opaque to the kernel: never parsed, trimmed or re-cased. Where the
    * platform has one id per thread (a Teams channel:
    * `19:…@thread.tacv2;messageid=<root>`), that per-thread id is the
-   * conversation. Absent = the adapter predates the field, and consumers
+   * chat. Absent = the adapter predates the field, and consumers
    * fall back to reading the scope.
    */
-  readonly channelConversationId?: string;
+  readonly channelChatId?: string;
   /**
    * The platform id of the message this turn answers (#2089), the same value
-   * the channel puts into `ConversationMessageEvent.messageId` for it. Lets
+   * the channel puts into `ChatMessageEvent.messageId` for it. Lets
    * the kernel tell which stored message a turn belongs to. Opaque. Absent =
    * the adapter does not state it, or the turn answers no single message.
    */
@@ -101,7 +101,7 @@ export interface TurnOrigin {
    * The platform id of the message this turn's message replies to or quotes,
    * when the platform states one (#2090, spec 2043 §5.3: a direct reply to a
    * reminder is bound to that reminder). The same value as
-   * `ConversationMessageEvent.replyToMessageId`. Opaque. Absent = no reply,
+   * `ChatMessageEvent.replyToMessageId`. Opaque. Absent = no reply,
    * or the adapter does not state it. Since channel-sdk 0.3.11.
    */
   readonly replyToMessageId?: string;
@@ -200,34 +200,48 @@ function contextKeyFor(
  * The alternative, `formatSessionScope(scope)`, is NOT safe for this job even
  * though it is the canonical wire form. It is injective only over the string
  * subset `parseSessionScope` emits, while §4 has the Telegram adapter build
- * conversation scopes DIRECTLY, so that precondition is not guaranteed —
- * `{kind:'group', groupRef:'x'}` and `{kind:'conversation',
- * conversationId:'group:x'}` both format to `group:x`, and its
- * `CONVERSATION_SEPARATOR` is not escaped either, so
- * `{channelId:'msteams', conversationId:'c'}` and
- * `{conversationId:'msteams::c'}` also collapse. Each collapse is two
+ * chat scopes DIRECTLY, so that precondition is not guaranteed —
+ * `{kind:'group', groupRef:'x'}` and `{kind:'chat',
+ * chatId:'group:x'}` both format to `group:x`, and its
+ * `CHAT_SEPARATOR` is not escaped either, so
+ * `{channelId:'msteams', chatId:'c'}` and
+ * `{chatId:'msteams::c'}` also collapse. Each collapse is two
  * structurally different chats sharing one memory tier.
  *
- * The readable stem survives: `["conversation","msteams","c1"]` sanitises to
- * the stem `conversation-msteams-c1`, so the operator still recognises the
- * tree — it just carries a digest of the exact tuple beside it.
+ * The readable stem survives: the tuple of the chat `c1` on `msteams`
+ * sanitises to a stem that ends in `-msteams-c1`, so the administrator still
+ * recognises the tree — it just carries a digest of the exact tuple beside it.
  */
+/**
+ * FROZEN NAME. The first part of the hashed tuple of a chat scope.
+ *
+ * The scope kind of a chat is `'chat'` in code, but the channel memory key of
+ * every existing chat was derived from a tuple that starts with the former
+ * kind literal: it is part of the digest and of the readable stem. A hash
+ * cannot be migrated in SQL, so a new literal would give every chat a new key
+ * and orphan its channel memory. This constant therefore keeps the stored
+ * bytes; it is the one place the former word survives in the SDK and it must
+ * never follow a rename. `test/chatScopeMemoryKeyFrozen.test.ts` pins a known
+ * key digest.
+ */
+export const CHAT_SCOPE_MEMORY_KEY_KIND = 'conversation';
+
 function scopeTuple(...parts: ReadonlyArray<string | undefined>): string {
   // Absent optional parts are OMITTED rather than encoded as null, purely so
-  // the sanitised stem reads as `conversation-c1` instead of
-  // `conversation-null-c1`. Injectivity is unaffected: JSON arrays of different
+  // the sanitised stem reads as `<kind>-c1` instead of
+  // `<kind>-null-c1`. Injectivity is unaffected: JSON arrays of different
   // length are different strings, and only trailing optionals are ever absent.
   return JSON.stringify(parts.filter((p): p is string => p !== undefined));
 }
 
 /**
- * The per-conversation axis of a scope: `channel` for conversation/group scopes,
+ * The per-chat axis of a scope: `channel` for chat/group scopes,
  * `user` for personal ones, none for anything else.
  *
  * A personal scope keys on `userId` alone rather than on a tuple, because the
  * user tier is about the PERSON: the same human's private chat should land in
  * one tree whatever the scope spelling, and `userId` is the whole identity of a
- * personal scope anyway. That cannot collide with a conversation key that
+ * personal scope anyway. That cannot collide with a chat key that
  * happens to read the same, since the axis is part of both the pattern
  * (`user:` vs `channel:`) and the physical path (`…/user/<key>` vs
  * `…/channel/<key>`).
@@ -241,11 +255,11 @@ function narrowAxisFor(
     return ctxKey === undefined ? undefined : { axis: 'user', ctxKey };
   }
 
-  if (scope.kind === 'conversation') {
+  if (scope.kind === 'chat') {
     const ctxKey = contextKeyFor(
       channelType,
-      scope.conversationId,
-      scopeTuple(scope.kind, scope.channelId, scope.conversationId),
+      scope.chatId,
+      scopeTuple(CHAT_SCOPE_MEMORY_KEY_KIND, scope.channelId, scope.chatId),
     );
     return ctxKey === undefined ? undefined : { axis: 'channel', ctxKey };
   }
@@ -259,7 +273,7 @@ function narrowAxisFor(
     return ctxKey === undefined ? undefined : { axis: 'channel', ctxKey };
   }
 
-  // `org` has no conversation of its own — it is handled as a container below.
+  // `org` has no chat of its own — it is handled as a container below.
   return undefined;
 }
 
@@ -272,7 +286,7 @@ function narrowAxisFor(
  *     SAME tier, so the container kind is part of the keyed identity: a team
  *     `acme` and a tenant `acme` on one channel type must not share a tree.
  *  2. An `org` scope with no container. An org scope names a tenant-wide
- *     audience rather than a conversation, so the team tier is where it
+ *     audience rather than a chat, so the team tier is where it
  *     belongs — and note this is the SAFE direction: mapping it to a team tier
  *     is strictly narrower than the context-free row it would otherwise take.
  */

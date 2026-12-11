@@ -6,8 +6,8 @@
  * Order, the first that applies decides:
  *   1. the agent's own channel identity (its bot) — explicit addressing;
  *   2. an explicit address in the turn (web chat or API slug);
- *   3. the sender's stored selection for this conversation;
- *   4. the conversation's binding;
+ *   3. the sender's stored selection for this chat;
+ *   4. the chat's binding;
  *   5. the default-agent table: (user, channel), (user), (channel), instance;
  *      the first entry that exists wins, `off` included;
  *   6. nothing: `no_agent`.
@@ -51,15 +51,15 @@ export interface RoutingView {
   agentBySlug(slug: string): RoutingAgentRecord | undefined;
   /** The agent whose provisioned identity this key is, whatever its state. */
   identityOwner(channelType: string, channelKey: string): string | undefined;
-  /** The agent bound to this conversation, whatever its state. */
+  /** The agent bound to this chat, whatever its state. */
   bindingOwner(channelType: string, channelKey: string): string | undefined;
-  selectionOwner(channelType: string, conversationKey: string, principal: string): string | undefined;
+  selectionOwner(channelType: string, chatKey: string, principal: string): string | undefined;
   defaultEntries(): readonly DefaultAgentEntryRow[];
 }
 
 export interface RouteRequest {
   readonly channelType: string;
-  /** The conversation (channel key). */
+  /** The chat (channel key). */
   readonly channelKey: string;
   /** The sender, `user:<id>`, when the channel names one. */
   readonly principal?: string;
@@ -69,15 +69,15 @@ export interface RouteRequest {
   readonly explicitAgentId?: string;
   /**
    * ADR-0386 — where the turn happens, when the channel says so: the
-   * conversation and, on a platform that installs bots per container, that
+   * chat and, on a platform that installs bots per container, that
    * container (Teams: the team). With an agent's own bot `channelKey` is the
-   * bot, so the conversation is known only from here.
+   * bot, so the chat is known only from here.
    */
   readonly room?: RouteRoom;
 }
 
 export interface RouteRoom {
-  readonly conversationId?: string;
+  readonly chatId?: string;
   readonly scopeId?: string;
 }
 
@@ -117,7 +117,7 @@ function installedTeamRoomAccess(): TeamRoomAccess | undefined {
 export interface RoomAccessGiver {
   readonly givenBy?: string;
   /**
-   * ADR-0389 item 12 — given by binding this conversation key: counts only
+   * ADR-0389 item 12 — given by binding this chat key: counts only
    * while the binding still names the agent.
    */
   readonly boundTo?: string;
@@ -148,15 +148,15 @@ function installedRoomAccess(): RoomAccess | undefined {
 
 /**
  * The room a routed turn happens in, as the router reads it: what the channel
- * stated, and for every match but the agent's own bot the conversation key
+ * stated, and for every match but the agent's own bot the chat key
  * (with its own bot the key is the bot). `undefined` = no room is known.
  */
 export function routeRoomOf(match: RouteMatch, request: Pick<RouteRequest, 'channelKey' | 'room'>): RouteRoom | undefined {
   const room: RouteRoom = {
-    ...(match !== 'identity' ? { conversationId: request.channelKey } : {}),
+    ...(match !== 'identity' ? { chatId: request.channelKey } : {}),
     ...request.room,
   };
-  return room.conversationId === undefined && room.scopeId === undefined ? undefined : room;
+  return room.chatId === undefined && room.scopeId === undefined ? undefined : room;
 }
 
 /** The matches by which a person addresses an agent themselves. */
@@ -384,7 +384,7 @@ export class ManagementRouter {
   ): boolean {
     const { principal, room } = request;
     if (principal === undefined || room === undefined) return false;
-    if (room.conversationId === undefined && room.scopeId === undefined) return false;
+    if (room.chatId === undefined && room.scopeId === undefined) return false;
     if (agent.availableChannels !== null && !agent.availableChannels.includes(request.channelType)) return false;
     const access = this.options.roomAccess ?? installedRoomAccess();
     if (!access) return false;

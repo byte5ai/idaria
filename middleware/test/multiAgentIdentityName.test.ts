@@ -31,7 +31,7 @@ import { buildForAgent } from '../packages/harness-orchestrator/src/registry/app
  *     deployment. Whatever the operator typed there, every bot claimed it.
  *
  * A third failure sits underneath both: the first-turn-per-scope fold-dedup
- * is keyed on the raw conversation scope and backed by a PROCESS-WIDE store,
+ * is keyed on the raw chat scope and backed by a PROCESS-WIDE store,
  * so in a shared group chat only the bot that answers first ever discloses.
  * Fixing (2) without that leaves the second bot silent, which looks exactly
  * like the bug it was supposed to fix.
@@ -195,7 +195,7 @@ test('the platform-wide disclosure name still serves an agent that authored none
 
 test('two agents in ONE group chat each fold their own disclosure', () => {
   // The failure this pins: the fold-dedup store is process-wide and was keyed
-  // on the raw conversation scope, so the first bot to answer in a shared
+  // on the raw chat scope, so the first bot to answer in a shared
   // Teams group chat consumed the marking slot for every OTHER bot in it. The
   // second bot then shipped an unmarked answer — an Art. 50 gap, and one that
   // also hid the per-agent name the test above establishes.
@@ -217,7 +217,7 @@ test('two agents in ONE group chat each fold their own disclosure', () => {
 
 test('the fold-dedup still suppresses the SAME agent’s repeat in a chat', () => {
   // Agent-qualifying the key must not turn the dedup off: the whole point of
-  // the store is that one agent marks a conversation once, not every turn.
+  // the store is that one agent marks a chat once, not every turn.
   const deps = sharedDeps({
     aiDisclosure: { level: 'standard' },
     aiDisclosureSeenStore: new InMemoryDisclosureSeenStore(),
@@ -229,6 +229,6 @@ test('the fold-dedup still suppresses the SAME agent’s repeat in a chat', () =
   assert.doesNotMatch(
     discloseAnswer(messias, groupChat),
     /KI-System/,
-    'the same agent must not re-mark a conversation it already marked',
+    'the same agent must not re-mark a chat it already marked',
   );
 });

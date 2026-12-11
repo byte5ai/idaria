@@ -1333,5 +1333,5 @@ export function composeContextualMessage(
       return `<turn n="${String(idx + 1)}" role="${role}">\n${entry.content}\n</turn>`;
     })
     .join('\n');
-  return `<conversation-history>\n${rendered}\n</conversation-history>\n\n<current-user-message>\n${currentMessage}\n</current-user-message>`;
+  return `<chat-history>\n${rendered}\n</chat-history>\n\n<current-user-message>\n${currentMessage}\n</current-user-message>`;
 }

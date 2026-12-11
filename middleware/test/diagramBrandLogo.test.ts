@@ -38,7 +38,7 @@ class CapturingKroki {
 
 /**
  * ADR-0178 — `readable` is the kernel's binding check: the keys this
- * conversation may read. `'all'` = every key (the substitution tests), `null`
+ * chat may read. `'all'` = every key (the substitution tests), `null`
  * = no check wired (an older kernel), which reads nothing.
  */
 function make(readable: 'all' | ReadonlySet<string> | null = 'all'): {
@@ -197,12 +197,12 @@ describe('diagram/brand-logo binding (ADR-0178)', () => {
   const KEY = 'teams-attachments/byte5/other-chat/logo.png';
   const spec = JSON.stringify({ mark: 'image', encoding: { url: { value: 'brand://logo' } } });
 
-  it('refuses a key that is not an upload of this conversation, without reading it', async () => {
+  it('refuses a key that is not an upload of this chat, without reading it', async () => {
     const { service, store, reads } = make(new Set(['teams-attachments/byte5/this-chat/logo.png']));
     store.objects.set(KEY, LOGO_BYTES);
     await assert.rejects(
       service.render({ kind: 'vegalite', source: spec, brandLogoStorageKey: KEY }),
-      /not available in this conversation/,
+      /not available in this chat/,
     );
     assert.deepEqual(reads, [], 'the object store was never asked for the foreign key');
   });
@@ -212,12 +212,12 @@ describe('diagram/brand-logo binding (ADR-0178)', () => {
     store.objects.set(KEY, LOGO_BYTES);
     await assert.rejects(
       service.render({ kind: 'vegalite', source: spec, brandLogoStorageKey: KEY }),
-      /not available in this conversation/,
+      /not available in this chat/,
     );
     assert.deepEqual(reads, []);
   });
 
-  it('reads a key bound to this conversation', async () => {
+  it('reads a key bound to this chat', async () => {
     const { service, store, kroki, reads } = make(new Set([KEY]));
     store.objects.set(KEY, LOGO_BYTES);
     await service.render({ kind: 'vegalite', source: spec, brandLogoStorageKey: KEY });

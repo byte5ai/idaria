@@ -13,8 +13,8 @@
  * install by hand, and no Graph call is made here.
  *
  * The target is the team the lead was added to (`scopeId`, the team's group
- * id, stated by the Teams plugin) or, for a chat, the conversation itself. A
- * channel conversation without a team id is refused: the kernel does not
+ * id, stated by the Teams plugin) or, for a chat, the chat itself. A
+ * channel chat without a team id is refused: the kernel does not
  * guess the team from a channel.
  */
 
@@ -23,7 +23,7 @@ import type {
   CoInviteRemoval,
   CoInviteRemovalRequest,
   CoInviteRequest,
-  ConversationCoInviteProvider,
+  ChatCoInviteProvider,
 } from '@idaria/channel-sdk';
 
 import { isChatTarget, resolveTeamsInstallTarget, type TeamsTargetKind } from '../platform/teamsInstallTarget.js';
@@ -131,7 +131,7 @@ function runOutcome(result: unknown): CoInviteOutcome {
   return failed(`Teams install ${record.status === 'rejected' ? 'refused' : 'failed'}: ${why}`);
 }
 
-export function createTeamsCoInviteProvider(deps: TeamsCoInviteDeps): ConversationCoInviteProvider {
+export function createTeamsCoInviteProvider(deps: TeamsCoInviteDeps): ChatCoInviteProvider {
   return {
     channelType: TEAMS_CHANNEL_TYPE,
     async invite(request: CoInviteRequest): Promise<CoInviteOutcome> {
@@ -143,12 +143,12 @@ export function createTeamsCoInviteProvider(deps: TeamsCoInviteDeps): Conversati
       if (!identity) return failed('the agent has no Teams identity');
 
       // The team the lead was added to, else the chat itself.
-      const target = resolveTeamsInstallTarget(request.scopeId ?? request.conversationId);
+      const target = resolveTeamsInstallTarget(request.scopeId ?? request.chatId);
       if (!target.ok) {
         return failed(
           target.reason === 'channel'
-            ? 'the channel did not state the team this conversation belongs to'
-            : 'the conversation is neither a team nor a chat an app can be installed into',
+            ? 'the channel did not state the team this chat belongs to'
+            : 'the chat is neither a team nor a chat an app can be installed into',
         );
       }
 
@@ -205,7 +205,7 @@ export function createTeamsCoInviteProvider(deps: TeamsCoInviteDeps): Conversati
       if (!provisioning?.installs) return { status: 'failed', detail: 'Teams installs are not recorded on this instance' };
       const agentId = deps.agentIdForBotKey(request.memberChannelKey);
       if (agentId === undefined) return { status: 'failed', detail: 'the bot belongs to no agent' };
-      const target = resolveTeamsInstallTarget(request.scopeId ?? request.conversationId);
+      const target = resolveTeamsInstallTarget(request.scopeId ?? request.chatId);
       if (!target.ok) return { status: 'failed', detail: 'the room is neither a team nor a chat' };
       const binding = (await provisioning.installs.listForAgent(agentId)).find((entry) => entry.teamId === target.id);
       if (!binding) return { status: 'already_absent' };

@@ -86,7 +86,7 @@ The credential is a plain bearer token, so any HTTP client works. curl:
 curl -sS -N -X POST https://<your-idaria-host>/api/public/v1/chat \
   -H "Authorization: Bearer $IDARIA_API_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"message": "What is our current MRR?", "conversationId": "crm-42"}'
+  -d '{"message": "What is our current MRR?", "chatId": "crm-42"}'
 ```
 
 PHP (Laravel's HTTP client, streaming the NDJSON line by line):
@@ -98,7 +98,7 @@ $response = Http::withToken(config('services.idaria.api_key'))
     ->withOptions(['stream' => true])
     ->post(config('services.idaria.url').'/api/public/v1/chat', [
         'message'        => 'What is our current MRR?',
-        'conversationId' => 'crm-'.$customer->id,
+        'chatId' => 'crm-'.$customer->id,
     ]);
 
 if ($response->status() === 401 || $response->status() === 403) {
@@ -157,18 +157,18 @@ or a bad key.
 ```json
 {
   "message": "What is our current MRR?",
-  "conversationId": "optional-caller-chosen-thread-id"
+  "chatId": "optional-caller-chosen-thread-id"
 }
 ```
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `message` | string | yes | Non-empty. |
-| `conversationId` | string | no | 1–200 chars. Omit it to start a fresh conversation on every call. When set, reusing the same value on later calls continues the same conversation *for that key* — conversation scope is always namespaced per API key, so two different keys can never collide on the same `conversationId`. |
+| `chatId` | string | no | 1–200 chars. Omit it to start a fresh chat on every call. When set, reusing the same value on later calls continues the same chat *for that key* — chat scope is always namespaced per API key, so two different keys can never collide on the same `chatId`. |
 
-`message` and `conversationId` are the **only** accepted fields. The body is
+`message` and `chatId` are the **only** accepted fields. The body is
 validated strictly: any other key (for example `stream`, `userId`, `locale`,
-or a `conversationID` casing typo) is **rejected** with `400 invalid_request`
+or a `chatID` casing typo) is **rejected** with `400 invalid_request`
 naming the offending field — it is never silently ignored. This keeps the
 contract honest and leaves room to add real fields such as `stream` or
 `locale` later without changing the behaviour for callers already sending
@@ -215,7 +215,7 @@ an optional `answerSource` field to tell the two apart:
 
 - absent or `"model"` — `answer` is the model's own text. It equals the
   concatenated deltas after applying every `text_retract`, with two
-  exceptions. On the first turn of a conversation scope `done.answer` also
+  exceptions. On the first turn of a chat scope `done.answer` also
   carries the folded AI-disclosure paragraph (plus the operator note, if one
   is configured), which is never streamed as a `text_delta` — see "`done`
   event fields" below. And a preamble that was retracted comes back in
@@ -239,7 +239,7 @@ an optional `answerSource` field to tell the two apart:
 A client that reconstructs the answer from deltas should therefore **always**
 replace its accumulated text with `done.answer` when `done` arrives — not only
 when `answerSource` is set, or it drops the AI-disclosure paragraph on the
-first turn of every conversation. `answerSource` only tells you *why* the two
+first turn of every chat. `answerSource` only tells you *why* the two
 differ; it is additive and optional, and a client that ignores it and always
 renders `done.answer` is already correct.
 
@@ -285,7 +285,7 @@ the answer text.
 
 | Field | Type | Notes |
 |---|---|---|
-| `answer` | string | The full assistant answer. On the first turn of a conversation scope it also contains the folded AI-disclosure paragraph — see below. |
+| `answer` | string | The full assistant answer. On the first turn of a chat scope it also contains the folded AI-disclosure paragraph — see below. |
 | `toolCalls` | number | Tool invocations this turn. |
 | `iterations` | number | Agentic iterations this turn. |
 | `answerSource` | string | `"privacy-render"` when the server materialized `answer` itself, `"verifier-blocked"` when the answer verifier withheld the answer and `answer` is the notice; absent (or `"model"`) otherwise. See "`text_delta` vs `done.answer` — which one wins" above. |
@@ -301,11 +301,11 @@ The full event union carries still more internal fields (`model`, `turnId`,
 `privacyReceipt`, `agentsConsulted`, and others) that a plain chat integration
 can ignore.
 
-**The AI-disclosure paragraph in `done.answer` is folded once per conversation
+**The AI-disclosure paragraph in `done.answer` is folded once per chat
 scope, not on every turn.** On the first turn of a scope the disclosure line
 (e.g. `Diese Antwort wurde von einem KI-System erzeugt.`) is appended to
 `done.answer` as its own paragraph, followed by the operator note as a second
-paragraph if one is configured; on later turns with the same `conversationId`
+paragraph if one is configured; on later turns with the same `chatId`
 it is not. The structured `aiDisclosure` field, by contrast, rides **every**
 turn while disclosure is active (see the table above for when it is absent).
 Consequences to design for:
@@ -315,10 +315,10 @@ Consequences to design for:
 - Sending the same request twice within a scope yields answer text that differs
   by that whole paragraph (plus the operator note, if configured). That is the
   fold-once rule, not nondeterminism.
-- Without a `conversationId` every call is its own scope, so every call folds
+- Without a `chatId` every call is its own scope, so every call folds
   the paragraph in again.
 - The seen-store is in-memory and per-process, so a server restart (or a second
-  replica) makes the next turn in an existing conversation fold the paragraph in
+  replica) makes the next turn in an existing chat fold the paragraph in
   once more. This is the fail-safe direction — after a restart or on another
   replica the marking repeats rather than being skipped.
 - The fold is consumed server-side when the turn completes, whether or not your

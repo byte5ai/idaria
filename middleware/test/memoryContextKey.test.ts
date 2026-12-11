@@ -27,8 +27,8 @@ const digestOf = (raw: string): string =>
 const KEY_SHAPE = /^[a-z0-9_-]{1,64}~[a-z0-9_-]{1,64}$/;
 
 describe('W5 memoryContextKey — documented shapes', () => {
-  it('digests a Teams conversation id, which carries the `:` and `@` that break sanitizing', () => {
-    // The literal shape of a Teams channel conversation id.
+  it('digests a Teams chat id, which carries the `:` and `@` that break sanitizing', () => {
+    // The literal shape of a Teams channel chat id.
     const nativeId = '19:abc@thread.tacv2';
     assert.equal(
       memoryContextKey('teams', nativeId),
@@ -127,7 +127,7 @@ describe('W5 memoryContextKey — idempotence for already-safe ids', () => {
   it('does NOT let a digest-shaped id pre-image a hashed context', () => {
     // The security property that replaces naive idempotence. If a produced
     // `<stem>-<16 hex>` segment were carried through verbatim, anyone able to
-    // name their own conversation id could spell another context's key and be
+    // name their own chat id could spell another context's key and be
     // routed into its memory tree. The two branches must stay disjoint, so a
     // digest-shaped id is itself hashed and lands somewhere else.
     const once = memoryContextKey('teams', '19:abc@thread.tacv2');

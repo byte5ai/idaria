@@ -24,7 +24,7 @@ const checksWith = (lastActivityAt: Date | undefined) =>
   } as unknown as TriggerStore);
 
 const trigger = (lastFiredAt: Date | null): Trigger =>
-  ({ contextKind: 'conversation', contextId: 'teams:19:abc', createdAt: new Date(T0.getTime() - 60_000), lastFiredAt }) as unknown as Trigger;
+  ({ contextKind: 'chat', contextId: 'teams:19:abc', createdAt: new Date(T0.getTime() - 60_000), lastFiredAt }) as unknown as Trigger;
 
 describe('new activity since the last firing', () => {
   it('a message at the instant the last chain started is news', async () => {
@@ -64,18 +64,18 @@ describe('a bot\'s own post is no activity', () => {
   it('a person\'s message is booked', async () => {
     const { noted, service } = rig();
     await service.onEvent(
-      'conversation.message.created',
-      { channelType: 'teams', conversationId: '19:abc', authorId: '29:person', receivedByChannelKey: '28:bot' },
+      'chat.message.created',
+      { channelType: 'teams', chatId: '19:abc', authorId: '29:person', receivedByChannelKey: '28:bot' },
       'm1',
     );
-    assert.deepEqual(noted, ['conversation:teams:19:abc', 'meeting:teams:19:abc']);
+    assert.deepEqual(noted, ['chat:teams:19:abc', 'meeting:teams:19:abc']);
   });
 
   it('the receiving bot\'s own post is not', async () => {
     const { noted, service } = rig();
     await service.onEvent(
-      'conversation.message.created',
-      { channelType: 'teams', conversationId: '19:abc', authorId: '28:bot', receivedByChannelKey: '28:bot' },
+      'chat.message.created',
+      { channelType: 'teams', chatId: '19:abc', authorId: '28:bot', receivedByChannelKey: '28:bot' },
       'm2',
     );
     assert.deepEqual(noted, []);

@@ -11,9 +11,9 @@
 //     was sent and AS WHOM, and the emit side of CoreApi;
 //   - a FIXTURE ENGINE plugin (kind `archetype`, delivers `facilitator`)
 //     that reaches the kernel only through the service registry as itself
-//     (`executionAuthorization`, `conversationMessages@2`, `agentTurn@2`,
-//     `conversationSend@2`) and registers native tools. Like a real engine it
-//     opens an execution scope for a process first, with the conversation as
+//     (`executionAuthorization`, `chatMessages@2`, `agentTurn@2`,
+//     `chatSend@2`) and registers native tools. Like a real engine it
+//     opens an execution scope for a process first, with the chat as
 //     the process's home, and everything it reads, runs and posts is that
 //     process's;
 //   - a SCRIPTED MODEL at the provider seam, recording every request.
@@ -46,8 +46,8 @@ import {
 import {
   AGENT_TURN_V2_SERVICE_NAME,
   CHANNEL_READINESS_SERVICE_NAME,
-  CONVERSATION_MESSAGES_V2_SERVICE_NAME,
-  CONVERSATION_SEND_V2_SERVICE_NAME,
+  CHAT_MESSAGES_V2_SERVICE_NAME,
+  CHAT_SEND_V2_SERVICE_NAME,
   EntityRefBus,
   EXECUTION_AUTHORIZATION_SERVICE_NAME,
   FACILITATION_ENGINE_CAPABILITY,
@@ -57,27 +57,27 @@ import {
   type ChannelReadinessService,
   type ExecutionAuthorizationService,
   type NativeToolCallContext,
-  type ProcessConversationMessagesService,
+  type ProcessChatMessagesService,
   type ScopedAgentTurnService,
-  type ScopedConversationSendService,
+  type ScopedChatSendService,
   type SessionCapabilitiesService,
   type TargetedSendService,
 } from '@idaria/plugin-api';
 
 import { publishAgentTurnService } from '../../src/agents/agentTurnWiring.js';
-import { ConversationEventHub } from '../../src/channels/conversationEventHub.js';
+import { ChatEventHub } from '../../src/channels/chatEventHub.js';
 import {
-  wireConversationMessages,
-  type ConversationMessagesWiring,
-} from '../../src/channels/conversationMessages/wiring.js';
+  wireChatMessages,
+  type ChatMessagesWiring,
+} from '../../src/channels/chatMessages/wiring.js';
 import {
   createFacilitatorRuntimeLookup,
-  FACILITATOR_CONVERSATIONS_SERVICE,
+  FACILITATOR_CHATS_SERVICE,
 } from '../../src/platform/facilitatorRuntimeService.js';
-import { ConversationSendRegistry } from '../../src/channels/conversationSendRegistry.js';
-import { createConversationSendService } from '../../src/channels/conversationSendService.js';
+import { ChatSendRegistry } from '../../src/channels/chatSendRegistry.js';
+import { createChatSendService } from '../../src/channels/chatSendService.js';
 import { createCoreApi } from '../../src/channels/coreApi.js';
-import { ConversationRosterRegistry } from '../../src/channels/rosterRegistry.js';
+import { ChatRosterRegistry } from '../../src/channels/rosterRegistry.js';
 import { publishSendServices } from '../../src/channels/sendServicesWiring.js';
 import { ChannelProviderRegistry } from '../../src/channels/sessionCapabilities/providerRegistry.js';
 import { wireSessionCapabilities } from '../../src/channels/sessionCapabilities/wiring.js';
@@ -94,7 +94,7 @@ import {
   facilitatorGrantablePluginIds,
   type FacilitationEngineSources,
 } from '../../src/platform/facilitatorGuard.js';
-import { ObservedConversationInvites } from '../../src/platform/observedConversationInvites.js';
+import { ObservedChatInvites } from '../../src/platform/observedChatInvites.js';
 import { ServiceRegistry } from '../../src/platform/serviceRegistry.js';
 import { createAgentBuilderRouter } from '../../src/routes/agentBuilder.js';
 import { createOperatorAgentsRouter } from '../../src/routes/operatorAgents.js';
@@ -139,7 +139,7 @@ export interface FacilitatorKernel {
   readonly model: ScriptedModel;
   readonly channel: SimulatedChannel;
   readonly engine: FixtureEngine;
-  readonly messagesWiring: ConversationMessagesWiring;
+  readonly messagesWiring: ChatMessagesWiring;
   readonly execution: ExecutionWiring;
   readonly logs: string[];
   /** The installed plugins. Set it and call `propagateInstall` to install one;
@@ -231,7 +231,7 @@ export async function bootFacilitatorKernel(options: HarnessOptions): Promise<Fa
 
   const services = new ServiceRegistry();
   const runtimeLookup = (): FacilitatorRuntimeLookup =>
-    services.get<FacilitatorRuntimeLookup>(FACILITATOR_CONVERSATIONS_SERVICE)!;
+    services.get<FacilitatorRuntimeLookup>(FACILITATOR_CHATS_SERVICE)!;
   const store = new ConfigStore(pool);
   const nativeTools = new NativeToolRegistry();
   const model = scriptedModel();
@@ -246,8 +246,8 @@ export async function bootFacilitatorKernel(options: HarnessOptions): Promise<Fa
     responseGuard: () => undefined,
     privacyGuard: () => undefined,
     assistantIdentity: 'You are the platform assistant.',
-    isEngineDrivenConversation: (slug: string, channelType: string, conversationId: string) =>
-      runtimeLookup().isEngineDriven(slug, channelType, conversationId),
+    isEngineDrivenChat: (slug: string, channelType: string, chatId: string) =>
+      runtimeLookup().isEngineDriven(slug, channelType, chatId),
     isFacilitationEngineUsable: (slug: string) => runtimeLookup().isEngineUsable(slug),
     // ADR 0447 rule 2 — the agents this registry builds are kernel-built holders.
     markKernelBuilt,
@@ -269,19 +269,19 @@ export async function bootFacilitatorKernel(options: HarnessOptions): Promise<Fa
   const getRegistry = (): OrchestratorRegistry => registry;
 
   // ── channel-side registries and hubs ─────────────────────────────────────
-  const eventHub = new ConversationEventHub();
-  const invites = new ObservedConversationInvites({});
+  const eventHub = new ChatEventHub();
+  const invites = new ObservedChatInvites({});
   invites.attach(eventHub);
-  const rosters = new ConversationRosterRegistry();
+  const rosters = new ChatRosterRegistry();
   const targetedProviders = new TargetedSendRegistry();
-  const conversationProviders = new ConversationSendRegistry();
+  const chatProviders = new ChatSendRegistry();
   const readinessProviders = new ChannelProviderRegistry<ChannelReadinessProvider>('readiness');
   const meetingSources = new ChannelProviderRegistry<MeetingSourceProvider>('meetingSource');
 
   // A holder: the services wired first ask for the message hub lazily.
-  const wiring: { messages?: ConversationMessagesWiring } = {};
+  const wiring: { messages?: ChatMessagesWiring } = {};
   services.provide(
-    FACILITATOR_CONVERSATIONS_SERVICE,
+    FACILITATOR_CHATS_SERVICE,
     createFacilitatorRuntimeLookup({
       getRegistry,
       getMessages: () => wiring.messages?.hub,
@@ -308,12 +308,12 @@ export async function bootFacilitatorKernel(options: HarnessOptions): Promise<Fa
     sweepIntervalMs: 3_600_000,
     onAccessChanged: () => {
       void wiring.messages?.reconcileNow().catch((err: unknown) => {
-        log(`[conversation-messages] reconcile after an access change failed: ${err instanceof Error ? err.message : String(err)}`);
+        log(`[chat-messages] reconcile after an access change failed: ${err instanceof Error ? err.message : String(err)}`);
       });
     },
     log,
   });
-  const messagesWiring = await wireConversationMessages({
+  const messagesWiring = await wireChatMessages({
     pool,
     serviceRegistry: services,
     getRegistry,
@@ -322,7 +322,7 @@ export async function bootFacilitatorKernel(options: HarnessOptions): Promise<Fa
     getConfigStore: () => store,
     listen: options.listen ?? false,
     reconcileIntervalMs: 3_600_000,
-    checkReadiness: (type, conversation, key) => capabilityHub.checkIdentity(type, conversation, key),
+    checkReadiness: (type, chat, key) => capabilityHub.checkIdentity(type, chat, key),
     graceMs: options.graceMs ?? 60_000,
     maxAgeDays: 30,
     purgeIntervalMs: 3_600_000,
@@ -344,12 +344,12 @@ export async function bootFacilitatorKernel(options: HarnessOptions): Promise<Fa
     identityFor: (slug: string, channelType: string) => registry.channelIdentityFor(slug, channelType),
     subscriptions: messagesWiring.hub,
     archetypeAddsOwnIdentitySend: (slug: string) => archetypeAdds(registry.get(slug)?.agent, 'own_identity_send'),
-    getRoster: (channelType: string, conversationId: string) => rosters.getRoster(channelType, conversationId),
+    getRoster: (channelType: string, chatId: string) => rosters.getRoster(channelType, chatId),
   };
   publishSendServices({
     serviceRegistry: services,
     targeted: createTargetedDeliveryService({ providers: targetedProviders, ownIdentity, log }),
-    conversation: createConversationSendService({ providers: conversationProviders, ownIdentity, log }),
+    chat: createChatSendService({ providers: chatProviders, ownIdentity, log }),
     scoped: {
       executionFor: (pluginId) => execution.serviceFor(pluginId),
       direct: { providers: targetedProviders, ownIdentity, log },
@@ -364,9 +364,9 @@ export async function bootFacilitatorKernel(options: HarnessOptions): Promise<Fa
     routes: {} as never,
     rosterRegistry: rosters,
     targetedSends: targetedProviders,
-    conversationEvents: eventHub,
-    conversationSends: conversationProviders,
-    conversationMessages: messagesWiring.hub,
+    chatEvents: eventHub,
+    chatSends: chatProviders,
+    chatMessages: messagesWiring.hub,
     readinessProviders,
     meetingSources,
     sessionCapabilities: capabilityHub,
@@ -379,13 +379,13 @@ export async function bootFacilitatorKernel(options: HarnessOptions): Promise<Fa
     rosters: new Map(),
     readiness: undefined,
     nextOutcome: undefined,
-    botAdded(conversationId: string): void {
-      core.emitConversationEvent!({
+    botAdded(chatId: string): void {
+      core.emitChatEvent!({
         kind: 'bot_added',
         channelId: CHANNEL_PLUGIN,
         channelType: CHANNEL_TYPE,
-        conversationId,
-        conversationType: 'group',
+        chatId,
+        chatType: 'group',
         members: [],
         occurredAt: new Date().toISOString(),
       });
@@ -400,7 +400,7 @@ export async function bootFacilitatorKernel(options: HarnessOptions): Promise<Fa
   };
   core.registerRosterProvider!(CHANNEL_PLUGIN, {
     channelType: CHANNEL_TYPE,
-    getRoster: (conversationId) => Promise.resolve(channel.rosters.get(conversationId)),
+    getRoster: (chatId) => Promise.resolve(channel.rosters.get(chatId)),
   });
   core.registerReadinessProvider!(CHANNEL_PLUGIN, {
     channelType: CHANNEL_TYPE,
@@ -409,11 +409,11 @@ export async function bootFacilitatorKernel(options: HarnessOptions): Promise<Fa
         channel.readiness ?? { ready: true, installed: true, canReadAllMessages: true, canPost: true, missing: [] },
       ),
   });
-  core.registerConversationSendProvider!(CHANNEL_PLUGIN, {
+  core.registerChatSendProvider!(CHANNEL_PLUGIN, {
     channelType: CHANNEL_TYPE,
     supports: { asChannelKey: true, mentions: true, poll: true },
-    sendToConversation: (conversationId, message, opts) => {
-      channel.sent.push({ kind: 'conversation', target: conversationId, asChannelKey: opts?.asChannelKey, message });
+    sendToChat: (chatId, message, opts) => {
+      channel.sent.push({ kind: 'chat', target: chatId, asChannelKey: opts?.asChannelKey, message });
       const outcome = answer();
       return Promise.resolve(
         outcome.outcome === 'delivered' && message.poll
@@ -444,24 +444,24 @@ export async function bootFacilitatorKernel(options: HarnessOptions): Promise<Fa
     const as = { agentId: pluginId, pluginId };
     return {
       execution: services.get<ExecutionAuthorizationService>(EXECUTION_AUTHORIZATION_SERVICE_NAME, as)!,
-      messages: services.get<ProcessConversationMessagesService>(CONVERSATION_MESSAGES_V2_SERVICE_NAME, as)!,
+      messages: services.get<ProcessChatMessagesService>(CHAT_MESSAGES_V2_SERVICE_NAME, as)!,
       agentTurn: services.get<ScopedAgentTurnService>(AGENT_TURN_V2_SERVICE_NAME, as)!,
-      conversationSend: services.get<ScopedConversationSendService>(CONVERSATION_SEND_V2_SERVICE_NAME, as)!,
+      chatSend: services.get<ScopedChatSendService>(CHAT_SEND_V2_SERVICE_NAME, as)!,
       targetedSend: services.get<TargetedSendService>('targetedSend', as)!,
     };
   };
   const caller = { agentId: ENGINE_PLUGIN, pluginId: ENGINE_PLUGIN };
   const own = servicesFor(ENGINE_PLUGIN);
-  // A process as an engine starts one: `configuring` with the conversation as
-  // its home (that takes the conversation's reservation), then `active` with
-  // the conversation as the target it may post to.
+  // A process as an engine starts one: `configuring` with the chat as
+  // its home (that takes the chat's reservation), then `active` with
+  // the chat as the target it may post to.
   const openProcess = async (
     agentSlug: string,
-    conversationId: string,
+    chatId: string,
     channelType = CHANNEL_TYPE,
   ): Promise<FixtureProcess> => {
     const processId = `facilitation-${randomUUID()}`;
-    const home = { channelType, conversationId };
+    const home = { channelType, chatId };
     const configuring = await own.execution.openScope({
       agentSlug,
       processId,
@@ -478,7 +478,7 @@ export async function bootFacilitatorKernel(options: HarnessOptions): Promise<Fa
       kind: 'active',
       deadline: new Date(Date.now() + FIXTURE_DEADLINE_MS).toISOString(),
       budget: FIXTURE_BUDGET,
-      targets: [{ kind: 'conversation', ...home }],
+      targets: [{ kind: 'chat', ...home }],
     });
     if (active.outcome !== 'opened') {
       throw new Error(`the active scope was refused: ${active.code}: ${active.message}`);
@@ -486,7 +486,7 @@ export async function bootFacilitatorKernel(options: HarnessOptions): Promise<Fa
     return {
       processId,
       scopeId: active.scope.id,
-      scope: { agentSlug, channelType, conversationId, processId },
+      scope: { agentSlug, channelType, chatId, processId },
       authorization: {
         scopeId: active.scope.id,
         processId,
@@ -518,15 +518,15 @@ export async function bootFacilitatorKernel(options: HarnessOptions): Promise<Fa
     } as never);
   };
   // `facilitation_start` does what an engine does on first contact: it takes
-  // the conversation from the kernel's context, never from its input.
+  // the chat from the kernel's context, never from its input.
   registerTool('facilitation_start', ENGINE_PLUGIN, async (input, context) => {
     engine.toolCalls.push({ tool: 'facilitation_start', input, context });
-    if (!context?.agentSlug || !context.channelType || !context.conversationId) {
-      return 'Error: no conversation in the tool call context';
+    if (!context?.agentSlug || !context.channelType || !context.chatId) {
+      return 'Error: no chat in the tool call context';
     }
     let process: FixtureProcess;
     try {
-      process = await openProcess(context.agentSlug, context.conversationId, context.channelType);
+      process = await openProcess(context.agentSlug, context.chatId, context.channelType);
     } catch (err) {
       return `Error: ${err instanceof Error ? err.message : String(err)}`;
     }
@@ -575,10 +575,10 @@ export async function bootFacilitatorKernel(options: HarnessOptions): Promise<Fa
   // Criterion 37 — owed `system` notices go through the channel's shared bot.
   const notices = createSystemNoticeOutbox({
     pool: () => pool,
-    send: async (channelType, conversationId, message) => {
-      const provider = conversationProviders.get(channelType);
-      if (!provider) return { delivered: false, reason: `no conversation sender for '${channelType}'`, deferred: true };
-      const out = await provider.sendToConversation(conversationId, message);
+    send: async (channelType, chatId, message) => {
+      const provider = chatProviders.get(channelType);
+      if (!provider) return { delivered: false, reason: `no chat sender for '${channelType}'`, deferred: true };
+      const out = await provider.sendToChat(chatId, message);
       return out.outcome === 'delivered' ? { delivered: true } : { delivered: false, reason: `${out.code}: ${out.message}` };
     },
     locale: () => 'de',

@@ -495,13 +495,13 @@ export function isRetiredKernelServiceName(name: string): boolean {
  *  - `nudgeProviders`: the queued providers of other plugins, handed to the
  *    orchestrator's registry;
  *  - `graphLifecycle`: graph-wide purges and re-embeds;
- *  - `conversationContext` (#2316, ADR-0279): the routine deliveries of any
- *    conversation the caller names by session scope.
+ *  - `chatContext` (#2316, ADR-0279): the routine deliveries of any
+ *    chat the caller names by session scope.
  *
  * Audit 2026-11-26: no Hub plugin at `origin/main` declares one of them; the
  * orchestrator (an implementer) consumes `contextRetriever`,
  * `sessionBriefing`, `palaiaExcerpt`, `nudgeProviders` and (#2316)
- * `conversationContext`. `entityRefBus`
+ * `chatContext`. `entityRefBus`
  * stays plugin-facing in a bounded form (publish only, `boundedGraphServices.ts`).
  */
 export const BOUNDARY_ONLY_SERVICE_NAMES: ReadonlySet<string> = new Set([
@@ -516,7 +516,7 @@ export const BOUNDARY_ONLY_SERVICE_NAMES: ReadonlySet<string> = new Set([
   'mergeCandidateDetector',
   'nudgeProviders',
   'graphLifecycle',
-  'conversationContext',
+  'chatContext',
 ]);
 
 /**

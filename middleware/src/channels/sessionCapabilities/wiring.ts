@@ -16,8 +16,8 @@ import {
   type FacilitationEngineSources,
 } from '../../platform/facilitatorGuard.js';
 import { KERNEL_SERVICE_CALLER, type ServiceRegistry } from '../../platform/serviceRegistry.js';
-import type { ConversationMessageHub } from '../conversationMessages/hub.js';
-import { principalOfChannelUser } from '../conversationMessages/wiring.js';
+import type { ChatMessageHub } from '../chatMessages/hub.js';
+import { principalOfChannelUser } from '../chatMessages/wiring.js';
 import { SessionCapabilityHub } from './hub.js';
 import type { ChannelProviderRegistry } from './providerRegistry.js';
 import {
@@ -32,7 +32,7 @@ export function wireSessionCapabilities(deps: {
   meetingSources: ChannelProviderRegistry<MeetingSourceProvider>;
   getRegistry: () => OrchestratorRegistry | undefined;
   /** Late-bound: the message hub exists only with a database. */
-  getMessages: () => Pick<ConversationMessageHub, 'subscriptionsIn'> | undefined;
+  getMessages: () => Pick<ChatMessageHub, 'subscriptionsIn'> | undefined;
   engineSources: () => FacilitationEngineSources;
   log: (message: string) => void;
 }): SessionCapabilityHub {
@@ -40,8 +40,8 @@ export function wireSessionCapabilities(deps: {
     readiness: deps.readiness,
     meetingSources: deps.meetingSources,
     identityFor: (slug, channelType) => deps.getRegistry()?.channelIdentityFor(slug, channelType),
-    subscriptionsIn: (channelType, conversationId) =>
-      deps.getMessages()?.subscriptionsIn(channelType, conversationId) ?? [],
+    subscriptionsIn: (channelType, chatId) =>
+      deps.getMessages()?.subscriptionsIn(channelType, chatId) ?? [],
     principalOf: principalOfChannelUser,
     log: deps.log,
   });

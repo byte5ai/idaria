@@ -83,7 +83,7 @@ async function inScope<T>(scope: string | undefined, fn: () => Promise<T>): Prom
 /** Mint `key` in `scope` the way the ingest does for an adapter-stated upload. */
 async function mint(reader: AttachmentReader, scope: string, key: string): Promise<void> {
   await inScope(scope, async () => {
-    await reader.bindToCurrentConversation?.(key);
+    await reader.bindToCurrentChat?.(key);
   });
 }
 
@@ -99,7 +99,7 @@ describe('#575/#1960 handle binding — the room that minted it', () => {
 
     assert.deepEqual(spy.reads, ['att/1', 'att/1']);
     assert.deepEqual(await bindings.get('att/1'), {
-      scopeKind: 'conversation',
+      scopeKind: 'chat',
       scopeRef: 'teams::conv-A',
     });
   });
@@ -146,14 +146,14 @@ describe('#575/#1960 handle binding — the room that minted it', () => {
 
   it('compares kind as well as reference', async () => {
     // `formatSessionScope` renders a personal scope as `personal:<id>` and a
-    // conversation scope as its bare conversation id — which could itself be
+    // chat scope as its bare chat id — which could itself be
     // that same string. Comparing references alone would make two different
     // kinds of room look like one. The collision is not reachable from
     // today's producers, so the kind check is defensive.
     assert.equal(
       bindingsEqual(
         { scopeKind: 'personal', scopeRef: 'personal:u1' },
-        { scopeKind: 'conversation', scopeRef: 'personal:u1' },
+        { scopeKind: 'chat', scopeRef: 'personal:u1' },
       ),
       false,
     );
@@ -188,7 +188,7 @@ describe('#1960 handle binding — rooms that hold no bindings read nothing', ()
     const spy = spyReader();
     const reader = audienceGuardedAttachmentReader(spy.reader);
 
-    assert.equal(reader.bindToCurrentConversation, undefined);
+    assert.equal(reader.bindToCurrentChat, undefined);
     assert.ok(await inScope('teams::conv-A', () => reader.readByStorageKey('att/5')));
     assert.deepEqual(spy.reads, ['att/5']);
   });
@@ -197,7 +197,7 @@ describe('#1960 handle binding — rooms that hold no bindings read nothing', ()
     const spy = spyReader();
     const reader = audienceGuardedAttachmentReader(
       spy.reader,
-      memoryBindings({ 'https://x/y': { scopeKind: 'conversation', scopeRef: 'other' } }),
+      memoryBindings({ 'https://x/y': { scopeKind: 'chat', scopeRef: 'other' } }),
     );
     assert.ok(await inScope('teams::conv-A', () => reader.readByUrl('https://x/y')));
   });

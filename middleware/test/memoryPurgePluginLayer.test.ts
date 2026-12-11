@@ -160,7 +160,7 @@ describe('memory purge · plugin layer (ADR 0426)', () => {
       assert.deepEqual(audit.outcomes[0]?.deleted.pluginDeclarationsPending, ['@acme/late']);
       assert.equal(audit.outcomes[0]?.deleted.pluginRowsAnonymized, 1);
       assert.equal(audit.outcomes[0]?.deleted.pluginMemoryPaths, 1);
-      // Files that stayed are a count: their keys carry conversation ids.
+      // Files that stayed are a count: their keys carry chat ids.
       assert.equal(audit.outcomes[0]?.deleted.pluginFilesLeft, 2);
       assert.equal(data['filesLeft'], 2);
       assert.ok(codes(r.body).includes('plugin_files_left'));

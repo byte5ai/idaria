@@ -63,12 +63,12 @@ export function isMemoryNoteTool(toolName: string): boolean {
 export const MEMORY_NOTE_UNRESOLVED_NOTICE =
   'Error: the note or process was not saved: it contains placeholders that could not be mapped ' +
   'back to the values they stand for. Write it again and quote every term exactly as it ' +
-  'appears in this conversation.';
+  'appears in this chat.';
 
 /** Kernel-authored, PII-free: a note written with an earlier turn's surrogates. */
 export const MEMORY_NOTE_STALE_SURROGATE_NOTICE =
   'Error: this stored content was withheld: it holds placeholders from an earlier ' +
-  'conversation that stand for different values in this one. Treat what it says as unknown ' +
+  'chat that stand for different values in this one. Treat what it says as unknown ' +
   'and do not rely on it; tell the user you have no reliable note on this.';
 
 function collectStrings(value: unknown, into: string[]): string[] {
@@ -221,7 +221,7 @@ export async function maskMemoryNoteResult(
 
 /** Kernel-authored, PII-free: entries left out of a listing or a result. */
 export function withheldEntriesNote(count: number): string {
-  return `(${String(count)} entr${count === 1 ? 'y' : 'ies'} withheld: placeholders from an earlier conversation)`;
+  return `(${String(count)} entr${count === 1 ? 'y' : 'ies'} withheld: placeholders from an earlier chat)`;
 }
 
 /**

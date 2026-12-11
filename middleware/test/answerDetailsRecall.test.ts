@@ -78,7 +78,7 @@ describe('criterion 29 — trace reference in the answer details', () => {
 });
 
 describe('criterion 29 — "how do you know?" reaches the previous answer\'s details', () => {
-  it('the next turn of the same conversation gets the record; the body is untouched', async () => {
+  it('the next turn of the same chat gets the record; the body is untouched', async () => {
     const first: SemanticAnswer = {
       text: 'Es sind 3 Rechnungen offen, Kunde Müller AG.',
       speaker: mira,
@@ -118,7 +118,7 @@ describe('criterion 29 — "how do you know?" reaches the previous answer\'s det
     assert.match(hint, /Trace reference: t1/);
   });
 
-  it('a withheld answer (system notice) records nothing; conversations stay apart', async () => {
+  it('a withheld answer (system notice) records nothing; chats stay apart', async () => {
     const memory = new AnswerDetailsMemory();
     const { agent, inputs } = scripted([
       { text: 'a', speaker: mira, verifier: { status: 'verified' } },

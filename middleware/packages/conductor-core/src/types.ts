@@ -159,16 +159,16 @@ export interface HumanStepConfig {
 }
 
 /**
- * Publish an agent step's answer INTO a conversation (the agent-dialogue
+ * Publish an agent step's answer INTO a chat (the agent-dialogue
  * primitive). Without it an agent step's prose stays in the run context and
  * nobody in the chat ever sees it — which is exactly why two agent bots could
- * not hold a topic conversation: Microsoft Teams does not deliver one bot's
- * message to another bot, so the conversation has to be relayed server-side
+ * not hold a topic chat: Microsoft Teams does not deliver one bot's
+ * message to another bot, so the chat has to be relayed server-side
  * and projected into the chat by the kernel.
  *
  * `channel` is the channel TYPE ('teams'), slot-able in a pattern as
- * `slot:channel:<key>`. The target conversation is NOT part of the graph — it
- * comes from the run context (`ctx.conversationId`), and the effect side
+ * `slot:channel:<key>`. The target chat is NOT part of the graph — it
+ * comes from the run context (`ctx.chatId`), and the effect side
  * authorizes it against the run's own ephemeral attachment.
  */
 export interface StepSayConfig {
@@ -206,7 +206,7 @@ export interface Step {
   human?: HumanStepConfig;
   /** required when kind='timer' (#330 C3). */
   timer?: TimerStepConfig;
-  /** kind='agent' only: publish this step's answer into the run's bound conversation. */
+  /** kind='agent' only: publish this step's answer into the run's bound chat. */
   say?: StepSayConfig;
   /** the step's exit postcondition; absent ≡ always met. */
   postcondition?: Predicate;

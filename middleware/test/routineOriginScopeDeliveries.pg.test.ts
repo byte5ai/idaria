@@ -40,7 +40,7 @@ describe('RoutineStore.recentDeliveriesForScope (pg, #2316)', { skip: !pgAvailab
   });
 
   it('returns delivered runs of routines created in the scope, newest first, within the window', async () => {
-    const base = { tenant: 't', cron: '0 9 * * *', prompt: 'p', channel: 'teams', conversationRef: { id: 'c' } };
+    const base = { tenant: 't', cron: '0 9 * * *', prompt: 'p', channel: 'teams', chatRef: { id: 'c' } };
     const here = await store.create({ ...base, userId: 'u1', name: 'Here', agentSlug: 'erika', originScope: 'teams-19:abc' });
     const otherAgent = await store.create({ ...base, userId: 'u1', name: 'Other agent', agentSlug: 'max', originScope: 'teams-19:abc' });
     const elsewhere = await store.create({ ...base, userId: 'u1', name: 'Elsewhere', agentSlug: 'erika', originScope: 'teams-19:other' });

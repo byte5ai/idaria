@@ -1,16 +1,16 @@
-// 'conversationSend@2' (#2091): every post, direct message, card update and
+// 'chatSend@2' (#2091): every post, direct message, card update and
 // readiness check of an archetype agent is an authorized action.
 //
 // The kernel takes the authorization from the named execution scope first
 // (#2090): the target must be one the scope lists, and the scope must be
 // open, inside its deadline and budget, and not stopped. Only then the action
-// goes through the own-identity path (`conversationSendService.ts`). Whether
+// goes through the own-identity path (`chatSendService.ts`). Whether
 // the agent may post somewhere is the scope's answer and nothing else's, so a
-// `closing` scope still posts to a conversation whose reservation was
+// `closing` scope still posts to a chat whose reservation was
 // released.
 
 import type { TargetedDeliveryOutcome, TargetedMessage } from '@idaria/channel-sdk';
-import { CONVERSATION_REACTIONS } from '@idaria/plugin-api';
+import { CHAT_REACTIONS } from '@idaria/plugin-api';
 import type {
   CardUpdateOutcome,
   ChannelReadinessReport,
@@ -18,8 +18,8 @@ import type {
   ExecutionAuthorizationService,
   ExecutionTarget,
   ScopedCardUpdateRequest,
-  ScopedConversationSendRequest,
-  ScopedConversationSendService,
+  ScopedChatSendRequest,
+  ScopedChatSendService,
   ScopedDirectSendRequest,
   ScopedReactionOutcome,
   ScopedReactionRequest,
@@ -28,9 +28,9 @@ import type {
   SendAuthorization,
 } from '@idaria/plugin-api';
 
-import type { ConversationMessageHub } from './conversationMessages/hub.js';
+import type { ChatMessageHub } from './chatMessages/hub.js';
 import { thrownChannelErrorText } from './channelErrorText.js';
-import type { ConversationSendInput, ConversationSendService } from './conversationSendService.js';
+import type { ChatSendInput, ChatSendService } from './chatSendService.js';
 
 type Unreachable = Extract<ScopedSendOutcome, { outcome: 'unreachable' }>;
 
@@ -39,14 +39,14 @@ export interface ScopedSendServiceDeps {
   readonly callerPluginId: string;
   /** The caller's execution authorization; absent without a database. */
   readonly execution: () => ExecutionAuthorizationService | undefined;
-  readonly conversation: ConversationSendService;
+  readonly chat: ChatSendService;
   /** An own-identity direct message, permitted by the scope. */
   readonly direct: (
     input: { channelType: string; principal: string; message: TargetedMessage; asAgentSlug: string; userRef?: { kind: string; id: string } },
-    subscriptions: ReturnType<ConversationMessageHub['subscriptionsOfProcess']>,
+    subscriptions: ReturnType<ChatMessageHub['subscriptionsOfProcess']>,
   ) => Promise<TargetedDeliveryOutcome>;
-  readonly messages?: Pick<ConversationMessageHub, 'subscriptionsOfProcess' | 'bindProcessMessage' | 'getProcessEventById'>;
-  readonly readiness?: (request: { agentSlug: string; channelType: string; conversationId: string }) => Promise<ChannelReadinessReport>;
+  readonly messages?: Pick<ChatMessageHub, 'subscriptionsOfProcess' | 'bindProcessMessage' | 'getProcessEventById'>;
+  readonly readiness?: (request: { agentSlug: string; channelType: string; chatId: string }) => Promise<ChannelReadinessReport>;
   readonly log?: (message: string) => void;
 }
 
@@ -60,7 +60,7 @@ const refusal = (code: string, message: string, extra: Partial<Unreachable> = {}
   ...extra,
 });
 
-export function createScopedSendService(deps: ScopedSendServiceDeps): ScopedConversationSendService {
+export function createScopedSendService(deps: ScopedSendServiceDeps): ScopedChatSendService {
   const log = deps.log ?? (() => undefined);
 
   /**
@@ -114,27 +114,27 @@ export function createScopedSendService(deps: ScopedSendServiceDeps): ScopedConv
     deps.messages?.subscriptionsOfProcess(deps.callerPluginId, processId, agentSlug) ?? [];
 
   return {
-    capabilities: (channelType) => deps.conversation.capabilities(channelType),
+    capabilities: (channelType) => deps.chat.capabilities(channelType),
 
-    async sendToConversation(request: ScopedConversationSendRequest): Promise<ScopedSendOutcome> {
-      if (!isText(request?.channelType, 64) || !isText(request.conversationId)) {
-        return refusal('not_permitted', 'channelType and conversationId are required');
+    async sendToChat(request: ScopedChatSendRequest): Promise<ScopedSendOutcome> {
+      if (!isText(request?.channelType, 64) || !isText(request.chatId)) {
+        return refusal('not_permitted', 'channelType and chatId are required');
       }
       const bad = emissionOf(request.authorization);
       if (bad) return bad;
       const granted = await authorize(request.agentSlug, request.authorization, 'post', {
-        kind: 'conversation',
+        kind: 'chat',
         channelType: request.channelType,
-        conversationId: request.conversationId,
+        chatId: request.chatId,
       });
       if ('outcome' in granted) return granted;
-      const input: ConversationSendInput = {
+      const input: ChatSendInput = {
         agentSlug: request.agentSlug,
         channelType: request.channelType,
-        conversationId: request.conversationId,
+        chatId: request.chatId,
         message: request.message,
       };
-      const outcome = await deps.conversation.sendToConversation(input, {
+      const outcome = await deps.chat.sendToChat(input, {
         subscriptions: subscriptionsOf(granted.processId, request.agentSlug),
       });
       if (outcome.outcome !== 'delivered') {
@@ -148,7 +148,7 @@ export function createScopedSendService(deps: ScopedSendServiceDeps): ScopedConv
         const scope = {
           agentSlug: request.agentSlug,
           channelType: request.channelType,
-          conversationId: request.conversationId,
+          chatId: request.chatId,
           processId: granted.processId,
         };
         for (const id of [messageId, cardMessageId]) {
@@ -181,7 +181,7 @@ export function createScopedSendService(deps: ScopedSendServiceDeps): ScopedConv
       });
       if ('outcome' in granted) return granted;
       // Second line, the kernel's own knowledge: the person must be a member
-      // or an author of a conversation of this process.
+      // or an author of a chat of this process.
       const outcome = await deps.direct(
         {
           channelType: request.channelType,
@@ -195,34 +195,34 @@ export function createScopedSendService(deps: ScopedSendServiceDeps): ScopedConv
       if (outcome.outcome !== 'delivered') {
         return refusal(outcome.code, outcome.message, { authorizationId: granted.authorizationId });
       }
-      const { messageId, conversationId } = outcome;
+      const { messageId, chatId } = outcome;
       return {
         outcome: 'delivered',
         authorizationId: granted.authorizationId,
         ...(isText(messageId) ? { messageId } : {}),
-        // The private conversation the message went into, as the channel
+        // The private chat the message went into, as the channel
         // reported it: what lets the caller match a later reply there.
-        ...(isText(conversationId) ? { conversationId } : {}),
+        ...(isText(chatId) ? { chatId } : {}),
       };
     },
 
     async updateCard(request: ScopedCardUpdateRequest): Promise<CardUpdateOutcome | Unreachable> {
-      if (!isText(request?.channelType, 64) || !isText(request.conversationId)) {
-        return refusal('not_permitted', 'channelType and conversationId are required');
+      if (!isText(request?.channelType, 64) || !isText(request.chatId)) {
+        return refusal('not_permitted', 'channelType and chatId are required');
       }
       const bad = emissionOf(request.authorization);
       if (bad) return bad;
       const granted = await authorize(request.agentSlug, request.authorization, 'card_update', {
-        kind: 'conversation',
+        kind: 'chat',
         channelType: request.channelType,
-        conversationId: request.conversationId,
+        chatId: request.chatId,
       });
       if ('outcome' in granted) return granted;
-      return deps.conversation.updateCard(
+      return deps.chat.updateCard(
         {
           agentSlug: request.agentSlug,
           channelType: request.channelType,
-          conversationId: request.conversationId,
+          chatId: request.chatId,
           cardMessageId: request.cardMessageId,
           update: request.update,
         },
@@ -231,51 +231,51 @@ export function createScopedSendService(deps: ScopedSendServiceDeps): ScopedConv
     },
 
     async react(request: ScopedReactionRequest): Promise<ScopedReactionOutcome> {
-      if (!isText(request?.channelType, 64) || !isText(request.conversationId) || !isText(request.messageEventId, 64)) {
-        return refusal('not_permitted', 'channelType, conversationId and messageEventId are required');
+      if (!isText(request?.channelType, 64) || !isText(request.chatId) || !isText(request.messageEventId, 64)) {
+        return refusal('not_permitted', 'channelType, chatId and messageEventId are required');
       }
-      if (!CONVERSATION_REACTIONS.includes(request.reaction)) return refusal('channel_error', `unknown reaction '${String(request.reaction)}'`);
+      if (!CHAT_REACTIONS.includes(request.reaction)) return refusal('channel_error', `unknown reaction '${String(request.reaction)}'`);
       // Everything that can be answered without the scope is asked first:
       // a reaction that cannot be set spends nothing of its budget.
-      if (deps.conversation.capabilities(request.channelType)?.reactions !== true) {
+      if (deps.chat.capabilities(request.channelType)?.reactions !== true) {
         return refusal('channel_error', `the '${request.channelType}' channel cannot set reactions`);
       }
       if (!isText(request.agentSlug, 128) || !isText(request.authorization?.processId, 200)) {
         return refusal('not_permitted', 'agentSlug and authorization.processId are required');
       }
       // Only somebody's message the kernel stored for this process in this
-      // conversation (the lookup is bound to the caller's own subscription):
-      // never one of another conversation or process, and never the target
+      // chat (the lookup is bound to the caller's own subscription):
+      // never one of another chat or process, and never the target
       // of a reaction or a card answer (that is often the agent's own post).
       const record = await deps.messages?.getProcessEventById(
-        { agentSlug: request.agentSlug, channelType: request.channelType, conversationId: request.conversationId, processId: request.authorization.processId },
+        { agentSlug: request.agentSlug, channelType: request.channelType, chatId: request.chatId, processId: request.authorization.processId },
         deps.callerPluginId,
         request.messageEventId,
       );
       if (
         !record ||
         record.channelType !== request.channelType ||
-        record.conversationId !== request.conversationId ||
+        record.chatId !== request.chatId ||
         (record.kind !== 'created' && record.kind !== 'edited') ||
         !isText(record.messageId)
       ) {
-        return refusal('not_permitted', 'no such message of this process in this conversation');
+        return refusal('not_permitted', 'no such message of this process in this chat');
       }
-      // A reaction is drawn like a post to the conversation; it carries data,
+      // A reaction is drawn like a post to the chat; it carries data,
       // never text.
       const granted = await authorize(
         request.agentSlug,
         { ...request.authorization, emission: 'data' as SendAuthorization['emission'] },
         'post',
-        { kind: 'conversation', channelType: request.channelType, conversationId: request.conversationId },
+        { kind: 'chat', channelType: request.channelType, chatId: request.chatId },
         { emission: 'data' as SendAuthorization['emission'] },
       );
       if ('outcome' in granted) return granted;
-      const outcome = await deps.conversation.react(
+      const outcome = await deps.chat.react(
         {
           agentSlug: request.agentSlug,
           channelType: request.channelType,
-          conversationId: request.conversationId,
+          chatId: request.chatId,
           messageId: record.messageId,
           reaction: request.reaction,
         },
@@ -286,8 +286,8 @@ export function createScopedSendService(deps: ScopedSendServiceDeps): ScopedConv
     },
 
     async checkReadiness(request: ScopedReadinessRequest) {
-      if (!isText(request?.channelType, 64) || !isText(request.conversationId)) {
-        return refusal('not_permitted', 'channelType and conversationId are required');
+      if (!isText(request?.channelType, 64) || !isText(request.chatId)) {
+        return refusal('not_permitted', 'channelType and chatId are required');
       }
       if (!deps.readiness) return refusal('channel_error', 'no channel readiness is wired on this host');
       const granted = await authorize(request.agentSlug, request.authorization, 'check', undefined, {
@@ -298,7 +298,7 @@ export function createScopedSendService(deps: ScopedSendServiceDeps): ScopedConv
         const report = await deps.readiness({
           agentSlug: request.agentSlug,
           channelType: request.channelType,
-          conversationId: request.conversationId,
+          chatId: request.chatId,
         });
         return { outcome: 'checked', report, authorizationId: granted.authorizationId };
       } catch (err) {

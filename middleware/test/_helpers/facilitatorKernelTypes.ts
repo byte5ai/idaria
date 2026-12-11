@@ -2,7 +2,7 @@
 // simulated channel and the fixture engine plugin.
 
 import type {
-  ConversationRoster,
+  ChatRoster,
   CoreApi,
   TargetedDeliveryOutcome,
   TargetedMessage,
@@ -12,10 +12,10 @@ import type {
   ChannelReadinessService,
   ExecutionAuthorizationService,
   NativeToolCallContext,
-  ProcessConversationMessagesService,
+  ProcessChatMessagesService,
   ProcessMessageScope,
   ScopedAgentTurnService,
-  ScopedConversationSendService,
+  ScopedChatSendService,
   SendAuthorization,
   SessionCapabilitiesService,
   TargetedSendService,
@@ -24,7 +24,7 @@ import type {
 // ── simulated channel ──────────────────────────────────────────────────────
 
 export interface RecordedSend {
-  readonly kind: 'conversation' | 'direct';
+  readonly kind: 'chat' | 'direct';
   readonly target: string;
   /** The identity the message went out as; `undefined` = the channel's default bot. */
   readonly asChannelKey: string | undefined;
@@ -35,12 +35,12 @@ export interface RecordedSend {
 export interface SimulatedChannel {
   readonly core: CoreApi;
   readonly sent: RecordedSend[];
-  rosters: Map<string, ConversationRoster>;
+  rosters: Map<string, ChatRoster>;
   readiness: ChannelReadinessReport | undefined;
   /** What the next send answers; reset to `delivered` after each send. */
   nextOutcome: TargetedDeliveryOutcome | undefined;
-  /** A bot was added to a group conversation. */
-  botAdded(conversationId: string): void;
+  /** A bot was added to a group chat. */
+  botAdded(chatId: string): void;
 }
 
 // ── fixture engine plugin ──────────────────────────────────────────────────
@@ -49,14 +49,14 @@ export interface SimulatedChannel {
  *  gets them from the service registry. */
 export interface PluginServices {
   readonly execution: ExecutionAuthorizationService;
-  readonly messages: ProcessConversationMessagesService;
+  readonly messages: ProcessChatMessagesService;
   readonly agentTurn: ScopedAgentTurnService;
-  readonly conversationSend: ScopedConversationSendService;
+  readonly chatSend: ScopedChatSendService;
   readonly targetedSend: TargetedSendService;
 }
 
 /** One process (a facilitation) of the fixture engine: its open `active`
- *  execution scope, and the conversation it was started in. */
+ *  execution scope, and the chat it was started in. */
 export interface FixtureProcess {
   readonly processId: string;
   readonly scopeId: string;
@@ -75,9 +75,9 @@ export interface FixtureEngine extends PluginServices {
   /** The processes its `facilitation_start` tool started and subscribed. */
   readonly started: FixtureProcess[];
   /**
-   * Start a process for an agent in a conversation: a `configuring` scope
-   * with the conversation as home (which reserves it), then the `active`
+   * Start a process for an agent in a chat: a `configuring` scope
+   * with the chat as home (which reserves it), then the `active`
    * scope. Rejects with the refusal's code when the kernel refuses either.
    */
-  openProcess(agentSlug: string, conversationId: string, channelType?: string): Promise<FixtureProcess>;
+  openProcess(agentSlug: string, chatId: string, channelType?: string): Promise<FixtureProcess>;
 }

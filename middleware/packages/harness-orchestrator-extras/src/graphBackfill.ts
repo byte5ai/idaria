@@ -26,7 +26,7 @@ export interface BackfillResult {
  * under the bare directory scope, next to the agent-qualified live turn
  * (`<agent>::<scope>`, `graphScopeFor`), wrote a second, reduced copy. So a
  * transcript turn counts as stored when any graph scope of the same
- * conversation (bare or agent-qualified) holds a turn at the same time.
+ * chat (bare or agent-qualified) holds a turn at the same time.
  * The backfill restores missing turns; it does not rewrite existing ones.
  * Residual: with `IDARIA_INJECTIVE_SCOPE_KEYS=1` a lossy scope's graph key
  * is not its directory name, so such a turn is not recognised as stored.
@@ -108,18 +108,18 @@ export async function backfillGraph(
   return result;
 }
 
-/** The conversation part of a graph scope: `<agent>::<scope>` → `<scope>`. */
-function conversationOf(graphScope: string): string {
+/** The chat part of a graph scope: `<agent>::<scope>` → `<scope>`. */
+function chatOf(graphScope: string): string {
   const sep = graphScope.indexOf(AGENT_SCOPE_SEP);
   return sep === -1 ? graphScope : graphScope.slice(sep + AGENT_SCOPE_SEP.length);
 }
 
-function turnKey(conversation: string, time: string): string {
-  return `${conversation}\u0000${time}`;
+function turnKey(chat: string, time: string): string {
+  return `${chat}\u0000${time}`;
 }
 
 /**
- * Conversation and time of every turn the graph holds, over all scopes. The
+ * Chat and time of every turn the graph holds, over all scopes. The
  * time is taken from the turn id, the same `turnNodeId(scope, time)` the
  * ingest wrote. Accepted cost: the Neon `getSession` marks the turns it reads
  * as accessed (decay), once per opt-in backfill boot.
@@ -138,9 +138,9 @@ async function storedTurnKeys(graph: KnowledgeGraph): Promise<Set<string>> {
       if (!turn.id.startsWith(idPrefix)) continue;
       const time = turn.id.slice(idPrefix.length);
       // Both the full graph scope (a directory named like it) and its
-      // conversation part (the transcript tree's bare directory) match.
+      // chat part (the transcript tree's bare directory) match.
       keys.add(turnKey(session.scope, time));
-      keys.add(turnKey(conversationOf(session.scope), time));
+      keys.add(turnKey(chatOf(session.scope), time));
     }
   }
   return keys;

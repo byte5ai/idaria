@@ -14,7 +14,7 @@ import {
 } from '@idaria/plugin-api';
 import {
   bindingForRawScope,
-  conversationPrincipal,
+  chatPrincipal,
   currentActingAgent,
   currentAgentTurn,
   currentUploadIngest,
@@ -124,7 +124,7 @@ export function currentUploadTurnReach(pluginId: string): UploadTurnReach | unde
     senderPrincipal: facts.senderPrincipal,
     turnKey: facts.turnKey,
     ...(facts.messageId !== undefined ? { messageId: facts.messageId } : {}),
-    ...(facts.channelConversationId !== undefined ? { channelConversationId: facts.channelConversationId } : {}),
+    ...(facts.channelChatId !== undefined ? { channelChatId: facts.channelChatId } : {}),
   };
 }
 
@@ -248,7 +248,7 @@ export interface TurnUploadsOfUserInput {
 
 async function sendersOf(input: TurnUploadsOfUserInput): Promise<string[]> {
   const ids = await input.listChannelUserIds(input.idariaUserId);
-  return [...new Set(ids.flatMap((id) => conversationPrincipal(id) ?? []))];
+  return [...new Set(ids.flatMap((id) => chatPrincipal(id) ?? []))];
 }
 
 export async function countTurnUploadsOfUser(input: TurnUploadsOfUserInput): Promise<number> {

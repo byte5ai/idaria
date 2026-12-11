@@ -3,7 +3,7 @@
  * (typically a copy pulled from Fly) and backfills them into the configured
  * knowledge-graph store. Idempotent — rerunning adds nothing new thanks to
  * the node external-id uniqueness. A turn the graph already holds is kept as
- * stored (#2692); a missing one is restored as conversation continuity only
+ * stored (#2692); a missing one is restored as chat continuity only
  * (tail-only, no entities, no recall, #2724), not as recall material.
  *
  * Usage:

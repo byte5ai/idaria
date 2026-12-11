@@ -36,7 +36,7 @@ function harness(granted: ReadonlyArray<readonly [string, string]>) {
         return { runId: 'r', workflowId: 'w', workflowSlug: 's', expiresAt: new Date(0).toISOString() };
       },
     } as never,
-    resolveTurn: () => ({ channelType: 'teams', conversationId: '19:c@thread.v2', botChannelKey: '28:hr' }),
+    resolveTurn: () => ({ channelType: 'teams', chatId: '19:c@thread.v2', botChannelKey: '28:hr' }),
     resolveOpener: () => 'hr',
     listPartners: async () => PARTNERS,
     peerGate: async () => true,
@@ -71,7 +71,7 @@ describe('discussions need mutual consultation grants', () => {
   it('a failing grant lookup counts as not granted', async () => {
     const capability = createDiscussionsCapability({
       discussions: { start: async () => ({}) } as never,
-      resolveTurn: () => ({ channelType: 'teams', conversationId: 'c', botChannelKey: 'k' }),
+      resolveTurn: () => ({ channelType: 'teams', chatId: 'c', botChannelKey: 'k' }),
       resolveOpener: () => 'hr',
       listPartners: async () => PARTNERS,
       mutualGrant: () => Promise.reject(new Error('db down')),

@@ -51,7 +51,7 @@ const DECISION_QUESTIONS: Readonly<Record<string, DecisionQuestion>> = {
   significant: {
     kind: 'yesno',
     instruction:
-      'Is this conversation turn worth remembering for future sessions? Yes for a decision, deadline, ' +
+      'Is this chat turn worth remembering for future sessions? Yes for a decision, deadline, ' +
       'name, customer-specific quirk, recurring pattern, or learned data-model / schema / domain ' +
       'conventions. No for chit-chat, thanks, greetings, a one-off answer with no new fact, or a ' +
       'question answered from what is already remembered.',
@@ -79,7 +79,7 @@ const DEFAULT_MODEL = 'claude-haiku-4-5-20251001';
 const DEFAULT_MAX_TOKENS = 256;
 
 const SYSTEM_PROMPT = `You are a memory significance classifier.
-You are given a single conversation turn between a user and an assistant.
+You are given a single chat turn between a user and an assistant.
 
 Output STRICT JSON with exactly two fields:
   {

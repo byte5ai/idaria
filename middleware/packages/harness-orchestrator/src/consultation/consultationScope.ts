@@ -44,20 +44,20 @@ export interface ConsultationRunScope {
   readonly initialLabels?: LabelSet;
   /**
    * ADR-0431 — the labels of A's turn that B's run does not start with (the
-   * context labels of other conversations, for a team member that can write).
+   * context labels of other chats, for a team member that can write).
    * B's egress checks do not see them; everything B's run stores keeps them.
    */
   readonly keptLabels?: LabelSet;
   /**
-   * Who reads A's conversation. B answers into that room (it runs with A's
-   * origin but carries no sender), so its label of the conversation carries
+   * Who reads A's chat. B answers into that room (it runs with A's
+   * origin but carries no sender), so its label of the chat carries
    * A's readers: resolving the room itself gives `unknown`, which would stick
-   * to A's label of the conversation and refuse every later recall from it.
+   * to A's label of the chat and refuse every later recall from it.
    */
   readonly readers: Readers;
   /**
    * Filled by B's orchestrator when its turn ends: the turn's label set
-   * (everything B read, its conversation included) and B's answer as its
+   * (everything B read, its chat included) and B's answer as its
    * model wrote it, before the privacy shield restored values for the user
    * (the `redacted` disclosure view).
    */

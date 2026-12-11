@@ -13,30 +13,30 @@ import { describe, it } from 'node:test';
 import type { ChatAgent, ChatTurnInput } from '@idaria/channel-sdk';
 import { wrapFacilitatorAgent } from '@idaria/orchestrator';
 import { runAsEngineTurn } from './_helpers/kernelBootHandles.js';
-import type { AddressedMessageRequest, ProcessConversationMessageRecord } from '@idaria/plugin-api';
+import type { AddressedMessageRequest, ProcessChatMessageRecord } from '@idaria/plugin-api';
 
 import { AddressedMessageRouter, type AddressedListener } from '../src/channels/addressedMessageRouter.js';
-import { ConversationMessageHub, type ProcessAccess } from '../src/channels/conversationMessages/hub.js';
-import { createProcessConversationMessagesService } from '../src/channels/conversationMessages/service.js';
-import { InMemoryConversationMessageStore } from '../src/channels/conversationMessages/store.js';
+import { ChatMessageHub, type ProcessAccess } from '../src/channels/chatMessages/hub.js';
+import { createProcessChatMessagesService } from '../src/channels/chatMessages/service.js';
+import { InMemoryChatMessageStore } from '../src/channels/chatMessages/store.js';
 import { createFacilitatorRuntimeLookup } from '../src/platform/facilitatorRuntimeService.js';
-import { CONVERSATION, ENGINE, MARA_KEY, messageEvent } from './_helpers/conversationMessagesFixture.js';
+import { CHAT, ENGINE, MARA_KEY, messageEvent } from './_helpers/chatMessagesFixture.js';
 
 const OTHER_PLUGIN = '@acme/other-archetype';
 const TURN = {
   agentSlug: 'mara',
   channelType: 'teams',
-  conversationIds: ['teams-raw-scope', CONVERSATION],
+  chatIds: ['teams-raw-scope', CHAT],
   principalId: 'aad-anna',
   text: '@Mara is my task still open?',
   messageId: 'm-7',
 };
 
-function router(listeners: readonly (AddressedListener & { conversationId?: string })[], opts: { timeoutMs?: number; events?: Record<string, string> } = {}) {
+function router(listeners: readonly (AddressedListener & { chatId?: string })[], opts: { timeoutMs?: number; events?: Record<string, string> } = {}) {
   const logs: string[] = [];
   const made = new AddressedMessageRouter({
     listeners: (scope) =>
-      scope.agentSlug === 'mara' ? listeners.filter((l) => (l.conversationId ?? CONVERSATION) === scope.conversationId) : [],
+      scope.agentSlug === 'mara' ? listeners.filter((l) => (l.chatId ?? CHAT) === scope.chatId) : [],
     eventIdOf: (scope, pluginId, messageId) => Promise.resolve(opts.events?.[`${pluginId}|${scope.processId}|${messageId}`]),
     ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
     log: (m) => logs.push(m),
@@ -64,7 +64,7 @@ describe('#2089 AddressedMessageRouter', () => {
       {
         agentSlug: 'mara',
         channelType: 'teams',
-        conversationId: CONVERSATION,
+        chatId: CHAT,
         principalId: 'aad-anna',
         text: '@Mara is my task still open?',
         messageId: 'm-7',
@@ -137,7 +137,7 @@ describe('#2089 AddressedMessageRouter', () => {
 });
 
 function hubSetup() {
-  const store = new InMemoryConversationMessageStore();
+  const store = new InMemoryChatMessageStore();
   const access = new Map<string, ProcessAccess>();
   const addressed = new AddressedMessageRouter({
     listeners: (scope) => hub.addressedListeners(scope),
@@ -146,7 +146,7 @@ function hubSetup() {
       return record?.kind === 'created' ? record.eventId : undefined;
     },
   });
-  const hub: ConversationMessageHub = new ConversationMessageHub({
+  const hub: ChatMessageHub = new ChatMessageHub({
     store,
     resolveAgent: (slug) => (slug === 'mara' ? { id: 'id-mara', slug, archetype: 'facilitator' } : undefined),
     identityFor: (slug) => (slug === 'mara' ? { channelKey: MARA_KEY } : undefined),
@@ -157,12 +157,12 @@ function hubSetup() {
     groundFor: () => Promise.resolve(undefined),
     ownsAddressedTurns: (pluginId, agentSlug) => addressed.owns(pluginId, agentSlug),
   });
-  const service = createProcessConversationMessagesService({ hub, callerPluginId: ENGINE, addressedMessages: addressed });
-  const scope = (processId: string) => ({ agentSlug: 'mara', channelType: 'teams', conversationId: CONVERSATION, processId });
+  const service = createProcessChatMessagesService({ hub, callerPluginId: ENGINE, addressedMessages: addressed });
+  const scope = (processId: string) => ({ agentSlug: 'mara', channelType: 'teams', chatId: CHAT, processId });
   const grant = (processId: string, a: Partial<ProcessAccess> = {}): void => {
     access.set(`${ENGINE}|${processId}`, { reserved: true, everReserved: true, openScope: true, ...a });
   };
-  const live: ProcessConversationMessageRecord[] = [];
+  const live: ProcessChatMessageRecord[] = [];
   service.onMessage('mara', (record) => void live.push(record));
   const pushed = async (): Promise<string[]> => {
     await new Promise((r) => setImmediate(r));
@@ -196,7 +196,7 @@ describe('#2089 the hub leaves a mention to the turn once the plugin decides add
     assert.deepEqual((await h.service.listSince(h.scope('f1'))).events.map((e) => e.messageId), ['u1']);
 
     assert.equal(
-      await h.addressed.route({ agentSlug: 'mara', channelType: 'teams', conversationIds: [CONVERSATION], principalId: 'u-anna', text: '@Mara status', messageId: 'u1' }),
+      await h.addressed.route({ agentSlug: 'mara', channelType: 'teams', chatIds: [CHAT], principalId: 'u-anna', text: '@Mara status', messageId: 'u1' }),
       true,
     );
     assert.equal(seen[0]?.eventId, stored?.eventId);
@@ -225,7 +225,7 @@ describe('#2089 the hub leaves a mention to the turn once the plugin decides add
     });
     await h.service.bindMessage(h.scope('f1'), { cardId: 'card-1' });
     await h.hub.ingest(messageEvent({ messageId: 'card-msg-1', kind: 'card_answer', text: undefined, cardAnswer: { cardId: 'card-1', value: { done: true } } }));
-    await h.addressed.route({ agentSlug: 'mara', channelType: 'teams', conversationIds: [CONVERSATION], principalId: 'u-anna', text: '', messageId: 'card-msg-1' });
+    await h.addressed.route({ agentSlug: 'mara', channelType: 'teams', chatIds: [CHAT], principalId: 'u-anna', text: '', messageId: 'card-msg-1' });
     assert.equal(seen[0]?.messageId, 'card-msg-1');
     assert.equal(seen[0]?.eventId, undefined);
   });
@@ -253,7 +253,7 @@ describe('#2089 the hub leaves a mention to the turn once the plugin decides add
       reportedEngineState: () => undefined,
       getAddressedMessages: () => h.addressed,
     });
-    const message = { channelType: 'teams', conversationIds: [CONVERSATION], principalId: 'u-anna', text: '@Mara status' };
+    const message = { channelType: 'teams', chatIds: [CHAT], principalId: 'u-anna', text: '@Mara status' };
     assert.equal(await lookup.addressedTurn?.('mara', message), true);
     assert.equal(await lookup.addressedTurn?.('finn', message), false);
   });
@@ -266,8 +266,8 @@ describe('#2089 the facilitator answers a mention through its model only when no
     origin: {
       channelType: 'teams',
       scope: { kind: 'group', groupId: 'g1' },
-      conversationType: 'group',
-      channelConversationId: CONVERSATION,
+      chatType: 'group',
+      channelChatId: CHAT,
       messageId: 'm-7',
       principal: { kind: 'user', userId: 'aad-anna' },
     },
@@ -304,7 +304,7 @@ describe('#2089 the facilitator answers a mention through its model only when no
       agentSlug: 'mara',
       message: {
         channelType: 'teams',
-        conversationIds: [CONVERSATION],
+        chatIds: [CHAT],
         principalId: 'aad-anna',
         text: '@Mara is my task still open?',
         messageId: 'm-7',
@@ -334,7 +334,7 @@ describe('#2089 the facilitator answers a mention through its model only when no
     }
   });
 
-  it('is not asked where it cannot apply: an engine turn, an engine-driven conversation, no usable engine, a private chat, an unknown author', async () => {
+  it('is not asked where it cannot apply: an engine turn, an engine-driven chat, no usable engine, a private chat, an unknown author', async () => {
     let asked = 0;
     const addressedTurn = () => {
       asked += 1;
@@ -347,7 +347,7 @@ describe('#2089 the facilitator answers a mention through its model only when no
 
     await wrapFacilitatorAgent(inner([]), { ...base, isEngineDriven: () => true, addressedTurn }).chat(groupTurn);
     await wrapFacilitatorAgent(inner([]), { ...base, isEngineUsable: () => false, addressedTurn }).chat(groupTurn);
-    const personal = { ...groupTurn, origin: { ...groupTurn.origin!, scope: { kind: 'personal', userId: 'aad-anna' }, conversationType: 'direct' } } as unknown as ChatTurnInput;
+    const personal = { ...groupTurn, origin: { ...groupTurn.origin!, scope: { kind: 'personal', userId: 'aad-anna' }, chatType: 'direct' } } as unknown as ChatTurnInput;
     await wrapFacilitatorAgent(inner([]), { ...base, addressedTurn }).chat(personal);
     const anonymous = { ...groupTurn, origin: { ...groupTurn.origin!, principal: undefined } } as unknown as ChatTurnInput;
     assert.equal((await wrapFacilitatorAgent(inner([]), { ...base, addressedTurn }).chat(anonymous)).text, 'model answer');

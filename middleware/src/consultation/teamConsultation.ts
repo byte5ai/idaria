@@ -60,15 +60,15 @@ export const NO_ORIGIN_CHANNEL = 'web';
 const ONE_READER_CHANNELS: ReadonlySet<string> = new Set([NO_ORIGIN_CHANNEL, 'api']);
 
 /** ADR-0431 — the audit marker of the context labels a writing member did not get. */
-export const WRITE_MEMBER_CURRENT_CONVERSATION = 'write_member_current_conversation';
+export const WRITE_MEMBER_CURRENT_CHAT = 'write_member_current_chat';
 
 /**
  * ADR-0431 — what a member that can write through an integration starts with
  * in a team consultation: the lead's labels without the context labels of
- * other conversations (what reached the lead through recall). Source and
- * classification labels stay. Without a conversation key nothing is dropped.
+ * other chats (what reached the lead through recall). Source and
+ * classification labels stay. Without a chat key nothing is dropped.
  */
-export function currentConversationOnly(
+export function currentChatOnly(
   labels: LabelSet,
   contextKey: string | undefined,
 ): { readonly kept: LabelSet; readonly dropped: LabelSet } {
@@ -107,7 +107,7 @@ export const leadClause = (inTeam: boolean): string => (inTeam ? ', who leads a 
  */
 export function framePersonMessage(from: AgentSpeaker, message: string): string {
   return (
-    `Your colleague ${from.displayName}${leadClause(true)} brings you into a conversation with a person, for the part of the ` +
+    `Your colleague ${from.displayName}${leadClause(true)} brings you into a chat with a person, for the part of the ` +
     `person's message below that is yours to answer. Your answer is posted there as your own message under ` +
     `your name and is read by that person, not by ${from.displayName}. Answer as yourself and address the ` +
     `person, never ${from.displayName}; do not introduce yourself as consulted. Leave what is not yours to ` +
@@ -299,15 +299,15 @@ export function createTeamConsultation(deps: TeamConsultationDeps, { isAvailable
 
     /**
      * ADR-0431 — a team member that can write through an integration starts
-     * with this conversation's labels, not with those the lead recalled from
-     * other conversations; the inbound check has already read them against
+     * with this chat's labels, not with those the lead recalled from
+     * other chats; the inbound check has already read them against
      * this room. What is dropped is audited, label ids only, and kept by
      * whatever the member's run stores (`keptLabels`). Any other consultation
      * starts with everything the lead's turn read.
      */
     writingMemberLabels(from, to, request, inTeam) {
       if (!inTeam || !memberMayWrite(to)) return { kept: request.labels, dropped: { labels: [] } };
-      const { kept, dropped } = currentConversationOnly(request.labels, request.contextKey);
+      const { kept, dropped } = currentChatOnly(request.labels, request.contextKey);
       if (dropped.labels.length > 0) {
         deps.audit?.({
           turnId: request.fromTurnId,
@@ -316,7 +316,7 @@ export function createTeamConsultation(deps: TeamConsultationDeps, { isAvailable
           target: to.agent.slug,
           allowed: true,
           labels: labelSummary(dropped),
-          violations: [WRITE_MEMBER_CURRENT_CONVERSATION],
+          violations: [WRITE_MEMBER_CURRENT_CHAT],
         });
       }
       return { kept, dropped };

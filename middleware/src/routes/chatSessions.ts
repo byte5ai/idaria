@@ -506,7 +506,7 @@ export function createChatSessionsRouter(deps: ChatSessionDeps): Router {
       }
       // #1753 / #1757 — only a saved web chat takes its transcripts and
       // routines with it: an unsaved id, or one of another scope (a routine,
-      // a Teams conversation, a shared bucket), may name someone else's.
+      // a Teams chat, a shared bucket), may name someone else's.
       const existed = exists && isWebChatSessionId(id);
       await store.delete(id);
       // ADR-0187 (#1986) — the caller's records of generated files made in this
@@ -523,7 +523,7 @@ export function createChatSessionsRouter(deps: ChatSessionDeps): Router {
         return;
       }
       // #1753 — the chat's transcripts (`/memories/sessions/<id>/`) go with it:
-      // the orchestrator is told to look there for earlier conversations.
+      // the orchestrator is told to look there for earlier chats.
       let transcriptsPurged = false;
       if (deps.purgeTranscripts) {
         // ADR-0323 — the graph side keeps to the deleting person's turns: the
@@ -581,7 +581,7 @@ export function createChatSessionsRouter(deps: ChatSessionDeps): Router {
 
   /**
    * Reset a session: drop messages, keep id/title, return a fresh
-   * conversation-id so the client (and a future audit log) can correlate
+   * chat-id so the client (and a future audit log) can correlate
    * the boundary. Memory and Knowledge-Graph entries are NOT touched —
    * a reset only wipes the agent's working context window.
    */
@@ -605,7 +605,7 @@ export function createChatSessionsRouter(deps: ChatSessionDeps): Router {
       }
       res.json({
         sessionId: updated.id,
-        newConversationId: `${updated.id}:${String(updated.updatedAt)}`,
+        newChatId: `${updated.id}:${String(updated.updatedAt)}`,
         resetAt: updated.updatedAt,
       });
     } catch (err) {

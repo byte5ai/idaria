@@ -68,13 +68,13 @@ export const knowledgeGraphToolSpec = {
  * before. Neither variant ever degrades into "no restriction" — the `null`
  * forms mean the turn sees nothing.
  *
- *  - `restrictToScope` — `enforce-strict`: only the turn's own conversation,
- *    by its graph scope (`<agentSlug>::<scope>`). `null` = no conversation.
+ *  - `restrictToScope` — `enforce-strict`: only the turn's own chat,
+ *    by its graph scope (`<agentSlug>::<scope>`). `null` = no chat.
  *  - `audienceOwners` — `members`: only turns of this agent
  *    (`agentScopePrefix`) whose owners include everyone present. `null` = the
  *    room's audience is not known.
  *  - `userId` — `off` / `enforce` (#2204): only turns of this agent the user
- *    sent, plus the turn's own conversation (`ownScope`) in full. `null` = no
+ *    sent, plus the turn's own chat (`ownScope`) in full. `null` = no
  *    user, so nothing.
  */
 export type KnowledgeGraphToolView =
@@ -86,10 +86,10 @@ export type KnowledgeGraphToolView =
       readonly ownScope: string | null;
     };
 
-const RESTRICTED_NOTE: Record<'conversation' | 'members' | 'user', string> = {
-  conversation: 'context memory is enforce-strict: only this conversation is visible',
+const RESTRICTED_NOTE: Record<'chat' | 'members' | 'user', string> = {
+  chat: 'context memory is enforce-strict: only this chat is visible',
   members: 'context memory is members: only knowledge everyone present owns is visible',
-  user: "only this user's own conversations with this agent are visible",
+  user: "only this user's own chats with this agent are visible",
 };
 
 /** One turn's access to the graph, derived once from its view. */
@@ -131,7 +131,7 @@ export function graphViewAccess(
     // Exact match: the search pre-filter is a LIKE prefix, not equality.
     const allowed = (scope: string): boolean => only !== null && scope === only;
     return {
-      note: RESTRICTED_NOTE.conversation,
+      note: RESTRICTED_NOTE.chat,
       none: only === null,
       searchOptions: only ? { agentScopePrefix: only } : {},
       scopeAllowed: allowed,
@@ -149,7 +149,7 @@ export function graphViewAccess(
       scopeAllowed: allowed,
       readSession: async (scope) => {
         if (!allowed(scope) || !userId) return null;
-        // The own conversation reads in full, like recall's tail.
+        // The own chat reads in full, like recall's tail.
         return scope === ownScope
           ? graph.getSession(scope)
           : withoutTailOnlyTurns(await graph.getSession(scope, { userId }));
@@ -174,9 +174,9 @@ export function graphViewAccess(
 }
 
 /**
- * #2582 / ADR-0428 — a tail-only turn belongs to its own conversation (the
+ * #2582 / ADR-0428 — a tail-only turn belongs to its own chat (the
  * agent's automatic memory was off, or the capture filter kept it as
- * continuity only). Read from another conversation it is left out, as
+ * continuity only). Read from another chat it is left out, as
  * `graphNodeAccess` does for nodes and every turn search does.
  */
 function withoutTailOnlyTurns(view: SessionView | null): SessionView | null {

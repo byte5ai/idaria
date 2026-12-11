@@ -55,7 +55,7 @@ const OWNER_CTX: ManageRoutineContext = {
   tenant: OWNER.tenant,
   userId: OWNER.userId,
   channel: 'teams',
-  conversationRef: { conversation: { id: 'conv-1' } },
+  chatRef: { conversation: { id: 'conv-1' } },
 };
 
 /** The scope a channel turn for OWNER produces. */
@@ -105,7 +105,7 @@ class ScopedStoreStub {
       cron: '*/30 * * * *',
       prompt: 'Sag hallo',
       channel: 'teams',
-      conversationRef: { conversation: { id: `conv-${id}` } },
+      chatRef: { conversation: { id: `conv-${id}` } },
       status: 'active',
       timeoutMs: 600_000,
       createdAt: now,
@@ -338,7 +338,7 @@ describe('#1025 runner — trigger and delete are scoped too', () => {
       RoutineNotFoundError,
     );
     // The decisive assertion: a run would have delivered into the OTHER
-    // tenant's conversationRef.
+    // tenant's chatRef.
     assert.equal(h.runs.length, 0);
   });
 
@@ -528,7 +528,7 @@ describe('#1025 smart-card actions — the principal comes from the channel, or 
 
     assert.equal(h.store.rows.get(foreign.id)?.status, 'active');
     // The decisive one: a manual run delivers into the routine's OWN
-    // conversationRef, i.e. into the other tenant's conversation.
+    // chatRef, i.e. into the other tenant's chat.
     assert.equal(h.runs.length, 0);
     assert.deepEqual(h.scheduler.unregistered, []);
     assert.equal(h.scheduler.registered.has(foreign.id), true);

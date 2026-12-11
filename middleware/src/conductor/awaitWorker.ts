@@ -29,7 +29,7 @@ interface ReminderDeps {
  *  (see `@idaria/channel-sdk` SemanticAnswer in harness-channel-sdk/src/outgoing.ts). If the SDK ever
  *  adds a second required field this structural call breaks — re-check there before relying on it. */
 export interface ProactiveSenderLike {
-  send(opts: { conversationRef: unknown; message: { text: string; speaker?: Speaker }; approval?: ApprovalReminder }): Promise<void>;
+  send(opts: { chatRef: unknown; message: { text: string; speaker?: Speaker }; approval?: ApprovalReminder }): Promise<void>;
 }
 
 /**
@@ -190,11 +190,11 @@ export class ConductorAwaitWorker {
       // already swallows its own errors (returns undefined), so text-only delivery is always available.
       const approval = this.deps.describeApproval ? await this.deps.describeApproval(aw) : undefined;
       for (const holder of holders) {
-        const conversationRef = refs.get(holder);
-        if (!conversationRef) continue;
+        const chatRef = refs.get(holder);
+        if (!chatRef) continue;
         try {
           // A workflow notice or reminder is the harness's, not an agent's (INV-4).
-          await sender.send({ conversationRef, message: { text, speaker: SYSTEM_SPEAKER }, ...(approval ? { approval } : {}) });
+          await sender.send({ chatRef, message: { text, speaker: SYSTEM_SPEAKER }, ...(approval ? { approval } : {}) });
           delivered += 1;
         } catch (err) {
           this.deps.log?.(`[conductor] await ${aw.id} ${label} to '${holder}' failed: ${err instanceof Error ? err.message : String(err)}`);

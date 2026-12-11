@@ -77,7 +77,7 @@ describe('credential grant agent binding (pg, migration 0136)', { skip: !pgAvail
     const approvedWithDelivery = await ask('approved');
     for (const askId of [pendingWithDelivery, approvedWithDelivery]) {
       await pool.query(
-        `INSERT INTO credential_ask_deliveries (ask_id, agent_id, channel, conversation_ref) VALUES ($1, $2, 'web', '{}'::jsonb)`,
+        `INSERT INTO credential_ask_deliveries (ask_id, agent_id, channel, chat_ref) VALUES ($1, $2, 'web', '{}'::jsonb)`,
         [askId, agent],
       );
     }

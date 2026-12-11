@@ -345,7 +345,7 @@ export interface RoutineRunnerOptions {
    * bot that is no longer the routine's agent's own), or undefined. Checked
    * before the agent turn; a refusal pauses the routine like a gone target.
    */
-  deliveryRefusal?: (routine: { agentSlug: string | null; channel: string; conversationRef: unknown }) => string | undefined;
+  deliveryRefusal?: (routine: { agentSlug: string | null; channel: string; chatRef: unknown }) => string | undefined;
   /**
    * #1744 / #1745 — which agent runs a routine (bound by id), or why none
    * may (`routineAgentBinding.ts`). Absent = no binding check (registry-less
@@ -364,7 +364,7 @@ export interface RoutineRunnerOptions {
    */
   manualRunRefusal?: (routineId: string) => Promise<string | undefined>;
   /**
-   * #1753 — remove the markdown transcripts of a conversation scope
+   * #1753 — remove the markdown transcripts of a chat scope
    * (`routine:<id>`) when the routine is deleted. Absent = nothing to remove.
    */
   purgeTranscripts?: (sessionScope: string) => Promise<void>;
@@ -392,7 +392,7 @@ export interface RoutineRunnerOptions {
  * those errors into user-facing messages.
  */
 /**
- * Spec 2042 §5.3 — the routine's conversation runs through a bot that is no
+ * Spec 2042 §5.3 — the routine's chat runs through a bot that is no
  * longer its agent's own. Its words would appear as another agent's (or
  * through a bot nobody stands behind): never delivered, the routine pauses.
  */
@@ -407,9 +407,9 @@ class OwnBotDeliveryRefusedError extends Error {
 // PUT failed, or another device deleted it): loading the chat there stores it
 // again, and the routine can simply be resumed.
 const WEB_CHAT_PAUSE_ADVICE =
-  'if the chat still exists in your browser, open it and resume the routine; otherwise delete the routine and create it again from an existing conversation';
+  'if the chat still exists in your browser, open it and resume the routine; otherwise delete the routine and create it again from an existing chat';
 const OWN_BOT_PAUSE_ADVICE =
-  "resume it once the bot is the agent's own again, or delete it and create it again in a conversation with the agent";
+  "resume it once the bot is the agent's own again, or delete it and create it again in a chat with the agent";
 
 export class RoutineRunner {
   private readonly store: RoutineStore;
@@ -518,9 +518,9 @@ export class RoutineRunner {
   ): Promise<Routine> {
     const routine = await this.store.get(id);
     // #1025 — scoped for the same reason as delete, and with a sharper
-    // consequence: a run delivers to the routine's OWN conversationRef, so
+    // consequence: a run delivers to the routine's OWN chatRef, so
     // an unscoped trigger let one principal push messages into another
-    // tenant's conversation on demand.
+    // tenant's chat on demand.
     if (!routine || !ownedBy(routine, scope)) {
       throw new RoutineNotFoundError(id);
     }
@@ -687,7 +687,7 @@ export class RoutineRunner {
     // #1071 — refuse a routine whose delivery handle the channel can never
     // deliver to (e.g. a web routine requested outside a saved chat) now,
     // rather than recording the same error on every cron fire.
-    sender.validateConversationRef?.(input.conversationRef ?? {});
+    sender.validateChatRef?.(input.chatRef ?? {});
 
     // Issue #506: check for a reconcile-eligible retry BEFORE the quota
     // gate. A retried `createRoutine` call for a routine that already
@@ -875,20 +875,20 @@ export class RoutineRunner {
   }
 
   /**
-   * Persist a materialised conversation reference onto a routine after a
+   * Persist a materialised chat reference onto a routine after a
    * channel sender resolved a cold-start delivery target into a live
-   * conversation. Best-effort: the JobScheduler is not touched (the
+   * chat. Best-effort: the JobScheduler is not touched (the
    * delivery handle has no bearing on cron firing) and a missing id is a
    * silent no-op — the routine simply re-resolves on its next run.
    */
-  async updateConversationRef(
+  async updateChatRef(
     id: string,
-    conversationRef: unknown,
+    chatRef: unknown,
   ): Promise<void> {
-    const updated = await this.store.updateConversationRef(id, conversationRef);
+    const updated = await this.store.updateChatRef(id, chatRef);
     if (!updated) {
       this.log(
-        `[routines/runner] updateConversationRef: routine ${id} not found (cold-start ref not persisted)`,
+        `[routines/runner] updateChatRef: routine ${id} not found (cold-start ref not persisted)`,
       );
     }
   }
@@ -1021,11 +1021,11 @@ export class RoutineRunner {
       // #1071 — a delivery target that no longer exists (a deleted web
       // chat) fails here, BEFORE the agent turn: otherwise every cron fire
       // would run a full turn whose output nobody can receive.
-      await sender.checkDeliverable?.(fresh.conversationRef);
+      await sender.checkDeliverable?.(fresh.chatRef);
       const refused = this.deliveryRefusal?.({
         agentSlug: fresh.agentSlug ?? null,
         channel: fresh.channel,
-        conversationRef: fresh.conversationRef,
+        chatRef: fresh.chatRef,
       });
       if (refused) throw new OwnBotDeliveryRefusedError(refused);
 
@@ -1101,7 +1101,7 @@ export class RoutineRunner {
       if (isWithheld(answer)) cardBody = undefined;
       accessScoped = lastRunCarriedScopedData(fresh);
       await sender.send({
-        conversationRef: fresh.conversationRef,
+        chatRef: fresh.chatRef,
         message: answer,
         // ADR 0424 §10 — a delivery with scoped data is not context later.
         ...(accessScoped ? { accessScoped: true } : {}),
@@ -1566,11 +1566,11 @@ function emptySlotsFor(
  * so it needs a structural/deep comparison rather than `===`; two calls
  * that agree on everything else but differ on `outputTemplate` are the
  * caller asking to change the template on an existing schedule, not a
- * retry, and must still surface as a name conflict), and `conversationRef`.
- * `conversationRef` is also caller-specified on the cold-start outreach
+ * retry, and must still surface as a name conflict), and `chatRef`.
+ * `chatRef` is also caller-specified on the cold-start outreach
  * path: `ManageRoutineTool.handleCreate` derives it from `targetEmail` via
  * `buildEmailColdStartTarget`, which resolves deterministically per email —
- * same `targetEmail` on both calls produces the same `conversationRef`
+ * same `targetEmail` on both calls produces the same `chatRef`
  * structure (a true retry), while a different `targetEmail` produces a
  * different one (a genuine new request, e.g. the same routine name aimed
  * at a different recipient). Excluding it would let a create for a new
@@ -1589,7 +1589,7 @@ function isSameRoutineRequest(
     existing.channel === input.channel &&
     existing.timeoutMs === (input.timeoutMs ?? 600_000) &&
     isDeepStrictEqual(existing.outputTemplate, input.outputTemplate ?? null) &&
-    isDeepStrictEqual(existing.conversationRef, input.conversationRef ?? {})
+    isDeepStrictEqual(existing.chatRef, input.chatRef ?? {})
   );
 }
 

@@ -2,7 +2,7 @@ export * from './pluginContext.js';
 // Spec 004 FR-B4 — PKCE (RFC 7636) helpers as pure SDK functions, for plugins
 // running their own redirect/OAuth flows alongside `ctx.flows`.
 export * from './pkce.js';
-export * from './conversation.js';
+export * from './chatHistory.js';
 export * from './limitSignal.js';
 export * from './toolControlFlowText.js';
 export * from './toolErrorNotice.js';
@@ -192,9 +192,9 @@ export * from './transcriptionGuardrails.js';
 // The fast path routes on it instead of an LLM call when one is installed.
 export * from './decisionModel.js';
 
-// #330 C3b — conversation-addressed proactive send ('conversationSend'):
-// post INTO a group conversation (the Facilitator's stall-nudges).
-export * from './conversationSend.js';
+// #330 C3b — chat-addressed proactive send ('chatSend'):
+// post INTO a group chat (the Facilitator's stall-nudges).
+export * from './chatSend.js';
 // #2088 — end of service: an archetype plugin ends its agents' processes.
 export * from './archetypeProcesses.js';
 // #2089 — question cards: typed questions out, typed answers in.
@@ -202,7 +202,7 @@ export * from './questionCard.js';
 
 // #2043 — native facilitators, plugin-first: the kernel keeps identity,
 // authenticated inbound events and sending; the engine lives in a plugin.
-export * from './conversationMessages.js';
+export * from './chatMessages.js';
 export * from './agentTurn.js';
 export * from './sessionCapabilities.js';
 export * from './facilitation.js';
@@ -252,7 +252,7 @@ export * from './conductorActionError.js';
 // to a directory person (`operatorDirectSend@1`), inside an operator grant.
 export * from './operatorDirectSend.js';
 
-// ADR 0415 — a plugin tool reads the uploads bound to its turn's conversation
+// ADR 0415 — a plugin tool reads the uploads bound to its turn's chat
 // (`turnUploads@1`); the bytes never reach a model.
 export * from './turnUploads.js';
 

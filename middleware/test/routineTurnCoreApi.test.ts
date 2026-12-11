@@ -20,7 +20,7 @@ import {
  *
  *   - every channel gets a principal (the bug),
  *   - an adapter-installed context is never overwritten (the regression risk:
- *     Teams' `conversationRef` IS the delivery handle),
+ *     Teams' `chatRef` IS the delivery handle),
  *   - the scope exits when the stream ends (`run`, not `enterWith`),
  *   - `canTargetOthers` stays closed for every channel.
  */
@@ -41,7 +41,7 @@ function realScope(seenInfos: RoutineTurnInfo[]): NonNullable<CreateCoreApiOptio
         tenant: info.tenant ?? TENANT,
         userId: info.userId,
         channel: info.channel,
-        conversationRef: info.conversationRef,
+        chatRef: info.chatRef,
         canTargetOthers: false,
       };
       return (fn) => routineTurnContext.run(ctx, fn);
@@ -85,7 +85,7 @@ function baseOptions(dispatcher: CreateCoreApiOptions['dispatcher']): CreateCore
 function telegramTurn(overrides: Partial<IncomingTurn> = {}): IncomingTurn {
   return {
     channelId: 'de.byte5.channel.telegram',
-    conversationId: 'chat-77',
+    chatId: 'chat-77',
     userRef: { kind: 'telegram-chat', id: 'tg-42', email: 'user@example.com' },
     text: 'welche Routinen habe ich?',
     ...overrides,
@@ -130,10 +130,10 @@ describe('CoreApi.handleTurnStream — #1086 channel-agnostic routine principal'
     // `channel` is the short binding type, so it matches what a channel plugin
     // registers its ProactiveSender under ('telegram', not the catalog id).
     assert.equal(seen[0]?.channel, 'telegram');
-    assert.deepEqual(seen[0]?.conversationRef, {
+    assert.deepEqual(seen[0]?.chatRef, {
       kind: 'channel',
       channelId: 'de.byte5.channel.telegram',
-      conversationId: 'chat-77',
+      chatId: 'chat-77',
     });
     // The operator-addressable id rides along for the Conductor binding.
     assert.equal(infos[0]?.principalRef, 'user@example.com');
@@ -220,13 +220,13 @@ describe('CoreApi.handleTurnStream — #1086 channel-agnostic routine principal'
       routineTurn: realScope([]),
     });
     // What the Teams adapter installs before calling handleTurnStream. Its
-    // conversationRef is the Bot Framework handle the proactive sender needs —
+    // chatRef is the Bot Framework handle the proactive sender needs —
     // replacing it would create undeliverable routines.
     const teamsCtx: ManageRoutineContext = {
       tenant: 'aad-tenant',
       userId: 'tg-42',
       channel: 'teams',
-      conversationRef: { serviceUrl: 'https://smba.trafficmanager.net/', conversation: { id: 'c1' } },
+      chatRef: { serviceUrl: 'https://smba.trafficmanager.net/', conversation: { id: 'c1' } },
       canTargetOthers: true,
     };
 
@@ -247,7 +247,7 @@ describe('CoreApi.handleTurnStream — #1086 channel-agnostic routine principal'
       tenant: 'aad-tenant',
       userId: 'someone-else',
       channel: 'teams',
-      conversationRef: { conversation: { id: 'previous-turn' } },
+      chatRef: { conversation: { id: 'previous-turn' } },
       canTargetOthers: true,
     };
 
@@ -391,7 +391,7 @@ describe('createCoreRoutineTurnScope — the kernel wiring of the #1086 producer
   const info: RoutineTurnInfo = {
     userId: 'key:abc',
     channel: 'api',
-    conversationRef: { kind: 'channel', channelId: 'x', conversationId: 'y' },
+    chatRef: { kind: 'channel', channelId: 'x', chatId: 'y' },
   };
 
   it('falls back to the deployment tenant and keeps cold-start outreach closed', () => {
@@ -423,7 +423,7 @@ describe('createCoreRoutineTurnScope — the kernel wiring of the #1086 producer
       tenant: 'deploy-tenant',
       userId,
       channel: 'teams',
-      conversationRef: {},
+      chatRef: {},
       canTargetOthers: false,
     });
 

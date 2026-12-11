@@ -48,7 +48,7 @@ export interface UploadTurnReach {
   readonly senderPrincipal: string;
   readonly turnKey: string;
   readonly messageId?: string;
-  readonly channelConversationId?: string;
+  readonly channelChatId?: string;
 }
 
 /** The two instance settings of ADR-0415, already validated. */
@@ -172,7 +172,7 @@ export function createTurnUploadsService(deps: TurnUploadsDeps, pluginId: string
       senderPrincipal: reach.senderPrincipal,
       turnKey: reach.turnKey,
       ...(reach.messageId !== undefined ? { messageId: reach.messageId } : {}),
-      ...(reach.channelConversationId !== undefined ? { channelConversationId: reach.channelConversationId } : {}),
+      ...(reach.channelChatId !== undefined ? { channelChatId: reach.channelChatId } : {}),
       windowStart: settings.windowMinutes > 0 ? new Date(at - settings.windowMinutes * MINUTE_MS) : null,
       // A setting shorter than 14 days bounds what a plugin read too; the bound
       // cutoff covers that (every upload ends then).

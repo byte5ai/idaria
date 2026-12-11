@@ -66,7 +66,7 @@ describe('ADR-0433 agents.upload_ingest (pg)', { skip: !pgAvailable }, () => {
 
   it('a binding is marked withheld from models, and the mark is read back', async () => {
     const bindings = new PostgresAttachmentBindingStore(pool);
-    const room = { scopeKind: 'conversation', scopeRef: 'teams-conv-1' };
+    const room = { scopeKind: 'chat', scopeRef: 'teams-conv-1' };
     await bindings.bindIfAbsent('teams/k1', room);
     assert.deepEqual(await bindings.get('teams/k1'), room);
     await bindings.markWithheldFromModels('teams/k1');

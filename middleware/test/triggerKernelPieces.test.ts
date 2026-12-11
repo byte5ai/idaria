@@ -26,7 +26,7 @@ import { columnsOf, createDataActionRunner, extractRows, toTableData } from '../
 import { NOTHING_TO_SAY, triggerTurnHint } from '../src/triggers/kernelExecutors.js';
 import { parseQuietHours, quietUntil, recipientKey } from '../src/triggers/proactiveGate.js';
 import type { TriggerStore } from '../src/triggers/triggerStore.js';
-import { conversationIdOf, triggerSummary } from '../src/triggers/triggerTools.js';
+import { chatIdOf, triggerSummary } from '../src/triggers/triggerTools.js';
 import type { Trigger } from '../src/triggers/types.js';
 import { createKernelExecutors } from './_helpers/kernelBuiltFactories.js';
 
@@ -38,10 +38,10 @@ const trigger = (over: Partial<Trigger> = {}): Trigger => ({
   origin: 'agent',
   ownerKey: null,
   purpose: 'Überfällige Rechnungen',
-  contextKind: 'conversation',
+  contextKind: 'chat',
   contextId: 'teams:19:abc',
   deliveryChannel: 'teams',
-  deliveryRef: { conversationId: '19:abc' },
+  deliveryRef: { chatId: '19:abc' },
   target: null,
   discretion: null,
   eventId: null,
@@ -89,7 +89,7 @@ describe('#2082 quiet hours', () => {
     assert.throws(() => parseQuietHours('22-7'));
   });
 
-  it('keys a conversation recipient by its context', () => {
+  it('keys a chat recipient by its context', () => {
     assert.equal(recipientKey(trigger()), 'teams:19:abc');
     assert.match(recipientKey(trigger({ contextKind: 'routine', contextId: 'r1' })), /^teams:ref:/);
   });
@@ -282,7 +282,7 @@ describe('#2079 / #2082 discretion of trigger output (INV-9)', () => {
     assert.equal(sent.length, 2);
   });
 
-  it('the turn runs seeded with the creating conversation; a withheld answer is not sent', async () => {
+  it('the turn runs seeded with the creating chat; a withheld answer is not sent', async () => {
     const sent: SemanticAnswer[] = [];
     let seed: SeededTurnDiscretion | undefined;
     const exec = build(sent, async () => {
@@ -298,7 +298,7 @@ describe('#2079 / #2082 discretion of trigger output (INV-9)', () => {
     assert.equal(sent.length, 0, 'nobody asked, so nothing is declined');
   });
 
-  it('a trigger no conversation created runs unseeded', async () => {
+  it('a trigger no chat created runs unseeded', async () => {
     let seed: SeededTurnDiscretion | undefined = { agentSlug: 'x', contextKey: 'x', readers: readersOf([]), labels: unionLabels([]) };
     const exec = build([], async () => {
       seed = seededDiscretionFor('erika');
@@ -320,23 +320,23 @@ describe('#2082 event intake', () => {
     router.addObserver(() => {
       throw new Error('observer bug');
     });
-    await router.emit('expenses.report.submitted', { eventKey: 'exp-17', conversationId: 'c' });
-    await router.emit('expenses.report.submitted', { conversationId: 'c' });
+    await router.emit('expenses.report.submitted', { eventKey: 'exp-17', chatId: 'c' });
+    await router.emit('expenses.report.submitted', { chatId: 'c' });
     assert.equal(seen.length, 2);
     assert.deepEqual(seen[0], ['expenses.report.submitted', 'exp-17']);
     assert.match(seen[1]?.[1] ?? '', /^[0-9a-f-]{36}$/);
   });
 
-  it('reads a conversation id from channel references', () => {
-    assert.equal(conversationIdOf({ conversation: { id: '19:x@thread.v2' } }), '19:x@thread.v2');
-    assert.equal(conversationIdOf({ sessionId: 's1' }), 's1');
+  it('reads a chat id from channel references', () => {
+    assert.equal(chatIdOf({ conversation: { id: '19:x@thread.v2' } }), '19:x@thread.v2');
+    assert.equal(chatIdOf({ sessionId: 's1' }), 's1');
     // A Bot Framework reference: `channelId` names the platform, not the chat.
     assert.equal(
-      conversationIdOf({ channelId: 'msteams', serviceUrl: 'https://smba.example/', conversation: { id: '19:x@thread.v2', conversationType: 'groupChat' }, bot: { id: '28:b' } }),
+      chatIdOf({ channelId: 'msteams', serviceUrl: 'https://smba.example/', conversation: { id: '19:x@thread.v2', conversationType: 'groupChat' }, bot: { id: '28:b' } }),
       '19:x@thread.v2',
     );
-    assert.equal(conversationIdOf({ channelId: 'C123' }), 'C123', 'a Slack channel reference');
-    assert.match(conversationIdOf('opaque'), /^ref-/);
+    assert.equal(chatIdOf({ channelId: 'C123' }), 'C123', 'a Slack channel reference');
+    assert.match(chatIdOf('opaque'), /^ref-/);
   });
 });
 

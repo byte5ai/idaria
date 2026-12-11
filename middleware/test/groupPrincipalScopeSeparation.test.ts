@@ -52,7 +52,7 @@ describe('ADR 0463 — a group principal and a group scope never meet', () => {
   });
 
   it('a user principal is no scope prefix, a personal scope is no principal', () => {
-    assert.equal(parseSessionScope('user:ann@example.com').kind, 'conversation');
+    assert.equal(parseSessionScope('user:ann@example.com').kind, 'chat');
     assert.equal(parsePrincipal('personal:ann'), undefined);
     assert.equal(parsePrincipal('org:acme'), undefined);
   });

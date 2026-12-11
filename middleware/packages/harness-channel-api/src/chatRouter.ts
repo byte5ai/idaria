@@ -47,12 +47,12 @@ export const CHAT_ROUTE = '/chat';
 const ChatRequestSchema = z
   .object({
     message: z.string().min(1, 'message must be a non-empty string'),
-    /** Caller-supplied thread id. Omitted → a fresh conversation per call. */
-    conversationId: z.string().min(1).max(200).optional(),
+    /** Caller-supplied thread id. Omitted → a fresh chat per call. */
+    chatId: z.string().min(1).max(200).optional(),
   })
   // #1109 defect 1 — reject rather than silently strip unknown fields. Zod
   // drops unrecognized keys by default, so a caller sending `stream`, `locale`
-  // or a `conversationID` typo got a 200 with those fields quietly ignored and
+  // or a `chatID` typo got a 200 with those fields quietly ignored and
   // no way to learn they were unsupported. `.strict()` turns each unknown key
   // into an `unrecognized_keys` issue that names the field, and the existing
   // 400 path below already forwards `parsed.error.issues` verbatim — so the
@@ -116,11 +116,11 @@ function withProvenance(event: ChatStreamEvent): ChatStreamEvent {
 }
 
 /**
- * Derives the internal conversationId from the (fixed, never caller-
- * controlled) key id and the caller-supplied conversationId.
+ * Derives the internal chatId from the (fixed, never caller-
+ * controlled) key id and the caller-supplied chatId.
  *
  * This is NOT the same as namespacing via plain string concatenation
- * (`${keyId}:${callerConversationId}`), which was the original approach and
+ * (`${keyId}:${callerChatId}`), which was the original approach and
  * is unsafe: `CoreApi.handleTurnStream` folds this value into a scope string
  * that downstream `SessionLogger`'s `sanitizeScope` mangles — punctuation
  * runs (any char outside `[a-zA-Z0-9_-]`) collapse to a single `-`, the
@@ -128,7 +128,7 @@ function withProvenance(event: ChatStreamEvent): ChatStreamEvent {
  * caller-supplied ids can therefore land on the IDENTICAL sanitized scope
  * under the same key — e.g. `"case/a"` and `"case?a"` both sanitize to
  * `...-case-a`, and two long ids that only differ past the truncation cutoff
- * sanitize identically too. Either lets one conversation thread recall
+ * sanitize identically too. Either lets one chat thread recall
  * another thread's memory/graph content under the same key.
  *
  * A fixed-width (64 hex chars, well under the 80-char cap), collision-
@@ -137,13 +137,13 @@ function withProvenance(event: ChatStreamEvent): ChatStreamEvent {
  * alphanumeric, so nothing about it can be mangled or truncated into
  * colliding with a different digest.
  */
-export function internalConversationId(keyId: string, callerConversationId: string): string {
-  return createHash('sha256').update(`${keyId}:${callerConversationId}`).digest('hex');
+export function internalChatId(keyId: string, callerChatId: string): string {
+  return createHash('sha256').update(`${keyId}:${callerChatId}`).digest('hex');
 }
 
 export interface ApiChatRouterDeps {
   /** Channel id this plugin registered under (== `ctx.agentId`). Scopes the
-   *  orchestrator's conversation-id derivation, same as every other channel. */
+   *  orchestrator's chat-id derivation, same as every other channel. */
   channelId: string;
   core: Pick<CoreApi, 'handleTurnStream'>;
   apiKeys: ApiKeyStore;
@@ -236,7 +236,7 @@ export function createApiChatRouter(deps: ApiChatRouterDeps): Router {
       try {
         // #1826 (ADR-0182) — an API key is its own identity (issue #438), so
         // its turns run in that key's one-person room: `metadata.origin` names
-        // the key (never the caller-supplied `conversationId`), which gives it
+        // the key (never the caller-supplied `chatId`), which gives it
         // its own `user` tier under `enforce` / `enforce-strict` and a
         // one-person audience under `members`. Two keys of one agent no longer
         // read each other's notes. Under `off` the agent keeps one shared tree
@@ -245,27 +245,27 @@ export function createApiChatRouter(deps: ApiChatRouterDeps): Router {
           channelId: deps.channelId,
           // #1106 — routing selector: stable per API key, never
           // caller-controlled, so an operator can bind an agent to this key.
-          // Deliberately SEPARATE from `conversationId` below, which stays the
-          // per-conversation `internalConversationId` hash (the memory scope)
+          // Deliberately SEPARATE from `chatId` below, which stays the
+          // per-chat `internalChatId` hash (the memory scope)
           // and must not be reused as the binding selector. Key format lives in
           // `channelKeyOf` (same value as `userRef.id`).
           channelKey: channelKeyOf(key.keyId),
           // Namespaced by key identity: CoreApi derives its scope as
-          // `${channelId}::${conversationId}` (same channelId for every key
+          // `${channelId}::${chatId}` (same channelId for every key
           // hitting this plugin), and same-scope recall does NOT check
-          // userRef. An unnamespaced caller-supplied conversationId would let
+          // userRef. An unnamespaced caller-supplied chatId would let
           // two different API keys collide on the exact same core-side scope
-          // by sending the same conversationId — cross-key context/transcript
+          // by sending the same chatId — cross-key context/transcript
           // leakage. Hashing `key.keyId` (a per-key UUID, never
           // caller-controlled) together with the caller-supplied
-          // conversationId — rather than plain string concatenation — makes
+          // chatId — rather than plain string concatenation — makes
           // both that cross-key collision AND same-key collisions via lossy
           // downstream sanitization structurally impossible; see
-          // `internalConversationId`'s doc comment for why concatenation
+          // `internalChatId`'s doc comment for why concatenation
           // alone isn't enough.
-          conversationId: internalConversationId(
+          chatId: internalChatId(
             key.keyId,
-            parsed.data.conversationId ?? randomUUID(),
+            parsed.data.chatId ?? randomUUID(),
           ),
           // Design decision (issue #438): the key IS its own identity — not a
           // delegate for a human end-user. No impersonation surface.

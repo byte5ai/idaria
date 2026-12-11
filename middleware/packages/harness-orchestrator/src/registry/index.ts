@@ -431,28 +431,28 @@ export class OrchestratorRegistry {
   adoptSelection(selection: AgentSelectionRow): void {
     const snap = this.snapshot;
     if (!snap) return;
-    const others = this.selectionsWithout(selection.channelType, selection.conversationKey, selection.principal);
+    const others = this.selectionsWithout(selection.channelType, selection.chatKey, selection.principal);
     this.adoptSnapshot({ ...snap, selections: [...others, selection] });
   }
 
   /** #2055 — the counterpart of {@link adoptSelection} for a cleared selection. */
-  forgetSelection(channelType: string, conversationKey: string, principal: string): void {
+  forgetSelection(channelType: string, chatKey: string, principal: string): void {
     const snap = this.snapshot;
     if (!snap) return;
-    this.adoptSnapshot({ ...snap, selections: this.selectionsWithout(channelType, conversationKey, principal) });
+    this.adoptSnapshot({ ...snap, selections: this.selectionsWithout(channelType, chatKey, principal) });
   }
 
-  private selectionsWithout(channelType: string, conversationKey: string, principal: string): AgentSelectionRow[] {
+  private selectionsWithout(channelType: string, chatKey: string, principal: string): AgentSelectionRow[] {
     return (this.snapshot?.selections ?? []).filter(
-      (s) => !(s.channelType === channelType && s.conversationKey === conversationKey && s.principal === principal),
+      (s) => !(s.channelType === channelType && s.chatKey === chatKey && s.principal === principal),
     );
   }
 
   /**
    * #2055 — the instance entry of the default-agent table, when it names an
    * agent the registry serves. `undefined` for `off`, no entry, or an agent
-   * that is not enabled or not built. For consumers without a conversation
-   * (`chatAgent@1`); conversations route through `ManagementRouter`.
+   * that is not enabled or not built. For consumers without a chat
+   * (`chatAgent@1`); chats route through `ManagementRouter`.
    */
   instanceDefaultSlug(): string | undefined {
     const entry = (this.snapshot?.defaultEntries ?? []).find(
@@ -749,7 +749,7 @@ export class OrchestratorRegistry {
    *
    * Checked BEFORE `channel_bindings` and reported as exclusive, because a
    * provisioned bot is the one routing input that cannot be ambiguous.
-   * Several bots share one group chat, so a binding on that conversation
+   * Several bots share one group chat, so a binding on that chat
    * names a chat, not a bot; if it were allowed to win, every bot in the chat
    * would answer as the same agent — which is precisely the failure this
    * exists to prevent. A stale `channel_bindings` row pointing the bot key
@@ -797,9 +797,9 @@ export class OrchestratorRegistry {
    * missing without a second lookup.
    */
   /**
-   * #2088 — the DELETED agent this conversation is bound to, if any. A
+   * #2088 — the DELETED agent this chat is bound to, if any. A
    * binding outlives its agent's deletion (the row is a tombstone), and the
-   * conversation must not be answered by somebody else in its place: the
+   * chat must not be answered by somebody else in its place: the
    * resolver refuses the turn. `undefined` = not bound to a deleted agent.
    */
   deletedBindingOwnerFor(channelType: string, channelKey: string): AgentTombstone | undefined {
@@ -822,7 +822,7 @@ export class OrchestratorRegistry {
    *
    * Inbound routing asks "whose turn is this key", and both methods above
    * answer that. Speaking asks the opposite question: an agent is about to
-   * publish something into a conversation, and it must appear as ITSELF. In a
+   * publish something into a chat, and it must appear as ITSELF. In a
    * group chat with several provisioned bots, posting through whichever
    * identity happens to be handy makes one bot say another one's words under
    * its own name and avatar — indistinguishable, from the chat, from the

@@ -34,7 +34,7 @@ export interface PromptMaskOptions {
   readonly stage?: PrivacyEgressStage;
   /** Compute the outcome without extending the map or booking anything. */
   readonly preview?: boolean;
-  /** #1541 — `context` for text from earlier conversations (a replayed user
+  /** #1541 — `context` for text from earlier chats (a replayed user
    *  message); absent ⇒ the user's own text of this turn. */
   readonly origin?: PrivacyPromptOrigin;
 }

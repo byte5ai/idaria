@@ -22,7 +22,7 @@ import type { ConductorRunStore } from './runStore.js';
 import { resolveAwaitHolders } from './awaitStore.js';
 import {
   DiscussionAgentHasNoIdentityError,
-  DiscussionConversationBusyError,
+  DiscussionChatBusyError,
   DiscussionInvalidInputError,
 } from './discussionService.js';
 import type { ConductorDiscussionService } from './discussionService.js';
@@ -79,7 +79,7 @@ export interface ConductorRouterDeps {
   workflowStore: ConductorWorkflowStore;
   runStore: ConductorRunStore;
   awaitStore: ConductorAwaitStore;
-  /** Starts an agent topic discussion in a bound conversation. Optional: absent
+  /** Starts an agent topic discussion in a bound chat. Optional: absent
    *  on hosts without Postgres (the whole ephemeral machinery is inert there). */
   discussionService?: ConductorDiscussionService;
   groupStore: ConductorGroupStore;
@@ -676,7 +676,7 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
   });
 
   /**
-   * Start a topic discussion between two agents in one conversation. The run
+   * Start a topic discussion between two agents in one chat. The run
    * is an ordinary ephemeral run: an operator sees and stops it under
    * `/api/v1/operator/execution` (`discussions`, #2067).
    */
@@ -691,7 +691,7 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
     try {
       const handle = await deps.discussionService.start({
         channelType: typeof body.channelType === 'string' ? body.channelType : 'teams',
-        conversationId: body.conversationId as string,
+        chatId: body.chatId as string,
         // Two or more, in speaking order; the first opens and closes. The older
         // agentA/agentB spelling still works so an existing caller or smoke
         // script does not break on the widening.
@@ -711,8 +711,8 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
         res.status(400).json({ code: 'conductor.discussion_invalid', message: err.message });
         return;
       }
-      if (err instanceof DiscussionConversationBusyError) {
-        res.status(409).json({ code: 'conductor.discussion_conversation_busy', message: err.message });
+      if (err instanceof DiscussionChatBusyError) {
+        res.status(409).json({ code: 'conductor.discussion_chat_busy', message: err.message });
         return;
       }
       // ADR-0018 — the operator route needs the same authorization as a start

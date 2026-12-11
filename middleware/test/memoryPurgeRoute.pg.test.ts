@@ -43,7 +43,7 @@ describe('memory-purge router · audit on real Postgres', () => {
       assert.equal(r.status, 200, JSON.stringify(r.body));
       const row = await pool.query<Record<string, unknown>>(
         `SELECT actor, actor_id, actor_email, axis, selector, status,
-                scratch_deleted, kg_deleted, conversation_deleted, completed_at
+                scratch_deleted, kg_deleted, chat_history_deleted, completed_at
            FROM memory_purge_audit WHERE id = $1`,
         [r.body['auditId']],
       );
@@ -56,7 +56,7 @@ describe('memory-purge router · audit on real Postgres', () => {
       assert.equal(audit['status'], 'completed');
       assert.equal(audit['scratch_deleted'], 2);
       assert.equal(audit['kg_deleted'], 1);
-      assert.equal(audit['conversation_deleted'], 17);
+      assert.equal(audit['chat_history_deleted'], 17);
       assert.ok(audit['completed_at'] instanceof Date);
 
       // The same purge sits in the admin trail (/admin/audit) next to the
@@ -74,7 +74,7 @@ describe('memory-purge router · audit on real Postgres', () => {
         kg: 1,
         kgDeowned: 0,
         kgExcerpts: 0,
-        conversation: 17,
+        chat: 17,
         datasets: 0,
         processes: 0,
         identity: 0,

@@ -19,7 +19,7 @@ describe('operator install intents', () => {
     assert.equal(intents.take('other', 'teams', ['team-1']), undefined);
     assert.equal(intents.take('lead', 'teams', ['team-2']), undefined);
     assert.equal(intents.take('lead', 'slack', ['team-1']), undefined);
-    assert.equal(intents.take('lead', 'teams', ['conversation', 'team-1']), 'user:olga@example.org');
+    assert.equal(intents.take('lead', 'teams', ['chat', 'team-1']), 'user:olga@example.org');
     assert.equal(intents.take('lead', 'teams', ['team-1']), undefined);
   });
 

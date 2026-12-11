@@ -28,7 +28,7 @@ import {
   USER_KEYS,
   MK_OWNER_SETS,
   MK_VISIBILITIES,
-  NATIVE_CONVERSATION,
+  NATIVE_CHAT,
   TEAMS_TEAM_ID,
   USERS,
   graphScope,
@@ -63,7 +63,7 @@ export const EMBEDDING_DIM = 768;
  * Search groups. Read paths cap results at 50, so every memory and excerpt is
  * embedded on the one-hot axis of its (owners × visibility) group: a query on
  * that axis with `minSimilarity` 0.5 returns that group and nothing else
- * (≤ 27 items). Turns sit on the axis of their conversation keyword.
+ * (≤ 27 items). Turns sit on the axis of their chat keyword.
  */
 export function mkGroup(mk: Pick<MkItem, 'owners' | 'visibility'>): number {
   return (
@@ -90,7 +90,7 @@ function turnAxis(t: TurnItem): number {
   );
 }
 
-/** The vector a turn search for `t`'s conversation uses. */
+/** The vector a turn search for `t`'s chat uses. */
 export function turnQueryVector(t: Pick<TurnItem, 'agent' | 'context' | 'sender'>): number[] {
   return axis(turnAxis(t as TurnItem));
 }
@@ -142,7 +142,7 @@ export function scratchPath(s: ScratchItem, users: UserIds): string {
     case 'context-user':
       return `${contextTierRoot(slug, 'user', memoryContextKey('teams', USERS.alice))}/${file}`;
     case 'context-channel':
-      return `${contextTierRoot(slug, 'channel', memoryContextKey('teams', NATIVE_CONVERSATION[s.context as 'room1']))}/${file}`;
+      return `${contextTierRoot(slug, 'channel', memoryContextKey('teams', NATIVE_CHAT[s.context as 'room1']))}/${file}`;
     case 'context-team':
       return `${contextTierRoot(slug, 'team', memoryContextKey('teams', TEAMS_TEAM_ID))}/${file}`;
     case 'members':
@@ -281,7 +281,7 @@ export async function seedWorld(
       ...(owners ? { aclOwners: owners, involvedIdariaUserIds: involved } : {}),
       ...(mk.visibility === 'absent' ? {} : { visibility: mk.visibility }),
       ...(mk.originAgent === 'none' ? {} : { originAgent: AGENTS[mk.originAgent] }),
-      ...(mk.authorship === 'conversation' ? {} : { manuallyAuthored: true }),
+      ...(mk.authorship === 'chat' ? {} : { manuallyAuthored: true }),
       ...(mk.provenance === 'stamped-unprotected' ? { unprotected: true } : {}),
       ...(mk.provenance === 'derived-from-unprotected-turn'
         ? { derivedFromTurnIds: [unprotectedTurn(mk.tenant)] }

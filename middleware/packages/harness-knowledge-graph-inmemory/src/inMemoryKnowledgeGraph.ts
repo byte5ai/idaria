@@ -3,14 +3,14 @@ import { randomUUID } from 'node:crypto';
 import {
   agentInvocationNodeId,
   agentScopePrefix,
-  matchesConversationScope,
+  matchesChatScope,
   channelIdentityNodeId,
   parseChannelIdentityNodeId,
   type UserChannelIdentity,
   SYSTEM_ACTOR_IDARIA_USER_ID,
   type ChannelKind,
-  CONVERSATION_HISTORY_NODE_TYPES,
-  type ConversationHistoryPurgeFilter,
+  CHAT_HISTORY_NODE_TYPES,
+  type ChatHistoryPurgeFilter,
   entityNodeId,
   excerptMergeCandidateNodeId,
   inconsistencyNodeId,
@@ -164,7 +164,7 @@ function visibleToAudience(
 /**
  * Member-scoped memory parity with Neon: a memorable row an operator wrote,
  * not one T3 durable auto-promotion marked `manuallyAuthored` — that one came
- * out of a conversation (`created_by` = `auto:…`) and belongs to its owners.
+ * out of a chat (`created_by` = `auto:…`) and belongs to its owners.
  */
 /** An MK's `acl_owners` (empty when unset). */
 function ownersOf(node: GraphNode): string[] {
@@ -857,7 +857,7 @@ export class InMemoryKnowledgeGraph implements KnowledgeGraph {
     for (const node of this.nodes.values()) {
       if (node.type !== 'Turn') continue;
       if (excludeTurnIds.has(node.id)) continue;
-      // #1096 — tail-only turns are conversation, not knowledge: the session
+      // #1096 — tail-only turns are chat, not knowledge: the session
       // tail reads them, recall must not.
       if (node.props['tailOnly'] === true) continue;
       if (opts.excludeUnprotected === true && node.props['unprotected'] === true) continue;
@@ -1872,15 +1872,15 @@ export class InMemoryKnowledgeGraph implements KnowledgeGraph {
   }
 
   /**
-   * #1334 — the ONE selection behind {@link countConversationHistory} and
-   * {@link purgeConversationHistory}; mirrors the Neon CTE rule for rule:
+   * #1334 — the ONE selection behind {@link countChatHistory} and
+   * {@link purgeChatHistory}; mirrors the Neon CTE rule for rule:
    * roots by scope / user, then the Run, Plan, invocations, tool calls and
    * steps of a selected Turn by edge, Facts derived only from selected Turns,
    * and Sessions left without a Turn. This backend keeps scope / user in
    * props instead of columns.
    */
-  private conversationHistorySelection(
-    filter: ConversationHistoryPurgeFilter,
+  private chatHistorySelection(
+    filter: ChatHistoryPurgeFilter,
   ): Set<string> {
     const prefix =
       filter.agentSlug !== undefined ? agentScopePrefix(filter.agentSlug) : undefined;
@@ -1890,11 +1890,11 @@ export class InMemoryKnowledgeGraph implements KnowledgeGraph {
     const sources = (to: string, type: string): string[] =>
       edges.filter((e) => e.to === to && e.type === type).map((e) => e.from);
 
-    const conversations = filter.conversationScopes;
+    const chats = filter.chatScopes;
     const scopeMatches = (node: GraphNode): boolean => {
       const scope = node.props['scope'];
-      if (conversations !== undefined) {
-        if (typeof scope !== 'string' || !matchesConversationScope(scope, conversations)) return false;
+      if (chats !== undefined) {
+        if (typeof scope !== 'string' || !matchesChatScope(scope, chats)) return false;
       }
       if (prefix === undefined) return true;
       return typeof scope === 'string' && matchesAgentScopePrefix(scope, prefix);
@@ -1907,7 +1907,7 @@ export class InMemoryKnowledgeGraph implements KnowledgeGraph {
       userIds.has(node.props['userId']) ||
       (node.type === 'Turn' && targets(node.id, 'BELONGS_TO').includes(userNode));
 
-    const directTypes: readonly string[] = CONVERSATION_HISTORY_NODE_TYPES;
+    const directTypes: readonly string[] = CHAT_HISTORY_NODE_TYPES;
     const roots = new Set<string>();
     for (const node of this.nodes.values()) {
       if (directTypes.includes(node.type) && scopeMatches(node) && userMatches(node)) {
@@ -1959,16 +1959,16 @@ export class InMemoryKnowledgeGraph implements KnowledgeGraph {
     return selection;
   }
 
-  async countConversationHistory(
-    filter: ConversationHistoryPurgeFilter,
+  async countChatHistory(
+    filter: ChatHistoryPurgeFilter,
   ): Promise<{ count: number }> {
-    return { count: this.conversationHistorySelection(filter).size };
+    return { count: this.chatHistorySelection(filter).size };
   }
 
-  async purgeConversationHistory(
-    filter: ConversationHistoryPurgeFilter,
+  async purgeChatHistory(
+    filter: ChatHistoryPurgeFilter,
   ): Promise<{ deletedNodes: number }> {
-    const selection = this.conversationHistorySelection(filter);
+    const selection = this.chatHistorySelection(filter);
     for (const id of selection) {
       this.nodes.delete(id);
       this.embeddings.delete(id);

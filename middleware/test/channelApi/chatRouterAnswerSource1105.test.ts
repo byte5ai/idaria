@@ -145,7 +145,7 @@ function buildClient(
         handleTurnStream(turn: IncomingTurn) {
           return orchestrator.chatStream({
             userMessage: turn.text,
-            sessionScope: turn.conversationId,
+            sessionScope: turn.chatId,
           });
         },
       },
@@ -162,7 +162,7 @@ async function runTurn(
   const res = await client.fetch('/chat', {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${created.token}` },
-    body: JSON.stringify({ message: 'Lege eine Routine an.', conversationId: 'conv-1105' }),
+    body: JSON.stringify({ message: 'Lege eine Routine an.', chatId: 'conv-1105' }),
   });
   assert.equal(res.status, 200);
   const events = parseNdjson(await res.text());

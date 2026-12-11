@@ -12,11 +12,11 @@
 // From then on the key is routed exactly like a provisioned Teams bot:
 //
 //   - inbound: the adapter resolves the turn on the bot's key as well as the
-//     conversation's (`resolve(channelType, botKey)`), and an exclusive hit
+//     chat's (`resolve(channelType, botKey)`), and an exclusive hit
 //     wins — a message to the agent's bot goes to that agent and to nobody
 //     else, without a model in between;
 //   - outbound: the answer goes out through the bot that received the turn,
-//     and kernel-initiated posts (`conversationSend@1`, facilitation, consulted
+//     and kernel-initiated posts (`chatSend@1`, facilitation, consulted
 //     agents) carry `asChannelKey` = this key, which the provider honours or
 //     refuses (`supports.asChannelKey`).
 //
@@ -63,7 +63,7 @@ export interface AgentIdentityDescription {
   /**
    * The bot's routing key, the SAME string the adapter resolves inbound
    * turns on and honours as `asChannelKey`. Lowercase; it must not be a
-   * conversation id. Telegram `tg:<botId>`, Discord `discord-app:<appId>`,
+   * chat id. Telegram `tg:<botId>`, Discord `discord-app:<appId>`,
    * Slack `slack-bot:<botUserId>`.
    */
   readonly channelKey: string;
@@ -130,10 +130,10 @@ export interface AgentIdentityProvider {
   defaultChannelKey?(): string | undefined;
   /**
    * Optional: the agent bots (routing keys) that are members of this
-   * conversation, as far as the plugin has seen. Used for "who can be heard
+   * chat, as far as the plugin has seen. Used for "who can be heard
    * here" — an agent whose bot is not in the group cannot post into it.
    */
-  presentIn?(conversationId: string): Promise<readonly string[]>;
+  presentIn?(chatId: string): Promise<readonly string[]>;
 }
 
 /**

@@ -37,8 +37,8 @@ export {
 export {
   WEB_ROUTINE_CHANNEL,
   createWebChatProactiveSender,
-  webChatConversationRef,
-  type WebChatConversationRef,
+  webChatRef,
+  type WebChatRef,
   type WebChatProactiveSenderOptions,
 } from './webChatProactiveSender.js';
 

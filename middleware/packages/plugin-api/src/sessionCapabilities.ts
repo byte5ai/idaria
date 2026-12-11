@@ -1,6 +1,6 @@
 // Channel readiness and per-session capability snapshot (#2043, #2077).
 //
-// What an agent can perceive and do in a conversation is limited by the
+// What an agent can perceive and do in a chat is limited by the
 // channel and its media, not by the agent. Channel plugins declare it through
 // the channel-sdk; the kernel exposes it to engine plugins through the two
 // read services below. A missing capability is information, never an error.
@@ -14,14 +14,14 @@ export const SESSION_CAPABILITIES_SERVICE_NAME = 'sessionCapabilities';
  * must not start. The ones in use:
  *
  * - `no_identity`        the agent has no identity of its own on the channel
- * - `app_not_installed`  its app is not installed in the conversation
+ * - `app_not_installed`  its app is not installed in the chat
  * - `consent_missing`    installed, but it may not read every message
  * - `cannot_post`        it cannot post there (no reference, last post failed)
  * - `graph_forbidden`    the instance lacks the permission to check or repair
  * - `graph_error`        the platform API answered with an error
  * - `graph_unavailable`  the instance has no credentials for the platform API
  * - `team_unknown`       a team channel whose team the channel has not seen yet
- * - `unsupported_conversation`  this kind of conversation cannot be moderated
+ * - `unsupported_chat`  this kind of chat cannot be moderated
  * - `package_outdated`   (repair) the published app lacks the permissions
  */
 export type ChannelReadinessCode =
@@ -33,7 +33,7 @@ export type ChannelReadinessCode =
   | 'graph_error'
   | 'graph_unavailable'
   | 'team_unknown'
-  | 'unsupported_conversation'
+  | 'unsupported_chat'
   | 'package_outdated';
 
 export interface ChannelReadinessIssue {
@@ -43,7 +43,7 @@ export interface ChannelReadinessIssue {
   message: string;
 }
 
-/** Whether an agent's own identity can moderate a conversation: installed
+/** Whether an agent's own identity can moderate a chat: installed
  *  there, allowed to read every message, able to post. */
 export interface ChannelReadinessReport {
   ready: boolean;
@@ -55,17 +55,17 @@ export interface ChannelReadinessReport {
   /** Empty when `ready`. One entry per thing that is missing. */
   missing: readonly ChannelReadinessIssue[];
   /** `false` when the channel declares that it delivers every message but
-   *  could not check this conversation (the report then states the absence
+   *  could not check this chat (the report then states the absence
    *  of a known obstacle, not a verified state). Absent or `true` = checked.
    *  A channel type that registered no readiness provider at all is NOT
-   *  ready: it reports `unsupported_conversation`. */
+   *  ready: it reports `unsupported_chat`. */
   verified?: boolean;
 }
 
 export interface ChannelReadinessRequest {
   agentSlug: string;
   channelType: string;
-  conversationId: string;
+  chatId: string;
 }
 
 /** What a consent repair did (Teams: upgrade the app installation in the chat
@@ -84,7 +84,7 @@ export type ChannelConsentRepairOutcome =
 export interface ChannelReadinessService {
   check(request: ChannelReadinessRequest): Promise<ChannelReadinessReport>;
   /** Try to repair missing consent for the agent's own identity in this
-   *  conversation. Optional — feature-detect on older kernels. Answers
+   *  chat. Optional — feature-detect on older kernels. Answers
    *  `failed / unsupported` when the channel offers no repair. */
   repairConsent?(request: ChannelReadinessRequest): Promise<ChannelConsentRepairOutcome>;
 }
@@ -111,9 +111,9 @@ export type SessionOutputCapability =
 
 export interface SessionCapabilitySnapshot {
   channelType: string;
-  conversationId: string;
+  chatId: string;
   /** The live session (meeting) the snapshot is about; absent for the
-   *  conversation's asynchronous baseline. */
+   *  chat's asynchronous baseline. */
   sessionRef?: string;
   modality: 'chat' | 'online' | 'hybrid';
   inputs: readonly SessionInputCapability[];
@@ -128,18 +128,18 @@ export interface SessionCapabilitiesService {
   getSnapshot(request: {
     agentSlug: string;
     channelType: string;
-    conversationId: string;
+    chatId: string;
     sessionRef?: string;
   }): Promise<SessionCapabilitySnapshot>;
   /** Fires when a channel reports a changed snapshot mid-session, for
-   *  conversations the agent holds a message subscription for. Read
+   *  chats the agent holds a message subscription for. Read
    *  `getSnapshot` on demand as well; a channel may never push. */
   onChange(
     agentSlug: string,
     handler: (snapshot: SessionCapabilitySnapshot) => void | Promise<void>,
   ): () => void;
   /** Meeting lifecycle (#2043): start, end, participants joining and leaving.
-   *  Delivered only for conversations the agent holds a message subscription
+   *  Delivered only for chats the agent holds a message subscription
    *  for; the kernel stores nothing. Optional — feature-detect. */
   onSessionEvent?(
     agentSlug: string,
@@ -154,7 +154,7 @@ export type SessionEventKind =
   | 'participant_left';
 
 export interface SessionEventParticipant {
-  /** Channel-user namespace, as in `ConversationMessageRecord.author`. */
+  /** Channel-user namespace, as in `ChatMessageRecord.author`. */
   kind: string;
   id: string;
   displayName?: string;
@@ -165,7 +165,7 @@ export interface SessionEventParticipant {
 /** One session event as an engine receives it. */
 export interface SessionEventRecord {
   channelType: string;
-  conversationId: string;
+  chatId: string;
   /** The live session (meeting) the event is about. */
   sessionRef: string;
   kind: SessionEventKind;

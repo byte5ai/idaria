@@ -28,19 +28,19 @@ export {
   type LinkOffer,
 } from './channelIdentityLinks.js';
 
-// #330 B1 — group-conversation primitives: conversation type + roster,
+// #330 B1 — group-chat primitives: chat type + roster,
 // membership lifecycle events, and Principal-addressed targeted delivery.
 // All optional capabilities; classic adapters are untouched.
 export {
-  isGroupConversation,
-  type ConversationType,
-  type ConversationParticipant,
-  type ConversationRoster,
-  type ConversationRosterProvider,
-  type ConversationRosterRequest,
-  type ConversationRosterStatus,
+  isGroupChat,
+  type ChatType,
+  type ChatRosterMember,
+  type ChatRoster,
+  type ChatRosterProvider,
+  type ChatRosterRequest,
+  type ChatRosterStatus,
   rosterStatusOf,
-} from './conversationRoster.js';
+} from './chatRoster.js';
 // People directory — a channel plugin's searchable "who is <name>?" (Conductor
 // human-step principal resolution). Optional capability like the roster.
 export type {
@@ -59,7 +59,7 @@ export type {
 } from './directorySource.js';
 export type {
   BotAddedEvent,
-  ConversationMembershipEvent,
+  ChatMembershipEvent,
   MembersAddedEvent,
   MembersRemovedEvent,
 } from './membershipEvent.js';
@@ -87,8 +87,8 @@ export type {
   MessageCardAnswer,
   QuestionCard,
 } from '@idaria/plugin-api';
-// #330 C3b - conversation-addressed proactive send (group nudges).
-export type { ConversationReactionOutcome, ConversationSendOptions, ConversationSendProvider } from './conversationSend.js';
+// #330 C3b - chat-addressed proactive send (group nudges).
+export type { ChatReactionOutcome, ChatSendOptions, ChatSendProvider } from './chatSend.js';
 export type {
   AgentIdentityDescription,
   AgentIdentityField,
@@ -107,11 +107,11 @@ export type {
   CoInviteRemoval,
   CoInviteRemovalRequest,
   CoInviteRequest,
-  ConversationCoInviteProvider,
+  ChatCoInviteProvider,
 } from './coInvite.js';
 // #2043 - native facilitators: authenticated inbound messages, readiness and
 // per-session capabilities.
-export type { ConversationMessageEvent } from './conversationMessage.js';
+export type { ChatMessageEvent } from './chatMessage.js';
 export type {
   ChannelReadinessProvider,
   MeetingSourceProvider,
@@ -131,7 +131,7 @@ export {
 // US7 per-binding routing — resolve the *scoped* ChatAgent bound to a turn's
 // (channelType, channelKey) via the platform channelResolver. Direct-agent
 // channels (Teams, Telegram) MUST call this per turn instead of caching
-// getChatAgent(ctx), so each conversation reaches the Agent it was bound to.
+// getChatAgent(ctx), so each chat reaches the Agent it was bound to.
 export {
   CHANNEL_RESOLVER_SERVICE,
   resolveChatAgentForChannel,
@@ -376,21 +376,21 @@ export {
 
 // Channel-agnostic store interfaces
 export type {
-  ConversationTurn,
-  ConversationHistoryStore,
+  ChatHistoryTurn,
+  ChatHistoryStore,
   PersistedAttachment,
   AttachmentPutInput,
   AttachmentStore,
 } from './stores.js';
 
 // Phase 5B: in-memory implementation channel plugins can construct
-// directly. Lifted from `middleware/src/services/conversationHistory.ts`
+// directly. Lifted from `middleware/src/services/chatHistory.ts`
 // so dynamic-imported channels don't depend on a kernel singleton.
 export {
-  InMemoryConversationHistoryStore,
-  type InMemoryConversationHistoryStoreOptions,
+  InMemoryChatHistoryStore,
+  type InMemoryChatHistoryStoreOptions,
   type PendingTopicDecision,
-} from './inMemoryConversationHistory.js';
+} from './inMemoryChatHistory.js';
 
 // NO_REPLY sentinel: agent emits this literal when it has nothing to say,
 // channel adapters drop the message before forwarding to the provider.
@@ -421,7 +421,7 @@ export {
   memoryContextKey,
   parseSessionScope,
   scopeGraphKey,
-  unsharedConversationScope,
+  unsharedChatScope,
   type ScopeId,
   type SystemScopeOrigin,
   type UnscopedReason,

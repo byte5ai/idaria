@@ -1,5 +1,5 @@
 /**
- * ADR-0389 — the record of room access (`conversation_room_access`,
+ * ADR-0389 — the record of room access (`chat_room_access`,
  * migration 0135): who may use an agent in a room it was invited into,
  * because a person who may use it gave it to them there.
  *
@@ -46,7 +46,7 @@ export interface RoomAccessResult {
 /** A room an agent's own bot is in, with what its last invitation came to (operator list). */
 export interface RoomAccessRoomView {
   readonly channelType: string;
-  readonly conversationId: string;
+  readonly chatId: string;
   readonly scopeId: string | null;
   /** The person who added the bot, as recorded. */
   readonly addedBy: string | null;
@@ -69,8 +69,8 @@ export function sourceOf(how: RoomAccessHow): RoomAccessSource {
 
 export interface RoomAccessRow {
   readonly channelType: string;
-  readonly conversationId: string;
-  /** The room when it is wider than the conversation (Teams: the team). */
+  readonly chatId: string;
+  /** The room when it is wider than the chat (Teams: the team). */
   readonly scopeId: string | null;
   readonly agentId: string;
   /** The person covered, `user:<e-mail>`. */
@@ -86,10 +86,10 @@ export interface RoomAccessRow {
 
 export type RoomAccessInput = Pick<
   RoomAccessRow,
-  'channelType' | 'conversationId' | 'scopeId' | 'agentId' | 'principal' | 'givenBy' | 'how'
+  'channelType' | 'chatId' | 'scopeId' | 'agentId' | 'principal' | 'givenBy' | 'how'
 >;
 
-/** Where a room's rows are: the channel type and the ids an event or a turn named (scope, conversation). */
+/** Where a room's rows are: the channel type and the ids an event or a turn named (scope, chat). */
 export interface RoomAccessPlace {
   readonly channelType: string;
   readonly rooms: readonly string[];
@@ -97,7 +97,7 @@ export interface RoomAccessPlace {
 
 interface RoomAccessDbRow {
   channel_type: string;
-  conversation_id: string;
+  chat_id: string;
   scope_id: string | null;
   agent_id: string;
   principal: string;
@@ -111,7 +111,7 @@ interface RoomAccessDbRow {
 }
 
 const COLUMNS =
-  'channel_type, conversation_id, scope_id, agent_id, principal, given_by, how, source, created_at, updated_at, ended_at, end_reason';
+  'channel_type, chat_id, scope_id, agent_id, principal, given_by, how, source, created_at, updated_at, ended_at, end_reason';
 /** Bound of the operator's list per agent. */
 const MAX_LISTED = 2000;
 
@@ -122,7 +122,7 @@ function isHow(value: string): value is RoomAccessHow {
 function mapRow(row: RoomAccessDbRow): RoomAccessRow {
   return {
     channelType: row.channel_type,
-    conversationId: row.conversation_id,
+    chatId: row.chat_id,
     scopeId: row.scope_id,
     agentId: row.agent_id,
     principal: row.principal,
@@ -154,7 +154,7 @@ export class RoomAccessStore {
   async listOpen(): Promise<readonly RoomAccessRow[]> {
     const { rows } = await this.pool.query<RoomAccessDbRow>(
       `SELECT ${COLUMNS.split(', ').map((column) => `r.${column}`).join(', ')}
-         FROM conversation_room_access r
+         FROM chat_room_access r
          JOIN agents a ON a.id = r.agent_id
         WHERE r.ended_at IS NULL AND ${liveAgentRow('a')}`,
     );
@@ -165,10 +165,10 @@ export class RoomAccessStore {
   async openIn(place: RoomAccessPlace, agentId?: string): Promise<readonly RoomAccessRow[]> {
     if (place.rooms.length === 0) return [];
     const { rows } = await this.pool.query<RoomAccessDbRow>(
-      `SELECT ${COLUMNS} FROM conversation_room_access
-        WHERE channel_type = $1 AND (scope_id = ANY($2::text[]) OR conversation_id = ANY($2::text[]))
+      `SELECT ${COLUMNS} FROM chat_room_access
+        WHERE channel_type = $1 AND (scope_id = ANY($2::text[]) OR chat_id = ANY($2::text[]))
           AND ($3::uuid IS NULL OR agent_id = $3) AND ended_at IS NULL
-        ORDER BY conversation_id, principal`,
+        ORDER BY chat_id, principal`,
       [place.channelType, place.rooms, agentId ?? null],
     );
     return rows.map(mapRow);
@@ -177,9 +177,9 @@ export class RoomAccessStore {
   /** The open rows of an agent, for the operator (bounded). */
   async openOfAgent(agentId: string): Promise<readonly RoomAccessRow[]> {
     const { rows } = await this.pool.query<RoomAccessDbRow>(
-      `SELECT ${COLUMNS} FROM conversation_room_access
+      `SELECT ${COLUMNS} FROM chat_room_access
         WHERE agent_id = $1 AND ended_at IS NULL
-        ORDER BY channel_type, conversation_id, principal
+        ORDER BY channel_type, chat_id, principal
         LIMIT ${MAX_LISTED}`,
       [agentId],
     );
@@ -194,15 +194,15 @@ export class RoomAccessStore {
   async cover(inputs: readonly RoomAccessInput[]): Promise<readonly RoomAccessRow[]> {
     if (inputs.length === 0) return [];
     const { rows } = await this.pool.query<RoomAccessDbRow>(
-      `INSERT INTO conversation_room_access (channel_type, conversation_id, scope_id, agent_id, principal, given_by, how, source)
+      `INSERT INTO chat_room_access (channel_type, chat_id, scope_id, agent_id, principal, given_by, how, source)
        SELECT * FROM unnest($1::text[], $2::text[], $3::text[], $4::uuid[], $5::text[], $6::text[], $7::text[], $8::text[])
-       ON CONFLICT (channel_type, conversation_id, agent_id, principal, source) DO UPDATE
+       ON CONFLICT (channel_type, chat_id, agent_id, principal, source) DO UPDATE
          SET scope_id = EXCLUDED.scope_id, given_by = EXCLUDED.given_by, how = EXCLUDED.how,
              updated_at = now(), ended_at = NULL, end_reason = NULL
        RETURNING ${COLUMNS}`,
       [
         inputs.map((input) => input.channelType),
-        inputs.map((input) => input.conversationId),
+        inputs.map((input) => input.chatId),
         inputs.map((input) => input.scopeId),
         inputs.map((input) => input.agentId),
         inputs.map((input) => input.principal),
@@ -228,9 +228,9 @@ export class RoomAccessStore {
   ): Promise<readonly RoomAccessRow[]> {
     if (place.rooms.length === 0 || (principals !== undefined && principals.length === 0)) return [];
     const { rows } = await this.pool.query<RoomAccessDbRow>(
-      `UPDATE conversation_room_access
+      `UPDATE chat_room_access
           SET ended_at = now(), end_reason = $5, updated_at = now()
-        WHERE channel_type = $1 AND (scope_id = ANY($2::text[]) OR conversation_id = ANY($2::text[]))
+        WHERE channel_type = $1 AND (scope_id = ANY($2::text[]) OR chat_id = ANY($2::text[]))
           AND ($3::uuid IS NULL OR agent_id = $3)
           AND ($4::text[] IS NULL OR principal = ANY($4::text[]))
           AND ($6::text IS NULL OR source = $6)
@@ -244,7 +244,7 @@ export class RoomAccessStore {
   /** The agent leaves service: every open row of it ends. */
   async endOfAgent(agentId: string, reason: string): Promise<readonly RoomAccessRow[]> {
     const { rows } = await this.pool.query<RoomAccessDbRow>(
-      `UPDATE conversation_room_access
+      `UPDATE chat_room_access
           SET ended_at = now(), end_reason = $2, updated_at = now()
         WHERE agent_id = $1 AND ended_at IS NULL
         RETURNING ${COLUMNS}`,

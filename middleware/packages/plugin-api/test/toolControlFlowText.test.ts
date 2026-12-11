@@ -38,7 +38,7 @@ const AUTH_PROMPT_NEEDS_CLIENT =
  *  machine block, so only the prefix identifies it. */
 const DELEGATION_BLOCKED =
   '🔒 The MCP server "HR Payroll" is set to per-user delegation, but this ' +
-  'conversation has no mapped user identity, so there is no one to act as. ' +
+  'chat has no mapped user identity, so there is no one to act as. ' +
   'Nothing was sent to the server. Either sign in through a channel that maps ' +
   'your identity, or have an operator switch this server to a shared service ' +
   'identity in the MCP Control Center.';

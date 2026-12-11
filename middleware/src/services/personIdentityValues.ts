@@ -11,7 +11,7 @@
  */
 
 import { channelUserPrincipal } from '@idaria/channel-sdk';
-import { conversationPrincipal } from '@idaria/orchestrator';
+import { chatPrincipal } from '@idaria/orchestrator';
 import type { PersonIdentityForm, PersonKeyDeclaration } from '@idaria/plugin-api';
 
 /** One channel identity of the person: `teams` + AAD object id, `web` + `users.id`, … */
@@ -93,7 +93,7 @@ export function buildPersonValueSets(input: PersonIdentityInput): PersonValueSet
       ],
       true,
     ),
-    principal: unique(identities.map((i) => conversationPrincipal(i.channelUserId)), true),
+    principal: unique(identities.map((i) => chatPrincipal(i.channelUserId)), true),
     routing_principal: unique(
       [
         ...identities.map((i) =>

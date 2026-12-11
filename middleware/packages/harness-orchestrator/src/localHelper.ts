@@ -247,7 +247,7 @@ export class LocalHelper {
         // #1212 — the system prompt stays the same for the whole run. A
         // wrap-up note rides as a text block on the newest user turn (after
         // its tool_result blocks). That message has not been sent yet, so
-        // the conversation prefix, its cache and the thinking blocks bound
+        // the chat prefix, its cache and the thinking blocks bound
         // to it stay valid. Each note is added once: a provider that ignores
         // `tool_choice: none` can keep the loop running after it.
         const trailer = turnContext.currentDateHeader();

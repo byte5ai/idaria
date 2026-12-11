@@ -101,7 +101,7 @@ async function harness(): Promise<Harness> {
     deliveries,
     notices,
     agentBySlug: (slug) => (slug === AGENT.slug ? AGENT : undefined),
-    currentConversation: () => ({ channel: 'telegram', conversationRef: { chatId: '42' } }),
+    currentChat: () => ({ channel: 'telegram', chatRef: { chatId: '42' } }),
   };
   return h;
 }
@@ -246,7 +246,7 @@ describe('#2319 · credential_ask', () => {
     assert.equal(second['askId'], askId);
     assert.deepEqual(h.notified, [askId]);
     const delivery = await h.deliveries.take(askId);
-    assert.deepEqual(delivery, { askId, agentId: AGENT.id, channel: 'telegram', conversationRef: { chatId: '42' } });
+    assert.deepEqual(delivery, { askId, agentId: AGENT.id, channel: 'telegram', chatRef: { chatId: '42' } });
   });
 
   it('creates one ask for parallel calls of one model message', async () => {
@@ -284,7 +284,7 @@ describe('#2319 · credential_ask', () => {
 
 describe('ADR-0355 · the account a turn speaks for', () => {
   it('is the session account on a web turn', () => {
-    const input = { userId: ACCOUNT, origin: { channelType: 'http', scope: { kind: 'personal', userId: ACCOUNT }, conversationType: 'direct' } } as Parameters<typeof turnAccountUserId>[0];
+    const input = { userId: ACCOUNT, origin: { channelType: 'http', scope: { kind: 'personal', userId: ACCOUNT }, chatType: 'direct' } } as Parameters<typeof turnAccountUserId>[0];
     assert.equal(turnAccountUserId(input, {}), ACCOUNT);
   });
 

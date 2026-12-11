@@ -19,7 +19,7 @@ export interface RoutedSender {
    * (`routeRoomOf`). Room access counts only here. Absent = no room known:
    * nobody has room access in this turn.
    */
-  readonly room?: { readonly conversationId?: string; readonly scopeId?: string };
+  readonly room?: { readonly chatId?: string; readonly scopeId?: string };
 }
 
 /** #2662 — module-private: only the management layer's routing sets it. */

@@ -54,7 +54,7 @@ const sayStep = {
 describe('RealStepEffects — preview turns (#2217)', () => {
   it('runs the turn without tools and without a session scope', async () => {
     const { effects, turns } = harness();
-    await effects.runAgentStep(sayStep, { conversationId: 'conv-1' }, { runId: 'preview:wf', preview: true });
+    await effects.runAgentStep(sayStep, { chatId: 'conv-1' }, { runId: 'preview:wf', preview: true });
     assert.equal(turns.length, 1);
     assert.equal(turns[0]?.toolsOff, true);
     assert.equal(turns[0]?.sessionScope, undefined, 'a preview turn leaves no transcript row');
@@ -62,7 +62,7 @@ describe('RealStepEffects — preview turns (#2217)', () => {
 
   it('keeps the structured verdict, so guards route as live', async () => {
     const { effects } = harness();
-    const exec = await effects.runAgentStep(sayStep, { conversationId: 'conv-1' }, { runId: 'preview:wf', preview: true });
+    const exec = await effects.runAgentStep(sayStep, { chatId: 'conv-1' }, { runId: 'preview:wf', preview: true });
     const result = exec.result as Record<string, unknown>;
     assert.deepEqual(result.data, { ok: true });
     assert.equal(result.previewed, true);
@@ -70,7 +70,7 @@ describe('RealStepEffects — preview turns (#2217)', () => {
 
   it('neither publishes nor shows typing, and says so in the result', async () => {
     const { effects, said, typing } = harness();
-    const exec = await effects.runAgentStep(sayStep, { conversationId: 'conv-1' }, { runId: 'preview:wf', preview: true });
+    const exec = await effects.runAgentStep(sayStep, { chatId: 'conv-1' }, { runId: 'preview:wf', preview: true });
     assert.deepEqual(said, []);
     assert.equal(typing(), 0);
     const result = exec.result as Record<string, unknown>;
@@ -80,7 +80,7 @@ describe('RealStepEffects — preview turns (#2217)', () => {
 
   it('leaves a live step as it was: tools on, session scope, published', async () => {
     const { effects, turns, said, typing } = harness();
-    const exec = await effects.runAgentStep(sayStep, { conversationId: 'conv-1' }, { runId: 'run-1', workflowId: 'wf-1' });
+    const exec = await effects.runAgentStep(sayStep, { chatId: 'conv-1' }, { runId: 'run-1', workflowId: 'wf-1' });
     assert.equal(turns[0]?.toolsOff, undefined);
     assert.equal(turns[0]?.sessionScope, 'conductor:run-1:speak');
     assert.equal(said.length, 1);

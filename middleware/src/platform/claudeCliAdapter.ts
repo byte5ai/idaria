@@ -303,7 +303,7 @@ function spawnClaude(
         // OM-94 — record the exit here too; the completion path serves the
         // summariser, fact extractor and verifier judge, whose failures reach
         // no chat bubble at all. stderr ONLY: on this path stdout is the
-        // model's answer, i.e. conversation-derived text, and the log must not
+        // model's answer, i.e. chat-derived text, and the log must not
         // become a second copy of it.
         console.warn(
           `[claude-cli] completion exited ${code} (cli ${cliVersion ?? 'unknown'}): ` +

@@ -29,7 +29,7 @@
 //   - a REF (`agentId`) stays empty so the caller can refuse the step loudly ("the run
 //     context does not name a speaker"); a dash would be looked up as an agent named "—".
 //   - a PROMPT stays empty because a model reads it as a statement of fact. The
-//     discussion pattern opens with "THE CONVERSATION SO FAR (empty if you are
+//     discussion pattern opens with "THE CHAT SO FAR (empty if you are
 //     opening):\n\n{{ctx.transcriptText}}" and branches on that emptiness; a dash there
 //     hands the first speaker a transcript that is no longer empty.
 //   - an ACTION INPUT stays empty because it is a machine payload. A dash would be POSTed

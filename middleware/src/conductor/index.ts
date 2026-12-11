@@ -166,7 +166,7 @@ export type {
 export {
   ConductorDiscussionService,
   DiscussionAgentHasNoIdentityError,
-  DiscussionConversationBusyError,
+  DiscussionChatBusyError,
   DiscussionInvalidInputError,
   DISCUSSION_PATTERN_ID,
   DISCUSSION_DEFAULT_TTL_MS,
@@ -175,7 +175,7 @@ export type { StartDiscussionInput } from './discussionService.js';
 export {
   ambientTurnFrom,
   createDiscussionsCapability,
-  DiscussionNoConversationError,
+  DiscussionNoChatError,
   DiscussionUnknownOpenerError,
   DiscussionUnknownPartnerError,
 } from './discussionHere.js';
@@ -238,8 +238,8 @@ export interface ConductorWiring {
   /** #330 C2a — auto-provisioned binding/group rows tied to ephemeral workflows;
    *  consumed by the kernel's onEphemeralReaped cleanup + the agent-setup seam. */
   ephemeralAttachments: ConductorEphemeralAttachmentsStore;
-  /** Starts an agent topic discussion in a bound conversation (the `discussion`
-   *  pattern plus the conversation floor its `say` steps speak on). */
+  /** Starts an agent topic discussion in a bound chat (the `discussion`
+   *  pattern plus the chat floor its `say` steps speak on). */
   discussionService: ConductorDiscussionService;
   /** Lists and stops the runs agents started themselves (operator surface). */
   discussionAdmin: ConductorDiscussionAdmin;
@@ -257,9 +257,9 @@ export interface ConductorWiring {
  */
 export async function wireConductor(deps: {
   pool: Pool;
-  /** #2090 — the conversation reservation agent discussions share with
+  /** #2090 — the chat reservation agent discussions share with
    *  native facilitations (spec 2043 §5.3). */
-  conversationReservations?: DiscussionReservations;
+  chatReservations?: DiscussionReservations;
   app: Express;
   requireAuth: RequestHandler;
   /** resolves an Agent (orchestrator instance) by slug for agent steps. */
@@ -271,9 +271,9 @@ export async function wireConductor(deps: {
   defaultChannelBotKey?: DefaultChannelBotKey;
   /** invokes a deterministic-action / connector tool by id for action steps. */
   invokeAction?: (toolId: string, input: unknown) => Promise<ActionInvocationOutput | undefined>;
-  /** ADR 0424 §8 — the readers of a channel conversation, for the scoped tools
+  /** ADR 0424 §8 — the readers of a channel chat, for the scoped tools
    *  of a run a person's channel message set off. */
-  conversationReaders?: (channelType: string, conversationId: string) => Promise<readonly ReaderIdentity[] | undefined>;
+  chatReaders?: (channelType: string, chatId: string) => Promise<readonly ReaderIdentity[] | undefined>;
   /** ADR-0423 — the plugin whose manifest declares an action id. */
   declaringPluginOf?: (toolId: string) => string | undefined;
   /** #2663 — the kernel's handle on the Conductor action scope (taken once at boot). */
@@ -303,10 +303,10 @@ export async function wireConductor(deps: {
    * external source cannot shadow `conductor-local` and substitute its own approver list.
    */
   groupMemberSources?: readonly GroupMemberSource[];
-  /** Conversation-send providers, so a `say` step can publish an agent's turn
+  /** Chat-send providers, so a `say` step can publish an agent's turn
    *  into the chat. Omit on hosts without a channel plugin — agent dialogue
    *  then degrades to silent turns rather than failing the run. */
-  conversationSendProviders?: ConductorSayDeps['providers'];
+  chatSendProviders?: ConductorSayDeps['providers'];
   /** #1018 — the peer gate a `say` step re-checks on every utterance. Omit
    *  on hosts without the policy store; the pre-W1 behaviour then applies. */
   peerGate?: ConductorSayDeps['peerGate'];
@@ -379,14 +379,14 @@ export async function wireConductor(deps: {
    * ADR 0438 — what the discretion label set of a run is checked with: the
    * operator's integration declarations and the flow audit (`port`), an agent's
    * granted systems, the field rights of a set of readers, the readers of a
-   * channel conversation as idaria user ids, and the agent egress phase. Every
+   * channel chat as idaria user ids, and the agent egress phase. Every
    * part absent fails closed for a labelled run.
    */
   runDiscretion?: {
     port?: DiscretionPort;
     grantedSystemsOf?: (agentSlug: string) => ReadonlySet<string> | Promise<ReadonlySet<string>>;
     fieldClassesOf?: (readers: Readers) => Promise<FieldClassAllowance>;
-    conversationLabelReaders?: (channelType: string, conversationId: string) => Promise<Readers>;
+    chatLabelReaders?: (channelType: string, chatId: string) => Promise<Readers>;
     agentEgressMode?: AgentEgressMode;
   };
   log?: (msg: string) => void;
@@ -533,10 +533,10 @@ export async function wireConductor(deps: {
   // just-provisioned identity has to work without a restart, and a revoked one
   // has to stop working just as fast. The configured default bot speaks for
   // the agent it routes to — the same answer the inbound check gives.
-  const agentChannelIdentity: AgentChannelIdentityResolver = (agentSlug, channelType, conversationId) => {
+  const agentChannelIdentity: AgentChannelIdentityResolver = (agentSlug, channelType, chatId) => {
     const registry = deps.getRegistry();
     return registry
-      ? speakingIdentityFor(registry, agentSlug, channelType, deps.defaultChannelBotKey, conversationId)
+      ? speakingIdentityFor(registry, agentSlug, channelType, deps.defaultChannelBotKey, chatId)
       : undefined;
   };
   // Shared disposal path (terminal-state hook, TTL reaper safety net, and the
@@ -573,22 +573,22 @@ export async function wireConductor(deps: {
       getRegistry: deps.getRegistry,
       ...(deps.defaultChannelBotKey ? { defaultChannelBotKey: deps.defaultChannelBotKey } : {}),
       ...(deps.invokeAction ? { invokeAction: deps.invokeAction } : {}),
-      ...(deps.conversationReaders ? { conversationReaders: deps.conversationReaders } : {}),
+      ...(deps.chatReaders ? { chatReaders: deps.chatReaders } : {}),
       ...(deps.declaringPluginOf ? { declaringPluginOf: deps.declaringPluginOf } : {}),
       ...(deps.conductorActions ? { conductorActions: deps.conductorActions } : {}),
       ...(deps.workflowStepTurns ? { workflowStepTurns: deps.workflowStepTurns } : {}),
       ...(deps.actionOutputSchema ? { actionOutputSchema: deps.actionOutputSchema } : {}),
       discretion: runDiscretion,
-      ...(runDiscretionDeps.conversationLabelReaders
-        ? { conversationLabelReaders: runDiscretionDeps.conversationLabelReaders }
+      ...(runDiscretionDeps.chatLabelReaders
+        ? { chatLabelReaders: runDiscretionDeps.chatLabelReaders }
         : {}),
       // The agent-dialogue seam: a `say` step's answer reaches the chat through
       // here. Absent providers = silent turns, never a failing run.
-      ...(deps.conversationSendProviders
+      ...(deps.chatSendProviders
         ? {
             say: new ConductorSayService({
               attachments: ephemeralAttachments,
-              providers: deps.conversationSendProviders,
+              providers: deps.chatSendProviders,
               identityFor: agentChannelIdentity,
               ...(deps.peerGate ? { peerGate: deps.peerGate } : {}),
               ...(deps.mutualGrant ? { mutualGrant: deps.mutualGrant } : {}),
@@ -746,7 +746,7 @@ export async function wireConductor(deps: {
     // rule must answer "can this agent speak as itself" identically, or a
     // discussion passes the gate and then goes half-silent.
     identityFor: agentChannelIdentity,
-    ...(deps.conversationReservations ? { reservations: deps.conversationReservations } : {}),
+    ...(deps.chatReservations ? { reservations: deps.chatReservations } : {}),
     ...(deps.peerGate ? { peerGate: deps.peerGate } : {}),
     ...(deps.mutualGrant ? { mutualGrant: deps.mutualGrant } : {}),
     log,
@@ -771,8 +771,8 @@ export async function wireConductor(deps: {
         ? addressedAgentForEvent(registry, eventId, payload, deps.defaultChannelBotKey)
         : undefined;
     },
-    ...(runDiscretionDeps.conversationLabelReaders
-      ? { conversationLabelReaders: runDiscretionDeps.conversationLabelReaders }
+    ...(runDiscretionDeps.chatLabelReaders
+      ? { chatLabelReaders: runDiscretionDeps.chatLabelReaders }
       : {}),
     log,
   });

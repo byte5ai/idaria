@@ -13,7 +13,7 @@ import {
   attachEngineToFacilitators,
   syncArchetypesAndAttachEngine,
 } from '../src/platform/facilitatorEngineAttach.js';
-import { createSubscriptionGroundCheck } from '../src/channels/conversationMessages/wiring.js';
+import { createSubscriptionGroundCheck } from '../src/channels/chatMessages/wiring.js';
 import {
   assertEngineOnlyForFacilitators,
   resolveFacilitationEngine,
@@ -128,7 +128,7 @@ describe('facilitation engine auto-attach', () => {
       agentId: 'a-mara',
       agentSlug: 'mara',
       channelType: 'teams',
-      conversationId: 'c',
+      chatId: 'c',
       channelKey: '28:aaaa-mara',
       pluginId: ENGINE,
       createdAt: new Date(0),

@@ -1,19 +1,19 @@
 // #2089 (spec 2043 §5.3) — link requests: a person addresses a facilitator
-// INSIDE a group conversation in which none of its processes reads (the chat
+// INSIDE a group chat in which none of its processes reads (the chat
 // of a scheduled meeting), while the agent runs processes there that may
 // link one. The turn asks the archetype plugin first, as a typed request.
 //
-// The kernel records the request (the conversation, the author as the turn
+// The kernel records the request (the chat, the author as the turn
 // states it, the processes it was offered to) and hands the plugin the text,
-// nothing else: the message is not stored as a conversation event and gives
+// nothing else: the message is not stored as a chat event and gives
 // no read access. Only such a request lets a process reserve that
-// conversation as a session conversation (`reserveConversation` with its
+// chat as a session chat (`reserveChat` with its
 // `linkRequestId`), so a link is always authorized from inside the target
-// (criterion 48), never from the home conversation.
+// (criterion 48), never from the home chat.
 
 import type { LinkRequest, LinkRequestReply } from '@idaria/plugin-api';
 
-import type { SessionConversationStore } from '../execution/sessionConversationStore.js';
+import type { LinkedChatStore } from '../execution/linkedChatStore.js';
 
 export const LINK_REQUEST_TIMEOUT_MS = 20_000;
 /** How long a link request can be used after it was made. */
@@ -22,10 +22,10 @@ export const LINK_REQUEST_TTL_MS = 60 * 60_000;
 type Handler = (request: LinkRequest) => Promise<LinkRequestReply>;
 
 export interface LinkRequestRouterDeps {
-  readonly sessions: () => Pick<SessionConversationStore, 'linkingProcesses' | 'createLinkRequest' | 'dropLinkRequest'> | undefined;
-  /** Does any process of this agent read that conversation already? Then
+  readonly sessions: () => Pick<LinkedChatStore, 'linkingProcesses' | 'createLinkRequest' | 'dropLinkRequest'> | undefined;
+  /** Does any process of this agent read that chat already? Then
    *  the message is not a link request (the addressed-message route owns it). */
-  readonly isRead: (scope: { agentSlug: string; channelType: string; conversationId: string }) => boolean;
+  readonly isRead: (scope: { agentSlug: string; channelType: string; chatId: string }) => boolean;
   readonly timeoutMs?: number;
   readonly log?: (message: string) => void;
 }
@@ -33,8 +33,8 @@ export interface LinkRequestRouterDeps {
 export interface LinkRequestTurn {
   readonly agent: { readonly id: string; readonly slug: string };
   readonly channelType: string;
-  /** The readings of the turn's conversation id; the first is the target. */
-  readonly conversationIds: readonly string[];
+  /** The readings of the turn's chat id; the first is the target. */
+  readonly chatIds: readonly string[];
   readonly principalId: string;
   readonly displayName?: string;
   readonly text: string;
@@ -63,10 +63,10 @@ export class LinkRequestRouter {
     const log = this.deps.log ?? (() => undefined);
     try {
       const candidates = this.handlers.filter((h) => h.agentSlug === turn.agent.slug);
-      const conversationId = turn.conversationIds[0];
+      const chatId = turn.chatIds[0];
       const sessions = this.deps.sessions();
-      if (candidates.length === 0 || conversationId === undefined || !sessions) return undefined;
-      if (turn.conversationIds.some((id) => this.deps.isRead({ agentSlug: turn.agent.slug, channelType: turn.channelType, conversationId: id }))) {
+      if (candidates.length === 0 || chatId === undefined || !sessions) return undefined;
+      if (turn.chatIds.some((id) => this.deps.isRead({ agentSlug: turn.agent.slug, channelType: turn.channelType, chatId: id }))) {
         return undefined;
       }
       for (const { pluginId, handler } of candidates) {
@@ -76,7 +76,7 @@ export class LinkRequestRouter {
           pluginId,
           agentId: turn.agent.id,
           channelType: turn.channelType,
-          conversationId,
+          chatId,
           principalId: turn.principalId,
           ...(turn.messageId !== undefined ? { messageId: turn.messageId } : {}),
           processIds,
@@ -86,7 +86,7 @@ export class LinkRequestRouter {
           linkRequestId: created.id,
           agentSlug: turn.agent.slug,
           channelType: turn.channelType,
-          conversationId,
+          chatId,
           principalId: turn.principalId,
           ...(turn.displayName !== undefined ? { displayName: turn.displayName } : {}),
           text: turn.text,
@@ -95,7 +95,7 @@ export class LinkRequestRouter {
           expiresAt: created.expiresAt,
         });
         if (reply?.handled === true) {
-          log(`[link-request] '${turn.agent.slug}' in ${turn.channelType}/${conversationId}: taken by ${pluginId}`);
+          log(`[link-request] '${turn.agent.slug}' in ${turn.channelType}/${chatId}: taken by ${pluginId}`);
           const answer = typeof reply.answer === 'string' ? reply.answer.trim() : '';
           return answer.length > 0 ? { answer } : {};
         }

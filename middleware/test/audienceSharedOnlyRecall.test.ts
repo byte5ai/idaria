@@ -1,7 +1,7 @@
 /**
  * #575 — a restricted room keeps the curated knowledge it IS entitled to.
  *
- * #742 narrowed turn recall to the room's own conversation and, as a
+ * #742 narrowed turn recall to the room's own chat and, as a
  * side-effect, dropped curated memory entirely along with the other
  * cross-session legs. That was the safe answer and an unnecessarily blunt one:
  * curated memory is **tiered**. `team` / `public` knowledge is shared by

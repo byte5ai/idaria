@@ -184,7 +184,7 @@ export interface CredentialAskDelivery {
   readonly askId: string;
   readonly agentId: string;
   readonly channel: string;
-  readonly conversationRef: unknown;
+  readonly chatRef: unknown;
 }
 
 export interface CredentialAskDeliveryStore {
@@ -200,7 +200,7 @@ interface DeliveryRow {
   ask_id: string;
   agent_id: string;
   channel: string;
-  conversation_ref: unknown;
+  chat_ref: unknown;
 }
 
 export class PostgresCredentialAskDeliveryStore implements CredentialAskDeliveryStore {
@@ -208,21 +208,21 @@ export class PostgresCredentialAskDeliveryStore implements CredentialAskDelivery
 
   async put(delivery: CredentialAskDelivery): Promise<void> {
     await this.pool.query(
-      `INSERT INTO credential_ask_deliveries (ask_id, agent_id, channel, conversation_ref)
+      `INSERT INTO credential_ask_deliveries (ask_id, agent_id, channel, chat_ref)
        VALUES ($1, $2, $3, $4::jsonb) ON CONFLICT (ask_id) DO NOTHING`,
-      [delivery.askId, delivery.agentId, delivery.channel, JSON.stringify(delivery.conversationRef ?? null)],
+      [delivery.askId, delivery.agentId, delivery.channel, JSON.stringify(delivery.chatRef ?? null)],
     );
   }
 
   async take(askId: string): Promise<CredentialAskDelivery | undefined> {
     const { rows } = await this.pool.query<DeliveryRow>(
       `DELETE FROM credential_ask_deliveries WHERE ask_id = $1
-       RETURNING ask_id, agent_id, channel, conversation_ref`,
+       RETURNING ask_id, agent_id, channel, chat_ref`,
       [askId],
     );
     const row = rows[0];
     return row
-      ? { askId: row.ask_id, agentId: row.agent_id, channel: row.channel, conversationRef: row.conversation_ref }
+      ? { askId: row.ask_id, agentId: row.agent_id, channel: row.channel, chatRef: row.chat_ref }
       : undefined;
   }
 

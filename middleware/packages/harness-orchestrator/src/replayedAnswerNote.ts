@@ -1,5 +1,5 @@
 /**
- * #2341 — a replayed answer of this conversation reaches the model masked
+ * #2341 — a replayed answer of this chat reaches the model masked
  * (`maskPriorTurnsForWire`, `CliChatAgent.maskHistory`): persisted answers
  * hold restored real values, so they cross the wire through the turn's map.
  * The names the model itself wrote then come back as pseudonyms, and a model

@@ -406,7 +406,7 @@ export type AccessScopeRefusalReason =
   /** Route check: the kernel stated no caller for this request. */
   | 'no_caller'
   /** Tool check: the kernel has no record of whom the call is for: neither a
-   *  conversation with readers nor an unattended run it started (a plugin
+   *  chat with readers nor an unattended run it started (a plugin
    *  job, a plugin route, work a turn left running). */
   | 'unattributed'
   /** Tool check: an unattended run whose originator the kernel did not
@@ -415,7 +415,7 @@ export type AccessScopeRefusalReason =
   /** The caller, someone the answer reaches, or the originator of an
    *  unattended run does not hold the scope. */
   | 'not_held'
-  /** Bindings, group membership or the readers of a conversation could not
+  /** Bindings, group membership or the readers of a chat could not
    *  be read in full, or the audit row of an unattended run could not be
    *  written. A partial answer is never a yes. */
   | 'unavailable';
@@ -489,7 +489,7 @@ export interface AccessScopesAccessor {
    * run (ADR 0409), never from the plugin.
    *
    *  - `held`, `by: 'readers'`: a person's message started the work and every
-   *    reader of that conversation holds the scope.
+   *    reader of that chat holds the scope.
    *  - `held`, `by: 'originator'`: an unattended run ({@link UnattendedRunKind})
    *    whose originator holds the scope. Treat it as a refusal for data that
    *    must never leave without a reader who was checked.

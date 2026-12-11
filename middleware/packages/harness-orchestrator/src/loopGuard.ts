@@ -51,7 +51,7 @@ export interface LoopGuardDecision {
   readonly action: LoopGuardAction;
   /** Diagnostic — why the guard reacted (for logs / run trace). */
   readonly reason?: string;
-  /** Steer text to inject into the conversation when `action === 'nudge'`. */
+  /** Steer text to inject into the chat when `action === 'nudge'`. */
   readonly nudge?: string;
   /** Times this (args+results) signature has now been observed. */
   readonly repeats?: number;

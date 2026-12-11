@@ -36,13 +36,13 @@ import {
 
 import { redactRunErrorMessage } from '../conductor/runError.js';
 import { storeContextChecks, type ContextLivenessProbe } from './contextChecks.js';
-import type { ConversationReaders } from './conversationReaders.js';
+import type { ChatReaders } from './chatReaders.js';
 import { toTableData, type DataActionRunner } from './dataActions.js';
 import { isHeadless } from './headless.js';
 import type { ProactiveGate } from './proactiveGate.js';
 import type { BatchOutcome, DeliveryOutcome, FiringStatus, StepExecutors, TurnOutcome } from './triggerChain.js';
 import type { TriggerStore } from './triggerStore.js';
-import { conversationIdOf, deliveryAddressOf } from './recipientGrants.js';
+import { chatIdOf, deliveryAddressOf } from './recipientGrants.js';
 import type { Trigger } from './types.js';
 
 import { installCallAudiences } from '@idaria/orchestrator/dist/toolAccessScope.js';
@@ -109,11 +109,11 @@ export interface KernelExecutorDeps {
   readonly scheduleLive?: (trigger: Trigger) => Promise<boolean>;
   /** A registered batch job's step (`batchJobs.ts`). */
   readonly batch?: (trigger: Trigger, job: string) => Promise<BatchOutcome>;
-  /** Who reads a conversation now (criterion 24): the discretion check of a
+  /** Who reads a chat now (criterion 24): the discretion check of a
    *  proactive message runs against the room at send time. Absent = an
    *  explicit target's readers are unknown (fail closed) and the trigger's
-   *  own conversation keeps the readers its creating turn resolved. */
-  readonly conversationReaders?: ConversationReaders;
+   *  own chat keeps the readers its creating turn resolved. */
+  readonly chatReaders?: ChatReaders;
   /** The audience floor's grants and roles, read at firing for the room's
    *  readers. Absent = the floor is off: only the creation snapshot applies. */
   readonly fieldRightSources?: () => FieldRightSources | undefined;
@@ -141,8 +141,8 @@ export function triggerTurnHint(trigger: Trigger, status: FiringStatus): string 
     status.delivered.length > 0 ? `Already sent to the recipients in this firing: ${status.delivered.join(', ')}.` : '',
     status.occurrence.event ? `Event: ${JSON.stringify(status.occurrence.event).slice(0, 2000)}` : '',
     isHeadless(trigger)
-      ? 'This is a standing order with no conversation: act through your tools. Your answer is recorded, not sent to anyone.'
-      : `Your answer is sent as your message to ${trigger.target ? 'the other conversation this trigger targets (granted by an operator), whose members may differ from the conversation it was created in' : 'the conversation this trigger was created in'}. If nothing is worth telling, answer exactly ${NOTHING_TO_SAY} and nothing is sent.`,
+      ? 'This is a standing order with no chat: act through your tools. Your answer is recorded, not sent to anyone.'
+      : `Your answer is sent as your message to ${trigger.target ? 'the other chat this trigger targets (granted by an operator), whose members may differ from the chat it was created in' : 'the chat this trigger was created in'}. If nothing is worth telling, answer exactly ${NOTHING_TO_SAY} and nothing is sent.`,
   ]
     .filter((line) => line.length > 0)
     .join('\n');
@@ -151,7 +151,7 @@ export function triggerTurnHint(trigger: Trigger, status: FiringStatus): string 
 /**
  * Criterion 18 — the field rights a message may use in the room it lands in:
  * the ones stored at creation, only while that room is the creating
- * conversation and every reader now was a reader then. An explicit target or
+ * chat and every reader now was a reader then. An explicit target or
  * a room that gained a reader gets none (fail closed).
  */
 export function roomFieldClasses(
@@ -193,25 +193,25 @@ export function createKernelExecutors(deps: KernelExecutorDeps): StepExecutors {
   /**
    * Criterion 24 — the room a message lands in, resolved at send time: an
    * explicit target's members now (unknown = fail closed); the trigger's own
-   * conversation's members now where the channel can tell, else the readers
+   * chat's members now where the channel can tell, else the readers
    * its creating turn resolved.
    */
   const roomOf = async (trigger: Trigger, stored: Room): Promise<Room> => {
     const address = deliveryAddressOf(trigger);
     if (address.target) {
-      const { channel, conversationId } = address.target;
-      const readers = deps.conversationReaders ? await deps.conversationReaders(channel, conversationId) : UNKNOWN_READERS;
-      return { contextKey: `${channel}:${conversationId}`, readers };
+      const { channel, chatId } = address.target;
+      const readers = deps.chatReaders ? await deps.chatReaders(channel, chatId) : UNKNOWN_READERS;
+      return { contextKey: `${channel}:${chatId}`, readers };
     }
-    const inConversation = trigger.contextKind === 'conversation' || trigger.contextKind === 'meeting';
-    if (!deps.conversationReaders || !inConversation || !address.channel) return stored;
-    const live = await deps.conversationReaders(address.channel, conversationIdOf(address.ref));
+    const inChat = trigger.contextKind === 'chat' || trigger.contextKind === 'meeting';
+    if (!deps.chatReaders || !inChat || !address.channel) return stored;
+    const live = await deps.chatReaders(address.channel, chatIdOf(address.ref));
     return live.kind === 'unknown' ? stored : { contextKey: stored.contextKey, readers: live };
   };
-  /** A message to another conversation needs the creating turn's discretion record. */
+  /** A message to another chat needs the creating turn's discretion record. */
   const NO_RECORD: DeliveryOutcome = {
     delivered: false,
-    reason: 'withheld by discretion: a message to another conversation needs the discretion record of the turn that set it',
+    reason: 'withheld by discretion: a message to another chat needs the discretion record of the turn that set it',
   };
   /**
    * Spec 2042 §5.11 (INV-9) — a templated post or a delivery goes to its
@@ -352,7 +352,7 @@ export function createKernelExecutors(deps: KernelExecutorDeps): StepExecutors {
       if (text === '' || text.startsWith(NOTHING_TO_SAY)) return { delivered: false, costUsd, modelCalls };
       // Refused at the people egress: nobody asked, so nothing to decline.
       // Counts as a failure, so a trigger that keeps producing what its
-      // conversation may not know is paused by its breaker.
+      // chat may not know is paused by its breaker.
       if (isAnswerWithheldText(text)) {
         return { delivered: false, costUsd, modelCalls, error: 'the answer was withheld by discretion' };
       }

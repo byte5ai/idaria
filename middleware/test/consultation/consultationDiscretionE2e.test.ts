@@ -213,9 +213,9 @@ async function consultFromSales(scenario: Scenario) {
     userId: 's1',
     origin: {
       channelType: 'teams',
-      scope: { kind: 'conversation', conversationId: 'sales' },
-      conversationType: 'group',
-      channelConversationId: 'sales',
+      scope: { kind: 'chat', chatId: 'sales' },
+      chatType: 'group',
+      channelChatId: 'sales',
     },
   } as ChatTurnInput;
   const answer = await turnContext.runWithChatParticipants(participants as never, () => anna.chat(input));

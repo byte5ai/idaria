@@ -70,7 +70,7 @@ export type ConductorRunErrorCode =
   /** The (source, target) pair already started its maximum in the rolling window. */
   | 'trigger_rate_limited'
   /** ADR 0438 — the run's discretion labels may not flow where the step sends them
-   *  (an agent, an integration, the people of a conversation). Label ids only in the detail. */
+   *  (an agent, an integration, the people of a chat). Label ids only in the detail. */
   | 'discretion_refused';
 
 /**

@@ -30,7 +30,7 @@ export type RoutineAgentResolution =
 const LEGACY_SLUG = 'default';
 
 const UNBOUND =
-  'the routine is not bound to an agent (it was created before routines named their agent); delete it and create it again in a conversation with the agent that should run it';
+  'the routine is not bound to an agent (it was created before routines named their agent); delete it and create it again in a chat with the agent that should run it';
 
 /**
  * Which agent runs `routine`, or why none may. `registry` undefined = a

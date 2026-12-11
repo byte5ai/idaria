@@ -6,7 +6,7 @@
  * falls back to a chat ballot), hands on only fields of the contract, stores
  * an answer only in the contract's typed form, and updates a posted card
  * under the same identity rules as a send. Tested through the delivery
- * behind 'conversationSend@2', called as the scoped send calls it once an
+ * behind 'chatSend@2', called as the scoped send calls it once an
  * execution scope authorized the action (`scopedSendService.test.ts` has the
  * authorization).
  */
@@ -17,23 +17,23 @@ import { beforeEach, describe, it } from 'node:test';
 import type {
   CardSupport,
   CardUpdate,
-  ConversationSendProvider,
+  ChatSendProvider,
   QuestionCard,
   TargetedDeliveryOutcome,
   TargetedMessage,
 } from '@idaria/channel-sdk';
 
-import { ConversationSendRegistry } from '../src/channels/conversationSendRegistry.js';
+import { ChatSendRegistry } from '../src/channels/chatSendRegistry.js';
 import {
-  createConversationSendService,
-  type ConversationCardUpdateInput,
-  type ConversationSendInput,
-  type ConversationSendService,
-} from '../src/channels/conversationSendService.js';
-import { toStoredEvent, validateMessageEvent } from '../src/channels/conversationMessages/eventIntake.js';
-import { InMemoryConversationMessageStore } from '../src/channels/conversationMessages/store.js';
+  createChatSendService,
+  type ChatCardUpdateInput,
+  type ChatSendInput,
+  type ChatSendService,
+} from '../src/channels/chatSendService.js';
+import { toStoredEvent, validateMessageEvent } from '../src/channels/chatMessages/eventIntake.js';
+import { InMemoryChatMessageStore } from '../src/channels/chatMessages/store.js';
 import { readCardAnswerFields, readCardUpdate, readQuestionCard } from '../src/channels/questionCard.js';
-import { CONVERSATION, ENGINE, hubFixture, MARA_KEY, messageEvent, processOf, readAll } from './_helpers/conversationMessagesFixture.js';
+import { CHAT, ENGINE, hubFixture, MARA_KEY, messageEvent, processOf, readAll } from './_helpers/chatMessagesFixture.js';
 
 const OPTIONS = [
   { id: 'a', label: 'Tuesday' },
@@ -79,7 +79,7 @@ describe('readQuestionCard', () => {
         { id: 'q2', kind: 'multiple_choice', label: 'Some', options: OPTIONS, min: 1, max: 2 },
         { id: 'q3', kind: 'ranking', label: 'Order', options: OPTIONS, ranks: 2, rankLabels: ['1st', '2nd'] },
         { id: 'q4', kind: 'consent', label: 'Proposal B', reasonRequiredOnObject: true },
-        { id: 'q5', kind: 'assignment', label: 'Who?', candidates: 'conversation_members', allowVolunteer: true },
+        { id: 'q5', kind: 'assignment', label: 'Who?', candidates: 'chat_members', allowVolunteer: true },
         { id: 'q6', kind: 'assignment', label: 'Who of these?', candidates: [{ id: 'aad-anna', label: 'Anna' }] },
         { id: 'q7', kind: 'text', label: 'Idea', maxLength: 2000, mode: 'append' },
         { id: 'q8', kind: 'number', label: 'Hours', min: 0, max: 40 },
@@ -128,19 +128,19 @@ describe('readQuestionCard', () => {
 
 /** The delivery with the ground of the engine's process already handed in. */
 interface AuthorizedSend {
-  sendToConversation(input: ConversationSendInput): ReturnType<ConversationSendService['sendToConversation']>;
-  capabilities: ConversationSendService['capabilities'];
-  updateCard(input: ConversationCardUpdateInput): ReturnType<ConversationSendService['updateCard']>;
+  sendToChat(input: ChatSendInput): ReturnType<ChatSendService['sendToChat']>;
+  capabilities: ChatSendService['capabilities'];
+  updateCard(input: ChatCardUpdateInput): ReturnType<ChatSendService['updateCard']>;
 }
 
-describe('question cards through conversationSend, as an authorized send', () => {
+describe('question cards through chatSend, as an authorized send', () => {
   let support: CardSupport | undefined;
   let withUpdate: boolean;
   let posted: TargetedMessage[];
-  let updates: { conversationId: string; cardMessageId: string; update: CardUpdate; opts: unknown }[];
+  let updates: { chatId: string; cardMessageId: string; update: CardUpdate; opts: unknown }[];
   let updateOutcome: { outcome: 'updated' } | { outcome: 'unreachable'; code: string; message: string };
   let engine: AuthorizedSend;
-  let conversation: ConversationSendService;
+  let chat: ChatSendService;
 
   beforeEach(async () => {
     support = ALL_KINDS;
@@ -148,29 +148,29 @@ describe('question cards through conversationSend, as an authorized send', () =>
     posted = [];
     updates = [];
     updateOutcome = { outcome: 'updated' };
-    const f = hubFixture(new InMemoryConversationMessageStore());
+    const f = hubFixture(new InMemoryChatMessageStore());
     await readAll(f, 'mara');
-    const providers = new ConversationSendRegistry();
-    const provider: ConversationSendProvider = {
+    const providers = new ChatSendRegistry();
+    const provider: ChatSendProvider = {
       channelType: 'teams',
       get supports() {
         return { asChannelKey: true, poll: true, ...(support ? { card: support } : {}) };
       },
-      sendToConversation: (_id, message) => {
+      sendToChat: (_id, message) => {
         posted.push(message);
         return Promise.resolve({ outcome: 'delivered', messageId: 'm1', cardMessageId: 'card-m1' } as TargetedDeliveryOutcome);
       },
       get updateCard() {
         return withUpdate
-          ? (conversationId: string, cardMessageId: string, update: CardUpdate, opts: { asChannelKey: string }) => {
-              updates.push({ conversationId, cardMessageId, update, opts });
+          ? (chatId: string, cardMessageId: string, update: CardUpdate, opts: { asChannelKey: string }) => {
+              updates.push({ chatId, cardMessageId, update, opts });
               return Promise.resolve(updateOutcome);
             }
           : undefined;
       },
     };
     providers.register('@idaria/channel-teams', provider);
-    conversation = createConversationSendService({
+    chat = createChatSendService({
       providers,
       ownIdentity: {
         identityFor: (slug: string) => (slug === 'mara' ? { channelKey: MARA_KEY } : undefined),
@@ -181,17 +181,17 @@ describe('question cards through conversationSend, as an authorized send', () =>
       subscriptions: f.hub.subscriptionsOfProcess(ENGINE, processOf('mara').processId, 'mara'),
     });
     engine = {
-      sendToConversation: (input) => conversation.sendToConversation(input, ground()),
-      capabilities: (channelType) => conversation.capabilities(channelType),
-      updateCard: (input) => conversation.updateCard(input, ground()),
+      sendToChat: (input) => chat.sendToChat(input, ground()),
+      capabilities: (channelType) => chat.capabilities(channelType),
+      updateCard: (input) => chat.updateCard(input, ground()),
     };
   });
 
   const send = (card: unknown, over: Record<string, unknown> = {}) =>
-    engine.sendToConversation({
+    engine.sendToChat({
       agentSlug: 'mara',
       channelType: 'teams',
-      conversationId: CONVERSATION,
+      chatId: CHAT,
       message: { text: 'Please answer.', card: card as QuestionCard, ...over },
     });
   const update = (
@@ -202,7 +202,7 @@ describe('question cards through conversationSend, as an authorized send', () =>
     target.updateCard({
       agentSlug: 'mara',
       channelType: 'teams',
-      conversationId: CONVERSATION,
+      chatId: CHAT,
       cardMessageId: 'card-m1',
       update: cardUpdate as CardUpdate,
       ...over,
@@ -257,10 +257,10 @@ describe('question cards through conversationSend, as an authorized send', () =>
 
   it('a poll keeps working unchanged', async () => {
     support = undefined;
-    const outcome = await engine.sendToConversation({
+    const outcome = await engine.sendToChat({
       agentSlug: 'mara',
       channelType: 'teams',
-      conversationId: CONVERSATION,
+      chatId: CHAT,
       message: { text: 'Vote.', poll: { pollId: 'p1', question: 'Which?', options: OPTIONS } },
     });
     assert.equal(outcome.outcome, 'delivered');
@@ -270,7 +270,7 @@ describe('question cards through conversationSend, as an authorized send', () =>
   it('closes a posted card as the agent own identity, with the result the engine supplied', async () => {
     assert.deepEqual(await update(engine, CLOSED), { outcome: 'updated' });
     assert.deepEqual(updates, [
-      { conversationId: CONVERSATION, cardMessageId: 'card-m1', update: CLOSED, opts: { asChannelKey: MARA_KEY } },
+      { chatId: CHAT, cardMessageId: 'card-m1', update: CLOSED, opts: { asChannelKey: MARA_KEY } },
     ]);
     // A corrected open card is validated like a new one.
     assert.deepEqual(await update(engine, { state: 'open', card: CARD }), { outcome: 'updated' });
@@ -279,8 +279,8 @@ describe('question cards through conversationSend, as an authorized send', () =>
 
   it('an update follows the identity rules of a send', async () => {
     // Without the ground an authorization leaves, nothing is updated.
-    const unauthorized = await conversation.updateCard(
-      { agentSlug: 'mara', channelType: 'teams', conversationId: CONVERSATION, cardMessageId: 'card-m1', update: CLOSED },
+    const unauthorized = await chat.updateCard(
+      { agentSlug: 'mara', channelType: 'teams', chatId: CHAT, cardMessageId: 'card-m1', update: CLOSED },
       undefined as never,
     );
     assert.deepEqual(

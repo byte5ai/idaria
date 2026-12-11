@@ -60,9 +60,9 @@ import { MemoryToolHandler } from '@idaria/memory';
 import { withAgentTurnExecution } from './agentTurnExecution.js';
 import { ChatSessionStore, chatSessionTailTurns } from './chatSessionStore.js';
 import {
-  wrapChatAgentWithConversationContext,
-  type ConversationContextLookup,
-} from './conversationContextAgent.js';
+  wrapChatAgentWithChatContext,
+  type ChatContextLookup,
+} from './chatContextAgent.js';
 import { wrapChatAgentWithFastPath, type FastPathTriagePort } from './fastPathAgent.js';
 import { uploadIngestDecider, wrapChatAgentWithUploadIngest } from './uploadIngest.js';
 import type { Microsoft365Accessor } from './microsoft365-shim.js';
@@ -109,7 +109,7 @@ import type { AttachmentReader } from './tools/readAttachmentTool.js';
 import { VerifierService } from './verifierService.js';
 import {
   wrapFacilitatorAgent,
-  type EngineDrivenConversationLookup,
+  type EngineDrivenChatLookup,
   type OwnPostCountLookup,
   type PrivateTurnLookup,
   type AddressedTurnLookup,
@@ -419,18 +419,18 @@ export interface OrchestratorDeps {
    */
   readonly fastPath?: () => FastPathTriagePort | undefined;
   /**
-   * #2043 — does the facilitation engine drive this conversation for this
+   * #2043 — does the facilitation engine drive this chat for this
    * agent (it holds the agent's message subscription there)? Then a
    * facilitator's own chat turn is suppressed; see `facilitatorAgent.ts`.
    */
-  readonly isEngineDrivenConversation?: EngineDrivenConversationLookup;
+  readonly isEngineDrivenChat?: EngineDrivenChatLookup;
   /**
-   * #2316 (ADR-0279) — the conversation's data block by session scope (a
+   * #2316 (ADR-0279) — the chat's data block by session scope (a
    * channel chat's recent routine deliveries). Fills
-   * `ChatTurnInput.conversationContextHint` outside the fast path when the
+   * `ChatTurnInput.chatContextHint` outside the fast path when the
    * caller set none. Absent = no lookup. Not for facilitators.
    */
-  readonly conversationContext?: ConversationContextLookup;
+  readonly chatContext?: ChatContextLookup;
   /** #2043 — is the facilitation engine usable for this agent right now?
    *  Absent = no (then a facilitator says that facilitation is not set up). */
   readonly isFacilitationEngineUsable?: (agentSlug: string) => boolean;
@@ -526,14 +526,14 @@ export interface OrchestratorDeps {
    * #644 — process-shared first-turn-per-scope fold-dedup store. Deps, not
    * per-Agent config, for the SAME reason as `runTraceStats`: the
    * registry replaces an Orchestrator instance on any config diff, and a
-   * per-instance store would re-fold the marking into every live conversation
+   * per-instance store would re-fold the marking into every live chat
    * whenever an operator changed something unrelated.
    */
   readonly aiDisclosureSeenStore?: DisclosureSeenStore;
   /**
-   * #2087 — process-shared `per_conversation` marker state, for the same
+   * #2087 — process-shared `per_chat` marker state, for the same
    * reason: a speaker change is only visible to a store that sees every agent
-   * of the conversation.
+   * of the chat.
    */
   readonly aiDisclosureMarkerStore?: DisclosureMarkerStore;
   /**
@@ -764,8 +764,8 @@ export function buildOrchestratorForAgent(
           agentSlug: config.agentId,
           name: config.identityName,
           locale: config.identityLanguage ?? deps.aiDisclosure?.locale,
-          ...(deps.isEngineDrivenConversation
-            ? { isEngineDriven: deps.isEngineDrivenConversation }
+          ...(deps.isEngineDrivenChat
+            ? { isEngineDriven: deps.isEngineDrivenChat }
             : {}),
           ...(deps.isFacilitationEngineUsable
             ? { isEngineUsable: deps.isFacilitationEngineUsable }
@@ -878,14 +878,14 @@ export function buildOrchestratorForAgent(
   });
   // #2316 (ADR-0279) — outside the fast path, so its triage keeps the turn
   // and a turn it hands on carries the block.
-  const withConversationContext = (agent: ChatAgent): ChatAgent =>
-    isFacilitator || deps.conversationContext === undefined
+  const withChatContext = (agent: ChatAgent): ChatAgent =>
+    isFacilitator || deps.chatContext === undefined
       ? agent
-      : wrapChatAgentWithConversationContext(agent, config.agentId, deps.conversationContext);
+      : wrapChatAgentWithChatContext(agent, config.agentId, deps.chatContext);
   // Spec 2042 §5.10 — the outermost layer: everything this agent's chat
   // agent runs (fast lane, loop, verifier, identity guard) is this agent's
   // turn for the model gateway.
-  // Criterion 29 — one record per conversation of this agent's last answer.
+  // Criterion 29 — one record per chat of this agent's last answer.
   const answerDetails = new AnswerDetailsMemory();
   // ADR-0433 — the turn decides `upload_ingest` once, when its message
   // arrives, outside everything that reads the message (fast lane, verifier,
@@ -898,7 +898,7 @@ export function buildOrchestratorForAgent(
         // recalled when they ask "how do you know?".
         withAnswerDetailsRecall(
           withIdentityGuard(
-            withConversationContext(withFastPath(withAnswerDetailsNote(agent, answerDetails))),
+            withChatContext(withFastPath(withAnswerDetailsNote(agent, answerDetails))),
             emitter,
             deps.markKernelBuilt,
           ),
@@ -1087,7 +1087,7 @@ export function buildOrchestratorForAgent(
     ...(identityByFamily ? { identityByFamily } : {}),
     archetypeOmissions: { memory: omits('memory'), toolGrant: omits('tool_grant') },
     // Who a channel user is, even for an archetype built without memory: the
-    // audience floor and the turn owner need it in every group conversation.
+    // audience floor and the turn owner need it in every group chat.
     identityGraph: deps.knowledgeGraph,
     ...(deps.identityDirectory ? { identityDirectory: deps.identityDirectory } : {}),
     ...(config.fallbackVisionSupported !== undefined
@@ -1280,10 +1280,10 @@ export function buildOrchestratorForAgent(
           // Spec 2042 §5.11 / #2194 — the in-process turn's discretion state
           // and the people-egress check of its answer, for this path too.
           discretionTurnFields: (input) => orchestrator.cliDiscretionTurnFields(input),
-          ...(deps.attachmentReader?.bindToCurrentConversation
+          ...(deps.attachmentReader?.bindToCurrentChat
             ? {
                 bindStatedUpload: (key: string, stated?: StatedUpload) =>
-                  deps.attachmentReader!.bindToCurrentConversation!(key, stated),
+                  deps.attachmentReader!.bindToCurrentChat!(key, stated),
               }
             : {}),
           guardAnswer: (answer, input) => orchestrator.guardCliAnswer(answer, input),
@@ -1302,7 +1302,7 @@ export function buildOrchestratorForAgent(
             // Channel and ad-hoc HTTP scopes are not chat-session ids; the
             // store would reject them, and nothing ever wrote them. `undefined`
             // (not `[]`) so the agent discloses the gap instead of treating a
-            // Teams conversation as a brand-new chat.
+            // Teams chat as a brand-new chat.
             if (!isChatSessionScope(sessionScope)) return undefined;
             const session = await chatSessionStore.get(sessionScope);
             // Absent session ⇒ unreadable, NOT an empty chat. The store is
@@ -1327,7 +1327,7 @@ export function buildOrchestratorForAgent(
             // agent must disclose, not the empty chat `[]` would claim. A
             // session with NO messages (fresh or cleared tab) is the genuine
             // first turn and falls through to `[]`. #1071 — routine deliveries
-            // (`proactive`) are no conversation either: a chat holding only
+            // (`proactive`) are no chat either: a chat holding only
             // those (cleared, then a routine delivered) is empty, not a gap.
             if (turns.length === 0 && session.messages.some((m) => !m.proactive)) {
               return undefined;

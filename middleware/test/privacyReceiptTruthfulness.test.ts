@@ -1,7 +1,7 @@
 /**
  * S3-C — what the privacy receipt tells the user is what happened.
  *
- *  - #1541: values masked in recalled / replayed earlier conversations are
+ *  - #1541: values masked in recalled / replayed earlier chats are
  *    booked as earlier context, never as "masked in your message"; each
  *    distinct value counts once however many model calls carried it.
  *  - #1549: "you named a person" counts only person-shaped values the user
@@ -42,7 +42,7 @@ function failingC1(): PromptPiiDetector {
   };
 }
 
-describe('#1541 — earlier conversations are not "your message"', () => {
+describe('#1541 — earlier chats are not "your message"', () => {
   it('books a recalled / replayed answer as context with mask_user_prompt off', async () => {
     const svc = createPrivacyGuardService();
     const turn = { sessionId: 's', turnId: 't-ctx-off' };

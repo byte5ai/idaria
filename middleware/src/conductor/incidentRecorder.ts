@@ -15,7 +15,7 @@ interface StepFailureLike {
  *
  * Which runs count:
  *   - only REAL runs of LIBRARY workflows: a dry run rehearses, and an
- *     agent-generated (ephemeral) workflow belongs to the conversation that
+ *     agent-generated (ephemeral) workflow belongs to the chat that
  *     started it, which sees its end;
  *   - a FAILURE opens or updates the incident only when nobody started the run
  *     by hand (`triggerKind !== 'manual'`): the operator who pressed "run" is

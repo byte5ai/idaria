@@ -145,7 +145,7 @@ export function passThroughReason(input: ChatTurnInput): string | undefined {
   // from its model, marked) by the agent's ingest: never answered here.
   if ((input.storedAttachments?.length ?? 0) > 0) return 'stored_attachments';
   if (input.sessionScope === undefined || SYSTEM_SCOPE.test(input.sessionScope)) return 'system';
-  // #2317 (ADR-0278) — `conversationContextHint` (a chat's recent routine
+  // #2317 (ADR-0278) — `chatContextHint` (a chat's recent routine
   // deliveries) is NOT a reason: it is context, not an instruction for this
   // turn, and a delivery would otherwise keep the chat off the fast path for
   // its whole 24-hour window. A turn the triage hands on keeps it.

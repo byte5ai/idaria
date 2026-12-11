@@ -68,7 +68,7 @@ test('people: the answer flows only when every reader may know every context', (
   assert.deepEqual(violationSummary(sales), ['context:teams:hr-group:readers_not_covered']);
   // An unknown room never receives restricted context ...
   assert.equal(checkFlow(labels, { kind: 'people', readers: UNKNOWN_READERS }).allowed, false);
-  // ... but the conversation's own context always passes back to it.
+  // ... but the chat's own context always passes back to it.
   assert.equal(
     checkFlow(labels, { kind: 'people', contextKey: hrChat.key, readers: UNKNOWN_READERS }).allowed,
     true,
@@ -127,7 +127,7 @@ test('criterion 27: a summary that kept the HR label is refused weeks later', ()
   const persisted = serializeLabelSet(
     unionLabels([{ kind: 'context', key: 'teams:dm-hr', readers: readersOf(['hr-1']) }, hrSystem]),
   );
-  // ... and recalled into a later turn in another conversation.
+  // ... and recalled into a later turn in another chat.
   const later = unionLabels(
     [{ kind: 'context', key: 'teams:dm-hr-2', readers: readersOf(['hr-1']) }],
     parseLabelSet(persisted),

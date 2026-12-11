@@ -56,7 +56,7 @@ function routineFrom(input: CreateRoutineInput): Routine {
     cron: input.cron,
     prompt: input.prompt,
     channel: input.channel,
-    conversationRef: input.conversationRef,
+    chatRef: input.chatRef,
     status: 'active',
     timeoutMs: input.timeoutMs ?? 600_000,
     createdAt: now,
@@ -79,7 +79,7 @@ async function createRoutineInWebTurn(session: { accountId: string; clusterId: s
   } as unknown as RoutineRunner;
   const tool = new ManageRoutineTool({
     runner,
-    resolveContext: () => ({ tenant: 't', userId: CLUSTER, channel: 'web', conversationRef: { sessionId: 's' } }),
+    resolveContext: () => ({ tenant: 't', userId: CLUSTER, channel: 'web', chatRef: { sessionId: 's' } }),
   });
   const registry = new NativeToolRegistry();
   registry.register(MANAGE_ROUTINE_TOOL_NAME, {

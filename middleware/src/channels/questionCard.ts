@@ -155,10 +155,10 @@ function readQuestion(raw: unknown, index: number): Read<CardQuestion> {
         return { error: `${at}: allowVolunteer must be a boolean` };
       }
       const volunteer = allowVolunteer !== undefined ? { allowVolunteer } : {};
-      if (candidates === 'conversation_members') return { value: { ...base, kind, candidates, ...volunteer } };
+      if (candidates === 'chat_members') return { value: { ...base, kind, candidates, ...volunteer } };
       const options = readOptions(candidates, at, 1);
       if ('error' in options) {
-        return { error: `${at}: candidates must be 'conversation_members' or a list of options (${options.error})` };
+        return { error: `${at}: candidates must be 'chat_members' or a list of options (${options.error})` };
       }
       return { value: { ...base, kind, candidates: options.value, ...volunteer } };
     }

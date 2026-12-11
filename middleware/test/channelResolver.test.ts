@@ -330,7 +330,7 @@ test('#2060: a binding to a facilitator is rejected at resolve time, never answe
   assert.equal(resolver.resolve('teams', '28:public-bot').agent?.agent.slug, 'public');
 });
 
-test('#2088: a conversation bound to a deleted agent is refused; the default agent does not answer in its place', async () => {
+test('#2088: a chat bound to a deleted agent is refused; the default agent does not answer in its place', async () => {
   const gone = '00000000-0000-0000-0000-0000000000d1';
   const snapshot = {
     ...twoAgentSnap,
@@ -352,7 +352,7 @@ test('#2088: a conversation bound to a deleted agent is refused; the default age
     log: (msg, fields) => logs.push({ msg, ...(fields ? { fields } : {}) }),
   });
 
-  // The default agent exists and answers an unbound conversation.
+  // The default agent exists and answers an unbound chat.
   const elsewhere = resolver.resolve('teams', '19:somewhere-else@thread.v2');
   assert.equal(elsewhere.decision, 'bound');
   assert.equal(elsewhere.match, 'default');

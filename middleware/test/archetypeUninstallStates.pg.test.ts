@@ -3,7 +3,7 @@
  * archetype plugin with processes in `configuring`, `active`, `concluding`
  * and `following_up`, with a failing process service and a failing
  * `onUninstall`, and a restart, leaves no reservation, no later model call or
- * invitation, and one `system` notice in each home conversation — posted
+ * invitation, and one `system` notice in each home chat — posted
  * through the channel's shared bot, localized, exactly once across restarts.
  *
  * Runs on the facilitator kernel harness (real execution authorization,
@@ -39,8 +39,8 @@ await contractSuite('criterion 37: uninstalling an archetype plugin in every pro
   async function processIn(slug: string, home: string, state: 'configuring' | 'active' | 'concluding' | 'following_up'): Promise<Proc> {
     const processId = `facilitation-${randomUUID()}`;
     const exec = c.k.engine.execution;
-    const target = { kind: 'conversation' as const, channelType: CHANNEL_TYPE, conversationId: home };
-    const configuring = await exec.openScope({ agentSlug: slug, processId, kind: 'configuring', budget: BUDGET, home: { channelType: CHANNEL_TYPE, conversationId: home } });
+    const target = { kind: 'chat' as const, channelType: CHANNEL_TYPE, chatId: home };
+    const configuring = await exec.openScope({ agentSlug: slug, processId, kind: 'configuring', budget: BUDGET, home: { channelType: CHANNEL_TYPE, chatId: home } });
     assert.equal(configuring.outcome, 'opened', JSON.stringify(configuring));
     if (configuring.outcome !== 'opened') throw new Error('unreachable');
     if (state === 'configuring') {
@@ -54,7 +54,7 @@ await contractSuite('criterion 37: uninstalling an archetype plugin in every pro
     };
     const active = await open('active');
     if (state === 'active') {
-      assert.deepEqual(await c.k.engine.messages.subscribe({ agentSlug: slug, channelType: CHANNEL_TYPE, conversationId: home, processId }, { mode: 'all' }), {
+      assert.deepEqual(await c.k.engine.messages.subscribe({ agentSlug: slug, channelType: CHANNEL_TYPE, chatId: home, processId }, { mode: 'all' }), {
         outcome: 'subscribed',
         mode: 'all',
       });
@@ -66,7 +66,7 @@ await contractSuite('criterion 37: uninstalling an archetype plugin in every pro
     return { slug, home, processId, scopeId: followUp, phase: 'following_up', purpose: 'invitation' };
   }
 
-  /** Four facilitators, one process each, in four home conversations. */
+  /** Four facilitators, one process each, in four home chats. */
   async function fourProcesses(): Promise<Proc[]> {
     const plan = [
       ['cara', CHAT, 'configuring'],
@@ -92,7 +92,7 @@ await contractSuite('criterion 37: uninstalling an archetype plugin in every pro
         phase: p.phase,
         purpose: 'invitation',
         action: 'direct_message',
-        target: { kind: 'conversation', channelType: CHANNEL_TYPE, conversationId: p.home },
+        target: { kind: 'chat', channelType: CHANNEL_TYPE, chatId: p.home },
         emission: 'template',
       });
       assert.notEqual(invite.outcome, 'authorized', `${p.slug} (${p.phase}) sends no invitation`);
@@ -102,7 +102,7 @@ await contractSuite('criterion 37: uninstalling an archetype plugin in every pro
       agentSlug: active.slug,
       sessionKey: 's',
       channelType: CHANNEL_TYPE,
-      conversationId: active.home,
+      chatId: active.home,
       input: 'weiter?',
       scopeId: active.scopeId,
       processId: active.processId,
@@ -113,14 +113,14 @@ await contractSuite('criterion 37: uninstalling an archetype plugin in every pro
     });
     assert.equal(run.outcome, 'refused');
     assert.equal(c.k.model.requests.length, 0, 'the model was never called');
-    assert.equal((await c.pool.query('SELECT 1 FROM conversation_reservations WHERE released_at IS NULL')).rows.length, 0, 'no reservation');
+    assert.equal((await c.pool.query('SELECT 1 FROM chat_reservations WHERE released_at IS NULL')).rows.length, 0, 'no reservation');
     assert.equal((await c.pool.query(`SELECT 1 FROM execution_scopes WHERE state = 'open'`)).rows.length, 0, 'no open scope');
-    assert.equal((await c.pool.query('SELECT 1 FROM conversation_message_subscriptions WHERE ended_at IS NULL')).rows.length, 0, 'no subscription');
+    assert.equal((await c.pool.query('SELECT 1 FROM chat_message_subscriptions WHERE ended_at IS NULL')).rows.length, 0, 'no subscription');
   }
 
   const systemNotices = () => c.k.channel.sent.filter((s) => s.message.speaker?.kind === 'system');
 
-  it('criterion 37: configuring, active, concluding, following_up — a failing plugin, a restart, one notice per home conversation', async () => {
+  it('criterion 37: configuring, active, concluding, following_up — a failing plugin, a restart, one notice per home chat', async () => {
     const procs = await fourProcesses();
     // The plugin misbehaves twice: its process service throws, its own onUninstall too.
     c.k.processes = { endProcessesOfAgent: () => Promise.reject(new Error('engine crashed')) };
@@ -135,9 +135,9 @@ await contractSuite('criterion 37: uninstalling an archetype plugin in every pro
 
     await c.k.notices.drain();
     const notices = systemNotices();
-    assert.deepEqual(notices.map((s) => s.target).sort(), [CHAT, CHAT_2, CHAT_3, CHAT_4].sort(), 'one in each home conversation');
+    assert.deepEqual(notices.map((s) => s.target).sort(), [CHAT, CHAT_2, CHAT_3, CHAT_4].sort(), 'one in each home chat');
     for (const n of notices) {
-      assert.equal(n.kind, 'conversation');
+      assert.equal(n.kind, 'chat');
       assert.equal(n.asChannelKey, undefined, "through the shared bot, never the agent's own");
       assert.match(n.message.text, /steht nicht mehr zur Verfügung: Das Plugin für die Rolle von \w+ wurde entfernt/, 'localized (de)');
     }
@@ -182,10 +182,10 @@ await contractSuite('criterion 37: uninstalling an archetype plugin in every pro
     await c.k.store.updateAgent((await c.k.store.getAgentBySlug('ava'))!.id, { status: 'enabled' });
     await c.k.registry.reload();
     // The restarted plugin answers this time, naming the process it aborted
-    // in the same home conversation.
+    // in the same home chat.
     c.k.processes = {
       endProcessesOfAgent: () =>
-        Promise.resolve({ ended: [{ processId: proc.processId, channelType: CHANNEL_TYPE, conversationId: CHAT_2, outcome: 'aborted' as const }] }),
+        Promise.resolve({ ended: [{ processId: proc.processId, channelType: CHANNEL_TYPE, chatId: CHAT_2, outcome: 'aborted' as const }] }),
     };
     await c.k.uninstall(ENGINE_PLUGIN);
     assert.equal((await c.pool.query('SELECT 1 FROM system_notice_outbox')).rows.length, 1, 'still one notice owed');

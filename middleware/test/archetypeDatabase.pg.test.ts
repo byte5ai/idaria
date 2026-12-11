@@ -61,9 +61,9 @@ const MIGRATIONS_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'm
 const KERNEL_TABLES = [
   'agents',
   'plugin_sql_grants',
-  'conversation_message_events',
-  'conversation_message_subscriptions',
-  'conversation_reservations',
+  'chat_message_events',
+  'chat_message_subscriptions',
+  'chat_reservations',
   'execution_scopes',
   'execution_grants',
   'agent_recipient_grants',

@@ -4,7 +4,7 @@
  * egress lets them run whatever the turn read; the answer's people egress then
  * decides whether the file goes out (`guardAnswerEgress` drops it with a
  * withheld answer). Before, it declared nothing, so a fresh web chat that
- * carried any label from another conversation (recall, memory) refused every
+ * carried any label from another chat (recall, memory) refused every
  * export with `integration_undeclared`.
  */
 
@@ -30,10 +30,10 @@ async function manifest(pkg: string) {
   return entry.plugin;
 }
 
-// The web chat's own context and a label recalled from another conversation
+// The web chat's own context and a label recalled from another chat
 // of the same person (another chat, a Teams thread).
 const OWN_KEY = 'http:personal:user-1';
-const otherConversation: DiscretionLabel = { kind: 'context', key: 'owner:user-1', readers: readersOf(['user-1']) };
+const otherChat: DiscretionLabel = { kind: 'context', key: 'owner:user-1', readers: readersOf(['user-1']) };
 
 describe('file tools are no integration egress (#2338)', () => {
   it('Office declares `none` for every tool it registers', async () => {
@@ -49,7 +49,7 @@ describe('file tools are no integration egress (#2338)', () => {
     assert.equal(diagrams.tool_side_effects, undefined);
   });
 
-  it('a web-chat turn with a label from another conversation may export; an undeclared tool may not', async () => {
+  it('a web-chat turn with a label from another chat may export; an undeclared tool may not', async () => {
     const office = await manifest('harness-plugin-office');
     const port: DiscretionPort = {
       declarationOf: async () => undefined,
@@ -61,7 +61,7 @@ describe('file tools are no integration egress (#2338)', () => {
     const discretion = createDiscretionTurnState({
       contextKey: OWN_KEY,
       resolveReaders: async () => readersOf(['user-1']),
-      initial: unionLabels([otherConversation]),
+      initial: unionLabels([otherChat]),
     });
     const call = (toolName: string, system: string) =>
       turnContext.run({ turnId: 't', turnDate: '2026-11-27', discretion }, () =>

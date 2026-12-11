@@ -1,5 +1,5 @@
 /**
- * Issue #1087 — the raw conversation tail the subscription-CLI agent replays.
+ * Issue #1087 — the raw chat tail the subscription-CLI agent replays.
  *
  * The pairing rules here are the whole point: a persisted chat is a flat list
  * of messages, and the CLI prompt needs COMPLETED (user, assistant) pairs. The

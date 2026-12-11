@@ -4,7 +4,7 @@
  *  - a memory note keeps the labels of the turn that wrote it (by physical
  *    path) and a later turn that reads it carries them, so its answer to a
  *    wider room and its CRM write are refused;
- *  - a memory write that would carry another conversation's knowledge into a
+ *  - a memory write that would carry another chat's knowledge into a
  *    tier with other readers is refused before anything is written, also
  *    through the real orchestrator's `memory` dispatch;
  *  - a recalled memorable brings the labels it was written with.
@@ -172,9 +172,9 @@ describe('label layer edges (review follow-ups)', () => {
 });
 
 describe('the memory egress (spec §5.11 "Memory write")', () => {
-  it('another conversation\'s knowledge only goes into a tier whose readers may all know it', async () => {
+  it('another chat\'s knowledge only goes into a tier whose readers may all know it', async () => {
     const { port, audits } = fakePort();
-    // Own conversation only: always into its own tiers, even an agent-wide one.
+    // Own chat only: always into its own tiers, even an agent-wide one.
     const own = await inTurn(SALES, salesReaders, undefined, () => guardMemoryEgress(port, { kind: 'unknown' }, 'memory'));
     assert.equal(own, undefined);
     // Recalled HR knowledge: not into the agent-wide tier, nor the sales members' tier …
@@ -221,9 +221,9 @@ function groupTurn(members: string[]) {
       userId: members[0],
       origin: {
         channelType: 'teams',
-        scope: { kind: 'conversation', conversationId: 'sales' },
-        conversationType: 'group',
-        channelConversationId: 'sales',
+        scope: { kind: 'chat', chatId: 'sales' },
+        chatType: 'group',
+        channelChatId: 'sales',
       },
     } as ChatTurnInput,
     participants,

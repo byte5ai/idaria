@@ -131,7 +131,7 @@ export interface PluginDataOutcome {
   readonly rowsAnonymized: number;
   readonly filesDeleted: number;
   /** How many object files stay (outside the prefix, still referenced, delete
-   *  failed). A number: the keys carry conversation ids. */
+   *  failed). A number: the keys carry chat ids. */
   readonly filesLeft: number;
 }
 
@@ -481,7 +481,7 @@ export function createPluginPersonDataLayer(deps: PluginPersonDataDeps): PluginP
         rowsDeleted,
         rowsAnonymized,
         filesDeleted: objects.outcome.deleted,
-        // A count: the keys carry conversation ids.
+        // A count: the keys carry chat ids.
         filesLeft: objects.keysLeft.length,
       };
     },

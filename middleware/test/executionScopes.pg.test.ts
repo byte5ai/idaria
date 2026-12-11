@@ -27,7 +27,7 @@ import {
 } from '../src/execution/executionAuthorizationService.js';
 import { createExecutionGrantsService, createGrantVerificationService } from '../src/execution/grantService.js';
 import { ExecutionScopeStore } from '../src/execution/scopeStore.js';
-import { SessionConversationStore } from '../src/execution/sessionConversationStore.js';
+import { LinkedChatStore } from '../src/execution/linkedChatStore.js';
 import { createScopedSendService } from '../src/channels/scopedSendService.js';
 import { wrapFacilitatorAgent } from '@idaria/orchestrator/dist/facilitatorAgent.js';
 import { admitModelCall } from '../packages/llm-provider-api/src/index.js';
@@ -50,16 +50,16 @@ const HOUR = 3_600_000;
 describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, () => {
   let pool: Pool;
   let store: ExecutionScopeStore;
-  let sessions: SessionConversationStore;
-  /** Conversations whose channel cannot deliver every message, with why. */
+  let sessions: LinkedChatStore;
+  /** Chats whose channel cannot deliver every message, with why. */
   const notReady = new Map<string, string>();
   const agents = new Map<string, ExecutionAgent>();
   let clock = (): Date => new Date();
   let seq = 0;
   const process = (): string => `fac-${String(++seq)}`;
-  const chat = (): { channelType: string; conversationId: string } => ({
+  const chat = (): { channelType: string; chatId: string } => ({
     channelType: 'teams',
-    conversationId: `19:chat-${String(++seq)}@thread.v2`,
+    chatId: `19:chat-${String(++seq)}@thread.v2`,
   });
   const inHours = (h: number): string => new Date(clock().getTime() + h * HOUR).toISOString();
 
@@ -71,7 +71,7 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
       archetypePluginIdFor: (archetype) => (archetype === 'facilitator' ? ENGINE : archetype === 'other' ? OTHER : undefined),
       configuringMaxMs: 72 * HOUR,
       sessions,
-      notReadyForAll: (_agent, _channel, conversationId) => Promise.resolve(notReady.get(conversationId)),
+      notReadyForAll: (_agent, _channel, chatId) => Promise.resolve(notReady.get(chatId)),
       now: () => clock(),
     });
   let engine: ExecutionAuthorizationService;
@@ -79,7 +79,7 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
   const code = (value: unknown): string | undefined =>
     (value as ExecutionRefusal).outcome === 'refused' ? (value as ExecutionRefusal).code : undefined;
 
-  /** A process in `active` with its home conversation. */
+  /** A process in `active` with its home chat. */
   async function activeProcess(budget = { actions: 10, modelCalls: 10 }, agentSlug = 'mara') {
     const processId = process();
     const home = chat();
@@ -91,7 +91,7 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
       kind: 'active',
       deadline: inHours(24),
       budget,
-      targets: [{ kind: 'conversation', ...home }],
+      targets: [{ kind: 'chat', ...home }],
     });
     assert.equal(active.outcome, 'opened', JSON.stringify(active));
     if (active.outcome !== 'opened' || configuring.outcome !== 'opened') throw new Error('unreachable');
@@ -115,7 +115,7 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
       agents.set(slug, { id: agent.id, slug, archetype, enabled: true });
     }
     store = new ExecutionScopeStore(pool);
-    sessions = new SessionConversationStore(pool);
+    sessions = new LinkedChatStore(pool);
     engine = serviceFor(ENGINE);
   });
 
@@ -164,10 +164,10 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
       if (configuring.outcome !== 'opened') return;
       // Provisional deadline: the configured maximum.
       assert.equal(new Date(configuring.scope.deadline).getTime(), new Date(configuring.scope.absoluteLimit).getTime());
-      assert.deepEqual(configuring.scope.targets, [{ kind: 'conversation', ...home }]);
+      assert.deepEqual(configuring.scope.targets, [{ kind: 'chat', ...home }]);
       assert.deepEqual(
-        (await engine.listReservations(processId)).map((r) => [r.conversationId, r.role, r.releasedAt]),
-        [[home.conversationId, 'home', undefined]],
+        (await engine.listReservations(processId)).map((r) => [r.chatId, r.role, r.releasedAt]),
+        [[home.chatId, 'home', undefined]],
       );
 
       const active = await engine.openScope({ agentSlug: 'mara', processId, kind: 'active', deadline: inHours(48), budget });
@@ -260,7 +260,7 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
   describe('authorization', () => {
     it('counts every action, model-free ones included, and refuses beyond the budget', async () => {
       const { scope, home } = await activeProcess({ actions: 3, modelCalls: 2 });
-      const post = { scopeId: scope.id, phase: 'active' as const, purpose: 'moderation' as const, action: 'post' as const, target: { kind: 'conversation' as const, ...home } };
+      const post = { scopeId: scope.id, phase: 'active' as const, purpose: 'moderation' as const, action: 'post' as const, target: { kind: 'chat' as const, ...home } };
       const first = await engine.authorize(post);
       assert.equal(first.outcome, 'authorized');
       if (first.outcome !== 'authorized') return;
@@ -304,7 +304,7 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
         assert.deepEqual(found?.used, { actions: 2, modelCalls: 0 });
         const next = await restarted.authorize(check);
         assert.equal(next.outcome === 'authorized' ? next.remaining.actions : -1, 2);
-        assert.deepEqual((await restarted.listReservations(processId)).map((r) => r.conversationId), [home.conversationId]);
+        assert.deepEqual((await restarted.listReservations(processId)).map((r) => r.chatId), [home.chatId]);
       } finally {
         await restartedPool.end();
       }
@@ -314,20 +314,20 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
       const { scope, home, processId } = await activeProcess();
       await pool.query("UPDATE execution_scopes SET deadline = now() - interval '1 second' WHERE id = $1", [scope.id]);
       assert.equal(
-        code(await engine.authorize({ scopeId: scope.id, phase: 'active', purpose: 'moderation', action: 'post', target: { kind: 'conversation', ...home } })),
+        code(await engine.authorize({ scopeId: scope.id, phase: 'active', purpose: 'moderation', action: 'post', target: { kind: 'chat', ...home } })),
         'deadline_passed',
       );
       const swept = await store.sweepExpired();
       assert.ok(swept.scopesEnded >= 1 && swept.reservationsReleased >= 1);
       assert.equal((await engine.listScopes(processId)).find((s) => s.id === scope.id)?.endReason, 'deadline');
-      assert.ok((await engine.listReservations(processId))[0]?.releasedAt, 'a process without an open scope holds no conversation');
+      assert.ok((await engine.listReservations(processId))[0]?.releasedAt, 'a process without an open scope holds no chat');
     });
 
     it('refuses a phase that does not fit the scope and a target the scope does not list', async () => {
       const { scope, home } = await activeProcess();
       const post = { scopeId: scope.id, phase: 'active' as const, purpose: 'moderation' as const, action: 'post' as const };
-      assert.equal(code(await engine.authorize({ ...post, phase: 'following_up', target: { kind: 'conversation', ...home } })), 'phase_mismatch');
-      assert.equal(code(await engine.authorize({ ...post, target: { kind: 'conversation', ...chat() } })), 'target_not_allowed');
+      assert.equal(code(await engine.authorize({ ...post, phase: 'following_up', target: { kind: 'chat', ...home } })), 'phase_mismatch');
+      assert.equal(code(await engine.authorize({ ...post, target: { kind: 'chat', ...chat() } })), 'target_not_allowed');
       assert.equal(code(await engine.authorize(post)), 'invalid_request', 'a post names its target');
       assert.equal(
         code(await engine.authorize({ ...post, action: 'direct_message', target: { kind: 'person', channelType: 'teams', principalId: 'aad:anna' } })),
@@ -339,7 +339,7 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
       ]);
       assert.equal(people.outcome, 'updated');
       if (people.outcome !== 'updated') return;
-      assert.equal(people.scope.targets.length, 3, 'conversation targets are kept');
+      assert.equal(people.scope.targets.length, 3, 'chat targets are kept');
       const dm = { ...post, action: 'direct_message' as const };
       assert.equal((await engine.authorize({ ...dm, purpose: 'reminder', target: { kind: 'person', channelType: 'teams', principalId: 'AAD:Anna' } })).outcome, 'authorized');
       assert.equal(
@@ -350,17 +350,17 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
       assert.equal((await engine.authorize({ ...dm, purpose: 'status', target: { kind: 'person', channelType: 'teams', principalId: 'aad:guest' } })).outcome, 'authorized');
     });
 
-    it('a conversation target must be one this process reserved', async () => {
+    it('a chat target must be one this process reserved', async () => {
       const { processId, home } = await activeProcess();
       const foreign = chat();
       const closing = { agentSlug: 'mara', processId, kind: 'closing' as const, eventId: 'c1', deadline: inHours(24), budget: { actions: 2, modelCalls: 0 } };
       assert.equal(
-        code(await engine.openScope({ ...closing, targets: [{ kind: 'conversation', ...foreign }] })),
+        code(await engine.openScope({ ...closing, targets: [{ kind: 'chat', ...foreign }] })),
         'target_not_allowed',
       );
       // After the release the process still held it once: closing may post there.
-      await engine.releaseConversation({ processId, ...home, reason: 'closed' });
-      const opened = await engine.openScope({ ...closing, targets: [{ kind: 'conversation', ...home }] });
+      await engine.releaseChat({ processId, ...home, reason: 'closed' });
+      const opened = await engine.openScope({ ...closing, targets: [{ kind: 'chat', ...home }] });
       assert.equal(opened.outcome, 'opened');
     });
 
@@ -425,7 +425,7 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
       agentSlug: 'mara',
       sessionKey: processId,
       channelType: 'teams',
-      conversationId: '19:x@thread.v2',
+      chatId: '19:x@thread.v2',
       input: 'go on',
       scopeId,
       processId,
@@ -510,7 +510,7 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
       await engine.openScope({ agentSlug: 'mara', processId: scope.processId, kind: 'closing', eventId: 'session:s1', deadline: inHours(24 * 7), budget: { actions: 5, modelCalls: 0 } });
       const wait = await engine.extendScope(scope.id, { deadline: inHours(24), deadlineWait: true });
       assert.equal(wait.outcome, 'extended');
-      const target = { kind: 'conversation' as const, ...home };
+      const target = { kind: 'chat' as const, ...home };
       const base = { scopeId: scope.id, phase: 'active' as const, action: 'post' as const, target };
       assert.equal(code(await engine.authorize({ ...base, purpose: 'moderation' })), 'purpose_not_allowed');
       assert.equal(code(await engine.authorize({ ...base, purpose: 'reminder' })), 'purpose_not_allowed');
@@ -532,7 +532,7 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
 
   describe('#2090 closing limits, closing purposes and the bounded deadline wait (plugin-api 1.85.0)', () => {
     const budget = { actions: 20, modelCalls: 0 };
-    type Home = { channelType: string; conversationId: string };
+    type Home = { channelType: string; chatId: string };
     const closingOf = (processId: string, eventId: string, extra: { eventAt?: string; deadline?: string; home?: Home } = {}) =>
       engine.openScope({
         agentSlug: 'mara',
@@ -542,7 +542,7 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
         deadline: extra.deadline ?? inHours(24),
         budget,
         ...(extra.eventAt ? { eventAt: extra.eventAt } : {}),
-        ...(extra.home ? { targets: [{ kind: 'conversation' as const, ...extra.home }] } : {}),
+        ...(extra.home ? { targets: [{ kind: 'chat' as const, ...extra.home }] } : {}),
       });
 
     it('the 30 days of a closing count from its event, also when the scope is opened later', async () => {
@@ -587,7 +587,7 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
       const { processId, home } = await activeProcess();
       const opened = await closingOf(processId, 'result', { home });
       if (opened.outcome !== 'opened') throw new Error(JSON.stringify(opened));
-      const post = { scopeId: opened.scope.id, phase: 'concluding' as const, action: 'post' as const, target: { kind: 'conversation' as const, ...home } };
+      const post = { scopeId: opened.scope.id, phase: 'concluding' as const, action: 'post' as const, target: { kind: 'chat' as const, ...home } };
       for (const purpose of ['moderation', 'handshake', 'link', 'reminder'] as const) {
         assert.equal(code(await engine.authorize({ ...post, purpose })), 'purpose_not_allowed', purpose);
       }
@@ -656,7 +656,7 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
             const waiting = await engine.extendScope(scope.id, { deadline: waitUntil, deadlineWait: true });
             assert.equal(waiting.outcome, 'extended', JSON.stringify(waiting));
 
-            const home$ = { kind: 'conversation' as const, ...home };
+            const home$ = { kind: 'chat' as const, ...home };
             const active = { scopeId: scope.id, phase: 'active' as const, action: 'post' as const, target: home$ };
             assert.equal(code(await engine.authorize({ ...active, purpose: 'moderation' })), 'purpose_not_allowed');
             assert.equal(code(await engine.authorize({ ...active, action: 'model_turn', target: undefined, purpose: 'moderation', modelCalls: 1 })), 'purpose_not_allowed');
@@ -722,12 +722,12 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
   });
 
   describe('reservations', () => {
-    it('a conversation hosts one process: a second facilitation and an agent discussion are refused', async () => {
+    it('a chat hosts one process: a second facilitation and an agent discussion are refused', async () => {
       const first = await activeProcess();
       const budget = { actions: 1, modelCalls: 0 };
       assert.equal(
         code(await engine.openScope({ agentSlug: 'finn', processId: process(), kind: 'configuring', budget, home: first.home })),
-        'conversation_busy',
+        'chat_busy',
       );
       const discussion = await store.reserve({ ...first.home, holderKind: 'agent_discussion', processId: 'discussion:1', role: 'home' });
       assert.equal(discussion.ok, false);
@@ -737,7 +737,7 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
       const talk = chat();
       assert.equal((await store.reserve({ ...talk, holderKind: 'agent_discussion', processId: 'discussion:2', role: 'home' })).ok, true);
       const blocked = await engine.openScope({ agentSlug: 'mara', processId: process(), kind: 'configuring', budget, home: talk });
-      assert.equal(code(blocked), 'conversation_busy');
+      assert.equal(code(blocked), 'chat_busy');
       assert.equal(await store.release({ ...talk, holderKind: 'agent_discussion', reason: 'discussion ended' }), 1);
       assert.equal((await engine.openScope({ agentSlug: 'mara', processId: process(), kind: 'configuring', budget, home: talk })).outcome, 'opened');
     });
@@ -750,10 +750,10 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
     });
   });
 
-  describe('#2076 / #2089 linked session conversations (migration 0107)', () => {
-    /** A link request made inside `conversation` for these processes. */
+  describe('#2076 / #2089 linked session chats (migration 0107)', () => {
+    /** A link request made inside `chat` for these processes. */
     const linkRequest = async (
-      conversation: { channelType: string; conversationId: string },
+      chat: { channelType: string; chatId: string },
       processIds: readonly string[],
       agentSlug = 'mara',
       ttlMs = HOUR,
@@ -762,87 +762,87 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
         await sessions.createLinkRequest({
           pluginId: ENGINE,
           agentId: agents.get(agentSlug)!.id,
-          ...conversation,
+          ...chat,
           principalId: 'aad-anna',
           processIds,
           ttlMs,
         })
       ).id;
 
-    it('a session conversation is linked only on a link request made inside it (criterion 48)', async () => {
+    it('a session chat is linked only on a link request made inside it (criterion 48)', async () => {
       const { processId, home } = await activeProcess();
       const session = chat();
       const elsewhere = chat();
-      // No request, or one made in another conversation (the home one): nothing.
-      assert.equal(code(await engine.reserveConversation({ agentSlug: 'mara', processId, ...session })), 'link_not_authorized');
-      // Its own home conversation, lost, it takes back without a link...
-      await engine.releaseConversation({ processId, ...home, reason: 'lost' });
-      const back = await engine.reserveConversation({ agentSlug: 'mara', processId, ...home });
+      // No request, or one made in another chat (the home one): nothing.
+      assert.equal(code(await engine.reserveChat({ agentSlug: 'mara', processId, ...session })), 'link_not_authorized');
+      // Its own home chat, lost, it takes back without a link...
+      await engine.releaseChat({ processId, ...home, reason: 'lost' });
+      const back = await engine.reserveChat({ agentSlug: 'mara', processId, ...home });
       assert.equal(back.outcome === 'reserved' && back.reservation.role, 'home');
       // ...but not after an operator released it.
-      const heldNow = await store.holder(home.channelType, home.conversationId);
+      const heldNow = await store.holder(home.channelType, home.chatId);
       await store.releaseReservation(heldNow!.id, 'released by ops@example.com');
-      assert.equal(code(await engine.reserveConversation({ agentSlug: 'mara', processId, ...home })), 'link_not_authorized');
-      assert.equal(code(await engine.reserveConversation({ agentSlug: 'mara', processId, ...session, linkRequestId: 'not-a-uuid' })), 'link_not_authorized');
+      assert.equal(code(await engine.reserveChat({ agentSlug: 'mara', processId, ...home })), 'link_not_authorized');
+      assert.equal(code(await engine.reserveChat({ agentSlug: 'mara', processId, ...session, linkRequestId: 'not-a-uuid' })), 'link_not_authorized');
       const fromElsewhere = await linkRequest(elsewhere, [processId]);
       assert.equal(
-        code(await engine.reserveConversation({ agentSlug: 'mara', processId, ...session, linkRequestId: fromElsewhere })),
+        code(await engine.reserveChat({ agentSlug: 'mara', processId, ...session, linkRequestId: fromElsewhere })),
         'link_not_authorized',
       );
       // A request offered to another process does not authorize this one.
       const forOther = await linkRequest(session, ['someone-else']);
-      assert.equal(code(await engine.reserveConversation({ agentSlug: 'mara', processId, ...session, linkRequestId: forOther })), 'link_not_authorized');
-      assert.equal(await store.holder(session.channelType, session.conversationId), undefined, 'nothing was taken');
+      assert.equal(code(await engine.reserveChat({ agentSlug: 'mara', processId, ...session, linkRequestId: forOther })), 'link_not_authorized');
+      assert.equal(await store.holder(session.channelType, session.chatId), undefined, 'nothing was taken');
 
       const request = await linkRequest(session, [processId]);
-      const linked = await engine.reserveConversation({ agentSlug: 'mara', processId, ...session, linkRequestId: request, sessionId: 's-1' });
+      const linked = await engine.reserveChat({ agentSlug: 'mara', processId, ...session, linkRequestId: request, sessionId: 's-1' });
       assert.equal(linked.outcome, 'reserved', JSON.stringify(linked));
       if (linked.outcome !== 'reserved') return;
       assert.equal(linked.reservation.role, 'session');
       assert.equal(linked.reservation.sessionState, 'scheduled');
       assert.equal(linked.reservation.sessionId, 's-1');
       // A restart asks again: the same reservation, without a new request.
-      assert.equal((await serviceFor(ENGINE, new ExecutionScopeStore(pool)).reserveConversation({ agentSlug: 'mara', processId, ...session })).outcome, 'reserved');
+      assert.equal((await serviceFor(ENGINE, new ExecutionScopeStore(pool)).reserveChat({ agentSlug: 'mara', processId, ...session })).outcome, 'reserved');
       // The request is used up.
-      const { rows } = await pool.query<{ consumed: boolean }>('SELECT consumed_at IS NOT NULL AS consumed FROM conversation_link_requests WHERE id = $1', [request]);
+      const { rows } = await pool.query<{ consumed: boolean }>('SELECT consumed_at IS NOT NULL AS consumed FROM chat_link_requests WHERE id = $1', [request]);
       assert.equal(rows[0]?.consumed, true);
       // The open scopes may now address it.
       const active = (await engine.listScopes(processId)).find((sc) => sc.kind === 'active' && sc.state === 'open');
-      assert.ok(active?.targets.some((t) => t.kind === 'conversation' && t.conversationId === session.conversationId));
+      assert.ok(active?.targets.some((t) => t.kind === 'chat' && t.chatId === session.chatId));
     });
 
-    it('an expired request, or a conversation held by another process or a discussion, takes nothing (criterion 45)', async () => {
+    it('an expired request, or a chat held by another process or a discussion, takes nothing (criterion 45)', async () => {
       const first = await activeProcess();
       const second = await activeProcess(undefined, 'finn');
       const session = chat();
       // Two processes link the same chat at the same moment: exactly one wins.
       const [a, b] = await Promise.all([linkRequest(session, [first.processId]), linkRequest(session, [second.processId], 'finn')]);
       const results = await Promise.all([
-        engine.reserveConversation({ agentSlug: 'mara', processId: first.processId, ...session, linkRequestId: a }),
-        engine.reserveConversation({ agentSlug: 'finn', processId: second.processId, ...session, linkRequestId: b }),
+        engine.reserveChat({ agentSlug: 'mara', processId: first.processId, ...session, linkRequestId: a }),
+        engine.reserveChat({ agentSlug: 'finn', processId: second.processId, ...session, linkRequestId: b }),
       ]);
-      assert.deepEqual(results.map((r) => r.outcome === 'reserved' ? 'reserved' : code(r)).sort(), ['conversation_busy', 'reserved']);
+      assert.deepEqual(results.map((r) => r.outcome === 'reserved' ? 'reserved' : code(r)).sort(), ['chat_busy', 'reserved']);
       // A chat held by an agent discussion.
       const talk = chat();
       assert.equal((await store.reserve({ ...talk, holderKind: 'agent_discussion', processId: 'discussion:9', role: 'home' })).ok, true);
       const onTalk = await linkRequest(talk, [first.processId]);
-      assert.equal(code(await engine.reserveConversation({ agentSlug: 'mara', processId: first.processId, ...talk, linkRequestId: onTalk })), 'conversation_busy');
+      assert.equal(code(await engine.reserveChat({ agentSlug: 'mara', processId: first.processId, ...talk, linkRequestId: onTalk })), 'chat_busy');
       // An expired request.
       const late = chat();
       const expired = await linkRequest(late, [first.processId], 'mara', 1);
       await new Promise((r) => setTimeout(r, 20));
-      assert.equal(code(await engine.reserveConversation({ agentSlug: 'mara', processId: first.processId, ...late, linkRequestId: expired })), 'link_not_authorized');
+      assert.equal(code(await engine.reserveChat({ agentSlug: 'mara', processId: first.processId, ...late, linkRequestId: expired })), 'link_not_authorized');
     });
 
     async function linkedSession() {
       const process = await activeProcess({ actions: 20, modelCalls: 0 });
       const session = chat();
       const request = await linkRequest(session, [process.processId]);
-      const linked = await engine.reserveConversation({ agentSlug: 'mara', processId: process.processId, ...session, linkRequestId: request });
+      const linked = await engine.reserveChat({ agentSlug: 'mara', processId: process.processId, ...session, linkRequestId: request });
       assert.equal(linked.outcome, 'reserved');
       return { ...process, session };
     }
-    const setState = (processId: string, session: { channelType: string; conversationId: string }, state: 'live' | 'confirming' | 'closed' | 'cancelled' | 'scheduled') =>
+    const setState = (processId: string, session: { channelType: string; chatId: string }, state: 'live' | 'confirming' | 'closed' | 'cancelled' | 'scheduled') =>
       engine.setSessionState!({ processId, ...session, state });
 
     it('the session state follows the table; live needs readiness (criterion 60); closed releases', async () => {
@@ -850,35 +850,35 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
       const access = () => store.processAccess({ pluginId: ENGINE, processId, ...session });
       assert.deepEqual((await access()).session, { state: 'scheduled', released: false });
       // Not ready: the session does not go live and nothing changes.
-      notReady.set(session.conversationId, 'rsc_missing: ChatMessage.Read.Chat is not consented');
+      notReady.set(session.chatId, 'rsc_missing: ChatMessage.Read.Chat is not consented');
       const refused = await setState(processId, session, 'live');
       assert.equal(code(refused), 'not_ready');
       assert.match((refused as ExecutionRefusal).message, /ChatMessage\.Read\.Chat/);
       assert.equal((await access()).session?.state, 'scheduled');
-      notReady.delete(session.conversationId);
+      notReady.delete(session.chatId);
       assert.equal((await setState(processId, session, 'live')).outcome, 'updated');
       assert.equal((await setState(processId, session, 'live')).outcome, 'updated', 'the same state again');
       assert.equal(code(await setState(processId, session, 'scheduled')), 'session_state', 'no way back');
       assert.equal((await setState(processId, session, 'confirming')).outcome, 'updated');
       // In confirming: consent and status go out, moderation does not.
       const authorize = (purpose: 'moderation' | 'consent') =>
-        engine.authorize({ scopeId: scope.id, phase: 'active', purpose, action: 'post', target: { kind: 'conversation', ...session }, emission: 'template' });
+        engine.authorize({ scopeId: scope.id, phase: 'active', purpose, action: 'post', target: { kind: 'chat', ...session }, emission: 'template' });
       assert.equal(code(await authorize('moderation')), 'purpose_not_allowed');
       assert.equal((await authorize('consent')).outcome, 'authorized');
       const closed = await setState(processId, session, 'closed');
       assert.equal(closed.outcome === 'updated' && closed.reservation.releasedAt !== undefined, true);
       assert.deepEqual((await access()).session, { state: 'closed', released: true });
-      assert.equal(await store.holder(session.channelType, session.conversationId), undefined, 'the conversation is free');
+      assert.equal(await store.holder(session.channelType, session.chatId), undefined, 'the chat is free');
       // Released: only a closing scope sends there.
       assert.equal(code(await authorize('consent')), 'target_not_allowed');
       const closing = await engine.openScope({
         agentSlug: 'mara', processId, kind: 'closing', eventId: 'session-close-1', deadline: inHours(24),
-        budget: { actions: 5, modelCalls: 0 }, targets: [{ kind: 'conversation', ...session }],
+        budget: { actions: 5, modelCalls: 0 }, targets: [{ kind: 'chat', ...session }],
       });
       assert.equal(closing.outcome, 'opened', JSON.stringify(closing));
       if (closing.outcome !== 'opened') return;
       const protocol = await engine.authorize({
-        scopeId: closing.scope.id, phase: 'active', purpose: 'protocol_dispatch', action: 'post', target: { kind: 'conversation', ...session }, emission: 'template',
+        scopeId: closing.scope.id, phase: 'active', purpose: 'protocol_dispatch', action: 'post', target: { kind: 'chat', ...session }, emission: 'template',
       });
       assert.equal(protocol.outcome, 'authorized');
       assert.equal(code(await setState(processId, session, 'live')), 'session_state', 'a released session never re-opens');
@@ -890,7 +890,7 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
       assert.equal(code(await serviceFor(ENGINE).setSessionState!({ processId: other.processId, ...session, state: 'cancelled' })), 'unknown_scope');
       assert.equal(code(await serviceFor(OTHER).setSessionState!({ processId, ...session, state: 'cancelled' })), 'unknown_scope');
       assert.equal((await setState(processId, session, 'cancelled')).outcome, 'updated');
-      assert.equal(await store.holder(session.channelType, session.conversationId), undefined);
+      assert.equal(await store.holder(session.channelType, session.chatId), undefined);
     });
   });
 
@@ -900,10 +900,10 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
       const service = createScopedSendService({
         callerPluginId: ENGINE,
         execution: () => engine,
-        conversation: {
+        chat: {
           capabilities: () => undefined,
-          sendToConversation: (input: { conversationId: string }) => {
-            posted.push(input.conversationId);
+          sendToChat: (input: { chatId: string }) => {
+            posted.push(input.chatId);
             return Promise.resolve({ outcome: 'delivered', messageId: `m-${String(posted.length)}` });
           },
           updateCard: () => Promise.resolve({ outcome: 'updated' }),
@@ -924,34 +924,34 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
       ...over,
     });
 
-    it('posts to a conversation of the scope and to nobody else, and counts each post', async () => {
+    it('posts to a chat of the scope and to nobody else, and counts each post', async () => {
       const { scope, processId, home } = await activeProcess({ actions: 2, modelCalls: 0 });
       const s = sends();
-      const ok = await s.service.sendToConversation({ agentSlug: 'mara', ...home, message: { text: 'hi' }, authorization: auth(scope.id, processId) });
+      const ok = await s.service.sendToChat({ agentSlug: 'mara', ...home, message: { text: 'hi' }, authorization: auth(scope.id, processId) });
       assert.equal(ok.outcome, 'delivered');
-      const foreign = await s.service.sendToConversation({
-        agentSlug: 'mara', channelType: 'teams', conversationId: '19:someone-elses@thread.v2', message: { text: 'hi' }, authorization: auth(scope.id, processId),
+      const foreign = await s.service.sendToChat({
+        agentSlug: 'mara', channelType: 'teams', chatId: '19:someone-elses@thread.v2', message: { text: 'hi' }, authorization: auth(scope.id, processId),
       });
       assert.equal(foreign.outcome === 'unreachable' && foreign.executionCode, 'target_not_allowed');
-      await s.service.sendToConversation({ agentSlug: 'mara', ...home, message: { text: 'again' }, authorization: auth(scope.id, processId) });
-      const third = await s.service.sendToConversation({ agentSlug: 'mara', ...home, message: { text: 'once more' }, authorization: auth(scope.id, processId) });
+      await s.service.sendToChat({ agentSlug: 'mara', ...home, message: { text: 'again' }, authorization: auth(scope.id, processId) });
+      const third = await s.service.sendToChat({ agentSlug: 'mara', ...home, message: { text: 'once more' }, authorization: auth(scope.id, processId) });
       assert.equal(third.outcome === 'unreachable' && third.executionCode, 'budget_exhausted');
-      assert.deepEqual(s.posted, [home.conversationId, home.conversationId]);
+      assert.deepEqual(s.posted, [home.chatId, home.chatId]);
     });
 
-    it('a closing scope still posts to the home conversation after its reservation was released', async () => {
+    it('a closing scope still posts to the home chat after its reservation was released', async () => {
       const { processId, home, scope } = await activeProcess();
-      await engine.releaseConversation({ processId, ...home, reason: 'closed' });
+      await engine.releaseChat({ processId, ...home, reason: 'closed' });
       await engine.endScope(scope.id, 'closed');
       const closing = await engine.openScope({
         agentSlug: 'mara', processId, kind: 'closing', eventId: 'final', deadline: inHours(24 * 7),
-        budget: { actions: 3, modelCalls: 0 }, targets: [{ kind: 'conversation', ...home }],
+        budget: { actions: 3, modelCalls: 0 }, targets: [{ kind: 'chat', ...home }],
       });
       if (closing.outcome !== 'opened') throw new Error(JSON.stringify(closing));
       const s = sends();
-      const moderation = await s.service.sendToConversation({ agentSlug: 'mara', ...home, message: { text: 'more votes?' }, authorization: auth(scope.id, processId) });
+      const moderation = await s.service.sendToChat({ agentSlug: 'mara', ...home, message: { text: 'more votes?' }, authorization: auth(scope.id, processId) });
       assert.equal(moderation.outcome === 'unreachable' && moderation.executionCode, 'scope_ended', 'the active scope is over');
-      const protocol = await s.service.sendToConversation({
+      const protocol = await s.service.sendToChat({
         agentSlug: 'mara', ...home, message: { text: 'The protocol.' },
         authorization: auth(closing.scope.id, processId, { phase: 'closed', purpose: 'essential_message' }),
       });
@@ -1139,8 +1139,8 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
   describe('#2089 what a process may read', () => {
     it('follows its reservation and its open scopes', async () => {
       const { processId, home, scope } = await activeProcess();
-      const of = (conversationId = home.conversationId) =>
-        store.processAccess({ pluginId: ENGINE, processId, channelType: home.channelType, conversationId });
+      const of = (chatId = home.chatId) =>
+        store.processAccess({ pluginId: ENGINE, processId, channelType: home.channelType, chatId });
       assert.deepEqual(await of(), { reserved: true, everReserved: true, openScope: true });
       assert.deepEqual(await of('19:never-held@thread.v2'), { reserved: false, everReserved: false, openScope: true });
       assert.deepEqual(
@@ -1157,7 +1157,7 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
         configuringMaxMs: 72 * HOUR,
         onAccessChanged: () => void notified.push('changed'),
       });
-      await withHook.releaseConversation({ processId, ...home, reason: 'closed' });
+      await withHook.releaseChat({ processId, ...home, reason: 'closed' });
       assert.deepEqual(notified, ['changed'], 'the message subscriptions are told at once');
       assert.deepEqual(await of(), { reserved: false, everReserved: true, openScope: true });
       await pool.query("UPDATE execution_scopes SET deadline = now() - interval '1 second' WHERE id = $1", [scope.id]);
@@ -1172,12 +1172,12 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
       const finn = await activeProcess(undefined, 'finn');
       const revoked = await store.revokeAll({ agentId: agents.get('mara')!.id }, 'agent disabled');
       assert.ok(revoked.scopes.some((s) => s.id === a.scope.id) && revoked.scopes.some((s) => s.id === b.scope.id));
-      assert.ok(revoked.reservations.some((r) => r.conversationId === a.home.conversationId));
+      assert.ok(revoked.reservations.some((r) => r.chatId === a.home.chatId));
       assert.equal(
         code(await engine.authorize({ scopeId: a.scope.id, phase: 'active', purpose: 'status', action: 'check' })),
         'scope_ended',
       );
-      assert.equal(await store.holder(a.home.channelType, a.home.conversationId), undefined);
+      assert.equal(await store.holder(a.home.channelType, a.home.chatId), undefined);
       assert.equal((await engine.authorize({ scopeId: finn.scope.id, phase: 'active', purpose: 'status', action: 'check' })).outcome, 'authorized');
       // Re-enabling resumes nothing: the ended scope stays ended.
       assert.equal(
@@ -1194,29 +1194,29 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
     });
   });
 
-  describe('rollout defect D34: a discussion holds its conversation only while it runs', () => {
+  describe('rollout defect D34: a discussion holds its chat only while it runs', () => {
     const MIGRATION = '0078_release_stale_discussion_reservations.sql';
-    const held = async (conversationId: string): Promise<boolean> =>
-      ((await pool.query('SELECT 1 FROM conversation_reservations WHERE conversation_id = $1 AND released_at IS NULL', [conversationId])).rowCount ?? 0) > 0;
+    const held = async (chatId: string): Promise<boolean> =>
+      ((await pool.query('SELECT 1 FROM chat_reservations WHERE chat_id = $1 AND released_at IS NULL', [chatId])).rowCount ?? 0) > 0;
     /** A discussion reservation taken `ageMinutes` ago, with or without an attachment. */
     const discussion = async (
       attachment: 'attached' | 'pending_expired' | 'pending_fresh' | 'none',
       ageMinutes = 10,
     ): Promise<string> => {
-      const { channelType, conversationId } = chat();
+      const { channelType, chatId } = chat();
       await pool.query(
-        `INSERT INTO conversation_reservations (channel_type, conversation_id, holder_kind, process_id, reserved_at)
+        `INSERT INTO chat_reservations (channel_type, chat_id, holder_kind, process_id, reserved_at)
          VALUES ($1, $2, 'agent_discussion', $3, now() - make_interval(mins => $4))`,
-        [channelType, conversationId, `discussion:${conversationId}`, ageMinutes],
+        [channelType, chatId, `discussion:${chatId}`, ageMinutes],
       );
       if (attachment !== 'none') {
         await pool.query(
           `INSERT INTO conductor_ephemeral_attachments (agent_slug, channel_type, channel_key, state, expires_at)
            VALUES ('hr', $1, $2, $3, now() + make_interval(mins => $4))`,
-          [channelType, conversationId, attachment === 'attached' ? 'attached' : 'pending', attachment === 'pending_expired' ? -5 : 60],
+          [channelType, chatId, attachment === 'attached' ? 'attached' : 'pending', attachment === 'pending_expired' ? -5 : 60],
         );
       }
-      return conversationId;
+      return chatId;
     };
 
     before(async () => {
@@ -1238,11 +1238,11 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
       await pool.query(sql);
       await pool.query(sql); // idempotent
       assert.deepEqual(
-        [await held(running), await held(starting), await held(stale), await held(orphan), await held(facilitation.home.conversationId)],
+        [await held(running), await held(starting), await held(stale), await held(orphan), await held(facilitation.home.chatId)],
         [true, true, false, false, true],
       );
       const reason = await pool.query<{ release_reason: string }>(
-        'SELECT release_reason FROM conversation_reservations WHERE conversation_id = $1',
+        'SELECT release_reason FROM chat_reservations WHERE chat_id = $1',
         [stale],
       );
       assert.equal(reason.rows[0]?.release_reason, 'no_running_discussion');
@@ -1260,18 +1260,18 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
         [await held(running), await held(stale), await held(orphan), await held(justReserved)],
         [true, false, false, true],
       );
-      // A facilitation can take the freed conversation.
-      const taken = await store.reserve({ channelType: 'teams', conversationId: stale, holderKind: 'archetype_process', pluginId: ENGINE, processId: process(), role: 'home' });
+      // A facilitation can take the freed chat.
+      const taken = await store.reserve({ channelType: 'teams', chatId: stale, holderKind: 'archetype_process', pluginId: ENGINE, processId: process(), role: 'home' });
       assert.equal(taken.ok, true);
     });
 
     it('every held reservation is listed for the operator and can be released by its id, once', async () => {
       const orphan = await discussion('none', 0);
-      const listed = (await store.listHeldReservations(500)).find((r) => r.conversationId === orphan);
+      const listed = (await store.listHeldReservations(500)).find((r) => r.chatId === orphan);
       assert.ok(listed);
       assert.equal(listed.holderKind, 'agent_discussion');
       const released = await store.releaseReservation(listed.id, 'released by an operator');
-      assert.equal(released?.conversationId, orphan);
+      assert.equal(released?.chatId, orphan);
       assert.equal(await store.releaseReservation(listed.id, 'again'), undefined);
       assert.equal(await held(orphan), false);
       assert.ok(!(await store.listHeldReservations(500)).some((r) => r.id === listed.id));

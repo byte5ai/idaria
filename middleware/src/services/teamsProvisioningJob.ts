@@ -882,7 +882,7 @@ export interface ProvisionTeamsIdentityRequest {
    * The install TARGET id. Historically a team (group) id — hence the name,
    * which is kept because it is also the column name and the request field on
    * the wire — but since the chat targets of `platform/teamsInstallTarget.ts`
-   * it may equally be a chat conversation id (`19:…@thread.v2`,
+   * it may equally be the thread id of a chat (`19:…@thread.v2`,
    * `19:…@unq.gbl.spaces`). {@link targetKind} says which.
    */
   readonly teamId: string;
@@ -1162,7 +1162,7 @@ async function installInto(
     if (typeof installToChat !== 'function') {
       throw new TeamsChatInstallUnsupportedError();
     }
-    // NOT normalised: a conversation id is not a GUID, and
+    // NOT normalised: a chat id is not a GUID, and
     // `normalizeTeamsTeamId` passes it through untouched anyway.
     const result = await installToChat.call(provisioner, { chatId: target.trim(), teamsAppId });
     return result.outcome;

@@ -177,7 +177,7 @@ describe('OM-82 — routines principal on the HTTP chat path', () => {
       sessionUser = USER_ID;
 
       assert.equal(await post(`${baseUrl}${route}`, {}, { sessionId: 'tab-1' }), 200);
-      assert.deepEqual(seenContext()?.conversationRef, {
+      assert.deepEqual(seenContext()?.chatRef, {
         kind: 'http-chat',
         sessionScope: 'tab-1',
         sessionId: 'tab-1',
@@ -189,14 +189,14 @@ describe('OM-82 — routines principal on the HTTP chat path', () => {
 
       toolSawContext = undefined;
       await post(`${baseUrl}${route}`, {}, { scope: 'dbg', sessionId: 'tab-1' });
-      assert.deepEqual(seenContext()?.conversationRef, {
+      assert.deepEqual(seenContext()?.chatRef, {
         kind: 'http-chat',
         sessionScope: 'http-dbg',
       });
 
       toolSawContext = undefined;
       await post(`${baseUrl}${route}`);
-      assert.deepEqual(seenContext()?.conversationRef, {
+      assert.deepEqual(seenContext()?.chatRef, {
         kind: 'http-chat',
         sessionScope: 'http-default',
       });

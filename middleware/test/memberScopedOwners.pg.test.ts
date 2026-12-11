@@ -13,7 +13,7 @@ import { probePgTest } from './_helpers/pgTestDb.js';
 
 // ---------------------------------------------------------------------------
 // Member-scoped memory on the production backend: every read that can carry
-// conversation knowledge into a turn honours `audienceOwners`
+// chat knowledge into a turn honours `audienceOwners`
 // (audience ⊆ owners) in SQL, exactly like the in-memory twin the orchestrator
 // scenario tests use (`orchestrator/memberScopedMemory.test.ts`).
 //
@@ -141,7 +141,7 @@ describe('member-scoped memory · Neon owner filters', () => {
     await make('group fact', [A, B, C], false);
     await make('team-visible but from another room', [P], false);
     await make('operator rule', [], true);
-    // T3 durable auto-promotion marks a conversation row manually_authored too.
+    // T3 durable auto-promotion marks a chat row manually_authored too.
     await make('auto-durable from another room', [P], true, `auto:${P}`);
     const search = async (audience: string[]): Promise<string[]> =>
       (

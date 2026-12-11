@@ -36,7 +36,7 @@ const JOB = 'test.consolidate';
 describe('policy: a batch action is the system\'s alone', () => {
   it('refuses a batch step for an agent or a routine', () => {
     const steps = [{ type: 'batch', job: JOB }];
-    assert.equal(parseActions(steps, 'wake_every', 'conversation', 'agent').ok, false);
+    assert.equal(parseActions(steps, 'wake_every', 'chat', 'agent').ok, false);
     assert.equal(parseActions(steps, 'wake_every', 'routine', 'routine').ok, false);
     assert.equal(parseActions(steps, 'wake_every', 'memory', 'system').ok, true);
   });

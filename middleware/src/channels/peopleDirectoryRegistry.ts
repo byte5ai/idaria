@@ -1,5 +1,5 @@
 // Per-channel people-directory providers. One provider per channelType, in
-// the ConversationRosterRegistry mould (same reason: the ServiceRegistry is
+// the ChatRosterRegistry mould (same reason: the ServiceRegistry is
 // keyed by capability name, a second channel would silently replace the first;
 // this map keeps one contribution per channel type and knows its owner).
 //

@@ -18,7 +18,7 @@ import { ProactiveTargetGoneError } from '../src/plugins/routines/proactiveSende
 import {
   WEB_ROUTINE_CHANNEL,
   createWebChatProactiveSender,
-  webChatConversationRef,
+  webChatRef,
 } from '../src/plugins/routines/webChatProactiveSender.js';
 
 const SESSION_ID = 'chat-1';
@@ -47,7 +47,7 @@ function answer(text: string): SemanticAnswer {
   return { text } as SemanticAnswer;
 }
 
-const REF = webChatConversationRef(SESSION_ID, SESSION_ID);
+const REF = webChatRef(SESSION_ID, SESSION_ID);
 const ROUTINE = { id: 'r-1', name: 'Daily report', cron: '0 8 * * *' };
 
 describe('#1071 — web chat proactive sender', () => {
@@ -61,7 +61,7 @@ describe('#1071 — web chat proactive sender', () => {
     const store = await seededStore();
     const sender = createWebChatProactiveSender({ getStore: () => store, now: () => DELIVERED_AT });
 
-    await sender.send({ conversationRef: REF, message: answer('**Report**'), routine: ROUTINE });
+    await sender.send({ chatRef: REF, message: answer('**Report**'), routine: ROUTINE });
 
     const session = await store.get(SESSION_ID);
     assert.ok(session);
@@ -84,7 +84,7 @@ describe('#1071 — web chat proactive sender', () => {
     const store = await seededStore();
     const sender = createWebChatProactiveSender({ getStore: () => store, now: () => DELIVERED_AT });
 
-    await sender.send({ conversationRef: REF, message: answer('Erinnerung') });
+    await sender.send({ chatRef: REF, message: answer('Erinnerung') });
 
     const delivered = (await store.get(SESSION_ID))?.messages.at(-1);
     assert.ok(delivered);
@@ -97,7 +97,7 @@ describe('#1071 — web chat proactive sender', () => {
     const sender = createWebChatProactiveSender({ getStore: () => store, warn: () => {} });
 
     await assert.rejects(
-      sender.send({ conversationRef: REF, message: answer('   '), routine: ROUTINE }),
+      sender.send({ chatRef: REF, message: answer('   '), routine: ROUTINE }),
       /empty answer; nothing was delivered/,
     );
 
@@ -116,7 +116,7 @@ describe('#1071 — web chat proactive sender', () => {
       const store = await seededStore();
       const sender = createWebChatProactiveSender({ getStore: () => store, now: () => DELIVERED_AT });
 
-      await sender.send({ conversationRef: REF, message: answer(text), routine: ROUTINE });
+      await sender.send({ chatRef: REF, message: answer(text), routine: ROUTINE });
 
       const session = await store.get(SESSION_ID);
       assert.equal(session?.messages.length, 2);
@@ -129,7 +129,7 @@ describe('#1071 — web chat proactive sender', () => {
     const sender = createWebChatProactiveSender({ getStore: () => store, now: () => DELIVERED_AT });
 
     await sender.send({
-      conversationRef: REF,
+      chatRef: REF,
       message: answer('Routine NO_REPLY-tracker ist gelaufen: 3 Treffer.'),
       routine: ROUTINE,
     });
@@ -143,7 +143,7 @@ describe('#1071 — web chat proactive sender', () => {
     const message = { text: '', attachments: [{ kind: 'image' }] } as unknown as SemanticAnswer;
 
     await assert.rejects(
-      sender.send({ conversationRef: REF, message, routine: ROUTINE }),
+      sender.send({ chatRef: REF, message, routine: ROUTINE }),
       /only attachments \(1\)/,
     );
     assert.equal((await store.get(SESSION_ID))?.messages.length, 2);
@@ -155,7 +155,7 @@ describe('#1071 — web chat proactive sender', () => {
     const message = { text: '', interactive: { kind: 'choice' } } as unknown as SemanticAnswer;
 
     await assert.rejects(
-      sender.send({ conversationRef: REF, message, routine: ROUTINE }),
+      sender.send({ chatRef: REF, message, routine: ROUTINE }),
       /only an interactive 'choice', which the web chat delivery cannot carry/,
     );
     assert.equal((await store.get(SESSION_ID))?.messages.length, 2);
@@ -176,7 +176,7 @@ describe('#1071 — web chat proactive sender', () => {
     });
     const message = { text: 'Report\n', attachments: [{ kind: 'image' }, { kind: 'file' }] } as unknown as SemanticAnswer;
 
-    await sender.send({ conversationRef: REF, message, routine: ROUTINE });
+    await sender.send({ chatRef: REF, message, routine: ROUTINE });
 
     const delivered = (await store.get(SESSION_ID))?.messages.at(-1);
     assert.equal(delivered?.content, 'Report\n');
@@ -195,7 +195,7 @@ describe('#1071 — web chat proactive sender', () => {
     });
     const message = { text: 'Pick one', interactive: { kind: 'choice' } } as unknown as SemanticAnswer;
 
-    await sender.send({ conversationRef: REF, message, routine: ROUTINE });
+    await sender.send({ chatRef: REF, message, routine: ROUTINE });
 
     const delivered = (await store.get(SESSION_ID))?.messages.at(-1);
     assert.equal(delivered?.content, 'Pick one');
@@ -207,7 +207,7 @@ describe('#1071 — web chat proactive sender', () => {
   it('throws when the chat session store is not available', async () => {
     const sender = createWebChatProactiveSender({ getStore: () => undefined });
     await assert.rejects(
-      sender.send({ conversationRef: REF, message: answer('x'), routine: ROUTINE }),
+      sender.send({ chatRef: REF, message: answer('x'), routine: ROUTINE }),
       /web chat is not configured/,
     );
   });
@@ -218,7 +218,7 @@ describe('#1071 — web chat proactive sender', () => {
     const sender = createWebChatProactiveSender({ getStore: () => store });
 
     await assert.rejects(
-      sender.send({ conversationRef: REF, message: answer('x'), routine: ROUTINE }),
+      sender.send({ chatRef: REF, message: answer('x'), routine: ROUTINE }),
       (err: unknown) => err instanceof ProactiveTargetGoneError && /no longer exists/.test(err.message),
     );
     assert.equal(await store.get(SESSION_ID), null);
@@ -252,7 +252,7 @@ describe('#1071 — web chat proactive sender', () => {
   });
 
   for (const [label, ref] of [
-    ['a ref without sessionId', webChatConversationRef('http-default')],
+    ['a ref without sessionId', webChatRef('http-default')],
     ['a foreign channel ref', { conversation: { id: 'teams-conv' } }],
     ['an invalid sessionId', { kind: 'http-chat', sessionScope: 'x', sessionId: '../etc' }],
     ['no ref at all', undefined],
@@ -260,10 +260,10 @@ describe('#1071 — web chat proactive sender', () => {
     it(`rejects ${label} at validation and at send`, async () => {
       const store = await seededStore();
       const sender = createWebChatProactiveSender({ getStore: () => store });
-      assert.ok(sender.validateConversationRef);
-      assert.throws(() => sender.validateConversationRef?.(ref), /outside a saved web chat/);
+      assert.ok(sender.validateChatRef);
+      assert.throws(() => sender.validateChatRef?.(ref), /outside a saved web chat/);
       await assert.rejects(
-        sender.send({ conversationRef: ref, message: answer('x'), routine: ROUTINE }),
+        sender.send({ chatRef: ref, message: answer('x'), routine: ROUTINE }),
         /outside a saved web chat/,
       );
       assert.equal((await store.get(SESSION_ID))?.messages.length, 2);

@@ -42,7 +42,7 @@ export type ArchetypeOmission = (typeof ARCHETYPE_OMISSIONS)[number];
  * What an archetype ADDS to the agent model: kernel services its plugin may
  * use for agents of the archetype, and for nobody else. The kernel gives a
  * service only when the descriptor lists it.
- *  - `conversation_messages`: every human message of a conversation the
+ *  - `chat_messages`: every human message of a chat the
  *    agent moderates, with platform-stated authorship;
  *  - `agent_turn`: model turns of the agent, run by the kernel for the plugin;
  *  - `own_identity_send`: posts and direct messages as the agent's own
@@ -50,7 +50,7 @@ export type ArchetypeOmission = (typeof ARCHETYPE_OMISSIONS)[number];
  *  - `session_capabilities`: what a live session's channel can do.
  */
 export const ARCHETYPE_ADDITIONS = [
-  'conversation_messages',
+  'chat_messages',
   'agent_turn',
   'own_identity_send',
   'session_capabilities',

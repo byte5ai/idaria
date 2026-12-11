@@ -70,22 +70,22 @@ export interface RoutineTurnInput {
    *
    * The kernel's channel-agnostic producer (#1086) cannot know that shape, so
    * for a turn whose adapter installed nothing it supplies
-   * `{ kind: 'channel', channelId, conversationId }` instead: the routable pair
+   * `{ kind: 'channel', channelId, chatId }` instead: the routable pair
    * it does hold. A sender that can receive one MUST handle that shape (route
-   * by `conversationId`) or, better, the adapter should install its own context
+   * by `chatId`) or, better, the adapter should install its own context
    * so this one is never used — and it can upgrade an already-stored ref via
-   * {@link RoutinesIntegration.updateRoutineConversationRef}.
+   * {@link RoutinesIntegration.updateRoutineChatRef}.
    *
    * Spec 2042 §5.3 — a turn that came through an agent's own bot names that
    * bot as `asChannelKey` on the ref (`{ kind: 'channel', channelId,
-   * conversationId, asChannelKey }`, the bot's routing key). The sender then
+   * chatId, asChannelKey }`, the bot's routing key). The sender then
    * posts the delivery through exactly that bot, and the kernel delivers it
    * only while that bot is still the delivering agent's.
    */
-  conversationRef: unknown;
+  chatRef: unknown;
   /**
    * Spec 2042 §5.12 — `false`: open the routines scope only; this
-   * conversation is NOT where the person is reached for Conductor reminders
+   * chat is NOT where the person is reached for Conductor reminders
    * and approvals (a group, an agent's own bot). Absent / `true`: the kernel
    * records it as the person's Conductor channel binding (Teams).
    */
@@ -140,22 +140,22 @@ export interface RoutinesIntegration {
    * channel that drives a turn through `CoreApi.handleTurnStream` gets a
    * principal without adapter-side wiring. An adapter that installs its own
    * context still wins: the producer skips turns whose context already belongs
-   * to the same user, because an adapter's `conversationRef` is the real
+   * to the same user, because an adapter's `chatRef` is the real
    * channel-native delivery handle and the generic one is not.
    */
   beginRoutineTurn(info: RoutineTurnInput): RoutineTurnRunner;
 
   /**
-   * Persist a materialised conversation reference back onto a routine row.
+   * Persist a materialised chat reference back onto a routine row.
    * Channel senders call this after resolving a {@link ColdStartTarget}
    * delivery target (e.g. installing the bot for a user and opening a 1:1
    * chat) so subsequent runs deliver via the warm reference without
    * re-resolving. No-op-safe: an unknown routine id is ignored, and a
    * failed write is logged but never thrown back into the send path.
    */
-  updateRoutineConversationRef(
+  updateRoutineChatRef(
     routineId: string,
-    conversationRef: unknown,
+    chatRef: unknown,
   ): Promise<void>;
 
   /**
@@ -190,7 +190,7 @@ export interface RoutinesIntegration {
   publishProactiveSend(
     channel: string,
     send: (
-      conversationRef: unknown,
+      chatRef: unknown,
       message: { text: string; cardBody?: readonly unknown[]; approval?: ApprovalReminder; speaker?: Speaker },
       routine?: { id: string; name: string; cron: string },
     ) => Promise<void>,

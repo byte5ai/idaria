@@ -113,7 +113,7 @@ describe('turn-owner guard composition on the CLI path (#1016)', () => {
       tenant: 'acme',
       userId: 'aad-oid-A',
       channel: 'teams',
-      conversationRef: {},
+      chatRef: {},
       canTargetOthers: false,
     });
 
@@ -132,7 +132,7 @@ describe('turn-owner guard composition on the CLI path (#1016)', () => {
       tenant: 'acme',
       userId: 'aad-oid-SAME',
       channel: 'teams',
-      conversationRef: {},
+      chatRef: {},
       canTargetOthers: false,
     });
 

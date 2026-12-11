@@ -8,7 +8,7 @@
  * (`context_kind 'schedule'`, origin `system`): a `wake_every` on the
  * schedule's cron and time zone with one `turn` step, the instance budget
  * caps, and a deadline (`agent_schedules.until`, at most the recurring cap
- * ahead). A schedule turn has no conversation: its effect is what the agent
+ * ahead). A schedule turn has no chat: its effect is what the agent
  * does with its tools; the answer is recorded, not sent.
  *
  * When the deadline passes, the schedule is disabled and an operator notice

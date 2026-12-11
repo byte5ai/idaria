@@ -70,8 +70,8 @@ export interface AttachmentUploadFacts {
   readonly turnKey: string;
   readonly messageId?: string;
   readonly replyToMessageId?: string;
-  /** The channel-native conversation id the message came in. */
-  readonly channelConversationId?: string;
+  /** The channel-native chat id the message came in. */
+  readonly channelChatId?: string;
   /** Cleaned by {@link cleanUploadFileName}. */
   readonly fileName: string;
   readonly mediaType: string;
@@ -158,8 +158,8 @@ export function bindingsEqual(
   a: AttachmentScopeBinding,
   b: AttachmentScopeBinding,
 ): boolean {
-  // Kind AND reference: `formatSessionScope` renders a conversation scope as
-  // its bare conversation id, which could itself be the string `personal:x`.
+  // Kind AND reference: `formatSessionScope` renders a chat scope as
+  // its bare chat id, which could itself be the string `personal:x`.
   // Comparing references alone would let two different kinds of room look
   // like one.
   return a.scopeKind === b.scopeKind && a.scopeRef === b.scopeRef;

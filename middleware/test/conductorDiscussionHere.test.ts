@@ -4,7 +4,7 @@ import { strict as assert } from 'node:assert';
 import {
   ambientTurnFrom,
   createDiscussionsCapability,
-  DiscussionNoConversationError,
+  DiscussionNoChatError,
   DiscussionUnknownOpenerError,
   DiscussionPeerDisabledError,
   DiscussionUnknownPartnerError,
@@ -19,7 +19,7 @@ import {
 import type { DiscussionsCapability } from '@idaria/plugin-discussion';
 
 // Starting a discussion FROM A CHAT. The capability takes neither the
-// conversation nor the opener: both are read off the inbound turn, because a
+// chat nor the opener: both are read off the inbound turn, because a
 // tool plugin is registered once per process and can know neither.
 
 const HR_BOT = '28:aaaaaaaa-1111-2222-3333-444444444444';
@@ -27,7 +27,7 @@ const HR_BOT = '28:aaaaaaaa-1111-2222-3333-444444444444';
 /** What a Bot-Framework ConversationReference looks like to us. */
 const teamsRef = (over: Record<string, unknown> = {}) => ({
   channel: 'teams',
-  conversationRef: {
+  chatRef: {
     conversation: { id: '19:chat@thread.v2' },
     bot: { id: HR_BOT, name: 'HR' },
     ...over,
@@ -35,28 +35,28 @@ const teamsRef = (over: Record<string, unknown> = {}) => ({
 });
 
 describe('ambientTurnFrom', () => {
-  it('reads conversation and addressed bot out of a Teams turn', () => {
+  it('reads chat and addressed bot out of a Teams turn', () => {
     assert.deepEqual(ambientTurnFrom(teamsRef()), {
       channelType: 'teams',
-      conversationId: '19:chat@thread.v2',
+      chatId: '19:chat@thread.v2',
       botChannelKey: HR_BOT,
     });
   });
 
-  it('returns the conversation without a bot when the reference carries none', () => {
-    const turn = ambientTurnFrom({ channel: 'teams', conversationRef: { conversation: { id: 'c1' } } });
-    assert.deepEqual(turn, { channelType: 'teams', conversationId: 'c1' });
+  it('returns the chat without a bot when the reference carries none', () => {
+    const turn = ambientTurnFrom({ channel: 'teams', chatRef: { conversation: { id: 'c1' } } });
+    assert.deepEqual(turn, { channelType: 'teams', chatId: 'c1' });
   });
 
   it('returns undefined outside a channel turn', () => {
     assert.equal(ambientTurnFrom(undefined), undefined);
-    assert.equal(ambientTurnFrom({ channel: '', conversationRef: { conversation: { id: 'c' } } }), undefined);
+    assert.equal(ambientTurnFrom({ channel: '', chatRef: { conversation: { id: 'c' } } }), undefined);
   });
 
   it('returns undefined on a reference it does not recognise — never a guess', () => {
-    assert.equal(ambientTurnFrom({ channel: 'teams', conversationRef: 'nope' }), undefined);
-    assert.equal(ambientTurnFrom({ channel: 'teams', conversationRef: {} }), undefined);
-    assert.equal(ambientTurnFrom({ channel: 'teams', conversationRef: { conversation: { id: '  ' } } }), undefined);
+    assert.equal(ambientTurnFrom({ channel: 'teams', chatRef: 'nope' }), undefined);
+    assert.equal(ambientTurnFrom({ channel: 'teams', chatRef: {} }), undefined);
+    assert.equal(ambientTurnFrom({ channel: 'teams', chatRef: { conversation: { id: '  ' } } }), undefined);
   });
 });
 
@@ -85,7 +85,7 @@ function capabilityHarness(
     resolveTurn: () =>
       'turn' in over
         ? (over.turn as never)
-        : { channelType: 'teams', conversationId: '19:chat@thread.v2', botChannelKey: HR_BOT },
+        : { channelType: 'teams', chatId: '19:chat@thread.v2', botChannelKey: HR_BOT },
     resolveOpener: () => ('opener' in over ? over.opener : 'hr'),
     listPartners: async () => over.partners ?? PARTNERS,
   });
@@ -93,13 +93,13 @@ function capabilityHarness(
 }
 
 describe('conductorDiscussions.startHere', () => {
-  it('derives conversation AND opener from the turn — the caller supplies neither', async () => {
+  it('derives chat AND opener from the turn — the caller supplies neither', async () => {
     const { capability, started } = capabilityHarness();
     const handle = await capability.startHere({ partners: ['accounting'], topic: 'Weiterbildungsbudgets' });
     assert.equal(handle.runId, 'run-1');
     assert.deepEqual(started[0], {
       channelType: 'teams',
-      conversationId: '19:chat@thread.v2',
+      chatId: '19:chat@thread.v2',
       // The opener first, then the resolved partners — the cast in speaking order.
       participants: ['hr', 'accounting'],
       topic: 'Weiterbildungsbudgets',
@@ -155,11 +155,11 @@ describe('conductorDiscussions.startHere', () => {
     assert.equal((started[0] as { guidingQuestion?: string }).guidingQuestion, 'Wer zahlt?');
   });
 
-  it('refuses outside a channel turn — no conversation to start in', async () => {
+  it('refuses outside a channel turn — no chat to start in', async () => {
     const { capability, started } = capabilityHarness({ turn: undefined });
     await assert.rejects(
       () => capability.startHere({ partners: ['accounting'], topic: 'T' }),
-      DiscussionNoConversationError,
+      DiscussionNoChatError,
     );
     assert.deepEqual(started, []);
   });
@@ -175,7 +175,7 @@ describe('conductorDiscussions.startHere', () => {
 
   it('refuses when the turn carries no bot identity at all', async () => {
     const { capability } = capabilityHarness({
-      turn: { channelType: 'teams', conversationId: '19:chat@thread.v2' },
+      turn: { channelType: 'teams', chatId: '19:chat@thread.v2' },
     });
     await assert.rejects(
       () => capability.startHere({ partners: ['accounting'], topic: 'T' }),
@@ -203,8 +203,8 @@ describe('discussion_start tool', () => {
     assert.deepEqual(discussionStartToolSpec.input_schema.required, ['with_agents', 'topic']);
     const props = Object.keys(discussionStartToolSpec.input_schema.properties).sort();
     assert.deepEqual(props, ['guiding_question', 'max_turns', 'topic', 'with_agents']);
-    // No conversation and no opener on the model-facing surface.
-    assert.equal(props.includes('conversation_id'), false);
+    // No chat and no opener on the model-facing surface.
+    assert.equal(props.includes('chat_id'), false);
     assert.equal(props.includes('as_agent'), false);
   });
 
@@ -407,7 +407,7 @@ describe('conductorDiscussions peer gate (#1018)', () => {
           };
         },
       } as never,
-      resolveTurn: () => ({ channelType: 'teams', conversationId: '19:chat@thread.v2', botChannelKey: HR_BOT }),
+      resolveTurn: () => ({ channelType: 'teams', chatId: '19:chat@thread.v2', botChannelKey: HR_BOT }),
       resolveOpener: () => 'hr',
       listPartners: async () => PARTNERS,
       peerGate: async (_t, _c, slug) => allowed.includes(slug),
@@ -477,7 +477,7 @@ describe('discussion tools — a failure that is not a kernel refusal is withhel
   it('discussion_partners does the same', async () => {
     const refused = createDiscussionPartnersHandler({
       resolveDiscussions: () =>
-        fakeCapability({ partnersHere: async () => Promise.reject(new DiscussionNoConversationError()) }),
+        fakeCapability({ partnersHere: async () => Promise.reject(new DiscussionNoChatError()) }),
     });
     assert.match(await refused({}), /^Error: agent discussions are not available in this chat/);
 

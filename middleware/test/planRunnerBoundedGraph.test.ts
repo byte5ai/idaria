@@ -72,7 +72,7 @@ function inTurn<T>(bound: GraphReadScope, fn: () => Promise<T>): Promise<T> {
 
 const hookCtx = { turnId: 't-1', agentSlug: 'atlas', sessionScope: 'web-1' };
 const USER: GraphReadScope = { kind: 'user', userId: 'u-a', agentScopePrefix: 'atlas::', ownScope: 'atlas::web-1' };
-const STRICT: GraphReadScope = { kind: 'conversation', scope: 'atlas::web-1' };
+const STRICT: GraphReadScope = { kind: 'chat', scope: 'atlas::web-1' };
 
 describe('ADR-0044 · the plan runner through the bounded graph services', () => {
   for (const [label, bound] of [

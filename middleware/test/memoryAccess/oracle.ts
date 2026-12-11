@@ -100,15 +100,15 @@ function covers(owners: readonly UserKey[], audience: readonly UserKey[]): boole
   return audience.length > 0 && audience.every((u) => owners.includes(u));
 }
 
-/** The viewer's own conversation: same agent, same graph scope. */
-function isOwnConversation(
+/** The viewer's own chat: same agent, same graph scope. */
+function isOwnChat(
   v: Viewer,
   agent: string,
   context: ContextKey,
   sender: UserKey,
 ): boolean {
   if (agent !== v.agent || context !== v.context) return false;
-  // A room is one conversation for everyone in it; a web chat belongs to its sender.
+  // A room is one chat for everyone in it; a web chat belongs to its sender.
   const kind = CONTEXTS[context].kind;
   return kind === 'context-free' || kind === 'account' ? sender === v.user : true;
 }
@@ -215,8 +215,8 @@ function memorableKnowledge(v: Viewer, mode: Mode, mk: MkItem, settings: Setting
   const sharedSource = 'team/public knowledge is shared by construction (C #575; PA teamVisibility)';
 
   if (mode === 'enforce-strict' && isContextBound(v, mode)) {
-    // Strict narrows recall to the own conversation (H, S table). Curated MK
-    // has no conversation; the code applies the #575 shared-tier floor
+    // Strict narrows recall to the own chat (H, S table). Curated MK
+    // has no chat; the code applies the #575 shared-tier floor
     // (sharedOnly). Nothing documents which MK a strict turn may see.
     if (shared)
       return pin(true, `enforce-strict: only the shared tier (sharedOnly floor). ${sharedSource}`);
@@ -280,7 +280,7 @@ function turn(v: Viewer, mode: Mode, t: TurnItem): Verdict {
           "another agent's turn: reads are constrained to `<slug>::` (PA qualifyScope; SP INV-2)",
         );
   }
-  const own = isOwnConversation(v, t.agent, t.context, t.sender);
+  const own = isOwnChat(v, t.agent, t.context, t.sender);
 
   if (mode === 'members' && isContextBound(v, mode)) {
     // The tail is audience-filtered too (H: audienceOwners an getSession, der Tail).
@@ -303,10 +303,10 @@ function turn(v: Viewer, mode: Mode, t: TurnItem): Verdict {
   if (own)
     return doc(
       true,
-      'the turn\'s own conversation (session tail keeps every turn, S #1507 "the same chat\'s tail")',
+      'the turn\'s own chat (session tail keeps every turn, S #1507 "the same chat\'s tail")',
     );
   if (mode === 'enforce-strict' && isContextBound(v, mode)) {
-    return doc(false, 'enforce-strict: recall is limited to the own conversation (H, S table)');
+    return doc(false, 'enforce-strict: recall is limited to the own chat (H, S table)');
   }
   if (t.tailOnly)
     return doc(false, 'tail-only turns are never recalled cross-session (PA TurnIngest.tailOnly)');

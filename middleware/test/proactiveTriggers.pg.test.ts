@@ -1,7 +1,7 @@
 /**
  * #2082 / #1035 (spec 2042 §5.12, §6 criterion 24) — the trigger tools as
  * wired in the kernel, end to end on a real Postgres (migrations 0093, 0094):
- * an agent sets a trigger in a person's conversation, it fires there and
+ * an agent sets a trigger in a person's chat, it fires there and
  * nowhere else, never during the recipient's quiet hours, and within the
  * recipient's rate limit.
  */
@@ -47,12 +47,12 @@ describe('#2082 proactive triggers through the kernel wiring (pg, 0093 + 0094)',
   let clock = new Date('2026-11-23T09:00:00Z');
   const inMin = (m: number): string => new Date(clock.getTime() + m * MIN).toISOString();
 
-  const hrChat = { conversationId: '19:hr-team@thread.v2' };
-  const salesChat = { conversationId: '19:sales@thread.v2' };
+  const hrChat = { chatId: '19:hr-team@thread.v2' };
+  const salesChat = { chatId: '19:sales@thread.v2' };
 
   /** Call a trigger tool inside a person's turn in `ref`. */
   const call = (name: string, input: unknown, ref: unknown = hrChat): Promise<string> =>
-    routineTurnContext.run({ tenant: 't', userId: 'anna', channel: 'teams', conversationRef: ref, agentSlug: 'erika' }, () =>
+    routineTurnContext.run({ tenant: 't', userId: 'anna', channel: 'teams', chatRef: ref, agentSlug: 'erika' }, () =>
       (tools.get(name) as (i: unknown) => Promise<string>)(input),
     );
 
@@ -69,8 +69,8 @@ describe('#2082 proactive triggers through the kernel wiring (pg, 0093 + 0094)',
     const senders = new InMemoryProactiveSenderRegistry();
     senders.register({
       channel: 'teams',
-      send: async ({ conversationRef, message }: { conversationRef: unknown; message: SemanticAnswer }) => {
-        sent.push({ channel: 'teams', ref: conversationRef, text: message.text });
+      send: async ({ chatRef, message }: { chatRef: unknown; message: SemanticAnswer }) => {
+        sent.push({ channel: 'teams', ref: chatRef, text: message.text });
       },
     });
     wiring = wireTriggers({
@@ -117,7 +117,7 @@ describe('#2082 proactive triggers through the kernel wiring (pg, 0093 + 0094)',
     await wiring.worker.tick();
   }
 
-  it('outside a person\'s conversation the tools refuse', async () => {
+  it('outside a person\'s chat the tools refuse', async () => {
     const out = await (tools.get('wake_at') as (i: unknown) => Promise<string>)({});
     assert.match(out, /no_context/);
   });
@@ -127,7 +127,7 @@ describe('#2082 proactive triggers through the kernel wiring (pg, 0093 + 0094)',
       purpose: 'Erinnerung an die Austrittsunterlagen',
       time: inMin(10),
       until: inMin(60),
-      target: { kind: 'conversation', channel: 'teams', ref: salesChat },
+      target: { kind: 'chat', channel: 'teams', ref: salesChat },
       actions: [{ type: 'post', template: 'Bitte an {{purpose}} denken' }],
     });
     assert.match(refused, /target_not_allowed/);
@@ -145,7 +145,7 @@ describe('#2082 proactive triggers through the kernel wiring (pg, 0093 + 0094)',
     assert.ok(sent.every((m) => JSON.stringify(m.ref) !== JSON.stringify(salesChat)));
   });
 
-  it('INV-9: the trigger keeps its conversation\'s discretion; a post the room may not know is refused when set', async () => {
+  it('INV-9: the trigger keeps its chat\'s discretion; a post the room may not know is refused when set', async () => {
     const hrKey = 'teams:19:hr';
     const turnIn = (initial: { labels: { kind: 'context'; key: string; readers: ReturnType<typeof readersOf> }[] }) =>
       createDiscretionTurnState({ contextKey: hrKey, resolveReaders: async () => readersOf(['anna', 'ben']), initial });
@@ -160,7 +160,7 @@ describe('#2082 proactive triggers through the kernel wiring (pg, 0093 + 0094)',
 
     // A turn step is set; its firing runs as a labelled turn of the HR chat.
     assert.match(await setIn(turnIn(narrow), [{ type: 'turn', instruction: 'Erinnere' }]), /"created"/);
-    const [t] = await wiring.service.listForContext('conversation', 'teams:19:hr-team@thread.v2');
+    const [t] = await wiring.service.listForContext('chat', 'teams:19:hr-team@thread.v2');
     assert.equal(t?.discretion?.contextKey, hrKey);
     assert.deepEqual(t?.discretion?.readers, readersOf(['anna', 'ben']), 'the roster, stored on its own');
     assert.ok(t?.discretion?.labels.labels.some((l) => l.kind === 'context' && l.key === 'teams:dm-anna-carl'));
@@ -224,21 +224,21 @@ describe('#2082 proactive triggers through the kernel wiring (pg, 0093 + 0094)',
     assert.deepEqual(listed.triggers.map((t) => t.purpose), ['Neue Spesenberichte']);
     const ids = listed.eventSources.map((s) => s.eventId);
     assert.ok(ids.includes('expenses.report.submitted'));
-    assert.ok(ids.includes('conversation.message.created'));
+    assert.ok(ids.includes('chat.message.created'));
     assert.ok(!ids.includes('hr.leave.requested'));
   });
 
   it('a hook never hears the agent\'s own messages', async () => {
     await call('on_event', {
       purpose: 'Auf neue Nachrichten reagieren',
-      event: 'conversation.message.created',
+      event: 'chat.message.created',
       until: inMin(24 * 60),
       max_fires: 5,
       actions: [{ type: 'post', template: 'Gesehen' }],
     });
-    const base = { channelType: 'teams', conversationId: hrChat.conversationId, authorKind: 'teams' };
-    assert.equal(await wiring.service.onEvent('conversation.message.created', { ...base, messageId: 'm1', authorId: '28:erika-bot' }, 'k1'), 0);
-    assert.equal(await wiring.service.onEvent('conversation.message.created', { ...base, messageId: 'm2', authorId: '29:anna' }, 'k2'), 1);
+    const base = { channelType: 'teams', chatId: hrChat.chatId, authorKind: 'teams' };
+    assert.equal(await wiring.service.onEvent('chat.message.created', { ...base, messageId: 'm1', authorId: '28:erika-bot' }, 'k1'), 0);
+    assert.equal(await wiring.service.onEvent('chat.message.created', { ...base, messageId: 'm2', authorId: '29:anna' }, 'k2'), 1);
   });
 
   it('cancel_trigger ends only the agent\'s own trigger', async () => {
@@ -251,7 +251,7 @@ describe('#2082 proactive triggers through the kernel wiring (pg, 0093 + 0094)',
       }),
     ) as { created: { id: string } };
     assert.match(await call('cancel_trigger', { id: '00000000-0000-0000-0000-000000000000' }), /no such trigger/);
-    // From another conversation the trigger is neither listed nor cancellable.
+    // From another chat the trigger is neither listed nor cancellable.
     const elsewhere = JSON.parse(await call('list_triggers', {}, salesChat)) as { triggers: unknown[] };
     assert.deepEqual(elsewhere.triggers, []);
     assert.match(await call('cancel_trigger', { id: created.created.id }, salesChat), /no such trigger/);

@@ -1,6 +1,6 @@
 /**
- * ADR-0389 item 12 — binding a conversation to an agent gives the people of
- * that conversation the agent there, given by the signed-in operator. The
+ * ADR-0389 item 12 — binding a chat to an agent gives the people of
+ * that chat the agent there, given by the signed-in operator. The
  * routes that write `channel_bindings` hold this seam; the kernel wires it to
  * the room access. The binding is written whatever it answers.
  */
@@ -20,12 +20,12 @@ export interface BindingRoomAccessResult {
 
 export interface BindingRoomAccess {
   onBound(
-    place: { readonly channelType: string; readonly conversationId: string },
+    place: { readonly channelType: string; readonly chatId: string },
     agent: { readonly id: string; readonly slug: string },
     operator: string | undefined,
     actor: AuditActor,
   ): Promise<BindingRoomAccessResult>;
-  onUnbound(channelType: string, conversationId: string, agentId: string, actor: AuditActor): Promise<void>;
+  onUnbound(channelType: string, chatId: string, agentId: string, actor: AuditActor): Promise<void>;
 }
 
 /**
@@ -42,7 +42,7 @@ export async function giveBoundRoom(
 ): Promise<BindingRoomAccessResult | undefined> {
   if (!access) return undefined;
   try {
-    return await access.onBound({ channelType, conversationId: channelKey }, agent, requestPrincipal(req), auditActorFromRequest(req));
+    return await access.onBound({ channelType, chatId: channelKey }, agent, requestPrincipal(req), auditActorFromRequest(req));
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
     console.error('[room-access] a binding could not give its room the agent:', detail);

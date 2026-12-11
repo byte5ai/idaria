@@ -14,9 +14,9 @@
  *    the AAD object id (form `aad_object_id`). The Bot Framework fallback
  *    `29:…` is no idaria identity and is not matched (D3). The files behind
  *    `storage_key` go with the rows (D5).
- *  - `teams_conversation_refs.ref`: the `ConversationReference` of the last
+ *  - `teams_chat_refs.ref`: the `ConversationReference` of the last
  *    activity, `ref.user` is the sender's `ChannelAccount`; its
- *    `aadObjectId` is matched. A group conversation's reference goes too when
+ *    `aadObjectId` is matched. A group chat's reference goes too when
  *    it names the person; the bot learns it again with the next message
  *    (accepted in the ADR's consequences).
  *  - `dev_*` actor columns (`created_by`, `resolved_by`, `principal_ref`,
@@ -80,7 +80,7 @@ export const KERNEL_PERSON_DATA_DECLARATIONS: Readonly<Record<string, readonly K
         objectKeyColumn: 'storage_key',
       },
       {
-        name: 'teams_conversation_refs',
+        name: 'teams_chat_refs',
         person: {
           keys: [{ column: 'ref', json_path: ['user', 'aadObjectId'], form: 'aad_object_id' }],
           action: 'delete',

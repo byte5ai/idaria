@@ -41,10 +41,10 @@ import type {
 } from '@idaria/channel-sdk';
 import type { ExpressRouteRegistry } from './routeRegistry.js';
 import type { WebSocketRegistry } from './webSocketRegistry.js';
-import type { ConversationRosterRegistry } from './rosterRegistry.js';
+import type { ChatRosterRegistry } from './rosterRegistry.js';
 import type { PeopleDirectoryRegistry } from './peopleDirectoryRegistry.js';
 import type { TargetedSendRegistry } from './targetedSendRegistry.js';
-import type { ConversationSendRegistry } from './conversationSendRegistry.js';
+import type { ChatSendRegistry } from './chatSendRegistry.js';
 import { describeActivationFailure } from '../plugins/activationFailure.js';
 import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js';
 import {
@@ -127,16 +127,16 @@ export interface ChannelRegistryDeps {
   routes: ExpressRouteRegistry;
   /** Optional — WebSocket lifecycle mirror of `routes` (idaria UI canvas). */
   webSockets?: WebSocketRegistry;
-  /** #330 B1 — optional group-conversation registries; deactivation drops the
+  /** #330 B1 — optional group-chat registries; deactivation drops the
    *  channel's roster + targeted-send contributions like routes/webSockets. */
-  rosterRegistry?: ConversationRosterRegistry;
+  rosterRegistry?: ChatRosterRegistry;
   peopleDirectories?: PeopleDirectoryRegistry;
   /** ADR-0300 — directory sources a channel contributed, dropped on deactivation. */
   directories?: { unregisterChannel(channelId: string): void };
   /** ADR 0446 — the `channelDirectoryRegistry@1` entries; a plugin's go when it deactivates. */
   channelKeyDirectories?: { unregisterPlugin(originPluginId: string): void };
   targetedSends?: TargetedSendRegistry;
-  conversationSends?: ConversationSendRegistry;
+  chatSends?: ChatSendRegistry;
   /** #2043 — readiness providers and meeting sources, dropped the same way. */
   readinessProviders?: { unregisterChannel(channelId: string): void };
   meetingSources?: { unregisterChannel(channelId: string): void };
@@ -537,7 +537,7 @@ export class DefaultChannelRegistry implements ChannelRegistry {
       ['directory sources', () => this.deps.directories?.unregisterChannel(agentId)],
       ['channel directory entries', () => this.deps.channelKeyDirectories?.unregisterPlugin(agentId)],
       ['targeted-send providers', () => this.deps.targetedSends?.unregisterChannel(agentId)],
-      ['conversation-send providers', () => this.deps.conversationSends?.unregisterChannel(agentId)],
+      ['chat-send providers', () => this.deps.chatSends?.unregisterChannel(agentId)],
       ['channel-type claims', () => this.channelTypeClaims.release(agentId)],
       ['readiness providers', () => this.deps.readinessProviders?.unregisterChannel(agentId)],
       ['meeting sources', () => this.deps.meetingSources?.unregisterChannel(agentId)],

@@ -72,7 +72,7 @@ export interface OperatorChannelsRouterOptions {
   readonly getRegistry: () => OrchestratorRegistry | undefined;
   readonly getDirectoryRegistry: () => ChannelDirectoryRegistry | undefined;
   readonly getAudit?: () => Pick<AdminAuditLog, 'record'> | undefined;
-  /** ADR-0389 item 12 — a binding gives the people of the conversation the agent there. */
+  /** ADR-0389 item 12 — a binding gives the people of the chat the agent there. */
   readonly roomAccess?: () => BindingRoomAccess | undefined;
 }
 
@@ -89,7 +89,7 @@ interface OperatorChannelDto {
   readonly bound_agent_slug: string | null;
   /**
    * #1880 — the bound agent's state. A binding to a disabled or deleted agent
-   * is still that agent's binding: the conversation gets a `system` notice
+   * is still that agent's binding: the chat gets a `system` notice
    * naming it, never another agent's answer. `null` = not bound.
    */
   readonly bound_agent_status: 'enabled' | 'disabled' | 'deleted' | null;
@@ -240,7 +240,7 @@ export function createOperatorChannelsRouter(
         });
       }
 
-      // #2055 — what an unbound conversation gets: the instance entry of the
+      // #2055 — what an unbound chat gets: the instance entry of the
       // default-agent table (`null` slug = `off`). Per-user and per-channel
       // entries are listed on the default-agents endpoint.
       const instanceEntry = defaultEntries.find(

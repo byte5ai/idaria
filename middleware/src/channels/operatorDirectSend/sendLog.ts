@@ -24,7 +24,7 @@ export interface HeldSend {
   readonly code: string | null;
   readonly requestHash: string;
   readonly messageId: string | null;
-  readonly conversationId: string | null;
+  readonly chatId: string | null;
   readonly decidedAt: Date;
 }
 
@@ -55,7 +55,7 @@ export interface SendSettlement {
   readonly outcome: 'delivered' | 'unreachable';
   readonly code?: string;
   readonly messageId?: string;
-  readonly conversationId?: string;
+  readonly chatId?: string;
   /** `false` frees the key (an unreachable person may be asked again). */
   readonly keyHeld: boolean;
 }
@@ -114,11 +114,11 @@ interface HeldRow {
   code: string | null;
   request_hash: string;
   message_id: string | null;
-  conversation_id: string | null;
+  chat_id: string | null;
   decided_at: Date;
 }
 
-const HELD_COLUMNS = 'id, agent_slug, outcome, code, request_hash, message_id, conversation_id, decided_at';
+const HELD_COLUMNS = 'id, agent_slug, outcome, code, request_hash, message_id, chat_id, decided_at';
 
 function toHeld(row: HeldRow): HeldSend {
   return {
@@ -128,7 +128,7 @@ function toHeld(row: HeldRow): HeldSend {
     code: row.code,
     requestHash: row.request_hash,
     messageId: row.message_id,
-    conversationId: row.conversation_id,
+    chatId: row.chat_id,
     decidedAt: row.decided_at,
   };
 }
@@ -259,14 +259,14 @@ export class PostgresSendLogStore implements SendLogStore {
   async settle(id: string, settlement: SendSettlement): Promise<void> {
     await this.pool.query(
       `UPDATE operator_direct_sends
-          SET outcome = $2, code = $3, message_id = $4, conversation_id = $5, key_held = $6
+          SET outcome = $2, code = $3, message_id = $4, chat_id = $5, key_held = $6
         WHERE id = $1`,
       [
         id,
         settlement.outcome,
         settlement.code ?? null,
         settlement.messageId ?? null,
-        settlement.conversationId ?? null,
+        settlement.chatId ?? null,
         settlement.keyHeld,
       ],
     );

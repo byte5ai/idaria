@@ -28,7 +28,7 @@ import {
 import {
   consultationEnvelope,
   createConsultationBroker,
-  WRITE_MEMBER_CURRENT_CONVERSATION,
+  WRITE_MEMBER_CURRENT_CHAT,
   type ConsultRegistryEntry,
   type ConsultationBrokerStore,
 } from '../../src/consultation/consultationBroker.js';
@@ -168,7 +168,7 @@ function request(over: Partial<ConsultRequest> = {}): ConsultRequest {
     request: 'What do you think?',
     callsThisTurn: 0,
     sequence: 1,
-    origin: { channelType: 'teams', scope: { kind: 'conversation', conversationId: '19:sales@thread.v2' } },
+    origin: { channelType: 'teams', scope: { kind: 'chat', chatId: '19:sales@thread.v2' } },
     labels: unionLabels([salesLabel]),
     contextKey: SALES_CHAT,
     readers: salesReaders,
@@ -520,8 +520,8 @@ describe('consultation broker', () => {
     assert.equal(out.kind, 'answered');
     // B's turn starts with what A had read: its own egress checks see it.
     assert.ok(seen[0]!.initialLabels?.labels.some((l) => l.kind === 'source' && l.system === '@idaria/odoo-hr'));
-    // B answers into A's room: its conversation label carries A's readers,
-    // never an `unknown` of its own that would stick to A's conversation.
+    // B answers into A's room: its chat label carries A's readers,
+    // never an `unknown` of its own that would stick to A's chat.
     assert.deepEqual(seen[0]!.readers, salesReaders);
   });
 
@@ -648,7 +648,7 @@ describe('consultation broker', () => {
       consultationRuns: runAsConsultation,
       getDelivery: () => ({
         ...webIdentityDelivery(),
-        connect: async () => ({ connected: false, cause: 'direct_conversation' }),
+        connect: async () => ({ connected: false, cause: 'direct_chat' }),
       }),
       isAvailableTo: (agentId, sender) => {
         asked.push([agentId, sender]);
@@ -662,7 +662,7 @@ describe('consultation broker', () => {
     );
     assert.ok(out.kind === 'refused');
     assert.equal(out.reason, 'not_connected');
-    assert.match(out.message, /Ben is not connected to this conversation: this is a one-to-one chat/);
+    assert.match(out.message, /Ben is not connected to this chat: this is a one-to-one chat/);
     assert.deepEqual(asked, [['b', { channelType: 'teams', principal: 'user:anna@example.com' }]]);
 
     // Not available to the person, or nobody known to ask: no name, no way out.
@@ -730,7 +730,7 @@ describe('consultation broker', () => {
     const out = await inTurn(() => broker.consult(request()));
     assert.ok(out.kind === 'answered');
     assert.equal(out.via, 'own_message');
-    assert.deepEqual(posted, [{ slug: 'ben', channelKey: '28:ben', conversationId: '19:sales@thread.v2', text: 'Yes.' }]);
+    assert.deepEqual(posted, [{ slug: 'ben', channelKey: '28:ben', chatId: '19:sales@thread.v2', text: 'Yes.' }]);
     assert.deepEqual(calls.map((c) => c.status), ['delivered']);
   });
 
@@ -916,7 +916,7 @@ describe('ADR-0387: the team assignment is the permission, and the member answer
   type Sender = {
     readonly channelType: string;
     readonly principal?: string;
-    readonly room?: { readonly conversationId?: string; readonly scopeId?: string };
+    readonly room?: { readonly chatId?: string; readonly scopeId?: string };
   };
 
   /**
@@ -1167,11 +1167,11 @@ describe('ADR-0387: the team assignment is the permission, and the member answer
   });
 
   describe('ADR-0389 — room access counts in the room the turn was routed in', () => {
-    const ROOM = { conversationId: 'room-1' } as const;
+    const ROOM = { chatId: 'room-1' } as const;
     const everyone = [{ email: 'anna@example.com' }, { email: 'bob@example.com' }, { kind: 'agent' as const }];
     /** Anna gave management to bob in room-1 (and to nobody anywhere else). */
     const givenInRoom1 = (agentId: string, sender: Sender): boolean =>
-      agentId === 'm' && sender.room?.conversationId === ROOM.conversationId && sender.principal === 'user:bob@example.com';
+      agentId === 'm' && sender.room?.chatId === ROOM.chatId && sender.principal === 'user:bob@example.com';
 
     it('the lead asks its team when everybody on the roster is covered', async () => {
       const t = team({ roomAccess: givenInRoom1 });
@@ -1190,17 +1190,17 @@ describe('ADR-0387: the team assignment is the permission, and the member answer
 
     it('nothing counts outside the room: another room, or a turn without one', async () => {
       const t = team({ roomAccess: givenInRoom1 });
-      assert.equal(refusedAs(await t.ask({}, { roster: everyone, sender: { ...PERSON, room: { conversationId: 'room-2' } } })), 'not_available');
+      assert.equal(refusedAs(await t.ask({}, { roster: everyone, sender: { ...PERSON, room: { chatId: 'room-2' } } })), 'not_available');
       assert.equal(refusedAs(await t.ask({}, { roster: everyone, sender: PERSON })), 'not_available');
       assert.equal(t.seen.length, 0);
     });
 
-    it('a bound conversation (ADR-0389 item 12): the turn routed by the binding carries the room, and the lead asks its team', async () => {
-      // A binding routes with the conversation as channel key: the router's room is that conversation.
+    it('a bound chat (ADR-0389 item 12): the turn routed by the binding carries the room, and the lead asks its team', async () => {
+      // A binding routes with the chat as channel key: the router's room is that chat.
       const boundTo = (agentId: string, sender: Sender): boolean =>
-        agentId === 'm' && sender.room?.conversationId === 'bound-chat' && sender.principal === 'user:bob@example.com';
+        agentId === 'm' && sender.room?.chatId === 'bound-chat' && sender.principal === 'user:bob@example.com';
       const t = team({ roomAccess: boundTo });
-      const out = await t.ask({}, { roster: everyone, sender: { ...PERSON, room: { conversationId: 'bound-chat' } } });
+      const out = await t.ask({}, { roster: everyone, sender: { ...PERSON, room: { chatId: 'bound-chat' } } });
       assert.equal(out.kind, 'answered', refusedAs(out));
     });
 
@@ -1367,7 +1367,7 @@ describe('ADR-0387: the team assignment is the permission, and the member answer
 
   it('discretion is untouched: knowledge from the member\'s memory still follows the disclosure levels', async () => {
     // The team covers the member's systems, not what it remembers from
-    // another conversation: the default level `none` regenerates without it.
+    // another chat: the default level `none` regenerates without it.
     const seen: Seen[] = [];
     const { store } = fakeStore({ grant: grant({ memoryAccess: 'discreet' }) });
     const entries = new Map([
@@ -1437,7 +1437,7 @@ describe('ADR-0387: the team assignment is the permission, and the member answer
       const run = t.seen[0]!;
       assert.match(run.input.userMessage, /The person's message:\nHow many people work here, and what follows for us\?$/);
       assert.doesNotMatch(run.input.userMessage, /68 open invoices/, 'the lead\'s wording does not reach the member');
-      assert.deepEqual(run.initialLabels?.labels, [salesLabel], 'the member starts with the conversation only');
+      assert.deepEqual(run.initialLabels?.labels, [salesLabel], 'the member starts with the chat only');
       assert.deepEqual(run.allowed, [HR]);
       assert.deepEqual(heldBack(t), [['hr', [`source:${LEDGER}:agent_lacks_grant`]]], 'audited as held back');
       // The lead read both by now.
@@ -1463,10 +1463,10 @@ describe('ADR-0387: the team assignment is the permission, and the member answer
       assert.equal(t.seen.length, 0);
     });
 
-    it('knowledge from another conversation is not a missing system: refused, also inside the team', async () => {
+    it('knowledge from another chat is not a missing system: refused, also inside the team', async () => {
       const t = team();
       const out = await t.ask({ ...DIRECT, toAgentSlug: 'hr', labels: unionLabels([salesLabel, hrMemory, ledgerRead]), personMessage: PERSON_ASKS });
-      assert.equal(refusedAs(out), 'discretion', 'the readers of that conversation do not cover this room');
+      assert.equal(refusedAs(out), 'discretion', 'the readers of that chat do not cover this room');
       assert.equal(t.seen.length, 0);
     });
 
@@ -1488,9 +1488,9 @@ describe('ADR-0387: the team assignment is the permission, and the member answer
   });
 
   // #2607 / ADR-0431 (finding B10 of the sales-team E2E): the lead recalled an
-  // earlier conversation of the sales people; the member's CRM write then had
-  // to be readable by everyone of that conversation, and was always refused.
-  describe('ADR-0431: a member that can write starts with this conversation\'s labels', () => {
+  // earlier chat of the sales people; the member's CRM write then had
+  // to be readable by everyone of that chat, and was always refused.
+  describe('ADR-0431: a member that can write starts with this chat\'s labels', () => {
     /** An earlier chat of the same people, recalled by the lead: the room may know it. */
     const earlierChat: DiscretionLabel = { kind: 'context', key: 'teams:19:sales-weekly@thread.v2', readers: salesReaders };
     /** The CRM's declared readership: the sales chat plus one more reader. */
@@ -1520,11 +1520,11 @@ describe('ADR-0387: the team assignment is the permission, and the member answer
       assert.deepEqual(
         run.initialLabels?.labels,
         unionLabels([salesLabel, ledgerRead]).labels,
-        'this conversation and the source, not the recalled conversation',
+        'this chat and the source, not the recalled chat',
       );
       assert.equal(crmWrite(run.initialLabels), true);
-      assert.deepEqual(run.keptLabels?.labels, [earlierChat], 'what the member stores keeps the recalled conversation');
-      const dropped = t.audits.filter((a) => a.violations.includes(WRITE_MEMBER_CURRENT_CONVERSATION));
+      assert.deepEqual(run.keptLabels?.labels, [earlierChat], 'what the member stores keeps the recalled chat');
+      const dropped = t.audits.filter((a) => a.violations.includes(WRITE_MEMBER_CURRENT_CHAT));
       assert.deepEqual(
         dropped.map((a) => [a.target, a.allowed, a.labels]),
         [['accounting', true, labelSummary({ labels: [earlierChat] })]],
@@ -1537,7 +1537,7 @@ describe('ADR-0387: the team assignment is the permission, and the member answer
       const out = await t.ask({ ...DIRECT, labels: unionLabels([salesLabel, earlierChat]), request: LEAD_ASKS });
       assert.ok(out.kind === 'answered', refusedAs(out));
       assert.ok(t.seen[0]!.initialLabels?.labels.some((l) => l.kind === 'context' && l.key === earlierChat.key));
-      assert.equal(t.audits.some((a) => a.violations.includes(WRITE_MEMBER_CURRENT_CONVERSATION)), false);
+      assert.equal(t.audits.some((a) => a.violations.includes(WRITE_MEMBER_CURRENT_CHAT)), false);
       assert.equal(t.seen[0]!.keptLabels, undefined);
     });
 
@@ -1572,14 +1572,14 @@ describe('ADR-0387: the team assignment is the permission, and the member answer
       assert.ok(t.seen[0]!.initialLabels?.labels.some((l) => l.kind === 'context' && l.key === earlierChat.key));
     });
 
-    it('the inbound check still reads the lead\'s full set: a conversation the room may not know refuses', async () => {
+    it('the inbound check still reads the lead\'s full set: a chat the room may not know refuses', async () => {
       const t = team({ pluginMayWrite: writes });
       const out = await t.ask({ ...DIRECT, labels: unionLabels([salesLabel, hrMemory]), request: LEAD_ASKS });
       assert.equal(refusedAs(out), 'discretion');
       assert.equal(t.seen.length, 0);
     });
 
-    it('a member that also lacks a source gets the person\'s message and the conversation only (ADR-0387 item 7)', async () => {
+    it('a member that also lacks a source gets the person\'s message and the chat only (ADR-0387 item 7)', async () => {
       const t = team({ pluginMayWrite: () => true });
       const out = await t.ask({
         ...DIRECT,
@@ -1592,7 +1592,7 @@ describe('ADR-0387: the team assignment is the permission, and the member answer
       assert.match(t.seen[0]!.input.userMessage, /The person's message:/);
       assert.deepEqual(t.seen[0]!.initialLabels?.labels, [salesLabel]);
       assert.equal(t.seen[0]!.keptLabels, undefined, 'item 7 is unchanged');
-      assert.equal(t.audits.some((a) => a.violations.includes(WRITE_MEMBER_CURRENT_CONVERSATION)), false);
+      assert.equal(t.audits.some((a) => a.violations.includes(WRITE_MEMBER_CURRENT_CHAT)), false);
     });
   });
 });

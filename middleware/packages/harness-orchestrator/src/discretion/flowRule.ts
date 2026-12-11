@@ -4,8 +4,8 @@
  *
  * | Egress | Allowed only if |
  * |---|---|
- * | people | every reader of the target conversation may know it, and a source read through the agent's team is still reachable |
- * | agent | the receiving agent's grants cover it and every reader of its conversation may know it |
+ * | people | every reader of the target chat may know it, and a source read through the agent's team is still reachable |
+ * | agent | the receiving agent's grants cover it and every reader of its chat may know it |
  * | memory | every reader of the target tier may know it |
  * | integration | the integration's declared readership covers it |
  *
@@ -51,7 +51,7 @@ export interface AccessScopeAllowance {
 export type DiscretionEgress =
   | {
       readonly kind: 'people';
-      /** The conversation the answer goes to; its own context label always passes. */
+      /** The chat the answer goes to; its own context label always passes. */
       readonly contextKey?: string;
       readonly readers: Readers;
       /**
@@ -89,7 +89,7 @@ export type DiscretionEgress =
       readonly system: string;
       /** Undefined = the operator declared nothing. */
       readonly readership?: IntegrationReadership;
-      /** The turn's own conversation: what its members said there passes. */
+      /** The turn's own chat: what its members said there passes. */
       readonly currentContextKey?: string;
       /**
        * ADR 0424 §10 — the scope the called tool is registered with
@@ -168,7 +168,7 @@ function checkClassification(
       // that classification (criterion 18), else the answer is refused whole.
       return allowsFieldClass(egress.fieldClasses, label.class) ? undefined : 'readers_lack_field_right';
     case 'memory':
-      // Within the conversation the context label decides who reads the tier.
+      // Within the chat the context label decides who reads the tier.
       return undefined;
     case 'agent':
       return 'classification_not_accepted';

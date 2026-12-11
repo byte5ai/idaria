@@ -6,7 +6,7 @@
 // mislabelled log line. It is not for what #2043 added: an inbound message
 // event is the kernel's authoritative record of who wrote what, and the
 // membership event behind the presence check says "this bot is in this
-// conversation". A second channel plugin must not be able to state either
+// chat". A second channel plugin must not be able to state either
 // for a channel type it does not serve.
 //
 // So the channel registry hands each plugin a view of the CoreApi that is
@@ -32,10 +32,10 @@ import type {
   ChannelIdentityLinks,
   ChannelReadinessProvider,
   ChatStreamEvent,
-  ConversationMembershipEvent,
-  ConversationMessageEvent,
+  ChatMembershipEvent,
+  ChatMessageEvent,
   CoreApi,
-  ConversationCoInviteProvider,
+  ChatCoInviteProvider,
   DefaultChannelKeyProvider,
   DirectorySource,
   IncomingTurn,
@@ -226,19 +226,19 @@ export function scopeCoreApiToChannel(
     };
   }
 
-  if (core.emitConversationMessage) {
-    const emit = core.emitConversationMessage;
-    scoped.emitConversationMessage = (event: ConversationMessageEvent): void => {
+  if (core.emitChatMessage) {
+    const emit = core.emitChatMessage;
+    scoped.emitChatMessage = (event: ChatMessageEvent): void => {
       if (event === null || typeof event !== 'object' || foreign('emit a message event', event.channelType)) return;
       emit({ ...event, channelId });
     };
   }
-  if (core.reportConversationMessage) {
-    const report = core.reportConversationMessage;
-    // Same rule as `emitConversationMessage`: a channel reports its own
+  if (core.reportChatMessage) {
+    const report = core.reportChatMessage;
+    // Same rule as `emitChatMessage`: a channel reports its own
     // messages only, stamped with its own id. A refused or malformed event is
     // not an answer, so the channel starts its turn as usual.
-    scoped.reportConversationMessage = (event: ConversationMessageEvent): Promise<{ answeredCard: boolean }> => {
+    scoped.reportChatMessage = (event: ChatMessageEvent): Promise<{ answeredCard: boolean }> => {
       if (event === null || typeof event !== 'object' || foreign('report a message event', event.channelType)) {
         return Promise.resolve({ answeredCard: false });
       }
@@ -265,9 +265,9 @@ export function scopeCoreApiToChannel(
       emit(snapshot);
     };
   }
-  if (core.emitConversationEvent) {
-    const emit = core.emitConversationEvent;
-    scoped.emitConversationEvent = (event: ConversationMembershipEvent): void => {
+  if (core.emitChatEvent) {
+    const emit = core.emitChatEvent;
+    scoped.emitChatEvent = (event: ChatMembershipEvent): void => {
       if (event === null || typeof event !== 'object') return;
       // ADR 0448 — also without a stated type: an ended activation emits nothing.
       if (!live()) {
@@ -284,8 +284,8 @@ export function scopeCoreApiToChannel(
   if (core.isAllMessagesSubscribed) {
     const ask = core.isAllMessagesSubscribed;
     // A plugin learns about subscriptions of its own channel type only.
-    scoped.isAllMessagesSubscribed = (type, conversationId, channelKey): boolean =>
-      live() && typeof type === 'string' && claims.claim(channelId, type) && ask(type, conversationId, channelKey);
+    scoped.isAllMessagesSubscribed = (type, chatId, channelKey): boolean =>
+      live() && typeof type === 'string' && claims.claim(channelId, type) && ask(type, chatId, channelKey);
   }
   if (core.channelIdentityLinks) {
     scoped.channelIdentityLinks = scopeIdentityLinks(core.channelIdentityLinks, (type) =>
@@ -311,7 +311,7 @@ export function scopeCoreApiToChannel(
     registerMeetingSourceProvider: claimed<MeetingSourceProvider>('a meeting source', core.registerMeetingSourceProvider),
     registerRosterProvider: claimed('a roster provider', core.registerRosterProvider),
     registerTargetedSendProvider: claimed('a targeted-send provider', core.registerTargetedSendProvider),
-    registerConversationSendProvider: claimed('a conversation-send provider', core.registerConversationSendProvider),
+    registerChatSendProvider: claimed('a chat-send provider', core.registerChatSendProvider),
     registerAgentIdentityProvider: claimed<AgentIdentityProvider>('an agent-identity provider', core.registerAgentIdentityProvider),
     // The default bot is the one unknown bot the Conductor routes to the
     // fallback agent: only the plugin that holds the channel type may name it.
@@ -319,9 +319,9 @@ export function scopeCoreApiToChannel(
       'a default-key provider',
       core.registerDefaultChannelKeyProvider,
     ),
-    // ADR-0386 — bringing a bot into a conversation is the channel type
+    // ADR-0386 — bringing a bot into a chat is the channel type
     // holder's to do.
-    registerCoInviteProvider: claimed<ConversationCoInviteProvider>('a co-invite provider', core.registerCoInviteProvider),
+    registerCoInviteProvider: claimed<ChatCoInviteProvider>('a co-invite provider', core.registerCoInviteProvider),
   };
   for (const [name, fn] of Object.entries(withClaim)) {
     if (fn) (scoped as unknown as Record<string, unknown>)[name] = fn;

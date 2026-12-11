@@ -209,14 +209,14 @@ export class ToolReplayLedger {
   }
   /**
    * #1578 — true once a pass of this request folded the AI disclosure line
-   * (the conversation's first turn). The fold marks the conversation seen, so
+   * (the chat's first turn). The fold marks the chat seen, so
    * without this a verifier re-entry of that first turn — the answer the
    * user actually receives — would go out unmarked. Every later pass of the
    * request folds the line too (`requestDisclosureSeen` in the orchestrator).
    */
   disclosureFolded = false;
   /**
-   * #2087 — the `per_conversation` marker state as it was BEFORE this request
+   * #2087 — the `per_chat` marker state as it was BEFORE this request
    * first looked at it. Every pass of one request (a verifier correction, a
    * resample) decides "is the marker due" from this same state, so the answer
    * the user receives carries the marker whichever pass it comes from.

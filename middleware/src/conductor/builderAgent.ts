@@ -104,7 +104,7 @@ export interface ConductorBuilderTurnInput {
   allowPeopleSearch?: () => boolean;
 }
 
-/** A template the builder agent suggests for the current conversation (#478 B4).
+/** A template the builder agent suggests for the current chat (#478 B4).
  *  Chat only PROPOSES — instantiation stays on the deliberate form flow
  *  (`POST /templates/:id/resolve` + `instantiate`); nothing is auto-created. */
 export interface TemplateProposal {
@@ -113,7 +113,7 @@ export interface TemplateProposal {
   version: number;
   /** one user-facing sentence. */
   reason: string;
-  /** best-effort slot guesses from the conversation; partial is fine. Entries are
+  /** best-effort slot guesses from the chat; partial is fine. Entries are
    *  validated server-side (declared slots only; ref kinds against live KnownRefs)
    *  so the form shows a failed guess as empty rather than broken. */
   prefill: TemplateSlotMapping;
@@ -676,7 +676,7 @@ function buildPrompt(
           templateDigestBlock,
           'If one or more catalog templates clearly fit the request, ALSO include a "templateProposals" array (max 3) in your JSON object:',
           '  "templateProposals": [ { "templateId": "<id from the catalog above>", "version": <its catalog version>, "reason": "<one short user-facing sentence>", "prefill": { "<kind>": { "<slot key>": "<value>" }, "text": { "<text key>": "<string>" } }, "people": { "<people slot key>": "<person name>" } } ]',
-          "  prefill kinds are 'agents'|'actions'|'groups'|'events'|'channels'|'text'; values are best-effort guesses from the conversation — partial or an empty {} is fine.",
+          "  prefill kinds are 'agents'|'actions'|'groups'|'events'|'channels'|'text'; values are best-effort guesses from the chat — partial or an empty {} is fine.",
           "  Never put a person into prefill. If the user named a person for a people slot, put the NAME exactly as the user wrote it into \"people\" (e.g. \"people\": { \"escalation\": \"Jana Beispiel\" }); the system looks it up in the company directory and the operator picks. Never invent an address and never claim the person was found.",
           '  Never propose ids that are not in the catalog above, and do not rebuild a proposed template step-by-step with patches.',
           '',
@@ -684,7 +684,7 @@ function buildPrompt(
       : [];
 
   return [
-    'You are the Conductor workflow builder. You help an operator design a deterministic workflow GRAPH by conversation.',
+    'You are the Conductor workflow builder. You help an operator design a deterministic workflow GRAPH by chat.',
     'Each turn you propose structured PATCHES that edit a draft graph, and a short natural-language reply explaining what you did or asking a clarifying question.',
     '',
     'GRAPH SHAPE (JSON):',
@@ -737,7 +737,7 @@ function buildPrompt(
     JSON.stringify(graph, null, 2),
     '```',
     '',
-    'CONVERSATION SO FAR:',
+    'CHAT SO FAR:',
     historyBlock,
     '',
     `USER MESSAGE: ${message}`,

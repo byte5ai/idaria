@@ -37,7 +37,7 @@ export function createCoreRoutineTurnScope(
         userId: info.userId,
         ...(info.principalRef !== undefined ? { principalRef: info.principalRef } : {}),
         channel: info.channel,
-        conversationRef: info.conversationRef,
+        chatRef: info.chatRef,
         canTargetOthers: false,
       }),
   };

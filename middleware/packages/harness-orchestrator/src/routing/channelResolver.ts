@@ -72,9 +72,9 @@ export interface ResolveContext {
   readonly explicitSlug?: string;
   /** Locale for the notice text (`de`, `en`); German by default. */
   readonly locale?: string;
-  /** ADR-0386 — the conversation the turn happens in, when `channelKey` is the agent's own bot. */
-  readonly conversationId?: string;
-  /** ADR-0386 — the container of that conversation where bots are installed per container (Teams: the team). */
+  /** ADR-0386 — the chat the turn happens in, when `channelKey` is the agent's own bot. */
+  readonly chatId?: string;
+  /** ADR-0386 — the container of that chat where bots are installed per container (Teams: the team). */
   readonly scopeId?: string;
 }
 
@@ -133,9 +133,9 @@ export class ChannelResolver {
       ...(this.options.inGroup ? { inGroup: this.options.inGroup } : {}),
     });
     const room: RouteRoom | undefined =
-      context.conversationId !== undefined || context.scopeId !== undefined
+      context.chatId !== undefined || context.scopeId !== undefined
         ? {
-            ...(context.conversationId !== undefined ? { conversationId: context.conversationId } : {}),
+            ...(context.chatId !== undefined ? { chatId: context.chatId } : {}),
             ...(context.scopeId !== undefined ? { scopeId: context.scopeId } : {}),
           }
         : undefined;
@@ -151,7 +151,7 @@ export class ChannelResolver {
     const turnRoom = outcome.match !== undefined ? routeRoomOf(outcome.match, { channelKey, ...(room ? { room } : {}) }) : room;
     const turn = {
       channelType,
-      conversationKey: channelKey,
+      chatKey: channelKey,
       ...(turnRoom !== undefined ? { room: turnRoom } : {}),
       ...(context.principal !== undefined ? { principal: context.principal } : {}),
       ...(context.locale !== undefined ? { locale: context.locale } : {}),

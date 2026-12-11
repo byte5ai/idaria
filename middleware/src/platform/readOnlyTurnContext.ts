@@ -2,7 +2,7 @@
  * ADR 0446 rule 4 — the `turnContext` service as a plugin that is no channel
  * gets it: it reads the running turn, it never opens or replaces one.
  *
- * A channel adapter opens the outer scope of its turns (the conversation's
+ * A channel adapter opens the outer scope of its turns (the chat's
  * roster, `runWithChatParticipants`) and keeps the full service. Every other
  * plugin only ever read the turn (its id, agent, caller, the tool call); with
  * the full service it could also run work in a turn scope of its own making,

@@ -30,12 +30,12 @@ import { createKernelExecutors, type AgentChat } from './kernelExecutors.js';
 import type { RoutineTriggerScheduler } from './routineTriggers.js';
 import type { ScheduleTriggerScheduler } from './scheduleTriggers.js';
 import { createBatchExecutor, createBatchTriggerSync, type KernelBatchJobRegistry } from './batchJobs.js';
-import type { ConversationReaders } from './conversationReaders.js';
+import type { ChatReaders } from './chatReaders.js';
 import { createProactiveGate, RecipientProfileStore, type RecipientProfile } from './proactiveGate.js';
-import { RecipientGrantStore, targetConversation } from './recipientGrants.js';
+import { RecipientGrantStore, targetChat } from './recipientGrants.js';
 import { TriggerEngine, type OperatorNotice, type TriggerAgentView } from './triggerEngine.js';
 import type { TriggerLimits } from './triggerPolicy.js';
-import { conversationContextId, TriggerService, type EventSource } from './triggerService.js';
+import { chatContextId, TriggerService, type EventSource } from './triggerService.js';
 import { TriggerStore } from './triggerStore.js';
 import { createTriggerToolHandler, TRIGGER_TOOL_NAMES, triggerToolSpecs, type TriggerToolTurn } from './triggerTools.js';
 import { TriggerWorker } from './triggerWorker.js';
@@ -44,11 +44,11 @@ import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js
 const DAY_MS = 86_400_000;
 const ROUTINE_SWEEP_MS = 3_600_000;
 
-/** Events the kernel itself emits for every conversation it hears. */
+/** Events the kernel itself emits for every chat it hears. */
 export const KERNEL_EVENT_SOURCES: readonly EventSource[] = [
-  { eventId: 'conversation.message.created', source: 'kernel' },
-  { eventId: 'conversation.members.added', source: 'kernel' },
-  { eventId: 'conversation.members.removed', source: 'kernel' },
+  { eventId: 'chat.message.created', source: 'kernel' },
+  { eventId: 'chat.members.added', source: 'kernel' },
+  { eventId: 'chat.members.removed', source: 'kernel' },
 ];
 
 export interface TriggerWiringDeps {
@@ -92,9 +92,9 @@ export interface TriggerWiringDeps {
   readonly batchJobs?: KernelBatchJobRegistry;
   /** The agents in service, for batch triggers. */
   readonly enabledAgents?: () => readonly { readonly id: string; readonly slug: string }[];
-  /** Who reads a conversation now, for the send-time discretion check
+  /** Who reads a chat now, for the send-time discretion check
    *  (criterion 24). Absent = explicit targets fail closed. */
-  readonly conversationReaders?: ConversationReaders;
+  readonly chatReaders?: ChatReaders;
   /** The audience floor's grants and roles: a firing reads its room's field
    *  rights from them (criterion 18). Absent = the floor is off. */
   readonly fieldRightSources?: () => FieldRightSources | undefined;
@@ -118,7 +118,7 @@ export interface TriggerWiring {
    * transaction; a meeting that starts again in the same chat reopens it.
    * Never throws.
    */
-  onSessionEvent(event: { readonly channelType: string; readonly conversationId: string; readonly kind: string }): Promise<void>;
+  onSessionEvent(event: { readonly channelType: string; readonly chatId: string; readonly kind: string }): Promise<void>;
   start(): void;
   stop(): void;
 }
@@ -138,7 +138,7 @@ function currentTurn(deps: TriggerWiringDeps): TriggerToolTurn | undefined {
     tenant: ctx.tenant,
     userId: ctx.userId,
     channel: ctx.channel,
-    conversationRef: ctx.conversationRef,
+    chatRef: ctx.chatRef,
     // #2339 — {{now}} and a cron read in the person's zone, like routines (ADR 0240).
     timezone: resolveTimeZone(turnContext.current()?.userTimeZone, deps.recipientDefaults.timezone),
     discretion: async () => {
@@ -153,7 +153,7 @@ function currentTurn(deps: TriggerWiringDeps): TriggerToolTurn | undefined {
       const ownerOnly = state.contextKey.startsWith('owner:') && ctx.channel !== WEB_ROUTINE_CHANNEL;
       const readers = ownerOnly ? UNKNOWN_READERS : await state.resolveReaders();
       // The room's field rights travel with the trigger: its firings post
-      // into this conversation and have no audience floor of their own.
+      // into this chat and have no audience floor of their own.
       const fieldClasses = fieldClassList(await state.resolveFieldClasses());
       // ADR-0431 — the seed keeps what the turn was spared at its egress.
       return { contextKey: state.contextKey, readers, labels: await labelsToKeep(state), fieldClasses };
@@ -173,8 +173,8 @@ export function wireTriggers(deps: TriggerWiringDeps): TriggerWiring {
     senders: deps.senders,
     ...(deps.ownChannelKey ? { ownChannelKey: deps.ownChannelKey } : {}),
     grantFor: async (trigger) => {
-      const conv = trigger.target ? targetConversation(trigger.target) : undefined;
-      return conv ? grants.find(trigger.agentId, conv.channel, conv.conversationId) : undefined;
+      const conv = trigger.target ? targetChat(trigger.target) : undefined;
+      return conv ? grants.find(trigger.agentId, conv.channel, conv.chatId) : undefined;
     },
     now: clock,
     log: deps.log,
@@ -196,7 +196,7 @@ export function wireTriggers(deps: TriggerWiringDeps): TriggerWiring {
     limits: deps.limits,
     eventSources,
     checkDataAction: (slug, action) => dataActions.check(slug, action),
-    // A proactive message goes to the conversation it was born in, or to a
+    // A proactive message goes to the chat it was born in, or to a
     // target an operator granted this agent (criterion 24); the target's
     // readers are checked when the message goes out.
     targetAllowed: (env, target) => grants.allows(env.agentId, target),
@@ -240,7 +240,7 @@ export function wireTriggers(deps: TriggerWiringDeps): TriggerWiring {
       },
       ...(deps.emitterOf ? { emitterOf: deps.emitterOf } : {}),
       ...(deps.batchJobs ? { batch: createBatchExecutor(deps.batchJobs) } : {}),
-      ...(deps.conversationReaders ? { conversationReaders: deps.conversationReaders } : {}),
+      ...(deps.chatReaders ? { chatReaders: deps.chatReaders } : {}),
       ...(deps.fieldRightSources ? { fieldRightSources: deps.fieldRightSources } : {}),
       scheduleRan: async (trigger) => deps.schedules?.()?.ran(trigger),
       scheduleLive: async (trigger) => (await deps.schedules?.()?.isLive(trigger)) ?? false,
@@ -281,7 +281,7 @@ export function wireTriggers(deps: TriggerWiringDeps): TriggerWiring {
         targetsOf: (agentId) => grants.list(agentId),
       }), {
         spec: triggerToolSpecs[name],
-        // Only on a turn with a person's conversation: a trigger turn has
+        // Only on a turn with a person's chat: a trigger turn has
         // none, so a trigger cannot set further triggers.
         isAvailable: () => deps.enabled && routineTurnContext.current() !== undefined,
       }),
@@ -327,7 +327,7 @@ export function wireTriggers(deps: TriggerWiringDeps): TriggerWiring {
     },
     async onSessionEvent(event) {
       if (event.kind !== 'session_ended' && event.kind !== 'session_started') return;
-      const contextId = conversationContextId(event.channelType, event.conversationId);
+      const contextId = chatContextId(event.channelType, event.chatId);
       try {
         if (event.kind === 'session_ended') await service.endContext('meeting', contextId);
         else await store.reopenContext('meeting', contextId);

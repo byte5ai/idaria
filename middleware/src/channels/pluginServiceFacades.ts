@@ -112,7 +112,7 @@ export function chatAgentFacade(agent: ChatAgent, guard: TurnInputGuard, scope?:
 
 const DECISIONS: ReadonlySet<string> = new Set(['bound', 'reject']);
 const MATCHES: ReadonlySet<string> = new Set(['identity', 'explicit', 'selection', 'binding', 'default']);
-const CONTEXT_FIELDS = ['principal', 'explicitSlug', 'locale', 'conversationId', 'scopeId'] as const;
+const CONTEXT_FIELDS = ['principal', 'explicitSlug', 'locale', 'chatId', 'scopeId'] as const;
 
 /** The route context as the kernel reads it: the SDK's string fields, read once. */
 function copyRouteContext(context: unknown): ChannelRouteContext | undefined {

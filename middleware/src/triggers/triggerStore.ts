@@ -121,7 +121,7 @@ interface TriggerRowDb {
   delivery_channel: string | null;
   delivery_ref: unknown;
   target: TriggerTarget | null;
-  /** The `labels` column: `{ contextKey, labels }` for a trigger a conversation created, `[]` otherwise. */
+  /** The `labels` column: `{ contextKey, labels }` for a trigger a chat created, `[]` otherwise. */
   labels: unknown;
   event_id: string | null;
   event_filter: unknown;
@@ -155,8 +155,8 @@ interface TriggerRowDb {
 }
 
 /**
- * Spec 2042 §5.11 (INV-9) — the creating conversation's discretion as stored.
- * An array is none: triggers no conversation created (routines, schedules,
+ * Spec 2042 §5.11 (INV-9) — the creating chat's discretion as stored.
+ * An array is none: triggers no chat created (routines, schedules,
  * batch jobs) and agent triggers written before it. Any other damage fails
  * closed: an unreadable context, unknown readers, an unreadable label set.
  */

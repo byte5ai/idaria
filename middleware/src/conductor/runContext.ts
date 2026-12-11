@@ -14,7 +14,7 @@
 //                    seeded zero would reopen the fallback loop the budget ends.
 //   transcript /
 //   transcriptText — the agent dialogue bus; a seeded one fabricates a
-//                    conversation the next speaker then answers as if real.
+//                    chat the next speaker then answers as if real.
 //
 // Whoever can POST a signed inbound webhook must not get a vote on any of
 // those, so every entry point into a run strips them: startRun() and

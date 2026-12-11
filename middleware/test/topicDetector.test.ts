@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert';
 import { TOPIC_CLASSIFIER_MAX_TOKENS, TopicDetector } from '@idaria/orchestrator-extras';
 import type { LlmRequest } from '@idaria/llm-provider';
 import type { EmbeddingClient } from '@idaria/embeddings';
-import type { ConversationTurn } from '@idaria/plugin-api';
+import type { ChatHistoryTurn } from '@idaria/plugin-api';
 
 // --- Test doubles ---------------------------------------------------------
 
@@ -32,12 +32,12 @@ function stubAnthropic(verdict: string): unknown {
   };
 }
 
-const A: ConversationTurn = {
+const A: ChatHistoryTurn = {
   userMessage: 'topicA: Umsatz 2025 als Balken',
   assistantAnswer: 'Hier das Chart',
   at: 1,
 };
-const A2: ConversationTurn = {
+const A2: ChatHistoryTurn = {
   userMessage: 'topicA: und nun ohne Gutschriften',
   assistantAnswer: 'Hier die Variante',
   at: 2,

@@ -156,7 +156,7 @@ describe('ADR-0433 · readers', () => {
     const reader = audienceGuardedAttachmentReader(inner, bindings);
     await inRoom(() =>
       runWithUploadIngest({ ingest: 'off', withheld: 1 }, async () => {
-        await reader.bindToCurrentConversation?.('teams/k1');
+        await reader.bindToCurrentChat?.('teams/k1');
         assert.equal(await reader.readByStorageKey('teams/k1'), undefined);
         assert.equal(await reader.readByUrl('https://store.example/k1'), undefined);
       }),
@@ -165,7 +165,7 @@ describe('ADR-0433 · readers', () => {
     // Another agent of the same room, ingest on: still refused.
     assert.equal(await inRoom(() => runWithUploadIngest({ ingest: 'on', withheld: 0 }, () => reader.readByStorageKey('teams/k1'))), undefined);
     // An unmarked upload of the room reads as before.
-    await inRoom(() => runWithUploadIngest({ ingest: 'on', withheld: 0 }, async () => reader.bindToCurrentConversation?.('teams/k3')));
+    await inRoom(() => runWithUploadIngest({ ingest: 'on', withheld: 0 }, async () => reader.bindToCurrentChat?.('teams/k3')));
     assert.ok(await inRoom(() => reader.readByStorageKey('teams/k3')));
   });
 

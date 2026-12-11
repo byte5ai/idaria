@@ -81,7 +81,7 @@ describe('ADR-0389 item 12 — the bindings set gives only new bindings their ro
   const bound: string[] = [];
   const roomAccess: BindingRoomAccess = {
     onBound: async (place) => {
-      bound.push(place.conversationId);
+      bound.push(place.chatId);
       return { status: 'granted', covered: 2, notCovered: 0 };
     },
     onUnbound: async () => undefined,

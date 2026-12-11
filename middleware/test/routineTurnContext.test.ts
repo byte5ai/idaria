@@ -91,7 +91,7 @@ describe('routineTurnContext — raw tool-result storage', () => {
         tenant: 'tenant-A',
         userId: 'user-1',
         channel: 'teams',
-        conversationRef: { kind: 'stub' },
+        chatRef: { kind: 'stub' },
       },
       () =>
         routineTurnContext.withRawToolResults(map, async () => {
@@ -103,7 +103,7 @@ describe('routineTurnContext — raw tool-result storage', () => {
       tenant: 'tenant-A',
       userId: 'user-1',
       channel: 'teams',
-      conversationRef: { kind: 'stub' },
+      chatRef: { kind: 'stub' },
     });
     assert.equal(rawMap, map);
   });

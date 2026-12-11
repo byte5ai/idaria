@@ -54,10 +54,10 @@ const AGENT_ROOT = `/memories/orchestrators/${AGENT_SLUG}`;
  * silently degrade to context-free and turn these tests into assertions about
  * the fallback rather than about the threading.
  */
-function teamsOrigin(conversationId = 'c-1', teamId = 't-alpha'): TurnOrigin {
+function teamsOrigin(chatId = 'c-1', teamId = 't-alpha'): TurnOrigin {
   return {
     channelType: 'teams',
-    scope: { kind: 'conversation', channelId: 'msteams', conversationId },
+    scope: { kind: 'chat', channelId: 'msteams', chatId },
     container: { kind: 'team', id: teamId },
   };
 }

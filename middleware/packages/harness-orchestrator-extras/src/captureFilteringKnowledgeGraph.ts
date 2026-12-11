@@ -28,7 +28,7 @@
  *
  * A sub-threshold turn is therefore still written, flagged `tailOnly`, which
  * splits the two jobs that used to ride on one boolean:
- *   - *conversation* (the session record the tail reads) — always written;
+ *   - *chat* (the session record the tail reads) — always written;
  *   - *knowledge* (embedding, cross-session recall, promotion) — still gated
  *     by significance. Backends honouring `tailOnly` write no embedding and
  *     keep the row out of every recall query; both promotion paths decline
@@ -92,7 +92,7 @@ import type {
   AclAuditEntry,
   AclMutationOptions,
   MemorableKnowledgePurgeFilter,
-  ConversationHistoryPurgeFilter,
+  ChatHistoryPurgeFilter,
   PalaiaExcerptNode,
   PalaiaExcerptUpdate,
   MemorableKnowledgeSearchOptions,
@@ -171,11 +171,11 @@ export class CaptureFilteringKnowledgeGraph implements KnowledgeGraph {
   readonly countDatasets?: (opts: { ownerIdariaUserId: string }) => Promise<number>;
   // #1334 — optional on the contract: forwarded only when the inner graph has
   // them, so the purge route can tell an unsupported provider from an empty one.
-  readonly countConversationHistory?: (
-    filter: ConversationHistoryPurgeFilter,
+  readonly countChatHistory?: (
+    filter: ChatHistoryPurgeFilter,
   ) => Promise<{ count: number }>;
-  readonly purgeConversationHistory?: (
-    filter: ConversationHistoryPurgeFilter,
+  readonly purgeChatHistory?: (
+    filter: ChatHistoryPurgeFilter,
   ) => Promise<{ deletedNodes: number }>;
   // ADR-0185 — the operator view of owner-less memory, forwarded the same way.
   readonly listOwnerlessMemorableKnowledge?: KnowledgeGraph['listOwnerlessMemorableKnowledge'];
@@ -194,10 +194,10 @@ export class CaptureFilteringKnowledgeGraph implements KnowledgeGraph {
     this.log = opts.log ?? ((msg): void => console.error(msg));
     const innerCount = opts.inner.countDatasets?.bind(opts.inner);
     if (innerCount) this.countDatasets = innerCount;
-    const innerCountHistory = opts.inner.countConversationHistory?.bind(opts.inner);
-    if (innerCountHistory) this.countConversationHistory = innerCountHistory;
-    const innerPurgeHistory = opts.inner.purgeConversationHistory?.bind(opts.inner);
-    if (innerPurgeHistory) this.purgeConversationHistory = innerPurgeHistory;
+    const innerCountHistory = opts.inner.countChatHistory?.bind(opts.inner);
+    if (innerCountHistory) this.countChatHistory = innerCountHistory;
+    const innerPurgeHistory = opts.inner.purgeChatHistory?.bind(opts.inner);
+    if (innerPurgeHistory) this.purgeChatHistory = innerPurgeHistory;
     const innerListOwnerless = opts.inner.listOwnerlessMemorableKnowledge?.bind(opts.inner);
     if (innerListOwnerless) this.listOwnerlessMemorableKnowledge = innerListOwnerless;
     const innerDeleteOwnerless = opts.inner.deleteOwnerlessMemory?.bind(opts.inner);
@@ -241,7 +241,7 @@ export class CaptureFilteringKnowledgeGraph implements KnowledgeGraph {
     });
 
     if (!decision.persist) {
-      // #1096 — sub-threshold: keep the conversation, drop the knowledge.
+      // #1096 — sub-threshold: keep the chat, drop the knowledge.
       // `entityRefs` are deliberately dropped with it — entity-anchored
       // recall is a knowledge path, and no CAPTURED edge means no way for a
       // tail-only turn to re-enter recall through the side door.

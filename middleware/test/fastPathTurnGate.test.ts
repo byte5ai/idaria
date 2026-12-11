@@ -325,7 +325,7 @@ describe('toolsOff — a tool-less turn (#2217)', () => {
     assert.equal(passThroughReason({ userMessage: 'x', sessionScope: 'tab_1', toolsOff: true }), 'system');
     // #2317 (ADR-0278) — a chat's routine deliveries are context, not a reason to pass through.
     assert.equal(
-      passThroughReason({ userMessage: 'x', sessionScope: 'tab_1', conversationContextHint: '# Routine deliveries' }),
+      passThroughReason({ userMessage: 'x', sessionScope: 'tab_1', chatContextHint: '# Routine deliveries' }),
       undefined,
     );
   });

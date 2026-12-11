@@ -8,20 +8,20 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import { parseCardReply, type ConversationMessageEvent, type TargetedMessage } from '@idaria/channel-sdk';
+import { parseCardReply, type ChatMessageEvent, type TargetedMessage } from '@idaria/channel-sdk';
 import type { QuestionCard } from '@idaria/plugin-api';
 
-import { ConversationMessageHub, type ProcessAccess } from '../src/channels/conversationMessages/hub.js';
-import { createProcessConversationMessagesService } from '../src/channels/conversationMessages/service.js';
-import { InMemoryConversationMessageStore } from '../src/channels/conversationMessages/store.js';
-import { createConversationSendService } from '../src/channels/conversationSendService.js';
+import { ChatMessageHub, type ProcessAccess } from '../src/channels/chatMessages/hub.js';
+import { createProcessChatMessagesService } from '../src/channels/chatMessages/service.js';
+import { InMemoryChatMessageStore } from '../src/channels/chatMessages/store.js';
+import { createChatSendService } from '../src/channels/chatSendService.js';
 import {
   InMemoryOpenCardQuestionStore,
   pollAsCard,
   typedReplyAsCardAnswer,
 } from '../src/channels/openCardQuestions.js';
 import { readPoll } from '../src/channels/ownIdentitySend.js';
-import { CONVERSATION, ENGINE, MARA_KEY, messageEvent } from './_helpers/conversationMessagesFixture.js';
+import { CHAT, ENGINE, MARA_KEY, messageEvent } from './_helpers/chatMessagesFixture.js';
 
 const NOW = new Date('2026-11-20T10:00:00.000Z');
 const LATER = new Date('2026-11-20T10:30:00.000Z');
@@ -54,7 +54,7 @@ const freeText: QuestionCard = {
   questions: [{ id: 'q1', kind: 'text', label: 'Dein Grund' }],
 };
 
-function ev(over: Partial<ConversationMessageEvent>): ConversationMessageEvent {
+function ev(over: Partial<ChatMessageEvent>): ChatMessageEvent {
   return messageEvent({ occurredAt: NOW.toISOString(), ...over });
 }
 
@@ -62,7 +62,7 @@ async function openStore(card: QuestionCard, messageId = 'card-msg', asPoll = fa
   const store = new InMemoryOpenCardQuestionStore();
   await store.register({
     channelType: 'teams',
-    conversationId: CONVERSATION,
+    chatId: CHAT,
     messageId,
     agentSlug: 'mara',
     card,
@@ -102,14 +102,14 @@ describe('typed reply → card_answer', () => {
     assert.equal(await typedReplyAsCardAnswer(store, ev({ text: '2,1,3' }), LATER), undefined, 'not addressed, not a reply');
   });
 
-  it('an addressed message without a reply answers the only open question of the conversation', async () => {
+  it('an addressed message without a reply answers the only open question of the chat', async () => {
     const store = await openStore(ranking);
     const answer = await typedReplyAsCardAnswer(store, ev({ text: '3,2,1', addressedToBot: true }), LATER);
     assert.equal(answer?.cardAnswer?.cardId, 'rank-1');
     const two = await openStore(ranking, 'card-msg');
     await two.register({
       channelType: 'teams',
-      conversationId: CONVERSATION,
+      chatId: CHAT,
       messageId: 'card-msg-2',
       agentSlug: 'mara',
       card: { ...ranking, cardId: 'rank-2' },
@@ -125,7 +125,7 @@ describe('typed reply → card_answer', () => {
     assert.deepEqual(answer?.cardAnswer?.answers, [{ questionId: 'q1', kind: 'text', text: 'Weil es passt' }]);
   });
 
-  it('a forwarded message, a closed question and another conversation are not answers', async () => {
+  it('a forwarded message, a closed question and another chat are not answers', async () => {
     const store = await openStore(ranking);
     assert.equal(await typedReplyAsCardAnswer(store, ev({ text: '2,1,3', replyToMessageId: 'card-msg', forwarded: true }), LATER), undefined);
     assert.equal(
@@ -133,7 +133,7 @@ describe('typed reply → card_answer', () => {
       undefined,
     );
     assert.equal(
-      await typedReplyAsCardAnswer(store, ev({ text: '2,1,3', replyToMessageId: 'card-msg', conversationId: 'elsewhere' }), LATER),
+      await typedReplyAsCardAnswer(store, ev({ text: '2,1,3', replyToMessageId: 'card-msg', chatId: 'elsewhere' }), LATER),
       undefined,
     );
   });
@@ -179,9 +179,9 @@ describe('typed reply → card_answer', () => {
 
 describe('the hub stores the answer instead of the message', () => {
   function setup(openQuestions = new InMemoryOpenCardQuestionStore()) {
-    const store = new InMemoryConversationMessageStore();
+    const store = new InMemoryChatMessageStore();
     const access = new Map<string, ProcessAccess>();
-    const hub = new ConversationMessageHub({
+    const hub = new ChatMessageHub({
       store,
       typedReplies: { store: openQuestions, now: () => LATER },
       resolveAgent: (slug) => (slug === 'mara' ? { id: 'id-mara', slug, archetype: 'facilitator' } : undefined),
@@ -193,8 +193,8 @@ describe('the hub stores the answer instead of the message', () => {
       groundFor: () => Promise.resolve(undefined),
     });
     access.set(`${ENGINE}|f1`, { reserved: true, everReserved: true, openScope: true });
-    const service = createProcessConversationMessagesService({ hub, callerPluginId: ENGINE });
-    const scope = { agentSlug: 'mara', channelType: 'teams', conversationId: CONVERSATION, processId: 'f1' };
+    const service = createProcessChatMessagesService({ hub, callerPluginId: ENGINE });
+    const scope = { agentSlug: 'mara', channelType: 'teams', chatId: CHAT, processId: 'f1' };
     return { hub, service, scope, openQuestions };
   }
 
@@ -202,7 +202,7 @@ describe('the hub stores the answer instead of the message', () => {
     const h = setup();
     await h.openQuestions.register({
       channelType: 'teams',
-      conversationId: CONVERSATION,
+      chatId: CHAT,
       messageId: 'card-msg',
       agentSlug: 'mara',
       card: ranking,
@@ -224,7 +224,7 @@ describe('the hub stores the answer instead of the message', () => {
     const h = setup();
     await h.openQuestions.register({
       channelType: 'teams',
-      conversationId: CONVERSATION,
+      chatId: CHAT,
       messageId: 'card-msg',
       agentSlug: 'mara',
       card: ranking,
@@ -234,16 +234,16 @@ describe('the hub stores the answer instead of the message', () => {
     assert.deepEqual(await h.hub.report(messageEvent({ messageId: 'u1', text: '2,1,3', replyToMessageId: 'card-msg' })), { answeredCard: true });
     assert.deepEqual(await h.hub.report(messageEvent({ messageId: 'u2', text: 'hm', replyToMessageId: 'card-msg' })), { answeredCard: false });
     assert.deepEqual(await h.hub.report(messageEvent({ messageId: 'u3', text: 'hallo' })), { answeredCard: false });
-    // an invalid event and a conversation nobody subscribed to are never an answer, and never reject
-    assert.deepEqual(await h.hub.report({ ...messageEvent({ messageId: 'u4' }), conversationId: '' }), { answeredCard: false });
-    assert.deepEqual(await h.hub.report(messageEvent({ messageId: 'u5', conversationId: 'unsubscribed', text: '2,1,3', replyToMessageId: 'card-msg' })), { answeredCard: false });
+    // an invalid event and a chat nobody subscribed to are never an answer, and never reject
+    assert.deepEqual(await h.hub.report({ ...messageEvent({ messageId: 'u4' }), chatId: '' }), { answeredCard: false });
+    assert.deepEqual(await h.hub.report(messageEvent({ messageId: 'u5', chatId: 'unsubscribed', text: '2,1,3', replyToMessageId: 'card-msg' })), { answeredCard: false });
   });
 
   it('an answer nobody receives is left to the channel turn', async () => {
     const h = setup();
     await h.openQuestions.register({
       channelType: 'teams',
-      conversationId: CONVERSATION,
+      chatId: CHAT,
       messageId: 'card-msg',
       agentSlug: 'mara',
       card: ranking,
@@ -258,7 +258,7 @@ describe('the hub stores the answer instead of the message', () => {
     const h = setup();
     await h.openQuestions.register({
       channelType: 'teams',
-      conversationId: CONVERSATION,
+      chatId: CHAT,
       messageId: 'card-msg',
       agentSlug: 'nora', // another agent's question: identityFor('nora') is not the receiver
       card: ranking,
@@ -272,7 +272,7 @@ describe('the hub stores the answer instead of the message', () => {
   it('emit alone converts only where the channel turn is suppressed anyway (a process reads everything)', async () => {
     const q = {
       channelType: 'teams',
-      conversationId: CONVERSATION,
+      chatId: CHAT,
       messageId: 'card-msg',
       agentSlug: 'mara',
       card: ranking,
@@ -291,7 +291,7 @@ describe('the hub stores the answer instead of the message', () => {
     const h = setup();
     await h.openQuestions.register({
       channelType: 'teams',
-      conversationId: CONVERSATION,
+      chatId: CHAT,
       messageId: 'card-msg',
       agentSlug: 'mara',
       card: ranking,
@@ -305,8 +305,8 @@ describe('the hub stores the answer instead of the message', () => {
   });
 
   it('without a store a reply is only a message', async () => {
-    const store = new InMemoryConversationMessageStore();
-    const hub = new ConversationMessageHub({
+    const store = new InMemoryChatMessageStore();
+    const hub = new ChatMessageHub({
       store,
       resolveAgent: (slug) => (slug === 'mara' ? { id: 'id-mara', slug, archetype: 'facilitator' } : undefined),
       identityFor: () => ({ channelKey: MARA_KEY }),
@@ -315,8 +315,8 @@ describe('the hub stores the answer instead of the message', () => {
       processAccess: () => Promise.resolve({ reserved: true, everReserved: true, openScope: true }),
       groundFor: () => Promise.resolve(undefined),
     });
-    const service = createProcessConversationMessagesService({ hub, callerPluginId: ENGINE });
-    const scope = { agentSlug: 'mara', channelType: 'teams', conversationId: CONVERSATION, processId: 'f1' };
+    const service = createProcessChatMessagesService({ hub, callerPluginId: ENGINE });
+    const scope = { agentSlug: 'mara', channelType: 'teams', chatId: CHAT, processId: 'f1' };
     await service.subscribe(scope, { mode: 'all' });
     await hub.ingest(messageEvent({ messageId: 'u1', text: '2,1,3', replyToMessageId: 'card-msg' }));
     assert.deepEqual((await service.listSince(scope)).events.map((e) => e.kind), ['created']);
@@ -331,63 +331,63 @@ describe('the send service posts what the channel cannot show as text and keeps 
     const registry = {
       get: () => ({
         supports: { asChannelKey: true, ...(supportsCard ? { card: { kinds: ['single_choice' as const], maxQuestions: 1, update: false } } : {}) },
-        sendToConversation: (_id: string, message: TargetedMessage) => {
+        sendToChat: (_id: string, message: TargetedMessage) => {
           sent.push(message);
           return Promise.resolve({ outcome: 'delivered' as const, messageId: 'posted-1' });
         },
       }),
     };
-    const send = createConversationSendService({
+    const send = createChatSendService({
       providers: registry as never,
       ownIdentity: { identityFor: () => ({ channelKey: '@bot' }), disclosure: undefined } as never,
       ...(openQuestions ? { openQuestions } : {}),
     });
     return { send, sent };
   }
-  const input = (message: Record<string, unknown>) => ({ agentSlug: 'mara', channelType: 'telegram', conversationId: CONVERSATION, message: { text: 'Bitte abstimmen', ...message } as never });
+  const input = (message: Record<string, unknown>) => ({ agentSlug: 'mara', channelType: 'telegram', chatId: CHAT, message: { text: 'Bitte abstimmen', ...message } as never });
 
   it('a card the channel lacks goes out as numbered text and its question is kept open', async () => {
     const open = new InMemoryOpenCardQuestionStore();
     const { send, sent } = service(false, open);
-    const outcome = await send.sendToConversation(input({ card: ranking }), ground);
+    const outcome = await send.sendToChat(input({ card: ranking }), ground);
     assert.equal(outcome.outcome, 'delivered');
     assert.equal(sent.length, 1);
     assert.equal(sent[0]?.card, undefined);
     assert.match(sent[0]?.text ?? '', /Bitte abstimmen[\s\S]*1\) Alpha[\s\S]*2\) Beta/);
     assert.equal(outcome.outcome === 'delivered' && outcome.cardMessageId, 'posted-1');
-    const kept = await open.listOpen('telegram', CONVERSATION, new Date());
+    const kept = await open.listOpen('telegram', CHAT, new Date());
     assert.equal(kept[0]?.card.cardId, 'rank-1');
   });
 
   it('a poll the channel lacks goes out the same way and is kept as a poll', async () => {
     const open = new InMemoryOpenCardQuestionStore();
     const { send, sent } = service(false, open);
-    const outcome = await send.sendToConversation(
+    const outcome = await send.sendToChat(
       input({ poll: { pollId: 'poll-1', question: 'Mittag?', options: [{ id: 'pizza', label: 'Pizza' }, { id: 'sushi', label: 'Sushi' }] } }),
       ground,
     );
     assert.equal(outcome.outcome, 'delivered');
     assert.equal(sent[0]?.poll, undefined);
     assert.match(sent[0]?.text ?? '', /Mittag\?\n1\) Pizza\n2\) Sushi/);
-    assert.equal((await open.listOpen('telegram', CONVERSATION, new Date()))[0]?.asPoll, true);
+    assert.equal((await open.listOpen('telegram', CHAT, new Date()))[0]?.asPoll, true);
   });
 
   it('a channel that shows the card natively gets it untouched', async () => {
     const open = new InMemoryOpenCardQuestionStore();
     const single: QuestionCard = { cardId: 's-1', title: 'T', questions: [{ id: 'q', kind: 'single_choice', label: 'L', options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }] }] };
     const { send, sent } = service(true, open);
-    await send.sendToConversation(input({ card: single }), ground);
+    await send.sendToChat(input({ card: single }), ground);
     assert.equal(sent[0]?.card?.cardId, 's-1');
-    assert.deepEqual(await open.listOpen('telegram', CONVERSATION, new Date()), []);
+    assert.deepEqual(await open.listOpen('telegram', CHAT, new Date()), []);
   });
 
   it('a card with several questions, or an assignment nobody could name by typing, is still refused and nothing is posted', async () => {
     const { send, sent } = service(false, new InMemoryOpenCardQuestionStore());
     const two: QuestionCard = { ...ranking, questions: [...ranking.questions, { id: 'q2', kind: 'number', label: 'Wie viele?' }] };
-    const refused = await send.sendToConversation(input({ card: two }), ground);
+    const refused = await send.sendToChat(input({ card: two }), ground);
     assert.equal(refused.outcome, 'unreachable');
-    const assignment: QuestionCard = { cardId: 'as-1', title: 'T', questions: [{ id: 'q', kind: 'assignment', label: 'Wer?', candidates: 'conversation_members' }] };
-    assert.equal((await send.sendToConversation(input({ card: assignment }), ground)).outcome, 'unreachable');
+    const assignment: QuestionCard = { cardId: 'as-1', title: 'T', questions: [{ id: 'q', kind: 'assignment', label: 'Wer?', candidates: 'chat_members' }] };
+    assert.equal((await send.sendToChat(input({ card: assignment }), ground)).outcome, 'unreachable');
     assert.equal(sent.length, 0);
   });
 
@@ -399,36 +399,36 @@ describe('the send service posts what the channel cannot show as text and keeps 
       title: 'Wer übernimmt?',
       questions: [{ id: 'q', kind: 'assignment', label: 'Wer?', candidates: [{ id: 'anna', label: 'Anna' }, { id: 'ben', label: 'Ben' }], allowVolunteer: true }],
     };
-    assert.equal((await send.sendToConversation(input({ card: fixed }), ground)).outcome, 'delivered');
+    assert.equal((await send.sendToChat(input({ card: fixed }), ground)).outcome, 'delivered');
     assert.match(sent[0]?.text ?? '', /1\) Anna\n2\) Ben/);
-    const asked = (await open.listOpen('telegram', CONVERSATION, new Date()))[0]?.card.questions[0];
+    const asked = (await open.listOpen('telegram', CHAT, new Date()))[0]?.card.questions[0];
     assert.ok(asked);
     assert.deepEqual(parseCardReply(asked, '2'), { ok: true, value: { questionId: 'q', kind: 'assignment', assignee: { kind: 'user', id: 'ben', displayName: 'Ben' } } });
     assert.deepEqual(parseCardReply(asked, 'ich'), { ok: true, value: { questionId: 'q', kind: 'assignment', assignee: 'self' } });
     // a member list can only be volunteered for
-    const members: QuestionCard = { cardId: 'as-3', title: 'T', questions: [{ id: 'q', kind: 'assignment', label: 'Wer?', candidates: 'conversation_members', allowVolunteer: true }] };
-    assert.equal((await send.sendToConversation(input({ card: members }), ground)).outcome, 'delivered');
+    const members: QuestionCard = { cardId: 'as-3', title: 'T', questions: [{ id: 'q', kind: 'assignment', label: 'Wer?', candidates: 'chat_members', allowVolunteer: true }] };
+    assert.equal((await send.sendToChat(input({ card: members }), ground)).outcome, 'delivered');
     // without volunteering, "ich" is not an answer to a fixed list
     const noVolunteer = { ...asked, allowVolunteer: false } as typeof asked;
     assert.equal(parseCardReply(noVolunteer, 'ich').ok, false);
     // a member list nobody may volunteer for cannot go out as text at all
-    const closedMembers: QuestionCard = { cardId: 'as-4', title: 'T', questions: [{ id: 'q', kind: 'assignment', label: 'Wer?', candidates: 'conversation_members' }] };
+    const closedMembers: QuestionCard = { cardId: 'as-4', title: 'T', questions: [{ id: 'q', kind: 'assignment', label: 'Wer?', candidates: 'chat_members' }] };
     const before = sent.length;
-    assert.equal((await send.sendToConversation(input({ card: closedMembers }), ground)).outcome, 'unreachable');
+    assert.equal((await send.sendToChat(input({ card: closedMembers }), ground)).outcome, 'unreachable');
     assert.equal(sent.length, before, 'nothing was posted');
   });
 
   it('a close far in the future does not keep a question open for ever', async () => {
     const open = new InMemoryOpenCardQuestionStore();
     const { send } = service(false, open);
-    await send.sendToConversation(input({ card: { ...ranking, closesAt: '2099-01-01T00:00:00.000Z' } }), ground);
-    const kept = await open.listOpen('telegram', CONVERSATION, new Date());
+    await send.sendToChat(input({ card: { ...ranking, closesAt: '2099-01-01T00:00:00.000Z' } }), ground);
+    const kept = await open.listOpen('telegram', CHAT, new Date());
     assert.ok((kept[0]?.expiresAt.getTime() ?? 0) <= Date.now() + 7 * 24 * 3600_000 + 5000);
   });
 
   it('without a store the refusal is the old one', async () => {
     const { send, sent } = service(false);
-    const refused = await send.sendToConversation(input({ card: ranking }), ground);
+    const refused = await send.sendToChat(input({ card: ranking }), ground);
     assert.equal(refused.outcome, 'unreachable');
     assert.equal(sent.length, 0);
     assert.equal(send.capabilities('telegram')?.card, undefined);

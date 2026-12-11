@@ -301,13 +301,13 @@ export interface AssembleForBudgetInput {
    */
   agentScopePrefix?: string;
   /**
-   * #575 — admit only turns from THIS conversation, dropping cross-session
+   * #575 — admit only turns from THIS chat, dropping cross-session
    * hits before they are rendered.
    *
    * Set by the orchestrator when the audience floor is installed and the room
    * does not hold `memory:recall:cross_scope`. Recall is ACL-gated by the
    * RECALLING user (`viewerIdariaUserId`), so in a shared room a hit from that
-   * person's other conversations lands in the one prompt everyone's answer is
+   * person's other chats lands in the one prompt everyone's answer is
    * derived from — the participant it belongs to is the only one entitled to
    * it, and the rest of the room never asked for it.
    *
@@ -316,7 +316,7 @@ export interface AssembleForBudgetInput {
    * editing a trace, not the prompt.
    *
    * Undefined ⇒ unrestricted, which is every deployment that has not opted into
-   * the floor and every 1:1 conversation.
+   * the floor and every 1:1 chat.
    */
   restrictToScope?: string;
   /**
@@ -333,7 +333,7 @@ export interface AssembleForBudgetInput {
   /**
    * Member-scoped memory (`members` context memory) — the room's audience as
    * canonical user ids. Every turn leg — the tail included — keeps only turns
-   * all of these people own, from any conversation of the agent; curated
+   * all of these people own, from any chat of the agent; curated
    * memory keeps rows they all own plus operator-authored ones. Plans and
    * processes carry no owners, so they are skipped. Replaces `userId`
    * filtering: the caller leaves `userId` out.
@@ -413,7 +413,7 @@ export interface AssembledHit {
    *  cannot answer "where did this come from" — use {@link origin} for that. */
   reason: AssembledHitReason;
   /** Which leg actually delivered the hit, before any boost renamed it.
-   *  `'tail'` is the verbatim window of the CURRENT conversation; `'entity'`
+   *  `'tail'` is the verbatim window of the CURRENT chat; `'entity'`
    *  and `'fts'` are topical recall the retriever went looking for. Unlike
    *  {@link reason} this is never overwritten, so it is the field to branch on
    *  when the distinction has to hold (e.g. the Fresh-Check gate, which must
@@ -889,7 +889,7 @@ export class ContextRetriever {
         excluded.push({ turnId: c.turnId, reason: 'withheld' });
         continue;
       }
-      // #575 — drop hits from other conversations before ranking, so a
+      // #575 — drop hits from other chats before ranking, so a
       // restricted room narrows its recall instead of losing it entirely.
       // Recorded as an exclusion rather than skipped silently: an operator
       // looking at a thin context block needs to see that the floor trimmed it.

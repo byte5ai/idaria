@@ -2,8 +2,8 @@
  * Per-orchestrator KG isolation at the write side (`SessionLogger`).
  *
  * An agent-bound logger ingests Turns under the agent-qualified graph scope
- * `<agentSlug>::<conversation>` (so recall can constrain to the Agent), while
- * the markdown transcript path stays on the raw conversation id (shared
+ * `<agentSlug>::<chat>` (so recall can constrain to the Agent), while
+ * the markdown transcript path stays on the raw chat id (shared
  * human/recovery artifact). `graphScopeFor` is the shared write/read formula.
  */
 
@@ -80,12 +80,12 @@ test('an agent-bound SessionLogger ingests Turns under the qualified scope', asy
   assert.equal(await graph.getSession('conv1'), null);
   assert.ok(turnExternalId.startsWith('turn:agent-a::conv1:'));
 
-  // Markdown transcript stays on the raw (sanitized) conversation id.
+  // Markdown transcript stays on the raw (sanitized) chat id.
   const files = await store.list('/memories/sessions/conv1');
   assert.ok(files.some((e) => !e.isDirectory));
 });
 
-test('a different Agent logging the same conversation id does not collide in the graph', async () => {
+test('a different Agent logging the same chat id does not collide in the graph', async () => {
   const store = new InMemoryMemoryStore();
   const graph = new InMemoryKnowledgeGraph();
 

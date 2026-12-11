@@ -39,14 +39,14 @@ const INPUT: ChatTurnInput = {
   userId: 'u-erika',
   origin: {
     channelType: 'teams',
-    scope: { kind: 'conversation', conversationId: 'c-cli-binding' },
+    scope: { kind: 'chat', chatId: 'c-cli-binding' },
   },
 } as ChatTurnInput;
 
 /** The tool call context of a nested turn's record: what the record answers there. */
 const NESTED_TOOL_CALL: NativeToolCallContext = {
   agentSlug: 'jonas',
-  conversationId: 'c-nested',
+  chatId: 'c-nested',
 };
 
 const grantsNamed = (name: string): AgentTurnGrants & { readonly name: string } => ({
@@ -143,7 +143,7 @@ describe('ADR 0447 rule 9 — a CLI binding made inside an agent turn', () => {
       read = runInTurn(() => currentToolCallContext());
     }, grantsNamed(CLI_AGENT));
     assert.equal(read?.agentSlug, CLI_AGENT);
-    assert.equal(read?.conversationId, 'c-cli-binding');
+    assert.equal(read?.chatId, 'c-cli-binding');
     assert.equal(read?.channelType, 'teams');
   });
 
@@ -202,7 +202,7 @@ describe('ADR 0447 rule 9 — a CLI binding made without a turn', () => {
       read = runInTurn(() => currentToolCallContext());
     });
     assert.equal(read?.agentSlug, CLI_AGENT);
-    assert.equal(read?.conversationId, 'c-cli-binding');
+    assert.equal(read?.chatId, 'c-cli-binding');
   });
 
   it('is not read inside an agent turn: the record answers', async () => {

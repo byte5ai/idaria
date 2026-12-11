@@ -21,7 +21,7 @@ export function webAccountOrigin(idariaUserId: string): TurnOrigin {
   return {
     channelType: WEB_ACCOUNT_CHANNEL_TYPE,
     scope: { kind: 'personal', userId: idariaUserId },
-    conversationType: 'direct',
+    chatType: 'direct',
   };
 }
 

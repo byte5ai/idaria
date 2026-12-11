@@ -313,7 +313,7 @@ function parseTarget(v: unknown): TriggerTarget | undefined {
   if (!isRecord(v)) return undefined;
   const channel = text(v['channel'], 64);
   if (!channel) return undefined;
-  if (v['kind'] === 'conversation' && v['ref'] !== undefined) return { kind: 'conversation', channel, ref: v['ref'] };
+  if (v['kind'] === 'chat' && v['ref'] !== undefined) return { kind: 'chat', channel, ref: v['ref'] };
   const principalId = text(v['principalId'], 256);
   if (v['kind'] === 'person' && principalId) return { kind: 'person', channel, principalId, ref: v['ref'] ?? null };
   return undefined;
@@ -438,7 +438,7 @@ export function validateTriggerRequest(
   let target: TriggerTarget | null = null;
   if (raw['target'] !== undefined && raw['target'] !== null) {
     const parsed = parseTarget(raw['target']);
-    if (!parsed) return refuse('invalid', 'target must be { kind: conversation|person, channel, ref | principalId }');
+    if (!parsed) return refuse('invalid', 'target must be { kind: chat|person, channel, ref | principalId }');
     target = parsed;
   }
 

@@ -111,7 +111,7 @@ class InMemoryRoutineStore {
       cron: input.cron,
       prompt: input.prompt,
       channel: input.channel,
-      conversationRef: input.conversationRef ?? {},
+      chatRef: input.chatRef ?? {},
       status: 'active',
       timeoutMs: input.timeoutMs ?? 600_000,
       createdAt: now,
@@ -198,13 +198,13 @@ class InMemoryRoutineRunsStore {
 class StubSender implements ProactiveSender {
   public readonly channel = 'teams';
   public readonly calls: Array<{
-    conversationRef: unknown;
+    chatRef: unknown;
     message: SemanticAnswer;
     cardBody?: readonly unknown[];
   }> = [];
 
   async send(opts: {
-    conversationRef: unknown;
+    chatRef: unknown;
     message: SemanticAnswer;
     cardBody?: readonly unknown[];
   }): Promise<void> {
@@ -337,7 +337,7 @@ describe('Phase C.8 — HR routine end-to-end with reference template', () => {
       cron: '0 9 * * 1-5',
       prompt: 'Erzeuge die HR-Tagesübersicht für heute.',
       channel: 'teams',
-      conversationRef: { conversation: { id: 'conv-1' } },
+      chatRef: { conversation: { id: 'conv-1' } },
       outputTemplate: template,
     });
     await scheduler.fire(routine.id);
@@ -400,7 +400,7 @@ describe('Phase C.8 — HR routine end-to-end with reference template', () => {
       cron: '0 9 * * 1-5',
       prompt: 'Erzeuge die HR-Tagesübersicht für heute.',
       channel: 'teams',
-      conversationRef: { conversation: { id: 'conv-2' } },
+      chatRef: { conversation: { id: 'conv-2' } },
       outputTemplate: template,
     });
 
@@ -486,7 +486,7 @@ describe('Phase C.8 — HR routine end-to-end with reference template', () => {
       cron: '0 9 * * 1-5',
       prompt: 'Erzeuge die HR-Tagesübersicht.',
       channel: 'teams',
-      conversationRef: {},
+      chatRef: {},
       outputTemplate: template,
     });
 

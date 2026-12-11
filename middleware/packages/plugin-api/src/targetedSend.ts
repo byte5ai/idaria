@@ -27,20 +27,20 @@ export interface TargetedSendRequest {
    *  fallback. A user who never installed that bot yields
    *  'app_not_installed', a user who blocked it 'blocked'. Only 'user:<id>'
    *  principals; the agent must hold a message subscription for a
-   *  conversation the recipient is part of, otherwise 'not_permitted'. */
+   *  chat the recipient is part of, otherwise 'not_permitted'. */
   asAgentSlug?: string;
   /** The recipient's channel user reference when the caller knows it (copy
    *  `author.kind` / `author.id` of a stored message, #2043). Needed for a
    *  first contact; without it the kernel looks the person up in the roster
-   *  and the stored messages of the agent's conversations. Only read
+   *  and the stored messages of the agent's chats. Only read
    *  together with `asAgentSlug`. */
   userRef?: { kind: string; id: string };
 }
 
 export type TargetedSendDeliveryOutcome =
-  /** `conversationId` is the private conversation the message went into, when
+  /** `chatId` is the private chat the message went into, when
    *  the channel reports it. */
-  | { outcome: 'delivered'; messageId?: string; conversationId?: string }
+  | { outcome: 'delivered'; messageId?: string; chatId?: string }
   /**
    * ADR-0406 — what the kernel hands back: `code` is a lower-snake-case
    * identifier of the failure class (`channel_error` when the channel plugin

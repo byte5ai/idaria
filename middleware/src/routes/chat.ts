@@ -58,7 +58,7 @@ import { routineTurnContext } from '../plugins/routines/routineTurnContext.js';
 import { routineDeliveriesHint } from '../plugins/routines/routineDeliveryContext.js';
 import {
   WEB_ROUTINE_CHANNEL,
-  webChatConversationRef,
+  webChatRef,
 } from '../plugins/routines/webChatProactiveSender.js';
 
 import { installWebSessionAccounts } from '@idaria/orchestrator/dist/toolAccessScope.js';
@@ -411,7 +411,7 @@ function httpRoutineContext(
     // IS the turn's scope: under a debug `scope` the turn is bucketed
     // elsewhere, and without a sessionId there is no chat to deliver into —
     // the web sender then refuses `create` with a message saying so.
-    conversationRef: webChatConversationRef(
+    chatRef: webChatRef(
       resolveScope(body, req),
       body.scope ? undefined : body.sessionId,
     ),
@@ -472,7 +472,7 @@ export interface CreateChatRouterOptions {
   routeTurn: (request: WebRouteRequest) => WebRouteResult;
   /**
    * #2055 — carries out `/agent <name>`, `/agent`, `/agents` typed in the web
-   * chat: stores the sender's selection for this conversation and returns
+   * chat: stores the sender's selection for this chat and returns
    * the `system` notice. Absent: the command is ordinary text.
    */
   handleAgentCommand?: (command: AgentCommand, request: Omit<WebRouteRequest, 'explicitSlug'>) => Promise<SystemNotice>;
@@ -516,12 +516,12 @@ export interface CreateChatRouterOptions {
 
 /** #2055 — what the chat route asks the management layer. */
 export interface WebRouteRequest {
-  /** The agent the conversation is pinned to or the sender chose. */
+  /** The agent the chat is pinned to or the sender chose. */
   readonly explicitSlug?: string;
   /** The sender, `user:<id>`. */
   readonly principal?: string;
-  /** The conversation: `session:<id>`, or the shared HTTP scope. */
-  readonly conversationKey: string;
+  /** The chat: `session:<id>`, or the shared HTTP scope. */
+  readonly chatKey: string;
   readonly locale?: string;
 }
 
@@ -555,7 +555,7 @@ async function handleWebAgentCommand(
   const principal = webPrincipal(req);
   const notice = await options.handleAgentCommand(command, {
     ...(principal ? { principal } : {}),
-    conversationKey: sessionId ? `session:${sessionId}` : 'http-default',
+    chatKey: sessionId ? `session:${sessionId}` : 'http-default',
     locale: webLocale(req),
   });
   const sessionStore = options.getChatSessionStore?.() ?? options.chatSessionStore;
@@ -659,7 +659,7 @@ async function resolveAgentForRequest(
   const routed = options.routeTurn({
     ...(explicitSlug ? { explicitSlug } : {}),
     ...(principal ? { principal } : {}),
-    conversationKey: sessionId ? `session:${sessionId}` : 'http-default',
+    chatKey: sessionId ? `session:${sessionId}` : 'http-default',
     locale: webLocale(req),
   });
   if (routed.kind === 'notice') return routed;
@@ -740,7 +740,7 @@ export function createChatRouter(
               ...(userId ? { userId } : {}),
               ...webTurnOrigin(req),
               ...webTurnTimeZone(req),
-              ...(deliveriesHint ? { conversationContextHint: deliveriesHint } : {}),
+              ...(deliveriesHint ? { chatContextHint: deliveriesHint } : {}),
               ...(parsed.data.answerVerbosity
                 ? { answerVerbosity: parsed.data.answerVerbosity }
                 : {}),
@@ -1033,7 +1033,7 @@ export function createChatRouter(
               ...(userId ? { userId } : {}),
               ...webTurnOrigin(req),
               ...webTurnTimeZone(req),
-              ...(deliveriesHint ? { conversationContextHint: deliveriesHint } : {}),
+              ...(deliveriesHint ? { chatContextHint: deliveriesHint } : {}),
               ...(parsed.data.answerVerbosity
                 ? { answerVerbosity: parsed.data.answerVerbosity }
                 : {}),
@@ -1132,7 +1132,7 @@ export function createChatRouter(
   /**
    * Mid-turn steering — inject a user message into a turn that is currently
    * streaming. The orchestrator's iteration loop drains it at the next
-   * iteration boundary and folds it into the conversation (see
+   * iteration boundary and folds it into the chat (see
    * `steeringBus`). Returns 202 when buffered for a live turn, or 409 when no
    * turn is in flight for the session (the caller should then send the message
    * as a normal new turn via `/chat/stream`).

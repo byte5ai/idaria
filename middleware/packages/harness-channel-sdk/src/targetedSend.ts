@@ -58,7 +58,7 @@ export interface TargetedMention {
 /** Options for a user-addressed send (#2043). */
 export interface TargetedSendOptions {
   /** Identity the DM must come from (Teams: `28:<appId>`). Same contract as
-   *  `ConversationSendOptions.asChannelKey`: a provider that implements it
+   *  `ChatSendOptions.asChannelKey`: a provider that implements it
    *  returns `unreachable` rather than substituting another identity. */
   asChannelKey?: string;
 }
@@ -70,9 +70,9 @@ export type TargetedDeliveryOutcome =
   /** `messageId` is the platform id of the sent message when known. A poll
    *  may go out as two messages (text, then card): `cardMessageId` is the
    *  card, and the `messageId` of every `card_answer` event for it.
-   *  `conversationId` is the private conversation the message went into, when
+   *  `chatId` is the private chat the message went into, when
    *  the channel reports it: a later reply there can be matched to this send. */
-  | { outcome: 'delivered'; messageId?: string; cardMessageId?: string; conversationId?: string }
+  | { outcome: 'delivered'; messageId?: string; cardMessageId?: string; chatId?: string }
   | {
       outcome: 'unreachable';
       /** 'app_not_installed': first contact is impossible because the user
@@ -93,9 +93,9 @@ export type TargetedDeliveryOutcome =
 /**
  * Optional per-channel delivery capability. A channel plugin registers one via
  * `core.registerTargetedSendProvider?.(channelId, provider)` (feature-detect).
- * `target.principalId` is the canonical user id; `conversationRef` is the
- * kernel-cached per-user conversation reference when one exists (Teams:
- * channel_bindings row) — a provider that can materialize a 1:1 conversation
+ * `target.principalId` is the canonical user id; `chatRef` is the
+ * kernel-cached per-user chat reference when one exists (Teams:
+ * channel_bindings row) — a provider that can materialize a 1:1 chat
  * itself (proactive messaging) may ignore it.
  */
 /**
@@ -120,16 +120,16 @@ export interface SendProviderCapabilities {
    * own label (Teams: the `AIGeneratedContent` entity). The kernel then adds
    * no disclosure sentence to the text. Without it the kernel folds the
    * instance's disclosure line into the first message an agent posts as
-   * itself into a conversation: the marking is there once, never twice.
+   * itself into a chat: the marking is there once, never twice.
    */
   aiLabel?: boolean;
   /** Renders question cards (#2089): which question kinds, how many
    *  questions on one card, and whether a posted card can be updated
-   *  (`ConversationSendProvider.updateCard`). Absent = no cards; the kernel
+   *  (`ChatSendProvider.updateCard`). Absent = no cards; the kernel
    *  then refuses a card instead of handing it over. */
   card?: CardSupport;
   /** Sets a reaction as the named identity
-   *  (`ConversationSendProvider.react`, spec 2043 §5.14). */
+   *  (`ChatSendProvider.react`, spec 2043 §5.14). */
   reactions?: boolean;
 }
 
@@ -139,7 +139,7 @@ export interface TargetedSendProvider {
   /** Declared capabilities; see {@link SendProviderCapabilities}. */
   supports?: SendProviderCapabilities;
   sendToUser(
-    target: { principalId: string; conversationRef?: unknown; userRef?: ChannelUserRef },
+    target: { principalId: string; chatRef?: unknown; userRef?: ChannelUserRef },
     message: TargetedMessage,
     opts?: TargetedSendOptions,
   ): Promise<TargetedDeliveryOutcome>;

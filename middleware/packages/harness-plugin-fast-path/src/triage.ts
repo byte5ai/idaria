@@ -18,7 +18,7 @@ import { parseRefreshSource, type RefreshSource } from './refreshRecipes.js';
 /** The agent route the per-turn model router takes instead of classifying. */
 export type TriageRoute = 'simple' | 'complex';
 
-/** The previous fast-path answer of this conversation (follow-ups). */
+/** The previous fast-path answer of this chat (follow-ups). */
 export interface PreviousQuery {
   question: string;
   fetch: RefreshSource;

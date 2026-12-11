@@ -6,7 +6,7 @@
 //
 //   - only 'user:<id>' principals; a group fan-out is not a facilitator's reach
 //   - the agent has an identity of its own on the channel, else `no_identity`
-//   - the agent moderates a conversation the recipient is part of (roster or
+//   - the agent moderates a chat the recipient is part of (roster or
 //     a stored message of theirs), else `not_permitted`
 //   - the provider gets the recipient's channel user reference, so a FIRST
 //     contact can open the 1:1; `app_not_installed` and `blocked` come back
@@ -28,7 +28,7 @@ import {
   unreachable,
   type OwnIdentityDeps,
 } from './ownIdentitySend.js';
-import type { MessageSubscription } from './conversationMessages/store.js';
+import type { MessageSubscription } from './chatMessages/store.js';
 import type { TargetedSendRegistry } from './targetedSendRegistry.js';
 
 export interface OwnIdentityDirectSendInput {
@@ -43,7 +43,7 @@ export interface OwnIdentityDirectSendInput {
 export interface OwnIdentityDirectSendDeps {
   providers: TargetedSendRegistry;
   ownIdentity?: OwnIdentityDeps;
-  lookupConversationRefs?: (principalIds: string[], channelType: string) => Promise<Map<string, unknown>>;
+  lookupChatRefs?: (principalIds: string[], channelType: string) => Promise<Map<string, unknown>>;
   log: (msg: string) => void;
 }
 
@@ -110,13 +110,13 @@ export async function sendDirectAsOwnIdentity(
   const known = subscriptions.length > 0 ? await resolveChannelUser(own, subscriptions, principalId) : undefined;
   if (!known) {
     deps.log(
-      `[channels] own-identity DM by '${input.asAgentSlug}' to '${principalId}' (${input.channelType}) refused (not a person of a conversation it moderates)`,
+      `[channels] own-identity DM by '${input.asAgentSlug}' to '${principalId}' (${input.channelType}) refused (not a person of a chat it moderates)`,
     );
     return report(
       principalId,
       unreachable(
         'not_permitted',
-        `'${principalId}' is not part of a conversation agent '${input.asAgentSlug}' moderates — it only writes to people of its own facilitations`,
+        `'${principalId}' is not part of a chat agent '${input.asAgentSlug}' moderates — it only writes to people of its own facilitations`,
       ),
     );
   }
@@ -142,7 +142,7 @@ export async function sendDirectAsOwnIdentity(
       ],
     };
   }
-  // Same rule as the conversation send: only a provider that DECLARED it
+  // Same rule as the chat send: only a provider that DECLARED it
   // honours `asChannelKey` is asked to send as the agent.
   if (provider.supports?.asChannelKey !== true) {
     deps.log(
@@ -156,11 +156,11 @@ export async function sendDirectAsOwnIdentity(
       ),
     );
   }
-  const refs = deps.lookupConversationRefs
-    ? await deps.lookupConversationRefs([principalId], input.channelType).catch(() => new Map<string, unknown>())
+  const refs = deps.lookupChatRefs
+    ? await deps.lookupChatRefs([principalId], input.channelType).catch(() => new Map<string, unknown>())
     : new Map<string, unknown>();
-  const conversationRef = refs.get(principalId);
-  // A question card (#2089) is a conversation send. The plugin-facing direct
+  const chatRef = refs.get(principalId);
+  // A question card (#2089) is a chat send. The plugin-facing direct
   // message carries text only; a `card` slipped into it is not handed to the
   // channel unvalidated.
   const { card: _card, ...withoutCard } = input.message;
@@ -174,7 +174,7 @@ export async function sendDirectAsOwnIdentity(
   try {
     outcome = boundUnreachableOutcome(
       await provider.sendToUser(
-        { principalId, userRef, ...(conversationRef !== undefined ? { conversationRef } : {}) },
+        { principalId, userRef, ...(chatRef !== undefined ? { chatRef } : {}) },
         marked.message,
         { asChannelKey: identity.channelKey },
       ),

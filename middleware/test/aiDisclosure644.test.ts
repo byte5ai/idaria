@@ -336,7 +336,7 @@ describe('#644 orchestrator — AC3 streaming and non-streaming deliver identica
   it('produces byte-identical marking on both paths for the same turn', async () => {
     const answer = 'Streaming-Antwort.';
     // Distinct scopes so the first-turn-per-scope fold-dedup does not suppress
-    // the second path (a single conversation only shows the line once).
+    // the second path (a single chat only shows the line once).
     const nonStreaming = await makeOrchestrator({ answer }).chat({
       userMessage: 'x',
       sessionScope: 'conv-nonstream',
@@ -484,8 +484,8 @@ describe('#2087 orchestrator — disclosure frequency', () => {
     assert.equal(second.aiDisclosure?.markers?.chip, true);
   });
 
-  it('per_conversation marks the first answer only (same agent, no pause)', async () => {
-    const o = makeOrchestrator({ answer: 'Hallo.', aiDisclosure: { level: 'standard', frequency: 'per_conversation' } });
+  it('per_chat marks the first answer only (same agent, no pause)', async () => {
+    const o = makeOrchestrator({ answer: 'Hallo.', aiDisclosure: { level: 'standard', frequency: 'per_chat' } });
     const first = await o.chat({ userMessage: 'a', sessionScope: 'c-pc' });
     const second = await o.chat({ userMessage: 'b', sessionScope: 'c-pc' });
     const streamed = await streamDone(o, { userMessage: 'c', sessionScope: 'c-pc' });
@@ -496,14 +496,14 @@ describe('#2087 orchestrator — disclosure frequency', () => {
     assert.ok(second.aiDisclosure);
     assert.deepEqual(second.aiDisclosure?.markers, { textLine: false, chip: false });
     assert.equal(streamed.aiDisclosure?.markers?.chip, false);
-    // another conversation is marked again
+    // another chat is marked again
     const other = await o.chat({ userMessage: 'a', sessionScope: 'c-pc-2' });
     assert.equal(folded(other.text), true);
   });
 
-  it('per_conversation marks again when another agent speaks (agents share one marker store)', async () => {
+  it('per_chat marks again when another agent speaks (agents share one marker store)', async () => {
     const markerStore = new InMemoryDisclosureMarkerStore();
-    const setup = { level: 'standard', frequency: 'per_conversation' } as const;
+    const setup = { level: 'standard', frequency: 'per_chat' } as const;
     const mira = makeOrchestrator({ answer: 'Hallo.', agentId: 'a-mira', aiDisclosure: setup, markerStore });
     const tom = makeOrchestrator({ answer: 'Hallo.', agentId: 'a-tom', aiDisclosure: setup, markerStore });
     const turn = { userMessage: 'x', sessionScope: 'c-pc-multi' };

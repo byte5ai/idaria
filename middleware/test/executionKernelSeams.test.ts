@@ -1,6 +1,6 @@
 /**
  * #2090 — where execution scopes meet the rest of the kernel: agent
- * discussions take the shared conversation reservation (spec 2043 §5.3), and
+ * discussions take the shared chat reservation (spec 2043 §5.3), and
  * the operator sees open scopes and sets the kill switch.
  */
 
@@ -16,7 +16,7 @@ import { listenLoopback } from './_helpers/listenLoopback.js';
 import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
 import {
   ConductorDiscussionService,
-  DiscussionConversationBusyError,
+  DiscussionChatBusyError,
   type DiscussionReservations,
 } from '../src/conductor/discussionService.js';
 import type { ExecutionScopeStore, KillSwitch, ReservationRow, ScopeRow } from '../src/execution/scopeStore.js';
@@ -27,7 +27,7 @@ import { signIn } from './_helpers/requestIdentity.js';
 const RESERVATION: ReservationRow = {
   id: '44444444-4444-4444-8444-444444444444',
   channelType: 'teams',
-  conversationId: '19:stale@thread.v2',
+  chatId: '19:stale@thread.v2',
   holderKind: 'agent_discussion',
   processId: 'discussion:17',
   role: 'home',
@@ -40,7 +40,7 @@ const DISCUSSION: RunningDiscussion = {
   openedBy: 'hr',
   participants: ['hr', 'accounting'],
   topic: 'Budget 2027',
-  conversation: { channelType: 'teams', conversationId: 'conv-1' },
+  chat: { channelType: 'teams', chatId: 'conv-1' },
   status: 'running',
   startedAt: '2026-11-19T07:00:00.000Z',
   stopRequestedAt: null,
@@ -48,17 +48,17 @@ const DISCUSSION: RunningDiscussion = {
   incomplete: false,
 };
 
-const START = { channelType: 'teams', conversationId: 'conv-1', participants: ['hr', 'accounting'], topic: 'Budget' };
+const START = { channelType: 'teams', chatId: 'conv-1', participants: ['hr', 'accounting'], topic: 'Budget' };
 
 function discussion(opts: { reserve: boolean; runFails?: boolean }) {
   const calls: string[] = [];
   const reservations: DiscussionReservations = {
-    reserve: (channelType, conversationId) => {
-      calls.push(`reserve(${channelType}, ${conversationId})`);
+    reserve: (channelType, chatId) => {
+      calls.push(`reserve(${channelType}, ${chatId})`);
       return Promise.resolve(opts.reserve);
     },
-    release: (channelType, conversationId, reason) => {
-      calls.push(`release(${channelType}, ${conversationId}, ${reason})`);
+    release: (channelType, chatId, reason) => {
+      calls.push(`release(${channelType}, ${chatId}, ${reason})`);
       return Promise.resolve();
     },
   };
@@ -74,7 +74,7 @@ function discussion(opts: { reserve: boolean; runFails?: boolean }) {
       },
     },
     attachments: {
-      getByConversation: () => Promise.resolve(undefined),
+      getByChat: () => Promise.resolve(undefined),
       upsertPending: () => {
         calls.push('upsertPending');
         return Promise.resolve({});
@@ -85,18 +85,18 @@ function discussion(opts: { reserve: boolean; runFails?: boolean }) {
   return { service, calls };
 }
 
-describe('#2090 agent discussions share the conversation reservation', () => {
+describe('#2090 agent discussions share the chat reservation', () => {
   it('takes the reservation before it claims the floor', async () => {
     const { service, calls } = discussion({ reserve: true });
     await service.start(START);
     assert.deepEqual(calls, ['reserve(teams, conv-1)', 'upsertPending', 'createEphemeralRun']);
   });
 
-  it('is refused while a facilitation holds the conversation, and claims nothing', async () => {
+  it('is refused while a facilitation holds the chat, and claims nothing', async () => {
     const { service, calls } = discussion({ reserve: false });
     await assert.rejects(
       () => service.start(START),
-      (err: unknown) => err instanceof DiscussionConversationBusyError && /a facilitation is running/.test(err.message),
+      (err: unknown) => err instanceof DiscussionChatBusyError && /a facilitation is running/.test(err.message),
     );
     assert.deepEqual(calls, ['reserve(teams, conv-1)']);
   });
@@ -123,7 +123,7 @@ const SCOPE: ScopeRow = {
   budget: { actions: 100, modelCalls: 40 },
   used: { actions: 12, modelCalls: 5 },
   targets: [
-    { kind: 'conversation', channelType: 'teams', conversationId: '19:offsite@thread.v2' },
+    { kind: 'chat', channelType: 'teams', chatId: '19:offsite@thread.v2' },
     { kind: 'person', channelType: 'teams', principalId: 'aad:anna' },
   ],
   openedAt: '2026-11-19T10:00:00.000Z',
@@ -252,7 +252,7 @@ describe('#2090 operator routes: open scopes and the kill switch', () => {
       deadline_wait: false,
       budget: { actions: 100, model_calls: 40 },
       used: { actions: 12, model_calls: 5 },
-      conversations: 1,
+      chats: 1,
       people: 1,
       opened_at: SCOPE.openedAt,
       stopped: false,
@@ -364,7 +364,7 @@ describe('#2090 operator routes: open scopes and the kill switch', () => {
         opened_by: 'hr',
         participants: ['hr', 'accounting'],
         topic: 'Budget 2027',
-        conversation: { channel_type: 'teams', conversation_id: 'conv-1' },
+        chat: { channel_type: 'teams', chat_id: 'conv-1' },
         status: 'running',
         started_at: DISCUSSION.startedAt,
         stop_requested_at: null,
@@ -414,14 +414,14 @@ describe('#2090 operator routes: open scopes and the kill switch', () => {
     assert.deepEqual(audits, []);
   });
 
-  it('lists every held conversation, also one no running discussion stands behind (D34)', async () => {
+  it('lists every held chat, also one no running discussion stands behind (D34)', async () => {
     reservations = [RESERVATION, { ...RESERVATION, id: '55555555-5555-4555-8555-555555555555', holderKind: 'archetype_process', agentId: 'id-mara', pluginId: '@idaria/agent-facilitator', processId: 'fac-7' }];
     const res = await call('GET', '/');
     assert.deepEqual(res.json['reservations'], [
       {
         id: RESERVATION.id,
         channel_type: 'teams',
-        conversation_id: '19:stale@thread.v2',
+        chat_id: '19:stale@thread.v2',
         holder_kind: 'agent_discussion',
         agent_slug: null,
         plugin_id: null,
@@ -432,7 +432,7 @@ describe('#2090 operator routes: open scopes and the kill switch', () => {
       {
         id: '55555555-5555-4555-8555-555555555555',
         channel_type: 'teams',
-        conversation_id: '19:stale@thread.v2',
+        chat_id: '19:stale@thread.v2',
         holder_kind: 'archetype_process',
         agent_slug: 'mara',
         plugin_id: '@idaria/agent-facilitator',
@@ -443,7 +443,7 @@ describe('#2090 operator routes: open scopes and the kill switch', () => {
     ]);
   });
 
-  it('releases a held conversation once, as the signed-in operator, with an audit entry', async () => {
+  it('releases a held chat once, as the signed-in operator, with an audit entry', async () => {
     const res = await call('POST', `/reservations/${RESERVATION.id}/release`);
     assert.equal(res.status, 200);
     assert.deepEqual(releaseReasons, ['released by op@example.test']);
@@ -451,7 +451,7 @@ describe('#2090 operator routes: open scopes and the kill switch', () => {
     assert.equal(audits[0]?.action, 'execution.reservation_release');
     assert.deepEqual(audits[0]?.before, {
       channel_type: 'teams',
-      conversation_id: '19:stale@thread.v2',
+      chat_id: '19:stale@thread.v2',
       holder_kind: 'agent_discussion',
       process_id: 'discussion:17',
     });

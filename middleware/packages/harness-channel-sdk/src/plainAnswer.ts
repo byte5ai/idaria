@@ -25,8 +25,8 @@ import { rememberInteractive, type PendingInteractiveStore } from './typedIntera
 export interface PlainAnswerOptions {
   /** The channel shows one identity per agent; no name line then. */
   readonly nativeIdentity: boolean;
-  /** Conversation key for the speaker history (name-line decision). */
-  readonly conversationKey: string;
+  /** Chat key for the speaker history (name-line decision). */
+  readonly chatKey: string;
   readonly speakerHistory: SpeakerHistoryStore;
   /**
    * Where the element shown as numbered text is kept, so the channel can turn
@@ -75,7 +75,7 @@ export function renderPlainAnswer(answer: SemanticAnswer, opts: PlainAnswerOptio
     return answer.systemNotice?.text ?? answer.text;
   }
   const parts: string[] = [];
-  const line = speakerLineFor(opts.speakerHistory, opts.conversationKey, answer.speaker, opts.nativeIdentity);
+  const line = speakerLineFor(opts.speakerHistory, opts.chatKey, answer.speaker, opts.nativeIdentity);
   const body = answer.text.trim();
   parts.push(line && body.length > 0 ? `${line} ${body}` : body);
   for (const contribution of answer.contributions ?? []) parts.push(contributionText(contribution));
@@ -83,6 +83,6 @@ export function renderPlainAnswer(answer: SemanticAnswer, opts: PlainAnswerOptio
     const text = interactiveText(answer.interactive);
     if (text) parts.push(text);
   }
-  if (opts.pendingInteractives) rememberInteractive(opts.pendingInteractives, opts.conversationKey, answer.interactive);
+  if (opts.pendingInteractives) rememberInteractive(opts.pendingInteractives, opts.chatKey, answer.interactive);
   return parts.filter((p) => p.length > 0).join('\n\n');
 }

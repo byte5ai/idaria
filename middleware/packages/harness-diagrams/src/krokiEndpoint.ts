@@ -6,7 +6,7 @@
  * see everything the turn may show (owner decision 2026-11-27); then the tool
  * declares `side_effects: none` and the discretion integration egress lets it
  * run in any turn. A public or third-party endpoint stays checked like a write,
- * so a turn with a label from another conversation is refused there.
+ * so a turn with a label from another chat is refused there.
  *
  * Internal by its address, no flag needed: loopback, private IPv4 ranges,
  * IPv6 unique-local (Fly's private network `fdaa::/16`), and host names that

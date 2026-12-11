@@ -27,7 +27,7 @@ import {
   makePrincipal,
   type AudienceFloor,
   type Principal,
-  type ConversationRoster,
+  type ChatRoster,
 } from '@idaria/channel-sdk';
 import { InMemoryKnowledgeGraph } from '@idaria/knowledge-graph-inmemory';
 
@@ -148,7 +148,7 @@ describe('#2048 — acceptance: a member lacking a right withholds that tool fro
     const floor = groupFloor(['anna', 'ben'], grants);
 
     const refused = await guardIn(floor, 'hr_read_record');
-    assert.match(refused ?? '', /refused for this conversation/);
+    assert.match(refused ?? '', /refused for this chat/);
     assert.equal(await guardIn(floor, 'crm_lookup'), undefined, 'a tool nobody forbids still runs');
 
     const annaAlone = groupFloor(['anna'], grants);
@@ -170,7 +170,7 @@ describe('#2048 — acceptance: a member lacking a right withholds that tool fro
     });
     assert.match(
       (await guardIn(floor, 'crm_lookup')) ?? '',
-      /does not tell idaria who is in the conversation/,
+      /does not tell idaria who is in the chat/,
     );
   });
 
@@ -191,7 +191,7 @@ describe('#2048 — which room a turn is', () => {
   it('reads web, API and 1:1 channel turns as one-reader rooms of the turn owner', () => {
     assert.deepEqual(audienceRoomFor({}, 'anna'), { kind: 'personal', owner: ANNA });
     assert.deepEqual(
-      audienceRoomFor({ origin: { channelType: 'api', scope: { kind: 'conversation', conversationId: 'k' } } }, 'anna'),
+      audienceRoomFor({ origin: { channelType: 'api', scope: { kind: 'chat', chatId: 'k' } } }, 'anna'),
       { kind: 'personal', owner: ANNA },
     );
     assert.deepEqual(
@@ -203,8 +203,8 @@ describe('#2048 — which room a turn is', () => {
         {
           origin: {
             channelType: 'telegram',
-            scope: { kind: 'conversation', conversationId: 'c' },
-            conversationType: 'direct',
+            scope: { kind: 'chat', chatId: 'c' },
+            chatType: 'direct',
           },
         },
         'anna',
@@ -215,7 +215,7 @@ describe('#2048 — which room a turn is', () => {
 
   it('reads group channel turns as shared rooms bounded by the roster', () => {
     assert.deepEqual(
-      audienceRoomFor({ origin: { channelType: 'teams', scope: { kind: 'conversation', conversationId: '19:x' } } }, 'anna'),
+      audienceRoomFor({ origin: { channelType: 'teams', scope: { kind: 'chat', chatId: '19:x' } } }, 'anna'),
       { kind: 'shared' },
     );
   });
@@ -235,9 +235,9 @@ describe('#2048 — which room a turn is', () => {
   });
 });
 
-describe('#2048 — a facilitator turn reads its conversation roster', () => {
-  const roster = (over: Partial<ConversationRoster>): ConversationRoster => ({
-    conversationType: 'group',
+describe('#2048 — a facilitator turn reads its chat roster', () => {
+  const roster = (over: Partial<ChatRoster>): ChatRoster => ({
+    chatType: 'group',
     participants: [
       { userRef: { kind: 'teams-aad', id: '29:anna', displayName: 'Anna' }, externalId: 'aad-anna' },
       { userRef: { kind: 'teams-aad', id: '28:mira' }, isBot: true },
@@ -320,7 +320,7 @@ describe('#2048 — the orchestrator installs the floor on both turn paths', () 
     await drain(orchestrator.chatStream({ ...REQUEST, userId: 'anna' }));
     assert.equal(runs(), 0, 'the handler never ran');
     assert.ok(
-      toolResultContents(model.requests[1]).some((c) => c.includes('refused for this conversation')),
+      toolResultContents(model.requests[1]).some((c) => c.includes('refused for this chat')),
       'the model was told why',
     );
   });
@@ -394,7 +394,7 @@ describe('#2048 — the orchestrator installs the floor on both turn paths', () 
       const { run, model, runs } = consulted(new InMemoryGrantStore().denyToPrincipal(ANNA, 'tool:hr_read_record'));
       await run();
       assert.equal(runs(), 0, 'the handler never ran');
-      const refusals = toolResultContents(model.requests[1]).filter((c) => c.includes('refused for this conversation'));
+      const refusals = toolResultContents(model.requests[1]).filter((c) => c.includes('refused for this chat'));
       assert.equal(refusals.length, 1, 'the model was told why');
       // The prohibition refuses it, not an unknown audience (the pre-fix closed floor).
       assert.ok(!refusals[0]!.includes('no_provider'), refusals[0]);
@@ -408,7 +408,7 @@ describe('#2048 — the orchestrator installs the floor on both turn paths', () 
       assert.equal(runs(), 0, 'the handler never ran');
       assert.ok(
         toolResultContents(model.requests[1]).some((c) =>
-          c.includes('not every participant in this conversation is permitted to use it'),
+          c.includes('not every participant in this chat is permitted to use it'),
         ),
         'the group floor of the asking turn bounds the consulted agent',
       );
@@ -420,7 +420,7 @@ describe('#2048 — the orchestrator installs the floor on both turn paths', () 
   // every tool of a running facilitation.
   const groupTurn = {
     ...REQUEST,
-    origin: { channelType: 'teams', scope: { kind: 'conversation' as const, conversationId: '19:x' } },
+    origin: { channelType: 'teams', scope: { kind: 'chat' as const, chatId: '19:x' } },
   };
   const roomOf = (ids: readonly string[]) => async () =>
     ids.map((id) => ({ ...participant(`29:${id}`), aadObjectId: `aad-${id}` }));

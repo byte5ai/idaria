@@ -557,7 +557,7 @@ import {
 } from './platform/facilitatorGuard.js';
 import {
   createFacilitatorRuntimeLookup,
-  FACILITATOR_CONVERSATIONS_SERVICE,
+  FACILITATOR_CHATS_SERVICE,
 } from './platform/facilitatorRuntimeService.js';
 import { publishSendServices } from './channels/sendServicesWiring.js';
 import { publishAgentTurnService } from './agents/agentTurnWiring.js';
@@ -589,7 +589,7 @@ import { installModelCallHaltMirror } from './execution/modelCallHalts.js';
 import { createModelWorkRuns } from './platform/modelWorkRuns.js';
 import { createModelWorkRouter } from './routes/modelWork.js';
 import { createOperatorTriggersRouter } from './routes/operatorTriggers.js';
-import { createConversationReaders } from './triggers/conversationReaders.js';
+import { createChatReaders } from './triggers/chatReaders.js';
 import { OPERATOR_JOB_ROUTES } from './platform/operatorJobRoutes.js';
 import { createOperatorWorkforceRouter } from './routes/operatorWorkforce.js';
 import { readWorkforceInventory } from './workforce/workforceInventory.js';
@@ -628,9 +628,9 @@ import {
 } from './platform/bootHandles.js';
 import type { ConductorDiscussionAdmin } from './conductor/discussionAdmin.js';
 import {
-  wireConversationMessages,
-  type ConversationMessagesWiring,
-} from './channels/conversationMessages/wiring.js';
+  wireChatMessages,
+  type ChatMessagesWiring,
+} from './channels/chatMessages/wiring.js';
 import { warmPatternWorker } from './plugins/setupFieldPattern.js';
 import { BuiltInPackageStore } from './plugins/builtInPackageStore.js';
 import { LocalDevPackageStore } from './plugins/localDevPackageStore.js';
@@ -676,7 +676,7 @@ import { sessionCallerPerson, type AccessScopeIdentityDeps } from './accessScope
 import { createRouteAccess, type RouteAccess } from './accessScopes/routeAccess.js';
 import { createToolAccessAuthority } from './accessScopes/toolAuthority.js';
 import { installAccessScopeAnswers } from './accessScopes/facade.js';
-import { createScopeConversationReaders } from './accessScopes/conversationReaders.js';
+import { createScopeChatReaders } from './accessScopes/chatReaders.js';
 import { createLazyAccessScopeGrantStore } from './accessScopes/accessScopeGrantStore.js';
 import { createLazyPublicPathGrantStore } from './platform/publicPathGrantStore.js';
 import { createLazyKernelCapabilityGrantStore } from './platform/pluginKernelCapabilityGrantStore.js';
@@ -820,7 +820,7 @@ import { routinesIntegrationFor } from './plugins/routines/scopedRoutinesIntegra
 import { createCoreRoutineTurnScope } from './plugins/routines/coreRoutineTurnScope.js';
 import { agentEndedText, resolveRoutineAgent } from './plugins/routines/routineAgentBinding.js';
 import { WEB_CHAT_DELETED_PAUSE } from './plugins/routines/webChatProactiveSender.js';
-import { purgeConversationRecords } from './plugins/routines/sessionTranscripts.js';
+import { purgeChatRecords } from './plugins/routines/sessionTranscripts.js';
 import { routineOwnerIdsForAccount } from './plugins/routines/accountRoutineOwner.js';
 import { ChannelDirectoryRegistry } from './channels/channelDirectoryRegistry.js';
 import {
@@ -834,9 +834,9 @@ import type { PluginKindFacts } from './platform/pluginKindGate.js';
 import { teamsKeptPrefixRecorder } from './platform/keptObjectKeyPrefixes.js';
 import { TEAMS_CHANNEL_PLUGIN_ID, teamsAttachmentKeyPrefixReader } from './platform/teamsAttachmentKeyPrefix.js';
 import { awaitHoldsChannelType, liveChannelPluginOnly, responderHolderIds } from './conductor/awaitResolverV2.js';
-import { ConversationRosterRegistry } from './channels/rosterRegistry.js';
+import { ChatRosterRegistry } from './channels/rosterRegistry.js';
 import { PeopleDirectoryRegistry } from './channels/peopleDirectoryRegistry.js';
-import { ConversationEventHub } from './channels/conversationEventHub.js';
+import { ChatEventHub } from './channels/chatEventHub.js';
 import { wireTriggers, type TriggerWiring } from './triggers/wiring.js';
 import { ownBotRefusal } from './triggers/ownBot.js';
 import { parseQuietHours } from './triggers/proactiveGate.js';
@@ -846,11 +846,11 @@ import { createScheduleTriggerScheduler } from './triggers/scheduleTriggers.js';
 import { KernelBatchJobRegistry } from './triggers/batchJobs.js';
 import { TargetedSendRegistry } from './channels/targetedSendRegistry.js';
 import { createTargetedDeliveryService } from './channels/targetedDeliveryService.js';
-import { ConversationSendRegistry } from './channels/conversationSendRegistry.js';
-import { createConversationSendService } from './channels/conversationSendService.js';
+import { ChatSendRegistry } from './channels/chatSendRegistry.js';
+import { createChatSendService } from './channels/chatSendService.js';
 import { createOwnIdentityPostLog } from './channels/ownIdentityPostLog.js';
-import { publishConversationRostersService } from './channels/rosterService.js';
-import { ObservedConversationInvites } from './platform/observedConversationInvites.js';
+import { publishChatRostersService } from './channels/rosterService.js';
+import { ObservedChatInvites } from './platform/observedChatInvites.js';
 import { PgObservedInvitePersistence } from './platform/observedInvitePersistence.js';
 import { startEphemeralAttachmentSweep } from './platform/ephemeralAttachmentSweep.js';
 import { DefaultChannelRegistry } from './channels/channelRegistry.js';
@@ -858,7 +858,7 @@ import type { AggregateMemberLookup, ChannelRegistry, ChannelBindingResolver } f
 import type {
   AgentIdentityProvider,
   ChannelReadinessProvider,
-  ConversationCoInviteProvider,
+  ChatCoInviteProvider,
   DefaultChannelKeyProvider,
   MeetingSourceProvider,
 } from '@idaria/channel-sdk';
@@ -1324,19 +1324,19 @@ async function main(): Promise<void> {
     logCallerBound,
   );
 
-  // #330 B1 — group-conversation registries. Constructed here (dep-free) so
+  // #330 B1 — group-chat registries. Constructed here (dep-free) so
   // both the conductor block below and the channel runtime at the bottom can
   // reference them; wired into createCoreApi + the channel registry there.
-  const conversationRosterRegistry = new ConversationRosterRegistry(registryLog);
+  const chatRosterRegistry = new ChatRosterRegistry(registryLog);
   // People directory — channel plugins' searchable "who is <name>?" for Conductor human steps.
   const peopleDirectoryRegistry = new PeopleDirectoryRegistry(registryLog);
   const targetedSendRegistry = new TargetedSendRegistry(registryLog);
-  const conversationSendRegistry = new ConversationSendRegistry(registryLog);
-  const conversationEventHub = new ConversationEventHub(registryLog);
+  const chatSendRegistry = new ChatSendRegistry(registryLog);
+  const chatEventHub = new ChatEventHub(registryLog);
   // #2043 — set once the message hub is wired (database block, further down).
   // A holder, because the plugin install / uninstall hooks defined before
   // that block ask it to re-check subscriptions.
-  const conversationMessagesRef: { current?: ConversationMessagesWiring } = {};
+  const chatMessagesRef: { current?: ChatMessagesWiring } = {};
   // #2090 — set once the database pool exists (execution scopes, reservations).
   const executionRef: { current?: ExecutionWiring } = {};
   // #2082 — agent-owned triggers; wired once the pool and the registry exist.
@@ -1358,21 +1358,21 @@ async function main(): Promise<void> {
   // its processes listens for such messages (follow-up): the turn asks the
   // process's plugin first.
   const addressedMessageRouter = new AddressedMessageRouter({
-    listeners: (scope) => conversationMessagesRef.current?.hub.addressedListeners(scope) ?? [],
+    listeners: (scope) => chatMessagesRef.current?.hub.addressedListeners(scope) ?? [],
     eventIdOf: async (scope, pluginId, messageId) => {
-      const record = await conversationMessagesRef.current?.hub.getProcessEvent(scope, pluginId, messageId, 0);
+      const record = await chatMessagesRef.current?.hub.getProcessEvent(scope, pluginId, messageId, 0);
       // Only the message itself: a card answer shares its card's message id.
       return record?.kind === 'created' ? record.eventId : undefined;
     },
     log: (m) => console.log(m),
   });
-  // #2089 — a request to link a conversation no process of the facilitator
-  // reads (the chat of a scheduled meeting) as a session conversation: the
+  // #2089 — a request to link a chat no process of the facilitator
+  // reads (the chat of a scheduled meeting) as a session chat: the
   // turn asks the archetype plugin, the kernel records the request.
   const linkRequestRouter = new LinkRequestRouter({
     sessions: () => executionRef.current?.sessions,
     isRead: (scope) =>
-      (conversationMessagesRef.current?.hub.subscriptionsIn(scope.channelType, scope.conversationId) ?? []).some(
+      (chatMessagesRef.current?.hub.subscriptionsIn(scope.channelType, scope.chatId) ?? []).some(
         (s) => s.agentSlug === scope.agentSlug && s.mode !== 'none',
       ),
     log: (m) => console.log(m),
@@ -1398,20 +1398,20 @@ async function main(): Promise<void> {
     registryLog,
   );
   // ADR-0386 — what a channel can do to bring a team member's bot along.
-  const coInviteProviderRegistry = new ChannelProviderRegistry<ConversationCoInviteProvider>('coInvite', registryLog);
+  const coInviteProviderRegistry = new ChannelProviderRegistry<ChatCoInviteProvider>('coInvite', registryLog);
   // #330 C2a — kernel-side invite index: subscribes directly at the hub (before
   // any plugin) and is the scope guard for plugin auto-binds. A plugin can only
-  // bind conversations the transport actually reported a group bot_added for.
-  const observedInvites = new ObservedConversationInvites({ log: (m) => console.log(`[middleware] ${m}`) });
-  observedInvites.attach(conversationEventHub);
+  // bind chats the transport actually reported a group bot_added for.
+  const observedInvites = new ObservedChatInvites({ log: (m) => console.log(`[middleware] ${m}`) });
+  observedInvites.attach(chatEventHub);
   // #2082 — membership changes reach the agents' hooks as kernel events.
-  conversationEventHub.subscribe((event) => {
+  chatEventHub.subscribe((event) => {
     if (event.kind !== 'members_added' && event.kind !== 'members_removed') return;
     triggersRef.current?.onEvent(
-      event.kind === 'members_added' ? 'conversation.members.added' : 'conversation.members.removed',
+      event.kind === 'members_added' ? 'chat.members.added' : 'chat.members.removed',
       {
         channelType: event.channelType ?? event.channelId,
-        conversationId: event.conversationId,
+        chatId: event.chatId,
         members: event.members.map((member) => member.id),
       },
       `${event.kind}:${event.occurredAt}:${event.members.map((member) => member.id).join(',')}`,
@@ -1419,9 +1419,9 @@ async function main(): Promise<void> {
   });
   // #2043 — per caller: only the facilitation engine may read a roster as an
   // agent (`{ agentSlug }`), and the kernel resolves that agent's identity.
-  publishConversationRostersService({
+  publishChatRostersService({
     serviceRegistry,
-    registry: conversationRosterRegistry,
+    registry: chatRosterRegistry,
     identityFor: (agentSlug, channelType) =>
       serviceRegistry
         .get<MultiOrchestratorRegistry>('orchestratorRegistry')
@@ -1435,9 +1435,9 @@ async function main(): Promise<void> {
   // Subscribe-only facade: agent plugins may LISTEN for membership events, but
   // emitting stays a channel-adapter privilege (CoreApi). A service-published
   // emit() would let any granted plugin spoof `bot_added` — the Facilitator's
-  // handshake trigger — for conversations nobody invited it into.
-  serviceRegistry.provide('conversationEvents', {
-    subscribe: (fn: Parameters<ConversationEventHub['subscribe']>[0]) => conversationEventHub.subscribe(fn),
+  // handshake trigger — for chats nobody invited it into.
+  serviceRegistry.provide('chatEvents', {
+    subscribe: (fn: Parameters<ChatEventHub['subscribe']>[0]) => chatEventHub.subscribe(fn),
   });
 
   const uiRouteCatalog = new UiRouteCatalog();
@@ -1782,20 +1782,20 @@ async function main(): Promise<void> {
   });
   // #2088 — end of service: what ends before an agent is disabled or deleted
   // and before its archetype plugin is removed. Each affected home
-  // conversation gets one `system` notice through the channel's shared bot,
+  // chat gets one `system` notice through the channel's shared bot,
   // kept in an outbox so a restart still delivers it (criterion 37).
   const systemNoticeOutbox = createSystemNoticeOutbox({
     pool: () => serviceRegistry.get<Pool>('graphPool'),
-    send: async (channelType, conversationId, message) => {
-      const provider = conversationSendRegistry.get(channelType);
+    send: async (channelType, chatId, message) => {
+      const provider = chatSendRegistry.get(channelType);
       // Not up yet (boot, a plugin that starts late): no attempt spent.
-      if (!provider) return { delivered: false, reason: `no conversation sender for channel '${channelType}'`, deferred: true };
+      if (!provider) return { delivered: false, reason: `no chat sender for channel '${channelType}'`, deferred: true };
       // ADR-0406 — what is stored as the notice's last error is bounded; a throw is never quoted.
       const source = { channelType, operation: 'system notice' };
       const log = (line: string): void => console.warn(line);
-      let out: Awaited<ReturnType<typeof provider.sendToConversation>>;
+      let out: Awaited<ReturnType<typeof provider.sendToChat>>;
       try {
-        out = boundUnreachableOutcome(await provider.sendToConversation(conversationId, message), source, log);
+        out = boundUnreachableOutcome(await provider.sendToChat(chatId, message), source, log);
       } catch (err) {
         return { delivered: false, reason: `channel_error: ${thrownChannelErrorText(err, source, log)}` };
       }
@@ -1819,9 +1819,9 @@ async function main(): Promise<void> {
       return serviceRegistry.get<ArchetypeProcessesService>(name);
     },
     endSubscriptionsOf: async (agentSlug, reason) =>
-      (await conversationMessagesRef.current?.hub.endAllOf(agentSlug, reason)) ?? [],
+      (await chatMessagesRef.current?.hub.endAllOf(agentSlug, reason)) ?? [],
     // #2090 — no scope of the agent authorizes anything after this, and no
-    // conversation stays reserved for it.
+    // chat stays reserved for it.
     revokeExecution: async (agentId, reason) => {
       const revoked = await executionRef.current?.store.revokeAll({ agentId }, reason);
       return {
@@ -2160,7 +2160,7 @@ async function main(): Promise<void> {
   // installed question itself. Never asked for who may GIVE an agent.
   const hasRoomAccessTo = (
     agentId: string,
-    sender: { channelType: string; principal?: string; room?: { conversationId?: string; scopeId?: string } },
+    sender: { channelType: string; principal?: string; room?: { chatId?: string; scopeId?: string } },
   ): boolean => {
     const view = serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry')?.routingView();
     const agent = view?.agentById(agentId);
@@ -2203,7 +2203,7 @@ async function main(): Promise<void> {
     baseModuleSystems,
     getRegistry: () => serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry'),
     audit: (entry) => discretionStore.audit(entry),
-    // ADR-0431 — a member that can write starts with this conversation's labels.
+    // ADR-0431 — a member that can write starts with this chat's labels.
     pluginMayWrite: (pluginId) => discretionStore.pluginMayWrite(pluginId),
     log: (m) => console.log(m),
   });
@@ -2225,13 +2225,13 @@ async function main(): Promise<void> {
     store: roomAccessStore,
     // The presence row takes what an invitation came to; it gives nobody anything.
     presence: {
-      note: (channelType, conversationId, agentId, result) =>
-        agentTeamStore.noteRoomAccess(channelType, conversationId, agentId, result),
+      note: (channelType, chatId, agentId, result) =>
+        agentTeamStore.noteRoomAccess(channelType, chatId, agentId, result),
       noteUncovered: (channelType, rooms, agentId, people) =>
         agentTeamStore.noteRoomAccessUncovered(channelType, rooms, agentId, people),
       presentIn: (channelType, rooms) => agentTeamStore.presentIn(channelType, rooms),
     },
-    getRoster: (channelType, conversationId, opts) => conversationRosterRegistry.getRoster(channelType, conversationId, opts),
+    getRoster: (channelType, chatId, opts) => chatRosterRegistry.getRoster(channelType, chatId, opts),
     agentById: (agentId) => {
       const agent = serviceRegistry
         .get<MultiOrchestratorRegistry>('orchestratorRegistry')
@@ -2253,7 +2253,7 @@ async function main(): Promise<void> {
     log: (m) => console.log(m),
   });
   // ADR-0386 — the co-invitation of a team when its lead's own bot is added
-  // to a conversation.
+  // to a chat.
   // ADR-0386 — an install the kernel does for an operator has that operator
   // as its inviter; Teams reports the installing app.
   const operatorInstallIntents = new OperatorInstallIntents();
@@ -2315,7 +2315,7 @@ async function main(): Promise<void> {
     },
     log: (m) => console.log(m),
   });
-  teamCoInvite.attach(conversationEventHub);
+  teamCoInvite.attach(chatEventHub);
   // Removals a platform could not confirm are asked for again, also after a restart.
   teamCoInvite.startRemovalSweep();
   // ADR-0386 — Teams apps are provisioned by the kernel (ADR-0134), so the
@@ -2760,7 +2760,7 @@ async function main(): Promise<void> {
   // --- Runtime plugin activation propagation ------------------------
   // A plugin activated AFTER boot (operator install, Hub/registry install,
   // package re-upload, self-extension) may be the facilitation engine or carry
-  // conversation subscriptions; `propagatePluginInstall` reconciles both. It
+  // chat subscriptions; `propagatePluginInstall` reconciles both. It
   // resolves its services LIVE from the serviceRegistry on every call, so it
   // works on a chat-disabled (key-less) boot too. Spec 2042 §5.10 — there are
   // no per-plugin domain tools to reconcile any more: a capability plugin's
@@ -2799,7 +2799,7 @@ async function main(): Promise<void> {
     // #2043 — an engine installed (or replaced) while facilitators exist is
     // attached to them; nothing else ever is.
     await attachFacilitationEngine();
-    void conversationMessagesRef.current?.reconcileNow();
+    void chatMessagesRef.current?.reconcileNow();
     console.log(`[middleware] runtime plugin install propagated: ${pluginId}`);
   };
 
@@ -3316,7 +3316,7 @@ async function main(): Promise<void> {
     // instead of constructor-injected Deps.
     // ADR 0446 — each plugin in its own key space (`plugins/<id>/`; Teams:
     // its attachment prefix). The kernel and the bundled agent runtime, which
-    // reads a conversation's bound attachments for the kernel (ADR-0178), keep
+    // reads a chat's bound attachments for the kernel (ADR-0178), keep
     // the store.
     provideTigrisStore(
       serviceRegistry,
@@ -3338,7 +3338,7 @@ async function main(): Promise<void> {
   console.log(attachmentStore.message);
   // ADR-0178 / ADR-0415 — the URLs of the instance's own object store. The
   // orchestrator's reader refuses to fetch them by URL: an upload is read by
-  // storage key, through its conversation binding.
+  // storage key, through its chat binding.
   // A redirect target is also refused when it names an internal host (the
   // SSRF predicate of C13): a channel link must not bounce the fetch inward.
   const isOwnStoreUrl = ownStoreUrlMatcher(attachmentStore.backend === 's3' ? config.AWS_ENDPOINT_URL_S3 : undefined);
@@ -4122,7 +4122,7 @@ async function main(): Promise<void> {
   // delay (~10 min on prod), and the data it produces is already
   // persistent in KG from the original turn ingestion. Set
   // BACKFILL_AT_STARTUP=1 to restore turns missing from the graph as
-  // conversation continuity (tail-only, no recall, #2724).
+  // chat continuity (tail-only, no recall, #2724).
   if (process.env['BACKFILL_AT_STARTUP'] === '1') {
     try {
       // Spec 2042 §5.10 — one maintenance run started by the boot. Restored
@@ -4712,7 +4712,7 @@ async function main(): Promise<void> {
       const sender = routinesHandle?.senderRegistry.get(routine.channel);
       if (!sender) throw new Error(`no proactive sender for channel '${routine.channel}'`);
       // The renewal question is a harness template, not the agent's words (INV-4).
-      await sender.send({ conversationRef: routine.conversationRef, message: { text, speaker: SYSTEM_SPEAKER } });
+      await sender.send({ chatRef: routine.chatRef, message: { text, speaker: SYSTEM_SPEAKER } });
     },
     limits: () => triggersRef.current?.service.limits ?? DEFAULT_TRIGGER_LIMITS,
     language: () => {
@@ -4756,14 +4756,14 @@ async function main(): Promise<void> {
       scheduler: routineTriggerScheduler,
       // Spec 2042 §5.3 — a routine set on an agent's own bot delivers only
       // while that bot is still the routine's agent's.
-      deliveryRefusal: ({ agentSlug, channel, conversationRef }) =>
-        ownBotRefusal(conversationRef, agentSlug, channel, (slug, type) =>
+      deliveryRefusal: ({ agentSlug, channel, chatRef }) =>
+        ownBotRefusal(chatRef, agentSlug, channel, (slug, type) =>
           serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry')?.channelIdentityFor(slug, type)?.channelKey,
         ),
       // #1743 / ADR 0240 — a routine whose creator's zone is unknown runs in the instance's.
       defaultTimeZone: config.PROACTIVE_TIMEZONE,
       // #1753 — a deleted routine's transcripts and graph history go with it.
-      purgeTranscripts: (scope) => purgeConversationRecords(
+      purgeTranscripts: (scope) => purgeChatRecords(
           {
             store: memoryStore,
             // Per call: orchestrator-extras may replace the graph service (ADR-0323).
@@ -4813,10 +4813,10 @@ async function main(): Promise<void> {
       log: (msg) => console.log(msg),
     });
     // #2316 (ADR-0279) — a channel chat's recent routine deliveries as
-    // conversation context of its turns (`conversationContext@1`, read by the
+    // chat context of its turns (`chatContext@1`, read by the
     // orchestrator plugin per turn). The web chat reads its own document.
     serviceRegistry.provide(
-      'conversationContext',
+      'chatContext',
       createChannelDeliveryContext({
         store: () => routinesHandle?.store,
         isWebChatScope: isWebChatSessionId,
@@ -4841,7 +4841,7 @@ async function main(): Promise<void> {
         void bindings
           // The channel's tenant/workspace (Teams: AAD tenant) rides along so a scope-aware
           // resolver can tell two tenants' bindings of the same email apart (migration 0012).
-          .upsert(bindingKeyForTurn(info), String(info.channel), info.conversationRef, info.tenant)
+          .upsert(bindingKeyForTurn(info), String(info.channel), info.chatRef, info.tenant)
           .catch(() => undefined);
       }
     }, graphTenantId);
@@ -5147,7 +5147,7 @@ async function main(): Promise<void> {
   const getRegistry = (): MultiOrchestratorRegistry | undefined =>
     serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry');
   // #2055 — the management layer decides who answers a web chat turn: the
-  // agent the conversation is pinned to or the sender chose, else the
+  // agent the chat is pinned to or the sender chose, else the
   // sender's default agent for the web channel; otherwise a `system` notice.
   // No fallback agent, never another agent in the named one's place.
   const routeWebTurn = (request: WebRouteRequest): WebRouteResult => {
@@ -5178,7 +5178,7 @@ async function main(): Promise<void> {
     const resolver =
       serviceRegistry.get<ManagementChannelResolver>('channelResolver') ??
       new ManagementChannelResolver({ registry: reg });
-    const result = resolver.resolve(WEB_CHANNEL_TYPE, request.conversationKey, {
+    const result = resolver.resolve(WEB_CHANNEL_TYPE, request.chatKey, {
       ...(request.principal ? { principal: request.principal } : {}),
       ...(request.explicitSlug ? { explicitSlug: request.explicitSlug } : {}),
       ...(locale ? { locale } : {}),
@@ -5324,7 +5324,7 @@ async function main(): Promise<void> {
         }
         return new KernelAgentSelectionService({ registry, tables: store.routing }).handle(command, {
           channelType: WEB_CHANNEL_TYPE,
-          conversationKey: request.conversationKey,
+          chatKey: request.chatKey,
           principal: request.principal ?? 'user:anonymous',
           ...(request.locale ? { locale: request.locale } : {}),
         });
@@ -5385,7 +5385,7 @@ async function main(): Promise<void> {
         generatedObjects.release({ scope, ...(ownerIdariaUserId ? { ownerIdariaUserId } : {}) }),
       // #1753 — and removes its markdown transcripts and the deleting
       // person's graph history of it (ADR-0323).
-      purgeTranscripts: (scope, ownerIdariaUserId) => purgeConversationRecords(
+      purgeTranscripts: (scope, ownerIdariaUserId) => purgeChatRecords(
           {
             store: memoryStore,
             // Per call: orchestrator-extras may replace the graph service (ADR-0323).
@@ -6039,7 +6039,7 @@ async function main(): Promise<void> {
     '/api/v1/operator/agents',
     requireAuth,
     createOperatorAgentsRouter({
-      // ADR-0389 item 12 — a binding gives the people of the conversation the agent there.
+      // ADR-0389 item 12 — a binding gives the people of the chat the agent there.
       roomAccess: () => roomAccess,
       getConfigStore: () =>
         serviceRegistry.get<MultiOrchestratorConfigStore>('configStore'),
@@ -6083,7 +6083,7 @@ async function main(): Promise<void> {
       // …and how those chats get a name: the plugin's directory (topic /
       // member-derived label) and the live roster as post-restart fallback.
       getChannelDirectory: () => channelDirectoryRegistry,
-      getConversationRosters: () => conversationRosterRegistry,
+      getChatRosters: () => chatRosterRegistry,
       // OM-75 / OM-78 (#1000, #1001) — decorate the 503 with WHY the runtime
       // is down, so the readiness banner can tell "no access at all" from
       // "access exists, orchestrator not assigned to it". Same credential
@@ -6132,7 +6132,7 @@ async function main(): Promise<void> {
           isProvisionerInstalled: () => serviceRegistry.has('teamsProvisioner'),
           // #2043 D8 — the picker's default list: what the bots already know.
           ...(peerChatDirectory
-            ? { recentConversations: (limit: number) => peerChatDirectory.recentConversations(limit) }
+            ? { recentChats: (limit: number) => peerChatDirectory.recentChats(limit) }
             : {}),
           // Resolved per call, never cached: the connector can be installed,
           // upgraded or removed while the process runs, and the team-uninstall
@@ -6366,9 +6366,9 @@ async function main(): Promise<void> {
       const agent = getRegistry()?.list().find((a) => a.agent.id === id)?.agent;
       return agent ? { id: agent.id, slug: agent.slug, name: agent.name } : undefined;
     },
-    currentConversation: () => {
+    currentChat: () => {
       const ctx = routineTurnContext.current();
-      return ctx ? { channel: ctx.channel, conversationRef: ctx.conversationRef } : undefined;
+      return ctx ? { channel: ctx.channel, chatRef: ctx.chatRef } : undefined;
     },
     getConfigStore: () => serviceRegistry.get<MultiOrchestratorConfigStore>('configStore'),
     notices: {
@@ -6381,10 +6381,10 @@ async function main(): Promise<void> {
         const report = await credentialTargetedSendRef.current?.sendToPrincipal({ channelType, principal, message });
         return report?.deliveries.some((d) => d.outcome.outcome === 'delivered') ?? false;
       },
-      sendToConversation: async (channel, conversationRef, message) => {
+      sendToChat: async (channel, chatRef, message) => {
         const sender = routinesHandle?.senderRegistry.get(channel);
         if (!sender) throw new Error(`no proactive sender for channel '${channel}'`);
-        await sender.send({ conversationRef, message });
+        await sender.send({ chatRef, message });
       },
       publicBaseUrl: () => config.PUBLIC_BASE_URL,
       language: () => {
@@ -6495,9 +6495,9 @@ async function main(): Promise<void> {
       },
       discussions: () => discussionAdminRef.current,
       onAccessChanged: () => {
-        void conversationMessagesRef.current?.reconcileNow().catch((err: unknown) => {
+        void chatMessagesRef.current?.reconcileNow().catch((err: unknown) => {
           console.log(
-            `[conversation-messages] reconcile after a released reservation failed: ${err instanceof Error ? err.message : String(err)}`,
+            `[chat-messages] reconcile after a released reservation failed: ${err instanceof Error ? err.message : String(err)}`,
           );
         });
       },
@@ -6521,14 +6521,14 @@ async function main(): Promise<void> {
     requireAuth,
     createOperatorTriggersRouter({
       triggers: () => triggersRef.current,
-      // Criterion 24 — a Teams conversation needs its stored reference: the
+      // Criterion 24 — a Teams chat needs its stored reference: the
       // shared bot's (`bot_app_id = ''`), never an agent's own bot's, since
       // the shared sender delivers it with the shared bot's credentials.
-      knownConversationRef: async (channel, conversationId) => {
+      knownChatRef: async (channel, chatId) => {
         if (channel !== 'teams' || !graphPool) return undefined;
         const { rows } = await graphPool.query<{ ref: unknown }>(
-          "SELECT ref FROM teams_conversation_refs WHERE conversation_id = $1 AND bot_app_id = '' ORDER BY updated_at DESC LIMIT 1",
-          [conversationId],
+          "SELECT ref FROM teams_chat_refs WHERE chat_id = $1 AND bot_app_id = '' ORDER BY updated_at DESC LIMIT 1",
+          [chatId],
         );
         return rows[0]?.ref;
       },
@@ -6543,7 +6543,7 @@ async function main(): Promise<void> {
     '/api/v1/operator/channels',
     requireAuth,
     createOperatorChannelsRouter({
-      // ADR-0389 item 12 — a binding gives the people of the conversation the agent there.
+      // ADR-0389 item 12 — a binding gives the people of the chat the agent there.
       roomAccess: () => roomAccess,
       getAudit: () => adminAudit,
       getConfigStore: () =>
@@ -6670,7 +6670,7 @@ async function main(): Promise<void> {
     createAgentBuilderRouter({
       mcpOAuthCallbackRouter,
       markKernelBuilt,
-      // ADR-0389 item 12 — a binding gives the people of the conversation the agent there.
+      // ADR-0389 item 12 — a binding gives the people of the chat the agent there.
       roomAccess: () => roomAccess,
       // ADR-0384 — `agent.team` in the graph.
       agentTeams: agentTeamStore,
@@ -6953,20 +6953,20 @@ async function main(): Promise<void> {
   // 'group_resolution_unavailable' diagnostic while user sends keep working.
   let targetedGroupResolver: ((groupKey: string) => Promise<AggregateMemberLookup>) | undefined;
   let targetedBindingLookup: ((principalIds: string[], channelType: string) => Promise<Map<string, unknown>>) | undefined;
-  // #330 C3b (review H1) — conversationSend scope authority: an agent may only
-  // post into conversations it holds an ephemeral attachment for. Stays
+  // #330 C3b (review H1) — chatSend scope authority: an agent may only
+  // post into chats it holds an ephemeral attachment for. Stays
   // undefined without Postgres → the service fails closed.
   // #2043 — authenticated inbound messages; needs the database, so it stays
   // undefined on the in-memory backend (adapters then keep their mention gate).
-  let conversationMessages: ConversationMessagesWiring | undefined;
+  let chatMessages: ChatMessagesWiring | undefined;
   // #2043 — readiness and session capabilities work without a database; only
   // their pushes follow message subscriptions.
   // Asked by the orchestrator on every group turn of a facilitator.
   serviceRegistry.provide(
-    FACILITATOR_CONVERSATIONS_SERVICE,
+    FACILITATOR_CHATS_SERVICE,
     createFacilitatorRuntimeLookup({
       getRegistry,
-      getMessages: () => conversationMessages?.hub,
+      getMessages: () => chatMessages?.hub,
       engineSources: facilitationEngineSources,
       reportedEngineState: () => serviceRegistry.get<unknown>('facilitationEngine'),
       ownPosts: ownIdentityPostLog,
@@ -6980,7 +6980,7 @@ async function main(): Promise<void> {
     readiness: readinessProviderRegistry,
     meetingSources: meetingSourceRegistry,
     getRegistry,
-    getMessages: () => conversationMessages?.hub,
+    getMessages: () => chatMessages?.hub,
     engineSources: facilitationEngineSources,
     log: (m) => console.log(m),
   });
@@ -7033,7 +7033,7 @@ async function main(): Promise<void> {
     // THE one disposal path (reap hook, guarded unbind, retry sweep): remove
     // the binding, close the group members (audited), and only then delete the
     // row — a failure keeps the row, so the attachment sweep retries it.
-    // #2090 — execution scopes, conversation reservations and the kill switch
+    // #2090 — execution scopes, chat reservations and the kill switch
     // of archetype plugins. Before the Conductor: its discussions share the
     // reservation.
     executionRef.current = wireExecutionAuthorization({
@@ -7042,17 +7042,17 @@ async function main(): Promise<void> {
       getRegistry,
       configuringMaxHours: config.EXECUTION_SCOPE_CONFIGURING_MAX_HOURS,
       sweepIntervalMs: config.EXECUTION_SCOPE_SWEEP_INTERVAL_MS,
-      // #2076 — a session goes live only where its conversation is ready.
-      notReadyForAll: async (agentSlug, channelType, conversationId) => {
-        const hub = conversationMessagesRef.current?.hub;
-        if (!hub) return 'conversation messages are not available';
-        return hub.readinessForAll(agentSlug, channelType, conversationId);
+      // #2076 — a session goes live only where its chat is ready.
+      notReadyForAll: async (agentSlug, channelType, chatId) => {
+        const hub = chatMessagesRef.current?.hub;
+        if (!hub) return 'chat messages are not available';
+        return hub.readinessForAll(agentSlug, channelType, chatId);
       },
       // #2089 — reading follows the reservation and the scopes at once.
       onAccessChanged: () => {
-        void conversationMessagesRef.current?.reconcileNow().catch((err: unknown) => {
+        void chatMessagesRef.current?.reconcileNow().catch((err: unknown) => {
           console.log(
-            `[conversation-messages] reconcile after an access change failed: ${err instanceof Error ? err.message : String(err)}`,
+            `[chat-messages] reconcile after an access change failed: ${err instanceof Error ? err.message : String(err)}`,
           );
         });
       },
@@ -7172,8 +7172,8 @@ async function main(): Promise<void> {
       },
       // Criterion 24 — a proactive message is checked against the room's
       // members when it goes out, read fresh from the channel's roster.
-      conversationReaders: createConversationReaders({
-        getRoster: (channel, conversationId, opts) => conversationRosterRegistry.getRoster(channel, conversationId, opts),
+      chatReaders: createChatReaders({
+        getRoster: (channel, chatId, opts) => chatRosterRegistry.getRoster(channel, chatId, opts),
         knowledgeGraph: () => serviceRegistry.get<KnowledgeGraph>('knowledgeGraph'),
         channelKindOf: (channel) => CHANNEL_KIND_BY_ORIGIN[channel],
         log: (m) => console.log(m),
@@ -7215,12 +7215,12 @@ async function main(): Promise<void> {
         }
       }
       await ephemeralAttachmentsStore.delete(attachment.id);
-      // #2090 — the discussion is over: the conversation is free for the next
+      // #2090 — the discussion is over: the chat is free for the next
       // process (a discussion or a facilitation).
       await executionRef.current?.store
         .release({
           channelType: attachment.channelType,
-          conversationId: attachment.channelKey,
+          chatId: attachment.channelKey,
           holderKind: 'agent_discussion',
           reason: `discussion ended (${actor})`,
         })
@@ -7250,11 +7250,11 @@ async function main(): Promise<void> {
         }
       }
     };
-    // Which bots hold a conversation reference where — the presence signal the
+    // Which bots hold a chat reference where — the presence signal the
     // agent-discussion partner list is built on (graph migration 0031).
     const botPresence = createBotPresenceStore(graphPool, (msg) => console.log(msg));
     // Who can actually be heard in this chat: an agent needs its own bot AND
-    // that bot needs a conversation reference here. Provisioning alone is
+    // that bot needs a chat reference here. Provisioning alone is
     // not enough — a partner whose bot was never added would have its turns
     // generated, paid for and dropped.
     //
@@ -7268,14 +7268,14 @@ async function main(): Promise<void> {
     const presentAgentBots = async (
       registry: MultiOrchestratorRegistry,
       channelType: string,
-      conversationId: string,
+      chatId: string,
     ): Promise<{ slug: string; name: string; channelKey: string }[]> => {
       const provider = agentIdentityProviderRegistry.get(channelType);
       if (!provider?.presentIn) return [];
       // A plugin that hangs here must not stall `get_chat_participants`.
       let timer: NodeJS.Timeout | undefined;
       const keys = await Promise.race([
-        provider.presentIn(conversationId).catch(() => [] as readonly string[]),
+        provider.presentIn(chatId).catch(() => [] as readonly string[]),
         new Promise<readonly string[]>((resolve) => {
           timer = setTimeout(() => resolve([]), AGENT_BOT_PRESENCE_TIMEOUT_MS);
         }),
@@ -7291,12 +7291,12 @@ async function main(): Promise<void> {
     };
     const presentBots = async (
       channelType: string,
-      conversationId: string,
+      chatId: string,
     ): Promise<{ slug: string; name: string; channelKey: string }[]> => {
       const registry = getRegistry();
       if (!registry) return [];
-      if (channelType !== 'teams') return presentAgentBots(registry, channelType, conversationId);
-      const present = await botPresence.botAppIdsIn(conversationId);
+      if (channelType !== 'teams') return presentAgentBots(registry, channelType, chatId);
+      const present = await botPresence.botAppIdsIn(chatId);
       const seen = new Set<string>();
       const bots: { slug: string; name: string; channelKey: string }[] = [];
       for (const appId of present) {
@@ -7309,12 +7309,12 @@ async function main(): Promise<void> {
       return bots;
     };
     const listenUrl = directDatabaseUrl(config.DATABASE_URL, config.DATABASE_URL_DIRECT);
-    if (isPooledDatabaseUrl(config.DATABASE_URL) && config.CONVERSATION_MESSAGES_LISTEN) {
+    if (isPooledDatabaseUrl(config.DATABASE_URL) && config.CHAT_MESSAGES_LISTEN) {
       console.log(
-        `[conversation-messages] DATABASE_URL is a pooled address; LISTEN connects directly (${config.DATABASE_URL_DIRECT ? 'DATABASE_URL_DIRECT' : 'the same host without -pooler'})`,
+        `[chat-messages] DATABASE_URL is a pooled address; LISTEN connects directly (${config.DATABASE_URL_DIRECT ? 'DATABASE_URL_DIRECT' : 'the same host without -pooler'})`,
       );
     }
-    conversationMessages = await wireConversationMessages({
+    chatMessages = await wireChatMessages({
       pool: graphPool,
       serviceRegistry,
       getRegistry,
@@ -7322,17 +7322,17 @@ async function main(): Promise<void> {
       botPresence,
       engineSources: facilitationEngineSources,
       getConfigStore: () => serviceRegistry.get<MultiOrchestratorConfigStore>('configStore'),
-      listen: config.CONVERSATION_MESSAGES_LISTEN,
+      listen: config.CHAT_MESSAGES_LISTEN,
       // LISTEN needs one server session; a transaction-mode pooler (Neon's
       // `-pooler` host) accepts the statement and never delivers.
       ...(listenUrl ? { listenConnectionString: listenUrl } : {}),
-      reconcileIntervalMs: config.CONVERSATION_MESSAGES_RECONCILE_INTERVAL_MS,
-      checkReadiness: (channelType, conversationId, channelKey) =>
-        sessionCapabilityHub.checkIdentity(channelType, conversationId, channelKey),
-      graceMs: config.CONVERSATION_MESSAGES_GRACE_MS,
-      maxAgeDays: config.CONVERSATION_MESSAGES_MAX_AGE_DAYS,
-      purgeIntervalMs: config.CONVERSATION_MESSAGES_PURGE_INTERVAL_MS,
-      // #2089 — a process reads a conversation by its execution scopes and
+      reconcileIntervalMs: config.CHAT_MESSAGES_RECONCILE_INTERVAL_MS,
+      checkReadiness: (channelType, chatId, channelKey) =>
+        sessionCapabilityHub.checkIdentity(channelType, chatId, channelKey),
+      graceMs: config.CHAT_MESSAGES_GRACE_MS,
+      maxAgeDays: config.CHAT_MESSAGES_MAX_AGE_DAYS,
+      purgeIntervalMs: config.CHAT_MESSAGES_PURGE_INTERVAL_MS,
+      // #2089 — a process reads a chat by its execution scopes and
       // its reservation.
       privateMessages: privateMessageRouter,
       addressedMessages: addressedMessageRouter,
@@ -7344,7 +7344,7 @@ async function main(): Promise<void> {
       },
       log: (m) => console.log(m),
     });
-    conversationMessagesRef.current = conversationMessages;
+    chatMessagesRef.current = chatMessages;
     // #1018 W1 — THE peer gate: the agent's own switch AND the pair's policy
     // row (migration 0058), evaluated in one place for the discussion start,
     // every relayed utterance, and the roster the calling agent sees.
@@ -7418,28 +7418,28 @@ async function main(): Promise<void> {
           const grants = serviceRegistry.get<GrantStore>('audienceGrants');
           return fieldClassesOfReaders(readers, grants ? { grants, groups: new GroupSourceRegistry() } : undefined);
         },
-        conversationLabelReaders: createConversationReaders({
-          getRoster: (channel, conversationId, opts) => conversationRosterRegistry.getRoster(channel, conversationId, opts),
+        chatLabelReaders: createChatReaders({
+          getRoster: (channel, chatId, opts) => chatRosterRegistry.getRoster(channel, chatId, opts),
           knowledgeGraph: () => serviceRegistry.get<KnowledgeGraph>('knowledgeGraph'),
           channelKindOf: (channel) => CHANNEL_KIND_BY_ORIGIN[channel],
           log: (m) => console.log(m),
         }),
         agentEgressMode: config.CONDUCTOR_AGENT_EGRESS_MODE,
       },
-      // ADR 0424 §8 — the readers of the conversation a channel-triggered run
+      // ADR 0424 §8 — the readers of the chat a channel-triggered run
       // came from, read again at every scoped tool call.
-      conversationReaders: createScopeConversationReaders({
-        getRoster: (channel, conversationId, opts) => conversationRosterRegistry.getRoster(channel, conversationId, opts),
+      chatReaders: createScopeChatReaders({
+        getRoster: (channel, chatId, opts) => chatRosterRegistry.getRoster(channel, chatId, opts),
         log: (m) => console.warn(m),
       }),
-      // #2090 — one reservation per conversation, shared by agent discussions
+      // #2090 — one reservation per chat, shared by agent discussions
       // and native facilitations. A reservation left by a discussion whose
       // attachment is gone is stale and is taken over.
-      conversationReservations: {
-        reserve: async (channelType, conversationId) => {
+      chatReservations: {
+        reserve: async (channelType, chatId) => {
           const store = executionRef.current?.store;
           if (!store) return true;
-          const mine = { channelType, conversationId, holderKind: 'agent_discussion' as const, role: 'home' as const };
+          const mine = { channelType, chatId, holderKind: 'agent_discussion' as const, role: 'home' as const };
           const processId = `discussion:${randomUUID()}`;
           const first = await store.reserve({ ...mine, processId });
           if (first.ok) return true;
@@ -7447,8 +7447,8 @@ async function main(): Promise<void> {
           await store.release({ ...mine, reason: 'stale discussion reservation' });
           return (await store.reserve({ ...mine, processId })).ok;
         },
-        release: async (channelType, conversationId, reason) => {
-          await executionRef.current?.store.release({ channelType, conversationId, holderKind: 'agent_discussion', reason });
+        release: async (channelType, chatId, reason) => {
+          await executionRef.current?.store.release({ channelType, chatId, holderKind: 'agent_discussion', reason });
         },
       },
       onEphemeralReaped,
@@ -7464,9 +7464,9 @@ async function main(): Promise<void> {
       searchPeople: (query, opts) => peopleDirectoryRegistry.search(query, opts),
       peopleChannelTypes: () => peopleDirectoryRegistry.types(),
       // Agent dialogue: a `say` step publishes an agent's turn into the chat.
-      // The SAME registry the plugin-facing conversationSend uses — one owner
+      // The SAME registry the plugin-facing chatSend uses — one owner
       // per channel type, so a discussion cannot be posted by a hijacked provider.
-      conversationSendProviders: conversationSendRegistry,
+      chatSendProviders: chatSendRegistry,
       // #1018 — re-checked on every utterance, so an operator's flip bites at
       // the agent's next turn rather than at the end of the run.
       peerGate,
@@ -7646,8 +7646,8 @@ async function main(): Promise<void> {
           : bindEphemeralRunsToCaller(conductorWiring.ephemeralRunService, caller, (m) => console.warn(m)),
       ),
     );
-    // Agent topic discussions, startable FROM A CHAT. No conversation id in the
-    // signature on purpose: the kernel reads the conversation off the inbound
+    // Agent topic discussions, startable FROM A CHAT. No chat id in the
+    // signature on purpose: the kernel reads the chat off the inbound
     // turn the calling plugin is answering, so a granted plugin can open a
     // discussion where it was addressed and nowhere else.
     serviceRegistry.provide(
@@ -7678,7 +7678,7 @@ async function main(): Promise<void> {
       disposeAttachment: disposeEphemeralAttachment,
       log: (m) => console.log(m),
     });
-    // #330 B3 — group fan-out + cached 1:1 conversation refs for targeted sends.
+    // #330 B3 — group fan-out + cached 1:1 chat refs for targeted sends.
     // Deliberately THE SAME member registry the executor resolves approvals
     // through: "who gets the report" and "who may approve" come from one
     // instance, so a future external member source (Entra group, Odoo HR)
@@ -9790,19 +9790,19 @@ async function main(): Promise<void> {
   // lookup are already set when Postgres is available; deny-by-default for
   // plugins like every other kernel service.
   // #2043 — sending as an agent's OWN identity: identity from the registry
-  // (never the default bot). A post into a conversation is authorized by an
+  // (never the default bot). A post into a chat is authorized by an
   // execution scope; the message subscriptions are where people are looked up.
   const ownIdentitySend = {
     identityFor: (agentSlug: string, channelType: string) =>
       getRegistry()?.channelIdentityFor(agentSlug, channelType),
-    ...(conversationMessages ? { subscriptions: conversationMessages.hub } : {}),
+    ...(chatMessages ? { subscriptions: chatMessages.hub } : {}),
     archetypeAddsOwnIdentitySend: (agentSlug: string) =>
       archetypeAdds(getRegistry()?.get(agentSlug)?.agent, 'own_identity_send'),
     getRoster: (
       channelType: string,
-      conversationId: string,
+      chatId: string,
       opts?: { readonly asChannelKey?: string },
-    ) => conversationRosterRegistry.getRoster(channelType, conversationId, opts),
+    ) => chatRosterRegistry.getRoster(channelType, chatId, opts),
     // The AI marking of own-identity posts, by the rule of the agent's turn
     // answers; folded only where the channel has no AI label of its own.
     disclosure: {
@@ -9814,7 +9814,7 @@ async function main(): Promise<void> {
   // ADR-0379 — a consulted colleague speaks through its own bot, or (web chat)
   // as its own identity; nowhere else is it consulted.
   contributionDeliveryRef.current = createContributionDelivery({
-    providers: conversationSendRegistry,
+    providers: chatSendRegistry,
     identityFor: ownIdentitySend.identityFor,
     ...(graphPool ? { botPresence: createBotPresenceStore(graphPool, (m) => console.log(m)) } : {}),
     getRoster: ownIdentitySend.getRoster,
@@ -9827,16 +9827,16 @@ async function main(): Promise<void> {
     serviceRegistry,
     getRegistry,
     engineTurns,
-    ...(conversationMessages ? { messages: conversationMessages.hub } : {}),
+    ...(chatMessages ? { messages: chatMessages.hub } : {}),
     engineSources: facilitationEngineSources,
     executionFor: (pluginId) => executionRef.current?.serviceFor(pluginId),
     maxTurnsPerMinute: config.AGENT_TURN_MAX_PER_MINUTE,
-    // #2048 — the audience of a facilitator's turn is the conversation, read
+    // #2048 — the audience of a facilitator's turn is the chat, read
     // as the agent's OWN identity (never the default bot's view).
-    roster: async (channelType, conversationId, agentSlug) => {
+    roster: async (channelType, chatId, agentSlug) => {
       const identity = getRegistry()?.channelIdentityFor(agentSlug, channelType);
       if (!identity) return undefined;
-      return conversationRosterRegistry.getRoster(channelType, conversationId, {
+      return chatRosterRegistry.getRoster(channelType, chatId, {
         asChannelKey: identity.channelKey,
       });
     },
@@ -9851,7 +9851,7 @@ async function main(): Promise<void> {
   const kernelTargetedDelivery = createTargetedDeliveryService({
     providers: targetedSendRegistry,
     ...(targetedGroupResolver ? { resolveGroupMembers: targetedGroupResolver } : {}),
-    ...(targetedBindingLookup ? { lookupConversationRefs: targetedBindingLookup } : {}),
+    ...(targetedBindingLookup ? { lookupChatRefs: targetedBindingLookup } : {}),
     ownIdentity: ownIdentitySend,
     log: (m) => console.log(m),
   });
@@ -9860,24 +9860,24 @@ async function main(): Promise<void> {
   publishSendServices({
     serviceRegistry,
     targeted: kernelTargetedDelivery,
-    // #330 C3b — conversation-addressed proactive send (group nudges).
-    conversation: createConversationSendService({
-      providers: conversationSendRegistry,
+    // #330 C3b — chat-addressed proactive send (group nudges).
+    chat: createChatSendService({
+      providers: chatSendRegistry,
       ownIdentity: ownIdentitySend,
-      ...(conversationMessages ? { openQuestions: conversationMessages.openQuestions } : {}),
+      ...(chatMessages ? { openQuestions: chatMessages.openQuestions } : {}),
       onOwnIdentityDelivered: ownIdentityPostLog.record,
       log: (m) => console.log(m),
     }),
-    // #2091 — 'conversationSend@2': sends drawn from an execution scope.
+    // #2091 — 'chatSend@2': sends drawn from an execution scope.
     scoped: {
       executionFor: (pluginId) => executionRef.current?.serviceFor(pluginId),
       direct: {
         providers: targetedSendRegistry,
-        ...(targetedBindingLookup ? { lookupConversationRefs: targetedBindingLookup } : {}),
+        ...(targetedBindingLookup ? { lookupChatRefs: targetedBindingLookup } : {}),
         ownIdentity: ownIdentitySend,
         log: (m) => console.log(m),
       },
-      messages: () => conversationMessages?.hub,
+      messages: () => chatMessages?.hub,
       readiness: (request) => sessionCapabilityHub.check(request),
       log: (m) => console.log(m),
     },
@@ -9894,7 +9894,7 @@ async function main(): Promise<void> {
       providers: targetedSendRegistry,
       identityFor: ownIdentitySend.identityFor,
       disclosure: ownIdentitySend.disclosure,
-      ...(targetedBindingLookup ? { lookupConversationRefs: targetedBindingLookup } : {}),
+      ...(targetedBindingLookup ? { lookupChatRefs: targetedBindingLookup } : {}),
       log: (m) => console.log(m),
     },
   });
@@ -9926,32 +9926,32 @@ async function main(): Promise<void> {
     dispatcher: orchestratorDispatcher,
     routes: routeRegistry,
     webSockets: webSocketRegistry,
-    rosterRegistry: conversationRosterRegistry,
+    rosterRegistry: chatRosterRegistry,
     peopleDirectories: peopleDirectoryRegistry,
     directories: directoryService,
     targetedSends: targetedSendRegistry,
-    conversationEvents: conversationEventHub,
-    conversationSends: conversationSendRegistry,
+    chatEvents: chatEventHub,
+    chatSends: chatSendRegistry,
     // #2082 — every message a channel reports reaches the agents' hooks as
-    // `conversation.message.created`: ids and kind only, never the text.
-    onConversationMessage: (event) => {
+    // `chat.message.created`: ids and kind only, never the text.
+    onChatMessage: (event) => {
       if (event.kind !== 'created') return;
       triggersRef.current?.onEvent(
-        'conversation.message.created',
+        'chat.message.created',
         {
           channelType: event.channelType,
-          conversationId: event.conversationId,
+          chatId: event.chatId,
           messageId: event.messageId,
           authorId: event.author.id,
           authorKind: event.author.kind,
           // Which bot heard it (spec 2042 §5.3): a hook set on an agent's own
-          // bot hears only that bot's conversation.
+          // bot hears only that bot's chat.
           receivedByChannelKey: event.receivedByChannelKey,
         },
-        `${event.channelType}:${event.conversationId}:${event.messageId}`,
+        `${event.channelType}:${event.chatId}:${event.messageId}`,
       );
     },
-    ...(conversationMessages ? { conversationMessages: conversationMessages.hub } : {}),
+    ...(chatMessages ? { chatMessages: chatMessages.hub } : {}),
     readinessProviders: readinessProviderRegistry,
     meetingSources: meetingSourceRegistry,
     agentIdentities: agentIdentityProviderRegistry,
@@ -10037,12 +10037,12 @@ async function main(): Promise<void> {
     coreApi: channelCoreApi,
     routes: routeRegistry,
     webSockets: webSocketRegistry,
-    rosterRegistry: conversationRosterRegistry,
+    rosterRegistry: chatRosterRegistry,
     peopleDirectories: peopleDirectoryRegistry,
     directories: directoryService,
     channelKeyDirectories: channelDirectoryRegistry,
     targetedSends: targetedSendRegistry,
-    conversationSends: conversationSendRegistry,
+    chatSends: chatSendRegistry,
     readinessProviders: readinessProviderRegistry,
     meetingSources: meetingSourceRegistry,
     agentIdentities: agentIdentityProviderRegistry,
@@ -10072,8 +10072,8 @@ async function main(): Promise<void> {
   // #2043 — every plugin had its chance to activate: from here on the kernel
   // may end message subscriptions whose ground is gone (engine plugin not
   // active or replaced, agent disabled or deleted, identity lost).
-  conversationMessagesRef.current?.enableReconcile();
-  void conversationMessagesRef.current?.reconcileNow();
+  chatMessagesRef.current?.enableReconcile();
+  void chatMessagesRef.current?.reconcileNow();
   console.log(
     `[middleware] channel runtime ready (${channelRegistry.activeIds().length} active via dynamic-resolver)`,
   );

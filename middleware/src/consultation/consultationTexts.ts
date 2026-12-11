@@ -9,12 +9,12 @@ import type { AgentSpeaker } from '@idaria/plugin-api';
 import { leadClause } from './teamConsultation.js';
 
 /**
- * B's answer is read by the person in A's conversation, not by A (ADR-0379).
+ * B's answer is read by the person in A's chat, not by A (ADR-0379).
  * "Write to them" alone let B address A by name ("Karen, deinen Resturlaub …").
  */
 export function frameRequest(from: AgentSpeaker, request: string, inTeam: boolean): string {
   return (
-    `Your colleague ${from.displayName}${leadClause(inTeam)} asks you for a contribution to a conversation with a person. ` +
+    `Your colleague ${from.displayName}${leadClause(inTeam)} asks you for a contribution to a chat with a person. ` +
     `Your answer is posted there as your own message under your name and is read by that person, ` +
     `not by ${from.displayName}. Answer as yourself and address the person who asked, never ` +
     `${from.displayName}; do not introduce yourself as consulted.\n\n` +

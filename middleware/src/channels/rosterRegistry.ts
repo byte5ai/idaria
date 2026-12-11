@@ -6,15 +6,15 @@
 // degrades to "roster unknown", never to a crashed caller.
 
 import type {
-  ConversationRoster,
-  ConversationRosterProvider,
-  ConversationRosterRequest,
+  ChatRoster,
+  ChatRosterProvider,
+  ChatRosterRequest,
 } from '@idaria/channel-sdk';
 
 import { boundChannelErrorCode, boundChannelErrorText } from './channelErrorText.js';
 
-export class ConversationRosterRegistry {
-  private readonly providers = new Map<string, ConversationRosterProvider>();
+export class ChatRosterRegistry {
+  private readonly providers = new Map<string, ChatRosterProvider>();
   /** Which channel plugin (catalog id) registered which channelType — so a
    *  channel deactivation can drop exactly its own contributions. */
   private readonly owners = new Map<string, string>();
@@ -23,7 +23,7 @@ export class ConversationRosterRegistry {
     private readonly log: (msg: string, fields?: Record<string, unknown>) => void = () => undefined,
   ) {}
 
-  register(channelId: string, provider: ConversationRosterProvider): void {
+  register(channelId: string, provider: ChatRosterProvider): void {
     // Same ownership rule as routeRegistry / targetedSendRegistry: first
     // registrant owns the channel type; a foreign replace is rejected (a
     // hijacked roster would feed wrong participant lists to group-aware
@@ -58,31 +58,31 @@ export class ConversationRosterRegistry {
   }
 
   /**
-   * Resolve a conversation's roster. Undefined when no provider serves the
-   * channel type, the provider cannot resolve the conversation, or it threw
+   * Resolve a chat's roster. Undefined when no provider serves the
+   * channel type, the provider cannot resolve the chat, or it threw
    * (logged) — callers treat all three as "roster unknown", never invent one.
    */
   async getRoster(
     channelType: string,
-    conversationId: string,
+    chatId: string,
     /** #2043 — which of the channel's identities asks; #2091 — `fresh`
      *  bypasses the provider's cache (see the provider contract). */
-    opts?: ConversationRosterRequest,
-  ): Promise<ConversationRoster | undefined> {
+    opts?: ChatRosterRequest,
+  ): Promise<ChatRoster | undefined> {
     const provider = this.providers.get(channelType);
     if (!provider) return undefined;
     try {
       // The second argument is passed only when there is something in it, so
       // a provider written against the one-argument contract sees exactly
       // the call it always got.
-      const request: ConversationRosterRequest = {
+      const request: ChatRosterRequest = {
         ...(opts?.asChannelKey !== undefined && opts.asChannelKey !== '' ? { asChannelKey: opts.asChannelKey } : {}),
         ...(opts?.fresh === true ? { fresh: true } : {}),
       };
       const roster =
         Object.keys(request).length > 0
-          ? await provider.getRoster(conversationId, request)
-          : await provider.getRoster(conversationId);
+          ? await provider.getRoster(chatId, request)
+          : await provider.getRoster(chatId);
       return roster ? this.bounded(channelType, roster) : roster;
     } catch (err) {
       this.log(`rosterRegistry: ${channelType} getRoster FAILED — treating as unknown`, {
@@ -94,7 +94,7 @@ export class ConversationRosterRegistry {
   }
 
   /** ADR-0406 — the roster's failure text is bounded once, for every reader. */
-  private bounded(channelType: string, roster: ConversationRoster): ConversationRoster {
+  private bounded(channelType: string, roster: ChatRoster): ChatRoster {
     if (roster.statusDetail === undefined && roster.statusCode === undefined) return roster;
     const code = boundChannelErrorCode(roster.statusCode ?? roster.status ?? 'unknown');
     const source = { channelType, operation: 'roster' };

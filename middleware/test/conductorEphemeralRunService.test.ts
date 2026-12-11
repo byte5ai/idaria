@@ -278,7 +278,7 @@ const OWN_ROW: OwnActiveRunRow = {
   expiresAt: new Date('2026-08-22T10:00:00.000Z'),
   context: {
     goal: 'sort roles',
-    conversationId: 'conv-1',
+    chatId: 'conv-1',
     steps: { moderate: {} },
     stepAttempts: { moderate: 3 },
     transcript: [],
@@ -301,7 +301,7 @@ describe('ConductorEphemeralRunService owner-scoped run state', () => {
         workflowSlug: 'eph-facilitation-abcd1234',
         patternId: 'facilitation',
         expiresAt: '2026-08-22T10:00:00.000Z',
-        payload: { goal: 'sort roles', conversationId: 'conv-1' },
+        payload: { goal: 'sort roles', chatId: 'conv-1' },
         state: { v: 1, phase: 'active' },
       },
     ]);

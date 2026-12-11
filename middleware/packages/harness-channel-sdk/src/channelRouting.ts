@@ -13,9 +13,9 @@ import { getChatAgent } from './chatAgentService.js';
  * singleton. The orchestrator plugin publishes a {@link ChannelBindingResolver}
  * under {@link CHANNEL_RESOLVER_SERVICE} that does exactly that lookup.
  *
- * A channel adapter that holds a *single* agent across many conversations
+ * A channel adapter that holds a *single* agent across many chats
  * (Teams, Telegram) must therefore resolve the agent **per turn** — keyed by
- * the conversation's `(channelType, channelKey)` — rather than caching
+ * the chat's `(channelType, channelKey)` — rather than caching
  * `getChatAgent(ctx)` once at activate(). {@link resolveChatAgentForChannel}
  * is the blessed way to do that: it consults the resolver and degrades to the
  * shared singleton when no binding (and no platform fallback Agent) matches, so
@@ -49,14 +49,14 @@ export interface ChannelRouteContext {
   /** Locale for the notice text (`de`, `en`). */
   readonly locale?: string;
   /**
-   * ADR-0386 — the conversation the turn happens in. State it when
+   * ADR-0386 — the chat the turn happens in. State it when
    * `channelKey` is an agent's own bot: the kernel then knows the room, and a
    * team member that came along with its lead can be addressed there by
    * people who may use the lead.
    */
-  readonly conversationId?: string;
+  readonly chatId?: string;
   /**
-   * ADR-0386 — the room when it is wider than the conversation: the same
+   * ADR-0386 — the room when it is wider than the chat: the same
    * value the channel states as `scopeId` on its membership events (Teams:
    * the group id of the team). The channel says what its room is.
    */
@@ -81,9 +81,9 @@ export interface ChannelResolveResult {
    * the auto-bind sweep) chose for it.
    *
    * Only matters for an adapter that probes MORE THAN ONE key per turn.
-   * Teams has two: the conversation the message arrived in, and the bot's own
+   * Teams has two: the chat the message arrived in, and the bot's own
    * `28:<appId>`. Several provisioned bots can share one group chat, so a hit
-   * on the conversation identifies the chat, never the bot — prefer an
+   * on the chat identifies the chat, never the bot — prefer an
    * exclusive hit over any other, no matter which key you probed first.
    *
    * Optional and additive. Older platforms never set it and adapters that
@@ -165,13 +165,13 @@ export interface ChannelBindingResolver {
  *
  * Returns `undefined` when the resolver rejects, or when no singleton is
  * available (orchestrator plugin inactive); callers SHOULD surface a clear
- * "no orchestrator for this conversation" message rather than silently
+ * "no orchestrator for this chat" message rather than silently
  * dropping the turn.
  *
  * @example
  * // Teams: channelType is constant for the plugin; channelKey is the
- * // conversation id the operator binds in the dashboard.
- * const agent = resolveChatAgentForChannel(ctx, 'teams', conversationId);
+ * // chat id the operator binds in the dashboard.
+ * const agent = resolveChatAgentForChannel(ctx, 'teams', chatId);
  * if (!agent) throw new Error('orchestrator unavailable');
  * const answer = await agent.chat({ userMessage, sessionScope, userId });
  */

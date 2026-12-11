@@ -4,7 +4,7 @@
  * Every scoped tool call is decided against one of two answers:
  *
  *  - `readers`: a person's message started the work, and the people who read
- *    its answer are enumerated again at every call (the conversation's
+ *    its answer are enumerated again at every call (the chat's
  *    roster, the web account, the sender of a one-to-one chat);
  *  - `unattended`: no person's message started it (a routine, a trigger
  *    firing, a workflow run, an API key call), and the run's originator must

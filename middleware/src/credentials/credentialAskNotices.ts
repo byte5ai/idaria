@@ -7,7 +7,7 @@
  *    channel identity in the owner's account cluster), with a link to the
  *    owner-only approve/deny surface. The decision itself never happens in
  *    chat (ADR-0102 D2).
- *  - **to the asking conversation**, when the owner decides: approved or
+ *  - **to the asking chat**, when the owner decides: approved or
  *    denied, nothing else.
  *
  * Delivery is best effort and never throws: a missing channel leaves the ask
@@ -46,8 +46,8 @@ export interface CredentialAskNoticeDeps {
   readonly ownerChannels: (ownerUserId: string) => Promise<readonly OwnerChannelIdentity[]>;
   /** Direct message; resolves true when delivered. */
   readonly sendToUser: (channelType: string, principal: string, message: SystemNotice) => Promise<boolean>;
-  /** Post into the conversation the ask came from. */
-  readonly sendToConversation: (channel: string, conversationRef: unknown, message: SystemNotice) => Promise<void>;
+  /** Post into the chat the ask came from. */
+  readonly sendToChat: (channel: string, chatRef: unknown, message: SystemNotice) => Promise<void>;
   readonly publicBaseUrl?: () => string | undefined;
   readonly language?: () => string | undefined;
   readonly log?: (message: string) => void;
@@ -63,7 +63,7 @@ export interface CredentialAskNotices {
   notifyOwner(ask: CredentialAsk, facts: CredentialAskNoticeFacts): Promise<boolean>;
   deliverDecision(
     ask: CredentialAsk,
-    target: { readonly channel: string; readonly conversationRef: unknown },
+    target: { readonly channel: string; readonly chatRef: unknown },
     facts: CredentialAskNoticeFacts,
   ): Promise<void>;
 }
@@ -152,7 +152,7 @@ export function createCredentialAskNotices(deps: CredentialAskNoticeDeps): Crede
     async deliverDecision(ask, target, facts) {
       try {
         const message: SystemNotice = { text: decisionText(ask, facts, deps.language?.()), speaker: SYSTEM_SPEAKER };
-        await deps.sendToConversation(target.channel, target.conversationRef, message);
+        await deps.sendToChat(target.channel, target.chatRef, message);
       } catch (err) {
         log(`[credential-broker] decision on ask ${ask.id} not delivered to ${target.channel} — ${errText(err)}`);
       }

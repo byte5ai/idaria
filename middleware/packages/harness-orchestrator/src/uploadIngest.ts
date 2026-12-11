@@ -11,7 +11,7 @@
  *  - inline and URL-only attachments are dropped (they yield no content);
  *  - one placeholder line per file stands in their place;
  *  - stored uploads stay on the input: the ingest binds them to the
- *    conversation and its sender (ADR-0178, ADR-0415) and reads nothing.
+ *    chat and its sender (ADR-0178, ADR-0415) and reads nothing.
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -74,7 +74,7 @@ export const UPLOADS_WITHHELD_TOOL_ANSWER =
 
 /** The instruction the turn's model gets when it cannot see files (ADR-0433 §5). */
 export const UPLOADS_WITHHELD_INSTRUCTION =
-  'Files people send in this conversation are not shown to you: you see one line `[file received: #n, type, size]` per file, never its content or name. ' +
+  'Files people send in this chat are not shown to you: you see one line `[file received: #n, type, size]` per file, never its content or name. ' +
   'Do not describe, summarise or guess what a file contains. If someone asks what a file says, answer that you cannot see the content of files; ' +
   'tools of this agent may still pass a file on to the system it is meant for. ' +
   'Standing rules about upload notes in a message and about keeping storage keys or signed links of files in memory do not apply: none reach you.';

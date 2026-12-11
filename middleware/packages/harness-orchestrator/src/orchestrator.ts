@@ -365,7 +365,7 @@ import {
   resolvedTurnLabels,
   type DiscretionTurnState,
 } from './discretion/turnLabels.js';
-import { conversationContextKey, once, ownerContextKey, readersFromAudience } from './discretion/turnSetup.js';
+import { chatContextKey, once, ownerContextKey, readersFromAudience } from './discretion/turnSetup.js';
 import { withReplayedAnswerNote } from './replayedAnswerNote.js';
 import { announcesFileBuild } from './fileAnnouncement.js';
 import { redactReadableContribution } from './consultation/readableContribution.js';
@@ -780,7 +780,7 @@ export interface AiDisclosureSetup {
    * machine-readable markings stay on every answer whatever this says.
    */
   readonly frequency?: AiDisclosureFrequency;
-  /** #2087 — pause in minutes after which `per_conversation` marks again. */
+  /** #2087 — pause in minutes after which `per_chat` marks again. */
   readonly pauseMinutes?: number;
 }
 
@@ -932,7 +932,7 @@ export interface OrchestratorOptions {
    * Supplied separately because an archetype that omits memory (the
    * facilitator) gets no `knowledgeGraph`, yet still has to resolve the
    * people in its room: without it every member stays unresolved and the
-   * audience floor refuses every tool in every group conversation.
+   * audience floor refuses every tool in every group chat.
    * Identity resolution reads no memory and recalls nothing.
    */
   identityGraph?: KnowledgeGraph;
@@ -1302,15 +1302,15 @@ export interface OrchestratorOptions {
    * #644 — first-turn-per-scope fold-dedup backing store. One instance per
    * process, shared across the Agents the registry builds (same lifetime
    * rationale as `pendingMcpInput`), so re-building an Agent never
-   * re-folds the marking into an ongoing conversation. Absent → a private
+   * re-folds the marking into an ongoing chat. Absent → a private
    * {@link InMemoryDisclosureSeenStore} (a restart re-folds, the fail-safe
    * direction).
    */
   aiDisclosureSeenStore?: DisclosureSeenStore;
   /**
-   * #2087 — `per_conversation` marker state. One instance per process, shared
+   * #2087 — `per_chat` marker state. One instance per process, shared
    * across the Agents the registry builds: "again when another agent speaks"
-   * compares an answer with the PREVIOUS speaker of the conversation, which a
+   * compares an answer with the PREVIOUS speaker of the chat, which a
    * per-Agent store can never see. Absent → a private
    * {@link InMemoryDisclosureMarkerStore} (a restart marks again, the
    * fail-safe direction).
@@ -1596,7 +1596,7 @@ const PROMPT_MASK_BLOCKED_AFTER_HOOKS_ANSWER_DE =
   'es bitte erneut oder wende dich an deinen Betreiber.';
 const PROMPT_MASK_BLOCKED_AFTER_HOOKS_ANSWER_EN =
   'This message could not be processed: privacy protection for part of the ' +
-  "turn's context (such as an attachment or an earlier conversation) could " +
+  "turn's context (such as an attachment or an earlier chat) could " +
   'not be guaranteed, so the turn was stopped before the answer model ran. A ' +
   'preparatory step, such as plan detection, may already have received your ' +
   'message as you wrote it. Please try again or contact your operator.';
@@ -2307,13 +2307,13 @@ ${priorContext}`,
 }
 
 /**
- * #2317 (ADR-0278) — the conversation's data block (routine deliveries) as it
+ * #2317 (ADR-0278) — the chat's data block (routine deliveries) as it
  * crosses the wire: masked like the caller's hint, but a block that cannot be
  * masked is DROPPED from this turn instead of failing it. Dropping is the
  * closed direction: the unmasked text never reaches the model, and the turn
  * the user asked still runs. Logged without the text.
  */
-export async function wireConversationContextHint(
+export async function wireChatContextHint(
   privacy: PrivacyTurnHandle | undefined,
   hint: string | undefined,
 ): Promise<string | undefined> {
@@ -2322,7 +2322,7 @@ export async function wireConversationContextHint(
     return await maskPromptForWire(privacy, hint, 'context');
   } catch (err) {
     console.warn(
-      `[orchestrator] conversation context left out of this turn: it could not be masked (${err instanceof Error ? err.name : 'error'})`,
+      `[orchestrator] chat context left out of this turn: it could not be masked (${err instanceof Error ? err.name : 'error'})`,
     );
     return undefined;
   }
@@ -2358,7 +2358,7 @@ async function wireExtraSystemHint(
         // not the user's words.
         await maskPromptForWire(privacy, callerHint, 'context')
       : undefined;
-  const contextHint = await wireConversationContextHint(privacy, input.conversationContextHint);
+  const contextHint = await wireChatContextHint(privacy, input.chatContextHint);
   const wireHint = [maskedCallerHint, contextHint].filter((h): h is string => h !== undefined).join('\n\n') || undefined;
   // `fixedSystemHint` is NOT masked: it is a compile-time constant from a
   // trusted in-process wrapper (see its doc on `ChatTurnInput`) — kernel-grade
@@ -2647,9 +2647,9 @@ interface TurnMemoryBinding {
    * beyond the memory tree. The tree is partitioned by the binder; graph
    * recall and `query_knowledge_graph` are not, so they are narrowed here:
    *
-   *  - `conversation` (`enforce-strict`): the turn's own conversation, by its
-   *    graph scope. `scope: null` = no conversation, so they see nothing.
-   *    Without this, an earlier Teams conversation of the same agent reached a
+   *  - `chat` (`enforce-strict`): the turn's own chat, by its
+   *    graph scope. `scope: null` = no chat, so they see nothing.
+   *    Without this, an earlier Teams chat of the same agent reached a
    *    Telegram turn through both paths.
    *  - `members`: knowledge of this agent that everyone present owns.
    *    `audience: null` = the room is not known, so they see nothing, and what
@@ -2680,7 +2680,7 @@ function memoryPromptFor(bound: BoundTurnMemory): MemoryPromptKind | undefined {
 }
 
 type TurnIsolation =
-  | { readonly kind: 'conversation'; readonly scope: string | null }
+  | { readonly kind: 'chat'; readonly scope: string | null }
   | { readonly kind: 'members'; readonly audience: readonly string[] | null };
 
 /**
@@ -2698,7 +2698,7 @@ interface BoundPass {
 
 /**
  * #1578 — the disclosure seen-store as one verifier request sees it. The
- * first pass that folds the line marks the conversation seen AND the request
+ * first pass that folds the line marks the chat seen AND the request
  * (`ToolReplayLedger.disclosureFolded`); every later pass of that request — a
  * correction retry, a resample — then folds again, so the answer the user
  * receives carries the line whichever pass it comes from. Unbound turns use
@@ -2719,7 +2719,7 @@ function requestDisclosureSeen(
 }
 
 /**
- * #2087 — the `per_conversation` marker store as one verifier request sees it:
+ * #2087 — the `per_chat` marker store as one verifier request sees it:
  * the first read of a scope freezes the state before this request, every later
  * pass of the request decides from that same state (see
  * `ToolReplayLedger.disclosureMarkerPrior`).
@@ -2958,7 +2958,7 @@ Memory-Namensräume (Konvention):
 - /memories/_rules/… → **gepflegte Regeln aus dem Repo**, für dich nur lesbar. Will der Nutzer eine Regel anlegen oder ändern, sag ihm, dass das ein Operator im Repo pflegt; schreib sie nicht als Notiz woandershin.
 - /memories/customers/… → stabile Fakten zu einzelnen Kunden.
 - /memories/observations/… → Zeitstempelbezogene Beobachtungen für Rück-Vergleiche.
-- /memories/sessions/<scope>/YYYY-MM-DD.md → **chronologische Q&A-Transkripte**, von der Middleware geschrieben (nicht von dir). Diese enthalten echte vorangegangene Konversationen. Wenn der Nutzer auf ein früheres Gespräch verweist ("wie wir das letztens diskutiert haben", "so wie bei den Kostenstellen", "mach das wie beim letzten Mal"), **zuerst den passenden Eintrag in /memories/sessions/ suchen**, bevor du ein Fach-Werkzeug neu befragst — du sparst dir damit typischerweise einen ganzen Roundtrip. Aber: lies nicht standardmäßig alle Sessions, das wäre Token-Verschwendung. Nur auf Rückbezug gezielt nachschlagen. Bei aktivem Datenschutz-Schild verweigert das memory-Tool diesen Pfad (die Transkripte tragen echte Werte); frühere Gespräche kommen dann nur über den mitgegebenen Kontext — versuch es dort nicht erneut.
+- /memories/sessions/<scope>/YYYY-MM-DD.md → **chronologische Q&A-Transkripte**, von der Middleware geschrieben (nicht von dir). Diese enthalten echte vorangegangene Chats. Wenn der Nutzer auf ein früheres Gespräch verweist ("wie wir das letztens diskutiert haben", "so wie bei den Kostenstellen", "mach das wie beim letzten Mal"), **zuerst den passenden Eintrag in /memories/sessions/ suchen**, bevor du ein Fach-Werkzeug neu befragst — du sparst dir damit typischerweise einen ganzen Roundtrip. Aber: lies nicht standardmäßig alle Sessions, das wäre Token-Verschwendung. Nur auf Rückbezug gezielt nachschlagen. Bei aktivem Datenschutz-Schild verweigert das memory-Tool diesen Pfad (die Transkripte tragen echte Werte); frühere Gespräche kommen dann nur über den mitgegebenen Kontext — versuch es dort nicht erneut.
 - Bei aktivem Datenschutz-Schild verweigert das memory-Tool außerdem jede Notiz, die in einem Gespräch ohne Schild geschrieben wurde. Lies sie nicht erneut und ändere sie nicht; lege neue Notizen in einer eigenen Datei ab.
 
 ${contextMemoryBlock}**Regel für /memories/_rules/ lesen:**
@@ -3561,7 +3561,7 @@ export class Orchestrator {
    * the contributions belong to the request, not to one pass of it.
    */
   private readonly requestContributions = new WeakMap<ToolReplayLedger, Contribution[]>();
-  /** #2087 — `per_conversation` marker state; process-local, a restart marks again. */
+  /** #2087 — `per_chat` marker state; process-local, a restart marks again. */
   private readonly disclosureMarkers: DisclosureMarkerStore;
   /** #579 — org security posture setup (undefined → shipping default `auto`). */
   private readonly securityPosture: SecurityPostureSetup | undefined;
@@ -3754,7 +3754,7 @@ export class Orchestrator {
    */
   private kernelNativeInstances(): KernelNativeInstances {
     return {
-      // This handler knows no turn, so no user and no conversation: it would
+      // This handler knows no turn, so no user and no chat: it would
       // read every chat of the tenant. It sees nothing instead, in every
       // context-memory mode (#2204).
       knowledgeGraphTool: this.knowledgeGraphTool
@@ -3840,10 +3840,10 @@ export class Orchestrator {
     // Spec 2042 §5.11 — a promoted memorable is a memory write: only into a
     // tier whose readers may know what the turn read (members: the owners;
     // otherwise the agent's own memory, whose readers are not known, so only
-    // the turn's own conversation may go there).
+    // the turn's own chat may go there).
     const tierReaders = opts.owners !== undefined ? readersOf(opts.owners) : UNKNOWN_READERS;
     if (await guardMemoryEgress(this.discretion, tierReaders, 'auto-promotion')) {
-      console.warn(`[discretion] auto-promotion of turn ${opts.turnId} skipped: the turn carries another conversation's knowledge`);
+      console.warn(`[discretion] auto-promotion of turn ${opts.turnId} skipped: the turn carries another chat's knowledge`);
       return undefined;
     }
     const promotionInput = {
@@ -5085,7 +5085,7 @@ export class Orchestrator {
     recalled: RecalledContext | undefined;
     /**
      * True when the assembled block carried RECALL — a topically-matched turn
-     * from outside the live conversation window (`reason !== 'tail'`) or a
+     * from outside the live chat window (`reason !== 'tail'`) or a
      * cross-session plan/process/insight. Drives the Fresh-Check affordance:
      * the verbatim tail of the current chat is what the user can already see
      * scrolling up, so a memory-bypassing re-run would not change the answer
@@ -5142,20 +5142,20 @@ export class Orchestrator {
       return { text: undefined, recalled: undefined };
     }
     // #575 — a room that may recall, but may not recall from OTHER
-    // conversations, narrows instead of losing recall entirely. Only meaningful
+    // chats, narrows instead of losing recall entirely. Only meaningful
     // when this turn HAS a scope to be restricted to; without one there is
     // nothing to compare a hit against, so the restriction would silently drop
     // every candidate rather than the cross-session ones.
     // `enforce-strict` narrows the same way, by the knowledge's owner context:
-    // a context-bound turn recalls only its own conversation, never a
-    // conversation of the same agent that arrived through another channel.
-    // Without a conversation there is nothing it may recall at all.
+    // a context-bound turn recalls only its own chat, never a
+    // chat of the same agent that arrived through another channel.
+    // Without a chat there is nothing it may recall at all.
     //
-    // `members` replaces the conversation boundary with the owner rule: a turn
+    // `members` replaces the chat boundary with the owner rule: a turn
     // recalls this agent's knowledge that everyone present owns, from any
-    // conversation, through any channel. An unknown room recalls nothing.
-    if (isolation?.kind === 'conversation' && isolation.scope === null) {
-      console.error('[context] SKIP context-memory enforce-strict: no conversation scope');
+    // chat, through any channel. An unknown room recalls nothing.
+    if (isolation?.kind === 'chat' && isolation.scope === null) {
+      console.error('[context] SKIP context-memory enforce-strict: no chat scope');
       return { text: undefined, recalled: undefined };
     }
     if (isolation?.kind === 'members' && isolation.audience === null) {
@@ -5164,7 +5164,7 @@ export class Orchestrator {
     }
     const audienceOwners = isolation?.kind === 'members' ? isolation.audience ?? undefined : undefined;
     const restrictRecallScope =
-      isolation?.kind === 'conversation'
+      isolation?.kind === 'chat'
         ? (isolation.scope ?? undefined)
         : audienceOwners === undefined &&
             input.sessionScope !== undefined &&
@@ -5173,7 +5173,7 @@ export class Orchestrator {
           : undefined;
     if (restrictRecallScope !== undefined) {
       console.error(
-        `[context] recall restricted to this conversation (${
+        `[context] recall restricted to this chat (${
           isolation ? 'context-memory enforce-strict' : 'audience-floor'
         })`,
       );
@@ -5277,7 +5277,7 @@ export class Orchestrator {
       // service short-circuits cheaply when there's no scope, no
       // session, or the existing summary is fresh.
       let briefingText = '';
-      // `members`: the briefing summarises the whole conversation, including
+      // `members`: the briefing summarises the whole chat, including
       // turns from before someone present joined it — not theirs to read.
       // … nor, once reuse left something out, a summary of the turns it was in.
       const teamKnowledgeLeftOut = currentDiscretion()?.teamKnowledgeLeftOut === true;
@@ -5332,7 +5332,7 @@ export class Orchestrator {
               ? [briefingText]
               : assembledSegments;
       // Recall vs. tail. `AssembledHit.origin` is the leg that DELIVERED the
-      // hit: `'tail'` is the verbatim window of THIS conversation, `'entity'`
+      // hit: `'tail'` is the verbatim window of THIS chat, `'entity'`
       // and `'fts'` are topical recall the retriever went looking for. Only the
       // latter — plus the cross-session plan/process/insight probe, which never
       // enters `included` — is something a Fresh Check would actually strip
@@ -5364,7 +5364,7 @@ export class Orchestrator {
   /**
    * Spec 2042 §5.11 — the `kg_recall` and `kg_graph` cards of a recall, for
    * the paths that emit them before the answer (streaming, the CLI turn).
-   * They show recalled content to the people of the conversation, so they get
+   * They show recalled content to the people of the chat, so they get
    * the people-egress decision the answer gets (`guardAnswerEgress`,
    * `guardStreamedDone`), taken right after the recall labelled the turn:
    * a reader who may not know a recalled entry sees no card. The buffered
@@ -5379,7 +5379,7 @@ export class Orchestrator {
   }
 
   /**
-   * Spec 2042 §5.11 — may the people of this conversation see a card built
+   * Spec 2042 §5.11 — may the people of this chat see a card built
    * from what the turn has read so far (recall, plan, graph)? Same decision
    * as the answer's; a consultation run is checked by the broker. No audit
    * row: the answer's own check writes it. True = withhold the card.
@@ -5544,7 +5544,7 @@ export class Orchestrator {
     // #644 — the disclosure resolution rides `result.aiDisclosure` (set by
     // `runTurn`). Thread the scope + shared seen-store ONLY when there is a
     // marker to fold, so `toSemanticAnswer` folds it on the FIRST turn of the
-    // conversation and suppresses the repeat thereafter (the structured field
+    // chat and suppresses the repeat thereafter (the structured field
     // still rides every turn). When the operator turned the disclosure `'off'`
     // there is no marker: pass NO ctx so the converter does not resolve and
     // fold the shipping default in its place (a ctx alone re-engages the fold).
@@ -5667,11 +5667,11 @@ export class Orchestrator {
   }
 
   /**
-   * #644 / #967 — the first-turn fold-dedup key for a conversation.
+   * #644 / #967 — the first-turn fold-dedup key for a chat.
    *
    * Agent-QUALIFIED, because the store behind it is process-wide (one
    * `InMemoryDisclosureSeenStore` in the shared `OrchestratorDeps`, deliberately
-   * so a rebuild does not re-mark an ongoing conversation) while a conversation
+   * so a rebuild does not re-mark an ongoing chat) while a chat
    * scope is NOT exclusive to one Agent. Several provisioned bots share one
    * Teams group chat — the deployment `identityForChannel` exists to serve — so
    * on the raw scope the first bot to answer consumed the marking slot for
@@ -5682,7 +5682,7 @@ export class Orchestrator {
    * identical `sessionScope`; this was the one remaining consumer of it that
    * still keyed on the raw value.
    *
-   * A key change re-marks each live conversation once after the upgrade. That
+   * A key change re-marks each live chat once after the upgrade. That
    * is the direction #644 asks for on any doubt ("an undeterminable scope folds
    * rather than omits") — one repeated marking is a non-event, a missing one is
    * the compliance gap.
@@ -6355,7 +6355,7 @@ export class Orchestrator {
     // which the boundary readers ask (the scope is the plugins' copy). The
     // in-process turn hands its own values; the subscription-CLI path binds
     // from the scope it captured, whose first record stands (the record keeps
-    // turn id, conversation and handle of the first binding).
+    // turn id, chat and handle of the first binding).
     const facts: KernelTurnFacts = kernelTurn ?? {
       ...(scope?.turnId ? { turnId: scope.turnId } : {}),
       ...((input.sessionScope ?? scope?.sessionScope) ? { sessionScope: input.sessionScope ?? scope?.sessionScope } : {}),
@@ -6372,7 +6372,7 @@ export class Orchestrator {
   /** What a graph read outside the kernel's recall may see in this turn. */
   private graphReadScopeFor(binding: TurnMemoryBinding, input: ChatTurnInput): GraphReadScope {
     const isolation = binding.isolation;
-    if (isolation?.kind === 'conversation') return { kind: 'conversation', scope: isolation.scope };
+    if (isolation?.kind === 'chat') return { kind: 'chat', scope: isolation.scope };
     if (isolation?.kind === 'members') {
       return {
         kind: 'members',
@@ -6382,7 +6382,7 @@ export class Orchestrator {
     }
     if (!this.perUserGraphViewAllowed()) return { kind: 'nothing' };
     // `off` / `enforce`: the bounds recall's cross-session legs use — this
-    // agent, this user — plus the turn's own conversation, as its tail.
+    // agent, this user — plus the turn's own chat, as its tail.
     return {
       kind: 'user',
       userId: input.userId ?? null,
@@ -6476,7 +6476,7 @@ export class Orchestrator {
       mode === 'members'
         ? { kind: 'members', audience: audience?.kind === 'known' ? audience.members : null }
         : {
-            kind: 'conversation',
+            kind: 'chat',
             scope: input.sessionScope ? graphScopeFor(this.agentId, input.sessionScope) : null,
           };
     try {
@@ -6675,7 +6675,7 @@ export class Orchestrator {
       ...(parent?.mcpUnattended === true || isUnattendedWork() ? { mcpUnattended: true } : {}),
       // ADR-0416 — the directory person the turn answers (`directoryPeople@1.currentTurnPerson`).
       ...(turnOwner.directoryPersonKey ? { directoryPersonKey: turnOwner.directoryPersonKey } : {}),
-      // ADR-0415 — conversation, sender and message of a turn that answers a person.
+      // ADR-0415 — chat, sender and message of a turn that answers a person.
       ...uploadTurnFieldOf(input, parent?.mcpUnattended === true || isUnattendedWork()),
     }, { turnId, toolCall }, callAudience);
     const discretionFields = await this.withTeamRoom(
@@ -7948,7 +7948,7 @@ export class Orchestrator {
     );
     const messages: Array<{ role: 'user' | 'assistant'; content: ContentBlock[] | string }> = [
       // Live chat history first. Each turn becomes a (user, assistant) pair —
-      // same shape the Anthropic API expects for a multi-turn conversation.
+      // same shape the Anthropic API expects for a multi-turn chat.
       // Empty pairs are filtered so a failed prior turn can't poison context.
       ...priorTurnMessages,
       {
@@ -8926,7 +8926,7 @@ export class Orchestrator {
       ...(parent?.mcpUnattended === true || isUnattendedWork() ? { mcpUnattended: true } : {}),
       // ADR-0416 — the directory person the turn answers (`directoryPeople@1.currentTurnPerson`).
       ...(turnOwner.directoryPersonKey ? { directoryPersonKey: turnOwner.directoryPersonKey } : {}),
-      // ADR-0415 — conversation, sender and message of a turn that answers a person.
+      // ADR-0415 — chat, sender and message of a turn that answers a person.
       ...uploadTurnFieldOf(input, parent?.mcpUnattended === true || isUnattendedWork()),
     }, { turnId, toolCall }, callAudience);
     const streamClock = turnClock(new Date(), input.userTimeZone);
@@ -9666,7 +9666,7 @@ export class Orchestrator {
         forceObligationNext = false;
 
         // Fold any messages the user injected via `/chat/steer` since the
-        // previous iteration into the conversation, so the model sees them on
+        // previous iteration into the chat, so the model sees them on
         // this iteration's call. Merging into the trailing user message (when
         // present — at iteration ≥1 it's the tool_results turn) keeps roles
         // strictly alternating; otherwise we append a fresh user turn.
@@ -11274,7 +11274,7 @@ export class Orchestrator {
         const owners = members ?? (userId ? [userId] : []);
         // Spec 2042 §5.11 — the stored observation is a memory write: only into
         // a tier whose readers may know what the turn read (members: the
-        // owners; else the turn's own conversation only).
+        // owners; else the turn's own chat only).
         const mayStore =
           (await guardMemoryEgress(
             this.discretion,
@@ -11593,7 +11593,7 @@ export class Orchestrator {
     if (name === MEMORY_TOOL_NAME && turnMemory?.memoryDenied === true) {
       return refuse(`Error: tool \`${name}\` is not available on this turn.`);
     }
-    // `enforce-strict` — the graph tool sees only this turn's conversation;
+    // `enforce-strict` — the graph tool sees only this turn's chat;
     // `members` — only this agent's knowledge that everyone present owns.
     // Ahead of the registered-handler branch on purpose: the kernel-native
     // registration of this tool (`registerKernelNativeTools`) carries a
@@ -11608,7 +11608,7 @@ export class Orchestrator {
       if (isolation) {
         return this.knowledgeGraphTool.handle(
           input,
-          isolation.kind === 'conversation'
+          isolation.kind === 'chat'
             ? { restrictToScope: isolation.scope }
             : { audienceOwners: isolation.audience, agentScopePrefix: agentScopePrefix(this.agentId) },
         );
@@ -12222,12 +12222,12 @@ export class Orchestrator {
       //    (storage_key-bearing) — files and images alike (#504). Never parsed
       //    from the message text: a typed `[attachments-info]` block reads
       //    nothing (#1962, ADR-0178). Each key is bound to this turn's
-      //    conversation first; that binding is what makes it readable here and
+      //    chat first; that binding is what makes it readable here and
       //    by `read_attachment` later (#1960).
       const stated = input.storedAttachments ?? [];
       for (const info of stated) {
         try {
-          await this.attachmentReader.bindToCurrentConversation?.(info.storageKey, {
+          await this.attachmentReader.bindToCurrentChat?.(info.storageKey, {
             fileName: info.fileName,
             contentType: info.contentType,
             ...(info.sizeBytes !== undefined ? { sizeBytes: info.sizeBytes } : {}),
@@ -12701,12 +12701,12 @@ export class Orchestrator {
   ): Pick<TurnContextValue, 'discretion' | 'consultation'> {
     // A turn without origin (web chat, API) is the owner's private context:
     // what it read must not resurface in a room with other readers.
-    // A trigger firing's turn has no origin: it belongs to the conversation
+    // A trigger firing's turn has no origin: it belongs to the chat
     // its trigger was created in, with what that turn had read (INV-9).
     const seed = input.origin ? undefined : seededDiscretionFor(this.agentId);
     const contextKey =
       seed?.contextKey ??
-      conversationContextKey(input.origin) ??
+      chatContextKey(input.origin) ??
       (ownerId !== undefined ? ownerContextKey(ownerId) : undefined);
     // A consultation run starts with what the consulting turn had read.
     const consultation = currentConsultation();
@@ -12778,7 +12778,7 @@ export class Orchestrator {
 
   /**
    * Spec 2042 §5.4 / §5.11 — when this turn answers a consultation, hand its
-   * label set (the conversation label included) and its wire answer to the
+   * label set (the chat label included) and its wire answer to the
    * broker, which decides what of it may reach the consulting agent.
    */
   private async exportConsultationResult(): Promise<void> {
@@ -12798,7 +12798,7 @@ export class Orchestrator {
   }
 
   /**
-   * Spec 2042 §5.11 — the answer flows to the people of this conversation only
+   * Spec 2042 §5.11 — the answer flows to the people of this chat only
    * when every reader may know everything the turn read. Otherwise it is
    * refused as a whole (never redacted afterwards) and replaced by an honest
    * line that reveals nothing of what was withheld. A consultation run is
@@ -12868,7 +12868,7 @@ export class Orchestrator {
 
   /**
    * #2085 / #2079 / criterion 18 — the streamed `done` goes to the people of
-   * the conversation only when every reader may know what the turn read
+   * the chat only when every reader may know what the turn read
    * (field rights included). Otherwise it is refused as on the buffered path
    * (`guardAnswerEgress`), never redacted: the `done` is rebuilt from
    * bookkeeping fields with the withheld line as its answer, and the
@@ -13003,7 +13003,7 @@ export class Orchestrator {
 
   /**
    * Spec 2042 §5.11 — who reads the memory tier a `memory` write of this turn
-   * lands in: the owners (`members`), the conversation (a context-bound
+   * lands in: the owners (`members`), the chat (a context-bound
    * turn), else the agent's own memory, whose readers are not known.
    */
   private async memoryTierReaders(turnMemory: TurnMemoryBinding | undefined): Promise<Readers> {
@@ -13236,7 +13236,7 @@ export class Orchestrator {
       // 400'd every turn (`tools: Tool names must be unique.`).
       if (entry.spec && KERNEL_NATIVE_SPECS.has(entry.spec)) continue;
       // #1346 — a plugin may declare per turn that it cannot serve this
-      // channel (e.g. a discussion needs a conversation the turn can name).
+      // channel (e.g. a discussion needs a chat the turn can name).
       // #1598 — and only when the owning plugin is granted to this Agent, the
       // same per-orchestrator assignment domain tools already honour.
       if (
@@ -13401,9 +13401,9 @@ function candidateLabel(c: {
 
 /** Injected as a user turn to force the model to actually call the file tool.
  *  #1219 — English, without shouted caps; the one sentence to the user is in
- *  the conversation's language. */
+ *  the chat's language. */
 const FILE_RETRY_NUDGE =
-  'You said you would build a file (Excel or Word), but you did not call `create_xlsx` or `create_docx`, so the user received nothing. Do not describe the plan again. Call the matching tool in this step and build the file. If you cannot build it, tell the user in one sentence, in the language of the conversation, that you cannot and why.';
+  'You said you would build a file (Excel or Word), but you did not call `create_xlsx` or `create_docx`, so the user received nothing. Do not describe the plan again. Call the matching tool in this step and build the file. If you cannot build it, tell the user in one sentence, in the language of the chat, that you cannot and why.';
 
 /**
  * Appended to the per-turn system hint (see {@link withFinalizeHint}) on the

@@ -18,7 +18,7 @@ export type TriggerKind = (typeof TRIGGER_KINDS)[number];
 /** Who asked for the trigger. A routine keeps its human owner. */
 export type TriggerOrigin = 'agent' | 'routine' | 'system';
 
-export const CONTEXT_KINDS = ['conversation', 'meeting', 'facilitation', 'task', 'routine', 'schedule', 'memory'] as const;
+export const CONTEXT_KINDS = ['chat', 'meeting', 'facilitation', 'task', 'routine', 'schedule', 'memory'] as const;
 export type TriggerContextKind = (typeof CONTEXT_KINDS)[number];
 
 /**
@@ -58,20 +58,20 @@ export type TriggerStep =
 
 export type TriggerStepType = TriggerStep['type'];
 
-/** A person or conversation a proactive message may go to besides the origin. */
+/** A person or chat a proactive message may go to besides the origin. */
 export type TriggerTarget =
-  | { readonly kind: 'conversation'; readonly channel: string; readonly ref: unknown }
+  | { readonly kind: 'chat'; readonly channel: string; readonly ref: unknown }
   | { readonly kind: 'person'; readonly channel: string; readonly principalId: string; readonly ref: unknown };
 
 /**
- * The discretion of the conversation a trigger was created in (spec 2042
+ * The discretion of the chat a trigger was created in (spec 2042
  * §5.11, INV-9): its context key and everything the creating turn had read,
- * its own conversation label (with that room's readers) included. A firing's
+ * its own chat label (with that room's readers) included. A firing's
  * turn starts from it; a post or delivery is checked against it.
  */
 export interface TriggerDiscretion {
   readonly contextKey: string;
-  /** That conversation's roster as the creating turn resolved it. Stored on
+  /** That chat's roster as the creating turn resolved it. Stored on
    *  its own: the room label in `labels` may be narrower (an intersection
    *  with older turns of the room). */
   readonly readers: Readers;
@@ -94,7 +94,7 @@ export interface Trigger {
   readonly deliveryChannel: string | null;
   readonly deliveryRef: unknown;
   readonly target: TriggerTarget | null;
-  /** Null for triggers no person's conversation created (routines, schedules, batch jobs). */
+  /** Null for triggers no person's chat created (routines, schedules, batch jobs). */
   readonly discretion: TriggerDiscretion | null;
   readonly eventId: string | null;
   readonly eventFilter: unknown;
@@ -141,7 +141,7 @@ export interface NewTrigger {
   readonly deliveryChannel: string | null;
   readonly deliveryRef: unknown;
   readonly target: TriggerTarget | null;
-  /** Null for triggers no person's conversation created (routines, schedules, batch jobs). */
+  /** Null for triggers no person's chat created (routines, schedules, batch jobs). */
   readonly discretion: TriggerDiscretion | null;
   readonly eventId: string | null;
   readonly eventFilter: unknown;

@@ -12,7 +12,7 @@
  *     (`sessionAccount`, bound to the turn's User-Cluster id), never the
  *     cluster id itself.
  *  5. A channel turn: the sender in a one-to-one chat, else everyone the
- *     conversation's roster lists, read again at every call.
+ *     chat's roster lists, read again at every call.
  *  6. Anything else: readers that cannot be established, so nothing is held.
  */
 
@@ -38,7 +38,7 @@ export interface TurnCallAudienceInput {
   readonly sessionAccount?: WebSessionAccount;
   /** The routing principal the management layer routed the turn by. */
   readonly routedPrincipal?: string;
-  /** The conversation's roster, when the channel installed one. */
+  /** The chat's roster, when the channel installed one. */
   readonly participants?: ChatParticipantsProvider;
   /** What a kernel entry point (or the consultation broker, for a consulted
    *  agent) stated around the turn. */
@@ -65,15 +65,15 @@ function entraObjectIdOf(id: string | null | undefined): string | undefined {
 }
 
 /**
- * One reader: a direct chat, or a personal scope in a conversation the channel
- * does not call a group. A group conversation is never read by one person,
+ * One reader: a direct chat, or a personal scope in a chat the channel
+ * does not call a group. A group chat is never read by one person,
  * whatever scope the channel filed it under.
  */
 function isOneReaderTurn(input: ChatTurnInput): boolean {
   const origin = input.origin;
   if (!origin) return false;
-  if (origin.conversationType === 'group') return false;
-  return origin.conversationType === 'direct' || origin.scope.kind === 'personal';
+  if (origin.chatType === 'group') return false;
+  return origin.chatType === 'direct' || origin.scope.kind === 'personal';
 }
 
 function senderOf(input: ChatTurnInput, routedPrincipal: string | undefined): ReaderIdentity {

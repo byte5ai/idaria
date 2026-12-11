@@ -11,7 +11,7 @@ import {
  * `discussion_start` — the chat-side entry point to an agent topic discussion.
  *
  * Deliberately minimal surface. The tool takes WHO to discuss with and WHAT
- * about; it does not take a conversation, because the kernel resolves that from
+ * about; it does not take a chat, because the kernel resolves that from
  * the turn being answered. An agent therefore cannot open a discussion anywhere
  * but in the chat it was addressed in, no matter what the model asks for.
  *
@@ -55,7 +55,7 @@ export const discussionStartToolSpec: NativeToolSpec = {
       topic: {
         type: 'string',
         description:
-          'What the discussion is about, in the language of the conversation. One or two sentences of substance, not a headline.',
+          'What the discussion is about, in the language of the chat. One or two sentences of substance, not a headline.',
       },
       guiding_question: {
         type: 'string',
@@ -88,7 +88,7 @@ export const DISCUSSION_PARTNERS_PROMPT_DOC = [
 ].join(' ');
 
 export const DISCUSSION_PROMPT_DOC = [
-  'discussion_start opens a real, visible conversation between you and one or more agents here.',
+  'discussion_start opens a real, visible chat between you and one or more agents here.',
   'Everyone posts under their own bot identity; there is no need to label who is speaking.',
   'Name every partner in ONE call — with_agents is an array, a three-way round is not three calls.',
   'It runs while it is still going somewhere and ends when another round would add nothing;',
@@ -100,7 +100,7 @@ export const DISCUSSION_PROMPT_DOC = [
 ].join(' ');
 
 /**
- * The kernel seam. Note what is NOT in the signature: neither the conversation
+ * The kernel seam. Note what is NOT in the signature: neither the chat
  * nor the opening agent. A tool plugin is registered once per process and
  * cannot know which agent invoked it or where — so the kernel reads both off
  * the turn being answered instead of taking this plugin's word for them.
@@ -128,7 +128,7 @@ export interface DiscussionsCapability {
 /**
  * #1346 — offer the discussion tools only on a turn that can host one.
  *
- * A discussion needs a conversation with the agents' own bots in it — today a
+ * A discussion needs a chat with the agents' own bots in it — today a
  * Teams chat. Everywhere else (web chat, public API, Telegram, …) the kernel
  * refuses every call, and offering the tools there cost a model round and put
  * a tool error into answers that had nothing to do with discussions.
@@ -148,7 +148,7 @@ export function discussionToolsAvailable(resolveDiscussions: ResolveDiscussions)
 export type ResolveDiscussions = () => DiscussionsCapability | undefined;
 
 /**
- * The kernel's named refusals (`DiscussionNoConversationError`,
+ * The kernel's named refusals (`DiscussionNoChatError`,
  * `DiscussionUnknownOpenerError`, `DiscussionPeerDisabledError`,
  * `DiscussionUnknownPartnerError` in `src/conductor/discussionHere.ts`). Their
  * messages are kernel-authored explanations the model must relay, so they keep

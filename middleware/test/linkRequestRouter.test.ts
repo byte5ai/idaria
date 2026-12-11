@@ -1,6 +1,6 @@
 /**
  * #2089 (spec 2043 §5.3, criterion 48) — link requests: a message that
- * addresses a facilitator inside a conversation none of its processes reads
+ * addresses a facilitator inside a chat none of its processes reads
  * goes to the archetype plugin as a typed request, recorded by the kernel,
  * without storing the message or granting read access.
  */
@@ -11,7 +11,7 @@ import { describe, it } from 'node:test';
 import type { LinkRequest } from '@idaria/plugin-api';
 
 import { LinkRequestRouter } from '../src/channels/linkRequestRouter.js';
-import type { NewLinkRequest } from '../src/execution/sessionConversationStore.js';
+import type { NewLinkRequest } from '../src/execution/linkedChatStore.js';
 import { createFacilitatorRuntimeLookup } from '../src/platform/facilitatorRuntimeService.js';
 
 const ENGINE = '@idaria/agent-facilitator';
@@ -38,7 +38,7 @@ function setup(opts: { processes?: string[]; read?: boolean } = {}) {
   const turn = {
     agent: { id: 'agent-mara', slug: 'mara' },
     channelType: 'teams',
-    conversationIds: [MEETING],
+    chatIds: [MEETING],
     principalId: 'aad-anna',
     text: '@Mara link this chat to "Offsite planning"',
     messageId: 'msg-1',
@@ -57,10 +57,10 @@ describe('#2089 link requests', () => {
     assert.deepEqual(await s.router.route(s.turn), {});
     assert.equal(seen.length, 1);
     assert.deepEqual(
-      { id: seen[0]!.linkRequestId, conv: seen[0]!.conversationId, who: seen[0]!.principalId, processes: seen[0]!.processIds },
+      { id: seen[0]!.linkRequestId, conv: seen[0]!.chatId, who: seen[0]!.principalId, processes: seen[0]!.processIds },
       { id: 'lr-1', conv: MEETING, who: 'aad-anna', processes: ['fac-1'] },
     );
-    assert.equal(s.created[0]?.conversationId, MEETING);
+    assert.equal(s.created[0]?.chatId, MEETING);
     assert.deepEqual(s.dropped, []);
   });
 
@@ -108,7 +108,7 @@ describe('#2089 link requests', () => {
       getAddressedMessages: () => ({ route: () => Promise.resolve(false) }),
       getLinkRequests: () => s.router,
     });
-    const taken = await lookup.addressedTurn!('mara', { channelType: 'teams', conversationIds: [MEETING], principalId: 'aad-anna', text: 'link' });
+    const taken = await lookup.addressedTurn!('mara', { channelType: 'teams', chatIds: [MEETING], principalId: 'aad-anna', text: 'link' });
     assert.deepEqual(taken, { answer: 'Linked? Not from here.' });
   });
 });

@@ -58,7 +58,7 @@ function snapshot(options: { management?: Partial<AgentRow>; principals?: readon
 function row(overrides: Partial<RoomAccessRow> = {}): RoomAccessRow {
   return {
     channelType: 'teams',
-    conversationId: CHAT,
+    chatId: CHAT,
     scopeId: null,
     agentId: 'id-management',
     principal: BOB,
@@ -98,18 +98,18 @@ const refused = (outcome: RouteOutcome): string | undefined => (outcome.kind ===
 describe('room access in routing (ADR-0389)', () => {
   it('a covered person addresses the agent in that room, and only there', async () => {
     const access = await indexOf([row()]);
-    assert.equal(served(route(toBot('management', BOB, { conversationId: CHAT }), access)), 'management');
+    assert.equal(served(route(toBot('management', BOB, { chatId: CHAT }), access)), 'management');
     // The principal is compared case-insensitively, as the routed turn carries it.
-    assert.equal(served(route(toBot('management', 'user:Bob@Example.org', { conversationId: CHAT }), access)), 'management');
+    assert.equal(served(route(toBot('management', 'user:Bob@Example.org', { chatId: CHAT }), access)), 'management');
     // Another room, the person's own chat with the bot (no room stated), the web chat.
-    assert.equal(refused(route(toBot('management', BOB, { conversationId: OTHER_CHAT }), access)), 'agent_not_available');
+    assert.equal(refused(route(toBot('management', BOB, { chatId: OTHER_CHAT }), access)), 'agent_not_available');
     assert.equal(refused(route(toBot('management', BOB), access)), 'agent_not_available');
     assert.equal(
       refused(route({ channelType: 'web', channelKey: CHAT, principal: BOB, explicitSlug: 'management' }, access)),
       'agent_not_available',
     );
     // Somebody else in the room is not covered.
-    assert.equal(refused(route(toBot('management', 'user:carl@example.org', { conversationId: CHAT }), access)), 'agent_not_available');
+    assert.equal(refused(route(toBot('management', 'user:carl@example.org', { chatId: CHAT }), access)), 'agent_not_available');
   });
 
   it('an explicit address and a binding of the room count; a default entry never takes this path', async () => {
@@ -130,20 +130,20 @@ describe('room access in routing (ADR-0389)', () => {
     const inChat: RouteRequest = { channelType: 'teams', channelKey: CHAT, principal: BOB };
     assert.equal(served(route(inChat, access, snapshot({ binding: CHAT }))), 'management');
     // The binding is gone: closed, also for the agent's own bot in that room.
-    assert.equal(refused(route(toBot('management', BOB, { conversationId: CHAT }), access)), 'agent_not_available');
+    assert.equal(refused(route(toBot('management', BOB, { chatId: CHAT }), access)), 'agent_not_available');
     // The binding rests on the operator who drew it.
     assert.equal(refused(route(inChat, access, snapshot({ binding: CHAT, principals: [] }))), 'agent_not_available');
   });
 
   it('a Teams team is one room with all its channels', async () => {
-    const access = await indexOf([row({ conversationId: '19:general@thread.tacv2', scopeId: TEAM })]);
-    assert.equal(served(route(toBot('management', BOB, { conversationId: '19:other@thread.tacv2', scopeId: TEAM }), access)), 'management');
-    assert.equal(refused(route(toBot('management', BOB, { conversationId: '19:other@thread.tacv2' }), access)), 'agent_not_available');
+    const access = await indexOf([row({ chatId: '19:general@thread.tacv2', scopeId: TEAM })]);
+    assert.equal(served(route(toBot('management', BOB, { chatId: '19:other@thread.tacv2', scopeId: TEAM }), access)), 'management');
+    assert.equal(refused(route(toBot('management', BOB, { chatId: '19:other@thread.tacv2' }), access)), 'agent_not_available');
   });
 
   it('rests on the giver: taken from the giver it closes at once, given back it opens again', async () => {
     const access = await indexOf([row()]);
-    const inRoom = toBot('management', BOB, { conversationId: CHAT });
+    const inRoom = toBot('management', BOB, { chatId: CHAT });
     assert.equal(served(route(inRoom, access, snapshot({ principals: [MARTA] }))), 'management');
     assert.equal(refused(route(inRoom, access, snapshot({ principals: [] }))), 'agent_not_available');
     assert.equal(served(route(inRoom, access, snapshot({ principals: [MARTA] }))), 'management');
@@ -151,21 +151,21 @@ describe('room access in routing (ADR-0389)', () => {
 
   it('access the operator gave rests on nobody', async () => {
     const access = await indexOf([row({ how: 'operator', givenBy: 'user:olga@example.org' })]);
-    assert.equal(served(route(toBot('management', BOB, { conversationId: CHAT }), access, snapshot({ principals: [] }))), 'management');
+    assert.equal(served(route(toBot('management', BOB, { chatId: CHAT }), access, snapshot({ principals: [] }))), 'management');
   });
 
   it('the agent\'s own conditions stay: enabled, the channel', async () => {
     const access = await indexOf([row()]);
-    const inRoom = toBot('management', BOB, { conversationId: CHAT });
+    const inRoom = toBot('management', BOB, { chatId: CHAT });
     assert.equal(refused(route(inRoom, access, snapshot({ management: { status: 'disabled' } }))), 'agent_disabled');
     assert.equal(refused(route(inRoom, access, snapshot({ management: { availableChannels: ['slack'] } }))), 'agent_not_available');
   });
 
   it('no chain: a giver who has the agent only through a room gives nothing', async () => {
     // Bob has management in CHAT only; he "gave" it to Carl in OTHER_CHAT.
-    const access = await indexOf([row(), row({ conversationId: OTHER_CHAT, principal: 'user:carl@example.org', givenBy: BOB })]);
+    const access = await indexOf([row(), row({ chatId: OTHER_CHAT, principal: 'user:carl@example.org', givenBy: BOB })]);
     assert.equal(
-      refused(route(toBot('management', 'user:carl@example.org', { conversationId: OTHER_CHAT }), access)),
+      refused(route(toBot('management', 'user:carl@example.org', { chatId: OTHER_CHAT }), access)),
       'agent_not_available',
     );
   });
@@ -173,9 +173,9 @@ describe('room access in routing (ADR-0389)', () => {
   it('ADR-0386 item 8: a member that came along may be addressed by a person who has the lead through this room', async () => {
     const access = await indexOf([row()]);
     const hrCameAlong: TeamRoomAccess = (agentId, _type, room) =>
-      agentId === 'id-hr' && room.conversationId === CHAT ? ['id-management'] : [];
-    assert.equal(served(route(toBot('hr', BOB, { conversationId: CHAT }), access, snapshot(), hrCameAlong)), 'hr');
-    assert.equal(refused(route(toBot('hr', BOB, { conversationId: OTHER_CHAT }), access, snapshot(), hrCameAlong)), 'agent_not_available');
+      agentId === 'id-hr' && room.chatId === CHAT ? ['id-management'] : [];
+    assert.equal(served(route(toBot('hr', BOB, { chatId: CHAT }), access, snapshot(), hrCameAlong)), 'hr');
+    assert.equal(refused(route(toBot('hr', BOB, { chatId: OTHER_CHAT }), access, snapshot(), hrCameAlong)), 'agent_not_available');
   });
 
   it('fails closed when the index could not be read', async () => {
@@ -188,6 +188,6 @@ describe('room access in routing (ADR-0389)', () => {
     });
     await index.refresh();
     const access: RoomAccess = (agentId, channelType, room, principal) => index.giversOf(agentId, channelType, room, principal);
-    assert.equal(refused(route(toBot('management', BOB, { conversationId: CHAT }), access)), 'agent_not_available');
+    assert.equal(refused(route(toBot('management', BOB, { chatId: CHAT }), access)), 'agent_not_available');
   });
 });

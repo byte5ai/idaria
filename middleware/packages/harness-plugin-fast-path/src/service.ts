@@ -49,7 +49,7 @@ export const FAST_PATH_SERVICE = 'fastPath';
 /** Active learned plans offered to the router (intents) and planner
  *  (examples) per turn. */
 export const TRIAGE_TOP_K = 5;
-/** Conversations whose last fast-path query is remembered (follow-ups). */
+/** Chats whose last fast-path query is remembered (follow-ups). */
 const MAX_SESSIONS = 500;
 /** Generic tool names kept in the fetch whitelist (process-wide, bounded). */
 const MAX_GENERIC_TOOLS = 500;
@@ -61,7 +61,7 @@ const PLAN_FAILURES: ReadonlySet<string> = new Set(['tool-error', 'unmappable', 
 export interface ChatTriageRequest {
   /** channel name for the channel filter and the logs (web, teams, …) */
   channel: string;
-  /** conversation key (the turn's sessionScope) — follow-up memory */
+  /** chat key (the turn's sessionScope) — follow-up memory */
   sessionKey?: string;
   userMessage: string;
   /** the tools the answering agent itself offers its model on this turn —
@@ -181,9 +181,9 @@ export interface FastPathService {
   settleTriage(outcome: TriageOutcome, result: { ok: true } | { ok: false; reason: string }): void;
   /** Router call → (deterministic) planner call → the query; never throws. */
   triageChatTurn(req: ChatTriageRequest): Promise<ChatTriageOutcome>;
-  /** The last fast-path query answered in conversation `key` (follow-ups). */
+  /** The last fast-path query answered in chat `key` (follow-ups). */
   previousQuery(key: string): PreviousQuery | undefined;
-  /** Remember a fast-path hit of conversation `key` (bounded LRU). */
+  /** Remember a fast-path hit of chat `key` (bounded LRU). */
   rememberQuery(key: string, prev: PreviousQuery): void;
 }
 

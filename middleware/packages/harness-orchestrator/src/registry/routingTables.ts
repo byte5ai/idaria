@@ -23,10 +23,10 @@ export interface DefaultAgentEntryRow {
   readonly updatedAt: Date;
 }
 
-/** A user's stored agent choice in one conversation. */
+/** A user's stored agent choice in one chat. */
 export interface AgentSelectionRow {
   readonly channelType: string;
-  readonly conversationKey: string;
+  readonly chatKey: string;
   /** `user:<id>`. */
   readonly principal: string;
   readonly agentId: string;
@@ -57,7 +57,7 @@ interface DefaultEntryDbRow {
 
 interface SelectionDbRow {
   channel_type: string;
-  conversation_key: string;
+  chat_key: string;
   principal: string;
   agent_id: string;
   selected_at: Date;
@@ -83,7 +83,7 @@ function mapDefaultEntry(row: DefaultEntryDbRow): DefaultAgentEntryRow {
 function mapSelection(row: SelectionDbRow): AgentSelectionRow {
   return {
     channelType: row.channel_type,
-    conversationKey: row.conversation_key,
+    chatKey: row.chat_key,
     principal: row.principal,
     agentId: row.agent_id,
     selectedAt: row.selected_at,
@@ -138,7 +138,7 @@ export class RoutingTables {
   async listSelections(): Promise<readonly AgentSelectionRow[]> {
     try {
       const { rows } = await this.pool.query<SelectionDbRow>(
-        `SELECT channel_type, conversation_key, principal, agent_id, selected_at
+        `SELECT channel_type, chat_key, principal, agent_id, selected_at
            FROM agent_selections`,
       );
       return rows.map(mapSelection);
@@ -150,23 +150,23 @@ export class RoutingTables {
 
   async setSelection(input: Omit<AgentSelectionRow, 'selectedAt'>): Promise<AgentSelectionRow> {
     const { rows } = await this.pool.query<SelectionDbRow>(
-      `INSERT INTO agent_selections (channel_type, conversation_key, principal, agent_id)
+      `INSERT INTO agent_selections (channel_type, chat_key, principal, agent_id)
        VALUES ($1, $2, $3, $4)
-       ON CONFLICT (channel_type, conversation_key, principal)
+       ON CONFLICT (channel_type, chat_key, principal)
        DO UPDATE SET agent_id = EXCLUDED.agent_id, selected_at = now()
-       RETURNING channel_type, conversation_key, principal, agent_id, selected_at`,
-      [input.channelType, input.conversationKey, input.principal, input.agentId],
+       RETURNING channel_type, chat_key, principal, agent_id, selected_at`,
+      [input.channelType, input.chatKey, input.principal, input.agentId],
     );
     const row = rows[0];
     if (!row) throw new Error('setSelection: RETURNING produced no row');
     return mapSelection(row);
   }
 
-  async clearSelection(channelType: string, conversationKey: string, principal: string): Promise<void> {
+  async clearSelection(channelType: string, chatKey: string, principal: string): Promise<void> {
     await this.pool.query(
       `DELETE FROM agent_selections
-        WHERE channel_type = $1 AND conversation_key = $2 AND principal = $3`,
-      [channelType, conversationKey, principal],
+        WHERE channel_type = $1 AND chat_key = $2 AND principal = $3`,
+      [channelType, chatKey, principal],
     );
   }
 

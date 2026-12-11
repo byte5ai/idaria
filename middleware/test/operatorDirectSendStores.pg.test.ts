@@ -129,11 +129,11 @@ describe('operator direct send stores (pg, migration 0140)', { skip: !pgAvailabl
     const again = await log.withPluginLock('@t/settle', (tx) =>
       tx.insert(row({ pluginId: '@t/settle', idempotencyKeyHash: key, outcome: 'sending', keyHeld: true })),
     );
-    await log.settle(again, { outcome: 'delivered', messageId: 'm-1', conversationId: 'c-1', keyHeld: true });
+    await log.settle(again, { outcome: 'delivered', messageId: 'm-1', chatId: 'c-1', keyHeld: true });
     const held = await log.findHeld('@t/settle', key);
     assert.equal(held?.outcome, 'delivered');
     assert.equal(held?.messageId, 'm-1');
-    assert.equal(held?.conversationId, 'c-1');
+    assert.equal(held?.chatId, 'c-1');
   });
 
   it('marks a stale reservation outcome_unknown and keeps its key', async () => {

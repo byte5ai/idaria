@@ -125,7 +125,7 @@ export function runContract(label: string, setup: () => Promise<Seeded | undefin
     it('a memory derived from an unprotected turn stays skipped after the turn is purged (#2278)', async (t) => {
       const s = await setup();
       if (!s) return t.skip('no test database');
-      if (!s.kg.purgeConversationHistory) return t.skip('backend has no history purge');
+      if (!s.kg.purgeChatHistory) return t.skip('backend has no history purge');
       const open = await s.kg.ingestTurn({
         ...turn('s-purged-2278', 4, true),
         userId: PURGED_USER,
@@ -142,7 +142,7 @@ export function runContract(label: string, setup: () => Promise<Seeded | undefin
       await s.embed(mkId);
       for (const ex of await s.kg.listExcerptsForMemory(mkId)) await s.embed(ex.id);
 
-      await s.kg.purgeConversationHistory({ tenantId: s.tenantId, userId: PURGED_USER });
+      await s.kg.purgeChatHistory({ tenantId: s.tenantId, userId: PURGED_USER });
 
       const opts = (excludeUnprotected: boolean) => ({
         queryEmbedding: VECTOR,

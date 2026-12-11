@@ -159,7 +159,7 @@ export function validate(graph: WorkflowGraph, knownRefs?: KnownRefs): Validatio
     if (s.kind === 'human' && !s.human) {
       errors.push({ code: 'human_step_missing_config', message: `human step '${s.id}' has no human config`, nodeIds: [s.id] });
     }
-    // `say` publishes a step's ANSWER into a conversation — only an agent step
+    // `say` publishes a step's ANSWER into a chat — only an agent step
     // produces one. On an action/human/timer step it would silently do nothing,
     // so it is rejected at publish time rather than misleading a graph author.
     if (s.say && s.kind !== 'agent') {

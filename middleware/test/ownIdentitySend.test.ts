@@ -2,8 +2,8 @@
  * #2043 — sending as an agent's OWN channel identity.
  *
  * A facilitator never speaks through another bot. These tests pin what a
- * post into a conversation does once an execution scope authorized it (the
- * delivery behind 'conversationSend@2'; the authorization itself is in
+ * post into a chat does once an execution scope authorized it (the
+ * delivery behind 'chatSend@2'; the authorization itself is in
  * `scopedSendService.test.ts`), the `asAgentSlug` branch of the targeted
  * send, and that a targeted send without `asAgentSlug` behaves as before.
  */
@@ -12,20 +12,20 @@ import { strict as assert } from 'node:assert';
 import { beforeEach, describe, it } from 'node:test';
 
 import type {
-  ConversationRoster,
+  ChatRoster,
   TargetedDeliveryOutcome,
   TargetedMessage,
   TargetedSendOptions,
 } from '@idaria/channel-sdk';
 
-import { ConversationSendRegistry } from '../src/channels/conversationSendRegistry.js';
-import { createConversationSendService } from '../src/channels/conversationSendService.js';
-import { InMemoryConversationMessageStore } from '../src/channels/conversationMessages/store.js';
+import { ChatSendRegistry } from '../src/channels/chatSendRegistry.js';
+import { createChatSendService } from '../src/channels/chatSendService.js';
+import { InMemoryChatMessageStore } from '../src/channels/chatMessages/store.js';
 import { channelUserIdOf, readPoll } from '../src/channels/ownIdentitySend.js';
 import { createTargetedDeliveryService } from '../src/channels/targetedDeliveryService.js';
 import { TargetedSendRegistry } from '../src/channels/targetedSendRegistry.js';
 import {
-  CONVERSATION,
+  CHAT,
   ENGINE,
   hubFixture,
   MARA_KEY,
@@ -33,7 +33,7 @@ import {
   processOf,
   readAll,
   type HubFixture,
-} from './_helpers/conversationMessagesFixture.js';
+} from './_helpers/chatMessagesFixture.js';
 
 const ANNA = '5f0c1a2b-0000-4000-8000-00000000a11a';
 const BEN = '5f0c1a2b-0000-4000-8000-00000000be11';
@@ -43,16 +43,16 @@ interface Sent {
   message: TargetedMessage;
   opts: unknown;
   userRef?: unknown;
-  conversationRef?: unknown;
+  chatRef?: unknown;
 }
 
 describe('own-identity sends', () => {
   let f: HubFixture;
   let sent: Sent[];
   let nextOutcome: TargetedDeliveryOutcome;
-  let roster: ConversationRoster | undefined;
+  let roster: ChatRoster | undefined;
   let identities: Record<string, string | undefined>;
-  let conversationSend: ReturnType<typeof createConversationSendService>;
+  let chatSend: ReturnType<typeof createChatSendService>;
   let targetedSend: ReturnType<typeof createTargetedDeliveryService>;
 
   /** Read through a call, so an earlier "nothing was sent" assertion does not
@@ -62,12 +62,12 @@ describe('own-identity sends', () => {
   let rosterAsked: unknown[][] = [];
 
   beforeEach(async () => {
-    f = hubFixture(new InMemoryConversationMessageStore());
+    f = hubFixture(new InMemoryChatMessageStore());
     sent = [];
     rosterAsked = [];
     nextOutcome = { outcome: 'delivered', messageId: 'msg-1' };
     roster = {
-      conversationType: 'group',
+      chatType: 'group',
       partial: false,
       participants: [
         { userRef: { kind: 'teams-aad', id: ANNA, displayName: 'Anna Köhler' }, externalId: '29:anna-per-bot' },
@@ -84,12 +84,12 @@ describe('own-identity sends', () => {
         return Promise.resolve(roster);
       },
     };
-    const conversationProviders = new ConversationSendRegistry();
-    conversationProviders.register('@idaria/channel-teams', {
+    const chatProviders = new ChatSendRegistry();
+    chatProviders.register('@idaria/channel-teams', {
       channelType: 'teams',
       supports: { asChannelKey: true, mentions: true, poll: true },
-      sendToConversation: (conversationId, message, opts) => {
-        sent.push({ target: conversationId, message, opts });
+      sendToChat: (chatId, message, opts) => {
+        sent.push({ target: chatId, message, opts });
         return Promise.resolve(nextOutcome);
       },
     });
@@ -103,42 +103,42 @@ describe('own-identity sends', () => {
           message,
           opts,
           userRef: target.userRef,
-          conversationRef: target.conversationRef,
+          chatRef: target.chatRef,
         });
         return Promise.resolve(nextOutcome);
       },
     });
-    conversationSend = createConversationSendService({
-      providers: conversationProviders,
+    chatSend = createChatSendService({
+      providers: chatProviders,
       ownIdentity,
     });
     targetedSend = createTargetedDeliveryService({
       providers: targetedProviders,
-      lookupConversationRefs: () => Promise.resolve(new Map([[ANNA, { ref: 'default-bot-1:1' }]])),
+      lookupChatRefs: () => Promise.resolve(new Map([[ANNA, { ref: 'default-bot-1:1' }]])),
       ownIdentity,
     });
     await readAll(f, 'mara');
   });
 
-  /** What `conversationSend@2` hands the delivery once the scope authorized
+  /** What `chatSend@2` hands the delivery once the scope authorized
    *  the post: the subscriptions of the process, to resolve mentions against. */
   const ground = () => ({
     subscriptions: f.hub.subscriptionsOfProcess(ENGINE, processOf('mara').processId, 'mara'),
   });
 
   const post = (over: Record<string, unknown> = {}) =>
-    conversationSend.sendToConversation(
+    chatSend.sendToChat(
       {
         agentSlug: 'mara',
         channelType: 'teams',
-        conversationId: CONVERSATION,
+        chatId: CHAT,
         message: { text: 'Welcome.' },
         ...over,
       } as never,
       ground(),
     );
 
-  describe('conversationSend', () => {
+  describe('chatSend', () => {
     it('reads the roster as the agent own identity, for a mention and for a direct message (#2043)', async () => {
       await post({ message: { text: 'Hi @Anna', mentions: [{ user: ANNA, text: '@Anna' }] } });
       await targetedSend.sendToPrincipal(
@@ -148,14 +148,14 @@ describe('own-identity sends', () => {
       assert.equal(sent.length, 2);
       assert.ok(rosterAsked.length >= 2);
       for (const asked of rosterAsked) {
-        assert.deepEqual(asked, ['teams', CONVERSATION, { asChannelKey: MARA_KEY.toLowerCase() }], 'the key of the subscription, never the default bot');
+        assert.deepEqual(asked, ['teams', CHAT, { asChannelKey: MARA_KEY.toLowerCase() }], 'the key of the subscription, never the default bot');
       }
     });
 
     it('posts as the agent own bot and returns the provider message id', async () => {
       assert.deepEqual(await post(), { outcome: 'delivered', messageId: 'msg-1' });
       assert.deepEqual(sent, [
-        { target: CONVERSATION, message: { text: 'Welcome.' }, opts: { asChannelKey: MARA_KEY } },
+        { target: CHAT, message: { text: 'Welcome.' }, opts: { asChannelKey: MARA_KEY } },
       ]);
     });
 
@@ -243,18 +243,18 @@ describe('own-identity sends', () => {
     it('returns provider unreachability and a provider throw as named outcomes', async () => {
       nextOutcome = { outcome: 'unreachable', code: 'app_not_installed', message: 'not installed in this chat' };
       assert.deepEqual(await post(), nextOutcome);
-      const throwing = new ConversationSendRegistry();
+      const throwing = new ChatSendRegistry();
       throwing.register('c', {
         channelType: 'teams',
         supports: { asChannelKey: true },
-        sendToConversation: () => Promise.reject(new Error('socket hang up')),
+        sendToChat: () => Promise.reject(new Error('socket hang up')),
       });
-      const service = createConversationSendService({
+      const service = createChatSendService({
         providers: throwing,
         ownIdentity: { identityFor: () => ({ channelKey: MARA_KEY }), subscriptions: f.hub },
       });
-      const outcome = await service.sendToConversation(
-        { agentSlug: 'mara', channelType: 'teams', conversationId: CONVERSATION, message: { text: 'x' } },
+      const outcome = await service.sendToChat(
+        { agentSlug: 'mara', channelType: 'teams', chatId: CHAT, message: { text: 'x' } },
         ground(),
       );
       // ADR-0406 — a throw is never quoted; the kernel words it and logs the error.
@@ -292,7 +292,7 @@ describe('own-identity sends', () => {
             // A plugin stating a full reference: only the id is taken, and the
             // roster's own reference (kind, display name) is what goes out.
             { user: { kind: 'made-up-kind', id: BEN, displayName: 'Somebody Else' }, text: '@Ben' },
-            // …and a person who is not in this conversation is not mentioned,
+            // …and a person who is not in this chat is not mentioned,
             // however complete the reference looks.
             { user: { kind: 'teams-aad', id: '99999999-0000-4000-8000-000000000000', displayName: 'Eve' }, text: '@Eve' },
             { user: { kind: 'teams-aad' }, text: '@Nobody' },
@@ -308,20 +308,20 @@ describe('own-identity sends', () => {
       // An older channel plugin: it ignores the third argument and would
       // answer `delivered` after posting through its default bot.
       const legacySent: string[] = [];
-      const legacy = new ConversationSendRegistry();
+      const legacy = new ChatSendRegistry();
       legacy.register('@idaria/channel-teams', {
         channelType: 'teams',
-        sendToConversation: (conversationId) => {
-          legacySent.push(conversationId);
+        sendToChat: (chatId) => {
+          legacySent.push(chatId);
           return Promise.resolve({ outcome: 'delivered', messageId: 'from-the-default-bot' });
         },
       });
-      const service = createConversationSendService({
+      const service = createChatSendService({
         providers: legacy,
         ownIdentity: { identityFor: () => ({ channelKey: MARA_KEY }), subscriptions: f.hub },
       });
-      const outcome = await service.sendToConversation(
-        { agentSlug: 'mara', channelType: 'teams', conversationId: CONVERSATION, message: { text: 'x' } },
+      const outcome = await service.sendToChat(
+        { agentSlug: 'mara', channelType: 'teams', chatId: CHAT, message: { text: 'x' } },
         ground(),
       );
       assert.equal(outcome.outcome === 'unreachable' && outcome.code, 'no_identity');
@@ -331,16 +331,16 @@ describe('own-identity sends', () => {
 
     it('a poll needs a provider that declares polls; mentions degrade to plain text', async () => {
       const got: TargetedMessage[] = [];
-      const partial = new ConversationSendRegistry();
+      const partial = new ChatSendRegistry();
       partial.register('c', {
         channelType: 'teams',
         supports: { asChannelKey: true },
-        sendToConversation: (_conversationId, message) => {
+        sendToChat: (_chatId, message) => {
           got.push(message);
           return Promise.resolve({ outcome: 'delivered' });
         },
       });
-      const service = createConversationSendService({
+      const service = createChatSendService({
         providers: partial,
         ownIdentity: {
           identityFor: () => ({ channelKey: MARA_KEY }),
@@ -348,8 +348,8 @@ describe('own-identity sends', () => {
           getRoster: () => Promise.resolve(roster),
         },
       });
-      const base = { agentSlug: 'mara', channelType: 'teams', conversationId: CONVERSATION };
-      const poll = await service.sendToConversation(
+      const base = { agentSlug: 'mara', channelType: 'teams', chatId: CHAT };
+      const poll = await service.sendToChat(
         {
           ...base,
           message: {
@@ -365,7 +365,7 @@ describe('own-identity sends', () => {
         message: "the 'teams' channel plugin does not declare poll support",
       });
       assert.deepEqual(got, [], 'the question was not posted as plain text instead');
-      const mention = await service.sendToConversation(
+      const mention = await service.sendToChat(
         { ...base, message: { text: '@Ben hello', mentions: [{ user: `user:${BEN}`, text: '@Ben' }] } },
         ground(),
       );
@@ -376,18 +376,18 @@ describe('own-identity sends', () => {
     it('mentions nobody when the process has no subscription to look people up in', async () => {
       // A closing scope may still post after its subscription ended; the
       // text goes out, and nobody is notified through a mention.
-      const outcome = await conversationSend.sendToConversation(
+      const outcome = await chatSend.sendToChat(
         {
           agentSlug: 'mara',
           channelType: 'teams',
-          conversationId: CONVERSATION,
+          chatId: CHAT,
           message: { text: '@Ben the protocol is attached.', mentions: [{ user: `user:${BEN}`, text: '@Ben' }] },
         },
         { subscriptions: [] },
       );
       assert.equal(outcome.outcome, 'delivered');
       assert.deepEqual(sent, [
-        { target: CONVERSATION, message: { text: '@Ben the protocol is attached.' }, opts: { asChannelKey: MARA_KEY } },
+        { target: CHAT, message: { text: '@Ben the protocol is attached.' }, opts: { asChannelKey: MARA_KEY } },
       ]);
     });
   });
@@ -417,7 +417,7 @@ describe('own-identity sends', () => {
           message: { text: 'One step is still open for you.' },
           opts: { asChannelKey: MARA_KEY },
           userRef: { kind: 'teams-aad', id: ANNA, displayName: 'Anna Köhler' },
-          conversationRef: { ref: 'default-bot-1:1' },
+          chatRef: { ref: 'default-bot-1:1' },
         },
       ]);
     });
@@ -439,7 +439,7 @@ describe('own-identity sends', () => {
       assert.deepEqual(sent, []);
     });
 
-    it('writes only to people of a conversation the agent moderates', async () => {
+    it('writes only to people of a chat the agent moderates', async () => {
       const stranger = await dm({ principal: 'user:11111111-0000-4000-8000-000000000000' });
       assert.equal((stranger.deliveries[0]!.outcome as { code: string }).code, 'not_permitted');
       const otherAgent = await dm({ asAgentSlug: 'nora' });
@@ -447,7 +447,7 @@ describe('own-identity sends', () => {
       const otherPlugin = await dm({}, '@acme/snoop');
       assert.equal((otherPlugin.deliveries[0]!.outcome as { code: string }).code, 'not_permitted');
       assert.deepEqual(sent, []);
-      // Without a roster provider, having written in the conversation is enough.
+      // Without a roster provider, having written in the chat is enough.
       roster = undefined;
       assert.equal((await dm()).deliveries[0]!.outcome.outcome, 'unreachable');
       await f.hub.ingest(messageEvent({ author: { kind: 'teams-aad', id: ANNA.toUpperCase() } }));
@@ -514,7 +514,7 @@ describe('own-identity sends', () => {
           message: { text: 'Approval needed.', speaker: { kind: 'system' } },
           opts: undefined,
           userRef: undefined,
-          conversationRef: { ref: 'default-bot-1:1' },
+          chatRef: { ref: 'default-bot-1:1' },
         },
       ]);
     });

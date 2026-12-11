@@ -7,8 +7,8 @@
  * channel, a fixture engine plugin and a scripted model at the provider seam
  * (`_helpers/facilitatorKernelHarness.ts`). The engine works as a plugin
  * does since #2067: a facilitation is a process with an execution scope, and
- * it reads (`conversationMessages@2`), runs turns (`agentTurn@2`) and posts
- * (`conversationSend@2`) as that process. The engine plugin's own suite runs
+ * it reads (`chatMessages@2`), runs turns (`agentTurn@2`) and posts
+ * (`chatSend@2`) as that process. The engine plugin's own suite runs
  * the mirror image against a fake kernel; this one is what that fake has to
  * be true to. What is refused is in `facilitatorContractGuards.pg.test.ts`.
  */
@@ -16,7 +16,7 @@
 import { strict as assert } from 'node:assert';
 import { it } from 'node:test';
 
-import type { ProcessConversationMessageRecord } from '@idaria/plugin-api';
+import type { ProcessChatMessageRecord } from '@idaria/plugin-api';
 
 import {
   ANNA,
@@ -57,14 +57,14 @@ await contractSuite('native facilitators: kernel contract (pg)', 'facilitatorCon
     assert.equal(toolNames.includes('memory'), false, 'no memory tool');
     const system = systemText(request);
     assert.ok(system.includes(NEUTRALITY));
-    // The tool learned its conversation from the kernel, not from the model.
+    // The tool learned its chat from the kernel, not from the model.
     assert.deepEqual(c.k.engine.toolCalls[0], {
       tool: 'facilitation_start',
       input: {},
       context: {
         agentSlug: 'mara',
         channelType: CHANNEL_TYPE,
-        conversationId: CHAT,
+        chatId: CHAT,
         callerPrincipalId: `user:${ANNA}`,
         callerUserRef: { kind: 'teams', id: ANNA },
       },
@@ -75,20 +75,20 @@ await contractSuite('native facilitators: kernel contract (pg)', 'facilitatorCon
     //    The channel's mention gate is lifted.
     const process = c.k.engine.started[0]!;
     assert.ok(process, 'the tool started a process');
-    const reserved = await c.pool.query<{ role: string; conversation_id: string }>(
-      'SELECT role, conversation_id FROM conversation_reservations WHERE process_id = $1 AND released_at IS NULL',
+    const reserved = await c.pool.query<{ role: string; chat_id: string }>(
+      'SELECT role, chat_id FROM chat_reservations WHERE process_id = $1 AND released_at IS NULL',
       [process.processId],
     );
-    assert.deepEqual(reserved.rows, [{ role: 'home', conversation_id: CHAT }]);
+    assert.deepEqual(reserved.rows, [{ role: 'home', chat_id: CHAT }]);
     assert.equal(await c.k.engine.messages.modeOf(process.scope), 'all');
     assert.equal(c.readsAll(maraKey), true);
     assert.equal(c.readsAll('28:someone-else'), false);
 
     // 4. A message that mentions nobody is stored and delivered live, as the
     //    process's.
-    const live: ProcessConversationMessageRecord[] = [];
+    const live: ProcessChatMessageRecord[] = [];
     c.k.engine.messages.onMessage('mara', (r) => void live.push(r));
-    c.k.channel.core.emitConversationMessage!(c.event({}, maraKey));
+    c.k.channel.core.emitChatMessage!(c.event({}, maraKey));
     await c.until('the message is delivered live', () => live.length === 1);
     const vote = live[0]!;
     assert.equal(vote.processId, process.processId);
@@ -114,7 +114,7 @@ await contractSuite('native facilitators: kernel contract (pg)', 'facilitatorCon
       agentSlug: 'mara',
       sessionKey: 'facilitation-1',
       channelType: CHANNEL_TYPE,
-      conversationId: CHAT,
+      chatId: CHAT,
       inboundEventId: vote.eventId,
       input: 'Anna wrote: A > C > B',
       engineContext: 'ENGINE STATE: step prioritise; open contributions: 1.',
@@ -147,7 +147,7 @@ await contractSuite('native facilitators: kernel contract (pg)', 'facilitatorCon
       context: {
         agentSlug: 'mara',
         channelType: CHANNEL_TYPE,
-        conversationId: CHAT,
+        chatId: CHAT,
         inboundEventId: vote.eventId,
         callerPrincipalId: `user:${ANNA}`,
         callerUserRef: { kind: 'teams-aad', id: ANNA, displayName: 'Anna Köhler' },
@@ -156,10 +156,10 @@ await contractSuite('native facilitators: kernel contract (pg)', 'facilitatorCon
     assert.deepEqual(c.k.channel.sent, [], 'the turn posted nothing; the engine sends');
 
     // 7. Send as own identity, drawn from the scope: mention + poll, ids returned.
-    const posted = await c.k.engine.conversationSend.sendToConversation({
+    const posted = await c.k.engine.chatSend.sendToChat({
       agentSlug: 'mara',
       channelType: CHANNEL_TYPE,
-      conversationId: CHAT,
+      chatId: CHAT,
       message: {
         text: '@Ben one contribution is still open. Which date?',
         mentions: [{ user: `user:${BEN}`, text: '@Ben' }],
@@ -181,7 +181,7 @@ await contractSuite('native facilitators: kernel contract (pg)', 'facilitatorCon
     ]);
     assert.equal(c.sent()[0]!.message.poll?.pollId, 'poll-1');
     // …and the poll answer comes back as an event against the card.
-    c.k.channel.core.emitConversationMessage!(
+    c.k.channel.core.emitChatMessage!(
       c.event(
         {
           kind: 'card_answer',
@@ -219,8 +219,8 @@ await contractSuite('native facilitators: kernel contract (pg)', 'facilitatorCon
     assert.equal((stranger.deliveries[0]!.outcome as { code: string }).code, 'not_permitted');
 
     // 9. Edits get kernel revisions, whatever the adapter counts.
-    c.k.channel.core.emitConversationMessage!(c.event({ kind: 'edited', revision: 1, text: 'A > B > C' }, maraKey));
-    c.k.channel.core.emitConversationMessage!(c.event({ kind: 'edited', revision: 1, text: 'B > A > C' }, maraKey));
+    c.k.channel.core.emitChatMessage!(c.event({ kind: 'edited', revision: 1, text: 'A > B > C' }, maraKey));
+    c.k.channel.core.emitChatMessage!(c.event({ kind: 'edited', revision: 1, text: 'B > A > C' }, maraKey));
     await c.until('both edits are delivered live', () => live.length === 4);
     assert.deepEqual(live.slice(2).map((r) => r.revision), [1, 2]);
     const cursor = live[live.length - 1]!.eventId;
@@ -230,8 +230,8 @@ await contractSuite('native facilitators: kernel contract (pg)', 'facilitatorCon
     await c.k.stop();
     c.k = await bootFacilitatorKernel({ pool: c.pool, graceMs: 0 });
     assert.equal(c.readsAll(maraKey), true, 'the subscription survived');
-    c.k.channel.core.emitConversationMessage!(c.event({ kind: 'edited', revision: 1, text: 'C > A > B' }, maraKey));
-    c.k.channel.core.emitConversationMessage!(c.event({ messageId: 'm2', author: { kind: 'teams-aad', id: BEN }, text: 'B > A > C' }, maraKey));
+    c.k.channel.core.emitChatMessage!(c.event({ kind: 'edited', revision: 1, text: 'C > A > B' }, maraKey));
+    c.k.channel.core.emitChatMessage!(c.event({ messageId: 'm2', author: { kind: 'teams-aad', id: BEN }, text: 'B > A > C' }, maraKey));
     await c.until('both events are stored', async () => (await c.k.engine.messages.listSince(process.scope)).events.length === 6);
     const replay = await c.k.engine.messages.listSince(process.scope, { after: cursor });
     assert.deepEqual(
@@ -252,10 +252,10 @@ await contractSuite('native facilitators: kernel contract (pg)', 'facilitatorCon
     await c.k.engine.execution.endScope(process.scopeId, 'facilitation closed');
     await c.until('the subscription ends with the last open scope', () => !c.readsAll(maraKey));
     assert.equal(await c.k.engine.messages.modeOf(process.scope), undefined);
-    const late = await c.k.engine.conversationSend.sendToConversation({
+    const late = await c.k.engine.chatSend.sendToChat({
       agentSlug: 'mara',
       channelType: CHANNEL_TYPE,
-      conversationId: CHAT,
+      chatId: CHAT,
       message: { text: 'too late' },
       authorization: process.authorization,
     });
@@ -266,19 +266,19 @@ await contractSuite('native facilitators: kernel contract (pg)', 'facilitatorCon
     assert.equal(c.sent().some((s) => s.message.text === 'too late'), false);
     await c.flush();
     await c.k.messagesWiring.purge.tick();
-    const left = await c.pool.query('SELECT 1 FROM conversation_message_events');
+    const left = await c.pool.query('SELECT 1 FROM chat_message_events');
     assert.equal(left.rows.length, 0);
     assert.deepEqual((await c.k.engine.messages.listSince(process.scope)).events, []);
   });
 
-  it('two facilitators in one conversation: one process holds it at a time, each keeps its own record', async () => {
+  it('two facilitators in one chat: one process holds it at a time, each keeps its own record', async () => {
     const maraKey = await c.facilitator('mara', 'aaaa-mara');
     const noraKey = await c.facilitator('nora', 'bbbb-nora');
     const mara = await c.moderate('mara');
 
     // The chat is reserved for mara's process. Nora's cannot start there, and
     // without a scope it reads nothing.
-    const home = { channelType: CHANNEL_TYPE, conversationId: CHAT };
+    const home = { channelType: CHANNEL_TYPE, chatId: CHAT };
     const busy = await c.k.engine.execution.openScope({
       agentSlug: 'nora',
       processId: 'nora-too-early',
@@ -286,33 +286,33 @@ await contractSuite('native facilitators: kernel contract (pg)', 'facilitatorCon
       budget: { actions: 5, modelCalls: 5 },
       home,
     });
-    assert.equal(busy.outcome === 'refused' && busy.code, 'conversation_busy');
+    assert.equal(busy.outcome === 'refused' && busy.code, 'chat_busy');
     const early = await c.k.engine.messages.subscribe({ ...c.scope('nora'), processId: 'nora-too-early' }, { mode: 'all' });
     assert.equal(early.outcome === 'refused' && early.code, 'no_scope');
 
     // Teams delivers one human message once per bot; only the copy of the
     // identity whose process reads the chat is stored.
     const shared = c.event({ messageId: 'shared' }, maraKey);
-    c.k.channel.core.emitConversationMessage!(shared);
-    c.k.channel.core.emitConversationMessage!({ ...shared, receivedByChannelKey: noraKey });
-    c.k.channel.core.emitConversationMessage!({ ...shared, receivedByChannelKey: '28:a-third-bot' });
+    c.k.channel.core.emitChatMessage!(shared);
+    c.k.channel.core.emitChatMessage!({ ...shared, receivedByChannelKey: noraKey });
+    c.k.channel.core.emitChatMessage!({ ...shared, receivedByChannelKey: '28:a-third-bot' });
     await c.flush();
     assert.deepEqual(
       (await c.k.engine.messages.listSince(mara.scope)).events.map((e) => [e.messageId, e.receivedByChannelKey]),
       [['shared', maraKey]],
     );
-    assert.equal((await c.pool.query('SELECT 1 FROM conversation_message_events')).rows.length, 1);
+    assert.equal((await c.pool.query('SELECT 1 FROM chat_message_events')).rows.length, 1);
 
     // Mara's process releases the chat: it keeps its record and from now on
     // gets addressed messages only. Nora's process can take the chat.
     c.k.messagesWiring.enableReconcile();
-    await c.k.engine.execution.releaseConversation({ processId: mara.processId, ...home, reason: 'session over' });
+    await c.k.engine.execution.releaseChat({ processId: mara.processId, ...home, reason: 'session over' });
     await c.until('reading follows the released reservation', () => !c.readsAll(maraKey));
     assert.equal(await c.k.engine.messages.modeOf(mara.scope), 'addressed');
     const nora = await c.moderate('nora');
     const second = c.event({ messageId: 'second' }, maraKey);
-    c.k.channel.core.emitConversationMessage!(second);
-    c.k.channel.core.emitConversationMessage!({ ...second, receivedByChannelKey: noraKey });
+    c.k.channel.core.emitChatMessage!(second);
+    c.k.channel.core.emitChatMessage!({ ...second, receivedByChannelKey: noraKey });
     await c.flush();
     const maraEvents = (await c.k.engine.messages.listSince(mara.scope)).events;
     const noraEvents = (await c.k.engine.messages.listSince(nora.scope)).events;
@@ -326,10 +326,10 @@ await contractSuite('native facilitators: kernel contract (pg)', 'facilitatorCon
     // Each posts as itself. Mara's scope still lists the chat, so its process
     // may still post there after the release (the closing words).
     for (const process of [mara, nora]) {
-      const post = await c.k.engine.conversationSend.sendToConversation({
+      const post = await c.k.engine.chatSend.sendToChat({
         agentSlug: process.scope.agentSlug,
         channelType: CHANNEL_TYPE,
-        conversationId: CHAT,
+        chatId: CHAT,
         message: { text: `hello from ${process.scope.agentSlug}` },
         authorization: process.authorization,
       });
@@ -337,10 +337,10 @@ await contractSuite('native facilitators: kernel contract (pg)', 'facilitatorCon
     }
     assert.deepEqual(c.sent().map((s) => s.asChannelKey), [maraKey, noraKey]);
     // A scope of one agent is not a permission for the other.
-    const crossed = await c.k.engine.conversationSend.sendToConversation({
+    const crossed = await c.k.engine.chatSend.sendToChat({
       agentSlug: 'nora',
       channelType: CHANNEL_TYPE,
-      conversationId: CHAT,
+      chatId: CHAT,
       message: { text: 'as nora, under the scope of mara' },
       authorization: mara.authorization,
     });
@@ -365,10 +365,10 @@ await contractSuite('native facilitators: kernel contract (pg)', 'facilitatorCon
     const process = await c.k.engine.openProcess('ida', CHAT);
     const subscribe = await c.k.engine.messages.subscribe(process.scope, { mode: 'all' });
     assert.equal(subscribe.outcome === 'refused' && subscribe.code, 'no_identity');
-    const post = await c.k.engine.conversationSend.sendToConversation({
+    const post = await c.k.engine.chatSend.sendToChat({
       agentSlug: 'ida',
       channelType: CHANNEL_TYPE,
-      conversationId: CHAT,
+      chatId: CHAT,
       message: { text: 'hello' },
       authorization: process.authorization,
     });
@@ -404,7 +404,7 @@ await contractSuite('native facilitators: kernel contract (pg)', 'facilitatorCon
     assert.match(notReady.outcome === 'refused' ? notReady.message : '', /consent_missing: ChatMessage\.Read\.Chat/);
     assert.deepEqual(await c.k.engine.readiness.check(c.scope('mara')), c.k.channel.readiness);
     // The same report through the scoped check, as an authorized action.
-    const checked = await c.k.engine.conversationSend.checkReadiness({
+    const checked = await c.k.engine.chatSend.checkReadiness({
       ...c.scope('mara'),
       authorization: { scopeId: process.scopeId, processId: process.processId, phase: 'active' },
     });
@@ -417,7 +417,7 @@ await contractSuite('native facilitators: kernel contract (pg)', 'facilitatorCon
     });
   });
 
-  it('meeting lifecycle events reach the engine only for a moderated conversation', async () => {
+  it('meeting lifecycle events reach the engine only for a moderated chat', async () => {
     await c.facilitator('mara', 'aaaa-mara');
     const seen: string[] = [];
     c.k.engine.capabilities.onSessionEvent!('mara', (e) => void seen.push(`${e.kind}:${e.participants?.[0]?.principalId ?? '-'}`));
@@ -425,7 +425,7 @@ await contractSuite('native facilitators: kernel contract (pg)', 'facilitatorCon
       c.k.channel.core.emitSessionEvent!({
         channelId: CHANNEL_PLUGIN,
         channelType: CHANNEL_TYPE,
-        conversationId: CHAT,
+        chatId: CHAT,
         sessionRef: 'meeting-1',
         kind,
         ...(kind === 'participant_joined' ? { participants: [{ kind: 'teams-aad', id: ANNA }] } : {}),

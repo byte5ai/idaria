@@ -56,7 +56,7 @@ export interface TeamsTeamSummary {
 }
 
 /**
- * What kind of conversation a listed chat is.
+ * What kind of chat a listed chat is.
  *
  * Spelled the way GRAPH spells it (`oneOnOne`, not `one-on-one`) because this
  * is a mirrored connector contract, not our own vocabulary. The translation
@@ -72,7 +72,7 @@ export type TeamsChatType = 'group' | 'oneOnOne' | 'meeting';
 
 /** One row of {@link TeamsTargetDirectoryMethods.listChats}. */
 export interface TeamsChatSummary {
-  /** Full conversation id (`19:…@thread.v2` / `19:…@unq.gbl.spaces`). */
+  /** Full chat id (`19:…@thread.v2` / `19:…@unq.gbl.spaces`). */
   readonly id: string;
   /**
    * The chat's title, or `null` when it has none — which is the ordinary case

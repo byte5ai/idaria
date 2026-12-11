@@ -15,7 +15,7 @@ export function webIdentityDelivery(): ContributionDelivery {
 export interface PostedContribution {
   readonly slug: string;
   readonly channelKey: string;
-  readonly conversationId: string;
+  readonly chatId: string;
   readonly text: string;
 }
 
@@ -30,12 +30,12 @@ export function ownBotDelivery(opts: { readonly outcome?: PostOutcome } = {}): {
     delivery: {
       connect: async () => ({
         connected: true,
-        identity: { kind: 'channel', channelType: 'teams', conversationId: '19:sales@thread.v2', channelKey: '28:ben' },
+        identity: { kind: 'channel', channelType: 'teams', chatId: '19:sales@thread.v2', channelKey: '28:ben' },
       }),
       startTyping: () => () => undefined,
-      post: async ({ channelKey, conversationId }, speaker, text) => {
+      post: async ({ channelKey, chatId }, speaker, text) => {
         if (opts.outcome !== undefined) return opts.outcome;
-        posted.push({ slug: speaker.slug, channelKey, conversationId, text });
+        posted.push({ slug: speaker.slug, channelKey, chatId, text });
         return 'delivered';
       },
     },

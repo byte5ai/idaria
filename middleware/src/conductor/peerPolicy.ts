@@ -18,10 +18,10 @@ import {
   type OrchestratorRegistry,
 } from '@idaria/orchestrator';
 
-/** `(channelType, conversationId, agentSlug) → may this agent talk to peers here?` */
+/** `(channelType, chatId, agentSlug) → may this agent talk to peers here?` */
 export type PeerGate = (
   channelType: string,
-  conversationId: string,
+  chatId: string,
   agentSlug: string,
 ) => Promise<boolean>;
 
@@ -43,12 +43,12 @@ export interface PeerPolicyDeps {
  * BOTH sides: the caller and the peer. Empty outside a channel turn.
  */
 export function createChatPeerAgentsProvider(deps: {
-  resolveTurn: () => { channelType: string; conversationId: string; botChannelKey?: string } | undefined;
+  resolveTurn: () => { channelType: string; chatId: string; botChannelKey?: string } | undefined;
   resolveOpener: (channelType: string, botChannelKey: string) => string | undefined;
   /** Present bots with their identity key, e.g. Teams `28:<appId>`. */
   listPresent: (
     channelType: string,
-    conversationId: string,
+    chatId: string,
   ) => Promise<readonly { slug: string; name: string; channelKey: string }[]>;
   peerGate: PeerGate;
 }): () => Promise<
@@ -67,12 +67,12 @@ export function createChatPeerAgentsProvider(deps: {
     if (!turn || !turn.botChannelKey) return [];
     const caller = deps.resolveOpener(turn.channelType, turn.botChannelKey);
     if (!caller) return [];
-    if (!(await deps.peerGate(turn.channelType, turn.conversationId, caller))) return [];
-    const present = (await deps.listPresent(turn.channelType, turn.conversationId)).filter(
+    if (!(await deps.peerGate(turn.channelType, turn.chatId, caller))) return [];
+    const present = (await deps.listPresent(turn.channelType, turn.chatId)).filter(
       (p) => p.slug !== caller,
     );
     const verdicts = await Promise.all(
-      present.map((p) => deps.peerGate(turn.channelType, turn.conversationId, p.slug)),
+      present.map((p) => deps.peerGate(turn.channelType, turn.chatId, p.slug)),
     );
     return present
       .filter((_, i) => verdicts[i] === true)
@@ -89,7 +89,7 @@ export function createChatPeerAgentsProvider(deps: {
 }
 
 export function createPeerGate(deps: PeerPolicyDeps): PeerGate {
-  return async (channelType, conversationId, agentSlug) => {
+  return async (channelType, chatId, agentSlug) => {
     const agent = deps.getRegistry()?.get(agentSlug)?.agent;
     if (!agent) return false;
     // #2060 — a facilitator neither talks to other agents nor is addressed by
@@ -100,10 +100,10 @@ export function createPeerGate(deps: PeerPolicyDeps): PeerGate {
     if (!deps.listChannelPeerPolicies) return false;
     let rows: readonly AgentChannelPolicyRow[];
     try {
-      rows = await deps.listChannelPeerPolicies(channelType, conversationId);
+      rows = await deps.listChannelPeerPolicies(channelType, chatId);
     } catch (err) {
       deps.log?.(
-        `[conductor] peer-policy lookup for ${channelType}/${conversationId} failed: ${err instanceof Error ? err.message : String(err)}`,
+        `[conductor] peer-policy lookup for ${channelType}/${chatId} failed: ${err instanceof Error ? err.message : String(err)}`,
       );
       return false;
     }

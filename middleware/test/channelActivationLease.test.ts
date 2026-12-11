@@ -470,8 +470,8 @@ void describe('the core API of a revoked activation (ADR 0448)', () => {
       handleTurnStream: async function* () {
         yield* [];
       },
-      emitConversationEvent: (event: unknown) => emitted.push(event),
-      emitConversationMessage: (event: unknown) => emitted.push(event),
+      emitChatEvent: (event: unknown) => emitted.push(event),
+      emitChatMessage: (event: unknown) => emitted.push(event),
       registerRosterProvider: (_id: string, provider: unknown) => registered.push(provider),
     } as unknown as CoreApi;
     const scoped = scopeCoreApiToChannel(core, CHANNEL_ID, claims, () => undefined, lease);
@@ -483,10 +483,10 @@ void describe('the core API of a revoked activation (ADR 0448)', () => {
       () => scoped.registerRosterProvider?.(CHANNEL_ID, { channelType: CHANNEL_TYPE } as never),
       ActivationRevokedError,
     );
-    scoped.emitConversationEvent?.({ channelType: CHANNEL_TYPE } as never);
+    scoped.emitChatEvent?.({ channelType: CHANNEL_TYPE } as never);
     // a membership event may leave the type out; it is dropped as well
-    scoped.emitConversationEvent?.({ conversationId: 'c-1' } as never);
-    scoped.emitConversationMessage?.({ channelType: CHANNEL_TYPE } as never);
+    scoped.emitChatEvent?.({ chatId: 'c-1' } as never);
+    scoped.emitChatMessage?.({ channelType: CHANNEL_TYPE } as never);
     await assert.rejects(async () => {
       for await (const _event of scoped.handleTurnStream({ text: 'hi' } as never)) {
         // a refused turn yields nothing

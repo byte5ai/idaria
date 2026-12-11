@@ -10,7 +10,7 @@
 // reserves its log row under a lock before the channel is called (no double
 // send, no limit overrun, no automatic resend after a crash).
 //
-// What this path never does: subscribe the agent to the conversation, open
+// What this path never does: subscribe the agent to the chat, open
 // an execution scope or make the person a member of a process. A follow-up
 // message goes through `send` and the policy again (security review #13).
 
@@ -100,7 +100,7 @@ export interface OperatorDirectSendDeps {
   /** The agent's OWN identity on a channel; never the default bot. */
   readonly identityFor: (agentSlug: string, channelType: string) => { channelKey: string } | undefined;
   readonly disclosure?: OwnIdentityDisclosure;
-  readonly lookupConversationRefs?: (principalIds: string[], channelType: string) => Promise<Map<string, unknown>>;
+  readonly lookupChatRefs?: (principalIds: string[], channelType: string) => Promise<Map<string, unknown>>;
   /** Whether the call runs inside a model turn (ADR-0393/0409: the kernel's
    *  turn register, never the plugin's scope). */
   readonly inModelTurn: () => boolean;
@@ -238,7 +238,7 @@ function answerHeld(held: HeldSend, requestHash: string, now: Date): OperatorDir
     return {
       outcome: 'delivered',
       ...(held.messageId ? { messageId: held.messageId } : {}),
-      ...(held.conversationId ? { conversationId: held.conversationId } : {}),
+      ...(held.chatId ? { chatId: held.chatId } : {}),
       deliveredAt: held.decidedAt.toISOString(),
       replayed: true,
     };
@@ -348,7 +348,7 @@ export function createOperatorDirectSendService(
       return {
         outcome: refused(
           'in_model_turn',
-          'operatorDirectSend cannot be called from inside a model turn; an agent answers in the conversation it is in',
+          'operatorDirectSend cannot be called from inside a model turn; an agent answers in the chat it is in',
         ),
       };
     }
@@ -485,10 +485,10 @@ export function createOperatorDirectSendService(
     if (!provider) {
       outcome = unreachable('channel_error', `no channel plugin sends on '${request.channelType}' any more`);
     } else {
-      const refs = deps.lookupConversationRefs
-        ? await deps.lookupConversationRefs([principalId], request.channelType).catch(() => new Map<string, unknown>())
+      const refs = deps.lookupChatRefs
+        ? await deps.lookupChatRefs([principalId], request.channelType).catch(() => new Map<string, unknown>())
         : new Map<string, unknown>();
-      const conversationRef = refs.get(principalId);
+      const chatRef = refs.get(principalId);
       const marked = markOwnIdentityMessage(
         deps.disclosure,
         { agentSlug: request.agentSlug, channelType: request.channelType, target: `user:${principalId}` },
@@ -498,7 +498,7 @@ export function createOperatorDirectSendService(
       try {
         const answered: TargetedDeliveryOutcome = boundUnreachableOutcome(
           await provider.sendToUser(
-            { principalId, userRef: reach.userRef, ...(conversationRef !== undefined ? { conversationRef } : {}) },
+            { principalId, userRef: reach.userRef, ...(chatRef !== undefined ? { chatRef } : {}) },
             marked.message,
             { asChannelKey: reach.channelKey },
           ),
@@ -510,7 +510,7 @@ export function createOperatorDirectSendService(
           outcome = {
             outcome: 'delivered',
             ...(answered.messageId ? { messageId: answered.messageId } : {}),
-            ...(answered.conversationId ? { conversationId: answered.conversationId } : {}),
+            ...(answered.chatId ? { chatId: answered.chatId } : {}),
             deliveredAt: now().toISOString(),
             replayed: false,
           };
@@ -539,7 +539,7 @@ export function createOperatorDirectSendService(
         await deps.sendLog.settle(reservedId, {
           outcome: 'delivered',
           ...(outcome.messageId ? { messageId: outcome.messageId } : {}),
-          ...(outcome.conversationId ? { conversationId: outcome.conversationId } : {}),
+          ...(outcome.chatId ? { chatId: outcome.chatId } : {}),
           keyHeld: true,
         });
       } else if (outcome.outcome === 'unreachable') {

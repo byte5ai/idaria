@@ -3,7 +3,7 @@
  * context that owns it.
  *
  * Measured on main b137610d: with the agent in `enforce-strict`, the context
- * notes were separated, but an earlier Teams conversation still reached a
+ * notes were separated, but an earlier Teams chat still reached a
  * Telegram turn of the same agent three ways:
  *
  *   (a) the `memory` tool could read its transcript under `/memories/sessions/`
@@ -15,7 +15,7 @@
  * the graph and the recall assembler are the production classes, only the
  * model is scripted — and inspect what actually went into the model's
  * requests. The control runs the same script in `enforce`, where cross-
- * conversation recall within the agent is the documented behaviour, and must
+ * chat recall within the agent is the documented behaviour, and must
  * show the leak: otherwise these tests could pass because the content never
  * existed rather than because it was kept out.
  */
@@ -136,7 +136,7 @@ async function teamsThenTelegram(mode: ContextMemoryMode): Promise<Run> {
   const requests: string[] = [];
   const orchestrator = new Orchestrator({
     // ADR-0428 — the agent's automatic memory switch is on: its turns are
-    // knowledge, recallable across conversations (the CONTROL relies on it).
+    // knowledge, recallable across chats (the CONTROL relies on it).
     memoryExtractionAllowed: () => Promise.resolve(true),
     provider: recordingProvider(
       [
@@ -191,7 +191,7 @@ async function teamsThenTelegram(mode: ContextMemoryMode): Promise<Run> {
   return { telegramRequests: requests.slice(before), telegramAnswer };
 }
 
-describe('enforce-strict keeps another channel’s conversation out of a turn', () => {
+describe('enforce-strict keeps another channel’s chat out of a turn', () => {
   it('CONTROL: in enforce the Teams content reaches the Telegram turn', async () => {
     const run = await teamsThenTelegram('enforce');
     // Each of the three paths on its own, so each strict assertion below is
@@ -201,19 +201,19 @@ describe('enforce-strict keeps another channel’s conversation out of a turn', 
     assert.ok(run.telegramRequests[2]!.includes('conv-kranich'), 'control: the memory tool did not list the transcript');
   });
 
-  it('enforce-strict: no recall, no graph hit and no transcript from the Teams conversation', async () => {
+  it('enforce-strict: no recall, no graph hit and no transcript from the Teams chat', async () => {
     const run = await teamsThenTelegram('enforce-strict');
     assert.equal(run.telegramRequests.length, 3, 'the scripted Telegram turn did not run to its end');
 
     // (c) automatic recall — the FIRST request is built before any tool runs.
     assert.ok(
       !run.telegramRequests[0]!.includes(SECRET),
-      'automatic recall put the Teams conversation into the Telegram prompt',
+      'automatic recall put the Teams chat into the Telegram prompt',
     );
     // (b) query_knowledge_graph — its result is in the SECOND request.
     assert.ok(
       !run.telegramRequests[1]!.includes(SECRET),
-      'query_knowledge_graph returned the Teams conversation',
+      'query_knowledge_graph returned the Teams chat',
     );
     // (a) the memory tool — its result is in the THIRD request.
     assert.ok(

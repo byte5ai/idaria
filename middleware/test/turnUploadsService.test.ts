@@ -41,7 +41,7 @@ const IDENTITY: AgentTurnIdentity = {
     senderPrincipal: 'user:teams-user-1',
     turnKey: 'turn-key-1',
     messageId: 'msg-2',
-    channelConversationId: 'a:conv-1',
+    channelChatId: 'a:conv-1',
   },
 };
 
@@ -214,7 +214,7 @@ describe('ADR-0415 · turnUploads@1 reach', () => {
     assert.equal(query.senderPrincipal, 'user:teams-user-1');
     assert.equal(query.turnKey, 'turn-key-1');
     assert.equal(query.messageId, 'msg-2');
-    assert.equal(query.channelConversationId, 'a:conv-1');
+    assert.equal(query.channelChatId, 'a:conv-1');
     assert.equal(query.windowStart, null, 'no window by default');
     assert.equal(query.boundRetentionCutoff, null, 'no general retention by default');
     assert.equal(query.readRetentionCutoff.toISOString(), '2026-11-24T10:00:00.000Z', '14 days before now');

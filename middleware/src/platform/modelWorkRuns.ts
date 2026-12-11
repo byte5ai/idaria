@@ -17,7 +17,7 @@ import { signedInEmail } from '../auth/signedInUser.js';
  *     regrouping, bulk promotion, a builder's chat …). It runs under the
  *     starting operator, with exactly the effects it declares; its model
  *     calls share one budget, a deadline and a cancel. It never posts to a
- *     team conversation.
+ *     team chat.
  *   - A MAINTENANCE RUN keeps an index current (the embedding backfill). It
  *     only embeds, never completes or transcribes, has a deadline per run and
  *     never posts to people.

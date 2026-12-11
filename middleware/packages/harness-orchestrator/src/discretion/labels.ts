@@ -29,7 +29,7 @@ export function readersOf(ids: readonly string[]): Readers {
 
 /**
  * A label. Three kinds:
- * - `context`: the conversation or memory context the information entered
+ * - `context`: the chat or memory context the information entered
  *   from, with the people who may know it;
  * - `source`: the system a capability result came from. `restricted` marks a
  *   system the operator declared restricted: its data reaches no integration

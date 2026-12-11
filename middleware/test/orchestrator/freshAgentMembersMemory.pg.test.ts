@@ -3,7 +3,7 @@
  * without naming a context-memory mode (as the operator API does) is stored
  * in `members` (migration 0099 default), the registry builds it with a
  * `members` binder (`buildForAgent`), and in that mode a recall in a
- * conversation where someone present does not own the knowledge returns
+ * chat where someone present does not own the knowledge returns
  * nothing of it, while the same recall works when only owners are present.
  *
  * `buildOrchestratorForAgent` keeps `contextMemory ?? 'off'` only for configs

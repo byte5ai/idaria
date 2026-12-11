@@ -88,7 +88,7 @@ export class PostgresAttachmentBindingStore implements AttachmentBindingStore {
     await this.pool.query(
       `INSERT INTO attachment_scope_bindings
          (storage_key, scope_kind, scope_ref, upload_id, sender_principal, turn_key,
-          message_id, reply_to_message_id, channel_conversation_id, file_name, media_type, size_bytes,
+          message_id, reply_to_message_id, channel_chat_id, file_name, media_type, size_bytes,
           withheld_from_models)
        VALUES ($1, $2, $3, $4::uuid, $5, $6, $7, $8, $9, $10, $11, $12, $13)
        ON CONFLICT (storage_key) DO NOTHING`,
@@ -101,7 +101,7 @@ export class PostgresAttachmentBindingStore implements AttachmentBindingStore {
         upload?.turnKey ?? null,
         upload?.messageId ?? null,
         upload?.replyToMessageId ?? null,
-        upload?.channelConversationId ?? null,
+        upload?.channelChatId ?? null,
         upload?.fileName ?? null,
         upload?.mediaType ?? null,
         upload?.sizeBytes ?? null,

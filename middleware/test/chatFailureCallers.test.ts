@@ -202,7 +202,7 @@ describe('ADR-0404 kernel callers: a degraded turn is no result and is not repea
       getRegistry: () => registry,
       log: (line: string) => lines.push(line),
     });
-    const teams = { channelType: 'teams', scope: { kind: 'conversation', conversationId: '19:sales@thread.v2' } } as const;
+    const teams = { channelType: 'teams', scope: { kind: 'chat', chatId: '19:sales@thread.v2' } } as const;
     const request: ConsultRequest = {
       fromAgentSlug: 'anna', fromTurnId: 't-1', toAgentSlug: 'ben', request: 'Lege das Angebot an.',
       callsThisTurn: 0, sequence: 1, origin: teams,
@@ -231,10 +231,10 @@ describe('ADR-0404 trigger firings', () => {
     id: '22222222-2222-2222-2222-222222222222',
     agentSlug: 'erika',
     origin: 'agent',
-    contextKind: 'conversation',
+    contextKind: 'chat',
     contextId: 'teams:19:abc',
     deliveryChannel: 'teams',
-    deliveryRef: { conversationId: '19:abc' },
+    deliveryRef: { chatId: '19:abc' },
     target: null,
     discretion: null,
     purpose: 'Rechnungen',

@@ -1,6 +1,6 @@
 /**
  * `turnNodeId(scope, time)` is millisecond-keyed and the graph upserts by it.
- * Two turns of one conversation written in the same millisecond therefore
+ * Two turns of one chat written in the same millisecond therefore
  * used to become ONE record: the later turn's text over whatever the earlier
  * one kept. The logger now times each turn past its last stamp, so every turn
  * stays its own record. The clock is held still here; nothing waits.

@@ -1,6 +1,6 @@
 /**
  * Channel-agnostic store interfaces. Today both the kernel and the Teams
- * channel collaborate via concrete classes (`ConversationHistoryStore`,
+ * channel collaborate via concrete classes (`ChatHistoryStore`,
  * `TeamsAttachmentStore`) — these interfaces capture the minimal surface
  * so a Slack / Telegram / WhatsApp connector can provide its own impl
  * without pulling in kernel-internal concretions.
@@ -12,7 +12,7 @@
  */
 
 /** A single round-trip: user message + assistant answer. */
-export interface ConversationTurn {
+export interface ChatHistoryTurn {
   userMessage: string;
   assistantAnswer: string;
   /** Unix epoch ms. Stores MAY ignore absent values. */
@@ -20,21 +20,21 @@ export interface ConversationTurn {
 }
 
 /**
- * Per-conversation-scope history buffer. Scope is a channel-native
- * conversation id (Teams `conversationReference`, Slack channel+thread,
+ * Per-chat-scope history buffer. Scope is a channel-native
+ * chat id (Teams `conversationReference`, Slack channel+thread,
  * Telegram chat id, …) — connectors own the scoping convention. Stores
  * enforce a retention policy (TTL, max-turns, LRU eviction) — callers
  * MUST NOT rely on unlimited history.
  */
-export interface ConversationHistoryStore {
+export interface ChatHistoryStore {
   /** Recent turns for this scope, newest last. Returns [] if scope unknown. */
-  get(scope: string): ConversationTurn[];
+  get(scope: string): ChatHistoryTurn[];
 
   /**
    * Append a completed turn. Implementations SHOULD drop empty turns
    * (both strings empty) silently.
    */
-  append(scope: string, turn: ConversationTurn): void;
+  append(scope: string, turn: ChatHistoryTurn): void;
 
   /** Drop all state for a scope. Optional — not every store supports it. */
   clear?(scope: string): void;

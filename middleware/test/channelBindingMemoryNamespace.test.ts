@@ -30,7 +30,7 @@ import { ChannelResolver } from './_helpers/kernelBuiltHoldersSrc.js';
 
 const A_ID = '00000000-0000-0000-0000-00000000000a';
 const B_ID = '00000000-0000-0000-0000-00000000000b';
-/** One conversation id both Agents log under — so namespace separation, not a
+/** One chat id both Agents log under — so namespace separation, not a
  *  distinct base id, is what keeps their turns apart. */
 const CONV = 'thread-42';
 
@@ -114,7 +114,7 @@ async function harness(): Promise<{
 test('a bound channel turn is logged under its owning Agent\'s graph namespace', async () => {
   const { resolver, graph } = await harness();
 
-  // Two turns, same conversation id, arriving on two different bound keys.
+  // Two turns, same chat id, arriving on two different bound keys.
   const routedA = resolver.resolve('teams', 'key-a');
   const routedB = resolver.resolve('teams', 'key-b');
   assert.equal(routedA.decision, 'bound');
@@ -137,7 +137,7 @@ test('a bound channel turn is logged under its owning Agent\'s graph namespace',
   });
 
   // Each turn lives ONLY under its Agent's qualified scope — no collision on
-  // the shared conversation id, no unqualified leak.
+  // the shared chat id, no unqualified leak.
   const a = await graph.getSession(`${slugA}::${CONV}`);
   const b = await graph.getSession(`${slugB}::${CONV}`);
   assert.equal(a?.turns.length, 1);

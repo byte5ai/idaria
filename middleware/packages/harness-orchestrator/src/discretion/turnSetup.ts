@@ -1,7 +1,7 @@
 /**
- * Spec 2042 §5.11 — what a turn starts with: its own conversation context
+ * Spec 2042 §5.11 — what a turn starts with: its own chat context
  * (key and readers) and the label a message from a person carries ("the
- * conversation context and its members").
+ * chat context and its members").
  */
 
 import { formatSessionScope, type TurnOrigin } from '@idaria/channel-sdk';
@@ -10,13 +10,13 @@ import { readersOf, UNKNOWN_READERS, type DiscretionLabel, type Readers } from '
 import type { TurnAudience } from '../turnAudience.js';
 
 /**
- * The context key of a turn's conversation, or undefined for a turn without
+ * The context key of a turn's chat, or undefined for a turn without
  * an origin (web chat, API, internal runs); see {@link ownerContextKey}.
  * Prefers the id the channel stated; falls back to the scope it gave.
  */
-export function conversationContextKey(origin: TurnOrigin | undefined): string | undefined {
+export function chatContextKey(origin: TurnOrigin | undefined): string | undefined {
   if (!origin) return undefined;
-  const native = origin.channelConversationId ?? formatSessionScope(origin.scope);
+  const native = origin.channelChatId ?? formatSessionScope(origin.scope);
   return `${origin.channelType}:${native}`;
 }
 
@@ -32,8 +32,8 @@ export function readersFromAudience(audience: TurnAudience): Readers {
   return audience.kind === 'known' ? readersOf(audience.members) : UNKNOWN_READERS;
 }
 
-/** The label of a person's message in this conversation. */
-export function conversationLabel(key: string, readers: Readers): DiscretionLabel {
+/** The label of a person's message in this chat. */
+export function chatLabel(key: string, readers: Readers): DiscretionLabel {
   return { kind: 'context', key, readers };
 }
 

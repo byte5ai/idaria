@@ -12,7 +12,7 @@ import type { ChannelKind, KnowledgeGraph, ProcessMemoryService } from '@idaria/
  * it took.
  *
  * With a resolved person the purge also reaches what belongs to them beyond
- * memory and conversations: their datasets, the processes they created and
+ * memory and chats: their datasets, the processes they created and
  * their identity nodes (display name, e-mail).
  */
 
@@ -65,7 +65,7 @@ export async function resolveUserSelector(
   return found ? { idariaUserId: found, via: 'channel_identity' } : null;
 }
 
-/** What a user purge removes beyond memory and conversations. */
+/** What a user purge removes beyond memory and chats. */
 export interface UserDataCounts {
   datasets: number;
   processes: number;

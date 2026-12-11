@@ -37,7 +37,7 @@ export function resolveScopedBundle<B>(
   return instanceDefault ? registry.get(instanceDefault)?.built.bundle : undefined;
 }
 
-export const NO_ORCHESTRATOR_MESSAGE = 'no agent is assigned to this conversation';
+export const NO_ORCHESTRATOR_MESSAGE = 'no agent is assigned to this chat';
 
 /**
  * A `ChatAgent` that resolves its target per call via {@link resolveScopedBundle}

@@ -218,7 +218,7 @@ describe('execute tool — ADR-0407 plugin sandboxes', () => {
     const first = await handler({ command: 'echo hi' });
     const second = await handler({ command: 'echo hi' });
     for (const raw of [first, second]) {
-      assert.match(raw, /^Error: execute — refused: this call runs outside a conversation/);
+      assert.match(raw, /^Error: execute — refused: this call runs outside a chat/);
     }
     assert.equal(backend.provisionCalls.length, 0, 'turn-less callers must not share one sandbox');
     await runInPluginSandbox('@acme/caller', () => handler({ command: 'echo hi' }));
@@ -229,7 +229,7 @@ describe('execute tool — ADR-0407 plugin sandboxes', () => {
     const backend = new StubBackend();
     const handler = createExecuteHandler({ backend });
     const raw = await turnContext.run({ turnId: '', turnDate: '2026-08-20' }, () => handler({ command: 'echo hi' }));
-    assert.match(raw, /^Error: execute — refused: this call runs outside a conversation/);
+    assert.match(raw, /^Error: execute — refused: this call runs outside a chat/);
     assert.equal(backend.provisionCalls.length, 0);
   });
 

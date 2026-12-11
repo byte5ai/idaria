@@ -9,7 +9,7 @@ import type { GraphNode, GraphNodeType, KnowledgeGraph } from '@idaria/plugin-ap
  * derived from them, run traces with tool arguments. Inside a turn that runs
  * under a shield this filter keeps:
  *
- *  - reference nodes that hold no conversation text (sessions, entities,
+ *  - reference nodes that hold no chat text (sessions, entities,
  *    users, channel identities);
  *  - a Turn not stored `unprotected`;
  *  - a Fact or a Plan linked to a known Turn, none of them `unprotected`

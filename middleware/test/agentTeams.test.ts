@@ -101,8 +101,8 @@ describe('agent teams: who reads the relation', () => {
   /** Ways code reaches the relation: the tables, the store, its edges. */
   const TEAM_ACCESS: readonly RegExp[] = [
     /\bagent_team_members\b/,
-    /\bconversation_team_invites\b/,
-    /\bconversation_agent_presence\b/,
+    /\bchat_team_invites\b/,
+    /\bchat_agent_presence\b/,
     /\bAgentTeamStore\b/,
     /\bagentTeamStore\b/,
     /\bagentTeams\b/,
@@ -127,7 +127,7 @@ describe('agent teams: who reads the relation', () => {
   it('the guard sees every way of reaching the relation', () => {
     const samples = [
       'SELECT lead_agent_id FROM agent_team_members',
-      'INSERT INTO conversation_team_invites (status) VALUES ($1)',
+      'INSERT INTO chat_team_invites (status) VALUES ($1)',
       'const store = new AgentTeamStore(pool);',
       'await agentTeamStore.membersOf(id);',
       'options.agentTeams?.listEdges()',
@@ -207,7 +207,7 @@ describe('agent teams: who reads the relation', () => {
       // presence row and the people who joined later without being covered.
       // None of it reaches a turn: routing reads room access through its own
       // index (`roomAccessIndex.ts`).
-      'agentTeamStore.noteRoomAccess(channelType, conversationId, agentId, result),',
+      'agentTeamStore.noteRoomAccess(channelType, chatId, agentId, result),',
       'agentTeamStore.noteRoomAccessUncovered(channelType, rooms, agentId, people),',
       // the operator agents router (list, delete) and the agent graph
       'agentTeams: agentTeamStore,',
@@ -255,7 +255,7 @@ describe('agent teams: who reads the relation', () => {
 
 describe('room access: who reads it (ADR-0389)', () => {
   /** Ways code reaches the room access record. */
-  const ROOM_ACCESS: readonly RegExp[] = [/\bconversation_room_access\b/, /\bRoomAccessStore\b/, /\broomAccessStore\b/];
+  const ROOM_ACCESS: readonly RegExp[] = [/\bchat_room_access\b/, /\bRoomAccessStore\b/, /\broomAccessStore\b/];
 
   async function sources(dir: string): Promise<string[]> {
     const out: string[] = [];

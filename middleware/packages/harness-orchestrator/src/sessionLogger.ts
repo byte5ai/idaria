@@ -24,7 +24,7 @@ import {
 } from './runTraceObservability.js';
 
 export interface SessionLogEntry {
-  /** Scope identifier — Teams conversation id, 'http', etc. Becomes a safe dir name. */
+  /** Scope identifier — Teams chat id, 'http', etc. Becomes a safe dir name. */
   scope: string;
   userMessage: string;
   assistantAnswer: string;
@@ -99,7 +99,7 @@ export interface SessionLogEntry {
   unprotected?: boolean;
   /**
    * #2582 / ADR-0428 — the agent's automatic memory is off: the turn is kept
-   * for the conversation's own tail only (`TurnIngest.tailOnly`: no embedding,
+   * for the chat's own tail only (`TurnIngest.tailOnly`: no embedding,
    * no cross-session recall, no entity edges, never promoted). Handed to the
    * graph; the transcript block carries only the mark (#2612), so a startup
    * backfill replays the turn tail-only too.
@@ -157,7 +157,7 @@ export class SessionLogger {
      * this logger (= `config.agentId`). When set, every Turn is ingested
      * under the qualified graph scope `<agentSlug>::<scope>` so recall can
      * constrain to this Agent's own turns. The MARKDOWN transcript path is
-     * left on the raw (sanitized) scope — it is a shared, conversation-keyed
+     * left on the raw (sanitized) scope — it is a shared, chat-keyed
      * human/recovery artifact (decision A3a). When undefined (legacy
      * single-agent boot / tests), the graph scope stays unqualified exactly
      * as before. MUST match the qualification the orchestrator applies to the
@@ -186,7 +186,7 @@ export class SessionLogger {
    * The time of a turn that brings none of its own: the clock, or one
    * millisecond past the last stamp when the clock has not moved on since.
    * `turnNodeId(scope, time)` is millisecond-keyed and the graph upserts by
-   * it, so two turns of one conversation stamped alike would become ONE
+   * it, so two turns of one chat stamped alike would become ONE
    * record: the later turn's text and labels over whatever the earlier turn
    * kept and the later one did not set. Each turn stays its own record.
    */
@@ -216,7 +216,7 @@ export class SessionLogger {
     // Millisecond-precision time so back-to-back turns have unique ids. Trade
     // a few characters of header noise for collision-free graph backfill.
     const time = iso.slice(11, 23);
-    // Markdown path: raw (sanitized) conversation scope — shared, human/
+    // Markdown path: raw (sanitized) chat scope — shared, human/
     // recovery artifact (decision A3a). Graph: agent-qualified so recall is
     // per-orchestrator. `graphScopeFor` is the single source of truth the
     // orchestrator also uses for the retriever's sessionScope/excludeScope.
@@ -405,7 +405,7 @@ function turnIngestOf(entry: SessionLogEntry, gScope: string, iso: string, entit
 }
 
 /**
- * The canonical graph scope for a turn — `sanitizeScope`d conversation id,
+ * The canonical graph scope for a turn — `sanitizeScope`d chat id,
  * agent-qualified when an Agent slug is supplied. Exported so the orchestrator
  * computes the retriever's `sessionScope`/`excludeScope` with the EXACT same
  * formula the logger writes, keeping `turnNodeId` consistent across the
@@ -428,7 +428,7 @@ export function graphScopeFor(
  * 80 characters. `scopeGraphKey` fixes that — but for any scope that WAS lossy
  * it necessarily produces a different key, which orphans that scope's existing
  * graph partition. In practice that is every `teams-<conv>`, `telegram:<id>`,
- * `routine:<id>`, `conductor:<run>:<step>` and `channelId::conversationId` in a
+ * `routine:<id>`, `conductor:<run>:<step>` and `channelId::chatId` in a
  * live deployment: their accumulated memory would stop being recalled.
  *
  * So the fix ships DISABLED and a deployment opts in deliberately, rather than
@@ -445,15 +445,15 @@ function injectiveScopeKeysEnabled(): boolean {
 }
 
 /**
- * #1753 — the directory a conversation scope's markdown transcripts live in
+ * #1753 — the directory a chat scope's markdown transcripts live in
  * (`/memories/sessions/<sanitized scope>/<day>.md`), so a delete can remove
- * them with the conversation. Undefined for a blank scope (never a shared dir).
+ * them with the chat. Undefined for a blank scope (never a shared dir).
  */
 /**
- * #1753 (ADR-0323) — every unqualified graph key a conversation's nodes may
+ * #1753 (ADR-0323) — every unqualified graph key a chat's nodes may
  * carry: the sanitized key and the injective one (`graphScopeFor` picks one
  * per process by flag, and the flag may have changed since the turns were
- * written). For `KnowledgeGraph.purgeConversationHistory({ conversationScopes })`.
+ * written). For `KnowledgeGraph.purgeChatHistory({ chatScopes })`.
  */
 export function graphScopeKeysFor(rawScope: string): string[] {
   if (!rawScope || rawScope.trim().length === 0) return [];
@@ -570,7 +570,7 @@ function serialiseRef(ref: EntityRef): Record<string, unknown> {
  * A scope is a chat-session id when it's ID_RE-valid and NOT one of the
  * reserved prefixes used by other surfaces (http-*, teams-*). This keeps
  * the server-side chat-session mirror from accidentally creating entries
- * for HTTP smoke tests or Teams conversations.
+ * for HTTP smoke tests or Teams chats.
  */
 /** Is this scope a persisted chat session (as opposed to an HTTP/channel
  *  transcript scope)? The `ChatSessionStore` is keyed by exactly these ids. */

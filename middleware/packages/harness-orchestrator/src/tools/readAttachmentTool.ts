@@ -34,14 +34,14 @@ export interface AttachmentReader {
     url: string,
   ): Promise<{ bytes: Buffer; contentType?: string } | undefined>;
   /**
-   * #1960 (ADR-0178) — bind an adapter-stated upload to the conversation of
+   * #1960 (ADR-0178) — bind an adapter-stated upload to the chat of
    * the current turn. This is the minting: `readByStorageKey` serves only keys
-   * bound to the conversation it runs in. Optional so a bare reader (tests,
+   * bound to the chat it runs in. Optional so a bare reader (tests,
    * a host without a binding store) stays usable. ADR-0415: with `stated`,
    * in a turn that answers a person, the binding also records the sender,
    * the message and the file as the channel stated it.
    */
-  bindToCurrentConversation?(storageKey: string, stated?: StatedUpload): Promise<void>;
+  bindToCurrentChat?(storageKey: string, stated?: StatedUpload): Promise<void>;
 }
 
 const ReadAttachmentInputSchema = z.object({
@@ -94,7 +94,7 @@ function tabularRefusal(storageKey: string, format: TabularFormat): string {
  */
 export function attachmentNotFound(storageKey: string): string {
   return (
-    `Error: no uploaded file with storage key \`${storageKey}\` is available in this conversation. ` +
+    `Error: no uploaded file with storage key \`${storageKey}\` is available in this chat. ` +
     'Tell the user that file is not available here, without naming the storage key or any internal block, ' +
     'and do not guess its contents.'
   );

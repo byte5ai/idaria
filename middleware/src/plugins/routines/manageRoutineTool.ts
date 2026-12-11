@@ -26,9 +26,9 @@ import {
 import { WEB_ROUTINE_CHANNEL } from './webChatProactiveSender.js';
 
 /**
- * #2316 (ADR-0279) — the conversation a channel routine delivers into, as the
+ * #2316 (ADR-0279) — the chat a channel routine delivers into, as the
  * session scope its turns run under, so those turns can see the deliveries.
- * Only for a routine that writes back into the creating conversation (no
+ * Only for a routine that writes back into the creating chat (no
  * `targetEmail`) on a channel; the web chat reads its own document.
  */
 function originScopeFor(channel: string, deliversHere: boolean): string | undefined {
@@ -54,7 +54,7 @@ export const MANAGE_ROUTINE_TOOL_NAME = 'manage_routine';
  * and the privacy shield key on.
  */
 export const ROUTINE_NO_CONTEXT_ERROR =
-  'Error: routines are not available in this conversation — this channel does ' +
+  'Error: routines are not available in this chat — this channel does ' +
   'not pass your identity to the routines tool yet, so routines cannot be ' +
   'created, listed or changed from here. The Routines page can view, pause ' +
   'or delete existing routines.';
@@ -79,7 +79,7 @@ const ManageRoutineInputSchema = z.object({
    * Optional for `create`. Email of ANOTHER person this routine should
    * proactively message (cold-start 1:1 outreach — e.g. an HR review
    * reminder). Omitted ⇒ the routine delivers to the current user's
-   * conversation (default, unchanged). Requires the caller to be
+   * chat (default, unchanged). Requires the caller to be
    * authorized to target others (see ManageRoutineContext.canTargetOthers).
    */
   targetEmail: z.string().min(3).max(254).optional(),
@@ -103,7 +103,7 @@ export interface ManageRoutineContext {
   tenant: string;
   userId: string;
   channel: string;
-  conversationRef: unknown;
+  chatRef: unknown;
   /**
    * Cold-start authorization (default `false`). When `true`, the caller may
    * create routines that proactively message OTHER people via `targetEmail`.
@@ -279,15 +279,15 @@ export class ManageRoutineTool {
 
     // Cold-start 1:1 outreach: when the caller names another person via
     // `targetEmail`, deliver to that person's (yet-to-be-created) 1:1
-    // conversation instead of the caller's own. This is gated on an
+    // chat instead of the caller's own. This is gated on an
     // explicit authorization flag the channel populates — without it, a
     // routine could spam arbitrary tenant members.
-    let conversationRef: unknown = ctx.conversationRef;
+    let chatRef: unknown = ctx.chatRef;
     if (args.targetEmail !== undefined && args.targetEmail.trim().length > 0) {
       if (!ctx.canTargetOthers) {
         // #1751 — no grant can be asked for here: recipient grants (ADR 0020)
         // do not exist for routines yet, so the honest answer is "not here".
-        return 'Error: this deployment cannot send routine messages to other people; a routine can only write to you in this conversation. Create it without `targetEmail`.';
+        return 'Error: this deployment cannot send routine messages to other people; a routine can only write to you in this chat. Create it without `targetEmail`.';
       }
       const target = buildEmailColdStartTarget({
         channel: ctx.channel,
@@ -297,10 +297,10 @@ export class ManageRoutineTool {
       if (!target) {
         return `Error: \`targetEmail\` is not a valid email address: ${args.targetEmail}`;
       }
-      conversationRef = target;
+      chatRef = target;
     }
 
-    const originScope = originScopeFor(ctx.channel, conversationRef === ctx.conversationRef);
+    const originScope = originScopeFor(ctx.channel, chatRef === ctx.chatRef);
     const routine = await this.runner.createRoutine({
       tenant: ctx.tenant,
       userId: ctx.userId,
@@ -308,7 +308,7 @@ export class ManageRoutineTool {
       cron: args.cron,
       prompt: args.prompt,
       channel: ctx.channel,
-      conversationRef,
+      chatRef,
       timeoutMs: args.timeoutMs,
       ...(ctx.agentSlug ? { agentSlug: ctx.agentSlug } : {}),
       // #1743 / ADR 0240 — the creator's zone, else the instance's.
@@ -403,7 +403,7 @@ export class ManageRoutineTool {
   /**
    * #2339 — run a routine's prompt once now, like the trigger route: refused
    * at once while a run is in flight or the routine cannot run; the result
-   * arrives in the routine's conversation like a scheduled run's.
+   * arrives in the routine's chat like a scheduled run's.
    */
   private async handleRunNow(args: ManageRoutineInput): Promise<string> {
     if (!args.id) return 'Error: `run_now` requires `id`.';
@@ -413,7 +413,7 @@ export class ManageRoutineTool {
     return JSON.stringify({
       action: 'run_started',
       routine: this.summarise(routine),
-      note: 'The run delivers its answer into the routine\'s conversation when it finishes; do not repeat its work here.',
+      note: 'The run delivers its answer into the routine\'s chat when it finishes; do not repeat its work here.',
     });
   }
 

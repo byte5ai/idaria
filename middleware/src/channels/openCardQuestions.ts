@@ -10,14 +10,14 @@
 // Only one-question cards go out this way, because a typed reply answers one
 // question. A reply is taken when it points at the question's message, or
 // when it addresses the bot (a mention, a private chat) and the question is
-// the only open one of the conversation. A question belongs to the identity
-// that posted it: a reply that reached another bot of the conversation is not
+// the only open one of the chat. A question belongs to the identity
+// that posted it: a reply that reached another bot of the chat is not
 // its answer. Like a native card, a question takes an answer from anyone in
-// the conversation until it closes; each answer is one event, and the
+// the chat until it closes; each answer is one event, and the
 // receiver decides which one counts. A message that does not fit stays what it
 // was: an ordinary message the receiver sees as such.
 
-import { parseCardReply, renderCardAsText, type ConversationMessageEvent } from '@idaria/channel-sdk';
+import { parseCardReply, renderCardAsText, type ChatMessageEvent } from '@idaria/channel-sdk';
 import type { CardAnswerValue, QuestionCard } from '@idaria/plugin-api';
 import type { Pool } from 'pg';
 
@@ -28,7 +28,7 @@ export const MAX_OPEN_QUESTION_MS = 7 * DEFAULT_OPEN_QUESTION_MS;
 
 export interface OpenCardQuestion {
   readonly channelType: string;
-  readonly conversationId: string;
+  readonly chatId: string;
   /** The platform id of the posted message; what a reply points at. */
   readonly messageId: string;
   readonly agentSlug: string;
@@ -40,8 +40,8 @@ export interface OpenCardQuestion {
 
 export interface OpenCardQuestionStore {
   register(question: OpenCardQuestion): Promise<void>;
-  /** The questions of a conversation that have not closed at `now`. */
-  listOpen(channelType: string, conversationId: string, now: Date): Promise<readonly OpenCardQuestion[]>;
+  /** The questions of a chat that have not closed at `now`. */
+  listOpen(channelType: string, chatId: string, now: Date): Promise<readonly OpenCardQuestion[]>;
 }
 
 export class InMemoryOpenCardQuestionStore implements OpenCardQuestionStore {
@@ -50,14 +50,14 @@ export class InMemoryOpenCardQuestionStore implements OpenCardQuestionStore {
   register(question: OpenCardQuestion): Promise<void> {
     const now = Date.now();
     for (const [key, open] of this.#questions) if (open.expiresAt.getTime() <= now) this.#questions.delete(key);
-    this.#questions.set(`${question.channelType}\n${question.conversationId}\n${question.messageId}`, question);
+    this.#questions.set(`${question.channelType}\n${question.chatId}\n${question.messageId}`, question);
     return Promise.resolve();
   }
 
-  listOpen(channelType: string, conversationId: string, now: Date): Promise<readonly OpenCardQuestion[]> {
+  listOpen(channelType: string, chatId: string, now: Date): Promise<readonly OpenCardQuestion[]> {
     return Promise.resolve(
       [...this.#questions.values()].filter(
-        (q) => q.channelType === channelType && q.conversationId === conversationId && q.expiresAt > now,
+        (q) => q.channelType === channelType && q.chatId === chatId && q.expiresAt > now,
       ),
     );
   }
@@ -65,7 +65,7 @@ export class InMemoryOpenCardQuestionStore implements OpenCardQuestionStore {
 
 interface QuestionRow {
   channel_type: string;
-  conversation_id: string;
+  chat_id: string;
   message_id: string;
   agent_slug: string;
   card: QuestionCard;
@@ -80,14 +80,14 @@ export class PgOpenCardQuestionStore implements OpenCardQuestionStore {
   async register(question: OpenCardQuestion): Promise<void> {
     await this.pool.query('DELETE FROM open_card_questions WHERE expires_at <= now()');
     await this.pool.query(
-      `INSERT INTO open_card_questions (channel_type, conversation_id, message_id, agent_slug, card_id, card, as_poll, expires_at)
+      `INSERT INTO open_card_questions (channel_type, chat_id, message_id, agent_slug, card_id, card, as_poll, expires_at)
        VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8)
-       ON CONFLICT (channel_type, conversation_id, message_id)
+       ON CONFLICT (channel_type, chat_id, message_id)
        DO UPDATE SET agent_slug = EXCLUDED.agent_slug, card_id = EXCLUDED.card_id,
                      card = EXCLUDED.card, as_poll = EXCLUDED.as_poll, expires_at = EXCLUDED.expires_at`,
       [
         question.channelType,
-        question.conversationId,
+        question.chatId,
         question.messageId,
         question.agentSlug,
         question.card.cardId,
@@ -98,16 +98,16 @@ export class PgOpenCardQuestionStore implements OpenCardQuestionStore {
     );
   }
 
-  async listOpen(channelType: string, conversationId: string, now: Date): Promise<readonly OpenCardQuestion[]> {
+  async listOpen(channelType: string, chatId: string, now: Date): Promise<readonly OpenCardQuestion[]> {
     const { rows } = await this.pool.query<QuestionRow>(
-      `SELECT channel_type, conversation_id, message_id, agent_slug, card, as_poll, expires_at
+      `SELECT channel_type, chat_id, message_id, agent_slug, card, as_poll, expires_at
          FROM open_card_questions
-        WHERE channel_type = $1 AND conversation_id = $2 AND expires_at > $3`,
-      [channelType, conversationId, now],
+        WHERE channel_type = $1 AND chat_id = $2 AND expires_at > $3`,
+      [channelType, chatId, now],
     );
     return rows.map((r) => ({
       channelType: r.channel_type,
-      conversationId: r.conversation_id,
+      chatId: r.chat_id,
       messageId: r.message_id,
       agentSlug: r.agent_slug,
       card: r.card,
@@ -120,7 +120,7 @@ export class PgOpenCardQuestionStore implements OpenCardQuestionStore {
 /**
  * Whether a card can go out as text: one question, of a kind a person can type.
  * An assignment can when a typed reply can name the assignee: a fixed list of
- * candidates (by number or name), or the members of the conversation where a
+ * candidates (by number or name), or the members of the chat where a
  * person can only take it over themselves ("ich"; names of members are not
  * resolvable from text).
  */
@@ -128,7 +128,7 @@ export function canGoOutAsText(card: QuestionCard): boolean {
   const only = card.questions.length === 1 ? card.questions[0] : undefined;
   if (only === undefined) return false;
   if (only.kind !== 'assignment') return true;
-  return only.candidates !== 'conversation_members' || only.allowVolunteer === true;
+  return only.candidates !== 'chat_members' || only.allowVolunteer === true;
 }
 
 /** The text a card is posted as: the sender's lead-in, then the numbered question. */
@@ -149,7 +149,7 @@ export function questionExpiry(card: QuestionCard, postedAt: Date): Date {
 
 function pickQuestion(
   open: readonly OpenCardQuestion[],
-  event: ConversationMessageEvent,
+  event: ChatMessageEvent,
 ): OpenCardQuestion | undefined {
   if (event.replyToMessageId !== undefined) return open.find((q) => q.messageId === event.replyToMessageId);
   const only = open.length === 1 ? open[0] : undefined;
@@ -167,15 +167,15 @@ function pickQuestion(
  */
 export async function typedReplyAsCardAnswer(
   store: OpenCardQuestionStore,
-  event: ConversationMessageEvent,
+  event: ChatMessageEvent,
   now: Date,
   /** Whether the identity that received the event is the one that posted the question. */
   ownsQuestion: (question: OpenCardQuestion) => boolean = () => true,
-): Promise<ConversationMessageEvent | undefined> {
+): Promise<ChatMessageEvent | undefined> {
   if (event.kind !== 'created' || event.forwarded === true) return undefined;
   const text = event.text?.trim();
   if (!text) return undefined;
-  const open = (await store.listOpen(event.channelType, event.conversationId, now)).filter(ownsQuestion);
+  const open = (await store.listOpen(event.channelType, event.chatId, now)).filter(ownsQuestion);
   if (open.length === 0) return undefined;
   const question = pickQuestion(open, event);
   const asked = question?.card.questions[0];
@@ -187,8 +187,8 @@ export async function typedReplyAsCardAnswer(
   return {
     channelId: event.channelId,
     channelType: event.channelType,
-    conversationId: event.conversationId,
-    ...(event.conversationType !== undefined ? { conversationType: event.conversationType } : {}),
+    chatId: event.chatId,
+    ...(event.chatType !== undefined ? { chatType: event.chatType } : {}),
     receivedByChannelKey: event.receivedByChannelKey,
     messageId: question.messageId,
     revision: 0,

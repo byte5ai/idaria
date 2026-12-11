@@ -75,7 +75,7 @@ describe('createChatPeerAgentsProvider', () => {
 
   it('lists the peers that pass the gate, as kind: agent, never the caller', async () => {
     const provider = createChatPeerAgentsProvider({
-      resolveTurn: () => ({ channelType: 'teams', conversationId: 'chat-1', botChannelKey: '28:app-hr' }),
+      resolveTurn: () => ({ channelType: 'teams', chatId: 'chat-1', botChannelKey: '28:app-hr' }),
       resolveOpener: opener,
       listPresent: async () => PRESENT,
       peerGate: async (_t, _c, slug) => slug === 'hr' || slug === 'legal',
@@ -95,14 +95,14 @@ describe('createChatPeerAgentsProvider', () => {
     };
     const callerOff = createChatPeerAgentsProvider({
       ...base,
-      resolveTurn: () => ({ channelType: 'teams', conversationId: 'chat-1', botChannelKey: '28:app-hr' }),
+      resolveTurn: () => ({ channelType: 'teams', chatId: 'chat-1', botChannelKey: '28:app-hr' }),
     });
     assert.deepEqual(await callerOff(), []);
     const noTurn = createChatPeerAgentsProvider({ ...base, resolveTurn: () => undefined });
     assert.deepEqual(await noTurn(), []);
     const unknownBot = createChatPeerAgentsProvider({
       ...base,
-      resolveTurn: () => ({ channelType: 'teams', conversationId: 'chat-1', botChannelKey: '28:stranger' }),
+      resolveTurn: () => ({ channelType: 'teams', chatId: 'chat-1', botChannelKey: '28:stranger' }),
     });
     assert.deepEqual(await unknownBot(), []);
   });

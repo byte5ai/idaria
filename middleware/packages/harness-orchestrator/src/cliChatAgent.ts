@@ -280,7 +280,7 @@ function joinPhrases(phrases: readonly string[]): string {
  * failed read, or a replay dropped because masking was blocked).
  *
  * The reported symptom was not only the missing memory: asked to summarize the
- * conversation, the model asserted that none had taken place ("dies ist Ihre
+ * chat, the model asserted that none had taken place ("dies ist Ihre
  * erste Nachricht an mich in diesem Chat"), which reads to a user like data
  * loss rather than a wiring gap. The model cannot distinguish "no history
  * exists" from "no history was handed to me" — so it has to be told which of
@@ -294,7 +294,7 @@ function joinPhrases(phrases: readonly string[]): string {
  * chats is a hypothesis.
  */
 const RECALLED_CONTEXT_HEADING =
-  'Context recalled from earlier conversations (idaria knowledge graph). ' +
+  'Context recalled from earlier chats (idaria knowledge graph). ' +
   'Turns listed as the latest turns of this chat are your own earlier replies; ' +
   'build on them. Entities and similar turns from other chats are a working ' +
   'hypothesis: check concrete figures with a tool before relying on them.';
@@ -303,20 +303,20 @@ const NO_HISTORY_NOTE =
   'You were given no transcript of earlier turns in this chat, even if earlier ' +
   'turns exist. If the user refers to something said before, say plainly that ' +
   'the earlier messages were not provided to you for this turn; never claim ' +
-  'that no conversation has taken place.';
+  'that no chat has taken place.';
 
 /**
  * Compose the `--system-prompt` value: the caller's identity (or a neutral
  * default when none is configured), the idaria runtime context, an honesty
  * sentence naming the kernel-native capabilities that are absent this turn
- * (#1102), and — when this turn carries no conversation history (#1087) — the
- * note that says so instead of letting the model deny the conversation.
+ * (#1102), and — when this turn carries no chat history (#1087) — the
+ * note that says so instead of letting the model deny the chat.
  */
 export function composeCliSystemPrompt(
   identity: string | undefined,
   absentCapabilities?: readonly string[],
   options?: {
-    readonly conversationHistoryAvailable?: boolean;
+    readonly chatHistoryAvailable?: boolean;
     /** #1102 — the memory rules of a turn that has the `memory` tool. */
     readonly memoryInstructions?: string;
   },
@@ -332,7 +332,7 @@ export function composeCliSystemPrompt(
         'in this mode; never claim to have done it.',
     );
   }
-  if (options?.conversationHistoryAvailable === false) {
+  if (options?.chatHistoryAvailable === false) {
     sections.push(NO_HISTORY_NOTE);
   }
   const memoryInstructions = options?.memoryInstructions?.trim();
@@ -1060,7 +1060,7 @@ export interface CliChatAgentDeps {
   readonly drainTurnAttachments?: () => CliTurnAttachments;
   /**
    * #1582 — the AI disclosure (AI Act Art. 50) for this turn's answer: the
-   * marking line folded in on the conversation's first turn, and the
+   * marking line folded in on the chat's first turn, and the
    * structured carrier for every turn. Wired by `buildOrchestratorForAgent`
    * to `orchestrator.discloseCliAnswer()`, so a CLI turn is marked exactly
    * like an API-key turn. Applied to the delivered answer only — the recorded
@@ -1185,7 +1185,7 @@ export interface CliChatAgentDeps {
   /**
    * Spec 2042 §5.11 / #2194 — the discretion state (and the audience floor
    * whose field rights bound it) of a CLI turn, built the way the in-process
-   * turn builds its own (conversation key, readers, field rights, a trigger's
+   * turn builds its own (chat key, readers, field rights, a trigger's
    * or a consultation's seed). Asked once per turn, in the context captured at
    * the public entry, before the memory binding and the recall; from then on
    * every call this turn makes (recall, memory, loopback tools, record, answer
@@ -1199,15 +1199,15 @@ export interface CliChatAgentDeps {
     input: ChatTurnInput,
   ) => Promise<Pick<TurnContextValue, 'discretion' | 'audienceFloor' | 'consultation'>>;
   /**
-   * #1960 (ADR-0178) — bind one adapter-stated upload to the conversation of
-   * the turn context it runs in (`AttachmentReader.bindToCurrentConversation`).
+   * #1960 (ADR-0178) — bind one adapter-stated upload to the chat of
+   * the turn context it runs in (`AttachmentReader.bindToCurrentChat`).
    * Unset: stated uploads stay unbound and unreadable on this path.
    */
   readonly bindStatedUpload?: (storageKey: string, stated?: StatedUpload) => Promise<void>;
   /**
    * Spec 2042 §5.11 / #2194 — the people-egress check of a CLI turn's answer,
    * as the in-process `done` gets it: `withheld` with the honest line as the
-   * answer when a reader of the conversation may not know what the turn read.
+   * answer when a reader of the chat may not know what the turn read.
    * Run in the turn's captured context. Wired by `buildOrchestratorForAgent`
    * to `orchestrator.guardCliAnswer()`; unset, the answer goes out unchanged.
    */
@@ -1268,7 +1268,7 @@ export interface CliPriorTurn {
  * since #1096 / #1171) so the subscription-CLI provider and the in-process one
  * give a chat the same depth of short-term memory. A shorter window brings the
  * #1096 symptom back on this provider — the model presents the last few turns
- * as the whole conversation, with no disclosure note, because the tail DID
+ * as the whole chat, with no disclosure note, because the tail DID
  * read. The operator's `context_tail_size` overrides it: `buildOrchestratorForAgent`
  * passes the ContextRetriever's `tailSize` as `sessionTailSize` (#1087).
  */
@@ -1548,7 +1548,7 @@ export class CliChatAgent implements ChatAgent {
               snapshot(() => turnContextStore.current()),
               input.userId,
             ),
-            // ADR-0415 — conversation, sender and message of a turn that answers a person.
+            // ADR-0415 — chat, sender and message of a turn that answers a person.
             ...snapshot(() =>
               uploadTurnFieldOf(input, turnContextStore.current()?.mcpUnattended === true || isUnattendedWork()),
             ),
@@ -1711,14 +1711,14 @@ export class CliChatAgent implements ChatAgent {
         privacy !== undefined ? privacy.maskUserMessage(text) : maskCallerText(caller!, text),
       );
     const extra = input.extraSystemHint;
-    const { conversationContextHint: context, ...rest } = input;
+    const { chatContextHint: context, ...rest } = input;
     return {
       ...rest,
       userMessage: await mask(input.userMessage),
       ...(typeof extra === 'string' && extra.trim().length > 0
         ? { extraSystemHint: await mask(extra) }
         : {}),
-      // #2317 (ADR-0278) — the conversation's data block is dropped, not the
+      // #2317 (ADR-0278) — the chat's data block is dropped, not the
       // turn, when it cannot be masked.
       ...(await maskContextOrDrop(context, mask)),
     };
@@ -2277,9 +2277,9 @@ export class CliChatAgent implements ChatAgent {
       lines.push(`System Hint: ${neutralizeRoleMarkers(REPLAYED_ANSWER_MASKED_NOTE)}`);
     }
 
-    // #2317 (ADR-0278) — the conversation's data block (routine deliveries).
-    if (typeof input.conversationContextHint === 'string' && input.conversationContextHint.trim().length > 0) {
-      lines.push(`System Hint: ${neutralizeRoleMarkers(input.conversationContextHint)}`);
+    // #2317 (ADR-0278) — the chat's data block (routine deliveries).
+    if (typeof input.chatContextHint === 'string' && input.chatContextHint.trim().length > 0) {
+      lines.push(`System Hint: ${neutralizeRoleMarkers(input.chatContextHint)}`);
     }
 
     for (const turn of priorTurns) {
@@ -2302,7 +2302,7 @@ export class CliChatAgent implements ChatAgent {
   }
 
   /**
-   * Issue #1087 — the turn's conversation history, and whether the runtime was
+   * Issue #1087 — the turn's chat history, and whether the runtime was
    * actually able to establish it.
    *
    * Precedence: a caller that assembled `priorTurns` itself wins; otherwise the
@@ -2834,7 +2834,7 @@ export class CliChatAgent implements ChatAgent {
             // chat and no `sessionScope`; telling it to report missing earlier
             // messages would put that disclaimer into the string its tool call
             // returns to the parent.
-            conversationHistoryAvailable:
+            chatHistoryAvailable:
               input.sessionScope === undefined ? undefined : history.available,
             ...(memory !== undefined ? { memoryInstructions: memory.instructions } : {}),
           },
@@ -3293,19 +3293,19 @@ export class CliChatAgent implements ChatAgent {
 }
 
 /**
- * #2317 (ADR-0278) — mask the conversation's data block, or leave it out of
+ * #2317 (ADR-0278) — mask the chat's data block, or leave it out of
  * the turn when masking fails (logged without the text). Never fails the turn.
  */
 async function maskContextOrDrop(
   context: string | undefined,
   mask: (text: string) => Promise<string>,
-): Promise<{ conversationContextHint?: string }> {
+): Promise<{ chatContextHint?: string }> {
   if (typeof context !== 'string' || context.trim().length === 0) return {};
   try {
-    return { conversationContextHint: await mask(context) };
+    return { chatContextHint: await mask(context) };
   } catch (err) {
     console.warn(
-      `[cli-chat] conversation context left out of this turn: it could not be masked (${err instanceof Error ? err.name : 'error'})`,
+      `[cli-chat] chat context left out of this turn: it could not be masked (${err instanceof Error ? err.name : 'error'})`,
     );
     return {};
   }

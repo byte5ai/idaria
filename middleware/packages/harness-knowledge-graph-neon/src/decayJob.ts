@@ -27,7 +27,7 @@ import type { Pool } from 'pg';
  *
  *   4. **Done-Task TTL** — hard-delete Turn rows where `entry_type='task'
  *      AND task_status='done' AND accessed_at < NOW() - doneTaskTtlHours`.
- *      The markdown audit transcript still has the conversation; the graph
+ *      The markdown audit transcript still has the chat; the graph
  *      drops the resolved task to keep retrieval relevant. CASCADE removes
  *      attached edges (FK ON DELETE CASCADE in `graph_init`).
  *

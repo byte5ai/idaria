@@ -8,7 +8,7 @@
  * Real: the full core migration ledger on a fresh schema, the config store,
  * the consultation store, the team store, the operator teams router over
  * HTTP, the management router with its availability rule and the room
- * question, the index of coupled rooms, the conversation event hub and the
+ * question, the index of coupled rooms, the chat event hub and the
  * scoped CoreApi a channel plugin gets. Only the chat platform is a
  * stand-in. Skips when no test Postgres is reachable.
  */
@@ -27,13 +27,13 @@ import {
   SnapshotRoutingView,
   type ConfigSnapshot,
 } from '@idaria/orchestrator';
-import type { CoInviteRemovalRequest, CoInviteRequest, ConversationCoInviteProvider } from '@idaria/channel-sdk';
+import type { CoInviteRemovalRequest, CoInviteRequest, ChatCoInviteProvider } from '@idaria/channel-sdk';
 
 import { AgentTeamStore } from '../src/agentTeams/agentTeamStore.js';
 import { CoupledRooms } from '../src/agentTeams/coupledRooms.js';
 import { TeamCoInvite } from '../src/agentTeams/teamCoInvite.js';
 import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
-import { ConversationEventHub } from '../src/channels/conversationEventHub.js';
+import { ChatEventHub } from '../src/channels/chatEventHub.js';
 import { createCoreApi } from '../src/channels/coreApi.js';
 import { ChannelTypeClaims, scopeCoreApiToChannel } from '../src/channels/scopedCoreApi.js';
 import { ChannelProviderRegistry } from '../src/channels/sessionCapabilities/providerRegistry.js';
@@ -68,7 +68,7 @@ describe('team co-invitation, end to end (pg, ADR-0384/0386)', { skip: !pgAvaila
   const platformRemovals: CoInviteRemovalRequest[] = [];
   const audits: AuditEntryInput[] = [];
   const platformCalls: CoInviteRequest[] = [];
-  /** The room memberships of the stand-in platform: conversation → bot keys. */
+  /** The room memberships of the stand-in platform: chat → bot keys. */
   const rooms_ = new Map<string, Set<string>>();
   const ids: Record<string, string> = {};
   let channel: ReturnType<typeof scopeCoreApiToChannel>;
@@ -121,8 +121,8 @@ describe('team co-invitation, end to end (pg, ADR-0384/0386)', { skip: !pgAvaila
 
     // The kernel side: hub, capability registry, co-invitation.
     rooms = new CoupledRooms({ store: teams });
-    const hub = new ConversationEventHub();
-    const coInvites = new ChannelProviderRegistry<ConversationCoInviteProvider>('coInvite');
+    const hub = new ChatEventHub();
+    const coInvites = new ChannelProviderRegistry<ChatCoInviteProvider>('coInvite');
     coInvite = new TeamCoInvite({
       store: teams,
       identityOwnerFor: (channelType, channelKey) =>
@@ -171,7 +171,7 @@ describe('team co-invitation, end to end (pg, ADR-0384/0386)', { skip: !pgAvaila
     const core = createCoreApi({
       dispatcher: {} as never,
       routes: {} as never,
-      conversationEvents: hub,
+      chatEvents: hub,
       coInvites,
     });
     channel = scopeCoreApiToChannel(core, PLUGIN_ID, new ChannelTypeClaims(), () => undefined);
@@ -179,11 +179,11 @@ describe('team co-invitation, end to end (pg, ADR-0384/0386)', { skip: !pgAvaila
       channelType: CHANNEL_TYPE,
       invite: async (request) => {
         platformCalls.push(request);
-        const room = rooms_.get(request.conversationId) ?? new Set<string>();
-        rooms_.set(request.conversationId, room);
+        const room = rooms_.get(request.chatId) ?? new Set<string>();
+        rooms_.set(request.chatId, room);
         if (room.has(request.memberChannelKey)) return { status: 'already_present' };
         // This platform lets only a person add a bot to a room named "private-…".
-        if (request.conversationId.startsWith('private-')) {
+        if (request.chatId.startsWith('private-')) {
           return {
             status: 'needs_human',
             detail: 'only a member can add a bot to a private room',
@@ -192,12 +192,12 @@ describe('team co-invitation, end to end (pg, ADR-0384/0386)', { skip: !pgAvaila
         }
         room.add(request.memberChannelKey);
         // The platform tells every bot it was added, the co-invited one too.
-        channel.emitConversationEvent?.({
+        channel.emitChatEvent?.({
           kind: 'bot_added',
           channelId: PLUGIN_ID,
           channelType: CHANNEL_TYPE,
-          conversationId: request.conversationId,
-          conversationType: 'group',
+          chatId: request.chatId,
+          chatType: 'group',
           members: [],
           occurredAt: new Date().toISOString(),
           botChannelKey: request.memberChannelKey,
@@ -207,7 +207,7 @@ describe('team co-invitation, end to end (pg, ADR-0384/0386)', { skip: !pgAvaila
       },
       remove: async (request) => {
         platformRemovals.push(request);
-        const gone = rooms_.get(request.conversationId)?.delete(request.memberChannelKey) === true;
+        const gone = rooms_.get(request.chatId)?.delete(request.memberChannelKey) === true;
         return gone ? { status: 'removed' } : { status: 'already_absent' };
       },
     });
@@ -244,19 +244,19 @@ describe('team co-invitation, end to end (pg, ADR-0384/0386)', { skip: !pgAvaila
 
   /** A person adds a bot to a room, as the platform would report it. */
   const personAdds = async (
-    conversationId: string,
+    chatId: string,
     botChannelKey: string,
     addedBy: typeof MARTA | typeof BOB,
     scopeId?: string,
   ): Promise<void> => {
-    const room = rooms_.get(conversationId) ?? new Set<string>();
-    rooms_.set(conversationId, room.add(botChannelKey));
-    channel.emitConversationEvent?.({
+    const room = rooms_.get(chatId) ?? new Set<string>();
+    rooms_.set(chatId, room.add(botChannelKey));
+    channel.emitChatEvent?.({
       kind: 'bot_added',
       channelId: 'ignored-the-kernel-stamps-the-plugin-id',
       channelType: CHANNEL_TYPE,
-      conversationId,
-      conversationType: 'group',
+      chatId,
+      chatType: 'group',
       members: [],
       occurredAt: new Date().toISOString(),
       addedBy,
@@ -270,7 +270,7 @@ describe('team co-invitation, end to end (pg, ADR-0384/0386)', { skip: !pgAvaila
   const addresses = (
     principal: string,
     slug: string,
-    room: { conversationId?: string; scopeId?: string },
+    room: { chatId?: string; scopeId?: string },
   ): string => {
     const outcome = new ManagementRouter({
       view: new SnapshotRoutingView(snapshot),
@@ -282,8 +282,8 @@ describe('team co-invitation, end to end (pg, ADR-0384/0386)', { skip: !pgAvaila
   const invitations = async (): Promise<Array<Record<string, unknown>>> =>
     ((await (await fetch(`${base}/management/team/invitations`)).json()) as { invitations: Array<Record<string, unknown>> })
       .invitations;
-  const statusIn = (list: Array<Record<string, unknown>>, conversation: string): Record<string, unknown> =>
-    Object.fromEntries(list.filter((i) => i['conversation_id'] === conversation).map((i) => [i['member'], i['status']]));
+  const statusIn = (list: Array<Record<string, unknown>>, chat: string): Record<string, unknown> =>
+    Object.fromEntries(list.filter((i) => i['chat_id'] === chat).map((i) => [i['member'], i['status']]));
 
   it('the operator builds the team: management leads accounting and HR', async () => {
     for (const member of ['accounting', 'hr']) {
@@ -327,7 +327,7 @@ describe('team co-invitation, end to end (pg, ADR-0384/0386)', { skip: !pgAvaila
     assert.ok(list.every((i) => i['invited_by'] === 'user:marta@example.org' && i['scope_id'] === 'team-board'));
     // The platform reported the two members as added; that invited nobody else.
     assert.deepEqual(
-      platformCalls.filter((c) => c.conversationId === 'room-board').map((c) => c.memberChannelKey),
+      platformCalls.filter((c) => c.chatId === 'room-board').map((c) => c.memberChannelKey),
       ['bot:accounting', 'bot:hr'],
     );
     const audit = audits.filter((a) => a.action === 'agent.team_invite').at(-1);
@@ -336,13 +336,13 @@ describe('team co-invitation, end to end (pg, ADR-0384/0386)', { skip: !pgAvaila
   });
 
   it('in that team, who may use management may address HR directly; nobody else, and nowhere else', async () => {
-    const inTeam = { conversationId: 'another-channel-of-the-team', scopeId: 'team-board' };
+    const inTeam = { chatId: 'another-channel-of-the-team', scopeId: 'team-board' };
     assert.equal(addresses('user:marta@example.org', 'hr', inTeam), 'served:hr');
     assert.equal(addresses('user:bob@example.org', 'hr', inTeam), 'agent_not_available');
     // A one-to-one chat with HR, and a team management was never added to.
-    assert.equal(addresses('user:marta@example.org', 'hr', { conversationId: 'dm-marta-hr' }), 'agent_not_available');
+    assert.equal(addresses('user:marta@example.org', 'hr', { chatId: 'dm-marta-hr' }), 'agent_not_available');
     assert.equal(
-      addresses('user:marta@example.org', 'hr', { conversationId: 'x', scopeId: 'team-elsewhere' }),
+      addresses('user:marta@example.org', 'hr', { chatId: 'x', scopeId: 'team-elsewhere' }),
       'agent_not_available',
     );
     // Management itself is addressed by its own availability, as always.
@@ -354,9 +354,9 @@ describe('team co-invitation, end to end (pg, ADR-0384/0386)', { skip: !pgAvaila
     await personAdds('room-sales', 'bot:management', BOB, 'team-sales');
     assert.deepEqual([...(rooms_.get('room-sales') ?? [])], ['bot:management']);
     assert.deepEqual(statusIn(await invitations(), 'room-sales'), { accounting: 'not_available', hr: 'not_available' });
-    assert.ok(!platformCalls.some((c) => c.conversationId === 'room-sales'), 'the channel was never asked');
+    assert.ok(!platformCalls.some((c) => c.chatId === 'room-sales'), 'the channel was never asked');
     assert.equal(
-      addresses('user:marta@example.org', 'hr', { conversationId: 'room-sales', scopeId: 'team-sales' }),
+      addresses('user:marta@example.org', 'hr', { chatId: 'room-sales', scopeId: 'team-sales' }),
       'agent_not_available',
       'no room came of it',
     );
@@ -365,24 +365,24 @@ describe('team co-invitation, end to end (pg, ADR-0384/0386)', { skip: !pgAvaila
   it('where the platform lets only a person add a bot, the operator sees that and the link', async () => {
     await personAdds('private-finance', 'bot:management', MARTA);
     assert.deepEqual([...(rooms_.get('private-finance') ?? [])], ['bot:management']);
-    const waiting = (await invitations()).filter((i) => i['conversation_id'] === 'private-finance');
+    const waiting = (await invitations()).filter((i) => i['chat_id'] === 'private-finance');
     assert.deepEqual(statusIn(waiting, 'private-finance'), { accounting: 'needs_human', hr: 'needs_human' });
     assert.equal(waiting.find((i) => i['member'] === 'hr')?.['invite_url'], 'https://chat.example/add?bot=bot%3Ahr');
-    assert.equal(addresses('user:marta@example.org', 'hr', { conversationId: 'private-finance' }), 'agent_not_available');
+    assert.equal(addresses('user:marta@example.org', 'hr', { chatId: 'private-finance' }), 'agent_not_available');
     // Marta follows the link for HR; its row settles and the room opens for HR.
     await personAdds('private-finance', 'bot:hr', MARTA);
     assert.deepEqual(statusIn(await invitations(), 'private-finance'), { accounting: 'needs_human', hr: 'invited' });
-    assert.equal(addresses('user:marta@example.org', 'hr', { conversationId: 'private-finance' }), 'served:hr');
+    assert.equal(addresses('user:marta@example.org', 'hr', { chatId: 'private-finance' }), 'served:hr');
   });
 
   it('management leaves the team: the room ends and the kernel takes out the bots it brought in', async () => {
     rooms_.get('room-board')?.delete('bot:management');
-    channel.emitConversationEvent?.({
+    channel.emitChatEvent?.({
       kind: 'members_removed',
       channelId: PLUGIN_ID,
       channelType: CHANNEL_TYPE,
-      conversationId: 'room-board',
-      conversationType: 'group',
+      chatId: 'room-board',
+      chatType: 'group',
       members: [],
       occurredAt: new Date().toISOString(),
       removedBotChannelKeys: ['bot:management'],
@@ -393,12 +393,12 @@ describe('team co-invitation, end to end (pg, ADR-0384/0386)', { skip: !pgAvaila
     assert.deepEqual(platformRemovals.map((r) => r.memberChannelKey).sort(), ['bot:accounting', 'bot:hr']);
     assert.deepEqual([...(rooms_.get('room-board') ?? [])], []);
     assert.equal(
-      addresses('user:marta@example.org', 'hr', { conversationId: 'another-channel-of-the-team', scopeId: 'team-board' }),
+      addresses('user:marta@example.org', 'hr', { chatId: 'another-channel-of-the-team', scopeId: 'team-board' }),
       'agent_not_available',
     );
     // The person-added HR bot in the private room is untouched.
     assert.ok(rooms_.get('private-finance')?.has('bot:hr'));
-    assert.equal(addresses('user:marta@example.org', 'hr', { conversationId: 'private-finance' }), 'served:hr');
+    assert.equal(addresses('user:marta@example.org', 'hr', { chatId: 'private-finance' }), 'served:hr');
   });
 
   it('a member without a bot of its own is never replaced by another bot', async () => {
@@ -410,11 +410,11 @@ describe('team co-invitation, end to end (pg, ADR-0384/0386)', { skip: !pgAvaila
   });
 
   it('taking a member out of the team closes its rooms at once', async () => {
-    assert.equal(addresses('user:marta@example.org', 'hr', { conversationId: 'room-ops' }), 'served:hr');
+    assert.equal(addresses('user:marta@example.org', 'hr', { chatId: 'room-ops' }), 'served:hr');
     const res = await fetch(`${base}/management/team/members/hr`, { method: 'DELETE' });
     assert.equal(res.status, 200);
-    assert.equal(addresses('user:marta@example.org', 'hr', { conversationId: 'room-ops' }), 'agent_not_available');
-    assert.equal(addresses('user:marta@example.org', 'hr', { conversationId: 'private-finance' }), 'agent_not_available');
+    assert.equal(addresses('user:marta@example.org', 'hr', { chatId: 'room-ops' }), 'agent_not_available');
+    assert.equal(addresses('user:marta@example.org', 'hr', { chatId: 'private-finance' }), 'agent_not_available');
     assert.ok(rooms_.get('room-ops')?.has('bot:hr'), 'the kernel removed no bot for it');
   });
 });
