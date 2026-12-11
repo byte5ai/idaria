@@ -76,7 +76,7 @@ describe('decoration registry', () => {
   it('criterion 31: the source scan catches an undeclared or removed decoration id', () => {
     assert.deepEqual(
       decorationIdsIn('x.ts', "admitDecorations('web', [{ id: 'status_banner' }]); const b = 'fact_check_badge';").map((u) => u.id).sort(),
-      ['status_banner', 'fact_check_badge'],
+      ['fact_check_badge', 'status_banner'],
     );
     assert.deepEqual(decorationIdsIn('x.ts', "isDecorationAllowed('consulted_footer', 'teams')").map((u) => u.id), ['consulted_footer']);
     assert.deepEqual(decorationIdsIn('x.ts', "const kind = 'adaptive_card';"), [], 'a generic *_card literal is not a decoration');

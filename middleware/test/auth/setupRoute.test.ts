@@ -350,9 +350,9 @@ describe('POST /api/v1/auth/setup (OB-61)', () => {
     assert.equal(h.reactivateCalls.length, 3);
     assert.equal(h.reactivateCalls.at(-1), '@idaria/orchestrator');
     assert.deepEqual([...h.reactivateCalls].sort(), [
+      '@idaria/fact-check',
       '@idaria/orchestrator',
       '@idaria/orchestrator-extras',
-      '@idaria/fact-check',
     ]);
   });
 

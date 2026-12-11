@@ -20,7 +20,7 @@ describe('listCatalogToolsTool', () => {
     });
     const result = await listCatalogToolsTool.run({}, harness.context());
     assert.equal(result.ok, true);
-    assert.deepEqual(result.tools, ['chat_agent', 'query_memory', 'factCheck']);
+    assert.deepEqual(result.tools, ['chat_agent', 'factCheck', 'query_memory']);
   });
 
   it('returns empty array when no catalog names are registered', async () => {

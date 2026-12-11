@@ -30,7 +30,7 @@ describe('#133 E6 — markLatestPlanFactCheckBlocked', () => {
     const steps = await kg.getPlanSteps(planNodeId('p1'));
     const s1 = steps.find((s) => s.id === planStepNodeId('s1'))!;
     assert.equal(s1.props['status'], 'failed');
-    assert.match(String(s1.props['resultSummary']), /factCheck blocked: boom/);
+    assert.match(String(s1.props['resultSummary']), /fact check blocked: boom/);
   });
 
   it('picks the most-recent plan by scope', async () => {
