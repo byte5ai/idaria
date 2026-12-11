@@ -91,7 +91,7 @@ describe('ADR 0462 — a stored retired config key of the agent runtime', () => 
   });
 
   async function boot(config: Record<string, unknown>, registry = new InMemoryInstalledRegistry()) {
-    const packages = [];
+    const packages: Array<{ id: string; path: string }> = [];
     for (const id of ['@test/guarded', '@test/other']) {
       const dir = path.join(root, id.replace(/[@/]/g, '_'));
       await fs.mkdir(dir, { recursive: true });
