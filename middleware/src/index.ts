@@ -530,6 +530,7 @@ import {
   PendingFlowStore,
 } from './plugins/oauth/index.js';
 import { blockRetiredAgentPlugins, noRuntimeError } from './plugins/retiredAgentPlugins.js';
+import { rewriteAdminNamesInInstalledRegistry } from './plugins/retiredAdminRegistryNames.js';
 import { invokeDeclaredAction, pluginToolOwner } from './platform/pluginToolInvoker.js';
 import { createWorkflowResultPurge, type WorkflowResultPurge } from './conductor/typedResultPurge.js';
 import { JobScheduler } from './plugins/jobScheduler.js';
@@ -1733,6 +1734,11 @@ async function main(): Promise<void> {
     audit: pluginAdminAudit,
   });
 
+  // The administrator is `admin` in code: the install origin and the
+  // disclosure note key of the time before are moved in the file itself,
+  // before the registry is loaded and long before a plugin boots, so the
+  // administrator's note stays in every answer.
+  await rewriteAdminNamesInInstalledRegistry(INSTALLED_REGISTRY_PATH);
   const installedRegistry = new FileInstalledRegistry(
     INSTALLED_REGISTRY_PATH,
   );

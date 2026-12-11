@@ -1,5 +1,6 @@
 import { appendToMemoryFile, type MemoryStore, type PrivacyReceipt } from '@idaria/plugin-api';
 
+import { moveRetiredAvatarPaths } from './chatSessionAvatarPath.js';
 import { withSessionLock } from './chatSessionLock.js';
 import { mcpInputReplyLabel, parseMcpInputReply } from './mcp/pendingMcpInput.js';
 import { mergeServerProactiveMessages } from './chatSessionProactive.js';
@@ -503,6 +504,16 @@ export class ChatSessionStore {
       // #2311 — a chat stored before #1953 keeps the input-card values its
       // user typed until the next save; the sweep rewrites it once.
       const scrubbed = scrubMcpInputEnvelopes(parsed);
+      // A chat stored before the administrator routes moved keeps the old
+      // avatar path of its speakers; the sweep rewrites it once, deliveries
+      // still in the journal included (`save` merges them in).
+      const journal = this.journalFor(id);
+      const merged = (await this.store.fileExists(journal)) ? await this.withJournal(scrubbed, journal) : scrubbed;
+      const moved = moveRetiredAvatarPaths(merged);
+      if (moved !== merged) {
+        await this.save(moved);
+        return 'scrubbed';
+      }
       if (scrubbed === parsed) return 'kept';
       await this.store.writeFile(virtualPath, JSON.stringify(scrubbed, null, 2));
       return 'scrubbed';
@@ -537,7 +548,9 @@ export class ChatSessionStore {
     const raw = await this.store.readFile(virtualPath);
     const doc = JSON.parse(raw) as ChatSession;
     const journal = this.journalFor(id);
-    return (await this.store.fileExists(journal)) ? this.withJournal(doc, journal) : doc;
+    // A chat opened before the sweep reached it still reads with the current
+    // avatar path (`chatSessionAvatarPath.ts`).
+    return moveRetiredAvatarPaths((await this.store.fileExists(journal)) ? await this.withJournal(doc, journal) : doc);
   }
 
   /**

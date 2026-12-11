@@ -437,7 +437,7 @@ function parseAiDisclosureOverrides(
  * whole config is administrator-sourced, so an `'off'` level is honoured (a turn
  * cannot silence itself; only the administrator can).
  */
-function resolveAiDisclosureSetup(
+export function resolveAiDisclosureSetup(
   read: (key: string) => unknown,
 ): AiDisclosureSetup | undefined {
   const level = parseAiDisclosureLevel(read('ai_disclosure_level'));

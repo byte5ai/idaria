@@ -19,6 +19,9 @@
 // Plugin entry point
 export { activate, DEFAULT_MAX_TOKENS } from './plugin.js';
 export { HUMAN_NAMES_SERVICE } from './plugin.js';
+// The disclosure setup as the plugin reads it from its stored config; the
+// kernel's test of the stored-config rename reads the note through it.
+export { resolveAiDisclosureSetup } from './plugin.js';
 export type {
   ChatAgentBundle,
   HumanNamesProvider,

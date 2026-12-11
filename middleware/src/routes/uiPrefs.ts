@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import type { MemoryStore } from '@idaria/plugin-api';
 import { sessionOf } from '../auth/requestIdentity.js';
+import { retiredUiPrefsMover, UI_PREFS_FILE, UI_PREFS_ROOT } from './uiPrefsRetiredPath.js';
 
 /**
  * Per-user UI preferences — the server-side home for the Lume palette +
@@ -63,7 +64,7 @@ function safeSegment(id: string): string {
 }
 
 function prefsPath(userId: string): string {
-  return `/memories/ui-prefs/default/${safeSegment(userId)}/admin.json`;
+  return `${UI_PREFS_ROOT}/${safeSegment(userId)}/${UI_PREFS_FILE}`;
 }
 
 /** Read + validate the stored prefs, or `{}` when absent. A stored value that
@@ -102,11 +103,15 @@ function requireSessionUserId(req: Request, res: Response): string | null {
 export function createUiPrefsRouter(deps: UiPrefsRouterDeps): Router {
   const router = Router();
   const log = deps.log ?? ((m) => console.log(m));
+  // Preferences stored under the former file name are moved before the first
+  // read or write (see `uiPrefsRetiredPath.ts`).
+  const moveRetired = retiredUiPrefsMover(deps.store, log);
 
   router.get('/', async (req: Request, res: Response): Promise<void> => {
     const userId = requireSessionUserId(req, res);
     if (!userId) return;
     try {
+      await moveRetired();
       res.json(await readPrefs(deps.store, prefsPath(userId)));
     } catch (err) {
       // Log the detail; return a generic message so an internal store error
@@ -133,6 +138,7 @@ export function createUiPrefsRouter(deps: UiPrefsRouterDeps): Router {
       // MERGE, not replace: the fields are individually optional, so a PUT of
       // `{ palette }` must leave a previously stored `appearance` intact (and
       // vice versa) rather than silently dropping the other key.
+      await moveRetired();
       const path = prefsPath(userId);
       const next = { ...(await readPrefs(deps.store, path)), ...parsed.data };
       await deps.store.writeFile(path, JSON.stringify(next));
