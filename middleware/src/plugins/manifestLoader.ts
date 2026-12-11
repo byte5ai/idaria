@@ -948,7 +948,7 @@ export function adaptManifestV1(
     version,
     latest_version: version,
     // OM-28/OM-06 (#602) — `identity.description` accepts a localized map.
-    // `description` stays the English-resolved string (search, hub, older
+    // `description` stays the English-resolved string (search, the Hub, older
     // consumers); the full map rides along in `description_localized` below.
     description: resolveLocalized(descriptionMap, 'en') ?? '',
     authors: extractAuthors(identity['authors']),
@@ -1284,7 +1284,7 @@ function firstHttpRateLimitWarning(pluginId: string, raw: unknown): boolean {
   return true;
 }
 
-/** Exported for the store's hub-only entries (#1457): the registry index ships
+/** Exported for the store's source-only entries (#1457): the source index ships
  *  each version's raw `permissions:` block, and it goes through the same parser
  *  a local manifest does. */
 export function extractPermissions(
@@ -1731,7 +1731,7 @@ const SETUP_AUDIENCES: readonly SetupAudience[] = [
  * empty `requirement` is DROPPED (not rejected), and an object with nothing
  * usable returns undefined so the card renders no prerequisites row. Never
  * throws — malformed input (manifest OR untrusted registry teaser) must not
- * break the catalog. Exported so the store's remote-registry projection
+ * break the catalog. Exported so the store's remote-source projection
  * validates the same way the local catalog does.
  */
 export function parseSetupProfile(raw: unknown): SetupProfile | undefined {

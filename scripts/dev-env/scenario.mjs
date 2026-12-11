@@ -48,7 +48,7 @@
 // creating a team from a prompt.
 import { avatarPng } from './avatars.mjs';
 import { connect, KernelError } from './kernel-client.mjs';
-import { ensureLlm, installFromRegistry, installedPlugin, reconfigurePlugin } from './kernel-ops.mjs';
+import { ensureLlm, installFromSource, installedPlugin, reconfigurePlugin } from './kernel-ops.mjs';
 import { checkCrmHost, crmSettings, missingCrmSettings, versionAtLeast } from './odoo-crm-guard.mjs';
 
 const ODOO_INTEGRATION = '@idaria/integration-odoo';
@@ -241,11 +241,11 @@ async function ensureOdoo(k, raw) {
   if (await installedPlugin(raw, ODOO_INTEGRATION)) {
     await reconfigurePlugin(k, ODOO_INTEGRATION, config, { odoo_api_key: odoo.apiKey }, log);
   } else {
-    await installFromRegistry(k, ODOO_INTEGRATION, process.env.IDARIA_DEV_ODOO_VERSION, { ...config, odoo_api_key: odoo.apiKey }, log);
+    await installFromSource(k, ODOO_INTEGRATION, process.env.IDARIA_DEV_ODOO_VERSION, { ...config, odoo_api_key: odoo.apiKey }, log);
   }
   for (const id of [ODOO_ACCOUNTING, ODOO_HR]) {
     if (await installedPlugin(raw, id)) log(`${id} already installed`);
-    else await installFromRegistry(k, id, undefined, {}, log);
+    else await installFromSource(k, id, undefined, {}, log);
   }
 }
 

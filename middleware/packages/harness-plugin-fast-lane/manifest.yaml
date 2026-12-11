@@ -72,7 +72,7 @@ setup:
         de: "Schnellspur für alle Plugin-Lese-Tools"
       help:
         en: "On: besides the listed tools, every read tool another plugin offers the agent can be planned from its own input schema (write tools never). Off: only the listed tools with a built-in planner spec and read tools learned from verified agent answers are used — choose this to keep the fast lane to an explicit allow-list. Default: on."
-        de: "An: Neben den gelisteten Tools kann jedes Lese-Tool, das ein anderes Plugin dem Agenten anbietet, aus dessen eigenem Eingabeschema geplant werden (Schreib-Tools nie). Aus: Genutzt werden nur die gelisteten Tools mit eingebauter Planer-Spezifikation und aus geprüften Agenten-Antworten gelernte Lese-Tools — so bleibt der Schnellpfad auf eine explizite Allow-Liste beschränkt. Standard: an."
+        de: "An: Neben den gelisteten Tools kann jedes Lese-Tool, das ein anderes Plugin dem Agenten anbietet, aus dessen eigenem Eingabeschema geplant werden (Schreib-Tools nie). Aus: Genutzt werden nur die gelisteten Tools mit eingebauter Planer-Spezifikation und aus geprüften Agenten-Antworten gelernte Lese-Tools — so bleibt die Schnellspur auf eine explizite Allow-Liste beschränkt. Standard: an."
       required: false
       default: "true"
     - key: "fast_lane_agent_tools"

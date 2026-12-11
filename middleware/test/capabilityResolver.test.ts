@@ -820,14 +820,14 @@ describe('findActiveProviderCollision', () => {
  * OM-06 / #671 — the same rule, asked with an explicit `provides` list.
  *
  * Exists because the store must answer it for plugins that are NOT in the
- * local catalog: a hub-only entry has no local manifest, yet the registry
+ * local catalog: a source-only entry has no local manifest, yet the registry
  * summary carries `provides`. That was the gap — the store advertised an
  * install that `InstallService.create` then refused with 409
  * `install.capability_already_provided`.
  */
 describe('findProvidesCollision', () => {
   it('finds the collision for a candidate that is NOT in the catalog at all', () => {
-    // The hub-only case. `findActiveProviderCollision` returns null here
+    // The source-only case. `findActiveProviderCollision` returns null here
     // because it starts with a catalog lookup — which is exactly why the
     // store could not use it.
     const cat = makeCatalog([
@@ -836,13 +836,13 @@ describe('findProvidesCollision', () => {
     const registry = makeRegistry([makeActiveAgent('kg-neon')]);
 
     assert.equal(
-      findActiveProviderCollision('hub-only-kg', cat, registry),
+      findActiveProviderCollision('source-only-kg', cat, registry),
       null,
       'precondition: the catalog-driven helper is blind to an uncatalogued candidate',
     );
 
     assert.deepEqual(
-      findProvidesCollision('hub-only-kg', ['knowledgeGraph@1'], cat, registry),
+      findProvidesCollision('source-only-kg', ['knowledgeGraph@1'], cat, registry),
       { capability: 'knowledgeGraph@1', ownerId: 'kg-neon' },
     );
   });
@@ -877,7 +877,7 @@ describe('findProvidesCollision', () => {
     ]);
     const errored: InstalledAgent = { ...makeActiveAgent('kg-neon'), status: 'errored' };
     assert.equal(
-      findProvidesCollision('hub-only-kg', ['knowledgeGraph@1'], cat, makeRegistry([errored])),
+      findProvidesCollision('source-only-kg', ['knowledgeGraph@1'], cat, makeRegistry([errored])),
       null,
     );
   });

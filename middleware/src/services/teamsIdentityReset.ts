@@ -469,7 +469,7 @@ export interface TeamsIdentityResetOptions {
    * — the counterpart of the automatic write the chain performs (#910).
    *
    * Injected rather than imported for the same reason as `buildBotHandle`:
-   * this module must not reach into the plugin registry itself, and a test
+   * this module must not reach into the installed-plugin registry itself, and a test
    * needs to observe the call without standing up an installed registry.
    *
    * ABSENT IS A LEGITIMATE MOUNT, not a degraded one. A deployment that never

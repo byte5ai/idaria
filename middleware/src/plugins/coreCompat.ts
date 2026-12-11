@@ -10,7 +10,7 @@
  * (manifestLoader's `compat_core`, with a default range), never enforced.
  *
  * Enforced where a package comes in:
- *  - `PackageUploadService.ingest` — every ZIP (operator upload, hub install,
+ *  - `PackageUploadService.ingest` — every ZIP (operator upload, source install,
  *    depends_on chain, builder install, vendored profile bundle) is refused as
  *    `package.incompatible_core` before it is stored;
  *  - `InstallService.create` — installing a catalog entry, which also covers a

@@ -209,7 +209,7 @@ export function applyTemplateSlots(manifest: TemplateManifest, mapping: Template
  * 5. no malformed `slot:`-prefixed value in a ref field (wrong kind token / empty key);
  * 6. `version`, when present, is an integer ≥ 1 (absent = 1);
  * 7. strict mode (`{ strict: true }`, the distributed-manifest import gate for
- *    plugin/hub sources): any CONCRETE ref remaining in the six ref fields is an
+ *    plugin/Hub sources): any CONCRETE ref remaining in the six ref fields is an
  *    error — distributed templates must declare every external ref as a slot
  *    (undeclared install-local refs are confusion/exfiltration vectors). Bundled
  *    and user-authored templates stay non-strict: pinning install-local refs

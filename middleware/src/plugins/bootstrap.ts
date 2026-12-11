@@ -383,7 +383,7 @@ export async function runLegacyBootstrap(deps: BootstrapDeps): Promise<void> {
  * `updateVersion` is reached only by the upload pipeline, which refuses
  * built-in ids. So after an image update the registry kept the old version:
  * profile bundles pinned it and the importer rejected them
- * (`bundle.unknown_plugin`), and the store's update check compared the hub
+ * (`bundle.unknown_plugin`), and the store's update check compared the source
  * against it. Only entries whose catalog entry is the image's own package
  * (`origin: 'bundled'`) are touched — an uploaded package that shadows a
  * built-in id carries its own version through the upload pipeline. A

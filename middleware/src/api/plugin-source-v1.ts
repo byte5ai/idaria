@@ -10,7 +10,7 @@
 // Trust model (MVP): sha256 pinned here + HTTPS/TLS. No per-artifact signing
 // yet — `Plugin.signed` stays false for entries that come from a source.
 //
-// SOURCE OF TRUTH for this shape: keep in sync with the hub's
+// SOURCE OF TRUTH for this shape: keep in sync with the Hub's
 // `GET /registry/index.json` implementation.
 // ===========================================================================
 
@@ -55,7 +55,7 @@ export interface PluginSourceManifestSummary {
   /** Localized markdown installation guide for the plugin's third-party system
    *  (e.g. "how to create a Discord bot", "how to get Microsoft 365
    *  credentials"). A `{ <locale>: markdown }` map from the manifest's
-   *  `setup.guide`. Display-only — rendered on the hub detail page and the
+   *  `setup.guide`. Display-only — rendered on the Hub detail page and the
    *  idaria store; never parsed for behaviour. */
   setup_guide?: LocalizedMarkdown;
   /** OM-15 (#602) — installation-effort profile for the store card (audience,

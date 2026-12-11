@@ -770,7 +770,7 @@ export interface Plugin {
   /**
    * OM-28/OM-06 (#602) — the manifest may declare `identity.description` as a
    * localized map (`{ en, de, … }`). `description` stays the resolved English
-   * string so every existing consumer (search, older UIs, the hub) keeps
+   * string so every existing consumer (search, older UIs, the Hub) keeps
    * working; this carries the full map so the web-ui can pick the viewer's
    * locale. Absent when the manifest declared a plain string.
    */

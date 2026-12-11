@@ -62,7 +62,7 @@ describe('#1463 — POST /install/plugins/:id enriches a missing capability', ()
               install_state: 'update-available',
               already_installed: true,
               active: false,
-              source: 'registry',
+              origin: 'plugin_source',
               update_from: '0.2.0',
             },
           ],

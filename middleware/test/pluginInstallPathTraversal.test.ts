@@ -6,7 +6,7 @@
  * `fs.rm -rf`s that directory before renaming the staged package onto it. An
  * id of `..` with version `migrations` therefore used to resolve to a sibling
  * of the packages root and delete it. Reachable without operator interaction
- * via the remote registry install and via vendored plugins in an imported
+ * via the remote source install and via vendored plugins in an imported
  * profile bundle.
  *
  * Two layers are asserted here, independently:
