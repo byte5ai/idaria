@@ -1,5 +1,5 @@
 // Conversation-addressed proactive send (#330 C3b) — how an AGENT plugin
-// (the Facilitator's stall-nudge) posts INTO a conversation, as opposed to
+// (the Moderator's stall-nudge) posts INTO a conversation, as opposed to
 // targetedSend's user-addressed DM. Published by the kernel; plugins MUST
 // treat it as optional and declare it as `optional_requires` (no plugin
 // provides it — a hard `requires` would be unresolvable and keep the
@@ -46,7 +46,7 @@ export interface ConversationSendRequest {
   /** Post as the agent's OWN channel identity (#2043). The kernel resolves the
    *  agent's bot and refuses with code 'no_identity' when it has none; it
    *  never falls back to another bot. REQUIRED in effect: since the
-   *  plugin-era facilitation was removed, a request without it is refused
+   *  plugin-era moderation was removed, a request without it is refused
    *  with 'not_permitted' (the field stays optional in the type so older
    *  callers keep compiling). */
   asOwnIdentity?: boolean;

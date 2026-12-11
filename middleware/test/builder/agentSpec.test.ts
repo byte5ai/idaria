@@ -572,7 +572,7 @@ describe('agentSpec — capability plugin kind and retired personality fields', 
     assert.equal(parseAgentSpec({ ...validBase, kind: 'tool' }).kind, 'tool');
     assert.equal(parseAgentSpec({ ...validBase, kind: 'integration' }).kind, 'integration');
     assert.throws(() => parseAgentSpec({ ...validBase, kind: 'agent' }));
-    assert.throws(() => parseAgentSpec({ ...validBase, kind: 'archetype' }));
+    assert.throws(() => parseAgentSpec({ ...validBase, kind: 'blueprint' }));
   });
 
   it('derives the kind: integration with credentials, else tool; an explicit kind wins', () => {

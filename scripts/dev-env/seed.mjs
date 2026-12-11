@@ -5,7 +5,7 @@
 //
 // What it creates (see WORKFORCE below):
 //   - 7 agents: a default contact for Teams, specialists, a consult-only researcher, a
-//     facilitator and a disabled agent;
+//     moderator and a disabled agent;
 //   - availability of every kind: everyone / a group / selected channels / no one;
 //   - the groups that availability names (seed-groups.mjs), with dev members;
 //   - consultation grants with different disclosure levels and limits;
@@ -71,7 +71,7 @@ const WORKFORCE = {
       slug: 'runde',
       name: 'Runde',
       description: 'Moderiert Abstimmungen und Diskussionen in Teams-Kanälen und Besprechungen.',
-      archetype: 'facilitator',
+      blueprint: 'moderator',
       availability: { everyone: true, channels: ['teams'], principals: [] },
     },
     {
@@ -112,7 +112,7 @@ async function ensureAgent(k, agent) {
     slug: agent.slug,
     name: agent.name,
     description: agent.description,
-    ...(agent.archetype ? { archetype: agent.archetype } : {}),
+    ...(agent.blueprint ? { blueprint: agent.blueprint } : {}),
   };
   try {
     await k.post('/api/v1/operator/agents', body);
@@ -228,7 +228,7 @@ async function main() {
 
   for (const agent of WORKFORCE.agents) {
     await ensureAgent(k, agent);
-    if (agent.archetype !== 'facilitator') await grantPlugins(k, agent, grantable);
+    if (agent.blueprint !== 'moderator') await grantPlugins(k, agent, grantable);
     await setAvailability(k, agent);
     await setConsultation(k, agent);
   }

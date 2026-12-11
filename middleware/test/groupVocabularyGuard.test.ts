@@ -10,7 +10,7 @@ import { describe, it } from 'node:test';
 // `middleware/src`, `middleware/packages` or `middleware/test`.
 //
 // `role` has many other meanings that stay (a model message's role, a database
-// role, an account's role, an agent's job, an archetype's role contract), and
+// role, an account's role, an agent's job, a blueprint's role contract), and
 // `holder` has too (the holder of an await, of a reservation, of a lock, a
 // kernel-built holder). The guard therefore does not forbid the words. It
 // forbids the identifiers, literals and stored names that only the
@@ -148,7 +148,7 @@ describe('ADR 0463 — the people-group meaning of role is spelled group', () =>
       "const mine = { holderKind: 'agent_discussion', role: 'home' as const };",
       "SELECT rolname FROM pg_roles WHERE rolname = $1",
       'const role: UserRole = claims.role;',
-      'roleContract: archetype.role_contract',
+      'roleContract: blueprint.role_contract',
       'resolveRole(ModelRole.helper)',
       "if (err instanceof AwaitResponderNotHolderError) return 'not_a_holder';",
       'const holders = await resolveAwaitHolders(aw, resolveGroup);',

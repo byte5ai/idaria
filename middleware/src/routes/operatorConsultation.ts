@@ -12,16 +12,16 @@
  *
  * Every write lands in the admin audit (`agent.consultation_change` once per
  * agent of a grant, `discretion.readership_change`) and refreshes the
- * broker's offering snapshot. Facilitators can neither hold nor be the target
- * of a grant (spec §5.4); the archetype gate refuses that at save time.
+ * broker's offering snapshot. Moderators can neither hold nor be the target
+ * of a grant (spec §5.4); the blueprint gate refuses that at save time.
  */
 
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 
 import {
-  ArchetypeOmissionError,
-  archetypeOmits,
+  BlueprintOmissionError,
+  blueprintOmits,
   parseDisclosurePolicy,
   type ConfigStore,
 } from '@idaria/orchestrator';
@@ -120,8 +120,8 @@ export function createOperatorConsultationRouter(options: OperatorConsultationRo
       });
       return;
     }
-    if (err instanceof ArchetypeOmissionError) {
-      res.status(409).json({ error: 'archetype_omits', message: err.message });
+    if (err instanceof BlueprintOmissionError) {
+      res.status(409).json({ error: 'blueprint_omits', message: err.message });
       return;
     }
     console.error('[consultation] operator route failed:', err instanceof Error ? err.message : err);
@@ -195,8 +195,8 @@ export function createOperatorConsultationRouter(options: OperatorConsultationRo
       const body = SwitchesSchema.parse(req.body);
       const agent = await agentOr404(req, res);
       if (!agent) return;
-      if ((body.consultable || body.mayConsult) && archetypeOmits(agent, 'consultation')) {
-        res.status(409).json({ error: 'archetype_omits', message: 'facilitators neither consult nor are consulted' });
+      if ((body.consultable || body.mayConsult) && blueprintOmits(agent, 'consultation')) {
+        res.status(409).json({ error: 'blueprint_omits', message: 'moderators neither consult nor are consulted' });
         return;
       }
       const before = await options.consultationStore.getSwitches(agent.id);
@@ -232,8 +232,8 @@ export function createOperatorConsultationRouter(options: OperatorConsultationRo
         res.status(400).json({ error: 'self_grant', message: 'an agent cannot consult itself' });
         return;
       }
-      if (archetypeOmits(from, 'consultation') || archetypeOmits(to, 'consultation')) {
-        res.status(409).json({ error: 'archetype_omits', message: 'facilitators neither consult nor are consulted' });
+      if (blueprintOmits(from, 'consultation') || blueprintOmits(to, 'consultation')) {
+        res.status(409).json({ error: 'blueprint_omits', message: 'moderators neither consult nor are consulted' });
         return;
       }
       const actor = auditActorFromRequest(req);

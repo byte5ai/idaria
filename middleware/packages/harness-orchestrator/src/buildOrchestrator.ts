@@ -108,19 +108,19 @@ import { SuggestFollowUpsTool } from './tools/suggestFollowUpsTool.js';
 import type { AttachmentReader } from './tools/readAttachmentTool.js';
 import { VerifierService } from './verifierService.js';
 import {
-  wrapFacilitatorAgent,
+  wrapModeratorAgent,
   type EngineDrivenConversationLookup,
   type OwnPostCountLookup,
   type PrivateTurnLookup,
   type AddressedTurnLookup,
-} from './facilitatorAgent.js';
+} from './moderatorAgent.js';
 import {
-  FACILITATOR_ARCHETYPE,
-  STANDARD_ARCHETYPE,
-  archetypeOmits,
-  type ArchetypeId,
-  type ArchetypeOmission,
-} from './registry/archetype.js';
+  MODERATOR_BLUEPRINT,
+  STANDARD_BLUEPRINT,
+  blueprintOmits,
+  type BlueprintId,
+  type BlueprintOmission,
+} from './registry/blueprint.js';
 import { findWorkingModeIdentityReplacement } from './workingModeIdentity.js';
 import type { AgentSpeaker } from '@idaria/plugin-api';
 import type { GuardDirectoryEntry } from './identityGuard/deterministic.js';
@@ -323,16 +323,16 @@ export interface AgentRuntimeConfig {
    */
   readonly isInstanceDefault?: (slug: string) => boolean;
   /**
-   * #2088 — the agent's archetype (`agents.archetype`). This factory wires
-   * NOTHING the archetype's descriptor omits (`archetypeOmits`). For a
-   * `facilitator` that is everything that would make a moderator partial: no
+   * #2088 — the agent's blueprint (`agents.blueprint`). This factory wires
+   * NOTHING the blueprint's descriptor omits (`blueprintOmits`). For a
+   * `moderator` that is everything that would make a moderator partial: no
    * memory tool or binder, no recall, capture or learning, no knowledge
    * graph, no calendar tools, no working modes, no fast path. Its identity
    * ends with the neutrality contract, its tools are exactly those of its
    * granted plugins, and outside a group or an engine-run turn its
    * `ChatAgent` answers with a fixed refusal. Absent = `standard`.
    */
-  readonly archetype?: ArchetypeId;
+  readonly blueprint?: BlueprintId;
   /** #1876 — `false`: the operator switched this agent's fast lane off. */
   readonly fastLane?: boolean;
   /** #2043 — the agent's own language (BCP 47), when its identity names one. */
@@ -419,27 +419,27 @@ export interface OrchestratorDeps {
    */
   readonly fastPath?: () => FastPathTriagePort | undefined;
   /**
-   * #2043 — does the facilitation engine drive this conversation for this
+   * #2043 — does the moderation engine drive this conversation for this
    * agent (it holds the agent's message subscription there)? Then a
-   * facilitator's own chat turn is suppressed; see `facilitatorAgent.ts`.
+   * moderator's own chat turn is suppressed; see `moderatorAgent.ts`.
    */
   readonly isEngineDrivenConversation?: EngineDrivenConversationLookup;
   /**
    * #2316 (ADR-0279) — the conversation's data block by session scope (a
    * channel chat's recent routine deliveries). Fills
    * `ChatTurnInput.conversationContextHint` outside the fast path when the
-   * caller set none. Absent = no lookup. Not for facilitators.
+   * caller set none. Absent = no lookup. Not for moderators.
    */
   readonly conversationContext?: ConversationContextLookup;
-  /** #2043 — is the facilitation engine usable for this agent right now?
-   *  Absent = no (then a facilitator says that facilitation is not set up). */
-  readonly isFacilitationEngineUsable?: (agentSlug: string) => boolean;
-  /** #2043 — see `FacilitatorAgentDeps.ownPostCount`. */
-  readonly facilitatorOwnPostCount?: OwnPostCountLookup;
-  /** #2089 — see `FacilitatorAgentDeps.privateTurn`. */
-  readonly facilitatorPrivateTurn?: PrivateTurnLookup;
-  /** #2089 — see `FacilitatorAgentDeps.addressedTurn`. */
-  readonly facilitatorAddressedTurn?: AddressedTurnLookup;
+  /** #2043 — is the moderation engine usable for this agent right now?
+   *  Absent = no (then a moderator says that moderation is not set up). */
+  readonly isModerationEngineUsable?: (agentSlug: string) => boolean;
+  /** #2043 — see `ModeratorAgentDeps.ownPostCount`. */
+  readonly moderatorOwnPostCount?: OwnPostCountLookup;
+  /** #2089 — see `ModeratorAgentDeps.privateTurn`. */
+  readonly moderatorPrivateTurn?: PrivateTurnLookup;
+  /** #2089 — see `ModeratorAgentDeps.addressedTurn`. */
+  readonly moderatorAddressedTurn?: AddressedTurnLookup;
   /**
    * #1018 — resolves the peer AGENTS the calling agent may see in the current
    * chat, merged into `get_chat_participants` as `kind: 'agent'` entries.
@@ -720,19 +720,19 @@ export function buildOrchestratorForAgent(
   // Fast path for every non-canvas channel — outermost, outside the verifier
   // (fastPathAgent.ts says why a hit may bypass it). A hit is recorded
   // through THIS bundle's session logger like any other turn.
-  // #2060 — a facilitator takes no fast path (it would answer for someone)
-  // and is wrapped by the refusal gate instead; see `facilitatorAgent.ts`.
+  // #2060 — a moderator takes no fast path (it would answer for someone)
+  // and is wrapped by the refusal gate instead; see `moderatorAgent.ts`.
   // #2088 — one question per thing left out, answered by the descriptor.
-  const omits = (omission: ArchetypeOmission): boolean => archetypeOmits(config, omission);
-  // The facilitator's own runtime (refusal gate, engine-driven turns,
-  // neutrality contract) is what the archetype ADDS, not an omission.
-  const isFacilitator = config.archetype === FACILITATOR_ARCHETYPE;
+  const omits = (omission: BlueprintOmission): boolean => blueprintOmits(config, omission);
+  // The moderator's own runtime (refusal gate, engine-driven turns,
+  // neutrality contract) is what the blueprint ADDS, not an omission.
+  const isModerator = config.blueprint === MODERATOR_BLUEPRINT;
   const allowedWorkingModes = omits('working_mode')
     ? []
-    : workingModesKeepingIdentity(config.workingModes ?? [], config.archetype, config.agentId);
+    : workingModesKeepingIdentity(config.workingModes ?? [], config.blueprint, config.agentId);
   // #1876 — the fast lane is the agent's own, switchable per agent.
   const fastPathDeps =
-    isFacilitator || omits('fast_path') || config.fastLane === false ? undefined : deps.fastPath;
+    isModerator || omits('fast_path') || config.fastLane === false ? undefined : deps.fastPath;
   // #2085 — the agent's boundaries over its data plans: presets checked
   // deterministically, free-text rules by its classifier model.
   const dataPlanGuard = createDataPlanGuard({
@@ -759,20 +759,20 @@ export function buildOrchestratorForAgent(
       : {}),
   });
   const withFastPath = (agent: ChatAgent): ChatAgent =>
-    isFacilitator
-      ? wrapFacilitatorAgent(agent, {
+    isModerator
+      ? wrapModeratorAgent(agent, {
           agentSlug: config.agentId,
           name: config.identityName,
           locale: config.identityLanguage ?? deps.aiDisclosure?.locale,
           ...(deps.isEngineDrivenConversation
             ? { isEngineDriven: deps.isEngineDrivenConversation }
             : {}),
-          ...(deps.isFacilitationEngineUsable
-            ? { isEngineUsable: deps.isFacilitationEngineUsable }
+          ...(deps.isModerationEngineUsable
+            ? { isEngineUsable: deps.isModerationEngineUsable }
             : {}),
-          ...(deps.facilitatorOwnPostCount ? { ownPostCount: deps.facilitatorOwnPostCount } : {}),
-          ...(deps.facilitatorPrivateTurn ? { privateTurn: deps.facilitatorPrivateTurn } : {}),
-          ...(deps.facilitatorAddressedTurn ? { addressedTurn: deps.facilitatorAddressedTurn } : {}),
+          ...(deps.moderatorOwnPostCount ? { ownPostCount: deps.moderatorOwnPostCount } : {}),
+          ...(deps.moderatorPrivateTurn ? { privateTurn: deps.moderatorPrivateTurn } : {}),
+          ...(deps.moderatorAddressedTurn ? { addressedTurn: deps.moderatorAddressedTurn } : {}),
           // The fixed answers are marked by this Agent's own disclosure rule.
           disclose: (answer, input) => orchestrator.discloseCliAnswer(answer, input),
           log: (m) => console.log(m),
@@ -879,7 +879,7 @@ export function buildOrchestratorForAgent(
   // #2316 (ADR-0279) — outside the fast path, so its triage keeps the turn
   // and a turn it hands on carries the block.
   const withConversationContext = (agent: ChatAgent): ChatAgent =>
-    isFacilitator || deps.conversationContext === undefined
+    isModerator || deps.conversationContext === undefined
       ? agent
       : wrapChatAgentWithConversationContext(agent, config.agentId, deps.conversationContext);
   // Spec 2042 §5.10 — the outermost layer: everything this agent's chat
@@ -976,7 +976,7 @@ export function buildOrchestratorForAgent(
   );
   const askUserChoiceTool = new AskUserChoiceTool();
   const suggestFollowUpsTool = new SuggestFollowUpsTool();
-  // #2060 — calendar tools act for a user (delegated tokens); never for a facilitator.
+  // #2060 — calendar tools act for a user (delegated tokens); never for a moderator.
   const findFreeSlotsTool = deps.microsoft365 && !omits('tool_grant')
     ? new FindFreeSlotsTool(
         deps.microsoft365.obo,
@@ -1019,7 +1019,7 @@ export function buildOrchestratorForAgent(
   // identity (else the default one), replaced by authored behaviour text or —
   // #1878 — extended by the compiled character/limits sections when nothing
   // was authored; then the Steckbrief, the name, the identity rules and, last,
-  // the archetype's role contract. `assembleAgentIdentity` owns the order; the
+  // the blueprint's role contract. `assembleAgentIdentity` owns the order; the
   // operator's Prompt preview (#1890) reads the same result from the built
   // agent, so the two cannot drift.
   const assistantIdentityWithName = assembleAgentIdentity(deps.assistantIdentity, config);
@@ -1039,7 +1039,7 @@ export function buildOrchestratorForAgent(
         ]),
       )
     : config.identityByFamily;
-  // What a facilitator is built WITHOUT (spec 2043 §2.3). One object so the
+  // What a moderator is built WITHOUT (spec 2043 §2.3). One object so the
   // list is readable in one place; each key is simply not handed to the
   // Orchestrator, which treats absence as "not wired".
   const memoryAndLearning = omits('memory')
@@ -1085,8 +1085,8 @@ export function buildOrchestratorForAgent(
     ...(config.primaryRef ? { primaryRef: config.primaryRef } : {}),
     ...(config.fallbackRef ? { fallbackRef: config.fallbackRef } : {}),
     ...(identityByFamily ? { identityByFamily } : {}),
-    archetypeOmissions: { memory: omits('memory'), toolGrant: omits('tool_grant') },
-    // Who a channel user is, even for an archetype built without memory: the
+    blueprintOmissions: { memory: omits('memory'), toolGrant: omits('tool_grant') },
+    // Who a channel user is, even for a blueprint built without memory: the
     // audience floor and the turn owner need it in every group conversation.
     identityGraph: deps.knowledgeGraph,
     ...(deps.identityDirectory ? { identityDirectory: deps.identityDirectory } : {}),
@@ -1113,9 +1113,9 @@ export function buildOrchestratorForAgent(
     nativeToolRegistry: deps.nativeToolRegistry,
     ...memoryAndLearning,
     entityRefBus: deps.entityRefBus,
-    // #2060 — a facilitator's tools are the engine's and nothing else, on
+    // #2060 — a moderator's tools are the engine's and nothing else, on
     // both tool loops: no choice cards, follow-up chips, roster or attachment
-    // tool of the kernel (the engine has its own, bound to the facilitation).
+    // tool of the kernel (the engine has its own, bound to the moderation).
     ...(omits('tool_grant') ? {} : { chatParticipantsTool, askUserChoiceTool }),
     ...(deps.sharedMcpInput === true ? { sharedMcpInput: true } : {}),
     ...(omits('tool_grant') ? {} : { suggestFollowUpsTool }),
@@ -1409,16 +1409,16 @@ export function buildOrchestratorForAgent(
 /**
  * #2060 — the working modes an agent is built with. A `standard` agent keeps
  * every attached mode (each is composed beneath its identity anyway). An agent
- * of any other archetype has a fixed identity: a mode written as an identity
+ * of any other blueprint has a fixed identity: a mode written as an identity
  * of its own is left out here as well, so a skill edited after it was
  * attached cannot bring back what the route refused (fail closed).
  */
 export function workingModesKeepingIdentity(
   modes: readonly OrchestratorWorkingMode[],
-  archetype: string | undefined,
+  blueprint: string | undefined,
   agentId: string,
 ): readonly OrchestratorWorkingMode[] {
-  if (archetype === undefined || archetype === STANDARD_ARCHETYPE) return modes;
+  if (blueprint === undefined || blueprint === STANDARD_BLUEPRINT) return modes;
   return modes.filter((mode) => {
     const findings = findWorkingModeIdentityReplacement(mode);
     if (findings.length === 0) return true;

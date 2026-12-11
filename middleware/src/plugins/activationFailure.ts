@@ -80,7 +80,7 @@ const BY_NAME: Readonly<Record<string, ActivationErrorCode>> = {
   EventNotDeclaredError: 'capability_not_declared',
   HttpForbiddenError: 'network_not_permitted',
   NetForbiddenError: 'network_not_permitted',
-  ArchetypeDatabaseError: 'database_not_available',
+  BlueprintDatabaseError: 'database_not_available',
   RetiredPluginKindError: 'kind_retired',
   // ADR 0460/0461/0462 — the installed package's manifest uses a retired name.
   RetiredManifestNameError: 'manifest_name_retired',

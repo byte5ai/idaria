@@ -22,7 +22,7 @@ import {
   type DiffPlan,
 } from './applyDiff.js';
 import { consultableColleaguesOf } from './consultationColleagues.js';
-import { FACILITATOR_ARCHETYPE, isArchetype } from './archetype.js';
+import { MODERATOR_BLUEPRINT, isBlueprint } from './blueprint.js';
 import {
   ConfigValidationError,
   type AgentPluginRow,
@@ -92,16 +92,16 @@ export interface PluginCapabilityLookup {
    */
   getMemoryScope?(pluginId: string): readonly string[] | undefined;
   /**
-   * #2060 — the plugin ids a facilitator-kind agent may be granted: the one
-   * installed plugin whose manifest provides the facilitation engine
-   * capability, or none. The registry intersects a facilitator's enabled
+   * #2060 — the plugin ids a moderator-kind agent may be granted: the one
+   * installed plugin whose manifest provides the moderation engine
+   * capability, or none. The registry intersects a moderator's enabled
    * `agent_plugins` rows with this list before it builds, so a row that got
    * in past the write-time refusal (a hand edit, an engine that was since
    * replaced) grants nothing.
    *
    * `undefined` (no lookup wired) and an empty list both mean "nothing".
    */
-  facilitatorGrantable?(): readonly string[] | undefined;
+  moderatorGrantable?(): readonly string[] | undefined;
 }
 
 export interface OrchestratorRegistryOptions {
@@ -187,9 +187,9 @@ export class OrchestratorRegistry {
    * keeps reading `snapshot` until the diff is done.
    */
   private buildingSnapshot: ConfigSnapshot | undefined;
-  /** #2043 — the grants each active facilitator was BUILT with (see
+  /** #2043 — the grants each active moderator was BUILT with (see
    *  `withEngineGrantDrift`), by slug. */
-  private readonly facilitatorGrants = new Map<string, string>();
+  private readonly moderatorGrants = new Map<string, string>();
   /** ADR-0366 — the inactive default grants last logged (`logInactiveDefaultGrants`). */
   private inactiveDefaultGrantsLogged: string | undefined;
   /**
@@ -509,18 +509,18 @@ export class OrchestratorRegistry {
 
   /**
    * The authorisation set an agent is built with: its enabled grant rows.
-   * #2060 — for a facilitator, intersected with what the platform says a
-   * facilitator may hold (the facilitation engine). No lookup = nothing.
+   * #2060 — for a moderator, intersected with what the platform says a
+   * moderator may hold (the moderation engine). No lookup = nothing.
    */
   private grantedPluginIdsFor(
     agent: AgentRow,
     plugins: readonly AgentPluginRow[],
   ): string[] {
     const { granted, dropped } = this.effectiveGrants(agent, plugins);
-    if (isArchetype(agent, FACILITATOR_ARCHETYPE)) {
-      this.facilitatorGrants.set(agent.slug, granted.join('\n'));
+    if (isBlueprint(agent, MODERATOR_BLUEPRINT)) {
+      this.moderatorGrants.set(agent.slug, granted.join('\n'));
       if (dropped.length > 0) {
-        this.log(`registry: facilitator grants ignored (not the facilitation engine)`, {
+        this.log(`registry: moderator grants ignored (not the moderation engine)`, {
           slug: agent.slug,
           dropped,
         });
@@ -534,10 +534,10 @@ export class OrchestratorRegistry {
     plugins: readonly AgentPluginRow[],
   ): { granted: string[]; dropped: string[] } {
     const enabled = plugins.filter((p) => p.enabled).map((p) => p.pluginId);
-    const grantable = new Set(this.options.pluginLookup?.facilitatorGrantable?.() ?? []);
-    // The engine's tools are for facilitators only; a row on a standard agent
+    const grantable = new Set(this.options.pluginLookup?.moderatorGrantable?.() ?? []);
+    // The engine's tools are for moderators only; a row on a standard agent
     // (left over from the plugin era, or hand-written) grants nothing.
-    if (!isArchetype(agent, FACILITATOR_ARCHETYPE)) {
+    if (!isBlueprint(agent, MODERATOR_BLUEPRINT)) {
       return { granted: enabled.filter((id) => !grantable.has(id)), dropped: [] };
     }
     return {
@@ -547,13 +547,13 @@ export class OrchestratorRegistry {
   }
 
   /**
-   * #2043 — what a facilitator is built with depends on which plugin is the
-   * facilitation engine RIGHT NOW (declared, and granted its SQL ledger by the
-   * operator), and that is not in the snapshot. At boot the facilitators are
+   * #2043 — what a moderator is built with depends on which plugin is the
+   * moderation engine RIGHT NOW (declared, and granted its SQL ledger by the
+   * operator), and that is not in the snapshot. At boot the moderators are
    * built before the grants can be read, a grant can be given or revoked, an
    * engine can be replaced: the rows stay the same, so the diff is empty and
-   * the facilitator kept (or never got) the engine's tools. Every reload
-   * therefore re-derives the effective grants of the facilitators it would
+   * the moderator kept (or never got) the engine's tools. Every reload
+   * therefore re-derives the effective grants of the moderators it would
    * otherwise leave alone and rebuilds those whose set changed.
    */
   private withEngineGrantDrift(plan: DiffPlan, snap: ConfigSnapshot): DiffPlan {
@@ -561,10 +561,10 @@ export class OrchestratorRegistry {
     const pluginsByAgent = groupBy(snap.agentPlugins, (p) => p.agentId);
     const drifted: DiffAction[] = [];
     for (const agent of snap.agents) {
-      if (!isArchetype(agent, FACILITATOR_ARCHETYPE) || touched.has(agent.slug) || !this.active.has(agent.slug)) continue;
+      if (!isBlueprint(agent, MODERATOR_BLUEPRINT) || touched.has(agent.slug) || !this.active.has(agent.slug)) continue;
       const { granted } = this.effectiveGrants(agent, pluginsByAgent.get(agent.id) ?? []);
-      if (this.facilitatorGrants.get(agent.slug) === granted.join('\n')) continue;
-      drifted.push({ kind: 'rebuild', agent, reason: 'facilitation_engine' });
+      if (this.moderatorGrants.get(agent.slug) === granted.join('\n')) continue;
+      drifted.push({ kind: 'rebuild', agent, reason: 'moderation_engine' });
     }
     return drifted.length === 0 ? plan : { ...plan, actions: [...plan.actions, ...drifted] };
   }
@@ -621,7 +621,7 @@ export class OrchestratorRegistry {
         // so dropping the map entry is enough. The per-(Agent × plugin)
         // PluginContext lifecycle is US8 / future work.
         this.active.delete(action.slug);
-        this.facilitatorGrants.delete(action.slug);
+        this.moderatorGrants.delete(action.slug);
         this.log(`registry: agent removed`, {
           slug: action.slug,
           agentId: before.agent.id,

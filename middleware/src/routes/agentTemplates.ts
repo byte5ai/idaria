@@ -28,8 +28,8 @@ export interface AgentTemplatesDeps {
   readonly listPlugins: () => readonly Plugin[];
   /** Whether a plugin is installed on this instance. */
   readonly isInstalled: (pluginId: string) => boolean;
-  /** Whether an archetype is registered (its plugin installed and loaded). */
-  readonly isArchetypeRegistered: (archetypeId: string) => boolean;
+  /** Whether a blueprint is registered (its plugin installed and loaded). */
+  readonly isBlueprintRegistered: (blueprintId: string) => boolean;
 }
 
 /** One suggested capability, resolved against this instance. */
@@ -101,10 +101,10 @@ function summaryDto(
     plugin_name: plugin.name,
     plugin_version: plugin.version,
     template_id: template.id,
-    archetype: template.archetype,
-    // A template for an archetype whose plugin is not installed cannot
+    blueprint: template.blueprint,
+    // A template for a blueprint whose plugin is not installed cannot
     // become an agent here; the Builder shows it, but cannot create from it.
-    archetype_available: deps.isArchetypeRegistered(template.archetype),
+    blueprint_available: deps.isBlueprintRegistered(template.blueprint),
     name: template.name,
     short_description: template.short_description ?? null,
     language: template.language ?? null,
@@ -127,7 +127,7 @@ function prefillDto(
     agent: {
       name: template.name,
       ...(template.short_description !== undefined ? { description: template.short_description } : {}),
-      archetype: template.archetype,
+      blueprint: template.blueprint,
     },
     identity: {
       display_name: template.name,

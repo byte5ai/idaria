@@ -184,7 +184,7 @@ describe('the hub stores the answer instead of the message', () => {
     const hub = new ConversationMessageHub({
       store,
       typedReplies: { store: openQuestions, now: () => LATER },
-      resolveAgent: (slug) => (slug === 'mara' ? { id: 'id-mara', slug, archetype: 'facilitator' } : undefined),
+      resolveAgent: (slug) => (slug === 'mara' ? { id: 'id-mara', slug, blueprint: 'moderator' } : undefined),
       identityFor: (slug) => (slug === 'mara' ? { channelKey: MARA_KEY } : undefined),
       isBotPresent: () => Promise.resolve(true),
       checkReadiness: () => Promise.resolve(READY),
@@ -308,7 +308,7 @@ describe('the hub stores the answer instead of the message', () => {
     const store = new InMemoryConversationMessageStore();
     const hub = new ConversationMessageHub({
       store,
-      resolveAgent: (slug) => (slug === 'mara' ? { id: 'id-mara', slug, archetype: 'facilitator' } : undefined),
+      resolveAgent: (slug) => (slug === 'mara' ? { id: 'id-mara', slug, blueprint: 'moderator' } : undefined),
       identityFor: () => ({ channelKey: MARA_KEY }),
       isBotPresent: () => Promise.resolve(true),
       checkReadiness: () => Promise.resolve(READY),
@@ -441,7 +441,7 @@ describe('the send service posts what the channel cannot show as text and keeps 
     assert.equal(caps?.card?.maxQuestions, 1);
     assert.equal(caps?.card?.kinds.includes('assignment'), true);
     assert.equal(caps?.card?.kinds.includes('ranking'), true);
-    // Live run on Slack (2026-11-23): the facilitator told the group to vote
+    // Live run on Slack (2026-11-23): the moderator told the group to vote
     // "on the card" when the card went out as numbered text.
     assert.equal(caps?.card?.asText, true);
   });

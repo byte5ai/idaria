@@ -21,8 +21,8 @@ import { signedInAs } from './_helpers/requestIdentity.js';
  * `22P02 invalid input syntax for type uuid: "999"`, each handler's catch-all
  * copied that message into the response, and the operator got a 500 carrying the
  * database error (`conductor.get_run_failed`, `conductor.cancel_failed`,
- * `conductor.respond_failed`; the facilitation terminate route the issue also
- * lists left this router with the native facilitators, #2043).
+ * `conductor.respond_failed`; the moderation terminate route the issue also
+ * lists left this router with the native moderators, #2043).
  *
  * The router now refuses the shape first: 400 for an id that cannot name a row,
  * and the handler's own 404 for a well-formed id that names none. Every store

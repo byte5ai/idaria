@@ -7,7 +7,7 @@
 // not finish. One shared disposal, owned by the caller.
 //
 // This is what remains of the plugin-era agent setup services
-// ('agentProvisioning', 'conversationBindings'): native facilitators (#2043)
+// ('agentProvisioning', 'conversationBindings'): native moderators (#2043)
 // are created by the operator and bound by their own channel identity, so no
 // plugin provisions agents or binds conversations any more.
 

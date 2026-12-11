@@ -799,7 +799,7 @@ export class TriggerStore {
   }
 
   /**
-   * A context ended (a meeting, a facilitation, a deleted routine): every
+   * A context ended (a meeting, a moderation, a deleted routine): every
    * trigger bound to it ends in this one transaction, hooks and timers alike.
    */
   async endContext(kind: TriggerContextKind, contextId: string, at: Date): Promise<Trigger[]> {

@@ -22,7 +22,7 @@ import { z } from 'zod';
 
 import {
   AgentConfigRevisionConflictError,
-  archetypeOmits,
+  blueprintOmits,
   type AgentRow,
   type ConfigStore,
 } from '@idaria/orchestrator';
@@ -204,7 +204,7 @@ export function createOperatorAgentTeamsRouter(options: OperatorAgentTeamsRouter
   function standing(lead: AgentRow, member: AgentRow, byGrant: boolean): Pick<ConsultationReadiness, 'ready' | 'by' | 'reason'> {
     const reason = teamConsultationBlock({ lead, member, instanceDefaultSlug: options.instanceDefaultSlug?.() }) ?? null;
     if (reason === null) return { ready: true, by: 'team', reason };
-    // Neither agent is asked while it is disabled or a facilitator, grant or not.
+    // Neither agent is asked while it is disabled or a moderator, grant or not.
     const grantWorks = byGrant && reason === 'lead_is_default_agent';
     return { ready: grantWorks, by: grantWorks ? 'grant' : null, reason };
   }
@@ -356,10 +356,10 @@ export function createOperatorAgentTeamsRouter(options: OperatorAgentTeamsRouter
         res.status(400).json({ error: 'self_member', message: 'an agent cannot be a member of its own team' });
         return;
       }
-      // A team is a group of colleagues who can ask each other; an archetype
-      // that neither consults nor is consulted (a facilitator) stays outside.
-      if (archetypeOmits(lead, 'consultation') || archetypeOmits(member, 'consultation')) {
-        res.status(409).json({ error: 'archetype_omits', message: 'facilitators neither lead nor join a team' });
+      // A team is a group of colleagues who can ask each other; a blueprint
+      // that neither consults nor is consulted (a moderator) stays outside.
+      if (blueprintOmits(lead, 'consultation') || blueprintOmits(member, 'consultation')) {
+        res.status(409).json({ error: 'blueprint_omits', message: 'moderators neither lead nor join a team' });
         return;
       }
       const store = options.getConfigStore();

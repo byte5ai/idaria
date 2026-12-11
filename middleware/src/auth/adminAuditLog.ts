@@ -79,7 +79,7 @@ export type AuditAction =
   | 'plugin.secret_change'
   // ADR-0423 — an operator confirmed that a version no longer runs tools only as workflow steps.
   | 'plugin.conductor_only_removed'
-  // #330 round 4 — the operator terminated a live facilitation from the admin
+  // #330 round 4 — the operator terminated a live moderation from the admin
   // lens. The lens is gone (#2067); the action stays for the rows it wrote.
   | 'conductor.facilitation_terminate'
   // #1707 — Conductor webhook administration. Creating, rotating, disabling and
@@ -157,7 +157,7 @@ export type AuditAction =
   | 'plugin.install'
   | 'plugin.package_upload'
   // #2088 — end of service of an agent: what ended with it (processes of its
-  // archetype, message subscriptions), then the change itself. A delete
+  // blueprint, message subscriptions), then the change itself. A delete
   // keeps a tombstone; the purge is the hard delete of one.
   | 'agent.end_of_service'
   | 'agent.disable'
@@ -177,10 +177,10 @@ export type AuditAction =
   // to everyone (`team_member`, `lead_available_to_everyone`, `member_grant`),
   // whether or not that is every connected system.
   | 'agent.broad_reach_team'
-  // S3c — an invalid grant (an archetype plugin on an agent of another
-  // archetype, from before #2088) removed with a replace of the agent's grants.
+  // S3c — an invalid grant (a blueprint plugin on an agent of another
+  // blueprint, from before #2088) removed with a replace of the agent's grants.
   | 'agent.plugin_grant_revoked'
-  // #2090 — the operator's kill switch for the actions of archetype plugins
+  // #2090 — the operator's kill switch for the actions of blueprint plugins
   // (instance, one agent, one process): set and cleared.
   | 'execution.kill_switch_set'
   // D34 — an operator released a held conversation reservation.
@@ -210,7 +210,7 @@ export type AuditAction =
   | 'agent.channel_identity.delete'
   | 'plugin.uninstall'
   // #2574 (ADR 0425) — an operator deleted what an uninstalled plugin left
-  // (tables, archetype schema and roles, rows of its kernel tables, memory
+  // (tables, blueprint schema and roles, rows of its kernel tables, memory
   // trees, object files). Two rows, `target` `plugin:<id>`: the first in the
   // purge's own transaction (`before` the inventory: names and counts, never
   // row data), so a purge that cannot be recorded deletes nothing; the second
@@ -339,9 +339,9 @@ export type AuditAction =
   // mode (`target` `agent:<slug>`).
   | 'discretion.readership_change'
   | 'agent.context_memory_change'
-  // #2066 — per-agent settings of the agent's archetype (a facilitator's
+  // #2066 — per-agent settings of the agent's blueprint (a moderator's
   // default methods and reminder policy).
-  | 'agent.archetype_settings_change'
+  | 'agent.blueprint_settings_change'
   // ADR 0424 — access scopes. `grant`/`revoke`: an operator bound or unbound
   // one scope of one plugin to one person or group (`target` `plugin:<id>`,
   // plugin, scope and principal in `before`/`after`). `admin_use`: an

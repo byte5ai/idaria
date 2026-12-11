@@ -33,7 +33,7 @@ import { endAndDisconnect, probePgTest } from './_helpers/pgTestDb.js';
  * statement fails; declarations the live table refuses (length, json, array,
  * unique indexes, a longer prefix), a count that fails and a lock held
  * elsewhere. The own-database case (ADR 0166) with a non-superuser kernel is
- * `pluginPersonDataArchetype.pg.test.ts`. Runs in a schema of its own, owned by a
+ * `pluginPersonDataBlueprint.pg.test.ts`. Runs in a schema of its own, owned by a
  * NON-superuser kernel role that runs the migrations, the fixtures and the purge (a superuser
  * would pass every privilege check and hide a fault); needs a Postgres in
  * `GRAPH_PG_TEST_URL` or `MEMORY_PG_TEST_URL` and skips without one.

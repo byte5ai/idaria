@@ -29,7 +29,7 @@ const BUILT_INS = [
 /** The flat template shape the kernel reads (`agent_templates:`). */
 const TEMPLATE_KEYS = new Set([
   'id',
-  'archetype',
+  'blueprint',
   'name',
   'short_description',
   'long_description',

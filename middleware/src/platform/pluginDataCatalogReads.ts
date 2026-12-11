@@ -56,7 +56,7 @@ async function inSavepoint<T>(
 }
 
 /** Exact count under a short timeout, else `reltuples` (also when the kernel
- *  may not read the table: an archetype schema's tables are its migration role's). */
+ *  may not read the table: a blueprint schema's tables are its migration role's). */
 async function countRows(
   client: PoolClient,
   schema: string,
@@ -142,7 +142,7 @@ export interface LedgerReading {
 export async function readLedger(
   client: PoolClient,
   ledger: string | null,
-  archetypeSchema: string,
+  blueprintSchema: string,
   /** Tests of the user purge run in a schema of their own. */
   sharedSchema: string = SHARED_SCHEMA,
 ): Promise<LedgerReading> {
@@ -152,7 +152,7 @@ export async function readLedger(
     `SELECT n.nspname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
       WHERE c.relname = $1 AND c.relkind IN ('r', 'p') AND n.nspname = ANY($2::text[])
       ORDER BY n.nspname = $3 DESC`,
-    [ledger, [sharedSchema, archetypeSchema], sharedSchema],
+    [ledger, [sharedSchema, blueprintSchema], sharedSchema],
   );
   const schema = where.rows[0]?.nspname;
   if (!schema) return none;
@@ -164,23 +164,23 @@ export async function readLedger(
       );
       return { schema, applied: new Set(res.rows.map((r) => r.filename)), unreadable: false };
     },
-    // Not readable by the kernel (an archetype ledger), or not the shape of
+    // Not readable by the kernel (a blueprint ledger), or not the shape of
     // a ledger: no rule-(b) evidence.
     [INSUFFICIENT_PRIVILEGE, '42703'],
     () => ({ schema, applied: new Set<string>(), unreadable: true }),
   );
 }
 
-export interface ArchetypeObjects {
+export interface BlueprintObjects {
   readonly schemaExists: boolean;
   readonly roles: readonly string[];
 }
 
-export async function readArchetypeObjects(
+export async function readBlueprintObjects(
   client: PoolClient,
   schema: string,
   roles: readonly string[],
-): Promise<ArchetypeObjects> {
+): Promise<BlueprintObjects> {
   const ns = await client.query('SELECT 1 FROM pg_namespace WHERE nspname = $1', [schema]);
   const existing = await client.query<{ rolname: string }>(
     'SELECT rolname FROM pg_roles WHERE rolname = ANY($1::text[]) ORDER BY rolname',
@@ -190,13 +190,13 @@ export async function readArchetypeObjects(
 }
 
 /**
- * S10 — objects OUTSIDE the archetype schema that depend on something in it
+ * S10 — objects OUTSIDE the blueprint schema that depend on something in it
  * (a view in `public` over one of its tables, a foreign key, a column
  * default). `DROP SCHEMA … CASCADE` would drop them too, so the purge
  * refuses instead. Returns their descriptions.
  */
 /**
- * #2574 review — objects the archetype roles own OUTSIDE their schema. The
+ * #2574 review — objects the blueprint roles own OUTSIDE their schema. The
  * purge drops the roles with `DROP OWNED BY`, which takes everything a role
  * owns in this database; setup never lets them create elsewhere, but a later
  * grant could. Anything found makes the purge refuse instead of dropping

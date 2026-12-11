@@ -3,15 +3,15 @@
 // A roster is read AS SOMEBODY: the channel answers with what that bot can
 // see. The service used to carry neither an agent nor a channel key, so the
 // Teams adapter resolved the conversation reference of the instance's default
-// bot. That bot is not in a facilitator's chat, and the first live
-// facilitation opened with an empty participant list.
+// bot. That bot is not in a moderator's chat, and the first live
+// moderation opened with an empty participant list.
 //
 // `getRoster(channelType, conversationId, { agentSlug })` now reads the roster
 // as that agent's OWN identity. The kernel resolves the channel key; a plugin
 // never states one. Two rules keep the option from becoming a way to look
 // into chats through somebody else's bot:
 //
-//   * only the instance's facilitation engine may ask as an agent (it is the
+//   * only the instance's moderation engine may ask as an agent (it is the
 //     plugin that moderates there); any other caller is answered `undefined`;
 //   * an agent without an identity on that channel is answered `undefined`,
 //     never with another bot's view.
@@ -44,7 +44,7 @@ export interface RosterServiceDeps {
   readonly registry: Pick<ConversationRosterRegistry, 'getRoster' | 'types'>;
   /** The agent's OWN identity on a channel; never the default bot. */
   readonly identityFor: (agentSlug: string, channelType: string) => { channelKey: string } | undefined;
-  /** Is this plugin the instance's facilitation engine right now? */
+  /** Is this plugin the instance's moderation engine right now? */
   readonly isEngine: (pluginId: string) => boolean;
   readonly log?: (message: string) => void;
 }
@@ -72,7 +72,7 @@ export function createConversationRostersService(
       }
       if (callerPluginId !== undefined && !deps.isEngine(callerPluginId)) {
         deps.log?.(
-          `[rosters] '${callerPluginId}' asked for the roster of ${channelType}/${conversationId} as agent '${agentSlug}' — refused: only the facilitation engine reads a roster as an agent`,
+          `[rosters] '${callerPluginId}' asked for the roster of ${channelType}/${conversationId} as agent '${agentSlug}' — refused: only the moderation engine reads a roster as an agent`,
         );
         return undefined;
       }

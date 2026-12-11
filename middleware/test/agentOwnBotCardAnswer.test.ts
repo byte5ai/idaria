@@ -114,7 +114,7 @@ async function setup() {
   const hub = new ConversationMessageHub({
     store: new InMemoryConversationMessageStore(),
     typedReplies: { store: openQuestions },
-    resolveAgent: (slug) => (slug === 'mira' ? { id: MIRA_ID, slug, archetype: 'facilitator' } : undefined),
+    resolveAgent: (slug) => (slug === 'mira' ? { id: MIRA_ID, slug, blueprint: 'moderator' } : undefined),
     identityFor,
     isBotPresent: () => Promise.resolve(true),
     checkReadiness: () => Promise.resolve(READY),

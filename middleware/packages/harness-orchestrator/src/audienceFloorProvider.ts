@@ -268,7 +268,7 @@ export function audienceRoomFor(
 /**
  * #2048 — a {@link ChatParticipantsProvider} over a channel's conversation
  * roster, for turns that do not arrive through a channel adapter (the
- * facilitation engine's `agentTurn@2`): without one, such a turn in a group
+ * moderation engine's `agentTurn@2`): without one, such a turn in a group
  * would have no audience and the floor would refuse every tool.
  *
  * An unreadable roster (`undefined`, or status `unknown`) yields an empty list,

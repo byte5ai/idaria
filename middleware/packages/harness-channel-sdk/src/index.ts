@@ -109,7 +109,7 @@ export type {
   CoInviteRequest,
   ConversationCoInviteProvider,
 } from './coInvite.js';
-// #2043 - native facilitators: authenticated inbound messages, readiness and
+// #2043 - native moderators: authenticated inbound messages, readiness and
 // per-session capabilities.
 export type { ConversationMessageEvent } from './conversationMessage.js';
 export type {

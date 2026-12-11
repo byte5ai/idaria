@@ -4,9 +4,9 @@
  * is quoted; nothing in a request reaches them.
  */
 
-import { archetypeDatabaseNames } from './archetypeDatabase.js';
+import { blueprintDatabaseNames } from './blueprintDatabase.js';
 import type { CountedRelation } from './pluginDataAttribution.js';
-import { dropsArchetype, includableOf, type PluginDataInventory } from './pluginDataInventory.js';
+import { dropsBlueprint, includableOf, type PluginDataInventory } from './pluginDataInventory.js';
 import { SHARED_SCHEMA } from './pluginDataMigrationScan.js';
 import { quoteIdentifier as q } from './pluginMigrations.js';
 
@@ -52,24 +52,24 @@ export function truncateStatement(inv: PluginDataInventory): string | null {
 }
 
 /**
- * The archetype schema and roles. The schema belongs to the migration role,
- * whose membership the kernel holds without INHERIT (`archetypeDatabase.ts`),
+ * The blueprint schema and roles. The schema belongs to the migration role,
+ * whose membership the kernel holds without INHERIT (`blueprintDatabase.ts`),
  * so it acts as that role to drop it; each role is dropped after its grants
  * (`DROP OWNED BY`, run as the role itself). Without the rights for any of
  * it, Postgres raises 42501 and the whole transaction is rolled back.
  */
-export function archetypeDropStatements(inv: PluginDataInventory): string[] {
-  if (!dropsArchetype(inv)) return [];
-  const { migrationRole } = archetypeDatabaseNames(inv.plugin_id);
+export function blueprintDropStatements(inv: PluginDataInventory): string[] {
+  if (!dropsBlueprint(inv)) return [];
+  const { migrationRole } = blueprintDatabaseNames(inv.plugin_id);
   const actAs = (role: string): string => `GRANT ${q(role)} TO CURRENT_USER WITH SET TRUE, INHERIT FALSE`;
   const statements: string[] = [];
-  const roles = inv.archetype.roles;
-  if (inv.archetype.schema_exists) {
+  const roles = inv.blueprint.roles;
+  if (inv.blueprint.schema_exists) {
     if (roles.includes(migrationRole)) {
       statements.push(actAs(migrationRole), `SET LOCAL ROLE ${q(migrationRole)}`);
-      statements.push(`DROP SCHEMA ${q(inv.archetype.schema)} CASCADE`, 'RESET ROLE');
+      statements.push(`DROP SCHEMA ${q(inv.blueprint.schema)} CASCADE`, 'RESET ROLE');
     } else {
-      statements.push(`DROP SCHEMA ${q(inv.archetype.schema)} CASCADE`);
+      statements.push(`DROP SCHEMA ${q(inv.blueprint.schema)} CASCADE`);
     }
   }
   for (const role of roles) {

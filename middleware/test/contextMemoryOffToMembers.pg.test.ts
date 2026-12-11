@@ -1,7 +1,7 @@
 /**
  * #2290 / ADR-0261 — migration 0122 moves standard agents on context-memory
  * mode `off` to `members`, leaves every other mode and every non-standard
- * archetype alone, and records the switch for the memory tab's notice. The
+ * blueprint alone, and records the switch for the memory tab's notice. The
  * notice ends with the next explicit mode write through `ConfigStore`.
  *
  * Runs the core series up to 0119 first (from a copy of the directory without
@@ -57,6 +57,7 @@ describe('migration 0122 — context memory off → members (#2290)', { skip: !p
          ('fresh', 'Fresh', 'members')`,
     );
     await pool.query(
+      // In the names of the time 0122 ran (0155 and 0156 renamed them afterwards).
       `INSERT INTO agents (slug, name, context_memory, archetype)
        VALUES ('mara', 'Mara', 'off', 'facilitator')`,
     );
@@ -88,7 +89,7 @@ describe('migration 0122 — context memory off → members (#2290)', { skip: !p
     assert.ok(r.switched instanceof Date);
   });
 
-  it('leaves other modes and the facilitator archetype untouched', async () => {
+  it('leaves other modes and the moderator blueprint untouched', async () => {
     assert.deepEqual(await row('scoped'), { mode: 'enforce', switched: null });
     assert.deepEqual(await row('fresh'), { mode: 'members', switched: null });
     assert.deepEqual(await row('mara'), { mode: 'off', switched: null });

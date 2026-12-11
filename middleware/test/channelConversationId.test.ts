@@ -1,11 +1,11 @@
 /**
- * #2043 rollout (D13) — the conversation id a facilitator's tools are told.
+ * #2043 rollout (D13) — the conversation id a moderator's tools are told.
  *
  * For a bot with its own identity the Teams adapter's session scope is
  * `teams-<botKey>-<conversation id>`. The kernel stripped only `teams-`, so
  * the tool call context said the conversation was
  * `28:<appId>-19:meeting_…@thread.v2`; readiness asked Graph about that
- * string and no facilitation could start. The simulated channel of the
+ * string and no moderation could start. The simulated channel of the
  * integration runs never used a bot-key scope.
  *
  * The channel now states its own id on the turn origin and the kernel uses it
@@ -20,7 +20,7 @@ import {
   buildToolCallContext,
   channelConversationId,
   conversationIdCandidates,
-  wrapFacilitatorAgent,
+  wrapModeratorAgent,
 } from '@idaria/orchestrator';
 
 const BOT_KEY = '28:6e7d5e84-1c2d-4e3f-8a9b-0c1d2e3f4a5b';
@@ -96,7 +96,7 @@ describe('channel-native conversation id of a turn', () => {
   });
 });
 
-describe('the facilitator turn entry asks about the right conversation', () => {
+describe('the moderator turn entry asks about the right conversation', () => {
   function entry() {
     const asked: string[] = [];
     let ran = 0;
@@ -108,7 +108,7 @@ describe('the facilitator turn entry asks about the right conversation', () => {
       chatStream: (() => undefined) as never,
     };
     const subscribed = new Set<string>();
-    const agent = wrapFacilitatorAgent(inner, {
+    const agent = wrapModeratorAgent(inner, {
       agentSlug: 'mona',
       isEngineUsable: () => true,
       isEngineDriven: (_slug, _type, conversationId) => {

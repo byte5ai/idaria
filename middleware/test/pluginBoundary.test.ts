@@ -44,13 +44,15 @@ import type { UploadedPackage, UploadedPackageStore } from '../src/plugins/uploa
 const GONE_KIND = 'extension';
 /** ADR 0459 — the former spelling of `system-function`. Named only to prove it is refused. */
 const FORMER_SYSTEM_KIND = 'system-module';
+/** ADR 0457 — the former spelling of `blueprint`. Named only to prove it is refused. */
+const FORMER_BLUEPRINT_KIND = 'archetype';
 
 describe('spec 2042 §5.10 — plugin kinds', () => {
   it('knows the delivery kinds and the retired `agent`, nothing else', () => {
     assert.deepEqual([...PLUGIN_KINDS].sort(), [
       'agent',
       'agent-template',
-      'archetype',
+      'blueprint',
       'channel',
       'integration',
       'model',
@@ -64,21 +66,21 @@ describe('spec 2042 §5.10 — plugin kinds', () => {
     for (const { kind } of retiredManifestKinds()) {
       assert.ok(!(PLUGIN_KINDS as readonly string[]).includes(kind), kind);
     }
-    assert.deepEqual(retiredManifestKinds().map((r) => r.kind), [GONE_KIND, FORMER_SYSTEM_KIND]);
+    assert.deepEqual(retiredManifestKinds().map((r) => r.kind), [GONE_KIND, FORMER_SYSTEM_KIND, FORMER_BLUEPRINT_KIND]);
   });
 
   it('only capabilities are granted to agents', () => {
     assert.deepEqual([...CAPABILITY_PLUGIN_KINDS].sort(), ['integration', 'skill', 'tool']);
   });
 
-  it('never installs the retired kind `agent`; asks before an archetype or a system function', () => {
+  it('never installs the retired kind `agent`; asks before a blueprint or a system function', () => {
     assert.equal(isInstallableKind('agent'), false);
     assert.equal(isLegacyKind('agent'), true);
     for (const kind of PLUGIN_KINDS.filter((k) => k !== 'agent')) {
       assert.equal(isInstallableKind(kind), true);
       assert.equal(isLegacyKind(kind), false);
     }
-    assert.deepEqual(PLUGIN_KINDS.filter(installNeedsConfirmation).sort(), ['archetype', 'system-function']);
+    assert.deepEqual(PLUGIN_KINDS.filter(installNeedsConfirmation).sort(), ['blueprint', 'system-function']);
   });
 
   it('an agent template is data only; a skill package is when it ships no code', () => {

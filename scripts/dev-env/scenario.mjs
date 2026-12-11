@@ -44,7 +44,7 @@
 //                                   Entra apps and bots in the tenant; never
 //                                   part of a plain run)
 //
-// Every operator-API call is printed in order: the list is the blueprint for
+// Every operator-API call is printed in order: the list is the script for
 // creating a team from a prompt.
 import { avatarPng } from './avatars.mjs';
 import { connect, KernelError } from './kernel-client.mjs';

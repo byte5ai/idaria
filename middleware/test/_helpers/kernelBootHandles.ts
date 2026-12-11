@@ -3,9 +3,9 @@
 // (`dist`) the kernel modules under test read. A test that needs one imports it
 // from here; installing a handle a second time in the same process throws.
 
-import { installArchetypeRegistry } from '@idaria/orchestrator/dist/registry/archetype.js';
+import { installBlueprintRegistry } from '@idaria/orchestrator/dist/registry/blueprint.js';
 import { installConsultationRuns } from '@idaria/orchestrator/dist/consultation/consultationScope.js';
-import { installEngineTurns } from '@idaria/orchestrator/dist/facilitatorAgent.js';
+import { installEngineTurns } from '@idaria/orchestrator/dist/moderatorAgent.js';
 import { installActingAgent } from '@idaria/orchestrator/dist/actingAgent.js';
 import { installChannelAttestation } from '@idaria/orchestrator/dist/attestedChannelTurn.js';
 import { installSeededDiscretion } from '@idaria/orchestrator/dist/discretion/seededTurn.js';
@@ -23,7 +23,7 @@ import { installAgentTurns } from '@idaria/orchestrator/dist/turnContext.js';
 import { installUploadIngest } from '@idaria/orchestrator/dist/uploadIngest.js';
 import { installDatasetVaultKeyFallback } from '@idaria/orchestrator/dist/datasetLinkKey.js';
 
-export const registerArchetype = installArchetypeRegistry();
+export const registerBlueprint = installBlueprintRegistry();
 
 /** #2697 — opens engine turns, as the kernel's `agentTurn` service does. */
 export const runAsEngineTurn = installEngineTurns();

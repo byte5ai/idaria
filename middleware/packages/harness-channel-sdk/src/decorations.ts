@@ -96,12 +96,12 @@ const DECLARATIONS: readonly DecorationDeclaration[] = [
     channels: ['teams', 'web'],
   },
   {
-    id: 'facilitation_poll',
+    id: 'moderation_poll',
     kind: 'card',
-    purpose: 'A poll or vote card a facilitator posts into the conversation.',
+    purpose: 'A poll or vote card a moderator posts into the conversation.',
     justification: {
       kind: 'next_action',
-      action: 'Cast a vote on the option the facilitation asks about; a tap replaces typing the answer.',
+      action: 'Cast a vote on the option the moderation asks about; a tap replaces typing the answer.',
     },
     channels: ['teams'],
   },

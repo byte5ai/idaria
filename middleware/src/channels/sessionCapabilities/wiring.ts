@@ -4,7 +4,7 @@
 // pushes need message subscriptions and are delivered to nobody without them.
 
 import type { ChannelReadinessProvider, MeetingSourceProvider } from '@idaria/channel-sdk';
-import { archetypeAdds, type OrchestratorRegistry } from '@idaria/orchestrator';
+import { blueprintAdds, type OrchestratorRegistry } from '@idaria/orchestrator';
 import {
   CHANNEL_READINESS_SERVICE_NAME,
   SESSION_CAPABILITIES_SERVICE_NAME,
@@ -12,9 +12,9 @@ import {
 } from '@idaria/plugin-api';
 
 import {
-  resolveFacilitationEngine,
-  type FacilitationEngineSources,
-} from '../../platform/facilitatorGuard.js';
+  resolveModerationEngine,
+  type ModerationEngineSources,
+} from '../../platform/moderatorGuard.js';
 import { KERNEL_SERVICE_CALLER, type ServiceRegistry } from '../../platform/serviceRegistry.js';
 import type { ConversationMessageHub } from '../conversationMessages/hub.js';
 import { principalOfChannelUser } from '../conversationMessages/wiring.js';
@@ -33,7 +33,7 @@ export function wireSessionCapabilities(deps: {
   getRegistry: () => OrchestratorRegistry | undefined;
   /** Late-bound: the message hub exists only with a database. */
   getMessages: () => Pick<ConversationMessageHub, 'subscriptionsIn'> | undefined;
-  engineSources: () => FacilitationEngineSources;
+  engineSources: () => ModerationEngineSources;
   log: (message: string) => void;
 }): SessionCapabilityHub {
   const hub = new SessionCapabilityHub({
@@ -48,14 +48,14 @@ export function wireSessionCapabilities(deps: {
   const callerOf = (pluginId: string): SessionServiceCaller => ({
     callerPluginId: pluginId === KERNEL_SERVICE_CALLER.pluginId ? undefined : pluginId,
     isEngine: () => {
-      const engine = resolveFacilitationEngine(deps.engineSources());
+      const engine = resolveModerationEngine(deps.engineSources());
       return engine.state === 'bound' && engine.pluginId === pluginId;
     },
-    isBoundFacilitator: (agentSlug) => {
+    isBoundModerator: (agentSlug) => {
       const entry = deps.getRegistry()?.get(agentSlug);
       return (
         entry !== undefined &&
-        archetypeAdds(entry.agent, 'session_capabilities') &&
+        blueprintAdds(entry.agent, 'session_capabilities') &&
         entry.plugins.some((p) => p.enabled && p.pluginId === pluginId)
       );
     },

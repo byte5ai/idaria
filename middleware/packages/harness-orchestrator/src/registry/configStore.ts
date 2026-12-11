@@ -12,7 +12,7 @@ import {
   type AgentChannelPolicyRow,
   type AgentToAgentMode,
 } from './agentToAgent.js';
-import { parseArchetype, type ArchetypeId } from './archetype.js';
+import { parseBlueprint, type BlueprintId } from './blueprint.js';
 import { liveAgentRow, ofLiveAgent, tombstoneSlug, type AgentTombstone } from './tombstones.js';
 import {
   RoutingTables,
@@ -77,11 +77,11 @@ export interface AgentRow {
   readonly privacyProfile: PrivacyProfile;
   readonly status: AgentStatus;
   /**
-   * #2088 — `agents.archetype` (migration 0070), fixed at creation. Optional
-   * on the row type for fixtures; read it through `archetypeOf(agent)`,
+   * #2088 — `agents.blueprint` (migration 0070), fixed at creation. Optional
+   * on the row type for fixtures; read it through `blueprintOf(agent)`,
    * which reads an absent one as `'standard'`.
    */
-  readonly archetype?: ArchetypeId;
+  readonly blueprint?: BlueprintId;
   /** Per-agent model routing (Agent Builder P0). Raw JSONB; shaped to
    *  `ModelRoutingConfig` at the API boundary. `null`/absent = inherit
    *  platform default. Optional so pre-existing AgentRow fixtures stay valid. */
@@ -296,8 +296,8 @@ export interface AgentInput {
   /** Reserved, not enforced (#978) — see {@link PrivacyProfile}. */
   readonly privacyProfile?: PrivacyProfile;
   readonly status?: AgentStatus;
-  /** #2088 — only settable here: the archetype is fixed at creation. */
-  readonly archetype?: ArchetypeId;
+  /** #2088 — only settable here: the blueprint is fixed at creation. */
+  readonly blueprint?: BlueprintId;
   /** ADR-0377 — normalised by the caller (`normalizeAgentArea`). */
   readonly area?: string | null;
 }
@@ -533,8 +533,8 @@ interface AgentDbRow {
   description: string | null;
   privacy_profile: PrivacyProfile;
   status: AgentStatus;
-  /** #2088 — `agents.archetype`; absent on a DB that predates migration 0070. */
-  archetype?: string | null;
+  /** #2088 — `agents.blueprint`; absent on a DB that predates migration 0070. */
+  blueprint?: string | null;
   model_routing: Record<string, unknown> | null;
   canvas_position: CanvasPosition | null;
   /** ADR-0377 — `agents.area`; absent on a DB that predates migration 0129. */
@@ -637,7 +637,7 @@ interface TombstoneDbRow {
   id: string;
   deleted_slug: string | null;
   name: string;
-  archetype: string | null;
+  blueprint: string | null;
   deleted_at: Date;
   deleted_by: string | null;
 }
@@ -647,7 +647,7 @@ function mapTombstone(row: TombstoneDbRow): AgentTombstone {
     id: row.id,
     slug: row.deleted_slug ?? '',
     name: row.name,
-    archetype: parseArchetype(row.archetype),
+    blueprint: parseBlueprint(row.blueprint),
     deletedAt: row.deleted_at.toISOString(),
     deletedBy: row.deleted_by,
   };
@@ -661,7 +661,7 @@ function mapAgent(row: AgentDbRow): AgentRow {
     description: row.description,
     privacyProfile: row.privacy_profile,
     status: row.status,
-    archetype: parseArchetype(row.archetype),
+    blueprint: parseBlueprint(row.blueprint),
     modelRouting: row.model_routing ?? null,
     canvasPosition: row.canvas_position ?? null,
     area: row.area ?? null,
@@ -842,7 +842,7 @@ export class ConfigStore {
       // runs on a table that predates migration 0129 as it did before.
       const area = input.area ?? null;
       const { rows } = await this.pool.query<AgentDbRow>(
-        `INSERT INTO agents (slug, name, description, privacy_profile, status, archetype${area !== null ? ', area' : ''})
+        `INSERT INTO agents (slug, name, description, privacy_profile, status, blueprint${area !== null ? ', area' : ''})
          VALUES ($1, $2, $3, COALESCE($4, 'default'), COALESCE($5, 'enabled'), COALESCE($6, 'standard')${area !== null ? ', $7' : ''})
          RETURNING *`,
         [
@@ -851,7 +851,7 @@ export class ConfigStore {
           input.description ?? null,
           input.privacyProfile ?? null,
           input.status ?? null,
-          input.archetype ?? null,
+          input.blueprint ?? null,
           ...(area !== null ? [area] : []),
         ],
       );
@@ -1047,7 +1047,7 @@ export class ConfigStore {
    * or `undefined` when there is no live agent with that id.
    *
    * Ending what the agent was doing (subscriptions, processes of its
-   * archetype) is the caller's job and comes BEFORE this: see
+   * blueprint) is the caller's job and comes BEFORE this: see
    * `platform/agentEndOfService.ts`.
    */
   async deleteAgent(id: string, deletedBy?: string): Promise<AgentTombstone | undefined> {
@@ -1056,7 +1056,7 @@ export class ConfigStore {
           SET deleted_at = now(), deleted_by = $2, deleted_slug = slug, slug = $3,
               status = 'disabled', updated_at = now()
         WHERE id = $1 AND deleted_at IS NULL
-        RETURNING id, deleted_slug, name, archetype, deleted_at, deleted_by`,
+        RETURNING id, deleted_slug, name, blueprint, deleted_at, deleted_by`,
       [id, deletedBy ?? null, tombstoneSlug(id)],
     );
     return rows[0] ? mapTombstone(rows[0]) : undefined;
@@ -1065,7 +1065,7 @@ export class ConfigStore {
   /** The deleted agents, newest first. */
   async listTombstones(): Promise<readonly AgentTombstone[]> {
     const { rows } = await this.pool.query<TombstoneDbRow>(
-      `SELECT a.id, a.deleted_slug, COALESCE(NULLIF(i.display_name, ''), a.name) AS name, a.archetype,
+      `SELECT a.id, a.deleted_slug, COALESCE(NULLIF(i.display_name, ''), a.name) AS name, a.blueprint,
               a.deleted_at, a.deleted_by
          FROM agents a LEFT JOIN agent_identities i ON i.agent_id = a.id
         WHERE a.deleted_at IS NOT NULL

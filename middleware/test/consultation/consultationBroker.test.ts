@@ -63,7 +63,7 @@ function colleague(opts: {
   plugins?: string[];
   /** Plugins granted but switched off for this agent. */
   disabledPlugins?: string[];
-  archetype?: string;
+  blueprint?: string;
   labels?: (attempt: number, memoryAccess: string) => DiscretionLabel[];
   answer?: (attempt: number) => string;
   fail?: boolean;
@@ -81,7 +81,7 @@ function colleague(opts: {
       id: opts.id,
       slug: opts.slug,
       name: opts.name ?? opts.slug,
-      ...(opts.archetype ? { archetype: opts.archetype } : {}),
+      ...(opts.blueprint ? { blueprint: opts.blueprint } : {}),
       identityLanguage: 'en',
     },
     plugins: [
@@ -222,7 +222,7 @@ describe('consultation broker', () => {
     assert.equal(dayBudget.kind === 'refused' && dayBudget.reason, 'day_budget');
   });
 
-  it('criterion 13: switches off are refused, facilitators are out, channel scope holds', async () => {
+  it('criterion 13: switches off are refused, moderators are out, channel scope holds', async () => {
     const switches = {
       a: { consultable: false, mayConsult: false },
       b: { consultable: true, mayConsult: false },
@@ -231,7 +231,7 @@ describe('consultation broker', () => {
     const registry = new Map([
       ['anna', A()],
       ['ben', colleague({ id: 'b', slug: 'ben' })],
-      ['fac', colleague({ id: 'f', slug: 'fac', archetype: 'facilitator' })],
+      ['fac', colleague({ id: 'f', slug: 'fac', blueprint: 'moderator' })],
     ]);
     const broker = createConsultationBroker({ consultationRuns: runAsConsultation, getDelivery: webIdentityDelivery, store, getRegistry: () => registry });
     const r1 = await inTurn(() => broker.consult(request()));
@@ -242,8 +242,8 @@ describe('consultation broker', () => {
     assert.equal(r2.kind === 'refused' && r2.reason, 'not_consultable');
     switches.b.consultable = true;
     const r3 = await inTurn(() => broker.consult(request({ toAgentSlug: 'fac' })));
-    assert.equal(r3.kind === 'refused' && r3.reason, 'archetype');
-    // ADR-0382 — that a colleague is a facilitator is not told.
+    assert.equal(r3.kind === 'refused' && r3.reason, 'blueprint');
+    // ADR-0382 — that a colleague is a moderator is not told.
     assert.equal(r3.kind === 'refused' && r3.message, COLLEAGUE_HIDDEN_MESSAGE);
 
     const scoped = createConsultationBroker({
@@ -1290,7 +1290,7 @@ describe('ADR-0387: the team assignment is the permission, and the member answer
     assert.equal(seen.length, 0);
   });
 
-  it('a facilitator is never asked, team or not', async () => {
+  it('a moderator is never asked, team or not', async () => {
     const { store } = fakeStore({ grant: undefined });
     const broker = createConsultationBroker({
       consultationRuns: runAsConsultation,
@@ -1299,7 +1299,7 @@ describe('ADR-0387: the team assignment is the permission, and the member answer
       getRegistry: () =>
         new Map([
           ['management', colleague({ id: 'm', slug: 'management' })],
-          ['accounting', colleague({ id: 'b', slug: 'accounting', archetype: 'facilitator' })],
+          ['accounting', colleague({ id: 'b', slug: 'accounting', blueprint: 'moderator' })],
         ]),
       isAvailableTo: () => true,
       leadsMember: async () => true,
@@ -1307,7 +1307,7 @@ describe('ADR-0387: the team assignment is the permission, and the member answer
     const out = await inTurn(() =>
       runAsRoutedSender(PERSON, () => broker.consult(request({ ...DIRECT, fromAgentSlug: 'management', toAgentSlug: 'accounting' }))),
     );
-    assert.equal(out.kind === 'refused' && out.reason, 'archetype');
+    assert.equal(out.kind === 'refused' && out.reason, 'blueprint');
   });
 
   it('budgets hold: the default terms allow two calls a turn, the day budget is the ledger\'s', async () => {

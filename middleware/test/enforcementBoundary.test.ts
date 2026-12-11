@@ -2,7 +2,7 @@
  * Spec 2042 §6 criterion 37 — the enforcement boundary, through a real
  * plugin context.
  *
- *   - a test archetype plugin makes no model call through `ctx.llm`
+ *   - a test blueprint plugin makes no model call through `ctx.llm`
  *     without an execution scope, none through the raw `llm`,
  *     `anthropicClient` or provider-pool services, none past its scope's
  *     budget and none with the kill switch on;
@@ -38,13 +38,13 @@ afterEach(() => resetModelGatewayForTests());
 
 const RAW_SERVICES = ['llm', 'anthropicClient', 'llmProviderPool'] as const;
 
-function pluginOf(id: string, kind: 'archetype' | 'tool'): { plugin: Plugin; manifest: Record<string, unknown> } {
+function pluginOf(id: string, kind: 'blueprint' | 'tool'): { plugin: Plugin; manifest: Record<string, unknown> } {
   const manifest: Record<string, unknown> = {
     schema_version: '1',
     identity: { id, name: id, version: '1.0.0', kind, domain: 'test.boundary' },
     requires: RAW_SERVICES.map((s) => `${s}@^1`),
     permissions: { llm: { models_allowed: ['*'], calls_per_invocation: 50 } },
-    ...(kind === 'archetype' ? { archetype: { id: 'coach', omits: [] } } : {}),
+    ...(kind === 'blueprint' ? { blueprint: { id: 'coach', omits: [] } } : {}),
   };
   const plugin = adaptManifestV1(manifest, () => undefined);
   assert.ok(plugin, `fixture ${id} must adapt`);
@@ -70,7 +70,7 @@ function fakeProvider(): { complete(req: LlmCompleteRequest): Promise<LlmComplet
   };
 }
 
-function contextFor(id: string, kind: 'archetype' | 'tool') {
+function contextFor(id: string, kind: 'blueprint' | 'tool') {
   const { plugin, manifest } = pluginOf(id, kind);
   const catalog = {
     get: (key: string) => (key === id ? { plugin, manifest, source_path: 'test', source_kind: 'manifest-v1', origin: 'installed' } : undefined),
@@ -102,9 +102,9 @@ function contextFor(id: string, kind: 'archetype' | 'tool') {
 const ask = { model: 'claude-haiku-4-5', messages: [{ role: 'user', content: 'hi' }] } as unknown as LlmCompleteRequest;
 const scope: ModelExecutionContext = { kind: 'execution_scope', ownerId: 'scope-1', agentSlug: 'coach-1' };
 
-describe('criterion 37 — a test archetype plugin', () => {
+describe('criterion 37 — a test blueprint plugin', () => {
   it('makes no model call through ctx.llm without an execution scope, not even inside an agent turn', async () => {
-    const { ctx, provider } = contextFor('@test/archetype-coach', 'archetype');
+    const { ctx, provider } = contextFor('@test/blueprint-coach', 'blueprint');
     assert.ok(ctx.llm, 'the manifest declares permissions.llm');
     await assert.rejects(ctx.llm.complete(ask), LlmScopeRequiredError);
     await assert.rejects(
@@ -115,7 +115,7 @@ describe('criterion 37 — a test archetype plugin', () => {
   });
 
   it('calls in its own scoped turn: an agent turn nested in the execution scope', async () => {
-    const { ctx, provider } = contextFor('@test/archetype-coach', 'archetype');
+    const { ctx, provider } = contextFor('@test/blueprint-coach', 'blueprint');
     await runInExecutionContext(scope, () =>
       runInExecutionContext({ kind: 'agent_turn', ownerId: 'coach-1', agentSlug: 'coach-1' }, () => ctx.llm!.complete(ask)),
     );
@@ -125,7 +125,7 @@ describe('criterion 37 — a test archetype plugin', () => {
   it('never gets the raw model services, declared or not, in observe and enforce', () => {
     for (const mode of ['observe', 'enforce'] as const) {
       setModelGatewayMode(mode);
-      const { ctx } = contextFor('@test/archetype-coach', 'archetype');
+      const { ctx } = contextFor('@test/blueprint-coach', 'blueprint');
       for (const name of RAW_SERVICES) {
         assert.throws(
           () => ctx.services.get(name),
@@ -137,7 +137,7 @@ describe('criterion 37 — a test archetype plugin', () => {
   });
 
   it('calls through its scope, and none past the scope’s budget or with the kill switch on', async () => {
-    const { ctx, provider } = contextFor('@test/archetype-coach', 'archetype');
+    const { ctx, provider } = contextFor('@test/blueprint-coach', 'blueprint');
     const counted = await meterModelCalls(
       async () => {
         await ctx.llm!.complete(ask);

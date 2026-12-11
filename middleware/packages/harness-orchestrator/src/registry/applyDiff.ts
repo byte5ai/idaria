@@ -1,4 +1,4 @@
-import { archetypeOf } from './archetype.js';
+import { blueprintOf } from './blueprint.js';
 import { consultableColleaguesOf } from './consultationColleagues.js';
 import { speakerFor } from '../management/speakerFor.js';
 import {
@@ -451,7 +451,7 @@ export function buildForAgent(
       ...(agent.answerVerbosity ? { answerVerbosity: agent.answerVerbosity } : {}),
       // #1876 — the operator switched this agent's fast lane off.
       ...(agent.fastLane === false ? { fastLane: false } : {}),
-      // #2043 — the agent's own language (a facilitator's refusal text).
+      // #2043 — the agent's own language (a moderator's refusal text).
       ...(agent.identityLanguage ? { identityLanguage: agent.identityLanguage } : {}),
       // #1569 — the agent's own quality settings, so the Quality Guard plugin
       // resolves per agent instead of always answering with its default.
@@ -474,8 +474,8 @@ export function buildForAgent(
       // to `undefined` (grant everything) — hence the explicit presence check
       // on the argument rather than on its length.
       ...(grantedPluginIds !== undefined ? { grantedPluginIds } : {}),
-      // #2088 — what the factory keys every omission of the archetype on.
-      archetype: archetypeOf(agent),
+      // #2088 — what the factory keys every omission of the blueprint on.
+      blueprint: blueprintOf(agent),
     },
     deps,
   );

@@ -4,7 +4,7 @@
  *  - `GET/PUT/DELETE /api/v1/operator/default-agents` — the default-agent
  *    table: entries for (user, channel), (user), (channel) and the instance,
  *    each naming an agent or `off`. An entry may only name an agent that is
- *    available there; a facilitator is never a default agent.
+ *    available there; a moderator is never a default agent.
  *  - `GET /api/v1/agents/directory?channel=<type>` — the agents available to
  *    the signed-in user in that channel (pickers, directories), and what an
  *    unaddressed message from them would reach there.
@@ -17,7 +17,7 @@ import { z } from 'zod';
 import { formatPrincipal, makePrincipal, parsePrincipal } from '@idaria/channel-sdk';
 import {
   ADDRESSABLE_STATUS,
-  assertArchetypeAllows,
+  assertBlueprintAllows,
   ConfigValidationError,
   ManagementRouter,
   type ConfigStore,
@@ -30,7 +30,7 @@ import { auditActorFromRequest, type AuditEntryInput } from '../auth/adminAuditL
 import { requireBroadReachConfirmation } from '../agents/broadReachGate.js';
 import type { ReachSources } from '../agents/agentReachSources.js';
 import { buildAgentDirectory } from '../platform/agentDirectoryService.js';
-import { respondFacilitatorRefusal } from '../platform/facilitatorGuard.js';
+import { respondModeratorRefusal } from '../platform/moderatorGuard.js';
 import { withBroadReachLock } from '../agents/broadReachLock.js';
 import { answerInternalError, failedText } from './internalErrorAnswer.js';
 import { sessionOf } from '../auth/requestIdentity.js';
@@ -82,8 +82,8 @@ function unavailable(res: Response): void {
 }
 
 function badRequest(res: Response, err: unknown): void {
-  // #2060 — a facilitator's omissions answer with their stable contract.
-  if (respondFacilitatorRefusal(res, err)) return;
+  // #2060 — a moderator's omissions answer with their stable contract.
+  if (respondModeratorRefusal(res, err)) return;
   if (err instanceof ConfigValidationError) {
     res.status(409).json({ error: 'config_validation', message: err.message });
     return;
@@ -125,7 +125,7 @@ export function defaultEntryRefusal(
 ): string | undefined {
   if (agent.deleted) return 'agent_deleted';
   if (agent.status !== ADDRESSABLE_STATUS) return 'agent_disabled';
-  if (!agent.defaultable) return 'archetype_not_default';
+  if (!agent.defaultable) return 'blueprint_not_default';
   if (entry.channelType === null) {
     if (agent.availableChannels !== null) return 'agent_not_available_in_every_channel';
   } else if (agent.availableChannels !== null && !agent.availableChannels.includes(entry.channelType)) {
@@ -176,10 +176,10 @@ export function createOperatorDefaultAgentsRouter(options: ManagementLayerRouter
           res.status(404).json({ error: 'agent_not_found', slug: body.agent_slug });
           return;
         }
-        // #2060 — a facilitator is never a default agent; refused with the
+        // #2060 — a moderator is never a default agent; refused with the
         // stable omission contract before any other check.
         const row = await svc.store.getAgentBySlug(agent.slug);
-        if (row) assertArchetypeAllows(row, 'default_agent');
+        if (row) assertBlueprintAllows(row, 'default_agent');
         const refusal = defaultEntryRefusal(
           agent,
           { principal, channelType: body.channel_type },

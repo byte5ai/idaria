@@ -881,7 +881,7 @@ export interface OrchestratorOptions {
    */
   grantedPluginIds?: readonly string[];
   /**
-   * #2088 — what the agent's archetype omits, as far as this class enforces
+   * #2088 — what the agent's blueprint omits, as far as this class enforces
    * it (the factory decides the rest by not wiring it):
    *  - `memory`: no `memory` tool, whoever provides the store;
    *  - `toolGrant`: ONLY the tools of its granted plugins. A tool without an
@@ -889,7 +889,7 @@ export interface OrchestratorOptions {
    *    (fail-closed, the inverse of the legacy "absent means ungated" rule).
    * Absent = nothing omitted (a standard agent).
    */
-  archetypeOmissions?: { readonly memory?: boolean; readonly toolGrant?: boolean };
+  blueprintOmissions?: { readonly memory?: boolean; readonly toolGrant?: boolean };
   /**
    * ADR-0366 — asked on every grant check: true while this agent may hold the
    * base modules only (it is the instance default, or the registry-less legacy
@@ -929,8 +929,8 @@ export interface OrchestratorOptions {
   /**
    * The graph used ONLY to answer "who is this channel user" — the turn
    * owner and the audience floor's principals. Defaults to `knowledgeGraph`.
-   * Supplied separately because an archetype that omits memory (the
-   * facilitator) gets no `knowledgeGraph`, yet still has to resolve the
+   * Supplied separately because a blueprint that omits memory (the
+   * moderator) gets no `knowledgeGraph`, yet still has to resolve the
    * people in its room: without it every member stays unresolved and the
    * audience floor refuses every tool in every group conversation.
    * Identity resolution reads no memory and recalls nothing.
@@ -3444,7 +3444,7 @@ export class Orchestrator {
   private readonly domainToolsByName: Map<string, DomainTool>;
   /** `undefined` = ungated. A Set for O(1) checks on the dispatch path. */
   private readonly grantedPluginIds: ReadonlySet<string> | undefined;
-  /** #2088 — see `OrchestratorOptions.archetypeOmissions`. */
+  /** #2088 — see `OrchestratorOptions.blueprintOmissions`. */
   private readonly omitsMemory: boolean;
   private readonly grantedToolsOnly: boolean;
   /** ADR-0366 — see `OrchestratorOptions.baseModulesOnly`. */
@@ -3636,8 +3636,8 @@ export class Orchestrator {
     this.memoryToolHandler = options.memoryToolHandler;
     this.memoryBinder = options.memoryBinder;
     this.domainToolsByName = new Map(options.domainTools.map((t) => [t.name, t]));
-    this.omitsMemory = options.archetypeOmissions?.memory === true;
-    this.grantedToolsOnly = options.archetypeOmissions?.toolGrant === true;
+    this.omitsMemory = options.blueprintOmissions?.memory === true;
+    this.grantedToolsOnly = options.blueprintOmissions?.toolGrant === true;
     this.baseModulesOnlyPredicate = options.baseModulesOnly;
     this.grantedPluginIds = options.grantedPluginIds
       ? new Set(options.grantedPluginIds)
@@ -5606,7 +5606,7 @@ export class Orchestrator {
   /**
    * #2043 — the same resolution for a message that is not a turn answer: what
    * this Agent posts as itself on `channelKind` (an own-identity send by the
-   * facilitation engine). One derivation, so a posted message and a turn
+   * moderation engine). One derivation, so a posted message and a turn
    * answer of the same Agent on the same channel can never be marked by
    * different rules.
    */
@@ -11929,7 +11929,7 @@ export class Orchestrator {
    * single-Agent orchestrator.
    */
   private isPluginGranted(pluginId: string | undefined): boolean {
-    // #2060 — a facilitator has exactly its granted plugins' tools. No grant
+    // #2060 — a moderator has exactly its granted plugins' tools. No grant
     // set and no owner both mean "not the engine's tool", so: refused.
     if (this.grantedToolsOnly) {
       return pluginId !== undefined && this.grantedPluginIds?.has(pluginId) === true;
@@ -11966,9 +11966,9 @@ export class Orchestrator {
     // Spec 2042 §5.4 — answering a consultation narrows every path, also the
     // subscription CLI's dispatcher, which asks only this method.
     if (!this.consultationAllows(name)) return false;
-    // #2060 — a facilitator has no general memory, whoever provides the store.
+    // #2060 — a moderator has no general memory, whoever provides the store.
     if (name === MEMORY_TOOL_NAME) return !this.omitsMemory;
-    // #2060 — a facilitator keeps its stricter rule: its granted plugins' tools only.
+    // #2060 — a moderator keeps its stricter rule: its granted plugins' tools only.
     if (this.grantedToolsOnly) return this.isPluginGranted(pluginId);
     // ADR-0366 — a tool no plugin owns is a base module or a kernel capability.
     // A tool scoped to this agent (its helpers) is its own.
@@ -13026,7 +13026,7 @@ export class Orchestrator {
 
   /**
    * #2060 — a standard agent is offered every domain tool registered on its
-   * instance (the grant is enforced at dispatch); a facilitator is not even
+   * instance (the grant is enforced at dispatch); a moderator is not even
    * told about one its granted plugins do not own.
    */
   private isOfferableDomainTool(tool: DomainTool): boolean {

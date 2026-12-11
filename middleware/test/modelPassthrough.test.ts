@@ -128,7 +128,7 @@ describe('model passthrough for system functions', () => {
 
   it('is given only to system functions', () => {
     const { services } = setup();
-    const kinds: Record<string, string> = { '@idaria/dev-platform': 'system-function', '@acme/tool': 'tool', '@acme/coach': 'archetype' };
+    const kinds: Record<string, string> = { '@idaria/dev-platform': 'system-function', '@acme/tool': 'tool', '@acme/coach': 'blueprint' };
     const registry = new ServiceRegistry();
     registry.provide(
       'operatorJobs',

@@ -4,7 +4,7 @@
  *  1. `GET /api/v1/operator/agents/:slug/template` returns ONE
  *     `agent_templates:` entry in exactly the format the manifest reader
  *     takes (`plugins/agentTemplateManifest.ts`): name, descriptions,
- *     instructions, language, personality, quality, archetype and the granted
+ *     instructions, language, personality, quality, blueprint and the granted
  *     capability plugin ids — never plugin configuration (credentials),
  *     memory, bindings, channels or disabled grants.
  *  2. Round trip: export → the manifest reader accepts it → the prefill of
@@ -46,7 +46,7 @@ interface AgentMem {
   slug: string;
   name: string;
   description: string | null;
-  archetype?: string;
+  blueprint?: string;
   uploadIngest?: 'on' | 'off';
 }
 
@@ -55,7 +55,7 @@ class FakeStore {
   agents: AgentMem[] = [
     { id: 'agent-1', slug: 'seo', name: 'SEO Agent', description: 'Finds what ranks', uploadIngest: 'on' },
     { id: 'agent-2', slug: 'plain', name: 'Plain Agent', description: null, uploadIngest: 'on' },
-    { id: 'agent-3', slug: 'mo', name: 'Mo', description: null, archetype: 'facilitator', uploadIngest: 'on' },
+    { id: 'agent-3', slug: 'mo', name: 'Mo', description: null, blueprint: 'moderator', uploadIngest: 'on' },
     { id: 'agent-4', slug: 'unset', name: 'Unset Agent', description: null },
   ];
   plugins = [
@@ -162,7 +162,7 @@ describe('#2049 — export an agent as an agent template', () => {
     assert.equal(body.agent_templates.length, 1);
     assert.deepEqual(body.agent_templates[0], {
       id: 'seo',
-      archetype: 'standard',
+      blueprint: 'standard',
       name: 'Sophie',
       short_description: 'SEO analyst',
       long_description: 'Audits pages and explains what to fix first.',
@@ -201,7 +201,7 @@ describe('#2049 — export an agent as an agent template', () => {
       createAgentTemplatesRouter({
         listPlugins: () => [plugin as Plugin],
         isInstalled: () => true,
-        isArchetypeRegistered: () => true,
+        isBlueprintRegistered: () => true,
       }),
     );
     const server = await listenLoopback(app);
@@ -220,7 +220,7 @@ describe('#2049 — export an agent as an agent template', () => {
         personality: SEO_IDENTITY.personality,
         quality: SEO_IDENTITY.quality,
       });
-      assert.deepEqual(prefill['agent'], { name: 'Sophie', description: 'SEO analyst', archetype: 'standard' });
+      assert.deepEqual(prefill['agent'], { name: 'Sophie', description: 'SEO analyst', blueprint: 'standard' });
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
@@ -236,12 +236,12 @@ describe('#2049 — export an agent as an agent template', () => {
     assert.deepEqual(parseYaml(await res.text()), json);
   });
 
-  it('exports an agent without an authored identity under its own name; other archetypes keep theirs', async () => {
+  it('exports an agent without an authored identity under its own name; other blueprints keep theirs', async () => {
     h = await harness(new Map());
     const plain = (await (await fetch(`${h.base}/plain/template`)).json()) as { agent_templates: unknown[] };
-    assert.deepEqual(plain.agent_templates, [{ id: 'plain', archetype: 'standard', name: 'Plain Agent', capabilities: [] }]);
+    assert.deepEqual(plain.agent_templates, [{ id: 'plain', blueprint: 'standard', name: 'Plain Agent', capabilities: [] }]);
     const mo = (await (await fetch(`${h.base}/mo/template`)).json()) as { agent_templates: Array<Record<string, unknown>> };
-    assert.equal(mo.agent_templates[0]?.['archetype'], 'facilitator');
+    assert.equal(mo.agent_templates[0]?.['blueprint'], 'moderator');
   });
 
   it('ADR-0433 — an agent without an upload_ingest value exports off, as its turns read it', async () => {

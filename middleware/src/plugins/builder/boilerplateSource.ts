@@ -15,7 +15,7 @@ import { registerAgentTemplate } from './agentSpec.js';
  * Each template directory ships a `template.yaml` manifest declaring its
  * slot keys, placeholder mapping, and skip-list. The CodegenEngine (B.1-3)
  * reflects against that manifest rather than against hardcoded constants —
- * adding a new agent archetype is a directory drop plus
+ * adding a new agent blueprint is a directory drop plus
  * `registerAgentTemplate(id)`, not a codegen patch.
  *
  * Templates are memoized per id; load cost is paid once per process.

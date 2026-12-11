@@ -1,7 +1,7 @@
 /**
  * #2043 — sending as an agent's OWN channel identity.
  *
- * A facilitator never speaks through another bot. These tests pin what a
+ * A moderator never speaks through another bot. These tests pin what a
  * post into a conversation does once an execution scope authorized it (the
  * delivery behind 'conversationSend@2'; the authorization itself is in
  * `scopedSendService.test.ts`), the `asAgentSlug` branch of the targeted

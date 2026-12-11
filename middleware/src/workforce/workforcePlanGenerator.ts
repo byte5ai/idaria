@@ -226,7 +226,7 @@ function inventoryAtDetail(inventory: WorkforceInventory, detail: InventoryDetai
       name: (agent.identity?.display_name ?? agent.name).slice(0, MAX_PACKAGE_NAME_CHARS),
       // No empty role: a model copies what it reads.
       ...(roleOf(agent) !== '' ? { role: roleOf(agent).slice(0, MAX_AGENT_ROLE_CHARS) } : {}),
-      archetype: agent.archetype,
+      blueprint: agent.blueprint,
       ...(agent.area !== null ? { area: agent.area } : {}),
       ...(agent.isInstanceDefault ? { instanceDefault: true, note: 'holds base modules only; cannot be granted capabilities' } : {}),
       capabilities: agent.capabilities,

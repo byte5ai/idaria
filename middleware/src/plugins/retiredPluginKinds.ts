@@ -1,7 +1,7 @@
 import type { PluginKind } from '../api/admin-v1.js';
 
 /**
- * ADR 0458, ADR 0459 — manifest kinds that were kernel kinds and are gone.
+ * ADR 0458, ADR 0459, ADR 0457 — manifest kinds that were kernel kinds and are gone.
  *
  * Such a kind is in no type and no branch: `PLUGIN_KINDS` does not hold it,
  * so the manifest loader rejects a manifest that declares it and no catalog
@@ -19,10 +19,14 @@ import type { PluginKind } from '../api/admin-v1.js';
  * is a row here and nothing else: the kernel does not read it as its
  * successor, so a package that still declares it stays refused until a
  * version that declares `system-function` is installed.
+ *
+ * `archetype` is the former spelling of `blueprint` (ADR 0457), on the same
+ * terms: a row here, never read as `blueprint`.
  */
 const RETIRED_MANIFEST_KINDS: ReadonlyMap<string, RetiredKindRow> = new Map<string, RetiredKindRow>([
   ['extension', { successors: ['system-function', 'model'], adr: 'ADR 0458' }],
   ['system-module', { successors: ['system-function'], adr: 'ADR 0459' }],
+  ['archetype', { successors: ['blueprint'], adr: 'ADR 0457' }],
 ]);
 
 interface RetiredKindRow {

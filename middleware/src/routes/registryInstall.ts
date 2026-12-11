@@ -48,8 +48,8 @@ export interface RegistryInstallDeps {
  *   POST /:id?version=X  install a specific version
  *   POST /:id?version=X&allow_downgrade=1
  *                        …even when X is OLDER than the installed version
- *   POST /:id?version=X&confirm_archetype=1
- *                        …even when X makes the installed plugin an archetype
+ *   POST /:id?version=X&confirm_blueprint=1
+ *                        …even when X makes the installed plugin a blueprint
  *                        plugin, changes its descriptor or moves its tables
  *
  * `:id` is URL-encoded (scoped names like `@idaria%2Fplugin-office`). On
@@ -146,10 +146,10 @@ export function createRegistryInstallRouter(deps: RegistryInstallDeps): Router {
         bareFlag: true,
       });
       // #2088 — explicit confirmation of an update that makes an installed
-      // plugin an archetype plugin, changes its descriptor or moves its
+      // plugin a blueprint plugin, changes its descriptor or moves its
       // tables. Absent, the ingest refuses it with 409
-      // `package.archetype_confirmation_required`.
-      const confirmArchetype = isTruthyFlag(req.query['confirm_archetype'], { bareFlag: true });
+      // `package.blueprint_confirmation_required`.
+      const confirmBlueprint = isTruthyFlag(req.query['confirm_blueprint'], { bareFlag: true });
       const verEntry = resolved.entry.versions.find((v) => v.version === wanted);
       if (!verEntry) {
         res.status(404).json({
@@ -213,7 +213,7 @@ export function createRegistryInstallRouter(deps: RegistryInstallDeps): Router {
           uploadedBy: `registry:${resolved.registry}`,
           sha256,
           ...(allowDowngrade ? { allowDowngrade: true } : {}),
-          ...(confirmArchetype ? { confirmArchetype: true } : {}),
+          ...(confirmBlueprint ? { confirmBlueprint: true } : {}),
         });
 
         if (!result.ok) {

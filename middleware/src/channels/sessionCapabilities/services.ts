@@ -1,6 +1,6 @@
 // The plugin-facing 'channelReadiness' and 'sessionCapabilities' services
 // (#2043), one facade per calling plugin. Like the message record, they
-// answer the instance's facilitation engine only: readiness and repair act on
+// answer the instance's moderation engine only: readiness and repair act on
 // an agent's own identity, and pushes follow the engine's subscriptions.
 
 import type {
@@ -15,21 +15,21 @@ export interface SessionServiceCaller {
   readonly callerPluginId: string | undefined;
   readonly isEngine: () => boolean;
   /**
-   * Is this agent a facilitator the calling engine is granted to? The same
+   * Is this agent a moderator the calling engine is granted to? The same
    * binding `conversationMessages.subscribe` and `agentTurn` require: an
    * engine learns nothing about (and repairs nothing for) a standard agent's
-   * bot, nor a facilitator it does not run. Not asked for the kernel itself.
+   * bot, nor a moderator it does not run. Not asked for the kernel itself.
    */
-  readonly isBoundFacilitator: (agentSlug: string) => boolean;
+  readonly isBoundModerator: (agentSlug: string) => boolean;
 }
 
-const NOT_ENGINE = 'only the facilitation engine plugin may use this service';
-const NOT_BOUND = 'the agent is not a facilitator bound to the calling engine';
+const NOT_ENGINE = 'only the moderation engine plugin may use this service';
+const NOT_BOUND = 'the agent is not a moderator bound to the calling engine';
 
 function permitted(caller: SessionServiceCaller, agentSlug: unknown): string | undefined {
   if (caller.callerPluginId === undefined) return undefined;
   if (!caller.isEngine()) return NOT_ENGINE;
-  if (typeof agentSlug !== 'string' || !caller.isBoundFacilitator(agentSlug)) return NOT_BOUND;
+  if (typeof agentSlug !== 'string' || !caller.isBoundModerator(agentSlug)) return NOT_BOUND;
   return undefined;
 }
 
@@ -64,7 +64,7 @@ export function createSessionCapabilitiesService(
   caller: SessionServiceCaller,
 ): SessionCapabilitiesService {
   // Pushes are decided at DELIVERY, like live messages: a plugin that stops
-  // being the engine, or an agent that stops being its facilitator, gets
+  // being the engine, or an agent that stops being its moderator, gets
   // nothing more; registering early is harmless.
   const mayReceive = (agentSlug: string) => (): boolean => permitted(caller, agentSlug) === undefined;
   return {

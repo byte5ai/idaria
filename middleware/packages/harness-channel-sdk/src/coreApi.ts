@@ -249,7 +249,7 @@ export interface CoreApi {
    * Emit a conversation-membership event (#330 B2): the agent was invited,
    * members joined/left. Optional — feature-detect. Fire-and-forget from the
    * adapter's perspective; the kernel fans it out to subscribers (e.g. a
-   * Facilitator waiting for its `bot_added` handshake trigger).
+   * Moderator waiting for its `bot_added` handshake trigger).
    */
   emitConversationEvent?(event: ConversationMembershipEvent): void;
 

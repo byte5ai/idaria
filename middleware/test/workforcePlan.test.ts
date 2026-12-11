@@ -48,7 +48,7 @@ function agent(slug: string, over: Partial<InventoryAgent> = {}): InventoryAgent
     slug,
     name: slug,
     description: null,
-    archetype: 'standard',
+    blueprint: 'standard',
     area: null,
     isInstanceDefault: false,
     availableToEveryone: false,
@@ -175,10 +175,10 @@ describe('workforce plan: check', () => {
     assert.deepEqual(codes(raw), ['error:workforce.default_agent_base_only']);
   });
 
-  it('refuses to change an agent of another archetype, also in relations', () => {
-    const inv = inventory({ agents: [agent('moderation', { archetype: 'facilitator' }), agent('lead')] });
-    assert.ok(codes({ version: 1, agents: [{ slug: 'moderation', name: 'M' }] }, inv).includes('error:workforce.archetype'));
-    assert.ok(codes({ version: 1, consultations: [{ from: 'lead', to: 'moderation' }] }, inv).includes('error:workforce.archetype'));
+  it('refuses to change an agent of another blueprint, also in relations', () => {
+    const inv = inventory({ agents: [agent('moderation', { blueprint: 'moderator' }), agent('lead')] });
+    assert.ok(codes({ version: 1, agents: [{ slug: 'moderation', name: 'M' }] }, inv).includes('error:workforce.blueprint'));
+    assert.ok(codes({ version: 1, consultations: [{ from: 'lead', to: 'moderation' }] }, inv).includes('error:workforce.blueprint'));
   });
 
   it('refuses relations to unknown agents and to oneself', () => {

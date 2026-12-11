@@ -40,7 +40,7 @@ export const TRANSCRIPTION_CAPABILITY = 'transcription@1';
 
 /**
  * Context hints a caller can hand the provider to improve accuracy. The
- * Facilitator's hint synergy (#584): roster names, goal and domain terms are
+ * Moderator's hint synergy (#584): roster names, goal and domain terms are
  * exactly the tokens a generic model mis-transcribes, so callers that know
  * them pass them here.
  */

@@ -1,9 +1,9 @@
-// #2089 (spec 2043 §5.3) — private messages to an archetype agent.
+// #2089 (spec 2043 §5.3) — private messages to a blueprint agent.
 //
-// A facilitator is no assistant: a private request gets a fixed refusal. The
+// A moderator is no assistant: a private request gets a fixed refusal. The
 // one exception the spec makes is a person who takes part in a running
-// facilitation of that facilitator: their status request is answered there,
-// with that facilitation's status only.
+// moderation of that moderator: their status request is answered there,
+// with that moderation's status only.
 //
 // Who "takes part" is what the kernel can check: the person is a person
 // target of an open execution scope of that agent (#2090). What the message

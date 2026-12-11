@@ -19,7 +19,7 @@ describe('ADR 0413 · model-facing tools of a system function', () => {
   });
 
   it('says nothing for capability plugins, other kinds, or an unknown kind', () => {
-    for (const kind of ['tool', 'integration', 'skill', 'channel', 'model', 'archetype'] as const) {
+    for (const kind of ['tool', 'integration', 'skill', 'channel', 'model', 'blueprint'] as const) {
       assert.equal(systemFunctionToolNotice(kind, '@acme/p', 'x'), undefined, kind);
     }
     assert.equal(systemFunctionToolNotice(undefined, '@acme/p', 'x'), undefined);

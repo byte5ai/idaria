@@ -20,7 +20,7 @@ const EXPECTED_IDS = [
   'ai_disclosure_line',
   'ai_disclosure_chip',
   'decision_card',
-  'facilitation_poll',
+  'moderation_poll',
   'question_card',
   'follow_up_options',
   'consent_card',

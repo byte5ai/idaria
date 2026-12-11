@@ -359,6 +359,92 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
+## Next release — `archetype` is `blueprint`, `facilitator` is `moderator` (ADR 0456, ADR 0457)
+
+**Breaking** for every instance that has the moderation engine installed
+(`@idaria/agent-facilitator`), for authors of plugins of the kind `archetype`, for agent
+templates that name an archetype, for the operator UI and for scripts that call the operator
+API. The code now uses the product words: an agent is built from a **blueprint**, the agent
+that leads a group through a process is a **moderator**, the process is a **moderation**. Old
+names are not aliased: what still carries one is refused by name.
+
+- **Database.** Migrations `0155_agent_blueprints` and `0156_moderator_moderation` run at
+  boot. They rename the table `agent_archetypes` to `agent_blueprints`, the columns
+  `agents.archetype` and `agents.archetype_settings` to `agents.blueprint` and
+  `agents.blueprint_settings`, and the blueprint id `facilitator` to `moderator` on every
+  agent, deleted ones included. Stored values follow (`holder_kind`
+  `archetype_process` → `blueprint_process`, notice code `archetype_plugin_removed` →
+  `blueprint_plugin_removed`, trigger context `facilitation` → `moderation`), and the
+  neutrality contract in the stored prompt of each moderator is rewritten in the new words.
+  Rows of the admin audit log keep the action they were written with
+  (`agent.archetype_settings_change`, `conductor.facilitation_terminate`). SQL of your own
+  that reads the old table or columns has to follow.
+- **No rollback.** The release before does not read the renamed table and columns. Going back
+  means restoring the Postgres backup taken before the update.
+- **There is a gap, and it is accepted.** The old kernel only knows the manifest kind
+  `archetype`, the new one only `blueprint`; no version of the moderation engine runs on
+  both. After the kernel update an installed engine that still declares `kind: archetype`
+  does not start. The store lists it as installed and not started, with the code
+  `kind_retired` and a message that names `blueprint`. Until its current version is installed,
+  moderators answer that they are out of service, and running moderations wait.
+- **Order.** Kernel and operator UI together (the pinned UI of the release), then right
+  after it the current version of the moderation engine from the store, or by upload. The
+  plugin keeps its id `@idaria/agent-facilitator`, and with it its database schema, its roles,
+  its configuration, secrets and grants. An older UI sends and reads the old field names and
+  cannot create or show moderators.
+- **Upload and install** of a package of kind `archetype` answer `422 package.retired_kind`
+  and `422 install.retired_kind`. A package of kind `blueprint` that still writes the block
+  `archetype:` or the id `facilitator` is refused with `package.retired_manifest_name`.
+- **Plugin authors (kind `archetype`):** declare `kind: blueprint` and rename the block
+  `archetype:` to `blueprint:`. A plugin that delivered the id `facilitator` delivers
+  `moderator`. From `@idaria/plugin-api`:
+
+  | Before | Now |
+  |---|---|
+  | `AgentProfile.archetype`, `.archetypeSettings` | `AgentProfile.blueprint`, `.blueprintSettings` |
+  | `AgentProfile.kind === 'facilitator'`, directory entry `archetype` | `kind === 'moderator'`, `blueprint` |
+  | `archetypeProcessesServiceName`, service `archetypeProcesses:<id>`, `ArchetypeProcess*` | `blueprintProcessesServiceName`, `blueprintProcesses:<id>`, `BlueprintProcess*` |
+  | end-of-service reason and notice code `archetype_plugin_removed` | `blueprint_plugin_removed` |
+  | `FACILITATION_ENGINE_CAPABILITY` (`facilitationEngine@1`) | `MODERATION_ENGINE_CAPABILITY` (`moderationEngine@1`) |
+  | `FACILITATION_FOLLOWUP_SERVICE_NAME` (`facilitation.followup`), `FacilitationFollowupService`, `FollowupGrant.facilitationId` | `MODERATION_FOLLOWUP_SERVICE_NAME` (`moderation.followup`), `ModerationFollowupService`, `FollowupGrant.moderationId` |
+  | service `facilitatorConversations@1`, refusal `not_facilitator` | `moderatorConversations@1`, `not_moderator` |
+  | trigger context kind `facilitation` | `moderation` |
+  | decoration id `facilitation_poll` (channel plugins render it) | `moderation_poll` |
+
+  The version of `@idaria/plugin-api` stays 2.0.0; these names are part of that major.
+- **Agent templates:** write `blueprint:` where a template wrote `archetype:`, and
+  `blueprint: moderator` where it wrote `facilitator`. An export of the old form is refused
+  on upload with the field named; edit the two words and upload it again.
+- **Operator API.** Paths, fields and codes that changed:
+
+  | Where | Before | Now |
+  |---|---|---|
+  | list of what an agent can be built from | `GET /api/v1/operator/archetypes` | `GET /api/v1/operator/blueprints` |
+  | per-agent settings | `…/agents/:slug/archetype-settings` | `…/agents/:slug/blueprint-settings` |
+  | state of the engine | `GET …/agents/facilitation-engine` | `GET …/agents/moderation-engine` |
+  | agent bodies and answers | `archetype`, `archetype_settings` | `blueprint`, `blueprint_settings` |
+  | value of that field | `facilitator` | `moderator` |
+  | `409` on a part the blueprint leaves out | `facilitator_omission`, `archetype_omits` | `blueprint_omission`, `blueprint_omits` |
+  | `422` of the neutrality contract | `facilitator_contract_violation` | `moderator_contract_violation` |
+  | install and upload confirmation | `confirm_archetype`, `install.archetype_confirmation_required`, `package.archetype_confirmation_required`, reason `becomes_archetype` | `confirm_blueprint`, `install.blueprint_confirmation_required`, `package.blueprint_confirmation_required`, `becomes_blueprint` |
+  | other codes | `archetype_plugin_not_running`, `archetype_settings_unavailable`, `invalid_archetype_settings`, `foreign_archetype`, `archetype_not_default`, `archetype_name_shared` | the same with `blueprint` |
+  | plugin kind in store and catalog answers | `archetype` | `blueprint` |
+  | audit action of a settings change | `agent.archetype_settings_change` | `agent.blueprint_settings_change` |
+
+  `POST /api/v1/operator/agents` with the field `archetype`, or with
+  `blueprint: "facilitator"`, answers `400` and names the new word.
+- **Reserved slug.** No agent can be created with the slug `moderation-engine` (before:
+  `facilitation-engine`); the path above would shadow it. The migrations
+  do not check for an existing agent of that slug; its detail path would answer with the
+  engine state instead of the agent.
+- **Working modes.** The check that a working mode of a moderator does not replace its
+  identity still accepts "facilitator" in text you wrote; nothing to edit there.
+- **Logs.** Kernel lines that said `archetype plugin`, `facilitation engine` and
+  `facilitator` say `blueprint plugin`, `moderation engine` and `moderator`. Adjust log
+  filters that match them.
+- **No environment variable and no config key** carries one of the old names; nothing to
+  change there.
+
 ## Next release — the plugin kind `system-module` is now `system-function` (ADR 0459)
 
 **Breaking** for an instance that has a system function installed that is not built in (the

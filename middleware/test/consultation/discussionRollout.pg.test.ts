@@ -3,12 +3,12 @@
  * #1018 keep working after 0097: every two agents enabled in the same chat get
  * grants in both directions, scoped to that chat's channel type, and both
  * consultation switches. Nothing else: no capability, no memory, no
- * facilitator, no deleted agent, no pair that never shared a chat. An
+ * moderator, no deleted agent, no pair that never shared a chat. An
  * operator's existing grant is kept. Applied twice, like the CI schema job.
  */
 
 import { strict as assert } from 'node:assert';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -17,8 +17,6 @@ import { Pool } from 'pg';
 
 import { probePgTest } from '../_helpers/pgTestDb.js';
 
-import { ConfigStore } from '../../packages/harness-orchestrator/src/registry/configStore.js';
-import { runMultiOrchestratorMigrations } from '../../packages/harness-orchestrator/src/registry/migrator.js';
 import { ConsultationStore } from '../../src/consultation/consultationStore.js';
 
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
@@ -30,6 +28,8 @@ const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
 const MIGRATIONS_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'migrations');
 const SCHEMA = `discussion_rollout_${String(process.pid)}`;
 const CHAT = '19:sales@thread.v2';
+/** The first migration that renames what 0100 reads. */
+const RENAMED_AFTERWARDS = '0155_agent_blueprints.sql';
 
 describe('migration 0100: grants for configured discussions', { skip: !pgAvailable }, () => {
   let pool: Pool;
@@ -42,13 +42,19 @@ describe('migration 0100: grants for configured discussions', { skip: !pgAvailab
     await bootstrap.query(`CREATE SCHEMA ${SCHEMA}`);
     await bootstrap.end();
     pool = new Pool({ connectionString: PG_URL, max: 2, options: `-c search_path=${SCHEMA},public` });
-    await runMultiOrchestratorMigrations(pool, () => undefined, MIGRATIONS_DIR);
-    const config = new ConfigStore(pool);
+    // The database as it was when 0100 ran, in the names of that time: 0155
+    // and 0156 renamed the column and the value 0100 reads, so the file only
+    // ever runs before them (the CI re-apply pass skips it for that reason).
+    const earlier = (await readdir(MIGRATIONS_DIR)).filter((f) => f.endsWith('.sql') && f < RENAMED_AFTERWARDS).sort();
+    for (const f of earlier) await pool.query(await readFile(resolve(MIGRATIONS_DIR, f), 'utf8'));
     consultation = new ConsultationStore(() => pool);
     for (const slug of ['hr', 'sales', 'acct', 'fac', 'gone', 'solo']) {
       ids[slug] = (
-        await config.createAgent({ slug, name: slug, ...(slug === 'fac' ? { archetype: 'facilitator' } : {}) })
-      ).id;
+        await pool.query<{ id: string }>(`INSERT INTO agents (slug, name, archetype) VALUES ($1, $1, $2) RETURNING id`, [
+          slug,
+          slug === 'fac' ? 'facilitator' : 'standard',
+        ])
+      ).rows[0]!.id;
     }
     await pool.query(`UPDATE agents SET agent_to_agent = 'on' WHERE slug <> 'acct'`);
     // hr, sales, fac, gone and acct (switched off) are enabled in the sales chat;

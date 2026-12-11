@@ -2,9 +2,9 @@
  * #2043 rollout (D3) — a plugin version this core refuses to start is taken
  * out of service at activation, also when it is ALREADY installed.
  *
- * Facilitator 0.7.3 stayed installed on the first kernel with native
- * facilitators. It still loaded, `query_facilitator` stayed on the agents, its
- * start failed inside and the group was told "the facilitation is started".
+ * Moderator 0.7.3 stayed installed on the first kernel with native
+ * moderators. It still loaded, its query tool stayed on the agents, its
+ * start failed inside and the group was told "the moderation is started".
  * The install paths refused such a version already; the boot did not ask.
  */
 
@@ -46,7 +46,7 @@ async function harness(t: TestContext, version: string) {
   await mkdir(packagePath);
   const manifest = {
     schema_version: '1',
-    identity: { id: PLUGIN, name: PLUGIN, version, kind: 'tool', domain: 'test.facilitation' },
+    identity: { id: PLUGIN, name: PLUGIN, version, kind: 'tool', domain: 'test.moderation' },
     lifecycle: { entry: 'plugin.ts' },
   };
   const plugin = adaptManifestV1(manifest);
@@ -93,7 +93,7 @@ async function harness(t: TestContext, version: string) {
 }
 
 describe('a plugin version this core refuses to start (#2043 D3)', () => {
-  it('boot: facilitator 0.7.3 is not activated and is recorded as errored with the way out, at once', async (t) => {
+  it('boot: moderator 0.7.3 is not activated and is recorded as errored with the way out, at once', async (t) => {
     const h = await harness(t, '0.7.3');
     await h.runtime.activateAllInstalled();
     assert.equal(h.ran(), 0, "the plugin's own activate() never ran");

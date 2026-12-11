@@ -1,5 +1,5 @@
 // Targeted delivery service surface (#330 B3) — how an AGENT plugin (e.g. the
-// Facilitator) sends a report/DM to one Principal. Published by the kernel via
+// Moderator) sends a report/DM to one Principal. Published by the kernel via
 // `serviceRegistry.provide(TARGETED_SEND_SERVICE_NAME, …)`; plugins MUST treat
 // the service as optional (older kernels, no-Postgres deployments degrade the
 // group path) and reach it through `ctx.services.get(...)` after declaring the

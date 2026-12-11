@@ -150,7 +150,7 @@ describe('ADR-0420 · the direct-message grant across an ingest', () => {
         fileBuffer: zip,
         originalFilename: 'direct-messages-1.1.0.zip',
         uploadedBy: 'operator@example.test',
-        ...(confirm ? { confirmArchetype: true } : {}),
+        ...(confirm ? { confirmBlueprint: true } : {}),
       }) as Promise<{ ok: boolean; code?: string; message?: string; details?: Record<string, unknown> }>;
     return { ingest, packages, grants };
   }
@@ -158,7 +158,7 @@ describe('ADR-0420 · the direct-message grant across an ingest', () => {
   it('refuses a newly declared channel with 409 details until confirmed; confirming grants nothing', async () => {
     const h = await setup({ installedChannels: ['teams'], nextChannels: ['teams', 'slack'], granted: ['teams'] });
     const refused = await h.ingest();
-    assert.equal(refused.code, 'package.archetype_confirmation_required');
+    assert.equal(refused.code, 'package.blueprint_confirmation_required');
     assert.deepEqual(refused.details?.['reasons'], ['adds_direct_messages']);
     assert.deepEqual(refused.details?.['direct_message_channels'], ['slack']);
     assert.equal(h.packages.get(ID)?.version, '1.0.0');

@@ -8,7 +8,7 @@
  *                         person-data declaration (ADR 0426 D2, evidence e)
  *   unattributed          `plg_<folded>_*` without evidence (kept unless included)
  *   contested             may be another plugin's (kept, never includable)
- *   archetype             schema and roles of the plugin (dropped)
+ *   blueprint             schema and roles of the plugin (dropped)
  *   kernel_tables         `PLUGIN_OWNED_KERNEL_RELATIONS[id]` (emptied, kept)
  *   memory                the plugin's memory trees (deleted after the commit)
  *   person_data_declarations  the plugin's rows of
@@ -26,11 +26,11 @@ import { createHash } from 'node:crypto';
 import type { MemoryStore } from '@idaria/plugin-api';
 import type { PoolClient } from 'pg';
 
-import { archetypeDatabaseNames } from './archetypeDatabase.js';
+import { blueprintDatabaseNames } from './blueprintDatabase.js';
 import { PLUGIN_OWNED_KERNEL_RELATIONS } from './kernelSqlRelations.js';
 import {
   attributeRelations,
-  idsSharingArchetypeNames,
+  idsSharingBlueprintNames,
   pluginTablePrefix,
   type AttributedRelation,
   type AttributionWarning,
@@ -39,7 +39,7 @@ import {
   type DeclarationIndex,
   type IncludableRelation,
 } from './pluginDataAttribution.js';
-import { counted, readArchetypeObjects, readLedger, relationsOf } from './pluginDataCatalogReads.js';
+import { counted, readBlueprintObjects, readLedger, relationsOf } from './pluginDataCatalogReads.js';
 import { messageOf } from './pluginDataErrors.js';
 import { readPluginMemoryTrees, type PluginMemoryTree } from './pluginDataMemory.js';
 import { createdBy, SHARED_SCHEMA, type EvidenceIndex, type MigrationScanWarning } from './pluginDataMigrationScan.js';
@@ -60,7 +60,7 @@ export interface KernelTableInventory {
   readonly holds_object_files?: true;
 }
 
-export interface ArchetypeInventory {
+export interface BlueprintInventory {
   readonly schema: string;
   readonly schema_exists: boolean;
   readonly relations: readonly CountedRelation[];
@@ -69,7 +69,7 @@ export interface ArchetypeInventory {
   /** Other known ids that fold to the same names: schema and roles are then
    *  not dropped. */
   readonly shared_with: readonly string[];
-  /** R5 — the plugin delivered an archetype: agents of it stay disabled,
+  /** R5 — the plugin delivered a blueprint: agents of it stay disabled,
    *  and their process data goes with the schema. */
   readonly agents_stay_disabled: boolean;
 }
@@ -107,7 +107,7 @@ export interface PluginDataInventory {
   readonly named_outside_prefix: readonly IncludableRelation[];
   readonly unattributed: readonly IncludableRelation[];
   readonly contested: readonly ContestedRelation[];
-  readonly archetype: ArchetypeInventory;
+  readonly blueprint: BlueprintInventory;
   readonly kernel_tables: readonly KernelTableInventory[];
   readonly memory: readonly PluginMemoryTree[];
   /** The memory store could not be read: memory is neither listed nor deleted. */
@@ -187,13 +187,13 @@ export async function readKernelTables(
   }));
 }
 
-async function readArchetype(
+async function readBlueprint(
   client: PoolClient,
   pluginId: string,
   ctx: InventoryContext,
-): Promise<ArchetypeInventory> {
-  const names = archetypeDatabaseNames(pluginId);
-  const objects = await readArchetypeObjects(client, names.schema, [names.migrationRole, names.runtimeRole]);
+): Promise<BlueprintInventory> {
+  const names = blueprintDatabaseNames(pluginId);
+  const objects = await readBlueprintObjects(client, names.schema, [names.migrationRole, names.runtimeRole]);
   const relations = objects.schemaExists
     ? await counted(client, names.schema, await relationsOf(client, names.schema, { all: true }), {
         exact: ctx.exactCounts,
@@ -205,9 +205,9 @@ async function readArchetype(
     schema_exists: objects.schemaExists,
     relations,
     roles: objects.roles,
-    shared_with: idsSharingArchetypeNames(pluginId, ctx.knownIds),
+    shared_with: idsSharingBlueprintNames(pluginId, ctx.knownIds),
     agents_stay_disabled:
-      ctx.catalogKind(pluginId) === 'archetype' || objects.schemaExists || objects.roles.length > 0,
+      ctx.catalogKind(pluginId) === 'blueprint' || objects.schemaExists || objects.roles.length > 0,
   };
 }
 
@@ -244,7 +244,7 @@ export async function readPluginDataInventory(
   const prefix = pluginTablePrefix(pluginId);
   const evidence = ctx.evidence.get(pluginId);
   const ledgerName = evidence?.ledger ?? null;
-  const ledger = await readLedger(client, ledgerName, archetypeDatabaseNames(pluginId).schema);
+  const ledger = await readLedger(client, ledgerName, blueprintDatabaseNames(pluginId).schema);
   const ownNames = createdBy(evidence, ledger.applied);
   if (ledgerName && ledger.schema === SHARED_SCHEMA) ownNames.add(ledgerName);
   const declared = (ctx.ownDeclarations ?? ctx.declarations)?.get(pluginId) ?? new Set<string>();
@@ -283,7 +283,7 @@ export async function readPluginDataInventory(
     named_outside_prefix: attribution.named_outside_prefix,
     unattributed: attribution.unattributed,
     contested: attribution.contested,
-    archetype: await readArchetype(client, pluginId, ctx),
+    blueprint: await readBlueprint(client, pluginId, ctx),
     kernel_tables: await readKernelTables(client, pluginId, ctx),
     memory: memory.trees,
     memory_unavailable: memory.unavailable,
@@ -298,9 +298,9 @@ export function includableOf(inv: PluginDataInventory): IncludableRelation[] {
   return [...inv.unattributed, ...inv.named_outside_prefix];
 }
 
-/** Whether the archetype schema and roles are this plugin's to drop. */
-export function dropsArchetype(inv: PluginDataInventory): boolean {
-  return inv.archetype.shared_with.length === 0 && (inv.archetype.schema_exists || inv.archetype.roles.length > 0);
+/** Whether the blueprint schema and roles are this plugin's to drop. */
+export function dropsBlueprint(inv: PluginDataInventory): boolean {
+  return inv.blueprint.shared_with.length === 0 && (inv.blueprint.schema_exists || inv.blueprint.roles.length > 0);
 }
 
 const hasKernelRows = (inv: PluginDataInventory): boolean =>
@@ -322,7 +322,7 @@ export function existingSqlData(
   ];
   return {
     relations,
-    any: relations.length > 0 || inv.archetype.schema_exists || inv.archetype.roles.length > 0 || hasKernelRows(inv),
+    any: relations.length > 0 || inv.blueprint.schema_exists || inv.blueprint.roles.length > 0 || hasKernelRows(inv),
   };
 }
 
@@ -333,7 +333,7 @@ export function hasSqlData(inv: PluginDataInventory, isInstalled: (id: string) =
 
 /**
  * S1 — what `GET /plugin-data` lists: own-prefix relations, a ledger, an
- * archetype schema or roles, owned kernel rows, memory trees and — ADR 0426
+ * blueprint schema or roles, owned kernel rows, memory trees and — ADR 0426
  * D2 — stored person-data declarations (they outlive the uninstall and go
  * only with a purge). A package whose only link to data is rule (b) outside
  * its prefix is not listed.
@@ -343,8 +343,8 @@ export function hasLeftoverData(inv: PluginDataInventory): boolean {
     inv.relations.length > 0 ||
     inv.unattributed.length > 0 ||
     inv.ledger_present ||
-    inv.archetype.schema_exists ||
-    inv.archetype.roles.length > 0 ||
+    inv.blueprint.schema_exists ||
+    inv.blueprint.roles.length > 0 ||
     hasKernelRows(inv) ||
     inv.memory.length > 0 ||
     inv.person_data_declarations > 0
@@ -363,9 +363,9 @@ export function sqlDataSummary(
       rows: r.rows,
       estimated: r.estimated,
     })),
-    archetype_schema: inv.archetype.schema_exists ? inv.archetype.schema : null,
-    archetype_relations: inv.archetype.relations.length,
-    archetype_roles: [...inv.archetype.roles],
+    blueprint_schema: inv.blueprint.schema_exists ? inv.blueprint.schema : null,
+    blueprint_relations: inv.blueprint.relations.length,
+    blueprint_roles: [...inv.blueprint.roles],
     kernel_tables: inv.kernel_tables.map((t) => ({ name: t.name, rows: t.rows, estimated: t.estimated })),
   };
 }
@@ -393,11 +393,11 @@ export function canonicalInventory(inv: PluginDataInventory): string {
     named_outside_prefix: inv.named_outside_prefix.map(includableKey),
     unattributed: inv.unattributed.map(includableKey),
     contested: inv.contested.map((r) => [r.name, r.reason, r.claimed_by]),
-    archetype: [
-      inv.archetype.schema_exists,
-      inv.archetype.roles,
-      inv.archetype.shared_with,
-      inv.archetype.relations.map((r) => [r.name, r.kind, rowsKey(r)]),
+    blueprint: [
+      inv.blueprint.schema_exists,
+      inv.blueprint.roles,
+      inv.blueprint.shared_with,
+      inv.blueprint.relations.map((r) => [r.name, r.kind, rowsKey(r)]),
     ],
     kernel_tables: inv.kernel_tables.map((t) => [t.name, rowsKey(t)]),
     memory: inv.memory.map((m) => [m.path, m.claim_record ?? null]),

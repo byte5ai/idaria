@@ -79,7 +79,7 @@ export type ConsultRefusalReason =
   | 'no_grant'
   | 'channel_not_granted'
   | 'not_connected'
-  | 'archetype'
+  | 'blueprint'
   | 'depth'
   | 'turn_budget'
   | 'day_budget'

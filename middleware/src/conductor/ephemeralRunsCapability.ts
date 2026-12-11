@@ -2,7 +2,7 @@
 //
 // The run service takes `agentId` as an argument, and before this module that
 // argument was the only attribution: a granted plugin could name any other
-// agent and read its facilitation payloads (goal, conversation id, deadline),
+// agent and read its moderation payloads (goal, conversation id, deadline),
 // overwrite its state or cancel its runs. The owner-scoped methods now compare
 // the caller-supplied agentId against the kernel-known caller (the plugin id
 // the kernel activated the plugin under) and refuse a mismatch with the SAME
@@ -10,7 +10,7 @@
 // probing plugin learns nothing, while the mismatch is logged for operators.
 //
 // createEphemeralRun and poke stay pass-through for backwards compatibility:
-// the Facilitator already passes its own plugin id, and a create cannot touch
+// the Moderator already passes its own plugin id, and a create cannot touch
 // another agent's existing runs (it only spends quota under the named id).
 // A mismatching create is logged so a misbehaving plugin is visible.
 

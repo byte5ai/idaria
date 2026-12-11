@@ -1,4 +1,4 @@
-// /api/v1/operator/execution (#2090) — what archetype plugins are currently
+// /api/v1/operator/execution (#2090) — what blueprint plugins are currently
 // allowed to do, and the operator's kill switch.
 //
 //   GET    /                    open execution scopes and set kill switches

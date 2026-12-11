@@ -14,7 +14,7 @@ import { KERNEL_SERVICE_CALLER, ServiceRegistry } from '../src/platform/serviceR
 // mismatch gets the same answer an unknown run gets, and is logged.
 
 const RUN_ID = '0b9f6c1e-3d2a-4c5b-8e7f-1a2b3c4d5e6f';
-const FACILITATOR: ServiceCaller = { agentId: '@idaria/agent-facilitator', pluginId: '@idaria/agent-facilitator' };
+const MODERATOR: ServiceCaller = { agentId: '@idaria/agent-facilitator', pluginId: '@idaria/agent-facilitator' };
 
 function fakeService(): { service: ConductorEphemeralRunService; calls: Array<{ method: string; input: unknown }> } {
   const calls: Array<{ method: string; input: unknown }> = [];
@@ -35,7 +35,7 @@ function fakeService(): { service: ConductorEphemeralRunService; calls: Array<{ 
 function bound(): { cap: EphemeralRunsCapability; calls: Array<{ method: string; input: unknown }>; logs: string[] } {
   const { service, calls } = fakeService();
   const logs: string[] = [];
-  return { cap: bindEphemeralRunsToCaller(service, FACILITATOR, (m) => logs.push(m)), calls, logs };
+  return { cap: bindEphemeralRunsToCaller(service, MODERATOR, (m) => logs.push(m)), calls, logs };
 }
 
 describe('bindEphemeralRunsToCaller', () => {
@@ -80,7 +80,7 @@ describe('bindEphemeralRunsToCaller', () => {
 
   it('keeps createEphemeralRun and poke pass-through, logging a create under a foreign id', async () => {
     const { cap, calls, logs } = bound();
-    const input = { agentId: '@idaria/agent-facilitator', patternId: 'facilitation', slots: {} };
+    const input = { agentId: '@idaria/agent-facilitator', patternId: 'moderation', slots: {} };
     await cap.createEphemeralRun(input);
     await cap.createEphemeralRun({ ...input, agentId: '@other/agent' });
     await cap.poke(RUN_ID);
@@ -113,7 +113,7 @@ describe('conductorEphemeralRuns registration (perCallerService)', () => {
     assert.deepEqual(await evil.listOwnRuns({ agentId: '@idaria/agent-facilitator' }), []);
     assert.equal(calls.length, 0);
 
-    const facilitator = registry.get<EphemeralRunsCapability>('conductorEphemeralRuns', FACILITATOR);
-    assert.deepEqual(await facilitator!.listOwnRuns({ agentId: '@idaria/agent-facilitator' }), [{ runId: RUN_ID }]);
+    const moderator = registry.get<EphemeralRunsCapability>('conductorEphemeralRuns', MODERATOR);
+    assert.deepEqual(await moderator!.listOwnRuns({ agentId: '@idaria/agent-facilitator' }), [{ runId: RUN_ID }]);
   });
 });

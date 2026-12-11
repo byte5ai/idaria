@@ -1,7 +1,7 @@
 // #2043 — how many messages went out to a conversation as an agent's own
-// identity. The facilitator wrapper compares the number before and after a
+// identity. The moderator wrapper compares the number before and after a
 // turn the channel started: when the engine posted in between (the handshake
-// that opens a facilitation), the turn's own answer is dropped instead of
+// that opens a moderation), the turn's own answer is dropped instead of
 // being posted next to it. A counter, never a log of what was said.
 
 export interface OwnIdentityPostLog {

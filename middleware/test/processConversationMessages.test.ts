@@ -15,10 +15,10 @@ import type { ProcessConversationMessageRecord } from '@idaria/plugin-api';
 import { ConversationMessageHub, type ProcessAccess } from '../src/channels/conversationMessages/hub.js';
 import { createProcessConversationMessagesService } from '../src/channels/conversationMessages/service.js';
 import { InMemoryConversationMessageStore } from '../src/channels/conversationMessages/store.js';
-import { createFacilitatorRuntimeLookup } from '../src/platform/facilitatorRuntimeService.js';
+import { createModeratorRuntimeLookup } from '../src/platform/moderatorRuntimeService.js';
 import { CONVERSATION, ENGINE, MARA_KEY, messageEvent } from './_helpers/conversationMessagesFixture.js';
 
-const OTHER_PLUGIN = '@acme/other-archetype';
+const OTHER_PLUGIN = '@acme/other-blueprint';
 const READY = { ready: true, installed: true, canReadAllMessages: true, canPost: true, missing: [] };
 
 function setup() {
@@ -29,7 +29,7 @@ function setup() {
   let ready = true;
   const hub = new ConversationMessageHub({
     store,
-    resolveAgent: (slug) => (slug === 'mara' ? { id: 'id-mara', slug, archetype: 'facilitator' } : slug === 'hr' ? { id: 'id-hr', slug, archetype: 'standard' } : undefined),
+    resolveAgent: (slug) => (slug === 'mara' ? { id: 'id-mara', slug, blueprint: 'moderator' } : slug === 'hr' ? { id: 'id-hr', slug, blueprint: 'standard' } : undefined),
     identityFor: (slug) => (slug === 'mara' ? { channelKey: MARA_KEY } : undefined),
     isBotPresent: () => Promise.resolve(true),
     checkReadiness: () => Promise.resolve(ready ? READY : { ...READY, ready: false, canReadAllMessages: false, missing: [{ code: 'rsc_missing', message: 'no permission to read all messages' }] } as never),
@@ -67,11 +67,11 @@ describe('#2089 subscribing a process', () => {
     assert.deepEqual(await h.service.subscribe(h.scope('f3'), { mode: 'all' }), { outcome: 'subscribed', mode: 'all' });
   });
 
-  it('checks the archetype and the own identity, and readiness for every message only', async () => {
+  it('checks the blueprint and the own identity, and readiness for every message only', async () => {
     const h = setup();
     h.grant('f1', {});
     const hr = await h.service.subscribe({ ...h.scope('f1'), agentSlug: 'hr' }, { mode: 'all' });
-    assert.equal(hr.outcome === 'refused' && hr.code, 'not_facilitator');
+    assert.equal(hr.outcome === 'refused' && hr.code, 'not_moderator');
     h.setReady(false);
     const all = await h.service.subscribe(h.scope('f1'), { mode: 'all' });
     assert.equal(all.outcome === 'refused' && all.code, 'not_ready');
@@ -114,11 +114,11 @@ describe('#2089 subscribing a process', () => {
   });
 
   it('a channel-started turn is suppressed exactly where a process reads everything', async () => {
-    // The kernel's lookup for the orchestrator (`facilitatorConversations`):
+    // The kernel's lookup for the orchestrator (`moderatorConversations`):
     // in such a conversation the engine answers, so a mention must not get a
-    // second answer from the facilitator's ordinary turn.
+    // second answer from the moderator's ordinary turn.
     const h = setup();
-    const lookup = createFacilitatorRuntimeLookup({
+    const lookup = createModeratorRuntimeLookup({
       getRegistry: () => undefined,
       getMessages: () => h.hub,
       engineSources: () => ({}) as never,
@@ -137,7 +137,7 @@ describe('#2089 subscribing a process', () => {
 });
 
 describe('#2089 no reading across processes (criterion 53)', () => {
-  it('two facilitations one after another: the second gets none of the first\'s events, the first keeps its own', async () => {
+  it('two moderations one after another: the second gets none of the first\'s events, the first keeps its own', async () => {
     const h = setup();
     h.grant('f1', {});
     await h.service.subscribe(h.scope('f1'), { mode: 'all' });
@@ -188,7 +188,7 @@ describe('#2089 no reading across processes (criterion 53)', () => {
       live.map((r) => `${r.processId}:${r.messageId}`).sort(),
       ['f1:card-msg-9', 'f1:reminder-1', 'f1:u2', 'f1:u3', 'f2:u1', 'f2:u3'].sort(),
     );
-    // An unreferenced message that addresses the facilitator reaches both;
+    // An unreferenced message that addresses the moderator reaches both;
     // which process "stop" means is the plugin's question to ask.
     assert.equal((await h.service.getEvent(h.scope('f1'), 'u3'))?.addressedToBot, true);
   });

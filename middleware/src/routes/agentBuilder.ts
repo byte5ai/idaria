@@ -20,9 +20,9 @@ import {
   type McpOAuthCallbackMessage,
 } from './mcpOAuthCallbackPage.js';
 import {
-  STANDARD_ARCHETYPE,
-  archetypeOf,
-  assertArchetypeAllows,
+  STANDARD_BLUEPRINT,
+  blueprintOf,
+  assertBlueprintAllows,
   assertHelperModelAllowed,
   helpersOutOfService,
   assertHelperNameFree,
@@ -45,8 +45,8 @@ import {
   type HelperRow,
   type ToolGrantRow,
 } from '@idaria/orchestrator';
-import { respondFacilitatorRefusal } from '../platform/facilitatorGuard.js';
-import { FacilitatorContractError } from '../services/facilitatorContract.js';
+import { respondModeratorRefusal } from '../platform/moderatorGuard.js';
+import { ModeratorContractError } from '../services/moderatorContract.js';
 import { assertWorkingModeAllowed } from '../services/workingModeContract.js';
 
 import {
@@ -1100,7 +1100,7 @@ export function createAgentBuilderRouter(
     try {
       const agent = await agentOr404(l, str(req.params.slug), res);
       if (!agent) return;
-      assertArchetypeAllows(agent, 'helper');
+      assertBlueprintAllows(agent, 'helper');
       const b = req.body ?? {};
       const name = String(b.name ?? '').trim();
       // #2050 — a helper is internal to its agent: a collision-free tool name
@@ -1255,14 +1255,14 @@ export function createAgentBuilderRouter(
       try {
         const agent = await agentOr404(l, str(req.params.slug), res);
         if (!agent) return;
-        assertArchetypeAllows(agent, 'working_mode');
+        assertBlueprintAllows(agent, 'working_mode');
         const body = (req.body ?? {}) as Record<string, unknown>;
         // #2060 — a working mode changes how an agent works, never who it is.
         // A request that tries to bring its own identity along is refused
         // outright for an agent with a fixed one, whatever the skill says.
         const identityFields = WORKING_MODE_IDENTITY_FIELDS.filter((f) => body[f] !== undefined);
-        if (identityFields.length > 0 && archetypeOf(agent) !== STANDARD_ARCHETYPE) {
-          throw new FacilitatorContractError(
+        if (identityFields.length > 0 && blueprintOf(agent) !== STANDARD_BLUEPRINT) {
+          throw new ModeratorContractError(
             identityFields.map((f) => ({
               path: f,
               rule: 'identity_replacement',
@@ -1700,7 +1700,7 @@ export function createAgentBuilderRouter(
         patch.frontmatter = b.frontmatter as Record<string, unknown>;
       }
       // #2060 — a skill that is a working mode of an agent with a fixed
-      // identity (a facilitator) is checked again with its new text: an edit
+      // identity (a moderator) is checked again with its new text: an edit
       // must not bring in what attaching it would have been refused for.
       const current = await l.graph.getSkill(str(req.params.id));
       if (current) {
@@ -3134,7 +3134,7 @@ export function createAgentBuilderRouter(
         res.status(404).json({ error: 'orchestrator_not_found', agentSlug });
         return;
       }
-      assertArchetypeAllows(agent, 'tool_grant');
+      assertBlueprintAllows(agent, 'tool_grant');
       const server = (await l.graph.listMcpServers()).find((s) => s.id === mcpServerId);
       if (!server) {
         res.status(404).json({ error: 'mcp_server_not_found' });
@@ -3892,7 +3892,7 @@ export function createAgentBuilderRouter(
       const agent = await agentOr404(l, str(req.params.slug), res);
       if (!agent) return;
       // A scheduled turn is the agent working on someone's standing order.
-      assertArchetypeAllows(agent, 'assistance');
+      assertBlueprintAllows(agent, 'assistance');
       const b = req.body ?? {};
       const row = await l.graph.createSchedule({
         agentId: agent.id,
@@ -4147,7 +4147,7 @@ async function createEdge(
 
   switch (kind) {
     case 'channel_bind': {
-      assertArchetypeAllows(agent, 'channel_binding');
+      assertBlueprintAllows(agent, 'channel_binding');
       const { channelType, channelKey } = parseChannel(source);
       await l.config.createChannelBinding(agent.id, { channelType, channelKey });
       await audit({
@@ -4165,7 +4165,7 @@ async function createEdge(
       return { id: `skill:${subId}`, kind, source: `helper:${subId}`, target };
     }
     case 'tool_grant': {
-      assertArchetypeAllows(agent, 'tool_grant');
+      assertBlueprintAllows(agent, 'tool_grant');
       if (target.startsWith('mcp:') ||
           (target.startsWith('tool:mcp:') && config['toolKind'] !== 'mcp')) {
         throw new ConfigValidationError('Grant an individual MCP tool from the toolbox.', 'config.mcp_tool_required');
@@ -4674,9 +4674,9 @@ async function reload(l: Live): Promise<unknown> {
 }
 
 function fail(res: Response, err: unknown): void {
-  // #2060 — a facilitator is refused helpers, tool grants, working modes
+  // #2060 — a moderator is refused helpers, tool grants, working modes
   // and schedules; one mapping for all of them.
-  if (respondFacilitatorRefusal(res, err)) return;
+  if (respondModeratorRefusal(res, err)) return;
   // #2050 — a refused helper write carries a stable code the UI explains.
   if (err instanceof HelperRefusalError) {
     res.status(409).json({ error: 'helper_refused', code: err.code, message: err.message });

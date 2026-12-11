@@ -180,10 +180,10 @@ describe('raw model services', () => {
   const access = (name: string, kind: Parameters<typeof rawModelServiceAccess>[0]['kind'], bundled: boolean) =>
     rawModelServiceAccess({ name, kind, bundled });
 
-  it('are never an archetype plugin’s', () => {
+  it('are never a blueprint plugin’s', () => {
     for (const name of ['anthropicClient', 'llm', 'llmProviderPool']) {
-      assert.equal(access(name, 'archetype', false), 'refuse');
-      assert.equal(access(name, 'archetype', true), 'refuse');
+      assert.equal(access(name, 'blueprint', false), 'refuse');
+      assert.equal(access(name, 'blueprint', true), 'refuse');
     }
   });
 
@@ -201,7 +201,7 @@ describe('raw model services', () => {
   });
 
   it('leave every other service alone', () => {
-    assert.equal(access('knowledgeGraph', 'archetype', false), 'allow');
+    assert.equal(access('knowledgeGraph', 'blueprint', false), 'allow');
   });
 });
 

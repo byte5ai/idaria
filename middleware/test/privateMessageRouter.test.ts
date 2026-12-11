@@ -1,8 +1,8 @@
 /**
  * #2089 (spec 2043 §5.3, criteria 41 and 46) — private messages to a
- * facilitator.
+ * moderator.
  *
- * A facilitator refuses private requests. The exception: a person who takes
+ * A moderator refuses private requests. The exception: a person who takes
  * part in one of its running processes gets that process's status in the
  * private chat. The kernel checks who takes part (a person target of an open
  * scope) and takes the authorization for the answer; the plugin judges what
@@ -21,7 +21,7 @@ import type {
   PrivateMessageRequest,
 } from '@idaria/plugin-api';
 
-import { facilitatorRefusalText, wrapFacilitatorAgent } from '@idaria/orchestrator/dist/facilitatorAgent.js';
+import { moderatorRefusalText, wrapModeratorAgent } from '@idaria/orchestrator/dist/moderatorAgent.js';
 import { PrivateMessageRouter } from '../src/channels/privateMessageRouter.js';
 
 const ENGINE = '@idaria/agent-facilitator';
@@ -160,7 +160,7 @@ describe('#2089 private message routing', () => {
   });
 });
 
-describe('#2089 the facilitator\'s private turn', () => {
+describe('#2089 the moderator\'s private turn', () => {
   const inner: ChatAgent = {
     chat: () => Promise.reject(new Error('the model must not run for a private request')),
     chatStream: (() => undefined) as never,
@@ -180,7 +180,7 @@ describe('#2089 the facilitator\'s private turn', () => {
 
   it('answers a participant with the process\'s status instead of the refusal', async () => {
     const seen: unknown[] = [];
-    const agent = wrapFacilitatorAgent(inner, {
+    const agent = wrapModeratorAgent(inner, {
       agentSlug: 'mara',
       name: 'Mara',
       privateTurn: (agentSlug, message) => {
@@ -198,7 +198,7 @@ describe('#2089 the facilitator\'s private turn', () => {
 
   it('#2090: passes on the message a private turn replies to, as the channel stated it', async () => {
     const seen: unknown[] = [];
-    const agent = wrapFacilitatorAgent(inner, {
+    const agent = wrapModeratorAgent(inner, {
       agentSlug: 'mara',
       name: 'Mara',
       privateTurn: (_agentSlug, message) => {
@@ -212,13 +212,13 @@ describe('#2089 the facilitator\'s private turn', () => {
   });
 
   it('gives the fixed refusal when no process takes the message, the lookup fails, or the author is unknown', async () => {
-    const refusal = facilitatorRefusalText({ name: 'Mara' });
-    const none = wrapFacilitatorAgent(inner, { agentSlug: 'mara', name: 'Mara', privateTurn: () => Promise.resolve(undefined) });
+    const refusal = moderatorRefusalText({ name: 'Mara' });
+    const none = wrapModeratorAgent(inner, { agentSlug: 'mara', name: 'Mara', privateTurn: () => Promise.resolve(undefined) });
     assert.equal((await none.chat(privateTurn)).text, refusal);
-    const failing = wrapFacilitatorAgent(inner, { agentSlug: 'mara', name: 'Mara', privateTurn: () => Promise.reject(new Error('db down')) });
+    const failing = wrapModeratorAgent(inner, { agentSlug: 'mara', name: 'Mara', privateTurn: () => Promise.reject(new Error('db down')) });
     assert.equal((await failing.chat(privateTurn)).text, refusal);
     let asked = 0;
-    const anonymous = wrapFacilitatorAgent(inner, {
+    const anonymous = wrapModeratorAgent(inner, {
       agentSlug: 'mara',
       name: 'Mara',
       privateTurn: () => {
@@ -233,7 +233,7 @@ describe('#2089 the facilitator\'s private turn', () => {
 
   it('is not asked for a group turn', async () => {
     let asked = 0;
-    const agent = wrapFacilitatorAgent(inner, {
+    const agent = wrapModeratorAgent(inner, {
       agentSlug: 'mara',
       isEngineUsable: () => false,
       privateTurn: () => {

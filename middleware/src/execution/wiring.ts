@@ -2,7 +2,7 @@
 // expired scopes swept, and hands the kernel the store's revocation and
 // reservation operations.
 
-import { archetypeOf, getArchetype, type OrchestratorRegistry } from '@idaria/orchestrator';
+import { blueprintOf, getBlueprint, type OrchestratorRegistry } from '@idaria/orchestrator';
 import {
   EXECUTION_AUTHORIZATION_SERVICE_NAME,
   EXECUTION_GRANTS_SERVICE_NAME,
@@ -56,13 +56,13 @@ export function wireExecutionAuthorization(deps: ExecutionWiringDeps): Execution
     return {
       id: agent.id,
       slug: agent.slug,
-      archetype: archetypeOf(agent),
+      blueprint: blueprintOf(agent),
       enabled: agent.status === 'enabled',
     };
   };
 
-  const archetypePluginIdFor = (archetypeId: string): string | undefined => {
-    const source = getArchetype(archetypeId)?.source;
+  const blueprintPluginIdFor = (blueprintId: string): string | undefined => {
+    const source = getBlueprint(blueprintId)?.source;
     return source && source !== 'kernel' ? source : undefined;
   };
 
@@ -71,7 +71,7 @@ export function wireExecutionAuthorization(deps: ExecutionWiringDeps): Execution
       store,
       callerPluginId: pluginId,
       resolveAgent,
-      archetypePluginIdFor,
+      blueprintPluginIdFor,
       configuringMaxMs: deps.configuringMaxHours * 3_600_000,
       sessions,
       ...(deps.notReadyForAll ? { notReadyForAll: deps.notReadyForAll } : {}),
@@ -81,7 +81,7 @@ export function wireExecutionAuthorization(deps: ExecutionWiringDeps): Execution
 
   deps.serviceRegistry.provide(
     EXECUTION_AUTHORIZATION_SERVICE_NAME,
-    // The kernel itself delivers no archetype, so it is refused like any
+    // The kernel itself delivers no blueprint, so it is refused like any
     // other caller that does not.
     perCallerService((caller) =>
       serviceFor(caller.pluginId === KERNEL_SERVICE_CALLER.pluginId ? '' : caller.pluginId),

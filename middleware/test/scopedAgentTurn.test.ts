@@ -25,7 +25,7 @@ import { meterModelCalls as builtMeter } from '@idaria/usage-telemetry';
 
 import { admitModelCall, isModelCallNotCovered } from '../packages/llm-provider-api/src/index.js';
 import { meterModelCalls } from '../packages/harness-usage-telemetry/src/index.js';
-import { wrapFacilitatorAgent } from '@idaria/orchestrator/dist/facilitatorAgent.js';
+import { wrapModeratorAgent } from '@idaria/orchestrator/dist/moderatorAgent.js';
 import {
   AgentTurnBudget,
   AgentTurnHistory,
@@ -119,9 +119,9 @@ function harness(options: {
     chatStream: (() => undefined) as never,
   };
   const entry = {
-    agent: { id: 'id-mara', slug: 'mara', name: 'mara', status: 'enabled', archetype: 'facilitator' },
+    agent: { id: 'id-mara', slug: 'mara', name: 'mara', status: 'enabled', blueprint: 'moderator' },
     plugins: [{ pluginId: ENGINE, enabled: true }],
-    built: { bundle: { agent: wrapFacilitatorAgent(inner, { agentSlug: 'mara' }) } },
+    built: { bundle: { agent: wrapModeratorAgent(inner, { agentSlug: 'mara' }) } },
   };
   const service = createScopedAgentTurnService({
     engineTurns: runAsEngineTurn,
@@ -202,7 +202,7 @@ describe('#2090 agentTurn@2', () => {
     const outcome = await h.service.runTurn(REQUEST);
     assert.equal(outcome.outcome, 'failed');
     assert.match(outcome.outcome === 'failed' ? outcome.message : '', /post_vote.*ref-9.*do not repeat/);
-    const history = h.history.get('facilitation:mara:fac-7');
+    const history = h.history.get('moderation:mara:fac-7');
     assert.equal(history.length, 1, 'the next turn learns what ran');
     assert.equal(history[0]?.assistantAnswer, '<turn-incomplete tools="post_vote" ref="ref-9"></turn-incomplete>');
   });
@@ -238,13 +238,13 @@ describe('#2090 agentTurn@2', () => {
     assert.equal(outcome.outcome === 'refused' && outcome.code, 'reservation_exceeded');
     assert.deepEqual(outcome.outcome === 'refused' && outcome.modelCalls, { reserved: 1, used: 1, refused: 2 });
     assert.equal(h.swallowed(), 2, 'the helpers did carry on');
-    assert.deepEqual(h.history.get('facilitation:mara:fac-7'), [], 'the next turn must not build on a refused answer');
+    assert.deepEqual(h.history.get('moderation:mara:fac-7'), [], 'the next turn must not build on a refused answer');
   });
 
   it('a turn inside its reservation keeps its history', async () => {
     const h = harness({ modelCalls: 2 });
     await h.service.runTurn(REQUEST);
-    assert.equal(h.history.get('facilitation:mara:fac-7').length, 1);
+    assert.equal(h.history.get('moderation:mara:fac-7').length, 1);
   });
 
   it('spends nothing of the scope on a caller that may not run the agent, or on a malformed request', async () => {

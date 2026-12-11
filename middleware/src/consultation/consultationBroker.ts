@@ -4,7 +4,7 @@
  *
  * Consulting adds a colleague's skill and judgement, never access. On every
  * call, fresh from the database:
- *  1. both agents exist, neither archetype omits consultation (facilitators);
+ *  1. both agents exist, neither blueprint omits consultation (moderators);
  *  2. A's `may_consult`, B's `consultable`, the directed grant A→B, its
  *     channel scope, and B's own identity in A's conversation (ADR-0379:
  *     without one there is no consultation);
@@ -38,7 +38,7 @@ import { randomUUID } from 'node:crypto';
 import type { AgentSpeaker, Contribution } from '@idaria/plugin-api';
 import { isChatTurnError, withoutFoldedAiDisclosure, type ChatTurnInput, type SemanticAnswer, type TurnOrigin } from '@idaria/channel-sdk';
 import {
-  archetypeOmits,
+  blueprintOmits,
   checkFlow,
   currentConsultation,
   currentLiveTurnId,
@@ -345,7 +345,7 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
     const from = registry.get(request.fromAgentSlug);
     const to = registry.get(request.toAgentSlug);
     if (!from) return { ok: false, outcome: refused('unavailable', 'your own agent is not active.') };
-    // ADR-0382 — whether a colleague exists, or is a facilitator, is told to
+    // ADR-0382 — whether a colleague exists, or is a moderator, is told to
     // nobody: the same text as for one the person may not address.
     if (!to || to.agent.status === 'disabled') {
       return { ok: false, outcome: refused('unknown_agent', COLLEAGUE_HIDDEN_MESSAGE) };
@@ -353,8 +353,8 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
     if (from.agent.id === to.agent.id) {
       return { ok: false, outcome: refused('no_grant', 'an agent cannot consult itself.') };
     }
-    if (archetypeOmits(from.agent, 'consultation') || archetypeOmits(to.agent, 'consultation')) {
-      return { ok: false, outcome: refused('archetype', COLLEAGUE_HIDDEN_MESSAGE) };
+    if (blueprintOmits(from.agent, 'consultation') || blueprintOmits(to.agent, 'consultation')) {
+      return { ok: false, outcome: refused('blueprint', COLLEAGUE_HIDDEN_MESSAGE) };
     }
     // ADR-0382 — a routed turn consults only colleagues available to its
     // sender, before anything about B is looked up; an unknown sender (trigger,
@@ -484,7 +484,7 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
       const targets: ConsultTarget[] = [];
       for (const toSlug of [...granted, ...members]) {
         const entry = registry?.get(toSlug);
-        if (!entry || archetypeOmits(entry.agent, 'consultation')) continue;
+        if (!entry || blueprintOmits(entry.agent, 'consultation')) continue;
         if (!members.has(toSlug) && sender !== undefined && !isAvailableTo(entry.agent.id, sender)) continue;
         const description = entry.agent.identityShortDescription?.trim();
         targets.push({

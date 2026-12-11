@@ -1,5 +1,5 @@
 // Publishes 'agentTurn@2' (#2043, #2090) as a per-caller service: the kernel
-// knows which plugin asks, and only the facilitation engine is answered.
+// knows which plugin asks, and only the moderation engine is answered.
 
 import type { OrchestratorRegistry } from '@idaria/orchestrator';
 import {
@@ -11,9 +11,9 @@ import { meterModelCalls } from '@idaria/usage-telemetry';
 
 import type { ConversationMessageHub } from '../channels/conversationMessages/hub.js';
 import {
-  resolveFacilitationEngine,
-  type FacilitationEngineSources,
-} from '../platform/facilitatorGuard.js';
+  resolveModerationEngine,
+  type ModerationEngineSources,
+} from '../platform/moderatorGuard.js';
 import { KERNEL_SERVICE_CALLER, type ServiceRegistry } from '../platform/serviceRegistry.js';
 import {
   AgentTurnBudget,
@@ -28,7 +28,7 @@ export function publishAgentTurnService(deps: {
   /** #2697 — the boot handle that opens engine turns. */
   engineTurns: AgentTurnServiceDeps['engineTurns'];
   messages?: Pick<ConversationMessageHub, 'getProcessEventById'>;
-  engineSources: () => FacilitationEngineSources;
+  engineSources: () => ModerationEngineSources;
   /** #2090 — the calling plugin's execution authorization, for `agentTurn@2`.
    *  Answers `undefined` without a database. */
   executionFor?: (pluginId: string) => ExecutionAuthorizationService | undefined;
@@ -36,8 +36,8 @@ export function publishAgentTurnService(deps: {
   language?: () => string | undefined;
   /** #2048 — the conversation roster as the agent's own identity. */
   roster?: AgentTurnServiceDeps['roster'];
-  /** #2066 — the agent's archetype settings, for the profile. */
-  archetypeSettings?: AgentTurnServiceDeps['archetypeSettings'];
+  /** #2066 — the agent's blueprint settings, for the profile. */
+  blueprintSettings?: AgentTurnServiceDeps['blueprintSettings'];
   log: (message: string) => void;
 }): void {
   // One history and one budget for the process, shared by every facade.
@@ -51,14 +51,14 @@ export function publishAgentTurnService(deps: {
       ...(deps.messages ? { messages: deps.messages } : {}),
       callerPluginId: isKernel ? undefined : caller.pluginId,
       isEngine: () => {
-        const engine = resolveFacilitationEngine(deps.engineSources());
+        const engine = resolveModerationEngine(deps.engineSources());
         return engine.state === 'bound' && engine.pluginId === caller.pluginId;
       },
       history,
       budget,
       ...(deps.language ? { language: deps.language } : {}),
       ...(deps.roster ? { roster: deps.roster } : {}),
-      ...(deps.archetypeSettings ? { archetypeSettings: deps.archetypeSettings } : {}),
+      ...(deps.blueprintSettings ? { blueprintSettings: deps.blueprintSettings } : {}),
       log: deps.log,
     };
   };

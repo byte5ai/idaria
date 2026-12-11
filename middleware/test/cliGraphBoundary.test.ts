@@ -35,7 +35,7 @@ const knowledgeGraph = new Proxy(
   },
 ) as unknown as KnowledgeGraph;
 
-/** An agent whose archetype omits memory (a facilitator): no memory tool. */
+/** An agent whose blueprint omits memory (a moderator): no memory tool. */
 function orchestratorWithoutMemory(): Orchestrator {
   return new Orchestrator({
     provider: scriptedModel([text('ok')]).provider,
@@ -46,7 +46,7 @@ function orchestratorWithoutMemory(): Orchestrator {
     nativeToolRegistry: new NativeToolRegistry(),
     agentId: 'mira',
     knowledgeGraph,
-    archetypeOmissions: { memory: true },
+    blueprintOmissions: { memory: true },
   } as unknown as OrchestratorOptions);
 }
 

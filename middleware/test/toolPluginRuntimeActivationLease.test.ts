@@ -349,7 +349,7 @@ describe('ToolPluginRuntime — revocable activation (ADR 0448, #2733)', () => {
         return { close: never };
       },
       RELAXED_TIMEOUT_MS,
-      { closeTimeoutMs: TIMEOUT_MS, archetypeDatabase: { release: never } as never },
+      { closeTimeoutMs: TIMEOUT_MS, blueprintDatabase: { release: never } as never },
     );
     await h.runtime.activate(PLUGIN);
 

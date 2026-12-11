@@ -1,7 +1,7 @@
 /**
  * #2089 (spec 2043 §5.3, criterion 48) — link requests: a message that
- * addresses a facilitator inside a conversation none of its processes reads
- * goes to the archetype plugin as a typed request, recorded by the kernel,
+ * addresses a moderator inside a conversation none of its processes reads
+ * goes to the blueprint plugin as a typed request, recorded by the kernel,
  * without storing the message or granting read access.
  */
 
@@ -12,7 +12,7 @@ import type { LinkRequest } from '@idaria/plugin-api';
 
 import { LinkRequestRouter } from '../src/channels/linkRequestRouter.js';
 import type { NewLinkRequest } from '../src/execution/sessionConversationStore.js';
-import { createFacilitatorRuntimeLookup } from '../src/platform/facilitatorRuntimeService.js';
+import { createModeratorRuntimeLookup } from '../src/platform/moderatorRuntimeService.js';
 
 const ENGINE = '@idaria/agent-facilitator';
 const MEETING = '19:meeting_xyz@thread.v2';
@@ -66,8 +66,8 @@ describe('#2089 link requests', () => {
 
   it('a short answer of the plugin becomes the turn\'s answer', async () => {
     const s = setup();
-    s.router.register(ENGINE, 'mara', () => Promise.resolve({ handled: true, answer: 'Only a participant of that facilitation can link this chat.' }));
-    assert.deepEqual(await s.router.route(s.turn), { answer: 'Only a participant of that facilitation can link this chat.' });
+    s.router.register(ENGINE, 'mara', () => Promise.resolve({ handled: true, answer: 'Only a participant of that moderation can link this chat.' }));
+    assert.deepEqual(await s.router.route(s.turn), { answer: 'Only a participant of that moderation can link this chat.' });
   });
 
   it('declined, failed or too slow: the ordinary turn answers and the request is dropped', async () => {
@@ -100,7 +100,7 @@ describe('#2089 link requests', () => {
   it('the kernel lookup asks the link route after the addressed route declined', async () => {
     const s = setup();
     s.router.register(ENGINE, 'mara', () => Promise.resolve({ handled: true, answer: 'Linked? Not from here.' }));
-    const lookup = createFacilitatorRuntimeLookup({
+    const lookup = createModeratorRuntimeLookup({
       getRegistry: () => ({ get: () => ({ agent: { id: 'agent-mara', slug: 'mara' } }) }) as never,
       getMessages: () => undefined,
       engineSources: () => ({}) as never,

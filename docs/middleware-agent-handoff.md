@@ -289,7 +289,7 @@ src/
 - **Team eines Agenten (ADR-0384, Migrationen 0130 und 0132):** `agent_team_members (lead_agent_id,
   member_agent_id)`, eine benannte Beziehung Leitung → Mitglied. Ein Agent darf mehrere Leitungen
   haben (Owner-Entscheidung 2026-12-04; gerichteter azyklischer Graph, eindeutig ist das Paar),
-  Ketten erlaubt, Zyklen und Facilitators abgelehnt. Lesevertrag `team: { lead, leads, members }`
+  Ketten erlaubt, Zyklen und Moderatoren abgelehnt. Lesevertrag `team: { lead, leads, members }`
   (`lead` = erste Leitung); `GET …/:slug/team` nennt je Leitung Status und Verfügbarkeit. In
   einem Raum mit zwei Leitungen desselben Mitglieds bleibt dessen Bot, bis keine Kopplung mehr
   besteht (ADR-0386 Punkt 9). Routen (`src/routes/operatorAgentTeams.ts`):
@@ -303,7 +303,7 @@ src/
   lead_may_consult, member_consultable, granted }`, abgeleitet aus derselben Regel wie der Broker
   (`consultation/teamConsultationStanding.ts`): `by: 'team'`, `reason: null`, wenn die Zuordnung
   genügt; sonst nennt `reason` den Grund (`lead_is_default_agent`, `lead_not_active`,
-  `member_not_active`, `archetype`), und nur beim Standardagenten als Leitung macht eine
+  `member_not_active`, `blueprint`), und nur beim Standardagenten als Leitung macht eine
   ausdrückliche Freigabe mit beiden Schaltern es wieder `ready` (`by: 'grant'`). Kein Weisungsrecht, keine
   Delegation, kein System für die Leitung: Routing, Verfügbarkeit, Diskretion und Prompt lesen die
   Beziehung nicht; der Konsultations-Broker liest sie für genau zwei Fragen (nächster Punkt, Guard
@@ -650,7 +650,7 @@ src/
 - **Herkunft (ADR 0376):** `origin` ist `{ kind, ref }` oder `null`. `kind` ist `channel`, `web`,
   `consultation`, `routine`, `trigger`, `workflow` oder `discussion`. `ref` ist die Routine-ID, die
   Trigger-ID, die Workflow-ID (Conductor-Schritt, Agenten-Diskussion) oder die Prozess-ID der
-  Facilitation-Engine (`agentTurn@2`), sonst `null`. Den Wert nennt der Startpfad selbst
+  Moderation-Engine (`agentTurn@2`), sonst `null`. Den Wert nennt der Startpfad selbst
   (`runWithLiveTurnOrigin`): `kernelExecutors.ts`, `routineRunner.ts`, `realStepEffects.ts`
   (`stepTurnOrigin`), `agentTurnService.ts`. Kanal und Web-Chat ergeben sich aus `TurnOrigin`. Eine
   Rückfrage hat Vorrang, dann die Angabe des Startpfads, dann der Kanal. Ein Turn innerhalb eines
@@ -699,7 +699,7 @@ src/
 `assembleAgentIdentity` (`harness-orchestrator/src/agentIdentityLayers.ts`)
 baut den Identitätsabschnitt jedes Agenten in fester Reihenfolge: Basis
 (plattformweite `assistant_identity`, sonst `DEFAULT_AGENT_IDENTITY`) →
-Steckbrief → Name → Identitätsregeln (#2056) → Rollenvertrag des Archetyps
+Steckbrief → Name → Identitätsregeln (#2056) → Rollenvertrag des Blueprints
 (#2060). Die Basis wird **nur** durch eigenen Verhaltenstext des Agenten
 ersetzt (`agent_identities.instructions` nicht leer). Hat der Agent nur
 Charakter, Grenzen oder Schmeichel-Bremse, hängt der kompilierte
@@ -761,16 +761,16 @@ erlaubt), `runTrace.workingMode` und `workingMode`/`workingModeSkillId` auf dem
 Run-Knoten. Der Web-Chat zeigt „Modus: X“ nur in der Detail-Zeile der Antwort,
 nie über der Nachricht (Spec §5.14).
 
-**Arbeitsmodi bei Archetypen mit fester Identität (#2060, ADR-0023):** Für
+**Arbeitsmodi bei Blueprints mit fester Identität (#2060, ADR-0023):** Für
 jeden Agenten außer `standard` prüft `services/workingModeContract.ts` beim
 Anhängen (`POST /builder/agents/:slug/working-modes`) und beim Bearbeiten
 eines so genutzten Skills (`PATCH /builder/skills/:id`): kein Identitätsersatz
 (`findWorkingModeIdentityReplacement` in `workingModeIdentity.ts`:
 Identitätsfelder im Frontmatter, neuer Name, Persönlichkeit, Sprechen als jemand
-anderes; Identitätsfelder im Request), beim Facilitator der
-Neutralitätsvertrag (`checkFacilitatorInstructions`), keine `requires_tools`
-bei einem Archetyp ohne Tool-Grants. Antwort `422
-facilitator_contract_violation` mit `issues` (`identity_replacement`,
+anderes; Identitätsfelder im Request), beim Moderator der
+Neutralitätsvertrag (`checkModeratorInstructions`), keine `requires_tools`
+bei einem Blueprint ohne Tool-Grants. Antwort `422
+moderator_contract_violation` mit `issues` (`identity_replacement`,
 `working_mode_tools`, Neutralitätsregeln). Beim Bauen lässt
 `workingModesKeepingIdentity` Modi mit Identitätsersatz weg; skill-gebundene
 Tools werden für Agenten ohne Tool-Grants nicht hydriert.
@@ -1014,7 +1014,7 @@ geht oder ein Agent mit Grants Instanz-Standard werden soll. Entzüge gehen durc
 erneute Speichern des Agenten, der schon Instanz-Standard ist. Helper, Skills und Arbeitsmodi
 lassen sich am Standard weiter anlegen, laufen dort aber nicht (Laufzeit-Regel).
 
-**Upgrade:** Migration `0128` gibt jedem bestehenden Nicht-Facilitator-Agenten außer dem
+**Upgrade:** Migration `0128` gibt jedem bestehenden Nicht-Moderator-Agenten außer dem
 Instanz-Standard eine `kernel:*`-Zeile pro Capability; neue Agenten starten ohne. Zeilen, die der
 Standard schon hat, bleiben gespeichert, wirken aber nicht. Die Registry loggt sie einmal pro
 Änderung (`grants inactive (ADR-0366)`).
@@ -1041,7 +1041,7 @@ Jetzt entscheidet `decideToolInvoke` (`src/platform/toolInvokeGrant.ts`, Fakten 
   zuletzt gebauten Agenten, nicht den, für den der Aufruf läuft.
 - **Der Aufruf läuft für einen Agenten:** es gilt allein `Orchestrator.isToolGranted` dieses
   Agenten, also dieselbe Frage wie im Tool-Loop. Der Instanz-Standard bleibt bei den
-  Basis-Modulen, ein Facilitator bei seiner strengeren Regel. Das Manifest des aufrufenden
+  Basis-Modulen, ein Moderator bei seiner strengeren Regel. Das Manifest des aufrufenden
   Plugins erweitert hier nichts. Für welchen Agenten, in dieser Reihenfolge:
   1. Eine **Systemfunktion nennt ihn**: `invoke(name, input, { agentId })` (`ToolInvokeOptions`,
      plugin-api 1.118.0) mit der `agents.id` aus `AgentEnvelope.agentId`. Nur für einen
@@ -1506,7 +1506,7 @@ Setup-Feld-PATCH antwortete mit Key-Namen, die Store-Seite zeigte "✓ Saved".
   `capability_not_declared`, `network_not_permitted`,
   `permission_not_granted`, `dependency_unresolved`, `provider_conflict`,
   `target_unreachable`, `database_not_available` (#2088: eigene Datenbank
-  eines Archetyp-Plugins nicht einrichtbar oder nicht isoliert), `unknown`.
+  eines Blueprint-Plugins nicht einrichtbar oder nicht isoliert), `unknown`.
   Klassifiziert in
   `plugins/activationFailure.ts` aus dem Error-**Objekt** (`err.name`,
   `SqlPermissionError.reason`, errno-`code` inkl. undici-`cause`), nie aus der
@@ -1588,7 +1588,7 @@ Die Anfrage gewährt nichts; erst der Operator bestätigt pro Capability.
   Scope `unscoped:no-turn`). Die Publish-Tools prüfen die Eigentümerschaft immer; ohne
   `GrantStore` darf nur der Eigentümer veröffentlichen und zurückrollen.
 - **Update:** fordert die neue Version eine Capability an, die die installierte nicht hatte,
-  verlangt der Ingest die Update-Bestätigung (`package.archetype_confirmation_required`, Grund
+  verlangt der Ingest die Update-Bestätigung (`package.blueprint_confirmation_required`, Grund
   `adds_kernel_capabilities`, `details.kernel_capabilities`). Die Bestätigung gewährt nichts.
   Vor dem Tausch (Schritt `9a''`) löscht der Ingest alle Grants des Plugins außer denen für
   Capabilities, die beide Versionen deklarieren; bei einem nicht installierten Plugin alle.
@@ -1609,9 +1609,9 @@ Eine Deinstallation behält die Daten eines Plugins. Löschen ist eine eigene Op
 dem Runtime-Router (`/api/v1/admin/runtime`, Session nötig, `routes/pluginData.ts`):
 
 - **`GET /plugin-data`:** deinstallierte bekannte Ids mit eigenen Präfix-Relationen, Ledger,
-  Archetyp-Schema/-Rollen, Zeilen in eigenen Kernel-Tabellen oder Memory-Bäumen, je mit einer
+  Blueprint-Schema/-Rollen, Zeilen in eigenen Kernel-Tabellen oder Memory-Bäumen, je mit einer
   Zusammenfassung aus Planner-Schätzungen (`relations`, `unattributed`, `estimated_rows`,
-  `rows_estimated`, `has_archetype`, `owned_rows`, `memory_trees`, `ledger`); dazu `plg_`-Namen
+  `rows_estimated`, `has_blueprint`, `owned_rows`, `memory_trees`, `ledger`); dazu `plg_`-Namen
   (Relation, Schema, Rolle), die keiner bekannten Id gehören. Bekannte Ids: Katalog,
   installiert, `plugin_sql_grants`, Built-in-Opt-outs, Schlüssel von
   `PLUGIN_OWNED_KERNEL_RELATIONS`.
@@ -1632,14 +1632,14 @@ dem Runtime-Router (`/api/v1/admin/runtime`, Session nötig, `routes/pluginData.
   `contested` (andere Katalog-Plugins nennen sie, fremdes `plg_`-Präfix, Präfix eines
   installierten Plugins, oder ein installiertes Plugin hat unlesbare Migrationen; nie löschbar).
   `KERNEL_SQL_RELATIONS` werden nie gedroppt; `PLUGIN_OWNED_KERNEL_RELATIONS[id]` werden mit einem
-  `TRUNCATE` ohne CASCADE geleert. Archetyp-Schema und Rollen gehen mit, außer ein Objekt
+  `TRUNCATE` ohne CASCADE geleert. Blueprint-Schema und Rollen gehen mit, außer ein Objekt
   außerhalb hängt davon ab (`pg_depend`); Rollen sind clusterweit.
 - **Ablauf** (`platform/pluginDataPurge.ts`): Katalog-Belege und Memory vor den Locks lesen; dann
   eine Transaktion mit den Budgets des Migrationsrunners, Namespace-Lock
-  `PLUGIN_NAMESPACE_LOCK_NS` (4421, `hashtext(archetypeDatabaseNames(id).schema)`, derselbe Lock
-  wie die Archetyp-Einrichtung; `runPluginMigrations` nimmt ihn vor dem Ledger-Lock) und
+  `PLUGIN_NAMESPACE_LOCK_NS` (4421, `hashtext(blueprintDatabaseNames(id).schema)`, derselbe Lock
+  wie die Blueprint-Einrichtung; `runPluginMigrations` nimmt ihn vor dem Ledger-Lock) und
   Ledger-Lock; nicht installiert, kein SQL-Grant, Inventar neu, Digest-Vergleich, Audit
-  `plugin.data_purge`, DROP/TRUNCATE/Archetyp, COMMIT. Gescheitertes COMMIT →
+  `plugin.data_purge`, DROP/TRUNCATE/Blueprint, COMMIT. Gescheitertes COMMIT →
   `outcome_unknown`, kaputte Verbindung wird verworfen. Danach best effort: Memory-Bäume
   (`/memories/agents/<id>`, `/memories/orchestrators/*/plugins/<id>`, beanspruchte Bäume mit
   deklarierbarem Namen samt Claim-Record), Teams-Anhänge nur unter
@@ -1663,7 +1663,7 @@ dem Runtime-Router (`/api/v1/admin/runtime`, Session nötig, `routes/pluginData.
   Namen, Zahlen), außer `adopt_kept_data: true`; die Audit-Zeile `plugin.install` trägt dann
   `after.adopted_kept_data`. Unlesbar oder zu langsam → 503 `install.kept_data_unreadable`. Der
   Profil-Apply überspringt so ein Plugin (`skipped[].reason: 'kept_data'`). SQL-Relationen und
-  Archetyp bleiben bei der SQL-Grant-Frage (D4).
+  Blueprint bleiben bei der SQL-Grant-Frage (D4).
 - **Manifest:** `lifecycle.uninstall_policy` ist veraltet, wird akzeptiert, nie ausgewertet, eine
   Warnung pro Plugin (`manifestLoader.ts`).
 
@@ -2337,7 +2337,7 @@ werden mit Log-Zeile übersprungen, CI-Gate ist
 `/api/v1/operator/conductors`, **vor** dem `/:slug`-Catch-all registriert:
 
 - **`GET /templates`** → `200 { templates: TemplateManifest[] }` — volle
-  Manifeste inkl. Graph + Slots (maschinenlesbar für #330/Facilitator). Ohne
+  Manifeste inkl. Graph + Slots (maschinenlesbar für #330/Moderator). Ohne
   verdrahteten Katalog `{ templates: [] }`; Fehler →
   `500 conductor.templates_failed`.
 - **`POST /templates/:id/resolve`** — Body `{ mapping }`. Ephemere
@@ -4527,11 +4527,11 @@ Agent-generierte, run-scoped Workflows: `conductor_workflows.origin`
 NUR über den Kernel-Service **`conductorEphemeralRuns`**
 (`createEphemeralRun({ agentId, patternId, slots, payload, ttlMs })`,
 provided in `src/index.ts` neben `conductorAwaitResolver`; deny-by-default —
-kein `pluginServiceGrants`-Eintrag, den liefert erst das Facilitator-Plugin).
+kein `pluginServiceGrants`-Eintrag, den liefert erst das Moderator-Plugin).
 Der Graph kommt aus dem kuratierten **Pattern-Katalog**
 `src/conductor/patterns/` (`patternCatalog.ts`, Patterns = TemplateManifests,
 Slot-Fill über die bestehende Template-Maschinerie — Agents können keine
-freien Graphen einreichen; erstes Pattern: `facilitation`). Create+Start in
+freien Graphen einreichen; erstes Pattern: `moderation`). Create+Start in
 einem Call: `createOrPublish({ origin:'ephemeral', expectNew, enable })` →
 `startRun({ triggerKind:'agent' })` (erste Call-Site dieses TriggerKinds).
 
@@ -4562,9 +4562,9 @@ Fenced-JSON-Verdict-Kontrakte und die Transcript-is-Data-Guards bleiben hart. Ga
 neue Conductor-Migration muss das überstehen.
 
 **Durable Run-State + Owner-Seams (2026-10-16, Migration `0012_ephemeral_run_state.sql`).**
-Anlass: Facilitation-Vorfall 2026-10-15 — ein Deploy-Restart löschte den
-In-Memory-Store des Facilitator-Plugins, der durable Run tickte 17× mit „Keine
-aktive Facilitation bekannt" weiter. Neue Tabelle `conductor_ephemeral_run_state`
+Anlass: Moderation-Vorfall 2026-10-15 — ein Deploy-Restart löschte den
+In-Memory-Store des Moderator-Plugins, der durable Run tickte 17× mit „Keine
+aktive Moderation bekannt" weiter. Neue Tabelle `conductor_ephemeral_run_state`
 (`run_id` PK → `conductor_runs(id)` ON DELETE CASCADE, `agent_id`, `state JSONB`
 ≤ 16 KiB per CHECK, `updated_at`); Store `src/conductor/ephemeralRunStateStore.ts`.
 `conductorEphemeralRuns` bekommt drei owner-scoped Methoden (Kernel↔Plugin-Kontrakt,
@@ -4594,9 +4594,9 @@ weg, die ein Write im Race mit dem Reap hinterlassen hat. Der Service ist per
 `listOwnRuns`/`saveRunState`/`cancelOwnRun` muss das übergebene `agentId` der
 kernel-bekannten Plugin-Id entsprechen, sonst leere Liste / `saved:false` /
 `not_found` + Log; der Kernel selbst bekommt den ungebundenen Service. Security:
-`docs/security-architecture.md` §10r. Pattern `facilitation` ist jetzt
+`docs/security-architecture.md` §10r. Pattern `moderation` ist jetzt
 **v5**: moderate/report/abort-report reichen `{{ctx.conversationId}}` als
-`conversationId`-Argument an die Facilitation-Tools durch (leer → Argument
+`conversationId`-Argument an die Moderation-Tools durch (leer → Argument
 weglassen), moderate zeigt `{{ctx.deadline}}`; Step-IDs unverändert (laufende
 Runs behalten ihren Snapshot-Graph, also v4-Prompts).
 
@@ -4605,7 +4605,7 @@ Runs behalten ihren Snapshot-Graph, also v4-Prompts).
 `conductorEphemeralRuns` und `conversationBindings` werden erst später im
 `if (graphPool)`-Block provided. Ein Plugin darf Kernel-Services daher nicht
 nur in `activate()` auflösen; Rehydrierung muss lazy beim ersten Tool-Call
-passieren (Facilitator 0.6.0: `Hydrator.ensure()`).
+passieren (Moderator 0.6.0: `Hydrator.ensure()`).
 
 ### Conductor — Benachrichtigung beim Öffnen eines Human-Steps (#2569, ADR 0422)
 
@@ -4680,7 +4680,7 @@ unverändert): `IncomingTurn.conversationType` (`'direct'|'group'`, absent =
 unknown → wie direct behandelt, Helper `isGroupConversation`),
 `ConversationRoster` (+`partial`-Lower-Bound-Semantik wie
 `groupMemberSource.ts`), typisierte `ConversationMembershipEvent`s
-(`bot_added` inkl. `addedBy` — der Facilitator-Handshake-Trigger,
+(`bot_added` inkl. `addedBy` — der Moderator-Handshake-Trigger,
 `members_added`/`members_removed`) und `TargetedSendProvider` (liefert immer
 nur an EINEN bereits aufgelösten User).
 
@@ -4705,7 +4705,7 @@ Conversation-Refs kommen aus `conductorWiring.channelBindingStore.getMany`.
 
 `@idaria/plugin-api` **1.7.0**: `TARGETED_SEND_SERVICE_NAME` + Shapes
 (plugin-api-eigen, da Dependency-Richtung sdk→plugin-api) — Workstream C
-(Facilitator) konsumiert das. Tests: `test/conversationRoster.test.ts`,
+(Moderator) konsumiert das. Tests: `test/conversationRoster.test.ts`,
 `test/conversationEventHub.test.ts`, `test/targetedDelivery.test.ts`,
 `test/coreApiOptionalCapabilities.test.ts`.
 
@@ -4730,9 +4730,9 @@ Der Chat ist die primäre UI; eine Antwort liest sich wie die Nachricht eines Ko
 
 Kanal-Plugin-Leitfaden (Kurzfassung): Text = was ein Kollege sagt; Sprecher über eigene Identität des Kanals; Beiträge/Notices über den Klartext-Renderer; Karten nur für konkrete wahrscheinliche nächste Aktionen und nur in Kanälen, die sie rendern; Details nur auf Abruf; Disclosure-Chip nur wenn `aiDisclosure.markers.chip`.
 
-### Zero-Touch-Facilitator-Setup (#330 C2a)
+### Zero-Touch-Moderator-Setup (#330 C2a)
 
-> **Abgelöst durch native Facilitators (#2043, 2026-11-18).** Die Services
+> **Abgelöst durch native Moderatoren (#2043, 2026-11-18).** Die Services
 > `agentProvisioning`, `conversationBindings` und `conductorRoleAssignments`
 > sowie `src/platform/agentSetupService.ts` und
 > `src/conductor/scopedRoleAssignments.ts` sind entfernt. Geblieben ist nur
@@ -4770,15 +4770,15 @@ das Gate, kein Katalogeintrag):
   vorbestehendes Operator-Binding wird NIE in den Ephemeral-Lifecycle
   adoptiert. bind/unbind laufen als `channel.binding_change` ins admin_audit.
   `attachWorkflow()` (guarded: nur eigene pending-Row) koppelt das Binding an
-  den Facilitation-Run.
+  den Moderation-Run.
 - **Restart-Rehydration (#330 field report):** `listOwnAttachments({agentSlug})`
   liefert die eigenen, nicht abgelaufenen Attachment-Rows inkl. `activeRunId`
   (neuester running/waiting Run des Workflows, via `resolveActiveRun` in
-  `src/index.ts`). Der Facilitator baut daraus nach einem Deploy seinen
+  `src/index.ts`). Der Moderator baut daraus nach einem Deploy seinen
   In-Memory-State wieder auf — ohne das lehnte er nach jedem Fly-Restart alle
-  progress/nudge-Calls ab ("kein aktives Facilitation-Ziel").
+  progress/nudge-Calls ab ("kein aktives Moderation-Ziel").
 - **`conductorRoleAssignments`** (`src/conductor/scopedRoleAssignments.ts`):
-  Rollen-Writes hart auf Präfix `facilitation-` beschränkt; jede
+  Rollen-Writes hart auf Präfix `moderation-` beschränkt; jede
   Holder-Mutation läuft durch den #759-Audit-Sink
   (`conductor.group_members_change`, actor = Plugin bzw. Reaper).
 
@@ -4791,7 +4791,7 @@ Gruppen-Mitglieder schließen (auditiert), erst DANN Row löschen. Retry-Wahrhei
 schlägt das Cleanup fehl (oder läuft der Reaper-Boot-Tick, bevor
 configStore/orchestratorRegistry published sind), bleibt die Row stehen und
 der **Attachment-Sweep** räumt sie nach Ablauf ab — expired `pending`
-(Invite ohne Facilitation) UND expired `attached` (verpasstes
+(Invite ohne Moderation) UND expired `attached` (verpasstes
 Reap-Cleanup). Tests: `test/agentSetupService.test.ts`,
 `test/observedConversationInvites.test.ts`,
 `test/conductorScopedRoleAssignments.test.ts`,
@@ -4844,10 +4844,10 @@ eine Base-URL auf einem anderen Host beim Aktivieren ab (ADR-0200).
 
 ### Laufende Agenten-Diskussionen: Sicht und Stopp für Operatoren (#2067)
 
-> **Ersetzt die Facilitation-Admin-Lens (#330 Runde 4).** Die Lens, ihre
-> Routen (`/api/v1/operator/conductors/facilitations…`), `facilitationAdmin.ts`
-> und das `FacilitationsPanel` samt Details-Modal sind entfernt. Native
-> Facilitations sind Prozesse des Engine-Plugins und erscheinen als
+> **Ersetzt die Moderation-Admin-Lens (#330 Runde 4).** Die Lens, ihre
+> Routen (`/api/v1/operator/conductors/moderations…`), `moderationAdmin.ts`
+> und das `ModerationsPanel` samt Details-Modal sind entfernt. Native
+> Moderations sind Prozesse des Engine-Plugins und erscheinen als
 > Execution-Scopes; was die Lens darüber hinaus zeigte (Goal/DoD, Runden,
 > Verdict-Tabelle, Initiator-Rolle, Roster) gehörte zum alten Plugin-Pfad und
 > hat keinen Nachfolger im Kernel.
@@ -4916,7 +4916,7 @@ gemountet werden und deshalb über eine Ref lesen). Web-UI:
 
 ### Timer-Steps + DoD-Loops + conversationSend (#330 C3)
 
-> **Teilweise abgelöst (#2043).** Das Pattern `facilitation.json` ist
+> **Teilweise abgelöst (#2043).** Das Pattern `moderation.json` ist
 > entfernt, `conversationSend` postet nur noch als eigene Identität des Agents
 > (Berechtigung: Message-Subscription). Timer-Steps und DoD-Loops des
 > Conductors bleiben. Der Text unten beschreibt den früheren Stand.
@@ -4930,7 +4930,7 @@ validate-grün (unguarded bleibt Fehler); Loop-Budget deterministisch über
 `lt ctx.stepAttempts.moderate 24`) plus Ephemeral-TTL plus MAX_STEPS.
 Agent-Steps liefern strukturierte Verdicts: letzter ```json-Fence der
 Antwort → `stepResult.data` (`extractFencedJson` in realStepEffects,
-tolerant + size-capped). Pattern `facilitation` ist **v4** (Assess-Tick
+tolerant + size-capped). Pattern `moderation` ist **v4** (Assess-Tick
 PT1H, max 24 Runden, DoD-met → confirm, exhausted → abort-report);
 Pattern `discussion` ist **v3**.
 `conductorEphemeralRuns.poke(runId)` feuert den offenen Timer-Await sofort.
@@ -5994,11 +5994,11 @@ zurücksetzen“, B3d) gibt es nicht mehr.
   über `PATCH /:slug/plugins` inkl. Breite-Reichweite-Bestätigung). Was
   angeboten wird, entscheidet allein `isCapabilityPlugin`
   (`plugins/capabilityPlugins.ts`): Kinds `integration`, `tool`, `skill` (und
-  ein noch installiertes `agent`-Paket). Channels, Models, Archetypen,
+  ein noch installiertes `agent`-Paket). Channels, Models, Blueprints,
   Systemfunktionen, Templates, `@idaria/orchestrator` und Reference-only-Plugins
   werden nie angeboten.
-- Bleibt: das Anhängen der Facilitation-Engine an Facilitator-Agenten
-  (`platform/facilitatorEngineAttach.ts`, `attachFacilitationEngine` in
+- Bleibt: das Anhängen der Moderation-Engine an Moderator-Agenten
+  (`platform/moderatorEngineAttach.ts`, `attachModerationEngine` in
   `index.ts`). Deinstallation entfernt die Grants weiter bei allen Agenten; die
   Propagation lädt nur noch neu.
 - Live: bestehende `agent_plugins`-Zeilen bleiben, wie sie sind; nur neue
@@ -6464,10 +6464,10 @@ in `wiring.ts` (aus `index.ts` aufgerufen).
 
 ### System-Notices außerhalb eines Turns (Spec 2042 §5.10, Kriterium 37)
 
-Geht ein Agent außer Dienst (deaktiviert, gelöscht, Archetyp-Plugin
+Geht ein Agent außer Dienst (deaktiviert, gelöscht, Blueprint-Plugin
 deinstalliert), bekommt jede betroffene Home-Konversation genau eine
 registrierte `system`-Notice (`agent_disabled`, `agent_deleted`,
-`archetype_plugin_removed`), lokalisiert nach `ai_disclosure_locale`.
+`blueprint_plugin_removed`), lokalisiert nach `ai_disclosure_locale`.
 `platform/systemNoticeOutbox.ts` schreibt sie vor der Änderung in
 `system_notice_outbox` (Migration 0109; Dedupe pro Agent, Art und Konversation
 für 24 h unter einem Xact-Advisory-Lock) und sendet über
@@ -6536,7 +6536,7 @@ hinter der Admin-Session. Sicherheitsseite: `docs/security-architecture.md` §5e
   installiertes Capability-Plugin sind, plus die Breite-Reichweite-Prüfung.
 - `GET /api/v1/operator/agents/:slug/template[?format=yaml]`: der Agent als
   **ein** `agent_templates`-Eintrag im Format des Manifest-Readers
-  (`agents/agentTemplateExport.ts`, `agentTemplateManifest.ts`): Archetyp, Name,
+  (`agents/agentTemplateExport.ts`, `agentTemplateManifest.ts`): Blueprint, Name,
   Beschreibungen, Instruktionen, Sprache, Persönlichkeit, Quality, Antwortlänge
   (`verbosity`) und die IDs der aktivierten Capability-Grants. Nie
   Plugin-Config, Memory, Bindings, Verfügbarkeit oder Avatar. JSON default,
@@ -6812,7 +6812,7 @@ Kein Auflisten, keine Namenssuche, kein Graph-Aufruf.
   `permissions.directory: { resolve: [email] }` (→ `permissions_summary.directory_resolve`). Ohne
   die zweite antwortet die Fassade `unavailable: not_declared`; die Erklärung wird bei jedem Aufruf
   aus dem Katalog gelesen. Ein Update, das sie neu erklärt, braucht die Bestätigung
-  (`package.archetype_confirmation_required`, Grund `adds_directory`).
+  (`package.blueprint_confirmation_required`, Grund `adds_directory`).
 - **Abgleich:** getrimmt, ohne Groß/Klein, zuerst `mail`; `upn` nur für eine Adresse, die niemand
   als Mail hat (`matchedOn`). Genau eine aktive Person (`status = active` **und**
   `account_enabled`) → `resolved` mit `personId`, `tenantId`, `objectId`; sonst
@@ -7364,7 +7364,7 @@ Users sofort (`users.session_version`, §3 „Serverseitiger Sitzungs-Widerruf�
 
 | Variable | Wirkung |
 |---|---|
-| `AUDIENCE_FLOOR_ENABLED` | Default **`true`** seit #2048 (Spec 2042 G15). Ein Raum darf einen Agenten nur tun lassen, was **jede** anwesende Person darf (Egress-, Recall- und Attachment-Guard in `audienceFloorGuard.ts`). Installiert auf beiden Turn-Pfaden (`runTurn` und `chatStream`; der Streaming-Pfad hatte vorher gar keinen Floor). Raumart aus `audienceRoomFor`: Web/Desktop/CLI/API und 1:1-Kanalturns = nur der Turn-Owner; Gruppen = Teilnehmerliste des Kanals (Agenten-Bots zählen nicht); Turns ohne Kanal und ohne Owner (Schedules, Conductor-Steps) = kein Floor. Fail-closed: Kanal ohne Teilnehmerliste in Gruppen (heute Slack, Discord, WhatsApp, iMessage) oder eine nicht auflösbare Person ⇒ jedes Tool wird mit Begründung verweigert. Facilitator-Turns (`agentTurn@2`) lesen die Teilnehmerliste der Konversation als eigene Identität des Agenten. `false` schaltet alle Guards ab; Rückfragen zwischen Agenten (#2047) brauchen den Floor. |
+| `AUDIENCE_FLOOR_ENABLED` | Default **`true`** seit #2048 (Spec 2042 G15). Ein Raum darf einen Agenten nur tun lassen, was **jede** anwesende Person darf (Egress-, Recall- und Attachment-Guard in `audienceFloorGuard.ts`). Installiert auf beiden Turn-Pfaden (`runTurn` und `chatStream`; der Streaming-Pfad hatte vorher gar keinen Floor). Raumart aus `audienceRoomFor`: Web/Desktop/CLI/API und 1:1-Kanalturns = nur der Turn-Owner; Gruppen = Teilnehmerliste des Kanals (Agenten-Bots zählen nicht); Turns ohne Kanal und ohne Owner (Schedules, Conductor-Steps) = kein Floor. Fail-closed: Kanal ohne Teilnehmerliste in Gruppen (heute Slack, Discord, WhatsApp, iMessage) oder eine nicht auflösbare Person ⇒ jedes Tool wird mit Begründung verweigert. Moderator-Turns (`agentTurn@2`) lesen die Teilnehmerliste der Konversation als eigene Identität des Agenten. `false` schaltet alle Guards ab; Rückfragen zwischen Agenten (#2047) brauchen den Floor. |
 | `AUDIENCE_BASELINE_GRANTS` | `member` (Default): jede aufgelöste Person hält `tool:*` (jedes Tool, das der Agent selbst hat), `memory:recall`, `memory:recall:cross_scope`, `attachment:read`, `privacy:field:personal` (Feldrecht: maskierte Personendaten sehen; fehlt es einem Mitglied, bleibt im ganzen Raum maskiert, Spec 2042 Kriterien 3c/18) (`MemberBaselineGrantStore`); Verbote pro Person/Rolle über `/api/v1/admin/audience-grants/{direct,roles}/deny` schlagen die Basis. Läuft auch ohne Postgres (dann nur Basis). `none`: strikte #575-Lesart, nur explizite Grants; braucht Postgres, sonst Boot-Abbruch. |
 
 ### Request-Trust-Boundary (#1310, security-architecture §10o)
@@ -8291,9 +8291,9 @@ endet auf dieselben drei Arten wie der Stream:
   Korrekturversuch; Konsultation → Beitrag `failed` (`incomplete`) mit eigenem
   Text „hat bereits ausgeführt: …, nicht erneut anfragen“, kein zweiter
   Versuch; Trigger → Notiz zustellen, Firing als Fehler vermerken; Routine →
-  Notiz statt Template zustellen, Lauf `error`; Facilitator-Turn
+  Notiz statt Template zustellen, Lauf `error`; Moderator-Turn
   (`agentTurn@2`) → `failed` mit Tool-Ids und Referenz, die Historie bekommt den
-  Marker (der nächste Turn weiß, was lief); der Facilitator-Wrapper leert eine
+  Marker (der nächste Turn weiß, was lief); der Moderator-Wrapper leert eine
   degradierte Notiz nie;
   `POST /api/chat` → 200 mit `degraded`, `committedTools`, `correlationId`
   (Fehler: 500 mit `correlationId` und `stage`). Identitätsprüfung und
@@ -9077,17 +9077,17 @@ abgelehnt (Helfer kriegt `Error: hr_red_line_field — field \`wage\``
   aus dem Chat, und Aufräumen von Regeln ohne Owner, die vor dem Fix angelegt
   wurden (#1829, #1831).
 
-- **#2090 Reply-Referenz in privaten Chats (ADR-0030):** Kernel und Facilitator binden
+- **#2090 Reply-Referenz in privaten Chats (ADR-0030):** Kernel und Moderator binden
   private Antworten über `TurnOrigin.replyToMessageId` an die Erinnerung. Kein Kanal-Adapter
   füllt das Feld bisher (Teams: zitierte Antwort/`replyToId`, Slack `thread_ts`, Discord
   `message_reference`, Telegram `reply_to_message`); bis dahin greift die Rückfrage mit
   Buchstaben (`1a`/`1b`).
 
 - **Agenten als virtuelle Mitarbeiter, kein Orchestrator (#2042), native
-  Facilitators (#2043): Specs im Entwurf.** `specs/2042-agents-as-virtual-employees/`
+  Moderatoren (#2043): Specs im Entwurf.** `specs/2042-agents-as-virtual-employees/`
   und `specs/2043-native-facilitators/` legen das Zielmodell fest: nur Agenten plus
   eine deterministische Verwaltungsebene, kein Orchestrator-Agent, keine versteckten
-  Helfer, kein Super-Agent ab Werk, Facilitator als eigene Agent-Art statt Plugin.
+  Helfer, kein Super-Agent ab Werk, Moderator als eigene Agent-Art statt Plugin.
   Ohne Kompatibilitätsschicht, weil es noch keine Kundeninstallationen gibt. Die
   Abschnitte dieses Dokuments zu Helfer, Arbeitsmodi und
   Fallback-Agent beschreiben den Stand vor dem Umbau. Stream S4 (Trigger,
@@ -9264,7 +9264,7 @@ geben (zwei neue Keys in allen `web-ui/messages/*.json`).
 
 - **TTL-Ablauf ist ein stiller Kill.** Läuft `expires_at` ab, cancelt der Reaper
   den Run ohne Abschlussbericht an die Gruppe (Vorfall 2026-10-15: TTL 18h lag
-  4,5h vor der genannten Abstimmungsfrist). Facilitator 0.6.0 verlängert die TTL
+  4,5h vor der genannten Abstimmungsfrist). Moderator 0.6.0 verlängert die TTL
   bei angegebener Deadline; der Kernel sollte vor dem Kill einen
   `abort-report`-Pfad auslösen oder das Plugin benachrichtigen.
 - **`createEphemeralRun`/`poke` vertrauen noch dem Caller.** Die owner-scoped
@@ -13064,9 +13064,9 @@ Fast Lane plant also nur die eigenen Lese-Tools des Agenten, und
 
 - **Schalter pro Agent:** `agents.fast_lane` (Migration 0096, Default `true`
   = bisheriges Verhalten), `GET/PUT /api/v1/operator/agents/:slug/fast-lane`
-  (abgelehnt für ein Archetyp, das `fast_path` auslässt), Checkbox im
+  (abgelehnt für ein Blueprint, das `fast_path` auslässt), Checkbox im
   Modell-Tab des Agenten. Aus → der Agent wird ohne Fast-Path-Wrapper gebaut.
-  Ein Facilitator nimmt nie die Fast Lane.
+  Ein Moderator nimmt nie die Fast Lane.
 - **Nur eigene Lese-Tools** (siehe Nachtrag oben).
 - **KI-Kennzeichnung:** Eine Fast-Lane-Antwort trägt die Kennzeichnung des
   Agenten wie jede andere seiner Antworten (§11, AI-Act-Kennzeichnung).
@@ -13421,87 +13421,87 @@ und der komplette Ausweg Liste → Cancel → DELETE 200),
 ohne Versionsfeld).
 
 
-## Native Facilitators: Kernel-Seite (Epic #2043, 2026-11-18)
+## Native Moderatoren: Kernel-Seite (Epic #2043, 2026-11-18)
 
-Ein Facilitator ist eine eigene Art von Agent (`agents.archetype = 'facilitator'`; die Vorgängerspalte `kind` ist seit Migration 0079 entfernt,
+Ein Moderator ist eine eigene Art von Agent (`agents.blueprint = 'moderator'`; die Vorgängerspalte `kind` ist seit Migration 0079 entfernt,
 Migration `0067_agent_kind`), der nur moderiert. Aufteilung nach
 Owner-Entscheidung „plugin-first“: Engine (Tabellen, Lebenszyklus, Zählung,
 Scheduler) im Plugin `idaria-agent-facilitator`, der Kernel bleibt dünn und
-enthält **keine** Facilitation-Tabellen. Spec: `specs/2043-native-facilitators/spec.md`.
+enthält **keine** Moderation-Tabellen. Spec: `specs/2043-native-facilitators/spec.md`.
 
 ### Kind und erzwungene Auslassungen (#2060)
 
 - `packages/harness-orchestrator/src/registry/agentKind.ts`: `AgentKind`,
-  `assertNotFacilitator(agent, omission)` als **der** Seam für „nicht für
-  Facilitators“ (Epic #2042 nutzt ihn für Konsultation in beide Richtungen),
-  `FacilitatorOmissionError` (`code: 'facilitator_omission'`).
-- Die Art ist nach dem Anlegen fix (DB-Trigger). Ein Facilitator ist nie der
+  `assertNotModerator(agent, omission)` als **der** Seam für „nicht für
+  Moderatoren“ (Epic #2042 nutzt ihn für Konsultation in beide Richtungen),
+  `BlueprintOmissionError` (`code: 'blueprint_omission'`).
+- Die Art ist nach dem Anlegen fix (DB-Trigger). Ein Moderator ist nie der
   Default-Agent (DB-Trigger plus Route).
 - **Engine-Bindung über das Manifest, keine Plugin-ID im Kernel:**
-  `src/platform/facilitatorGuard.ts` sucht das eine installierte, nicht
-  fehlerhafte Plugin der Art `archetype`, dessen Deskriptor den Archetyp
-  `facilitator` liefert (seit K6 die einzige Form; die Zeile
-  `provides: facilitationEngine@1` macht kein Plugin mehr zur Engine).
+  `src/platform/moderatorGuard.ts` sucht das eine installierte, nicht
+  fehlerhafte Plugin der Art `blueprint`, dessen Deskriptor den Blueprint
+  `moderator` liefert (seit K6 die einzige Form; die Zeile
+  `provides: moderationEngine@1` macht kein Plugin mehr zur Engine).
   Kein oder mehr als ein Provider: es lässt sich nichts granten. Die Registry
-  schneidet die Grant-Zeilen eines Facilitators zusätzlich mit diesem Plugin
-  (`PluginCapabilityLookup.facilitatorGrantable`).
+  schneidet die Grant-Zeilen eines Moderators zusätzlich mit diesem Plugin
+  (`PluginCapabilityLookup.moderatorGrantable`).
 - **Schreibzeit (Routen):** `operatorAgents.ts` und `agentBuilder.ts` lehnen
   ab: fremde Plugin-Grants, Context-Memory-Modi, Default-Agent,
   Agent-to-Agent (Schalter und Chat-Policy), Helfer,
-  Tool-/MCP-Grants, Schedules. Antwort `409 facilitator_omission`.
+  Tool-/MCP-Grants, Schedules. Antwort `409 blueprint_omission`.
   Arbeitsmodi sind seit #2060 erlaubt, siehe
-  „Arbeitsmodi bei Archetypen mit fester Identität“.
+  „Arbeitsmodi bei Blueprints mit fester Identität“.
 - **Laufzeit (`buildOrchestratorForAgent`, `AgentRuntimeConfig.kind`):** kein
   Memory-Tool/-Binder, kein Recall (`contextRetriever`, `sessionBriefing`),
   kein Capture (`sessionLogger`, Knowledge Graph), kein Learning
   (`factExtractor`, `excerptExtractor`, Auto-Promote), keine Kalender-Tools,
   keine Arbeitsmodi, kein Fast Path. `Orchestrator.agentKind` dreht die
-  Grant-Regel um: ein Facilitator bekommt **nur** Tools seiner gegranteten
+  Grant-Regel um: ein Moderator bekommt **nur** Tools seiner gegranteten
   Plugins (kein Owner oder kein Grant-Set = verweigert).
-- **Assistenz-Verweigerung:** `facilitatorAgent.ts` umschließt den
+- **Assistenz-Verweigerung:** `moderatorAgent.ts` umschließt den
   `ChatAgent`. Ein Turn erreicht das Modell nur aus einer Gruppenkonversation
   (`origin.scope.kind` `conversation`/`group`, dort bittet jemand um eine
   Moderation) oder als Engine-Turn (`runAsEngineTurn`). Alles andere (1:1,
   Web-Chat, API, Workflow-Step, unbekannte Herkunft) bekommt eine feste,
   freundliche Absage ohne Modellaufruf.
-- Das Fallback-Onboarding kann Facilitators nicht treffen (Fallback ist nie
-  ein Facilitator); Plugin-getriebenes Provisioning gibt es nicht mehr.
+- Das Fallback-Onboarding kann Moderatoren nicht treffen (Fallback ist nie
+  ein Moderator); Plugin-getriebenes Provisioning gibt es nicht mehr.
 
-### Einstellungen pro Facilitator und Readiness pro Kanal (#2066, ADR-0023)
+### Einstellungen pro Moderator und Readiness pro Kanal (#2066, ADR-0023)
 
-- Ein Archetyp-Deskriptor kann `agent_settings` deklarieren (Manifest
-  `archetype.agent_settings`, Typen `enum` und `number_list`, strikt gelesen
-  in `plugins/archetypeManifest.ts`, über `manifestLoader`/
-  `archetypeRegistrySync` in die Registry). Werte pro Agent in
-  `agents.archetype_settings` (Migration 0106,
-  `platform/agentArchetypeSettingsStore.ts`, Grabsteine ausgenommen).
-- `GET/PUT /api/v1/operator/agents/:slug/archetype-settings`
-  (`routes/operatorAgentArchetypeSettings.ts`, vor dem Agents-Router
-  gemountet): Felder des Archetyps und gesetzte Werte; PUT validiert
-  (`validateArchetypeAgentSettings`, `null` löscht ein Feld, Zahlen ≤ 10 000),
-  422 `invalid_archetype_settings`, Audit `agent.archetype_settings_change`.
+- Ein Blueprint-Deskriptor kann `agent_settings` deklarieren (Manifest
+  `blueprint.agent_settings`, Typen `enum` und `number_list`, strikt gelesen
+  in `plugins/blueprintManifest.ts`, über `manifestLoader`/
+  `blueprintRegistrySync` in die Registry). Werte pro Agent in
+  `agents.blueprint_settings` (Migration 0106,
+  `platform/agentBlueprintSettingsStore.ts`, Grabsteine ausgenommen).
+- `GET/PUT /api/v1/operator/agents/:slug/blueprint-settings`
+  (`routes/operatorAgentBlueprintSettings.ts`, vor dem Agents-Router
+  gemountet): Felder des Blueprints und gesetzte Werte; PUT validiert
+  (`validateBlueprintAgentSettings`, `null` löscht ein Feld, Zahlen ≤ 10 000),
+  422 `invalid_blueprint_settings`, Audit `agent.blueprint_settings_change`.
   Jeder Save feuert den `agents`-Notify-Trigger und damit ein Registry-Reload.
 - `agentTurn@2` `getProfile` gibt die Werte, die noch zu den Feldern passen,
-  als `AgentProfile.archetypeSettings` ans Plugin (plugin-api 1.80.0);
+  als `AgentProfile.blueprintSettings` ans Plugin (plugin-api 1.80.0);
   nicht gesetzt = Instanz-Einstellung des Plugins.
 - `GET /api/v1/operator/agents` trägt `own_identity_channels`
-  (`ConfigStore.listChannelIdentities`). Die web-ui nennt einen Facilitator
+  (`ConfigStore.listChannelIdentities`). Die web-ui nennt einen Moderator
   bereit, sobald er auf irgendeinem Kanal eine eigene Identität hat und die
   Engine angebunden ist; Teams wird nur für Teams geprüft. Die Bereitschaft
   in einer Konversation prüft die Engine beim Start.
 
 ### Neutralitätsvertrag (Spec §2.4)
 
-- Text: `registry/facilitatorNeutrality.ts` (`FACILITATOR_NEUTRALITY_BLOCK`).
+- Text: `registry/moderatorNeutrality.ts` (`MODERATOR_NEUTRALITY_BLOCK`).
   Er wird an drei Stellen als **letzter** Abschnitt gesetzt:
   `composeAgentIdentityPrompt` (Save), `recomposeStaleIdentities` (Boot) und
   beim Bauen des Agents nach Name und Steckbrief. Damit trägt ihn auch ein
-  Facilitator ohne gespeicherte Identität.
-- `src/services/facilitatorContract.ts`: Persönlichkeitsgrenzen (`sarcasm` ≤ 20,
+  Moderator ohne gespeicherte Identität.
+- `src/services/moderatorContract.ts`: Persönlichkeitsgrenzen (`sarcasm` ≤ 20,
   `drama` ≤ 30, `humor` ≤ 60, `risk_tolerance` ≤ 60, `warmth` ≥ 30,
   Sycophancy-Guard nie `off`) und ein deterministischer Regel-Katalog für
   Operator-Anweisungen (Deutsch und Englisch, kein Modellaufruf). Verstoß:
-  `422 facilitator_contract_violation` mit `issues[]`. Der Katalog ist eine
+  `422 moderator_contract_violation` mit `issues[]`. Der Katalog ist eine
   Hilfe beim Speichern, nicht die Durchsetzung: die leistet der Block.
 
 ### Authentifizierte eingehende Nachrichten (`conversationMessages@2`)
@@ -13519,12 +13519,12 @@ der Adapter gilt immer.
   `CoreApi.isAllMessagesSubscribed(type, conversation, channelKey)` ist ein
   synchroner Map-Lookup, wirft nie; Channel-Keys werden auf beiden Seiten
   kleingeschrieben.
-- **Subscribe** lehnt ab mit `not_facilitator`, `no_identity` (eigene
+- **Subscribe** lehnt ab mit `not_moderator`, `no_identity` (eigene
   Kanal-Identität, nie der Default-Bot), `not_present` (Teams: Bot hat eine
   Conversation-Reference im Chat, `botPresenceStore`; sonst der Invite-Index
   `observedConversationInvites`), `not_ready` (Readiness-Provider des Kanals,
   falls vorhanden; die fehlenden Codes stehen in der Message), `unavailable`.
-  Nur das Engine-Plugin (Archetyp-Plugin für `facilitator`) wird bedient und
+  Nur das Engine-Plugin (Blueprint-Plugin für `moderator`) wird bedient und
   nur für eigene Subscriptions.
 - **Autorschaft** kommt ausschließlich aus dem Plattform-Event.
   `author.principalId` ist `user:<channel-user-id kleingeschrieben>`; das ist
@@ -13553,16 +13553,16 @@ der Adapter gilt immer.
   Subscription-Cache neu (mehrere Maschinen).
 - **Kein zweiter Turn:** Hält die Engine die Subscription, unterdrückt der
   Kernel den vom Kanal gestarteten Turn dieses Agents in dieser Konversation
-  (`facilitatorAgent.ts`, Service `facilitatorConversations@1`): leere Antwort,
+  (`moderatorAgent.ts`, Service `moderatorConversations@1`): leere Antwort,
   kein Modellaufruf. Der Adapter sollte den Turn dort gar nicht starten.
 - **Verknüpfte Sitzungs-Konversationen (#2076, #2089, ADR-0026, Migration
   `0107_session_conversations`):** Eine Sitzung kann in einer eigenen
   Konversation laufen (Meeting-Chat). Verknüpft wird nur auf eine
   Link-Anfrage, die IN dieser Konversation gestellt wurde: eine Erwähnung des
-  Facilitators in einer Konversation, die kein Prozess des Agents liest, geht
+  Moderatoren in einer Konversation, die kein Prozess des Agents liest, geht
   über `LinkRequestRouter` (`src/channels/linkRequestRouter.ts`, aufgerufen
-  aus `facilitatorRuntimeService.addressedTurn`) als typisiertes
-  `LinkRequest` an `onLinkRequest` des Archetyp-Plugins, ohne gespeichert zu
+  aus `moderatorRuntimeService.addressedTurn`) als typisiertes
+  `LinkRequest` an `onLinkRequest` des Blueprint-Plugins, ohne gespeichert zu
   werden und ohne Leserecht; die Anfrage liegt in `conversation_link_requests`.
   `reserveConversation({ linkRequestId })` nimmt die Reservierung (Rolle
   `session`, Zustand `scheduled`) und verbraucht die Anfrage in einer
@@ -13576,9 +13576,9 @@ der Adapter gilt immer.
   nur aus einem `closing`-Scope, in `confirming` nur Konsens/Status/Stop.
   Überholte Revisionen tragen auf jedem Lesepfad `superseded` und
   `latestRevision` (`supersededMarks.ts`).
-- **Engine-Status:** `GET /api/v1/operator/agents/facilitation-engine`
-  (`src/routes/facilitationEngineStatus.ts`) liest den Zustand, den das
-  Engine-Plugin unter dem Service `facilitationEngine` veröffentlicht.
+- **Engine-Status:** `GET /api/v1/operator/agents/moderation-engine`
+  (`src/routes/moderationEngineStatus.ts`) liest den Zustand, den das
+  Engine-Plugin unter dem Service `moderationEngine` veröffentlicht.
 
 ### Senden als eigene Identität
 
@@ -13612,7 +13612,7 @@ Kernel weiß, welches Plugin ruft).
   `opts.asChannelKey`; `app_not_installed` und `blocked` kommen unverändert
   zurück und werden vom Kernel nicht wiederholt.
 - Ohne die neuen Flags verhalten sich beide Services wie vorher (Diskussionen,
-  Facilitator 0.7.x).
+  Moderator 0.7.x).
 
 ### Tool-Call-Kontext und `agentTurn@2`
 
@@ -13627,7 +13627,7 @@ Kernel weiß, welches Plugin ruft).
   (`CliChatAgent.captureTurnContext`). Die Stores sind prozessweit
   (`processWideStore`), weil das Paket doppelt geladen sein kann.
 - **`agentTurn`** (`src/agents/agentTurnService.ts`, `agentTurnWiring.ts`):
-  nur das Engine-Plugin, nur für einen Facilitator, dem es gegrantet ist.
+  nur das Engine-Plugin, nur für einen Moderator, dem es gegrantet ist.
   Der Turn läuft über das normale `ChatAgent`-Bundle des Agents
   (Neutralitätsblock, Model-Policy, Privacy Shield, Receipts, Verifier);
   `engineContext` ist der `extraSystemHint` des Turns, steht also hinter der
@@ -13642,8 +13642,8 @@ Kernel weiß, welches Plugin ruft).
 - **Profil:** `agentTurn.getProfile(slug)` liefert Anzeigename, Sprache
   (`agent_identities.language`, Migration `0069`, sonst Installationssprache)
   und die Kanaltypen mit eigener Identität.
-- **Engine-Grant automatisch** (`src/platform/facilitatorEngineAttach.ts`):
-  beim Anlegen eines Facilitators, bei Installation oder Austausch der Engine
+- **Engine-Grant automatisch** (`src/platform/moderatorEngineAttach.ts`):
+  beim Anlegen eines Moderators, bei Installation oder Austausch der Engine
   und beim Boot. Insert-if-absent; eine deaktivierte Zeile bleibt die
   Entscheidung des Operators. Die Engine wird nie per Default an den
   Standard-Agenten gehängt und lässt sich keinem Standard-Agenten granten.
@@ -13682,9 +13682,9 @@ Pushes hängen an Message-Subscriptions.
 
 ### Härtungen nach dem Review (2026-11-18)
 
-- **Kein Channel-Binding auf einen Facilitator** (`channel_binding`): die drei
+- **Kein Channel-Binding auf einen Moderator** (`channel_binding`): die drei
   Schreibwege lehnen ab, und `ChannelResolver` verwirft `match: 'binding'` auf
-  einen Facilitator (`binding-to-facilitator`). Er antwortet nur über seinen
+  einen Moderator (`binding-to-moderator`). Er antwortet nur über seinen
   eigenen Bot.
 - **Send-Provider deklarieren, was sie können:**
   `supports: { asChannelKey, mentions, poll }` auf `ConversationSendProvider`
@@ -13707,7 +13707,7 @@ Pushes hängen an Message-Subscriptions.
   (`CONVERSATION_MESSAGES_LISTEN`). `refresh`, `subscribeProcess` und das
   Beenden einer Subscription laufen über einen gemeinsamen Mutex im Hub.
 - **Ein NOTIFY ist nur ein Hinweis.** Postgres kennt kein Recht für NOTIFY:
-  jede Rolle mit Login (auch die Datenbank-Rolle eines Archetyp-Plugins) kann
+  jede Rolle mit Login (auch die Datenbank-Rolle eines Blueprint-Plugins) kann
   auf `agents_changed` und `conversation_message_subscriptions_changed` mit
   beliebigem Payload senden. `ReloadBus` ist der einzige Listener des Kernels;
   er liest den Payload nie, loggt ihn nie (nur die Größe über `debug`) und
@@ -13716,34 +13716,34 @@ Pushes hängen an Message-Subscriptions.
   sofort, der letzte geht nie verloren. Wer einen neuen Listener baut: der
   Payload ist höchstens ein Schlüssel zum Nachlesen, nie eine Tatsache.
   Scopes, Reservierungen, Kill-Switches und Grants hängen an keinem NOTIFY.
-- **Engine = Archetyp-Plugin, Vertrauen durch die bestätigte Installation**
-  (`facilitatorGuard.ts`). Der SQL-Grant ist seit K6 kein Vertrauensschritt
+- **Engine = Blueprint-Plugin, Vertrauen durch die bestätigte Installation**
+  (`moderatorGuard.ts`). Der SQL-Grant ist seit K6 kein Vertrauensschritt
   mehr und `ungranted` kein Zustand: ohne Grant hat das Plugin keine
   Datenbank und startet nicht, der Status meldet `inactive`.
-  `facilitatorRuntimeService.ts` beantwortet dem
+  `moderatorRuntimeService.ts` beantwortet dem
   Orchestrator `isEngineUsable`; ohne nutzbare Engine sagt ein erwähnter
-  Facilitator fest „nicht eingerichtet“, ohne Modellaufruf.
+  Moderator fest „nicht eingerichtet“, ohne Modellaufruf.
 - **Gruppen-Turn nur mit positiver Aussage:** `TurnOrigin.conversationType:
   'group'` (channel-sdk, additiv). Ein `conversation`-Scope allein gilt als
   privat. **Der Kanal-Adapter muss das Feld setzen.**
-- **Readiness-, Repair- und Capability-Services** nur für einen Facilitator,
+- **Readiness-, Repair- und Capability-Services** nur für einen Moderator,
   der an die rufende Engine gebunden ist; Pushes werden bei Zustellung geprüft.
-- **Keine Kernel-Tools für Facilitators** (Choice-Card, Follow-ups, Roster,
+- **Keine Kernel-Tools für Moderatoren** (Choice-Card, Follow-ups, Roster,
   Attachment), auf beiden Tool-Loops.
 - **CoreApi je Kanal-Plugin gebunden** (`channels/scopedCoreApi.ts`): eigene
   ID auf Events und Providern, fremder Kanaltyp wird verworfen bzw. abgelehnt.
 - Purge löscht in Batches; Adapter-Revisionen außerhalb 0..1.000.000 werden
   ignoriert; Index auf `lower(author_id)`.
 
-### Entfernt: der Plugin-Pfad der Facilitation (#2067)
+### Entfernt: der Plugin-Pfad der Moderation (#2067)
 
-- `conductor/patterns/facilitation.json` (ein Plugin der alten Generation
-  bekommt für `patternId: 'facilitation'` „unknown pattern“).
+- `conductor/patterns/moderation.json` (ein Plugin der alten Generation
+  bekommt für `patternId: 'moderation'` „unknown pattern“).
 - Plugin-Services `agentProvisioning`, `conversationBindings`,
   `conductorRoleAssignments`; Module `agentSetupService.ts`,
   `scopedRoleAssignments.ts`.
 - Der Ephemeral-Attachment-Scope von `conversationSend` (Default-Bot).
-- **Später entfernt (K5):** die Admin-Lens samt `FacilitationsPanel`. Sicht
+- **Später entfernt (K5):** die Admin-Lens samt `ModerationsPanel`. Sicht
   und Stopp für laufende Diskussionen liegen jetzt unter „Laufende Prozesse“
   (siehe „Laufende Agenten-Diskussionen“ oben).
 - **Geblieben, mit Grund:** Ephemeral Runs, Diskussionen und `say`; die
@@ -13752,20 +13752,20 @@ Pushes hängen an Message-Subscriptions.
   `conductor.facilitation_terminate` für historische Zeilen;
   Gruppenmitglieder-Bereinigung für Attachment-Zeilen, die noch eine Gruppe tragen.
 - **Rollout:** `idaria-agent-facilitator` 0.7.x funktioniert gegen diesen
-  Kernel nicht mehr; Kernel-Deploy, Teams-Kanal und Facilitator 1.0.0 gehören
+  Kernel nicht mehr; Kernel-Deploy, Teams-Kanal und Moderator 1.0.0 gehören
   in denselben Rollout.
 
 ### Offen
 
 - Der allgemeine Orchestrator-System-Prompt (Memory-Konventionen,
-  Fach-Agenten-Liste) wird auch für Facilitators gebaut; die Abschnitte sind
-  ohne die zugehörigen Tools wirkungslos. Ein schlanker Facilitator-Rumpf ist
+  Fach-Agenten-Liste) wird auch für Moderatoren gebaut; die Abschnitte sind
+  ohne die zugehörigen Tools wirkungslos. Ein schlanker Moderator-Rumpf ist
   ein Follow-up.
 
 ## Plugin-Grenze, Modell-Gateway, Netz-Sandbox (Epic #2042 S3a, 2026-11-20)
 
 Spec `specs/2042-agents-as-virtual-employees/spec.md` §5.10, ADR-0014
-(Plugin-Kinds), ADR-0015 (Archetypen), ADR-0017 (Modell-Gateway). Dieser
+(Plugin-Kinds), ADR-0015 (Blueprints), ADR-0017 (Modell-Gateway). Dieser
 Abschnitt beschreibt den **Expand-Schritt**: alles Neue wird angenommen, das
 Alte lief weiter und wurde beobachtet. Was der Contract-Schritt (S3b)
 geändert hat, steht unten in „S3b: Contract-Schritt“.
@@ -13773,7 +13773,7 @@ geändert hat, steht unten in „S3b: Contract-Schritt“.
 ### Plugin-Kinds und Grenze
 
 - `PluginKind` (`src/api/admin-v1.ts`): `integration`, `tool`, `skill`,
-  `channel`, `model`, `archetype`, `system-function`, `agent-template`, dazu
+  `channel`, `model`, `blueprint`, `system-function`, `agent-template`, dazu
   das ausgemusterte `agent` (seit S3b weder Upload noch Installation noch
   Update, siehe unten). Ein zweites ausgemustertes Kind, das der Kern wie
   `system-function` las, ist seit ADR 0458 kein Kind mehr; ein Paket, das es
@@ -13784,7 +13784,7 @@ geändert hat, steht unten in „S3b: Contract-Schritt“.
 - Ingest-Grenze `src/plugins/pluginBoundary.ts`: Identität/Speaker/
   Personality/System-Prompt, `prompt_partial`-Skills und `AGENT.md` außerhalb
   einer Vorlage → `422 package.identity_declared`. `system-function` und
-  `archetype` verlangen beim Installieren eine Bestätigung
+  `blueprint` verlangen beim Installieren eine Bestätigung
   (`409 install.system_function_confirmation_required`).
 - Built-ins: 9 × `system-function`, 4 × `model`. Die Builder-Referenzen
   `agent-seo-analyst` (`tool`) und `agent-reference-maximum` (`integration`)
@@ -13794,9 +13794,9 @@ geändert hat, steht unten in „S3b: Contract-Schritt“.
 
 - Manifest-Block `agent_templates:` (`src/plugins/agentTemplateManifest.ts`,
   streng gelesen, max. 50 pro Paket) auf `integration`/`tool`/`skill`/
-  `archetype`/`agent-template`; im Katalog `Plugin.agent_templates`.
+  `blueprint`/`agent-template`; im Katalog `Plugin.agent_templates`.
 - `GET /api/v1/admin/agent-templates` (Session): Vorlagen installierter
-  Plugins mit `archetype_available` und `suggested_capabilities`
+  Plugins mit `blueprint_available` und `suggested_capabilities`
   (`installed`, `grantable`).
 - `GET /api/v1/admin/agent-templates/prefill?plugin=<id>&template=<id>`:
   `{ template, agent, identity }` (`identity` mit `verbosity`); `agent` ist der Body von
@@ -13828,7 +13828,7 @@ geändert hat, steht unten in „S3b: Contract-Schritt“.
 - Embedding/Transkription: die Service-Registry hält `embeddingClient` und
   `transcription` nur hinter dem Gate (`gateModelService`).
 - Rohe Modell-Services: `rawModelServiceAccess` (`pluginServiceGrants.ts`).
-  `ctx.llm` eines Archetyp-Plugins nur im Execution Scope.
+  `ctx.llm` eines Blueprint-Plugins nur im Execution Scope.
 - Kill Switch: `src/execution/modelCallHalts.ts` spiegelt die Schalter ins
   Gate; ein laufender CLI-Turn pollt `modelCallHaltFor` und endet.
 - Routen: `GET /api/v1/admin/model-work`, `POST /api/v1/admin/model-work/:id/cancel`,
@@ -13906,9 +13906,9 @@ Spec 2042 §5.10, Kriterium 15. Branch `feat/2042-s3b-plugin-contract`.
   Store listet Registry- und lokale Pakete eines ausgemusterten Kinds als
   `incompatible` (`src/routes/store.ts`). Seit S3c startet ein
   installiertes `agent`-Paket nicht mehr (`kind_retired`).
-- **Systemfunktion per Update:** `archetypeUpdateReasons`
-  (`src/plugins/archetypeUpdateConfirmation.ts`) meldet
-  `becomes_system_function`, bestätigt mit demselben `confirm_archetype`. Der
+- **Systemfunktion per Update:** `blueprintUpdateReasons`
+  (`src/plugins/blueprintUpdateConfirmation.ts`) meldet
+  `becomes_system_function`, bestätigt mit demselben `confirm_blueprint`. Der
   Voraussetzungs-Wizard (`RequiresWizard`) hält bei
   `install.system_function_confirmation_required` an und fragt, statt den
   Schritt scheitern zu lassen.
@@ -13993,8 +13993,8 @@ Leserkreis, Offenlegungsstufe).
   (beide Standard aus) plus gerichtete Grants `agent_consultation_grants`
   (`channel_scope` NULL = alle Kanäle, `allowed_capabilities` = Plugin-IDs, Standard
   leer; `memory_access` `none`|`discreet`; `disclosure` = Offenlegungsstufe je
-  Klassifizierung, `{}` = `none`; Budgets pro Turn und Tag). Facilitators halten und
-  empfangen keine Grants (Archetyp-Omission `consultation`).
+  Klassifizierung, `{}` = `none`; Budgets pro Turn und Tag). Moderatoren halten und
+  empfangen keine Grants (Blueprint-Omission `consultation`).
 - **Tool:** `consult(agent, request)` ist ein Kernel-Domain-Tool jedes Agenten
   (`packages/harness-orchestrator/src/consultation/consultTool.ts`), angeboten nur,
   solange der Broker einen Kollegen listet (Snapshot, 30 s, Refresh nach jeder
@@ -14002,7 +14002,7 @@ Leserkreis, Offenlegungsstufe).
   (Tiefe 1). Ohne aktiven Audience-Floor im Turn wird abgelehnt. In einem gerouteten
   Turn (`currentRoutedSender`) listet und fragt der Broker nur Kollegen, die dem Sender
   zur Verfügung stehen; einen anderen gegranteten lehnt er mit `not_available` ab, ohne
-  B anzufassen. `not_available`, `unknown_agent` und `archetype` antworten mit
+  B anzufassen. `not_available`, `unknown_agent` und `blueprint` antworten mit
   `COLLEAGUE_HIDDEN_MESSAGE` (ADR-0382). Ohne Sender (Trigger, Routine, API) gilt nur
   der Grant.
 - **Broker** (`middleware/src/consultation/consultationBroker.ts`, Dienst
@@ -14056,7 +14056,7 @@ Leserkreis, Offenlegungsstufe).
   maskierte Sicht nur, wenn B's Lauf einen Shield hatte; sonst `existence`.
 - **Kosten:** B's Modellaufrufe laufen unter B's eigener Turn-ID; das Ledger
   verknüpft `from_turn_id` ↔ `to_turn_id`.
-- **Rollout** (Migration 0100): je zwei lebende Nicht-Facilitator-Agenten, die nach
+- **Rollout** (Migration 0100): je zwei lebende Nicht-Moderator-Agenten, die nach
   #1018 im selben Chat für Agent-zu-Agent freigeschaltet sind, bekommen Grants in
   beide Richtungen (nur der Kanaltyp, keine Capabilities, Memory `none`, Offenlegung
   `none`) und beide Rückfrage-Schalter; bestehende Grants bleiben. So bleibt keine
@@ -14148,7 +14148,7 @@ Leserkreis, Offenlegungsstufe).
   Memory-Tab (Notizen aus `off` bleiben im Agent-Tier, ungelesen). `off` ist jetzt
   ein ausdrücklich gemeinsamer Agent: `PUT …/context-memory` mit `off` braucht
   `shared: true` (sonst 409 `context_memory_shared_required`) und → 409
-  `context_memory_required`, wenn der Agent Capability-Grants hält. Neue Facilitators werden beim Anlegen auf `off` gesetzt
+  `context_memory_required`, wenn der Agent Capability-Grants hält. Neue Moderatoren werden beim Anlegen auf `off` gesetzt
   (kein Memory, die Route erlaubt für sie nur `off`).
 
 ### Kollegen im Prompt (`consultableColleagues`)
@@ -14156,7 +14156,7 @@ Leserkreis, Offenlegungsstufe).
 Der Registry-Snapshot trägt die aktiven Rückfrage-Paare (`ConfigSnapshot.consultationPairs`,
 `ConfigStore.listConsultationPairs`: Grant zwischen zwei lebenden Agenten, beide Schalter
 an). `consultableColleaguesOf` (`registry/consultationColleagues.ts`) macht daraus die
-Anzeigenamen (ohne Facilitators und deaktivierte Agenten), die `buildForAgent` als
+Anzeigenamen (ohne Moderatoren und deaktivierte Agenten), die `buildForAgent` als
 `consultableColleagues` in die Identitätsregeln von S1 gibt. Ändert sich die Liste eines
 Agenten (Grant, Schalter, Name), baut der Diff ihn neu (Grund `consultation_colleagues`).
 Ein Trigger auf `agent_consultation_grants` (0097) meldet `agents_changed`, damit jede
@@ -14282,10 +14282,10 @@ Spec 2042 §5.10, ADR-0014/0017. Folgt auf S3b (#2152).
   `registerTools.ts` reicht sie an `ctx.tools.register` weiter.
 - **Receipt:** deklarierte PII-Spalten zählen zu den PII-Pfaden für
   `identityValuesOnWire` (privacy-guard 0.16.3), auch ohne Klassifikator.
-- **Ungültige Archetype-Grants:** ein Grant eines Archetype-Plugins an einem
-  Agenten eines anderen Archetyps (Altbestand vor #2088, z. B. die
-  Facilitation-Engine am `fallback`) wird beim Boot und bei jeder
-  Plugin-/Grant-Änderung entfernt (`revokeForeignArchetypeGrants`, Warnung je
+- **Ungültige Blueprint-Grants:** ein Grant eines Blueprint-Plugins an einem
+  Agenten eines anderen Blueprints (Altbestand vor #2088, z. B. die
+  Moderation-Engine am `fallback`) wird beim Boot und bei jeder
+  Plugin-/Grant-Änderung entfernt (`revokeForeignBlueprintGrants`, Warnung je
   Entfernung). `PUT /api/v1/operator/agents/:slug/plugins` entfernt einen
   solchen gehaltenen Grant, ob die Anfrage ihn nennt oder nicht, und scheitert
   nicht mehr an ihm (Antwort `removed_invalid_grants`, Audit
@@ -14426,7 +14426,7 @@ Ersetzt den Platzhalter aus #2007.
     mcp-config ohne Server, kein `--allowedTools`. Das Gate aus
     `buildCliToolGateArgv` bleibt unverändert.
   - Fast Path: `passThroughReason` → `'system'`.
-  - Verifier und Facilitator geben das Feld per Spread weiter
+  - Verifier und Moderator geben das Feld per Spread weiter
     (`withCorrectionHint` ist getestet). Der Verifier darf für seine
     Belegprüfung weiter lesend auf Odoo zugreifen.
 - **Conductor:** `StepMeta.preview` → `RealStepEffects` ruft `chat({ userMessage,
@@ -14628,14 +14628,14 @@ ohne Alias und ohne Doppel-Lesen. Es stand für drei Dinge, die jetzt je ein Wor
 
 - **Arbeitsmodus (ADR 0460):** Tabelle `agent_working_modes` (Migration `0151`, vorher
   `agent_persona_skills`), Routen `POST|DELETE /api/v1/operator/agents/:slug/working-modes[/:skillId]`,
-  Graph-Antwort `agent.workingModeIds` und Kante `kind: "working_mode"`, Archetyp-Auslassung
+  Graph-Antwort `agent.workingModeIds` und Kante `kind: "working_mode"`, Blueprint-Auslassung
   `working_mode`, Audit-Aktion `agent.working_mode_change`. Exporte von `@idaria/orchestrator`:
   `WorkingModeLinkRow`, `OrchestratorWorkingMode`, `workingModesFor`,
   `AgentGraphStore.listWorkingModes` / `addWorkingMode` / `removeWorkingMode` /
   `listAllWorkingModeLinks` / `listAgentsByWorkingModeSkillId`.
 - **Persönlichkeit (ADR 0461):** Spalte `agent_identities.personality` (Migration `0152`),
   Prompt-Abschnitt `<personality>` (`src/plugins/personalityCompose.ts`), Identity-Route mit
-  `personality` und `personality_baseline`, Facilitator-Vertrag mit `personality.axes.<Achse>`
+  `personality` und `personality_baseline`, Moderator-Vertrag mit `personality.axes.<Achse>`
   und `personality_axis_above_bound` / `_below_bound`, Agent-Vorlagen und Workforce-Plan mit
   `personality` (`replace_personality_notes`, `personality_notes`). Dateien:
   `personalityCompose.ts`, `personalityDelta.ts`, `basePersonalities.ts`,
@@ -14644,8 +14644,8 @@ ohne Alias und ohne Doppel-Lesen. Es stand für drei Dinge, die jetzt je ein Wor
 - **Identität:** Ein Plugin hat keine. Die Ingest-Codes heißen `package.identity_declared` und
   `install.identity_declared`. Im Web-Chat erscheint ein Agent mit seiner Identität
   (`webIdentityDelivery` in den Tests).
-- **Alte Eingaben werden benannt abgelehnt, nie still verworfen:** `archetype.omits:
-  [persona_skill]` und `agent_templates[].persona` im Manifest (`archetypeManifest.ts`,
+- **Alte Eingaben werden benannt abgelehnt, nie still verworfen:** `blueprint.omits:
+  [persona_skill]` und `agent_templates[].persona` im Manifest (`blueprintManifest.ts`,
   `agentTemplateManifest.ts`; an jeder Tür mit Namen, siehe „Manifest mit altem Namen“ unten), `persona` im Body von `PUT …/identity`
   (`400 identity_field_renamed`; der Schreibweg ersetzt die ganze Identität und würde die
   Persönlichkeit sonst leeren).
@@ -14735,7 +14735,7 @@ und ohne Doppel-Lesen.
 - **Tests:** `test/retiredKindPackage.test.ts` (echte `ToolPluginRuntime` über ein solches
   Paket, Built-in-Id, Store, Update ohne Neustart und mit Grants),
   `test/pluginBoundary.test.ts` (Laden, Upload, Installation),
-  `test/retiredAgentPlugins.test.ts`, `test/archetypePlugins.test.ts`,
+  `test/retiredAgentPlugins.test.ts`, `test/blueprintPlugins.test.ts`,
   `test/pluginEgressSource.test.ts`, `test/storeCatalogProjection.test.ts`.
 - **Folgt außerhalb dieses Repos:** `byte5ai/idaria-admin` (Store-Filter, `LegacyKindNotice`,
   Kind-Union), `idaria-hub` (Kind-Liste des Registry-Vertrags). Upgrade-Hinweis:
@@ -14759,7 +14759,7 @@ Doppel-Lesen. Keine Migration, weil das Kind nicht in der Datenbank steht (es ko
 - **Codes (Wert geändert):** `install.system_function_confirmation_required` (409),
   `becomes_system_function` (`details.reasons[]` der Update-Bestätigung),
   `agent_envelope.not_system_function`, `model_passthrough.not_system_function`. Kein
-  Routenpfad und kein Request-Feld trägt den Namen; `confirm_archetype` bleibt.
+  Routenpfad und kein Request-Feld trägt den Namen; `confirm_blueprint` bleibt.
 - **Altes Kind = entferntes Kind:** `system-module` ist eine Zeile in
   `src/plugins/retiredPluginKinds.ts` (Nachfolger `system-function`) und läuft durch dieselbe
   Mechanik wie `extension` oben: installiert → `errored`/`kind_retired` mit Meldung, Upload
@@ -14776,7 +14776,7 @@ Doppel-Lesen. Keine Migration, weil das Kind nicht in der Datenbank steht (es ko
   `middleware/test` auftaucht.
 - **Tests:** `test/systemFunctionTools.test.ts`, `test/retiredKindPackage.test.ts` (jeder Fall
   für beide Zeilen der Tabelle), `test/pluginBoundary.test.ts`,
-  `test/retiredAgentPlugins.test.ts`, `test/archetypePlugins.test.ts`.
+  `test/retiredAgentPlugins.test.ts`, `test/blueprintPlugins.test.ts`.
 - **Offen (andere Repos):** `byte5ai/idaria-admin` (Kind-Wert, Store-Filter, die zwei Codes,
   Message-Keys; muss im selben Release per Pin-Bump kommen), `idaria-hub`
   (`lib/registry-v1.ts`), `idaria-dev-platform`, `idaria-ui-support`, `idaria-plugin-starter`,
@@ -14805,7 +14805,7 @@ die drei Ablehnungs-Module, `cliSpawnGate.ts` wegen des CLI-Toolnamens).
   `src/agents/helperToolHydration.ts`, plugin-api `localHelperTool.ts`.
 - **Routen und Felder:** `/api/v1/operator/agents/:slug/helpers[/:id]`, `helper_not_found`,
   `helpers`, `helperId`, `helperName`, `helper_id`, `helper:<uuid>`, `kind`/`holderKind`/
-  `caller_kind` `'helper'`, Archetyp-Auslassung `helper`.
+  `caller_kind` `'helper'`, Blueprint-Auslassung `helper`.
 - **ENV (§10):** `HELPER_MODEL`, `HELPER_MAX_TOKENS`, `HELPER_MAX_ITERATIONS`, `HELPER_EFFORT`,
   `LONG_RUNNING_HELPER_TOOLS`; Config-Key `helper_model`. Ein alter Name wird nicht still
   ignoriert: `src/retiredHelperEnv.ts` lässt `loadConfig` scheitern,
@@ -14822,7 +14822,7 @@ die drei Ablehnungs-Module, `cliSpawnGate.ts` wegen des CLI-Toolnamens).
 - **Manifest mit altem Namen (ADR 0460, 0461, 0462), eine Ablehnung an jeder Tür:**
   `src/plugins/retiredManifestNames.ts` liest ein vom Loader abgelehntes Manifest noch einmal
   und nennt Feld, alten Namen und neuen Namen. Erkannt werden `permissions.subAgents`
-  (entfernt), `archetype.omits` / `archetype.omission_reasons` mit `persona_skill` oder
+  (entfernt), `blueprint.omits` / `blueprint.omission_reasons` mit `persona_skill` oder
   `sub_agent` (jetzt `working_mode`, `helper`) und `agent_templates[].persona` (jetzt
   `personality`). Upload: `422 package.retired_permission` bzw.
   `package.retired_manifest_name` (`details.field`, `params.field|name|renamed_to`).
@@ -14842,5 +14842,54 @@ die drei Ablehnungs-Module, `cliSpawnGate.ts` wegen des CLI-Toolnamens).
   `test/helperRenameMigration.pg.test.ts`.
 - **Folgt außerhalb dieses Repos:** `byte5ai/idaria-admin` (Routen, Felder, i18n-Keys
   `kind_subagent`, `subagent_not_found`, `sub_agent`), die Plugin-Repos (`compat.core`,
-  umbenannte Typen), `idaria-agent-facilitator` (`archetype.omits`). Upgrade-Hinweis:
+  umbenannte Typen), `idaria-agent-facilitator` (`blueprint.omits`). Upgrade-Hinweis:
   `docs/upgrading.md`.
+
+## Blueprint und Moderator im Code (ADR 0456, ADR 0457, 2026-12-11)
+
+Harter Schnitt nach dem Glossar vom 2026-12-08: woraus ein Agent gebaut ist, heißt im Code
+`blueprint`; der Agent, der eine Gruppe durch einen Prozess führt, heißt `moderator`, der
+Prozess `moderation`. Die alten Wörter stehen in keinem Bezeichner, Manifest, Code, Log oder
+Test mehr, ohne Alias und ohne Doppel-Lesen.
+
+- **Schema:** Migration `0155_agent_blueprints` benennt `agent_archetypes` →
+  `agent_blueprints`, `agents.archetype` → `agents.blueprint`, `agents.archetype_settings` →
+  `agents.blueprint_settings`, die Constraints (`agents_blueprint_fkey`,
+  `agents_blueprint_settings_object_check`) und den Trigger `agents_blueprint_immutable` mit
+  `agents_refuse_blueprint_change()` um; gespeicherte Werte folgen (`holder_kind`
+  `blueprint_process`, Hinweis-Code `blueprint_plugin_removed`, „blueprint plugin removed“).
+  Migration `0156_moderator_moderation` verschiebt die Blueprint-Id `facilitator` →
+  `moderator` (Registry-Zeile samt `source`, Agenten, Tombstones), ersetzt die
+  Default-Agent-Ablehnung durch `agent_default_entries_refuse_moderator()` (Constraint-Name
+  `default_agent_not_moderator`), benennt den Trigger-Kontext `facilitation` → `moderation`
+  und schreibt den Neutralitätsvertrag in `agent_identities.composed_prompt` und
+  `composed_prompts` um. Beide lesen die CHECK-Definitionen aus dem Katalog und ersetzen nur
+  ihren Wert, beide deklarieren `-- renames-column:` für den Re-Apply-Lauf der CI.
+- **Bezeichner:** `registry/blueprint.ts` (`getBlueprint`, `blueprintOf`, `blueprintOmits`,
+  `MODERATOR_BLUEPRINT`, `BlueprintOmissionError` mit `code: 'blueprint_omission'`),
+  `registry/moderatorNeutrality.ts`, `moderatorAgent.ts`, `services/moderatorContract.ts`,
+  `platform/blueprintDatabase.ts`, `platform/blueprintUninstallGuard.ts`,
+  `plugins/blueprintManifest.ts`, `routes/operatorBlueprints.ts`.
+- **Abgelehnt beim Namen:** Kind `archetype` steht in `plugins/retiredPluginKinds.ts`
+  (`package.retired_kind`, `install.retired_kind`, `kind_retired` beim Boot). Den Block
+  `archetype:`, den Template-Schlüssel `archetype` und die Id `facilitator` lehnen
+  `blueprintManifest.ts`, `agentTemplateManifest.ts` und `retiredManifestNames.ts` ab; das
+  Body-Feld `archetype` und der Wert `facilitator` an `POST /operator/agents` antworten 400.
+  Die alten Schreibweisen stehen einmal, in `plugins/formerBlueprintNames.ts`.
+- **Eingefroren:** die Plugin-Id `@idaria/agent-facilitator` (Schema
+  `plg_idaria_agent_facilitator`, Rollen, Konfiguration, Grants hängen daran), das HMAC-Label
+  `idaria:archetype-db:v1:` (`blueprintRolePassword`; ein anderes Label ändert jedes
+  Rollen-Passwort), Zeilen des Admin-Audit-Logs (`agent.archetype_settings_change`,
+  `conductor.facilitation_terminate`), die alten Relationsnamen in
+  `platform/kernelSqlRelations.ts`. Arbeitsmodus-Texte von Administratoren dürfen weiter
+  „facilitator“ sagen (`workingModeIdentity.ts`).
+- **Tests:** `test/blueprintVocabularyGuard.test.ts`, `test/moderatorVocabularyGuard.test.ts`
+  (Allow-Liste mit Begründung, eingefrorene Namen festgenagelt),
+  `test/blueprintModeratorRenameMigrations.pg.test.ts` (beide Migrationen auf Daten alter
+  Form, zweimal), `test/blueprintRetiredKind.test.ts`, `test/retiredManifestNames.test.ts`.
+- **Folgt außerhalb dieses Repos:** `byte5ai/idaria-admin` (Routen `/operator/blueprints`,
+  `…/blueprint-settings`, `…/moderation-engine`, Felder `blueprint`, `blueprint_settings`,
+  die Codes aus `docs/upgrading.md`), `idaria-agent-facilitator` (`kind: blueprint`, Block
+  `blueprint:`, Id `moderator`, `moderationEngine@1`, `moderatorConversations@1`,
+  `moderation.followup`, Abnahmematrix mit den umbenannten Testdateien), die Kanal-Plugins
+  (Dekoration `moderation_poll`). Upgrade-Hinweis: `docs/upgrading.md`.

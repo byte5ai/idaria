@@ -275,7 +275,7 @@ describe('ADR-0433 · gap 5: the channel facade states the setting', () => {
 });
 
 describe('ADR-0433 · gap 6: the exported template', () => {
-  const base = { slug: 'belegbert', name: 'Belegbert', archetype: 'standard', identity: undefined, capabilities: [] };
+  const base = { slug: 'belegbert', name: 'Belegbert', blueprint: 'standard', identity: undefined, capabilities: [] };
 
   it('off travels with the template and reads back; on is the default and left out', () => {
     const offEntry = agentTemplateFromAgent({ ...base, uploadIngest: 'off' });

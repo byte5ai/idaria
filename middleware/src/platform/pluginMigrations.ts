@@ -63,7 +63,7 @@ import { pathToFileURL } from 'node:url';
 import { SqlMigrationError, type MigrationReport } from '@idaria/plugin-api';
 import type { Pool, PoolClient } from 'pg';
 
-import { ARCHETYPE_DATABASE_LOCK_NS, archetypeDatabaseNames } from './archetypeDatabase.js';
+import { BLUEPRINT_DATABASE_LOCK_NS, blueprintDatabaseNames } from './blueprintDatabase.js';
 import { assertLedgerName } from './pluginSqlGrants.js';
 
 /** Advisory-lock namespace reserved for plugin migrations. Distinct from
@@ -78,21 +78,21 @@ export const PLUGIN_MIGRATION_LOCK_NS = 4_420;
  * does not know this lock yet still serialises with every other replica on
  * the ledger.
  *
- * It IS the archetype setup lock (`ARCHETYPE_DATABASE_LOCK_NS`, keyed on the
- * plugin's schema name `archetypeDatabaseNames(id).schema`, digest-fitted for
- * a long id), so a purge also waits for a running archetype setup, for every
+ * It IS the blueprint setup lock (`BLUEPRINT_DATABASE_LOCK_NS`, keyed on the
+ * plugin's schema name `blueprintDatabaseNames(id).schema`, digest-fitted for
+ * a long id), so a purge also waits for a running blueprint setup, for every
  * id. The order everywhere is namespace lock, then ledger lock. Every path
  * holds one plugin's locks only, except the user purge's plugin layer (ADR
  * 0426 D4): it holds several plugins' locks in one transaction, always in
  * plugin-id order. A ledger name two plugins share could still form a cycle
  * with it; `lock_timeout` (or the deadlock detector) ends that wait.
  */
-export const PLUGIN_NAMESPACE_LOCK_NS = ARCHETYPE_DATABASE_LOCK_NS;
+export const PLUGIN_NAMESPACE_LOCK_NS = BLUEPRINT_DATABASE_LOCK_NS;
 
-/** The text `hashtext()` keys a plugin's namespace lock on: its archetype
- *  schema name, exactly as the archetype setup keys it (S8). */
+/** The text `hashtext()` keys a plugin's namespace lock on: its blueprint
+ *  schema name, exactly as the blueprint setup keys it (S8). */
 export function pluginNamespaceLockKey(pluginId: string): string {
-  return archetypeDatabaseNames(pluginId).schema;
+  return blueprintDatabaseNames(pluginId).schema;
 }
 
 /**

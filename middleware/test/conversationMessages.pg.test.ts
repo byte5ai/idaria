@@ -63,6 +63,13 @@ describe('conversationMessages (pg, migrations 0068 and 0075)', { skip: !pgAvail
       // #2089 — process-bound subscriptions; the store reads the new columns.
       '0075_process_bound_messages.sql',
       '0077_transcript_segments.sql',
+      // The store reads `agents.blueprint` and the blueprint `moderator`:
+      // the contract step of `kind`, the default-agent table 0156 renames a
+      // trigger of, and the two renames.
+      '0079_drop_agents_kind.sql',
+      '0081_agent_default_entries.sql',
+      '0155_agent_blueprints.sql',
+      '0156_moderator_moderation.sql',
     ]) {
       const sql = await readFile(resolve(MIGRATIONS_DIR, file), 'utf8');
       await pool.query(sql);
@@ -78,10 +85,10 @@ describe('conversationMessages (pg, migrations 0068 and 0075)', { skip: !pgAvail
   beforeEach(async () => {
     await pool.query('DELETE FROM agents');
     for (const agent of DEFAULT_AGENTS) {
-      await pool.query('INSERT INTO agents (id, slug, name, archetype) VALUES ($1, $2, $2, $3)', [
+      await pool.query('INSERT INTO agents (id, slug, name, blueprint) VALUES ($1, $2, $2, $3)', [
         agent.id,
         agent.slug,
-        agent.archetype,
+        agent.blueprint,
       ]);
     }
   });

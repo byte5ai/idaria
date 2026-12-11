@@ -1,7 +1,7 @@
 /**
- * #2043 rollout — one AI marking on what a facilitator posts, never two.
+ * #2043 rollout — one AI marking on what a moderator posts, never two.
  *
- * In the first live facilitation a model-written post carried the instance's
+ * In the first live moderation a model-written post carried the instance's
  * disclosure sentence and no Teams label, the deterministic posts carried
  * neither. Three paths had three behaviours: a turn answer (sentence folded
  * by the kernel, the Teams adapter swaps it for its label), the text

@@ -280,7 +280,7 @@ describe('#2091 the own-identity path under an established permission', () => {
         identityFor: () => (identity ? { channelKey: '28:aaaa-mara' } : undefined),
         // No message subscription at all.
         subscriptions: { subscriptionsOf: () => [], findAuthor: () => Promise.resolve(undefined) },
-        archetypeAddsOwnIdentitySend: () => true,
+        blueprintAddsOwnIdentitySend: () => true,
       } as never,
     });
     return { service, sent };

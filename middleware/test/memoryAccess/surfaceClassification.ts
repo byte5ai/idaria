@@ -149,9 +149,9 @@ export const ROUTES: Readonly<Record<string, Classification>> = {
   'src/index.ts USE /api/v1/operator createOperatorAgentRoomAccessRouter': none('ADR-0389 — room access by invitation: rooms, covered people and their givers; no memory'),
   'src/index.ts USE /api/v1/operator createOperatorWorkforceRouter': none('ADR-0385 — workforce plans: reads agent configuration, grants and plugin states; no memory, writes nothing'),
   'src/index.ts USE /api/v1/operator credentialBroker.operatorRouter': none('#2319 — per-agent credential grants (agent × credential id); no memory'),
-  'src/index.ts USE /api/v1/operator/agents createOperatorAgentArchetypeSettingsRouter': none('archetype settings per agent'),
+  'src/index.ts USE /api/v1/operator/agents createOperatorAgentBlueprintSettingsRouter': none('blueprint settings per agent'),
   'src/index.ts USE /api/v1/operator/agents createOperatorAgentChannelIdentitiesRouter': none('channel identities of agents'),
-  'src/index.ts USE /api/v1/operator/archetypes createOperatorArchetypesRouter': none('archetype catalogue'),
+  'src/index.ts USE /api/v1/operator/blueprints createOperatorBlueprintsRouter': none('blueprint catalogue'),
   'src/index.ts USE /api/v1/operator/capabilities createOperatorCapabilitiesRouter': none('ADR-0398 — which Microsoft features the instance has (flags only); no memory'),
   'src/index.ts USE /api/v1/operator/channels createOperatorChannelsRouter': none('channel settings'),
   'src/index.ts USE /api/v1/operator/default-agents createOperatorDefaultAgentsRouter': none('default agent settings'),
@@ -238,11 +238,11 @@ export const ACCESSORS: Readonly<Record<string, Classification>> = {
   'tools.invoke': viewer('memory runs in the plugin\'s own scope (#909); process tools return nothing outside a turn', 'test/pluginContextToolsInvokeMemory.test.ts'),
   'tools.register': none('registers a tool (listed under TOOLS)'),
   'tools.registerHandler': none('registers a handler (listed under TOOLS)'),
-  // An archetype plugin gets a schema of its own; any other plugin runs on the
+  // A blueprint plugin gets a schema of its own; any other plugin runs on the
   // shared pool, where memory tables are readable. Exists only with an
   // operator's grant of `permissions.sql`.
-  'sql.query': operator('raw SQL; on the shared pool unless the plugin is an archetype with its own schema; needs an operator grant of permissions.sql'),
-  'sql.transaction': operator('raw SQL; on the shared pool unless the plugin is an archetype with its own schema; needs an operator grant of permissions.sql'),
+  'sql.query': operator('raw SQL; on the shared pool unless the plugin is a blueprint with its own schema; needs an operator grant of permissions.sql'),
+  'sql.transaction': operator('raw SQL; on the shared pool unless the plugin is a blueprint with its own schema; needs an operator grant of permissions.sql'),
   'sql.runMigrations': none('the plugin\'s own migrations'),
   'sql.seedLedger': none('the plugin\'s own migration ledger'),
   'helper.ask': none('asks another agent, whose turn recalls under its own bounds'),

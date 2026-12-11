@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import {
   addedKernelCapabilities,
   updateConfirmationReasons,
-} from '../src/plugins/archetypeUpdateConfirmation.js';
+} from '../src/plugins/blueprintUpdateConfirmation.js';
 import { InMemoryInstalledRegistry } from '../src/plugins/installedRegistry.js';
 import { extractPermissions, type PluginCatalog } from '../src/plugins/manifestLoader.js';
 import { PackageUploadService } from '../src/plugins/packageUploadService.js';
@@ -306,7 +306,7 @@ describe('ADR-0407 the ingest of an update', () => {
         fileBuffer: zip,
         originalFilename: 'kernel-caps-1.1.0.zip',
         uploadedBy: 'operator@example.test',
-        ...(confirm ? { confirmArchetype: true } : {}),
+        ...(confirm ? { confirmBlueprint: true } : {}),
       }) as Promise<{ ok: boolean; code?: string; message?: string; details?: Record<string, unknown> }>;
     return { ingest, packages, grants, sandboxTeardowns };
   }
@@ -314,7 +314,7 @@ describe('ADR-0407 the ingest of an update', () => {
   it('is refused until confirmed and names the new capability; confirming grants nothing', async () => {
     const h = await setup({ installedCaps: [], nextCaps: [SANDBOX], granted: [] });
     const refused = await h.ingest();
-    assert.equal(refused.code, 'package.archetype_confirmation_required');
+    assert.equal(refused.code, 'package.blueprint_confirmation_required');
     assert.deepEqual(refused.details?.['reasons'], ['adds_kernel_capabilities']);
     assert.deepEqual(refused.details?.['kernel_capabilities'], [SANDBOX]);
     assert.equal(h.packages.get(ID)?.version, '1.0.0');

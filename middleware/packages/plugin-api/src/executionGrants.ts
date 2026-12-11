@@ -1,7 +1,7 @@
 /**
  * #2078 (spec 2043 §5.11) — kernel-issued grants for mail and calendar.
  *
- * An archetype agent holds no business capabilities. Three narrow ones exist
+ * A blueprint agent holds no business capabilities. Three narrow ones exist
  * for closing and following up a process, each bound to ONE execution scope
  * (#2090) and to named recipients:
  *

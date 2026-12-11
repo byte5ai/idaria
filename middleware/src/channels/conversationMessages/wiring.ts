@@ -2,7 +2,7 @@
 // builds the hub over Postgres, publishes the per-plugin service and starts
 // the retention job. Called once, from inside the database block.
 
-import { archetypeAdds, conversationPrincipal } from '@idaria/orchestrator';
+import { blueprintAdds, conversationPrincipal } from '@idaria/orchestrator';
 import type { Pool } from 'pg';
 
 import { ReloadBus, type ConfigStore, type OrchestratorRegistry } from '@idaria/orchestrator';
@@ -13,7 +13,7 @@ import {
 } from '@idaria/plugin-api';
 
 import type { BotPresenceStore } from '../../conductor/botPresenceStore.js';
-import type { FacilitationEngineSources } from '../../platform/facilitatorGuard.js';
+import type { ModerationEngineSources } from '../../platform/moderatorGuard.js';
 import type { ObservedConversationInvites } from '../../platform/observedConversationInvites.js';
 import { KERNEL_SERVICE_CALLER, type ServiceRegistry } from '../../platform/serviceRegistry.js';
 import type { AddressedMessageRouter } from '../addressedMessageRouter.js';
@@ -75,11 +75,11 @@ export function principalOfChannelUser(author: { readonly id: string }): string 
  *
  * The fourth, that the subscription's process still has an open execution
  * scope, is the hub's own check. Only the plugin that delivers the agent's
- * archetype can open one, so "is the caller that plugin" is not asked again
+ * blueprint can open one, so "is the caller that plugin" is not asked again
  * here; a plugin that was uninstalled had its scopes revoked.
  */
 export function createSubscriptionGroundCheck(deps: {
-  engineSources: () => FacilitationEngineSources;
+  engineSources: () => ModerationEngineSources;
   getConfigStore: () => Pick<ConfigStore, 'getAgentById' | 'listChannelIdentities'> | undefined;
 }): (subscription: MessageSubscription) => Promise<string | undefined> {
   return async (subscription) => {
@@ -93,7 +93,7 @@ export function createSubscriptionGroundCheck(deps: {
     const agent = await store.getAgentById(subscription.agentId);
     if (!agent) return 'the agent was deleted';
     if (agent.status !== 'enabled') return 'the agent is disabled';
-    if (!archetypeAdds(agent, 'conversation_messages')) return 'the agent is not a facilitator';
+    if (!blueprintAdds(agent, 'conversation_messages')) return 'the agent is not a moderator';
     const identities = await store.listChannelIdentities();
     const own = identities.find(
       (identity) => identity.agentId === agent.id && identity.channelType === subscription.channelType,
@@ -111,7 +111,7 @@ export interface ConversationMessagesWiringDeps {
   readonly getRegistry: () => OrchestratorRegistry | undefined;
   readonly invites: Pick<ObservedConversationInvites, 'get'>;
   readonly botPresence?: Pick<BotPresenceStore, 'botAppIdsIn'>;
-  readonly engineSources: () => FacilitationEngineSources;
+  readonly engineSources: () => ModerationEngineSources;
   readonly getConfigStore: () => Pick<ConfigStore, 'getAgentById' | 'listChannelIdentities'> | undefined;
   /** LISTEN for subscription changes of other machines (one pooled
    *  connection). Off = the periodic reconcile alone. */

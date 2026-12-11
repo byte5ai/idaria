@@ -13,13 +13,13 @@ import {
   cliProfileDir,
   currentEngineTurn,
   currentToolCallContext,
-  getArchetype,
-  type ArchetypeDescriptor,
+  getBlueprint,
+  type BlueprintDescriptor,
 } from '@idaria/orchestrator';
 import { installCliProfile } from '@idaria/orchestrator/dist/cliProfile.js';
 import { installConsultationRuns } from '@idaria/orchestrator/dist/consultation/consultationScope.js';
-import { installEngineTurns } from '@idaria/orchestrator/dist/facilitatorAgent.js';
-import { installArchetypeRegistry } from '@idaria/orchestrator/dist/registry/archetype.js';
+import { installEngineTurns } from '@idaria/orchestrator/dist/moderatorAgent.js';
+import { installBlueprintRegistry } from '@idaria/orchestrator/dist/registry/blueprint.js';
 import { installRouterLookups } from '@idaria/orchestrator/dist/routing/managementRouter.js';
 import { installToolCallContext } from '@idaria/orchestrator/dist/toolCallContext.js';
 
@@ -103,13 +103,13 @@ describe('#2696 the remaining kernel slots are module-private', () => {
     }
   });
 
-  it('an archetype registry under the old global key is not read', () => {
-    const forged: ArchetypeDescriptor = { id: 'forged', source: '@evil/plugin', noun: 'forged', omits: [], adds: ['agent_turn'] };
+  it('a blueprint registry under the old global key is not read', () => {
+    const forged: BlueprintDescriptor = { id: 'forged', source: '@evil/plugin', noun: 'forged', omits: [], adds: ['agent_turn'] };
     const holder = globalThis as unknown as Record<symbol, unknown>;
     holder[Symbol.for('idaria.agentArchetypes')] = new Map([['forged', forged]]);
     try {
-      assert.equal(getArchetype('forged'), undefined);
-      assert.equal(getArchetype('facilitator')?.source, 'kernel');
+      assert.equal(getBlueprint('forged'), undefined);
+      assert.equal(getBlueprint('moderator')?.source, 'kernel');
     } finally {
       delete holder[Symbol.for('idaria.agentArchetypes')];
     }
@@ -128,13 +128,13 @@ describe('#2697 writers and openers are one-time boot handles', () => {
       'runWithToolCallContext',
       'runAsConsultation',
       'setCliProfileDir',
-      'registerArchetype',
+      'registerBlueprint',
       'installRouterLookups',
       'installEngineTurns',
       'installToolCallContext',
       'installConsultationRuns',
       'installCliProfile',
-      'installArchetypeRegistry',
+      'installBlueprintRegistry',
     ]) {
       assert.equal(index[name], undefined, `${name} is not in the package index`);
     }
@@ -142,13 +142,13 @@ describe('#2697 writers and openers are one-time boot handles', () => {
 
   it('a second install throws, also from a module path of the same package instance', () => {
     // The CLI runtime took the tool-call binder when the package loaded, the
-    // test helper the archetype writer and the two openers; this test takes
+    // test helper the blueprint writer and the two openers; this test takes
     // the other two once.
     installRouterLookups();
     installCliProfile();
     assert.throws(() => installRouterLookups(), /already installed/);
     assert.throws(() => installCliProfile(), /already installed/);
-    assert.throws(() => installArchetypeRegistry(), /already installed/);
+    assert.throws(() => installBlueprintRegistry(), /already installed/);
     assert.throws(() => installEngineTurns(), /already installed/);
     assert.throws(() => installConsultationRuns(), /already installed/);
     assert.throws(() => installToolCallContext(), /already installed/);

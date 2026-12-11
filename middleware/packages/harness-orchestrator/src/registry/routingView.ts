@@ -7,7 +7,7 @@
 
 import type { RoutingAgentRecord, RoutingView } from '../routing/managementRouter.js';
 
-import { archetypeOmits } from './archetype.js';
+import { blueprintOmits } from './blueprint.js';
 import type { AgentRow, ConfigSnapshot } from './configStore.js';
 import type { DefaultAgentEntryRow } from './routingTables.js';
 import type { AgentTombstone } from './tombstones.js';
@@ -26,8 +26,8 @@ function liveRecord(agent: AgentRow, principals: readonly string[]): RoutingAgen
     availableToEveryone: agent.availableToEveryone === true,
     availableChannels: agent.availableChannels ?? null,
     availablePrincipals: principals,
-    bindable: !archetypeOmits(agent, 'channel_binding'),
-    defaultable: !archetypeOmits(agent, 'default_agent'),
+    bindable: !blueprintOmits(agent, 'channel_binding'),
+    defaultable: !blueprintOmits(agent, 'default_agent'),
   };
 }
 

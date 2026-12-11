@@ -1,7 +1,7 @@
 // Persistence for ephemeral attachments (#330 C2a): the auto-provisioned
 // conversation binding + per-conversation initiator group tied to one
-// facilitation. Lifecycle mirrors the ephemeral workflow — 'pending' from
-// auto-bind until facilitation_start, 'attached' once a workflow exists,
+// moderation. Lifecycle mirrors the ephemeral workflow — 'pending' from
+// auto-bind until moderation_start, 'attached' once a workflow exists,
 // gone after the reap callback (or the pending-expiry sweep) cleaned up.
 
 import type { Pool } from 'pg';
@@ -49,7 +49,7 @@ export class ConductorEphemeralAttachmentsStore {
   /** Record the auto-bind for a conversation. Idempotent per conversation:
    *  a repeated invite refreshes the pending expiry (and re-stamps the owning
    *  agent, review L2) but never resets an 'attached' row back to pending —
-   *  the running facilitation owns it. */
+   *  the running moderation owns it. */
   async upsertPending(input: {
     agentSlug: string;
     channelType: string;
@@ -74,7 +74,7 @@ export class ConductorEphemeralAttachmentsStore {
     return toAttachment(r.rows[0]!);
   }
 
-  /** Tie the attachment to its facilitation run. Guarded (review M1): only a
+  /** Tie the attachment to its moderation run. Guarded (review M1): only a
    *  'pending' row owned by the SAME agent can be attached — a foreign or
    *  already-attached row is left untouched (undefined return). */
   async attachToWorkflow(input: {
@@ -126,7 +126,7 @@ export class ConductorEphemeralAttachmentsStore {
   }
 
   /** Pending rows past their expiry — invites that never became a
-   *  facilitation. The sweep unbinds them so a blank invite cannot hold a
+   *  moderation. The sweep unbinds them so a blank invite cannot hold a
    *  group's conversation binding forever. */
   async listExpiredPending(now: Date): Promise<EphemeralAttachment[]> {
     const r = await this.pool.query<AttachmentRow>(

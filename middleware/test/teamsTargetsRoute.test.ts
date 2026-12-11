@@ -73,7 +73,7 @@ describe('GET /:slug/teams/targets with a slow tenant (#2043 D8, D14)', () => {
               ({
                 listTeams: async () => {
                   teamEnumerations += 1;
-                  return [{ id: 'c6031502-025c-4297-92c6-b734e17e46c5', displayName: 'idaria facilitator test team' }];
+                  return [{ id: 'c6031502-025c-4297-92c6-b734e17e46c5', displayName: 'idaria moderator test team' }];
                 },
                 listChats: () => {
                   chatEnumerations += 1;

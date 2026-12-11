@@ -105,11 +105,11 @@ describe('KernelAgentSelectionService', () => {
     assert.equal((await h.service.handle({ kind: 'select', name: 'Nobody' }, context)).code, 'agent_unknown');
   });
 
-  it('lists only the agents available here, never a facilitator', async () => {
+  it('lists only the agents available here, never a moderator', async () => {
     const h = harness([
       agent('mira', 'Mira'),
       agent('hr', 'Hanna', { availableToEveryone: false }),
-      agent('fac', 'Fritz', { archetype: 'facilitator' }),
+      agent('fac', 'Fritz', { blueprint: 'moderator' }),
       agent('slack-only', 'Sven', { availableChannels: ['slack'] }),
     ]);
     const notice = await h.service.handle({ kind: 'list' }, context);

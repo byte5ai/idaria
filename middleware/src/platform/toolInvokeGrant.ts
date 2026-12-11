@@ -16,7 +16,7 @@
  *    kernel code or the agent whose turn it is, when that agent holds the
  *    calling plugin or the caller is a system function): that agent's grant and nothing
  *    else, asked with the same `isToolGranted` the model's tool loop uses, so
- *    the instance default's base-only rule (ADR-0366) and a facilitator's
+ *    the instance default's base-only rule (ADR-0366) and a moderator's
  *    stricter rule hold here too;
  *  - no agent: no kernel tool, except one of a kernel capability the
  *    operator granted this plugin (ADR-0407; the kernel then runs it in the

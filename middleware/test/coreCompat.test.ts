@@ -197,10 +197,10 @@ describe('#1463 — versions the range admits but this core cannot start', () =>
     assert.equal(checkCoreCompat({ id: '@acme/integration-odoo', version: '0.0.1' }, HOST), null);
   });
 
-  it('#2043 — facilitator 0.7.x is not started: it would offer moderations that cannot run', () => {
+  it('#2043 — moderator 0.7.x is not started: it would offer moderations that cannot run', () => {
     const refusal = checkCoreCompat({ id: '@idaria/agent-facilitator', version: '0.7.3' }, '2.56.0');
     assert.equal(refusal?.reason, 'below_minimum');
-    assert.match(refusal?.message ?? '', /removed when facilitators became native/);
+    assert.match(refusal?.message ?? '', /removed when moderators became native/);
     assert.match(refusal?.message ?? '', /Install @idaria\/agent-facilitator 1\.0\.0 or newer/);
     assert.equal(checkCoreCompat({ id: '@idaria/agent-facilitator', version: '1.0.0' }, '2.56.0'), null);
     // The part the runtimes ask before activating an installed plugin.

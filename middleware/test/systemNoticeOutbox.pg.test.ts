@@ -29,7 +29,7 @@ const MIGRATIONS_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'm
 const SCHEMA = `system_notice_outbox_${String(process.pid)}`;
 const AGENT = '5f0c1a2b-0000-4000-8000-0000000000aa';
 const NOTICE = {
-  kind: 'archetype_plugin_removed' as const,
+  kind: 'blueprint_plugin_removed' as const,
   channelType: 'teams',
   channelKey: '19:offsite@thread.v2',
   agentId: AGENT,

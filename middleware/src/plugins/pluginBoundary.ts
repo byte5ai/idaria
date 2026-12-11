@@ -6,7 +6,7 @@ import { retiredKindUploadMessage, type RetiredKindManifest } from './retiredPlu
  * package enters the instance (upload, Hub download, install).
  *
  * Only agents are actors. A plugin delivers capabilities, a channel, a model,
- * an archetype, a system function or agent templates; it never has an identity,
+ * a blueprint, a system function or agent templates; it never has an identity,
  * a speaker or a personality of its own. A manifest that declares one is
  * refused, and so is a package of the retired kind `agent` (criterion 15).
  *

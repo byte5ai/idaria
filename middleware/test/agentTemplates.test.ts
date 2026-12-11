@@ -5,7 +5,7 @@
  *
  *   - the `agent_templates:` block is read strictly: a template the kernel
  *     cannot read in full rejects the manifest;
- *   - only capability, archetype and agent-template packages carry them;
+ *   - only capability, blueprint and agent-template packages carry them;
  *     a package of kind `agent-template` needs at least one;
  *   - the admin API lists the templates of INSTALLED plugins and serves one
  *     as the create and identity bodies; it creates and grants nothing.
@@ -44,22 +44,22 @@ function manifest(kind: PluginKind, templates?: unknown): Record<string, unknown
 }
 
 describe('agent_templates: manifest block', () => {
-  it('reads a template with the standard archetype as default, capabilities deduplicated', () => {
+  it('reads a template with the standard blueprint as default, capabilities deduplicated', () => {
     const plugin = adaptManifestV1(manifest('agent-template', [HANNA]), () => undefined);
     assert.ok(plugin);
     const [t] = plugin.agent_templates ?? [];
     assert.equal(t?.id, 'hr-assistant');
-    assert.equal(t?.archetype, 'standard');
+    assert.equal(t?.blueprint, 'standard');
     assert.equal(t?.name, 'Hanna');
     assert.deepEqual(t?.capabilities, ['@idaria/integration-odoo', '@idaria/unknown']);
     assert.deepEqual(t?.personality, { axes: { warmth: 80, formality: 40 } });
   });
 
-  it('lets a capability plugin and an archetype plugin carry templates', () => {
-    for (const kind of ['integration', 'tool', 'skill', 'archetype'] as const) {
-      const read = readAgentTemplates([{ id: 'x', name: 'X', archetype: 'facilitator' }], kind);
+  it('lets a capability plugin and a blueprint plugin carry templates', () => {
+    for (const kind of ['integration', 'tool', 'skill', 'blueprint'] as const) {
+      const read = readAgentTemplates([{ id: 'x', name: 'X', blueprint: 'moderator' }], kind);
       assert.ok('templates' in read, kind);
-      assert.equal(read.templates[0]?.archetype, 'facilitator');
+      assert.equal(read.templates[0]?.blueprint, 'moderator');
     }
   });
 
@@ -103,7 +103,7 @@ describe('agent_templates: manifest block', () => {
 });
 
 describe('GET /api/v1/admin/agent-templates', () => {
-  const hr = adaptManifestV1(manifest('agent-template', [HANNA, { id: 'moderator', name: 'Mo', archetype: 'facilitator' }]), () => undefined);
+  const hr = adaptManifestV1(manifest('agent-template', [HANNA, { id: 'moderator', name: 'Mo', blueprint: 'moderator' }]), () => undefined);
   const odoo = adaptManifestV1(
     { schema_version: '1', identity: { id: '@idaria/integration-odoo', name: 'Odoo', version: '1.0.0', kind: 'integration' } },
     () => undefined,
@@ -124,7 +124,7 @@ describe('GET /api/v1/admin/agent-templates', () => {
       createAgentTemplatesRouter({
         listPlugins: () => plugins,
         isInstalled: (id) => installed.has(id),
-        isArchetypeRegistered: (id) => id === 'standard',
+        isBlueprintRegistered: (id) => id === 'standard',
       }),
     );
     server = await new Promise<Server>((resolve) => {
@@ -134,7 +134,7 @@ describe('GET /api/v1/admin/agent-templates', () => {
   });
   after(() => new Promise<void>((resolve) => server.close(() => resolve())));
 
-  it('lists the templates of installed plugins only, with archetype and capability status', async () => {
+  it('lists the templates of installed plugins only, with blueprint and capability status', async () => {
     const res = await fetch(base);
     assert.equal(res.status, 200);
     const body = (await res.json()) as { templates: Array<Record<string, unknown>> };
@@ -143,8 +143,8 @@ describe('GET /api/v1/admin/agent-templates', () => {
       ['@acme/hr/hr-assistant', '@acme/hr/moderator'],
     );
     const [hanna, mo] = body.templates;
-    assert.equal(hanna?.['archetype_available'], true);
-    assert.equal(mo?.['archetype_available'], false);
+    assert.equal(hanna?.['blueprint_available'], true);
+    assert.equal(mo?.['blueprint_available'], false);
     assert.deepEqual(hanna?.['suggested_capabilities'], [
       { plugin_id: '@idaria/integration-odoo', installed: true, grantable: true },
       { plugin_id: '@idaria/unknown', installed: false, grantable: false },
@@ -155,7 +155,7 @@ describe('GET /api/v1/admin/agent-templates', () => {
     const res = await fetch(`${base}/prefill?plugin=${encodeURIComponent('@acme/hr')}&template=hr-assistant`);
     assert.equal(res.status, 200);
     const body = (await res.json()) as Record<string, Record<string, unknown>>;
-    assert.deepEqual(body['agent'], { name: 'Hanna', description: 'HR colleague', archetype: 'standard' });
+    assert.deepEqual(body['agent'], { name: 'Hanna', description: 'HR colleague', blueprint: 'standard' });
     assert.deepEqual(body['identity'], {
       display_name: 'Hanna',
       short_description: 'HR colleague',

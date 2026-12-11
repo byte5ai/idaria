@@ -1,6 +1,6 @@
 import {
   answerWithheldText,
-  assertArchetypeAllows,
+  assertBlueprintAllows,
   outsideAgentTurn,
   runWithLiveTurnOrigin,
   scopeEgressFor,
@@ -277,8 +277,8 @@ export class RealStepEffects implements StepEffects {
       throw new Error(`Agent '${slug}' is not active in the orchestrator registry`);
     }
     // #2060 — a workflow step consults an agent on somebody's behalf. A
-    // facilitator is run by its engine only (`agentTurn`), never as a step.
-    assertArchetypeAllows(entry.agent, 'consultation');
+    // moderator is run by its engine only (`agentTurn`), never as a step.
+    assertBlueprintAllows(entry.agent, 'consultation');
 
     // ADR 0438 §3 — the step's agent receives what the run carries: an agent
     // egress. Refused: the agent is not run; the step takes its fallback. A

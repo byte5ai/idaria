@@ -7,7 +7,7 @@ import type { GrantRequest, GrantRouteDeps, GrantSnapshot } from './runtimeGrant
 
 /**
  * #2574 (ADR 0425, D4) — a SQL grant for a plugin with no grant on record,
- * over data an earlier installation left (tables, an archetype schema or
+ * over data an earlier installation left (tables, a blueprint schema or
  * roles, rows in its kernel tables), would attach that data without anyone
  * being asked: the old ledger reads "applied". Refused with a summary (names
  * and counts, never row data) unless the body says `adopt_existing_data: true`.

@@ -12,7 +12,7 @@
 // than restated. A second declaration would drift from the one plugin authors
 // actually compile against.
 import type { DeclaredAccessScope, PersonDataDeclarationIssue, SqlPermission, SqlTableDeclaration } from '@idaria/plugin-api';
-import type { ArchetypeAgentSetting } from '@idaria/orchestrator';
+import type { BlueprintAgentSetting } from '@idaria/orchestrator';
 
 export type { SqlPermission };
 
@@ -437,11 +437,11 @@ export type PluginKind =
   /** A model (also embeddings and transcription). Only model plugins hold
    *  model credentials, and only the kernel's model gateway calls them. */
   | 'model'
-  /** #2088 — delivers an agent archetype: its manifest carries the
-   *  descriptor the kernel enforces (`Plugin.archetype`). Never attached to
-   *  an agent; the operator creates agents OF the archetype. Installing it
+  /** #2088 — delivers an agent blueprint: its manifest carries the
+   *  descriptor the kernel enforces (`Plugin.blueprint`). Never attached to
+   *  an agent; the operator creates agents OF the blueprint. Installing it
    *  needs a confirmation. */
-  | 'archetype'
+  | 'blueprint'
   /** Infrastructure of idaria itself (agent runtime, verifier, fast lane,
    *  memory system, Conductor …). Never attached to an agent; installing it
    *  needs a confirmation. */
@@ -467,7 +467,7 @@ export const PLUGIN_KINDS = [
   'skill',
   'channel',
   'model',
-  'archetype',
+  'blueprint',
   'system-function',
   'agent-template',
   'agent',
@@ -503,15 +503,15 @@ export function isLegacyKind(kind: PluginKind): boolean {
  *  new kind of agent, or infrastructure of idaria itself. (The retired kinds
  *  are not installed at all.) */
 export function installNeedsConfirmation(kind: PluginKind): boolean {
-  return kind === 'archetype' || kind === 'system-function';
+  return kind === 'blueprint' || kind === 'system-function';
 }
 
 /**
- * The archetype a plugin of kind `archetype` delivers, as its manifest states
- * it (`archetype:` block). Mirrors the kernel's `ArchetypeDescriptor` without
+ * The blueprint a plugin of kind `blueprint` delivers, as its manifest states
+ * it (`blueprint:` block). Mirrors the kernel's `BlueprintDescriptor` without
  * `source`; the lists are closed vocabularies the kernel enforces.
  */
-export interface PluginArchetype {
+export interface PluginBlueprint {
   id: string;
   omits: string[];
   adds: string[];
@@ -522,8 +522,8 @@ export interface PluginArchetype {
   description?: string | { en?: string; de?: string };
   omissionReasons?: Record<string, string>;
   roleContract?: string;
-  /** #2066 — per-agent settings the archetype declares (`agent_settings`). */
-  agentSettings?: ArchetypeAgentSetting[];
+  /** #2066 — per-agent settings the blueprint declares (`agent_settings`). */
+  agentSettings?: BlueprintAgentSetting[];
 }
 
 /** A tool's declared effect: `read` reads a system, `write` changes one,
@@ -535,14 +535,14 @@ export const TOOL_SIDE_EFFECTS: readonly ToolSideEffect[] = ['read', 'write', 'n
 /**
  * One agent template of a plugin (`agent_templates:` block, spec 2042
  * §5.10): a preset of identity, personality and suggested capabilities for
- * an agent of an existing archetype. Inactive metadata: it runs nothing and
+ * an agent of an existing blueprint. Inactive metadata: it runs nothing and
  * grants nothing. `personality` and `quality` are the Agent Builder's documents
  * (`PersonalityConfigSchema`, `QualityConfigSchema`), validated when the
  * manifest is read.
  */
 export interface PluginAgentTemplate {
   readonly id: string;
-  readonly archetype: string;
+  readonly blueprint: string;
   readonly name: string;
   readonly short_description?: string;
   readonly long_description?: string;
@@ -747,8 +747,8 @@ export interface PluginMcpDependency {
 export interface Plugin {
   id: AgentId;
   kind: PluginKind;
-  /** #2088 — present exactly when `kind === 'archetype'`. */
-  archetype?: PluginArchetype;
+  /** #2088 — present exactly when `kind === 'blueprint'`. */
+  blueprint?: PluginBlueprint;
   /** Spec 2042 §5.10 — the `agent_templates:` block: inactive presets the
    *  operator turns into agents in the Agent Builder. Absent when the
    *  manifest declares none. */

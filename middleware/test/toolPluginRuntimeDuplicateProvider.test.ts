@@ -331,7 +331,7 @@ describe('ToolPluginRuntime.activateAllInstalled — duplicate providers (OM-87)
       ...entry,
       status: 'errored' as const,
       activation_failure_count: CIRCUIT_BREAKER_THRESHOLD,
-      last_activation_error: "archetype plugin 'x': database not available (not_isolated): role r may create objects outside plg_x",
+      last_activation_error: "blueprint plugin 'x': database not available (not_isolated): role r may create objects outside plg_x",
       last_activation_error_at: new Date().toISOString(),
     };
 

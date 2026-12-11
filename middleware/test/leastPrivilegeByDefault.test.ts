@@ -20,8 +20,8 @@
  *    (create → configure → active) is granted to no agent.
  * 3. Every install path: the auto-attach machinery is gone from the kernel,
  *    and the only kernel code that writes an agent's plugin grant is the
- *    operator's explicit grant API and the facilitation engine's
- *    archetype-specific attach. The install hooks live in `index.ts` and
+ *    operator's explicit grant API and the moderation engine's
+ *    blueprint-specific attach. The install hooks live in `index.ts` and
  *    cannot run in a unit test, so this pins them structurally: a new
  *    attach anywhere in the kernel fails here.
  */
@@ -289,13 +289,13 @@ describe('#2054 — no install path attaches a plugin to an agent', () => {
     }
   });
 
-  it('only the operator grant API and the facilitation engine attach write an agent plugin grant', () => {
+  it('only the operator grant API and the moderation engine attach write an agent plugin grant', () => {
     const writers = files
       .filter((f) => /\.upsertAgentPlugin\(/.test(f.text))
       .map((f) => f.path)
       .sort();
     assert.deepEqual(writers, [
-      'src/platform/facilitatorEngineAttach.ts',
+      'src/platform/moderatorEngineAttach.ts',
       'src/routes/operatorAgents.ts',
     ]);
   });

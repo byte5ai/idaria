@@ -27,14 +27,14 @@ import {
   type AgentGraphStore,
   AGENT_TO_AGENT_MODES,
   UPLOAD_INGEST_VALUES,
-  archetypeOmits,
-  assertArchetypeAllows,
-  FACILITATOR_ARCHETYPE,
-  STANDARD_ARCHETYPE,
-  archetypeOf,
-  getArchetype,
-  isArchetype,
-  isArchetypeId,
+  blueprintOmits,
+  assertBlueprintAllows,
+  MODERATOR_BLUEPRINT,
+  STANDARD_BLUEPRINT,
+  blueprintOf,
+  getBlueprint,
+  isBlueprint,
+  isBlueprintId,
   DEFAULT_MODEL_POLICY,
   describeModelPolicyRuntime,
   isModelRef,
@@ -66,24 +66,25 @@ import {
 } from '../platform/teamsInstallTarget.js';
 import type { Plugin, PluginSetupField } from '../api/admin-v1.js';
 import {
-  assertEngineOnlyForFacilitators,
-  foreignArchetypeGrants,
-  assertFacilitatorPluginGrants,
-  respondFacilitatorRefusal,
-  type FacilitationEngineSources,
-} from '../platform/facilitatorGuard.js';
-import { attachEngineToFacilitator } from '../platform/facilitatorEngineAttach.js';
-import { erroredArchetypePlugin } from '../platform/archetypeRegistrySync.js';
+  assertEngineOnlyForModerators,
+  foreignBlueprintGrants,
+  assertModeratorPluginGrants,
+  respondModeratorRefusal,
+  type ModerationEngineSources,
+} from '../platform/moderatorGuard.js';
+import { attachEngineToModerator } from '../platform/moderatorEngineAttach.js';
+import { erroredBlueprintPlugin } from '../platform/blueprintRegistrySync.js';
 import {
   PREVIEW_DRAFT_AGENT_SLUG_PREFIX,
   isPreviewDraftAgentSlug,
 } from '../plugins/builder/previewDraftAgents.js';
-import { assertFacilitatorIdentity } from '../services/facilitatorContract.js';
-import { createFacilitationEngineStatusHandler } from './facilitationEngineStatus.js';
+import { assertModeratorIdentity } from '../services/moderatorContract.js';
+import { createModerationEngineStatusHandler } from './moderationEngineStatus.js';
 import type { PluginCatalog } from '../plugins/manifestLoader.js';
 import type { InstalledRegistry } from '../plugins/installedRegistry.js';
 import { registeredChannelTypes, unknownChannelTypeBody } from './registeredChannelTypes.js';
 import { isCapabilityPlugin } from '../plugins/capabilityPlugins.js';
+import { currentBlueprintIdOf, FORMER_BLUEPRINT_KEY } from '../plugins/formerBlueprintNames.js';
 import {
   loadAgentReach,
   loadReachEnvironment,
@@ -265,21 +266,23 @@ const AgentCreateSchema = z.object({
   // #2049 — `draft` only on create: a preview agent that is never addressable
   // until an operator enables it. An existing agent never goes back to draft.
   status: z.enum(['enabled', 'disabled', 'draft']).optional(),
-  // #2088 — only on create: the archetype is fixed for the agent's lifetime.
-  archetype: z.string().refine(isArchetypeId, 'archetype must be a registered archetype id').optional(),
+  // #2088 — only on create: the blueprint is fixed for the agent's lifetime.
+  blueprint: z.string().refine(isBlueprintId, 'blueprint must be a registered blueprint id').optional(),
   // ADR-0377 — the area the agent is filed under; `null`/blank = none.
   area: AgentAreaField.optional(),
-  // The name of `archetype` before #2088. Not accepted any more, and named
-  // here so a client that still sends it is told, instead of getting a
-  // standard agent where it asked for another archetype.
+  // The former names of `blueprint` (`kind` before #2088, then the one in
+  // `formerBlueprintNames.ts`). Not accepted any more, and named here so a
+  // client that still sends one is told, instead of getting a standard agent
+  // where it asked for another blueprint.
   kind: z.unknown().optional(),
+  [FORMER_BLUEPRINT_KEY]: z.unknown().optional(),
 });
 
 /** Slugs that collide with a static segment of this router. */
 // `deleted`: the list of tombstones and their purge (#2088). The placeholder
 // slug of a tombstone starts with `deleted-`, which no route addresses.
 // `onboarding`: the first-run flow (#2054).
-export const RESERVED_AGENT_SLUGS: ReadonlySet<string> = new Set(['facilitation-engine', 'deleted', 'onboarding']);
+export const RESERVED_AGENT_SLUGS: ReadonlySet<string> = new Set(['moderation-engine', 'deleted', 'onboarding']);
 
 /** ADR-0377 — `PUT /:slug/area`. */
 const AgentAreaSchema = z.object({ area: AgentAreaField });
@@ -1982,9 +1985,9 @@ export interface OperatorAgentsRouterOptions {
    *  in tests that build it with a bare config store. */
   readonly getPluginCatalog?: () => PluginCatalog | undefined;
   readonly getInstalledRegistry?: () => InstalledRegistry | undefined;
-  /** #2043 — the state object the facilitation engine plugin publishes
-   *  (`facilitationEngine` service), for `GET /facilitation-engine`. */
-  readonly getFacilitationEngineState?: () => unknown;
+  /** #2043 — the state object the moderation engine plugin publishes
+   *  (`moderationEngine` service), for `GET /moderation-engine`. */
+  readonly getModerationEngineState?: () => unknown;
   /** W0c (#861) — grant read model for the agent detail page. Late-bound like
    *  the config store; `GET /:slug/grants` 503s when absent (tests / minimal
    *  mounts, or no DATABASE_URL). Read-only: this router never writes through
@@ -2206,7 +2209,7 @@ function tombstoneDto(tombstone: AgentTombstone, retentionDays: number) {
     id: tombstone.id,
     slug: tombstone.slug,
     name: tombstone.name,
-    archetype: tombstone.archetype,
+    blueprint: tombstone.blueprint,
     deleted_at: tombstone.deletedAt,
     deleted_by: tombstone.deletedBy,
     purgeable_from: purgeableFrom.toISOString(),
@@ -2343,12 +2346,12 @@ export function createOperatorAgentsRouter(
 
   /**
    * #2054 — spec 2042 §5.10: an agent is granted capability plugins (and an
-   * archetype plugin of its own archetype, the facilitator's engine). A NEW
+   * blueprint plugin of its own blueprint, the moderator's engine). A NEW
    * grant of anything else (channel, model, system function, template) is
    * refused with 400 `not_a_capability_plugin`; rows the agent already has
    * stay as they are. Answers and returns `true` when refused. Without a
    * plugin catalog wired (test seams) nothing can be classified and the
-   * archetype guards above are the only check.
+   * blueprint guards above are the only check.
    */
   const refusedNonCapabilityGrant = (
     res: Response,
@@ -2359,7 +2362,7 @@ export function createOperatorAgentsRouter(
     const catalog = options.getPluginCatalog?.();
     if (!catalog) return false;
     const held = new Set(current.map((r) => r.pluginId));
-    const own = archetypeOf(agent);
+    const own = blueprintOf(agent);
     const refused = requested
       .filter((g) => g.enabled !== false && !held.has(g.pluginId))
       .map((g) => g.pluginId)
@@ -2368,7 +2371,7 @@ export function createOperatorAgentsRouter(
         if (isKernelCapabilityGrantId(id)) return false;
         const plugin = catalog.get(id)?.plugin;
         if (isCapabilityPlugin(plugin)) return false;
-        return !(plugin?.kind === 'archetype' && plugin.archetype?.id === own);
+        return !(plugin?.kind === 'blueprint' && plugin.blueprint?.id === own);
       });
     if (refused.length === 0) return false;
     res.status(400).json({
@@ -2416,8 +2419,8 @@ export function createOperatorAgentsRouter(
       });
   }
 
-  /** #2060 — where the facilitation engine plugin is looked up. */
-  function engineSources(): FacilitationEngineSources {
+  /** #2060 — where the moderation engine plugin is looked up. */
+  function engineSources(): ModerationEngineSources {
     return {
       installedRegistry: options.getInstalledRegistry?.(),
       catalog: options.getPluginCatalog?.(),
@@ -2487,18 +2490,18 @@ export function createOperatorAgentsRouter(
   }
 
   /**
-   * #2088 — an agent of an archetype whose plugin is installed but did not
+   * #2088 — an agent of a blueprint whose plugin is installed but did not
    * start is neither created nor enabled: nothing would run it. Answers 409
    * with the plugin and the reason it gave, and returns `true`.
    */
-  function refuseErroredArchetypePlugin(res: Response, archetype: string): boolean {
-    const errored = erroredArchetypePlugin(engineSources(), archetype);
+  function refuseErroredBlueprintPlugin(res: Response, blueprint: string): boolean {
+    const errored = erroredBlueprintPlugin(engineSources(), blueprint);
     if (!errored) return false;
     res.status(409).json({
-      error: 'archetype_plugin_not_running',
-      archetype,
+      error: 'blueprint_plugin_not_running',
+      blueprint,
       plugin_id: errored.pluginId,
-      message: `the plugin '${errored.pluginId}' that delivers the archetype '${archetype}' did not start${errored.reason ? `: ${errored.reason}` : ''}; fix it in the store first`,
+      message: `the plugin '${errored.pluginId}' that delivers the blueprint '${blueprint}' did not start${errored.reason ? `: ${errored.reason}` : ''}; fix it in the store first`,
       ...(errored.reason ? { detail: errored.reason } : {}),
     });
     return true;
@@ -2579,8 +2582,8 @@ export function createOperatorAgentsRouter(
   ): Promise<number> => (await store.configRevisions(agentId))[resource];
 
   function badRequest(res: Response, err: unknown): void {
-    // #2060 — one mapping for every facilitator refusal on this router.
-    if (respondFacilitatorRefusal(res, err)) return;
+    // #2060 — one mapping for every moderator refusal on this router.
+    if (respondModeratorRefusal(res, err)) return;
     // #2315 (ADR-0277) — the same contract for the other agent config writes.
     if (err instanceof AgentConfigRevisionConflictError) {
       res.status(409).json({
@@ -2775,10 +2778,10 @@ export function createOperatorAgentsRouter(
         name: body.name,
         ...(body.description !== undefined ? { description: body.description } : {}),
         status: 'enabled',
-        archetype: STANDARD_ARCHETYPE,
+        blueprint: STANDARD_BLUEPRINT,
       });
       await auditAgent(req, agent.slug, 'agent.create', undefined, {
-        id: agent.id, status: agent.status, archetype: archetypeOf(agent),
+        id: agent.id, status: agent.status, blueprint: blueprintOf(agent),
       });
       for (const pluginId of pluginIds) {
         await live.store.upsertAgentPlugin(agent.id, { pluginId, config: {}, enabled: true });
@@ -2833,13 +2836,13 @@ export function createOperatorAgentsRouter(
     }
   });
 
-  // ── facilitation engine state (#2043) ────────────────────────────────
+  // ── moderation engine state (#2043) ────────────────────────────────
   // Registered before every `/:slug/...` route; it has no slug of its own.
   router.get(
-    '/facilitation-engine',
-    createFacilitationEngineStatusHandler({
+    '/moderation-engine',
+    createModerationEngineStatusHandler({
       sources: engineSources,
-      reported: () => options.getFacilitationEngineState?.(),
+      reported: () => options.getModerationEngineState?.(),
     }),
   );
 
@@ -2861,7 +2864,7 @@ export function createOperatorAgentsRouter(
             name: a.name,
             description: a.description,
             privacy_profile: a.privacyProfile,
-            archetype: archetypeOf(a),
+            blueprint: blueprintOf(a),
           })),
         // #2055 — no fallback agent: unaddressed traffic follows the
         // default-agent table (`GET /default-agents`).
@@ -2917,7 +2920,7 @@ export function createOperatorAgentsRouter(
           description: a.description,
           privacy_profile: a.privacyProfile,
           status: a.status,
-          archetype: archetypeOf(a),
+          blueprint: blueprintOf(a),
           // ADR-0377 — grouping only; `null` = no area.
           area: a.area ?? null,
           // ADR-0384 — the lead and the members, for the org chart only.
@@ -2941,7 +2944,7 @@ export function createOperatorAgentsRouter(
           // #2055 — who may use the agent, where (spec 2042 §5.3).
           availability: availabilityDto(a, principalsByAgent.get(a.id) ?? []),
           // #2066 — channel types the agent has its own identity (bot) on, as
-          // the kernel routes them. A facilitator's readiness is per channel.
+          // the kernel routes them. A moderator's readiness is per channel.
           own_identity_channels: [
             ...new Set(channelIdentities.filter((i) => i.agentId === a.id).map((i) => i.channelType)),
           ].sort(),
@@ -3016,7 +3019,7 @@ export function createOperatorAgentsRouter(
         actor: auditActorFromRequest(req),
         action: 'agent.purge',
         target: `agent:${tombstone.id}`,
-        before: { slug: tombstone.slug, name: tombstone.name, archetype: tombstone.archetype, deleted_at: tombstone.deletedAt },
+        before: { slug: tombstone.slug, name: tombstone.name, blueprint: tombstone.blueprint, deleted_at: tombstone.deletedAt },
         after: { purged, ...(bots.notReleased.length > 0 ? { bots_not_released: bots.notReleased } : {}) },
       });
       await live.registry.reload();
@@ -3033,7 +3036,7 @@ export function createOperatorAgentsRouter(
     try {
       const body = AgentCreateSchema.parse(req.body);
       // A slug that is also a static route of this router could never be
-      // addressed: `/facilitation-engine/...` answers the engine status.
+      // addressed: `/moderation-engine/...` answers the engine status.
       if (RESERVED_AGENT_SLUGS.has(body.slug)) {
         throw new ConfigValidationError(`agent slug "${body.slug}" is reserved`);
       }
@@ -3043,14 +3046,20 @@ export function createOperatorAgentsRouter(
           `agent slugs starting with "${PREVIEW_DRAFT_AGENT_SLUG_PREFIX}" are reserved for Plugin Builder previews`,
         );
       }
-      if (body.kind !== undefined) {
-        throw new ConfigValidationError('"kind" was replaced by "archetype"; send archetype');
+      for (const former of ['kind', FORMER_BLUEPRINT_KEY] as const) {
+        if (body[former] !== undefined) {
+          throw new ConfigValidationError(`"${former}" was replaced by "blueprint"; send blueprint`);
+        }
       }
-      const archetype = body.archetype ?? STANDARD_ARCHETYPE;
-      if (!getArchetype(archetype)) {
-        throw new ConfigValidationError(`archetype "${archetype}" is not registered on this instance`);
+      const blueprint = body.blueprint ?? STANDARD_BLUEPRINT;
+      const renamed = currentBlueprintIdOf(blueprint);
+      if (renamed !== undefined && !getBlueprint(blueprint)) {
+        throw new ConfigValidationError(`blueprint "${blueprint}" is called "${renamed}"; send blueprint "${renamed}"`);
       }
-      if (refuseErroredArchetypePlugin(res, archetype)) return;
+      if (!getBlueprint(blueprint)) {
+        throw new ConfigValidationError(`blueprint "${blueprint}" is not registered on this instance`);
+      }
+      if (refuseErroredBlueprintPlugin(res, blueprint)) return;
       // #1885 — a taken slug has its own code, so the form can say so.
       if (await live.store.getAgentBySlug(body.slug)) {
         res.status(409).json({
@@ -3071,27 +3080,27 @@ export function createOperatorAgentsRouter(
           ? { privacyProfile: body.privacy_profile }
           : {}),
         ...(body.status ? { status: body.status } : {}),
-        archetype,
+        blueprint,
         ...(body.area ? { area: body.area } : {}),
       });
       await auditAgent(req, created.slug, 'agent.create', undefined, {
-        id: created.id, status: created.status, archetype: archetypeOf(created),
+        id: created.id, status: created.status, blueprint: blueprintOf(created),
       });
       // Spec 2042 §5.11 — new agents start in `members` (migration 0099). An
-      // archetype without memory (a facilitator) has no memory to scope, and
+      // blueprint without memory (a moderator) has no memory to scope, and
       // the context-memory route refuses every mode but `off` for it: keep
       // the stored mode consistent with that.
-      if (archetypeOmits(created, 'memory') && normalizeContextMemoryMode(created.contextMemory) !== 'off') {
+      if (blueprintOmits(created, 'memory') && normalizeContextMemoryMode(created.contextMemory) !== 'off') {
         await live.store.updateAgent(created.id, { contextMemory: 'off' });
       }
-      // #2043 — a facilitator gets the engine with its creation; nobody has
+      // #2043 — a moderator gets the engine with its creation; nobody has
       // to grant it by hand. No engine bound yet: it is attached on install.
-      await attachEngineToFacilitator(live.store, created, engineSources());
+      await attachEngineToModerator(live.store, created, engineSources());
       await live.registry.reload();
       res.status(201).json({
         id: created.id,
         slug: created.slug,
-        archetype: archetypeOf(created),
+        blueprint: blueprintOf(created),
       });
     } catch (err) {
       badRequest(res, err);
@@ -3114,11 +3123,11 @@ export function createOperatorAgentsRouter(
       // #2055 — any agent may be disabled, a default agent too: its
       // conversations get a `system` notice naming it (INV-7), never another
       // agent's answer.
-      if (body.status === 'enabled' && existing.status !== 'enabled' && refuseErroredArchetypePlugin(res, archetypeOf(existing))) {
+      if (body.status === 'enabled' && existing.status !== 'enabled' && refuseErroredBlueprintPlugin(res, blueprintOf(existing))) {
         return;
       }
       // #2088 — END OF SERVICE comes before the status changes: what the agent
-      // was doing ends while it is still enabled (its archetype plugin can
+      // was doing ends while it is still enabled (its blueprint plugin can
       // close its processes), then nothing is delivered for it any more.
       const disabling = body.status === 'disabled' && existing.status === 'enabled';
       const actor = auditActorFromRequest(req);
@@ -3153,7 +3162,7 @@ export function createOperatorAgentsRouter(
           action: 'agent.disable',
           target: `agent:${existing.id}`,
           before: { status: existing.status },
-          after: { status: body.status, slug: existing.slug, archetype: archetypeOf(existing) },
+          after: { status: body.status, slug: existing.slug, blueprint: blueprintOf(existing) },
         });
       }
       await live.registry.reload();
@@ -3234,7 +3243,7 @@ export function createOperatorAgentsRouter(
         actor,
         action: 'agent.delete',
         target: `agent:${existing.id}`,
-        before: { slug: existing.slug, name: existing.name, status: existing.status, archetype: archetypeOf(existing) },
+        before: { slug: existing.slug, name: existing.name, status: existing.status, blueprint: blueprintOf(existing) },
         after: { tombstone: true, deleted_at: tombstone?.deletedAt ?? null },
       });
       await live.registry.reload();
@@ -3320,12 +3329,12 @@ export function createOperatorAgentsRouter(
         return;
       }
       const previous = normalizeContextMemoryMode(agent.contextMemory);
-      // #2060 — every mode other than `off` scopes a memory a facilitator does not have.
-      if (body.mode !== 'off') assertArchetypeAllows(agent, 'memory');
+      // #2060 — every mode other than `off` scopes a memory a moderator does not have.
+      if (body.mode !== 'off') assertBlueprintAllows(agent, 'memory');
       // Spec 2042 §5.11 "Defaults" — never `off` for an agent with access to
       // classified data: any capability grant can return such data, so an
       // agent that holds one keeps a context-memory boundary.
-      if (body.mode === 'off' && !archetypeOmits(agent, 'memory')) {
+      if (body.mode === 'off' && !blueprintOmits(agent, 'memory')) {
         // #2290 / ADR-0261 — `off` is one memory for every account and key;
         // only an explicit "shared agent" choice gets it.
         if (body.shared !== true) {
@@ -3415,7 +3424,7 @@ export function createOperatorAgentsRouter(
         return;
       }
       const previous = parseAgentToAgentMode(agent.agentToAgent);
-      if (body.mode === 'on') assertArchetypeAllows(agent, 'agent_to_agent');
+      if (body.mode === 'on') assertBlueprintAllows(agent, 'agent_to_agent');
       const revision = await claimRevision(live.store, agent.id, 'agent_to_agent', expected);
       await live.store.updateAgent(agent.id, { agentToAgent: body.mode });
       if (previous !== body.mode) {
@@ -3438,7 +3447,7 @@ export function createOperatorAgentsRouter(
   // ── fast lane (#1876, spec 2042 §8 item 10) ───────────────────────────
   // The fast path is the agent's own fast lane: simple data questions are
   // answered without the full agent loop, under the agent's identity. The
-  // operator switches it per agent; a facilitator never has one.
+  // operator switches it per agent; a moderator never has one.
   router.get('/:slug/fast-lane', async (req: Request, res: Response) => {
     const live = svc();
     if (!live) return unavailable(res);
@@ -3450,7 +3459,7 @@ export function createOperatorAgentsRouter(
         res.status(404).json({ error: 'not_found' });
         return;
       }
-      const available = !archetypeOmits(agent, 'fast_path');
+      const available = !blueprintOmits(agent, 'fast_path');
       res.json({
         slug: agent.slug,
         enabled: available && agent.fastLane !== false,
@@ -3475,7 +3484,7 @@ export function createOperatorAgentsRouter(
         res.status(404).json({ error: 'not_found' });
         return;
       }
-      if (body.enabled) assertArchetypeAllows(agent, 'fast_path');
+      if (body.enabled) assertBlueprintAllows(agent, 'fast_path');
       const previous = agent.fastLane !== false;
       const revision = await claimRevision(live.store, agent.id, 'fast_lane', expected);
       await live.store.updateAgent(agent.id, { fastLane: body.enabled });
@@ -3739,7 +3748,7 @@ export function createOperatorAgentsRouter(
               instructions: identity.instructions,
               personality: identity.personality,
               quality: identity.quality,
-              archetype: archetypeOf(updated),
+              blueprint: blueprintOf(updated),
             },
             agentPersonalityFamilies(updated, live.registry.runModelFor(updated)),
           );
@@ -3833,7 +3842,7 @@ export function createOperatorAgentsRouter(
           channelKey,
           agent.id,
         );
-        if (body.enabled) assertArchetypeAllows(agent, 'agent_to_agent');
+        if (body.enabled) assertBlueprintAllows(agent, 'agent_to_agent');
         const row = await live.store.upsertAgentChannelPolicy({
           channelType,
           channelKey,
@@ -3981,7 +3990,7 @@ export function createOperatorAgentsRouter(
       const entry = agentTemplateFromAgent({
         slug: agent.slug,
         name: agent.name,
-        archetype: archetypeOf(agent),
+        blueprint: blueprintOf(agent),
         identity,
         capabilities,
         // ADR-0433 — the setting as a turn reads it (anything but an
@@ -4048,17 +4057,17 @@ export function createOperatorAgentsRouter(
       // field cannot wipe it; an explicit null clears it.
       const language =
         body.language === undefined ? (before?.language ?? null) : (body.language ?? null);
-      // #2060 — a facilitator's identity is checked against the neutrality
+      // #2060 — a moderator's identity is checked against the neutrality
       // contract before anything is stored (personality bounds, instructions).
-      if (isArchetype(agent, FACILITATOR_ARCHETYPE)) {
-        assertFacilitatorIdentity({ instructions: body.instructions, personality, quality });
+      if (isBlueprint(agent, MODERATOR_BLUEPRINT)) {
+        assertModeratorIdentity({ instructions: body.instructions, personality, quality });
       }
       const compiled = composeForFamilies(
         {
           instructions: body.instructions ?? null,
           personality,
           quality,
-          archetype: archetypeOf(agent),
+          blueprint: blueprintOf(agent),
         },
         agentPersonalityFamilies(agent, live.registry.runModelFor(agent)),
       );
@@ -4364,8 +4373,8 @@ export function createOperatorAgentsRouter(
       // config through so a toggle never wipes a per-Agent configuration.
       const config = row?.config ?? {};
       const toggled = [{ pluginId: body.id, enabled: body.enabled }];
-      assertFacilitatorPluginGrants(existing, toggled, engineSources());
-      assertEngineOnlyForFacilitators(existing, toggled, engineSources());
+      assertModeratorPluginGrants(existing, toggled, engineSources());
+      assertEngineOnlyForModerators(existing, toggled, engineSources());
       if (refusedNonCapabilityGrant(res, existing, toggled, current)) return;
       // #2054 — a grant that gives the agent every connected system needs
       // the operator's explicit confirmation, and is audited.
@@ -5584,19 +5593,19 @@ export function createOperatorAgentsRouter(
         return;
       }
       const current = await live.store.listAgentPlugins(existing.id);
-      // S3c — a grant the agent already holds of an archetype plugin of
-      // ANOTHER archetype (a row from before #2088) is invalid, so the replace
+      // S3c — a grant the agent already holds of a blueprint plugin of
+      // ANOTHER blueprint (a row from before #2088) is invalid, so the replace
       // removes it, whether the request lists it or not; it never blocks the
       // operator's change of the other grants. A NEW such grant is still
       // refused below.
       const invalidHeld = new Set(
-        foreignArchetypeGrants(existing, current, engineSources().catalog).map((g) => g.pluginId),
+        foreignBlueprintGrants(existing, current, engineSources().catalog).map((g) => g.pluginId),
       );
       const plugins = body.plugins.filter((p) => !invalidHeld.has(p.id));
       // #2060 — checked before the first write, so a refused set changes nothing.
       const requested = plugins.map((p) => ({ pluginId: p.id, enabled: p.enabled }));
-      assertFacilitatorPluginGrants(existing, requested, engineSources());
-      assertEngineOnlyForFacilitators(existing, requested, engineSources());
+      assertModeratorPluginGrants(existing, requested, engineSources());
+      assertEngineOnlyForModerators(existing, requested, engineSources());
       if (refusedNonCapabilityGrant(res, existing, requested, current)) return;
       // #2054 — see the PATCH above.
       const gate = await requireBroadReachConfirmation({
@@ -5621,13 +5630,13 @@ export function createOperatorAgentsRouter(
             { pluginId: p.pluginId, enabled: p.enabled }, null);
           if (invalidHeld.has(p.pluginId)) {
             console.warn(
-              `[operator-agents] removed the invalid grant of archetype plugin '${p.pluginId}' from agent '${existing.slug}' with the replace of its grants`,
+              `[operator-agents] removed the invalid grant of blueprint plugin '${p.pluginId}' from agent '${existing.slug}' with the replace of its grants`,
             );
             await recordAudit({
               actor: auditActorFromRequest(req),
               action: 'agent.plugin_grant_revoked',
               target: `agent:${existing.id}`,
-              before: { plugin_id: p.pluginId, reason: 'foreign_archetype' },
+              before: { plugin_id: p.pluginId, reason: 'foreign_blueprint' },
             });
           }
         }
@@ -5680,9 +5689,9 @@ export function createOperatorAgentsRouter(
         res.status(404).json({ error: 'not_found' });
         return;
       }
-      // #2060 — a facilitator speaks only as its own identity, which is not
+      // #2060 — a moderator speaks only as its own identity, which is not
       // a binding. An empty set stays allowed, so stale rows can be cleared.
-      if (body.bindings.length > 0) assertArchetypeAllows(existing, 'channel_binding');
+      if (body.bindings.length > 0) assertBlueprintAllows(existing, 'channel_binding');
       const current = await live.store.listChannelBindingsForAgent(existing.id);
       // #1879 — a NEW binding must name a channel type an installed channel
       // routes; one it keeps may stay (its channel may be uninstalled).

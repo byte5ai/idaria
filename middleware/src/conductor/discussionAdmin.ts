@@ -6,8 +6,8 @@
 // workflow through the same path the reaper uses, which also releases the
 // conversation.
 //
-// It replaces the facilitation lens: facilitations are processes of the
-// facilitator plugin now and appear as execution scopes, not as Conductor
+// It replaces the moderation lens: moderations are processes of the
+// moderator plugin now and appear as execution scopes, not as Conductor
 // workflows.
 
 import type { JsonValue } from '@idaria/conductor-core';

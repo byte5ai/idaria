@@ -104,7 +104,7 @@ describe('transcribe_recording', () => {
         turnId: 't1',
         turnDate: '2026-08-21',
         sessionScope: 'meeting-42',
-        agentSlug: 'facilitator',
+        agentSlug: 'moderator',
         resolvedIdariaUserId: 'user-uuid-1',
       },
       () => tool.handle({ storage_key: AUDIO_KEY }),
@@ -115,7 +115,7 @@ describe('transcribe_recording', () => {
     assert.match(result, /2 Einträge/);
 
     // KG side — agent-qualified scope, one Turn per utterance, speaker prop.
-    const view = await graph.getSession('facilitator::meeting-42');
+    const view = await graph.getSession('moderator::meeting-42');
     assert.ok(view, 'expected the agent-qualified session in the graph');
     assert.equal(view.turns.length, 2);
     const speakers = view.turns
@@ -147,10 +147,10 @@ describe('transcribe_recording', () => {
         ...(remember !== undefined ? { remember } : {}),
       });
       await turnContext.run(
-        { turnId: 't1', turnDate: '2026-08-21', sessionScope: 'meeting-42', agentSlug: 'facilitator' },
+        { turnId: 't1', turnDate: '2026-08-21', sessionScope: 'meeting-42', agentSlug: 'moderator' },
         () => tool.handle({ storage_key: AUDIO_KEY }),
       );
-      const view = await graph.getSession('facilitator::meeting-42');
+      const view = await graph.getSession('moderator::meeting-42');
       assert.equal(view?.turns.length, 2, 'the conversation keeps the transcript either way');
       return view!.turns.map((t) => (t.turn.props as { tailOnly?: boolean }).tailOnly);
     };
@@ -165,12 +165,12 @@ describe('transcribe_recording', () => {
     await tool.handle({
       storage_key: AUDIO_KEY,
       language_hints: ['de'],
-      keyword_hints: ['Anna', 'Facilitator'],
+      keyword_hints: ['Anna', 'Moderator'],
       context: 'Daily Standup des idaria-Teams',
     });
     assert.deepEqual(service.seenOpts[0], {
       languageHints: ['de'],
-      keywordHints: ['Anna', 'Facilitator'],
+      keywordHints: ['Anna', 'Moderator'],
       context: 'Daily Standup des idaria-Teams',
     });
   });
@@ -288,7 +288,7 @@ describe('transcribe_recording', () => {
   it('surfaces quota exhaustion as the guardrail message', async () => {
     const service = fakeTranscription(TWO_SPEAKERS);
     service.transcribeFile = async () => {
-      throw new TranscriptionQuotaExceededError('facilitator', 600, 601);
+      throw new TranscriptionQuotaExceededError('moderator', 600, 601);
     };
     const { tool } = makeTool({ service });
     const result = await tool.handle({ storage_key: AUDIO_KEY });

@@ -24,7 +24,7 @@ das Plugin selbst spricht nie mit Menschen.
   der User etwas anderes will.
 - **Niemals**: eine Identität, eine Persönlichkeit, einen Charakter, eine Rolle, einen Tonfall,
   einen System-Prompt, `AGENT.md`, `prompt_partial`-Skills oder ein Plugin
-  vom kind `agent`/`archetype`. Die Felder `personality`, `quality` und `skill`
+  vom kind `agent`/`blueprint`. Die Felder `personality`, `quality` und `skill`
   gibt es in der Spec nicht; `patch_spec` lehnt sie ab. Wünscht sich der
   User einen Spezialisten mit eigenem Charakter („ein Strategie-Berater",
   „ein SEO-Experte"), erkläre kurz: Das ist ein **Agent** und entsteht im

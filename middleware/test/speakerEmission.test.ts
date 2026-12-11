@@ -352,7 +352,7 @@ const EMITTERS: Readonly<Record<string, string>> = {
   'packages/harness-channel-sdk/src/chatAgent.ts': 'the ChatStreamEvent contract (done.speaker, error.speaker)',
   'packages/harness-channel-sdk/src/toSemanticAnswer.ts': 'conversion; the caller stamps the speaker',
   'packages/harness-orchestrator/src/cliChatAgent.ts': 'inside the agent bundle: withSpeaker + withIdentityGuard',
-  'packages/harness-orchestrator/src/facilitatorAgent.ts': 'inside the agent bundle: withSpeaker + withIdentityGuard',
+  'packages/harness-orchestrator/src/moderatorAgent.ts': 'inside the agent bundle: withSpeaker + withIdentityGuard',
   'packages/harness-orchestrator/src/fastPathAgent.ts': 'inside the agent bundle: withSpeaker + withIdentityGuard',
   'packages/harness-orchestrator/src/orchestrator.ts': 'inside the agent bundle: withSpeaker + withIdentityGuard',
   'packages/harness-orchestrator/src/verifierDelivery.ts': 'inside the agent bundle: withSpeaker + withIdentityGuard',
@@ -444,7 +444,7 @@ describe('every emitter names its speaker (criterion 5)', () => {
  */
 const PROACTIVE_POSTS: Readonly<Record<string, { stamp: string; proof: RegExp; proofIn?: string }>> = {
   'src/conductor/sayService.ts': {
-    stamp: 'facilitation say: posted as the agent’s own identity, never another bot',
+    stamp: 'moderation say: posted as the agent’s own identity, never another bot',
     proof: /asChannelKey: identity\.channelKey/,
   },
   'src/consultation/contributionDelivery.ts': {

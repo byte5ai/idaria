@@ -447,12 +447,12 @@ for (const [GONE_KIND, CURRENT_KIND] of GONE_KINDS) describe(`ADR 0458, ADR 0459
         'manifest.yaml': manifest({ id: ID, kind: CURRENT_KIND, version: '1.0.0', capabilities: input.newCapabilities }),
         'plugin.ts': entryFile('new'),
       });
-      const run = (confirmArchetype?: boolean) =>
+      const run = (confirmBlueprint?: boolean) =>
         service.ingest({
           fileBuffer: zip,
           originalFilename: 'current.zip',
           uploadedBy: 'operator@example.com',
-          ...(confirmArchetype === undefined ? {} : { confirmArchetype }),
+          ...(confirmBlueprint === undefined ? {} : { confirmBlueprint }),
         });
       return { registry, catalog, started, kept, run, blocked, store };
     }
@@ -557,7 +557,7 @@ for (const [GONE_KIND, CURRENT_KIND] of GONE_KINDS) describe(`ADR 0458, ADR 0459
       const h = await updated({ oldCapabilities: [], newCapabilities: ['kernel:sandbox'] });
       const refused = await h.run();
       assert.equal(refused.ok, false);
-      assert.equal(refused.ok === false ? refused.code : undefined, 'package.archetype_confirmation_required');
+      assert.equal(refused.ok === false ? refused.code : undefined, 'package.blueprint_confirmation_required');
       assert.deepEqual(h.started, []);
 
       const confirmed = await h.run(true);

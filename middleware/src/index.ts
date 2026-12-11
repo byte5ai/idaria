@@ -152,7 +152,7 @@ import {
   type MaintenanceRunService,
 } from '@idaria/plugin-api';
 import { createModelPassthrough, systemFunctionOnlyService } from './platform/modelPassthrough.js';
-import { archetypeProcessesServiceName, SYSTEM_SPEAKER, type ArchetypeProcessesService } from '@idaria/plugin-api';
+import { blueprintProcessesServiceName, SYSTEM_SPEAKER, type BlueprintProcessesService } from '@idaria/plugin-api';
 import type { ProcessMemoryService, TranscriptionService } from '@idaria/plugin-api';
 import { PgTurnReceiptStore, startTurnReceiptReaper } from './receipts/store.js';
 import { createReceiptRoutes } from './receipts/routes.js';
@@ -185,7 +185,7 @@ import {
   createPluginVerdictLookup,
   type PluginVerdictLookup,
 } from './services/pluginVerdict.js';
-import { archetypeAdds, CHANNEL_KIND_BY_ORIGIN, archetypeOf, isWebChatSessionId, archetypeOmits, getArchetype, directDatabaseUrl, isPooledDatabaseUrl, labelProcessMemory, LabelledMemoryStore, withBulkPromotionGate, MemberBaselineGrantStore, resolveScopedBundle, type SystemNoticeRequest } from '@idaria/orchestrator';
+import { blueprintAdds, CHANNEL_KIND_BY_ORIGIN, blueprintOf, isWebChatSessionId, blueprintOmits, getBlueprint, directDatabaseUrl, isPooledDatabaseUrl, labelProcessMemory, LabelledMemoryStore, withBulkPromotionGate, MemberBaselineGrantStore, resolveScopedBundle, type SystemNoticeRequest } from '@idaria/orchestrator';
 import {
   buildSystemNotice,
   ChannelResolver as ManagementChannelResolver,
@@ -551,38 +551,38 @@ import {
   FileBuiltInOptOutStore,
 } from './plugins/builtInOptOuts.js';
 import {
-  facilitatorGrantablePluginIds,
-  resolveFacilitationEngine,
-  type FacilitationEngineSources,
-} from './platform/facilitatorGuard.js';
+  moderatorGrantablePluginIds,
+  resolveModerationEngine,
+  type ModerationEngineSources,
+} from './platform/moderatorGuard.js';
 import {
-  createFacilitatorRuntimeLookup,
-  FACILITATOR_CONVERSATIONS_SERVICE,
-} from './platform/facilitatorRuntimeService.js';
+  createModeratorRuntimeLookup,
+  MODERATOR_CONVERSATIONS_SERVICE,
+} from './platform/moderatorRuntimeService.js';
 import { publishSendServices } from './channels/sendServicesWiring.js';
 import { publishAgentTurnService } from './agents/agentTurnWiring.js';
 import { ChannelProviderRegistry } from './channels/sessionCapabilities/providerRegistry.js';
 import { wireSessionCapabilities } from './channels/sessionCapabilities/wiring.js';
 import {
-  attachEngineToFacilitators,
-  revokeForeignArchetypeGrants,
-  syncArchetypesAndAttachEngine,
-} from './platform/facilitatorEngineAttach.js';
-import { createArchetypeRegistrySync } from './platform/archetypeRegistrySync.js';
+  attachEngineToModerators,
+  revokeForeignBlueprintGrants,
+  syncBlueprintsAndAttachEngine,
+} from './platform/moderatorEngineAttach.js';
+import { createBlueprintRegistrySync } from './platform/blueprintRegistrySync.js';
 import { wireExecutionAuthorization, type ExecutionWiring } from './execution/wiring.js';
 import { AddressedMessageRouter } from './channels/addressedMessageRouter.js';
 import { LinkRequestRouter } from './channels/linkRequestRouter.js';
 import { PrivateMessageRouter } from './channels/privateMessageRouter.js';
-import { createArchetypeDatabase } from './platform/archetypeDatabase.js';
+import { createBlueprintDatabase } from './platform/blueprintDatabase.js';
 import { pluginRuntimeOf } from './plugins/pluginRuntimeOf.js';
 import { createAgentEndOfService } from './platform/agentEndOfService.js';
 import { createAgentSlugState } from './platform/agentSlugState.js';
 import { boundUnreachableOutcome, thrownChannelErrorText } from './channels/channelErrorText.js';
 import { createSystemNoticeOutbox } from './platform/systemNoticeOutbox.js';
-import { guardArchetypePluginUninstall } from './platform/archetypeUninstallGuard.js';
-import { createOperatorArchetypesRouter } from './routes/operatorArchetypes.js';
-import { createOperatorAgentArchetypeSettingsRouter } from './routes/operatorAgentArchetypeSettings.js';
-import { createAgentArchetypeSettingsStore } from './platform/agentArchetypeSettingsStore.js';
+import { guardBlueprintPluginUninstall } from './platform/blueprintUninstallGuard.js';
+import { createOperatorBlueprintsRouter } from './routes/operatorBlueprints.js';
+import { createOperatorAgentBlueprintSettingsRouter } from './routes/operatorAgentBlueprintSettings.js';
+import { createAgentBlueprintSettingsStore } from './platform/agentBlueprintSettingsStore.js';
 import { createOperatorExecutionRouter } from './routes/operatorExecution.js';
 import { createOperatorTurnsRouter } from './routes/operatorTurns.js';
 import { installModelCallHaltMirror } from './execution/modelCallHalts.js';
@@ -614,7 +614,7 @@ import { decideCliProfile } from '@idaria/orchestrator';
 import {
   claimModelCallGate,
   closeKernelSlots,
-  installArchetypeRegistry,
+  installBlueprintRegistry,
   installCliProfile,
   installConsultationRuns,
   installDatasetVaultKeyFallback,
@@ -924,8 +924,8 @@ const conductorActions = installConductorActionScope();
 const workflowStepTurns = installWorkflowStepTurns();
 // #2696 / ADR 0442 — the one setter of the CLI profile every spawn uses.
 const setCliProfileDir = installCliProfile();
-// #2696 / ADR 0442 — the one writer of the archetype registry, for the archetype sync.
-const registerArchetype = installArchetypeRegistry();
+// #2696 / ADR 0442 — the one writer of the blueprint registry, for the blueprint sync.
+const registerBlueprint = installBlueprintRegistry();
 // #2697 / ADR 0442 — the router's lookup setters (rooms, team rooms, groups).
 const routerLookups = installRouterLookups();
 // #2697 / ADR 0442 — the openers of engine turns (for the `agentTurn` service)
@@ -1354,7 +1354,7 @@ async function main(): Promise<void> {
     executionFor: (pluginId) => executionRef.current?.serviceFor(pluginId),
     log: (m) => console.log(m),
   });
-  // #2089 — who answers a message that addresses a facilitator while one of
+  // #2089 — who answers a message that addresses a moderator while one of
   // its processes listens for such messages (follow-up): the turn asks the
   // process's plugin first.
   const addressedMessageRouter = new AddressedMessageRouter({
@@ -1366,9 +1366,9 @@ async function main(): Promise<void> {
     },
     log: (m) => console.log(m),
   });
-  // #2089 — a request to link a conversation no process of the facilitator
+  // #2089 — a request to link a conversation no process of the moderator
   // reads (the chat of a scheduled meeting) as a session conversation: the
-  // turn asks the archetype plugin, the kernel records the request.
+  // turn asks the blueprint plugin, the kernel records the request.
   const linkRequestRouter = new LinkRequestRouter({
     sessions: () => executionRef.current?.sessions,
     isRead: (scope) =>
@@ -1417,7 +1417,7 @@ async function main(): Promise<void> {
       `${event.kind}:${event.occurredAt}:${event.members.map((member) => member.id).join(',')}`,
     );
   });
-  // #2043 — per caller: only the facilitation engine may read a roster as an
+  // #2043 — per caller: only the moderation engine may read a roster as an
   // agent (`{ agentSlug }`), and the kernel resolves that agent's identity.
   publishConversationRostersService({
     serviceRegistry,
@@ -1427,14 +1427,14 @@ async function main(): Promise<void> {
         .get<MultiOrchestratorRegistry>('orchestratorRegistry')
         ?.channelIdentityFor(agentSlug, channelType),
     isEngine: (pluginId) => {
-      const engine = resolveFacilitationEngine(facilitationEngineSources());
+      const engine = resolveModerationEngine(moderationEngineSources());
       return engine.state === 'bound' && engine.pluginId === pluginId;
     },
     log: (m) => console.log(m),
   });
   // Subscribe-only facade: agent plugins may LISTEN for membership events, but
   // emitting stays a channel-adapter privilege (CoreApi). A service-published
-  // emit() would let any granted plugin spoof `bot_added` — the Facilitator's
+  // emit() would let any granted plugin spoof `bot_added` — the Moderator's
   // handshake trigger — for conversations nobody invited it into.
   serviceRegistry.provide('conversationEvents', {
     subscribe: (fn: Parameters<ConversationEventHub['subscribe']>[0]) => conversationEventHub.subscribe(fn),
@@ -1772,16 +1772,16 @@ async function main(): Promise<void> {
     },
   });
   const ownIdentityPostLog = createOwnIdentityPostLog();
-  // #2088 — an installed plugin of kind `archetype` registers the archetype
-  // its manifest describes; see `platform/archetypeRegistrySync.ts`.
-  const archetypeRegistry = createArchetypeRegistrySync({
+  // #2088 — an installed plugin of kind `blueprint` registers the blueprint
+  // its manifest describes; see `platform/blueprintRegistrySync.ts`.
+  const blueprintRegistry = createBlueprintRegistrySync({
     sources: () => ({ installedRegistry, catalog: pluginCatalog }),
-    register: registerArchetype,
+    register: registerBlueprint,
     rows: () => serviceRegistry.get<Pool>('graphPool'),
     log: (m) => console.log(m),
   });
   // #2088 — end of service: what ends before an agent is disabled or deleted
-  // and before its archetype plugin is removed. Each affected home
+  // and before its blueprint plugin is removed. Each affected home
   // conversation gets one `system` notice through the channel's shared bot,
   // kept in an outbox so a restart still delivers it (criterion 37).
   const systemNoticeOutbox = createSystemNoticeOutbox({
@@ -1810,13 +1810,13 @@ async function main(): Promise<void> {
   systemNoticeOutbox.start(60_000);
   const emitSystemNotice = (notice: SystemNoticeRequest): Promise<void> => systemNoticeOutbox.emit(notice);
   const agentEndOfService = createAgentEndOfService({
-    // Only the plugin that delivers the archetype is asked; the same service
+    // Only the plugin that delivers the blueprint is asked; the same service
     // name provided by anybody else is not its process service.
-    processesFor: (archetypeId) => {
-      const source = getArchetype(archetypeId)?.source;
-      const name = archetypeProcessesServiceName(archetypeId);
+    processesFor: (blueprintId) => {
+      const source = getBlueprint(blueprintId)?.source;
+      const name = blueprintProcessesServiceName(blueprintId);
       if (!source || source === 'kernel' || !serviceRegistry.providedBy(source, name)) return undefined;
-      return serviceRegistry.get<ArchetypeProcessesService>(name);
+      return serviceRegistry.get<BlueprintProcessesService>(name);
     },
     endSubscriptionsOf: async (agentSlug, reason) =>
       (await conversationMessagesRef.current?.hub.endAllOf(agentSlug, reason)) ?? [],
@@ -1839,7 +1839,7 @@ async function main(): Promise<void> {
       (await routinesHandle?.runner.pauseRoutinesOfAgent(agent, agentEndedText(agent.name, reason))) ?? 0,
     log: (m) => console.log(m),
   });
-  const facilitationEngineSources = (): FacilitationEngineSources => ({
+  const moderationEngineSources = (): ModerationEngineSources => ({
     installedRegistry,
     catalog: pluginCatalog,
   });
@@ -2447,9 +2447,9 @@ async function main(): Promise<void> {
         : [];
       return Array.from(new Set([...reads, ...writes]));
     },
-    // #2060 — the one plugin a facilitator-kind agent may be granted.
-    facilitatorGrantable(): readonly string[] {
-      return facilitatorGrantablePluginIds(facilitationEngineSources());
+    // #2060 — the one plugin a moderator-kind agent may be granted.
+    moderatorGrantable(): readonly string[] {
+      return moderatorGrantablePluginIds(moderationEngineSources());
     },
   });
 
@@ -2539,7 +2539,7 @@ async function main(): Promise<void> {
   });
   modelCatalogSync.start(config.LLM_MODEL_DISCOVERY_INTERVAL_MS);
 
-  // Runtime for capability, model, archetype and system-function plugins
+  // Runtime for capability, model, blueprint and system-function plugins
   // (`pluginRuntimeOf` → `tool`). Their activate() registers directly into
   // the kernel's native-tool / route registries.
   // Service-type auto-discovery (no-restart): tracks which `serviceTypeRegistry`
@@ -2614,10 +2614,10 @@ async function main(): Promise<void> {
     kernelCapabilityGrantStore,
     // ADR-0420 — narrowed to the declaration at activation.
     directMessageGrantStore,
-    // #2088 — an archetype plugin's database: own schema, own login roles,
+    // #2088 — a blueprint plugin's database: own schema, own login roles,
     // never the pool above. The roles connect to the address the kernel
     // itself uses (through the pooler when that is a pooled address).
-    archetypeDatabase: createArchetypeDatabase({
+    blueprintDatabase: createBlueprintDatabase({
       adminPool: () => serviceRegistry.get<Pool>('graphPool'),
       connectionString: config.DATABASE_URL,
       secret: masterKey.key,
@@ -2759,7 +2759,7 @@ async function main(): Promise<void> {
 
   // --- Runtime plugin activation propagation ------------------------
   // A plugin activated AFTER boot (operator install, Hub/registry install,
-  // package re-upload, self-extension) may be the facilitation engine or carry
+  // package re-upload, self-extension) may be the moderation engine or carry
   // conversation subscriptions; `propagatePluginInstall` reconciles both. It
   // resolves its services LIVE from the serviceRegistry on every call, so it
   // works on a chat-disabled (key-less) boot too. Spec 2042 §5.10 — there are
@@ -2773,22 +2773,22 @@ async function main(): Promise<void> {
   // (#1491 / #1498), which made it a master key to every connected system.
   // The operator grants a capability plugin to the agents they pick (the
   // store's "grant to agents" step, `PATCH /api/v1/operator/agents/:slug/plugins`).
-  // The one exception is archetype-specific, not a default-agent attach: the
-  // facilitation engine goes to the facilitators (`attachFacilitationEngine`).
+  // The one exception is blueprint-specific, not a default-agent attach: the
+  // moderation engine goes to the moderators (`attachModerationEngine`).
 
-  /** #2043 — see `platform/facilitatorEngineAttach.ts`. Never throws. */
-  const attachFacilitationEngine = (): Promise<void> =>
-    syncArchetypesAndAttachEngine({
-      // Which archetypes are delivered, and by whom: always, also without a
+  /** #2043 — see `platform/moderatorEngineAttach.ts`. Never throws. */
+  const attachModerationEngine = (): Promise<void> =>
+    syncBlueprintsAndAttachEngine({
+      // Which blueprints are delivered, and by whom: always, also without a
       // config store (no LLM access yet), before anything is attached.
-      sync: () => archetypeRegistry.sync(),
+      sync: () => blueprintRegistry.sync(),
       getStore: () => serviceRegistry.get<MultiOrchestratorConfigStore>('configStore'),
       attach: async (store) => {
-        // S3c — first drop grants of an archetype plugin held by an agent of
-        // another archetype (rows from before #2088), each with a warning.
+        // S3c — first drop grants of a blueprint plugin held by an agent of
+        // another blueprint (rows from before #2088), each with a warning.
         // Runs at boot too, before the admin audit log exists.
-        await revokeForeignArchetypeGrants(store, pluginCatalog, (m) => console.warn(m));
-        await attachEngineToFacilitators(store, facilitationEngineSources(), (m) => console.log(m));
+        await revokeForeignBlueprintGrants(store, pluginCatalog, (m) => console.warn(m));
+        await attachEngineToModerators(store, moderationEngineSources(), (m) => console.log(m));
       },
       reload: () => serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry')?.reload(),
       log: (m) => console.error(m),
@@ -2796,9 +2796,9 @@ async function main(): Promise<void> {
 
   const propagatePluginInstall = async (pluginId: string): Promise<void> => {
     if (pluginId === ORCHESTRATOR_PLUGIN_ID) return;
-    // #2043 — an engine installed (or replaced) while facilitators exist is
+    // #2043 — an engine installed (or replaced) while moderators exist is
     // attached to them; nothing else ever is.
-    await attachFacilitationEngine();
+    await attachModerationEngine();
     void conversationMessagesRef.current?.reconcileNow();
     console.log(`[middleware] runtime plugin install propagated: ${pluginId}`);
   };
@@ -2897,15 +2897,15 @@ async function main(): Promise<void> {
           await propagatePluginInstall(agentId);
           return;
         case 'tool':
-          if (kind === 'archetype') {
-            // #2088 — its archetype is registered BEFORE the activation and
+          if (kind === 'blueprint') {
+            // #2088 — its blueprint is registered BEFORE the activation and
             // whatever the activation's outcome: the descriptor says what
-            // agents of the archetype never get, and that holds for a plugin
+            // agents of the blueprint never get, and that holds for a plugin
             // that did not start (it usually has no database grant yet at
             // this point).
-            await archetypeRegistry.sync();
+            await blueprintRegistry.sync();
             await toolPluginRuntime.activate(agentId);
-            // Attached to no agent; only to its own archetype's agents.
+            // Attached to no agent; only to its own blueprint's agents.
             await propagatePluginInstall(agentId);
             return;
           }
@@ -2936,10 +2936,10 @@ async function main(): Promise<void> {
     // with the installed entry; the data purges (ADR 0425/0426) read the
     // recorded one. Without a database there is nothing to purge later.
     recordKeptData: (agentId, pluginConfig) => teamsKeptPrefix.onUninstall(agentId, pluginConfig),
-    // #2088 — an uninstalled archetype plugin no longer delivers its archetype:
+    // #2088 — an uninstalled blueprint plugin no longer delivers its blueprint:
     // the kernel's own descriptor (where it has one) applies again.
     onUninstalled: async (agentId) => {
-      await archetypeRegistry.sync();
+      await blueprintRegistry.sync();
       // #1818 — the dedup threshold idaria recommended FOR this embedding
       // provider leaves with it; the next KG activation uses the default (or
       // the next provider's recommendation). An operator value stays.
@@ -2951,10 +2951,10 @@ async function main(): Promise<void> {
     },
     onUninstall: async (agentId, reason) => {
       // #2088 — FIRST, while the plugin is still installed and running: the
-      // agents of an archetype plugin go out of service and are disabled.
+      // agents of a blueprint plugin go out of service and are disabled.
       // Not on a reactivation (the plugin comes straight back).
       if (reason === 'uninstall') {
-        await guardArchetypePluginUninstall(agentId, {
+        await guardBlueprintPluginUninstall(agentId, {
           sources: () => ({ installedRegistry, catalog: pluginCatalog }),
           agents: () => {
             const store = serviceRegistry.get<MultiOrchestratorConfigStore>('configStore');
@@ -3032,7 +3032,7 @@ async function main(): Promise<void> {
           await channelRegistryRef?.deactivate(agentId);
           return;
         case 'tool':
-          // #2088 — includes kind `archetype`. It used to fall through to the
+          // #2088 — includes kind `blueprint`. It used to fall through to the
           // agent runtime, which knows no such plugin: its tools, routes and
           // services stayed registered after an uninstall.
           await toolPluginRuntime.deactivate(agentId);
@@ -3491,8 +3491,8 @@ async function main(): Promise<void> {
   // #1070 — the orchestrator plugin has now had its chance to provide
   // `configStore`; purge the bindings of plugins bootstrap removed above.
   await pendingBindingPurge.flush();
-  // #2043 — and the facilitation engine to facilitators that predate it.
-  await attachFacilitationEngine();
+  // #2043 — and the moderation engine to moderators that predate it.
+  await attachModerationEngine();
 
   // OB-61 fix (boot path) — when the operator completed /setup in a PRIOR
   // session, the anthropic key lives in the orchestrator's VAULT, not in ENV.
@@ -3540,8 +3540,8 @@ async function main(): Promise<void> {
       });
     }
   }
-  // #2066 — per-agent archetype settings (migration 0106); none without a database.
-  const agentArchetypeSettingsStore = graphPool ? createAgentArchetypeSettingsStore(graphPool) : undefined;
+  // #2066 — per-agent blueprint settings (migration 0106); none without a database.
+  const agentBlueprintSettingsStore = graphPool ? createAgentBlueprintSettingsStore(graphPool) : undefined;
   const graphTenantId = process.env['GRAPH_TENANT_ID'] ?? 'default';
 
   // Spec 2042 §5.10 — operator jobs and maintenance runs of the model
@@ -4543,10 +4543,10 @@ async function main(): Promise<void> {
       // (issue #456) — resolved from the same snapshot the registry built
       // this agent from, so tool surface and signature stay consistent.
       const skillsById = new Map((snapshot?.skills ?? []).map((s) => [s.id, s]));
-      // #2060 — an archetype without tool grants (the facilitator) may have
+      // #2060 — a blueprint without tool grants (the moderator) may have
       // working modes, but a mode never brings tools to it: no skill-bound
       // capability is hydrated for such an agent.
-      const workingModes = (archetypeOmits(entry.agent, 'tool_grant') ? [] : (snapshot?.workingModeLinks ?? []))
+      const workingModes = (blueprintOmits(entry.agent, 'tool_grant') ? [] : (snapshot?.workingModeLinks ?? []))
         .filter((l) => l.agentId === entry.agent.id)
         .map((l) => skillsById.get(l.skillId))
         .filter((s): s is NonNullable<typeof s> => s !== undefined);
@@ -4971,7 +4971,7 @@ async function main(): Promise<void> {
     createAgentTemplatesRouter({
       listPlugins: () => pluginCatalog.list().map((entry) => entry.plugin),
       isInstalled: (pluginId) => installedRegistry.has(pluginId),
-      isArchetypeRegistered: (archetypeId) => getArchetype(archetypeId) !== undefined,
+      isBlueprintRegistered: (blueprintId) => getBlueprint(blueprintId) !== undefined,
     }),
   );
 
@@ -6020,15 +6020,15 @@ async function main(): Promise<void> {
   // service is not published (no DATABASE_URL / orchestrator plugin not
   // active). Writes route through ConfigStore → trigger → reload bus →
   // registry.reload(), so the next request already sees the new config.
-  // #2066 — per-agent archetype settings (a facilitator's default methods and
+  // #2066 — per-agent blueprint settings (a moderator's default methods and
   // reminder policy). Mounted before the main agents router on the same path.
   app.use(
     '/api/v1/operator/agents',
     requireAuth,
-    createOperatorAgentArchetypeSettingsRouter({
+    createOperatorAgentBlueprintSettingsRouter({
       getAgent: async (slug) =>
         (await serviceRegistry.get<MultiOrchestratorConfigStore>('configStore')?.getAgentBySlug(slug)) ?? undefined,
-      getStore: () => agentArchetypeSettingsStore,
+      getStore: () => agentBlueprintSettingsStore,
       recordAudit: async (entry) => {
         await adminAudit?.record(entry);
       },
@@ -6052,7 +6052,7 @@ async function main(): Promise<void> {
       // Spec 2042 §5.3 — a purged agent's own bots are stopped first.
       releaseChannelIdentities: releaseAgentChannelBots,
       channelTypesOf: channelTypesOfPlugin,
-      getFacilitationEngineState: () => serviceRegistry.get<unknown>('facilitationEngine'),
+      getModerationEngineState: () => serviceRegistry.get<unknown>('moderationEngine'),
       getPluginCatalog: () => pluginCatalog,
       getInstalledRegistry: () => installedRegistry,
       // ADR-0384 — the team per agent, and its end when an agent is deleted.
@@ -6453,16 +6453,16 @@ async function main(): Promise<void> {
   );
 
   // Phase B+ — operator channels dashboard.
-  // #2088 — the archetypes agents can be created of, for the agent directory.
+  // #2088 — the blueprints agents can be created of, for the agent directory.
   app.use(
-    '/api/v1/operator/archetypes',
+    '/api/v1/operator/blueprints',
     requireAuth,
-    createOperatorArchetypesRouter({
+    createOperatorBlueprintsRouter({
       sources: () => ({ installedRegistry, catalog: pluginCatalog }),
-      listAgentArchetypes: async () => {
+      listAgentBlueprints: async () => {
         const store = serviceRegistry.get<MultiOrchestratorConfigStore>('configStore');
         if (!store) return undefined;
-        return (await store.listAgents()).map((agent) => archetypeOf(agent));
+        return (await store.listAgents()).map((agent) => blueprintOf(agent));
       },
     }),
   );
@@ -6478,7 +6478,7 @@ async function main(): Promise<void> {
     log: (m) => console.log(m),
   });
   modelCallHaltMirror.start(MODEL_CALL_HALT_REFRESH_MS);
-  // #2090 — open execution scopes of archetype plugins and the kill switch.
+  // #2090 — open execution scopes of blueprint plugins and the kill switch.
   app.use(
     '/api/v1/operator/execution',
     requireAuth,
@@ -6961,14 +6961,14 @@ async function main(): Promise<void> {
   let conversationMessages: ConversationMessagesWiring | undefined;
   // #2043 — readiness and session capabilities work without a database; only
   // their pushes follow message subscriptions.
-  // Asked by the orchestrator on every group turn of a facilitator.
+  // Asked by the orchestrator on every group turn of a moderator.
   serviceRegistry.provide(
-    FACILITATOR_CONVERSATIONS_SERVICE,
-    createFacilitatorRuntimeLookup({
+    MODERATOR_CONVERSATIONS_SERVICE,
+    createModeratorRuntimeLookup({
       getRegistry,
       getMessages: () => conversationMessages?.hub,
-      engineSources: facilitationEngineSources,
-      reportedEngineState: () => serviceRegistry.get<unknown>('facilitationEngine'),
+      engineSources: moderationEngineSources,
+      reportedEngineState: () => serviceRegistry.get<unknown>('moderationEngine'),
       ownPosts: ownIdentityPostLog,
       getPrivateMessages: () => privateMessageRouter,
       getAddressedMessages: () => addressedMessageRouter,
@@ -6981,7 +6981,7 @@ async function main(): Promise<void> {
     meetingSources: meetingSourceRegistry,
     getRegistry,
     getMessages: () => conversationMessages?.hub,
-    engineSources: facilitationEngineSources,
+    engineSources: moderationEngineSources,
     log: (m) => console.log(m),
   });
   if (graphPool) {
@@ -7014,7 +7014,7 @@ async function main(): Promise<void> {
         `[middleware] invite-index hydration skipped: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
-    const facilitationGroupStore = new ConductorGroupStore(graphPool);
+    const moderationGroupStore = new ConductorGroupStore(graphPool);
     const auditBindingChange = async (entry: {
       actor: string;
       action: 'bind' | 'unbind';
@@ -7034,7 +7034,7 @@ async function main(): Promise<void> {
     // the binding, close the group members (audited), and only then delete the
     // row — a failure keeps the row, so the attachment sweep retries it.
     // #2090 — execution scopes, conversation reservations and the kill switch
-    // of archetype plugins. Before the Conductor: its discussions share the
+    // of blueprint plugins. Before the Conductor: its discussions share the
     // reservation.
     executionRef.current = wireExecutionAuthorization({
       pool: graphPool,
@@ -7195,13 +7195,13 @@ async function main(): Promise<void> {
       }
       await lateConfigStore.removeChannelBinding(attachment.channelType, attachment.channelKey);
       await lateRegistry.reload();
-      // A row written by the plugin-era facilitation may still name a group
+      // A row written by the plugin-era moderation may still name a group
       // (nothing creates one any more). Its members are closed with it, and
       // the change is audited like before.
       if (attachment.groupKey) {
         const groupKey = attachment.groupKey;
-        for (const memberId of await facilitationGroupStore.resolve(groupKey)) {
-          await facilitationGroupStore.removeMember(groupKey, memberId);
+        for (const memberId of await moderationGroupStore.resolve(groupKey)) {
+          await moderationGroupStore.removeMember(groupKey, memberId);
           await adminAudit
             ?.record({
               // #775 class — a system label (the reaper) is not a uuid.
@@ -7209,14 +7209,14 @@ async function main(): Promise<void> {
               action: 'conductor.group_members_change',
               target: `conductor-group:${groupKey}`,
               before: { action: 'remove', memberId },
-              after: { members: await facilitationGroupStore.resolve(groupKey) },
+              after: { members: await moderationGroupStore.resolve(groupKey) },
             })
             .catch(() => undefined);
         }
       }
       await ephemeralAttachmentsStore.delete(attachment.id);
       // #2090 — the discussion is over: the conversation is free for the next
-      // process (a discussion or a facilitation).
+      // process (a discussion or a moderation).
       await executionRef.current?.store
         .release({
           channelType: attachment.channelType,
@@ -7320,7 +7320,7 @@ async function main(): Promise<void> {
       getRegistry,
       invites: observedInvites,
       botPresence,
-      engineSources: facilitationEngineSources,
+      engineSources: moderationEngineSources,
       getConfigStore: () => serviceRegistry.get<MultiOrchestratorConfigStore>('configStore'),
       listen: config.CONVERSATION_MESSAGES_LISTEN,
       // LISTEN needs one server session; a transaction-mode pooler (Neon's
@@ -7433,7 +7433,7 @@ async function main(): Promise<void> {
         log: (m) => console.warn(m),
       }),
       // #2090 — one reservation per conversation, shared by agent discussions
-      // and native facilitations. A reservation left by a discussion whose
+      // and native moderations. A reservation left by a discussion whose
       // attachment is gone is stale and is taken over.
       conversationReservations: {
         reserve: async (channelType, conversationId) => {
@@ -8526,12 +8526,12 @@ async function main(): Promise<void> {
             // old version as the new one.
             await toolPluginRuntime.deactivate(agentId);
             // #2088 — an update may be the version that turns the plugin into
-            // an archetype plugin, or one that changes its descriptor. Same
+            // a blueprint plugin, or one that changes its descriptor. Same
             // order as a first install: the registry first, whatever the
-            // activation's outcome. (Kind `archetype` used to fall through to
+            // activation's outcome. (Kind `blueprint` used to fall through to
             // the agent runtime here: the old version kept running and the new
             // one failed on its duplicate services.)
-            if (kind === 'archetype') await archetypeRegistry.sync();
+            if (kind === 'blueprint') await blueprintRegistry.sync();
             await toolPluginRuntime.activate(agentId);
             return;
           }
@@ -8679,7 +8679,7 @@ async function main(): Promise<void> {
       catalog: pluginCatalog,
       hasPackage: (id) => hasPackage(id, packageSources),
       reactivate: reactivateAgent,
-      onGrantsChanged: () => attachFacilitationEngine(),
+      onGrantsChanged: () => attachModerationEngine(),
       restartPending: (agentId) => installService.restartPending(agentId),
       // Spec 2042 §5.10 — setup options come from the tool the plugin
       // registered with the kernel.
@@ -9796,8 +9796,8 @@ async function main(): Promise<void> {
     identityFor: (agentSlug: string, channelType: string) =>
       getRegistry()?.channelIdentityFor(agentSlug, channelType),
     ...(conversationMessages ? { subscriptions: conversationMessages.hub } : {}),
-    archetypeAddsOwnIdentitySend: (agentSlug: string) =>
-      archetypeAdds(getRegistry()?.get(agentSlug)?.agent, 'own_identity_send'),
+    blueprintAddsOwnIdentitySend: (agentSlug: string) =>
+      blueprintAdds(getRegistry()?.get(agentSlug)?.agent, 'own_identity_send'),
     getRoster: (
       channelType: string,
       conversationId: string,
@@ -9821,17 +9821,17 @@ async function main(): Promise<void> {
     disclosure: ownIdentitySend.disclosure,
     log: (m) => console.log(m),
   });
-  // #2043 — 'agentTurn@2': the engine runs a turn as a facilitator, as an
+  // #2043 — 'agentTurn@2': the engine runs a turn as a moderator, as an
   // authorized action under an execution scope, and gets the text back unposted.
   publishAgentTurnService({
     serviceRegistry,
     getRegistry,
     engineTurns,
     ...(conversationMessages ? { messages: conversationMessages.hub } : {}),
-    engineSources: facilitationEngineSources,
+    engineSources: moderationEngineSources,
     executionFor: (pluginId) => executionRef.current?.serviceFor(pluginId),
     maxTurnsPerMinute: config.AGENT_TURN_MAX_PER_MINUTE,
-    // #2048 — the audience of a facilitator's turn is the conversation, read
+    // #2048 — the audience of a moderator's turn is the conversation, read
     // as the agent's OWN identity (never the default bot's view).
     roster: async (channelType, conversationId, agentSlug) => {
       const identity = getRegistry()?.channelIdentityFor(agentSlug, channelType);
@@ -9844,8 +9844,8 @@ async function main(): Promise<void> {
       const raw = installedRegistry.get('@idaria/orchestrator')?.config?.['ai_disclosure_locale'];
       return typeof raw === 'string' && raw.trim().length > 0 ? raw.trim() : undefined;
     },
-    // #2066 — the facilitator's default methods and reminder policy.
-    ...(agentArchetypeSettingsStore ? { archetypeSettings: (agentId: string) => agentArchetypeSettingsStore.get(agentId) } : {}),
+    // #2066 — the moderator's default methods and reminder policy.
+    ...(agentBlueprintSettingsStore ? { blueprintSettings: (agentId: string) => agentBlueprintSettingsStore.get(agentId) } : {}),
     log: (m) => console.log(m),
   });
   const kernelTargetedDelivery = createTargetedDeliveryService({

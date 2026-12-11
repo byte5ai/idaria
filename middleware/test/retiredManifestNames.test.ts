@@ -1,6 +1,6 @@
 /**
- * ADR 0460, ADR 0461, ADR 0462 — a manifest that still uses a name the hard
- * cut removed is refused BY NAME at every door, with what to write instead:
+ * ADR 0460, ADR 0461, ADR 0462, ADR 0456, ADR 0457 — a manifest that still
+ * uses a name the hard cut removed is refused BY NAME at every door, with what to write instead:
  *
  *   upload   `422 package.retired_manifest_name` / `package.retired_permission`
  *   install  `422 install.retired_manifest_name` / `install.retired_permission`
@@ -53,9 +53,9 @@ lifecycle:
 ${extra}`;
 }
 
-function archetypeBlock(omits: readonly string[], reasons: Readonly<Record<string, string>> = {}): string {
+function blueprintBlock(omits: readonly string[], reasons: Readonly<Record<string, string>> = {}): string {
   return [
-    'archetype:',
+    'blueprint:',
     '  id: "old-words"',
     `  omits: [${omits.join(', ')}]`,
     ...(Object.keys(reasons).length > 0
@@ -82,37 +82,37 @@ interface Case {
 
 const CASES: readonly Case[] = [
   {
-    label: 'ADR 0460: archetype.omits names persona_skill',
-    kind: 'archetype',
-    old: archetypeBlock(['persona_skill']),
-    current: archetypeBlock(['working_mode']),
+    label: 'ADR 0460: blueprint.omits names persona_skill',
+    kind: 'blueprint',
+    old: blueprintBlock(['persona_skill']),
+    current: blueprintBlock(['working_mode']),
     reason: 'retired_manifest_name',
-    field: 'archetype.omits',
+    field: 'blueprint.omits',
     name: 'persona_skill',
     renamedTo: 'working_mode',
-    says: /archetype\.omits names 'persona_skill', which is called 'working_mode' since ADR 0460: rename it in the manifest/,
+    says: /blueprint\.omits names 'persona_skill', which is called 'working_mode' since ADR 0460: rename it in the manifest/,
   },
   {
-    label: 'ADR 0462: archetype.omits names sub_agent',
-    kind: 'archetype',
-    old: archetypeBlock(['sub_agent']),
-    current: archetypeBlock(['helper']),
+    label: 'ADR 0462: blueprint.omits names sub_agent',
+    kind: 'blueprint',
+    old: blueprintBlock(['sub_agent']),
+    current: blueprintBlock(['helper']),
     reason: 'retired_manifest_name',
-    field: 'archetype.omits',
+    field: 'blueprint.omits',
     name: 'sub_agent',
     renamedTo: 'helper',
-    says: /archetype\.omits names 'sub_agent', which is called 'helper' since ADR 0462: rename it in the manifest/,
+    says: /blueprint\.omits names 'sub_agent', which is called 'helper' since ADR 0462: rename it in the manifest/,
   },
   {
-    label: 'ADR 0462: archetype.omission_reasons is keyed by sub_agent',
-    kind: 'archetype',
-    old: archetypeBlock(['helper'], { sub_agent: 'no helpers' }),
-    current: archetypeBlock(['helper'], { helper: 'no helpers' }),
+    label: 'ADR 0462: blueprint.omission_reasons is keyed by sub_agent',
+    kind: 'blueprint',
+    old: blueprintBlock(['helper'], { sub_agent: 'no helpers' }),
+    current: blueprintBlock(['helper'], { helper: 'no helpers' }),
     reason: 'retired_manifest_name',
-    field: 'archetype.omission_reasons',
+    field: 'blueprint.omission_reasons',
     name: 'sub_agent',
     renamedTo: 'helper',
-    says: /archetype\.omission_reasons names 'sub_agent', which is called 'helper' since ADR 0462/,
+    says: /blueprint\.omission_reasons names 'sub_agent', which is called 'helper' since ADR 0462/,
   },
   {
     label: 'ADR 0461: an agent template carries the key persona',
@@ -124,6 +124,50 @@ const CASES: readonly Case[] = [
     name: 'persona',
     renamedTo: 'personality',
     says: /agent_templates\[0\]\.persona: the key is called 'personality' since ADR 0461: rename it in the manifest/,
+  },
+  {
+    label: 'ADR 0457: a blueprint plugin still carries the block archetype',
+    kind: 'blueprint',
+    old: 'archetype:\n  id: "old-words"\n  omits: [memory]\n',
+    current: blueprintBlock(['memory']),
+    reason: 'retired_manifest_name',
+    field: 'archetype',
+    name: 'archetype',
+    renamedTo: 'blueprint',
+    says: /the block 'archetype:' is called 'blueprint:' since ADR 0457: rename it in the manifest/,
+  },
+  {
+    label: 'ADR 0456: a blueprint plugin still delivers the id facilitator',
+    kind: 'blueprint',
+    old: 'blueprint:\n  id: "facilitator"\n  omits: [memory]\n',
+    current: 'blueprint:\n  id: "moderator"\n  omits: [memory]\n',
+    reason: 'retired_manifest_name',
+    field: 'blueprint.id',
+    name: 'facilitator',
+    renamedTo: 'moderator',
+    says: /blueprint\.id names the blueprint 'facilitator', which is called 'moderator' since ADR 0456: rename it in the manifest/,
+  },
+  {
+    label: 'ADR 0457: an agent template carries the key archetype',
+    kind: 'agent-template',
+    old: 'agent_templates:\n  - id: "warm"\n    name: "Warm"\n    archetype: "standard"\n',
+    current: 'agent_templates:\n  - id: "warm"\n    name: "Warm"\n    blueprint: "standard"\n',
+    reason: 'retired_manifest_name',
+    field: 'agent_templates[0].archetype',
+    name: 'archetype',
+    renamedTo: 'blueprint',
+    says: /agent_templates\[0\]\.archetype: the key is called 'blueprint' since ADR 0457: rename it in the manifest/,
+  },
+  {
+    label: 'ADR 0456: an agent template is for the blueprint facilitator',
+    kind: 'agent-template',
+    old: 'agent_templates:\n  - id: "mo"\n    name: "Mo"\n    blueprint: "facilitator"\n',
+    current: 'agent_templates:\n  - id: "mo"\n    name: "Mo"\n    blueprint: "moderator"\n',
+    reason: 'retired_manifest_name',
+    field: 'agent_templates[0].blueprint',
+    name: 'facilitator',
+    renamedTo: 'moderator',
+    says: /agent_templates\[0\]\.blueprint names the blueprint 'facilitator', which is called 'moderator' since ADR 0456/,
   },
   {
     label: 'ADR 0462: permissions.subAgents is declared',
@@ -173,7 +217,7 @@ async function writePackage(dir: string, manifestText: string): Promise<string> 
   return dir;
 }
 
-describe('ADR 0460, ADR 0461, ADR 0462 — a manifest with a retired name is refused by name', () => {
+describe('ADR 0460, ADR 0461, ADR 0462, ADR 0456, ADR 0457 — a manifest with a retired name is refused by name', () => {
   let root: string;
   let warn: typeof console.warn;
   let warnings: string[];
@@ -300,7 +344,7 @@ describe('ADR 0460, ADR 0461, ADR 0462 — a manifest with a retired name is ref
   }
 
   it('boot: an inactive plugin stays inactive, and a plugin blocked for another reason keeps its block', async () => {
-    const catalog = await catalogOver(manifest('archetype', archetypeBlock(['sub_agent'])));
+    const catalog = await catalogOver(manifest('blueprint', blueprintBlock(['sub_agent'])));
     const registry = new InMemoryInstalledRegistry();
     await registry.register({ id: ID, installed_version: '1.0.0', installed_at: '2026-11-01T00:00:00.000Z', status: 'inactive', config: {} });
     assert.deepEqual(await blockRetiredAgentPlugins({ registry, catalog, log: () => undefined }), []);
@@ -315,7 +359,7 @@ describe('ADR 0460, ADR 0461, ADR 0462 — a manifest with a retired name is ref
 
   it('an upload of the corrected version lifts the block and starts the plugin without a restart', async () => {
     const store = memoryStore();
-    const oldDir = await writePackage(path.join(root, 'packages', 'old'), manifest('archetype', archetypeBlock(['sub_agent', 'persona_skill']), '0.9.0'));
+    const oldDir = await writePackage(path.join(root, 'packages', 'old'), manifest('blueprint', blueprintBlock(['sub_agent', 'persona_skill']), '0.9.0'));
     await store.register({
       id: ID,
       version: '0.9.0',
@@ -351,16 +395,16 @@ describe('ADR 0460, ADR 0461, ADR 0462 — a manifest with a retired name is ref
     });
     const result = await service.ingest({
       fileBuffer: await buildZip({
-        'manifest.yaml': manifest('archetype', archetypeBlock(['helper', 'working_mode']), '1.0.0'),
+        'manifest.yaml': manifest('blueprint', blueprintBlock(['helper', 'working_mode']), '1.0.0'),
         'dist/plugin.js': ENTRY,
       }),
       originalFilename: 'corrected.zip',
       uploadedBy: 'operator@example.com',
-      confirmArchetype: true,
+      confirmBlueprint: true,
     });
 
     assert.equal(result.ok, true, JSON.stringify(result));
-    assert.deepEqual(catalog.get(ID)?.plugin.archetype?.omits, ['helper', 'working_mode']);
+    assert.deepEqual(catalog.get(ID)?.plugin.blueprint?.omits, ['helper', 'working_mode']);
     assert.equal(catalog.retiredManifestNameOf(ID), undefined);
     assert.deepEqual(started, [ID]);
     const entry = registry.get(ID);
@@ -370,12 +414,12 @@ describe('ADR 0460, ADR 0461, ADR 0462 — a manifest with a retired name is ref
   });
 
   it('names nothing in a manifest that is unreadable for another reason, or of another kind', async () => {
-    // An `archetype:` block is only read for kind archetype; the loader ignores it elsewhere.
-    assert.equal(retiredManifestNameOf({ identity: { kind: 'tool' }, archetype: { omits: ['sub_agent'] } }), undefined);
-    assert.equal(retiredManifestNameOf({ identity: { kind: 'archetype' }, archetype: { omits: ['helper'] } }), undefined);
+    // An `blueprint:` block is only read for kind blueprint; the loader ignores it elsewhere.
+    assert.equal(retiredManifestNameOf({ identity: { kind: 'tool' }, blueprint: { omits: ['sub_agent'] } }), undefined);
+    assert.equal(retiredManifestNameOf({ identity: { kind: 'blueprint' }, blueprint: { omits: ['helper'] } }), undefined);
     assert.equal(retiredManifestNameOf(null), undefined);
     const file = path.join(root, 'manifest.yaml');
-    await fs.writeFile(file, manifest('tool', archetypeBlock(['sub_agent'])));
+    await fs.writeFile(file, manifest('tool', blueprintBlock(['sub_agent'])));
     assert.equal((await loadManifestFromPath(file))?.plugin.id, ID, 'ignored block: the manifest loads as before');
   });
 });

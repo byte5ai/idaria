@@ -242,7 +242,7 @@ async function readInSavepoint<T extends object>(
 }
 
 /** The kernel holds the migration role of an own-database plugin without
- *  INHERIT (`archetypeDatabase.ts`); the grant is repeated as ADR 0425's purge
+ *  INHERIT (`blueprintDatabase.ts`); the grant is repeated as ADR 0425's purge
  *  does, so a membership revoked by hand fails here with 42501 and a name. */
 async function grantTargetRoles(client: PoolClient, targets: readonly PluginTableTarget[]): Promise<void> {
   const roles = new Map<string, string>();

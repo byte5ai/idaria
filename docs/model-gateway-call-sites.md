@@ -98,7 +98,7 @@ Line numbers drift; the names are what to search for.
 | Conductor steps, schedules, `routes/chat.ts`, `orchestratorDispatcher.ts` | complete | AT | through the agent's chat agent |
 | `agents/agentTurnService.ts` (`agentTurn@2`) | complete | ES with AT nested | |
 | `plugins/routines/routineRunner.ts` | complete | AT | every run (scheduled through its trigger, or "run now" from the route or a chat action) is the turn of the agent that runs it, screener and emitter included |
-| `src/platform/pluginContext.ts` `ctx.llm` | complete | the caller's; archetype plugins only ES | **NONE from a plugin's `activate()`, `ctx.jobs` handler or timer** |
+| `src/platform/pluginContext.ts` `ctx.llm` | complete | the caller's; blueprint plugins only ES | **NONE from a plugin's `activate()`, `ctx.jobs` handler or timer** |
 | channel plugins' `transcription.transcribeFile`, `topicDetector.classify` | transcribe; embed, complete | IP | `inboundProcessing`; `transcribeStream` is not wrapped |
 | `src/mcp/publicMcpServer.ts` tool dispatch | any | AT | the turn of the agent the API key is bound to (S3b) |
 | `src/platform/modelPassthrough.ts` `forwardAnthropicMessages` (dev platform's coding jobs) | complete | OJ:`<plugin>:<kind>` (`operatorJobs@1`) | the system function's proxy, no provider key of its own |

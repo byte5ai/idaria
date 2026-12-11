@@ -4,7 +4,7 @@
  * conversation and answers with a `system` notice. Deterministic, no model.
  *
  * Only agents available to the sender in this channel can be selected or are
- * listed; an agent reached only through its own identity (a facilitator) is
+ * listed; an agent reached only through its own identity (a moderator) is
  * neither.
  */
 

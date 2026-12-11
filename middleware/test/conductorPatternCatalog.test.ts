@@ -13,15 +13,17 @@ import { loadPatternCatalog } from '../src/conductor/patternCatalog.js';
 // valid (same contract as conductorTemplateCatalog.test.ts for templates/).
 
 describe('bundled pattern catalog', () => {
-  it('ships a valid discussion pattern and no facilitation pattern (#2043)', () => {
+  it('ships a valid discussion pattern and no moderation pattern (#2043)', () => {
     const catalog = loadPatternCatalog({ log: (m) => assert.fail(`unexpected loader warning: ${m}`) });
     const discussion = catalog.get('discussion');
     assert.ok(discussion, 'patterns/discussion.json must load');
     assert.deepEqual(checkTemplateManifest(discussion).errors, []);
-    // Facilitation is no workflow pattern any more: the engine plugin runs it
-    // through the kernel's facilitator services. A plugin of the earlier
+    // Moderation is no workflow pattern any more: the engine plugin runs it
+    // through the kernel's moderator services. A plugin of the earlier
     // generation asking for the pattern gets "unknown pattern", not a run.
+    // The id that generation asked for was the former word.
     assert.equal(catalog.get('facilitation'), undefined);
+    assert.equal(catalog.get('moderation'), undefined);
     assert.deepEqual(catalog.list().map((p) => p.id), ['discussion']);
   });
 

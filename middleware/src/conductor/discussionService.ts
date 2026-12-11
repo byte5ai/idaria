@@ -31,7 +31,7 @@ export class DiscussionInvalidInputError extends Error {
   }
 }
 
-/** The conversation already carries someone else's live facilitation/discussion.
+/** The conversation already carries someone else's live moderation/discussion.
  *  `conductor_ephemeral_attachments` is UNIQUE per conversation, and two agents
  *  moderating the same chat was the exact #330 field-report incident. */
 export class DiscussionConversationBusyError extends Error {
@@ -96,8 +96,8 @@ export interface DiscussionServiceDeps {
   identityFor?: AgentChannelIdentityResolver;
   /**
    * #2090 (spec 2043 §5.3) — the reservation a conversation's one running
-   * process holds, shared with native facilitations. A discussion takes it
-   * before it claims the floor and is refused while a facilitation holds it.
+   * process holds, shared with native moderations. A discussion takes it
+   * before it claims the floor and is refused while a moderation holds it.
    * Absent (no database-backed kernel store): the Conductor's own row is the
    * only guard, as before.
    */
@@ -120,7 +120,7 @@ export interface DiscussionServiceDeps {
 export type DiscussionMutualGrant = (agentSlugA: string, agentSlugB: string, channelType: string) => Promise<boolean>;
 
 export interface DiscussionReservations {
-  /** `false`: another kind of process (a facilitation) holds the conversation. */
+  /** `false`: another kind of process (a moderation) holds the conversation. */
   reserve(channelType: string, conversationId: string): Promise<boolean>;
   release(channelType: string, conversationId: string, reason: string): Promise<void>;
 }
@@ -185,11 +185,11 @@ export class ConductorDiscussionService {
       throw new DiscussionConversationBusyError(existing.workflowId);
     }
 
-    // The shared reservation, before the floor is claimed: a facilitation in
+    // The shared reservation, before the floor is claimed: a moderation in
     // this conversation refuses the discussion, and a discussion that holds
-    // it refuses a facilitation.
+    // it refuses a moderation.
     if (this.deps.reservations && !(await this.deps.reservations.reserve(channelType, conversationId))) {
-      throw new DiscussionConversationBusyError('', 'a facilitation is running in this conversation');
+      throw new DiscussionConversationBusyError('', 'a moderation is running in this conversation');
     }
     try {
       return await this.claimAndStart({ input, agentA, participants, topic, guidingQuestion, channelType, conversationId, maxTurns });

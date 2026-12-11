@@ -13,7 +13,7 @@ ADR-0014); ein Plugin liefert genau eines davon:
 | `skill` | Capability: Know-how, auch ohne Code | – (reine Daten möglich) | |
 | `channel` | Wo Menschen Agenten erreichen (Transport + Adapter) | **`ChannelHandle` über `activate(ctx, core)`** | `@idaria/channel-whatsapp` |
 | `model` | Ein Modell (Text, Embeddings, Transkription); nur der Modell-Gateway ruft es | Provider über `llm_provider:` / `ctx.services.provide` | `idaria-llm-mistral` |
-| `archetype` | Ein Blueprint (§1) | Prozess-Dienste | `idaria-agent-facilitator` |
+| `blueprint` | Ein Blueprint (§1) | Prozess-Dienste | `idaria-agent-facilitator` |
 | `system-function` | Infrastruktur von idaria selbst | beliebig | `@idaria/verifier` |
 | `agent-template` | Vorlagen für Agenten (inaktive Metadaten, §1) | – (reine Daten, kein Code) | |
 
@@ -121,7 +121,7 @@ Bei vagem „Plugin" zuerst klären, was es liefern soll (Tabelle oben):
   Identität gehört dem Kernel. **Keine** `capabilities`/`playbook`/`skills`. → §4b.
 - **`model`** — hält Modell-Credentials und spricht mit Modell-APIs. Nur
   Modell-Plugins dürfen das (siehe „Modellzugriff und Netz“ unten).
-- **`archetype`**, **`system-function`**: Installation verlangt eine
+- **`blueprint`**, **`system-function`**: Installation verlangt eine
   ausdrückliche Bestätigung, ebenso ein Update, das ein Plugin zur
   Systemfunktion macht (`becomes_system_function`). Eine Systemfunktion, die für
   einen bestimmten Agenten arbeitet (etwa der Canvas-Helfer
@@ -213,7 +213,7 @@ Blueprint-Plugins dürfen zusätzlich Vorlagen mitliefern, die sie nutzen.
 ```yaml
 agent_templates:
   - id: "hr-assistant"            # a-z 0-9 -, eindeutig im Paket
-    archetype: "standard"         # optional, Default standard
+    blueprint: "standard"         # optional, Default standard
     name: "Hanna"                 # vorgeschlagener Name
     short_description: "HR-Kollegin"        # ≤ 80 Zeichen
     long_description: "Beantwortet Fragen zu Urlaub und Abrechnung."
@@ -276,7 +276,7 @@ und die Vorbelegung über `GET /api/v1/admin/agent-templates/prefill?plugin=…&
 
 ---
 
-### `kind: archetype` — ein Blueprint-Plugin
+### `kind: blueprint` — ein Blueprint-Plugin
 
 Ein Blueprint-Plugin liefert **einen Blueprint** (das Berufsbild eines
 Agenten, siehe `docs/terminology.md`). Es wird keinem Agenten angehängt; der
@@ -287,19 +287,19 @@ Das Manifest trägt den Deskriptor, den der Kernel durchsetzt:
 
 ```yaml
 identity:
-  kind: "archetype"
-archetype:
-  id: "facilitator"                # klein, a-z 0-9 -, nicht "standard"
-  label: { en: "Facilitator", de: "Facilitator" }
-  label_plural: { en: "Facilitators", de: "Facilitatoren" }
+  kind: "blueprint"
+blueprint:
+  id: "moderator"                # klein, a-z 0-9 -, nicht "standard"
+  label: { en: "Moderator", de: "Moderator" }
+  label_plural: { en: "Moderators", de: "Moderatoren" }
   description: { en: "…", de: "…" }
-  noun: "a facilitator"            # für Ablehnungssätze der API
+  noun: "a moderator"            # für Ablehnungssätze der API
   omits: [plugin_grant, tool_grant, memory, default_agent, channel_binding,
           working_mode, fast_path, agent_to_agent, consultation, helper,
           assistance]              # Pflicht, darf leer sein
   omission_reasons: { memory: "…" }
   adds: [conversation_messages, agent_turn, own_identity_send,
-         session_capabilities]     # Kern-Dienste nur für Agenten des Archetyps
+         session_capabilities]     # Kern-Dienste nur für Agenten des Blueprints
   requires: [own_channel_identity]
   role_contract: |                 # schließt die Identität jedes Agenten ab
     …
@@ -312,7 +312,7 @@ archetype:
 - Die Installation verlangt eine ausdrückliche Bestätigung; der Dialog zeigt
   genau diese Listen.
 - Zwei installierte Plugins für denselben Blueprint: keines wird registriert.
-- `compat.core` muss den Kernel verlangen, der `archetype` kennt (plugin-api
+- `compat.core` muss den Kernel verlangen, der `blueprint` kennt (plugin-api
   ≥ 1.60.0): ein älterer Kernel bietet das Plugin aus dem Hub gar nicht an.
 
 ## 2. Scaffold aus der Boilerplate (Capability-Plugin)
@@ -363,7 +363,7 @@ schema_version: "1"
 identity:
   id: "de.byte5.agent.<slug>"      # === package.json "name". byte5-privat: reverse-DNS;
                                    # public OSS: "@idaria/<slug>" (wie @idaria/plugin-office)
-  kind: "integration"              # integration | tool | skill | channel | model | archetype
+  kind: "integration"              # integration | tool | skill | channel | model | blueprint
                                    # | system-function | agent-template (agent/extension: Upload abgelehnt)
   domain: "<domain>"               # z.B. coaching, m365.sharepoint, whatsapp — lowercase, dotted
   name: "<Anzeigename>"

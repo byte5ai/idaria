@@ -109,7 +109,7 @@ describe('#2574 memory trees of a plugin', () => {
 });
 
 describe('#2574 unknown plg_ namespaces', () => {
-  it('lists only names no known id accounts for by prefix, evidence or archetype names', () => {
+  it('lists only names no known id accounts for by prefix, evidence or blueprint names', () => {
     const evidence: EvidenceIndex = new Map([
       ['@acme/a', { ledger: 'plg_acme_a_migrations', files: new Map(), ownsDatabase: false, warnings: [] }],
     ]);
@@ -130,11 +130,11 @@ describe('#2574 unknown plg_ namespaces', () => {
 });
 
 describe('#2574 listing summary (S16)', () => {
-  it('counts relations, estimated rows, archetype, owned rows and memory trees', () => {
+  it('counts relations, estimated rows, blueprint, owned rows and memory trees', () => {
     const summary = summaryOf(
       inventory({
         ledger_present: true,
-        archetype: {
+        blueprint: {
           schema: 'plg_x',
           schema_exists: true,
           relations: [table('plg_x_process', 10, true)],
@@ -154,9 +154,9 @@ describe('#2574 listing summary (S16)', () => {
       unattributed: 1,
       estimated_rows: 3 + 5 + 10,
       rows_estimated: true,
-      has_archetype: true,
-      archetype_schema: true,
-      archetype_roles: 1,
+      has_blueprint: true,
+      blueprint_schema: true,
+      blueprint_roles: 1,
       owned_rows: 4,
       kernel_tables_with_rows: 1,
       memory_trees: 1,

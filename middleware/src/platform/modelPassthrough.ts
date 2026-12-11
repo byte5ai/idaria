@@ -130,7 +130,7 @@ export function createModelPassthrough(deps: ModelPassthroughDeps): ModelPassthr
 
 /**
  * The service a caller resolves: built for its plugin id, refused to every
- * plugin that is not a system function (a capability or archetype plugin
+ * plugin that is not a system function (a capability or blueprint plugin
  * reaches models through `ctx.llm` in its caller's context).
  */
 export function systemFunctionOnlyService<T>(

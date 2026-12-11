@@ -4,7 +4,7 @@
  * its origin itself; nothing is inferred afterwards, and a turn started inside
  * another turn does not inherit the outer turn's origin.
  *
- * The routine path is pinned in `routineRunner.test.ts`, the facilitation
+ * The routine path is pinned in `routineRunner.test.ts`, the moderation
  * engine's turn in `agentTurnService.test.ts`.
  */
 

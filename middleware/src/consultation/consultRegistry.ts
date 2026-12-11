@@ -15,7 +15,7 @@ export interface ConsultRegistryEntry {
     readonly slug: string;
     readonly name: string;
     readonly status?: string;
-    readonly archetype?: string;
+    readonly blueprint?: string;
     readonly identityName?: string | null;
     readonly identityShortDescription?: string | null;
     readonly identityLanguage?: string | null;

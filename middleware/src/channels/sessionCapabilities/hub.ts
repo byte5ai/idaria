@@ -151,7 +151,7 @@ export class SessionCapabilityHub {
    * "not ready" into a sentence for the group; without this line the cause
    * (at the rollout: a Graph 400 for an id that was not a conversation id)
    * existed nowhere an operator could read it. Once per conversation and set
-   * of codes, so a facilitator that is asked again does not fill the log.
+   * of codes, so a moderator that is asked again does not fill the log.
    */
   private logRefusal(
     channelType: string,

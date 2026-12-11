@@ -33,7 +33,7 @@ import {
   attestationOf,
 } from '../packages/harness-orchestrator/src/attestedChannelTurn.js';
 import { installConsultationRuns } from '../packages/harness-orchestrator/src/consultation/consultationScope.js';
-import { updateConfirmationReasons } from '../src/plugins/archetypeUpdateConfirmation.js';
+import { updateConfirmationReasons } from '../src/plugins/blueprintUpdateConfirmation.js';
 import { addsTurnUploads, parseTurnUploadsDeclaration } from '../src/turnUploads/declaration.js';
 import { canonicalMediaType, detectMediaType } from '../src/turnUploads/mediaSignature.js';
 import type { ExpiredUploadRow, TurnUploadAuditRow, TurnUploadStore } from '../src/turnUploads/store.js';

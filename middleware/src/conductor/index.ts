@@ -258,7 +258,7 @@ export interface ConductorWiring {
 export async function wireConductor(deps: {
   pool: Pool;
   /** #2090 — the conversation reservation agent discussions share with
-   *  native facilitations (spec 2043 §5.3). */
+   *  native moderations (spec 2043 §5.3). */
   conversationReservations?: DiscussionReservations;
   app: Express;
   requireAuth: RequestHandler;

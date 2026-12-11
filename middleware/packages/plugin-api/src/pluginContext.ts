@@ -2418,8 +2418,8 @@ export class LlmModelNotAllowedError extends Error {
 }
 
 /**
- * Spec 2042 §5.10 — thrown by `ctx.llm` of an archetype plugin outside an
- * execution scope. Every model call of an archetype plugin's process runs
+ * Spec 2042 §5.10 — thrown by `ctx.llm` of a blueprint plugin outside an
+ * execution scope. Every model call of a blueprint plugin's process runs
  * through the kernel under a scope (deadline, budget, kill switch); the
  * plugin runs it through `agentTurn@2`, or calls `ctx.llm` while one of its
  * scope's actions runs.
@@ -2427,7 +2427,7 @@ export class LlmModelNotAllowedError extends Error {
 export class LlmScopeRequiredError extends Error {
   constructor(callerAgentId: string) {
     super(
-      `archetype plugin '${callerAgentId}' called ctx.llm outside an execution scope; an archetype plugin's model calls run only under a scope (spec 2042 §5.10)`,
+      `blueprint plugin '${callerAgentId}' called ctx.llm outside an execution scope; a blueprint plugin's model calls run only under a scope (spec 2042 §5.10)`,
     );
     this.name = 'LlmScopeRequiredError';
   }
@@ -2844,7 +2844,7 @@ export interface SqlAccessor {
   seedLedger?(opts: SeedLedgerOptions): Promise<LedgerSeedReport>;
   /**
    * #2088 — the Postgres schema this plugin's tables live in. Present for a
-   * plugin of kind `archetype` whose manifest does not require `graphPool`:
+   * plugin of kind `blueprint` whose manifest does not require `graphPool`:
    * such a plugin has a database of its own instead of the shared pool. It
    * reaches it as its own role, which can read and write this schema and
    * nothing else.
@@ -2933,8 +2933,8 @@ export class SqlPermissionError extends Error {
 }
 
 /**
- * #2088 — thrown when a plugin of kind `archetype` asks for a pool-shaped
- * capability (`graphPool`). An archetype plugin never gets the shared pool,
+ * #2088 — thrown when a plugin of kind `blueprint` asks for a pool-shaped
+ * capability (`graphPool`). A blueprint plugin never gets the shared pool,
  * whatever its manifest declares and whatever the operator granted: it
  * reaches the database through {@link SqlAccessor.query} and
  * {@link SqlAccessor.transaction} on `ctx.sql`, as its own role, in its own
@@ -2946,7 +2946,7 @@ export class SharedPoolRefusedError extends Error {
   public readonly capability: string;
   constructor(pluginId: string, capability: string) {
     super(
-      `archetype plugin '${pluginId}' asked for '${capability}': an archetype plugin never gets the shared database pool. ` +
+      `blueprint plugin '${pluginId}' asked for '${capability}': a blueprint plugin never gets the shared database pool. ` +
         `Remove '${capability}' from the manifest's requires and use ctx.sql.query() and ctx.sql.transaction(); ` +
         'they run as the plugin\'s own database role, limited to its schema (ctx.sql.schema)',
     );

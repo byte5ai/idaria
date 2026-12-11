@@ -157,7 +157,7 @@ import {
   POOL_SHAPED_CAPABILITIES,
   sqlPermissionOf,
 } from './pluginSqlGrants.js';
-import { ownsItsDatabase, type ArchetypeDatabaseHandle } from './archetypeDatabase.js';
+import { ownsItsDatabase, type BlueprintDatabaseHandle } from './blueprintDatabase.js';
 import { borrowPool } from './borrowedPool.js';
 import { runPluginMigrations } from './pluginMigrations.js';
 import {
@@ -321,13 +321,13 @@ export interface CreatePluginContextOptions {
    */
   packageRoot?: string;
   /**
-   * #2088 — the schema-limited database of an archetype plugin that owns its
+   * #2088 — the schema-limited database of a blueprint plugin that owns its
    * database (`ownsItsDatabase`), set up before the context is built
-   * (`ArchetypeDatabase.ensure`). With it, `ctx.sql` runs migrations as the
+   * (`BlueprintDatabase.ensure`). With it, `ctx.sql` runs migrations as the
    * plugin's migration role and carries `schema`, `query` and `transaction`.
    * Without it such a plugin has no `ctx.sql`.
    */
-  archetypeDatabase?: ArchetypeDatabaseHandle;
+  blueprintDatabase?: BlueprintDatabaseHandle;
   logger?: (...args: unknown[]) => void;
   /**
    * ADR 0448 — the activation this context belongs to. Once the runtime
@@ -445,10 +445,10 @@ export function createPluginContext(
   // core writes user data through — so `graphPool` additionally needs a
   // `permissions.sql` declaration and an operator grant.
   const sqlPermission = sqlPermissionOf(agentId, catalog);
-  // #2088 — an archetype plugin that does not ask for the shared pool has a
+  // #2088 — a blueprint plugin that does not ask for the shared pool has a
   // database of its own (schema and login roles), or none.
   const hasOwnDatabase = catalogEntry ? ownsItsDatabase(catalogEntry.plugin) : false;
-  const isArchetypePlugin = catalogEntry?.plugin.kind === 'archetype';
+  const isBlueprintPlugin = catalogEntry?.plugin.kind === 'blueprint';
   const assertSqlAccess = createSqlGate({
     agentId,
     catalog,
@@ -489,9 +489,9 @@ export function createPluginContext(
       // before it hears about a grant it could not have obtained anyway.
       assertSqlAccess(name);
       // #2088 — after the two gates, so a missing declaration or grant is
-      // still reported as what it is. An archetype plugin with both still
+      // still reported as what it is. A blueprint plugin with both still
       // gets no pool: its database is its own schema, through `ctx.sql`.
-      if (isArchetypePlugin && POOL_SHAPED_CAPABILITIES.has(name)) {
+      if (isBlueprintPlugin && POOL_SHAPED_CAPABILITIES.has(name)) {
         throw new SharedPoolRefusedError(agentId, name);
       }
       // Spec 2042 §5.10 — raw model clients and provider pools are never a
@@ -1414,7 +1414,7 @@ export function createPluginContext(
   // permissions.llm.models_allowed with at least one entry.
   const llm = createLlmAccessor({
     callerAgentId: agentId,
-    requiresScope: isArchetypePlugin,
+    requiresScope: isBlueprintPlugin,
     permissions: extractLlmPermissions(agentId, catalog),
     serviceRegistry,
     serviceCaller,
@@ -1474,10 +1474,10 @@ export function createPluginContext(
     sqlPermission &&
     (opts.sqlGranted ?? false) &&
     opts.packageRoot &&
-    (isArchetypePlugin ? hasOwnDatabase && opts.archetypeDatabase : true)
+    (isBlueprintPlugin ? hasOwnDatabase && opts.blueprintDatabase : true)
       ? createSqlAccessor({
-          ...(hasOwnDatabase && opts.archetypeDatabase
-            ? { archetypeDatabase: opts.archetypeDatabase }
+          ...(hasOwnDatabase && opts.blueprintDatabase
+            ? { blueprintDatabase: opts.blueprintDatabase }
             : {}),
           agentId,
           ledger: sqlPermission.ledger,
@@ -1535,9 +1535,9 @@ interface SqlAccessorOptions {
   readonly serviceRegistry: ServiceRegistry;
   readonly serviceCaller: ServiceCaller;
   readonly log: (msg: string) => void;
-  /** #2088 — set for an archetype plugin: migrations run as its migration
+  /** #2088 — set for a blueprint plugin: migrations run as its migration
    *  role in its schema, and the accessor carries `query` / `transaction`. */
-  readonly archetypeDatabase?: ArchetypeDatabaseHandle;
+  readonly blueprintDatabase?: BlueprintDatabaseHandle;
 }
 
 /**
@@ -1557,7 +1557,7 @@ function createSqlAccessor(opts: SqlAccessorOptions): SqlAccessor {
   // #2088 — a plugin with its own database: nothing here touches the kernel's pool. No
   // `seedLedger` either: it reads the core ledger, a kernel table, which no
   // plugin role can reach.
-  const database = opts.archetypeDatabase;
+  const database = opts.blueprintDatabase;
   if (database) {
     return {
       ledger,
@@ -2068,7 +2068,7 @@ function modelMatch(
 
 interface LlmAccessorOptions {
   callerAgentId: string;
-  /** Spec 2042 §5.10 — an archetype plugin's calls run only under an
+  /** Spec 2042 §5.10 — a blueprint plugin's calls run only under an
    *  execution scope. */
   requiresScope: boolean;
   permissions: LlmPermissions | undefined;
@@ -2137,7 +2137,7 @@ function createLlmAccessor(
     async complete(req: LlmCompleteRequest): Promise<LlmCompleteResult> {
       // Spec 2042 §5.10 — the call runs in its caller's execution context:
       // the agent turn whose capability called it (charged to and limited by
-      // that agent's envelope, recorded under its turn), or for an archetype
+      // that agent's envelope, recorded under its turn), or for a blueprint
       // plugin only the execution scope of its process.
       // A scoped turn is an agent turn nested in the scope: the scope may sit
       // anywhere along the chain.

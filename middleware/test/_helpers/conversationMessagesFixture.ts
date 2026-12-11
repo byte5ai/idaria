@@ -1,5 +1,5 @@
 // Shared fixture for the 'conversationMessages@2' suites (#2043, #2089): a
-// hub over any store, with facilitators `mara`, `nora`, `ida` and a standard
+// hub over any store, with moderators `mara`, `nora`, `ida` and a standard
 // agent `hr`, a builder for the events a channel adapter would emit, and the
 // process a test reads through.
 
@@ -49,15 +49,15 @@ const READY: ChannelReadinessReport = {
 export interface FixtureAgent {
   readonly id: string;
   readonly slug: string;
-  readonly archetype: 'standard' | 'facilitator';
+  readonly blueprint: 'standard' | 'moderator';
   readonly channelKey?: string;
 }
 
 export const DEFAULT_AGENTS: readonly FixtureAgent[] = [
-  { id: '00000000-0000-0000-0000-0000000000f1', slug: 'mara', archetype: 'facilitator', channelKey: MARA_KEY },
-  { id: '00000000-0000-0000-0000-0000000000f2', slug: 'nora', archetype: 'facilitator', channelKey: NORA_KEY },
-  { id: '00000000-0000-0000-0000-0000000000f3', slug: 'ida', archetype: 'facilitator' },
-  { id: '00000000-0000-0000-0000-0000000000a1', slug: 'hr', archetype: 'standard', channelKey: '28:cccc-hr' },
+  { id: '00000000-0000-0000-0000-0000000000f1', slug: 'mara', blueprint: 'moderator', channelKey: MARA_KEY },
+  { id: '00000000-0000-0000-0000-0000000000f2', slug: 'nora', blueprint: 'moderator', channelKey: NORA_KEY },
+  { id: '00000000-0000-0000-0000-0000000000f3', slug: 'ida', blueprint: 'moderator' },
+  { id: '00000000-0000-0000-0000-0000000000a1', slug: 'hr', blueprint: 'standard', channelKey: '28:cccc-hr' },
 ];
 
 export function hubFixture(

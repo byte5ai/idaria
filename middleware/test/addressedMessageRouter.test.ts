@@ -1,6 +1,6 @@
 /**
- * #2089 — one owner for a message that addresses a facilitator while one of
- * its processes listens for such messages (a facilitation in follow-up).
+ * #2089 — one owner for a message that addresses a moderator while one of
+ * its processes listens for such messages (a moderation in follow-up).
  *
  * The mention arrives as a turn and as an event. The turn asks the process's
  * plugin and exactly one of the two answers; the hub stores the event for the
@@ -11,7 +11,7 @@ import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
 import type { ChatAgent, ChatTurnInput } from '@idaria/channel-sdk';
-import { wrapFacilitatorAgent } from '@idaria/orchestrator';
+import { wrapModeratorAgent } from '@idaria/orchestrator';
 import { runAsEngineTurn } from './_helpers/kernelBootHandles.js';
 import type { AddressedMessageRequest, ProcessConversationMessageRecord } from '@idaria/plugin-api';
 
@@ -19,10 +19,10 @@ import { AddressedMessageRouter, type AddressedListener } from '../src/channels/
 import { ConversationMessageHub, type ProcessAccess } from '../src/channels/conversationMessages/hub.js';
 import { createProcessConversationMessagesService } from '../src/channels/conversationMessages/service.js';
 import { InMemoryConversationMessageStore } from '../src/channels/conversationMessages/store.js';
-import { createFacilitatorRuntimeLookup } from '../src/platform/facilitatorRuntimeService.js';
+import { createModeratorRuntimeLookup } from '../src/platform/moderatorRuntimeService.js';
 import { CONVERSATION, ENGINE, MARA_KEY, messageEvent } from './_helpers/conversationMessagesFixture.js';
 
-const OTHER_PLUGIN = '@acme/other-archetype';
+const OTHER_PLUGIN = '@acme/other-blueprint';
 const TURN = {
   agentSlug: 'mara',
   channelType: 'teams',
@@ -148,7 +148,7 @@ function hubSetup() {
   });
   const hub: ConversationMessageHub = new ConversationMessageHub({
     store,
-    resolveAgent: (slug) => (slug === 'mara' ? { id: 'id-mara', slug, archetype: 'facilitator' } : undefined),
+    resolveAgent: (slug) => (slug === 'mara' ? { id: 'id-mara', slug, blueprint: 'moderator' } : undefined),
     identityFor: (slug) => (slug === 'mara' ? { channelKey: MARA_KEY } : undefined),
     isBotPresent: () => Promise.resolve(true),
     checkReadiness: () => Promise.resolve({ ready: true, installed: true, canReadAllMessages: true, canPost: true, missing: [] } as never),
@@ -246,7 +246,7 @@ describe('#2089 the hub leaves a mention to the turn once the plugin decides add
     h.grant('f1', { reserved: false });
     await h.service.subscribe(h.scope('f1'), { mode: 'addressed' });
     h.service.onAddressedMessage!('mara', () => Promise.resolve({ handled: true }));
-    const lookup = createFacilitatorRuntimeLookup({
+    const lookup = createModeratorRuntimeLookup({
       getRegistry: () => undefined,
       getMessages: () => h.hub,
       engineSources: () => ({}) as never,
@@ -259,7 +259,7 @@ describe('#2089 the hub leaves a mention to the turn once the plugin decides add
   });
 });
 
-describe('#2089 the facilitator answers a mention through its model only when no process takes it', () => {
+describe('#2089 the moderator answers a mention through its model only when no process takes it', () => {
   const modelAnswer = { text: 'model answer', toolCalls: 0, iterations: 1 } as never;
   const groupTurn = {
     userMessage: '@Mara is my task still open?',
@@ -287,7 +287,7 @@ describe('#2089 the facilitator answers a mention through its model only when no
   it('a process takes it: the turn is silent and the model does not run', async () => {
     const calls: string[] = [];
     const seen: unknown[] = [];
-    const agent = wrapFacilitatorAgent(inner(calls), {
+    const agent = wrapModeratorAgent(inner(calls), {
       ...base,
       addressedTurn: (agentSlug, message) => {
         seen.push({ agentSlug, message });
@@ -314,7 +314,7 @@ describe('#2089 the facilitator answers a mention through its model only when no
 
   it('a link request taken with a short answer: that text is the turn\'s answer, the model does not run', async () => {
     const calls: string[] = [];
-    const agent = wrapFacilitatorAgent(inner(calls), {
+    const agent = wrapModeratorAgent(inner(calls), {
       ...base,
       addressedTurn: () => Promise.resolve({ answer: 'Please ask from inside the meeting chat.' }),
     });
@@ -328,7 +328,7 @@ describe('#2089 the facilitator answers a mention through its model only when no
   it('nobody takes it, or the lookup fails: the model answers', async () => {
     for (const addressedTurn of [() => Promise.resolve(false), () => Promise.reject(new Error('down'))]) {
       const calls: string[] = [];
-      const agent = wrapFacilitatorAgent(inner(calls), { ...base, addressedTurn });
+      const agent = wrapModeratorAgent(inner(calls), { ...base, addressedTurn });
       assert.equal((await agent.chat(groupTurn)).text, 'model answer');
       assert.deepEqual(calls, ['model']);
     }
@@ -341,16 +341,16 @@ describe('#2089 the facilitator answers a mention through its model only when no
       return Promise.resolve(true);
     };
     const calls: string[] = [];
-    const agent = wrapFacilitatorAgent(inner(calls), { ...base, addressedTurn });
+    const agent = wrapModeratorAgent(inner(calls), { ...base, addressedTurn });
     await runAsEngineTurn({ pluginId: ENGINE }, () => agent.chat(groupTurn));
     assert.deepEqual(calls, ['model'], 'an engine turn is the moderation itself');
 
-    await wrapFacilitatorAgent(inner([]), { ...base, isEngineDriven: () => true, addressedTurn }).chat(groupTurn);
-    await wrapFacilitatorAgent(inner([]), { ...base, isEngineUsable: () => false, addressedTurn }).chat(groupTurn);
+    await wrapModeratorAgent(inner([]), { ...base, isEngineDriven: () => true, addressedTurn }).chat(groupTurn);
+    await wrapModeratorAgent(inner([]), { ...base, isEngineUsable: () => false, addressedTurn }).chat(groupTurn);
     const personal = { ...groupTurn, origin: { ...groupTurn.origin!, scope: { kind: 'personal', userId: 'aad-anna' }, conversationType: 'direct' } } as unknown as ChatTurnInput;
-    await wrapFacilitatorAgent(inner([]), { ...base, addressedTurn }).chat(personal);
+    await wrapModeratorAgent(inner([]), { ...base, addressedTurn }).chat(personal);
     const anonymous = { ...groupTurn, origin: { ...groupTurn.origin!, principal: undefined } } as unknown as ChatTurnInput;
-    assert.equal((await wrapFacilitatorAgent(inner([]), { ...base, addressedTurn }).chat(anonymous)).text, 'model answer');
+    assert.equal((await wrapModeratorAgent(inner([]), { ...base, addressedTurn }).chat(anonymous)).text, 'model answer');
     assert.equal(asked, 0);
   });
 });

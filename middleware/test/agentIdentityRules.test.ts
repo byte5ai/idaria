@@ -21,9 +21,9 @@ import {
  * #2056 — the compiled system prompt starts from the agent's own identity
  * (spec 2042 G1, §5.5): no prompt carries the old delegating identity, every
  * agent's identity carries the rules that it speaks only as itself, and one
- * prompt snapshot per archetype pins the composed identity.
+ * prompt snapshot per blueprint pins the composed identity.
  *
- * Snapshots live in `test/fixtures/agentPrompt/<archetype>.txt`; run with
+ * Snapshots live in `test/fixtures/agentPrompt/<blueprint>.txt`; run with
  * `UPDATE_PROMPT_SNAPSHOTS=1` to rewrite them after a deliberate change.
  */
 
@@ -106,11 +106,11 @@ describe('agent identity prompt', () => {
     assert.match(identity, /## Wer du bist/);
   });
 
-  for (const archetype of ['standard', 'facilitator'] as const) {
-    it(`prompt snapshot: archetype ${archetype}`, () => {
-      const identity = identityOf(buildForAgent(agentRow({ archetype }), deps(), runtime));
+  for (const blueprint of ['standard', 'moderator'] as const) {
+    it(`prompt snapshot: blueprint ${blueprint}`, () => {
+      const identity = identityOf(buildForAgent(agentRow({ blueprint }), deps(), runtime));
       assert.doesNotMatch(identity, DELEGATING);
-      matchesSnapshot(archetype, identity);
+      matchesSnapshot(blueprint, identity);
     });
   }
 });

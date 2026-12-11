@@ -2,11 +2,11 @@
  * #2043 — a plugin's native tools go away with a failed activation and with a
  * deactivation.
  *
- * Found in the integration run with the real facilitation engine: its
+ * Found in the integration run with the real moderation engine: its
  * `activate()` registered its tools, then threw on a later step. The rollback
  * took routes, UI entries, services and jobs down, but not the tools, so the
  * retry after the operator fixed the cause failed for good with "duplicate
- * native-tool name 'facilitation_start'": an error about the kernel's own
+ * native-tool name 'moderation_start'": an error about the kernel's own
  * leftover, not about the plugin.
  *
  * Real on-disk package and the real `NativeToolRegistry`, because the defect

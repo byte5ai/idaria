@@ -49,7 +49,7 @@ interface AgentMem {
   description: string | null;
   privacyProfile: 'strict' | 'default';
   status: 'enabled' | 'disabled';
-  archetype?: string;
+  blueprint?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -81,7 +81,7 @@ class FakeStore {
   getAgentBySlug(slug: string): Promise<AgentMem | undefined> {
     return Promise.resolve(this.agents.find((a) => a.slug === slug));
   }
-  createAgent(input: { slug: string; name: string; description?: string | null; archetype?: string }): Promise<AgentMem> {
+  createAgent(input: { slug: string; name: string; description?: string | null; blueprint?: string }): Promise<AgentMem> {
     this.n += 1;
     const row: AgentMem = {
       id: `agent-${String(this.n)}`,
@@ -90,7 +90,7 @@ class FakeStore {
       description: input.description ?? null,
       privacyProfile: 'default',
       status: 'enabled',
-      ...(input.archetype ? { archetype: input.archetype } : {}),
+      ...(input.blueprint ? { blueprint: input.blueprint } : {}),
       createdAt: new Date(0),
       updatedAt: new Date(0),
     };

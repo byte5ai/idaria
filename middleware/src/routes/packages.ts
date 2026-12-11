@@ -22,7 +22,7 @@ import { signedInEmail } from '../auth/signedInUser.js';
  * router (endpoint absent → 404 instead of 503, so scrapers learn nothing).
  *
  * Endpoints:
- *   POST   /packages/upload      multipart file=<zip> [, allow_downgrade=1] [, confirm_archetype=1]
+ *   POST   /packages/upload      multipart file=<zip> [, allow_downgrade=1] [, confirm_blueprint=1]
  *   GET    /packages             list uploaded
  *   DELETE /packages/:id         remove uploaded (reject if installed)
  */
@@ -114,19 +114,19 @@ export function createPackagesRouter(deps: PackagesRouterDeps): Router {
         ) || isTruthyFlag(req.query['allow_downgrade'], { bareFlag: true });
 
       // #2088 — the same kind of consent for an update that changes what an
-      // installed plugin is to the instance (archetype, its descriptor, its
+      // installed plugin is to the instance (blueprint, its descriptor, its
       // own database).
-      const confirmArchetype =
+      const confirmBlueprint =
         isTruthyFlag(
-          (req.body as Record<string, unknown> | undefined)?.['confirm_archetype'],
-        ) || isTruthyFlag(req.query['confirm_archetype'], { bareFlag: true });
+          (req.body as Record<string, unknown> | undefined)?.['confirm_blueprint'],
+        ) || isTruthyFlag(req.query['confirm_blueprint'], { bareFlag: true });
 
       const result = await deps.service.ingest({
         fileBuffer: file.buffer,
         originalFilename: file.originalname,
         uploadedBy,
         ...(allowDowngrade ? { allowDowngrade: true } : {}),
-        ...(confirmArchetype ? { confirmArchetype: true } : {}),
+        ...(confirmBlueprint ? { confirmBlueprint: true } : {}),
       });
 
       if (!result.ok) {

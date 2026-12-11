@@ -5,16 +5,16 @@
  * `plugin_data.known_ids_incomplete`), and the
  * memory trees are read (S16). Then ONE transaction for every SQL part,
  * under the plugin's namespace lock (`PLUGIN_NAMESPACE_LOCK_NS`, which the
- * migration runner and the archetype setup take too) and its ledger lock,
+ * migration runner and the blueprint setup take too) and its ledger lock,
  * with the migration runner's lock and statement budgets:
  *
  *   1. locks; "not installed" and "no SQL grant" checked again;
  *   2. the inventory read again (rule b from the ledger as it is now),
  *      the selection checked, the digest compared with the preview;
- *   3. no object outside the archetype schema may depend on it (S10);
+ *   3. no object outside the blueprint schema may depend on it (S10);
  *   4. the `plugin.data_purge` audit row — inside the transaction, so a
  *      purge that cannot be recorded deletes nothing;
- *   5. object keys collected, then DROP / TRUNCATE / archetype drops, then
+ *   5. object keys collected, then DROP / TRUNCATE / blueprint drops, then
  *      the plugin's rows of `plugin_person_data_declarations` (ADR 0426 D2:
  *      the declaration outlives the uninstall and goes only with the data)
  *      and its rows of `plugin_kept_object_key_prefixes` (ADR 0446: the
@@ -36,7 +36,7 @@ import { foreignDependentsOfSchema, ownedOutsideSchema } from './pluginDataCatal
 import { messageOf, sqlstateOf } from './pluginDataErrors.js';
 import {
   DECLARATION_TABLE,
-  dropsArchetype,
+  dropsBlueprint,
   includableOf,
   inventoryDigest,
   readPluginDataInventory,
@@ -54,7 +54,7 @@ import {
   type ObjectDeleter,
   type ObjectKeyPlan,
 } from './pluginDataObjects.js';
-import { archetypeDropStatements, dropStatements, purgeTargets, truncateStatement } from './pluginDataStatements.js';
+import { blueprintDropStatements, dropStatements, purgeTargets, truncateStatement } from './pluginDataStatements.js';
 import {
   PLUGIN_MIGRATION_LOCK_NS,
   PLUGIN_MIGRATION_LOCK_WAIT_MS,
@@ -124,7 +124,7 @@ export interface PurgeResult {
   readonly plugin_id: string;
   readonly dropped: readonly string[];
   readonly emptied_kernel_tables: readonly string[];
-  readonly archetype_dropped: boolean;
+  readonly blueprint_dropped: boolean;
   readonly memory: MemoryDeleteOutcome;
   /** The memory store could not be read or reached: no tree was deleted. */
   readonly memory_unavailable?: true;
@@ -193,17 +193,17 @@ async function checkSelection(
     );
   }
   if (inventoryDigest(inv) !== req.digest) throw new PluginDataPurgeError('plugin_data.inventory_changed');
-  if (dropsArchetype(inv) && inv.archetype.schema_exists) {
-    const dependents = await foreignDependentsOfSchema(client, inv.archetype.schema);
+  if (dropsBlueprint(inv) && inv.blueprint.schema_exists) {
+    const dependents = await foreignDependentsOfSchema(client, inv.blueprint.schema);
     if (dependents.length > 0) {
-      deps.log(`[plugin-data] ${req.pluginId}: ${String(dependents.length)} object(s) outside ${inv.archetype.schema} depend on it: ${dependents.join('; ')}`);
+      deps.log(`[plugin-data] ${req.pluginId}: ${String(dependents.length)} object(s) outside ${inv.blueprint.schema} depend on it: ${dependents.join('; ')}`);
       throw new PluginDataPurgeError('plugin_data.dependent_objects');
     }
   }
-  if (dropsArchetype(inv)) {
-    const owned = await ownedOutsideSchema(client, inv.archetype.roles, inv.archetype.schema);
+  if (dropsBlueprint(inv)) {
+    const owned = await ownedOutsideSchema(client, inv.blueprint.roles, inv.blueprint.schema);
     if (owned.length > 0) {
-      deps.log(`[plugin-data] ${req.pluginId}: the archetype roles own ${String(owned.length)} object(s) outside ${inv.archetype.schema}: ${owned.join('; ')}`);
+      deps.log(`[plugin-data] ${req.pluginId}: the blueprint roles own ${String(owned.length)} object(s) outside ${inv.blueprint.schema}: ${owned.join('; ')}`);
       throw new PluginDataPurgeError('plugin_data.dependent_objects');
     }
   }
@@ -248,7 +248,7 @@ async function runDeletes(client: PoolClient, inv: PluginDataInventory): Promise
       throw err;
     }
   }
-  for (const statement of archetypeDropStatements(inv)) await client.query(statement);
+  for (const statement of blueprintDropStatements(inv)) await client.query(statement);
   const declarations = await deleteDeclarations(client, inv.plugin_id);
   await deleteKeptObjectKeyPrefixes(client, inv.plugin_id);
   return declarations;
@@ -380,7 +380,7 @@ export async function purgePluginData(deps: PurgeDeps, req: PurgeRequest): Promi
     plugin_id: req.pluginId,
     dropped: purgeTargets(inv).map((r) => r.name).sort(),
     emptied_kernel_tables: inv.kernel_tables.map((t) => t.name),
-    archetype_dropped: dropsArchetype(inv),
+    blueprint_dropped: dropsBlueprint(inv),
     memory,
     ...(unavailable ? { memory_unavailable: true as const } : {}),
     objects,
@@ -406,7 +406,7 @@ export async function purgePluginData(deps: PurgeDeps, req: PurgeRequest): Promi
   }
   deps.log(
     `[plugin-data] purged ${req.pluginId}: ${String(result.dropped.length)} relation(s), ` +
-      `${String(result.emptied_kernel_tables.length)} kernel table(s) emptied, archetype ${result.archetype_dropped ? 'dropped' : 'none'}, ` +
+      `${String(result.emptied_kernel_tables.length)} kernel table(s) emptied, blueprint ${result.blueprint_dropped ? 'dropped' : 'none'}, ` +
       `${String(declarations)} person-data declaration row(s), ` +
       `memory ${String(memory.deleted.length)} deleted / ${String(memory.failed.length)} failed${unavailable ? ' (store unavailable)' : ''}, ` +
       `objects ${String(objects.deleted)} deleted / ${String(objects.failed)} failed / ${String(objects.not_deleted)} kept / ${String(objects.skipped)} skipped`,

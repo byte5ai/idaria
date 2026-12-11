@@ -1,20 +1,20 @@
 /**
- * #2090 (spec 2043 §0) — execution authorization for archetype plugins.
+ * #2090 (spec 2043 §0) — execution authorization for blueprint plugins.
  *
- * An archetype plugin runs its own scheduler. The kernel bounds every action
+ * A blueprint plugin runs its own scheduler. The kernel bounds every action
  * of it: a model turn, a post, a direct message, a card update, a check, a
  * delivery. Each action needs an AUTHORIZATION, and an authorization is drawn
  * from an EXECUTION SCOPE: a permission of one agent for one process (a
- * facilitation) with a deadline, a budget and the targets it may address.
+ * moderation) with a deadline, a budget and the targets it may address.
  *
  * The kernel provides this service under
  * {@link EXECUTION_AUTHORIZATION_SERVICE_NAME}; a plugin lists
  * `executionAuthorization@^1` under `optional_requires`. Only the plugin that
- * delivers the agent's archetype is answered.
+ * delivers the agent's blueprint is answered.
  *
  * WHAT THE KERNEL ENFORCES
  *  - the scope belongs to the calling plugin and to an enabled agent of its
- *    archetype;
+ *    blueprint;
  *  - the scope state machine: `configuring` first (it takes the home
  *    conversation's reservation); `active` only out of `configuring`, ending
  *    it in the same transaction; a (process, kind, event) exists once, ever,
@@ -64,7 +64,7 @@ export type ExecutionPhase =
   | 'ended';
 
 /** Which phases an action under a scope of a kind may state. A session
- *  closes, and a meeting is agreed, while the facilitation is still active. */
+ *  closes, and a meeting is agreed, while the moderation is still active. */
 export const EXECUTION_SCOPE_PHASES: Readonly<Record<ExecutionScopeKind, readonly ExecutionPhase[]>> = {
   configuring: ['configuring'],
   active: ['active'],

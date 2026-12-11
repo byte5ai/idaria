@@ -11,7 +11,7 @@
  * No facts — and so no upload readable through the service — for:
  *  - an unattended entry point (routine, trigger, Conductor agent step, job);
  *  - a consultation (ADR-0018: the consulted agent answers an agent);
- *  - an engine turn (a facilitator speaking in a session);
+ *  - an engine turn (a moderator speaking in a session);
  *  - a turn without a channel identity: that is the one the dispatcher mints
  *    from the adapter's authenticated user (`orchestratorDispatcher.ts`); a
  *    web-chat or HTTP turn has none;
@@ -29,7 +29,7 @@ import { matchesAttestedChannelTurn } from './attestedChannelTurn.js';
 import { bindingForRawScope } from './attachmentBinding.js';
 import { currentConsultation } from './consultation/consultationScope.js';
 import { conversationPrincipal } from './conversationPrincipal.js';
-import { currentEngineTurn } from './facilitatorAgent.js';
+import { currentEngineTurn } from './moderatorAgent.js';
 import type { UploadTurnFacts } from './turnContext.js';
 
 const nonEmpty = (value: unknown): string | undefined =>
