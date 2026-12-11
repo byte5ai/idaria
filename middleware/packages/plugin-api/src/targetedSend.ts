@@ -2,7 +2,7 @@
 // Facilitator) sends a report/DM to one Principal. Published by the kernel via
 // `serviceRegistry.provide(TARGETED_SEND_SERVICE_NAME, …)`; plugins MUST treat
 // the service as optional (older kernels, no-Postgres deployments degrade the
-// role path) and reach it through `ctx.services.get(...)` after declaring the
+// group path) and reach it through `ctx.services.get(...)` after declaring the
 // service name in their manifest (deny-by-default) — as `optional_requires`,
 // NOT `requires`: no plugin provides this capability (the kernel does), so a
 // hard `requires` is unresolvable and keeps the consumer from ever activating.
@@ -16,8 +16,8 @@ export const TARGETED_SEND_SERVICE_NAME = 'targetedSend';
 export interface TargetedSendRequest {
   /** The `channel_bindings.channel_type` to deliver on (e.g. 'teams'). */
   channelType: string;
-  /** Wire-form principal: 'user:<id>' | 'role:<key>'. A role fans out to ALL
-   *  current holders at send time (one delivery per holder, no quorum). */
+  /** Wire-form principal: 'user:<id>' | 'group:<key>'. A group fans out to ALL
+   *  current members at send time (one delivery per member, no quorum). */
   principal: string;
   message: {
     text: string;
@@ -58,12 +58,12 @@ export interface TargetedSendResultDiagnostic {
 }
 
 /** Structurally mirrors the channel-sdk's TargetedSendReport. `resolution.partial`
- *  means the holder list was a lower bound — "delivered to everyone listed" must
- *  not be read as "delivered to every holder". */
+ *  means the member list was a lower bound — "delivered to everyone listed" must
+ *  not be read as "delivered to every member". */
 export interface TargetedSendResult {
   resolution:
     | { kind: 'single-user' }
-    | { kind: 'role'; holders: readonly string[]; partial: boolean };
+    | { kind: 'group'; members: readonly string[]; partial: boolean };
   deliveries: readonly { principalId: string; outcome: TargetedSendDeliveryOutcome }[];
   diagnostics: readonly TargetedSendResultDiagnostic[];
 }
