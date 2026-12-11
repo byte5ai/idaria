@@ -36,11 +36,11 @@ export interface RoutingAgentRecord {
   readonly availableToEveryone: boolean;
   /** Channel types it serves; null = all. */
   readonly availableChannels: readonly string[] | null;
-  /** Named people (`user:<id>`) and groups (`role:<key>`). */
+  /** Named people (`user:<id>`) and groups (`group:<key>`). */
   readonly availablePrincipals: readonly string[];
   /** False when the archetype omits being reached through a binding (facilitator). */
   readonly bindable: boolean;
-  /** False when the archetype omits the default-agent role (facilitator). */
+  /** False when the archetype omits the default-agent group (facilitator). */
   readonly defaultable: boolean;
 }
 
@@ -181,47 +181,47 @@ export type RouteOutcome =
       readonly match?: RouteMatch;
     };
 
-/** Decides whether the sender holds a group (`role:<key>`). */
-export type RoleMembership = (principal: string, roleKey: string) => boolean;
+/** Decides whether the sender is in a group (`group:<key>`). */
+export type GroupMembership = (principal: string, groupKey: string) => boolean;
 
 /**
- * The process's role membership (spec 2042 §5.3): the kernel installs the
- * Conductor's role snapshot once it is wired (`setRoleMembership` of the boot
+ * The process's group membership (spec 2042 §5.3): the kernel installs the
+ * Conductor's group snapshot once it is wired (`setGroupMembership` of the boot
  * handle, {@link installRouterLookups}); every
- * router without an explicit `hasRole` asks it. Module-private (#2662).
- * Before it is installed nobody holds any role (fail closed).
+ * router without an explicit `inGroup` asks it. Module-private (#2662).
+ * Before it is installed nobody is in any group (fail closed).
  */
-let roleMembership: RoleMembership | undefined;
+let groupMembership: GroupMembership | undefined;
 
-/** Install (or, with `undefined`, remove) the role membership. Only through {@link installRouterLookups}. */
-function setRoleMembership(membership: RoleMembership | undefined): void {
-  roleMembership = membership;
+/** Install (or, with `undefined`, remove) the group membership. Only through {@link installRouterLookups}. */
+function setGroupMembership(membership: GroupMembership | undefined): void {
+  groupMembership = membership;
 }
 
-function installedRoleMembership(principal: string, roleKey: string): boolean {
-  return roleMembership?.(principal, roleKey) === true;
+function installedGroupMembership(principal: string, groupKey: string): boolean {
+  return groupMembership?.(principal, groupKey) === true;
 }
 
 /**
- * ADR 0424 — every group a principal holds, with whether the answer is
- * complete (`partial` when a holder source did not answer or the snapshot is
- * not loaded yet). The audience floor reads it as its role source.
+ * ADR 0424 — every group a principal is in, with whether the answer is
+ * complete (`partial` when a member source did not answer or the snapshot is
+ * not loaded yet). The audience floor reads it as its group source.
  */
-export type PrincipalRoles = (principal: string) => {
-  readonly roles: readonly string[];
-  /** Roles whose holders were not read in full: the person may hold them. */
+export type PrincipalGroups = (principal: string) => {
+  readonly groups: readonly string[];
+  /** Groups whose members were not read in full: the person may be in them. */
   readonly incomplete?: readonly string[];
   /** Nothing is known yet (the snapshot has not loaded). */
   readonly partial: boolean;
 };
 
-let principalRoles: PrincipalRoles | undefined;
+let principalGroups: PrincipalGroups | undefined;
 
 /** Kernel-only: install (or, with `undefined`, remove) the group lookup by
- *  principal, from the same Conductor snapshot as {@link setRoleMembership}.
+ *  principal, from the same Conductor snapshot as {@link setGroupMembership}.
  *  Only through {@link installRouterLookups}. */
-function setPrincipalRoles(lookup: PrincipalRoles | undefined): void {
-  principalRoles = lookup;
+function setPrincipalGroups(lookup: PrincipalGroups | undefined): void {
+  principalGroups = lookup;
 }
 
 /**
@@ -233,8 +233,8 @@ function setPrincipalRoles(lookup: PrincipalRoles | undefined): void {
 export interface RouterLookupSetters {
   readonly setTeamRoomAccess: (access: TeamRoomAccess | undefined) => void;
   readonly setRoomAccess: (access: RoomAccess | undefined) => void;
-  readonly setRoleMembership: (membership: RoleMembership | undefined) => void;
-  readonly setPrincipalRoles: (lookup: PrincipalRoles | undefined) => void;
+  readonly setGroupMembership: (membership: GroupMembership | undefined) => void;
+  readonly setPrincipalGroups: (lookup: PrincipalGroups | undefined) => void;
 }
 
 let lookupsInstalled = false;
@@ -242,19 +242,19 @@ let lookupsInstalled = false;
 export function installRouterLookups(): RouterLookupSetters {
   if (lookupsInstalled) throw new Error('the router lookups are already installed');
   lookupsInstalled = true;
-  return Object.freeze({ setTeamRoomAccess, setRoomAccess, setRoleMembership, setPrincipalRoles });
+  return Object.freeze({ setTeamRoomAccess, setRoomAccess, setGroupMembership, setPrincipalGroups });
 }
 
 /** The installed group lookup; `undefined` before the kernel installs one
  *  (an instance without the Conductor has no groups). */
-export function installedPrincipalRoles(): PrincipalRoles | undefined {
-  return principalRoles;
+export function installedPrincipalGroups(): PrincipalGroups | undefined {
+  return principalGroups;
 }
 
 export interface ManagementRouterOptions {
   readonly view: RoutingView;
-  /** Overrides the process's installed role membership (tests). */
-  readonly hasRole?: RoleMembership;
+  /** Overrides the process's installed group membership (tests). */
+  readonly inGroup?: GroupMembership;
   /** Overrides the process's installed room exception (tests). */
   readonly teamRoomAccess?: TeamRoomAccess;
   /** Overrides the process's installed room access (tests). */
@@ -409,8 +409,8 @@ export class ManagementRouter {
     if (principal === undefined) return false;
     for (const allowed of agent.availablePrincipals) {
       if (allowed === principal) return true;
-      const hasRole = this.options.hasRole ?? installedRoleMembership;
-      if (allowed.startsWith('role:') && hasRole(principal, allowed.slice('role:'.length))) {
+      const inGroup = this.options.inGroup ?? installedGroupMembership;
+      if (allowed.startsWith('group:') && inGroup(principal, allowed.slice('group:'.length))) {
         return true;
       }
     }

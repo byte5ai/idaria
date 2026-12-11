@@ -9,7 +9,7 @@
  * ordinary audience-floor capability (`privacy:field:<class>`): allowances
  * intersect across the room, a prohibition by anyone binds it. The member
  * baseline grants `privacy:field:personal` to every resolved person, so an
- * operator withdraws it with a denial for a person or role (or runs the strict
+ * operator withdraws it with a denial for a person or group (or runs the strict
  * reading `AUDIENCE_BASELINE_GRANTS=none`, where only explicit grants count).
  *
  * Where a room lacks the right:
@@ -37,7 +37,7 @@ import {
   type Capability,
   type GrantStore,
   type Principal,
-  type RoleSourceRegistry,
+  type GroupSourceRegistry,
 } from '@idaria/channel-sdk';
 
 import type { AudienceFloorProvider } from '../audienceFloorGuard.js';
@@ -104,10 +104,10 @@ export function fieldClassesFromList(classes: readonly string[] | undefined): Fi
   return { kind: 'only', classes: new Set(classes ?? []) };
 }
 
-/** Where a person's rights are read from: the audience floor's grants and roles. */
+/** Where a person's rights are read from: the audience floor's grants and groups. */
 export interface FieldRightSources {
   readonly grants: GrantStore;
-  readonly roles: RoleSourceRegistry;
+  readonly groups: GroupSourceRegistry;
 }
 
 /**
@@ -129,7 +129,7 @@ export async function fieldClassesOfReaders(
   if (principals.length !== readers.ids.length) return NO_FIELD_CLASS;
   try {
     const audience = await resolveAudience(principals, (principal) =>
-      resolveCapabilities(principal, sources.roles, sources.grants),
+      resolveCapabilities(principal, sources.groups, sources.grants),
     );
     return allowanceFromFloor(audienceFloor(audience));
   } catch {

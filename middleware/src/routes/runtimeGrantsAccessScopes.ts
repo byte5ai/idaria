@@ -129,7 +129,7 @@ function accessScopeBindingsUnavailable(deps: AccessScopeConsentDeps): boolean {
 }
 
 /**
- * Parse `access_scopes: { "<scope id>": ["user:…", "role:…"], … }`.
+ * Parse `access_scopes: { "<scope id>": ["user:…", "group:…"], … }`.
  * Principals are canonicalised and de-duplicated here; whether a scope is
  * declared is {@link checkAccessScopeRequest}'s question.
  */
@@ -138,7 +138,7 @@ export function parseAccessScopesBody(raw: unknown): AccessScopeBindingRequest |
     return {
       status: 400,
       code: 'runtime.invalid_access_scopes',
-      message: 'body.access_scopes must be an object of scope id → list of principals (`user:…`, `role:…`)',
+      message: 'body.access_scopes must be an object of scope id → list of principals (`user:…`, `group:…`)',
     };
   }
   const out = new Map<string, string[]>();
@@ -159,7 +159,7 @@ export function parseAccessScopesBody(raw: unknown): AccessScopeBindingRequest |
             ? 'is an API key, which is not a person and holds no scope'
             : checked.problem === 'too_long'
               ? 'is too long'
-              : 'is not a person (`user:<e-mail>`, `user:<kind>:<id>`) or a group (`role:<key>`)';
+              : 'is not a person (`user:<e-mail>`, `user:<kind>:<id>`) or a group (`group:<key>`)';
         return {
           status: 400,
           code: 'runtime.invalid_access_scope_principal',

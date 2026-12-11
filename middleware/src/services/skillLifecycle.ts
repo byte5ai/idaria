@@ -21,7 +21,7 @@
  *    "Canonical" means a FIXED field order, a FIXED join, and FIXED
  *    normalization rules for the one field that is a set
  *    (`requiredCapabilities`: sorted for order-independence, but never
- *    case-folded — same precedent as role keys in #724, where canonicalizing
+ *    case-folded — same precedent as group keys in #724, where canonicalizing
  *    a case-SENSITIVE identifier by lowercasing it silently merges two
  *    different values). An unpinned canonical form makes every signature
  *    verification a coin flip; this module pins it and locks it with a
@@ -173,7 +173,7 @@ export function requiredCapabilitiesFromFrontmatter(
  * already-resolved `granted` set — the caller (P3) is responsible for
  * resolving that set via `GrantStore` (#575); this function has no opinion on
  * WHERE a capability came from, only whether it's present. Case-sensitive:
- * capability identifiers are not role keys, but the same rule applies —
+ * capability identifiers are not group keys, but the same rule applies —
  * never fold case on a value this module didn't mint.
  */
 export function missingRequiredCapabilities(

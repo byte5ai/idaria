@@ -1,7 +1,7 @@
 /**
  * ADR 0424 — a person present in a conversation, named the way agent
  * availability names them (spec 2042 §5.3, `channelUserPrincipal`): the form
- * access-scope bindings and Conductor group holders use.
+ * access-scope bindings and Conductor group members use.
  *
  * The audience floor resolves the same people to knowledge-graph cluster ids
  * (`knowledgeGraphPrincipalResolver`), which is the id space of its grants.

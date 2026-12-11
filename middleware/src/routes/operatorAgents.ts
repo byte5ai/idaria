@@ -413,11 +413,11 @@ const AvailabilitySchema = z.object({
   /** Channel types the agent serves; `null` = all. */
   channels: z.array(z.string().min(1).max(64)).max(64).nullable(),
   /**
-   * Named people (`user:<id>`) and groups (`role:<key>`, Conductor roles,
-   * resolved by the role-membership snapshot).
+   * Named people (`user:<id>`) and groups (`group:<key>`, Conductor groups,
+   * resolved by the group-membership snapshot).
    */
   principals: z
-    .array(z.string().regex(/^(user|role):.+/, 'principals are user:<id> or role:<key>').max(320))
+    .array(z.string().regex(/^(user|group):.+/, 'principals are user:<id> or group:<key>').max(320))
     .max(500),
   /** #2054 / ADR-0384 — confirms a lead becoming available to everyone while a member holds anything beyond the base modules. */
   confirmBroadReach: z.boolean().optional(),
@@ -427,7 +427,7 @@ const AvailabilitySchema = z.object({
 
 /**
  * A user principal is canonical (trim + lowercase, channel SDK
- * `canonicalizePrincipalRef`), a role key keeps its case (Conductor roles).
+ * `canonicalizePrincipalRef`), a group key keeps its case (Conductor groups).
  */
 function canonicalAvailabilityPrincipal(raw: string): string {
   const parsed = parsePrincipal(raw);
@@ -2845,7 +2845,7 @@ export function createOperatorAgentsRouter(
 
   // ── enabled list (chat-picker surface) ──────────────────────────────
   // Phase A — minimal-metadata list of enabled Agents for the chat
-  // picker. Does NOT reveal plugin/binding internals; if a future role
+  // picker. Does NOT reveal plugin/binding internals; if a future group
   // split lands, this endpoint stays available to authenticated
   // operators while `GET /` becomes admin-only.
   router.get('/enabled', async (_req: Request, res: Response) => {

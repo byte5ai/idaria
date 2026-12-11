@@ -7,7 +7,7 @@ import {
   InMemoryDisclosureSeenStore,
   isAiDisclosureFrequency,
   POSTURE_ORDER,
-  RoleSourceRegistry as RoleSourceRegistryImpl,
+  GroupSourceRegistry as GroupSourceRegistryImpl,
   type ChatAgent,
   type AiDisclosureLevel,
   type ChatTurnInput,
@@ -1190,9 +1190,9 @@ export async function activate(
   // service — see `audienceGrants` above) is configured, another scope passes
   // with a `publish:write:<appId>` grant; without it (#2521) there is no share
   // to hold and only the owner passes.
-  // `RoleSourceRegistryImpl` here is a fresh, empty registry (no role
-  // sources registered): role-based publish grants therefore resolve to
-  // nothing today — a known v1 gap, not a silent lie, since no role
+  // `GroupSourceRegistryImpl` here is a fresh, empty registry (no group
+  // sources registered): group-based publish grants therefore resolve to
+  // nothing today — a known v1 gap, not a silent lie, since no group
   // source registry is published as a shared service ANYWHERE in this
   // codebase yet (`Orchestrator` builds its own private one the same way).
   // Direct grants (`grantToPrincipal`) work fully.
@@ -1207,7 +1207,7 @@ export async function activate(
     const publishRuntime = new DockerPublishRuntime({ resourceLimits: sandboxLimits });
     const publishStore: PublishStore = graphPool ? new PostgresPublishStore(graphPool) : new InMemoryPublishStore();
     const publishSharing = audienceGrants
-      ? { grants: audienceGrants, roles: new RoleSourceRegistryImpl() }
+      ? { grants: audienceGrants, groups: new GroupSourceRegistryImpl() }
       : undefined;
     // #2521 — the access-checked wrappers run with or without sharing: the
     // ownership rule holds either way, sharing only adds grants on top.

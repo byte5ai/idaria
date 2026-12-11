@@ -19,7 +19,7 @@ import { systemAuditActor, type AdminAuditLog } from '../auth/adminAuditLog.js';
 export interface AccessScopeBinding {
   /** Local scope id, as the plugin declares it. */
   readonly scopeId: string;
-  /** `user:<…>` or `role:<key>`, canonical. */
+  /** `user:<…>` or `group:<key>`, canonical. */
   readonly principal: string;
   readonly grantedBy: string;
   readonly grantedAt: Date;

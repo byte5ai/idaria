@@ -62,7 +62,7 @@ export type AudienceFloorProvider = () => Promise<AudienceFloor>;
  *
  * `tool:<name>` — a flat namespace on purpose. Capabilities are opaque tokens
  * (see `audienceFloor.ts`), and the grant store is what decides which of them a
- * role confers; encoding structure here would put policy in the wrong layer.
+ * group confers; encoding structure here would put policy in the wrong layer.
  */
 export function toolCapability(name: string): Capability {
   return `tool:${name}`;

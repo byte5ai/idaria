@@ -67,8 +67,8 @@ export function createLateBoundGrantStore(
     async directGrants(principal: Principal): Promise<readonly Capability[]> {
       return target().directGrants(principal);
     },
-    async roleGrants(roleKey: string): Promise<readonly Capability[]> {
-      return target().roleGrants(roleKey);
+    async groupGrants(groupKey: string): Promise<readonly Capability[]> {
+      return target().groupGrants(groupKey);
     },
     // Forwarded, not omitted. `GrantStore` treats an ABSENT denial method as
     // "this implementation has none" — so dropping these here would quietly
@@ -76,8 +76,8 @@ export function createLateBoundGrantStore(
     async directDenials(principal: Principal): Promise<readonly Capability[]> {
       return target().directDenials?.(principal) ?? [];
     },
-    async roleDenials(roleKey: string): Promise<readonly Capability[]> {
-      return target().roleDenials?.(roleKey) ?? [];
+    async groupDenials(groupKey: string): Promise<readonly Capability[]> {
+      return target().groupDenials?.(groupKey) ?? [];
     },
   };
 }

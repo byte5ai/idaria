@@ -7,9 +7,9 @@ import {
   type AudienceFloor,
   type GrantStore,
   type Principal,
-  RoleSourceRegistry,
+  GroupSourceRegistry,
 } from '@idaria/channel-sdk';
-import type { PrincipalRoles } from './routing/managementRouter.js';
+import type { PrincipalGroups } from './routing/managementRouter.js';
 import { rosterStatusOf, type ChatTurnInput, type ConversationRoster } from '@idaria/channel-sdk';
 import type { ChannelKind, KnowledgeGraph } from '@idaria/plugin-api';
 
@@ -26,12 +26,12 @@ import type { ChatParticipant, ChatParticipantsProvider } from './chatParticipan
  *
  *   roster (ChatParticipantsProvider)
  *     → Principal per participant            (#333 phase 1, via the KG join)
- *     → capabilities per Principal            (#333 phase 2 roles + #575 grants)
+ *     → capabilities per Principal            (#333 phase 2 groups + #575 grants)
  *     → Audience                              (#575, fails closed on any gap)
  *     → the intersection                      (#575)
  *
  * Every failure mode along that chain has already been made explicit by the
- * layers below — an unreadable role source yields no capability set, an
+ * layers below — an unreadable group source yields no capability set, an
  * unplaceable participant yields `unresolved`, an empty roster yields
  * `unknown` — so this module adds no policy of its own. It only wires.
  *
@@ -53,9 +53,9 @@ export interface AudienceFloorProviderDeps {
   readonly participants: ChatParticipantsProvider | undefined;
   /** #333's join: one chat participant to one platform Principal. */
   readonly resolvePrincipal: (participant: ChatParticipant) => Promise<Principal | undefined>;
-  /** #333 phase 2 — what roles a Principal holds. */
-  readonly roles: RoleSourceRegistry;
-  /** #575 phase 2 — what those roles, and the Principal directly, are granted. */
+  /** #333 phase 2 — what groups a Principal is in. */
+  readonly groups: GroupSourceRegistry;
+  /** #575 phase 2 — what those groups, and the Principal directly, are granted. */
   readonly grants: GrantStore;
   /**
    * #2048 — who reads this turn's answer when no roster is needed.
@@ -69,32 +69,32 @@ export interface AudienceFloorProviderDeps {
    */
   readonly room?: AudienceRoom;
   /**
-   * ADR 0424 — the Conductor's groups as the floor's role source. Groups are
+   * ADR 0424 — the Conductor's groups as the floor's group source. Groups are
    * held by routing principals (`user:<e-mail>`), not by the cluster ids the
    * floor's grants are keyed on, so each person present is looked up under
-   * their routing principal: {@link roleSubjectOf} for a roster member,
-   * {@link ownerRoleSubject} for a one-reader room. A partial lookup leaves
+   * their routing principal: {@link groupSubjectOf} for a roster member,
+   * {@link ownerGroupSubject} for a one-reader room. A partial lookup leaves
    * that person unresolved and closes the floor (a partial answer is never a
    * conclusion, ADR 0130); a person without a routing principal holds no
    * group, since no group can name them.
-   * Absent: `roles` alone, as before.
+   * Absent: `groups` alone, as before.
    */
-  readonly principalRoles?: PrincipalRoles;
-  readonly roleSubjectOf?: (participant: ChatParticipant) => string | undefined;
-  readonly ownerRoleSubject?: string;
+  readonly principalGroups?: PrincipalGroups;
+  readonly groupSubjectOf?: (participant: ChatParticipant) => string | undefined;
+  readonly ownerGroupSubject?: string;
 }
 
 /**
- * Whether an incomplete role matters to the floor: only a role the floor has
+ * Whether an incomplete group matters to the floor: only a group the floor has
  * grants or denials for can change what a person may do. A store that cannot
  * answer counts as mattering (closed).
  */
-async function incompleteRoleMatters(grants: GrantStore, incomplete: readonly string[]): Promise<boolean> {
-  for (const role of incomplete) {
+async function incompleteGroupMatters(grants: GrantStore, incomplete: readonly string[]): Promise<boolean> {
+  for (const group of incomplete) {
     try {
-      const key = canonicalizePrincipalRef('role', role);
-      if ((await grants.roleGrants(key)).length > 0) return true;
-      if (((await grants.roleDenials?.(key)) ?? []).length > 0) return true;
+      const key = canonicalizePrincipalRef('group', group);
+      if ((await grants.groupGrants(key)).length > 0) return true;
+      if (((await grants.groupDenials?.(key)) ?? []).length > 0) return true;
     } catch {
       return true;
     }
@@ -102,32 +102,32 @@ async function incompleteRoleMatters(grants: GrantStore, incomplete: readonly st
   return false;
 }
 
-/** A role registry that answers for `subject` from the Conductor's groups,
+/** A group registry that answers for `subject` from the Conductor's groups,
  *  beside the sources of `base`. */
-function rolesUnder(
-  base: RoleSourceRegistry,
-  principalRoles: PrincipalRoles | undefined,
+function groupsUnder(
+  base: GroupSourceRegistry,
+  principalGroups: PrincipalGroups | undefined,
   subject: string | undefined,
   grants: GrantStore,
-): RoleSourceRegistry {
-  if (!principalRoles) return base;
-  const registry = new RoleSourceRegistry();
+): GroupSourceRegistry {
+  if (!principalGroups) return base;
+  const registry = new GroupSourceRegistry();
   for (const source of base.list()) registry.register(source);
   registry.register({
     id: 'conductor-groups',
     displayName: 'Conductor groups',
-    rolesFor: async () => {
+    groupsFor: async () => {
       // Nobody can name a person without a routing principal as a group's
-      // holder, so they hold no group: a complete answer, not an outage.
-      if (subject === undefined) return { outcome: 'resolved', roles: [] };
-      const answer = principalRoles(subject);
-      // An incomplete role closes the floor only when the floor has grants or
+      // member, so they are in no group: a complete answer, not an outage.
+      if (subject === undefined) return { outcome: 'resolved', groups: [] };
+      const answer = principalGroups(subject);
+      // An incomplete group closes the floor only when the floor has grants or
       // denials for it: one unreadable group elsewhere must not close every
       // room of the instance.
-      if (answer.partial || (await incompleteRoleMatters(grants, answer.incomplete ?? []))) {
+      if (answer.partial || (await incompleteGroupMatters(grants, answer.incomplete ?? []))) {
         return { outcome: 'unavailable', code: 'source_error', message: 'group membership incomplete' };
       }
-      return { outcome: 'resolved', roles: [...answer.roles] };
+      return { outcome: 'resolved', groups: [...answer.groups] };
     },
   });
   return registry;
@@ -143,10 +143,10 @@ export function createAudienceFloorProvider(deps: AudienceFloorProviderDeps): Au
     if (deps.room?.kind === 'personal') {
       const owner = deps.room.owner;
       if (!owner) return audienceFloor({ kind: 'unknown', reason: 'no_provider' });
-      const roles = rolesUnder(deps.roles, deps.principalRoles, deps.ownerRoleSubject, deps.grants);
+      const groups = groupsUnder(deps.groups, deps.principalGroups, deps.ownerGroupSubject, deps.grants);
       return audienceFloor(
         await resolveAudience([owner], (principal) =>
-          resolveCapabilities(principal, roles, deps.grants),
+          resolveCapabilities(principal, groups, deps.grants),
         ),
       );
     }
@@ -170,8 +170,8 @@ export function createAudienceFloorProvider(deps: AudienceFloorProviderDeps): Au
     const audience = await resolveAudience(humans, async (participant) => {
       const principal = await deps.resolvePrincipal(participant);
       if (!principal) return undefined;
-      const roles = rolesUnder(deps.roles, deps.principalRoles, deps.roleSubjectOf?.(participant), deps.grants);
-      return resolveCapabilities(principal, roles, deps.grants);
+      const groups = groupsUnder(deps.groups, deps.principalGroups, deps.groupSubjectOf?.(participant), deps.grants);
+      return resolveCapabilities(principal, groups, deps.grants);
     });
 
     return audienceFloor(audience);

@@ -11,7 +11,7 @@
  *
  * ## Fail-closed, not "unresolved is a type" — and why THIS module differs
  *
- * `resolveCapabilities` (#575) treats a partial role lookup as `undefined`
+ * `resolveCapabilities` (#575) treats a partial group lookup as `undefined`
  * ("unresolved"), because collapsing it to an empty capability set would
  * silently look like real policy on the audience-floor path where too few
  * capabilities can wrongly widen who is excluded from a room. Skill sharing
@@ -30,7 +30,7 @@ import {
   resolveCapabilities,
   type GrantStore,
   type Principal,
-  type RoleSourceRegistry,
+  type GroupSourceRegistry,
 } from '@idaria/channel-sdk';
 
 /** The `Capability` prefix that encodes "read access to this specific skill". */
@@ -54,9 +54,9 @@ export type SharedSkillIdsResult =
 
 /**
  * Resolve every skill id shared with `principal`, via `GrantStore` +
- * `RoleSourceRegistry` (#575/#333) — direct grants union role grants, exactly
+ * `GroupSourceRegistry` (#575/#333) — direct grants union group grants, exactly
  * as `resolveCapabilities` already defines for any other capability. Returns
- * `{ ok: false, reason: 'unresolved' }` when the underlying role lookup was
+ * `{ ok: false, reason: 'unresolved' }` when the underlying group lookup was
  * partial or the store threw — same trigger as `resolveCapabilities`
  * returning `undefined` — so a caller that cares CAN distinguish "nothing is
  * shared" from "we couldn't ask". A caller that doesn't care uses
@@ -64,10 +64,10 @@ export type SharedSkillIdsResult =
  */
 export async function resolveSharedSkillIds(
   principal: Principal,
-  roles: RoleSourceRegistry,
+  groups: GroupSourceRegistry,
   grants: GrantStore,
 ): Promise<SharedSkillIdsResult> {
-  const resolved = await resolveCapabilities(principal, roles, grants);
+  const resolved = await resolveCapabilities(principal, groups, grants);
   if (!resolved) return { ok: false, reason: 'unresolved' };
 
   const ids = new Set<string>();

@@ -51,7 +51,7 @@ function str(value: unknown): string {
 /**
  * Only `user:` principals are accepted.
  *
- * `resolveCapabilities` refuses a `role:` principal outright — a role is an
+ * `resolveCapabilities` refuses a `group:` principal outright — a group is an
  * indirection over holders, not a subject with entitlements — so a direct grant
  * to one would be stored and then never read. Rejecting it at the boundary
  * turns a silently-inert row into a 400 that says which endpoint to use
@@ -68,16 +68,16 @@ export function createAudienceGrantRouter(deps: AudienceGrantRoutesDeps): Router
 
   router.get('/', async (_req: Request, res: Response): Promise<void> => {
     try {
-      const [direct, roles, deniedDirect, deniedRoles] = await Promise.all([
+      const [direct, groups, deniedDirect, deniedGroups] = await Promise.all([
         deps.store.listDirectGrants(),
-        deps.store.listRoleGrants(),
+        deps.store.listGroupGrants(),
         deps.store.listDirectDenials(),
-        deps.store.listRoleDenials(),
+        deps.store.listGroupDenials(),
       ]);
       // Prohibitions are listed alongside rather than merged into the grant
       // lists: they do not cancel a grant row, they override it at evaluation
       // time, and an operator reading this needs to see both statements.
-      res.json({ direct, roles, denials: { direct: deniedDirect, roles: deniedRoles } });
+      res.json({ direct, groups, denials: { direct: deniedDirect, groups: deniedGroups } });
     } catch (err) {
       res.status(500).json({ code: 'audience.grants_list_failed', message: errMsg(err) });
     }
@@ -91,7 +91,7 @@ export function createAudienceGrantRouter(deps: AudienceGrantRoutesDeps): Router
     if (!principal || !capability) {
       res.status(400).json({
         code: 'audience.invalid_input',
-        message: 'userId and capability are required (role grants use /roles)',
+        message: 'userId and capability are required (group grants use /groups)',
       });
       return;
     }
@@ -129,39 +129,39 @@ export function createAudienceGrantRouter(deps: AudienceGrantRoutesDeps): Router
     }
   });
 
-  router.post('/roles', async (req: Request, res: Response): Promise<void> => {
+  router.post('/groups', async (req: Request, res: Response): Promise<void> => {
     const actor = deps.actor(req);
     const body = asObject(req.body);
-    const roleKey = str(body.roleKey).trim();
+    const groupKey = str(body.groupKey).trim();
     const capability = str(body.capability).trim();
-    if (!roleKey || !capability) {
+    if (!groupKey || !capability) {
       res.status(400).json({
         code: 'audience.invalid_input',
-        message: 'roleKey and capability are required',
+        message: 'groupKey and capability are required',
       });
       return;
     }
     try {
-      await deps.store.grantToRole(roleKey, capability, actor);
+      await deps.store.grantToGroup(groupKey, capability, actor);
       res.status(201).json({ ok: true });
     } catch (err) {
       res.status(500).json({ code: 'audience.grant_failed', message: errMsg(err) });
     }
   });
 
-  router.delete('/roles', async (req: Request, res: Response): Promise<void> => {
+  router.delete('/groups', async (req: Request, res: Response): Promise<void> => {
     const body = asObject(req.body);
-    const roleKey = str(body.roleKey).trim();
+    const groupKey = str(body.groupKey).trim();
     const capability = str(body.capability).trim();
-    if (!roleKey || !capability) {
+    if (!groupKey || !capability) {
       res.status(400).json({
         code: 'audience.invalid_input',
-        message: 'roleKey and capability are required',
+        message: 'groupKey and capability are required',
       });
       return;
     }
     try {
-      const removed = await deps.store.revokeFromRole(roleKey, capability);
+      const removed = await deps.store.revokeFromGroup(groupKey, capability);
       if (!removed) {
         res.status(404).json({ code: 'audience.grant_not_found', message: 'no such grant' });
         return;
@@ -174,7 +174,7 @@ export function createAudienceGrantRouter(deps: AudienceGrantRoutesDeps): Router
 
   // ── prohibitions ─────────────────────────────────────────────────────────
   // A denial is not "revoke a grant". Revoking removes an allowance and any
-  // role may hand it straight back; a denial survives every role and is
+  // group may hand it straight back; a denial survives every group and is
   // unioned across the audience, so one participant's prohibition binds the
   // whole room. Separate endpoints so the two are not confused at the API
   // either.
@@ -222,39 +222,39 @@ export function createAudienceGrantRouter(deps: AudienceGrantRoutesDeps): Router
     }
   });
 
-  router.post('/roles/deny', async (req: Request, res: Response): Promise<void> => {
+  router.post('/groups/deny', async (req: Request, res: Response): Promise<void> => {
     const actor = deps.actor(req);
     const body = asObject(req.body);
-    const roleKey = str(body.roleKey).trim();
+    const groupKey = str(body.groupKey).trim();
     const capability = str(body.capability).trim();
-    if (!roleKey || !capability) {
+    if (!groupKey || !capability) {
       res.status(400).json({
         code: 'audience.invalid_input',
-        message: 'roleKey and capability are required',
+        message: 'groupKey and capability are required',
       });
       return;
     }
     try {
-      await deps.store.denyToRole(roleKey, capability, actor);
+      await deps.store.denyToGroup(groupKey, capability, actor);
       res.status(201).json({ ok: true });
     } catch (err) {
       res.status(500).json({ code: 'audience.deny_failed', message: errMsg(err) });
     }
   });
 
-  router.delete('/roles/deny', async (req: Request, res: Response): Promise<void> => {
+  router.delete('/groups/deny', async (req: Request, res: Response): Promise<void> => {
     const body = asObject(req.body);
-    const roleKey = str(body.roleKey).trim();
+    const groupKey = str(body.groupKey).trim();
     const capability = str(body.capability).trim();
-    if (!roleKey || !capability) {
+    if (!groupKey || !capability) {
       res.status(400).json({
         code: 'audience.invalid_input',
-        message: 'roleKey and capability are required',
+        message: 'groupKey and capability are required',
       });
       return;
     }
     try {
-      const lifted = await deps.store.liftRoleDenial(roleKey, capability);
+      const lifted = await deps.store.liftGroupDenial(groupKey, capability);
       if (!lifted) {
         res.status(404).json({ code: 'audience.denial_not_found', message: 'no such denial' });
         return;

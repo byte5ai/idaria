@@ -87,7 +87,7 @@ export interface CredentialGrantDto {
 }
 
 function principalLabel(principal: Principal): string {
-  return principal.kind === 'user' ? `user:${principal.userId}` : `role:${principal.roleKey}`;
+  return principal.kind === 'user' ? `user:${principal.userId}` : `group:${principal.groupKey}`;
 }
 
 function iso(date: Date | undefined): string | null {
