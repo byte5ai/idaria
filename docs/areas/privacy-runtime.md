@@ -1,0 +1,88 @@
+# Privacy — rules (agent names, disclosure frequency, the CLI runtime, other holdings)
+
+<!-- Part 9 of the privacy spec; see privacy.md for the parts and the "Tested by" form. -->
+
+**Code:** `…/harness-plugin-privacy-guard/src/{ownNames,storedTextScope}.ts`, `middleware/src/auth/humanNameDirectory.ts`,
+`…/harness-channel-sdk/src/disclosureFrequency.ts`, `…/harness-orchestrator/src/{cliTurnPrivacy,cliCallerPrivacy}.ts`,
+`…/harness-plugin-fast-path/src/{exampleMasking,answerCache,storedTextPrivacy}.ts`
+
+## Agent names
+
+<a id="prv-33"></a>**PRV-33** — A detected span is exempt from masking only when it equals an agent's name exactly (case,
+surrounding whitespace and quotes, trailing punctuation ignored; partial names and possessives stay masked; names under
+2 characters ignored); the operator's terms always win; exempt names are not booked. Human veto: `humanNames@1` is fed
+from active users, each `display_name` and every word of it (words under 2 characters dropped, punctuation stripped);
+a name a human bears is never exempt; comparison uses the guard's normalisation; the per-process cache is invalidated on
+user change, with a 5-minute TTL; names are never logged. Fail safe: before the first load, after a failed load or
+without the service the snapshot is `null` and nothing is exempt; a turn reads the roster once. Every turn and every
+background job applies the same rule. Accepted by the owner: a person without an idaria login who bears an agent's name
+exactly is unmasked; a disabled colleague's name is no longer protected.
+*Source: ADR 0036.*
+Tested by: `test/privacyAgentOwnNames.test.ts` › leaves the agent's own name in recalled context unmasked and unbooked · exempts the name with trailing punctuation and in another case · exempts the name in surrounding quotes · does not exempt a longer name that only contains an own name · keeps a possessive of the own name masked · ignores own names shorter than two characters · lets the operator deny-list win over an own name
+Tested by: `test/privacyRosterAgentNames.test.ts` › a roster name only exempts an exact match: a longer name stays masked · the operator deny-list still wins in a stored-text scope · compares like the guard: quotes and punctuation do not get a name past the human veto · is null while the human names are not known: no agent name is exempt · a turn reads the roster once: a change mid-turn does not unmask what the turn masked · a missing, unknown or failing roster exempts only the turn's own names · a job over an agent's turn books no span for the agent's name, a human stays masked · A's turn keeps B's name, B's turn keeps A's name; a human is masked on both sides
+Tested by: `test/humanNamesFromUsers.test.ts` › splits a display name into the full name and its words · handles "Last, First" by stripping the punctuation around words · exempts "Karen" again when the user Karen Müller is disabled · picks up a user change after invalidation · reloads after the TTL and serves the last snapshot meanwhile · turns unknown after a failed load and never logs a name · is unknown before the first load completes
+Tested by: `test/humanNamesFromUsers.pg.test.ts` › follows renames and OIDC upserts, and forgets a deleted user · exempts "Karen" again when that user is disabled, and masks on re-enable
+Tested by: `test/humanNamesRegistryWiring.test.ts` › yields null (unknown) while humanNames@1 is not published · exempts no own name when the service is missing · exempts no own name while the directory is not loaded
+
+## Disclosure frequency and classification labels
+
+<a id="prv-34"></a>**PRV-34** — Agents are humanised transparently, never deceptively: AI disclosure as the EU AI Act
+requires, in the most discreet form the channel offers. The structured field is on every answer; how often visible
+markers appear is an operator setting: `channel_default` (default; the line on the first answer of a conversation
+scope and channel chips on every answer), `per_answer`, `per_conversation` (the first answer of an agent, a speaker
+change, and after a pause, default 60 minutes); a publisher without the field counts as `channel_default`; any doubt (no
+scope, no store, a throwing store) shows the marker. A capability result's label carries the privacy field
+classification; a label is lowered only by a named deterministic transformation, Privacy Shield masking being one:
+masked fields add no classification label, and a turn whose shield let classified fields through (operator bypass) gets
+`classification:personal`.
+*Source: ADR 0013; ADR 0019; ADR 0021.*
+Tested by: `test/channelSdkPlainText.test.ts` › channel_default is today: line on the first answer, chip on every answer · per_answer marks every answer · per_conversation marks the first answer, a speaker change and a pause
+Tested by: `test/aiDisclosure.test.ts` › the structured field rides EVERY turn, even when the line is not folded · AC2: off is honoured only through explicit operator configuration
+Tested by: `test/aiDisclosureFrequencySetup.test.ts` › treats a publisher without the field as channel_default
+Tested by: `test/discretion/fieldRights.test.ts` › criterion 18: a classification label passes the people egress only with every reader's field right · criterion 18: under an operator bypass the model gets the field only when every member may know it
+
+## The subscription-CLI runtime
+
+<a id="prv-35"></a>**PRV-35** — A subscription-CLI turn under a guard is masked before the spawn: the user message and
+the steering hint under `mask_user_prompt`, recalled context always, the replayed history as context (a blocked replay
+mask drops the whole replay); a blocked mask ends the turn with the privacy notice before any spawn, and the turn still
+finalizes. The v4 verb and render tools are served over the loopback server by the turn's handle and the system prompt
+carries the data-plane directive; a data tool's input gets surrogates restored (tools on model input keep them), every
+result is re-masked and interned through the ambient handle. The stream is restored only up to a cut after which no
+surrogate can be open (the last line break, or whitespace at least 96 characters back whose restored prefix agrees; a
+surrogate is never split); a room that may not see personal fields gets surrogates; `done` is authoritative. The final
+answer is the server render when one ran, restored, persisted restored, checked by the people egress; the receipt rides
+`done`. A CLI sub-agent asked inside a guarded turn is not an operator job: it masks its prompt through the caller's
+handle without restoring, gets the v4 verbs but not `v4_render_answer`, gets surrogates restored in tool inputs and
+results re-masked, and is not spawned when the caller handle cannot mask its prompt. Routine deliveries joined as
+conversation context are masked like the user's message (origin `context`); a block that cannot be masked is dropped
+with a text-free log line and the turn runs; on the CLI the block is its own `System Hint:` line with role markers
+neutralised. Accepted: the stream holds back up to a line or 96 characters; the CLI's own `tool_use` events show
+placeholders.
+*Source: ADR 0195; ADR 0196; ADR 0268; ADR 0244; ADR 0278.*
+Tested by: `test/cliBridge/cliPrivacyMasking.test.ts` › masks the prompt before the spawn and restores the stream and the answer · ends a turn with a blocked mask with the notice, before any spawn, and finalizes · a masked recall block alone brings the replayed-answer note · restores a surrogate split across chunks as a whole · never cuts a long line inside a multi-word surrogate · releases text before the holdback on long lines · a sub-agent asked inside a guarded turn masks through the caller handle and does not restore · a sub-agent whose prompt the caller handle cannot mask is not spawned · a sub-agent under a caller handle with the v4 data plane gets the sub-agent directive
+Tested by: `test/cliBridge/cliSubAgentCallerV4Tools2301.test.ts` › offers the v4 verb tools without the render tool · serves v4 verbs through the caller handle and refuses the render · restores surrogates in tool inputs and re-masks the result · keeps the surrogates for a tool that runs on model input
+Tested by: `test/conversationContextHint.test.ts` › masks the block through the turn · drops a block whose masking is blocked, and one whose masking throws — the turn goes on · passes the block through unprotected turns and ignores an empty one
+Tested by: none for the loopback re-mask on the main turn and the CLI `System Hint:` line
+
+## Other holdings
+
+<a id="prv-36"></a>**PRV-36** — For every `v4_render_answer` the provider sets `modelText`: the same prose, labels, rank
+column, truncation footer and unrendered-column note as `text`, safe cells as rendered and every cell of a masked column
+as `[masked]`; several renders join it only when each has one. `crm.lead` is a person model; CRM results and write
+previews pass the shield. A transcript is untrusted input that passes the masking of every model call site
+([PRV-19](privacy-exemptions.md#prv-19)); producing it sends raw audio to the consented provider. A plugin tool's effect
+for the egress is `write` for a declared write capability, else what it declared at registration, else `unknown`; an MCP
+tool is `write` unless it has `readOnlyHint`; a kernel tool belongs to no system unless it declares one. Fast-lane
+stored text: a learned example question is masked through the stored-text scope before it is stored, every surrogate
+becoming a typed placeholder (`{{person}}`, …), and no privacy service, a blocked or degraded run, or a name detector
+that fails its canary means no example; the answer cache stores a question shape and literal-stripped plan only when the
+shield finds no personal data in the rest (no shield, nothing stored; never rows, a logged question or a slot value);
+fast-model calls before the turn's handle exists go through the stored-text scope and run only on outcome `masked`.
+*Source: ADR 0432 (item 1); ADR 0421 (rule 8); ADR 0087; ADR 0299; ADR 0074.*
+Tested by: `test/privacyV4MaterializerModelView2598.test.ts` › table: masked column as [masked] in every row, safe columns and prose as rendered · list and scalar follow the same rule · a render of safe columns only is the same text; an empty one too · keeps the truncation footer of a capped render · joins model views like texts, and only when every render has one · the rendered answer the kernel takes carries the model view
+Tested by: `idaria-integration-odoo: tests/crmReadResult.test.ts` › the CRM odoo_execute takes with_ids: false and keeps the declared PII columns
+Tested by: `test/privacyInternPolicy.test.ts` › prompt-masks a transcript of an upload from this turn · keeps a transcript of any other stored file interned
+Tested by: `test/discretion/registeredToolEffect2338.test.ts` › Diagrams declares nothing in its manifest: its effect follows the Kroki endpoint at activation · a web-chat turn with a label from another conversation may export; an undeclared tool may not
+Tested by: `test/fastPathAnswerCache.test.ts` › nothing personal is persisted: no slot value, no raw question · personal data outside the slots, or no privacy shield → not stored (failure-closed)
+Tested by: none for `crm.lead` as a person model and for learned-example masking

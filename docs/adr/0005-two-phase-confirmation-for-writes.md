@@ -1,119 +1,68 @@
-# 0005 — Two-phase confirmation for write-capable connectors
-
-## Status
-
-Accepted — superseded in part by [ADR-0415](0415-a-plugin-tool-reads-the-bound-uploads-of-its-turn-through-a-kernel-service.md) (a file a person hands over for exactly one record of their own needs no separate confirm step)
+# 0005 — An agent's write is previewed and confirmed before it reaches a system of record
 
 - **Date:** 2026-06-03
 - **Deciders:** Core maintainers
-- **Supersedes:** —
+- **Replaces:** —
 
-## Context and Problem Statement
+## Context
 
-Integrations started out read-only, but agents increasingly need to *act* in
-external systems — create a page, update a record, post a comment. A language
-model deciding to mutate a system of record carries real risk: a hallucinated or
-misjudged write can damage data a human did not intend to change.
+Integrations started out read-only, but agents increasingly need to act in external systems: create
+a page, update a record, post a comment. A model that decides to change a system of record carries
+real risk: a hallucinated or misjudged write damages data no person meant to change. The drivers: a
+person sees and approves a change before it applies; the default path commits nothing irreversible
+on the model's say-so; read and write are a typed distinction in the contract, not inferred; the
+same safety model holds for every write-capable connector; the agent says honestly that its result
+is a proposal.
 
-How should the platform expose write capability so that agents can be useful
-*and* an erroneous write cannot silently take effect?
-
-## Decision Drivers
-
-- **Human-in-the-loop for mutations:** a person should be able to see and approve
-  what an agent is about to change before it is applied.
-- **Reversible / low-blast-radius by default:** the default path must not commit
-  an irreversible change to a live system on the model's say-so.
-- **Explicit, typed intent:** the system must distinguish a *read* from a *write*
-  in the connector contract, not infer it.
-- **Consistent across connectors:** the same safety model should apply to any
-  write-capable integration, not be reinvented per connector.
-- **Honest UX:** the agent must tell the user that what it produced is a proposal,
-  not a fait accompli.
+How should the platform expose write capability so that agents are useful and an erroneous write
+cannot silently take effect?
 
 ## Considered Options
 
-- **A — Two-phase confirm + draft-by-default**
-  Writes are typed explicitly in the connector contract. A write is a two-step
-  flow: the agent first presents a preview of the exact change; only after
-  confirmation is it sent. Where the target system supports it, the write lands
-  as an unpublished **draft** requiring human review rather than going live.
-- **B — Direct writes with post-hoc audit log**
-  Apply writes immediately; record them so a human can review/undo afterwards.
-- **C — No writes (stay read-only)**
-  Disallow mutation entirely; humans perform all changes.
+- **A — Two-phase confirm plus draft by default:** writes are typed in the connector contract; the
+  agent first shows a preview of the exact change and sends it only after confirmation; where the
+  target supports it, the write lands as an unpublished draft for human review.
+- **B — Direct writes with a post-hoc audit log:** lost because the damage is done by the time a
+  person looks, and undo is best-effort or impossible for some operations: the wrong default for
+  systems of record.
+- **C — No writes, stay read-only:** lost because it severely limits what agents can do and pushes
+  every action back onto people.
 
-## Decision Outcome
+## Decision
 
-Chosen option: **A — Two-phase confirm + draft-by-default**, because it lets
-agents do useful work while guaranteeing a human checkpoint before anything
-changes a system of record, and degrades safely: even after confirmation, writes
-prefer a reviewable draft state over a live publish wherever the target system
-offers one. Intent is explicit in the contract, so the platform can enforce the
-safety model uniformly across connectors.
+Chosen option: **A**, because it lets agents do useful work while keeping a human checkpoint before
+anything changes a system of record, and degrades safely: even after confirmation a write prefers a
+reviewable draft to a live publish where the target offers one.
 
-### Consequences
+What is true now: no agent-initiated write reaches a system of record before a person has seen a
+preview of the exact change and confirmed it, and where the target has an unpublished state the
+write lands as a draft. The write-capable connector plugins carry this flow; the core inserts no
+confirmation step of its own. In the plugin contract a tool declares write capability, and a tool
+without that declaration counts as read-only. Agent instructions and previews say the result is a
+proposal or a draft. One exception holds: a file the sender hands over for exactly one record of
+their own is attached without a separate confirm step
+([ADR-0415](0415-a-plugin-tool-reads-the-bound-uploads-of-its-turn-through-a-kernel-service.md)), and
+the CRM write tools follow the preview draft of ADR 0421. On the public MCP endpoint a
+caller-supplied idempotency key gives a declared write tool process-local deduplication while its record is cached, which is 15 minutes with an eviction target of 1,000 records, where a call still running inside its window is never evicted and a failed call is not cached.
 
-- 🟢 **Good:** No agent-initiated write reaches a live system without a human
-  seeing the exact change first.
-- 🟢 **Good:** Where supported, the result is a draft a human still has to
-  publish — a second, system-native safety net beyond the confirm step.
-- 🟢 **Good:** Read vs. write is a typed distinction in the connector contract,
-  so capability and auditing are explicit rather than inferred.
-- 🔴 **Bad:** Every write is at least two interactions — slower than a direct
-  apply, and unsuitable for high-volume autonomous mutation.
-- 🔴 **Bad:** "Draft-by-default" depends on the target system supporting an
-  unpublished state; connectors to systems without one must fall back to the
-  confirm step alone.
-- ⚪ **Neutral:** Agent instructions and preview copy must clearly state the
-  draft/proposal nature so users are not misled into thinking a change is live.
+## Consequences
 
-## Pros and Cons of the Options
+- 🟢 **Good:** No agent-initiated write reaches a live system without a person seeing the exact
+  change first; where supported, the draft is a second, system-native safety net.
+- 🟢 **Good:** Read and write are a typed distinction in the contract, so capability and auditing
+  are explicit.
+- 🔴 **Bad (accepted residual):** Every write takes at least two interactions: slower than a direct
+  apply and unsuitable for high-volume autonomous changes.
+- 🔴 **Bad (accepted residual):** Draft by default needs a target with an unpublished state;
+  connectors to systems without one fall back to the confirm step alone.
+- 🔴 **Bad (accepted residual):** The core does not enforce the flow across connectors; a
+  write-capable plugin that skips preview and confirm is caught in review only.
+- 🔴 **Bad (accepted residual):** The idempotency key is retry safety, not exactly-once: after a
+  restart, on a second instance, or once the record expired or was evicted, the write runs again.
 
-### A — Two-phase confirm + draft-by-default
+## Rules
 
-- 🟢 Human checkpoint before any change; native draft as a second net; explicit
-  typed intent; uniform across connectors.
-- 🔴 Extra round-trip per write; draft state not available in every target system.
+The rules that implement this decision: [MCP-31](../areas/mcp-public.md#mcp-31),
+[TRN-1](../areas/turn-pipeline.md#trn-1).
 
-### B — Direct writes + audit log
-
-- 🟢 Fast; fully autonomous; complete history for review.
-- 🔴 Damage is already done by the time a human looks; undo is best-effort and
-  impossible for some operations — wrong default for systems of record.
-
-### C — Read-only
-
-- 🟢 Zero write risk.
-- 🔴 Severely limits agent usefulness; pushes all action back onto humans.
-
-## More Information
-
-The first write-capable connector to adopt this model demonstrated the pattern:
-writes are presented as a preview, confirmed, and then created as drafts for
-human review. The read/write intent distinction is part of the connector entity
-contract.
-
-### Implementation status (2026-10)
-
-This note records how the decision is implemented; the decision above is
-unchanged. The preview, confirm and draft flow runs in the write-capable
-connector plugins that adopted it. The core does not enforce it across
-connectors and inserts no confirmation step before a tool runs:
-
-- The core's write contract is `writeCapabilities` (`@idaria/plugin-api`). It
-  adds no confirmation, and a write tool without the annotation counts as
-  read-only. On the public MCP endpoint, a caller-supplied idempotency key gives
-  a declared write tool process-local deduplication while its record is cached
-  (15 minutes; eviction target 1,000 records, and a call still running inside
-  its 15-minute window is never evicted; a failed call is not cached). A
-  restart, a second instance or an expired or evicted record executes the write
-  again, so the key is a retry-safety mitigation and does not make a write run
-  at most once (`middleware/src/mcp/README.md`, Idempotency).
-- Conductor human steps treat an absent or malformed response as approval
-  unless the step sets `human.strictApproval`. An explicit rejection
-  (`{approved:false}`) is a different case: since #1698 it never advances on
-  an unguarded transition, in either mode.
-
-Details: [`docs/security-architecture.md`](../security-architecture.md) §4 and
-§7a.
+## Changes

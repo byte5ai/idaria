@@ -1,106 +1,73 @@
-# 0022 — Native facilitators: an archetype delivered by an archetype plugin
-
-## Status
-
-Accepted — vocabulary superseded by [ADR-0456](0456-moderator-replaces-facilitator-in-product-texts.md) (product terms "moderator" and "moderation"; the decision stays) and by [ADR-0457](0457-blueprint-replaces-archetype-as-the-product-term.md) (product term "blueprint" for "archetype")
+# 0022 — Native facilitators: an archetype delivered by an archetype plugin, with neutrality enforced by the kernel
 
 - **Date:** 2026-11-19
 - **Deciders:** Owner (byte5); spec author iret77
-- **Supersedes:** the `facilitation` Conductor pattern with its hourly model tick, and the
-  facilitator as a capability attached to a normal agent (`idaria-agent-facilitator` ≤ 0.7.x)
+- **Replaces:** the `facilitation` Conductor pattern with its hourly model tick, and the facilitator as
+  a capability attached to a normal agent (`idaria-agent-facilitator` up to 0.7.x)
 
-## Context and Problem Statement
+## Context
 
-Teams need an impartial moderator for group processes (decisions, prioritisation,
-assignment, retrospectives, meetings). The first facilitator was a capability attached to
-a normal agent and a Conductor pattern; it lost state on restarts, ran an hourly model
-tick, and inherited its host agent's business access and memory, which makes a moderator
-partial. #2092 then built native facilitators as `agents.kind` with the engine in a plugin
-bound through an `extension` capability and a SQL grant.
+Teams need an impartial moderator for group processes: decisions, prioritisation, assignment,
+retrospectives, meetings. The first facilitator was a capability attached to a normal agent plus a
+Conductor pattern; it lost state on restarts, ran an hourly model tick, and inherited its host
+agent's business access and memory, which makes a moderator partial. A moderator must be neutral by
+construction, not by prompt; every action, model or not, must be bounded by deadline, budget and
+kill switch; and it must work in Teams first and in plain text in every channel.
 
 Where does the facilitator live, what may it do, and what does the kernel guarantee?
 
-## Decision Drivers
-
-- A moderator must be neutral by construction, not by prompt.
-- As much logic as possible in the plugin; the kernel keeps what a plugin cannot safely own.
-- Every action, model or not, bounded by deadline, budget and kill switch.
-- Works in Teams first, through plain text in every channel.
-
 ## Considered Options
 
-- **A — Facilitator archetype; engine in an archetype plugin; kernel-guarded services**
-- **B — Engine in the kernel** (the first draft of the spec)
-- **C — Facilitator as a working mode or capability of a standard agent** (the old model)
+- **A — A facilitator archetype whose engine is an archetype plugin, on kernel-guarded services.**
+- **B — The engine in the kernel** (the first draft of the spec): fewest trust boundaries, but lost
+  because every facilitation change would be a kernel release and the kernel would grow a domain
+  engine.
+- **C — A working mode or capability of a standard agent** (the old model): no new concept, but lost
+  because it inherits the host agent's access and memory, so neutrality cannot be guaranteed.
 
-## Decision Outcome
+## Decision
 
-Chosen option: **A**, following [ADR-0015](0015-agent-archetypes-and-archetype-plugins.md).
+Chosen option: **A**, following [ADR-0015](0015-agent-archetypes-and-archetype-plugins.md), because
+it keeps as much logic as possible in the plugin while the kernel keeps what a plugin cannot safely
+own.
 
-| Part | Owner |
-|---|---|
-| Archetype registry, `agents.archetype`, enforced omissions, neutrality block, persona bounds | Kernel |
-| Stored inbound message events (`conversationMessages`), process-bound reads | Kernel |
-| Delivery of every group message for an active facilitation | Kernel subscription and channel plugins |
-| Posting and DMs as the facilitator's own identity; `no_identity` instead of another bot; allowed targets per scope | Kernel |
-| Every model turn (`agentTurn`) and execution authorization for every action | Kernel |
-| Readiness and session-capability registries | Kernel (pass-through) |
-| Tables, lifecycle, contributions, decision methods, scheduler and outbox, transparency, process, visibility, retention, quotas, sessions, media-adaptive playbook | Plugin (`idaria-agent-facilitator`, manifest kind `archetype`) |
-| Facilitation-scoped capabilities (free/busy, invitations, protocol mail) | Plugin with `idaria-m365-connector`, under kernel-issued scoped grants |
+The facilitator is the archetype `facilitator`, and its engine is the archetype plugin
+`idaria-agent-facilitator`. The kernel owns the archetype registry, the enforced omissions, the
+neutrality block and persona bounds, the stored inbound messages and process-bound reads, delivery of
+every group message of an active facilitation, posting and direct messages as the facilitator's own
+identity (never another bot), every model turn, and the execution authorization of every action. The
+plugin owns its tables, lifecycle, contributions, decision methods, scheduler and outbox,
+transparency, retention, quotas, sessions and the media-adaptive playbook; calendar, invitation and
+protocol-mail work runs with the Microsoft 365 connector under kernel-issued scoped grants.
 
-- **Deliberately omitted** (kernel-enforced at write time and in wiring): business
-  capabilities, acting for a user, general memory across facilitations, assistance outside
-  a facilitation, consulting or being consulted, default-agent role, identity switching,
-  fast lane, private channels to the initiator the group does not know about.
-- **Neutrality contract** compiled into every facilitator prompt, not removable by
-  identity, instructions or persona settings: no opinion on content, never votes or
-  weights, names who is missing only neutrally, discloses report targets, stops on the
-  group's "stop". Persona axes stay within kernel-validated bounds; operator instructions
-  are checked against the contract at save time.
-- **Five execution scopes** (`configuring`, `active`, `closing`, `scheduling`,
-  `follow_up`), each with its own deadline, budget and allowed targets; an expired scope
-  never re-opens moderation.
-- **Decision methods** count deterministically; the model never counts votes.
-- **Owner decisions OD-F1 to OD-F4:** a facilitator needs its own channel identity; the
-  group (not the initiator) changes the definition of done or method by consent; private
-  reminders by DM are allowed where the channel allows; retention is an instance setting,
-  default 90 days.
-- **Rollout:** expand/contract steps K1 to K6 (K1 = #2104, merged); `agents.kind`,
-  `facilitationEngine@1` and the SQL grant as trust are removed only in K6, after the
-  archetype plugin versions run live.
+A facilitator deliberately lacks business capabilities, acting for a user, memory across
+facilitations, help outside a facilitation, consulting or being consulted, the default-agent role,
+identity switching, the fast lane, and private channels to the initiator the group does not know
+about. A neutrality contract is compiled into every facilitator prompt and cannot be removed by
+identity, instructions or persona: no opinion on content, never votes or weights, names who is
+missing only neutrally, discloses report targets, stops on the group's "stop". Every action runs in
+one of five execution scopes with its own deadline, budget and allowed targets, and an expired scope
+never reopens moderation. Decision methods count deterministically; the model never counts votes.
+The owner decided (OD-F1 to OD-F4): a facilitator needs its own channel identity; the group, not the
+initiator, changes the definition of done or the method, by consent; private reminders by direct
+message are allowed where the channel allows; retention is an instance setting, default 90 days.
 
-### Consequences
+## Consequences
 
 - 🟢 **Good:** Neutrality is enforced by the kernel, so groups can trust the moderator.
-- 🟢 **Good:** The engine evolves in its own repo and release cycle.
-- 🔴 **Bad:** Large contract surface between kernel and plugin (`conversationMessages`,
-  `agentTurn`, execution authorization, scoped grants), versioned in `@idaria/plugin-api`.
-- 🔴 **Bad:** No Teams test tenant: contract tests against a simulated transport plus a
-  manual checklist on a real instance.
-- ⚪ **Neutral:** Epic #2043, issues #2060 to #2068, #2070, #2076 to #2078, #2088 to #2091;
-  `idaria-agent-facilitator#17`, `idaria-channel-teams#43/#44`, `idaria-m365-connector#18`.
+- 🟢 **Good:** The engine evolves in its own repository and release cycle.
+- 🔴 **Bad (accepted residual):** A large contract surface between kernel and plugin (stored
+  messages, model turns, execution authorization, scoped grants), versioned in `@idaria/plugin-api`.
+- 🔴 **Bad (accepted residual):** No Teams test tenant: contract tests run against a simulated
+  transport, plus a manual checklist on a real instance.
+- 🔴 **Bad (accepted residual):** The plugin is fully safe only with schema-limited database roles
+  and the network sandbox of [ADR-0017](0017-model-gateway-and-execution-contexts.md).
 
-## Pros and Cons of the Options
+## Rules
 
-### A — Archetype plugin
+The rules that implement this decision: [FAC-1](../areas/facilitators.md#fac-1),
+[FAC-2](../areas/facilitators.md#fac-2), [FAC-3](../areas/facilitators.md#fac-3),
+[FAC-7](../areas/facilitators.md#fac-7), [FAC-11](../areas/facilitators.md#fac-11),
+[FAC-19](../areas/facilitators.md#fac-19), [FAC-26](../areas/facilitators.md#fac-26).
 
-- 🟢 Thin, stable kernel guarantees; plugin owns the domain logic.
-- 🔴 Needs schema-limited DB roles and the fetch sandbox before it is fully safe.
-
-### B — Engine in the kernel
-
-- 🟢 Fewest trust boundaries.
-- 🔴 Every facilitation change is a kernel release; the kernel grows a domain engine.
-
-### C — Mode or capability of a standard agent
-
-- 🟢 No new concept.
-- 🔴 Inherits the host agent's access and memory; neutrality cannot be guaranteed.
-
-## More Information
-
-- Spec B: `specs/2043-native-facilitators/spec.md` (§0 is authoritative over the rest of B;
-  §0.1 lists what #2092 built and which issue closes each gap; §9 acceptance criteria).
-- Related: [ADR-0015](0015-agent-archetypes-and-archetype-plugins.md),
-  [ADR-0020](0020-proactive-agents-with-bounded-triggers.md),
-  [ADR-0017](0017-model-gateway-and-execution-contexts.md).
+## Changes

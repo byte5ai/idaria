@@ -1,98 +1,70 @@
 # 0021 — Deterministic first, side channels for data, natural chat answers
 
-## Status
-
-Accepted
-
 - **Date:** 2026-11-19
 - **Deciders:** Owner (byte5); spec author iret77
-- **Supersedes:** —
+- **Replaces:** data rows passing through the model, planner and router models running before the
+  agent, and answer decorations added without justification
 
-## Context and Problem Statement
+## Context
 
-Many harnesses route nearly everything through a model. In idaria, data answers still
-often pass rows through the model, the fast path runs planner and router models before
-the agent, and answers carry a growing set of chips, footers and buttons (AI chip,
-verifier badge, system-data chip, "Direkte Antwort von", "Konsultiert", length buttons,
-follow-up buttons, Direct-Line buttons; 👀 reactions in Slack, Discord, WhatsApp). Many
-channels cannot render those elements at all, and the colleague feeling breaks.
+Many harnesses route nearly everything through a model. In idaria, data answers often passed rows
+through the model, the fast path ran planner and router models before the agent, and answers
+carried a growing set of chips, footers, buttons and reactions that many channels cannot render
+and that break the feeling of talking to a colleague. Deterministic steps are faster, cheaper,
+more reliable and uncritical for data protection; the chat of the customer's existing channel is
+the primary interface, so every capability must work in plain text everywhere.
 
-Where should a model run at all, how does data reach people, and what does an answer look
-like?
-
-## Decision Drivers
-
-- Deterministic is faster, cheaper, more reliable and uncritical for data protection
-  (INV-11).
-- Data from source systems should not need a model to pass through or be checked.
-- The chat of the customer's existing channel is the primary UI for now.
-- Every capability must work in plain text in every channel; nothing Teams-only.
+Where should a model run at all, how does data reach people, and what does an answer look like?
 
 ## Considered Options
 
-- **A — Deterministic first, side-channel data, decoration registry, channel parity**
-- **B — Model-centric answers with richer cards per channel**
-- **C — Status quo, tune per channel**
+- **A — Deterministic first, side-channel data, a decoration registry, channel parity:** cheap,
+  reliable, private by default and consistent across channels; requires discipline in every new
+  component's design.
+- **B — Model-centric answers with richer cards per channel:** flexible presentation, but lost
+  because of more cost and data exposure, and Teams-only features creep in.
+- **C — Status quo, tuned per channel:** no work, but lost because the clutter keeps growing and
+  data keeps flowing through models.
 
-## Decision Outcome
+## Decision
 
-Chosen option: **A**.
+Chosen option: **A**, because it lowers latency, cost and data exposure and makes answers read
+like a colleague's message in every channel.
 
-- **Decision rule for every component:** before a step uses a model, its design states why a
-  deterministic path is not enough. Deterministic by default: routing, permissions,
-  discretion, counting, scheduling, pre-checks, templates, data retrieval, formatting,
-  rendering, protocol assembly, delivery. Model only for free-text understanding,
-  judgement, open reasoning, situational language.
-- **Side channel for data:** the agent decides which data action runs; a boundary check runs
-  on the action description first; the harness executes it under the agent's grants, applies
-  discretion and the audience floor, and renders the result (emission type `data`) under the
-  agent's identity with AI disclosure. The model receives a status (success, row count,
-  columns, refusal), not the rows; it gets exactly the fields it needs, masked, only when it
-  must reason over them. Data actions and fast-lane recipes are agent capabilities; the fast
-  path's planner and router models before the agent go.
+- **Model only where needed:** before a step uses a model, its design states why a deterministic
+  path is not enough. Routing, permissions, discretion, counting, scheduling, templates, data
+  retrieval, formatting, rendering and delivery are deterministic; a model is for free-text
+  understanding, judgement, open reasoning and situational language. The agent is chosen first;
+  no planner or router model runs before it.
+- **Side channel for data:** the agent decides which data action runs; the harness executes it
+  under the agent's grants, applies discretion and the audience floor, and renders the result
+  under the agent's identity. The model gets a status (success, row count, columns, refusal), not
+  the rows, and sees masked fields only when it must reason over them.
 - **Natural, uncluttered answers:** the message body holds what a good colleague would say;
-  everything else lives in structured fields and on-demand details. Answers are short by
-  default. Name lines appear only where the speaker would otherwise be unclear.
-- **Every decoration is justified:** chips, footers, status lines and buttons are declared in
-  one registry with a written justification (legal requirement, or a concrete likely next
-  action that saves typing) and the channels that render them; the channel SDK refuses
-  undeclared decorations and a test fails on new ones.
-- **Channel parity:** every agent capability, including choosing an agent, giving consent or
-  voting, works through plain text in every supported channel; rich elements are optional
-  enhancements.
-- **AI disclosure** stays as the EU AI Act requires, in the most discreet form the channel
-  offers; the structured field is on every answer; how often channel markers appear is an
-  operator setting (#2087), default today's behaviour until OD-5 is settled.
+  everything else lives in structured fields and on-demand details. Name lines appear only where
+  the speaker would otherwise be unclear.
+- **Every decoration is justified:** chips, footers, status lines and buttons are declared once
+  with a written justification (a legal requirement, or a likely next action that saves typing)
+  and the channels that render them; undeclared ones are dropped.
+- **Channel parity:** every capability, including choosing an agent, giving consent or voting,
+  works through plain text in every channel; rich elements are optional.
+- **AI disclosure** stays as the EU AI Act requires, in the most discreet form the channel offers;
+  how often visible markers appear is an operator setting.
 
-### Consequences
+What is true now: a data question is answered by the harness, not retyped by the model; an
+answer looks like a chat message, not a dashboard; and anything a button does can also be typed.
+
+## Consequences
 
 - 🟢 **Good:** Lower latency and cost, fewer hallucinated figures, less data exposed to models.
 - 🟢 **Good:** Answers read like a colleague's message in every channel.
-- 🔴 **Bad:** Every channel plugin must render `data` emissions and drop undeclared
-  decorations; Teams cards lose several familiar elements.
-- ⚪ **Neutral:** Issues #2085, #2086, #2087, #1876; channel-repo issues for speaker and
-  contribution rendering; acceptance criteria 25, 29 to 31, 35.
+- 🔴 **Bad (accepted residual):** Every channel plugin must render data emissions and drop
+  undeclared decorations; Teams cards lose several familiar elements.
 
-## Pros and Cons of the Options
+## Rules
 
-### A — Deterministic first
+The rules that implement this decision: [AGT-28](../areas/agent-model.md#agt-28),
+[AGT-29](../areas/agent-model.md#agt-29), [TRN-35](../areas/turn-pipeline-origin.md#trn-35),
+[PRV-34](../areas/privacy-runtime.md#prv-34), [CHN-20](../areas/channels-adapters.md#chn-20).
 
-- 🟢 Cheap, reliable, private by default; consistent across channels.
-- 🔴 Requires discipline in every new component's design.
-
-### B — Model-centric, richer cards
-
-- 🟢 Flexible presentation.
-- 🔴 More cost and data exposure; Teams-only features creep in.
-
-### C — Status quo
-
-- 🟢 No work.
-- 🔴 Clutter keeps growing; data keeps flowing through models.
-
-## More Information
-
-- Spec INV-11; §5.13, §5.14. Precedents: privacy-shield canvas-sentinel side channel
-  (`docs/security-architecture.md`), routine output templates.
-- Related: [ADR-0013](0013-speaker-stamping-and-identity-guard.md) (emission types),
-  [ADR-0006](0006-in-context-background-stream-surfacing.md) (no toasts).
+## Changes

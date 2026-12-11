@@ -1,93 +1,74 @@
 # 0018 — Consultation instead of delegation between agents
 
-## Status
-
-Accepted — superseded in part by [ADR-0379](0379-a-consulted-agent-answers-as-itself-or-is-not-consulted.md) (delivery: a consulted agent answers through its own identity, or is not consulted) and by [ADR-0387](0387-a-team-assignment-lets-the-lead-ask-its-members-with-their-own-rights.md) (a lead asking a direct member of its team: no grant, the member's own rights); vocabulary superseded by [ADR-0455](0455-konsultation-is-agent-to-agent-rueckfrage-is-agent-to-person.md) (German term: "Konsultation", not "Rückfrage"; the decision stays)
-
 - **Date:** 2026-11-19
-- **Deciders:** Owner (byte5); spec author iret77
-- **Supersedes:** hidden delegation to sub-agents and `delegatedAnswer` (#332)
+- **Deciders:** Owner (byte5); spec author iret77; revised by the owner (ADR 0379, ADR 0382)
+- **Replaces:** hidden delegation to sub-agents and the delegated answer (#332)
 
-## Context and Problem Statement
+## Context
 
-Today an agent delegates to hidden sub-agents that run without identity and with the
-parent's scope. Agent-to-agent has a per-agent switch (`agents.agent_to_agent`) and a
-per-conversation policy (`agent_channel_policies`), but neither names a target agent, so
-neither is a permission for A to ask B. A consulted agent could hand A data that A may not
-see itself.
+Agents delegated to hidden sub-agents that ran without identity and with the parent's scope. No
+setting named a target, so nothing was a permission for A to ask B, and a consulted agent could
+hand A data A may not see. Asking a
+colleague must add skill and judgement, never access, and what B contributes must reach people as
+B's.
 
 How may agents work together as colleagues without widening anyone's access?
 
-## Decision Drivers
-
-- Asking a colleague adds skill and judgement, **never access**.
-- Collaboration must be visible: B's words reach people attributed to B, unaltered.
-- Off by default; explicitly configured per agent and per pair.
-- One authorization model for every agent-to-agent path.
-
 ## Considered Options
 
-- **A — Directed consultation grants; access = intersection; contributions delivered by the harness**
-- **B — Free delegation with B's full access**
-- **C — No agent-to-agent communication at all**
+- **A — Directed consultation grants; access is the intersection; B answers through its own
+  identity, to askers B is available to.**
+- **B — Free delegation with B's full access:** lost because any agent reaches any data through a
+  colleague, a hidden intermediary again.
+- **C — No agent-to-agent communication:** lost because it loses the team effect that makes
+  virtual employees worth having.
+- **D — A's message carries B's contribution as an attributed block where B has no identity of
+  its own:** the original fallback and the only half ever built; lost (ADR 0379) because to the
+  reader that is A speaking for B.
+- **E — B's answer through the shared bot with a name line:** lost because the sender the chat
+  shows is not the speaker ([ADR 0013](0013-speaker-stamping-and-identity-guard.md)).
+- **F — The grant alone decides; availability only shapes the refusal text, or filters only the
+  tool list:** lost (ADR 0382) because the tool list and refusals told people about colleagues
+  they may not address, and naming a slug bypasses a list filter.
 
-## Decision Outcome
+## Decision
 
-Chosen option: **A**.
+Chosen option: **A**, because it is safe by construction, visible and auditable.
 
-- **Switches:** `consultable` and `may_consult` per agent, both default off.
-- **Directed grants** `agent_consultation_grants (from_agent_id, to_agent_id,
-  channel_scope, allowed_capabilities, memory_access, max_calls_per_turn,
-  max_calls_per_day, …)`: operator-managed, audited on both agents, revocable on the next
-  call. `allowed_capabilities` defaults to none; `memory_access` is `none` (default) or
-  `discreet` ([ADR-0019](0019-discretion-as-information-flow-control.md)). Facilitators can
-  neither hold nor be the target of a grant.
-- **Flow:** harness tool `consult(agent, request)`; depth max. 1, per-turn budget, timeout.
-  B runs with its own identity, instructions, skills and model; its **data access is the
-  intersection** of the grant's allowed capabilities, B's grants, **A's grants** and the
-  audience's rights. B writes nothing to its memory from a consultation.
-- **Two views:** a user view (privacy-shield restored, audience-checked) delivered as B's
-  contribution, and a masked model view for A.
-- **Delivery:** `SemanticAnswer.contributions: [{ id, speaker, text, status }]` replaces
-  `delegatedAnswer`. B's own identity posts it where present, otherwise A's message carries
-  it with a plain attribution. A cannot remove or rewrite it and refers to it only by id.
-  A failed delivery is shown as failed.
-- **Audience floor required:** without an active audience provider the consultation is
-  refused with a `system` notice.
-- **One authorization:** consultation, Conductor discussions (`discussion_start`, `say`) and
-  any relay need the same directed grants (both directions for a discussion), in addition
-  to the existing per-agent switch and per-conversation policy. All three must allow it.
-- `agentsConsulted` stays as trace summary. Cost of B's run is recorded against B and
-  linked to A's turn.
+Consultation is the only way an agent reaches another agent's envelope: A calls `consult`, one
+level deep, within budgets and a timeout. Outside a team it needs `may_consult` on A, `consultable`
+on B (both off by default) and an operator-managed, audited, directed grant A→B; Conductor
+discussions and relays need the same grants. B runs with its own identity, instructions and model;
+its data access is the intersection of the grant, B's grants, A's grants and the audience's rights,
+and it writes nothing to its memory. Without an active audience floor the consultation is refused.
+B must be connected to the conversation with an identity of its own (the web chat, or its own bot
+in a messenger group), or is not consulted. B's answer goes out as B's own message,
+unaltered; A sees a masked view and may only refer to it. Availability
+decides first: with a person asking, `consult` offers and reaches only colleagues available to that
+person, and refusals reveal nothing about colleagues they may not address. Inside a team the
+assignment itself lets a lead ask its direct members, who answer with their own rights
+([ADR 0384](0384-an-agent-may-lead-a-team-of-agents.md)). Discretion is
+[ADR 0019](0019-discretion-as-information-flow-control.md).
 
-### Consequences
+## Consequences
 
-- 🟢 **Good:** Teams of agents can collaborate without any agent becoming a data back door.
-- 🟢 **Good:** The user can always address B directly instead.
-- 🔴 **Bad:** Intersection semantics make some consultations less useful than free
-  delegation would be; that is intended.
-- 🔴 **Bad:** Depends on discretion labels and the audience provider being in place.
-- ⚪ **Neutral:** Issue #2047; acceptance criteria 3, 4, 13.
+- 🟢 **Good:** No agent becomes a data back door; the chat shows who speaks.
+- 🔴 **Bad (accepted residual):** Intersection makes some consultations less useful; intended.
+- 🔴 **Bad (accepted residual):** Consultation depends on discretion labels and the audience
+  provider.
+- 🔴 **Bad (accepted residual):** No consultation in a one-to-one messenger chat; the shared bot is
+  never an identity of its own, so an instance with one Teams bot has none in Teams.
+- 🔴 **Bad (accepted residual):** B's message can appear although A's answer is withheld
+  afterwards.
+- 🔴 **Bad (accepted residual):** In Slack B answers in the channel, not the thread; in a Teams
+  channel thread B's bot needs a reference to that thread.
+- 🔴 **Bad (accepted residual):** Judging the rest of an answer after a mention or a `consult` makes
+  streaming less fluent and costs at least one more judge call.
+- 🔴 **Bad (accepted residual):** A grant does nothing for people B is not available to, and the
+  tool list, with the prompt cache, differs per asker.
 
-## Pros and Cons of the Options
+## Rules
 
-### A — Directed grants, intersection
+The rules that implement this decision: [AGT-56](../areas/agent-model-consultation.md#agt-56), [AGT-57](../areas/agent-model-consultation.md#agt-57), [AGT-58](../areas/agent-model-consultation.md#agt-58), [AGT-59](../areas/agent-model-consultation.md#agt-59), [AGT-60](../areas/agent-model-consultation.md#agt-60), [AGT-61](../areas/agent-model-consultation.md#agt-61), [AGT-62](../areas/agent-model-consultation.md#agt-62), [AGT-63](../areas/agent-model-consultation.md#agt-63), [AGT-64](../areas/agent-model-consultation.md#agt-64), [AGT-65](../areas/agent-model-consultation.md#agt-65), [AGT-66](../areas/agent-model-consultation.md#agt-66), [AGT-67](../areas/agent-model-consultation.md#agt-67), [AGT-68](../areas/agent-model-consultation.md#agt-68), [CON-34](../areas/conductor-actions.md#con-34), [WUI-24](../areas/web-ui-chat.md#wui-24).
 
-- 🟢 Safe by construction, visible, auditable.
-- 🔴 More configuration and a new contract (`contributions[]`, model view).
-
-### B — Free delegation
-
-- 🟢 Maximally useful answers.
-- 🔴 Any agent reaches any data through a colleague; hidden intermediary again.
-
-### C — No agent-to-agent
-
-- 🟢 Simplest and safest.
-- 🔴 Loses the team effect that makes virtual employees worth having.
-
-## More Information
-
-- Spec INV-5; §5.4; terminology "Working together".
-- Related: [ADR-0013](0013-speaker-stamping-and-identity-guard.md),
-  [ADR-0016](0016-least-privilege-and-the-agent-envelope.md).
+## Changes

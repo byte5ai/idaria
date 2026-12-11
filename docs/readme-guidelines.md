@@ -9,7 +9,7 @@ them a working install. Everything else lives in `docs/`.
 
 The reasoning, the sources, the measuring method and the full benchmark
 findings are recorded in
-[ADR-0011](adr/0011-readme-as-landing-page.md). In short: ten widely starred
+[ADR-0011](adr/REDIRECTS.md#0011). In short: ten widely starred
 open-source READMEs in idaria's space run 100 to 300 lines, keep paragraphs
 under about 80 words and put no fine print on the landing page. idaria's
 README had 612 lines, an 822-word paragraph and 3.5 hedges per 100 words.

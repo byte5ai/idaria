@@ -1,54 +1,50 @@
-# NNNN — <short decision title>
+# NNNN — <the decision, as a statement>
 
-## Status
+- **Date:** YYYY-MM-DD (when the decision was first made)
+- **Deciders:** <who decided>
+- **Replaces:** <the earlier approach or rule this ends, if any>
 
-Proposed | Accepted | Deprecated | Superseded by [ADR-NNNN](NNNN-....md)
+<!--
+ADR-0451. Everything in docs/ holds; this file has no status. The pull request that adds or
+changes it is the proposal; merging it makes it true.
 
-- **Date:** YYYY-MM-DD
-- **Deciders:** <roles / people>
-- **Supersedes:** <ADR refs, if any>
+At most 700 words. An ADR records one decision in force that had real alternatives with a
+lasting trade-off, and is at least one of: cross-cutting, an externally visible contract, hard
+to reverse, a security or privacy posture, an accepted residual risk. A fix that chooses between
+real alternatives gets one; a fix with one sensible solution does not.
+No file paths, no internal function or class names, no error-code lists: those go into the area
+spec. Public contract names (capabilities, routes, settings an operator sees) are fine.
 
-## Context and Problem Statement
+When the decision changes: edit this file in the same pull request, move the old approach into
+"Considered Options" with the reason it lost, and add a line under "Changes".
+When the decision no longer holds: delete this file and add a row to REDIRECTS.md.
+-->
 
-<Describe the architectural force in 2–4 sentences. What problem are we
-solving? What makes a decision necessary now? State it as a question.>
+## Context
 
-## Decision Drivers
-
-- <driver / constraint 1>
-- <driver / constraint 2>
-- <driver / constraint 3>
+<The force behind the decision in 2–5 sentences, ending with the question it answers.>
 
 ## Considered Options
 
-- **A — <name>**
-- **B — <name>**
-- **C — <name>**
+- **A — <name>:** <one line>
+- **B — <name>:** <one line, including why it lost>
 
-## Decision Outcome
+## Decision
 
-Chosen option: **<A>**, because <justification — how it best satisfies the
-decision drivers>.
+Chosen option: **A**, because <how it meets the drivers>.
 
-### Consequences
+<One short paragraph: what is true now, in terms a new team member understands without reading code.>
 
-- 🟢 **Good:** <positive consequence>
-- 🟢 **Good:** <positive consequence>
-- 🔴 **Bad:** <cost / trade-off / risk we accept>
-- ⚪ **Neutral:** <follow-up work this implies>
+## Consequences
 
-## Pros and Cons of the Options
+- 🟢 **Good:** <…>
+- 🔴 **Bad (accepted residual):** <the risk we accepted, stated so nobody re-opens it by accident>
 
-### A — <name>
+## Rules
 
-- 🟢 <argument for>
-- 🔴 <argument against>
+The rules that implement this decision: `[<PREFIX>-n](../areas/<area>.md#prefix-n)`, `[<PREFIX>-m](../areas/<area>.md#prefix-m)` (links to the area spec's rule anchors).
 
-### B — <name>
+## Changes
 
-- 🟢 <argument for>
-- 🔴 <argument against>
-
-## More Information
-
-<Links to related ADRs, specs, or discussion. Implementation pointers.>
+<!-- Only after the decision changed once it was merged. One line each. -->
+- YYYY-MM-DD, #<PR>: <what changed and why>

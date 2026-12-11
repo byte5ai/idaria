@@ -1,123 +1,66 @@
-# 0001 — Plugin distribution via signed ZIP packages
-
-## Status
-
-Accepted
+# 0001 — Plugins are distributed as SHA-256-pinned ZIP packages through dumb registries
 
 - **Date:** 2026-06-03
 - **Deciders:** Core maintainers
-- **Supersedes:** —
+- **Replaces:** —
 
-## Context and Problem Statement
+## Context
 
-idaria is extended by **plugins**: agents, channels, and integrations that the
-core middleware loads at runtime. Operators need a way to discover, install, and
-update these plugins — including third-party and private ones — without
-rebuilding or redeploying the core.
+idaria is extended by plugins (capabilities, channels, integrations) that the kernel loads at run
+time. Operators must discover, install and update them, third-party and private ones included,
+without rebuilding or redeploying the kernel, and must be able to run the whole system, plugin
+distribution included, without a vendor-controlled service. Plugins are not all JavaScript
+libraries, and an install must be checkable: the bytes installed are the bytes published.
 
-How should a plugin be packaged, distributed, and installed so that the model is
-simple, self-hostable, and does not couple the product to any single package
-ecosystem?
-
-## Decision Drivers
-
-- **Self-hostable:** an operator must be able to run the whole system, including
-  plugin distribution, without depending on a vendor-controlled service.
-- **Ecosystem-neutral:** plugins are not all JavaScript libraries; tying
-  distribution to the public npm registry would leak an implementation detail
-  and exclude private/closed plugins.
-- **Integrity & trust:** installs must be verifiable (the bytes installed are the
-  bytes published) and served over a secure transport.
-- **Low operational surface:** the distribution server should be as "dumb" as
-  possible; intelligence belongs in the client that the core already ships.
-- **Multiple sources:** operators must be able to mix a public registry with
-  internal/private registries.
+How is a plugin packaged, distributed and installed?
 
 ## Considered Options
 
-- **A — Signed ZIP packages installed via a thin registry client**
-  Plugins are built into a self-contained ZIP whose manifest carries metadata
-  (name, version, license, author). A "dumb" registry serves package bytes plus
-  an index; the smart client in the core verifies a `sha256` over TLS and
-  installs. Registries are admin-managed and can be stacked (public + private).
-- **B — npm-based discovery and install**
-  Discover plugins by scanning the public npm registry / installing npm packages
-  at runtime.
-- **C — Git-clone / source-build at install time**
-  Pull plugin source from a Git URL and build it in place on the host.
+- **A — ZIP packages from a dumb registry, checked by a smart client in the kernel:** the plugin is
+  built into one ZIP whose manifest carries id, version, licence and author; a registry serves bytes
+  plus an index; the kernel checks the SHA-256 the index lists and installs. Registries are
+  admin-managed and can be stacked (public plus private).
+- **B — npm discovery and install at run time:** lost because it couples the product to npm's
+  availability and trust model, excludes non-JavaScript and closed plugins, and installing arbitrary
+  npm trees at run time is a large, hard-to-audit supply-chain surface.
+- **C — Git clone and source build at install time:** lost because every host would need a build
+  toolchain, installs are not reproducible, there is no natural integrity check, and it is slow and
+  failure-prone in production.
 
-## Decision Outcome
+## Decision
 
-Chosen option: **A — Signed ZIP packages installed via a thin registry client**,
-because it keeps the distribution server trivial to self-host, is neutral to the
-language a plugin is written in, supports private plugins by construction, and
-gives a verifiable supply chain (`sha256` + TLS) without binding the product to
-npm's trust and availability model.
+Chosen option: **A**, because the registry stays trivial to self-host (anything that serves bytes,
+object storage or a local directory, will do), it is neutral to the language a plugin is written in,
+private plugins work by construction, and the integrity check does not depend on npm.
 
-### Consequences
+A plugin is a ZIP with its dependencies vendored; installing it is one download plus unpack, with no
+dependency resolution at install time. The registry only serves bytes and an index; verification and
+unpack live in the kernel. A download is accepted only when its SHA-256 matches the index. "Signed"
+in this record's original wording means pinned by SHA-256: there is no publisher signature and no
+trust root, and the catalogue and the store page show every plugin as unsigned. Publisher-signed
+packages are a roadmap item. The manifest, not `package.json`, is the canonical source of id,
+version, licence and author, and a published version never changes in place: a change ships as a new
+version.
 
-- 🟢 **Good:** Plugins are self-contained artifacts; installing one is a single
-  verified download + unpack, with no transitive resolution at install time.
-- 🟢 **Good:** Private and commercial plugins are first-class — they live in a
-  private registry the operator controls, alongside the public one.
-- 🟢 **Good:** The registry can be backed by anything that serves bytes (object
-  storage or a local filesystem), so the hosted hub and an air-gapped install
-  use the same mechanism.
-- 🔴 **Bad:** Plugin authors must run a packaging step that produces a bundled
-  ZIP (dependencies vendored into the artifact) rather than relying on a package
-  manager to resolve them.
-- 🔴 **Bad:** Canonical metadata lives in the plugin **manifest**, not in
-  `package.json`; authors and tooling must treat the manifest as source of truth
-  for license/author/version.
-- ⚪ **Neutral:** Version artifacts are immutable — a change ships as a new
-  version bump, never an in-place overwrite.
+## Consequences
 
-## Pros and Cons of the Options
+- 🟢 **Good:** Installing is a single checked download plus unpack.
+- 🟢 **Good:** Private and commercial plugins are first-class: they live in a registry the operator
+  controls, next to the public one, and the hosted hub and an air-gapped install use the same
+  mechanism.
+- 🔴 **Bad (accepted residual):** Integrity rests on the SHA-256 in the registry index and on the
+  transport, without a publisher signature. The download is pinned to the registry's host and port,
+  not its scheme: an `http://` registry, or an `http://` download URL listed by an `https://`
+  registry, is fetched in clear, with the registry's bearer token when one is configured.
+- 🔴 **Bad (accepted residual):** Plugin authors must run a packaging step that vendors dependencies
+  into the ZIP instead of relying on a package manager to resolve them.
+- 🔴 **Bad (accepted residual):** Authors and tooling must treat the manifest as the source of truth
+  for licence, author and version, not `package.json`.
 
-### A — Signed ZIP + thin registry client
+## Rules
 
-- 🟢 Self-hostable, ecosystem-neutral, verifiable, supports private plugins.
-- 🟢 Server stays a static byte-store; all logic is in the client we already ship.
-- 🔴 Requires a bundling/packaging step per plugin.
+The rules that implement this decision: [PLG-1](../areas/plugin-platform.md#plg-1),
+[PLG-3](../areas/plugin-platform.md#plg-3), [PLG-4](../areas/plugin-platform.md#plg-4),
+[WUI-17](../areas/web-ui-plugins.md#wui-17).
 
-### B — npm discovery/install
-
-- 🟢 Familiar tooling for JS authors; dependency resolution "for free".
-- 🔴 Couples the product to npm availability and trust; excludes non-JS and
-  private/closed plugins; runtime install of arbitrary npm trees is a large,
-  hard-to-audit supply-chain surface.
-
-### C — Git-clone / source-build
-
-- 🟢 No registry to operate; works with any Git host.
-- 🔴 Build toolchain must exist on every host; non-reproducible installs; no
-  natural integrity check; slow and failure-prone in production.
-
-## More Information
-
-See [ADR-0003](0003-capability-based-multi-provider-middleware.md) for how loaded
-plugins register themselves as capability providers, and
-[ADR-0002](0002-mit-license-for-oss-core.md) for licensing of the core vs.
-distributed plugins.
-
-### Implementation status (2026-10)
-
-This note records how the decision is implemented; the decision above is
-unchanged. In this record's title and in option A, "signed" stands for a ZIP
-pinned by its SHA-256. No publisher signature and no trust root exist:
-
-- `RegistryClient` (`middleware/src/plugins/registryClient.ts`) checks a
-  download against the SHA-256 in the registry index and pins the download to
-  the registry's host and port, not its scheme. An `http://` registry, or an
-  `http://` download URL listed by an `https://` registry, is fetched in clear,
-  with the registry's bearer token when one is configured. TLS therefore
-  depends on the configured registry URL and on the download URLs its index
-  lists.
-- `PackageUploadService` (`middleware/src/plugins/packageUploadService.ts`)
-  hashes an uploaded ZIP and lists a remote signature check as out of scope.
-- The catalog reports `signed: false` for every plugin, and the store page shows
-  "unsigned".
-
-Publisher-signed packages are a roadmap item (README, Status & Roadmap). The
-current trust model is described in
-[`docs/security-architecture.md`](../security-architecture.md) §4.
+## Changes
