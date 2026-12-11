@@ -59,6 +59,10 @@ export const KERNEL_SQL_RELATIONS: ReadonlySet<string> = new Set([
   'attachment_scope_bindings',
   'audience_direct_denials',
   'audience_direct_grants',
+  'audience_group_denials',
+  'audience_group_grants',
+  // Names of the time before ADR 0463: the files that created them are still
+  // in the series (core 0154 renames the tables), so a plugin may not take them.
   'audience_role_denials',
   'audience_role_grants',
   'audit_checkpoints',
@@ -68,13 +72,20 @@ export const KERNEL_SQL_RELATIONS: ReadonlySet<string> = new Set([
   'builder_audit',
   'builder_triage_log',
   'channel_bindings',
+  // Helper of Conductor migration 0023, dropped at the end of that file.
+  'conductor_0023_group_graph',
   'conductor_await_responses',
   'conductor_awaits',
   'conductor_channel_bindings',
   'conductor_ephemeral_attachments',
   'conductor_ephemeral_run_state',
+  'conductor_group_members',
+  'conductor_groups',
   'conductor_label_reader_purges',
   'conductor_notify_await_resolved',
+  'conductor_notify_group_changed',
+  // Names of the time before ADR 0463 (Conductor 0023 renames them), kept for
+  // the same reason as `audience_role_*` above.
   'conductor_notify_role_changed',
   'conductor_role_assignments',
   'conductor_roles',
