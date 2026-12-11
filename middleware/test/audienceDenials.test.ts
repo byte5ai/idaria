@@ -18,7 +18,7 @@
  *    *everybody* is under it, which is the opposite of what a prohibition is.
  *
  * And the third property, which is why a denial is not simply "do not grant it":
- * a denial must SURVIVE a role that confers the same capability.
+ * a denial must SURVIVE a group that confers the same capability.
  */
 
 import { strict as assert } from 'node:assert';
@@ -30,12 +30,12 @@ import {
   makePrincipal,
   resolveCapabilities,
   InMemoryGrantStore,
-  RoleSourceCatalog,
-  RoleSourceRegistry,
+  GroupSourceCatalog,
+  GroupSourceRegistry,
   type Audience,
   type Capability,
   type Principal,
-  type RoleSource,
+  type GroupSource,
 } from '../packages/harness-channel-sdk/src/index.js';
 
 const ALICE = makePrincipal('user', 'alice@example.com') as Principal;
@@ -50,16 +50,16 @@ function member(principal: Principal, allow: Capability[], deny: Capability[] = 
   };
 }
 
-/** A role source that reports fixed roles for everyone. */
-function rolesFor(roles: string[]): RoleSourceRegistry {
-  const source: RoleSource = {
-    id: 'test-roles',
-    displayName: 'test roles',
-    async rolesFor() {
-      return { outcome: 'resolved', roles };
+/** A group source that reports fixed groups for everyone. */
+function groupsFor(groups: string[]): GroupSourceRegistry {
+  const source: GroupSource = {
+    id: 'test-groups',
+    displayName: 'test groups',
+    async groupsFor() {
+      return { outcome: 'resolved', groups };
     },
   };
-  const registry = new RoleSourceRegistry();
+  const registry = new GroupSourceRegistry();
   registry.register(source);
   return registry;
 }
@@ -114,16 +114,16 @@ describe('#575 the floor — allowances intersect, prohibitions union', () => {
 });
 
 describe('#575 a denial overrides a grant rather than merely being absent from one', () => {
-  it('survives a role that confers the same capability', async () => {
+  it('survives a group that confers the same capability', async () => {
     // The reason a prohibition cannot be modelled as "just do not grant it":
-    // an unrelated role assignment would silently lift it.
+    // an unrelated group assignment would silently lift it.
     const store = new InMemoryGrantStore()
-      .grantToRole('approver', 'tool:send_email')
+      .grantToGroup('approver', 'tool:send_email')
       .denyToPrincipal(ALICE, 'tool:send_email');
 
-    const resolved = await resolveCapabilities(ALICE, rolesFor(['approver']), store);
+    const resolved = await resolveCapabilities(ALICE, groupsFor(['approver']), store);
     assert.ok(resolved);
-    assert.equal(resolved.capabilities.has('tool:send_email'), true, 'the role still grants it');
+    assert.equal(resolved.capabilities.has('tool:send_email'), true, 'the group still grants it');
     assert.equal(resolved.denials.has('tool:send_email'), true, 'and the denial still stands');
 
     const floor = audienceFloor({
@@ -133,12 +133,12 @@ describe('#575 a denial overrides a grant rather than merely being absent from o
     assert.equal(floorPermits(floor, 'tool:send_email'), false, 'the denial must win');
   });
 
-  it('carries a ROLE-level prohibition to everyone holding that role', async () => {
+  it('carries a GROUP-level prohibition to everyone holding that group', async () => {
     const store = new InMemoryGrantStore()
       .grantToPrincipal(ALICE, 'tool:send_email')
-      .denyToRole('contractor', 'tool:send_email');
+      .denyToGroup('contractor', 'tool:send_email');
 
-    const resolved = await resolveCapabilities(ALICE, rolesFor(['contractor']), store);
+    const resolved = await resolveCapabilities(ALICE, groupsFor(['contractor']), store);
     assert.ok(resolved);
     assert.equal(resolved.denials.has('tool:send_email'), true);
   });
@@ -151,7 +151,7 @@ describe('#575 a denial overrides a grant rather than merely being absent from o
       .grantToPrincipal(ALICE, 'tool:send_email')
       .denyToPrincipal(ALICE, 'tool:send_email');
 
-    const resolved = await resolveCapabilities(ALICE, new RoleSourceRegistry(), store);
+    const resolved = await resolveCapabilities(ALICE, new GroupSourceRegistry(), store);
     assert.ok(resolved);
     assert.equal(resolved.capabilities.has('tool:send_email'), true);
     assert.equal(resolved.denials.has('tool:send_email'), true);
@@ -167,11 +167,11 @@ describe('#575 a store with no denial concept stays valid', () => {
       async directGrants() {
         return ['tool:send_email'] as Capability[];
       },
-      async roleGrants() {
+      async groupGrants() {
         return [] as Capability[];
       },
     };
-    const resolved = await resolveCapabilities(ALICE, new RoleSourceRegistry(), legacy);
+    const resolved = await resolveCapabilities(ALICE, new GroupSourceRegistry(), legacy);
     assert.ok(resolved);
     assert.equal(resolved.denials.size, 0);
     assert.equal(
@@ -181,7 +181,7 @@ describe('#575 a store with no denial concept stays valid', () => {
   });
 
   it('keeps the catalog/registry gate unchanged', () => {
-    // Guard against this change accidentally widening the role-source surface.
-    assert.equal(new RoleSourceCatalog().get('nope'), undefined);
+    // Guard against this change accidentally widening the group-source surface.
+    assert.equal(new GroupSourceCatalog().get('nope'), undefined);
   });
 });

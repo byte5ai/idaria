@@ -28,11 +28,11 @@ async function startApp(): Promise<{ baseUrl: string; publishCalls: number[] }> 
     },
     runStore: {},
     awaitStore: {},
-    roleStore: {},
+    groupStore: {},
     scheduleStore: {},
     executor: {},
     eventRouter: {},
-    templateKnownRefs: async () => ({ agentIds: [], actionIds: [], roleKeys: [], eventIds: [] }),
+    templateKnownRefs: async () => ({ agentIds: [], actionIds: [], groupKeys: [], eventIds: [] }),
   } as unknown as ConductorRouterDeps;
 
   const app: Express = express();

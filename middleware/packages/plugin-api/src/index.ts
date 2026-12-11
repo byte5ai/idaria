@@ -176,8 +176,8 @@ export * from './topic.js';
 export * from './excerptMerge.js';
 
 // #330 B3 — Principal-addressed targeted delivery ('targetedSend' kernel
-// service): how an agent plugin DMs a user or fans a report out to a role's
-// current holders. Optional service; plugins must feature-detect.
+// service): how an agent plugin DMs a user or fans a report out to a group's
+// current members. Optional service; plugins must feature-detect.
 export * from './targetedSend.js';
 
 // #584 WS T — `transcription@1`: provider-swappable speech-to-text capability

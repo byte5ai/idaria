@@ -32,7 +32,7 @@
  * ## Canonicalisation happens on both sides
  *
  * Writes and reads both canonicalise, with the two different rules #333 phase 1
- * established: user references lower-case, role keys keep their case. Applying
+ * established: user references lower-case, group keys keep their case. Applying
  * only one side would mean a grant written through the admin API could not be
  * found by the lookup that is supposed to honour it.
  */
@@ -56,9 +56,9 @@ export interface DirectGrantRow {
   readonly grantedAt: Date;
 }
 
-/** One stored role grant, as the admin surface lists it. */
-export interface RoleGrantRow {
-  readonly roleKey: string;
+/** One stored group grant, as the admin surface lists it. */
+export interface GroupGrantRow {
+  readonly groupKey: string;
   readonly capability: Capability;
   readonly grantedBy: string;
   readonly grantedAt: Date;
@@ -73,9 +73,9 @@ export interface DirectDenialRow {
   readonly deniedAt: Date;
 }
 
-/** One stored prohibition against a role. */
-export interface RoleDenialRow {
-  readonly roleKey: string;
+/** One stored prohibition against a group. */
+export interface GroupDenialRow {
+  readonly groupKey: string;
   readonly capability: Capability;
   readonly deniedBy: string;
   readonly deniedAt: Date;
@@ -98,7 +98,7 @@ export class PostgresGrantStore implements GrantStore {
   // ── read path (hot; used by resolveCapabilities on every evaluation) ──────
 
   async directGrants(principal: Principal): Promise<readonly Capability[]> {
-    // A role principal never has direct grants — `resolveCapabilities` refuses
+    // A group principal never has direct grants — `resolveCapabilities` refuses
     // it before reaching here, so this is defence for a direct caller rather
     // than a code path the floor takes.
     const ref = canonicalizePrincipalRef(principal.kind, principalRef(principal));
@@ -110,10 +110,10 @@ export class PostgresGrantStore implements GrantStore {
     return result.rows.map((row) => row.capability);
   }
 
-  async roleGrants(roleKey: string): Promise<readonly Capability[]> {
-    const key = canonicalizePrincipalRef('role', roleKey);
+  async groupGrants(groupKey: string): Promise<readonly Capability[]> {
+    const key = canonicalizePrincipalRef('group', groupKey);
     const result = await this.pool.query<{ capability: string }>(
-      `SELECT capability FROM audience_role_grants WHERE role_key = $1`,
+      `SELECT capability FROM audience_group_grants WHERE group_key = $1`,
       [key],
     );
     return result.rows.map((row) => row.capability);
@@ -133,10 +133,10 @@ export class PostgresGrantStore implements GrantStore {
     return result.rows.map((row) => row.capability);
   }
 
-  async roleDenials(roleKey: string): Promise<readonly Capability[]> {
-    const key = canonicalizePrincipalRef('role', roleKey);
+  async groupDenials(groupKey: string): Promise<readonly Capability[]> {
+    const key = canonicalizePrincipalRef('group', groupKey);
     const result = await this.pool.query<{ capability: string }>(
-      `SELECT capability FROM audience_role_denials WHERE role_key = $1`,
+      `SELECT capability FROM audience_group_denials WHERE group_key = $1`,
       [key],
     );
     return result.rows.map((row) => row.capability);
@@ -166,15 +166,15 @@ export class PostgresGrantStore implements GrantStore {
     );
   }
 
-  async grantToRole(roleKey: string, capability: string, grantedBy: string): Promise<void> {
+  async grantToGroup(groupKey: string, capability: string, grantedBy: string): Promise<void> {
     const value = normalizeCapability(capability);
     if (value.length === 0) throw new Error('capability must not be empty');
-    const key = canonicalizePrincipalRef('role', roleKey);
-    if (key.length === 0) throw new Error('role key must not be empty');
+    const key = canonicalizePrincipalRef('group', groupKey);
+    if (key.length === 0) throw new Error('group key must not be empty');
     await this.pool.query(
-      `INSERT INTO audience_role_grants (role_key, capability, granted_by)
+      `INSERT INTO audience_group_grants (group_key, capability, granted_by)
        VALUES ($1, $2, $3)
-       ON CONFLICT (role_key, capability)
+       ON CONFLICT (group_key, capability)
        DO UPDATE SET granted_by = EXCLUDED.granted_by, granted_at = now()`,
       [key, value, grantedBy],
     );
@@ -191,10 +191,10 @@ export class PostgresGrantStore implements GrantStore {
     return (result.rowCount ?? 0) > 0;
   }
 
-  async revokeFromRole(roleKey: string, capability: string): Promise<boolean> {
+  async revokeFromGroup(groupKey: string, capability: string): Promise<boolean> {
     const result = await this.pool.query(
-      `DELETE FROM audience_role_grants WHERE role_key = $1 AND capability = $2`,
-      [canonicalizePrincipalRef('role', roleKey), normalizeCapability(capability)],
+      `DELETE FROM audience_group_grants WHERE group_key = $1 AND capability = $2`,
+      [canonicalizePrincipalRef('group', groupKey), normalizeCapability(capability)],
     );
     return (result.rowCount ?? 0) > 0;
   }
@@ -216,15 +216,15 @@ export class PostgresGrantStore implements GrantStore {
     );
   }
 
-  async denyToRole(roleKey: string, capability: string, deniedBy: string): Promise<void> {
+  async denyToGroup(groupKey: string, capability: string, deniedBy: string): Promise<void> {
     const value = normalizeCapability(capability);
     if (value.length === 0) throw new Error('capability must not be empty');
-    const key = canonicalizePrincipalRef('role', roleKey);
-    if (key.length === 0) throw new Error('role key must not be empty');
+    const key = canonicalizePrincipalRef('group', groupKey);
+    if (key.length === 0) throw new Error('group key must not be empty');
     await this.pool.query(
-      `INSERT INTO audience_role_denials (role_key, capability, denied_by)
+      `INSERT INTO audience_group_denials (group_key, capability, denied_by)
        VALUES ($1, $2, $3)
-       ON CONFLICT (role_key, capability)
+       ON CONFLICT (group_key, capability)
        DO UPDATE SET denied_by = EXCLUDED.denied_by, denied_at = now()`,
       [key, value, deniedBy],
     );
@@ -240,10 +240,10 @@ export class PostgresGrantStore implements GrantStore {
     return (result.rowCount ?? 0) > 0;
   }
 
-  async liftRoleDenial(roleKey: string, capability: string): Promise<boolean> {
+  async liftGroupDenial(groupKey: string, capability: string): Promise<boolean> {
     const result = await this.pool.query(
-      `DELETE FROM audience_role_denials WHERE role_key = $1 AND capability = $2`,
-      [canonicalizePrincipalRef('role', roleKey), normalizeCapability(capability)],
+      `DELETE FROM audience_group_denials WHERE group_key = $1 AND capability = $2`,
+      [canonicalizePrincipalRef('group', groupKey), normalizeCapability(capability)],
     );
     return (result.rowCount ?? 0) > 0;
   }
@@ -269,19 +269,19 @@ export class PostgresGrantStore implements GrantStore {
     }));
   }
 
-  async listRoleDenials(): Promise<RoleDenialRow[]> {
+  async listGroupDenials(): Promise<GroupDenialRow[]> {
     const result = await this.pool.query<{
-      role_key: string;
+      group_key: string;
       capability: string;
       denied_by: string;
       denied_at: Date;
     }>(
-      `SELECT role_key, capability, denied_by, denied_at
-         FROM audience_role_denials
-        ORDER BY role_key, capability`,
+      `SELECT group_key, capability, denied_by, denied_at
+         FROM audience_group_denials
+        ORDER BY group_key, capability`,
     );
     return result.rows.map((row) => ({
-      roleKey: row.role_key,
+      groupKey: row.group_key,
       capability: row.capability,
       deniedBy: row.denied_by,
       deniedAt: row.denied_at,
@@ -309,19 +309,19 @@ export class PostgresGrantStore implements GrantStore {
     }));
   }
 
-  async listRoleGrants(): Promise<RoleGrantRow[]> {
+  async listGroupGrants(): Promise<GroupGrantRow[]> {
     const result = await this.pool.query<{
-      role_key: string;
+      group_key: string;
       capability: string;
       granted_by: string;
       granted_at: Date;
     }>(
-      `SELECT role_key, capability, granted_by, granted_at
-         FROM audience_role_grants
-        ORDER BY role_key, capability`,
+      `SELECT group_key, capability, granted_by, granted_at
+         FROM audience_group_grants
+        ORDER BY group_key, capability`,
     );
     return result.rows.map((row) => ({
-      roleKey: row.role_key,
+      groupKey: row.group_key,
       capability: row.capability,
       grantedBy: row.granted_by,
       grantedAt: row.granted_at,

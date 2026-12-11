@@ -33,7 +33,7 @@ import { WorkflowSlugExistsError } from './workflowStore.js';
 import { TemplateIdExistsError, TemplateInvalidError } from './templateStore.js';
 import type { TemplateSummary } from './templateCatalog.js';
 import type { ConductorRouterDeps } from './routes.js';
-import { lockPublishedRoles, PublishRoleUnavailableError, validatePublishGraph } from './publishValidation.js';
+import { lockPublishedGroups, PublishGroupUnavailableError, validatePublishGraph } from './publishValidation.js';
 import { auditActorFromRequest } from '../auth/adminAuditLog.js';
 import { signedInSub } from '../auth/signedInUser.js';
 import { recordGovernanceAudit } from './governanceAudit.js';
@@ -449,7 +449,7 @@ export function registerTemplateRoutes(router: Router, deps: ConductorRouterDeps
         // fire while the workflow is enabled) and stamp {templateId, version} provenance
         // (#478 — copy-not-reference stands, the stamp only powers update hints).
         onPublished: async (client, workflowId) => {
-          if (deps.templateKnownRefs) await lockPublishedRoles(client, resolved.graph);
+          if (deps.templateKnownRefs) await lockPublishedGroups(client, resolved.graph);
           await deps.scheduleStore.reconcileOnClient(client, workflowId, resolved.graph);
           if (deps.templateStore) {
             await deps.templateStore.stampWorkflowProvenance(client, workflowId, resolved.manifest.id, manifestVersion);
@@ -476,7 +476,7 @@ export function registerTemplateRoutes(router: Router, deps: ConductorRouterDeps
         ...(resolved.warnings.length > 0 ? { warnings: resolved.warnings } : {}),
       });
     } catch (err) {
-      if (err instanceof PublishRoleUnavailableError) {
+      if (err instanceof PublishGroupUnavailableError) {
         res.status(400).json({ code: 'conductor.invalid_graph', errors: err.errors });
         return;
       }

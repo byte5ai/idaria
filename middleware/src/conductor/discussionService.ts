@@ -280,7 +280,7 @@ export class ConductorDiscussionService {
         channelType,
         channelKey: conversationId,
         workflowId: handle.workflowId,
-        roleKey: null,
+        groupKey: null,
         expiresAt: new Date(handle.expiresAt),
       })
       .catch((err: unknown) => {

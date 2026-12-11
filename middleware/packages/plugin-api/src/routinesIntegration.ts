@@ -93,7 +93,7 @@ export interface RoutineTurnInput {
   /**
    * Operator-addressable principal id used as the Conductor channel-binding key, so proactive
    * reminders / approvals reach this user. For Teams this is the lowercased email/UPN — the id an
-   * operator enters as a role holder or human-step principal. Omitted ⇒ the binding falls back to
+   * operator enters as a group member or human-step principal. Omitted ⇒ the binding falls back to
    * `userId` (the channel-native id, e.g. AAD object id). Does NOT affect routine attribution.
    */
   principalRef?: string;
@@ -103,7 +103,7 @@ export interface RoutineTurnInput {
    * proactively message OTHER people (via `targetEmail` → a
    * `ColdStartTarget`). Channel plugins populate it from their own
    * governance source (e.g. an operator-configured allowlist of AAD
-   * object ids / roles). Omitted ⇒ self-only, unchanged behaviour.
+   * object ids / groups). Omitted ⇒ self-only, unchanged behaviour.
    */
   canTargetOthers?: boolean;
 }

@@ -279,7 +279,7 @@ void describe('ADR 0424 — the scope label at an egress, and ctx.accessScopes',
 
   void it('names the scopes the readers hold, passes an unattended run’s own destination, and holds nothing without a record', async () => {
     const { store, authority } = kernel();
-    await store.bind(PLUGIN, 'hr.absences', 'role:none', 'op');
+    await store.bind(PLUGIN, 'hr.absences', 'group:none', 'op');
     setToolAccessAuthority(authority);
     assert.deepEqual(await scopeEgressFor(labels), { accessScopes: { held: new Set() } });
     await store.bind(PLUGIN, 'hr.absences', 'user:erika.musterfrau@example.com', 'op');

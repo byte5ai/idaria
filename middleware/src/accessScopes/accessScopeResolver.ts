@@ -6,9 +6,9 @@
  *  1. The scope must be declared by the installed manifest; otherwise nobody
  *     holds it, administrators included (`unknown_scope`). A binding of an
  *     undeclared scope is orphaned and grants nothing.
- *  2. A binding to the person's principal, or to a group (`role:<key>`) the
+ *  2. A binding to the person's principal, or to a group (`group:<key>`) the
  *     person is a member of, holds it (`binding`). Membership comes from the
- *     Conductor's role snapshot, the one availability reads.
+ *     Conductor's group snapshot, the one availability reads.
  *  3. Otherwise an administrator holds it (`administrator`); that use is
  *     recorded once per account, scope and day.
  *  4. Otherwise it is refused: `not_held`, or `unavailable` when the bindings
@@ -41,13 +41,13 @@ export type ScopeAnswer =
   | { readonly outcome: 'refused'; readonly reason: AccessScopeRefusalReason };
 
 /** `member` / `not_member` / `unknown` for one person and one group. */
-export type RoleMembershipReader = (principal: string, roleKey: string) => 'member' | 'not_member' | 'unknown';
+export type GroupMembershipReader = (principal: string, groupKey: string) => 'member' | 'not_member' | 'unknown';
 
 export interface AccessScopeResolverDeps {
   readonly catalog: () => AccessScopeCatalogLike | undefined;
   readonly store: AccessScopeGrantStore;
   /** Absent: no groups exist, so a group binding admits nobody. */
-  readonly membership?: () => RoleMembershipReader | undefined;
+  readonly membership?: () => GroupMembershipReader | undefined;
   readonly adminUse?: AdminUseRecorder;
   readonly log?: (line: string) => void;
 }
@@ -113,8 +113,8 @@ export function createAccessScopeResolver(deps: AccessScopeResolverDeps): Access
       if (binding.scopeId !== scopeId) continue;
       if (binding.principal === principal) return 'held';
       const parsed = parsePrincipal(binding.principal);
-      if (parsed?.kind !== 'role') continue;
-      const answer = membership ? membership(principal, parsed.roleKey) : 'unknown';
+      if (parsed?.kind !== 'group') continue;
+      const answer = membership ? membership(principal, parsed.groupKey) : 'unknown';
       if (answer === 'member') return 'held';
       if (answer === 'unknown') unknown = true;
     }

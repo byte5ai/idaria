@@ -20,7 +20,7 @@ import type { RoutingTables } from '../registry/routingTables.js';
 import {
   ADDRESSABLE_STATUS,
   ManagementRouter,
-  type RoleMembership,
+  type GroupMembership,
   type RoutingAgentRecord,
 } from '../routing/managementRouter.js';
 
@@ -29,7 +29,7 @@ import { buildSystemNotice } from './systemNotices.js';
 export interface AgentSelectionDeps {
   readonly registry: Pick<OrchestratorRegistry, 'routingView' | 'adoptSelection' | 'forgetSelection'>;
   readonly tables: Pick<RoutingTables, 'setSelection' | 'clearSelection'>;
-  readonly hasRole?: RoleMembership;
+  readonly inGroup?: GroupMembership;
 }
 
 function normalize(value: string): string {
@@ -51,7 +51,7 @@ export class KernelAgentSelectionService implements AgentSelectionService {
   /** The agents the sender may choose in this channel, by display name. */
   selectable(context: Pick<AgentSelectionContext, 'channelType' | 'principal'>): RoutingAgentRecord[] {
     const view = this.deps.registry.routingView();
-    const router = new ManagementRouter({ view, ...(this.deps.hasRole ? { hasRole: this.deps.hasRole } : {}) });
+    const router = new ManagementRouter({ view, ...(this.deps.inGroup ? { inGroup: this.deps.inGroup } : {}) });
     return view
       .liveAgents()
       .filter((a) => a.status === ADDRESSABLE_STATUS && a.bindable && router.isAvailable(a, context))

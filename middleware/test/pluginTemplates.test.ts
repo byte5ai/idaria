@@ -43,7 +43,7 @@ function strictManifest(id = `plugin:${PLUGIN_ID}:approval`): TemplateManifest {
         {
           id: 'approve',
           kind: 'human',
-          human: { principal: { kind: 'role', ref: 'slot:role:approver' }, channel: 'slot:channel:main', message: 'Approve?' },
+          human: { principal: { kind: 'group', ref: 'slot:group:approver' }, channel: 'slot:channel:main', message: 'Approve?' },
         },
       ],
       transitions: [{ id: 't1', source: 'work', target: 'approve' }],
@@ -51,7 +51,7 @@ function strictManifest(id = `plugin:${PLUGIN_ID}:approval`): TemplateManifest {
     },
     slots: {
       agents: [{ key: 'worker', label: 'Worker agent' }],
-      roles: [{ key: 'approver', label: 'Approver role' }],
+      groups: [{ key: 'approver', label: 'Approver group' }],
       channels: [{ key: 'main', label: 'Approval channel' }],
     },
   };

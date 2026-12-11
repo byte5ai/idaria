@@ -5,7 +5,7 @@ import {
   type Capability,
   type GrantStore,
   type Principal,
-  type RoleSourceRegistry,
+  type GroupSourceRegistry,
 } from '@idaria/channel-sdk';
 import type { PublishStore } from '@idaria/publish';
 
@@ -40,7 +40,7 @@ import type { PublishStore } from '@idaria/publish';
  * the opposite: an unresolved grant lookup that read as "granted" would let
  * an unrelated scope redeploy or roll back someone else's app. So a
  * `Principal` that cannot be derived, or a `resolveCapabilities` outcome of
- * `undefined` ("unresolved" — a partial role lookup or a throwing store),
+ * `undefined` ("unresolved" — a partial group lookup or a throwing store),
  * both deny. Same posture `executeTool.ts` takes for its command-policy
  * resolver: "throwing is FAIL-CLOSED".
  *
@@ -74,7 +74,7 @@ export function publishCapability(kind: PublishCapabilityKind, appId: string): C
 
 export interface PublishSharingDeps {
   readonly grants: GrantStore;
-  readonly roles: RoleSourceRegistry;
+  readonly groups: GroupSourceRegistry;
 }
 
 export interface CheckPublishAccessArgs {
@@ -105,12 +105,12 @@ export async function checkPublishAccess(
   const v1 = await deps.store.getVersion(args.appId, 1);
   if (!v1) return { allowed: true, reason: 'unpublished' };
   if (v1.sourceScopeKey === args.callerScopeKey) return { allowed: true, reason: 'owner' };
-  if (deps.grants === undefined || deps.roles === undefined) return { allowed: false, reason: 'no_grant' };
+  if (deps.grants === undefined || deps.groups === undefined) return { allowed: false, reason: 'no_grant' };
 
   const principal = principalForScope(args.callerScopeKey);
   if (!principal) return { allowed: false, reason: 'principal_unresolvable' };
 
-  const resolved = await resolveCapabilities(principal, deps.roles, deps.grants);
+  const resolved = await resolveCapabilities(principal, deps.groups, deps.grants);
   if (!resolved) return { allowed: false, reason: 'grant_lookup_unresolved' };
 
   const capability = publishCapability(args.capability, args.appId);

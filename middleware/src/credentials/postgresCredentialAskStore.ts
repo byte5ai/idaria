@@ -50,10 +50,10 @@ import {
 interface AskRow {
   id: string;
   credential_id: string;
-  requester_kind: 'user' | 'role';
+  requester_kind: 'user' | 'group';
   requester_ref: string;
   agent_id: string | null;
-  owner_kind: 'user' | 'role';
+  owner_kind: 'user' | 'group';
   owner_ref: string;
   purpose: string;
   mode: CredentialGrantMode;
@@ -73,9 +73,9 @@ const COLUMNS = `id, credential_id, requester_kind, requester_ref, agent_id, own
 
 function rowToAsk(row: AskRow): CredentialAsk {
   const requester: Principal =
-    row.requester_kind === 'user' ? { kind: 'user', userId: row.requester_ref } : { kind: 'role', roleKey: row.requester_ref };
+    row.requester_kind === 'user' ? { kind: 'user', userId: row.requester_ref } : { kind: 'group', groupKey: row.requester_ref };
   const owner: Principal =
-    row.owner_kind === 'user' ? { kind: 'user', userId: row.owner_ref } : { kind: 'role', roleKey: row.owner_ref };
+    row.owner_kind === 'user' ? { kind: 'user', userId: row.owner_ref } : { kind: 'group', groupKey: row.owner_ref };
   return {
     id: row.id,
     credentialId: row.credential_id,
@@ -329,7 +329,7 @@ async function selectCredentialFactsForShare(
     row.owner_kind && row.owner_ref
       ? row.owner_kind === 'user'
         ? { kind: 'user', userId: row.owner_ref }
-        : { kind: 'role', roleKey: row.owner_ref }
+        : { kind: 'group', groupKey: row.owner_ref }
       : undefined;
   return {
     id: row.id,

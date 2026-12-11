@@ -1,17 +1,17 @@
 import {
-  RoleHolderRegistry,
-  type AggregateHolderLookup,
-  type HolderLookup,
-  type RoleHolderSource,
+  GroupMemberRegistry,
+  type AggregateMemberLookup,
+  type MemberLookup,
+  type GroupMemberSource,
 } from '@idaria/channel-sdk';
 
-import type { ConductorRoleStore } from './roleStore.js';
+import type { ConductorGroupStore } from './groupStore.js';
 
 /**
- * #333 Phase 3 — wires Conductor's role→holder resolution onto the pluggable
- * registry that `roleStore.ts:22` has been calling "a follow-up" since US5.
+ * #333 Phase 3 — wires Conductor's group→member resolution onto the pluggable
+ * registry that `groupStore.ts:22` has been calling "a follow-up" since US5.
  *
- * The local assignment table is registered as an ordinary `RoleHolderSource`
+ * The local assignment table is registered as an ordinary `GroupMemberSource`
  * rather than being special-cased ahead of the others. That is deliberate: with
  * one code path, the local store gets the same throw-becomes-`unavailable`
  * handling as any remote directory, and there is no second merge routine that
@@ -24,23 +24,23 @@ import type { ConductorRoleStore } from './roleStore.js';
  * silently shadowing the assignment table — which would be a way to substitute
  * one's own approver list.
  */
-export const LOCAL_ROLE_HOLDER_SOURCE_ID = 'conductor-local';
+export const LOCAL_GROUP_MEMBER_SOURCE_ID = 'conductor-local';
 
 /**
- * The `conductor_role_assignments` table as a holder source.
+ * The `conductor_group_members` table as a member source.
  *
- * A database error surfaces as `unavailable`, NOT as "no holders". Before this
- * the distinction did not exist: `roleStore.resolve()` rejected, and the
+ * A database error surfaces as `unavailable`, NOT as "no members". Before this
+ * the distinction did not exist: `groupStore.resolve()` rejected, and the
  * rejection propagated. Now the caller sees a partial result and can refuse to
  * conclude from it — which is the entire point of the phase.
  */
-export function localRoleHolderSource(roleStore: ConductorRoleStore): RoleHolderSource {
+export function localGroupMemberSource(groupStore: ConductorGroupStore): GroupMemberSource {
   return {
-    id: LOCAL_ROLE_HOLDER_SOURCE_ID,
-    displayName: 'Conductor role assignments',
-    async holdersFor(roleKey: string): Promise<HolderLookup> {
-      const holders = await roleStore.resolve(roleKey);
-      return { outcome: 'resolved', holders };
+    id: LOCAL_GROUP_MEMBER_SOURCE_ID,
+    displayName: 'Conductor group assignments',
+    async membersFor(groupKey: string): Promise<MemberLookup> {
+      const members = await groupStore.resolve(groupKey);
+      return { outcome: 'resolved', members };
     },
   };
 }
@@ -53,18 +53,18 @@ export function localRoleHolderSource(roleStore: ConductorRoleStore): RoleHolder
  * source, never partial — so introducing this seam changes nothing until a
  * deployment opts in.
  */
-export function buildRoleHolderRegistry(
-  roleStore: ConductorRoleStore,
-  externals: readonly RoleHolderSource[] = [],
-): RoleHolderRegistry {
-  const registry = new RoleHolderRegistry();
-  registry.register(localRoleHolderSource(roleStore));
+export function buildGroupMemberRegistry(
+  groupStore: ConductorGroupStore,
+  externals: readonly GroupMemberSource[] = [],
+): GroupMemberRegistry {
+  const registry = new GroupMemberRegistry();
+  registry.register(localGroupMemberSource(groupStore));
   for (const source of externals) registry.register(source);
   return registry;
 }
 
 /** The resolver shape Conductor's executor and workers consume. */
-export type RoleHolderResolver = (roleKey: string) => Promise<AggregateHolderLookup>;
+export type GroupMemberResolver = (groupKey: string) => Promise<AggregateMemberLookup>;
 
 /**
  * Adapter for the call sites that legitimately only need a list — the operator
@@ -73,9 +73,9 @@ export type RoleHolderResolver = (roleKey: string) => Promise<AggregateHolderLoo
  * correctness failure the way completing a quorum with fewer people is.
  *
  * Deliberately NOT used by `RunExecutor`. Its two decisions
- * (`quorum='all'` completeness and "no holder → take the fallback") fail OPEN on
+ * (`quorum='all'` completeness and "no member → take the fallback") fail OPEN on
  * a shrunken list, so they must see `partial` and are typed to receive it.
  */
-export function holdersOnly(resolver: RoleHolderResolver): (roleKey: string) => Promise<string[]> {
-  return async (roleKey) => [...(await resolver(roleKey)).holders];
+export function membersOnly(resolver: GroupMemberResolver): (groupKey: string) => Promise<string[]> {
+  return async (groupKey) => [...(await resolver(groupKey)).members];
 }

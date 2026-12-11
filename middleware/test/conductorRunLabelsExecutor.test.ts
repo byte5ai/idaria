@@ -92,7 +92,7 @@ function harness(
         return opts.step(step, meta);
       },
     } as never,
-    resolveRoleHolders: async () => ({ holders: [BEN], partial: false, bySource: [] }),
+    resolveGroupMembers: async () => ({ members: [BEN], partial: false, bySource: [] }),
     ...(opts.discretion ? { discretion: opts.discretion } : {}),
   });
   return { executor, recorded, metas, awaits, creates, run };
@@ -224,21 +224,21 @@ describe('ConductorRunExecutor — a refused flow takes the fallback (ADR 0438 �
 });
 
 describe('ConductorRunExecutor — human step message as a people egress (ADR 0438 §5)', () => {
-  const humanGraph = (principal: { kind: 'user' | 'role'; ref: string }): WorkflowGraph => ({
+  const humanGraph = (principal: { kind: 'user' | 'group'; ref: string }): WorkflowGraph => ({
     entryStepId: 'approve',
     steps: [{ id: 'approve', kind: 'human', human: { principal, channel: 'teams', message: 'Bitte {{ctx.note}} prüfen' } }],
     transitions: [],
   });
   const payload = { note: 'Rechnung R-4711' };
 
-  it('renders the message for holders the run may reach', async () => {
+  it('renders the message for members the run may reach', async () => {
     const h = harness(humanGraph({ kind: 'user', ref: ANNA }), { step: async () => ok(), discretion: new RunDiscretion() });
     await h.executor.startRun({ slug: 'wf', payload, awaitCompletion: true, discretionLabels: ROOM_ANNA });
     assert.deepEqual(h.awaits, [{ stepId: 'approve', message: 'Bitte Rechnung R-4711 prüfen' }]);
   });
 
-  it('withholds rendered content from holders outside the label; the step still opens', async () => {
-    const h = harness(humanGraph({ kind: 'role', ref: 'approvers' }), { step: async () => ok(), discretion: new RunDiscretion() });
+  it('withholds rendered content from members outside the label; the step still opens', async () => {
+    const h = harness(humanGraph({ kind: 'group', ref: 'approvers' }), { step: async () => ok(), discretion: new RunDiscretion() });
     await h.executor.startRun({ slug: 'wf', payload, awaitCompletion: true, discretionLabels: ROOM_ANNA });
     assert.deepEqual(h.awaits, [{ stepId: 'approve', message: WITHHELD_AWAIT_MESSAGE }]);
     assert.ok(!h.awaits[0]!.message.includes('R-4711'));
@@ -264,7 +264,7 @@ describe('ConductorRunExecutor — human step message as a people egress (ADR 04
     const tokenId = '{{steps.a.output}}';
     const graph: WorkflowGraph = {
       entryStepId: tokenId,
-      steps: [{ id: tokenId, kind: 'human', human: { principal: { kind: 'role', ref: 'approvers' }, channel: 'teams', message: 'Bitte {{ctx.note}} prüfen' } }],
+      steps: [{ id: tokenId, kind: 'human', human: { principal: { kind: 'group', ref: 'approvers' }, channel: 'teams', message: 'Bitte {{ctx.note}} prüfen' } }],
       transitions: [],
     };
     const h = harness(graph, { step: async () => ok(), discretion: new RunDiscretion() });
@@ -274,7 +274,7 @@ describe('ConductorRunExecutor — human step message as a people egress (ADR 04
     assert.ok(!WITHHELD_AWAIT_MESSAGE.includes('{{'));
   });
 
-  it('a holder named by e-mail is not a known reader: a labelled message is withheld', async () => {
+  it('a member named by e-mail is not a known reader: a labelled message is withheld', async () => {
     const h = harness(humanGraph({ kind: 'user', ref: 'pia@example.test' }), { step: async () => ok(), discretion: new RunDiscretion() });
     await h.executor.startRun({ slug: 'wf', payload, awaitCompletion: true, discretionLabels: ROOM_ANNA });
     assert.equal(h.awaits[0]!.message, WITHHELD_AWAIT_MESSAGE);

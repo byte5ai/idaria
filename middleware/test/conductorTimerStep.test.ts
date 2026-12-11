@@ -120,7 +120,7 @@ function makeHarness(graph: WorkflowGraph, opts?: { agentText?: (stepId: string,
       },
       runActionStep: async () => ({ result: { text: 'action' }, actor: { kind: 'action' } }),
     } as never,
-    resolveRoleHolders: async () => ({ holders: [], partial: false, bySource: [] }),
+    resolveGroupMembers: async () => ({ members: [], partial: false, bySource: [] }),
   });
   return { executor, recorded, awaitsCreated, awaitRows, run, agentCallCount: () => agentCalls };
 }
@@ -269,7 +269,7 @@ describe('ConductorRunExecutor — timer park + tick loop', () => {
           throw new Error('preview must not execute an action');
         },
       } as never,
-      resolveRoleHolders: async () => ({ holders: [], partial: false, bySource: [] }),
+      resolveGroupMembers: async () => ({ members: [], partial: false, bySource: [] }),
     });
 
     const preview = await executor.previewRun('eph-preview', {});
@@ -309,7 +309,7 @@ describe('ConductorRunExecutor — timer park + tick loop', () => {
           throw new Error('no actions here');
         },
       } as never,
-      resolveRoleHolders: async () => ({ holders: [], partial: false, bySource: [] }),
+      resolveGroupMembers: async () => ({ members: [], partial: false, bySource: [] }),
     });
 
     const preview = await executor.previewRun('loop', {});

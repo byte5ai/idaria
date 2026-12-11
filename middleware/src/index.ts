@@ -124,7 +124,7 @@ import { createBotPresenceStore } from './conductor/botPresenceStore.js';
 import { defaultChannelBotKeyFrom } from './conductor/channelBotOwnership.js';
 import { createChatPeerAgentsProvider, createPeerGate } from './conductor/peerPolicy.js';
 import { installConductorActionScope, installWorkflowStepTurns } from './conductor/actionScope.js';
-import { wireConductor, AwaitNotFoundError, AwaitNotPendingError, AwaitResponderNotHolderError, ConductorRoleStore, ConductorEphemeralAttachmentsStore, ambientTurnFrom, createDiscussionsCapability, bindEphemeralRunsToCaller } from './conductor/index.js';
+import { wireConductor, AwaitNotFoundError, AwaitNotPendingError, AwaitResponderNotHolderError, ConductorGroupStore, ConductorEphemeralAttachmentsStore, ambientTurnFrom, createDiscussionsCapability, bindEphemeralRunsToCaller } from './conductor/index.js';
 import { agentGrantedSystems } from './conductor/runDiscretion.js';
 import { createMissReportRoutes } from './privacy/missReportRoutes.js';
 import { readNonPersonalFieldsConfig } from './privacy/fieldClassification/guardConfig.js';
@@ -492,7 +492,7 @@ import {
   EntraProvider,
 } from './auth/providers/EntraProvider.js';
 import { runAuthBootstrap } from './auth/bootstrap.js';
-import { AdminAuditLog, auditActorFromLabel, roleChangeAuditEntry, systemAuditActor, webhookChangeAuditEntry, type AuditEntryInput } from './auth/adminAuditLog.js';
+import { AdminAuditLog, auditActorFromLabel, groupChangeAuditEntry, systemAuditActor, webhookChangeAuditEntry, type AuditEntryInput } from './auth/adminAuditLog.js';
 import {
   PlatformSettingsStore,
   SETTING_AUTH_ACTIVE_PROVIDERS,
@@ -670,7 +670,7 @@ import { PromptContributionRegistry } from './platform/promptContributionRegistr
 import { installProcessGuards } from './platform/processGuards.js';
 import { PluginRouteRegistry } from './platform/pluginRouteRegistry.js';
 import { PublicPathGrantRegistry } from './platform/publicPathGrants.js';
-import { createAccessScopeResolver, listHeldScopes, type RoleMembershipReader } from './accessScopes/accessScopeResolver.js';
+import { createAccessScopeResolver, listHeldScopes, type GroupMembershipReader } from './accessScopes/accessScopeResolver.js';
 import { createAdminUseRecorder } from './accessScopes/adminUseRecorder.js';
 import { sessionCallerPerson, type AccessScopeIdentityDeps } from './accessScopes/callerIdentity.js';
 import { createRouteAccess, type RouteAccess } from './accessScopes/routeAccess.js';
@@ -854,7 +854,7 @@ import { ObservedConversationInvites } from './platform/observedConversationInvi
 import { PgObservedInvitePersistence } from './platform/observedInvitePersistence.js';
 import { startEphemeralAttachmentSweep } from './platform/ephemeralAttachmentSweep.js';
 import { DefaultChannelRegistry } from './channels/channelRegistry.js';
-import type { AggregateHolderLookup, ChannelRegistry, ChannelBindingResolver } from '@idaria/channel-sdk';
+import type { AggregateMemberLookup, ChannelRegistry, ChannelBindingResolver } from '@idaria/channel-sdk';
 import type {
   AgentIdentityProvider,
   ChannelReadinessProvider,
@@ -862,7 +862,7 @@ import type {
   DefaultChannelKeyProvider,
   MeetingSourceProvider,
 } from '@idaria/channel-sdk';
-import { CHANNEL_RESOLVER_SERVICE, CHAT_AGENT_SERVICE, InMemoryDisclosureSeenStore, normalizeAgentIdentityKey, RoleSourceRegistry, type GrantStore } from '@idaria/channel-sdk';
+import { CHANNEL_RESOLVER_SERVICE, CHAT_AGENT_SERVICE, InMemoryDisclosureSeenStore, normalizeAgentIdentityKey, GroupSourceRegistry, type GrantStore } from '@idaria/channel-sdk';
 import { DynamicChannelPluginResolver } from './channels/dynamicChannelResolver.js';
 import type { TurnDispatcher } from './channels/coreApi.js';
 import { createOrchestratorDispatcher } from './channels/orchestratorDispatcher.js';
@@ -1722,10 +1722,10 @@ async function main(): Promise<void> {
   // ADR-0225 — the users table for the channel-account links, late-bound for
   // the same reason (attached where the UserStore is constructed).
   const linkableUsers: { current?: UserStore } = {};
-  // ADR 0424 — group membership for access scopes: the Conductor's role
+  // ADR 0424 — group membership for access scopes: the Conductor's group
   // snapshot, the one availability reads. Set once the Conductor is wired;
   // until then a group binding admits nobody (`unknown`).
-  const accessScopeMembershipRef: { current?: RoleMembershipReader } = {};
+  const accessScopeMembershipRef: { current?: GroupMembershipReader } = {};
   const operatorAuth = createOperatorAuthAccessor({
     signingKey: sessionSigningKey,
     whitelist: emailWhitelist,
@@ -4831,7 +4831,7 @@ async function main(): Promise<void> {
         'conductorChannelBindings',
       );
       // Key the binding by the operator-addressable principalRef (Teams: the user's email) when the
-      // channel supplied one, so it matches a human-step principal / role holder; otherwise fall back
+      // channel supplied one, so it matches a human-step principal / group member; otherwise fall back
       // to the channel-native userId (e.g. AAD object id). The store canonicalizes the key on write.
       if (bindings) {
         void bindings
@@ -6943,11 +6943,11 @@ async function main(): Promise<void> {
   // router (Phase 2.2 Slice D) can pass it to its snapshot mutation paths.
   let adminAudit: AdminAuditLog | undefined;
   // #330 B3 — hoisted like adminAudit: filled inside the graphPool block once
-  // the Conductor's role store exists, read when the targeted-delivery service
+  // the Conductor's group store exists, read when the targeted-delivery service
   // is constructed further down (before the channel runtime). On the
-  // no-Postgres path both stay undefined and role sends degrade to a
-  // 'role_resolution_unavailable' diagnostic while user sends keep working.
-  let targetedRoleResolver: ((roleKey: string) => Promise<AggregateHolderLookup>) | undefined;
+  // no-Postgres path both stay undefined and group sends degrade to a
+  // 'group_resolution_unavailable' diagnostic while user sends keep working.
+  let targetedGroupResolver: ((groupKey: string) => Promise<AggregateMemberLookup>) | undefined;
   let targetedBindingLookup: ((principalIds: string[], channelType: string) => Promise<Map<string, unknown>>) | undefined;
   // #330 C3b (review H1) — conversationSend scope authority: an agent may only
   // post into conversations it holds an ephemeral attachment for. Stays
@@ -7010,7 +7010,7 @@ async function main(): Promise<void> {
         `[middleware] invite-index hydration skipped: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
-    const facilitationRoleStore = new ConductorRoleStore(graphPool);
+    const facilitationGroupStore = new ConductorGroupStore(graphPool);
     const auditBindingChange = async (entry: {
       actor: string;
       action: 'bind' | 'unbind';
@@ -7027,7 +7027,7 @@ async function main(): Promise<void> {
       });
     };
     // THE one disposal path (reap hook, guarded unbind, retry sweep): remove
-    // the binding, close the role holders (audited), and only then delete the
+    // the binding, close the group members (audited), and only then delete the
     // row — a failure keeps the row, so the attachment sweep retries it.
     // #2090 — execution scopes, conversation reservations and the kill switch
     // of archetype plugins. Before the Conductor: its discussions share the
@@ -7160,11 +7160,11 @@ async function main(): Promise<void> {
       },
       // Criterion 18 — a firing reads its room's field rights now, from the
       // same grants as the audience floor (none published = floor off). No
-      // role sources are wired for the live floor either (the orchestrator
+      // group sources are wired for the live floor either (the orchestrator
       // plugin passes an empty registry); wire them here too once it does.
       fieldRightSources: () => {
         const grants = serviceRegistry.get<GrantStore>('audienceGrants');
-        return grants ? { grants, roles: new RoleSourceRegistry() } : undefined;
+        return grants ? { grants, groups: new GroupSourceRegistry() } : undefined;
       },
       // Criterion 24 — a proactive message is checked against the room's
       // members when it goes out, read fresh from the channel's roster.
@@ -7181,7 +7181,7 @@ async function main(): Promise<void> {
       void triggersRef.current?.onSessionEvent(event);
     });
     const disposeEphemeralAttachment = async (
-      attachment: { id: string; agentSlug: string; channelType: string; channelKey: string; roleKey: string | null },
+      attachment: { id: string; agentSlug: string; channelType: string; channelKey: string; groupKey: string | null },
       actor: string,
     ): Promise<void> => {
       const lateConfigStore = serviceRegistry.get<MultiOrchestratorConfigStore>('configStore');
@@ -7191,21 +7191,21 @@ async function main(): Promise<void> {
       }
       await lateConfigStore.removeChannelBinding(attachment.channelType, attachment.channelKey);
       await lateRegistry.reload();
-      // A row written by the plugin-era facilitation may still name a role
-      // (nothing creates one any more). Its holders are closed with it, and
+      // A row written by the plugin-era facilitation may still name a group
+      // (nothing creates one any more). Its members are closed with it, and
       // the change is audited like before.
-      if (attachment.roleKey) {
-        const roleKey = attachment.roleKey;
-        for (const holderId of await facilitationRoleStore.resolve(roleKey)) {
-          await facilitationRoleStore.removeHolder(roleKey, holderId);
+      if (attachment.groupKey) {
+        const groupKey = attachment.groupKey;
+        for (const memberId of await facilitationGroupStore.resolve(groupKey)) {
+          await facilitationGroupStore.removeMember(groupKey, memberId);
           await adminAudit
             ?.record({
               // #775 class — a system label (the reaper) is not a uuid.
               actor: auditActorFromLabel(actor),
-              action: 'conductor.role_holders_change',
-              target: `conductor-role:${roleKey}`,
-              before: { action: 'remove', holderId },
-              after: { holders: await facilitationRoleStore.resolve(roleKey) },
+              action: 'conductor.group_members_change',
+              target: `conductor-group:${groupKey}`,
+              before: { action: 'remove', memberId },
+              after: { members: await facilitationGroupStore.resolve(groupKey) },
             })
             .catch(() => undefined);
         }
@@ -7232,7 +7232,7 @@ async function main(): Promise<void> {
         channelKey: attachment.channelKey,
         agentSlug: attachment.agentSlug,
       }).catch(() => undefined);
-      console.log(`[conductor] disposed ephemeral attachment ${attachment.channelType}/${attachment.channelKey}${attachment.roleKey ? ` (role ${attachment.roleKey})` : ''} by ${actor}`);
+      console.log(`[conductor] disposed ephemeral attachment ${attachment.channelType}/${attachment.channelKey}${attachment.groupKey ? ` (group ${attachment.groupKey})` : ''} by ${actor}`);
     };
     const onEphemeralReaped = async (workflow: { id: string; slug: string }): Promise<void> => {
       const rows = await ephemeralAttachmentsStore.getByWorkflow(workflow.id);
@@ -7412,7 +7412,7 @@ async function main(): Promise<void> {
         },
         fieldClassesOf: (readers) => {
           const grants = serviceRegistry.get<GrantStore>('audienceGrants');
-          return fieldClassesOfReaders(readers, grants ? { grants, roles: new RoleSourceRegistry() } : undefined);
+          return fieldClassesOfReaders(readers, grants ? { grants, groups: new GroupSourceRegistry() } : undefined);
         },
         conversationLabelReaders: createConversationReaders({
           getRoster: (channel, conversationId, opts) => conversationRosterRegistry.getRoster(channel, conversationId, opts),
@@ -7511,16 +7511,16 @@ async function main(): Promise<void> {
       // #759 — baton changes land in the admin audit trail. Closure, not the
       // instance: `adminAudit` is constructed further down this block, and the
       // route handler only dereferences it at request time.
-      auditRoleChange: async (entry) => {
-        // #775 — the mapping lives in roleChangeAuditEntry so it is testable:
+      auditGroupChange: async (entry) => {
+        // #775 — the mapping lives in groupChangeAuditEntry so it is testable:
         // the previous inline version put an EMAIL into the uuid actor_id
         // column and every audit write failed.
-        await adminAudit?.record(roleChangeAuditEntry(entry));
+        await adminAudit?.record(groupChangeAuditEntry(entry));
       },
       auditGovernanceChange: async (entry) => { await adminAudit?.record(entry); },
       webhooksEnabled: config.CONDUCTOR_WEBHOOKS_ENABLED,
       // #1707 — webhook administration lands in the admin trail. Closure, not the
-      // instance, for the same reason as auditRoleChange: `adminAudit` is constructed
+      // instance, for the same reason as auditGroupChange: `adminAudit` is constructed
       // further down this block and the route only dereferences it at request time.
       auditWebhookChange: async (entry) => {
         // #775 — the mapping (and the "an email must never reach the uuid actor_id
@@ -7674,23 +7674,23 @@ async function main(): Promise<void> {
       disposeAttachment: disposeEphemeralAttachment,
       log: (m) => console.log(m),
     });
-    // #330 B3 — role fan-out + cached 1:1 conversation refs for targeted sends.
-    // Deliberately THE SAME holder registry the executor resolves approvals
+    // #330 B3 — group fan-out + cached 1:1 conversation refs for targeted sends.
+    // Deliberately THE SAME member registry the executor resolves approvals
     // through: "who gets the report" and "who may approve" come from one
-    // instance, so a future external holder source (Entra group, Odoo HR)
+    // instance, so a future external member source (Entra group, Odoo HR)
     // reaches both paths at once — no drift.
-    targetedRoleResolver = (roleKey) => conductorWiring.roleHolderRegistry.resolveHolders(roleKey);
-    // Spec 2042 §5.3 — availability entries `role:<key>` are answered by the
-    // same registry, from the Conductor's role snapshot (every router asks it).
-    routerLookups.setRoleMembership(conductorWiring.roleMembership.hasRole);
+    targetedGroupResolver = (groupKey) => conductorWiring.groupMemberRegistry.resolveMembers(groupKey);
+    // Spec 2042 §5.3 — availability entries `group:<key>` are answered by the
+    // same registry, from the Conductor's group snapshot (every router asks it).
+    routerLookups.setGroupMembership(conductorWiring.groupMembership.inGroup);
     // ADR 0424 — and access-scope group bindings and the audience floor's
-    // role source, from the same snapshot: one membership source.
-    accessScopeMembershipRef.current = conductorWiring.roleMembership.membership;
+    // group source, from the same snapshot: one membership source.
+    accessScopeMembershipRef.current = conductorWiring.groupMembership.membership;
     // Installed once the snapshot has loaded: before that every lookup is
     // partial and would close the floor of every shared room for the boot.
-    void conductorWiring.roleMembership
+    void conductorWiring.groupMembership
       .whenLoaded()
-      .then(() => routerLookups.setPrincipalRoles(conductorWiring.roleMembership.rolesOf));
+      .then(() => routerLookups.setPrincipalGroups(conductorWiring.groupMembership.groupsOf));
     targetedBindingLookup = (principalIds, channelType) =>
       conductorWiring.channelBindingStore.getMany(principalIds, channelType);
     // #478 — plugin-borne workflow templates: hand the composite catalog's
@@ -9778,7 +9778,7 @@ async function main(): Promise<void> {
   });
 
   // #330 B3 — Principal-addressed targeted delivery ('targetedSend' service).
-  // Constructed after the conductor block so the role resolver + binding
+  // Constructed after the conductor block so the group resolver + binding
   // lookup are already set when Postgres is available; deny-by-default for
   // plugins like every other kernel service.
   // #2043 — sending as an agent's OWN identity: identity from the registry
@@ -9842,7 +9842,7 @@ async function main(): Promise<void> {
   });
   const kernelTargetedDelivery = createTargetedDeliveryService({
     providers: targetedSendRegistry,
-    ...(targetedRoleResolver ? { resolveRoleHolders: targetedRoleResolver } : {}),
+    ...(targetedGroupResolver ? { resolveGroupMembers: targetedGroupResolver } : {}),
     ...(targetedBindingLookup ? { lookupConversationRefs: targetedBindingLookup } : {}),
     ownIdentity: ownIdentitySend,
     log: (m) => console.log(m),

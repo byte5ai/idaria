@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted — superseded in part by [ADR-0463](0463-a-named-set-of-people-is-a-group-in-code.md) (in code the principal kind is `group`, written `group:<key>`; its people are `members`)
 
 - **Date:** 2026-11-25
 - **Deciders:** idaria maintainers (recorded retroactively from the code on main); issue

@@ -29,8 +29,8 @@ import { appendTranscript } from './transcript.js';
 import { sanitizeRunContext } from './runContext.js';
 import { workflowRunOrigin, type WorkflowTriggerOrigin } from './workflowTriggerSource.js';
 import { renderAwaitMessage } from './runInterpolation.js';
-import type { RoleHolderResolver } from './roleHolderResolver.js';
-import type { AggregateHolderLookup } from '@idaria/channel-sdk';
+import type { GroupMemberResolver } from './groupMemberResolver.js';
+import type { AggregateMemberLookup } from '@idaria/channel-sdk';
 import { growRunLabels, type RunDiscretion } from './runDiscretion.js';
 
 /** ADR 0438 — what a human step shows when the run's labels may not reach its holders. */
@@ -170,15 +170,15 @@ export class ConductorRunExecutor {
   private readonly runStore: ConductorRunStore;
   private readonly awaitStore: ConductorAwaitStore;
   private readonly effects: StepEffects;
-  /** Late-bound role→holders resolver — the required responders for a quorum='all' role await.
-   *  Required (not optional) so a role-based 'all' can never silently degrade to 'any' when unwired.
+  /** Late-bound group→members resolver — the required responders for a quorum='all' group await.
+   *  Required (not optional) so a group-based 'all' can never silently degrade to 'any' when unwired.
    *
-   *  #333 phase 3 — returns an `AggregateHolderLookup`, not a bare list, because both decisions
+   *  #333 phase 3 — returns an `AggregateMemberLookup`, not a bare list, because both decisions
    *  this executor makes from it fail OPEN on a shrunken list: a quorum='all' would complete with
    *  too few approvals, and `openHumanAwait` would mistake "we could not ask" for "nobody holds
-   *  this role" and take the fallback, skipping the human step entirely. The type forces both
+   *  this group" and take the fallback, skipping the human step entirely. The type forces both
    *  sites to see `partial`. */
-  private readonly resolveRoleHolders: RoleHolderResolver;
+  private readonly resolveGroupMembers: GroupMemberResolver;
   /** Issue #437 — fired once a REAL (non-dry-run) run reaches a terminal status
    *  ('completed'/'failed', and since #759 'cancelled'). Feeds the outbound webhook
    *  dispatcher; best-effort and never awaited inline — a slow/broken subscriber must
@@ -194,7 +194,7 @@ export class ConductorRunExecutor {
     runStore: ConductorRunStore;
     awaitStore: ConductorAwaitStore;
     effects: StepEffects;
-    resolveRoleHolders: RoleHolderResolver;
+    resolveGroupMembers: GroupMemberResolver;
     notifyRunEnded?: (run: ConductorRun) => void;
     discretion?: RunDiscretion;
     log?: (msg: string) => void;
@@ -203,7 +203,7 @@ export class ConductorRunExecutor {
     this.runStore = deps.runStore;
     this.awaitStore = deps.awaitStore;
     this.effects = deps.effects;
-    this.resolveRoleHolders = deps.resolveRoleHolders;
+    this.resolveGroupMembers = deps.resolveGroupMembers;
     this.notifyRunEnded = deps.notifyRunEnded;
     if (deps.discretion) this.discretion = deps.discretion;
     this.log = deps.log ?? (() => undefined);
@@ -450,7 +450,7 @@ export class ConductorRunExecutor {
             // Recorded even when the fallback saves the run: it ends `completed`
             // and the operator still has to see that a human was skipped.
             error: runError(
-              'no_role_holder',
+              'no_group_member',
               `human step '${stepId}' has no reachable holder for ${step.human?.principal.kind ?? 'principal'} '${step.human?.principal.ref ?? '?'}'`,
               {
                 ...(fb ? { fallbackTransitionId: fb.id } : {}),
@@ -485,7 +485,7 @@ export class ConductorRunExecutor {
           // error path, ADR 0131), exactly like an unmet postcondition. The
           // step's result is the typed failure, so the error path can read
           // `steps.<id>.error.category`. The cause is recorded on the step even
-          // though the run goes on (as for `no_role_holder`). Agent steps keep
+          // though the run goes on (as for `no_group_member`). Agent steps keep
           // failing the run: their turn reports its own failure (ADR 0404).
           // A fallback that leads back to the same action is bounded: the
           // MAX_ACTION_FAILURES_PER_STEP-th throw of a step ends the run, so a
@@ -720,20 +720,20 @@ export class ConductorRunExecutor {
     // (the channel layer always lowercases) matches an operator-typed holder. Used for BOTH the
     // authorization gate below and the quorum='all' completeness check.
     //
-    // #333 phase 3 — `holdersPartial` is true when a holder source could not answer, which makes
+    // #333 phase 3 — `membersPartial` is true when a member source could not answer, which makes
     // `required` a LOWER BOUND rather than the truth. It is deliberately NOT applied to the
     // authorization gate: a shrunken list there merely rejects a real holder, which fails closed.
     // It IS applied to the quorum='all' completeness check below, which fails OPEN.
-    const roleHolders: AggregateHolderLookup =
-      aw.principalKind === 'role'
-        ? await this.resolveRoleHolders(aw.principalRef)
-        : { holders: [aw.principalRef], partial: false, bySource: [] };
-    const required = [...roleHolders.holders].map(canonicalizePrincipalId);
-    const holdersPartial = roleHolders.partial;
+    const groupMembers: AggregateMemberLookup =
+      aw.principalKind === 'group'
+        ? await this.resolveGroupMembers(aw.principalRef)
+        : { members: [aw.principalRef], partial: false, bySource: [] };
+    const required = [...groupMembers.members].map(canonicalizePrincipalId);
+    const membersPartial = groupMembers.partial;
     const requiredSet = new Set(required);
     const candidates = (typeof responderId === 'string' ? [responderId] : [...responderId]).map(canonicalizePrincipalId);
     // ADR 0446 — the candidates are the addresses of ONE person (mail, UPN). Every one a holder is
-    // written with counts as answered, so a role that lists the person twice completes 'all'.
+    // written with counts as answered, so a group that lists the person twice completes 'all'.
     const answering = [...new Set(candidates.filter((id) => requiredSet.has(id)))];
     const responder = answering[0];
 
@@ -771,22 +771,22 @@ export class ConductorRunExecutor {
       const respondedRequired = new Set(
         responses.map((r) => canonicalizePrincipalId(r.responderId)).filter((id) => requiredSet.has(id)),
       );
-      // Empty `required` (a role with no current holders, e.g. all batons moved away) is NOT
+      // Empty `required` (a group with no current members, e.g. all batons moved away) is NOT
       // vacuously complete — that would let one stray response resolve a no-holder await. Such a
       // run stays waiting until its deadline fires the fallback (FR-024).
       //
-      // #333 phase 3 — nor is a PARTIAL holder list ever complete. The pre-existing guard above
-      // covers the empty case; the partial case could not arise while holders came only from the
+      // #333 phase 3 — nor is a PARTIAL member list ever complete. The pre-existing guard above
+      // covers the empty case; the partial case could not arise while members came only from the
       // local table, and it is the more dangerous one: `required` looks plausible and non-empty
       // while silently omitting whoever the unreachable source knows about, so a four-eyes
       // approval would complete on two. Failing closed stalls the run until its deadline fires
       // the fallback — the same well-trodden path an unanswered await already takes.
       const complete =
-        !holdersPartial && required.length > 0 && required.every((h) => respondedRequired.has(h));
+        !membersPartial && required.length > 0 && required.every((h) => respondedRequired.has(h));
       if (!complete) {
-        if (holdersPartial) {
+        if (membersPartial) {
           this.log(
-            `[conductor] await ${awaitId} quorum 'all': REFUSING to complete — holder list is partial (${roleHolders.bySource
+            `[conductor] await ${awaitId} quorum 'all': REFUSING to complete — member list is partial (${groupMembers.bySource
               .filter((s) => s.lookup.outcome === 'unavailable')
               .map((s) => s.sourceId)
               .join(', ')} unavailable)`,
@@ -1011,7 +1011,7 @@ export class ConductorRunExecutor {
 
   // ── helpers ────────────────────────────────────────────────────────────────
 
-  /** Opens a durable await + parks the run. Returns false (without parking) when a role principal has
+  /** Opens a durable await + parks the run. Returns false (without parking) when a group principal has
    *  NO current holder — nobody could answer, so the caller takes the step's fallback instead of
    *  hanging the run forever (FR-024). */
   private async openHumanAwait(
@@ -1023,20 +1023,20 @@ export class ConductorRunExecutor {
   ): Promise<boolean> {
     const h = step.human;
     let holders: readonly string[] = h?.principal.kind === 'user' ? [h.principal.ref] : [];
-    if (h?.principal.kind === 'role') {
-      const lookup = await this.resolveRoleHolders(h.principal.ref);
-      holders = lookup.partial ? [] : lookup.holders;
-      // #333 phase 3 — "no holders" may only trigger the fallback when we actually KNOW there are
+    if (h?.principal.kind === 'group') {
+      const lookup = await this.resolveGroupMembers(h.principal.ref);
+      holders = lookup.partial ? [] : lookup.members;
+      // #333 phase 3 — "no members" may only trigger the fallback when we actually KNOW there are
       // none. On a partial lookup an empty list means "we could not ask", and taking the fallback
       // there would skip the human step altogether — an approval silently bypassed by a directory
       // outage. Park instead: the await's own deadline reaches the same fallback later, but only
       // after giving the real holders a chance to answer.
-      if (lookup.holders.length === 0 && lookup.partial) {
+      if (lookup.members.length === 0 && lookup.partial) {
         this.log(
-          `[conductor] run ${runId} human step '${step.id}' role '${h.principal.ref}': holder lookup is PARTIAL and empty — parking rather than taking the fallback`,
+          `[conductor] run ${runId} human step '${step.id}' group '${h.principal.ref}': member lookup is PARTIAL and empty — parking rather than taking the fallback`,
         );
-      } else if (lookup.holders.length === 0) {
-        this.log(`[conductor] run ${runId} human step '${step.id}' role '${h.principal.ref}' has no current holder`);
+      } else if (lookup.members.length === 0) {
+        this.log(`[conductor] run ${runId} human step '${step.id}' group '${h.principal.ref}' has no current member`);
         return false;
       }
     }
@@ -1047,7 +1047,7 @@ export class ConductorRunExecutor {
     await this.awaitStore.create({
       runId,
       stepId: step.id,
-      principalKind: h?.principal.kind ?? 'role',
+      principalKind: h?.principal.kind ?? 'group',
       principalRef: h?.principal.ref ?? '',
       channelType: h?.channel ?? 'teams',
       // #1709 — the approver reads THIS string. Rendered once, here, against the

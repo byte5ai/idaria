@@ -125,7 +125,7 @@ const attachment = (over: Partial<EphemeralAttachment> = {}): EphemeralAttachmen
   agentSlug: 'hr',
   channelType: 'teams',
   channelKey: 'conv-1',
-  roleKey: null,
+  groupKey: null,
   state: 'attached',
   expiresAt: new Date(Date.now() + 60_000),
   ...over,

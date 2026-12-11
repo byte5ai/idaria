@@ -11,10 +11,10 @@ import type { AwaitPrincipalKind } from '../src/conductor/awaitStore.js';
  * Conductor job step it hid was deleted along with the only code that could ever have written
  * such a row. That made the inbox channel-agnostic, and this suite is what keeps it so:
  * `openHumanAwait` is now the single writer of `conductor_awaits`, so EVERY waiting await has a
- * human holder and belongs in the inbox regardless of which channel notifies that holder. A new
+ * human member and belongs in the inbox regardless of which channel notifies that member. A new
  * channel type must never have to register itself somewhere to become visible to an operator.
  *
- * #1712 is the other half: a `timer` principal (#330 C3) has NO holder, so it is not a human
+ * #1712 is the other half: a `timer` principal (#330 C3) has NO member, so it is not a human
  * await and must stay out of the inbox — it was rendered with Freigeben/Ablehnen buttons whose
  * respond call could only answer 403. Channel-agnostic, principal-aware.
  */
@@ -40,7 +40,7 @@ describe('ConductorAwaitStore.listWaiting — the operator inbox', () => {
     id: string,
     over: { channelType: string; status?: string; principalKind?: AwaitPrincipalKind; principalRef?: string },
   ): Row {
-    const principalKind = over.principalKind ?? 'role';
+    const principalKind = over.principalKind ?? 'group';
     return {
       id,
       run_id: 'run1',
@@ -100,7 +100,7 @@ describe('ConductorAwaitStore.listWaiting — the operator inbox', () => {
 
     const inbox = await store.listWaiting();
 
-    // FAIL-IF-REVERTED: any channel_type predicate in listWaiting drops a holder's await out of
+    // FAIL-IF-REVERTED: any channel_type predicate in listWaiting drops a member's await out of
     // the operator inbox, and the run it parks becomes invisible rather than actionable.
     assert.equal(inbox.length, 4);
     assert.deepEqual(
@@ -109,7 +109,7 @@ describe('ConductorAwaitStore.listWaiting — the operator inbox', () => {
     );
   });
 
-  it('keeps timer awaits out of the inbox — a tick has no holder to answer it (#1712)', async () => {
+  it('keeps timer awaits out of the inbox — a tick has no member to answer it (#1712)', async () => {
     const { pool } = makePool([
       awaitRow('a1', { channelType: 'teams' }),
       awaitRow('a2', { channelType: 'timer', principalKind: 'timer' }),
@@ -120,14 +120,14 @@ describe('ConductorAwaitStore.listWaiting — the operator inbox', () => {
     const inbox = await store.listWaiting();
 
     // FAIL-IF-REVERTED: a listed timer await gets Freigeben/Ablehnen buttons in the web UI,
-    // and POST /awaits/:id/respond can only answer 403 (no holder to be the responder).
+    // and POST /awaits/:id/respond can only answer 403 (no member to be the responder).
     assert.deepEqual(inbox.map((a) => a.id), ['a1', 'a3']);
   });
 
   it('excludes the timer PRINCIPAL, not the timer channel (#1712)', async () => {
     // A human await notified over a channel that happens to be called 'timer' is still a
     // human await: what disqualifies a row is having nobody to ask.
-    const { pool } = makePool([awaitRow('a1', { channelType: 'timer', principalKind: 'role' })]);
+    const { pool } = makePool([awaitRow('a1', { channelType: 'timer', principalKind: 'group' })]);
     const store = new ConductorAwaitStore(pool as never);
 
     assert.deepEqual((await store.listWaiting()).map((a) => a.id), ['a1']);

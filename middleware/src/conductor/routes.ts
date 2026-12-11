@@ -28,7 +28,7 @@ import {
 import type { ConductorDiscussionService } from './discussionService.js';
 import { DiscussionNotGrantedError, DiscussionPeerDisabledError } from './discussionHere.js';
 import type { ConductorAwaitStore } from './awaitStore.js';
-import { ConductorRoleExistsError, ConductorRoleInUseError, ConductorRoleNotFoundError, type ConductorRoleStore } from './roleStore.js';
+import { ConductorGroupExistsError, ConductorGroupInUseError, ConductorGroupNotFoundError, type ConductorGroupStore } from './groupStore.js';
 import type { ConductorScheduleStore } from './scheduleStore.js';
 import type { ConductorEventRouter } from './eventRouter.js';
 import {
@@ -50,7 +50,7 @@ import type { ConductorWebhookEndpointStore } from './webhookEndpointStore.js';
 import type { ConductorWebhookSubscriptionStore } from './webhookSubscriptionStore.js';
 import { registerWebhookRoutes } from './webhookRoutes.js';
 import { requireUuidParam } from '../http/uuidParam.js';
-import { lockPublishedRoles, PublishRoleUnavailableError, validatePublishGraph, type PublishKnownRefs } from './publishValidation.js';
+import { lockPublishedGroups, PublishGroupUnavailableError, validatePublishGraph, type PublishKnownRefs } from './publishValidation.js';
 import type { PublishedWorkflowGraph } from './workflowTriggerPublish.js';
 import { actionCatalogId, type ActionCatalogEntry } from './mcpActionInvoker.js';
 import type { ConductorIncidentStore } from './incidentStore.js';
@@ -82,7 +82,7 @@ export interface ConductorRouterDeps {
   /** Starts an agent topic discussion in a bound conversation. Optional: absent
    *  on hosts without Postgres (the whole ephemeral machinery is inert there). */
   discussionService?: ConductorDiscussionService;
-  roleStore: ConductorRoleStore;
+  groupStore: ConductorGroupStore;
   scheduleStore: ConductorScheduleStore;
   listWorkflowSchedules?: ConductorScheduleStore['listForWorkflow'];
   executor: ConductorRunExecutor;
@@ -144,29 +144,29 @@ export interface ConductorRouterDeps {
    *  resolve to the Next.js dev server, which does not proxy `/api/hooks/*`. */
   webhookInboundBaseUrl?: string;
   /**
-   * #759 — audit sink for role-holder changes. Every add/remove of a baton
-   * holder is a security-relevant event (any operator can make themselves an
-   * approver — a single-role system has no finer permission today), so it
+   * #759 — audit sink for group-member changes. Every add/remove of a baton
+   * member is a security-relevant event (any operator can make themselves an
+   * approver — a single-group system has no finer permission today), so it
    * must land in the admin audit trail. Optional so tests and hosts without
    * an audit log keep working; best-effort at the call site (an audit-write
    * failure must not fail the mutation, but it is logged loudly).
    */
-  auditRoleChange?: (entry: {
+  auditGroupChange?: (entry: {
     actor: string;
     /** #775 — the session's idaria user uuid, when the session carries one.
      *  `actor` above is the SUB (an email under local auth), which must never
      *  be written to the uuid `admin_audit.actor_id` column. */
     actorUserId?: string;
-    roleKey: string;
+    groupKey: string;
     action: 'add' | 'remove';
-    holderId: string;
-    holdersAfter: string[];
+    memberId: string;
+    membersAfter: string[];
   }) => Promise<void>;
   /**
    * #1707 — audit sink for webhook administration. Creating, rotating, disabling and
    * deleting an inbound endpoint or an outbound subscription decides what may start a
    * workflow run and where run data is sent; before this, `admin_audit` held no row
-   * matching `%webhook%` at all. Optional like `auditRoleChange` (tests and hosts
+   * matching `%webhook%` at all. Optional like `auditGroupChange` (tests and hosts
    * without an audit log keep working) and best-effort at the call site.
    */
   auditWebhookChange?: (entry: WebhookAuditEntryInput) => Promise<void>;
@@ -340,7 +340,7 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
         // Reconcile cron schedules atomically with the publish: a reconcile failure rolls the whole
         // publish back rather than leaving stale schedules firing (e.g. a just-removed cron trigger).
         onPublished: async (client, workflowId) => {
-          if (deps.templateKnownRefs) await lockPublishedRoles(client, graph);
+          if (deps.templateKnownRefs) await lockPublishedGroups(client, graph);
           await deps.scheduleStore.reconcileOnClient(client, workflowId, graph);
         },
       });
@@ -353,7 +353,7 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
         ...(result.warnings && result.warnings.length > 0 ? { warnings: result.warnings } : {}),
       });
     } catch (err) {
-      if (err instanceof PublishRoleUnavailableError) {
+      if (err instanceof PublishGroupUnavailableError) {
         res.status(400).json({ code: 'conductor.invalid_graph', errors: err.errors });
         return;
       }
@@ -560,16 +560,16 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
     }
   });
 
-  // Roles + baton management (US6).
-  router.get('/roles', async (_req: Request, res: Response): Promise<void> => {
+  // Groups + baton management (US6).
+  router.get('/groups', async (_req: Request, res: Response): Promise<void> => {
     try {
-      res.json({ roles: await deps.roleStore.listRoles() });
+      res.json({ groups: await deps.groupStore.listGroups() });
     } catch (err) {
-      res.status(500).json({ code: 'conductor.roles_failed', message: errMsg(err) });
+      res.status(500).json({ code: 'conductor.groups_failed', message: errMsg(err) });
     }
   });
 
-  router.post('/roles', async (req: Request, res: Response): Promise<void> => {
+  router.post('/groups', async (req: Request, res: Response): Promise<void> => {
     const body = asObject(req.body);
     const key = typeof body.key === 'string' ? body.key.trim() : '';
     const label = typeof body.label === 'string' ? body.label.trim() : '';
@@ -578,20 +578,20 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
       return;
     }
     try {
-      const role = await deps.roleStore.createRole({ key, label, description: typeof body.description === 'string' ? body.description : null });
-      await recordGovernanceAudit(deps, req, { action: 'conductor.role_created', target: `conductor-role:${key}`, after: role });
+      const group = await deps.groupStore.createGroup({ key, label, description: typeof body.description === 'string' ? body.description : null });
+      await recordGovernanceAudit(deps, req, { action: 'conductor.group_created', target: `conductor-group:${key}`, after: group });
       res.status(201).json({ ok: true });
     } catch (err) {
-      if (err instanceof ConductorRoleExistsError) {
-        res.status(409).json({ code: 'conductor.role_exists', message: 'role key already exists' });
+      if (err instanceof ConductorGroupExistsError) {
+        res.status(409).json({ code: 'conductor.group_exists', message: 'group key already exists' });
         return;
       }
-      console.error('[conductor] role creation failed:', err);
-      res.status(500).json({ code: 'conductor.role_create_failed', message: 'could not create role' });
+      console.error('[conductor] group creation failed:', err);
+      res.status(500).json({ code: 'conductor.group_create_failed', message: 'could not create group' });
     }
   });
 
-  router.patch('/roles/:key', async (req: Request, res: Response): Promise<void> => {
+  router.patch('/groups/:key', async (req: Request, res: Response): Promise<void> => {
     const label = asObject(req.body).label;
     if (typeof label !== 'string' || !label.trim()) {
       res.status(400).json({ code: 'conductor.invalid_input', message: 'label is required' });
@@ -599,79 +599,79 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
     }
     const key = paramStr(req.params.key);
     try {
-      const { before, after } = await deps.roleStore.updateLabel(key, label.trim());
-      await recordGovernanceAudit(deps, req, { action: 'conductor.role_updated', target: `conductor-role:${key}`, before, after });
-      res.json({ role: after });
+      const { before, after } = await deps.groupStore.updateLabel(key, label.trim());
+      await recordGovernanceAudit(deps, req, { action: 'conductor.group_updated', target: `conductor-group:${key}`, before, after });
+      res.json({ group: after });
     } catch (err) {
-      if (err instanceof ConductorRoleNotFoundError) {
-        res.status(404).json({ code: 'conductor.role_not_found', message: 'role not found' });
+      if (err instanceof ConductorGroupNotFoundError) {
+        res.status(404).json({ code: 'conductor.group_not_found', message: 'group not found' });
         return;
       }
-      console.error('[conductor] role update failed:', err);
-      res.status(500).json({ code: 'conductor.role_update_failed', message: 'could not update role' });
+      console.error('[conductor] group update failed:', err);
+      res.status(500).json({ code: 'conductor.group_update_failed', message: 'could not update group' });
     }
   });
 
-  router.delete('/roles/:key', async (req: Request, res: Response): Promise<void> => {
+  router.delete('/groups/:key', async (req: Request, res: Response): Promise<void> => {
     const key = paramStr(req.params.key);
     try {
-      const before = await deps.roleStore.deleteRole(key);
-      await recordGovernanceAudit(deps, req, { action: 'conductor.role_deleted', target: `conductor-role:${key}`, before });
+      const before = await deps.groupStore.deleteGroup(key);
+      await recordGovernanceAudit(deps, req, { action: 'conductor.group_deleted', target: `conductor-group:${key}`, before });
       res.sendStatus(204);
     } catch (err) {
-      if (err instanceof ConductorRoleNotFoundError) {
-        res.status(404).json({ code: 'conductor.role_not_found', message: 'role not found' });
+      if (err instanceof ConductorGroupNotFoundError) {
+        res.status(404).json({ code: 'conductor.group_not_found', message: 'group not found' });
         return;
       }
-      if (err instanceof ConductorRoleInUseError) {
-        res.status(409).json({ code: 'conductor.role_in_use', message: 'role has holders or is referenced by a published workflow' });
+      if (err instanceof ConductorGroupInUseError) {
+        res.status(409).json({ code: 'conductor.group_in_use', message: 'group has members or is referenced by a published workflow' });
         return;
       }
-      console.error('[conductor] role deletion failed:', err);
-      res.status(500).json({ code: 'conductor.role_delete_failed', message: 'could not delete role' });
+      console.error('[conductor] group deletion failed:', err);
+      res.status(500).json({ code: 'conductor.group_delete_failed', message: 'could not delete group' });
     }
   });
 
-  // Assign (add) or move (unassign) a baton holder.
-  router.post('/roles/:key/holders', async (req: Request, res: Response): Promise<void> => {
+  // Assign (add) or move (unassign) a baton member.
+  router.post('/groups/:key/members', async (req: Request, res: Response): Promise<void> => {
     const operator = signedInEmail(req);
     const body = asObject(req.body);
-    const holderId = typeof body.holderId === 'string' ? body.holderId : '';
+    const memberId = typeof body.memberId === 'string' ? body.memberId : '';
     const action = body.action === 'remove' ? 'remove' : 'add';
-    if (!holderId) {
-      res.status(400).json({ code: 'conductor.invalid_input', message: 'holderId is required' });
+    if (!memberId) {
+      res.status(400).json({ code: 'conductor.invalid_input', message: 'memberId is required' });
       return;
     }
     try {
       const key = paramStr(req.params.key);
-      if (action === 'remove') await deps.roleStore.removeHolder(key, holderId);
-      else await deps.roleStore.addHolder(key, holderId);
-      const holders = await deps.roleStore.resolve(key);
+      if (action === 'remove') await deps.groupStore.removeMember(key, memberId);
+      else await deps.groupStore.addMember(key, memberId);
+      const members = await deps.groupStore.resolve(key);
       // #759 — baton moves decide who may approve; they belong in the audit
       // trail. Best-effort: the mutation stands even if the audit write fails,
       // but the failure is loud, never silent.
-      if (deps.auditRoleChange) {
+      if (deps.auditGroupChange) {
         try {
-          await deps.auditRoleChange({
+          await deps.auditGroupChange({
             actor: operator,
             actorUserId: auditActorFromRequest(req).id,
-            roleKey: key,
+            groupKey: key,
             action,
-            holderId,
-            holdersAfter: holders,
+            memberId,
+            membersAfter: members,
           });
         } catch (auditErr) {
-          console.error('[conductor] role-holder audit write failed:', auditErr);
+          console.error('[conductor] group-member audit write failed:', auditErr);
         }
       }
-      res.status(200).json({ holders });
+      res.status(200).json({ members });
     } catch (err) {
-      if (err instanceof ConductorRoleNotFoundError) {
-        res.status(404).json({ code: 'conductor.role_not_found', message: 'role not found' });
+      if (err instanceof ConductorGroupNotFoundError) {
+        res.status(404).json({ code: 'conductor.group_not_found', message: 'group not found' });
         return;
       }
-      console.error('[conductor] role holder update failed:', err);
-      res.status(500).json({ code: 'conductor.role_assign_failed', message: 'could not update role holder' });
+      console.error('[conductor] group member update failed:', err);
+      res.status(500).json({ code: 'conductor.group_assign_failed', message: 'could not update group member' });
     }
   });
 
@@ -757,7 +757,7 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
       const enriched = await Promise.all(
         awaits.map(async (aw) => ({
           ...aw, // includes `unreachable` so the operator sees awaits whose holders have no channel binding
-          resolvedHolders: await resolveAwaitHolders(aw, (key) => deps.roleStore.resolve(key)),
+          resolvedHolders: await resolveAwaitHolders(aw, (key) => deps.groupStore.resolve(key)),
         })),
       );
       res.json({ awaits: enriched });

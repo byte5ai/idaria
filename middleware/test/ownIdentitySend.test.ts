@@ -181,7 +181,7 @@ describe('own-identity sends', () => {
             { user: BEN.toUpperCase(), text: '@Ben' }, // bare id, any case
             { user: 'user:c0ffee00-0000-4000-8000-00000000ca41', text: '@Carl' }, // wrote, not in the roster
             { user: 'user:someone-else', text: '@Dora' }, // not a person of this chat
-            { user: 'role:managers', text: '@Managers' },
+            { user: 'group:managers', text: '@Managers' },
           ],
         },
       });
@@ -493,8 +493,8 @@ describe('own-identity sends', () => {
       assert.equal(plain.deliveries[0]!.outcome.outcome, 'delivered');
     });
 
-    it('refuses a role principal for an own-identity send', async () => {
-      const report = await dm({ principal: 'role:managers' });
+    it('refuses a group principal for an own-identity send', async () => {
+      const report = await dm({ principal: 'group:managers' });
       assert.equal(report.diagnostics[0]!.code, 'invalid_principal');
       assert.deepEqual(report.deliveries, []);
       assert.deepEqual(sent, []);
@@ -524,7 +524,7 @@ describe('own-identity sends', () => {
     assert.equal(channelUserIdOf('user:ABC'), 'abc');
     assert.equal(channelUserIdOf(' ABC '), 'abc');
     assert.equal(channelUserIdOf('29:Xy'), '29:xy');
-    assert.equal(channelUserIdOf('role:managers'), undefined);
+    assert.equal(channelUserIdOf('group:managers'), undefined);
     assert.equal(channelUserIdOf(''), undefined);
   });
 });

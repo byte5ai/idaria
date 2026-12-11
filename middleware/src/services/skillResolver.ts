@@ -41,7 +41,7 @@
  * skills share a name). Resolution refuses to arbitrarily pick one — it
  * reports `ambiguous` with the level and the full candidate set, exactly the
  * "absence/uncertainty is a type, not a value" posture `resolveCapabilities`
- * (#575) and `RoleSourceRegistry` (#333) already use elsewhere in this repo.
+ * (#575) and `GroupSourceRegistry` (#333) already use elsewhere in this repo.
  */
 
 import { parseSessionScope, type ScopeId } from '@idaria/channel-sdk';

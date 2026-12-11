@@ -2,7 +2,7 @@
  * #575 — the provider that makes the three guards non-inert.
  *
  * This is the end-to-end wiring test for the whole cluster: a roster becomes
- * Principals (#333 phase 1), Principals get roles (#333 phase 2), roles and
+ * Principals (#333 phase 1), Principals get groups (#333 phase 2), groups and
  * principals get capabilities (#575 grants), and the room gets the
  * intersection (#575 floor). The interesting assertions are the ones where a
  * gap anywhere in that chain has to close the floor rather than shrink it
@@ -20,12 +20,12 @@ import { createAudienceFloorProvider } from '../packages/harness-orchestrator/sr
 // thing entirely.
 import {
   InMemoryGrantStore,
-  RoleSourceRegistry,
+  GroupSourceRegistry,
   floorPermits,
   makePrincipal,
   type Principal,
-  type RoleLookup,
-  type RoleSource,
+  type GroupLookup,
+  type GroupSource,
 } from '@idaria/channel-sdk';
 import type { ChatParticipant } from '../packages/harness-orchestrator/src/chatParticipants.js';
 
@@ -40,15 +40,15 @@ const participant = (id: string): ChatParticipant => ({
 const byName = async (p: ChatParticipant): Promise<Principal | undefined> =>
   makePrincipal('user', p.channelUserId);
 
-function rolesFor(map: Record<string, RoleLookup>): RoleSourceRegistry {
-  const reg = new RoleSourceRegistry();
-  const src: RoleSource = {
+function groupsFor(map: Record<string, GroupLookup>): GroupSourceRegistry {
+  const reg = new GroupSourceRegistry();
+  const src: GroupSource = {
     id: 'test',
     displayName: 'test',
-    rolesFor: async (principal) =>
-      map[principal.kind === 'user' ? principal.userId : principal.roleKey] ?? {
+    groupsFor: async (principal) =>
+      map[principal.kind === 'user' ? principal.userId : principal.groupKey] ?? {
         outcome: 'resolved',
-        roles: [],
+        groups: [],
       },
   };
   reg.register(src);
@@ -64,7 +64,7 @@ describe('the floor is the intersection of everyone actually present', () => {
     const floor = await createAudienceFloorProvider({
       participants: async () => [participant('alice'), participant('bob')],
       resolvePrincipal: byName,
-      roles: rolesFor({}),
+      groups: groupsFor({}),
       grants,
     })();
 
@@ -73,12 +73,12 @@ describe('the floor is the intersection of everyone actually present', () => {
     assert.equal(floorPermits(floor, 'tool:b'), false);
   });
 
-  it('role grants reach their holders', async () => {
-    const grants = new InMemoryGrantStore().grantToRole('Approver', 'tool:approve');
+  it('group grants reach their members', async () => {
+    const grants = new InMemoryGrantStore().grantToGroup('Approver', 'tool:approve');
     const floor = await createAudienceFloorProvider({
       participants: async () => [participant('alice')],
       resolvePrincipal: byName,
-      roles: rolesFor({ alice: { outcome: 'resolved', roles: ['Approver'] } }),
+      groups: groupsFor({ alice: { outcome: 'resolved', groups: ['Approver'] } }),
       grants,
     })();
     assert.equal(floorPermits(floor, 'tool:approve'), true);
@@ -93,7 +93,7 @@ describe('any gap in the chain closes the room', () => {
     const floor = await createAudienceFloorProvider({
       participants: undefined,
       resolvePrincipal: byName,
-      roles: rolesFor({}),
+      groups: groupsFor({}),
       grants: grants(),
     })();
     assert.equal(floor.outcome, 'closed');
@@ -103,7 +103,7 @@ describe('any gap in the chain closes the room', () => {
     const floor = await createAudienceFloorProvider({
       participants: async () => [],
       resolvePrincipal: byName,
-      roles: rolesFor({}),
+      groups: groupsFor({}),
       grants: grants(),
     })();
     assert.match(floor.outcome === 'closed' ? floor.reason : '', /empty_roster/);
@@ -115,7 +115,7 @@ describe('any gap in the chain closes the room', () => {
         throw new Error('graph down');
       },
       resolvePrincipal: byName,
-      roles: rolesFor({}),
+      groups: groupsFor({}),
       grants: grants(),
     })();
     assert.match(floor.outcome === 'closed' ? floor.reason : '', /provider_failed/);
@@ -125,19 +125,19 @@ describe('any gap in the chain closes the room', () => {
     const floor = await createAudienceFloorProvider({
       participants: async () => [participant('alice'), participant('ghost')],
       resolvePrincipal: async (p) => (p.channelUserId === 'ghost' ? undefined : byName(p)),
-      roles: rolesFor({}),
+      groups: groupsFor({}),
       grants: grants(),
     })();
     assert.equal(floor.outcome, 'closed');
   });
 
-  it('an unreadable ROLE SOURCE closes it — the #333 partial chain reaching the floor', async () => {
+  it('an unreadable GROUP SOURCE closes it — the #333 partial chain reaching the floor', async () => {
     // The capability set would be a lower bound. A lower bound that looks like
     // policy is exactly what this whole cluster exists to prevent.
     const floor = await createAudienceFloorProvider({
       participants: async () => [participant('alice')],
       resolvePrincipal: byName,
-      roles: rolesFor({
+      groups: groupsFor({
         alice: { outcome: 'unavailable', code: 'source_error', message: 'entra down' },
       }),
       grants: grants(),
@@ -146,13 +146,13 @@ describe('any gap in the chain closes the room', () => {
     assert.equal(floorPermits(floor, 'tool:a'), false);
   });
 
-  it('the same setup with a healthy role source opens it', async () => {
+  it('the same setup with a healthy group source opens it', async () => {
     // Control twin — without it the refusal above could be passing for an
     // unrelated reason.
     const floor = await createAudienceFloorProvider({
       participants: async () => [participant('alice')],
       resolvePrincipal: byName,
-      roles: rolesFor({}),
+      groups: groupsFor({}),
       grants: grants(),
     })();
     assert.equal(floorPermits(floor, 'tool:a'), true);
@@ -168,7 +168,7 @@ describe('it does not cache — otherwise the guards’ re-evaluation is theatre
         return [participant('alice')];
       },
       resolvePrincipal: byName,
-      roles: rolesFor({}),
+      groups: groupsFor({}),
       grants: new InMemoryGrantStore().grantToPrincipal(
         { kind: 'user', userId: 'alice' },
         'tool:a',
@@ -188,7 +188,7 @@ describe('it does not cache — otherwise the guards’ re-evaluation is theatre
     const provider = createAudienceFloorProvider({
       participants: async () => (joined ? [participant('alice'), participant('bob')] : [participant('alice')]),
       resolvePrincipal: byName,
-      roles: rolesFor({}),
+      groups: groupsFor({}),
       grants: new InMemoryGrantStore()
         .grantToPrincipal({ kind: 'user', userId: 'alice' }, 'tool:a')
         .grantToPrincipal({ kind: 'user', userId: 'bob' }, 'tool:other'),

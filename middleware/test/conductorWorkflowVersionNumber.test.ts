@@ -82,7 +82,7 @@ describe('Conductor routes activeVersionNumber', () => {
       },
       runStore: {},
       awaitStore: {},
-      roleStore: {},
+      groupStore: {},
       scheduleStore: {},
       executor: {},
       eventRouter: {},

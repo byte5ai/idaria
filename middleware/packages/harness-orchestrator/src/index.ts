@@ -111,14 +111,14 @@ export {
   ManagementRouter,
   defaultEntryFor,
   routeRoomOf,
-  installedPrincipalRoles,
+  installedPrincipalGroups,
 } from './routing/managementRouter.js';
 // #2697 / ADR 0442 — the lookup setters are one boot handle
 // (`installRouterLookups`), imported from the module; the index exports none.
 export type {
   RouterLookupSetters,
-  PrincipalRoles,
-  RoleMembership,
+  PrincipalGroups,
+  GroupMembership,
   RoomAccess,
   RoomAccessGiver,
   RouteMatch,

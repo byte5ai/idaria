@@ -35,7 +35,7 @@ async function startApp(): Promise<{ baseUrl: string; statusOf: () => 'enabled' 
       stepsForRun: async () => [],
     },
     awaitStore: {},
-    roleStore: {},
+    groupStore: {},
     scheduleStore: {},
     executor: {
       // Mirrors runExecutor.startRun: the disabled check precedes any work.
@@ -45,7 +45,7 @@ async function startApp(): Promise<{ baseUrl: string; statusOf: () => 'enabled' 
       },
     },
     eventRouter: {},
-    templateKnownRefs: async () => ({ agentIds: [], actionIds: [], roleKeys: [], eventIds: [] }),
+    templateKnownRefs: async () => ({ agentIds: [], actionIds: [], groupKeys: [], eventIds: [] }),
   } as unknown as ConductorRouterDeps;
 
   const app: Express = express();

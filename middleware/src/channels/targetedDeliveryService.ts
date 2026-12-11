@@ -1,14 +1,14 @@
 // Principal-addressed targeted delivery (#330 B3). THE place principal
-// resolution happens for DMs: 'user:<id>' resolves to one target, 'role:<key>'
-// fans out to ALL current holders at send time (late-bound; notification
-// semantics — one delivery per holder, no quorum). Role→holder resolution is
-// a kernel invariant (the holder-source union decides who may approve — see
-// roleHolderSource.ts); a channel plugin only ever receives one resolved user
+// resolution happens for DMs: 'user:<id>' resolves to one target, 'group:<key>'
+// fans out to ALL current members at send time (late-bound; notification
+// semantics — one delivery per member, no quorum). Group→member resolution is
+// a kernel invariant (the member-source union decides who may approve — see
+// groupMemberSource.ts); a channel plugin only ever receives one resolved user
 // per delivery. Never a silent drop and never a throw for emptiness or
 // unreachability: every non-delivery lands in the report's diagnostics.
 
 import type {
-  AggregateHolderLookup,
+  AggregateMemberLookup,
   TargetedDeliveryOutcome,
   TargetedMessage,
   TargetedSendDiagnostic,
@@ -23,7 +23,7 @@ import type { OwnIdentityDeps } from './ownIdentitySend.js';
 import type { TargetedSendRegistry } from './targetedSendRegistry.js';
 
 export interface TargetedDeliveryService {
-  /** `principal` is the wire form: 'user:<id>' | 'role:<key>'. */
+  /** `principal` is the wire form: 'user:<id>' | 'group:<key>'. */
   sendToPrincipal(
     input: {
       channelType: string;
@@ -40,10 +40,10 @@ export interface TargetedDeliveryService {
 
 export function createTargetedDeliveryService(deps: {
   providers: TargetedSendRegistry;
-  /** Role→holders resolver (the Conductor holder registry). Absent on the
-   *  no-Postgres path — role sends then report 'role_resolution_unavailable'
+  /** Group→members resolver (the Conductor member registry). Absent on the
+   *  no-Postgres path — group sends then report 'group_resolution_unavailable'
    *  while user sends keep working. */
-  resolveRoleHolders?: (roleKey: string) => Promise<AggregateHolderLookup>;
+  resolveGroupMembers?: (groupKey: string) => Promise<AggregateMemberLookup>;
   /** Cached per-user conversation references for a channel type (the
    *  conductor channel-binding store). Absent = providers materialize 1:1
    *  conversations themselves (Teams proactive messaging can). */
@@ -75,11 +75,11 @@ export function createTargetedDeliveryService(deps: {
       };
     }
 
-    // Skip the lookup entirely for an empty fan-out (role_has_no_holders path).
+    // Skip the lookup entirely for an empty fan-out (group_has_no_members path).
     const refs =
       deps.lookupConversationRefs && principalIds.length > 0
         ? await deps.lookupConversationRefs([...principalIds], channelType).catch((err: unknown) => {
-            // Degraded, not silent: downstream this surfaces as per-holder
+            // Degraded, not silent: downstream this surfaces as per-member
             // 'no_binding' outcomes, so name the real cause once here.
             log(
               `[channels] targeted send: conversation-ref lookup for ${channelType} failed (falling back to provider-side resolution): ${err instanceof Error ? err.message : String(err)}`,
@@ -106,7 +106,7 @@ export function createTargetedDeliveryService(deps: {
         );
       } catch (err) {
         // Providers should RETURN unreachability; a throw is still confined to
-        // this holder so the remaining fan-out continues. ADR-0406: never quoted.
+        // this member so the remaining fan-out continues. ADR-0406: never quoted.
         outcome = {
           outcome: 'unreachable',
           code: 'channel_error',
@@ -157,7 +157,7 @@ export function createTargetedDeliveryService(deps: {
           diagnostics: [
             {
               code: 'invalid_principal',
-              message: `'${input.principal}' is not a valid principal ('user:<id>' | 'role:<key>')`,
+              message: `'${input.principal}' is not a valid principal ('user:<id>' | 'group:<key>')`,
             },
           ],
         };
@@ -168,35 +168,35 @@ export function createTargetedDeliveryService(deps: {
         return { principal, resolution: { kind: 'single-user' }, deliveries, diagnostics };
       }
 
-      // role: late-bound fan-out to all current holders — broadcast, no quorum.
-      if (!deps.resolveRoleHolders) {
+      // group: late-bound fan-out to all current members — broadcast, no quorum.
+      if (!deps.resolveGroupMembers) {
         return {
           principal,
-          resolution: { kind: 'role', holders: [], partial: true },
+          resolution: { kind: 'group', members: [], partial: true },
           deliveries: [],
           diagnostics: [
             {
-              code: 'role_resolution_unavailable',
-              message: `role '${principal.roleKey}' cannot be resolved: no role-holder resolver wired (no graph database?)`,
+              code: 'group_resolution_unavailable',
+              message: `group '${principal.groupKey}' cannot be resolved: no group-member resolver wired (no graph database?)`,
             },
           ],
         };
       }
 
-      let lookup: AggregateHolderLookup;
+      let lookup: AggregateMemberLookup;
       try {
-        lookup = await deps.resolveRoleHolders(principal.roleKey);
+        lookup = await deps.resolveGroupMembers(principal.groupKey);
       } catch (err) {
-        // ADR-0406 — a role source is a plugin; its error goes to the log only.
-        log(`[channels] role '${principal.roleKey}' resolution failed: ${err instanceof Error ? err.message : String(err)}`);
+        // ADR-0406 — a group source is a plugin; its error goes to the log only.
+        log(`[channels] group '${principal.groupKey}' resolution failed: ${err instanceof Error ? err.message : String(err)}`);
         return {
           principal,
-          resolution: { kind: 'role', holders: [], partial: true },
+          resolution: { kind: 'group', members: [], partial: true },
           deliveries: [],
           diagnostics: [
             {
-              code: 'role_resolution_unavailable',
-              message: `role '${principal.roleKey}' resolution failed; the server log has the details`,
+              code: 'group_resolution_unavailable',
+              message: `group '${principal.groupKey}' resolution failed; the server log has the details`,
             },
           ],
         };
@@ -205,28 +205,28 @@ export function createTargetedDeliveryService(deps: {
       const diagnostics: TargetedSendDiagnostic[] = [];
       if (lookup.partial) {
         // Lower-bound semantics surfaced, never hidden: deliveries to the known
-        // holders still go out, but the report says the list may be incomplete.
+        // members still go out, but the report says the list may be incomplete.
         diagnostics.push({
-          code: 'role_resolution_partial',
-          message: `role '${principal.roleKey}' holder list is partial — delivered to the known holders only`,
+          code: 'group_resolution_partial',
+          message: `group '${principal.groupKey}' member list is partial — delivered to the known members only`,
         });
       }
-      if (lookup.holders.length === 0 && !lookup.partial) {
-        // An empty role is a delivery diagnostic / escalation, not a silent drop.
+      if (lookup.members.length === 0 && !lookup.partial) {
+        // An empty group is a delivery diagnostic / escalation, not a silent drop.
         diagnostics.push({
-          code: 'role_has_no_holders',
-          message: `role '${principal.roleKey}' has no current holder — nothing was delivered`,
+          code: 'group_has_no_members',
+          message: `group '${principal.groupKey}' has no current member — nothing was delivered`,
         });
       }
 
       const { deliveries, diagnostics: deliveryDiagnostics } = await deliverAll(
         input.channelType,
-        lookup.holders,
+        lookup.members,
         input.message,
       );
       return {
         principal,
-        resolution: { kind: 'role', holders: lookup.holders, partial: lookup.partial },
+        resolution: { kind: 'group', members: lookup.members, partial: lookup.partial },
         deliveries,
         diagnostics: [...diagnostics, ...deliveryDiagnostics],
       };

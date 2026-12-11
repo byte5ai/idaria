@@ -29,6 +29,8 @@ const MIGRATION = resolve(
   'migrations',
   '0144_plugin_access_scope_grants.sql',
 );
+/** ADR 0463 — 0154 turns the principal CHECK of 0144 from `role:` to `group:`. */
+const GROUP_MIGRATION = resolve(dirname(MIGRATION), '0154_group_principals.sql');
 const SCHEMA = `access_scope_grants_${String(process.pid)}`;
 
 describe('plugin access-scope bindings (pg, migration 0144)', { skip: !pgAvailable }, () => {
@@ -44,6 +46,9 @@ describe('plugin access-scope bindings (pg, migration 0144)', { skip: !pgAvailab
     const sql = await readFile(MIGRATION, 'utf8');
     await pool.query(sql);
     await pool.query(sql);
+    const groupSql = await readFile(GROUP_MIGRATION, 'utf8');
+    await pool.query(groupSql);
+    await pool.query(groupSql);
     store = new PostgresAccessScopeGrantStore(pool);
   });
 
@@ -55,12 +60,12 @@ describe('plugin access-scope bindings (pg, migration 0144)', { skip: !pgAvailab
   it('binds idempotently and keeps who bound it first', async () => {
     await store.bind('@t/a', 'hr.absences', 'user:erika.musterfrau@example.test', 'first@example.test');
     await store.bind('@t/a', 'hr.absences', 'user:erika.musterfrau@example.test', 'second@example.test');
-    await store.bind('@t/a', 'hr.absences', 'role:hr', 'first@example.test');
+    await store.bind('@t/a', 'hr.absences', 'group:hr', 'first@example.test');
     const rows = await store.listForPlugin('@t/a');
     assert.deepEqual(
       rows.map((r) => [r.scopeId, r.principal, r.grantedBy]),
       [
-        ['hr.absences', 'role:hr', 'first@example.test'],
+        ['hr.absences', 'group:hr', 'first@example.test'],
         ['hr.absences', 'user:erika.musterfrau@example.test', 'first@example.test'],
       ],
     );
@@ -69,15 +74,15 @@ describe('plugin access-scope bindings (pg, migration 0144)', { skip: !pgAvailab
   it('refuses a principal that is neither a person nor a group, and a scope id off the grammar', async () => {
     await assert.rejects(store.bind('@t/a', 'hr.absences', 'agent:assistent', 'op@example.test'));
     await assert.rejects(store.bind('@t/a', 'hr.absences', ' user:padded@example.test', 'op@example.test'));
-    await assert.rejects(store.bind('@t/a', 'HR Absences', 'role:hr', 'op@example.test'));
-    await assert.rejects(store.bind('@t/a', 'x'.repeat(65), 'role:hr', 'op@example.test'));
+    await assert.rejects(store.bind('@t/a', 'HR Absences', 'group:hr', 'op@example.test'));
+    await assert.rejects(store.bind('@t/a', 'x'.repeat(65), 'group:hr', 'op@example.test'));
   });
 
   it('unbinds one binding, prunes undeclared scopes and purges a plugin without touching another', async () => {
-    await store.bind('@t/a', 'hr.birthdays', 'role:hr', 'op@example.test');
-    await store.bind('@t/b', 'hr.absences', 'role:hr', 'op@example.test');
-    assert.equal(await store.unbind('@t/a', 'hr.absences', 'role:hr'), true);
-    assert.equal(await store.unbind('@t/a', 'hr.absences', 'role:hr'), false);
+    await store.bind('@t/a', 'hr.birthdays', 'group:hr', 'op@example.test');
+    await store.bind('@t/b', 'hr.absences', 'group:hr', 'op@example.test');
+    assert.equal(await store.unbind('@t/a', 'hr.absences', 'group:hr'), true);
+    assert.equal(await store.unbind('@t/a', 'hr.absences', 'group:hr'), false);
     assert.equal(await store.revokeAllExceptScopes('@t/a', ['hr.birthdays']), 1);
     assert.deepEqual((await store.listForPlugin('@t/a')).map((r) => r.scopeId), ['hr.birthdays']);
     assert.equal(await store.revokeAllForPlugin('@t/a'), 1);

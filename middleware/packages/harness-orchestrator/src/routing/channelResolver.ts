@@ -8,7 +8,7 @@ import { speakerFor } from '../management/speakerFor.js';
 import { buildSystemNotice } from '../management/systemNotices.js';
 import type { ActiveAgent, OrchestratorRegistry } from '../registry/index.js';
 
-import { ManagementRouter, routeRoomOf, type RoleMembership, type RouteMatch, type RouteRoom } from './managementRouter.js';
+import { ManagementRouter, routeRoomOf, type GroupMembership, type RouteMatch, type RouteRoom } from './managementRouter.js';
 
 export type { SystemNoticeRequest } from '../management/systemNoticeRequest.js';
 
@@ -81,8 +81,8 @@ export interface ResolveContext {
 export interface ChannelResolverOptions {
   readonly registry: OrchestratorRegistry;
   readonly log?: (msg: string, fields?: Record<string, unknown>) => void;
-  /** Group membership for availability entries `role:<key>`. */
-  readonly hasRole?: RoleMembership;
+  /** Group membership for availability entries `group:<key>`. */
+  readonly inGroup?: GroupMembership;
   /** Carries out `/agent` commands (stores the sender's selection). */
   readonly selection?: AgentSelectionService;
   /** ADR 0447 rule 2 — the kernel's marker for the management agents this resolver builds. */
@@ -130,7 +130,7 @@ export class ChannelResolver {
     const { registry } = this.options;
     const router = new ManagementRouter({
       view: registry.routingView(),
-      ...(this.options.hasRole ? { hasRole: this.options.hasRole } : {}),
+      ...(this.options.inGroup ? { inGroup: this.options.inGroup } : {}),
     });
     const room: RouteRoom | undefined =
       context.conversationId !== undefined || context.scopeId !== undefined

@@ -3,7 +3,7 @@
  *
  * Conductor already has this concept in its schema
  * (`conductor/migrations/0001_conductor.sql:77`,
- * `principal_kind IN ('user', 'role')`) and in a canonicalizer
+ * `principal_kind IN ('user', 'group')`) and in a canonicalizer
  * (`conductor/principalId.ts:11`), but only as two loose columns and a bare
  * `string`. Nothing outside Conductor can name a principal, which is why
  * `specs/575-scope-and-identity-foundation/spec.md` §6 assigns the type to
@@ -28,29 +28,29 @@
  *
  *  - **`user`** ids are canonicalized **trim + lowercase**. They arrive from
  *    unrelated sources — a channel plugin's `principalRef` (a Teams email), an
- *    operator-typed role holder, an AAD object id — and the SQL that decides
+ *    operator-typed group member, an AAD object id — and the SQL that decides
  *    whether a reminder reaches a person is a case-sensitive `=`
  *    (`channelBindingStore.ts:23,38,50`). Email and UPN ids are
  *    case-insensitive and GUIDs are already lowercase, so folding case is safe
  *    and lossless for every id in that space.
- *  - **`role`** keys are canonicalized **trim only**. `createRole`
- *    (`conductor/roleStore.ts:26`) writes `key` verbatim — it never folds case
- *    — and `resolve()` matches with `role_key = $1`. Lowercasing a role key
+ *  - **`group`** keys are canonicalized **trim only**. `createGroup`
+ *    (`conductor/groupStore.ts:26`) writes `key` verbatim — it never folds case
+ *    — and `resolve()` matches with `group_key = $1`. Lowercasing a group key
  *    here would stop matching every mixed-case row already sitting in a live
- *    deployment's `conductor_roles` table. The asymmetry is not an oversight;
+ *    deployment's `conductor_groups` table. The asymmetry is not an oversight;
  *    it is the existing data.
  *
  * Collapsing the two rules into one would be a silent routing bug in whichever
- * direction it was collapsed: lowercase roles and approvals stop reaching their
+ * direction it was collapsed: lowercase groups and approvals stop reaching their
  * holders, preserve user case and a reminder addressed to `Jane@Co.com` never
  * matches the binding stored as `jane@co.com`.
  */
 
 /** The two principal kinds Conductor's schema already constrains to. */
-export type PrincipalKind = 'user' | 'role';
+export type PrincipalKind = 'user' | 'group';
 
 /** Iterable form of {@link PrincipalKind}, for validating untrusted input. */
-export const PRINCIPAL_KINDS: readonly PrincipalKind[] = Object.freeze(['user', 'role']);
+export const PRINCIPAL_KINDS: readonly PrincipalKind[] = Object.freeze(['user', 'group']);
 
 /**
  * Who a turn, an approval or a grant is about.
@@ -62,7 +62,7 @@ export const PRINCIPAL_KINDS: readonly PrincipalKind[] = Object.freeze(['user', 
  */
 export type Principal =
   | { readonly kind: 'user'; readonly userId: string }
-  | { readonly kind: 'role'; readonly roleKey: string };
+  | { readonly kind: 'group'; readonly groupKey: string };
 
 /** The wire separator between a principal's kind and its reference. */
 const PRINCIPAL_SEPARATOR = ':';
@@ -84,7 +84,7 @@ export function canonicalizePrincipalRef(kind: PrincipalKind, ref: string): stri
  * reference for that kind.
  *
  * Returns `undefined` for an empty reference rather than a principal nobody can
- * match. `roleStore.ts` already had to defend against this shape by hand —
+ * match. `groupStore.ts` already had to defend against this shape by hand —
  * `bindingKeyForTurn` uses `||` rather than `??` so a blank `principalRef`
  * falls back instead of writing "an empty, never-matched binding key". Here the
  * emptiness is refused at construction instead.
@@ -92,16 +92,16 @@ export function canonicalizePrincipalRef(kind: PrincipalKind, ref: string): stri
 export function makePrincipal(kind: PrincipalKind, ref: string): Principal | undefined {
   const canonical = canonicalizePrincipalRef(kind, ref);
   if (canonical.length === 0) return undefined;
-  return kind === 'user' ? { kind: 'user', userId: canonical } : { kind: 'role', roleKey: canonical };
+  return kind === 'user' ? { kind: 'user', userId: canonical } : { kind: 'group', groupKey: canonical };
 }
 
 /** The kind-appropriate reference of a principal, as a plain string. */
 export function principalRef(principal: Principal): string {
-  return principal.kind === 'user' ? principal.userId : principal.roleKey;
+  return principal.kind === 'user' ? principal.userId : principal.groupKey;
 }
 
 /**
- * Parses the wire form `user:<id>` / `role:<key>`.
+ * Parses the wire form `user:<id>` / `group:<key>`.
  *
  * **Splits on the FIRST separator only.** Principal references legitimately
  * contain colons: `coreApi.resolveIdentity` builds its platform id as
@@ -111,7 +111,7 @@ export function principalRef(principal: Principal): string {
  * principal that silently addresses the wrong person.
  *
  * Returns `undefined` — never a `user` — for anything it cannot parse. An
- * unrecognised prefix must not fall back to `{ kind: 'user' }`: a role key
+ * unrecognised prefix must not fall back to `{ kind: 'user' }`: a group key
  * misread as a user id routes an approval to a person who does not exist, and
  * the caller is the only layer that knows whether that is recoverable. Same
  * reasoning as `ScopeId`'s `unscoped` variant: the absence is a type, not a
@@ -139,8 +139,8 @@ export function formatPrincipal(principal: Principal): string {
 /**
  * Whether two principals address the same subject.
  *
- * A `user` and a `role` are never equal even when their references match — a
- * role key that happens to spell a user id is still a late-bound indirection
+ * A `user` and a `group` are never equal even when their references match — a
+ * group key that happens to spell a user id is still a late-bound indirection
  * that `resolveAwaitHolders` (`conductor/awaitStore.ts:26`) expands through the
  * resolver, not a person.
  */

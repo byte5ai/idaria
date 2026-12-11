@@ -9,8 +9,8 @@ import { probePgTest } from './_helpers/pgTestDb.js';
 
 import { runConductorMigrations } from '../src/conductor/migrator.js';
 import { ConductorWorkflowStore } from '../src/conductor/workflowStore.js';
-import { ConductorRoleExistsError, ConductorRoleInUseError, ConductorRoleNotFoundError, ConductorRoleStore } from '../src/conductor/roleStore.js';
-import { lockPublishedRoles, PublishRoleUnavailableError } from '../src/conductor/publishValidation.js';
+import { ConductorGroupExistsError, ConductorGroupInUseError, ConductorGroupNotFoundError, ConductorGroupStore } from '../src/conductor/groupStore.js';
+import { lockPublishedGroups, PublishGroupUnavailableError } from '../src/conductor/publishValidation.js';
 import { ConductorScheduleStore } from '../src/conductor/scheduleStore.js';
 
 // `activeVersionNumber` is a correlated subselect shared by every read and by the
@@ -71,30 +71,30 @@ describe('ConductorWorkflowStore.activeVersionNumber (real Postgres)', { skip: !
     assert.equal(listed?.activeVersionNumber, 2);
   });
 
-  it('serializes role deletion against holder changes and workflow publication', async () => {
-    const roles = new ConductorRoleStore(pool);
+  it('serializes group deletion against member changes and workflow publication', async () => {
+    const groups = new ConductorGroupStore(pool);
     const key = `approval-${randomUUID()}`;
-    await roles.createRole({ key, label: 'Approver' });
-    await assert.rejects(roles.createRole({ key, label: 'Duplicate' }), ConductorRoleExistsError);
-    const renamed = await roles.updateLabel(key, 'Reviewer');
+    await groups.createGroup({ key, label: 'Approver' });
+    await assert.rejects(groups.createGroup({ key, label: 'Duplicate' }), ConductorGroupExistsError);
+    const renamed = await groups.updateLabel(key, 'Reviewer');
     assert.equal(renamed.before.label, 'Approver');
     assert.equal(renamed.after.label, 'Reviewer');
-    await roles.addHolder(key, 'reviewer@example.test');
-    await assert.rejects(roles.deleteRole(key), ConductorRoleInUseError);
-    await roles.removeHolder(key, 'reviewer@example.test');
+    await groups.addMember(key, 'reviewer@example.test');
+    await assert.rejects(groups.deleteGroup(key), ConductorGroupInUseError);
+    await groups.removeMember(key, 'reviewer@example.test');
 
     const graph: WorkflowGraph = {
       entryStepId: 'review',
-      steps: [{ id: 'review', kind: 'human', human: { principal: { kind: 'role', ref: key }, channel: 'teams', message: 'Review' } }],
+      steps: [{ id: 'review', kind: 'human', human: { principal: { kind: 'group', ref: key }, channel: 'teams', message: 'Review' } }],
       transitions: [],
     };
-    const publish = () => store.createOrPublish({ slug, name: 'Check roles', graph, onPublished: (client) => lockPublishedRoles(client, graph) });
+    const publish = () => store.createOrPublish({ slug, name: 'Check groups', graph, onPublished: (client) => lockPublishedGroups(client, graph) });
     await publish();
-    await assert.rejects(roles.deleteRole(key), ConductorRoleInUseError);
-    await store.createOrPublish({ slug, name: 'Release role', graph: GRAPH });
-    await roles.deleteRole(key);
-    await assert.rejects(roles.addHolder(key, 'reviewer@example.test'), ConductorRoleNotFoundError);
-    await assert.rejects(publish(), PublishRoleUnavailableError);
+    await assert.rejects(groups.deleteGroup(key), ConductorGroupInUseError);
+    await store.createOrPublish({ slug, name: 'Release group', graph: GRAPH });
+    await groups.deleteGroup(key);
+    await assert.rejects(groups.addMember(key, 'reviewer@example.test'), ConductorGroupNotFoundError);
+    await assert.rejects(publish(), PublishGroupUnavailableError);
   });
 
   it('keeps the zone and uses one database claim per schedule minute', async () => {

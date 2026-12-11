@@ -71,7 +71,7 @@ function makeHarness(graph: WorkflowGraph = LOOP_GRAPH) {
       runAgentStep: async () => ({ result: { text: 'ok' }, actor: { kind: 'agent', agentSlug: 'x' } }),
       runActionStep: async () => ({ result: { text: 'action' }, actor: { kind: 'action' } }),
     } as never,
-    resolveRoleHolders: async () => ({ holders: [], partial: false, bySource: [] }),
+    resolveGroupMembers: async () => ({ members: [], partial: false, bySource: [] }),
   });
   return { executor, recorded, created, run };
 }

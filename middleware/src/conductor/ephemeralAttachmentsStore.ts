@@ -1,5 +1,5 @@
 // Persistence for ephemeral attachments (#330 C2a): the auto-provisioned
-// conversation binding + per-conversation initiator role tied to one
+// conversation binding + per-conversation initiator group tied to one
 // facilitation. Lifecycle mirrors the ephemeral workflow — 'pending' from
 // auto-bind until facilitation_start, 'attached' once a workflow exists,
 // gone after the reap callback (or the pending-expiry sweep) cleaned up.
@@ -12,7 +12,7 @@ export interface EphemeralAttachment {
   agentSlug: string;
   channelType: string;
   channelKey: string;
-  roleKey: string | null;
+  groupKey: string | null;
   state: 'pending' | 'attached';
   expiresAt: Date;
 }
@@ -23,12 +23,12 @@ interface AttachmentRow {
   agent_slug: string;
   channel_type: string;
   channel_key: string;
-  role_key: string | null;
+  group_key: string | null;
   state: 'pending' | 'attached';
   expires_at: Date;
 }
 
-const COLS = 'id, workflow_id, agent_slug, channel_type, channel_key, role_key, state, expires_at';
+const COLS = 'id, workflow_id, agent_slug, channel_type, channel_key, group_key, state, expires_at';
 
 function toAttachment(r: AttachmentRow): EphemeralAttachment {
   return {
@@ -37,7 +37,7 @@ function toAttachment(r: AttachmentRow): EphemeralAttachment {
     agentSlug: r.agent_slug,
     channelType: r.channel_type,
     channelKey: r.channel_key,
-    roleKey: r.role_key,
+    groupKey: r.group_key,
     state: r.state,
     expiresAt: r.expires_at,
   };
@@ -82,16 +82,16 @@ export class ConductorEphemeralAttachmentsStore {
     channelType: string;
     channelKey: string;
     workflowId: string;
-    roleKey: string | null;
+    groupKey: string | null;
     expiresAt: Date;
   }): Promise<EphemeralAttachment | undefined> {
     const r = await this.pool.query<AttachmentRow>(
       `UPDATE conductor_ephemeral_attachments
-          SET workflow_id = $4, role_key = $5, state = 'attached', expires_at = $6
+          SET workflow_id = $4, group_key = $5, state = 'attached', expires_at = $6
         WHERE channel_type = $2 AND channel_key = $3
           AND agent_slug = $1 AND state = 'pending'
       RETURNING ${COLS}`,
-      [input.agentSlug, input.channelType, input.channelKey, input.workflowId, input.roleKey, input.expiresAt],
+      [input.agentSlug, input.channelType, input.channelKey, input.workflowId, input.groupKey, input.expiresAt],
     );
     return r.rows[0] ? toAttachment(r.rows[0]) : undefined;
   }

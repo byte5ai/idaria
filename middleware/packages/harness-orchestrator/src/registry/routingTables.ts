@@ -33,7 +33,7 @@ export interface AgentSelectionRow {
   readonly selectedAt: Date;
 }
 
-/** A named person (`user:<id>`) or group (`role:<key>`) an agent is available to. */
+/** A named person (`user:<id>`) or group (`group:<key>`) an agent is available to. */
 export interface AvailabilityPrincipalRow {
   readonly agentId: string;
   readonly principal: string;

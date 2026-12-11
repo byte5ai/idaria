@@ -10,7 +10,7 @@
  * actually calls.
  *
  * That last one is the point of the whole file. Writes and reads canonicalise
- * independently — user references lower-case, role keys keep their case (#333
+ * independently — user references lower-case, group keys keep their case (#333
  * phase 1) — and if those two ever disagree, every test that only checks one
  * side stays green while the floor silently stops honouring grants an operator
  * can plainly see in the admin list.
@@ -23,7 +23,7 @@ import { strict as assert } from 'node:assert';
 import { randomUUID } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
 
-import { makePrincipal, resolveCapabilities, RoleSourceRegistry } from '@idaria/channel-sdk';
+import { makePrincipal, resolveCapabilities, GroupSourceRegistry } from '@idaria/channel-sdk';
 import type { Principal } from '@idaria/channel-sdk';
 import { Pool } from 'pg';
 
@@ -51,12 +51,12 @@ CREATE TABLE IF NOT EXISTS audience_direct_grants (
   granted_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (principal_kind, principal_ref, capability)
 );
-CREATE TABLE IF NOT EXISTS audience_role_grants (
-  role_key   TEXT        NOT NULL,
+CREATE TABLE IF NOT EXISTS audience_group_grants (
+  group_key   TEXT        NOT NULL,
   capability TEXT        NOT NULL,
   granted_by TEXT        NOT NULL,
   granted_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  PRIMARY KEY (role_key, capability)
+  PRIMARY KEY (group_key, capability)
 );
 CREATE TABLE IF NOT EXISTS audience_direct_denials (
   principal_kind TEXT        NOT NULL,
@@ -66,12 +66,12 @@ CREATE TABLE IF NOT EXISTS audience_direct_denials (
   denied_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (principal_kind, principal_ref, capability)
 );
-CREATE TABLE IF NOT EXISTS audience_role_denials (
-  role_key   TEXT        NOT NULL,
+CREATE TABLE IF NOT EXISTS audience_group_denials (
+  group_key   TEXT        NOT NULL,
   capability TEXT        NOT NULL,
   denied_by  TEXT        NOT NULL,
   denied_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
-  PRIMARY KEY (role_key, capability)
+  PRIMARY KEY (group_key, capability)
 );`;
 
 describe('#575 PostgresGrantStore against a real Postgres', { skip: !pgAvailable }, () => {
@@ -80,7 +80,7 @@ describe('#575 PostgresGrantStore against a real Postgres', { skip: !pgAvailable
   // Unique per run so concurrent test files cannot collide on shared tables.
   const mark = randomUUID().slice(0, 8);
   const alice = makePrincipal('user', `Alice-${mark}@Example.com`) as Principal;
-  const roleKey = `Approver-${mark}`;
+  const groupKey = `Approver-${mark}`;
 
   before(async () => {
     pool = new Pool({ connectionString: PG_URL, max: 4 });
@@ -92,7 +92,7 @@ describe('#575 PostgresGrantStore against a real Postgres', { skip: !pgAvailable
     await pool.query(`DELETE FROM audience_direct_grants WHERE principal_ref LIKE $1`, [
       `%${mark}%`,
     ]);
-    await pool.query(`DELETE FROM audience_role_grants WHERE role_key LIKE $1`, [`%${mark}%`]);
+    await pool.query(`DELETE FROM audience_group_grants WHERE group_key LIKE $1`, [`%${mark}%`]);
     await pool.end();
   });
 
@@ -115,26 +115,26 @@ describe('#575 PostgresGrantStore against a real Postgres', { skip: !pgAvailable
     assert.equal(rows[0]?.grantedBy, 'second-operator@example.com');
   });
 
-  it('keeps a role key case-sensitive, matching conductor_roles', async () => {
-    await store.grantToRole(roleKey, 'memory:recall', 'operator@example.com');
-    assert.deepEqual([...(await store.roleGrants(roleKey))], ['memory:recall']);
-    // Lower-casing role keys would make this find the grant — it must not.
-    assert.deepEqual([...(await store.roleGrants(roleKey.toLowerCase()))], []);
+  it('keeps a group key case-sensitive, matching conductor_groups', async () => {
+    await store.grantToGroup(groupKey, 'memory:recall', 'operator@example.com');
+    assert.deepEqual([...(await store.groupGrants(groupKey))], ['memory:recall']);
+    // Lower-casing group keys would make this find the grant — it must not.
+    assert.deepEqual([...(await store.groupGrants(groupKey.toLowerCase()))], []);
   });
 
   it('reports honestly whether a revoke removed anything', async () => {
-    assert.equal(await store.revokeFromRole(roleKey, 'never:granted'), false);
-    assert.equal(await store.revokeFromRole(roleKey, 'memory:recall'), true);
-    assert.deepEqual([...(await store.roleGrants(roleKey))], []);
+    assert.equal(await store.revokeFromGroup(groupKey, 'never:granted'), false);
+    assert.equal(await store.revokeFromGroup(groupKey, 'memory:recall'), true);
+    assert.deepEqual([...(await store.groupGrants(groupKey))], []);
   });
 
   it('feeds resolveCapabilities the union of what it stored', async () => {
-    // End to end through the real consumer, with no role sources registered:
+    // End to end through the real consumer, with no group sources registered:
     // direct grants alone must produce a RESOLVED member (not `undefined`),
-    // because an empty role registry is a complete answer, not a partial one.
+    // because an empty group registry is a complete answer, not a partial one.
     await store.grantToPrincipal(alice, 'memory:recall', 'operator@example.com');
-    const member = await resolveCapabilities(alice, new RoleSourceRegistry(), store);
-    assert.ok(member, 'a reachable store with no role sources must resolve');
+    const member = await resolveCapabilities(alice, new GroupSourceRegistry(), store);
+    assert.ok(member, 'a reachable store with no group sources must resolve');
     assert.deepEqual(
       [...member.capabilities].sort(),
       ['memory:recall', 'tool:send_email'],

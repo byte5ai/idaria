@@ -25,7 +25,7 @@ async function startApp(discussionService: unknown): Promise<{ baseUrl: string; 
     workflowStore: {},
     runStore: {},
     awaitStore: {},
-    roleStore: {},
+    groupStore: {},
     scheduleStore: {},
     executor: {},
     eventRouter: {},

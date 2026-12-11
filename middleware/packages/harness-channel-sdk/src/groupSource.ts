@@ -1,5 +1,5 @@
 /**
- * #333 Phase 2 — role and attribute sources: "what is this Principal entitled to?"
+ * #333 Phase 2 — group and attribute sources: "what is this Principal entitled to?"
  *
  * Phase 1 gave the platform a `Principal` — a typed answer to *who*. This is
  * the other half of the question `specs/575-scope-and-identity-foundation/spec.md`
@@ -8,8 +8,8 @@
  * > **#333 answers "who is this, and what are they entitled to?"**
  * > **#333 produces Principals. #575 consumes Principals and produces decisions.**
  *
- * So this file resolves **facts about a principal** — the roles an Entra group
- * membership or an Odoo HR record confers. It never decides whether those roles
+ * So this file resolves **facts about a principal** — the groups an Entra group
+ * membership or an Odoo HR record confers. It never decides whether those groups
  * permit anything. The audience floor, grants and per-recipient filtering are
  * #575's, and they consume what this returns.
  *
@@ -18,24 +18,24 @@
  * `auth/providerRegistry.ts` separates a **catalog** (the superset an operator
  * allowed via env) from the **active registry** (what the admin UI switched on),
  * so "a compromised admin can never enable a provider the operator didn't
- * intend". A role source is strictly more dangerous than an auth provider: an
- * auth provider decides *whether you get in*, a role source decides *what you
+ * intend". A group source is strictly more dangerous than an auth provider: an
+ * auth provider decides *whether you get in*, a group source decides *what you
  * are once inside*. Silently registering one is privilege escalation with no
  * login event to notice. The same two-tier gate is therefore mandatory here,
  * not decorative.
  *
  * ## The one property everything else hangs on: absence is a TYPE
  *
- * `rolesFor` never returns a bare array. An empty array and "the directory was
+ * `groupsFor` never returns a bare array. An empty array and "the directory was
  * unreachable" are different facts, and collapsing them is an authorization bug
  * in whichever direction the caller happens to guess:
  *
- *  - Read as *"this user has no roles"*, an unreachable Entra tenant quietly
+ *  - Read as *"this user has no groups"*, an unreachable Entra tenant quietly
  *    strips every entitlement — a self-inflicted outage that looks like policy.
  *  - Read as *"unknown, so allow"*, it is a silent full grant.
  *
- * `RoleLookup` forces the caller to see the difference, and
- * {@link AggregateRoleLookup.partial} carries it through aggregation so a
+ * `GroupLookup` forces the caller to see the difference, and
+ * {@link AggregateGroupLookup.partial} carries it through aggregation so a
  * consumer cannot accidentally treat a half-answered lookup as complete. This
  * is the same reasoning that made `ScopeId`'s `unscoped` and `Principal`'s
  * `undefined` types rather than values.
@@ -43,8 +43,8 @@
 
 import { canonicalizePrincipalRef, type Principal } from './principal.js';
 
-/** Why a source could not answer. Never means "the principal has no roles". */
-export type RoleLookupUnavailableCode =
+/** Why a source could not answer. Never means "the principal has no groups". */
+export type GroupLookupUnavailableCode =
   /** The backing directory/API failed, timed out, or refused the read. */
   | 'source_error'
   /** The source is registered but not configured enough to answer yet. */
@@ -55,21 +55,21 @@ export type RoleLookupUnavailableCode =
 /**
  * One source's answer about one principal.
  *
- * `resolved` with an empty `roles` array is a real, trustworthy answer: the
+ * `resolved` with an empty `groups` array is a real, trustworthy answer: the
  * source knows this principal and confers nothing. That is NOT the same as
  * `unavailable`.
  */
-export type RoleLookup =
-  | { readonly outcome: 'resolved'; readonly roles: readonly string[] }
+export type GroupLookup =
+  | { readonly outcome: 'resolved'; readonly groups: readonly string[] }
   | {
       readonly outcome: 'unavailable';
-      readonly code: RoleLookupUnavailableCode;
+      readonly code: GroupLookupUnavailableCode;
       /** Operator-readable. Belongs in logs, never in an HTTP body. */
       readonly message: string;
     };
 
 /**
- * A pluggable origin of role/attribute facts — Entra group membership, an Odoo
+ * A pluggable origin of group/attribute facts — Entra group membership, an Odoo
  * HR record, a local table.
  *
  * Mirrors `AuthProvider`: a stable `id` the registry keys on, a `displayName`
@@ -77,35 +77,35 @@ export type RoleLookup =
  * this package (`middleware/src`), so this file stays dependency-free and
  * importable from the orchestrator, the kernel and the middleware alike.
  */
-export interface RoleSource {
+export interface GroupSource {
   readonly id: string;
   readonly displayName: string;
   /**
-   * Roles this source confers on `principal`.
+   * Groups this source confers on `principal`.
    *
    * Implementations should **return** `unavailable` rather than throw, but the
    * registry defends against throwing anyway — a source that rejects must not
-   * be able to take down a turn (see {@link RoleSourceRegistry.resolveRoles}).
+   * be able to take down a turn (see {@link GroupSourceRegistry.resolveGroups}).
    */
-  rolesFor(principal: Principal): Promise<RoleLookup>;
+  groupsFor(principal: Principal): Promise<GroupLookup>;
 }
 
 /**
  * The combined answer across every active source.
  *
  * `partial` is the field that matters. It is `true` when at least one source
- * could not answer, which means `roles` is a LOWER BOUND and nothing may be
- * concluded from a role's absence. A consumer that ignores it will eventually
+ * could not answer, which means `groups` is a LOWER BOUND and nothing may be
+ * concluded from a group's absence. A consumer that ignores it will eventually
  * deny a legitimate action during a directory outage, or — worse — treat the
  * empty set as "no restrictions apply".
  */
-export interface AggregateRoleLookup {
+export interface AggregateGroupLookup {
   /** Canonical, de-duplicated, sorted. Sorted so results are comparable. */
-  readonly roles: readonly string[];
+  readonly groups: readonly string[];
   /** True iff at least one active source failed to answer. */
   readonly partial: boolean;
   /** Per-source outcome, in registration order. For operator diagnostics. */
-  readonly bySource: readonly { readonly sourceId: string; readonly lookup: RoleLookup }[];
+  readonly bySource: readonly { readonly sourceId: string; readonly lookup: GroupLookup }[];
 }
 
 /**
@@ -113,17 +113,17 @@ export interface AggregateRoleLookup {
  * configuration and immutable thereafter — the admin UI may only activate
  * something that already exists here.
  */
-export class RoleSourceCatalog {
-  private readonly sources = new Map<string, RoleSource>();
+export class GroupSourceCatalog {
+  private readonly sources = new Map<string, GroupSource>();
 
-  add(source: RoleSource): void {
+  add(source: GroupSource): void {
     if (this.sources.has(source.id)) {
-      throw new Error(`role-source catalog id collision: ${source.id} already added`);
+      throw new Error(`group-source catalog id collision: ${source.id} already added`);
     }
     this.sources.set(source.id, source);
   }
 
-  get(id: string): RoleSource | undefined {
+  get(id: string): GroupSource | undefined {
     return this.sources.get(id);
   }
 
@@ -131,7 +131,7 @@ export class RoleSourceCatalog {
     return this.sources.has(id);
   }
 
-  list(): RoleSource[] {
+  list(): GroupSource[] {
     return Array.from(this.sources.values());
   }
 }
@@ -139,17 +139,17 @@ export class RoleSourceCatalog {
 /**
  * The currently-active sources, in registration order.
  *
- * Activation goes through {@link RoleSourceRegistry.activate}, which takes the
+ * Activation goes through {@link GroupSourceRegistry.activate}, which takes the
  * catalog as its gate — there is deliberately no way to register an arbitrary
  * object. `register` exists for boot-time wiring and tests, where the caller
  * already holds the instance it intends to trust.
  */
-export class RoleSourceRegistry {
-  private readonly sources = new Map<string, RoleSource>();
+export class GroupSourceRegistry {
+  private readonly sources = new Map<string, GroupSource>();
 
-  register(source: RoleSource): void {
+  register(source: GroupSource): void {
     if (this.sources.has(source.id)) {
-      throw new Error(`role-source id collision: ${source.id} already registered`);
+      throw new Error(`group-source id collision: ${source.id} already registered`);
     }
     this.sources.set(source.id, source);
   }
@@ -159,7 +159,7 @@ export class RoleSourceRegistry {
    * catalog — the operator gate. Callers must treat `false` as "refused", never
    * retry by constructing the source themselves.
    */
-  activate(catalog: RoleSourceCatalog, id: string): boolean {
+  activate(catalog: GroupSourceCatalog, id: string): boolean {
     const source = catalog.get(id);
     if (!source) return false;
     if (this.sources.has(id)) return true;
@@ -175,7 +175,7 @@ export class RoleSourceRegistry {
     return this.sources.has(id);
   }
 
-  list(): RoleSource[] {
+  list(): GroupSource[] {
     return Array.from(this.sources.values());
   }
 
@@ -188,11 +188,11 @@ export class RoleSourceRegistry {
    *
    * Three deliberate behaviours:
    *
-   *  1. **A `role:` principal short-circuits.** Asking "what roles does this
-   *     role have?" is a category error — a role is an indirection over
-   *     holders, not a subject with entitlements. Resolving it here would
-   *     invite a source to invent an answer, and role nesting is a design
-   *     decision #575 has not made. It resolves to no roles, with no source
+   *  1. **A `group:` principal short-circuits.** Asking "what groups does this
+   *     group have?" is a category error — a group is an indirection over
+   *     members, not a subject with entitlements. Resolving it here would
+   *     invite a source to invent an answer, and group nesting is a design
+   *     decision #575 has not made. It resolves to no groups, with no source
    *     consulted, so the outcome is `resolved` and NOT `partial`: this is a
    *     complete answer, not a failed one.
    *  2. **Sources run concurrently.** They are independent network reads on a
@@ -202,47 +202,47 @@ export class RoleSourceRegistry {
    *     misbehaving directory must not fail the turn — but it must also not
    *     vanish, so it lands in `bySource` and sets `partial`.
    */
-  async resolveRoles(principal: Principal): Promise<AggregateRoleLookup> {
-    if (principal.kind === 'role') {
-      return { roles: [], partial: false, bySource: [] };
+  async resolveGroups(principal: Principal): Promise<AggregateGroupLookup> {
+    if (principal.kind === 'group') {
+      return { groups: [], partial: false, bySource: [] };
     }
 
     const active = this.list();
     const bySource = await Promise.all(
       active.map(async (source) => ({
         sourceId: source.id,
-        lookup: await safeRolesFor(source, principal),
+        lookup: await safeGroupsFor(source, principal),
       })),
     );
 
-    const roles = new Set<string>();
+    const groups = new Set<string>();
     let partial = false;
     for (const { lookup } of bySource) {
       if (lookup.outcome === 'unavailable') {
         partial = true;
         continue;
       }
-      for (const role of lookup.roles) {
-        // Canonicalized with the `role` rule — trim only. Lowercasing here
-        // would stop matching the mixed-case keys `createRole` writes verbatim
-        // (see `principal.ts`), which is how a role silently stops resolving.
-        const canonical = canonicalizePrincipalRef('role', role);
-        if (canonical.length > 0) roles.add(canonical);
+      for (const group of lookup.groups) {
+        // Canonicalized with the `group` rule — trim only. Lowercasing here
+        // would stop matching the mixed-case keys `createGroup` writes verbatim
+        // (see `principal.ts`), which is how a group silently stops resolving.
+        const canonical = canonicalizePrincipalRef('group', group);
+        if (canonical.length > 0) groups.add(canonical);
       }
     }
 
-    return { roles: [...roles].sort(), partial, bySource };
+    return { groups: [...groups].sort(), partial, bySource };
   }
 }
 
-async function safeRolesFor(source: RoleSource, principal: Principal): Promise<RoleLookup> {
+async function safeGroupsFor(source: GroupSource, principal: Principal): Promise<GroupLookup> {
   try {
-    return await source.rolesFor(principal);
+    return await source.groupsFor(principal);
   } catch (err) {
     return {
       outcome: 'unavailable',
       code: 'source_error',
-      message: `role source ${source.id} threw: ${err instanceof Error ? err.message : String(err)}`,
+      message: `group source ${source.id} threw: ${err instanceof Error ? err.message : String(err)}`,
     };
   }
 }

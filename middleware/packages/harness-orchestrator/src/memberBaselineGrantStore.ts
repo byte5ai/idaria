@@ -64,15 +64,15 @@ export class MemberBaselineGrantStore implements GrantStore {
     return [...new Set([...stored, ...MEMBER_BASELINE_CAPABILITIES])];
   }
 
-  async roleGrants(roleKey: string): Promise<readonly Capability[]> {
-    return this.inner ? this.inner.roleGrants(roleKey) : [];
+  async groupGrants(groupKey: string): Promise<readonly Capability[]> {
+    return this.inner ? this.inner.groupGrants(groupKey) : [];
   }
 
   async directDenials(principal: Principal): Promise<readonly Capability[]> {
     return (await this.inner?.directDenials?.(principal)) ?? [];
   }
 
-  async roleDenials(roleKey: string): Promise<readonly Capability[]> {
-    return (await this.inner?.roleDenials?.(roleKey)) ?? [];
+  async groupDenials(groupKey: string): Promise<readonly Capability[]> {
+    return (await this.inner?.groupDenials?.(groupKey)) ?? [];
   }
 }

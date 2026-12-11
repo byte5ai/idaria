@@ -113,7 +113,7 @@ export const conductorGraphSchema = {
           required: ['kind', 'ref'],
           additionalProperties: false,
           properties: {
-            kind: { enum: ['user', 'role'] },
+            kind: { enum: ['user', 'group'] },
             ref: { type: 'string', minLength: 1 },
           },
         },

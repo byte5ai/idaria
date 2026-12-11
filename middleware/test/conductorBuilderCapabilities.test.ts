@@ -20,7 +20,7 @@ const DRAFT: WorkflowGraph = {
     { id: 'attach', kind: 'action', actionId: 'mcp:srv-1:attach_receipt' },
     { id: 'escalate', kind: 'human', human: { principal: { kind: 'user', ref: 'henrike quast' }, channel: 'teams', message: 'Eskalation' } },
     { id: 'cc', kind: 'human', human: { principal: { kind: 'user', ref: 'boss@byte5.de' }, channel: 'teams', message: 'cc' } },
-    { id: 'approve', kind: 'human', human: { principal: { kind: 'role', ref: 'Finance Lead' }, channel: 'teams', message: 'ok?' } },
+    { id: 'approve', kind: 'human', human: { principal: { kind: 'group', ref: 'Finance Lead' }, channel: 'teams', message: 'ok?' } },
     { id: 'ghost', kind: 'agent', agentId: 'no-such-agent' },
   ],
   transitions: [],
@@ -66,7 +66,7 @@ describe('collectMissingCapabilities', () => {
 });
 
 describe('collectPersonSuggestions', () => {
-  it('looks up each distinct name once, never addresses or roles, and fans out per step', async () => {
+  it('looks up each distinct name once, never addresses or groups, and fans out per step', async () => {
     const queries: string[] = [];
     const out = await collectPersonSuggestions(DRAFT, async (q) => {
       queries.push(q);

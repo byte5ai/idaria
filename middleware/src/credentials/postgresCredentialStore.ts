@@ -15,7 +15,7 @@
  *
  * `owner_kind`/`owner_ref` and `principal_kind`/`principal_ref` canonicalise
  * with the same #333-phase-1 rule the audience-grant tables use: user
- * references lower-cased, role keys case-preserved. Both the write and the
+ * references lower-cased, group keys case-preserved. Both the write and the
  * read path canonicalise — writing through the admin surface and reading
  * through the broker must agree, or a grant written for `Alice@Example.com`
  * silently stops matching a lookup for `alice@example.com`.
@@ -64,7 +64,7 @@ interface CredentialRow {
 interface GrantRow {
   id: string;
   credential_id: string;
-  principal_kind: 'user' | 'role';
+  principal_kind: 'user' | 'group';
   principal_ref: string;
   mode: 'once' | 'standing';
   purpose: string;
@@ -91,7 +91,7 @@ function rowToCredential(row: CredentialRow): Credential {
     row.owner_kind && row.owner_ref
       ? row.owner_kind === 'user'
         ? { kind: 'user', userId: row.owner_ref }
-        : { kind: 'role', roleKey: row.owner_ref }
+        : { kind: 'group', groupKey: row.owner_ref }
       : undefined;
 
   const broker: CredentialBrokerDeclaration | undefined = row.broker_host
@@ -124,7 +124,7 @@ function rowToGrant(row: GrantRow): CredentialGrant {
   const principal: Principal =
     row.principal_kind === 'user'
       ? { kind: 'user', userId: row.principal_ref }
-      : { kind: 'role', roleKey: row.principal_ref };
+      : { kind: 'group', groupKey: row.principal_ref };
   return {
     id: row.id,
     credentialId: row.credential_id,

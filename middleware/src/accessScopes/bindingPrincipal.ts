@@ -1,7 +1,7 @@
 /**
  * ADR 0424 §2/§3 — what a binding may name: a person in the form agent
  * availability uses (`user:<e-mail>`, `user:<kind>:<id>`) or a group
- * (`role:<key>`, a Conductor role). Never an API key (ADR-0101: a key is not
+ * (`group:<key>`, a Conductor group). Never an API key (ADR-0101: a key is not
  * a person) and never an agent.
  */
 

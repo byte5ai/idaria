@@ -4516,8 +4516,8 @@ export interface TargetedSendResult {
 resolution: {
 kind: 'single-user';
 } | {
-kind: 'role';
-holders: readonly string[];
+kind: 'group';
+members: readonly string[];
 partial: boolean;
 };
 deliveries: readonly {

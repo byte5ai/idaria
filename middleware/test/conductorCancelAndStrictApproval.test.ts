@@ -1,6 +1,6 @@
 /**
  * #759 — operator run cancellation + strict approval semantics + validator
- * warnings + role-holder audit. Executor tests use the same minimal-fake
+ * warnings + group-member audit. Executor tests use the same minimal-fake
  * harness as `conductorQuorumAndTimeout.test.ts`; route tests bind an
  * express app on 127.0.0.1 like `conductorTemplateRoutes.test.ts`.
  */
@@ -41,7 +41,7 @@ function humanGraph(strictApproval: boolean): WorkflowGraph {
         id: 'h1',
         kind: 'human',
         human: {
-          principal: { kind: 'role', ref: 'approvers' },
+          principal: { kind: 'group', ref: 'approvers' },
           channel: 'teams',
           message: 'ok?',
           ...(strictApproval ? { strictApproval: true } : {}),
@@ -55,7 +55,7 @@ function humanGraph(strictApproval: boolean): WorkflowGraph {
 function makeHarness(opts: {
   graph: WorkflowGraph;
   run: Record<string, unknown>;
-  holders?: string[];
+  members?: string[];
   quorum?: 'any' | 'all';
   responses?: Array<{ responderId: string; response: unknown }>;
   cancelRequested?: boolean;
@@ -69,7 +69,7 @@ function makeHarness(opts: {
   const cancelledAwaitRuns: string[] = [];
   const ended: string[] = [];
   const awaitRow = {
-    id: 'aw1', runId: 'run1', stepId: 'h1', principalKind: 'role', principalRef: 'approvers',
+    id: 'aw1', runId: 'run1', stepId: 'h1', principalKind: 'group', principalRef: 'approvers',
     channelType: 'teams', message: 'ok?', quorum: opts.quorum ?? 'any', reminderIntervalMs: null,
     deadlineAt: null, fallbackTransitionId: null, status: 'waiting', createdAt: new Date(0),
   };
@@ -121,8 +121,8 @@ function makeHarness(opts: {
         return { result: { ran: true }, actor: { kind: 'action' } };
       },
     } as never,
-    resolveRoleHolders: async () => ({
-      holders: opts.holders ?? ['alice'],
+    resolveGroupMembers: async () => ({
+      members: opts.members ?? ['alice'],
       partial: false,
       bySource: [],
     }),
@@ -196,7 +196,7 @@ describe('#759 ConductorRunExecutor.cancelRun', () => {
 
 describe('#759 strictApproval semantics', () => {
   it("quorum 'any' + strict: a garbage response is normalized to approved:false", async () => {
-    const h = makeHarness({ graph: humanGraph(true), run: { ...WAITING_RUN }, holders: ['alice'] });
+    const h = makeHarness({ graph: humanGraph(true), run: { ...WAITING_RUN }, members: ['alice'] });
     await h.executor.resolveAwait('aw1', 'alice', {});
     assert.equal(h.recorded.length, 1);
     const stepResult = (h.recorded[0]!.context as { steps: Record<string, { approved?: boolean }> }).steps.h1;
@@ -204,14 +204,14 @@ describe('#759 strictApproval semantics', () => {
   });
 
   it("quorum 'any' + strict: an explicit approve stays approved:true", async () => {
-    const h = makeHarness({ graph: humanGraph(true), run: { ...WAITING_RUN }, holders: ['alice'] });
+    const h = makeHarness({ graph: humanGraph(true), run: { ...WAITING_RUN }, members: ['alice'] });
     await h.executor.resolveAwait('aw1', 'alice', { approved: true });
     const stepResult = (h.recorded[0]!.context as { steps: Record<string, { approved?: boolean }> }).steps.h1;
     assert.equal(stepResult!.approved, true);
   });
 
   it("quorum 'any' + strict: a non-object response is rejected AND preserved under raw", async () => {
-    const h = makeHarness({ graph: humanGraph(true), run: { ...WAITING_RUN }, holders: ['alice'] });
+    const h = makeHarness({ graph: humanGraph(true), run: { ...WAITING_RUN }, members: ['alice'] });
     await h.executor.resolveAwait('aw1', 'alice', 'yes please');
     const stepResult = (
       h.recorded[0]!.context as { steps: Record<string, { approved?: boolean; raw?: unknown }> }
@@ -223,7 +223,7 @@ describe('#759 strictApproval semantics', () => {
   });
 
   it("quorum 'any' WITHOUT strict: legacy fail-open — a garbage response passes through unnormalized", async () => {
-    const h = makeHarness({ graph: humanGraph(false), run: { ...WAITING_RUN }, holders: ['alice'] });
+    const h = makeHarness({ graph: humanGraph(false), run: { ...WAITING_RUN }, members: ['alice'] });
     await h.executor.resolveAwait('aw1', 'alice', {});
     const stepResult = (h.recorded[0]!.context as { steps: Record<string, { approved?: boolean }> }).steps.h1;
     // byte-identical legacy behaviour: no approved field is injected
@@ -234,7 +234,7 @@ describe('#759 strictApproval semantics', () => {
     const h = makeHarness({
       graph: humanGraph(true),
       run: { ...WAITING_RUN },
-      holders: ['alice', 'bob'],
+      members: ['alice', 'bob'],
       quorum: 'all',
       responses: [
         { responderId: 'alice', response: {} },
@@ -250,7 +250,7 @@ describe('#759 strictApproval semantics', () => {
     const h = makeHarness({
       graph: humanGraph(false),
       run: { ...WAITING_RUN },
-      holders: ['alice', 'bob'],
+      members: ['alice', 'bob'],
       quorum: 'all',
       responses: [
         { responderId: 'alice', response: {} },
@@ -275,7 +275,7 @@ describe('#1698 a rejection must not take an unguarded transition', () => {
           id: 'h1',
           kind: 'human',
           human: {
-            principal: { kind: 'role', ref: 'approvers' },
+            principal: { kind: 'group', ref: 'approvers' },
             channel: 'teams',
             message: 'ok?',
             ...(strictApproval ? { strictApproval: true } : {}),
@@ -297,7 +297,7 @@ describe('#1698 a rejection must not take an unguarded transition', () => {
       const h = makeHarness({
         graph: gatedGraph(strict, false),
         run: { ...WAITING_RUN },
-        holders: ['alice'],
+        members: ['alice'],
         recordEffects: true,
       });
       await h.executor.resolveAwait('aw1', 'alice', { approved: false });
@@ -313,7 +313,7 @@ describe('#1698 a rejection must not take an unguarded transition', () => {
     const h = makeHarness({
       graph: gatedGraph(true, false),
       run: { ...WAITING_RUN },
-      holders: ['alice'],
+      members: ['alice'],
       recordEffects: true,
     });
     await h.executor.resolveAwait('aw1', 'alice', { approved: true });
@@ -325,7 +325,7 @@ describe('#1698 a rejection must not take an unguarded transition', () => {
     const h = makeHarness({
       graph: gatedGraph(true, true),
       run: { ...WAITING_RUN },
-      holders: ['alice'],
+      members: ['alice'],
       recordEffects: true,
     });
     await h.executor.resolveAwait('aw1', 'alice', { approved: false });
@@ -333,11 +333,11 @@ describe('#1698 a rejection must not take an unguarded transition', () => {
     assert.deepEqual(h.effectCalls, ['denied']);
   });
 
-  it("quorum 'all': one rejection among the holders strands the unguarded edge", async () => {
+  it("quorum 'all': one rejection among the members strands the unguarded edge", async () => {
     const h = makeHarness({
       graph: gatedGraph(true, false),
       run: { ...WAITING_RUN },
-      holders: ['alice', 'bob'],
+      members: ['alice', 'bob'],
       quorum: 'all',
       responses: [
         { responderId: 'alice', response: { approved: true } },
@@ -354,7 +354,7 @@ describe('#1698 a rejection must not take an unguarded transition', () => {
     const h = makeHarness({
       graph: gatedGraph(false, false),
       run: { ...WAITING_RUN },
-      holders: ['alice'],
+      members: ['alice'],
       recordEffects: true,
     });
     await h.executor.resolveAwait('aw1', 'alice', {});
@@ -379,7 +379,7 @@ describe('#759 validator warnings', () => {
 
   it('warns timeout_equals_approval when the fallback lands on the approval target', () => {
     const result = validate(
-      base({ principal: { kind: 'role', ref: 'approvers' }, channel: 'teams', message: 'ok?', deadline: 'PT6H' }, 't-fb'),
+      base({ principal: { kind: 'group', ref: 'approvers' }, channel: 'teams', message: 'ok?', deadline: 'PT6H' }, 't-fb'),
     );
     assert.equal(result.ok, true, JSON.stringify(result.errors));
     const codes = (result.warnings ?? []).map((w) => w.code);
@@ -388,7 +388,7 @@ describe('#759 validator warnings', () => {
 
   it('warns approval_fail_open when a non-strict human step gates an action step', () => {
     const result = validate(
-      base({ principal: { kind: 'role', ref: 'approvers' }, channel: 'teams', message: 'ok?', deadline: 'PT6H' }, 't-fb'),
+      base({ principal: { kind: 'group', ref: 'approvers' }, channel: 'teams', message: 'ok?', deadline: 'PT6H' }, 't-fb'),
     );
     const codes = (result.warnings ?? []).map((w) => w.code);
     assert.ok(codes.includes('approval_fail_open'), codes.join(','));
@@ -397,7 +397,7 @@ describe('#759 validator warnings', () => {
   it('strictApproval silences approval_fail_open (and passes the shape gate)', () => {
     const result = validate(
       base(
-        { principal: { kind: 'role', ref: 'approvers' }, channel: 'teams', message: 'ok?', deadline: 'PT6H', strictApproval: true },
+        { principal: { kind: 'group', ref: 'approvers' }, channel: 'teams', message: 'ok?', deadline: 'PT6H', strictApproval: true },
         't-fb',
       ),
     );
@@ -411,7 +411,7 @@ describe('#759 validator warnings', () => {
     const graph = {
       entryStepId: 'h1',
       steps: [
-        { id: 'h1', kind: 'human', human: { principal: { kind: 'role', ref: 'approvers' }, channel: 'teams', message: 'ok?', strictApproval: true } },
+        { id: 'h1', kind: 'human', human: { principal: { kind: 'group', ref: 'approvers' }, channel: 'teams', message: 'ok?', strictApproval: true } },
         { id: 'act', kind: 'action', actionId: 'send_mail' },
       ],
       transitions: [{ id: 't2', source: 'h1', target: 'act' }],
@@ -428,8 +428,8 @@ describe('#759 validator warnings', () => {
     const graph = {
       entryStepId: 'h1',
       steps: [
-        { id: 'h1', kind: 'human', human: { principal: { kind: 'role', ref: 'hr' }, channel: 'teams', message: 'done?' } },
-        { id: 'h2', kind: 'human', human: { principal: { kind: 'role', ref: 'it' }, channel: 'teams', message: 'done?' } },
+        { id: 'h1', kind: 'human', human: { principal: { kind: 'group', ref: 'hr' }, channel: 'teams', message: 'done?' } },
+        { id: 'h2', kind: 'human', human: { principal: { kind: 'group', ref: 'it' }, channel: 'teams', message: 'done?' } },
       ],
       transitions: [{ id: 't2', source: 'h1', target: 'h2' }],
     } as unknown as WorkflowGraph;
@@ -443,7 +443,7 @@ describe('#759 validator warnings', () => {
     const graph = {
       entryStepId: 'h1',
       steps: [
-        { id: 'h1', kind: 'human', human: { principal: { kind: 'role', ref: 'approvers' }, channel: 'teams', message: 'ok?', strictApproval: true } },
+        { id: 'h1', kind: 'human', human: { principal: { kind: 'group', ref: 'approvers' }, channel: 'teams', message: 'ok?', strictApproval: true } },
         { id: 'act', kind: 'action', actionId: 'send_mail' },
         { id: 'denied', kind: 'action', actionId: 'act.denied' },
       ],
@@ -459,7 +459,7 @@ describe('#759 validator warnings', () => {
   it('the declared deadline fallback alone does not raise it (a fallback is not a happy path)', () => {
     const result = validate(
       base(
-        { principal: { kind: 'role', ref: 'approvers' }, channel: 'teams', message: 'ok?', deadline: 'PT6H', strictApproval: true },
+        { principal: { kind: 'group', ref: 'approvers' }, channel: 'teams', message: 'ok?', deadline: 'PT6H', strictApproval: true },
         't-fb',
       ),
     );
@@ -481,7 +481,7 @@ describe('#759 validator warnings', () => {
 
 // ── route harness ───────────────────────────────────────────────────────────
 
-describe('#759 routes: cancel endpoint + role-holder audit', () => {
+describe('#759 routes: cancel endpoint + group-member audit', () => {
   const servers: Server[] = [];
   after(async () => {
     await Promise.all(servers.map((s) => new Promise<void>((resolve) => s.close(() => resolve()))));
@@ -489,9 +489,9 @@ describe('#759 routes: cancel endpoint + role-holder audit', () => {
 
   async function serve(overrides: {
     cancelRun?: (runId: string, requestedBy: string) => Promise<unknown>;
-    auditRoleChange?: (entry: unknown) => Promise<void>;
-  }): Promise<{ baseUrl: string; holderCalls: string[] }> {
-    const holderCalls: string[] = [];
+    auditGroupChange?: (entry: unknown) => Promise<void>;
+  }): Promise<{ baseUrl: string; memberCalls: string[] }> {
+    const memberCalls: string[] = [];
     const app = express();
     app.use(express.json());
     app.use((req, _res, next) => {
@@ -507,18 +507,18 @@ describe('#759 routes: cancel endpoint + role-holder audit', () => {
       workflowStore: {} as never,
       runStore: {} as never,
       awaitStore: {} as never,
-      roleStore: {
-        async addHolder(key: string, holder: string) { holderCalls.push(`add:${key}:${holder}`); },
-        async removeHolder() {},
+      groupStore: {
+        async addMember(key: string, member: string) { memberCalls.push(`add:${key}:${member}`); },
+        async removeMember() {},
         async resolve() { return ['op-1']; },
-        async listRoles() { return []; },
+        async listGroups() { return []; },
       } as never,
       scheduleStore: {} as never,
       executor: {
         cancelRun: overrides.cancelRun ?? (async () => ({ id: 'run1', status: 'cancelled' })),
       } as never,
       eventRouter: {} as never,
-      ...(overrides.auditRoleChange ? { auditRoleChange: overrides.auditRoleChange } : {}),
+      ...(overrides.auditGroupChange ? { auditGroupChange: overrides.auditGroupChange } : {}),
     };
     app.use('/api/v1/operator/conductors', createConductorRouter(deps as never));
     const server: Server = await new Promise((resolve) => {
@@ -526,7 +526,7 @@ describe('#759 routes: cancel endpoint + role-holder audit', () => {
     });
     servers.push(server);
     const port = (server.address() as AddressInfo).port;
-    return { baseUrl: `http://127.0.0.1:${String(port)}/api/v1/operator/conductors`, holderCalls };
+    return { baseUrl: `http://127.0.0.1:${String(port)}/api/v1/operator/conductors`, memberCalls };
   }
 
   // Run ids here are uuid-shaped because `conductor_runs.id` is a uuid column
@@ -562,39 +562,39 @@ describe('#759 routes: cancel endpoint + role-holder audit', () => {
     assert.equal(missing.status, 404);
   });
 
-  it('a role-holder change lands in the audit sink with actor + resulting holders', async () => {
+  it('a group-member change lands in the audit sink with actor + resulting members', async () => {
     const audited: unknown[] = [];
-    const { baseUrl, holderCalls } = await serve({
-      auditRoleChange: async (entry) => { audited.push(entry); },
+    const { baseUrl, memberCalls } = await serve({
+      auditGroupChange: async (entry) => { audited.push(entry); },
     });
-    const res = await fetch(`${baseUrl}/roles/approvers/holders`, {
+    const res = await fetch(`${baseUrl}/groups/approvers/members`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ holderId: 'op-1' }),
+      body: JSON.stringify({ memberId: 'op-1' }),
     });
     assert.equal(res.status, 200);
-    assert.deepEqual(holderCalls, ['add:approvers:op-1']);
+    assert.deepEqual(memberCalls, ['add:approvers:op-1']);
     assert.equal(audited.length, 1);
     assert.deepEqual(audited[0], {
       actor: 'operator@example.test',
       // ADR-0100 — the audit actor uses the session email and account UUID.
       // This fixture keeps the subject and knowledge-graph ID distinct.
       actorUserId: '9b1c2d3e-4f50-4a61-8b72-0c9d1e2f3a4b',
-      roleKey: 'approvers',
+      groupKey: 'approvers',
       action: 'add',
-      holderId: 'op-1',
-      holdersAfter: ['op-1'],
+      memberId: 'op-1',
+      membersAfter: ['op-1'],
     });
   });
 
   it('an audit-sink failure never fails the mutation (loud, not blocking)', async () => {
     const { baseUrl } = await serve({
-      auditRoleChange: async () => { throw new Error('audit db down'); },
+      auditGroupChange: async () => { throw new Error('audit db down'); },
     });
-    const res = await fetch(`${baseUrl}/roles/approvers/holders`, {
+    const res = await fetch(`${baseUrl}/groups/approvers/members`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ holderId: 'op-1' }),
+      body: JSON.stringify({ memberId: 'op-1' }),
     });
     assert.equal(res.status, 200);
   });

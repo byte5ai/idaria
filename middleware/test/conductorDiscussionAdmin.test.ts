@@ -44,7 +44,7 @@ const RUN = {
   errorMessage: null,
 };
 
-const ATTACHMENT = { id: '1', workflowId: 'wf-1', agentSlug: 'hr', channelType: 'teams', channelKey: 'conv-1', roleKey: null };
+const ATTACHMENT = { id: '1', workflowId: 'wf-1', agentSlug: 'hr', channelType: 'teams', channelKey: 'conv-1', groupKey: null };
 
 interface Options {
   runs?: unknown[];

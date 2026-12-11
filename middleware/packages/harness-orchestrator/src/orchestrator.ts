@@ -113,7 +113,7 @@ import { scopedHrReader, type ScopedOdooReader, type VerificationContext } from 
 import { callAudienceForTurn } from './turnCallAudience.js';
 import type { ChatParticipant } from './chatParticipants.js';
 import { currentRoutedSender } from './routing/routedSender.js';
-import { installedPrincipalRoles } from './routing/managementRouter.js';
+import { installedPrincipalGroups } from './routing/managementRouter.js';
 import { participantRoutingPrincipal, type RoutedTurnSender } from './turnReaders.js';
 import type { ChatParticipantsTool } from './tools/chatParticipantsTool.js';
 import {
@@ -570,8 +570,8 @@ export type {
 } from '@idaria/channel-sdk';
 export { toSemanticAnswer } from '@idaria/channel-sdk';
 // #575 — the audience floor's inputs, supplied by the deployment.
-import type { GrantStore, RoleSourceRegistry } from '@idaria/channel-sdk';
-import { RoleSourceRegistry as RoleSourceRegistryImpl } from '@idaria/channel-sdk';
+import type { GrantStore, GroupSourceRegistry } from '@idaria/channel-sdk';
+import { GroupSourceRegistry as GroupSourceRegistryImpl } from '@idaria/channel-sdk';
 
 /**
  * Kernel-owned native-tool names. Registered into the Orchestrator's
@@ -990,11 +990,11 @@ export interface OrchestratorOptions {
    */
   audienceGrants?: GrantStore;
   /**
-   * #575 / #333 — role sources feeding the floor. Only consulted when
+   * #575 / #333 — group sources feeding the floor. Only consulted when
    * `audienceGrants` is set. Defaults to an empty registry, which means
-   * principals hold no roles and therefore only their direct grants.
+   * principals are in no groups and therefore only their direct grants.
    */
-  audienceRoleSources?: RoleSourceRegistry;
+  audienceGroupSources?: GroupSourceRegistry;
   /**
    * Spec 2042 §5.4 — the kernel's consultation broker. Present ⇒ this agent
    * gets the `consult` tool, offered while the broker lists a colleague for
@@ -3462,7 +3462,7 @@ export class Orchestrator {
   private readonly contextRetriever: ContextRetriever | undefined;
   /** #575 — set only when the deployment opted the audience floor in. */
   private readonly audienceGrants: GrantStore | undefined;
-  private readonly audienceRoleSources: RoleSourceRegistry;
+  private readonly audienceGroupSources: GroupSourceRegistry;
   /** Spec 2042 §5.4 — see `OrchestratorOptions.consultation`. */
   private readonly consultation: ConsultationPort | undefined;
   private readonly consultTool: DomainTool | undefined;
@@ -3728,7 +3728,7 @@ export class Orchestrator {
     this.entityRefBus = options.entityRefBus;
     this.contextRetriever = options.contextRetriever;
     this.audienceGrants = options.audienceGrants;
-    this.audienceRoleSources = options.audienceRoleSources ?? new RoleSourceRegistryImpl();
+    this.audienceGroupSources = options.audienceGroupSources ?? new GroupSourceRegistryImpl();
     this.discretion = options.discretion;
     this.consultation = options.consultation;
     this.consultTool = options.consultation
@@ -6304,9 +6304,9 @@ export class Orchestrator {
     if (!this.audienceGrants) return {};
     const room = audienceRoomFor(input, turnOwnerId);
     if (!room) return {};
-    // ADR 0424 — the Conductor's groups are the floor's role source, looked
-    // up under each person's routing principal (the form group holders use).
-    const principalRoles = installedPrincipalRoles();
+    // ADR 0424 — the Conductor's groups are the floor's group source, looked
+    // up under each person's routing principal (the form group members use).
+    const principalGroups = installedPrincipalGroups();
     const channelKind = turnChannelKind(input);
     const routed = currentRoutedSender();
     const sender: RoutedTurnSender = {
@@ -6319,15 +6319,15 @@ export class Orchestrator {
       audienceFloor: createAudienceFloorProvider({
         participants: parent?.chatParticipants,
         resolvePrincipal: knowledgeGraphPrincipalResolver(this.identityGraph, channelKind),
-        roles: this.audienceRoleSources,
+        groups: this.audienceGroupSources,
         grants: this.audienceGrants,
         room,
-        ...(principalRoles
+        ...(principalGroups
           ? {
-              principalRoles,
-              roleSubjectOf: (participant: ChatParticipant) =>
+              principalGroups,
+              groupSubjectOf: (participant: ChatParticipant) =>
                 participantRoutingPrincipal(participant, channelKind, sender),
-              ...(routed?.principal ? { ownerRoleSubject: routed.principal } : {}),
+              ...(routed?.principal ? { ownerGroupSubject: routed.principal } : {}),
             }
           : {}),
       }),

@@ -3,10 +3,10 @@ import { canonicalizePrincipalRef } from '@idaria/channel-sdk';
 // Canonical id space for Conductor principals (US5 reminder/approval delivery).
 //
 // A reminder reaches a person only if the channel-binding key and the human-step principal /
-// role-holder id compare EQUAL. Those ids enter from different sources (a channel plugin's
-// `principalRef`, an operator-typed role holder, a `user:` principal) and the SQL match is
+// group-member id compare EQUAL. Those ids enter from different sources (a channel plugin's
+// `principalRef`, an operator-typed group member, a `user:` principal) and the SQL match is
 // case-sensitive, so every id that crosses that boundary must be canonicalized identically.
-// Canonicalization lives at the store/role layer (not the call sites) so it can't be forgotten.
+// Canonicalization lives at the store/group layer (not the call sites) so it can't be forgotten.
 // Email/UPN ids are case-insensitive; AAD-object-id GUIDs are already lowercase — so trimming +
 // lowercasing is safe and lossless for both.
 
@@ -14,8 +14,8 @@ import { canonicalizePrincipalRef } from '@idaria/channel-sdk';
 // SDK, so Conductor and every future Principal producer canonicalize identically.
 // Two independent implementations of "canonical" drifting apart would reintroduce
 // exactly the case-sensitive miss this function exists to prevent. Conductor's
-// principal ids are the `user` kind: `role` keys are canonicalized differently
-// (trim only) because `createRole` writes them verbatim — see `principal.ts`.
+// principal ids are the `user` kind: `group` keys are canonicalized differently
+// (trim only) because `createGroup` writes them verbatim — see `principal.ts`.
 export function canonicalizePrincipalId(id: string): string {
   return canonicalizePrincipalRef('user', id);
 }

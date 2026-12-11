@@ -3,10 +3,10 @@ import { strict as assert } from 'node:assert';
 
 import {
   InMemoryGrantStore,
-  RoleSourceRegistry,
+  GroupSourceRegistry,
   type Principal,
-  type RoleLookup,
-  type RoleSource,
+  type GroupLookup,
+  type GroupSource,
 } from '@idaria/channel-sdk';
 
 import {
@@ -42,8 +42,8 @@ describe('resolveSharedSkillIds', () => {
       sharedSkillCapability('skill-a'),
       sharedSkillCapability('skill-b'),
     );
-    const roles = new RoleSourceRegistry();
-    const result = await resolveSharedSkillIds(ALICE, roles, grants);
+    const groups = new GroupSourceRegistry();
+    const result = await resolveSharedSkillIds(ALICE, groups, grants);
     assert.deepEqual(result, { ok: true, ids: new Set(['skill-a', 'skill-b']) });
   });
 
@@ -53,25 +53,25 @@ describe('resolveSharedSkillIds', () => {
       sharedSkillCapability('skill-a'),
       'mcp.web-search',
     );
-    const roles = new RoleSourceRegistry();
-    const result = await resolveSharedSkillIds(ALICE, roles, grants);
+    const groups = new GroupSourceRegistry();
+    const result = await resolveSharedSkillIds(ALICE, groups, grants);
     assert.deepEqual(result, { ok: true, ids: new Set(['skill-a']) });
   });
 
-  it('unions role grants with direct grants', async () => {
-    const fakeSource: RoleSource = {
+  it('unions group grants with direct grants', async () => {
+    const fakeSource: GroupSource = {
       id: 'test-source',
       displayName: 'Test',
-      rolesFor: async (): Promise<RoleLookup> => ({ outcome: 'resolved', roles: ['editors'] }),
+      groupsFor: async (): Promise<GroupLookup> => ({ outcome: 'resolved', groups: ['editors'] }),
     };
-    const roles = new RoleSourceRegistry();
-    roles.register(fakeSource);
+    const groups = new GroupSourceRegistry();
+    groups.register(fakeSource);
 
     const grants = new InMemoryGrantStore()
       .grantToPrincipal(ALICE, sharedSkillCapability('skill-a'))
-      .grantToRole('editors', sharedSkillCapability('skill-b'));
+      .grantToGroup('editors', sharedSkillCapability('skill-b'));
 
-    const result = await resolveSharedSkillIds(ALICE, roles, grants);
+    const result = await resolveSharedSkillIds(ALICE, groups, grants);
     assert.deepEqual(result, { ok: true, ids: new Set(['skill-a', 'skill-b']) });
   });
 
@@ -79,31 +79,31 @@ describe('resolveSharedSkillIds', () => {
     const grants = new InMemoryGrantStore()
       .grantToPrincipal(ALICE, sharedSkillCapability('skill-a'), sharedSkillCapability('skill-b'))
       .denyToPrincipal(ALICE, sharedSkillCapability('skill-b'));
-    const roles = new RoleSourceRegistry();
-    const result = await resolveSharedSkillIds(ALICE, roles, grants);
+    const groups = new GroupSourceRegistry();
+    const result = await resolveSharedSkillIds(ALICE, groups, grants);
     assert.deepEqual(result, { ok: true, ids: new Set(['skill-a']) });
   });
 
-  it('returns unresolved when a role source is partial (never silently empties the set)', async () => {
-    const throwingSource: RoleSource = {
+  it('returns unresolved when a group source is partial (never silently empties the set)', async () => {
+    const throwingSource: GroupSource = {
       id: 'broken-source',
       displayName: 'Broken',
-      rolesFor: async (): Promise<RoleLookup> => {
+      groupsFor: async (): Promise<GroupLookup> => {
         throw new Error('directory unreachable');
       },
     };
-    const roles = new RoleSourceRegistry();
-    roles.register(throwingSource);
+    const groups = new GroupSourceRegistry();
+    groups.register(throwingSource);
     const grants = new InMemoryGrantStore().grantToPrincipal(ALICE, sharedSkillCapability('skill-a'));
 
-    const result = await resolveSharedSkillIds(ALICE, roles, grants);
+    const result = await resolveSharedSkillIds(ALICE, groups, grants);
     assert.deepEqual(result, { ok: false, reason: 'unresolved' });
   });
 
   it('resolves to an empty set (not unresolved) when nothing is granted', async () => {
     const grants = new InMemoryGrantStore();
-    const roles = new RoleSourceRegistry();
-    const result = await resolveSharedSkillIds(ALICE, roles, grants);
+    const groups = new GroupSourceRegistry();
+    const result = await resolveSharedSkillIds(ALICE, groups, grants);
     assert.deepEqual(result, { ok: true, ids: new Set() });
   });
 });

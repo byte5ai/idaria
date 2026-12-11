@@ -14,7 +14,7 @@ import type {
 import type { DefaultAgentEntryRow } from '../packages/harness-orchestrator/src/registry/routingTables.js';
 
 // #2697 — the lookup setters are a boot handle; this test process takes it.
-const { setRoleMembership } = installRouterLookups();
+const { setGroupMembership } = installRouterLookups();
 
 /**
  * #2055 / #1880 — the management layer routes deterministically and never
@@ -294,12 +294,12 @@ describe('management router — availability (criterion 40)', () => {
     assert.equal(noticeOf(outcome), 'agent_not_available');
   });
 
-  it('a group (role) grants availability through the membership seam', () => {
+  it('a group (group) grants availability through the membership seam', () => {
     const grouped = agent('g', { availableToEveryone: false });
     const view = new SnapshotRoutingView(
-      snapshot({ agents: [grouped], availabilityPrincipals: [{ agentId: grouped.id, principal: 'role:sales' }] }),
+      snapshot({ agents: [grouped], availabilityPrincipals: [{ agentId: grouped.id, principal: 'group:sales' }] }),
     );
-    const router = new ManagementRouter({ view, hasRole: (p, role) => p === anna && role === 'sales' });
+    const router = new ManagementRouter({ view, inGroup: (p, group) => p === anna && group === 'sales' });
     assert.equal(agentOf(router.route({ channelType: 'web', channelKey: 's', principal: anna, explicitSlug: 'g' })), 'g');
     assert.equal(
       noticeOf(router.route({ channelType: 'web', channelKey: 's', principal: ben, explicitSlug: 'g' })),
@@ -308,20 +308,20 @@ describe('management router — availability (criterion 40)', () => {
   });
 });
 
-describe('management router — installed role membership', () => {
-  it('a router without its own hasRole asks the membership the kernel installed; none installed admits nobody', () => {
+describe('management router — installed group membership', () => {
+  it('a router without its own inGroup asks the membership the kernel installed; none installed admits nobody', () => {
     const grouped = agent('g', { availableToEveryone: false });
     const view = new SnapshotRoutingView(
-      snapshot({ agents: [grouped], availabilityPrincipals: [{ agentId: grouped.id, principal: 'role:sales' }] }),
+      snapshot({ agents: [grouped], availabilityPrincipals: [{ agentId: grouped.id, principal: 'group:sales' }] }),
     );
     const router = new ManagementRouter({ view });
     const request = { channelType: 'web', channelKey: 's', principal: anna, explicitSlug: 'g' };
     assert.equal(noticeOf(router.route(request)), 'agent_not_available');
-    setRoleMembership((p, role) => p === anna && role === 'sales');
+    setGroupMembership((p, group) => p === anna && group === 'sales');
     try {
       assert.equal(agentOf(router.route(request)), 'g');
     } finally {
-      setRoleMembership(undefined);
+      setGroupMembership(undefined);
     }
     assert.equal(noticeOf(router.route(request)), 'agent_not_available');
   });

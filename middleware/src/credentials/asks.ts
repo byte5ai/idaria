@@ -263,8 +263,8 @@ function nextId(prefix: string): string {
 
 function principalsMatch(a: Principal, b: Principal): boolean {
   if (a.kind !== b.kind) return false;
-  const refA = a.kind === 'user' ? a.userId : a.roleKey;
-  const refB = b.kind === 'user' ? b.userId : b.roleKey;
+  const refA = a.kind === 'user' ? a.userId : a.groupKey;
+  const refB = b.kind === 'user' ? b.userId : b.groupKey;
   return refA.trim().toLowerCase() === refB.trim().toLowerCase();
 }
 
@@ -387,7 +387,7 @@ export class InMemoryCredentialAskStore implements CredentialAskStore {
  * for a permission nobody can use.
  *
  * #778 S1: the owner must be a `user` principal. Approval is bound to the
- * session principal, which is always a user — an ask addressed to a `role`
+ * session principal, which is always a user — an ask addressed to a `group`
  * owner could never be answered by anyone.
  */
 export function assertAskableCredential(credential: AskableCredentialFacts): void {
@@ -448,7 +448,7 @@ export function resolveAskOwner(credential: AskableCredentialFacts, requested?: 
 
 function canonicalPrincipal(principal: Principal): Principal {
   const ref = canonicalizePrincipalRef(principal.kind, principalRef(principal));
-  return principal.kind === 'user' ? { kind: 'user', userId: ref } : { kind: 'role', roleKey: ref };
+  return principal.kind === 'user' ? { kind: 'user', userId: ref } : { kind: 'group', groupKey: ref };
 }
 
 /** The approve-time re-check: a missing credential, or one that fails

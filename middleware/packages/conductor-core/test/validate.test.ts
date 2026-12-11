@@ -73,7 +73,7 @@ describe('validate', () => {
     const g: WorkflowGraph = {
       entryStepId: 's1',
       steps: [
-        { id: 's1', kind: 'human', human: { principal: { kind: 'role', ref: 'r' }, channel: 'teams', message: 'm', deadline: 'PT1H' } },
+        { id: 's1', kind: 'human', human: { principal: { kind: 'group', ref: 'r' }, channel: 'teams', message: 'm', deadline: 'PT1H' } },
         { id: 's2', kind: 'action', actionId: 'x' },
       ],
       transitions: [{ id: 't1', source: 's1', target: 's2', guard: { op: 'always' } }],
@@ -83,7 +83,7 @@ describe('validate', () => {
 
   it('rejects invalid human durations even with a fallback and accepts weeks from the designer', () => {
     const human = {
-      principal: { kind: 'role' as const, ref: 'approver' },
+      principal: { kind: 'group' as const, ref: 'approver' },
       channel: 'teams',
       message: 'Approve',
       deadline: '24h',
@@ -107,7 +107,7 @@ describe('validate', () => {
     const g: WorkflowGraph = {
       entryStepId: 's1',
       steps: [
-        { id: 's1', kind: 'human', human: { principal: { kind: 'role', ref: 'r' }, channel: 'teams', message: 'm', quorum: 'all' } },
+        { id: 's1', kind: 'human', human: { principal: { kind: 'group', ref: 'r' }, channel: 'teams', message: 'm', quorum: 'all' } },
         { id: 's2', kind: 'action', actionId: 'x' },
       ],
       transitions: [{ id: 't1', source: 's1', target: 's2', guard: { op: 'always' } }],
@@ -119,7 +119,7 @@ describe('validate', () => {
     const g: WorkflowGraph = {
       entryStepId: 's1',
       steps: [
-        { id: 's1', kind: 'human', fallbackTransitionId: 't1', human: { principal: { kind: 'role', ref: 'r' }, channel: 'teams', message: 'm', quorum: 'all', deadline: 'PT6H' } },
+        { id: 's1', kind: 'human', fallbackTransitionId: 't1', human: { principal: { kind: 'group', ref: 'r' }, channel: 'teams', message: 'm', quorum: 'all', deadline: 'PT6H' } },
         { id: 's2', kind: 'action', actionId: 'x' },
       ],
       transitions: [{ id: 't1', source: 's1', target: 's2', guard: { op: 'always' } }],

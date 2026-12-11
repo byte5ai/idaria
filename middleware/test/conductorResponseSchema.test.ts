@@ -38,7 +38,7 @@ function humanGraph(responseSchema?: JsonObject): WorkflowGraph {
         id: 'h1',
         kind: 'human',
         human: {
-          principal: { kind: 'role', ref: 'approvers' },
+          principal: { kind: 'group', ref: 'approvers' },
           channel: 'teams',
           message: 'ok?',
           ...(responseSchema ? { responseSchema } : {}),
@@ -59,7 +59,7 @@ function makeHarness(graph: WorkflowGraph) {
     cancelRequestedBy: null, cancelRequestedAt: null,
   };
   const awaitRow = {
-    id: 'aw1', runId: 'run1', stepId: 'h1', principalKind: 'role', principalRef: 'approvers',
+    id: 'aw1', runId: 'run1', stepId: 'h1', principalKind: 'group', principalRef: 'approvers',
     channelType: 'teams', message: 'ok?', quorum: 'any', reminderIntervalMs: null,
     deadlineAt: null, fallbackTransitionId: null, status: 'waiting', createdAt: new Date(0),
   };
@@ -83,7 +83,7 @@ function makeHarness(graph: WorkflowGraph) {
       async runAgentStep() { throw new Error('no effects here'); },
       async runActionStep() { throw new Error('no effects here'); },
     } as never,
-    resolveRoleHolders: async () => ({ holders: ['alice'], partial: false, bySource: [] }),
+    resolveGroupMembers: async () => ({ members: ['alice'], partial: false, bySource: [] }),
   });
   return { executor, recordedResponses, closed, steps };
 }
@@ -116,7 +116,7 @@ describe('#2639 resolveAwait checks the responseSchema', () => {
     assert.deepEqual(h.closed, ['aw1']);
   });
 
-  it('the check runs after the holder gate: a non-holder learns nothing about the schema', async () => {
+  it('the check runs after the member gate: a non-member learns nothing about the schema', async () => {
     const h = makeHarness(humanGraph(DECISION_SCHEMA));
     await assert.rejects(h.executor.resolveAwait('aw1', 'mallory', {}), (err: unknown) => !(err instanceof AwaitResponseInvalidError));
   });
@@ -162,7 +162,7 @@ describe('#2639 POST /awaits/:awaitId/respond', () => {
       workflowStore: {} as never,
       runStore: {} as never,
       awaitStore: {} as never,
-      roleStore: {} as never,
+      groupStore: {} as never,
       scheduleStore: {} as never,
       executor: {
         async resolveAwait(awaitId: string) {

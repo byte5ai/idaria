@@ -24,10 +24,10 @@ import {
 } from '../packages/harness-channel-sdk/src/grants.js';
 import type { Principal } from '../packages/harness-channel-sdk/src/principal.js';
 import {
-  RoleSourceRegistry,
-  type RoleLookup,
-  type RoleSource,
-} from '../packages/harness-channel-sdk/src/roleSource.js';
+  GroupSourceRegistry,
+  type GroupLookup,
+  type GroupSource,
+} from '../packages/harness-channel-sdk/src/groupSource.js';
 
 const alice: Principal = { kind: 'user', userId: 'alice' };
 const bob: Principal = { kind: 'user', userId: 'bob' };
@@ -146,42 +146,42 @@ describe('resolveAudience refuses to invent a room', () => {
 
 // ─── grants ────────────────────────────────────────────────────────────────
 
-function rolesReturning(lookup: RoleLookup): RoleSourceRegistry {
-  const reg = new RoleSourceRegistry();
-  const src: RoleSource = { id: 's', displayName: 's', rolesFor: async () => lookup };
+function groupsReturning(lookup: GroupLookup): GroupSourceRegistry {
+  const reg = new GroupSourceRegistry();
+  const src: GroupSource = { id: 's', displayName: 's', groupsFor: async () => lookup };
   reg.register(src);
   return reg;
 }
 
 describe('capabilities union within one principal', () => {
-  it('direct grants and every role grant are unioned', async () => {
+  it('direct grants and every group grant are unioned', async () => {
     const grants = new InMemoryGrantStore()
       .grantToPrincipal(alice, 'direct:1')
-      .grantToRole('Approver', 'role:approve')
-      .grantToRole('Reviewer', 'role:review');
-    const roles = rolesReturning({ outcome: 'resolved', roles: ['Approver', 'Reviewer'] });
+      .grantToGroup('Approver', 'group:approve')
+      .grantToGroup('Reviewer', 'group:review');
+    const groups = groupsReturning({ outcome: 'resolved', groups: ['Approver', 'Reviewer'] });
 
-    const resolved = await resolveCapabilities(alice, roles, grants);
+    const resolved = await resolveCapabilities(alice, groups, grants);
     assert.deepEqual([...(resolved?.capabilities ?? [])].sort(), [
       'direct:1',
-      'role:approve',
-      'role:review',
+      'group:approve',
+      'group:review',
     ]);
   });
 
-  it('role grants are looked up with the role key’s case intact', async () => {
-    // `createRole` writes keys verbatim; lowercasing the lookup would miss
+  it('group grants are looked up with the group key’s case intact', async () => {
+    // `createGroup` writes keys verbatim; lowercasing the lookup would miss
     // every mixed-case grant row.
-    const grants = new InMemoryGrantStore().grantToRole('Head-Of-Sales', 'role:sign');
-    const roles = rolesReturning({ outcome: 'resolved', roles: ['Head-Of-Sales'] });
-    const resolved = await resolveCapabilities(alice, roles, grants);
-    assert.deepEqual([...(resolved?.capabilities ?? [])], ['role:sign']);
+    const grants = new InMemoryGrantStore().grantToGroup('Head-Of-Sales', 'group:sign');
+    const groups = groupsReturning({ outcome: 'resolved', groups: ['Head-Of-Sales'] });
+    const resolved = await resolveCapabilities(alice, groups, grants);
+    assert.deepEqual([...(resolved?.capabilities ?? [])], ['group:sign']);
   });
 
   it('a principal with no grants resolves to an empty set — a real answer', async () => {
     const resolved = await resolveCapabilities(
       alice,
-      rolesReturning({ outcome: 'resolved', roles: [] }),
+      groupsReturning({ outcome: 'resolved', groups: [] }),
       new InMemoryGrantStore(),
     );
     assert.ok(resolved, 'no grants is not the same as unresolvable');
@@ -190,21 +190,21 @@ describe('capabilities union within one principal', () => {
 });
 
 describe('a lower bound is not an answer — the chain from #333 to the floor', () => {
-  it('a PARTIAL role lookup makes the principal unresolvable', async () => {
+  it('a PARTIAL group lookup makes the principal unresolvable', async () => {
     // The capability set would be a lower bound, and the floor cannot tell a
     // lower bound from policy once it is just a Set.
-    const roles = rolesReturning({ outcome: 'unavailable', code: 'source_error', message: 'entra down' });
-    const resolved = await resolveCapabilities(alice, roles, new InMemoryGrantStore());
+    const groups = groupsReturning({ outcome: 'unavailable', code: 'source_error', message: 'entra down' });
+    const resolved = await resolveCapabilities(alice, groups, new InMemoryGrantStore());
     assert.equal(resolved, undefined);
   });
 
   it('and that closes the floor end-to-end, with a reason', async () => {
     // The whole point of the chain: a directory outage surfaces as a closed
     // room an operator can diagnose, not as a quietly stricter policy.
-    const roles = rolesReturning({ outcome: 'unavailable', code: 'source_error', message: 'entra down' });
+    const groups = groupsReturning({ outcome: 'unavailable', code: 'source_error', message: 'entra down' });
     const grants = new InMemoryGrantStore().grantToPrincipal(alice, 'tool:web_search');
 
-    const audience = await resolveAudience([alice], (p) => resolveCapabilities(p, roles, grants));
+    const audience = await resolveAudience([alice], (p) => resolveCapabilities(p, groups, grants));
     const floor = audienceFloor(audience);
     assert.equal(floor.outcome, 'closed');
     assert.equal(floorPermits(floor, 'tool:web_search'), false);
@@ -213,10 +213,10 @@ describe('a lower bound is not an answer — the chain from #333 to the floor', 
   it('the same setup with a healthy source DOES open the floor', async () => {
     // Control twin: without it the refusal above could pass for an unrelated
     // reason and nobody would notice.
-    const roles = rolesReturning({ outcome: 'resolved', roles: [] });
+    const groups = groupsReturning({ outcome: 'resolved', groups: [] });
     const grants = new InMemoryGrantStore().grantToPrincipal(alice, 'tool:web_search');
 
-    const audience = await resolveAudience([alice], (p) => resolveCapabilities(p, roles, grants));
+    const audience = await resolveAudience([alice], (p) => resolveCapabilities(p, groups, grants));
     assert.equal(floorPermits(audienceFloor(audience), 'tool:web_search'), true);
   });
 
@@ -225,20 +225,20 @@ describe('a lower bound is not an answer — the chain from #333 to the floor', 
       directGrants: async () => {
         throw new Error('pg down');
       },
-      roleGrants: async () => [],
+      groupGrants: async () => [],
     };
-    const roles = rolesReturning({ outcome: 'resolved', roles: [] });
-    assert.equal(await resolveCapabilities(alice, roles, broken), undefined);
+    const groups = groupsReturning({ outcome: 'resolved', groups: [] });
+    assert.equal(await resolveCapabilities(alice, groups, broken), undefined);
   });
 });
 
-describe('a role principal is not an audience member', () => {
+describe('a group principal is not an audience member', () => {
   it('resolves to undefined rather than being expanded into its holders', async () => {
-    // Expansion is RoleHolderRegistry's job (#333 phase 3). Doing it here would
+    // Expansion is GroupMemberRegistry's job (#333 phase 3). Doing it here would
     // hide which of the two actually happened.
     const resolved = await resolveCapabilities(
-      { kind: 'role', roleKey: 'approver' },
-      rolesReturning({ outcome: 'resolved', roles: [] }),
+      { kind: 'group', groupKey: 'approver' },
+      groupsReturning({ outcome: 'resolved', groups: [] }),
       new InMemoryGrantStore(),
     );
     assert.equal(resolved, undefined);

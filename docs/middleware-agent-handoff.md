@@ -2312,8 +2312,8 @@ emittiert** — der Transport ist vollständig.
   nur im aktuellen Zeitfenster. `POST /emit` liefert deaktivierte Event-Abonnenten
   unter `suppressed` (ADR-0251).
 
-- **Rollenverwaltung:** `POST /roles` erstellt einen neuen Schlüssel (409 bei Duplikat).
-  `PATCH /roles/:key` ändert das Label, `DELETE /roles/:key` löscht unbenutzte Rollen
+- **Gruppenverwaltung:** `POST /groups` erstellt einen neuen Schlüssel (409 bei Duplikat).
+  `PATCH /groups/:key` ändert das Label, `DELETE /groups/:key` löscht unbenutzte Gruppen
   (409 bei aktiven Inhabern oder Referenzen in aktuellen Workflow-Versionen).
   Unbekannte Rollen liefern 404. Änderungen schreiben Audit-Einträge nach ADR-0100.
 - **Abgeleitete Vorlagen und Freigaben:** `slot:person:<key>` bindet einen Nutzer beim
@@ -4007,8 +4007,8 @@ Actor), `running` wird geflaggt und stoppt an der nächsten Schrittgrenze
 Per-Step-Flag `human.strictApproval` (nur explizites `{approved:true}` führt
 weiter; Designer-Checkbox). Validator liefert jetzt non-blocking `warnings`
 (`timeout_equals_approval`, `approval_fail_open`) — im 201-Response von
-`POST /` und amber im Designer. Rollen-Baton-Änderungen landen im
-`admin_audit` (`conductor.role_holders_change`), verdrahtet über
+`POST /` und amber im Designer. Gruppen-Baton-Änderungen landen im
+`admin_audit` (`conductor.group_members_change`), verdrahtet über
 `wireConductor.auditRoleChange`. Tests: `test/conductorCancelAndStrictApproval.test.ts`.
 Seit #2639 prüft `resolveAwait` jede Antwort gegen `human.responseSchema` (JSON Schema
 2020-12, `checkHumanResponse` in `@idaria/conductor-core`), nach dem Holder-Gate und vor
@@ -4623,7 +4623,7 @@ erste Erinnerung ist ein `reminderInterval` nach der Benachrichtigung fällig
   verbrauchen die Nachricht ohne Wiederholung (ADR 0422, akzeptiertes Restrisiko).
 - Fehlt dem Kanal noch der Proactive-Sender (Boot), bleibt die Nachricht bis
   `OPEN_NOTICE_SENDER_GRACE_MS` (15 min) nach dem Öffnen offen; danach `unreachable`.
-  Rolle ohne aktuellen Holder: `unreachable` plus Log. Ein Await mit bereits gesendeter
+  Gruppe ohne aktuelles Mitglied: `unreachable` plus Log. Ein Await mit bereits gesendeter
   Erinnerung bekommt keine Öffnungsnachricht mehr (Rollback-Fall).
 
 - Pro Schritt abschaltbar: `human.notifyOnOpen: false` schreibt das Await als bereits
@@ -4679,7 +4679,7 @@ Strikt additive SDK-Erweiterung (Teams 0.12.7 / Telegram 0.2.0 laufen
 unverändert): `IncomingTurn.conversationType` (`'direct'|'group'`, absent =
 unknown → wie direct behandelt, Helper `isGroupConversation`),
 `ConversationRoster` (+`partial`-Lower-Bound-Semantik wie
-`roleHolderSource.ts`), typisierte `ConversationMembershipEvent`s
+`groupMemberSource.ts`), typisierte `ConversationMembershipEvent`s
 (`bot_added` inkl. `addedBy` — der Facilitator-Handshake-Trigger,
 `members_added`/`members_removed`) und `TargetedSendProvider` (liefert immer
 nur an EINEN bereits aufgelösten User).
@@ -4693,14 +4693,14 @@ der Kernel die jeweilige Registry verdrahtet hat
 
 **Principal-Auflösung ist Kernel-Sache** (`targetedDeliveryService.ts`,
 Service `targetedSend`, deny-by-default): `user:<id>` → 1 Delivery;
-`role:<key>` → late-bound Fan-out an ALLE aktuellen Holder (Notification, eine
-Delivery pro Holder, KEIN Quorum — anders als Decision-Awaits). Leere Rolle →
-`role_has_no_holders`, Partial-Liste → `role_resolution_partial` (Deliveries
-an bekannte Holder laufen trotzdem), unreachable Holder →
-per-Holder-Diagnostic; nie silent drop, nie Throw. Ohne Postgres degradieren
-role-Sends zu `role_resolution_unavailable`, user-Sends funktionieren.
-Rollen-Auflösung nutzt eine zweite `buildRoleHolderRegistry`-Instanz über
-`conductorWiring.roleStore` (TODO #330: Conductor exponiert seine Registry),
+`group:<key>` → late-bound Fan-out an ALLE aktuellen Mitglieder (Notification, eine
+Delivery pro Member, KEIN Quorum — anders als Decision-Awaits). Leere Gruppe →
+`group_has_no_members`, Partial-Liste → `group_resolution_partial` (Deliveries
+an bekannte Mitglieder laufen trotzdem), unreachable Mitglieder →
+per-Member-Diagnostic; nie silent drop, nie Throw. Ohne Postgres degradieren
+group-Sends zu `group_resolution_unavailable`, user-Sends funktionieren.
+Gruppen-Auflösung nutzt eine zweite `buildGroupMemberRegistry`-Instanz über
+`conductorWiring.groupStore` (TODO #330: Conductor exponiert seine Registry),
 Conversation-Refs kommen aus `conductorWiring.channelBindingStore.getMany`.
 
 `@idaria/plugin-api` **1.7.0**: `TARGETED_SEND_SERVICE_NAME` + Shapes
@@ -4780,14 +4780,14 @@ das Gate, kein Katalogeintrag):
 - **`conductorRoleAssignments`** (`src/conductor/scopedRoleAssignments.ts`):
   Rollen-Writes hart auf Präfix `facilitation-` beschränkt; jede
   Holder-Mutation läuft durch den #759-Audit-Sink
-  (`conductor.role_holders_change`, actor = Plugin bzw. Reaper).
+  (`conductor.group_members_change`, actor = Plugin bzw. Reaper).
 
 **Ephemere Kopplung:** Migration `0010_ephemeral_attachments.sql` +
 `ephemeralAttachmentsStore.ts`. Beide Reap-Pfade (Terminal-Hook in
 `wireConductor.reapIfEphemeral` + `ephemeralReaper.onReaped`) rufen EINEN
 gemeinsamen, in `src/index.ts` VOR wireConductor konstruierten
 Cleanup-Pfad (`disposeEphemeralAttachment`): Binding entfernen,
-Rollen-Holder schließen (auditiert), erst DANN Row löschen. Retry-Wahrheit:
+Gruppen-Mitglieder schließen (auditiert), erst DANN Row löschen. Retry-Wahrheit:
 schlägt das Cleanup fehl (oder läuft der Reaper-Boot-Tick, bevor
 configStore/orchestratorRegistry published sind), bleibt die Row stehen und
 der **Attachment-Sweep** räumt sie nach Ablauf ab — expired `pending`
@@ -6177,7 +6177,7 @@ Ein Plugin deklariert Scopes in `permissions.access_scopes` (Leser:
 `permissions_summary.access_scopes`). Der Betreiber bindet sie auf der
 Consent-Fläche `GET|PUT /api/v1/admin/runtime/installed/:id/grants` an Personen
 (`user:<e-mail>`, `user:<kind>:<id>`, die Form der Verfügbarkeit) und Gruppen
-(`role:<key>`, Conductor-Rollen): Body `access_scopes: { "<scope>": [principals] }`
+(`group:<key>`, Conductor-Gruppen): Body `access_scopes: { "<scope>": [principals] }`
 als vollständige Menge, revisionsgeprüft, `granted_by` aus der Sitzung, Audit
 `access_scope.grant`/`.revoke` je Bindung; die Ansicht zeigt `declared`,
 `granted.access_scopes`, `orphaned_access_scopes`, `access_scopes_unreadable`,
@@ -6219,13 +6219,13 @@ Purge bei Uninstall/Neuinstallation, Prune beim Update nach erfolgreichem
   `AccessScopeRequiredError` wird im Terminal-Handler zu derselben Antwort.
 - **Wer hält einen Scope** (`accessScopes/accessScopeResolver.ts`): Bindung an
   den Principal oder an eine Gruppe, in der er Mitglied ist (Conductor-Snapshot,
-  `RoleMembershipSnapshot.membership`, `unknown` bei Teilantwort), sonst ein
+  `GroupMembershipSnapshot.membership`, `unknown` bei Teilantwort), sonst ein
   Administrator (`access_scope.admin_use`, einmal je Konto, Scope und UTC-Tag,
   `accessScopes/adminUseRecorder.ts`). Unlesbare Bindungen oder Gruppen:
   Ablehnung `unavailable`, Administratoren bleiben durch.
 - **Eine Mitgliedschaftsquelle:** derselbe Conductor-Snapshot beantwortet
-  Verfügbarkeit (`hasRole`), Scope-Gruppen (`membership`) und ist jetzt die
-  Rollenquelle des Audience-Floors (`setPrincipalRoles`, `rolesOf`). Der Floor
+  Verfügbarkeit (`inGroup`), Scope-Gruppen (`membership`) und ist jetzt die
+  Gruppenquelle des Audience-Floors (`setPrincipalGroups`, `groupsOf`). Der Floor
   sucht jede anwesende Person unter ihrem Routing-Principal
   (`participantRoutingPrincipal`, `turnReaders.ts`: Absender = `RoutedSender`,
   sonst Roster-Mail, sonst `user:<kind>:<id>`); eine unvollständige Gruppe schließt den
@@ -9122,8 +9122,8 @@ abgelehnt (Helfer kriegt `Error: hr_red_line_field — field \`wage\``
   wird dem Kanal statt dem adressierten Agenten zugerechnet, bis der Kanal
   vor dem Transkribieren routet.
 
-- **Offen (S1, Spec 2042):** (Gruppen `role:<key>` in der Verfügbarkeit sind
-  seit S5 verdrahtet, siehe „Rollen für die Verfügbarkeit“ am Ende);
+- **Offen (S1, Spec 2042):** (Gruppen `group:<key>` in der Verfügbarkeit sind
+  seit S5 verdrahtet, siehe „Gruppen für die Verfügbarkeit“ am Ende);
   `chatAgent@1` bedient mit Registry nur noch Canvas-Turns (Instanz-Default),
   bis der Canvas pro Agent dispatcht (#2059); die Modellschicht des Guards auf
   `claude-cli` startet pro Prüfung einen CLI-Prozess (Timeout 8 s, fail-closed)
@@ -10229,9 +10229,9 @@ Credentials ab und lässt nur diesen Owner approven/denyen (D2: kein
 Operator-Break-Glass). Daraus folgt eine Vorgabe für alles, was künftig
 Credentials anlegt (Create-Route, Admin-UI): der Owner eines
 `personal`-Credentials **muss** als `user:<idaria_user_id>` gespeichert werden —
-nicht als `sub`/E-Mail, nicht als `role:`. Sonst stimmt kein Session-Principal je
+nicht als `sub`/E-Mail, nicht als `group:`. Sonst stimmt kein Session-Principal je
 mit `ask.owner` überein, und niemand kann das Ask beantworten
-(`role`-Owner lehnt `assertAskableCredential` deshalb schon als `not_askable`
+(`group`-Owner lehnt `assertAskableCredential` deshalb schon als `not_askable`
 ab). Offen im Epic: das agent-aufrufbare Broker-/Ask-Tool, die Benachrichtigung
 des Owners (heute nur per `GET /pending` auffindbar) und die Admin-UIs (P4). Seit #2319: Tool und
 Owner-Benachrichtigung stehen; offen sind die Admin-UIs (#2320). Seit #2383 (ADR-0394) löst der
@@ -13271,7 +13271,7 @@ Fehlschlag mit Grund.
 
 **Vokabular statt Satz.** `ConductorRunErrorCode` (`src/conductor/runError.ts`) ist
 die einzige Quelle: die acht Executor-Codes (`step_not_in_graph`,
-`timer_misconfigured`, `no_role_holder`, `await_timed_out`, `effect_threw`,
+`timer_misconfigured`, `no_group_member`, `await_timed_out`, `effect_threw`,
 `step_timeout`, `resume_no_current_step`, `max_steps_exceeded`) **plus** die vom Engine exportierten
 `StuckCode`-Werte unverändert — `@idaria/conductor-core` klassifiziert längst,
 warum ein Weiterschalten scheitert (`ambiguous_guards`,
@@ -13598,7 +13598,7 @@ Kernel weiß, welches Plugin ruft).
   `targetedSend` (`asAgentSlug`) geht an eine Person, die in irgendeiner
   Konversation vorkommt, die ein Prozess des rufenden Plugins für diesen Agent
   abonniert hat: Roster des Kanals oder Autor einer gespeicherten Nachricht.
-  Sonst `not_permitted`. Rollen-Principals sind für Eigen-Identitäts-DMs
+  Sonst `not_permitted`. Gruppen-Principals sind für Eigen-Identitäts-DMs
   ungültig.
 - **Mentions:** `user` als `user:<id>` oder kanal-native ID; der Kernel löst
   auf die `ChannelUserRef` des Rosters auf (Teams: Entra-Objekt-ID, auch wenn
@@ -13749,7 +13749,7 @@ Pushes hängen an Message-Subscriptions.
   `CONDUCTOR_EPHEMERAL_*`-Quoten
   (gelten für jeden Ephemeral-Run); die Audit-Aktion
   `conductor.facilitation_terminate` für historische Zeilen;
-  Rollenhalter-Bereinigung für Attachment-Zeilen, die noch eine Rolle tragen.
+  Gruppenmitglieder-Bereinigung für Attachment-Zeilen, die noch eine Gruppe tragen.
 - **Rollout:** `idaria-agent-facilitator` 0.7.x funktioniert gegen diesen
   Kernel nicht mehr; Kernel-Deploy, Teams-Kanal und Facilitator 1.0.0 gehören
   in denselben Rollout.
@@ -14161,20 +14161,35 @@ Agenten (Grant, Schalter, Name), baut der Diff ihn neu (Grund `consultation_coll
 Ein Trigger auf `agent_consultation_grants` (0097) meldet `agents_changed`, damit jede
 Replika neu lädt; die Schalter liegen auf `agents` und melden sich über deren Trigger.
 
-### Rollen für die Verfügbarkeit (`hasRole`)
+### Gruppen für die Verfügbarkeit (`inGroup`)
 
-`src/conductor/roleMembership.ts` (`RoleMembershipSnapshot`, Feld `roleMembership` von
-`wireConductor`): synchrone Antwort auf „hat Principal `user:<id>` die Rolle `<key>`?“
-für Verfügbarkeitseinträge `role:<key>`. Halter kommen aus der `RoleHolderRegistry`
+**Benennung (ADR 0463, 2026-12-11):** Eine benannte Menge von Personen heißt im Code `group`,
+ihre Personen `members`; `role`/`holder` gibt es in dieser Bedeutung nicht mehr. Principal
+`group:<key>` (vorher `role:<key>`), Tabellen `conductor_groups` und `conductor_group_members`
+(`group_key`, `member_id`), `audience_group_grants`/`audience_group_denials`, Routen
+`/api/v1/operator/conductors/groups[/:key[/members]]` und
+`/api/v1/admin/audience-grants/groups[/deny]`, Graph-Feld `human.principal.kind: 'group'`,
+Template-Slots `slots.groups` mit `slot:group:<key>`, Run-Fehler `no_group_member`. Core-Migration
+`0154_group_principals.sql` und Conductor-Migration `0023_groups.sql` benennen um und schreiben
+gespeicherte Principals, Kinds, Graphen und Template-Manifeste um; `admin_audit`-Zeilen bleiben,
+wie sie geschrieben wurden. Die alte Schreibweise wird abgelehnt (`retired_principal_kind`,
+`template_retired_slot_kind`), kein Alias. `holder` bleibt für den Halter eines Awaits
+(`resolveAwaitHolders`, `not_a_holder`) und einer Reservierung. `ScopeId` `group:<groupRef>`
+(Skill-Eigentum) ist ein anderer Typ in anderen Spalten; Beleg in ADR 0463 Punkt 8,
+`test/groupPrincipalScopeSeparation.test.ts`. Wächter: `test/groupVocabularyGuard.test.ts`.
+
+`src/conductor/groupMembership.ts` (`GroupMembershipSnapshot`, Feld `groupMembership` von
+`wireConductor`): synchrone Antwort auf „ist Principal `user:<id>` in der Gruppe `<key>`?“
+für Verfügbarkeitseinträge `group:<key>`. Mitglieder kommen aus der `GroupMemberRegistry`
 des Conductors (Zuweisungstabelle + aktivierte Quellen), Refresh alle 30 s und sofort
-nach jeder Rollen-/Zuweisungsänderung dieses Prozesses
-(`ConductorRoleStore.onChange`). Eine teilweise Auflösung zählt als „niemand“, ein
+nach jeder Gruppen-/Zuweisungsänderung dieses Prozesses
+(`ConductorGroupStore.onChange`). Eine teilweise Auflösung zählt als „niemand“, ein
 fehlgeschlagener Refresh behält den letzten Stand, vor dem ersten Refresh hat niemand
-eine Rolle. Der Kernel installiert den Snapshot prozessweit (`setRoleMembership`
+eine Gruppe. Der Kernel installiert den Snapshot prozessweit (`setGroupMembership`
 aus `routing/managementRouter.ts`, auf `globalThis` wegen Doppel-Ladens des Pakets);
-jeder `ManagementRouter` ohne eigenes `hasRole` fragt ihn, also Routing, Auswahl,
+jeder `ManagementRouter` ohne eigenes `inGroup` fragt ihn, also Routing, Auswahl,
 Routing-Tester und Management-Layer. `PUT …/availability` nimmt `user:<id>` und
-`role:<key>` an (Rollenschlüssel behält die Schreibweise). Rollen gelten nur für die
+`group:<key>` an (Gruppenschlüssel behält die Schreibweise). Gruppen gelten nur für die
 Verfügbarkeit, nicht für die Default-Tabelle (§5.6) und nicht für Leserschaften.
 
 ### Operator-API (`middleware/src/routes/operatorConsultation.ts`)
@@ -14207,7 +14222,7 @@ Audit-Aktionen: `agent.consultation_change` (je Agent eine Zeile),
   Label-Layers geschrieben und ist ungelabelt; eine `memory`-Schreibprüfung in die
   Team-Stufe (`~team`) nimmt die Leser des Raums statt der Team-Mitglieder (die Notiz
   trägt die Labels trotzdem); ein Transcript, das außerhalb eines Turns geschrieben
-  wird, bekommt keine Labels; Conductor-Rollenhalter, die per `sub` statt E-Mail
+  wird, bekommt keine Labels; Conductor-Gruppenmitglieder, die per `sub` statt E-Mail
   zugewiesen sind, treffen keinen Kanal-Principal (fail-closed).
 - **`off` mit Grants:** verhindert wird nur das Umschalten auf `off`. Bestehende
   Agenten (kein Backfill) und die Reihenfolge „erst `off`, dann Plugins zuweisen“

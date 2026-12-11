@@ -137,19 +137,19 @@ void describe('ADR 0424 — access scopes on the consent surface', () => {
   void it('binds people and groups, canonical, with the session as granted_by and one audit row each', async () => {
     const h = await makeHarness();
     try {
-      const res = await put(h, { access_scopes: { 'hr.absences': [' user:Erika.Musterfrau@Example.com ', 'role:HR'] } });
+      const res = await put(h, { access_scopes: { 'hr.absences': [' user:Erika.Musterfrau@Example.com ', 'group:HR'] } });
       assert.equal(res.status, 200);
       const body = (await res.json()) as ViewBody;
       assert.deepEqual(body.granted.access_scopes[0], {
         scope: 'hr.absences',
-        principals: ['role:HR', 'user:erika.musterfrau@example.com'],
+        principals: ['group:HR', 'user:erika.musterfrau@example.com'],
       });
       const rows = await h.store.listForPlugin(PLUGIN);
       assert.ok(rows.every((row) => row.grantedBy === OPERATOR));
       assert.deepEqual(
         h.auditRows.map((r) => [r.action, r.target, r.after]),
         [
-          ['access_scope.grant', `plugin:${PLUGIN}`, { plugin: PLUGIN, scope: 'hr.absences', principal: 'role:HR' }],
+          ['access_scope.grant', `plugin:${PLUGIN}`, { plugin: PLUGIN, scope: 'hr.absences', principal: 'group:HR' }],
           ['access_scope.grant', `plugin:${PLUGIN}`, { plugin: PLUGIN, scope: 'hr.absences', principal: 'user:erika.musterfrau@example.com' }],
         ],
       );
@@ -254,7 +254,7 @@ void describe('ADR 0424 — access scopes on the consent surface', () => {
         assert.equal(view.access_scopes_unavailable, true, 'the panel locks editing');
         assert.equal(view.access_scopes_unreadable, undefined);
         assert.ok(view.granted.access_scopes.every((entry) => entry.principals.length === 0), 'nothing is bound');
-        const res = await put(h, { access_scopes: { 'hr.absences': ['role:hr'] } });
+        const res = await put(h, { access_scopes: { 'hr.absences': ['group:hr'] } });
         assert.equal(res.status, 503);
         assert.equal(((await res.json()) as { code: string }).code, 'runtime.access_scopes_unavailable');
       } finally {

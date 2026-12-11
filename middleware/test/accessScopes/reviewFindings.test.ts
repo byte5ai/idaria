@@ -91,7 +91,7 @@ void describe('ADR 0424 — the admin-use recorder', () => {
 void describe('ADR 0424 — bindings audit and odd scope ids', () => {
   void it('records one row with before "unknown" when the prior state could not be read', async () => {
     const store = new InMemoryAccessScopeGrantStore();
-    await store.bind(PLUGIN, 'hr.absences', 'role:hr', 'op');
+    await store.bind(PLUGIN, 'hr.absences', 'group:hr', 'op');
     await store.bind(PLUGIN, 'hr.absences', 'user:a@example.com', 'op');
     const rows: AuditEntryInput[] = [];
     const req = signedInRequest({ email: 'op@example.com' });
@@ -102,10 +102,10 @@ void describe('ADR 0424 — bindings audit and odd scope ids', () => {
 
   void it('handles a scope named like an Object property', () => {
     const grouped = bindingsByScope([
-      { scopeId: 'constructor', principal: 'role:hr', grantedBy: 'op', grantedAt: new Date() },
-      { scopeId: 'constructor', principal: 'role:it', grantedBy: 'op', grantedAt: new Date() },
+      { scopeId: 'constructor', principal: 'group:hr', grantedBy: 'op', grantedAt: new Date() },
+      { scopeId: 'constructor', principal: 'group:it', grantedBy: 'op', grantedAt: new Date() },
     ]);
-    assert.deepEqual(Object.entries(grouped), [['constructor', ['role:hr', 'role:it']]]);
+    assert.deepEqual(Object.entries(grouped), [['constructor', ['group:hr', 'group:it']]]);
     assert.deepEqual(diffBindings({}, grouped).added.length, 2);
     assert.deepEqual(diffBindings(grouped, grouped), { added: [], removed: [] });
   });
@@ -189,8 +189,8 @@ void describe('ADR 0424 — unreadable bindings', () => {
 void describe('ADR 0424 — the kernel’s own clean-up of bindings', () => {
   void it('records what an update or uninstall removed with the kernel as actor', async () => {
     const store = new InMemoryAccessScopeGrantStore();
-    await store.bind(PLUGIN, 'hr.absences', 'role:hr', 'op');
-    await store.bind(PLUGIN, 'hr.birthdays', 'role:hr', 'op');
+    await store.bind(PLUGIN, 'hr.absences', 'group:hr', 'op');
+    await store.bind(PLUGIN, 'hr.birthdays', 'group:hr', 'op');
     const rows: AuditEntryInput[] = [];
     const audit = { record: async (r: AuditEntryInput) => void rows.push(r) };
     assert.equal(await cleanUpBindings(store, PLUGIN, ['hr.absences'], 'update', audit), 1);

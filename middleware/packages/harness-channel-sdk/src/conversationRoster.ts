@@ -22,7 +22,7 @@ export interface ConversationParticipant {
 
 /**
  * A conversation's current membership. Same "absence is a type" discipline as
- * roleHolderSource.ts: an empty `participants` with `partial: false` is a real
+ * groupMemberSource.ts: an empty `participants` with `partial: false` is a real
  * answer ("nobody but you"), while `partial: true` means the source could not
  * read the full roster — nothing may be concluded from an id's absence then.
  */

@@ -6,8 +6,8 @@
 // What it creates (see WORKFORCE below):
 //   - 7 agents: a default contact for Teams, specialists, a consult-only researcher, a
 //     facilitator and a disabled agent;
-//   - availability of every kind: everyone / a role / selected channels / no one;
-//   - the role groups that availability names (seed-roles.mjs), with dev members;
+//   - availability of every kind: everyone / a group / selected channels / no one;
+//   - the groups that availability names (seed-groups.mjs), with dev members;
 //   - consultation grants with different disclosure levels and limits;
 //   - capability (plugin) grants from what the kernel has installed;
 //   - schedules (each arms a trigger) and one routine.
@@ -17,7 +17,7 @@
 // chat to create it, which needs a working LLM key. `--skip-routine` leaves it out.
 import { connect, KernelError } from './kernel-client.mjs';
 import { ensureLlm } from './kernel-ops.mjs';
-import { ensureRoleGroups } from './seed-roles.mjs';
+import { ensureGroups } from './seed-groups.mjs';
 
 const ROUTINE_TURN_TIMEOUT_MS = 240_000;
 const SEED_CHAT_SESSION = 'idaria-dev-seed';
@@ -40,7 +40,7 @@ const WORKFORCE = {
       name: 'Mira',
       description: 'Vertrieb. Angebote, Pipeline und Kundenhistorie.',
       plugins: ['@idaria/plugin-quality-guard', 'kernel:processMemory', 'kernel:triggers'],
-      availability: { everyone: false, channels: ['teams'], principals: ['role:vertrieb'] },
+      availability: { everyone: false, channels: ['teams'], principals: ['group:vertrieb'] },
       consultation: { consultable: true, mayConsult: true },
     },
     {
@@ -48,7 +48,7 @@ const WORKFORCE = {
       name: 'Jonas',
       description: 'Buchhaltung. Rechnungen, offene Posten und Zahlungseingänge.',
       plugins: ['@idaria/plugin-privacy-guard', 'kernel:calendar'],
-      availability: { everyone: false, channels: null, principals: ['role:buchhaltung'] },
+      availability: { everyone: false, channels: null, principals: ['group:buchhaltung'] },
       consultation: { consultable: true, mayConsult: false },
     },
     {
@@ -80,7 +80,7 @@ const WORKFORCE = {
       description: 'IT-Betrieb (pausiert). Wartungsfenster und Störungsmeldungen.',
       status: 'disabled',
       plugins: ['kernel:triggers'],
-      availability: { everyone: false, channels: ['teams'], principals: ['role:it'] },
+      availability: { everyone: false, channels: ['teams'], principals: ['group:it'] },
     },
   ],
   // from → to. disclosure keys: context, source[:<system>], classification[:<class>], default.
@@ -224,7 +224,7 @@ async function main() {
   const grantable = new Set(catalog.items.filter((i) => i.capability).map((i) => i.id));
 
   // Before the agents: their availability names these groups.
-  await ensureRoleGroups(k, log, process.env.IDARIA_DEV_ADMIN_EMAIL ?? '');
+  await ensureGroups(k, log, process.env.IDARIA_DEV_ADMIN_EMAIL ?? '');
 
   for (const agent of WORKFORCE.agents) {
     await ensureAgent(k, agent);

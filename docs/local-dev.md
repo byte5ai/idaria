@@ -100,8 +100,8 @@ Die Daten stehen oben in der Datei (`WORKFORCE`).
 | Otto | IT-Betrieb | Rolle `it`, Teams | deaktiviert |
 
 Die drei Rollen sind Gruppen (ADR 0424): der Seed legt `vertrieb`, `buchhaltung` und `it` über die
-Conductor-Rollenrouten an (`seed-roles.mjs`), je mit fiktiven Mitgliedern (`…@example.com`) und
-dem lokalen Admin aus `dev.env`. Ohne Gruppe erreicht `role:<key>` niemanden.
+Conductor-Gruppenrouten an (`seed-groups.mjs`), je mit fiktiven Mitgliedern (`…@example.com`) und
+dem lokalen Admin aus `dev.env`. Ohne Gruppe erreicht `group:<key>` niemanden.
 
 Rückfrage-Freigaben: Karen → Paul (`full`), Karen → Jonas (`aggregate`, Kontext nur `existence`),
 Mira → Jonas (`redacted`, nur Teams, 20/Tag), Mira → Paul (`full`), Lea → Karen (`redacted`,

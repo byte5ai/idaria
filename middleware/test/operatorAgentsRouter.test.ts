@@ -4484,16 +4484,16 @@ describe('createOperatorAgentsRouter', () => {
     assert.deepEqual(list.agents.find((a) => a.slug === 'pub')?.availability, expected);
     assert.equal('fallback_agent_id' in list, false);
 
-    // Groups are Conductor roles (spec §5.3): accepted, the role key keeps
-    // its case; anything that is neither a user nor a role is refused.
+    // Groups are Conductor groups (spec §5.3): accepted, the group key keeps
+    // its case; anything that is neither a user nor a group is refused.
     const group = await fetch(`${baseUrl}/pub/availability`, {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ everyone: false, channels: null, principals: ['role:Sales-Team', 'user:Ben@Example.com'] }),
+      body: JSON.stringify({ everyone: false, channels: null, principals: ['group:Sales-Team', 'user:Ben@Example.com'] }),
     });
     assert.equal(group.status, 200);
     assert.deepEqual(((await group.json()) as { availability: { principals: string[] } }).availability.principals.sort(), [
-      'role:Sales-Team',
+      'group:Sales-Team',
       'user:ben@example.com',
     ]);
     const bogus = await fetch(`${baseUrl}/pub/availability`, {

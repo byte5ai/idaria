@@ -31,6 +31,7 @@ import type {
 } from './types.js';
 import { localizedTextProblem, resolveLocalizedText } from './localizedText.js';
 import { applyTextSlots, extractTextSlotRefs, TEXT_SLOT_PREFIX } from './textSlots.js';
+import { retiredManifestNameErrors } from './retiredNames.js';
 import { validate } from './validate.js';
 
 export { resolveLocalizedText } from './localizedText.js';
@@ -41,7 +42,7 @@ const SLOT_PREFIX = 'slot:';
 const SLOT_TOKEN: Record<TemplateSlotKind, string> = {
   agents: 'agent',
   actions: 'action',
-  roles: 'role',
+  groups: 'group',
   people: 'person',
   events: 'event',
   channels: 'channel',
@@ -81,7 +82,7 @@ function slotFields(graph: WorkflowGraph): SlotField[] {
     }
     const human = s.human;
     if (human) {
-      const kind = human.principal.kind === 'role' ? 'roles' : 'people';
+      const kind = human.principal.kind === 'group' ? 'groups' : 'people';
       fields.push({ nodeId: s.id, kind, value: human.principal.ref, set: (next) => { human.principal.ref = next; } });
       fields.push({ nodeId: s.id, kind: 'channels', value: human.channel, set: (next) => { human.channel = next; } });
     }
@@ -271,10 +272,13 @@ export function checkTemplateManifest(
     });
   }
 
+  // ADR 0463 — `slots.roles` is a retired spelling; say so by name.
+  errors.push(...retiredManifestNameErrors(manifest));
+
   const graphResult = validate(manifest.graph);
   errors.push(...graphResult.errors);
   // On a shape failure the graph cannot be walked structurally — slot checks would be noise.
-  const shapeOk = !graphResult.errors.some((e) => e.code === 'shape');
+  const shapeOk = !graphResult.errors.some((e) => e.code === 'shape' || e.code === 'retired_principal_kind');
 
   // Route-facing entry point: the manifest is arbitrary JSON, so `slots` (and each
   // kind's declaration list) must be shape-checked before walking — a malformed

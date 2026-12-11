@@ -192,7 +192,7 @@ describe('ConductorAwaitStore — a row parked before the fix', () => {
   }
 
   const row = {
-    id: 'aw1', run_id: 'run1', step_id: 'hr-checklist', principal_kind: 'role', principal_ref: 'role-hr',
+    id: 'aw1', run_id: 'run1', step_id: 'hr-checklist', principal_kind: 'group', principal_ref: 'group-hr',
     channel_type: 'teams', quorum: 'any', reminder_interval_ms: null, deadline_at: null,
     fallback_transition_id: null, status: 'waiting', unreachable: false, created_at: new Date(0),
   };
@@ -274,7 +274,7 @@ function makeHarness(graph: WorkflowGraph, agentText = 'ok') {
       runAgentStep: async () => ({ result: { text: agentText }, actor: { kind: 'agent', agentSlug: 'x' } }),
       runActionStep: async () => ({ result: { text: 'action' }, actor: { kind: 'action' } }),
     } as never,
-    resolveRoleHolders: async () => ({ holders: ['user-1'], partial: false, bySource: [] }),
+    resolveGroupMembers: async () => ({ members: ['user-1'], partial: false, bySource: [] }),
   });
   return { executor, awaitsCreated, awaitRows, run };
 }
@@ -289,7 +289,7 @@ function instantiate(id: string, mapping: Parameters<typeof applyTemplateSlots>[
 
 const ONBOARDING = {
   agents: { notifier: 'fallback' },
-  roles: { hr: 'role-hr', it: 'role-it', manager: 'role-manager' },
+  groups: { hr: 'group-hr', it: 'group-it', manager: 'group-manager' },
   channels: { delivery: 'teams' },
 };
 
@@ -328,7 +328,7 @@ describe('ConductorRunExecutor — the await an approver actually reads', () => 
   it('the weekly report await carries the composing step result, not {{steps.compose.text}}', async () => {
     const graph = instantiate('weekly-report', {
       agents: { reporter: 'fallback' },
-      roles: { recipient: 'role-team' },
+      groups: { recipient: 'group-team' },
       channels: { delivery: 'teams' },
     });
     const { executor, awaitsCreated } = makeHarness(graph, 'Highlights: shipped the conductor fix.');
@@ -347,7 +347,7 @@ describe('ConductorRunExecutor — the await an approver actually reads', () => 
   it('the expense-approval escalation await renders after a deadline passes', async () => {
     const graph = instantiate('expense-approval', {
       agents: { summarizer: 'fallback', notifier: 'fallback' },
-      roles: { approver: 'role-approver', 'escalation-approver': 'role-cfo' },
+      groups: { approver: 'group-approver', 'escalation-approver': 'group-cfo' },
       channels: { delivery: 'teams' },
     });
     const { executor, awaitsCreated, awaitRows } = makeHarness(graph, 'Taxi to the airport, 42 EUR, within policy.');
@@ -372,7 +372,7 @@ describe('ConductorRunExecutor — the await an approver actually reads', () => 
   it('the notify-and-escalate escalation await renders after a deadline passes', async () => {
     const graph = instantiate('notify-and-escalate', {
       agents: { triage: 'fallback', notifier: 'fallback' },
-      roles: { 'on-duty': 'role-oncall', escalation: 'role-lead' },
+      groups: { 'on-duty': 'group-oncall', escalation: 'group-lead' },
       events: { incident: 'teams.message.posted' },
       channels: { delivery: 'teams' },
     });
@@ -388,7 +388,7 @@ describe('ConductorRunExecutor — the await an approver actually reads', () => 
     assert.equal(awaitsCreated.length, 2);
     assert.equal(
       awaitsCreated[1]!.message,
-      'Escalation: the incident (payments API 500s) was not acknowledged by the on-duty role within 4 hours. ' +
+      'Escalation: the incident (payments API 500s) was not acknowledged by the on-duty group within 4 hours. ' +
         'Please take over. Triage note: Checkout is down for EU customers.',
     );
   });

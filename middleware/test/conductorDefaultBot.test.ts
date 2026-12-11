@@ -246,7 +246,7 @@ const attachment: EphemeralAttachment = {
   agentSlug: 'fallback',
   channelType: 'teams',
   channelKey: 'conv-1',
-  roleKey: null,
+  groupKey: null,
   state: 'attached',
   expiresAt: new Date(Date.now() + 60_000),
 };

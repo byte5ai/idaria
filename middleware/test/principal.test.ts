@@ -4,7 +4,7 @@
  * The assertions that matter here are the ones covering the two ways this type
  * could be quietly wrong:
  *
- *  1. **The two kinds canonicalize differently** (user: trim+lowercase, role:
+ *  1. **The two kinds canonicalize differently** (user: trim+lowercase, group:
  *     trim only). Collapsing them is a silent routing bug in either direction.
  *  2. **A reference may contain colons**, because `coreApi.resolveIdentity`
  *     builds `` `${kind}:${id}` `` platform ids. Parsing must split on the
@@ -35,35 +35,35 @@ describe('canonicalization is asymmetric by kind, and that is deliberate', () =>
     assert.equal(canonicalizePrincipalRef('user', '  Jane@Co.COM '), 'jane@co.com');
   });
 
-  it('role keys keep their case, because createRole writes them verbatim', () => {
+  it('group keys keep their case, because createGroup writes them verbatim', () => {
     // Lowercasing here would stop matching every mixed-case row already in a
-    // live deployment's `conductor_roles` table.
-    assert.equal(canonicalizePrincipalRef('role', '  Head-Of-Sales '), 'Head-Of-Sales');
+    // live deployment's `conductor_groups` table.
+    assert.equal(canonicalizePrincipalRef('group', '  Head-Of-Sales '), 'Head-Of-Sales');
   });
 
   it('the two rules actually differ for the same input', () => {
     const raw = 'Approver';
-    assert.notEqual(canonicalizePrincipalRef('user', raw), canonicalizePrincipalRef('role', raw));
+    assert.notEqual(canonicalizePrincipalRef('user', raw), canonicalizePrincipalRef('group', raw));
   });
 });
 
 describe('makePrincipal', () => {
   it('canonicalizes per kind', () => {
     assert.deepEqual(makePrincipal('user', ' A@B.COM '), { kind: 'user', userId: 'a@b.com' });
-    assert.deepEqual(makePrincipal('role', ' Approver '), { kind: 'role', roleKey: 'Approver' });
+    assert.deepEqual(makePrincipal('group', ' Approver '), { kind: 'group', groupKey: 'Approver' });
   });
 
   it('refuses an empty reference rather than minting an unmatchable principal', () => {
     assert.equal(makePrincipal('user', ''), undefined);
     assert.equal(makePrincipal('user', '   '), undefined);
-    assert.equal(makePrincipal('role', '\t'), undefined);
+    assert.equal(makePrincipal('group', '\t'), undefined);
   });
 });
 
 describe('parsePrincipal', () => {
   it('parses both kinds', () => {
     assert.deepEqual(parsePrincipal('user:jane@co.com'), { kind: 'user', userId: 'jane@co.com' });
-    assert.deepEqual(parsePrincipal('role:Approver'), { kind: 'role', roleKey: 'Approver' });
+    assert.deepEqual(parsePrincipal('group:Approver'), { kind: 'group', groupKey: 'Approver' });
   });
 
   it('splits on the FIRST colon — a platform id like `user:teams:<oid>` survives whole', () => {
@@ -74,7 +74,7 @@ describe('parsePrincipal', () => {
   });
 
   it('round-trips through formatPrincipal', () => {
-    for (const wire of ['user:teams:29:1a2b3c', 'role:Head-Of-Sales', 'user:jane@co.com']) {
+    for (const wire of ['user:teams:29:1a2b3c', 'group:Head-Of-Sales', 'user:jane@co.com']) {
       const parsed = parsePrincipal(wire);
       assert.ok(parsed, wire);
       assert.equal(formatPrincipal(parsed), wire);
@@ -84,7 +84,8 @@ describe('parsePrincipal', () => {
   it('returns undefined — never a user — for anything unparseable', () => {
     // An unrecognised prefix falling back to `user` would route an approval to
     // a person who does not exist.
-    for (const bad of [undefined, '', '   ', 'jane@co.com', 'group:eng', ':jane', 'user:', 'user:   ']) {
+    // `role:` is the prefix a group had before ADR 0463; it is not read any more.
+    for (const bad of [undefined, '', '   ', 'jane@co.com', 'team:eng', 'role:eng', ':jane', 'user:', 'user:   ']) {
       assert.equal(parsePrincipal(bad), undefined, JSON.stringify(bad));
     }
   });
@@ -99,27 +100,27 @@ describe('principalsEqual', () => {
     assert.ok(principalsEqual({ kind: 'user', userId: 'a' }, { kind: 'user', userId: 'a' }));
   });
 
-  it('a role is never a user, even spelled identically', () => {
-    // `role:` is a late-bound indirection resolved through the role resolver;
+  it('a group is never a user, even spelled identically', () => {
+    // `group:` is a late-bound indirection resolved through the group resolver;
     // treating it as the person of the same name skips that expansion.
     const asUser: Principal = { kind: 'user', userId: 'approver' };
-    const asRole: Principal = { kind: 'role', roleKey: 'approver' };
-    assert.equal(principalsEqual(asUser, asRole), false);
+    const asGroup: Principal = { kind: 'group', groupKey: 'approver' };
+    assert.equal(principalsEqual(asUser, asGroup), false);
   });
 });
 
 describe('principalRef', () => {
   it('reads the kind-appropriate field', () => {
     assert.equal(principalRef({ kind: 'user', userId: 'u1' }), 'u1');
-    assert.equal(principalRef({ kind: 'role', roleKey: 'r1' }), 'r1');
+    assert.equal(principalRef({ kind: 'group', groupKey: 'r1' }), 'r1');
   });
 });
 
 describe('the kind list matches the Conductor schema constraint', () => {
-  it('is exactly the two kinds `principal_kind IN (user, role)` allows', () => {
+  it('is exactly the two kinds `principal_kind IN (user, group)` allows', () => {
     // `conductor/migrations/0001_conductor.sql:77`. A third kind added here
     // without a migration would be rejected by the database at write time.
-    assert.deepEqual([...PRINCIPAL_KINDS].sort(), ['role', 'user']);
+    assert.deepEqual([...PRINCIPAL_KINDS].sort(), ['group', 'user']);
   });
 });
 

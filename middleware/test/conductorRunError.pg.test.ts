@@ -145,7 +145,7 @@ describe('ConductorRunStore — stored failure cause (pg)', { skip: !pgAvailable
 
   it('keeps a recovered step\'s cause on the step only — the run is not stamped failed', async () => {
     const { runId, claimedBy } = await newRun();
-    // A human step skipped for want of a holder, taking its in-graph fallback.
+    // A human step skipped for want of a member, taking its in-graph fallback.
     await runStore.recordStepAndAdvance({
       runId,
       seq: 0,
@@ -157,10 +157,10 @@ describe('ConductorRunStore — stored failure cause (pg)', { skip: !pgAvailable
       context: {},
       status: 'running',
       claimedBy,
-      error: runError('no_role_holder', "human step 's1' has no reachable holder for role 'reviewer'"),
+      error: runError('no_group_member', "human step 's1' has no reachable member for group 'reviewer'"),
     });
 
-    assert.equal((await stepRow(runId, 0)).error_code, 'no_role_holder');
+    assert.equal((await stepRow(runId, 0)).error_code, 'no_group_member');
     let run = await runRow(runId);
     assert.equal(run.status, 'running');
     assert.equal(run.error_code, null, 'a mid-run cause must not stamp the run');
@@ -183,7 +183,7 @@ describe('ConductorRunStore — stored failure cause (pg)', { skip: !pgAvailable
     assert.equal(run.error_code, null);
     assert.equal(run.error_message, null);
     // The step row still remembers that a human was skipped.
-    assert.equal((await stepRow(runId, 0)).error_code, 'no_role_holder');
+    assert.equal((await stepRow(runId, 0)).error_code, 'no_group_member');
   });
 
   it('reads an unrecognised stored code as "cause not recorded", keeping the message', async () => {

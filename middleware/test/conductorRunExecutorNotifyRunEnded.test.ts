@@ -74,7 +74,7 @@ function makeHarness(opts: { fallbackTransitionId?: string | null } = {}): Harne
     runStore: runStore as never,
     awaitStore: awaitStore as never,
     effects: {} as never,
-    resolveRoleHolders: async () => ({ holders: [], partial: false, bySource: [] }),
+    resolveGroupMembers: async () => ({ members: [], partial: false, bySource: [] }),
     notifyRunEnded: (endedRun) => notified.push(endedRun),
   });
   return { executor, notified };
@@ -134,7 +134,7 @@ describe('ConductorRunExecutor — notifyRunEnded (issue #437)', () => {
       runStore: runStore as never,
       awaitStore: awaitStore as never,
       effects: {} as never,
-      resolveRoleHolders: async () => ({ holders: [], partial: false, bySource: [] }),
+      resolveGroupMembers: async () => ({ members: [], partial: false, bySource: [] }),
       notifyRunEnded: () => {
         throw new Error('dispatcher blew up');
       },

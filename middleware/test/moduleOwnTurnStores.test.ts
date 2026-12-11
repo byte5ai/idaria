@@ -80,12 +80,12 @@ describe('#2662 module-private kernel state', () => {
     assert.notEqual(holder[Symbol.for('idaria.liveTurns')], liveTurns());
   });
 
-  it('a role lookup set under the old global key grants no role', async () => {
-    const { installedPrincipalRoles } = await import('@idaria/orchestrator');
+  it('a group lookup set under the old global key grants no group', async () => {
+    const { installedPrincipalGroups } = await import('@idaria/orchestrator');
     const holder = globalThis as unknown as Record<symbol, unknown>;
     holder[Symbol.for('idaria.routing.principalRoles')] = () => ({ roles: ['admin'], partial: false });
     try {
-      assert.equal(installedPrincipalRoles(), undefined);
+      assert.equal(installedPrincipalGroups(), undefined);
     } finally {
       delete holder[Symbol.for('idaria.routing.principalRoles')];
     }
@@ -120,8 +120,8 @@ describe('#2697 writers and openers are one-time boot handles', () => {
   it('the package index exports none of them', () => {
     const index = orchestratorIndex as unknown as Record<string, unknown>;
     for (const name of [
-      'setRoleMembership',
-      'setPrincipalRoles',
+      'setGroupMembership',
+      'setPrincipalGroups',
       'setRoomAccess',
       'setTeamRoomAccess',
       'runAsEngineTurn',

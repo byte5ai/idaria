@@ -92,17 +92,17 @@ describe('ConductorAwaitStore — stored message rendering (pg)', { skip: !pgAva
   async function parkLegacyAwait(
     runId: string,
     message: string,
-    opts?: { reminderIntervalMs?: number; deadlineAt?: Date; principalKind?: 'user' | 'role' | 'timer' },
+    opts?: { reminderIntervalMs?: number; deadlineAt?: Date; principalKind?: 'user' | 'group' | 'timer' },
   ): Promise<string> {
     const r = await pool.query<{ id: string }>(
       `INSERT INTO conductor_awaits
          (run_id, step_id, principal_kind, principal_ref, channel_type, message, quorum,
           reminder_interval_ms, deadline_at, created_at, last_reminder_at)
-       VALUES ($1, 's1', $2, 'role-hr', 'teams', $3, 'any', $4, $5, now() - interval '1 day', NULL)
+       VALUES ($1, 's1', $2, 'group-hr', 'teams', $3, 'any', $4, $5, now() - interval '1 day', NULL)
        RETURNING id`,
       [
         runId,
-        opts?.principalKind ?? 'role',
+        opts?.principalKind ?? 'group',
         message,
         opts?.reminderIntervalMs ?? null,
         opts?.deadlineAt ?? null,
@@ -172,8 +172,8 @@ describe('ConductorAwaitStore — stored message rendering (pg)', { skip: !pgAva
     const created = await awaitStore.create({
       runId,
       stepId: 's1',
-      principalKind: 'role',
-      principalRef: 'role-hr',
+      principalKind: 'group',
+      principalRef: 'group-hr',
       channelType: 'teams',
       message: RENDERED,
       quorum: 'any',

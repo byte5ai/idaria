@@ -1301,7 +1301,7 @@ deliberately data-only:
   `plugin:<pluginId>:<name>` so a plugin can never shadow a bundled or
   user template id; the manifest must pass
   `checkTemplateManifest({ strict: true })` — undeclared concrete refs
-  (agents/actions/roles/events/channels) are rejected as
+  (agents/actions/groups/events/channels) are rejected as
   confusion/exfiltration vectors pointing at install-local entities — and
   every cron trigger value must pass `isValidCron`. Any violation fails the
   install with `install.template_invalid` and the per-template findings.
@@ -2496,14 +2496,14 @@ tool scopes and publishes `ctx.accessScopes` (the one feature test) since plugin
   kernel accessor (not writable, not configurable) that reads the kernel's own record of the
   request, and every plugin route clears it first. Bindings live in
   `plugin_access_scope_grants` (migration 0144), written only by the consent surface; group
-  membership comes from the Conductor's role snapshot, the same one availability and the
+  membership comes from the Conductor's group snapshot, the same one availability and the
   audience floor read. A Teams caller's person and administrator status are cached for 30 s
   per `oid`: a disabled account or a removed allow-list entry takes effect there up to 30 s
   later, like the group snapshot. `scope` with `body: 'raw'` is refused at registration: a raw body is
   buffered before authentication.
 
 - **Model.** A plugin declares scopes in `permissions.access_scopes`; the operator binds each
-  to people (`user:<e-mail>`, as for availability) and groups (Conductor roles) on the plugin's
+  to people (`user:<e-mail>`, as for availability) and groups (Conductor groups) on the plugin's
   consent surface; the kernel checks a scope at a route registered with `{ scope }`
   (`'session'`, `'teams-sso'`; after authentication, before the body parser) and at a tool
   registered with `{ accessScope }`, per call, for everyone the turn's answer reaches.
@@ -5648,17 +5648,17 @@ explicit here so a deployment can reason about them:
   the load-bearing backstop for every cancel race. Run-ended webhook
   notifications are at-least-once — in the narrow expire-vs-cancel race a
   subscriber can see the event twice.
-- **Who may approve is decided by role batons — and every baton move is
-  audited.** Any authenticated operator can assign any role holder, including
+- **Who may approve is decided by group batons — and every baton move is
+  audited.** Any authenticated operator can assign any group member, including
   themselves; in the current single-role system ('admin' until roles split,
   `src/auth/sessionJwt.ts`) a permission gate on that route would gate
   nothing, so the control with teeth is the audit trail: every add/remove
-  lands in `admin_audit` as `conductor.role_holders_change` with actor,
-  role, and the resulting holder set. Role creation, label changes and deletion
-  also write `conductor.role_created`, `conductor.role_updated` and
-  `conductor.role_deleted` with the session actor and stored role details.
+  lands in `admin_audit` as `conductor.group_members_change` with actor,
+  group, and the resulting member set. Group creation, label changes and deletion
+  also write `conductor.group_created`, `conductor.group_updated` and
+  `conductor.group_deleted` with the session actor and stored group details.
   <!-- TODO(roles-split): when user roles split beyond 'admin', add a
-       permission gate on POST/DELETE /roles/:key/holders (four-eyes or
+       permission gate on POST/DELETE /groups/:key/members (four-eyes or
        admin-only) — the audit trail alone stops being sufficient the moment
        non-admin operators exist. -->
 - **Template sharing separates author and reviewer when another active operator
@@ -5667,9 +5667,9 @@ explicit here so a deployment can reason about them:
   the audit entry. Submit, approve and reject record the actor, status and
   version under ADR-0100. Sharing a new version requires a new review
   (ADR-0253).
-- **Role batons now also decide who RECEIVES targeted reports (#330 B3).**
-  The `targetedSend` kernel service resolves `role:<key>` addressees through
-  the SAME holder registry the executor uses for approvals (one instance,
+- **Group batons now also decide who RECEIVES targeted reports (#330 B3).**
+  The `targetedSend` kernel service resolves `group:<key>` addressees through
+  the SAME member registry the executor uses for approvals (one instance,
   exposed from `wireConductor` — "who may approve" and "who gets the report"
   cannot drift). That widens the blast radius of the unaudited-but-logged
   self-assignment above: assigning yourself a role means receiving every
@@ -5966,7 +5966,7 @@ kernel's only `LISTEN` consumer:
 What does not depend on notifications at all: execution scopes, conversation
 reservations, kill switches and grants. They are read from the database at
 every authorization. The Conductor's triggers (`conductor_await_resolved`,
-`conductor_role_changed`) send notifications nobody in the kernel listens to.
+`conductor_group_changed`) send notifications nobody in the kernel listens to.
 
 **For a new listener:** a payload is at most a key to look up, never a fact.
 Use `ReloadBus` rather than a `LISTEN` of your own.
@@ -6656,7 +6656,7 @@ own. The rules below replace that.
    minted; the route answers 409 `credential_ask.not_actionable`.
    `revokeCredential` is a single `UPDATE credentials` that never touches
    `credential_asks`, so the two lock orders cannot deadlock.
-7. **Role-owned personal credentials are no longer askable.** Approval is
+7. **Group-owned personal credentials are no longer askable.** Approval is
    bound to the session principal, which is always a user. An ask addressed
    to a `role` owner could never be answered by anyone, so creating one is
    refused as `not_askable`.
@@ -9058,7 +9058,7 @@ row lock (`FOR SHARE OF w`) and re-checks `reaped_at`; the one interleaving a
 lock cannot close (a write committing after the purge's snapshot) is swept by
 `purgeReapedRunState` on every reaper tick. The FK cascades if a run row is
 ever hard-deleted. The Facilitator's snapshot carries phase, progress, nudge
-count, role key and channel type — deliberately no inviter identity.
+count, group key and channel type — deliberately no inviter identity.
 
 **Logs.** Caller-controlled text (agentId, cancel reason, error messages) has
 control characters replaced and its length capped before it reaches a log

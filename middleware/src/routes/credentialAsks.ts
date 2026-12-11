@@ -106,7 +106,7 @@ function parseDate(value: unknown): Date | undefined {
 }
 
 /** Only `user:` principals are accepted — same reasoning as
- *  `audience/routes.ts`'s `parseUserPrincipal`: a `role:` requester or owner
+ *  `audience/routes.ts`'s `parseUserPrincipal`: a `group:` requester or owner
  *  is an indirection over holders, not a subject that can own a credential
  *  or be the one who approves. */
 function parseUserPrincipal(userId: string): Principal | undefined {
@@ -146,8 +146,8 @@ function rejectClientIdentity(res: Response, source: Record<string, unknown>, fi
 
 function samePrincipal(a: Principal, b: Principal): boolean {
   if (a.kind !== b.kind) return false;
-  const refA = makePrincipal(a.kind, a.kind === 'user' ? a.userId : a.roleKey);
-  const refB = makePrincipal(b.kind, b.kind === 'user' ? b.userId : b.roleKey);
+  const refA = makePrincipal(a.kind, a.kind === 'user' ? a.userId : a.groupKey);
+  const refB = makePrincipal(b.kind, b.kind === 'user' ? b.userId : b.groupKey);
   return refA !== undefined && refB !== undefined && principalRef(refA) === principalRef(refB);
 }
 
@@ -388,5 +388,5 @@ function askBody(ask: CredentialAsk): Record<string, unknown> {
 }
 
 function principalRef(principal: Principal): string {
-  return principal.kind === 'user' ? principal.userId : principal.roleKey;
+  return principal.kind === 'user' ? principal.userId : principal.groupKey;
 }

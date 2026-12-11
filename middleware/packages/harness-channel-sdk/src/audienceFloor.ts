@@ -66,11 +66,11 @@ import type { Principal } from './principal.js';
 /**
  * An opaque capability token — `'tool:web_search'`, `'memory:read:/notes'`.
  *
- * Deliberately a string and deliberately NOT a role. Intersecting role *labels*
- * would be wrong in a way that looks right: two people with different roles may
+ * Deliberately a string and deliberately NOT a group. Intersecting group *labels*
+ * would be wrong in a way that looks right: two people with different groups may
  * well share a right, and intersecting `{'admin'} ∩ {'approver'}` yields nothing
  * while both principals can in fact do the thing. The floor intersects what
- * people MAY DO, and the mapping from roles to capabilities belongs to the grant
+ * people MAY DO, and the mapping from groups to capabilities belongs to the grant
  * store, not here.
  */
 export type Capability = string;
@@ -143,7 +143,7 @@ export type Audience =
  * it is nothing"; `closed` means "we could not establish the room". The first is
  * a policy outcome, the second is an outage — and an operator staring at a
  * blocked workflow needs to tell them apart. Same reasoning as `partial` on
- * #333's role lookups.
+ * #333's group lookups.
  */
 export type AudienceFloor =
   | {
@@ -250,11 +250,11 @@ export async function resolveAudience<TParticipant>(
  *
  * ## A denial beats a grant, rather than merely being absent from one
  *
- * Subtracting denials AFTER the intersection is what makes them override roles.
+ * Subtracting denials AFTER the intersection is what makes them override groups.
  * If a prohibition were expressed as "simply do not grant it", then adding any
- * role that happens to confer the capability would silently lift it — an
+ * group that happens to confer the capability would silently lift it — an
  * operator's explicit "this person must never do X" would be undone by an
- * unrelated role assignment somewhere else.
+ * unrelated group assignment somewhere else.
  */
 export function audienceFloor(audience: Audience): AudienceFloor {
   if (audience.kind === 'unknown') {

@@ -27,7 +27,7 @@ import { isValidCron } from '../src/scheduler/cron.js';
 
 const TEMPLATES_DIR = join(dirname(fileURLToPath(import.meta.url)), '../src/conductor/templates');
 
-const SLOT_KINDS: readonly TemplateSlotKind[] = ['agents', 'actions', 'roles', 'events', 'channels'];
+const SLOT_KINDS: readonly TemplateSlotKind[] = ['agents', 'actions', 'groups', 'events', 'channels'];
 
 const files = readdirSync(TEMPLATES_DIR)
   .filter((f) => f.endsWith('.json'))
@@ -55,7 +55,7 @@ function syntheticKnownRefs(mapping: TemplateSlotMapping): KnownRefs {
   return {
     agentIds: Object.values(mapping.agents ?? {}),
     actionIds: Object.values(mapping.actions ?? {}),
-    roleKeys: Object.values(mapping.roles ?? {}),
+    groupKeys: Object.values(mapping.groups ?? {}),
     eventIds: Object.values(mapping.events ?? {}),
   };
 }

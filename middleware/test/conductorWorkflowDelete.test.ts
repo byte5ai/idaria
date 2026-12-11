@@ -164,7 +164,7 @@ async function makeHarness(): Promise<Harness> {
     workflowStore,
     runStore: {},
     awaitStore: {},
-    roleStore: {},
+    groupStore: {},
     scheduleStore: {},
     executor: {},
     eventRouter: {},
