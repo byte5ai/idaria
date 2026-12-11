@@ -5,8 +5,8 @@
     "de": "Wöchentlicher Statusbericht"
   },
   "description": {
-    "en": "Every Monday at 08:00 UTC a reporting agent composes a status report and delivers it to a recipient role for review. Publishing this workflow with the schedule enabled starts the weekly cadence.",
-    "de": "Jeden Montag um 08:00 UTC verfasst ein Reporting-Agent einen Statusbericht und stellt ihn einer Empfängerrolle zur Durchsicht zu. Wird der Workflow mit aktiviertem Zeitplan veröffentlicht, startet der wöchentliche Rhythmus."
+    "en": "Every Monday at 08:00 UTC a reporting agent composes a status report and delivers it to a recipient group for review. Publishing this workflow with the schedule enabled starts the weekly cadence.",
+    "de": "Jeden Montag um 08:00 UTC verfasst ein Reporting-Agent einen Statusbericht und stellt ihn einer Empfängergruppe zur Durchsicht zu. Wird der Workflow mit aktiviertem Zeitplan veröffentlicht, startet der wöchentliche Rhythmus."
   },
   "useCase": {
     "en": "reporting",
@@ -27,7 +27,7 @@
         "id": "review",
         "kind": "human",
         "human": {
-          "principal": { "kind": "role", "ref": "slot:role:recipient" },
+          "principal": { "kind": "group", "ref": "slot:group:recipient" },
           "channel": "slot:channel:delivery",
           "message": "The weekly status report is ready: {{steps.compose.text}}",
           "quorum": "any"
@@ -52,16 +52,16 @@
         }
       }
     ],
-    "roles": [
+    "groups": [
       {
         "key": "recipient",
         "label": {
-          "en": "Recipient role",
-          "de": "Empfängerrolle"
+          "en": "Recipient group",
+          "de": "Empfängergruppe"
         },
         "description": {
-          "en": "Role whose holders receive and review the weekly report.",
-          "de": "Rolle, deren Mitglieder den Wochenbericht erhalten und durchsehen."
+          "en": "Group whose members receive and review the weekly report.",
+          "de": "Gruppe, deren Mitglieder den Wochenbericht erhalten und durchsehen."
         }
       }
     ],

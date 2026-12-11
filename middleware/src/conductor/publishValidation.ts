@@ -102,25 +102,25 @@ export async function validatePublishGraph(
   return { ...result, ok: result.errors.length === 0 };
 }
 
-export class PublishRoleUnavailableError extends Error {
+export class PublishGroupUnavailableError extends Error {
   constructor(readonly errors: ValidationError[]) {
-    super('a referenced role disappeared during publish');
+    super('a referenced group disappeared during publish');
   }
 }
 
-/** Hold referenced roles until the active-version write commits, against role deletion. */
-export async function lockPublishedRoles(client: PoolClient, graph: WorkflowGraph): Promise<void> {
-  const steps = graph.steps.filter((step) => step.kind === 'human' && step.human?.principal.kind === 'role');
+/** Hold referenced groups until the active-version write commits, against group deletion. */
+export async function lockPublishedGroups(client: PoolClient, graph: WorkflowGraph): Promise<void> {
+  const steps = graph.steps.filter((step) => step.kind === 'human' && step.human?.principal.kind === 'group');
   if (steps.length === 0) return;
   const keys = [...new Set(steps.map((step) => step.human!.principal.ref))];
   const { rows } = await client.query<{ key: string }>(
-    'SELECT key FROM conductor_roles WHERE key = ANY($1::text[]) ORDER BY key FOR KEY SHARE',
+    'SELECT key FROM conductor_groups WHERE key = ANY($1::text[]) ORDER BY key FOR KEY SHARE',
     [keys],
   );
   const live = new Set(rows.map((row) => row.key));
   const errors = steps.flatMap((step): ValidationError[] => {
     const key = step.human!.principal.ref;
-    return live.has(key) ? [] : [{ code: 'unknown_role_ref', message: `step '${step.id}' references unknown role '${key}'`, nodeIds: [step.id] }];
+    return live.has(key) ? [] : [{ code: 'unknown_group_ref', message: `step '${step.id}' references unknown group '${key}'`, nodeIds: [step.id] }];
   });
-  if (errors.length > 0) throw new PublishRoleUnavailableError(errors);
+  if (errors.length > 0) throw new PublishGroupUnavailableError(errors);
 }

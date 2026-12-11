@@ -30,7 +30,7 @@ export type ConductorRunErrorCode =
   /** A timer step reached at runtime without a parsable duration or without its on-expiry edge. */
   | 'timer_misconfigured'
   /** A human step's principal resolved to nobody who could answer (FR-024). */
-  | 'no_role_holder'
+  | 'no_group_member'
   /** A human await passed its deadline unanswered. */
   | 'await_timed_out'
   /** An agent/action effect threw. */
@@ -89,7 +89,7 @@ const RUN_ERROR_CODES: Record<ConductorRunErrorCode, true> = {
   // executor
   step_not_in_graph: true,
   timer_misconfigured: true,
-  no_role_holder: true,
+  no_group_member: true,
   await_timed_out: true,
   effect_threw: true,
   step_timeout: true,
@@ -150,7 +150,7 @@ const RUN_ERROR_CATEGORIES: Record<ConductorRunErrorCode, ConductorRunErrorCateg
   approval_rejected_no_transition: 'human',
   step_not_in_graph: 'workflow',
   timer_misconfigured: 'workflow',
-  no_role_holder: 'human',
+  no_group_member: 'human',
   await_timed_out: 'human',
   effect_threw: 'step_failed',
   step_timeout: 'timeout',
@@ -411,7 +411,7 @@ const RUN_ERROR_SENTENCES: Record<ConductorRunErrorCode, string> = {
   approval_rejected_no_transition: 'The approval was rejected and no transition handles a rejection.',
   step_not_in_graph: 'The run points at a step the published workflow does not contain.',
   timer_misconfigured: 'The timer step has no valid duration or no on-expiry transition.',
-  no_role_holder: 'Nobody holds the role this step asks.',
+  no_group_member: 'The group this step asks has no member.',
   await_timed_out: 'Nobody answered before the deadline.',
   effect_threw: 'The step failed.',
   step_timeout: 'The step took longer than its time budget.',

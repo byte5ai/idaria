@@ -12,18 +12,18 @@ import {
 } from './channelBotOwnership.js';
 import type { JsonObject } from '@idaria/conductor-core';
 
-import type { RoleHolderRegistry, RoleHolderSource } from '@idaria/channel-sdk';
+import type { GroupMemberRegistry, GroupMemberSource } from '@idaria/channel-sdk';
 
 import { runConductorMigrations } from './migrator.js';
-import { buildRoleHolderRegistry, holdersOnly } from './roleHolderResolver.js';
+import { buildGroupMemberRegistry, membersOnly } from './groupMemberResolver.js';
 import { ConductorWorkflowStore } from './workflowStore.js';
 import { ConductorRunStore } from './runStore.js';
 import type { ConductorRun } from './runStore.js';
 import { ConductorAwaitStore } from './awaitStore.js';
 import type { ConductorAwait } from './awaitStore.js';
 import type { ApprovalReminder } from '@idaria/plugin-api';
-import { ConductorRoleStore } from './roleStore.js';
-import { RoleMembershipSnapshot } from './roleMembership.js';
+import { ConductorGroupStore } from './groupStore.js';
+import { GroupMembershipSnapshot } from './groupMembership.js';
 import { ConductorScheduleStore } from './scheduleStore.js';
 import { ConductorChannelBindingStore } from './channelBindingStore.js';
 import { ConductorRunExecutor } from './runExecutor.js';
@@ -104,7 +104,7 @@ export type { RunningDiscussion, StopDiscussionResult } from './discussionAdmin.
 export { ConductorWorkflowStore } from './workflowStore.js';
 export { ConductorRunStore } from './runStore.js';
 export { ConductorAwaitStore } from './awaitStore.js';
-export { ConductorRoleStore } from './roleStore.js';
+export { ConductorGroupStore } from './groupStore.js';
 export { ConductorRunExecutor, AwaitNotFoundError, AwaitNotPendingError, AwaitResponderNotHolderError } from './runExecutor.js';
 export { ConductorAwaitWorker } from './awaitWorker.js';
 export { ConductorRunResumeWorker } from './runResumeWorker.js';
@@ -200,7 +200,7 @@ export interface ConductorWiring {
   workflowStore: ConductorWorkflowStore;
   runStore: ConductorRunStore;
   awaitStore: ConductorAwaitStore;
-  roleStore: ConductorRoleStore;
+  groupStore: ConductorGroupStore;
   scheduleStore: ConductorScheduleStore;
   channelBindingStore: ConductorChannelBindingStore;
   executor: ConductorRunExecutor;
@@ -225,17 +225,17 @@ export interface ConductorWiring {
   ephemeralStore: ConductorEphemeralStore;
   ephemeralRunService: ConductorEphemeralRunService;
   ephemeralReaper: ConductorEphemeralReaper;
-  /** #330 B3 — THE role→holder registry (local assignment table + any external
+  /** #330 B3 — THE group→member registry (local assignment table + any external
    *  sources). Exposed so the kernel's targeted-delivery fan-out resolves
    *  through the same instance the executor uses for approvals: "who gets the
    *  report" and "who may approve" must never drift apart. */
-  roleHolderRegistry: RoleHolderRegistry;
-  /** Spec 2042 §5.3 — synchronous "does this person hold this role?" for the
-   *  management layer's availability check (`role:<key>` entries), from a
-   *  snapshot of `roleHolderRegistry`, refreshed every 30 s and after every
-   *  role write of this process. */
-  roleMembership: RoleMembershipSnapshot;
-  /** #330 C2a — auto-provisioned binding/role rows tied to ephemeral workflows;
+  groupMemberRegistry: GroupMemberRegistry;
+  /** Spec 2042 §5.3 — synchronous "is this person in this group?" for the
+   *  management layer's availability check (`group:<key>` entries), from a
+   *  snapshot of `groupMemberRegistry`, refreshed every 30 s and after every
+   *  group write of this process. */
+  groupMembership: GroupMembershipSnapshot;
+  /** #330 C2a — auto-provisioned binding/group rows tied to ephemeral workflows;
    *  consumed by the kernel's onEphemeralReaped cleanup + the agent-setup seam. */
   ephemeralAttachments: ConductorEphemeralAttachmentsStore;
   /** Starts an agent topic discussion in a bound conversation (the `discussion`
@@ -295,14 +295,14 @@ export async function wireConductor(deps: {
   /** resolves a proactive sender for a channel (US5 reminders) — from the routines senderRegistry. */
   getProactiveSender?: (channel: string) => ProactiveSenderLike | undefined;
   /**
-   * #333 phase 3 — external role→holder sources (Entra group, Odoo HR reporting line) unioned
+   * #333 phase 3 — external group→member sources (Entra group, Odoo HR reporting line) unioned
    * with Conductor's own assignment table. Omit for local-only behaviour, which is what every
    * deployment has today: one source, never a partial lookup.
    *
    * Each source must be one the operator allowed; the registry rejects a duplicate id, so an
    * external source cannot shadow `conductor-local` and substitute its own approver list.
    */
-  roleHolderSources?: readonly RoleHolderSource[];
+  groupMemberSources?: readonly GroupMemberSource[];
   /** Conversation-send providers, so a `say` step can publish an agent's turn
    *  into the chat. Omit on hosts without a channel plugin — agent dialogue
    *  then degrades to silent turns rather than failing the run. */
@@ -317,15 +317,15 @@ export async function wireConductor(deps: {
    *  subscription signing secrets live here under the `core:conductor` namespace, never
    *  in a Postgres column or an API response body beyond their one-time creation reply. */
   vault: SecretVault;
-  /** #759 — audit sink for role-holder (baton) changes, wired to the kernel's
+  /** #759 — audit sink for group-member (baton) changes, wired to the kernel's
    *  AdminAuditLog. Late-bound thunk shape at the caller so boot order does
    *  not matter. */
-  auditRoleChange?: (entry: {
+  auditGroupChange?: (entry: {
     actor: string;
-    roleKey: string;
+    groupKey: string;
     action: 'add' | 'remove';
-    holderId: string;
-    holdersAfter: string[];
+    memberId: string;
+    membersAfter: string[];
   }) => Promise<void>;
   /** #330 — guardrails for agent-generated ephemeral workflows. Every field
    *  optional; defaults: TTL 24h (max 7d), 3 concurrent runs + 10 creates/hour
@@ -338,7 +338,7 @@ export async function wireConductor(deps: {
     reaperIntervalMs?: number;
   };
   /** #330 C2a — invoked on BOTH reap paths (terminal-state hook + TTL reaper)
-   *  before the definition is disposed of, so auto-provisioned bindings/roles
+   *  before the definition is disposed of, so auto-provisioned bindings/groups
    *  die with their workflow. Best-effort: a throw is logged, never blocks
    *  the reap. Implemented in src/index.ts — wireConductor has no ConfigStore. */
   onEphemeralReaped?: (workflow: { id: string; slug: string }) => Promise<void>;
@@ -421,19 +421,19 @@ export async function wireConductor(deps: {
     return decision.allowed;
   };
   const awaitStore = new ConductorAwaitStore(deps.pool);
-  const roleStore = new ConductorRoleStore(deps.pool);
-  // #333 phase 3 — role→holder resolution goes through a registry, with the local assignment
-  // table registered as an ordinary source. `deps.roleHolderSources` is where an integration
+  const groupStore = new ConductorGroupStore(deps.pool);
+  // #333 phase 3 — group→member resolution goes through a registry, with the local assignment
+  // table registered as an ordinary source. `deps.groupMemberSources` is where an integration
   // (Entra group, Odoo HR reporting line) plugs in; empty today, so behaviour is unchanged.
-  const roleHolderRegistry = buildRoleHolderRegistry(roleStore, deps.roleHolderSources ?? []);
-  const roleMembership = new RoleMembershipSnapshot({
-    listRoleKeys: () => roleStore.listRoleKeys(),
-    resolveHolders: (key) => roleHolderRegistry.resolveHolders(key),
+  const groupMemberRegistry = buildGroupMemberRegistry(groupStore, deps.groupMemberSources ?? []);
+  const groupMembership = new GroupMembershipSnapshot({
+    listGroupKeys: () => groupStore.listGroupKeys(),
+    resolveMembers: (key) => groupMemberRegistry.resolveMembers(key),
     log: (m) => console.warn(m),
   });
-  roleStore.onChange(() => void roleMembership.refresh());
-  void roleMembership.refresh();
-  roleMembership.start();
+  groupStore.onChange(() => void groupMembership.refresh());
+  void groupMembership.refresh();
+  groupMembership.start();
   const scheduleStore = new ConductorScheduleStore(deps.pool);
   // ADR 0419 — unattended runs that failed open a workflow incident the operator UI shows.
   const incidentStore = new ConductorIncidentStore(deps.pool);
@@ -545,7 +545,7 @@ export async function wireConductor(deps: {
   const disposeEphemeralWorkflow = async (workflowId: string, reason: string): Promise<void> => {
     const workflow = await workflowStore.getById(workflowId);
     if (workflow?.origin !== 'ephemeral' || workflow.reapedAt) return;
-    // #330 C2a — dispose of auto-provisioned attachments (binding, role) first;
+    // #330 C2a — dispose of auto-provisioned attachments (binding, group) first;
     // best-effort like the webhook dispatch, the TTL reaper is the safety net.
     if (deps.onEphemeralReaped) {
       await deps.onEphemeralReaped({ id: workflow.id, slug: workflow.slug }).catch((err: unknown) => {
@@ -598,11 +598,11 @@ export async function wireConductor(deps: {
         : {}),
       log,
     }),
-    // #333 phase 3 — resolved through the holder registry rather than the assignment table
+    // #333 phase 3 — resolved through the member registry rather than the assignment table
     // directly. With no external source activated this is byte-for-byte today's behaviour (one
     // source, never partial); once one is, the executor sees `partial` and refuses to complete a
-    // quorum='all' or take a fallback on a holder list it could not fully read.
-    resolveRoleHolders: (key) => roleHolderRegistry.resolveHolders(key),
+    // quorum='all' or take a fallback on a member list it could not fully read.
+    resolveGroupMembers: (key) => groupMemberRegistry.resolveMembers(key),
     discretion: runDiscretion,
     // Issue #437 — run-lifecycle outbound webhooks. Best-effort and fire-and-forget;
     // a delivery lost to a crash in this exact window is recovered by
@@ -698,9 +698,9 @@ export async function wireConductor(deps: {
     bindingStore: channelBindingStore,
     // Same registry as the executor, flattened to a list: nudging is the one consumer where a
     // partial lookup degrades safely — reminding fewer people is a missed nudge, not a wrong
-    // decision, and the await's deadline still fires. `holdersOnly` marks that choice explicitly
-    // rather than letting a `.holders` access hide it.
-    resolveRoleHolders: holdersOnly((key) => roleHolderRegistry.resolveHolders(key)),
+    // decision, and the await's deadline still fires. `membersOnly` marks that choice explicitly
+    // rather than letting a `.members` access hide it.
+    resolveGroupMembers: membersOnly((key) => groupMemberRegistry.resolveMembers(key)),
     ...(deps.getProactiveSender ? { getProactiveSender: deps.getProactiveSender } : {}),
     describeApproval,
     log,
@@ -823,7 +823,7 @@ export async function wireConductor(deps: {
       agentIds: (deps.getRegistry()?.list() ?? []).map((a) => a.agent.slug),
       actionIds: actions.map(actionCatalogId),
       requiredActionInputs,
-      roleKeys: await roleStore.listRoleKeys(),
+      groupKeys: await groupStore.listGroupKeys(),
       eventIds: await knownEventIds(),
       workflowSlugs: await libraryWorkflowSlugs(),
     };
@@ -868,7 +868,7 @@ export async function wireConductor(deps: {
       runStore,
       awaitStore,
       discussionService,
-      roleStore,
+      groupStore,
       scheduleStore,
       listWorkflowSchedules: (id) => scheduleStore.listForWorkflow(id),
       executor,
@@ -891,7 +891,7 @@ export async function wireConductor(deps: {
       incidentStore,
       webhookEndpoints,
       webhookSubscriptions,
-      ...(deps.auditRoleChange ? { auditRoleChange: deps.auditRoleChange } : {}),
+      ...(deps.auditGroupChange ? { auditGroupChange: deps.auditGroupChange } : {}),
       ...(deps.auditWebhookChange ? { auditWebhookChange: deps.auditWebhookChange } : {}),
       webhookSecretGraceMs,
       // #1707 — the kill switch and the hardening windows the admin UI renders. Built
@@ -934,10 +934,10 @@ export async function wireConductor(deps: {
   };
 
   return {
-    workflowStore, runStore, awaitStore, roleStore, scheduleStore, channelBindingStore, executor, awaitWorker,
+    workflowStore, runStore, awaitStore, groupStore, scheduleStore, channelBindingStore, executor, awaitWorker,
     resumeWorker, scheduleWorker, eventRouter, builderAgent, templateStore, templateCatalog,
     webhookEndpoints, webhookSubscriptions, webhookDispatcher, webhookRetryWorker, webhookInboundDeps,
-    patternCatalog, ephemeralStore, ephemeralRunService, ephemeralReaper, roleHolderRegistry,
-    roleMembership, ephemeralAttachments, discussionService, discussionAdmin,
+    patternCatalog, ephemeralStore, ephemeralRunService, ephemeralReaper, groupMemberRegistry,
+    groupMembership, ephemeralAttachments, discussionService, discussionAdmin,
   };
 }

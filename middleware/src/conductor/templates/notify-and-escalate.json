@@ -6,8 +6,8 @@
     "de": "Benachrichtigen und eskalieren bei Vorfall"
   },
   "description": {
-    "en": "React to an incident event: a triage agent assesses it, the on-duty role is asked to acknowledge with hourly reminders, and an unacknowledged incident escalates to a second role after 4 hours. The final status is announced.",
-    "de": "Reagiert auf ein Vorfall-Event: Ein Triage-Agent bewertet es, die Bereitschaftsrolle wird mit stündlichen Erinnerungen um Bestätigung gebeten, und ein unbestätigter Vorfall eskaliert nach 4 Stunden an eine zweite Rolle. Der finale Status wird verkündet."
+    "en": "React to an incident event: a triage agent assesses it, the on-duty group is asked to acknowledge with hourly reminders, and an unacknowledged incident escalates to a second group after 4 hours. The final status is announced.",
+    "de": "Reagiert auf ein Vorfall-Event: Ein Triage-Agent bewertet es, die Bereitschaftsgruppe wird mit stündlichen Erinnerungen um Bestätigung gebeten, und ein unbestätigter Vorfall eskaliert nach 4 Stunden an eine zweite Gruppe. Der finale Status wird verkündet."
   },
   "useCase": {
     "en": "escalation",
@@ -28,7 +28,7 @@
         "id": "acknowledge",
         "kind": "human",
         "human": {
-          "principal": { "kind": "role", "ref": "slot:role:on-duty" },
+          "principal": { "kind": "group", "ref": "slot:group:on-duty" },
           "channel": "slot:channel:delivery",
           "message": "Incident reported: {{ctx.summary}}. Triage note: {{steps.triage.text}}. Please acknowledge that you are handling it.",
           "reminderInterval": "PT1H",
@@ -41,9 +41,9 @@
         "id": "escalate",
         "kind": "human",
         "human": {
-          "principal": { "kind": "role", "ref": "slot:role:escalation" },
+          "principal": { "kind": "group", "ref": "slot:group:escalation" },
           "channel": "slot:channel:delivery",
-          "message": "Escalation: the incident ({{ctx.summary}}) was not acknowledged by the on-duty role within 4 hours. Please take over. Triage note: {{steps.triage.text}}"
+          "message": "Escalation: the incident ({{ctx.summary}}) was not acknowledged by the on-duty group within 4 hours. Please take over. Triage note: {{steps.triage.text}}"
         },
         "position": { "x": 340, "y": 320 }
       },
@@ -93,27 +93,27 @@
         }
       }
     ],
-    "roles": [
+    "groups": [
       {
         "key": "on-duty",
         "label": {
-          "en": "On-duty role",
-          "de": "Bereitschaftsrolle"
+          "en": "On-duty group",
+          "de": "Bereitschaftsgruppe"
         },
         "description": {
-          "en": "Role asked to acknowledge the incident first.",
-          "de": "Rolle, die den Vorfall zuerst bestätigen soll."
+          "en": "Group asked to acknowledge the incident first.",
+          "de": "Gruppe, die den Vorfall zuerst bestätigen soll."
         }
       },
       {
         "key": "escalation",
         "label": {
-          "en": "Escalation role",
-          "de": "Eskalationsrolle"
+          "en": "Escalation group",
+          "de": "Eskalationsgruppe"
         },
         "description": {
-          "en": "Role that takes over when the on-duty role misses the 4-hour deadline.",
-          "de": "Rolle, die übernimmt, wenn die Bereitschaftsrolle die 4-Stunden-Frist verpasst."
+          "en": "Group that takes over when the on-duty group misses the 4-hour deadline.",
+          "de": "Gruppe, die übernimmt, wenn die Bereitschaftsgruppe die 4-Stunden-Frist verpasst."
         }
       }
     ],
@@ -138,8 +138,8 @@
           "de": "Zustellkanal"
         },
         "description": {
-          "en": "Channel used to reach the on-duty and escalation roles.",
-          "de": "Kanal, über den Bereitschafts- und Eskalationsrolle erreicht werden."
+          "en": "Channel used to reach the on-duty and escalation groups.",
+          "de": "Kanal, über den Bereitschafts- und Eskalationsgruppe erreicht werden."
         }
       }
     ]

@@ -4,7 +4,7 @@
 // A facilitator reminds a person privately, or reports to the initiator, as
 // itself. Rules, each a named outcome and never a throw:
 //
-//   - only 'user:<id>' principals; a role fan-out is not a facilitator's reach
+//   - only 'user:<id>' principals; a group fan-out is not a facilitator's reach
 //   - the agent has an identity of its own on the channel, else `no_identity`
 //   - the agent moderates a conversation the recipient is part of (roster or
 //     a stored message of theirs), else `not_permitted`

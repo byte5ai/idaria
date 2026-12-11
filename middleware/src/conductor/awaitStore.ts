@@ -7,7 +7,7 @@ export type AwaitStatus = 'waiting' | 'resolved' | 'timed_out' | 'cancelled';
 
 /** Who an await is waiting on. `'timer'` (#330 C3) is the non-human member: a
  *  deterministic tick with no holder — see {@link isTimerAwait}. */
-export type AwaitPrincipalKind = 'user' | 'role' | 'timer';
+export type AwaitPrincipalKind = 'user' | 'group' | 'timer';
 
 /**
  * One home for the rule "a timer await has nobody to ask" (#330 C3 / #1712).
@@ -45,14 +45,14 @@ export interface ConductorAwait {
   createdAt: Date;
 }
 
-/** Resolve an await's principal to concrete holder ids — `role:` via the resolver, `user:` as itself.
+/** Resolve an await's principal to concrete holder ids — `group:` via the resolver, `user:` as itself.
  *  Shared by the reminder worker and the operator inbox so the rule never drifts. */
 export async function resolveAwaitHolders(
   aw: Pick<ConductorAwait, 'principalKind' | 'principalRef'>,
-  resolveRole: (roleKey: string) => Promise<string[]>,
+  resolveGroup: (groupKey: string) => Promise<string[]>,
 ): Promise<string[]> {
   if (isTimerAwait(aw)) return []; // #330 C3 — nobody to remind or list
-  return aw.principalKind === 'role' ? resolveRole(aw.principalRef) : [aw.principalRef];
+  return aw.principalKind === 'group' ? resolveGroup(aw.principalRef) : [aw.principalRef];
 }
 
 interface AwaitRow {

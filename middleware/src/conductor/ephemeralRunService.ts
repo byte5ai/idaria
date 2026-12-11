@@ -69,7 +69,7 @@ export interface CreateEphemeralRunInput {
   /** The agent creating the run — quota/rate accounting key and audit provenance. */
   agentId: string;
   patternId: string;
-  /** Slot mapping for the pattern (agents/roles/channels/…, see TemplateSlotMapping). */
+  /** Slot mapping for the pattern (agents/groups/channels/…, see TemplateSlotMapping). */
   slots: TemplateSlotMapping;
   /** Run context payload ({{ctx.*}} in pattern prompts — e.g. goal, definitionOfDone). */
   payload?: JsonObject;

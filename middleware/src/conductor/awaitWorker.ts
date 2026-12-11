@@ -20,7 +20,7 @@ export const OPEN_NOTICE_SENDER_GRACE_MS = 15 * 60_000;
 
 interface ReminderDeps {
   bindingStore: ConductorChannelBindingStore;
-  resolveRoleHolders: (roleKey: string) => Promise<string[]>;
+  resolveGroupMembers: (groupKey: string) => Promise<string[]>;
   getProactiveSender: (channel: string) => ProactiveSenderLike | undefined;
 }
 
@@ -49,7 +49,7 @@ export class ConductorAwaitWorker {
       executor: ConductorRunExecutor;
       // US5 reminders (all optional — absent ⇒ the worker only does the deadline path):
       bindingStore?: ConductorChannelBindingStore;
-      resolveRoleHolders?: (roleKey: string) => Promise<string[]>;
+      resolveGroupMembers?: (groupKey: string) => Promise<string[]>;
       getProactiveSender?: (channel: string) => ProactiveSenderLike | undefined;
       // Enriches a reminder with the structured approval payload (channels that render a rich
       // approve/reject card consume it). Absent ⇒ reminders stay text-only. Must never throw —
@@ -100,9 +100,9 @@ export class ConductorAwaitWorker {
       // Open notices (#2569) and reminders (US5) — only when the delivery substrate is wired
       // (binding store + holder resolver + proactive sender). Resolve the optional deps into a
       // non-null bundle once, here.
-      const { bindingStore, resolveRoleHolders, getProactiveSender } = this.deps;
-      if (bindingStore && resolveRoleHolders && getProactiveSender) {
-        const deliveryDeps: ReminderDeps = { bindingStore, resolveRoleHolders, getProactiveSender };
+      const { bindingStore, resolveGroupMembers, getProactiveSender } = this.deps;
+      if (bindingStore && resolveGroupMembers && getProactiveSender) {
+        const deliveryDeps: ReminderDeps = { bindingStore, resolveGroupMembers, getProactiveSender };
         await this.sendOpenNotices(now, deliveryDeps);
 
         let reminders: ConductorAwait[];
@@ -166,7 +166,7 @@ export class ConductorAwaitWorker {
    */
   private async deliver(aw: ConductorAwait, deps: ReminderDeps, kind: 'open' | 'reminder'): Promise<void> {
     const label = kind === 'open' ? 'open notice' : 'reminder';
-    let holders = [...new Set(await resolveAwaitHolders(aw, deps.resolveRoleHolders))];
+    let holders = [...new Set(await resolveAwaitHolders(aw, deps.resolveGroupMembers))];
     if (holders.length === 0 && kind === 'open') {
       // The notice is spent and nobody got it: make that visible instead of dropping it silently.
       await this.deps.awaitStore.setReminderUnreachable(aw.id, true);

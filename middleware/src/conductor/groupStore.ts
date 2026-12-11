@@ -1,44 +1,44 @@
 import type { Pool, PoolClient } from 'pg';
 
-export interface ConductorRole {
+export interface ConductorGroup {
   key: string;
   label: string;
   description: string | null;
   scope: string | null;
-  holders: string[];
+  members: string[];
 }
 
-interface RoleRow {
+interface GroupRow {
   key: string;
   label: string;
   description: string | null;
   scope: string | null;
 }
 
-export class ConductorRoleNotFoundError extends Error {}
-export class ConductorRoleExistsError extends Error {}
-export class ConductorRoleInUseError extends Error {}
+export class ConductorGroupNotFoundError extends Error {}
+export class ConductorGroupExistsError extends Error {}
+export class ConductorGroupInUseError extends Error {}
 
 /**
- * Roles + assignments (the "baton"). The default RoleResolver: a role's current holders are the
+ * Groups + assignments (the "baton"). The default GroupResolver: a group's current members are the
  * assignment rows that are still open (valid_to null or future). `resolve()` is late-bound — call
- * it at dispatch and on every reminder so a moved baton routes to the current holder (FR-022).
+ * it at dispatch and on every reminder so a moved baton routes to the current member (FR-022).
  *
  * #754 — the external-resolver seam is filled: this store is registered as the
- * `'conductor-local'` `RoleHolderSource` (see `roleHolderResolver.ts`) alongside whatever
+ * `'conductor-local'` `GroupMemberSource` (see `groupMemberResolver.ts`) alongside whatever
  * external sources (Entra, an Odoo HR org chart) the operator activates. Conductor's executor
- * and workers resolve role → holders through the `RoleHolderRegistry`, never through this
+ * and workers resolve group → members through the `GroupMemberRegistry`, never through this
  * class's `resolve()` directly — that union carries the `partial`/`unavailable` discipline this
  * store's own `string[]` return type cannot express.
  */
-export class ConductorRoleStore {
+export class ConductorGroupStore {
   private readonly changeListeners = new Set<() => void>();
 
   constructor(private readonly pool: Pool) {}
 
   /**
-   * Spec 2042 §5.3 — called after every role or assignment write of THIS
-   * process (the role-membership snapshot refreshes at once; other replicas
+   * Spec 2042 §5.3 — called after every group or assignment write of THIS
+   * process (the group-membership snapshot refreshes at once; other replicas
    * catch up on their periodic refresh). Returns the unsubscribe.
    */
   onChange(listener: () => void): () => void {
@@ -51,71 +51,71 @@ export class ConductorRoleStore {
       try {
         listener();
       } catch (err) {
-        console.error('[conductor] role change listener failed:', err instanceof Error ? err.message : err);
+        console.error('[conductor] group change listener failed:', err instanceof Error ? err.message : err);
       }
     }
   }
 
-  async createRole(input: { key: string; label: string; description?: string | null; scope?: string | null }): Promise<RoleRow> {
-    const { rows } = await this.pool.query<RoleRow>(
-      `INSERT INTO conductor_roles (key, label, description, scope)
+  async createGroup(input: { key: string; label: string; description?: string | null; scope?: string | null }): Promise<GroupRow> {
+    const { rows } = await this.pool.query<GroupRow>(
+      `INSERT INTO conductor_groups (key, label, description, scope)
        VALUES ($1, $2, $3, $4)
        ON CONFLICT (key) DO NOTHING
        RETURNING key, label, description, scope`,
       [input.key, input.label, input.description ?? null, input.scope ?? null],
     );
-    if (!rows[0]) throw new ConductorRoleExistsError(input.key);
+    if (!rows[0]) throw new ConductorGroupExistsError(input.key);
     this.changed();
     return rows[0];
   }
 
-  async updateLabel(key: string, label: string): Promise<{ before: RoleRow; after: RoleRow }> {
-    const { rows } = await this.pool.query<RoleRow & { previous_label: string }>(
+  async updateLabel(key: string, label: string): Promise<{ before: GroupRow; after: GroupRow }> {
+    const { rows } = await this.pool.query<GroupRow & { previous_label: string }>(
       `WITH existing AS (
-         SELECT key, label FROM conductor_roles WHERE key = $1 FOR UPDATE
+         SELECT key, label FROM conductor_groups WHERE key = $1 FOR UPDATE
        )
-       UPDATE conductor_roles r SET label = $2 FROM existing
+       UPDATE conductor_groups r SET label = $2 FROM existing
         WHERE r.key = existing.key
        RETURNING r.key, r.label, r.description, r.scope, existing.label AS previous_label`,
       [key, label],
     );
-    if (!rows[0]) throw new ConductorRoleNotFoundError(key);
+    if (!rows[0]) throw new ConductorGroupNotFoundError(key);
     const { previous_label, ...after } = rows[0];
     this.changed();
     return { before: { ...after, label: previous_label }, after };
   }
 
-  async deleteRole(key: string): Promise<RoleRow> {
-    return this.withLockedRole(key, async (client, role) => {
+  async deleteGroup(key: string): Promise<GroupRow> {
+    return this.withLockedGroup(key, async (client, group) => {
       const { rows } = await client.query<{ referenced: boolean }>(
         `SELECT EXISTS (
-           SELECT 1 FROM conductor_role_assignments
-            WHERE role_key = $1 AND (valid_to IS NULL OR valid_to > now())
+           SELECT 1 FROM conductor_group_members
+            WHERE group_key = $1 AND (valid_to IS NULL OR valid_to > now())
          ) OR EXISTS (
            SELECT 1 FROM conductor_workflows w
              JOIN conductor_workflow_versions v ON v.id = w.active_version_id
             WHERE w.reaped_at IS NULL AND v.graph->'steps' @> $2::jsonb
          ) AS referenced`,
-        [key, JSON.stringify([{ human: { principal: { kind: 'role', ref: key } } }])],
+        [key, JSON.stringify([{ human: { principal: { kind: 'group', ref: key } } }])],
       );
-      if (rows[0]?.referenced) throw new ConductorRoleInUseError(key);
-      await client.query('DELETE FROM conductor_roles WHERE key = $1', [key]);
-      return role;
+      if (rows[0]?.referenced) throw new ConductorGroupInUseError(key);
+      await client.query('DELETE FROM conductor_groups WHERE key = $1', [key]);
+      return group;
     });
   }
 
-  private async withLockedRole<T>(
+  private async withLockedGroup<T>(
     key: string,
-    mutate: (client: PoolClient, role: RoleRow) => Promise<T>,
+    mutate: (client: PoolClient, group: GroupRow) => Promise<T>,
   ): Promise<T> {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
-      const { rows } = await client.query<RoleRow>(
-        'SELECT key, label, description, scope FROM conductor_roles WHERE key = $1 FOR UPDATE',
+      const { rows } = await client.query<GroupRow>(
+        'SELECT key, label, description, scope FROM conductor_groups WHERE key = $1 FOR UPDATE',
         [key],
       );
-      if (!rows[0]) throw new ConductorRoleNotFoundError(key);
+      if (!rows[0]) throw new ConductorGroupNotFoundError(key);
       const result = await mutate(client, rows[0]);
       await client.query('COMMIT');
       this.changed();
@@ -128,54 +128,54 @@ export class ConductorRoleStore {
     }
   }
 
-  /** Current holders of a role (the default resolver). Re-resolved live — never frozen. */
-  async resolve(roleKey: string): Promise<string[]> {
-    const r = await this.pool.query<{ holder_id: string }>(
-      `SELECT holder_id FROM conductor_role_assignments
-        WHERE role_key = $1 AND (valid_to IS NULL OR valid_to > now())
+  /** Current members of a group (the default resolver). Re-resolved live — never frozen. */
+  async resolve(groupKey: string): Promise<string[]> {
+    const r = await this.pool.query<{ member_id: string }>(
+      `SELECT member_id FROM conductor_group_members
+        WHERE group_key = $1 AND (valid_to IS NULL OR valid_to > now())
         ORDER BY valid_from ASC`,
-      [roleKey],
+      [groupKey],
     );
-    return r.rows.map((row) => row.holder_id);
+    return r.rows.map((row) => row.member_id);
   }
 
-  /** Every role key, without resolving holders. */
-  async listRoleKeys(): Promise<string[]> {
-    const { rows } = await this.pool.query<{ key: string }>('SELECT key FROM conductor_roles ORDER BY key');
+  /** Every group key, without resolving members. */
+  async listGroupKeys(): Promise<string[]> {
+    const { rows } = await this.pool.query<{ key: string }>('SELECT key FROM conductor_groups ORDER BY key');
     return rows.map((row) => row.key);
   }
 
-  async listRoles(): Promise<ConductorRole[]> {
-    const roles = await this.pool.query<RoleRow>('SELECT key, label, description, scope FROM conductor_roles ORDER BY key');
-    const out: ConductorRole[] = [];
-    for (const role of roles.rows) {
-      out.push({ ...role, holders: await this.resolve(role.key) });
+  async listGroups(): Promise<ConductorGroup[]> {
+    const groups = await this.pool.query<GroupRow>('SELECT key, label, description, scope FROM conductor_groups ORDER BY key');
+    const out: ConductorGroup[] = [];
+    for (const group of groups.rows) {
+      out.push({ ...group, members: await this.resolve(group.key) });
     }
     return out;
   }
 
-  /** Add a holder (open a new assignment). Fires conductor_role_changed (notify trigger). */
-  async addHolder(roleKey: string, holderId: string): Promise<void> {
-    await this.withLockedRole(roleKey, async (client) => {
+  /** Add a member (open a new assignment). Fires conductor_group_changed (notify trigger). */
+  async addMember(groupKey: string, memberId: string): Promise<void> {
+    await this.withLockedGroup(groupKey, async (client) => {
       await client.query(
-        `INSERT INTO conductor_role_assignments (role_key, holder_id, provenance)
+        `INSERT INTO conductor_group_members (group_key, member_id, provenance)
          SELECT $1, $2, 'manual'
           WHERE NOT EXISTS (
-            SELECT 1 FROM conductor_role_assignments
-             WHERE role_key = $1 AND holder_id = $2 AND (valid_to IS NULL OR valid_to > now())
+            SELECT 1 FROM conductor_group_members
+             WHERE group_key = $1 AND member_id = $2 AND (valid_to IS NULL OR valid_to > now())
           )`,
-        [roleKey, holderId],
+        [groupKey, memberId],
       );
     });
   }
 
-  /** Move the baton: close the open holder's assignment (a removeHolder + addHolder = a move). */
-  async removeHolder(roleKey: string, holderId: string): Promise<void> {
-    await this.withLockedRole(roleKey, async (client) => {
+  /** Move the baton: close the open member's assignment (a removeMember + addMember = a move). */
+  async removeMember(groupKey: string, memberId: string): Promise<void> {
+    await this.withLockedGroup(groupKey, async (client) => {
       await client.query(
-        `UPDATE conductor_role_assignments SET valid_to = now()
-          WHERE role_key = $1 AND holder_id = $2 AND valid_to IS NULL`,
-        [roleKey, holderId],
+        `UPDATE conductor_group_members SET valid_to = now()
+          WHERE group_key = $1 AND member_id = $2 AND valid_to IS NULL`,
+        [groupKey, memberId],
       );
     });
   }

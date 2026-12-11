@@ -173,7 +173,7 @@ export interface ConductorBuilderAgentDeps {
    *  is the allowlist proposals are filtered against (the agent must never surface a
    *  template the viewer cannot see). Optional: absent on hosts without templates. */
   templateCatalog?: { list(viewer: string): Promise<TemplateSummary[]> };
-  /** live known-reference sets (agents/actions/roles/events) for prefill validation —
+  /** live known-reference sets (agents/actions/groups/events) for prefill validation —
    *  the same sets the template resolve/instantiate routes validate against. */
   templateKnownRefs?: () => KnownRefs | Promise<KnownRefs>;
   /** per-turn LLM call budget in ms (each of the ≤2 attempts). 0 disables. Default 180_000. */
@@ -491,7 +491,7 @@ const MAX_PROPOSAL_REASON_CHARS = 300;
 const PREFILL_REFS: Record<TemplateSlotKind, keyof KnownRefs | null> = {
   agents: 'agentIds',
   actions: 'actionIds',
-  roles: 'roleKeys',
+  groups: 'groupKeys',
   people: null,
   events: null,
   channels: null,
@@ -676,7 +676,7 @@ function buildPrompt(
           templateDigestBlock,
           'If one or more catalog templates clearly fit the request, ALSO include a "templateProposals" array (max 3) in your JSON object:',
           '  "templateProposals": [ { "templateId": "<id from the catalog above>", "version": <its catalog version>, "reason": "<one short user-facing sentence>", "prefill": { "<kind>": { "<slot key>": "<value>" }, "text": { "<text key>": "<string>" } }, "people": { "<people slot key>": "<person name>" } } ]',
-          "  prefill kinds are 'agents'|'actions'|'roles'|'events'|'channels'|'text'; values are best-effort guesses from the conversation — partial or an empty {} is fine.",
+          "  prefill kinds are 'agents'|'actions'|'groups'|'events'|'channels'|'text'; values are best-effort guesses from the conversation — partial or an empty {} is fine.",
           "  Never put a person into prefill. If the user named a person for a people slot, put the NAME exactly as the user wrote it into \"people\" (e.g. \"people\": { \"escalation\": \"Jana Beispiel\" }); the system looks it up in the company directory and the operator picks. Never invent an address and never claim the person was found.",
           '  Never propose ids that are not in the catalog above, and do not rebuild a proposed template step-by-step with patches.',
           '',
@@ -695,7 +695,7 @@ function buildPrompt(
     '    - When a workflow has more than three steps, group them into 2–6 phases (e.g. Lesen, Prüfen, Erinnern, Eskalieren) with set_phases and give each step its phase. label, description and phase are display only: they never change what runs.',
     "    - kind 'agent': set agentId (the slug of an Agent from KNOWN AGENT SLUGS) and an optional prompt.",
     "    - kind 'action': set actionId (a connector/tool id) and an optional input object.",
-    "    - kind 'human': set human = { principal: {kind:'user'|'role', ref}, channel, message, reminderInterval?, deadline?, quorum?:'any'|'all', strictApproval?:boolean, notifyOnOpen?:boolean }.",
+    "    - kind 'human': set human = { principal: {kind:'user'|'group', ref}, channel, message, reminderInterval?, deadline?, quorum?:'any'|'all', strictApproval?:boolean, notifyOnOpen?:boolean }.",
     '    - The holders get the message on their channel as soon as a human step opens. Set notifyOnOpen: false only when the user asks for a step that stays quiet until its first reminder.',
     '    - An approval that gates an action needs strictApproval: true so only an explicit {approved:true} approves. Set a separate timeout fallback that does not run the approved action.',
     '    - Use positive ISO-8601 durations for deadline and reminderInterval, e.g. PT24H or PT3M. A deadline needs a fallbackTransitionId.',

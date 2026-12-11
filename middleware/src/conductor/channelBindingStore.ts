@@ -3,14 +3,14 @@ import type { Pool } from 'pg';
 import { canonicalizePrincipalId } from './principalId.js';
 
 /**
- * Maps a user (in Conductor's identity space — the same id used as a role holder / await responder,
+ * Maps a user (in Conductor's identity space — the same id used as a group member / await responder,
  * e.g. email / session.sub / channel-native id) to the opaque channel conversation reference needed
  * to proactively reach them (US5 reminders). Populated per inbound turn from the kernel-side
  * `captureRoutineTurn` hook; read by the await worker when sending a reminder.
  *
  * IDENTITY CONTRACT: the key is the operator-addressable `principalRef` the channel supplied (Teams:
  * the user's email), else the channel-native `userId` (e.g. AAD object id). A human step's principal
- * / role holder ids MUST be expressed in that same id space, else the reminder is flagged
+ * / group member ids MUST be expressed in that same id space, else the reminder is flagged
  * `unreachable` (never silently dropped, never a hang). Keys are canonicalized
  * (`canonicalizePrincipalId` — trim + lowercase) on BOTH write and read here, so casing/whitespace
  * differences between the channel-supplied key and an operator-typed holder id never cause a miss.
@@ -61,7 +61,7 @@ export class ConductorChannelBindingStore {
     const out = new Map<string, unknown>();
     if (userIds.length === 0) return out;
     // Canonical key → the ORIGINAL holder id the caller passed, so callers can `.get(holder)` with
-    // the id they already hold (e.g. a role-resolved holder) regardless of its casing.
+    // the id they already hold (e.g. a group-resolved holder) regardless of its casing.
     const byCanonical = new Map<string, string>();
     for (const id of userIds) byCanonical.set(canonicalizePrincipalId(id), id);
     const r = await this.pool.query<{ user_id: string; conversation_ref: unknown }>(

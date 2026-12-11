@@ -109,7 +109,7 @@ export function registerWebhookRoutes(router: Router, deps: ConductorRouterDeps)
    *  because the trail write failed would be strictly worse than a loud log line.
    *
    *  `actor` reaches the free-text `admin_audit.actor_email`: the e-mail, like
-   *  `auditRoleChange` — an Entra `sub` is a guid, unreadable to the operator who has
+   *  `auditGroupChange` — an Entra `sub` is a guid, unreadable to the operator who has
    *  to answer "who disabled this?". Handlers read it before they change anything.
    *  `createdBy` stays the SUB: the existing values of that column are subs. */
   const audit = async (req: Request, actor: string, entry: WebhookAuditChange): Promise<void> => {

@@ -26,13 +26,13 @@ export type AuditAction =
   | 'profile_snapshot.create'
   | 'profile_snapshot.mark_deploy_ready'
   | 'profile_snapshot.rollback'
-  // #759 — Conductor role-holder (baton) changes: who may approve is a
+  // #759 — Conductor group-member (baton) changes: who may approve is a
   // security decision and belongs in the trail (any operator can assign
-  // themselves — the single-role system has no finer permission today).
-  | 'conductor.role_holders_change'
-  | 'conductor.role_created'
-  | 'conductor.role_updated'
-  | 'conductor.role_deleted'
+  // themselves — the single-group system has no finer permission today).
+  | 'conductor.group_members_change'
+  | 'conductor.group_created'
+  | 'conductor.group_updated'
+  | 'conductor.group_deleted'
   | 'conductor.template_submitted'
   | 'conductor.template_approved'
   | 'conductor.template_rejected'
@@ -40,7 +40,7 @@ export type AuditAction =
   | 'conductor.incident_acknowledged'
   // #330 C2a — plugin-driven conversation bind/unbind: a binding decides
   // which Agent answers a group, so the auto-bind lifecycle belongs in the
-  // same trail as the role batons.
+  // same trail as the group batons.
   | 'channel.binding_change'
   | 'routine.pause'
   | 'routine.resume'
@@ -210,7 +210,7 @@ export type AuditAction =
   | 'agent.channel_identity.delete'
   | 'plugin.uninstall'
   // #2574 (ADR 0425) — an operator deleted what an uninstalled plugin left
-  // (tables, archetype schema and roles, rows of its kernel tables, memory
+  // (tables, archetype schema and groups, rows of its kernel tables, memory
   // trees, object files). Two rows, `target` `plugin:<id>`: the first in the
   // purge's own transaction (`before` the inventory: names and counts, never
   // row data), so a purge that cannot be recorded deletes nothing; the second
@@ -644,7 +644,7 @@ function webhookAuditAction(event: WebhookAuditEvent): AuditAction {
 /**
  * #1707 — map a Conductor webhook administration action to an audit entry.
  *
- * Same discipline as {@link roleChangeAuditEntry}: the uuid reaches `actor_id` only
+ * Same discipline as {@link groupChangeAuditEntry}: the uuid reaches `actor_id` only
  * when the session actually carried one, and the signed-in person's e-mail address
  * goes to the free-text `actor_email` — putting an email into the uuid
  * column is what silently emptied the #759 trail (see #775).
@@ -664,7 +664,7 @@ export function webhookChangeAuditEntry(entry: WebhookAuditEntryInput): AuditEnt
 
 
 /**
- * #775 — map a conductor role-holder change to an audit entry WITHOUT ever
+ * #775 — map a conductor group-member change to an audit entry WITHOUT ever
  * putting a non-uuid into `actor_id`.
  *
  * The bug this fixes: the index.ts closure passed the session sub (an email,
@@ -677,19 +677,19 @@ export function webhookChangeAuditEntry(entry: WebhookAuditEntryInput): AuditEnt
  * the signed-in person's e-mail address goes to `email` (the column is
  * free-text, like `target`).
  */
-export function roleChangeAuditEntry(entry: {
+export function groupChangeAuditEntry(entry: {
   actor: string;
   actorUserId?: string;
-  roleKey: string;
+  groupKey: string;
   action: 'add' | 'remove';
-  holderId: string;
-  holdersAfter: readonly string[];
+  memberId: string;
+  membersAfter: readonly string[];
 }): AuditEntryInput {
   return {
     actor: { id: entry.actorUserId, email: entry.actor || undefined },
-    action: 'conductor.role_holders_change',
-    target: `conductor-role:${entry.roleKey}`,
-    before: { action: entry.action, holderId: entry.holderId },
-    after: { holders: [...entry.holdersAfter] },
+    action: 'conductor.group_members_change',
+    target: `conductor-group:${entry.groupKey}`,
+    before: { action: entry.action, memberId: entry.memberId },
+    after: { members: [...entry.membersAfter] },
   };
 }
