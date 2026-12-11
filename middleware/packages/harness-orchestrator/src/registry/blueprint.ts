@@ -30,7 +30,7 @@ export const BLUEPRINT_OMISSIONS = [
   'default_agent',
   'channel_binding',
   'working_mode',
-  'fast_path',
+  'fast_lane',
   'agent_to_agent',
   'consultation',
   'helper',
@@ -165,7 +165,7 @@ const MODERATOR_DESCRIPTOR: BlueprintDescriptor = Object.freeze({
       'a moderator cannot be the default agent; it never answers for or as someone',
     channel_binding:
       'a moderator speaks only as its own bot; a channel binding would let it answer through another bot',
-    fast_path: 'a moderator does not use the fast lane',
+    fast_lane: 'a moderator does not use the fast lane',
     agent_to_agent: 'a moderator neither talks to other agents nor is addressed by them',
     consultation: 'a moderator neither consults other agents nor is consulted by them',
     helper: 'a moderator has no helpers and is not attached to other agents',

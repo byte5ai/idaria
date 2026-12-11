@@ -187,7 +187,7 @@ Tested by: `test/conductorWebhookPostAction.test.ts` › rejects a private-addre
 Tested by: `test/conductorWebhookRoutes.test.ts` › 400s a create whose URL the SSRF guard rejects, WITHOUT ever calling the store
 Tested by: `test/conductorWebhookRedirect.test.ts` › refuses a hop to a private target before anything is sent to it
 Tested by: `test/ssrfGuard.test.ts` › accepts a public https URL · refuses non-https · refuses literal internal / loopback / metadata hosts · classifies IPv4-mapped IPv6 literals in both spellings · refuses a malformed URL
-Tested by: `test/mcpRegistryClient.test.ts` › refuses internal/link-local catalog remotes · resolve refuses a marketplace endpoint on a literal internal host · smithery: refuses a detail endpoint on an internal host
+Tested by: `test/mcpSourceClient.test.ts` › refuses internal/link-local catalog remotes · resolve refuses a marketplace endpoint on a literal internal host · smithery: refuses a detail endpoint on an internal host
 Tested by: none for "the guarded fetch is the default of the MCP OAuth and discovery clients"
 
 <a id="aut-11"></a>**AUT-11** — Administrator-configured targets: only the metadata pivot is refused. An MCP registry URL

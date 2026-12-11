@@ -8,10 +8,10 @@
  * credentials for a signed-in global admin — so putting them in a Postgres
  * column would invert the posture the rest of this feature already holds.
  *
- * The precedent this follows is `services/mcpRegistrySecretService.ts`: a
+ * The precedent this follows is `services/mcpSourceSecretService.ts`: a
  * vault NAMESPACE per concern, a key inside it, and a thin typed service in
  * front. The vault is `FileSecretVault` (AES-256-GCM at rest, master key from
- * `VAULT_KEY`), the same one that holds MCP registry bearer tokens and MCP
+ * `VAULT_KEY`), the same one that holds MCP source bearer tokens and MCP
  * server config secrets. Nothing new is invented here.
  *
  * ONE RECORD, BECAUSE ONE TENANT. The whole point of #924 is that an admin

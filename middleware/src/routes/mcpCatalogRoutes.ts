@@ -67,8 +67,8 @@ export function catalogEntryView(e: CuratedMcpEntry): Record<string, unknown> {
     tools: e.tools,
     testTools: e.testTools,
     plugin: e.plugin,
-    source: e.source.trusted ? 'catalog' : 'registry',
-    registry: e.source.registry,
+    origin: e.source.trusted ? 'catalog' : 'plugin_source',
+    sourceName: e.source.name,
   };
 }
 

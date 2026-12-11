@@ -3,7 +3,7 @@
  * but nothing produced it: no turn ever carried one. These tests pin the chain
  * from the capture filter's decision to the stream's `done` event, including
  * the three ways a `done` gets its Turn id: written inside the turn, committed
- * by a fact check, and written by the fast path.
+ * by a fact check, and written by the fast lane.
  *
  * The chain runs on the real decorator, the real `SessionLogger` and the real
  * in-memory graph. All values are synthetic.
@@ -27,7 +27,7 @@ import { TurnRecordWriter } from '../packages/harness-orchestrator/src/turnRecor
 import { withheldDone } from '../packages/harness-orchestrator/src/factCheckDelivery.js';
 import { finishRequestDone } from '../packages/harness-orchestrator/src/factCheckReentry.js';
 import type { ToolReplayLedger } from '../packages/harness-orchestrator/src/toolReplayLedger.js';
-import { wrapChatAgentWithFastPath } from './_helpers/kernelBuiltHoldersSrc.js';
+import { wrapChatAgentWithFastLane } from './_helpers/kernelBuiltHoldersSrc.js';
 import { Orchestrator } from './_helpers/kernelBuiltHolders.js';
 
 type DoneEvent = Extract<ChatStreamEvent, { type: 'done' }>;
@@ -313,10 +313,10 @@ describe('`done` carries the disclosure', () => {
     assert.equal(record.captureDisclosure?.persisted, true);
   });
 
-  it('on a fast-path answer', async () => {
+  it('on a fast-lane answer', async () => {
     const logger = loggerOver(filtered('minimal', undefined));
-    const agent = wrapChatAgentWithFastPath({} as ChatAgent, {
-      fastPath: () => ({
+    const agent = wrapChatAgentWithFastLane({} as ChatAgent, {
+      fastLaneService: () => ({
         channelEnabled: () => true,
         triageChatTurn: () =>
           Promise.resolve({ kind: 'answer', text: 'rows', summary: 'rows', table: { kind: 'table' as const, columns: [], rows: [] }, tool: 'odoo_query', rows: 2, toolCalls: 1, ms: 30 }),

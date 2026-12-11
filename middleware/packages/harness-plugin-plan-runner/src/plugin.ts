@@ -385,15 +385,15 @@ export async function activate(
 
         // No reusable process → the original gate → LLM-materialise path.
         if (!result) {
-          // The fast-path triage already classified the turn as one direct
+          // The fast-lane triage already classified the turn as one direct
           // answer or a single tool call: the gate would only re-decide that
           // (and, for an open question, say PLAN for steps the orchestrator
           // then skips wholesale). Two model calls saved on the critical path.
           if (payload.routeHint === 'simple') {
-            ctx.log('[plan-runner] skipped (fast-path routed simple)');
+            ctx.log('[plan-runner] skipped (fast-lane routed simple)');
             return;
           }
-          // The fast path's decision model (Jev) already answered "does
+          // The fast lane's decision model (Jev) already answered "does
           // this turn need a multi-step plan?" in its turn gate — take it
           // instead of a gate call of our own.
           if (payload.planHint === 'direct') {

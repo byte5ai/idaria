@@ -109,7 +109,7 @@ export interface ChatAgent {
    * The tool names this agent offers its model on a turn right now (its own
    * tool list: kernel tools, the plugin tools that are ready and offered,
    * its domain tools). A trusted wrapper that runs a tool ON the agent's
-   * behalf without a model turn (the deterministic fast path) must stay
+   * behalf without a model turn (the deterministic fast lane) must stay
    * within this set — a per-Agent orchestrator without a tool must not reach
    * it that way. Absent: the set is unknown, and such a wrapper fails closed.
    */
@@ -119,7 +119,7 @@ export interface ChatAgent {
    * the tools among {@link offeredToolNames} that a trusted wrapper can run
    * outside a model turn, name-ordered: PLUGIN tools (`ctx.tools.invoke`)
    * and the agent's read-only MCP tools (their own `invoke`). The
-   * deterministic fast path derives planner specs for the read tools among
+   * deterministic fast lane derives planner specs for the read tools among
    * them. Absent: the wrapper plans only tools it knows itself.
    */
   offeredToolDefinitions?(): ReadonlyArray<ChatAgentToolDefinition>;
@@ -127,11 +127,11 @@ export interface ChatAgent {
 
 /**
  * What a typed decision model (`decisionModel@1`, e.g. TypeSafe Jev) decided
- * for a turn BEFORE any model call — the fast path's gate (data or a
+ * for a turn BEFORE any model call — the fast lane's gate (data or a
  * language model) and, for data, the source. Rides on the terminal `done`
  * event so a channel can show it. Fixed vocabulary and numbers only.
  */
-export interface FastPathDecision {
+export interface FastLaneDecision {
   /** provider id (`jev`) */
   readonly provider: string;
   /** provider model id (`jev-1.13.0`), when reported */
@@ -152,14 +152,14 @@ export interface FastPathDecision {
    *  the turn instead (the steps still show what the decision model said) */
   readonly fallback?: true;
   /** every decision-model answer of the turn, in call order */
-  readonly steps?: ReadonlyArray<FastPathDecisionStep>;
+  readonly steps?: ReadonlyArray<FastLaneDecisionStep>;
   /** canvas only: how the turn's view was built */
-  readonly ui?: FastPathDecisionUi;
+  readonly ui?: FastLaneDecisionUi;
 }
 
 /** One decision-model answer — task id, chosen option id, confidence, time. */
-export interface FastPathDecisionStep {
-  /** `fast-path.gate`, `fast-path.source`, `fast-path.direct-plan`, `canvas.layout` */
+export interface FastLaneDecisionStep {
+  /** `fast-lane.gate`, `fast-lane.source`, `fast-lane.direct-plan`, `canvas.layout` */
   readonly task: string;
   readonly choice: string;
   readonly confidence: number;
@@ -170,7 +170,7 @@ export interface FastPathDecisionStep {
  *  plan, no composer model call; `simple` = a plain answer view, no
  *  composer; `composer` = the skeleton composer model. `layout` is the
  *  decision model's presentation of the rows. */
-export interface FastPathDecisionUi {
+export interface FastLaneDecisionUi {
   readonly skeleton: 'plan' | 'cache' | 'simple' | 'composer';
   readonly layout?: 'table' | 'bar' | 'line' | 'pie';
 }
@@ -187,7 +187,7 @@ export interface ChatAgentToolDefinition {
    *  (an MCP tool lives on the agent, not in the native registry) */
   readonly invoke?: (input: unknown) => Promise<string>;
   /** a HELPER's own tool: the name of the domain tool (`query_<agent>`)
-   *  it belongs to. Offered for the fast path only — the model reaches it
+   *  it belongs to. Offered for the fast lane only — the model reaches it
    *  through that domain tool, so it is permitted exactly when `via` is. */
   readonly via?: string;
   /** owning plugin id of a `via` tool (operator allow-lists key on it) */
@@ -599,7 +599,7 @@ export interface ChatTurnInput {
    * #2317 (ADR-0278) — data of the conversation the turn may need but did not
    * ask for (today: the chat's recent routine deliveries, ADR-0244). Rendered
    * next to `extraSystemHint`, masked like it, but with two differences: it
-   * does not make the fast path pass the turn through (it is context, not an
+   * does not make the fast lane pass the turn through (it is context, not an
    * instruction for this turn), and a block that cannot be masked is dropped
    * from the turn instead of failing it.
    */
@@ -725,7 +725,7 @@ export interface ChatTurnInput {
   fixedSystemHint?: string;
   /**
    * Precomputed per-turn model route from a TRUSTED in-process wrapper — the
-   * fast-path triage (`@idaria/fast-path`), whose single fast-model call
+   * fast-lane triage (`@idaria/fast-path`), whose single fast-model call
    * already classified the message. With model routing configured the
    * orchestrator takes it instead of running its own classifier call; with
    * routing off it is ignored. Never set it from channel input.
@@ -739,7 +739,7 @@ export interface ChatTurnInput {
    */
   planHint?: 'plan' | 'direct';
   /**
-   * #2300 / ADR-0265 — the read call the same TRUSTED fast-path wrapper
+   * #2300 / ADR-0265 — the read call the same TRUSTED fast-lane wrapper
    * already ran before it missed (the output did not make a finished
    * answer). The orchestrator replays it as the turn's first tool round —
    * `tool_use` plus `tool_result`, through its ordinary dispatch path (Privacy
@@ -1383,10 +1383,10 @@ export type ChatStreamEvent =
        */
       receiptId?: string;
       /**
-       * The decision model's verdict for this turn (fast path, before any
+       * The decision model's verdict for this turn (fast lane, before any
        * model call) — absent when no decision model decided it.
        */
-      fastPathDecision?: FastPathDecision;
+      fastLaneDecision?: FastLaneDecision;
       /**
        * The model this turn actually ran on, resolved once at turn start by
        * the per-turn router (Haiku triage → Sonnet/Opus). Equals the agent's

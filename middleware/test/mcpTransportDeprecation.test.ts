@@ -40,7 +40,7 @@ function serverRow(transport: McpTransportKind, endpoint: string | null): McpSer
     createdAt: new Date(0),
     updatedAt: new Date(0),
     source: 'manual',
-    registryId: null,
+    mcpSourceId: null,
     license: null,
     author: null,
     sourceUrl: null,

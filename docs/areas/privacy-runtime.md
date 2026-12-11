@@ -84,5 +84,5 @@ Tested by: `test/privacyV4MaterializerModelView2598.test.ts` › table: masked c
 Tested by: `idaria-integration-odoo: tests/crmReadResult.test.ts` › the CRM odoo_execute takes with_ids: false and keeps the declared PII columns
 Tested by: `test/privacyInternPolicy.test.ts` › prompt-masks a transcript of an upload from this turn · keeps a transcript of any other stored file interned
 Tested by: `test/discretion/registeredToolEffect2338.test.ts` › Diagrams declares nothing in its manifest: its effect follows the Kroki endpoint at activation · a web-chat turn with a label from another conversation may export; an undeclared tool may not
-Tested by: `test/fastPathAnswerCache.test.ts` › nothing personal is persisted: no slot value, no raw question · personal data outside the slots, or no privacy shield → not stored (failure-closed)
+Tested by: `test/fastLaneAnswerCache.test.ts` › nothing personal is persisted: no slot value, no raw question · personal data outside the slots, or no privacy shield → not stored (failure-closed)
 Tested by: none for `crm.lead` as a person model and for learned-example masking

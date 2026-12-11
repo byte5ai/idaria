@@ -629,6 +629,100 @@ answer `404`.
 names the key, and the curated entries of that source are missing from the picker until the
 source is released with the new key. Servers that are already connected are not affected.
 
+## Next release — plugin and MCP registries are sources; the fast path is the fast lane (glossary 2026-12-11)
+
+**Breaking** for every deployment that sets `REGISTRY_URLS` or `REGISTRY_FETCH_TIMEOUT_MS`,
+for the operator UI, for scripts that call the operator API, for blueprint plugins that omit
+the fast lane, for decision-model providers and for clients that read the chat stream. The
+code follows the glossary: what the store is fed from is a **plugin source**, where MCP
+servers are looked up is an **MCP source**, and the lane that answers a simple data question
+without the full model loop is the **fast lane**. Old names are not aliased.
+
+**Back up the database before you update, and do not rely on the automatic rollback.** Core
+migration `0159_plugin_and_mcp_sources.sql` renames the table `mcp_registries` to
+`mcp_sources` and the column `mcp_servers.registry_id` to `mcp_source_id`. The self-updater
+rolls back images, not migrations: the previous kernel cannot read the renamed schema. If
+the update does not come up, restore the database backup together with the old image.
+
+- **Environment variables (the kernel refuses to boot while an old one is set, even empty).**
+  Rename them in your `.env`, compose file, Key Vault or Fly secrets *before* you update:
+
+  | Old | New |
+  |---|---|
+  | `REGISTRY_URLS` | `PLUGIN_SOURCES` |
+  | `REGISTRY_FETCH_TIMEOUT_MS` | `PLUGIN_SOURCE_FETCH_TIMEOUT_MS` |
+
+  The refusal reads `Invalid configuration: - REGISTRY_URLS: renamed to PLUGIN_SOURCES …`.
+  `middleware/.env.example` shipped both only as comments, so a copied `.env` is affected
+  only where someone uncommented them.
+- **What moves by itself.** Nothing here needs a manual step:
+  - the stored list of plugin sources (`platform_settings`, key `registry.list` →
+    `plugin_source.list`), by migration `0159` and again by the kernel before it seeds the
+    default source, so a list you emptied stays empty and a private source stays configured;
+  - the tokens of private plugin sources and of MCP sources stay where they are in the vault
+    (owners `__registries__` and `@idaria/mcp-registry` keep their names);
+  - `uploaded_by` of packages that were downloaded (`registry:<name>` → `source:<name>` in the
+    upload index);
+  - the setup of the fast lane: the keys `fast_path_*` in the stored configuration of
+    `@idaria/fast-path` become `fast_lane_*` before any plugin starts. An instance that had
+    emptied the tool list or set the channels to `none` keeps the fast lane off. The plugin
+    keeps its id `@idaria/fast-path`, and with it its configuration, grants and learned plans.
+- **Operator API (old paths answer 404, old fields are gone).**
+
+  | Old | New |
+  |---|---|
+  | `GET/POST/PATCH/DELETE /api/v1/admin/registries[/:name]` | `/api/v1/admin/plugin-sources[/:name]`, list field `sources` |
+  | `POST /api/v1/install/registry/:id` | `POST /api/v1/install/source/:id`, response field `source` |
+  | `GET /api/v1/store/plugins` → `registries`, `plugin.registry` | `sources`, `plugin.source` (`{ name, download_url, sha256 }`) |
+  | `…/mcp-registries[/:id]` | `…/mcp-sources[/:id]` |
+  | `POST …/mcp-servers/from-registry` | `POST …/mcp-servers/from-source` |
+  | MCP server field `registryId` | `mcpSourceId` |
+  | MCP search `scope: "registry"` | `scope: "source"` |
+  | capability provider `source: "catalog" \| "registry"` | `origin: "catalog" \| "plugin_source"` |
+  | MCP catalog row `source` + `registry` | `origin` + `sourceName` |
+  | chat session message `fastPathDecision` | `fastLaneDecision` |
+
+  Error codes follow: `registry.*` → `plugin_source.*` (for example
+  `plugin_source.sha256_mismatch`), `registry_install.*` → `source_install.*`
+  (`source_install.no_sources`, `source_install.source_unavailable` with `params.sources`),
+  `registry_config.*` → `source_config.*`, `mcp_registry_not_found` → `mcp_source_not_found`,
+  `mcp_registry_unreachable` → `mcp_source_unreachable`. New audit rows carry
+  `plugin_source.create/update/delete` with target `plugin_source:<name>` and
+  `mcp_server.source_create/source_delete` with target `mcp-source:<id>`; rows written before
+  the update keep their old action and target, so a query over the audit trail has to ask for
+  both.
+- **Operator UI.** The UI of the same release reads the new routes and fields. An older UI
+  calls the old routes and gets `404`; update both together (the release pins the matching
+  UI).
+- **Chat stream.** The final event carries `fastLaneDecision` instead of `fastPathDecision`
+  (`@idaria/channel-sdk`: `FastLaneDecision`, `FastLaneDecisionStep`, `FastLaneDecisionUi`).
+  Messages stored before the update keep the old field in their session file; it is no
+  longer read, so the "how was this decided" detail is missing on those old messages. The
+  answers themselves are unchanged.
+- **Blueprint plugins.** A blueprint (manifest `archetype`) that omits the fast lane writes
+  `fast_lane` in `archetype.omits` and `archetype.omission_reasons`. A manifest that still
+  names `fast_path` is not loaded, with a message that names both values
+  The previous kernel does not know `fast_lane`, so there is no order that avoids a gap:
+  update the kernel, then `@idaria/agent-facilitator` (or your own blueprint plugin) right
+  away. Until then the blueprint is not loaded and its agents do not run.
+- **Plugins that use the fast lane.** The service is `fastLane@1` (was `fastPath@1`); a
+  manifest that lists the old name in `requires`/`optional_requires` no longer resolves it.
+  The privacy jobs are `fast-lane-triage`, `learned-fast-lane-example` and
+  `fast-lane-answer-cache`.
+- **Decision-model providers** (`decisionModel@1`, for example `@idaria/decision-jev`) see the
+  task ids `fast-lane.gate`, `fast-lane.source`, `fast-lane.direct-plan` and
+  `fast-lane.turn-gate`. A provider that keys calibration or logging on the old ids
+  (`fast-path.*`) has to follow.
+- **A hand-edited fast-lane configuration.** If a retired key is written back after the
+  update, the kernel moves it again at the next start. Should one reach the plugin anyway, the plugin refuses its activation with the code
+  `config_key_retired` and the message `config key 'fast_path_tools' was renamed to
+  'fast_lane_tools' …`; chat keeps working without the fast lane until the key is renamed.
+- **What keeps its name on purpose:** the plugin id and package `@idaria/fast-path`, the
+  memory files `fastpath/plans.json` and `fastpath/answer-cache.json`, the vault owners named
+  above, the paths a plugin source serves (`/registry/index.json`,
+  `/registry/mcp-catalog.json`, with the key `registry` inside the index) and the hosts
+  `registry.idaria.ai` / `hub.idaria.ai`. A self-hosted plugin source needs no change.
+
 ## Next release — the plugin kind `system-module` is now `system-function` (ADR 0459)
 
 **Breaking** for an instance that has a system function installed that is not built in (the

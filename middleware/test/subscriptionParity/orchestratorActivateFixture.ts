@@ -64,7 +64,7 @@ export function cliOrchestratorConfig(
 /** Reads the private deps a `CliChatAgent` was constructed with. */
 export function agentDeps(agent: unknown): Record<string, unknown> | undefined {
   // the published agent wraps the CliChatAgent (conversation context #2316,
-  // fast path): unwrap every `inner` until the construction deps show up
+  // fast lane): unwrap every `inner` until the construction deps show up
   let current: unknown = agent;
   for (let depth = 0; depth < 5 && current !== undefined; depth += 1) {
     const deps = (current as { deps?: Record<string, unknown> }).deps;

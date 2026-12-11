@@ -91,7 +91,7 @@ function assertNoSecrets(haystack: string, where: string): void {
 
 // ---------------------------------------------------------------------------
 // In-memory vault double — the same two-argument namespace/key shape the real
-// `SecretVault` exposes and `McpRegistrySecretService` already relies on.
+// `SecretVault` exposes and `McpSourceSecretService` already relies on.
 // ---------------------------------------------------------------------------
 
 class FakeVault {

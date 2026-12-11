@@ -3,7 +3,7 @@
  *
  * A decision model picks ONE of a closed set of options for an input and says
  * how sure it is — a classification, not text generation. Decisions that
- * today cost a forced-tool LLM call (the fast-path router: deterministic vs
+ * today cost a forced-tool LLM call (the fast-lane router: deterministic vs
  * agent, which tool) run on it far faster and cheaper when one is installed.
  * The first provider is TypeSafe AI's Jev (`@idaria/decision-jev`, own repo);
  * any classifier that returns calibrated probabilities fits.
@@ -39,7 +39,7 @@ export interface DecisionOption {
 }
 
 export interface DecisionChoiceRequest {
-  /** stable id of the decision site (`fast-path.route`) — for the
+  /** stable id of the decision site (`fast-lane.route`) — for the
    *  provider's metrics and per-task tuning, never shown to a model as data */
   readonly task: string;
   /** what to decide, in one or two sentences — fixed text */
@@ -71,11 +71,11 @@ export type DecisionQuestion =
 /**
  * Several questions about ONE input in one provider round trip. A provider
  * that evaluates questions in parallel (Jev) answers a batch about as fast
- * as a single question — the reason the fast path asks its whole turn gate
+ * as a single question — the reason the fast lane asks its whole turn gate
  * at once instead of chaining calls.
  */
 export interface DecisionBatchRequest {
-  /** stable id of the decision site (`fast-path.turn-gate`) */
+  /** stable id of the decision site (`fast-lane.turn-gate`) */
   readonly task: string;
   /** the input every question refers to — already privacy-masked */
   readonly input: string;

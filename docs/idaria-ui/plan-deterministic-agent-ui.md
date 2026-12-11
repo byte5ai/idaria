@@ -20,7 +20,7 @@ An agent's canvas interaction splits into two fundamentally different modes:
    application layer. Routing these through an LLM turn is pure latency + cost.
 
 This contract makes mode (2) a first-class, declarative capability. An agent
-opts a tool into the deterministic fast-path; the orchestrator then dispatches
+opts a tool into the deterministic fast-lane; the orchestrator then dispatches
 that tool **directly** when a canvas action names it — no skeleton, no
 helper, no model turn. Measured dispatch on the first consumer
 (`x_studio_load_page`): **~4 ms**.
@@ -38,11 +38,11 @@ capabilities:
 
 - `canvas_output: true` → `CanvasOutputRegistry` authorises the tool's sentinel.
 - `deterministic_action: true` → `DeterministicActionRegistry` marks it
-  fast-path eligible.
+  fast-lane eligible.
 
 Both are **deny-by-default** and **declare → resolve → derive**: the plugin
 declares, the kernel resolves on (de)activation, the orchestrator derives its
-allow-set lazily per check. A tool reaches the fast-path only when it declares
+allow-set lazily per check. A tool reaches the fast-lane only when it declares
 **both** (emit a surface *and* be deterministic). The orchestrator's
 `deterministic_action_tools` config field remains an operator override on top.
 
@@ -125,4 +125,4 @@ stay on the compose path.
   full snapshot (status chips already do this; generalise for nav where only a
   sub-tree changes).
 - User-saved pages (phase 2): persist arbitrary canvas states per user; nav
-  lists them. Same fast-path, a `DraftStore`-style page store behind it.
+  lists them. Same fast-lane, a `DraftStore`-style page store behind it.

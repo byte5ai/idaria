@@ -1,7 +1,7 @@
 /**
  * Spec 2042 §6 criterion 33 — "a planner summary … contradicting the agent's
  * boundaries is blocked". The planner's own words (summary template, column
- * labels) are checked against the agent's boundaries in the fast-path
+ * labels) are checked against the agent's boundaries in the fast-lane
  * service, beside the data-plan check and before the fetch, new or from the
  * cache: presets with a text constraint deterministically, every other rule
  * by the agent's model on the shield-masked text with figures masked;
@@ -15,19 +15,19 @@ import { describe, it } from 'node:test';
 import type { ChatAgent } from '@idaria/channel-sdk';
 import type { PrivacyShieldService, PrivacyPromptMaskResult } from '@idaria/plugin-api';
 
-import { type FastPathTriagePort } from '../packages/harness-orchestrator/src/fastPathAgent.js';
+import { type FastLaneTriagePort } from '../packages/harness-orchestrator/src/fastLaneAgent.js';
 import {
   createSummaryBoundaryGuard,
   maskFigures,
   type SummaryBoundaryGuard,
   type SummaryBoundaryJudge,
 } from '../packages/harness-orchestrator/src/summaryBoundaryGuard.js';
-import type { AnswerCache } from '../packages/harness-plugin-fast-path/src/answerCache.js';
-import type { PlannedQuery } from '../packages/harness-plugin-fast-path/src/index.js';
-import { PERSON_CANARY } from '../packages/harness-plugin-fast-path/src/exampleMasking.js';
-import { createFastPathService } from '../packages/harness-plugin-fast-path/src/service.js';
-import { withRouterPlanner } from './_helpers/fastPathRouterPlanner.js';
-import { wrapChatAgentWithFastPath } from './_helpers/kernelBuiltHoldersSrc.js';
+import type { AnswerCache } from '../packages/harness-plugin-fast-lane/src/answerCache.js';
+import type { PlannedQuery } from '../packages/harness-plugin-fast-lane/src/index.js';
+import { PERSON_CANARY } from '../packages/harness-plugin-fast-lane/src/exampleMasking.js';
+import { createFastLaneService } from '../packages/harness-plugin-fast-lane/src/service.js';
+import { withRouterPlanner } from './_helpers/fastLaneRouterPlanner.js';
+import { wrapChatAgentWithFastLane } from './_helpers/kernelBuiltHoldersSrc.js';
 
 const OPEN_INVOICES = {
   tool: 'odoo_query',
@@ -64,7 +64,7 @@ function service(opts: { summary: string; cached?: boolean; checkSummary: Summar
     settled: async () => undefined,
   };
   const reply = JSON.stringify({ decision: 'deterministic', fetch: OPEN_INVOICES, labels: LABELS, summary: opts.summary, locale: 'de-DE' });
-  const svc = createFastPathService({
+  const svc = createFastLaneService({
     config: { get: () => undefined },
     llm: withRouterPlanner({ complete: () => Promise.resolve({ text: reply }) }),
     model: 'class:fast',
@@ -95,7 +95,7 @@ const judgeOf = (verdict: 'pass' | 'block', seen: string[] = []): SummaryBoundar
   },
 });
 
-describe('criterion 33 — the planner summary under the agent boundaries (fast-path service)', () => {
+describe('criterion 33 — the planner summary under the agent boundaries (fast-lane service)', () => {
   it('a summary contradicting a free-text boundary is refused before anything runs; the agent takes the turn', async () => {
     const guard = createSummaryBoundaryGuard({ boundaries: { custom: ['Never promise payment dates.'] }, judge: judgeOf('block') });
     const s = service({ summary: '{count} offene Posten, wir zahlen garantiert morgen.', checkSummary: guard });
@@ -131,7 +131,7 @@ describe('criterion 33 — the planner summary under the agent boundaries (fast-
   it('the agent wrapper hands its summary guard to the service', async () => {
     const guard: SummaryBoundaryGuard = () => Promise.resolve({ allowed: true });
     let received: unknown;
-    const port: FastPathTriagePort = {
+    const port: FastLaneTriagePort = {
       channelEnabled: () => true,
       triageChatTurn: (req) => {
         received = req.checkSummary;
@@ -139,8 +139,8 @@ describe('criterion 33 — the planner summary under the agent boundaries (fast-
       },
     };
     const inner: ChatAgent = { chat: () => Promise.resolve({ text: 'x' }), chatStream: () => { throw new Error('unused'); } };
-    const agent = wrapChatAgentWithFastPath(inner, {
-      fastPath: () => port,
+    const agent = wrapChatAgentWithFastLane(inner, {
+      fastLaneService: () => port,
       permittedTools: () => new Set(['odoo_query']),
       privacyShielded: () => false,
       checkSummary: guard,

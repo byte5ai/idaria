@@ -152,7 +152,7 @@ describe('#568 · Neon cluster auth subject', () => {
     assert.deepEqual(
       after.clusterAuthSubject,
       { provider: 'local', providerUserId: 'ada@example.com' },
-      'the fast-path jsonb merge did not land — the subject is read back in the SAME transaction',
+      'the fast-lane jsonb merge did not land — the subject is read back in the SAME transaction',
     );
   });
 

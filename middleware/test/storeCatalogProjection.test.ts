@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
 
-import { RegistryClient, type RegistryClientDeps } from '../src/plugins/registryClient.js';
+import { PluginSourceClient, type PluginSourceClientDeps } from '../src/plugins/pluginSourceClient.js';
 import { createStoreRouter } from '../src/routes/store.js';
 import type { Plugin } from '../src/api/admin-v1.js';
 import type { PluginCatalog } from '../src/plugins/manifestLoader.js';
@@ -15,14 +15,14 @@ import type { UploadedPackage } from '../src/plugins/uploadedPackageStore.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
 
 // #1469 / #1459 / #1457 / #1471 — what the store list and detail project from
-// the local catalog, the hub index and the package store's provenance.
+// the local catalog, the source index and the package store's provenance.
 
 const HUB = 'https://hub.test';
 const HUB_SHA_030 = 'a'.repeat(64);
 const HUB_SHA_033 = 'b'.repeat(64);
 const UPLOAD_SHA = 'c'.repeat(64);
 
-function hubVersion(id: string, version: string, sha256: string, permissions?: unknown) {
+function sourceVersion(id: string, version: string, sha256: string, permissions?: unknown) {
   return {
     version,
     compat_core: '>=2.0 <3.0',
@@ -34,10 +34,10 @@ function hubVersion(id: string, version: string, sha256: string, permissions?: u
   };
 }
 
-function hubEntry(
+function sourceEntry(
   id: string,
   name: string,
-  versions: ReturnType<typeof hubVersion>[],
+  versions: ReturnType<typeof sourceVersion>[],
   over: Record<string, unknown> = {},
 ) {
   return {
@@ -65,15 +65,15 @@ const INDEX = JSON.stringify({
   registry: { name: 'idaria-public', url: HUB },
   generated_at: '2026-10-16T00:00:00Z',
   plugins: [
-    hubEntry(CONFLUENCE, 'Confluence Agent', [
-      hubVersion(CONFLUENCE, '0.3.3', HUB_SHA_033),
-      hubVersion(CONFLUENCE, '0.3.0', HUB_SHA_030),
+    sourceEntry(CONFLUENCE, 'Confluence Agent', [
+      sourceVersion(CONFLUENCE, '0.3.3', HUB_SHA_033),
+      sourceVersion(CONFLUENCE, '0.3.0', HUB_SHA_030),
     ]),
-    hubEntry(
+    sourceEntry(
       TODOIST,
       'Todoist Agent',
       [
-        hubVersion(TODOIST, '1.0.0', HUB_SHA_033, {
+        sourceVersion(TODOIST, '1.0.0', HUB_SHA_033, {
           memory: {
             reads: ['session:*', `agent:${TODOIST}:*`],
             writes: [`agent:${TODOIST}:*`],
@@ -84,11 +84,11 @@ const INDEX = JSON.stringify({
       ],
       { description_localized: { de: 'Aufgabenverwaltung' } },
     ),
-    hubEntry(
+    sourceEntry(
       DEV,
       'Dev Platform',
       [
-        hubVersion(DEV, '0.3.5', HUB_SHA_033, {
+        sourceVersion(DEV, '0.3.5', HUB_SHA_033, {
           sql: { migrations: 'migrations', ledger: 'plg_idaria_dev_platform_migrations' },
           secrets: { runtime_write: true },
           public_paths: ['/api/v1/dev-platform'],
@@ -97,20 +97,20 @@ const INDEX = JSON.stringify({
       ],
       { kind: 'system-function' },
     ),
-    // Spec 2042 §5.10 — a hub entry of the retired kind `agent`.
-    hubEntry('@acme/hub-agent', 'Hub Agent', [hubVersion('@acme/hub-agent', '1.0.0', HUB_SHA_033)], { kind: 'agent' }),
-    // ADR 0458 — a hub entry of a kind that is gone.
-    hubEntry('@acme/hub-gone-kind', 'Hub Gone Kind', [hubVersion('@acme/hub-gone-kind', '1.0.0', HUB_SHA_033)], {
+    // Spec 2042 §5.10 — a source entry of the retired kind `agent`.
+    sourceEntry('@acme/hub-agent', 'Hub Agent', [sourceVersion('@acme/hub-agent', '1.0.0', HUB_SHA_033)], { kind: 'agent' }),
+    // ADR 0458 — a source entry of a kind that is gone.
+    sourceEntry('@acme/hub-gone-kind', 'Hub Gone Kind', [sourceVersion('@acme/hub-gone-kind', '1.0.0', HUB_SHA_033)], {
       kind: 'extension',
     }),
     // A malformed teaser must degrade to "declared none", never 500.
-    hubEntry('@idaria/broken', 'Broken Teaser', [
-      hubVersion('@idaria/broken', '1.0.0', HUB_SHA_033, ['not', 'an', 'object']),
+    sourceEntry('@idaria/broken', 'Broken Teaser', [
+      sourceVersion('@idaria/broken', '1.0.0', HUB_SHA_033, ['not', 'an', 'object']),
     ]),
   ],
 });
 
-function fetchImpl(): RegistryClientDeps['fetchImpl'] {
+function fetchImpl(): PluginSourceClientDeps['fetchImpl'] {
   return async (input) => {
     const url = typeof input === 'string' ? input : String(input);
     return url === `${HUB}/registry/index.json`
@@ -204,8 +204,8 @@ async function withStore(
   },
   fn: (base: string) => Promise<void>,
 ): Promise<void> {
-  const client = new RegistryClient({
-    registries: [{ name: 'idaria-public', url: HUB }],
+  const client = new PluginSourceClient({
+    sources: [{ name: 'idaria-public', url: HUB }],
     log: () => {},
     fetchImpl: fetchImpl(),
   });
@@ -235,15 +235,15 @@ async function list(base: string, qs = ''): Promise<Plugin[]> {
 }
 
 /** The store page's partition rule (web-ui `partitionBySource`). */
-function tabOf(p: Plugin): 'installed' | 'hub' | 'local' {
+function tabOf(p: Plugin): 'installed' | 'source' | 'local' {
   if (p.install_state === 'installed' || p.install_state === 'update-available') {
     return 'installed';
   }
-  return p.source ? 'hub' : 'local';
+  return p.source ? 'source' : 'local';
 }
 
-describe('store · hub source provenance (#1459)', () => {
-  it('an operator upload of a hub id keeps no hub source, whatever its version', async () => {
+describe('store · source provenance (#1459)', () => {
+  it('an operator upload of a source id keeps no source, whatever its version', async () => {
     await withStore(
       {
         catalog: [plugin(CONFLUENCE, { version: '0.3.4', name: 'Confluence Agent' })],
@@ -258,7 +258,7 @@ describe('store · hub source provenance (#1459)', () => {
     );
   });
 
-  it('a built-in (no package record) whose id the hub lists keeps no hub source', async () => {
+  it('a built-in (no package record) whose id the source lists keeps no source', async () => {
     await withStore({ catalog: [plugin(CONFLUENCE, { version: '0.3.3' })] }, async (base) => {
       const item = (await list(base)).find((p) => p.id === CONFLUENCE)!;
       assert.equal(item.source, undefined);
@@ -270,11 +270,11 @@ describe('store · hub source provenance (#1459)', () => {
       {
         catalog: [plugin(CONFLUENCE, { version: '0.3.0' })],
         installed: { [CONFLUENCE]: '0.3.0' },
-        packages: [pkg(CONFLUENCE, '0.3.0', 'registry:idaria-public', HUB_SHA_030)],
+        packages: [pkg(CONFLUENCE, '0.3.0', 'source:idaria-public', HUB_SHA_030)],
       },
       async (base) => {
         const item = (await list(base)).find((p) => p.id === CONFLUENCE)!;
-        assert.equal(item.source?.registry, 'idaria-public');
+        assert.equal(item.source?.name, 'idaria-public');
         assert.equal(item.source?.sha256, HUB_SHA_030);
         assert.match(item.source?.download_url ?? '', /\/0\.3\.0\/plugin\.zip$/);
         assert.equal(item.install_state, 'update-available');
@@ -287,22 +287,22 @@ describe('store · hub source provenance (#1459)', () => {
     await withStore(
       {
         catalog: [plugin(CONFLUENCE, { version: '0.3.3' })],
-        packages: [pkg(CONFLUENCE, '0.3.3', 'registry:idaria-public', HUB_SHA_033)],
+        packages: [pkg(CONFLUENCE, '0.3.3', 'source:idaria-public', HUB_SHA_033)],
       },
       async (base) => {
         const item = (await list(base)).find((p) => p.id === CONFLUENCE)!;
         assert.equal(item.version, '0.3.3');
         assert.equal(item.source?.sha256, HUB_SHA_033);
-        assert.equal(tabOf(item), 'hub');
+        assert.equal(tabOf(item), 'source');
       },
     );
   });
 
-  it('a download from ANOTHER registry is not tagged as this one', async () => {
+  it('a download from ANOTHER source is not tagged as this one', async () => {
     await withStore(
       {
         catalog: [plugin(CONFLUENCE, { version: '0.3.3' })],
-        packages: [pkg(CONFLUENCE, '0.3.3', 'registry:private-hub', HUB_SHA_033)],
+        packages: [pkg(CONFLUENCE, '0.3.3', 'source:private-hub', HUB_SHA_033)],
       },
       async (base) => {
         const item = (await list(base)).find((p) => p.id === CONFLUENCE)!;
@@ -311,7 +311,7 @@ describe('store · hub source provenance (#1459)', () => {
     );
   });
 
-  it('an installed upload still gets update-available, without a hub source', async () => {
+  it('an installed upload still gets update-available, without a source', async () => {
     await withStore(
       {
         catalog: [plugin(CONFLUENCE, { version: '0.3.0' })],
@@ -333,13 +333,13 @@ describe('store · hub source provenance (#1459)', () => {
   });
 });
 
-describe('store · an uninstalled hub download the hub has moved past', () => {
+describe('store · an uninstalled hub download the source has moved past', () => {
   const stale = {
     catalog: [plugin(CONFLUENCE, { version: '0.3.0', setup_fields: [] })],
-    packages: [pkg(CONFLUENCE, '0.3.0', 'registry:idaria-public', HUB_SHA_030)],
+    packages: [pkg(CONFLUENCE, '0.3.0', 'source:idaria-public', HUB_SHA_030)],
   };
 
-  it('the list offers the hub version, the old package stays removable', async () => {
+  it('the list offers the source version, the old package stays removable', async () => {
     await withStore(stale, async (base) => {
       const item = (await list(base)).find((p) => p.id === CONFLUENCE)!;
       assert.equal(item.version, '0.3.3');
@@ -347,7 +347,7 @@ describe('store · an uninstalled hub download the hub has moved past', () => {
       assert.equal(item.source?.sha256, HUB_SHA_033);
       assert.match(item.source?.download_url ?? '', /\/0\.3\.3\/plugin\.zip$/);
       assert.equal(item.removable_package, true);
-      assert.equal(tabOf(item), 'hub');
+      assert.equal(tabOf(item), 'source');
     });
   });
 
@@ -384,43 +384,43 @@ describe('store · an uninstalled hub download the hub has moved past', () => {
 });
 
 describe('store · one tab per plugin (#1469)', () => {
-  it('the tab partition covers every item exactly once and an install moves hub → installed', async () => {
+  it('the tab partition covers every item exactly once and an install moves source → installed', async () => {
     const catalog = [
       plugin(CONFLUENCE, { version: '0.3.3' }),
       plugin('@x/local-only', { name: 'Local Only' }),
     ];
-    const packages = [pkg(CONFLUENCE, '0.3.3', 'registry:idaria-public', HUB_SHA_033)];
+    const packages = [pkg(CONFLUENCE, '0.3.3', 'source:idaria-public', HUB_SHA_033)];
 
     let before: Record<string, number> = {};
     await withStore({ catalog, packages }, async (base) => {
       const items = await list(base);
       before = count(items);
-      assert.equal(before.hub! + before.local! + before.installed!, items.length);
+      assert.equal(before.source! + before.local! + before.installed!, items.length);
     });
     await withStore(
       { catalog, packages, installed: { [CONFLUENCE]: '0.3.3' } },
       async (base) => {
         const items = await list(base);
         const after = count(items);
-        assert.equal(after.hub! + after.local! + after.installed!, items.length);
-        assert.equal(after.hub, before.hub! - 1, 'installing leaves the hub tab');
+        assert.equal(after.source! + after.local! + after.installed!, items.length);
+        assert.equal(after.source, before.source! - 1, 'installing leaves the source tab');
         assert.equal(after.installed, before.installed! + 1);
         const item = items.find((p) => p.id === CONFLUENCE)!;
-        // The hub origin stays visible on the installed card.
-        assert.equal(item.source?.registry, 'idaria-public');
+        // The source origin stays visible on the installed card.
+        assert.equal(item.source?.name, 'idaria-public');
       },
     );
 
     function count(items: Plugin[]): Record<string, number> {
-      const out: Record<string, number> = { hub: 0, local: 0, installed: 0 };
+      const out: Record<string, number> = { source: 0, local: 0, installed: 0 };
       for (const p of items) out[tabOf(p)]! += 1;
       return out;
     }
   });
 });
 
-describe('store · hub-only permissions (#1457)', () => {
-  it('projects the permissions the hub index ships into permissions_summary', async () => {
+describe('store · source-only permissions (#1457)', () => {
+  it('projects the permissions the source index ships into permissions_summary', async () => {
     await withStore({ catalog: [] }, async (base) => {
       const items = await list(base);
       const todoist = items.find((p) => p.id === TODOIST)!;
@@ -445,7 +445,7 @@ describe('store · hub-only permissions (#1457)', () => {
 });
 
 describe('store · search + order (#1471)', () => {
-  it('sorts local and hub-only entries together by display name', async () => {
+  it('sorts local and source-only entries together by display name', async () => {
     await withStore(
       { catalog: [plugin('@x/zeta', { name: 'Zeta' }), plugin('@x/alpha', { name: 'alpha' })] },
       async (base) => {
@@ -455,7 +455,7 @@ describe('store · search + order (#1471)', () => {
           'Broken Teaser',
           'Confluence Agent',
           'Dev Platform',
-          // The hub's retired `agent` entry is listed (as incompatible); its
+          // The source's retired `agent` entry is listed (as incompatible); its
           // entry of a kind that is gone (ADR 0458) is not.
           'Hub Agent',
           'Todoist Agent',
@@ -465,8 +465,8 @@ describe('store · search + order (#1471)', () => {
     );
   });
 
-  it('a search that only the hub copy matches does not re-add an installed plugin as available', async () => {
-    // Local Todoist has no German description; the hub copy has one.
+  it('a search that only the source copy matches does not re-add an installed plugin as available', async () => {
+    // Local Todoist has no German description; the source copy has one.
     await withStore(
       {
         catalog: [plugin(TODOIST, { name: 'Todoist Agent' })],
@@ -490,7 +490,7 @@ describe('store · search + order (#1471)', () => {
 // listed, never offered for install (the install would be refused); one
 // that is installed stays installed (legacy).
 describe('store · retired kinds', () => {
-  it('a hub or local package of kind agent is incompatible unless installed', async () => {
+  it('a source or local package of kind agent is incompatible unless installed', async () => {
     await withStore(
       {
         catalog: [
@@ -501,7 +501,7 @@ describe('store · retired kinds', () => {
       },
       async (base) => {
         const items = await list(base);
-        assert.equal(items.find((p) => p.id === '@acme/hub-agent')?.install_state, 'incompatible', 'hub agent');
+        assert.equal(items.find((p) => p.id === '@acme/hub-agent')?.install_state, 'incompatible', 'source agent');
         assert.equal(items.find((p) => p.id === '@acme/old-agent')?.install_state, 'incompatible');
         assert.equal(items.find((p) => p.id === '@acme/legacy-agent')?.install_state, 'installed');
         assert.equal(items.find((p) => p.id === TODOIST)?.install_state, 'available', 'a current kind is offered');
@@ -509,7 +509,7 @@ describe('store · retired kinds', () => {
     );
   });
 
-  it('ADR 0458: a hub entry of a kind that is gone is not listed at all', async () => {
+  it('ADR 0458: a source entry of a kind that is gone is not listed at all', async () => {
     await withStore({ catalog: [] }, async (base) => {
       const items = await list(base);
       assert.equal(items.find((p) => p.id === '@acme/hub-gone-kind'), undefined);
@@ -517,11 +517,11 @@ describe('store · retired kinds', () => {
     });
   });
 
-  it('an uninstalled hub download of a retired kind yields to the hub’s migrated version', async () => {
+  it('an uninstalled hub download of a retired kind yields to the source’s migrated version', async () => {
     await withStore(
       {
         catalog: [plugin(CONFLUENCE, { version: '0.3.0', kind: 'agent', setup_fields: [] })],
-        packages: [pkg(CONFLUENCE, '0.3.0', 'registry:idaria-public', HUB_SHA_030)],
+        packages: [pkg(CONFLUENCE, '0.3.0', 'source:idaria-public', HUB_SHA_030)],
       },
       async (base) => {
         const item = (await list(base)).find((p) => p.id === CONFLUENCE)!;

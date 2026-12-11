@@ -115,7 +115,7 @@ import {
 import { runMultiOrchestratorMigrations } from './registry/migrator.js';
 import { ReloadBus } from './registry/reloadBus.js';
 import { ChannelResolver } from './routing/channelResolver.js';
-import type { FastPathTriagePort } from './fastPathAgent.js';
+import type { FastLaneTriagePort } from './fastLaneAgent.js';
 import { SessionLogger } from './sessionLogger.js';
 import {
   RunTraceOutcomeStats,
@@ -222,8 +222,8 @@ import { assertNoRetiredConfigKey } from './retiredConfigKeys.js';
 const setAmbientExecutionContext = installAmbientExecutionContext();
 
 const CHAT_AGENT_SERVICE = 'chatAgent';
-/** `fastPath@1` (@idaria/fast-path) — bare registry key. */
-const FAST_PATH_SERVICE_NAME = 'fastPath';
+/** `fastLane@1` (@idaria/fast-path) — bare registry key. */
+const FAST_LANE_SERVICE_NAME = 'fastLane';
 const NATIVE_TOOL_REGISTRY_SERVICE = 'nativeToolRegistry';
 const ORCHESTRATOR_REGISTRY_SERVICE = 'orchestratorRegistry';
 const CHANNEL_RESOLVER_SERVICE = 'channelResolver';
@@ -1324,9 +1324,9 @@ export async function activate(
     turnReceiptStore: turnReceiptStoreGetter,
     ...(pluginConfigGet ? { pluginConfigGet } : {}),
     ...(isPluginToolsReady ? { isPluginToolsReady } : {}),
-    // The deterministic fast path (@idaria/fast-path) — resolved PER TURN: an
+    // The deterministic fast lane (@idaria/fast-path) — resolved PER TURN: an
     // optional plugin service that may activate after this plugin, or never.
-    fastPath: () => ctx.services.getOptional<FastPathTriagePort>(FAST_PATH_SERVICE_NAME),
+    fastLaneService: () => ctx.services.getOptional<FastLaneTriagePort>(FAST_LANE_SERVICE_NAME),
     ...(turnOwnerGuard ? { turnOwnerGuard } : {}),
     ...(cliBinaryResolver
       ? { resolveCliBinary: (): string => cliBinaryResolver(DEFAULT_CLI_BINARY) }

@@ -13,11 +13,11 @@ import { describe, it } from 'node:test';
 import type { ChatAgent, ChatStreamEvent, SemanticAnswer } from '@idaria/channel-sdk';
 import type { AgentSpeaker, TableData } from '@idaria/plugin-api';
 
-import { type FastPathTriagePort } from '../packages/harness-orchestrator/src/fastPathAgent.js';
+import { type FastLaneTriagePort } from '../packages/harness-orchestrator/src/fastLaneAgent.js';
 import type { GuardDirectoryEntry } from '../packages/harness-orchestrator/src/identityGuard/deterministic.js';
 import { IdentityGuard } from '../packages/harness-orchestrator/src/identityGuard/guard.js';
 import { AgentAnswerEmitter } from '../packages/harness-orchestrator/src/management/answerEmitter.js';
-import { withIdentityGuard, wrapChatAgentWithFastPath } from './_helpers/kernelBuiltHoldersSrc.js';
+import { withIdentityGuard, wrapChatAgentWithFastLane } from './_helpers/kernelBuiltHoldersSrc.js';
 
 const lena: AgentSpeaker = { kind: 'agent', agentId: 'id-lena', slug: 'lena', displayName: 'Lena' };
 const directory: GuardDirectoryEntry[] = [
@@ -42,13 +42,13 @@ const inner: ChatAgent = {
 };
 
 function fastLane(summary: string, table: TableData): ChatAgent {
-  const port: FastPathTriagePort = {
+  const port: FastLaneTriagePort = {
     channelEnabled: () => true,
     triageChatTurn: () => Promise.resolve({ kind: 'answer', text: summary, summary, table, tool: 'odoo_query', rows: table.rows.length, toolCalls: 1, ms: 1 }),
   };
   return withIdentityGuard(
-    wrapChatAgentWithFastPath(inner, {
-      fastPath: () => port,
+    wrapChatAgentWithFastLane(inner, {
+      fastLaneService: () => port,
       permittedTools: () => new Set(['odoo_query']),
       privacyShielded: () => false,
       log: () => undefined,

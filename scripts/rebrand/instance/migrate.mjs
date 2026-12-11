@@ -125,7 +125,7 @@ function reportDbPlan(plan, reporter) {
   for (const t of describeRowPlan(plan.rows)) {
     reporter.plan('db.rows', `${t.table}: ${String(t.rows)} row(s) (${Object.entries(t.columns).map(([c, n]) => `${c} ${String(n)}`).join(', ')})`);
   }
-  if (plan.registry) reporter.plan('db.platform_settings', `registry.list: '${OLD_REGISTRY_NAME}' -> '${NEW_REGISTRY_NAME}', hub URL`);
+  if (plan.registry) reporter.plan('db.platform_settings', `${plan.registry.key}: '${OLD_REGISTRY_NAME}' -> '${NEW_REGISTRY_NAME}', hub URL`);
   for (const t of plan.trees) reporter.plan('db.memory_files', `plugin-tree owner record ${t.path}`);
   if (plan.cimd.clients.length > 0) {
     reporter.plan('db.mcp_oauth', `delete ${String(plan.cimd.clients.length)} CIMD client(s) and ${String(plan.cimd.tokens.length)} token(s)`);
@@ -312,7 +312,7 @@ export async function runMigration(opts) {
     }
 
     // ── operator follow-ups ─────────────────────────────────────────────────
-    for (const r of uploads.remove.filter((x) => !x.keepsId)) reporter.action('reinstall', `${r.newId} (was ${r.id}@${String(r.version)}): POST /api/v1/install/registry/${encodeURIComponent(r.newId)} — config, secrets and grants are already under the new id. Do NOT uninstall it (uninstall purges vault and grants).`);
+    for (const r of uploads.remove.filter((x) => !x.keepsId)) reporter.action('reinstall', `${r.newId} (was ${r.id}@${String(r.version)}): POST /api/v1/install/source/${encodeURIComponent(r.newId)} — config, secrets and grants are already under the new id. Do NOT uninstall it (uninstall purges vault and grants).`);
     for (const r of uploads.remove.filter((x) => x.keepsId)) reporter.action('reinstall-rebuilt', `${r.id}@${String(r.version)}: keeps its id, was built against ${OLD_SCOPE}*; upload a package rebuilt against @idaria/* (POST /api/v1/install/packages/upload). Its installed.json entry, config, vault and grants stay as they are. Do NOT uninstall it.`);
     if (dbPlan?.cimd.servers.length) reporter.action('mcp', `re-consent OAuth for MCP server(s): ${dbPlan.cimd.servers.join(', ')}`);
     if (other.devReposOldTriggerLabel) reporter.info('dev_repos', `${String(other.devReposOldTriggerLabel)} repo(s) keep trigger_label 'omadia-dev' (it is also their GitHub label; change both together if wanted)`);
@@ -351,7 +351,7 @@ async function verify({ opts, kernel, ctx, dataDir, uploadedDir, vaultKey, insta
       const allIds = await knownPluginIds(client, fresh ?? installed, [...ctx.idMap.extra.keys(), ...opts.pluginIds]);
       const { plan } = await planDatabase(client, kernel, ctx, opts, reporter, { allIds, packages });
       for (const t of plan.rows.tables) left.push(`db ${t.table} (${String(t.rows.length)} row(s))`);
-      if (plan.registry) left.push('db platform_settings registry.list');
+      if (plan.registry) left.push(`db platform_settings ${plan.registry.key}`);
       left.push(...plan.trees.map((t) => `db memory_files ${t.path}`));
       left.push(...plan.cimd.clients.map((c) => `db mcp_oauth_clients ${c}`));
       left.push(...plan.roles.map((r) => `db role ${r.from}`), ...plan.schemas.map((s) => `db schema ${s.from}`));

@@ -33,7 +33,7 @@ import {
   type AgentRow,
   type ConfigStore,
   type McpConfigField,
-  type McpRegistryRow,
+  type McpSourceRow,
   type McpServerConfig,
   type HelperOutOfService,
   type McpServerRow,
@@ -127,10 +127,10 @@ import {
   refreshMcpGrantPolicy,
 } from '../services/mcpGrantPolicy.js';
 import {
-  McpRegistryClient,
-  McpRegistryError,
-  type McpRegistryConfig,
-} from '../services/mcpRegistryClient.js';
+  McpSourceClient,
+  McpSourceError,
+  type McpSourceConfig,
+} from '../services/mcpSourceClient.js';
 import { persistDiscoveredTools } from '../services/mcpDiscoveryPersist.js';
 import { diffMcpToolAllowlist } from '../services/mcpToolGuard.js';
 import { scanSkillForRisks } from '../services/skillGuard.js';
@@ -226,7 +226,7 @@ export interface AgentBuilderRouterOptions {
    *  is how the runtime `McpManager` in `index.ts` (a different instance, with
    *  a different auth provider) gets told to drop this server's too. */
   readonly onMcpServerChanged?: (serverId: string) => void;
-  /** ADR-0418 — the curated MCP catalog (plugin registries' `mcp-catalog.json`). */
+  /** ADR-0418 — the curated MCP catalog (plugin sources' `mcp-catalog.json`). */
   readonly mcpCatalog?: () => McpCuratedCatalog | undefined;
   /** ADR-0418 — published workflows with a step `mcp:<serverId>:*`, named in
    *  the 409 of the `plugin_only` switch. */
@@ -328,14 +328,14 @@ export interface AgentBuilderRouterOptions {
     getConfigHeaders(cfg: McpServerConfig): Promise<Record<string, string>>;
     getConfigEnv(cfg: McpServerConfig): Promise<Record<string, string>>;
   };
-  /** Vault-backed MCP registry bearer tokens (issue #463 item 5). The token is
+  /** Vault-backed MCP source bearer tokens (issue #463 item 5). The token is
    *  never persisted on the DB row — the create route stores it here, the
    *  catalog/search proxy resolves it here, delete removes it. Absent → the
    *  registry is treated as keyless. */
-  readonly mcpRegistrySecrets?: {
-    getToken(registryId: string): Promise<string | undefined>;
-    setToken(registryId: string, value: string): Promise<void>;
-    deleteToken(registryId: string): Promise<void>;
+  readonly mcpSourceSecrets?: {
+    getToken(mcpSourceId: string): Promise<string | undefined>;
+    setToken(mcpSourceId: string, value: string): Promise<void>;
+    deleteToken(mcpSourceId: string): Promise<void>;
   };
   /** W5-1 — the WRITE half of `public_mcp_key_bindings`, for the MCP Control
    *  Center's Bindings tab. The public MCP endpoint gets the READ store and
@@ -689,14 +689,14 @@ export function createAgentBuilderRouter(
 
   // Marketplace catalog client (epic #459 W3, issue #455): server-side proxy
   // with a 5-minute cache, so registry tokens never reach the browser.
-  const mcpRegistryClient = new McpRegistryClient();
+  const mcpSourceClient = new McpSourceClient();
 
   // Build the client's runtime config from the persisted row, resolving the
   // bearer token from the Vault (issue #463 item 5) — it is never on the row.
-  async function toRegistryConfig(row: McpRegistryRow): Promise<McpRegistryConfig> {
+  async function toMcpSourceConfig(row: McpSourceRow): Promise<McpSourceConfig> {
     const token =
-      row.authKind === 'bearer' && options.mcpRegistrySecrets
-        ? ((await options.mcpRegistrySecrets.getToken(row.id)) ?? null)
+      row.authKind === 'bearer' && options.mcpSourceSecrets
+        ? ((await options.mcpSourceSecrets.getToken(row.id)) ?? null)
         : null;
     return {
       id: row.id,
@@ -781,14 +781,14 @@ export function createAgentBuilderRouter(
       schema.length === 0 &&
       row.transport === 'stdio' &&
       row.source === 'marketplace' &&
-      row.registryId
+      row.mcpSourceId
     ) {
       try {
-        const registry = (await graph.listMcpRegistries()).find((r) => r.id === row.registryId);
-        if (registry) {
-          const entry = await mcpRegistryClient.resolve(await toRegistryConfig(registry), row.name);
+        const source = (await graph.listMcpSources()).find((r) => r.id === row.mcpSourceId);
+        if (source) {
+          const entry = await mcpSourceClient.resolve(await toMcpSourceConfig(source), row.name);
           if (entry.configSchema && entry.configSchema.length > 0) {
-            // #2532 / ADR-0402 — registry names pass the same check as an
+            // #2532 / ADR-0402 — source names pass the same check as an
             // operator save; a refused schema is not stored.
             const checked = validateStdioConfigSchema(entry.configSchema, row.endpoint);
             if (isStdioSchemaRefusal(checked)) {
@@ -1819,7 +1819,7 @@ export function createAgentBuilderRouter(
 
   // ── mcp servers ───────────────────────────────────────────────────────────
   // #1955 — a non-UUID `:id` is a 404 before any handler, not a pg 500.
-  router.use('/mcp-servers', requireUuidMcpId(new Set(['rescan-all', 'from-registry', 'from-catalog'])));
+  router.use('/mcp-servers', requireUuidMcpId(new Set(['rescan-all', 'from-source', 'from-catalog'])));
 
   // ADR-0418 — curated catalog, metadata check, creation from an entry, the
   // `plugin_only` switch and the wizard's read-only test route.
@@ -1854,7 +1854,7 @@ export function createAgentBuilderRouter(
     node: mcpNode,
     fail,
   });
-  router.use('/mcp-registries', requireUuidMcpId(new Set()));
+  router.use('/mcp-sources', requireUuidMcpId(new Set()));
 
   router.get('/mcp-servers', async (_req: Request, res: Response) => {
     const l = live(res);
@@ -3434,22 +3434,22 @@ export function createAgentBuilderRouter(
   );
 
   // ── mcp marketplace (epic #459 W3, issue #455) ────────────────────────────
-  router.get('/mcp-registries', async (_req: Request, res: Response) => {
+  router.get('/mcp-sources', async (_req: Request, res: Response) => {
     const l = live(res);
     if (!l) return;
     try {
-      const registries = await l.graph.listMcpRegistries();
+      const sources = await l.graph.listMcpSources();
       res.json({
-        registries: await Promise.all(
-          registries.map(async (r) => ({
+        sources: await Promise.all(
+          sources.map(async (r) => ({
             id: r.id,
             name: r.name,
             url: r.url,
             authKind: r.authKind,
             // presence only — the token value itself never leaves the vault
             hasToken:
-              r.authKind === 'bearer' && options.mcpRegistrySecrets
-                ? (await options.mcpRegistrySecrets.getToken(r.id)) != null
+              r.authKind === 'bearer' && options.mcpSourceSecrets
+                ? (await options.mcpSourceSecrets.getToken(r.id)) != null
                 : false,
           })),
         ),
@@ -3459,33 +3459,33 @@ export function createAgentBuilderRouter(
     }
   });
 
-  router.post('/mcp-registries', async (req: Request, res: Response) => {
+  router.post('/mcp-sources', async (req: Request, res: Response) => {
     const l = live(res);
     if (!l) return;
     try {
       const b = req.body ?? {};
-      const checkedName = checkMcpName(b.name, 'registry');
+      const checkedName = checkMcpName(b.name, 'source');
       if (typeof checkedName !== 'string') {
         sendRefusal(res, checkedName);
         return;
       }
       const name = checkedName;
       const url = String(b.url ?? '').trim();
-      if (!isHttpRegistryUrl(url)) {
+      if (!isHttpSourceUrl(url)) {
         res.status(400).json({
-          error: 'invalid_registry',
+          error: 'invalid_source',
           code: 'url_invalid',
-          message: 'the registry URL must be an http:// or https:// URL',
+          message: 'the source URL must be an http:// or https:// URL',
         });
         return;
       }
       // Issue #1341 — the catalog fetch refuses link-local/metadata hosts
-      // anyway; refusing at save time keeps such a registry from being stored
+      // anyway; refusing at save time keeps such a source from being stored
       // and failing only once the operator selects it.
       const refusal = await checkOperatorOutboundUrl(url);
       if (refusal?.code === 'blocked_host') {
         res.status(400).json({
-          error: 'invalid_registry',
+          error: 'invalid_source',
           code: 'blocked_host',
           message: refusal.message,
         });
@@ -3494,15 +3494,15 @@ export function createAgentBuilderRouter(
       const authKind = b.authKind === 'bearer' ? 'bearer' : 'none';
       const token =
         authKind === 'bearer' && typeof b.token === 'string' && b.token !== '' ? b.token : null;
-      const row = await l.graph.createMcpRegistry({ name, url, authKind });
+      const row = await l.graph.createMcpSource({ name, url, authKind });
       await auditMutation(req, {
-        action: 'mcp_server.registry_create',
-        target: 'mcp-registry:' + row.id,
+        action: 'mcp_server.source_create',
+        target: 'mcp-source:' + row.id,
         after: { name: row.name, authKind: row.authKind },
       });
       // Secret-at-rest: the bearer token goes to the Vault, never the DB row.
-      if (token && options.mcpRegistrySecrets) {
-        await options.mcpRegistrySecrets.setToken(row.id, token);
+      if (token && options.mcpSourceSecrets) {
+        await options.mcpSourceSecrets.setToken(row.id, token);
       }
       res.json({
         id: row.id,
@@ -3514,9 +3514,9 @@ export function createAgentBuilderRouter(
     } catch (err) {
       if (isUniqueViolation(err)) {
         res.status(409).json({
-          error: 'invalid_registry',
+          error: 'invalid_source',
           code: 'name_taken',
-          message: 'a registry with this name already exists',
+          message: 'a source with this name already exists',
         });
         return;
       }
@@ -3524,60 +3524,60 @@ export function createAgentBuilderRouter(
     }
   });
 
-  router.delete('/mcp-registries/:id', async (req: Request, res: Response) => {
+  router.delete('/mcp-sources/:id', async (req: Request, res: Response) => {
     const l = live(res);
     if (!l) return;
     try {
-      const registryId = str(req.params.id);
+      const mcpSourceId = str(req.params.id);
       const previous = options.recordAudit
-        ? await readOperatorAuditState(async () => (await l.graph.listMcpRegistries()).find((row) => row.id === registryId))
+        ? await readOperatorAuditState(async () => (await l.graph.listMcpSources()).find((row) => row.id === mcpSourceId))
         : undefined;
-      await l.graph.deleteMcpRegistry(registryId);
+      await l.graph.deleteMcpSource(mcpSourceId);
       if (previous) {
         await auditMutation(req, {
-          action: 'mcp_server.registry_delete',
-          target: 'mcp-registry:' + registryId,
+          action: 'mcp_server.source_delete',
+          target: 'mcp-source:' + mcpSourceId,
           before: previous === 'unknown' ? previous : { name: previous.name, authKind: previous.authKind },
         });
       }
-      await options.mcpRegistrySecrets?.deleteToken(registryId);
-      mcpRegistryClient.invalidate(registryId);
+      await options.mcpSourceSecrets?.deleteToken(mcpSourceId);
+      mcpSourceClient.invalidate(mcpSourceId);
       res.status(204).end();
     } catch (err) {
       fail(res, err);
     }
   });
 
-  /** Server-side catalog proxy: registry tokens never reach the browser. */
-  router.get('/mcp-registries/:id/catalog', async (req: Request, res: Response) => {
+  /** Server-side catalog proxy: source tokens never reach the browser. */
+  router.get('/mcp-sources/:id/catalog', async (req: Request, res: Response) => {
     const l = live(res);
     if (!l) return;
     try {
-      const registry = (await l.graph.listMcpRegistries()).find(
+      const source = (await l.graph.listMcpSources()).find(
         (r) => r.id === str(req.params.id),
       );
-      if (!registry) {
-        res.status(404).json({ error: 'mcp_registry_not_found' });
+      if (!source) {
+        res.status(404).json({ error: 'mcp_source_not_found' });
         return;
       }
       const q = typeof req.query['q'] === 'string' ? req.query['q'] : '';
       // `refresh=1` is the operator explicitly asking to re-dial: it drops both
       // the 5-minute success cache and the short "recently unreachable" note,
-      // so Retry and Refresh in the UI actually hit the registry instead of
+      // so Retry and Refresh in the UI actually hit the source instead of
       // being answered from either cache.
-      if (req.query['refresh'] === '1') mcpRegistryClient.invalidate(registry.id);
-      const { entries, scope } = await mcpRegistryClient.search(
-        await toRegistryConfig(registry),
+      if (req.query['refresh'] === '1') mcpSourceClient.invalidate(source.id);
+      const { entries, scope } = await mcpSourceClient.search(
+        await toMcpSourceConfig(source),
         q,
       );
       // `scope` travels to the UI: a 'cached-page' result is a substring filter
-      // over the browse page, not the registry's own ranking of the whole
+      // over the browse page, not the source's own ranking of the whole
       // catalog, and the operator has to be told so before concluding that a
       // server they expected simply is not there.
       res.json({ entries, scope });
     } catch (err) {
-      if (err instanceof McpRegistryError) {
-        res.status(502).json({ error: 'mcp_registry_unreachable', code: err.code, message: err.message });
+      if (err instanceof McpSourceError) {
+        res.status(502).json({ error: 'mcp_source_unreachable', code: err.code, message: err.message });
         return;
       }
       fail(res, err);
@@ -3587,19 +3587,19 @@ export function createAgentBuilderRouter(
   /** Gated import (issue #455 Phase 2): resolves the catalog entry
    *  server-side and creates the row DISABLED with full provenance — the
    *  operator then runs Discover (scan gate) and enables explicitly. */
-  router.post('/mcp-servers/from-registry', async (req: Request, res: Response) => {
+  router.post('/mcp-servers/from-source', async (req: Request, res: Response) => {
     const l = live(res);
     if (!l) return;
     try {
       const b = req.body ?? {};
-      const registryId = String(b.registryId ?? '');
+      const mcpSourceId = String(b.mcpSourceId ?? '');
       const catalogEntryId = String(b.catalogEntryId ?? '');
-      const registry = (await l.graph.listMcpRegistries()).find((r) => r.id === registryId);
-      if (!registry) {
-        res.status(404).json({ error: 'mcp_registry_not_found' });
+      const source = (await l.graph.listMcpSources()).find((r) => r.id === mcpSourceId);
+      if (!source) {
+        res.status(404).json({ error: 'mcp_source_not_found' });
         return;
       }
-      const entry = await mcpRegistryClient.resolve(await toRegistryConfig(registry), catalogEntryId);
+      const entry = await mcpSourceClient.resolve(await toMcpSourceConfig(source), catalogEntryId);
       if (!entry.transport || !entry.endpoint) {
         res.status(422).json({ error: 'mcp_catalog_entry_not_importable', id: entry.id });
         return;
@@ -3630,7 +3630,7 @@ export function createAgentBuilderRouter(
         endpoint: entry.endpoint,
         status: 'disabled',
         source: 'marketplace',
-        registryId,
+        mcpSourceId,
         license: entry.license,
         author: entry.author,
         sourceUrl: entry.sourceUrl,
@@ -3640,7 +3640,7 @@ export function createAgentBuilderRouter(
       else await auditMcpServer(req, row.id, 'mcp_server.create', null, mcpServerAuditView(row));
       res.json(mcpNode(row));
     } catch (err) {
-      if (err instanceof McpRegistryError) {
+      if (err instanceof McpSourceError) {
         const status = err.code === 'catalog_entry_not_found' ? 404 : 502;
         res.status(status).json({ error: err.code, message: err.message });
         return;
@@ -4472,7 +4472,7 @@ function mcpServerAuditView(row: McpServerRow) {
     transport: row.transport,
     status: row.status,
     source: row.source,
-    registryId: row.registryId,
+    mcpSourceId: row.mcpSourceId,
     privacyBypass: row.privacyBypass,
     kgIngest: row.kgIngest,
     signInMode: row.signInMode,
@@ -4606,7 +4606,7 @@ export function mcpNode(s: McpServerRow) {
      *  of this server acts under, resolved at dispatch by `resolveMcpUserKey`. */
     signInMode: s.signInMode,
     source: s.source,
-    registryId: s.registryId,
+    mcpSourceId: s.mcpSourceId,
     license: s.license,
     author: s.author,
     sourceUrl: s.sourceUrl,
@@ -4714,7 +4714,7 @@ function sendRefusal(res: Response, refusal: McpInputRefusal): void {
 }
 
 /** A registry URL: parses, http(s), has a host. No placeholders here. */
-function isHttpRegistryUrl(raw: string): boolean {
+function isHttpSourceUrl(raw: string): boolean {
   try {
     const url = new URL(raw);
     return (url.protocol === 'http:' || url.protocol === 'https:') && url.hostname !== '';

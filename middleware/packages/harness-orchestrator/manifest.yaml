@@ -115,10 +115,10 @@ optional_requires:
   - "llmProviderCatalog@1"
   - "installedPluginConfigReader@1"
   - "cliBinaryResolver@1"
-  # The deterministic fast path (@idaria/fast-path): every bundle agent asks
+  # The deterministic fast lane (@idaria/fast-path): every bundle agent asks
   # it for a one-call triage per non-canvas human turn. Optional — resolved
   # per turn; without it every turn runs the agent unchanged.
-  - "fastPath@1"
+  - "fastLane@1"
   # ADR-0178 / ADR-0415 — kernel-published: the URLs of the instance's own
   # object store, which the attachment reader does not fetch by URL.
   - "attachmentStoreUrls@1"

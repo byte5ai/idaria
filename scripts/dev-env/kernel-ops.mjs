@@ -56,12 +56,12 @@ async function waitForJob(k, jobId) {
   }
 }
 
-// Fetches the package from the registry, then runs the install job and
+// Fetches the package from the plugin source, then runs the install job and
 // answers its setup form with `values`.
-export async function installFromRegistry(k, id, version, values, log) {
+export async function installFromSource(k, id, version, values, log) {
   const query = version ? `?version=${enc(version)}` : '';
-  const fetched = await k.post(`/api/v1/install/registry/${enc(id)}${query}`, {}, { timeoutMs: INSTALL_REQUEST_TIMEOUT_MS });
-  log(`${id} ${fetched.version} fetched from ${fetched.registry}`);
+  const fetched = await k.post(`/api/v1/install/source/${enc(id)}${query}`, {}, { timeoutMs: INSTALL_REQUEST_TIMEOUT_MS });
+  log(`${id} ${fetched.version} fetched from ${fetched.source}`);
   const { job: created } = await k.post(`/api/v1/install/plugins/${enc(id)}`, {});
   let job = await waitForJob(k, created.id);
   if (job.state === 'awaiting_config') {

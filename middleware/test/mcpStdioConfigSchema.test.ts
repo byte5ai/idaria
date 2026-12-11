@@ -153,7 +153,7 @@ describe('PUT /mcp-servers/:id/config — stdio schema (#2414)', { concurrency: 
     lastDiscoveredAt: null,
     discoveredTools: [],
     source: 'manual',
-    registryId: null,
+    mcpSourceId: null,
     license: null,
     author: null,
     sourceUrl: null,

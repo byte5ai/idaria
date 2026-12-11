@@ -84,6 +84,9 @@ function readList<T extends string>(
 const RENAMED_OMISSIONS: Readonly<Record<string, { readonly to: BlueprintOmission; readonly adr: string }>> = {
   persona_skill: { to: 'working_mode', adr: 'ADR 0460' },
   sub_agent: { to: 'helper', adr: 'ADR 0462' },
+  // The glossary says "fast lane" for the feature; the retired value is
+  // spelled here and nowhere else in the kernel.
+  fast_path: { to: 'fast_lane', adr: 'the glossary rename of 2026-12-11' },
 };
 
 /**

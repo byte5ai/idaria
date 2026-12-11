@@ -21,16 +21,16 @@ import {
 import { turnContext, TurnDataCollector } from '@idaria/orchestrator';
 
 import { createDataPlanGuard } from '../packages/harness-orchestrator/src/dataPlanGuard.js';
-import { createAnswerCache, type AnswerCache } from '../packages/harness-plugin-fast-path/src/answerCache.js';
+import { createAnswerCache, type AnswerCache } from '../packages/harness-plugin-fast-lane/src/answerCache.js';
 import type { AgentRow, ConfigSnapshot } from '../packages/harness-orchestrator/src/registry/configStore.js';
 import { diffSnapshots } from '../packages/harness-orchestrator/src/registry/applyDiff.js';
-import type { PlannedQuery } from '../packages/harness-plugin-fast-path/src/index.js';
-import { PERSON_CANARY } from '../packages/harness-plugin-fast-path/src/exampleMasking.js';
-import { describeRefreshSource } from '../packages/harness-plugin-fast-path/src/refreshRecipes.js';
-import { createFastPathService } from '../packages/harness-plugin-fast-path/src/service.js';
+import type { PlannedQuery } from '../packages/harness-plugin-fast-lane/src/index.js';
+import { PERSON_CANARY } from '../packages/harness-plugin-fast-lane/src/exampleMasking.js';
+import { describeRefreshSource } from '../packages/harness-plugin-fast-lane/src/refreshRecipes.js';
+import { createFastLaneService } from '../packages/harness-plugin-fast-lane/src/service.js';
 import { createDataActionRunner } from '../src/triggers/dataActions.js';
 import { createDeliverDataHandler } from '../src/triggers/deliverDataTool.js';
-import { withRouterPlanner } from './_helpers/fastPathRouterPlanner.js';
+import { withRouterPlanner } from './_helpers/fastLaneRouterPlanner.js';
 import { inKernelAgentTurn } from './_helpers/kernelAgentTurn.js';
 
 const NO_RANKINGS = { presets: ['no-individual-rankings'] };
@@ -108,7 +108,7 @@ describe('#2085 criterion 35 — the fast lane', () => {
       entries: () => [],
       settled: async () => undefined,
     };
-    const svc = createFastPathService({
+    const svc = createFastLaneService({
       config: { get: () => undefined },
       llm: withRouterPlanner({ complete: () => Promise.resolve({ text: opts.reply }) }),
       model: 'class:fast',
@@ -205,7 +205,7 @@ describe('criterion 33 — a cached fast-lane plan after the agent\'s settings c
     const invokes: string[] = [];
     let modelCalls = 0;
     const cache = createAnswerCache({ log: () => undefined });
-    const svc = createFastPathService({
+    const svc = createFastLaneService({
       config: { get: () => undefined },
       llm: withRouterPlanner({ complete: () => ((modelCalls += 1), Promise.resolve({ text: reply })) }),
       model: 'class:fast',

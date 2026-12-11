@@ -305,7 +305,7 @@ function serverRow(): Record<string, unknown> {
     createdAt: new Date('2026-01-01T00:00:00.000Z'),
     updatedAt: new Date('2026-01-01T00:00:00.000Z'),
     source: 'manual',
-    registryId: null,
+    mcpSourceId: null,
     license: null,
     author: null,
     sourceUrl: null,

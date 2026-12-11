@@ -224,7 +224,7 @@ describe('mcpGrantToDomainTool', () => {
     assert.equal(tool.readOnly, undefined, 'no hint → not read-only');
   });
 
-  it('marks the DomainTool read-only only for a server readOnlyHint (fast path)', () => {
+  it('marks the DomainTool read-only only for a server readOnlyHint (fast lane)', () => {
     const manager = { callTool: async () => 'x', rememberToolSchema: () => {} } as unknown as McpManager;
     const cfg = { id: SERVER_ID, name: 'billing', transport: 'http', endpoint: 'http://x' } as const;
     assert.equal(mcpGrantToDomainTool(manager, cfg, { name: 'invoices', readOnlyHint: true }).readOnly, true);

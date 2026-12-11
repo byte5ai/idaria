@@ -206,9 +206,9 @@ const MessageSchema = z.object({
   factCheckBlocked: z.literal(true).optional().catch(undefined),
   // Privacy Shield v4 rendered the answer from the source system's data.
   systemData: z.literal(true).optional().catch(undefined),
-  // The decision model's verdict (fast path, e.g. TypeSafe Jev) — kept so
+  // The decision model's verdict (fast lane, e.g. TypeSafe Jev) — kept so
   // the chat badge survives a reload; a malformed value is dropped.
-  fastPathDecision: z
+  fastLaneDecision: z
     .object({
       provider: z.string().min(1).max(80),
       model: z.string().max(80).optional(),

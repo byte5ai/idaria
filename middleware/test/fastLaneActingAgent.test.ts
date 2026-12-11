@@ -3,10 +3,10 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { describe, it } from 'node:test';
 
 import type { ChatAgent, ChatTurnInput, SemanticAnswer } from '@idaria/channel-sdk';
-import type { ChatTriageOutcome } from '../packages/harness-plugin-fast-path/src/service.js';
+import type { ChatTriageOutcome } from '../packages/harness-plugin-fast-lane/src/service.js';
 import { currentActingAgent } from '../packages/harness-orchestrator/src/actingAgent.js';
 import type { AgentTurnGrants } from '../packages/harness-orchestrator/src/turnContext.js';
-import { wrapChatAgentWithFastPath } from './_helpers/kernelBuiltHoldersSrc.js';
+import { wrapChatAgentWithFastLane } from './_helpers/kernelBuiltHoldersSrc.js';
 
 /**
  * ADR-0393 — an agent's fast lane runs a tool before the agent's turn exists.
@@ -37,8 +37,8 @@ function wrapped(grants: AgentTurnGrants | undefined, seen: Seen): ChatAgent {
     },
     chatStream: async function* () {},
   } as unknown as ChatAgent;
-  return wrapChatAgentWithFastPath(inner, {
-    fastPath: () => ({
+  return wrapChatAgentWithFastLane(inner, {
+    fastLaneService: () => ({
       channelEnabled: () => true,
       triageChatTurn: async () => {
         await Promise.resolve();

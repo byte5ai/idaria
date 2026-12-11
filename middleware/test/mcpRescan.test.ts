@@ -26,7 +26,7 @@ function server(id: string, name: string, status: 'enabled' | 'disabled'): McpSe
     createdAt: new Date(),
     updatedAt: new Date(),
     source: 'manual',
-    registryId: null,
+    mcpSourceId: null,
     license: null,
     author: null,
     sourceUrl: null,

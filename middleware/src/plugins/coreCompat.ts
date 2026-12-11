@@ -10,7 +10,7 @@
  * (manifestLoader's `compat_core`, with a default range), never enforced.
  *
  * Enforced where a package comes in:
- *  - `PackageUploadService.ingest` — every ZIP (operator upload, hub install,
+ *  - `PackageUploadService.ingest` — every ZIP (operator upload, source install,
  *    depends_on chain, builder install, vendored profile bundle) is refused as
  *    `package.incompatible_core` before it is stored;
  *  - `InstallService.create` — installing a catalog entry, which also covers a
@@ -30,7 +30,7 @@ import semver from 'semver';
 export const PLUGIN_API_PACKAGE = '@idaria/plugin-api';
 
 /** The range of a manifest without `compat.core`, as manifestLoader and
- *  registryClient default it. */
+ *  pluginSourceClient default it. */
 export const DEFAULT_COMPAT_CORE = '>=2.0 <3.0';
 
 /** What {@link checkCoreCompat} reads from a catalog entry's `plugin`. */

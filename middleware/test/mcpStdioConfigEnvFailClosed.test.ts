@@ -185,7 +185,7 @@ describe('stdio MCP config env fails closed (#2530)', () => {
         discoveredTools: [],
         signInMode: 'service',
         source: 'manual',
-        registryId: null,
+        mcpSourceId: null,
         privacyBypass: false,
         kgIngest: false,
         configSchema: [],
@@ -193,7 +193,7 @@ describe('stdio MCP config env fails closed (#2530)', () => {
       };
       const graph = {
         listMcpServers: () => Promise.resolve([row]),
-        listMcpRegistries: () => Promise.resolve([]),
+        listMcpSources: () => Promise.resolve([]),
         listMcpToolVerdicts: () => Promise.resolve([]),
         listMcpToolVerdictAcknowledgements: () => Promise.resolve([]),
       };

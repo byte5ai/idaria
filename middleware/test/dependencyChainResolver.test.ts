@@ -8,7 +8,7 @@ import {
 import type { Plugin, PluginKind } from '../src/api/admin-v1.js';
 import type { PluginCatalog } from '../src/plugins/manifestLoader.js';
 import { InMemoryInstalledRegistry, type InstalledRegistry } from '../src/plugins/installedRegistry.js';
-import type { RegistryClient } from '../src/plugins/registryClient.js';
+import type { PluginSourceClient } from '../src/plugins/pluginSourceClient.js';
 import type {
   PackageUploadService,
   IngestInput,
@@ -58,7 +58,7 @@ function mkPlugin(
 /**
  * Build a stateful test harness:
  *  - `local`   = id → depends_on for plugins already in the local catalog
- *  - `remote`  = id → depends_on for plugins available in the registry index
+ *  - `remote`  = id → depends_on for plugins available in the source index
  *  - `installed` = ids currently in the installed-registry
  * The fake `ingest` ADDS the fetched plugin to the local catalog (with its
  * remote depends_on), so the resolver's transitive walk sees it post-ingest.
@@ -99,10 +99,10 @@ function harness(opts: {
   }
 
   const client = {
-    hasRegistries: () => remoteMap.size > 0,
+    hasSources: () => remoteMap.size > 0,
     listAll: async () => ({
       plugins: [...remoteMap].map(([id, d]) => ({
-        registry: 'pub',
+        source: 'pub',
         entry: {
           id,
           name: id,
@@ -136,7 +136,7 @@ function harness(opts: {
       fetched.push(id);
       return { buffer: Buffer.from(id, 'utf8'), sha256: SHA };
     },
-  } as unknown as RegistryClient;
+  } as unknown as PluginSourceClient;
 
   const packageUpload = {
     ingest: async (input: IngestInput) => {
@@ -171,7 +171,7 @@ describe('resolveDependencyParents (C5)', () => {
     assert.deepEqual(chain.unresolved_requires, []);
     assert.deepEqual(chain.available_providers, []);
     assert.deepEqual(unresolvable, []);
-    assert.deepEqual(h.fetched, [], 'no registry calls when nothing to resolve');
+    assert.deepEqual(h.fetched, [], 'no source calls when nothing to resolve');
   });
 
   it('fetches + ingests a remote-only parent and returns it as a single-provider chain', async () => {

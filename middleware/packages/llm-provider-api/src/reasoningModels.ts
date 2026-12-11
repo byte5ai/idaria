@@ -5,7 +5,7 @@
  * exist only on OpenAI's reasoning models: the o-series (`o1`, `o3-mini`,
  * `o4-mini`, …) and GPT-5 (`gpt-5`, `gpt-5.4`, `gpt-5-mini`, …). `gpt-4o` and
  * `gpt-4.1` answer the field with a 400, so a caller's effort hint (the
- * fact check's, the fast path's, the PASS/BLOCK judges') broke every such call.
+ * fact check's, the fast lane's, the PASS/BLOCK judges') broke every such call.
  * The same models reject a `temperature` other than the default.
  *
  * Matches the bare id and a routed one (`openai/gpt-5`). An allowlist: a model

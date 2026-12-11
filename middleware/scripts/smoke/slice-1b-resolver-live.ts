@@ -1,6 +1,6 @@
 /**
  * Live-DB exercise of `resolveOrCreateChannelIdentity` against the
- * worktree-local Postgres. Verifies the SQL paths (fast-path, hybrid
+ * worktree-local Postgres. Verifies the SQL paths (fast-lane, hybrid
  * email merge, fresh cluster) — InMemory unit tests prove the same
  * semantics, this checks the actual SQL plan and column-name wiring.
  *

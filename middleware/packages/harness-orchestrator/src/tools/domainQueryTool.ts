@@ -182,12 +182,12 @@ export interface DomainTool {
    *  KG observation nodes ingested from this tool. */
   mcpServerName?: string;
   /** MCP tools: the server declared it read-only (`readOnlyHint`). Offered
-   *  to the deterministic fast path (`offeredToolDefinitions`). */
+   *  to the deterministic fast lane (`offeredToolDefinitions`). */
   readOnly?: boolean;
   /** The helper's own tools, runnable WITHOUT its model loop — offered
-   *  to the deterministic fast path (`offeredToolDefinitions`, `via` this
-   *  tool); the fast path's read classifier and the operator's allow-list
-   *  (`fast_path_agent_tools`) decide which it may plan. */
+   *  to the deterministic fast lane (`offeredToolDefinitions`, `via` this
+   *  tool); the fast lane's read classifier and the operator's allow-list
+   *  (`fast_lane_agent_tools`) decide which it may plan. */
   helperTools?: () => ReadonlyArray<HelperToolHandle>;
   /**
    * #2050 — set on the `ask_<name>` tool of a DB helper: a helper
@@ -256,7 +256,7 @@ interface DomainToolOptions {
    * dispatch AND every helper inner tool call within it.
    */
   agentId?: string;
-  /** the helper's own tools, for the fast path (see DomainTool) */
+  /** the helper's own tools, for the fast lane (see DomainTool) */
   helperTools?: () => ReadonlyArray<HelperToolHandle>;
 }
 

@@ -295,7 +295,7 @@ blueprint:
   description: { en: "…", de: "…" }
   noun: "a moderator"            # für Ablehnungssätze der API
   omits: [plugin_grant, tool_grant, memory, default_agent, channel_binding,
-          working_mode, fast_path, agent_to_agent, consultation, helper,
+          working_mode, fast_lane, agent_to_agent, consultation, helper,
           assistance]              # Pflicht, darf leer sein
   omission_reasons: { memory: "…" }
   adds: [conversation_messages, agent_turn, own_bot_send,
@@ -664,7 +664,7 @@ Der Hub (Registry `registry.idaria.ai`, Katalog im Browser unter `hub.idaria.ai`
 Artefakt + `index.json` um, **kein Redeploy**. Der nächste Index-Read enthält das
 Plugin. Versionen sind **immutable**. Contract: `app/api/publish/route.ts` im
 Hub-Repo `byte5ai/idaria-hub` (Service-Seite, eigenes Repository, kein Verzeichnis
-hier) ↔ `middleware/src/plugins/registryClient.ts` (Core-Konsum).
+hier) ↔ `middleware/src/plugins/pluginSourceClient.ts` (Core-Konsum).
 
 **Schritt für Schritt:**
 

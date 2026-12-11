@@ -7,7 +7,7 @@
  *
  *   1. the recall starts BEFORE `onBeforeTurn` and is awaited after it, so
  *      the two overlap instead of adding up;
- *   2. `onBeforeTurn` carries the fast-path verdict (`routeHint`) so the
+ *   2. `onBeforeTurn` carries the fast-lane verdict (`routeHint`) so the
  *      plan-runner can skip its gate;
  *   3. an absent `/memories` root is prefetched as an EMPTY index — the hint
  *      tells the model so, and no opening view round is paid.
@@ -195,7 +195,7 @@ for (const path of ['stream', 'runTurn'] as const) {
       assert.ok(prompt.includes('Frühere Unterhaltung'), 'the recalled text reached the prompt');
     });
 
-    it('onBeforeTurn carries the fast-path verdict as routeHint', async () => {
+    it('onBeforeTurn carries the fast-lane verdict as routeHint', async () => {
       const w = buildWorld(NOT_FOUND);
       await runOn(path, w, input({ routeHint: 'simple' }));
       const before = w.hooks.calls.find((c) => c.point === 'onBeforeTurn');

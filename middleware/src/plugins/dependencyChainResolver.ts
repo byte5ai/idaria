@@ -7,7 +7,7 @@
 // vault secrets/config (e.g. channel-teams reads the microsoft365 integration's
 // Bot-Framework + Graph credentials).
 //
-// When installing from a remote registry, those parents may themselves be
+// When installing from a remote source, those parents may themselves be
 // remote-only (not yet in the local catalog). This resolver walks the target's
 // `depends_on` transitively, FETCHES + INGESTS any remote-only parent so it
 // becomes locally installable, and returns the missing parents as an
@@ -20,8 +20,9 @@
 
 import type { PluginCatalog } from './manifestLoader.js';
 import type { InstalledRegistry } from './installedRegistry.js';
-import type { RegistryClient } from './registryClient.js';
-import { RegistryError } from './registryClient.js';
+import type { PluginSourceClient } from './pluginSourceClient.js';
+import { PluginSourceError } from './pluginSourceClient.js';
+import { uploadedBySource } from './pluginSourceStoredNames.js';
 import type { PackageUploadService } from './packageUploadService.js';
 import type {
   InstallChainResolution,
@@ -31,7 +32,7 @@ import type {
 export interface DependencyChainDeps {
   catalog: PluginCatalog;
   registry: InstalledRegistry;
-  client: RegistryClient;
+  client: PluginSourceClient;
   packageUpload: PackageUploadService;
   log?: (msg: string) => void;
 }
@@ -41,7 +42,7 @@ export interface DependencyChainResult {
    *  modelled as a single-provider entry. Empty when the target's parents are
    *  all already installed. */
   chain: InstallChainResolution;
-  /** Parent ids that could not be resolved in the catalog or any registry —
+  /** Parent ids that could not be resolved in the catalog or any source —
    *  surfaced (with empty providers) so the wizard shows the blocker. */
   unresolvable: string[];
 }
@@ -66,7 +67,7 @@ export async function resolveDependencyParents(
   if (directParents.length === 0) return EMPTY;
 
   // Snapshot the remote catalogs once for resolution.
-  const remote = deps.client.hasRegistries()
+  const remote = deps.client.hasSources()
     ? (await deps.client.listAll()).plugins
     : [];
   const findRemote = (id: string) =>
@@ -76,7 +77,7 @@ export async function resolveDependencyParents(
   const order: string[] = []; // post-order DFS → parents before dependents
   const unresolvable: string[] = [];
 
-  // Ingest `id` from a registry iff it isn't already in the local catalog.
+  // Ingest `id` from a source iff it isn't already in the local catalog.
   // Returns true once the plugin is locally available.
   const ensurePresent = async (id: string): Promise<boolean> => {
     if (deps.catalog.get(id)) return true;
@@ -87,14 +88,14 @@ export async function resolveDependencyParents(
       r.entry.versions[0];
     if (!ver) return false;
     const { buffer, sha256 } = await deps.client.fetchPackage({
-      registry: r.registry,
+      source: r.source,
       downloadUrl: ver.download_url,
       sha256: ver.sha256,
     });
     const res = await deps.packageUpload.ingest({
       fileBuffer: buffer,
       originalFilename: `${sanitize(id)}-${ver.version}.zip`,
-      uploadedBy: `registry:${r.registry}`,
+      uploadedBy: uploadedBySource(r.source),
       sha256,
     });
     if (!res.ok) {
@@ -104,7 +105,7 @@ export async function resolveDependencyParents(
       //
       // #1455 — this is also where a `package.downgrade_blocked` would land:
       // the parent is absent from the catalog but a NEWER version of it sits
-      // in the upload store, and the registry's latest is older. The refusal
+      // in the upload store, and the source's latest is older. The refusal
       // is the right answer there (the chain must not quietly roll a parent
       // back under an installed child), so it surfaces as a chain error with
       // the pipeline's own code rather than being papered over here.
@@ -114,7 +115,7 @@ export async function resolveDependencyParents(
         ...(res.details !== undefined ? { details: res.details } : {}),
       });
     }
-    log(`[registry] ingested dependency ${id}@${ver.version} from '${r.registry}'`);
+    log(`[plugin-source] ingested dependency ${id}@${ver.version} from '${r.source}'`);
     // #1452 — reachable when the chain parent is installed and running but its
     // package file is gone (the case `onPackageReady` exists for): the ingest
     // re-activates it and that can throw. The registry entry is already
@@ -123,7 +124,7 @@ export async function resolveDependencyParents(
     // kept visible rather than dropped silently.
     if (res.activation_error !== undefined) {
       log(
-        `[registry] dependency ${id}@${ver.version} was ingested but did not restart: ${res.activation_error}`,
+        `[plugin-source] dependency ${id}@${ver.version} was ingested but did not restart: ${res.activation_error}`,
       );
     }
     return true;
@@ -196,7 +197,7 @@ export class DependencyChainError extends Error {
 }
 
 /** Re-export so the route can distinguish upstream fetch failures. */
-export { RegistryError };
+export { PluginSourceError };
 
 function sanitize(id: string): string {
   return id.replace(/[^a-zA-Z0-9._-]+/g, '-').replace(/^-+|-+$/g, '');

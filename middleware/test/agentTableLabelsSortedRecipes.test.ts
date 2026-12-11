@@ -17,8 +17,8 @@ import {
   parseRefreshSource,
   requiresCompleteResult,
   type RefreshSource,
-} from '../packages/harness-plugin-fast-path/src/refreshRecipes.js';
-import { fetchRecipeRows } from '../packages/harness-plugin-fast-path/src/fastPath.js';
+} from '../packages/harness-plugin-fast-lane/src/refreshRecipes.js';
+import { fetchRecipeRows } from '../packages/harness-plugin-fast-lane/src/fastLane.js';
 
 // ── 2. RefreshSource sort / take ─────────────────────────────────────────────
 

@@ -209,7 +209,7 @@ export interface McpToolDescriptor {
   readonly outputSchema?: Record<string, unknown>;
   /**
    * The server's `annotations.readOnlyHint` — the tool does not modify its
-   * environment. A HINT (MCP spec): the deterministic fast path plans a read
+   * environment. A HINT (MCP spec): the deterministic fast lane plans a read
    * for such a tool only when its name carries no write verb either. Never
    * an authorisation decision.
    */

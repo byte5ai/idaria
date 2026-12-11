@@ -726,7 +726,7 @@ export interface PluginReadiness {
 /**
  * #1089 — who put an installed plugin into the runtime registry: `bundled` is
  * the kernel's boot auto-install, `operator` is a deliberate human install
- * (hub, ZIP upload, or curated profile apply).
+ * (source, ZIP upload, or curated profile apply).
  *
  * Not the same question as the catalog's `PluginOrigin` (#794), which asks
  * whether the package ships inside the middleware image. A bundled package the
@@ -770,7 +770,7 @@ export interface Plugin {
   /**
    * OM-28/OM-06 (#602) — the manifest may declare `identity.description` as a
    * localized map (`{ en, de, … }`). `description` stays the resolved English
-   * string so every existing consumer (search, older UIs, the hub) keeps
+   * string so every existing consumer (search, older UIs, the Hub) keeps
    * working; this carries the full map so the web-ui can pick the viewer's
    * locale. Absent when the manifest declared a plain string.
    */
@@ -809,7 +809,7 @@ export interface Plugin {
   install_state: PluginInstallState;
   /**
    * #1089 — WHO installed it: `bundled` for the kernel's boot auto-install,
-   * `operator` for a hub install, ZIP upload or profile apply. Present only
+   * `operator` for a source install, ZIP upload or profile apply. Present only
    * for an installed plugin whose registry entry records it.
    *
    * Optional on purpose, for two reasons: an older middleware omits it
@@ -818,7 +818,7 @@ export interface Plugin {
    * to counting every installed plugin rather than reporting zero — absence
    * means "not attributable", never 'bundled'.
    *
-   * Orthogonal to `source` (which registry advertised the download) and to the
+   * Orthogonal to `source` (which source advertised the download) and to the
    * catalog's own `PluginOrigin` (whether the package ships in the image).
    */
   install_origin?: PluginInstallOrigin;
@@ -832,26 +832,26 @@ export interface Plugin {
    */
   built_in_uninstall?: 'persistent' | 'reinstalled_at_boot';
   incompatibility_reasons?: string[];
-  /** Present when the bytes are (or would be) a remote registry's artifact:
+  /** Present when the bytes are (or would be) a remote source's artifact:
    *
-   *  - a hub-only entry (not ingested yet): the latest version's coordinates.
+   *  - a source-only entry (not ingested yet): the latest version's coordinates.
    *    On the detail response this is what tells the install flow to
-   *    fetch-then-ingest (POST /api/v1/install/registry/:id) before the normal
+   *    fetch-then-ingest (POST /api/v1/install/source/:id) before the normal
    *    install-job.
-   *  - a local package downloaded from that registry (`uploaded_by:
-   *    'registry:<name>'`): the downloaded version's coordinates and the
+   *  - a local package downloaded from that source (`uploaded_by:
+   *    'source:<name>'`): the downloaded version's coordinates and the
    *    checksum recorded at ingest. List only: the detail response tags
    *    installed plugins this way, but leaves it off a downloaded package that
    *    is not installed yet, so its install uses the bytes already on disk
    *    instead of fetching them again.
    *
-   *  Absent on operator uploads and built-ins, even when the hub lists the
+   *  Absent on operator uploads and built-ins, even when a source lists the
    *  same id (#1459) — and an update offer (`update-available`) does not
    *  need it. The store page puts every installed plugin under "Installed",
    *  the rest under "Hub" when this is set and "Local" otherwise (#1469).
-   *  Structurally mirrors `RegistrySource` in `api/registry-v1.ts`. */
+   *  Structurally mirrors `PluginSourceRef` in `api/plugin-source-v1.ts`. */
   source?: {
-    registry: string;
+    name: string;
     download_url: string;
     sha256: string;
   };
@@ -1059,27 +1059,27 @@ export type PluginJobSchedule =
   | { intervalMs: number };
 
 /**
- * #1482 — the outcome of the last index fetch of one configured registry.
- * `ok: false` carries the reason the Hub tab and Admin · Registries show.
- * The store and the admin listing wait for every registry (each bounded by
- * its deadline), so every configured registry has an entry.
+ * #1482 — the outcome of the last index fetch of one configured source.
+ * `ok: false` carries the reason the Hub tab and Admin · Sources show.
+ * The store and the admin listing wait for every source (each bounded by
+ * its deadline), so every configured source has an entry.
  */
-export interface RegistrySourceStatus {
+export interface PluginSourceStatus {
   name: string;
   ok: boolean;
   /** When the outcome was fetched (it may be served from the cache). */
   checked_at: ISO8601;
   /** Plugins the index advertised. Present when `ok`. */
   plugin_count?: number;
-  /** Present when not `ok`. `code` is a `registry.*` code. */
+  /** Present when not `ok`. `code` is a `plugin_source.*` code. */
   error?: { code: string; message: string };
 }
 
 export interface StoreListResponse extends Page<Plugin> {
-  /** #1458/#1482 — one entry per configured registry, in configured order.
-   *  Absent when no registry is configured. The list is partial when one of
+  /** #1458/#1482 — one entry per configured source, in configured order.
+   *  Absent when no source is configured. The list is partial when one of
    *  them failed: the local and installed plugins are always there. */
-  registries?: RegistrySourceStatus[];
+  sources?: PluginSourceStatus[];
 }
 
 /** Advisory code-scan verdict for an ingested plugin package (issue #453).

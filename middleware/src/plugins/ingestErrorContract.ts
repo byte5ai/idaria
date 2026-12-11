@@ -8,7 +8,7 @@ import {
  * through.
  *
  * Three routes feed `PackageUploadService.ingest`: the ZIP upload
- * (`routes/packages.ts`), the Hub install (`routes/registryInstall.ts`) and the
+ * (`routes/packages.ts`), the Hub install (`routes/pluginSourceInstall.ts`) and the
  * builder install (`plugins/builder/installCommit.ts`). Each used to map the
  * pipeline's codes on its own, and they drifted: the Hub route answered 422
  * for conflicts the upload answered 409 and dropped `params`/`details`, and the

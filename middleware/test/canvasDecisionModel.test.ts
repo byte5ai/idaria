@@ -1,5 +1,5 @@
 /**
- * The fast-path side of the canvas decision model (`decisionModel@1`): on the
+ * The fast-lane side of the canvas decision model (`decisionModel@1`): on the
  * canvas the gate's data question carries the chart clause, and `triageTurn`
  * reports the gate verdict once through `onGate`.
  *
@@ -23,9 +23,9 @@ import {
   routeByDecision,
   SOURCE_TASK,
   type GateSignal,
-} from '../packages/harness-plugin-fast-path/src/decisionRouter.js';
-import { DATA_QUESTION, turnGateQuestions } from '../packages/harness-plugin-fast-path/src/turnGate.js';
-import { triageTurn } from '../packages/harness-plugin-fast-path/src/triageTurn.js';
+} from '../packages/harness-plugin-fast-lane/src/decisionRouter.js';
+import { DATA_QUESTION, turnGateQuestions } from '../packages/harness-plugin-fast-lane/src/turnGate.js';
+import { triageTurn } from '../packages/harness-plugin-fast-lane/src/triageTurn.js';
 
 // ── fixtures ──────────────────────────────────────────────────────────────
 

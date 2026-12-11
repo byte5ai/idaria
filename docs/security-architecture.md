@@ -686,21 +686,21 @@ values, and for a container the daemon cannot update),
 
 Apart from the bundled plugins that ship inside the image, a plugin is installed
 as a ZIP package: uploaded through the operator UI, produced by the Builder, or
-downloaded from a registry configured in `REGISTRY_URLS`. Nothing is discovered
+downloaded from a plugin source configured in `PLUGIN_SOURCES`. Nothing is discovered
 from a public package manager. Integrity rests on SHA-256 pinning, and there is
 **no publisher signature and no trust root**:
 
-- **Registry downloads.** `RegistryClient.fetchPackage`
-  (`src/plugins/registryClient.ts`) checks the downloaded bytes against the
-  SHA-256 the registry's index lists (`registry.sha256_mismatch`), fetches only
-  from the registry's own host and port (`registry.host_mismatch`) and follows
-  no redirect. The index comes from the same registry, so the hash proves the
-  bytes are the ones that registry publishes, nothing about who built them.
-  Downloads are pinned to the registry's host and port, not its scheme
+- **Source downloads.** `PluginSourceClient.fetchPackage`
+  (`src/plugins/pluginSourceClient.ts`) checks the downloaded bytes against the
+  SHA-256 the source's index lists (`plugin_source.sha256_mismatch`), fetches only
+  from the source's own host and port (`plugin_source.host_mismatch`) and follows
+  no redirect. The index comes from the same source, so the hash proves the
+  bytes are the ones that source publishes, nothing about who built them.
+  Downloads are pinned to the source's host and port, not its scheme
   (`assertHostPinned` compares `URL.host`). The client accepts an `http://`
-  registry, whose index and hashes then travel in clear, and an `https://`
-  registry's index can list an `http://` download URL on the same host, which
-  is then fetched in clear with the registry's bearer token attached when one
+  source, whose index and hashes then travel in clear, and an `https://`
+  source's index can list an `http://` download URL on the same host, which
+  is then fetched in clear with the source's bearer token attached when one
   is configured. Configure `https://` and make sure the index lists `https://`
   download URLs. Pinning the whole origin is open
   (`middleware-agent-handoff.md` §13).
@@ -782,7 +782,7 @@ This keeps the supply chain explicit:
     (`src/platform/cliInstallService.ts`) installs a package whose name comes
     from a fixed allowlist.
   - An MCP server whose start command uses `npx`. The MCP catalog
-    (`src/services/mcpRegistryClient.ts`) writes `npx -y -- <package>` for a
+    (`src/services/mcpSourceClient.ts`) writes `npx -y -- <package>` for a
     server published on npm when the operator imports it, and the stdio
     transport runs that command whenever idaria connects to the server, so npm
     resolves the package at that moment.
@@ -1374,7 +1374,7 @@ handler is not called.
    (plugin-api 1.118.0), the `agents.id` from `AgentEnvelope.agentId`. Served
    only for an enabled agent of the registry; unknown or disabled is a refusal.
 2. *Kernel code states it:* the fast lane's wrapper
-   (`wrapChatAgentWithFastPath`) enters `actingAgent.run(grants, …)` for the
+   (`wrapChatAgentWithFastLane`) enters `actingAgent.run(grants, …)` for the
    triage, which runs before the agent's turn exists. What it states is the
    agent's grant check itself. `actingAgent` is not in `@idaria/plugin-api`.
 3. *The turn is the agent's:* the kernel opens the agent turn where a turn
@@ -1459,7 +1459,7 @@ that would let a plugin choose among the agents that hold it.
 **No exception by kind.** A system function that names no agent is refused like
 any plugin (owner decision 2026-12-07). The first such refusal after an
 activation is logged once (plugin and tool name, never the input), because a
-canvas helper built before plugin-api 1.118.0 otherwise only shows fast-path
+canvas helper built before plugin-api 1.118.0 otherwise only shows fast-lane
 misses.
 
 **Residual risks (accepted, ADR-0393).** A system function chooses the agent it
@@ -2002,9 +2002,9 @@ a malicious plugin runs in the kernel process and is not held by them (ADR-0411)
 
 ### Curated MCP catalog: one vouched source, checked against the server (ADR-0418)
 
-- The kernel reads `/registry/mcp-catalog.json` from the configured plugin registries
+- The kernel reads `/registry/mcp-catalog.json` from the configured plugin sources
   (`McpCuratedCatalog`). Only entries served from `https://registry.idaria.ai` (alias
-  `https://hub.idaria.ai`, as the registry's canonical base: no path beyond `/`, no query,
+  `https://hub.idaria.ai`, as the source's canonical base: no path beyond `/`, no query,
   fragment or credentials) are catalog entries that can be shown as checked, carry the vendor
   mark, be connected from or be tested through the catalog. Entries from other registries are
   listed as registry hits.
@@ -5702,7 +5702,7 @@ explicit here so a deployment can reason about them:
   one installed blueprint plugin that delivers the blueprint `moderator`
   (installed only on the operator's explicit confirmation); every
   other plugin, tool or MCP grant, memory, recall and capture, working
-  modes, the fast path, agent-to-agent talk and consultation are refused at
+  modes, the fast lane, agent-to-agent talk and consultation are refused at
   write time and not wired at runtime. Every human message of a conversation
   it moderates is stored by the kernel with the platform-stated author
   (`conversationMessages@1`, migration 0068) and handed only to the engine
@@ -8784,7 +8784,7 @@ It is checked twice:
 
 Endpoints that come from a registry catalog are not operator configuration and
 keep the stricter untrusted rule (`assertUntrustedEndpointSafe`,
-`mcpRegistryClient.ts`): `https` only, and no private or loopback host either.
+`mcpSourceClient.ts`): `https` only, and no private or loopback host either.
 
 **Static headers and API keys (ADR-0210, #1912).** An admin can give an
 http/sse server static request headers. A header marked secret is stored on
@@ -8966,14 +8966,14 @@ carries `before: "unknown"`. These writes are
 best-effort and loud: a failed audit write is logged as an error, and the
 consent change it describes stands.
 
-**Code sources.** Plugin registries decide where installable code comes from,
-and core sends a registry's bearer token to its host. Adding, changing or
-removing one writes `registry.create`, `registry.update` or `registry.delete`
-(#1487), target `registry:<name>`, with the url and whether a token is set
+**Code sources.** Plugin sources decide where installable code comes from,
+and core sends a source's bearer token to its host. Adding, changing or
+removing one writes `plugin_source.create`, `plugin_source.update` or `plugin_source.delete`
+(#1487), target `plugin_source:<name>`, with the url and whether a token is set
 before and after. The token never enters the row: `before`/`after` are built
 from the stored, non-secret view, not from the request body. Same best-effort
-rule as above. An instance whose admin removed every registry keeps that state
-across restarts (#1483); `REGISTRY_URLS` is read on first boot only, so
+rule as above. An instance whose admin removed every source keeps that state
+across restarts (#1483); `PLUGIN_SOURCES` is read on first boot only, so
 re-adding the public hub is an audited admin action, not a side effect of a
 restart.
 
@@ -9073,10 +9073,10 @@ Since #1707 (§7d) the context is opt-in per subscription and off by default, so
 a subscription only sees them if an operator deliberately switched that on for
 it.
 
-## 10t. Decision model and MCP reads on the fast path (2026-11-03)
+## 10t. Decision model and MCP reads on the fast lane (2026-11-03)
 
 **Decision model egress.** A `decisionModel@1` provider (TypeSafe Jev via
-`@idaria/decision-jev`) is an external service. The fast path sends it only
+`@idaria/decision-jev`) is an external service. The fast lane sends it only
 the turn message AFTER the per-turn privacy run, plus fixed text (tool
 purposes, stored literal-stripped examples). It never sees rows or tool
 results and never runs a tool: it only chooses among options the kernel
@@ -9090,13 +9090,13 @@ no digit, the turn is no follow-up, the plan has no placeholder and no top-N,
 and the decision is ≥ 0.85 confident. Without a shield there is no direct plan.
 
 **`readOnlyHint` is untrusted.** MCP tool annotations are hints (MCP spec).
-A hinted tool becomes fast-path plannable only when its name agrees as well:
+A hinted tool becomes fast-lane plannable only when its name agrees as well:
 read verb at the start or end of the tool's own name, no write verb anywhere
 (camelCase-aware), and the native name was not cut at 64 characters (a cut
 can drop the verb). Write-capable plugin tools stay excluded as before.
 
-**MCP calls outside `dispatchTool`.** The fast path runs an MCP read through
-`Orchestrator.invokeFastPathMcpTool`, which repeats the per-call checks of
+**MCP calls outside `dispatchTool`.** The fast lane runs an MCP read through
+`Orchestrator.invokeFastLaneMcpTool`, which repeats the per-call checks of
 `dispatchToolInner` (same instance's tool, still offered, plugin ready and
 granted) and refuses without an attributable caller (`mcpUserKey` in the
 turn scope). The McpManager policy guard and audit row still apply. Rows go
@@ -10245,4 +10245,4 @@ which holds the operator UI since ADR 0364, and to every pin bump of
 
 ---
 
-*Last reviewed: 2026-10 (§10q: plugin registry changes are audited, never with the token, and an emptied registry list is not re-seeded (#1483, #1487); §10q added: the admin audit trail — one actor rule (`users.id` from the session's `uid` claim), a read route behind `requireAuth`, plugin grant changes recorded with before/after, and failed password sign-ins recorded per account and client per minute (§10m); §10p added: operator MCP registry URLs and manual `http`/`sse` endpoints refuse link-local and cloud-metadata targets on save and on every connect, private and loopback stay allowed, the DNS check is not pinned to the connection, and `MCP_STDIO_ENABLED` switches stdio servers off; §6c: a `ToolRefusalError` or a kernel `ctx.http` permission error reaches the model as a refusal notice through the returned-error redactor; §10o added: the request trust boundary — `trust proxy` is an operator-named list of proxy ADDRESSES, empty by default, and a hop count is refused at boot because Express counts the immediate peer as a trusted hop; `requestIsSecure` reads `req.secure` instead of a raw `X-Forwarded-Proto`, `PUBLIC_SCHEME` is the operator's one answer for a TLS proxy that sets no header — governing the cookie flags and the pairing descriptor's scheme alike, since a `ws://` URL on an HTTPS page is blocked as mixed content — and the web-ui proxy DECLARES its `X-Forwarded-Proto` rather than relaying or deriving it, a Route Handler having no way to observe its own TLS; §10m: the login-device cookie's `Secure` claim names its control and that control's default; §6f: the org clamp covers MCP-to-knowledge-graph ingestion, and intern-exempt tools' errors are redacted or withheld like any tool's; §6c: positional record dumps and personal `key=value` pairs are withheld whole; §6f: the memory jobs mask the stored text they send to their model whatever `mask_user_prompt` says, in a turn through its handle and outside one through `openStoredTextScope`, and masking embeddings stays open; §4a added: npm dependency audit scope and the desktop runtime; §7c: fact-check verdicts and badges are evidence-bound — a run that checked nothing is `skipped` or `unavailable`, never `approved`, and an answer checked only in part is never `approved`; `enforce` holds every content event until the verdict, withholds an answer with a refuted claim or one it could not check (the fact check could not run, every check failed, or Privacy Shield kept the answer from it), and releases one it could not fully confirm with a disclaimer; extraction, its verbatim guard and the trigger read the answer without its `[ref:…]` markers, and a marker's record handle pins the claims it cites; the evidence judge counts a verdict only with a citation its request printed, and an entity handle with an id resolves exactly its record; a fact check re-entry replays the first run's tool results through a per-request ledger and executes no write, no transport re-sends a call below the bound ledger and a result the shield cannot intern is withheld at every seam, reuses the first run's upload ingestion instead of importing the uploads again, and gets a correction hint that is masked like the user's message and carries no fact check evidence, the `enforce` stream retries a contradiction, a request has one receipt row and one session-log row — the delivered pass's, written once the fact check decided — a detached task runner keeps out of the request's ledger, and no loop repeats a call whose outcome is unknown; §10e added: same-origin return paths; §10f added: self-update control plane, #432; §10g added: the operator front's login gate and its public allowlist; §3b and §10h added: sandbox container limits, operator UI headers and the web-ui image user; §8a added: desktop secret custody; §8b added: embedded Postgres authentication, hardened so a kernel-owned database cannot redirect the shell's superuser sessions; §10i added: desktop renderer trust boundary; §10j added: desktop wizard switches; §10k added: server-side session revocation; §10l added: first-user setup; §10m added: password sign-in rate limiting, its device cookies and its account key; §6e added: the fact check's model requests run under the turn's privacy view, and the receipt is finalised after them — per pass, for every resample and retry, with one receipt row per request — owned by its earliest pass with a receipt — that also keeps the receipt of a pass that threw or was cut off (in a stream's prelude too), and a claim that does not map back onto the shown answer is a coverage gap; §6c rewritten: tool errors withheld or redacted at every dispatch seam; the MCP connect prompt passes on per-dispatch provenance, not on its prefix; the public MCP endpoint's privacy gate covers a domain tool's helper, with the guarantee stated per entry point; typed web-search and Kroki errors keep upstream text off their messages, and the provider pairing names privacy shield 0.6.0; keyword-field, Go-style and Postgres detail-line record dumps are withheld whole, and a helper refuses an identical repeat of a call that ended in an exception; §5a added: office formula cells; §4 rewritten: plugin integrity is SHA-256 pinning with no publisher signature, where idaria itself runs npm, and write confirmation is a connector feature; §11: a public security claim names its control and that control's default; §6f added: what reaches the model unmasked under `shielded` (intern-exempt tools, operator bypass, control flow, prompt text); §7b: appending a receipt is best-effort, and the chain cannot show one that was never written; §11: a claim names the limits the code puts on it; §4: registry downloads are pinned to host and port, not scheme, manifest permissions gate the `PluginContext` accessors and sandbox no Node API, unbundled dependencies resolve from the image, Builder previews run the npm-installed template in-process, and an idempotency key on the public MCP endpoint is process-local deduplication with a cache window; §6f: the per-MCP-server bypass, a failed interning withheld at every seam, and a channel's replayed history carrying rendered real values; §7b: a turn that throws or ends before `done` keeps its receipt; §7c: the fact check is named opt-in, with `shadow` as its default mode; §11: a run-once claim names its scope; §6f: images, the model calls plugins make through `ctx.llm` and the memory jobs' requests reach the provider unmasked, with prompt masking on or off; §7c: the trigger patterns decide whether an answer is checked, `enforce` delivers an answer none of them matched unchecked, and a contradiction gets at most one correction retry; §11: a shield or fact check claim names what passes outside it; §6f restructured: the requests the shield masks and the setting each needs, then every model call outside it, the inbound security screener, turn scoring and embeddings included, and the org clamp does not reach MCP-to-knowledge-graph ingestion; §7c: an input-card turn releases a rendered answer unchecked, the trigger patterns are regular-expression matches over the whole answer, and a re-entry runs a shielded helper again with its calls replayed; §4: 1,000 records is the idempotency store's eviction target; §6f: tool errors are redacted or withheld only for tools that are neither intern-exempt nor bypassed, prompt masking blocks a request only when the C0 baseline fails, a failed C1 detector leaves the rest of the turn on C0, and restoring real values is best-effort; §6c: the bypass residual covers bypassed tools and MCP servers; §11: a tool-error or fail-closed claim names what it skips).*
+*Last reviewed: 2026-10 (§10q: plugin source changes are audited, never with the token, and an emptied registry list is not re-seeded (#1483, #1487); §10q added: the admin audit trail — one actor rule (`users.id` from the session's `uid` claim), a read route behind `requireAuth`, plugin grant changes recorded with before/after, and failed password sign-ins recorded per account and client per minute (§10m); §10p added: operator MCP registry URLs and manual `http`/`sse` endpoints refuse link-local and cloud-metadata targets on save and on every connect, private and loopback stay allowed, the DNS check is not pinned to the connection, and `MCP_STDIO_ENABLED` switches stdio servers off; §6c: a `ToolRefusalError` or a kernel `ctx.http` permission error reaches the model as a refusal notice through the returned-error redactor; §10o added: the request trust boundary — `trust proxy` is an operator-named list of proxy ADDRESSES, empty by default, and a hop count is refused at boot because Express counts the immediate peer as a trusted hop; `requestIsSecure` reads `req.secure` instead of a raw `X-Forwarded-Proto`, `PUBLIC_SCHEME` is the operator's one answer for a TLS proxy that sets no header — governing the cookie flags and the pairing descriptor's scheme alike, since a `ws://` URL on an HTTPS page is blocked as mixed content — and the web-ui proxy DECLARES its `X-Forwarded-Proto` rather than relaying or deriving it, a Route Handler having no way to observe its own TLS; §10m: the login-device cookie's `Secure` claim names its control and that control's default; §6f: the org clamp covers MCP-to-knowledge-graph ingestion, and intern-exempt tools' errors are redacted or withheld like any tool's; §6c: positional record dumps and personal `key=value` pairs are withheld whole; §6f: the memory jobs mask the stored text they send to their model whatever `mask_user_prompt` says, in a turn through its handle and outside one through `openStoredTextScope`, and masking embeddings stays open; §4a added: npm dependency audit scope and the desktop runtime; §7c: fact-check verdicts and badges are evidence-bound — a run that checked nothing is `skipped` or `unavailable`, never `approved`, and an answer checked only in part is never `approved`; `enforce` holds every content event until the verdict, withholds an answer with a refuted claim or one it could not check (the fact check could not run, every check failed, or Privacy Shield kept the answer from it), and releases one it could not fully confirm with a disclaimer; extraction, its verbatim guard and the trigger read the answer without its `[ref:…]` markers, and a marker's record handle pins the claims it cites; the evidence judge counts a verdict only with a citation its request printed, and an entity handle with an id resolves exactly its record; a fact check re-entry replays the first run's tool results through a per-request ledger and executes no write, no transport re-sends a call below the bound ledger and a result the shield cannot intern is withheld at every seam, reuses the first run's upload ingestion instead of importing the uploads again, and gets a correction hint that is masked like the user's message and carries no fact check evidence, the `enforce` stream retries a contradiction, a request has one receipt row and one session-log row — the delivered pass's, written once the fact check decided — a detached task runner keeps out of the request's ledger, and no loop repeats a call whose outcome is unknown; §10e added: same-origin return paths; §10f added: self-update control plane, #432; §10g added: the operator front's login gate and its public allowlist; §3b and §10h added: sandbox container limits, operator UI headers and the web-ui image user; §8a added: desktop secret custody; §8b added: embedded Postgres authentication, hardened so a kernel-owned database cannot redirect the shell's superuser sessions; §10i added: desktop renderer trust boundary; §10j added: desktop wizard switches; §10k added: server-side session revocation; §10l added: first-user setup; §10m added: password sign-in rate limiting, its device cookies and its account key; §6e added: the fact check's model requests run under the turn's privacy view, and the receipt is finalised after them — per pass, for every resample and retry, with one receipt row per request — owned by its earliest pass with a receipt — that also keeps the receipt of a pass that threw or was cut off (in a stream's prelude too), and a claim that does not map back onto the shown answer is a coverage gap; §6c rewritten: tool errors withheld or redacted at every dispatch seam; the MCP connect prompt passes on per-dispatch provenance, not on its prefix; the public MCP endpoint's privacy gate covers a domain tool's helper, with the guarantee stated per entry point; typed web-search and Kroki errors keep upstream text off their messages, and the provider pairing names privacy shield 0.6.0; keyword-field, Go-style and Postgres detail-line record dumps are withheld whole, and a helper refuses an identical repeat of a call that ended in an exception; §5a added: office formula cells; §4 rewritten: plugin integrity is SHA-256 pinning with no publisher signature, where idaria itself runs npm, and write confirmation is a connector feature; §11: a public security claim names its control and that control's default; §6f added: what reaches the model unmasked under `shielded` (intern-exempt tools, operator bypass, control flow, prompt text); §7b: appending a receipt is best-effort, and the chain cannot show one that was never written; §11: a claim names the limits the code puts on it; §4: registry downloads are pinned to host and port, not scheme, manifest permissions gate the `PluginContext` accessors and sandbox no Node API, unbundled dependencies resolve from the image, Builder previews run the npm-installed template in-process, and an idempotency key on the public MCP endpoint is process-local deduplication with a cache window; §6f: the per-MCP-server bypass, a failed interning withheld at every seam, and a channel's replayed history carrying rendered real values; §7b: a turn that throws or ends before `done` keeps its receipt; §7c: the fact check is named opt-in, with `shadow` as its default mode; §11: a run-once claim names its scope; §6f: images, the model calls plugins make through `ctx.llm` and the memory jobs' requests reach the provider unmasked, with prompt masking on or off; §7c: the trigger patterns decide whether an answer is checked, `enforce` delivers an answer none of them matched unchecked, and a contradiction gets at most one correction retry; §11: a shield or fact check claim names what passes outside it; §6f restructured: the requests the shield masks and the setting each needs, then every model call outside it, the inbound security screener, turn scoring and embeddings included, and the org clamp does not reach MCP-to-knowledge-graph ingestion; §7c: an input-card turn releases a rendered answer unchecked, the trigger patterns are regular-expression matches over the whole answer, and a re-entry runs a shielded helper again with its calls replayed; §4: 1,000 records is the idempotency store's eviction target; §6f: tool errors are redacted or withheld only for tools that are neither intern-exempt nor bypassed, prompt masking blocks a request only when the C0 baseline fails, a failed C1 detector leaves the rest of the turn on C0, and restoring real values is best-effort; §6c: the bypass residual covers bypassed tools and MCP servers; §11: a tool-error or fail-closed claim names what it skips).*

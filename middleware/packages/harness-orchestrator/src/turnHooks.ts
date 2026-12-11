@@ -57,14 +57,14 @@ export interface TurnAnnotation {
 export interface TurnHookPayload {
   readonly userMessage?: string;
   /**
-   * Set on `onBeforeTurn` when the fast-path triage already classified the
+   * Set on `onBeforeTurn` when the fast-lane triage already classified the
    * message (`ChatTurnInput.routeHint`): `simple` = one direct answer or a
    * single tool call. A hook that would spend a model call deciding the same
    * thing (the plan-runner's gate) can skip it. Absent when no triage ran.
    */
   readonly routeHint?: 'simple' | 'complex';
   /**
-   * Set on `onBeforeTurn` when the fast path's decision model answered
+   * Set on `onBeforeTurn` when the fast lane's decision model answered
    * whether the turn needs an explicit multi-step plan
    * (`ChatTurnInput.planHint`). The plan-runner takes it instead of its own
    * gate call. Absent when none decided.

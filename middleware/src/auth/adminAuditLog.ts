@@ -292,15 +292,15 @@ export type AuditAction =
   // #1933 — a server's sign-in mode changed (`per_user` ⇄ `service`).
   // `service` makes every caller act under one shared authorization.
   | 'mcp_server.sign_in_mode_change'
-  | 'mcp_server.registry_create'
-  | 'mcp_server.registry_delete'
+  | 'mcp_server.source_create'
+  | 'mcp_server.source_delete'
   | 'mcp_server.public_binding_change'
-  // #1487 — a plugin registry was added, changed or removed. Registries
+  // #1487 — a plugin source was added, changed or removed. Sources
   // decide where installable code comes from. `before`/`after` carry the url
   // and whether a token is set — never the token.
-  | 'registry.create'
-  | 'registry.update'
-  | 'registry.delete'
+  | 'plugin_source.create'
+  | 'plugin_source.update'
+  | 'plugin_source.delete'
   // #1329 — public API-key lifecycle (`@idaria/channel-api` /admin/keys),
   // written through `ctx.operatorAuth.recordAdminAction`. Never carries the
   // token or its hash.

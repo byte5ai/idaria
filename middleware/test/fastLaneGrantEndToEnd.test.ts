@@ -1,6 +1,6 @@
 /**
  * ADR-0393, end to end — the fast lane of an agent runs a read query through
- * the fast-path module's `ctx.tools.invoke` before the agent's turn exists.
+ * the fast-lane module's `ctx.tools.invoke` before the agent's turn exists.
  * The kernel wrapper states the agent, and the kernel checks that agent's
  * grant on the call: the wrapper's own `permittedTools` is deliberately wrong
  * here, so the kernel is the only line under test.
@@ -19,17 +19,17 @@ import type { OrchestratorDeps } from '../packages/harness-orchestrator/src/buil
 import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
 import { buildForAgent } from '../packages/harness-orchestrator/src/registry/applyDiff.js';
 import type { AgentRow } from '../packages/harness-orchestrator/src/registry/configStore.js';
-import { createFastPathService } from '../packages/harness-plugin-fast-path/src/service.js';
+import { createFastLaneService } from '../packages/harness-plugin-fast-lane/src/service.js';
 import type { Plugin } from '../src/api/admin-v1.js';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
 import type { PluginCatalog, PluginCatalogEntry } from '../src/plugins/manifestLoader.js';
-import { withRouterPlanner } from './_helpers/fastPathRouterPlanner.js';
-import { wrapChatAgentWithFastPath } from './_helpers/kernelBuiltHolders.js';
+import { withRouterPlanner } from './_helpers/fastLaneRouterPlanner.js';
+import { wrapChatAgentWithFastLane } from './_helpers/kernelBuiltHolders.js';
 import { createPluginContext } from './_helpers/kernelBuiltFactories.js';
 
 type CtxOpts = Parameters<typeof createPluginContext>[0];
 
-const FAST_PATH = '@idaria/fast-path';
+const FAST_LANE = '@idaria/fast-path';
 const ODOO = '@idaria/integration-odoo';
 const RUNTIME = { model: 'm', maxTokens: 100, maxToolIterations: 4 };
 
@@ -66,14 +66,14 @@ function agentRow(slug: string): AgentRow {
   } as AgentRow;
 }
 
-function fastPathCatalog(): PluginCatalog {
+function fastLaneCatalog(): PluginCatalog {
   const entry = {
     plugin: {
-      id: FAST_PATH,
+      id: FAST_LANE,
       kind: 'system-function',
-      name: FAST_PATH,
+      name: FAST_LANE,
       version: '0.7.0',
-      domain: 'idaria.fast-path',
+      domain: 'idaria.fast-lane',
       setup_fields: [],
       permissions_summary: {
         memory_reads: [],
@@ -87,14 +87,14 @@ function fastPathCatalog(): PluginCatalog {
       requires: [],
     } as unknown as Plugin,
     manifest: {},
-    source_path: '/abs/fast-path/manifest.yaml',
+    source_path: '/abs/fast-lane/manifest.yaml',
     source_kind: 'manifest-v1',
     origin: 'bundled',
   } as unknown as PluginCatalogEntry;
   return {
     list: () => [entry],
-    get: (id: string) => (id === FAST_PATH ? entry : undefined),
-    isBundledId: (id: string) => id === FAST_PATH,
+    get: (id: string) => (id === FAST_LANE ? entry : undefined),
+    isBundledId: (id: string) => id === FAST_LANE,
   } as unknown as PluginCatalog;
 }
 
@@ -133,13 +133,13 @@ function world(): World {
     plain: buildForAgent(agentRow('plain'), deps, RUNTIME, undefined, []).orchestrator,
   };
 
-  // The fast-path module's own plugin context: its `tools.invoke` is the call
+  // The fast-lane module's own plugin context: its `tools.invoke` is the call
   // the kernel decides on.
   const ctx = createPluginContext({
-    agentId: FAST_PATH,
+    agentId: FAST_LANE,
     vault: { get: async () => undefined, listKeys: async () => [] } as unknown as CtxOpts['vault'],
     registry: { has: () => true, list: () => [], get: () => ({ config: {} }) } as unknown as CtxOpts['registry'],
-    catalog: fastPathCatalog(),
+    catalog: fastLaneCatalog(),
     serviceRegistry: new ServiceRegistry(),
     nativeToolRegistry: nativeToolRegistry as unknown as CtxOpts['nativeToolRegistry'],
     routeRegistry: { register: () => () => {}, disposeBySource: () => 0 } as unknown as CtxOpts['routeRegistry'],
@@ -151,7 +151,7 @@ function world(): World {
   const invoke = ctx.tools.invoke?.bind(ctx.tools);
   assert.ok(invoke, 'ctx.tools.invoke must be present');
 
-  const service = createFastPathService({
+  const service = createFastLaneService({
     config: { get: () => undefined },
     llm: withRouterPlanner({ complete: () => Promise.resolve({ text: PLAN }) }),
     model: 'class:fast',
@@ -170,8 +170,8 @@ function world(): World {
       },
       chatStream: async function* () {},
     } as unknown as ChatAgent;
-    const agent = wrapChatAgentWithFastPath(inner, {
-      fastPath: () => service,
+    const agent = wrapChatAgentWithFastLane(inner, {
+      fastLaneService: () => service,
       // Wrong on purpose for `plain`: the wrapper's own check is not the line.
       permittedTools: () => new Set(['odoo_query']),
       privacyShielded: () => false,

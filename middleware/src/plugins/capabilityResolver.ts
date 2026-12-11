@@ -284,11 +284,11 @@ export interface CapabilityProviderRef {
   /** True iff `installedRegistry.get(id).status === 'active'`. The
    *  wizard uses this to suggest "reactivate" vs. "install". */
   active: boolean;
-  /** #1463 — absent (or `catalog`): a local catalog entry. `registry`: the
+  /** #1463 — absent (or `catalog`): a local catalog entry. `plugin_source`: the
    *  latest Hub version, offered because the catalog had no provider; the
-   *  wizard installs it from the Hub (see registryCapabilityProviders.ts). */
-  source?: 'catalog' | 'registry';
-  /** #1463 — with `source: 'registry'`: the installed, older version the Hub
+   *  wizard installs it from the Hub (see pluginSourceCapabilityProviders.ts). */
+  origin?: 'catalog' | 'plugin_source';
+  /** #1463 — with `origin: 'plugin_source'`: the installed, older version the Hub
    *  one would replace ("update 0.2.0 → `version`"). */
   update_from?: string;
 }
@@ -592,8 +592,8 @@ export function describeProviderCollision(collision: {
  * than a catalog lookup.
  *
  * Needed because the store must answer this question for plugins that are NOT
- * in the local catalog: a hub-only entry has no local manifest, yet it carries
- * `provides` from the registry summary, and it is exactly the case where the
+ * in the local catalog: a source-only entry has no local manifest, yet it carries
+ * `provides` from the source summary, and it is exactly the case where the
  * store used to advertise an install that {@link findActiveProviderCollision}
  * would then refuse with 409 `install.capability_already_provided` (OM-06 /
  * issue #671). Asking with the list keeps both surfaces on one rule.

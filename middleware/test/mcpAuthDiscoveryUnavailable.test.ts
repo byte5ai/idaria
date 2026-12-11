@@ -279,7 +279,7 @@ describe('MCP operator routes on discovery failures', () => {
       discoveredTools: [],
       signInMode: 'service',
       source: 'manual',
-      registryId: null,
+      mcpSourceId: null,
       license: null,
       author: null,
       sourceUrl: null,

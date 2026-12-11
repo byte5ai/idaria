@@ -348,7 +348,7 @@ export type {
   McpSignInMode,
   McpOAuthClientAcquisition,
   McpOAuthTokenInvalidReason,
-  McpRegistryRow,
+  McpSourceRow,
   McpServerInput,
   McpServerRow,
   McpToolVerdictAcknowledgementRow,
@@ -990,8 +990,8 @@ export type { KernelGraphReadView } from './kernelTurnIdentity.js';
 // #2551 — whether the current turn is shielded (kernel record, or the scope adds one).
 export { currentTurnIsShielded } from './turnProtection.js';
 // The fast lane's wrapper, the one place that states an acting agent.
-export { wrapChatAgentWithFastPath } from './fastPathAgent.js';
-export type { FastPathAgentDeps, FastPathTriagePort } from './fastPathAgent.js';
+export { wrapChatAgentWithFastLane } from './fastLaneAgent.js';
+export type { FastLaneAgentDeps, FastLaneTriagePort } from './fastLaneAgent.js';
 // Per-turn AsyncLocalStorage context
 export {
   turnContext,

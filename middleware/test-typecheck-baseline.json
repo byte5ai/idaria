@@ -63,7 +63,7 @@
   "test/jobScheduler.test.ts": 5,
   "test/llmClassRefGate.test.ts": 1,
   "test/manageRoutineTool.test.ts": 1,
-  "test/mcpRegistryClient.test.ts": 8,
+  "test/mcpSourceClient.test.ts": 8,
   "test/mcpRescan.test.ts": 1,
   "test/mcpStructuredContent.test.ts": 1,
   "test/mcpTransportDeprecation.test.ts": 1,

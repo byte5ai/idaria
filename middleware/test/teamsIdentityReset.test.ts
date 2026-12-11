@@ -1192,7 +1192,7 @@ describe('teams identity reset — the channel-teams config entry', () => {
     const result = await resetTeamsIdentity(
       options(store, stubProvisioner(), {
         unsyncBotConfig: async () => {
-          throw new Error('plugin registry is down');
+          throw new Error('installed-plugin registry is down');
         },
       }),
       'agent-1',

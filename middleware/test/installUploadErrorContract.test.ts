@@ -20,9 +20,9 @@ import {
   type IngestResult,
 } from '../src/plugins/packageUploadService.js';
 import { createPackagesRouter } from '../src/routes/packages.js';
-import { createRegistryInstallRouter } from '../src/routes/registryInstall.js';
+import { createPluginSourceInstallRouter } from '../src/routes/pluginSourceInstall.js';
 import { InMemoryInstalledRegistry } from '../src/plugins/installedRegistry.js';
-import { RegistryClient, type RegistryClientDeps } from '../src/plugins/registryClient.js';
+import { PluginSourceClient, type PluginSourceClientDeps } from '../src/plugins/pluginSourceClient.js';
 import {
   UploadedPackageStore,
   type UploadedPackage,
@@ -334,8 +334,8 @@ function indexJson(): string {
   });
 }
 
-function hubClient(downloads: string[]): RegistryClient {
-  const fetchImpl: RegistryClientDeps['fetchImpl'] = async (input) => {
+function sourceClient(downloads: string[]): PluginSourceClient {
+  const fetchImpl: PluginSourceClientDeps['fetchImpl'] = async (input) => {
     const url = typeof input === 'string' ? input : String(input);
     if (url === `${HUB}/registry/index.json`) return new Response(indexJson());
     if (url === `${HUB}/registry/office/0.1.0/plugin.zip`) {
@@ -344,8 +344,8 @@ function hubClient(downloads: string[]): RegistryClient {
     }
     return new Response('nf', { status: 404 });
   };
-  return new RegistryClient({
-    registries: [{ name: 'idaria-public', url: HUB }],
+  return new PluginSourceClient({
+    sources: [{ name: 'idaria-public', url: HUB }],
     log: () => {},
     fetchImpl,
   });
@@ -357,7 +357,7 @@ function storedPackage(sha256: string): UploadedPackage {
     version: '0.1.0',
     path: '/nowhere',
     uploaded_at: '2026-10-28T00:00:00Z',
-    uploaded_by: 'registry:idaria-public',
+    uploaded_by: 'source:idaria-public',
     sha256,
     peers_missing: [],
     zip_bytes: ZIP.byteLength,
@@ -376,9 +376,9 @@ describe('Hub install route — same contract as the upload, idempotent re-click
     const app = express();
     app.use(signedInAs());
     app.use(
-      '/registry',
-      createRegistryInstallRouter({
-        client: hubClient(opts.downloads),
+      '/install/source',
+      createPluginSourceInstallRouter({
+        client: sourceClient(opts.downloads),
         packageUpload: {
           ingest: async (input: IngestInput): Promise<IngestResult> => {
             opts.ingests.push(input);
@@ -399,7 +399,7 @@ describe('Hub install route — same contract as the upload, idempotent re-click
     );
     const server = await listenLoopback(app);
     return {
-      base: `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/registry/${encodeURIComponent(ID)}`,
+      base: `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/install/source/${encodeURIComponent(ID)}`,
       close: () => new Promise<void>((r) => server.close(() => r())),
     };
   }

@@ -127,7 +127,7 @@ describe('McpConfigService endpoint and header secrets (#1912)', () => {
       createdAt: new Date(),
       updatedAt: new Date(),
       source: 'manual',
-      registryId: null,
+      mcpSourceId: null,
       license: null,
       author: null,
       sourceUrl: null,

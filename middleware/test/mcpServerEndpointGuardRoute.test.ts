@@ -18,7 +18,7 @@ import { signedInAs } from './_helpers/requestIdentity.js';
 
 /**
  * Route tests for issues #1341 / #1342: the operator outbound host rule at
- * save time (`POST /mcp-registries`, `POST /mcp-servers`), the stdio switch
+ * save time (`POST /mcp-sources`, `POST /mcp-servers`), the stdio switch
  * (`MCP_STDIO_ENABLED`) at save time (manual + catalog import) and connect
  * time (Discover), and the OAuth routes that would otherwise fetch metadata
  * from a refused host.
@@ -38,7 +38,7 @@ function serverRow(id: string, overrides: Record<string, unknown>): Record<strin
     discoveredTools: [],
     signInMode: 'service',
     source: 'manual',
-    registryId: null,
+    mcpSourceId: null,
     license: null,
     author: null,
     sourceUrl: null,
@@ -55,7 +55,7 @@ interface Harness {
   baseUrl: string;
   created: {
     servers: Array<Record<string, unknown>>;
-    registries: Array<Record<string, unknown>>;
+    sources: Array<Record<string, unknown>>;
   };
   audits: Array<Record<string, unknown>>;
   oauthCalls: string[];
@@ -67,24 +67,24 @@ async function makeHarness(
     stdioEnabled?: boolean;
     stdioIsolation?: AgentBuilderRouterOptions['mcpStdioIsolation'];
     rows?: ReadonlyArray<Record<string, unknown>>;
-    registries?: ReadonlyArray<Record<string, unknown>>;
+    sources?: ReadonlyArray<Record<string, unknown>>;
   } = {},
 ): Promise<Harness> {
-  const created: Harness['created'] = { servers: [], registries: [] };
+  const created: Harness['created'] = { servers: [], sources: [] };
   const audits: Array<Record<string, unknown>> = [];
   const oauthCalls: string[] = [];
   const rows = [...(opts.rows ?? [])];
   const graph = {
     listMcpServers: () => Promise.resolve(rows),
-    listMcpRegistries: () => Promise.resolve(opts.registries ?? []),
+    listMcpSources: () => Promise.resolve(opts.sources ?? []),
     createMcpServer: (input: Record<string, unknown>) => {
       created.servers.push(input);
       const row = serverRow(`55555555-5555-4555-8555-55555555555${String(created.servers.length)}`, input);
       rows.push(row);
       return Promise.resolve(row);
     },
-    createMcpRegistry: (input: Record<string, unknown>) => {
-      created.registries.push(input);
+    createMcpSource: (input: Record<string, unknown>) => {
+      created.sources.push(input);
       return Promise.resolve({ id: '66666666-6666-4666-8666-666666666666', ...input });
     },
     listMcpToolVerdicts: () => Promise.resolve([]),
@@ -156,29 +156,29 @@ describe('MCP outbound host guard + stdio switch — routes (#1341 / #1342)', ()
     h = undefined;
   });
 
-  it('POST /mcp-registries refuses a metadata URL with 400 blocked_host and stores nothing', async () => {
+  it('POST /mcp-sources refuses a metadata URL with 400 blocked_host and stores nothing', async () => {
     h = await makeHarness();
-    const res = await post(`${h.baseUrl}/mcp-registries`, {
+    const res = await post(`${h.baseUrl}/mcp-sources`, {
       name: 'ssrf-test',
       url: 'http://169.254.169.254/catalog',
     });
     assert.equal(res.status, 400);
     assert.deepEqual(await res.json(), {
-      error: 'invalid_registry',
+      error: 'invalid_source',
       code: 'blocked_host',
       message: 'link-local/metadata address refused: 169.254.169.254',
     });
-    assert.equal(h.created.registries.length, 0);
+    assert.equal(h.created.sources.length, 0);
   });
 
-  it('POST /mcp-registries keeps accepting a private/intranet registry', async () => {
+  it('POST /mcp-sources keeps accepting a private/intranet source', async () => {
     h = await makeHarness();
-    const res = await post(`${h.baseUrl}/mcp-registries`, {
+    const res = await post(`${h.baseUrl}/mcp-sources`, {
       name: 'intranet',
       url: 'http://postgres:5432/',
     });
     assert.equal(res.status, 200);
-    assert.equal(h.created.registries.length, 1);
+    assert.equal(h.created.sources.length, 1);
   });
 
   it('POST /mcp-servers refuses an http endpoint at 169.254.169.254 and stores nothing', async () => {
@@ -360,8 +360,8 @@ describe('MCP outbound host guard + stdio switch — routes (#1341 / #1342)', ()
   });
 });
 
-describe('POST /mcp-servers/from-registry with a stdio catalog entry (#1342)', () => {
-  const REGISTRY_ID = '77777777-7777-4777-8777-777777777777';
+describe('POST /mcp-servers/from-source with a stdio catalog entry (#1342)', () => {
+  const MCP_SOURCE_ID = '77777777-7777-4777-8777-777777777777';
   const catalog = {
     servers: [
       {
@@ -380,7 +380,7 @@ describe('POST /mcp-servers/from-registry with a stdio catalog entry (#1342)', (
     originalFetch = undefined;
   });
 
-  /** The router's registry client captures `globalThis.fetch` at creation, so
+  /** The router's source client captures `globalThis.fetch` at creation, so
    *  the catalog stub is installed before the harness and delegates all other
    *  requests (the test's own HTTP calls) to the real fetch. */
   async function harnessWithCatalog(
@@ -405,16 +405,16 @@ describe('POST /mcp-servers/from-registry with a stdio catalog entry (#1342)', (
     return makeHarness({
       ...(stdioEnabled !== undefined ? { stdioEnabled } : {}),
       ...(rows ? { rows } : {}),
-      registries: [
-        { id: REGISTRY_ID, name: 'test', url: 'http://192.0.2.10/', authKind: 'none', kind: 'generic' },
+      sources: [
+        { id: MCP_SOURCE_ID, name: 'test', url: 'http://192.0.2.10/', authKind: 'none', kind: 'generic' },
       ],
     });
   }
 
   it('refuses the import with 400 stdio_disabled when stdio is off', async () => {
     h = await harnessWithCatalog(false);
-    const res = await post(`${h.baseUrl}/mcp-servers/from-registry`, {
-      registryId: REGISTRY_ID,
+    const res = await post(`${h.baseUrl}/mcp-servers/from-source`, {
+      mcpSourceId: MCP_SOURCE_ID,
       catalogEntryId: 'io.github.example/stdio-server',
     });
     assert.equal(res.status, 400);
@@ -428,8 +428,8 @@ describe('POST /mcp-servers/from-registry with a stdio catalog entry (#1342)', (
 
   it('imports it by default and audits the marketplace source', async () => {
     h = await harnessWithCatalog();
-    const res = await post(`${h.baseUrl}/mcp-servers/from-registry`, {
-      registryId: REGISTRY_ID,
+    const res = await post(`${h.baseUrl}/mcp-servers/from-source`, {
+      mcpSourceId: MCP_SOURCE_ID,
       catalogEntryId: 'io.github.example/stdio-server',
     });
     assert.equal(res.status, 200);
@@ -462,8 +462,8 @@ describe('POST /mcp-servers/from-registry with a stdio catalog entry (#1342)', (
   for (const reserved of ['NODE_OPTIONS', 'LD_PRELOAD', 'PATH']) {
     it(`refuses an entry that declares ${reserved} with 422 and stores nothing (#2532)`, async () => {
       h = await harnessWithCatalog(undefined, catalogWithEnv(['API_KEY', reserved]));
-      const res = await post(`${h.baseUrl}/mcp-servers/from-registry`, {
-        registryId: REGISTRY_ID,
+      const res = await post(`${h.baseUrl}/mcp-servers/from-source`, {
+        mcpSourceId: MCP_SOURCE_ID,
         catalogEntryId: 'io.github.example/stdio-server',
       });
       assert.equal(res.status, 422);
@@ -478,8 +478,8 @@ describe('POST /mcp-servers/from-registry with a stdio catalog entry (#1342)', (
 
   it('refuses an entry whose variable name is malformed (#2532)', async () => {
     h = await harnessWithCatalog(undefined, catalogWithEnv(['BAD=NAME']));
-    const res = await post(`${h.baseUrl}/mcp-servers/from-registry`, {
-      registryId: REGISTRY_ID,
+    const res = await post(`${h.baseUrl}/mcp-servers/from-source`, {
+      mcpSourceId: MCP_SOURCE_ID,
       catalogEntryId: 'io.github.example/stdio-server',
     });
     assert.equal(res.status, 422);
@@ -489,8 +489,8 @@ describe('POST /mcp-servers/from-registry with a stdio catalog entry (#1342)', (
 
   it('imports an entry with ordinary variables and stores the checked schema (#2532)', async () => {
     h = await harnessWithCatalog(undefined, catalogWithEnv(['API_KEY', 'npm_config_cache']));
-    const res = await post(`${h.baseUrl}/mcp-servers/from-registry`, {
-      registryId: REGISTRY_ID,
+    const res = await post(`${h.baseUrl}/mcp-servers/from-source`, {
+      mcpSourceId: MCP_SOURCE_ID,
       catalogEntryId: 'io.github.example/stdio-server',
     });
     assert.equal(res.status, 200);
@@ -501,7 +501,7 @@ describe('POST /mcp-servers/from-registry with a stdio catalog entry (#1342)', (
     );
   });
 
-  it('Discover refuses an old import whose registry schema declares a reserved name (#2532)', async () => {
+  it('Discover refuses an old import whose source schema declares a reserved name (#2532)', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'mcp-stdio-selfheal-'));
     const marker = join(dir, 'spawned');
     try {
@@ -510,7 +510,7 @@ describe('POST /mcp-servers/from-registry with a stdio catalog entry (#1342)', (
         transport: 'stdio',
         endpoint: `touch ${marker}`,
         source: 'marketplace',
-        registryId: REGISTRY_ID,
+        mcpSourceId: MCP_SOURCE_ID,
         configSchema: [],
       });
       h = await harnessWithCatalog(undefined, catalogWithEnv(['API_KEY', 'NODE_OPTIONS']), [stored]);

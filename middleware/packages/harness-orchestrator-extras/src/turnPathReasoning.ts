@@ -4,7 +4,7 @@
  * excerpt (before `done`). Both are short classification/extraction tasks; on
  * an always-thinking fast model (Haiku 5.5 defaults to effort `medium`) they
  * spent ~500–1000 output tokens each — measured live, ~3 s before the first
- * Opus call and ~3 s before `done`. Same setting as the fast path's own
+ * Opus call and ~3 s before `done`. Same setting as the fast lane's own
  * classifier calls (`FAST_MODEL_REASONING`). `thinking: 'off'` is a hint the
  * adapter applies only where the model accepts it; `effort` works everywhere
  * an effort ladder exists and is ignored elsewhere.

@@ -14,7 +14,7 @@ import { McpManager as KernelMcpManager } from '@idaria/orchestrator/dist/mcp/mc
 import { ChannelResolver as KernelChannelResolver, type ChannelResolverOptions } from '@idaria/orchestrator/dist/routing/channelResolver.js';
 import { buildOrchestratorForAgent as kernelBuildOrchestratorForAgent } from '@idaria/orchestrator/dist/buildOrchestrator.js';
 import { createCliHelper as kernelCreateCliHelper } from '@idaria/orchestrator/dist/cliHelper.js';
-import { wrapChatAgentWithFastPath as kernelWrapChatAgentWithFastPath } from '@idaria/orchestrator/dist/fastPathAgent.js';
+import { wrapChatAgentWithFastLane as kernelWrapChatAgentWithFastLane } from '@idaria/orchestrator/dist/fastLaneAgent.js';
 import { withIdentityGuard as kernelWithIdentityGuard } from '@idaria/orchestrator/dist/identityGuard/guardedChatAgent.js';
 import { managementChatAgent as kernelManagementChatAgent } from '@idaria/orchestrator/dist/management/managementChatAgent.js';
 import { wrapChatAgentWithUploadIngest as kernelWrapChatAgentWithUploadIngest } from '@idaria/orchestrator/dist/uploadIngest.js';
@@ -69,8 +69,8 @@ export const buildOrchestratorForAgent: typeof kernelBuildOrchestratorForAgent =
 export const createCliHelper: typeof kernelCreateCliHelper = (options) =>
   kernelCreateCliHelper({ markKernelBuilt, ...options });
 
-export const wrapChatAgentWithFastPath: typeof kernelWrapChatAgentWithFastPath = (inner, deps) =>
-  kernelWrapChatAgentWithFastPath(inner, { markKernelBuilt, ...deps });
+export const wrapChatAgentWithFastLane: typeof kernelWrapChatAgentWithFastLane = (inner, deps) =>
+  kernelWrapChatAgentWithFastLane(inner, { markKernelBuilt, ...deps });
 
 export const withIdentityGuard: typeof kernelWithIdentityGuard = (inner, emitter, mark = markKernelBuilt) =>
   kernelWithIdentityGuard(inner, emitter, mark);

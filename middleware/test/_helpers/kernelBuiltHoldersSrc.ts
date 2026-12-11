@@ -14,7 +14,7 @@ import { McpManager as KernelMcpManager } from '../../packages/harness-orchestra
 import { ChannelResolver as KernelChannelResolver, type ChannelResolverOptions } from '../../packages/harness-orchestrator/src/routing/channelResolver.js';
 import { buildOrchestratorForAgent as kernelBuildOrchestratorForAgent } from '../../packages/harness-orchestrator/src/buildOrchestrator.js';
 import { createCliHelper as kernelCreateCliHelper } from '../../packages/harness-orchestrator/src/cliHelper.js';
-import { wrapChatAgentWithFastPath as kernelWrapChatAgentWithFastPath } from '../../packages/harness-orchestrator/src/fastPathAgent.js';
+import { wrapChatAgentWithFastLane as kernelWrapChatAgentWithFastLane } from '../../packages/harness-orchestrator/src/fastLaneAgent.js';
 import { withIdentityGuard as kernelWithIdentityGuard } from '../../packages/harness-orchestrator/src/identityGuard/guardedChatAgent.js';
 import { managementChatAgent as kernelManagementChatAgent } from '../../packages/harness-orchestrator/src/management/managementChatAgent.js';
 import { wrapChatAgentWithUploadIngest as kernelWrapChatAgentWithUploadIngest } from '../../packages/harness-orchestrator/src/uploadIngest.js';
@@ -69,8 +69,8 @@ export const buildOrchestratorForAgent: typeof kernelBuildOrchestratorForAgent =
 export const createCliHelper: typeof kernelCreateCliHelper = (options) =>
   kernelCreateCliHelper({ markKernelBuilt, ...options });
 
-export const wrapChatAgentWithFastPath: typeof kernelWrapChatAgentWithFastPath = (inner, deps) =>
-  kernelWrapChatAgentWithFastPath(inner, { markKernelBuilt, ...deps });
+export const wrapChatAgentWithFastLane: typeof kernelWrapChatAgentWithFastLane = (inner, deps) =>
+  kernelWrapChatAgentWithFastLane(inner, { markKernelBuilt, ...deps });
 
 export const withIdentityGuard: typeof kernelWithIdentityGuard = (inner, emitter, mark = markKernelBuilt) =>
   kernelWithIdentityGuard(inner, emitter, mark);
