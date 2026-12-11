@@ -450,6 +450,7 @@ export class ChatSessionStore {
     if (!(await this.store.directoryExists(DIR))) return { purged: [], failed: 0 };
     const purged: string[] = [];
     let scrubbed = 0;
+    let moved = 0;
     let failed = 0;
     for (const entry of await this.store.list(DIR)) {
       if (entry.isDirectory || !entry.virtualPath.endsWith('.json')) continue;
@@ -460,7 +461,8 @@ export class ChatSessionStore {
       try {
         const outcome = await this.sweepOne(id);
         if (outcome === 'purged') purged.push(id);
-        if (outcome === 'scrubbed') scrubbed += 1;
+        if (outcome === 'scrubbed' || outcome === 'scrubbed_and_moved') scrubbed += 1;
+        if (outcome === 'moved' || outcome === 'scrubbed_and_moved') moved += 1;
       } catch (err) {
         failed += 1;
         console.warn(
@@ -479,13 +481,20 @@ export class ChatSessionStore {
         `[chat-sessions] removed MCP input-card values from ${String(scrubbed)} stored chat(s) (#2311)`,
       );
     }
+    if (moved > 0) {
+      // Not a privacy clean-up: an instance with old web chats logs this once
+      // after the update that moved the administrator routes.
+      console.log(
+        `[chat-sessions] moved the avatar path of ${String(moved)} stored chat(s) to the current route`,
+      );
+    }
     return { purged, failed };
   }
 
   /** Read, decide and delete under the session lock, so a client PUT that
    *  lands in between (a tab that still has the transcript open) is not
    *  deleted with it. Unreadable files are left for `list()` to report. */
-  private sweepOne(id: string): Promise<'purged' | 'scrubbed' | 'kept'> {
+  private sweepOne(id: string): Promise<'purged' | 'scrubbed' | 'moved' | 'scrubbed_and_moved' | 'kept'> {
     const virtualPath = this.pathFor(id);
     return this.withLock(id, async () => {
       let parsed: ChatSession;
@@ -512,7 +521,8 @@ export class ChatSessionStore {
       const moved = moveRetiredAvatarPaths(merged);
       if (moved !== merged) {
         await this.save(moved);
-        return 'scrubbed';
+        // Say what happened: values were removed only when the scrub changed something.
+        return scrubbed === parsed ? 'moved' : 'scrubbed_and_moved';
       }
       if (scrubbed === parsed) return 'kept';
       await this.store.writeFile(virtualPath, JSON.stringify(scrubbed, null, 2));

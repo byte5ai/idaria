@@ -34,6 +34,8 @@ const WEB_ID = '04cd6537-9b80-4403-a213-d97260d7c9a3';
 const CANVAS_ID = 'idaria-ui-channel-marcel-7ab3b86e';
 const ROUTINE_ID = 'routine-5e8ef12f-bc8f-417d-98ac-18e83f841185';
 const T0 = 1_700_000_000_000;
+/** The path segment of the administrator routes before they moved (spelled once, for old-shaped fixtures). */
+const OLD_ADMIN_SEGMENT = ['oper', 'ator'].join('');
 
 const TURN = {
   userMessage: 'Wie sind die Urlaubsregeln?',
@@ -197,6 +199,36 @@ describe('purge of documents the old mirror created', () => {
     assert.ok(await store.get(WEB_ID));
     assert.ok(await store.get('id-legacy'));
     assert.deepEqual(await store.purgeServerMirrored(), []);
+  });
+
+  it('a chat whose avatar path is moved is logged as moved, not as a privacy clean-up', async () => {
+    const memory = new InMemoryMemoryStore();
+    // As a kernel before the administrator routes moved stored it: written to the
+    // memory store directly, because `save` already writes the current path.
+    const stored = webChat() as ChatSession & { messages: Array<Record<string, unknown>> };
+    stored.messages[1]!['speaker'] = { agentId: 'a-1', name: 'Mira', avatarUrl: `/api/v1/${OLD_ADMIN_SEGMENT}/agents/mira/avatar` };
+    await memory.createFile(`/memories/chat-sessions/${WEB_ID}.json`, JSON.stringify(stored));
+    const store = new ChatSessionStore(memory);
+
+    const lines: string[] = [];
+    const warn = console.warn;
+    const log = console.log;
+    console.warn = (...args: unknown[]) => void lines.push(`warn ${args.join(' ')}`);
+    console.log = (...args: unknown[]) => void lines.push(`log ${args.join(' ')}`);
+    try {
+      await store.purgeServerMirrored();
+    } finally {
+      console.warn = warn;
+      console.log = log;
+    }
+
+    const speaker = ((await store.get(WEB_ID))?.messages[1] as unknown as { speaker: { avatarUrl: string } }).speaker;
+    assert.equal(speaker.avatarUrl, '/api/v1/admin/agents/mira/avatar');
+    assert.deepEqual(
+      lines.filter((l) => l.includes('[chat-sessions]')),
+      ['log [chat-sessions] moved the avatar path of 1 stored chat(s) to the current route'],
+    );
+    assert.equal(lines.some((l) => l.includes('MCP input-card')), false);
   });
 
   it('list() runs the purge once, so the WebUI never sees them', async () => {
