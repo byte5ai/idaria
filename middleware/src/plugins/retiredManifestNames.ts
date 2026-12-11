@@ -17,10 +17,12 @@
  * The names themselves are spelled where they are read: the removed
  * permission in `retiredPluginPermissions.ts`, the renamed omissions in
  * `archetypeManifest.ts`, the renamed template key in
- * `agentTemplateManifest.ts`. Nothing here keeps an old name alive.
+ * `agentTemplateManifest.ts`, the administrator's audience value and service
+ * ids in `retiredAdminManifestNames.ts`. Nothing here keeps an old name alive.
  */
 import { renamedTemplateKeyOf } from './agentTemplateManifest.js';
 import { renamedOmissionOf } from './archetypeManifest.js';
+import { retiredAdminNameOf } from './retiredAdminManifestNames.js';
 import { retiredPermissionMessage, retiredPermissionOf } from './retiredPluginPermissions.js';
 
 /** The last segment of the refusal code (`package.<reason>`, `install.<reason>`). */
@@ -72,6 +74,8 @@ export function retiredManifestNameOf(manifest: unknown): RetiredManifestName | 
   if (omission) return { reason: 'retired_manifest_name', ...omission };
   const templateKey = renamedTemplateKeyOf(doc['agent_templates']);
   if (templateKey) return { reason: 'retired_manifest_name', ...templateKey };
+  const adminName = retiredAdminNameOf(doc);
+  if (adminName) return { reason: 'retired_manifest_name', ...adminName };
   return undefined;
 }
 

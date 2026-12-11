@@ -66,6 +66,7 @@ import {
   type RetiredManifestName,
   type RetiredManifestNamePackage,
 } from './retiredManifestNames.js';
+import { retiredAdminNameOf } from './retiredAdminManifestNames.js';
 import { retiredPermissionMessage, retiredPermissionOf } from './retiredPluginPermissions.js';
 
 /**
@@ -792,6 +793,15 @@ export function adaptManifestV1(
   // not dropped and not read as something else: the author removes the key.
   if (retiredPermissionOf(doc)) {
     console.warn(`[catalog] manifest rejected: plugin '${id}': ${retiredPermissionMessage()}.`);
+    return null;
+  }
+
+  // The administrator is `admin` in code — a manifest that still says it with
+  // the former word (the setup audience, the two kernel services) is rejected
+  // by name. It is not read as the new name: the author renames it.
+  const retiredAdminName = retiredAdminNameOf(doc);
+  if (retiredAdminName) {
+    console.warn(`[catalog] manifest rejected: plugin '${id}': ${retiredAdminName.message}.`);
     return null;
   }
 

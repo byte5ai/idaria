@@ -7,6 +7,7 @@ import type { RegistryConfigEntry } from './api/registry-v1.js';
 import { isClientAddressPolicy } from './auth/clientAddress.js';
 import { SETUP_TOKEN_MAX_LENGTH, SETUP_TOKEN_MIN_LENGTH } from './auth/setupToken.js';
 import { isPublicSchemeMode, isTrustedProxyList } from './http/requestTrust.js';
+import { retiredAdminEnvIssues } from './retiredAdminEnv.js';
 import { retiredHelperEnvIssues } from './retiredHelperEnv.js';
 
 // Resolve .env relative to this file so the server works from any CWD.
@@ -1002,7 +1003,7 @@ export function resolveStateDir(
 function loadConfig(): Config {
   // ADR 0462 — a retired variable that is still set refuses boot. It is not
   // read as its successor: the deployment's configuration has to change.
-  const retired = retiredHelperEnvIssues(process.env);
+  const retired = [...retiredHelperEnvIssues(process.env), ...retiredAdminEnvIssues(process.env)];
   if (retired.length > 0) {
     throw new Error(`Invalid configuration:\n${retired.join('\n')}`);
   }
