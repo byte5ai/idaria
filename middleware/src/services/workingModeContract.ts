@@ -30,7 +30,7 @@ import {
   type ArchetypeBearer,
 } from '@idaria/orchestrator';
 
-import { parseRequiresTools } from '../agents/subAgentToolHydration.js';
+import { parseRequiresTools } from '../agents/helperToolHydration.js';
 import {
   FacilitatorContractError,
   checkFacilitatorInstructions,

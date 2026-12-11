@@ -7,7 +7,7 @@
  * first pass had interned could reach the model unmasked on the second pass,
  * and from its answer the verifier's claim extractor. Every seam now fails
  * closed with the kernel's withheld notice: the orchestrator's dispatch (here),
- * a `LocalSubAgent`'s inner calls (here), `ToolDispatchService`
+ * a `LocalHelper`'s inner calls (here), `ToolDispatchService`
  * (`cliBridge/toolDispatchPrivacySeam.test.ts`) and the MCP input-card replay
  * (`mcpInputReplayPrivacy.test.ts`).
  *
@@ -21,7 +21,7 @@ import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import type { LlmRequest } from '@idaria/llm-provider';
 import type { PrivacyGuardService } from '@idaria/plugin-api';
 
-import { LocalSubAgent } from '../../packages/harness-orchestrator/src/localSubAgent.js';
+import { LocalHelper } from '../../packages/harness-orchestrator/src/localHelper.js';
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
 import {
   type OrchestratorOptions,
@@ -120,7 +120,7 @@ describe('the orchestrator withholds a result the shield could not intern', () =
   });
 });
 
-describe('a sub-agent withholds an inner result the shield could not intern', () => {
+describe('a helper withholds an inner result the shield could not intern', () => {
   beforeEach(() => {
     mock.method(console, 'warn', () => undefined);
   });
@@ -130,7 +130,7 @@ describe('a sub-agent withholds an inner result the shield could not intern', ()
 
   it('MUTATION CHECK: its own model reads the withheld notice, flagged as an error', async () => {
     const model = scriptedModel([toolCalls(['lookup_customer', { id: 'K-1001' }]), text('Erledigt.')]);
-    const agent = new LocalSubAgent({
+    const agent = new LocalHelper({
       name: 'crm',
       provider: model.provider,
       model: 'claude-haiku',
@@ -147,7 +147,7 @@ describe('a sub-agent withholds an inner result the shield could not intern', ()
           handle: () => Promise.resolve(ROW),
         },
       ],
-    } as ConstructorParameters<typeof LocalSubAgent>[0]);
+    } as ConstructorParameters<typeof LocalHelper>[0]);
     const handle = {
       internToolResultV4: () => Promise.reject(new Error('privacy provider unavailable')),
       checkBypass: () => undefined,
@@ -161,7 +161,7 @@ describe('a sub-agent withholds an inner result the shield could not intern', ()
 
     const blocks = toolResultBlocks(model.requests[1]);
     assert.equal(blocks.length, 1);
-    assert.equal(blocks[0]!.content.includes(EMAIL), false, 'the raw result reached the sub-agent model');
+    assert.equal(blocks[0]!.content.includes(EMAIL), false, 'the raw result reached the helper model');
     assert.match(blocks[0]!.content, NOTICE);
     assert.equal(blocks[0]!.isError, true, 'the notice is an error result');
   });

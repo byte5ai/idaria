@@ -14,7 +14,7 @@
  *    trace's `workingMode`);
  *  - a turn without a fitting mode, or with a failing classifier, runs on the
  *    agent's default prompt, byte for byte;
- *  - the selection is the agent's internal helper: it runs inside the agent's
+ *  - the selection is the agent's helper: it runs inside the agent's
  *    turn and on a model the agent's policy allows.
  */
 
@@ -310,7 +310,7 @@ describe('#2051 working modes — the answer keeps the agent (stream)', () => {
   });
 });
 
-describe('#2051 working modes — selection is the agent\'s internal helper', () => {
+describe('#2051 working modes — selection is the agent\'s helper', () => {
   it('runs inside the agent\'s turn (usage is booked on that turn)', async () => {
     const seen: Recorded[] = [];
     await streamTurn(

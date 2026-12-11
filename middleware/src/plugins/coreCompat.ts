@@ -7,7 +7,7 @@
  * host's `@idaria/plugin-api`: a plugin built against a newer one can name an
  * export this host lacks, and an ESM named import of a missing export fails
  * the whole module at link time. Until now `compat.core` was only read
- * (manifestLoader's `compat_core`, default ">=1.0 <2.0"), never enforced.
+ * (manifestLoader's `compat_core`, default ">=2.0 <3.0"), never enforced.
  *
  * Enforced where a package comes in:
  *  - `PackageUploadService.ingest` — every ZIP (operator upload, hub install,
@@ -31,7 +31,7 @@ export const PLUGIN_API_PACKAGE = '@idaria/plugin-api';
 
 /** The range of a manifest without `compat.core`, as manifestLoader and
  *  registryClient default it. */
-export const DEFAULT_COMPAT_CORE = '>=1.0 <2.0';
+export const DEFAULT_COMPAT_CORE = '>=2.0 <3.0';
 
 /** What {@link checkCoreCompat} reads from a catalog entry's `plugin`. */
 export interface CoreCompatSubject {
@@ -89,7 +89,7 @@ export function hostPluginApiVersion(): string {
 
 /**
  * #1463 — published versions this core can no longer start although their
- * `compat.core` (">=1.0 <2.0") still admits it.
+ * `compat.core` (">=2.0 <3.0") still admits it.
  *
  * They resolved services through the legacy grant rows that #839 retired
  * (`STANDALONE_LEGACY_SERVICE_GRANTS_2026_08_20` in pluginServiceGrants.ts
@@ -168,7 +168,7 @@ export function startableRefusal(
 /**
  * `null` when the plugin's `compat.core` admits `host`, otherwise why not.
  * Prereleases count (`includePrerelease`), so a host on `1.22.0-rc.1` still
- * satisfies ">=1.0 <2.0".
+ * satisfies ">=2.0 <3.0".
  */
 export function checkCoreCompat(
   plugin: CoreCompatSubject,
@@ -182,7 +182,7 @@ export function checkCoreCompat(
       message:
         `${subject} declares compat.core ${JSON.stringify(range)}, which is not a semver ` +
         `range, so it cannot be checked against this host (${PLUGIN_API_PACKAGE} ${host}). ` +
-        `The plugin's manifest.yaml must state compat.core as a range such as ">=1.20 <2.0".`,
+        `The plugin's manifest.yaml must state compat.core as a range such as ">=2.0 <3.0".`,
       compat_core: range,
       host_plugin_api: host,
     };

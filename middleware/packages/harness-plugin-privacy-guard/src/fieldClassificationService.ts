@@ -33,7 +33,7 @@ import type { Dataset } from './v4/types.js';
 export interface FieldClassificationDeps {
   /** The turn's interned dataset, or `undefined`. */
   readonly datasetOf: (turnId: string, datasetId: string) => Dataset | undefined;
-  /** Tools whose results are never candidates (sub-agent narration, canvas
+  /** Tools whose results are never candidates (helper narration, canvas
    *  producers); `v4_*` verbs are excluded by the recorder itself. */
   readonly excludedTools: ReadonlySet<string>;
   /** The operator deny-list detector, resolved per call. */

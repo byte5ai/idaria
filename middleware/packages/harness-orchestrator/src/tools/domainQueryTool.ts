@@ -1,5 +1,5 @@
 /**
- * Observer the orchestrator can pass down to a sub-agent so its inner
+ * Observer the orchestrator can pass down to a helper so its inner
  * iterations and tool calls can be streamed out to the UI. All callbacks are
  * optional — if an Askable doesn't support observability it simply ignores
  * the parameter and the orchestrator falls back to "opaque black box".
@@ -62,7 +62,7 @@ export interface AskObserver {
 
 /**
  * Per-call options for `ask()`. Threaded as the optional third argument
- * so existing callers (`subAgent.ask(question)` / `subAgent.ask(q, observer)`)
+ * so existing callers (`helper.ask(question)` / `helper.ask(q, observer)`)
  * keep working unchanged.
  */
 export interface AskOptions {
@@ -71,7 +71,7 @@ export interface AskOptions {
    * Catches the OB-31 "promise without delivery" pattern (model emits
    * Build-Ankündigung text, ends turn, never calls `fill_slot`).
    * Phase-detection (when to set this) lives in the calling agent — the
-   * sub-agent stays domain-agnostic. How it is enforced depends on the
+   * helper stays domain-agnostic. How it is enforced depends on the
    * implementation; see {@link Askable}.
    */
   expectedTurnToolUse?: string;
@@ -84,8 +84,8 @@ export interface AskOptions {
   maxEscalations?: number;
   /**
    * #2214 — the caller gave up on this ask (a stopped builder turn). The
-   * sub-agent stops at its next boundary instead of running on: `LocalSubAgent`
-   * before each model call and before dispatching tools, the CLI sub-agent
+   * helper stops at its next boundary instead of running on: `LocalHelper`
+   * before each model call and before dispatching tools, the CLI helper
    * before its re-prompt spawn. A model call already in flight is not cut
    * off. The ask then rejects with an `AbortError`.
    */
@@ -106,15 +106,15 @@ export function throwIfAskAborted(options: AskOptions | undefined, label: string
 
 /**
  * Any object that can answer a natural-language question. Both the local
- * sub-agents and any future remote-agent client satisfy this — the orchestrator
+ * helpers and any future remote-agent client satisfy this — the orchestrator
  * doesn't care which. `observer` and `options` are optional so remote agents
  * without introspection support remain compatible.
  *
  * `options.expectedTurnToolUse` is enforced per implementation:
- * - `LocalSubAgent` (API path) forces the call: when the model would end the
+ * - `LocalHelper` (API path) forces the call: when the model would end the
  *   turn without it, it runs up to `maxEscalations` extra iterations with
  *   `tool_choice: { type: 'tool', name }` plus a reminder message.
- * - `createCliSubAgent` (subscription path, #1072) cannot force anything: the
+ * - `createCliHelper` (subscription path, #1072) cannot force anything: the
  *   `claude` CLI owns the loop and has no `tool_choice`. It checks after the
  *   turn instead. If the expected tool was not called, it re-prompts EXACTLY
  *   ONCE with the original question, the first answer and an explicit
@@ -123,7 +123,7 @@ export function throwIfAskAborted(options: AskOptions | undefined, label: string
  *   not the tool was called — a warning is logged when
  *   it still was not. `maxEscalations: 0` disables the re-prompt; any value of
  *   1 or more means one re-prompt. A failing re-prompt fails the whole
- *   `ask()`, as a failing escalation iteration does in `LocalSubAgent`; the
+ *   `ask()`, as a failing escalation iteration does in `LocalHelper`; the
  *   error names the expected tool and the tools the first pass already ran,
  *   whose side effects remain. The re-prompt tells the model it may repeat
  *   read-only calls (the stateless second spawn cannot see their results) but
@@ -134,7 +134,7 @@ export interface Askable {
 }
 
 /**
- * A domain-specific delegation tool. Each DomainTool wraps one sub-agent
+ * A domain-specific delegation tool. Each DomainTool wraps one helper
  * (e.g. an accounting agent, an HR agent, a documentation agent). The orchestrator
  * exposes all configured DomainTools to Claude simultaneously and lets the
  * LLM pick by tool name + description.
@@ -147,10 +147,10 @@ export interface Askable {
 import type { ToolPIIField, WriteCapability } from '@idaria/plugin-api';
 import { toolErrorFromException } from '@idaria/plugin-api';
 
-import { SubAgentRefusalError, subAgentRefusalNotice } from '../subAgentRefusal.js';
+import { HelperModelRefusalError, helperModelRefusalNotice } from '../helperModelRefusal.js';
 
-/** One tool of a sub-agent, callable directly (no model loop). */
-export interface SubAgentToolHandle {
+/** One tool of a helper, callable directly (no model loop). */
+export interface HelperToolHandle {
   readonly name: string;
   readonly description: string;
   readonly input_schema: Readonly<Record<string, unknown>>;
@@ -167,7 +167,7 @@ export interface DomainTool {
    * e.g. `@idaria/agent-confluence`. Used by the orchestrator's privacy
    * bypass resolver to look up the operator-set `_privacy_mode` on the
    * agent that owns this domain tool — so `bypass` on the agent applies
-   * BOTH to the domain tool itself AND to every sub-agent inner tool
+   * BOTH to the domain tool itself AND to every helper inner tool
    * call that runs within its dispatch.
    */
   agentId?: string;
@@ -184,17 +184,17 @@ export interface DomainTool {
   /** MCP tools: the server declared it read-only (`readOnlyHint`). Offered
    *  to the deterministic fast path (`offeredToolDefinitions`). */
   readOnly?: boolean;
-  /** The sub-agent's own tools, runnable WITHOUT its model loop — offered
+  /** The helper's own tools, runnable WITHOUT its model loop — offered
    *  to the deterministic fast path (`offeredToolDefinitions`, `via` this
    *  tool); the fast path's read classifier and the operator's allow-list
    *  (`fast_path_agent_tools`) decide which it may plan. */
-  subAgentTools?: () => ReadonlyArray<SubAgentToolHandle>;
+  helperTools?: () => ReadonlyArray<HelperToolHandle>;
   /**
-   * #2050 — set on the `ask_<name>` tool of a DB sub-agent: an internal helper
+   * #2050 — set on the `ask_<name>` tool of a DB helper: a helper
    * of THIS agent (spec 2042 §5.6), not an agent. Its run is recorded in the
    * trace as the agent's own work and never listed as a consulted agent.
    */
-  internalHelper?: { readonly helperId: string };
+  helper?: { readonly helperId: string };
   handle(input: unknown, observer?: AskObserver): Promise<string>;
   /**
    * Privacy-Shield v3 (stable-id tokenization, slice 1) — optional PII
@@ -239,7 +239,7 @@ interface DomainToolOptions {
   name: string;
   /** Description Claude sees to decide when to pick this tool. */
   description: string;
-  /** Wrapped sub-agent. Anything with an `ask(question)` method works. */
+  /** Wrapped helper. Anything with an `ask(question)` method works. */
   agent: Askable;
   /**
    * OB-77 — Domain identifier (lowercase, dotted). Required. See
@@ -253,11 +253,11 @@ interface DomainToolOptions {
    * Optional for back-compat with existing callers; when present, the
    * orchestrator's privacy bypass resolver consults the operator's
    * `_privacy_mode` setting on this plugin for BOTH the domain tool
-   * dispatch AND every sub-agent inner tool call within it.
+   * dispatch AND every helper inner tool call within it.
    */
   agentId?: string;
-  /** the sub-agent's own tools, for the fast path (see DomainTool) */
-  subAgentTools?: () => ReadonlyArray<SubAgentToolHandle>;
+  /** the helper's own tools, for the fast path (see DomainTool) */
+  helperTools?: () => ReadonlyArray<HelperToolHandle>;
 }
 
 export function createDomainTool(options: DomainToolOptions): DomainTool {
@@ -282,7 +282,7 @@ export function createDomainTool(options: DomainToolOptions): DomainTool {
     spec,
     domain: options.domain,
     ...(options.agentId !== undefined ? { agentId: options.agentId } : {}),
-    ...(options.subAgentTools !== undefined ? { subAgentTools: options.subAgentTools } : {}),
+    ...(options.helperTools !== undefined ? { helperTools: options.helperTools } : {}),
     async handle(input: unknown, observer?: AskObserver): Promise<string> {
       if (typeof input !== 'object' || input === null) {
         return 'Error: tool input must be an object.';
@@ -294,7 +294,7 @@ export function createDomainTool(options: DomainToolOptions): DomainTool {
       const started = Date.now();
       const preview = question.replace(/\s+/g, ' ').slice(0, 140);
       // Log tag is the tool's own domain — not a hardcoded `[odoo]`, which
-      // mislabelled every non-Odoo sub-agent (flight-scout, github, …).
+      // mislabelled every non-Odoo helper (flight-scout, github, …).
       const logTag = `[domain:${options.domain}]`;
       console.log(`${logTag} ${options.name} → START: ${preview}`);
       try {
@@ -304,22 +304,22 @@ export function createDomainTool(options: DomainToolOptions): DomainTool {
         return answer;
       } catch (err) {
         const elapsed = ((Date.now() - started) / 1000).toFixed(1);
-        // #1219 — the sub-agent's model declined the question. The withheld
+        // #1219 — the helper's model declined the question. The withheld
         // notice below would say "a tool failed" and hide that, so the parent
         // could neither rephrase nor tell the user; it gets a fixed,
         // harness-authored notice naming the decline instead. Only this exact
         // type: its message is never used, and nothing else is let through.
-        if (err instanceof SubAgentRefusalError) {
+        if (err instanceof HelperModelRefusalError) {
           console.warn(
             `${logTag} ${options.name} → DECLINED (${elapsed}s) by the model's safety classifiers, category=${err.category ?? 'none'}`,
           );
-          return subAgentRefusalNotice(options.name, err.category);
+          return helperModelRefusalNotice(options.name, err.category);
         }
         // Every other exception out of `ask()` (a provider error, an empty
         // answer, the iteration limit) reaches the parent's model as the
         // data-free withheld notice, never as its message: the parent hands
-        // this text on unchanged when the sub-agent already interned a dataset
-        // (`subAgentResultV4` concatenates it). The notice keeps the `Error:`
+        // this text on unchanged when the helper already interned a dataset
+        // (`helperResultV4` concatenates it). The notice keeps the `Error:`
         // prefix, so the parent flags it `is_error`. Full error in the log.
         return toolErrorFromException(options.name, err, {
           site: `domain:${options.domain}`,

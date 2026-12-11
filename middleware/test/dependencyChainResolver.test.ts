@@ -33,7 +33,7 @@ function mkPlugin(
     icon_url: null,
     categories: [],
     domain: 'x.y',
-    compat_core: '>=1.0 <2.0',
+    compat_core: '>=2.0 <3.0',
     signed: false,
     signed_by: null,
     setup_fields: [],
@@ -117,7 +117,7 @@ function harness(opts: {
           versions: [
             {
               version: '1.0.0',
-              compat_core: '>=1.0 <2.0',
+              compat_core: '>=2.0 <3.0',
               sha256: SHA,
               size_bytes: 1,
               download_url: `https://hub.test/dl/${encodeURIComponent(id)}.zip`,

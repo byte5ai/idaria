@@ -11,7 +11,7 @@
  * Per-server failures degrade gracefully (a dead server must not abort the
  * sweep); the policy refresh + epoch bumps run once at the end.
  */
-import { mcpRowToConfig } from '../agents/subAgentToolHydration.js';
+import { mcpRowToConfig } from '../agents/helperToolHydration.js';
 import { redactSecrets } from './secretRedaction.js';
 import { refreshMcpGrantPolicy } from './mcpGrantPolicy.js';
 import { persistDiscoveredTools } from './mcpDiscoveryPersist.js';

@@ -28,7 +28,7 @@ function hubEntry(
     latest_version: versions[versions.length - 1]!.version,
     versions: versions.map((v) => ({
       version: v.version,
-      compat_core: v.compat_core ?? '>=1.0 <2.0',
+      compat_core: v.compat_core ?? '>=2.0 <3.0',
       sha256: 'a'.repeat(64),
       size_bytes: 1,
       download_url: 'https://hub.example/x.zip',

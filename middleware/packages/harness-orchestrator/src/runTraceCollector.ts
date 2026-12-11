@@ -7,7 +7,7 @@ import type {
   RunToolCall,
 } from '@idaria/plugin-api';
 // The channel-sdk copy of the invocation shape: it carries the kernel-only
-// `internalHelper` flag (#2050) the plugin contract does not need.
+// `helper` flag (#2050) the plugin contract does not need.
 import type { RunAgentInvocation, RunTracePayload } from '@idaria/channel-sdk';
 import { KNOWLEDGE_GRAPH_TOOL_NAME } from './knowledgeGraphTool.js';
 import { knowledgeGraphRefsIn } from './knowledgeGraphRefs.js';
@@ -35,7 +35,7 @@ export interface InvocationHandle {
   readonly index: number;
   readonly observer: AskObserver;
   /** `replayed`: a verifier re-entry handed back the first run's result,
-   *  the sub-agent did not run in this pass. */
+   *  the helper did not run in this pass. */
   finish(opts: { durationMs: number; status: RunStatus; replayed?: boolean }): void;
 }
 
@@ -100,7 +100,7 @@ export interface TurnEvidence {
  *   recorded with {@link recordOrchestratorToolCall}.
  * - Each domain-tool invocation is bracketed by {@link beginInvocation} +
  *   the returned handle's `finish()`. The handle's `observer` is dropped
- *   into the sub-agent's `ask()` call, so sub-iterations and inner tool
+ *   into the helper's `ask()` call, so sub-iterations and inner tool
  *   calls are captured without extra plumbing.
  * - {@link finish} produces a {@link RunTracePayload} for the session logger
  *   to finalise with a turn id and hand off to the graph.
@@ -150,14 +150,14 @@ export class RunTraceCollector {
   private readonly knowledgeGraphRefs = new Set<string>();
 
   /**
-   * `options.internalHelper` (#2050) marks the run of one of the agent's own
-   * internal helpers: recorded like any invocation, so the trace shows the
+   * `options.helper` (#2050) marks the run of one of the agent's own
+   * helpers: recorded like any invocation, so the trace shows the
    * work, but flagged so no consumer lists it as a consulted agent.
    */
   beginInvocation(
     agentName: string,
     agentId?: string,
-    options?: { readonly internalHelper?: boolean },
+    options?: { readonly helper?: boolean },
   ): InvocationHandle {
     const index = this.invocationIndex++;
     const toolCallStarts = new Map<string, { name: string }>();
@@ -207,7 +207,7 @@ export class RunTraceCollector {
           status,
           toolCalls: subToolCalls,
           ...(replayed === true ? { replayed: true } : {}),
-          ...(options?.internalHelper === true ? { internalHelper: true } : {}),
+          ...(options?.helper === true ? { helper: true } : {}),
         });
       },
     };

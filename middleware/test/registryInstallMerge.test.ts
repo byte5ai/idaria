@@ -42,7 +42,7 @@ function indexJson(extraPlugins: unknown[] = []): string {
         versions: [
           {
             version: '0.1.0',
-            compat_core: '>=1.0 <2.0',
+            compat_core: '>=2.0 <3.0',
             sha256: ZIP_SHA,
             size_bytes: ZIP.byteLength,
             download_url: `${HUB}/registry/@idaria/plugin-office/0.1.0/plugin.zip`,
@@ -76,7 +76,7 @@ function plugin(id: string, over: Partial<Plugin> = {}): Plugin {
     icon_url: null,
     categories: [],
     domain: 'x.y',
-    compat_core: '>=1.0 <2.0',
+    compat_core: '>=2.0 <3.0',
     signed: false,
     signed_by: null,
     setup_fields: [],
@@ -155,7 +155,7 @@ describe('store router · remote registry merge (C3)', () => {
                 versions: [
                   {
                     version: '1.0.0',
-                    compat_core: '>=1.0 <2.0',
+                    compat_core: '>=2.0 <3.0',
                     sha256: ZIP_SHA,
                     size_bytes: 1,
                     download_url: `${HUB}/registry/@x/dup/1.0.0/plugin.zip`,
@@ -296,7 +296,7 @@ describe('store router · setup_guide flows from the registry manifest_summary',
           versions: [
             {
               version: '0.1.0',
-              compat_core: '>=1.0 <2.0',
+              compat_core: '>=2.0 <3.0',
               sha256: ZIP_SHA,
               size_bytes: 1,
               download_url: `${HUB}/registry/@idaria/channel-discord/0.1.0/plugin.zip`,
@@ -396,7 +396,7 @@ function indexWith(id: string, latest: string): string {
         versions: [
           {
             version: latest,
-            compat_core: '>=1.0 <2.0',
+            compat_core: '>=2.0 <3.0',
             sha256: ZIP_SHA,
             size_bytes: 1,
             download_url: `${HUB}/registry/${id}/${latest}/plugin.zip`,
@@ -683,7 +683,7 @@ describe('registry install router · a refused depends_on parent', () => {
       versions: [
         {
           version: '0.1.0',
-          compat_core: '>=1.0 <2.0',
+          compat_core: '>=2.0 <3.0',
           sha256: PARENT_SHA,
           size_bytes: PARENT_ZIP.byteLength,
           download_url: `${HUB}/registry/parent/0.1.0/plugin.zip`,

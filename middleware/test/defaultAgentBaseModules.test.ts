@@ -16,7 +16,7 @@ import {
   isKernelToolGranted,
   kernelCapabilityGrantId,
 } from '../packages/harness-orchestrator/src/kernelCapabilities.js';
-import { MEMORY_TOOL_NAME } from '../packages/harness-orchestrator/src/registry/subAgentMemoryTool.js';
+import { MEMORY_TOOL_NAME } from '../packages/harness-orchestrator/src/registry/helperMemoryTool.js';
 import { KNOWLEDGE_GRAPH_TOOL_NAME } from '../packages/harness-orchestrator/src/knowledgeGraphTool.js';
 import { QUERY_DATASET_TOOL_NAME } from '../packages/harness-orchestrator/src/tools/queryDatasetTool.js';
 import { CHAT_PARTICIPANTS_TOOL_NAME } from '../packages/harness-orchestrator/src/tools/chatParticipantsTool.js';

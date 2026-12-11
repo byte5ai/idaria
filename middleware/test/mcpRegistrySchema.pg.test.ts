@@ -183,7 +183,7 @@ describe('MCP registry + OAuth schema (pg)', { skip: !pgAvailable }, () => {
     assert.equal(after.rows[0]!.source, 'marketplace');
   });
 
-  it('rejects a duplicate top-level MCP grant but not the sub-agent equivalent (0014)', async () => {
+  it('rejects a duplicate top-level MCP grant but not the helper equivalent (0014)', async () => {
     const agent = await pool.query<{ id: string }>(
       `INSERT INTO agents (slug, name) VALUES ($1, 'W0-4 MCP Agent') RETURNING id`,
       [`${TENANT}agent`],
@@ -222,7 +222,7 @@ describe('MCP registry + OAuth schema (pg)', { skip: !pgAvailable }, () => {
     assert.equal(rows[0]!.count, '3', 'one mcp grant plus two unconstrained native grants');
   });
 
-  it('a repeated grant is a no-op, top-level and on a sub-agent (#1939, 0118)', async () => {
+  it('a repeated grant is a no-op, top-level and on a helper (#1939, 0118)', async () => {
     const store = new AgentGraphStore(pool);
     const agent = await pool.query<{ id: string }>(
       `INSERT INTO agents (slug, name) VALUES ($1, 'W09 Grant Agent') RETURNING id`,
@@ -230,10 +230,10 @@ describe('MCP registry + OAuth schema (pg)', { skip: !pgAvailable }, () => {
     );
     const agentId = agent.rows[0]!.id;
     const sub = await pool.query<{ id: string }>(
-      `INSERT INTO agent_subagents (parent_agent_id, name) VALUES ($1, 'helper') RETURNING id`,
+      `INSERT INTO agent_helpers (parent_agent_id, name) VALUES ($1, 'helper') RETURNING id`,
       [agentId],
     );
-    const subAgentId = sub.rows[0]!.id;
+    const helperId = sub.rows[0]!.id;
     const server = await pool.query<{ id: string }>(
       `INSERT INTO mcp_servers (name, transport, endpoint)
        VALUES ($1, 'http', 'https://srv.invalid/mcp') RETURNING id`,
@@ -247,17 +247,17 @@ describe('MCP registry + OAuth schema (pg)', { skip: !pgAvailable }, () => {
     const b = await store.createToolGrant({ agentId, toolKind: 'mcp', toolRef: 'echo', mcpServerId });
     assert.equal(b.id, a.id);
 
-    // Sub-agent: MCP and native, each twice — one row each.
-    const c = await store.createToolGrant({ subAgentId, toolKind: 'mcp', toolRef: 'echo', mcpServerId });
-    const d = await store.createToolGrant({ subAgentId, toolKind: 'mcp', toolRef: 'echo', mcpServerId });
+    // Helper: MCP and native, each twice — one row each.
+    const c = await store.createToolGrant({ helperId, toolKind: 'mcp', toolRef: 'echo', mcpServerId });
+    const d = await store.createToolGrant({ helperId, toolKind: 'mcp', toolRef: 'echo', mcpServerId });
     assert.equal(d.id, c.id);
-    const e = await store.createToolGrant({ subAgentId, toolKind: 'native', toolRef: 'web_search' });
-    const f = await store.createToolGrant({ subAgentId, toolKind: 'native', toolRef: 'web_search' });
+    const e = await store.createToolGrant({ helperId, toolKind: 'native', toolRef: 'web_search' });
+    const f = await store.createToolGrant({ helperId, toolKind: 'native', toolRef: 'web_search' });
     assert.equal(f.id, e.id);
 
     const { rows } = await pool.query<{ count: string }>(
-      'SELECT count(*)::text AS count FROM agent_tool_grants WHERE subagent_id = $1',
-      [subAgentId],
+      'SELECT count(*)::text AS count FROM agent_tool_grants WHERE helper_id = $1',
+      [helperId],
     );
     assert.equal(rows[0]!.count, '2');
   });

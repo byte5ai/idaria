@@ -193,7 +193,7 @@ describe('the shared registry handler after a rebuild (#1585)', () => {
     const first = build(registry, []);
     const second = build(registry, []);
 
-    // Sub-agent tool refs and plugin `tools.invoke` read the registry directly.
+    // Helper tool refs and plugin `tools.invoke` read the registry directly.
     const handler = registry.get('ask_user_choice')?.handler;
     assert.ok(handler);
     await handler(CHOICE_INPUT);

@@ -3,9 +3,9 @@
  * exception.
  *
  * An exception says nothing about how far a call got: a write can commit
- * upstream and its response then time out. `LocalSubAgent` already refused an
+ * upstream and its response then time out. `LocalHelper` already refused an
  * identical repeat of such a call within its own run; the orchestrator's own
- * tool loops (buffered and streaming) and a subscription-CLI sub-agent's
+ * tool loops (buffered and streaming) and a subscription-CLI helper's
  * loopback dispatch did not, so their model could call the same write with
  * the same input again and it would run twice. The per-request ledger every
  * turn carries now remembers a call whose outcome is unknown and answers an
@@ -143,7 +143,7 @@ describe('the orchestrator loops refuse an identical repeat of a call that threw
   });
 });
 
-describe('a CLI sub-agent’s loopback dispatch refuses the repeat within the same request', () => {
+describe('a CLI helper’s loopback dispatch refuses the repeat within the same request', () => {
   beforeEach(() => {
     mock.method(console, 'error', () => undefined);
     mock.method(console, 'warn', () => undefined);
@@ -153,13 +153,13 @@ describe('a CLI sub-agent’s loopback dispatch refuses the repeat within the sa
   });
 
   it('MUTATION CHECK: the dispatch seam sees the request’s ledger through the snapshot', async () => {
-    // The CLI sub-agent's own tools, served by a dedicated dispatcher — the
-    // shape `createCliSubAgent` builds.
+    // The CLI helper's own tools, served by a dedicated dispatcher — the
+    // shape `createCliHelper` builds.
     const inner = new NativeToolRegistry();
     const cliTicket = registerWriteTool(inner, 'cli_create_ticket', throwing);
     const dispatch = new ToolDispatchService({ nativeTools: inner });
     const contents: string[] = [];
-    // The domain tool stands in for `createCliSubAgent`: it captures the
+    // The domain tool stands in for `createCliHelper`: it captures the
     // caller's async context the way `CliChatAgent.captureTurnContext` does,
     // and the loopback server's `tools/call` handler, which runs in a fresh
     // async root, re-enters it for every call the CLI makes.
@@ -167,7 +167,7 @@ describe('a CLI sub-agent’s loopback dispatch refuses the repeat within the sa
       name: 'ask_cli',
       spec: {
         name: 'ask_cli',
-        description: 'CLI sub-agent (test)',
+        description: 'CLI helper (test)',
         input_schema: { type: 'object', properties: {}, required: [] },
       },
       domain: 'cli.test',

@@ -21,7 +21,7 @@ type SubToolResultEvent = Extract<ChatStreamEvent, { type: 'sub_tool_result' }>;
  *    output (the row shows the call finished). Should the answer still go
  *    out, `settle(false)` hands the full events back.
  *
- * A sub-agent's inner results (`sub_tool_result`) arrive BEFORE their
+ * A helper's inner results (`sub_tool_result`) arrive BEFORE their
  * parent tool returns and labels the turn (a shield bypass inside it, for
  * one, is only classified then). So they wait for their parent: they go out
  * just before the parent's `tool_result` when that passes, are held with it

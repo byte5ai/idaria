@@ -22,7 +22,7 @@ import type { ConsultationTurnState } from './consultation/consultTool.js';
  *                  correlation across concurrent Teams conversations.
  *   - `turnDate` — the frozen "today" for this turn, as `YYYY-MM-DD` in
  *                  Europe/Berlin. Set once at turn start and read by every
- *                  `messages.create` site (orchestrator + sub-agents) so a
+ *                  `messages.create` site (orchestrator + helpers) so a
  *                  turn that rolls past midnight keeps a single, consistent
  *                  date throughout. Without this the Claude models guess
  *                  from training-data era (usually 2025) and silently
@@ -208,7 +208,7 @@ export interface TurnContextValue {
   /**
    * Phase C.2 — Raw tool-result capture hook. When set by an outer scope
    * (currently: the routine runner), every tool dispatch site (main agent
-   * + sub-agents) invokes this callback with the RAW handler-returned
+   * + helpers) invokes this callback with the RAW handler-returned
    * result BEFORE `privacy.internToolResultV4` interns it. The callback
    * is responsible for stashing the value somewhere it can be consumed
    * later (typically `routineTurnContext.currentRawToolResults()` from
@@ -248,25 +248,25 @@ export interface TurnContextValue {
    */
   canvasSentinelSink?: (toolName: string, rawResult: string) => void;
   /**
-   * Privacy Shield v4 — sub-agent data-plane bridge. Set by the
+   * Privacy Shield v4 — helper data-plane bridge. Set by the
    * orchestrator in a nested scope around a single domain-tool dispatch
-   * (one per call, so concurrent sub-agents each get their own array via
-   * AsyncLocalStorage). Every `internToolResultV4` a sub-agent runs inside
+   * (one per call, so concurrent helpers each get their own array via
+   * AsyncLocalStorage). Every `internToolResultV4` a helper runs inside
    * that scope pushes its `datasetId` here; the orchestrator then hands the
    * parent agent the digests of those REAL datasets instead of re-interning
-   * the sub-agent's `[masked]`-baked prose. Undefined outside a domain-tool
-   * dispatch — sub-agent interning then behaves byte-identically to before.
+   * the helper's `[masked]`-baked prose. Undefined outside a domain-tool
+   * dispatch — helper interning then behaves byte-identically to before.
    */
-  subAgentDatasetSink?: string[];
+  helperDatasetSink?: string[];
   /**
-   * Slice 2.5 — sub-agent bypass flag. Set by the orchestrator in a
+   * Slice 2.5 — helper bypass flag. Set by the orchestrator in a
    * nested scope around a single domain-tool dispatch (alongside
-   * `subAgentDatasetSink`). Flipped to `true` by `dispatchTool` whenever
+   * `helperDatasetSink`). Flipped to `true` by `dispatchTool` whenever
    * a tool call inside that scope honors the operator's per-plugin
    * `bypass` setting and returns raw. The parent dispatch reads this at
-   * the end of the sub-agent run: if set AND `subAgentDatasetSink` is
-   * empty, it passes the sub-agent's narration through raw (instead of
-   * interning it) — because the sub-agent already saw real values for
+   * the end of the helper run: if set AND `helperDatasetSink` is
+   * empty, it passes the helper's narration through raw (instead of
+   * interning it) — because the helper already saw real values for
    * the bypassed tools, its narration already carries real content and
    * re-interning would mask the synthesis the user is asking for.
    *
@@ -274,29 +274,29 @@ export interface TurnContextValue {
    * scope's reader after `turnContext.run(...)` returns. Undefined
    * outside a domain-tool dispatch.
    */
-  subAgentBypassFlag?: { value: boolean };
+  helperBypassFlag?: { value: boolean };
   /**
    * Slice 2.5 — agent plugin id (manifest `identity.id`) of the
-   * currently-executing sub-agent's owning agent. Set by the
+   * currently-executing helper's owning agent. Set by the
    * orchestrator in the nested scope around a domain-tool dispatch
-   * (alongside `subAgentDatasetSink` and `subAgentBypassFlag`) BEFORE
-   * the sub-agent's tool loop runs. Read by the privacy bypass resolver
-   * inside `LocalSubAgent.dispatchToolToTool` to look up the operator's
+   * (alongside `helperDatasetSink` and `helperBypassFlag`) BEFORE
+   * the helper's tool loop runs. Read by the privacy bypass resolver
+   * inside `LocalHelper.dispatchToolToTool` to look up the operator's
    * `_privacy_mode` on the OWNING agent — so a single bypass setting
    * on (e.g.) `@idaria/agent-confluence` applies to every
-   * `confluence_search` / `confluence_get_page` call the sub-agent
+   * `confluence_search` / `confluence_get_page` call the helper
    * makes, regardless of which integration plugin contributed the
    * underlying tool. Undefined outside a domain-tool dispatch.
    */
-  subAgentOwnerPluginId?: string;
+  helperOwnerPluginId?: string;
   /**
    * MCP call attribution overrides (epic #459 W2, issue #462). The audit
    * observer in `McpManager.callTool` derives the caller taxonomy
-   * (agent | subagent | skill | plugin | unattributed) from the turn context;
+   * (agent | helper | skill | plugin | unattributed) from the turn context;
    * these two fields let a non-agent dispatch surface identify itself: the
    * skill-binding path (#456) sets `mcpCallerKind: 'skill'` +
    * `mcpCallerId: <skill slug>`, the plugin accessor (#458) sets
-   * `'plugin'` + the plugin id. Unset for plain agent/sub-agent turns.
+   * `'plugin'` + the plugin id. Unset for plain agent/helper turns.
    */
   mcpCallerKind?: 'skill' | 'plugin';
   mcpCallerId?: string;
@@ -316,11 +316,11 @@ export interface TurnContextValue {
    */
   mcpUnattended?: boolean;
   /**
-   * #1921 — the sub-agent whose inner tool loop is running. Set by
-   * `LocalSubAgent` around each inner tool call so the MCP call audit names
-   * the sub-agent instead of the orchestrator that consulted it.
+   * #1921 — the helper whose inner tool loop is running. Set by
+   * `LocalHelper` around each inner tool call so the MCP call audit names
+   * the helper instead of the orchestrator that consulted it.
    */
-  mcpSubAgentName?: string;
+  mcpHelperName?: string;
   /**
    * #1921 — `turnId` is an entry point's placeholder, not a turn. The web
    * chat route's outer scope sets one that the orchestrator replaces in its
@@ -381,14 +381,14 @@ export interface TurnContextValue {
    * so the command + path are observable at dispatch time and nowhere after.
    *
    * Mutable holder, NOT a bare boolean, for the same reason as
-   * {@link subAgentBypassFlag}: with a privacy guard installed, `dispatchTool`
+   * {@link helperBypassFlag}: with a privacy guard installed, `dispatchTool`
    * re-enters a nested scope holding a SHALLOW COPY of this store, so a write to
    * a plain field would land on the copy and be discarded when that scope
    * returns — i.e. the flag would work only on guard-less hosts. The box is
    * copied by reference, so the write survives.
    *
-   * Installed once per turn, which deliberately makes a SUB-AGENT's memory read
-   * count for the parent turn too: the sub-agent's answer feeds the orchestrator's,
+   * Installed once per turn, which deliberately makes a HELPER's memory read
+   * count for the parent turn too: the helper's answer feeds the orchestrator's,
    * so memory did reach the user either way.
    */
   memoryFileRead?: { value: boolean };
@@ -459,41 +459,41 @@ export interface TurnContextValue {
   /**
    * Where the orchestrator's own model calls run this turn — its provider and
    * model after `resolveTurnExecution`, and after a fallback hop the fallback.
-   * Read by `LocalSubAgent` as ITS fallback: a sub-agent whose configured model
-   * the provider does not serve (a stale manifest/`SUB_AGENT_MODEL` id after a
+   * Read by `LocalHelper` as ITS fallback: a helper whose configured model
+   * the provider does not serve (a stale manifest/`HELPER_MODEL` id after a
    * provider switch) hops onto the model the turn demonstrably runs on instead
    * of failing the delegation. Empty box = no orchestrator turn (builder,
-   * tests), so no sub-agent fallback. Mutable holder for the same
+   * tests), so no helper fallback. Mutable holder for the same
    * shallow-copy reason as {@link memoryFileRead}.
    */
   orchestratorExecution?: { value?: OrchestratorExecution };
   /**
    * #904 — the memory-tool handler bound to the turn that is currently
-   * delegating to a sub-agent.
+   * delegating to a helper.
    *
    * Installed by `dispatchToolInner` in a nested scope around a SINGLE
    * domain-tool dispatch, and read by the `memory` tool an operator granted to
-   * that sub-agent. It carries the very handler the parent's own dispatch uses
+   * that helper. It carries the very handler the parent's own dispatch uses
    * for this turn — the turn-bound stack `MemoryBinder.forOrigin` produced, or
    * the build-time agent-scoped one when context memory is off — so the
-   * sub-agent writes inside the same scope as its parent instead of into the
+   * helper writes inside the same scope as its parent instead of into the
    * undecorated root store the memory provider plugin registered.
    *
-   * Undefined outside a domain-tool dispatch, and that means the sub-agent's
+   * Undefined outside a domain-tool dispatch, and that means the helper's
    * memory tool REFUSES the call. Deny, never widen: this is the whole reason
    * an ambient field is acceptable for a security boundary that #903
    * deliberately threaded as an explicit parameter elsewhere — losing this
    * scope closes the tool, whereas losing `turnMemory` in the orchestrator
    * would have silently reopened a wider store.
    */
-  subAgentMemoryHandler?: SubAgentMemoryHandler;
+  helperMemoryHandler?: HelperMemoryHandler;
   /**
    * The request's tool replay ledger (`toolReplayLedger.ts`). Set by the
    * orchestrator's turn entry point (`runTurnCore`, `chatStream`): the ledger a
    * verifier bound to the input for this request, or a turn-local one that
    * keeps no results. Every seam that runs a tool handler consults it before
    * the handler runs — `Orchestrator.dispatchToolDeadlined`,
-   * `LocalSubAgent.dispatch`, `ToolDispatchService.invoke` — so a re-entry
+   * `LocalHelper.dispatch`, `ToolDispatchService.invoke` — so a re-entry
    * replays the first run's results and nothing repeats a call whose outcome
    * is unknown. Carried into every nested scope by the `{ ...ctx }` spread —
    * but not into work that outlives the turn (a long-running task's runner),
@@ -529,7 +529,7 @@ export interface OrchestratorExecution {
  * rather than imported so `turnContext` — which every layer imports — keeps its
  * dependency-free shape.
  */
-export interface SubAgentMemoryHandler {
+export interface HelperMemoryHandler {
   handle(input: unknown): Promise<string>;
 }
 
@@ -1095,15 +1095,15 @@ export const turnContext = {
     return buildDateHeader(store.turnDate, frozenStartOf(store), zone);
   },
   /**
-   * #904 — the scoped memory handler of the turn delegating to the sub-agent
+   * #904 — the scoped memory handler of the turn delegating to the helper
    * that is executing right now, or `undefined` outside a domain-tool dispatch.
    *
    * Callers MUST treat `undefined` as "refuse the memory call". Falling back to
    * a registry-resolved handler here would restore exactly the bypass this
    * accessor exists to close.
    */
-  currentSubAgentMemoryHandler(): SubAgentMemoryHandler | undefined {
-    return storage.getStore()?.subAgentMemoryHandler;
+  currentHelperMemoryHandler(): HelperMemoryHandler | undefined {
+    return storage.getStore()?.helperMemoryHandler;
   },
 };
 
@@ -1344,7 +1344,7 @@ function clockIn(at: Date, zone: string): { readonly time: string; readonly offs
  * The date-grounding preamble the model sees after the stable system prompt.
  * Derived from the turn's frozen date and start instant so every model call
  * of a single turn speaks the same "now", no matter how deep in the tool loop
- * or which sub-agent.
+ * or which helper.
  *
  * #2376 / ADR-0340 — names the clock time (`HH:mm`) and the zone with its UTC
  * offset when the start instant is given. English: it is model-facing text

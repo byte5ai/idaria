@@ -5,8 +5,8 @@
  *    policy `IDARIA_PRIVACY_FORCE_GUARDED=true` is on: without a provider the
  *    orchestrator runs every turn unmasked, which voids the policy.
  *  - The bypass resolver: a tool that already has an owner is decided by that
- *    owner alone. A sub-agent owner's `bypass` / `per_tool` setting reaches its
- *    sub-agent's toolkit tools, never an ownerless kernel tool or another
+ *    owner alone. A helper owner's `bypass` / `per_tool` setting reaches its
+ *    helper's toolkit tools, never an ownerless kernel tool or another
  *    agent's domain tool (security review of #1516).
  */
 
@@ -114,7 +114,7 @@ describe('#1507 — uninstalling the last shield under the org policy', () => {
 
 describe('privacy bypass resolver — an owned tool never falls through', () => {
   const configs: Record<string, Record<string, unknown>> = {
-    // The sub-agent owner: bypass for everything.
+    // The helper owner: bypass for everything.
     '@idaria/agent-a': { _privacy_mode: 'bypass' },
     // An agent that names foreign tools in its per-tool list.
     '@idaria/agent-b': {
@@ -141,12 +141,12 @@ describe('privacy bypass resolver — an owned tool never falls through', () => 
       domainToolAgentId: (name) =>
         name === 'query_other' ? '@idaria/agent-other' : undefined,
       pluginConfigGet: (agentId, key) => configs[agentId]?.[key],
-      subAgentOwner: () => owner,
+      helperOwner: () => owner,
       env,
     });
   }
 
-  it("bypasses the owner's sub-agent toolkit tools", () => {
+  it("bypasses the owner's helper toolkit tools", () => {
     assert.deepEqual(resolver('@idaria/agent-a')('confluence_search'), {
       pluginId: '@idaria/agent-a',
     });
@@ -156,7 +156,7 @@ describe('privacy bypass resolver — an owned tool never falls through', () => 
     assert.equal(resolver('@idaria/agent-b')('confluence_get_page'), undefined);
   });
 
-  it('keeps an ownerless kernel tool guarded whatever the sub-agent owner says', () => {
+  it('keeps an ownerless kernel tool guarded whatever the helper owner says', () => {
     assert.equal(resolver('@idaria/agent-a')('memory'), undefined);
     assert.equal(resolver('@idaria/agent-b')('memory'), undefined);
   });

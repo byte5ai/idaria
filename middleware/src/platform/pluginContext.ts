@@ -11,10 +11,6 @@ import {
   LlmServiceUnavailableError,
   MissingConfigError,
   MissingSecretError,
-  SubAgentBudgetExceededError,
-  SubAgentPermissionDeniedError,
-  SubAgentRecursionError,
-  UnknownSubAgentError,
   type ConfigAccessor,
   type EntityIngest,
   type EntityIngestResult,
@@ -47,7 +43,6 @@ import {
   type SecretsReadWriteAccessor,
   type ServicesAccessor,
   type StatusAccessor,
-  type SubAgentAccessor,
   type UiRoutesAccessor,
   type ToolsAccessor,
   type EventsAccessor,
@@ -67,7 +62,7 @@ import {
   GraphServiceRefusedError,
 } from '@idaria/plugin-api';
 import type { Pool } from 'pg';
-import type { DiscretionPort, DomainTool } from '@idaria/orchestrator';
+import type { DiscretionPort } from '@idaria/orchestrator';
 import {
   MEMORY_TOOL_NAME,
   kernelTurnIdentity,
@@ -1403,15 +1398,6 @@ export function createPluginContext(
     },
   };
 
-  // OB-29-1 — SubAgentAccessor: present iff the manifest declares
-  // permissions.subAgents.calls with at least one entry. Whitelist + budget
-  // check on every ask().
-  const subAgent = createSubAgentAccessor({
-    callerAgentId: agentId,
-    permissions: extractSubAgentPermissions(agentId, catalog),
-    serviceRegistry,
-    serviceCaller,
-  });
 
   // OB-29-2 — KnowledgeGraphAccessor: present iff the manifest declares
   // permissions.graph.entity_systems with at least one namespace that is not
@@ -1523,7 +1509,6 @@ export function createPluginContext(
     ...(http ? { http } : {}),
     ...(net ? { net } : {}),
     ...(memory ? { memory } : {}),
-    ...(subAgent ? { subAgent } : {}),
     ...(knowledgeGraph ? { knowledgeGraph } : {}),
     ...(llm ? { llm } : {}),
     ...(mcp ? { mcp } : {}),
@@ -1905,107 +1890,6 @@ export function createPluginMcpAccessor(
 }
 
 
-interface SubAgentPermissions {
-  /** Whitelisted target agentIds. Wildcards (`'de.byte5.agent.*'`) match
-   *  any suffix; an exact `'*'` matches every reachable target. */
-  readonly calls: readonly string[];
-  /** Per tool-handler invocation cap on `ctx.subAgent.ask`. */
-  readonly callsPerInvocation: number;
-}
-
-function extractSubAgentPermissions(
-  agentId: string,
-  catalog: PluginCatalog,
-): SubAgentPermissions | undefined {
-  const entry = catalog.get(agentId);
-  if (!entry) return undefined;
-  const calls = entry.plugin.permissions_summary.sub_agents_calls ?? [];
-  if (calls.length === 0) return undefined;
-  const budget =
-    entry.plugin.permissions_summary.sub_agents_calls_per_invocation ?? 5;
-  return { calls, callsPerInvocation: budget };
-}
-
-/**
- * Glob-style match: `'de.byte5.agent.*'` matches `'de.byte5.agent.foo'`
- * but NOT `'de.byte5.agent.foo.bar'`. `'*'` matches anything.
- *
- * Kept tiny on purpose — no need to pull a full glob library for a
- * three-pattern whitelist.
- */
-function whitelistMatch(pattern: string, candidate: string): boolean {
-  if (pattern === candidate) return true;
-  if (pattern === '*') return true;
-  if (pattern.endsWith('.*')) {
-    const prefix = pattern.slice(0, -1); // keep trailing dot
-    if (!candidate.startsWith(prefix)) return false;
-    // Reject deeper nesting: 'de.byte5.agent.*' must not match
-    // 'de.byte5.agent.foo.bar'.
-    return !candidate.slice(prefix.length).includes('.');
-  }
-  return false;
-}
-
-interface SubAgentAccessorOptions {
-  callerAgentId: string;
-  permissions: SubAgentPermissions | undefined;
-  serviceRegistry: ServiceRegistry;
-  serviceCaller: ServiceCaller;
-}
-
-function createSubAgentAccessor(
-  opts: SubAgentAccessorOptions,
-): SubAgentAccessor | undefined {
-  const { callerAgentId, permissions, serviceRegistry, serviceCaller } = opts;
-  if (!permissions) return undefined;
-
-  // Per-instance call counter. Resets when a fresh ctx is created (which
-  // the runtime currently does once per activate; per-tool-handler
-  // accounting will land with the orchestrator-level invocation context
-  // in a future follow-up). For v1 the budget is per ctx-lifetime — that
-  // is generous-but-bounded and ships today.
-  let callsUsed = 0;
-
-  return {
-    has(targetAgentId: string): boolean {
-      return serviceRegistry.has(`subAgent:${targetAgentId}`);
-    },
-    list(): readonly string[] {
-      const PREFIX = 'subAgent:';
-      return serviceRegistry
-        .names()
-        .filter((n) => n.startsWith(PREFIX))
-        .map((n) => n.slice(PREFIX.length));
-    },
-    async ask(targetAgentId: string, question: string): Promise<string> {
-      if (targetAgentId === callerAgentId) {
-        throw new SubAgentRecursionError(callerAgentId);
-      }
-      if (callsUsed >= permissions.callsPerInvocation) {
-        throw new SubAgentBudgetExceededError(
-          callerAgentId,
-          permissions.callsPerInvocation,
-        );
-      }
-      const allowed = permissions.calls.some((p) =>
-        whitelistMatch(p, targetAgentId),
-      );
-      if (!allowed) {
-        throw new SubAgentPermissionDeniedError(callerAgentId, targetAgentId);
-      }
-      const tool = serviceRegistry.get<DomainTool>(
-        `subAgent:${targetAgentId}`,
-        serviceCaller,
-      );
-      if (!tool) {
-        throw new UnknownSubAgentError(callerAgentId, targetAgentId);
-      }
-      callsUsed += 1;
-      return tool.handle({ question });
-    },
-  };
-}
-
 // ---------------------------------------------------------------------------
 // OB-29-2 — KnowledgeGraphAccessor wiring (namespace-validated KG access).
 // ---------------------------------------------------------------------------
@@ -2084,7 +1968,7 @@ interface LlmPermissions {
  *  1. the plugin's OWN `llm_provider` config (per-plugin pinning, written by the
  *     provider-admin `/assignment` endpoint),
  *  2. the global default — the orchestrator's `llm_provider` config, exactly as
- *     the kernel's dynamic sub-agent wiring reads it (`hostProviderId()` in
+ *     the kernel's dynamic helper wiring reads it (`hostProviderId()` in
  *     src/index.ts),
  *  3. `'anthropic'` when neither is set, so the default path is unchanged.
  * This same provider drives BOTH the `class:*` whitelist resolution AND the

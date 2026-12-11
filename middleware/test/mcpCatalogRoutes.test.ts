@@ -216,7 +216,7 @@ describe('POST /mcp-servers/:id/catalog-test (only reads)', () => {
 describe('PUT /mcp-servers/:id/plugin-only', () => {
   it('names agents and published workflows that would lose the server', async () => {
     const h = await start({
-      toolGrants: [{ toolKind: 'mcp', mcpServerId: SERVER_ID, agentId: 'agent-1', subAgentId: null }],
+      toolGrants: [{ toolKind: 'mcp', mcpServerId: SERVER_ID, agentId: 'agent-1', helperId: null }],
       workflows: [{ slug: 'belege', name: 'Belege' }],
       pluginGrants: [{ pluginId: '@x/legacy', mcpServerId: SERVER_ID, grantedBy: 'op', grantedAt: new Date(0), tools: null }],
     });

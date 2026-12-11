@@ -302,7 +302,7 @@ describe('CliChatAgent turn record and recall (#1391)', () => {
     assert.equal(events[0]?.type, 'turn_annotation');
   });
 
-  it('asks for no recall on a turn without a chat (a CLI sub-agent)', async () => {
+  it('asks for no recall on a turn without a chat (a CLI helper)', async () => {
     let asked = 0;
     const stdin: string[] = [];
     await collect(

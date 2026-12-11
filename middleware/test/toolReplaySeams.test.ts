@@ -3,7 +3,7 @@
  * and a re-entry that needed something outside the first run is abandoned no
  * matter where the miss happened.
  *
- *  - `ToolDispatchService` (the loopback/CLI-sub-agent dispatcher) reads the
+ *  - `ToolDispatchService` (the loopback/CLI-helper dispatcher) reads the
  *    ledger from the ambient turn context: it replays a recorded result
  *    through its own privacy pipeline without running the handler, refuses a
  *    miss, and without a ledger (the public MCP endpoint runs outside any
@@ -22,7 +22,7 @@ import type {
   McpInputReplayer,
   PendingMcpInputStore,
 } from '../packages/harness-orchestrator/src/mcp/pendingMcpInput.js';
-import { LocalSubAgent } from '../packages/harness-orchestrator/src/localSubAgent.js';
+import { LocalHelper } from '../packages/harness-orchestrator/src/localHelper.js';
 import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
 import { sendsEachCallOnce } from '../packages/harness-orchestrator/src/toolIdempotency.js';
 import {
@@ -235,11 +235,11 @@ describe('a seam sends each call once only while a request ledger is bound', () 
     assert.deepEqual(seen, [true, false, false]);
   });
 
-  it('a `LocalSubAgent`’s inner calls', async () => {
+  it('a `LocalHelper`’s inner calls', async () => {
     const seen: boolean[] = [];
     const run = () => [toolCalls(['probe_send_once', {}]), text('fertig')];
     const model = scriptedModel([...run(), ...run()]);
-    const agent = new LocalSubAgent({
+    const agent = new LocalHelper({
       name: 'probe',
       provider: model.provider,
       model: 'test',
@@ -259,7 +259,7 @@ describe('a seam sends each call once only while a request ledger is bound', () 
           },
         },
       ],
-    } as ConstructorParameters<typeof LocalSubAgent>[0]);
+    } as ConstructorParameters<typeof LocalHelper>[0]);
 
     await inTurn(new ToolReplayLedger(), () => agent.ask('Frage'));
     await inTurn(new ToolReplayLedger({ retainResults: false }), () => agent.ask('Frage'));

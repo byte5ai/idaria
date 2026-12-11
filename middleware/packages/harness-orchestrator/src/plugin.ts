@@ -167,6 +167,7 @@ import { DockerSandboxBackend, PostgresSandboxRegistry } from '@idaria/sandbox';
 import { DockerPublishRuntime, InMemoryPublishStore, PostgresPublishStore, type PublishStore } from '@idaria/publish';
 import { describeSandboxResourceLimits, readSandboxResourceLimits } from './sandboxLimitsConfig.js';
 import { KERNEL_BUILT_MARK_SERVICE, type KernelBuiltMarker } from './kernelBuilt.js';
+import { assertNoRetiredConfigKey } from './retiredConfigKeys.js';
 
 /**
  * @idaria/orchestrator — plugin entry point.
@@ -198,7 +199,7 @@ import { KERNEL_BUILT_MARK_SERVICE, type KernelBuiltMarker } from './kernelBuilt
  * activateAllInstalled, and we late-resolve here.
  *
  * **DomainTools**: constructed empty here. The kernel registers each
- * Agent's DB-defined sub-agent tools on the registry's orchestrators via
+ * Agent's DB-defined helper tools on the registry's orchestrators via
  * `Orchestrator.registerDomainTool` once the registry exists. Plugins
  * contribute no domain tools (spec 2042 §5.10).
  *
@@ -794,7 +795,7 @@ export async function activate(
   // bypass resolver. Published by the kernel at boot
   // (`middleware/src/index.ts:installedPluginConfigReader`). When absent
   // (legacy hosts, unit tests) the resolver falls back to kernel-tool
-  // bypass only — domain and sub-agent inner tools then always run
+  // bypass only — domain and helper inner tools then always run
   // guarded. #1076 — declared under `optional_requires`, hence `getOptional`.
   const pluginConfigGet = ctx.services.getOptional<
     (agentId: string, configKey: string) => unknown | undefined
@@ -856,7 +857,7 @@ export async function activate(
   // `?? configuredModelRef`, which broke the promise above whenever the
   // provider served no model in the registry: the published `class:*` 404'd
   // every turn. Activation fails instead, leaving the plugin `errored` with a
-  // message naming the setting to fix — the same trade the sub-agent host
+  // message naming the setting to fix — the same trade the helper host
   // (#1079) and the verifier already make.
   const configuredModelRef =
     (ctx.config.get<string>('orchestrator_model') ?? '').trim() ||
@@ -1013,7 +1014,7 @@ export async function activate(
     'default';
 
   // Cost telemetry: wire the usage recorder to the shared graph pool. The
-  // orchestrator + sub-agent usage is captured inside streamMessageEvents;
+  // orchestrator + helper usage is captured inside streamMessageEvents;
   // this just ensures the recorder has a pool to flush to. Idempotent.
   if (graphPool) initUsageRecorder(graphPool);
   // #2582 / ADR-0428 — the per-agent automatic memory switch lives on the
@@ -1406,9 +1407,12 @@ export async function activate(
     sharedMcpInput: true,
     attachmentReader,
   };
+  // ADR 0462 — a stored config that still carries a retired key refuses
+  // activation by name; it is not read as its successor.
+  assertNoRetiredConfigKey((key) => ctx.config.get<unknown>(key));
   // Per-turn Sonnet/Opus routing (opt-in). When `orchestrator_model_routing`
   // is true, a Haiku classifier picks the model per turn: simple → Sonnet,
-  // complex → Opus. Models default to the existing orchestrator/sub-agent/
+  // complex → Opus. Models default to the existing orchestrator/helper/
   // classifier config so it works out of the box once the flag is set.
   //
   // Provider-gated: per-turn routing assumes a single provider serving the
@@ -1435,7 +1439,7 @@ export async function activate(
         ),
         simpleModel: resolveSlot(
           ctx.config.get<string>('model_routing_simple_model') ??
-            ctx.config.get<string>('sub_agent_model'),
+            ctx.config.get<string>('helper_model'),
           'class:balanced',
         ),
         complexModel: resolveSlot(
@@ -1475,7 +1479,7 @@ export async function activate(
   // IS the deployment's orchestrator). Once the registry runs, a turn goes to
   // the standard (fallback) orchestrator, which has grants; with no standard
   // orchestrator set, the turn is refused. `raw` and the stores stay the
-  // legacy bundle's: sub-agents attach to it and nothing there runs a turn.
+  // legacy bundle's: helpers attach to it and nothing there runs a turn.
   let registry: OrchestratorRegistry | undefined;
   const scopedAgent = createScopedChatAgent(built.bundle.agent, () => registry);
   disposeServices.push(
@@ -1521,7 +1525,7 @@ export async function activate(
       // buildOrchestratorForAgent (buildOrchestrator.ts), which both the
       // default `chatAgent@1` path and the US4 registry call via buildForAgent.
       // Registry-managed Agents are CLI-backed too; the remaining follow-up is
-      // exposing sub-agent/kernel tools to the CLI dispatch (`domainTools: []`).
+      // exposing helper/kernel tools to the CLI dispatch (`domainTools: []`).
       registry = new OrchestratorRegistry(store, orchestratorDeps, {
         defaultRuntimeConfig: {
           model,

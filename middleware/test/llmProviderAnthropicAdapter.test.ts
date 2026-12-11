@@ -529,7 +529,7 @@ test('#1211 declares toolChoiceNone and sends tool_choice none with the tools in
  * `claude-opus-5-5` and `claude-fable-5-1` 400 on a forced `tool_choice`
  * (measured 2026-09-23), and so does `claude-sonnet-5-5`. Opus 5.5 was already
  * selectable, so every forced path — card router, claim extractor, evidence
- * judge, sub-agent turn obligation — threw on it and fell back silently.
+ * judge, helper turn obligation — threw on it and fell back silently.
  */
 test('forced toolChoice degrades to auto on models that reject it', async () => {
   const cases: ReadonlyArray<[ToolChoice, Record<string, unknown>]> = [

@@ -36,7 +36,7 @@ function remotePlugin(id: string, setupProfile: unknown): unknown {
     versions: [
       {
         version: '1.0.0',
-        compat_core: '>=1.0 <2.0',
+        compat_core: '>=2.0 <3.0',
         sha256: 'a'.repeat(64),
         size_bytes: 1,
         download_url: `${HUB}/registry/${id}/1.0.0/plugin.zip`,

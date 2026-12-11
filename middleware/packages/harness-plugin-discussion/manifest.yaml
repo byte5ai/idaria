@@ -20,7 +20,7 @@ identity:
 
 compat:
   # ctx.services.getOptional arrived in @idaria/plugin-api 1.3.0.
-  core: ">=1.3 <2.0"
+  core: ">=2.0 <3.0"
   node: ">=20"
 
 lifecycle:

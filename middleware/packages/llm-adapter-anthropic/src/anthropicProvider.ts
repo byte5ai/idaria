@@ -131,7 +131,7 @@ function toAnthropicTools(
 ): AnthropicContentBlockParam[] {
   return tools.map((tool, i) => {
     // Caching the LAST tool caches everything up to that point — the
-    // stable prefix across tool-loop iterations (localSubAgent convention).
+    // stable prefix across tool-loop iterations (localHelper convention).
     const cache =
       cacheHints?.tools === true && i === tools.length - 1
         ? { cache_control: cacheControl(cacheHints) }
@@ -748,7 +748,7 @@ export function classifyAnthropicError(err: unknown): LlmErrorClassification {
  * `MODEL_NONSTREAMING_TOKENS` table (8192 for the Opus 4 / 4.1 entries).
  * 8192 sits under both, so the adapter need not mirror that table; every
  * smaller request keeps the plain call shape it always had. The orchestrator
- * budget (32 000) and the sub-agent budget (16 000) both stream (#1210).
+ * budget (32 000) and the helper budget (16 000) both stream (#1210).
  */
 const MAX_UNSTREAMED_TOKENS = 8192;
 

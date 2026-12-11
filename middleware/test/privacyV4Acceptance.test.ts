@@ -152,18 +152,18 @@ describe('Privacy Shield v4 — HR-Urlaubsranking acceptance', () => {
     assert.ok(!r.digestText.includes('Hans-Peter Donnerwetter'));
   });
 
-  it('sub-agent boundary — interned datasets bridge by reference, render yields real names', async () => {
-    // The failure-of-record path: `query_odoo_hr` is a sub-agent whose own
+  it('helper boundary — interned datasets bridge by reference, render yields real names', async () => {
+    // The failure-of-record path: `query_odoo_hr` is a helper whose own
     // LLM runs behind the SAME v4 boundary — it only ever sees `[masked]`,
     // so the prose it returns has `[masked]` baked in. Re-interning that
     // prose loses the real names for good. This proves the dataset-reference
-    // bridge: the sub-agent's interned datasets are handed to the parent
+    // bridge: the helper's interned datasets are handed to the parent
     // agent by id, and a render on them surfaces the REAL names.
     const svc = createPrivacyGuardService();
-    const turnId = 't-subagent';
+    const turnId = 't-helper';
     const ids = { sessionId: 's', turnId };
 
-    // The sub-agent interns its two Odoo fetches — real rows, server-side.
+    // The helper interns its two Odoo fetches — real rows, server-side.
     const leave = await svc.internToolResultV4({
       ...ids,
       toolName: 'hr.leave',
@@ -175,17 +175,17 @@ describe('Privacy Shield v4 — HR-Urlaubsranking acceptance', () => {
       rawResult: JSON.stringify(EMPLOYEES),
     });
 
-    // The sub-agent only ever saw `[masked]`; its prose answer carries the
+    // The helper only ever saw `[masked]`; its prose answer carries the
     // placeholder plus an apologetic caveat — the live bug-of-record.
-    const subAgentProse =
+    const helperProse =
       'Top-Ranking: [masked] mit 32 Tagen — die Namen sind durch den ' +
       'Datenschutzfilter maskiert und können nicht angezeigt werden.';
 
     // Bridge: the orchestrator hands the parent agent the REAL datasets by
     // reference instead of re-interning the `[masked]`-poisoned prose.
-    const bridged = await svc.subAgentResultV4({
+    const bridged = await svc.helperResultV4({
       turnId,
-      narration: subAgentProse,
+      narration: helperProse,
       datasetIds: [leave.datasetId, emps.datasetId],
     });
 

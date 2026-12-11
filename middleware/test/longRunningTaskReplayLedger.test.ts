@@ -14,7 +14,7 @@
  * gets a turn-local ledger of its own: it executes its calls, and only a
  * repeat of a call whose outcome is unknown is refused, within the task.
  *
- * Drives the REAL `LocalSubAgent`, long-running sub-agent tool and — in the
+ * Drives the REAL `LocalHelper`, long-running helper tool and — in the
  * second test — `Orchestrator` under `VerifierService`; only the models, the
  * pipeline and the store are scripted. All values are synthetic.
  */
@@ -23,13 +23,13 @@ import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
 import type { LlmProvider, LlmRequest } from '@idaria/llm-provider';
-import type { LocalSubAgentTool } from '@idaria/plugin-api';
+import type { LocalHelperTool } from '@idaria/plugin-api';
 
-import { LocalSubAgent } from '../packages/harness-orchestrator/src/localSubAgent.js';
+import { LocalHelper } from '../packages/harness-orchestrator/src/localHelper.js';
 import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
 import { InMemoryTaskStore } from '../packages/harness-orchestrator/src/tasks/inMemoryTaskStore.js';
 import type { LongRunningToolHandle } from '../packages/harness-orchestrator/src/tasks/longRunningTool.js';
-import { createLongRunningSubAgentTool } from '../packages/harness-orchestrator/src/tasks/subAgentTaskTool.js';
+import { createLongRunningHelperTool } from '../packages/harness-orchestrator/src/tasks/helperTaskTool.js';
 import { createDomainTool } from '../packages/harness-orchestrator/src/tools/domainQueryTool.js';
 import { ToolReplayLedger } from '../packages/harness-orchestrator/src/toolReplayLedger.js';
 import { turnContext } from '../packages/harness-orchestrator/src/turnContext.js';
@@ -49,7 +49,7 @@ const HR_ANSWER = 'MA-7 hat noch 12 Urlaubstage.';
 const STARTED = 'Ich habe die Personalabteilung gefragt und melde mich mit dem Ergebnis.';
 const CORRECTED = 'Die Anfrage an die Personalabteilung läuft; das Ergebnis folgt.';
 
-/** A model whose requests wait until `release()` — the sub-agent's model, so
+/** A model whose requests wait until `release()` — the helper's model, so
  *  the background task makes its inner call when the test decides. */
 function gated(model: ReturnType<typeof scriptedModel>): {
   provider: LlmProvider;
@@ -87,11 +87,11 @@ interface HrTask {
   status(taskId: string): Promise<{ status: string; result?: string }>;
 }
 
-/** `ask_hr_start` / `_status` over a LocalSubAgent whose one inner tool reads
- *  leave data — the shape `subAgentToolHydration` registers for a slow agent. */
+/** `ask_hr_start` / `_status` over a LocalHelper whose one inner tool reads
+ *  leave data — the shape `helperToolHydration` registers for a slow agent. */
 function hrTask(): HrTask {
   const lookups: unknown[] = [];
-  const lookup: LocalSubAgentTool = {
+  const lookup: LocalHelperTool = {
     spec: {
       name: 'query_hr_leave',
       description: 'reads leave allocations (test)',
@@ -103,17 +103,17 @@ function hrTask(): HrTask {
     },
   };
   const subModel = gated(scriptedModel([toolCalls(['query_hr_leave', LOOKUP]), text(HR_ANSWER)]));
-  const agent = new LocalSubAgent({
+  const agent = new LocalHelper({
     name: 'hr',
     provider: subModel.provider,
     model: 'test',
     maxTokens: 1024,
     maxIterations: 4,
-    systemPrompt: 'HR sub-agent (test).',
+    systemPrompt: 'HR helper (test).',
     tools: [lookup],
   });
   const askHr = createDomainTool({ name: 'ask_hr', description: 'HR specialist (test)', agent, domain: 'hr' });
-  const handle = createLongRunningSubAgentTool({
+  const handle = createLongRunningHelperTool({
     baseToolName: 'ask_hr',
     displayName: 'hr',
     description: 'HR specialist (test).',

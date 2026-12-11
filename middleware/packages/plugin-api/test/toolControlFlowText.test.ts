@@ -2,7 +2,7 @@
  * #1097 — `isControlFlowToolResult` classifies the two control-flow shapes:
  * the `Error:` convention and the MCP connect prompt. The four dispatch seams
  * (`Orchestrator.dispatchTool`, `Orchestrator.guardReplayResult`,
- * `ToolDispatchService.afterDispatch`, `LocalSubAgent.dispatch`) take the
+ * `ToolDispatchService.afterDispatch`, `LocalHelper.dispatch`) take the
  * `Error:` carrier by the same prefix, and the connect prompt only when
  * `McpManager` produced it in the dispatch (`mcpAuthPromptProvenance.test.ts`),
  * so a prefix that drifts from the real message shapes still breaks them.

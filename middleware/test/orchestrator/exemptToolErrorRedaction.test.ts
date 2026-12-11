@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import type { LlmProvider, LlmRequest, LlmResponse } from '@idaria/llm-provider';
 import type { PrivacyGuardService } from '@idaria/plugin-api';
 
-import { LocalSubAgent } from '../../packages/harness-orchestrator/src/localSubAgent.js';
+import { LocalHelper } from '../../packages/harness-orchestrator/src/localHelper.js';
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
 import type { PrivacyTurnHandle } from '../../packages/harness-orchestrator/src/privacyHandle.js';
 import { turnContext } from '../../packages/harness-orchestrator/src/turnContext.js';
@@ -19,8 +19,8 @@ import { Orchestrator, ToolDispatchService } from '../_helpers/kernelBuiltHolder
  * can echo its input, so both take the same tool-error policy as any guarded
  * tool: the returned text is redacted, the thrown message is withheld.
  *
- * One block per seam: the orchestrator's dispatch, a sub-agent's inner dispatch,
- * `ToolDispatchService`, and a sub-agent nested inside a public MCP call (the
+ * One block per seam: the orchestrator's dispatch, a helper's inner dispatch,
+ * `ToolDispatchService`, and a helper nested inside a public MCP call (the
  * public gate's `forNestedCalls` handle). Each has a control that the normal
  * result of the same tool still passes raw. All values are synthetic.
  */
@@ -136,7 +136,7 @@ const privacyMembers = {
   async runV4Tool() {
     return { resultText: '' };
   },
-  async subAgentResultV4() {
+  async helperResultV4() {
     return { resultText: '' };
   },
   async takeRenderedAnswerV4() {
@@ -219,13 +219,13 @@ describe('exempt tool errors — orchestrator dispatch', () => {
   });
 });
 
-describe('exempt tool errors — sub-agent dispatch', () => {
-  async function subAgentToolResult(
+describe('exempt tool errors — helper dispatch', () => {
+  async function helperToolResult(
     handler: () => Promise<string>,
     handle: PrivacyTurnHandle = privacyHandle(),
   ): Promise<string> {
     const { provider, seen } = recordingProvider([toolCallResponse('memory'), textResponse('done')]);
-    const agent = new LocalSubAgent({
+    const agent = new LocalHelper({
       name: 'test',
       provider,
       model: 'claude-haiku',
@@ -242,41 +242,41 @@ describe('exempt tool errors — sub-agent dispatch', () => {
           handle: handler,
         },
       ],
-    } as ConstructorParameters<typeof LocalSubAgent>[0]);
+    } as ConstructorParameters<typeof LocalHelper>[0]);
     await turnContext.run(
       { turnId: 'turn-exempt', turnDate: '2026-10-02', privacyHandle: handle },
       async () => agent.ask('go'),
     );
     const results = toolResults(seen);
-    assert.equal(results.length, 1, 'exactly one tool_result reached the sub-agent model');
+    assert.equal(results.length, 1, 'exactly one tool_result reached the helper model');
     return results[0]!;
   }
 
   it('redacts a returned `Error:` text of an exempt tool', async () => {
-    assert.equal(await subAgentToolResult(() => Promise.resolve(ERROR_RESULT)), REDACTED_RESULT);
+    assert.equal(await helperToolResult(() => Promise.resolve(ERROR_RESULT)), REDACTED_RESULT);
   });
 
   it('withholds a thrown message of an exempt tool', async () => {
-    const content = await subAgentToolResult(throwing);
+    const content = await helperToolResult(throwing);
     assert.equal(content.includes(EMAIL), false, `thrown text reached the model: ${content}`);
     assert.match(content, /^Error: tool `memory` failed with Error \[ref /);
   });
 
   it('control — the normal result of an exempt tool still passes raw', async () => {
-    assert.equal(await subAgentToolResult(() => Promise.resolve(OK_RESULT)), OK_RESULT);
+    assert.equal(await helperToolResult(() => Promise.resolve(OK_RESULT)), OK_RESULT);
   });
 
-  it('public gate — a sub-agent nested in a public call gets the withheld notice', async () => {
+  it('public gate — a helper nested in a public call gets the withheld notice', async () => {
     const gate = createFailClosedPrivacyGate(privacyHandle());
     const nested = gate.handle.forNestedCalls?.();
     assert.ok(nested, 'the gate hands nested calls a handle');
 
-    const returned = await subAgentToolResult(() => Promise.resolve(ERROR_RESULT), nested);
+    const returned = await helperToolResult(() => Promise.resolve(ERROR_RESULT), nested);
     assert.equal(returned.includes(EMAIL), false, `returned text reached the model: ${returned}`);
     assert.equal(returned.includes(ADDRESS), false, `returned text reached the model: ${returned}`);
     assert.match(returned, /^Error: tool `memory` reported an error whose text could not be checked/);
 
-    const thrown = await subAgentToolResult(throwing, nested);
+    const thrown = await helperToolResult(throwing, nested);
     assert.equal(thrown.includes(EMAIL), false, `thrown text reached the model: ${thrown}`);
     assert.match(thrown, /^Error: tool `memory` failed with Error \[ref /);
   });

@@ -7,7 +7,7 @@
  *   - a native tool's handler gets the user's value, while no model request
  *     carries it;
  *   - a domain tool keeps the placeholder: its input is the question for a
- *     sub-agent's own model;
+ *     helper's own model;
  *   - `remaskPromptValues` turns an echoed value back into its placeholder
  *     (what an interning-exempt tool's result gets before the model reads it).
  */
@@ -112,7 +112,7 @@ describe('#1544 — tools run on the user values, models see placeholders', () =
     }
   });
 
-  it('hands a domain tool (a sub-agent question) the placeholder', async () => {
+  it('hands a domain tool (a helper question) the placeholder', async () => {
     const seen: unknown[] = [];
     const requests: string[] = [];
     const orchestrator = new Orchestrator({
@@ -143,11 +143,11 @@ describe('#1544 — tools run on the user values, models see placeholders', () =
 
     assert.equal(seen.length, 1);
     const query = (seen[0] as { query: string }).query;
-    assert.match(query, PLACEHOLDER, 'the sub-agent question keeps the placeholder');
+    assert.match(query, PLACEHOLDER, 'the helper question keeps the placeholder');
     assert.ok(!query.includes('Falkenstein'));
   });
 
-  it('restores the input of a top-level MCP grant (a domain tool without a sub-agent)', async () => {
+  it('restores the input of a top-level MCP grant (a domain tool without a helper)', async () => {
     const seen: unknown[] = [];
     const requests: string[] = [];
     const orchestrator = new Orchestrator({

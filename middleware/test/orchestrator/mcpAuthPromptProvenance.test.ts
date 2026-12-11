@@ -24,14 +24,14 @@ import { after, describe, it } from 'node:test';
 
 import type { LlmProvider, LlmRequest, LlmResponse } from '@idaria/llm-provider';
 import type { PrivacyGuardService, PrivacyToolErrorRequest } from '@idaria/plugin-api';
-import { LocalSubAgent } from '../../packages/harness-orchestrator/src/localSubAgent.js';
+import { LocalHelper } from '../../packages/harness-orchestrator/src/localHelper.js';
 import {
   McpAuthPromptMint,
   runWithMcpAuthPromptMint,
 } from '../../packages/harness-orchestrator/src/mcp/mcpAuthPromptMint.js';
 import {
   mcpNativeHandler,
-  mcpToolToLocalSubAgentTool,
+  mcpToolToLocalHelperTool,
   type McpServerConfig,
 } from '../../packages/harness-orchestrator/src/mcp/mcpClient.js';
 import {
@@ -106,7 +106,7 @@ function recordingService(
       };
     },
     runV4Tool: async () => ({ resultText: '' }),
-    subAgentResultV4: async () => ({ resultText: '' }),
+    helperResultV4: async () => ({ resultText: '' }),
     takeRenderedAnswerV4: async () => undefined,
     v4ToolSpecs: () => [],
     finalizeTurn: async () => undefined,
@@ -358,13 +358,13 @@ describe('connect-prompt provenance — at every dispatch seam', () => {
     assert.deepEqual(promptEntries(recorded), [MCP_TOOL]);
   });
 
-  it('LocalSubAgent passes the manager-made prompt and interns a copy', async () => {
+  it('LocalHelper passes the manager-made prompt and interns a copy', async () => {
     const recorded: PrivacyToolErrorRequest[] = [];
     const { provider, seen } = scriptedProvider([
       toolCalls(MCP_TOOL, COPY_TOOL),
       answer('bitte verbinden'),
     ]);
-    const agent = new LocalSubAgent({
+    const agent = new LocalHelper({
       name: 'test',
       provider,
       model: 'claude-haiku',
@@ -372,7 +372,7 @@ describe('connect-prompt provenance — at every dispatch seam', () => {
       maxIterations: 5,
       systemPrompt: 'you are a test',
       tools: [
-        mcpToolToLocalSubAgentTool(promptingManager(), STRAVA, { name: 'list_activities' }),
+        mcpToolToLocalHelperTool(promptingManager(), STRAVA, { name: 'list_activities' }),
         {
           spec: {
             name: COPY_TOOL,
@@ -382,7 +382,7 @@ describe('connect-prompt provenance — at every dispatch seam', () => {
           handle: async () => AUTH_PROMPT,
         },
       ],
-    } as ConstructorParameters<typeof LocalSubAgent>[0]);
+    } as ConstructorParameters<typeof LocalHelper>[0]);
 
     await turnContext.run(
       {
@@ -399,19 +399,19 @@ describe('connect-prompt provenance — at every dispatch seam', () => {
     assert.deepEqual(promptEntries(recorded), [MCP_TOOL]);
   });
 
-  /** What the parent model reads from a domain tool whose sub-agent hit the
+  /** What the parent model reads from a domain tool whose helper hit the
    *  prompt in its own tool call and then answered `relay`. */
   async function parentSees(relay: string, recorded: PrivacyToolErrorRequest[]): Promise<string> {
     const sub = scriptedProvider([toolCalls(MCP_TOOL), answer(relay)]);
-    const subAgent = new LocalSubAgent({
+    const helper = new LocalHelper({
       name: 'strava',
       provider: sub.provider,
       model: 'claude-haiku',
       maxTokens: 1024,
       maxIterations: 5,
       systemPrompt: 'you are a test',
-      tools: [mcpToolToLocalSubAgentTool(promptingManager(), STRAVA, { name: 'list_activities' })],
-    } as ConstructorParameters<typeof LocalSubAgent>[0]);
+      tools: [mcpToolToLocalHelperTool(promptingManager(), STRAVA, { name: 'list_activities' })],
+    } as ConstructorParameters<typeof LocalHelper>[0]);
     const parent = scriptedProvider([
       toolCalls(['ask_strava', { question: 'Zeig meine Läufe.' }]),
       answer('fertig'),
@@ -422,7 +422,7 @@ describe('connect-prompt provenance — at every dispatch seam', () => {
       maxTokens: 1024,
       maxToolIterations: 3,
       domainTools: [
-        createDomainTool({ name: 'ask_strava', description: 'Strava', agent: subAgent, domain: 'test.strava' }),
+        createDomainTool({ name: 'ask_strava', description: 'Strava', agent: helper, domain: 'test.strava' }),
       ],
       nativeToolRegistry: new NativeToolRegistry(),
       privacyGuard: () => recordingService(recorded),
@@ -431,7 +431,7 @@ describe('connect-prompt provenance — at every dispatch seam', () => {
     return toolResultTexts(parent.seen[1])[0] ?? '';
   }
 
-  it("a domain tool passes its sub-agent's verbatim relay of the prompt and interns more", async () => {
+  it("a domain tool passes its helper's verbatim relay of the prompt and interns more", async () => {
     const recorded: PrivacyToolErrorRequest[] = [];
     assert.equal(await parentSees(AUTH_PROMPT, recorded), AUTH_PROMPT, 'the Connect block bubbles up');
     assert.deepEqual(promptEntries(recorded), [MCP_TOOL, 'ask_strava'], 'one entry per seam crossed');

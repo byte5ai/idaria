@@ -60,7 +60,7 @@ export const CHAT_INSTANCE_HEADER = 'x-idaria-instance';
 
 const IdParam = z.string().regex(/^[A-Za-z0-9_-]{1,80}$/);
 
-const SubAgentEventSchema = z.object({
+const HelperEventSchema = z.object({
   kind: z.enum(['iteration', 'tool_use', 'tool_result']),
   at: z.number(),
   id: z.string().optional(),
@@ -81,7 +81,7 @@ const ToolEventSchema = z.object({
   isError: z.boolean().optional(),
   startedAt: z.number().optional(),
   liveElapsedMs: z.number().nonnegative().optional(),
-  subEvents: z.array(SubAgentEventSchema).optional(),
+  subEvents: z.array(HelperEventSchema).optional(),
 });
 
 // The answer verifier's summary of a turn (`VerifierResultSummary`). Mirrored

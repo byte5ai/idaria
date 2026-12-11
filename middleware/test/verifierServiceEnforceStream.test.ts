@@ -1,7 +1,7 @@
 /**
  * In `enforce` mode the answer verifier is a delivery gate on the stream:
  *   - nothing that carries answer or tool content (text deltas, tool calls and
- *     results, sub-agent tool traffic, nudges, annotations, canvas surfaces,
+ *     results, helper tool traffic, nudges, annotations, canvas surfaces,
  *     the terminal `done`) reaches the consumer before the verdict; liveness,
  *     progress and usage events pass;
  *   - a verdict that confirms the answer (or finds nothing to check) releases

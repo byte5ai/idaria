@@ -186,7 +186,7 @@ export interface ChatAgentToolDefinition {
   /** runs the tool on the agent's behalf when `ctx.tools.invoke` cannot
    *  (an MCP tool lives on the agent, not in the native registry) */
   readonly invoke?: (input: unknown) => Promise<string>;
-  /** a SUB-AGENT's own tool: the name of the domain tool (`query_<agent>`)
+  /** a HELPER's own tool: the name of the domain tool (`query_<agent>`)
    *  it belongs to. Offered for the fast path only — the model reaches it
    *  through that domain tool, so it is permitted exactly when `via` is. */
   readonly via?: string;
@@ -325,7 +325,7 @@ export interface PendingSlotCard {
   }>;
 }
 
-/** Outcome of a sub-agent run-trace (status discriminator). Mirrors the
+/** Outcome of a helper run-trace (status discriminator). Mirrors the
  *  KG-side `RunStatus` from `@idaria/knowledge-graph`. Inlined here
  *  to avoid a build-order dep — channel-sdk builds before the KG plugin. */
 export type RunStatus = 'success' | 'error';
@@ -335,12 +335,12 @@ export type RunStatus = 'success' | 'error';
  *  straight to `KnowledgeGraph.ingestTurn` after stamping `turnId`. */
 export interface RunToolCall {
   /** Unique id within the turn — orchestrator tool_use id or nanoid from the
-   *  sub-agent. Becomes part of the ToolCall node's external id. */
+   *  helper. Becomes part of the ToolCall node's external id. */
   callId: string;
   toolName: string;
   durationMs: number;
   isError: boolean;
-  /** Orchestrator-level tool: 'orchestrator'. Sub-agent tool: the agent name. */
+  /** Orchestrator-level tool: 'orchestrator'. Helper tool: the agent name. */
   agentContext: string;
   /** External ids of entities produced by this call (odoo://…, confluence://…).
    *  Wired by the entity-ref bus, same source as `TurnIngest.entityRefs`. */
@@ -358,7 +358,7 @@ export interface RunToolCall {
   replayed?: boolean;
 }
 
-/** Per-sub-agent invocation entry in a run trace. */
+/** Per-helper invocation entry in a run trace. */
 export interface RunAgentInvocation {
   /** 0-based index across the Run — ties back the INVOKED_AGENT edge ordering. */
   index: number;
@@ -372,12 +372,12 @@ export interface RunAgentInvocation {
   subIterations: number;
   status: RunStatus;
   toolCalls: RunToolCall[];
-  /** The sub-agent did not run in this pass: a verifier re-entry handed back
+  /** The helper did not run in this pass: a verifier re-entry handed back
    *  the first run's answer and inner calls (see `RunToolCall.replayed`). */
   replayed?: boolean;
-  /** #2050 — the run was the agent's own internal helper (a DB sub-agent), not
+  /** #2050 — the run was the agent's own helper (a DB helper), not
    *  another agent: part of the agent's work, never listed as consulted. */
-  internalHelper?: boolean;
+  helper?: boolean;
 }
 
 /**
@@ -404,7 +404,7 @@ export interface RunTracePayload {
   iterations: number;
   /** Top-level tool calls the orchestrator issued directly (memory, graph, …). */
   orchestratorToolCalls: RunToolCall[];
-  /** One entry per sub-agent invocation in invocation-order. */
+  /** One entry per helper invocation in invocation-order. */
   agentInvocations: RunAgentInvocation[];
   /**
    * #1094 — the failure detail when `status` is `'error'` (the degraded-turn
@@ -605,12 +605,12 @@ export interface ChatTurnInput {
    */
   conversationContextHint?: string;
   /**
-   * #332 Layer 3 — forced-delegation obligation. The tool name of a sub-agent
+   * #332 Layer 3 — forced-delegation obligation. The tool name of a helper
    * that MUST be invoked at least once during this turn. If the orchestrator
    * tries to end the turn (pure-text stop) without ever calling it, the harness
    * performs ONE bounded escalation iteration with
    * `tool_choice: { type: 'tool', name: <X> }` plus a synthetic reminder —
-   * exactly as `LocalSubAgent` does for sub-agents (OB-31). Unknown tool names
+   * exactly as `LocalHelper` does for helpers (OB-31). Unknown tool names
    * are ignored. The Conductor (Spec 005) composes these into multi-step
    * processes; on its own it guarantees the consult HAPPENS (Layer 1 surfaces
    * it).
@@ -626,7 +626,7 @@ export interface ChatTurnInput {
   freshCheck?: boolean;
   /**
    * #2217 — run this turn WITHOUT tools. The model gets no tool definitions
-   * and answers in prose only: no domain tool, no `memory`, no sub-agent, no
+   * and answers in prose only: no domain tool, no `memory`, no helper, no
    * MCP server, no forced consult. A tool call the model emits anyway is
    * refused before dispatch and fails the turn. Everything else is the real
    * turn — the agent's prompt, model, personality, privacy shield and verifier.
@@ -838,7 +838,7 @@ export interface ChatTurnResult {
   systemNotice?: SystemNotice;
   /**
    * Agentic run trace for the turn, suitable for rendering a tool-trace
-   * panel. Present when a sessionScope was supplied (sub-agents + orchestrator
+   * panel. Present when a sessionScope was supplied (helpers + orchestrator
    * tool calls get recorded). Absent for fire-and-forget dev calls without a
    * scope. Callers that only need the answer can ignore this.
    */
@@ -1246,12 +1246,12 @@ export type ChatStreamEvent =
       cacheReadInputTokens: number;
       cacheCreationInputTokens: number;
     }
-  /** Sub-agent iteration boundary. Surfaces the inner Claude loop so a long
+  /** Helper iteration boundary. Surfaces the inner Claude loop so a long
    * domain-tool call is no longer an opaque black box in the UI. */
   | { type: 'sub_iteration'; parentId: string; iteration: number }
-  /** Sub-agent initiated an inner tool call (e.g. odoo_execute). */
+  /** Helper initiated an inner tool call (e.g. odoo_execute). */
   | { type: 'sub_tool_use'; parentId: string; id: string; name: string; input: unknown }
-  /** Sub-agent's inner tool call finished. */
+  /** Helper's inner tool call finished. */
   | {
       type: 'sub_tool_result';
       parentId: string;

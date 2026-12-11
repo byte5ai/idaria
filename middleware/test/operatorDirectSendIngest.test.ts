@@ -63,7 +63,7 @@ describe('ADR-0420 · the direct-message grant across an ingest', () => {
       '    en: "Fixture."',
       '    de: "Fixture."',
       'compat:',
-      '  core: ">=1.66.0 <2.0"',
+      '  core: ">=2.0 <3.0"',
       'lifecycle:',
       '  entry: "dist/plugin.mjs"',
       ...(channels.length > 0

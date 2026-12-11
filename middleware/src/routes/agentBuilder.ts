@@ -2,14 +2,14 @@
  * Agent Builder canvas — REST surface (P1/P2).
  *
  * Backs the editable `/admin/builder` canvas. Mounted at `/api/v1/operator`
- * (after the operator-agents router, so the `/agents/:slug/graph|subagents|…`
+ * (after the operator-agents router, so the `/agents/:slug/graph|helpers|…`
  * subpaths fall through to here). Every write routes through `ConfigStore` /
  * `AgentGraphStore`, whose triggers fire the `agents_changed` notify → the
  * registry hot-reloads; we also call `registry.reload()` inline so the
  * response already reflects the applied diff.
  *
  * Node-id scheme (must match web-ui `graphMapping.nodeId`):
- *   channel:<type>:<key> · agent:<id> · subagent:<id> · skill:<id> ·
+ *   channel:<type>:<key> · agent:<id> · helper:<id> · skill:<id> ·
  *   tool:<ref> · mcp:<id> · schedule:<id>
  */
 
@@ -42,7 +42,7 @@ import {
   type WorkingModeLinkRow,
   type ScheduleRow,
   type SkillRow,
-  type SubAgentRow,
+  type HelperRow,
   type ToolGrantRow,
 } from '@idaria/orchestrator';
 import { respondFacilitatorRefusal } from '../platform/facilitatorGuard.js';
@@ -80,7 +80,7 @@ import {
   substituteMcpConfig,
   unfilledMcpPlaceholders,
   deriveMcpConfigSchema,
-} from '../agents/subAgentToolHydration.js';
+} from '../agents/helperToolHydration.js';
 import { sessionIdentity } from '../auth/sessionIdentity.js';
 import {
   auditIdentity,
@@ -207,7 +207,7 @@ export interface AgentBuilderRouterOptions {
   readonly getRegistry: () => OrchestratorRegistry | undefined;
   /** The orchestrator's single configured LLM provider id (live-read from the
    *  installed `@idaria/orchestrator` config, default `anthropic`). Scopes
-   *  per-Agent / sub-agent model writes to this provider so a cross-provider
+   *  per-Agent / helper model writes to this provider so a cross-provider
    *  pick is rejected instead of silently dropped at build (issue #296). */
   readonly getActiveProvider?: () => string | undefined;
   /** Phase 1b (issue #436) — resolves the configured LLM instruction-intent
@@ -1002,10 +1002,10 @@ export function createAgentBuilderRouter(
     try {
       const agent = await agentOr404(l, str(req.params.slug), res);
       if (!agent) return;
-      const [bindings, subAgents, skills, grants, servers, schedules, workingModeLinks] =
+      const [bindings, helpers, skills, grants, servers, schedules, workingModeLinks] =
         await Promise.all([
           l.config.listChannelBindingsForAgent(agent.id),
-          l.graph.listAllSubAgents(),
+          l.graph.listAllHelpers(),
           l.graph.listSkills(),
           l.graph.listAllToolGrants(),
           l.graph.listMcpServers().then((rows) => withToolVerdicts(l, rows)),
@@ -1015,7 +1015,7 @@ export function createAgentBuilderRouter(
       const graph = assembleGraph(
           agent,
           bindings,
-          subAgents,
+          helpers,
           skills,
           grants,
           servers,
@@ -1024,7 +1024,7 @@ export function createAgentBuilderRouter(
           workingModeLinks,
           // #2050 — what the runtime does with each helper, with the reason.
           helpersOutOfService(
-            subAgents.filter((s) => s.parentAgentId === agent.id),
+            helpers.filter((s) => s.parentAgentId === agent.id),
             {
               policy: agent.modelPolicy ?? DEFAULT_MODEL_POLICY,
               activeProvider: options.getActiveProvider?.(),
@@ -1093,14 +1093,14 @@ export function createAgentBuilderRouter(
     },
   );
 
-  // ── sub-agents ───────────────────────────────────────────────────────────
-  router.post('/agents/:slug/subagents', async (req: Request, res: Response) => {
+  // ── helpers ───────────────────────────────────────────────────────────
+  router.post('/agents/:slug/helpers', async (req: Request, res: Response) => {
     const l = live(res);
     if (!l) return;
     try {
       const agent = await agentOr404(l, str(req.params.slug), res);
       if (!agent) return;
-      assertArchetypeAllows(agent, 'sub_agent');
+      assertArchetypeAllows(agent, 'helper');
       const b = req.body ?? {};
       const name = String(b.name ?? '').trim();
       // #2050 — a helper is internal to its agent: a collision-free tool name
@@ -1111,7 +1111,7 @@ export function createAgentBuilderRouter(
         { name, model: b.model ?? null },
         options.getActiveProvider?.(),
       );
-      const row = await l.graph.createSubAgent(
+      const row = await l.graph.createHelper(
         {
           parentAgentId: agent.id,
           name,
@@ -1126,19 +1126,19 @@ export function createAgentBuilderRouter(
         options.getActiveProvider?.(),
       );
       await auditMutation(req, {
-        action: 'agent.subagent_change',
+        action: 'agent.helper_change',
         target: 'agent:' + agent.slug,
-        after: subAgentAuditView(row),
+        after: helperAuditView(row),
       });
       await reload(l);
-      res.json(subAgentNode(row));
+      res.json(helperNode(row));
     } catch (err) {
       fail(res, err);
     }
   });
 
   router.patch(
-    '/agents/:slug/subagents/:id',
+    '/agents/:slug/helpers/:id',
     async (req: Request, res: Response) => {
       const l = live(res);
       if (!l) return;
@@ -1149,11 +1149,11 @@ export function createAgentBuilderRouter(
         const body = (req.body ?? {}) as Record<string, unknown>;
         // #2050 — the helper must belong to the agent in the path, and a
         // rename / re-enable / model change passes the same checks as create.
-        const current = (await l.graph.listAllSubAgents()).find(
+        const current = (await l.graph.listAllHelpers()).find(
           (s) => s.id === id && s.parentAgentId === agent.id,
         );
         if (!current) {
-          res.status(404).json({ error: 'subagent_not_found', id });
+          res.status(404).json({ error: 'helper_not_found', id });
           return;
         }
         const renamesOrEnables = typeof body['name'] === 'string' || body['status'] === 'enabled';
@@ -1169,22 +1169,22 @@ export function createAgentBuilderRouter(
           },
           options.getActiveProvider?.(),
         );
-        const row = await l.graph.updateSubAgent(
+        const row = await l.graph.updateHelper(
           id,
           req.body ?? {},
           options.getActiveProvider?.(),
         );
         await auditMutation(req, {
-          action: 'agent.subagent_change',
+          action: 'agent.helper_change',
           target: 'agent:' + agent.slug,
-          before: subAgentAuditView(current),
+          before: helperAuditView(current),
           after: {
-            ...subAgentAuditView(row),
+            ...helperAuditView(row),
             instructionsChanged: current.systemPromptOverride !== row.systemPromptOverride,
           },
         });
         await reload(l);
-        res.json(subAgentNode(row));
+        res.json(helperNode(row));
       } catch (err) {
         fail(res, err);
       }
@@ -1192,21 +1192,21 @@ export function createAgentBuilderRouter(
   );
 
   router.delete(
-    '/agents/:slug/subagents/:id',
+    '/agents/:slug/helpers/:id',
     async (req: Request, res: Response) => {
       const l = live(res);
       if (!l) return;
       try {
         const id = str(req.params.id);
         const previous = options.recordAudit
-          ? await readOperatorAuditState(async () => (await l.graph.listAllSubAgents()).find((row) => row.id === id))
+          ? await readOperatorAuditState(async () => (await l.graph.listAllHelpers()).find((row) => row.id === id))
           : undefined;
-        await l.graph.deleteSubAgent(id);
+        await l.graph.deleteHelper(id);
         if (previous) {
           await auditMutation(req, {
-            action: 'agent.subagent_change',
-            target: previous === 'unknown' ? 'subagent:' + id : 'agent:' + previous.parentAgentId,
-            before: previous === 'unknown' ? previous : subAgentAuditView(previous),
+            action: 'agent.helper_change',
+            target: previous === 'unknown' ? 'helper:' + id : 'agent:' + previous.parentAgentId,
+            before: previous === 'unknown' ? previous : helperAuditView(previous),
             after: null,
           });
         }
@@ -1242,7 +1242,7 @@ export function createAgentBuilderRouter(
   );
 
   // ── working modes (#2051) ──────────────────────────────────────────────
-  // Attached straight to the Agent, no sub-agent in between: the per-turn
+  // Attached straight to the Agent, no helper in between: the per-turn
   // classifier (`routeTurnWorkingMode`) picks at most one mode, composed
   // beneath the agent's identity — it never changes who answers. Current
   // links + names come back on `/agents/:slug/graph` (`agent.workingModeIds`
@@ -1283,7 +1283,7 @@ export function createAgentBuilderRouter(
         }
         assertWorkingModeAllowed(agent, skill);
         // A working mode drives the TOP-LEVEL orchestrator with its full
-        // tool access — a bigger blast radius than a scoped sub-agent skill
+        // tool access — a bigger blast radius than a scoped helper skill
         // grant. Re-scan at attach time (not just import time), same
         // warn-only guard as Wave 5; the UI surfaces `risks` before the
         // operator confirms, but the attach itself is never blocked.
@@ -1344,8 +1344,8 @@ export function createAgentBuilderRouter(
       if (!agent) return;
       const b = req.body ?? {};
       if (b.agent) await l.config.setCanvasPosition(agent.id, b.agent);
-      for (const s of b.subAgents ?? []) {
-        await l.graph.updateSubAgent(s.id, { position: s.position });
+      for (const s of b.helpers ?? []) {
+        await l.graph.updateHelper(s.id, { position: s.position });
       }
       for (const c of b.channels ?? []) {
         await l.config.setChannelBindingPosition(c.channelType, c.channelKey, c.position);
@@ -1416,7 +1416,7 @@ export function createAgentBuilderRouter(
           ? Promise.resolve(undefined)
           : l.graph.getSkillVerdictAck(skill.contentHash, CURRENT_VERIFIER_VERSION),
         options.getLlmVerifier?.() ?? Promise.resolve(undefined),
-        l.graph.listSubAgentsBySkillId(skill.id),
+        l.graph.listHelpersBySkillId(skill.id),
         l.graph.listAgentsByWorkingModeSkillId(skill.id),
       ]);
       const llmRow =
@@ -1745,7 +1745,7 @@ export function createAgentBuilderRouter(
   });
 
   // Fork an imported (source:'file') skill into an editable db copy (fork-on-
-  // edit). Migrates sub-agent references to the fork; preserves provenance.
+  // edit). Migrates helper references to the fork; preserves provenance.
   router.post('/skills/:id/fork', async (req: Request, res: Response) => {
     const l = live(res);
     if (!l) return;
@@ -3163,7 +3163,7 @@ export function createAgentBuilderRouter(
           g.toolKind === 'mcp' &&
           g.mcpServerId === mcpServerId &&
           g.agentId === agent.id &&
-          g.subAgentId === null,
+          g.helperId === null,
       );
       // The unique index (0014) keys on the RAW tool_ref, so two persisted
       // rows (e.g. 'search' and 'odoo-mcp:search') can normalize to the SAME
@@ -3757,18 +3757,18 @@ export function createAgentBuilderRouter(
   });
 
   /** Read-only grant matrix (issue #461): every persisted MCP grant with its
-   *  holder (agent or sub-agent), server, normalized tool name, and current
+   *  holder (agent or helper), server, normalized tool name, and current
    *  verdict/ack/blocked state — "granted but not callable" is visible instead
    *  of silent. */
   router.get('/mcp-grants', async (_req: Request, res: Response) => {
     const l = live(res);
     if (!l) return;
     try {
-      const [grants, agents, subAgents, servers, verdicts, acks, bindings, pluginGrants, skills] =
+      const [grants, agents, helpers, servers, verdicts, acks, bindings, pluginGrants, skills] =
         await Promise.all([
           l.graph.listAllToolGrants(),
           l.config.listAgents(),
-          l.graph.listAllSubAgents(),
+          l.graph.listAllHelpers(),
           l.graph.listMcpServers(),
           l.graph.listMcpToolVerdicts(CURRENT_VERIFIER_VERSION),
           l.graph.listMcpToolVerdictAcks(CURRENT_VERIFIER_VERSION),
@@ -3777,7 +3777,7 @@ export function createAgentBuilderRouter(
           l.graph.listSkills(),
         ]);
       const agentById = new Map(agents.map((a) => [a.id, a]));
-      const subById = new Map(subAgents.map((s) => [s.id, s]));
+      const subById = new Map(helpers.map((s) => [s.id, s]));
       const serverById = new Map(servers.map((s) => [s.id, s]));
       const vmap = new Map(verdicts.map((v) => [`${v.serverId} ${v.toolName}`, v]));
       const amap = new Map(acks.map((a) => [`${a.serverId} ${a.toolName}`, a]));
@@ -3789,7 +3789,7 @@ export function createAgentBuilderRouter(
           const v = vmap.get(`${g.mcpServerId ?? ''} ${toolName}`);
           const a = amap.get(`${g.mcpServerId ?? ''} ${toolName}`);
           const ackValid = v !== undefined && a !== undefined && a.contentHash === v.contentHash;
-          const sub = g.subAgentId ? subById.get(g.subAgentId) : undefined;
+          const sub = g.helperId ? subById.get(g.helperId) : undefined;
           const holderAgent = g.agentId
             ? agentById.get(g.agentId)
             : sub
@@ -3797,11 +3797,11 @@ export function createAgentBuilderRouter(
               : undefined;
           return {
             grantId: g.id,
-            holderKind: g.subAgentId ? 'subagent' : 'agent',
+            holderKind: g.helperId ? 'helper' : 'agent',
             agentSlug: holderAgent?.slug ?? null,
             agentName: holderAgent?.name ?? null,
-            subAgentId: g.subAgentId,
-            subAgentName: sub?.name ?? null,
+            helperId: g.helperId,
+            helperName: sub?.name ?? null,
             serverId: g.mcpServerId,
             serverName: server?.name ?? null,
             // Delegation is a per-SERVER mode (issue #862): every assignment of
@@ -3833,8 +3833,8 @@ export function createAgentBuilderRouter(
           holderKind: 'skill' as const,
           agentSlug: null,
           agentName: skillById.get(b.skillId)?.name ?? b.skillId,
-          subAgentId: null,
-          subAgentName: b.contract,
+          helperId: null,
+          helperName: b.contract,
           serverId: b.mcpServerId,
           serverName: server?.name ?? null,
           delegation: server?.delegation ?? null,
@@ -3851,8 +3851,8 @@ export function createAgentBuilderRouter(
         holderKind: 'plugin' as const,
         agentSlug: null,
         agentName: g.pluginId,
-        subAgentId: null,
-        subAgentName: null,
+        helperId: null,
+        helperName: null,
         serverId: g.mcpServerId,
         serverName: serverById.get(g.mcpServerId)?.name ?? null,
         delegation: serverById.get(g.mcpServerId)?.delegation ?? null,
@@ -4022,7 +4022,7 @@ async function assertMcpToolAllowed(
   return toolName;
 }
 
-// ── internal helpers (#2050) ─────────────────────────────────────────────────
+// ── helpers (#2050) ─────────────────────────────────────────────────
 
 /** The built orchestrator of `agent`, when the registry holds it (an enabled,
  *  activated agent). The capability and tool-name checks need it. */
@@ -4042,7 +4042,7 @@ function reservedToolNamesFor(l: Live, agent: AgentRow): ReadonlySet<string> {
   return new Set([
     ...orch
       .listDomainTools()
-      .filter((t) => t.internalHelper === undefined)
+      .filter((t) => t.helper === undefined)
       .map((t) => t.name),
     ...orch.listNativeToolNames(),
   ]);
@@ -4060,7 +4060,7 @@ async function assertHelperWriteAllowed(
   activeProvider: string | undefined,
 ): Promise<void> {
   if (write.name !== undefined) {
-    const siblings = (await l.graph.listAllSubAgents()).filter(
+    const siblings = (await l.graph.listAllHelpers()).filter(
       (s) => s.parentAgentId === agent.id,
     );
     assertHelperNameFree({
@@ -4084,14 +4084,14 @@ async function assertHelperWriteAllowed(
 async function assertHelperGrantHeldByAgent(
   l: Live,
   agent: AgentRow,
-  subAgentId: string,
+  helperId: string,
   grant: { readonly toolKind: 'native' | 'mcp'; readonly toolRef: string; readonly mcpServerId: string | null },
 ): Promise<void> {
-  const helper = (await l.graph.listAllSubAgents()).find(
-    (s) => s.id === subAgentId && s.parentAgentId === agent.id,
+  const helper = (await l.graph.listAllHelpers()).find(
+    (s) => s.id === helperId && s.parentAgentId === agent.id,
   );
   if (!helper) {
-    throw new ConfigValidationError(`Helper ${subAgentId} does not belong to agent "${agent.slug}"`);
+    throw new ConfigValidationError(`Helper ${helperId} does not belong to agent "${agent.slug}"`);
   }
   if (grant.toolKind === 'mcp') {
     const agentGrants = (await l.graph.listAllToolGrants()).filter((g) => g.agentId === agent.id);
@@ -4124,7 +4124,7 @@ async function mcpGrantOfEdge(
   // #2050 — a helper may only be granted what its agent already holds
   // (`assertHelperGrantHeldByAgent`), so a helper grant never widens the
   // agent's reach: nothing for the broad-reach gate.
-  if (String(body['source'] ?? '').startsWith('subagent:')) return [];
+  if (String(body['source'] ?? '').startsWith('helper:')) return [];
   const config = (body['config'] as Record<string, unknown> | undefined) ?? {};
   const mcpServerId = config['mcpServerId'];
   if (config['toolKind'] !== 'mcp' || typeof mcpServerId !== 'string') return [];
@@ -4159,10 +4159,10 @@ async function createEdge(
       return { id: `channel_bind:${channelType}:${channelKey}`, kind, source, target };
     }
     case 'skill': {
-      const subId = idAfter(source, 'subagent');
+      const subId = idAfter(source, 'helper');
       const skillId = idAfter(target, 'skill');
-      await l.graph.setSubAgentSkill(subId, skillId);
-      return { id: `skill:${subId}`, kind, source: `subagent:${subId}`, target };
+      await l.graph.setHelperSkill(subId, skillId);
+      return { id: `skill:${subId}`, kind, source: `helper:${subId}`, target };
     }
     case 'tool_grant': {
       assertArchetypeAllows(agent, 'tool_grant');
@@ -4171,7 +4171,7 @@ async function createEdge(
         throw new ConfigValidationError('Grant an individual MCP tool from the toolbox.', 'config.mcp_tool_required');
       }
       const onAgent = source.startsWith('agent:');
-      const subAgentId = onAgent ? null : idAfter(source, 'subagent');
+      const helperId = onAgent ? null : idAfter(source, 'helper');
       const toolKind = (config['toolKind'] as 'native' | 'mcp') ?? 'native';
       let toolRef = String(config['toolRef'] ?? idAfter(target, 'tool'));
       const mcpServerId = (config['mcpServerId'] as string | null) ?? null;
@@ -4195,7 +4195,7 @@ async function createEdge(
             (g) =>
               g.toolKind === 'mcp' &&
               g.mcpServerId === mcpServerId &&
-              (subAgentId !== null ? g.subAgentId === subAgentId : g.agentId === agent.id && g.subAgentId === null),
+              (helperId !== null ? g.helperId === helperId : g.agentId === agent.id && g.helperId === null),
           );
           assertNoNativeNameCollision(server.name, [toolRef], [
             ...holderGrants.map((g) => mcpToolNameFromRef(g.toolRef, server.name)),
@@ -4205,12 +4205,12 @@ async function createEdge(
       }
       // #2050 — a helper's grant is a subset of its agent's: refused unless the
       // helper belongs to this agent and the agent holds the tool itself.
-      if (subAgentId !== null) {
-        await assertHelperGrantHeldByAgent(l, agent, subAgentId, { toolKind, toolRef, mcpServerId });
+      if (helperId !== null) {
+        await assertHelperGrantHeldByAgent(l, agent, helperId, { toolKind, toolRef, mcpServerId });
       }
       const grant = await l.graph.createToolGrant({
         agentId: onAgent ? agent.id : null,
-        subAgentId,
+        helperId,
         toolKind,
         toolRef,
         mcpServerId,
@@ -4225,9 +4225,9 @@ async function createEdge(
       }
       return { id: `tool_grant:${grant.id}`, kind, source, target };
     }
-    case 'subagent':
+    case 'helper':
     case 'schedule':
-      // Sub-agents and schedules are created via their own POST endpoints; the
+      // Helpers and schedules are created via their own POST endpoints; the
       // ownership edge is implicit. Return it idempotently for the canvas.
       return { id: `${kind}:${idAfter(target, target.split(':', 1)[0] ?? '')}`, kind, source, target };
     default:
@@ -4260,22 +4260,22 @@ async function deleteEdge(
       }
       return;
     }
-    case 'subagent': {
-      const subAgentId = id.slice('subagent:'.length);
-      const previous = audit ? (await l.graph.listAllSubAgents()).find((row) => row.id === subAgentId) : undefined;
-      await l.graph.deleteSubAgent(subAgentId);
+    case 'helper': {
+      const helperId = id.slice('helper:'.length);
+      const previous = audit ? (await l.graph.listAllHelpers()).find((row) => row.id === helperId) : undefined;
+      await l.graph.deleteHelper(helperId);
       if (previous) {
         await audit?.({
-          action: 'agent.subagent_change',
+          action: 'agent.helper_change',
           target: 'agent:' + previous.parentAgentId,
-          before: subAgentAuditView(previous),
+          before: helperAuditView(previous),
           after: null,
         });
       }
       return;
     }
     case 'skill':
-      await l.graph.setSubAgentSkill(id.slice('skill:'.length), null);
+      await l.graph.setHelperSkill(id.slice('skill:'.length), null);
       return;
     case 'tool_grant': {
       const grantId = id.slice('tool_grant:'.length);
@@ -4313,7 +4313,7 @@ async function deleteEdge(
 function assembleGraph(
   agent: AgentRow,
   bindings: readonly { channelType: string; channelKey: string }[],
-  subAgents: readonly SubAgentRow[],
+  helpers: readonly HelperRow[],
   skills: readonly SkillRow[],
   grants: readonly ToolGrantRow[],
   servers: readonly McpServerRow[],
@@ -4322,7 +4322,7 @@ function assembleGraph(
   workingModeLinks: readonly WorkingModeLinkRow[] = [],
   outOfService: ReadonlyMap<string, HelperOutOfService> = new Map(),
 ) {
-  const mySubs = subAgents.filter((s) => s.parentAgentId === agent.id);
+  const mySubs = helpers.filter((s) => s.parentAgentId === agent.id);
   const myModeLinks = workingModeLinks.filter(
     (l) => l.agentId === agent.id,
   );
@@ -4330,7 +4330,7 @@ function assembleGraph(
   const myGrants = grants.filter(
     (g) =>
       (g.agentId && g.agentId === agent.id) ||
-      (g.subAgentId && subIds.has(g.subAgentId)),
+      (g.helperId && subIds.has(g.helperId)),
   );
 
   const edges: { id: string; kind: string; source: string; target: string }[] = [];
@@ -4344,16 +4344,16 @@ function assembleGraph(
   }
   for (const s of mySubs) {
     edges.push({
-      id: `subagent:${s.id}`,
-      kind: 'subagent',
+      id: `helper:${s.id}`,
+      kind: 'helper',
       source: `agent:${agent.id}`,
-      target: `subagent:${s.id}`,
+      target: `helper:${s.id}`,
     });
     if (s.skillId) {
       edges.push({
         id: `skill:${s.id}`,
         kind: 'skill',
-        source: `subagent:${s.id}`,
+        source: `helper:${s.id}`,
         target: `skill:${s.skillId}`,
       });
     }
@@ -4362,7 +4362,7 @@ function assembleGraph(
     edges.push({
       id: `tool_grant:${g.id}`,
       kind: 'tool_grant',
-      source: g.agentId ? `agent:${agent.id}` : `subagent:${g.subAgentId}`,
+      source: g.agentId ? `agent:${agent.id}` : `helper:${g.helperId}`,
       target: `tool:${g.toolRef}`,
     });
   }
@@ -4375,7 +4375,7 @@ function assembleGraph(
     });
   }
   // Wave 8 — working modes, attached straight to the Agent
-  // (no sub-agent in between).
+  // (no helper in between).
   for (const l of myModeLinks) {
     edges.push({
       id: `working_mode:${agent.id}:${l.skillId}`,
@@ -4395,7 +4395,7 @@ function assembleGraph(
       channelKey: b.channelKey,
       position: null,
     })),
-    subAgents: mySubs.map((s) => ({ ...subAgentNode(s), outOfService: outOfService.get(s.id) ?? null })),
+    helpers: mySubs.map((s) => ({ ...helperNode(s), outOfService: outOfService.get(s.id) ?? null })),
     skills: skills.map(skillNode),
     tools: myGrants.map(toolGrantNode),
     mcpServers: servers.map(mcpNode),
@@ -4450,7 +4450,7 @@ function effectiveFallbackOf(
 function mcpGrantAuditView(grant: ToolGrantRow) {
   return {
     agentId: grant.agentId,
-    subAgentId: grant.subAgentId,
+    helperId: grant.helperId,
     toolName: grant.toolRef,
   };
 }
@@ -4468,7 +4468,7 @@ function mcpServerAuditView(row: McpServerRow) {
   };
 }
 
-function subAgentAuditView(row: SubAgentRow) {
+function helperAuditView(row: HelperRow) {
   return {
     id: row.id,
     skillId: row.skillId,
@@ -4480,7 +4480,7 @@ function subAgentAuditView(row: SubAgentRow) {
   };
 }
 
-function subAgentNode(s: SubAgentRow) {
+function helperNode(s: HelperRow) {
   return {
     id: s.id,
     parentAgentId: s.parentAgentId,
@@ -4514,7 +4514,7 @@ function toolGrantNode(g: ToolGrantRow) {
   return {
     id: g.id,
     agentId: g.agentId,
-    subAgentId: g.subAgentId,
+    helperId: g.helperId,
     toolKind: g.toolKind,
     toolRef: g.toolRef,
     mcpServerId: g.mcpServerId,
@@ -4674,7 +4674,7 @@ async function reload(l: Live): Promise<unknown> {
 }
 
 function fail(res: Response, err: unknown): void {
-  // #2060 — a facilitator is refused sub-agents, tool grants, working modes
+  // #2060 — a facilitator is refused helpers, tool grants, working modes
   // and schedules; one mapping for all of them.
   if (respondFacilitatorRefusal(res, err)) return;
   // #2050 — a refused helper write carries a stable code the UI explains.

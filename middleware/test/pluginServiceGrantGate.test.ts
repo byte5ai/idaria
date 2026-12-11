@@ -1102,17 +1102,6 @@ describe('#2707: a name the kernel publishes is the kernel\'s to provide and rep
     assert.equal(upload.registry.has('conductorAwaitResolver'), false);
   });
 
-  it('an installed plugin cannot publish an agent under the kernel\'s subAgent: names', () => {
-    const upload = makeCtx('@test/agent-claim', catalogOf(pluginOf('@test/agent-claim', [])));
-    for (const key of ['subAgent:some-agent', 'subAgent:@test/agent-claim']) {
-      assert.throws(() => upload.ctx.services.provide(key, impl), /may not publish this service/, key);
-      assert.equal(upload.registry.has(key), false, key);
-    }
-    upload.registry.provide('subAgent:some-agent', impl);
-    assert.throws(() => upload.ctx.services.replace('subAgent:some-agent', {}));
-    assert.equal(upload.registry.get('subAgent:some-agent'), impl);
-  });
-
   it('a bundled module still publishes a kernel name', () => {
     const bundled = makeCtx('@idaria/orchestrator', catalogWithOrigin('bundled', [pluginOf('@idaria/orchestrator', [])]));
     bundled.ctx.services.provide('chatPeerAgents', impl);

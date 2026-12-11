@@ -248,12 +248,12 @@ describe('McpManager typed call outcomes (ADR-0206)', () => {
 });
 
 describe('auditCaller (#1921)', () => {
-  it('names a sub-agent, not the orchestrator that consulted it', () => {
+  it('names a helper, not the orchestrator that consulted it', () => {
     const c = auditCaller(
-      { turnId: 't1', turnDate: 'd', agentSlug: 'fallback', mcpSubAgentName: 'helper' },
+      { turnId: 't1', turnDate: 'd', agentSlug: 'fallback', mcpHelperName: 'helper' },
       undefined,
     );
-    assert.deepEqual(c, { kind: 'subagent', agent: 'helper', turnId: 't1', principal: null });
+    assert.deepEqual(c, { kind: 'helper', agent: 'helper', turnId: 't1', principal: null });
   });
 
   it('treats the web chat placeholder turn id as no turn, and takes the dispatching agent', () => {
@@ -274,7 +274,7 @@ describe('auditCaller (#1921)', () => {
 
   it('keeps an explicit skill/plugin override', () => {
     const c = auditCaller(
-      { turnId: 't', turnDate: 'd', mcpCallerKind: 'skill', mcpCallerId: 'sk', mcpSubAgentName: 'x' },
+      { turnId: 't', turnDate: 'd', mcpCallerKind: 'skill', mcpCallerId: 'sk', mcpHelperName: 'x' },
       undefined,
     );
     assert.equal(c.kind, 'skill');

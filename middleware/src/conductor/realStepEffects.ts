@@ -184,7 +184,7 @@ export const DEFAULT_STEP_TIMEOUT_MS = 600_000;
  *  - action step: invokes the named connector/deterministic tool and captures its output.
  *
  * This is the seam that distinguishes an *Agent* (an independent orchestrator instance that
- * runs a full tool/sub-agent/memory loop) from a sub-agent or a bare model call.
+ * runs a full tool/helper/memory loop) from a helper or a bare model call.
  */
 export class RealStepEffects implements StepEffects {
   private readonly stepTimeoutMs: number;

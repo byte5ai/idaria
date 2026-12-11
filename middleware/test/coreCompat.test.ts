@@ -36,8 +36,8 @@ import { signedInAs } from './_helpers/requestIdentity.js';
  */
 
 const MIDDLEWARE = path.join(fileURLToPath(new URL('.', import.meta.url)), '..');
-const HOST = '1.21.0';
-const TOO_NEW = '>=1.30 <2.0';
+const HOST = '2.21.0';
+const TOO_NEW = '>=2.30 <3.0';
 
 function manifestYaml(id: string, core: string): string {
   return `schema_version: "1"
@@ -109,15 +109,15 @@ describe('checkCoreCompat', () => {
   const plugin = (compat_core: string) => ({ id: '@test/p', version: '0.3.1', compat_core });
 
   it('admits a host inside the range, prereleases included', () => {
-    assert.equal(checkCoreCompat(plugin('>=1.0 <2.0'), HOST), null);
-    assert.equal(checkCoreCompat(plugin('>=1.20 <2.0'), HOST), null);
-    assert.equal(checkCoreCompat(plugin('>=1.0 <2.0'), '1.22.0-rc.1'), null);
+    assert.equal(checkCoreCompat(plugin('>=2.0 <3.0'), HOST), null);
+    assert.equal(checkCoreCompat(plugin('>=2.20 <3.0'), HOST), null);
+    assert.equal(checkCoreCompat(plugin('>=2.0 <3.0'), '2.22.0-rc.1'), null);
   });
 
   it('refuses a host below or above the range, naming plugin, range and host', () => {
     for (const [range, host] of [
       [TOO_NEW, HOST],
-      ['>=1.0 <2.0', '2.0.0'],
+      ['>=2.0 <3.0', '3.0.0'],
     ] as const) {
       const refusal = checkCoreCompat(plugin(range), host);
       assert.ok(refusal, `${range} must refuse ${host}`);
@@ -130,10 +130,10 @@ describe('checkCoreCompat', () => {
     }
   });
 
-  it('reads a missing compat.core as the loader default ">=1.0 <2.0"', () => {
+  it('reads a missing compat.core as the loader default ">=2.0 <3.0"', () => {
     const unstated = { id: '@test/p', version: '0.3.1' };
     assert.equal(checkCoreCompat(unstated, HOST), null);
-    assert.equal(checkCoreCompat(unstated, '2.0.0')?.compat_core, '>=1.0 <2.0');
+    assert.equal(checkCoreCompat(unstated, '3.0.0')?.compat_core, '>=2.0 <3.0');
   });
 
   it('refuses a compat.core that is not a semver range', () => {
@@ -166,7 +166,7 @@ describe('checkCoreCompat', () => {
         {
           id: doc.identity?.id ?? dir,
           version: doc.identity?.version ?? '?',
-          compat_core: doc.compat?.core ?? '>=1.0 <2.0',
+          compat_core: doc.compat?.core ?? '>=2.0 <3.0',
         },
         host,
       );
@@ -176,7 +176,7 @@ describe('checkCoreCompat', () => {
 });
 
 describe('#1463 — versions the range admits but this core cannot start', () => {
-  const HOST = '1.40.0';
+  const HOST = '2.40.0';
 
   it('refuses a listed plugin below its minimum startable version, naming the way out', () => {
     for (const [id, version, minimum] of [
@@ -198,11 +198,11 @@ describe('#1463 — versions the range admits but this core cannot start', () =>
   });
 
   it('#2043 — facilitator 0.7.x is not started: it would offer moderations that cannot run', () => {
-    const refusal = checkCoreCompat({ id: '@idaria/agent-facilitator', version: '0.7.3' }, '1.56.0');
+    const refusal = checkCoreCompat({ id: '@idaria/agent-facilitator', version: '0.7.3' }, '2.56.0');
     assert.equal(refusal?.reason, 'below_minimum');
     assert.match(refusal?.message ?? '', /removed when facilitators became native/);
     assert.match(refusal?.message ?? '', /Install @idaria\/agent-facilitator 1\.0\.0 or newer/);
-    assert.equal(checkCoreCompat({ id: '@idaria/agent-facilitator', version: '1.0.0' }, '1.56.0'), null);
+    assert.equal(checkCoreCompat({ id: '@idaria/agent-facilitator', version: '1.0.0' }, '2.56.0'), null);
     // The part the runtimes ask before activating an installed plugin.
     assert.equal(startableRefusal({ id: '@idaria/agent-facilitator', version: '0.6.0' })?.reason, 'below_minimum');
     assert.equal(startableRefusal({ id: '@idaria/agent-facilitator', version: '1.0.1' }), null);
@@ -215,7 +215,7 @@ describe('#1463 — versions the range admits but this core cannot start', () =>
 
   it('still reports an unsatisfied range first', () => {
     const refusal = checkCoreCompat(
-      { id: '@idaria/integration-odoo', version: '0.2.0', compat_core: '>=2.0' },
+      { id: '@idaria/integration-odoo', version: '0.2.0', compat_core: '>=3.0' },
       HOST,
     );
     assert.equal(refusal?.reason, 'unsatisfied');
@@ -269,11 +269,11 @@ describe('compat.core at upload and install', () => {
 
   it('ingest accepts a package whose compat.core admits the host', async () => {
     const store = fakeStore();
-    const pinned = await ingest(uploadService(store, '1.30.2'), TOO_NEW);
+    const pinned = await ingest(uploadService(store, '2.30.2'), TOO_NEW);
     assert.equal(pinned.ok, true, JSON.stringify(pinned));
     // Unpinned, the gate reads this host's own plugin-api.
     const store2 = fakeStore();
-    const real = await ingest(uploadService(store2), '>=1.0 <2.0');
+    const real = await ingest(uploadService(store2), '>=2.0 <3.0');
     assert.equal(real.ok, true, JSON.stringify(real));
   });
 
@@ -342,7 +342,7 @@ describe('compat.core at upload and install', () => {
   });
 
   it('install accepts a catalog entry whose compat.core admits the host', async () => {
-    const service = await installService(TOO_NEW, '1.30.0');
+    const service = await installService(TOO_NEW, '2.30.0');
     const job = service.create('@test/core-compat');
     assert.equal(job.plugin_id, '@test/core-compat');
   });

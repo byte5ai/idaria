@@ -11,7 +11,7 @@ import { describe, it } from 'node:test';
 
 import type { McpServerConfig, McpServerRow } from '@idaria/orchestrator';
 
-import { mcpRowToConfig, pluginMcpConfig } from '../src/agents/subAgentToolHydration.js';
+import { mcpRowToConfig, pluginMcpConfig } from '../src/agents/helperToolHydration.js';
 import { createPluginMcpHostService } from '../src/services/pluginMcpHostService.js';
 
 function httpRow(over: Partial<Record<keyof McpServerRow, unknown>> = {}): McpServerRow {

@@ -5,7 +5,7 @@
  * unregisterDomainTool on the Orchestrator) for the **second** tool class:
  * orchestrator-native tools (memory, query_knowledge_graph, render_diagram,
  * ask_user_choice, …). These are the tools the top-level Orchestrator calls
- * directly — never delegated to a sub-agent.
+ * directly — never delegated to a helper.
  *
  * v2: entries can carry `{spec, handler, promptDoc, attachmentSink}`. Two
  * registration flavors coexist during the plugin-extraction transition:
@@ -73,7 +73,7 @@ export interface NativeToolRegistration {
   /**
    * #1598 — the ONE orchestrator (its `agentId`/slug) this tool belongs to,
    * for tools an orchestrator registers for itself in this kernel-wide
-   * registry (deferred sub-agent tools). Every other orchestrator neither
+   * registry (deferred helper tools). Every other orchestrator neither
    * sees nor runs it. Absent = not orchestrator-owned.
    */
   readonly orchestratorScope?: string;

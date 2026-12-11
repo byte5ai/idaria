@@ -92,17 +92,7 @@ export const KERNEL_PUBLISHED_SERVICE_NAMES: ReadonlySet<string> = new Set([
   'uiRouteCatalog',
 ]);
 
-/**
- * Name families the kernel reads as its own, reserved whether or not anything
- * publishes under them. `ctx.subAgent` resolves an agent as
- * `subAgent:<agentId>` (plugin-api `SubAgentAccessor`); today nothing
- * publishes under that prefix, and only a bundled module may.
- */
-export const KERNEL_SERVICE_NAME_PREFIXES: readonly string[] = Object.freeze(['subAgent:']);
-
 /** Whether `name` (a capability name, not a versioned key) is the kernel's to publish. */
 export function isKernelPublishedServiceName(name: string): boolean {
-  return (
-    KERNEL_PUBLISHED_SERVICE_NAMES.has(name) || KERNEL_SERVICE_NAME_PREFIXES.some((prefix) => name.startsWith(prefix))
-  );
+  return KERNEL_PUBLISHED_SERVICE_NAMES.has(name);
 }

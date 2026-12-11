@@ -174,7 +174,7 @@ function redactingPrivacyHandle(): PrivacyTurnHandle {
     async runV4Tool() {
       throw new Error('not used on this path');
     },
-    async subAgentResultV4() {
+    async helperResultV4() {
       throw new Error('not used on this path');
     },
     async takeRenderedAnswerV4() {

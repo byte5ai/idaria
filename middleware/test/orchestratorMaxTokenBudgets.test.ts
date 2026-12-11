@@ -1,5 +1,5 @@
 /**
- * #1210 — the orchestrator / sub-agent output budgets are sized for THINKING
+ * #1210 — the orchestrator / helper output budgets are sized for THINKING
  * PLUS the reply, and the provider seam clamps them per model.
  *
  * Nothing asserted these numbers before, which is how `.env.example` came to
@@ -34,17 +34,17 @@ const MIDDLEWARE_ROOT = join(TEST_ROOT, '..');
 
 /** The budget a turn on the default `class:frontier` model gets. */
 const ORCHESTRATOR_BUDGET = 32_000;
-/** Sub-agents answer one delegated question — half the orchestrator's. */
-const SUB_AGENT_BUDGET = 16_000;
+/** Helpers answer one delegated question — half the orchestrator's. */
+const HELPER_BUDGET = 16_000;
 
-function schemaDefault(key: 'ORCHESTRATOR_MAX_TOKENS' | 'SUB_AGENT_MAX_TOKENS'): number {
+function schemaDefault(key: 'ORCHESTRATOR_MAX_TOKENS' | 'HELPER_MAX_TOKENS'): number {
   return ConfigSchema.shape[key].parse(undefined) as number;
 }
 
-describe('#1210 orchestrator + sub-agent output budgets', () => {
+describe('#1210 orchestrator + helper output budgets', () => {
   it('the schema defaults are sized for thinking plus the reply', () => {
     assert.equal(schemaDefault('ORCHESTRATOR_MAX_TOKENS'), ORCHESTRATOR_BUDGET);
-    assert.equal(schemaDefault('SUB_AGENT_MAX_TOKENS'), SUB_AGENT_BUDGET);
+    assert.equal(schemaDefault('HELPER_MAX_TOKENS'), HELPER_BUDGET);
   });
 
   it('the plugin default (and its floor) is the same budget as the env default', () => {
@@ -90,7 +90,7 @@ describe('#1210 orchestrator + sub-agent output budgets', () => {
   it('.env.example ships the schema defaults, not stale smaller ones', () => {
     const env = readFileSync(join(MIDDLEWARE_ROOT, '.env.example'), 'utf8');
     assert.match(env, new RegExp(`^ORCHESTRATOR_MAX_TOKENS=${ORCHESTRATOR_BUDGET}$`, 'm'));
-    assert.match(env, new RegExp(`^SUB_AGENT_MAX_TOKENS=${SUB_AGENT_BUDGET}$`, 'm'));
+    assert.match(env, new RegExp(`^HELPER_MAX_TOKENS=${HELPER_BUDGET}$`, 'm'));
   });
 
   it('the manifest help text names the shipping default', () => {

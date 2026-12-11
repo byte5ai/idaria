@@ -37,7 +37,7 @@ const storage = new AsyncLocalStorage<ManageRoutineContext>();
  * The routine runner enters this ALS with a fresh `Map<toolName, unknown>`
  * before invoking `orchestrator.runTurn`, and installs a bridging callback
  * on the orchestrator's `turnContext.captureRawToolResult`. The
- * orchestrator's tool dispatcher (main + sub-agents) writes raw,
+ * orchestrator's tool dispatcher (main + helpers) writes raw,
  * pre-tokenisation results into this map.
  *
  * Later slices (C.4 — template renderer, C.5 — orchestrator branch) read

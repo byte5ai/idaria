@@ -33,7 +33,7 @@ export const ARCHETYPE_OMISSIONS = [
   'fast_path',
   'agent_to_agent',
   'consultation',
-  'sub_agent',
+  'helper',
   'assistance',
 ] as const;
 export type ArchetypeOmission = (typeof ARCHETYPE_OMISSIONS)[number];
@@ -168,7 +168,7 @@ const FACILITATOR_DESCRIPTOR: ArchetypeDescriptor = Object.freeze({
     fast_path: 'a facilitator does not use the fast lane',
     agent_to_agent: 'a facilitator neither talks to other agents nor is addressed by them',
     consultation: 'a facilitator neither consults other agents nor is consulted by them',
-    sub_agent: 'a facilitator has no internal helpers and is not attached to other agents',
+    helper: 'a facilitator has no helpers and is not attached to other agents',
     assistance: 'a facilitator is not an assistant; it only moderates',
   }),
 });

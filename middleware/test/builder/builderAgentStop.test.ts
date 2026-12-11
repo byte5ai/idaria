@@ -10,7 +10,7 @@ import type { AskOptions } from '@idaria/orchestrator';
 import {
   BuilderAgent,
   type BuilderEvent,
-  type BuilderSubAgentBuildOptions,
+  type BuilderHelperBuildOptions,
 } from '../../src/plugins/builder/builderAgent.js';
 import { DraftStore } from '../../src/plugins/builder/draftStore.js';
 import { SpecEventBus } from '../../src/plugins/builder/specEventBus.js';
@@ -48,7 +48,7 @@ describe('BuilderAgent — stopped turn (#2214)', () => {
 
   function makeAgent(opts: {
     ask: (
-      sub: BuilderSubAgentBuildOptions,
+      sub: BuilderHelperBuildOptions,
       options: AskOptions | undefined,
     ) => Promise<string>;
     tools: BuilderTool<unknown, unknown>[];
@@ -68,7 +68,7 @@ describe('BuilderAgent — stopped turn (#2214)', () => {
       },
       referenceCatalog: {},
       systemPromptSeed: async () => 'TEST-SEED',
-      buildSubAgent: (sub) => ({
+      buildHelper: (sub) => ({
         ask: (_q, _observer, options) => opts.ask(sub, options),
       }),
       tools: opts.tools,

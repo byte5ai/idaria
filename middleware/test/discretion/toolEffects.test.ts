@@ -64,7 +64,7 @@ describe('declared tool effects at the integration egress (criterion 17)', () =>
     assert.ok(await call('crm_legacy', unionLabels([otherRoom])), 'another room’s context does not reach it either');
   });
 
-  it('a plugin\'s sub-agent (domain tool) counts as a write when any of its tools declared one', async () => {
+  it('a plugin\'s helper (domain tool) counts as a write when any of its tools declared one', async () => {
     const discretion = createDiscretionTurnState({
       contextKey: 'teams:sales',
       resolveReaders: async () => readersOf(['a', 'b', 'c']),
@@ -72,7 +72,7 @@ describe('declared tool effects at the integration egress (criterion 17)', () =>
     });
     const run = (system: string) =>
       turnContext.run({ turnId: 't', turnDate: '2026-11-20', discretion }, () =>
-        guardIntegrationEgress(port, `query_${system}`, { system, effect: 'unknown', subAgent: true }),
+        guardIntegrationEgress(port, `query_${system}`, { system, effect: 'unknown', helper: true }),
       );
     assert.ok(await run('@idaria/crm'), 'a declared write in the plugin: checked against every label');
     assert.ok(await run('@idaria/wiki'), 'nothing declared: like a write');

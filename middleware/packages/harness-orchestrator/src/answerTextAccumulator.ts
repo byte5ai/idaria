@@ -20,7 +20,7 @@
  * ({@link keptParts}).
  */
 
-import { MEMORY_TOOL_NAME } from './registry/subAgentMemoryTool.js';
+import { MEMORY_TOOL_NAME } from './registry/helperMemoryTool.js';
 import { isBookkeepingTool } from './toolCallOutcome.js';
 
 export class AnswerTextAccumulator {

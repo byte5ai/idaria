@@ -76,7 +76,7 @@ const MEMORY_STORE_PROVIDER_IDS_SKIP_AUTO_INSTALL = new Set<string>([
 /**
  * One-time migrations from the legacy `.env`-driven world into the new
  * per-agent vault + installed-registry. Runs at middleware startup, before
- * any sub-agent is constructed.
+ * any helper is constructed.
  *
  * Design rules (do not violate):
  *   1. Idempotent. Running bootstrap twice is a no-op after the first run.

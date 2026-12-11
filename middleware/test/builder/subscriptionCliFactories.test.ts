@@ -26,10 +26,10 @@ import { fakePreviewDraftAgents } from '../_helpers/fakePreviewDraftAgents.js';
 import { markKernelBuilt } from '../_helpers/kernelBootHandles.js';
 
 /**
- * #1072 (and #1077 rows `builderAgent.ts` defaultBuildSubAgent /
- * `previewChatService.ts` defaultBuildSubAgent) — the REAL default factories
- * on the subscription path. No `buildSubAgent` override: `resolveProvider`
- * returns a `cliModel`, so the builder goes through `createCliSubAgent` →
+ * #1072 (and #1077 rows `builderAgent.ts` defaultBuildHelper /
+ * `previewChatService.ts` defaultBuildHelper) — the REAL default factories
+ * on the subscription path. No `buildHelper` override: `resolveProvider`
+ * returns a `cliModel`, so the builder goes through `createCliHelper` →
  * `CliChatAgent` → a spawned `claude`. A fake `claude` on the PATH replays
  * scripted stream-json, and the tests assert the live-view events reach the
  * builder stream and the `fill_slot` obligation re-prompts once.

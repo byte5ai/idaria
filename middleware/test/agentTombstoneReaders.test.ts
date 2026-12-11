@@ -29,7 +29,7 @@ const TABLES = [
   'agent_plugins',
   'agent_tool_grants',
   'agent_working_modes',
-  'agent_subagents',
+  'agent_helpers',
   'agent_schedules',
   'agent_channel_policies',
   'channel_bindings',

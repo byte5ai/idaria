@@ -153,7 +153,7 @@ function stubPrivacyGuard(): NonNullable<OrchestratorOpts['privacyGuard']> {
     v4ToolSpecs: () => [],
     runV4Tool: async () => ({ text: '[v4]' }),
     internToolResultV4: async () => ({ digestText: '[digest]', datasetId: 'ds-1' }),
-    subAgentResultV4: async () => ({ digestText: '[digest]' }),
+    helperResultV4: async () => ({ digestText: '[digest]' }),
     takeRenderedAnswerV4: () => undefined,
     recordBypassedTool: async () => undefined,
     // The prompt-masking members are OPTIONAL on the contract; omitting them

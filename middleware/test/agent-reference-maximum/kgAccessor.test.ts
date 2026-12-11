@@ -60,7 +60,7 @@ function makePlugin(
     icon_url: null,
     categories: [],
     domain: 'test',
-    compat_core: '>=1.0 <2.0',
+    compat_core: '>=2.0 <3.0',
     signed: false,
     signed_by: null,
     setup_fields: [],

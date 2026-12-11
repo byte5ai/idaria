@@ -18,7 +18,7 @@ export type ModelClass = 'fast' | 'balanced' | 'frontier';
  *  class (see ROLE_DEFAULT_CLASS); the registry resolves role → class → model. */
 export type ModelRole =
   | 'orchestrator'
-  | 'subagent'
+  | 'helper'
   | 'classifier'
   | 'verifier'
   | 'codegen'

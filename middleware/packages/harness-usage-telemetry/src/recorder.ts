@@ -24,7 +24,7 @@ import { computeCostUsd, type UsageTokens } from './pricing.js';
 
 /** A single LLM call's usage, as handed to {@link recordUsage}. */
 export interface UsageRecord extends UsageTokens {
-  /** Logical origin: 'orchestrator', 'sub-agent', 'verifier', 'extras', … */
+  /** Logical origin: 'orchestrator', 'helper', 'verifier', 'extras', … */
   readonly source: string;
   /** The model id the request was sent to (e.g. 'claude-opus-4-7'). */
   readonly model: string;

@@ -21,10 +21,10 @@
  * and a result equal to a recorded prompt carries nothing the prompt did not.
  * Every other text that starts with the prefix is tool data.
  *
- * Dispatches nest: a domain tool's sub-agent runs its own tool calls inside the
+ * Dispatches nest: a domain tool's helper runs its own tool calls inside the
  * parent's dispatch. A prompt is recorded into the mint of the call that
  * produced it and into every mint around it, because that call is part of each
- * enclosing dispatch. So the parent seam passes a sub-agent answer that repeats
+ * enclosing dispatch. So the parent seam passes a helper answer that repeats
  * the prompt byte for byte (the Connect block reaches the answer the chat UI
  * scans) and interns one that adds anything. Sibling dispatches never see each
  * other's prompts.
@@ -142,7 +142,7 @@ export function notePendingMcpConnect(mint: McpAuthPromptMint, result: string): 
 
 /**
  * #2377 — put connect requests on the current turn's request map, the one
- * `notePendingMcpConnect` writes. A CLI sub-agent runs its own `CliChatAgent`
+ * `notePendingMcpConnect` writes. A CLI helper runs its own `CliChatAgent`
  * turn with its own map and hands the requests it drained back to the parent
  * turn through this, so the parent shows the Connect card. Only requests a
  * kernel mint already vouched for may be passed. A turn without a request map

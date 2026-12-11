@@ -12,7 +12,7 @@ import {
   stdioArgvFromRow,
   unfilledMcpPlaceholders,
   pluginMcpConfig,
-} from '../src/agents/subAgentToolHydration.js';
+} from '../src/agents/helperToolHydration.js';
 import { McpManager } from './_helpers/kernelBuiltHolders.js';
 
 /**

@@ -7,6 +7,7 @@ import type { RegistryConfigEntry } from './api/registry-v1.js';
 import { isClientAddressPolicy } from './auth/clientAddress.js';
 import { SETUP_TOKEN_MAX_LENGTH, SETUP_TOKEN_MIN_LENGTH } from './auth/setupToken.js';
 import { isPublicSchemeMode, isTrustedProxyList } from './http/requestTrust.js';
+import { retiredHelperEnvIssues } from './retiredHelperEnv.js';
 
 // Resolve .env relative to this file so the server works from any CWD.
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -81,7 +82,7 @@ export const ConfigSchema = z.object({
   // ROUTING_COMPLEX_MODEL. Seeded into the orchestrator plugin config so it is
   // also editable at runtime via /api/v1/admin/settings. The *_MODEL overrides
   // are optional — the orchestrator falls back to sensible defaults (classifier
-  // → TOPIC_CLASSIFIER_MODEL/haiku, simple → SUB_AGENT_MODEL/sonnet, complex →
+  // → TOPIC_CLASSIFIER_MODEL/haiku, simple → HELPER_MODEL/sonnet, complex →
   // ORCHESTRATOR_MODEL) when they're unset.
   ORCHESTRATOR_MODEL_ROUTING: z
     .enum(['true', 'false'])
@@ -91,28 +92,28 @@ export const ConfigSchema = z.object({
   MODEL_ROUTING_SIMPLE_MODEL: z.string().min(1).optional(),
   MODEL_ROUTING_COMPLEX_MODEL: z.string().min(1).optional(),
 
-  // Sub-agent runtime (Odoo Accounting, Odoo HR, Confluence Playbook). These
-  // sub-agents run locally inside the middleware; skill markdown lives under
+  // Helper runtime (Odoo Accounting, Odoo HR, Confluence Playbook). These
+  // helpers run locally inside the middleware; skill markdown lives under
   // SKILLS_DIR. Model default matches the orchestrator; override to run
-  // sub-agents cheaper (Sonnet/Haiku) while keeping the orchestrator on Opus.
-  SUB_AGENT_MODEL: z.string().min(1).default('class:frontier'),
-  // Half the orchestrator budget (#1210): a sub-agent answers one delegated
+  // helpers cheaper (Sonnet/Haiku) while keeping the orchestrator on Opus.
+  HELPER_MODEL: z.string().min(1).default('class:frontier'),
+  // Half the orchestrator budget (#1210): a helper answers one delegated
   // question rather than composing the turn, but it runs on the same
   // always-thinking class by default, so 4096 bought thinking and nothing else.
-  SUB_AGENT_MAX_TOKENS: z.coerce.number().int().positive().default(16_000),
-  SUB_AGENT_MAX_ITERATIONS: z.coerce.number().int().positive().default(16),
-  // Reasoning effort for sub-agent model calls. Bounds the thinking only —
-  // results and answers keep SUB_AGENT_MAX_TOKENS. Unset = no effort sent (the
+  HELPER_MAX_TOKENS: z.coerce.number().int().positive().default(16_000),
+  HELPER_MAX_ITERATIONS: z.coerce.number().int().positive().default(16),
+  // Reasoning effort for helper model calls. Bounds the thinking only —
+  // results and answers keep HELPER_MAX_TOKENS. Unset = no effort sent (the
   // model's default); sent only to models whose catalogue declares the level.
-  SUB_AGENT_EFFORT: z.enum(['low', 'medium', 'high', 'xhigh']).optional(),
+  HELPER_EFFORT: z.enum(['low', 'medium', 'high', 'xhigh']).optional(),
 
   // BuilderAgent runtime — its own knob because fill_slot generates whole TS
   // slot bodies (5–15k output tokens for a realistic plugin slot is normal),
-  // so it must be tunable without moving every other sub-agent. At the old
+  // so it must be tunable without moving every other helper. At the old
   // 4096 the model emitted `{"slotKey":"…","source":"<truncated>` and the SDK
   // aggregator dropped the partial source field, producing zod errors that
   // looked like "Required: source" — see OB-31. Since #1210 raised
-  // SUB_AGENT_MAX_TOKENS the two sit at a comparable budget; operators can
+  // HELPER_MAX_TOKENS the two sit at a comparable budget; operators can
   // bump this to the model's max (32k for the frontier class) via env.
   BUILDER_AGENT_MAX_TOKENS: z.coerce.number().int().positive().default(16_384),
   SKILLS_DIR: z.string().min(1).default('../skills'),
@@ -628,7 +629,7 @@ export const ConfigSchema = z.object({
   // Orchestrator safety rails
   MAX_TOOL_ITERATIONS: z.coerce.number().int().positive().default(12),
 
-  // Confluence credentials. When set, the Confluence sub-agent is enabled.
+  // Confluence credentials. When set, the Confluence helper is enabled.
   // Atlassian creds stay in-process — never echoed to any model prompt.
   CONFLUENCE_EMAIL: z.string().email().optional(),
   CONFLUENCE_API_TOKEN: z.string().optional(),
@@ -636,7 +637,7 @@ export const ConfigSchema = z.object({
   CONFLUENCE_SPACE_KEY: z.string().default('HOME'),
   CONFLUENCE_PROXY_MAX_BYTES: z.coerce.number().int().positive().default(200_000),
 
-  // Odoo credentials. When set, the Odoo Accounting + HR sub-agents are enabled.
+  // Odoo credentials. When set, the Odoo Accounting + HR helpers are enabled.
   ODOO_URL: z.string().url().optional(),
   ODOO_DB: z.string().optional(),
   ODOO_LOGIN: z.string().optional(),
@@ -933,12 +934,12 @@ export const ConfigSchema = z.object({
   // subsystem's keys before epic #470 C10 and are core: they govern the
   // `<tool>_start`/`_status`/`_list` triple any slow tool can opt into.
   //
-  // Comma-separated sub-agent tool names (`ask_<slug>`) that ALSO get the
-  // non-blocking triple, so a slow sub-agent stops blocking the chat turn it
+  // Comma-separated helper tool names (`ask_<slug>`) that ALSO get the
+  // non-blocking triple, so a slow helper stops blocking the chat turn it
   // was delegated from. The blocking `ask_<slug>` tool stays registered either
-  // way; empty (the default) means every sub-agent keeps today's inline
+  // way; empty (the default) means every helper keeps today's inline
   // behaviour exactly.
-  LONG_RUNNING_SUBAGENT_TOOLS: z.string().default(''),
+  LONG_RUNNING_HELPER_TOOLS: z.string().default(''),
   // Orphan windows for the long-running task seam: a live task silent this long
   // is failed as abandoned, and a finished task is retained this long so a
   // following turn can still collect its result.
@@ -999,6 +1000,12 @@ export function resolveStateDir(
 }
 
 function loadConfig(): Config {
+  // ADR 0462 — a retired variable that is still set refuses boot. It is not
+  // read as its successor: the deployment's configuration has to change.
+  const retired = retiredHelperEnvIssues(process.env);
+  if (retired.length > 0) {
+    throw new Error(`Invalid configuration:\n${retired.join('\n')}`);
+  }
   const parsed = ConfigSchema.safeParse(process.env);
   if (!parsed.success) {
     const issues = parsed.error.issues

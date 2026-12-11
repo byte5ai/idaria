@@ -294,7 +294,7 @@ export interface AgentRuntimeConfig {
    * hydrated (`scopeDomainToolsToPlugins`, removed with the agent plugin
    * runtime in S3c). That was one place, reached by
    * several paths — boot hydrate, post-boot install reconcile, rebuild,
-   * sub-agent hydration — and any path that forgets to scope turns a
+   * helper hydration — and any path that forgets to scope turns a
    * registration bug into a PERMISSION bug: the tool is simply there, and the
    * model will use it. An agent granted nothing answered with the HR
    * integration that way.
@@ -786,7 +786,7 @@ export function buildOrchestratorForAgent(
           permittedTools: () => orchestrator.offeredToolNames(),
           // …and their definitions: read tools of every plugin get a generic
           // planner spec (@idaria/fast-path genericToolSpecs.ts). #1876 —
-          // only the agent's OWN read tools: a sub-agent's inner tools
+          // only the agent's OWN read tools: a helper's inner tools
           // (`via`) reach the agent only through their domain tool.
           toolDefinitions: () => orchestrator.offeredToolDefinitions().filter((d) => d.via === undefined),
           // #1876 — the fast lane answers under this agent's identity, with
@@ -860,7 +860,7 @@ export function buildOrchestratorForAgent(
         directory: config.agentDirectory?.() ?? [],
         judge: createLlmIdentityJudge({
           provider: deps.provider,
-          // An internal helper on the agent's own policy: its classifier
+          // A helper on the agent's own policy: its classifier
           // model when it routes per turn, else its model.
           model: config.modelRouting?.classifierModel ?? config.model,
         }),
@@ -1060,7 +1060,7 @@ export function buildOrchestratorForAgent(
       };
 
   // domainTools is intentionally empty at construct — the kernel registers an
-  // Agent's DB-defined sub-agent tools once the registry exists.
+  // Agent's DB-defined helper tools once the registry exists.
   const orchestrator = markBuilt(new Orchestrator({
     agentId: config.agentId,
     // #2582 / ADR-0428 — the operator's per-agent switch, read live.
@@ -1202,7 +1202,7 @@ export function buildOrchestratorForAgent(
   // loopback MCP server. Done HERE — the single factory the default chatAgent
   // path AND the US4 registry both call — so every chat surface (web-ui canvas,
   // channels) routes to the CLI runtime, not just the default service. The raw
-  // Orchestrator is still built + returned (sub-agents attach to it post-activate;
+  // Orchestrator is still built + returned (helpers attach to it post-activate;
   // exposing those to the CLI dispatch is a follow-up — native tools work now).
   if (deps.provider?.id === 'claude-cli') {
     // Security note (P2-2): the subscription CLI sees the native tool registry
@@ -1210,10 +1210,10 @@ export function buildOrchestratorForAgent(
     // Agent's plugin assignment.
     const dispatch = markBuilt(new ToolDispatchService({
       nativeTools: deps.nativeToolRegistry,
-      // Live read: sub-agents (ask_<slug>) attach to `orchestrator` post-activate,
-      // so the CLI reaches them over the loopback bridge. A sub-agent's own loop
+      // Live read: helpers (ask_<slug>) attach to `orchestrator` post-activate,
+      // so the CLI reaches them over the loopback bridge. A helper's own loop
       // still runs in-process on the tool-less claude-cli provider, so tool-using
-      // sub-agents fail GRACEFULLY (dispatch returns an error result) until they
+      // helpers fail GRACEFULLY (dispatch returns an error result) until they
       // also run on the CLI (recursive Shape 3 — follow-up); tool-less ones work.
       domainToolsProvider: () => orchestrator.listDomainTools(),
       // #1585 — kernel natives (ask_user_choice, …) dispatch to THIS build's

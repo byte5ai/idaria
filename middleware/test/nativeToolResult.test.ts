@@ -1,8 +1,8 @@
 /**
  * S3c (spec 2042 §5.10) — a tool a plugin registers with `ctx.tools.register`
- * may return the same structured result a sub-agent tool returns:
+ * may return the same structured result a helper tool returns:
  * `{ output, limitSignal?, postcondition?, structured? }`. Before, only the
- * sub-agent path read these fields; a native tool could return text only.
+ * helper path read these fields; a native tool could return text only.
  *
  *  - `limitSignal` — the model sees `output` plus the limit note.
  *  - `postcondition` — lands on the run trace, so the verifier raises a

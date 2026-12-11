@@ -37,15 +37,15 @@ export interface ToolSystem {
    * (`DiscretionPort.toolEffectOf`).
    */
   readonly effect: ToolEffect;
-  /** A plugin's sub-agent (domain tool): refined by the plugin's declarations as a whole. */
-  readonly subAgent?: boolean;
+  /** A plugin's helper (domain tool): refined by the plugin's declarations as a whole. */
+  readonly helper?: boolean;
   /** ADR 0424 — the tool's own access scope (`scope:<plugin>:<id>`), if any. */
   readonly scope?: string;
 }
 
 function effectOf(port: DiscretionPort | undefined, toolName: string, tool: ToolSystem): ToolEffect {
   if (tool.effect !== 'unknown') return tool.effect;
-  if (tool.subAgent) return port?.pluginEffectOf?.(tool.system) ?? 'unknown';
+  if (tool.helper) return port?.pluginEffectOf?.(tool.system) ?? 'unknown';
   return port?.toolEffectOf?.(tool.system, toolName) ?? 'unknown';
 }
 

@@ -223,7 +223,7 @@ describe('tasks/defineLongRunningTool — non-blocking', () => {
     assert.match(alice, /alice-result/, 'Alice can no longer poll her own task');
   });
 
-  // Nothing drains cards on the deferred sub-agent path — hydration keeps
+  // Nothing drains cards on the deferred helper path — hydration keeps
   // `handle.registrations` and discards the handle — so an unbounded array grew
   // for the life of the process, one entry per `_start`. The task reaper clears
   // task ROWS and cannot touch this closure's array.

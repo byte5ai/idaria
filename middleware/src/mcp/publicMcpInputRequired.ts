@@ -16,7 +16,7 @@
  * ## Why in-band, and not a new dispatch return type
  *
  * `ToolDispatchResult` is `{ content: string; isError?: boolean }` and is shared
- * by every dispatch surface — chat, routines, sub-agents, this endpoint. Adding
+ * by every dispatch surface — chat, routines, helpers, this endpoint. Adding
  * a third variant would force every one of those call sites to grow a branch for
  * a case only this endpoint can render. So the signal rides the result string as
  * a JSON sentinel, exactly the convention `_pendingUserChoice` already uses for

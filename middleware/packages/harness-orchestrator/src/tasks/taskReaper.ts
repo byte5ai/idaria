@@ -30,7 +30,7 @@
 import type { TaskReapResult, TaskStore } from './taskTypes.js';
 
 /** Default: a live task silent for 15 min is abandoned. Long enough for a slow
- *  sub-agent turn, short enough that a crashed worker is not believed for long. */
+ *  helper turn, short enough that a crashed worker is not believed for long. */
 export const DEFAULT_TASK_STALE_AFTER_MS = 15 * 60_000;
 
 /** Default: a finished task is retained an hour, so a following turn can still

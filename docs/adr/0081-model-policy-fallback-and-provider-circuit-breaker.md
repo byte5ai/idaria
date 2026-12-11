@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted — superseded in part by [ADR-0462](0462-the-code-says-helper.md) (naming: `HELPER_MODEL`, `helperModelFallback.ts`, `LocalHelper`)
 
 - **Date:** 2026-11-25
 - **Deciders:** idaria maintainers (recorded retroactively from the code on main; #1033 model policy W1–W3, #1405 sub-agent fallback)

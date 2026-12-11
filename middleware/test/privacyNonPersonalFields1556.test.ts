@@ -206,12 +206,12 @@ describe('#1556 — security review follow-ups', () => {
     assert.deepEqual(store.get(sorted.datasetId)!.rows.map((r) => r.n), [1, 2], 'ordered by name');
   });
 
-  it('a * rule does not cover a sub-agent narration; link keys anywhere in a path are refused', () => {
+  it('a * rule does not cover a helper narration; link keys anywhere in a path are refused', () => {
     const rule = ruleFor('*:department_id');
     const src = (tool: string, scope = '-') => [{ tool, scope }];
-    assert.equal(rule(src('sub-agent'), 'department_id'), false);
+    assert.equal(rule(src('helper'), 'department_id'), false);
     assert.equal(rule(src('odoo_execute'), 'department_id'), true);
-    assert.equal(ruleFor('sub-agent:department_id')(src('sub-agent'), 'department_id'), true);
+    assert.equal(ruleFor('helper:department_id')(src('helper'), 'department_id'), true);
     assert.deepEqual(parseNonPersonalFields('rows.__k_Name').rejected, ['rows.__k_Name']);
   });
 });

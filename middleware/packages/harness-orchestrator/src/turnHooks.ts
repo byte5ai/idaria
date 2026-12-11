@@ -75,7 +75,7 @@ export interface TurnHookPayload {
   readonly toolResult?: string;
   /**
    * #1502 — set on `onAfterToolCall`: the call failed. True for an `Error:`
-   * result and for a sub-agent whose every inner tool call failed (it still
+   * result and for a helper whose every inner tool call failed (it still
    * answers in prose, so `toolResult` alone reads like a success).
    */
   readonly toolFailed?: boolean;
@@ -86,10 +86,10 @@ export interface TurnHookPayload {
    */
   readonly toolIsBookkeeping?: boolean;
   /**
-   * Set on `onAfterToolCall` for a sub-agent (delegation) call: how many of its
+   * Set on `onAfterToolCall` for a helper (delegation) call: how many of its
    * inner tool calls succeeded. A delegation is one top-level call that does
    * several calls' worth of work; a hook that maps calls to task progress can
-   * count these instead of one. Absent for a plain tool and for a sub-agent
+   * count these instead of one. Absent for a plain tool and for a helper
    * that made no successful inner call.
    */
   readonly toolInnerCalls?: number;

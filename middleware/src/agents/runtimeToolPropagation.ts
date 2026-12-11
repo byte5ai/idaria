@@ -2,7 +2,7 @@
  * Per-Agent tool hydration of the multi-orchestrator registry.
  *
  * Every per-Agent orchestrator the registry builds starts without the Agent's
- * DB-defined sub-agent tools (Agent Builder P2/P4); the kernel registers them
+ * DB-defined helper tools (Agent Builder P2/P4); the kernel registers them
  * once the registry exists, again on every rebuild of an Agent, and again on
  * every re-activation of the orchestrator plugin, which publishes a fresh
  * registry.
@@ -26,19 +26,19 @@ export interface HydratableRegistry<B> {
 }
 
 export interface HydrateRegistryDeps<B> {
-  /** Registers the Agent's DB-defined sub-agent tools; returns how many. */
-  readonly hydrateSubAgentTools: (slug: string, built: B) => number;
+  /** Registers the Agent's DB-defined helper tools; returns how many. */
+  readonly hydrateHelperTools: (slug: string, built: B) => number;
   readonly log: (message: string) => void;
 }
 
 /**
- * Hydrate every per-Agent orchestrator of `reg` with its sub-agent tools, and
+ * Hydrate every per-Agent orchestrator of `reg` with its helper tools, and
  * install the `onAgentBuilt` hook that keeps a rebuilt Agent hydrated.
  *
  * Runs at boot AND on every re-activation of the orchestrator plugin
  * (provider switch, secret save, reactivate): a re-activation publishes a NEW
  * registry whose orchestrators carry no tools and no hook, so hydrating only
- * the boot instance left every agent without its sub-agents until the next
+ * the boot instance left every agent without its helpers until the next
  * restart. Returns the number of registrations made.
  */
 export function hydrateAgentRegistry<B>(
@@ -47,16 +47,16 @@ export function hydrateAgentRegistry<B>(
 ): number {
   let attached = 0;
   for (const entry of reg.list()) {
-    attached += deps.hydrateSubAgentTools(entry.agent.slug, entry.built);
+    attached += deps.hydrateHelperTools(entry.agent.slug, entry.built);
   }
   deps.log(
-    `registry orchestrators: hydrated with ${String(attached)} sub-agent tool registrations across ${String(reg.list().length)} agent(s)`,
+    `registry orchestrators: hydrated with ${String(attached)} helper tool registrations across ${String(reg.list().length)} agent(s)`,
   );
   // A later `reload()` that REBUILDS an Agent (model_routing / instructions
   // change, …) re-hydrates the new orchestrator.
   reg.setOnAgentBuilt((slug, built) => {
-    const subTools = deps.hydrateSubAgentTools(slug, built);
-    deps.log(`registry: orchestrator for "${slug}" hydrated with ${String(subTools)} sub-agent tool(s)`);
+    const subTools = deps.hydrateHelperTools(slug, built);
+    deps.log(`registry: orchestrator for "${slug}" hydrated with ${String(subTools)} helper tool(s)`);
   });
   return attached;
 }

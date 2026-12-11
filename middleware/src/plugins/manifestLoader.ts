@@ -61,6 +61,7 @@ import {
   retiredManifestKind,
   type RetiredKindManifest,
 } from './retiredPluginKinds.js';
+import { retiredPermissionMessage, retiredPermissionOf } from './retiredPluginPermissions.js';
 
 /**
  * Loads plugin manifests from a single source:
@@ -324,6 +325,20 @@ export async function loadRetiredKindManifest(absPath: string): Promise<RetiredK
   try {
     const doc: unknown = parseYaml(await fs.readFile(absPath, 'utf-8'));
     return retiredKindManifestOf(doc, absPath);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * ADR 0462 — reads a `manifest.yaml` that {@link loadManifestFromPath}
+ * rejected and says whether a retired permission is the reason. Returns the
+ * path of the key, for the refusal of an upload.
+ */
+export async function loadRetiredPermissionOf(absPath: string): Promise<string | null> {
+  try {
+    const doc: unknown = parseYaml(await fs.readFile(absPath, 'utf-8'));
+    return retiredPermissionOf(doc) ?? null;
   } catch {
     return null;
   }
@@ -706,6 +721,13 @@ export function adaptManifestV1(
     setupFields.push(entry);
   }
 
+  // ADR 0462 — a permission that is gone rejects the manifest by name. It is
+  // not dropped and not read as something else: the author removes the key.
+  if (retiredPermissionOf(doc)) {
+    console.warn(`[catalog] manifest rejected: plugin '${id}': ${retiredPermissionMessage()}.`);
+    return null;
+  }
+
   // #2088 — `identity.kind` decides which runtime runs the package and what
   // it may be attached to, so a value the kernel does not know is REJECTED.
   // It used to become `agent` silently: a manifest of a newer kind (or with a
@@ -867,7 +889,7 @@ export function adaptManifestV1(
     icon_url: null,
     categories: extractStringArray(identity['categories']),
     domain,
-    compat_core: asString(compat?.['core']) ?? '>=1.0 <2.0',
+    compat_core: asString(compat?.['core']) ?? '>=2.0 <3.0',
     signed: false,
     signed_by: null,
     setup_fields: setupFields,
@@ -1222,14 +1244,6 @@ export function extractPermissions(
           : `is above the kernel cap — ${String(httpRateLimit)} applies`),
     );
   }
-  const subAgents = asRecord(permissions?.['subAgents']);
-  // OB-29-1: per-tool-handler invocation budget. Default 5 when missing,
-  // negative or non-integer values are clamped to 0 (effectively no calls).
-  const rawBudget = subAgents?.['calls_per_invocation'];
-  const parsedBudget =
-    typeof rawBudget === 'number' && Number.isFinite(rawBudget)
-      ? Math.max(0, Math.floor(rawBudget))
-      : 5;
   // ADR-0167 — a plugin declares every system it writes, `odoo` and
   // `confluence` included (they were host-reserved and stripped here until
   // ADR-0167). The kernel's own node namespaces stay reserved: dropped here,
@@ -1284,8 +1298,6 @@ export function extractPermissions(
         ? rawAuditMode
         : undefined,
     ...(httpRateLimit !== undefined ? { network_rate_limit_per_minute: httpRateLimit } : {}),
-    sub_agents_calls: extractStringArray(subAgents?.['calls']),
-    sub_agents_calls_per_invocation: parsedBudget,
     graph_entity_systems: entitySystems,
     llm_models_allowed: llmModelsAllowed,
     llm_calls_per_invocation: llmCallsPerInvocation,
@@ -1406,7 +1418,6 @@ const KNOWN_PERMISSION_KEYS: ReadonlySet<string> = new Set([
   'public_paths',
   'secrets',
   'sql',
-  'subAgents',
   'templates',
   // ADR-0415 — `turnUploads@1` (files people hand an agent of the plugin).
   'turn_uploads',

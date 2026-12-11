@@ -777,7 +777,7 @@ export interface TurnContextValue {
 }
 ```
 
-All four new fields are **optional**. Tools, sub-agents and routine
+All four new fields are **optional**. Tools, helpers and routine
 handlers that run outside a channel-originated turn (background jobs,
 backfill scripts, ad-hoc invocations) will see `undefined` and the
 downstream code treats them as "no cross-channel context available" —
@@ -964,9 +964,9 @@ operator inspection; emit `ccm_outbox_dlq_total` counter.
 PluginContext (`pluginContext.ts:31-147`) does **not** expose a metrics
 accessor today (it exposes `log`, `secrets`, `config`, `services`,
 `jobs`, `routes`, `notifications`, `tools`, `uiRoutes`, optional
-`scratch`/`http`/`memory`/`subAgent`/`knowledgeGraph`/`llm`). The
+`scratch`/`http`/`memory`/`helper`/`knowledgeGraph`/`llm`). The
 manifest loader (`middleware/src/plugins/manifestLoader.ts:465-487`)
-extracts `permissions.{memory,graph,network,subAgents,llm}` — there is
+extracts `permissions.{memory,graph,network,helpers,llm}` — there is
 **no** `permissions.routes` permission key today; `RoutesAccessor`
 (`pluginContext.ts:470-472`) registers routers with no permission gate
 and the kernel does not inject auth/CORS middleware around them

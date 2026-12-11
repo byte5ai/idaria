@@ -19,7 +19,7 @@ identity:
     - "orchestration"
 
 compat:
-  core: ">=1.0 <2.0"
+  core: ">=2.0 <3.0"
   node: ">=20"
 
 lifecycle:
@@ -78,11 +78,11 @@ setup:
     - key: "fast_path_agent_tools"
       type: "string"
       label:
-        en: "Fast path for sub-agent read tools"
-        de: "Schnellpfad für Lese-Tools von Sub-Agenten"
+        en: "Fast path for an agent plugin's own read tools"
+        de: "Schnellpfad für die eigenen Lese-Tools eines Agent-Plugins"
       help:
-        en: "Comma-separated tool names or agent plugin ids (e.g. @idaria/agent-github-issue-tracker), or * for all. A sub-agent's own read tools are normally only reached through its model loop; listed ones may be planned and run directly by the fast path — rows without any model call. Only while the agent itself is offered; write tools never. Default: empty (none)."
-        de: "Kommagetrennt: Tool-Namen oder Agent-Plugin-IDs (z. B. @idaria/agent-github-issue-tracker), oder * für alle. Die eigenen Lese-Tools eines Sub-Agenten erreicht man sonst nur über dessen Modellschleife; gelistete darf der Schnellpfad direkt planen und ausführen — Zeilen ohne jeden Modellaufruf. Nur solange der Agent selbst angeboten wird; Schreib-Tools nie. Standard: leer (keine)."
+        en: "Comma-separated tool names or agent plugin ids (e.g. @idaria/agent-github-issue-tracker), or * for all. The read tools behind a `query_<agent>` domain tool are normally only reached through its model loop; listed ones may be planned and run directly by the fast path — rows without any model call. Only while the agent itself is offered; write tools never. Default: empty (none)."
+        de: "Kommagetrennt: Tool-Namen oder Agent-Plugin-IDs (z. B. @idaria/agent-github-issue-tracker), oder * für alle. Die Lese-Tools hinter einem `query_<agent>`-Domain-Tool erreicht man sonst nur über dessen Modellschleife; gelistete darf der Schnellpfad direkt planen und ausführen — Zeilen ohne jeden Modellaufruf. Nur solange der Agent selbst angeboten wird; Schreib-Tools nie. Standard: leer (keine)."
       required: false
       default: ""
     - key: "fast_path_channels"

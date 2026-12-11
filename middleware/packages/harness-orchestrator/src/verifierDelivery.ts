@@ -30,7 +30,7 @@ import { isAnswerWithheldText } from './discretion/disclosure.js';
  * non-streaming `VerifierService.chat` applies the same verdict rule):
  *  - While the verdict is pending only liveness, progress and usage events
  *    pass ({@link passesBeforeVerdict}). Everything that carries model or
- *    tool content is held: text deltas, tool calls and results, sub-agent
+ *    tool content is held: text deltas, tool calls and results, helper
  *    tool traffic, nudges, turn annotations, canvas surface events and the
  *    terminal `done`. Surfaces a canvas composer synthesises from tool
  *    results downstream are held with the results they come from, and the
@@ -381,7 +381,7 @@ function withoutFoldedDisclosure(answer: string, disclosure: AiDisclosure | unde
  * place of the deltas the model streamed. The verdict is about
  * `done.answer`, and the streamed deltas can say more: the orchestrator
  * streams each model response live and may then discard it and run the model
- * again (an unmet sub-agent obligation, a file it announced but did not
+ * again (an unmet helper obligation, a file it announced but did not
  * build), so the discarded response is in the deltas but not in
  * `done.answer`. The delta leaves out the disclosure block a first turn folds
  * into `answer` — disclosures never go out as a delta. A held `done` other

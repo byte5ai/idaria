@@ -47,9 +47,9 @@ export function answerDetailsNote(answer: SemanticAnswer): string {
   const details = buildAnswerDetails(answer);
   const lines = answerDetailsText(details, 'en')?.split('\n') ?? [];
   if (details?.verification === undefined) lines.unshift('No fact check settled a claim.');
-  // Internal helpers have no name towards users (spec 2042 §5.2): a count.
+  // Helpers have no name towards users (spec 2042 §5.2): a count.
   const helpers = details?.specialistsInvoked.length ?? 0;
-  if (helpers > 0) lines.push(`${String(helpers)} internal helper run(s) worked on it.`);
+  if (helpers > 0) lines.push(`${String(helpers)} helper run(s) worked on it.`);
   if (lines.length === 1) lines.push('No source-system data, colleague or memory was involved.');
   if (answer.turnId) lines.push(`Trace reference: ${answer.turnId}.`);
   return `${NOTE_HEADER}\n${lines.map((l) => `- ${l}`).join('\n')}`;

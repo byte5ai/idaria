@@ -30,7 +30,7 @@ import {
 } from './mcpCimd.js';
 import { redactedErrorText } from './secretRedaction.js';
 import { assertPublicHttpsUrl } from './ssrfGuard.js';
-import { substituteMcpConfig } from '../agents/subAgentToolHydration.js';
+import { substituteMcpConfig } from '../agents/helperToolHydration.js';
 import type { AuditActor } from '../auth/adminAuditLog.js';
 import type { McpOAuthFlowCompletion } from '@idaria/orchestrator';
 

@@ -3,7 +3,7 @@ import type { KnowledgeGraph } from '@idaria/plugin-api';
 /**
  * #1334 — one captured conversation turn with everything the capture
  * pipeline derives from it: the Turn (+ its Session), a Run with an
- * orchestrator tool call and a sub-agent invocation with its own tool call,
+ * orchestrator tool call and a helper invocation with its own tool call,
  * a Fact extracted from the turn, and a Plan with one step. Shared by the
  * Danger-Zone purge tests of both KG backends so they assert against the
  * same graph shape.

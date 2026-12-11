@@ -5,7 +5,7 @@ import type { ChatTurnInput } from '@idaria/channel-sdk';
  * definitions and answers in prose only. The Conductor's draft preview uses it
  * to run an agent step as the real agent (prompt, model, personality, verifier)
  * without letting the rehearsal touch a connector, write memory or call a
- * sub-agent (ADR 0043).
+ * helper (ADR 0043).
  *
  * Shared by both tool loops, so the streaming and the buffered path cannot
  * drift apart on what "off" means.
@@ -15,7 +15,7 @@ import type { ChatTurnInput } from '@idaria/channel-sdk';
  *  it joins the unmasked per-turn hint blocks like the fresh-check notice. */
 export const TOOLS_OFF_DIRECTIVE = `# TURN OHNE WERKZEUGE
 
-In diesem Turn stehen dir keine Werkzeuge zur Verfügung: kein Fach-Werkzeug, kein \`memory\`, keine Sub-Agents. Kündige keine Werkzeug-Aufrufe an und beschreibe keine geplanten Abfragen. Antworte direkt mit dem, was in der Nachricht und im mitgegebenen Kontext steht. Wenn die Antwort Daten bräuchte, die du nur über ein Werkzeug bekämst, sag das in einem Satz und antworte so gut es ohne sie geht. Halte dich an das verlangte Antwortformat (z. B. einen \`\`\`json-Block), wenn die Aufgabe eines vorgibt.`;
+In diesem Turn stehen dir keine Werkzeuge zur Verfügung: kein Fach-Werkzeug, kein \`memory\`, keine Helfer. Kündige keine Werkzeug-Aufrufe an und beschreibe keine geplanten Abfragen. Antworte direkt mit dem, was in der Nachricht und im mitgegebenen Kontext steht. Wenn die Antwort Daten bräuchte, die du nur über ein Werkzeug bekämst, sag das in einem Satz und antworte so gut es ohne sie geht. Halte dich an das verlangte Antwortformat (z. B. einen \`\`\`json-Block), wenn die Aufgabe eines vorgibt.`;
 
 /** Thrown when a model answers a tool-less turn with a tool call anyway. The
  *  call is never dispatched: a turn that promised no side effects keeps that

@@ -451,7 +451,7 @@ import {
 } from './routes/conductorWebhooksInbound.js';
 import { WEBHOOK_POST_ACTION_ID, invokeWebhookPostAction } from './conductor/webhookPostAction.js';
 import { parseMcpActionId } from './conductor/mcpActionId.js';
-import { mcpRowToConfig } from './agents/subAgentToolHydration.js';
+import { mcpRowToConfig } from './agents/helperToolHydration.js';
 import { createPluginMcpHostService } from './services/pluginMcpHostService.js';
 import { createMcpInputReplayer } from './services/mcpInputReplayer.js';
 import { createMcpActionInvoker, listMcpActions } from './conductor/mcpActionInvoker.js';
@@ -784,7 +784,7 @@ import { McpCuratedCatalog } from './services/mcpCuratedCatalog.js';
 import { listWorkflowsUsingMcpServer } from './conductor/mcpServerUsage.js';
 import { createPluginMcpToolGrantStore } from './plugins/pluginMcpToolGrants.js';
 import type { McpServerSettingSource } from './plugins/mcpServerSetting.js';
-import { registerDbSubAgentTools } from './agents/subAgentToolHydration.js';
+import { registerDbHelperTools } from './agents/helperToolHydration.js';
 import {
   DATA_DIR,
   DEV_VAULT_KEY_PATH,
@@ -942,7 +942,7 @@ closeKernelSlots();
 // ADR 0447 rules 1–2 — the marker of the holders the kernel builds. Held here
 // and handed only to the kernel's builders (dispatcher, origin guard, chat
 // routes, trigger executors, plugin contexts, MCP managers, the Builder's CLI
-// sub-agents, the agent registry) and, as the bundled-only service
+// helpers, the agent registry) and, as the bundled-only service
 // `kernelBuiltMark`, to the bundled agent runtime.
 const markKernelBuilt = installKernelBuiltMark();
 // ADR 0449 — the writer of the verified identity of a request. Handed only to
@@ -1073,15 +1073,15 @@ async function main(): Promise<void> {
       `[model-gateway] refused a '${report.operation}' call outside any execution context at ${report.site}`,
     );
   });
-  // W2-2 (issue #543) — the store + orphan reaper backing deferred sub-agent
+  // W2-2 (issue #543) — the store + orphan reaper backing deferred helper
   // dispatch. Process-local by design: this unit ships no migration (0031/0032
   // are taken by parallel units), so a restart drops in-flight deferred tasks
   // and a poll answers "not found" rather than something wrong. The reaper is
   // what stops an unpolled task leaking a `working` row forever.
-  const longRunningSubAgentTools = config.LONG_RUNNING_SUBAGENT_TOOLS.split(',')
+  const longRunningHelperTools = config.LONG_RUNNING_HELPER_TOOLS.split(',')
     .map((s) => s.trim())
     .filter((s) => s.length > 0);
-  // Issue #560 — deferred sub-agent tool handles are collected into this sink
+  // Issue #560 — deferred helper tool handles are collected into this sink
   // during hydration so the resume driver (started after the hydrate loop) can
   // re-drive their tasks with no task-id hint (#560 criterion 3). The task store
   // itself is constructed once `graphPool` resolves, far below.
@@ -1458,7 +1458,7 @@ async function main(): Promise<void> {
   // doc comment for why the two stay separate caches ANDed at the gate.
   const oauthConnectionTracker = new OAuthReadinessTracker();
 
-  // Shared Anthropic client used by sub-agents (LocalSubAgent inner Claude
+  // Shared Anthropic client used by helpers (LocalHelper inner Claude
   // calls) and the Teams channel (anthropicClient dep). The orchestrator-
   // plugin constructs ITS OWN client from `anthropic_api_key` setup-field —
   // they're functionally equivalent but separate instances.
@@ -1471,7 +1471,7 @@ async function main(): Promise<void> {
   // OB-61: apiKey may be empty when the operator boots without ENV and
   // hasn't completed /setup yet. The orchestrator + verifier + extras
   // plugins each build their own per-plugin client from the vault, so
-  // the path that would actually hit this shared client (LocalSubAgent
+  // the path that would actually hit this shared client (LocalHelper
   // inner calls / Teams) is only reachable AFTER the orchestrator has
   // activated — which in turn requires the key. Falling back to '' here
   // keeps the SDK constructor happy on cold boots.
@@ -1539,7 +1539,7 @@ async function main(): Promise<void> {
 
   // ────────────────────────────────────────────────────────────────────────
   // Harness Platform runtime — catalog, vault, installed registry, install
-  // service. Lives before any sub-agent construction so every sub-agent can
+  // service. Lives before any helper construction so every helper can
   // read its credentials from the vault via ctx instead of from .env.
   // ────────────────────────────────────────────────────────────────────────
   // Uploaded package store — must exist before the catalog load, because the
@@ -1910,7 +1910,7 @@ async function main(): Promise<void> {
   });
   // #1033 W1 — the kernel's own provider pool: same credentials source as the
   // orchestrator plugin (the vault scope `@idaria/orchestrator`), same
-  // catalog, memoised per provider id. Consumed by the dynamic sub-agent
+  // catalog, memoised per provider id. Consumed by the dynamic helper
   // runtime today; the model-policy validation (W2) reads `usable()` from it.
   // #1080 — created here, before the provider-plugin boot loop below, so the
   // catalog register/unregister helpers can invalidate it.
@@ -2584,7 +2584,7 @@ async function main(): Promise<void> {
   // eslint-disable-next-line prefer-const -- assigned further below; closures read it first
   let rebindOrchestratorToolsRef: (() => void) | undefined;
   // The shared Anthropic client refresher, defined further below. Awaited
-  // before the re-bind so DB-defined sub-agents are hydrated with the client
+  // before the re-bind so DB-defined helpers are hydrated with the client
   // that holds the key just saved, not the one before it.
   // eslint-disable-next-line prefer-const -- assigned further below; closures read it first
   let refreshSharedAnthropicClientRef: (() => Promise<void>) | undefined;
@@ -3494,7 +3494,7 @@ async function main(): Promise<void> {
   // session, the anthropic key lives in the orchestrator's VAULT, not in ENV.
   // On this boot the shared `llm`/`anthropicClient` providers were built from
   // the (empty) ENV key at line ~288, so host-LLM plugins (plan-runner's Haiku
-  // gate, LocalSubAgent inner calls) would be broken until the next live
+  // gate, LocalHelper inner calls) would be broken until the next live
   // reactivate. Re-source them from the vault now. No-op when ENV already
   // carried the key (vault key equals the applied one) or no key is stored.
   await sharedAnthropicClientRefresher.refresh();
@@ -3861,20 +3861,20 @@ async function main(): Promise<void> {
   // started here rather than at declaration so it sweeps the store actually in
   // use. The resume driver is started later, after the hydrate loop populates
   // `deferredTaskToolHandles`.
-  const subAgentTaskStore = graphPool
+  const helperTaskStore = graphPool
     ? new DurableTaskStore(graphPool)
     : new InMemoryTaskStore();
-  if (longRunningSubAgentTools.length > 0) {
-    startTaskReaper(subAgentTaskStore, {
+  if (longRunningHelperTools.length > 0) {
+    startTaskReaper(helperTaskStore, {
       staleAfterMs: config.LONG_RUNNING_TASK_STALE_MS,
       purgeTerminalAfterMs: config.LONG_RUNNING_TASK_RETAIN_MS,
       onError: (err: unknown) =>
         console.warn('[middleware] long-running task reaper sweep failed:', err),
     });
     console.log(
-      `[middleware] deferred sub-agent dispatch enabled (${
+      `[middleware] deferred helper dispatch enabled (${
         graphPool ? 'durable' : 'in-memory'
-      } store) for: ${longRunningSubAgentTools.join(', ')}`,
+      } store) for: ${longRunningHelperTools.join(', ')}`,
     );
   }
 
@@ -4205,7 +4205,7 @@ async function main(): Promise<void> {
   // Re-run the registry hydration below on every later re-activation of the
   // orchestrator plugin (fired from `toolPluginRuntime.onActivated` via
   // `rebindOrchestratorToolsRef`), which publishes a fresh registry whose
-  // orchestrators start without their sub-agent tools. Resolved LIVE.
+  // orchestrators start without their helper tools. Resolved LIVE.
   const orchestratorToolRebinder = createOrchestratorToolRebinder({
     getRegistry: () =>
       serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry'),
@@ -4216,18 +4216,18 @@ async function main(): Promise<void> {
   // The multi-orchestrator registry built one Orchestrator per Agent earlier
   // in boot (inside the orchestrator plugin's activate, during
   // `toolPluginRuntime.activateAllInstalled`), before the MCP pool behind
-  // the Agents' sub-agent tools existed. Hydrate every registry-built
+  // the Agents' helper tools existed. Hydrate every registry-built
   // Orchestrator now.
   const registryForHydrate =
     serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry');
   // Installed on a key-less boot too: with a database the per-Agent registry
   // is published on the first key save, and it needs the same hydration (and
-  // the MCP pool behind its sub-agent tools) as one that existed at boot.
+  // the MCP pool behind its helper tools) as one that existed at boot.
   if (registryForHydrate !== undefined || graphPool !== undefined) {
     // Agent Builder P2/P4 — shared MCP connection pool + a closure that
-    // materialises each agent's DB-defined sub-agents into DomainTools and
+    // materialises each agent's DB-defined helpers into DomainTools and
     // registers them on its orchestrator. Called on initial hydrate AND
-    // from `onAgentBuilt` so a rebuilt agent re-acquires its sub-agents.
+    // from `onAgentBuilt` so a rebuilt agent re-acquires its helpers.
     // Audit observer (issue #462): every callTool lands one row in
     // mcp_call_log, fire-and-forget so the tool-call path never blocks on
     // the database. Identity comes from turnContext inside the manager.
@@ -4512,9 +4512,9 @@ async function main(): Promise<void> {
         );
       }
     }
-    // A class ref: resolved per sub-agent against the active provider's
-    // live catalog (`resolveSubAgentModel`), never sent raw.
-    const SUBAGENT_DEFAULT_MODEL = 'class:balanced';
+    // A class ref: resolved per helper against the active provider's
+    // live catalog (`resolveHelperModel`), never sent raw.
+    const HELPER_DEFAULT_MODEL = 'class:balanced';
     // Read the orchestrator provider from LIVE installed config on each
     // hydrate so a runtime switch to/from the CLI provider is picked up on
     // the next agent build without a process restart.
@@ -4526,7 +4526,7 @@ async function main(): Promise<void> {
         ? raw.trim()
         : 'anthropic';
     };
-    const hydrateSubAgentTools = (
+    const hydrateHelperTools = (
       reg: MultiOrchestratorRegistry,
       slug: string,
       built: { orchestrator: { hasDomainTool(n: string): boolean; registerDomainTool(t: DomainTool): void } },
@@ -4547,9 +4547,9 @@ async function main(): Promise<void> {
         .map((l) => skillsById.get(l.skillId))
         .filter((s): s is NonNullable<typeof s> => s !== undefined);
       const providerId = orchestratorProviderId();
-      return registerDbSubAgentTools(
+      return registerDbHelperTools(
         {
-          subAgents: entry.subAgents,
+          helpers: entry.helpers,
           toolGrants: entry.toolGrants,
           skills: entry.skills,
         },
@@ -4563,8 +4563,8 @@ async function main(): Promise<void> {
           mcpServers,
           workingModes,
           skillToolBindings: snapshot?.skillToolBindings ?? [],
-          defaultModel: SUBAGENT_DEFAULT_MODEL,
-          ...(config.SUB_AGENT_EFFORT !== undefined ? { defaultEffort: config.SUB_AGENT_EFFORT } : {}),
+          defaultModel: HELPER_DEFAULT_MODEL,
+          ...(config.HELPER_EFFORT !== undefined ? { defaultEffort: config.HELPER_EFFORT } : {}),
           hostIsCliProvider: providerId === 'claude-cli',
           markKernelBuilt,
           cliModelAlias: (model: string): string =>
@@ -4573,10 +4573,10 @@ async function main(): Promise<void> {
           // model context, whatever grant rows still exist; the call guard
           // refuses them as well.
           blockedMcpGrant: isMcpGrantHiddenFromAgents,
-          // W2-2 (issue #543) — deferred sub-agent dispatch. Empty allowlist
-          // (the default) leaves every sub-agent on today's inline path.
-          longRunningSubAgentTools: longRunningSubAgentTools,
-          taskStore: subAgentTaskStore,
+          // W2-2 (issue #543) — deferred helper dispatch. Empty allowlist
+          // (the default) leaves every helper on today's inline path.
+          longRunningHelperTools: longRunningHelperTools,
+          taskStore: helperTaskStore,
           // Issue #560 — collect each deferred tool's handle so the resume
           // driver can re-drive its tasks (`resumeOne`) with no id hint.
           deferredTaskToolHandles,
@@ -4605,10 +4605,10 @@ async function main(): Promise<void> {
     // orchestrator plugin (provider switch, secret save, reactivate): that
     // publishes a NEW registry whose orchestrators start with
     // `domainTools: []` and carry no `onAgentBuilt` hook, so without this
-    // every agent lost its sub-agents until the next restart.
+    // every agent lost its helpers until the next restart.
     const hydrateRegistry = (reg: MultiOrchestratorRegistry): void => {
       hydrateAgentRegistry(reg, {
-        hydrateSubAgentTools: (slug, built) => hydrateSubAgentTools(reg, slug, built),
+        hydrateHelperTools: (slug, built) => hydrateHelperTools(reg, slug, built),
         log: (m: string) => console.log(`[middleware] ${m}`),
       });
     };
@@ -4625,7 +4625,7 @@ async function main(): Promise<void> {
     // Gated on the feature, not on handles being present yet: the sink is a
     // shared array a later agent rebuild may append to, and each sweep re-reads
     // it, so a handle registered after boot is still driven.
-    if (longRunningSubAgentTools.length > 0) {
+    if (longRunningHelperTools.length > 0) {
       startTaskResumeDriver(deferredTaskToolHandles, {
         onError: (err: unknown) =>
           console.warn('[middleware] long-running task resume sweep failed:', err),
@@ -6605,7 +6605,7 @@ async function main(): Promise<void> {
 
   // The orchestrator's single configured LLM provider id, live-read from the
   // installed `@idaria/orchestrator` config so a runtime provider switch is
-  // picked up without a restart (mirrors `hostProviderId` / the sub-agent
+  // picked up without a restart (mirrors `hostProviderId` / the helper
   // hydrate reader). Default `anthropic`. Shared by the operator model-write
   // scoping and the builder model picker (issue #296).
   const orchestratorActiveProviderId = (): string => {
@@ -6648,7 +6648,7 @@ async function main(): Promise<void> {
   };
 
   // Agent Builder canvas backend (P1/P2). Mounted at the /api/v1/operator
-  // parent so the /agents/:slug/graph|subagents|… subpaths fall through here
+  // parent so the /agents/:slug/graph|helpers|… subpaths fall through here
   // after the operator-agents router. 503s without a graphPool (in-memory KG
   // backend). Writes route through ConfigStore/AgentGraphStore → notify →
   // registry.reload(), and we reload inline so the response reflects the diff.
@@ -6693,7 +6693,7 @@ async function main(): Promise<void> {
       getRegistry: () =>
         serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry'),
       // Live-read the orchestrator's single configured provider so per-Agent /
-      // sub-agent model writes are scoped to it (issue #296 — a cross-provider
+      // helper model writes are scoped to it (issue #296 — a cross-provider
       // pick is rejected instead of silently dropped at build).
       getActiveProvider: orchestratorActiveProviderId,
       getLlmVerifier: getSkillVerdictLlmVerifier,
@@ -7107,7 +7107,7 @@ async function main(): Promise<void> {
       dataPlanGuardOf: (slug) => getRegistry()?.get(slug)?.built.dataPlanGuard,
       // The agent's OWN read tools: granted plugin tools without write
       // capabilities, and MCP tools their server declares read-only — never
-      // a sub-agent's inner tools (`via`).
+      // a helper's inner tools (`via`).
       readToolsOf: (slug) => {
         const entry = getRegistry()?.get(slug);
         if (!entry) return undefined;
@@ -9443,12 +9443,12 @@ async function main(): Promise<void> {
     referenceCatalog: () => resolveBuilderReferenceCatalog(pluginCatalog),
     templateRoot: BUILDER_BUILD_TEMPLATE_DIR,
     // OB-31 follow-up: a single fill_slot routinely generates whole TS
-    // slot bodies (5–15k tokens). The 4096 LocalSubAgent default hit
+    // slot bodies (5–15k tokens). The 4096 LocalHelper default hit
     // max_tokens mid-input-streaming; the SDK aggregator then drops the
     // truncated `source` field and zod parses `{"slotKey":"…"}` alone —
     // surfacing as the misleading "Required: source" error in the Builder
     // chat. See BUILDER_AGENT_MAX_TOKENS in config.ts.
-    subAgentMaxTokens: config.BUILDER_AGENT_MAX_TOKENS,
+    helperMaxTokens: config.BUILDER_AGENT_MAX_TOKENS,
     userChoice: builderUserChoice,
     triageLog: builderTriageLog,
     githubIssueCache: builderGithubIssueCache,
@@ -10135,7 +10135,7 @@ async function main(): Promise<void> {
     console.log(`[middleware] listening on [${config.HOST}]:${config.PORT}`);
     console.log(`[middleware] skills dir: ${config.SKILLS_DIR}`);
     console.log(`[middleware] orchestrator model: ${config.ORCHESTRATOR_MODEL}`);
-    console.log(`[middleware] sub-agent model:   ${config.SUB_AGENT_MODEL}`);
+    console.log(`[middleware] helper model:   ${config.HELPER_MODEL}`);
     void handOffCliLogin().catch((err: unknown) => {
       console.warn(
         `[providers] subscription hand-off at boot failed: ${err instanceof Error ? err.message : String(err)}`,
@@ -10204,7 +10204,7 @@ async function main(): Promise<void> {
   });
 }
 
-// `buildSubAgentSystemPrompt` was removed in Phase 5B M3+M4 catch-up —
+// `buildHelperSystemPrompt` was removed in Phase 5B M3+M4 catch-up —
 // the runtime-note prompt-partial now lives inside each extracted agent
 // plugin (@idaria/agent-odoo-accounting, @idaria/agent-odoo-hr,
 // @idaria/agent-confluence) under skills/runtime-note.md. The dynamic-

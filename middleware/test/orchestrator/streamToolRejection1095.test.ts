@@ -327,7 +327,7 @@ describe('Issue #1095 — streaming path under a privacy provider: the message i
       async runV4Tool() {
         return { resultText: '' };
       },
-      async subAgentResultV4() {
+      async helperResultV4() {
         return { resultText: '' };
       },
       async takeRenderedAnswerV4() {

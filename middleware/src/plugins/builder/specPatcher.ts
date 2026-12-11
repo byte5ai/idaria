@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { parseAgentSpec, retiredSpecKeyOf, type AgentSpec } from './agentSpec.js';
+import { RETIRED_CTX_ACCESSOR, RETIRED_PERMISSION_PATH } from '../retiredPluginPermissions.js';
 
 /**
  * RFC-6902-subset patch operation. The Builder needs `add`/`replace`/`remove`
@@ -69,10 +70,10 @@ export function applyJsonPatchesRaw(
     // one is refused so the caller learns it, removing one is fine.
     const retired =
       patch.op === 'remove' ? undefined : retiredSpecKeyOf(patch.path, 'value' in patch ? patch.value : undefined);
-    if (retired === 'permissions.subAgents') {
+    if (retired === RETIRED_PERMISSION_PATH) {
       throw new IllegalSpecState(
         `Patch #${String(i)} (${patch.op} ${patch.path}) refused: a capability plugin never consults an agent ` +
-          '(permissions.subAgents / ctx.subAgent). It returns data to the agent that calls it.',
+          `(${RETIRED_PERMISSION_PATH} / ctx.${RETIRED_CTX_ACCESSOR}). It returns data to the agent that calls it.`,
       );
     }
     if (retired !== undefined) {

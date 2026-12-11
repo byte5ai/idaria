@@ -1,7 +1,7 @@
 /**
  * Import-time risk scan for skill content (untrusted-by-default, #391).
  *
- * Imported SKILL.md is third-party text that becomes a sub-agent's system
+ * Imported SKILL.md is third-party text that becomes a helper's system
  * prompt once attached and run. This is a lightweight, heuristic pre-activation
  * check: it surfaces likely prompt-injection / instruction-smuggling patterns so
  * the human sees them before confirming an import. It is deliberately
@@ -226,7 +226,7 @@ const SYNC_VERIFIERS: readonly Verifier[] = [regexPatternVerifier];
  * invoked separately by the verdict service, never from this import-time path.
  *
  * #1219 — `description` is scanned as well: it is the routing text of the
- * sub-agent's delegation tool, so it reaches the PARENT orchestrator's system
+ * helper's delegation tool, so it reaches the PARENT orchestrator's system
  * prompt and tool list, a wider audience than the body. It is scanned as text
  * ahead of the body, so the verifiers need no new parameter.
  */

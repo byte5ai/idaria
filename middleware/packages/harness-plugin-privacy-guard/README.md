@@ -28,7 +28,7 @@ model would narrate success) and register a renderable 1-row dataset that a
 later `v4_render_answer` could materialize as if the error were data. The
 decision lives at the dispatch seams (`Orchestrator.dispatchTool`,
 `Orchestrator.guardReplayResult`, `ToolDispatchService`,
-`LocalSubAgent.dispatch`), which use `isGuardedControlFlowResult` and
+`LocalHelper.dispatch`), which use `isGuardedControlFlowResult` and
 `guardControlFlowResult` from `@idaria/orchestrator` (`toolErrorRedaction.ts`).
 The text behind `Error:` comes back to this package through
 `redactToolErrorText` (`src/toolErrorRedact.ts`): identity-type C0 spans (dates

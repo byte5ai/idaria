@@ -1,12 +1,12 @@
 /**
- * #2301 (ADR-0268) — a CLI sub-agent inside a guarded turn works under the
+ * #2301 (ADR-0268) — a CLI helper inside a guarded turn works under the
  * calling turn's Privacy Shield the way the main turn does.
  *
  * Its own tools are interned by `ToolDispatchService` through the ambient
- * handle already (ADR-0195), so the sub-agent model only sees digests. Without
+ * handle already (ADR-0195), so the helper model only sees digests. Without
  * the v4 verb tools it could not filter, group or count those datasets, and its
  * tool inputs kept the prompt surrogates. Under the caller's handle the
- * sub-agent now gets:
+ * helper now gets:
  *
  *  - the v4 verb tools (`v4_filter`, `v4_aggregate`, …) over the same loopback
  *    server, served by the caller's handle — the datasets are the turn's;
@@ -15,7 +15,7 @@
  *    `Orchestrator.cliTurnPrivacy` does for the main turn.
  *
  * `v4_render_answer` stays with the calling turn: a render is the turn's
- * answer, and a sub-agent's answer is an input to that turn, not the answer.
+ * answer, and a helper's answer is an input to that turn, not the answer.
  */
 
 import type { LoopbackDispatch } from './cliMemoryTool.js';
@@ -28,15 +28,15 @@ import {
 import type { DispatchableToolSpec } from './toolDispatchService.js';
 import { V4_RENDER_TOOL_NAME } from './v4RenderSideChannel.js';
 
-/** The directive appended to a guarded CLI sub-agent's system prompt. */
-export const CALLER_PRIVACY_SUB_AGENT_DIRECTIVE = [
+/** The directive appended to a guarded CLI helper's system prompt. */
+export const CALLER_PRIVACY_HELPER_DIRECTIVE = [
   '# DATENSCHUTZ (Privacy Shield)',
   'Werkzeug-Ergebnisse kommen als Datensatz-Übersicht (Digest) mit Platzhaltern statt echter Werte.',
   'Zum Filtern, Sortieren, Gruppieren, Zählen und Aggregieren nutze die `v4_*`-Werkzeuge auf der Datensatz-ID.',
   'Gib Platzhalter unverändert weiter; deine Antwort geht an den aufrufenden Agenten, der die Darstellung übernimmt.',
 ].join('\n');
 
-/** The v4 verb tools a guarded sub-agent gets: all but the render tool. */
+/** The v4 verb tools a guarded helper gets: all but the render tool. */
 export function callerPrivacyTools(handle: PrivacyTurnHandle): readonly DispatchableToolSpec[] {
   // A provider without the v4 data plane offers nothing to add.
   if (typeof handle.v4ToolSpecs !== 'function') return [];
@@ -51,7 +51,7 @@ export function callerPrivacyTools(handle: PrivacyTurnHandle): readonly Dispatch
 }
 
 /**
- * The sub-agent's loopback dispatch under the caller's handle: `v4_*` verbs
+ * The helper's loopback dispatch under the caller's handle: `v4_*` verbs
  * served by the handle (the render tool is refused), every other call with
  * the prompt surrogates restored in its input and its result re-masked.
  */
@@ -63,7 +63,7 @@ export function withCallerPrivacyDispatch(
     dispatch: async (name, toolInput, options) => {
       if (name === V4_RENDER_TOOL_NAME) {
         return {
-          content: `Error: \`${V4_RENDER_TOOL_NAME}\` is not available to a sub-agent; answer in prose, the calling agent renders.`,
+          content: `Error: \`${V4_RENDER_TOOL_NAME}\` is not available to a helper; answer in prose, the calling agent renders.`,
           isError: true,
         };
       }

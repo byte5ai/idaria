@@ -223,7 +223,7 @@ import {
   unreadableToolResultNotice,
   resolveEffectivePrivacyMode,
 } from '@idaria/plugin-api';
-import { repeatRefusedNotice } from './subAgentUnknownOutcome.js';
+import { repeatRefusedNotice } from './helperUnknownOutcome.js';
 import {
   REENTRY_ABANDONED,
   SubEventRecorder,
@@ -459,7 +459,7 @@ function messagesCarryImages(messages: ReadonlyArray<{ content: unknown }>): boo
 import { steeringBus } from './steeringBus.js';
 import { kernelGraphReadView } from './kernelTurnIdentity.js';
 import { uploadTurnFieldOf } from './uploadTurnFacts.js';
-import { MEMORY_TOOL_NAME } from './registry/subAgentMemoryTool.js';
+import { MEMORY_TOOL_NAME } from './registry/helperMemoryTool.js';
 import {
   installAgentTurns,
   runGeneratorInAgentTurn,
@@ -700,7 +700,7 @@ function pickKernelNative(
  * not the first build's, which no turn drains any more. The orchestrator's own
  * loop and the subscription-CLI dispatcher do not go through it at all (they
  * use the build's own instances, see {@link isKernelNativeRegistration}); this
- * covers the remaining registry readers (sub-agent tool refs, plugin
+ * covers the remaining registry readers (helper tool refs, plugin
  * `tools.invoke`).
  */
 const latestKernelInstances = new WeakMap<NativeToolRegistry, KernelNativeInstances>();
@@ -1130,7 +1130,7 @@ export interface OrchestratorOptions {
    * `ctx.services.get(PRIVACY_REDACT_SERVICE_NAME)` per call.
    *
    * When set, every `messages.create` / `messages.stream` site in the
-   * call tree (main agent + sub-agents) tokenises outbound payloads and
+   * call tree (main agent + helpers) tokenises outbound payloads and
    * restores tokens on inbound text. The aggregated PII-free receipt is
    * attached to the returned `ChatTurnResult.privacyReceipt`.
    */
@@ -1152,15 +1152,15 @@ export interface OrchestratorOptions {
    * value stored on that installed plugin's registry entry. Used by the
    * bypass resolver to look up `_privacy_mode` on:
    *   - a domain tool's owning agent plugin (via DomainTool.agentId)
-   *   - a sub-agent's owning agent plugin (via
-   *     turnContext.subAgentOwnerPluginId)
+   *   - a helper's owning agent plugin (via
+   *     turnContext.helperOwnerPluginId)
    * neither of which is reachable through the per-tool `readConfig`
    * closure attached to NativeToolRegistry entries.
    *
    * Caller (the harness runtime) wires this as
    * `(agentId, key) => installedRegistry.get(agentId)?.config?.[key]`.
    * Absent ⇒ only kernel-tool bypass works (pre-Slice-2.5-extension
-   * behaviour), domain/sub-agent tools always run guarded.
+   * behaviour), domain/helper tools always run guarded.
    */
   pluginConfigGet?: (
     agentId: string,
@@ -2218,9 +2218,9 @@ async function restoreFollowUpsForUser(
   return out;
 }
 
-// `MEMORY_TOOL_NAME` now lives in `registry/subAgentMemoryTool.ts` so the
-// orchestrator's dispatch and the sub-agent grant adapter cannot drift apart
-// (#904) — a sub-agent path keyed on a different literal would silently reopen
+// `MEMORY_TOOL_NAME` now lives in `registry/helperMemoryTool.ts` so the
+// orchestrator's dispatch and the helper grant adapter cannot drift apart
+// (#904) — a helper path keyed on a different literal would silently reopen
 // the unscoped-store bypass.
 const MEMORY_TOOL_TYPE = 'memory_20250818';
 const MEMORY_BETA_HEADER = 'context-management-2025-06-27';
@@ -3018,7 +3018,7 @@ Regeln:
 /**
  * Per-slot state for the parallel tool-dispatch loop in chatStreamInner.
  * Each slot owns its dispatch promise, observer event queue, optional
- * invocation handle (sub-agent timing), and per-slot heartbeat clock.
+ * invocation handle (helper timing), and per-slot heartbeat clock.
  * `settled` flips when the promise resolves; `output`, `isError`, and
  * `durationMs` are populated at that point.
  */
@@ -3235,12 +3235,12 @@ function isMcpServerBypassInForce(serverId: string | undefined, toolName: string
 /**
  * Per-tool dispatch deadline (W0-2). Every tool of an iteration is dispatched
  * into one `Promise.allSettled` (non-streaming) / race loop (streaming), so a
- * single sub-agent that never returns used to pin the WHOLE parallel batch for
+ * single helper that never returns used to pin the WHOLE parallel batch for
  * the rest of the turn — there was no per-tool timeout anywhere.
  *
- * 240s is deliberately generous: a domain sub-agent runs its own multi-iteration
+ * 240s is deliberately generous: a domain helper runs its own multi-iteration
  * LLM loop with its own tool calls, so p99 legitimately reaches tens of seconds.
- * Operators whose Odoo/Confluence sub-agents run longer raise it via
+ * Operators whose Odoo/Confluence helpers run longer raise it via
  * `IDARIA_TOOL_DISPATCH_TIMEOUT_MS`; `0` disables the deadline entirely.
  *
  * ── ORDERING INVARIANT (W3-A) ───────────────────────────────────────────────
@@ -3250,7 +3250,7 @@ function isMcpServerBypassInForce(serverId: string | undefined, toolName: string
  * sits above the 60 s per-request idle budget.
  *
  * The default was 120 s, i.e. INSIDE the 180 s MCP ceiling. An MCP-backed
- * sub-agent legitimately streaming progress notifications for its full
+ * helper legitimately streaming progress notifications for its full
  * allowance was therefore killed by the OUTER bound first: the tighter schranke
  * was the outer one, which is backwards, and the model got a generic
  * dispatch-deadline error instead of the MCP layer's own diagnosis (which the
@@ -3365,8 +3365,8 @@ function throwIfTurnAborted(): void {
 }
 
 /**
- * Wrap a slot observer so sub-agent events emitted AFTER the deadline are
- * dropped. A sub-agent that keeps running past its abort would otherwise keep
+ * Wrap a slot observer so helper events emitted AFTER the deadline are
+ * dropped. A helper that keeps running past its abort would otherwise keep
  * pushing `sub_tool_use`/`sub_tool_result` events into a turn that already
  * moved on — the same late-write class the discarded result guards against.
  */
@@ -4015,7 +4015,7 @@ export class Orchestrator {
     const agentId = this.agentId;
     // OB-77 — append THIS iteration's entries onto the turn-cumulative
     // trace BEFORE running the pipeline so the multi-domain trigger sees
-    // every tool the agent has used so far in this turn (sub-agents
+    // every tool the agent has used so far in this turn (helpers
     // typically run one tool per iteration, so a per-iteration view of
     // the trace would never reach ≥2 distinct domains in turns where
     // they're called sequentially — exactly the lead-use-case shape).
@@ -4909,7 +4909,7 @@ export class Orchestrator {
    * flagged `unprotected`.
    *
    * Never throws: every step is best-effort, as on the in-process path, and a
-   * turn without a session scope (a CLI sub-agent's single shot) writes nothing.
+   * turn without a session scope (a CLI helper's single shot) writes nothing.
    */
   public async recordCliTurn(
     input: ChatTurnInput,
@@ -6547,7 +6547,7 @@ export class Orchestrator {
     // Privacy-Proxy Slice 2.1 hook. When a `privacy.redact@1` provider is
     // registered, mint a per-turn handle scoped to (sessionScope, turnId)
     // and thread it through the AsyncLocalStorage so every `messages.create`
-    // / `messages.stream` site in the call tree (main + sub-agents) picks
+    // / `messages.stream` site in the call tree (main + helpers) picks
     // it up implicitly. After `chatInContext` returns we drain the
     // turn-aggregated receipt and attach it to the result. Minted before the
     // screening gate: the screener gets the turn's masked text too.
@@ -6700,7 +6700,7 @@ export class Orchestrator {
         toolCall,
         dataSideChannel,
         // Per-orchestrator isolation: expose THIS Agent's identity to the
-        // per-call MemoryAccessor (plugin/sub-agent memory namespacing).
+        // per-call MemoryAccessor (plugin/helper memory namespacing).
         agentSlug: this.agentId,
         // Human user id — dispatch-time consumers (MCP→KG ingestion) attribute
         // per-user data with it.
@@ -6722,7 +6722,7 @@ export class Orchestrator {
         // #1543 — this turn's render provenance notes, for the persisted row.
         renderProvenance: { notes: [] },
         graphReadScope: {},
-        // Where this turn's model calls run — the sub-agents' fallback.
+        // Where this turn's model calls run — the helpers' fallback.
         orchestratorExecution: {},
         ...(parent?.chatParticipants
           ? { chatParticipants: parent.chatParticipants }
@@ -6804,7 +6804,7 @@ export class Orchestrator {
         }
         // The ONE authoritative check that a verifier re-entry stayed inside
         // the first run's results. The tool loop stops at the first refused
-        // miss (post-batch), but a sub-agent loop folds the refusal into an
+        // miss (post-batch), but a helper loop folds the refusal into an
         // answer of its own — this catches that.
         // The pass's privacy scope is closed here, exactly once: the abort
         // below is not closed again by `closePassOnThrow`.
@@ -7148,13 +7148,13 @@ export class Orchestrator {
    *    unreplayable: its provenance exists only in the dispatch that produced
    *    it (replayed, it would be interned as data and its card lost), and a
    *    re-entry that needs it is abandoned;
-   *  - a domain tool whose sub-agent interned datasets or ran a bypassed tool
+   *  - a domain tool whose helper interned datasets or ran a bypassed tool
    *    under Privacy Shield is RE-RUN on a re-entry: its answer is prose over
    *    datasets that lived in the first run's privacy scope, which ended with
    *    that run. Re-run, its inner calls replay at their own seam and are
    *    interned again in the re-entry's scope, so the bridge still carries
    *    real rows;
-   *  - anything else is replayed as the raw result, with the sub-agent events
+   *  - anything else is replayed as the raw result, with the helper events
    *    its dispatch emitted.
    */
   private replayRecordFor(
@@ -7356,7 +7356,7 @@ export class Orchestrator {
   }
 
   /**
-   * Publish where this turn runs into its context, so a sub-agent whose own
+   * Publish where this turn runs into its context, so a helper whose own
    * model fails can continue on it (`TurnContextValue.orchestratorExecution`).
    */
   private static publishTurnExecution(exec: TurnExecution): void {
@@ -7431,7 +7431,7 @@ export class Orchestrator {
   /**
    * #332 Layer 3 — resolve the per-turn forced-delegation obligation. Returns
    * the obligation tool name (only when it is one of THIS orchestrator's
-   * whitelisted sub-agents — unknown names are ignored) and the matching
+   * whitelisted helpers — unknown names are ignored) and the matching
    * `tool_choice` payload to force it. Shared by both the streaming and
    * non-streaming loops.
    */
@@ -7696,7 +7696,7 @@ export class Orchestrator {
    * modes pays nothing extra. Never throws — falls back to no mode
    * (`mode: undefined`, the agent's default behaviour).
    *
-   * The selection is the agent's internal helper (INV-1): it runs inside the
+   * The selection is the agent's helper (INV-1): it runs inside the
    * agent's turn context (usage booked on the turn) and on a model the
    * agent's policy allows — the routing classifier tier when the policy is
    * `auto` and triage is configured, otherwise the policy's primary
@@ -7922,7 +7922,7 @@ export class Orchestrator {
     const nudgeCounter = createNudgeTurnCounter();
     // Palaia Phase 8 (OB-77) — turn-cumulative tool trace. Each iteration
     // appends its tool-uses; the pipeline's multi-domain trigger reads the
-    // cumulative array, NOT just the current iteration. Sub-agents tend to
+    // cumulative array, NOT just the current iteration. Helpers tend to
     // run one tool per iteration, so a per-iteration view would never see
     // the cross-domain shape the lead heuristic looks for.
     const nudgeTrace: Array<{
@@ -8019,7 +8019,7 @@ export class Orchestrator {
     let forceFinalize = false;
 
     // #332 Layer 3 — forced-delegation obligation (OB-31 ported to the
-    // orchestrator). When the input names a whitelisted sub-agent that MUST be
+    // orchestrator). When the input names a whitelisted helper that MUST be
     // consulted, the harness escalates ONCE with a forced tool_choice + a
     // synthetic reminder if the turn would otherwise end without it.
     const { obligationTool, forceObligation: forceObligationFor } =
@@ -8417,7 +8417,7 @@ export class Orchestrator {
         // chatStreamInner.
         toolCalls += toolUses.length;
         // #332 Layer 3 — mark the obligation satisfied as soon as the named
-        // sub-agent is actually dispatched this turn.
+        // helper is actually dispatched this turn.
         if (
           obligationTool &&
           toolUses.some((u: ContentBlock) => u.name === obligationTool)
@@ -8432,7 +8432,7 @@ export class Orchestrator {
             : undefined;
         });
         const metas: ToolDispatchMeta[] = toolUses.map(() => ({ replayed: false }));
-        // #1502 — counts each sub-agent's inner results for the hook payload.
+        // #1502 — counts each helper's inner results for the hook payload.
         const subToolTally = new SubToolOutcomeTally();
         const settled = await Promise.allSettled(
           toolUses.map((use: ContentBlock, i: number) =>
@@ -9074,7 +9074,7 @@ export class Orchestrator {
     // tool-use id, so track id→name from tool_use events to label
     // onAfterToolCall.
     const toolNameById = new Map<string, string>();
-    // #1502 — inner sub-agent results per top-level call, for the hook payload.
+    // #1502 — inner helper results per top-level call, for the hook payload.
     const subToolTally = new SubToolOutcomeTally();
     // Set once this turn registered with the steering bus: `finally` ends
     // only a registration this turn made.
@@ -9227,7 +9227,7 @@ export class Orchestrator {
         ) {
           // The stream's authoritative re-entry check: a pass that needed a
           // call outside the first run ends as an error, whichever loop folded
-          // the refusal (the tool loop's post-batch check, or a sub-agent's).
+          // the refusal (the tool loop's post-batch check, or a helper's).
           // Its privacy scope is closed once, here.
           if (!privacySettled) {
             await this.closeAbandonedReentry(toolReplayLedger, bound, privacyHandle, turnId, input);
@@ -10083,7 +10083,7 @@ export class Orchestrator {
         );
         // #2217 — a tool-less turn never dispatches, whatever the model sent.
         assertNoToolUseInToolsOffTurn(input, toolUses);
-        // #332 Layer 3 — obligation satisfied once the named sub-agent runs.
+        // #332 Layer 3 — obligation satisfied once the named helper runs.
         if (
           obligationTool &&
           toolUses.some((u: ContentBlock) => u.name === obligationTool)
@@ -10504,7 +10504,7 @@ export class Orchestrator {
    * Build a {@link ParallelSlot} for one tool_use block: starts the dispatch
    * promise, sets up the per-slot sub-event queue and observer, opens an
    * invocation timer if the tool is non-native (i.e. delegated to a
-   * sub-agent that emits its own iterations + tool calls).
+   * helper that emits its own iterations + tool calls).
    */
   private prepareStreamSlot(
     use: ContentBlock,
@@ -10563,7 +10563,7 @@ export class Orchestrator {
   }
 
   /**
-   * Build the per-slot {@link AskObserver} that buffers sub-agent events
+   * Build the per-slot {@link AskObserver} that buffers helper events
    * into the slot's queue. The race-loop drains the queue on each tick
    * (since generators can't yield from inside callbacks). Each event is
    * also forwarded to the run-trace collector's observer when present.
@@ -10714,7 +10714,7 @@ export class Orchestrator {
 
   /**
    * W0-2 — every tool dispatch runs under a per-tool deadline. Without it a
-   * single hung sub-agent (`domainQueryTool` awaits `agent.ask()` with no
+   * single hung helper (`domainQueryTool` awaits `agent.ask()` with no
    * abort) blocks the entire `Promise.allSettled` batch for the whole turn.
    *
    * On timeout the slot resolves with a structured `Error:` string and the
@@ -10853,7 +10853,7 @@ export class Orchestrator {
   /**
    * #1544 — whether a tool's handler gets the model's input as written
    * (placeholders kept) instead of the user's restored values: intern-exempt
-   * tools that run on model input, and a domain tool that asks a sub-agent
+   * tools that run on model input, and a domain tool that asks a helper
    * model (its input is a question for a model). A top-level MCP grant is
    * registered as a domain tool too but calls its server directly
    * (`mcpGrantToDomainTool`), and `consult` hands its input to a colleague
@@ -10945,22 +10945,22 @@ export class Orchestrator {
       return replayMissNotice(name);
     }
     const replay = decision?.action === 'replay' ? decision.record : undefined;
-    // Privacy Shield v4 — sub-agent data-plane bridge. A domain tool wraps a
-    // LocalSubAgent that runs its own LLM loop behind the SAME v4 boundary:
+    // Privacy Shield v4 — helper data-plane bridge. A domain tool wraps a
+    // LocalHelper that runs its own LLM loop behind the SAME v4 boundary:
     // every result it fetches is interned, so its LLM only ever sees
     // `[masked]` and the prose answer it returns has `[masked]` baked in.
     // Re-interning that prose would destroy the real values for good. So for
     // a domain tool we run the dispatch in a nested scope carrying a fresh
-    // `subAgentDatasetSink`; the sub-agent pushes every datasetId it interns
+    // `helperDatasetSink`; the helper pushes every datasetId it interns
     // into it, and below we hand the parent agent the digests of those REAL
     // datasets by reference instead of re-interning the prose.
-    const subAgentSink: string[] = [];
+    const helperSink: string[] = [];
     // Slice 2.5 — mutable flag that captures whether any tool call inside
     // a domain-tool dispatch honored the operator's per-plugin `bypass`
-    // setting. Read after the sub-agent loop returns so we can decide
-    // whether to pass the narration through raw (sub-agent already saw
+    // setting. Read after the helper loop returns so we can decide
+    // whether to pass the narration through raw (helper already saw
     // real values, its synthesis carries them) or intern as before.
-    const subAgentBypassFlag = { value: false };
+    const helperBypassFlag = { value: false };
     // #570 — provenance receipt for an MRTR sentinel minted DURING this
     // dispatch. Scoped per call (never per turn) so two MCP tools parking in
     // the same `allSettled` batch cannot exempt each other's results. Only
@@ -10982,7 +10982,7 @@ export class Orchestrator {
     // AsyncLocalStorage, so it survives the turn-context re-scopes of the
     // skill-binding and plugin `ctx.mcp` paths. See `mcpAuthPromptMint.ts`.
     const mcpAuthPromptMint = new McpAuthPromptMint();
-    // A domain tool's sub-agent events are recorded with its result, so a
+    // A domain tool's helper events are recorded with its result, so a
     // replay hands the re-entry's trace the same inner calls and postconditions.
     const recorder =
       tracked?.mode === 'record' && tracked.retainsResults && this.domainToolsByName.has(name)
@@ -10991,11 +10991,11 @@ export class Orchestrator {
     const dispatchObserver = recorder?.observer ?? observer;
     // #1544 — a native or MCP tool runs on the values the user wrote, not on
     // the prompt placeholders the model saw. A domain tool's input is the
-    // question for its sub-agent's model, so it keeps the placeholders; the
-    // sub-agent restores them for its own inner tools (`LocalSubAgent`).
+    // question for its helper's model, so it keeps the placeholders; the
+    // helper restores them for its own inner tools (`LocalHelper`).
     // A top-level MCP grant is registered as a domain tool too, but calls its
     // server directly (`mcpGrantToDomainTool`): only a tool WITHOUT an MCP
-    // server id runs a sub-agent model.
+    // server id runs a helper model.
     // #1841 / ADR-0191 — a `memory` note is stored with the user's values
     // (restored with the turn's full map), never with this turn's
     // placeholders, which a later turn mints for other values.
@@ -11018,18 +11018,18 @@ export class Orchestrator {
         this.domainToolsByName.has(name)
       ) {
         // Slice 2.5 — stash the domain tool's owning agent plugin id so
-        // the sub-agent's inner tool calls can resolve bypass via the
+        // the helper's inner tool calls can resolve bypass via the
         // same plugin's `_privacy_mode` setting.
         const domainToolAgentId = this.domainToolsByName.get(name)?.agentId;
         return runWithMcpAuthPromptMint(mcpAuthPromptMint, () =>
           turnContext.run(
             {
               ...ctx,
-              subAgentDatasetSink: subAgentSink,
-              subAgentBypassFlag,
+              helperDatasetSink: helperSink,
+              helperBypassFlag,
               mcpInputSentinelMint,
               ...(domainToolAgentId !== undefined
-                ? { subAgentOwnerPluginId: domainToolAgentId }
+                ? { helperOwnerPluginId: domainToolAgentId }
                 : {}),
             },
             () =>
@@ -11041,7 +11041,7 @@ export class Orchestrator {
         // #570 — MCP tools reach dispatch as NATIVE tools (`mcpNativeHandler`),
         // not as domain tools, so the branch above never covers them. They need
         // the same per-dispatch scope for the mint box and nothing else: the
-        // sub-agent sinks stay out, so this scope is a plain copy of the turn
+        // helper sinks stay out, so this scope is a plain copy of the turn
         // context plus the receipt.
         return runWithMcpAuthPromptMint(mcpAuthPromptMint, () =>
           turnContext.run(
@@ -11112,9 +11112,9 @@ export class Orchestrator {
     // happened and is not undone:
     //   - MCP mutations on the remote server, and their `mcp_call_log` rows;
     //   - knowledge-graph and memory writes performed by the tool itself;
-    //   - datasets a sub-agent interned via `privacy.internToolResultV4`, which
+    //   - datasets a helper interned via `privacy.internToolResultV4`, which
     //     register on the TURN's `privacyHandle` and therefore outlive this
-    //     abort (the local `subAgentSink` array is discarded with the slot, but
+    //     abort (the local `helperSink` array is discarded with the slot, but
     //     the registration is not — the privacy contract exposes no per-dataset
     //     drop, only `finalizeTurn`, so unwinding it needs a new API on the
     //     published `@idaria/plugin-api` surface, not a change here).
@@ -11148,8 +11148,8 @@ export class Orchestrator {
         name,
         input,
         this.replayRecordFor(name, result, rawResult!, privacy !== undefined, {
-          sink: subAgentSink,
-          bypass: subAgentBypassFlag,
+          sink: helperSink,
+          bypass: helperBypassFlag,
           sentinelMint: mcpInputSentinelMint,
           authPromptMint: mcpAuthPromptMint,
           recorder,
@@ -11331,9 +11331,9 @@ export class Orchestrator {
       // not know personal fields.
       const bypass = (await personalFieldsWithheld()) ? undefined : privacy.checkBypass(name);
       if (bypass !== undefined) {
-        // Mark the enclosing sub-agent scope (if any) so the parent
-        // dispatch knows the sub-agent saw real values.
-        const flag = turnContext.current()?.subAgentBypassFlag;
+        // Mark the enclosing helper scope (if any) so the parent
+        // dispatch knows the helper saw real values.
+        const flag = turnContext.current()?.helperBypassFlag;
         if (flag) flag.value = true;
         // A replayed bypass is on the first run's receipt already; the
         // request's merged receipt lists it once (`requestReceipts.ts`).
@@ -11360,29 +11360,29 @@ export class Orchestrator {
           keepDirectives: this.domainToolsByName.get(name)?.mcpServerId === undefined,
         });
       }
-      // Sub-agent bridge: the sub-agent interned ≥1 dataset this dispatch —
+      // Helper bridge: the helper interned ≥1 dataset this dispatch —
       // pass those REAL datasets up by reference so the parent agent's
       // `v4_render_answer` resolves ground truth, not the `[masked]` prose.
-      if (subAgentSink.length > 0) {
+      if (helperSink.length > 0) {
         try {
-          const bridged = await privacy.subAgentResultV4({
+          const bridged = await privacy.helperResultV4({
             narration: result,
-            datasetIds: subAgentSink,
+            datasetIds: helperSink,
           });
           return bridged.resultText;
         } catch (err) {
-          // The provider was handed the sub-agent's narration, which its error
+          // The provider was handed the helper's narration, which its error
           // can quote: class and code only in the log.
           console.warn(
-            `[orchestrator.dispatchTool:${name}] privacy.subAgentResultV4 threw ${errorClassForLog(err)} — interning prose instead`,
+            `[orchestrator.dispatchTool:${name}] privacy.helperResultV4 threw ${errorClassForLog(err)} — interning prose instead`,
           );
         }
       }
-      // Slice 2.5 — sub-agent ran in bypass mode for at least one of its
+      // Slice 2.5 — helper ran in bypass mode for at least one of its
       // tool calls. Its narration already carries real values (the sub-
       // agent's LLM read them directly), so re-interning the prose would
       // mask the synthesis the user actually asked for. Pass raw.
-      if (subAgentBypassFlag.value && subAgentSink.length === 0) {
+      if (helperBypassFlag.value && helperSink.length === 0) {
         return capToolResultText(remaskEchoedValues(privacy, result), {
           keepDirectives: this.domainToolsByName.get(name)?.mcpServerId === undefined,
         });
@@ -11513,7 +11513,7 @@ export class Orchestrator {
       domainToolAgentId: (toolName) => domainTools.get(toolName)?.agentId,
       isDomainTool: (toolName) => domainTools.has(toolName),
       pluginConfigGet: this.pluginConfigGet,
-      subAgentOwner: () => turnContext.current()?.subAgentOwnerPluginId,
+      helperOwner: () => turnContext.current()?.helperOwnerPluginId,
       env: process.env,
     });
     return createPrivacyTurnHandle({
@@ -11719,8 +11719,8 @@ export class Orchestrator {
       // #904 — publish THIS turn's scoped memory handler (`memoryHandler`
       // above: the turn-bound stack when one is bound, the build-time
       // agent-scoped one otherwise) for the lifetime of the delegation, so a
-      // sub-agent granted the native `memory` tool writes through the same
-      // store the parent's own dispatch uses. Without it the sub-agent resolved
+      // helper granted the native `memory` tool writes through the same
+      // store the parent's own dispatch uses. Without it the helper resolved
       // `memory` from the process-wide registry, whose handler is the memory
       // PROVIDER plugin's — bound to the undecorated root, i.e. outside both
       // the per-agent `orchestrator:<slug>:*` subtree and the chat-context ACL.
@@ -11728,14 +11728,14 @@ export class Orchestrator {
       // Ambient here, an explicit parameter in `dispatchTool*`: `DomainTool`'s
       // contract is `handle(input, observer)` and has no seam for a third
       // argument. What makes that acceptable is the direction of failure — a
-      // lost scope makes the sub-agent's memory tool REFUSE the call
-      // (`SUB_AGENT_MEMORY_UNBOUND_ERROR`), it never falls back to anything
+      // lost scope makes the helper's memory tool REFUSE the call
+      // (`HELPER_MEMORY_UNBOUND_ERROR`), it never falls back to anything
       // wider. Deny on loss, never widen.
       const ctx = turnContext.current();
       if (memoryHandler === undefined || ctx === undefined) {
         return domainTool.handle(input, observer);
       }
-      return turnContext.run({ ...ctx, subAgentMemoryHandler: memoryHandler }, () =>
+      return turnContext.run({ ...ctx, helperMemoryHandler: memoryHandler }, () =>
         Promise.resolve(domainTool.handle(input, observer)),
       );
     }
@@ -11894,8 +11894,8 @@ export class Orchestrator {
    * next iteration onwards because `buildToolsList()` iterates the map
    * live. The Orchestrator simply does not mention them in the preamble.
    */
-  /** Live snapshot of the registered sub-agent (`ask_<slug>`) DomainTools.
-   *  Used by the #309 CLI agent-runtime to expose sub-agents to `claude -p`
+  /** Live snapshot of the registered helper (`ask_<slug>`) DomainTools.
+   *  Used by the #309 CLI agent-runtime to expose helpers to `claude -p`
    *  over the loopback MCP bridge (they attach post-activate, so this must be
    *  read live, not captured at build time). */
   listDomainTools(): readonly DomainTool[] {
@@ -11960,7 +11960,7 @@ export class Orchestrator {
     pluginId: string | undefined,
     orchestratorScope?: string,
   ): boolean {
-    // A tool another orchestrator registered for itself (deferred sub-agent
+    // A tool another orchestrator registered for itself (deferred helper
     // tools) is that orchestrator's alone.
     if (orchestratorScope !== undefined && orchestratorScope !== this.agentId) return false;
     // Spec 2042 §5.4 — answering a consultation narrows every path, also the
@@ -11971,9 +11971,9 @@ export class Orchestrator {
     // #2060 — a facilitator keeps its stricter rule: its granted plugins' tools only.
     if (this.grantedToolsOnly) return this.isPluginGranted(pluginId);
     // ADR-0366 — a tool no plugin owns is a base module or a kernel capability.
-    // A tool scoped to this agent (its internal helpers) is its own.
+    // A tool scoped to this agent (its helpers) is its own.
     if (pluginId === undefined && orchestratorScope === undefined) {
-      // A domain tool without an owner (MCP grant, internal helper) reaches
+      // A domain tool without an owner (MCP grant, helper) reaches
       // this method from the subscription-CLI and public-MCP dispatchers; it
       // is not a kernel registration and keeps the domain-tool rule.
       const domainTool = this.domainToolsByName.get(name);
@@ -12006,7 +12006,7 @@ export class Orchestrator {
 
   /**
    * The grant check for a domain tool (plugin domain tools, MCP grants,
-   * internal helpers, `consult`). ADR-0366 — on a base-only agent only
+   * helpers, `consult`). ADR-0366 — on a base-only agent only
    * `consult` passes.
    */
   private isDomainToolGranted(tool: DomainTool): boolean {
@@ -12031,8 +12031,8 @@ export class Orchestrator {
   /**
    * #2050 — does this agent hold the native tool `name` itself: registered,
    * and its owning plugin (if any) granted here? The subset rule for its
-   * internal helpers' native grants, asked by the Agent Builder on save and by
-   * every helper tool call (`subAgentToolHydration.ts`).
+   * helpers' native grants, asked by the Agent Builder on save and by
+   * every helper tool call (`helperToolHydration.ts`).
    */
   holdsNativeTool(name: string): boolean {
     const reg = this.nativeTools.get(name);
@@ -12099,7 +12099,7 @@ export class Orchestrator {
     ];
   }
 
-  /** Opens a run-trace invocation for a domain tool; an internal helper's run
+  /** Opens a run-trace invocation for a domain tool; a helper's run
    *  is flagged so it is never listed as a consulted agent (#2050). */
   private beginDomainInvocation(
     collector: RunTraceCollector,
@@ -12109,7 +12109,7 @@ export class Orchestrator {
     return collector.beginInvocation(
       toolName,
       tool?.agentId,
-      tool?.internalHelper ? { internalHelper: true } : undefined,
+      tool?.helper ? { helper: true } : undefined,
     );
   }
 
@@ -12954,7 +12954,7 @@ export class Orchestrator {
     return {
       system: domain.agentId,
       effect: isWriteCapableTool(domain.writeCapabilities) ? 'write' : 'unknown',
-      subAgent: true,
+      helper: true,
     };
   }
 
@@ -13114,12 +13114,12 @@ export class Orchestrator {
         invoke: (input: unknown) => this.invokeFastPathMcpTool(tool, input),
       });
     }
-    // a sub-agent's own tools, `via` its domain tool: offered only while the
+    // a helper's own tools, `via` its domain tool: offered only while the
     // domain tool is; the fast path's allow-list + read classifier decide
     const names = new Set(out.map((d) => d.name));
     for (const tool of this.domainToolsByName.values()) {
-      if (tool.subAgentTools === undefined || tool.mcpServerId !== undefined || !offered.has(tool.name)) continue;
-      for (const inner of tool.subAgentTools()) {
+      if (tool.helperTools === undefined || tool.mcpServerId !== undefined || !offered.has(tool.name)) continue;
+      for (const inner of tool.helperTools()) {
         if (names.has(inner.name) || offered.has(inner.name)) continue;
         names.add(inner.name);
         out.push({
@@ -13128,7 +13128,7 @@ export class Orchestrator {
           input_schema: inner.input_schema,
           via: tool.name,
           ...(tool.agentId !== undefined ? { agentId: tool.agentId } : {}),
-          invoke: (input: unknown) => this.invokeFastPathSubAgentTool(tool, inner, input),
+          invoke: (input: unknown) => this.invokeFastPathHelperTool(tool, inner, input),
         });
       }
     }
@@ -13167,12 +13167,12 @@ export class Orchestrator {
   }
 
   /**
-   * Run a sub-agent's own tool for the deterministic fast path — `via` its
+   * Run a helper's own tool for the deterministic fast path — `via` its
    * domain tool, outside a model turn — with the checks a model turn would
    * make on that domain tool ({@link assertFastPathToolOffered}) and, like an
    * MCP read, only with an attributable caller of the kernel's turn scope.
    */
-  private async invokeFastPathSubAgentTool(
+  private async invokeFastPathHelperTool(
     tool: DomainTool,
     inner: { readonly name: string; handle(input: unknown): Promise<string> },
     input: unknown,

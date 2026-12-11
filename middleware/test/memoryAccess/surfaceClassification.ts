@@ -212,7 +212,7 @@ export const TOOLS: Readonly<Record<string, Classification>> = {
   'src/index.ts register name': none('registration callback for the routine and trigger tools above'),
   'src/platform/pluginContext.ts register spec.name': none('ctx.tools.register: a plugin\'s tools, listed above per plugin; their memory reads go through the accessors below'),
   'src/platform/pluginContext.ts registerHandler name': none('ctx.tools.registerHandler: handlers listed above per plugin'),
-  'src/agents/subAgentToolHydration.ts register r.name': none('deferred ask_<agent> tools: run another agent\'s turn, which recalls under its own bounds'),
+  'src/agents/helperToolHydration.ts register r.name': none('deferred ask_<agent> tools: run another agent\'s turn, which recalls under its own bounds'),
 };
 
 const pluginTurns = 'test/memoryAccess/canarySweepSuite.ts';
@@ -245,9 +245,9 @@ export const ACCESSORS: Readonly<Record<string, Classification>> = {
   'sql.transaction': operator('raw SQL; on the shared pool unless the plugin is an archetype with its own schema; needs an operator grant of permissions.sql'),
   'sql.runMigrations': none('the plugin\'s own migrations'),
   'sql.seedLedger': none('the plugin\'s own migration ledger'),
-  'subAgent.ask': none('asks another agent, whose turn recalls under its own bounds'),
-  'subAgent.has': none('presence check'),
-  'subAgent.list': none('agent ids'),
+  'helper.ask': none('asks another agent, whose turn recalls under its own bounds'),
+  'helper.has': none('presence check'),
+  'helper.list': none('agent ids'),
   'config.get': none('plugin config'),
   'config.require': none('plugin config'),
   'config.set': none('plugin config'),

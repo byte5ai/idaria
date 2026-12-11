@@ -17,7 +17,7 @@ import {
   detectBuildIntent,
   type BuilderEvent,
   type BuilderProviderResolver,
-  type BuilderSubAgentBuildOptions,
+  type BuilderHelperBuildOptions,
 } from '../../src/plugins/builder/builderAgent.js';
 import { BuilderLlmAccessError } from '../../src/plugins/builder/builderLlmAccess.js';
 import {
@@ -49,10 +49,10 @@ interface FakeAskScript {
   throws?: Error;
 }
 
-function makeFakeBuildSubAgent(
+function makeFakeBuildHelper(
   script: FakeAskScript,
   recordedTools: { value: ReadonlyArray<{ name: string }> } = { value: [] },
-): (opts: BuilderSubAgentBuildOptions) => { ask: (q: string, observer?: AskObserver) => Promise<string> } {
+): (opts: BuilderHelperBuildOptions) => { ask: (q: string, observer?: AskObserver) => Promise<string> } {
   return (opts) => {
     recordedTools.value = opts.tools.map((t) => ({ name: t.spec.name }));
     return {
@@ -102,8 +102,8 @@ interface Harness {
     tools?: BuilderTool<unknown, unknown>[];
     slotTypechecker?: SlotTypecheckService;
     resolveProvider?: BuilderProviderResolver;
-    buildSubAgent?: (
-      opts: BuilderSubAgentBuildOptions,
+    buildHelper?: (
+      opts: BuilderHelperBuildOptions,
     ) => { ask: (q: string, observer?: AskObserver) => Promise<string> };
   }) => BuilderAgent;
   dispose: () => Promise<void>;
@@ -149,9 +149,9 @@ async function createHarness(): Promise<Harness> {
         slotTypechecker: overrides?.slotTypechecker ?? noopSlotTypechecker,
         referenceCatalog,
         systemPromptSeed: async () => 'TEST-SEED',
-        buildSubAgent:
-          overrides?.buildSubAgent ??
-          makeFakeBuildSubAgent(overrides?.script ?? { finalText: 'ok' }),
+        buildHelper:
+          overrides?.buildHelper ??
+          makeFakeBuildHelper(overrides?.script ?? { finalText: 'ok' }),
         tools: (overrides?.tools as ReadonlyArray<BuilderTool<unknown, unknown>>) ?? [
           patchSpecTool as unknown as BuilderTool<unknown, unknown>,
           fillSlotTool as unknown as BuilderTool<unknown, unknown>,
@@ -232,10 +232,10 @@ describe('BuilderAgent.runTurn', () => {
     const vaultProvider = { kind: 'vault' } as unknown as LlmProvider;
     let current = bootProvider;
     const seenProviders: LlmProvider[] = [];
-    const inner = makeFakeBuildSubAgent({ finalText: 'ok' });
+    const inner = makeFakeBuildHelper({ finalText: 'ok' });
     const agent = harness.agentFor({
       resolveProvider: async () => ({ provider: current, modelId: FAKE_MODEL_ID }),
-      buildSubAgent: (opts) => {
+      buildHelper: (opts) => {
         // OM-101 made `provider` optional (absent on the subscription path);
         // this test only ever resolves API-path providers.
         if (opts.provider) seenProviders.push(opts.provider);
@@ -269,15 +269,15 @@ describe('BuilderAgent.runTurn', () => {
   // OM-101 — a subscription-only install (no API key anywhere) used to fail the
   // very first builder turn with `401 API key is invalid`, for a key it never
   // needed: the resolver built a metered Anthropic client unconditionally. The
-  // resolver now hands back a CLI model instead, and the sub-agent factory has
+  // resolver now hands back a CLI model instead, and the helper factory has
   // to receive it WITHOUT a provider — that absence is what proves nothing
   // reaches the Anthropic API on this path.
-  it('builds the sub-agent from a CLI model and no provider on the subscription path', async () => {
+  it('builds the helper from a CLI model and no provider on the subscription path', async () => {
     const seen: Array<{ provider: unknown; cliModel: unknown }> = [];
-    const inner = makeFakeBuildSubAgent({ finalText: 'ok' });
+    const inner = makeFakeBuildHelper({ finalText: 'ok' });
     const agent = harness.agentFor({
       resolveProvider: async () => ({ cliModel: 'opus', modelId: FAKE_MODEL_ID }),
-      buildSubAgent: (opts) => {
+      buildHelper: (opts) => {
         seen.push({ provider: opts.provider, cliModel: opts.cliModel });
         return inner(opts);
       },
@@ -385,8 +385,8 @@ describe('BuilderAgent.runTurn', () => {
     });
 
     let captured: string | null = null;
-    const captureBuildSubAgent = (
-      _opts: BuilderSubAgentBuildOptions,
+    const captureBuildHelper = (
+      _opts: BuilderHelperBuildOptions,
     ): { ask: (q: string, observer?: AskObserver) => Promise<string> } => ({
       async ask(q: string, _observer?: AskObserver): Promise<string> {
         captured = q;
@@ -404,7 +404,7 @@ describe('BuilderAgent.runTurn', () => {
       slotTypechecker: noopSlotTypechecker,
       referenceCatalog: harness.referenceCatalog,
       systemPromptSeed: async () => 'TEST-SEED',
-      buildSubAgent: captureBuildSubAgent,
+      buildHelper: captureBuildHelper,
       tools: [],
     });
 
@@ -441,7 +441,7 @@ describe('BuilderAgent.runTurn', () => {
       slotTypechecker: noopSlotTypechecker,
       referenceCatalog: harness.referenceCatalog,
       systemPromptSeed: async () => 'TEST-SEED',
-      buildSubAgent: () => ({
+      buildHelper: () => ({
         async ask(q: string): Promise<string> {
           captured = q;
           return 'ack';
@@ -530,7 +530,7 @@ describe('BuilderAgent.runTurn', () => {
   it('prefixes "Error:" when a builder tool returns { ok: false } so isError detection works', async () => {
     // Regression: read_reference returns a structured ErrResult
     // ({ok:false, error:"..."}) which the bridge used to JSON.stringify
-    // as-is. LocalSubAgent then logged "→ ok" and Anthropic saw
+    // as-is. LocalHelper then logged "→ ok" and Anthropic saw
     // is_error:false — the model interpreted the failure as "interesting
     // output" and looped through 11 read_reference tries before moving
     // on. The fix in bridgeBuilderTool prefixes "Error:" for
@@ -593,7 +593,7 @@ describe('BuilderAgent.runTurn', () => {
     assert.ok(!events.some((e) => e.type === 'turn_done'));
   });
 
-  it('yields turn_started + draft_not_found error and does not invoke the sub-agent', async () => {
+  it('yields turn_started + draft_not_found error and does not invoke the helper', async () => {
     const agent = harness.agentFor({ script: { finalText: 'should-never-run' } });
     const events = await collect(
       agent.runTurn({
@@ -819,7 +819,7 @@ describe('BuilderAgent — B.8 manifest-linter E2E', () => {
       slotTypechecker: noopSlotTypechecker,
       referenceCatalog: harness.referenceCatalog,
       systemPromptSeed: async () => 'TEST-SEED',
-      buildSubAgent: makeFakeBuildSubAgent({
+      buildHelper: makeFakeBuildHelper({
         toolCalls: [
           {
             id: 'tc-1',
@@ -899,7 +899,7 @@ describe('BuilderAgent — B.8 manifest-linter E2E', () => {
       slotTypechecker: noopSlotTypechecker,
       referenceCatalog: harness.referenceCatalog,
       systemPromptSeed: async () => 'TEST-SEED',
-      buildSubAgent: makeFakeBuildSubAgent({
+      buildHelper: makeFakeBuildHelper({
         // Re-issue a no-op patch (replace name with same value) to trigger
         // the full validation pipeline without changing anything.
         toolCalls: [
@@ -961,8 +961,8 @@ describe('BuilderAgent.runTurn — OB-31 askOptions wiring', () => {
     capturedOptions: { value: unknown };
   }> {
     const capturedOptions: { value: unknown } = { value: 'NEVER_SET' };
-    const buildSubAgent = (
-      _opts: BuilderSubAgentBuildOptions,
+    const buildHelper = (
+      _opts: BuilderHelperBuildOptions,
     ): {
       ask: (
         q: string,
@@ -989,7 +989,7 @@ describe('BuilderAgent.runTurn — OB-31 askOptions wiring', () => {
       slotTypechecker: noopSlotTypechecker,
       referenceCatalog: harness.referenceCatalog,
       systemPromptSeed: async () => 'TEST-SEED',
-      buildSubAgent,
+      buildHelper,
       tools: [
         fillSlotTool as unknown as BuilderTool<unknown, unknown>,
       ],
@@ -1018,7 +1018,7 @@ describe('BuilderAgent.runTurn — OB-31 askOptions wiring', () => {
       'was macht fill_slot eigentlich?',
     );
     // BuilderAgent forwards `undefined` (not an empty object) so the
-    // LocalSubAgent path stays exactly as it was pre-OB-31.
+    // LocalHelper path stays exactly as it was pre-OB-31.
     assert.equal(capturedOptions.value, null);
   });
 });
@@ -1057,7 +1057,7 @@ describe('detectBuildIntent — OB-31 phase heuristic', () => {
       // which is on the direct-pattern list. Marked as known false-pos —
       // documented to keep the heuristic conservative on the imperative
       // side. The user can recover by adding "warte" / asking again, and
-      // the LocalSubAgent escalation only triggers if the model itself
+      // the LocalHelper escalation only triggers if the model itself
       // refuses to call fill_slot.
     );
   });

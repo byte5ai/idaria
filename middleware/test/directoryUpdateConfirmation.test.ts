@@ -30,7 +30,7 @@ const manifestOf = (version: string, declares: boolean): string =>
     '    en: "Fixture."',
     '    de: "Fixture."',
     'compat:',
-    '  core: ">=1.66.0 <2.0"',
+    '  core: ">=2.0 <3.0"',
     'lifecycle:',
     '  entry: "dist/plugin.mjs"',
     ...(declares ? ['permissions:', '  directory:', '    resolve:', '      - "email"'] : []),

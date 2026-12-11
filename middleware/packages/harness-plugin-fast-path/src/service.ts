@@ -139,9 +139,9 @@ export interface FastPathService {
    *  their own schema (default on); off → only catalog + learned tools */
   readonly genericToolsEnabled: boolean;
   /** The offered definitions the fast path may use, and the permitted tool
-   *  names widened by them: a sub-agent's own tool (`via` its domain tool)
+   *  names widened by them: a helper's own tool (`via` its domain tool)
    *  only when the domain tool is permitted AND `fast_path_agent_tools`
-   *  names the tool or its plugin (`*` = every sub-agent's). */
+   *  names the tool or its plugin (`*` = every helper's). */
   admitToolDefinitions(
     definitions: readonly FastPathToolDefinition[] | undefined,
     permitted: ReadonlySet<string>,
@@ -474,8 +474,8 @@ export function createFastPathService(deps: FastPathServiceDeps): FastPathServic
   };
 }
 
-/** `fast_path_agent_tools`: comma list of sub-agent tool names and/or
- *  owning plugin ids; `*` = every sub-agent's tools; empty = none. */
+/** `fast_path_agent_tools`: comma list of helper tool names and/or
+ *  owning plugin ids; `*` = every helper's tools; empty = none. */
 export function parseAgentToolAllowList(raw: unknown): (d: FastPathToolDefinition) => boolean {
   const list = (typeof raw === 'string' ? raw : '')
     .split(',')
@@ -487,7 +487,7 @@ export function parseAgentToolAllowList(raw: unknown): (d: FastPathToolDefinitio
 }
 
 /** The turn's executor: a tool whose definition carries its own `invoke`
- *  (an MCP read tool or a sub-agent's own tool — `ctx.tools.invoke` cannot
+ *  (an MCP read tool or a helper's own tool — `ctx.tools.invoke` cannot
  *  reach either) runs through that; everything else through `ctx.tools.invoke`. */
 export function turnInvoker(base: ToolInvoke, definitions?: readonly FastPathToolDefinition[]): ToolInvoke {
   const own = new Map<string, (input: unknown) => Promise<string>>();

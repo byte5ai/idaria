@@ -14,7 +14,7 @@
  * that declares it — no guessing downstream.
  *
  * Ships the TYPES + a pure constructor. The field is attached additively to
- * {@link import('./localSubAgentTool.js').LocalSubAgentToolResult.limitSignal};
+ * {@link import('./localHelperTool.js').LocalHelperToolResult.limitSignal};
  * classic consumers that only read `output` ignore it, exactly like the
  * `structured` envelope.
  */

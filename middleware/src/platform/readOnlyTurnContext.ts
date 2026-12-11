@@ -35,7 +35,7 @@ type BridgeReaders = Pick<
   | 'currentTurnStartedAt'
   | 'currentTurnTimeZone'
   | 'currentDateHeader'
-  | 'currentSubAgentMemoryHandler'
+  | 'currentHelperMemoryHandler'
 >;
 
 /** What a non-channel plugin reads of the turn: the `turnContext@1` facade
@@ -56,7 +56,7 @@ const BRIDGE_READERS = [
   'currentTurnStartedAt',
   'currentTurnTimeZone',
   'currentDateHeader',
-  'currentSubAgentMemoryHandler',
+  'currentHelperMemoryHandler',
 ] as const;
 
 /** The kernel's state of the turn a plugin may read but never hold. */

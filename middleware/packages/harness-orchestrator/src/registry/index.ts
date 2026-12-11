@@ -10,7 +10,7 @@ import type { ChatSessionStore, SessionConfigSnapshot } from '../chatSessionStor
 import type {
   WorkingModeLinkRow,
   SkillRow,
-  SubAgentRow,
+  HelperRow,
   ToolGrantRow,
 } from './agentGraphStore.js';
 import {
@@ -150,13 +150,13 @@ export interface ActiveAgent {
   readonly bindings: readonly ChannelBindingRow[];
   readonly built: BuiltOrchestrator;
   /**
-   * Agent Builder graph (P0/P2): the agent's DB-defined sub-agents, the tool
-   * grants targeting the agent or those sub-agents, and the skills those
-   * sub-agents reference. Populated from the snapshot on add/rebuild/update so
-   * the kernel's `onAgentBuilt` callback can materialise sub-agent domain
+   * Agent Builder graph (P0/P2): the agent's DB-defined helpers, the tool
+   * grants targeting the agent or those helpers, and the skills those
+   * helpers reference. Populated from the snapshot on add/rebuild/update so
+   * the kernel's `onAgentBuilt` callback can materialise helper domain
    * tools without re-querying the store.
    */
-  readonly subAgents: readonly SubAgentRow[];
+  readonly helpers: readonly HelperRow[];
   readonly toolGrants: readonly ToolGrantRow[];
   readonly skills: readonly SkillRow[];
   /**
@@ -180,7 +180,7 @@ export class OrchestratorRegistry {
   private snapshot: ConfigSnapshot | undefined;
   /**
    * #1918 — the snapshot a diff is being applied FROM, while its actions run.
-   * A rebuild's post-build hook (sub-agent/MCP hydration) reads
+   * A rebuild's post-build hook (helper/MCP hydration) reads
    * `currentSnapshot()` synchronously, before `adoptSnapshot` at the end of
    * the diff; without this it saw the previous snapshot — stale MCP server
    * status and discovered tools — and nothing corrected it later. Routing
@@ -595,7 +595,7 @@ export class OrchestratorRegistry {
           plugins,
           bindings,
           built,
-          subAgents: graph.subAgentsByAgent.get(action.agent.id) ?? [],
+          helpers: graph.helpersByAgent.get(action.agent.id) ?? [],
           toolGrants: graph.grantsByAgent.get(action.agent.id) ?? [],
           skills: graph.skillsByAgent.get(action.agent.id) ?? [],
           memoryScope,
@@ -648,7 +648,7 @@ export class OrchestratorRegistry {
           plugins,
           bindings,
           built,
-          subAgents: graph.subAgentsByAgent.get(action.agent.id) ?? [],
+          helpers: graph.helpersByAgent.get(action.agent.id) ?? [],
           toolGrants: graph.grantsByAgent.get(action.agent.id) ?? [],
           skills: graph.skillsByAgent.get(action.agent.id) ?? [],
           memoryScope,
@@ -677,7 +677,7 @@ export class OrchestratorRegistry {
           agent: action.agent,
           plugins,
           bindings,
-          subAgents: graph.subAgentsByAgent.get(action.agent.id) ?? [],
+          helpers: graph.helpersByAgent.get(action.agent.id) ?? [],
           toolGrants: graph.grantsByAgent.get(action.agent.id) ?? [],
           skills: graph.skillsByAgent.get(action.agent.id) ?? [],
           memoryScope,
@@ -1078,30 +1078,30 @@ export function computeMemoryScope(agentSlug: string): readonly string[] {
 
 /**
  * Per-agent index of the Agent Builder graph collections in a snapshot, so a
- * diff action can attach an agent's sub-agents / tool grants / referenced
+ * diff action can attach an agent's helpers / tool grants / referenced
  * skills in O(1). A grant is attributed to an agent when it targets the agent
- * directly (`agentId`) or one of the agent's sub-agents (`subAgentId`).
+ * directly (`agentId`) or one of the agent's helpers (`helperId`).
  */
 interface GraphIndex {
-  readonly subAgentsByAgent: Map<string, SubAgentRow[]>;
+  readonly helpersByAgent: Map<string, HelperRow[]>;
   readonly grantsByAgent: Map<string, ToolGrantRow[]>;
   readonly skillsByAgent: Map<string, SkillRow[]>;
   /** Wave 8 — working modes attached directly to the Agent
-   *  (via `agent_working_modes`), independent of any sub-agent. */
+   *  (via `agent_working_modes`), independent of any helper. */
   readonly workingModesByAgent: Map<string, SkillRow[]>;
   /** #2047/#2056 — the snapshot the index was built from (colleague names). */
   readonly snapshot: ConfigSnapshot;
 }
 
 function indexGraph(snap: ConfigSnapshot): GraphIndex {
-  const subAgents = snap.subAgents ?? [];
+  const helpers = snap.helpers ?? [];
   const grants = snap.toolGrants ?? [];
   const skills = snap.skills ?? [];
   const modeLinks: readonly WorkingModeLinkRow[] = snap.workingModeLinks ?? [];
 
-  const subAgentsByAgent = groupBy(subAgents, (s) => s.parentAgentId);
+  const helpersByAgent = groupBy(helpers, (s) => s.parentAgentId);
   const subParent = new Map<string, string>(
-    subAgents.map((s) => [s.id, s.parentAgentId]),
+    helpers.map((s) => [s.id, s.parentAgentId]),
   );
   const skillsById = new Map<string, SkillRow>(skills.map((s) => [s.id, s]));
 
@@ -1118,7 +1118,7 @@ function indexGraph(snap: ConfigSnapshot): GraphIndex {
 
   const grantsByAgent = new Map<string, ToolGrantRow[]>();
   for (const g of grants) {
-    const owner = g.agentId ?? (g.subAgentId ? subParent.get(g.subAgentId) : undefined);
+    const owner = g.agentId ?? (g.helperId ? subParent.get(g.helperId) : undefined);
     if (!owner) continue;
     const list = grantsByAgent.get(owner);
     if (list) list.push(g);
@@ -1126,7 +1126,7 @@ function indexGraph(snap: ConfigSnapshot): GraphIndex {
   }
 
   const skillsByAgent = new Map<string, SkillRow[]>();
-  for (const [agentId, subs] of subAgentsByAgent) {
+  for (const [agentId, subs] of helpersByAgent) {
     const ids = new Set(
       subs.map((s) => s.skillId).filter((id): id is string => !!id),
     );
@@ -1138,7 +1138,7 @@ function indexGraph(snap: ConfigSnapshot): GraphIndex {
     skillsByAgent.set(agentId, refSkills);
   }
 
-  return { subAgentsByAgent, grantsByAgent, skillsByAgent, workingModesByAgent, snapshot: snap };
+  return { helpersByAgent, grantsByAgent, skillsByAgent, workingModesByAgent, snapshot: snap };
 }
 
 function groupBy<T, K>(

@@ -225,7 +225,7 @@ const BUILDERS_GIVEN_THE_MARKER = [
   'createOrchestratorDispatcher',
   'guardChatAgent',
   'mountPublicMcp',
-  'registerDbSubAgentTools',
+  'registerDbHelperTools',
   'wireTriggers',
 ];
 

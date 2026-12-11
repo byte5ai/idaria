@@ -21,9 +21,6 @@ describe('extractPermissionSurface', () => {
     assert.deepEqual([...s.graphReads], ['agent:dynamics:*']);
     assert.deepEqual([...s.graphWrites], ['agent:dynamics:*']);
     assert.deepEqual([...s.graphEntitySystems], ['sales-reports']);
-    // A Builder spec never consults an agent (spec 2042 §5.4); a stored
-    // subAgents block is dropped on parse.
-    assert.deepEqual([...s.subAgentCalls], []);
     assert.deepEqual([...s.llmModels], ['claude-haiku-4-5*']);
     assert.deepEqual([...s.networkOutbound], ['api.dynamics.com']);
     assert.equal(s.webScanner, false);
@@ -144,13 +141,11 @@ describe('extractSurfaceFromManifest — universal (standalone) path', () => {
       manifestPlugin({
         network_web_scanner: true,
         llm_models_allowed: ['claude-haiku-4-5*'],
-        sub_agents_calls: ['de.byte5.agent.helper'],
         graph_entity_systems: ['sales-reports'],
       }),
     );
     assert.equal(s.webScanner, true);
     assert.deepEqual([...s.llmModels], ['claude-haiku-4-5*']);
-    assert.deepEqual([...s.subAgentCalls], ['de.byte5.agent.helper']);
     assert.deepEqual([...s.graphEntitySystems], ['sales-reports']);
   });
 });

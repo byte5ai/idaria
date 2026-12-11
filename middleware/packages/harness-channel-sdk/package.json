@@ -1,6 +1,6 @@
 {
   "name": "@idaria/channel-sdk",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -21,7 +21,7 @@
     "clean": "rm -rf dist"
   },
   "peerDependencies": {
-    "@idaria/plugin-api": "^1.0.0",
+    "@idaria/plugin-api": "^2.0.0",
     "express": "^5.0.0"
   },
   "engines": {

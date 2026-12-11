@@ -287,7 +287,7 @@ archetype:
   description: { en: "…", de: "…" }
   noun: "a facilitator"            # für Ablehnungssätze der API
   omits: [plugin_grant, tool_grant, memory, default_agent, channel_binding,
-          working_mode, fast_path, agent_to_agent, consultation, sub_agent,
+          working_mode, fast_path, agent_to_agent, consultation, helper,
           assistance]              # Pflicht, darf leer sein
   omission_reasons: { memory: "…" }
   adds: [conversation_messages, agent_turn, own_identity_send,
@@ -428,7 +428,7 @@ permissions:
   (Boilerplate: `registerTools.ts`).
 - Der Kern bietet die Tools den Agenten an, denen der Operator das Plugin
   freigegeben hat; der aufrufende Agent entscheidet, wann er sie nutzt. Kein
-  eigener LLM-Client, keine eigene Tool-Loop, kein Sub-Agent: die Laufzeit für
+  eigener LLM-Client, keine eigene Tool-Loop, kein Helfer: die Laufzeit für
   Plugins vom Kind `agent` (`query_<slug>`-Tools) gibt es nicht mehr (S3c). Ein
   noch installiertes `agent`-Plugin startet nicht und steht auf `errored` mit
   dem Code `kind_retired`.

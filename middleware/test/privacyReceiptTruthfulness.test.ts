@@ -9,7 +9,7 @@
  *  - #1557: a bypass marks the receipt `unprotected` (the turn flag, #1507).
  *  - #1562: the receipt reports the C1 name detector's state; the service
  *    reports it for the operator's posture.
- *  - #1599: the sub-agent bridge keeps a sub-agent's scope refusal.
+ *  - #1599: the helper bridge keeps a helper's scope refusal.
  *
  * Everything runs against the REAL service; values are synthetic.
  */
@@ -257,7 +257,7 @@ describe('#1562 — the name detector state', () => {
   });
 });
 
-describe('#1599 — the sub-agent bridge keeps scope refusals', () => {
+describe('#1599 — the helper bridge keeps scope refusals', () => {
   it('tells the model to pass on limitations other than masked values', async () => {
     const svc = createPrivacyGuardService();
     const turnId = 't-bridge';
@@ -267,7 +267,7 @@ describe('#1599 — the sub-agent bridge keeps scope refusals', () => {
       toolName: 'confluence_search',
       rawResult: JSON.stringify([{ title: 'Seite A', space: 'DEV' }]),
     });
-    const { resultText } = await svc.subAgentResultV4!({
+    const { resultText } = await svc.helperResultV4!({
       turnId,
       narration: 'Der Space PLAY liegt nicht in meinem Scope; nur DEV ist konfiguriert.',
       datasetIds: [datasetId],

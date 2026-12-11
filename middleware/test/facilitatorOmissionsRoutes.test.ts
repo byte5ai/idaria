@@ -195,11 +195,11 @@ describe('facilitator omissions: operator routes', () => {
     assert.equal((await h.call('POST', '/builder/agents/hr/working-modes', { skillId: PERSONALITY })).status, 200);
   });
 
-  it('sub-agents (consultation by attachment) are refused', async () => {
+  it('helpers (consultation by attachment) are refused', async () => {
     h.assertRefused(
-      await h.call('POST', '/builder/agents/mara/subagents', { name: 'researcher' }),
-      'sub_agent',
-      /no internal helpers/,
+      await h.call('POST', '/builder/agents/mara/helpers', { name: 'researcher' }),
+      'helper',
+      /no helpers/,
     );
   });
 

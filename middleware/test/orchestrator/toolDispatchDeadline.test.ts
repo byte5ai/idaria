@@ -20,7 +20,7 @@ import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
  *
  * Before this, `dispatchTool` had no timeout anywhere: `domainQueryTool` awaits
  * `agent.ask()` with no abort, and every tool of an iteration is dispatched into
- * one `Promise.allSettled` / race loop. One hung sub-agent therefore pinned the
+ * one `Promise.allSettled` / race loop. One hung helper therefore pinned the
  * whole batch for the rest of the turn.
  *
  * The load-bearing test here is the MUTATION CHECK: it is not enough that the
@@ -33,7 +33,7 @@ import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
  */
 
 const DEADLINE_MS = 150;
-const LATE_VALUE = 'LATE-VALUE-from-abandoned-subagent';
+const LATE_VALUE = 'LATE-VALUE-from-abandoned-helper';
 const FAST_VALUE = 'fast-tool-output';
 
 const providerCapabilities = {
@@ -132,8 +132,8 @@ interface SlowToolProbe {
 }
 
 /**
- * A sub-agent that ignores the deadline entirely — the real-world case this
- * unit exists for. It resolves long after the deadline AND emits a sub-agent
+ * A helper that ignores the deadline entirely — the real-world case this
+ * unit exists for. It resolves long after the deadline AND emits a helper
  * event on its way out, exercising both late-write vectors.
  */
 function slowDomainTool(name: string, latencyMs: number): SlowToolProbe {
@@ -236,7 +236,7 @@ describe('Orchestrator per-tool dispatch deadline (W0-2)', () => {
       },
       async () => {
         // `sessionScope` switches the run-trace collector on, so the late
-        // sub-agent event has a real turn-state sink to corrupt: without the
+        // helper event has a real turn-state sink to corrupt: without the
         // abort-guarded observer it lands in the `done` event's runTrace.
         for await (const ev of orchestrator.chatStream({
           userMessage: 'go',
@@ -251,7 +251,7 @@ describe('Orchestrator per-tool dispatch deadline (W0-2)', () => {
     assert.equal(
       probe.settledLate(),
       true,
-      'the abandoned sub-agent must have settled during the turn for this test to be meaningful',
+      'the abandoned helper must have settled during the turn for this test to be meaningful',
     );
 
     const results = events.filter((e) => e.type === 'tool_result');
@@ -284,7 +284,7 @@ describe('Orchestrator per-tool dispatch deadline (W0-2)', () => {
     assert.equal(
       probe.lateObserverCalls(),
       1,
-      'the sub-agent still emitted its late event (so the observer guard, not the sub-agent, is what suppresses it)',
+      'the helper still emitted its late event (so the observer guard, not the helper, is what suppresses it)',
     );
     // Invariant (belt-and-braces): the abort-guarded observer drops the late
     // sub-event at the boundary. Downstream layers happen to ignore it too (the
@@ -296,7 +296,7 @@ describe('Orchestrator per-tool dispatch deadline (W0-2)', () => {
         (e) => e.type === 'sub_tool_result' && e.id === 'late-sub-call',
       ),
       false,
-      'a post-deadline sub-agent event must be dropped, not streamed into the turn',
+      'a post-deadline helper event must be dropped, not streamed into the turn',
     );
   });
 

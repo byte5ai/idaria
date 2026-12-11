@@ -13,11 +13,11 @@ import {
 /**
  * `createFailClosedPrivacyGate` — the handle for code NESTED inside a public
  * tool call (`forNestedCalls()`), which `ToolDispatchService` installs while a
- * handler runs, so a domain tool's sub-agent model loop is guarded too.
+ * handler runs, so a domain tool's helper model loop is guarded too.
  *
- * Nested masking must protect the sub-agent's provider wire without standing in
+ * Nested masking must protect the helper's provider wire without standing in
  * for the masking of the call's own result: `masked()` is the endpoint's
- * positive signal that THE RESULT crossed the boundary, and a sub-agent having
+ * positive signal that THE RESULT crossed the boundary, and a helper having
  * masked its inner rows says nothing about the text it hands back.
  */
 
@@ -59,7 +59,7 @@ describe('public MCP privacy gate — the nested-call handle', () => {
     const out = await nested.internToolResultV4({ toolName: 'hr_list', rawResult: `mail ${EMAIL}` });
 
     assert.equal(out.digestText, 'mail [email]');
-    assert.equal(gate.masked(), false, 'a sub-agent masking its inner rows vouched for the outer result');
+    assert.equal(gate.masked(), false, 'a helper masking its inner rows vouched for the outer result');
     assert.equal(gate.maskingFailed(), false);
   });
 
@@ -77,7 +77,7 @@ describe('public MCP privacy gate — the nested-call handle', () => {
 
     const out = await nested?.internToolResultV4({ toolName: 'hr_list', rawResult: `mail ${EMAIL}` });
 
-    assert.equal(out?.digestText, MASKING_FAILED_PLACEHOLDER, 'the sub-agent model would have seen raw rows');
+    assert.equal(out?.digestText, MASKING_FAILED_PLACEHOLDER, 'the helper model would have seen raw rows');
     assert.equal(gate.maskingFailed(), true, 'the call must be discarded');
   });
 

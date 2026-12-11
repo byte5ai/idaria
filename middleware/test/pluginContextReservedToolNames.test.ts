@@ -14,7 +14,7 @@ import {
   KERNEL_NATIVE_TOOL_NAMES,
   NativeToolRegistry,
   classifiedKernelToolNames,
-  createLongRunningSubAgentTool,
+  createLongRunningHelperTool,
   helperToolName,
   mcpNativeToolName,
 } from '@idaria/orchestrator';
@@ -210,7 +210,7 @@ describe('runtime-built kernel tool names (#2554)', () => {
   /** The names the kernel builds for a helper, its deferred triple and an MCP tool. */
   function runtimeNames(): string[] {
     const helper = helperToolName('Research Desk');
-    const deferred = createLongRunningSubAgentTool({
+    const deferred = createLongRunningHelperTool({
       baseToolName: helper,
       displayName: 'Research Desk',
       description: 'helper',

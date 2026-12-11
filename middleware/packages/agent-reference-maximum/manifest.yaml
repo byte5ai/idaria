@@ -29,7 +29,7 @@ identity:
 is_reference_only: true
 
 compat:
-  core: ">=1.0 <2.0"
+  core: ">=2.0 <3.0"
   node: ">=20"
 
 # No `depends_on: @idaria/memory` (#1973): the notes go through `ctx.memory`,

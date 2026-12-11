@@ -175,7 +175,7 @@ const sleep = (ms: number): Promise<void> =>
  * `onIterationUsage` so the iteration's totals reconcile.
  *
  * `streamLabel` is used as the prefix for observer-callback warnings so the
- * caller (sub-agent vs. orchestrator) can be identified in logs.
+ * caller (helper vs. orchestrator) can be identified in logs.
  *
  * Retry: a mid-stream `overloaded_error` (see {@link isRetryableStreamError})
  * is retried with exponential backoff, but ONLY while no `text_delta` has been
@@ -448,7 +448,7 @@ export async function completeWithFallback(args: {
 
 /**
  * Drains `streamMessageEvents` and returns only the final assistant
- * `Message`. Used by sub-agents that don't forward partial text to a UI.
+ * `Message`. Used by helpers that don't forward partial text to a UI.
  */
 export async function streamMessageWithObserver(
   provider: LlmProvider,

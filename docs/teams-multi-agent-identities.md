@@ -1100,7 +1100,7 @@ Tiefe Details zur Scope-Auflösung, zur Turn-Bindung und zu den Tests stehen in
   `claude-cli`-Provider, beantwortet ein `CliChatAgent` den Turn, nicht der
   `Orchestrator` — die Bindung wird dort nie gebildet, und der Modus bleibt folgenlos.
   Das ist älter als diese Wave und in #899 dokumentiert (siehe dort den Befund im PR).
-- **Sub-Agenten mit `memory`-Grant: seit #904 geschlossen.** Ein Sub-Agent, dem das
+- **Helfer mit `memory`-Grant: seit #904 geschlossen.** Ein Helfer, dem das
   native `memory`-Tool zugeteilt ist, bekam seinen Handler früher aus der
   prozessweiten `NativeToolRegistry` — und der gehört dem Memory-*Provider*-Plugin und
   hängt am **undekorierten** Store. Damit lag der Schreibzugriff nicht nur außerhalb

@@ -93,7 +93,7 @@ import { CLI_CHAT_USAGE_SOURCE, normalizeUsage, recordUsage } from '@idaria/usag
 import { TOOLS_OFF_DIRECTIVE, UNATTENDED_DIRECTIVE, UNATTENDED_DROPPED_TOOLS, isToolsOffTurn, isUnattendedTurn } from './toolsOffTurn.js';
 import { fastLaneCliHint } from './fastLaneHandoff.js';
 import {
-  CALLER_PRIVACY_SUB_AGENT_DIRECTIVE,
+  CALLER_PRIVACY_HELPER_DIRECTIVE,
   callerPrivacyTools,
   withCallerPrivacyDispatch,
 } from './cliCallerPrivacy.js';
@@ -118,7 +118,7 @@ const DEFAULT_MODEL = 'sonnet';
 /**
  * OM-104 — the wall-clock budget of one CLI-owned turn. It used to be a
  * hard-coded 120 s with no way to raise it, while a single call to idaria's
- * own `query_seo_analyst` sub-agent takes 69–75 s: two of those and the turn
+ * own `query_seo_analyst` helper takes 69–75 s: two of those and the turn
  * was guaranteed dead, on an agent loop configured for up to 100 iterations.
  * 10 minutes is a budget the platform's own tools fit into; the idle timeout
  * below still catches a CLI that stopped producing output.
@@ -403,20 +403,20 @@ async function maskReplayedAnswerText(
   return result.outcome === 'masked' ? result.maskedText : text;
 }
 
-/** ADR-0195 — a sub-agent's prompt the calling turn's handle could not mask. */
+/** ADR-0195 — a helper's prompt the calling turn's handle could not mask. */
 export class CliCallerMaskBlockedError extends Error {
   constructor(reason: string) {
-    super(`[privacy] CLI sub-agent prompt masking failed (${reason}) — not sent`);
+    super(`[privacy] CLI helper prompt masking failed (${reason}) — not sent`);
     this.name = 'CliCallerMaskBlockedError';
   }
 }
 
-/** The answer a sub-agent hands back to the calling model when its prompt
+/** The answer a helper hands back to the calling model when its prompt
  *  could not be masked. Kernel-authored, values-free. */
 export const CLI_CALLER_MASK_BLOCKED_ANSWER =
   'Error: the request was not sent: the Privacy Shield could not mask it.';
 
-/** Mask a sub-agent's text through the calling turn's handle. */
+/** Mask a helper's text through the calling turn's handle. */
 async function maskCallerText(privacy: PrivacyTurnHandle, text: string): Promise<string> {
   if (text.length === 0) return text;
   const result = await privacy.maskUserPrompt(text);
@@ -1065,7 +1065,7 @@ export interface CliChatAgentDeps {
    * to `orchestrator.discloseCliAnswer()`, so a CLI turn is marked exactly
    * like an API-key turn. Applied to the delivered answer only — the recorded
    * turn stays unmarked, as on the in-process path. Left unset (unit tests,
-   * the sub-agent runtime, whose answer goes to an orchestrator rather than a
+   * the helper runtime, whose answer goes to an orchestrator rather than a
    * person) nothing is folded.
    */
   readonly discloseAnswer?: (
@@ -1124,7 +1124,7 @@ export interface CliChatAgentDeps {
    * Called once per successful turn, after the exit checks and before `done`
    * goes out, so a turn that failed is never recorded. Must not reject; a
    * rejection is logged here and the answer is released without a record.
-   * Left unset (unit tests, CLI sub-agents) nothing is persisted, as before.
+   * Left unset (unit tests, CLI helpers) nothing is persisted, as before.
    */
   readonly recordTurn?: (
     input: ChatTurnInput,
@@ -1178,7 +1178,7 @@ export interface CliChatAgentDeps {
    * ADR-0393 — the grant check of the agent whose turns this backend runs
    * (the agent's `Orchestrator`). With it every turn is that agent's own,
    * like an in-process turn, also inside another agent's turn (a consulted
-   * agent). Unset (a CLI sub-agent, unit tests): the turn stays in whatever
+   * agent). Unset (a CLI helper, unit tests): the turn stays in whatever
    * agent turn it was called in, as an in-process helper does.
    */
   readonly agentGrants?: AgentTurnGrants;
@@ -1191,7 +1191,7 @@ export interface CliChatAgentDeps {
    * every call this turn makes (recall, memory, loopback tools, record, answer
    * guard) runs with it, so what the turn reads labels it. Wired by
    * `buildOrchestratorForAgent` to `orchestrator.cliDiscretionTurnFields()`.
-   * Unset (unit tests, CLI sub-agents): the turn runs without discretion
+   * Unset (unit tests, CLI helpers): the turn runs without discretion
    * state. A rejection fails closed: the turn runs with a label nobody is
    * known to read, so its answer is withheld wherever someone else reads it.
    */
@@ -1243,7 +1243,7 @@ export interface CliChatAgentDeps {
    * tool-result interning, v4 tools, restore and receipt
    * (`Orchestrator.cliTurnPrivacy`). Called once per turn with the CLI turn
    * id, in the caller's context. `undefined` (or unset) → no handle of its
-   * own: a sub-agent then uses the calling turn's handle if there is one.
+   * own: a helper then uses the calling turn's handle if there is one.
    */
   readonly turnPrivacy?: (input: ChatTurnInput, turnId: string) => CliTurnPrivacy | undefined;
   /**
@@ -1354,7 +1354,7 @@ interface CapturedTurnContext {
   readonly scope: { value?: TurnContextValue };
   /**
    * #2376 / ADR-0340 — the turn's frozen clock: the calling turn's when it
-   * froze one (a CLI sub-agent inside a parent turn), else one reading taken
+   * froze one (a CLI helper inside a parent turn), else one reading taken
    * at capture. A turn without discretion or privacy never sets `scope`, so
    * the clock cannot live only there.
    */
@@ -1366,7 +1366,7 @@ interface CapturedTurnContext {
   /** ADR-0195 — the turn's own Privacy Shield ({@link CliChatAgentDeps.turnPrivacy}). */
   readonly privacy?: CliTurnPrivacy;
   /**
-   * ADR-0195 — the calling turn's handle, for a CLI sub-agent asked from
+   * ADR-0195 — the calling turn's handle, for a CLI helper asked from
    * inside a guarded turn: its prompt is masked through it, and its answer
    * goes back to the calling model unrestored.
    */
@@ -1405,7 +1405,7 @@ export const CLI_PRIVACY_SHIELD_REQUIRED_ANSWER = `${CLI_PRIVACY_SHIELD_REQUIRED
 
 /**
  * #2241 — does `text` carry a CLI privacy refusal (either language, or the
- * sub-agent's mask-blocked answer)? For callers that get the answer as plain
+ * helper's mask-blocked answer)? For callers that get the answer as plain
  * text and must not treat it as a model reply (the conductor builder maps it
  * to `ConductorBuilderUnavailableError`). Containment, not equality: a
  * wrapper may have marked the answer (AI disclosure).
@@ -1437,7 +1437,7 @@ export function cliPrivacyShieldRequiredAnswer(locale: string | undefined): stri
 export const CLI_PRIVACY_SHIELD_REQUIRED_LOG =
   'turn refused: IDARIA_PRIVACY_FORCE_GUARDED is set and this Claude subscription ' +
   'CLI (claude-cli) turn has no Privacy Shield handle (no privacy guard running, ' +
-  'or a CLI sub-agent/operator tool outside a guarded turn). Install the privacy ' +
+  'or a CLI helper/operator tool outside a guarded turn). Install the privacy ' +
   'guard, assign this agent a provider with an API key under LLM access, or ' +
   'unset IDARIA_PRIVACY_FORCE_GUARDED.';
 
@@ -1536,7 +1536,7 @@ export class CliChatAgent implements ChatAgent {
     const cliTurnId = randomUUID();
     // ADR-0393 — with a grant check of its own this turn is this agent's,
     // also inside another agent's turn (a consulted agent on this backend).
-    // Without one (a CLI sub-agent) it stays in the turn it was called in.
+    // Without one (a CLI helper) it stays in the turn it was called in.
     // #2507 / ADR-0409 — with the identity of the scope this turn was called
     // in, the kernel's (a plugin-stated turn reaches here through the
     // `chatAgent@1` facade, which drops the plugin scope's identity first).
@@ -1568,7 +1568,7 @@ export class CliChatAgent implements ChatAgent {
         ),
       );
     const guard = this.deps.turnOwnerGuard?.(input);
-    // ADR-0195 — the turn's own shield first; a sub-agent falls back to the
+    // ADR-0195 — the turn's own shield first; a helper falls back to the
     // handle of the turn that asked it. A shield that fails to build counts as
     // missing (fail closed below).
     const privacy = this.buildTurnPrivacy(input, cliTurnId, runInTurnContext);
@@ -1697,7 +1697,7 @@ export class CliChatAgent implements ChatAgent {
   /**
    * ADR-0195 — the user message (and steering hint) as the CLI child gets
    * it: masked through the turn's own shield, or through the calling turn's
-   * handle for a sub-agent. Throws on a blocked mask (fail closed).
+   * handle for a helper. Throws on a blocked mask (fail closed).
    */
   private async maskTurnInput(
     input: ChatTurnInput,
@@ -1793,7 +1793,7 @@ export class CliChatAgent implements ChatAgent {
    * #1072 — `hooks` lets a caller watch the turn without switching to
    * `chatStream()`: every lifecycle event goes to `onEvent`, and the terminal
    * usage goes to `onUsage` once the turn has succeeded. A terminal `is_error`
-   * result throws (the lifecycle raises it, #1325), so `createCliSubAgent`
+   * result throws (the lifecycle raises it, #1325), so `createCliHelper`
    * builds its observer bridge on this method. A throwing hook is logged and
    * ignored; it can never fail the turn.
    */
@@ -1824,7 +1824,7 @@ export class CliChatAgent implements ChatAgent {
     if (turnContext.refused) return { text: this.refusalAnswer(input) };
     // Spec 2042 §5.10 — the same gateway admission as `chatStream()`: one CLI
     // run is one `run_loop` call, only inside an execution context, never
-    // with a kill switch on. Without it a turn through `chat()` (sub-agents,
+    // with a kill switch on. Without it a turn through `chat()` (helpers,
     // helpers) bypassed the gate entirely.
     admitModelCall('run_loop');
     const lifecycle = this.runLifecycle(input, turnContext);
@@ -2403,7 +2403,7 @@ export class CliChatAgent implements ChatAgent {
    * an enhancement, and a blocked history must not become raw history.
    *
    * ADR-0195 — the handle is the turn's own (`installPrivacy`) or, for a
-   * sub-agent, the calling turn's. Without one (an unguarded instance) the
+   * helper, the calling turn's. Without one (an unguarded instance) the
    * replay goes out as stored; a guarded turn without a handle never gets
    * here (`CapturedTurnContext.refused`).
    */
@@ -2716,7 +2716,7 @@ export class CliChatAgent implements ChatAgent {
         if (privacy !== undefined && privacy.tools.length > 0) {
           tools = [...tools, ...privacy.tools];
         }
-        // #2301 / ADR-0268 — a sub-agent asked inside a guarded turn works
+        // #2301 / ADR-0268 — a helper asked inside a guarded turn works
         // under that turn's handle: v4 verb tools, restored inputs, re-masked
         // results (the render stays with the calling turn).
         callerTools =
@@ -2823,14 +2823,14 @@ export class CliChatAgent implements ChatAgent {
           privacy !== undefined && !toolsOff && privacy.tools.length > 0
             ? `${this.deps.systemPrompt ?? ''}\n${privacy.directive}`
             : !toolsOff && callerTools.length > 0
-              ? `${this.deps.systemPrompt ?? ''}\n${CALLER_PRIVACY_SUB_AGENT_DIRECTIVE}`
+              ? `${this.deps.systemPrompt ?? ''}\n${CALLER_PRIVACY_HELPER_DIRECTIVE}`
               : this.deps.systemPrompt,
           // #1102 — derive the honesty sentence from what THIS turn actually
           // advertised, so it names only genuinely-absent capabilities.
           absentKernelCapabilities(tools.map((tool) => tool.name)),
           {
-            // Disclose the gap on CHAT turns only. A CLI sub-agent
-            // (`cliSubAgent.ts`) is a single-shot question answerer with no
+            // Disclose the gap on CHAT turns only. A CLI helper
+            // (`cliHelper.ts`) is a single-shot question answerer with no
             // chat and no `sessionScope`; telling it to report missing earlier
             // messages would put that disclaimer into the string its tool call
             // returns to the parent.

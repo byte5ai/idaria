@@ -143,7 +143,7 @@ export async function applyProviderAssignment(
   }
   // Fail closed: never assign a tool-less provider (the `claude-cli` Shape-2
   // backend) to a plugin that drives a tool loop — it would silently disable
-  // tools/memory/sub-agents. Tool-less plugins (extractors/classifiers) are
+  // tools/memory/helpers. Tool-less plugins (extractors/classifiers) are
   // fine and are the intended target for the subscription CLI.
   const providerWire = deps.llmProviderCatalog?.get(provider)?.wireFormat;
   if (desc.requiresTools === true && providerWire === 'claude-cli') {

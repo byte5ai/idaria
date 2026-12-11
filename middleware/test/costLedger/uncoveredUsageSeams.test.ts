@@ -184,7 +184,7 @@ describe('#1390 — the buffered orchestrator path writes a ledger row', () => {
       params: { model: 'sonnet', max_tokens: 16, messages: [{ role: 'user', content: 'x' }] },
       observer: undefined,
       iteration: 0,
-      streamLabel: 'sub-agent x',
+      streamLabel: 'helper x',
     })) {
       // drain
     }
@@ -214,7 +214,7 @@ function pluginWithLlm(id: string): Plugin {
     icon_url: null,
     categories: [],
     domain: 'test',
-    compat_core: '>=1.0 <2.0',
+    compat_core: '>=2.0 <3.0',
     signed: false,
     signed_by: null,
     setup_fields: [],
@@ -327,7 +327,7 @@ describe('#1390 — builder preview ctx.llm calls write a ledger row', () => {
 });
 
 describe('#1392 — builder turns carry turn_id and session_id', () => {
-  it('stamps every sub-agent row of a turn with its turnId and builder:<draftId>', async () => {
+  it('stamps every helper row of a turn with its turnId and builder:<draftId>', async () => {
     const tmpRoot = mkdtempSync(path.join(tmpdir(), 'builder-usage-'));
     const referenceRoot = path.join(tmpRoot, 'reference');
     mkdirSync(referenceRoot, { recursive: true });
@@ -353,13 +353,13 @@ describe('#1392 — builder turns carry turn_id and session_id', () => {
         systemPromptSeed: async () => 'TEST-SEED',
         templateRoot: referenceRoot,
         tools: [],
-        // Stands in for LocalSubAgent: two streamed iterations, each writing
+        // Stands in for LocalHelper: two streamed iterations, each writing
         // its row the way `streamMessageEvents` does.
-        buildSubAgent: (opts) => ({
+        buildHelper: (opts) => ({
           async ask(): Promise<string> {
             for (let i = 0; i < 2; i += 1) {
               recordUsage({
-                source: `sub-agent ${opts.name}`,
+                source: `helper ${opts.name}`,
                 model: 'claude-haiku-4-5-20251001',
                 inputTokens: 10,
                 outputTokens: 1,
@@ -386,7 +386,7 @@ describe('#1392 — builder turns carry turn_id and session_id', () => {
       const rows = await flushedRows();
       assert.equal(rows.length, 2);
       for (const row of rows) {
-        assert.equal(row[COL.source], `sub-agent builder-${draft.id}`);
+        assert.equal(row[COL.source], `helper builder-${draft.id}`);
         assert.equal(row[COL.turnId], 'builder-turn-1');
         assert.equal(row[COL.sessionId], `builder:${draft.id}`);
       }

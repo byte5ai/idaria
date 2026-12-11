@@ -297,7 +297,7 @@ export interface AssembleForBudgetInput {
    * turns/plans, and curated-memory recall is constrained to its `origin_agent`
    * (`agentId` becomes the `viewerAgentSlug`). The orchestrator also passes an
    * already-qualified `sessionScope`. Omitted → legacy cross-scope recall
-   * (direct-retriever callers and sub-agents are unaffected).
+   * (direct-retriever callers and helpers are unaffected).
    */
   agentScopePrefix?: string;
   /**

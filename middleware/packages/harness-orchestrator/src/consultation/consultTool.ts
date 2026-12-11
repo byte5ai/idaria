@@ -9,7 +9,7 @@
  *
  * What reaches A's model is the masked model view: this tool runs as a domain
  * tool, so A's privacy shield interns the returned text exactly as it interns
- * any sub-agent narration. What reaches the user is B's contribution as B's
+ * any helper narration. What reaches the user is B's contribution as B's
  * own message (ADR-0379): posted through B's bot while A's turn runs, or
  * carried with the answer where the UI shows every agent as its own identity.
  */

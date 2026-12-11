@@ -29,7 +29,7 @@ a leaked credential — rotate it before merging the fix.
 
 ## 2. Outbound calls go through internal proxy routes
 
-Agents and sub-agents do not call third-party APIs directly. They call
+Agents and helpers do not call third-party APIs directly. They call
 middleware routes (`/api/internal/<provider>/<resource>`), and the middleware
 attaches credentials server-side.
 
@@ -66,17 +66,17 @@ GET to a fixed URL; it sends no credentials and no install data, and it runs at
 most every 6 h (10 min after a failure). Air-gapped or egress-restricted
 installs set `USAGE_FX_DISABLED=true`; the dashboard then stays in USD.
 
-## 3. Scope-locked sub-agent tools
+## 3. Scope-locked helper tools
 
-Sub-agents operate with a `sessionScope` that constrains what they can read
-or write. When a sub-agent is constructed it receives a *scoped* lookup
+Helpers operate with a `sessionScope` that constrains what they can read
+or write. When a helper is constructed it receives a *scoped* lookup
 tool (`createGraphLookupTool(scope)`, shipped by `idaria-integration-odoo`
 since the kernel copy in `@idaria/verifier` was removed, #2545), not the raw
 graph client. The scope:
 
 - Restricts entity reads to the current tenant / chat / user as appropriate.
-- Prevents one user's sub-agent from reading another user's turn history.
-- Survives prompt-injection attempts that ask the sub-agent to "use a
+- Prevents one user's helper from reading another user's turn history.
+- Survives prompt-injection attempts that ask the helper to "use a
   different user id" — the tool simply does not accept an override.
 
 ## 3a. Subscription-CLI process boundary (#991, #992, #993)
@@ -124,7 +124,7 @@ The gate, asserted by `test/cliBridge/cliSpawnGate.test.ts` and
 | `--system-prompt <idaria prompt>` | Replaces the CLI's default prompt. With `--append-system-prompt` the model kept Claude Code's identity, treated the CLI toolbox as its own and told users in the idaria chat to "go to idaria" (#992). `composeCliSystemPrompt()` always states the runtime and the only toolset the model has. |
 | `--restricted` (#1014, version-gated since OM-85) | Removes the code-running built-ins and WebFetch unless `--tools` names them, ignores user/project/local settings files, and confines the file tools. Additive belt over `--tools ""`. Chosen over `--bare`, which also skips `CLAUDE.md` discovery but reads neither OAuth nor the keychain — it would break the keyless subscription login outright. **Passed only when the installed CLI is ≥ 2.1.248** (`resolveCliVersion()` probes `claude --version`, cached 5 min; `supportsRestrictedFlag()`): older CLIs do not ignore an unknown flag, they exit 1 with `unknown option`, which killed every turn on a 2.1.246 install (OM-85). On every spawn, regardless of version, the env twin `CLAUDE_CODE_RESTRICTED=1` is set — a CLI that knows it gets the same boundary, one that does not ignores the key. **Deliberate trade-off:** an unknown or unparsable version means the flag is left out, i.e. one protective layer fewer (the three layers `--tools ""`, `--disallowedTools`, `dontAsk` still hold), rather than a dead subscription path. A CLI that rejects one of *our* flags surfaces as `CliIncompatibleError` (`code: cli_incompatible`) with the update instruction, not as a failed answer. |
 | `cwd` = empty temp dir (#1014) | The CLI **hardcodes** `CLAUDE.md` / `AGENTS.md` discovery and only `--bare` skips it, so no flag closes this. Without a `cwd` the child inherited the middleware process's directory and any `CLAUDE.md` at or above it joined a prompt built from user content. Both sites now spawn in a per-turn temp dir holding nothing but the mcp-config. |
-| Binary resolution (#1085) | Every spawn site — chat turn, completion provider, and the CLI sub-agents (`ask_<slug>`, agent builder, preview chat) — resolves the binary through the kernel's `resolveCliBin()` — `<CLI_TOOLS_DIR>/bin/claude` (default `<PLATFORM_DATA_DIR>/cli-tools`) when a runtime install put one there, else the bare name from PATH. Previously they spawned the bare name while the version badge, the login flow and the "Install now" button all used the resolved path, so an operator could install a CLI ≥ 2.1.248 through the UI and every turn kept running the older image binary — including the `--restricted` version probe above, which then dropped the flag against a deployment the UI reported as up to date. The rule is published as the `cliBinaryResolver` kernel service (`optional_requires` in the orchestrator manifest) because `@idaria/orchestrator` cannot import the app layer; kernel-side callers share `src/platform/cliBinary.ts` (`resolveClaudeCliBin()`). Absent, every site falls back to PATH. Resolution runs **per turn / per completion**, so an install takes effect on the next turn rather than the next restart, and the spawn log names the resolved path. Credentials are unaffected either way: both binaries read the same `CLAUDE_CONFIG_DIR`. The candidate must be executable (`X_OK`, which follows symlinks) and is made absolute, because every spawn runs in a temp `cwd` where a relative path would not resolve; otherwise PATH. **Trust consequence:** the install dir is now the binary every turn executes, so its writers — the authenticated `POST /api/v1/admin/cli-backends/:id/install` and anything with write access to the data volume — choose the binary the gate wraps. That route accepts any strict-semver version, so a runtime install below 2.1.248 drops `--restricted` for turns exactly as an old image pin does; the spawn log's `restrictedFlag` shows it. Like any kernel service, `cliBinaryResolver` can be swapped with `ctx.services.replace` by a plugin that declares it under `requires`/`optional_requires` (the #788 gate treats `replace` like `get`); that is no escalation over in-process plugin code, but if such a plugin activates before the orchestrator (which resolves the service once, in `activate()`), it chooses the binary for every chat turn, so a manifest declaring this service deserves review. |
+| Binary resolution (#1085) | Every spawn site — chat turn, completion provider, and the CLI helpers (`ask_<slug>`, agent builder, preview chat) — resolves the binary through the kernel's `resolveCliBin()` — `<CLI_TOOLS_DIR>/bin/claude` (default `<PLATFORM_DATA_DIR>/cli-tools`) when a runtime install put one there, else the bare name from PATH. Previously they spawned the bare name while the version badge, the login flow and the "Install now" button all used the resolved path, so an operator could install a CLI ≥ 2.1.248 through the UI and every turn kept running the older image binary — including the `--restricted` version probe above, which then dropped the flag against a deployment the UI reported as up to date. The rule is published as the `cliBinaryResolver` kernel service (`optional_requires` in the orchestrator manifest) because `@idaria/orchestrator` cannot import the app layer; kernel-side callers share `src/platform/cliBinary.ts` (`resolveClaudeCliBin()`). Absent, every site falls back to PATH. Resolution runs **per turn / per completion**, so an install takes effect on the next turn rather than the next restart, and the spawn log names the resolved path. Credentials are unaffected either way: both binaries read the same `CLAUDE_CONFIG_DIR`. The candidate must be executable (`X_OK`, which follows symlinks) and is made absolute, because every spawn runs in a temp `cwd` where a relative path would not resolve; otherwise PATH. **Trust consequence:** the install dir is now the binary every turn executes, so its writers — the authenticated `POST /api/v1/admin/cli-backends/:id/install` and anything with write access to the data volume — choose the binary the gate wraps. That route accepts any strict-semver version, so a runtime install below 2.1.248 drops `--restricted` for turns exactly as an old image pin does; the spawn log's `restrictedFlag` shows it. Like any kernel service, `cliBinaryResolver` can be swapped with `ctx.services.replace` by a plugin that declares it under `requires`/`optional_requires` (the #788 gate treats `replace` like `get`); that is no escalation over in-process plugin code, but if such a plugin activates before the orchestrator (which resolves the service once, in `activate()`), it chooses the binary for every chat turn, so a manifest declaring this service deserves review. |
 | Env allowlist (#1014) | `buildGatedCliEnv()` passes only `PATH`, `HOME`, `CLAUDE_CONFIG_DIR`, `TMPDIR`, locale/`TZ`, proxy and CA vars, and `USER`/`LOGNAME`. It replaced a deny list that removed credentials and billing switches but passed `NODE_OPTIONS` (which can `--require` arbitrary code into the child) and the whole `CLAUDE_CODE_*` family. The deny list is kept as a second layer, and a test asserts the two never overlap. |
 
 ### Privacy Shield on this path (ADR-0195, #2239) — chat history and graph recall are replayed (#1087, #1391)
@@ -142,13 +142,13 @@ split across chunks restores whole), the final answer takes the server render
 and the restore, and the receipt rides the `done`. A blocked mask ends the turn
 before the spawn. A guarded turn without a handle (none could be built, or
 `IDARIA_PRIVACY_FORCE_GUARDED` without a running guard) is refused before the
-spawn. A CLI sub-agent asked inside a guarded turn masks through the calling
+spawn. A CLI helper asked inside a guarded turn masks through the calling
 turn's handle and returns its answer unrestored. Since #2301 (ADR-0268) it also
 gets the v4 verb tools served by that handle (`v4_render_answer` stays with the
 calling turn and is refused), its tool inputs get the turn's prompt surrogates
 restored (tools that run on model input keep them) and its results are
 re-masked (`cliCallerPrivacy.ts`); the Builder and preview-chat
-CLI sub-agents are operator jobs outside the shield, refused only under the org
+CLI helpers are operator jobs outside the shield, refused only under the org
 policy (ADR-0196).
 
 Without a privacy guard (an unguarded instance) the paragraphs below describe
@@ -331,7 +331,7 @@ working across it:
 - **Foreign tool marking.** `StreamJsonParser` sets `foreign: true` on every
   `tool_use` event whose name is not `mcp__idaria__*`. The built-ins are
   removed at spawn time; if one ever surfaces anyway it can never read like an
-  idaria tool in the trace. CLI sub-agents (`createCliSubAgent`: the builder
+  idaria tool in the trace. CLI helpers (`createCliHelper`: the builder
   and its preview chat, #1072) never forward such a call to their
   `AskObserver`, because the builder trace cannot mark it; they count it via
   `recordForeignToolCall` (`builder` / `builder-preview`) or, with no counter
@@ -806,7 +806,7 @@ This keeps the supply chain explicit:
   when the server provably never ran it (failed connect, session 404); any
   other such call returns "outcome unknown" (ADR-0205). On the chat path a
   verifier re-entry replays every external call the first run recorded and
-  executes none of them again (a sub-agent whose data the shield interned runs
+  executes none of them again (a helper whose data the shield interned runs
   again, with its own calls replayed, §7c). A server that wrongly declares a
   write tool idempotent can still get it twice.
 - MCP delegation (ADR-0206). A `per_user` OAuth-protected server receives no
@@ -1413,9 +1413,9 @@ in ADR-0445 below.
 
 **Kernel service names are the kernel's (#2707, ADR-0445).** A plugin that is
 not bundled may neither `provide` nor `replace` a name the kernel registers
-(`KERNEL_PUBLISHED_SERVICE_NAMES`, `platform/kernelServiceNames.ts`) or a
-name of the `subAgent:` family `ctx.subAgent` resolves agents by, also before
-the kernel has registered it. `test/kernelServiceNames.test.ts` keeps
+(`KERNEL_PUBLISHED_SERVICE_NAMES`, `platform/kernelServiceNames.ts`), also before
+the kernel has registered it. The name family a plugin once resolved agents by
+is gone with plugin-api 2.0.0 (ADR-0462). `test/kernelServiceNames.test.ts` keeps
 the set equal to the kernel's `.provide` call sites. Both verbs
 judge a versioned key by its capability name, as `get` does, and the
 registry refuses a plugin a versioned key of a name the kernel decorates. The per-turn
@@ -1778,7 +1778,7 @@ ends or is cancelled. The consult result's header (contribution
 id, colleague, status) passes outside the privacy digest, decided by provenance
 (the kernel's own consult tool), never by tool name.
 
-Known residuals: the subscription-CLI path and sub-agent inner calls carry no
+Known residuals: the subscription-CLI path and helper inner calls carry no
 discretion state yet; streamed text deltas go out before the egress decision; reads
 of memorables through `query_knowledge_graph` and the session briefing bring no
 labels; plugin memory (`ctx.memory`) is written outside the label layer; a write
@@ -2741,13 +2741,13 @@ turn on the grant-less legacy bundle any more:
 - The channel dispatcher refuses a turn the binding resolver rejects.
   channel-teams 0.32.0 refuses the same way when its resolver rejects or
   throws.
-- A sub-agent's `native` tool grant only resolves a tool its parent
+- A helper's `native` tool grant only resolves a tool its parent
   orchestrator is granted.
-- Deferred sub-agent tools carry `orchestratorScope`: only the orchestrator
+- Deferred helper tools carry `orchestratorScope`: only the orchestrator
   that registered them sees or runs them. The registry is keyed by tool name,
-  so when two orchestrators have a deferred sub-agent of the same name, only
+  so when two orchestrators have a deferred helper of the same name, only
   the first one to hydrate gets the deferred twin; the other keeps the blocking
-  `ask_<slug>` tool. `LONG_RUNNING_SUBAGENT_TOOLS` is empty by default.
+  `ask_<slug>` tool. `LONG_RUNNING_HELPER_TOOLS` is empty by default.
 - Public MCP dispatch checks the bound agent's plugin assignment.
 - Canvas deterministic actions (LLM-free tool runs) only run a native tool the
   canvas's orchestrator is offered, or the ui-orchestrator's own canvas tool,
@@ -2761,9 +2761,9 @@ turn on the grant-less legacy bundle any more:
   `default` keeps its own routines.
 - The channel SDK helper `resolveChatAgentForChannel` returns `undefined` on a
   resolver reject instead of the shared singleton.
-- Known limit: a deferred sub-agent tool keeps the handler built at first
-  hydration until restart, so a plugin revoked from its sub-agent stays
-  reachable through it until then (only with `LONG_RUNNING_SUBAGENT_TOOLS`).
+- Known limit: a deferred helper tool keeps the handler built at first
+  hydration until restart, so a plugin revoked from its helper stays
+  reachable through it until then (only with `LONG_RUNNING_HELPER_TOOLS`).
 - `memory` on a turn where the binder denied memory (`forAudience` failed,
   `memoryDenied`) is refused rather than routed to the provider's unscoped
   handler.
@@ -2790,10 +2790,10 @@ ungated" and "the legacy single-Agent boot stays ungated" above no longer hold:
 - Writes that widen the instance default are refused with 409
   `default_agent_base_only` (`requireBroadReachConfirmation`, `instanceDefault`).
 
-## 5d. Internal helpers stay inside their agent's envelope (#2050)
+## 5d. Helpers stay inside their agent's envelope (#2050)
 
-A DB sub-agent (`agent_subagents`, tool `ask_<name>`, Builder node "helper") is
-an internal helper of one agent (spec 2042 §5.6, criterion 11): it may use a
+A DB helper (`agent_helpers`, tool `ask_<name>`, Builder node "helper") is
+a helper of one agent (spec 2042 §5.6, criterion 11): it may use a
 subset of what its agent holds, never more.
 
 - **Capabilities, on save.** The Builder refuses a helper tool grant
@@ -2803,7 +2803,7 @@ subset of what its agent holds, never more.
   this, a helper could hold an MCP grant its agent lacked), a native tool must
   pass `Orchestrator.holdsNativeTool` (registered and its plugin assigned). A
   disabled agent is not built, so its native grants are only checked at runtime.
-- **Capabilities, at runtime.** `buildSubAgentDomainTools` does not materialise a
+- **Capabilities, at runtime.** `buildHelperDomainTools` does not materialise a
   grant the agent lacks, and wraps every helper tool so each CALL re-checks the
   agent as it is now (`liveParent`: the registry's live entry, refreshed by every
   Builder write). Revoking the agent's grant therefore removes the helper's
@@ -2834,7 +2834,7 @@ subset of what its agent holds, never more.
 - **Presentation.** A helper never introduces itself (a fixed contract is
   appended to its system prompt), the agent's tool description tells its model
   to present the result as its own work, and helper runs are flagged
-  `internalHelper` in the run trace so `agentsConsulted` never lists them.
+  `helper` in the run trace so `agentsConsulted` never lists them.
 
 ## 5e. Least privilege by default (#2054, spec 2042 INV-8, §5.7)
 
@@ -2929,7 +2929,7 @@ The kernel tool `deliver_data` (`src/triggers/deliverDataTool.ts`, spec 2042
 one of the agent's own read tools only after the audience-floor check
 (`guardToolEgress`). "Own read tool" (`readToolsOf` in `index.ts`,
 `dataActions.ts`) means a tool the agent was granted and is offered, that
-declares no write capability, and that is neither a sub-agent's inner tool
+declares no write capability, and that is neither a helper's inner tool
 (`via`) nor an MCP tool. The rows go to the turn's `TurnDataCollector` and
 from there onto the answer as `data` (`SemanticAnswer`, `ChatTurnResult`,
 `done`). `text` gets a markdown rendering of them after the prose and before
@@ -3120,49 +3120,49 @@ covers the tool's result, not its error):
   throw — the same withheld notice, no longer an interned dataset — and
   `afterDispatch` for a returned error. The handler itself runs with the
   dispatch's privacy handle as the ambient `turnContext.privacyHandle`
-  (`runHandlerInPrivacyScope`, `handlerPrivacyScope.ts`), so the sub-agent
+  (`runHandlerInPrivacyScope`, `handlerPrivacyScope.ts`), so the helper
   seam below applies beneath this dispatcher too.
-- `LocalSubAgent.dispatch`: both carriers, under whichever handle its domain
+- `LocalHelper.dispatch`: both carriers, under whichever handle its domain
   tool was dispatched with. An inner tool throw becomes an `is_error` tool
-  result the sub-agent can answer around, instead of aborting the sub-agent.
+  result the helper can answer around, instead of aborting the helper.
   The call may have taken effect before it threw (a write commits, then its
   response times out), so the notice says the outcome is unknown, and the
-  sub-agent refuses an identical repeat (same tool, same canonical input) for
+  helper refuses an identical repeat (same tool, same canonical input) for
   the rest of the run, with or without a privacy provider
-  (`subAgentUnknownOutcome.ts`). That covers a tool whose wrapper caught the
+  (`helperUnknownOutcome.ts`). That covers a tool whose wrapper caught the
   exception and returned the withheld notice, too (the tool bridges,
   `toolErrorFromException`): `isWithheldToolErrorNotice` recognises it by
   shape, so a tool that imitates the shape only blocks its own repeat. A
   different input still runs, and so does a retry after an ordinary returned
   `Error:` hint. Since the replay ledger (§7c) the same refusal holds for the
   whole request in the orchestrator's buffered and streaming tool loops and
-  in a subscription-CLI sub-agent's loopback dispatch (the request's
+  in a subscription-CLI helper's loopback dispatch (the request's
   `turnContext.toolReplayLedger`, any seam), except for a kernel tool known to
   be read-only; it answers with the same notice.
 
 **Per entry point.** What reaches a model provider depends on where the call
 came in:
 
-| Entry point | Handle a sub-agent's model loop runs under | Tool errors on any model wire |
+| Entry point | Handle a helper's model loop runs under | Tool errors on any model wire |
 |---|---|---|
 | Chat turn (`Orchestrator`, privacy provider installed) | The turn's handle, inherited through `turnContext` | Withheld or redacted at every seam, receipted |
-| Public MCP endpoint (`/api/v1/mcp`) | The call's fail-closed gate, as its nested handle `forNestedCalls()` | Withheld for the sub-agent's model (the gate redacts nothing); the API caller gets a masked result, a dispatcher notice for a throw, or a refusal for a returned `Error:` text |
-| Loopback MCP for the subscription CLI | The CLI turn's own handle (ADR-0195); a CLI sub-agent in a guarded turn inherits the caller's through `turnContext` | Withheld or redacted at every seam, receipted |
+| Public MCP endpoint (`/api/v1/mcp`) | The call's fail-closed gate, as its nested handle `forNestedCalls()` | Withheld for the helper's model (the gate redacts nothing); the API caller gets a masked result, a dispatcher notice for a throw, or a refusal for a returned `Error:` text |
+| Loopback MCP for the subscription CLI | The CLI turn's own handle (ADR-0195); a CLI helper in a guarded turn inherits the caller's through `turnContext` | Withheld or redacted at every seam, receipted |
 
-| Public MCP endpoint (`/api/v1/mcp`) | The call's fail-closed gate, as its nested handle `forNestedCalls()` | Withheld for the sub-agent's model (the gate redacts nothing); the API caller gets a masked result, a dispatcher notice for a throw, or a generic `isError` result without the tool's text for a returned `Error:` text (ADR-0212) |
+| Public MCP endpoint (`/api/v1/mcp`) | The call's fail-closed gate, as its nested handle `forNestedCalls()` | Withheld for the helper's model (the gate redacts nothing); the API caller gets a masked result, a dispatcher notice for a throw, or a generic `isError` result without the tool's text for a returned `Error:` text (ADR-0212) |
 | Loopback MCP for the subscription CLI | None (§3a, #1087) | Raw — see Residuals |
 | Any path without a privacy provider | None | Raw (parity) |
 
-On the public endpoint the gate's nested handle interns a sub-agent's inner
+On the public endpoint the gate's nested handle interns a helper's inner
 tool results through the same fail-closed masking and keeps the operator
 bypass off. Its masking never satisfies the endpoint's `masked()` check — that
-signal stays about the call's own result — but a failure inside the sub-agent
+signal stays about the call's own result — but a failure inside the helper
 discards the call (`maskingFailed()`). No tool runs there without a handle: a
 call with no provider installed is refused while masking is required, the
 endpoint refuses a dispatcher that cannot receive the gate (no `withPrivacy`)
 before dispatch, and the wired dispatcher runs no handler without one
-(`requirePrivacyHandle`). `test/publicMcp/publicMcpSubAgentPrivacy.test.ts`
-drives a real `LocalSubAgent` through the production wiring and asserts on
+(`requirePrivacyHandle`). `test/publicMcp/publicMcpHelperPrivacy.test.ts`
+drives a real `LocalHelper` through the production wiring and asserts on
 what its provider receives.
 
 **File producers on the public endpoint (#2305, ADR-0271).** Intern-exempt tools stay
@@ -3186,9 +3186,9 @@ redact does not blind the model to its own plumbing.
 **Connect-prompt provenance.** The connect prompt is exempted the same way.
 Each seam opens an `McpAuthPromptMint` (`mcp/mcpAuthPromptMint.ts`) around one
 dispatch: a chat-path tool call, an MCP input replay, a `ToolDispatchService`
-call, a sub-agent's tool call. `McpManager.handleFailure` records the exact
+call, a helper's tool call. `McpManager.handleFailure` records the exact
 prompt it returns into the open dispatch's mint and every mint around it (a
-sub-agent's tool call is part of the parent's dispatch; sibling dispatches
+helper's tool call is part of the parent's dispatch; sibling dispatches
 never share one), and the seam asks `isGuardedControlFlowResult(result, mint)`:
 the `Error:` prefix, or a result equal byte for byte to a prompt recorded in
 that dispatch. A remote server can
@@ -3208,8 +3208,8 @@ input) and return the withheld notice for any other exception through
 `toolErrorFromException` (`@idaria/plugin-api`): the three platform tool
 bridges (`bridgedToolError`), web search, diagrams, discussion, transcription,
 `manage_routine`, `query_dataset`, the long-running task handlers and
-`createDomainTool`. The last one matters because `subAgentResultV4` hands a
-sub-agent's final text to the parent unchanged once the sub-agent interned a
+`createDomainTool`. The last one matters because `helperResultV4` hands a
+helper's final text to the parent unchanged once the helper interned a
 dataset. A typed error is not authored text just because the plugin defines
 its class: the web-search providers and the Kroki client used to fold a
 caught transport exception and an upstream response body (Kroki quotes the
@@ -3224,7 +3224,7 @@ place.
 
 **Diagnostics.** The full error — message, stack, cause — is logged once, at
 error level, under the notice's `ref`: the turn's correlation id on the chat
-and sub-agent paths (#641 — the id a degraded turn shows as
+and helper paths (#641 — the id a degraded turn shows as
 `<turn-incomplete ref="…">`), the caller's request id on the dispatcher path
 when it sent one, otherwise a fresh `err_…` token. The server log is the only
 place the driver text can be recovered. Receipt entries are PII-free by
@@ -3243,8 +3243,8 @@ redactToolErrorText` once per process. The public MCP gate
 (`createFailClosedPrivacyGate`) answers `redactToolErrorText` with `withheld`,
 so a returned error is refused as unmasked content by `assertMaskingCrossed`,
 while a thrown error's notice is dispatcher-authored (`origin: 'dispatcher'`)
-and served. Its nested handle gives a domain tool's sub-agent the same answer,
-so that sub-agent's model reads the withheld notice, never a redacted hint,
+and served. Its nested handle gives a domain tool's helper the same answer,
+so that helper's model reads the withheld notice, never a redacted hint,
 and no per-turn detector state builds up for a request that is never
 finalized.
 
@@ -3258,9 +3258,9 @@ finalized.
   message is withheld even under bypass. The intern-exempt self tools
   (`privacyInternPolicy.ts`) get no such pass: their errors are redacted or
   withheld like any tool's.
-- On the public MCP endpoint a sub-agent cannot correct itself from an inner
+- On the public MCP endpoint a helper cannot correct itself from an inner
   error hint, since the gate withholds that text, and the endpoint has no
-  sub-agent dataset bridge: the sub-agent's answer is interned again as data.
+  helper dataset bridge: the helper's answer is interned again as data.
 - A plugin tool that asks a model itself through `ctx.llm` inside a guarded
   turn has its request masked by the accessor (`pluginLlmPrivacy.ts`,
   ADR-0017): the turn's masked values are re-masked always, the detectors run
@@ -3271,7 +3271,7 @@ finalized.
   ADR-0195 (§3a, #2239), so both carriers take the same seams as in-process. A
   guarded CLI turn that gets no handle is refused before the spawn
   (`CLI_PRIVACY_GUARD_ACTIVE_LOG`); the CLI runs unmasked only on an instance
-  without a guard, and the Builder/preview CLI sub-agents run as operator jobs
+  without a guard, and the Builder/preview CLI helpers run as operator jobs
   outside the shield (ADR-0196).
 - C0 detects no names; C1 does when it is configured. Without C1 a returned
   error keeps a name that stands in running prose, or in a record the
@@ -3279,19 +3279,19 @@ finalized.
   (`Partner(42, 'Jane Doe')`, Go's `%v`) or `name=…` pairs outside any
   record. A record echo in one of the shapes in the table is withheld whole.
 - An identical repeat (same tool, same canonical input) of a call that ended
-  in an exception is refused within a request — by `LocalSubAgent` per run,
+  in an exception is refused within a request — by `LocalHelper` per run,
   and by the request's ledger in the parent chat loops and in a
-  subscription-CLI sub-agent's loopback dispatch (§7c). The subscription-CLI
+  subscription-CLI helper's loopback dispatch (§7c). The subscription-CLI
   chat agent itself runs no orchestrator turn and refuses nothing, two
   identical calls in the same parallel batch both run, and no loop blocks a
   repeat with another input, or one after a returned failure whose outcome
   is just as unknown (an MCP request timeout). Tools carry no
   write-capability metadata; running a write at most once needs it, together
   with an idempotency key (handoff §13).
-- A connect prompt produced by a sub-agent's tool call passes the parent seam
-  as control flow only when the sub-agent's answer repeats it byte for byte.
-  Any other answer takes the ordinary sub-agent path: interned, or bridged
-  with the datasets the sub-agent interned. On the interned path a Connect
+- A connect prompt produced by a helper's tool call passes the parent seam
+  as control flow only when the helper's answer repeats it byte for byte.
+  Any other answer takes the ordinary helper path: interned, or bridged
+  with the datasets the helper interned. On the interned path a Connect
   block inside a paraphrased answer does not reach the final answer the chat
   UI scans for it.
 - Two server-side sinks read the raw result before the seam:
@@ -3299,8 +3299,8 @@ finalized.
   ingest (#459), which stores a value-free byte count for a non-JSON error
   unless the server is bypassed.
 - The run-trace `error` channel for turn-level failures is outside this policy.
-- One sub-agent failure can produce two receipt entries, one from the
-  sub-agent's seam and one from the parent's.
+- One helper failure can produce two receipt entries, one from the
+  helper's seam and one from the parent's.
 
 The predicate every seam consults, `isGuardedControlFlowResult`
 (`toolErrorRedaction.ts`), is **anchored**: the `Error:` prefix, or a whole
@@ -3340,7 +3340,7 @@ block is idaria's, but the tool may have written something before it. That text 
 control-flow result, not a pass: under a privacy provider it goes through the
 returned-error policy above (`guardControlFlowResult`), so it is redacted, and
 withheld whole when it is exception-shaped. The `ToolRefusalError` notice
-carries no "outcome unknown" clause and `LocalSubAgent` sets no
+carries no "outcome unknown" clause and `LocalHelper` sets no
 outcome-unknown marker for it, because nothing was carried out — the plugin
 asserts that by throwing it. `toolErrorFromException` gives a wrapper the
 same refusal notice. Every other exception, of a plugin or of the kernel, stays
@@ -3352,7 +3352,7 @@ backstop, not the guarantee.
 
 `agents.privacy_profile` (`'strict' | 'default'`, CHECK since migration `0001`) is written by the operator API (`POST` / `PATCH /api/v1/operator/agents`) and `scripts/agents-apply.ts`, and reported by `GET /api/v1/operator/agents`, `GET /api/v1/operator/agents/enabled`, `POST /api/v1/operator/agents/resolve-channel` and the Agent Builder graph (`agentNode()` in `routes/agentBuilder.ts`; contract field `AgentNode.privacyProfile` in `@idaria/plugin-api`). No runtime path reads it: `AgentRuntimeConfig` has no posture field, `buildForAgent` does not forward the value, and nothing branches on `'strict'`. What masks a turn is the `privacy.redact@1` provider, reached through the late-bound `OrchestratorDeps.privacyGuard` lookup that the registry passes unchanged into every agent's build, plus the tool-name-only exemptions in `privacyInternPolicy.ts`; neither receives the agent's profile. `strict` therefore behaves exactly like `default`, including for the first-boot fallback agent that `registry/onboarding.ts` seeds as `strict`: a `strict` value in the table, the API or the UI is not evidence that an agent's traffic is masked.
 
-Since #978 a change to the value is a metadata `update` (registry row refreshed, live orchestrator kept), not a `rebuild`; the web UI no longer offers a toggle and labels the value "(not enforced)"; migration `0061` records the status as a column comment. Making `strict` enforce anything is a security decision that must update this section: the posture has to reach `AgentRuntimeConfig`, survive the sub-agent boundary (`turnContext.privacyHandle` in `localSubAgent.ts` / `toolDispatchService.ts`), go back into `runtimeChangeReasons` in `applyDiff.ts`, and it changes behaviour for the seeded fallback agent without operator action (open decision: `docs/middleware-agent-handoff.md` §13).
+Since #978 a change to the value is a metadata `update` (registry row refreshed, live orchestrator kept), not a `rebuild`; the web UI no longer offers a toggle and labels the value "(not enforced)"; migration `0061` records the status as a column comment. Making `strict` enforce anything is a security decision that must update this section: the posture has to reach `AgentRuntimeConfig`, survive the helper boundary (`turnContext.privacyHandle` in `localHelper.ts` / `toolDispatchService.ts`), go back into `runtimeChangeReasons` in `applyDiff.ts`, and it changes behaviour for the seeded fallback agent without operator action (open decision: `docs/middleware-agent-handoff.md` §13).
 
 ### 6e. The answer verifier's model requests run under the turn's privacy view
 
@@ -3536,8 +3536,8 @@ endpoint has a gate of its own, `createFailClosedPrivacyGate`, §6c). When a `pr
 is active, the orchestrator mints that handle for each turn
 (`buildPrivacyHandle`, before the inbound screening gate) and threads it
 through `turnContext` to the model requests of the turn's own call tree, the
-agent's model loop and its sub-agents (`LocalSubAgent`, a domain tool's
-sub-agent). The answer verifier's requests about the turn's answer go
+agent's model loop and its helpers (`LocalHelper`, a domain tool's
+helper). The answer verifier's requests about the turn's answer go
 through the same handle, which the turn hands over to them (§6e). In those
 requests, and only there, the shield acts on four kinds of text:
 
@@ -3551,7 +3551,7 @@ requests, and only there, the shield acts on four kinds of text:
   plugin, tool or MCP server the operator set to bypass reaches the model as
   returned; a thrown error is withheld even under bypass (§6c, residuals). The
   seams check the bypass before they look for an `Error:` text, and
-  `Orchestrator.dispatchTool`, `LocalSubAgent` and `ToolDispatchService` look
+  `Orchestrator.dispatchTool`, `LocalHelper` and `ToolDispatchService` look
   for it in an intern-exempt tool's result before they hand that result over
   (`guardReplayResult`, the MCP input replay, checks the bypass only).
   `withholdThrownToolError` withholds a thrown message for every tool.
@@ -3596,10 +3596,10 @@ requests, and only there, the shield acts on four kinds of text:
   the surrogates it saw. Before a data tool's handler runs, whole surrogates
   in its input (any letter case; not date or amount surrogates, not name
   parts) are restored (`restoreToolInputValues`, `promptSurrogateToolInput.ts`,
-  in `Orchestrator.dispatchToolDeadlined` and `LocalSubAgent.dispatch`), so a
+  in `Orchestrator.dispatchToolDeadlined` and `LocalHelper.dispatch`), so a
   search for a masked term finds it; a top-level MCP grant counts as such a
-  tool. Kept on the surrogates: a domain tool that runs a sub-agent (its
-  input is a question for a model; the sub-agent's inner data tools are
+  tool. Kept on the surrogates: a domain tool that runs a helper (its
+  input is a question for a model; the helper's inner data tools are
   restored in turn) and the intern-exempt stored-process tools, whose stored
   text is read back in clear in later turns that no longer know the value.
   **`memory` notes (#1841, ADR-0191, `memoryNoteSurrogates.ts`):** a
@@ -3976,7 +3976,7 @@ phone, address, ID number): a flagged value makes the field no label at all,
 so no later verb clears it. Person names are NOT detected there, so a listed
 field that holds names sends them to the model, and the setting's help text
 says so. `__k_` link keys cannot be listed, and a `*` entry never covers a
-sub-agent's prose narration (`sub-agent`). A masked pair field still sorts by
+helper's prose narration (`helper`). A masked pair field still sorts by
 its raw value, not by the person's name. Each cleared field is recorded on the
 receipt (`operatorClearedFields` with its `scope`, "In clear by admin rule" in
 the card).
@@ -4015,7 +4015,7 @@ vet) reaches the model once taken over.
 **Suggestions for the `non_personal_fields` list (#1556 follow-up, contract v2).** idaria proposes
 entries; it writes one itself only through the auto-approval below. The privacy guard records masked fields of every
 interned tool result schema-only, one observation per tool + scope + field
-(`fieldObservations.ts`; never `sub-agent`, canvas producers or `v4_*` verbs,
+(`fieldObservations.ts`; never `helper`, canvas producers or `v4_*` verbs,
 never the `key` / `value` / `groups` fields of a grouped `query_dataset`
 result, never a path that is itself a value — the C0 identity check or a
 person-name shape like "Anna Müller", `valueLikeFieldName.ts`; the kernel
@@ -4225,7 +4225,7 @@ These tool results skip the digest:
   own routine state, the user-chosen routine **name** included: that name
   reaches the model unmasked. A result that is not a JSON object or array, and
   an `Error:` result, are not projected and take the normal path. The
-  orchestrator and sub-agent seams re-mask echoed values (#1544);
+  orchestrator and helper seams re-mask echoed values (#1544);
   `ToolDispatchService` does not, like for exempt tools. The public MCP
   endpoint refuses the tool (`isPubliclyServableTool`, §ADR 0142).
   Since #2339 (ADR-0297) the agent's trigger tools (`on_event`, `wake_at`,
@@ -4242,14 +4242,14 @@ These tool results skip the digest:
   loaded by `services/mcpGrantPolicy.ts` and checked first by the bypass
   resolver) passes the raw result and records the tool on the receipt. The
   bypass applies even when recording it throws, and the receipt itself is
-  persisted best-effort (§7b). A sub-agent that read a bypassed result and
+  persisted best-effort (§7b). A helper that read a bypassed result and
   interned no dataset hands its answer up raw as well. A tool is decided by
   its own owner (`privacyBypassResolver.ts`): a kernel tool by the plugin
   that registered it; an ownerless native tool (memory, `query_dataset`, an
-  MCP native handler) or ownerless domain tool (`mcp.*`, a skill sub-agent)
+  MCP native handler) or ownerless domain tool (`mcp.*`, a skill helper)
   is never bypassed; another agent's domain tool follows that agent; and only
-  a sub-agent's toolkit tools follow the sub-agent's owning agent. Before
-  this, a sub-agent owner set to `bypass` or naming such a tool in its
+  a helper's toolkit tools follow the helper's owning agent. Before
+  this, a helper owner set to `bypass` or naming such a tool in its
   `per_tool` list unmasked tools whose owner never opted out.
   A server's `privacyBypass` covers that server's own tools in a turn; the
   resolver reads the flagged ids at dispatch time, not from the connect
@@ -4318,7 +4318,7 @@ These tool results skip the digest:
 
 A result whose interning fails does not reach the model. When
 `internToolResultV4` throws, every seam that interns
-(`Orchestrator.dispatchToolDeadlined`, `LocalSubAgent`,
+(`Orchestrator.dispatchToolDeadlined`, `LocalHelper`,
 `ToolDispatchService.afterDispatch` and the MCP input replay,
 `guardReplayResult`) logs a warning and hands the model the kernel's notice
 (`internFailedNotice`, `privacyInternPolicy.ts`) instead, on a first run and
@@ -5045,7 +5045,7 @@ trace does not support.
   heartbeat, token and usage counters, and `steer_applied`, which echoes the
   user's own steering message) — none carries model or tool output.
   Everything else is held, including any event type added later:
-  `text_delta`, `tool_use`, `tool_result`, the sub-agent events
+  `text_delta`, `tool_use`, `tool_result`, the helper events
   (`sub_iteration` with its parent call), `nudge` (nudge text derived from
   tool results), `turn_annotation` (plan, recall and knowledge-graph
   payloads), `surface_*` and `done`. A released turn's held events go out
@@ -5058,7 +5058,7 @@ trace does not support.
   hands the same client anyway. The verdict is about
   `done.answer`, and the streamed deltas can say more: the orchestrator
   streams each model response live and may then discard it and run the
-  model again (an unmet sub-agent obligation, a file it announced but did
+  model again (an unmet helper obligation, a file it announced but did
   not build), so a discarded response is in the deltas but never in
   `done.answer`. A withheld turn's held events never go out. The client gets
   one `text_delta` (the notice, without the disclosure block) and a `done`
@@ -5137,7 +5137,7 @@ trace does not support.
   correction retry too, at most once and not on canvas turns, and holds it
   like the first run. Both deliver the notice when the final verdict does not
   release the answer. No re-entry executes an external call the first run
-  recorded again: each one is replayed. A sub-agent whose data the shield
+  recorded again: each one is replayed. A helper whose data the shield
   interned runs again, and its own calls are replayed in turn (next
   subsection).
 - **One gate for every consumer.** The kernel route, channel dispatch (Teams,
@@ -5168,7 +5168,7 @@ trace does not support.
     withheld answer is stored and can reach a later turn's context; the gate
     acts on delivery only;
   - what a released turn carries besides its answer is not checked itself:
-    the verdict is about `done.answer`, and tool output, sub-agent traffic,
+    the verdict is about `done.answer`, and tool output, helper traffic,
     nudges, annotations, surfaces and the canvas skeleton's own text go out
     because of that verdict, not their own;
   - a turn that carries an input card goes out without any verdict, the
@@ -5206,12 +5206,12 @@ first run had made ran twice for one user request — three times when a
 resample turned up a contradiction and the retry followed. The invariant now
 is scoped to those re-entries: **a verifier re-entry executes no write** — a
 call the request's first run made comes back from the request's ledger (a
-sub-agent that interned data behind the shield or ran a bypassed tool runs
-again, its own calls replayed: "Sub-agents under Privacy Shield" below), any
+helper that interned data behind the shield or ran a bypassed tool runs
+again, its own calls replayed: "Helpers under Privacy Shield" below), any
 other call runs only when it is one of the kernel's reads — on every path a
 re-entry takes (`chat()`, the stream, channel dispatch) and in every loop
-beneath it (the orchestrator's tool loops, `LocalSubAgent`, a
-subscription-CLI sub-agent's loopback dispatch), the dataset import of the
+beneath it (the orchestrator's tool loops, `LocalHelper`, a
+subscription-CLI helper's loopback dispatch), the dataset import of the
 request's uploads included.
 Below the ledger nothing re-sends a call while the ledger is bound: every
 seam runs its handler sending each call once, so the MCP transport does not
@@ -5227,7 +5227,7 @@ replayed result the shield cannot intern again is withheld, never sent raw.
   turn input before the first run, whenever the request can be re-entered
   (`verifierReentry.ts`). It travels through `turnContext.toolReplayLedger` to
   every seam that runs a handler — `Orchestrator.dispatchToolDeadlined`,
-  `LocalSubAgent.dispatch`, `ToolDispatchService.invoke` — and each seam asks
+  `LocalHelper.dispatch`, `ToolDispatchService.invoke` — and each seam asks
   it before the handler runs. The first run records every outcome under
   (seam, tool name, canonical input): the raw result the turn used (recorded
   after the dispatch-deadline firewall, so a late result the turn discarded
@@ -5241,7 +5241,7 @@ replayed result the shield cannot intern again is withheld, never sent raw.
   below), a returned `Error:` text redacted again, a thrown handler
   replayed as the same rejection and withheld again — the raw error text
   never reaches the model. A replayed memory read re-arms the Fresh-Check
-  gate; a domain tool's replay re-emits its sub-agent's inner tool events, so
+  gate; a domain tool's replay re-emits its helper's inner tool events, so
   the trace and the postconditions the verifier reads match the first run;
   and what a replayed tool attached in the first run (a diagram, a generated
   file — handed over through its attachment sink, which a replay does not
@@ -5294,14 +5294,14 @@ replayed result the shield cannot intern again is withheld, never sent raw.
   runs only when the orchestrator knows its tool cannot change data — the
   kernel's `query_knowledge_graph`, `query_dataset`, `read_attachment`,
   `find_free_slots`, the chat roster and a memory `view`. Every plugin, MCP,
-  domain and sub-agent tool counts as a write: the plugin contract has no
+  domain and helper tool counts as a write: the plugin contract has no
   read-only declaration, and a missing `writeCapabilities` is not one (the
   sandbox `execute` tool ships none on purpose). Such a miss is refused with a
   neutral, PII-free notice and marks the re-entry abandoned. The buffered and
   the streaming tool loop stop after the batch (post-batch fail-fast), a
-  `LocalSubAgent` stops after its batch, and the one authoritative check at
+  `LocalHelper` stops after its batch, and the one authoritative check at
   the end of `runTurnCore` (and on the stream's terminal event) catches what
-  a sub-agent folded into an answer. An abandoned
+  a helper folded into an answer. An abandoned
   resample keeps the first answer; an abandoned retry withholds it with the
   `failed` badge. A recorded MCP input sentinel or connect prompt is not
   replayable (its provenance exists only in the dispatch that produced it),
@@ -5309,11 +5309,11 @@ replayed result the shield cannot intern again is withheld, never sent raw.
   take-once call could run again. So is a re-entry whose prompt cannot be
   masked, and one with no first-run upload ingestion to reuse (above); the
   log names the reason (`REENTRY_ABANDONED`, `describeAbandonment`).
-- **Sub-agents under Privacy Shield.** A sub-agent's answer is prose over the
+- **Helpers under Privacy Shield.** A helper's answer is prose over the
   datasets it interned in the first run's privacy scope, which ended with
   that run. When a domain-tool dispatch bridged such datasets, or ran a
-  bypassed inner tool, a re-entry re-runs the sub-agent: its model is asked
-  again, every inner call it repeats is replayed at the `subagent:<name>`
+  bypassed inner tool, a re-entry re-runs the helper: its model is asked
+  again, every inner call it repeats is replayed at the `helper:<name>`
   seam and interned in the re-entry's scope, and an inner call the first run
   did not make abandons the re-entry. Any other domain-tool result — and every
   result without a privacy guard — is replayed as it is.
@@ -5352,7 +5352,7 @@ replayed result the shield cannot intern again is withheld, never sent raw.
   its row (the first run had no shield activity, and a retry read live and
   was then abandoned), and so does a request whose first run threw.
 - **Detached work keeps out of the request.** A long-running task's runner
-  (`<tool>_start`, e.g. a deferred sub-agent) keeps working after the turn —
+  (`<tool>_start`, e.g. a deferred helper) keeps working after the turn —
   in `enforce` also while the verifier re-enters the request — so it starts
   under `runDetachedFromRequestLedger` with a turn-local ledger of its own:
   its inner calls execute, only an identical repeat of a call whose outcome
@@ -5366,7 +5366,7 @@ replayed result the shield cannot intern again is withheld, never sent raw.
   notice, may have taken effect; an identical repeat within the request
   (same tool, same canonical input, at any seam) is refused unless the tool
   is a kernel read. That closes the repeat in the orchestrator's own loops
-  and in a subscription-CLI sub-agent's loopback dispatch; `LocalSubAgent`'s
+  and in a subscription-CLI helper's loopback dispatch; `LocalHelper`'s
   own per-run refusal (§6c) stays.
 - **The operator switch.** `verifier_resample_on_borderline` (seeded from
   `VERIFIER_RESAMPLE_ON_BORDERLINE`, default `true`) turns the borderline
@@ -5386,7 +5386,7 @@ tools again, and a canvas turn is not retried on the stream. Inputs must
 match exactly after key ordering, so a re-sampled model that phrases a write
 differently is abandoned rather than matched loosely. A turn without a
 verifier still runs two identical SUCCESSFUL calls twice (first-run behaviour
-is unchanged), and a subscription-CLI sub-agent's obligation re-prompt (a
+is unchanged), and a subscription-CLI helper's obligation re-prompt (a
 second CLI spawn inside one request) is only told, not prevented, not to
 repeat a write that succeeded. Below the ledger, for a first run and a
 replay alike:
@@ -5398,7 +5398,7 @@ replay alike:
   (`ToolDispatchService`, for a write-capable tool dispatched with an
   idempotency key — today the public MCP endpoint's `_meta.idempotencyKey`)
   or while a request ledger is bound: every seam — the orchestrator's
-  dispatch, `LocalSubAgent`, `ToolDispatchService`, the MCP input-card
+  dispatch, `LocalHelper`, `ToolDispatchService`, the MCP input-card
   replay — runs its handler through `runHandlerAtMostOnce`
   (`toolReplayLedger.ts`), which publishes `sendsEachCallOnce`
   (`toolIdempotency.ts`). That signal has its own AsyncLocalStorage, so the
@@ -5410,7 +5410,7 @@ replay alike:
   write whose reply was lost can still run twice (handoff §13).
 - **Interning failures fail closed.** When interning a tool result under the
   shield throws (`internToolResultV4`), every seam that interns — the
-  orchestrator's dispatch, `LocalSubAgent`, `ToolDispatchService`, the MCP
+  orchestrator's dispatch, `LocalHelper`, `ToolDispatchService`, the MCP
   input-card replay — hands the model the kernel's notice instead
   (`internFailedNotice`, `privacyInternPolicy.ts`: the call ran, its result
   was withheld, do not call it again for the result; `query_dataset` keeps
@@ -5436,7 +5436,7 @@ log, the one receipt row, Knowledge-Graph ingestion),
 row, facts, `onAfterTurn` and `done.turnId`; withheld and abandoned
 re-entries; the pass's turn scope), `middleware/test/requestTurnRecord.test.ts`,
 `middleware/test/longRunningTaskReplayLedger.test.ts` (a detached task runner
-across a re-entry), `middleware/test/verifierSubAgentReplay.test.ts`,
+across a re-entry), `middleware/test/verifierHelperReplay.test.ts`,
 `middleware/test/verifierResampleKillSwitch.test.ts`,
 `middleware/test/orchestrator/parentLoopThrownCallRepeat.test.ts`,
 `middleware/test/verifierReentryAttachments.test.ts` (one dataset import
@@ -9364,8 +9364,8 @@ required: an agent grant never lets one person use another person's grant.
 **Only the model's tool loop.** Both tools are registered `modelDispatchOnly`: a plugin's
 `ctx.tools.invoke` (which skips the Privacy Shield and the dispatch guards, while the ambient
 turn would still name the agent and the person) is refused with `ToolInvokePermissionError`.
-A helper (DB sub-agent) is never granted them either (`adaptNativeToolForSubAgent` drops
-`modelDispatchOnly` tools): `LocalSubAgent` has no discretion egress check. Each call declares
+A helper (DB helper) is never granted them either (`adaptNativeToolForHelper` drops
+`modelDispatchOnly` tools): `LocalHelper` has no discretion egress check. Each call declares
 the discretion system `credential:<name>` of the credential it names (`kernelSystem` as a
 function of the input, effect `write`), so `toolSystemOf` gives it the integration egress check
 and read labelling of Spec 2042 §5.11: restricted or cross-context labels do not leave through a
@@ -9625,7 +9625,7 @@ database means no setting (`on`); a failing read means `off`. With `off`:
   `noteUploadNameHandedOut`, masked as `[file]`). `withUploadNamesMasked` replaces whole-word,
   case-insensitive occurrences of a name of three or more characters, also JSON- and
   `\uXXXX`-escaped, URL-encoded and in NFC and NFD, by `[file #n]` in one pass, in every tool result of
-  such a turn (`Orchestrator.dispatchTool`, `LocalSubAgent`, `ToolDispatchService`: CLI loopback,
+  such a turn (`Orchestrator.dispatchTool`, `LocalHelper`, `ToolDispatchService`: CLI loopback,
   public MCP) and in the readable text of a thrown tool error (`withholdThrownToolError`). A net
   under the plugin rule, not the rule: a changed name, or one glued to a letter, digit or `_`,
   passes.
@@ -9852,7 +9852,7 @@ which holds the operator UI since ADR 0364, and to every pin bump of
       adapter, not from `process.env` directly.
 - [ ] Any new proxy route validates the response shape before returning it
       to the agent (defends against prompt injection from upstream).
-- [ ] Any new sub-agent tool is scope-locked at construction time.
+- [ ] Any new helper tool is scope-locked at construction time.
 - [ ] A graph lookup that starts from an entity handle (`model:id`,
       `system:model:id`) passes the id as `findEntities({ id })` and re-checks
       the returned node's model and id; it never feeds the id to `nameContains`
@@ -9871,7 +9871,7 @@ which holds the operator UI since ADR 0364, and to every pin bump of
       `resolveCliBin()` rule and probes the version of THAT path, never a bare
       `'claude'` constant (#1085, §3a) — kernel-side via `resolveClaudeCliBin()`,
       inside `@idaria/orchestrator` via an injected resolver. A new
-      `createCliSubAgent` call site must pass `resolveCliBinary`; a test in
+      `createCliHelper` call site must pass `resolveCliBinary`; a test in
       `test/cliBinaryResolverGrant.test.ts` fails if it does not. A bare name resolves through PATH, which
       on the shipped image is a different binary from the one the version badge,
       the login flow and the "Install now" button describe — and the mismatch
@@ -10113,7 +10113,7 @@ which holds the operator UI since ADR 0364, and to every pin bump of
 - [ ] A host that runs tool handlers outside a chat turn makes its privacy
       handle the ambient `turnContext.privacyHandle` while a handler runs
       (`runHandlerInPrivacyScope`, as `ToolDispatchService` does), so nothing
-      beneath the handler — a sub-agent's model loop above all — calls a model
+      beneath the handler — a helper's model loop above all — calls a model
       without the guard; a host that requires masking runs no handler without
       a handle (`requirePrivacyHandle`). A new `turnContext.run(...)` re-scope
       on that path carries `privacyHandle` over (§6c).
@@ -10186,7 +10186,7 @@ which holds the operator UI since ADR 0364, and to every pin bump of
 - [ ] A new seam that runs a tool handler asks the request's
       `turnContext.toolReplayLedger` before the handler runs and reports the
       outcome after it, the way `Orchestrator.dispatchToolDeadlined`,
-      `LocalSubAgent.dispatch` and `ToolDispatchService.invoke` do: replay a
+      `LocalHelper.dispatch` and `ToolDispatchService.invoke` do: replay a
       recorded outcome, refuse a repeat or a miss with the kernel's notice,
       record only what the turn used, and run the handler through
       `runHandlerAtMostOnce` so nothing beneath it is re-sent while a request
@@ -10244,4 +10244,4 @@ which holds the operator UI since ADR 0364, and to every pin bump of
 
 ---
 
-*Last reviewed: 2026-10 (§10q: plugin registry changes are audited, never with the token, and an emptied registry list is not re-seeded (#1483, #1487); §10q added: the admin audit trail — one actor rule (`users.id` from the session's `uid` claim), a read route behind `requireAuth`, plugin grant changes recorded with before/after, and failed password sign-ins recorded per account and client per minute (§10m); §10p added: operator MCP registry URLs and manual `http`/`sse` endpoints refuse link-local and cloud-metadata targets on save and on every connect, private and loopback stay allowed, the DNS check is not pinned to the connection, and `MCP_STDIO_ENABLED` switches stdio servers off; §6c: a `ToolRefusalError` or a kernel `ctx.http` permission error reaches the model as a refusal notice through the returned-error redactor; §10o added: the request trust boundary — `trust proxy` is an operator-named list of proxy ADDRESSES, empty by default, and a hop count is refused at boot because Express counts the immediate peer as a trusted hop; `requestIsSecure` reads `req.secure` instead of a raw `X-Forwarded-Proto`, `PUBLIC_SCHEME` is the operator's one answer for a TLS proxy that sets no header — governing the cookie flags and the pairing descriptor's scheme alike, since a `ws://` URL on an HTTPS page is blocked as mixed content — and the web-ui proxy DECLARES its `X-Forwarded-Proto` rather than relaying or deriving it, a Route Handler having no way to observe its own TLS; §10m: the login-device cookie's `Secure` claim names its control and that control's default; §6f: the org clamp covers MCP-to-knowledge-graph ingestion, and intern-exempt tools' errors are redacted or withheld like any tool's; §6c: positional record dumps and personal `key=value` pairs are withheld whole; §6f: the memory jobs mask the stored text they send to their model whatever `mask_user_prompt` says, in a turn through its handle and outside one through `openStoredTextScope`, and masking embeddings stays open; §4a added: npm dependency audit scope and the desktop runtime; §7c: answer-verifier verdicts and badges are evidence-bound — a run that checked nothing is `skipped` or `unavailable`, never `approved`, and an answer checked only in part is never `approved`; `enforce` holds every content event until the verdict, withholds an answer with a refuted claim or one it could not check (the verifier could not run, every check failed, or Privacy Shield kept the answer from it), and releases one it could not fully confirm with a disclaimer; extraction, its verbatim guard and the trigger read the answer without its `[ref:…]` markers, and a marker's record handle pins the claims it cites; the evidence judge counts a verdict only with a citation its request printed, and an entity handle with an id resolves exactly its record; a verifier re-entry replays the first run's tool results through a per-request ledger and executes no write, no transport re-sends a call below the bound ledger and a result the shield cannot intern is withheld at every seam, reuses the first run's upload ingestion instead of importing the uploads again, and gets a correction hint that is masked like the user's message and carries no verifier evidence, the `enforce` stream retries a contradiction, a request has one receipt row and one session-log row — the delivered pass's, written once the verifier decided — a detached task runner keeps out of the request's ledger, and no loop repeats a call whose outcome is unknown; §10e added: same-origin return paths; §10f added: self-update control plane, #432; §10g added: the operator front's login gate and its public allowlist; §3b and §10h added: sandbox container limits, operator UI headers and the web-ui image user; §8a added: desktop secret custody; §8b added: embedded Postgres authentication, hardened so a kernel-owned database cannot redirect the shell's superuser sessions; §10i added: desktop renderer trust boundary; §10j added: desktop wizard switches; §10k added: server-side session revocation; §10l added: first-user setup; §10m added: password sign-in rate limiting, its device cookies and its account key; §6e added: the answer verifier's model requests run under the turn's privacy view, and the receipt is finalised after them — per pass, for every resample and retry, with one receipt row per request — owned by its earliest pass with a receipt — that also keeps the receipt of a pass that threw or was cut off (in a stream's prelude too), and a claim that does not map back onto the shown answer is a coverage gap; §6c rewritten: tool errors withheld or redacted at every dispatch seam; the MCP connect prompt passes on per-dispatch provenance, not on its prefix; the public MCP endpoint's privacy gate covers a domain tool's sub-agent, with the guarantee stated per entry point; typed web-search and Kroki errors keep upstream text off their messages, and the provider pairing names privacy guard 0.6.0; keyword-field, Go-style and Postgres detail-line record dumps are withheld whole, and a sub-agent refuses an identical repeat of a call that ended in an exception; §5a added: office formula cells; §4 rewritten: plugin integrity is SHA-256 pinning with no publisher signature, where idaria itself runs npm, and write confirmation is a connector feature; §11: a public security claim names its control and that control's default; §6f added: what reaches the model unmasked under `guarded` (intern-exempt tools, operator bypass, control flow, prompt text); §7b: appending a receipt is best-effort, and the chain cannot show one that was never written; §11: a claim names the limits the code puts on it; §4: registry downloads are pinned to host and port, not scheme, manifest permissions gate the `PluginContext` accessors and sandbox no Node API, unbundled dependencies resolve from the image, Builder previews run the npm-installed template in-process, and an idempotency key on the public MCP endpoint is process-local deduplication with a cache window; §6f: the per-MCP-server bypass, a failed interning withheld at every seam, and a channel's replayed history carrying rendered real values; §7b: a turn that throws or ends before `done` keeps its receipt; §7c: the verifier is named opt-in, with `shadow` as its default mode; §11: a run-once claim names its scope; §6f: images, the model calls plugins make through `ctx.llm` and the memory jobs' requests reach the provider unmasked, with prompt masking on or off; §7c: the trigger patterns decide whether an answer is checked, `enforce` delivers an answer none of them matched unchecked, and a contradiction gets at most one correction retry; §11: a shield or verifier claim names what passes outside it; §6f restructured: the requests the shield masks and the setting each needs, then every model call outside it, the inbound security screener, turn scoring and embeddings included, and the org clamp does not reach MCP-to-knowledge-graph ingestion; §7c: an input-card turn releases a rendered answer unchecked, the trigger patterns are regular-expression matches over the whole answer, and a re-entry runs a shielded sub-agent again with its calls replayed; §4: 1,000 records is the idempotency store's eviction target; §6f: tool errors are redacted or withheld only for tools that are neither intern-exempt nor bypassed, prompt masking blocks a request only when the C0 baseline fails, a failed C1 detector leaves the rest of the turn on C0, and restoring real values is best-effort; §6c: the bypass residual covers bypassed tools and MCP servers; §11: a tool-error or fail-closed claim names what it skips).*
+*Last reviewed: 2026-10 (§10q: plugin registry changes are audited, never with the token, and an emptied registry list is not re-seeded (#1483, #1487); §10q added: the admin audit trail — one actor rule (`users.id` from the session's `uid` claim), a read route behind `requireAuth`, plugin grant changes recorded with before/after, and failed password sign-ins recorded per account and client per minute (§10m); §10p added: operator MCP registry URLs and manual `http`/`sse` endpoints refuse link-local and cloud-metadata targets on save and on every connect, private and loopback stay allowed, the DNS check is not pinned to the connection, and `MCP_STDIO_ENABLED` switches stdio servers off; §6c: a `ToolRefusalError` or a kernel `ctx.http` permission error reaches the model as a refusal notice through the returned-error redactor; §10o added: the request trust boundary — `trust proxy` is an operator-named list of proxy ADDRESSES, empty by default, and a hop count is refused at boot because Express counts the immediate peer as a trusted hop; `requestIsSecure` reads `req.secure` instead of a raw `X-Forwarded-Proto`, `PUBLIC_SCHEME` is the operator's one answer for a TLS proxy that sets no header — governing the cookie flags and the pairing descriptor's scheme alike, since a `ws://` URL on an HTTPS page is blocked as mixed content — and the web-ui proxy DECLARES its `X-Forwarded-Proto` rather than relaying or deriving it, a Route Handler having no way to observe its own TLS; §10m: the login-device cookie's `Secure` claim names its control and that control's default; §6f: the org clamp covers MCP-to-knowledge-graph ingestion, and intern-exempt tools' errors are redacted or withheld like any tool's; §6c: positional record dumps and personal `key=value` pairs are withheld whole; §6f: the memory jobs mask the stored text they send to their model whatever `mask_user_prompt` says, in a turn through its handle and outside one through `openStoredTextScope`, and masking embeddings stays open; §4a added: npm dependency audit scope and the desktop runtime; §7c: answer-verifier verdicts and badges are evidence-bound — a run that checked nothing is `skipped` or `unavailable`, never `approved`, and an answer checked only in part is never `approved`; `enforce` holds every content event until the verdict, withholds an answer with a refuted claim or one it could not check (the verifier could not run, every check failed, or Privacy Shield kept the answer from it), and releases one it could not fully confirm with a disclaimer; extraction, its verbatim guard and the trigger read the answer without its `[ref:…]` markers, and a marker's record handle pins the claims it cites; the evidence judge counts a verdict only with a citation its request printed, and an entity handle with an id resolves exactly its record; a verifier re-entry replays the first run's tool results through a per-request ledger and executes no write, no transport re-sends a call below the bound ledger and a result the shield cannot intern is withheld at every seam, reuses the first run's upload ingestion instead of importing the uploads again, and gets a correction hint that is masked like the user's message and carries no verifier evidence, the `enforce` stream retries a contradiction, a request has one receipt row and one session-log row — the delivered pass's, written once the verifier decided — a detached task runner keeps out of the request's ledger, and no loop repeats a call whose outcome is unknown; §10e added: same-origin return paths; §10f added: self-update control plane, #432; §10g added: the operator front's login gate and its public allowlist; §3b and §10h added: sandbox container limits, operator UI headers and the web-ui image user; §8a added: desktop secret custody; §8b added: embedded Postgres authentication, hardened so a kernel-owned database cannot redirect the shell's superuser sessions; §10i added: desktop renderer trust boundary; §10j added: desktop wizard switches; §10k added: server-side session revocation; §10l added: first-user setup; §10m added: password sign-in rate limiting, its device cookies and its account key; §6e added: the answer verifier's model requests run under the turn's privacy view, and the receipt is finalised after them — per pass, for every resample and retry, with one receipt row per request — owned by its earliest pass with a receipt — that also keeps the receipt of a pass that threw or was cut off (in a stream's prelude too), and a claim that does not map back onto the shown answer is a coverage gap; §6c rewritten: tool errors withheld or redacted at every dispatch seam; the MCP connect prompt passes on per-dispatch provenance, not on its prefix; the public MCP endpoint's privacy gate covers a domain tool's helper, with the guarantee stated per entry point; typed web-search and Kroki errors keep upstream text off their messages, and the provider pairing names privacy guard 0.6.0; keyword-field, Go-style and Postgres detail-line record dumps are withheld whole, and a helper refuses an identical repeat of a call that ended in an exception; §5a added: office formula cells; §4 rewritten: plugin integrity is SHA-256 pinning with no publisher signature, where idaria itself runs npm, and write confirmation is a connector feature; §11: a public security claim names its control and that control's default; §6f added: what reaches the model unmasked under `guarded` (intern-exempt tools, operator bypass, control flow, prompt text); §7b: appending a receipt is best-effort, and the chain cannot show one that was never written; §11: a claim names the limits the code puts on it; §4: registry downloads are pinned to host and port, not scheme, manifest permissions gate the `PluginContext` accessors and sandbox no Node API, unbundled dependencies resolve from the image, Builder previews run the npm-installed template in-process, and an idempotency key on the public MCP endpoint is process-local deduplication with a cache window; §6f: the per-MCP-server bypass, a failed interning withheld at every seam, and a channel's replayed history carrying rendered real values; §7b: a turn that throws or ends before `done` keeps its receipt; §7c: the verifier is named opt-in, with `shadow` as its default mode; §11: a run-once claim names its scope; §6f: images, the model calls plugins make through `ctx.llm` and the memory jobs' requests reach the provider unmasked, with prompt masking on or off; §7c: the trigger patterns decide whether an answer is checked, `enforce` delivers an answer none of them matched unchecked, and a contradiction gets at most one correction retry; §11: a shield or verifier claim names what passes outside it; §6f restructured: the requests the shield masks and the setting each needs, then every model call outside it, the inbound security screener, turn scoring and embeddings included, and the org clamp does not reach MCP-to-knowledge-graph ingestion; §7c: an input-card turn releases a rendered answer unchecked, the trigger patterns are regular-expression matches over the whole answer, and a re-entry runs a shielded helper again with its calls replayed; §4: 1,000 records is the idempotency store's eviction target; §6f: tool errors are redacted or withheld only for tools that are neither intern-exempt nor bypassed, prompt masking blocks a request only when the C0 baseline fails, a failed C1 detector leaves the rest of the turn on C0, and restoring real values is best-effort; §6c: the bypass residual covers bypassed tools and MCP servers; §11: a tool-error or fail-closed claim names what it skips).*

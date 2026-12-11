@@ -227,7 +227,7 @@ async function startHarness(opts: {
     }),
     draftStore: store,
     systemPromptFor: () => 'sp',
-    buildSubAgent: () => ({
+    buildHelper: () => ({
       ask: async (
         _q: string,
         observer?: {

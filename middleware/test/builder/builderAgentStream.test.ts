@@ -14,7 +14,7 @@ import {
   BuilderAgent,
   BUILDER_HEARTBEAT_INTERVAL_MS,
   type BuilderEvent,
-  type BuilderSubAgentBuildOptions,
+  type BuilderHelperBuildOptions,
 } from '../../src/plugins/builder/builderAgent.js';
 import {
   patchSpecTool,
@@ -26,11 +26,11 @@ import {
 /**
  * Theme E1 — token-stream + phase events on the BuilderAgent surface.
  *
- * The LocalSubAgent observer fires onIterationPhase / onTokenChunk /
+ * The LocalHelper observer fires onIterationPhase / onTokenChunk /
  * onIterationUsage as the SDK stream advances; runTurn must translate
  * these into BuilderEvents (stream_token_chunk, iteration_usage) and
  * extend the heartbeat payload with the current phase + per-iteration
- * token count. These tests use a fake sub-agent that drives the
+ * token count. These tests use a fake helper that drives the
  * observer directly so we can assert the wire shape without touching
  * the Anthropic SDK.
  */
@@ -42,7 +42,7 @@ interface Harness {
   draftId: string;
   tmpRoot: string;
   agentFor: (
-    subAgentBuilder: (opts: BuilderSubAgentBuildOptions) => {
+    helperBuilder: (opts: BuilderHelperBuildOptions) => {
       ask: (q: string, observer?: AskObserver) => Promise<string>;
     },
   ) => BuilderAgent;
@@ -68,7 +68,7 @@ async function createHarness(): Promise<Harness> {
     userEmail,
     draftId: draft.id,
     tmpRoot,
-    agentFor(subAgentBuilder) {
+    agentFor(helperBuilder) {
       return new BuilderAgent({
         resolveProvider: async () => ({ provider: fakeAnthropic, modelId: 'claude-haiku-4-5-20251001' }),
         draftStore,
@@ -81,7 +81,7 @@ async function createHarness(): Promise<Harness> {
           'seo-analyst': { root: referenceRoot, description: 'test' },
         },
         systemPromptSeed: async () => 'TEST-SEED',
-        buildSubAgent: subAgentBuilder,
+        buildHelper: helperBuilder,
         tools: [
           patchSpecTool as unknown as BuilderTool<unknown, unknown>,
           fillSlotTool as unknown as BuilderTool<unknown, unknown>,
@@ -265,7 +265,7 @@ describe('BuilderAgent — Theme E1 token-stream wiring', () => {
     const second = chunks[1];
     assert.ok(second?.type === 'stream_token_chunk');
     // The second chunk's cumulativeOutputTokens (10) must NOT carry over
-    // from iteration 0 (which ended at 30) — the LocalSubAgent helper
+    // from iteration 0 (which ended at 30) — the LocalHelper helper
     // resets its closure state on every new stream, and onIteration on
     // the BuilderAgent side resets tokensStreamedThisIter to match.
     assert.equal(second.iteration, 1);

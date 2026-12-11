@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted — superseded in part by [ADR-0462](0462-the-code-says-helper.md) (naming: a CLI helper, `CALLER_PRIVACY_HELPER_DIRECTIVE`, `helperDatasetSink`)
 
 - **Date:** 2026-11-27
 - **Deciders:** Wave 6 cluster W32, under the owner's autonomy grant; tracked by #2301.

@@ -279,7 +279,7 @@ describe('cliSpawnGate', () => {
       'AppifactRepl',
       // Alias of `Workflow` whose metadata declares `enablesCodeExecution`.
       'RunWorkflow',
-      // Sub-agents: a denied tool is worthless if a sub-agent can call it.
+      // Agents the CLI spawns itself: a denied tool is worthless if one of them can call it.
       'Agent',
       'Task',
       'Explore',

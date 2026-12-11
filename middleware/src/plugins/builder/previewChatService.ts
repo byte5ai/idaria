@@ -4,13 +4,13 @@ import type { LlmProvider } from '@idaria/llm-provider';
 import { logConductorOnlyRefusal } from '@idaria/orchestrator';
 import { resolveClaudeCliBin } from '../../platform/cliBinary.js';
 import {
-  LocalSubAgent,
-  SubAgentRefusalError,
-  createCliSubAgent,
+  LocalHelper,
+  HelperModelRefusalError,
+  createCliHelper,
   turnClock,
   turnContext,
   type AskObserver,
-  type LocalSubAgentTool,
+  type LocalHelperTool,
 } from '@idaria/orchestrator';
 
 import { recordForeignToolCall } from '../../platform/foreignToolMetrics.js';
@@ -45,7 +45,7 @@ import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js
  * The draft agent is an `agents` row with status `draft`, one per Builder
  * draft (`previewDraftAgents.ts`): never built by the registry, not
  * addressable in any channel, removed when the preview closes. Its model loop
- * runs here (a `LocalSubAgent` per turn) with exactly the captured tools.
+ * runs here (a `LocalHelper` per turn) with exactly the captured tools.
  *
  * Exposes two entry points:
  *   - `runTurn(...)`: chat-style turn — hands the captured tools to the
@@ -54,7 +54,7 @@ import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js
  *   - `runDirectTool(...)`: bypass — invokes one captured tool directly,
  *      without a model.
  *
- * Statelessness caveat: `LocalSubAgent.ask(question, observer?)` is currently
+ * Statelessness caveat: `LocalHelper.ask(question, observer?)` is currently
  * a single-turn API (matching the old ManagedAgent profile). The service
  * persists each turn into `draft.preview_transcript_json` for UI replay; the
  * preview agent does not need more turn-to-turn memory to validate the tool
@@ -89,7 +89,7 @@ interface Askable {
   ask(question: string, observer?: AskObserver): Promise<string>;
 }
 
-export interface SubAgentBuildOptions {
+export interface HelperBuildOptions {
   /** ADR 0447 rule 2 — the kernel's marker, handed by `src/index.ts` (kernel wiring only). */
   readonly markKernelBuilt?: KernelBuiltMarker;
   name: string;
@@ -101,7 +101,7 @@ export interface SubAgentBuildOptions {
   maxTokens: number;
   maxIterations: number;
   systemPrompt: string;
-  tools: LocalSubAgentTool[];
+  tools: LocalHelperTool[];
 }
 
 /** The draft agent a preview turn runs as (`PreviewDraftAgents`). */
@@ -120,12 +120,12 @@ export interface PreviewChatServiceDeps {
    *  Default: `previewDraftAgentPrompt`. */
   systemPromptFor?: (handle: PreviewHandle, spec: AgentSpecSkeleton) => string;
   /**
-   * Override sub-agent construction (test-only fake). Default:
-   * `new LocalSubAgent(opts)`.
+   * Override helper construction (test-only fake). Default:
+   * `new LocalHelper(opts)`.
    */
-  buildSubAgent?: (opts: SubAgentBuildOptions) => Askable;
-  subAgentMaxTokens?: number;
-  subAgentMaxIterations?: number;
+  buildHelper?: (opts: HelperBuildOptions) => Askable;
+  helperMaxTokens?: number;
+  helperMaxIterations?: number;
   logger?: (...args: unknown[]) => void;
   /** #1540 — read for `IDARIA_PRIVACY_FORCE_GUARDED`; a seam for tests. */
   policyEnv?: NodeJS.ProcessEnv;
@@ -163,8 +163,8 @@ export class PreviewChatService {
   private readonly systemPromptFor: NonNullable<
     PreviewChatServiceDeps['systemPromptFor']
   >;
-  private readonly buildSubAgent: NonNullable<
-    PreviewChatServiceDeps['buildSubAgent']
+  private readonly buildHelper: NonNullable<
+    PreviewChatServiceDeps['buildHelper']
   >;
   private readonly maxTokens: number;
   private readonly maxIterations: number;
@@ -177,11 +177,11 @@ export class PreviewChatService {
     this.draftAgents = deps.draftAgents;
     this.systemPromptFor = deps.systemPromptFor ?? previewDraftAgentPrompt;
     // ADR 0447 rule 2 — the marker stays in this closure, never on the instance.
-    const build = deps.buildSubAgent ?? defaultBuildSubAgent;
+    const build = deps.buildHelper ?? defaultBuildHelper;
     const markKernelBuilt = deps.markKernelBuilt;
-    this.buildSubAgent = markKernelBuilt ? (opts) => build({ ...opts, markKernelBuilt }) : build;
-    this.maxTokens = deps.subAgentMaxTokens ?? DEFAULT_MAX_TOKENS;
-    this.maxIterations = deps.subAgentMaxIterations ?? DEFAULT_MAX_ITERATIONS;
+    this.buildHelper = markKernelBuilt ? (opts) => build({ ...opts, markKernelBuilt }) : build;
+    this.maxTokens = deps.helperMaxTokens ?? DEFAULT_MAX_TOKENS;
+    this.maxIterations = deps.helperMaxIterations ?? DEFAULT_MAX_ITERATIONS;
     this.log = deps.logger ?? (() => {});
     this.policyEnv = deps.policyEnv ?? process.env;
   }
@@ -261,7 +261,7 @@ export class PreviewChatService {
     const tools = opts.handle.toolkit.tools.map(bridgePreviewTool);
     const systemPrompt = this.systemPromptFor(opts.handle, draft.spec);
 
-    const subAgent = this.buildSubAgent({
+    const helper = this.buildHelper({
       name: draftAgent.slug,
       ...(resolved.provider ? { provider: resolved.provider } : {}),
       ...(resolved.cliModel ? { cliModel: resolved.cliModel } : {}),
@@ -312,7 +312,7 @@ export class PreviewChatService {
       },
     };
 
-    // LocalSubAgent.ask is single-turn — no native message-array API.
+    // LocalHelper.ask is single-turn — no native message-array API.
     // Inline the prior preview transcript so the model remembers what the
     // user already said when probing the preview agent (same fix as
     // composeContextualMessage in builderAgent.ts).
@@ -321,7 +321,7 @@ export class PreviewChatService {
       opts.userMessage,
     );
 
-    const askPromise = subAgent
+    const askPromise = helper
       .ask(contextualMessage, observer)
       .then((text) => {
         assistantText = text;
@@ -346,7 +346,7 @@ export class PreviewChatService {
       });
     }
     await askPromise;
-    if (askError instanceof SubAgentRefusalError) {
+    if (askError instanceof HelperModelRefusalError) {
       await this.draftStore.update(opts.userEmail, draftId, {
         previewTranscript: [...draft.previewTranscript, { ...userTurn, status: 'declined' }],
       });
@@ -408,7 +408,7 @@ export class PreviewChatService {
 // Helpers
 // ---------------------------------------------------------------------------
 
-function bridgePreviewTool(td: PreviewToolDescriptor): LocalSubAgentTool {
+function bridgePreviewTool(td: PreviewToolDescriptor): LocalHelperTool {
   return {
     spec: {
       name: td.id,
@@ -444,16 +444,16 @@ function parseToolText(text: string): unknown {
 }
 
 /**
- * OM-101 — mirrors `builderAgent.defaultBuildSubAgent`. The preview chat is a
+ * OM-101 — mirrors `builderAgent.defaultBuildHelper`. The preview chat is a
  * tool-loop agent too (it drives the drafted agent's own toolkit), so on the
  * subscription provider it has to run through the CLI for the same reason.
  */
-function defaultBuildSubAgent(opts: SubAgentBuildOptions): Askable {
+function defaultBuildHelper(opts: HelperBuildOptions): Askable {
   // ADR-0196 (#2241, Entscheidung nach Empfehlung, umkehrbar) — an operator
-  // job outside the Privacy Shield, like the `LocalSubAgent` below; only
+  // job outside the Privacy Shield, like the `LocalHelper` below; only
   // IDARIA_PRIVACY_FORCE_GUARDED refuses it (the CLI agent before the spawn).
   if (opts.cliModel) {
-    return createCliSubAgent({
+    return createCliHelper({
       ...(opts.markKernelBuilt ? { markKernelBuilt: opts.markKernelBuilt } : {}),
       name: opts.name,
       systemPrompt: opts.systemPrompt,
@@ -461,16 +461,16 @@ function defaultBuildSubAgent(opts: SubAgentBuildOptions): Askable {
       tools: opts.tools,
       // #1085 — the binary an operator installed through the UI, not PATH.
       resolveCliBinary: resolveClaudeCliBin,
-      // #1072 — see `builderAgent.defaultBuildSubAgent`.
+      // #1072 — see `builderAgent.defaultBuildHelper`.
       onForeignToolUse: (toolName) => recordForeignToolCall(toolName, 'builder-preview'),
     });
   }
   if (!opts.provider) {
     throw new BuilderLlmAccessError(
-      'preview sub-agent: neither an LLM provider nor a subscription CLI model was resolved',
+      'preview helper: neither an LLM provider nor a subscription CLI model was resolved',
     );
   }
-  return new LocalSubAgent({
+  return new LocalHelper({
     name: opts.name,
     provider: opts.provider,
     model: opts.model,

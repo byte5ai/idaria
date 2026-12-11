@@ -187,7 +187,7 @@ export interface Step {
   id: string;
   kind: StepKind;
   /** required when kind='agent'. The **slug of an Agent (orchestrator instance)** in the
-   *  multi-orchestrator registry (e.g. "fallback") — NOT a sub-agent or a bare model. The
+   *  multi-orchestrator registry (e.g. "fallback") — NOT a helper or a bare model. The
    *  Conductor resolves it live via the registry and runs a real turn on that orchestrator. */
   agentId?: string;
   /** required when kind='action'. The deterministic-action / connector tool id to invoke. */

@@ -876,7 +876,7 @@ export class ConductorRunExecutor {
    * Human steps are answered inline (supplied `humanResponses[stepId]`, default `{approved:true}`);
    * agent steps run a real turn WITHOUT tools (#2217, ADR 0043) — the agent's own prompt, model and
    * verifier, so a guard on its answer routes as it would live, but no connector, memory write,
-   * sub-agent, chat message or typing indicator; action steps are stubbed (irreversible connector
+   * helper, chat message or typing indicator; action steps are stubbed (irreversible connector
    * actions are not executed). Returns the full simulated step path so the operator gains confidence
    * before activating.
    */

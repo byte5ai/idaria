@@ -225,7 +225,7 @@ describe('ADR-0407 the ingest of an update', () => {
       '    en: "Fixture."',
       '    de: "Fixture."',
       'compat:',
-      '  core: ">=1.66.0 <2.0"',
+      '  core: ">=2.0 <3.0"',
       'lifecycle:',
       '  entry: "dist/plugin.mjs"',
       ...(caps.length > 0 ? ['permissions:', '  kernel_capabilities:', ...caps.map((c) => `    - "${c}"`)] : []),

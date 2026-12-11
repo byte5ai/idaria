@@ -1,6 +1,6 @@
 /**
  * #1219 review — the skill description reaches the PARENT orchestrator's
- * roster and tool list (`subAgentToolDescription`), so it must be scanned and
+ * roster and tool list (`helperToolDescription`), so it must be scanned and
  * must be part of the skill's content identity: before this, a description-only
  * PATCH kept the content hash, so `getOrComputeVerdict` served the old verdict
  * and the new text was never scanned at all.

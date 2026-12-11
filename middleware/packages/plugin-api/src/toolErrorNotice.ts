@@ -30,7 +30,7 @@
  * An exception says nothing about how far the call got: a write can commit
  * upstream and its response then time out. So the notice tells the model the
  * outcome is unknown and not to repeat a call that changes data, and a
- * sub-agent loop refuses an identical repeat of a call that ended this way
+ * helper loop refuses an identical repeat of a call that ended this way
  * ({@link isWithheldToolErrorNotice}).
  *
  * One kind of exception is written FOR the model: a refusal
@@ -133,7 +133,7 @@ const WITHHELD_NOTICE_HEAD =
 /**
  * True when `text` is a notice {@link withheldToolErrorNotice} built: a tool
  * call that ended in an exception, so whether it took effect is unknown. The
- * kernel's sub-agent loop uses it to refuse an identical repeat of a call
+ * kernel's helper loop uses it to refuse an identical repeat of a call
  * whose wrapper caught the exception itself ({@link toolErrorFromException}).
  *
  * Recognised by its shape, which any tool can imitate. Use it only to RESTRICT
@@ -237,7 +237,7 @@ const REFUSAL_UNSAFE_CHARS = /[\u0000-\u001f\u007f-\u009f]+/g;
  * instead of the withheld notice, so write it yourself and keep it free of
  * data: no record, no response body, no upstream error text. Because nothing
  * was carried out, the model is not told the outcome is unknown, and a
- * sub-agent may repeat the call. Every other exception stays withheld.
+ * helper may repeat the call. Every other exception stays withheld.
  *
  * Recognised by its `name`, not by `instanceof`: a plugin bundles its own copy
  * of this package, and a plugin that must run on a host older than plugin-api
@@ -342,7 +342,7 @@ export function readableToolErrorNotice(
 /**
  * True when `text` is a notice for a call whose outcome is unknown: the
  * withheld notice ({@link isWithheldToolErrorNotice}) or a kernel block
- * ({@link blockedToolErrorNotice}). The kernel's sub-agent loop refuses an
+ * ({@link blockedToolErrorNotice}). The kernel's helper loop refuses an
  * identical repeat of such a call. Recognised by shape, which any tool can
  * imitate: use it only to RESTRICT what happens next.
  */

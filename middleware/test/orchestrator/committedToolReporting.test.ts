@@ -658,7 +658,7 @@ describe('Issue #506 — report success when a tool already committed', () => {
         }
         return { resultText: 'rendered' };
       },
-      async subAgentResultV4() {
+      async helperResultV4() {
         return { resultText: '' };
       },
       async takeRenderedAnswerV4() {

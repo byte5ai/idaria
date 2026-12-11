@@ -6,7 +6,7 @@
  *     any data arrived ("I'll check my memory directory first.") is preamble,
  *     not answer. Text written once data arrived is joined as before; when no
  *     later text comes, the earlier text is delivered.
- *   - #1502: `onAfterToolCall` reports `toolFailed` for a sub-agent whose
+ *   - #1502: `onAfterToolCall` reports `toolFailed` for a helper whose
  *     every inner call failed (its result is prose, not `Error:`), and
  *     `toolIsBookkeeping` for the turn's own tools.
  */
@@ -81,13 +81,13 @@ const lookupSpec = {
   input_schema: { type: 'object' as const, properties: {}, required: [] },
 };
 
-/** A sub-agent whose two inner calls both fail; it still answers in prose. */
-const failingSubAgent: DomainTool = {
+/** A helper whose two inner calls both fail; it still answers in prose. */
+const failingHelper: DomainTool = {
   name: 'query_confluence',
   domain: 'confluence',
   spec: {
     name: 'query_confluence',
-    description: 'confluence sub-agent for testing',
+    description: 'confluence helper for testing',
     input_schema: { type: 'object', properties: {}, required: [] },
   },
   handle: async (_input, observer) => {
@@ -116,7 +116,7 @@ function build(script: LlmResponse[], hookPayloads: TurnHookPayload[]): Orchestr
     model: 'test',
     maxTokens: 1024,
     maxToolIterations: 5,
-    domainTools: [failingSubAgent],
+    domainTools: [failingHelper],
     nativeToolRegistry: registry,
     turnHookRegistry: {
       run: async (
@@ -266,7 +266,7 @@ describe('#1502 — onAfterToolCall reports failure and bookkeeping', () => {
     ['buffered (runTurn)', bufferedAnswer],
     ['streaming (chatStream)', streamedAnswer],
   ] as const) {
-    it(`${label}: a sub-agent with only failed inner calls is a failed call`, async () => {
+    it(`${label}: a helper with only failed inner calls is a failed call`, async () => {
       const hooks: TurnHookPayload[] = [];
       await run(script(), hooks);
       const byName = new Map(hooks.map((p) => [p.toolName, p]));
@@ -323,7 +323,7 @@ describe('#1502 — onAfterToolCall reports failure and bookkeeping', () => {
     assert.equal(tally.allFailed('never-called'), false);
   });
 
-  it('a sub-agent call reports its successful inner calls; a plain tool reports none', () => {
+  it('a helper call reports its successful inner calls; a plain tool reports none', () => {
     const tally = new SubToolOutcomeTally();
     tally.record('p', false);
     tally.record('p', true);

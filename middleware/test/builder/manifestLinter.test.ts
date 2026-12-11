@@ -34,7 +34,7 @@ function seedServiceTypeRegistry(): void {
     providedBy: 'de.byte5.integration.confluence',
     typeImport: {
       from: '@idaria/integration-confluence',
-      name: 'LocalSubAgentTool[]',
+      name: 'LocalHelperTool[]',
     },
   });
   registerServiceType('microsoft365.graph', {

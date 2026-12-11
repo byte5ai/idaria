@@ -152,14 +152,6 @@ export interface PluginContext {
    *  NOT guarantee the router. A successful emit is routed to every subscribed Conductor workflow. */
   readonly events?: EventsAccessor;
 
-  /** OB-29-1 — delegate a single-turn question to another agent registered
-   *  in the host. Present iff the manifest declares
-   *  `permissions.subAgents.calls` with at least one entry. Plugins without
-   *  the permission see `ctx.subAgent === undefined`; runtime calls to
-   *  agentIds outside the manifest whitelist throw
-   *  `SubAgentPermissionDeniedError`. */
-  readonly subAgent?: SubAgentAccessor;
-
   /** OB-29-2 — namespaced knowledge-graph accessor. Present iff the
    *  manifest declares `permissions.graph.entity_systems` with at least
    *  one namespace that is not a kernel node namespace (ADR-0167). A
@@ -785,7 +777,7 @@ export interface NativeToolSpec {
 // NOTE (idaria UI): a tool's `writeCapabilities` annotation is deliberately NOT
 // a field on `NativeToolSpec` — the whole spec is sent verbatim into the
 // Anthropic tools list (`buildToolsList`), and Anthropic's tool-spec contract
-// rejects unknown fields (same reason `piiFields` lives on the LocalSubAgentTool
+// rejects unknown fields (same reason `piiFields` lives on the LocalHelperTool
 // wrapper, not on its spec). The `WriteCapability` contract + the deterministic
 // `deriveMutabilityCapabilities` derivation live in `./writeCapabilities.ts`;
 // their attachment to a non-model-facing carrier (manifest annotation /
@@ -2100,93 +2092,6 @@ export interface ConfigAccessor {
 }
 
 // ---------------------------------------------------------------------------
-// Sub-agent delegation (OB-29-1) — `ctx.subAgent.ask(targetAgentId, q)`.
-// ---------------------------------------------------------------------------
-
-/**
- * Accessor for delegating a single-turn natural-language question to another
- * agent registered in the host. Resolves the target via the kernel's service
- * registry (each agent's `DomainTool` is published as `subAgent:<agentId>`)
- * and runs the wrapped `LocalSubAgent.ask()` to completion.
- *
- * Lifetime: one `ask()` call is a complete sub-agent run from question to
- * final-text. There is no persistent session between calls — each call
- * constructs a fresh messages-array on the sub-agent side.
- *
- * Permission model (v1, opt-in):
- *   - Manifest must declare `permissions.subAgents.calls: ['<agentId>', ...]`
- *     (wildcards allowed: `'de.byte5.agent.*'`).
- *   - `ctx.subAgent` is `undefined` when the manifest entry is missing or
- *     empty.
- *   - At runtime, each `ask()` checks the resolved targetAgentId against
- *     the whitelist; mismatches throw `SubAgentPermissionDeniedError`.
- *   - Self-recursion (target === own agentId) throws
- *     `SubAgentRecursionError`. Indirect cycles (A→B→A) are not detected
- *     here in v1; LocalSubAgent.maxIterations is the backstop.
- *   - Per tool-handler invocation, a budget caps the number of calls
- *     (default 5, override via `permissions.subAgents.calls_per_invocation`).
- *     Exceeding it throws `SubAgentBudgetExceededError`.
- */
-export interface SubAgentAccessor {
-  /**
-   * Ask the named agent a question. Returns the final answer string.
-   *
-   * @param targetAgentId The full agent id, e.g. `'@idaria/agent-seo-analyst'`.
-   * @param question Natural-language question. Forwarded as the first user
-   *   message to the sub-agent.
-   * @throws {UnknownSubAgentError} no such agent registered in the host
-   * @throws {SubAgentPermissionDeniedError} target not in manifest whitelist
-   * @throws {SubAgentRecursionError} target === own agentId
-   * @throws {SubAgentBudgetExceededError} per-invocation call budget exhausted
-   */
-  ask(targetAgentId: string, question: string): Promise<string>;
-
-  /** Whether a given target agent is currently reachable (registered in
-   *  the kernel's service registry). Permission filter is NOT applied —
-   *  use this to introspect what's installed. */
-  has(targetAgentId: string): boolean;
-
-  /** Snapshot of every reachable target agentId (no permission filter). */
-  list(): readonly string[];
-}
-
-export class UnknownSubAgentError extends Error {
-  constructor(callerAgentId: string, targetAgentId: string) {
-    super(
-      `plugin '${callerAgentId}' tried to call unknown sub-agent '${targetAgentId}' — no such agent registered`,
-    );
-    this.name = 'UnknownSubAgentError';
-  }
-}
-
-export class SubAgentPermissionDeniedError extends Error {
-  constructor(callerAgentId: string, targetAgentId: string) {
-    super(
-      `plugin '${callerAgentId}' is not permitted to call sub-agent '${targetAgentId}' — add it to manifest's permissions.subAgents.calls whitelist`,
-    );
-    this.name = 'SubAgentPermissionDeniedError';
-  }
-}
-
-export class SubAgentRecursionError extends Error {
-  constructor(agentId: string) {
-    super(
-      `plugin '${agentId}' tried to call itself via subAgent.ask — direct self-recursion is rejected`,
-    );
-    this.name = 'SubAgentRecursionError';
-  }
-}
-
-export class SubAgentBudgetExceededError extends Error {
-  constructor(callerAgentId: string, budget: number) {
-    super(
-      `plugin '${callerAgentId}' exceeded its per-tool-handler subAgent.ask budget of ${budget} call(s) — raise via manifest permissions.subAgents.calls_per_invocation`,
-    );
-    this.name = 'SubAgentBudgetExceededError';
-  }
-}
-
-// ---------------------------------------------------------------------------
 // Knowledge-graph delegation (OB-29-2) — `ctx.knowledgeGraph.ingestEntities`.
 // ---------------------------------------------------------------------------
 
@@ -2205,8 +2110,7 @@ export class SubAgentBudgetExceededError extends Error {
  *   2. Defensive: a plugin bug that constructs `system: 'odoo'` (e.g. typo,
  *      copy-paste) cannot silently corrupt the Odoo namespace unless the
  *      plugin declared it.
- *   3. Symmetric: parallels `SubAgentAccessor` (whitelist + permission
- *      errors) and `MemoryAccessor` (scope-isolation).
+ *   3. Symmetric: parallels `MemoryAccessor` (scope-isolation).
  *
  * Reads (ADR-0040, ADR-0044): searchTurns, findEntityCapturedTurns and
  * getNeighbors answer only within the current turn's graph read boundary.
@@ -2291,7 +2195,7 @@ export class KgServiceUnavailableError extends Error {
  *     model for an analytics plugin while keeping Opus available for the
  *     orchestrator.
  *   - `calls_per_invocation` (default 5) caps total calls per
- *     `createPluginContext` lifetime — analogous to SubAgentAccessor.
+ *     `createPluginContext` lifetime.
  *   - `max_tokens_per_call` (default 4096) silently clamps `req.maxTokens`
  *     down to the manifest cap (no throw — predictable plugin code).
  */

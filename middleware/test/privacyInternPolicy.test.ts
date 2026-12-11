@@ -55,7 +55,7 @@ describe('privacyInternPolicy', () => {
     'web_search',
     // #361 acceptance pin — MCP-sourced tools (adapted via
     // `mcpNativeToolName` → `mcp__<server>__<tool>`, or exposed through a
-    // sub-agent toolkit) dispatch through the same choke points as
+    // helper toolkit) dispatch through the same choke points as
     // first-party tools and MUST stay interned via `internToolResultV4`.
     'mcp__strava__get_activities',
     'mcp__confluence__search_pages',
@@ -170,14 +170,14 @@ describe('privacyInternPolicy', () => {
 
     it('a registry tool adapted for a helper carries the plugin of its registration', async () => {
       const { NativeToolRegistry } = await import('@idaria/orchestrator');
-      const { adaptNativeToolForSubAgent } = await import('../src/agents/subAgentToolHydration.js');
+      const { adaptNativeToolForHelper } = await import('../src/agents/helperToolHydration.js');
       const registry = new NativeToolRegistry();
       const spec = { name: 'create_xlsx', description: 'x', input_schema: { type: 'object' as const, properties: {} } };
       registry.register('create_xlsx', { handler: async () => 'ok', spec, agentId: '@idaria/plugin-office' });
       registry.register('plain_tool', { handler: async () => 'ok', spec: { ...spec, name: 'plain_tool' } });
-      const memory = (() => undefined) as unknown as Parameters<typeof adaptNativeToolForSubAgent>[2];
-      const office = adaptNativeToolForSubAgent(registry, 'create_xlsx', memory);
-      const plain = adaptNativeToolForSubAgent(registry, 'plain_tool', memory);
+      const memory = (() => undefined) as unknown as Parameters<typeof adaptNativeToolForHelper>[2];
+      const office = adaptNativeToolForHelper(registry, 'create_xlsx', memory);
+      const plain = adaptNativeToolForHelper(registry, 'plain_tool', memory);
       assert.ok(office && plain);
       assert.equal(helperToolProvider(office), '@idaria/plugin-office');
       assert.equal(helperToolProvider(plain), undefined);

@@ -14,7 +14,7 @@ import {
   BuilderAgent,
   BUILDER_HEARTBEAT_INTERVAL_MS,
   type BuilderEvent,
-  type BuilderSubAgentBuildOptions,
+  type BuilderHelperBuildOptions,
 } from '../../src/plugins/builder/builderAgent.js';
 import {
   patchSpecTool,
@@ -39,7 +39,7 @@ interface Harness {
   userEmail: string;
   draftId: string;
   tmpRoot: string;
-  agentFor: (subAgentBuilder: (opts: BuilderSubAgentBuildOptions) => {
+  agentFor: (helperBuilder: (opts: BuilderHelperBuildOptions) => {
     ask: (q: string, observer?: AskObserver) => Promise<string>;
   }) => BuilderAgent;
   dispose: () => Promise<void>;
@@ -64,7 +64,7 @@ async function createHarness(): Promise<Harness> {
     userEmail,
     draftId: draft.id,
     tmpRoot,
-    agentFor(subAgentBuilder) {
+    agentFor(helperBuilder) {
       return new BuilderAgent({
         resolveProvider: async () => ({ provider: fakeAnthropic, modelId: 'claude-haiku-4-5-20251001' }),
         draftStore,
@@ -77,7 +77,7 @@ async function createHarness(): Promise<Harness> {
           'seo-analyst': { root: referenceRoot, description: 'test' },
         },
         systemPromptSeed: async () => 'TEST-SEED',
-        buildSubAgent: subAgentBuilder,
+        buildHelper: helperBuilder,
         tools: [
           patchSpecTool as unknown as BuilderTool<unknown, unknown>,
           fillSlotTool as unknown as BuilderTool<unknown, unknown>,

@@ -308,15 +308,15 @@ describe('#2319 · grant validity counts from the approval', () => {
 describe('#2319 · helpers never get the credential tools', () => {
   it('a Builder native grant of a model-dispatch-only tool resolves to nothing', async () => {
     const { NativeToolRegistry } = await import('@idaria/orchestrator');
-    const { adaptNativeToolForSubAgent } = await import('../src/agents/subAgentToolHydration.js');
+    const { adaptNativeToolForHelper } = await import('../src/agents/helperToolHydration.js');
     const { credentialSystemOf } = await import('../src/credentials/credentialBrokerWiring.js');
     const registry = new NativeToolRegistry();
     const spec = { name: 'credential_request', description: 'x', input_schema: { type: 'object' as const, properties: {} } };
     registry.register('credential_request', { handler: async () => 'ok', spec, modelDispatchOnly: true });
     registry.register('other_tool', { handler: async () => 'ok', spec: { ...spec, name: 'other_tool' } });
-    const memory = (() => undefined) as unknown as Parameters<typeof adaptNativeToolForSubAgent>[2];
-    assert.equal(adaptNativeToolForSubAgent(registry, 'credential_request', memory), undefined);
-    assert.ok(adaptNativeToolForSubAgent(registry, 'other_tool', memory));
+    const memory = (() => undefined) as unknown as Parameters<typeof adaptNativeToolForHelper>[2];
+    assert.equal(adaptNativeToolForHelper(registry, 'credential_request', memory), undefined);
+    assert.ok(adaptNativeToolForHelper(registry, 'other_tool', memory));
     assert.equal(credentialSystemOf({ credential: ' github ' }), 'credential:github');
     assert.equal(credentialSystemOf({}), 'credential-broker');
   });

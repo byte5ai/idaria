@@ -6,7 +6,7 @@ import {
   formatLimitSignalNote,
   appendLimitSignalNote,
   type LimitSignal,
-  type LocalSubAgentToolResult,
+  type LocalHelperToolResult,
 } from '../../packages/plugin-api/src/index.js';
 
 describe('makeLimitSignal (Layer A)', () => {
@@ -27,15 +27,15 @@ describe('makeLimitSignal (Layer A)', () => {
   });
 });
 
-describe('LocalSubAgentToolResult.limitSignal (additive)', () => {
+describe('LocalHelperToolResult.limitSignal (additive)', () => {
   it('accepts a tool result carrying a limit signal', () => {
-    const r: LocalSubAgentToolResult = {
+    const r: LocalHelperToolResult = {
       output: 'returned 50 of 8300 rows',
       limitSignal: makeLimitSignal('row_cap', '$top capped at 50', { cap: 50, observed: 8300 }),
     };
     assert.equal(r.limitSignal?.kind, 'row_cap');
     // legacy bare result still type-checks
-    const legacy: LocalSubAgentToolResult = { output: 'ok' };
+    const legacy: LocalHelperToolResult = { output: 'ok' };
     assert.equal(legacy.limitSignal, undefined);
   });
 });

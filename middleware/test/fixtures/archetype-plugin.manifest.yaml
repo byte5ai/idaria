@@ -9,7 +9,7 @@ identity:
     en: "Test archetype plugin that runs one scoped turn."
     de: "Test-Archetyp-Plugin, das einen Turn unter einem Scope ausführt."
 compat:
-  core: ">=1.66.0 <2.0"
+  core: ">=2.0 <3.0"
 optional_requires:
   - "executionAuthorization@^1"
   - "agentTurn@^2"
@@ -37,7 +37,7 @@ archetype:
     - "fast_path"
     - "agent_to_agent"
     - "consultation"
-    - "sub_agent"
+    - "helper"
     - "assistance"
   omission_reasons:
     plugin_grant: "a facilitator only gets the tools of its archetype plugin; capability plugins would make it partial"
@@ -48,7 +48,7 @@ archetype:
     fast_path: "a facilitator does not use the fast lane"
     agent_to_agent: "a facilitator neither talks to other agents nor is addressed by them"
     consultation: "a facilitator neither consults other agents nor is consulted by them"
-    sub_agent: "a facilitator has no internal helpers and is not attached to other agents"
+    helper: "a facilitator has no helpers and is not attached to other agents"
     assistance: "a facilitator is not an assistant; it only moderates"
   agent_settings:
     - key: "default_decision_method"

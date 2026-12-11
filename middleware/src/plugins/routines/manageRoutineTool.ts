@@ -181,7 +181,7 @@ export const manageRoutineToolSpec = {
       timeoutMs: {
         type: 'integer',
         description:
-          'Pro-Run-Timeout in ms. Optional bei `create`. 30000–600000 (30s–10min). Default 600000 (10min) — passt für Tool-heavy Routinen mit KG-Lookups oder Sub-Agent-Delegation.',
+          'Pro-Run-Timeout in ms. Optional bei `create`. 30000–600000 (30s–10min). Default 600000 (10min) — passt für Tool-heavy Routinen mit KG-Lookups oder Helfer-Delegation.',
       },
       // #1751 — `targetEmail` is not advertised: no channel can grant
       // outreach to other people until recipient grants (ADR 0020) exist.

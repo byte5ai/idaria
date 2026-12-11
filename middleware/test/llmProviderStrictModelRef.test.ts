@@ -63,7 +63,7 @@ afterEach(() => {
   clearExternalModels();
 });
 
-const opts = { configKey: 'SUB_AGENT_MODEL' };
+const opts = { configKey: 'HELPER_MODEL' };
 
 test('the orchestrator re-exports the identical resolver', () => {
   assert.equal(orchestratorResolveConfiguredModel, resolveConfiguredModel);
@@ -82,7 +82,7 @@ test('empty overlay: a class ref falls back to the pinned class default', () => 
   clearExternalModels();
   const seen: string[] = [];
   const resolved = resolveModelRefStrict('class:frontier', 'anthropic', {
-    configKey: 'SUB_AGENT_MODEL',
+    configKey: 'HELPER_MODEL',
     pinnedClassDefault: (providerId, cls) => {
       seen.push(`${providerId}/${cls}`);
       return 'claude-opus-pinned';
@@ -94,7 +94,7 @@ test('empty overlay: a class ref falls back to the pinned class default', () => 
 
 test('the pinned default is NOT consulted while the registry can serve the class', () => {
   const resolved = resolveModelRefStrict('class:frontier', 'anthropic', {
-    configKey: 'SUB_AGENT_MODEL',
+    configKey: 'HELPER_MODEL',
     pinnedClassDefault: () => 'claude-opus-pinned',
   });
   assert.equal(resolved, 'claude-opus-9');
@@ -108,8 +108,8 @@ test('empty overlay without a pinned default → UnresolvedModelRefError naming 
       assert.ok(err instanceof UnresolvedModelRefError);
       assert.equal(err.ref, 'class:frontier');
       assert.equal(err.providerId, 'anthropic');
-      assert.equal(err.configKey, 'SUB_AGENT_MODEL');
-      assert.match(err.message, /SUB_AGENT_MODEL/);
+      assert.equal(err.configKey, 'HELPER_MODEL');
+      assert.match(err.message, /HELPER_MODEL/);
       assert.match(err.message, /anthropic/);
       return true;
     },

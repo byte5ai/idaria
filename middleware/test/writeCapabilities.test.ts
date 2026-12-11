@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
 import type {
-  LocalSubAgentToolResult,
+  LocalHelperToolResult,
   WriteCapability,
 } from '../packages/plugin-api/src/index.js';
 import { deriveMutabilityCapabilities } from '../packages/plugin-api/src/writeCapabilities.js';
@@ -84,14 +84,14 @@ describe('deriveMutabilityCapabilities', () => {
 });
 
 describe('additive plugin-api fields', () => {
-  it('LocalSubAgentToolResult accepts an optional structured envelope', () => {
-    const r: LocalSubAgentToolResult = {
+  it('LocalHelperToolResult accepts an optional structured envelope', () => {
+    const r: LocalHelperToolResult = {
       output: 'plain text for classic channels',
       structured: { kind: 'structuredPayload', data: { rows: [] }, prose: 'p' },
     };
     assert.equal(r.structured?.kind, 'structuredPayload');
     // legacy bare result still type-checks
-    const legacy: LocalSubAgentToolResult = { output: 'x' };
+    const legacy: LocalHelperToolResult = { output: 'x' };
     assert.equal(legacy.structured, undefined);
   });
 });

@@ -290,12 +290,12 @@ export interface SemanticAnswer {
 
   /**
    * #332 Layer 1 — tamper-evident agent transparency. A curated projection of
-   * the deterministic run-trace's sub-agent invocations, built by the HARNESS
+   * the deterministic run-trace's helper invocations, built by the HARNESS
    * (not the LLM) from the choke-point trace. Lets EVERY channel — including
    * Teams / Telegram, which never see the raw `runTrace` — show which
    * specialist(s) were actually consulted this turn. If the orchestrator only
    * *claims* "I asked the Strategist" but never invoked the tool, this array is
-   * empty and the contradiction is visible. Omitted when no sub-agent ran.
+   * empty and the contradiction is visible. Omitted when no helper ran.
    * Sidecar — does NOT short-circuit the answer.
    */
   agentsConsulted?: readonly AgentConsultation[];
@@ -317,7 +317,7 @@ export interface SemanticAnswer {
 }
 
 /**
- * #332 Layer 1 — one curated entry per sub-agent invocation this turn.
+ * #332 Layer 1 — one curated entry per helper invocation this turn.
  * Derived from the deterministic `runTrace.agentInvocations` (the choke-point
  * record), NEVER from the orchestrator's prose. Carries only what a footer
  * needs; the raw run-trace stays behind the connector boundary.
@@ -331,7 +331,7 @@ export interface AgentConsultation {
   status: 'success' | 'error';
   /** Wall-clock duration of the invocation, when recorded. */
   durationMs?: number;
-  /** COUNT of tool calls the sub-agent made — never the orchestrator's prose. */
+  /** COUNT of tool calls the helper made — never the orchestrator's prose. */
   toolCalls?: number;
 }
 

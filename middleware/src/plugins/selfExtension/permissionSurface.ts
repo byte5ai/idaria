@@ -10,7 +10,6 @@
  *
  *   - `depends_on`            → Vault scope + parent-integration inheritance
  *   - `permissions.graph.*`   → knowledge-graph reads / writes / entity-systems
- *   - `permissions.subAgents` → which agents it may delegate to
  *   - `permissions.llm`       → which models it may call
  *   - `network.outbound`      → egress allow-list (+ `web_scanner` widening)
  *   - `external_reads`        → cross-integration data pulls (service.method)
@@ -39,7 +38,6 @@ export interface PermissionSurface {
   readonly graphReads: ReadonlySet<string>;
   readonly graphWrites: ReadonlySet<string>;
   readonly graphEntitySystems: ReadonlySet<string>;
-  readonly subAgentCalls: ReadonlySet<string>;
   readonly llmModels: ReadonlySet<string>;
   readonly networkOutbound: ReadonlySet<string>;
   readonly webScanner: boolean;
@@ -54,7 +52,6 @@ export type SurfaceDimension =
   | 'graph.reads'
   | 'graph.writes'
   | 'graph.entity_systems'
-  | 'subAgents.calls'
   | 'llm.models_allowed'
   | 'network.outbound'
   | 'network.web_scanner'
@@ -80,8 +77,6 @@ export function extractPermissionSurface(spec: AgentSpec): PermissionSurface {
     graphReads: new Set(graph?.reads ?? []),
     graphWrites: new Set(graph?.writes ?? []),
     graphEntitySystems: new Set(graph?.entity_systems ?? []),
-    // A Builder spec has no sub-agent calls any more (spec 2042 §5.4).
-    subAgentCalls: new Set<string>(),
     llmModels: new Set(spec.permissions?.llm?.models_allowed ?? []),
     networkOutbound: new Set(spec.network?.outbound ?? []),
     webScanner: spec.network?.web_scanner === true,
@@ -101,7 +96,7 @@ export function extractPermissionSurface(spec: AgentSpec): PermissionSurface {
  * `externalReads` has no manifest equivalent (a standalone plugin's egress
  * lives in `network_outbound`), and `memory_*` is intentionally NOT a surface
  * dimension on either side — it mirrors the spec's `PermissionsSchema`
- * (graph / subAgents / llm / network), so a template may not request memory
+ * (graph / llm / network), so a template may not request memory
  * scopes in v1.
  */
 export function extractSurfaceFromManifest(plugin: Plugin): PermissionSurface {
@@ -111,7 +106,6 @@ export function extractSurfaceFromManifest(plugin: Plugin): PermissionSurface {
     graphReads: new Set<string>(p.graph_reads),
     graphWrites: new Set<string>(p.graph_writes),
     graphEntitySystems: new Set(p.graph_entity_systems ?? []),
-    subAgentCalls: new Set(p.sub_agents_calls ?? []),
     llmModels: new Set(p.llm_models_allowed ?? []),
     networkOutbound: new Set(p.network_outbound),
     webScanner: p.network_web_scanner === true,
@@ -131,7 +125,6 @@ export interface PartialSurface {
   graphReads?: readonly string[];
   graphWrites?: readonly string[];
   graphEntitySystems?: readonly string[];
-  subAgentCalls?: readonly string[];
   llmModels?: readonly string[];
   networkOutbound?: readonly string[];
   webScanner?: boolean;
@@ -145,7 +138,6 @@ export function surfaceFromPartial(partial: PartialSurface): PermissionSurface {
     graphReads: new Set(partial.graphReads ?? []),
     graphWrites: new Set(partial.graphWrites ?? []),
     graphEntitySystems: new Set(partial.graphEntitySystems ?? []),
-    subAgentCalls: new Set(partial.subAgentCalls ?? []),
     llmModels: new Set(partial.llmModels ?? []),
     networkOutbound: new Set(partial.networkOutbound ?? []),
     webScanner: partial.webScanner === true,
@@ -206,7 +198,6 @@ export function computeWidenings(
       current: current.graphEntitySystems,
       proposed: proposed.graphEntitySystems,
     },
-    { dimension: 'subAgents.calls', current: current.subAgentCalls, proposed: proposed.subAgentCalls },
     { dimension: 'llm.models_allowed', current: current.llmModels, proposed: proposed.llmModels },
     { dimension: 'network.outbound', current: current.networkOutbound, proposed: proposed.networkOutbound },
     { dimension: 'external_reads', current: current.externalReads, proposed: proposed.externalReads },

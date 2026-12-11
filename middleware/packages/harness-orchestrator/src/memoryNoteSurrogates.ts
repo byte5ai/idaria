@@ -31,7 +31,7 @@ import { internFailedNotice } from './privacyInternPolicy.js';
 import { remaskEchoedValues } from './promptSurrogateToolInput.js';
 import type { PrivacyTurnHandle } from './privacyHandle.js';
 import { LISTING_PREFIX } from './memoryIndexPrefetch.js';
-import { MEMORY_TOOL_NAME } from './registry/subAgentMemoryTool.js';
+import { MEMORY_TOOL_NAME } from './registry/helperMemoryTool.js';
 import {
   EDIT_PROCESS_TOOL_NAME,
   QUERY_PROCESSES_TOOL_NAME,

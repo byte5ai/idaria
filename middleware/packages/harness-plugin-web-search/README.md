@@ -54,7 +54,7 @@ binding.
 | `ctx.mcp` | skip | Direct provider REST APIs via `ctx.http` are the point of this plugin; an MCP indirection adds nothing. |
 
 Versioning: stays independently versioned; does not bump in lockstep with core
-(`compat.core: ">=1.0 <2.0"` states compatibility). The version lives in
+(`compat.core: ">=2.0 <3.0"` states compatibility). The version lives in
 `manifest.yaml` (`identity.version`) **and** `package.json` — bump both;
 `middleware/test/pluginPackageVersions.test.ts` fails CI when they drift.
 

@@ -80,11 +80,11 @@ export function uiRouteMountSlug(agentId: string): string {
 
 /** `compat.core` of a generated plugin with ui_routes: `'teams-sso'` exists
  *  since `@idaria/plugin-api` 1.51.0. */
-export const TEAMS_SSO_MIN_CORE = '>=1.51.0 <2.0';
+export const TEAMS_SSO_MIN_CORE = '>=2.0 <3.0';
 
 /** `compat.core` of a generated plugin with access scopes (ADR 0424): the
  *  first host that enforces them at routes and tools (`ctx.accessScopes`). */
-export const ACCESS_SCOPES_MIN_CORE = '>=1.135.0 <2.0';
+export const ACCESS_SCOPES_MIN_CORE = '>=2.0 <3.0';
 
 /** The `permissions.public_paths` entry codegen declares for a plugin with
  *  ui_routes, so its Teams tabs can be granted. */

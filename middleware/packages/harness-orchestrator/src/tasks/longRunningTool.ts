@@ -225,7 +225,7 @@ export interface LongRunningToolDefinition {
   readonly requiredInput?: readonly string[];
   /** Optional pre-dispatch validation. Return a string to REFUSE with it. */
   readonly validateInput?: (input: unknown) => string | null;
-  /** Short non-sensitive card label (e.g. the sub-agent's display name). */
+  /** Short non-sensitive card label (e.g. the helper's display name). */
   readonly cardLabel: string;
   /** Where the card polls, if the consumer exposes an SSE endpoint. */
   readonly eventsUrlFor?: (taskId: string) => string;
@@ -313,8 +313,8 @@ export interface LongRunningToolHandle {
 /**
  * ### Deferred-result privacy posture (criterion 6) — READ BEFORE CHANGING
  *
- * `Orchestrator.dispatchTool` maintains `subAgentDatasetSink`,
- * `subAgentBypassFlag`, and `subAgentOwnerPluginId` inside an
+ * `Orchestrator.dispatchTool` maintains `helperDatasetSink`,
+ * `helperBypassFlag`, and `helperOwnerPluginId` inside an
  * `AsyncLocalStorage` scope (`turnContext.run`). A detached runner outlives the
  * turn, so by the time it finishes that scope is gone — there is no sink to
  * intern into and no bypass flag to record against.
@@ -346,8 +346,8 @@ export interface LongRunningToolHandle {
  *     turn is over and `privacy.recordBypassedTool` has already run for it. The
  *     data still does not leak (see above) — what is missing is the audit line
  *     saying "this turn's task bypassed the shield".
- *  b. `subAgentOwnerPluginId` is not available to the runner, so a deferred
- *     sub-agent's inner calls resolve bypass WITHOUT the owning plugin's
+ *  b. `helperOwnerPluginId` is not available to the runner, so a deferred
+ *     helper's inner calls resolve bypass WITHOUT the owning plugin's
  *     `_privacy_mode`. The safe direction: absent the plugin id the resolver
  *     falls back to NOT bypassing, i.e. the deferred path is stricter than the
  *     inline one, never looser.
@@ -429,7 +429,7 @@ export function defineLongRunningTool(
    * Undrained cards must not accumulate for the life of the process.
    *
    * `takePendingCards()` is how a card reaches the chat stream, and the deferred
-   * SUB-AGENT path has no production consumer for it: `subAgentToolHydration`
+   * HELPER path has no production consumer for it: `helperToolHydration`
    * keeps `handle.registrations` and discards the handle itself, so nothing ever
    * drains this array. (Implementors that ship their own card consumer are
    * unaffected; this is about the seam's default path.)
@@ -437,7 +437,7 @@ export function defineLongRunningTool(
    * reaper cannot help — it clears task ROWS, not this closure's array.
    *
    * Bounding it is the containment, not the feature: surfacing these cards for
-   * deferred sub-agents is unshipped work. Dropping the OLDEST is right for a
+   * deferred helpers is unshipped work. Dropping the OLDEST is right for a
    * stream nobody is reading — the newest card is the one a consumer would want
    * if one ever attaches.
    */

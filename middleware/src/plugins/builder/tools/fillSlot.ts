@@ -115,7 +115,7 @@ export const fillSlotTool: BuilderTool<Input, Result> = {
 
       // Track *consecutive* failures across all slots in this turn. When
       // the budget is exhausted, surface a hard-stop error — the bridge
-      // converts `Error:`-prefix into a stop signal for the LocalSubAgent.
+      // converts `Error:`-prefix into a stop signal for the LocalHelper.
       const consecutiveFails = ctx.buildFailureBudget.recordFail();
       if (consecutiveFails >= ctx.buildFailureBudget.limit) {
         return {

@@ -81,5 +81,5 @@ The reasoning behind the architecture is captured as ADRs under
 - [`middleware-agent-handoff.md`](middleware-agent-handoff.md): the plugin
   loading sequence, capability registry, and multi-provider auth layer.
 - [`security-architecture.md`](security-architecture.md): vault credentials,
-  proxy routes, scope-locked sub-agents, and signed URLs.
+  proxy routes, scope-locked helpers, and signed URLs.
 - [`adr/`](adr/): the full decision record.

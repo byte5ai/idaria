@@ -149,23 +149,23 @@ describe('#1556 follow-up — field observations', () => {
     );
   });
 
-  it('ignores sub-agent narration, canvas producers and v4_* verbs', async () => {
+  it('ignores helper narration, canvas producers and v4_* verbs', async () => {
     const svc = createPrivacyGuardService();
     await intern(svc, 'canvas_publish_rows', EMPLOYEES);
     await intern(svc, 'v4_filter', EMPLOYEES);
-    await svc.subAgentResultV4({
+    await svc.helperResultV4({
       sessionId: 's',
       turnId: 't-fc-sub',
       datasetIds: [],
       narration: JSON.stringify(EMPLOYEES),
-    } as Parameters<NonNullable<typeof svc.subAgentResultV4>>[0]);
+    } as Parameters<NonNullable<typeof svc.helperResultV4>>[0]);
     assert.deepEqual(svc.takeFieldObservations!(), []);
     assert.deepEqual(
       svc.maskedFieldPreview!({ toolName: 'canvas_publish_rows', scope: '-', fieldPath: 'name' }),
       [],
     );
     assert.equal(isObservedTool('v4_join', new Set()), false);
-    assert.equal(isObservedTool('sub-agent', new Set(['sub-agent'])), false);
+    assert.equal(isObservedTool('helper', new Set(['helper'])), false);
     assert.equal(isObservedTool('mcp__x__y', new Set()), true);
   });
 

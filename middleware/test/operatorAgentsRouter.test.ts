@@ -408,7 +408,7 @@ class FakeConfigStore {
 interface ToolGrantMem {
   id: string;
   agentId: string | null;
-  subAgentId: string | null;
+  helperId: string | null;
   toolKind: string;
   toolRef: string;
   mcpServerId: string | null;
@@ -428,16 +428,16 @@ class FakeGraphStore {
   toolGrants: ToolGrantMem[] = [];
   pluginGrants: PluginMcpGrantMem[] = [];
   servers: Array<{ id: string; name: string }> = [];
-  /** agentId → its sub-agent ids, mirroring agent_subagents. */
-  subAgentsOf: Record<string, readonly string[]> = {};
+  /** agentId → its helper ids, mirroring agent_helpers. */
+  helpersOf: Record<string, readonly string[]> = {};
 
   listToolGrantsForAgent(agentId: string): Promise<ToolGrantMem[]> {
     // Mirrors the real store's contract (W0c): rows held directly by the
-    // agent PLUS rows held by one of ITS sub-agents (agent_id NULL there).
-    const subs = new Set(this.subAgentsOf[agentId] ?? []);
+    // agent PLUS rows held by one of ITS helpers (agent_id NULL there).
+    const subs = new Set(this.helpersOf[agentId] ?? []);
     return Promise.resolve(
       this.toolGrants.filter(
-        (g) => g.agentId === agentId || (g.subAgentId !== null && subs.has(g.subAgentId)),
+        (g) => g.agentId === agentId || (g.helperId !== null && subs.has(g.helperId)),
       ),
     );
   }
@@ -2087,7 +2087,7 @@ describe('createOperatorAgentsRouter', () => {
       {
         id: 'g-1',
         agentId: agent.id,
-        subAgentId: null,
+        helperId: null,
         toolKind: 'mcp',
         toolRef: 'mcp:odoo-mcp:search',
         mcpServerId: 'srv-1',
@@ -2098,7 +2098,7 @@ describe('createOperatorAgentsRouter', () => {
       {
         id: 'g-2',
         agentId: agent.id,
-        subAgentId: null,
+        helperId: null,
         toolKind: 'builtin',
         toolRef: 'web_search',
         mcpServerId: null,
@@ -2109,7 +2109,7 @@ describe('createOperatorAgentsRouter', () => {
       {
         id: 'g-3',
         agentId: other.id,
-        subAgentId: null,
+        helperId: null,
         toolKind: 'mcp',
         toolRef: 'mcp:odoo-mcp:write',
         mcpServerId: 'srv-1',
@@ -2161,19 +2161,19 @@ describe('createOperatorAgentsRouter', () => {
     assert.equal(body.plugin_mcp_grants[0]!.server_name, 'odoo-mcp');
   });
 
-  it('GET /:slug/grants includes grants held by the agent\'s SUB-agents, attributed via sub_agent_id (W0c)', async () => {
-    // agent_tool_grants is a XOR table: a sub-agent-held grant has agent_id
+  it('GET /:slug/grants includes grants held by the agent\'s helpers, attributed via helper_id (W0c)', async () => {
+    // agent_tool_grants is a XOR table: a helper-held grant has agent_id
     // NULL. Hiding those rows made the detail page claim "no grants" while
-    // the sub-agent could reach the server (the W0c review's failing state).
+    // the helper could reach the server (the W0c review's failing state).
     const agent = await store.createAgent({ slug: 'public', name: 'Public' });
     const other = await store.createAgent({ slug: 'other', name: 'Other' });
     graph.servers = [{ id: 'srv-1', name: 'odoo-mcp' }];
-    graph.subAgentsOf = { [agent.id]: ['sa-researcher'], [other.id]: ['sa-foreign'] };
+    graph.helpersOf = { [agent.id]: ['sa-researcher'], [other.id]: ['sa-foreign'] };
     graph.toolGrants = [
       {
         id: 'g-sub',
         agentId: null,
-        subAgentId: 'sa-researcher',
+        helperId: 'sa-researcher',
         toolKind: 'mcp',
         toolRef: 'odoo-mcp:search',
         mcpServerId: 'srv-1',
@@ -2184,7 +2184,7 @@ describe('createOperatorAgentsRouter', () => {
       {
         id: 'g-foreign',
         agentId: null,
-        subAgentId: 'sa-foreign',
+        helperId: 'sa-foreign',
         toolKind: 'mcp',
         toolRef: 'odoo-mcp:write',
         mcpServerId: 'srv-1',
@@ -2197,18 +2197,18 @@ describe('createOperatorAgentsRouter', () => {
     assert.equal(res.status, 200);
     const body = (await res.json()) as {
       grant_epoch: string | null;
-      tool_grants: Array<{ id: string; sub_agent_id: string | null; tool_ref: string }>;
+      tool_grants: Array<{ id: string; helper_id: string | null; tool_ref: string }>;
     };
     assert.deepEqual(
       body.tool_grants.map((g) => g.id),
       ['g-sub'],
-      "own sub-agents' grants in, other agents' sub-agents out",
+      "own helpers' grants in, other agents' helpers out",
     );
-    assert.equal(body.tool_grants[0]!.sub_agent_id, 'sa-researcher');
+    assert.equal(body.tool_grants[0]!.helper_id, 'sa-researcher');
     assert.equal(
       body.grant_epoch,
       '2026-08-22 08:00:00+00',
-      'a sub-agent grant epoch counts toward the agent-level max',
+      'a helper grant epoch counts toward the agent-level max',
     );
   });
 
@@ -2223,7 +2223,7 @@ describe('createOperatorAgentsRouter', () => {
       {
         id: 'g-prefixed',
         agentId: agent.id,
-        subAgentId: null,
+        helperId: null,
         toolKind: 'mcp',
         toolRef: 'odoo-mcp:search_partners',
         mcpServerId: 'srv-1',
@@ -2234,7 +2234,7 @@ describe('createOperatorAgentsRouter', () => {
       {
         id: 'g-native',
         agentId: agent.id,
-        subAgentId: null,
+        helperId: null,
         toolKind: 'native',
         toolRef: 'memory:search', // native refs are NOT server-prefixed — stay verbatim
         mcpServerId: null,
@@ -2356,7 +2356,7 @@ describe('createOperatorAgentsRouter', () => {
       {
         id: 'g-1',
         agentId: agent.id,
-        subAgentId: null,
+        helperId: null,
         toolKind: 'builtin',
         toolRef: 'web_search',
         mcpServerId: null,

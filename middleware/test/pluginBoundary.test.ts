@@ -165,7 +165,7 @@ identity:
   description: "Fixture plugin for boundary tests."
 
 compat:
-  core: ">=1.0 <2.0"
+  core: ">=2.0 <3.0"
 ${withEntry ? '\nlifecycle:\n  entry: "dist/plugin.js"\n' : ''}${extra}`;
 }
 

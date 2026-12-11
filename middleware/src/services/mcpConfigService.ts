@@ -11,7 +11,7 @@
 
 import type { AgentGraphStore, McpServerConfig, McpServerRow } from '@idaria/orchestrator';
 
-import { substituteMcpConfig } from '../agents/subAgentToolHydration.js';
+import { substituteMcpConfig } from '../agents/helperToolHydration.js';
 
 interface Vault {
   get(namespace: string, key: string): Promise<string | undefined>;

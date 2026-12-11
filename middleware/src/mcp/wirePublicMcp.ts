@@ -250,10 +250,10 @@ function makeDispatcherResolver(
       // outside any turn, so the ambient handle is always `undefined` here and
       // relying on it would ship an unmasked public endpoint. The dispatcher
       // also installs it as the ambient handle while a handler runs, so a
-      // domain tool's sub-agent model loop runs under the same gate.
+      // domain tool's helper model loop runs under the same gate.
       privacy: () => slot,
       // With masking required, an empty slot means the gate never arrived: run
-      // no handler (and so no sub-agent model call) rather than run it unguarded.
+      // no handler (and so no helper model call) rather than run it unguarded.
       requirePrivacyHandle: !deps.allowWithoutPrivacyMasking,
       idempotency,
       // Raw capture receives the result BEFORE masking. Deliberately records

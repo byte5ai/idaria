@@ -4,7 +4,7 @@ import { strict as assert } from 'node:assert';
 import {
   substituteMcpConfig,
   deriveMcpConfigSchema,
-} from '../src/agents/subAgentToolHydration.js';
+} from '../src/agents/helperToolHydration.js';
 
 describe('MCP server config (epic #459)', () => {
   it('substitutes {key} placeholders from non-secret config, leaves unknown ones', () => {

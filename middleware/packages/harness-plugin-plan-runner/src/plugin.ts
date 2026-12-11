@@ -503,7 +503,7 @@ export async function activate(
         if (currentId === undefined) return;
 
         // Trigger (a) — tool failure → replan the remainder of the DAG. The
-        // orchestrator's `toolFailed` also covers a sub-agent whose inner calls
+        // orchestrator's `toolFailed` also covers a helper whose inner calls
         // all failed; the `Error:` check is the fallback for older kernels.
         if (failed) {
           record.generation += 1;
@@ -581,7 +581,7 @@ export async function activate(
         // call (live: 6 odoo calls inside query_odoo_accounting, the plan's
         // other steps then ended `skipped` on the card). One step per further
         // successful inner call — the same "one tool ≈ one step" heuristic,
-        // through the sub-agent — short of the last step, which stays for the
+        // through the helper — short of the last step, which stays for the
         // answer (`finishPlan`). Every advanced step still has a call behind it.
         const lastIndex = record.plan.stepExternalIds.length - 1;
         for (let extra = (payload.toolInnerCalls ?? 1) - 1; extra > 0 && record.plan.cursor < lastIndex; extra--) {

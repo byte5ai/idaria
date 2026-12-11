@@ -15,7 +15,7 @@ import { SpecEventBus } from '../../src/plugins/builder/specEventBus.js';
 import {
   BuilderAgent,
   type BuilderEvent,
-  type BuilderSubAgentBuildOptions,
+  type BuilderHelperBuildOptions,
 } from '../../src/plugins/builder/builderAgent.js';
 import { BuilderTurnRingBuffer } from '../../src/plugins/builder/turnRingBuffer.js';
 import { DraftTurnLock } from '../../src/plugins/builder/draftTurnLock.js';
@@ -51,9 +51,9 @@ interface TestApp {
   close: () => Promise<void>;
 }
 
-function makeFakeBuildSubAgent(finalText: string, toolCalls?: Array<{
+function makeFakeBuildHelper(finalText: string, toolCalls?: Array<{
   id: string; name: string; input: unknown; output: string; isError?: boolean;
-}>): (opts: BuilderSubAgentBuildOptions) => { ask: (q: string, o?: AskObserver) => Promise<string> } {
+}>): (opts: BuilderHelperBuildOptions) => { ask: (q: string, o?: AskObserver) => Promise<string> } {
   return (opts) => ({
     async ask(_q, observer) {
       if (toolCalls) {
@@ -128,8 +128,8 @@ async function createTestApp(opts: {
       'seo-analyst': { root: tmpRoot, description: 'test reference' },
     },
     systemPromptSeed: async () => 'TEST-SEED',
-    buildSubAgent: (subOpts) => {
-      const fake = makeFakeBuildSubAgent(opts.finalText ?? 'ok', opts.toolCalls)(subOpts);
+    buildHelper: (subOpts) => {
+      const fake = makeFakeBuildHelper(opts.finalText ?? 'ok', opts.toolCalls)(subOpts);
       return {
         async ask(question, observer) {
           resolveAskStarted?.();
