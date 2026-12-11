@@ -14,7 +14,7 @@
  *  - no verifier badge, data chip, consulted footer or length buttons.
  *
  * The AI disclosure line is already part of `answer.text` according to the
- * operator's frequency setting (#2087, `applyAiDisclosure`).
+ * administrator's frequency setting (#2087, `applyAiDisclosure`).
  */
 
 import type { Contribution } from '@idaria/plugin-api';

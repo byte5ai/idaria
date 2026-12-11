@@ -21,7 +21,7 @@ import {
  *
  * Twin of `buildForAgentWorkingModes.test.ts`, and for the same reason: this
  * value travels through a hand-written field list in the factory, and the one
- * failure mode that matters is silent. An identity the operator saved, the API
+ * failure mode that matters is silent. An identity the administrator saved, the API
  * confirmed and the UI rendered, but that never reached the system prompt,
  * looks exactly like a working feature until someone talks to the bot.
  *
@@ -146,7 +146,7 @@ test('changing the authored identity rebuilds the agent', () => {
   assert.match(
     (action as { reason: string }).reason,
     /identity_instructions/,
-    'the rebuild reason names the identity, so an operator can see why sessions rolled',
+    'the rebuild reason names the identity, so an administrator can see why sessions rolled',
   );
 });
 
@@ -166,7 +166,7 @@ test('an unchanged identity does not rebuild anything', () => {
 /**
  * The other half of #967. Writing the provisioned name into
  * `agent_identities.display_name` fixes nothing on its own: before this, the
- * column reached the Teams manifest and stopped there, so a bot the operator
+ * column reached the Teams manifest and stopped there, so a bot the administrator
  * named `Messias` went on introducing itself with the PLATFORM assistant's
  * name. These cases pin the path from the column to the system prompt, and —
  * just as important — pin that nothing else about the prompt moved.
@@ -215,7 +215,7 @@ test('the name is the ONLY thing added — no invented personality', () => {
   const added = identity.replace(PLATFORM_IDENTITY, '').trim();
 
   // One sentence, about the name. Nothing that describes what the agent IS:
-  // a self-description belongs to the operator's identity form, and inventing
+  // a self-description belongs to the administrator's identity form, and inventing
   // one here would put words in an agent's mouth that nobody authored.
   assert.match(added, /^Dein Name ist Messias\./);
   assert.doesNotMatch(added, /Assistent|assistant|hilfsbereit|helpful/i);
@@ -273,7 +273,7 @@ test('an agent without its own level inherits the installation default', () => {
 
 test('changing the answer-size level rebuilds the agent', () => {
   // The level is spliced into the system prompt, so — like the name — a
-  // change the operator saved has to reach the running Agent.
+  // change the administrator saved has to reach the running Agent.
   const plan = diffSnapshots(
     snapshot(agentRow({ answerVerbosity: 'brief' })),
     snapshot(agentRow({ answerVerbosity: 'max' })),
@@ -292,7 +292,7 @@ test('changing the answer-size level rebuilds the agent', () => {
 });
 
 test('renaming an agent rebuilds it', () => {
-  // Without this the operator renames the bot, sees it saved, and keeps
+  // Without this the administrator renames the bot, sees it saved, and keeps
   // hearing the old name in chat until some unrelated edit rebuilds the
   // Agent — the same silent no-op `identity_instructions` guards against.
   const plan = diffSnapshots(
@@ -320,9 +320,9 @@ test('an unchanged name does not rebuild anything', () => {
 // ---------------------------------------------------------------------------
 
 /**
- * `short_description` / `long_description` are what an operator writes to say
+ * `short_description` / `long_description` are what an administrator writes to say
  * what the agent IS. They reached the Teams app package, the store listing and
- * the operator UI — and no prompt. An operator who filled in "HR-Assistentin
+ * the admin UI — and no prompt. An administrator who filled in "HR-Assistentin
  * für Urlaub und Zeiterfassung" got a catalog entry that said so and a bot that
  * could not answer the question.
  *
@@ -397,7 +397,7 @@ test('a description NEVER replaces the authored behaviour text', () => {
 test('the name still gets the LAST word, after the descriptions', () => {
   // A long description may well name a predecessor bot. The name the agent
   // actually wears has to outrank it, and appending last is the only safe way
-  // to override a name buried in operator prose.
+  // to override a name buried in administrator prose.
   const identity = String(
     identityOf(
       buildForAgent(
@@ -435,7 +435,7 @@ test('blank descriptions add nothing — the prompt stays byte-for-byte', () => 
 });
 
 test('editing a description rebuilds the agent', () => {
-  // Without this the operator edits the Steckbrief, sees it saved, and the bot
+  // Without this the administrator edits the Steckbrief, sees it saved, and the bot
   // keeps describing itself the old way until some unrelated change rebuilds
   // it — the same silent no-op `identity_instructions` guards against.
   const plan = diffSnapshots(

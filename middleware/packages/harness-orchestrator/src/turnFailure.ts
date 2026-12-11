@@ -73,7 +73,7 @@ export function toChatTurnError(err: unknown, correlationId: string | undefined)
 }
 
 /**
- * The detail of a failed turn for OPERATOR records and server logs (a failed
+ * The detail of a failed turn for ADMINISTRATOR records and server logs (a failed
  * workflow step, a failed firing): the original failure's message when the
  * error is a wrapped turn failure, else the error's own message. Never for a
  * person in a chat — that is what the fixed `message` and the reference are.
@@ -155,7 +155,7 @@ export function composeTurnFailedText(
 
 /**
  * The original failure behind a stream `error` event or a degraded `done`,
- * for SERVER-side readers only (the operator status card, logs). Keyed by a
+ * for SERVER-side readers only (the administrator status card, logs). Keyed by a
  * symbol: `JSON.stringify` skips it, so it never reaches the wire, while an
  * object spread (`{ ...event, speaker }`) keeps it on its way through the
  * wrappers to the route. A registered symbol (`Symbol.for`), so it holds

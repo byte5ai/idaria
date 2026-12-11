@@ -1,7 +1,7 @@
 /**
  * @idaria/orchestrator-extras — Bulk Excerpt Merge Detect (KG-ACL Slice 12).
  *
- * Operator-triggered pass over PalaiaExcerpt rows that
+ * Administrator-triggered pass over PalaiaExcerpt rows that
  *   (a) have an embedding (cosine candidate-search can find neighbours)
  *   (b) carry no `last_excerpt_merge_check_at` marker yet
  *
@@ -74,7 +74,7 @@ export function createBulkExcerptMergeDetectService(
         // The selection-query already filters on `embedding IS NOT NULL`,
         // so we expect the marker-set path in detectForExcerpt to hit.
         // No skippedNoEmbedding-disambiguation needed at this level —
-        // the operator can re-run the bulk if individual rows weren't
+        // the administrator can re-run the bulk if individual rows weren't
         // marked (their marker stays NULL, the next sweep retries).
         checked++;
       } catch (err) {

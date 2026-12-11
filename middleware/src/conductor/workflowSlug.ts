@@ -1,6 +1,6 @@
 import { EPHEMERAL_SLUG_PREFIX } from './ephemeralRunService.js';
 
-// Root segments owned by the operator router. Express matches them case-insensitively.
+// Root segments owned by the administrator router. Express matches them case-insensitively.
 const RESERVED_SLUGS = new Set(['actions', 'agents', 'awaits', 'builder', 'discussions', 'emit', 'events', 'groups', 'incidents', 'people', 'templates', 'webhooks']);
 
 export function reservedWorkflowSlugCode(slug: string): string | null {

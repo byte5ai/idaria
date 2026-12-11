@@ -2,7 +2,7 @@
  * `claude-cli` wire-format adapter (#309, Shape 2 — keyless, tool-less).
  *
  * Drives the local official `claude` CLI as a single-shot completion endpoint on
- * the operator's subscription, so high-volume tool-less calls (session summary,
+ * the administrator's subscription, so high-volume tool-less calls (session summary,
  * fact extraction, classifier, verifier-judge) can run on a Claude Pro/Max plan
  * instead of a metered API key. idaria keeps its own orchestration loop; this
  * provider only answers one prompt at a time.
@@ -15,8 +15,8 @@
  *
  * #1007 — "tools are not supported" describes what idaria offers this
  * provider, and used to say nothing about what the spawned CLI could do on its
- * own. It ran with the CLI's full default tool set, the operator's
- * `settings.json` (including `hooks`) and the operator's MCP servers, while
+ * own. It ran with the CLI's full default tool set, the administrator's
+ * `settings.json` (including `hooks`) and the administrator's MCP servers, while
  * every prompt it sends is assembled from end-user chat text and uploaded
  * documents. Read-only built-ins never prompt, so injected text could read
  * host files and return them inside a summary idaria persists. This path now
@@ -207,7 +207,7 @@ async function runClaude(req: LlmRequest): Promise<LlmResponse> {
   // An empty cwd, so the CLI's hardcoded CLAUDE.md / AGENTS.md discovery finds
   // no project memory to fold into a prompt built from user content, and an
   // mcp-config declaring no servers at all: this path serves no tools, so
-  // `--strict-mcp-config` against an empty set means the operator's own MCP
+  // `--strict-mcp-config` against an empty set means the administrator's own MCP
   // servers cannot connect either.
   const workDir = await mkdtemp(join(tmpdir(), 'idaria-cli-completion-'));
   try {

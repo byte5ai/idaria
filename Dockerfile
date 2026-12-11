@@ -124,7 +124,7 @@ RUN useradd --system --user-group --create-home --home-dir /home/idaria-mcp \
 ENV MCP_STDIO_RUN_AS=idaria-mcp
 
 # Subscription-CLI backends (#309): optionally bundle the official Claude CLI so
-# a single-operator self-host can run agents on a subscription (Claude Pro/Max)
+# a single-administrator self-host can run agents on a subscription (Claude Pro/Max)
 # instead of a metered API key. The CLI detector surfaces it in the admin UI.
 # Default OFF for public images — redistributing a proprietary vendor CLI needs
 # a legal review; the local/dev compose enables it via build arg. Login is still

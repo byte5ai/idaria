@@ -4,7 +4,7 @@
  * The frame shipped as `sandbox="allow-scripts allow-forms allow-popups"` —
  * no `allow-same-origin`. That gives the document an OPAQUE origin, and the
  * consequence is not a browser detail, it is this file's subject: core issues
- * its operator session as `SameSite=Lax`, and a `SameSite=Lax` cookie is not
+ * its administrator session as `SameSite=Lax`, and a `SameSite=Lax` cookie is not
  * attached to a request from an opaque origin. Every screen of a data-driven
  * plugin UI opens with a GET, so the frame rendered an error state and nothing
  * in either repo's suite noticed, because both stub `fetch` and a stub has no
@@ -47,7 +47,7 @@ import { sessionOf } from '../src/auth/requestIdentity.js';
 
 const PLUGIN_ID = '@idaria/example-ui';
 const SIGNING_KEY = new Uint8Array(32).fill(7);
-const OPERATOR = 'operator@example.com';
+const ADMIN = 'admin@example.com';
 
 /**
  * A password provider that always succeeds. The session MINT is the subject
@@ -59,10 +59,10 @@ const provider: AuthProvider = {
   kind: 'password',
   verify: async () => ({
     outcome: 'success' as const,
-    providerUserId: OPERATOR,
-    email: OPERATOR,
-    displayName: 'Operator',
-    account: { id: 'operator-row', sessionVersion: 0 },
+    providerUserId: ADMIN,
+    email: ADMIN,
+    displayName: 'Admin',
+    account: { id: 'admin-row', sessionVersion: 0 },
   }),
 };
 
@@ -98,7 +98,7 @@ before(async () => {
       setupAllowed: false,
     }),
   );
-  // The document the operator's browser frames.
+  // The document the administrator's browser frames.
   app.use(
     '/p',
     createPluginUiStaticRouter({
@@ -131,7 +131,7 @@ async function login(): Promise<string> {
 }
 
 describe('plugin UI frame credentials — session cookie posture', () => {
-  it('issues the operator session as SameSite=Lax, Path=/, HttpOnly', async () => {
+  it('issues the administrator session as SameSite=Lax, Path=/, HttpOnly', async () => {
     const cookie = await login();
     assert.match(cookie, /SameSite=Lax/i);
     assert.match(cookie, /Path=\//);
@@ -156,7 +156,7 @@ describe('plugin UI frame credentials — session cookie posture', () => {
       headers: { cookie },
     });
     assert.equal(res.status, 200);
-    assert.equal((JSON.parse(res.text) as { sub?: string }).sub, OPERATOR);
+    assert.equal((JSON.parse(res.text) as { sub?: string }).sub, ADMIN);
   });
 
   it('401s the same request without the cookie — the opaque-origin outcome', async () => {
@@ -181,7 +181,7 @@ describe('plugin UI frame credentials — the served document stays confined', (
       (await invoke(app, 'GET', bundleRoot)).headers['content-security-policy'],
     );
     // No remote script, no off-site framing, no base-tag or form-action
-    // escape. The bundle now holds the operator's session, so THESE are the
+    // escape. The bundle now holds the administrator's session, so THESE are the
     // boundary — not the sandbox attribute.
     assert.match(csp, /default-src 'none'/);
     assert.match(csp, /script-src 'self'/);

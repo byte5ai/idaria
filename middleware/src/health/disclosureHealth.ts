@@ -3,9 +3,9 @@
  *
  * ## Why this is on a health endpoint at all
  *
- * The operator can grade the marking down per channel and switch it off — that
+ * The administrator can grade the marking down per channel and switch it off — that
  * is their decision to make, idaria is self-hosted. #648's concern is narrower
- * and practical: a reduced marking is visible NOWHERE, so an operator who set
+ * and practical: a reduced marking is visible NOWHERE, so an administrator who set
  * it by accident (a copied config, a leftover from a test setup) never finds
  * out. Same motivation as the KG snapshot next door: a silently-degraded
  * deployment should be observable at a glance instead of diagnosed by
@@ -22,7 +22,7 @@
  *
  * #648's sharpest acceptance criterion is that nothing here may permit
  * conclusions about content or users. The published posture carries levels,
- * sources and booleans only; the assistant name, the operator note and any
+ * sources and booleans only; the assistant name, the administrator note and any
  * composed disclosure line are deliberately absent at the source. This module
  * narrows further rather than widening: it forwards the fields as published
  * and adds no lookup of its own.
@@ -53,14 +53,14 @@ export interface DisclosureChannelPosture {
 
 /** The posture object the orchestrator plugin publishes. */
 export interface AiDisclosurePostureStatus {
-  readonly source: 'default' | 'operator';
+  readonly source: 'default' | 'admin';
   readonly defaultLevel: DisclosureLevel;
   readonly shippedLevel: DisclosureLevel;
   readonly deviates: boolean;
   readonly channels: readonly DisclosureChannelPosture[];
   readonly localeConfigured: boolean;
   readonly assistantNameConfigured: boolean;
-  readonly operatorNoteConfigured: boolean;
+  readonly adminNoteConfigured: boolean;
   /** #2087 — how often the visible markers appear; absent on an older publisher. */
   readonly frequency?: 'channel_default' | 'per_answer' | 'per_conversation';
 }
@@ -72,7 +72,7 @@ export interface DisclosureHealth {
    *  delivered state" are different facts and only one of them is reassuring. */
   known: boolean;
   /** Where the effective policy came from. */
-  source: 'default' | 'operator' | 'unknown';
+  source: 'default' | 'admin' | 'unknown';
   /** `true` when any channel deviates from the delivered state. */
   deviates: boolean;
   /** Resolved level per channel, `{ teams: 'standard', … }`. Empty when
@@ -84,7 +84,7 @@ export interface DisclosureHealth {
   inertOverrides: string[];
   /** #2087 — how often the visible markers appear (`channel_default` = today). */
   frequency: 'channel_default' | 'per_answer' | 'per_conversation';
-  /** Operator-facing notes, empty at the delivered state. */
+  /** Administrator-facing notes, empty at the delivered state. */
   warnings: string[];
 }
 
@@ -131,7 +131,7 @@ export function buildDisclosureHealth(
     );
   }
   if (inertOverrides.length > 0) {
-    // Worth a line of its own: an operator who set `web=off` and still sees the
+    // Worth a line of its own: an administrator who set `web=off` and still sees the
     // marking is looking at a correct system and a stale expectation. Silence
     // here reads as "your override is in force".
     warnings.push(

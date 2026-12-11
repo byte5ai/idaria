@@ -451,7 +451,7 @@ for (const [GONE_KIND, CURRENT_KIND] of GONE_KINDS) describe(`ADR 0458, ADR 0459
         service.ingest({
           fileBuffer: zip,
           originalFilename: 'current.zip',
-          uploadedBy: 'operator@example.com',
+          uploadedBy: 'admin@example.com',
           ...(confirmArchetype === undefined ? {} : { confirmArchetype }),
         });
       return { registry, catalog, started, kept, run, blocked, store };

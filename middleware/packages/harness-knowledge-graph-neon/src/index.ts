@@ -65,13 +65,13 @@ export type {
 // #440 — read-only catalog probe over a governed vector column. Exported so
 // the kernel's embedding-provider admin router can price a provider switch
 // ("how many vectors would this discard?") with the SAME query the migration
-// already uses for its operator warning, instead of hand-rolling a second one
+// already uses for its administrator warning, instead of hand-rolling a second one
 // that could drift from the column set the gate actually governs.
 export { countVectors } from './vectorColumnCatalog.js';
 // OM-98 — the emptiness predicate the gate uses to decide whether a width
 // rebuild loses anything. Exported so the admin router can refuse a
 // reactivation up front with the same question the gate asks, rather than
-// letting the operator click into a refusal.
+// letting the administrator click into a refusal.
 export { areGovernedColumnsEmpty } from './vectorCorpusEmptiness.js';
 export type { ColumnCatalogInfo } from './vectorColumnCatalog.js';
 

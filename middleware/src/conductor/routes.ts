@@ -123,8 +123,8 @@ export interface ConductorRouterDeps {
    *  `workflow` trigger (cycles, chain length, `pass` paths into agent steps). Absent:
    *  those checks are skipped and the run-time bounds still hold. */
   publishedWorkflowGraphs?: () => Promise<PublishedWorkflowGraph[]>;
-  isOperatorAccountId?: (id: string) => Promise<boolean>;
-  hasOtherActiveOperator?: (actor: AuditEntryInput['actor'], subject: string) => Promise<boolean>;
+  isAdminAccountId?: (id: string) => Promise<boolean>;
+  hasOtherActiveAdmin?: (actor: AuditEntryInput['actor'], subject: string) => Promise<boolean>;
   auditGovernanceChange?: (entry: AuditEntryInput) => Promise<void>;
   /** ADR 0419 — open workflow incidents (unattended runs that failed). Optional:
    *  absent on hosts without Postgres; the list then carries no `incident`. */
@@ -139,13 +139,13 @@ export interface ConductorRouterDeps {
   assertOutboundUrlAllowed?: (url: string) => void;
   /** Review finding (issue #437): the middleware's own externally-reachable base URL,
    *  used to build the ABSOLUTE inbound endpoint URL (`<base>/api/hooks/:endpointId`)
-   *  returned to the operator UI. Never derived from the request's Host header or
+   *  returned to the admin UI. Never derived from the request's Host header or
    *  `window.location.origin` client-side — in the standard local dev setup those
    *  resolve to the Next.js dev server, which does not proxy `/api/hooks/*`. */
   webhookInboundBaseUrl?: string;
   /**
    * #759 — audit sink for group-member changes. Every add/remove of a baton
-   * member is a security-relevant event (any operator can make themselves an
+   * member is a security-relevant event (any administrator can make themselves an
    * approver — a single-role system has no finer permission today), so it
    * must land in the admin audit trail. Optional so tests and hosts without
    * an audit log keep working; best-effort at the call site (an audit-write
@@ -174,7 +174,7 @@ export interface ConductorRouterDeps {
    *  (`CONDUCTOR_WEBHOOK_SECRET_GRACE_SECONDS`). 0/absent restores the pre-#1707
    *  instant cutover. */
   webhookSecretGraceMs?: number;
-  /** #1707 — the operator-visible state of the webhook surface, served verbatim by
+  /** #1707 — the administrator-visible state of the webhook surface, served verbatim by
    *  `GET /webhooks/posture`: whether the inbound route is live at all (the
    *  `CONDUCTOR_WEBHOOKS_ENABLED` kill switch, previously invisible everywhere) plus
    *  the hardening windows in force. */
@@ -182,8 +182,8 @@ export interface ConductorRouterDeps {
 }
 
 /**
- * Operator-facing Conductor API, mounted behind requireAuth at
- * /api/v1/operator/conductors. Lets an operator publish a workflow (graph
+ * Administrator-facing Conductor API, mounted behind requireAuth at
+ * /api/v1/admin/conductors. Lets an administrator publish a workflow (graph
  * validated by @idaria/conductor-core before persist), start manual runs, and
  * read the durable run trace.
  */
@@ -198,7 +198,7 @@ const MAX_PEOPLE_LIMIT = 25;
 const PEOPLE_SEARCHES_PER_MINUTE = 60;
 const PEOPLE_RATE_WINDOW_MS = 60_000;
 
-/** Minimal in-process sliding window keyed by the operator's session sub (ip fallback). */
+/** Minimal in-process sliding window keyed by the administrator's session sub (ip fallback). */
 function createPeopleRateLimiter(now: () => number = Date.now): (key: string) => boolean {
   const hits = new Map<string, number[]>();
   return (key) => {
@@ -244,10 +244,10 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
   // ADR 0419 — every row also carries `incident`: the workflow's open incident
   // (an unattended run failed and no clean run followed), or null.
   router.get('/', async (req: Request, res: Response): Promise<void> => {
-    const operator = signedInSub(req);
+    const admin = signedInSub(req);
     try {
       const workflows = await deps.workflowStore.list();
-      const hinted = await attachTemplateHints(workflows, deps, operator);
+      const hinted = await attachTemplateHints(workflows, deps, admin);
       // Best-effort (ADR 0419): a failing incident read must not take the
       // workflow list down with it; the rows then carry `incident: null`.
       const incidents = deps.incidentStore
@@ -273,7 +273,7 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
     }
   });
 
-  // ADR 0419 — the operator has seen the incident. It stays open (and listed)
+  // ADR 0419 — the administrator has seen the incident. It stays open (and listed)
   // until a clean run closes it; a new failure clears the acknowledgement.
   router.post('/:slug/incident/acknowledge', async (req: Request, res: Response): Promise<void> => {
     assertSignedIn(req);
@@ -370,7 +370,7 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
   });
 
   // Emit a domain event — starts a run for every workflow with a matching event trigger (US4).
-  // The kernel-side seam a connector calls; exposed here so the operator can fire/test events.
+  // The kernel-side seam a connector calls; exposed here so the administrator can fire/test events.
   router.post('/emit', async (req: Request, res: Response): Promise<void> => {
     const body = asObject(req.body);
     const eventId = typeof body.eventId === 'string' ? body.eventId : '';
@@ -391,7 +391,7 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
   // picker and the template form's event slots. Registered before '/:slug' so it is not
   // swallowed by the catch-all workflow route.
   //
-  // `endpointEvents` is ADDITIVE (#1713): the ids operators configured on inbound webhook
+  // `endpointEvents` is ADDITIVE (#1713): the ids administrators configured on inbound webhook
   // endpoints (#437). They are emittable on this install too, but no manifest declares them,
   // so they are kept out of `events`/`byPlugin` (which mean "declared by a plugin") and
   // offered as further suggestions. A failed endpoint read degrades to an empty list —
@@ -452,8 +452,8 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
   // answer (200), not an error: the picker then simply offers free text.
   const peopleRateAllow = createPeopleRateLimiter();
   router.get('/people', async (req: Request, res: Response): Promise<void> => {
-    const operator = signedInSub(req);
-    if (!peopleRateAllow(operator)) {
+    const admin = signedInSub(req);
+    if (!peopleRateAllow(admin)) {
       res.status(429).json({ code: 'conductor.rate_limited', message: 'too many directory searches — try again in a minute' });
       return;
     }
@@ -501,9 +501,9 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
   // Stateless — the draft lives client-side (parity with the visual Designer); this just transforms it.
   // #478 B4 (additive): the response may carry `templateProposals` (≤3) — already filtered inside the
   // agent seam to viewer-visible template ids with prefill vetted against live KnownRefs; the viewer
-  // is passed through so the prompt's catalog digest matches what this operator can see.
+  // is passed through so the prompt's catalog digest matches what this administrator can see.
   router.post('/builder/turn', async (req: Request, res: Response): Promise<void> => {
-    const operator = signedInSub(req);
+    const admin = signedInSub(req);
     if (!deps.builderAgent) {
       res.status(503).json({ code: 'conductor.builder_unavailable', message: 'conversational builder is not wired (no orchestrator registry)' });
       return;
@@ -543,11 +543,11 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
         graph,
         message,
         history,
-        viewer: operator,
+        viewer: admin,
         ...(locale ? { locale } : {}),
-        // The builder's directory searches count against the same per-operator
+        // The builder's directory searches count against the same per-admin
         // budget as GET /people.
-        allowPeopleSearch: () => peopleRateAllow(operator),
+        allowPeopleSearch: () => peopleRateAllow(admin),
       });
       res.json(result);
     } catch (err) {
@@ -634,7 +634,7 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
 
   // Assign (add) or move (unassign) a baton member.
   router.post('/groups/:key/members', async (req: Request, res: Response): Promise<void> => {
-    const operator = signedInEmail(req);
+    const admin = signedInEmail(req);
     const body = asObject(req.body);
     const memberId = typeof body.memberId === 'string' ? body.memberId : '';
     const action = body.action === 'remove' ? 'remove' : 'add';
@@ -653,7 +653,7 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
       if (deps.auditGroupChange) {
         try {
           await deps.auditGroupChange({
-            actor: operator,
+            actor: admin,
             actorUserId: auditActorFromRequest(req).id,
             groupKey: key,
             action,
@@ -677,8 +677,8 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
 
   /**
    * Start a topic discussion between two agents in one conversation. The run
-   * is an ordinary ephemeral run: an operator sees and stops it under
-   * `/api/v1/operator/execution` (`discussions`, #2067).
+   * is an ordinary ephemeral run: an administrator sees and stops it under
+   * `/api/v1/admin/execution` (`discussions`, #2067).
    */
   router.post('/discussions', async (req: Request, res: Response): Promise<void> => {
     if (!deps.discussionService) {
@@ -702,7 +702,7 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
         ...(typeof body.guidingQuestion === 'string' ? { guidingQuestion: body.guidingQuestion } : {}),
         ...(typeof body.maxTurns === 'number' ? { maxTurns: body.maxTurns } : {}),
         ...(typeof body.ttlMs === 'number' ? { ttlMs: body.ttlMs } : {}),
-        // ADR 0438 — an operator's start carries no labels (a start payload adds none).
+        // ADR 0438 — an administrator's start carries no labels (a start payload adds none).
         discretionLabels: EMPTY_LABEL_SET,
       });
       res.status(201).json(handle);
@@ -715,7 +715,7 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
         res.status(409).json({ code: 'conductor.discussion_conversation_busy', message: err.message });
         return;
       }
-      // ADR-0018 — the operator route needs the same authorization as a start
+      // ADR-0018 — the administrator route needs the same authorization as a start
       // from the chat: peer switches and mutual consultation grants.
       if (err instanceof DiscussionNotGrantedError) {
         res.status(403).json({
@@ -756,7 +756,7 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
       const awaits = await deps.awaitStore.listWaiting();
       const enriched = await Promise.all(
         awaits.map(async (aw) => ({
-          ...aw, // includes `unreachable` so the operator sees awaits whose holders have no channel binding
+          ...aw, // includes `unreachable` so the administrator sees awaits whose holders have no channel binding
           resolvedHolders: await resolveAwaitHolders(aw, (key) => deps.groupStore.resolve(key)),
         })),
       );
@@ -777,7 +777,7 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
     } catch (err) {
       if (err instanceof AwaitNotFoundError) {
         // #1706 — no such await row at all. 409 await_not_pending read as "your
-        // await is closed" and sent the operator looking for a run that never
+        // await is closed" and sent the administrator looking for a run that never
         // had this id.
         res.status(404).json({ code: 'conductor.not_found', message: err.message });
       } else if (err instanceof AwaitNotPendingError) {
@@ -799,17 +799,17 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
   // Fetch a workflow + its active version graph (for the visual editor to load).
   // Carries the same additive `template` update hint as the list (#478).
   router.get('/:slug', async (req: Request, res: Response): Promise<void> => {
-    const operator = signedInSub(req);
+    const admin = signedInSub(req);
     try {
       const wf = await deps.workflowStore.getBySlug(paramStr(req.params.slug));
-      // A logically removed workflow is deleted from the operator's point of
+      // A logically removed workflow is deleted from the administrator's point of
       // view — it must not be readable (or leak its existence) via GET either.
       if (!wf || !wf.activeVersionId || wf.reapedAt) {
         res.status(404).json({ code: 'conductor.not_found', message: 'workflow or active version missing' });
         return;
       }
       const version = await deps.workflowStore.getVersion(wf.activeVersionId);
-      const [enriched] = await attachTemplateHints([wf], deps, operator);
+      const [enriched] = await attachTemplateHints([wf], deps, admin);
       const schedules = await deps.listWorkflowSchedules?.(wf.id);
       res.json({ workflow: enriched, graph: version?.graph ?? null, ...(schedules ? { schedules } : {}) });
     } catch (err) {
@@ -825,7 +825,7 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
       return;
     }
     // #330 — ephemeral workflows are lifecycle-managed by their reaper, never by
-    // operators: re-enabling a reaped definition would create a permanently
+    // administrators: re-enabling a reaped definition would create a permanently
     // startable zombie the reaper can no longer see (reaped_at is stamped once).
     if (paramStr(req.params.slug).startsWith(EPHEMERAL_SLUG_PREFIX)) {
       res.status(400).json({ code: 'conductor.reserved_slug_prefix', message: `status of '${EPHEMERAL_SLUG_PREFIX}' workflows is managed by the ephemeral lifecycle` });
@@ -844,10 +844,10 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
   // cascade with the row), logical removal otherwise (disabled + reaped_at — the
   // run history stays as audit trace, the list() filter hides the row from the
   // library AND the event router, and the cron worker skips disabled workflows).
-  // Active (running/waiting) runs block with 409 — the operator cancels first.
+  // Active (running/waiting) runs block with 409 — the administrator cancels first.
   router.delete('/:slug', async (req: Request, res: Response): Promise<void> => {
     const slug = paramStr(req.params.slug);
-    // #330 — ephemeral workflows are lifecycle-managed by their reaper, never by operators.
+    // #330 — ephemeral workflows are lifecycle-managed by their reaper, never by administrators.
     if (slug.startsWith(EPHEMERAL_SLUG_PREFIX)) {
       res.status(400).json({ code: 'conductor.reserved_slug_prefix', message: `deletion of '${EPHEMERAL_SLUG_PREFIX}' workflows is managed by the ephemeral lifecycle` });
       return;

@@ -4,12 +4,12 @@
  * The automatic memory writers (fact extraction over a written turn,
  * auto-promotion of a turn to memorable knowledge) read the answer and the
  * tool digest. Content an agent fetched with a tool reaches long-term memory
- * through them, and prompt rules do not stop that. The operator switches them
+ * through them, and prompt rules do not stop that. The administrator switches them
  * off per agent (`agents.auto_memory`).
  *
  * The switch is read LIVE before every extraction, not taken from the build-
  * time config: an extraction may run after the verifier committed the pass,
- * on an orchestrator built before the operator flipped the switch. Fail
+ * on an orchestrator built before the administrator flipped the switch. Fail
  * closed: only an explicit `true` lets an extraction run; no reader, no agent
  * row, a non-boolean value or a failing read all skip it.
  */

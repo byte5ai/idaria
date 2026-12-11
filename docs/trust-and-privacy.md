@@ -13,7 +13,7 @@ server. It acts in the model requests a turn makes itself, from the agent's
 model loop and its helpers to the answer verifier's checks, and in the
 requests of the memory jobs. In a turn's requests the model works from an
 identity-free digest of each tool result, apart from a few exempt tools such
-as `read_attachment` (it refuses tables) and any tool an operator sets to
+as `read_attachment` (it refuses tables) and any tool an administrator sets to
 bypass the shield, and gets tool errors redacted, apart from the errors a
 bypassed tool returns. The earlier answers a channel
 replays and recalled context are masked there whatever the settings. Your own
@@ -47,10 +47,10 @@ without a receipt.
 
 | Capability | What you get |
 |---|---|
-| 🛡️&nbsp;**Privacy&nbsp;Shield** | Raw results of data-source tools stay behind a data-plane boundary. The shield acts in a turn's own model requests, from the agent's loop and its helpers to the verifier's checks, and in the memory jobs' requests. In a turn's requests the LLM works from an identity-free digest of each tool result and gets tool errors redacted or withheld, and a result the shield cannot intern is withheld. `guarded` by default, with `bypass`, `per_tool` and a per-MCP-server bypass as opt-ins and an org-wide clamp (`IDARIA_PRIVACY_FORCE_GUARDED`) that also covers knowledge-graph ingestion of MCP results. `read_attachment` (uploaded documents; it refuses tables and points the model to `query_dataset`) and a short allowlist of the agent's own tools return their results in clear, while their errors are redacted or withheld like any tool's; the errors a bypassed tool returns reach the model as they are. The answers a channel replays as chat history and recalled context are masked there whatever the settings, because an answer the shield rendered carries real values. Your messages and the user messages a channel replays are masked there only while prompt masking (`mask_user_prompt`, off by default) is on, so by default they reach the model as typed. The inbound security screener and turn scoring get the turn's text as the turn's model saw and wrote it. The stored text the memory jobs send to their own model (the recall judge, the session briefing, cluster naming, the inconsistency and topic detectors, the significance scorer) is masked whatever the settings, and a job that cannot mask skips its model call; the canvas composer's request is masked the same way while a privacy guard runs. Every other model call sends its text as it is, with masking on or off, from the embedding of stored memories to plugin calls through `ctx.llm` such as the plan runner. Attached images go to an image-capable model unmasked. The Claude subscription CLI (`claude-cli`) runs under the same shield since ADR-0195: prompt, recalled context and history masked before the spawn, tool results interned, the stream and the answer restored; its Builder and preview-chat helpers are operator jobs outside the shield (ADR-0196). |
+| 🛡️&nbsp;**Privacy&nbsp;Shield** | Raw results of data-source tools stay behind a data-plane boundary. The shield acts in a turn's own model requests, from the agent's loop and its helpers to the verifier's checks, and in the memory jobs' requests. In a turn's requests the LLM works from an identity-free digest of each tool result and gets tool errors redacted or withheld, and a result the shield cannot intern is withheld. `guarded` by default, with `bypass`, `per_tool` and a per-MCP-server bypass as opt-ins and an org-wide clamp (`IDARIA_PRIVACY_FORCE_GUARDED`) that also covers knowledge-graph ingestion of MCP results. `read_attachment` (uploaded documents; it refuses tables and points the model to `query_dataset`) and a short allowlist of the agent's own tools return their results in clear, while their errors are redacted or withheld like any tool's; the errors a bypassed tool returns reach the model as they are. The answers a channel replays as chat history and recalled context are masked there whatever the settings, because an answer the shield rendered carries real values. Your messages and the user messages a channel replays are masked there only while prompt masking (`mask_user_prompt`, off by default) is on, so by default they reach the model as typed. The inbound security screener and turn scoring get the turn's text as the turn's model saw and wrote it. The stored text the memory jobs send to their own model (the recall judge, the session briefing, cluster naming, the inconsistency and topic detectors, the significance scorer) is masked whatever the settings, and a job that cannot mask skips its model call; the canvas composer's request is masked the same way while a privacy guard runs. Every other model call sends its text as it is, with masking on or off, from the embedding of stored memories to plugin calls through `ctx.llm` such as the plan runner. Attached images go to an image-capable model unmasked. The Claude subscription CLI (`claude-cli`) runs under the same shield since ADR-0195: prompt, recalled context and history masked before the spawn, tool results interned, the stream and the answer restored; its Builder and preview-chat helpers are administrator jobs outside the shield (ADR-0196). |
 | ✅&nbsp;**Answer&nbsp;verification** | Optional and off by default (`verifier_enabled`). Once switched on, it checks an answer against the run's own sources only if one of its trigger patterns matches, such as a euro amount, an accounting reference like `INV/2026/0042` or a date written as `2026-10-02`, and records a verdict. Figures in other formats, such as other currencies or English-format dates, match no trigger pattern unless the answer also holds an aggregate keyword such as `total` and a number of three or more digits. An answer in which the verifier finds nothing to check is `skipped`, a verifier that could not run is `unavailable`, and `approved` means that every claim the verifier extracted was checked and confirmed. The default mode, `shadow`, only records. `enforce` holds each answer until its verdict and delivers an answer the verifier confirmed. It withholds an answer with a refuted claim, a missing or invented source citation or data the run never fetched, and an answer the verifier could not check because it could not run, every check failed or the Privacy Shield kept the answer from it. An answer whose claims it could not all confirm, with none of them refuted, goes out with a note that its statements could not be confirmed automatically. An answer that no trigger pattern matched, or in which the extraction found no claim, goes out unchecked in `enforce` too, and so does a turn that carries an input card. |
 | 🧮&nbsp;**Excel&nbsp;from&nbsp;real&nbsp;rows** | `create_xlsx` writes the real rows behind a `datasetId` into the workbook server-side, so they never pass through the model, and adds sums and pivots as Excel formulas. idaria runs no spreadsheet engine of its own: the workbook asks the spreadsheet application to recalculate when it opens the file, and that application computes every formula result. |
-| 🧾&nbsp;**Traces&nbsp;and&nbsp;receipts** | The call-stack viewer shows a run step by step, with each tool call and decision. That trace is best-effort telemetry, so a run can lack one. Privacy receipts (`/operator/receipts`, Postgres backend) are hash-chained and written best-effort, one for each turn in which the privacy shield acted. A failed write is logged and not retried, and a receipt that was never written leaves no gap in the chain. |
+| 🧾&nbsp;**Traces&nbsp;and&nbsp;receipts** | The call-stack viewer shows a run step by step, with each tool call and decision. That trace is best-effort telemetry, so a run can lack one. Privacy receipts (`/admin/receipts`, Postgres backend) are hash-chained and written best-effort, one for each turn in which the privacy shield acted. A failed write is logged and not retried, and a receipt that was never written leaves no gap in the chain. |
 | 🧩&nbsp;**Hash-pinned&nbsp;plugins** | Plugins are ZIP files. Their dependencies are bundled in the ZIP or come from the idaria image. A registry download must match the SHA-256 listed in that registry's index. There is no publisher signature yet, so trust rests on the registries you configure and the ZIPs you upload. Installed plugin code never comes from npm at runtime. §4 of the [security architecture](security-architecture.md) lists where idaria itself runs npm, including the Builder template that previews load. |
 
 ## Where the code lives
@@ -102,13 +102,13 @@ answer:
   refusal (`ToolRefusalError`, or idaria's own `ctx.http` block): the tool did
   not carry out the call and wrote the message for the model, so the shield
   redacts that message like a returned `Error:` text. It masks prompt text
-  only while an operator has switched on prompt masking (`mask_user_prompt`,
+  only while an administrator has switched on prompt masking (`mask_user_prompt`,
   default off). The user's message, text inlined from uploads, the user
   messages a channel replays are
   then masked, and so is the text the turn's routing, fact-extraction and
   memory-excerpt passes read. Masking finds values such as e-mail addresses,
   IBANs, phone numbers, amounts and dates by pattern, plus the terms on the
-  operator's deny-list, and names only through the optional C1 detector. If
+  administrator's deny-list, and names only through the optional C1 detector. If
   the pattern pass fails, the request is blocked instead of being sent
   unmasked. If C1 fails during a turn, the rest of that turn runs on the
   patterns alone, and names only C1 would find reach the model as typed.
@@ -140,14 +140,14 @@ answer:
   spans are masked. A transcript of any other stored file is interned. Since
   the public MCP endpoint must never hand a third party what the shield
   passes in clear, it never serves an intern-exempt tool (the file producers
-  included) or a tool with exempt operations. A tool an operator set to bypass
+  included) or a tool with exempt operations. A tool an administrator set to bypass
   hands the model its result and the errors it returns as they are, while a
   message it throws is still withheld.
 
   Under the default security posture (`auto`), the inbound security screener
   sends the user's message, the user messages a channel replays and the names
   and types of attached files to the agent's own model, or to a screening
-  proxy the operator configured, on every turn that carries an upload. It gets
+  proxy the administrator configured, on every turn that carries an upload. It gets
   them masked like the turn's own model call: the messages and the file names
   go through the turn's prompt masking, so they arrive as typed while
   `mask_user_prompt` is off, and a turn whose masking fails is refused before
@@ -171,7 +171,7 @@ answer:
   (privacy guard 0.8.0), the job skips its model call; without a privacy
   guard the jobs send the text as stored.
 
-  The significance scorer (live capture, an operator's backfill over stored
+  The significance scorer (live capture, an administrator's backfill over stored
   turns, the scratch-promotion reaper) and, while a guard runs, the canvas
   composer mask the same way (#1540).
 
@@ -193,8 +193,8 @@ answer:
   model (fail closed). The user gets an answer in the turn's language (English
   for an `en*` locale, German otherwise, as for every notice) saying that the
   organisation requires the shield, that it was not available for this
-  request, and that the operator can assign the agent an API-key provider
-  under LLM access. The operator gets a warning in the log for each refused
+  request, and that the administrator can assign the agent an API-key provider
+  under LLM access. The administrator gets a warning in the log for each refused
   turn that names the cause and the ways out. `agents.privacy_profile` is not a shield setting
   ([`docs/security-architecture.md`](security-architecture.md) §3a, §6b,
   §6c, §6d, §6f, §7b).

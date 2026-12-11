@@ -7,7 +7,7 @@
  * system whether its credentials work. `activate()` builds a client and
  * publishes services without a single request, so a wrong, revoked or expired
  * API key activated cleanly and the store rendered "Active · configured
- * <time>" — a timestamp of the activation, not of a check. The operator found
+ * <time>" — a timestamp of the activation, not of a check. The administrator found
  * out from a failed chat turn.
  *
  * The signal path was already complete and empty: `ctx.status` is wired to the
@@ -19,7 +19,7 @@
  *
  * DESIGN RULES (all load-bearing, all paid for elsewhere already)
  *  - **Only an explicit rejection means "broken".** A timeout, a 5xx, a DNS
- *    failure or an air-gapped install must leave the operator's status alone,
+ *    failure or an air-gapped install must leave the administrator's status alone,
  *    never accuse them of holding a bad credential. This is the rule
  *    `providerCredentialVerifier.ts` carries for LLM keys, and it matters more
  *    here: a `rejected` verdict also withholds the plugin's tools from the
@@ -29,7 +29,7 @@
  *    already succeeded, it is bounded, and every failure mode — throw, hang,
  *    malformed return value — degrades to `inconclusive`. Same contract
  *    `readiness.ts` holds: a diagnostic must not break the thing it diagnoses.
- *  - **The kernel ships no operator-facing copy.** `title`/`detail` are the
+ *  - **The kernel ships no administrator-facing copy.** `title`/`detail` are the
  *    plugin's own localized strings or nothing; an untranslated English
  *    sentence from core would reach the UI unmediated (the web-ui owns all
  *    copy in `messages/{en,de}.json`).
@@ -41,7 +41,7 @@
  *    'rejected'} }` therefore cannot paint an outage as a dead key.
  *  - **Verdicts are cached per credential, with a TTL.** Same shape as
  *    `providerCredentialVerifier`: a module-level map, a TTL, a `force`
- *    bypass for the operator-triggered re-check, and a test seam. The cache
+ *    bypass for the administrator-triggered re-check, and a test seam. The cache
  *    KEY carries a fingerprint of the whole credential surface the verdict was
  *    produced for — the vault entries AND the non-secret setup values a
  *    connection depends on just as hard (`url`, `db`, `login`) — so neither a
@@ -72,7 +72,7 @@ import type {
 export const CONNECTION_PROBE_TIMEOUT_MS = 5_000;
 
 /** Why a probe produced no usable verdict. Diagnosable in logs; never rendered
- *  (see the "no operator-facing copy" rule above). */
+ *  (see the "no administrator-facing copy" rule above). */
 export type ConnectionProbeReason =
   /** The plugin's `verifyConnection` threw. */
   | 'threw'
@@ -169,7 +169,7 @@ export interface ConnectionProbeInput {
    *  is cached: a verdict that cannot be tied to a key could outlive it. */
   readonly credentialFingerprint?: string;
   /** Ignore a cached verdict and ask the target system again. The
-   *  operator-triggered re-check passes this — a "check now" button that
+   *  administrator-triggered re-check passes this — a "check now" button that
    *  answers from a cache is not a check. */
   readonly force?: boolean;
   readonly timeoutMs?: number;
@@ -219,7 +219,7 @@ export async function runConnectionProbe(
     }
     // `inconclusive` deliberately writes nothing. An outage, a timeout or a
     // probe this kernel could not understand is not evidence about the
-    // operator's credentials, and overwriting a real verdict with "we don't
+    // administrator's credentials, and overwriting a real verdict with "we don't
     // know" would lose the one signal they can act on.
   } catch (err) {
     log?.(
@@ -319,7 +319,7 @@ function normalizeVerdict(answer: unknown): ConnectionProbeOutcome {
   if (status === 'rejected') {
     // The one verdict core refuses to take on trust. A plugin that saw an
     // explicit refusal can name it; one that is guessing cannot, and guessing
-    // here costs the operator their tools.
+    // here costs the administrator their tools.
     const cause = (answer as { cause?: unknown }).cause;
     if (typeof cause !== 'string' || !REJECTION_CAUSES.has(cause)) {
       return { status: 'inconclusive', reason: 'unexplained_rejection' };
@@ -353,7 +353,7 @@ export interface FingerprintVault {
  * `PATCH /installed/:id/config`, which reactivates the plugin — so hashing the
  * vault alone meant repairing a wrong host produced an UNCHANGED fingerprint,
  * the cached `rejected` was re-reported, and the badge kept saying the
- * connection had failed for the rest of the TTL after the operator had already
+ * connection had failed for the rest of the TTL after the administrator had already
  * fixed it. That is the inverse of the honesty this issue is about.
  *
  * Mirrors `providerCredentialVerifier.keyFingerprint`: a hash, never the
@@ -363,7 +363,7 @@ export interface FingerprintVault {
  * so an unchanged credential always hashes the same. Every part is
  * length-prefixed, so `{a: 'bc'}` and `{ab: 'c'}` cannot collide.
  * Over-sensitivity is the safe direction here: an unrelated config write costs
- * one extra probe, a missed change costs the operator a lying badge.
+ * one extra probe, a missed change costs the administrator a lying badge.
  *
  * Returns `undefined` when there is nothing to fingerprint or the vault fails
  * — and then nothing is cached at all, which is the safe direction: a verdict
@@ -501,7 +501,7 @@ export class PluginProbeTracker {
   }
 
   /** Run `probe` and await its verdict, tracked the same way. `force` bypasses
-   *  the verdict cache — the operator-triggered re-check passes it. */
+   *  the verdict cache — the administrator-triggered re-check passes it. */
   run(
     pluginId: string,
     probe: BoundProbe,

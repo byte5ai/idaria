@@ -10,7 +10,7 @@ import { sessionOf } from '../auth/requestIdentity.js';
  *
  * Owner-scoped: the DraftStore.listAudit filter pins to the calling
  * session's `userEmail`, so cross-user lookups return an empty page
- * rather than another operator's audit trail. The route is mounted
+ * rather than another administrator's audit trail. The route is mounted
  * via `routes/builder.ts`, picking up the existing auth gate around
  * the entire `/v1/builder/*` mount.
  */

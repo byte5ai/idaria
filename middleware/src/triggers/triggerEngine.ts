@@ -5,7 +5,7 @@
  *
  * Order (cheapest and most final first):
  *   1. the trigger still exists, is active and before its deadline
- *   2. the agent is in service (INV-7: otherwise the operator hears of it)
+ *   2. the agent is in service (INV-7: otherwise the administrator hears of it)
  *   3. no kill switch (instance or agent)
  *   4. the recipient's quiet hours and rate limit (defer, never spend)
  *   5. budget reservation, only when the chain can reach a model
@@ -35,7 +35,7 @@ export type SendWindow =
   | { readonly ok: false; readonly deferUntil: Date; readonly reason: string }
   | { readonly ok: false; readonly drop: string };
 
-export interface OperatorNotice {
+export interface AdminNotice {
   readonly agentSlug: string;
   readonly triggerId: string;
   readonly origin: Trigger['origin'];
@@ -52,8 +52,8 @@ export interface TriggerEngineDeps {
   readonly executors: StepExecutors;
   readonly resolveAgent: (slug: string) => TriggerAgentView | undefined;
   readonly sendWindow: (trigger: Trigger, now: Date) => Promise<SendWindow>;
-  /** A `system` notice to the operator (budget, breaker, unavailable agent). */
-  readonly notifyOperator: (notice: OperatorNotice) => void;
+  /** A `system` notice to the administrator (budget, breaker, unavailable agent). */
+  readonly notifyAdmin: (notice: AdminNotice) => void;
   readonly now?: () => Date;
   readonly log?: (message: string) => void;
 }
@@ -119,7 +119,7 @@ export class TriggerEngine {
       // Fail loud (INV-7): never a substitute. It counts as a failure, so the
       // breaker pauses a trigger whose agent stays away.
       const reason = agent ? 'disabled' : 'not in service';
-      this.deps.notifyOperator({
+      this.deps.notifyAdmin({
         agentSlug: trigger.agentSlug,
         triggerId: trigger.id,
         origin: trigger.origin,
@@ -231,9 +231,9 @@ export class TriggerEngine {
       breaker_ineffective: 'its model turns had no effect several times in a row',
       budget: why ?? 'a budget cap was reached',
       owner: 'its owner paused it',
-      operator: 'an operator paused it',
+      admin: 'an administrator paused it',
     };
-    this.deps.notifyOperator({
+    this.deps.notifyAdmin({
       agentSlug: trigger.agentSlug,
       triggerId: trigger.id,
       origin: trigger.origin,

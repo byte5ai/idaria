@@ -24,20 +24,20 @@ import {
 /**
  * #2054 — spec 2042 §5.7: granting a capability that gives an agent access to
  * every connected system, or designating such an agent as the default agent,
- * needs an explicit operator confirmation and is audited.
+ * needs an explicit administrator confirmation and is audited.
  *
  * {@link requireBroadReachConfirmation} is the one check every such write
  * calls BEFORE it writes: the plugin grant routes
- * (`PATCH|PUT /api/v1/operator/agents/:slug/plugins`), the MCP tool grant
- * routes (`PUT /api/v1/operator/mcp-grants`, Agent Builder `tool_grant`
+ * (`PATCH|PUT /api/v1/admin/agents/:slug/plugins`), the MCP tool grant
+ * routes (`PUT /api/v1/admin/mcp-grants`, Agent Builder `tool_grant`
  * edges), the plugin MCP grant (`PUT /plugin-mcp-grants`, checked for every
  * agent holding the plugin), the first-run flow, and the default-agent table
- * (`PUT /api/v1/operator/default-agents`, change `default_agent`). A refusal
+ * (`PUT /api/v1/admin/default-agents`, change `default_agent`). A refusal
  * is HTTP 409
  * with the typed error {@link BROAD_REACH_CONFIRMATION_REQUIRED}; the request
  * passes when it carries `confirmBroadReach: true`. That one flag confirms
  * every check the request meets, so the refusal names every one of them
- * (`changes`): a confirmation never covers something the operator was not
+ * (`changes`): a confirmation never covers something the administrator was not
  * shown. A confirmed change comes
  * back with the admin audit entry the caller records AFTER its write
  * succeeded (`agent.broad_reach_grant` / `agent.broad_reach_default`), so a
@@ -87,7 +87,7 @@ export interface BroadReachConfirmationInput {
   /** The request carried `confirmBroadReach: true`. */
   readonly confirmed: boolean;
   /**
-   * ADR-0388 — the `confirmToken` of the refusal the operator was shown, sent
+   * ADR-0388 — the `confirmToken` of the refusal the administrator was shown, sent
    * back with the confirmation. When it no longer matches what applies now,
    * the confirmation is for something else: refused again, with the checks as
    * they are. Absent: an older client; the confirmation covers the current
@@ -154,10 +154,10 @@ export interface BroadReachRefusalBody {
 }
 
 /**
- * One check that needs the operator's confirmation. A request can meet more
+ * One check that needs the administrator's confirmation. A request can meet more
  * than one (a grant that makes an agent's reach broad AND reaches everyone
  * through its lead); the refusal lists every one of them in `changes`, so a
- * confirmation never covers a check the operator was not shown.
+ * confirmation never covers a check the administrator was not shown.
  */
 export type BroadReachCheck = Omit<BroadReachRefusalBody, 'error' | 'changes' | 'confirmToken' | 'staleConfirmation'>;
 
@@ -190,7 +190,7 @@ export type BroadReachConfirmation =
     };
 
 /**
- * What a change meets, before anything is answered: the checks the operator
+ * What a change meets, before anything is answered: the checks the administrator
  * has to confirm, and the audit entry a confirmed change records. A caller
  * that gathers the checks of several agents into ONE refusal (the plugin MCP
  * grant) uses this and answers with {@link unconfirmedRefusal} itself, so
@@ -319,7 +319,7 @@ export function refusalOf(checks: readonly BroadReachCheck[], stale = false): Br
 
 /**
  * ADR-0388 — the refusal for checks that are not confirmed, or `undefined`
- * when the request may go on: nothing applies, or the operator confirmed and
+ * when the request may go on: nothing applies, or the administrator confirmed and
  * (when a token came back) confirmed exactly what applies now.
  */
 export function unconfirmedRefusal(

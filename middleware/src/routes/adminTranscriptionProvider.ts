@@ -8,7 +8,7 @@ import type { InstalledRegistry } from '../plugins/installedRegistry.js';
 import { answerInternalError, CHANGE_FAILED_TEXT, READ_FAILED_TEXT } from './internalErrorAnswer.js';
 
 /**
- * `/api/v1/admin/transcription-provider` — operator surface for the
+ * `/api/v1/admin/transcription-provider` — administrator surface for the
  * `transcription@1` capability (#584 WS T).
  *
  * The lean sibling of `adminEmbeddingProvider.ts`: same admin-router family

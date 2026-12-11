@@ -4,13 +4,13 @@
 //
 // Explicitly disjoint from `{{...}}` run-context interpolation (the token grammar in
 // runTokens.ts, rendered by the middleware's conductor/runInterpolation.ts): text slots
-// are resolved ONCE at instantiation with operator-supplied install text, while
+// are resolved ONCE at instantiation with administrator-supplied install text, while
 // `{{ctx.*}}` / `{{steps.*}}` survive into the instantiated graph and are rendered per
 // run. The grammars cannot collide -- a text token is exactly `slot:text:` followed by a
 // `[A-Za-z0-9_-]+` key, and `:` is not a run-token path character.
 //
 // TEXT_SLOT_FIELDS: the only fields walked for tokens are `step.prompt` (agent steps)
-// and `step.human.message` (human steps) -- the two operator-authored prose fields of
+// and `step.human.message` (human steps) -- the two administrator-authored prose fields of
 // conductorGraphSchema. Substitution is a structural walk over these fields replacing
 // token occurrences with mapped values; NEVER a string-replace over serialized JSON,
 // and never a walk of arbitrary strings (ids, channels, cron, ... are ref/config

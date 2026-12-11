@@ -75,7 +75,7 @@ export const DEV_MEMORY_PATH = `${DEV_PATH_PREFIX}/memory`;
 export const LEGACY_DEV_PUBLIC_PATH = /^\/api\/dev(?:\/|$|\?)/;
 
 const SESSION_KEY = new Uint8Array(64).fill(9);
-const OPERATOR_EMAIL = 'operator@example.com';
+const ADMIN_EMAIL = 'admin@example.com';
 
 /**
  * Re-exported so `devEndpointsAuth.e2e`'s six call sites keep their import,
@@ -183,7 +183,7 @@ export interface DevEndpointsHarness {
   readonly baseUrl: string;
   readonly app: Express;
   readonly lifecycle: RecordingLifecycleService | undefined;
-  /** A valid operator session cookie for the whitelisted email. */
+  /** A valid administrator session cookie for the whitelisted email. */
   readonly cookie: string;
   /** `fetch` against the harness. Sends the session cookie only if asked. */
   request(
@@ -197,7 +197,7 @@ export async function startDevEndpointsHarness(
   opts: DevEndpointsHarnessOptions = {},
 ): Promise<DevEndpointsHarness> {
   const app = express();
-  // Deliberately the widest setting — `trust proxy` is operator-configured in
+  // Deliberately the widest setting — `trust proxy` is administrator-configured in
   // index.ts since #1310, and `true` is the worst case this guard must survive:
   // every forwarded header believed. A guard that passes here passes anywhere.
   app.set('trust proxy', true);
@@ -224,7 +224,7 @@ export async function startDevEndpointsHarness(
   const requireAuth = createRequireAuth({
     identity: requestIdentity,
     signingKey: SESSION_KEY,
-    whitelist: new EmailWhitelist(OPERATOR_EMAIL),
+    whitelist: new EmailWhitelist(ADMIN_EMAIL),
     publicPaths: allowlist,
   });
 
@@ -282,8 +282,8 @@ export async function startDevEndpointsHarness(
   const token = await signSession(
     {
       sub: 'op1',
-      email: OPERATOR_EMAIL,
-      display_name: 'Operator',
+      email: ADMIN_EMAIL,
+      display_name: 'Admin',
       provider: 'local',
       role: 'admin',
     },

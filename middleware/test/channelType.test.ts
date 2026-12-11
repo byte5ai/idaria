@@ -6,7 +6,7 @@ import { deriveChannelType } from '../src/channels/channelType.js';
 
 /**
  * US7 — channelType autodiscovery bridges an inbound turn's `channelId`
- * (catalog id) to the short `channel_bindings.channel_type` selector operators
+ * (catalog id) to the short `channel_bindings.channel_type` selector administrators
  * bind under, with no per-channel wiring.
  */
 
@@ -32,7 +32,7 @@ describe('deriveChannelType', () => {
     );
   });
 
-  it('normalises case + whitespace so manifest and operator input match', () => {
+  it('normalises case + whitespace so manifest and administrator input match', () => {
     assert.equal(
       deriveChannelType('x', { manifest: block('  Teams  ') }),
       'teams',

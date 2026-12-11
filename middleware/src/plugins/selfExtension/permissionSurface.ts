@@ -1,7 +1,7 @@
 /**
  * Plugin self-extension — permission surface extraction + subset check.
  *
- * The security spine of operator-gated self-extension. A plugin may rewrite its
+ * The security spine of administrator-gated self-extension. A plugin may rewrite its
  * own spec (add tools, slots, prose) but it must NEVER grant itself a right it
  * does not already hold — "kein schreibender Zugriff, außer das Plugin hat ihn
  * bereits" (no write access unless already held). To enforce that mechanically
@@ -17,7 +17,7 @@
  *
  * The escalation guard ({@link ./escalationGuard.ts}) compares the proposed
  * surface against the current one: any dimension that *widens* is an
- * escalation, auto-denied before it ever reaches the operator. Comparison is
+ * escalation, auto-denied before it ever reaches the administrator. Comparison is
  * wildcard-aware (an existing `claude-haiku-4-5*` covers a proposed
  * `claude-haiku-4-5-x`) and fail-safe: when coverage cannot be PROVEN, the item
  * counts as an escalation.
@@ -181,7 +181,7 @@ interface SetDimension {
 /**
  * Compute every way `proposed` widens the privilege surface beyond `current`.
  * Empty result ⇒ `proposed ⊆ current` ⇒ no escalation. The list is the exact,
- * operator-facing justification for an auto-denial.
+ * administrator-facing justification for an auto-denial.
  */
 export function computeWidenings(
   current: PermissionSurface,

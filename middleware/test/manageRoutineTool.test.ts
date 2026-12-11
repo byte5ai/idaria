@@ -171,11 +171,11 @@ describe('ManageRoutineTool — create', () => {
       prompt: 'p',
     });
     // OM-82 (#993) — the message no longer blames the caller ("outside a
-    // channel turn"). #1086 — nor does it claim a runtime fault an operator
+    // channel turn"). #1086 — nor does it claim a runtime fault an admin
     // could fix: a missing context now means a channel no producer covers.
     assert.match(result, /^Error: routines are not available in this conversation/);
     assert.doesNotMatch(result, /outside a channel/);
-    assert.doesNotMatch(result, /wiring|operator/i);
+    assert.doesNotMatch(result, /wiring|admin/i);
     assert.equal(calls.length, 0);
   });
 
@@ -253,10 +253,10 @@ describe('ManageRoutineTool — create with targetEmail (cold-start outreach)', 
       ...baseArgs,
       targetEmail: 'someone@byte5.de',
     });
-    // #1751 — no operator can grant this; the error says so instead of
+    // #1751 — no administrator can grant this; the error says so instead of
     // sending the user to ask for it.
     assert.match(result, /^Error: this deployment cannot send routine messages to other people/);
-    assert.doesNotMatch(result, /operator/);
+    assert.doesNotMatch(result, /admin/);
     assert.equal(calls.length, 0);
   });
 

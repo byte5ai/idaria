@@ -83,15 +83,15 @@ export type ServiceName =
   // connector (teamsProvisioner@1, >= 0.3.0) and consumed kernel-side by
   // the agent factory; 'agentTeamsIdentityStore' and
   // 'teamsProvisioningJobRunner' are kernel boot registrations the
-  // operator teams-identity routes resolve late-bound.
+  // administrator teams-identity routes resolve late-bound.
   | 'teamsProvisioner'
   | 'agentTeamsIdentityStore'
   // Migration 0051 — the persisted team<->agent bindings, consumed by the
-  // operator teams routes and the provisioning runner.
+  // administrator teams routes and the provisioning runner.
   | 'agentTeamsInstallStore'
   | 'teamsProvisioningJobRunner'
   // #914 — the agent identity store (migration 0052). Kernel boot
-  // registration; the operator identity routes and the Teams app-package
+  // registration; the administrator identity routes and the Teams app-package
   // loader both resolve it late-bound.
   | 'agentIdentityStore'
   | (string & {});
@@ -167,7 +167,7 @@ export class ServiceRegistry {
   }
 
   /** Register a provider. Throws on duplicate — if two plugins both provide
-   *  'graph', the operator needs to uninstall one.
+   *  'graph', the administrator needs to uninstall one.
    *
    *  `owner` is the registering plugin's agentId. `createPluginContext`
    *  supplies it from the kernel-known id, so attribution never comes from

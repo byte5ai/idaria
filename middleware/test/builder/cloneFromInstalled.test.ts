@@ -261,7 +261,7 @@ describe('cloneFromInstalled (B.6-3)', () => {
     assert.equal(fresh1?.spec.version, '0.1.1');
 
     // Promote the clone to "installed" so it becomes the source for the
-    // next round. Simulates the operator finishing the edit-cycle.
+    // next round. Simulates the administrator finishing the edit-cycle.
     await h.store.update('alice@example.com', r1.draftId, {
       status: 'published',
       publishedAgentId: 'de.byte5.agent.foo.v2',

@@ -11,7 +11,7 @@
  *           Client Registration at MCP-native brokers (Smithery-class).
  *   dcr     RFC 7591. Deprecated by the MCP spec on a 12-month clock, kept
  *           working, warned about.
- *   manual  an operator-registered app. THE ENTRA ID / OKTA PATH — neither IdP
+ *   manual  an administrator-registered app. THE ENTRA ID / OKTA PATH — neither IdP
  *           supports CIMD — and permanently supported.
  *
  * ⚠️ The load-bearing operational fact: CIMD inverts the network direction.
@@ -153,7 +153,7 @@ export async function probeCimdReachable(input: {
     return { reachable: false, reason: 'not_public_https' };
   }
   // Guarded by default (see `guardedOutboundFetch`): this probe dereferences a
-  // URL derived from operator config, and the pre-flight `assertPublicHttpsUrl`
+  // URL derived from administrator config, and the pre-flight `assertPublicHttpsUrl`
   // above cannot bind its answer to the connection this fetch opens.
   const fetchImpl = input.fetchImpl ?? guardedOutboundFetch;
   const controller = new AbortController();

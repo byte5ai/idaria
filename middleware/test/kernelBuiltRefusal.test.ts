@@ -865,7 +865,7 @@ describe('ADR-0447 rule 10 — the plugin context built without the marker', () 
   const CALLER = '@acme/sandbox-caller';
   const SANDBOX = kernelCapabilityGrantId('sandbox');
 
-  /** A plugin context whose plugin the operator granted the sandbox capability; `invoke('execute')` runs in its sandbox. */
+  /** A plugin context whose plugin the administrator granted the sandbox capability; `invoke('execute')` runs in its sandbox. */
   function sandboxContext(mark: boolean): {
     readonly invoke: () => Promise<string>;
     readonly scopes: (string | undefined)[];

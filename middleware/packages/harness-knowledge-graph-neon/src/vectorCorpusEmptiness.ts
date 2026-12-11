@@ -13,7 +13,7 @@ import type { GovernedVectorColumn } from './embeddingModelGate.js';
  *
  * The beta report this answers: a keyless (384d) adapter cannot be brought up
  * on an existing install whose columns are 768-wide and empty. The only path
- * that may rewrite a column is an operator-confirmed PROVIDER SWITCH, and
+ * that may rewrite a column is an administrator-confirmed PROVIDER SWITCH, and
  * #1053 removes the second provider at boot — so there is no second provider
  * to switch to and nothing to confirm. The deployment dead-ends on
  * `blocked/column-width-mismatch` with an empty corpus.
@@ -22,7 +22,7 @@ import type { GovernedVectorColumn } from './embeddingModelGate.js';
  * this to decide whether it may skip the discard confirmation. "Could not
  * establish" and "there are vectors" both have to keep the confirmation in
  * place, but only one of them is a fact — folding them together would have the
- * log tell an operator their corpus is non-empty when the truth is that the
+ * log tell an administrator their corpus is non-empty when the truth is that the
  * count timed out.
  *
  * WHY THERE IS NO `tenantId` PARAMETER — Cato-Audit Runde 5 / OM-98. It used

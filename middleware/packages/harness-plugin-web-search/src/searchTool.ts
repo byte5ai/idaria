@@ -54,7 +54,7 @@ function providerFailure(err: WebSearchProviderError, helpers: ToolErrorHelpers 
     status === undefined ? 'could not be reached' : `failed with HTTP ${String(status)}`;
   return (
     `Error: web_search provider '${err.providerId}' ${what} [ref ${ref}]. ` +
-    'Its error text was withheld from the model; an operator can find it in the server ' +
+    'Its error text was withheld from the model; an administrator can find it in the server ' +
     'log under this ref. Try again later or answer without web search.'
   );
 }
@@ -99,7 +99,7 @@ export const searchToolSpec: NativeToolSpec = {
       top_k: {
         type: 'integer',
         description:
-          'Number of results to return (1–20). Defaults to the operator-configured value (typically 5).',
+          'Number of results to return (1–20). Defaults to the administrator-configured value (typically 5).',
       },
       freshness: {
         type: 'string',
@@ -173,7 +173,7 @@ export function createWebSearchToolHandler(
       });
     } catch (err) {
       if (err instanceof WebSearchAuthError) {
-        return `Error: web_search authentication failed for provider '${err.providerId}' — operator must rotate the API key`;
+        return `Error: web_search authentication failed for provider '${err.providerId}' — administrator must rotate the API key`;
       }
       if (err instanceof WebSearchQuotaError) {
         return `Error: web_search quota exceeded for provider '${err.providerId}' — try again later or switch providers`;

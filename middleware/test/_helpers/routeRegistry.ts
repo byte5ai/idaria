@@ -27,6 +27,6 @@ export function newTestRouteRegistry(
 /** Explicitly named so a reader of a failing test can tell at a glance that
  *  this suite deliberately signs every request in. */
 const passThroughAuth: RequestHandler = (req, _res, next) => {
-  signIn(req, { sub: 'operator@example.com', email: 'operator@example.com' });
+  signIn(req, { sub: 'admin@example.com', email: 'admin@example.com' });
   next();
 };

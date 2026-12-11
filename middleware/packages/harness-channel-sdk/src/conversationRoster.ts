@@ -46,7 +46,7 @@ export interface ConversationRoster {
    *  time of the original read. */
   readAt?: string;
   /**
-   * Why the roster is `partial` or `unknown`, for an operator to read.
+   * Why the roster is `partial` or `unknown`, for an administrator to read.
    * ADR-0406 — a fixed sentence the plugin wrote for {@link statusCode}, plus
    * at most an HTTP status. No text of the platform's error, no response
    * body, no URL, token or id; those go to the plugin's log.

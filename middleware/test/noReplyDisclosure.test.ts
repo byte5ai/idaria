@@ -21,7 +21,7 @@ const DE_STANDARD = 'Diese Antwort wurde von einem KI-System erzeugt.';
  *
  * That is the 2026-08-17 incident: the weekly "Urlaubsanträge zur Genehmigung"
  * routine emitted the sentinel exactly as instructed (it does in all four
- * recorded runs) and still pushed 9,381 characters into the operator's Teams
+ * recorded runs) and still pushed 9,381 characters into the administrator's Teams
  * chat, because the middleware deployed on 2026-08-14 had started folding the
  * marking.
  */

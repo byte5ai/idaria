@@ -59,7 +59,7 @@ describe('Kroki endpoint inside the instance (#2338, ADR-0299)', () => {
     }
   });
 
-  it('a public host is internal only on the operator flag; kroki.io never', () => {
+  it('a public host is internal only on the administrator flag; kroki.io never', () => {
     assert.equal(isInternalKrokiEndpoint('https://kroki.example.com', false), false);
     assert.equal(isInternalKrokiEndpoint('https://kroki.example.com', true), true);
     assert.equal(isInternalKrokiEndpoint('https://kroki.io', true), false);

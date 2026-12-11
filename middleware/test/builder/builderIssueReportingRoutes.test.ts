@@ -118,7 +118,7 @@ describe('builderIssueReporting — user-choice route', () => {
     if (app) await app.close();
   });
 
-  it('resolves a pending choice when the operator picks an option', async () => {
+  it('resolves a pending choice when the administrator picks an option', async () => {
     app = await createTestApp(() =>
       Promise.resolve(mockResponse({ status: 200, body: {} })),
     );

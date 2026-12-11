@@ -15,7 +15,7 @@ import { createAdminRouter } from '../src/routes/admin.js';
 
 /**
  * #1082 — the count of capture-filtered turns must be visible as a counter,
- * not only as a log line. `GET /admin/run-trace` is where an operator reads it;
+ * not only as a log line. `GET /admin/run-trace` is where an administrator reads it;
  * driven here through the real decorator and the real SessionLogger, so a
  * counter that is incremented but never surfaced fails.
  */

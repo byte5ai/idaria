@@ -3,7 +3,7 @@ import { removedConductorOnlyTools } from '../plugins/archetypeUpdateConfirmatio
 import type { Request, Response } from 'express';
 
 import { isDeepStrictEqual } from 'node:util';
-import { auditActorFromRequest, recordOperatorAudit } from '../auth/adminAuditLog.js';
+import { auditActorFromRequest, recordAdminAudit } from '../auth/adminAuditLog.js';
 import type { AdminAuditLog } from '../auth/adminAuditLog.js';
 
 import type { BackgroundJobRegistry } from '../platform/backgroundJobRegistry.js';
@@ -54,8 +54,8 @@ import type { PublicPathGrantRegistry } from '../platform/publicPathGrants.js';
 import type { PublicPathGrantStore } from '../platform/publicPathGrantStore.js';
 import type { AccessScopeGrantStore } from '../accessScopes/accessScopeGrantStore.js';
 import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelCapabilityGrantStore.js';
-import type { DirectMessageGrantStore } from '../channels/operatorDirectSend/grantStore.js';
-import type { SendLogStore } from '../channels/operatorDirectSend/sendLog.js';
+import type { DirectMessageGrantStore } from '../channels/adminDirectSend/grantStore.js';
+import type { SendLogStore } from '../channels/adminDirectSend/sendLog.js';
 import { registerDirectSendLogRoute } from './runtimeDirectSends.js';
 import type { PluginSandboxTeardown } from '../platform/pluginSandboxTeardown.js';
 import type { PluginSqlGrantStore } from '../platform/pluginSqlGrantStore.js';
@@ -82,7 +82,7 @@ const MAX_SETUP_OPTIONS = 500;
  * Runtime introspection endpoints — diagnostic view into what the harness
  * is running right now. Separate from the Store API because the Store
  * contract is shared with the admin UI and has strict typing; the runtime
- * view is operator-only and can evolve freely.
+ * view is administrator-only and can evolve freely.
  *
  * Endpoints mounted under /api/v1/admin/runtime:
  *   GET /installed  — per-agent health (status, activation failures, last
@@ -130,7 +130,7 @@ interface RuntimeDeps {
    *  endpoint 503s when absent, and PATCH /config falls back to opaque-id
    *  validation for multiselect fields. */
   setupOptions?: SetupOptionsResolver;
-  /** Epic #470 C4 / H1 — durable operator consent for unauthenticated plugin
+  /** Epic #470 C4 / H1 — durable administrator consent for unauthenticated plugin
    *  path prefixes. Optional so existing test wiring keeps compiling; the
    *  public-path endpoints 503 when absent. */
   publicPathGrantStore?: PublicPathGrantStore;
@@ -138,23 +138,23 @@ interface RuntimeDeps {
    *  restart. Optional for the same reason — without it, a grant is persisted
    *  and applies on the plugin's next activation. */
   publicPathGrants?: PublicPathGrantRegistry;
-  /** Epic #470 C16 (#817) — durable operator consent for `permissions.sql`.
+  /** Epic #470 C16 (#817) — durable administrator consent for `permissions.sql`.
    *  Optional for the same reason as the two above; the grants endpoint answers
    *  503 for an `sql: true` request when it is absent, and reports the SQL grant
    *  as ungranted (the fail-closed reading the activation path already uses). */
   sqlGrantStore?: PluginSqlGrantStore;
-  /** ADR-0407 — operator grants of kernel capabilities without an agent. */
+  /** ADR-0407 — administrator grants of kernel capabilities without an agent. */
   kernelCapabilityGrantStore?: PluginKernelCapabilityGrantStore;
-  /** ADR 0424 — operator bindings of a plugin's access scopes. */
+  /** ADR 0424 — administrator bindings of a plugin's access scopes. */
   accessScopeGrantStore?: AccessScopeGrantStore;
-  /** ADR-0420 — operator grants of direct messages, with their policy. */
+  /** ADR-0420 — administrator grants of direct messages, with their policy. */
   directMessageGrantStore?: DirectMessageGrantStore;
   /** ADR-0420 — see `DirectMessageGrantDeps.agentExists`. */
   agentExists?: (agentSlug: string) => boolean;
   /** ADR-0420 — see `DirectMessageGrantDeps.knownPersonIds`. */
   knownPersonIds?: (personIds: readonly string[]) => Promise<ReadonlySet<string>>;
   /** ADR-0420 — the send log behind `GET /installed/:id/direct-sends`. */
-  operatorDirectSendLog?: SendLogStore;
+  adminDirectSendLog?: SendLogStore;
   /** #2522 — see `GrantRouteDeps.tearDownPluginSandbox`. */
   tearDownPluginSandbox?: PluginSandboxTeardown;
   /** #1347 — consent changes land in the admin audit trail. */
@@ -168,7 +168,7 @@ interface RuntimeDeps {
    *  to `undefined` when that plugin declares no probe.
    *
    *  REQUIRED, unlike most of this interface: an optional verifier would ship
-   *  a 503 branch, and operator-facing copy for it, describing a state no
+   *  a 503 branch, and administrator-facing copy for it, describing a state no
    *  deployment can reach — `index.ts` always wires one. Test wiring passes a
    *  stub. */
   verifyConnection: (
@@ -217,7 +217,7 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
         last_activation_error_code: activationResultOf(entry)?.error_code ?? null,
         // #1453 — a plugin can activate perfectly and still be unusable because
         // the target system refuses its credentials. That verdict lives in the
-        // status channel, so an operator reading this endpoint alone used to see
+        // status channel, so an administrator reading this endpoint alone used to see
         // `active` / `last_activation_error: null` and nothing else.
         action_status: deps.pluginStatusRegistry?.get(entry.id) ?? null,
       };
@@ -248,7 +248,7 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
   });
 
   // GET /installed/:id — full entry for ONE installed plugin including
-  // its non-secret `config`. Slice 2.5 — used by the Operator-UI's
+  // its non-secret `config`. Slice 2.5 — used by the Admin-UI's
   // Privacy-Mode quick-picker to read the current `_privacy_mode` value
   // so the dropdown can initialise with the stored selection.
   router.get('/installed/:id', (req: Request, res: Response) => {
@@ -287,7 +287,7 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
 
   // POST /installed/:id/confirm-update — ADR-0423. The installed package
   // stopped declaring tools `conductor_only` (a bundled reconcile, or a path
-  // that asked no one); it does not start until an operator confirms that
+  // that asked no one); it does not start until an administrator confirms that
   // agents holding the plugin may now reach them. Records the current
   // declaration as accepted and reactivates.
   router.post('/installed/:id/confirm-update', async (req: Request, res: Response) => {
@@ -311,7 +311,7 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
       res.status(409).json({ code: 'runtime.nothing_to_confirm', message: `agent '${id}' has no update waiting for confirmation` });
       return;
     }
-    // The operator confirms the version they saw: a different one (a newer
+    // The administrator confirms the version they saw: a different one (a newer
     // bundle after a restart) is not confirmed by this click.
     const toVersion = (req.body as { to_version?: unknown } | undefined)?.to_version;
     if (toVersion !== plugin.version) {
@@ -323,14 +323,14 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
       return;
     }
     await deps.installedRegistry.acceptConductorOnlyTools(id, plugin.conductor_only_tools ?? []);
-    await recordOperatorAudit(deps.audit, req, {
+    await recordAdminAudit(deps.audit, req, {
       action: 'plugin.conductor_only_removed',
       target: 'plugin:' + id,
       before: { conductor_only_tools: entry.conductor_only_tools ?? [] },
       after: { conductor_only_tools: plugin.conductor_only_tools ?? [], removed: dropped, to_version: plugin.version },
     });
     console.warn(`[security-audit] conductor_only removed confirmed for ${id} ${plugin.version}: ${dropped.join(', ')}`);
-    // A plugin an operator set inactive stays so; the confirmation only lets it start.
+    // A plugin an administrator set inactive stays so; the confirmation only lets it start.
     if (entry.status === 'inactive') {
       res.json({ confirmed: true, conductor_only_removed: dropped, to_version: plugin.version, activated: false });
       return;
@@ -360,7 +360,7 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
   // re-check was to save a field you did not want to change.
   //
   // Deliberately a POST: it talks to a third-party system and writes the
-  // plugin's operator-facing status. Mirrors POST /admin/providers/:id/verify,
+  // plugin's administrator-facing status. Mirrors POST /admin/providers/:id/verify,
   // which does the same job for LLM credentials.
   router.post('/installed/:id/verify', async (req: Request, res: Response) => {
     const id = readId(req);
@@ -378,7 +378,7 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
     }
     if (entry.status !== 'active') {
       // A plugin that never came up has no context to probe with, and the
-      // answer the operator needs is already in `last_activation_error`.
+      // answer the administrator needs is already in `last_activation_error`.
       // Answering 'inconclusive' here would blur the two failures #1452 and
       // #1453 exist to keep apart.
       res.status(409).json({
@@ -415,7 +415,7 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
   // to see the change. The response echoes the updated entry so the UI can
   // refresh inline.
   //
-  // Slice 2.5 — Used by the Operator-UI's Privacy-Mode quick-picker on
+  // Slice 2.5 — Used by the Admin-UI's Privacy-Mode quick-picker on
   // an installed plugin to send `{ _privacy_mode: 'bypass' }` without
   // having to round-trip the entire setup_schema.
   router.patch(
@@ -594,9 +594,9 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
     },
   );
 
-  // ── Epic #470 C16 (#817) — the unified operator consent surface ───────────
+  // ── Epic #470 C16 (#817) — the unified administrator consent surface ───────────
   //
-  // GET  /installed/:id/grants   what the manifest asks for, what the operator
+  // GET  /installed/:id/grants   what the manifest asks for, what the admin
   //                              granted, the resulting install state, and what
   //                              is still missing
   // PUT  /installed/:id/grants   { sql?: boolean, public_paths?: string[] }
@@ -604,7 +604,7 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
   // Lives in `runtimeGrants.ts`; see that module's header for why both grants
   // share one route, why the ledger comes from the manifest and the consenting
   // identity from the session, and why the plugin is re-activated in-process
-  // rather than the operator being told to restart the middleware.
+  // rather than the administrator being told to restart the middleware.
   registerGrantRoutes(router, deps);
   // ADR-0420 — whom a plugin let an agent write to (no text).
   registerDirectSendLogRoute(router, deps);
@@ -621,21 +621,21 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
   // ── Epic #470 C4 / H1 — public-path consent (ALIAS over the same core) ────
   //
   // GET  /installed/:id/public-paths        what the manifest asks for, and
-  //                                         which of those the operator granted
+  //                                         which of those the administrator granted
   // PUT  /installed/:id/public-paths        { paths: string[] } — the complete
   //                                         consented set (grants what is new,
   //                                         revokes what is missing)
   //
   // PUT takes the FULL set rather than a single path on purpose: consent to an
   // unauthenticated surface should be reviewed as a whole. "Add one more" and
-  // "here is the complete list I agree to" are different operator intents, and
+  // "here is the complete list I agree to" are different administrator intents, and
   // only the second one is safe to build a UI on.
   //
-  // SUPERSEDED BY `/grants`, KEPT VERBATIM. Every shipped operator guide
+  // SUPERSEDED BY `/grants`, KEPT VERBATIM. Every shipped administrator guide
   // documents this exact URL and body — `@idaria/dev-platform`'s ships a `curl`
   // for it — so it stays, answering the shape it always has, over the same core
   // the new route uses. Deleting it would break the one documented way an
-  // operator grants a public path today, in the very release that finally gives
+  // administrator grants a public path today, in the very release that finally gives
   // them a UI for it.
   router.get('/installed/:id/public-paths', async (req: Request, res: Response) => {
     const id = typeof req.params['id'] === 'string' ? req.params['id'] : undefined;
@@ -661,7 +661,7 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
       paths: declared.map((path) => ({ path, granted: granted.has(path) })),
       // A grant whose declaration disappeared (plugin downgraded, manifest
       // edited). Surfaced rather than hidden: it grants nothing today, but an
-      // operator should be able to see and clear it.
+      // administrator should be able to see and clear it.
       orphaned: [...granted].filter((path) => !declared.includes(path)),
     });
   });
@@ -694,7 +694,7 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
     // body in and the old body out.
     //
     // The RESPONSE shape stays `{ id, paths }`, because that is what this route
-    // has always answered and what an operator's script parses. The richer state
+    // has always answered and what an administrator's script parses. The richer state
     // view is one GET on `/grants` away for anyone who wants it.
     const view = await commitGrants(
       deps,
@@ -706,7 +706,7 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
     if (view) res.json({ id, paths: [...view.granted.public_paths] });
   });
 
-  // PATCH /installed/:id/audit-mode — #91 operator mode switch for an
+  // PATCH /installed/:id/audit-mode — #91 administrator mode switch for an
   // audit/scanner plugin. Body: { mode: 'single-host'|'allowlist'|'public-web' }.
   // Rejected unless the manifest declares permissions.network.web_scanner.
   // Merges `audit_mode` into the registry config (other keys untouched) and
@@ -830,7 +830,7 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
   // secrets returned by the provider after registration), so the
   // install-commit form is the wrong moment to capture them. This
   // endpoint mirrors `installService.deps.vault.setMany` and lets the
-  // operator upsert / delete keys after install.
+  // administrator upsert / delete keys after install.
   //
   // Routing rule (mirrors install-time `splitSecretsAndConfig`):
   //   field.type === 'secret' | 'oauth'  →  vault
@@ -937,7 +937,7 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
   );
 
   // ── POST /installed/:id/secrets/from-json ──────────────────────────
-  // #603 (OM-17) — a `json_file` setup field: the operator uploads the
+  // #603 (OM-17) — a `json_file` setup field: the administrator uploads the
   // credential file instead of transcribing values out of it.
   //
   // The near-miss this closes: a tester typed their real Google account
@@ -1014,7 +1014,7 @@ export function createRuntimeRouter(deps: RuntimeDeps): Router {
           // with a template. The errorHelp coverage guard
           // (`web-ui/app/_lib/__tests__/errorHelpCoverage.test.ts`) scans these
           // sources for error-code literals to prove every emitted one has
-          // operator help copy — a template-built value is invisible to it, so
+          // administrator help copy — a template-built value is invisible to it, so
           // the copy could silently rot. Literals also make each value greppable
           // from the message catalogue back to the line that emits it.
           code: JSON_FILE_ERROR_CODES[outcome.failure.code],
@@ -1384,7 +1384,7 @@ async function applySetupValues(
       if (Object.keys(vaultSet).length > 0) {
         vaultTouched = true;
         await vault.setMany(id, vaultSet);
-        await recordOperatorAudit(deps.audit, req, {
+        await recordAdminAudit(deps.audit, req, {
           action: 'plugin.secret_change',
           target: 'plugin:' + id,
           after: { operation: 'set', count: Object.keys(vaultSet).length },
@@ -1394,7 +1394,7 @@ async function applySetupValues(
         vaultTouched = true;
         await vault.deleteKey(id, key);
         if (storedVaultKeys.has(key)) {
-          await recordOperatorAudit(deps.audit, req, {
+          await recordAdminAudit(deps.audit, req, {
             action: 'plugin.secret_change',
             target: 'plugin:' + id,
             before: { present: true },
@@ -1784,7 +1784,7 @@ async function auditPluginConfigChange(
         : [];
     })),
   });
-  await recordOperatorAudit(deps.audit, req, {
+  await recordAdminAudit(deps.audit, req, {
     action: 'plugin.config_change',
     target: 'plugin:' + id,
     before: summarize(before),

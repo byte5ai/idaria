@@ -60,7 +60,7 @@ import {
   type DirectMessagesGrantView,
   type DirectMessagesRequest,
 } from './runtimeGrantsDirectMessages.js';
-import type { DirectMessagePolicyView } from '../channels/operatorDirectSend/policy.js';
+import type { DirectMessagePolicyView } from '../channels/adminDirectSend/policy.js';
 import {
   checkTlsTrustRequest,
   namedHostsOf,
@@ -76,7 +76,7 @@ import {
 import { answerInternalError, CHANGE_FAILED_TEXT } from './internalErrorAnswer.js';
 
 /**
- * Epic #470 C16 (issue #817) — ONE operator consent surface for the two grants
+ * Epic #470 C16 (issue #817) — ONE administrator consent surface for the two grants
  * a plugin can ask for.
  *
  * WHAT WAS WRONG
@@ -84,19 +84,19 @@ import { answerInternalError, CHANGE_FAILED_TEXT } from './internalErrorAnswer.j
  * C4 shipped a consent route for `permissions.public_paths`. C7 shipped the
  * gate for `permissions.sql` but no way to answer it: `pluginSqlGrants.ts` says
  * twice in its own source that nothing in `src/` calls `grant()`, and
- * `@idaria/dev-platform`'s operator guide documented the workaround —
+ * `@idaria/dev-platform`'s administrator guide documented the workaround —
  * `INSERT INTO plugin_sql_grants …` by hand, then restart the middleware.
  *
  * A permission whose only "yes" is a SQL statement is not a permission an
- * operator gave; it is one an operator was talked through. And a consent
- * mechanism that needs a restart to take effect teaches operators to grant
+ * administrator gave; it is one an administrator was talked through. And a consent
+ * mechanism that needs a restart to take effect teaches administrators to grant
  * everything up front, because the cost of finding out later is an outage.
  *
  * WHY ONE ROUTE FOR BOTH
  * ----------------------
  * The two grants are asked for together, in one manifest, at one moment — the
  * install. Two routes would mean two dialogs, two half-consented states, and an
- * operator who has to know that "SQL" and "public paths" are different
+ * administrator who has to know that "SQL" and "public paths" are different
  * subsystems in order to answer a question about one plugin. The consented set
  * is reviewed as a whole, which is the same reason C4's PUT takes the complete
  * path list rather than one path at a time.
@@ -106,7 +106,7 @@ import { answerInternalError, CHANGE_FAILED_TEXT } from './internalErrorAnswer.j
  * set like `public_paths`).
  *
  * The old `/public-paths` route stays as a thin alias over the same core, so
- * the `curl` in every shipped operator guide keeps working.
+ * the `curl` in every shipped administrator guide keeps working.
  *
  * PARTIAL BODY, TOTAL FIELDS
  * --------------------------
@@ -120,7 +120,7 @@ import { answerInternalError, CHANGE_FAILED_TEXT } from './internalErrorAnswer.j
  * THE LEDGER NAME IS NEVER TAKEN FROM THE BODY
  * --------------------------------------------
  * `permissions.sql.ledger` is read from the MANIFEST. A caller-supplied ledger
- * would let this route write a grant for a table the operator never saw named
+ * would let this route write a grant for a table the administrator never saw named
  * in a consent dialog, and `assertLedgerName`'s ownership rule protects the
  * manifest, not the request body. For the same reason `granted_by` comes from
  * the session, never from the body: a consent record that the consenting party
@@ -129,11 +129,11 @@ import { answerInternalError, CHANGE_FAILED_TEXT } from './internalErrorAnswer.j
  * TLS TRUST IS THE THIRD KEY (ADR-0395)
  * -------------------------------------
  * `tls_trust: [{ host, ca_pem }]` is the complete set of hosts for which the
- * operator adds a certificate to what `ctx.http` trusts. It follows the two
+ * administrator adds a certificate to what `ctx.http` trusts. It follows the two
  * rules above: an absent key leaves it alone, a present one replaces the set.
  * The plugin declares nothing for it, and it is still bounded by the
  * declaration: a host is accepted only when the plugin's `ctx.http` names it
- * (manifest hosts, `$config.*` hosts, the operator's `host_list` hosts in
+ * (manifest hosts, `$config.*` hosts, the administrator's `host_list` hosts in
  * `allowlist` mode). Trust for a host the plugin cannot reach would be a
  * setting with no effect today and an unreviewed one the day it can.
  * The entries live on the installed-registry entry, outside `config`.
@@ -141,7 +141,7 @@ import { answerInternalError, CHANGE_FAILED_TEXT } from './internalErrorAnswer.j
  * DIRECT MESSAGES ARE THE FIFTH KEY (ADR-0420)
  * --------------------------------------------
  * `direct_messages: null | { channel_types, agents, recipients, … }` is the
- * operator's answer to `permissions.direct_messages`: a complete policy that
+ * administrator's answer to `permissions.direct_messages`: a complete policy that
  * replaces the one on record, or `null` to revoke. Bounded by the declaration
  * like every other grant (`runtimeGrantsDirectMessages.ts`).
  */
@@ -154,9 +154,9 @@ export interface GrantRouteDeps extends DirectMessageGrantDeps {
   publicPathGrantStore?: PublicPathGrantStore;
   publicPathGrants?: PublicPathGrantRegistry;
   sqlGrantStore?: PluginSqlGrantStore;
-  /** ADR-0407 — operator grants of kernel capabilities without an agent. */
+  /** ADR-0407 — administrator grants of kernel capabilities without an agent. */
   kernelCapabilityGrantStore?: PluginKernelCapabilityGrantStore;
-  /** ADR 0424 — operator bindings of the plugin's access scopes. */
+  /** ADR 0424 — administrator bindings of the plugin's access scopes. */
   accessScopeGrantStore?: AccessScopeGrantStore;
   /** ADR-0418 — plugin MCP grants with a tool list (`mcp_tools`). */
   mcpToolGrantStore?: PluginMcpToolGrantStore;
@@ -176,7 +176,7 @@ export interface GrantRouteDeps extends DirectMessageGrantDeps {
   /** #2043 — runs after a consent change was written and the plugin was
    *  re-activated, for kernel state that is DERIVED from grants (which plugin
    *  is the facilitation engine). Without it that state waited for a cache to
-   *  age out, so the operator granted SQL and was still told "not granted".
+   *  age out, so the administrator granted SQL and was still told "not granted".
    *  Must not throw; a throw is logged and never fails the consent. */
   onGrantsChanged?: (agentId: string) => Promise<void>;
   /** #2043 — runs after the consent was written and BEFORE the plugin is
@@ -190,13 +190,13 @@ export interface GrantRouteDeps extends DirectMessageGrantDeps {
    *  unauthenticated path survives the revoke that DELETEs its grant row. */
   audit?: Pick<AdminAuditLog, 'record'>;
   /** #2574 (ADR 0425, D4) — a first SQL grant over data an earlier
-   *  installation left is refused unless the operator adopts it. Absent (no
+   *  installation left is refused unless the administrator adopts it. Absent (no
    *  database): not checked. */
   pluginData?: Pick<PluginDataService, 'available' | 'inventory'>;
   log?: (msg: string) => void;
 }
 
-/** One thing the manifest asked for that the operator has not granted.
+/** One thing the manifest asked for that the administrator has not granted.
  *
  *  #825 — re-exported from the DTO module rather than declared here, because
  *  the install job's `activation_state.missing` now carries the same list and
@@ -216,7 +216,7 @@ export interface GrantsView {
      *  to run without an agent. */
     readonly kernel_capabilities: readonly string[];
     /** ADR 0424 — the access scopes the plugin declares, with the label and
-     *  reason the operator decides on. */
+     *  reason the administrator decides on. */
     readonly access_scopes: readonly DeclaredAccessScope[];
     /** ADR-0418 — `mcp_dependencies`: the catalog services and tools the
      *  plugin asks to call. */
@@ -231,7 +231,7 @@ export interface GrantsView {
      *  different table" instead of the indistinguishable "not granted". */
     readonly sql_ledger: string | null;
     readonly public_paths: readonly string[];
-    /** ADR-0395 — operator-set TLS trust of `ctx.http`, per host. */
+    /** ADR-0395 — administrator-set TLS trust of `ctx.http`, per host. */
     readonly tls_trust: readonly TlsTrustView[];
     /** ADR-0407 — in effect: declared AND granted. */
     readonly kernel_capabilities: readonly string[];
@@ -249,7 +249,7 @@ export interface GrantsView {
   readonly restart_pending?: boolean;
   readonly missing: readonly MissingGrant[];
   /** Consent whose declaration disappeared (plugin downgraded, manifest
-   *  edited). It grants nothing today; an operator should still see it. */
+   *  edited). It grants nothing today; an administrator should still see it. */
   readonly orphaned_public_paths: readonly string[];
   /** ADR-0407 — grants whose declaration is gone. Not in effect; the kernel
    *  deletes them at the plugin's next activation. */
@@ -265,7 +265,7 @@ export interface GrantsView {
    *  Omitted: false. */
   readonly access_scopes_unavailable?: boolean;
   /** ADR-0407 — name and tools of every capability named above, so a panel
-   *  can say what the operator grants without a second request. */
+   *  can say what the administrator grants without a second request. */
   readonly kernel_capability_details: readonly KernelCapabilityEntry[];
   /** ADR-0420 — the direct-message request and the policy on record. */
   readonly direct_messages: DirectMessagesGrantView;
@@ -434,7 +434,7 @@ function checkGrantRequest(
   if (request.sql !== undefined) {
     const declaredSql = declaredSqlOf(deps, id);
     // CONSENT MAY NEVER EXCEED THE DECLARATION. Without this the consent route
-    // would itself be a way to hand any installed plugin the operator's
+    // would itself be a way to hand any installed plugin the administrator's
     // database — a bigger hole than the one C7 closed.
     if (request.sql && declaredSql === null) {
       return {
@@ -551,7 +551,7 @@ function checkGrantRequest(
  * otherwise: they live behind two stores, one of which may be the null store.
  * What IS guaranteed is that a failure anywhere leaves the routing registry
  * re-synced from the table (see the catch in the route) and the caller told, so
- * the operator never sees a green result over a half-written consent.
+ * the administrator never sees a green result over a half-written consent.
  */
 export async function applyGrants(
   deps: GrantRouteDeps,
@@ -651,7 +651,7 @@ export interface GrantSnapshot {
   /** `adopted_existing_data` only in the audit row of a grant that adopted
    *  an earlier installation's data (#2574, D4). */
   readonly sql: { readonly ledger: string; readonly adopted_existing_data?: true } | null;
-  /** ADR-0395 — hosts with operator-set TLS trust and the SHA-256
+  /** ADR-0395 — hosts with administrator-set TLS trust and the SHA-256
    *  fingerprints of their certificates. Present only when there are any, so
    *  rows of plugins without TLS trust read as they always did. */
   readonly tls_trust?: readonly TlsTrustSnapshotEntry[];
@@ -811,7 +811,7 @@ function idOf(req: Request): string | undefined {
  * Parse `{ sql?, public_paths? }`.
  *
  * A body that speaks to NO grant is refused rather than treated as a no-op: it
- * is far more likely to be a client sending the wrong key name than an operator
+ * is far more likely to be a client sending the wrong key name than an administrator
  * asking for nothing, and answering 200 to a typo'd consent request is how a
  * grant silently never happens.
  */
@@ -971,7 +971,7 @@ function isGrantError(value: GrantRequest | GrantError): value is GrantError {
  *
  * Refusing beats queueing. A queue makes every waiting request inherit the
  * duration of a re-activation that has no timeout, and it answers 200 to an
- * operator whose form was already overwritten by the other tab. 409 tells them
+ * administrator whose form was already overwritten by the other tab. 409 tells them
  * what actually happened, and the panel re-reads the state either way.
  */
 const consentInFlight = new Set<string>();
@@ -988,7 +988,7 @@ export async function commitGrants(
   res: Response,
 ): Promise<GrantsView | null> {
   // Whoever is consenting. Never read from the body — see the module header.
-  const operator = signedInEmail(req);
+  const admin = signedInEmail(req);
   if (consentInFlight.has(id)) {
     res.status(409).json({
       code: 'runtime.grants_in_flight',
@@ -1000,7 +1000,7 @@ export async function commitGrants(
   }
   consentInFlight.add(id);
   try {
-    return await commitGrantsExclusively(deps, id, request, operator, req, res);
+    return await commitGrantsExclusively(deps, id, request, admin, req, res);
   } finally {
     consentInFlight.delete(id);
   }
@@ -1013,7 +1013,7 @@ async function commitGrantsExclusively(
   deps: GrantRouteDeps,
   id: string,
   request: GrantRequest,
-  operator: string,
+  admin: string,
   req: Request,
   res: Response,
 ): Promise<GrantsView | null> {
@@ -1043,7 +1043,7 @@ async function commitGrantsExclusively(
     }
   }
 
-  // The audit's "before" must never stand between an operator and a consent
+  // The audit's "before" must never stand between an administrator and a consent
   // change — closing a public path during an incident included. A failed read
   // is logged and the row says the prior state is unknown.
   let before: GrantSnapshot | undefined;
@@ -1060,7 +1060,7 @@ async function commitGrantsExclusively(
   if (existing === null) return null;
 
   try {
-    await applyGrants(deps, id, request, operator);
+    await applyGrants(deps, id, request, admin);
   } catch (err) {
     await resyncPublicPathGrants(deps, id);
     // A failed write can still have changed something (the two tables are not
@@ -1092,7 +1092,7 @@ async function commitGrantsExclusively(
   // `ctx.services.get` is synchronous, so the SQL grant is read ONCE, before
   // the plugin's context is built — a row written afterwards reaches a context
   // that has already decided. Re-activating is what closes that gap, and it is
-  // the difference between a consent surface and a form that tells the operator
+  // the difference between a consent surface and a form that tells the admin
   // to restart the middleware. Public-path consent applies live via the
   // registry, but the plugin is re-activated for both so one action has one
   // outcome.
@@ -1205,7 +1205,7 @@ async function tearDownRevokedPluginSandbox(
  * Mount `GET|PUT /installed/:id/grants` on the runtime router.
  *
  * Same posture as every other endpoint in this tree: the router is mounted
- * behind `requireAuth`, so a caller here already holds an operator session, and
+ * behind `requireAuth`, so a caller here already holds an administrator session, and
  * `commitGrants` reads the consenting identity from it.
  */
 export function registerGrantRoutes(router: Router, deps: GrantRouteDeps): void {

@@ -16,10 +16,10 @@ import type { RoutineCardAction } from './routineSmartCard.js';
  *   - the per-turn routine context. On an out-of-band path a context can only
  *     be one `enterWith` leaked forward from an earlier turn (#1016), so it
  *     would attribute the click to whoever spoke last.
- *   - `{ kind: 'operator' }`, #1029's interim, which turned a missing
- *     identity into cross-tenant rights. Operator scope is built by the
- *     `requireAuth`-gated operator router and nowhere else, which
- *     `test/routineOperatorScope.test.ts` enforces.
+ *   - `{ kind: 'admin' }`, #1029's interim, which turned a missing
+ *     identity into cross-tenant rights. Administrator scope is built by the
+ *     `requireAuth`-gated administrator router and nowhere else, which
+ *     `test/routineAdminScope.test.ts` enforces.
  */
 
 /**

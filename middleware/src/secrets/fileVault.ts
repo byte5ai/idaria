@@ -241,7 +241,7 @@ export class FileSecretVault implements SecretVault {
  * plaintext-at-rest equivalence (anyone with read access to the data volume
  * can decrypt). Fail-hard instead of warn-and-continue.
  *
- * The caller is responsible for logging the source so operators notice when
+ * The caller is responsible for logging the source so administrators notice when
  * they're unintentionally on dev-path.
  */
 export async function resolveMasterKey(

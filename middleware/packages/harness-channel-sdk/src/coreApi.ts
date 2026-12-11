@@ -196,7 +196,7 @@ export interface CoreApi {
    * (`OutgoingAttachment.url`, `OutgoingFileAttachment.url`) in-process, for a
    * platform that cannot fetch the URL itself (a `localhost` base URL, a
    * private network) or that wants an upload anyway. Works for attachments
-   * served under an operator-granted public path of this kernel (diagrams,
+   * served under an administrator-granted public path of this kernel (diagrams,
    * generated documents); anything else is `not_kernel_attachment` and the
    * channel falls back to the URL. Never throws.
    *

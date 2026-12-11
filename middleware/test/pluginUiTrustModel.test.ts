@@ -79,7 +79,7 @@ describe('plugin UI trust model — tripwires for the C8b trade', () => {
     );
   });
 
-  it("keeps `/api/v1/admin` core-reserved even though a same-origin frame can still ride the operator's cookie to it", () => {
+  it("keeps `/api/v1/admin` core-reserved even though a same-origin frame can still ride the administrator's cookie to it", () => {
     const source = readSource(PUBLIC_PATH_GRANTS);
 
     assertPinnedSnippet({
@@ -89,7 +89,7 @@ describe('plugin UI trust model — tripwires for the C8b trade', () => {
       movedMessage:
         "publicPathGrants.ts still mentions `/api/v1/admin`, but the pinned CORE_RESERVED_ROOTS anchor moved — update the anchor rather than deleting the check. This test is where the §4.3a accepted exposure stays visible.",
       missingMessage:
-        "`/api/v1/admin` is no longer core-reserved in middleware/src/platform/publicPathGrants.ts. Revisit the same-origin plugin-UI trade in the plugin-UI plan §4.3a before leaving the frame able to ride the operator cookie to that surface.",
+        "`/api/v1/admin` is no longer core-reserved in middleware/src/platform/publicPathGrants.ts. Revisit the same-origin plugin-UI trade in the plugin-UI plan §4.3a before leaving the frame able to ride the administrator cookie to that surface.",
     });
   });
 
@@ -144,7 +144,7 @@ describe('plugin UI trust model — tripwires for the C8b trade', () => {
     );
   });
 
-  it("keeps the operator session a Path=/ admin session, which is what makes a same-origin fetch from the frame equivalent to the operator", () => {
+  it("keeps the administrator session a Path=/ admin session, which is what makes a same-origin fetch from the frame equivalent to the admin", () => {
     const source = readSource(AUTH_ROUTE);
 
     assertPinnedSnippet({
@@ -154,7 +154,7 @@ describe('plugin UI trust model — tripwires for the C8b trade', () => {
       movedMessage:
         "auth.ts still mints `role: 'admin'`, but the pinned anchor moved — update this test's anchor instead of deleting the tripwire.",
       missingMessage:
-        "middleware/src/routes/auth.ts no longer mints the operator session with `role: 'admin'`. Revisit the same-origin plugin-UI decision in the plugin-UI plan §4.3a because the frame may no longer ride the full operator surface exactly as documented.",
+        "middleware/src/routes/auth.ts no longer mints the administrator session with `role: 'admin'`. Revisit the same-origin plugin-UI decision in the plugin-UI plan §4.3a because the frame may no longer ride the full administrator surface exactly as documented.",
     });
 
     assertPinnedSnippet({
@@ -164,7 +164,7 @@ describe('plugin UI trust model — tripwires for the C8b trade', () => {
       movedMessage:
         "auth.ts still sets the session cookie path to `/`, but the pinned anchor moved — update this test's anchor instead of deleting the tripwire.",
       missingMessage:
-        "middleware/src/routes/auth.ts no longer sets the operator session cookie with `path: '/'`. Revisit the same-origin plugin-UI decision in the plugin-UI plan §4.3a because the frame may no longer ride the full operator surface exactly as documented.",
+        "middleware/src/routes/auth.ts no longer sets the administrator session cookie with `path: '/'`. Revisit the same-origin plugin-UI decision in the plugin-UI plan §4.3a because the frame may no longer ride the full administrator surface exactly as documented.",
     });
   });
 });

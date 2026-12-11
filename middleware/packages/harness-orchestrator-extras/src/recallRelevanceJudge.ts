@@ -68,7 +68,7 @@ export interface RecallRelevanceJudgeOptions {
    * model class (`class:fast`) to this id so the judge stays vendor-neutral.
    *
    * #1855 / ADR-0194 — a function is asked on EVERY call. The plugin passes
-   * one when the operator configured no model: `class:fast` resolves against
+   * one when the administrator configured no model: `class:fast` resolves against
    * the catalog, and live model discovery replaces the built-in seed after
    * the plugins activated, so a value fixed in `activate()` kept the seed's
    * fast model after a restart and the discovered one after a reactivation.

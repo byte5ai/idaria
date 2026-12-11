@@ -39,7 +39,7 @@ export function orchestratorFallbackFor(
 export const PRIMARY_MODEL_COOLDOWN_MS = 10 * 60_000;
 
 /**
- * Failures that will reproduce on every call until an operator changes the
+ * Failures that will reproduce on every call until an administrator changes the
  * configuration. Transient ones (rate limit, overload, unreachable) only hop
  * the run they hit; the provider-wide breaker for those is the orchestrator's.
  */

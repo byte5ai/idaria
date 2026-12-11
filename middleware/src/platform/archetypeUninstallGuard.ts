@@ -12,7 +12,7 @@
 //     it is never converted to another archetype and never deleted.
 //
 // What the plugin stored (its process tables) keeps its last state for the
-// operator; the kernel does not touch it.
+// administrator; the kernel does not touch it.
 
 import { archetypeOf } from '@idaria/orchestrator';
 

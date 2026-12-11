@@ -24,7 +24,7 @@
  *     but we degrade gracefully rather than throwing at render-time.
  *
  * NOTE: this is NOT a general-purpose template engine. It is intentionally
- * narrow so the LLM (or operator) cannot smuggle arbitrary JS into an
+ * narrow so the LLM (or administrator) cannot smuggle arbitrary JS into an
  * item-template field. For free-form HTML, use the `free-form-html`
  * render-mode instead.
  */
@@ -111,7 +111,7 @@ function lookupPath(path: string, scope: Record<string, unknown>): unknown {
  * Interpolate every `${...}` in `template` against `scope`. Literal
  * characters between expressions are passed through verbatim and ARE NOT
  * escaped — the assumption is that the template comes from the spec
- * (operator-authored), not from user content. Item data flowing through
+ * (administrator-authored), not from user content. Item data flowing through
  * `${...}` IS escaped.
  *
  * Returns a plain string (caller wraps in `safe()` if needed).

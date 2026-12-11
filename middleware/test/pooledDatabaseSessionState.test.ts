@@ -48,7 +48,7 @@ describe('direct database address for session state', () => {
     assert.equal(directAddressFor(DIRECT, undefined), undefined);
     assert.equal(directAddressFor(LOCAL, LOCAL), undefined, 'the direct URL is the pool URL: nothing to gain');
     assert.equal(directAddressFor(undefined, DIRECT), undefined, 'a pool without a known address (a test double)');
-    // Behind a pooler that cannot be recognised, the operator's setting decides.
+    // Behind a pooler that cannot be recognised, the administrator's setting decides.
     assert.equal(directAddressFor('postgres://u:p@pgbouncer.internal:6432/db', 'postgres://u:p@pg.internal:5432/db'), 'postgres://u:p@pg.internal:5432/db');
   });
 });

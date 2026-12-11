@@ -260,7 +260,7 @@ describe('#788 — a `provides:` entry is a claim, not a grant', () => {
     // capability behind TWO locks that retire on different schedules. Here the
     // #788 lock is satisfied — the plugin really did provide `graphPool` — and
     // the SQL gate must still refuse, because a `provides:` line is not an
-    // operator's consent to hand over the database. This is also what keeps
+    // administrator's consent to hand over the database. This is also what keeps
     // the fixture choice above honest: it documents why the other tests in
     // this block deliberately do NOT use `graphPool`.
     const catalog = catalogOf([
@@ -487,7 +487,7 @@ describe('#789 — the dated legacy allowlist is keyed by more than an id', () =
   it('the standalone ramp is retired: a Hub plugin gets nothing from it (idaria#838)', () => {
     // `@idaria/channel-teams` was the last standalone row (`graphPool`, the C7
     // SQL ramp). It declares `permissions.sql` since 0.46.0 and is granted by
-    // the operator, so the table is empty and the Hub plugin gets no ramp.
+    // the administrator, so the table is empty and the Hub plugin gets no ramp.
     assert.deepEqual(Object.keys(STANDALONE_LEGACY_SERVICE_GRANTS_2026_08_20), []);
     const catalog = catalogOf([pluginOf({ id: STANDALONE_ID })], {
       origin: 'installed',
@@ -642,17 +642,17 @@ describe('#789 — uploads may not claim a bundled plugin id', () => {
     assert.equal(
       result.code,
       'package.id_conflict_bundled',
-      'a distinct code, because the operator fix is distinct: pick another id, or opt in deliberately',
+      'a distinct code, because the administrator fix is distinct: pick another id, or opt in deliberately',
     );
   });
 
-  it('accepts the same package once the operator sets the override to exactly 1', async () => {
+  it('accepts the same package once the administrator sets the override to exactly 1', async () => {
     process.env[OVERRIDE_ENV] = '1';
     const result = await ingest(BUNDLED_ID, [BUNDLED_ID]);
     assert.equal(
       result.ok,
       true,
-      'an operator with a genuine need must have a documented way through, or they will patch the gate out',
+      'an administrator with a genuine need must have a documented way through, or they will patch the gate out',
     );
   });
 
@@ -673,7 +673,7 @@ describe('#789 — uploads may not claim a bundled plugin id', () => {
 
   it('does NOT grant the override-installed package the bundled legacy rows', async () => {
     // The two locks are independent, and this is the one that matters. Even
-    // when the operator waves the package through ingest, it arrives as
+    // when the administrator waves the package through ingest, it arrives as
     // `origin: 'installed'` on a bundled id — so the grant gate still gives it
     // nothing. An override that also handed over `graphPool` would have turned
     // an install decision into a database decision.

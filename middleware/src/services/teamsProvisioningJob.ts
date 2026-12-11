@@ -6,7 +6,7 @@
  *   pending → app_registered → bot_created → package_built
  *           → catalog_uploaded → installed            (terminal: failed)
  *
- * as an ASYNC, IN-PROCESS job: the operator endpoint enqueues and returns
+ * as an ASYNC, IN-PROCESS job: the administrator endpoint enqueues and returns
  * immediately; status is queryable through the identity store row. Follows
  * the middleware's existing background-job precedents instead of inventing a
  * scheduler: {@link TimerSeam} (from `plugins/jobScheduler.ts`) makes every
@@ -236,7 +236,7 @@ export interface TeamsInstallJobStore {
  * The steps the runner reports progress for.
  *
  * The five CHAIN steps carry the name of the state they PRODUCE, so the
- * operator UI can lay events straight onto the progress chain it already
+ * admin UI can lay events straight onto the progress chain it already
  * renders instead of learning a second vocabulary. Two steps have no state of
  * their own:
  *
@@ -306,7 +306,7 @@ export interface TeamsProvisioningEventSink {
 /**
  * The `detail` of a `retrying` event, as a `key=value;…` token list.
  *
- * A retry is the one event whose copy needs numbers the operator can act on —
+ * A retry is the one event whose copy needs numbers the administrator can act on —
  * "attempt 3 of 5, next in 8s" — and migration 0053 has one free-form
  * `detail` column, not a column per number. So the shape is pinned HERE, next
  * to its only producer, and mirrored by a total, defensive parser in
@@ -339,7 +339,7 @@ export const REGISTRATION_CREATED_DETAIL = 'registration_created';
 
 /** `detail` of the `progress` event emitted when the catalog upload runs on
  *  the tenant's delegated sign-in rather than app-only (#924). No token, no
- *  account, no flow handle — just the fact, which is what an operator
+ *  account, no flow handle — just the fact, which is what an administrator
  *  watching a stalled panel actually needs. */
 export const DELEGATED_UPLOAD_DETAIL = 'delegated_upload';
 
@@ -348,13 +348,13 @@ export const DELEGATED_UPLOAD_DETAIL = 'delegated_upload';
  *
  *  Its own vocabulary rather than the generic retry detail: "attempt 2 of 5,
  *  next in 8s" and "the catalog entry is seconds old, waiting for it to
- *  replicate" send an operator to different places, and only the second one
+ *  replicate" send an administrator to different places, and only the second one
  *  ends by itself. */
 export const AWAITING_CATALOG_REPLICATION_DETAIL = 'awaiting_catalog_replication';
 
 /** `detail` of the `progress` event for a silent token rotation. Worth a line
  *  because it is the one moment the run pauses for a reason that is NOT a
- *  fault and that the operator would otherwise never see. */
+ *  fault and that the administrator would otherwise never see. */
 export const DELEGATED_TOKEN_REFRESHED_DETAIL = 'delegated_token_refreshed';
 
 // ---------------------------------------------------------------------------
@@ -586,7 +586,7 @@ export class TeamsChatInstallUnsupportedError extends Error {
 }
 
 /** Minimum connector version whose `teamsProvisioner@1` installs into a chat.
- *  Quoted in the operator-facing reason so the fix is actionable. */
+ *  Quoted in the administrator-facing reason so the fix is actionable. */
 export const TEAMS_CHAT_INSTALL_MIN_CONNECTOR_VERSION = '0.7.0';
 
 /** App-package inputs for one identity; loading is bound by the wiring unit
@@ -610,9 +610,9 @@ export type TeamsAppPackageAssetLoader = (
 /**
  * Azure bot handles live in ONE GLOBAL namespace shared by every Azure
  * customer — they behave like DNS labels, not like tenant- or
- * subscription-scoped resource names. The operator's `botSlug` is a local
+ * subscription-scoped resource names. The administrator's `botSlug` is a local
  * label (`hr`, `sales`, `test-hr`); handing it to ARM raw means every natural
- * slug collides with a stranger's bot registered years ago, and the operator
+ * slug collides with a stranger's bot registered years ago, and the administrator
  * reads "already registered to another bot application" as evidence of a
  * leftover of their own.
  *
@@ -777,7 +777,7 @@ const TERMINAL_INSTALL_400_MARKERS: readonly string[] = [
 ];
 
 /**
- * Is this the read-your-writes race that makes an operator press the button
+ * Is this the read-your-writes race that makes an administrator press the button
  * twice (byte5ai/idaria#916, same shape, different API)?
  *
  * WHY A BARE 400 IS NOT ENOUGH ON ITS OWN, and how the two are separated.
@@ -896,11 +896,11 @@ export interface ProvisionTeamsIdentityRequest {
    * both matter:
    *
    *   * a bare 32-hex id is genuinely ambiguous between a team group id and a
-   *     chat stem, and the context that resolves it lives with the operator,
+   *     chat stem, and the context that resolves it lives with the administrator,
    *     not in the runner;
    *   * re-deriving here would make the runner a SECOND classifier, free to
    *     disagree with the one that validated the request — and the endpoint
-   *     it picked would then differ from the one the operator was told about.
+   *     it picked would then differ from the one the administrator was told about.
    *
    * When absent, the identity row's persisted `target_kind` decides if the
    * row records this same target (the boot resume and the republish pass
@@ -949,7 +949,7 @@ export type ProvisioningRunResult =
        * admin has signed in (or consented). NOT a failure: every step already
        * taken is real, the row keeps its state, and the run resumes from here
        * the moment the sign-in exists. A run that fell to `failed` because
-       * nobody had signed in yet would send an operator hunting a fault that
+       * nobody had signed in yet would send an administrator hunting a fault that
        * is not there — and would drop the chain's evidence with it.
        */
       readonly status: 'halted';
@@ -1024,7 +1024,7 @@ export interface TeamsBotsConfigSyncReport {
  * the plugin, so the provisioned bot answers without a restart (#910).
  *
  * Optional: a wiring without an installed registry (tests, minimal mounts)
- * simply leaves the operator on the documented copy-paste path.
+ * simply leaves the administrator on the documented copy-paste path.
  *
  * MAY REJECT. The runner treats a rejection as a warning on an
  * already-successful run — see {@link TeamsProvisioningJobRunner} on why the
@@ -1075,7 +1075,7 @@ export interface TeamsProvisioningJobOptions {
   /** Test seam — defaults to real timers. */
   readonly timers?: TimerSeam;
   /** #910 — the finishing move that makes the bot live. Absent means the
-   *  operator configures channel-teams by hand, exactly as before. */
+   *  administrator configures channel-teams by hand, exactly as before. */
   readonly syncBotConfig?: TeamsBotsConfigSyncPort;
   /** Persisted team↔agent bindings (migration 0051). Absent = pre-0051
    *  behaviour: the identity row's `team_id` is the only record there is. */
@@ -1117,7 +1117,7 @@ const DEFAULT_MAX_RETRY_DELAY_MS = 300_000;
  *  replication window. Sized against the field report (a second run started
  *  by hand, i.e. tens of seconds later, always succeeded) and against the
  *  opposite risk: a genuinely misconfigured install must still reach the
- *  operator quickly, so this is bounded in seconds, not minutes. */
+ *  administrator quickly, so this is bounded in seconds, not minutes. */
 const DEFAULT_BOT_PROBE_ATTEMPTS = 6;
 const DEFAULT_BOT_PROBE_DELAY_MS = 10_000;
 const DEFAULT_CATALOG_REPLICATION_ATTEMPTS = 4;
@@ -1285,7 +1285,7 @@ export class TeamsProvisioningJobRunner {
    * the installation and still answer the add with an error (seen: 400
    * `BulkMembershipS2SRequest`, the bot never joined the team); a later
    * install there hears `already-existed` for a half install. Kept across
-   * runs on purpose, so the operator's retry run is covered too; a target
+   * runs on purpose, so the administrator's retry run is covered too; a target
    * leaves the set when an install into it completes. Process memory only:
    * a restart forgets it, and the next `already-existed` is trusted again.
    */
@@ -1356,7 +1356,7 @@ export class TeamsProvisioningJobRunner {
   }
 
   /**
-   * Fire-and-forget entry point for the operator endpoint: starts (or joins)
+   * Fire-and-forget entry point for the administrator endpoint: starts (or joins)
    * the run for this agent and returns immediately. One run per agent at a
    * time — a concurrent enqueue for the SAME team joins the in-flight run; a
    * concurrent enqueue for a DIFFERENT team is refused with a 'rejected'
@@ -1365,7 +1365,7 @@ export class TeamsProvisioningJobRunner {
   enqueue(request: ProvisionTeamsIdentityRequest): Promise<ProvisioningRunResult> {
     // Checked BEFORE the in-flight lookup: a leased agent has no in-flight
     // run to join, and falling through would refuse it with `team_conflict`,
-    // which names the wrong problem and sends the operator looking for a
+    // which names the wrong problem and sends the administrator looking for a
     // second team that does not exist.
     const lease = this.leases.get(request.agentId);
     if (lease !== undefined) {
@@ -1431,7 +1431,7 @@ export class TeamsProvisioningJobRunner {
    * it from the row.
    */
   isRunning(agentId: string): boolean {
-    // A held lease counts as running, and it has to: the operator screen asks
+    // A held lease counts as running, and it has to: the administrator screen asks
     // this to decide whether work is happening on the agent, and a teardown
     // deleting an app registration is emphatically work. Reporting `false`
     // would also let the UI offer a second teardown next to the one already
@@ -1481,7 +1481,7 @@ export class TeamsProvisioningJobRunner {
    * The team an in-flight run is installing into, or `null` when nothing is
    * running for this agent.
    *
-   * Exposed for the operator routes: `agent_teams_identities` keeps a SINGLE
+   * Exposed for the administrator routes: `agent_teams_identities` keeps a SINGLE
    * `team_id` column, so re-targeting a run that is already under way would
    * overwrite the only record of where the app is actually being installed.
    * {@link enqueue} refuses that with a `rejected` RESULT — it does NOT
@@ -1543,7 +1543,7 @@ export class TeamsProvisioningJobRunner {
   /**
    * Open a fresh timeline for the run that is about to start.
    *
-   * The log describes ONE run (migration 0053): an operator clicking "run
+   * The log describes ONE run (migration 0053): an administrator clicking "run
    * provisioning again" is asking about the run they just started, not about
    * the one that failed yesterday, and concatenating the two would show the
    * same step succeeding and failing with nothing to say which was which.
@@ -1571,7 +1571,7 @@ export class TeamsProvisioningJobRunner {
    * `installed` is the only success. Every other outcome carries a
    * machine-readable reason — a code the UI localizes, never prose it has to
    * parse. A `stopped` run gets no step-level failure: a shutdown did not
-   * break the step it interrupted, and saying it did would send an operator
+   * break the step it interrupted, and saying it did would send an administrator
    * hunting a fault that is not there.
    */
   private async endEventLog(result: ProvisioningRunResult): Promise<void> {
@@ -1729,7 +1729,7 @@ export class TeamsProvisioningJobRunner {
         await this.sleep(delayMs);
         return undefined;
       }
-      // Still refused after the wait. It is not a consent the operator could
+      // Still refused after the wait. It is not a consent the administrator could
       // grant (the permission is in use), so it gets its own code and says so.
       const failure = appRegistrationNotReadyFailure(followUpRefusalText(err));
       await this.recordError(agentId, { state: 'failed', ...failure });
@@ -1750,7 +1750,7 @@ export class TeamsProvisioningJobRunner {
     const setupFields = missingSetupFieldsOf(err);
     if (setupFields !== undefined) {
       // NOT terminal — partial success: the app registration exists, only the
-      // ARM leg is unconfigured. Keep state app_registered, tell the operator
+      // ARM leg is unconfigured. Keep state app_registered, tell the admin
       // exactly what to configure.
       const failure = armNotConfiguredFailure(setupFields);
       await this.recordError(agentId, {
@@ -1795,7 +1795,7 @@ export class TeamsProvisioningJobRunner {
     // retrying: three need a specific human action and the fourth needs a
     // configuration change on the publisher app. Collapsing them into one
     // "delegated failed" would collapse four different instructions into an
-    // operator staring at a dead end.
+    // administrator staring at a dead end.
     //
     // Three of the four PARK rather than fail. The Entra app, the Azure bot
     // and the built package all exist and are this agent's; the only thing
@@ -1840,7 +1840,7 @@ export class TeamsProvisioningJobRunner {
       // reaches here; arriving with one means the refresh itself failed, which
       // has the same answer as the invalid one — sign in again. Its OWN code,
       // though, not `delegated_sign_in_required`: "your sign-in expired" and
-      // "nobody has ever signed in" send an operator to the same button for
+      // "nobody has ever signed in" send an administrator to the same button for
       // different reasons, and only one of them is worth investigating.
       const failure = delegatedTokenExpiredFailure(err.reason);
       await this.recordError(agentId, failure);
@@ -1882,7 +1882,7 @@ export class TeamsProvisioningJobRunner {
             `retrying in ${delayMs}ms: ${fullConnectorErrorText(err)}`,
         );
         // Its own detail, not the generic retry one: this wait ends by itself,
-        // and the operator should be told to sit still rather than to look for
+        // and the administrator should be told to sit still rather than to look for
         // a broken configuration. `attempt` here counts WAITS, not chain
         // attempts — {@link attemptLoop} gives the chain attempt back, so a
         // run that spends its whole replication budget and then hits a REAL
@@ -1902,7 +1902,7 @@ export class TeamsProvisioningJobRunner {
       // evidence, and report the real reason on attempt 1.
       //
       // Reaching here with a spent replication budget means the wait did not
-      // help, which is itself the finding: say so, so the operator learns
+      // help, which is itself the finding: say so, so the administrator learns
       // something a bare 400 never told them.
       const exhausted =
         (this.catalogReplicationRetries.get(agentId) ?? 0) >=
@@ -1912,7 +1912,7 @@ export class TeamsProvisioningJobRunner {
           `${this.catalogReplicationAttempts} times for the catalog entry to replicate — ` +
           `treat as a configuration error, not a timing one)`
         : `${fullConnectorErrorText(err)} (deterministic — not retried)`;
-      // No dedicated code: the operator UI renders a raw connector verdict as
+      // No dedicated code: the admin UI renders a raw connector verdict as
       // `unknown` with the sentence as the technical detail.
       await this.recordError(agentId, { state: 'failed', ...unknownFailure(detail) });
       return { status: 'failed', agentId, reason: 'error', detail };
@@ -1921,7 +1921,7 @@ export class TeamsProvisioningJobRunner {
     const retryable = throttle !== undefined || isProvisionerUnavailable(err);
 
     if (attempt >= this.maxAttempts) {
-      // A throttle exhaustion is its OWN code — the operator can simply come
+      // A throttle exhaustion is its OWN code — the administrator can simply come
       // back later, so the UI must be able to say that without reading prose.
       const failure =
         throttle !== undefined
@@ -1948,7 +1948,7 @@ export class TeamsProvisioningJobRunner {
     this.log(
       `[teams-provisioning] ${agentId} attempt ${attempt}/${this.maxAttempts} failed (${errorMessage(err)}); retrying in ${delayMs}ms`,
     );
-    // THE event this whole feature exists for (#915): the minutes an operator
+    // THE event this whole feature exists for (#915): the minutes an admin
     // stares at an unmoving panel are these delays. Attempt number and wait
     // are carried as structured arguments, never as a sentence — the UI
     // renders "attempt 3 of 5, next in 8s" from them. The error MESSAGE is
@@ -2046,12 +2046,12 @@ export class TeamsProvisioningJobRunner {
       (await this.isBound(row, request.teamId))
     ) {
       // #910 — a re-run of an already-installed identity is the self-healing
-      // path: an operator may have removed the entry from the plugin config.
+      // path: an administrator may have removed the entry from the plugin config.
       // The chain itself has nothing left to do, but the config write is
       // re-asserted so "re-run provisioning" always ends with the bot
       // actually configured.
       //
-      // The whole chain is still logged as skipped. An operator who clicks
+      // The whole chain is still logged as skipped. An administrator who clicks
       // "run provisioning again" on a healthy identity gets a timeline that
       // says "all five steps: nothing to do", which answers their question;
       // a timeline holding only the config write would look like the run
@@ -2060,7 +2060,7 @@ export class TeamsProvisioningJobRunner {
         await this.emit(agentId, step, 'succeeded', { detail: SKIPPED_DETAIL });
       }
       // #2043 D10 — "run provisioning again" on an installed identity is
-      // also how an operator asks "is this bot alive?". A bot the Bot
+      // also how an administrator asks "is this bot alive?". A bot the Bot
       // Connector rejects is not installed in any useful sense.
       const dead = await this.verifyBot(agentId, this.getProvisioner(), row);
       if (dead) return dead;
@@ -2264,7 +2264,7 @@ export class TeamsProvisioningJobRunner {
       // the installation before it refused.
       this.markInstallFailed(agentId, targetKind, request.teamId);
       // `400 ResourceSpecificPermissionsMismatch` is NOT a generic bad
-      // request, and reporting it as one sends the operator hunting for a
+      // request, and reporting it as one sends the administrator hunting for a
       // wrong id that is in fact correct. It means this agent's app package
       // declares resource-specific permissions the installing identity may not
       // consent to — a tenant-side role grant. TERMINAL: no retry makes a
@@ -2302,7 +2302,7 @@ export class TeamsProvisioningJobRunner {
     // #2043 D10 — the install went through, but is the BOT alive? Azure
     // reports a bot resource as healthy that the Bot Connector rejects (a bot
     // re-created under an app id that was used before). Such an identity must
-    // not become `installed`, or the operator sees "ready" for a bot Teams
+    // not become `installed`, or the administrator sees "ready" for a bot Teams
     // calls invalid.
     const dead = await this.verifyBot(agentId, provisioner, row);
     if (dead) return dead;
@@ -2329,7 +2329,7 @@ export class TeamsProvisioningJobRunner {
     await this.recordInstall(agentId, request.teamId, row.teamsAppId, targetKind);
 
     // Step 6 (#910) — the finishing move: write the `teams_bots` entry into
-    // channel-teams and reload it, so the bot answers without an operator
+    // channel-teams and reload it, so the bot answers without an admin
     // pasting JSON between two screens. Deliberately AFTER the terminal state
     // write and deliberately unable to change it.
     await this.syncTeamsBotsConfig(row);
@@ -2351,7 +2351,7 @@ export class TeamsProvisioningJobRunner {
    * by this runner had failed: what Graph holds may be the half install that
    * attempt left (the app installed, the bot not in the roster), which Teams
    * never lists. Remove the app from the target and install it once more, as
-   * an operator would by hand. Once per run: a later attempt of the same run
+   * an administrator would by hand. Once per run: a later attempt of the same run
    * only installs. Graph may still report the removed app for a while; the
    * install then throws {@link TeamsHalfInstallPendingError} and the chain's
    * backoff retries. A connector without the uninstall method keeps the old
@@ -2471,7 +2471,7 @@ export class TeamsProvisioningJobRunner {
     // So the arithmetic moved to `platform/teamsDelegatedRefresh.ts` and both
     // callers now share it, for the same reason `isAccessTokenExpiring` is
     // shared rather than reimplemented: two sites with their own expiry rules
-    // drift, and the drift is invisible until an operator is standing in
+    // drift, and the drift is invisible until an administrator is standing in
     // front of the wrong sentence. The policies it enforces are unchanged —
     // proactive failures are swallowed (our clock may be the wrong one),
     // reactive failures are not (Microsoft's verdict is not an opinion).
@@ -2508,7 +2508,7 @@ export class TeamsProvisioningJobRunner {
       return result.app.value.teamsAppId;
     };
 
-    // The ONE delegated failure an operator must never be shown: an access
+    // The ONE delegated failure an administrator must never be shown: an access
     // token past its expiry with a refresh token that is still good. It is
     // recovered in here — refresh, retry once — because surfacing it would
     // ask a human to fix something no human needs to touch. Anything else,
@@ -2547,7 +2547,7 @@ export class TeamsProvisioningJobRunner {
    * Failure policy mirrors {@link syncTeamsBotsConfig}: the install itself
    * already happened in Graph, so neither a bookkeeping write nor a cosmetic
    * name lookup may turn a successful run into a failed one. A write failure
-   * is logged; a name failure leaves the binding nameless, which the operator
+   * is logged; a name failure leaves the binding nameless, which the administrator
    * UI renders as the bare id.
    */
   private async recordInstall(
@@ -2597,7 +2597,7 @@ export class TeamsProvisioningJobRunner {
    * provisioning failure that did not happen, and re-running it would re-walk
    * a chain that is already complete. So a failure is recorded as an
    * ACTIONABLE warning in `last_error` (`config_sync_failed`, which the
-   * operator UI renders as "paste the block by hand, here is why") while the
+   * admin UI renders as "paste the block by hand, here is why") while the
    * identity stays `installed`.
    */
   /**
@@ -2674,7 +2674,7 @@ export class TeamsProvisioningJobRunner {
       });
     }
     await this.emit(agentId, 'package_built', 'succeeded');
-    // The catalog leg is its own step for the operator even though the two
+    // The catalog leg is its own step for the administrator even though the two
     // share a guard: it is the one that talks to Graph, so it is the one
     // that can sit there.
     await this.emit(agentId, 'catalog_uploaded', 'started');
@@ -2802,7 +2802,7 @@ export class TeamsProvisioningJobRunner {
       );
       // Retiring OUR OWN stale warning is part of "re-run provisioning to
       // retry the write": without this, a run that fixed the problem would
-      // leave the operator staring at the warning that sent them here.
+      // leave the administrator staring at the warning that sent them here.
       // Scoped to the `config_sync_failed` code on purpose — an unrelated
       // error on the row is not this method's to clear. Read from the
       // persisted code (#897) while its seal matches the sentence; the
@@ -2832,7 +2832,7 @@ export class TeamsProvisioningJobRunner {
         detail: 'config_sync_failed',
       });
       this.log(
-        `[teams-provisioning] teams_bots config sync for ${row.agentId} (${row.botSlug}) failed: ${errorMessage(err)} — identity stays installed; the operator can paste the block manually`,
+        `[teams-provisioning] teams_bots config sync for ${row.agentId} (${row.botSlug}) failed: ${errorMessage(err)} — identity stays installed; the administrator can paste the block manually`,
       );
       await this.recordError(row.agentId, failure);
     }
@@ -2846,7 +2846,7 @@ export class TeamsProvisioningJobRunner {
 // The runner is the ONLY writer of `agent_teams_identities.last_error`. Since
 // migration 0060 every failure is written TWICE in one UPDATE: the sentence
 // (`last_error`, for humans) and its code plus typed arguments
-// (`error_code` / `error_detail`, for the operator UI). The `*Failure`
+// (`error_code` / `error_detail`, for the admin UI). The `*Failure`
 // builders below produce both from the same inputs, so the columns carry
 // exactly what the sentence says without anything having to parse it.
 //
@@ -2873,14 +2873,14 @@ const ARM_FIELDS_UNSPECIFIED = 'ARM setup fields';
  * what Graph is saying is that the RESOURCE-SPECIFIC permissions declared in
  * the agent's app package (ours declares seven) exceed what the installing
  * identity may consent to on the target's behalf. The fix is a tenant-side
- * role grant, so the sentence names the role instead of sending the operator
+ * role grant, so the sentence names the role instead of sending the administrator
  * back to check an id that was never wrong.
  */
 export const RSC_PERMISSIONS_MISMATCH_PREFIX = 'rsc_permissions_mismatch:';
 
 /** The two Graph app roles that let an install carry an app's RSC
  *  permissions — team direction and chat direction. Named in the
- *  operator-facing sentence so the fix is a copy-paste, not a search. */
+ *  administrator-facing sentence so the fix is a copy-paste, not a search. */
 export const RSC_CONSENT_ROLES = {
   team: 'TeamsAppInstallation.ReadWriteAndConsentForTeam.All',
   chat: 'TeamsAppInstallation.ReadWriteAndConsentForChat.All',
@@ -3044,7 +3044,7 @@ export const BOT_HANDLE_UNAVAILABLE_PREFIX = 'bot_handle_unavailable:';
  *
  * The explanatory text — global namespace, automatic qualification, rename
  * the slug — is authored by the CONNECTOR, which is where the ARM semantics
- * live; the runner only guarantees the sentence carries the code the operator
+ * live; the runner only guarantees the sentence carries the code the administrator
  * UI switches on. An older connector reports the same condition without the
  * prefix, so it is added when missing.
  */
@@ -3099,7 +3099,7 @@ const CONFIG_SYNC_REASON_UNSPECIFIED = 'no reason reported';
 // ---------------------------------------------------------------------------
 // The delegated sentences (#924)
 //
-// Four codes for four errors, because each one sends the operator somewhere
+// Four codes for four errors, because each one sends the administrator somewhere
 // else: start a sign-in, send an admin to a consent URL, sign in again, or go
 // look at the publisher app's device-code / Conditional Access configuration.
 // A single `delegated_failed` code would have been shorter and would have made
@@ -3150,7 +3150,7 @@ export function delegatedConsentRequiredDetail(
 
 /**
  * The sign-in itself is spent. The refreshable variant never reaches an
- * operator (see `uploadPackage`), so a row carrying this sentence means the
+ * administrator (see `uploadPackage`), so a row carrying this sentence means the
  * refresh token is gone — a re-sign-in, not a wait.
  */
 export function delegatedTokenExpiredDetail(reason?: string): string {
@@ -3162,7 +3162,7 @@ export function delegatedTokenExpiredDetail(reason?: string): string {
 }
 
 /**
- * The device-code flow is refused by configuration. Not the operator's tenant
+ * The device-code flow is refused by configuration. Not the administrator's tenant
  * data — the publisher app itself, or a Conditional Access policy that will
  * not let a device-code sign-in through.
  */
@@ -3187,7 +3187,7 @@ export type TeamsProvisioningErrorCode =
   /** #2043 D10 — the connector refused to re-create a bot under a used app id. */
   | 'bot_app_id_retired'
   /** #2043 D22 — a follow-up call on the app registration stayed refused
-   *  (403) after the replication wait. Not a consent the operator can grant. */
+   *  (403) after the replication wait. Not a consent the administrator can grant. */
   | 'app_registration_not_ready'
   | 'arm_not_configured'
   | 'throttled'
@@ -3252,7 +3252,7 @@ function bracketList(sentence: string, sentinel?: string): readonly string[] {
  * Re-validated as absolute https on the way OUT as well as on the way in: the
  * sentence is a database column, and a row written by an older build (or edited
  * by hand) must not be able to put a `javascript:` href in front of an
- * operator. Cheap, and the only alternative is trusting stored text.
+ * administrator. Cheap, and the only alternative is trusting stored text.
  */
 function consentUrlOf(sentence: string): string | undefined {
   const raw = new RegExp(`${CONSENT_URL_TOKEN}(\\S+)`).exec(sentence)?.[1];
@@ -3273,7 +3273,7 @@ function httpsUrlOrUndefined(value: unknown): string | undefined {
 
 /**
  * Decode a `last_error` sentence written by this runner into the structured
- * form the operator UI renders from. Pure and total: an unrecognized sentence
+ * form the admin UI renders from. Pure and total: an unrecognized sentence
  * (an older row, a store-level write such as `enqueue_failed: …`) classifies
  * as `unknown` with the raw text preserved — never throws, never guesses.
  *
@@ -3327,7 +3327,7 @@ export function classifyTeamsProvisioningError(
   }
   // #924 — the four delegated codes. Each keeps whatever the producer
   // captured, so the panel can name the scopes and link the consent URL
-  // instead of telling the operator to "check the logs".
+  // instead of telling the administrator to "check the logs".
   if (sentence.startsWith(DELEGATED_SIGN_IN_REQUIRED_PREFIX)) {
     return {
       code: 'delegated_sign_in_required',
@@ -3372,7 +3372,7 @@ export function classifyTeamsProvisioningError(
 // One builder per code. Each one calls the sentence producer above for
 // `last_error` and returns, alongside it, the typed arguments that producer
 // was given — so `error_code` / `error_detail` say exactly what the sentence
-// says, and the operator UI never has to read the sentence to find out.
+// says, and the admin UI never has to read the sentence to find out.
 // Shapes mirror what the classifier decodes for the same sentence (the
 // colocated parity tests hold that), so the wire contract of
 // `last_error_detail` is the same for a new row and a legacy one.
@@ -3648,14 +3648,14 @@ export function trustedTeamsProvisioningErrorOf(
 }
 
 /**
- * The structured form of one identity's failure — what the operator route
+ * The structured form of one identity's failure — what the administrator route
  * publishes as `last_error_detail`.
  *
  * Reads the persisted `error_code` / `error_detail` (migration 0060) when
  * {@link trustedTeamsProvisioningErrorOf} vouches for them, and validates
  * every field on the way out: the columns are stored data, and a row edited
  * by hand or written by another build must not be able to put a non-https
- * link or a non-numeric wait in front of an operator. Any other row falls
+ * link or a non-numeric wait in front of an administrator. Any other row falls
  * back to {@link classifyTeamsProvisioningError} on the sentence.
  */
 export function teamsProvisioningErrorDetailOf(

@@ -4,13 +4,13 @@
  *
  * WHY THIS EXISTS
  * ---------------
- * Until now an operator TYPED the install target into a free-text field. The
+ * Until now an administrator TYPED the install target into a free-text field. The
  * field test that produced migration 0054 is the whole argument for this
  * module: a 32-hex string with no prefix is a legal reading of BOTH a team's
  * group id AND the stem of `19:<32hex>@thread.v2`, so
  * `resolveTeamsInstallTarget` is required to refuse it as `'ambiguous'`
  * rather than guess. That refusal is correct and it is still a dead end — the
- * operator is holding a string they cannot disambiguate either.
+ * administrator is holding a string they cannot disambiguate either.
  *
  * A LIST DISSOLVES THE AMBIGUITY INSTEAD OF REPORTING IT. Every id that comes
  * out of {@link TeamsTargetDirectoryMethods.listTeams} is a hyphenated GUID
@@ -66,7 +66,7 @@ export interface TeamsTeamSummary {
  *
  * `'meeting'` is listed because Graph returns it and dropping rows we did not
  * name would make the list quietly incomplete; whether a meeting chat is a
- * sensible install target is the operator's call, not this module's.
+ * sensible install target is the administrator's call, not this module's.
  */
 export type TeamsChatType = 'group' | 'oneOnOne' | 'meeting';
 
@@ -130,7 +130,7 @@ export interface TeamsTargetDirectoryMethods {
  * The delegated scope chat enumeration needs, as the tenant sign-in requests
  * it (connector >= 0.8.0).
  *
- * Named here rather than only inside the connector because the operator UI
+ * Named here rather than only inside the connector because the admin UI
  * has to be able to SAY what the extra sign-in is for. "Sign in again"
  * without a reason is indistinguishable from a bug.
  */
@@ -145,7 +145,7 @@ export const CHAT_LISTING_SCOPE = 'Chat.ReadBasic';
  * answer rather than a classified 403. And it is NOT recoverable by a
  * refresh — a refresh token can only renew the scopes it was issued for — so
  * the only way out is one interactive sign-in. Treating it as a transient
- * failure would put an operator in front of a retry button that can never
+ * failure would put an administrator in front of a retry button that can never
  * work.
  *
  * Duck-typed on `name`, like every other connector error guard.

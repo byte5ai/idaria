@@ -19,7 +19,7 @@
  *    the instance default's base-only rule (ADR-0366) and a facilitator's
  *    stricter rule hold here too;
  *  - no agent: no kernel tool, except one of a kernel capability the
- *    operator granted this plugin (ADR-0407; the kernel then runs it in the
+ *    administrator granted this plugin (ADR-0407; the kernel then runs it in the
  *    plugin's own sandbox). Another plugin's tool runs only for a plugin it
  *    is a declared dependency of (`depends_on`). No plugin kind is exempt.
  *
@@ -69,10 +69,10 @@ export interface ToolInvokeRequest {
   readonly callerDependsOn: ReadonlySet<string>;
   readonly tool: ToolInvokeTarget;
   readonly agent: ToolInvokeAgent;
-  /** ADR-0407 — kernel capability ids (`sandbox`) the operator granted THIS
+  /** ADR-0407 — kernel capability ids (`sandbox`) the administrator granted THIS
    *  plugin for calls that run for no agent: declared ∩ granted, read by the
    *  kernel. Absent = none. Never widens a call that runs for an agent. */
-  readonly callerOperatorKernelCapabilities?: ReadonlySet<string>;
+  readonly callerAdminKernelCapabilities?: ReadonlySet<string>;
 }
 
 export type ToolInvokeRefusal =
@@ -87,7 +87,7 @@ export type ToolInvokeRefusal =
 export type ToolInvokeDecision =
   | {
       readonly allowed: true;
-      readonly via: 'own_tool' | 'agent_grant' | 'declared_dependency' | 'operator_grant';
+      readonly via: 'own_tool' | 'agent_grant' | 'declared_dependency' | 'admin_grant';
     }
   | { readonly allowed: false; readonly reason: ToolInvokeRefusal };
 
@@ -131,9 +131,9 @@ function agentLendsReach(
 
 /**
  * #2523 — whether a call runs on the calling plugin's own account, the only
- * place an operator grant (ADR-0407) can decide. A named agent, or an agent
+ * place an administrator grant (ADR-0407) can decide. A named agent, or an agent
  * that lends its reach, decides by its own grant, so the kernel need not read
- * the operator grant for those calls.
+ * the administrator grant for those calls.
  */
 export function runsOnOwnAccount(
   req: Pick<ToolInvokeRequest, 'agent' | 'callerIsSystemFunction' | 'callerPluginId'>,
@@ -148,10 +148,10 @@ function decideOnOwnAccount(req: ToolInvokeRequest): ToolInvokeDecision {
     return allow('declared_dependency');
   }
   // ADR-0407 — the one exception to "no kernel tool without an agent": a
-  // kernel capability the operator granted this plugin. Only a kernel tool
+  // kernel capability the administrator granted this plugin. Only a kernel tool
   // of that capability, never one scoped to an orchestrator; agent-bound
   // tools were refused above.
-  if (isOperatorGrantedKernelTool(req)) return allow('operator_grant');
+  if (isAdminGrantedKernelTool(req)) return allow('admin_grant');
   // A system function is refused like every other plugin; its refusal says what
   // it has to do instead (name the agent).
   if (req.callerIsSystemFunction) return refuse('system_function_names_no_agent');
@@ -160,16 +160,16 @@ function decideOnOwnAccount(req: ToolInvokeRequest): ToolInvokeDecision {
   return refuse('plugin_not_a_dependency');
 }
 
-/** ADR-0407 — the capability of a kernel tool the operator granted the caller. */
-export function operatorGrantableCapabilityOf(tool: ToolInvokeTarget): string | undefined {
+/** ADR-0407 — the capability of a kernel tool the administrator granted the caller. */
+export function adminGrantableCapabilityOf(tool: ToolInvokeTarget): string | undefined {
   if (tool.ownerPluginId !== undefined || tool.orchestratorScope !== undefined) return undefined;
   if (tool.boundToAgentInstance) return undefined;
   return kernelCapabilityOfTool(tool.name);
 }
 
-function isOperatorGrantedKernelTool(req: ToolInvokeRequest): boolean {
-  const capability = operatorGrantableCapabilityOf(req.tool);
-  return capability !== undefined && req.callerOperatorKernelCapabilities?.has(capability) === true;
+function isAdminGrantedKernelTool(req: ToolInvokeRequest): boolean {
+  const capability = adminGrantableCapabilityOf(req.tool);
+  return capability !== undefined && req.callerAdminKernelCapabilities?.has(capability) === true;
 }
 
 function decideForAgent(grants: AgentToolGrants, tool: ToolInvokeTarget): ToolInvokeDecision {

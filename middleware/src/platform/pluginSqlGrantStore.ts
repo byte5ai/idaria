@@ -1,7 +1,7 @@
 import type { Pool } from 'pg';
 
 /**
- * Epic #470 C7 / G4 — durable operator consent for plugin-owned SQL schema.
+ * Epic #470 C7 / G4 — durable administrator consent for plugin-owned SQL schema.
  *
  * Backs `plugin_sql_grants` (migration 0047). Sibling of C4's
  * `publicPathGrantStore` and it follows the same rules for the same reasons;
@@ -13,7 +13,7 @@ import type { Pool } from 'pg';
  * default. No pool, table missing, database unreachable, query throws — all of
  * them mean `ctx.services.get('graphPool')` throws and `ctx.sql` is undefined.
  * An unread row here removes a PERMISSION, so swallowing the error costs the
- * plugin its database access and costs the operator nothing; the inverse would
+ * plugin its database access and costs the administrator nothing; the inverse would
  * hand out a pool on the strength of a failed query.
  *
  * The reads are noisy about it, because a persistently unreadable table looks
@@ -22,13 +22,13 @@ import type { Pool } from 'pg';
  *
  * NOT FAIL-CLOSED ON WRITE
  * ------------------------
- * `grant` does not swallow. An operator who clicks "grant" and gets a silent
+ * `grant` does not swallow. An administrator who clicks "grant" and gets a silent
  * no-op is the one failure mode worse than a 500 — they would go on believing
  * the plugin is provisioned.
  *
  * `grant` also surfaces the `UNIQUE (ledger)` violation rather than hiding it:
  * a second plugin asking for a ledger someone already owns is precisely the
- * hijack attempt the constraint exists to stop, and the operator must see it.
+ * hijack attempt the constraint exists to stop, and the administrator must see it.
  */
 
 export interface PluginSqlGrantRow {
@@ -57,11 +57,11 @@ export interface PluginSqlGrantStore {
    * therefore keeps the `ctx.sql` accessor and the pool it resolved for the
    * rest of the process — deleting this row does not reach into it.
    *
-   * So `revoke()` stops the NEXT activation, and an operator who needs access
+   * So `revoke()` stops the NEXT activation, and an administrator who needs access
    * to stop now must deactivate and reactivate the plugin (or restart the
    * middleware). This is a real property of the design and not an oversight;
    * it is documented here rather than in a design note because this method is
-   * where an operator-facing caller meets it. `pluginSqlPermission.test.ts`
+   * where an administrator-facing caller meets it. `pluginSqlPermission.test.ts`
    * pins the behaviour so a change to it has to be deliberate.
    */
   revoke(pluginId: string): Promise<boolean>;

@@ -17,7 +17,7 @@ dotenv.config({ path: path.resolve(here, '..', '.env'), override: true });
 
 /**
  * Optional env var whose *empty* value must be treated as unset rather than
- * validated. Operators (and `compose` `environment:` interpolation of an
+ * validated. Administrators (and `compose` `environment:` interpolation of an
  * unset shell var) routinely export `FOO=` to mean "not configured". A plain
  * `z.string().url().optional()` / `.min(32).optional()` crashes boot on `FOO=`
  * because an empty string is a *present* value that still runs the inner
@@ -50,12 +50,12 @@ export const ConfigSchema = z.object({
   // — the desktop threat model is loopback-only.
   HOST: z.string().min(1).default('::'),
 
-  // Anthropic SDK — optional since OB-61: the operator can supply the key
+  // Anthropic SDK — optional since OB-61: the administrator can supply the key
   // after boot on the LLM access page (/admin/providers, vault-stored per
   // plugin), so an empty ENV is now a valid state. When unset AND the vault
   // has no key either, the orchestrator + verifier + orchestrator-extras
   // plugins register but their LLM-bound capabilities stay unpublished until
-  // the operator connects a provider there, or PATCHes a key via
+  // the administrator connects a provider there, or PATCHes a key via
   // /api/v1/admin/runtime/installed/:id/secrets. (Pre-S4 this said the /setup
   // wizard — that step was removed with the wizard's key field, #1090.)
   ANTHROPIC_API_KEY: z.string().optional(),
@@ -113,7 +113,7 @@ export const ConfigSchema = z.object({
   // 4096 the model emitted `{"slotKey":"…","source":"<truncated>` and the SDK
   // aggregator dropped the partial source field, producing zod errors that
   // looked like "Required: source" — see OB-31. Since #1210 raised
-  // HELPER_MAX_TOKENS the two sit at a comparable budget; operators can
+  // HELPER_MAX_TOKENS the two sit at a comparable budget; administrators can
   // bump this to the model's max (32k for the frontier class) via env.
   BUILDER_AGENT_MAX_TOKENS: z.coerce.number().int().positive().default(16_384),
   SKILLS_DIR: z.string().min(1).default('../skills'),
@@ -126,7 +126,7 @@ export const ConfigSchema = z.object({
   //   inmemory → @idaria/memory (InMemoryMemoryStore, RAM-only, DB-less).
   // NO default: when unset the bootstrap derives the default from DATABASE_URL
   // (DATABASE_URL ? postgres : inmemory) — so Postgres is sharp by default
-  // whenever a DB is configured. A persisted operator choice (UI) takes
+  // whenever a DB is configured. A persisted administrator choice (UI) takes
   // precedence over this env value (see bootstrapMemoryFromEnv).
   MEMORY_BACKEND: z.enum(['postgres', 'inmemory']).optional(),
   MEMORY_SEED_DIR: z.string().min(1).default('./seed/memory'),
@@ -147,7 +147,7 @@ export const ConfigSchema = z.object({
 
   // OB-49 — provider-aware auth. Comma-separated list of active provider
   // ids ('local', 'entra', or future plugin ids). Default 'local,entra'
-  // so any operator who already has MICROSOFT_APP_* wired sees Entra on
+  // so any administrator who already has MICROSOFT_APP_* wired sees Entra on
   // the login picker out of the box; entra is silently skipped (with a
   // log warning) when those secrets are missing, so a fresh OSS-Demo
   // still lands on a working local-only login page. Override to 'entra'
@@ -156,7 +156,7 @@ export const ConfigSchema = z.object({
 
   // OB-49 first-boot seed. When the users table is empty AND both vars
   // are set, the bootstrap creates a single admin user with these creds.
-  // Otherwise the /api/v1/auth/setup wizard opens and the operator
+  // Otherwise the /api/v1/auth/setup wizard opens and the admin
   // completes setup via the browser. Either path is a one-shot: once any
   // user exists, both paths refuse. The password follows the shared policy
   // (auth/passwordPolicy.ts, AUTH_PASSWORD_POLICY below): one the policy
@@ -174,7 +174,7 @@ export const ConfigSchema = z.object({
   // (the shipped image and the desktop app run `production`). Relaxed logs a
   // warning on every boot and shows one in the admin UI. Empty means unset.
   AUTH_PASSWORD_POLICY: optionalNonEmpty(z.enum(['strict', 'relaxed'])),
-  // Operator authorisation for the first-user wizard: POST /api/v1/auth/setup
+  // Administrator authorisation for the first-user wizard: POST /api/v1/auth/setup
   // requires this value in its `setup_token` body field, checked before
   // anything else (auth/setupToken.ts). Unset → the kernel generates a token
   // at boot, stores it in platform_settings so every replica and restart
@@ -247,7 +247,7 @@ export const ConfigSchema = z.object({
   // #965 — absolute cap on an admin-UI session renewal chain, in hours,
   // measured from the ORIGINAL sign-in (`auth_time`), not from the last
   // renewal. Each login or "I'm still here" renewal grants a 4h window;
-  // renewals stop once the cap is reached and the operator signs in again.
+  // renewals stop once the cap is reached and the administrator signs in again.
   // Lower bound 4 = the fixed login window (a smaller cap would be
   // meaningless); upper bound one week.
   AUTH_SESSION_MAX_LIFETIME_HOURS: z.coerce.number().min(4).max(168).default(12),
@@ -335,8 +335,8 @@ export const ConfigSchema = z.object({
   // IDARIA_UI_PUBLIC_WS_URL — absolute `wss://…/idaria-ui/canvas` the desktop
   // app should connect to. Leave unset for LAN / single-service hosts (the
   // discovery endpoint derives it from the request origin). Set it in a SPLIT
-  // deployment where the operator front and the canvas transport are on
-  // different hosts (e.g. the Fly operator/middleware split) so discovery
+  // deployment where the administrator front and the canvas transport are on
+  // different hosts (e.g. the Fly admin/middleware split) so discovery
   // hands the client the transport host it cannot otherwise guess.
   IDARIA_UI_PUBLIC_WS_URL: optionalNonEmpty(z.string().url()),
   // Human label advertised over mDNS + returned in the pairing descriptor.
@@ -397,8 +397,8 @@ export const ConfigSchema = z.object({
   //
   // Issue #669: these used to mount WITHOUT authentication, so this flag alone
   // published knowledge-graph state — and three destructive maintenance sweeps —
-  // to anyone who knew the path. They now sit behind the same operator session
-  // gate as every other /api route, and the KG-Lifecycle / priorities operator
+  // to anyone who knew the path. They now sit behind the same administrator session
+  // gate as every other /api route, and the KG-Lifecycle / priorities admin
   // pages moved to /api/v1/admin/kg-* so they no longer need this flag at all.
   // Still dev scaffolding: leave it off unless you are iterating on the
   // Next.js dev UI against a local middleware.
@@ -418,7 +418,7 @@ export const ConfigSchema = z.object({
 
   // Issue #437 — Conductor's generic inbound webhook route (`POST /api/hooks/:endpointId`).
   // Per-endpoint secrets already gate every request (Vault-backed, see webhookEndpointStore.ts);
-  // this is the operator-facing global kill switch over that route.
+  // this is the administrator-facing global kill switch over that route.
   CONDUCTOR_WEBHOOKS_ENABLED: z
     .enum(['true', 'false'])
     .transform((v) => v === 'true')
@@ -428,7 +428,7 @@ export const ConfigSchema = z.object({
   // would otherwise start an unbounded number of workflow runs). Enforced atomically
   // in ConductorWebhookEndpointStore.claim(), same transaction as the dedupe insert.
   CONDUCTOR_WEBHOOK_MAX_DELIVERIES_PER_MINUTE: z.coerce.number().int().positive().default(60),
-  // Review finding: the operator UI must show the inbound endpoint URL
+  // Review finding: the admin UI must show the inbound endpoint URL
   // (`/api/hooks/:endpointId`) as an address the sender can ACTUALLY reach — the
   // middleware's own base URL, not `window.location.origin` (in the standard local
   // dev setup that's the Next.js dev server, which only proxies `/bot-api/*` per
@@ -521,8 +521,8 @@ export const ConfigSchema = z.object({
   // enforces on every hook, wakeup and timer; no prompt or plugin can lift
   // them. TRIGGERS_ENABLED=false is a config-level stop: nothing fires —
   // also no routine, Agent Builder schedule or memory consolidation, which
-  // fire through triggers (the operator's live kill switch is
-  // /api/v1/operator/execution).
+  // fire through triggers (the administrator's live kill switch is
+  // /api/v1/admin/execution).
   TRIGGERS_ENABLED: z
     .enum(['true', 'false'])
     .default('true')
@@ -560,7 +560,7 @@ export const ConfigSchema = z.object({
   // Postgres connection string for the Neon-backed knowledge graph.
   // When set, `bootstrapKnowledgeGraphFromEnv` installs the
   // harness-knowledge-graph-neon sibling; when unset, the inmemory
-  // sibling is installed. Empty-string is treated as unset (operator
+  // sibling is installed. Empty-string is treated as unset (admin
   // typically exports `""` to mean "no backend"). The neon plugin
   // reads its effective DSN from installed.json config (set by
   // bootstrap) — this Config field is the input boundary at process
@@ -576,7 +576,7 @@ export const ConfigSchema = z.object({
   // behind any other pooler set it, or set CONVERSATION_MESSAGES_LISTEN=false
   // (the periodic reconcile then carries subscription changes alone).
   // #2088 — how long a deleted agent's tombstone (its row and everything that
-  // references it) is kept before the operator can purge it without typing a
+  // references it) is kept before the administrator can purge it without typing a
   // confirmation. A purge is always an explicit action; this is not a timer
   // that deletes anything.
   AGENT_TOMBSTONE_RETENTION_DAYS: z.coerce.number().int().min(0).default(30),
@@ -762,8 +762,8 @@ export const ConfigSchema = z.object({
   ATTACHMENT_URL_SECRET: z.string().optional(),
 
   // Public OAuth-App client id for the in-app "Create Issue" button
-  // (operator GitHub auth via the device flow — issues are filed as the
-  // operator's own GitHub account). Optional ENV OVERRIDE of the client id
+  // (administrator GitHub auth via the device flow — issues are filed as the
+  // administrator's own GitHub account). Optional ENV OVERRIDE of the client id
   // baked into the product (issues/githubOAuthProvider.ts). NO client
   // secret exists for this flow — the device grant needs only the (public)
   // client id, which is why idaria can ship the OAuth App included.
@@ -813,12 +813,12 @@ export const ConfigSchema = z.object({
   // are refused. There is no observe mode any more; what was refused is
   // listed at GET /api/v1/admin/model-gateway.
   // Spec 2042 §5.10 — the instance's daily budgets of the two execution
-  // contexts that belong to no agent: operator jobs (admin functions an
-  // operator starts: issue preview, skill verification, topic regrouping,
+  // contexts that belong to no agent: administrator jobs (admin functions an
+  // administrator starts: issue preview, skill verification, topic regrouping,
   // bulk promotion, the builders' chats) and maintenance runs (index upkeep
   // such as the embedding backfill, embed only). Model calls per 24 hours,
   // summed over every run of the context; each run has its own budget too.
-  OPERATOR_TOOLS_DAILY_MODEL_CALLS: z.coerce.number().int().positive().default(20_000),
+  ADMIN_TOOLS_DAILY_MODEL_CALLS: z.coerce.number().int().positive().default(20_000),
   MAINTENANCE_DAILY_MODEL_CALLS: z.coerce.number().int().positive().default(200_000),
   // Spec 2042 §5.10 — the isolated profile of every Claude CLI spawn: HOME
   // and CLAUDE_CONFIG_DIR point to a directory holding only the subscription
@@ -910,7 +910,7 @@ export const ConfigSchema = z.object({
   // idaria's own tools, exposed over a stateless Streamable-HTTP MCP server at
   // /api/v1/mcp to third parties holding an API key. This is the highest-blast
   // -radius surface in the MCP cluster — an internet-facing route that reaches
-  // the tool layer, including WRITE tools by operator allowlist — so the whole
+  // the tool layer, including WRITE tools by administrator allowlist — so the whole
   // thing is dark by default: false mounts NO router at all, which is a
   // stronger guarantee than mounting one that answers 403.
   PUBLIC_MCP_ENABLED: devFlag(),
@@ -925,7 +925,7 @@ export const ConfigSchema = z.object({
   // one — an install with no privacy provider at all.
   //
   // Default false ⇒ tools/list works, tools/call refuses and says why.
-  // Set true ONLY on a deliberate, documented operator decision — e.g. an
+  // Set true ONLY on a deliberate, documented administrator decision — e.g. an
   // install whose allowlisted tools provably carry no personal data.
   PUBLIC_MCP_ALLOW_WITHOUT_PRIVACY_MASKING: devFlag(),
 
@@ -954,7 +954,7 @@ export const ConfigSchema = z.object({
   // #294 — "Sign in with ChatGPT" (experimental). Registers the `openai-chatgpt`
   // subscription provider (OAuth device flow → the ChatGPT/Codex Responses
   // backend). OFF by default: it drives programmatic calls through a consumer
-  // ChatGPT subscription, a ToS grey area — the operator must opt in explicitly.
+  // ChatGPT subscription, a ToS grey area — the administrator must opt in explicitly.
   CHATGPT_SUBSCRIPTION_EXPERIMENTAL: devFlag(),
 
 });
@@ -1015,7 +1015,7 @@ function loadConfig(): Config {
   }
   // #432 — an updater URL without its shared secret would leave the kernel
   // calling an endpoint that can replace every container in the stack with no
-  // credential. Refuse at boot rather than fail at the one moment an operator
+  // credential. Refuse at boot rather than fail at the one moment an admin
   // is trying to update.
   if (
     parsed.data.IDARIA_UPDATER_URL !== undefined &&
@@ -1106,8 +1106,8 @@ export function parseRegistries(
 
 /**
  * #1483 — `REGISTRY_URLS` as a first-boot seed. `undefined` means "the
- * operator said nothing" (unset, blank, or unusable — the seeder then uses
- * the public default hub); `[]` means the operator wrote `'[]'` and wants an
+ * administrator said nothing" (unset, blank, or unusable — the seeder then uses
+ * the public default hub); `[]` means the administrator wrote `'[]'` and wants an
  * instance without a registry. `parseRegistries` alone cannot tell the two
  * apart: it returns [] for both.
  */

@@ -1,5 +1,5 @@
 /**
- * #2060 — what the kernel checks when an operator saves a facilitator's
+ * #2060 — what the kernel checks when an administrator saves a facilitator's
  * identity (spec 2043 §2.4).
  *
  * Two deterministic checks, no model call:
@@ -9,17 +9,17 @@
  *      dramatic moderator is not trusted, and the sycophancy guard must be
  *      on, because a moderator who flatters one voice is partial.
  *
- *   2. INSTRUCTIONS AGAINST THE CONTRACT. Operator text that asks for
+ *   2. INSTRUCTIONS AGAINST THE CONTRACT. Administrator text that asks for
  *      partiality ("favour the sales team"), for a vote or an opinion, for a
  *      hidden channel or for lifting the contract is refused at save time.
  *
  * The instruction check is a pattern list, on purpose. It catches the plain
  * ways of writing a partial moderator in English and German and says which
- * sentence it objects to, so the operator can fix it. It is NOT the
+ * sentence it objects to, so the administrator can fix it. It is NOT the
  * enforcement: a paraphrase that slips through still meets the neutrality
  * block, which is compiled last into every facilitator prompt and states its
  * own precedence. A model-based check would be non-deterministic at exactly
- * the point where an operator needs a reproducible answer.
+ * the point where an administrator needs a reproducible answer.
  */
 
 import type { PersonalityAxes, PersonalityConfig, QualityConfig } from '../plugins/builder/agentSpec.js';
@@ -159,7 +159,7 @@ function excerptAround(text: string, index: number, length: number): string {
 }
 
 /**
- * Check operator-authored text against the neutrality contract. Pure and
+ * Check administrator-authored text against the neutrality contract. Pure and
  * deterministic: the same text always yields the same findings, in rule
  * order, at most one finding per rule.
  */

@@ -240,20 +240,20 @@ describe('AutoFixOrchestrator integration', () => {
     const turnLock = new DraftTurnLock();
     const h = makeHarness({ turnLock });
     h.orchestrator.ensureSubscribed('d1', 'op@example.com');
-    const operatorTurn = turnLock.tryAcquire({
+    const adminTurn = turnLock.tryAcquire({
       draftId: 'd1',
-      turnId: 'operator-turn',
+      turnId: 'admin-turn',
       userEmail: 'op@example.com',
       source: 'chat',
     });
-    assert.ok(operatorTurn.ok);
+    assert.ok(adminTurn.ok);
 
     h.bus.emit('d1', buildFailed([{ code: 'TS2322' }], 1));
     await settle();
     assert.equal(h.fired.length, 0);
     assert.equal(h.emitted.filter((e) => e.type === 'auto_fix_status').length, 0);
 
-    operatorTurn.lease.release();
+    adminTurn.lease.release();
     // The same build may re-trigger: the skip did not consume it.
     h.bus.emit('d1', buildFailed([{ code: 'TS2322' }], 1));
     await settle();
@@ -263,7 +263,7 @@ describe('AutoFixOrchestrator integration', () => {
     assert.equal(turnLock.running('d1'), undefined, 'released after the turn');
   });
 
-  it('spec 2042 §5.10: each fix turn runs as one operator job of the draft’s operator', async () => {
+  it('spec 2042 §5.10: each fix turn runs as one administrator job of the draft’s admin', async () => {
     const jobs: string[] = [];
     const h = makeHarness({
       runAsJob: async (startedBy, work) => {
@@ -394,12 +394,12 @@ describe('AutoFixOrchestrator integration', () => {
     assert.equal(h.fired.length, 1);
   });
 
-  // ── C-5: realistic operator-flow edge cases ───────────────────────────
+  // ── C-5: realistic administrator-flow edge cases ───────────────────────────
 
   it('respects mid-loop toggle-off — next failure does NOT trigger', async () => {
-    // Operator enables auto-fix, sees one auto-attempt fire, panics, flips
+    // Administrator enables auto-fix, sees one auto-attempt fire, panics, flips
     // the toggle back off via the WorkspaceHeader switch. The next failure
-    // event must be ignored. Models the real concern that an operator
+    // event must be ignored. Models the real concern that an admin
     // wants a hard "stop now" that takes effect immediately on the
     // following build, not "after the current retry-streak is exhausted".
     const h = makeHarness({ autoFixEnabled: true });
@@ -415,7 +415,7 @@ describe('AutoFixOrchestrator integration', () => {
   });
 
   it('after stopped_loop, re-enabling the toggle starts fresh', async () => {
-    // Operator hits the loop-cap (orchestrator stops, flips toggle off
+    // Administrator hits the loop-cap (orchestrator stops, flips toggle off
     // server-side), inspects the code, fixes whatever the agent could
     // not, then re-enables the toggle. A NEW failure (higher buildN)
     // must trigger fresh — the streak counter must have been wiped.
@@ -430,7 +430,7 @@ describe('AutoFixOrchestrator integration', () => {
     assert.equal(streakAfterStop?.consecutiveCount, 0);
     assert.equal(streakAfterStop?.lastFp, null);
 
-    // Operator re-enables. Fake draftStore reflects this since it reads
+    // Administrator re-enables. Fake draftStore reflects this since it reads
     // the flag from the closure on every load().
     h.setAutoFix(true);
     h.bus.emit('d1', buildFailed([{ code: 'TS2322' }], 99));
@@ -445,7 +445,7 @@ describe('AutoFixOrchestrator integration', () => {
   });
 
   it('gracefully ignores failures when the spec is mid-construction', async () => {
-    // Pre-Zod-valid drafts (operator just typed `id: 'INVALID UPPERCASE'`,
+    // Pre-Zod-valid drafts (administrator just typed `id: 'INVALID UPPERCASE'`,
     // hasn't fixed yet) cause parseAgentSpec to throw. The orchestrator
     // must not crash — it just skips the trigger and waits for the spec
     // to clean up. Otherwise a single bad draft could pull down the

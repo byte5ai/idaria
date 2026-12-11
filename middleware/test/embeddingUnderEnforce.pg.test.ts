@@ -112,7 +112,7 @@ describe('criterion 37: embeddings under enforce (pg)', { skip: !pgAvailable }, 
   it('the backfill embeds as a maintenance run and writes its vectors', async () => {
     setModelGatewayMode('enforce');
     await freshTurns(3);
-    const runs = createModelWorkRuns({ operatorDailyCalls: 100, maintenanceDailyCalls: 100 });
+    const runs = createModelWorkRuns({ adminDailyCalls: 100, maintenanceDailyCalls: 100 });
     const raw = new RecordingEmbedder();
     const handle = sweep(raw, (work) => runs.run({ ...EMBEDDING_BACKFILL, kind: 'kg:embedding_backfill' }, undefined, work));
     try {
@@ -130,7 +130,7 @@ describe('criterion 37: embeddings under enforce (pg)', { skip: !pgAvailable }, 
   it('the backfill stops at its budget; the rest waits for the next run', async () => {
     setModelGatewayMode('enforce');
     await freshTurns(4);
-    const runs = createModelWorkRuns({ operatorDailyCalls: 100, maintenanceDailyCalls: 100 });
+    const runs = createModelWorkRuns({ adminDailyCalls: 100, maintenanceDailyCalls: 100 });
     const small: ModelWorkKind = { ...EMBEDDING_BACKFILL, kind: 'kg:embedding_backfill', budgetCalls: 2 };
     const raw = new RecordingEmbedder();
     const handle = sweep(raw, (work) => runs.run(small, undefined, work));
@@ -145,7 +145,7 @@ describe('criterion 37: embeddings under enforce (pg)', { skip: !pgAvailable }, 
 
   it('a maintenance run embeds only: a complete inside it is refused', async () => {
     setModelGatewayMode('enforce');
-    const runs = createModelWorkRuns({ operatorDailyCalls: 100, maintenanceDailyCalls: 100 });
+    const runs = createModelWorkRuns({ adminDailyCalls: 100, maintenanceDailyCalls: 100 });
     await assert.rejects(
       runs.run(EMBEDDING_BACKFILL, undefined, async () => admitModelCall('complete')),
       /operation_not_allowed|may not 'complete'/,

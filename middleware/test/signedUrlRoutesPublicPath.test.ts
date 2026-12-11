@@ -1,5 +1,5 @@
 /**
- * Signed-URL download routes must be reachable WITHOUT an operator session.
+ * Signed-URL download routes must be reachable WITHOUT an administrator session.
  *
  * `/documents/dl/<key>?exp=&sig=` (office) and `/diagrams/dl/<key>?exp=&sig=`
  * (diagrams) are opened by channel users — Teams, Telegram — who are never
@@ -78,7 +78,7 @@ const COMMON = {
   aws_secret_access_key: 's',
 };
 
-describe('signed-URL routes are served without an operator session', () => {
+describe('signed-URL routes are served without an administrator session', () => {
   it('office registers /documents with auth:"custom" and declares it in public_paths', async () => {
     const { ctx, registered } = fakeContext({
       ...COMMON,

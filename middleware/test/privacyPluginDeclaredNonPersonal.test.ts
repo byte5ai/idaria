@@ -232,7 +232,7 @@ function shieldSees(config: string): { code: string; status: string; digest: str
   const classify = createShapeClassifier(rule === undefined ? {} : { nonPersonal: rule });
   const store = createDatasetStore({ classify, buildDigest, turnId: 't-2588' });
   const rows = [
-    { status: 'refused', code: 'crm_no_caller', next_step: 'ask_operator', contact: 'Jana Kowalczyk' },
+    { status: 'refused', code: 'crm_no_caller', next_step: 'ask_admin', contact: 'Jana Kowalczyk' },
     { status: 'done', code: 'crm_ok', next_step: 'none', contact: 'Ole Brandt' },
   ];
   const { datasetId, digest } = store.internToolResult(TOOL, rows);
@@ -434,7 +434,7 @@ describe('ADR 0430 — override of a personal rating', () => {
     assert.equal(res.status, 200);
     const item = (await json<{ item: ListItem }>(res)).item;
     assert.equal(item.status, 'confirmed');
-    assert.equal(item.reasons[0]?.code, 'operator_override');
+    assert.equal(item.reasons[0]?.code, 'admin_override');
     assert.equal(npf(), 'crm_write:-/status');
     assert.equal(shieldSees(npf()).status, 'safe-cleartext');
 
@@ -442,8 +442,8 @@ describe('ADR 0430 — override of a personal rating', () => {
     assert.equal(audit['action'], 'privacy.field_override');
     assert.equal(audit['target'], 'privacy-field:crm_write:-/status');
     assert.deepEqual((audit['before'] as Record<string, unknown>)['reasons'], ['haiku_personal'], 'overlay codes are not overridden reasons');
-    assert.equal((audit['after'] as Record<string, unknown>)['basis'], 'operator_override');
-    assert.equal((await h.store.get(status.id))?.decision?.basis, 'operator_override');
+    assert.equal((audit['after'] as Record<string, unknown>)['basis'], 'admin_override');
+    assert.equal((await h.store.get(status.id))?.decision?.basis, 'admin_override');
     assert.ok(!JSON.stringify(h.audits).includes('refused'), 'no value in the audit');
 
     // The override stays reversible like every confirm.
@@ -571,7 +571,7 @@ describe('ADR 0430 — the declaration rides the tool registration', () => {
     assert.equal(lookup(TOOL)?.pluginId, PLUGIN_ID);
     assert.deepEqual([...(lookup(TOOL)?.fields ?? [])].sort(), ['code', 'status'], 'a PII column is never proposed');
     assert.deepEqual([...(lookup('crm_memo')?.fields ?? [])], ['operation']);
-    // Frozen copy: the plugin cannot change what the operator reviews.
+    // Frozen copy: the plugin cannot change what the administrator reviews.
     const own = ['status'];
     ctx.tools.register({ ...spec, name: 'crm_other' } as never, async () => '{}', { nonPersonalFields: own });
     own.push('contact');

@@ -492,8 +492,8 @@ describe('installDraft (B.6-1 orchestrator)', () => {
   });
 
   // #1455 — a builder install normally bumps the patch, but `spec.version` is
-  // operator-editable, so an older version can reach the ingest. The refusal is
-  // the operator's to fix (409), not a pipeline fault (500).
+  // administrator-editable, so an older version can reach the ingest. The refusal is
+  // the administrator's to fix (409), not a pipeline fault (500).
   it('conflict ingest code → reason conflict (downgrade_blocked)', async () => {
     const pipeline = makeFakePipeline({ store: h.store });
     const ingest = makeFakeIngest({

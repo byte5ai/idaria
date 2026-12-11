@@ -248,7 +248,7 @@ describe('McpOAuthService.describeAuth on discovery failures', () => {
   });
 });
 
-describe('MCP operator routes on discovery failures', () => {
+describe('MCP administrator routes on discovery failures', () => {
   const SERVER_ID = '44444444-4444-4444-8444-444444444443';
   let close: (() => Promise<void>) | undefined;
   const audits: Array<Record<string, unknown>> = [];
@@ -258,7 +258,7 @@ describe('MCP operator routes on discovery failures', () => {
     close = undefined;
   });
 
-  /** The operator router plus a real MCP endpoint answering every request with
+  /** The administrator router plus a real MCP endpoint answering every request with
    *  `upstreamStatus`, so the error reaching the route is the SDK's own. */
   async function harness(opts: {
     upstreamStatus: number;
@@ -333,7 +333,7 @@ describe('MCP operator routes on discovery failures', () => {
     const app = express();
     app.use(express.json());
     app.use(signedInAs());
-    app.use('/api/v1/operator', createAgentBuilderRouter(options));
+    app.use('/api/v1/admin', createAgentBuilderRouter(options));
     const api: Server = await new Promise((resolve) => {
       const s = app.listen(0, '127.0.0.1', () => resolve(s));
     });
@@ -342,7 +342,7 @@ describe('MCP operator routes on discovery failures', () => {
       upstream.closeAllConnections();
       await new Promise<void>((resolve) => upstream.close(() => resolve()));
     };
-    return `http://127.0.0.1:${String((api.address() as AddressInfo).port)}/api/v1/operator/mcp-servers/${SERVER_ID}`;
+    return `http://127.0.0.1:${String((api.address() as AddressInfo).port)}/api/v1/admin/mcp-servers/${SERVER_ID}`;
   }
 
   const unavailable = () =>

@@ -24,7 +24,7 @@ export const PROVENANCE_STANDARD = 'EU AI Act Art. 50';
 
 /**
  * Core-property `description` (docx `dc:description`, xlsx `description`).
- * Bilingual so the marker is legible to a German operator and an English
+ * Bilingual so the marker is legible to a German administrator and an English
  * OOXML tool alike.
  */
 export const PROVENANCE_DESCRIPTION =

@@ -206,7 +206,7 @@ describe('shouldWarnEmptyAdminAllowlist', () => {
   it('stays silent when entra is requested but its secrets are missing', () => {
     // The registry logs its own "skipping entra registration" line for this
     // case, naming the actual blocker. A second warning about a *different*
-    // secret only sends the operator after the wrong one.
+    // secret only sends the administrator after the wrong one.
     assert.equal(
       shouldWarnEmptyAdminAllowlist({
         authProviders: 'local,entra',

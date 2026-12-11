@@ -17,7 +17,7 @@
  * **cosine-only** — no Haiku judgement pass (auto-merge adds a deterministic
  * same-text check, ADR-0190). At ≥ 0.95 the content
  * overlap is high enough that one is a refinement/restatement of the
- * other; the operator picks `keep_a` / `keep_b` / `not_duplicate`.
+ * other; the administrator picks `keep_a` / `keep_b` / `not_duplicate`.
  *
  * Failure semantics: never throws. Errors logged on stderr.
  */
@@ -52,14 +52,14 @@ export interface MergeCandidateDetectorDeps {
   /**
    * Auto-merge threshold (ADR-0190). When set, a flagged MK pair is RESOLVED
    * automatically (the duplicate is retired via `resolveMergeCandidate`)
-   * instead of only being flagged for an operator — but only a NEAR-EXACT
+   * instead of only being flagged for an administrator — but only a NEAR-EXACT
    * pair: cosine at or above this value AND the same text on both sides once
    * case, whitespace and punctuation are ignored (a changed date, amount,
    * name or verdict is a correction, not a duplicate). SAFETY: only a
    * machine-made entry (auto-promoted, reaper, system) that no person has
    * corrected is ever retired; a hand-saved, user-corrected (`corrected_at`)
    * or `manuallyAuthored` (durable) entry is never deleted, and a pair of
-   * two such entries stays open for an operator.
+   * two such entries stays open for an administrator.
    * Two machine-made entries: the OLDER one wins. The resolution is audited
    * as `system:auto-merge` with the cosine as the reason.
    * Undefined → auto-merge disabled (flag-only, legacy behaviour).
@@ -84,7 +84,7 @@ const MACHINE_MADE_CREATED_BY = /^(auto:|system:|scratch-reaper)/;
 
 /**
  * True when a person saved the entry, corrected it (#1863 `corrected_at`),
- * or it is durable/operator-curated. An auto-promoted entry a person later
+ * or it is durable/admin-curated. An auto-promoted entry a person later
  * edited keeps `created_by: auto:…`, so the correction marker must count too.
  */
 export function isUserSaved(node: GraphNode): boolean {
@@ -129,7 +129,7 @@ export function createMergeCandidateDetector(
 
   /**
    * Pick which of two near-duplicate MKs to KEEP, or null to leave for an
-   * operator. ADR-0190: a hand-saved or durable (`manuallyAuthored`) entry is
+   * administrator. ADR-0190: a hand-saved or durable (`manuallyAuthored`) entry is
    * never the loser, and two of them are never auto-merged. Two machine-made
    * entries: the older one wins (it's the established one; the fresh
    * re-statement is the duplicate).

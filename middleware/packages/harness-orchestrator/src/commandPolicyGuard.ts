@@ -62,8 +62,8 @@ import { turnContext } from './turnContext.js';
 
 /**
  * Resolves the command policy in force for the current turn, or `undefined` when
- * the deployment has not installed one. Installed by whatever translates operator
- * config into a {@link CommandPolicy} (the operator rule UI — a documented
+ * the deployment has not installed one. Installed by whatever translates administrator
+ * config into a {@link CommandPolicy} (the administrator rule UI — a documented
  * follow-up); absent in every deployment that has not opted in.
  */
 export type CommandPolicyProvider = () => CommandPolicy | undefined;

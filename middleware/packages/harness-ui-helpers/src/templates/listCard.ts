@@ -1,6 +1,6 @@
 /**
  * renderListCard (B.12) — list-of-cards Tailwind-html-template for the
- * `library` render-mode. Operator picks this template in the Workspace's
+ * `library` render-mode. Administrator picks this template in the Workspace's
  * Pages-Tab; codegen emits an Express UiRouter that calls this helper with
  * the bound tool-output as `items`.
  *
@@ -35,9 +35,9 @@ export interface ListCardOptions {
    *      auto-unwrap target even when more arrays are present
    *    - anything else → renders the empty-state
    *
-   *  This auto-unwrap is operator-convenience: many tools return metadata
+   *  This auto-unwrap is administrator-convenience: many tools return metadata
    *  alongside their payload (`{ prs: [...], total_count: N }`); without
-   *  this, the operator would need to wire an `output_transform_slot`
+   *  this, the administrator would need to wire an `output_transform_slot`
    *  even for the obvious shapes. */
   readonly items: unknown;
   readonly itemTemplate: ListCardItemTemplate;
@@ -118,7 +118,7 @@ export function renderListCard(opts: ListCardOptions): HtmlFragment {
 }
 
 /**
- * Operator-convenience: if a field value contains no `${...}` marker AND
+ * Administrator-convenience: if a field value contains no `${...}` marker AND
  * looks like a bare property name (or dotted path), auto-wrap it as
  * `${item.<value>}`. Without this, `{ title: "title" }` would render the
  * literal word "title" on every card (a common mistake the Builder-Agent

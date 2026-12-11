@@ -24,7 +24,7 @@ export interface TeamsSsoGateOptions {
  * PURE Teams SSO: the gate reads `Authorization: Bearer` and nothing else. An
  * idaria session cookie neither opens a `'teams-sso'` route nor is consulted,
  * so the route has exactly one way in, and its handler always knows which
- * Teams user it is serving. (A route that also wants operator access registers
+ * Teams user it is serving. (A route that also wants administrator access registers
  * a second, `'session'` router on its own prefix — Builder codegen does that.)
  *
  * Every refusal is the same 401 with the same body. Why a token failed —

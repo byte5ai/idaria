@@ -172,7 +172,7 @@ describe('#2082 Agent Builder schedules as triggers (pg)', { skip: !pgAvailable 
     assert.equal(await triggerOf(row.id), undefined);
     assert.equal(notices.length, 1);
 
-    const renewed = await scheduler.renew(row.id, 'operator@test');
+    const renewed = await scheduler.renew(row.id, 'admin@test');
     assert.equal(renewed?.status, 'enabled');
     const t = await triggerOf(row.id);
     assert.equal(t?.until.getTime(), clock.getTime() + 30 * DAY);

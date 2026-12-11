@@ -23,8 +23,8 @@ import { signIn } from '../_helpers/requestIdentity.js';
 type FetchResponse = Awaited<ReturnType<typeof fetch>>;
 
 const PLUGIN = '@test/scoped';
-const OPERATOR = 'operator@example.com';
-const OPERATOR_UID = '5e4d3c2b-1a09-48f7-a6e5-d4c3b2a19087';
+const ADMIN = 'admin@example.com';
+const ADMIN_UID = '5e4d3c2b-1a09-48f7-a6e5-d4c3b2a19087';
 
 const DECLARED = extractPermissions(
   {
@@ -64,7 +64,7 @@ async function makeHarness(opts: { store?: InMemoryAccessScopeGrantStore | null 
   const app: Express = express();
   app.use(express.json());
   app.use((req: Request, _res: Response, next: NextFunction) => {
-    signIn(req, { email: OPERATOR, uid: OPERATOR_UID });
+    signIn(req, { email: ADMIN, uid: ADMIN_UID });
     next();
   });
   const stub = { names: () => [], counts: () => ({}) };
@@ -145,7 +145,7 @@ void describe('ADR 0424 — access scopes on the consent surface', () => {
         principals: ['group:HR', 'user:erika.musterfrau@example.com'],
       });
       const rows = await h.store.listForPlugin(PLUGIN);
-      assert.ok(rows.every((row) => row.grantedBy === OPERATOR));
+      assert.ok(rows.every((row) => row.grantedBy === ADMIN));
       assert.deepEqual(
         h.auditRows.map((r) => [r.action, r.target, r.after]),
         [
@@ -153,7 +153,7 @@ void describe('ADR 0424 — access scopes on the consent surface', () => {
           ['access_scope.grant', `plugin:${PLUGIN}`, { plugin: PLUGIN, scope: 'hr.absences', principal: 'user:erika.musterfrau@example.com' }],
         ],
       );
-      assert.equal(h.auditRows[0]?.actor.email, OPERATOR);
+      assert.equal(h.auditRows[0]?.actor.email, ADMIN);
       assert.deepEqual(h.reactivations, [], 'a change of bindings alone does not re-activate the plugin');
     } finally {
       await h.close();

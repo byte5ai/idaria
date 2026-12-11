@@ -7,7 +7,7 @@
  *     It gets the MCP SDK's curated base (`StdioClientTransport` always merges
  *     `getDefaultEnvironment()`: HOME, LOGNAME, PATH, SHELL, TERM, USER — no
  *     secrets), the locale variables below, and the row's own config env
- *     (operator values + Vault secrets, epic #459). That holds everywhere,
+ *     (administrator values + Vault secrets, epic #459). That holds everywhere,
  *     including from-source runs and the desktop app.
  *
  *  2. **OS user.** With `runAsUser` set (the container image sets
@@ -47,7 +47,7 @@ export const MCP_STDIO_LOCALE_ENV_KEYS: readonly string[] = ['LANG', 'LC_ALL', '
 /**
  * #2414 / ADR-0402 — variables a row's config may not set: reserved runtime,
  * loader and shell variables that act on how the server starts rather than on
- * the server. Best effort, a second line behind the operator who writes the
+ * the server. Best effort, a second line behind the administrator who writes the
  * command (ADR-0211); checked when the config is saved and before every spawn.
  */
 export const MCP_STDIO_RESERVED_ENV_KEYS: readonly string[] = [

@@ -365,7 +365,7 @@ describe('Profile-Bundle v1', () => {
       }
       assert.equal(ingestInputs.length, 1);
       // #1455 — a bundle pins an exact version, which may be older than what
-      // this host has installed. The pin is the operator's explicit choice, so
+      // this host has installed. The pin is the administrator's explicit choice, so
       // the importer carries the downgrade consent rather than failing the
       // import on the new guard.
       assert.equal(ingestInputs[0]!.allowDowngrade, true);

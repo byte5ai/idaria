@@ -6,14 +6,14 @@
  * ------------------------------------------
  * An empty list and an unavailable list must never look the same. A picker
  * that renders `[]` because the connector is too old, or because nobody has
- * signed in, tells the operator their tenant has no teams — which is a lie,
+ * signed in, tells the administrator their tenant has no teams — which is a lie,
  * and a lie that makes them go looking in the wrong place. So every listing
  * is a discriminated union: either `available: true` with items (`[]` then
  * genuinely meaning "none"), or `available: false` with a REASON the UI turns
  * into one sentence explaining what to do about it.
  *
  * That is also why nothing here throws. An enumeration is a convenience over
- * a field the operator can still type into; a 500 from the convenience must
+ * a field the administrator can still type into; a 500 from the convenience must
  * not take the field down with it.
  *
  * TEAMS AND CHATS DEGRADE INDEPENDENTLY
@@ -29,7 +29,7 @@
  * A SPENT ACCESS TOKEN IS NOT A MISSING SIGN-IN
  * ---------------------------------------------
  * This listing used to report an expired access token as `sign_in_required`,
- * which put an operator who was demonstrably signed in — account on screen,
+ * which put an administrator who was demonstrably signed in — account on screen,
  * tenant sign-in green — in front of the sentence "sign in once". It was
  * wrong twice over: the sign-in existed, and the expiry needed no human at
  * all, only the refresh the catalogue upload had been doing since #924.
@@ -45,7 +45,7 @@
  * the only error it ever threw and {@link classifyListingFailure}'s scope
  * branch could not be reached however correctly it was ordered. With a live
  * token the connector gets far enough to notice a missing `Chat.ReadBasic`,
- * and the operator is finally told the thing that is actually true.
+ * and the administrator is finally told the thing that is actually true.
  */
 
 import {
@@ -175,12 +175,12 @@ export interface TeamsTargetDirectoryOptions {
  *
  * The delegated guards come first because they are the only ones that name a
  * HUMAN ACTION: "sign in", "grant consent". Reporting any of those as
- * `lookup_failed` would put an operator in front of a retry button for a
+ * `lookup_failed` would put an administrator in front of a retry button for a
  * condition no retry can fix.
  *
  * ON THE ORDER, AND ON WHAT THE ORDER CANNOT DO. It is written most-specific
  * first, and that is right — but ordering alone never made `scope_missing`
- * reachable for the operator who reported this. Only ONE error is ever
+ * reachable for the administrator who reported this. Only ONE error is ever
  * thrown, and while the access token was spent that error was always the
  * expiry: the connector will not scope-check a credential it cannot
  * authenticate. What made the scope answer reachable is the refresh in
@@ -232,7 +232,7 @@ function errorMessage(err: unknown): string {
  * Both listings, each degraded on its own.
  *
  * Deliberately sequential rather than `Promise.all`: these are two Graph
- * enumerations fired from an operator screen that may be polled, and the
+ * enumerations fired from an administrator screen that may be polled, and the
  * throttling budget they share is the connector's. The latency of one extra
  * round trip is not worth a 429 that turns BOTH halves into `lookup_failed`.
  */

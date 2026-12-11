@@ -2,8 +2,8 @@
  * Issue #438 — POST/GET /api/public/v1/admin/keys, POST .../:id/revoke.
  *
  * Deliberately NOT exempted in `middleware/src/auth/publicPaths.ts` (only
- * `/api/public/v1/chat` is) — key lifecycle is an operator action, meant to
- * stay behind the same session an operator uses everywhere else. `core.registerRouter`
+ * `/api/public/v1/chat` is) — key lifecycle is an administrator action, meant to
+ * stay behind the same session an administrator uses everywhere else. `core.registerRouter`
  * (the kernel API this router is mounted through, in `plugin.ts`) applies
  * only an active/inactive gate, never authentication itself — see the
  * `RoutesAccessor` doc comment on `PluginContext` ("the kernel does not
@@ -20,29 +20,29 @@
  * worth replacing with an explicit one.
  *
  * The middleware below adds that explicit, non-implicit gate: it calls
- * `ctx.operatorAuth` (`@idaria/plugin-api`, kernel-published, wraps the
+ * `ctx.adminSession` (`@idaria/plugin-api`, kernel-published, wraps the
  * exact same verification logic `requireAuth` uses for `/api/v1/*`) on every
  * request, BEFORE any handler runs, and fails closed — refuses to serve at
- * all (`503`) — if the host never wired an `operatorAuth` accessor into this
+ * all (`503`) — if the host never wired an `adminSession` accessor into this
  * plugin's context. Missing/invalid session → `401`, in the same
  * `{code, message}` shape `requireAuth` itself returns. That guarantee no
  * longer depends on mount order or on this path staying out of
  * `publicPaths.ts` — it travels with the router regardless.
  *
  * Issue #439 added `scopes` to creation and to the listing, on top of — never
- * instead of — that operator-session gate. Omitting `scopes` yields
+ * instead of — that admin-session gate. Omitting `scopes` yields
  * `LEGACY_DEFAULT_SCOPES` (the exact capability set a key minted before scopes
- * existed had), so existing operator tooling that posts `{label}` keeps
+ * existed had), so existing administrator tooling that posts `{label}` keeps
  * producing working keys.
  *
  * Issues #1327–#1329 (cluster C08):
  *  - scopes must be KNOWN (`isKnownScope`, the catalog in
  *    `@idaria/api-key-auth`), not merely well-formed; `GET /scopes` serves the
  *    catalog to the admin UI;
- *  - `expiresAt` on create, `createdBy` from the operator session, and
+ *  - `expiresAt` on create, `createdBy` from the administrator session, and
  *    `DELETE /:id` for revoked or expired keys;
  *  - create, revoke and delete write `api_key.*` rows to the kernel's
- *    `admin_audit` via `operatorAuth.recordAdminAction` (actor resolved by the
+ *    `admin_audit` via `adminSession.recordAdminAction` (actor resolved by the
  *    kernel from the cookie, never the token or its hash);
  *  - the per-key usage log is readable (`GET /:id/usage`) and the list carries
  *    `lastUsedAt`.
@@ -50,7 +50,7 @@
 
 import { Router } from 'express';
 import type { NextFunction, Request, Response } from 'express';
-import type { OperatorAdminAuditEntry, OperatorAuthAccessor } from '@idaria/plugin-api';
+import type { AdminAuditEntry, AdminSessionAccessor } from '@idaria/plugin-api';
 import { z } from 'zod';
 import type { ApiKeyPublicView, ApiKeyStore, AuditLog } from '@idaria/api-key-auth';
 import { isKnownScope, listApiKeyScopes } from '@idaria/api-key-auth';
@@ -64,7 +64,7 @@ const CreateKeyRequestSchema = z.object({
   label: z.string().min(1).max(120).optional(),
   rateLimitPerMinute: z.number().int().positive().max(6000).optional(),
   // Validated here (400 on a typo) rather than letting the store's
-  // `assertValidScopes` throw into a 500 — operator input is user input.
+  // `assertValidScopes` throw into a 500 — administrator input is user input.
   //
   // #1327: KNOWN, not just well-formed. `isKnownScope` admits the built-ins,
   // plugin-registered scopes and `mcp:write:<tool>`; `foo:bar` or `chat:wirte`
@@ -72,7 +72,7 @@ const CreateKeyRequestSchema = z.object({
   //
   // `.min(1)`: an explicitly-supplied empty array is rejected, never resolved
   // to a default. A zero-capability key is not a useful thing to mint, so `[]`
-  // is far more likely an operator slip or a buggy client than a deliberate
+  // is far more likely an administrator slip or a buggy client than a deliberate
   // request — and the alternatives are both worse. Granting the legacy default
   // would hand chat access to someone who asked for none, while minting a key
   // with no scopes would produce a credential that silently 403s forever,
@@ -124,7 +124,7 @@ export interface AdminKeysRouterOptions {
 
 export function createAdminKeysRouter(
   apiKeys: ApiKeyStore,
-  operatorAuth: OperatorAuthAccessor | undefined,
+  adminSession: AdminSessionAccessor | undefined,
   opts: AdminKeysRouterOptions = {},
 ): Router {
   const router = Router();
@@ -142,25 +142,25 @@ export function createAdminKeysRouter(
     return run;
   }
 
-  // Fail-closed operator-session gate, applied to every route below. This
+  // Fail-closed admin-session gate, applied to every route below. This
   // is the ENTIRE auth story for this router — see the module doc comment
   // above for why relying on publicPaths.ts alone was wrong.
   // `router` is called from the check and is no layer after it, so a refusal
   // leaves nothing to continue with (ADR 0449).
   const gated = Router();
   gated.use((req: Request, res: Response, next: NextFunction) => {
-    if (!operatorAuth) {
-      // No kernel-published operatorAuth (e.g. an older host, or a narrow
+    if (!adminSession) {
+      // No kernel-published adminSession (e.g. an older host, or a narrow
       // test/migration context that never wired one) — refuse to serve
       // rather than silently mounting with no auth check at all.
       res.status(503).json({
-        code: 'operator_auth.unavailable',
-        message: 'operator auth unavailable',
+        code: 'admin_session.unavailable',
+        message: 'admin auth unavailable',
       });
       return;
     }
     const cookieHeader = req.headers.cookie;
-    return operatorAuth.hasValidSession(cookieHeader).then(
+    return adminSession.hasValidSession(cookieHeader).then(
       (valid) => {
         if (valid) {
           router(req, res, next);
@@ -186,10 +186,10 @@ export function createAdminKeysRouter(
 
   /** #1329 — one `admin_audit` row. The action already happened, so a failed
    *  write is logged loudly rather than turned into an error response that
-   *  would invite the operator to repeat it. */
-  async function audit(req: Request, entry: OperatorAdminAuditEntry): Promise<void> {
-    const written = operatorAuth?.recordAdminAction
-      ? await operatorAuth.recordAdminAction(req.headers.cookie, entry)
+   *  would invite the administrator to repeat it. */
+  async function audit(req: Request, entry: AdminAuditEntry): Promise<void> {
+    const written = adminSession?.recordAdminAction
+      ? await adminSession.recordAdminAction(req.headers.cookie, entry)
       : false;
     if (!written) {
       log(`[channel-api] admin_audit row for ${entry.action} ${entry.target} NOT written`);
@@ -238,7 +238,7 @@ export function createAdminKeysRouter(
       });
       return;
     }
-    const principal = await operatorAuth?.sessionPrincipal?.(req.headers.cookie);
+    const principal = await adminSession?.sessionPrincipal?.(req.headers.cookie);
     const created = await apiKeys.create({
       ...parsed.data,
       ...(principal ? { createdBy: principal } : {}),
@@ -248,7 +248,7 @@ export function createAdminKeysRouter(
       target: `api-key:${created.record.id}`,
       after: auditView(created.record),
     });
-    // The plaintext token is returned exactly once, here. The operator must
+    // The plaintext token is returned exactly once, here. The administrator must
     // copy it now — only its hash is ever stored.
     res.status(201).json({ key: created.record, token: created.token });
   });

@@ -27,7 +27,7 @@ import { listenLoopback } from '../_helpers/listenLoopback.js';
  *
  * The endpoint shipped in W2-3 was inert: bindings drove every authorization
  * decision and nothing could write one. These tests cover the writer and the
- * operator router that exposes it, and they are pointed at the two ways this
+ * administrator router that exposes it, and they are pointed at the two ways this
  * unit can go wrong rather than at line coverage:
  *
  *   1. The router is a WRITE path to the table that decides what an
@@ -35,7 +35,7 @@ import { listenLoopback } from '../_helpers/listenLoopback.js';
  *      binding allowlist is decoration. Hence a real express mount with NO
  *      `requireAuth` anywhere — the only arrangement in which a missing gate is
  *      observable at all.
- *   2. If the writer accepts something the reader rejects, the operator gets a
+ *   2. If the writer accepts something the reader rejects, the administrator gets a
  *      binding that looks configured and grants nothing. Hence the drift tests,
  *      which assert against the READER, not against a copied rule set.
  */
@@ -48,11 +48,11 @@ const VALID_INPUT = {
   writeRateLimitPerMinute: 5,
 };
 
-function alwaysValidOperatorAuth(): { hasValidSession(): Promise<boolean> } {
+function alwaysValidAdminSession(): { hasValidSession(): Promise<boolean> } {
   return { async hasValidSession() { return true; } };
 }
 
-function neverValidOperatorAuth(): { hasValidSession(): Promise<boolean> } {
+function neverValidAdminSession(): { hasValidSession(): Promise<boolean> } {
   return { async hasValidSession() { return false; } };
 }
 
@@ -60,7 +60,7 @@ function neverValidOperatorAuth(): { hasValidSession(): Promise<boolean> } {
  *  reaches a handler did so through the router's OWN `router.use`. */
 async function mountRouter(opts: {
   store?: PublicMcpKeyBindingAdminStore | undefined;
-  operatorAuth?: { hasValidSession(cookie: string | undefined): Promise<boolean> };
+  adminSession?: { hasValidSession(cookie: string | undefined): Promise<boolean> };
   existence?: BindingExistenceCheck;
   audits?: AuditEntryInput[];
 }): Promise<{ server: Server; baseUrl: string }> {
@@ -70,7 +70,7 @@ async function mountRouter(opts: {
     '/public-mcp-bindings',
     createPublicMcpBindingsRouter({
       getStore: () => opts.store,
-      ...(opts.operatorAuth ? { operatorAuth: opts.operatorAuth } : {}),
+      ...(opts.adminSession ? { adminSession: opts.adminSession } : {}),
       ...(opts.existence ? { existence: opts.existence } : {}),
       ...(opts.audits ? { audit: { record: async (entry) => { opts.audits?.push(entry); } } } : {}),
     }),
@@ -121,8 +121,8 @@ describe('publicMcpBindingsRouter — a check that fails', () => {
       const app = express();
       app.use(failingCheck(where));
       const getStore = () => void reached++;
-      for (const operatorAuth of [neverValidOperatorAuth(), undefined]) {
-        app.use(createPublicMcpBindingsRouter({ getStore, ...(operatorAuth ? { operatorAuth } : {}) }));
+      for (const adminSession of [neverValidAdminSession(), undefined]) {
+        app.use(createPublicMcpBindingsRouter({ getStore, ...(adminSession ? { adminSession } : {}) }));
       }
       app.use((_req, res) => void res.sendStatus(404));
       const server = await listenLoopback(app);
@@ -135,7 +135,7 @@ describe('publicMcpBindingsRouter — a check that fails', () => {
   }
 });
 
-describe('publicMcpBindingsRouter — fails closed without operatorAuth', () => {
+describe('publicMcpBindingsRouter — fails closed without adminSession', () => {
   let server: Server;
   let baseUrl: string;
 
@@ -148,10 +148,10 @@ describe('publicMcpBindingsRouter — fails closed without operatorAuth', () => 
     await new Promise<void>((r) => server.close(() => r()));
   });
 
-  it('GET / → 503 operator_auth.unavailable', async () => {
+  it('GET / → 503 admin_session.unavailable', async () => {
     const res = await fetch(baseUrl);
     assert.equal(res.status, 503);
-    assert.equal(((await res.json()) as { code: string }).code, 'operator_auth.unavailable');
+    assert.equal(((await res.json()) as { code: string }).code, 'admin_session.unavailable');
   });
 
   /** The one that matters: an unwired host must not leave a write path to the
@@ -175,14 +175,14 @@ describe('publicMcpBindingsRouter — fails closed without operatorAuth', () => 
   });
 });
 
-describe('publicMcpBindingsRouter — operator-session gate', () => {
+describe('publicMcpBindingsRouter — admin-session gate', () => {
   let server: Server;
   let baseUrl: string;
   let store: PublicMcpKeyBindingAdminStore;
 
   before(async () => {
     store = createInMemoryPublicMcpKeyBindingAdminStore();
-    ({ server, baseUrl } = await mountRouter({ store, operatorAuth: neverValidOperatorAuth() }));
+    ({ server, baseUrl } = await mountRouter({ store, adminSession: neverValidAdminSession() }));
   });
   after(async () => {
     await new Promise<void>((r) => server.close(() => r()));
@@ -214,7 +214,7 @@ describe('publicMcpBindingsRouter — operator-session gate', () => {
     await withRouter(
       {
         store: createInMemoryPublicMcpKeyBindingAdminStore(),
-        operatorAuth: {
+        adminSession: {
           async hasValidSession() {
             throw new Error('accessor blew up');
           },
@@ -236,7 +236,7 @@ describe('publicMcpBindingsRouter — CRUD (auth stubbed valid)', () => {
 
   before(async () => {
     store = createInMemoryPublicMcpKeyBindingAdminStore();
-    ({ server, baseUrl } = await mountRouter({ store, operatorAuth: alwaysValidOperatorAuth() }));
+    ({ server, baseUrl } = await mountRouter({ store, adminSession: alwaysValidAdminSession() }));
   });
   after(async () => {
     await new Promise<void>((r) => server.close(() => r()));
@@ -261,7 +261,7 @@ describe('publicMcpBindingsRouter — CRUD (auth stubbed valid)', () => {
 
   /**
    * The read/write drift guard, at the HTTP boundary. A binding the enforcement
-   * path would refuse must be refused at creation too — otherwise the operator
+   * path would refuse must be refused at creation too — otherwise the administrator
    * saves it, the UI shows it, and the integration silently reaches nothing.
    */
   it('rejects a binding the READER would refuse, with 400 and no row', async () => {
@@ -296,7 +296,7 @@ describe('publicMcpBindingsRouter — CRUD (auth stubbed valid)', () => {
 
   /**
    * `normalizeBindingRow` resolves a tool named in BOTH lists to WRITE. The
-   * admin path persists that resolution, so the row an operator reads back says
+   * admin path persists that resolution, so the row an administrator reads back says
    * what the endpoint will actually enforce. Persisting the raw submission
    * would leave `read_tools` naming a tool that in fact requires
    * `mcp:write:<tool>`.
@@ -334,7 +334,7 @@ describe('publicMcpBindingsRouter — CRUD (auth stubbed valid)', () => {
     };
     assert.equal(binding.enabled, false);
     // The point of parking over deleting: the configured reach survives, so an
-    // operator can see what the integration used to have and restore it.
+    // administrator can see what the integration used to have and restore it.
     assert.deepEqual(binding.readTools, ['query_crm']);
     assert.deepEqual(binding.writeTools, ['create_lead']);
 
@@ -353,7 +353,7 @@ describe('publicMcpBindingsRouter — CRUD (auth stubbed valid)', () => {
 
   it('503s when there is no store (no graph pool), rather than pretending to save', async () => {
     await withRouter(
-      { store: undefined, operatorAuth: alwaysValidOperatorAuth() },
+      { store: undefined, adminSession: alwaysValidAdminSession() },
       async (url) => {
         const res = await fetch(url, {
           method: 'POST',
@@ -402,12 +402,12 @@ function seededRow(keyId: string, agentId: string): PublicMcpKeyBindingAdminRow 
 }
 
 describe('publicMcpBindingsRouter — #571 id existence (agent hard-reject, key warning)', () => {
-  const auth = alwaysValidOperatorAuth();
+  const auth = alwaysValidAdminSession();
 
   it('POST with an agent the registry does not know → 400 agent_not_found, and NO row', async () => {
     const store = createInMemoryPublicMcpKeyBindingAdminStore();
     await withRouter(
-      { store, operatorAuth: auth, existence: existenceOf(['sales'], ['key-1']) },
+      { store, adminSession: auth, existence: existenceOf(['sales'], ['key-1']) },
       async (url) => {
         const res = await postBinding(url, { ...VALID_INPUT, agentId: 'saels' });
         assert.equal(res.status, 400);
@@ -420,7 +420,7 @@ describe('publicMcpBindingsRouter — #571 id existence (agent hard-reject, key 
   it('POST with a key the vault does not hold → still created, carrying a key_id_unknown WARNING', async () => {
     const store = createInMemoryPublicMcpKeyBindingAdminStore();
     await withRouter(
-      { store, operatorAuth: auth, existence: existenceOf(['sales'], ['some-other-key']) },
+      { store, adminSession: auth, existence: existenceOf(['sales'], ['some-other-key']) },
       async (url) => {
         const res = await postBinding(url, VALID_INPUT); // key-1 is not in the vault set
         assert.equal(res.status, 201, 'an unknown key is a warning, not a rejection');
@@ -437,7 +437,7 @@ describe('publicMcpBindingsRouter — #571 id existence (agent hard-reject, key 
   it('POST with BOTH ids unknown → the agent reject wins; no row, no key warning reached', async () => {
     const store = createInMemoryPublicMcpKeyBindingAdminStore();
     await withRouter(
-      { store, operatorAuth: auth, existence: existenceOf(['sales'], ['key-1']) },
+      { store, adminSession: auth, existence: existenceOf(['sales'], ['key-1']) },
       async (url) => {
         const res = await postBinding(url, { keyId: 'ghost', agentId: 'ghost' });
         assert.equal(res.status, 400);
@@ -450,7 +450,7 @@ describe('publicMcpBindingsRouter — #571 id existence (agent hard-reject, key 
   it('POST with both ids resolvable → 201 and NO warnings field (unchanged happy path)', async () => {
     const store = createInMemoryPublicMcpKeyBindingAdminStore();
     await withRouter(
-      { store, operatorAuth: auth, existence: existenceOf(['sales'], ['key-1']) },
+      { store, adminSession: auth, existence: existenceOf(['sales'], ['key-1']) },
       async (url) => {
         const res = await postBinding(url, VALID_INPUT);
         assert.equal(res.status, 201);
@@ -469,7 +469,7 @@ describe('publicMcpBindingsRouter — #571 id existence (agent hard-reject, key 
       seededRow('key-1', 'sales'),
     ]);
     await withRouter(
-      { store, operatorAuth: auth, existence: existenceOf(['sales'], ['key-1']) },
+      { store, adminSession: auth, existence: existenceOf(['sales'], ['key-1']) },
       async (url) => {
         const { bindings } = (await (await fetch(url)).json()) as {
           bindings: { keyId: string; warnings?: { code: string }[] }[];
@@ -490,7 +490,7 @@ describe('publicMcpBindingsRouter — #571 id existence (agent hard-reject, key 
   it('an unreadable source (undefined sets) neither rejects the agent nor invents warnings', async () => {
     const store = createInMemoryPublicMcpKeyBindingAdminStore();
     await withRouter(
-      { store, operatorAuth: auth, existence: existenceOf(undefined, undefined) },
+      { store, adminSession: auth, existence: existenceOf(undefined, undefined) },
       async (url) => {
         const res = await postBinding(url, { ...VALID_INPUT, agentId: 'anything' });
         assert.equal(res.status, 201, 'cannot-tell must never become a rejection');
@@ -502,7 +502,7 @@ describe('publicMcpBindingsRouter — #571 id existence (agent hard-reject, key 
 
   it('with no existence wired at all, every id is accepted (pre-#571 behaviour preserved)', async () => {
     const store = createInMemoryPublicMcpKeyBindingAdminStore();
-    await withRouter({ store, operatorAuth: auth }, async (url) => {
+    await withRouter({ store, adminSession: auth }, async (url) => {
       const res = await postBinding(url, { ...VALID_INPUT, agentId: 'whatever' });
       assert.equal(res.status, 201);
     });
@@ -558,7 +558,7 @@ describe('validateBindingInput — the admin path cannot drift from the reader',
 
   /** A PARKED binding is not an invalid one. `normalizeBindingRow` resolves
    *  `enabled: false` to `undefined` by design, so validating with the
-   *  operator's own flag would make "save as disabled" impossible. */
+   *  administrator's own flag would make "save as disabled" impossible. */
   it('accepts enabled:false — parking is a stored state, not a validation failure', () => {
     const validated = validateBindingInput({ ...VALID_INPUT, enabled: false });
     assert.equal(validated.ok, true);
@@ -567,7 +567,7 @@ describe('validateBindingInput — the admin path cannot drift from the reader',
 
   /**
    * The FINDING-1 root cause, at the unit that caused it. `enabled: input.enabled
-   * ?? true` turned "the operator said nothing about enabled" into "the operator
+   * ?? true` turned "the administrator said nothing about enabled" into "the administrator
    * asked for enabled", and the upsert then wrote that `true` over a parked row.
    * An omitted field must stay omitted all the way to the store, which is the
    * only place that knows what the row currently says.
@@ -610,7 +610,7 @@ describe('a revoked binding survives an upsert that omits `enabled`', () => {
    * The composition nobody tested. Two green tests already proved that revoke
    * parks rather than deletes, and that the writer defaults sensibly. Neither
    * asked the only question that matters operationally: after an incident
-   * revoke, does the NEXT save — from a stale tab, a second operator, a config
+   * revoke, does the NEXT save — from a stale tab, a second administrator, a config
    * replay, or the admin UI's own form, which does not round-trip `enabled` —
    * silently hand the key its whole allowlist back?
    */
@@ -643,7 +643,7 @@ describe('a revoked binding survives an upsert that omits `enabled`', () => {
 
   it('HTTP: POST / over a revoked binding leaves it revoked, and answers 200 not 201', async () => {
     const store = createInMemoryPublicMcpKeyBindingAdminStore();
-    await withRouter({ store, operatorAuth: alwaysValidOperatorAuth() }, async (url) => {
+    await withRouter({ store, adminSession: alwaysValidAdminSession() }, async (url) => {
       const created = await postBinding(url, VALID_INPUT);
       assert.equal(created.status, 201, 'a genuinely new binding is Created');
 
@@ -657,7 +657,7 @@ describe('a revoked binding survives an upsert that omits `enabled`', () => {
       assert.equal(
         resaved.status,
         200,
-        '201 Created over an existing row is the operator’s only hint they overwrote one',
+        '201 Created over an existing row is the administrator’s only hint they overwrote one',
       );
       const { binding } = (await resaved.json()) as { binding: { enabled: boolean } };
       assert.equal(binding.enabled, false, 'the parked row must still be parked');
@@ -675,7 +675,7 @@ describe('a revoked binding survives an upsert that omits `enabled`', () => {
     const audits: AuditEntryInput[] = [];
     await withRouter({
       store: { ...store, async get() { throw new Error('snapshot temporarily unavailable'); } },
-      operatorAuth: alwaysValidOperatorAuth(),
+      adminSession: alwaysValidAdminSession(),
       audits,
     }, async (url) => {
       const res = await fetch(`${url}/key-1/revoke`, { method: 'POST' });
@@ -687,9 +687,9 @@ describe('a revoked binding survives an upsert that omits `enabled`', () => {
     });
   });
 
-  it('HTTP: an operator who SAYS enabled:true gets the key back', async () => {
+  it('HTTP: an administrator who SAYS enabled:true gets the key back', async () => {
     const store = createInMemoryPublicMcpKeyBindingAdminStore();
-    await withRouter({ store, operatorAuth: alwaysValidOperatorAuth() }, async (url) => {
+    await withRouter({ store, adminSession: alwaysValidAdminSession() }, async (url) => {
       await postBinding(url, VALID_INPUT);
       await fetch(`${url}/key-1/revoke`, { method: 'POST' });
 
@@ -703,7 +703,7 @@ describe('a revoked binding survives an upsert that omits `enabled`', () => {
    *  depend on re-submitting the whole binding. */
   it('HTTP: POST /:keyId/restore un-parks, and 404s on an unknown key', async () => {
     const store = createInMemoryPublicMcpKeyBindingAdminStore();
-    await withRouter({ store, operatorAuth: alwaysValidOperatorAuth() }, async (url) => {
+    await withRouter({ store, adminSession: alwaysValidAdminSession() }, async (url) => {
       await postBinding(url, VALID_INPUT);
       await fetch(`${url}/key-1/revoke`, { method: 'POST' });
 
@@ -719,7 +719,7 @@ describe('a revoked binding survives an upsert that omits `enabled`', () => {
     await withRouter(
       {
         store: createInMemoryPublicMcpKeyBindingAdminStore(),
-        operatorAuth: neverValidOperatorAuth(),
+        adminSession: neverValidAdminSession(),
       },
       async (url) => {
         assert.equal((await fetch(`${url}/key-1/restore`, { method: 'POST' })).status, 401);
@@ -749,7 +749,7 @@ describe('writeRateLimitPerMinute is type-checked, never coerced', () => {
   ] as const) {
     it(`rejects ${label} with 400 rather than coercing it to a budget`, async () => {
       const store = createInMemoryPublicMcpKeyBindingAdminStore();
-      await withRouter({ store, operatorAuth: alwaysValidOperatorAuth() }, async (url) => {
+      await withRouter({ store, adminSession: alwaysValidAdminSession() }, async (url) => {
         const res = await postBinding(url, { ...VALID_INPUT, writeRateLimitPerMinute: value });
         assert.equal(res.status, 400, `${label} must not be coerced`);
         assert.equal(
@@ -763,7 +763,7 @@ describe('writeRateLimitPerMinute is type-checked, never coerced', () => {
 
   it('an omitted rate limit still takes the migration default', async () => {
     const store = createInMemoryPublicMcpKeyBindingAdminStore();
-    await withRouter({ store, operatorAuth: alwaysValidOperatorAuth() }, async (url) => {
+    await withRouter({ store, adminSession: alwaysValidAdminSession() }, async (url) => {
       const res = await postBinding(url, {
         keyId: 'key-1',
         agentId: 'sales',
@@ -778,7 +778,7 @@ describe('writeRateLimitPerMinute is type-checked, never coerced', () => {
 
   it('an explicit 0 is still honoured — a deliberate zero budget is legitimate', async () => {
     const store = createInMemoryPublicMcpKeyBindingAdminStore();
-    await withRouter({ store, operatorAuth: alwaysValidOperatorAuth() }, async (url) => {
+    await withRouter({ store, adminSession: alwaysValidAdminSession() }, async (url) => {
       const res = await postBinding(url, { ...VALID_INPUT, writeRateLimitPerMinute: 0 });
       assert.equal(res.status, 201);
       const { binding } = (await res.json()) as { binding: { writeRateLimitPerMinute: number } };
@@ -791,7 +791,7 @@ describe('writeRateLimitPerMinute is type-checked, never coerced', () => {
    *  "enable it". Silence is not an option for either field. */
   it('rejects a non-boolean `enabled` rather than silently ignoring it', async () => {
     const store = createInMemoryPublicMcpKeyBindingAdminStore();
-    await withRouter({ store, operatorAuth: alwaysValidOperatorAuth() }, async (url) => {
+    await withRouter({ store, adminSession: alwaysValidAdminSession() }, async (url) => {
       for (const bad of ['false', 0, null, []] as const) {
         const res = await postBinding(url, { ...VALID_INPUT, enabled: bad });
         assert.equal(res.status, 400, `enabled: ${JSON.stringify(bad)} must be refused`);
@@ -802,7 +802,7 @@ describe('writeRateLimitPerMinute is type-checked, never coerced', () => {
   });
 });
 
-// ── FINDING 3: driver text must not reach the operator's browser ─────────────
+// ── FINDING 3: driver text must not reach the administrator's browser ─────────────
 
 describe('a store failure returns a generic 500, not the driver message', () => {
   function explodingStore(): PublicMcpKeyBindingAdminStore {
@@ -829,7 +829,7 @@ describe('a store failure returns a generic 500, not the driver message', () => 
   ] as const) {
     it(`${label} leaks neither table, column, constraint nor host`, async () => {
       await withRouter(
-        { store: explodingStore(), operatorAuth: alwaysValidOperatorAuth() },
+        { store: explodingStore(), adminSession: alwaysValidAdminSession() },
         async (url) => {
           const res = await call(url);
           assert.equal(res.status, 500);
@@ -975,7 +975,7 @@ describe('the writer sets updated_at explicitly (migration 0033 has no trigger)'
     const positions = [...values.matchAll(/\$(\d+)/g)].map((m) => Number(m[1]));
     const bound = positions.map((p) => stmt.params[p - 1]);
     assert.deepEqual(bound.slice(0, 5), ['key-1', 'sales', ['query_crm'], ['create_lead'], 5]);
-    assert.equal(bound[5], false, 'the enabled column must bind the operator flag');
+    assert.equal(bound[5], false, 'the enabled column must bind the administrator flag');
   });
 
   /**
@@ -1050,11 +1050,11 @@ describe('the writer sets updated_at explicitly (migration 0033 has no trigger)'
 // ── #1949: replace needs consent; dead keys are named, not called typos ─────
 
 describe('publicMcpBindingsRouter — #1949 replace and key state', () => {
-  const auth = alwaysValidOperatorAuth();
+  const auth = alwaysValidAdminSession();
 
   it('POST over an existing binding without replace → 409 binding_exists, row untouched', async () => {
     const store = createInMemoryPublicMcpKeyBindingAdminStore();
-    await withRouter({ store, operatorAuth: auth }, async (url) => {
+    await withRouter({ store, adminSession: auth }, async (url) => {
       assert.equal((await postBinding(url, VALID_INPUT)).status, 201);
       const res = await postBinding(url, { ...VALID_INPUT, readTools: ['other_tool'] });
       assert.equal(res.status, 409);
@@ -1068,7 +1068,7 @@ describe('publicMcpBindingsRouter — #1949 replace and key state', () => {
 
   it('POST with replace: true overwrites and answers 200', async () => {
     const store = createInMemoryPublicMcpKeyBindingAdminStore();
-    await withRouter({ store, operatorAuth: auth }, async (url) => {
+    await withRouter({ store, adminSession: auth }, async (url) => {
       await postBinding(url, VALID_INPUT);
       const res = await postBinding(url, { ...VALID_INPUT, readTools: ['other_tool'], replace: true });
       assert.equal(res.status, 200);
@@ -1079,7 +1079,7 @@ describe('publicMcpBindingsRouter — #1949 replace and key state', () => {
 
   it('a non-boolean replace is a 400', async () => {
     const store = createInMemoryPublicMcpKeyBindingAdminStore();
-    await withRouter({ store, operatorAuth: auth }, async (url) => {
+    await withRouter({ store, adminSession: auth }, async (url) => {
       const res = await postBinding(url, { ...VALID_INPUT, replace: 'yes' });
       assert.equal(res.status, 400);
       assert.equal(((await res.json()) as { code: string }).code, 'replace_invalid_type');
@@ -1104,7 +1104,7 @@ describe('publicMcpBindingsRouter — #1949 replace and key state', () => {
     await store.upsert({ ...VALID_INPUT, keyId: 'key-expired' });
     await store.upsert({ ...VALID_INPUT, keyId: 'key-live' });
     await store.upsert({ ...VALID_INPUT, keyId: 'key-gone' });
-    await withRouter({ store, operatorAuth: auth, existence }, async (url) => {
+    await withRouter({ store, adminSession: auth, existence }, async (url) => {
       const { bindings } = (await (await fetch(url)).json()) as {
         bindings: { keyId: string; warnings?: { code: string }[] }[];
       };

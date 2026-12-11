@@ -257,7 +257,7 @@ export function createGrantVerificationService(deps: {
           if (grant.revoked_at !== null) return refused('revoked', 'this grant was revoked');
           if (!grant.scope_open) return refused('scope_ended', "this grant's execution scope has ended");
           if (grant.expired) return refused('expired', 'this grant has expired');
-          if (grant.killed) return refused('kill_switch', 'stopped by an operator');
+          if (grant.killed) return refused('kill_switch', 'stopped by an admin');
           if (!EXECUTION_GRANT_RULES[grant.kind].operations.includes(request.operation)) {
             return refused('operation_not_covered', `a '${grant.kind}' grant does not cover '${request.operation}'`);
           }

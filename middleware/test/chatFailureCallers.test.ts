@@ -2,7 +2,7 @@
  * ADR-0404 — every caller of `chat()` / `runTurn()` handles the two new
  * outcomes: a DEGRADED answer (a tool committed, a later step threw) is never
  * taken as a result and never repeated; a failed turn (`ChatTurnError`) keeps
- * its original detail in operator records only, joined by its reference.
+ * its original detail in administrator records only, joined by its reference.
  * The orchestrator side is pinned in `orchestrator/chatFailureContract.test.ts`.
  */
 import { strict as assert } from 'node:assert';
@@ -151,7 +151,7 @@ describe('ADR-0404 kernel callers: a degraded turn is no result and is not repea
     assert.equal(calls(), 1);
   });
 
-  it('a failed workflow step records the original detail and the reference (operator record)', () => {
+  it('a failed workflow step records the original detail and the reference (administrator record)', () => {
     const record = runErrorFromThrow(failed(), { stepKind: 'agent', ref: 'lena' });
     assert.equal(record.code, 'effect_threw');
     assert.match(record.message ?? '', /upstream 529 overloaded/);
@@ -166,7 +166,7 @@ describe('ADR-0404 kernel callers: a degraded turn is no result and is not repea
       get: () => ({ built: { bundle: { agent } } }),
     } as unknown as OrchestratorRegistry;
     const builder = new ConductorBuilderAgent({ getRegistry: () => registry });
-    await assert.rejects(() => builder.runTurn({ viewer: 'operator', message: 'hi' }), /did not finish after tools had already run \(tool_a\), reference ref-404/);
+    await assert.rejects(() => builder.runTurn({ viewer: 'admin', message: 'hi' }), /did not finish after tools had already run \(tool_a\), reference ref-404/);
     assert.equal(calls(), 1);
   });
 
@@ -277,7 +277,7 @@ describe('ADR-0404 trigger firings', () => {
   });
 });
 
-describe('ADR-0404 operator status card', () => {
+describe('ADR-0404 administrator status card', () => {
   it('shows the original detail and the reference of a failed turn', () => {
     const outcome = classifyTurnError(failed());
     assert.equal(outcome.errorCode, 'orchestrator_failure');

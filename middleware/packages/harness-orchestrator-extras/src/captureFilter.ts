@@ -5,7 +5,7 @@
  *
  *   1. strip `<private>...</private>` blocks (DSGVO hygiene — sensitive
  *      content must never reach the embedding sidecar or LLM scorers),
- *   2. parse + remove inline `<palaia-hint .../>` markers (operator-driven
+ *   2. parse + remove inline `<palaia-hint .../>` markers (administrator-driven
  *      classification override; tags must NOT pollute the embedding text),
  *   3. (optionally) call out to a Significance-Scorer (`level=normal` or
  *      `aggressive`) to receive a `[0,1]` score + `entry_type` suggestion,
@@ -50,7 +50,7 @@ export interface CaptureFilterDeps {
   defaultVisibility: Visibility;
   /** Threshold below which a turn is dropped at `level=normal/aggressive`.
    *  HANDOFF defaults: `0.2` for normal, `0.5` for aggressive. The bootstrap
-   *  picks the right number per level when the operator hasn't overridden
+   *  picks the right number per level when the administrator hasn't overridden
    *  it; passing it here keeps the filter ignorant of level-specific defaults. */
   significanceThreshold: number;
   /** Optional log sink. Defaults to `console.error`. */
@@ -86,7 +86,7 @@ export interface CaptureFilterDecision {
   passthrough: boolean;
 }
 
-/** Inline marker the operator/agent emits to override classification.
+/** Inline marker the admin/agent emits to override classification.
  *
  *   `<palaia-hint type="task" visibility="private" project="acme" force="true" />`
  *
@@ -121,7 +121,7 @@ export function stripPrivacy(text: string): {
 }
 
 /** Extract every `<palaia-hint />` tag from a single string. The first hint
- *  wins on conflicting attributes (operator-deterministic order). All tags
+ *  wins on conflicting attributes (administrator-deterministic order). All tags
  *  are removed from the returned `cleaned` text. */
 export function parseHints(text: string): {
   cleaned: string;
@@ -173,7 +173,7 @@ export function parseHints(text: string): {
 }
 
 /** Merge a list of hints into a single override view. First non-undefined
- *  attribute wins (operator-deterministic order); `force` is OR'd. */
+ *  attribute wins (administrator-deterministic order); `force` is OR'd. */
 function mergeHints(hints: readonly ParsedHint[]): ParsedHint {
   const merged: ParsedHint = { force: false };
   for (const h of hints) {
@@ -351,7 +351,7 @@ export class CaptureFilter {
   }
 }
 
-/** Default thresholds per level — used by the bootstrap when the operator
+/** Default thresholds per level — used by the bootstrap when the administrator
  *  hasn't overridden `capture_significance_threshold`. */
 export function defaultThresholdForLevel(level: CaptureLevel): number {
   switch (level) {

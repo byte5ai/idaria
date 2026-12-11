@@ -256,7 +256,7 @@ export const BUILTIN_LLM_PROVIDERS: ReadonlyArray<LlmProviderDescriptor> = [
   },
   {
     // #309 Shape 2 — the local official `claude` CLI driven as a keyless,
-    // tool-less completion provider on the operator's Claude subscription. Not
+    // tool-less completion provider on the administrator's Claude subscription. Not
     // an HTTP endpoint: the `claude-cli` adapter spawns `claude -p`. Keyless
     // (auth = host capability via `claude auth login`, surfaced on the
     // Subscription CLIs admin page); `baseURL` is unused by this adapter.

@@ -215,7 +215,7 @@ describe('ConductorWebhookEndpointStore (pg)', { skip: !pgAvailable }, () => {
 
       assert.equal(await store.claim('d-fresh', endpointId, cap), 'claimed');
       await store.setOutcome('d-fresh', endpointId, 'disabled');
-      // received_at is "now": an operator can re-enable the endpoint a second later,
+      // received_at is "now": an administrator can re-enable the endpoint a second later,
       // so unlike the abandoned-in-flight case there is nothing to wait out.
       assert.equal(await store.claim('d-fresh', endpointId, cap), 'claimed');
     });
@@ -231,7 +231,7 @@ describe('ConductorWebhookEndpointStore (pg)', { skip: !pgAvailable }, () => {
 
       const deliveries = await store.listDeliveries(endpointId, 10);
       assert.equal(deliveries.length, 1);
-      // The refusals an operator still needs to see — nobody redelivered this id, so
+      // The refusals an administrator still needs to see — nobody redelivered this id, so
       // the ledger keeps showing that the endpoint turned the sender away.
       assert.equal(deliveries[0]?.outcome, 'disabled');
     });

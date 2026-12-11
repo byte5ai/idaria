@@ -22,7 +22,7 @@ export interface RoutineRun {
   /**
    * Full agentic trace produced by `Orchestrator.runTurn`. Stored as
    * opaque JSONB so the store layer doesn't have to track every field
-   * the channel-sdk evolves over time. The Operator-UI viewer renders
+   * the channel-sdk evolves over time. The Admin-UI viewer renders
    * this with a generic JSON-tree component.
    */
   runTrace: unknown | null;
@@ -113,7 +113,7 @@ function rowToRun(row: RoutineRunRow): RoutineRun {
 
 /**
  * Per-run history with full agentic trace. Append-only: one row per
- * scheduled or manual trigger. Read by the Operator-UI to render the
+ * scheduled or manual trigger. Read by the Admin-UI to render the
  * per-routine run list and the single-run detail page (call-stack viewer).
  *
  * Failure model:

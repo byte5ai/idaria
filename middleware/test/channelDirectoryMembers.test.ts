@@ -15,7 +15,7 @@ import type {
 } from '@idaria/orchestrator';
 
 import { ChannelDirectoryRegistry } from '../src/channels/channelDirectoryRegistry.js';
-import { createOperatorChannelsRouter } from '../src/routes/operatorChannels.js';
+import { createAdminChannelsRouter } from '../src/routes/adminChannels.js';
 
 /**
  * `members` / `memberCount` passthrough — the optional member-resolution
@@ -24,7 +24,7 @@ import { createOperatorChannelsRouter } from '../src/routes/operatorChannels.js'
  *
  *   1. ChannelDirectoryRegistry.listAll() forwards the fields verbatim
  *      and omits them when the plugin did not set them.
- *   2. GET /api/v1/operator/channels maps them to `members` /
+ *   2. GET /api/v1/admin/channels maps them to `members` /
  *      `member_count` in the DTO; stale binding rows never carry them.
  */
 
@@ -137,8 +137,8 @@ async function makeRouteHarness(
   const app: Express = express();
   app.use(express.json());
   app.use(
-    '/api/v1/operator/channels',
-    createOperatorChannelsRouter({
+    '/api/v1/admin/channels',
+    createAdminChannelsRouter({
       getConfigStore: () => store,
       getRegistry: () => orchestratorRegistry,
       getDirectoryRegistry: () => directory,
@@ -158,7 +158,7 @@ async function makeRouteHarness(
   };
 }
 
-describe('GET /api/v1/operator/channels members mapping', () => {
+describe('GET /api/v1/admin/channels members mapping', () => {
   let harness: Harness | undefined;
   afterEach(async () => {
     await harness?.close();
@@ -176,7 +176,7 @@ describe('GET /api/v1/operator/channels members mapping', () => {
       { key: '28:bot-app-id', label: 'Teams Bot (all)' },
     ]);
 
-    const res = await fetch(`${harness.baseUrl}/api/v1/operator/channels`);
+    const res = await fetch(`${harness.baseUrl}/api/v1/admin/channels`);
     assert.equal(res.status, 200);
     const body = (await res.json()) as {
       channels: Array<Record<string, unknown>>;
@@ -203,7 +203,7 @@ describe('GET /api/v1/operator/channels members mapping', () => {
       [{ channelType: 'teams', channelKey: '19:gone@thread.skype', agentId: 'a1' }],
     );
 
-    const res = await fetch(`${harness.baseUrl}/api/v1/operator/channels`);
+    const res = await fetch(`${harness.baseUrl}/api/v1/admin/channels`);
     assert.equal(res.status, 200);
     const body = (await res.json()) as {
       channels: Array<Record<string, unknown>>;

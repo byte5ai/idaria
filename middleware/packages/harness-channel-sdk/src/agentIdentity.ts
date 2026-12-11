@@ -4,7 +4,7 @@
 // BotFather, a Discord application, a Slack app — each one IS one agent, with
 // that agent's name and avatar in the client. A channel plugin that can run
 // several bots side by side registers an {@link AgentIdentityProvider}; the
-// kernel's operator surface hands it the credentials an operator entered for
+// kernel's administrator surface hands it the credentials an administrator entered for
 // an agent; the plugin says which bot they are (`identify`, no side effect),
 // the kernel checks that the bot is free, the plugin starts it (`provision`),
 // and the kernel stores (agent, channel type, key).
@@ -20,11 +20,11 @@
 //     agents) carry `asChannelKey` = this key, which the provider honours or
 //     refuses (`supports.asChannelKey`).
 //
-// The credentials cross the kernel exactly once, from the operator's request
+// The credentials cross the kernel exactly once, from the administrator's request
 // to {@link AgentIdentityProvider.identify} / `provision`. The plugin keeps them in its own
 // vault; the kernel never stores or logs them.
 
-/** One input the operator fills in for an agent's bot (a token, an app id). */
+/** One input the administrator fills in for an agent's bot (a token, an app id). */
 export interface AgentIdentityField {
   /** Key in {@link AgentIdentityProvisionInput.credentials}. `[a-z][a-z0-9_]*`. */
   readonly key: string;
@@ -43,7 +43,7 @@ export interface AgentIdentityProvisionInput {
   readonly agentSlug: string;
   /** The agent's display name, for platforms where the bot's name can be set. */
   readonly agentDisplayName: string;
-  /** The operator's input, keyed by {@link AgentIdentityField.key}. */
+  /** The administrator's input, keyed by {@link AgentIdentityField.key}. */
   readonly credentials: Readonly<Record<string, string>>;
 }
 
@@ -77,7 +77,7 @@ export interface AgentIdentityDescription {
 export interface AgentIdentityRefusal {
   readonly ok: false;
   readonly code: AgentIdentityRefusalCode;
-  /** Operator-readable, no secret in it. ADR-0406 — a fixed sentence of the
+  /** Administrator-readable, no secret in it. ADR-0406 — a fixed sentence of the
    *  plugin, never the text of a platform error or a response body. */
   readonly message: string;
 }
@@ -90,7 +90,7 @@ export type AgentIdentityProvisionOutcome = { readonly ok: true } | AgentIdentit
 export interface AgentIdentityStatus {
   /** `running`: the plugin serves the bot. `stopped`: credentials missing or revoked. */
   readonly state: 'running' | 'stopped' | 'unknown';
-  /** Operator-readable, no secret in it. ADR-0406 — a fixed sentence of the
+  /** Administrator-readable, no secret in it. ADR-0406 — a fixed sentence of the
    *  plugin, never the text of a platform error or a response body. */
   readonly detail?: string;
 }
@@ -98,7 +98,7 @@ export interface AgentIdentityStatus {
 export interface AgentIdentityProvider {
   /** The channel type this provider serves (`telegram`). Never `teams`. */
   readonly channelType: string;
-  /** What the operator enters for one agent's bot. */
+  /** What the administrator enters for one agent's bot. */
   readonly fields: readonly AgentIdentityField[];
   /**
    * Check the credentials with the platform and say which bot they are.

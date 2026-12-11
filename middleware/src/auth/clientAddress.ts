@@ -7,7 +7,7 @@
  * `TRUSTED_PROXY_ADDRESSES` (§10o) `req.ip` is the LEFT-most `X-Forwarded-For`
  * entry — a value the client writes. A limiter keyed on it is a limiter the
  * caller resets with a header. That held when `trust proxy` was `true` and
- * still holds now that it names addresses: an operator who names their proxy
+ * still holds now that it names addresses: an administrator who names their proxy
  * to get the cookie `Secure` flag right (#1310) has not thereby said the
  * left-most entry is trustworthy. Same rule as `loopbackOnly.ts` (§10).
  *
@@ -63,7 +63,7 @@ export const DEFAULT_IPV6_PREFIX_BITS = 64;
 export const MIN_IPV6_PREFIX_BITS = 32;
 export const MAX_IPV6_PREFIX_BITS = 64;
 
-/** RFC 9110 token characters an operator plausibly uses in a header name. */
+/** RFC 9110 token characters an administrator plausibly uses in a header name. */
 const HEADER_NAME_RE = /^[A-Za-z0-9-]{1,64}$/;
 const XFF_RE = /^xff:(\d)$/;
 const IPV4_WITH_PORT_RE = /^(\d{1,3}(?:\.\d{1,3}){3}):\d{1,5}$/;

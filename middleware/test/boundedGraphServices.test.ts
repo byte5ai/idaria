@@ -453,7 +453,7 @@ describe('ADR-0044 · bounded memoryStore@1', () => {
       ['/memories/loose-alice.md', 'legacy note'],
       ['/memories/pairings/dm/u-a.json', '{}'],
       ['/memories/agents/@idaria/channel-teams/refs-alice.json', 'plugin-wide'],
-      ['/memories/ui-prefs/default/u-a/operator.json', 'prefs'],
+      ['/memories/ui-prefs/default/u-a/admin.json', 'prefs'],
     ] as const) {
       await store.createFile(path, content);
     }
@@ -525,7 +525,7 @@ describe('ADR-0044 · bounded memoryStore@1', () => {
       '/memories/contexts/atlas/user/u-a/n.md',
       '/memories/agents/@idaria/channel-teams/refs-alice.json',
       '/memories/Agents/@idaria/channel-teams/refs-alice.json',
-      '/memories/ui-prefs/default/u-a/operator.json',
+      '/memories/ui-prefs/default/u-a/admin.json',
       '/memories/loose-alice.md',
       '/memories/core/../orchestrators/atlas/secret-alice.md',
       '/memories//sessions/atlas/2026-11-25.md',

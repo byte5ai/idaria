@@ -13,7 +13,7 @@
  *
  * The list is CLOSED and core-owned: every entry is justified in
  * `test/auth/staticPublicPathsClosedSet.test.ts`, and a plugin that needs a
- * public path declares it in `permissions.public_paths` and has the operator
+ * public path declares it in `permissions.public_paths` and has the administrator
  * consent to it (`platform/publicPathGrants.ts`) instead of being added here.
  */
 
@@ -32,10 +32,10 @@ function pathPrefixPattern(path: string, opts: { trailingSlash?: boolean } = {})
 export const STATIC_PUBLIC_PATHS: readonly RegExp[] = [
   // Sign-in, renewal and the first-user wizard. Every route under it
   // authenticates itself; the wizard (`POST /api/v1/auth/setup`) with the
-  // operator's setup token (routes/authSetup.ts).
+  // administrator's setup token (routes/authSetup.ts).
   /^\/api\/v1\/auth(?:\/|$|\?)/,
   /^\/api\/auth(?:\/|$|\?)/,
-  // Spec 005 — kernel OAuth broker callback. The IdP redirects the operator's
+  // Spec 005 — kernel OAuth broker callback. The IdP redirects the administrator's
   // browser back here after consent; the session cookie may have lapsed during
   // the round-trip, so the route self-secures via the signed, single-use
   // `state` token. `/oauth/start` is NOT listed — it stays behind the gate.
@@ -54,7 +54,7 @@ export const STATIC_PUBLIC_PATHS: readonly RegExp[] = [
   // The entry above was written when `/api/messages` was the only webhook there
   // was. The multi-bot routes arrived without it being extended, so every
   // PROVISIONED bot 401'd here — `auth.missing`, the blanket OB-106 guard
-  // refusing a Bot-Framework bearer token because it is not an operator session
+  // refusing a Bot-Framework bearer token because it is not an administrator session
   // cookie — before its handler ever ran, while the legacy bot on
   // `/api/messages` kept working. That is the whole reason a freshly
   // provisioned Teams bot was silent.
@@ -73,7 +73,7 @@ export const STATIC_PUBLIC_PATHS: readonly RegExp[] = [
   TEAMS_MESSAGING_PATH_RE,
   // Epic #459 W9 — generic MCP-server OAuth callback (bugfix). Same shape as
   // the spec-005 kernel OAuth broker callback above: the provider (Notion,
-  // etc.) redirects the operator's browser back here after consent, and the
+  // etc.) redirects the administrator's browser back here after consent, and the
   // session cookie may be absent or expired by the time the round-trip
   // completes. The route self-secures via the signed, single-use `state`
   // param (see completeAuthorization in agentBuilder.ts) — it was simply
@@ -83,7 +83,7 @@ export const STATIC_PUBLIC_PATHS: readonly RegExp[] = [
   // W2-4 (issue #546) — the MCP Client ID Metadata Document. An authorization
   // server fetches this with no credential of ours (the whole point: the
   // `client_id` we hand it IS this URL, which it dereferences), so it must never
-  // sit behind an operator session. It carries no secret — only the redirect URI
+  // sit behind an administrator session. It carries no secret — only the redirect URI
   // and a display name, both of which the IdP already sees during the authorize
   // round-trip. Built from the SHARED `CIMD_METADATA_PATH` constant rather than
   // a hand-written regex, for the reason in this module's doc comment above:
@@ -97,7 +97,7 @@ export const STATIC_PUBLIC_PATHS: readonly RegExp[] = [
   // requests. The static bundle at `/p/<id>/ui/` never needed the entry (core
   // mounts it outside every requireAuth), and a plugin route that must be
   // reachable without a session declares it in `permissions.public_paths`
-  // with `auth: 'custom'` and the operator grants it — the handover
+  // with `auth: 'custom'` and the administrator grants it — the handover
   // `platform/publicPathGrants.ts` is built for.
   // Issue #438 — the public API channel's chat ingress. A caller presents a
   // per-key API key (Authorization: Bearer) instead of a session cookie; the
@@ -150,7 +150,7 @@ export const STATIC_PUBLIC_PATHS: readonly RegExp[] = [
  * uncredentialed `200`s against a real one.
  *
  * So there is no config-dependent entry any more. `/api/dev/*` is behind the
- * same session gate as every other `/api` route, and the operator surfaces
+ * same session gate as every other `/api` route, and the administrator surfaces
  * that were trapped behind that flag moved to `/api/v1/admin/kg-*` (see
  * `routes/graphRouterMounts.ts`).
  *

@@ -211,7 +211,7 @@ describe('store router · Hub source on a fetched, not installed package (#1495)
     assert.equal(p.source, undefined);
   });
 
-  it("carries no source for an operator's own zip at the Hub's version but other bytes", async () => {
+  it("carries no source for an administrator's own zip at the Hub's version but other bytes", async () => {
     const p = await detail({
       plugins: [plugin('@x/agent', { version: '0.2.8' })],
       uploaded: ['@x/agent'],

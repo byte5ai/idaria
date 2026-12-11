@@ -225,7 +225,7 @@ describe('GET /mcp-servers/:id/auth-status', () => {
     close = undefined;
   });
 
-  /** The operator router over the harness, acting as the shared identity
+  /** The administrator router over the harness, acting as the shared identity
    *  `operator` (the server row is switched to `service` delegation, so no
    *  session is needed to resolve a user key). */
   async function authStatus(
@@ -241,14 +241,14 @@ describe('GET /mcp-servers/:id/auth-status', () => {
     };
     const app = express();
     app.use(express.json());
-    app.use('/api/v1/operator', createAgentBuilderRouter(options));
+    app.use('/api/v1/admin', createAgentBuilderRouter(options));
     const api: Server = await new Promise((resolve) => {
       const s = app.listen(0, '127.0.0.1', () => resolve(s));
     });
     close = () => new Promise<void>((resolve) => api.close(() => resolve()));
     const port = (api.address() as AddressInfo).port;
     const res = await fetch(
-      `http://127.0.0.1:${String(port)}/api/v1/operator/mcp-servers/${HARNESS_SERVER_ID}/auth-status`,
+      `http://127.0.0.1:${String(port)}/api/v1/admin/mcp-servers/${HARNESS_SERVER_ID}/auth-status`,
     );
     assert.equal(res.status, 200);
     return (await res.json()) as Record<string, unknown>;

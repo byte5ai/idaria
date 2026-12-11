@@ -23,7 +23,7 @@ import { WorkflowDisabledError } from '../src/conductor/runExecutor.js';
 const servers: Server[] = [];
 
 async function startApp(): Promise<{ baseUrl: string; statusOf: () => 'enabled' | 'disabled' }> {
-  // One mutable workflow, exactly as the operator sees it: created disabled.
+  // One mutable workflow, exactly as the administrator sees it: created disabled.
   let status: 'enabled' | 'disabled' = 'disabled';
   const deps = {
     workflowStore: {
@@ -50,13 +50,13 @@ async function startApp(): Promise<{ baseUrl: string; statusOf: () => 'enabled' 
 
   const app: Express = express();
   app.use(express.json());
-  app.use('/api/v1/operator/conductors', createConductorRouter(deps));
+  app.use('/api/v1/admin/conductors', createConductorRouter(deps));
   const server: Server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
   servers.push(server);
   const port = (server.address() as AddressInfo).port;
-  return { baseUrl: `http://127.0.0.1:${String(port)}/api/v1/operator/conductors`, statusOf: () => status };
+  return { baseUrl: `http://127.0.0.1:${String(port)}/api/v1/admin/conductors`, statusOf: () => status };
 }
 
 after(async () => {
@@ -73,7 +73,7 @@ function startRun(baseUrl: string): Promise<Response> {
   });
 }
 
-describe('disabled workflow: refusal code + the operator escape (#1711)', () => {
+describe('disabled workflow: refusal code + the administrator escape (#1711)', () => {
   it('refuses a run with the code the UI maps, then starts it once enabled', async () => {
     const { baseUrl, statusOf } = await startApp();
 

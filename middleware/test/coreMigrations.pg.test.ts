@@ -13,7 +13,7 @@
  * On a deployment with no provider key, core therefore had no schema at all.
  * `_multi_orchestrator_migrations` did not exist, and neither did
  * `plugin_public_path_grants` (C4's public-path consent table) nor
- * `plugin_sql_grants` (C7's SQL consent table) — so recording either operator
+ * `plugin_sql_grants` (C7's SQL consent table) — so recording either administrator
  * consent was structurally impossible. The failure was silent by
  * construction: nothing logged a migration error, because no migration was
  * ever attempted. The P5 acceptance run had to apply all 47 files by hand.
@@ -154,7 +154,7 @@ describe('#796 core migrations run at boot, without any LLM provider', () => {
         'every migration on disk must be recorded in the ledger',
       );
 
-      // The two tables the gap actually cost operators. Named individually
+      // The two tables the gap actually cost administrators. Named individually
       // rather than folded into the count above, because "the ledger ran"
       // and "consent is recordable" are the two separate claims #796 makes.
       assert.ok(

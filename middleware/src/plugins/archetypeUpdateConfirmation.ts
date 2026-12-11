@@ -1,4 +1,4 @@
-// #2088 — when replacing an INSTALLED plugin's version needs the operator's
+// #2088 — when replacing an INSTALLED plugin's version needs the administrator's
 // explicit confirmation.
 //
 // Installing an archetype plugin is confirmed at the install job. An update
@@ -21,7 +21,7 @@
 //                        capability without an agent that the installed
 //                        version did not ask for. Confirming the update
 //                        GRANTS NOTHING: the capability stays "requested,
-//                        not granted" until the operator grants it on the
+//                        not granted" until the administrator grants it on the
 //                        plugin's consent surface. The confirmation only
 //                        makes sure the update dialog showed the request.
 //
@@ -29,7 +29,7 @@
 //                        `permissions.directory` (resolve directory people by
 //                        mail through `directoryPeople@1`) and the installed
 //                        version did not. There is no separate grant; the
-//                        confirmation is where the operator sees it.
+//                        confirmation is where the administrator sees it.
 //
 //   adds_direct_messages  (ADR-0420) the new version newly declares
 //                        `direct_messages`, or a channel type for it the
@@ -41,7 +41,7 @@
 //                        types or its size, or drops `requires_upload_ingest_off`
 //                        (ADR-0433). There is no separate grant
 //                        (assigning the plugin to an agent is the consent);
-//                        the confirmation is where the operator sees it.
+//                        the confirmation is where the administrator sees it.
 //
 //   removes_conductor_only  (ADR-0423) a capability the installed version
 //                        declared `conductor_only` is no longer one in the new
@@ -132,7 +132,7 @@ export function removedConductorOnlyTools(
   return (installed.conductor_only_tools ?? []).filter((tool) => !after.has(tool));
 }
 
-/** Every reason an update of an installed plugin needs the operator's
+/** Every reason an update of an installed plugin needs the administrator's
  *  explicit confirmation: the archetype/kind reasons, ADR-0407's, ADR-0416's,
  *  ADR-0420's and ADR-0415's. */
 export function updateConfirmationReasons(installed: Described, next: Described): ArchetypeUpdateReason[] {

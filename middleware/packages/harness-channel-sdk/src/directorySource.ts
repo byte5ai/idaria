@@ -49,7 +49,7 @@ export type DirectoryDeltaResult =
   | { readonly outcome: 'resync' }
   | {
       readonly outcome: 'unavailable';
-      /** Operator-readable; goes to the sync state and logs, never an HTTP body to a non-operator. */
+      /** Administrator-readable; goes to the sync state and logs, never an HTTP body to a non-administrator. */
       readonly message: string;
     };
 

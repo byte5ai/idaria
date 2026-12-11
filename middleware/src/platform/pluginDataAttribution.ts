@@ -71,7 +71,7 @@ export interface IncludableRelation extends CountedRelation {
   /** Other (not installed) known ids whose `plg_<folded>_` prefix this name
    *  also starts with. */
   readonly also_prefix_of: readonly string[];
-  /** What names it as the plugin's, so the operator sees the source before
+  /** What names it as the plugin's, so the administrator sees the source before
    *  including it: a migration file (or the ledger), or only the stored
    *  declaration — the author's word, no migration behind it. `null`: no
    *  evidence (a name under the prefix). Bound by the preview digest. */
@@ -272,7 +272,7 @@ export type IncludeRefusal =
   | { readonly code: 'other_plugin_installed'; readonly name: string; readonly plugin: string };
 
 /**
- * Whether every name the operator includes is one this inventory lists as
+ * Whether every name the administrator includes is one this inventory lists as
  * includable (unattributed or named outside the prefix), and none sits under
  * the prefix of a plugin that is installed now.
  */

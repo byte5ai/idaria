@@ -81,7 +81,7 @@ export * from './privacyReceiptFixtures.js';
 // orchestrator resolves late-bound; receipts stay ephemeral when absent).
 export * from './turnReceiptStore.js';
 
-// Slice 2.5 — operator-owned per-plugin Privacy Mode contract. Shared by
+// Slice 2.5 — administrator-owned per-plugin Privacy Mode contract. Shared by
 // the orchestrator dispatch hook (resolves mode at dispatch time) and the
 // install service (injects synthetic `_privacy_mode` field into every
 // plugin's setup schema).
@@ -131,7 +131,7 @@ export * from './routineTarget.js';
 // Provider lives in `harness-orchestrator-extras/src/excerptExtractor.ts`.
 export * from './palaiaExcerpt.js';
 
-// KG-ACL Slice 8: retrospective bulk score + promotion. Operator-
+// KG-ACL Slice 8: retrospective bulk score + promotion. Administrator-
 // triggered admin endpoint that scores historical Turns with
 // significance=NULL via the existing Haiku scorer and promotes those
 // crossing threshold via the existing promoteTurnIfSignificant
@@ -141,12 +141,12 @@ export * from './bulkPromotion.js';
 
 // KG-ACL Slice 9: contradiction detection on MemorableKnowledge.
 // Two semantically-similar MKs with disagreeing content become an
-// `Inconsistency` node + two `CONFLICTS_WITH` edges. Operator
+// `Inconsistency` node + two `CONFLICTS_WITH` edges. Admin
 // resolves manually via /admin/inconsistencies. Provider lives in
 // `harness-orchestrator-extras/src/inconsistencyDetector.ts`.
 export * from './inconsistency.js';
 
-// KG-ACL Slice 9.5: operator-triggered bulk pass over MemorableKnowledge
+// KG-ACL Slice 9.5: administrator-triggered bulk pass over MemorableKnowledge
 // rows that have an embedding but no `last_inconsistency_check_at`
 // marker yet — surfaces contradictions in memories that predate
 // Slice 9. Reuses the existing detector; idempotent via marker. Provider
@@ -154,14 +154,14 @@ export * from './inconsistency.js';
 export * from './bulkInconsistency.js';
 
 // KG-ACL Slice 10: MK-Auto-Merge. Near-duplicate MKs (cosine ≥ 0.95)
-// become a `MergeCandidate` node + two `DUPLICATE_OF` edges. Operator
+// become a `MergeCandidate` node + two `DUPLICATE_OF` edges. Admin
 // resolves keep_a / keep_b / not_duplicate via /admin/duplicates.
 // Cosine-only detection (no Haiku) → cost-free. Provider lives in
 // `harness-orchestrator-extras/src/mergeCandidateDetector.ts` and
 // `harness-orchestrator-extras/src/bulkMergeDetect.ts`.
 export * from './mergeCandidate.js';
 
-// KG-ACL Slice 11: Topic clustering. Operator-triggered pass that
+// KG-ACL Slice 11: Topic clustering. Administrator-triggered pass that
 // clusters MemorableKnowledge nodes by their embedding (connected-
 // components on cosine ≥ threshold) and gives each cluster a Haiku
 // name. Provider lives in `harness-orchestrator-extras/src/
@@ -170,7 +170,7 @@ export * from './topic.js';
 
 // KG-ACL Slice 12: ExcerptMergeCandidate. Near-duplicate PalaiaExcerpt
 // detection (cosine ≥ 0.97) — mirror of Slice 10 at the excerpt layer.
-// Operator resolves keep_a / keep_b / not_duplicate via
+// Administrator resolves keep_a / keep_b / not_duplicate via
 // /admin/duplicates (Excerpts tab); keep_a/keep_b deletes the loser
 // excerpt via the new `deleteExcerpt` KG method.
 export * from './excerptMerge.js';
@@ -218,8 +218,8 @@ export * from './executionGrants.js';
 export * from './speaker.js';
 // Spec 2042 §5.10 — maintenance runs of the model gateway (`maintenanceRun@1`).
 export * from './maintenanceRun.js';
-// Spec 2042 §5.10 — operator jobs and model passthrough for system functions
-// (`operatorJobs@1`, `modelPassthrough@1`).
+// Spec 2042 §5.10 — administrator jobs and model passthrough for system functions
+// (`adminJobs@1`, `modelPassthrough@1`).
 export * from './modelPassthrough.js';
 
 // Spec 2042 §5.2 — the envelope of one agent for a system function working on
@@ -248,9 +248,9 @@ export * from './kernelCatalogs.js';
 
 // ADR 0419 — a plugin's Conductor action names the cause of its failure.
 export * from './conductorActionError.js';
-// ADR 0420 — an operator process lets an agent write a first private message
-// to a directory person (`operatorDirectSend@1`), inside an operator grant.
-export * from './operatorDirectSend.js';
+// ADR 0420 — an administrator process lets an agent write a first private message
+// to a directory person (`adminDirectSend@1`), inside an administrator grant.
+export * from './adminDirectSend.js';
 
 // ADR 0415 — a plugin tool reads the uploads bound to its turn's conversation
 // (`turnUploads@1`); the bytes never reach a model.
@@ -268,7 +268,7 @@ export * from './turnContext.js';
 export * from './workflowActionResult.js';
 
 // ADR 0424 — access scopes: a plugin declares what needs protecting
-// (`permissions.access_scopes`), the operator binds it to people and groups,
+// (`permissions.access_scopes`), the administrator binds it to people and groups,
 // the kernel checks it at routes and tool calls. Declaration reader, the
 // caller of a route, the fail-closed helpers and `ctx.accessScopes`.
 export * from './accessScopes.js';

@@ -13,7 +13,7 @@
  *      never a tool the agent does not offer; the canvas whitelist learns it;
  *   6. orchestrator — the triage gets the Agent's own plugin read-tool
  *      definitions (no kernel tools, no write-capable tools);
- *   7. helper tools — the operator allow-list, the orchestrator offers
+ *   7. helper tools — the administrator allow-list, the orchestrator offers
  *      them with `via`, `agentId` and a direct invoke;
  *   8. an itemsPath that resolves to nothing uses the one record array.
  *
@@ -544,7 +544,7 @@ const viaDef = (invoked: string[]): FastPathToolDefinition => ({
   },
 });
 
-describe('helper tools — the operator allow-list', () => {
+describe('helper tools — the administrator allow-list', () => {
   it('parseAgentToolAllowList: names, plugin ids, * and empty', () => {
     const d = viaDef([]);
     assert.equal(parseAgentToolAllowList('')(d), false);

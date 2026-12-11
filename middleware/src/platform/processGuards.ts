@@ -21,7 +21,7 @@
  *
  * Tradeoff: swallowing uncaughtException also hides kernel bugs. For this
  * product the "don't kill host" property outweighs that risk — kernel errors
- * still surface in logs, and a kernel that keeps running lets the operator
+ * still surface in logs, and a kernel that keeps running lets the administrator
  * inspect the state rather than bouncing into a restart loop where every boot
  * hits the same bug. Systemd/Fly will not auto-restart a process that
  * stopped, so crashing was never a good default anyway.

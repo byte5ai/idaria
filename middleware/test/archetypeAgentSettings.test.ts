@@ -30,7 +30,7 @@ import {
 import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
 import type { AgentArchetypeSettingsStore } from '../src/platform/agentArchetypeSettingsStore.js';
 import { readArchetypeManifest } from '../src/plugins/archetypeManifest.js';
-import { createOperatorAgentArchetypeSettingsRouter } from '../src/routes/operatorAgentArchetypeSettings.js';
+import { createAdminAgentArchetypeSettingsRouter } from '../src/routes/adminAgentArchetypeSettings.js';
 import { registerArchetype } from './_helpers/kernelBootHandles.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
 
@@ -181,7 +181,7 @@ describe('archetype agent settings: route (#2066)', () => {
     app.use(express.json());
     app.use(
       '/agents',
-      createOperatorAgentArchetypeSettingsRouter({
+      createAdminAgentArchetypeSettingsRouter({
         getAgent: (slug) => Promise.resolve(agents[slug]),
         getStore: () => store,
         recordAudit: (entry) => {

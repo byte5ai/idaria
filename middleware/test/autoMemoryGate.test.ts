@@ -58,7 +58,7 @@ describe('autoMemoryGate (ADR-0428): fail closed', () => {
       const logs: string[] = [];
       const allowed = autoMemoryGate(reader, 'support', (m) => logs.push(m));
       assert.equal(await allowed(), expected);
-      // A skip that is not the operator's choice is logged, never silent.
+      // A skip that is not the administrator's choice is logged, never silent.
       const unreadable = name !== 'switch on' && name !== 'switch off';
       assert.equal(logs.length > 0, unreadable, logs.join('\n'));
     });
@@ -145,7 +145,7 @@ describe('TurnRecordWriter.startFactExtraction (ADR-0428)', () => {
       memoryExtractionAllowed: () => Promise.resolve(switchOn),
     });
     const turnId = await writer.writeRow({ scope: 's', ...FACTS, entityRefs: [] }, 'answer');
-    switchOn = true; // the operator turns it back on before the extraction starts
+    switchOn = true; // the administrator turns it back on before the extraction starts
     writer.startFactExtraction(turnId, FACTS, []);
     await settle();
     assert.deepEqual(calls, []);

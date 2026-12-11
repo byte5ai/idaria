@@ -23,7 +23,7 @@ import { resolveSandboxScopeKey, sandboxScopeRefusalText } from './sandboxScopeK
  * so it is gated automatically by the existing choke point WHENEVER a
  * deployment has installed a `commandPolicy` provider on the turn context.
  *
- * No deployment does that today (the seam is honest-inert until an operator
+ * No deployment does that today (the seam is honest-inert until an administrator
  * config UI lands — see `commandPolicyGuard.ts`'s module doc). Relying SOLELY
  * on an opt-in seam for the one tool whose entire job is running arbitrary
  * commands would mean `execute` ships fully open in every deployment that
@@ -41,13 +41,13 @@ import { resolveSandboxScopeKey, sandboxScopeRefusalText } from './sandboxScopeK
  * narrower default) gets BOTH checks — this one first (the org floor, always
  * on), the dispatch-time one second (org floor + allowlist + scope cascade).
  * Redundant on the floor rules by design; the floor is exactly the layer
- * that must never depend on whether an operator remembered to configure
+ * that must never depend on whether an administrator remembered to configure
  * anything.
  *
  * `resolveCommandPolicy` throwing is FAIL-CLOSED: the command is refused,
  * never run. This is the same posture `guardToolCommands` takes for a
  * provider that throws, applied here as the tool's own default rather than
- * something an operator must separately wire up.
+ * something an administrator must separately wire up.
  *
  * `require_approval` is surfaced as an explicit refusal naming why — never
  * silently escalated to a run, per the phase-4b prompt's requirement.

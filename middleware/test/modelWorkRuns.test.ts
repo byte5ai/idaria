@@ -1,7 +1,7 @@
 /**
- * Spec 2042 §5.10, §6 criterion 37 — operator jobs and maintenance runs.
+ * Spec 2042 §5.10, §6 criterion 37 — administrator jobs and maintenance runs.
  *
- *   - an operator job's model calls share one budget, a deadline and a
+ *   - an administrator job's model calls share one budget, a deadline and a
  *     cancel; it stops at each without further effects;
  *   - a maintenance run only embeds (`complete` refused) and stops at its
  *     budget;
@@ -36,30 +36,30 @@ afterEach(() => resetModelGatewayForTests());
 
 const job = (budgetCalls: number, deadlineMs = 60_000): ModelWorkKind => ({
   kind: 'test_job',
-  context: 'operator_job',
+  context: 'admin_job',
   budgetCalls,
   deadlineMs,
   effects: ['topics'],
 });
 
-describe('operator jobs', () => {
+describe('admin jobs', () => {
   it('the field-classification recompute may complete under enforce (live: a call outside any context)', async () => {
     setModelGatewayMode('enforce');
     assert.throws(() => admitModelCall('complete'), (err: unknown) => isModelCallNotCovered(err));
-    const runs = createModelWorkRuns({ operatorDailyCalls: 1_000, maintenanceDailyCalls: 100 });
+    const runs = createModelWorkRuns({ adminDailyCalls: 1_000, maintenanceDailyCalls: 100 });
     await runs.run(FIELD_CLASSIFICATION, 'system:auto-classifier', async () => {
       admitModelCall('complete');
     });
     const [row] = await runs.list();
     assert.equal(row?.jobKind, 'privacy_field_classification');
-    assert.equal(row?.contextKind, 'operator_job');
+    assert.equal(row?.contextKind, 'admin_job');
     assert.equal(row?.startedBy, 'system:auto-classifier');
     assert.equal(row?.modelCalls, 1);
   });
 
   it('admits the job’s calls under enforce and records what it used', async () => {
     setModelGatewayMode('enforce');
-    const runs = createModelWorkRuns({ operatorDailyCalls: 100, maintenanceDailyCalls: 100 });
+    const runs = createModelWorkRuns({ adminDailyCalls: 100, maintenanceDailyCalls: 100 });
     const out = await runs.run(job(5), 'op@example.com', async () => {
       admitModelCall();
       admitModelCall();
@@ -74,7 +74,7 @@ describe('operator jobs', () => {
   });
 
   it('stops at its budget without further effects', async () => {
-    const runs = createModelWorkRuns({ operatorDailyCalls: 100, maintenanceDailyCalls: 100 });
+    const runs = createModelWorkRuns({ adminDailyCalls: 100, maintenanceDailyCalls: 100 });
     const effects: string[] = [];
     await assert.rejects(
       runs.run(job(2), 'op', async () => {
@@ -90,7 +90,7 @@ describe('operator jobs', () => {
   });
 
   it('stops at a cancel', async () => {
-    const runs = createModelWorkRuns({ operatorDailyCalls: 100, maintenanceDailyCalls: 100 });
+    const runs = createModelWorkRuns({ adminDailyCalls: 100, maintenanceDailyCalls: 100 });
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
     const running = runs.run(job(10), 'op', async ({ id }) => {
@@ -108,7 +108,7 @@ describe('operator jobs', () => {
   });
 
   it('stops at its deadline', async () => {
-    const runs = createModelWorkRuns({ operatorDailyCalls: 100, maintenanceDailyCalls: 100 });
+    const runs = createModelWorkRuns({ adminDailyCalls: 100, maintenanceDailyCalls: 100 });
     await assert.rejects(
       runs.run(job(10, 5), 'op', async () => {
         await new Promise((r) => setTimeout(r, 20));
@@ -119,8 +119,8 @@ describe('operator jobs', () => {
     assert.equal((await runs.list())[0]?.status, 'deadline');
   });
 
-  it('the daily operator-tools budget caps all jobs together', async () => {
-    const runs = createModelWorkRuns({ operatorDailyCalls: 3, maintenanceDailyCalls: 100 });
+  it('the daily admin-tools budget caps all jobs together', async () => {
+    const runs = createModelWorkRuns({ adminDailyCalls: 3, maintenanceDailyCalls: 100 });
     await runs.run(job(10), 'op', async () => {
       admitModelCall();
       admitModelCall();
@@ -137,11 +137,11 @@ describe('operator jobs', () => {
   });
 
   it('criterion 37: the known jobs declare budgets, deadlines and effects', () => {
-    // The four operator jobs spec 2042 §6 criterion 37 names.
+    // The four administrator jobs spec 2042 §6 criterion 37 names.
     const jobs = [ISSUE_PREVIEW, SKILL_VERIFICATION, TOPIC_REGROUPING, BULK_PROMOTION];
     assert.equal(new Set(jobs.map((job) => job.kind)).size, jobs.length, 'each job is its own budget');
     for (const kind of jobs) {
-      assert.equal(kind.context, 'operator_job');
+      assert.equal(kind.context, 'admin_job');
       assert.ok(kind.budgetCalls > 0 && kind.deadlineMs > 0);
       assert.ok(kind.effects.length > 0);
     }
@@ -151,7 +151,7 @@ describe('operator jobs', () => {
 describe('maintenance runs', () => {
   it('only embed; `complete` is refused', async () => {
     setModelGatewayMode('enforce');
-    const runs = createModelWorkRuns({ operatorDailyCalls: 100, maintenanceDailyCalls: 100 });
+    const runs = createModelWorkRuns({ adminDailyCalls: 100, maintenanceDailyCalls: 100 });
     await runs.run(EMBEDDING_BACKFILL, undefined, async () => {
       admitModelCall('embed');
       assert.throws(() => admitModelCall('complete'), (err: unknown) => isModelCallNotCovered(err));
@@ -160,7 +160,7 @@ describe('maintenance runs', () => {
   });
 
   it('stop at their budget', async () => {
-    const runs = createModelWorkRuns({ operatorDailyCalls: 100, maintenanceDailyCalls: 100 });
+    const runs = createModelWorkRuns({ adminDailyCalls: 100, maintenanceDailyCalls: 100 });
     let embedded = 0;
     await assert.rejects(
       runs.run({ ...EMBEDDING_BACKFILL, budgetCalls: 3 }, undefined, async () => {
@@ -172,7 +172,7 @@ describe('maintenance runs', () => {
       (err: unknown) => isModelCallNotCovered(err),
     );
     assert.equal(embedded, 3);
-    assert.equal(runs.cancel((await runs.list())[0]!.id, 'op'), false, 'a maintenance run has no operator cancel');
+    assert.equal(runs.cancel((await runs.list())[0]!.id, 'op'), false, 'a maintenance run has no administrator cancel');
   });
 });
 
@@ -205,7 +205,7 @@ describe('raw model services', () => {
   });
 });
 
-describe('operator jobs — the route middleware', () => {
+describe('admin jobs — the route middleware', () => {
   async function serve(runs: ReturnType<typeof createModelWorkRuns>, handler: express.RequestHandler): Promise<{ url: string; close: () => Promise<void> }> {
     const app = express();
     app.post('/job', signedInAs(), runs.middleware(job(5)), handler);
@@ -220,7 +220,7 @@ describe('operator jobs — the route middleware', () => {
 
   it('runs the route as a job and names it in a header', async () => {
     setModelGatewayMode('enforce');
-    const runs = createModelWorkRuns({ operatorDailyCalls: 100, maintenanceDailyCalls: 100 });
+    const runs = createModelWorkRuns({ adminDailyCalls: 100, maintenanceDailyCalls: 100 });
     const h = await serve(runs, (_req, res) => {
       admitModelCall();
       res.json({ ok: true });
@@ -228,14 +228,14 @@ describe('operator jobs — the route middleware', () => {
     try {
       const res = await fetch(h.url, { method: 'POST' });
       assert.equal(res.status, 200);
-      assert.ok(res.headers.get('x-idaria-operator-job'));
+      assert.ok(res.headers.get('x-idaria-admin-job'));
     } finally {
       await h.close();
     }
   });
 
   it('answers 429 when the daily budget is used up, without running the route', async () => {
-    const runs = createModelWorkRuns({ operatorDailyCalls: 0, maintenanceDailyCalls: 100 });
+    const runs = createModelWorkRuns({ adminDailyCalls: 0, maintenanceDailyCalls: 100 });
     let ran = false;
     const h = await serve(runs, (_req, res) => {
       ran = true;
@@ -252,7 +252,7 @@ describe('operator jobs — the route middleware', () => {
 
   it('answers 503 when the run store is unreachable, instead of leaving the request open', async () => {
     const pool = { query: async () => Promise.reject(new Error('pooler hiccup')) } as unknown as Pool;
-    const runs = createModelWorkRuns({ pool, operatorDailyCalls: 100, maintenanceDailyCalls: 100, log: () => undefined });
+    const runs = createModelWorkRuns({ pool, adminDailyCalls: 100, maintenanceDailyCalls: 100, log: () => undefined });
     let ran = false;
     const h = await serve(runs, (_req, res) => {
       ran = true;
@@ -270,7 +270,7 @@ describe('operator jobs — the route middleware', () => {
 
   it('a run that died while running stops holding its budget once past its deadline', async () => {
     let t = Date.parse('2026-11-20T10:00:00Z');
-    const runs = createModelWorkRuns({ operatorDailyCalls: 10, maintenanceDailyCalls: 100, now: () => new Date(t) });
+    const runs = createModelWorkRuns({ adminDailyCalls: 10, maintenanceDailyCalls: 100, now: () => new Date(t) });
     // A run that never finishes holds its whole budget …
     void runs.run(job(10, 1_000), 'op', () => new Promise(() => undefined));
     await new Promise((r) => setTimeout(r, 10));

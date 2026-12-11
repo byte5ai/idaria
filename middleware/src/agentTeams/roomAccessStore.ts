@@ -4,7 +4,7 @@
  * because a person who may use it gave it to them there.
  *
  * Read by the room access itself (grant, reconcile, end), by the in-memory
- * index routing asks (`roomAccessIndex.ts`) and by the operator routes.
+ * index routing asks (`roomAccessIndex.ts`) and by the administrator routes.
  * Nothing that decides about a turn reads the table directly.
  */
 
@@ -16,7 +16,7 @@ import { StoreNotReadyError } from './storeNotReady.js';
 /**
  * ADR-0389 item 9 — what the last invitation of an agent's own bot into a room
  * came to (migration 0135). Written on the presence row of the agent's bot; it
- * gives nobody anything, the operator reads it.
+ * gives nobody anything, the administrator reads it.
  */
 export const ROOM_ACCESS_OUTCOMES = [
   'granted',
@@ -30,7 +30,7 @@ export type RoomAccessOutcome = (typeof ROOM_ACCESS_OUTCOMES)[number];
 export interface RoomAccessUncovered {
   /** `user:<e-mail>` when the roster named one; `null` = it did not. */
   readonly principal: string | null;
-  /** The name the roster showed, for the operator to recognise the person. */
+  /** The name the roster showed, for the administrator to recognise the person. */
   readonly name: string | null;
   readonly reason: 'no_email' | 'joined_later';
 }
@@ -43,7 +43,7 @@ export interface RoomAccessResult {
   readonly uncovered: readonly RoomAccessUncovered[];
 }
 
-/** A room an agent's own bot is in, with what its last invitation came to (operator list). */
+/** A room an agent's own bot is in, with what its last invitation came to (administrator list). */
 export interface RoomAccessRoomView {
   readonly channelType: string;
   readonly conversationId: string;
@@ -53,12 +53,12 @@ export interface RoomAccessRoomView {
   readonly roomAccess: (RoomAccessResult & { readonly at: Date }) | null;
 }
 
-export const ROOM_ACCESS_HOW = ['invited', 'joined', 'operator', 'bound'] as const;
+export const ROOM_ACCESS_HOW = ['invited', 'joined', 'admin', 'bound'] as const;
 export type RoomAccessHow = (typeof ROOM_ACCESS_HOW)[number];
 
 /**
  * The two ways a room gets an agent, kept apart (ADR-0389 item 12): the
- * invitation of its bot (`invited`, `joined`, `operator`) and a binding
+ * invitation of its bot (`invited`, `joined`, `admin`) and a binding
  * (`bound`). The same person may hold both; each ends on its own.
  */
 export type RoomAccessSource = 'invitation' | 'binding';
@@ -75,7 +75,7 @@ export interface RoomAccessRow {
   readonly agentId: string;
   /** The person covered, `user:<e-mail>`. */
   readonly principal: string;
-  /** Who gave it, a routing principal (the operator for `operator`). */
+  /** Who gave it, a routing principal (the administrator for `admin`). */
   readonly givenBy: string;
   readonly how: RoomAccessHow;
   readonly createdAt: Date;
@@ -112,7 +112,7 @@ interface RoomAccessDbRow {
 
 const COLUMNS =
   'channel_type, conversation_id, scope_id, agent_id, principal, given_by, how, source, created_at, updated_at, ended_at, end_reason';
-/** Bound of the operator's list per agent. */
+/** Bound of the administrator's list per agent. */
 const MAX_LISTED = 2000;
 
 function isHow(value: string): value is RoomAccessHow {
@@ -174,7 +174,7 @@ export class RoomAccessStore {
     return rows.map(mapRow);
   }
 
-  /** The open rows of an agent, for the operator (bounded). */
+  /** The open rows of an agent, for the administrator (bounded). */
   async openOfAgent(agentId: string): Promise<readonly RoomAccessRow[]> {
     const { rows } = await this.pool.query<RoomAccessDbRow>(
       `SELECT ${COLUMNS} FROM conversation_room_access

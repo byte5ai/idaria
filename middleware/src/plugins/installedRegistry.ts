@@ -27,9 +27,9 @@ import { toActivationFailure, type ActivationFailure } from './activationFailure
  * which asks whether the package ships inside the middleware image. The two
  * answers differ exactly where it matters: the KG providers and the
  * memoryStore alternatives ship in the image but are skipped by
- * `bootstrapBuiltInPackages` so the operator owns the choice, and a bundled
- * package the operator uninstalls and installs again is an operator install
- * from then on. The onboarding surfaces ask "has the operator installed
+ * `bootstrapBuiltInPackages` so the administrator owns the choice, and a bundled
+ * package the administrator uninstalls and installs again is an administrator install
+ * from then on. The onboarding surfaces ask "has the administrator installed
  * anything yet", so they need the write, not the package.
  */
 export type InstallOrigin = PluginInstallOrigin;
@@ -44,10 +44,10 @@ export interface InstalledAgent {
   /** #1089 — who wrote this entry. Absent from registry files written before
    *  the field existed, and deliberately NOT backfilled: the only evidence
    *  available after the fact is whether the image ships the package, and that
-   *  is wrong for precisely the entries that prove an operator did something —
+   *  is wrong for precisely the entries that prove an administrator did something —
    *  a KG provider or an OpenAI adapter the boot auto-install skips and the
-   *  operator installed by hand would be relabelled 'bundled'. Consumers must
-   *  read absence as "unknown" (see `isOperatorInstalled` in the web-ui, which
+   *  administrator installed by hand would be relabelled 'bundled'. Consumers must
+   *  read absence as "unknown" (see `isAdminInstalled` in the web-ui, which
    *  falls back to counting every installed plugin), never as 'bundled'. */
   origin?: InstallOrigin;
   /** Circuit-breaker: count of consecutive activation failures since the last
@@ -63,7 +63,7 @@ export interface InstalledAgent {
   last_activation_error?: string;
   /** ISO8601 of the last activation failure. */
   last_activation_error_at?: ISO8601;
-  /** #1456 — the operator-facing kind of the last activation failure
+  /** #1456 — the administrator-facing kind of the last activation failure
    *  (`plugins/activationFailure.ts`). Written and cleared together with
    *  `last_activation_error`; absent on entries recorded before it existed and
    *  on failures recorded from a bare string — readers degrade to `unknown`. */
@@ -78,20 +78,20 @@ export interface InstalledAgent {
    *  the most recent boot. Persisted by `toolPluginRuntime` when a
    *  consumer is dropped from the eligible set; consumed by
    *  `bootstrap.retryErroredPlugins` to decide whether the chain is now
-   *  resolvable (operator may have installed a provider in the
+   *  resolvable (administrator may have installed a provider in the
    *  meantime) and the entry can be auto-reset to 'active'. Cleared
    *  on success or via `clearActivationError`. */
   unresolved_requires?: string[];
-  /** ADR-0395 — operator-set TLS trust of `ctx.http`, one entry per host.
+  /** ADR-0395 — administrator-set TLS trust of `ctx.http`, one entry per host.
    *  Deliberately NOT inside `config`: `ctx.config` reads and writes only
    *  `config`, so a plugin can neither see nor change which certificates the
-   *  operator trusts for it. Written only by the grants route
+   *  administrator trusts for it. Written only by the grants route
    *  (`routes/runtimeGrants.ts`), read through `readStoredTlsTrust`
    *  (`platform/pluginTlsTrust.ts`), gone with the entry on uninstall. */
   http_tls_trust?: StoredTlsTrustEntry[];
-  /** ADR-0423 — the `conductor_only` tools of the version an operator last
+  /** ADR-0423 — the `conductor_only` tools of the version an administrator last
    *  ran or confirmed. A version that declares fewer is not activated until an
-   *  operator confirms (`update_confirmation_required`). Absent = none recorded
+   *  administrator confirms (`update_confirmation_required`). Absent = none recorded
    *  yet (entries written before the field existed): nothing to compare. */
   conductor_only_tools?: string[];
 }
@@ -133,13 +133,13 @@ export interface InstalledRegistry {
   /** Record a successful activation. Clears failure count + last error +
    *  unresolved_requires. */
   markActivationSucceeded(id: AgentId): Promise<void>;
-  /** ADR-0423 — record the `conductor_only` tools an operator accepted for
+  /** ADR-0423 — record the `conductor_only` tools an administrator accepted for
    *  this entry (on a successful activation, and on a confirmed update).
    *  Optional so test doubles keep compiling. */
   acceptConductorOnlyTools?(id: AgentId, tools: readonly string[]): Promise<void>;
   /** Lift the `errored` circuit-breaker state of an entry without going
    *  through a full activation. Use case: bootstrap-time auto-reset when
-   *  the operator has either fixed the plugin's source/manifest
+   *  the administrator has either fixed the plugin's source/manifest
    *  (file-mtime > last_activation_error_at) or installed a provider for
    *  every previously-unresolved capability. Sets status back to
    *  'active' and clears all error fields + `unresolved_requires`. No-op
@@ -255,14 +255,14 @@ function liftErrored(current: InstalledAgent): InstalledAgent {
 /**
  * #1452 — "the activation did not take", written down once.
  *
- * Every seam that activates a plugin on an operator's behalf (install,
+ * Every seam that activates a plugin on an administrator's behalf (install,
  * config-save reactivation, post-ingest update) owes the registry the same two
  * writes, and all three had their own copy of them:
  *
  *  1. `markActivationFailed` records WHY and feeds `retryErroredPlugins`. It
  *     does not flip the status on its own — `CIRCUIT_BREAKER_THRESHOLD` is 3,
  *     which is right for a boot loop retrying a transient failure and wrong
- *     for an action the operator just took and is watching: that is one
+ *     for an action the administrator just took and is watching: that is one
  *     definitive event, not the first of three strikes. So the status is set
  *     explicitly, and only when the entry still reads `active` (the threshold
  *     may already have done it).
@@ -296,7 +296,7 @@ export async function recordActivationFailure(
  * the error fields, `markActivationSucceeded` then stamps `last_activated_at`
  * (which `readiness.verified_at` is derived from). `markActivationSucceeded`
  * deliberately does not lift `errored` on its own, so a plugin that comes back
- * up after the operator installed a fixed version needs both — or the update
+ * up after the administrator installed a fixed version needs both — or the update
  * would appear not to have worked.
  *
  * Only call this where "the activation returned" really means "the plugin is
@@ -313,7 +313,7 @@ export async function recordActivationSuccess(
 
 /**
  * #2727 — the config change guard refused a change. The message is neutral on
- * purpose: routes answer it to the operator as `install.write_failed` (503).
+ * purpose: routes answer it to the administrator as `install.write_failed` (503).
  * The cause (a database error text) stays in the server log.
  */
 export class ConfigChangeRefusedError extends Error {

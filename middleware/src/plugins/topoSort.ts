@@ -12,7 +12,7 @@ import type { PluginCatalog } from './manifestLoader.js';
  * in `index.ts` (tool runtime runs before agent runtime).
  *
  * Cycles throw with a `plugin dependency cycle` error that lists the
- * offending chain so the operator can see which manifests reference each
+ * offending chain so the administrator can see which manifests reference each
  * other. Missing catalog entries are tolerated — a plugin that isn't in
  * the catalog keeps its input order position and contributes no deps.
  *

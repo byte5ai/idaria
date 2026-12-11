@@ -376,7 +376,7 @@ describe('passwordPolicy: context words', () => {
 });
 
 describe('passwordPolicy: what is published', () => {
-  it('operators read the mode, a stranger only the two lengths', () => {
+  it('admins read the mode, a stranger only the two lengths', () => {
     const policy = createPasswordPolicy({ mode: 'relaxed', modeSource: 'node_env' });
     assert.deepEqual(describePasswordPolicy(policy), {
       mode: 'relaxed',

@@ -414,7 +414,7 @@ export interface VerifierPrivacy {
    * The user message exactly as the turn's model received it: normalised
    * (an MCP input-card reply is its label, never the envelope with the values
    * typed for a third-party server) and masked under the turn's prompt-mask
-   * policy (as written when the operator left `mask_user_prompt` off). The
+   * policy (as written when the administrator left `mask_user_prompt` off). The
    * claim extractor sends this — never `VerifierInput.userMessage`.
    */
   readonly wireUserMessage: string;

@@ -9,7 +9,7 @@ import type { ConductorWebhookSubscriptionStore } from './webhookSubscriptionSto
  *
  *   1. PAYLOAD window (`payloadRetentionDays`) — the payload is redacted down to
  *      `{runId, status, redacted}`. The row stays, so the delivery history an
- *      operator reads (which run, status, attempts, timings) is not lost.
+ *      administrator reads (which run, status, attempts, timings) is not lost.
  *   2. LEDGER window (`deliveryRetentionDays`) — the terminal row itself is deleted,
  *      bounding table growth. `pending` rows are never deleted: they still owe a
  *      delivery attempt.
@@ -34,7 +34,7 @@ export interface WebhookRetentionOptions {
   log?: (msg: string) => void;
 }
 
-/** The effective windows after clamping — exported so the operator-facing posture
+/** The effective windows after clamping — exported so the administrator-facing posture
  *  route reports what is actually enforced, not what was configured. */
 export function resolveRetentionWindows(opts: {
   payloadRetentionDays: number;

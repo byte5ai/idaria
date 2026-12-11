@@ -1,5 +1,5 @@
 /**
- * #759 — operator run cancellation + strict approval semantics + validator
+ * #759 — administrator run cancellation + strict approval semantics + validator
  * warnings + group-member audit. Executor tests use the same minimal-fake
  * harness as `conductorQuorumAndTimeout.test.ts`; route tests bind an
  * express app on 127.0.0.1 like `conductorTemplateRoutes.test.ts`.
@@ -150,7 +150,7 @@ describe('#759 ConductorRunExecutor.cancelRun', () => {
     assert.equal(origRecord.length, 1);
     assert.equal(origRecord[0]!.status, 'cancelled');
     assert.equal(origRecord[0]!.stepId, 'h1');
-    assert.deepEqual(origRecord[0]!.actor, { kind: 'operator_cancel', requestedBy: 'marcel' });
+    assert.deepEqual(origRecord[0]!.actor, { kind: 'admin_cancel', requestedBy: 'marcel' });
   });
 
   it("only flags a 'running' run — no await close, no synthetic step; the driver honours it later", async () => {
@@ -190,7 +190,7 @@ describe('#759 ConductorRunExecutor.cancelRun', () => {
     // (the fake effects throw if invoked — reaching here proves they didn't).
     assert.equal(h.recorded.length, 1);
     assert.equal(h.recorded[0]!.status, 'cancelled');
-    assert.deepEqual(h.recorded[0]!.actor, { kind: 'operator_cancel' });
+    assert.deepEqual(h.recorded[0]!.actor, { kind: 'admin_cancel' });
   });
 });
 
@@ -497,7 +497,7 @@ describe('#759 routes: cancel endpoint + group-member audit', () => {
     app.use((req, _res, next) => {
       signIn(req, {
         sub: 'op-1',
-        email: 'operator@example.test',
+        email: 'admin@example.test',
         idaria_user_id: 'kg-cluster-op-1',
         uid: '9b1c2d3e-4f50-4a61-8b72-0c9d1e2f3a4b',
       });
@@ -520,13 +520,13 @@ describe('#759 routes: cancel endpoint + group-member audit', () => {
       eventRouter: {} as never,
       ...(overrides.auditGroupChange ? { auditGroupChange: overrides.auditGroupChange } : {}),
     };
-    app.use('/api/v1/operator/conductors', createConductorRouter(deps as never));
+    app.use('/api/v1/admin/conductors', createConductorRouter(deps as never));
     const server: Server = await new Promise((resolve) => {
       const s = app.listen(0, '127.0.0.1', () => resolve(s));
     });
     servers.push(server);
     const port = (server.address() as AddressInfo).port;
-    return { baseUrl: `http://127.0.0.1:${String(port)}/api/v1/operator/conductors`, memberCalls };
+    return { baseUrl: `http://127.0.0.1:${String(port)}/api/v1/admin/conductors`, memberCalls };
   }
 
   // Run ids here are uuid-shaped because `conductor_runs.id` is a uuid column
@@ -576,7 +576,7 @@ describe('#759 routes: cancel endpoint + group-member audit', () => {
     assert.deepEqual(memberCalls, ['add:approvers:op-1']);
     assert.equal(audited.length, 1);
     assert.deepEqual(audited[0], {
-      actor: 'operator@example.test',
+      actor: 'admin@example.test',
       // ADR-0100 — the audit actor uses the session email and account UUID.
       // This fixture keeps the subject and knowledge-graph ID distinct.
       actorUserId: '9b1c2d3e-4f50-4a61-8b72-0c9d1e2f3a4b',

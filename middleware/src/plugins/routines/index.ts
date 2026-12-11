@@ -4,7 +4,7 @@
  * `routineTurnContext` helpers to install per-turn context and the
  * `createProactiveSender` adapter to expose their delivery path. The
  * remaining classes / errors are exported for tests and for ad-hoc tooling
- * (smoke scripts, migration backfills, the operator dashboard).
+ * (smoke scripts, migration backfills, the administrator dashboard).
  */
 
 export {

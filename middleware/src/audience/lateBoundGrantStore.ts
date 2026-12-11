@@ -19,12 +19,12 @@
  * This is the whole reason the file has a header rather than being three lines
  * inline. `GrantStore`'s contract says a store that cannot answer must throw,
  * and `resolveCapabilities` turns that throw into an `unresolved` audience
- * member — which closes the floor **with a reason an operator can act on**.
+ * member — which closes the floor **with a reason an administrator can act on**.
  *
  * Returning `[]` instead would be catastrophic in a way that looks harmless:
  * an empty capability list is a perfectly well-formed answer, so the floor
  * would intersect it into a smaller set and refuse things silently. The room
- * would behave as though an operator had decided to forbid everything, and the
+ * would behave as though an administrator had decided to forbid everything, and the
  * actual cause — the store was consulted before it was ready — would leave no
  * trace anywhere.
  *

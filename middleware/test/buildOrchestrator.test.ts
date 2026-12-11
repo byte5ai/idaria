@@ -275,7 +275,7 @@ test('a claude-cli agent replays the chat session store as its tail (#1087)', as
   // A chat id with no document is a LOST write, not a new chat — the web UI
   // PUTs the session when the tab is created. Reading it as "new" would
   // reproduce #1087 without any disclosure. It is logged too, so the gap is
-  // visible to an operator and not only to the model.
+  // visible to an administrator and not only to the model.
   const warn = mock.method(console, 'warn', () => undefined);
   try {
     assert.equal(await tail('never-persisted', 3), undefined);
@@ -299,7 +299,7 @@ test('a claude-cli agent replays the chat session store as its tail (#1087)', as
 });
 
 /**
- * OM-104 / #1077 — the WIRING pin for the operator-set CLI turn budget.
+ * OM-104 / #1077 — the WIRING pin for the administrator-set CLI turn budget.
  *
  * The LLM-access page writes `cli_turn_seconds`; `buildOrchestratorForAgent`
  * is the one place that turns it into the `spawnTimeoutMs` the CLI agent
@@ -493,7 +493,7 @@ test('a claude-cli agent records its turns like an in-process turn (#1391)', asy
   assert.equal(ingestedRuns[0]?.['userId'], 'u-1');
   assert.deepEqual(hookPoints, ['onAfterTurn'], 'onAfterTurn fires exactly once');
   assert.deepEqual(hookTurnIds, ['cli-turn-1'], 'hooks see the CLI turn id');
-  // The markdown transcript — the session log the operator reads.
+  // The markdown transcript — the session log the administrator reads.
   const transcripts = await memoryStore.list('/memories/sessions');
   assert.equal(transcripts.length, 1, 'one transcript file for the chat');
   assert.match(
@@ -573,7 +573,7 @@ test('a claude-cli agent recalls through the context retriever and keeps its tai
     },
   );
   const hooks = installedRecordHooks(built.bundle.agent);
-  assert.equal(hooks.sessionTailSize, 7, "the operator's context_tail_size reaches the CLI tail");
+  assert.equal(hooks.sessionTailSize, 7, "the administrator's context_tail_size reaches the CLI tail");
   assert.ok(hooks.recallContext, 'the claude-cli branch must install graph recall');
 
   const error = mock.method(console, 'error', () => undefined);

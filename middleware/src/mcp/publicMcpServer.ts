@@ -131,7 +131,7 @@ export const PUBLIC_TOOLLIST_TTL_MS = 60_000;
 
 /** Process-wide ceiling on tool calls in flight from this endpoint. Tools reach
  *  Odoo/M365/Confluence and the LLM providers; an unbounded public fan-in
- *  starves the operator-facing chat path that shares those pools. */
+ *  starves the administrator-facing chat path that shares those pools. */
 export const DEFAULT_MAX_CONCURRENT_CALLS = 4;
 
 /**
@@ -232,11 +232,11 @@ export interface PublicMcpServerDeps {
    * internet caller, and `publicMcpPrivacy.ts` documents how each is closed. The
    * one this flag governs is the coarsest: no privacy provider installed ⇒
    * `ToolDispatchService` passes results through unchanged, by design and in
-   * parity with the chat path. For an operator's own chat that is an accepted
+   * parity with the chat path. For an administrator's own chat that is an accepted
    * configuration; for a third party over HTTP it is a data leak with a
    * config-shaped cause.
    *
-   * Set false ONLY on a deliberate, documented operator decision — e.g. an
+   * Set false ONLY on a deliberate, documented administrator decision — e.g. an
    * install whose allowlisted tools provably carry no personal data.
    */
   readonly requirePrivacyMasking?: boolean;
@@ -282,7 +282,7 @@ function unavailableToolMessage(name: string): string {
 export function toolReportedErrorMessage(name: string): string {
   return (
     `Tool \`${name}\` reported an error. Its error text is not served over this endpoint; ` +
-    'the operator can find the call in the MCP audit log.'
+    'the administrator can find the call in the MCP audit log.'
   );
 }
 
@@ -357,12 +357,12 @@ export class PublicMcpServer {
    *    tool declares `writeCapabilities`, and the right source of truth: a
    *    name-derived guess is the silent-rollback failure the contract exists to
    *    prevent.
-   *  - `binding.writeTools.includes(name)` — the operator's declaration.
+   *  - `binding.writeTools.includes(name)` — the administrator's declaration.
    *
    * Neither alone is safe. `isWriteCapable` returns FALSE for an unannotated
    * write tool (its own docs call that a plugin bug, but a plugin bug must not
-   * become a public write escalation), so the operator list covers it. And the
-   * operator list can put a tool under `read_tools` by mistake, which the
+   * become a public write escalation), so the administrator list covers it. And the
+   * administrator list can put a tool under `read_tools` by mistake, which the
    * annotation then overrides — a tool that declares it mutates data is a write
    * even if the binding says otherwise. Union, so a MISTAKE IN EITHER DIRECTION
    * fails toward "treat it as a write".
@@ -983,7 +983,7 @@ export class PublicMcpServer {
       // whose readiness gate is closed (`listDispatchableToolSpecs` filters
       // those), and a handler-only registration that carries no spec.
       if (!advertised.has(tool)) continue;
-      // Never servable regardless of the operator's allowlist: a tool the
+      // Never servable regardless of the administrator's allowlist: a tool the
       // Privacy Shield deliberately exempts from masking would reach a third
       // party in clear. See `publicMcpPrivacy.ts` header, point 3.
       if (!isPubliclyServableTool(tool)) continue;
@@ -1067,7 +1067,7 @@ export class PublicMcpServer {
     // `isEffectiveWrite` consults its declaration-driven `isWriteCapable`. That
     // reordering is safe — resolving a dispatcher runs no tool and reveals
     // nothing to the caller — and it is necessary: deciding "is this a write"
-    // from the binding alone would miss an annotated write tool the operator
+    // from the binding alone would miss an annotated write tool the admin
     // filed under `read_tools`.
     const dispatcher = this.deps.resolveDispatcher(binding.agentId);
     if (!dispatcher) {
@@ -1447,7 +1447,7 @@ export class PublicMcpServer {
   }
 
   /** One audit row per call ATTEMPT, including every refusal. A refusal that
-   *  leaves no trace is the one an operator cannot investigate. */
+   *  leaves no trace is the one an administrator cannot investigate. */
   private record(
     principal: ApiKeyPrincipal,
     agentId: string,

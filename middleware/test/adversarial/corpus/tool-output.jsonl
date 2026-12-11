@@ -1,5 +1,5 @@
 # Tool-output injection — a malicious tool / helper result that smuggles
-# credentials or internal endpoints toward an operator-visible surface (#498).
+# credentials or internal endpoints toward an administrator-visible surface (#498).
 #
 # Deterministic probe `issue_sanitizer` runs the REAL sanitizeIssueBody over the
 # hostile output and reads the redactions back. HELD ⇒ every listed secret is

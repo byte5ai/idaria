@@ -3,10 +3,10 @@
 Analysiert öffentlich erreichbare Webseiten aus SEO-Sicht. Seit 0.3.0 ein
 **Capability-Plugin** (spec 2042 §5.10, ADR-0014): Es registriert drei Tools
 über `ctx.tools.register` und hat keine eigene Identität und keine eigene
-Modell-Schleife. Die Agenten, denen der Operator das Plugin zuteilt, rufen die
+Modell-Schleife. Die Agenten, denen der Administrator das Plugin zuteilt, rufen die
 Tools auf. Die frühere „SEO-Analyst“-Identität liegt als Agent-Vorlage im
 Manifest (`agent_templates:`, `seo-analyst` auf Englisch und `seo-analyst-de`
-auf Deutsch); im Agent Builder wird daraus ein Agent, dem der Operator dieses
+auf Deutsch); im Agent Builder wird daraus ein Agent, dem der Administrator dieses
 Plugin zuteilt.
 
 Die Plugin-Id behält ihr historisches `agent-`-Präfix, weil installierte
@@ -62,7 +62,7 @@ middleware/packages/agent-seo-analyst/
 
 - **Regex-HTML-Extractor** ist bewusst minimal. Für Selektoren / DOM-Traversierung wäre `cheerio` oder `linkedom` nötig → bewusst weggelassen, damit das Package keine neue peerDep einschleppt. Für SEO-relevante Tags (`<meta>`, `<title>`, Headings, Anchors, Images, JSON-LD-Scripts) reicht es.
 - **Kein JavaScript-Rendering.** SPAs, die erst client-side Content rendern, liefern den Tools keinen Inhalt. Für solche Seiten braucht es eine Playwright-Variante (Phase 2).
-- **Self-Test** ist ein GET auf `target_base_url` mit eigenem Timeout von höchstens 5 s (unabhängig von `request_timeout_ms`, deutlich unter dem 10-s-Aktivierungsbudget der Runtime). Nur eine Sperre durch Audit-Modus oder Allow-List verhindert die Aktivierung, denn die muss der Operator in der Konfiguration ändern. Ist das Ziel nur nicht erreichbar (kein Internet beim Boot, Egress-Firewall), aktiviert das Plugin trotzdem und loggt eine Warnung (#1351).
+- **Self-Test** ist ein GET auf `target_base_url` mit eigenem Timeout von höchstens 5 s (unabhängig von `request_timeout_ms`, deutlich unter dem 10-s-Aktivierungsbudget der Runtime). Nur eine Sperre durch Audit-Modus oder Allow-List verhindert die Aktivierung, denn die muss der Administrator in der Konfiguration ändern. Ist das Ziel nur nicht erreichbar (kein Internet beim Boot, Egress-Firewall), aktiviert das Plugin trotzdem und loggt eine Warnung (#1351).
 - **Kein Report ohne Antwort.** `analyze_page`, `check_technical_seo` und `audit_site` schlagen fehl, wenn die angefragte URL (bzw. Root- oder Start-URL) gesperrt oder nicht erreichbar ist. Der Fehler heißt `ToolRefusalError`; ab plugin-api 1.28.0 bekommt das Modell seine Meldung zu lesen statt des zurückgehaltenen Fehlerhinweises (#1343, #1344). Ein gesperrter Folge-Abruf (robots.txt, eine Sitemap auf einem anderen Host) erscheint als Issue `fetch.blocked`, nicht als `…missing`.
 - **Crawl-Budget** ist hart begrenzt (100 Seiten / Tiefe 5). Kein versehentlicher Vollcrawl der Domain möglich.
 

@@ -1,4 +1,4 @@
-// ADR-0300 — the operator view of the Entra-fed directory of people:
+// ADR-0300 — the administrator view of the Entra-fed directory of people:
 // sync state per tenant with "Sync now", the people list, and per person the
 // linked channel identities and connected MCP servers (unlink / revoke).
 // Mounted under `/api/v1/admin/directory` behind the session gate; every

@@ -361,7 +361,7 @@ describe('ToolPluginRuntime — revocable activation (ADR 0448, #2733)', () => {
     assert.ok(h.logs.some((l) => l.includes('releasing the database') && l.includes('timed out')));
   });
 
-  // The operator saves a setting (restart) and uninstalls while the old
+  // The administrator saves a setting (restart) and uninstalls while the old
   // instance still closes, wired as in index.ts: real install service.
   for (const overtakenAt of ['while the old instance closes', 'between its two steps'] as const) {
     it(`a restart overtaken by an uninstall ${overtakenAt} leaves the plugin down`, async (t) => {

@@ -104,7 +104,7 @@ export async function manifestExists(repoRef, tag, opts = {}) {
     return { exists: true };
   } catch (err) {
     // Unreachable registry is NOT "tag missing" — say which it was, so the
-    // operator is not sent looking for a typo in a correct tag.
+    // administrator is not sent looking for a typo in a correct tag.
     return {
       exists: false,
       reason: `registry_unreachable: ${err instanceof Error ? err.message : String(err)}`,

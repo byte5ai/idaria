@@ -1,14 +1,14 @@
 /**
- * Spec 2042 §6 criterion 12 — no user- or operator-facing string says
+ * Spec 2042 §6 criterion 12 — no user- or administrator-facing string says
  * "Orchestrator" (`docs/terminology.md`: retired as a product term; say
  * "agent" or "agent runtime"). The web-ui guards its own messages
  * (`web-ui/app/_lib/noOrchestratorTerm.test.ts`); this guards what the
- * middleware shows operators: the bundled manifests (store, install wizard,
+ * middleware shows administrators: the bundled manifests (store, install wizard,
  * plugin settings) and the LLM readiness labels (providers page).
  *
  * Identifiers stay: package ids (`@idaria/orchestrator`,
  * `orchestrator-extras`), config keys (`orchestrator_model`) and environment
- * variables (`ORCHESTRATOR_MODEL`) are names an operator types, not prose.
+ * variables (`ORCHESTRATOR_MODEL`) are names an administrator types, not prose.
  */
 
 import { strict as assert } from 'node:assert';
@@ -24,7 +24,7 @@ import { LLM_PLUGINS } from '../src/platform/pluginLlmReadiness.js';
 const MIDDLEWARE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 /** Manifest keys whose string values (and everything below them) are shown
- *  to operators or users. */
+ *  to administrators or users. */
 const USER_FACING_KEYS = new Set([
   'name',
   'description',
@@ -84,7 +84,7 @@ function bundledManifests(): string[] {
   );
 }
 
-describe('spec 2042 criterion 12 — no operator-facing "Orchestrator" in the middleware', () => {
+describe('spec 2042 criterion 12 — no administrator-facing "Orchestrator" in the middleware', () => {
   it('the word check skips identifiers and catches prose', () => {
     assert.deepEqual(
       proseMentions('Set ORCHESTRATOR_MODEL, `orchestrator_model`, @idaria/orchestrator, orchestrator-extras, core.orchestrator'),

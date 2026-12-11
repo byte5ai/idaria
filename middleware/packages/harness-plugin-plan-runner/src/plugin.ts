@@ -145,7 +145,7 @@ export function parseProcessReuseThreshold(raw: unknown): number {
   return thresholdInRange(raw) ?? DEFAULT_PROCESS_REUSE_THRESHOLD;
 }
 
-/** `true` when an operator SET a threshold that `parseProcessReuseThreshold`
+/** `true` when an administrator SET a threshold that `parseProcessReuseThreshold`
  *  discarded for the default — `activate()` logs it so the fallback is visible. */
 function isRejectedThreshold(raw: unknown): boolean {
   return !isUnsetThreshold(raw) && thresholdInRange(raw) === undefined;
@@ -245,7 +245,7 @@ export async function activate(
   // Opt-in E4 trigger (b): after a tool completes a step that declared an exit
   // condition, ask Haiku whether the result satisfies it; if not, replan the
   // remainder. Off by default — it adds a Haiku call per completing step on the
-  // turn hot-path, so operators arm it deliberately.
+  // turn hot-path, so administrators arm it deliberately.
   const verifyExitConditions =
     ctx.config.get<string>('verifyExitConditions') === 'on';
 

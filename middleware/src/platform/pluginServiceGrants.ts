@@ -9,7 +9,7 @@
  *
  * Any installed plugin could therefore ask for any registered service —
  * `graphPool` (the same Postgres pool core uses), `tigrisStore`,
- * `anthropicClient` — with no manifest declaration, no operator consent, and
+ * `anthropicClient` — with no manifest declaration, no administrator consent, and
  * nothing about it in the install dialog. `serviceRegistry.ts`'s own header
  * conceded the design: *"This registry is a naked service-locator; enforcement
  * lives at the consumer seam."* This file IS that seam.
@@ -44,7 +44,7 @@
  * the gate never checked the premise. `provides:` is a self-declaration that,
  * unlike `requires:`, costs nothing: it creates no activation edge, holds
  * nothing back, and cannot fail an install. So `provides: ["graphPool@1"]` in
- * an uploaded manifest bought `get('graphPool')` — the operator's Postgres
+ * an uploaded manifest bought `get('graphPool')` — the administrator's Postgres
  * pool, registered by somebody else entirely — for the price of one YAML line.
  * That is an undeclared-capability bypass wearing a declaration's clothes, and
  * it is strictly WEAKER than the `requires:` path it sits beside: `requires:`
@@ -131,7 +131,7 @@ import type { PluginKind } from '../api/admin-v1.js';
  * That is the whole of the #789 fix for these ids, and it matters most here:
  * `@idaria/orchestrator` alone carried nineteen names at the 2026-08-20 audit
  * (fewer since, as names move into its manifest), including `graphPool`
- * (the operator's Postgres pool) and `tigrisStore`. `PluginCatalog` documents
+ * (the administrator's Postgres pool) and `tigrisStore`. `PluginCatalog` documents
  * that an uploaded package wins an `identity.id` collision, so before this gate
  * a zip claiming that id inherited all of them without declaring one.
  * Same mechanism and same fail-closed default as `LEGACY_SQL_GRANTS_2026_08_20`
@@ -244,13 +244,13 @@ export const STANDALONE_LEGACY_SERVICE_GRANTS_2026_08_20: Readonly<
   // @idaria/channel-teams (0.19.1) declared all thirteen of its names too.
   // Its last residual, `graphPool` (the C7 SQL ramp), is RETIRED as well
   // (idaria#838): 0.46.0 declares `permissions.sql` with its own migrations,
-  // the channel runtime reads the operator grant like the tool runtime (#2254),
+  // the channel runtime reads the administrator grant like the tool runtime (#2254),
   // and the grant is given on the instance. Without a grant the channel runs
   // without a database rather than failing (`graphPoolAccess.ts` in the plugin).
 
   // W1a (#860) — 'teamsProvisioner' decision, recorded so nobody re-audits:
   // NO row is needed for the Teams agent factory. The consumer is the KERNEL
-  // (operator teams-identity routes + provisioning job runner resolve the
+  // (administrator teams-identity routes + provisioning job runner resolve the
   // accessor through `serviceRegistry.get`, attributed to
   // KERNEL_SERVICE_CALLER), and this gate sits in front of PLUGIN consumers
   // (`ctx.services.get`) only. The M365 connector PROVIDES the capability and
@@ -302,7 +302,7 @@ export const LEGACY_UNDECLARED_SERVICE_GRANTS_2026_08_20: Readonly<
  *     `LocalDevPackageStore` feeds `extraSources` straight from the
  *     filesystem and never touches `ingest`, so no refusal runs on that path.
  *     That is deliberate rather than an oversight: `PLUGIN_DEV_DIR` is an
- *     operator-set env var pointing at a directory the operator controls, so
+ *     administrator-set env var pointing at a directory the administrator controls, so
  *     shadowing a bundled id from it is a supported local workflow. What is
  *     NOT supported is inheriting the shadowed id's grants, and this branch is
  *     what denies them on both paths.
@@ -388,7 +388,7 @@ export const KERNEL_ONLY_SERVICE_NAMES: ReadonlySet<string> = new Set([
  *    prompts), `agentTeamsIdentityStore`, `agentTeamsInstallStore`,
  *    `teamsDelegatedTokenStore`, `teamsDelegatedSignInService`,
  *    `teamsProvisioningJobRunner`, `teamsProvisioningEventStore`,
- *    `teamsAppPackageAssetLoader` (the Teams operator side),
+ *    `teamsAppPackageAssetLoader` (the Teams administrator side),
  *    `installedPluginConfigReader` (installed plugins' config),
  *    `audienceGrants` (field rights), `attachmentBindings`,
  *    `conductorChannelBindings` (delivery targets), `conductorEventRouter`,

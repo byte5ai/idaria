@@ -128,7 +128,7 @@ describe('channelApi/chatRouter — wiring (auth, rate limit, audit, NDJSON fram
       internalConversationId(created.record.id, 'conv-1'),
     );
     // #1106 — routing selector: stable per key, `key:<uuid>`, and DISTINCT
-    // from the per-conversation `conversationId` hash above so an operator can
+    // from the per-conversation `conversationId` hash above so an administrator can
     // bind an agent to this key and every turn with it resolves to that agent.
     assert.equal(capturedTurns[0]?.channelKey, channelKeyOf(created.record.id));
     assert.notEqual(
@@ -312,7 +312,7 @@ describe('channelApi/chatRouter — stable per-key routing selector (#1106)', ()
     });
 
     assert.equal(capturedTurns.length, 2);
-    // Same binding selector for both turns → an operator's single binding
+    // Same binding selector for both turns → an administrator's single binding
     // covers the whole key, not one conversation.
     assert.equal(capturedTurns[0]?.channelKey, channelKeyOf(key.record.id));
     assert.equal(capturedTurns[1]?.channelKey, capturedTurns[0]?.channelKey);

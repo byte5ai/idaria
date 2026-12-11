@@ -1,7 +1,7 @@
 /**
  * #778 S3a — `brokerOutbound.ts` in isolation: the two caller-header rules
  * the allow-list alone does not cover. The reserved-injectionKey drop only
- * matters when an operator declares an allow-listed name (`User-Agent`) as
+ * matters when an administrator declares an allow-listed name (`User-Agent`) as
  * the credential's header; the value check keeps anything undici would
  * refuse locally — after the `once` grant is gone — off the request.
  */

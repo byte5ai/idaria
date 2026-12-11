@@ -33,7 +33,7 @@ export interface OAuthStateClaims {
   pluginId: string;
   /** Provider-id for routing the callback to the right descriptor. */
   providerId: string;
-  /** Plugin-manifest field key the operator is connecting (so we know
+  /** Plugin-manifest field key the administrator is connecting (so we know
    *  where the resulting tokens go). */
   fieldKey: string;
   /** Install-job this flow belongs to. Present only on the first-time

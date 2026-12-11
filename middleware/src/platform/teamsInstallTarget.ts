@@ -1,17 +1,17 @@
 /**
  * What an agent's Teams app can be installed INTO — the one place that reads
- * an operator's pasted string and decides what it addresses.
+ * an administrator's pasted string and decides what it addresses.
  *
  * WHY THIS MODULE EXISTS
  * ----------------------
- * An operator pasted `abc8af8ec7fc471785d3b83c4d84b667` into a field labelled
+ * An administrator pasted `abc8af8ec7fc471785d3b83c4d84b667` into a field labelled
  * "Team-ID". The chain answered `400 teamId needs to be a valid GUID`; after
  * {@link normalizeTeamsTeamId} hyphenated it, Graph answered `404 No team
  * found with Group Id`. All 30 teams of the tenant and their channels were
  * then searched by hand and the id was NEITHER — it was, with high
  * probability, the stem of a group-chat id.
  *
- * The operator had wanted the right thing from the beginning. The chain
+ * The administrator had wanted the right thing from the beginning. The chain
  * simply had no word for it: `team_id` was the only target the whole stack
  * could express, so a group chat could not be asked for, could not be
  * validated, and could only fail five steps late with a message about GUIDs.
@@ -32,7 +32,7 @@
  *
  * A channel is refused rather than silently redirected to its parent team.
  * Installing into the team would succeed and the app would appear in EVERY
- * channel of it — a wider blast radius than the operator asked for, produced
+ * channel of it — a wider blast radius than the administrator asked for, produced
  * by a guess. So it is named as the mistake it is and the team id is pointed
  * at instead.
  *
@@ -49,7 +49,7 @@
  * A legacy CHANNEL id wears the same suffix, and no part of the string
  * separates the two. This reads it as a chat, because the two mistakes do not
  * cost the same: a channel id sent to `/chats/{id}` buys one refused Graph
- * call, while refusing the suffix blocks a chat the operator picked from a
+ * call, while refusing the suffix blocks a chat the administrator picked from a
  * list we produced. The `@thread.tacv2` channel refusal above is unaffected —
  * that shape is unambiguous, which is why it can still be refused on sight.
  *
@@ -69,7 +69,7 @@
  * and refusing that form here would re-break the paste it exists to accept.
  * The missing information is CONTEXT — the deep link has it, a bare string
  * does not — and context lives with the human. So the ambiguity is surfaced in
- * the UI, before the operator submits, where they can still supply it; the API
+ * the UI, before the administrator submits, where they can still supply it; the API
  * keeps behaving the way the shipped fix made it behave.
  */
 
@@ -105,7 +105,7 @@ export type TeamsTargetClassification =
 /**
  * Conversation-id suffixes, as Teams spells them. Matched case-insensitively
  * because the casing varies between the client, the Graph payloads and the
- * places an operator copies from, and none of that variation is meaningful.
+ * places an administrator copies from, and none of that variation is meaningful.
  *
  * `thread.tacv2` MUST be tested before `thread.v2` would ever be considered —
  * they are distinct suffixes, not a prefix pair, but keeping the channel test
@@ -127,7 +127,7 @@ const DASHED_GUID = /^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$/;
 const BARE_GUID = /^[0-9a-fA-F]{32}$/;
 
 /**
- * One valid example per installable kind. Rendered in the operator UI so the
+ * One valid example per installable kind. Rendered in the admin UI so the
  * field shows what a good answer LOOKS like instead of only saying that the
  * last one was wrong — the cheapest fix for a field nobody can guess the
  * format of. Exported from here so the examples cannot drift away from the
@@ -138,7 +138,7 @@ export const TEAMS_TARGET_EXAMPLES = {
   groupChat: '19:a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6@thread.v2',
   /** The same thing, spelled the way Teams spelled it before the v2 split —
    *  listed because tenants still hold plenty of them, not as an alternative
-   *  an operator would ever choose. */
+   *  an administrator would ever choose. */
   legacyGroupChat: '19:a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6@thread.skype',
   oneOnOneChat: '19:a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d_00000000-0000-0000-0000-000000000000@unq.gbl.spaces',
 } as const;
@@ -198,7 +198,7 @@ export type TeamsTargetRejection = 'channel' | 'ambiguous' | 'unrecognised';
  * a worse one, and the `@thread.skype` regression is what that costs: the
  * picker offered a chat Graph had just classified, and the pattern list, which
  * had never heard of the suffix, called it unusable. Every id shape Microsoft
- * adds next breaks us the same way, at the exact moment the operator did
+ * adds next breaks us the same way, at the exact moment the administrator did
  * everything right.
  *
  * SELF-INVALIDATING BY CONSTRUCTION. The known kind is bound to the exact id
@@ -239,7 +239,7 @@ export type ResolvedTeamsInstallTarget =
  * `19:<32hex>@thread.v2`, and picking one silently is precisely what produced
  * the field-test failure: the chain hyphenated a chat stem into a team GUID
  * and spent five provisioning steps before Graph said `404 No team found with
- * Group Id`. Guessing is cheap for us and expensive for the operator.
+ * Group Id`. Guessing is cheap for us and expensive for the administrator.
  *
  * The connector agrees: `installToChat` rejects a bare stem and requires the
  * full `19:<hex>@thread.v2` form, so a middleware that guessed "chat" would
@@ -255,7 +255,7 @@ export type ResolvedTeamsInstallTarget =
  *
  *   1. The claim is bound to its id (see the type). Any other value ignores it.
  *   2. A `'channel'` classification still wins. That is the one shape whose
- *      misreading has a WIDER audience than the operator asked for, and the
+ *      misreading has a WIDER audience than the administrator asked for, and the
  *      directory never lists channels — so a claim over a `@thread.tacv2` id
  *      cannot have come from a listing and is not treated as though it had.
  *

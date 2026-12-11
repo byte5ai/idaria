@@ -6,7 +6,7 @@
  * surrogate back into "Dark Clippy".
  *
  * Exact equality only: an agent "Mira" does not unmask "Mira Schulz". The
- * operator deny-list always wins. Rules: docs/security-architecture.md §6f.
+ * administrator deny-list always wins. Rules: docs/security-architecture.md §6f.
  * Everything runs against the REAL service; values are synthetic.
  */
 
@@ -178,7 +178,7 @@ describe('privacy-guard — the agent\'s own name in its own turn', () => {
     assert.ok(!result.maskedText.includes(AGENT), result.maskedText);
   });
 
-  it('lets the operator deny-list win over an own name', async () => {
+  it('lets the administrator deny-list win over an own name', async () => {
     const svc = serviceWith([AGENT], { custom_terms: AGENT });
     const result = await svc.maskReplayedAnswer!({
       ...TURN,

@@ -44,7 +44,7 @@ interface HarnessOpts {
   }>;
   /** Initial registry config — simulates non-secret values seeded at install time. */
   initialConfig?: Record<string, unknown>;
-  /** The operator audit log; absent by default. */
+  /** The administrator audit log; absent by default. */
   audit?: { record: (...args: never[]) => Promise<unknown> };
 }
 
@@ -799,7 +799,7 @@ describe('#2727 · a refused config change leaves the vault as it was', () => {
   });
 
   it('a failing audit write leaves the change whole: config and secret written, no cause in the answer', async () => {
-    // `recordOperatorAudit` logs a failed audit write and carries on.
+    // `recordAdminAudit` logs a failed audit write and carries on.
     h = await makeHarness({
       setupFields: [
         { key: 'api_key', type: 'secret' },

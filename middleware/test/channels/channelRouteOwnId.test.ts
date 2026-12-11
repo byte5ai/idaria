@@ -23,7 +23,7 @@ import { requestIdentity } from '../_helpers/requestIdentity.js';
  */
 
 const SIGNING_KEY = new Uint8Array(32).fill(29);
-const OPERATOR = 'operator@example.com';
+const ADMIN = 'admin@example.com';
 const TEAMS = '@idaria/channel-teams';
 const UI = '@idaria/ui-channel';
 const OTHER = '@acme/channel-other';
@@ -31,7 +31,7 @@ const OTHER = '@acme/channel-other';
 const sessionDeps = {
   identity: requestIdentity,
   signingKey: SIGNING_KEY,
-  whitelist: new EmailWhitelist(OPERATOR),
+  whitelist: new EmailWhitelist(ADMIN),
 };
 
 interface Harness {
@@ -68,9 +68,9 @@ async function statusOf(app: Express, path: string, cookie?: string): Promise<{ 
   }
 }
 
-async function operatorCookie(): Promise<string> {
+async function adminCookie(): Promise<string> {
   const token = await signSession(
-    { sub: 'op-1', email: OPERATOR, display_name: 'Op', provider: 'local', role: 'admin' },
+    { sub: 'op-1', email: ADMIN, display_name: 'Op', provider: 'local', role: 'admin' },
     SIGNING_KEY,
   );
   return `${SESSION_COOKIE}=${token}`;
@@ -115,7 +115,7 @@ describe('ADR 0452 a channel registers under its own plugin id', () => {
     scoped.registerRoute(OTHER, 'GET', '/idaria-ui/info', ok);
     assert.equal((await statusOf(other.app, '/attachments/a.png')).status, 401);
     assert.equal((await statusOf(other.app, '/idaria-ui/info')).status, 401);
-    const cookie = await operatorCookie();
+    const cookie = await adminCookie();
     assert.equal((await statusOf(other.app, '/attachments/a.png', cookie)).status, 200);
   });
 

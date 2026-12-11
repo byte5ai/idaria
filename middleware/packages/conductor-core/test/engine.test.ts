@@ -185,7 +185,7 @@ describe('nextStep — #1698 rejected human step', () => {
 
   // The deadline fallback is an unguarded edge too, and firing it on a rejection reports an
   // explicit "no" as a missed deadline (expense-approval's escalation step would tell the
-  // operator the request "was not decided within 48 hours").
+  // administrator the request "was not decided within 48 hours").
   it('an UNGUARDED fallback is not taken on a rejection either', () => {
     const g = humanGraph(
       [

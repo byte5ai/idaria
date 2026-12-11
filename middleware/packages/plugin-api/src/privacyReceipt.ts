@@ -43,7 +43,7 @@ export const AGENT_NAMES_SERVICE_NAME = 'agentNames';
 export type AgentNamesProvider = () => readonly string[] | null;
 
 /** #1556 — one field a `non_personal_fields` rule sent to the model in clear. */
-export interface OperatorClearedFieldEntry {
+export interface AdminClearedFieldEntry {
   readonly toolName: string;
   /** The field path, e.g. `department_id`. */
   readonly field: string;
@@ -55,9 +55,9 @@ export interface OperatorClearedFieldEntry {
 /**
  * One tool whose raw result the orchestrator passed through UNINTERNED this
  * turn — i.e. the LLM saw real values, not a `[masked]` digest — because
- * the operator set the originating plugin's `_privacy_mode` to `bypass`
+ * the administrator set the originating plugin's `_privacy_mode` to `bypass`
  * (Slice 2.5). Surfaced in the receipt so the user sees a transparency
- * notice for every bypass decision the operator made.
+ * notice for every bypass decision the administrator made.
  *
  * MUST stay PII-free — tool name + plugin id + count of bytes only, never
  * the raw value that crossed the boundary.
@@ -69,7 +69,7 @@ export interface BypassedToolEntry {
   /** The originating plugin's agent-id (its manifest `identity.id`), e.g.
    *  `@idaria/integration-confluence`. */
   readonly pluginId: string;
-  /** Why the bypass fired this turn. `operator_setting` — the operator
+  /** Why the bypass fired this turn. `operator_setting` — the administrator
    *  picked `bypass` (or scoped this tool via per-tool override) on the
    *  plugin's `_privacy_mode` setting. */
   readonly reason: 'operator_setting';
@@ -90,7 +90,7 @@ export interface BypassedToolEntry {
  * the trusted side and legitimately receives real values. What WAS missing
  * (#569) is that the sidecar fires beneath every dispatcher, so structured
  * content never appeared in the receipt or dataset accounting at all. This
- * entry closes that: an operator auditing what a turn touched now sees the
+ * entry closes that: an administrator auditing what a turn touched now sees the
  * structured payload the same way they see an interned dataset or a bypass.
  *
  * MUST stay PII-free — tool name + server name + a byte count + a schema flag
@@ -102,7 +102,7 @@ export interface StructuredPayloadEntry {
   /** The tool name as it appears in the LLM's `tool_use` block, e.g.
    *  `crm_lookup_customer`. */
   readonly toolName: string;
-  /** The operator-configured display name of the external MCP server the tool
+  /** The administrator-configured display name of the external MCP server the tool
    *  belongs to (`cfg.name`, e.g. `Kunden-CRM`) — the MCP analogue of
    *  `BypassedToolEntry.pluginId`, and readable in the receipt rather than the
    *  opaque server UUID. The stable id already lives in `mcp_call_log`. */
@@ -146,7 +146,7 @@ export type ToolErrorOutcome = 'withheld' | 'redacted' | 'passed';
 
 /**
  * One tool error a dispatch seam handled this turn. Receipted so the user and an
- * operator auditing the turn see that error text was withheld or redacted before
+ * administrator auditing the turn see that error text was withheld or redacted before
  * it reached the model, the same way they see an interned dataset or a bypass.
  *
  * MUST stay PII-free — tool name, carrier, outcome, a byte count and the span
@@ -195,19 +195,19 @@ export interface PrivacyReceipt {
   readonly identityValuesOnWire?: number;
   /**
    * Slice 2.5 — tools whose raw results bypassed the data-plane boundary
-   * this turn, per the operator's per-plugin `_privacy_mode` setting.
+   * this turn, per the administrator's per-plugin `_privacy_mode` setting.
    * Absent / empty when no bypass fired (the universal default is
    * `guarded`). PII-free: entries carry tool name + plugin id + a byte
    * count, never a raw value.
    */
   readonly bypassedTools?: readonly BypassedToolEntry[];
   /**
-   * #1556 — fields the model received in clear because the operator listed
+   * #1556 — fields the model received in clear because the administrator listed
    * them as non-personal (privacy-guard setting `non_personal_fields`), one
    * entry per tool and field. Absent when no such rule applied this turn.
    * PII-free: tool name and field path only, never a value.
    */
-  readonly operatorClearedFields?: readonly OperatorClearedFieldEntry[];
+  readonly operatorClearedFields?: readonly AdminClearedFieldEntry[];
   /**
    * #361 — PII spans substituted with pseudonyms in the user's OWN text of
    * this turn (the message, its ingested attachment text, live steering text)
@@ -272,7 +272,7 @@ export interface PrivacyReceipt {
 export type PrivacyNameDetectorTurnState = 'active' | 'unconfigured' | 'failed';
 
 /**
- * #1562 — the C1 name detector as an operator sees it now.
+ * #1562 — the C1 name detector as an administrator sees it now.
  *  - `unconfigured` — no sidecar URL (setup field nor env var): person names
  *    in free text are not detected.
  *  - `active` — configured, and its health endpoint answered.
@@ -506,7 +506,7 @@ export interface PrivacyRenderedAnswer {
 
 /**
  * Slice 2.5 — record that a tool's raw result was passed through unmasked
- * this turn because the operator set the originating plugin's
+ * this turn because the administrator set the originating plugin's
  * `_privacy_mode` to `bypass`. The entry lands in the per-turn receipt
  * verbatim — no transformation, no aggregation — so the user sees one
  * line per bypass decision.
@@ -530,7 +530,7 @@ export interface PrivacyBypassedToolRequest {
 export interface PrivacyStructuredPayloadRequest {
   readonly turnId: string;
   readonly toolName: string;
-  /** Operator-configured server display name (`cfg.name`), readable in the
+  /** Administrator-configured server display name (`cfg.name`), readable in the
    *  receipt — not the opaque server UUID. */
   readonly serverName: string;
   /** Byte length of the `JSON.stringify`d payload — never the payload. */
@@ -645,12 +645,12 @@ export interface PrivacyPromptMaskRequest {
   readonly origin?: PrivacyPromptOrigin;
   /**
    * The speaking agent's own names (display name, slug and identity name),
-   * set from operator-configured agent identity only. Never masked in its
+   * set from administrator-configured agent identity only. Never masked in its
    * own turn: a detected span whose whole value equals one of them
    * (ignoring case, surrounding quotes and punctuation) stays as written
    * and is not booked. Exact equality only — a longer name that contains
    * one ("Mira Schulz" for an agent "Mira") or a possessive is masked as
-   * before. The operator deny-list always wins. Names shorter than 2
+   * before. The administrator deny-list always wins. Names shorter than 2
    * characters are ignored.
    */
   readonly ownNames?: readonly string[];
@@ -662,7 +662,7 @@ export type PrivacyPromptOrigin = 'message' | 'context';
 /**
  * Text the answer verifier composed from REAL values (a restored claim plus
  * the evidence it is judged against), bound for the verifier's model.
- * Projected through the turn's surrogate map whether or not the operator
+ * Projected through the turn's surrogate map whether or not the administrator
  * enabled `mask_user_prompt`: evidence comes from the knowledge graph, and
  * the turn itself only ever showed that data to its model as an interned
  * digest.
@@ -685,7 +685,7 @@ export interface PrivacyVerifierProjectionRequest {
 /**
  * An assistant answer from an earlier turn that a channel replays as chat
  * history (`priorTurns`), bound for this turn's model. Masked whether or not
- * the operator enabled `mask_user_prompt`, which is about the user's own
+ * the administrator enabled `mask_user_prompt`, which is about the user's own
  * words: a channel replays the answer it delivered, and an answer
  * `v4_render_answer` materialized server-side carries real values the turn's
  * model never saw.
@@ -713,7 +713,7 @@ export interface PrivacyReplayedAnswerRequest {
 /**
  * One run of a background memory job that sends STORED text (memories, a
  * session's stored turns, the exchange a channel hands over) to its own model
- * outside a turn. Stored text holds real values whether or not the operator
+ * outside a turn. Stored text holds real values whether or not the administrator
  * enabled `mask_user_prompt`, which is about the user's own words in a turn's
  * prompt.
  */
@@ -744,7 +744,7 @@ export interface PrivacyStoredTextScope {
   /**
    * Mask stored text bound for the job's model: the identity shapes of the C0
    * baseline (e-mail, IBAN, phone, address, id number; dates and amounts
-   * stay), the operator deny-list and, when configured, the C1 detector.
+   * stay), the administrator deny-list and, when configured, the C1 detector.
    * Calls of one run share its map, so a value keeps its surrogate. A failing
    * C1 detector degrades the rest of the run to the baseline
    * (`degraded: true`). Failure-closed: never `disabled`; `blocked` (a
@@ -763,7 +763,7 @@ export interface PrivacyStoredTextScope {
 
 /**
  * Failure-closed result contract (#361): there is NO pass-through-unmasked
- * outcome. `disabled` = the operator flag is off (caller uses the original
+ * outcome. `disabled` = the administrator flag is off (caller uses the original
  * text — byte-identical legacy behavior); `masked` = surrogates substituted
  * (`degraded` when the C1 detector failed and only C0 ran, audited);
  * `blocked` = masking was requested but could not be guaranteed (baseline
@@ -861,7 +861,7 @@ export interface PrivacyGuardService {
   ): Promise<PrivacyToolResultV4Result>;
   /**
    * Slice 2.5 — record that the orchestrator passed a tool's raw result
-   * through unmasked this turn (operator opted into `bypass` for the
+   * through unmasked this turn (administrator opted into `bypass` for the
    * originating plugin). The entry surfaces in the user-facing receipt
    * emitted by `finalizeTurn`. Idempotent within a turn: the orchestrator
    * may call this for every bypassed dispatch and every entry is kept.
@@ -895,7 +895,7 @@ export interface PrivacyGuardService {
   /**
    * Redact a returned `Error:` text before it reaches the model: run the
    * shield's free-text detectors (the identity types of the regex baseline,
-   * the operator deny-list, the optional C1 detector) and replace every span
+   * the administrator deny-list, the optional C1 detector) and replace every span
    * irreversibly. Independent of the `mask_user_prompt` flag — a tool error is
    * never a channel the user consented to send in clear.
    *
@@ -1028,7 +1028,7 @@ export interface PrivacyGuardService {
    * {@link PrivacyReplayedAnswerRequest}) before it reaches this turn's model
    * — always on, independent of `mask_user_prompt`. Detects the identity
    * shapes of the C0 baseline (e-mail, IBAN, phone, address, id number; not
-   * dates or amounts, which stay as in a v4 digest), the operator deny-list
+   * dates or amounts, which stay as in a v4 digest), the administrator deny-list
    * and, when configured, the C1 detector. Reversible: the spans go through
    * the turn's surrogate map, so `restorePromptPseudonyms` restores them in
    * the answer too. Recorded as the turn's own egress, as text from earlier
@@ -1112,7 +1112,7 @@ export interface PrivacyGuardService {
   takeFieldObservations?(): readonly FieldObservation[];
   /**
    * Vet the privacy guard's bounded in-memory value sample of a field with
-   * its own detectors (C0 identity shapes + the operator deny-list, C1 when
+   * its own detectors (C0 identity shapes + the administrator deny-list, C1 when
    * configured, also at a lower "near-miss" threshold) and drop the sample.
    * Only the verdict leaves the plugin.
    */

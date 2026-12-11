@@ -2,7 +2,7 @@
 // plugin that states it.
 //
 // A plugin channel turn names its sender only through `origin` + `userId`
-// (`resolveTurnOwnerIdentity`). An operator link (ADR-0280) or a directory
+// (`resolveTurnOwnerIdentity`). An administrator link (ADR-0280) or a directory
 // person (ADR-0300) turns that sender into an account or a person with
 // `per_user` MCP tokens. So the kernel must know the stating plugin holds the
 // channel type: Teams for `teams`, Telegram for `telegram`. Every plugin-facing

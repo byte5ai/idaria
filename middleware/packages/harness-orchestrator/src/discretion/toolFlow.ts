@@ -2,8 +2,8 @@
  * Spec 2042 §5.11 at the tool boundary:
  *
  * - **Entry:** a capability result carries the label of its source system
- *   (`restricted` when the operator declared the system restricted) and, when
- *   the privacy shield let classified fields through unmasked (an operator
+ *   (`restricted` when the administrator declared the system restricted) and, when
+ *   the privacy shield let classified fields through unmasked (an administrator
  *   bypass), the classification `personal`.
  * - **Egress:** a call that may write data out is checked against the
  *   integration's declared readership BEFORE it runs. A refused call returns a
@@ -162,7 +162,7 @@ export async function labelToolRead(
   const labels: DiscretionLabel[] = [
     { kind: 'source', system: tool.system, restricted: declaration?.sensitivity === 'restricted' },
   ];
-  // The shield let classified fields through for this turn (operator bypass):
+  // The shield let classified fields through for this turn (administrator bypass):
   // the model saw personal data unmasked.
   if (turnContext.current()?.privacyHandle?.hasBypassed?.() === true) {
     labels.push({ kind: 'classification', class: 'personal' });

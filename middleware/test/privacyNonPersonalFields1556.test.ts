@@ -1,5 +1,5 @@
 /**
- * #1556 — the operator's `non_personal_fields`: a listed field of a listed
+ * #1556 — the administrator's `non_personal_fields`: a listed field of a listed
  * tool reaches the model as a `label` in clear (a department, a job position),
  * so an answer can name it. Opt-in, empty by default; deny-by-default for
  * everything else.

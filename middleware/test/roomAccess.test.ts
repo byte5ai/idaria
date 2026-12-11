@@ -69,8 +69,8 @@ interface World {
   readonly teams?: ReadonlyArray<readonly [string, string]>;
   /** Teams-AAD id → e-mail, the Entra directory. */
   readonly directory?: Readonly<Record<string, string>>;
-  /** The operator who asked the kernel for an install: `agent>room` → principal. */
-  readonly operatorInstalls?: Record<string, string>;
+  /** The administrator who asked the kernel for an install: `agent>room` → principal. */
+  readonly adminInstalls?: Record<string, string>;
   /** conversation → the agent it is bound to (ADR-0389 item 12). */
   readonly bindings?: Map<string, string>;
   /** Conversations the agent's own bot is NOT in: its own roster read answers nothing there. */
@@ -218,9 +218,9 @@ function setup(world: World) {
     isInService: () => true,
     providerFor: () => ({ channelType: CHANNEL, invite: async () => ({ status: 'invited' }) }),
     emailOfChannelUser: async (_type, user) => world.directory?.[user.id],
-    operatorWhoInstalled: (agentId, _type, roomIds) => {
+    adminWhoInstalled: (agentId, _type, roomIds) => {
       for (const room of roomIds) {
-        const principal = world.operatorInstalls?.[`${agentId}>${room}`];
+        const principal = world.adminInstalls?.[`${agentId}>${room}`];
         if (principal !== undefined) return principal;
       }
       return undefined;
@@ -378,14 +378,14 @@ describe('room access: the invitation gives the room the agent (ADR-0389)', () =
     assert.equal(known.outcomeOf()?.outcome, 'granted');
   });
 
-  it('a kernel install gives the room the agent with the operator as giver, whatever person the channel names', async () => {
+  it('a kernel install gives the room the agent with the administrator as giver, whatever person the channel names', async () => {
     const t = setup(
       martasChat({
         availability: new Map([['management', new Set([OLGA])]]),
-        operatorInstalls: { 'management>19:chat@thread.v2': OLGA },
+        adminInstalls: { 'management>19:chat@thread.v2': OLGA },
       }),
     );
-    // The channel names Marta, who may not use management; the operator's install wins.
+    // The channel names Marta, who may not use management; the administrator's install wins.
     await t.coInvite.onBotAdded(botAdded());
     assert.equal(t.outcomeOf()?.outcome, 'granted');
     assert.ok([...t.rows.values()].every((r) => r.givenBy === OLGA && r.how === 'invited'));
@@ -570,7 +570,7 @@ describe('room access: people who come and go (ADR-0389 items 5, 8)', () => {
   });
 });
 
-describe('room access: the operator (ADR-0389 item 10)', () => {
+describe('room access: the administrator (ADR-0389 item 10)', () => {
   it('takes it back for everyone in the room; it stays off until the next invitation', async () => {
     const t = setup(martasChat());
     await t.coInvite.onBotAdded(botAdded());
@@ -582,25 +582,25 @@ describe('room access: the operator (ADR-0389 item 10)', () => {
     assert.deepEqual(t.openPrincipals(), [BOB, CARL, MARTA]);
   });
 
-  it('refresh covers the roster of now with the operator as giver, resting on nobody', async () => {
+  it('refresh covers the roster of now with the administrator as giver, resting on nobody', async () => {
     const world = martasChat({ availability: new Map([['management', new Set<string>()]]) });
     const t = setup(world);
     await t.coInvite.onBotAdded(botAdded());
     assert.equal(t.outcomeOf()?.outcome, 'inviter_not_available');
-    const result = await t.access.refreshByOperator(
+    const result = await t.access.refreshByAdmin(
       { channelType: CHANNEL, conversationId: CHAT },
       { id: 'management', slug: 'management' },
       OLGA,
       { email: 'olga@example.org' },
     );
     assert.equal(result.outcome, 'granted');
-    assert.ok([...t.rows.values()].every((r) => r.how === 'operator' && r.givenBy === OLGA));
+    assert.ok([...t.rows.values()].every((r) => r.how === 'admin' && r.givenBy === OLGA));
     assert.ok(t.mayUse('management', BOB, ROOM), 'nobody\'s availability is asked');
   });
 
   it('refresh on an incomplete roster covers nobody and says why', async () => {
     const t = setup(martasChat({ rosters: new Map<string, RosterAnswer>([[CHAT, 'throws']]) }));
-    const result = await t.access.refreshByOperator(
+    const result = await t.access.refreshByAdmin(
       { channelType: CHANNEL, conversationId: CHAT },
       { id: 'management', slug: 'management' },
       OLGA,
@@ -616,7 +616,7 @@ describe('room access: binding a conversation (ADR-0389 item 12)', () => {
   const MGMT = { id: 'management', slug: 'management' };
   const PLACE = { channelType: CHANNEL, conversationId: CHAT };
 
-  /** Marta (the operator) may use management; the chat is bound to it; its bot is not in the chat. */
+  /** Marta (the administrator) may use management; the chat is bound to it; its bot is not in the chat. */
   function boundChat(over: Partial<World> = {}): World {
     return martasChat({
       bindings: new Map([[CHAT, 'management']]),
@@ -625,7 +625,7 @@ describe('room access: binding a conversation (ADR-0389 item 12)', () => {
     });
   }
 
-  it('an operator without the agent\'s own availability gives nobody anything; the answer says why', async () => {
+  it('an administrator without the agent\'s own availability gives nobody anything; the answer says why', async () => {
     const t = setup(boundChat({ availability: new Map([['management', new Set([OLGA])]]) }));
     const result = await t.access.onBound(PLACE, MGMT, MARTA, OP);
     assert.equal(result.status, 'inviter_not_available');

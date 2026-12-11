@@ -9,7 +9,7 @@
  * wrong in a way nobody notices:
  *
  *  - **a prohibition must beat `net:*`.** The unrestricted grant is a
- *    convenience so operators need not enumerate hosts; if it also overrode an
+ *    convenience so administrators need not enumerate hosts; if it also overrode an
  *    explicit veto, the veto would be worth nothing — and `net:*` is exactly
  *    the grant a broad role is most likely to carry.
  *  - **`net:*` must intersect like any other capability.** One host-restricted

@@ -116,7 +116,7 @@ describe('#1526 receipt chain order against a real Postgres', { skip: !pgAvailab
   it('exports entries and checkpoints in numeric seq order', async () => {
     const app = express();
     app.use(
-      '/api/v1/operator/provenance',
+      '/api/v1/admin/provenance',
       createProvenanceRoutes(pool, {
         publicKeyPem: signer.publicKeyPem,
         publicKeyFingerprint: signer.publicKeyFingerprint,
@@ -127,7 +127,7 @@ describe('#1526 receipt chain order against a real Postgres', { skip: !pgAvailab
       const s = app.listen(0, '127.0.0.1', () => done(s));
     });
     const port = (server.address() as AddressInfo).port;
-    const res = await fetch(`http://127.0.0.1:${String(port)}/api/v1/operator/provenance/export`);
+    const res = await fetch(`http://127.0.0.1:${String(port)}/api/v1/admin/provenance/export`);
     assert.equal(res.status, 200);
     const lines = (await res.text())
       .split('\n')

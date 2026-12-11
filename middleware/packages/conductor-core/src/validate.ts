@@ -323,7 +323,7 @@ export function validate(graph: WorkflowGraph, knownRefs?: KnownRefs): Validatio
   //
   //    An id that no known ref matches is only a WARNING (#1713): event ids are
   //    sender-chosen free text — `POST /conductors/emit` accepts any id, and an inbound
-  //    webhook endpoint carries an operator-configured id — so the catalog is a list of
+  //    webhook endpoint carries an administrator-configured id — so the catalog is a list of
   //    suggestions, never the set of legal values. As an error it made every bundled
   //    `kind:'events'` template un-instantiable on a stack with an empty event catalog
   //    (the strict template resolve/instantiate path passes the live catalog as

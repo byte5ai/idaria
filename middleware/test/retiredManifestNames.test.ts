@@ -220,7 +220,7 @@ describe('ADR 0460, ADR 0461, ADR 0462 — a manifest with a retired name is ref
         const result = (await service.ingest({
           fileBuffer: await buildZip({ 'manifest.yaml': manifest(c.kind, c.old), 'dist/plugin.js': ENTRY }),
           originalFilename: 'old-words.zip',
-          uploadedBy: 'operator@example.com',
+          uploadedBy: 'admin@example.com',
         })) as { ok: boolean; code?: string; message?: string; details?: unknown; params?: unknown };
 
         assert.equal(result.ok, false);
@@ -355,7 +355,7 @@ describe('ADR 0460, ADR 0461, ADR 0462 — a manifest with a retired name is ref
         'dist/plugin.js': ENTRY,
       }),
       originalFilename: 'corrected.zip',
-      uploadedBy: 'operator@example.com',
+      uploadedBy: 'admin@example.com',
       confirmArchetype: true,
     });
 

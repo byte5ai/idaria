@@ -114,7 +114,7 @@ describe('tool-timeout hierarchy (W3-A / W4)', () => {
   it('MUTATION CHECK: LOWERING the dispatch deadline is refused too', () => {
     clearEnv();
     // The hole the reviewer found: the invariant only ever exercised RAISING the
-    // inner ceiling, so lowering the OUTER bound — the far likelier operator
+    // inner ceiling, so lowering the OUTER bound — the far likelier admin
     // action, and the one that produced the original 120 s inversion — re-created
     // the inversion with green CI. `resolveToolDispatchTimeoutMs` happily accepts
     // any non-negative number; the refusal has to come from the invariant check.
@@ -130,7 +130,7 @@ describe('tool-timeout hierarchy (W3-A / W4)', () => {
       'a dispatch deadline INSIDE the MCP ceiling was not rejected',
     );
     // Coherent again once the inner ceiling is lowered to match — which is the
-    // fix the error message tells the operator about.
+    // fix the error message tells the administrator about.
     process.env[MCP_TOTAL_ENV] = '60000';
     process.env[MCP_REQUEST_ENV] = '30000';
     assertTimeoutHierarchy();

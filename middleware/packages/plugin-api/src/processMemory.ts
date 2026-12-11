@@ -55,7 +55,7 @@ export interface ProcessRecord {
   readonly title: string;
   /** Workflow steps. Phase 7 only `string[]`; structured objects deferred to 7.5. */
   readonly steps: readonly string[];
-  /** Visibility inheritance from the session (`team` default; operator can raise to `private`/`shared:<project>`). */
+  /** Visibility inheritance from the session (`team` default; administrator can raise to `private`/`shared:<project>`). */
   readonly visibility: string;
   /** Monotonically increasing per id. Initial 1; +1 per `edit`. */
   readonly version: number;
@@ -116,7 +116,7 @@ export interface EditProcessInput {
   readonly title?: string;
   /** If set: replaces steps entirely. */
   readonly steps?: readonly string[];
-  /** Operator override, e.g. `'private'`. */
+  /** Administrator override, e.g. `'private'`. */
   readonly visibility?: string;
   /** #1540 — the edit comes from an unprotected turn: the process is stored
    *  `unprotected` from now on. `false`/absent keeps the stored flag. */

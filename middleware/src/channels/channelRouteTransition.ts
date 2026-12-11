@@ -16,7 +16,7 @@
  * The list only shrinks. It leaves with the next major of `@idaria/channel-sdk`,
  * together with `registerRoute` and `registerRouter`; each entry goes earlier,
  * as soon as the plugin release named in `movesWith` serves the path through
- * `ctx.routes` (declared prefix, operator grant, ADR 0052).
+ * `ctx.routes` (declared prefix, administrator grant, ADR 0052).
  * `test/channels/channelRouteSession.test.ts` pins it.
  */
 

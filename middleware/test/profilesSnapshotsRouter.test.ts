@@ -172,7 +172,7 @@ function makeSnapshotStub(cfg: SnapshotStubConfig): SnapshotService {
         ...cfg.detail,
         isDeployReady: true,
         deployReadyAt: new Date('2026-05-08T11:00:00Z'),
-        deployReadyBy: input.operator,
+        deployReadyBy: input.admin,
       };
       cfg.detail = next;
       return summaryOf(next);
@@ -315,7 +315,7 @@ async function startHarness(opts: {
   });
 
   const app = express();
-  // simulate the operator session middleware
+  // simulate the administrator session middleware
   app.use((req, _res, next) => {
     signIn(req, { email: 'op@example.com' });
     next();
@@ -594,7 +594,7 @@ describe('/api/v1/profiles/:id/snapshot[s] routes', () => {
     }
   });
 
-  it('#1788: a rollback never reverts another operator\'s draft (ADR-0058)', async () => {
+  it('#1788: a rollback never reverts another administrator\'s draft (ADR-0058)', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'snap-draft-'));
     const draftStore = new DraftStore({ dbPath: join(dir, 'd.db') });
     await draftStore.open();

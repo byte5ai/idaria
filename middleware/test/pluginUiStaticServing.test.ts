@@ -1,7 +1,7 @@
 /**
  * Static serving of a plugin's compiled SPA bundle (epic #470 C8 / G7).
  *
- * `/p/<pluginId>/ui/...` is reachable without an operator session — core
+ * `/p/<pluginId>/ui/...` is reachable without an administrator session — core
  * mounts this router outside every requireAuth so Teams can iframe plugin UI
  * bundles. That makes every property below load-bearing rather than defence
  * in depth: this handler is the boundary.

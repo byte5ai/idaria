@@ -156,7 +156,7 @@ describe('agent teams: who reads the relation', () => {
     return out;
   }
 
-  it('only the store, the co-invitation, the operator routes and the wiring touch it', async () => {
+  it('only the store, the co-invitation, the administrator routes and the wiring touch it', async () => {
     // A reader anywhere else (routing, availability, grants, discretion, the
     // prompt, the turn envelope) would give the team a run-time meaning
     // ADR-0384 rules out. The one run-time reader is the consultation broker
@@ -170,11 +170,11 @@ describe('agent teams: who reads the relation', () => {
       // router asks it one question and knows no team itself.
       'src/agentTeams/coupledRooms.ts',
       'src/agentTeams/teamView.ts',
-      'src/routes/operatorAgentTeams.ts',
-      // ADR-0389 — the operator's room access list: the rooms an agent's bot
+      'src/routes/adminAgentTeams.ts',
+      // ADR-0389 — the administrator's room access list: the rooms an agent's bot
       // is in (presence) and the access given there. It reads no team.
-      'src/routes/operatorAgentRoomAccess.ts',
-      'src/routes/operatorAgents.ts',
+      'src/routes/adminAgentRoomAccess.ts',
+      'src/routes/adminAgents.ts',
       'src/routes/agentBuilder.ts',
       // The list of kernel tables, and the bootstrap that hands the store to
       // the routes and the co-invitation.
@@ -190,10 +190,10 @@ describe('agent teams: who reads the relation', () => {
       }
     }
     assert.deepEqual(readers.filter((file) => !allowed.has(file)), []);
-    assert.ok(readers.includes('src/routes/operatorAgentTeams.ts'), 'the guard sees the known reader');
+    assert.ok(readers.includes('src/routes/adminAgentTeams.ts'), 'the guard sees the known reader');
   });
 
-  it('the bootstrap hands the store to the operator routes and the co-invitation, and the broker two questions', async () => {
+  it('the bootstrap hands the store to the administrator routes and the co-invitation, and the broker two questions', async () => {
     // `src/index.ts` is allowed above because it wires; this holds what it
     // wires to. A new consumer of the store shows up here.
     const text = await readFile(join(MIDDLEWARE, 'src/index.ts'), 'utf8');
@@ -209,7 +209,7 @@ describe('agent teams: who reads the relation', () => {
       // index (`roomAccessIndex.ts`).
       'agentTeamStore.noteRoomAccess(channelType, conversationId, agentId, result),',
       'agentTeamStore.noteRoomAccessUncovered(channelType, rooms, agentId, people),',
-      // the operator agents router (list, delete) and the agent graph
+      // the administrator agents router (list, delete) and the agent graph
       'agentTeams: agentTeamStore,',
       'agentTeams: agentTeamStore,',
       "const agentTeamStore = new AgentTeamStore(() => serviceRegistry.get<Pool>('graphPool'));",
@@ -224,11 +224,11 @@ describe('agent teams: who reads the relation', () => {
       'presentIn: (channelType, rooms) => agentTeamStore.presentIn(channelType, rooms),',
       // prompt to workforce reads the relation for its inventory (ADR-0385)
       'return teamPairsOf(await agentTeamStore.listEdges(), (id) => slugs.get(id));',
-      // ADR-0389 — the operator's room access list
+      // ADR-0389 — the administrator's room access list
       'roomsOf: (agentId) => agentTeamStore.roomAccessOf(agentId),',
       // the co-invitation
       'store: agentTeamStore,',
-      // the operator teams router
+      // the administrator teams router
       'teamStore: agentTeamStore,',
     ]);
   });
@@ -276,7 +276,7 @@ describe('room access: who reads it (ADR-0389)', () => {
       'src/agentTeams/roomAccess.ts',
       // types of the presence outcome live with the store
       'src/agentTeams/agentTeamStore.ts',
-      'src/routes/operatorAgentRoomAccess.ts',
+      'src/routes/adminAgentRoomAccess.ts',
       'src/platform/kernelSqlRelations.ts',
       'src/index.ts',
     ]);

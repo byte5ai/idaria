@@ -14,7 +14,7 @@ import type {
  * the object the `web_search` tool delegates to.
  *
  * Why a separate layer? Providers stay thin SDK-wrappers — they don't know
- * about the operator-configured default `topK`, the cache, or the canonical
+ * about the administrator-configured default `topK`, the cache, or the canonical
  * cache-key shape. Putting those concerns here means the provider files
  * stay swappable without touching cache semantics.
  */

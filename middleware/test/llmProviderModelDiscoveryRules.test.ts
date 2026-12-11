@@ -251,7 +251,7 @@ test('throws when the descriptor declares no discovery rules', () => {
 test('bundled anthropic rules: Fable is offered, Opus keeps the frontier default', () => {
   // The model list the live `GET /v1/models` returned on 2026-09-23 — the
   // bundled rules dropped Fable as `excluded`, so it never reached the
-  // operator's model picker.
+  // administrator's model picker.
   const bundled = BUILTIN_LLM_PROVIDERS.find((d) => d.id === 'anthropic')!;
   const { models, dropped } = applyDiscoveryRules(bundled, [
     m('claude-opus-5-5', { label: 'Claude Opus 5.5' }),

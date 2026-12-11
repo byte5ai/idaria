@@ -36,7 +36,7 @@ const inboundPreviousSecretKey = (endpointId: string): string => `webhook-endpoi
  * promised).
  *
  * Deliberately its own namespace rather than the one-arg `hashtext(endpointId)` space
- * `claim()` locks: an operator's rotation must never block the inbound delivery hot
+ * `claim()` locks: an administrator's rotation must never block the inbound delivery hot
  * path for the same endpoint. The two-arg `pg_advisory_xact_lock(int4, int4)` overload
  * takes this constant plus `hashtext(endpointId)`, so the two lock spaces cannot
  * collide. The number is the issue.
@@ -49,7 +49,7 @@ export interface ConductorWebhookEndpoint {
   description: string | null;
   enabled: boolean;
   /** Issue #1707 — while this is in the future, the secret the last rotation
-   *  superseded still verifies, so the operator can reconfigure the sender without
+   *  superseded still verifies, so the administrator can reconfigure the sender without
    *  an outage. NULL once the grace has lapsed (or if nothing was ever rotated).
    *  Returned to the admin UI so the window is visible, never the secret itself. */
   secretPreviousUntil: Date | null;
@@ -124,7 +124,7 @@ export const IN_FLIGHT_CLAIM_STALE_MS = 30_000;
  * TWO CONSEQUENCES, both deliberate:
  *   1. The refusal is NOT a durable audit record. There is one row per
  *      `(endpoint_id, delivery_id)`, so a later successful redelivery overwrites the
- *      `'disabled'` outcome. An operator reading `conductor_webhook_inbound_deliveries`
+ *      `'disabled'` outcome. An administrator reading `conductor_webhook_inbound_deliveries`
  *      sees `'disabled'` only for refusals nobody has redelivered yet — which is the
  *      set that matters (those are the events still missing). Recording every attempt
  *      separately would need its own table or an attempt counter; the ledger's job
@@ -197,7 +197,7 @@ export class ConductorWebhookEndpointStore {
   ) {}
 
   /** Create a new inbound endpoint. Returns the plaintext secret ONCE — the caller
-   *  (the admin route) must show it to the operator now; it is never retrievable again. */
+   *  (the admin route) must show it to the administrator now; it is never retrievable again. */
   async create(input: { eventId: string; description?: string | null; createdBy: string }): Promise<{
     endpoint: ConductorWebhookEndpoint;
     secret: string;
@@ -271,7 +271,7 @@ export class ConductorWebhookEndpointStore {
         // which the deadline still says "no grace" while the current key already holds
         // the new secret — which is precisely the window where the old secret would
         // answer 401 despite the grace that was just granted. Written the other way
-        // round, the grace promised the operator an hour and the sender lost it for a
+        // round, the grace promised the administrator an hour and the sender lost it for a
         // few milliseconds of every rotation.
         await this.vault.set(CONDUCTOR_VAULT_AGENT_ID, inboundPreviousSecretKey(endpointId), superseded);
         await client.query(

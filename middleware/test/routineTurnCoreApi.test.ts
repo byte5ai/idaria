@@ -135,7 +135,7 @@ describe('CoreApi.handleTurnStream — #1086 channel-agnostic routine principal'
       channelId: 'de.byte5.channel.telegram',
       conversationId: 'chat-77',
     });
-    // The operator-addressable id rides along for the Conductor binding.
+    // The administrator-addressable id rides along for the Conductor binding.
     assert.equal(infos[0]?.principalRef, 'user@example.com');
   });
 
@@ -439,11 +439,11 @@ describe('createCoreRoutineTurnScope — the kernel wiring of the #1086 producer
 });
 
 describe('ROUTINE_NO_CONTEXT_ERROR (#1086)', () => {
-  it('is an honest tool error, not a call to an operator who has no lever', () => {
+  it('is an honest tool error, not a call to an administrator who has no lever', () => {
     // Channels that call the `chatAgent` capability directly still reach the
     // tool without a context. Nothing is misconfigured for them.
     assert.ok(ROUTINE_NO_CONTEXT_ERROR.startsWith('Error:'));
-    assert.doesNotMatch(ROUTINE_NO_CONTEXT_ERROR, /wiring|operator/i);
+    assert.doesNotMatch(ROUTINE_NO_CONTEXT_ERROR, /wiring|admin/i);
     assert.match(ROUTINE_NO_CONTEXT_ERROR, /not available/);
     assert.match(ROUTINE_NO_CONTEXT_ERROR, /Routines page/);
     // The page lists, pauses, resumes and deletes — it cannot create. Sending

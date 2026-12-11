@@ -345,7 +345,7 @@ describe('#1025 runner — trigger and delete are scoped too', () => {
   it('a refused delete does not disarm the foreign routine\'s schedule', async () => {
     const h = makeHarness();
     const foreign = h.store.seed(OTHER);
-    await h.runner.resumeRoutine(foreign.id, { kind: 'operator' });
+    await h.runner.resumeRoutine(foreign.id, { kind: 'admin' });
     assert.equal(h.scheduler.registered.has(foreign.id), true);
 
     const ok = await h.runner.deleteRoutine(foreign.id, OWNER_SCOPE);
@@ -358,12 +358,12 @@ describe('#1025 runner — trigger and delete are scoped too', () => {
     assert.equal(h.scheduler.registered.has(foreign.id), true);
   });
 
-  it('an operator scope still reaches across tenants, by design', async () => {
+  it('an administrator scope still reaches across tenants, by design', async () => {
     const h = makeHarness();
     const foreign = h.store.seed(OTHER);
 
     const paused = await h.runner.pauseRoutine(foreign.id, {
-      kind: 'operator',
+      kind: 'admin',
     });
 
     assert.equal(paused.status, 'paused');
@@ -448,7 +448,7 @@ describe('#1025 routineStore — the owner predicate is in the SQL, not just the
     assert.equal(boundTo(stmt, /user_id = \$(\d+)/), OWNER.userId);
   });
 
-  it('omits the predicate entirely for an unscoped (operator) call', async () => {
+  it('omits the predicate entirely for an unscoped (administrator) call', async () => {
     const { store, stmts } = recordingStore();
 
     await store.setStatus('r1', 'paused');
@@ -467,7 +467,7 @@ describe('#1025 routineStore — the owner predicate is in the SQL, not just the
  * `captureRoutineTurn` never fires) and the card payload carries only the
  * routine id. So the principal is the channel's `actor` or nothing — and
  * nothing is a refusal. #1029 briefly let "nothing" run UNSCOPED, which meant
- * a missing principal widened rights to operator level; these tests pin the
+ * a missing principal widened rights to administrator level; these tests pin the
  * opposite.
  *
  * Most tests here are deliberately NOT wrapped in `routineTurnContext.run`,
@@ -501,19 +501,19 @@ describe('#1025 smart-card actions — the principal comes from the channel, or 
     );
 
     assert.equal(h.store.rows.get(own.id)?.status, 'active');
-    // Refused, and visibly so: an operator can tell an outdated adapter is
+    // Refused, and visibly so: an administrator can tell an outdated adapter is
     // still sending identity-less clicks.
     const metrics = getRefusedRoutineActionMetrics();
     assert.equal(metrics.calls, 1);
     assert.equal(metrics.byAction['pause'], 1);
   });
 
-  it('a missing actor never widens to operator: a foreign routine survives all four actions', async () => {
+  it('a missing actor never widens to administrator: a foreign routine survives all four actions', async () => {
     const h = makeHarness();
     const foreign = h.store.seed(OTHER);
     // Armed in the scheduler, so a cross-tenant pause or delete would show
     // up as an unregistration.
-    await h.runner.resumeRoutine(foreign.id, { kind: 'operator' });
+    await h.runner.resumeRoutine(foreign.id, { kind: 'admin' });
     const integ = integrationFor(h);
     resetRefusedRoutineActionMetrics();
     assert.equal(routineTurnContext.current(), undefined);
@@ -633,7 +633,7 @@ describe('#1025 smart-card actions — the principal comes from the channel, or 
   it('an actor on a foreign routine id gets not-found for all four actions', async () => {
     const h = makeHarness();
     const foreign = h.store.seed(OTHER);
-    await h.runner.resumeRoutine(foreign.id, { kind: 'operator' });
+    await h.runner.resumeRoutine(foreign.id, { kind: 'admin' });
     const integ = integrationFor(h);
     resetRefusedRoutineActionMetrics();
 

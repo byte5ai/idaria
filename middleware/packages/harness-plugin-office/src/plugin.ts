@@ -133,9 +133,9 @@ export async function activate(ctx: PluginContext): Promise<OfficePluginHandle> 
   // `auth: 'custom'` — the router authenticates every request itself via the
   // HMAC-signed, expiring URL (`verifyDocumentSig`), exactly like a presigned
   // S3 link. The kernel default (`'session'`) would additionally demand an
-  // operator session, and the people who click these links — Teams/Telegram
+  // administrator session, and the people who click these links — Teams/Telegram
   // users — never have one: every download answered `auth.missing`. Reachable
-  // without a session only while the operator has granted `/documents/dl`
+  // without a session only while the administrator has granted `/documents/dl`
   // (manifest `permissions.public_paths`, Store → plugin → "Grants"); until
   // then the prefix is closed — `404 public_path.not_granted` for everyone. The
   // `/dl` segment exists because a public-path claim must be at least two

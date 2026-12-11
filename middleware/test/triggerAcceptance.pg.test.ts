@@ -296,7 +296,7 @@ describe('spec 2042 triggers through the kernel wiring (pg)', { skip: !pgAvailab
 
   describe('proactive discretion (HR → sales)', () => {
     const hrLabels = unionLabels([{ kind: 'context', key: 'teams:19:hr-team', readers: readersOf(['anna', 'ben']) }]);
-    // An operator's recipient grant allows the sales chat as the HR agent's target.
+    // An administrator's recipient grant allows the sales chat as the HR agent's target.
     const granted = async (wiring: TriggerWiring): Promise<TriggerService> => {
       await wiring.grants.grant({
         agentId: (agents.get('hr') as { id: string }).id,
@@ -438,7 +438,7 @@ describe('spec 2042 triggers through the kernel wiring (pg)', { skip: !pgAvailab
     assert.deepEqual(toolRuns, ['odoo_query'], 'allowed before the boundary');
     assert.equal(sent.length, 1);
 
-    // The operator forbids rankings of individual customers: the rebuilt
+    // The administrator forbids rankings of individual customers: the rebuilt
     // agent's guard is what the stored action meets on its next run.
     guard = createDataPlanGuard({ boundaries: { presets: ['no-individual-rankings'] } });
     clock = new Date(clock.getTime() + DAY + MIN);

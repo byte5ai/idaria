@@ -13,7 +13,7 @@ import type { BuilderTool } from './types.js';
  * codegen synthesis path was a blackbox to the Builder agent: it could lint
  * the spec and gate slots through tsc, but it could not see what the manifest
  * synthesiser actually emitted — so verifying a "the fix now lands
- * `permissions.memory` in the manifest" claim required an operator-driven
+ * `permissions.memory` in the manifest" claim required an administrator-driven
  * preview round-trip.
  *
  * Implementation note: `generate()` is a pure function of (spec, slots), so

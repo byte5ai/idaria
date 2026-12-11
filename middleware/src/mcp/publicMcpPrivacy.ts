@@ -4,7 +4,7 @@
  * ─── The decision this module exists to make ─────────────────────────────────
  *
  * The dispatch privacy seam is CLOSED: `ToolDispatchService` replicates the chat
- * path's data-plane boundary (raw capture → intern-exemption → operator bypass +
+ * path's data-plane boundary (raw capture → intern-exemption → administrator bypass +
  * receipt → intern), at PARITY with the chat path. Parity is not the right bar
  * for a third party calling over HTTP, so this module decides the rest.
  *
@@ -23,9 +23,9 @@
  *     against is "the privacy provider is having a bad minute": the caller
  *     learns the call failed, nothing of the result.
  *
- *  2. **Operator per-plugin bypass.** `checkBypass` returning a pluginId means
+ *  2. **Administrator per-plugin bypass.** `checkBypass` returning a pluginId means
  *     raw passthrough. That setting was made for internal/chat use by an
- *     operator who was not being asked "…and also to anonymous API callers?".
+ *     administrator who was not being asked "…and also to anonymous API callers?".
  *     Closed by pinning `checkBypass` to `undefined`: a bypass does not extend
  *     to this endpoint, ever, and cannot be configured to.
  *
@@ -58,7 +58,7 @@
  * the ambient turn handle, so that loop runs under this gate too: inner tool
  * results are interned before the helper's model sees them, an inner throw
  * and an inner `Error:` text reach it only as the withheld notice, and the
- * operator bypass stays off. That masking guards the helper's provider wire
+ * administrator bypass stays off. That masking guards the helper's provider wire
  * only — it does not set `masked()`, which stays the signal that the call's
  * OWN result crossed the boundary — while a failure there fails the whole call.
  */
@@ -123,7 +123,7 @@ export const PUBLIC_RESULT_CHECKED_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Wraps a real handle so a masking failure refuses the call, and an operator
+ * Wraps a real handle so a masking failure refuses the call, and an administrator
  * bypass cannot reach a public caller.
  *
  * One gate per DISPATCH, not per process — `maskingFailed()` is per-call state,
@@ -174,7 +174,7 @@ export function createFailClosedPrivacyGate(base: PrivacyTurnHandle): PublicMcpP
   /** The same for the call and for code nested inside it. */
   const pinned: Pick<PrivacyTurnHandle, 'checkBypass' | 'redactToolErrorText' | 'recordToolError'> = {
     /**
-     * Pinned off. An operator's per-plugin `_privacy_mode: bypass` is a decision
+     * Pinned off. An administrator's per-plugin `_privacy_mode: bypass` is a decision
      * about their own agent's chat behaviour; nobody consented to extending it
      * to an unauthenticated-origin HTTP caller. Returning `undefined`
      * unconditionally means the dispatcher always takes the intern branch, so
@@ -269,16 +269,16 @@ export function createFailClosedPrivacyGate(base: PrivacyTurnHandle): PublicMcpP
 
 /**
  * Whether a tool may EVER be served over the public endpoint, independent of any
- * operator allowlist.
+ * administrator allowlist.
  *
  * The only rule today is the intern exemption (see this module's header, point
  * 3): a tool whose result the Privacy Shield deliberately hands over in clear
- * must not be reachable by a third party, no matter what an operator typed into
+ * must not be reachable by a third party, no matter what an administrator typed into
  * a binding row. `memory` alone would expose the agent's working memory —
  * arbitrary accumulated business context — to whoever holds the key.
  *
  * Enforced as a hard filter rather than a warning, because the alternative is a
- * log line nobody reads guarding a data leak. An operator who lists one gets the
+ * log line nobody reads guarding a data leak. An administrator who lists one gets the
  * warning AND the tool stays unreachable.
  *
  * Every intern-exempt tool is covered, plus every tool with exempt OPERATIONS

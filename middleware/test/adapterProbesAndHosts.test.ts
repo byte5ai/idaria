@@ -2,7 +2,7 @@
  * #1974 — Web Search and the OpenAI transcription adapter export a
  * connection probe and report a missing key as "not configured".
  * #1984 / ADR-0200 — the OpenAI adapters send only to declared hosts:
- * api.openai.com plus the operator's `allowed_hosts`.
+ * api.openai.com plus the administrator's `allowed_hosts`.
  */
 
 import { strict as assert } from 'node:assert';

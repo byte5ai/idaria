@@ -62,10 +62,10 @@ export interface DecorationDeclaration {
    */
   readonly channels: readonly string[] | '*';
   /**
-   * The operator setting that governs the decoration, when there is one
+   * The administrator setting that governs the decoration, when there is one
    * (for example the AI disclosure frequency, #2087). Documentation only.
    */
-  readonly operatorSetting?: string;
+  readonly adminSetting?: string;
 }
 
 const DECLARATIONS: readonly DecorationDeclaration[] = [
@@ -75,7 +75,7 @@ const DECLARATIONS: readonly DecorationDeclaration[] = [
     purpose: 'The text line that tells people the answer comes from an AI system.',
     justification: { kind: 'legal', basis: 'EU AI Act Art. 50 (transparency towards people interacting with an AI system)' },
     channels: '*',
-    operatorSetting: 'ai_disclosure_frequency',
+    adminSetting: 'ai_disclosure_frequency',
   },
   {
     id: 'ai_disclosure_chip',
@@ -83,7 +83,7 @@ const DECLARATIONS: readonly DecorationDeclaration[] = [
     purpose: "The channel's own discreet AI marker (Teams card chip, activity-level AI label).",
     justification: { kind: 'legal', basis: 'EU AI Act Art. 50 (transparency towards people interacting with an AI system)' },
     channels: ['teams'],
-    operatorSetting: 'ai_disclosure_frequency',
+    adminSetting: 'ai_disclosure_frequency',
   },
   {
     id: 'decision_card',

@@ -28,7 +28,7 @@ export interface AgentPriorityRecord {
   /** Score multiplier — only relevant for `action='boost'`. Default 1.3
    *  (palaia-default for `manually_authored`). Ignored for `'block'`. */
   readonly weight: number;
-  /** Optional operator note ("blocked because outdated"). */
+  /** Optional administrator note ("blocked because outdated"). */
   readonly reason: string | null;
   /** Last change — ISO-8601 string. */
   readonly updatedAt: string;

@@ -1,9 +1,9 @@
 /**
  * Channel-key directory contract — opt-in by each channel-kind plugin.
  *
- * The operator dashboard's `/operator/channels` page needs to know which
+ * The administrator dashboard's `/admin/channels` page needs to know which
  * `(channel_type, channel_key)` pairs actually exist on the platform so it
- * can present them as pickable entries instead of asking the operator to
+ * can present them as pickable entries instead of asking the administrator to
  * memorise cryptic strings ("28:bot-app-id:guid" for Teams,
  * "@bot_username" for Telegram, …).
  *
@@ -12,7 +12,7 @@
  * Telegram-bot-token-derived username, etc. A plugin contributes a
  * `ChannelKeyDirectory` during activate(); the kernel's
  * `ChannelDirectoryRegistry` aggregates them and exposes the union to the
- * operator-channels REST surface.
+ * admin-channels REST surface.
  *
  * **No platform-level discovery via Graph / external APIs.** Discovery
  * lives inside the plugin that owns the channel — that keeps generic
@@ -35,7 +35,7 @@ export interface ChannelKeyEntry {
    *  selector. The plugin that produced it is the only thing that knows
    *  how to dispatch on it. */
   readonly key: string;
-  /** Operator-facing label for the picker. Should be self-describing
+  /** Administrator-facing label for the picker. Should be self-describing
    *  enough that two adjacent rows are distinguishable without consulting
    *  the key (e.g. "idaria Production Bot · Marketing team" rather than
    *  bare "Production Bot"). */
@@ -64,7 +64,7 @@ export interface ChannelKeyDirectory {
    *  per-row "via @idaria/channel-teams" hint. */
   readonly originPluginId: string;
   /** Returns the keys this plugin can route. Called once per
-   *  `/operator/channels` page load — keep it synchronous-fast (read
+   *  `/admin/channels` page load — keep it synchronous-fast (read
    *  from in-memory state set at activate()), or memoise inside the
    *  plugin if a remote call is needed.
    *

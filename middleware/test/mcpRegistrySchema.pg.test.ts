@@ -336,12 +336,12 @@ describe('MCP registry + OAuth schema (pg)', { skip: !pgAvailable }, () => {
       state: `${TENANT}resource-state`,
       resource: 'https://resource.invalid/mcp',
       auditActorId: '00000000-0000-4000-8000-000000000001',
-      auditActorEmail: 'operator@example.com',
+      auditActorEmail: 'admin@example.com',
     });
     const withResource = await store.takeMcpOAuthFlow(`${TENANT}resource-state`);
     assert.equal(withResource?.resource, 'https://resource.invalid/mcp');
     assert.equal(withResource?.auditActorId, '00000000-0000-4000-8000-000000000001');
-    assert.equal(withResource?.auditActorEmail, 'operator@example.com');
+    assert.equal(withResource?.auditActorEmail, 'admin@example.com');
 
     // A flow written without a resource (or before the migration) reads back null.
     await store.createMcpOAuthFlow({ ...base, state: `${TENANT}resource-state-2` });
@@ -372,10 +372,10 @@ describe('MCP registry + OAuth schema (pg)', { skip: !pgAvailable }, () => {
     };
     await store.upsertMcpOAuthToken({
       ...base,
-      storedBy: { id: '00000000-0000-4000-8000-000000000001', email: 'operator@example.com' },
+      storedBy: { id: '00000000-0000-4000-8000-000000000001', email: 'admin@example.com' },
     });
     const stored = await store.getMcpOAuthToken(serverId, 'operator');
-    assert.equal(stored?.storedBy?.email, 'operator@example.com');
+    assert.equal(stored?.storedBy?.email, 'admin@example.com');
     assert.equal(stored?.storedBy?.id, '00000000-0000-4000-8000-000000000001');
     assert.ok(stored?.storedBy?.at instanceof Date);
 
@@ -383,7 +383,7 @@ describe('MCP registry + OAuth schema (pg)', { skip: !pgAvailable }, () => {
     await store.upsertMcpOAuthToken({ ...base, accessTokenRef: 'a2' });
     const refreshed = await store.getMcpOAuthToken(serverId, 'operator');
     assert.equal(refreshed?.accessTokenRef, 'a2');
-    assert.equal(refreshed?.storedBy?.email, 'operator@example.com');
+    assert.equal(refreshed?.storedBy?.email, 'admin@example.com');
 
     await pool.query('DELETE FROM mcp_servers WHERE id = $1', [serverId]);
   });

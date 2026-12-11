@@ -1,19 +1,19 @@
 import type { MemoryStore } from '@idaria/plugin-api';
 
 /**
- * W5 — `promoteMemory`: the explicit operator act that moves knowledge between
+ * W5 — `promoteMemory`: the explicit administrator act that moves knowledge between
  * an agent's memory tiers (design spec #870 §6, epic #860).
  *
  * Context-scoped memory keeps what an agent learns in team A out of team B.
  * Sharing across that line is therefore never implicit — it is this one
- * operator action, and it is audited three ways (§6):
+ * administrator action, and it is audited three ways (§6):
  *
  *   (a) an append-only JSONL line in {@link PROMOTION_AUDIT_PATH} — inside the
- *       shared `core` namespace, so agents can READ it while the operator has
+ *       shared `core` namespace, so agents can READ it while the administrator has
  *       it in one central place. Read-only for agents is not a property of
  *       `core` (which is a read/write grant every agent holds): it is enforced
  *       by the `/memories/core/audit/` deny prefix in `ScopedMemoryStore`,
- *       without which any agent could rewrite the record of what an operator
+ *       without which any agent could rewrite the record of what an administrator
  *       did to its memory. This service writes it on the ROOT store, which
  *       never passes through that wrapper;
  *   (b) provenance frontmatter (`promoted-from` / `promoted-by` /
@@ -75,7 +75,7 @@ export interface PromoteRequest {
   readonly source: PromoteSource;
   readonly target: PromoteTarget;
   readonly mode: PromoteMode;
-  /** Operator identity from the session. Recorded in every audit surface. */
+  /** Administrator identity from the session. Recorded in every audit surface. */
   readonly actor: string;
   readonly reason?: string;
   /**

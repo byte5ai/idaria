@@ -1,7 +1,7 @@
 /**
  * Epic #470 C7 / G4 — the borrowed-pool lifecycle guard.
  *
- * `graphPool` is the operator's own `pg.Pool`, shared with core. These cases
+ * `graphPool` is the administrator's own `pg.Pool`, shared with core. These cases
  * pin that a plugin may USE it and may not END it — the #665 class of bug,
  * where a plugin's cleanup takes core's database down with it.
  */
@@ -116,7 +116,7 @@ describe('#470 C7 borrowPool', () => {
     assert.equal(ended(), false);
   });
 
-  it('names the plugin in the error — an operator must know whose bug it is', () => {
+  it('names the plugin in the error — an administrator must know whose bug it is', () => {
     const { pool } = fakePool();
     assert.throws(
       () => borrowPool(pool, '@acme/rogue').end(),

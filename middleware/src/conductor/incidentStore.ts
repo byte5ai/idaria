@@ -14,7 +14,7 @@ import { parseMcpActionId } from './mcpActionId.js';
  * ADR 0419 — the open incident of a workflow: an unattended run (or a scheduled
  * start) failed and no clean run has happened since. Persisted in
  * `conductor_workflow_incidents` (conductor migration 0017); this is the shape
- * the operator routes hand to the UI.
+ * the administrator routes hand to the UI.
  */
 export interface ConductorWorkflowIncident {
   id: string;
@@ -42,7 +42,7 @@ export interface ConductorWorkflowIncident {
     message: string | null;
   };
   acknowledgedAt: Date | null;
-  /** `users.id` of the operator who acknowledged it. */
+  /** `users.id` of the administrator who acknowledged it. */
   acknowledgedBy: string | null;
 }
 
@@ -186,7 +186,7 @@ export class ConductorIncidentStore {
   }
 
   /**
-   * Mark the open incident as seen. `by` is the operator's `users.id` (the
+   * Mark the open incident as seen. `by` is the administrator's `users.id` (the
    * admin audit's actor, ADR 0100), null when the session has none. Returns
    * the incident, or null when the workflow has none.
    */
@@ -232,7 +232,7 @@ export class ConductorIncidentStore {
    * (`recoveredOnly`) it is the latest error outside the `human` category: an
    * unanswered approval that took its deadline path is the workflow working as
    * designed, while a failed action that took its fallback still needs the
-   * operator. Since ADR 0419 only a failed action leaves such a row on a
+   * administrator. Since ADR 0419 only a failed action leaves such a row on a
    * completed run.
    */
   async latestStepFailure(runId: string, opts: { recoveredOnly: boolean }): Promise<StepFailure | null> {

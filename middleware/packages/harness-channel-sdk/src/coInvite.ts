@@ -56,7 +56,7 @@ export type CoInviteOutcome =
   /**
    * The platform lets only a person add this bot here. `inviteUrl` is a link
    * a person can open to do it, when the platform has one. `detail` is
-   * operator-readable and carries no secret.
+   * administrator-readable and carries no secret.
    */
   | { readonly status: 'needs_human'; readonly detail?: string; readonly inviteUrl?: string }
   /** The attempt failed (missing permission, platform error). No secret in
@@ -91,7 +91,7 @@ export interface ConversationCoInviteProvider {
    * Optional: take the bot `memberChannelKey` out of the room again. The
    * kernel asks only for a bot its own `invite` brought in, when the lead
    * left. `leadChannelKey` is the lead that left, when its bot is still
-   * known. Absent = the channel cannot; the bot stays and the operator reads
+   * known. Absent = the channel cannot; the bot stays and the administrator reads
    * that.
    */
   remove?(request: CoInviteRemovalRequest): Promise<CoInviteRemoval>;

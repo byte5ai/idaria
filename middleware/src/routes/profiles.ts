@@ -59,7 +59,7 @@ import { answerInternalError, describeInternalError, failedText, CHANGE_FAILED_T
 interface ProfilesDeps {
   catalog: PluginCatalog;
   registry: InstalledRegistry;
-  /** #1481 — applying a profile re-installs a built-in the operator had
+  /** #1481 — applying a profile re-installs a built-in the administrator had
    *  uninstalled, so its uninstall mark is cleared. Optional. */
   builtInOptOuts?: BuiltInOptOutStore;
   /** Called after an apply with the ids it newly registered. #2054 — the
@@ -68,7 +68,7 @@ interface ProfilesDeps {
   onPluginsRegistered?: (pluginIds: readonly string[]) => Promise<void>;
   /** #2650 (ADR 0441) — what an earlier installation of an id left (memory
    *  trees, owned kernel rows, object files). Such a plugin is not applied:
-   *  the operator installs it through the install flow and answers there.
+   *  the administrator installs it through the install flow and answers there.
    *  Absent: not checked. */
   keptData?: (pluginId: string) => Promise<KeptDataSummary>;
   /** Profile-Quellverzeichnis. Default: built-in `<middleware>/profiles/`.
@@ -235,7 +235,7 @@ const PROFILE_ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
  * Activation happens later in the normal lifecycle — `activateAllInstalled`
  * walks the registry on the next boot, and the existing capability
  * resolver enforces dependency ordering with soft-fail cascade. Plugins
- * that need secrets land in `errored` state until the operator runs the
+ * that need secrets land in `errored` state until the administrator runs the
  * setup-form via RequiresWizard; that's the exact behaviour we want for
  * non-interactive profile seeding.
  */
@@ -269,7 +269,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
         schema_version: 1,
         id: 'exported',
         name: 'Exported Stack',
-        description: `Profil-Export am ${new Date().toISOString()}. Operator setzt Secrets nach Apply via Wizard — nur non-secret-config exportiert.`,
+        description: `Profil-Export am ${new Date().toISOString()}. Administrator setzt Secrets nach Apply via Wizard — nur non-secret-config exportiert.`,
         plugins,
       };
       const yaml = stringifyYaml(exported);
@@ -303,7 +303,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
     return true;
   };
 
-  // GET /health/admin-ui — server-rendered HTML operator surface
+  // GET /health/admin-ui — server-rendered HTML administrator surface
   // Registered BEFORE `/health` because Express matches in order and we
   // don't want the JSON route to also resolve `/health/admin-ui`.
   router.get('/health/admin-ui', (_req: Request, res: Response) => {
@@ -365,7 +365,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
   });
 
   // ── Phase 2.4 — Profile-Bundle import (OB-66) ──────────────────────────
-  // Mirror image of the OB-83 export path. Operator uploads a .zip Profile-
+  // Mirror image of the OB-83 export path. Administrator uploads a .zip Profile-
   // Bundle (`profile-bundle-v1.md`); the route hands it to BundleImporter
   // for hash + whitelist verification, then materialises the result either
   // as a fresh Builder-Draft (default for UUID profile-ids — the shape a
@@ -641,7 +641,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
         if (!result.ok) {
           // Spec reconstruction errors surface as bundle.persist_failed
           // from the importer; remap to a 400 with a stable code so the
-          // operator UI can recognise schema drift and react.
+          // admin UI can recognise schema drift and react.
           if (sideChannel.specReconstructFailed) {
             res.status(400).json({
               code: 'bundle.invalid_spec_json',
@@ -812,7 +812,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
     '/:id/agent-md',
     rawUploadBody,
     async (req: Request, res: Response) => {
-      const operator = signedInEmail(req);
+      const admin = signedInEmail(req);
       if (!liveStorageGuard(res)) return;
       const id = req.params['id'];
       if (typeof id !== 'string' || !PROFILE_ID_PATTERN.test(id)) {
@@ -830,7 +830,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
         return;
       }
       try {
-        const written = await liveStorage!.setAgentMd(id, body, operator);
+        const written = await liveStorage!.setAgentMd(id, body, admin);
         res.json({
           sha256: written.sha256,
           size_bytes: written.sizeBytes,
@@ -901,7 +901,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
     '/:id/knowledge/:filename',
     rawUploadBody,
     async (req: Request, res: Response) => {
-      const operator = signedInEmail(req);
+      const admin = signedInEmail(req);
       if (!liveStorageGuard(res)) return;
       const id = req.params['id'];
       const filename = req.params['filename'];
@@ -922,7 +922,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
         return;
       }
       try {
-        const written = await liveStorage!.setKnowledgeFile(id, filename, body, operator);
+        const written = await liveStorage!.setKnowledgeFile(id, filename, body, admin);
         res.json({
           filename: written.filename,
           sha256: written.sha256,
@@ -1001,7 +1001,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
 
   // POST /:id/snapshot — capture the current live state as a new snapshot
   router.post('/:id/snapshot', async (req: Request, res: Response) => {
-    const operator = signedInEmail(req);
+    const admin = signedInEmail(req);
     if (!snapshotGuard(res)) return;
     const id = req.params['id'];
     if (typeof id !== 'string' || !PROFILE_ID_PATTERN.test(id)) {
@@ -1020,7 +1020,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
     try {
       const result = await snapshotService!.createSnapshot({
         profileId: id,
-        createdBy: operator,
+        createdBy: admin,
         ...(notes !== undefined ? { notes } : {}),
         vendorPlugins: vendor,
       });
@@ -1089,10 +1089,10 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
   });
 
   // GET /:id/snapshots/:sid/download — default serves the inner plugin
-  // ZIP (the format the operator can drop straight into
+  // ZIP (the format the administrator can drop straight into
   // /install/packages/upload). Phase 3 (OB-67) Slice 10 packs AGENT.md
   // with personality + quality frontmatter into that ZIP, so the install
-  // path now carries the operator's slider settings — the
+  // path now carries the administrator's slider settings — the
   // "personality shows in the output" use-case no longer requires the Profile-Bundle.
   //
   // ?format=bundle returns the full Profile-Bundle (manifest +
@@ -1102,7 +1102,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
   //
   // If a Builder-Draft snapshot has no plugin ZIP (build failed at
   // capture time), the default download falls back to the bundle and
-  // surfaces the build-source view — the operator gets agent.md +
+  // surfaces the build-source view — the administrator gets agent.md +
   // spec.json so nothing is lost.
   router.get('/:id/snapshots/:sid/download', async (req: Request, res: Response) => {
     if (!snapshotGuard(res)) return;
@@ -1174,7 +1174,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
   router.post(
     '/:id/snapshots/:sid/mark-deploy-ready',
     async (req: Request, res: Response) => {
-      const operator = signedInEmail(req);
+      const admin = signedInEmail(req);
       if (!snapshotGuard(res)) return;
       const id = req.params['id'];
       const sid = req.params['sid'];
@@ -1193,7 +1193,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
         }
         const summary = await snapshotService!.markDeployReady({
           snapshotId: sid,
-          operator,
+          admin,
         });
         await writeAudit(
           'profile_snapshot.mark_deploy_ready',
@@ -1210,7 +1210,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
 
   // POST /:id/rollback/:sid — restore live state from snapshot bytes
   router.post('/:id/rollback/:sid', async (req: Request, res: Response) => {
-    const operator = signedInEmail(req);
+    const admin = signedInEmail(req);
     if (!snapshotGuard(res)) return;
     const id = req.params['id'];
     const sid = req.params['sid'];
@@ -1232,8 +1232,8 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
       // next build) untouched while the UI reported the rollback as done.
       const draft = deps.draftStore ? await deps.draftStore.findById(id) : null;
       // Drafts are owner-scoped (ADR-0058): a rollback that writes into the
-      // draft store must not revert another operator's draft.
-      if (draft && draft.userEmail !== operator) {
+      // draft store must not revert another administrator's draft.
+      if (draft && draft.userEmail !== admin) {
         res.status(404).json({
           code: 'profile_snapshot.not_found',
           message: `no snapshot ${sid} for profile ${id}`,
@@ -1243,23 +1243,23 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
       let draftRestored: { spec: boolean; slots: boolean } | null = null;
       const result = await snapshotService!.rollback({
         snapshotId: sid,
-        operator,
+        admin,
         onPersist: async (payload) => {
           if (draft && deps.draftStore) {
             draftRestored = await restoreDraftFromSnapshot(deps.draftStore, draft, payload.knowledge);
           }
           // Restore agent.md
-          await liveStorage!.setAgentMd(id, payload.agentMd, operator);
+          await liveStorage!.setAgentMd(id, payload.agentMd, admin);
           // Restore knowledge files. Strategy: write each captured file,
           // then delete any live file not present in the snapshot. This
-          // makes rollback transactional from the operator's view: after
+          // makes rollback transactional from the administrator's view: after
           // it completes, the knowledge dir matches the snapshot exactly.
           const wantedFilenames = new Set<string>();
           for (const k of payload.knowledge) {
             const baseName = bundleKnowledgeBaseName(k.filename);
             // A draft's spec.json / slots.json went into the draft above.
             if (draft && isDraftSourceFile(baseName)) continue;
-            await liveStorage!.setKnowledgeFile(id, baseName, k.content, operator);
+            await liveStorage!.setKnowledgeFile(id, baseName, k.content, admin);
             wantedFilenames.add(baseName);
           }
           const live = await liveStorage!.listKnowledge(id);
@@ -1357,7 +1357,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
     }
   });
 
-  // GET /:id/snapshots/admin-ui — server-rendered HTML operator surface
+  // GET /:id/snapshots/admin-ui — server-rendered HTML administrator surface
   router.get('/:id/snapshots/admin-ui', (req: Request, res: Response) => {
     if (!snapshotGuard(res)) return;
     const id = req.params['id'];
@@ -1366,7 +1366,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
       return;
     }
     res.set('Content-Type', 'text/html; charset=utf-8');
-    // No cache — operators expect a click to reflect a fresh snapshot.
+    // No cache — administrators expect a click to reflect a fresh snapshot.
     res.set('Cache-Control', 'no-store');
     res.send(renderSnapshotsAdminUi(id));
   });
@@ -1508,17 +1508,17 @@ async function applyProfile(
   for (const entry of profile.plugins) {
     const existing = deps.registry.get(entry.id);
     if (existing) {
-      // #1089 — the plugin is already there, but the OPERATOR has now asked
+      // #1089 — the plugin is already there, but the ADMINISTRATOR has now asked
       // for it by name, so the entry stops being a boot artifact. Without this
       // promotion a profile whose plugins the kernel already auto-installed
       // (on a default Compose deploy that is `@idaria/embeddings`, the
       // orchestrator and orchestrator-extras from `minimal-dev`) would apply
       // with nothing but `already_installed` skips for those, and a profile
-      // made only of such plugins would leave the operator count at zero and
+      // made only of such plugins would leave the administrator count at zero and
       // reopen the very modal that triggered the apply.
-      if (existing.origin !== 'operator') {
+      if (existing.origin !== 'admin') {
         try {
-          await deps.registry.register({ ...existing, origin: 'operator' });
+          await deps.registry.register({ ...existing, origin: 'admin' });
         } catch (err) {
           // Same per-plugin contract as a fresh install below: one failed
           // write must not turn the whole apply into a 500 and lose the
@@ -1527,7 +1527,7 @@ async function applyProfile(
           outcome.errored.push({
             id: entry.id,
             reason: 'register_failed',
-            message: 'already installed, but recording it as an operator install failed',
+            message: 'already installed, but recording it as an administrator install failed',
           });
           continue;
         }
@@ -1574,7 +1574,7 @@ async function applyProfile(
     }
 
     // #2650 (ADR 0441) — a profile apply registers directly; it must not adopt
-    // what an earlier installation left without the operator's answer.
+    // what an earlier installation left without the administrator's answer.
     const keptRefusal = await keptDataRefusal(deps, entry.id);
     if (keptRefusal) {
       outcome.skipped.push(keptRefusal);
@@ -1587,13 +1587,13 @@ async function applyProfile(
         installed_version: catalogEntry.plugin.version,
         installed_at: new Date().toISOString(),
         status: 'active',
-        // #1089 — a profile apply is the operator installing plugins, even
+        // #1089 — a profile apply is the administrator installing plugins, even
         // though the list came from a curated file. Counting it as 'bundled'
         // would reopen the store's profile modal over the profile it applied.
-        origin: 'operator',
+        origin: 'admin',
         config: entry.config,
       });
-      // #1481 — the operator asked for this built-in by name.
+      // #1481 — the administrator asked for this built-in by name.
       await forgetBuiltInOptOut(deps, entry.id);
       outcome.installed.push({
         id: entry.id,
@@ -1689,7 +1689,7 @@ function parseDiffSide(raw: unknown, profileId: string): DiffSide | null {
  *
  * Resolution order:
  *  1. `identity.id` parsed out of the captured agent.md frontmatter
- *     (the operator-authored reverse-DNS plugin id, e.g.
+ *     (the administrator-authored reverse-DNS plugin id, e.g.
  *     `de.byte5.agent.calendar`) — most useful when an export is later
  *     dropped next to other plugin ZIPs.
  *  2. Slugified `profile.name` from the manifest YAML.
@@ -1742,7 +1742,7 @@ function parseImportTarget(raw: unknown): 'draft' | 'profile' | undefined {
  * Builder snapshots use the draft UUID as `profile.id`; Bootstrap-Profile
  * snapshots ship with the kebab-case id (`production`, `kg-neon`, …).
  * The bundle manifest schema accepts both, so the import path needs a
- * heuristic to default the persistence target. Operators can override
+ * heuristic to default the persistence target. Administrators can override
  * via the `target` form field.
  */
 function inferImportTarget(profileId: string): 'draft' | 'profile' {

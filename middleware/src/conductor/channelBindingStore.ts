@@ -8,12 +8,12 @@ import { canonicalizePrincipalId } from './principalId.js';
  * to proactively reach them (US5 reminders). Populated per inbound turn from the kernel-side
  * `captureRoutineTurn` hook; read by the await worker when sending a reminder.
  *
- * IDENTITY CONTRACT: the key is the operator-addressable `principalRef` the channel supplied (Teams:
+ * IDENTITY CONTRACT: the key is the administrator-addressable `principalRef` the channel supplied (Teams:
  * the user's email), else the channel-native `userId` (e.g. AAD object id). A human step's principal
  * / group member ids MUST be expressed in that same id space, else the reminder is flagged
  * `unreachable` (never silently dropped, never a hang). Keys are canonicalized
  * (`canonicalizePrincipalId` — trim + lowercase) on BOTH write and read here, so casing/whitespace
- * differences between the channel-supplied key and an operator-typed holder id never cause a miss.
+ * differences between the channel-supplied key and an administrator-typed holder id never cause a miss.
  */
 export class ConductorChannelBindingStore {
   constructor(private readonly pool: Pool) {}

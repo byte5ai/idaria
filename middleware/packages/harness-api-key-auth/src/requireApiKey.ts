@@ -11,7 +11,7 @@
  * It deliberately does NOT populate `req.session`. A `SessionClaims` value
  * means "a human logged in and these are their claims"; synthesizing one for
  * a machine would make every downstream `req.session`-reading route silently
- * treat a key as an operator (`role: 'admin'` is hard-typed on those claims).
+ * treat a key as an administrator (`role: 'admin'` is hard-typed on those claims).
  * A route opts in by reading the principal with {@link apiKeyPrincipalOf};
  * `req.apiKey` carries the same value for display and logging.
  *

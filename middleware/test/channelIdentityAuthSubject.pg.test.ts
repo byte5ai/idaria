@@ -115,7 +115,7 @@ describe('#568 · Neon cluster auth subject', () => {
     assert.deepEqual(
       teams.clusterAuthSubject,
       { provider: 'entra', providerUserId: oid },
-      'the Teams turn cannot see the subject its operator authorized under — #568 is back',
+      'the Teams turn cannot see the subject its administrator authorized under — #568 is back',
     );
   });
 

@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { type McpServerConfig, type McpServerRow } from '@idaria/orchestrator';
 
 import {
-  checkOperatorOutboundUrl,
+  checkAdminOutboundUrl,
   createMcpConnectGuard,
   isMcpEndpointRefusal,
   MCP_STDIO_DISABLED_MESSAGE,
@@ -20,7 +20,7 @@ import { resetMcpGrantPolicyForTests } from './_helpers/kernelModuleHandles.js';
 import { McpManager } from './_helpers/kernelBuiltHolders.js';
 
 /**
- * Issues #1341 / #1342 — the operator outbound host rule (shared by registry
+ * Issues #1341 / #1342 — the administrator outbound host rule (shared by registry
  * URLs and manual MCP http/sse endpoints) and the McpManager connect guard
  * built on it. Link-local / cloud-metadata targets are refused; private and
  * loopback hosts stay allowed on purpose (intranet registries and servers).
@@ -37,7 +37,7 @@ function lookupFrom(table: Record<string, string[]>): OutboundLookupFn {
 
 const NO_DNS = lookupFrom({});
 
-describe('checkOperatorOutboundUrl', () => {
+describe('checkAdminOutboundUrl', () => {
   for (const url of [
     'http://169.254.169.254/latest/meta-data',
     'http://[fe80::1]/catalog',
@@ -53,18 +53,18 @@ describe('checkOperatorOutboundUrl', () => {
     'http://[2002:a9fe:a9fe::]/',
   ]) {
     it(`refuses ${url} as blocked_host`, async () => {
-      const refusal = await checkOperatorOutboundUrl(url, NO_DNS);
+      const refusal = await checkAdminOutboundUrl(url, NO_DNS);
       assert.equal(refusal?.code, 'blocked_host');
       assert.match(refusal?.message ?? '', /refused/);
     });
   }
 
   it('keeps the exact pre-extraction messages', async () => {
-    assert.deepEqual(await checkOperatorOutboundUrl('http://169.254.169.254/', NO_DNS), {
+    assert.deepEqual(await checkAdminOutboundUrl('http://169.254.169.254/', NO_DNS), {
       code: 'blocked_host',
       message: 'link-local/metadata address refused: 169.254.169.254',
     });
-    assert.deepEqual(await checkOperatorOutboundUrl('http://metadata.goog/', NO_DNS), {
+    assert.deepEqual(await checkAdminOutboundUrl('http://metadata.goog/', NO_DNS), {
       code: 'blocked_host',
       message: 'metadata hostname refused: metadata.goog',
     });
@@ -87,13 +87,13 @@ describe('checkOperatorOutboundUrl', () => {
         '192.168.1.20': ['192.168.1.20'],
         'mcp.example.com': ['93.184.216.34'],
       });
-      assert.equal(await checkOperatorOutboundUrl(url, lookup), null);
+      assert.equal(await checkAdminOutboundUrl(url, lookup), null);
     });
   }
 
   it('refuses a hostname that resolves to a link-local address', async () => {
     const lookup = lookupFrom({ 'imds.attacker.example': ['10.0.0.1', '169.254.169.254'] });
-    assert.deepEqual(await checkOperatorOutboundUrl('http://imds.attacker.example/', lookup), {
+    assert.deepEqual(await checkAdminOutboundUrl('http://imds.attacker.example/', lookup), {
       code: 'blocked_host',
       message:
         'host "imds.attacker.example" resolves to a link-local/metadata address (169.254.169.254)',
@@ -102,7 +102,7 @@ describe('checkOperatorOutboundUrl', () => {
 
   it('refuses a hostname that resolves to an IPv4-mapped link-local address', async () => {
     const lookup = lookupFrom({ 'v6.attacker.example': ['::ffff:169.254.10.1'] });
-    const refusal = await checkOperatorOutboundUrl('http://v6.attacker.example/', lookup);
+    const refusal = await checkAdminOutboundUrl('http://v6.attacker.example/', lookup);
     assert.equal(refusal?.code, 'blocked_host');
   });
 
@@ -115,12 +115,12 @@ describe('checkOperatorOutboundUrl', () => {
   });
 
   it('treats a DNS failure as no refusal (the fetch fails loudly on its own)', async () => {
-    assert.equal(await checkOperatorOutboundUrl('http://does-not-resolve.invalid/', NO_DNS), null);
+    assert.equal(await checkAdminOutboundUrl('http://does-not-resolve.invalid/', NO_DNS), null);
   });
 
   it('reports invalid_url for an unparseable URL or a non-http(s) scheme', async () => {
-    assert.equal((await checkOperatorOutboundUrl('not a url', NO_DNS))?.code, 'invalid_url');
-    assert.equal((await checkOperatorOutboundUrl('file:///etc/passwd', NO_DNS))?.code, 'invalid_url');
+    assert.equal((await checkAdminOutboundUrl('not a url', NO_DNS))?.code, 'invalid_url');
+    assert.equal((await checkAdminOutboundUrl('file:///etc/passwd', NO_DNS))?.code, 'invalid_url');
   });
 });
 
@@ -323,7 +323,7 @@ describe('rescanAllMcpServers with a refusing guard', () => {
 describe('IPv6 literals (security review)', () => {
   it('resolves an IPv6 literal without its brackets', async () => {
     const asked: string[] = [];
-    await checkOperatorOutboundUrl('http://[2001:db8::1]/', (host) => {
+    await checkAdminOutboundUrl('http://[2001:db8::1]/', (host) => {
       asked.push(host);
       return Promise.resolve([{ address: host }]);
     });
@@ -342,7 +342,7 @@ describe('IPv6 literals (security review)', () => {
 
   it('still allows private and loopback IPv6', async () => {
     for (const url of ['http://[::1]/', 'http://[fd12:3456::1]/']) {
-      assert.equal(await checkOperatorOutboundUrl(url, NO_DNS), null, url);
+      assert.equal(await checkAdminOutboundUrl(url, NO_DNS), null, url);
     }
   });
 });

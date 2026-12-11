@@ -59,7 +59,7 @@ describe('fast-lane hand-off keeps an over-long JSON result valid (#2704)', () =
     assert.deepEqual(parsed.records, RECORDS.slice(0, parsed.records.length));
   });
 
-  it('a declared person field stays masked in the replayed result, even where the operator cleared it', () => {
+  it('a declared person field stays masked in the replayed result, even where the administrator cleared it', () => {
     const rule = nonPersonalFieldRule(parseNonPersonalFields('odoo_query:department_id').entries);
     const classify = createShapeClassifier(rule === undefined ? {} : { nonPersonal: rule });
     const store = createDatasetStore({ classify, buildDigest, turnId: 't-2704' });

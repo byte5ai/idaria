@@ -14,10 +14,10 @@
  *     within one process — credentials can be created, grants issued and
  *     checked — but everything is lost on restart. That is acceptable for
  *     local dev and for a deployment that has not configured Postgres, and
- *     unacceptable for anything an operator depends on surviving a redeploy;
+ *     unacceptable for anything an administrator depends on surviving a redeploy;
  *     phase 2 (the broker) is expected to log which backend it got, the same
  *     way `VaultStatusCard`/`vaultStatus.ts` surfaces the vault's master-key
- *     source so an operator notices when they are unintentionally on the
+ *     source so an administrator notices when they are unintentionally on the
  *     ephemeral path.
  *
  * No auto-detection, no environment-variable-driven mode switch: the caller

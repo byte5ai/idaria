@@ -39,7 +39,7 @@
  * Override (ADR 0430): a field the classifier rates `personal` takes
  * `confirm` only with `override: true` in the body — the admin's explicit
  * "release anyway". It writes the scoped entry like any confirm, records the
- * decision with basis `operator_override` and an audit row
+ * decision with basis `admin_override` and an audit row
  * `privacy.field_override` carrying the reason codes it overrode. Without
  * the flag the confirm stays 409 `action_not_allowed` (`overridable: true`).
  * The identity booster (C0) and a tool's `piiFields` still mask whatever the
@@ -191,7 +191,7 @@ const ALLOWED_ACTIONS: Readonly<Record<FieldStatus, readonly AdminDecisionAction
 const OVERLAY_REASON_CODES: ReadonlySet<FieldReason['code']> = new Set([
   'plugin_declared',
   'declaration_withdrawn',
-  'operator_override',
+  'admin_override',
 ]);
 
 /** Statuses whose field the setting already covers. */
@@ -706,7 +706,7 @@ export function createFieldClassificationRoutes(deps: FieldClassificationRouteDe
         byId: actor.id ?? null,
         byEmail: actor.email ?? null,
         at: now().toISOString(),
-        ...(override ? { basis: 'operator_override' as const } : {}),
+        ...(override ? { basis: 'admin_override' as const } : {}),
       };
       const shownAfter = shownOf(candidate, rawConfig(), verdicts, decision);
       let saved: boolean;
@@ -748,7 +748,7 @@ export function createFieldClassificationRoutes(deps: FieldClassificationRouteDe
         },
         after: {
           decision: action,
-          ...(override ? { basis: 'operator_override' } : {}),
+          ...(override ? { basis: 'admin_override' } : {}),
           status: shownAfter.status,
           fingerprint: candidate.fingerprint,
           ...(configChange !== undefined

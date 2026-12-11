@@ -32,7 +32,7 @@ export interface WorkaroundOperationalState {
 }
 
 /**
- * Builder-generated context used when the operator triggers a rebuild
+ * Builder-generated context used when the administrator triggers a rebuild
  * after the upstream fix lands. Fingerprint + the spec-diff allow the
  * next builder turn to revert exactly the lines the workaround
  * introduced. `relevantFiles` and `reasoning` are LLM-authored hints

@@ -5,7 +5,7 @@ import type { ChannelManifestBlock } from '../api/admin-v1.js';
  *
  * Inbound turns carry a `channelId` (the plugin's catalog id, e.g.
  * `"de.byte5.channel.teams"`), but `channel_bindings` key on a short
- * `channel_type` (`"teams"`, `"telegram"` — the convention operators type in
+ * `channel_type` (`"teams"`, `"telegram"` — the convention administrators type in
  * the dashboard and `agents-apply`). This bridges the two so the dispatcher can
  * look a turn up against the binding table without any per-channel wiring.
  *
@@ -17,7 +17,7 @@ import type { ChannelManifestBlock } from '../api/admin-v1.js';
  *      the reverse-DNS `*.channel.<type>` id convention with zero config.
  *
  * The derived value is lowercased + trimmed so a manifest typo
- * (`"Teams"`) and the operator's `"teams"` still match.
+ * (`"Teams"`) and the administrator's `"teams"` still match.
  */
 export interface DeriveChannelTypeSources {
   /** The channel's manifest `channel` block, if loaded in the catalog. */

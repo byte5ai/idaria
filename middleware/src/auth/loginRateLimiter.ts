@@ -132,7 +132,7 @@ export interface LoginRateLimiter {
    * function, or null when saturated.
    */
   acquireSlot(): (() => void) | null;
-  /** Forget every pair of this account — the operator unlock (reset / re-enable). */
+  /** Forget every pair of this account — the administrator unlock (reset / re-enable). */
   clearAccount(accountKey: string): void;
   /** Drop drained clients, expired pairs and old report marks. */
   sweep(): void;

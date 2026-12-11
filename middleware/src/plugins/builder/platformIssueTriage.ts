@@ -10,7 +10,7 @@ import { FORBIDDEN_INTERNAL_PACKAGES } from './forbiddenInternalPackages.js';
  *
  * Two-stage pipeline that decides whether a build/runtime failure
  * represents a platform bug worth reporting as a GitHub issue, or merely
- * an agent-spec problem the operator should fix in their own draft.
+ * an agent-spec problem the administrator should fix in their own draft.
  *
  *   Stage 1 — deterministic gate: only failures originating from core
  *   packages (forbidden-import gate hits, codegen-internal errors,
@@ -22,13 +22,13 @@ import { FORBIDDEN_INTERNAL_PACKAGES } from './forbiddenInternalPackages.js';
  *   Stage 2 — LLM triage: an Anthropic-backed prompt classifies the
  *   candidate as 'Platform' | 'Agent' | 'Ambiguous' with a confidence
  *   score in [0, 1]. Only 'Platform' with confidence >= 0.7 reaches
- *   the operator as an issue suggestion. The threshold is intentionally
+ *   the administrator as an issue suggestion. The threshold is intentionally
  *   conservative — false negatives (we miss a real bug) are cheaper
  *   than false positives (we spam the upstream repo).
  *
  * Fingerprints are stable hashes of the normalized stack-frame path
  * plus error code, suitable for de-duplicating identical failures
- * across operators without exposing source paths verbatim.
+ * across administrators without exposing source paths verbatim.
  */
 
 export type TriageClassification = 'platform' | 'agent' | 'ambiguous';
@@ -37,7 +37,7 @@ export interface TriageResult {
   classification: TriageClassification;
   /** [0, 1]. Always 1.0 for outcomes resolved by the deterministic gate. */
   confidence: number;
-  /** Operator-facing one-liner explaining why this classification was chosen. */
+  /** Administrator-facing one-liner explaining why this classification was chosen. */
   reason: string;
 }
 
@@ -63,7 +63,7 @@ export type GateMarker =
  * changes.
  */
 export interface TriageContext {
-  /** A short summary of the failure as the operator would see it. */
+  /** A short summary of the failure as the administrator would see it. */
   summary: string;
   /** Failing tsc / build errors, if available. */
   buildErrors?: BuildError[];
@@ -119,7 +119,7 @@ const DEFAULT_CORE_PATH_PREFIXES: readonly string[] = [
 ];
 
 const PLATFORM_INGEST_REASONS = new Set<string>([
-  // Reasons that should never come from operator-provided spec data:
+  // Reasons that should never come from administrator-provided spec data:
   // they fire when the platform itself rejected its own output.
   'ingest_failed',
   'codegen_failed',
@@ -127,7 +127,7 @@ const PLATFORM_INGEST_REASONS = new Set<string>([
 ]);
 
 const AGENT_INGEST_REASONS = new Set<string>([
-  // Reasons that always reflect an operator-side problem.
+  // Reasons that always reflect an administrator-side problem.
   'spec_invalid',
   'conflict',
   'too_large',

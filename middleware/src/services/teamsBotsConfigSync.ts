@@ -3,22 +3,22 @@
  *
  * Closes the last manual step of the agent factory. Provisioning creates an
  * Entra app, an Azure bot, a Teams app package, a tenant-catalog entry and a
- * team install without an operator touching anything — and then, until this
- * module existed, asked them to copy a JSON block from the operator UI into
+ * team install without an administrator touching anything — and then, until this
+ * module existed, asked them to copy a JSON block from the admin UI into
  * the `teams_bots` setup field of `@idaria/channel-teams` by hand. Until that
  * paste happened the bot existed everywhere except in the middleware, which
  * had neither an adapter nor a route for it, so it stayed silent.
  *
  * THE PROJECTION LIVES HERE. {@link projectTeamsBotConfig} moved out of
- * `routes/operatorAgents.ts` into this module so the UI block and the written
+ * `routes/adminAgents.ts` into this module so the UI block and the written
  * entry come from ONE producer. The router re-exports it for its existing
- * callers; a second, drifting copy would hand operators a config that silently
+ * callers; a second, drifting copy would hand administrators a config that silently
  * does not parse.
  *
  * WRITE RULES (each one is a test in `test/teamsBotsConfigSync.test.ts`):
  *
  *   - IDEMPOTENT BY `botSlug`. A re-run REPLACES its own entry in place and
- *     never appends a second one. Position is preserved, so the operator's
+ *     never appends a second one. Position is preserved, so the administrator's
  *     list keeps its order across re-provisioning. Position does NOT decide
  *     the channel's default bot: channel-teams >= 0.54.1 makes the instance's
  *     own bot (`microsoft_app_id`) the default (the fallback of the no-slug
@@ -28,7 +28,7 @@
  *   - EVERY FOREIGN ENTRY IS PRESERVED VERBATIM. Entries are read as RAW
  *     objects and written back untouched; only the entry whose `botSlug`
  *     matches this identity is replaced. Nothing is normalized, re-ordered or
- *     re-defaulted, so an operator's hand-tuned entry for another slug comes
+ *     re-defaulted, so an administrator's hand-tuned entry for another slug comes
  *     back byte-identical. (This is why the module does not re-use
  *     channel-teams' `parseTeamsBotsConfig` result shape for the round trip:
  *     that parser DEFAULTS `appType` and `displayName`, so a parse/serialize
@@ -46,7 +46,7 @@
  * FAILURE POSTURE: this is a best-effort finishing move on an identity that is
  * ALREADY valid in Azure. {@link syncTeamsBotConfig} therefore reports rather
  * than rolls back — the caller (the job runner) records a warning on the
- * identity and keeps the run `installed`, and the operator UI keeps the
+ * identity and keeps the run `installed`, and the admin UI keeps the
  * copy-paste block as the documented fallback.
  */
 
@@ -59,7 +59,7 @@ export { CHANNEL_TEAMS_PLUGIN_ID };
 export const TEAMS_BOTS_CONFIG_KEY = 'teams_bots';
 
 // ---------------------------------------------------------------------------
-// The projection (moved from routes/operatorAgents.ts — see module header)
+// The projection (moved from routes/adminAgents.ts — see module header)
 // ---------------------------------------------------------------------------
 
 /** The identity fields a `teams_bots[]` entry is built from. Structural on
@@ -97,7 +97,7 @@ export function defaultTeamsBotSecretRef(record: {
 /**
  * One `teams_bots[]` entry of channel-teams' plugin config — shaped EXACTLY
  * like a `parseTeamsBotsConfig` entry (camelCase keys), so the same value is
- * both written into the plugin config and rendered for an operator to paste.
+ * both written into the plugin config and rendered for an administrator to paste.
  */
 export interface TeamsBotConfigProjection {
   readonly botSlug: string;
@@ -144,7 +144,7 @@ export function projectTeamsBotConfig<T extends TeamsBotIdentitySource>(
 // ---------------------------------------------------------------------------
 
 /** A stored `teams_bots` value that this module refuses to touch. Thrown, not
- *  swallowed: rewriting a value we could not read would destroy operator
+ *  swallowed: rewriting a value we could not read would destroy administrator
  *  configuration, so an unreadable field is a loud skip, never a reset. */
 export class TeamsBotsConfigSyncError extends Error {
   constructor(message: string) {
@@ -191,7 +191,7 @@ function asEntries(value: unknown, origin: string): Record<string, unknown>[] {
  * JSON string encoding that array — and rejects everything else loudly.
  * Entry-level validation is deliberately NOT repeated here: an entry this sync
  * does not own is none of its business, and re-validating it would turn a
- * foreign operator mistake into a failure of an unrelated provisioning run.
+ * foreign administrator mistake into a failure of an unrelated provisioning run.
  */
 export function readTeamsBotsConfig(raw: unknown): TeamsBotsConfigDocument {
   if (raw === undefined || raw === null) return { entries: [], form: 'string' };
@@ -211,7 +211,7 @@ export function readTeamsBotsConfig(raw: unknown): TeamsBotsConfigDocument {
 }
 
 /** Serialize a document back into a config value of its original form. The
- *  string form is pretty-printed: an operator who opens the setup field after
+ *  string form is pretty-printed: an administrator who opens the setup field after
  *  a sync must be able to read and edit what is in it. */
 export function serializeTeamsBotsConfig(
   doc: TeamsBotsConfigDocument,
@@ -221,7 +221,7 @@ export function serializeTeamsBotsConfig(
     : JSON.stringify(doc.entries, null, 2);
 }
 
-/** The projection as a plain entry object, in the key order the operator UI
+/** The projection as a plain entry object, in the key order the admin UI
  *  renders (`formatTeamsBotsConfig` in web-ui) so a written entry and a pasted
  *  one are textually identical. */
 export function teamsBotConfigEntry(
@@ -341,7 +341,7 @@ export interface TeamsBotsConfigSyncDeps {
   readonly getInstalledRegistry: () => InstalledRegistry | undefined;
   /**
    * Re-activate the plugin so the new entry is live WITHOUT a restart. This is
-   * the plugin-side equivalent of the operator router's `registry.reload()`:
+   * the plugin-side equivalent of the administrator router's `registry.reload()`:
    * channel-teams builds its adapters and per-bot routes in `activate()`, so a
    * config write alone would only take effect on the next boot.
    */
@@ -473,7 +473,7 @@ async function dropOnce(
 }
 
 // ---------------------------------------------------------------------------
-// Status projection (the operator UI's "did the sync take?" signal)
+// Status projection (the admin UI's "did the sync take?" signal)
 // ---------------------------------------------------------------------------
 
 export type TeamsBotsConfigSyncState =
@@ -503,7 +503,7 @@ export interface TeamsBotsConfigSyncStatus {
  * LOOKING, not by remembering.
  *
  * Deliberately derived from the live plugin config instead of a persisted
- * "we synced it" flag: an operator can edit or delete the entry at any time,
+ * "we synced it" flag: an administrator can edit or delete the entry at any time,
  * and a recorded intention would then tell the UI a comfortable lie. The
  * identity row stays free of a column that could disagree with reality.
  */

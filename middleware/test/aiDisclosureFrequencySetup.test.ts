@@ -1,4 +1,4 @@
-// #2087 — the operator setting reaches the posture, /health and the boot log.
+// #2087 — the administrator setting reaches the posture, /health and the boot log.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 

@@ -17,7 +17,7 @@
 # Neither is set under `environment:` below: that key beats every env_file,
 # so it would replace the values from middleware/.env (#1965).
 #
-# Download links answer 404 until an operator grants the public path:
+# Download links answer 404 until an administrator grants the public path:
 # Store → Diagrams → "Grants" → /diagrams/dl (Office: /documents/dl).
 
 services:

@@ -17,7 +17,7 @@ import {
  * Each Anthropic model family (Sonnet, Opus, Haiku, Fable) ships
  * with its own baseline behaviour: Sonnet defaults to balanced and
  * mildly diplomatic, Opus is more expansive + reflective, Haiku is
- * tighter and more direct. When the operator sets `personality.directness:
+ * tighter and more direct. When the administrator sets `personality.directness:
  * 50` we should NOT emit a "be moderately direct" instruction — that's
  * already the family default. Only deviations matter.
  *
@@ -123,7 +123,7 @@ export type DeltaDirection = 'lower' | 'higher';
 
 export interface PersonalityAxisDelta {
   axis: keyof PersonalityAxes;
-  /** Operator-set value 0–100. */
+  /** Administrator-set value 0–100. */
   value: number;
   /** Family-default for this axis. */
   base: number;
@@ -136,8 +136,8 @@ export interface PersonalityAxisDelta {
 }
 
 /**
- * Compute deltas for every axis the operator has set. Axes that are
- * unset (undefined in `personality.axes`) are skipped — the operator
+ * Compute deltas for every axis the administrator has set. Axes that are
+ * unset (undefined in `personality.axes`) are skipped — the administrator
  * intentionally chose to inherit the family default. Axes whose delta
  * is within `NEUTRAL_THRESHOLD` are also skipped at the call site
  * (compose) — they are still returned here for telemetry / preview.

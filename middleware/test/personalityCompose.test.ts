@@ -39,7 +39,7 @@ describe('composePersonalitySection', () => {
     assert.match(out, /<\/personality>/);
   });
 
-  it('renders a sarcasm-90 hotelagent the way a Builder operator would expect', () => {
+  it('renders a sarcasm-90 hotelagent the way a Builder administrator would expect', () => {
     const out = composePersonalitySection({
       personality: {
         axes: { sarcasm: 90, directness: 80, warmth: 20 },
@@ -50,7 +50,7 @@ describe('composePersonalitySection', () => {
     assert.match(out, /sarcasm:.*wry|sarcasm:.*ironic|sarcasm:.*biting/);
     assert.match(out, /directness:.*direct/);
     assert.match(out, /warmth:.*cool|warmth:.*distance/);
-    assert.match(out, /Personal notes from the operator/);
+    assert.match(out, /Personal notes from the admin/);
     assert.match(out, /Antworte auf Deutsch/);
   });
 
@@ -60,7 +60,7 @@ describe('composePersonalitySection', () => {
       family: 'sonnet',
     });
     assert.match(out, /<personality>/);
-    assert.match(out, /Personal notes from the operator/);
+    assert.match(out, /Personal notes from the admin/);
     assert.match(out, /Antworte stets auf Deutsch\./);
     assert.doesNotMatch(out, /traits, relative/);
   });

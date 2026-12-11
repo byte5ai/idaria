@@ -168,7 +168,7 @@ export interface BuilderToolContext {
   };
   /**
    * Issue #206 (v1.2) — true when the server has a GitHub-App issue
-   * creator wired AND the upstream is allowlisted, so the operator can
+   * creator wired AND the upstream is allowlisted, so the administrator can
    * file the bug directly (after confirming the sanitized body) instead
    * of the browser-submit handoff. The `report_*` tool only uses this to
    * pick the UX mode it returns; the actual POST stays server-side in the
@@ -186,7 +186,7 @@ export interface BuilderToolContext {
   /**
    * Issue #227 — pull-accessor for the last codegen→tsc build outcome of this
    * draft, surfaced by the `get_build_status` tool so the Builder can verify a
-   * build/tsc fix after a platform update without an operator preview
+   * build/tsc fix after a platform update without an administrator preview
    * round-trip. Backed by `BuildPipeline.getLastBuildStatus`. Optional: tests
    * (and environments without a pipeline) omit it and the tool reports the
    * surface as unavailable.

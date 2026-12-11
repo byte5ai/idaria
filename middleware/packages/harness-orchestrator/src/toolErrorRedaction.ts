@@ -25,11 +25,11 @@
  *    [ref <ref>] …` — class name and a sanitised code only — and the full error
  *    (message, stack, cause) goes to the server log under the same ref, which
  *    is the turn's correlation id (#641: the id a degraded turn reports as
- *    `<turn-incomplete ref="…">`). That log line is where an operator recovers
+ *    `<turn-incomplete ref="…">`). That log line is where an administrator recovers
  *    the driver text.
  *  - RETURNED `Error:` (`guardControlFlowResult`): the text behind the prefix
  *    goes through the privacy provider's free-text redactor
- *    (`redactToolErrorText`: C0 identity types, the operator deny-list, C1),
+ *    (`redactToolErrorText`: C0 identity types, the administrator deny-list, C1),
  *    which replaces every span irreversibly with `[masked:<type>]` so the hint
  *    survives. It is WITHHELD whole instead when it is exception-shaped (a row
  *    echo as JSON, a Python dict or a JavaScript object or `Map` the way
@@ -58,7 +58,7 @@
  * covers their normal result, not an error text, which can quote what the tool
  * failed on (a memory file, an attachment's rows). Seams call
  * `guardControlFlowResult` BEFORE the intern exemption for an exempt tool's
- * control-flow result, and otherwise AFTER the operator bypass and BEFORE
+ * control-flow result, and otherwise AFTER the administrator bypass and BEFORE
  * interning.
  */
 
@@ -279,7 +279,7 @@ export function returnedToolErrorWithheldNotice(
   return (
     `${TOOL_ERROR_PREFIX} tool \`${safeToken(toolName)}\` reported an error whose text ` +
     `${WITHHOLD_CLAUSE[reason]}; it was withheld from the model [ref ${safeToken(ref)}]. ` +
-    'An operator can find it in the server log under this ref. Continue without ' +
+    'An administrator can find it in the server log under this ref. Continue without ' +
     'this tool or tell the user it is unavailable.'
   );
 }

@@ -75,22 +75,22 @@ import {
   type WebRouteRequest,
   type WebRouteResult,
 } from './routes/chat.js';
-import { createOperatorAgentChannelIdentitiesRouter } from './routes/operatorAgentChannelIdentities.js';
+import { createAdminAgentChannelIdentitiesRouter } from './routes/adminAgentChannelIdentities.js';
 import { createAgentChannelIdentityStore } from './platform/agentChannelIdentityStore.js';
 import {
   createAgentChannelIdentityService,
   type AgentChannelIdentityService,
 } from './platform/agentChannelIdentityService.js';
 import {
-  createOperatorAgentsRouter,
+  createAdminAgentsRouter,
   RESERVED_AGENT_SLUGS,
-  type OperatorAgentIdentityStore,
-  type OperatorTeamsIdentityDeps,
-  type OperatorTeamsIdentityStore,
-  type OperatorTeamsEventStore,
-  type OperatorTeamsInstallStore,
-  type OperatorTeamsProvisioningRunner,
-} from './routes/operatorAgents.js';
+  type AdminAgentIdentityStore,
+  type AdminTeamsIdentityDeps,
+  type AdminTeamsIdentityStore,
+  type AdminTeamsEventStore,
+  type AdminTeamsInstallStore,
+  type AdminTeamsProvisioningRunner,
+} from './routes/adminAgents.js';
 import { AgentTeamsIdentityStore } from './platform/agentTeamsIdentityStore.js';
 import { AgentIdentityStore } from './platform/agentIdentityStore.js';
 import { recomposeStaleIdentities } from './services/agentIdentityPrompt.js';
@@ -100,8 +100,8 @@ import { TeamsDelegatedTokenStore } from './platform/teamsDelegatedTokenStore.js
 import type { DelegatedTokenSet } from './platform/teamsDelegatedSignIn.js';
 import type { TeamsResetEventSink } from './services/teamsIdentityReset.js';
 import { TeamsDelegatedSignInService } from './services/teamsDelegatedSignInService.js';
-import { createOperatorTeamsSignInRouter } from './routes/operatorTeamsSignIn.js';
-import { createOperatorCapabilitiesRouter, operatorCapabilityProbes } from './routes/operatorCapabilities.js';
+import { createAdminTeamsSignInRouter } from './routes/adminTeamsSignIn.js';
+import { createAdminCapabilitiesRouter, adminCapabilityProbes } from './routes/adminCapabilities.js';
 import { registeredChannelTypes } from './routes/registeredChannelTypes.js';
 import { TeamsProvisioningJobRunner } from './services/teamsProvisioningJob.js';
 import {
@@ -143,7 +143,7 @@ import {
   DIRECTORY_PEOPLE_SERVICE_NAME,
   AGENT_NAMES_SERVICE_NAME,
   AGENT_ENVELOPE_SERVICE_NAME,
-  OPERATOR_JOBS_SERVICE_NAME,
+  ADMIN_JOBS_SERVICE_NAME,
   TRANSCRIPTION_SERVICE_NAME,
   TURN_RECEIPT_STORE_SERVICE_NAME,
   nativeToolDispatchText,
@@ -160,12 +160,12 @@ import { ChainWitness } from './receipts/anchor.js';
 import { loadCheckpointSigner, startCheckpointWorker } from './receipts/checkpoints.js';
 import { createProvenanceRoutes } from './receipts/verifyRoutes.js';
 import { bindingKeyForTurn } from './conductor/principalId.js';
-import { createOperatorChannelsRouter } from './routes/operatorChannels.js';
+import { createAdminChannelsRouter } from './routes/adminChannels.js';
 import {
   createAgentDirectoryRouter,
-  createOperatorDefaultAgentsRouter,
+  createAdminDefaultAgentsRouter,
 } from './routes/managementLayer.js';
-import { createOperatorMemoryContextsRouter } from './routes/operatorMemoryContexts.js';
+import { createAdminMemoryContextsRouter } from './routes/adminMemoryContexts.js';
 import { createMemberNameResolver } from './services/memberNames.js';
 import { createAgentBuilderRouter } from './routes/agentBuilder.js';
 import {
@@ -333,7 +333,7 @@ import { createVaultStatusRouter } from './routes/vaultStatus.js';
 import { buildPlatformChecks } from './health/platformHealth.js';
 import { createBuilderRouter } from './routes/builder.js';
 import {
-  OperatorGate,
+  AdminGate,
   SelfExtendRegistry,
   ExtensionStore,
   createRequestSelfExtensionTool,
@@ -409,7 +409,7 @@ import { redactAuditError } from './services/secretRedaction.js';
 import { isApiKeyActive } from '@idaria/api-key-auth';
 import { createVerifyOnlyApiKeyStore, mountPublicMcp } from './mcp/wirePublicMcp.js';
 // W5-1 — the WRITE half of `public_mcp_key_bindings`. Imported for the
-// OPERATOR router only. `mountPublicMcp` above must never be handed this: the
+// ADMINISTRATOR router only. `mountPublicMcp` above must never be handed this: the
 // internet-facing endpoint gets `createPublicMcpKeyBindingStore` (read-only)
 // and nothing else.
 import { createPublicMcpKeyBindingAdminStore } from './mcp/publicMcpKeyBindingsAdmin.js';
@@ -427,7 +427,7 @@ import {
   createSessionGate,
   evaluateSessionToken,
 } from './auth/requireAuth.js';
-import { createOperatorAuthAccessor, LateBoundAdminAudit } from './auth/operatorAuthAccessor.js';
+import { createAdminSessionAccessor, LateBoundAdminAudit } from './auth/adminSessionAccessor.js';
 import { createChannelIdentityLinks } from './channels/channelIdentityLinks.js';
 import { DirectoryService } from './directory/directoryService.js';
 import { DirectoryStore } from './directory/directoryStore.js';
@@ -580,18 +580,18 @@ import { createAgentSlugState } from './platform/agentSlugState.js';
 import { boundUnreachableOutcome, thrownChannelErrorText } from './channels/channelErrorText.js';
 import { createSystemNoticeOutbox } from './platform/systemNoticeOutbox.js';
 import { guardArchetypePluginUninstall } from './platform/archetypeUninstallGuard.js';
-import { createOperatorArchetypesRouter } from './routes/operatorArchetypes.js';
-import { createOperatorAgentArchetypeSettingsRouter } from './routes/operatorAgentArchetypeSettings.js';
+import { createAdminArchetypesRouter } from './routes/adminArchetypes.js';
+import { createAdminAgentArchetypeSettingsRouter } from './routes/adminAgentArchetypeSettings.js';
 import { createAgentArchetypeSettingsStore } from './platform/agentArchetypeSettingsStore.js';
-import { createOperatorExecutionRouter } from './routes/operatorExecution.js';
-import { createOperatorTurnsRouter } from './routes/operatorTurns.js';
+import { createAdminExecutionRouter } from './routes/adminExecution.js';
+import { createAdminTurnsRouter } from './routes/adminTurns.js';
 import { installModelCallHaltMirror } from './execution/modelCallHalts.js';
 import { createModelWorkRuns } from './platform/modelWorkRuns.js';
 import { createModelWorkRouter } from './routes/modelWork.js';
-import { createOperatorTriggersRouter } from './routes/operatorTriggers.js';
+import { createAdminTriggersRouter } from './routes/adminTriggers.js';
 import { createConversationReaders } from './triggers/conversationReaders.js';
-import { OPERATOR_JOB_ROUTES } from './platform/operatorJobRoutes.js';
-import { createOperatorWorkforceRouter } from './routes/operatorWorkforce.js';
+import { ADMIN_JOB_ROUTES } from './platform/adminJobRoutes.js';
+import { createAdminWorkforceRouter } from './routes/adminWorkforce.js';
 import { readWorkforceInventory } from './workforce/workforceInventory.js';
 import { teamMemberRequest } from './workforce/workforcePlanCompile.js';
 import { resolveWorkforcePlanModel } from './workforce/workforcePlanModel.js';
@@ -682,8 +682,8 @@ import { createLazyPublicPathGrantStore } from './platform/publicPathGrantStore.
 import { createLazyKernelCapabilityGrantStore } from './platform/pluginKernelCapabilityGrantStore.js';
 import { createLazyPersonDataDeclarationStore } from './platform/personDataDeclarationStore.js';
 import { createPluginPersonDataLayer } from './services/pluginPersonDataPurge.js';
-import { createLazyDirectMessageGrantStore } from './channels/operatorDirectSend/grantStore.js';
-import { createLazySendLogStore } from './channels/operatorDirectSend/sendLog.js';
+import { createLazyDirectMessageGrantStore } from './channels/adminDirectSend/grantStore.js';
+import { createLazySendLogStore } from './channels/adminDirectSend/sendLog.js';
 import type { DirectSendsPurge, TurnUploadsPurge, WorkflowLabelReaderPurge } from './services/memoryPurgeUser.js';
 import {
   countTurnUploadsOfUser,
@@ -698,13 +698,13 @@ import {
 import { PostgresTurnUploadStore, type TurnUploadStore } from './turnUploads/store.js';
 import type { TurnUploadSettings } from './turnUploads/service.js';
 import {
-  publishOperatorDirectSendService,
-  reserveOperatorDirectSendName,
+  publishAdminDirectSendService,
+  reserveAdminDirectSendName,
   countDirectSendsOfUser,
   purgeDirectSendsOfUser,
   startSendLogRetention,
   type DirectSendsOfUserInput,
-} from './channels/operatorDirectSend/wiring.js';
+} from './channels/adminDirectSend/wiring.js';
 import { createPluginRawBodyMount } from './platform/pluginRawBodyMount.js';
 import { createPublicPathMount } from './platform/publicPathMount.js';
 import { buildResolutionChain } from './platform/pluginContext.js';
@@ -875,22 +875,22 @@ import { ConsultationStore } from './consultation/consultationStore.js';
 import { AgentTeamStore } from './agentTeams/agentTeamStore.js';
 import { CoupledRooms } from './agentTeams/coupledRooms.js';
 import { teamPairsOf } from './agentTeams/teamView.js';
-import { OperatorInstallIntents, operatorOfKernelInstall } from './agentTeams/operatorInstallIntents.js';
+import { AdminInstallIntents, adminOfKernelInstall } from './agentTeams/adminInstallIntents.js';
 import { TeamCoInvite } from './agentTeams/teamCoInvite.js';
 import { RoomAccess } from './agentTeams/roomAccess.js';
 import { RoomAccessIndex } from './agentTeams/roomAccessIndex.js';
 import { RoomAccessStore } from './agentTeams/roomAccessStore.js';
-import { createOperatorAgentRoomAccessRouter } from './routes/operatorAgentRoomAccess.js';
+import { createAdminAgentRoomAccessRouter } from './routes/adminAgentRoomAccess.js';
 import {
   KERNEL_TEAMS_CO_INVITE_OWNER,
   TEAMS_CHANNEL_TYPE,
   createTeamsCoInviteProvider,
 } from './agentTeams/teamsCoInviteProvider.js';
-import { createOperatorAgentTeamsRouter } from './routes/operatorAgentTeams.js';
+import { createAdminAgentTeamsRouter } from './routes/adminAgentTeams.js';
 import { createConsultationBroker } from './consultation/consultationBroker.js';
 import { createContributionDelivery, type ContributionDelivery } from './consultation/contributionDelivery.js';
 import { DiscretionStore } from './discretion/discretionStore.js';
-import { createOperatorConsultationRouter } from './routes/operatorConsultation.js';
+import { createAdminConsultationRouter } from './routes/adminConsultation.js';
 import type {
   EmbeddingClient,
   EntityRefBus,
@@ -908,7 +908,7 @@ import type {
 /** Escape a value for safe inclusion inside a double-quoted XML/HTML attribute
  *  (used for the <mcp-auth-required> chat block, #459 W9). */
 /**
- * Locales the operator web UI ships message catalogues for
+ * Locales the administrator web UI ships message catalogues for
  * (`web-ui/messages/*.json`). Used to validate `?locale=` on the
  * navigation endpoint before it reaches label resolution — an unknown
  * locale renders English chrome rather than an error. Keep in sync with
@@ -1017,8 +1017,8 @@ async function main(): Promise<void> {
   //   ADR-0416 — `directoryPeople@1` (a wrapper would see every other
   //   plugin's addresses).
   serviceRegistry.decorateOnProvide(DIRECTORY_PEOPLE_SERVICE_NAME, (impl) => impl, { providers: [] });
-  //   ADR-0420 — `operatorDirectSend@1` (published further below).
-  reserveOperatorDirectSendName(serviceRegistry);
+  //   ADR-0420 — `adminDirectSend@1` (published further below).
+  reserveAdminDirectSendName(serviceRegistry);
   //   ADR-0415 — `turnUploads@1` (a wrapper would see every other plugin's
   //   uploads; published further below).
   reserveTurnUploadsName(serviceRegistry);
@@ -1105,7 +1105,7 @@ async function main(): Promise<void> {
   // unconditionally (cheap, SDK-free); the PROVIDER that uses it is env-gated.
   registerOpenAiResponsesAdapter(defaultLlmAdapters);
   // #309 Shape 2 — the local `claude` CLI as a keyless, tool-less completion
-  // provider on the operator's subscription (not an HTTP wire format).
+  // provider on the administrator's subscription (not an HTTP wire format).
   registerClaudeCliAdapter(defaultLlmAdapters);
   console.log(
     `[middleware] ${String(defaultLlmAdapters.list().length)} LLM wire-format adapter(s) registered: ${defaultLlmAdapters
@@ -1132,7 +1132,7 @@ async function main(): Promise<void> {
   // those into this registry on (de)activation, and the ui-orchestrator
   // derives its sentinel allow-set from it lazily — no re-activation needed
   // when a new plugin is installed. The orchestrator's `canvas_output_tools`
-  // config field remains as an operator override on top.
+  // config field remains as an administrator override on top.
   const canvasOutputRegistry = new CanvasOutputRegistry();
   // ADR 0446 — a plugin reads `has` only; the kernel keeps the registry.
   provideCanvasOutputRegistry(serviceRegistry, canvasOutputRegistry);
@@ -1201,7 +1201,7 @@ async function main(): Promise<void> {
     routeAccess: () => routeAccessRef.current,
   });
   // Epic #470 C4 / H1 — who owns which unauthenticated URL prefix, and which of
-  // those the operator has consented to. The registry decides routing; the
+  // those the administrator has consented to. The registry decides routing; the
   // store holds the durable consent. Both are wired into ToolPluginRuntime
   // (claim on activate, release on deactivate) and into the terminating mount
   // installed BEFORE the `/api` requireAuth line far below.
@@ -1214,7 +1214,7 @@ async function main(): Promise<void> {
   );
   // Epic #470 C16 (#817) — ONE SQL grant store, shared by all four consumers:
   // `toolPluginRuntime` reads it at activate, the runtime router writes it when
-  // the operator consents, `installService` purges it on uninstall (B6), and
+  // the administrator consents, `installService` purges it on uninstall (B6), and
   // the grants view reads it back. Constructing a second one per consumer would
   // work — they are all thin wrappers over the same late-bound pool — but it
   // would also make "which store did that write go to?" a question with more
@@ -1225,7 +1225,7 @@ async function main(): Promise<void> {
   const sqlGrantStore = createServiceRegistryBackedSqlGrantStore(() =>
     serviceRegistry.get<Pool>('graphPool'),
   );
-  // ADR-0407 — operator grants of kernel capabilities a plugin runs without an
+  // ADR-0407 — administrator grants of kernel capabilities a plugin runs without an
   // agent. One store for the runtimes (read per call by the invoke gate), the consent route
   // (write), the install service (purge on uninstall) and the ingest (prune
   // on update). Late-bound like the two above.
@@ -1237,16 +1237,16 @@ async function main(): Promise<void> {
   const personDataDeclarationStore = createLazyPersonDataDeclarationStore(() =>
     serviceRegistry.get<Pool>('graphPool'),
   );
-  // ADR 0424 — operator bindings of plugins' access scopes. One store for the
+  // ADR 0424 — administrator bindings of plugins' access scopes. One store for the
   // consent route (write), the scope checks (read per check), the install
   // service (purge) and the ingest (prune). Late-bound like the stores above.
   const accessScopeGrantStore = createLazyAccessScopeGrantStore(() =>
     serviceRegistry.get<Pool>('graphPool'),
   );
-  // ADR-0420 — operator grants of direct messages (policy per plugin) and the
-  // send log of `operatorDirectSend@1`. Late-bound like the stores above.
+  // ADR-0420 — administrator grants of direct messages (policy per plugin) and the
+  // send log of `adminDirectSend@1`. Late-bound like the stores above.
   const directMessageGrantStore = createLazyDirectMessageGrantStore(() => serviceRegistry.get<Pool>('graphPool'));
-  const operatorDirectSendLog = createLazySendLogStore(() => serviceRegistry.get<Pool>('graphPool'));
+  const adminDirectSendLog = createLazySendLogStore(() => serviceRegistry.get<Pool>('graphPool'));
   // ADR-0418 — plugin MCP grants with a tool list (consent route, missing[],
   // update ingest) and the server registry behind `mcp_server` settings.
   // Late-bound like the stores above; every write refreshes the call guard's
@@ -1280,7 +1280,7 @@ async function main(): Promise<void> {
     listMcpServers: () => requireMcpGraph().listMcpServers(),
   };
   // ADR-0418 — the curated catalog reads the plugin registries' store list,
-  // which is built further down; the operator routes resolve it per request.
+  // which is built further down; the administrator routes resolve it per request.
   const mcpCuratedCatalogRef: { current?: McpCuratedCatalog } = {};
   // #2522 — a plugin's own sandbox (ADR-0407) is removed on uninstall and on
   // revoke of `kernel:sandbox`. Same lazy pool as the grant store.
@@ -1297,7 +1297,7 @@ async function main(): Promise<void> {
   });
   const notificationRouter = new NotificationRouter();
 
-  // Phase B+ — directory aggregator for the /operator/channels dashboard.
+  // Phase B+ — directory aggregator for the /admin/channels dashboard.
   // Channel-kind plugins register their ChannelKeyDirectory contributions
   // during activate(); the kernel exposes the union over REST.
   const registryLog = (msg: string, fields?: Record<string, unknown>): void =>
@@ -1312,7 +1312,7 @@ async function main(): Promise<void> {
   const logCallerBound = (m: string): void => console.warn(m);
   // ADR 0446 — channel plugins only, each for the channel types it holds
   // (ADR-0302; a free type is claimed by the call). `originPluginId` is the
-  // caller's kernel-known id; the operator routes read the union as the kernel.
+  // caller's kernel-known id; the administrator routes read the union as the kernel.
   provideChannelDirectoryRegistry(
     serviceRegistry,
     channelDirectoryRegistry,
@@ -1344,7 +1344,7 @@ async function main(): Promise<void> {
   // Channel plugins' ids, known once the channel registry exists: their
   // events are offered to every agent's hooks.
   const channelPluginIdsRef: { current: () => readonly string[] } = { current: () => [] };
-  // #2067 — set once the Conductor is wired; the operator routes mount earlier.
+  // #2067 — set once the Conductor is wired; the administrator routes mount earlier.
   const discussionAdminRef: { current?: ConductorDiscussionAdmin } = {};
   // #2089 — private messages of a running process's participants to its
   // agent. Without a database nobody is listed by a scope, so nothing routes.
@@ -1468,7 +1468,7 @@ async function main(): Promise<void> {
   // `overloaded_error` (HTTP 529) burst is far more likely to ride out
   // inside the SDK instead of surfacing as a failed turn.
   //
-  // OB-61: apiKey may be empty when the operator boots without ENV and
+  // OB-61: apiKey may be empty when the administrator boots without ENV and
   // hasn't completed /setup yet. The orchestrator + verifier + extras
   // plugins each build their own per-plugin client from the vault, so
   // the path that would actually hit this shared client (LocalHelper
@@ -1661,7 +1661,7 @@ async function main(): Promise<void> {
   // toolkit signs plugin-flow state with (spec 004 FR-B3).
   const sessionSigningKey = await resolveSessionSigningKey(secretVault);
   // Server-side session revocation (`users.session_version`): ONE guard for
-  // every session consumer — requireAuth, ctx.operatorAuth, the auth and
+  // every session consumer — requireAuth, ctx.adminSession, the auth and
   // admin-users routers and the channel WebSocket upgrade. Late-bound: the
   // users table lives in graphPool, which exists only much further down, so
   // the account source is attached right after the UserStore is built (still
@@ -1703,16 +1703,16 @@ async function main(): Promise<void> {
     config.FLOW_PUBLIC_BASE_URL ?? config.PUBLIC_BASE_URL;
 
   // Admin email whitelist — resolved here (ahead of its original A.1 spot
-  // below) because it's now ALSO a dependency of `operatorAuth`
-  // (`ctx.operatorAuth`, issue #438 follow-up), which the plugin runtimes
+  // below) because it's now ALSO a dependency of `adminSession`
+  // (`ctx.adminSession`, issue #438 follow-up), which the plugin runtimes
   // constructed further down need at construction time. The `requireAuth`
   // Express middleware built at the original A.1 site still uses this same
   // instance — nothing there changes.
   const emailWhitelist = new EmailWhitelist(config.ADMIN_ALLOWED_EMAILS);
-  // Issue #438 follow-up — kernel-published `ctx.operatorAuth`. Wraps the
+  // Issue #438 follow-up — kernel-published `ctx.adminSession`. Wraps the
   // EXACT SAME session-verification logic `requireAuth` uses (see
-  // `operatorAuthAccessor.ts`), so a plugin's admin-only HTTP surface (e.g.
-  // `@idaria/channel-api`'s `/admin/keys`) can check the real operator
+  // `adminSessionAccessor.ts`), so a plugin's admin-only HTTP surface (e.g.
+  // `@idaria/channel-api`'s `/admin/keys`) can check the real admin
   // session without re-implementing it. Threaded into every plugin runtime
   // below so any plugin — not just channel plugins — can use it.
   // #1329 — `admin_audit` for plugin-originated admin actions (API-key
@@ -1726,7 +1726,7 @@ async function main(): Promise<void> {
   // snapshot, the one availability reads. Set once the Conductor is wired;
   // until then a group binding admits nobody (`unknown`).
   const accessScopeMembershipRef: { current?: GroupMembershipReader } = {};
-  const operatorAuth = createOperatorAuthAccessor({
+  const adminSession = createAdminSessionAccessor({
     signingKey: sessionSigningKey,
     whitelist: emailWhitelist,
     sessions: sessionRevocation,
@@ -1865,7 +1865,7 @@ async function main(): Promise<void> {
   });
   teamsSsoGateRef.current = (source) =>
     createTeamsSsoGate(source, { verifier: teamsSsoVerifier, identity: requestIdentity });
-  // #1481 — built-ins the operator uninstalled; the boot seeders skip them.
+  // #1481 — built-ins the administrator uninstalled; the boot seeders skip them.
   const builtInOptOuts = new FileBuiltInOptOutStore(
     builtInOptOutsPathFor(INSTALLED_REGISTRY_PATH),
   );
@@ -2047,7 +2047,7 @@ async function main(): Promise<void> {
   // keeps working while unresolvable participants and explicit prohibitions
   // still bind the room. Without Postgres only the baseline applies.
   //
-  // Nothing is published when the operator switched the floor off, and that
+  // Nothing is published when the administrator switched the floor off, and that
   // absence is what keeps the three guards inert ("not enforced ≠ closed").
   let audienceGrantStoreRef: PostgresGrantStore | undefined;
   // #575 pins each attachment handle to the room that minted it. Since #1960
@@ -2131,7 +2131,7 @@ async function main(): Promise<void> {
   // reads them at its own activate(). Both are late-bound to `graphPool`; a
   // call before the pool exists fails (the broker refuses the consultation, a
   // label lookup fails closed). The broker re-reads its offering snapshot in
-  // the background; operator writes refresh it at once.
+  // the background; administrator writes refresh it at once.
   const discretionStore = new DiscretionStore(
     () => serviceRegistry.get<Pool>('graphPool'),
     (m) => console.warn(m),
@@ -2172,7 +2172,7 @@ async function main(): Promise<void> {
       new ManagementRouter({ view }).hasRoomAccess(agent, sender)
     );
   };
-  // ADR-0384 / ADR-0386 / ADR-0387 — agent teams: read by the operator
+  // ADR-0384 / ADR-0386 / ADR-0387 — agent teams: read by the admin
   // routes, by the co-invitation, and by the consultation broker for two
   // questions: does the asking agent lead the asked one, and which pairs is
   // `consult` offered for.
@@ -2254,24 +2254,24 @@ async function main(): Promise<void> {
   });
   // ADR-0386 — the co-invitation of a team when its lead's own bot is added
   // to a conversation.
-  // ADR-0386 — an install the kernel does for an operator has that operator
+  // ADR-0386 — an install the kernel does for an administrator has that admin
   // as its inviter; Teams reports the installing app.
-  const operatorInstallIntents = new OperatorInstallIntents();
-  const noteOperatorTeamsInstall = (agentId: string, targetId: string, operatorPrincipal: string): string =>
-    operatorInstallIntents.note(agentId, 'teams', targetId, operatorPrincipal);
+  const adminInstallIntents = new AdminInstallIntents();
+  const noteAdminTeamsInstall = (agentId: string, targetId: string, adminPrincipal: string): string =>
+    adminInstallIntents.note(agentId, 'teams', targetId, adminPrincipal);
   const teamCoInvite = new TeamCoInvite({
     store: agentTeamStore,
     // The note counts only while the kernel's own install into that room is
     // running or recorded. An install that failed left neither, so a person
-    // who adds the agent there afterwards is not taken for the operator.
-    operatorWhoInstalled: (agentId, channelType, rooms) =>
-      operatorOfKernelInstall(
-        operatorInstallIntents,
+    // who adds the agent there afterwards is not taken for the administrator.
+    adminWhoInstalled: (agentId, channelType, rooms) =>
+      adminOfKernelInstall(
+        adminInstallIntents,
         {
           runningRoom: (id) =>
-            serviceRegistry.get<OperatorTeamsProvisioningRunner>('teamsProvisioningJobRunner')?.runningTeamId(id),
+            serviceRegistry.get<AdminTeamsProvisioningRunner>('teamsProvisioningJobRunner')?.runningTeamId(id),
           recordedRooms: async (id) =>
-            (await serviceRegistry.get<OperatorTeamsInstallStore>('agentTeamsInstallStore')?.listForAgent(id))?.map(
+            (await serviceRegistry.get<AdminTeamsInstallStore>('agentTeamsInstallStore')?.listForAgent(id))?.map(
               (entry) => entry.teamId,
             ),
         },
@@ -2320,7 +2320,7 @@ async function main(): Promise<void> {
   teamCoInvite.startRemovalSweep();
   // ADR-0386 — Teams apps are provisioned by the kernel (ADR-0134), so the
   // kernel brings a member's app along itself, through the same store and
-  // runner as the operator's "install into a team". Resolved per call: the
+  // runner as the administrator's "install into a team". Resolved per call: the
   // stores and the connector come and go with their plugins.
   coInviteProviderRegistry.register(
     KERNEL_TEAMS_CO_INVITE_OWNER,
@@ -2330,10 +2330,10 @@ async function main(): Promise<void> {
           .get<MultiOrchestratorRegistry>('orchestratorRegistry')
           ?.identityOwnerFor(TEAMS_CHANNEL_TYPE, channelKey),
       provisioning: () => {
-        const store = serviceRegistry.get<OperatorTeamsIdentityStore>('agentTeamsIdentityStore');
-        const runner = serviceRegistry.get<OperatorTeamsProvisioningRunner>('teamsProvisioningJobRunner');
+        const store = serviceRegistry.get<AdminTeamsIdentityStore>('agentTeamsIdentityStore');
+        const runner = serviceRegistry.get<AdminTeamsProvisioningRunner>('teamsProvisioningJobRunner');
         if (!store || !runner) return undefined;
-        const installs = serviceRegistry.get<OperatorTeamsInstallStore>('agentTeamsInstallStore');
+        const installs = serviceRegistry.get<AdminTeamsInstallStore>('agentTeamsInstallStore');
         return {
           store,
           runner,
@@ -2479,7 +2479,7 @@ async function main(): Promise<void> {
   //       requiring the plugin author to write an explicit status.report()
   //       call for the common OAuth case (installService.ts installs and
   //       activates a `type:'oauth'` plugin — registering its tools —
-  //       before the operator has clicked Connect).
+  //       before the administrator has clicked Connect).
   // Either "not ready" keeps the plugin's `ctx.tools.register()`-contributed
   // tools out of the orchestrator's tool list and refuses them at dispatch.
   // Deliberately separate from the MCP-server-specific auth flow
@@ -2549,9 +2549,9 @@ async function main(): Promise<void> {
   const registeredServiceTypesByPlugin = new Map<string, string[]>();
   // Plugin self-extension (Theme A + B). The gate holds the in-memory proposal
   // store (shared by the agent-in-loop `request_self_extension` tool and the
-  // operator routes); the registry holds plugins' declared extension templates;
-  // the store persists operator-approved extensions, replayed on each activate.
-  const selfExtensionGate = new OperatorGate();
+  // administrator routes); the registry holds plugins' declared extension templates;
+  // the store persists administrator-approved extensions, replayed on each activate.
+  const selfExtensionGate = new AdminGate();
   const selfExtendRegistry = new SelfExtendRegistry();
   const extensionStore = new ExtensionStore(
     path.join(DATA_DIR, 'self-extensions.json'),
@@ -2641,7 +2641,7 @@ async function main(): Promise<void> {
     flowSigningKey: sessionSigningKey,
     flowPublicBaseUrl,
     pluginStatusRegistry,
-    operatorAuth,
+    adminSession,
     oauthConnectionTracker,
     selfExtendRegistry,
     extensionStore,
@@ -2758,7 +2758,7 @@ async function main(): Promise<void> {
   let conductorWebhookInboundDepsRef: ConductorWebhookInboundDeps | undefined;
 
   // --- Runtime plugin activation propagation ------------------------
-  // A plugin activated AFTER boot (operator install, Hub/registry install,
+  // A plugin activated AFTER boot (administrator install, Hub/registry install,
   // package re-upload, self-extension) may be the facilitation engine or carry
   // conversation subscriptions; `propagatePluginInstall` reconciles both. It
   // resolves its services LIVE from the serviceRegistry on every call, so it
@@ -2771,8 +2771,8 @@ async function main(): Promise<void> {
   // agent. Hub install, upload, store reinstall, profile apply and the
   // built-ins the boot seeds used to attach every plugin to the default agent
   // (#1491 / #1498), which made it a master key to every connected system.
-  // The operator grants a capability plugin to the agents they pick (the
-  // store's "grant to agents" step, `PATCH /api/v1/operator/agents/:slug/plugins`).
+  // The administrator grants a capability plugin to the agents they pick (the
+  // store's "grant to agents" step, `PATCH /api/v1/admin/agents/:slug/plugins`).
   // The one exception is archetype-specific, not a default-agent attach: the
   // facilitation engine goes to the facilitators (`attachFacilitationEngine`).
 
@@ -2849,7 +2849,7 @@ async function main(): Promise<void> {
     // wired ~1400 LOC below (graphPool block). Undefined until then / on the
     // in-memory backend; the install-time template gate validates regardless.
     conductorTemplates: () => conductorTemplateRegistrarRef,
-    // Epic #470 C16 / B6 — operator consent is purged with the plugin, so a
+    // Epic #470 C16 / B6 — administrator consent is purged with the plugin, so a
     // reinstall under the same id starts un-granted instead of inheriting the
     // previous package's database and unauthenticated routes.
     publicPathGrantStore,
@@ -2942,7 +2942,7 @@ async function main(): Promise<void> {
       await archetypeRegistry.sync();
       // #1818 — the dedup threshold idaria recommended FOR this embedding
       // provider leaves with it; the next KG activation uses the default (or
-      // the next provider's recommendation). An operator value stays.
+      // the next provider's recommendation). An administrator value stays.
       if (await releaseRecommendedDedupThreshold(installedRegistry, agentId)) {
         console.log(
           `[middleware] removed the dedup threshold recommended for uninstalled ${agentId}; the knowledge graph uses its default from its next activation`,
@@ -3170,7 +3170,7 @@ async function main(): Promise<void> {
 
   // One-time legacy migration: .env → vault + registry. Idempotent.
   // Plus: seed built-in packages into the registry so they auto-activate on
-  // first boot (respects operator removals on subsequent boots).
+  // first boot (respects administrator removals on subsequent boots).
   await runLegacyBootstrap({
     config,
     catalog: pluginCatalog,
@@ -3219,7 +3219,7 @@ async function main(): Promise<void> {
   // `sessionSigningKey` (and `emailWhitelist`) are resolved earlier (right
   // after the vault loads) so the plugin runtimes can also use them —
   // `sessionSigningKey` for `ctx.flows` state signing, both together for
-  // `ctx.operatorAuth` (issue #438 follow-up).
+  // `ctx.adminSession` (issue #438 follow-up).
   // OM-92 — the empty-allowlist warning is scoped to the provider that
   // actually reads the allowlist (entra). On a local-password-only install it
   // used to claim "every sign-in will 403" while the very next boot line
@@ -3284,16 +3284,16 @@ async function main(): Promise<void> {
     // POSTs /api/messages with its own JWT — the middleware session
     // cookie is meaningless there). The public-paths list short-circuits
     // those so the channel plugins can run their own auth downstream —
-    // same protection as before for `/api/chat`, `/api/v1/operator/*`,
+    // same protection as before for `/api/chat`, `/api/v1/admin/*`,
     // `/api/v1/admin/*`, etc. since none of them match these regexes.
     publicPaths: publicPaths(),
   });
   // Epic #470 C6 / G2 — the plugin route registry's `auth: 'session'` gate.
-  // Same deps object as `requireAuth`, so both agree on what a valid operator
+  // Same deps object as `requireAuth`, so both agree on what a valid admin
   // session is, but WITHOUT the `publicPaths` short-circuit: issue #1596 — the
   // short-circuit let every `/p/<plugin>/…` "session" route answer anonymous
   // callers. A plugin route is reached without a session only through the
-  // operator-granted public-path mount, never through the static allowlist.
+  // administrator-granted public-path mount, never through the static allowlist.
   kernelRequireAuthRef.current = createSessionGate(sessionDeps);
 
   // ContextRetriever + FactExtractor construction moved to AFTER
@@ -3364,7 +3364,7 @@ async function main(): Promise<void> {
   // activating, which returns early when no LLM provider is configured — so a
   // deployment without an Anthropic key had no `_multi_orchestrator_migrations`
   // ledger, no `plugin_public_path_grants` and no `plugin_sql_grants`, and
-  // therefore no way to record either operator consent. Nothing logged it,
+  // therefore no way to record either administrator consent. Nothing logged it,
   // because no migration was ever attempted.
   //
   // Ordering is load-bearing, not tidiness: `ToolPluginRuntime` reads a plugin's
@@ -3494,7 +3494,7 @@ async function main(): Promise<void> {
   // #2043 — and the facilitation engine to facilitators that predate it.
   await attachFacilitationEngine();
 
-  // OB-61 fix (boot path) — when the operator completed /setup in a PRIOR
+  // OB-61 fix (boot path) — when the administrator completed /setup in a PRIOR
   // session, the anthropic key lives in the orchestrator's VAULT, not in ENV.
   // On this boot the shared `llm`/`anthropicClient` providers were built from
   // the (empty) ENV key at line ~288, so host-LLM plugins (plan-runner's Haiku
@@ -3511,7 +3511,7 @@ async function main(): Promise<void> {
   // - graphTenantId here is the ENV-derived value only. The knowledge-graph
   //   plugin resolves its own tenant as `ctx.config.get('graph_tenant_id') ??
   //   GRAPH_TENANT_ID ?? 'default'`, and `graph_tenant_id` is an
-  //   operator-settable setup field — so the two are NOT "read at the same
+  //   administrator-settable setup field — so the two are NOT "read at the same
   //   place", which an earlier version of this comment claimed. Anything that
   //   must price or address the plugin's own corpus has to consult the
   //   registry config first (see `resolveGraphTenantId` in
@@ -3544,12 +3544,12 @@ async function main(): Promise<void> {
   const agentArchetypeSettingsStore = graphPool ? createAgentArchetypeSettingsStore(graphPool) : undefined;
   const graphTenantId = process.env['GRAPH_TENANT_ID'] ?? 'default';
 
-  // Spec 2042 §5.10 — operator jobs and maintenance runs of the model
-  // gateway: budget, deadline and (operator jobs) cancel per run, a daily
+  // Spec 2042 §5.10 — administrator jobs and maintenance runs of the model
+  // gateway: budget, deadline and (administrator jobs) cancel per run, a daily
   // budget per context, recorded in `model_work_runs` (migration 0089).
   const modelWork = createModelWorkRuns({
     ...(graphPool ? { pool: graphPool } : {}),
-    operatorDailyCalls: config.OPERATOR_TOOLS_DAILY_MODEL_CALLS,
+    adminDailyCalls: config.ADMIN_TOOLS_DAILY_MODEL_CALLS,
     maintenanceDailyCalls: config.MAINTENANCE_DAILY_MODEL_CALLS,
     log: (m) => console.log(m),
   });
@@ -3571,7 +3571,7 @@ async function main(): Promise<void> {
   );
 
   // Spec 2042 §5.10 — a system function running a model loop of its own (the
-  // dev platform's coding jobs) opens an operator job and forwards its model
+  // dev platform's coding jobs) opens an administrator job and forwards its model
   // requests through the kernel, which holds the credentials. Only plugins
   // of kind `system-function` get either service.
   const modelPassthrough = createModelPassthrough({
@@ -3583,8 +3583,8 @@ async function main(): Promise<void> {
   });
   const kindOfPlugin = (pluginId: string) => pluginCatalog.get(pluginId)?.plugin.kind;
   serviceRegistry.provide(
-    OPERATOR_JOBS_SERVICE_NAME,
-    systemFunctionOnlyService(OPERATOR_JOBS_SERVICE_NAME, kindOfPlugin, modelPassthrough.operatorJobsFor),
+    ADMIN_JOBS_SERVICE_NAME,
+    systemFunctionOnlyService(ADMIN_JOBS_SERVICE_NAME, kindOfPlugin, modelPassthrough.adminJobsFor),
   );
   serviceRegistry.provide(
     MODEL_PASSTHROUGH_SERVICE_NAME,
@@ -3625,7 +3625,7 @@ async function main(): Promise<void> {
   // failure. The floor fails closed, so an enabled floor with no durable store
   // would not degrade to "unenforced" — every lookup would throw, every room
   // would refuse every tool, recall nothing and read no attachment, and the
-  // operator would see a system that looks configured and behaves as though
+  // administrator would see a system that looks configured and behaves as though
   // someone had forbidden everything. A boot refusal names the cause once,
   // at the only moment it is still cheap to fix.
   //
@@ -3671,7 +3671,7 @@ async function main(): Promise<void> {
    * `@idaria/integration-microsoft365` 0.5.0, so an older one simply yields
    * `null` and every screen keeps showing the bare team id. Declared out here
    * because both consumers need it — the provisioning runner (names a binding
-   * as it is created) and the operator router (backfills names on read).
+   * as it is created) and the administrator router (backfills names on read).
    */
   const resolveTeamName = async (teamId: string): Promise<string | null> => {
     const provisioner = getTeamsProvisioner(serviceRegistry);
@@ -3683,8 +3683,8 @@ async function main(): Promise<void> {
   };
 
   // W1a (#860) — agent factory: Teams identity provisioning. Registers the
-  // two kernel boot services the operator teams-identity routes resolve
-  // late-bound (see the /api/v1/operator/agents mount): the identity store
+  // two kernel boot services the administrator teams-identity routes resolve
+  // late-bound (see the /api/v1/admin/agents mount): the identity store
   // (`agentTeamsIdentityStore`, migration 0049) and the provisioning job
   // runner (`teamsProvisioningJobRunner`). Requires Postgres — without
   // DATABASE_URL the routes answer their own 503
@@ -3718,14 +3718,14 @@ async function main(): Promise<void> {
       },
     });
     // Migration 0051 — the PERSISTED team↔agent bindings. Registered next to
-    // the identity store because both the operator routes and the job runner
+    // the identity store because both the administrator routes and the job runner
     // consume it; without it the pair degrades to the single-column era
     // (one team per agent, overwritten on re-target).
     const agentTeamsInstallStore = new AgentTeamsInstallStore(graphPool);
     serviceRegistry.provide('agentTeamsInstallStore', agentTeamsInstallStore);
     // Migration 0053 (#915) — the per-step progress log. Provisioning takes
     // minutes and used to persist only the five chain-state transitions, so
-    // the operator UI polled every three seconds and had nothing new to say
+    // the admin UI polled every three seconds and had nothing new to say
     // while the runner sat in an Entra replication poll or an ARM backoff.
     // Decoration, never authority: the runner swallows every write failure
     // here and the route reports an empty timeline rather than 500ing.
@@ -3756,7 +3756,7 @@ async function main(): Promise<void> {
     // Named rather than inlined into the runner options since #924: the
     // download endpoint renders a package through the SAME loader the chain
     // uploads through. Two loaders would be two answers to "what does this
-    // agent's package contain", and the operator would be diffing against a
+    // agent's package contain", and the administrator would be diffing against a
     // second implementation's opinion.
     const loadTeamsPackageAssets = createTeamsAppPackageAssetLoader({
       getChannelTeamsPackageRoot: () => {
@@ -3807,7 +3807,7 @@ async function main(): Promise<void> {
       // #910 — the finishing move: after `installed`, write the identity's
       // `teams_bots` entry into the channel-teams plugin config and reactivate
       // the plugin, so the provisioned bot has an adapter and a route without
-      // an operator pasting JSON between two screens. `reactivateAgent` is the
+      // an administrator pasting JSON between two screens. `reactivateAgent` is the
       // same funnel every other live config change goes through (it also
       // re-sources host credentials); the write itself is idempotent by
       // botSlug and never touches an entry it does not own. A failure here is
@@ -3883,7 +3883,7 @@ async function main(): Promise<void> {
   }
 
   // #2306 / ADR-0270 — the stdio user switch, shared by the runtime manager
-  // and the operator router's manager (one probe, one cached result).
+  // and the administrator router's manager (one probe, one cached result).
   const mcpStdioIsolation = config.MCP_STDIO_RUN_AS
     ? {
         runAsUser: config.MCP_STDIO_RUN_AS,
@@ -3895,7 +3895,7 @@ async function main(): Promise<void> {
   }
 
   // Generic MCP OAuth service (epic #459 W9) — outer scope so both the
-  // McpManager (auth provider) and the operator router (begin/callback routes)
+  // McpManager (auth provider) and the administrator router (begin/callback routes)
   // reference the same instance.
   //
   // W0-1: this is now ONLY the shared key for servers whose `delegation` is
@@ -3914,7 +3914,7 @@ async function main(): Promise<void> {
   // `?? PUBLIC_BASE_URL` fallback the redirect URI uses. CIMD needs the IdP to
   // reach IN to this deployment, and `PUBLIC_BASE_URL` defaults to
   // `http://localhost:3979`, which is exactly the shape that is not inbound
-  // reachable. Requiring the operator to declare the public origin explicitly
+  // reachable. Requiring the administrator to declare the public origin explicitly
   // means an unconfigured install lands in the clean degraded state (CIMD off,
   // manual client path fully working) instead of publishing a `client_id` no
   // provider can fetch.
@@ -4007,7 +4007,7 @@ async function main(): Promise<void> {
     ? new McpConfigService({ graph: new AgentGraphStore(graphPool), vault: secretVault })
     : undefined;
   // Issue #563 — the runtime MCP connection pool, hoisted out of the
-  // `if (orchestrator)` block below so the operator router (which invalidates a
+  // `if (orchestrator)` block below so the administrator router (which invalidates a
   // changed server) and `shutdownBuilder` (which must terminate the pooled
   // stdio children) can both reach it. Stays `undefined` when chat is disabled.
   let runtimeMcpManager: McpManager | undefined;
@@ -4095,7 +4095,7 @@ async function main(): Promise<void> {
     );
   } else {
     // OM-102 — the old text named `anthropic_api_key` as the only cause, which
-    // sent abo-only operators hunting for a key they deliberately do not have.
+    // sent abo-only administrators hunting for a key they deliberately do not have.
     // The extractor now runs on ANY provider the extras plugin can resolve
     // (its own assignment, the orchestrator's, then an Anthropic key), so the
     // honest remaining causes are "plugin missing" or "no provider at all".
@@ -4152,7 +4152,7 @@ async function main(): Promise<void> {
   //
   // Without `anthropic_api_key` set in the orchestrator-plugin's setup,
   // the plugin returns a no-op handle and chatAgent@1 is NOT published —
-  // boot fails fast with a clear error so the operator wires up the key.
+  // boot fails fast with a clear error so the administrator wires up the key.
   // Graceful degradation: chatAgent@1 is published by @idaria/orchestrator
   // only once `anthropic_api_key` is set. That key is entered post-boot on
   // the LLM access page, so a missing key must NOT fail the boot — otherwise
@@ -4161,7 +4161,7 @@ async function main(): Promise<void> {
   // route returns 503 until the key is configured. Saving the key there
   // reactivates the orchestrator plugin (PATCH
   // /installed/:id/secrets → reactivate → activate()), which publishes
-  // chatAgent@1 + orchestratorRegistry@1. The chat / session / operator
+  // chatAgent@1 + orchestratorRegistry@1. The chat / session / admin
   // routes below resolve those services LIVE from the registry per request,
   // so chat goes live the moment the key is saved — no restart needed.
   //
@@ -4243,7 +4243,7 @@ async function main(): Promise<void> {
     // masked — but the sidecar fired beneath every dispatcher, so structured
     // content appeared in no turn receipt at all. This records a PII-free
     // entry (tool + server + byte count + schema flag) into the turn's
-    // privacy receipt so an operator audit accounts for it. Deliberately does
+    // privacy receipt so an administrator audit accounts for it. Deliberately does
     // NOT forward the payload anywhere a renderer could consume it — that is
     // #547's remaining half, unblocked by this accounting decision but out of
     // scope here. Fail-closed: an accounting failure must never break a tool
@@ -4300,7 +4300,7 @@ async function main(): Promise<void> {
       // #547 / #569 — see `mcpStructuredSink` above (accounting only).
       structuredSink: mcpStructuredSink,
       // Issues #1341 / #1342 — runtime tool calls and the periodic rescan
-      // pass the operator outbound host rule and the stdio switch before
+      // pass the administrator outbound host rule and the stdio switch before
       // any transport is built. #2306 — and, with MCP_STDIO_RUN_AS, the
       // stdio user switch (fail closed).
       connectGuard: createMcpConnectGuard({
@@ -4320,7 +4320,7 @@ async function main(): Promise<void> {
               // characters, but truncation is not redaction: a server that
               // echoes `refresh_token=…`, an `Authorization: Bearer …`, or a
               // secret-shaped JSON field puts that credential into an
-              // append-only table, and the operator audit API returns the
+              // append-only table, and the administrator audit API returns the
               // stored string verbatim.
               //
               // Redacted HERE rather than in the orchestrator because
@@ -4356,7 +4356,7 @@ async function main(): Promise<void> {
                 // W0-1 (D2) — THE confused-deputy fix. This used to end in
                 // `?? mcpOAuthUserKey`, i.e. `'operator'`. A Teams/Telegram
                 // turn whose user has no mapped identity therefore reached
-                // the customer's MCP server holding the OPERATOR's token.
+                // the customer's MCP server holding the ADMINISTRATOR's token.
                 // Now a `per_user` server with no identity gets no token and
                 // the call fails closed through onAuthFailure below;
                 // `service` delegation is the explicit shared-identity
@@ -4484,7 +4484,7 @@ async function main(): Promise<void> {
           }
         : {}),
     }));
-    // Publish the handle so the operator router can invalidate a changed
+    // Publish the handle so the administrator router can invalidate a changed
     // server and `shutdownBuilder` can close the pooled stdio children.
     runtimeMcpManager = mcpManager;
     // W2-1 (#544) — the replayer (see `createMcpInputReplayer`). Registered
@@ -4539,7 +4539,7 @@ async function main(): Promise<void> {
       if (!entry) return 0;
       const snapshot = reg.currentSnapshot();
       const mcpServers = snapshot?.mcpServers ?? [];
-      // Working modes + operator bindings for skill capability contracts
+      // Working modes + administrator bindings for skill capability contracts
       // (issue #456) — resolved from the same snapshot the registry built
       // this agent from, so tool surface and signature stay consistent.
       const skillsById = new Map((snapshot?.skills ?? []).map((s) => [s.id, s]));
@@ -4638,7 +4638,7 @@ async function main(): Promise<void> {
 
     // Periodic MCP re-scan (epic #459 W6, #455 Phase 3): re-discovers and
     // re-scans every enabled server so post-import drift surfaces without
-    // operator action. Default every 6h; MCP_RESCAN_INTERVAL_MS=0 disables.
+    // administrator action. Default every 6h; MCP_RESCAN_INTERVAL_MS=0 disables.
     const rescanIntervalMs = Number(
       process.env['MCP_RESCAN_INTERVAL_MS'] ?? String(6 * 60 * 60 * 1000),
     );
@@ -4834,7 +4834,7 @@ async function main(): Promise<void> {
       const bindings = serviceRegistry.get<{ upsert(u: string, c: string, r: unknown, scope?: string): Promise<void> }>(
         'conductorChannelBindings',
       );
-      // Key the binding by the operator-addressable principalRef (Teams: the user's email) when the
+      // Key the binding by the administrator-addressable principalRef (Teams: the user's email) when the
       // channel supplied one, so it matches a human-step principal / group member; otherwise fall back
       // to the channel-native userId (e.g. AAD object id). The store canonicalizes the key on write.
       if (bindings) {
@@ -4887,7 +4887,7 @@ async function main(): Promise<void> {
   // #1310 / §10o — the request trust boundary. `trust proxy` used to be
   // `true`, which trusts every hop and so made `req.secure` (and with it the
   // auth cookies' `Secure` flag) a value the sender of the request chose. It
-  // is now the operator's list of proxy ADDRESSES, empty by default; a hop
+  // is now the administrator's list of proxy ADDRESSES, empty by default; a hop
   // count would not help, because Express counts the immediate peer as a
   // trusted hop. `PUBLIC_SCHEME` is the escape hatch for a TLS-terminating
   // proxy that sets no `X-Forwarded-Proto`, read per request by
@@ -4950,14 +4950,14 @@ async function main(): Promise<void> {
   app.use(express.json({ limit: '10mb', verify: recordRawBodyBytes }));
   app.use(cookieParser());
 
-  // Each admin function that calls a model is one operator job. Mounted
+  // Each admin function that calls a model is one administrator job. Mounted
   // ahead of the routers that implement them: the job wraps the rest of the
   // request, and only POSTs start one.
-  for (const [route, kind] of OPERATOR_JOB_ROUTES) {
+  for (const [route, kind] of ADMIN_JOB_ROUTES) {
     app.post(route, requireAuth, modelWork.middleware(kind));
   }
   // Memory REST writes embed the entry and run the review detectors: an
-  // operator job with the writing user as its actor.
+  // administrator job with the writing user as its actor.
   app.post('/api/v1/memory', requireAuth, modelWork.middleware(MEMORY_EDIT));
   app.patch('/api/v1/memory/:id', requireAuth, modelWork.middleware(MEMORY_EDIT));
   app.patch('/api/v1/memory/:id/excerpts/:position', requireAuth, modelWork.middleware(MEMORY_EDIT));
@@ -5010,7 +5010,7 @@ async function main(): Promise<void> {
       // change re-activates the orchestrator and re-publishes, and a boot-time
       // capture would keep reporting the old posture until a restart.
       // Non-sensitive by construction: levels, sources and booleans only, no
-      // assistant name, operator note or composed line — see disclosureHealth.ts.
+      // assistant name, administrator note or composed line — see disclosureHealth.ts.
       const disclosure = buildDisclosureHealth(
         serviceRegistry.get<AiDisclosurePostureStatus>(
           AI_DISCLOSURE_POSTURE_SERVICE,
@@ -5019,7 +5019,7 @@ async function main(): Promise<void> {
       // A dead pool is not a degradation to report at 200 — nothing in the
       // process can serve a request. 503 is what a load balancer needs to see.
       // A deviating marking posture deliberately does NOT change the status:
-      // it is a legitimate operator decision, and #648 is explicit that the
+      // it is a legitimate administrator decision, and #648 is explicit that the
       // hint informs rather than blocks.
       const status = kg.pool === 'dead' ? 'error' : 'ok';
       // #1385 / #1384 — the database verdict as its own field, so the web UI
@@ -5102,7 +5102,7 @@ async function main(): Promise<void> {
 
   // Shared assets for plugin-authored UI: the generated design-system
   // stylesheet (epic #470 C8) plus any `@font-face` sources. No auth — the
-  // bytes are static and operator-agnostic. `admin-ui.css` remains an alias
+  // bytes are static and administrator-agnostic. `admin-ui.css` remains an alias
   // so shipped plugin admin UIs keep resolving.
   app.use('/api/_harness', await createHarnessAdminUiRouter());
   console.log(
@@ -5237,7 +5237,7 @@ async function main(): Promise<void> {
   // follows from that:
   //
   //   * A request under a prefix that is manifest-declared, exclusively owned
-  //     AND operator-granted is dispatched to the owning plugin's router right
+  //     AND administrator-granted is dispatched to the owning plugin's router right
   //     here, before any authentication runs.
   //   * If that router does not handle it, this mount answers 404. It does NOT
   //     call next(). A granted prefix is a closed world owned by one plugin —
@@ -5432,7 +5432,7 @@ async function main(): Promise<void> {
   // which is what makes a feature genuinely installable: deactivate its
   // plugin and the menu entry is gone without a frontend rebuild.
   // `requireAuth` is defence-in-depth over the `/api` mount — the entry list
-  // discloses which features an operator has installed.
+  // discloses which features an administrator has installed.
   app.use(
     '/api',
     requireAuth,
@@ -5455,11 +5455,11 @@ async function main(): Promise<void> {
   );
   console.log('[middleware] ui navigation endpoint ready at /api/v1/ui/navigation');
 
-  // In-app "Create Issue" button: operator connects their own GitHub
+  // In-app "Create Issue" button: administrator connects their own GitHub
   // account via the device flow (only a public client id, no secret — so
   // idaria ships the OAuth App baked in), the primary LLM reformulates the
   // note into a clean English issue, and it is filed to byte5ai/idaria as
-  // the operator. No public callback — every route stays behind requireAuth.
+  // the administrator. No public callback — every route stays behind requireAuth.
   app.use(
     '/api/v1/issues',
     requireAuth,
@@ -5528,11 +5528,11 @@ async function main(): Promise<void> {
   // available, the same gate `bulkPromotionService` above uses. `requireAuth`
   // gates the router; the router's own `requireSessionUserId` check replicates
   // the `routes/bulkPromotion.ts` auth chain exactly (single-tenant install —
-  // every authenticated session is an operator).
+  // every authenticated session is an administrator).
   if (graphPool) {
     const skillLifecycleStore = new PgSkillOwnershipLifecycleStore(graphPool);
     app.use(
-      '/api/v1/admin/skills',
+      '/api/v1/admin/skill-promotions',
       requireAuth,
       createSkillPromotionRouter({
         store: skillLifecycleStore,
@@ -5541,7 +5541,7 @@ async function main(): Promise<void> {
       }),
     );
     console.log(
-      '[middleware] skill admin endpoints ready at /api/v1/admin/skills (list, /:skillId/promote)',
+      '[middleware] skill admin endpoints ready at /api/v1/admin/skill-promotions (list, /:skillId/promote)',
     );
   } else {
     console.log(
@@ -5715,7 +5715,7 @@ async function main(): Promise<void> {
       store: memoryStore,
       ...(knowledgeGraph ? { knowledgeGraph } : {}),
       ...(graphPool ? { graphPool } : {}),
-      // ADR-0420 — the person's rows of the operator direct-send log.
+      // ADR-0420 — the person's rows of the administrator direct-send log.
       ...(directoryStore && knowledgeGraph?.listUserChannelIdentities
         ? {
             directSends: ((): DirectSendsPurge => {
@@ -5726,7 +5726,7 @@ async function main(): Promise<void> {
                     .filter((identity) => identity.channelKind === 'teams')
                     .map((identity) => identity.channelUserId),
                 personIdsOfObjectIds: (objectIds) => directoryStore.idsOfExternalIds(objectIds),
-                sendLog: operatorDirectSendLog,
+                sendLog: adminDirectSendLog,
               });
               return {
                 count: (idariaUserId) => countDirectSendsOfUser(input(idariaUserId)),
@@ -5809,7 +5809,7 @@ async function main(): Promise<void> {
   );
 
   // ADR-0185 (#1829, #1831) — list and delete memorable knowledge without an
-  // owner. Same gate as the purge: a signed-in operator, audited.
+  // owner. Same gate as the purge: a signed-in administrator, audited.
   app.use(
     '/api/v1/admin/memory/ownerless',
     requireAuth,
@@ -5822,12 +5822,12 @@ async function main(): Promise<void> {
     '[middleware] memory-purge endpoint ready at /api/v1/admin/memory/purge',
   );
 
-  // W5 (#860) — operator memory promotion: the ONE way knowledge crosses a
+  // W5 (#860) — administrator memory promotion: the ONE way knowledge crosses a
   // chat-context boundary, since a context turn can no longer write into the
   // agent tier itself. Deliberately on the SAME gate and the SAME prefix as
   // the purge router above (`requireAuth`, cookie session JWT), not on the
   // machine-to-machine ADMIN_TOKEN surface in `admin.ts`: promotion is an
-  // operator judgement call that has to be attributable to a person, and the
+  // administrator judgement call that has to be attributable to a person, and the
   // audit line records that person as its actor. The spec's
   // `/api/agents/:slug/memory/promotions` would have been a third auth surface
   // for a Danger-Zone-class action; the deviation is deliberate.
@@ -5842,7 +5842,7 @@ async function main(): Promise<void> {
 
   // #575 — audience-floor grants. Cookie-auth admin surface like the routers
   // above. Mounted whenever Postgres is present, INDEPENDENTLY of whether the
-  // floor is enforcing: an operator has to be able to seed and review the grant
+  // floor is enforcing: an administrator has to be able to seed and review the grant
   // table before enforcement starts, because the floor fails closed and
   // switching it on against an empty table bounds every room to nothing.
   if (audienceGrantStore) {
@@ -5911,14 +5911,14 @@ async function main(): Promise<void> {
     '[middleware] memory-backend endpoint ready at /api/v1/admin/memory/backend',
   );
 
-  // OM-75 / OM-78 (#1000, #1001) — the readiness verdict the operator-agents
+  // OM-75 / OM-78 (#1000, #1001) — the readiness verdict the admin-agents
   // 503 carries. Hoisted out of the mount so the wiring-pin tests' lazy
-  // `createOperatorAgentsRouter\(\{…\}\)` match still spans every option.
+  // `createAdminAgentsRouter\(\{…\}\)` match still spans every option.
   // `async` so a synchronous throw from `listModels()` / the registry lands in
   // the router's `.catch` instead of escaping the handler. Memoised for a few
   // seconds: a fresh dashboard fires several 503-probing widgets at once, and
   // each would otherwise re-run the credential lookup and CLI detection.
-  const resolveOperatorRuntimeReadinessCause = memoizeRuntimeReadinessCause(
+  const resolveAdminRuntimeReadinessCause = memoizeRuntimeReadinessCause(
     async (): Promise<RuntimeReadinessCause> =>
       resolveRuntimeReadinessCause({
         providerIds: [...new Set(listModels().map((m) => m.provider))],
@@ -5982,7 +5982,7 @@ async function main(): Promise<void> {
   };
   channelTypesOfPluginRef.current = channelTypesOfPlugin;
   // Named here, not inline, for the wiring-pin tests' lazy
-  // `createOperatorAgentsRouter\(\{…\}\)` match.
+  // `createAdminAgentsRouter\(\{…\}\)` match.
   const releaseAgentChannelBots = agentChannelIdentities
     ? (agentId: string) => agentChannelIdentities.releaseAll(agentId)
     : undefined;
@@ -6000,9 +6000,9 @@ async function main(): Promise<void> {
     log: (m) => console.warn(m),
   });
   app.use(
-    '/api/v1/operator/agents',
+    '/api/v1/admin/agents',
     requireAuth,
-    createOperatorAgentChannelIdentitiesRouter({
+    createAdminAgentChannelIdentitiesRouter({
       getService: () =>
         serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry') ? agentChannelIdentities : undefined,
       findAgent: async (slug) => {
@@ -6015,17 +6015,17 @@ async function main(): Promise<void> {
     }),
   );
 
-  // US9 / T037 — operator-facing Agents dashboard backend. Mounts at
-  // /api/v1/operator/agents/*. 503s when the orchestratorRegistry@1
+  // US9 / T037 — administrator-facing Agents dashboard backend. Mounts at
+  // /api/v1/admin/agents/*. 503s when the orchestratorRegistry@1
   // service is not published (no DATABASE_URL / orchestrator plugin not
   // active). Writes route through ConfigStore → trigger → reload bus →
   // registry.reload(), so the next request already sees the new config.
   // #2066 — per-agent archetype settings (a facilitator's default methods and
   // reminder policy). Mounted before the main agents router on the same path.
   app.use(
-    '/api/v1/operator/agents',
+    '/api/v1/admin/agents',
     requireAuth,
-    createOperatorAgentArchetypeSettingsRouter({
+    createAdminAgentArchetypeSettingsRouter({
       getAgent: async (slug) =>
         (await serviceRegistry.get<MultiOrchestratorConfigStore>('configStore')?.getAgentBySlug(slug)) ?? undefined,
       getStore: () => agentArchetypeSettingsStore,
@@ -6036,9 +6036,9 @@ async function main(): Promise<void> {
     }),
   );
   app.use(
-    '/api/v1/operator/agents',
+    '/api/v1/admin/agents',
     requireAuth,
-    createOperatorAgentsRouter({
+    createAdminAgentsRouter({
       // ADR-0389 item 12 — a binding gives the people of the conversation the agent there.
       roomAccess: () => roomAccess,
       getConfigStore: () =>
@@ -6057,9 +6057,9 @@ async function main(): Promise<void> {
       getInstalledRegistry: () => installedRegistry,
       // ADR-0384 — the team per agent, and its end when an agent is deleted.
       agentTeams: agentTeamStore,
-      onOperatorTeamsInstall: noteOperatorTeamsInstall,
-      onOperatorTeamsInstallVoid: (agentId, targetId, noteId) =>
-        operatorInstallIntents.forget(agentId, 'teams', targetId, noteId),
+      onAdminTeamsInstall: noteAdminTeamsInstall,
+      onAdminTeamsInstallVoid: (agentId, targetId, noteId) =>
+        adminInstallIntents.forget(agentId, 'teams', targetId, noteId),
       teamCoupling: teamCoInvite,
       // A deleted agent's team edges are gone: whom a lead may ask and who is
       // reached through it in a room follow at once, as after a team edit.
@@ -6090,7 +6090,7 @@ async function main(): Promise<void> {
       // verdicts the providers admin renders; no network probe. Kept above
       // the closure-heavy options so the wiring-pin tests' lazy regex, which
       // ends at the first closing paren-brace pair, still sees it.
-      getReadinessCause: resolveOperatorRuntimeReadinessCause,
+      getReadinessCause: resolveAdminRuntimeReadinessCause,
       // #1033 W2 — see `modelPolicyContextFor` above. Kept out of line so the
       // wiring-pin tests' lazy regex is not cut short by an inline object.
       getModelPolicyContext: modelPolicyContextFor,
@@ -6110,11 +6110,11 @@ async function main(): Promise<void> {
       // via serviceRegistry.get carries KERNEL_SERVICE_CALLER, so the
       // plugin-facing SERVICE grant gate is not involved here.
       getTeamsIdentity: () => {
-        const identityStore = serviceRegistry.get<OperatorTeamsIdentityStore>(
+        const identityStore = serviceRegistry.get<AdminTeamsIdentityStore>(
           'agentTeamsIdentityStore',
         );
         const provisioningRunner =
-          serviceRegistry.get<OperatorTeamsProvisioningRunner>(
+          serviceRegistry.get<AdminTeamsProvisioningRunner>(
             'teamsProvisioningJobRunner',
           );
         if (!identityStore || !provisioningRunner) return undefined;
@@ -6122,10 +6122,10 @@ async function main(): Promise<void> {
         // have not reached 0051 keeps serving the single-binding read model
         // and reports `multi_team: false` with its reason, instead of 500ing
         // against a table that is not there yet.
-        const installStore = serviceRegistry.get<OperatorTeamsInstallStore>(
+        const installStore = serviceRegistry.get<AdminTeamsInstallStore>(
           'agentTeamsInstallStore',
         );
-        const teamsDeps: OperatorTeamsIdentityDeps = {
+        const teamsDeps: AdminTeamsIdentityDeps = {
           store: identityStore,
           runner: provisioningRunner,
           resolveTeamName,
@@ -6140,7 +6140,7 @@ async function main(): Promise<void> {
           getProvisioner: () => getTeamsProvisioner(serviceRegistry),
           // #924 — the download fallback. Rendered PER REQUEST through the
           // same asset loader and the same connector `buildAppPackage` the
-          // chain uses, so what an operator downloads is byte-for-byte what
+          // chain uses, so what an administrator downloads is byte-for-byte what
           // provisioning would upload. Resolved live: without a connector
           // there is nothing to render with, and the route reports that as a
           // capability rather than failing.
@@ -6179,14 +6179,14 @@ async function main(): Promise<void> {
         // Migration 0053 (#915) — same optional posture as 0051: a middleware
         // whose migrations have not reached 0053 serves a status response
         // without a timeline instead of 500ing against a missing table.
-        const eventStore = serviceRegistry.get<OperatorTeamsEventStore>(
+        const eventStore = serviceRegistry.get<AdminTeamsEventStore>(
           'teamsProvisioningEventStore',
         );
         // The teardown writes to the SAME table the runner does, so it lands
-        // on the operator's existing timeline instead of a second screen. The
+        // on the administrator's existing timeline instead of a second screen. The
         // WRITE side is bound separately from the read side above: this
         // router has been a pure reader of that log since #915, and the reset
-        // is the one thing it does that an operator watches happen.
+        // is the one thing it does that an administrator watches happen.
         const eventWriter = serviceRegistry.get<TeamsResetEventSink>(
           'teamsProvisioningEventStore',
         );
@@ -6203,7 +6203,7 @@ async function main(): Promise<void> {
           read(): Promise<DelegatedTokenSet | undefined>;
           write(tokens: DelegatedTokenSet): Promise<void>;
         }>('teamsDelegatedTokenStore');
-        const withEvents: OperatorTeamsIdentityDeps = {
+        const withEvents: AdminTeamsIdentityDeps = {
           ...teamsDeps,
           ...(eventStore === undefined ? {} : { events: eventStore }),
           ...(eventWriter === undefined ? {} : { eventWriter }),
@@ -6231,7 +6231,7 @@ async function main(): Promise<void> {
       // on its own: identity editing does not depend on Teams being wired.
       getAgentIdentity: () => {
         const store =
-          serviceRegistry.get<OperatorAgentIdentityStore>('agentIdentityStore');
+          serviceRegistry.get<AdminAgentIdentityStore>('agentIdentityStore');
         return store ? { store } : undefined;
       },
     }),
@@ -6240,9 +6240,9 @@ async function main(): Promise<void> {
   // integration readerships. Same auth gate; a separate router so the agents
   // router stays the agents router.
   app.use(
-    '/api/v1/operator',
+    '/api/v1/admin',
     requireAuth,
-    createOperatorConsultationRouter({
+    createAdminConsultationRouter({
       getConfigStore: () => serviceRegistry.get<MultiOrchestratorConfigStore>('configStore'),
       consultationStore,
       discretionStore,
@@ -6254,9 +6254,9 @@ async function main(): Promise<void> {
   );
   // ADR-0389 — room access. Same auth gate, a router of its own.
   app.use(
-    '/api/v1/operator',
+    '/api/v1/admin',
     requireAuth,
-    createOperatorAgentRoomAccessRouter({
+    createAdminAgentRoomAccessRouter({
       getConfigStore: () => serviceRegistry.get<MultiOrchestratorConfigStore>('configStore'),
       roomAccess,
       roomsOf: (agentId) => agentTeamStore.roomAccessOf(agentId),
@@ -6267,9 +6267,9 @@ async function main(): Promise<void> {
   );
   // ADR-0384 — agent teams. Same auth gate, a router of its own.
   app.use(
-    '/api/v1/operator',
+    '/api/v1/admin',
     requireAuth,
-    createOperatorAgentTeamsRouter({
+    createAdminAgentTeamsRouter({
       getConfigStore: () => serviceRegistry.get<MultiOrchestratorConfigStore>('configStore'),
       teamStore: agentTeamStore,
       consultationStore,
@@ -6296,12 +6296,12 @@ async function main(): Promise<void> {
     }),
   );
   // ADR-0385 — prompt to workforce: a plan from a prompt, checked against the
-  // instance and compiled into calls of the operator routes above. Writes
-  // nothing itself; `/workforce/plan` runs as an operator job.
+  // instance and compiled into calls of the administrator routes above. Writes
+  // nothing itself; `/workforce/plan` runs as an administrator job.
   app.use(
-    '/api/v1/operator',
+    '/api/v1/admin',
     requireAuth,
-    createOperatorWorkforceRouter({
+    createAdminWorkforceRouter({
       readInventory: async () => {
         const store = serviceRegistry.get<MultiOrchestratorConfigStore>('configStore');
         const registry = serviceRegistry.get<MultiOrchestratorRegistry>('orchestratorRegistry');
@@ -6345,12 +6345,12 @@ async function main(): Promise<void> {
     }),
   );
   console.log(
-    '[middleware] operator-agents endpoints ready at /api/v1/operator/agents/* (auth-gated, incl. teams-identity provisioning)',
+    '[middleware] admin-agents endpoints ready at /api/v1/admin/agents/* (auth-gated, incl. teams-identity provisioning)',
   );
 
   // #2319 / ADR-0290 / ADR-0355 — the kernel capability `credentialBroker@1`:
   // `credential_request` + `credential_ask`, offered only to agents an
-  // operator granted named credentials to, running as the turn's account.
+  // administrator granted named credentials to, running as the turn's account.
   // The broker is not published as a service (see `credentialBrokerWiring.ts`).
   const credentialBroker = wireCredentialBroker({
     pool: graphPool,
@@ -6399,20 +6399,20 @@ async function main(): Promise<void> {
   });
   credentialBrokerRef.current = credentialBroker;
   await credentialBroker.start();
-  app.use('/api/v1/operator', requireAuth, credentialBroker.operatorRouter);
+  app.use('/api/v1/admin', requireAuth, credentialBroker.adminRouter);
   console.log(
-    `[middleware] credential broker ready: tools credential_request/credential_ask, operator grants at /api/v1/operator/agents/:slug/credential-grants (backend=${graphPool ? 'postgres' : 'in-memory'})`,
+    `[middleware] credential broker ready: tools credential_request/credential_ask, administrator grants at /api/v1/admin/agents/:slug/credential-grants (backend=${graphPool ? 'postgres' : 'in-memory'})`,
   );
 
-  // #924 — the TENANT-wide Teams sign-in. A sibling of /operator/agents, not a
+  // #924 — the TENANT-wide Teams sign-in. A sibling of /admin/agents, not a
   // route under it: one admin signs in once for the whole directory and every
   // agent provisioned afterwards uses that sign-in, so hanging it off an agent
   // slug would have said the opposite in the URL — and made "sign in before
   // you create your first agent" unrepresentable.
   app.use(
-    '/api/v1/operator/teams',
+    '/api/v1/admin/teams',
     requireAuth,
-    createOperatorTeamsSignInRouter({
+    createAdminTeamsSignInRouter({
       getSignIn: () =>
         serviceRegistry.get<TeamsDelegatedSignInService>(
           'teamsDelegatedSignInService',
@@ -6420,19 +6420,19 @@ async function main(): Promise<void> {
     }),
   );
   console.log(
-    '[middleware] tenant Teams sign-in ready at /api/v1/operator/teams/sign-in (auth-gated, device-code flow held server-side)',
+    '[middleware] tenant Teams sign-in ready at /api/v1/admin/teams/sign-in (auth-gated, device-code flow held server-side)',
   );
 
-  // ADR-0398 (#2464) — what this instance can do, for the operator UI: which
+  // ADR-0398 (#2464) — what this instance can do, for the admin UI: which
   // Microsoft features (Teams channel, Teams identity, tenant sign-in,
   // directory, Entra sign-in) it has. Each flag mirrors the check of the
   // feature's own routes; the UI hides what is missing instead of rendering a
   // refusal. Resolved per request: plugins come and go while the process runs.
   app.use(
-    '/api/v1/operator/capabilities',
+    '/api/v1/admin/capabilities',
     requireAuth,
-    createOperatorCapabilitiesRouter(
-      operatorCapabilityProbes({
+    createAdminCapabilitiesRouter(
+      adminCapabilityProbes({
         channelTypes: () =>
           registeredChannelTypes({
             catalog: pluginCatalog,
@@ -6452,12 +6452,12 @@ async function main(): Promise<void> {
     ),
   );
 
-  // Phase B+ — operator channels dashboard.
+  // Phase B+ — administrator channels dashboard.
   // #2088 — the archetypes agents can be created of, for the agent directory.
   app.use(
-    '/api/v1/operator/archetypes',
+    '/api/v1/admin/archetypes',
     requireAuth,
-    createOperatorArchetypesRouter({
+    createAdminArchetypesRouter({
       sources: () => ({ installedRegistry, catalog: pluginCatalog }),
       listAgentArchetypes: async () => {
         const store = serviceRegistry.get<MultiOrchestratorConfigStore>('configStore');
@@ -6467,7 +6467,7 @@ async function main(): Promise<void> {
     }),
   );
   // Spec 2042 §5.10 — the kill switches halt model calls at the gateway's
-  // gate: right after an operator sets one here, and every few seconds for
+  // gate: right after an administrator sets one here, and every few seconds for
   // one set through another machine.
   const modelCallHaltMirror = createModelCallHaltMirror({
     store: () => executionRef.current?.store,
@@ -6480,9 +6480,9 @@ async function main(): Promise<void> {
   modelCallHaltMirror.start(MODEL_CALL_HALT_REFRESH_MS);
   // #2090 — open execution scopes of archetype plugins and the kill switch.
   app.use(
-    '/api/v1/operator/execution',
+    '/api/v1/admin/execution',
     requireAuth,
-    createOperatorExecutionRouter({
+    createAdminExecutionRouter({
       store: () => executionRef.current?.store,
       onKillSwitchesChanged: () => modelCallHaltMirror.refresh(),
       agentBySlug: async (slug) => {
@@ -6508,18 +6508,18 @@ async function main(): Promise<void> {
   );
   // ADR 0368 — the turns agents are working on right now (this process).
   app.use(
-    '/api/v1/operator/turns',
+    '/api/v1/admin/turns',
     requireAuth,
-    createOperatorTurnsRouter({
+    createAdminTurnsRouter({
       snapshot: () => liveTurns().snapshot(),
       toolOwner: (toolName) => pluginToolOwner(nativeToolRegistry, toolName),
     }),
   );
-  // #2082 — every agent's triggers, their spend and the operator's controls.
+  // #2082 — every agent's triggers, their spend and the administrator's controls.
   app.use(
-    '/api/v1/operator/triggers',
+    '/api/v1/admin/triggers',
     requireAuth,
-    createOperatorTriggersRouter({
+    createAdminTriggersRouter({
       triggers: () => triggersRef.current,
       // Criterion 24 — a Teams conversation needs its stored reference: the
       // shared bot's (`bot_app_id = ''`), never an agent's own bot's, since
@@ -6540,9 +6540,9 @@ async function main(): Promise<void> {
     }),
   );
   app.use(
-    '/api/v1/operator/channels',
+    '/api/v1/admin/channels',
     requireAuth,
-    createOperatorChannelsRouter({
+    createAdminChannelsRouter({
       // ADR-0389 item 12 — a binding gives the people of the conversation the agent there.
       roomAccess: () => roomAccess,
       getAudit: () => adminAudit,
@@ -6554,9 +6554,9 @@ async function main(): Promise<void> {
     }),
   );
   console.log(
-    '[middleware] operator-channels endpoints ready at /api/v1/operator/channels/* (auth-gated)',
+    '[middleware] admin-channels endpoints ready at /api/v1/admin/channels/* (auth-gated)',
   );
-  // #2055 — the management layer: the default-agent table (operator) and the
+  // #2055 — the management layer: the default-agent table (administrator) and the
   // agent directory a signed-in user sees per channel (pickers).
   const managementLayerOptions = {
     getConfigStore: () => serviceRegistry.get<MultiOrchestratorConfigStore>('configStore'),
@@ -6572,17 +6572,17 @@ async function main(): Promise<void> {
     },
   };
   app.use(
-    '/api/v1/operator/default-agents',
+    '/api/v1/admin/default-agents',
     requireAuth,
-    createOperatorDefaultAgentsRouter(managementLayerOptions),
+    createAdminDefaultAgentsRouter(managementLayerOptions),
   );
   app.use('/api/v1/agents', requireAuth, createAgentDirectoryRouter(managementLayerOptions));
   console.log(
-    '[middleware] management-layer endpoints ready at /api/v1/operator/default-agents and /api/v1/agents/directory (auth-gated)',
+    '[middleware] management-layer endpoints ready at /api/v1/admin/default-agents and /api/v1/agents/directory (auth-gated)',
   );
 
-  // W2a (#860) — read-only operator browser for the chat-context memory trees.
-  // Same gate and same prefix as its operator siblings above (`requireAuth`,
+  // W2a (#860) — read-only administrator browser for the chat-context memory trees.
+  // Same gate and same prefix as its administrator siblings above (`requireAuth`,
   // cookie session JWT), NOT the machine-to-machine ADMIN_TOKEN surface in
   // `admin.ts`: the memory browser in web-ui authenticates as a logged-in
   // admin user. It replaces `/bot-api/dev/memory/*` (the @idaria/memory dev
@@ -6596,21 +6596,21 @@ async function main(): Promise<void> {
   // so a future re-mount that drops `requireAuth` cannot silently open the
   // tree.
   app.use(
-    '/api/v1/operator/memory/contexts',
+    '/api/v1/admin/memory/contexts',
     requireAuth,
-    createOperatorMemoryContextsRouter({
+    createAdminMemoryContextsRouter({
       store: memoryStore,
       ...(graphPool ? { resolveMemberNames: createMemberNameResolver(graphPool, graphTenantId) } : {}),
     }),
   );
   console.log(
-    '[middleware] operator memory-contexts endpoints ready at /api/v1/operator/memory/contexts/{list,file} (auth-gated, read-only)',
+    '[middleware] administrator memory-contexts endpoints ready at /api/v1/admin/memory/contexts/{list,file} (auth-gated, read-only)',
   );
 
   // The orchestrator's single configured LLM provider id, live-read from the
   // installed `@idaria/orchestrator` config so a runtime provider switch is
   // picked up without a restart (mirrors `hostProviderId` / the helper
-  // hydrate reader). Default `anthropic`. Shared by the operator model-write
+  // hydrate reader). Default `anthropic`. Shared by the administrator model-write
   // scoping and the builder model picker (issue #296).
   const orchestratorActiveProviderId = (): string => {
     const raw = installedRegistry.get('@idaria/orchestrator')?.config?.[
@@ -6651,9 +6651,9 @@ async function main(): Promise<void> {
     return createLlmVerifier({ provider, model });
   };
 
-  // Agent Builder canvas backend (P1/P2). Mounted at the /api/v1/operator
+  // Agent Builder canvas backend (P1/P2). Mounted at the /api/v1/admin
   // parent so the /agents/:slug/graph|helpers|… subpaths fall through here
-  // after the operator-agents router. 503s without a graphPool (in-memory KG
+  // after the admin-agents router. 503s without a graphPool (in-memory KG
   // backend). Writes route through ConfigStore/AgentGraphStore → notify →
   // registry.reload(), and we reload inline so the response reflects the diff.
   //
@@ -6662,10 +6662,13 @@ async function main(): Promise<void> {
   // so the callback can refuse a completer other than the flow's starter.
   app.use('/api/v1/operator/mcp-oauth/callback', createOptionalSession(sessionDeps));
   // ADR 0449 — the callback is its own router, outside the session gate.
+  // The path keeps its former prefix: it is the redirect URI registered at
+  // third-party authorization servers and in deployments' own configuration,
+  // so the rename of the administrator routes does not move it (frozen name).
   const mcpOAuthCallbackRouter = express.Router();
   app.use('/api/v1/operator', mcpOAuthCallbackRouter);
   app.use(
-    '/api/v1/operator',
+    '/api/v1/admin',
     requireAuth,
     createAgentBuilderRouter({
       mcpOAuthCallbackRouter,
@@ -6722,7 +6725,7 @@ async function main(): Promise<void> {
         : {}),
       mcpCallGuard: mcpDispatchDenial,
       // Issue #563 — a server deleted / reconfigured / disconnected through the
-      // operator UI must also drop out of the RUNTIME pool, not just the
+      // admin UI must also drop out of the RUNTIME pool, not just the
       // router's own. Fire-and-forget: an invalidation failure must never
       // reject inside a request handler.
       onMcpServerChanged: (serverId: string) => {
@@ -6736,7 +6739,7 @@ async function main(): Promise<void> {
         ? { workflowsUsingMcpServer: (serverId: string) => listWorkflowsUsingMcpServer(graphPool, serverId) }
         : {}),
       // W7 UX (issue #458): MCP-capable plugins + their manifest servers_hint,
-      // for the operator grant surface. Read live from the catalog so a
+      // for the administrator grant surface. Read live from the catalog so a
       // freshly-installed plugin shows up without a restart.
       listMcpPluginCandidates: () =>
         pluginCatalog.list().map((e) => ({
@@ -6795,7 +6798,7 @@ async function main(): Promise<void> {
           },
         });
       },
-      // W5-1 — the operator surface for `public_mcp_key_bindings`, without
+      // W5-1 — the administrator surface for `public_mcp_key_bindings`, without
       // which the public MCP endpoint cannot be configured except by hand in
       // psql. A fresh store per call so a graphPool that arrives later is
       // picked up without a restart, matching `getGraphStore` above.
@@ -6803,7 +6806,7 @@ async function main(): Promise<void> {
         graphPool ? createPublicMcpKeyBindingAdminStore(graphPool) : undefined,
       // Explicit gate on those routes, independent of the `requireAuth` that
       // sits in front of this mount.
-      operatorAuth,
+      adminSession,
       // #571 — resolve the two ids a binding points at, so a one-character typo
       // is a 400 (agent) or a warning (key) rather than a
       // fully-configured-looking row that reaches zero tools forever. Both
@@ -6826,7 +6829,7 @@ async function main(): Promise<void> {
             // ENABLED only. "Known" here has to mean "a real request would
             // resolve it", and dispatch resolves against the ACTIVE registry —
             // a disabled agent is not in it. Counting every configured row let
-            // an operator bind to a disabled agent, see a clean green row, and
+            // an administrator bind to a disabled agent, see a clean green row, and
             // discover at call time that it reaches nothing: the same
             // dead-but-configured-looking state this check exists to prevent,
             // one layer along.
@@ -6846,7 +6849,7 @@ async function main(): Promise<void> {
         async keyStates() {
           try {
             // O(keys) per call — enumerates the channel-api vault namespace and
-            // parses each record. Fine at operator scale (one read per list-page
+            // parses each record. Fine at administrator scale (one read per list-page
             // load, one per save); revisit with a cache if an install ever holds
             // thousands of keys. The store is a thin read-only adapter, cheap to
             // rebuild, but pinned here so the cost is one construction per call
@@ -6873,7 +6876,7 @@ async function main(): Promise<void> {
     }),
   );
   console.log(
-    `[middleware] agent-builder endpoints ready at /api/v1/operator/{agents/:slug/graph,skills,mcp-servers,…} (auth-gated, graphPool=${graphPool ? 'on' : 'off'})`,
+    `[middleware] agent-builder endpoints ready at /api/v1/admin/{agents/:slug/graph,skills,mcp-servers,…} (auth-gated, graphPool=${graphPool ? 'on' : 'off'})`,
   );
 
   // Agent Builder schedules (P6) fire through their triggers (#2082):
@@ -6990,7 +6993,7 @@ async function main(): Promise<void> {
     await runProfileSnapshotMigrations(graphPool, (m) => console.log(m));
 
     // Conductor (Spec 005) — deterministic workflow engine. Migrations + stores +
-    // run executor + operator API, all behind the graphPool (inert in-memory).
+    // run executor + administrator API, all behind the graphPool (inert in-memory).
     // Agent steps run real turns on Agents (orchestrator instances) resolved by slug
     // from the registry; action steps invoke real connector tools.
     // #330 C2a — the full attachment-cleanup chain is built BEFORE wireConductor
@@ -7382,7 +7385,7 @@ async function main(): Promise<void> {
     });
     // Spec 2042 §5.4 / ADR-0018 — two agents may discuss only when each holds
     // a consultation grant for the other (same grants as `consult`). One check
-    // for the chat capability, the operator route and every utterance.
+    // for the chat capability, the administrator route and every utterance.
     const discussionMutualGrant = async (a: string, b: string, channelType: string): Promise<boolean> => {
       const registry = getRegistry();
       const left = registry?.get(a)?.agent.id;
@@ -7467,14 +7470,14 @@ async function main(): Promise<void> {
       // The SAME registry the plugin-facing conversationSend uses — one owner
       // per channel type, so a discussion cannot be posted by a hijacked provider.
       conversationSendProviders: conversationSendRegistry,
-      // #1018 — re-checked on every utterance, so an operator's flip bites at
+      // #1018 — re-checked on every utterance, so an administrator's flip bites at
       // the agent's next turn rather than at the end of the run.
       peerGate,
       // `webhook.post` (issue #437) is a built-in action, not a plugin tool — special-cased
       // ahead of the plugin-tool dispatch so a Designer action step can fire an
       // ad-hoc outbound webhook without an installed connector.
       // `mcp:<serverId>:<tool>` ids are connected MCP servers' tools — dispatched to the
-      // McpManager in the operator trust class (same as the Control Center test-call),
+      // McpManager in the administrator trust class (same as the Control Center test-call),
       // service delegation only; see mcpActionInvoker.ts.
       invokeAction: (toolId, input) =>
         toolId === WEBHOOK_POST_ACTION_ID
@@ -7545,7 +7548,7 @@ async function main(): Promise<void> {
         reaperIntervalMs: config.CONDUCTOR_EPHEMERAL_REAPER_INTERVAL_MS,
       },
       webhookInboundMaxPerMinute: config.CONDUCTOR_WEBHOOK_MAX_DELIVERIES_PER_MINUTE,
-      // Review finding — the operator UI must display an inbound endpoint URL it can
+      // Review finding — the admin UI must display an inbound endpoint URL it can
       // actually reach; PUBLIC_BASE_URL alone isn't reliable here since it may
       // deliberately point at the Next.js dev-server origin (browser-facing), which
       // doesn't proxy /api/hooks/*. CONDUCTOR_WEBHOOK_PUBLIC_BASE_URL overrides it
@@ -7623,7 +7626,7 @@ async function main(): Promise<void> {
           } catch (err) {
             if (err instanceof AwaitResponderNotHolderError) return 'not_a_holder';
             // stale card / double-click. #1706 split the "no such await row" case out
-            // of AwaitNotPendingError for the operator route's 404; from a card button
+            // of AwaitNotPendingError for the administrator route's 404; from a card button
             // both still mean "nothing left to answer here".
             if (err instanceof AwaitNotFoundError || err instanceof AwaitNotPendingError) return 'already_resolved';
             throw err;
@@ -7709,23 +7712,23 @@ async function main(): Promise<void> {
       registrar: conductorWiring.templateCatalog,
       log: (m) => console.log(m),
     });
-    console.log('[middleware] conductor wired at /api/v1/operator/conductors/* (auth-gated)');
+    console.log('[middleware] conductor wired at /api/v1/admin/conductors/* (auth-gated)');
 
     // #760 — privacy miss-report review queue (the catch basin for
     // prompt-masking non-detection). Postgres-only, auth-gated like every
-    // operator surface; the table is created by the numbered-migration runner
+    // administrator surface; the table is created by the numbered-migration runner
     // at plugin activation.
     app.use(
-      '/api/v1/operator/privacy/miss-reports',
+      '/api/v1/admin/privacy/miss-reports',
       requireAuth,
       createMissReportRoutes(graphPool),
     );
-    console.log('[middleware] privacy miss-report queue wired at /api/v1/operator/privacy/miss-reports (auth-gated)');
+    console.log('[middleware] privacy miss-report queue wired at /api/v1/admin/privacy/miss-reports (auth-gated)');
 
     // #757 — persistent per-turn privacy receipts. The store is published as
     // a service the orchestrator resolves late-bound at turn end (same shape
     // as `privacyRedact`); the read API mounts auth-gated next to the
-    // Conductor's operator surface; retention is enforced by an unref'd
+    // Conductor's administrator surface; retention is enforced by an unref'd
     // reaper (`RECEIPT_RETENTION_DAYS`). Postgres-only by construction —
     // on the in-memory backend none of this wiring runs and receipts stay
     // ephemeral, exactly the pre-#757 behaviour.
@@ -7733,7 +7736,7 @@ async function main(): Promise<void> {
       TURN_RECEIPT_STORE_SERVICE_NAME,
       new PgTurnReceiptStore(graphPool),
     );
-    app.use('/api/v1/operator/receipts', requireAuth, createReceiptRoutes(graphPool));
+    app.use('/api/v1/admin/receipts', requireAuth, createReceiptRoutes(graphPool));
     // Loaded before the reaper: it bounds the reap by signature-valid
     // checkpoints only (#1567, security review M2).
     const checkpointSigner = config.AUDIT_SIGNING_KEY
@@ -7744,12 +7747,12 @@ async function main(): Promise<void> {
       ...(checkpointSigner ? { publicKey: checkpointSigner.publicKey } : {}),
     });
     console.log(
-      `[middleware] turn receipts wired at /api/v1/operator/receipts (auth-gated, retention ${config.RECEIPT_RETENTION_DAYS}d)`,
+      `[middleware] turn receipts wired at /api/v1/admin/receipts (auth-gated, retention ${config.RECEIPT_RETENTION_DAYS}d)`,
     );
 
     // #758 — signed checkpoints over the receipt hash chain. The chain
     // itself always builds (the store appends chained rows unconditionally);
-    // signing is the layer that needs the operator-held key. Absent key ⇒
+    // signing is the layer that needs the administrator-held key. Absent key ⇒
     // loud boot log, not a silent no-op.
     // #1565 / #1566 — one per process, shared by the worker (refuses to sign
     // a rewound or rewritten head) and verify (reports it).
@@ -7771,7 +7774,7 @@ async function main(): Promise<void> {
     // Always-on (review LOW): a keyless deployment answers `configured:false`
     // instead of an undifferentiated 404 — #761 tooling can discover the
     // posture either way.
-    app.get('/api/v1/operator/provenance/public-key', requireAuth, (_req, res) => {
+    app.get('/api/v1/admin/provenance/public-key', requireAuth, (_req, res) => {
       res.json({
         configured: Boolean(checkpointSigner),
         ...(checkpointSigner
@@ -7791,7 +7794,7 @@ async function main(): Promise<void> {
     // verifier (scripts/verify-audit-export.mjs) validates WITHOUT trusting
     // this server.
     app.use(
-      '/api/v1/operator/provenance',
+      '/api/v1/admin/provenance',
       requireAuth,
       createProvenanceRoutes(graphPool, {
         ...(checkpointSigner
@@ -7806,7 +7809,7 @@ async function main(): Promise<void> {
         witness: chainWitness,
       }),
     );
-    console.log('[middleware] provenance verify/export wired at /api/v1/operator/provenance (auth-gated)');
+    console.log('[middleware] provenance verify/export wired at /api/v1/admin/provenance (auth-gated)');
 
     const userStore = new UserStore(graphPool);
     sessionRevocation.attach(userStore);
@@ -7836,7 +7839,7 @@ async function main(): Promise<void> {
       passwordPolicy,
       log: (m) => console.log(m),
     });
-    // Operator authorisation for the /setup wizard (auth/setupToken.ts):
+    // Administrator authorisation for the /setup wizard (auth/setupToken.ts):
     // ADMIN_SETUP_TOKEN, else a generated token shared via platform_settings
     // and printed once per boot. Only the desktop kernel on a loopback bind is
     // exempt.
@@ -7957,7 +7960,7 @@ async function main(): Promise<void> {
           refreshStore: authRefreshStore,
           maxLifetimeSeconds: config.AUTH_SESSION_MAX_LIFETIME_HOURS * 3600,
         },
-        // OB-61 — the /setup ENDPOINT still seeds an operator-supplied
+        // OB-61 — the /setup ENDPOINT still seeds an administrator-supplied
         // `anthropic_api_key` into each consumer plugin's vault and
         // reactivates the plugin so the LLM-bound capabilities go live
         // without a server restart. Kept for back-compat only: the wizard
@@ -8229,14 +8232,14 @@ async function main(): Promise<void> {
       client: registryClient,
       // #1490 — flags uploaded-but-not-installed packages as removable.
       // #1459 — and gives package provenance: only a hub download carries the
-      // hub `source` tag, never an operator upload of the same id.
+      // hub `source` tag, never an administrator upload of the same id.
       uploadedPackages: uploadedPackageStore,
       pluginStatusRegistry,
       // OM-16 — key-name-only vault access so the store can report whether an
       // installed plugin is actually configured (never reads secret VALUES).
       vault: secretVault,
       // Issue #453 — read-only code-scan verdict on the detail response
-      // plus the operator ack endpoint. Lookup only, never scans on GET.
+      // plus the administrator ack endpoint. Lookup only, never scans on GET.
       verdicts: pluginVerdictLookup,
       // #884 — the Hub's "X of Y ready" count called every plugin ready while
       // the LLM provider it routes through had no verified credential. This is
@@ -8338,7 +8341,7 @@ async function main(): Promise<void> {
   // down — they need the DraftStore (Phase 2.2.5 builder-aware
   // profileLoader) which is created later in the boot sequence.
 
-  // Operator-grade routines endpoint. Mounted iff initRoutines actually
+  // Administrator-grade routines endpoint. Mounted iff initRoutines actually
   // ran (graphPool was available). v1 surface: list / pause / resume /
   // delete — chat-create flow lives behind the inbound channel adapter.
   if (routinesHandle) {
@@ -8625,7 +8628,7 @@ async function main(): Promise<void> {
       catalog: pluginCatalog,
     });
     // Spec 2042 §5.10 — every pass (boot, plugin lifecycle, the 6 h
-    // interval, the recompute route) is one operator job of the classifier,
+    // interval, the recompute route) is one administrator job of the classifier,
     // so its model calls run in a context with a budget and a deadline.
     const fieldClassificationScheduler = createFieldClassificationScheduler({
       run: () =>
@@ -8684,14 +8687,14 @@ async function main(): Promise<void> {
       // Spec 2042 §5.10 — setup options come from the tool the plugin
       // registered with the kernel.
       setupOptions: createSetupOptionsResolver({ tools: nativeToolRegistry }),
-      // #1453 — the operator-facing half of the credential check: `GET
+      // #1453 — the administrator-facing half of the credential check: `GET
       // /installed` reports what a plugin pushed through `ctx.status`, and
       // `POST /installed/:id/verify` re-runs that plugin's own probe.
       pluginStatusRegistry,
       // `undefined` means "this plugin declares no connection check", which
       // the route reports as such rather than as health.
       verifyConnection: async (agentId: string) => toolPluginRuntime.verifyConnectionNow(agentId),
-      // Epic #470 C4 / H1 — operator consent for unauthenticated plugin path
+      // Epic #470 C4 / H1 — administrator consent for unauthenticated plugin path
       // prefixes. Behind requireAuth like every other runtime endpoint.
       publicPathGrantStore,
       publicPathGrants,
@@ -8709,7 +8712,7 @@ async function main(): Promise<void> {
         return registry ? registry.get(agentSlug) !== undefined : false;
       },
       ...(directoryStore ? { knownPersonIds: (ids: readonly string[]) => directoryStore.existingIds(ids) } : {}),
-      operatorDirectSendLog,
+      adminDirectSendLog,
       // ADR-0418 — MCP tool lists on the same surface; `mcp_server` settings.
       mcpToolGrantStore,
       mcpServerSettingSource,
@@ -8731,7 +8734,7 @@ async function main(): Promise<void> {
   console.log('[middleware] runtime introspection endpoint ready at /api/v1/admin/runtime (auth: required)');
   console.log('[middleware] plugin grant consent ready at /api/v1/admin/runtime/installed/:id/grants (auth: required)');
 
-  // Operator settings overview — every .env-based value bootstrap writes into
+  // Administrator settings overview — every .env-based value bootstrap writes into
   // the config-store / vault, editable with live re-activation. Reuses the
   // same installedRegistry + vault + reactivate plumbing as the runtime route.
   app.use(
@@ -8800,7 +8803,7 @@ async function main(): Promise<void> {
   // one does not persist-and-ask-for-a-restart: it deactivates the outgoing
   // provider, activates the target, and asks the knowledge-graph's gate to
   // re-evaluate ITSELF against the new provider (rewriting the vector columns
-  // when the width changed and the operator confirmed the discard), inside this
+  // when the width changed and the administrator confirmed the discard), inside this
   // process.
   //
   // It deliberately does NOT get `reactivate`. Re-activating the knowledge
@@ -8826,7 +8829,7 @@ async function main(): Promise<void> {
         ),
       // Resolved per request, never captured: `vectorWritesAllowed` flips
       // false→true in-process when a stale-vector clear drains, and the whole
-      // point of the page is that the operator sees that without a reload.
+      // point of the page is that the administrator sees that without a reload.
       getGateStatus: () =>
         serviceRegistry.get<EmbeddingGateStatus>(EMBEDDING_GATE_STATUS_SERVICE),
       getGraphPool: () => graphPool,
@@ -8846,7 +8849,7 @@ async function main(): Promise<void> {
     '[middleware] embedding-provider switch ready at /api/v1/admin/embedding-provider (auth: required)',
   );
 
-  // #584 WS T — operator surface for the `transcription@1` capability: list
+  // #584 WS T — administrator surface for the `transcription@1` capability: list
   // installed providers, show the live one, switch with verified rollback.
   // The lean sibling of the embedding-provider router above — a transcription
   // switch destroys no corpus, so there is no confirm/discard step and no
@@ -8870,10 +8873,10 @@ async function main(): Promise<void> {
   );
 
   // Subscription-CLI backends (#309) — detect installed/logged-in vendor CLIs
-  // (Claude/Codex/Gemini) so the operator can run agents on a subscription.
+  // (Claude/Codex/Gemini) so the administrator can run agents on a subscription.
   // Read-only host-capability probe; never triggers a login or consumes quota.
   // A CLI signed in outside idaria never passes the login hook below, so the
-  // same hand-off also runs after the boot and on the operator's "re-check".
+  // same hand-off also runs after the boot and on the administrator's "re-check".
   const handOffCliLogin = (): Promise<unknown> =>
     handOffExistingCliLogin({
       installedRegistry,
@@ -9082,7 +9085,7 @@ async function main(): Promise<void> {
   // Deferred to here (after BuildPipeline) because the builder-aware
   // profileLoader runs the BuildPipeline at snapshot-create time so the
   // captured bundle contains a fully installable plugin ZIP, not just
-  // the spec source. Without that the operator's "Download" produces a
+  // the spec source. Without that the administrator's "Download" produces a
   // bundle that can't be re-installed elsewhere — defeats the
   // "snapshot = portable plugin" UX.
   const snapshotService =
@@ -9195,7 +9198,7 @@ async function main(): Promise<void> {
   const resolveBuilderProvider: BuilderProviderResolver = async (modelRef) => {
     const { provider: providerId, modelId } =
       BuilderModelRegistry.resolve(modelRef);
-    // A model the operator picked from the subscription section of the model
+    // A model the administrator picked from the subscription section of the model
     // catalog. The in-process loop cannot serve it (the completion adapter
     // rejects tool-carrying requests), so it always takes the CLI path.
     if (providerId === SUBSCRIPTION_CLI_PROVIDER) {
@@ -9214,7 +9217,7 @@ async function main(): Promise<void> {
       // no Anthropic key (subscription-only, which the orchestrator has
       // supported since round 4) failed on a credential it never needed. Only
       // fall through to the subscription when there is genuinely no key —
-      // an operator who configured one keeps the API path and its tool loop.
+      // an administrator who configured one keeps the API path and its tool loop.
       const anthropicKey =
         (await readProviderApiKey(
           (k) => secretVault.get(ORCHESTRATOR_SECRET_SOURCE, k),
@@ -9348,7 +9351,7 @@ async function main(): Promise<void> {
     logger: (...args: unknown[]) => {
       console.log('[builder]', ...args);
     },
-    // Spec 2042 §5.10 — a smoke run is a preview of the draft: one operator
+    // Spec 2042 §5.10 — a smoke run is a preview of the draft: one admin
     // job of the Plugin Builder's preview kind.
     runAsJob: (startedBy, work) => modelWork.run(PLUGIN_BUILDER_PREVIEW, startedBy, () => work()),
   });
@@ -9356,7 +9359,7 @@ async function main(): Promise<void> {
   // ── Native issue-reporting wiring (concept plan) ─────────────────────────
   // The coordinator, triage log, and issue cache are constructed up-front
   // so both the BuilderAgent (tool context) and the issue-reporting routes
-  // (operator-facing endpoints) share the same instances. All three are
+  // (administrator-facing endpoints) share the same instances. All three are
   // backed by the v2 schema on `drafts.db`, so no extra storage backend
   // appears for this feature.
   const builderUserChoice = new UserChoiceCoordinator({ bus: builderSpecBus });
@@ -9372,7 +9375,7 @@ async function main(): Promise<void> {
   if (!isUpstreamAllowlisted(upstreamIssueConfig)) {
     console.warn(
       `[builder/issue-reporting] WARNING: configured upstream ${upstreamIssueConfig.owner}/${upstreamIssueConfig.repo} is NOT in the platform allowlist. ` +
-        `Issues will land outside the canonical idaria repo — verify this is intentional (Fork operator). ` +
+        `Issues will land outside the canonical idaria repo — verify this is intentional (Fork administrator). ` +
         `To suppress this warning, point GITHUB_UPSTREAM_OWNER/REPO at a registered allowlist entry.`,
     );
   } else {
@@ -9410,7 +9413,7 @@ async function main(): Promise<void> {
   // boot timestamp is captured once here (server start); a redeploy bumps it,
   // letting the Builder notice the platform changed between turns and re-verify
   // earlier bug hypotheses (inspect_generated_artifact / get_build_status /
-  // runtime_smoke_status) instead of asking the operator to drive a preview.
+  // runtime_smoke_status) instead of asking the administrator to drive a preview.
   const builderPlatformPkg = await import('../package.json', {
     with: { type: 'json' },
   }).then((m) => m.default as { name?: string; version?: string });
@@ -9488,7 +9491,7 @@ async function main(): Promise<void> {
     logger: (...args: unknown[]) => {
       console.log('[builder/auto-fix]', ...args);
     },
-    // Spec 2042 §5.10 — each synthetic fix turn is one operator job.
+    // Spec 2042 §5.10 — each synthetic fix turn is one administrator job.
     runAsJob: (startedBy, work) => modelWork.run(PLUGIN_BUILDER_AUTOFIX, startedBy, () => work()),
   });
 
@@ -9597,7 +9600,7 @@ async function main(): Promise<void> {
             },
             // Self-extension shares the install dependency surface; an approved
             // proposal installs + reactivates through the same ingest →
-            // onPackageReady seam as an operator upload.
+            // onPackageReady seam as an administrator upload.
             selfExtension: {
               gate: selfExtensionGate,
               draftStore,
@@ -9611,7 +9614,7 @@ async function main(): Promise<void> {
           }
         : {}),
       // Native issue-reporting routes (concept plan). Always wired —
-      // the routes are no-ops when no operator has triggered a triage
+      // the routes are no-ops when no administrator has triggered a triage
       // flow, but they need to exist so the UI can confirm browser-
       // submitted issues.
       issueReporting: {
@@ -9653,7 +9656,7 @@ async function main(): Promise<void> {
   // bound to loopback by `mountDevLoopbackGuard` below when
   // DEV_ENDPOINTS_LOOPBACK_ONLY is set (#1350).
 
-  // Issue #669 — the operator surfaces (KG lifecycle, per-agent priorities,
+  // Issue #669 — the administrator surfaces (KG lifecycle, per-agent priorities,
   // plugin domains) no longer live behind DEV_ENDPOINTS_ENABLED. They are
   // authenticated admin routers; publishing the dev scaffolding was never a
   // supported price for reaching them. `graphLifecycle@1`/`agentPriorities@1`
@@ -9746,9 +9749,9 @@ async function main(): Promise<void> {
         : serviceRegistry.get<ChatAgentBundle>(service),
     // US7 — channelType autodiscovery: prefer the manifest's declared
     // channel_type, else derive it from the channel id's last dotted segment
-    // (de.byte5.channel.teams → teams), the convention operators bind under.
+    // (de.byte5.channel.teams → teams), the convention administrators bind under.
     channelTypeFor,
-    // US7 — per-binding routing: resolve the scoped ChatAgent the operator
+    // US7 — per-binding routing: resolve the scoped ChatAgent the admin
     // bound to (channelType, channelKey) via the multi-orchestrator
     // channelResolver. Resolved lazily so hot config reloads take effect and
     // so a Postgres-less deployment (no resolver published) degrades to the
@@ -9882,13 +9885,13 @@ async function main(): Promise<void> {
       log: (m) => console.log(m),
     },
   });
-  // ADR-0420 — 'operatorDirectSend@1': an operator process lets an agent write
-  // to a directory person, inside the policy the operator granted the plugin.
-  publishOperatorDirectSendService({
+  // ADR-0420 — 'adminDirectSend@1': an administrator process lets an agent write
+  // to a directory person, inside the policy the administrator granted the plugin.
+  publishAdminDirectSendService({
     serviceRegistry,
     deps: {
       grants: directMessageGrantStore,
-      sendLog: operatorDirectSendLog,
+      sendLog: adminDirectSendLog,
       declarationOf: (pluginId) => pluginCatalog.get(pluginId)?.plugin.permissions_summary.direct_messages ?? null,
       findPerson: directoryStore ? (personId) => directoryStore.findById(personId) : undefined,
       providers: targetedSendRegistry,
@@ -9898,7 +9901,7 @@ async function main(): Promise<void> {
       log: (m) => console.log(m),
     },
   });
-  startSendLogRetention(() => (graphPool ? operatorDirectSendLog : undefined), (m) => console.log(m));
+  startSendLogRetention(() => (graphPool ? adminDirectSendLog : undefined), (m) => console.log(m));
   // ADR-0415 — 'turnUploads@1': a plugin tool reads the bytes of a file the
   // person its agent's turn answers just handed over (or sent in answer to
   // the plugin's own message). The bytes never reach a model.
@@ -9975,9 +9978,9 @@ async function main(): Promise<void> {
       resolveGrantedPath: (path) => publicPathGrants.resolve(path),
       loopbackOrigin: loopbackOriginFor(config.HOST, config.PORT),
     }),
-    // ADR-0225 — operator-issued links from a channel account to an account.
+    // ADR-0225 — administrator-issued links from a channel account to an account.
     channelIdentityLinks: createChannelIdentityLinks({
-      operatorOf: (cookie) => operatorAuth.sessionPrincipal?.(cookie) ?? Promise.resolve(null),
+      adminOf: (cookie) => adminSession.sessionPrincipal?.(cookie) ?? Promise.resolve(null),
       users: () => linkableUsers.current,
       knowledgeGraph: () => knowledgeGraph,
       audit: () => pluginAdminAudit.current,
@@ -10023,14 +10026,14 @@ async function main(): Promise<void> {
     flowSigningKey: sessionSigningKey,
     flowPublicBaseUrl,
     pluginStatusRegistry,
-    operatorAuth,
+    adminSession,
     eventCatalogRegistry,
     resolver: channelPluginResolver,
     // idaria#838 — channels that declare `permissions.sql` get the grant
     // check and kernel-run migrations of ADR-0050, like the tool runtime.
     sqlGrantStore,
     personDataDeclarationStore,
-    // ADR-0407 — and the operator grants of kernel capabilities.
+    // ADR-0407 — and the administrator grants of kernel capabilities.
     kernelCapabilityGrantStore,
     directMessageGrantStore,
     packagePathOf: (agentId) => channelPluginResolver.packagePathOf(agentId),
@@ -10125,7 +10128,7 @@ async function main(): Promise<void> {
   // IPv4 (legacy + local dev) clients are served. Default `0.0.0.0` would
   // miss IPv6-only Fly-internal traffic — Stolperfalle #4 in
   // memory/feedback-fly-operational.
-  // Boot the setup-field pattern worker now, so the first operator to save a
+  // Boot the setup-field pattern worker now, so the first administrator to save a
   // plugin credential does not pay thread creation inside their request's
   // match budget (#607). Fire-and-forget: the worker is created on demand
   // anyway, this only moves the cost off the critical path.
@@ -10188,7 +10191,7 @@ async function main(): Promise<void> {
   // HANDOFF-2026-05-04 (zombie-tsx on :3979 holding old boilerplate).
   server.on('error', (err: NodeJS.ErrnoException) => {
     if (err.code === 'EADDRINUSE') {
-      // Find the offending PID(s) so the operator does not have to guess.
+      // Find the offending PID(s) so the administrator does not have to guess.
       let holderInfo = '';
       try {
         const out = execSync(`lsof -nP -iTCP:${config.PORT} -sTCP:LISTEN`, {

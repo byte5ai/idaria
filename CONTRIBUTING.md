@@ -56,14 +56,14 @@ nvm use
 npm install
 npm run dev                                  # starts on :3979
 
-# Operator UI (optional): it lives in byte5ai/idaria-admin. This checks out
+# Admin UI (optional): it lives in byte5ai/idaria-admin. This checks out
 # the commit this core commit pins (admin-ui.json) into ./web-ui (gitignored).
 cd ..
 node scripts/admin-ui-checkout.mjs
 cd web-ui && npm ci && npm run dev           # see that repository's README
 ```
 
-Changes to the operator UI are made and reviewed in
+Changes to the admin UI are made and reviewed in
 [`byte5ai/idaria-admin`](https://github.com/byte5ai/idaria-admin). This
 repository ships the UI commit pinned in `admin-ui.json`; bumping that pin is
 an ordinary pull request here (ADR 0364).
@@ -215,12 +215,12 @@ Three rules keep that from turning into a surprise at the end:
 
 ## Security guidelines
 
-The middleware runs plugin code and custodies operator secrets, so a few rules
+The middleware runs plugin code and custodies administrator secrets, so a few rules
 are non-negotiable in any contribution:
 
 - Never interpolate untrusted input into a shell command. Use argument arrays
   or `execFile`, never string concatenation into `exec`.
-- Unwrap symlinks before any path operation on an operator-supplied path, so a
+- Unwrap symlinks before any path operation on an administrator-supplied path, so a
   crafted link cannot escape the directory it is meant to stay in.
 - No `eval` or `new Function()` on untrusted content in plugin code.
 - Validate cron strings before they reach the scheduler.

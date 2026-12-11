@@ -28,7 +28,7 @@
  *
  * WHAT LEAVES THIS MODULE. `read` returns the full set — its only callers are
  * the job runner (which hands it straight to the connector) and the sign-in
- * service (which refreshes it). Everything operator-facing goes through
+ * service (which refreshes it). Everything administrator-facing goes through
  * {@link TeamsDelegatedTokenStore.describe}, which answers the question "is
  * someone signed in, who, until when" WITHOUT the values. A route that wants
  * to render sign-in state has no reason to touch `read`, and this is where
@@ -56,7 +56,7 @@ export const TEAMS_DELEGATED_VAULT_NAMESPACE = '@idaria/teams-delegated';
 export const TEAMS_DELEGATED_VAULT_KEY = 'tenant-token-set';
 
 /**
- * What the operator surface is allowed to know. No token, ever — not even
+ * What the administrator surface is allowed to know. No token, ever — not even
  * truncated: a prefix of a bearer token is still material an attacker can
  * search logs for.
  */
@@ -197,7 +197,7 @@ export class TeamsDelegatedTokenStore {
    * connector performed (`refreshed === true`).
    *
    * `signedInAt` is preserved across a ROTATION and reset on a fresh SIGN-IN.
-   * The distinction is what the operator screen means by "signed in since":
+   * The distinction is what the administrator screen means by "signed in since":
    * a refresh happens without a human and must not restart that clock, or the
    * panel would suggest someone re-authenticated when nobody did. The two
    * cases are told apart by the account and tenant staying the same.
@@ -231,7 +231,7 @@ export class TeamsDelegatedTokenStore {
   }
 
   /**
-   * Sign-in state WITHOUT the values — the projection every operator-facing
+   * Sign-in state WITHOUT the values — the projection every administrator-facing
    * caller uses.
    *
    * `accessTokenStale` is computed here rather than asked of the connector so

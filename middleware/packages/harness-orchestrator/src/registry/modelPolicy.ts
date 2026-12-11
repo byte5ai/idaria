@@ -24,7 +24,7 @@
  *     switches triage off; `auto` leaves the three-tier resolution alone.
  *     With a provider pool the turn loop runs a primary on another provider
  *     there (W3); only a host without a pool defers it (effort only).
- *   - {@link describeModelPolicyRuntime} is the operator read-out: whether
+ *   - {@link describeModelPolicyRuntime} is the administrator read-out: whether
  *     the primary is deferred (no pool) or currently unavailable (#1877).
  */
 
@@ -91,7 +91,7 @@ export const MODEL_POLICY_TOOL_INCOMPATIBLE = 'model_policy_tool_incompatible';
 
 /**
  * #1871 — a policy the host must not run, with a code the UI localizes. The
- * operator route answers it with 400 and its `code`. Not a subclass of
+ * administrator route answers it with 400 and its `code`. Not a subclass of
  * `ConfigValidationError`: `configStore.ts` imports this module, so extending
  * its class here would read it before it is initialised.
  */
@@ -148,7 +148,7 @@ export interface ModelPolicyValidation {
 
 /**
  * Throws `ConfigValidationError` on the first violation. Returns the vision
- * capability of every explicit ref so the route can surface it — an operator
+ * capability of every explicit ref so the route can surface it — an administrator
  * must see at write time that a fallback cannot serve an image turn.
  */
 export async function validateModelPolicy(
@@ -197,7 +197,7 @@ export function resolveModelPolicyRuntime(
   };
 }
 
-/** What the operator read-out needs to know about the host. */
+/** What the administrator read-out needs to know about the host. */
 export interface ModelPolicyReadoutContext {
   readonly activeProvider?: string;
   /** A provider pool is wired: the turn loop switches providers itself (W3). */
@@ -216,7 +216,7 @@ export interface ModelPolicyReadout {
   /**
    * #1871 — a policy saved before the write-time check names a provider that
    * cannot run the agent's tool turns (the subscription CLI) as primary or
-   * fallback. The Model tab asks the operator to pick another one.
+   * fallback. The Model tab asks the administrator to pick another one.
    */
   readonly toolIncompatible?: string;
 }

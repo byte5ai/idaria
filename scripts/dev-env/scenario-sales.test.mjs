@@ -43,9 +43,9 @@ function mockKernel({ connectorVersion = '0.9.0', crmInstalled = true, catalogCr
         return res.end('{}');
       }
       if (path === '/api/v1/admin/runtime/installed') return json(200, { items: installed });
-      if (path === '/api/v1/operator/agents/plugin-catalog') return json(200, { items: catalog });
-      if (path === '/api/v1/operator/agents' && req.method === 'GET') return json(200, { items: [] });
-      if (path === '/api/v1/operator/agents' && req.method === 'POST') return json(201, {});
+      if (path === '/api/v1/admin/agents/plugin-catalog') return json(200, { items: catalog });
+      if (path === '/api/v1/admin/agents' && req.method === 'GET') return json(200, { items: [] });
+      if (path === '/api/v1/admin/agents' && req.method === 'POST') return json(201, {});
       if (path.endsWith('/identity') && req.method === 'GET') return json(200, { identity: { revision: 1, avatar: 'x' } });
       if (path.endsWith('/consultation') && req.method === 'GET') {
         const stale = staleGrant && path.includes('/vertrieb/') ? [{ from: 'vertrieb', to: 'chancenbert' }] : [];
@@ -89,12 +89,12 @@ test('builds both agents, the team edge and only the CRM fields', async () => {
   kernel.server.close();
   assert.equal(code, 0, out);
   const put = (path) => kernel.requests.find((r) => r.method === 'PUT' && r.path === path);
-  assert.ok(put('/api/v1/operator/agents/vertrieb/team/members/chancenbert'), 'team edge');
-  assert.deepEqual(put('/api/v1/operator/agents/chancenbert/plugins').body.plugins.map((p) => p.id), ['@idaria/agent-odoo-crm', '@idaria/plugin-privacy-guard']);
-  assert.equal(put('/api/v1/operator/agents/chancenbert/plugins').body.confirmBroadReach, true);
-  assert.deepEqual(put('/api/v1/operator/agents/vertrieb/plugins').body.plugins, []);
+  assert.ok(put('/api/v1/admin/agents/vertrieb/team/members/chancenbert'), 'team edge');
+  assert.deepEqual(put('/api/v1/admin/agents/chancenbert/plugins').body.plugins.map((p) => p.id), ['@idaria/agent-odoo-crm', '@idaria/plugin-privacy-guard']);
+  assert.equal(put('/api/v1/admin/agents/chancenbert/plugins').body.confirmBroadReach, true);
+  assert.deepEqual(put('/api/v1/admin/agents/vertrieb/plugins').body.plugins, []);
   for (const slug of ['vertrieb', 'chancenbert']) {
-    const availability = put(`/api/v1/operator/agents/${slug}/availability`).body;
+    const availability = put(`/api/v1/admin/agents/${slug}/availability`).body;
     assert.deepEqual(availability.principals, ['user:admin@idaria-dev.local', 'user:tester@example.com']);
     assert.deepEqual(availability.channels, ['teams', 'web']);
   }
@@ -188,7 +188,7 @@ test('the management scenario does not take the sales switches', async () => {
   assert.match(out, /belong to --sales/);
 });
 
-const GRANT_PATH = '/api/v1/operator/agents/vertrieb/consultation/grants/chancenbert';
+const GRANT_PATH = '/api/v1/admin/agents/vertrieb/consultation/grants/chancenbert';
 
 test('writes the call limit grant vertrieb → chancenbert after the cleanup (ADR 0421 rule 4)', async () => {
   const kernel = await mockKernel({ staleGrant: true });
@@ -198,7 +198,7 @@ test('writes the call limit grant vertrieb → chancenbert after the cleanup (AD
   const onGrant = kernel.requests.filter((r) => r.path === GRANT_PATH);
   assert.deepEqual(onGrant.map((r) => r.method), ['PUT'], 'the declared grant is rewritten in place, not deleted first');
   assert.deepEqual(onGrant[0].body, { maxCallsPerTurn: 1 });
-  assert.match(out, /\[api\] \d+ PUT \/api\/v1\/operator\/agents\/vertrieb\/consultation\/grants\/chancenbert/);
+  assert.match(out, /\[api\] \d+ PUT \/api\/v1\/admin\/agents\/vertrieb\/consultation\/grants\/chancenbert/);
 });
 
 test('the management scenario writes no consultation grant', async () => {
@@ -215,7 +215,7 @@ test('agent-odoo-crm still errored after the CRM config write aborts before any 
   kernel.server.close();
   assert.equal(code, 1, out);
   assert.match(out, /agent-odoo-crm is errored after the CRM connection was written: toolkit not published/);
-  assert.ok(!kernel.requests.some((r) => r.method === 'POST' && r.path === '/api/v1/operator/agents'), 'no agent created');
+  assert.ok(!kernel.requests.some((r) => r.method === 'POST' && r.path === '/api/v1/admin/agents'), 'no agent created');
 });
 
 test('--check reports the agent plugin status', async () => {

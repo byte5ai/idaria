@@ -12,7 +12,7 @@ import { resolveAppVersion } from '../src/update/version.js';
 /**
  * #432 slice 1 — the version surface.
  *
- * The comparison rules are what decide whether an operator is shown an
+ * The comparison rules are what decide whether an administrator is shown an
  * "update available" badge, and the classification is what decides whether the
  * updater's health gate can ever succeed, so both are pinned here rather than
  * left to the shape of whatever tag CI happens to produce.
@@ -85,7 +85,7 @@ describe('isNewerVersion', () => {
 
   it('never claims an upgrade when either side is a floating tag', () => {
     // An `:edge` deployment being told "v0.74.0 is available" would push the
-    // operator to DOWNGRADE onto the last release.
+    // administrator to DOWNGRADE onto the last release.
     assert.equal(isNewerVersion('edge', 'v0.74.0'), false);
     assert.equal(isNewerVersion('latest', 'v0.74.0'), false);
     assert.equal(isNewerVersion('sha-1a2b3c4', 'v99.0.0'), false);

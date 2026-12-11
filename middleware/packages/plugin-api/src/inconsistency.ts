@@ -5,7 +5,7 @@
  * disagrees become an `Inconsistency` node with two
  * `CONFLICTS_WITH` edges (one per offending MK). The detector runs
  * fire-and-forget post-COMMIT after MK creates / updates / auto-
- * promotions. Operator resolves manually via /admin/inconsistencies.
+ * promotions. Administrator resolves manually via /admin/inconsistencies.
  */
 
 export type InconsistencyStatus = 'open' | 'resolved' | 'dismissed';

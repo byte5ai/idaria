@@ -47,7 +47,7 @@ interface AdminUsersDeps {
   /**
    * The password sign-in limiter (docs/security-architecture.md §10m). A
    * password reset or a re-enable clears the account's backoff on every
-   * client — the operator's in-band unlock — under its folded account key
+   * client — the administrator's in-band unlock — under its folded account key
    * (`loginAccountKey`), so every spelling of the address is unlocked.
    * Optional so harnesses without a limiter keep compiling; production
    * passes the process-wide instance.
@@ -84,7 +84,7 @@ interface AdminUsersDeps {
  *
  * Self-lock-out: an admin can edit their own row but cannot disable or
  * delete themselves. Without that gate a single mistaken click would
- * lock the operator out of their own deployment with no recovery path
+ * lock the administrator out of their own deployment with no recovery path
  * short of the bootstrap env-vars (which would re-create the same email
  * but lose the audit trail).
  *
@@ -233,7 +233,7 @@ export function createAdminUsersRouter(deps: AdminUsersDeps): Router {
       });
     }
     // A status change moves the account's device-cookie epoch (§10m); a
-    // re-enable is also the operator unlock of its sign-in backoff.
+    // re-enable is also the administrator unlock of its sign-in backoff.
     if (patch.status !== undefined) forgetDevices(deps, updated);
     if (patch.status === 'active') {
       deps.loginLimiter?.clearAccount(loginAccountKey(updated.provider, updated.email));
@@ -294,7 +294,7 @@ export function createAdminUsersRouter(deps: AdminUsersDeps): Router {
       action: 'user.reset_password',
       target: `user:${user.id}`,
       // No before/after content — we never log password material, even
-      // hashed. Audit row alone tells operators a reset happened, who
+      // hashed. Audit row alone tells administrators a reset happened, who
       // did it, and when.
     });
 

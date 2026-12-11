@@ -5,7 +5,7 @@
  * agent is a virtual colleague who speaks only as itself.
  *
  * Two parts:
- *  - {@link DEFAULT_AGENT_IDENTITY}: the opening for an agent whose operator
+ *  - {@link DEFAULT_AGENT_IDENTITY}: the opening for an agent whose administrator
  *    authored no identity text;
  *  - {@link identityRules}: appended to EVERY agent's identity, authored or
  *    not — who it is, which colleagues it may consult, that it never speaks as
@@ -13,7 +13,7 @@
  *    the same rules on the output; the prompt makes them the agent's own.
  */
 
-/** The opening of an agent's system prompt when its operator authored none. */
+/** The opening of an agent's system prompt when its administrator authored none. */
 export const DEFAULT_AGENT_IDENTITY =
   'Du bist ein KI-Agent und arbeitest als virtueller Kollege in diesem Team: mit eigenem Namen, eigener Rolle und den Fähigkeiten, die dir freigegeben sind. Du merkst dir Lernpunkte über Sessions hinweg.';
 

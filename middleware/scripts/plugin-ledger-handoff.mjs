@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Operator CLI for the plugin migration handoff (epic #470, C11).
+ * Administrator CLI for the plugin migration handoff (epic #470, C11).
  *
  * WHAT IT IS FOR
  * --------------
@@ -11,7 +11,7 @@
  * proves the schema object they create is actually there.
  *
  * The handoff itself runs inside the plugin's `activate()`. This CLI exists so
- * an operator can see the plan FIRST, against the real production database,
+ * an administrator can see the plan FIRST, against the real production database,
  * before the plugin is installed and before a single row is written:
  *
  *   node middleware/scripts/plugin-ledger-handoff.mjs --plan handoff.json
@@ -46,7 +46,7 @@
  * }
  * ```
  * `migrationsDir` is resolved relative to the plan file, so a plan shipped
- * inside a plugin package works from wherever the operator copied it.
+ * inside a plugin package works from wherever the administrator copied it.
  *
  * ONE PLAN, THREE READERS (epic #470 C15)
  * ---------------------------------------
@@ -63,7 +63,7 @@
  * them. The kernel knows all three authoritatively and deliberately ignores
  * the file's copies — a plan that could redirect the write would undo the
  * grant matching the manifest — though it does WARN when the plan's `ledger`
- * disagrees with the manifest's, because then the table an operator previewed
+ * disagrees with the manifest's, because then the table an administrator previewed
  * here is not the table the kernel is about to write.
  *
  * So a plan shipped inside a package for the manifest carries only `entries`,
@@ -156,7 +156,7 @@ function loadPlan(planPath, args) {
   // `entries` (and optionally `dryRun`). This tool has no manifest, so it
   // still needs all three — but they may now come from flags instead of from
   // the file. That is what lets ONE plan serve both readers: forcing a plugin
-  // to ship two files would let the one an operator previews drift from the
+  // to ship two files would let the one an administrator previews drift from the
   // one the kernel runs.
   if (typeof args.pluginId === 'string' && args.pluginId.length > 0) {
     plan.pluginId = args.pluginId;

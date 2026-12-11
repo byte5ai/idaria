@@ -14,12 +14,12 @@ import {
   type TeamsIdentityJobUpdate,
   type TeamsProvisionerPort,
 } from '../src/services/teamsProvisioningJob.js';
-import { projectTeamsIdentityErrorDetail } from '../src/routes/operatorAgents.js';
+import { projectTeamsIdentityErrorDetail } from '../src/routes/adminAgents.js';
 
 /**
  * epic byte5ai/idaria#860, wave W2a — the `last_error` round trip.
  *
- * The operator UI renders a localized, actionable hint for a failed Teams
+ * The admin UI renders a localized, actionable hint for a failed Teams
  * provisioning run. It gets that hint from `identity.last_error_detail`,
  * which the middleware derives server-side with
  * {@link classifyTeamsProvisioningError}. The point of THIS file is that the
@@ -27,7 +27,7 @@ import { projectTeamsIdentityErrorDetail } from '../src/routes/operatorAgents.js
  * sentence with the very function the job runner calls, then classifies it
  * back. Reword a message and forget the parser and these tests go red — the
  * failure mode that a frontend-side sentence parser would have hidden until
- * an operator hit it in production.
+ * an administrator hit it in production.
  */
 
 // ---------------------------------------------------------------------------
@@ -78,7 +78,7 @@ describe('classifyTeamsProvisioningError — round trip with the producers', () 
     assert.equal(detail.retryAfterSeconds, 42);
     assert.ok(
       detail.raw.includes('gave up after 3 attempts'),
-      'the operator-facing sentence keeps the attempt count',
+      'the administrator-facing sentence keeps the attempt count',
     );
   });
 
@@ -121,7 +121,7 @@ describe('classifyTeamsProvisioningError — round trip with the producers', () 
 });
 
 // ---------------------------------------------------------------------------
-// The wire projection the operator router emits
+// The wire projection the administrator router emits
 // ---------------------------------------------------------------------------
 
 const CLEAN_ROW = {
@@ -137,7 +137,7 @@ const CLEAN_ROW = {
   lastError: null,
 } as const;
 
-describe('projectTeamsIdentityErrorDetail — operator wire projection', () => {
+describe('projectTeamsIdentityErrorDetail — administrator wire projection', () => {
   it('emits the classifier shape verbatim and omits members that do not apply', () => {
     const projected = projectTeamsIdentityErrorDetail({
       ...CLEAN_ROW,

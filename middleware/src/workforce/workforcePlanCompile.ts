@@ -1,8 +1,8 @@
-// A checked workforce plan, compiled into calls of the existing operator
+// A checked workforce plan, compiled into calls of the existing admin
 // routes (ADR-0385). The compile is a diff against the instance: what
 // already holds yields no step, so compiling the same plan again after some
 // steps ran lists only the rest. The kernel runs none of these calls; the
-// operator's client makes them, and each route checks and audits its own.
+// administrator's client makes them, and each route checks and audits its own.
 
 import { isDeepStrictEqual } from 'node:util';
 
@@ -29,7 +29,7 @@ export type WorkforceStepKind =
 
 export interface WorkforceStepRequest {
   readonly method: 'POST' | 'PUT' | 'PATCH';
-  /** A kernel path, e.g. `/api/v1/operator/agents`. */
+  /** A kernel path, e.g. `/api/v1/admin/agents`. */
   readonly path: string;
   readonly body: Record<string, unknown>;
 }
@@ -44,12 +44,12 @@ export interface WorkforceStep {
   readonly subject?: string;
   /** `null`: this instance cannot run the step (see `unavailable`). */
   readonly request: WorkforceStepRequest | null;
-  /** `system_not_installed`: the grant waits until the operator connected the system. */
+  /** `system_not_installed`: the grant waits until the administrator connected the system. */
   readonly unavailable?: 'team_relation' | 'system_not_installed';
   /** An identity step of an existing agent: the fields it changes. */
   readonly changes?: readonly string[];
   /**
-   * A preview: the kernel is expected to refuse this step until the operator
+   * A preview: the kernel is expected to refuse this step until the administrator
    * confirmed what it opens to everyone through a team. The request never
    * carries the confirmation. The route's refusal names what is confirmed,
    * which can be more than this (it also counts MCP grants).
@@ -64,12 +64,12 @@ export interface WorkforceCompileOptions {
   readonly teamRequest?: WorkforceTeamRequest;
 }
 
-const AGENTS = '/api/v1/operator/agents';
+const AGENTS = '/api/v1/admin/agents';
 const agentPath = (slug: string, rest = ''): string => `${AGENTS}/${encodeURIComponent(slug)}${rest}`;
 
 /**
  * The team route of the workforce's team relation (its own ADR):
- * `PUT /api/v1/operator/agents/:lead/team/members/:member`, idempotent.
+ * `PUT /api/v1/admin/agents/:lead/team/members/:member`, idempotent.
  * Passed as `teamRequest` once the kernel has the relation.
  */
 export const teamMemberRequest: WorkforceTeamRequest = (lead, member) => ({
@@ -197,12 +197,12 @@ export interface WorkforceIdentityProposal {
   readonly before: unknown;
   readonly after: unknown;
   /**
-   * What the operator puts into `agents[].confirmed_changes` to confirm
+   * What the administrator puts into `agents[].confirmed_changes` to confirm
    * this change: the field and a digest of exactly the value shown as
    * `after`. Another value is another token.
    */
   readonly token: string;
-  /** The operator confirmed it; only then it is part of a step. Always `true` where `fills_empty` is. */
+  /** The administrator confirmed it; only then it is part of a step. Always `true` where `fills_empty` is. */
   readonly confirmed: boolean;
   /**
    * The field is empty today and the plan fills it: nothing is overwritten,
@@ -217,7 +217,7 @@ export interface WorkforceIdentityProposal {
 /** The token of a change to one identity field: the field and what would be written. */
 const changeToken = (field: WorkforceConfirmableChange, value: unknown): string => confirmationToken(field, value);
 
-/** Whether the operator confirmed exactly this value for this field. */
+/** Whether the administrator confirmed exactly this value for this field. */
 const isChangeConfirmed = (agent: WorkforcePlanAgent, field: WorkforceConfirmableChange, value: unknown): boolean =>
   agent.confirmed_changes.includes(changeToken(field, value));
 
@@ -226,7 +226,7 @@ const proposedFields = (planned: InventoryIdentity, stored: InventoryIdentity): 
 
 /**
  * Whether the plan may write this field of an agent that exists without the
- * operator's confirmation: only when it is empty today, so nothing is
+ * administrator's confirmation: only when it is empty today, so nothing is
  * overwritten. That is also how a run that stopped after "create agent"
  * continues. The instance default agent is the exception: everyone uses it,
  * and no plan ever created it, so every change to it is confirmed.
@@ -260,7 +260,7 @@ function shownValue(existing: InventoryAgent, stored: InventoryIdentity, field: 
 /**
  * What a plan would overwrite on agents that exist, field by field. A field
  * the plan states with the stored value is no proposal. Nothing here is
- * written until the operator confirmed the field (`confirmed_changes`).
+ * written until the administrator confirmed the field (`confirmed_changes`).
  */
 export function identityProposals(plan: WorkforcePlan, inventory: WorkforceInventory): WorkforceIdentityProposal[] {
   return plan.agents.flatMap((agent) => {
@@ -310,7 +310,7 @@ function agentSteps(
   const stored = existing?.identity ?? EMPTY_IDENTITY;
   const planned = plannedIdentity(agent, stored);
   // A new agent gets everything the plan states. An agent that exists keeps
-  // every stored value the operator did not confirm to overwrite: a plan
+  // every stored value the administrator did not confirm to overwrite: a plan
   // never replaces an identity on its own, whatever a model wrote into it.
   // Replacing the note of a personality is confirmed apart from its sliders.
   const replacement = existing ? replacedNotes(agent, stored) : null;
@@ -508,7 +508,7 @@ export function compileWorkforcePlan(
 /**
  * Marks the steps the kernel is expected to ask a confirmation for. Only a
  * mark: no request of a compile carries `confirmBroadReach`, whatever the
- * plan says. The operator confirms at the route, against the list the
+ * plan says. The administrator confirms at the route, against the list the
  * route names (ADR-0388).
  */
 function withReachConfirmations(

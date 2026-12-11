@@ -12,7 +12,7 @@
  * The orchestrator plugin records its Docker containers in the registry only
  * when the graph pool exists; without it this router answers 503
  * `sandbox_admin.unavailable`. No reaper runs on a schedule — the sweep is
- * an operator action, written to the admin audit trail (`sandbox.reap`,
+ * an administrator action, written to the admin audit trail (`sandbox.reap`,
  * `sandbox.teardown`, ADR-0100) with scope keys only, never file content.
  *
  * Teardown is `docker rm -f <sandboxRef>` through the same spawn primitive
@@ -34,7 +34,7 @@ import {
   type SandboxRegistryEntry,
 } from '@idaria/sandbox';
 
-import { recordOperatorAudit, type AdminAuditLog } from '../auth/adminAuditLog.js';
+import { recordAdminAudit, type AdminAuditLog } from '../auth/adminAuditLog.js';
 
 export interface AdminSandboxesRouteDeps {
   /** Absent without a graph pool — every route then answers 503. */
@@ -47,7 +47,7 @@ export interface AdminSandboxesRouteDeps {
 const MINUTE_MS = 60_000;
 const MIN_IDLE_MINUTES = 5;
 const MAX_IDLE_MINUTES = 30 * 24 * 60;
-/** Suggested in the UI; the operator chooses per sweep. */
+/** Suggested in the UI; the administrator chooses per sweep. */
 export const DEFAULT_IDLE_MINUTES = 24 * 60;
 
 export interface SandboxDto {
@@ -149,7 +149,7 @@ export function createAdminSandboxesRouter(deps: AdminSandboxesRouteDeps): Route
         return;
       }
       const result = await reapOrphanedSandboxes({ registry, teardown, now: at, idleThresholdMs });
-      await recordOperatorAudit(deps.adminAudit, req, {
+      await recordAdminAudit(deps.adminAudit, req, {
         action: 'sandbox.reap',
         target: 'sandbox-registry',
         after: { idleMinutes, reaped: result.reapedScopeKeys, failed: result.failedScopeKeys },
@@ -186,7 +186,7 @@ export function createAdminSandboxesRouter(deps: AdminSandboxesRouteDeps): Route
         return;
       }
       await registry.delete(scopeKey);
-      await recordOperatorAudit(deps.adminAudit, req, {
+      await recordAdminAudit(deps.adminAudit, req, {
         action: 'sandbox.teardown',
         target: `sandbox:${scopeKey}`,
         before: { backend: entry.backend, persistent: entry.profile.persistent === true },

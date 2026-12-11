@@ -24,7 +24,7 @@ export type AgentId = string;
  * One option of a `type: 'enum'` setup field. `label` is the option's text
  * resolved to English (unchanged for older clients); `label_localized`
  * (#1401) is the manifest's `{ <locale>: text }` map, present when the
- * manifest wrote one, for clients that pick the operator's locale.
+ * manifest wrote one, for clients that pick the administrator's locale.
  */
 export interface SetupEnumOption {
   value: string;
@@ -62,7 +62,7 @@ export type SetupFieldType =
   | 'enum'
   | 'boolean'
   | 'integer'
-  /** #91: operator-curated list of bare hostnames. Values are unioned into
+  /** #91: administrator-curated list of bare hostnames. Values are unioned into
    *  the plugin's effective `ctx.http` allowlist at runtime (Option B). */
   | 'host_list'
   /**
@@ -158,7 +158,7 @@ export interface PluginSetupField {
    *  per line), so the editor renders a textarea. */
   multiline?: boolean;
   /**
-   * OM-16 — whether the operator MUST supply a value for this field before the
+   * OM-16 — whether the administrator MUST supply a value for this field before the
    * plugin can serve a request. Required-by-default: a manifest field that
    * omits `required` is required. Parsed with exactly the same rule the
    * install-job schema uses (`installService.ts` → `f['required'] !== false`),
@@ -175,12 +175,12 @@ export interface PluginSetupField {
    */
   pattern?: string;
   /**
-   * OM-17 — operator-facing explanation of what `pattern` expects, e.g.
+   * OM-17 — administrator-facing explanation of what `pattern` expects, e.g.
    * "erwartet …@….iam.gserviceaccount.com" or "erwartet einen PEM-Block, der
    * mit -----BEGIN PRIVATE KEY----- beginnt". Same `{ locale: text }` shape as
    * `setup_guide`; the renderer picks the active locale (`pickLocalized`).
    *
-   * Exists because a bare "entspricht nicht dem Muster" tells an operator who
+   * Exists because a bare "entspricht nicht dem Muster" tells an administrator who
    * pasted the wrong KIND of credential nothing about what the right kind is —
    * which is exactly how a tester ended up typing a Google account password
    * into a service-account private-key field.
@@ -193,7 +193,7 @@ export interface PluginSetupField {
    *
    * Fail-open is the right call for the write — refusing every value because a
    * plugin author wrote an over-clever regex would brick the plugin — but it
-   * must not be SILENT. Without this flag the operator sees a field that looks
+   * must not be SILENT. Without this flag the administrator sees a field that looks
    * validated and is not, which is precisely the defect OM-17 exists to fix.
    */
   pattern_unavailable?: boolean;
@@ -253,7 +253,7 @@ export interface PluginPermissionsSummary {
    *  own tables (`permissions.sql`). Present only when the manifest declares a
    *  well-formed block whose `ledger` this plugin is allowed to own; the
    *  loader drops a malformed one with a warning. Declaration is half the
-   *  gate — `platform/pluginSqlGrants.ts` additionally requires an operator
+   *  gate — `platform/pluginSqlGrants.ts` additionally requires an administrator
    *  grant row before `graphPool` resolves or `ctx.sql` is built. */
   sql?: SqlPermission;
   memory_reads: string[];
@@ -271,14 +271,14 @@ export interface PluginPermissionsSummary {
    *  contact arbitrary public hosts at runtime (target URLs are supplied
    *  by the end user and unknown at build time). The runtime egress filter
    *  still hard-blocks private IP ranges and cloud-metadata endpoints, and
-   *  the operator must confirm at install time. Optional; the loader
+   *  the administrator must confirm at install time. Optional; the loader
    *  defaults to `false`. */
   network_web_scanner?: boolean;
   /** #91: a web_scanner plugin MAY declare its intended default audit mode
    *  (`single-host` | `allowlist` | `public-web`). The kernel uses it as the
-   *  EFFECTIVE mode when the operator has not overridden `audit_mode` in the
+   *  EFFECTIVE mode when the administrator has not overridden `audit_mode` in the
    *  installed-registry config — so a scanner ships open-by-intent without an
-   *  extra operator step. Ignored for non-web_scanner plugins (forced
+   *  extra administrator step. Ignored for non-web_scanner plugins (forced
    *  `single-host`). Optional; the loader leaves it undefined when absent. */
   network_default_audit_mode?: 'single-host' | 'allowlist' | 'public-web';
   /** ADR-0395: the per-minute request budget of `ctx.http` this plugin gets,
@@ -316,12 +316,12 @@ export interface PluginPermissionsSummary {
    *  emit declared domain events via `ctx.events`. Loader defaults to `false`. */
   events_emit?: boolean;
   /** Epic #459 W5 (issue #458): plugin declares `permissions.mcp` (true or a
-   *  block) and receives `ctx.mcp`, scoped to operator-granted servers.
+   *  block) and receives `ctx.mcp`, scoped to administrator-granted servers.
    *  Loader defaults to `false`. */
   mcp?: boolean;
   /** Optional author hint (`permissions.mcp.servers_hint`): human-readable
    *  descriptions of the servers the plugin expects, shown in the grant UI.
-   *  Granting is ALWAYS an explicit operator action. */
+   *  Granting is ALWAYS an explicit administrator action. */
   mcp_servers_hint?: string[];
   /** Spec 005: true when the manifest declares >=1 `oauth_providers`
    *  descriptor — the plugin acquires standard authorization-code credentials
@@ -331,12 +331,12 @@ export interface PluginPermissionsSummary {
   acquires_oauth?: boolean;
   /**
    * Epic #470 C4 / H1 (`permissions.public_paths`): URL prefixes the plugin
-   * asks to serve WITHOUT an operator session.
+   * asks to serve WITHOUT an administrator session.
    *
    * This is a REQUEST, not a capability — declaring it grants nothing. The
    * prefix is claimed exclusively at activation (first plugin wins, a second
    * one overlapping it fails to activate), and it is only served publicly once
-   * the operator has consented and a row exists in `plugin_public_path_grants`.
+   * the administrator has consented and a row exists in `plugin_public_path_grants`.
    * Until then the prefix stays behind `requireAuth` like everything else.
    *
    * The single most consequential thing a plugin can ask for, so it is
@@ -348,7 +348,7 @@ export interface PluginPermissionsSummary {
    * ADR-0407 (`permissions.kernel_capabilities`): grant ids of kernel
    * capabilities (`kernel:sandbox`) the plugin asks to run through
    * `ctx.tools.invoke` when the call runs for no agent. A request, never a
-   * grant: only the operator's confirmation on the consent surface puts one
+   * grant: only the administrator's confirmation on the consent surface puts one
    * in effect. Inside an agent's call that agent's grants decide and this
    * list is not read. Entries that are not grantable are dropped at load
    * time. Loader defaults to `[]`.
@@ -364,7 +364,7 @@ export interface PluginPermissionsSummary {
   /**
    * ADR 0424 (`permissions.access_scopes`): the access scopes the plugin
    * declares, read by `parseAccessScopesDeclaration` (`@idaria/plugin-api`).
-   * A declaration grants nothing: the operator binds a scope to people and
+   * A declaration grants nothing: the administrator binds a scope to people and
    * groups on the consent surface, and the kernel checks it at routes and
    * tool calls. Entries that are not valid are dropped at load time with a
    * warning. Loader defaults to `[]`.
@@ -373,8 +373,8 @@ export interface PluginPermissionsSummary {
   /**
    * ADR-0420 (`permissions.direct_messages`): the channel types on which the
    * plugin asks to let agents write to people of the directory, and the
-   * reason shown to the operator. A request, never a grant: only the
-   * operator's policy on the consent surface puts it in effect. `null` (or
+   * reason shown to the administrator. A request, never a grant: only the
+   * administrator's policy on the consent surface puts it in effect. `null` (or
    * absent) = the plugin does not ask.
    */
   direct_messages?: { readonly channels: readonly string[]; readonly reason: string } | null;
@@ -439,7 +439,7 @@ export type PluginKind =
   | 'model'
   /** #2088 — delivers an agent archetype: its manifest carries the
    *  descriptor the kernel enforces (`Plugin.archetype`). Never attached to
-   *  an agent; the operator creates agents OF the archetype. Installing it
+   *  an agent; the administrator creates agents OF the archetype. Installing it
    *  needs a confirmation. */
   | 'archetype'
   /** Infrastructure of idaria itself (agent runtime, verifier, fast lane,
@@ -447,7 +447,7 @@ export type PluginKind =
    *  needs a confirmation. */
   | 'system-function'
   /** Presets of identity, personality and suggested capabilities that the
-   *  operator turns into agents. Inactive metadata; never runs itself. */
+   *  administrator turns into agents. Inactive metadata; never runs itself. */
   | 'agent-template'
   /** Retired (spec 2042 §5.10): an identity-bearing plugin. Its manifest is
    *  still READ for a package that is already installed (legacy,
@@ -499,7 +499,7 @@ export function isLegacyKind(kind: PluginKind): boolean {
   return RETIRED_PLUGIN_KINDS.has(kind);
 }
 
-/** Kinds whose install adds something the operator confirms explicitly: a
+/** Kinds whose install adds something the administrator confirms explicitly: a
  *  new kind of agent, or infrastructure of idaria itself. (The retired kinds
  *  are not installed at all.) */
 export function installNeedsConfirmation(kind: PluginKind): boolean {
@@ -644,7 +644,7 @@ export type PeerDelivery = 'none' | 'native';
 export type LocalizedMarkdown = Record<string, string>;
 
 /**
- * Spec 004 — operator-facing plugin health, pushed by the plugin via
+ * Spec 004 — administrator-facing plugin health, pushed by the plugin via
  * `ctx.status` (mirror of `@idaria/plugin-api`'s `PluginActionStatus`, kept
  * inline so this type contract stays dependency-free).
  */
@@ -662,7 +662,7 @@ export interface PluginActionStatus {
  * OM-16 — kernel-derived plugin readiness.
  *
  * `install_state` and `InstalledAgent.status` are two independent state axes
- * and neither answers the operator's actual question ("will this plugin serve
+ * and neither answers the administrator's actual question ("will this plugin serve
  * a request?"). `install_state` stops at "is it in the registry", and
  * `InstalledAgent.status` never leaves the server. Readiness is the derived
  * third view: it inspects the plugin's *declared required setup fields*
@@ -675,7 +675,7 @@ export interface PluginActionStatus {
  *
  * `connection_failed` (#1453) is its own state for the same reason: the plugin
  * activated, its fields are all filled, and the target system still refuses the
- * credentials. "Configuration required" would send the operator to a form with
+ * credentials. "Configuration required" would send the administrator to a form with
  * nothing missing in it, and `errored` would claim the plugin never came up.
  * It is derived from the plugin's pushed `ctx.status` — the probe's `rejected`
  * verdict (`plugins/connectionProbe.ts`) or any `error` the plugin reports
@@ -686,7 +686,7 @@ export interface PluginActionStatus {
  * plugin's own manifest-required fields are all satisfied; what is missing is a
  * VERIFIED credential on the LLM provider it was assigned, and that lives on a
  * different page (`/admin/providers`) entirely. Saying "configuration required"
- * would send the operator to the plugin's own setup form, where there is
+ * would send the administrator to the plugin's own setup form, where there is
  * nothing left to fill in.
  */
 export type PluginReadinessState =
@@ -725,16 +725,16 @@ export interface PluginReadiness {
 
 /**
  * #1089 — who put an installed plugin into the runtime registry: `bundled` is
- * the kernel's boot auto-install, `operator` is a deliberate human install
+ * the kernel's boot auto-install, `admin` is a deliberate human install
  * (hub, ZIP upload, or curated profile apply).
  *
  * Not the same question as the catalog's `PluginOrigin` (#794), which asks
  * whether the package ships inside the middleware image. A bundled package the
- * operator installs by hand — the KG providers and the memoryStore
+ * administrator installs by hand — the KG providers and the memoryStore
  * alternatives are skipped by the boot auto-install for exactly that reason —
- * is `operator` here and `bundled` there.
+ * is `admin` here and `bundled` there.
  */
-export type PluginInstallOrigin = 'bundled' | 'operator';
+export type PluginInstallOrigin = 'bundled' | 'admin';
 
 /** ADR-0418 — one entry of a manifest's `mcp_dependencies:` block. */
 export interface PluginMcpDependency {
@@ -750,12 +750,12 @@ export interface Plugin {
   /** #2088 — present exactly when `kind === 'archetype'`. */
   archetype?: PluginArchetype;
   /** Spec 2042 §5.10 — the `agent_templates:` block: inactive presets the
-   *  operator turns into agents in the Agent Builder. Absent when the
+   *  administrator turns into agents in the Agent Builder. Absent when the
    *  manifest declares none. */
   agent_templates?: PluginAgentTemplate[];
   /** ADR-0418 — the `mcp_dependencies:` block: the curated MCP services the
    *  plugin needs and the tools it declares it will call on each. Consent (the
-   *  operator's plugin MCP grant) never exceeds this list. Absent when the
+   *  administrator's plugin MCP grant) never exceeds this list. Absent when the
    *  manifest declares none. */
   mcp_dependencies?: PluginMcpDependency[];
   /** Spec 2042 §5.10/§5.11 — what each tool of the plugin declares it does,
@@ -786,7 +786,7 @@ export interface Plugin {
    * `m365.calendar`) declared in the manifest's `identity.domain`. Required
    * at the manifest level; the loader auto-fallbacks to `unknown.<plugin-id>`
    * with a warning when a plugin ships without one. Consumed by the
-   * Nudge-Pipeline's multi-domain trigger and the Operator Admin UI for
+   * Nudge-Pipeline's multi-domain trigger and the Administrator Admin UI for
    * cross-agent grouping.
    */
   domain: string;
@@ -809,7 +809,7 @@ export interface Plugin {
   install_state: PluginInstallState;
   /**
    * #1089 — WHO installed it: `bundled` for the kernel's boot auto-install,
-   * `operator` for a hub install, ZIP upload or profile apply. Present only
+   * `admin` for a hub install, ZIP upload or profile apply. Present only
    * for an installed plugin whose registry entry records it.
    *
    * Optional on purpose, for two reasons: an older middleware omits it
@@ -845,7 +845,7 @@ export interface Plugin {
    *    is not installed yet, so its install uses the bytes already on disk
    *    instead of fetching them again.
    *
-   *  Absent on operator uploads and built-ins, even when the hub lists the
+   *  Absent on administrator uploads and built-ins, even when the hub lists the
    *  same id (#1459) — and an update offer (`update-available`) does not
    *  need it. The store page puts every installed plugin under "Installed",
    *  the rest under "Hub" when this is set and "Local" otherwise (#1469).
@@ -908,7 +908,7 @@ export interface Plugin {
   /** Channel-specific block. Present iff kind === 'channel'. */
   channel?: ChannelManifestBlock;
   /**
-   * Optional plugin-bundled operator-admin UI path (S+7.7). When set, the
+   * Optional plugin-bundled admin UI path (S+7.7). When set, the
    * web-ui store-detail page embeds an iframe with src=`/bot-api<path>`
    * for plugins in the 'active' install state. The plugin must mount the
    * UI itself via `core.registerRouter` — kernel does not serve it.
@@ -916,7 +916,7 @@ export interface Plugin {
    */
   admin_ui_path?: string;
   /**
-   * Spec 004 — operator-facing action status the (active) plugin pushed via
+   * Spec 004 — administrator-facing action status the (active) plugin pushed via
    * `ctx.status`. Present only while it reports `needs_action` / `error`;
    * absent for `ok` or an inactive plugin. The web-ui renders it as a badge on
    * the plugin card + a banner on the detail page, both clearing when the
@@ -938,7 +938,7 @@ export interface Plugin {
   /**
    * OB-29-0 marker. When `true`, this plugin is a Builder-Reference
    * (Pattern-Quelle für den BuilderAgent) and MUST NOT appear in the
-   * Operator-Plugin-Catalog. The Store-Endpoint filters these out; the
+   * Administrator-Plugin-Catalog. The Store-Endpoint filters these out; the
    * BuilderAgent reaches them via `BUILDER_REFERENCE_ESSENTIALS` instead.
    */
   is_reference_only?: boolean;
@@ -946,7 +946,7 @@ export interface Plugin {
    * ADR 0458 — set on a store record of a package whose manifest declares a
    * kind that is gone (`retiredPluginKinds.ts`); the value is that kind. Such
    * a package is not loaded and has no catalog entry. The store still lists
-   * it, so the operator can update or remove it: installed with readiness
+   * it, so the administrator can update or remove it: installed with readiness
    * `errored` / `kind_retired`, otherwise `incompatible`. `kind` on such a
    * record is the first successor kind and only says where the record is
    * listed; no right is derived from it. Absent on every other record.
@@ -998,7 +998,7 @@ export interface Plugin {
  * the card (`it_admin` → "Einrichtung durch IT-Administrator"). Unknown values
  * are dropped by the loader rather than shown raw.
  */
-export type SetupAudience = 'it_admin' | 'operator' | 'end_user';
+export type SetupAudience = 'it_admin' | 'admin' | 'end_user';
 
 /**
  * OM-15 (#602) — structured installation-effort metadata for the store card.
@@ -1119,7 +1119,7 @@ export interface StoreGetResponse {
    *  not advertise it.
    *
    *  Structured rather than folded into `blocking_reasons`, which is a list of
-   *  server-authored English strings the client can only print: the operator's
+   *  server-authored English strings the client can only print: the administrator's
    *  next step here is to CONFIGURE the provider that already exists, and a
    *  client cannot build that link by parsing prose. */
   blocked_by_active_provider?: {
@@ -1146,7 +1146,7 @@ export type InstallJobState =
    *
    * The install itself completed (vault + registry writes landed, the plugin
    * IS installed and shows up in the runtime list), and then activation did not
-   * succeed — most commonly because the operator skipped a grant the manifest
+   * succeed — most commonly because the administrator skipped a grant the manifest
    * declares (epic #470 C16), so `activate()` could not obtain its SQL ledger
    * or public path.
    *
@@ -1162,7 +1162,7 @@ export type InstallJobState =
   | 'cancelled';
 
 /**
- * #825 — one thing the manifest asked for that the operator has not granted.
+ * #825 — one thing the manifest asked for that the administrator has not granted.
  *
  * The canonical declaration: `routes/runtimeGrants.ts` re-exports this type
  * rather than declaring its own, so `GET …/grants` `missing[]` and the install
@@ -1175,11 +1175,11 @@ export type MissingGrant =
   | { readonly kind: 'sql'; readonly ledger: string; readonly existing_data?: true }
   | { readonly kind: 'public_path'; readonly path: string }
   // ADR-0407 — a declared kernel capability (`kernel:<capability>`) the
-  // operator has not granted. Never fails the activation: the plugin runs and
+  // administrator has not granted. Never fails the activation: the plugin runs and
   // the capability is refused when it is used without an agent.
   | { readonly kind: 'kernel_capability'; readonly capability: string }
   // ADR-0418 — tools a plugin declares in `mcp_dependencies` for a catalog
-  // entry that the operator has not granted. `server_id` is the connected
+  // entry that the administrator has not granted. `server_id` is the connected
   // server from that entry, `null` when none is connected yet. Never fails the
   // activation: the plugin runs and its `ctx.mcp` call is refused.
   | {
@@ -1195,16 +1195,16 @@ export type MissingGrant =
  * The registry used to keep only the raw exception message, which is written
  * for plugin authors ("add 'entityRefBus@<major>' to the manifest's
  * `requires:` list"), is English in both locales, and cannot say what the
- * OPERATOR can do. One code per operator action, not per exception class:
+ * ADMINISTRATOR can do. One code per administrator action, not per exception class:
  *
  *  - `secret_missing` / `config_missing` — a required setup value is not
  *    stored. Fix: fill it in on the setup form.
  *  - `capability_not_declared` — the plugin reached for a core service its
- *    manifest does not declare. A plugin defect the operator cannot fix:
+ *    manifest does not declare. A plugin defect the administrator cannot fix:
  *    this version does not fit this server; update, roll back or report.
  *  - `network_not_permitted` — the plugin may not reach the configured
  *    address under its declared network permissions.
- *  - `permission_not_granted` — a declared permission has no operator grant.
+ *  - `permission_not_granted` — a declared permission has no administrator grant.
  *  - `dependency_unresolved` — a plugin this one requires is not installed or
  *    not running.
  *  - `provider_conflict` — another installed plugin already provides the same
@@ -1247,7 +1247,7 @@ export type ActivationErrorCode =
   // at every start.
   | 'config_key_retired'
   // ADR-0423 — the version would stop declaring a tool `conductor_only` (its
-  // tool would reach agents) and no operator confirmed that yet.
+  // tool would reach agents) and no administrator confirmed that yet.
   | 'update_confirmation_required'
   // ADR 0426 — the person-data declaration (`permissions.sql.tables`,
   // `permissions.memory.person_paths`) is malformed; the author fixes it.
@@ -1278,7 +1278,7 @@ export interface PluginActivationResult {
    *  written for plugin authors. A technical detail, never the headline;
    *  `null` on success. */
   error: string | null;
-  /** #1456 — what kind of failure it was, for operator-facing copy. `null` on
+  /** #1456 — what kind of failure it was, for administrator-facing copy. `null` on
    *  success; `unknown` for a failure recorded without a code. */
   error_code: ActivationErrorCode | null;
   /** #1860 — the values were saved, but the plugin keeps running on its
@@ -1297,7 +1297,7 @@ export interface PluginActivationResult {
  * write and BEFORE the hook that does the activating. #799 taught the registry
  * to correct itself when that hook fails (`markActivationFailed`, status flipped
  * to `errored`), but the job kept the optimistic word it had already written. So
- * an install where the operator skipped the grants answered `active` from
+ * an install where the administrator skipped the grants answered `active` from
  * `GET /api/v1/install/jobs/:id` while `GET …/grants` answered `errored` with
  * `missing[]` populated — same plugin, same moment. The wizard papered over it
  * by re-reading the grants view; automation driving the install API had no such
@@ -1321,7 +1321,7 @@ export interface InstallActivationState extends PluginActivationResult {
   /** Declared-but-not-granted permissions, derived exactly as
    *  `GET /api/v1/admin/runtime/installed/:id/grants` derives its `missing[]`
    *  (literally the same function — `plugins/grantGap.ts`). Non-empty here is
-   *  the operator-actionable case: the fix is a grant, not a retry.
+   *  the administrator-actionable case: the fix is a grant, not a retry.
    *
    *  Can be non-empty on an `active` job too — a plugin may come up while an
    *  optional permission stays unanswered. `state`/`ok` say whether it is
@@ -1401,7 +1401,7 @@ export interface InstallSetupSchema {
 /**
  * #1401 — a stable code for {@link InstallJob.current_step}. `current_step`
  * is display text in ONE language (the server has no request locale); a
- * client renders `step_code` from its own catalog in the operator's locale
+ * client renders `step_code` from its own catalog in the administrator's locale
  * and falls back to `current_step` for a code it does not know.
  */
 export type InstallJobStep =

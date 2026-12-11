@@ -5,7 +5,7 @@
  * A job that runs outside a turn (the inconsistency detector, topic-cluster
  * naming, the Teams topic detector, and the recall judge or the session
  * briefing when no turn is active) opens one stored-text scope per run: the
- * identity shapes of the C0 baseline, the operator deny-list and C1 when
+ * identity shapes of the C0 baseline, the administrator deny-list and C1 when
  * configured, whatever `mask_user_prompt` says, through the run's own
  * surrogate map so an output a user reads gets the real values back.
  * Failure-closed: `blocked`, or a privacy guard without the member, skips the

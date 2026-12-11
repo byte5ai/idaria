@@ -2,10 +2,10 @@
  * ADR-0407 — a plugin's request for kernel capabilities it runs without an
  * agent (`permissions.kernel_capabilities`), and what of it is in effect.
  *
- * The manifest asks; the operator grants per capability on the plugin's
+ * The manifest asks; the administrator grants per capability on the plugin's
  * consent surface (`routes/runtimeGrants.ts`); the gate reads the grant on
  * every call it would allow through it, so a revoke counts at once. In effect
- * is what the installed manifest declares AND the operator granted, nothing
+ * is what the installed manifest declares AND the administrator granted, nothing
  * else. A version change keeps a grant only for a capability both versions
  * declare (`PackageUploadService`, step 9a''), so a later version that asks
  * again is asked like a first request.

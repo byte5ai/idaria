@@ -26,7 +26,7 @@
  * need a per-credential allow-list, which is a schema change (#778 S2/S3b).
  *
  * Dropping is silent to the caller (the request still goes out, the
- * pre-S3a contract), but never silent to the operator: the dropped header
+ * pre-S3a contract), but never silent to the administrator: the dropped header
  * NAMES — never their values — ride on the `allow` audit event.
  */
 

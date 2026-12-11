@@ -229,7 +229,7 @@ describe('ConductorEphemeralRunService.createEphemeralRun', () => {
     assert.equal(pub.expectNew, true);
     assert.equal(pub.enable, true);
     assert.equal(pub.createdByAgent, 'facilitator-1');
-    // published_by is a UUID column for human operators — an agent handle in
+    // published_by is a UUID column for human administrators — an agent handle in
     // there breaks the INSERT against real Postgres (#330 field report).
     assert.equal(pub.publishedBy, null);
     assert.ok((pub.slug as string).startsWith(`${EPHEMERAL_SLUG_PREFIX}demo-`));
@@ -454,7 +454,7 @@ describe('ConductorEphemeralRunService — the run starts with the agent turn la
     assert.deepEqual(started[0]!.discretionLabels, UNREADABLE_RUN_LABELS);
   });
 
-  it('starts with the labels a kernel caller names, even without a turn (an operator start)', async () => {
+  it('starts with the labels a kernel caller names, even without a turn (an administrator start)', async () => {
     const { service, started } = harness();
     await service.createEphemeralRun({ ...VALID_INPUT, discretionLabels: { labels: [] } });
     assert.deepEqual(started[0]!.discretionLabels, { labels: [] });

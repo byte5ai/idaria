@@ -56,7 +56,7 @@ export type MemberLookup =
   | {
       readonly outcome: 'unavailable';
       readonly code: MemberLookupUnavailableCode;
-      /** Operator-readable. Belongs in logs, never in an HTTP body. */
+      /** Administrator-readable. Belongs in logs, never in an HTTP body. */
       readonly message: string;
     };
 
@@ -94,12 +94,12 @@ export interface AggregateMemberLookup {
   readonly members: readonly string[];
   /** True iff at least one active source failed to answer. */
   readonly partial: boolean;
-  /** Per-source outcome, in registration order. For operator diagnostics. */
+  /** Per-source outcome, in registration order. For administrator diagnostics. */
   readonly bySource: readonly { readonly sourceId: string; readonly lookup: MemberLookup }[];
 }
 
 /**
- * The superset of member sources the operator allowed. Immutable after boot;
+ * The superset of member sources the administrator allowed. Immutable after boot;
  * the admin UI may only activate what is already here.
  *
  * Same two-tier gate as `auth/providerRegistry.ts`, and for a sharper reason: a

@@ -7,7 +7,7 @@
  * ----------------------------
  * A run that dies in the middle leaves real objects behind: an Entra app
  * registration, an Azure bot service, a tenant catalog entry. Until now an
- * operator cleaned those up by hand in two Azure portals before they could
+ * administrator cleaned those up by hand in two Azure portals before they could
  * try again, and the identity row kept pointing at whichever of them had
  * survived.
  *
@@ -16,7 +16,7 @@
  * A deleted Entra application does not disappear. It goes to the directory's
  * recycle bin for 30 days and — this is the part that costs a month —
  * KEEPS RESERVING ITS `uniqueName` while it sits there. idaria derives that
- * name from the operator's bot slug (`idaria-teams-bot-<botSlug>`), so a
+ * name from the administrator's bot slug (`idaria-teams-bot-<botSlug>`), so a
  * teardown that deletes without purging does not restore the starting
  * position: it makes the next attempt with the same slug collide with the
  * corpse of the previous one. That is byte5ai/idaria#916, and it burned a
@@ -229,7 +229,7 @@ export const CLEANUP_METHOD_NAMES = [
  * THE MOST CONSEQUENTIAL GUARD IN THIS FILE. A `false` here does not degrade
  * the teardown, it FORBIDS the app-registration step entirely: deleting
  * without purging is strictly worse than not deleting, because it converts a
- * reusable registration into a 30-day reservation on the operator's own slug.
+ * reusable registration into a 30-day reservation on the administrator's own slug.
  * `services/teamsIdentityReset.ts` is where that refusal lives.
  */
 export function supportsAppRegistrationPurge(

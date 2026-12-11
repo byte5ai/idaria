@@ -177,7 +177,7 @@ describe('makeBuilderAwareProfileLoader', () => {
   });
 
   it('Builder-Draft path renders agent.md inline when no mirror exists yet', async () => {
-    // Brand new draft, operator never typed anything, immediately
+    // Brand new draft, administrator never typed anything, immediately
     // clicks "Snapshot erstellen" — the bridge mirror hook hasn't
     // fired, so profile_agent_md is empty. Loader must produce the
     // bytes from spec on the fly so the snapshot isn't empty.

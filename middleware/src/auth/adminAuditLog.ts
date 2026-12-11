@@ -6,7 +6,7 @@ import { lastSessionOf } from './requestIdentity.js';
 /**
  * Append-only ledger of privileged admin actions (user CRUD, provider
  * toggle, password reset). Backs the OB-50 admin-UI's compliance story:
- * an operator can answer "who disabled Entra last week?" with a single
+ * an administrator can answer "who disabled Entra last week?" with a single
  * SELECT, and a future SOC2 audit pulls the same table.
  *
  * Reads are intentionally plain `list()` — we don't expose the audit log
@@ -27,7 +27,7 @@ export type AuditAction =
   | 'profile_snapshot.mark_deploy_ready'
   | 'profile_snapshot.rollback'
   // #759 — Conductor group-member (baton) changes: who may approve is a
-  // security decision and belongs in the trail (any operator can assign
+  // security decision and belongs in the trail (any administrator can assign
   // themselves — the single-role system has no finer permission today).
   | 'conductor.group_members_change'
   | 'conductor.group_created'
@@ -36,7 +36,7 @@ export type AuditAction =
   | 'conductor.template_submitted'
   | 'conductor.template_approved'
   | 'conductor.template_rejected'
-  // ADR 0419 — an operator marked a workflow incident as seen.
+  // ADR 0419 — an administrator marked a workflow incident as seen.
   | 'conductor.incident_acknowledged'
   // #330 C2a — plugin-driven conversation bind/unbind: a binding decides
   // which Agent answers a group, so the auto-bind lifecycle belongs in the
@@ -64,7 +64,7 @@ export type AuditAction =
   | 'agent.team_invite'
   // ADR-0389 — room access given, refused, extended, ended, taken back.
   | 'agent.room_access'
-  // ADR-0385 — a model wrote a workforce plan from an operator's prompt. The
+  // ADR-0385 — a model wrote a workforce plan from an administrator's prompt. The
   // plan writes nothing; each applied step is audited by its own route.
   | 'workforce.plan_generate'
   | 'agent.peer_mode_change'
@@ -77,9 +77,9 @@ export type AuditAction =
   | 'provider.assignment_change'
   | 'plugin.config_change'
   | 'plugin.secret_change'
-  // ADR-0423 — an operator confirmed that a version no longer runs tools only as workflow steps.
+  // ADR-0423 — an administrator confirmed that a version no longer runs tools only as workflow steps.
   | 'plugin.conductor_only_removed'
-  // #330 round 4 — the operator terminated a live facilitation from the admin
+  // #330 round 4 — the administrator terminated a live facilitation from the admin
   // lens. The lens is gone (#2067); the action stays for the rows it wrote.
   | 'conductor.facilitation_terminate'
   // #1707 — Conductor webhook administration. Creating, rotating, disabling and
@@ -100,9 +100,9 @@ export type AuditAction =
   // result, free-text human responses included, to an external receiver, so it is
   // its own trail entry rather than a field buried in a status change.
   | 'conductor.webhook_subscription_payload_scope'
-  // #2067 — the operator stopped a run agents started themselves (a discussion).
+  // #2067 — the administrator stopped a run agents started themselves (a discussion).
   | 'conductor.discussion_stop'
-  // #965 — an operator extended their own session ("I'm still here"). One
+  // #965 — an administrator extended their own session ("I'm still here"). One
   // row per renewal keeps a renewal chain visible after the fact.
   | 'auth.session_renew'
   // The first principal of an install came into being (setup wizard or the
@@ -134,18 +134,18 @@ export type AuditAction =
   // first refusal of each window), so a guessing flood cannot flood the trail;
   // every refusal is also logged. Same actor/target shape, never the token.
   | 'admin_token.refused'
-  // #1347 — operator consent for a plugin's unauthenticated public paths and
+  // #1347 — administrator consent for a plugin's unauthenticated public paths and
   // its SQL grant. `before`/`after` carry the granted set, so the history
   // survives a revoke that DELETEs the grant row.
-  // ADR-0225 — an operator linked a channel account (Telegram, …) to an
-  // idaria account, or removed that link. The actor is the operator who
+  // ADR-0225 — an administrator linked a channel account (Telegram, …) to an
+  // idaria account, or removed that link. The actor is the administrator who
   // offered the link; `target` is `channel_identity:<kind>:<id>`,
   // `before`/`after` the linked `users.id`.
   | 'channel_identity.link'
   | 'channel_identity.unlink'
   // ADR-0300 — the Entra-fed directory of people. `deprovision` is written by
   // the sync (`system:directory-sync`) before a leaver's tokens and links go;
-  // `sync` is an operator's "Sync now"; `revoke_connection` an operator
+  // `sync` is an administrator's "Sync now"; `revoke_connection` an admin
   // removing one person's MCP connection. `target` is `directory_person:<id>`
   // (sync: `directory:<source>:<tenant>`).
   | 'directory_person.deprovision'
@@ -166,13 +166,13 @@ export type AuditAction =
   // tombstone, its public MCP key bindings removed (and what failed).
   | 'agent.slug_state_moved'
   | 'agent.purge'
-  // #2054 — spec 2042 §5.7: the operator confirmed a grant that gives an agent
+  // #2054 — spec 2042 §5.7: the administrator confirmed a grant that gives an agent
   // access to every connected system, or made such an agent the default
   // agent. `before`/`after` carry the reach (system keys + count), never a
   // credential.
   | 'agent.broad_reach_grant'
   | 'agent.broad_reach_default'
-  // ADR-0384 / ADR-0387 — the operator confirmed that what a member holds
+  // ADR-0384 / ADR-0387 — the administrator confirmed that what a member holds
   // beyond the base modules is reached by everyone through a lead available
   // to everyone (`team_member`, `lead_available_to_everyone`, `member_grant`),
   // whether or not that is every connected system.
@@ -180,21 +180,21 @@ export type AuditAction =
   // S3c — an invalid grant (an archetype plugin on an agent of another
   // archetype, from before #2088) removed with a replace of the agent's grants.
   | 'agent.plugin_grant_revoked'
-  // #2090 — the operator's kill switch for the actions of archetype plugins
+  // #2090 — the administrator's kill switch for the actions of archetype plugins
   // (instance, one agent, one process): set and cleared.
   | 'execution.kill_switch_set'
-  // D34 — an operator released a held conversation reservation.
+  // D34 — an administrator released a held conversation reservation.
   | 'execution.reservation_release'
   | 'execution.kill_switch_clear'
   // #2082 — agent-owned triggers: a trigger the harness paused (budget cap,
   // circuit breaker, agent unavailable; actor `system:triggers`), and the
-  // operator's pause, resume and end, and a recipient's proactive profile.
+  // administrator's pause, resume and end, and a recipient's proactive profile.
   | 'trigger.notice'
   | 'trigger.pause'
   | 'trigger.resume'
   | 'trigger.end'
   | 'trigger.recipient_profile'
-  // Criterion 24 — an explicit target an operator allowed (or took back)
+  // Criterion 24 — an explicit target an administrator allowed (or took back)
   // for an agent's proactive messages.
   | 'trigger.recipient_grant'
   | 'trigger.recipient_grant_revoke'
@@ -209,7 +209,7 @@ export type AuditAction =
   | 'agent.channel_identity.set'
   | 'agent.channel_identity.delete'
   | 'plugin.uninstall'
-  // #2574 (ADR 0425) — an operator deleted what an uninstalled plugin left
+  // #2574 (ADR 0425) — an administrator deleted what an uninstalled plugin left
   // (tables, archetype schema and roles, rows of its kernel tables, memory
   // trees, object files). Two rows, `target` `plugin:<id>`: the first in the
   // purge's own transaction (`before` the inventory: names and counts, never
@@ -236,7 +236,7 @@ export type AuditAction =
   // ADR 0430 — an admin released a field the classifier rates personal
   // with an explicit override (`POST /:id/decision`, `override: true`).
   // `before` carries the shown status and the reason codes it overrode,
-  // `after` the decision, basis `operator_override` and the setting.
+  // `after` the decision, basis `admin_override` and the setting.
   // Never a field value.
   | 'privacy.field_override'
   // Field classification auto-approval — the recompute (actor
@@ -302,7 +302,7 @@ export type AuditAction =
   | 'registry.update'
   | 'registry.delete'
   // #1329 — public API-key lifecycle (`@idaria/channel-api` /admin/keys),
-  // written through `ctx.operatorAuth.recordAdminAction`. Never carries the
+  // written through `ctx.adminSession.recordAdminAction`. Never carries the
   // token or its hash.
   // #1336 — a Danger-Zone memory purge. Written before anything is deleted,
   // in the same transaction as its `memory_purge_audit` row (which then gets
@@ -315,7 +315,7 @@ export type AuditAction =
   // (best-effort, ADR-0100); `target` is `chat:<id>`, `after` names the
   // routines it paused (`routine:<id>`) and whether its transcripts went.
   | 'chat.delete'
-  // ADR-0185 (#1829, #1831) — an operator deleted ONE memorable knowledge
+  // ADR-0185 (#1829, #1831) — an administrator deleted ONE memorable knowledge
   // entry without an owner. Written before the delete; `target` is
   // `memory:<mk id>`, `before` the optional reason.
   | 'memory.ownerless_delete'
@@ -342,7 +342,7 @@ export type AuditAction =
   // #2066 — per-agent settings of the agent's archetype (a facilitator's
   // default methods and reminder policy).
   | 'agent.archetype_settings_change'
-  // ADR 0424 — access scopes. `grant`/`revoke`: an operator bound or unbound
+  // ADR 0424 — access scopes. `grant`/`revoke`: an administrator bound or unbound
   // one scope of one plugin to one person or group (`target` `plugin:<id>`,
   // plugin, scope and principal in `before`/`after`). `admin_use`: an
   // administrator's access rested on their status alone, one row per account,
@@ -355,7 +355,7 @@ export type AuditAction =
 
 /**
  * #1329 — the actions a PLUGIN may write via
- * `ctx.operatorAuth.recordAdminAction`, who may write them and what they may
+ * `ctx.adminSession.recordAdminAction`, who may write them and what they may
  * point at. Keyed on action AND plugin: a plugin must never be able to forge
  * a kernel event (`user.delete`, `auth.provider_disable`) or another plugin's
  * event into the ledger an incident responder trusts.
@@ -448,8 +448,8 @@ export interface AuditEntryInput {
   after?: unknown;
 }
 
-/** A missing snapshot must not prevent an otherwise valid operator mutation. */
-export async function readOperatorAuditState<T>(read: () => Promise<T>): Promise<T | 'unknown'> {
+/** A missing snapshot must not prevent an otherwise valid administrator mutation. */
+export async function readAdminAuditState<T>(read: () => Promise<T>): Promise<T | 'unknown'> {
   try {
     return await read();
   } catch {
@@ -458,8 +458,8 @@ export async function readOperatorAuditState<T>(read: () => Promise<T>): Promise
   }
 }
 
-/** Record a completed operator mutation without changing its outcome. */
-export async function recordOperatorAudit(
+/** Record a completed administrator mutation without changing its outcome. */
+export async function recordAdminAudit(
   audit: Pick<AdminAuditLog, 'record'> | undefined,
   req: Request,
   entry: Omit<AuditEntryInput, 'actor'>,

@@ -272,7 +272,7 @@ function outOfServiceHelperTool(
         ask: () =>
           Promise.reject(
             new ToolRefusalError(
-              `The helper "${name}" is out of service: ${reason}. An operator has to change its model in the Agent Builder; nothing ran.`,
+              `The helper "${name}" is out of service: ${reason}. An administrator has to change its model in the Agent Builder; nothing ran.`,
             ),
           ),
       },
@@ -353,7 +353,7 @@ function guardedByParent(
  * the helper starts from an empty conversation and answers exactly once, so
  * a question that leans on context the parent has will come back wrong.
  *
- * The skill description is operator- or import-supplied text that lands in
+ * The skill description is administrator- or import-supplied text that lands in
  * the PARENT's system prompt and tool list, so it goes through
  * {@link skillDescriptionForRoster} first (#1219 review). The risk scan and
  * the skill's content hash cover it as well (`scanSkillForRisks`,
@@ -430,7 +430,7 @@ export function resolveHelperModel(
   // reach the wire.
   //
   // #1451 — the tail can still hand back a class ref when the provider serves
-  // NO model in the registry (reachable: an operator-typed, registry-unknown
+  // NO model in the registry (reachable: an administrator-typed, registry-unknown
   // `orchestrator_model` activates fine in that state). The caller
   // (`buildHelperDomainTools`) therefore skips a helper whose resolved
   // model is still a class ref rather than letting it reach the wire.

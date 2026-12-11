@@ -79,7 +79,7 @@ export async function activate(
   }
 
   if (resolution.kind === 'conflict') {
-    // The operator's number contradicts the model we know. Publishing either
+    // The administrator's number contradicts the model we know. Publishing either
     // one would be publishing a vector length nobody confirmed.
     ctx.log(
       `[harness-embeddings] '${model}' emits ${String(resolution.known)}-dimensional vectors but embedding_dimensions is set to ${String(resolution.configured)} — refusing to publish a contradictory vector size; fix one of the two. Capability not published`,

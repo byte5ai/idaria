@@ -540,18 +540,18 @@ describe('W0-1 D1 — RFC 9207 iss validation at the OAuth callback', () => {
     await svc.beginAuthorization(
       { id: 'srv-1', name: 'srv', endpoint: 'https://srv.example/mcp', transport: 'http' } as never,
       'user-a',
-      { id: '00000000-0000-4000-8000-000000000001', email: 'operator@example.com' },
+      { id: '00000000-0000-4000-8000-000000000001', email: 'admin@example.com' },
     );
     assert.equal(flowCreates.length, 1);
     assert.equal(flowCreates[0]?.['issRequired'], true);
     assert.equal(flowCreates[0]?.['issuer'], 'https://as.example');
     assert.equal(flowCreates[0]?.['auditActorId'], '00000000-0000-4000-8000-000000000001');
-    assert.equal(flowCreates[0]?.['auditActorEmail'], 'operator@example.com');
+    assert.equal(flowCreates[0]?.['auditActorEmail'], 'admin@example.com');
   });
 
   it('accepts a matching iss and stores the token', async () => {
     const { McpOAuthService } = await import('../src/services/mcpOAuthService.js');
-    const actor = { id: '00000000-0000-4000-8000-000000000001', email: 'operator@example.com' };
+    const actor = { id: '00000000-0000-4000-8000-000000000001', email: 'admin@example.com' };
     const { graph, tokenWrites } = fakeGraph({ flow: {
       ...FLOW_BASE, issRequired: true, auditActorId: actor.id, auditActorEmail: actor.email,
     } });
@@ -705,12 +705,12 @@ describe('W0-1 D1 — RFC 9207 iss validation at the OAuth callback', () => {
   });
 });
 
-describe('W0-1 D2 — delegation: fail closed instead of borrowing the operator identity', () => {
+describe('W0-1 D2 — delegation: fail closed instead of borrowing the administrator identity', () => {
   it('per_user + resolvable identity → that identity', () => {
     assert.equal(resolveMcpUserKey({ delegation: 'per_user' }, 'alice@example.com'), 'alice@example.com');
   });
 
-  it('per_user + UNRESOLVABLE identity → null (never the operator)', () => {
+  it('per_user + UNRESOLVABLE identity → null (never the administrator)', () => {
     for (const candidate of [null, undefined, '', '   ']) {
       const resolved = resolveMcpUserKey({ delegation: 'per_user' }, candidate);
       assert.equal(resolved, null, `candidate ${JSON.stringify(candidate)} must not resolve`);
@@ -757,13 +757,13 @@ describe('W0-1 D2 — delegation: fail closed instead of borrowing the operator 
     } as never;
     const svc = new McpOAuthService({
       graph,
-      vault: { get: async () => 'SHARED-OPERATOR-TOKEN', set: async () => {} } as never,
+      vault: { get: async () => 'SHARED-ADMIN-TOKEN', set: async () => {} } as never,
       redirectUri: 'https://host/cb',
     });
     const server = { id: 'srv-1', name: 'srv', delegation: 'per_user' as const };
     const userKey = resolveMcpUserKey(server, undefined);
     assert.equal(userKey, null);
-    // The production call sites short-circuit on null, so the operator's token
+    // The production call sites short-circuit on null, so the administrator's token
     // is never even looked up.
     const token = userKey === null ? null : await svc.getValidAccessToken(server as never, userKey);
     assert.equal(token, null);
@@ -1261,7 +1261,7 @@ describe('W2-4 — client-acquisition chain (stored → cimd → dcr → manual)
     const { authorizeUrl } = await svc.beginAuthorization(SERVER_ROW, 'u');
     // The real invariant is not "a mock went uncalled": it is that the stored
     // client is what reaches the provider AND that nothing was re-persisted, so
-    // an operator's manual client cannot be silently replaced by a CIMD one.
+    // an administrator's manual client cannot be silently replaced by a CIMD one.
     assert.ok(authorizeUrl.includes('client_id=already-here'), authorizeUrl);
     assert.deepEqual(upserts, [], 'a stored client must never be overwritten by the chain');
   });

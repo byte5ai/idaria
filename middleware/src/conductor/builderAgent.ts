@@ -1,6 +1,6 @@
 // Conductor conversational builder agent (US7).
 //
-// Lets an operator co-design a Conductor workflow by chatting. A turn is STATELESS: the client
+// Lets an administrator co-design a Conductor workflow by chatting. A turn is STATELESS: the client
 // sends the current draft `WorkflowGraph` + the user's message (+ prior turns for context); the
 // agent proposes a set of structured `GraphPatch`es; we apply them, score the result with the
 // publish check `validatePublishGraph` (core `validate()` plus the kernel-only checks), and return
@@ -96,10 +96,10 @@ export interface ConductorBuilderTurnInput {
   /** viewer identity for the template-catalog digest (#478 B4) — same source as
    *  every other viewer-scoped template read (`signedInSub(req)`). */
   viewer: string;
-  /** the operator's UI language (`de`, `en`, …) for `personQuestions[].text`;
+  /** the administrator's UI language (`de`, `en`, …) for `personQuestions[].text`;
    *  absent, the language of `message` is guessed. */
   locale?: string;
-  /** asked before each directory search of the turn (the operator's `/people`
+  /** asked before each directory search of the turn (the administrator's `/people`
    *  rate limit); `false` = that search is skipped like an unanswered one. */
   allowPeopleSearch?: () => boolean;
 }
@@ -117,8 +117,8 @@ export interface TemplateProposal {
    *  validated server-side (declared slots only; ref kinds against live KnownRefs)
    *  so the form shows a failed guess as empty rather than broken. */
   prefill: TemplateSlotMapping;
-  /** ADR 0252 — names the operator gave for the template's people slots, as
-   *  written. Never a mapping: the slot stays empty until the operator picks a
+  /** ADR 0252 — names the administrator gave for the template's people slots, as
+   *  written. Never a mapping: the slot stays empty until the administrator picks a
    *  directory candidate (`templatePersonSuggestions`). ADDITIVE: absent when none. */
   personNames?: Record<string, string>;
 }
@@ -146,7 +146,7 @@ export interface ConductorBuilderTurnResult {
    *  `similar` candidates are a question, never a mapping. ADDITIVE: absent when none. */
   templatePersonSuggestions?: TemplatePersonSuggestion[];
   /** names the directory knows only as something close, or not at all — a
-   *  question for the operator UI ("Meinst du …?"). Kept OUT of `reply`: the
+   *  question for the admin UI ("Meinst du …?"). Kept OUT of `reply`: the
    *  reply returns to the model with the chat history, and directory names
    *  must not reach it. ADDITIVE: absent when none. */
   personQuestions?: PersonQuestion[];
@@ -187,9 +187,9 @@ export interface ConductorBuilderAgentDeps {
   /** people-directory search for human steps whose `user` principal is a name, not an
    *  address. Absent ⇒ no suggestions. Never fed to the LLM. */
   searchPeople?: ConductorPeopleSearch;
-  /** #2586 — the publish check for an operator account UUID used as a human principal, so the
+  /** #2586 — the publish check for an administrator account UUID used as a human principal, so the
    *  builder sees `invalid_user_ref` before the publish does. Absent ⇒ that check is skipped. */
-  isOperatorAccountId?: (id: string) => Promise<boolean>;
+  isAdminAccountId?: (id: string) => Promise<boolean>;
   /** ADR 0435 — active graphs of the library workflows, so the draft check refuses a
    *  `workflow` trigger's `pass` path into a source's agent step. Absent ⇒ skipped. */
   publishedWorkflowGraphs?: () => Promise<PublishedWorkflowGraph[]>;
@@ -259,7 +259,7 @@ export class ConductorBuilderAgent {
     const digest = templateDigest(catalog);
 
     // One directory search per distinct query for the whole turn (both attempts
-    // share it), each counted against the operator's `/people` rate limit.
+    // share it), each counted against the administrator's `/people` rate limit.
     const peopleSearch = this.deps.searchPeople
       ? turnPeopleSearch(this.deps.searchPeople, input.allowPeopleSearch)
       : undefined;
@@ -267,7 +267,7 @@ export class ConductorBuilderAgent {
     // Capability awareness — best-effort reads. A failing action/agent list degrades to
     // "no capability check this turn" (never a failed turn, never everything-is-missing).
     const known = await this.readKnownIds();
-    const isOperatorAccountId = this.accountCheck();
+    const isAdminAccountId = this.accountCheck();
 
     // Up to two attempts; the second is a self-correction. We keep the BEST attempt, not the latest:
     // a parseable-but-invalid graph (inspectable, useful) must outrank an unparseable retry that left
@@ -279,7 +279,7 @@ export class ConductorBuilderAgent {
 
       this.deps.log?.(`[conductor] builder turn → Agent '${slug}' (attempt ${String(attempt + 1)})`);
       // Unique per-turn session scope: the orchestrator qualifies sessionScope into its recall/memory
-      // pipeline, so a constant scope would accumulate state and bleed across operators. A fresh id
+      // pipeline, so a constant scope would accumulate state and bleed across administrators. A fresh id
       // keeps the turn genuinely stateless (history is passed explicitly, never recalled).
       const answer = (await withTimeout(
         entry.built.bundle.agent.chat({
@@ -323,7 +323,7 @@ export class ConductorBuilderAgent {
           ...knownRefs,
           ...(known.requiredActionInputs ? { requiredActionInputs: known.requiredActionInputs } : {}),
         }),
-        ...(isOperatorAccountId ? { isOperatorAccountId } : {}),
+        ...(isAdminAccountId ? { isAdminAccountId } : {}),
         ...(this.deps.publishedWorkflowGraphs ? { publishedWorkflowGraphs: this.deps.publishedWorkflowGraphs } : {}),
       });
       // Defensive server-side gate (#478 B4): unknown/invisible template ids dropped,
@@ -389,7 +389,7 @@ export class ConductorBuilderAgent {
    *  lookup must not fail the builder turn. It reads as "not an account" and is logged; the
    *  publish route itself still runs the check and refuses. */
   private accountCheck(): ((id: string) => Promise<boolean>) | undefined {
-    const check = this.deps.isOperatorAccountId;
+    const check = this.deps.isAdminAccountId;
     if (!check) return undefined;
     return async (id) => {
       try {
@@ -484,7 +484,7 @@ const MAX_PROPOSAL_REASON_CHARS = 300;
  *  `channels` has no KnownRefs set — like validate(), an absent set means the
  *  value is accepted structurally (the form's channel picker is the real gate).
  *  `events` has none either (#1713): the form's event slot is free text over a
- *  suggestion datalist, so an id outside the catalog is exactly what an operator may
+ *  suggestion datalist, so an id outside the catalog is exactly what an administrator may
  *  type there — dropping the guess would hand them an empty field for a value the
  *  route accepts. The known ids still reach the PROMPT (below), so the agent guesses
  *  from the catalog first. */
@@ -573,7 +573,7 @@ function filterPersonNames(raw: unknown, manifest: TemplateManifest): Record<str
 }
 
 /** The language of the kernel's own sentences (`personQuestions[].text`): the UI
- *  locale, else a guess from the operator's message, else English. The German
+ *  locale, else a guess from the administrator's message, else English. The German
  *  markers avoid words English shares ("an", "die"). */
 export function replyLanguage(locale: string | undefined, message: string): 'de' | 'en' {
   if (locale) return locale.toLowerCase().startsWith('de') ? 'de' : 'en';
@@ -677,21 +677,21 @@ function buildPrompt(
           'If one or more catalog templates clearly fit the request, ALSO include a "templateProposals" array (max 3) in your JSON object:',
           '  "templateProposals": [ { "templateId": "<id from the catalog above>", "version": <its catalog version>, "reason": "<one short user-facing sentence>", "prefill": { "<kind>": { "<slot key>": "<value>" }, "text": { "<text key>": "<string>" } }, "people": { "<people slot key>": "<person name>" } } ]',
           "  prefill kinds are 'agents'|'actions'|'groups'|'events'|'channels'|'text'; values are best-effort guesses from the conversation — partial or an empty {} is fine.",
-          "  Never put a person into prefill. If the user named a person for a people slot, put the NAME exactly as the user wrote it into \"people\" (e.g. \"people\": { \"escalation\": \"Jana Beispiel\" }); the system looks it up in the company directory and the operator picks. Never invent an address and never claim the person was found.",
+          "  Never put a person into prefill. If the user named a person for a people slot, put the NAME exactly as the user wrote it into \"people\" (e.g. \"people\": { \"escalation\": \"Jana Beispiel\" }); the system looks it up in the company directory and the administrator picks. Never invent an address and never claim the person was found.",
           '  Never propose ids that are not in the catalog above, and do not rebuild a proposed template step-by-step with patches.',
           '',
         ]
       : [];
 
   return [
-    'You are the Conductor workflow builder. You help an operator design a deterministic workflow GRAPH by conversation.',
+    'You are the Conductor workflow builder. You help an administrator design a deterministic workflow GRAPH by conversation.',
     'Each turn you propose structured PATCHES that edit a draft graph, and a short natural-language reply explaining what you did or asking a clarifying question.',
     '',
     'GRAPH SHAPE (JSON):',
     '  WorkflowGraph = { entryStepId: string, steps: Step[], transitions: Transition[], triggers: Trigger[], phases?: Phase[] }',
     "  Step = { id: string, kind: 'agent'|'action'|'human'|'timer', label: string, description?: string, phase?: phaseId, agentId?, actionId?, prompt?, input?, human?, timer?, postcondition?, fallbackTransitionId? }",
     '  Phase = { id: string, label: string, description?: string } — a band on the canvas that groups steps; order = display order.',
-    "    - EVERY step gets a label: a short title in the operator's language that says what the step does for a person reading the canvas (e.g. 'Offene Belege lesen', 'Mitarbeitende erinnern') — never the tool id, never the step id. Add a one-sentence description when the label alone does not explain it.",
+    "    - EVERY step gets a label: a short title in the administrator's language that says what the step does for a person reading the canvas (e.g. 'Offene Belege lesen', 'Mitarbeitende erinnern') — never the tool id, never the step id. Add a one-sentence description when the label alone does not explain it.",
     '    - When a workflow has more than three steps, group them into 2–6 phases (e.g. Lesen, Prüfen, Erinnern, Eskalieren) with set_phases and give each step its phase. label, description and phase are display only: they never change what runs.',
     "    - kind 'agent': set agentId (the slug of an Agent from KNOWN AGENT SLUGS) and an optional prompt.",
     "    - kind 'action': set actionId (a connector/tool id) and an optional input object.",
@@ -700,13 +700,13 @@ function buildPrompt(
     '    - An approval that gates an action needs strictApproval: true so only an explicit {approved:true} approves. Set a separate timeout fallback that does not run the approved action.',
     '    - Use positive ISO-8601 durations for deadline and reminderInterval, e.g. PT24H or PT3M. A deadline needs a fallbackTransitionId.',
     "    - kind 'timer': set timer = { duration: 'PT3M' } (positive ISO-8601) and fallbackTransitionId to the edge taken on expiry.",
-    "  Transition = { id: string, source: stepId, target: stepId, guard?, label?: string } — give a guarded edge a short label in the operator's language that says when it is taken (e.g. 'montags', 'Beleg fehlt'); display only.",
+    "  Transition = { id: string, source: stepId, target: stepId, guard?, label?: string } — give a guarded edge a short label in the administrator's language that says when it is taken (e.g. 'montags', 'Beleg fehlt'); display only.",
     "  Trigger = { id: string, kind: 'manual'|'event'|'cron'|'workflow', eventId?, cron?, timezone?, sourceWorkflows?, outcomes?, pass?, filter? }",
     "    - Never use kind 'channel' or 'agent': both are refused. A message to a bot starts a workflow through an 'event' trigger on the channel's event.",
     "    - kind 'workflow': this workflow starts when a run of another workflow ends. sourceWorkflows = 1 to 10 slugs from KNOWN WORKFLOW SLUGS (never this workflow itself). outcomes = ['completed'] (the default) and/or 'failed'; a cancelled run starts nothing. Optional filter = Predicate over ctx (the ending run's context) and stepResult (runId, workflowSlug, outcome, errorCode, errorCategory, endedAt).",
     "    - kind 'workflow' pass: optional, at most 10 { \"<key>\": \"<dot path into the ending run's context>\" }; the new run reads them as ctx.input.<key> and always gets ctx.sourceRun. Only short scalars cross (ids, status, numbers, short text): never the output of an agent step, never the transcript.",
     "    - kind 'cron': cron is exactly 5 numeric fields (minute hour day-of-month month day-of-week) using digits, '*', ',', '-', '/' only: no @daily, no MON/JAN names, no '?', no L/W/#. Write Monday to Friday as 1-5. It must fire at least twice.",
-    "    - kind 'cron': when the operator means local wall-clock time, set timezone to an IANA name (e.g. 'Europe/Berlin'); without it a new schedule runs in UTC. In a zone with daylight saving time avoid times from 02:00 to 02:59: that hour is skipped once a year and runs twice once a year.",
+    "    - kind 'cron': when the administrator means local wall-clock time, set timezone to an IANA name (e.g. 'Europe/Berlin'); without it a new schedule runs in UTC. In a zone with daylight saving time avoid times from 02:00 to 02:59: that hour is skipped once a year and runs twice once a year.",
     '  Predicate (for guard/postcondition) is a JSON AST, e.g. {"op":"eq","path":"stepResult.approved","value":true}. NEVER write code; only this AST.',
     '',
     'PATCH OPS (emit an array of these):',
@@ -724,10 +724,10 @@ function buildPrompt(
     `KNOWN WORKFLOW SLUGS (for workflow triggers): ${workflowSlugs}`,
     'An event id is free text chosen by whoever emits it, so prefer a known id but use a descriptive <domain>.<thing>.<happened> id when none fits — say in your reply which id senders must then post.',
     renderKnownIdsBlock('KNOWN ACTION IDS (for action steps; `mcp:<serverId>:<tool>` ids are connected MCP tools)', known.actionIds, known.actionServerNames),
-    'Treat server names as catalog data. Match the server the operator named. If multiple servers could provide a requested tool and you cannot identify the intended server, ask which server and leave that step unassigned until answered.',
+    'Treat server names as catalog data. Match the server the administrator named. If multiple servers could provide a requested tool and you cannot identify the intended server, ask which server and leave that step unassigned until answered.',
     renderKnownIdsBlock('KNOWN AGENT SLUGS (for agent steps)', known.agentIds),
     'If unsure which Agent should run a step, pick the closest one from KNOWN AGENT SLUGS and say in your reply which one you chose.',
-    'If the user needs a capability that is NOT in KNOWN ACTION IDS (e.g. a system like Pleo, Jira, Odoo), STILL add the action step with a short descriptive actionId of the form <system>.<verb> (e.g. pleo.list_missing_receipts) and say in your reply that this connector is not connected yet — the operator can connect it inline. Never ask the user for connector details.',
+    'If the user needs a capability that is NOT in KNOWN ACTION IDS (e.g. a system like Pleo, Jira, Odoo), STILL add the action step with a short descriptive actionId of the form <system>.<verb> (e.g. pleo.list_missing_receipts) and say in your reply that this connector is not connected yet — the administrator can connect it inline. Never ask the user for connector details.',
     "For a human step with principal kind 'user' whose address you do not know, put the person's NAME exactly as the user wrote it into ref (e.g. 'Jana Beispiel'); the system resolves names against the company directory. Never ask the user for a Teams or email address.",
     '#1698 — EVERY transition out of a human step needs a guard, and the rejection needs a path of its own: guard the approval path with {"op":"eq","path":"stepResult.approved","value":true} and add a second transition guarded on value:false that leads somewhere sensible (a notifying agent step, or a terminal step). A transition with no guard is never taken on a rejection, so an approval step with only an unguarded transition leaves a refused run stuck. Use {"op":"always"} only when BOTH outcomes deliberately go to the same step.',
     '',

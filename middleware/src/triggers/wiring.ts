@@ -33,7 +33,7 @@ import { createBatchExecutor, createBatchTriggerSync, type KernelBatchJobRegistr
 import type { ConversationReaders } from './conversationReaders.js';
 import { createProactiveGate, RecipientProfileStore, type RecipientProfile } from './proactiveGate.js';
 import { RecipientGrantStore, targetConversation } from './recipientGrants.js';
-import { TriggerEngine, type OperatorNotice, type TriggerAgentView } from './triggerEngine.js';
+import { TriggerEngine, type AdminNotice, type TriggerAgentView } from './triggerEngine.js';
 import type { TriggerLimits } from './triggerPolicy.js';
 import { conversationContextId, TriggerService, type EventSource } from './triggerService.js';
 import { TriggerStore } from './triggerStore.js';
@@ -107,7 +107,7 @@ export interface TriggerWiring {
   readonly store: TriggerStore;
   readonly service: TriggerService;
   readonly profiles: RecipientProfileStore;
-  /** Operator-granted explicit targets of proactive messages (criterion 24). */
+  /** Administrator-granted explicit targets of proactive messages (criterion 24). */
   readonly grants: RecipientGrantStore;
   readonly worker: TriggerWorker;
   /** Hand an event from any bus to the hooks. Never throws. */
@@ -197,7 +197,7 @@ export function wireTriggers(deps: TriggerWiringDeps): TriggerWiring {
     eventSources,
     checkDataAction: (slug, action) => dataActions.check(slug, action),
     // A proactive message goes to the conversation it was born in, or to a
-    // target an operator granted this agent (criterion 24); the target's
+    // target an administrator granted this agent (criterion 24); the target's
     // readers are checked when the message goes out.
     targetAllowed: (env, target) => grants.allows(env.agentId, target),
     isOwnAuthor: (slug, channel, authorId) => isOwnBotAuthor(deps.ownChannelKey?.(slug, channel), authorId),
@@ -205,7 +205,7 @@ export function wireTriggers(deps: TriggerWiringDeps): TriggerWiring {
     log: deps.log,
   });
 
-  const notifyOperator = (notice: OperatorNotice): void => {
+  const notifyAdmin = (notice: AdminNotice): void => {
     deps.log(`[triggers] NOTICE ${notice.reason}: ${notice.message}`);
     // A routine's row follows a harness pause, so its owner sees it paused
     // (with the reason) and a restart does not lift the pause.
@@ -253,7 +253,7 @@ export function wireTriggers(deps: TriggerWiringDeps): TriggerWiring {
     }),
     resolveAgent: deps.agentBySlug,
     sendWindow: (trigger, now) => gate.sendWindow(trigger, now),
-    notifyOperator,
+    notifyAdmin,
     now: clock,
     log: deps.log,
   });

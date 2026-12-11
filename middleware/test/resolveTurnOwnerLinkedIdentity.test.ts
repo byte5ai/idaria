@@ -1,6 +1,6 @@
 /**
  * ADR-0225 — a plugin channel turn (Telegram: `origin` + `userId`, no minted
- * `channelIdentity`) runs as the account an operator linked its sender to,
+ * `channelIdentity`) runs as the account an administrator linked its sender to,
  * and as the raw channel id while unlinked.
  */
 import { strict as assert } from 'node:assert';

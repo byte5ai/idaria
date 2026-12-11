@@ -52,7 +52,7 @@ describe('public MCP key bindings — the happy path', () => {
    * A tool in BOTH lists is ambiguous about whether it needs
    * `mcp:write:<tool>`. Resolve toward WRITE — the stricter reading. Resolving
    * toward read would silently drop the per-tool write scope requirement from a
-   * tool the operator just marked as a write.
+   * tool the administrator just marked as a write.
    */
   it('a tool listed as both read and write is treated as a WRITE', () => {
     const binding = normalizeBindingRow({

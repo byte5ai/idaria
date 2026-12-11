@@ -1,7 +1,7 @@
 /**
  * People-directory contract — opt-in per channel-kind plugin.
  *
- * Conductor human steps address a person by `principal.ref`. Operators know
+ * Conductor human steps address a person by `principal.ref`. Administrators know
  * people by name ("Eskalation an Jane Doe"), the platform knows them by
  * routing key (Teams: email/UPN, Slack: member id, Discord: user id). The
  * channel plugin is the only party that can translate one into the other —
@@ -57,7 +57,7 @@ export type PeopleDirectoryLookup =
   | {
       readonly outcome: 'unavailable';
       readonly code: PeopleDirectoryUnavailableCode;
-      /** Operator-readable. Belongs in logs, never in an HTTP body. */
+      /** Administrator-readable. Belongs in logs, never in an HTTP body. */
       readonly message: string;
     };
 

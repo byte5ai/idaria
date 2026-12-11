@@ -421,7 +421,7 @@ describe('bootstrapMemoryFromEnv — env→config reconcile', () => {
   // The `bootstrap` flow originally wrote `dev_memory_endpoints_enabled`
   // into the @idaria/memory plugin's config exactly once (on first ever
   // boot). Subsequent boots returned early on `registry.has(MEMORY_TOOL_ID)`
-  // — so operators who flipped `DEV_ENDPOINTS_ENABLED=true` in `.env`
+  // — so administrators who flipped `DEV_ENDPOINTS_ENABLED=true` in `.env`
   // after first boot saw no effect and the local Next-UI's `/api/dev/memory`
   // route stayed dark. This suite pins the reconcile path so the env
   // var stays authoritative on every boot.
@@ -531,10 +531,10 @@ describe('bootstrapMemoryFromEnv — env→config reconcile', () => {
     );
   });
 
-  it('preserves operator-owned config keys (seed_dir, seed_mode) during reconcile', async () => {
+  it('preserves administrator-owned config keys (seed_dir, seed_mode) during reconcile', async () => {
     // The reconcile path may NOT clobber non-env-derived config. Only
     // `dev_memory_endpoints_enabled` is the env-driven flag; other
-    // values are operator-managed after first boot.
+    // values are administrator-managed after first boot.
     const reg = new InMemoryInstalledRegistry();
     await reg.register({
       id: MEMORY_ID,
@@ -542,7 +542,7 @@ describe('bootstrapMemoryFromEnv — env→config reconcile', () => {
       installed_at: '2026-04-29T00:00:00Z',
       status: 'active',
       config: {
-        seed_dir: '/operator/picked/seed',
+        seed_dir: '/admin/picked/seed',
         seed_mode: 'always',
         dev_memory_endpoints_enabled: 'false',
       },
@@ -560,7 +560,7 @@ describe('bootstrapMemoryFromEnv — env→config reconcile', () => {
     });
 
     const entry = reg.get(MEMORY_ID);
-    assert.equal(entry?.config?.['seed_dir'], '/operator/picked/seed');
+    assert.equal(entry?.config?.['seed_dir'], '/admin/picked/seed');
     assert.equal(entry?.config?.['seed_mode'], 'always');
     assert.equal(entry?.config?.['dev_memory_endpoints_enabled'], 'true');
   });
@@ -771,7 +771,7 @@ describe('memoryStore provider selection', () => {
 
   it('persisted memory_backend=postgres (UI choice) overrides the inmemory env value', async () => {
     const reg = new InMemoryInstalledRegistry();
-    // Operator switched to postgres via UI — choice persisted on the entry.
+    // Administrator switched to postgres via UI — choice persisted on the entry.
     await seedActive(reg, MEMORY_PG_ID, { memory_backend: 'postgres' });
     await bootstrapMemoryFromEnv(
       memDeps(reg, memCfg({ backend: 'inmemory', databaseUrl: 'postgres://x' })),
@@ -786,7 +786,7 @@ describe('memoryStore provider selection', () => {
 
   it('#1834: a UI switch to inmemory survives every later boot, not just one', async () => {
     const reg = new InMemoryInstalledRegistry();
-    // Operator saved "inmemory" on the running Postgres provider's entry.
+    // Administrator saved "inmemory" on the running Postgres provider's entry.
     await seedActive(reg, MEMORY_PG_ID, { memory_backend: 'inmemory' });
     const cfg = memCfg({ databaseUrl: 'postgres://x' });
     await bootstrapMemoryFromEnv(memDeps(reg, cfg));
@@ -822,7 +822,7 @@ describe('memoryStore provider selection', () => {
     assert.equal(
       reg.get(MEMORY_ID)?.config?.['memory_backend'],
       'postgres',
-      'the operator choice is not lost by the fallback',
+      'the administrator choice is not lost by the fallback',
     );
     await bootstrapMemoryFromEnv(
       memDeps(reg, memCfg({ databaseUrl: 'postgres://x' })),
@@ -861,7 +861,7 @@ describe('memoryStore provider selection', () => {
 
   it('knowledge-graph dual-active conflict self-heals to the DATABASE_URL-selected backend', async () => {
     // R2/1.1: a persisted both-active state (both KG siblings installed) is
-    // not a valid operator state and causes capability resolution to route
+    // not a valid administrator state and causes capability resolution to route
     // KG reads/writes non-deterministically between the two backends — the
     // "KG doesn't work between sessions" symptom. Bootstrap must self-heal by
     // removing the non-selected sibling and keeping the env-selected one.
@@ -954,10 +954,10 @@ describe('memoryStore provider selection', () => {
     assert.equal(reg.get(KG_INMEMORY), undefined, 'volatile inmemory removed, not neon');
   });
 
-  it('knowledge-graph preserves a genuine operator switch (only the sibling installed)', async () => {
-    // Operator-Switch-Story: only ONE provider installed at a time. When only
+  it('knowledge-graph preserves a genuine administrator switch (only the sibling installed)', async () => {
+    // Administrator-Switch-Story: only ONE provider installed at a time. When only
     // the sibling (inmemory) is present while DATABASE_URL is set, that is a
-    // deliberate operator choice — bootstrap must NOT auto-flip to neon.
+    // deliberate administrator choice — bootstrap must NOT auto-flip to neon.
     const KG_INMEMORY = '@idaria/knowledge-graph-inmemory';
     const KG_NEON = '@idaria/knowledge-graph-neon';
     const kgCatalog = makeCatalog([
@@ -970,7 +970,7 @@ describe('memoryStore provider selection', () => {
     } as unknown as SecretVault;
 
     const reg = new InMemoryInstalledRegistry();
-    await seedActive(reg, KG_INMEMORY); // operator chose inmemory
+    await seedActive(reg, KG_INMEMORY); // administrator chose inmemory
     await bootstrapKnowledgeGraphFromEnv({
       config: { DATABASE_URL: 'postgres://x', GRAPH_TENANT_ID: 'default' } as unknown as Config,
       catalog: kgCatalog,
@@ -978,7 +978,7 @@ describe('memoryStore provider selection', () => {
       vault: kgVault,
       log: () => {},
     });
-    assert.equal(reg.get(KG_INMEMORY)?.status, 'active', 'operator-chosen inmemory preserved');
+    assert.equal(reg.get(KG_INMEMORY)?.status, 'active', 'admin-chosen inmemory preserved');
     assert.equal(reg.get(KG_NEON), undefined, 'no auto-flip to neon');
   });
 
@@ -1067,14 +1067,14 @@ describe('bootstrapEmbeddingsFromEnv — env→config reconcile (overlay-on-exis
     assert.equal(logs.some((l) => l.includes('reconciled')), false, 'no rewrite when already correct');
   });
 
-  it('leaves operator config untouched when no OLLAMA_BASE_URL env is set', async () => {
+  it('leaves administrator config untouched when no OLLAMA_BASE_URL env is set', async () => {
     const reg = new InMemoryInstalledRegistry();
-    await seedEmb(reg, { ollama_base_url: 'http://operator-set:11434' });
+    await seedEmb(reg, { ollama_base_url: 'http://admin-set:11434' });
     await bootstrapEmbeddingsFromEnv(embDeps(reg, embCfg({})));
     assert.equal(
       reg.get(EMB_ID)?.config?.['ollama_base_url'],
-      'http://operator-set:11434',
-      'env-unset must not clobber operator config',
+      'http://admin-set:11434',
+      'env-unset must not clobber administrator config',
     );
   });
 
@@ -1086,15 +1086,15 @@ describe('bootstrapEmbeddingsFromEnv — env→config reconcile (overlay-on-exis
     assert.equal(reg.get(EMB_ID)?.config?.['ollama_model'], 'mxbai-embed-large');
   });
 
-  it('keeps an operator model and logs the shadowed variable (ADR-0193)', async () => {
+  it('keeps an administrator model and logs the shadowed variable (ADR-0193)', async () => {
     const reg = new InMemoryInstalledRegistry();
-    await seedEmb(reg, { ollama_base_url: 'http://ollama:11434', ollama_model: 'operator-model' });
+    await seedEmb(reg, { ollama_base_url: 'http://ollama:11434', ollama_model: 'admin-model' });
     const logs: string[] = [];
     await bootstrapEmbeddingsFromEnv({
       ...embDeps(reg, embCfg({ url: 'http://ollama:11434', model: 'nomic-embed-text' })),
       log: (m: string) => logs.push(m),
     });
-    assert.equal(reg.get(EMB_ID)?.config?.['ollama_model'], 'operator-model');
+    assert.equal(reg.get(EMB_ID)?.config?.['ollama_model'], 'admin-model');
     assert.ok(logs.some((l) => l.includes("OLLAMA_EMBEDDING_MODEL='nomic-embed-text' is ignored")));
   });
 
@@ -1116,13 +1116,13 @@ describe('bootstrapEmbeddingsFromEnv — env→config reconcile (overlay-on-exis
     assert.equal(reg.get(EMB_ID)?.config?.['max_concurrent'], '2', 'the kernel default, not the plugin\'s 4');
   });
 
-  it('preserves unrelated operator config keys through the reconcile (wholesale register)', async () => {
+  it('preserves unrelated administrator config keys through the reconcile (wholesale register)', async () => {
     const reg = new InMemoryInstalledRegistry();
-    await seedEmb(reg, { some_operator_key: 'keep-me' });
+    await seedEmb(reg, { some_admin_key: 'keep-me' });
     await bootstrapEmbeddingsFromEnv(embDeps(reg, embCfg({ url: 'http://ollama:11434' })));
     const cfg = reg.get(EMB_ID)?.config;
     assert.equal(cfg?.['ollama_base_url'], 'http://ollama:11434', 'url activated');
-    assert.equal(cfg?.['some_operator_key'], 'keep-me', 'unrelated key survives the register spread');
+    assert.equal(cfg?.['some_admin_key'], 'keep-me', 'unrelated key survives the register spread');
   });
 });
 

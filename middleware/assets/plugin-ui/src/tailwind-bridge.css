@@ -1,8 +1,8 @@
 /* -------------------------------------------------------------------------- */
 /* Tailwind token bridge (Lume) — plugin UI vocabulary source (ADR 0066).      */
 /*                                                                            */
-/* Extracted out of the operator UI's `globals.css` for epic #470 C8           */
-/* (plan.md §4.3a). Since the operator UI moved to `byte5ai/idaria-admin`,     */
+/* Extracted out of the admin UI's `globals.css` for epic #470 C8           */
+/* (plan.md §4.3a). Since the admin UI moved to `byte5ai/idaria-admin`,     */
 /* this copy is the frozen source of the generated plugin stylesheet           */
 /* (`middleware/assets/plugin-ui/plugin-ui.css`, built by                      */
 /* `middleware/scripts/build-plugin-ui-css.mjs`). It maps the Lume tokens onto */

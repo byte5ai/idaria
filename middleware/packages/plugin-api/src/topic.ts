@@ -1,14 +1,14 @@
 /**
  * @idaria/plugin-api — Topic clustering capability (KG-ACL Slice 11).
  *
- * Operator-triggered pass that clusters MemorableKnowledge nodes by
+ * Administrator-triggered pass that clusters MemorableKnowledge nodes by
  * their embedding (connected-components on cosine similarity above a
  * threshold). Each non-trivial cluster becomes a `Topic` node with a
  * Haiku-generated name + description; member MKs are wired in via
  * `HAS_TOPIC` edges.
  *
  * Re-cluster is destructive: the trigger deletes all existing Topics
- * + edges for the tenant and rebuilds them. Operator browses the
+ * + edges for the tenant and rebuilds them. Administrator browses the
  * result at `/admin/topics`.
  *
  * A topic's name and description are written from its members'

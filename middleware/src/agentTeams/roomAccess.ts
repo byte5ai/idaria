@@ -7,15 +7,15 @@
  * use the agent in that room (item 1–3). People who join later are covered
  * only when a person entitled to it added them (item 5). The access ends for
  * a person who leaves, for everyone when the bot leaves or the agent is
- * deleted, and when the operator takes it back (item 8, 10).
+ * deleted, and when the administrator takes it back (item 8, 10).
  *
  * Who gave it is part of every row: routing counts a row only while its giver
  * may still use the agent by its own availability (item 7, checked by the
  * router on every turn). Room access is never read to decide who may GIVE an
  * agent: `mayGive` is the agent's own availability, nothing else.
  *
- * An operator who binds a conversation to an agent gives its people the
- * agent the same way (item 12, `onBound`): given by the operator, `bound`,
+ * An administrator who binds a conversation to an agent gives its people the
+ * agent the same way (item 12, `onBound`): given by the administrator, `bound`,
  * ended when the binding goes (`onUnbound`; the router also checks on every
  * turn that the binding still names the agent).
  *
@@ -57,7 +57,7 @@ const MAX_AUDITED_PRINCIPALS = 1000;
 const PERSON_LEFT = 'the person left the room';
 const BOT_LEFT = 'the bot left the room';
 const AGENT_DELETED = 'the agent was deleted';
-const TAKEN_BACK = 'taken back by the operator';
+const TAKEN_BACK = 'taken back by the admin';
 const NOT_ON_NEW_ROSTER = 'not on the roster of a new invitation';
 const UNBOUND = 'the binding was removed or names another agent';
 
@@ -175,7 +175,7 @@ export class RoomAccess {
 
   /**
    * Items 1–4: the agent's own bot was added to a room by `inviter` (the
-   * person of ADR-0386 item 2, the operator for an install the kernel did).
+   * person of ADR-0386 item 2, the administrator for an install the kernel did).
    * The caller has ruled out a person's own chat, `bot_present`, the default
    * bot and a member bot the kernel brought in.
    */
@@ -204,27 +204,27 @@ export class RoomAccess {
   }
 
   /**
-   * Item 10: the operator reads the roster now and covers the people on it,
-   * as the giver (`operator`: it rests on nobody). Fails like an invitation
+   * Item 10: the administrator reads the roster now and covers the people on it,
+   * as the giver (`admin`: it rests on nobody). Fails like an invitation
    * when the roster is not complete.
    */
-  async refreshByOperator(
+  async refreshByAdmin(
     place: RoomAccessPlaceRef,
     agent: RoomAccessAgent,
-    operator: string,
+    admin: string,
     actor: AuditActor,
   ): Promise<RoomAccessResult> {
     const roster = await this.readRoster(place, agent);
     if (!roster.ok) {
       const result: RoomAccessResult = { outcome: 'roster_unavailable', detail: roster.detail, covered: 0, notCovered: 0, uncovered: [] };
       await this.deps.presence.note(place.channelType, place.conversationId, agent.id, result);
-      await this.audit(agent, place, actor, { event: 'refused', given_by: operator, outcome: result.outcome, reason: roster.detail });
+      await this.audit(agent, place, actor, { event: 'refused', given_by: admin, outcome: result.outcome, reason: roster.detail });
       return result;
     }
-    return this.coverRoster(place, agent, roster.people, operator, 'operator', actor);
+    return this.coverRoster(place, agent, roster.people, admin, 'admin', actor);
   }
 
-  /** Item 10: the operator takes the access back for everyone in the room. */
+  /** Item 10: the administrator takes the access back for everyone in the room. */
   async revoke(place: RoomAccessPlaceRef, agent: RoomAccessAgent, actor: AuditActor): Promise<readonly RoomAccessRow[]> {
     const ended = await this.deps.store.endIn(
       { channelType: place.channelType, rooms: [place.conversationId] },
@@ -237,28 +237,28 @@ export class RoomAccess {
   }
 
   /**
-   * Item 12: an operator bound this conversation to the agent. The people on
-   * its complete roster get the agent there, given by the operator, only
-   * when the operator may use the agent by its own availability. The binding
+   * Item 12: an administrator bound this conversation to the agent. The people on
+   * its complete roster get the agent there, given by the administrator, only
+   * when the administrator may use the agent by its own availability. The binding
    * itself is the caller's; it stands whatever this answers.
    */
   async onBound(
     place: RoomAccessPlaceRef,
     agent: RoomAccessAgent,
-    operator: string | undefined,
+    admin: string | undefined,
     actor: AuditActor,
   ): Promise<RoomAccessBindResult> {
     const refuse = async (status: RoomAccessOutcome, detail: string): Promise<RoomAccessBindResult> => {
-      await this.audit(agent, place, actor, { event: 'refused', how: 'bound', given_by: operator ?? null, outcome: status, reason: detail });
+      await this.audit(agent, place, actor, { event: 'refused', how: 'bound', given_by: admin ?? null, outcome: status, reason: detail });
       return { status, covered: 0, notCovered: 0, detail };
     };
-    if (operator === undefined) return refuse('inviter_unknown', 'the signed-in operator has no principal');
-    if (!this.deps.mayGive(agent.id, { channelType: place.channelType, principal: operator })) {
-      return refuse('inviter_not_available', 'the operator may not use the agent by its own availability, so the binding gives nobody the agent');
+    if (admin === undefined) return refuse('inviter_unknown', 'the signed-in administrator has no principal');
+    if (!this.deps.mayGive(agent.id, { channelType: place.channelType, principal: admin })) {
+      return refuse('inviter_not_available', 'the administrator may not use the agent by its own availability, so the binding gives nobody the agent');
     }
     const roster = await this.readRoster(place, agent, { orDefaultIdentity: true });
     if (!roster.ok) return refuse('roster_unavailable', roster.detail);
-    const result = await this.coverRoster(place, agent, roster.people, operator, 'bound', actor);
+    const result = await this.coverRoster(place, agent, roster.people, admin, 'bound', actor);
     return { status: result.outcome, covered: result.covered, notCovered: result.notCovered };
   }
 

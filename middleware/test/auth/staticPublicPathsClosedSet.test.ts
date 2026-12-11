@@ -66,8 +66,8 @@ const CORE_OWNED_EXEMPTIONS: ReadonlyArray<{
   {
     path: '/api/v1/auth/login',
     why:
-      'operator sign-in and the first-user wizard (/api/v1/auth/setup, gated by the ' +
-      "operator's setup token) — there is no session yet",
+      'admin sign-in and the first-user wizard (/api/v1/auth/setup, gated by the ' +
+      "admin's setup token) — there is no session yet",
   },
   { path: '/api/auth/callback', why: 'legacy auth prefix' },
   {
@@ -131,7 +131,7 @@ describe('publicPaths — the static allowlist is a closed, core-owned set (#470
       'Each entry here is an unauthenticated-until-the-handler-says-otherwise ' +
         'surface, so each one needs a named owner in CORE_OWNED_EXEMPTIONS. A ' +
         'plugin that needs a public path declares it in permissions.public_paths ' +
-        'and the operator consents (platform/publicPathGrants.ts) — core does not ' +
+        'and the administrator consents (platform/publicPathGrants.ts) — core does not ' +
         'carry it. Adding an entry means adding a row above and saying why.',
     );
 
@@ -197,7 +197,7 @@ describe('publicPaths — a path off the closed set 401s before routing (#470 C1
       createRequireAuth({
         identity: requestIdentity,
         signingKey: new Uint8Array(64).fill(9),
-        whitelist: new EmailWhitelist('operator@example.com'),
+        whitelist: new EmailWhitelist('admin@example.com'),
         publicPaths: publicPaths(),
       }),
       // Nothing is mounted underneath, deliberately: the guard must answer
@@ -250,7 +250,7 @@ describe('publicPaths — a path off the closed set 401s before routing (#470 C1
   });
 
   /**
-   * Shapes an unauthenticated, non-operator caller arrives with: a process
+   * Shapes an unauthenticated, non-administrator caller arrives with: a process
    * holding a bearer token, a provider finishing a redirect, a plugin's own
    * namespaced route. None is matched by the closed set, so each must 401 —
    * and so must anything else off that list, which is the property C12 relies
@@ -277,7 +277,7 @@ describe('publicPaths — a path off the closed set 401s before routing (#470 C1
         res.status,
         401,
         `${path} is not on the closed allowlist, so it must never reach a router ` +
-          'unauthenticated. An operator-consented grant (platform/publicPathMount.ts) ' +
+          'unauthenticated. An administrator-consented grant (platform/publicPathMount.ts) ' +
           'is the only way to make it public, and that mount terminates in the ' +
           'owning plugin instead of passing the request on.',
       );

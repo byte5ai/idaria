@@ -213,7 +213,7 @@ describe('#470 C7 — permissions.sql parsing', () => {
 
   it('drops the whole block when the ledger is not ownable — fail closed', () => {
     // Dropping is the safe direction: no block means no permission, which is
-    // one fewer plugin holding the operator's database, never one more.
+    // one fewer plugin holding the administrator's database, never one more.
     assert.equal(
       parseSqlPermission({ ledger: 'plg_acme_other_mig' }, PLUGIN, silently),
       undefined,
@@ -263,14 +263,14 @@ describe('#470 C7 — pool-gate decision table', () => {
       'undeclared',
     );
     // Granting a plugin that never declared still does not open the pool: the
-    // operator cannot have consented to a request that was never shown.
+    // administrator cannot have consented to a request that was never shown.
     assert.equal(
       classifySqlAccess({ ...base, declared: undefined, granted: true }),
       'undeclared',
     );
   });
 
-  it('declared but ungranted → ungranted (the OPERATOR fixes this)', () => {
+  it('declared but ungranted → ungranted (the ADMINISTRATOR fixes this)', () => {
     assert.equal(
       classifySqlAccess({ ...base, declared, granted: false }),
       'ungranted',
@@ -303,7 +303,7 @@ describe('#470 C7 — pool-gate decision table', () => {
   });
 
   it('#794 — the BUNDLED ramp covers a plugin that did C2b\'s work correctly', () => {
-    // The #794 shape exactly: `permissions.sql` declared, no operator grant
+    // The #794 shape exactly: `permissions.sql` declared, no administrator grant
     // (nothing in `src/` calls `grant()` yet), and NOT on C2b's list precisely
     // because its `requires:` is correct. Before the bundled ramp this fell
     // through to `ungranted` and threw on the boot path.
@@ -400,8 +400,8 @@ describe('#470 C7 — createSqlGate', () => {
         assert.ok(err instanceof SqlPermissionError);
         assert.equal(err.reason, 'ungranted');
         // The two reasons must not read alike — one is the author's to fix,
-        // the other the operator's.
-        assert.match(err.message, /operator has not granted/);
+        // the other the administrator's.
+        assert.match(err.message, /admin has not granted/);
         return true;
       },
     );
@@ -428,7 +428,7 @@ describe('#470 C7 — createSqlGate', () => {
     // consequence is security-relevant and easy to miss: deleting the row via
     // `PluginSqlGrantStore.revoke()` does NOT reach into a plugin that is
     // already running — the gate it holds is a closure over the boolean taken
-    // at activate time. Revocation stops the NEXT activation; an operator who
+    // at activate time. Revocation stops the NEXT activation; an administrator who
     // needs access gone now must deactivate/reactivate.
     //
     // This test exists so that changing that — in either direction, to a live

@@ -30,7 +30,7 @@
  *    body carries `agent_id` and `agent_name`. Domain
  *    rejections (unknown / not askable / revoked credential) → 400; any
  *    other failure → 500 with a generic message.
- *  - **approve / deny** — owner-only (maintainer decision D2: no operator
+ *  - **approve / deny** — owner-only (maintainer decision D2: no administrator
  *    break-glass). Unknown id → 404; session ≠ `ask.owner` → 403
  *    `credential_ask.forbidden`; not actionable (resolved, expired, or the
  *    credential was revoked since the ask) → 409. `ask.owner` is immutable
@@ -42,7 +42,7 @@
  * credential's owner must be stored as `user:<idaria_user_id>`, or nobody
  * can ever approve an ask against it.
  *
- * There is deliberately no "list all asks" / operator-wide endpoint here:
+ * There is deliberately no "list all asks" / administrator-wide endpoint here:
  * every read is scoped to the session principal — an owner sees what is
  * addressed to them, a requester sees what they asked for.
  */
@@ -72,7 +72,7 @@ export interface CredentialAskRoutesDeps {
    *  owner sees through which agent the permission would hold. Throws when
    *  the agents cannot be read (create then answers 503). */
   readonly agentById?: (agentId: string) => { readonly name: string } | undefined;
-  /** ADR-0394 — whether an operator attached the credential to the agent
+  /** ADR-0394 — whether an administrator attached the credential to the agent
    *  (`agent_credential_grants`). When wired, create refuses an agent that
    *  could not use the credential anyway, as the `credential_ask` tool does. */
   readonly agentHoldsCredential?: (agentId: string, credentialId: string) => Promise<boolean>;

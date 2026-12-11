@@ -482,7 +482,7 @@ describe('#2088 archetype plugin database', { skip: !pgAvailable }, () => {
           err.code === 'not_isolated' &&
           err.message.includes(NAMES.migrationRole) &&
           err.message.includes('in schema public') &&
-          // The operator can run the fix as it stands.
+          // The administrator can run the fix as it stands.
           err.message.includes(`REVOKE CREATE ON SCHEMA "public" FROM "${NAMES.migrationRole}"`) &&
           err.message.length <= 500,
       );

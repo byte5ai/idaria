@@ -11,7 +11,7 @@
  * Like the password layer it applies only to an address a trusted proxy
  * vouched for (`AUTH_LOGIN_CLIENT_ADDRESS` = `xff:<n>` / `header:<name>`; Fly
  * sets `header:Fly-Client-IP`). The shared TCP peer skips it: one sender
- * filling that bucket would lock every operator out of the break-glass
+ * filling that bucket would lock every administrator out of the break-glass
  * surface. In-memory, per process; a restart empties it.
  */
 import type { Request } from 'express';
@@ -101,7 +101,7 @@ export function createAdminTokenThrottle(opts: AdminTokenThrottleOptions): Admin
  * Boot-time lines for an ADMIN_TOKEN the throttle cannot protect. With
  * `AUTH_LOGIN_CLIENT_ADDRESS=socket` every request comes from the shared TCP
  * peer, which is never braked (see the file comment), so the token's length
- * is the only defence. That stays the accepted trade-off; the operator is told
+ * is the only defence. That stays the accepted trade-off; the administrator is told
  * once at boot instead of finding out from the security docs. Empty for no
  * token or a vouched client address.
  */

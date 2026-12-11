@@ -1,7 +1,7 @@
 /**
  * @idaria/orchestrator-extras — Topic clustering (KG-ACL Slice 11).
  *
- * Operator-triggered pass that:
+ * Administrator-triggered pass that:
  *   1. Pulls every MK with a populated embedding.
  *   2. Splits them by owner set (`acl_owners`, ADR 0045): a topic's name and
  *      description are written from its members' summaries, so a topic only
@@ -355,7 +355,7 @@ export function createTopicClusteringService(
     for (const groups of components) {
       const eligibleGroups = groups
         .filter((group) => group.length >= minClusterSize)
-        // Largest first so the operator sees meaningful clusters at the
+        // Largest first so the administrator sees meaningful clusters at the
         // top of the eventual list (the KG layer's `listTopics` also
         // orders by member_count DESC).
         .sort((a, b) => b.length - a.length);

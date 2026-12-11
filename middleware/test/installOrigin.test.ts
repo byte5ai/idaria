@@ -2,25 +2,25 @@
  * #1089 — who installed it, not what it is.
  *
  * The onboarding surfaces ("Erste Schritte" step 3, the store's profile
- * modal) need to distinguish a plugin the operator installed from one the
+ * modal) need to distinguish a plugin the administrator installed from one the
  * kernel auto-installed at boot. The registry could not answer that: it
  * records id/version/timestamps/status/config and nothing about the writer,
- * so 16 bootstrap entries read exactly like 16 operator installs.
+ * so 16 bootstrap entries read exactly like 16 administrator installs.
  *
  * The catalog's `origin: 'bundled' | 'installed'` (#794) is NOT that answer —
  * it says whether a package ships inside the image. Bundled packages that the
- * operator installs by hand exist on purpose (the KG providers and the
+ * administrator installs by hand exist on purpose (the KG providers and the
  * memoryStore alternatives are skipped by `bootstrapBuiltInPackages` exactly
- * so the operator owns that choice), so a catalog-origin rule would leave
- * step 3 open forever for those operators. Hence a field on the registry
+ * so the administrator owns that choice), so a catalog-origin rule would leave
+ * step 3 open forever for those administrators. Hence a field on the registry
  * entry, written where the write happens.
  *
  * Back-compat is the interesting half: registry files predate the field, and
  * those entries are deliberately NOT backfilled. The only evidence left after
  * the fact is whether the image ships the package, which is wrong for exactly
- * the entries that prove an operator did something — the KG providers and the
+ * the entries that prove an administrator did something — the KG providers and the
  * memoryStore alternatives ship in the image and are skipped by the boot
- * auto-install so the operator installs them by hand. An absent origin
+ * auto-install so the administrator installs them by hand. An absent origin
  * therefore means "not attributable", and the web-ui falls back to counting
  * every installed plugin, i.e. the pre-#1089 behaviour.
  */
@@ -171,7 +171,7 @@ describe('#1089 · the env-driven bootstraps stamp bundled', () => {
   // Six of the sixteen boot entries on a default Compose deploy come from the
   // env-driven installers, not from bootstrapBuiltInPackages. `origin` is
   // optional, so typecheck cannot catch a dropped stamp, and a missing origin
-  // counts as an operator install — the #1089 bug, back with CI green.
+  // counts as an administrator install — the #1089 bug, back with CI green.
   const vault = {
     ...noopVault,
     get: async () => undefined,
@@ -292,11 +292,11 @@ describe('#1089 · every fresh bootstrap write is stamped (source guard)', () =>
 });
 
 // ---------------------------------------------------------------------------
-// operator writes
+// administrator writes
 // ---------------------------------------------------------------------------
 
-describe('#1089 · InstallService stamps operator', () => {
-  void it('records origin operator for a hub/ZIP install', async () => {
+describe('#1089 · InstallService stamps admin', () => {
+  void it('records origin administrator for a hub/ZIP install', async () => {
     const registry = new InMemoryInstalledRegistry();
     const service = new InstallService({
       catalog: fakeCatalog([plugin('@om/hub-install')]),
@@ -308,11 +308,11 @@ describe('#1089 · InstallService stamps operator', () => {
     await service.configure(job.id, {});
 
     assert.equal(registry.get('@om/hub-install')?.status, 'active');
-    assert.equal(registry.get('@om/hub-install')?.origin, 'operator');
+    assert.equal(registry.get('@om/hub-install')?.origin, 'admin');
   });
 
-  void it('stamps operator even for an id the image ships', async () => {
-    // The operator uninstalled a built-in and installed it again by hand. The
+  void it('stamps administrator even for an id the image ships', async () => {
+    // The administrator uninstalled a built-in and installed it again by hand. The
     // catalog still calls the id bundled; the write does not.
     const registry = new InMemoryInstalledRegistry();
     const service = new InstallService({
@@ -324,7 +324,7 @@ describe('#1089 · InstallService stamps operator', () => {
     const job = service.create('@om/bundled-id');
     await service.configure(job.id, {});
 
-    assert.equal(registry.get('@om/bundled-id')?.origin, 'operator');
+    assert.equal(registry.get('@om/bundled-id')?.origin, 'admin');
   });
 });
 
@@ -339,7 +339,7 @@ describe('#1089 · store router projects install_origin', () => {
 
   before(async () => {
     await registry.register(entry('@om/bundled', { origin: 'bundled' }));
-    await registry.register(entry('@om/operator', { origin: 'operator' }));
+    await registry.register(entry('@om/admin', { origin: 'admin' }));
     await registry.register(entry('@om/legacy'));
     const app = express();
     app.use(
@@ -347,7 +347,7 @@ describe('#1089 · store router projects install_origin', () => {
       createStoreRouter({
         catalog: fakeCatalog([
           plugin('@om/bundled'),
-          plugin('@om/operator'),
+          plugin('@om/admin'),
           plugin('@om/legacy'),
           plugin('@om/uninstalled'),
         ]),
@@ -369,9 +369,9 @@ describe('#1089 · store router projects install_origin', () => {
     const byId = new Map(body.items.map((p) => [p.id, p]));
 
     assert.equal(byId.get('@om/bundled')?.install_origin, 'bundled');
-    assert.equal(byId.get('@om/operator')?.install_origin, 'operator');
+    assert.equal(byId.get('@om/admin')?.install_origin, 'admin');
     assert.equal(byId.get('@om/bundled')?.install_state, 'installed');
-    assert.equal(byId.get('@om/operator')?.install_state, 'installed');
+    assert.equal(byId.get('@om/admin')?.install_state, 'installed');
   });
 
   void it('omits install_origin for an entry written before the field', async () => {

@@ -37,7 +37,7 @@ const FAST_PATH_TOOL_ID = '@idaria/fast-path';
 /** Providers whose API keys are mirrored into the canvas plugin's scope. */
 const MIRRORED_PROVIDERS = ['anthropic', 'openai', 'mistral'] as const;
 
-// S+11-2b / OM-87: KG providers are operator-managed (RequiresWizard / install
+// S+11-2b / OM-87: KG providers are administrator-managed (RequiresWizard / install
 // UI); `bootstrapKnowledgeGraphFromEnv` handles the initial backend selection.
 // This list is the opt-in policy, including when no provider is active: the
 // catch-all must not make that selection with `config={}`. Capability safety
@@ -63,7 +63,7 @@ const KNOWLEDGE_GRAPH_PROVIDER_IDS_SKIP_AUTO_INSTALL = new Set<string>([
  * memoryStore@1` (mutual exclusion). `bootstrapMemoryFromEnv` is the SOLE
  * authoritative installer for them: it selects the backend, installs the
  * chosen provider, and removes the other. The built-in catch-all skips BOTH
- * as opt-in policy: backend choice belongs to this installer and the operator
+ * as opt-in policy: backend choice belongs to this installer and the administrator
  * UI, even when neither provider is active. Its generic collision check is
  * the safety net for all capabilities (#1053); this list does not implement
  * a second, memoryStore-specific collision rule.
@@ -84,7 +84,7 @@ const MEMORY_STORE_PROVIDER_IDS_SKIP_AUTO_INSTALL = new Set<string>([
  *   3. Bootstrap only writes. It never reads from the vault first to "merge"
  *      — if the agent is already installed, we skip entirely. That preserves
  *      the user's explicitly-entered values from the install UI.
- *   4. Logs loudly. The first time it migrates, the operator sees exactly
+ *   4. Logs loudly. The first time it migrates, the administrator sees exactly
  *      which agent and which keys were moved.
  */
 
@@ -107,7 +107,7 @@ export interface BootstrapDeps {
    */
   onPluginRemoved?: (pluginId: string) => void;
   /**
-   * #1481 — built-ins the operator uninstalled on purpose. The boot seeders
+   * #1481 — built-ins the administrator uninstalled on purpose. The boot seeders
    * skip these instead of re-installing them with manifest defaults. Absent →
    * every built-in is seeded as before.
    */
@@ -127,7 +127,7 @@ export interface BootstrapDeps {
   env?: NodeJS.ProcessEnv;
 }
 
-/** #1481 — true (and logged) when the operator uninstalled this built-in. */
+/** #1481 — true (and logged) when the administrator uninstalled this built-in. */
 function isOptedOut(
   deps: BootstrapDeps,
   pluginId: string,
@@ -135,7 +135,7 @@ function isOptedOut(
 ): boolean {
   if (!deps.builtInOptOuts?.has(pluginId)) return false;
   log(
-    `[bootstrap] built-in ${pluginId} skipped — the operator uninstalled it (install it from the Store to bring it back)`,
+    `[bootstrap] built-in ${pluginId} skipped — the administrator uninstalled it (install it from the Store to bring it back)`,
   );
   return true;
 }
@@ -166,7 +166,7 @@ async function removeAutoProvider(
 //
 // Plugins whose activation failed past the circuit-breaker threshold flip
 // to `status: 'errored'` and are skipped on subsequent boots. Without an
-// auto-reset path they stay stuck forever — even after the operator has
+// auto-reset path they stay stuck forever — even after the administrator has
 // fixed the underlying issue. This function runs at boot, before
 // `toolPluginRuntime.activateAllInstalled`, and lifts errored entries that
 // are clearly fixable.
@@ -174,7 +174,7 @@ async function removeAutoProvider(
 // John's architecture (Briefing-Fork-#5): file-mtime OR cap-resolution.
 //
 //   - File-mtime path: if the package's `manifest.yaml` was modified more
-//     recently than `last_activation_error_at`, the operator has clearly
+//     recently than `last_activation_error_at`, the administrator has clearly
 //     touched the plugin (likely the fix). We don't try to be clever
 //     about whether the change actually addresses the failure — the
 //     activation will be re-tried, and if it fails again the circuit
@@ -183,7 +183,7 @@ async function removeAutoProvider(
 //   - Capability-resolution path: if the entry recorded
 //     `unresolved_requires` on its last failed activation, we re-check
 //     whether every cap is now provided by an active installed plugin.
-//     If yes (operator installed the missing provider in the meantime),
+//     If yes (administrator installed the missing provider in the meantime),
 //     reset. We deliberately check *active* providers only — an
 //     `errored`/`inactive` provider doesn't satisfy the contract.
 
@@ -244,7 +244,7 @@ async function maybeMtimeReason(
       return `manifest.yaml mtime ${mtimeIso} > last_activation_error_at ${entry.last_activation_error_at}`;
     }
   } catch {
-    // Missing manifest — stay stuck. Operator may have removed the
+    // Missing manifest — stay stuck. Administrator may have removed the
     // package entirely; unrelated cleanup will surface that.
   }
   return null;
@@ -276,7 +276,7 @@ function maybeTransientErrorReason(entry: InstalledAgent): string | null {
   if (!err) return null;
   // #2088 — the plugin's own database could not be set up or was not
   // isolated. The cause lies in the database, not in the plugin's files, so
-  // nothing else here would notice the operator's fix. The setup is checked
+  // nothing else here would notice the administrator's fix. The setup is checked
   // again on every boot and blocks again at once when it still fails.
   if (entry.last_activation_error_code === 'database_not_available') {
     return `last activation failed on the plugin's own database; checking it again: "${err}"`;
@@ -520,7 +520,7 @@ async function migrateAnthropicKeyToCanonical(
 
 type MemoryBackendChoice = 'postgres' | 'inmemory';
 
-/** The operator's saved backend choice, read from whichever memoryStore
+/** The administrator's saved backend choice, read from whichever memoryStore
  *  provider entry carries it. `undefined` when no valid choice is saved. */
 function persistedMemoryBackend(
   deps: BootstrapDeps,
@@ -539,7 +539,7 @@ function persistedMemoryBackend(
  * Resolve the effective memory backend for this boot.
  *
  * Precedence:
- *   1. Persisted operator choice (set via the admin UI, stored as
+ *   1. Persisted administrator choice (set via the admin UI, stored as
  *      `memory_backend` config on the active provider's registry entry) wins —
  *      so a UI switch survives every restart even when the container env
  *      disagrees. The boot carries the choice over onto the provider it
@@ -583,7 +583,7 @@ function resolveMemoryBackend(
  * default that would miss the env-provided paths.
  *
  * Every boot: `seed_dir` / `seed_mode` follow their variables while they are
- * boot-owned and an operator value wins (ADR-0193 / ADR-0264, #2299);
+ * boot-owned and an administrator value wins (ADR-0193 / ADR-0264, #2299);
  * `dev_memory_endpoints_enabled` is reconciled from `DEV_ENDPOINTS_ENABLED`
  * so a container-env flip takes effect on restart (see below).
  */
@@ -638,7 +638,7 @@ export async function bootstrapMemoryFromEnv(deps: BootstrapDeps): Promise<void>
       }
     }
     // #2299 (ADR-0193) — seed path and mode follow MEMORY_SEED_DIR /
-    // MEMORY_SEED_MODE while they are boot-owned; an operator value wins.
+    // MEMORY_SEED_MODE while they are boot-owned; an administrator value wins.
     await reconcileEnvSeeds(deps, targetId, memorySeedSeeds(deps), 'memory seed settings', log);
     return;
   }
@@ -661,7 +661,7 @@ export async function bootstrapMemoryFromEnv(deps: BootstrapDeps): Promise<void>
       // #2299 (ADR-0193) — seed path and mode with the boot-ownership marker.
       ...seededConfig({}, memorySeedSeeds(deps), deps),
       dev_memory_endpoints_enabled: desiredDevEndpoints,
-      // Carry the operator's saved choice over: the swap above removed the
+      // Carry the administrator's saved choice over: the swap above removed the
       // entry it was saved on, and without it the next boot would fall back
       // to the environment (#1834).
       ...(persisted !== undefined ? { memory_backend: persisted } : {}),
@@ -691,13 +691,13 @@ export async function bootstrapMemoryFromEnv(deps: BootstrapDeps): Promise<void>
  * plugin (which now declares `requires: ["embeddingClient@^1"]`) on
  * every boot.
  *
- * Idempotent install: once the registry entry exists we keep the operator's
+ * Idempotent install: once the registry entry exists we keep the administrator's
  * settings — EXCEPT we reconcile `ollama_base_url` / `ollama_model` from env
  * when `OLLAMA_BASE_URL` is set. Without that reconcile, enabling the Ollama
  * overlay on an EXISTING deployment was a silent no-op: the env→config
  * migration ran first-install-only, so the embeddings capability stayed
  * unpublished and recall / durable / process all degraded to no-embedding
- * paths even though the sidecar was up. Env is the operator's explicit signal
+ * paths even though the sidecar was up. Env is the administrator's explicit signal
  * (the overlay), so when set it wins; when unset we leave config untouched.
  */
 export async function bootstrapEmbeddingsFromEnv(
@@ -713,12 +713,12 @@ export async function bootstrapEmbeddingsFromEnv(
   // is a model built-in without a secret field, which is exactly the shape
   // the catch-all auto-installs — next to an already-installed Ollama adapter.
   //
-  // A both-active state is not a valid operator state, so self-heal it here,
+  // A both-active state is not a valid administrator state, so self-heal it here,
   // BEFORE the catch-all: keep the Ollama adapter when it is actually
-  // configured (a base URL from env or from the operator), otherwise keep the
+  // configured (a base URL from env or from the administrator), otherwise keep the
   // keyless one. The removed side stays installable from the admin page —
   // `findActiveProviderCollision` refuses the install with a clear 409 while
-  // the other is active, which is the operator-facing form of this rule.
+  // the other is active, which is the administrator-facing form of this rule.
   const ollamaEntry = deps.registry.get(EMBEDDINGS_TOOL_ID);
   const localEntry = deps.registry.get(EMBEDDINGS_LOCAL_ID);
   if (
@@ -738,7 +738,7 @@ export async function bootstrapEmbeddingsFromEnv(
   if (deps.registry.has(EMBEDDINGS_TOOL_ID)) {
     // #2299 (ADR-0193) — the Ollama settings follow their variables while
     // they are boot-owned (set: written; unset: removed), on every boot; an
-    // operator value wins and a shadowed variable is logged. Enabling the
+    // administrator value wins and a shadowed variable is logged. Enabling the
     // overlay on an existing install still takes effect at the next restart.
     await reconcileEnvSeeds(deps, EMBEDDINGS_TOOL_ID, embeddingsSeeds(deps), 'Ollama settings', log);
     return;
@@ -752,7 +752,7 @@ export async function bootstrapEmbeddingsFromEnv(
     return;
   }
 
-  // Same rule as the catch-all below: an operator who runs on the keyless
+  // Same rule as the catch-all below: an administrator who runs on the keyless
   // adapter must not wake up to a second, env-driven Ollama install next to
   // it — that is the both-active state this function just learned to heal.
   const collision = findActiveProviderCollision(
@@ -803,7 +803,7 @@ export async function bootstrapEmbeddingsFromEnv(
  * later declares `requires: ["topicDetector@^1"]` etc.
  *
  * Idempotent: once the registry entry exists we never overwrite the
- * operator's settings.
+ * administrator's settings.
  */
 // ---------------------------------------------------------------------------
 // Knowledge-graph providers (S+11-2b)
@@ -823,10 +823,10 @@ export async function bootstrapEmbeddingsFromEnv(
  * all `bootstrapBuiltInPackages` skips the other (KNOWLEDGE_GRAPH_PROVIDER_IDS_SKIP_AUTO_INSTALL).
  *
  * Idempotent: once the chosen target is in the registry, subsequent boots
- * are no-ops and respect operator-set values. The legacy-entry uninstall
+ * are no-ops and respect administrator-set values. The legacy-entry uninstall
  * runs at most once (idempotent on `registry.has(LEGACY_ID)`).
  *
- * Operator-Switch-Story: to flip between inmemory ↔ neon, the operator
+ * Administrator-Switch-Story: to flip between inmemory ↔ neon, the administrator
  * uninstalls the active provider in the install UI, sets/clears DATABASE_URL,
  * and triggers the install of the desired sibling. Bootstrap does NOT
  * auto-flip between the two on subsequent boots — once a provider is
@@ -892,8 +892,8 @@ export async function bootstrapKnowledgeGraphFromEnv(
 
   // Mutual exclusion: exactly one `knowledgeGraph@1` provider may be active.
   // Two distinct states reach this point:
-  //   (a) Dual-active conflict — BOTH siblings installed. Not a valid operator
-  //       state (the Operator-Switch-Story above uninstalls the old provider
+  //   (a) Dual-active conflict — BOTH siblings installed. Not a valid admin
+  //       state (the Administrator-Switch-Story above uninstalls the old provider
   //       first). Left as-is, the capability resolver routes reads/writes
   //       between the two backends non-deterministically (a fact written via
   //       one is invisible to a read served by the other → "KG doesn't work
@@ -901,7 +901,7 @@ export async function bootstrapKnowledgeGraphFromEnv(
   //       keeping the DATABASE_URL-consistent backend (the durable one when
   //       set; inmemory was volatile anyway, so no real data is lost). Mirrors
   //       the memoryStore self-heal in bootstrapMemoryFromEnv.
-  //   (b) Operator-managed switch — ONLY the sibling installed. Respect it; do
+  //   (b) Administrator-managed switch — ONLY the sibling installed. Respect it; do
   //       NOT auto-flip back to the env-selected target.
   const targetInstalled = deps.registry.has(targetId);
   const otherInstalled = deps.registry.has(otherId);
@@ -939,7 +939,7 @@ export async function bootstrapKnowledgeGraphFromEnv(
   }
 
   // #1858 (ADR-0193): the backfill variables follow the environment on every
-  // boot while their value is boot-owned; an operator value wins and a set
+  // boot while their value is boot-owned; an administrator value wins and a set
   // variable it shadows is logged.
   if (deps.registry.has(KNOWLEDGE_GRAPH_NEON_ID)) {
     await reconcileNeonBackfillSeeds(deps, log);
@@ -947,12 +947,12 @@ export async function bootstrapKnowledgeGraphFromEnv(
 
   if (otherInstalled) {
     log(
-      `[bootstrap] ${otherId} already installed — skipping ${targetId} migration (operator-managed)`,
+      `[bootstrap] ${otherId} already installed — skipping ${targetId} migration (administrator-managed)`,
     );
     return;
   }
 
-  // Idempotent: preserve operator settings on subsequent boots.
+  // Idempotent: preserve administrator settings on subsequent boots.
   if (targetInstalled) return;
 
   const catalogEntry = deps.catalog.get(targetId);
@@ -1049,7 +1049,7 @@ async function reconcileNeonBackfillSeeds(
 
 /**
  * ADR-0193 — re-apply `seeds` to an installed entry on every boot: boot-owned
- * keys follow their variables, an operator value wins and a set variable it
+ * keys follow their variables, an administrator value wins and a set variable it
  * shadows is logged. No-op without an entry or without a change.
  */
 async function reconcileEnvSeeds(
@@ -1064,7 +1064,7 @@ async function reconcileEnvSeeds(
   const result = applyEnvSeeds(entry.config ?? {}, seeds, deps.env ?? process.env);
   for (const s of result.shadowed) {
     log(
-      `[bootstrap] ⚠ ${pluginId}: ${s.envName}='${s.envValue}' is ignored — the plugin setting ${s.configKey}='${s.stored}' was set by an operator and wins (change it in the plugin settings)`,
+      `[bootstrap] ⚠ ${pluginId}: ${s.envName}='${s.envValue}' is ignored — the plugin setting ${s.configKey}='${s.stored}' was set by an administrator and wins (change it in the plugin settings)`,
     );
   }
   if (result.config === null) return;
@@ -1102,7 +1102,7 @@ function memorySeedSeeds(deps: BootstrapDeps): EnvSeed[] {
       envName: 'MEMORY_SEED_MODE',
       configKey: 'seed_mode',
       value: c.MEMORY_SEED_MODE,
-      // No legacy default: a pre-marker `missing` may be the operator's, and
+      // No legacy default: a pre-marker `missing` may be the administrator's, and
       // reading it as boot-owned would let a set `overwrite` replace memory
       // files on every boot. Only a value equal to the variable is boot-owned.
       legacyDefault: '',
@@ -1218,11 +1218,11 @@ async function bootstrapOrchestratorExtrasFromEnv(
  * **Always registers**, even when `VERIFIER_ENABLED` is false or
  * `ANTHROPIC_API_KEY` is empty. The plugin's activate() handles both
  * cases (logs + skips publishing `verifier@1`); leaving the entry
- * un-registered would lock the operator out of toggling the verifier
+ * un-registered would lock the administrator out of toggling the verifier
  * later through the install UI.
  *
  * Idempotent: once the registry entry exists we never overwrite the
- * operator's settings.
+ * administrator's settings.
  */
 export async function bootstrapVerifierFromEnv(
   deps: BootstrapDeps,
@@ -1299,7 +1299,7 @@ export async function bootstrapVerifierFromEnv(
  * graceful-degrade does the real gating.
  *
  * Idempotent: once the registry entry exists we never overwrite the
- * operator's settings.
+ * administrator's settings.
  */
 /**
  * The canvas Tier-2 composer (@idaria/ui-orchestrator) makes its OWN per-agent
@@ -1320,7 +1320,7 @@ export async function bootstrapVerifierFromEnv(
  * The vault is keyed by plugin id, so the mirror works the same for the
  * uploaded package — but only once it is INSTALLED: while it was bundled,
  * ingest refused any upload claiming its id; now nothing does, so keys are
- * never copied into the scope of an id the operator has not installed. A
+ * never copied into the scope of an id the administrator has not installed. A
  * fresh install therefore gets its keys on the next restart.
  */
 async function mirrorProviderKeysToUiOrchestrator(
@@ -1600,8 +1600,8 @@ async function bootstrapOfficeFromEnv(deps: BootstrapDeps): Promise<void> {
  * safe to auto-install; ones with secret/oauth fields are left uninstalled
  * (the user has to run the setup flow so credentials reach the vault).
  *
- * #1481 — an operator uninstall sticks: `InstallService.uninstall` records
- * the id in `builtInOptOuts` and this seeder skips it until the operator
+ * #1481 — an administrator uninstall sticks: `InstallService.uninstall` records
+ * the id in `builtInOptOuts` and this seeder skips it until the administrator
  * installs the plugin again. (Before, the seeder re-installed it with manifest
  * defaults on the next boot, and the documented alternative — flipping the
  * entry's status — had no UI or API.) The boot-managed providers in
@@ -1616,7 +1616,7 @@ export async function bootstrapBuiltInPackages(
   if (!store) return;
 
   // OM-87: `bootstrapMemoryFromEnv` owns backend selection and self-healing
-  // before this catch-all. Both skip-lists below preserve that operator-managed
+  // before this catch-all. Both skip-lists below preserve that administrator-managed
   // opt-in policy; every remaining auto-install candidate passes through the
   // same generic capability collision check before registration.
 
@@ -1628,16 +1628,16 @@ export async function bootstrapBuiltInPackages(
     // the generic check below owns capability collision safety.
     if (KNOWLEDGE_GRAPH_PROVIDER_IDS_SKIP_AUTO_INSTALL.has(pkg.id)) {
       log(
-        `[bootstrap] built-in ${pkg.id} skipped — KG-Provider sind operator-managed (siehe bootstrapKnowledgeGraphFromEnv + RequiresWizard)`,
+        `[bootstrap] built-in ${pkg.id} skipped — KG-Provider sind administrator-managed (siehe bootstrapKnowledgeGraphFromEnv + RequiresWizard)`,
       );
       continue;
     }
     // OM-87: Memory backend selection belongs to `bootstrapMemoryFromEnv`
-    // and the operator UI. Both alternatives stay outside catch-all policy
+    // and the admin UI. Both alternatives stay outside catch-all policy
     // even when the generic collision check would allow installation.
     if (MEMORY_STORE_PROVIDER_IDS_SKIP_AUTO_INSTALL.has(pkg.id)) {
       log(
-        `[bootstrap] built-in ${pkg.id} skipped — opt-in memoryStore alternative (operator installs via UI for the inmemory→Postgres cutover)`,
+        `[bootstrap] built-in ${pkg.id} skipped — opt-in memoryStore alternative (administrator installs via UI for the inmemory→Postgres cutover)`,
       );
       continue;
     }
@@ -1681,12 +1681,12 @@ export async function bootstrapBuiltInPackages(
     }
 
     // Seed non-secret manifest defaults into the install config so the
-    // plugin's activate() sees the operator-tunable values declared in
+    // plugin's activate() sees the administrator-tunable values declared in
     // the manifest (e.g. `ollama_endpoint: http://ollama:11434`) rather
     // than falling through to the plugin code's last-resort hardcoded
     // default (often `localhost:...`, which breaks in-network docker
     // resolution). Secret fields are still vault-only; we never seed
-    // them here. Operators can override any of these later via the
+    // them here. Administrators can override any of these later via the
     // post-install editor.
     const defaultConfig: Record<string, unknown> = {};
     for (const field of catalogEntry.plugin.setup_fields) {

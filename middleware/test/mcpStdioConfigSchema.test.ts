@@ -179,7 +179,7 @@ describe('PUT /mcp-servers/:id/config — stdio schema (#2414)', { concurrency: 
     const app: Express = express();
     app.use(express.json());
     app.use(
-      '/api/v1/operator',
+      '/api/v1/admin',
       createAgentBuilderRouter({
         getConfigStore: () => ({}) as never,
         getGraphStore: () => graph as never,
@@ -204,7 +204,7 @@ describe('PUT /mcp-servers/:id/config — stdio schema (#2414)', { concurrency: 
     server = await new Promise<Server>((resolve) => {
       const s = app.listen(0, '127.0.0.1', () => resolve(s));
     });
-    baseUrl = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/api/v1/operator`;
+    baseUrl = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/api/v1/admin`;
   });
 
   after(async () => {

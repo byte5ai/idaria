@@ -134,7 +134,7 @@ describe('teams provisioning — the exclusive lease', () => {
     assert.equal(
       result.status === 'rejected' ? result.reason : null,
       'exclusive_lease',
-      "not 'team_conflict' — there is no second team, and naming the wrong problem sends the operator hunting for one",
+      "not 'team_conflict' — there is no second team, and naming the wrong problem sends the administrator hunting for one",
     );
     assert.ok(
       result.status === 'rejected' && result.detail.includes('teams_identity_reset'),

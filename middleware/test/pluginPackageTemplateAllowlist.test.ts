@@ -215,7 +215,7 @@ describe('PackageUploadService ingest × the Teams app-package layout', () => {
         'appPackage/README.md': '# app package\n',
       }),
       originalFilename: 'channel-teams.zip',
-      uploadedBy: 'operator@example.com',
+      uploadedBy: 'admin@example.com',
     });
 
     assert.equal(result.ok, true);
@@ -253,7 +253,7 @@ describe('PackageUploadService ingest × the Teams app-package layout', () => {
         'dist/teamsMeetingSource.d.ts.map': '{}',
       }),
       originalFilename: 'idaria-channel-teams-0.36.1.zip',
-      uploadedBy: 'operator@example.com',
+      uploadedBy: 'admin@example.com',
     });
     assert.equal(result.ok, true, JSON.stringify(result));
     const appPackage = path.join(packagesDir, '@idaria', 'channel-teams', '0.36.1', 'appPackage');
@@ -267,7 +267,7 @@ describe('PackageUploadService ingest × the Teams app-package layout', () => {
         'appPackage/TEMPLATE_REVISION': '2\n',
       }),
       originalFilename: 'idaria-channel-teams-0.36.0.zip',
-      uploadedBy: 'operator@example.com',
+      uploadedBy: 'admin@example.com',
     });
     assert.equal(result.ok, false);
     assert.match(JSON.stringify(result), /appPackage\/TEMPLATE_REVISION/);

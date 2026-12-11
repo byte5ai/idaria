@@ -6,7 +6,7 @@
  *
  * **The rule.** A denied host is refused in EVERY audit mode, before the rate
  * limiter, and independently of what the manifest allows. `public-web` in
- * particular must not become the way around a host an operator forbade.
+ * particular must not become the way around a host an administrator forbade.
  *
  * **The wiring.** The check is an injected dependency, which is exactly the
  * shape that gets declared and then never threaded — this repo has hit that

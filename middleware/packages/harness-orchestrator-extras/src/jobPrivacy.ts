@@ -21,7 +21,7 @@
  *    skips the job. Only for jobs the turn AWAITS (the recall relevance judge,
  *    the session briefing): a fire-and-forget job can outlive the turn's map.
  *  - OUTSIDE a turn ({@link createJobPrivacy}): each run opens the guard's
- *    stored-text scope (`openStoredTextScope`) — identity shapes, the operator
+ *    stored-text scope (`openStoredTextScope`) — identity shapes, the administrator
  *    deny-list and C1 through the run's own surrogate map, which also restores
  *    the job's output. No privacy guard installed ⇒ today's behaviour; a guard
  *    that predates the member ⇒ the job is skipped.

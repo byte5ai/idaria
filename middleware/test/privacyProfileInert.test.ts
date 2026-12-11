@@ -1,14 +1,14 @@
 /**
  * #978 — `agents.privacy_profile` is reserved and NOT enforced.
  *
- * The column is persisted, echoed by the operator API and rendered in the UI,
+ * The column is persisted, echoed by the administrator API and rendered in the UI,
  * but no runtime path reads it: `AgentRuntimeConfig` has no posture field and
  * nothing branches on `'strict'`. It used to be a REBUILD reason all the same,
  * so every flip threw away the live `Orchestrator` and rolled every session of
  * that agent — for a value that changed nothing.
  *
  * What a privacy-only edit must do instead is a metadata `update`: the
- * registry's cached `AgentRow` is what `/operator/agents/resolve-channel`
+ * registry's cached `AgentRow` is what `/admin/agents/resolve-channel`
  * reports from, so dropping the action entirely would leave that endpoint
  * reporting the old value. `update` refreshes the row without touching
  * `built`.
@@ -137,7 +137,7 @@ test('#978: flipping privacy_profile keeps the live Orchestrator and refreshes t
   assert.equal(
     registry.get('public')!.agent.privacyProfile,
     'strict',
-    'the registry row (read by /operator/agents/resolve-channel) must not go stale',
+    'the registry row (read by /admin/agents/resolve-channel) must not go stale',
   );
   assert.deepEqual(builds, [], 'no build callback fires for a metadata update');
 });

@@ -67,7 +67,7 @@ export interface PluginContext {
    *  `permissions.network.outbound` with at least one host. Calls to
    *  undeclared hosts throw `HttpForbiddenError`; budget breaches throw
    *  `HttpRateLimitError`. TLS is always verified; for a host with a
-   *  private CA the OPERATOR adds the certificate per plugin and host
+   *  private CA the ADMINISTRATOR adds the certificate per plugin and host
    *  (ADR-0395), a plugin cannot.
    *
    *  Prefer `ctx.http.fetch(url, init)` over the global `fetch` so the
@@ -104,7 +104,7 @@ export interface PluginContext {
    *  core may not provide it. */
   readonly flows?: FlowsAccessor;
 
-  /** Spec 004 — report an operator-facing action status (e.g. "not connected
+  /** Spec 004 — report an administrator-facing action status (e.g. "not connected
    *  yet"). The admin UI renders it as a badge on the plugin card + a banner
    *  on the detail page, clearing when the plugin reports `ok`. Always present,
    *  ungated; re-report on `activate()` (in-memory, self-heals on restart). */
@@ -127,7 +127,7 @@ export interface PluginContext {
    *  boilerplate's `manifest.yaml` ships those entries pre-populated
    *  (`agent:{{AGENT_ID}}:*`), so this accessor is present at runtime for
    *  every Builder-emitted plugin — but always check `if (ctx.memory)`
-   *  defensively so an operator-stripped manifest doesn't crash activate. */
+   *  defensively so an administrator-stripped manifest doesn't crash activate. */
   readonly memory?: MemoryAccessor;
 
   /** Register cron- or interval-scheduled background jobs. The kernel runs
@@ -202,7 +202,7 @@ export interface FlowsAccessor {
   verifyState(token: string): Promise<Record<string, unknown>>;
 }
 
-/** Operator-facing plugin health (mirror of `@idaria/plugin-api`). */
+/** Administrator-facing plugin health (mirror of `@idaria/plugin-api`). */
 export type PluginActionState = 'ok' | 'needs_action' | 'error';
 
 export interface PluginActionStatus {
@@ -397,7 +397,7 @@ export interface KnowledgeGraphAccessor {
 /** Mirror of `@idaria/plugin-api` `RouteRegisterOptions` (see CLAUDE.md
  *  „Routen-Optionen“). `'public'`, `'custom'` and `'teams-sso'` need a
  *  `permissions.public_paths` declaration covering the prefix and the
- *  operator's grant; `'teams-sso'` hands the handler `req.teamsSsoUser`. */
+ *  administrator's grant; `'teams-sso'` hands the handler `req.teamsSsoUser`. */
 export interface RouteRegisterOptions {
   readonly auth?: 'session' | 'public' | 'custom' | 'teams-sso';
   readonly body?: 'json' | 'raw' | 'none';

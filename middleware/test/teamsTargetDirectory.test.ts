@@ -4,7 +4,7 @@
  * THE ONE RULE UNDER TEST. An empty list and an unavailable list must not look
  * the same. `available: true, items: []` is a claim about the tenant ("you
  * have no teams"); `available: false` means we could not look. Collapsing the
- * two would send an operator hunting through a Teams admin centre for teams
+ * two would send an administrator hunting through a Teams admin centre for teams
  * that are right there.
  *
  * The second rule: the two halves degrade INDEPENDENTLY. `listTeams` is
@@ -240,7 +240,7 @@ describe('teams target directory — degradation', () => {
     // They look identical to the code and completely different to the person:
     // one means "sign in", the other "you ARE signed in and it still is not
     // enough". A retry fixes neither, but only one of them is fixed by the
-    // sign-in button the operator has already used once.
+    // sign-in button the administrator has already used once.
     const missing = await directoryOf({
       listTeams: async () => [],
       listChats: async () => {
@@ -254,7 +254,7 @@ describe('teams target directory — degradation', () => {
   });
 
   it('never turns a thrown listing into an empty one', async () => {
-    // THE REGRESSION THIS FILE EXISTS FOR. `[]` here would tell the operator
+    // THE REGRESSION THIS FILE EXISTS FOR. `[]` here would tell the admin
     // their tenant has no teams.
     const result = await directoryOf({
       listTeams: async () => {
@@ -291,7 +291,7 @@ describe('teams target directory — degradation', () => {
 });
 
 /**
- * THE FIELD-TEST BUG. An operator whose tenant sign-in stood, whose account
+ * THE FIELD-TEST BUG. An administrator whose tenant sign-in stood, whose account
  * was on screen, and whose chat picker said "sign in once".
  *
  * The chain that produced it: the stored access token was hours past its
@@ -307,7 +307,7 @@ describe('teams target directory — degradation', () => {
  *      itself — the same refresh the catalogue upload has always done.
  *   2. `sign_in_required` NOW MEANS EXACTLY ONE THING: nobody is signed in.
  *      An expiry whose refresh failed is `sign_in_expired`, which sends the
- *      operator to the same button for a reason worth knowing.
+ *      administrator to the same button for a reason worth knowing.
  */
 describe('teams target directory — an expired sign-in is not a missing one', () => {
   it('refreshes a spent access token instead of reporting it as signed out', async () => {
@@ -433,7 +433,7 @@ describe('teams target directory — an expired sign-in is not a missing one', (
   });
 
   it('THE FIELD-TEST CASE: a spent token that also predates the scope says scope_missing', async () => {
-    // RED BEFORE THE FIX, and this is the one the operator actually hit.
+    // RED BEFORE THE FIX, and this is the one the administrator actually hit.
     //
     // Both faults are present at once: the access token is hours stale AND
     // the credential predates `Chat.ReadBasic` (connector 0.8.0). The
@@ -444,7 +444,7 @@ describe('teams target directory — an expired sign-in is not a missing one', (
     //
     // Refreshing first is what makes the SECOND fault observable: with a
     // valid access token the connector gets far enough to notice the missing
-    // scope, and the operator is finally told the true thing.
+    // scope, and the administrator is finally told the true thing.
     const { custody, refreshDelegatedToken } = refreshingSetup();
     let attempts = 0;
 

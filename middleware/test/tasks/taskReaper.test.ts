@@ -21,7 +21,7 @@ import {
  * What this file pins:
  *
  *  - `runTaskReaperOnce` forwards the windows to `reapOrphans` — including the
- *    deliberate rule that `parkedStaleAfterMs` is passed ONLY when the operator
+ *    deliberate rule that `parkedStaleAfterMs` is passed ONLY when the administrator
  *    set it (omitted ⇒ parked tasks are never force-failed).
  *  - `startTaskReaper` reports each sweep, survives a throwing sweep, and stops
  *    on dispose.
@@ -56,7 +56,7 @@ describe('tasks/runTaskReaperOnce — option forwarding', () => {
     );
   });
 
-  it('forwards parkedStaleAfterMs only when the operator supplied it', async () => {
+  it('forwards parkedStaleAfterMs only when the administrator supplied it', async () => {
     const { store, calls } = spyStore();
     await runTaskReaperOnce(store, { parkedStaleAfterMs: 7_200_000 });
     assert.equal(calls[0]?.parkedStaleAfterMs, 7_200_000, 'the explicit parked window is passed through');

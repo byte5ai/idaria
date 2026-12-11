@@ -169,7 +169,7 @@ describe('#1556 follow-up — field observations', () => {
     assert.equal(isObservedTool('mcp__x__y', new Set()), true);
   });
 
-  it('H1: keeps sampling a field an operator rule cleared — observed as `cleared`, values buffered for a re-vet', async () => {
+  it('H1: keeps sampling a field an administrator rule cleared — observed as `cleared`, values buffered for a re-vet', async () => {
     const logs: string[] = [];
     const original = console.log;
     console.log = (...args: unknown[]) => {

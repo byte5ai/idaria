@@ -8,7 +8,7 @@
  *    wrote as whole words — not a department, a column name or a fragment.
  *  - #1557: a bypass marks the receipt `unprotected` (the turn flag, #1507).
  *  - #1562: the receipt reports the C1 name detector's state; the service
- *    reports it for the operator's posture.
+ *    reports it for the administrator's posture.
  *  - #1599: the helper bridge keeps a helper's scope refusal.
  *
  * Everything runs against the REAL service; values are synthetic.

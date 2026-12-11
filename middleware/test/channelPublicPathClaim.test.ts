@@ -10,7 +10,7 @@ import { PublicPathGrantRegistry } from '../src/platform/publicPathGrants.js';
 // S3-G (#1596 follow-up) — a CHANNEL plugin's `permissions.public_paths` must be
 // claimed on activation, like the tool runtime does. Before, only the tool
 // runtime claimed: Teams' `/p/channel-teams` was declared, registered
-// `auth:'custom'` and granted by the operator, yet the public-path mount never
+// `auth:'custom'` and granted by the administrator, yet the public-path mount never
 // matched it and every Teams tab request answered 404. Drives the real
 // `DefaultChannelRegistry.activate`/`deactivate`.
 

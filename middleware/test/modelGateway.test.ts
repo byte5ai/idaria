@@ -92,7 +92,7 @@ describe('model gateway — execution contexts', () => {
       assert.equal(refusalCode(() => admitModelCall()), 'deadline');
     });
     const cancel = new AbortController();
-    await runInExecutionContext({ kind: 'operator_job', ownerId: 'job-1', signal: cancel.signal }, async () => {
+    await runInExecutionContext({ kind: 'admin_job', ownerId: 'job-1', signal: cancel.signal }, async () => {
       admitModelCall();
       cancel.abort();
       assert.equal(refusalCode(() => admitModelCall()), 'cancelled');

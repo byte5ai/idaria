@@ -4,7 +4,7 @@
  * The message body holds what a good colleague would say. Everything that
  * proves or explains the answer stays in the structured `SemanticAnswer` and is
  * reachable on demand: a collapsed element where the channel has one (the
- * registered `answer_details` decoration), the trace in the operator UI, or by
+ * registered `answer_details` decoration), the trace in the admin UI, or by
  * asking the agent ("how do you know?"). This module is the ONE projection of
  * those fields, so every channel shows the same facts in its own form instead
  * of each channel reading the answer's fields on its own.
@@ -32,7 +32,7 @@ export interface AnswerDetails {
   /** Memory could have changed this answer. */
   readonly memoryUsed: boolean;
   /**
-   * Criterion 29 — the reference to this answer's trace in the operator UI
+   * Criterion 29 — the reference to this answer's trace in the admin UI
    * (the persisted turn id). Present whenever the kernel recorded the turn;
    * on its own it does not make the details non-empty.
    */

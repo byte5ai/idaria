@@ -19,7 +19,7 @@ import { CURRENT_VERIFIER_VERSION } from '../src/services/skillVerdict.js';
  *  - RAW vs NORMALIZED refs: `agent_tool_grants` is unique on the RAW
  *    tool_ref, so 'send_email' and 'odoo-mcp:send_email' are two rows that
  *    normalize to ONE tool name — a revoke must delete BOTH, or the agent
- *    silently keeps a tool the operator just revoked.
+ *    silently keeps a tool the administrator just revoked.
  *  - Gate scope: only tools that would be WRITTEN pass the verdict gate. An
  *    already-granted tool whose ack went stale ("granted but not callable")
  *    must not veto an unrelated clean edit — the dispatch guard blocks it at
@@ -153,7 +153,7 @@ async function makeHarness(opts: StubOptions = {}): Promise<Harness> {
   const app: Express = express();
   app.use(express.json());
   app.use(
-    '/api/v1/operator',
+    '/api/v1/admin',
     createAgentBuilderRouter({
       getConfigStore: () => config as never,
       getGraphStore: () => graph as never,
@@ -187,7 +187,7 @@ async function makeHarness(opts: StubOptions = {}): Promise<Harness> {
 }
 
 async function putGrants(h: Harness, body: Record<string, unknown>): Promise<Response> {
-  return fetch(`${h.baseUrl}/api/v1/operator/mcp-grants`, {
+  return fetch(`${h.baseUrl}/api/v1/admin/mcp-grants`, {
     method: 'PUT',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
@@ -363,7 +363,7 @@ describe('DELETE /mcp-grants/:grantId (W0c #862)', () => {
 
   it('deletes an MCP grant, refreshes the policy and bumps the epoch', async () => {
     h = await makeHarness({ grants: [grantRow(GRANT_READ, 'read_ticket')] });
-    const res = await fetch(`${h.baseUrl}/api/v1/operator/mcp-grants/${GRANT_READ}`, {
+    const res = await fetch(`${h.baseUrl}/api/v1/admin/mcp-grants/${GRANT_READ}`, {
       method: 'DELETE',
     });
     assert.equal(res.status, 204);
@@ -375,7 +375,7 @@ describe('DELETE /mcp-grants/:grantId (W0c #862)', () => {
     h = await makeHarness({
       grants: [{ ...grantRow(GRANT_READ, 'memory.search'), toolKind: 'native', mcpServerId: null }],
     });
-    const res = await fetch(`${h.baseUrl}/api/v1/operator/mcp-grants/${GRANT_READ}`, {
+    const res = await fetch(`${h.baseUrl}/api/v1/admin/mcp-grants/${GRANT_READ}`, {
       method: 'DELETE',
     });
     assert.equal(res.status, 400);
@@ -385,7 +385,7 @@ describe('DELETE /mcp-grants/:grantId (W0c #862)', () => {
 
   it('404s for a grant id that does not exist', async () => {
     h = await makeHarness({ grants: [] });
-    const res = await fetch(`${h.baseUrl}/api/v1/operator/mcp-grants/${GRANT_READ}`, {
+    const res = await fetch(`${h.baseUrl}/api/v1/admin/mcp-grants/${GRANT_READ}`, {
       method: 'DELETE',
     });
     assert.equal(res.status, 404);

@@ -18,7 +18,7 @@
  *    (`oauth_updated_at`), so a crash between per-scope writes self-heals
  *    instead of resurrecting a pre-rotation refresh token.
  *  - A terminal refresh failure (grant dead) parks the provider in
- *    `reconnect_required` — no retry hammering; the operator re-runs the
+ *    `reconnect_required` — no retry hammering; the administrator re-runs the
  *    30-second device flow, which re-primes the store.
  */
 import {

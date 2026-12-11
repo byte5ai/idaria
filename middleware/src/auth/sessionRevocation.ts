@@ -11,7 +11,7 @@ import type { UserRecord } from './userStore.js';
  * same version. Moving the version (`UserStore.update(id, { revokeSessions:
  * true })`) ends every outstanding session of that user at once, on every
  * consumer — the check sits inside `evaluateSessionToken`, which `requireAuth`,
- * `ctx.operatorAuth`, the channel WebSocket upgrade and `/renew` all share.
+ * `ctx.adminSession`, the channel WebSocket upgrade and `/renew` all share.
  *
  * Who moves it: sign-out (`POST /api/v1/auth/logout`, every device of that
  * user), an admin password reset and disabling the account. Deleting the row
@@ -31,7 +31,7 @@ export const SESSION_REVOKED_CODE = 'auth.revoked';
  * Refusal code for a session that could not be checked because the account
  * lookup failed (database unreachable, query timeout). An outage, never a
  * verdict on the credential: HTTP callers answer 503 so the UI keeps the
- * operator signed in and retries, instead of bouncing everyone to /login.
+ * administrator signed in and retries, instead of bouncing everyone to /login.
  */
 export const SESSION_CHECK_UNAVAILABLE_CODE = 'auth.unavailable';
 
@@ -137,7 +137,7 @@ function isRowMintedFor(account: SessionAccount, session: SessionIdentity): bool
 
 /**
  * The kernel's {@link SessionRevocation}. Late-bound: `requireAuth` and
- * `ctx.operatorAuth` are built long before the Postgres pool that holds the
+ * `ctx.adminSession` are built long before the Postgres pool that holds the
  * `users` table exists, so the account source is attached once it does
  * (`attach`, right after the `UserStore` is constructed and before the server
  * listens).

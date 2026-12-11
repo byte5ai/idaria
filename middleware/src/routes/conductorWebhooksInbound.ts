@@ -118,7 +118,7 @@ export interface ConductorWebhookInboundDeps {
   timestampToleranceMs: number;
   /** Issue #1707 — refuse a request that carries NO timestamp at all
    *  (`CONDUCTOR_WEBHOOK_REQUIRE_TIMESTAMP`). Off by default: a sender that predates
-   *  the header signs the bare body and must keep working until its operator has
+   *  the header signs the bare body and must keep working until its administrator has
    *  moved it over. Replay protection is only actually CLOSED with this on. */
   requireTimestamp: boolean;
   getEndpoint: (endpointId: string) => Promise<ConductorWebhookInboundEndpoint | null>;

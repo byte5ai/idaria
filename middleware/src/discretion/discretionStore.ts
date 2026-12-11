@@ -4,7 +4,7 @@
  * flow audit. Implements the agent runtime's `DiscretionPort`.
  *
  * Declarations are read on every tool call, so they are served from a
- * snapshot refreshed every few seconds and after every operator write; a
+ * snapshot refreshed every few seconds and after every administrator write; a
  * failing refresh keeps the last snapshot. The audit is fire-and-forget and
  * never receives content: label ids and violation codes only.
  */
@@ -36,7 +36,7 @@ const MAX_IDS_PER_LOOKUP = 500;
 /**
  * What every integration counts as while the declarations were never read
  * (no database yet, or the first read failed): restricted, readable by
- * nobody known and accepting nothing. Fails closed: an operator's
+ * nobody known and accepting nothing. Fails closed: an administrator's
  * `restricted` must not read as `internal` in a boot window.
  */
 const NOT_LOADED: IntegrationDeclaration = {
@@ -259,7 +259,7 @@ export class DiscretionStore implements DiscretionPort {
       .catch((err: unknown) => this.log(`[discretion] audit insert failed: ${String(err)}`));
   }
 
-  // ── operator API ──────────────────────────────────────────────────────
+  // ── administrator API ──────────────────────────────────────────────────────
 
   async listReaderships(): Promise<IntegrationReadershipRow[]> {
     const pool = this.pool;

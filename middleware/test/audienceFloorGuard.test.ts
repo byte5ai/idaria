@@ -246,7 +246,7 @@ describe('the check rides with the handle, not with the call site', () => {
 
   it('a refusal is indistinguishable from "unknown key" TO THE CALLER', async () => {
     // Deliberate: confirming the key exists but is off-limits would leak the
-    // document's existence. The reason goes to the operator log instead.
+    // document's existence. The reason goes to the administrator log instead.
     const reader = audienceGuardedAttachmentReader(inner);
     const got = await withFloor(async () => closed('nope'), () => reader.readByStorageKey('k'));
     assert.equal(got, undefined);

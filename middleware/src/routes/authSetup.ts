@@ -34,10 +34,10 @@ import type { SecretVault } from '../secrets/vault.js';
  * predicate `GET /api/v1/auth/providers` reports as `setup_required`.
  *
  * The route sits under the public `/api/v1/auth/*` prefix because there is no
- * operator yet. It authorises itself, in this order:
+ * administrator yet. It authorises itself, in this order:
  *
- *   1. the operator's setup token (when this boot has one) — BEFORE anything
- *      else, so a caller the operator never authorised cannot make the server
+ *   1. the administrator's setup token (when this boot has one) — BEFORE anything
+ *      else, so a caller the administrator never authorised cannot make the server
  *      validate a body, run argon2, or wait on the `users` table lock;
  *   2. `resolveSetupState` — the SAME predicate `/providers` answers from, so
  *      discovery and handler can no longer disagree;
@@ -87,7 +87,7 @@ export interface SetupRouteDeps extends SetupStateDeps {
    *  takes a slot like a login does, so parallel setup requests cannot run
    *  more argon2 at once than `AUTH_LOGIN_MAX_INFLIGHT` allows. */
   loginCapacity: Pick<LoginRateLimiter, 'acquireSlot'>;
-  /** Operator setup token; undefined = this boot has no token gate (desktop
+  /** Administrator setup token; undefined = this boot has no token gate (desktop
    *  kernel on loopback, or no wizard at all). */
   setupToken?: string;
   /** OB-61 back-compat: seed an `anthropic_api_key` the caller supplied,
@@ -150,7 +150,7 @@ function refuseState(res: Response, state: Exclude<SetupState, 'available'>): vo
 }
 
 /**
- * OB-61: validate an operator-supplied Anthropic key before any state is
+ * OB-61: validate an administrator-supplied Anthropic key before any state is
  * persisted. Returns the verification timestamp for an accepted key (or
  * undefined when the ping was inconclusive), or `false` after it has answered
  * the request with a 400. The wizard UI stopped sending a key in S4; the
@@ -171,7 +171,7 @@ async function checkAnthropicKey(
     return false;
   }
   // Only an outright rejection blocks setup — a 5xx, a rate-limit or an
-  // offline machine still lets the operator through (OM-08: the ping's
+  // offline machine still lets the administrator through (OM-08: the ping's
   // result is recorded with the key).
   const verification = await verifyProviderCredential({
     providerId: 'anthropic',
@@ -200,7 +200,7 @@ async function checkAnthropicKey(
  * (ADR-0215): the key is written once, into the kernel scope the provider
  * pool reads; the consumers are rebuilt in capture order (the orchestrator
  * last, #1394). A failure is logged but never rolls back the admin — the
- * operator must be able to sign in and re-seed on the LLM access page.
+ * administrator must be able to sign in and re-seed on the LLM access page.
  */
 async function seedAnthropicKey(
   deps: SetupRouteDeps,
@@ -247,7 +247,7 @@ export function createSetupHandler(deps: SetupRouteDeps): RequestHandler {
   return async (req: Request, res: Response) => {
     const body = readSetupBody(req);
 
-    // 1. Operator authorisation. The body field is the only transport; a
+    // 1. Administrator authorisation. The body field is the only transport; a
     //    header copy would be a second spelling of the same credential with
     //    no caller that needs it.
     if (deps.setupToken !== undefined && !setupTokenMatches(deps.setupToken, body.setupToken)) {
@@ -346,7 +346,7 @@ export function createSetupHandler(deps: SetupRouteDeps): RequestHandler {
       return;
     }
     const user = result.user;
-    // #1092 — the moment the install was claimed, visible to an operator
+    // #1092 — the moment the install was claimed, visible to an admin
     // tailing the log (the audit row is written in the same transaction).
     log(
       `[auth] setup: first admin created via the setup wizard (${user.email}, id=${user.id}, peer ${req.socket.remoteAddress ?? 'unknown'})`,
@@ -356,7 +356,7 @@ export function createSetupHandler(deps: SetupRouteDeps): RequestHandler {
       await seedAnthropicKey(deps, body.anthropicApiKey, anthropicVerifiedAt);
     }
 
-    // Auto-login the freshly-created admin so the operator lands inside the
+    // Auto-login the freshly-created admin so the administrator lands inside the
     // UI without a second round-trip. Its device cookie is bound to the
     // password this request set, never to one read back later.
     await deps.signIn(req, res, user, credentialEpoch({ id: user.id, passwordHash }));

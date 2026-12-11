@@ -1,7 +1,7 @@
 /**
  * #2090 — where execution scopes meet the rest of the kernel: agent
  * discussions take the shared conversation reservation (spec 2043 §5.3), and
- * the operator sees open scopes and sets the kill switch.
+ * the administrator sees open scopes and sets the kill switch.
  */
 
 import { strict as assert } from 'node:assert';
@@ -21,7 +21,7 @@ import {
 } from '../src/conductor/discussionService.js';
 import type { ExecutionScopeStore, KillSwitch, ReservationRow, ScopeRow } from '../src/execution/scopeStore.js';
 import type { RunningDiscussion, StopDiscussionResult } from '../src/conductor/discussionAdmin.js';
-import { createOperatorExecutionRouter } from '../src/routes/operatorExecution.js';
+import { createAdminExecutionRouter } from '../src/routes/adminExecution.js';
 import { signIn } from './_helpers/requestIdentity.js';
 
 const RESERVATION: ReservationRow = {
@@ -129,7 +129,7 @@ const SCOPE: ScopeRow = {
   openedAt: '2026-11-19T10:00:00.000Z',
 };
 
-describe('#2090 operator routes: open scopes and the kill switch', () => {
+describe('#2090 administrator routes: open scopes and the kill switch', () => {
   let server: Server;
   let base: string;
   let switches: KillSwitch[];
@@ -193,7 +193,7 @@ describe('#2090 operator routes: open scopes and the kill switch', () => {
     });
     app.use(
       '/execution',
-      createOperatorExecutionRouter({
+      createAdminExecutionRouter({
         store: () => (hasStore ? store : undefined),
         agentBySlug: (slug) => Promise.resolve(slug === 'mara' ? { id: 'id-mara', slug } : undefined),
         agentSlugs: () => Promise.resolve(new Map([['id-mara', 'mara'], ['id-finn', 'finn']])),
@@ -391,7 +391,7 @@ describe('#2090 operator routes: open scopes and the kill switch', () => {
     assert.equal((await call('POST', `/discussions/${DISCUSSION.workflowId}/stop`)).status, 503);
   });
 
-  it('stops a discussion as the signed-in operator, with an audit entry', async () => {
+  it('stops a discussion as the signed-in administrator, with an audit entry', async () => {
     const res = await call('POST', `/discussions/${DISCUSSION.workflowId}/stop`);
     assert.equal(res.status, 200);
     assert.deepEqual(res.json, { ok: true, cancelled_runs: 1 });
@@ -443,7 +443,7 @@ describe('#2090 operator routes: open scopes and the kill switch', () => {
     ]);
   });
 
-  it('releases a held conversation once, as the signed-in operator, with an audit entry', async () => {
+  it('releases a held conversation once, as the signed-in administrator, with an audit entry', async () => {
     const res = await call('POST', `/reservations/${RESERVATION.id}/release`);
     assert.equal(res.status, 200);
     assert.deepEqual(releaseReasons, ['released by op@example.test']);

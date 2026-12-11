@@ -24,9 +24,9 @@ const UpsertBodySchema = z.object({
 });
 
 /**
- * Operator-facing per-Agent priorities admin endpoints (palaia Phase 5 /
+ * Administrator-facing per-Agent priorities admin endpoints (palaia Phase 5 /
  * OB-74 Slice 5). Mounted at `/api/v1/admin/kg-priorities` behind the
- * operator session gate whenever `agentPriorities@1` is published, mirroring
+ * administrator session gate whenever `agentPriorities@1` is published, mirroring
  * the kg-lifecycle pattern — see `routes/graphRouterMounts.ts` and issue #669,
  * which moved both off the unauthenticated `/api/dev` prefix. The web-ui page
  * at `/admin/kg-priorities` is the consumer.

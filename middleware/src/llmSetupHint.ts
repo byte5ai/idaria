@@ -1,10 +1,10 @@
 /**
- * The one sentence that tells an operator where to configure LLM access.
+ * The one sentence that tells an administrator where to configure LLM access.
  *
  * Issue #1090 — this text lived twice, as a literal in the boot warning and
  * again in the `chat_unavailable` 503 body, and both copies said "via the
  * Setup Wizard" long after the wizard stopped collecting a key. Two copies of
- * a claim drift apart; one does not. Every surface that tells an operator how
+ * a claim drift apart; one does not. Every surface that tells an administrator how
  * to turn chat on must compose this constant rather than restate it.
  *
  * Middleware copy has no i18n layer and is English by construction.

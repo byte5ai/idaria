@@ -27,7 +27,7 @@ import {
  *
  * Exactly one provider may be active. `ctx.services.provide` throws on a
  * duplicate registration, so two-active is structurally impossible; the
- * operator switches by uninstalling or blanking the other adapter.
+ * administrator switches by uninstalling or blanking the other adapter.
  *
  * Config (`ctx.config`, from manifest `setup.fields`):
  *   - `model_dir`       where the weights live. Empty → the default below.
@@ -44,7 +44,7 @@ import {
  * stages the middleware's full `node_modules` into every desktop installer
  * (`desktop/scripts/stage-runtime.mjs`), so bundling the weights would add
  * that to macOS arm64, macOS x64, Windows and Linux alike — on top of an
- * installer already near 300 MB — for a provider most operators with a key or
+ * installer already near 300 MB — for a provider most administrators with a key or
  * an Ollama box will never activate. The weights are fetched once, on demand
  * (`npm run fetch-model --workspace @idaria/embedding-adapter-local`), and
  * until they are present this plugin activates and publishes NOTHING, exactly
@@ -145,7 +145,7 @@ export async function activate(
   // install it lands next to `@idaria/embeddings`, which is auto-installed too.
   // Only one `embeddingClient` may exist: a second `ctx.services.provide` under
   // the same name THROWS. That never fires on a default install, because the
-  // weights are absent and we returned above — but an operator who fetches the
+  // weights are absent and we returned above — but an administrator who fetches the
   // weights while Ollama is still configured would turn a two-provider config
   // into a failing `activate()`, and a plugin whose activate throws does not
   // come up at all.

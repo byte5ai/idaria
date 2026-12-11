@@ -1,5 +1,5 @@
 /**
- * #1955 — input checks for the operator MCP routes (`/api/v1/operator/mcp-*`).
+ * #1955 — input checks for the administrator MCP routes (`/api/v1/admin/mcp-*`).
  *
  * Before this module the create route validated only the stdio switch and the
  * blocked-host rule: an empty name or endpoint was stored, an endpoint without

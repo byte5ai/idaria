@@ -190,7 +190,7 @@ describe('ToolPluginRuntime.deactivate — service disposal', () => {
 
   it('disposes services BEFORE awaiting the plugin-controlled close()', async () => {
     // close() gets a 5s budget. Disposing after it would leave a service
-    // resolvable for that whole window on a deactivation the operator has
+    // resolvable for that whole window on a deactivation the administrator has
     // already triggered — and for the full 5s when close() hangs. Same
     // reasoning as the route disposal.
     const serviceRegistry = new ServiceRegistry();

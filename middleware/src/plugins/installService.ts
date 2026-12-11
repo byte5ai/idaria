@@ -28,7 +28,7 @@ import type { PublicPathGrantStore } from '../platform/publicPathGrantStore.js';
 import { cleanUpBindings, type AccessScopeGrantStore } from '../accessScopes/accessScopeGrantStore.js';
 import type { AdminAuditLog } from '../auth/adminAuditLog.js';
 import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelCapabilityGrantStore.js';
-import type { DirectMessageGrantStore } from '../channels/operatorDirectSend/grantStore.js';
+import type { DirectMessageGrantStore } from '../channels/adminDirectSend/grantStore.js';
 import type { PluginSandboxTeardown } from '../platform/pluginSandboxTeardown.js';
 import type { SecretVault } from '../secrets/vault.js';
 import {
@@ -71,9 +71,9 @@ export interface AgentPluginBindingStore {
 }
 
 /**
- * OM-95 — agent bindings are operator consent and leave with the plugin.
+ * OM-95 — agent bindings are administrator consent and leave with the plugin.
  * Runtime reactivation must NOT invoke it: `onUninstall` fires on that path
- * too, and purging there would destroy grants the operator never revoked.
+ * too, and purging there would destroy grants the administrator never revoked.
  *
  * Exported and store-injected so it is also used for the bootstrap
  * auto-removals (#1070): `bootstrap.ts` drops a losing provider at four sites
@@ -122,7 +122,7 @@ export interface InstallServiceDeps {
     /** #1491 — `install` for a fresh install, `reactivate` for a runtime
      *  restart of an installed plugin. Only an install attaches the plugin to
      *  the default orchestrator; a reactivation must not re-attach a plugin
-     *  the operator detached. */
+     *  the administrator detached. */
     reason: 'install' | 'reactivate',
   ) => Promise<void>;
   /**
@@ -147,14 +147,14 @@ export interface InstallServiceDeps {
    *  (boot re-registers via registerInstalledPluginTemplates). */
   conductorTemplates?: () => PluginTemplateRegistrar | undefined;
   /**
-   * Epic #470 C16 / B6 — operator consent that must not outlive the plugin.
+   * Epic #470 C16 / B6 — administrator consent that must not outlive the plugin.
    *
    * B6 in the epic's design notes: the per-plugin grant tables were never
    * cleaned on uninstall, so a plugin that re-claimed a used id silently
    * inherited the previous one's consent. For `plugin_public_path_grants` that
    * means inheriting an UNAUTHENTICATED surface; for `plugin_sql_grants` it
-   * means inheriting the operator's database and a ledger table full of another
-   * package's migration history. Neither is something the operator agreed to.
+   * means inheriting the administrator's database and a ledger table full of another
+   * package's migration history. Neither is something the administrator agreed to.
    *
    * Both are optional so existing wiring (and every test) keeps compiling; a
    * deployment without a database has no rows to clean either way. Failures are
@@ -243,7 +243,7 @@ function isInstalledTerminal(state: InstallJobState): boolean {
  * `finishInstall`.
  *
  * #1494 — a validation failure (`install.validation_failed`) is NOT terminal.
- * It is the one refusal the operator fixes in the same form, so the job goes
+ * It is the one refusal the administrator fixes in the same form, so the job goes
  * back to `awaiting_config` with the field errors on `error`, and the
  * corrected submit configures the same job. It used to `fail()` the job,
  * which made every corrected submit a 409 `install.wrong_state`.
@@ -264,7 +264,7 @@ export class InstallService {
   // -------------------------------------------------------------------------
 
   /**
-   * `opts.confirmedArchetype` (#2088): the operator's explicit confirmation
+   * `opts.confirmedArchetype` (#2088): the administrator's explicit confirmation
    * that a new kind of agent is added. Required for a plugin of kind
    * `archetype`, ignored for every other kind.
    */
@@ -293,7 +293,7 @@ export class InstallService {
   /**
    * Every gate `create` applies, without creating a job. #2650 (ADR 0441):
    * the install route runs these first, then asks about kept data, so the
-   * kept-data question never comes before a refusal the operator could not
+   * kept-data question never comes before a refusal the administrator could not
    * get past anyway. Throws `InstallError`; returns the catalog entry.
    */
   assertInstallable(
@@ -399,7 +399,7 @@ export class InstallService {
     }
     // Spec 2042 §5.10 — a system function is infrastructure of idaria itself;
     // it is installed on an explicit confirmation, like an archetype. The
-    // same flag carries both confirmations: the operator confirmed exactly
+    // same flag carries both confirmations: the administrator confirmed exactly
     // the kind the refusal named.
     if (entry.plugin.kind === 'system-function' && opts.confirmedArchetype !== true) {
       throw new InstallError(
@@ -432,8 +432,8 @@ export class InstallService {
     // refuse the install. Without this gate the registry can persist two
     // active providers for the same capability — boot then crashes in
     // `buildProviderIndex` (capabilityResolver.ts) with no automatic
-    // recovery, because the kernel has no operator-intent signal to pick
-    // a winner. The operator must uninstall the existing provider first.
+    // recovery, because the kernel has no administrator-intent signal to pick
+    // a winner. The administrator must uninstall the existing provider first.
     const collision = findActiveProviderCollision(
       pluginId,
       this.deps.catalog,
@@ -450,7 +450,7 @@ export class InstallService {
 
     // Capability gate: walk the requires-chain transitively against the
     // catalog and reject if any cap lacks an active provider. The
-    // response carries `details.available_providers` so the operator
+    // response carries `details.available_providers` so the admin
     // wizard can do a single chained install (provider(s) → target) in
     // topo-order. Server-side and complete — frontend never recomputes
     // the chain.
@@ -525,8 +525,8 @@ export class InstallService {
     // raw document is never persisted; only the extracted values continue, and
     // they continue through the SAME validation as typed input (patterns,
     // required, vault/config split), so "uploaded it" cannot drift from
-    // "typed it". A value the operator explicitly typed wins over the file —
-    // the visible field is the truth the operator sees.
+    // "typed it". A value the administrator explicitly typed wins over the file —
+    // the visible field is the truth the administrator sees.
     if (jsonFiles) {
       for (const field of schema.fields) {
         if (field.type !== 'json_file') continue;
@@ -632,15 +632,15 @@ export class InstallService {
         installed_version: job.plugin_version,
         installed_at: new Date().toISOString(),
         status: 'active',
-        // #1089 — this is THE operator install path (hub install and ZIP
+        // #1089 — this is THE administrator install path (hub install and ZIP
         // upload both land here), and the onboarding surfaces count exactly
-        // these. Bundled ids reached this way — a built-in the operator
+        // these. Bundled ids reached this way — a built-in the admin
         // uninstalled and installed again, or one the boot auto-install skips
-        // on purpose — are operator installs from here on.
-        origin: 'operator',
+        // on purpose — are administrator installs from here on.
+        origin: 'admin',
         config,
       });
-      // #1481 — the operator wants this built-in again; boot may seed it.
+      // #1481 — the administrator wants this built-in again; boot may seed it.
       await this.forgetBuiltInOptOut(job.plugin_id);
       // #825 — NOT `active` yet. The registry row above says `active` because
       // that is what an install intends; whether the plugin actually comes up
@@ -672,7 +672,7 @@ export class InstallService {
           // #825 — remember the throw. This is the FIRST-HAND observation of
           // whether the plugin came up; everything below is the recording of it.
           // #1456 — classified here, while the error object still exists: the
-          // string alone cannot say what the operator can do about it.
+          // string alone cannot say what the administrator can do about it.
           hookError = describeActivationFailure(err, 'onInstalled threw without a message');
           console.error(
             `[install] onInstalled hook failed for ${job.plugin_id}:`,
@@ -687,7 +687,7 @@ export class InstallService {
           //
           // Two writes, because they answer different questions — see
           // `recordActivationFailure` (installedRegistry.ts), which owns the
-          // pair for every seam that activates on an operator's behalf: the
+          // pair for every seam that activates on an administrator's behalf: the
           // reason via `markActivationFailed`, then the status explicitly,
           // because `CIRCUIT_BREAKER_THRESHOLD` is 3 and an install-time
           // failure is one definitive event, not the first of three strikes.
@@ -855,7 +855,7 @@ export class InstallService {
   // Uninstall — reverses `configure()`:
   //   1) purge agent-plugin bindings while the orchestrator store is available
   //   2) onUninstall hook (runtime: close handle, unregister domain tool)
-  //   3) vault.purge (namespace deleted), then purge operator grants
+  //   3) vault.purge (namespace deleted), then purge administrator grants
   //   4) registry.remove (installed → available)
   //
   // Dependents check: if another installed agent points at this one via
@@ -877,7 +877,7 @@ export class InstallService {
    *
    * No-op if the plugin is not installed. Hook errors are logged but not
    * re-thrown: a stuck old instance is better than a hard failure that
-   * blocks the operator from saving config.
+   * blocks the administrator from saving config.
    *
    * NOT RE-THROWING IS NOT THE SAME AS NOT RECORDING (epic #470 C16).
    *
@@ -889,10 +889,10 @@ export class InstallService {
    * grant took, and answering "fine" out of a swallowed catch would make the
    * whole consent surface a liar.
    *
-   * So the hook failure is still not re-thrown (the operator's config save must
+   * So the hook failure is still not re-thrown (the administrator's config save must
    * not fail over a stuck plugin) and is now WRITTEN DOWN: `markActivationFailed`
    * records why, and the status is flipped explicitly rather than waiting for
-   * `CIRCUIT_BREAKER_THRESHOLD` — a re-activation the operator triggered and is
+   * `CIRCUIT_BREAKER_THRESHOLD` — a re-activation the administrator triggered and is
    * watching is a single definitive event, not the first of three strikes.
    *
    * @returns the registry status after the attempt, or `undefined` when the
@@ -1023,7 +1023,7 @@ export class InstallService {
       // `last_activation_error` / `unresolved_requires` — over a plugin this
       // call never started. That is the #799 bug in its mirror image, and worse
       // in one respect: the registry would also forget WHY the plugin was
-      // errored, so the next operator has neither the status nor the reason.
+      // errored, so the next administrator has neither the status nor the reason.
       await this.refreshInstalledJobs(agentId, undefined);
       return this.deps.registry.get(agentId)?.status;
     }
@@ -1041,7 +1041,7 @@ export class InstallService {
     }
     // Success. Both writes, in that order (see `recordActivationSuccess`):
     // lift the circuit breaker, then stamp `last_activated_at`. A plugin that
-    // comes back up after the operator granted the missing permission must
+    // comes back up after the administrator granted the missing permission must
     // stop reading `errored`, or the consent flow would appear not to have
     // worked.
     await recordActivationSuccess(this.deps.registry, agentId);
@@ -1164,9 +1164,9 @@ export class InstallService {
         err instanceof Error ? err.message : err,
       );
     }
-    // Epic #470 C16 / B6 — operator consent leaves with the plugin, in the same
+    // Epic #470 C16 / B6 — administrator consent leaves with the plugin, in the same
     // breath as its secrets. A reinstall under the same id must start
-    // un-granted; anything else is consent the operator gave to a package that
+    // un-granted; anything else is consent the administrator gave to a package that
     // is no longer there.
     await this.purgeGrants(agentId);
     // #2522 — the plugin's own sandbox leaves with its kernel-capability grant.
@@ -1211,7 +1211,7 @@ export class InstallService {
   }
 
   /**
-   * Drop every operator grant recorded for one plugin. Best-effort per table:
+   * Drop every administrator grant recorded for one plugin. Best-effort per table:
    * one store being unreachable must not stop the other from being cleaned, and
    * neither may stop the uninstall.
    */
@@ -1329,7 +1329,7 @@ export class InstallService {
   cancel(jobId: string): InstallJob {
     const job = this.get(jobId);
     // #825 — `errored` is as un-cancellable as `active`: both mean the plugin
-    // is installed. Stamping `cancelled` over one would tell the operator the
+    // is installed. Stamping `cancelled` over one would tell the administrator the
     // install was called off while the plugin sits in the registry — the same
     // class of untruth this issue removed from `active`. Uninstall is the way
     // back out of both.
@@ -1544,7 +1544,7 @@ export function extractSetupSchema(
   }
   // Slice 2.5 — kernel-injected synthetic `_privacy_mode` field. Appears
   // on every plugin's install form regardless of whether the manifest
-  // declares it. The operator picks how the orchestrator's dispatch hook
+  // declares it. The administrator picks how the orchestrator's dispatch hook
   // should treat raw tool results from this plugin (`guarded` default,
   // `bypass`, or `per_tool` for the advanced override). The chosen value
   // lands in `installedRegistry.get(id).config['_privacy_mode']` via the
@@ -1558,10 +1558,10 @@ export function extractSetupSchema(
   // do not contribute LLM-visible tools and skip the field.
   if (pluginContributesTools(entry)) {
     fields.push(privacyModeField(entry));
-    // Slice 2.5d — per-tool whitelist for advanced operators. Consulted
+    // Slice 2.5d — per-tool whitelist for advanced administrators. Consulted
     // by `resolveEffectivePrivacyMode` only when `_privacy_mode = 'per_tool'`;
     // the resolver tolerates both comma-separated strings (manual entry)
-    // and arrays (programmatic API). Optional string field — operators
+    // and arrays (programmatic API). Optional string field — admins
     // using `guarded` or `bypass` simply leave it empty.
     fields.push(privacyBypassScopesField());
   }
@@ -1592,8 +1592,8 @@ function privacyModeField(entry: PluginCatalogEntry): InstallSetupField {
   // Slice 2.5c — Plugin-author recommendation. Optional block on the
   // manifest (`privacy.recommendation: { mode, reason }`). When present
   // and the mode is valid, prepend it as a 📌 hint to the help text so
-  // the operator sees the author's intent before choosing. NOT a
-  // constraint — the operator is always free to override.
+  // the administrator sees the author's intent before choosing. NOT a
+  // constraint — the administrator is always free to override.
   const recommendation = readPrivacyRecommendation(entry);
   const help = recommendation
     ? `📌 Plugin-Autor empfiehlt: »${privacyModeLabel(recommendation.mode)}«` +
@@ -1661,7 +1661,7 @@ function privacyModeLabel(value: string): string {
     case 'guarded':
       return 'Geschützt (Default — Privacy Shield v4)';
     case 'bypass':
-      return 'Bypass (Roh durchlassen — Operator übernimmt Verantwortung)';
+      return 'Bypass (Roh durchlassen — Administrator übernimmt Verantwortung)';
     case 'per_tool':
       return 'Per-Tool (Advanced — Tool-Whitelist)';
     default:
@@ -1693,7 +1693,7 @@ async function validateValues(
     // label beats the mixed-locale message that was a named cause of OM-17.
     // NB: 'de' is hardcoded because the surrounding templates are German-only.
     // They are a fallback: the web UI renders each error from its catalog by
-    // `code` (+ `params`) in the operator's locale (#1401), so a new error
+    // `code` (+ `params`) in the administrator's locale (#1401), so a new error
     // here needs a code and a catalog key, not a request locale.
     const label = resolveLocalized(field.label, 'de') ?? field.key;
     const raw = incoming[field.key];
@@ -1765,11 +1765,11 @@ async function validateValues(
           code: 'pattern_mismatch',
           // The manifest's own hint when it declared one, otherwise the
           // pre-existing generic message (kept byte-identical so existing
-          // install-flow assertions and operator muscle memory still hold).
+          // install-flow assertions and administrator muscle memory still hold).
           //
           // The hint is ENGLISH — this process has no request locale. The
           // wizard's `FieldRow` re-resolves it from `field.pattern_hint` in the
-          // active locale, keyed on this entry's `code`, so a German operator
+          // active locale, keyed on this entry's `code`, so a German admin
           // reads German. See `setupFieldPattern.ts` → `PatternViolation.hint`.
           message:
             violation.hint ??
@@ -1788,7 +1788,7 @@ async function validateValues(
 /**
  * One field-level install validation error. `message` is German display text
  * (no request locale here); `code` plus `params` let a client render the error
- * in the operator's locale instead (#1401). `params` carries only what the
+ * in the administrator's locale instead (#1401). `params` carries only what the
  * client cannot read from the setup schema it already holds.
  */
 interface InstallFieldError {
@@ -1937,7 +1937,7 @@ export function coerceSetupFieldValue(
       return { value: raw };
     }
     case 'host_list': {
-      // #91 Option B — operator-curated list of bare hostnames. Unioned
+      // #91 Option B — administrator-curated list of bare hostnames. Unioned
       // into the plugin's effective ctx.http allowlist at runtime. Stored
       // as config (non-secret). Entries are normalised (trim + lowercase);
       // protocol prefixes and paths are rejected. A subdomain wildcard

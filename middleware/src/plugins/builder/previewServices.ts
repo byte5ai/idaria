@@ -4,14 +4,14 @@
  *
  * A preview reads through to the live kernel ServiceRegistry so a draft that
  * depends on an installed integration can be tested against it. It must not
- * get a right the draft or the operator lacks: the draft gets exactly what
+ * get a right the draft or the administrator lacks: the draft gets exactly what
  * it would get installed, judged by its own manifest with the same gates an
  * installed plugin passes (`pluginContext.ts`):
  *
  *   - only capabilities its manifest declares (`requires`, `optional_requires`),
  *     and of a versioned name only the declared major;
- *   - never a pool-shaped capability (the operator's database needs an
- *     operator grant a preview cannot have);
+ *   - never a pool-shaped capability (the administrator's database needs an
+ *     administrator grant a preview cannot have);
  *   - never a raw model client or provider pool, whatever kind the draft's
  *     manifest claims: models go through the gateway;
  *   - resolved as the draft plugin, so per-caller services see who asks.
@@ -71,7 +71,7 @@ export function createPreviewServiceGate(
     }
     if (POOL_SHAPED_CAPABILITIES.has(name)) throw new SharedPoolRefusedError(agentId, name);
     // Whatever kind the draft's own manifest claims: a draft written by the
-    // Builder is no model plugin of the operator's, and its preview reaches
+    // Builder is no model plugin of the administrator's, and its preview reaches
     // models only through the gateway.
     if (isRawModelServiceName(name)) throw new RawModelServiceRefusedError(agentId, name);
   };

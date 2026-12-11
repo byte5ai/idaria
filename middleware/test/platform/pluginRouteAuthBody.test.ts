@@ -35,7 +35,7 @@ import { requestIdentity } from '../_helpers/requestIdentity.js';
  */
 
 const SIGNING_KEY = new Uint8Array(32).fill(11);
-const OPERATOR = 'operator@example.com';
+const ADMIN = 'admin@example.com';
 const WEBHOOK_SECRET = 'shhh-hmac-secret';
 
 /** Prefixes. `/api/plugins/<id>/…` is the reserved plugin root C4 defines. */
@@ -106,7 +106,7 @@ function kernelRequireAuth(): RequestHandler {
   return createRequireAuth({
     identity: requestIdentity,
     signingKey: SIGNING_KEY,
-    whitelist: new EmailWhitelist(OPERATOR),
+    whitelist: new EmailWhitelist(ADMIN),
     publicPaths: publicPaths(),
   }) as unknown as RequestHandler;
 }
@@ -115,11 +115,11 @@ function newRegistry(sessionAuth: RequestHandler): PluginRouteRegistry {
   return new PluginRouteRegistry({ sessionAuth: () => sessionAuth });
 }
 
-async function operatorCookie(): Promise<string> {
+async function adminCookie(): Promise<string> {
   const token = await signSession(
     {
       sub: 'op-1',
-      email: OPERATOR,
+      email: ADMIN,
       display_name: 'Op',
       provider: 'local',
       role: 'admin',
@@ -369,7 +369,7 @@ describe("#470 C6 — auth:'custom' + body:'raw' webhook through the generic pat
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Cookie: await operatorCookie(),
+          Cookie: await adminCookie(),
         },
         body: JSON.stringify({ hello: 'world' }),
       });
@@ -395,7 +395,7 @@ describe("#470 C6 — auth:'custom' + body:'raw' webhook through the generic pat
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Cookie: await operatorCookie(),
+          Cookie: await adminCookie(),
         },
         body: JSON.stringify({ hello: 'child-route' }),
       });
@@ -458,11 +458,11 @@ describe("#470 C6 / G2 — auth:'session'", () => {
     }
   });
 
-  it('with a valid operator session → 200 from the plugin router', async () => {
+  it('with a valid administrator session → 200 from the plugin router', async () => {
     const { h } = await setup();
     try {
       const res = await fetch(`${h.baseUrl}${ADMIN_PREFIX}/ping`, {
-        headers: { Cookie: await operatorCookie() },
+        headers: { Cookie: await adminCookie() },
       });
       assert.equal(res.status, 200);
       assert.deepEqual(await res.json(), { ok: true });
@@ -482,7 +482,7 @@ describe("#470 C6 / G2 — auth:'session'", () => {
     try {
       assert.equal((await fetch(`${h.baseUrl}/diagrams/ping`)).status, 401);
       const ok = await fetch(`${h.baseUrl}/diagrams/ping`, {
-        headers: { Cookie: await operatorCookie() },
+        headers: { Cookie: await adminCookie() },
       });
       assert.equal(ok.status, 200);
     } finally {
@@ -511,7 +511,7 @@ describe("#1596 — auth:'session' plugin routes ignore the static public-path l
     return createSessionGate({
       identity: requestIdentity,
       signingKey: SIGNING_KEY,
-      whitelist: new EmailWhitelist(OPERATOR),
+      whitelist: new EmailWhitelist(ADMIN),
     }) as unknown as RequestHandler;
   }
 
@@ -536,11 +536,11 @@ describe("#1596 — auth:'session' plugin routes ignore the static public-path l
     }
   });
 
-  it('/p/<plugin> route with a valid operator session → 200', async () => {
+  it('/p/<plugin> route with a valid administrator session → 200', async () => {
     const h = await setup('/p/agent-odoo-hr', productionSessionGate());
     try {
       const res = await fetch(`${h.baseUrl}/p/agent-odoo-hr/ping`, {
-        headers: { Cookie: await operatorCookie() },
+        headers: { Cookie: await adminCookie() },
       });
       assert.equal(res.status, 200);
       assert.deepEqual(await res.json(), { ok: true });
@@ -567,7 +567,7 @@ describe("#1596 — auth:'session' plugin routes ignore the static public-path l
     const h = await setup('/api/v1/auth/acme', productionSessionGate());
     try {
       assert.equal((await fetch(`${h.baseUrl}/api/v1/auth/acme/ping`)).status, 401);
-      const signedIn = await fetch(`${h.baseUrl}/api/v1/auth/acme/ping`, { headers: { Cookie: await operatorCookie() } });
+      const signedIn = await fetch(`${h.baseUrl}/api/v1/auth/acme/ping`, { headers: { Cookie: await adminCookie() } });
       assert.equal(signedIn.status, 200);
     } finally {
       h.server.close();
@@ -580,7 +580,7 @@ describe("#1596 — auth:'session' plugin routes ignore the static public-path l
     const h = await setup('/api/v1/auth/acme', kernelRequireAuth());
     try {
       assert.equal((await fetch(`${h.baseUrl}/api/v1/auth/acme/ping`)).status, 401);
-      const signedIn = await fetch(`${h.baseUrl}/api/v1/auth/acme/ping`, { headers: { Cookie: await operatorCookie() } });
+      const signedIn = await fetch(`${h.baseUrl}/api/v1/auth/acme/ping`, { headers: { Cookie: await adminCookie() } });
       assert.equal(signedIn.status, 401);
     } finally {
       h.server.close();
@@ -662,7 +662,7 @@ describe("#470 C6 / G2 — consent stays load-bearing for auth:'public' and auth
       const anon = await fetch(`${h.baseUrl}${DIAGRAM_SESSION_PREFIX}/ping`);
       assert.equal(anon.status, 401);
       const session = await fetch(`${h.baseUrl}${DIAGRAM_SESSION_PREFIX}/ping`, {
-        headers: { Cookie: await operatorCookie() },
+        headers: { Cookie: await adminCookie() },
       });
       assert.equal(session.status, 200);
     } finally {

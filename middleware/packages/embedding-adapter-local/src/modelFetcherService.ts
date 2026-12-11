@@ -29,7 +29,7 @@ import { missingModelFiles } from './localEmbeddingClient.js';
 export type FetchJobState = 'idle' | 'running' | 'done' | 'failed';
 
 export interface LocalEmbeddingModelStatus {
-  /** Cache root the adapter reads — shown so an operator can see WHERE. */
+  /** Cache root the adapter reads — shown so an administrator can see WHERE. */
   readonly modelDir: string;
   /** Empty ⇒ the adapter can publish the capability. */
   readonly missingFiles: readonly string[];
@@ -84,7 +84,7 @@ export function createLocalEmbeddingModelFetcher(
     }),
 
     start: () => {
-      // Single-flight by state, not by a lock: two operators clicking at once
+      // Single-flight by state, not by a lock: two administrators clicking at once
       // would otherwise write the same 135 MB through the same `.partial`
       // paths and race the renames.
       if (state === 'running') return false;

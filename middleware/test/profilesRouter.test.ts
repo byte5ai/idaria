@@ -282,22 +282,22 @@ describe('/api/v1/profiles router', () => {
       assert.ok(registry.has('@idaria/embeddings'));
     });
 
-    it('records the installs as operator-made (#1089)', async () => {
-      // Applying a curated profile IS the operator installing plugins — the
+    it('records the installs as administrator-made (#1089)', async () => {
+      // Applying a curated profile IS the administrator installing plugins — the
       // dashboard's step 3 and the store's profile modal must both count it,
       // or the modal reopens over the profile it just applied.
       await fetch(`${baseUrl}/api/v1/profiles/production/apply`, {
         method: 'POST',
       });
-      assert.equal(registry.get('@idaria/memory')?.origin, 'operator');
-      assert.equal(registry.get('@idaria/embeddings')?.origin, 'operator');
+      assert.equal(registry.get('@idaria/memory')?.origin, 'admin');
+      assert.equal(registry.get('@idaria/embeddings')?.origin, 'admin');
     });
 
-    it('promotes an already-installed plugin to an operator install (#1089)', async () => {
+    it('promotes an already-installed plugin to an administrator install (#1089)', async () => {
       // Every plugin of a curated profile can already be in the registry from
       // the boot auto-install. If the apply left those entries alone, the
-      // operator count would stay at zero and the store's profile modal would
-      // reopen over the profile the operator just applied.
+      // administrator count would stay at zero and the store's profile modal would
+      // reopen over the profile the administrator just applied.
       await registry.register({
         id: '@idaria/memory',
         installed_version: '0.1.0',
@@ -320,7 +320,7 @@ describe('/api/v1/profiles router', () => {
         { id: '@idaria/memory', reason: 'already_installed' },
       ]);
       assert.equal(body.installed.length, 1);
-      assert.equal(registry.get('@idaria/memory')?.origin, 'operator');
+      assert.equal(registry.get('@idaria/memory')?.origin, 'admin');
       // The promotion is a field update, not a reinstall.
       assert.equal(
         registry.get('@idaria/memory')?.installed_at,
@@ -357,7 +357,7 @@ describe('/api/v1/profiles router', () => {
         [['@idaria/memory', 'register_failed']],
       );
       // #2735 — the store's own text stays in the log.
-      assert.equal(body.errored[0]?.message, 'already installed, but recording it as an operator install failed');
+      assert.equal(body.errored[0]?.message, 'already installed, but recording it as an administrator install failed');
       assert.deepEqual(body.skipped, []);
       // The rest of the profile still applied.
       assert.deepEqual(
@@ -706,7 +706,7 @@ describe('/api/v1/profiles apply — boot-selected providers and built-in uninst
     assert.deepEqual(registered, [['@idaria/embeddings']]);
     assert.match(body.skipped[0]?.message ?? '', /@idaria\/memory-postgres/);
     assert.equal(registry.has('@idaria/memory'), false);
-    // The operator asked for embeddings by name — its uninstall mark is gone.
+    // The administrator asked for embeddings by name — its uninstall mark is gone.
     assert.equal(optOuts.has('@idaria/embeddings'), false);
   });
 });

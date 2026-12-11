@@ -300,7 +300,7 @@ function readCanvasTurn(input: {
  *      model turn: without the service it ends in an error.
  *   1. **Per-binding routing (US7).** When the channel routes to the shared
  *      `chatAgent` (i.e. declares no explicit `dispatch_service`) and a
- *      `channelKey` is known, resolve the Agent the operator *bound* to this
+ *      `channelKey` is known, resolve the Agent the administrator *bound* to this
  *      `(channelType, channelKey)` via the `channelResolver`. This is what
  *      makes a Teams/web turn reach its scoped orchestrator instead of the
  *      fully-tooled singleton.

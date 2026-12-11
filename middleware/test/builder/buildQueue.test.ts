@@ -222,7 +222,7 @@ describe('BuildQueue', () => {
     });
 
     it('coalesces two installs against each other (same install key)', async () => {
-      // Defensive: if the operator clicks "Install" twice in rapid
+      // Defensive: if the administrator clicks "Install" twice in rapid
       // succession, the newer install replaces the older one.
       const q = new BuildQueue({ concurrency: 2 });
       const first = controlledBuild();

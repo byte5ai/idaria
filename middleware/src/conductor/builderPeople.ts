@@ -1,17 +1,17 @@
 // Builder person suggestions — "Eskalation an Jane Doe" → who is that?
 //
 // A human step with `principal.kind === 'user'` needs a routable address (the
-// channel binding key). When the operator names a person, the builder agent is
+// channel binding key). When the administrator names a person, the builder agent is
 // told to keep the NAME in `ref`; this module then asks the kernel's people
 // directory (union over the channel plugins) and returns candidates. It never
-// rewrites the graph — choosing a person is the operator's click — and the
+// rewrites the graph — choosing a person is the administrator's click — and the
 // candidates never enter the LLM prompt (resolution runs after the turn).
 //
 // The same lookup serves the people slots of a proposed template (ADR 0252: the
-// builder leaves them unfilled; it only passes on the name the operator wrote).
+// builder leaves them unfilled; it only passes on the name the administrator wrote).
 // A name the directory does not know as written ("Jane Dooe") is searched
 // again per name part, and directory entries that are close to the whole name
-// ("Jane Doe") come back marked `similar` — a question to the operator,
+// ("Jane Doe") come back marked `similar` — a question to the administrator,
 // never a choice made for them.
 
 import type { WorkflowGraph } from '@idaria/conductor-core';
@@ -24,7 +24,7 @@ export interface PersonCandidate {
   email?: string;
   hint?: string;
   /** found only by a part of the name and close to the whole of it — a
-   *  "did you mean …?" candidate, never to be applied without the operator. */
+   *  "did you mean …?" candidate, never to be applied without the administrator. */
   similar?: true;
 }
 
@@ -50,7 +50,7 @@ export interface TemplatePersonSuggestion {
   templateId: string;
   /** the people slot key of the template. */
   slotKey: string;
-  /** the name as the operator wrote it. */
+  /** the name as the administrator wrote it. */
   query: string;
   candidates: PersonCandidate[];
   partial: boolean;
@@ -77,7 +77,7 @@ const NAME_NOISE = /\([^)]*\)|,/g;
 /**
  * The search one builder turn uses: every distinct query is sent once for the
  * whole turn (both attempts share it), and each one the directory is actually
- * asked counts against `allow` — the operator's `/people` rate limit. A denied
+ * asked counts against `allow` — the administrator's `/people` rate limit. A denied
  * search answers like a directory that did not respond (`partial`), so nothing
  * is claimed about the name.
  */
@@ -251,12 +251,12 @@ function wordSimilarity(x: string, y: string): number {
   return 1 - previous[y.length]! / longest;
 }
 
-/** A question about a looked-up name, for the operator UI only. */
+/** A question about a looked-up name, for the admin UI only. */
 export interface PersonQuestion {
   query: string;
   /** directory names close to `query`; empty = nobody found. */
   similar: string[];
-  /** the question as a sentence in the operator's language. */
+  /** the question as a sentence in the administrator's language. */
   text: string;
 }
 
@@ -282,7 +282,7 @@ export function personQuestions(
 }
 
 /**
- * One question as a sentence, German or English. It is shown by the operator UI
+ * One question as a sentence, German or English. It is shown by the admin UI
  * and never put into the builder's reply: the reply goes back to the model with
  * the chat history, and directory names must not reach it (ADR 0056).
  */

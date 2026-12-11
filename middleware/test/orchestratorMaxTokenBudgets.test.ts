@@ -12,7 +12,7 @@
  * the host's `ORCHESTRATOR_MAX_TOKENS` schema default, `.env.example` and the
  * manifest help text. They cannot be collapsed into one import — the plugin
  * package is imported BY the app layer and may not import it back, and the env
- * example and manifest are text operators read. So each copy is pinned here,
+ * example and manifest are text administrators read. So each copy is pinned here,
  * against the plugin's exported constant and against the frontier class's
  * registry `maxTokens` the number is derived from.
  */
@@ -94,7 +94,7 @@ describe('#1210 orchestrator + helper output budgets', () => {
   });
 
   it('the manifest help text names the shipping default', () => {
-    // Parsed, not grepped: the help text is operator-facing prose that may be
+    // Parsed, not grepped: the help text is administrator-facing prose that may be
     // reflowed into a folded scalar at any time, and a line-based match would
     // then pass or fail for reasons that have nothing to do with the number.
     const manifest = YAML.parse(

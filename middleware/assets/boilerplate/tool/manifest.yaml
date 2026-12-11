@@ -8,7 +8,7 @@ schema_version: "1"
 # Entity types:     middleware/assets/entity-registry.v1.yaml
 # Sibling template: middleware/assets/boilerplate/integration/
 #
-# A capability plugin delivers tools to the agents the operator grants it
+# A capability plugin delivers tools to the agents the administrator grants it
 # to (spec 2042 §5.10, ADR-0014). It has no identity, no system prompt and
 # no model loop of its own. Kind `tool`: local logic, no external system
 # and no credentials. Codegen writes `identity.kind` from the spec.

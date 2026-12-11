@@ -178,7 +178,7 @@ export const publicOnlyLookup: LookupFunction = (hostname, options, callback) =>
  * An undici dispatcher whose connect step refuses any hostname that resolves
  * to a non-public address. Pass it as the `dispatcher` of a `fetch` call.
  * Used only in `public-web` audit mode — the static-allow-list modes trust
- * the operator/manifest to have named their hosts deliberately.
+ * the admin/manifest to have named their hosts deliberately.
  */
 export function createGuardedAgent(): Agent {
   return new Agent({ connect: { lookup: publicOnlyLookup } });

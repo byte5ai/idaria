@@ -14,7 +14,7 @@ import type { AddressInfo } from 'node:net';
 
 import { isSandboxListenDenied, listenLoopback } from './_helpers/listenLoopback.js';
 
-/** #1955 — operator MCP input checks answer 400/404/409, never a pg 500. */
+/** #1955 — administrator MCP input checks answer 400/404/409, never a pg 500. */
 describe('validateMcpServerInput (#1955)', () => {
   const codeOf = (body: unknown): string | undefined => {
     const r = validateMcpServerInput(body);

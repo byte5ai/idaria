@@ -10,7 +10,7 @@
  * device_code_auth.rs + server.rs) is a custom three-step flow:
  *
  *   1. `POST {issuer}/api/accounts/deviceauth/usercode`, JSON `{client_id}`
- *      → `{device_auth_id, user_code, interval, expires_at}`. The operator
+ *      → `{device_auth_id, user_code, interval, expires_at}`. The administrator
  *      visits `{issuer}/codex/device` and enters the user code.
  *   2. Poll `POST {issuer}/api/accounts/deviceauth/token`, JSON
  *      `{device_auth_id, user_code}` — non-2xx while pending; on approval
@@ -47,7 +47,7 @@ export const OPENAI_CODEX_OAUTH: OAuthClientConfig = {
   userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) idaria-oauth',
 };
 
-/** Step-1 result: what the operator needs + what the poll needs. */
+/** Step-1 result: what the administrator needs + what the poll needs. */
 export interface UserCodeGrant {
   readonly deviceAuthId: string;
   readonly userCode: string;
@@ -202,7 +202,7 @@ function issuerUrl(config: OAuthClientConfig, path: string): string {
   return `${config.issuer.replace(/\/+$/, '')}${path}`;
 }
 
-/** Step 1 — request a user code. The operator then visits `verificationUri`
+/** Step 1 — request a user code. The administrator then visits `verificationUri`
  *  and enters `userCode`. */
 export async function requestUserCode(
   fetchImpl: FetchLike,

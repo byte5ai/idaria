@@ -12,7 +12,7 @@ import {
 /**
  * #1818 — the knowledge graph's `process_dedup_threshold` carries its
  * provenance: idaria's recommendation for a named provider can be replaced or
- * removed when the provider changes, an operator value is never touched.
+ * removed when the provider changes, an administrator value is never touched.
  */
 
 const KG = '@idaria/knowledge-graph-neon';
@@ -48,13 +48,13 @@ describe('describeDedupThreshold (#1818)', () => {
     assert.deepEqual(p, { source: 'recommended', value: '0.45', recommendedBy: LOCAL });
   });
 
-  it('reads an edited value as the operator’s even when the marker survived', () => {
+  it('reads an edited value as the administrator’s even when the marker survived', () => {
     const p = describeDedupThreshold({ [KEY]: '0.5', [DEDUP_THRESHOLD_SOURCE_CONFIG_KEY]: LOCAL });
-    assert.equal(p.source, 'operator');
+    assert.equal(p.source, 'admin');
   });
 
-  it('reads an unmarked value as the operator’s unless it is exactly one provider’s recommendation', () => {
-    assert.equal(describeDedupThreshold({ [KEY]: '0.6' }).source, 'operator');
+  it('reads an unmarked value as the administrator’s unless it is exactly one provider’s recommendation', () => {
+    assert.equal(describeDedupThreshold({ [KEY]: '0.6' }).source, 'admin');
     // Legacy: builds before the marker wrote the bare recommendation.
     assert.deepEqual(describeDedupThreshold({ [KEY]: '0.45' }), {
       source: 'recommended',
@@ -89,10 +89,10 @@ describe('reconcileRecommendedDedupThreshold (#1818)', () => {
     assert.equal(kgConfig(r)[DEDUP_THRESHOLD_SOURCE_CONFIG_KEY], undefined);
   });
 
-  it('never touches an operator value, and drops a stale marker', async () => {
+  it('never touches an administrator value, and drops a stale marker', async () => {
     const r = await registryWith({ [KEY]: '0.8', [DEDUP_THRESHOLD_SOURCE_CONFIG_KEY]: LOCAL });
     const out = await reconcileRecommendedDedupThreshold(r, OLLAMA);
-    assert.equal(out.reason, 'operator-set');
+    assert.equal(out.reason, 'admin-set');
     assert.equal(kgConfig(r)[KEY], '0.8');
     assert.equal(kgConfig(r)[DEDUP_THRESHOLD_SOURCE_CONFIG_KEY], undefined);
   });
@@ -126,10 +126,10 @@ describe('releaseRecommendedDedupThreshold (#1818)', () => {
     assert.equal(kgConfig(r)[KEY], undefined);
   });
 
-  it('keeps an operator value and another provider’s recommendation', async () => {
-    const operator = await registryWith({ [KEY]: '0.6' });
-    assert.equal(await releaseRecommendedDedupThreshold(operator, LOCAL), false);
-    assert.equal(kgConfig(operator)[KEY], '0.6');
+  it('keeps an administrator value and another provider’s recommendation', async () => {
+    const admin = await registryWith({ [KEY]: '0.6' });
+    assert.equal(await releaseRecommendedDedupThreshold(admin, LOCAL), false);
+    assert.equal(kgConfig(admin)[KEY], '0.6');
 
     const other = await registryWith({ [KEY]: '0.45', [DEDUP_THRESHOLD_SOURCE_CONFIG_KEY]: LOCAL });
     assert.equal(await releaseRecommendedDedupThreshold(other, OLLAMA), false);

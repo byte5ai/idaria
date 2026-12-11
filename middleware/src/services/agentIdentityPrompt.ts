@@ -2,7 +2,7 @@
  * Agent identity → system prompt (#914 follow-up).
  *
  * The identity's authored text, its personality axes, its boundaries and its
- * sycophancy level are four different things an operator sets in four
+ * sycophancy level are four different things an administrator sets in four
  * different controls. The agent speaks with ONE prompt. This module is the
  * single place that turns the first into the second.
  *
@@ -18,7 +18,7 @@
  * It is the order the retired agent runtime used for its helpers
  * (`[header, personality, boundaries, sycophancy, skill]`): who you are, how you
  * sound, what you must not do, how not to flatter. Identity text takes the header slot
- * because it is the operator's own words about this agent.
+ * because it is the administrator's own words about this agent.
  *
  * EMPTY IN, EMPTY OUT. An identity with nothing authored compiles to `''`,
  * and the caller stores NULL — which is what makes the platform-wide
@@ -58,7 +58,7 @@ import { compileSycophancyGuard } from '../plugins/sycophancyGuard.js';
 import { FACILITATOR_DEFAULT_SYCOPHANCY } from './facilitatorContract.js';
 
 export interface ComposeAgentIdentityPromptInput {
-  /** The operator's own text about this agent. */
+  /** The administrator's own text about this agent. */
   readonly instructions: string | null;
   readonly personality: PersonalityConfig | null;
   readonly quality: QualityConfig | null;
@@ -66,7 +66,7 @@ export interface ComposeAgentIdentityPromptInput {
   readonly family: PersonalityModelFamily;
   /**
    * #2060 — the agent's kind. For a `facilitator` the neutrality contract is
-   * appended as the LAST section, whatever the operator authored, and the
+   * appended as the LAST section, whatever the administrator authored, and the
    * sycophancy guard is never off. Absent = `standard`.
    */
   readonly archetype?: ArchetypeId;
@@ -76,7 +76,7 @@ export interface ComposedAgentIdentityPrompt {
   /** The assembled prompt, or `null` when nothing was authored. */
   readonly text: string | null;
   /** Boundary preset ids this build could not resolve. Surfaced to the
-   *  operator rather than dropped in silence: a preset that vanished from the
+   *  administrator rather than dropped in silence: a preset that vanished from the
    *  library is a rule the agent stopped following. */
   readonly droppedBoundaryPresets: readonly string[];
 }
@@ -268,11 +268,11 @@ function errorMessage(err: unknown): string {
  * `agent_identities.composed_prompt` is a write-time cache (migration 0053):
  * the registry speaks with whatever the last save compiled. A compiler change
  * — the #1100 boundary precedence clause, the #1101 custom-line wording —
- * would otherwise reach an agent only after an operator edits and re-saves it,
+ * would otherwise reach an agent only after an administrator edits and re-saves it,
  * and the identity form's Save button stays disabled until something is dirty.
  *
  * Same semantics as the model-policy recompose: only the compiled prompt is
- * written, `revision` is NOT bumped (nothing the operator authored changed,
+ * written, `revision` is NOT bumped (nothing the administrator authored changed,
  * so the Teams package did not either). A row whose prompt already matches is
  * left alone, so the pass is idempotent and a steady-state boot writes
  * nothing. Runs before the HTTP listener, so no identity save can race it.
@@ -321,7 +321,7 @@ export async function recomposeStaleIdentities(
       ) {
         continue;
       }
-      // The save path tells the operator; unattended, the log is the only
+      // The save path tells the administrator; unattended, the log is the only
       // trace that the rewritten prompt no longer carries that rule.
       const dropped = compiled.primary.droppedBoundaryPresets;
       if (dropped.length > 0) {

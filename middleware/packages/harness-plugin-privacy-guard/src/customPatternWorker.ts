@@ -1,5 +1,5 @@
 /**
- * #1553 — operator deny-list regexes run OFF the main thread.
+ * #1553 — administrator deny-list regexes run OFF the main thread.
  *
  * JS RegExp is not RE2: a pattern can backtrack for seconds or minutes on the
  * right input, and while it does the event loop of the whole middleware is

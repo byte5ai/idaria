@@ -23,8 +23,8 @@ export const OPENAI_MODEL_ID_PREFIX = 'openai:';
 
 /**
  * Vector length per model, for models where we know it. Used only as the
- * default for the operator-facing `dimensions` setting — an unknown model
- * simply requires the operator to fill the field in.
+ * default for the administrator-facing `dimensions` setting — an unknown model
+ * simply requires the administrator to fill the field in.
  */
 const KNOWN_MODEL_DIMENSIONS: Readonly<Record<string, number>> = {
   'text-embedding-3-small': 1536,

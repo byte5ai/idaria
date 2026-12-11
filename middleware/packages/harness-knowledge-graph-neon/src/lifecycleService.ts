@@ -17,7 +17,7 @@ import type {
  * bound configuration the plugin's `activate()` resolved at startup.
  *
  * Manual triggers (`runDecayNow`, `runGcNow`) bypass the cron-scheduled
- * job; they're useful for operator dry-runs after a quota tweak. The
+ * job; they're useful for administrator dry-runs after a quota tweak. The
  * scheduled job stays armed and fires independently — there's no
  * cross-talk.
  */

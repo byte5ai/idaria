@@ -1,5 +1,5 @@
 /**
- * Undo a Teams provisioning run — the teardown that lets an operator try
+ * Undo a Teams provisioning run — the teardown that lets an administrator try
  * again after one died in the middle.
  *
  * WHAT A FAILED RUN LEAVES BEHIND
@@ -48,7 +48,7 @@
  * ─────────────────────────────────────────────────────────────────────────
  * A deleted Entra application spends 30 days in the directory's recycle bin
  * and KEEPS RESERVING ITS `uniqueName` the whole time. idaria derives that
- * name from the operator's bot slug, so deleting without purging does not
+ * name from the administrator's bot slug, so deleting without purging does not
  * restore the starting position — it makes the next attempt with the same
  * slug collide with the corpse of the previous one. That is
  * byte5ai/idaria#916; it cost a slug for a month.
@@ -83,7 +83,7 @@
  * PARTIAL SUCCESS IS THE NORMAL REPORT
  * ─────────────────────────────────────────────────────────────────────────
  * The result carries a per-step report, not a boolean. "Reset failed" as the
- * only signal is what makes an operator open two portals to find out what
+ * only signal is what makes an administrator open two portals to find out what
  * actually happened. And the identity row is cleared ONLY when every step
  * above it is provably done: clearing `app_id` while the registration is
  * still alive would strand it — nothing would remember it existed, and the
@@ -113,7 +113,7 @@ import type { TeamsBotsConfigSyncOutcome } from './teamsBotsConfigSync.js';
  * The teardown's steps, in execution order.
  *
  * They are written to the SAME progress log as a provisioning run
- * (`agent_teams_provisioning_events`, migration 0053) so the operator watches
+ * (`agent_teams_provisioning_events`, migration 0053) so the administrator watches
  * one timeline rather than learning a second screen. That table's `step`
  * column is deliberately not CHECK-constrained, which is what makes adding
  * these four a code change and not a schema change.
@@ -141,14 +141,14 @@ export type TeamsResetStep = (typeof TEAMS_RESET_STEPS)[number];
  *     `display_name`: the two answers a human typed, so a retry is one button
  *     with the same name.
  *   * `'identity'` — the row goes too, so the agent is back to having no
- *     Teams identity at all and the operator picks a new slug and a new
- *     display name from an empty form. This is what an operator wants when
+ *     Teams identity at all and the administrator picks a new slug and a new
+ *     display name from an empty form. This is what an administrator wants when
  *     the identity itself was the mistake — a slug that reads wrong, a name
  *     nobody agreed to — rather than when a run merely died in the middle.
  *
  * BOTH ARE KEPT rather than one replacing the other, because they answer
  * genuinely different questions and the wrong one is expensive in both
- * directions: `'run'` on a bad slug leaves the operator unable to change it,
+ * directions: `'run'` on a bad slug leaves the administrator unable to change it,
  * and `'identity'` on a died-mid-chain run makes them retype two fields they
  * had already got right. What the UI owes them in exchange is that nobody
  * can mistake one for the other — see the reset panel, where the destructive
@@ -172,7 +172,7 @@ export const TEAMS_RESET_RUN_STEP = 'reset';
  * apart because they answer different questions: `already-absent` means the
  * thing existed as far as the row knew and Azure says it is gone (somebody
  * else removed it, or a previous attempt did); `skipped` means the row never
- * had the identifier at all, i.e. the run never got that far. An operator
+ * had the identifier at all, i.e. the run never got that far. An administrator
  * reading a timeline wants to know which.
  *
  * `'blocked'` is the one that is neither success nor fault: a human action is
@@ -207,7 +207,7 @@ export const TEAMS_RESET_DETAILS = {
    * Somebody IS signed in, the access token is spent, and renewing it failed.
    *
    * Its own code rather than a reuse of `tenantSignInRequired` for exactly the
-   * reason the target listing had to learn the hard way: telling an operator
+   * reason the target listing had to learn the hard way: telling an administrator
    * whose account is on screen to "sign in" is a sentence that cannot be
    * acted on. This one says the sign-in EXPIRED, which is a different fact
    * and points at a different cause — a revoked session, a password change, a
@@ -275,7 +275,7 @@ export const TEAMS_RESET_DETAILS = {
    * row and a future connector that CAN search the recycle bin has nothing
    * left to search for — the tombstone becomes permanently unaddressable and
    * quietly holds the name for its thirty days. So the Azure work stands, the
-   * row stays, and the operator is told to use the milder reset or upgrade
+   * row stays, and the administrator is told to use the milder reset or upgrade
    * the connector.
    */
   appTraceRequired: 'app_trace_required',
@@ -412,7 +412,7 @@ export interface TeamsResetProvisionerPort {
 /**
  * Where a teardown writes its progress notes — the SAME sink and the same
  * table a provisioning run writes to (`agent_teams_provisioning_events`,
- * migration 0053), so the operator watches one timeline instead of learning a
+ * migration 0053), so the administrator watches one timeline instead of learning a
  * second screen.
  *
  * Structural, and optional on the options: a mount without Postgres runs the
@@ -573,7 +573,7 @@ export async function resetTeamsIdentity(
 
   // REFUSED BEFORE ANYTHING IS TOUCHED, not half-performed. A store that
   // cannot drop a row would otherwise let a full reset delete every Azure
-  // object and then leave the identity behind — the operator would be told
+  // object and then leave the identity behind — the administrator would be told
   // the slug is free, find the form still filled in, and have no way to tell
   // which of the two they are looking at. Throwing here is a caller error in
   // the same family as a missing row: the route gates on this and answers
@@ -583,7 +583,7 @@ export async function resetTeamsIdentity(
   }
 
   // Open a fresh timeline, exactly as a provisioning run does: the log
-  // describes ONE operation, and an operator watching a teardown is not
+  // describes ONE operation, and an administrator watching a teardown is not
   // asking about the run that failed before it. Best-effort, like every
   // other write to this sink.
   try {
@@ -727,7 +727,7 @@ export async function resetTeamsIdentity(
     // swallowed foreign-key violation on every single full reset.
     //
     // Nothing is lost that anybody can still reach: after this there is no
-    // identity for a timeline to be about, the operator lands on the empty
+    // identity for a timeline to be about, the administrator lands on the empty
     // create form, and the per-step report in the HTTP response is the record
     // of what happened.
     steps.push({ step: rowStep, outcome: 'removed' });
@@ -824,10 +824,10 @@ async function removeCatalogEntry(
   } catch (err) {
     // `blocked`, not `failed`: an expiry that survived the refresh is a
     // missing human action, exactly like the missing sign-in above it, and
-    // reporting it as a fault would send an operator looking for a broken
+    // reporting it as a fault would send an administrator looking for a broken
     // Graph call that never happened. Its own detail, though — "sign in
     // again because yours expired" is a different sentence from "nobody has
-    // signed in", and the operator is entitled to know which one they are in.
+    // signed in", and the administrator is entitled to know which one they are in.
     if (isDelegatedTokenExpiredError(err)) {
       return { step, outcome: 'blocked', detail: TEAMS_RESET_DETAILS.tenantSignInExpired };
     }

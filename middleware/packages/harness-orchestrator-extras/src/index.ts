@@ -190,7 +190,7 @@ export type {
   ProvenanceDetector,
 } from './provenanceBackfill.js';
 
-// KG-ACL Slice 8 — operator-triggered retrospective bulk score +
+// KG-ACL Slice 8 — administrator-triggered retrospective bulk score +
 // promotion. Two-phase pass over historical Turns: (1) Haiku-score
 // rows with significance=NULL, (2) promote rows with
 // significance>=threshold via the same `promoteTurnIfSignificant`
@@ -219,7 +219,7 @@ export type {
 export { createInconsistencyDetector } from './inconsistencyDetector.js';
 export type { InconsistencyDetectorDeps } from './inconsistencyDetector.js';
 
-// KG-ACL Slice 9.5 — operator-triggered bulk pass over MKs without a
+// KG-ACL Slice 9.5 — administrator-triggered bulk pass over MKs without a
 // `last_inconsistency_check_at` marker. Reuses the Slice-9 detector
 // for the judgement pass; idempotent via the marker.
 export { createBulkInconsistencyService } from './bulkInconsistency.js';
@@ -234,7 +234,7 @@ export type { MergeTriggeringKnowledgeGraphOptions } from './mergeTriggeringKnow
 export { createBulkMergeDetectService } from './bulkMergeDetect.js';
 export type { BulkMergeDetectDeps } from './bulkMergeDetect.js';
 
-// KG-ACL Slice 11 — operator-triggered Topic clustering. Connected-
+// KG-ACL Slice 11 — administrator-triggered Topic clustering. Connected-
 // components on cosine ≥ threshold; Haiku-generated names with
 // "Cluster N" fallback when no Anthropic key is configured.
 export { createTopicClusteringService } from './topicClustering.js';

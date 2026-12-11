@@ -492,7 +492,7 @@ describe('patchSpecTool', () => {
     });
 
     it('skips depends_on resolvability when knownPluginIds is empty (mid-construction)', async () => {
-      // Operator is mid-iteration without an installed catalog; depends_on
+      // Administrator is mid-iteration without an installed catalog; depends_on
       // check is permissive so the agent can wire the spec one step at a time.
       const result = await patchSpecTool.run(
         {

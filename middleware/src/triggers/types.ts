@@ -184,8 +184,8 @@ export type TriggerEndReason =
   /** Refused at its last occurrence (kill switch, agent away, no window). */
   | 'missed';
 
-/** Why a trigger was paused; an operator (or the owner) resumes it. */
-export type TriggerPauseReason = 'breaker_failures' | 'breaker_ineffective' | 'budget' | 'owner' | 'operator';
+/** Why a trigger was paused; an administrator (or the owner) resumes it. */
+export type TriggerPauseReason = 'breaker_failures' | 'breaker_ineffective' | 'budget' | 'owner' | 'admin';
 
 export type TriggerRefusalCode =
   | 'invalid'

@@ -11,7 +11,7 @@
    allowlist, and that absence IS the enforcement. So a plugin links this
    sheet and is limited to the vocabulary declared below. Everything it can
    express is a Lume token, which is the point: a plugin cannot hardcode a
-   hex and drift from the operator's active palette.
+   hex and drift from the administrator's active palette.
 
    THE HARD CONSTRAINT: no arbitrary values (`w-[137px]`, `bg-[#abc]`,
    `[&>tr]:border`). An exact arbitrary value *can* be pre-generated —

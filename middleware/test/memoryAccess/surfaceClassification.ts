@@ -9,8 +9,8 @@
  *                  the test that proves it, and the sweep entry point when the
  *                  canary sweep (`canarySweep.ts` EntryPoint / `canaryHttp.ts`
  *                  HttpRoute) covers it
- *   operator-only  reads memory across people, reachable only by an operator
- *                  (every account is an operator today: `UserRole = 'admin'`)
+ *   administrator-only  reads memory across people, reachable only by an administrator
+ *                  (every account is an administrator today: `UserRole = 'admin'`)
  *   dev-only       reads memory across people, mounted only behind a dev flag
  *
  * Adding a surface: classify it from what its code does, not from its name.
@@ -18,7 +18,7 @@
  * Keys are those `surfaceInventory.ts` prints.
  */
 
-export type SurfaceKind = 'no-memory' | 'viewer-scoped' | 'operator-only' | 'dev-only';
+export type SurfaceKind = 'no-memory' | 'viewer-scoped' | 'admin-only' | 'dev-only';
 
 export interface Classification {
   readonly kind: SurfaceKind;
@@ -28,7 +28,7 @@ export interface Classification {
 }
 
 const none = (reason: string): Classification => ({ kind: 'no-memory', reason });
-const operator = (reason: string): Classification => ({ kind: 'operator-only', reason });
+const admin = (reason: string): Classification => ({ kind: 'admin-only', reason });
 const dev = (reason: string): Classification => ({ kind: 'dev-only', reason });
 const viewer = (reason: string, test: string, entry?: string): Classification => ({
   kind: 'viewer-scoped',
@@ -54,22 +54,22 @@ export const ROUTES: Readonly<Record<string, Classification>> = {
   'src/index.ts USE (no path) cookieParser': none(INFRA),
   'src/index.ts USE (no path) express.json': none(INFRA),
   'src/index.ts USE (no path) createPluginRawBodyMount': none(INFRA),
-  'src/index.ts USE (no path) createPublicPathMount': none('opens operator-granted plugin public paths; the plugin routes are listed separately'),
+  'src/index.ts USE (no path) createPublicPathMount': none('opens administrator-granted plugin public paths; the plugin routes are listed separately'),
   'src/index.ts USE (no path) createConductorWebhooksInboundRouter': none('signed inbound workflow webhooks: starts runs, returns status codes only'),
   'src/index.ts USE (no path) createMcpClientMetadataRouter': none('static OAuth client metadata'),
-  'src/index.ts POST route modelWork.middleware': none('wraps operator jobs in a model-work record; the routers behind it are listed separately'),
+  'src/index.ts POST route modelWork.middleware': none('wraps administrator jobs in a model-work record; the routers behind it are listed separately'),
   'src/index.ts POST /api/v1/memory modelWork.middleware': none('wraps the memory write in a model-work record; /api/v1/memory is listed separately'),
   'src/index.ts PATCH /api/v1/memory/:id modelWork.middleware': none('wraps the memory write in a model-work record; /api/v1/memory is listed separately'),
   'src/index.ts PATCH /api/v1/memory/:id/excerpts/:position modelWork.middleware': none('wraps the memory write in a model-work record; /api/v1/memory is listed separately'),
   'src/index.ts GET /health (inline)': none('liveness and version'),
   'src/index.ts GET WELL_KNOWN_PATH (inline)': none('static discovery document'),
-  'src/index.ts GET /api/v1/operator/provenance/public-key (inline)': none('the receipt-signing public key'),
+  'src/index.ts GET /api/v1/admin/provenance/public-key (inline)': none('the receipt-signing public key'),
   'src/index.ts USE /api/_harness (inline)': none('plugin UI stylesheet'),
   'src/index.ts USE /p createPluginUiStaticRouter': none('static plugin UI bundles'),
   'src/index.ts USE /api/v1/auth (inline)': none('auth plumbing'),
   'src/index.ts USE /api/v1/auth createAuthRouter': none('login and session; resolves the account\'s own identity in the graph'),
   'src/index.ts USE /api/v1/operator/mcp-oauth/callback createOptionalSession': none(INFRA),
-  'src/index.ts USE /api/v1/operator/turns createOperatorTurnsRouter': none('running turns as metadata (agent, channel type, conversation id, tool names); no memory, no message text, no user id (ADR 0368)'),
+  'src/index.ts USE /api/v1/admin/turns createAdminTurnsRouter': none('running turns as metadata (agent, channel type, conversation id, tool names); no memory, no message text, no user id (ADR 0368)'),
 
   // Per-person memory routes.
   'src/index.ts USE /api createChatUploadsRouter': none('#2336 (ADR-0310) — stores and deletes the session user\'s own uploads to their own chat (ledger rows of that account and chat only); reads no memory'),
@@ -82,38 +82,38 @@ export const ROUTES: Readonly<Record<string, Classification>> = {
   'src/index.ts USE /api/v1/admin/inconsistencies createInconsistenciesRouter': viewer('both memories read with getMemorableKnowledge(id, viewer)', 'test/slice9Inconsistency.test.ts'),
   'src/index.ts USE /api/v1/ui-prefs createUiPrefsRouter': viewer('the session user\'s own preferences file', 'test/uiPrefsRoute.test.ts'),
 
-  // Operator surfaces that read memory across people.
-  'src/index.ts USE /api/v1/admin/memory/purge createMemoryPurgeRouter': operator('purge preview and purge of any person\'s memory'),
-  'src/index.ts USE /api/v1/admin/memory/ownerless createMemoryOwnerlessRouter': operator('lists memorable knowledge nobody owns'),
-  'src/index.ts USE /api/v1/admin/memory/promotions createMemoryPromoteRouter': operator('promotes scratch memory'),
-  'src/index.ts USE /api/v1/admin/memory/backend createMemoryBackendRouter': operator('switches the memory backend; returns status only'),
-  'src/index.ts USE /api/v1/admin/bulk-promote createBulkPromotionRouter': operator('bulk scoring and promotion of turns; returns counts'),
-  'src/index.ts USE /api/v1/admin/embedding-provider createAdminEmbeddingProviderRouter': operator('embedding provider and re-embedding; returns status'),
-  'src/index.ts USE /api/v1/operator/memory/contexts createOperatorMemoryContextsRouter': operator('per-context memory trees of every chat context'),
-  'src/index.ts USE /api/v1/operator/receipts createReceiptRoutes': operator('every turn receipt, not filtered by user; PII-free by construction'),
-  'src/index.ts USE /api/v1/operator/provenance createProvenanceRoutes': operator('verifies turn receipts'),
-  'src/index.ts USE /api/v1/operator/agents createOperatorAgentsRouter': operator('agent management; drain reads the chat session store'),
-  'src/index.ts USE /api/v1/routines createRoutinesRouter': operator('cross-tenant routine management, on purpose (#1025)'),
-  'src/index.ts USE /api/v1/admin/chats createAdminChatsRouter': operator('assigns owner-less chats to an account (#1762 follow-up)'),
-  'src/index.ts USE /api/v1/admin/last-turn createAdminLastTurnRouter': operator('outcome and error class of the last turn, no content'),
-  'src/index.ts USE /api/v1/operator/privacy/miss-reports createMissReportRoutes': operator('privacy miss reports operators file'),
-  'src/index.ts USE /api/usage createUsageRouter': operator('token and cost aggregates, no content'),
-  'src/mcp/wirePublicMcp.ts USE PUBLIC_MCP_PATH createPublicMcpRouter': operator('API key bound by an operator to named tools of one agent; intern-exempt memory tools are never served (isPubliclyServableTool)'),
-  'src/routes/adminTokenMount.ts USE ADMIN_TOKEN_PATH (inline)': operator('ADMIN_TOKEN bearer surface: reads and writes /memories directly'),
-  'src/routes/graphRouterMounts.ts USE KG_LIFECYCLE_ADMIN_PATH createDevGraphLifecycleRouter': operator('tier histogram and lifecycle sweeps; counts only'),
-  'src/routes/graphRouterMounts.ts USE KG_PRIORITIES_ADMIN_PATH createAgentPrioritiesRouter': operator('agent priority settings'),
-  'src/routes/graphRouterMounts.ts USE PLUGIN_DOMAINS_ADMIN_PATH createAdminDomainsRouter': operator('plugin domain settings'),
+  // Administrator surfaces that read memory across people.
+  'src/index.ts USE /api/v1/admin/memory/purge createMemoryPurgeRouter': admin('purge preview and purge of any person\'s memory'),
+  'src/index.ts USE /api/v1/admin/memory/ownerless createMemoryOwnerlessRouter': admin('lists memorable knowledge nobody owns'),
+  'src/index.ts USE /api/v1/admin/memory/promotions createMemoryPromoteRouter': admin('promotes scratch memory'),
+  'src/index.ts USE /api/v1/admin/memory/backend createMemoryBackendRouter': admin('switches the memory backend; returns status only'),
+  'src/index.ts USE /api/v1/admin/bulk-promote createBulkPromotionRouter': admin('bulk scoring and promotion of turns; returns counts'),
+  'src/index.ts USE /api/v1/admin/embedding-provider createAdminEmbeddingProviderRouter': admin('embedding provider and re-embedding; returns status'),
+  'src/index.ts USE /api/v1/admin/memory/contexts createAdminMemoryContextsRouter': admin('per-context memory trees of every chat context'),
+  'src/index.ts USE /api/v1/admin/receipts createReceiptRoutes': admin('every turn receipt, not filtered by user; PII-free by construction'),
+  'src/index.ts USE /api/v1/admin/provenance createProvenanceRoutes': admin('verifies turn receipts'),
+  'src/index.ts USE /api/v1/admin/agents createAdminAgentsRouter': admin('agent management; drain reads the chat session store'),
+  'src/index.ts USE /api/v1/routines createRoutinesRouter': admin('cross-tenant routine management, on purpose (#1025)'),
+  'src/index.ts USE /api/v1/admin/chats createAdminChatsRouter': admin('assigns owner-less chats to an account (#1762 follow-up)'),
+  'src/index.ts USE /api/v1/admin/last-turn createAdminLastTurnRouter': admin('outcome and error class of the last turn, no content'),
+  'src/index.ts USE /api/v1/admin/privacy/miss-reports createMissReportRoutes': admin('privacy miss reports administrators file'),
+  'src/index.ts USE /api/usage createUsageRouter': admin('token and cost aggregates, no content'),
+  'src/mcp/wirePublicMcp.ts USE PUBLIC_MCP_PATH createPublicMcpRouter': admin('API key bound by an administrator to named tools of one agent; intern-exempt memory tools are never served (isPubliclyServableTool)'),
+  'src/routes/adminTokenMount.ts USE ADMIN_TOKEN_PATH (inline)': admin('ADMIN_TOKEN bearer surface: reads and writes /memories directly'),
+  'src/routes/graphRouterMounts.ts USE KG_LIFECYCLE_ADMIN_PATH createDevGraphLifecycleRouter': admin('tier histogram and lifecycle sweeps; counts only'),
+  'src/routes/graphRouterMounts.ts USE KG_PRIORITIES_ADMIN_PATH createAgentPrioritiesRouter': admin('agent priority settings'),
+  'src/routes/graphRouterMounts.ts USE PLUGIN_DOMAINS_ADMIN_PATH createAdminDomainsRouter': admin('plugin domain settings'),
 
   // Dev surfaces.
   'src/routes/graphRouterMounts.ts USE DEV_GRAPH_PATH createDevGraphRouter': dev('raw graph browser, behind DEV_ENDPOINTS_ENABLED; no production guard yet (#2275)'),
   'src/routes/graphRouterMounts.ts USE DEV_PATH_PREFIX createLoopbackOnly': none('the optional loopback gate in front of /api/dev'),
 
-  // Operator surfaces without memory.
+  // Administrator surfaces without memory.
   'src/index.ts USE /api createUiNavigationRouter': none('navigation entries'),
-  'src/index.ts USE /api/v1/issues createIssuesRouter': none('files GitHub issues from an operator note'),
+  'src/index.ts USE /api/v1/issues createIssuesRouter': none('files GitHub issues from an administrator note'),
   'src/index.ts USE /api/v1/admin/agent-templates createAgentTemplatesRouter': none('agent templates'),
   'src/index.ts USE /api/v1/admin/audience-grants createAudienceGrantRouter': none('audience grant settings'),
-  'src/index.ts USE /api/v1/admin/audit createAdminAuditRouter': none('admin audit log of operator actions'),
+  'src/index.ts USE /api/v1/admin/audit createAdminAuditRouter': none('admin audit log of administrator actions'),
   'src/index.ts USE /api/v1/admin/auth createAdminAuthRouter': none('auth provider settings'),
   'src/index.ts USE /api/v1/admin/cli-backends createAdminCliBackendsRouter': none('CLI backend settings'),
   'src/index.ts USE /api/v1/admin/credential-asks createCredentialAskRouter': none('credential requests and grants'),
@@ -122,16 +122,16 @@ export const ROUTES: Readonly<Record<string, Classification>> = {
   'src/index.ts USE /api/v1/admin/sandboxes createAdminSandboxesRouter': none('sandbox_registry rows (scope key, container ref, last use) and docker rm; no memory, no sandbox file content'),
   'src/index.ts USE /api/v1/admin/publish createAdminPublishRouter': none('publish_apps / publish_versions metadata (version, name, hash); no memory, no app content'),
   'src/index.ts USE /api/v1/admin/model-gateway createModelGatewayStatusRouter': none('model gateway status'),
-  'src/index.ts USE /api/v1/admin/model-work createModelWorkRouter': none('operator job status'),
+  'src/index.ts USE /api/v1/admin/model-work createModelWorkRouter': none('admin job status'),
   'src/index.ts USE /api/v1/admin/privacy/field-classification createFieldClassificationRoutes': none('privacy field classification settings'),
   'src/index.ts USE /api/v1/admin/providers createAdminProvidersRouter': none('LLM provider settings'),
   'src/index.ts USE /api/v1/admin/registries createAdminRegistriesRouter': none('plugin registry settings'),
   'src/index.ts USE /api/v1/admin/runtime createRuntimeRouter': none('runtime status'),
   'src/index.ts USE /api/v1/admin/settings createAdminSettingsRouter': none('instance settings'),
-  'src/index.ts USE /api/v1/admin/skills createSkillPromotionRouter': none('skill ownership promotion'),
+  'src/index.ts USE /api/v1/admin/skill-promotions createSkillPromotionRouter': none('skill ownership promotion'),
   'src/index.ts USE /api/v1/admin/transcription-provider createAdminTranscriptionProviderRouter': none('transcription provider settings'),
   'src/index.ts USE /api/v1/admin/update createAdminUpdateRouter': none('self-update'),
-  'src/index.ts USE /api/v1/admin/directory createAdminDirectoryRouter': operator('directory people, their channel links and MCP connections, behind requireAuth (ADR-0300)'),
+  'src/index.ts USE /api/v1/admin/directory createAdminDirectoryRouter': admin('directory people, their channel links and MCP connections, behind requireAuth (ADR-0300)'),
   'src/index.ts USE /api/v1/admin/users createAdminUsersRouter': none('account management'),
   'src/index.ts USE /api/v1/directory/connect createDirectoryConnectRouter': none('per-person MCP connect from Teams (ADR-0301)'),
   'src/index.ts USE /api/v1/directory/connect/go createDirectoryConnectRedirect': none('redirect to a pending connect flow (ADR-0301)'),
@@ -139,26 +139,26 @@ export const ROUTES: Readonly<Record<string, Classification>> = {
   'src/index.ts USE /api/v1/agents createAgentDirectoryRouter': none('agent directory'),
   'src/index.ts USE /api/v1/builder createBuilderRouter': none('plugin builder drafts'),
   'src/index.ts USE /api/v1/install oauthCallbackRouter': none('OAuth broker callback: checks a signed state, answers with a redirect'),
-  'src/index.ts USE /api/v1/install createInstallRouter': operator('plugin install; ADR-0441 — names the memory tree paths a removed plugin left (existence only, never contents), behind requireAuth'),
+  'src/index.ts USE /api/v1/install createInstallRouter': admin('plugin install; ADR-0441 — names the memory tree paths a removed plugin left (existence only, never contents), behind requireAuth'),
   'src/index.ts USE /api/v1/install/packages createPackagesRouter': none('plugin packages'),
   'src/index.ts USE /api/v1/install/registry createRegistryInstallRouter': none('registry install'),
   'src/index.ts USE /api/v1/operator mcpOAuthCallbackRouter': none('MCP OAuth callback: finishes a pending flow, answers with a status page'),
-  'src/index.ts USE /api/v1/operator createAgentBuilderRouter': none('agent builder'),
-  'src/index.ts USE /api/v1/operator createOperatorConsultationRouter': none('consultation and discretion settings'),
-  'src/index.ts USE /api/v1/operator createOperatorAgentTeamsRouter': none('ADR-0384 — agent teams (lead and members) and the co-invitation record; no memory'),
-  'src/index.ts USE /api/v1/operator createOperatorAgentRoomAccessRouter': none('ADR-0389 — room access by invitation: rooms, covered people and their givers; no memory'),
-  'src/index.ts USE /api/v1/operator createOperatorWorkforceRouter': none('ADR-0385 — workforce plans: reads agent configuration, grants and plugin states; no memory, writes nothing'),
-  'src/index.ts USE /api/v1/operator credentialBroker.operatorRouter': none('#2319 — per-agent credential grants (agent × credential id); no memory'),
-  'src/index.ts USE /api/v1/operator/agents createOperatorAgentArchetypeSettingsRouter': none('archetype settings per agent'),
-  'src/index.ts USE /api/v1/operator/agents createOperatorAgentChannelIdentitiesRouter': none('channel identities of agents'),
-  'src/index.ts USE /api/v1/operator/archetypes createOperatorArchetypesRouter': none('archetype catalogue'),
-  'src/index.ts USE /api/v1/operator/capabilities createOperatorCapabilitiesRouter': none('ADR-0398 — which Microsoft features the instance has (flags only); no memory'),
-  'src/index.ts USE /api/v1/operator/channels createOperatorChannelsRouter': none('channel settings'),
-  'src/index.ts USE /api/v1/operator/default-agents createOperatorDefaultAgentsRouter': none('default agent settings'),
-  'src/index.ts USE /api/v1/operator/execution createOperatorExecutionRouter': none('execution scopes'),
-  'src/index.ts USE /api/v1/operator/teams createOperatorTeamsSignInRouter': none('Teams sign-in'),
-  'src/index.ts USE /api/v1/operator/triggers createOperatorTriggersRouter': none('trigger settings'),
-  'src/index.ts USE /api/v1/profiles createProfilesRouter': operator('profile bundles and their knowledge files; ADR-0441 — a skipped plugin names its kept memory tree paths (existence only, never contents), behind requireAuth'),
+  'src/index.ts USE /api/v1/admin createAgentBuilderRouter': none('agent builder'),
+  'src/index.ts USE /api/v1/admin createAdminConsultationRouter': none('consultation and discretion settings'),
+  'src/index.ts USE /api/v1/admin createAdminAgentTeamsRouter': none('ADR-0384 — agent teams (lead and members) and the co-invitation record; no memory'),
+  'src/index.ts USE /api/v1/admin createAdminAgentRoomAccessRouter': none('ADR-0389 — room access by invitation: rooms, covered people and their givers; no memory'),
+  'src/index.ts USE /api/v1/admin createAdminWorkforceRouter': none('ADR-0385 — workforce plans: reads agent configuration, grants and plugin states; no memory, writes nothing'),
+  'src/index.ts USE /api/v1/admin credentialBroker.adminRouter': none('#2319 — per-agent credential grants (agent × credential id); no memory'),
+  'src/index.ts USE /api/v1/admin/agents createAdminAgentArchetypeSettingsRouter': none('archetype settings per agent'),
+  'src/index.ts USE /api/v1/admin/agents createAdminAgentChannelIdentitiesRouter': none('channel identities of agents'),
+  'src/index.ts USE /api/v1/admin/archetypes createAdminArchetypesRouter': none('archetype catalogue'),
+  'src/index.ts USE /api/v1/admin/capabilities createAdminCapabilitiesRouter': none('ADR-0398 — which Microsoft features the instance has (flags only); no memory'),
+  'src/index.ts USE /api/v1/admin/channels createAdminChannelsRouter': none('channel settings'),
+  'src/index.ts USE /api/v1/admin/default-agents createAdminDefaultAgentsRouter': none('default agent settings'),
+  'src/index.ts USE /api/v1/admin/execution createAdminExecutionRouter': none('execution scopes'),
+  'src/index.ts USE /api/v1/admin/teams createAdminTeamsSignInRouter': none('Teams sign-in'),
+  'src/index.ts USE /api/v1/admin/triggers createAdminTriggersRouter': none('trigger settings'),
+  'src/index.ts USE /api/v1/profiles createProfilesRouter': admin('profile bundles and their knowledge files; ADR-0441 — a skipped plugin names its kept memory tree paths (existence only, never contents), behind requireAuth'),
   'src/index.ts USE /api/v1/store/plugins createStoreRouter': none('plugin store'),
 
   // Mount helpers whose routes are listed elsewhere.
@@ -240,9 +240,9 @@ export const ACCESSORS: Readonly<Record<string, Classification>> = {
   'tools.registerHandler': none('registers a handler (listed under TOOLS)'),
   // An archetype plugin gets a schema of its own; any other plugin runs on the
   // shared pool, where memory tables are readable. Exists only with an
-  // operator's grant of `permissions.sql`.
-  'sql.query': operator('raw SQL; on the shared pool unless the plugin is an archetype with its own schema; needs an operator grant of permissions.sql'),
-  'sql.transaction': operator('raw SQL; on the shared pool unless the plugin is an archetype with its own schema; needs an operator grant of permissions.sql'),
+  // administrator's grant of `permissions.sql`.
+  'sql.query': admin('raw SQL; on the shared pool unless the plugin is an archetype with its own schema; needs an administrator grant of permissions.sql'),
+  'sql.transaction': admin('raw SQL; on the shared pool unless the plugin is an archetype with its own schema; needs an administrator grant of permissions.sql'),
   'sql.runMigrations': none('the plugin\'s own migrations'),
   'sql.seedLedger': none('the plugin\'s own migration ledger'),
   'helper.ask': none('asks another agent, whose turn recalls under its own bounds'),
@@ -271,9 +271,9 @@ export const ACCESSORS: Readonly<Record<string, Classification>> = {
   'notifications.send': none('sends a notification'),
   'notifications.registerChannel': none('registers a channel'),
   'oauthTokens.get': none('the plugin\'s OAuth tokens'),
-  'operatorAuth.hasValidSession': none('session check'),
-  'operatorAuth.sessionPrincipal': none('session principal'),
-  'operatorAuth.recordAdminAction': none('writes the admin audit log'),
+  'adminSession.hasValidSession': none('session check'),
+  'adminSession.sessionPrincipal': none('session principal'),
+  'adminSession.recordAdminAction': none('writes the admin audit log'),
   'accessScopes.routeCallerHolds': none('answers whether a route caller holds an access scope of the plugin (ADR 0424); reads bindings and group membership, no memory'),
   'accessScopes.turnAudienceHolds': none('answers whether the readers of the current turn hold an access scope of the plugin (ADR 0424); a yes/no with a reason, no memory'),
   'routes.register': none('registers a route (listed under ROUTES as PLUGIN)'),

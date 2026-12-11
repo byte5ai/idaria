@@ -1,7 +1,7 @@
 /**
  * Spec 2042 §5.12 "Same rules as any turn", §6 criterion 24 — delivery to an
  * explicit target through the kernel wiring on a real Postgres (migrations
- * 0093, 0094, 0108): an operator grants an agent a target conversation
+ * 0093, 0094, 0108): an administrator grants an agent a target conversation
  * through the admin API, the agent names it by grant id, the message goes
  * only there and through the grant's reference, the target's readers are
  * read when the message goes out (not when the trigger was set), a revoked
@@ -26,7 +26,7 @@ import { runMultiOrchestratorMigrations } from '../packages/harness-orchestrator
 import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
 import { InMemoryProactiveSenderRegistry } from '../src/plugins/routines/proactiveSender.js';
 import { routineTurnContext } from '../src/plugins/routines/routineTurnContext.js';
-import { createOperatorTriggersRouter } from '../src/routes/operatorTriggers.js';
+import { createAdminTriggersRouter } from '../src/routes/adminTriggers.js';
 import { parseQuietHours } from '../src/triggers/proactiveGate.js';
 import { DEFAULT_TRIGGER_LIMITS } from '../src/triggers/triggerPolicy.js';
 import { type TriggerWiring } from '../src/triggers/wiring.js';
@@ -80,7 +80,7 @@ describe('criterion 24: delivery to an explicit target (pg, 0108)', { skip: !pgA
     );
 
   const api = async (method: string, path: string, body?: unknown): Promise<{ status: number; json: Record<string, unknown> }> => {
-    const res = await fetch(`${base}/api/v1/operator/triggers${path}`, {
+    const res = await fetch(`${base}/api/v1/admin/triggers${path}`, {
       method,
       headers: { 'content-type': 'application/json' },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
@@ -155,8 +155,8 @@ describe('criterion 24: delivery to an explicit target (pg, 0108)', { skip: !pgA
     app.use(signedInAs());
     app.use(express.json());
     app.use(
-      '/api/v1/operator/triggers',
-      createOperatorTriggersRouter({
+      '/api/v1/admin/triggers',
+      createAdminTriggersRouter({
         triggers: () => wiring,
         knownConversationRef: async (_channel, conversationId) =>
           conversationId === LEADS_CHAT || conversationId === SALES_CHAT
@@ -193,7 +193,7 @@ describe('criterion 24: delivery to an explicit target (pg, 0108)', { skip: !pgA
     await pool.query('DELETE FROM proactive_recipient_profiles');
   });
 
-  it('the operator grants, lists and revokes a target through the admin API; every change is audited', async () => {
+  it('the administrator grants, lists and revokes a target through the admin API; every change is audited', async () => {
     const id = await grant(LEADS_CHAT, 'HR-Leitung');
     const listed = await api('GET', `/recipient-grants?agent_id=${agentId}`);
     assert.deepEqual(

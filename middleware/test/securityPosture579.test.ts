@@ -626,7 +626,7 @@ describe('#579 quarantine refusal folds the AI disclosure on BOTH paths', () => 
   });
 });
 
-// ── manifest — operator setup fields ─────────────────────────────────────────
+// ── manifest — administrator setup fields ─────────────────────────────────────────
 
 const MANIFEST = fileURLToPath(
   new URL('../packages/harness-orchestrator/manifest.yaml', import.meta.url),
@@ -659,7 +659,7 @@ describe('#579 manifest — security posture setup fields', () => {
   });
 
   // A declared setup field that nothing reads is WORSE than a missing one: the
-  // operator sets it, the UI shows it as configured, and the deployment quietly
+  // administrator sets it, the UI shows it as configured, and the deployment quietly
   // runs on the shipping default. Nothing else in this suite catches that —
   // verified by mutation: pointing the resolver at the old `_scope` key while
   // the manifest declares `_override` left every other test green.

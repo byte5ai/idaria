@@ -170,8 +170,8 @@ export async function activate(ctx: PluginContext): Promise<DiagramsPluginHandle
   const router = createDiagramsRouter({ store, secret: signingSecret });
   // `auth: 'custom'` — same posture as `@idaria/plugin-office`'s `/documents`:
   // the router verifies the HMAC-signed, expiring URL on every request, and
-  // the channel users who open these PNG links have no operator session. Only
-  // served session-less once the operator grants `/diagrams/dl` (manifest
+  // the channel users who open these PNG links have no administrator session. Only
+  // served session-less once the administrator grants `/diagrams/dl` (manifest
   // `permissions.public_paths`, Store → plugin → "Grants"); before that the
   // prefix is closed — `404 public_path.not_granted` for everyone.
   // `/dl` because a public-path claim must be at least two segments deep.

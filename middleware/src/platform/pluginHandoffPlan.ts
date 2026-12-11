@@ -42,7 +42,7 @@ export const MAX_HANDOFF_PLAN_BYTES = 128 * 1024;
  * Why a plan was refused.
  *
  * Typed rather than message-only because an activation failure reaches an
- * operator through the circuit-breaker, and "the plan is invalid" tells them
+ * administrator through the circuit-breaker, and "the plan is invalid" tells them
  * nothing they can act on. These five say which mistake was made.
  */
 export type HandoffPlanRefusal =
@@ -85,11 +85,11 @@ export interface HandoffPlan {
   /**
    * The ledger the plan file names, when it names one.
    *
-   * ADVISORY. Core resolves the ledger from the manifest and the operator's
+   * ADVISORY. Core resolves the ledger from the manifest and the administrator's
    * grant, and never from plugin data — a plan that could redirect the write
    * would undo the whole point of the grant matching the manifest. It is
    * surfaced only so core can WARN when the two disagree, which is a real
-   * split-brain: the operator previews one table with the CLI and core writes
+   * split-brain: the administrator previews one table with the CLI and core writes
    * another.
    */
   readonly declaredLedger?: string;
@@ -99,7 +99,7 @@ export interface HandoffPlan {
  * The plan file's shape.
  *
  * `entries` are core's, and `dryRun` is accepted ONLY so one file can serve
- * both readers without drift. The operator CLI owns preview mode and derives
+ * both readers without drift. The administrator CLI owns preview mode and derives
  * it from `--apply` / `--dry-run`; the kernel-run path below refuses
  * `"dryRun": true` because a preview that writes nothing would hand every
  * file straight to the migration runner one line later, silently recreating
@@ -109,11 +109,11 @@ export interface HandoffPlan {
  * accepts, so a plugin that manages its own ordering against an older core
  * can pass the same parsed object straight to `ctx.sql.seedLedger`.
  *
- * `pluginId` / `ledger` / `migrationsDir` belong to the operator CLI
+ * `pluginId` / `ledger` / `migrationsDir` belong to the administrator CLI
  * (`middleware/scripts/plugin-ledger-handoff.mjs`), which runs with no
  * manifest and therefore has to be told them. They are accepted and ignored so
  * that ONE file can serve both readers: forcing a plugin to ship two would let
- * the file an operator previews drift from the file core runs, which is
+ * the file an administrator previews drift from the file core runs, which is
  * precisely the class of surprise this feature exists to remove.
  *
  * Strict, not permissive. The key that makes it matter is `dir`:
@@ -134,7 +134,7 @@ const planSchema = z.strictObject({
     )
     .min(1, 'entries must list at least one file — a handoff that claims nothing is a mistake, not a no-op'),
   dryRun: z.boolean().optional(),
-  // Operator-CLI fields. Reported or ignored, never obeyed. See above.
+  // Administrator-CLI fields. Reported or ignored, never obeyed. See above.
   pluginId: z.string().optional(),
   ledger: z.string().optional(),
   migrationsDir: z.string().optional(),
@@ -252,7 +252,7 @@ export async function loadHandoffPlan(
   // Duplicates survive the schema — an array of two valid entries is a valid
   // array. Two witnesses for one file makes the outcome depend on iteration
   // order, and `Object.fromEntries` downstream would silently keep the last.
-  // `seedLedger` refuses this too; refusing it here means the operator hears
+  // `seedLedger` refuses this too; refusing it here means the administrator hears
   // about it at load time, with the filename in the message.
   const seen = new Set<string>();
   for (const entry of result.data.entries) {

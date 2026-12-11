@@ -21,11 +21,11 @@ export function signedInRequest(claims: object | undefined, fields: object = {})
   return req as unknown as Request;
 }
 
-/** The operator of a test that does not care who is signed in. */
-export const TEST_OPERATOR = { sub: 'test-operator', email: 'operator@example.com' } as const;
+/** The administrator of a test that does not care who is signed in. */
+export const TEST_ADMIN = { sub: 'test-admin', email: 'admin@example.com' } as const;
 
 /** Stands in for the session gate: every request is signed in with `claims`. */
-export function signedInAs(claims: object = TEST_OPERATOR): RequestHandler {
+export function signedInAs(claims: object = TEST_ADMIN): RequestHandler {
   return (req, _res, next) => {
     signIn(req, claims);
     next();

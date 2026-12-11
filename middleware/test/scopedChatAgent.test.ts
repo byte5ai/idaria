@@ -50,7 +50,7 @@ describe('resolveScopedBundle', () => {
   it('registry, a slug → that orchestrator', () => {
     assert.equal(resolveScopedBundle(reg, legacy, 'hr')?.agent.offeredToolNames?.().has('hr_tool'), true);
   });
-  it('an operator Agent named "default" wins over the instance default', () => {
+  it('an administrator Agent named "default" wins over the instance default', () => {
     const r = registry('std', { std: agent('std', calls), default: agent('own', calls) });
     assert.equal(resolveScopedBundle(r, legacy, 'default')?.agent.offeredToolNames?.().has('own_tool'), true);
   });

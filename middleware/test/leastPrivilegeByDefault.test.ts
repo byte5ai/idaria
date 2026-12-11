@@ -15,12 +15,12 @@
  * WHAT THESE TESTS PIN
  * 1. Boot: the real built-in seeding (`runLegacyBootstrap`) installs five
  *    plugins of every capability kind and more — and no agent holds a
- *    plugin, also not the first agent the operator creates.
+ *    plugin, also not the first agent the administrator creates.
  * 2. Install: a sixth plugin installed through the real `InstallService`
  *    (create → configure → active) is granted to no agent.
  * 3. Every install path: the auto-attach machinery is gone from the kernel,
  *    and the only kernel code that writes an agent's plugin grant is the
- *    operator's explicit grant API and the facilitation engine's
+ *    administrator's explicit grant API and the facilitation engine's
  *    archetype-specific attach. The install hooks live in `index.ts` and
  *    cannot run in a unit test, so this pins them structurally: a new
  *    attach anywhere in the kernel fails here.
@@ -183,7 +183,7 @@ describe('#2054 — spec 2042 §6.9: no super-agent out of the box', () => {
       const builtInDir = join(dir, 'built-in');
       for (const p of FIVE) writeManifest(join(builtInDir, p.dir), p.id, p.kind);
       const store = new InMemoryAgentStore();
-      // An instance whose operator already created an agent and made it the default.
+      // An instance whose administrator already created an agent and made it the default.
       const mira = await store.createAgent({ slug: 'mira', name: 'Mira' });
       await store.setFallbackAgentId(mira.id);
       const registry = new InMemoryInstalledRegistry();
@@ -289,14 +289,14 @@ describe('#2054 — no install path attaches a plugin to an agent', () => {
     }
   });
 
-  it('only the operator grant API and the facilitation engine attach write an agent plugin grant', () => {
+  it('only the administrator grant API and the facilitation engine attach write an agent plugin grant', () => {
     const writers = files
       .filter((f) => /\.upsertAgentPlugin\(/.test(f.text))
       .map((f) => f.path)
       .sort();
     assert.deepEqual(writers, [
       'src/platform/facilitatorEngineAttach.ts',
-      'src/routes/operatorAgents.ts',
+      'src/routes/adminAgents.ts',
     ]);
   });
 });

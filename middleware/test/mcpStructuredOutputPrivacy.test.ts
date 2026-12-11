@@ -62,7 +62,7 @@
  * digest STRING — the structure the card exists to render is destroyed. But
  * masking is not owed here at all: the boundary is server <-> LLM provider, and
  * the payload never crosses it. What WAS owed, and was missing, is accounting —
- * an operator auditing the turn could not see the structured payload. That is
+ * an administrator auditing the turn could not see the structured payload. That is
  * the NEW method on the published `@idaria/plugin-api` surface this file's
  * header now points at (`recordStructuredPayload`), with a privacy-guard
  * implementation and boot wiring — shipped, PII-free, and pinned below. The

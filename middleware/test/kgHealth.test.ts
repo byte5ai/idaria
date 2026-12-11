@@ -147,7 +147,7 @@ describe('buildKgHealth', () => {
   });
 
   it('a gate-blocked provider reports embeddings OFF, not healthy (#440)', async () => {
-    // The exact failing case: vector(768) columns, operator activates the
+    // The exact failing case: vector(768) columns, administrator activates the
     // OpenAI adapter with a 1536d model. The gate blocks, the plugin activates
     // with embeddingClient=undefined, nothing is ever embedded — and the
     // registry-only projection used to answer `embeddings: true,
@@ -231,7 +231,7 @@ describe('buildKgHealth', () => {
     assert.equal(
       h.warnings.length,
       1,
-      'one warning, not two — the operator has no provider to un-block',
+      'one warning, not two — the administrator has no provider to un-block',
     );
     assert.ok(h.warnings.some((w) => w.includes('embeddings disabled')));
   });

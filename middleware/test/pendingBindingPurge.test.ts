@@ -170,7 +170,7 @@ describe('createPendingBindingPurge (#1070)', () => {
     queue.enqueue('gone');
     await queue.flush();
 
-    // The operator reinstalls one of them while the orchestrator store is
+    // The administrator reinstalls one of them while the orchestrator store is
     // still missing; the bindings it gets from here on are fresh consent.
     installed.add('reinstalled');
     current = store;

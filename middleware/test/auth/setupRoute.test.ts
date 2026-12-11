@@ -42,7 +42,7 @@ import { listenLoopback } from '../_helpers/listenLoopback.js';
  *      no vault touched.
  *
  * Plus the first-user contract: `/providers` and `/setup` answer from ONE
- * predicate, the operator setup token is checked before anything else, and the
+ * predicate, the administrator setup token is checked before anything else, and the
  * outcomes of the atomic `createFirstAdmin` map to 410 / 409. Concurrency
  * itself is proven against a real Postgres in
  * `setupRouteConcurrency.pg.test.ts` — an in-memory store has no concurrent
@@ -211,7 +211,7 @@ async function startHarness(opts: {
   anthropicPingBody?: string;
   /** Boot-time flag from `runAuthBootstrap`; defaults to true (wizard open). */
   setupAllowed?: boolean;
-  /** Operator setup token; undefined = no token gate on this boot. */
+  /** Administrator setup token; undefined = no token gate on this boot. */
   setupToken?: string;
   /** Register the local password provider (default true). */
   withLocalProvider?: boolean;
@@ -445,7 +445,7 @@ describe('POST /api/v1/auth/setup — provider-outage path', () => {
     await h.close();
   });
 
-  it('still accepts the key on a 5xx — an outage is not the operator\'s fault', async () => {
+  it('still accepts the key on a 5xx — an outage is not the administrator\'s fault', async () => {
     const res = await fetch(`${h.baseUrl}/api/v1/auth/setup`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -485,7 +485,7 @@ describe('POST /api/v1/auth/setup — anthropic-rejects-key path', () => {
   // A BARE 403 IS NOT A REJECTION. OpenAI answers 403 for "Country, region, or
   // territory not supported" and Anthropic for org-permission and region
   // blocks. This used to hard-block setup on any 403, which bricks the install
-  // for an operator whose key is perfectly good but whose region is fenced —
+  // for an administrator whose key is perfectly good but whose region is fenced —
   // and sends them off to rotate a credential that was never the problem.
   it('lets a bare 403 through — a region/permission block is not a bad key', async () => {
     const alt = await startHarness({ anthropicPingStatus: 403 });
@@ -672,7 +672,7 @@ describe('POST /api/v1/auth/setup — /providers and /setup answer from one pred
   });
 });
 
-describe('POST /api/v1/auth/setup — operator setup token', () => {
+describe('POST /api/v1/auth/setup — administrator setup token', () => {
   const TOKEN = 'test-token-0123456789abcdef';
   let h: Harness;
 
@@ -691,7 +691,7 @@ describe('POST /api/v1/auth/setup — operator setup token', () => {
 
   it('a missing token is refused with 403 before the store is touched or the body is read', async () => {
     // Invalid email on purpose: a 400 here would mean the body was validated
-    // (and, for a valid body, argon2 run) for a caller the operator never
+    // (and, for a valid body, argon2 run) for a caller the administrator never
     // authorised.
     const countBefore = h.store.countCalls;
     const res = await postSetup(h, { email: 'not-an-email', password: 'x' });

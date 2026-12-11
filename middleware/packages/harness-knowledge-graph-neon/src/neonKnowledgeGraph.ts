@@ -158,7 +158,7 @@ export interface NeonKnowledgeGraphOptions {
    * #440: this used to be a fixed `embeddingClient` captured in the
    * constructor. The model/dimension gate hands the plugin `undefined` while
    * it refuses vector writes, and with a captured field the only way back was
-   * an operator restart — even once the stale-vector clear that caused the
+   * an administrator restart — even once the stale-vector clear that caused the
    * refusal had finished. A resolver lets the gate re-open writes in-process.
    */
   resolveEmbeddingClient?: () => EmbeddingClient | undefined;
@@ -2487,7 +2487,7 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
       if (existing) {
         // #568 — merge the auth subject in on the FAST path as well. Every
         // login re-enters here, so an identity minted before this field
-        // existed would otherwise never acquire it, and that operator would
+        // existed would otherwise never acquire it, and that administrator would
         // stay unreachable from their own channel turns forever. `||`
         // merges rather than replaces so a channel-side call (which never
         // carries a subject) cannot erase one a login established.
@@ -3324,7 +3324,7 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
     );
     // ADR-0190 (#1862) — open contradictions and duplicate candidates that
     // involve this entry, or one of its excerpts, lose their subject. Close
-    // them as dismissed with the reason, so the operator is not offered to
+    // them as dismissed with the reason, so the administrator is not offered to
     // delete the other side as the "loser" of a pair that no longer exists.
     // A resolution that deletes this entry overwrites its own pair after.
     await client.query(
@@ -4219,9 +4219,9 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
         AND ($10::boolean IS NOT TRUE OR (${mkProtectedSql('graph_nodes', '$2')}))
         AND (
           -- Member-scoped memory: the room rule REPLACES the viewer ACL.
-          -- Everyone present owns the row, or an operator authored it.
+          -- Everyone present owns the row, or an administrator authored it.
           ($9::jsonb IS NOT NULL
-            -- An operator-authored row, not an auto-promoted durable one: T3
+            -- An administrator-authored row, not an auto-promoted durable one: T3
             -- durable auto-promotion also sets manually_authored, and that row
             -- came out of a conversation (created_by 'auto:…').
             AND (properties->'acl_owners' @> $9::jsonb
@@ -4477,7 +4477,7 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
       await client.query('BEGIN');
 
       // Idempotency: dedupe-check on the (sorted) pair regardless of
-      // the existing record's status — operator already saw it.
+      // the existing record's status — administrator already saw it.
       const existing = await client.query<{ external_id: string }>(
         `SELECT ix.external_id
            FROM graph_nodes ix

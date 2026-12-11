@@ -163,7 +163,7 @@ describe('PgSkillOwnershipLifecycleStore (pg)', { skip: !pgAvailable }, () => {
     await store.assignPersonalOwner(id, { kind: 'personal', userId: 'u-drift' }, { kind: 'personal', userId: 'u-actor' });
     const before1 = await store.transition(id, 'reviewed', { granted: new Set(), signingKey: KEY, actorScope: { kind: 'personal', userId: 'u-actor' } });
 
-    // Edit the body directly (bypassing the store, as an operator edit would).
+    // Edit the body directly (bypassing the store, as an administrator edit would).
     await graphStore.updateSkill(id, { body: 'a very different body' });
 
     const back = await store.transition(id, 'draft', { granted: new Set(), signingKey: KEY, actorScope: { kind: 'personal', userId: 'u-actor' } });

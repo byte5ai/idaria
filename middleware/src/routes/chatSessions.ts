@@ -13,7 +13,7 @@ import {
   scrubMcpInputEnvelopes as scrubStoredEnvelopes,
 } from '@idaria/orchestrator';
 
-import { recordOperatorAudit, type AdminAuditLog } from '../auth/adminAuditLog.js';
+import { recordAdminAudit, type AdminAuditLog } from '../auth/adminAuditLog.js';
 import { LLM_SETUP_HINT } from '../llmSetupHint.js';
 import type { InstanceIdentity } from '../platform/instanceIdentity.js';
 import { chatViewer, type LegacyChatOwner } from './chatSessionAccess.js';
@@ -125,7 +125,7 @@ const AgentSpeakerSchema = z.object({
   avatarUrl: z
     .string()
     .max(500)
-    .regex(/^\/api\/v1\/operator\/agents\/[A-Za-z0-9_-]+\/identity\/avatar(?:\?v=[A-Za-z0-9._~%-]*)?$/)
+    .regex(/^\/api\/v1\/admin\/agents\/[A-Za-z0-9_-]+\/identity\/avatar(?:\?v=[A-Za-z0-9._~%-]*)?$/)
     .optional(),
 });
 
@@ -349,7 +349,7 @@ export function createChatSessionsRouter(deps: ChatSessionDeps): Router {
     id: string,
     after: { kind: 'web' | 'other'; routinesPaused: ReadonlyArray<string>; transcriptsPurged: boolean },
   ): Promise<void> =>
-    recordOperatorAudit(deps.audit?.(), req, {
+    recordAdminAudit(deps.audit?.(), req, {
       action: 'chat.delete',
       target: `chat:${id}`,
       after: {

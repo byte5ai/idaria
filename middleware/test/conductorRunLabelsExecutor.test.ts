@@ -169,7 +169,7 @@ describe('ConductorRunExecutor â€” a refused flow takes the fallback (ADR 0438 Â
     steps: [
       { id: 'draft', kind: 'agent', agentId: 'belegbert', prompt: 'p', fallbackTransitionId: 't-err' },
       { id: 'next', kind: 'action', actionId: 'mail_send' },
-      { id: 'alert', kind: 'action', actionId: 'notify.operator' },
+      { id: 'alert', kind: 'action', actionId: 'notify.admin' },
     ],
     transitions: [
       { id: 't-ok', source: 'draft', target: 'next' },

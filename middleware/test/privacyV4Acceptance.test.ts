@@ -11,7 +11,7 @@
  *   SC-004  a fresh, un-annotated tool shape is interned + classified
  *   SC-006  no digest carries an identity value
  *
- * The live run with a real LLM driving the verb calls is the operator's
+ * The live run with a real LLM driving the verb calls is the administrator's
  * acceptance step; this scaffold proves the engine produces the right
  * answer and never leaks on the wire.
  */

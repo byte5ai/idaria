@@ -9,7 +9,7 @@
  * - the uploads of the message the current turn answers, and
  * - uploads of the same sender in the same conversation whose message replied
  *   (`replyToMessageId`) to a message this plugin sent through the turn's
- *   agent (`operatorDirectSend@1`).
+ *   agent (`adminDirectSend@1`).
  *
  * Only inside a turn that answers a person's message in a channel, only while
  * that turn is open, only when the turn's agent holds the plugin, and never
@@ -18,7 +18,7 @@
  *
  * The bytes are for the plugin's own outbound call. They do not belong in a
  * tool result, a log line, a run context or a memory: nothing a model or an
- * operator view reads. The plugin never sees a storage key.
+ * administrator view reads. The plugin never sees a storage key.
  *
  * The kernel publishes the service; no plugin provides it. Declare it as
  * `optional_requires` and ask for it with `permissions.turn_uploads` in the

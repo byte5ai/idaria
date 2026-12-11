@@ -305,7 +305,7 @@ describe('admin providers route — GET /', () => {
   it('orders providers deterministically across calls, even after a re-registration', async () => {
     // OM-10b: `listModels()` returns providers in plugin ACTIVATION order, and
     // a key save re-registers the plugin's models — which used to move the
-    // provider the operator just configured to the bottom of the list.
+    // provider the administrator just configured to the bottom of the list.
     h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }]);
     const first = (await getProviders(h)).providers.map((p) => p.id);
     // Simulate the re-registration `reactivate()` performs after a key save:

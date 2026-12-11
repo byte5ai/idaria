@@ -41,7 +41,7 @@ import type { PublicPathGrantRegistry } from './publicPathGrants.js';
  * ambient serves a non-session plugin route either, so the request ends in the
  * terminal 404 — closed, not "behind the login" (#1349).
  * The only way to reach a plugin handler without a session is for all three
- * gates (declared, exclusively owned, operator-granted) to be satisfied at once
+ * gates (declared, exclusively owned, administrator-granted) to be satisfied at once
  * AND for the plugin to be live and actually serving that prefix.
  */
 
@@ -64,7 +64,7 @@ export interface PublicPathMountOptions {
 /** Only these reach a plugin handler unauthenticated. Anything exotic (TRACE,
  *  CONNECT, arbitrary WebDAV verbs) goes to `requireAuth` instead — a grant is
  *  for a prefix, and widening it to every conceivable method for free is not
- *  what the operator consented to. */
+ *  what the administrator consented to. */
 const ALLOWED_METHODS = new Set([
   'GET',
   'HEAD',

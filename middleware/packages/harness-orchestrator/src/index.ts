@@ -27,7 +27,7 @@ export type {
 
 // Per-turn Sonnet/Opus routing config (attached to AgentRuntimeConfig).
 export { routeTurnModel } from './modelRouter.js';
-// ADR-0404 — stage of a failed turn and the detail for operator records.
+// ADR-0404 — stage of a failed turn and the detail for administrator records.
 export {
   TurnLimitError,
   composeTurnFailedText,
@@ -37,7 +37,7 @@ export {
   turnFailureDetail,
   turnIncompleteMarker,
 } from './turnFailure.js';
-// ADR-0407 — the sandbox of a plugin's operator-granted `execute`.
+// ADR-0407 — the sandbox of a plugin's administrator-granted `execute`.
 export {
   PLUGIN_SANDBOX_SCOPE_PREFIX,
   currentPluginSandboxScope,
@@ -873,7 +873,7 @@ export { SteeringBus, steeringBus, MAX_STEER_LENGTH } from './steeringBus.js';
 export type { SteerEnqueueResult } from './steeringBus.js';
 
 // #648 — resolved AI-Act marking posture, published to the ServiceRegistry and
-// projected onto `/health` + the operator dashboard.
+// projected onto `/health` + the administrator dashboard.
 export {
   AI_DISCLOSURE_CHANNEL_KINDS,
   AI_DISCLOSURE_POSTURE_SERVICE,
@@ -913,7 +913,7 @@ export {
 } from './sessionLogger.js';
 export type { SessionLogEntry } from './sessionLogger.js';
 
-// #684 — run-trace outcome tallies. Exported so an operator surface can read
+// #684 — run-trace outcome tallies. Exported so an administrator surface can read
 // how often the trace was dropped without SessionLogger growing a reporting
 // responsibility of its own.
 export {

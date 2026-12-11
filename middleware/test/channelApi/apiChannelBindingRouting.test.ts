@@ -19,12 +19,12 @@ import { createOrchestratorDispatcher } from '../_helpers/kernelBuiltFactories.j
 
 /**
  * #1106 end-to-end routing (suggested regression tests 2 & 3): a turn made with
- * an API key must reach the agent an operator BOUND to that key. Since #2055
+ * an API key must reach the agent an administrator BOUND to that key. Since #2055
  * there is no fallback agent: a key the management layer refuses gets the
  * `system` notice, and only a deployment WITHOUT a resolver (Postgres-less)
  * takes the static dispatch_service. This wires the REAL path a live turn takes —
  * `createApiChatRouter` → `createCoreApi` → `createOrchestratorDispatcher` —
- * with the real `deriveChannelType` (the value an operator binds under) and a
+ * with the real `deriveChannelType` (the value an administrator binds under) and a
  * spy `resolveBinding` standing in for the multi-orchestrator channelResolver.
  *
  * Using the real `deriveChannelType` also guards the latent fragility the
@@ -32,7 +32,7 @@ import { createOrchestratorDispatcher } from '../_helpers/kernelBuiltFactories.j
  * but routing derives the type from the channelId — if those two ever diverge
  * (a `channel_type:` added to the manifest, a channelId rename) a bound row
  * would silently stop matching. This test asserts the resolver sees exactly the
- * `(channelType, channelKey)` an operator would have bound.
+ * `(channelType, channelKey)` an administrator would have bound.
  */
 
 const CHANNEL_ID = '@idaria/channel-api';
@@ -92,7 +92,7 @@ function startServer(deps: {
 }
 
 describe('channelApi — end-to-end binding routing (#1106)', () => {
-  it('routes a turn to the agent bound to the key, and passes the operator-bound (channelType, key:<uuid>)', async () => {
+  it('routes a turn to the agent bound to the key, and passes the administrator-bound (channelType, key:<uuid>)', async () => {
     const seen: Array<[string, string]> = [];
     const bound = tagAgent('bound-agent');
     const fallback = tagAgent('fallback-agent');
@@ -113,7 +113,7 @@ describe('channelApi — end-to-end binding routing (#1106)', () => {
     const done = parseNdjson(await res.text()).find((e) => e['type'] === 'done');
 
     assert.equal(done?.['answer'], 'bound-agent', 'the bound agent handled the turn');
-    // The exact pair an operator binds — real deriveChannelType(channelId) plus
+    // The exact pair an administrator binds — real deriveChannelType(channelId) plus
     // the stable per-key selector. Guards both the routing claim AND the
     // directory/routing channelType equality.
     assert.deepEqual(seen, [[deriveChannelType(CHANNEL_ID), channelKeyOf(key.record.id)]]);

@@ -88,13 +88,13 @@ and request flow.
 
 ## Two repositories
 
-idaria is split into a backend and an operator UI (ADR
-[0364](docs/adr/0364-operator-ui-lives-in-its-own-repository-core-pins-a-commit.md)):
+idaria is split into a backend and an admin UI (ADR
+[0364](docs/adr/0364-administrator-ui-lives-in-its-own-repository-core-pins-a-commit.md)):
 
 | Repository | Contains | Stack |
 |---|---|---|
 | [`byte5ai/idaria`](https://github.com/byte5ai/idaria) (this one) | kernel, built-in plugins, desktop shell, deployment files, release pipeline | Node 22, Express, Postgres with pgvector |
-| [`byte5ai/idaria-admin`](https://github.com/byte5ai/idaria-admin) | operator UI (admin pages, chat, Builder) | Next.js 16, React 19, next-intl |
+| [`byte5ai/idaria-admin`](https://github.com/byte5ai/idaria-admin) | admin UI (admin pages, chat, Builder) | Next.js 16, React 19, next-intl |
 
 The UI talks to the kernel only through the admin API, behind its own
 same-origin proxy (`/bot-api/*`). Each core commit pins the UI commit it ships
@@ -112,7 +112,7 @@ You need Node 22.22.x, Docker with Compose v2 and git.
 git clone https://github.com/byte5ai/idaria.git && cd idaria
 cp middleware/.env.example middleware/.env        # optional: set ANTHROPIC_API_KEY
 
-# 2. Operator UI at the pinned commit, checked out into ./web-ui (gitignored)
+# 2. Admin UI at the pinned commit, checked out into ./web-ui (gitignored)
 node scripts/admin-ui-checkout.mjs
 
 # 3. Build and start both from source
@@ -144,7 +144,7 @@ your agent and give it this prompt:
 
 ```text
 Read AGENTS.md, section "Setup für Agenten". Set up idaria for development:
-check out the pinned operator UI, build and start the stack from source, wait
+check out the pinned admin UI, build and start the stack from source, wait
 until both /health endpoints answer, and give me the setup token and the URLs.
 Do not change any tracked file.
 ```
@@ -168,7 +168,7 @@ covers manifest, packaging and publishing to the [hub](https://hub.idaria.ai).
 - [Creating plugins](docs/creating-plugins.md): scaffold, manifest, ZIP, publish
 - [Upgrading](docs/upgrading.md): migration steps per version
 - [Security architecture](docs/security-architecture.md): the enforcing code paths
-- [Design](docs/design.md): Lume, the operator UI's visual language
+- [Design](docs/design.md): Lume, the admin UI's visual language
 
 ## Status and roadmap
 
@@ -188,7 +188,7 @@ Next on the roadmap:
 
 - **Questions and ideas:** [GitHub Discussions](https://github.com/byte5ai/idaria/discussions)
 - **Contributing:** [`CONTRIBUTING.md`](CONTRIBUTING.md) covers the dev setup,
-  commit convention and pull-request workflow. Changes to the operator UI go to
+  commit convention and pull-request workflow. Changes to the admin UI go to
   [`byte5ai/idaria-admin`](https://github.com/byte5ai/idaria-admin), see
   [Two repositories](#two-repositories). The
   [Code of Conduct](CODE_OF_CONDUCT.md) applies everywhere.

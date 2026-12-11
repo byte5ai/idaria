@@ -266,7 +266,7 @@ describe('evaluateEmbeddingModelGate', () => {
   it('REFUSES writes for an unidentifiable provider while a clear is owed', async () => {
     // The regression this exists for: `clear_pending = TRUE` from an
     // interrupted switch, plus a boot whose embedding client carries no
-    // metadata (a pre-#440 or third-party adapter — an operator rolling the
+    // metadata (a pre-#440 or third-party adapter — an administrator rolling the
     // adapter back mid-switch). The gate used to return before reading the
     // registry, so writes were allowed: the backfill sweep NULLed vectors
     // every tick, the hot path refilled them, `clear_pending` never dropped
@@ -330,7 +330,7 @@ describe('evaluateEmbeddingModelGate', () => {
   });
 
   it('blocks a provider wider than the declared column on an EMPTY corpus', async () => {
-    // The headline case: fresh deployment, no rows anywhere, operator installs
+    // The headline case: fresh deployment, no rows anywhere, administrator installs
     // a 1536-dim provider against vector(768) columns. Sampling stored rows
     // sees nothing here — only the catalog knows.
     //

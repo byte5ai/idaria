@@ -286,7 +286,7 @@ export class OrchestratorRegistry {
    * (uninstalled / unbundled between boots). Without this, a single Agent
    * with a still-enabled binding to a now-uninstalled plugin makes
    * `validateSnapshot` throw and aborts the ENTIRE registry boot — taking
-   * every other Agent (including the fallback) and the operator dashboards
+   * every other Agent (including the fallback) and the administrator dashboards
    * (`multi_orchestrator_unavailable` 503) down with it.
    *
    * Instead we demote only the offending binding to `enabled: false` and log
@@ -386,7 +386,7 @@ export class OrchestratorRegistry {
   /**
    * ADR-0366 — the instance default agent holds the base modules only. Grant
    * rows it still has (an instance upgraded from before the rule) stay stored
-   * but are not used; the log names them once per change, so the operator can
+   * but are not used; the log names them once per change, so the administrator can
    * move them to a named agent.
    */
   private logInactiveDefaultGrants(): void {
@@ -549,7 +549,7 @@ export class OrchestratorRegistry {
   /**
    * #2043 — what a facilitator is built with depends on which plugin is the
    * facilitation engine RIGHT NOW (declared, and granted its SQL ledger by the
-   * operator), and that is not in the snapshot. At boot the facilitators are
+   * administrator), and that is not in the snapshot. At boot the facilitators are
    * built before the grants can be read, a grant can be given or revoked, an
    * engine can be replaced: the rows stay the same, so the diff is empty and
    * the facilitator kept (or never got) the engine's tools. Every reload
@@ -793,7 +793,7 @@ export class OrchestratorRegistry {
    * instead.
    *
    * Returns the owning agent id (useful for the log line) rather than a
-   * boolean, so an operator reading the refusal can see which agent is
+   * boolean, so an administrator reading the refusal can see which agent is
    * missing without a second lookup.
    */
   /**

@@ -13,7 +13,7 @@ import type { IssueTokenProvider } from './githubAppAuth.js';
  *     logged, and error paths never echo the GitHub response body —
  *     GitHub occasionally reflects request headers, which can leak the
  *     token.
- *   - Creation is only reachable after the operator has confirmed the
+ *   - Creation is only reachable after the administrator has confirmed the
  *     sanitized body (human-in-the-loop) and only into the allowlisted
  *     upstream — both gates live upstream of this class; it just does
  *     the POST.

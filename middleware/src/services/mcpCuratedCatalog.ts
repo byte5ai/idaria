@@ -21,7 +21,7 @@
 import { canonicalIssuer, McpAuthDiscovery, McpAuthDiscoveryError, sameIssuer, DISCOVERY_UNAVAILABLE } from './mcpAuthDiscovery.js';
 import type { DiscoveredAuth } from './mcpAuthDiscovery.js';
 import { BlockedOutboundAddressError, guardedOutboundFetch } from './guardedOutboundFetch.js';
-import { checkOperatorOutboundUrl } from './mcpOutboundHostGuard.js';
+import { checkAdminOutboundUrl } from './mcpOutboundHostGuard.js';
 import { normalizeMcpCatalogServer } from './mcpRegistryClient.js';
 import { MCP_CATALOG_ID_RE, MCP_TOOL_NAME_RE } from '../plugins/mcpDependencies.js';
 
@@ -284,7 +284,7 @@ function resourceMatches(resource: string, endpoint: string): boolean {
 
 /**
  * The metadata check (ADR-0418). Reads RFC 9728 + RFC 8414 through the
- * discovery client (outbound rules for operator targets, nothing registered).
+ * discovery client (outbound rules for administrator targets, nothing registered).
  * A non-trusted entry is never `verified`.
  */
 export async function verifyCatalogEntry(
@@ -342,7 +342,7 @@ export interface McpCuratedCatalogDeps {
   readonly timeoutMs?: number;
   readonly discovery?: Pick<McpAuthDiscovery, 'discover'>;
   readonly log?: (msg: string) => void;
-  /** Outbound rule for the registry URL; default the operator-target rule. */
+  /** Outbound rule for the registry URL; default the administrator-target rule. */
   readonly checkUrl?: (url: string) => Promise<{ readonly code: string } | null>;
 }
 
@@ -418,7 +418,7 @@ export class McpCuratedCatalog {
     return verifyCatalogEntry(entry, (endpoint) => this.discovery.discover(endpoint));
   }
 
-  /** Drop cached documents (operator "retry"). */
+  /** Drop cached documents (administrator "retry"). */
   invalidate(): void {
     this.cache.clear();
   }
@@ -438,8 +438,8 @@ export class McpCuratedCatalog {
 
   private async fetchUncached(source: CatalogSource): Promise<SourceFetch> {
     const url = `${source.url.replace(/\/+$/, '')}${MCP_CATALOG_PATH}`;
-    // Registry URLs are operator configuration: the operator outbound host rule applies.
-    const refusal = await (this.deps.checkUrl ?? checkOperatorOutboundUrl)(url);
+    // Registry URLs are administrator configuration: the administrator outbound host rule applies.
+    const refusal = await (this.deps.checkUrl ?? checkAdminOutboundUrl)(url);
     if (refusal) return { kind: 'unavailable', reason: refusal.code };
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);

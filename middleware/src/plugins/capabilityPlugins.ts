@@ -8,9 +8,9 @@ export const AGENT_RUNTIME_PLUGIN_ID = '@idaria/orchestrator';
  * #2054 — the one answer to "is this plugin a capability plugin?" (spec 2042
  * §5.10, INV-8).
  *
- * A capability plugin delivers capabilities an operator grants to agents one
+ * A capability plugin delivers capabilities an administrator grants to agents one
  * by one: kinds `integration`, `tool` and `skill`. Installing it grants it to
- * no agent; the install flow only OFFERS it to agents the operator picks.
+ * no agent; the install flow only OFFERS it to agents the administrator picks.
  * Every other plugin (channel, model, archetype, system function, template) is
  * never granted to an agent and never offered.
  *

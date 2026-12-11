@@ -7,7 +7,7 @@
 // live in the encrypted SecretVault under a synthetic owner namespace — never
 // in plaintext jsonb, never returned in a listing.
 //
-// On first boot the store is seeded: from `REGISTRY_URLS` if the operator set
+// On first boot the store is seeded: from `REGISTRY_URLS` if the administrator set
 // it (`'[]'` = no registry), otherwise with the public default
 // `registry.idaria.ai`. After seeding the list is fully admin-editable and the env
 // var is no longer consulted — a list the admin emptied stays empty (#1483).
@@ -203,7 +203,7 @@ export class InMemoryRegistrySettings implements RegistrySettingsKV {
 /**
  * Seed the store on first boot, and only then (#1483). `seed` is the parsed
  * `REGISTRY_URLS`: `undefined` when the variable is unset (→ the public
- * default `registry.idaria.ai`), `[]` when the operator set it to `'[]'` (→ no
+ * default `registry.idaria.ai`), `[]` when the administrator set it to `'[]'` (→ no
  * registry). Once the list has been written — by this seed or by an admin —
  * this is a no-op, so a list the admin emptied stays empty across restarts.
  * Safe to call on every boot.
@@ -229,7 +229,7 @@ export async function seedRegistriesOnFirstBoot(
     }
   }
   if (toSeed.length > 0 && added === 0) {
-    // Nothing the operator asked for could be stored (a vault outage, say).
+    // Nothing the administrator asked for could be stored (a vault outage, say).
     // Leave the list unwritten so the next boot tries again, rather than
     // recording "deliberately empty" and losing the configured registries.
     log('[registry] seeding failed for every registry — will retry on next boot');

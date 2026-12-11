@@ -32,7 +32,7 @@ const EXTENSION_ALLOWLIST: ReadonlySet<string> = new Set([
   '.jpeg',
   '.txt',
   '.license',
-  // S+7.7 — Operator-Admin-UI bundle (assets/admin-ui/index.html). The
+  // S+7.7 — Admin-UI bundle (assets/admin-ui/index.html). The
   // boilerplate ships an HTML template with marker regions that codegen
   // fills via the `admin-ui-body` slot; without `.html` here the upload
   // pipeline rejects the package as "disallowed extension".
@@ -128,7 +128,7 @@ export class ZipExtractionError extends Error {
       | 'zip.file_too_large'
       | 'zip.total_too_large',
     message: string,
-    /** #1488 — what the UI needs to name the problem in the operator's
+    /** #1488 — what the UI needs to name the problem in the administrator's
      *  locale, e.g. `{ entry }` for the offending archive entry. */
     params?: Record<string, string>,
   ) {
@@ -136,7 +136,7 @@ export class ZipExtractionError extends Error {
     super(message.length > MAX_MESSAGE_CHARS ? `${message.slice(0, MAX_MESSAGE_CHARS)}…` : message);
     this.name = 'ZipExtractionError';
     // An entry name is the uploader's text and can be up to 64 KiB long; it
-    // travels into a JSON response and onto the operator's screen.
+    // travels into a JSON response and onto the administrator's screen.
     if (params) {
       this.params = Object.fromEntries(
         Object.entries(params).map(([k, v]) => [k, v.slice(0, MAX_PARAM_CHARS)]),

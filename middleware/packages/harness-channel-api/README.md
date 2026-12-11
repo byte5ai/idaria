@@ -2,7 +2,7 @@
 
 Built-in channel plugin that exposes idaria's chat flow over a documented,
 public HTTP API (issue #438) so external systems can integrate without
-building a channel adapter or driving the operator UI. This document is for
+building a channel adapter or driving the admin UI. This document is for
 **external API consumers** — if you are looking for how the plugin itself is
 built, see the source under `src/`.
 
@@ -15,18 +15,18 @@ built, see the source under `src/`.
 
 ## Getting an API key
 
-API keys are issued and managed by the idaria operator, not by external
+API keys are issued and managed by the idaria administrator, not by external
 callers. The `/api/public/v1/admin/keys` endpoints that create, list, and
-revoke keys stay behind the same **operator session cookie** as every other
+revoke keys stay behind the same **administrator session cookie** as every other
 admin surface in this app — they are not reachable with a bearer token and
 are out of scope for an external integrator. If you need a key, ask the
-operator running the idaria instance to create one for you from the admin
-UI/API and hand you the plaintext token; it is shown to the operator exactly
+administrator running the idaria instance to create one for you from the admin
+UI/API and hand you the plaintext token; it is shown to the administrator exactly
 once, at creation time, and is never recoverable afterwards (only its hash is
 stored).
 
 Mechanically, that session check is enforced by `adminKeysRouter.ts` itself
-via the kernel-published `ctx.operatorAuth` accessor (`@idaria/plugin-api`),
+via the kernel-published `ctx.adminSession` accessor (`@idaria/plugin-api`),
 not by an absence from `publicPaths.ts` — see `docs/security-architecture.md`
 § 9 for why that distinction matters and the full mechanism.
 
@@ -51,9 +51,9 @@ Authorization: Bearer omk_<...>
 
 Each key carries a set of scopes — `<resource>:<action>` strings, or the
 global `*` — and every route states the scope it requires. `/chat` requires
-`chat:write`, which is also what a key gets when the operator creates it
+`chat:write`, which is also what a key gets when the administrator creates it
 without naming any scopes, so an integration that only chats never has to
-think about this. Ask your operator for `*` only if you actually need every
+think about this. Ask your administrator for `*` only if you actually need every
 current and future capability.
 
 Matching is exact: `chat:write` grants `chat:write` and nothing else. There
@@ -68,7 +68,7 @@ resolved in either direction.
 { "error": "forbidden", "message": "this API key is not scoped for 'memory:read'" }
 ```
 
-If a key suddenly answers `403` on a route it used to reach, ask your operator
+If a key suddenly answers `403` on a route it used to reach, ask your administrator
 to check the server log for `[api-key-auth] malformed persisted scopes`. A key
 whose stored scope set cannot be read is denied every capability rather than
 falling back to a default — it still authenticates, so `401` versus `403`
@@ -103,7 +103,7 @@ $response = Http::withToken(config('services.idaria.api_key'))
 
 if ($response->status() === 401 || $response->status() === 403) {
     // 401: unknown or revoked key. 403: the key lacks the `chat:write` scope.
-    // Neither is retryable — ask the idaria operator for a new key.
+    // Neither is retryable — ask the idaria administrator for a new key.
     throw new RuntimeException($response->json('message'));
 }
 
@@ -194,7 +194,7 @@ should read the body as a stream and parse it line by line rather than
 buffering the whole response and calling `JSON.parse` once.
 
 The events on the stream are the same event vocabulary every other idaria
-channel (Teams, Telegram, the operator UI) consumes internally. The ones
+channel (Teams, Telegram, the admin UI) consumes internally. The ones
 relevant to a plain chat integration:
 
 | `type` | Meaning |
@@ -216,7 +216,7 @@ an optional `answerSource` field to tell the two apart:
 - absent or `"model"` — `answer` is the model's own text. It equals the
   concatenated deltas after applying every `text_retract`, with two
   exceptions. On the first turn of a conversation scope `done.answer` also
-  carries the folded AI-disclosure paragraph (plus the operator note, if one
+  carries the folded AI-disclosure paragraph (plus the administrator note, if one
   is configured), which is never streamed as a `text_delta` — see "`done`
   event fields" below. And a preamble that was retracted comes back in
   `done.answer` when no other answer text followed it.
@@ -292,7 +292,7 @@ the answer text.
 | `answerIsError` | boolean | `true` when `answer` is a rendered failure or the withheld-answer notice; never `false`. |
 | `verifier` | object | The fact-check summary (same shape as the `verifier` event's `summary`). Present only when the verifier runs in `enforce` mode, where `done` waits for the verdict — and not on turns it lets through unchecked: a choice, input form, slot or consent prompt, a turn that did not finish (unless its answer was rendered server-side), or a bare `NO_REPLY` answer. |
 | `provenance` | object | AI-Act Art. 50 machine-readable marker: `{"aiGenerated": true}`. Always stamped on this route (the plugin owns the NDJSON envelope). The literal `true` is the only state — there is no `aiGenerated: false`. |
-| `aiDisclosure` | object | Structured AI disclosure — `{ text, level: "standard"\|"concise", locale, source: "default"\|"operator", operatorNote? }`. **This is the stable carrier: read the disclosure from here on every turn.** Present on every turn the disclosure is active. Absent when an operator turned disclosure `off` — and currently also on instances running the subscription-CLI runtime (`claude-cli`), where the paragraph is not folded into `answer` either. Never read its absence as permission to show the answer unmarked: `provenance.aiGenerated` and the `X-AI-Generated` header are always present on a streamed turn, so render your own AI marking when `aiDisclosure` is missing. |
+| `aiDisclosure` | object | Structured AI disclosure — `{ text, level: "standard"\|"concise", locale, source: "default"\|"admin", adminNote? }`. **This is the stable carrier: read the disclosure from here on every turn.** Present on every turn the disclosure is active. Absent when an administrator turned disclosure `off` — and currently also on instances running the subscription-CLI runtime (`claude-cli`), where the paragraph is not folded into `answer` either. Never read its absence as permission to show the answer unmarked: `provenance.aiGenerated` and the `X-AI-Generated` header are always present on a streamed turn, so render your own AI marking when `aiDisclosure` is missing. |
 | `receiptId` | string | Present only when a privacy receipt was written this turn. See "Correlating a turn with its privacy receipt" below. |
 | `runTrace` | object | Agentic run trace for the turn (verifier evidence, dev UIs). Ignore if you don't need it. |
 | `palaiaExcerpt` | object | Verbatim source snippet, present only when the instance runs the excerpt extractor. Ignore if you don't need it. |
@@ -304,7 +304,7 @@ can ignore.
 **The AI-disclosure paragraph in `done.answer` is folded once per conversation
 scope, not on every turn.** On the first turn of a scope the disclosure line
 (e.g. `Diese Antwort wurde von einem KI-System erzeugt.`) is appended to
-`done.answer` as its own paragraph, followed by the operator note as a second
+`done.answer` as its own paragraph, followed by the administrator note as a second
 paragraph if one is configured; on later turns with the same `conversationId`
 it is not. The structured `aiDisclosure` field, by contrast, rides **every**
 turn while disclosure is active (see the table above for when it is absent).
@@ -313,7 +313,7 @@ Consequences to design for:
 - **Do not depend on the paragraph being present in `done.answer`.** Read the
   disclosure from the `aiDisclosure` field — that is the stable carrier.
 - Sending the same request twice within a scope yields answer text that differs
-  by that whole paragraph (plus the operator note, if configured). That is the
+  by that whole paragraph (plus the administrator note, if configured). That is the
   fold-once rule, not nondeterminism.
 - Without a `conversationId` every call is its own scope, so every call folds
   the paragraph in again.
@@ -359,7 +359,7 @@ stream ends with `done`. That `done` is explicitly marked:
 How to handle it:
 
 - **`answer` is a notice, not an answer.** It states that the turn failed and
-  which tools already ran, in the language the operator configured (the same
+  which tools already ran, in the language the administrator configured (the same
   locale mechanism as the AI-Act marking, `de` by default). Rendering it
   verbatim is safe — it never claims success — but there is no answer to the
   user's question in this turn.
@@ -369,7 +369,7 @@ How to handle it:
   `correlationId` are still set.
 - **Do not blindly retry the same request.** The tools in `committedTools`
   already ran; re-sending may repeat their side effects.
-- **Keep `correlationId`.** It is the token the operator can search the
+- **Keep `correlationId`.** It is the token the administrator can search the
   middleware log for (`[orchestrator] turn failed (correlationId=…)`).
 - `degraded` is absent on every healthy turn, and on middleware older than
   this field. A client that ignores it still shows the notice rather than a
@@ -389,11 +389,11 @@ recorded activity during a turn, the turn's `done` event carries a `receiptId`:
 ```
 
 `receiptId` is the key of the persisted privacy-receipt row
-(`turn_receipts.turn_id`). An operator can resolve it directly:
+(`turn_receipts.turn_id`). An administrator can resolve it directly:
 
 ```bash
-curl -H "cookie: idaria_session=<operator-token>" \
-  https://<your-idaria-host>/api/v1/operator/receipts/<receiptId>
+curl -H "cookie: idaria_session=<admin-token>" \
+  https://<your-idaria-host>/api/v1/admin/receipts/<receiptId>
 ```
 
 Notes:
@@ -404,14 +404,14 @@ Notes:
   `receiptId`. Treat its absence as "nothing to correlate", not an error.
 - It is **distinct** from any `turnId` on the event (the knowledge-graph turn
   node id, `turn:<scope>:<time>`). Only `receiptId` resolves through the
-  operator receipts route.
-- Receipts written for this channel carry `channel = "api"`, so operators can
+  administrator receipts route.
+- Receipts written for this channel carry `channel = "api"`, so administrators can
   tell external-integration traffic apart from every other channel.
 
 ## Rate limiting
 
 Each API key has its own per-minute request budget (`rateLimitPerMinute`,
-set by the operator when the key was created — default 60/min). Exceeding it
+set by the administrator when the key was created — default 60/min). Exceeding it
 returns `429 Too Many Requests`:
 
 ```json
@@ -435,9 +435,9 @@ reads and writes alike, counts against that one general per-key MCP budget
 binding's `writeRateLimitPerMinute` (default 5) — a stricter sub-cap inside the
 MCP budget, not extra capacity. A key's per-process ceiling is therefore at most
 2 × `rateLimitPerMinute` (chat + MCP), and 1× on installs where the public MCP
-route is not mounted (it stays off unless the operator sets
+route is not mounted (it stays off unless the administrator sets
 `PUBLIC_MCP_ENABLED=true`, and it also needs the Postgres backend). Size a key
-with this in mind: an operator sizing purely by "requests per minute for this
+with this in mind: an administrator sizing purely by "requests per minute for this
 customer" will under-count if the customer uses both routes.
 
 **This limiter is in-memory and per-process.** It resets on every restart
@@ -488,7 +488,7 @@ governs the disclosure paragraph inside `answer`.
 
 Standard channel-plugin shape: `src/plugin.ts` wires the routes at
 `activate()`; `src/chatRouter.ts` is the public `/chat` route,
-`src/adminKeysRouter.ts` the operator-only key-management routes.
+`src/adminKeysRouter.ts` the administrator-only key-management routes.
 
 The credential itself is **not** implemented here. Minting, hashing (sha256,
 constant-time verified), vault-backed storage, scopes, the per-key rate limit,

@@ -7,7 +7,7 @@ import cookieParser from 'cookie-parser';
 import express from 'express';
 import { SignJWT } from 'jose';
 
-import { createOperatorAuthAccessor } from '../../src/auth/operatorAuthAccessor.js';
+import { createAdminSessionAccessor } from '../../src/auth/adminSessionAccessor.js';
 import {
   createRequireAuth,
   evaluateSessionToken,
@@ -28,7 +28,7 @@ import { sessionOf } from '../../src/auth/requestIdentity.js';
 
 /**
  * Server-side session revocation: the guard and the one verdict path every
- * consumer shares (`evaluateSessionToken` → `requireAuth`, `ctx.operatorAuth`).
+ * consumer shares (`evaluateSessionToken` → `requireAuth`, `ctx.adminSession`).
  * A signature-valid cookie is refused once its `users` row is gone, disabled,
  * replaced, or has moved its `session_version` past the token's `sv` — and a
  * failed lookup is an outage (503 / `false`), never a verdict on the cookie.
@@ -330,11 +330,11 @@ describe('requireAuth — a revoked session is refused on the next request', () 
   });
 });
 
-describe('ctx.operatorAuth — plugin admin surfaces inherit the revocation', () => {
+describe('ctx.adminSession — plugin admin surfaces inherit the revocation', () => {
   it('flips hasValidSession to false once the version moves on', async () => {
     const rows = new AccountRows();
     rows.put('local', SUB, account());
-    const accessor = createOperatorAuthAccessor({
+    const accessor = createAdminSessionAccessor({
       signingKey: KEY,
       whitelist: WHITELIST,
       sessions: guardOver(rows),
@@ -348,13 +348,13 @@ describe('ctx.operatorAuth — plugin admin surfaces inherit the revocation', ()
   it('resolves false — never throws — when the lookup fails', async () => {
     const rows = new AccountRows();
     rows.failWith = new Error('db down');
-    const accessor = createOperatorAuthAccessor({
+    const accessor = createAdminSessionAccessor({
       signingKey: KEY,
       whitelist: WHITELIST,
       sessions: guardOver(rows),
     });
     assert.equal(await accessor.hasValidSession(`${SESSION_COOKIE}=${await token()}`), false);
-    const throwing = createOperatorAuthAccessor({
+    const throwing = createAdminSessionAccessor({
       signingKey: KEY,
       whitelist: WHITELIST,
       sessions: { check: () => Promise.reject(new Error('boom')) },

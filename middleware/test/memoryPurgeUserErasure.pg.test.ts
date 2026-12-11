@@ -18,7 +18,7 @@ import type { EmbeddingClient } from '@idaria/plugin-api';
 import { probePgTest } from './_helpers/pgTestDb.js';
 
 const TENANT = 'w02-user-erasure';
-const OPERATOR = '0b6f2c1e-1111-4222-8333-944455556666';
+const ADMIN = '0b6f2c1e-1111-4222-8333-944455556666';
 
 const embedder: EmbeddingClient = {
   async embed(text: string) {
@@ -78,7 +78,7 @@ describe('#1842/#1843 · user erasure on Neon (real PG)', () => {
       aclOwners: [alice.idariaUserId, bea.idariaUserId],
       createdBy: 'test',
     });
-    const filter = { tenantId: TENANT, aclOwner: bea.idariaUserId, actorIdariaUserId: OPERATOR };
+    const filter = { tenantId: TENANT, aclOwner: bea.idariaUserId, actorIdariaUserId: ADMIN };
     assert.deepEqual(await kg.countMemorableKnowledge(filter), { count: 1, deowned: 1, excerpts: 2 });
     assert.deepEqual(await kg.purgeMemorableKnowledge(filter), {
       deletedNodes: 1,
@@ -90,7 +90,7 @@ describe('#1842/#1843 · user erasure on Neon (real PG)', () => {
     assert.deepEqual(kept?.props['acl_owners'], [alice.idariaUserId]);
     const trail = await kg.listMemoryAclAudit(shared.memorableKnowledgeNodeId);
     assert.equal(trail[0]?.action, 'shrink');
-    assert.equal(trail[0]?.actorIdariaUserId, OPERATOR);
+    assert.equal(trail[0]?.actorIdariaUserId, ADMIN);
 
     assert.equal((await kg.countUserIdentity(bea.idariaUserId)).count, 2);
     // #2293 — the purge reads the identities before it deletes them.
@@ -146,7 +146,7 @@ describe('#1842/#1843 · user erasure on Neon (real PG)', () => {
       aclOwners: [alice.idariaUserId],
       createdBy: 'test',
     });
-    const filter = { tenantId: TENANT, aclOwner: bea.idariaUserId, actorIdariaUserId: OPERATOR };
+    const filter = { tenantId: TENANT, aclOwner: bea.idariaUserId, actorIdariaUserId: ADMIN };
     assert.deepEqual(await kg.countMemorableKnowledge(filter), { count: 2, deowned: 1, excerpts: 1 });
     assert.deepEqual(await kg.purgeMemorableKnowledge(filter), {
       deletedNodes: 2,

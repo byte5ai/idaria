@@ -610,7 +610,7 @@ describe('TeamsProvisioningJobRunner — connector error policy', () => {
     assert.ok(store.row?.lastError?.includes('azureSubscriptionId'));
     assert.ok(
       store.row?.lastError?.includes('re-run'),
-      'last_error must tell the operator how to proceed',
+      'last_error must tell the administrator how to proceed',
     );
     // #897 — this branch writes the store directly (not via recordError), and
     // still carries the structured code next to the sentence.
@@ -937,7 +937,7 @@ describe('TeamsProvisioningJobRunner — wave-integration hardening', () => {
 // last_error classifier (W2a, epic #860)
 //
 // The point of colocating these with the producers: the runner is the only
-// writer of last_error, and the operator UI renders from the DECODED form.
+// writer of last_error, and the admin UI renders from the DECODED form.
 // If someone edits a sentence and forgets the classifier, these round-trips
 // fail HERE instead of the UI quietly degrading to raw English in production.
 // ---------------------------------------------------------------------------
@@ -1164,7 +1164,7 @@ describe('TeamsProvisioningJobRunner — teams_bots config sync (#910)', () => {
   });
 
   it('re-asserts the config on a re-run of an ALREADY installed identity', async () => {
-    // The chain has nothing left to do, but an operator may have renamed the
+    // The chain has nothing left to do, but an administrator may have renamed the
     // agent or deleted the entry from the plugin config — "re-run provisioning"
     // must still end with the bot configured.
     const calls: string[] = [];
@@ -1200,7 +1200,7 @@ describe('TeamsProvisioningJobRunner — teams_bots config sync (#910)', () => {
       syncBotConfig: async () => ({ status: 'synced' }),
     });
     await runner.enqueue(REQUEST);
-    // Otherwise the operator who followed the warning's own advice ("re-run
+    // Otherwise the administrator who followed the warning's own advice ("re-run
     // provisioning to retry the write") would still be staring at it.
     assert.equal(store.row?.lastError, null);
     assert.equal(store.row?.state, 'installed');
@@ -1426,7 +1426,7 @@ describe('buildBotHandle (#921)', () => {
    *  divergence between the composer and the validator fails HERE. */
   const BOT_HANDLE_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{2,40})[A-Za-z0-9]$/;
 
-  it('qualifies the operator slug with the app id — the fix for the reported failure', () => {
+  it('qualifies the administrator slug with the app id — the fix for the reported failure', () => {
     // `test-hr` is the slug that actually collided on the byte5 tenant.
     assert.equal(buildBotHandle('test-hr', APP_ID), 'idaria-test-hr-7034c271');
   });
@@ -1542,11 +1542,11 @@ describe('TeamsProvisioningJobRunner — global bot handle (#921)', () => {
     assert.equal(store.row?.state, 'failed');
     assert.ok(
       !store.row?.lastError?.includes('gave up after'),
-      'the operator must not be told we tried five times',
+      'the administrator must not be told we tried five times',
     );
   });
 
-  it('records an operator sentence explaining the GLOBAL namespace', async () => {
+  it('records an administrator sentence explaining the GLOBAL namespace', async () => {
     const { runner, store } = makeRunner({
       behaviour: {
         createBot: () =>
@@ -1673,7 +1673,7 @@ function bareInstallBadRequest(): Error {
 
 describe('TeamsProvisioningJobRunner — catalog replication window', () => {
   it('rides out a bare 400 on the install and finishes in ONE run', async () => {
-    // The whole point: the operator presses the button once. Before this, the
+    // The whole point: the administrator presses the button once. Before this, the
     // first run died on the 400 and only a second, hand-started run went
     // through — which is exactly the double-trigger the field report describes.
     let installs = 0;
@@ -1807,7 +1807,7 @@ describe('TeamsProvisioningJobRunner — catalog replication window', () => {
     // the deterministic guard, so the assertion is on the actionable sentence
     // rather than on the word "deterministic". What matters here is that the
     // replication window never opened: one install call, and a message that
-    // sends the operator to the permission grant.
+    // sends the administrator to the permission grant.
     const lastError = String(store.row?.lastError);
     assert.ok(lastError.includes('rsc_permissions_mismatch'), lastError);
     assert.ok(!lastError.includes('replicate'), lastError);
@@ -1867,7 +1867,7 @@ describe('TeamsProvisioningJobRunner — catalog replication window', () => {
       lastError.includes('still refused after waiting'),
       `expected an exhausted-window detail, got: ${lastError}`,
     );
-    // The operator must not be sent looking for a timing problem twice.
+    // The administrator must not be sent looking for a timing problem twice.
     assert.ok(lastError.includes('configuration error'), lastError);
   });
 

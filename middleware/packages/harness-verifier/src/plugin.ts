@@ -85,7 +85,7 @@ export interface VerifierBundle {
   /**
    * `enforce` draws a second sample of a borderline answer (the setup field
    * `verifier_resample_on_borderline`, seeded from
-   * `VERIFIER_RESAMPLE_ON_BORDERLINE`). On unless the operator set `false`.
+   * `VERIFIER_RESAMPLE_ON_BORDERLINE`). On unless the administrator set `false`.
    * Optional so a bundle built before the field existed keeps the default.
    */
   resampleOnBorderline?: boolean;

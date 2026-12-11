@@ -1,6 +1,6 @@
 /**
  * The database steps a plugin's activation takes before `activate()` runs
- * (Epic #470 C7 / G4 / C15, ADR-0050): read the operator's `permissions.sql`
+ * (Epic #470 C7 / G4 / C15, ADR-0050): read the administrator's `permissions.sql`
  * grant, run the declared ledger handoff, apply the declared migrations.
  *
  * Shared by the tool runtime and the channel runtime (idaria#838): a channel
@@ -45,16 +45,16 @@ export interface ReadSqlGrantOptions {
 }
 
 /**
- * Whether the operator granted this plugin's `permissions.sql`. Read before
+ * Whether the administrator granted this plugin's `permissions.sql`. Read before
  * the context is built: `ctx.services.get` is synchronous and cannot await,
  * so this is the last point where the answer can be obtained honestly; a
  * lookup deferred into the accessor would have to guess while its cache is
  * cold, and a permission that is permissive while cold is not a permission.
  *
- * The grant must also still MATCH the manifest. An operator granted a
+ * The grant must also still MATCH the manifest. An administrator granted a
  * specific ledger; a package that later ships a manifest naming a different
  * one has not been granted that one, and carrying the stale row forward would
- * let a plugin update silently move its schema somewhere the operator never
+ * let a plugin update silently move its schema somewhere the administrator never
  * approved.
  */
 export async function readSqlGrant(opts: ReadSqlGrantOptions): Promise<boolean> {
@@ -64,7 +64,7 @@ export async function readSqlGrant(opts: ReadSqlGrantOptions): Promise<boolean> 
   const sqlGranted = grant?.ledger === declaredSql.ledger;
   if (grant && !sqlGranted) {
     log(
-      `[${tag}] ${agentId}: permissions.sql grant is for ledger '${grant.ledger}' but the manifest now declares '${declaredSql.ledger}' — treating as ungranted until the operator re-grants`,
+      `[${tag}] ${agentId}: permissions.sql grant is for ledger '${grant.ledger}' but the manifest now declares '${declaredSql.ledger}' — treating as ungranted until the administrator re-grants`,
     );
   }
   return sqlGranted;
@@ -115,11 +115,11 @@ export async function runDeclaredSqlBoot(opts: DeclaredSqlBootOptions): Promise<
     });
     if (plan.declaredLedger && plan.declaredLedger !== declaredSql.ledger) {
       // Not fatal — core's ledger is the granted one and the plan's copy is
-      // advisory. But an operator who previewed the handoff with
+      // advisory. But an administrator who previewed the handoff with
       // `plugin-ledger-handoff.mjs` read a different table than the one
       // about to be written, and that is worth saying out loud.
       log(
-        `[${tag}] WARN ${agentId}: handoff plan names ledger '${plan.declaredLedger}' but the manifest declares '${declaredSql.ledger}' — the manifest wins; an operator dry-run against the plan's table showed a different database`,
+        `[${tag}] WARN ${agentId}: handoff plan names ledger '${plan.declaredLedger}' but the manifest declares '${declaredSql.ledger}' — the manifest wins; an administrator dry-run against the plan's table showed a different database`,
       );
     }
     const seedLedger = sql.seedLedger;
@@ -155,7 +155,7 @@ export async function runDeclaredSqlBoot(opts: DeclaredSqlBootOptions): Promise<
       // these, but their witness says the schema object is not there: a
       // restore from an older snapshot, a rolled-back deploy, a table
       // dropped during an incident. The runner below repairs it, so this is
-      // a warning rather than a refusal — but the operator has to be told
+      // a warning rather than a refusal — but the administrator has to be told
       // the database is not the one they think it is, and told WHICH files,
       // because a count alone gives them nowhere to look.
       log(

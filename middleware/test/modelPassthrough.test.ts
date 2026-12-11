@@ -1,6 +1,6 @@
 /**
  * Spec 2042 §5.10 — a system function's model loop goes through the kernel:
- * operator jobs (`operatorJobs@1`) bound it, the passthrough
+ * administrator jobs (`adminJobs@1`) bound it, the passthrough
  * (`modelPassthrough@1`) adds the instance's credentials and admits each
  * call inside the job. The module holds no provider key.
  */
@@ -27,7 +27,7 @@ interface Sent {
 
 function setup(apiKey: string | null = 'sk-instance') {
   const sent: Sent[] = [];
-  const runs = createModelWorkRuns({ operatorDailyCalls: 1_000, maintenanceDailyCalls: 1_000 });
+  const runs = createModelWorkRuns({ adminDailyCalls: 1_000, maintenanceDailyCalls: 1_000 });
   const services = createModelPassthrough({
     runs,
     anthropic: () => ({ apiKey, baseURL: 'https://api.anthropic.com/' }),
@@ -36,7 +36,7 @@ function setup(apiKey: string | null = 'sk-instance') {
       return new Response('{"ok":true}', { status: 200 });
     }) as unknown as typeof fetch,
   });
-  return { sent, runs, jobs: services.operatorJobsFor('@idaria/dev-platform'), passthrough: services.passthroughFor('@idaria/dev-platform'), services };
+  return { sent, runs, jobs: services.adminJobsFor('@idaria/dev-platform'), passthrough: services.passthroughFor('@idaria/dev-platform'), services };
 }
 
 const request = (job: Parameters<ReturnType<typeof setup>['passthrough']['forwardAnthropicMessages']>[0]['job']) => ({
@@ -47,7 +47,7 @@ const request = (job: Parameters<ReturnType<typeof setup>['passthrough']['forwar
 });
 
 describe('model passthrough for system functions', () => {
-  it('forwards inside the operator job with the instance key, dropping client credentials', async () => {
+  it('forwards inside the administrator job with the instance key, dropping client credentials', async () => {
     setModelGatewayMode('enforce');
     const { sent, jobs, passthrough, runs } = setup();
     const job = await jobs.open({ kind: 'dev_job', startedBy: 'op@example.com', budgetCalls: 5, deadlineMs: 60_000, effects: ['pull_request'] });
@@ -57,7 +57,7 @@ describe('model passthrough for system functions', () => {
     assert.equal(sent[0]?.headers['x-api-key'], 'sk-instance');
     assert.equal(sent[0]?.headers['authorization'], undefined);
     assert.equal(sent[0]?.headers['cookie'], undefined);
-    assert.equal(sent[0]?.contextKind, 'operator_job');
+    assert.equal(sent[0]?.contextKind, 'admin_job');
     await job.end();
     const [row] = await runs.list(1);
     assert.equal(row?.jobKind, '@idaria/dev-platform:dev_job');
@@ -81,7 +81,7 @@ describe('model passthrough for system functions', () => {
     await assert.rejects(passthrough.forwardAnthropicMessages(request(ended)), (err: unknown) => isModelCallNotCovered(err));
 
     const halted = await jobs.open({ kind: 'dev_job', budgetCalls: 5, deadlineMs: 60_000, effects: [] });
-    setModelCallHalts({ instance: 'operator stop' });
+    setModelCallHalts({ instance: 'admin stop' });
     await assert.rejects(passthrough.forwardAnthropicMessages(request(halted)), (err: unknown) => isModelCallNotCovered(err));
     setModelCallHalts({});
 
@@ -131,14 +131,14 @@ describe('model passthrough for system functions', () => {
     const kinds: Record<string, string> = { '@idaria/dev-platform': 'system-function', '@acme/tool': 'tool', '@acme/coach': 'archetype' };
     const registry = new ServiceRegistry();
     registry.provide(
-      'operatorJobs',
-      systemFunctionOnlyService('operatorJobs', (id) => kinds[id] as never, services.operatorJobsFor),
+      'adminJobs',
+      systemFunctionOnlyService('adminJobs', (id) => kinds[id] as never, services.adminJobsFor),
     );
     const caller = (id: string) => ({ agentId: id, pluginId: id });
-    assert.ok(registry.get('operatorJobs', caller('@idaria/dev-platform')));
+    assert.ok(registry.get('adminJobs', caller('@idaria/dev-platform')));
     for (const id of ['@acme/tool', '@acme/coach', '@acme/unknown']) {
       assert.throws(
-        () => registry.get('operatorJobs', caller(id)),
+        () => registry.get('adminJobs', caller(id)),
         (err: unknown) => err instanceof ModelPassthroughError && err.code === 'model_passthrough.not_system_function',
         id,
       );

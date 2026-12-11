@@ -29,12 +29,12 @@ async function startApp(extra: Partial<ConductorRouterDeps>): Promise<string> {
   const app: Express = express();
   app.use(signedInAs());
   app.use(express.json());
-  app.use('/api/v1/operator/conductors', createConductorRouter(deps));
+  app.use('/api/v1/admin/conductors', createConductorRouter(deps));
   const server: Server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
   servers.push(server);
-  return `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/api/v1/operator/conductors`;
+  return `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/api/v1/admin/conductors`;
 }
 
 after(async () => {

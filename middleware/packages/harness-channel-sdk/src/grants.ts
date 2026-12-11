@@ -33,12 +33,12 @@
  *  - too few capabilities for a member → the intersection is too small → the
  *    room is over-restricted. Annoying, and safe.
  *  - but the same shrunken set is indistinguishable from a deliberate policy,
- *    so an operator sees "the floor forbids it" and never learns a directory
+ *    so an administrator sees "the floor forbids it" and never learns a directory
  *    was down.
  *
  * So {@link resolveCapabilities} refuses: a partial group lookup yields
  * `undefined`, which `resolveAudience` turns into an `unresolved` member, which
- * closes the floor with a reason an operator can act on.
+ * closes the floor with a reason an administrator can act on.
  */
 
 import type { Capability, ResolvedAudienceMember } from './audienceFloor.js';
@@ -151,7 +151,7 @@ export async function resolveCapabilities(
     return { principal, capabilities, denials };
   } catch {
     // Deliberately swallowed here and surfaced as `unresolved` by the caller:
-    // the floor's `closed` reason is the operator-facing signal, and letting
+    // the floor's `closed` reason is the administrator-facing signal, and letting
     // this reject would take down the turn instead of restricting it.
     return undefined;
   }

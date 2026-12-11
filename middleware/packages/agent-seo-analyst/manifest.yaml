@@ -4,7 +4,7 @@ schema_version: "1"
 # read-only SEO tools over public web pages, registered via ctx.tools. No
 # identity and no model loop of its own; the former "SEO Analyst" identity
 # ships as the agent templates below (`agent_templates:`), which an
-# operator turns into an agent in the Agent Builder. The id keeps its
+# administrator turns into an agent in the Agent Builder. The id keeps its
 # historical `agent-` prefix because installed instances reference it.
 identity:
   id: "@idaria/agent-seo-analyst"
@@ -215,7 +215,7 @@ permissions:
     # The SEO analyst fetches user-supplied public URLs (any domain), so it is
     # a #91 web_scanner and declares public-web as its default audit mode. The
     # kernel egress filter still hard-blocks private / loopback / link-local /
-    # cloud-metadata addresses at connect time (SSRF guard); an operator can
+    # cloud-metadata addresses at connect time (SSRF guard); an administrator can
     # tighten the mode to `allowlist` / `single-host` via the admin runtime
     # config. `outbound` stays as the example host (used by `allowlist` mode).
     web_scanner: true
@@ -230,7 +230,7 @@ permissions:
 integrations: []
 
 # Inactive presets (spec 2042 §5.10): the former identity of this package.
-# An operator turns a template into an agent in the Agent Builder and grants
+# An administrator turns a template into an agent in the Agent Builder and grants
 # the suggested capability there; installing this plugin creates no agent and
 # grants nothing. One template per language.
 agent_templates:

@@ -5,7 +5,7 @@
 // already in the group is not added twice (the route skips it).
 import { KernelError } from './kernel-client.mjs';
 
-const GROUPS_PATH = '/api/v1/operator/conductors/groups';
+const GROUPS_PATH = '/api/v1/admin/conductors/groups';
 const enc = encodeURIComponent;
 
 // Members are fictional dev addresses; the local admin is added on top so the

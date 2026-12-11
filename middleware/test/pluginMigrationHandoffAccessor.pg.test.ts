@@ -196,7 +196,7 @@ describe('#470 C11 ctx.sql.seedLedger', { skip: !pgAvailable }, () => {
     );
   }
 
-  it('is absent when the operator has not granted permissions.sql', () => {
+  it('is absent when the administrator has not granted permissions.sql', () => {
     const ctx = makeCtx({ declared: true, granted: false });
     assert.equal(
       ctx.sql,

@@ -60,7 +60,7 @@ export class MembersIndex {
     return key;
   }
 
-  /** Every recorded owner set, by key — for the operator's memory browser. */
+  /** Every recorded owner set, by key — for the administrator's memory browser. */
   async all(): Promise<MembersIndexEntry[]> {
     return [...(await this.entries()).values()].sort((a, b) => a.key.localeCompare(b.key));
   }

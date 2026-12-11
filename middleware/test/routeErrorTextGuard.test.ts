@@ -4,9 +4,9 @@
  * guard searches `src/routes` for a 5xx answer built from a caught error and
  * fails on every place not listed below.
  *
- * Add to the list only where the operator acts on the text: a typed error
+ * Add to the list only where the administrator acts on the text: a typed error
  * idaria words itself, the answer of a provider or connection, the output of
- * the operator's own draft. Everything else uses `answerInternalError`.
+ * the administrator's own draft. Everything else uses `answerInternalError`.
  */
 
 import { strict as assert } from 'node:assert';
@@ -26,7 +26,7 @@ interface Exception {
 }
 
 const EXCEPTIONS: Readonly<Record<string, Exception>> = {
-  'adminEmbeddingProvider.ts handleReactivate': { count: 1, reason: 'why the provider plugin did not start; the operator fixes its setup' },
+  'adminEmbeddingProvider.ts handleReactivate': { count: 1, reason: 'why the provider plugin did not start; the administrator fixes its setup' },
   'adminEmbeddingProvider.ts handleSwitch': { count: 1, reason: 'GateReevaluationFailed, a fixed text' },
   'adminProviders.ts POST /oauth/start': { count: 1, reason: "the provider's answer to the sign-in request" },
   'adminProviders.ts POST /oauth/poll': { count: 1, reason: "the provider's answer to the sign-in; storing the tokens is caught separately" },
@@ -37,16 +37,16 @@ const EXCEPTIONS: Readonly<Record<string, Exception>> = {
   'agentBuilder.ts GET /mcp-registries/:id/catalog': { count: 1, reason: 'typed registry error with its own code' },
   'agentBuilder.ts POST /mcp-servers/from-registry': { count: 1, reason: 'typed registry error with its own code' },
   'builder.ts sendError': { count: 1, reason: 'below 500 only; a 5xx returns before it' },
-  'builderPreview.ts GET /drafts/:id/preview/ui-route/:routeId': { count: 1, reason: "output of the operator's own draft" },
-  'builderPreview.ts proxyCapturedHtmlRoute': { count: 1, reason: "output of the operator's own draft" },
-  'builderPreview.ts sendError': { count: 2, reason: "BuildPipelineError, and the text operatorText() releases (the operator's own draft)" },
+  'builderPreview.ts GET /drafts/:id/preview/ui-route/:routeId': { count: 1, reason: "output of the administrator's own draft" },
+  'builderPreview.ts proxyCapturedHtmlRoute': { count: 1, reason: "output of the administrator's own draft" },
+  'builderPreview.ts sendError': { count: 2, reason: "BuildPipelineError, and the text adminText() releases (the administrator's own draft)" },
   'chat.ts POST /chat': { count: 1, reason: 'already classified and worded by idaria (ADR-0404)' },
   'install.ts handleError': { count: 1, reason: 'InstallError with its own code' },
   'memoryPromote.ts POST /:slug': { count: 1, reason: 'below 500 only; a 5xx returns before it' },
   'memoryPurge.ts DELETE /': { count: 1, reason: 'PluginDataPurgeError, worded by idaria (plugin, step, SQLSTATE)' },
-  'operatorAgents.ts DELETE /:slug/teams/:teamId': { count: 1, reason: "the connector's answer to the removal" },
-  'operatorAgents.ts POST /:slug/teams-identity/reset': { count: 1, reason: 'typed TeamsIdentityResetUnsupportedError' },
-  'operatorTeamsSignIn.ts fail': { count: 1, reason: 'DelegatedSignInUnavailableError with its own code' },
+  'adminAgents.ts DELETE /:slug/teams/:teamId': { count: 1, reason: "the connector's answer to the removal" },
+  'adminAgents.ts POST /:slug/teams-identity/reset': { count: 1, reason: 'typed TeamsIdentityResetUnsupportedError' },
+  'adminTeamsSignIn.ts fail': { count: 1, reason: 'DelegatedSignInUnavailableError with its own code' },
   'profiles.ts handleSnapshotError': { count: 1, reason: 'SnapshotIntegrityError with its own code' },
   'registryInstall.ts POST /:id': { count: 2, reason: 'typed registry and package errors with their own codes' },
   'runtime.ts PATCH /installed/:id/config': { count: 1, reason: 'typed rebuild error naming the plugin that stayed down' },

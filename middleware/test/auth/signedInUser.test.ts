@@ -21,28 +21,28 @@ import { createMissReportRoutes } from '../../src/privacy/missReportRoutes.js';
 import { createFieldClassificationRoutes } from '../../src/privacy/fieldClassification/routes.js';
 import { createAgentBuilderRouter } from '../../src/routes/agentBuilder.js';
 import { createAdminUpdateRouter } from '../../src/routes/adminUpdate.js';
-import { createOperatorDefaultAgentsRouter } from '../../src/routes/managementLayer.js';
+import { createAdminDefaultAgentsRouter } from '../../src/routes/managementLayer.js';
 import { createModelWorkRouter } from '../../src/routes/modelWork.js';
-import { createOperatorAgentsRouter } from '../../src/routes/operatorAgents.js';
-import { createOperatorAgentTeamsRouter } from '../../src/routes/operatorAgentTeams.js';
-import { createOperatorConsultationRouter } from '../../src/routes/operatorConsultation.js';
-import { createOperatorCredentialGrantRouter } from '../../src/routes/operatorCredentialGrants.js';
-import { createOperatorExecutionRouter } from '../../src/routes/operatorExecution.js';
-import { createOperatorTriggersRouter } from '../../src/routes/operatorTriggers.js';
+import { createAdminAgentsRouter } from '../../src/routes/adminAgents.js';
+import { createAdminAgentTeamsRouter } from '../../src/routes/adminAgentTeams.js';
+import { createAdminConsultationRouter } from '../../src/routes/adminConsultation.js';
+import { createAdminCredentialGrantRouter } from '../../src/routes/adminCredentialGrants.js';
+import { createAdminExecutionRouter } from '../../src/routes/adminExecution.js';
+import { createAdminTriggersRouter } from '../../src/routes/adminTriggers.js';
 import { createPackagesRouter } from '../../src/routes/packages.js';
 import { createProfilesRouter } from '../../src/routes/profiles.js';
 import { commitGrants } from '../../src/routes/runtimeGrants.js';
 import { createStoreRouter } from '../../src/routes/store.js';
 import { markKernelBuilt } from '../_helpers/kernelBootHandles.js';
-import { signedInRequest, signIn, TEST_OPERATOR } from '../_helpers/requestIdentity.js';
+import { signedInRequest, signIn, TEST_ADMIN } from '../_helpers/requestIdentity.js';
 
 const ID = '6d0f7a52-6f0e-4c55-9a1e-2b8f4c1d7e90';
 
 describe('ADR 0449 · the name of the signed-in person', () => {
   it('is the claim of the verified session', () => {
-    const req = signedInRequest(TEST_OPERATOR);
-    assert.equal(signedInSub(req), TEST_OPERATOR.sub);
-    assert.equal(signedInEmail(req), TEST_OPERATOR.email);
+    const req = signedInRequest(TEST_ADMIN);
+    assert.equal(signedInSub(req), TEST_ADMIN.sub);
+    assert.equal(signedInEmail(req), TEST_ADMIN.email);
   });
 
   it('is refused without a session or without the claim', () => {
@@ -53,7 +53,7 @@ describe('ADR 0449 · the name of the signed-in person', () => {
   });
 
   it('is an error once the session was withdrawn', () => {
-    const req = signedInRequest(TEST_OPERATOR);
+    const req = signedInRequest(TEST_ADMIN);
     signIn(req, undefined);
     assert.throws(() => signedInSub(req), IdentityWithdrawnError);
     assert.throws(() => assertSignedIn(req), IdentityWithdrawnError);
@@ -76,23 +76,23 @@ describe('ADR 0449 · routes that record a person', () => {
     ['answer a human step', (u) => createConductorRouter({ executor: untouched(u) } as never), 'POST', `/awaits/${ID}/respond`],
     ['cancel a run', (u) => createConductorRouter({ executor: untouched(u) } as never), 'POST', `/flow/runs/${ID}/cancel`],
     ['resolve a miss report', (u) => createMissReportRoutes(untouched(u)), 'POST', `/${ID}/resolve`],
-    ['cancel an operator job', (u) => createModelWorkRouter({ runs: untouched(u) } as never), 'POST', `/${ID}/cancel`],
-    ['clear a kill switch', (u) => createOperatorExecutionRouter({ store: () => untouched(u) } as never), 'DELETE', `/kill-switches/${ID}`],
-    ['pause a trigger', (u) => createOperatorTriggersRouter({ triggers: () => ({ service: untouched(u) }) } as never), 'POST', `/${ID}/pause`],
+    ['cancel an administrator job', (u) => createModelWorkRouter({ runs: untouched(u) } as never), 'POST', `/${ID}/cancel`],
+    ['clear a kill switch', (u) => createAdminExecutionRouter({ store: () => untouched(u) } as never), 'DELETE', `/kill-switches/${ID}`],
+    ['pause a trigger', (u) => createAdminTriggersRouter({ triggers: () => ({ service: untouched(u) }) } as never), 'POST', `/${ID}/pause`],
     ['grant a capability', (u) => createAudienceGrantRouter({ store: untouched(u), actor: signedInEmail }), 'POST', '/direct'],
     ['acknowledge an incident', (u) => createConductorRouter({ incidentStore: untouched(u), workflowStore: untouched(u) } as never), 'POST', '/flow/incident/acknowledge'],
     ['publish a workflow', (u) => createConductorRouter({ workflowStore: untouched(u) } as never), 'POST', '/'],
-    ['start an operator job', (u) => createModelWorkRuns({ operatorDailyCalls: 1, maintenanceDailyCalls: 1, pool: untouched(u) }).middleware(WORKFORCE_PLAN), 'POST', '/'],
+    ['start an administrator job', (u) => createModelWorkRuns({ adminDailyCalls: 1, maintenanceDailyCalls: 1, pool: untouched(u) }).middleware(WORKFORCE_PLAN), 'POST', '/'],
     ['authorize an MCP server', (u) => createAgentBuilderRouter({ getConfigStore: () => untouched(u), getGraphStore: () => untouched(u), mcpOAuth: untouched(u), markKernelBuilt } as never), 'POST', `/mcp-servers/${ID}/authorize`],
     ['decide on a field', (u) => createFieldClassificationRoutes(untouched(u)), 'POST', `/${ID}/decision`],
     ['convert field entries', (u) => createFieldClassificationRoutes(untouched(u)), 'POST', '/legacy/convert'],
     ['confirm several fields', (u) => createFieldClassificationRoutes(untouched(u)), 'POST', '/bulk/confirm'],
     ['accept declared fields', (u) => createFieldClassificationRoutes(untouched(u)), 'POST', '/declared/plugin/accept'],
-    ['set a default agent', (u) => createOperatorDefaultAgentsRouter(untouched(u)), 'PUT', '/'],
-    ['delete an agent', (u) => createOperatorAgentsRouter(untouched(u)), 'DELETE', '/sales'],
-    ['add a team member', (u) => createOperatorAgentTeamsRouter(untouched(u)), 'PUT', '/agents/sales/team/members/support'],
-    ['grant a consultation', (u) => createOperatorConsultationRouter(untouched(u)), 'PUT', '/agents/sales/consultation/grants/support'],
-    ['grant a credential', (u) => createOperatorCredentialGrantRouter(untouched(u)), 'PUT', `/agents/sales/credential-grants/${ID}`],
+    ['set a default agent', (u) => createAdminDefaultAgentsRouter(untouched(u)), 'PUT', '/'],
+    ['delete an agent', (u) => createAdminAgentsRouter(untouched(u)), 'DELETE', '/sales'],
+    ['add a team member', (u) => createAdminAgentTeamsRouter(untouched(u)), 'PUT', '/agents/sales/team/members/support'],
+    ['grant a consultation', (u) => createAdminConsultationRouter(untouched(u)), 'PUT', '/agents/sales/consultation/grants/support'],
+    ['grant a credential', (u) => createAdminCredentialGrantRouter(untouched(u)), 'PUT', `/agents/sales/credential-grants/${ID}`],
     ['upload a package', (u) => createPackagesRouter({ maxBytes: 1, store: untouched(u) } as never), 'POST', '/upload'],
     ['remove a package', (u) => createPackagesRouter({ maxBytes: 1, registry: untouched(u), store: untouched(u) } as never), 'DELETE', '/plugin'],
     ['acknowledge a code scan', (u) => createStoreRouter(untouched(u)), 'POST', '/plugin/verdict/ack'],

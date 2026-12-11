@@ -5,20 +5,20 @@ import type { Pool } from 'pg';
 import { isLoopbackAddress } from './loopbackOnly.js';
 
 /**
- * Operator authorisation for the first-user wizard (`POST /api/v1/auth/setup`).
+ * Administrator authorisation for the first-user wizard (`POST /api/v1/auth/setup`).
  *
- * The wizard is unauthenticated by necessity (there is no operator yet), and on
+ * The wizard is unauthenticated by necessity (there is no administrator yet), and on
  * a fresh install it is the most valuable endpoint the server has: whoever
  * reaches it first becomes the admin. "Reaches it first" is decided by network
  * position, not by who installed the server. So the wizard demands a one-time
- * setup token that only the operator can read: the value of
+ * setup token that only the administrator can read: the value of
  * `ADMIN_SETUP_TOKEN`, or — when that is unset — a token the kernel generates
  * and prints to its own log at boot.
  *
  * THE ONE EXEMPTION is the desktop app: its supervisor spawns the kernel with
  * `IDARIA_DESKTOP_EMBEDDED=true` AND binds it to a loopback address, so the
  * wizard is reachable from that machine only and the person at the keyboard is
- * the operator. Both conditions are required. The exemption deliberately does
+ * the administrator. Both conditions are required. The exemption deliberately does
  * NOT look at request headers (`Host`, `X-Forwarded-For`) or at
  * `PUBLIC_BASE_URL`: behind a reverse proxy every request can look local, and
  * a check a header can satisfy is decoration. A loopback bind alone does not
@@ -32,7 +32,7 @@ import { isLoopbackAddress } from './loopbackOnly.js';
  * finds setup already done clears any leftover.
  */
 
-/** Minimum length of an operator-chosen `ADMIN_SETUP_TOKEN` (config.ts enforces it at boot). */
+/** Minimum length of an administrator-chosen `ADMIN_SETUP_TOKEN` (config.ts enforces it at boot). */
 export const SETUP_TOKEN_MIN_LENGTH = 16;
 
 /** Longest token accepted anywhere: config.ts refuses a longer `ADMIN_SETUP_TOKEN`
@@ -77,7 +77,7 @@ export function isDesktopLoopbackKernel(
  * Decide how `/setup` is authorised on this boot. Pure — the boot wiring
  * (`initSetupToken`) does the persistence and logging.
  *
- *   - an operator-configured token always wins;
+ *   - an administrator-configured token always wins;
  *   - no wizard on this boot → no token needed;
  *   - the desktop kernel (flag + loopback bind) → exempt;
  *   - everything else → a generated, persisted token.
@@ -188,8 +188,8 @@ export interface InitSetupTokenDeps extends SetupTokenPolicyInput {
 
 /**
  * Boot wiring: resolve the policy, persist or clear the generated token, and
- * print what the operator needs — exactly once per boot, and never an
- * operator-supplied token.
+ * print what the administrator needs — exactly once per boot, and never an
+ * administrator-supplied token.
  */
 export async function initSetupToken(deps: InitSetupTokenDeps): Promise<SetupTokenBoot> {
   const log = deps.log ?? ((m: string) => console.log(m));

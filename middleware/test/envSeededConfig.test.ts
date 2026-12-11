@@ -56,13 +56,13 @@ describe('applyEnvSeeds (ADR-0193)', () => {
     assert.equal(second.config?.[BATCH.configKey], undefined);
   });
 
-  it('an operator value wins and the shadowed variable is reported', () => {
+  it('an administrator value wins and the shadowed variable is reported', () => {
     const seeded = applyEnvSeeds({}, [{ ...BATCH, value: '50' }], {
       [BATCH.envName]: '50',
     }).config!;
     const edited = { ...seeded, [BATCH.configKey]: '75' };
     const r = applyEnvSeeds(edited, [BATCH], { [BATCH.envName]: '200' });
-    assert.equal(r.config, null, 'operator value untouched');
+    assert.equal(r.config, null, 'admin value untouched');
     assert.deepEqual(r.shadowed, [
       {
         envName: BATCH.envName,
@@ -73,7 +73,7 @@ describe('applyEnvSeeds (ADR-0193)', () => {
     ]);
   });
 
-  it('an operator value survives an unset variable', () => {
+  it('an administrator value survives an unset variable', () => {
     const r = applyEnvSeeds(
       { [BATCH.configKey]: '75', [ENV_SEEDED_MARKER_KEY]: '{}' },
       [BATCH],
@@ -89,7 +89,7 @@ describe('applyEnvSeeds (ADR-0193)', () => {
     assert.equal(r.config?.[BATCH.configKey], '200');
   });
 
-  it('legacy entry with a non-default value counts as the operator’s', () => {
+  it('legacy entry with a non-default value counts as the administrator’s', () => {
     const r = applyEnvSeeds({ [BATCH.configKey]: '75' }, [BATCH], {
       [BATCH.envName]: '200',
     });
@@ -114,8 +114,8 @@ describe('applyEnvSeeds — #2299 additions', () => {
     assert.equal(owned.config?.['seed_dir'], '/custom', 'the fallback stays boot-owned');
   });
 
-  it('keeps an operator value over the fallback', () => {
-    const r = applyEnvSeeds({ seed_dir: '/operator', [ENV_SEEDED_MARKER_KEY]: '{}' }, [DIR], {});
+  it('keeps an administrator value over the fallback', () => {
+    const r = applyEnvSeeds({ seed_dir: '/admin', [ENV_SEEDED_MARKER_KEY]: '{}' }, [DIR], {});
     assert.equal(r.config, null);
   });
 
@@ -210,7 +210,7 @@ describe('bootstrapKnowledgeGraphFromEnv — backfill seeds (#1858)', () => {
     assert.equal(reg.get(NEON)?.config?.['graph_embedding_backfill_batch_size'], '200');
   });
 
-  it('logs a set variable that an operator value shadows', async () => {
+  it('logs a set variable that an administrator value shadows', async () => {
     const reg = new InMemoryInstalledRegistry();
     await reg.register({
       id: NEON,

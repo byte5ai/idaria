@@ -258,7 +258,7 @@ const DECISION_STATE_RESETS = [
 /**
  * ADR-0447 rule 7: the `reset…`, `…ForTests`, `__set…` and `__reset…` exports that stay, because
  * what they reset decides nothing a turn is allowed to do: counters, log folds, caches of
- * static data, and the injection seams of operator actions (CLI install and sign-in) that a
+ * static data, and the injection seams of administrator actions (CLI install and sign-in) that a
  * turn cannot reach. A new export of that shape fails the test until it is sorted here or
  * moved behind its module's handle.
  */

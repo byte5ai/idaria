@@ -7,7 +7,7 @@ Referenz-Implementierungen sind `middleware/packages/agent-reference-maximum/`
 (kind `integration`, alle Patterns) und `middleware/packages/agent-seo-analyst/`
 (kind `tool`, kompakt) — im Zweifel dort nachschauen.
 
-Ein Capability-Plugin liefert **Tools**, die der Operator einzelnen Agenten
+Ein Capability-Plugin liefert **Tools**, die der Administrator einzelnen Agenten
 gewährt (Spec 2042 §5.10, ADR-0014). Es hat **keine Identität, keinen
 System-Prompt, keine eigene Model-Loop** und spricht nie mit Menschen. Rolle,
 Charakter und Tonfall gehören einem Agenten (Agent Builder, `/admin/builder`);
@@ -121,7 +121,7 @@ deklarieren.
 `registerTools.ts` (fester Boilerplate-Code, kein Slot) registriert jedes Tool
 beim Kernel: Name = `id`, Input-Schema aus `z.toJSONSchema(input)`, Ergebnis
 als Text (Strings 1:1, sonst JSON). Der Kernel bietet die Tools den Agenten
-an, denen der Operator das Plugin gewährt hat.
+an, denen der Administrator das Plugin gewährt hat.
 
 Das Plugin baut **keinen** eigenen LLM-Client, keine eigene Anthropic-SDK-
 Instanz, keine eigene Tool-Loop.
@@ -139,13 +139,13 @@ mcp_dependencies:
 ```
 
 `mcp_dependencies` nennt die Katalog-Dienste und die exakten Tool-Namen, die
-das Plugin ruft. Es gewährt selbst nichts: der Operator vergibt eine Tool-Liste
+das Plugin ruft. Es gewährt selbst nichts: der Administrator vergibt eine Tool-Liste
 auf der Zustimmungsfläche des Plugins (`PUT /api/v1/admin/runtime/installed/:id/grants`,
 `mcp_tools`), nie mehr als deklariert. Auf einem Server, der Plugins vorbehalten
 ist (`plugin_only`), ist die Deklaration Pflicht; jedes nicht gelistete Tool wird
 abgelehnt (fail closed). Ein Update, das ein Tool streicht, entzieht dessen Grant.
 
-Welchen verbundenen Server das Plugin nutzt, wählt der Operator über ein
+Welchen verbundenen Server das Plugin nutzt, wählt der Administrator über ein
 Setup-Feld vom Typ `mcp_server` (auch das gewährt nichts):
 
 ```yaml
@@ -233,7 +233,7 @@ Tool-Bridge versteht:
       if (!res.ok) return { status: 'inconclusive' };   // 5xx, 429, 404 …
       return { status: 'connected', title: 'Verbunden' };
     } catch {
-      // Timeout, DNS, Air-Gap → der Operator behält seinen Status.
+      // Timeout, DNS, Air-Gap → der Administrator behält seinen Status.
       return { status: 'inconclusive' };
     }
   }
@@ -258,7 +258,7 @@ Tool-Bridge versteht:
   Verdicts werden pro Credential-Fingerprint **5 Minuten gecacht** (nur
   entschiedene, nie `inconclusive`). Der Fingerprint deckt Secrets **und**
   Nicht-Secret-Setup-Felder ab, also probt jede Reaktivierung nach einer
-  Credential- oder Config-Änderung neu; der Operator-Button probt mit
+  Credential- oder Config-Änderung neu; der Administrator-Button probt mit
   `force`. Wer zur Laufzeit einen 401 sieht (Key upstream widerrufen), meldet
   ihn zusätzlich selbst per `ctx.status.report({ state: 'error', … })` — die
   Probe läuft nur bei Aktivierung und auf Anforderung.
@@ -272,7 +272,7 @@ Tool-Bridge versteht:
   und jedes zurückgegebene Dispose-Handle werden dann zum No-op. Nicht aus einem Timer heraus registrieren, der `close()`
   überlebt. Ein Channel-Plugin hat für `activate()` **30s** (Tool-Plugins 10s).
 - `onMigrate(ctx)` (optional): läuft beim Update auf eine neue Version, **bevor**
-  der Operator deren Kernel-Capabilities bestätigt oder gegrantet hat. Darum gilt
+  der Administrator deren Kernel-Capabilities bestätigt oder gegrantet hat. Darum gilt
   dort kein Kernel-Capability-Grant (`permissions.kernel_capabilities`,
   ADR-0407): `ctx.tools.invoke('execute', …)` und jedes andere Kernel-Tool wird
   in `onMigrate` abgelehnt, auch wenn die laufende Version den Grant hat. Eine
@@ -308,12 +308,12 @@ prüft CI (`npm run manifest:i18n:check`).
 
 ---
 
-## Optional: Operator-Admin-UI (Web-Frontend im Plugin)
+## Optional: Admin-UI (Web-Frontend im Plugin)
 
 Wenn das Plugin eine Web-UI braucht (z.B. um manuell Daten zu pflegen die
 nicht aus der API kommen — MAC↔Person-Zuordnungen, Custom-Tags, etc.),
 schippe sie als Teil des Packages via drei zusammenwirkenden Bausteinen.
-Optional und nur sinnvoll für Agents, die operator-pflegte Daten brauchen
+Optional und nur sinnvoll für Agents, die administrator-pflegte Daten brauchen
 — 80% kommen ohne aus.
 
 ### Baustein 1: Slot `admin-ui-body` in `assets/admin-ui/index.html`
@@ -443,21 +443,21 @@ Plugins.
 
 | Wert | Bedeutung |
 |---|---|
-| `'session'` | Der Kernel prüft die Operator-Session — dieselbe Session-Prüfung wie Core an `/api`, aber **ohne** die statische Public-Path-Ausnahme (#1596): kein Prefix, auch nicht `/p/…`, öffnet eine `'session'`-Route. Eine Teams-Tab-Seite ohne idaria-Session braucht `'teams-sso'` (Daten) + `'public'` (datenfreie Shell) unter einem freigegebenen `public_paths`-Eintrag. Unter `/api` ist das Defense-in-Depth, **außerhalb** von `/api` (z.B. `/diagrams`) ist es das einzige Session-Gate. CSRF-Haltung = die von Core: `SameSite=Lax`-Cookie, kein Token-Layer. |
-| `'public'` | Kein Kernel-Auth. **Registrierung wirft**, wenn das Prefix nicht unterhalb eines in `permissions.public_paths` deklarierten Pfads liegt. Die Route wird **ausschließlich** über den Public-Path-Mount ausgeliefert — also nur, solange die Zustimmung des Operators für dieses Prefix steht. |
+| `'session'` | Der Kernel prüft die Administrator-Session — dieselbe Session-Prüfung wie Core an `/api`, aber **ohne** die statische Public-Path-Ausnahme (#1596): kein Prefix, auch nicht `/p/…`, öffnet eine `'session'`-Route. Eine Teams-Tab-Seite ohne idaria-Session braucht `'teams-sso'` (Daten) + `'public'` (datenfreie Shell) unter einem freigegebenen `public_paths`-Eintrag. Unter `/api` ist das Defense-in-Depth, **außerhalb** von `/api` (z.B. `/diagrams`) ist es das einzige Session-Gate. CSRF-Haltung = die von Core: `SameSite=Lax`-Cookie, kein Token-Layer. |
+| `'public'` | Kein Kernel-Auth. **Registrierung wirft**, wenn das Prefix nicht unterhalb eines in `permissions.public_paths` deklarierten Pfads liegt. Die Route wird **ausschließlich** über den Public-Path-Mount ausgeliefert — also nur, solange die Zustimmung des Administrators für dieses Prefix steht. |
 | `'custom'` | Wie `'public'` — gleiche Deklarationspflicht, gleiche Erreichbarkeitsregel —, aber du sagst damit zu, **jeden** Request selbst zu authentifizieren (HMAC, Bearer, mTLS-Header). |
-| `'teams-sso'` | (#1620) Gleiche Deklarationspflicht und gleiche Operator-Freigabe wie `'public'`, aber der **Kernel** authentifiziert: `Authorization: Bearer <Teams-SSO-Token>` (aus `microsoftTeams.authentication.getAuthToken()`), RS256-Signatur gegen Entras Schlüssel, Tenant + App-ID eines Bots der installierten `@idaria/channel-teams`, ausgestellt an einen Teams-/M365-Client, delegiertes User-Token, nicht abgelaufen. Der Handler bekommt den User als `req.teamsSsoUser` (`{ oid, tenantId, appId, upn? }`, Typ `TeamsSsoUser` in `types.ts`). Jeder Fehler ist derselbe 401 ohne Begründung. **Rein:** ein idaria-Session-Cookie öffnet die Route **nicht**. Gast-Konten (B2B, private Microsoft-Konten) werden abgewiesen; jedes **Mitglied** des Tenants kommt durch — autorisiere im Handler auf `oid`, wenn nicht jeder Tenant-User alles sehen darf (oder der Operator setzt in Entra „Zuweisung erforderlich“ an der Bot-App). |
+| `'teams-sso'` | (#1620) Gleiche Deklarationspflicht und gleiche Administrator-Freigabe wie `'public'`, aber der **Kernel** authentifiziert: `Authorization: Bearer <Teams-SSO-Token>` (aus `microsoftTeams.authentication.getAuthToken()`), RS256-Signatur gegen Entras Schlüssel, Tenant + App-ID eines Bots der installierten `@idaria/channel-teams`, ausgestellt an einen Teams-/M365-Client, delegiertes User-Token, nicht abgelaufen. Der Handler bekommt den User als `req.teamsSsoUser` (`{ oid, tenantId, appId, upn? }`, Typ `TeamsSsoUser` in `types.ts`). Jeder Fehler ist derselbe 401 ohne Begründung. **Rein:** ein idaria-Session-Cookie öffnet die Route **nicht**. Gast-Konten (B2B, private Microsoft-Konten) werden abgewiesen; jedes **Mitglied** des Tenants kommt durch — autorisiere im Handler auf `oid`, wenn nicht jeder Tenant-User alles sehen darf (oder der Administrator setzt in Entra „Zuweisung erforderlich“ an der Bot-App). |
 
 Es gibt kein `'none'`. Ein Plugin kann sich nicht selbst aus der
 Authentifizierung herausdeklarieren — es kann ein Prefix nur **beantragen**
 (`permissions.public_paths` im Manifest) und braucht dafür die Zustimmung des
-Operators.
+Administrators.
 
 **Welche Routen brauchen `'custom'`?** Nur solche, die ein Aufrufer **ohne**
 idaria-Session erreichen muss *und* die jeden Request selbst prüfen:
 Webhooks (HMAC), OAuth-Callbacks (`state`), signierte Download-Links. Im
 Builder deklarierst du den Pfad in `spec.permissions.public_paths`; Codegen
-schreibt ihn nach `manifest.permissions.public_paths`. Der Operator muss ihn
+schreibt ihn nach `manifest.permissions.public_paths`. Der Administrator muss ihn
 nach dem Install freigeben, vorher antwortet der Pfad 401.
 
 **UI-Routen: Browser per Session, Teams per Teams-SSO (#1620).** Codegen
@@ -465,7 +465,7 @@ mountet jede `spec.ui_routes[i]` zweimal:
 
 | Pfad | Auth | Inhalt |
 |---|---|---|
-| `/p/<slug><path>` | `'session'` | die Seite für Operatoren im Browser |
+| `/p/<slug><path>` | `'session'` | die Seite für Administratoren im Browser |
 | `/p/<slug>/teams<path>` | `'public'` | **datenfreie** Shell: holt per `getAuthToken()` ein Teams-SSO-Token und lädt damit die Seite nach |
 | `/p/<slug>/teams/_data<path>` | `'teams-sso'` | dieselbe Seite, nur mit gültigem Teams-Token |
 
@@ -473,7 +473,7 @@ Ein Teams-Tab lädt seine URL als nackten GET ohne Bearer, deshalb braucht es
 die Shell; die Daten verlassen den Server nur über den `'teams-sso'`-Mount.
 Codegen schreibt `/p/<slug>/teams` selbst nach
 `manifest.permissions.public_paths`, und der `ctx.uiRoutes`-Eintrag zeigt auf
-die Shell. Bis der Operator den Pfad freigibt, antwortet die Shell 401 (sie
+die Shell. Bis der Administrator den Pfad freigibt, antwortet die Shell 401 (sie
 fällt auf die Session-Route zurück). **Nie** eine Daten-Route auf `'public'`
 oder `'custom'` stellen, um einen 401 im Teams-Tab zu „reparieren“ — dafür
 gibt es `'teams-sso'`. `'custom'` ohne eigene Prüfung in jedem Handler macht
@@ -546,7 +546,7 @@ Zugriffsbereiche und registriert Tools und Seiten mit Scope nicht.
 > Authentifizierung**. Er puffert also Bytes für anonyme Aufrufer und verändert,
 > wie jeder Request unter diesem Prefix aussieht. Das ist genauso eine
 > Grenzentscheidung wie das Abschalten des Session-Gates — deshalb muss das
-> Prefix in `permissions.public_paths` stehen, damit der Operator es im
+> Prefix in `permissions.public_paths` stehen, damit der Administrator es im
 > Install-Dialog gesehen hat. Ein nicht deklariertes `body: 'raw'` **wirft bei
 > der Registrierung**.
 >
@@ -760,7 +760,7 @@ fine — `ctx.services.get(...)` mehrfach pro `activate()` ist OK.
 > unter den fünf Bedingungen von ADR-0415, nie in Gruppenunterhaltungen.
 >
 > **`graphPool` (ADR-0255)**: Der geliehene Pool (nur mit `permissions.sql`
-> und Operator-Grant) gilt für die eigenen Tabellen. Ein Statement, das eine
+> und Administrator-Grant) gilt für die eigenen Tabellen. Ein Statement, das eine
 > Kernel-Tabelle nennt (`graph_nodes`, `memory_files`, `users`, …), wirft
 > `SqlTableRefusedError`, ebenso `$$`-Bodies, `DO`, `CREATE FUNCTION` und
 > Funktionen, die SQL-Text ausführen. Recall- und Kurationsdienste
@@ -954,7 +954,7 @@ User sagt: "Bau mir ein Plugin `@idaria/sharepoint` für Dokument-Suche."
    ein Antwort-Body, keine URL, kein Token, keine Id der Plattform: das
    Original gehört mit demselben `code` ins Log (`ctx.log`). Für Kanal-Plugins
    ist das Vertrag (ADR 0406), für Tool-Ergebnisse gilt ADR 0078. Was der
-   Operator in der Admin-UI liest (der Fehler aus `activate()`, Options-Provider,
+   Administrator in der Admin-UI liest (der Fehler aus `activate()`, Options-Provider,
    `verifyConnection`), zeigt der Kernel als Diagnose an: Auch dieser Text
    enthält nie Secrets, Tokens oder gespeicherte Werte.
 

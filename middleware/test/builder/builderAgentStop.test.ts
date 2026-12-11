@@ -124,7 +124,7 @@ describe('BuilderAgent — stopped turn (#2214)', () => {
       }),
     );
     await started;
-    controller.abort('operator');
+    controller.abort('admin');
     const last = (await run).at(-1);
     assert.equal(last?.type === 'error' ? last.code : '', 'builder.turn_stopped');
     assert.equal(seenSignal, controller.signal);
@@ -186,7 +186,7 @@ describe('BuilderAgent — stopped turn (#2214)', () => {
       }),
     );
     while (!outcome) await new Promise<void>((resolve) => setTimeout(resolve, 5));
-    controller.abort('operator');
+    controller.abort('admin');
     await run;
     const result = await outcome;
     assert.equal(result.ok, false);
@@ -241,7 +241,7 @@ describe('BuilderAgent — stopped turn (#2214)', () => {
       return events;
     });
     await started;
-    controller.abort('operator');
+    controller.abort('admin');
     await new Promise<void>((resolve) => setTimeout(resolve, 30));
     assert.equal(ended, false, 'the stopped turn waits for the running write');
 

@@ -33,7 +33,7 @@ import { ASSETS } from '../platform/assets.js';
  * changes only on deploy. A missing file is a boot failure, not a runtime
  * 404 — `ASSETS.pluginUi` is part of `verifyAssetBundles()`.
  *
- * No auth: the stylesheet and fonts carry no operator-specific data, and the
+ * No auth: the stylesheet and fonts carry no administrator-specific data, and the
  * plugin surfaces that link them are themselves unauthenticated documents.
  */
 

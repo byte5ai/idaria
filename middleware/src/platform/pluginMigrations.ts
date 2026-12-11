@@ -9,7 +9,7 @@
  * both executed. `IF NOT EXISTS` hides that; `ADD CONSTRAINT` does not, and
  * migration 0025 turned it into a hard boot failure (42710). Those were fixed
  * one at a time. Handing plugin authors a documented pattern to copy would
- * have recreated the same bug once per plugin, in code the operator cannot
+ * have recreated the same bug once per plugin, in code the administrator cannot
  * patch, and each copy would have to be found and fixed separately.
  *
  * So there is one runner. A plugin calls `ctx.sql.runMigrations()` and gets
@@ -127,7 +127,7 @@ export const PLUGIN_MIGRATION_STATEMENT_TIMEOUT_MS = 30_000;
  * Postgres SQLSTATEs for the two budgets above, mapped so a contention or
  * runaway-statement condition reaches the caller as a typed
  * {@link SqlMigrationError} rather than a bare `pg` error. Blaming the plugin
- * for "55P03" in an activation log sends the operator to the wrong place: the
+ * for "55P03" in an activation log sends the administrator to the wrong place: the
  * usual cause is another replica holding the lock, which is not a fault at all.
  */
 const LOCK_TIMEOUT_SQLSTATE = '55P03';
@@ -187,7 +187,7 @@ export async function runPluginMigrations(
 
   // Validate before anything touches the database. A bad ledger name must not
   // reach `quoteIdentifier`, and a plugin whose manifest is wrong should learn
-  // that without having consumed a connection from the operator's pool.
+  // that without having consumed a connection from the administrator's pool.
   const ledger = assertLedgerName(pluginId, opts.ledger);
 
   const files = await listMigrationFiles(dir, pluginId, ledger);
@@ -418,7 +418,7 @@ export function quoteIdentifier(name: string): string {
  * Deliberately narrow. A blanket "wrap every pg error as SqlMigrationError"
  * would erase the distinction between a plugin shipping invalid SQL (its
  * author's problem, and the raw syntax error is the most useful thing we can
- * show) and the two conditions here, which are the operator's environment
+ * show) and the two conditions here, which are the administrator's environment
  * rather than the package. Only the latter get re-typed.
  */
 function asMigrationError(

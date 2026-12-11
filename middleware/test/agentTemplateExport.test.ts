@@ -1,7 +1,7 @@
 /**
  * #2049 — export an agent as an agent template (spec 2042 §5.2):
  *
- *  1. `GET /api/v1/operator/agents/:slug/template` returns ONE
+ *  1. `GET /api/v1/admin/agents/:slug/template` returns ONE
  *     `agent_templates:` entry in exactly the format the manifest reader
  *     takes (`plugins/agentTemplateManifest.ts`): name, descriptions,
  *     instructions, language, personality, quality, archetype and the granted
@@ -31,9 +31,9 @@ import type { PluginCatalog } from '../src/plugins/manifestLoader.js';
 import { adaptManifestV1 } from '../src/plugins/manifestLoader.js';
 import { createAgentTemplatesRouter } from '../src/routes/agentTemplates.js';
 import {
-  createOperatorAgentsRouter,
-  type OperatorAgentIdentityStore,
-} from '../src/routes/operatorAgents.js';
+  createAdminAgentsRouter,
+  type AdminAgentIdentityStore,
+} from '../src/routes/adminAgents.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
 
 const ODOO = '@acme/integration-odoo';
@@ -125,12 +125,12 @@ async function harness(identities: Map<string, AgentIdentityRecord>, withIdentit
   const store = new FakeStore();
   const identityStore = {
     getByAgentId: (id: string) => Promise.resolve(identities.get(id)),
-  } as unknown as OperatorAgentIdentityStore;
+  } as unknown as AdminAgentIdentityStore;
   const app = express();
   app.use(express.json());
   app.use(
-    '/api/v1/operator/agents',
-    createOperatorAgentsRouter({
+    '/api/v1/admin/agents',
+    createAdminAgentsRouter({
       getConfigStore: () => store as unknown as ConfigStore,
       getRegistry: () => ({ reload: () => Promise.resolve() }) as unknown as OrchestratorRegistry,
       getChatSessionStore: () => ({}) as unknown as ChatSessionStore,
@@ -141,7 +141,7 @@ async function harness(identities: Map<string, AgentIdentityRecord>, withIdentit
   const server: Server = await listenLoopback(app);
   const port = (server.address() as AddressInfo).port;
   return {
-    base: `http://127.0.0.1:${String(port)}/api/v1/operator/agents`,
+    base: `http://127.0.0.1:${String(port)}/api/v1/admin/agents`,
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
 }

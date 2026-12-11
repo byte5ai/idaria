@@ -16,10 +16,10 @@ import { signedInAs } from './_helpers/requestIdentity.js';
 
 /**
  * #1706 — `conductor_runs.id`, `conductor_awaits.id` and `conductor_workflows.id`
- * are `uuid` columns, and the operator routes passed the caller's id to the store
+ * are `uuid` columns, and the administrator routes passed the caller's id to the store
  * unchecked. Postgres rejected a malformed one with
  * `22P02 invalid input syntax for type uuid: "999"`, each handler's catch-all
- * copied that message into the response, and the operator got a 500 carrying the
+ * copied that message into the response, and the administrator got a 500 carrying the
  * database error (`conductor.get_run_failed`, `conductor.cancel_failed`,
  * `conductor.respond_failed`; the facilitation terminate route the issue also
  * lists left this router with the native facilitators, #2043).

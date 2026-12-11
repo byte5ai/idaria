@@ -6,7 +6,7 @@
  * The bug this guards: `cliChatAgent` spawned its own `'claude'` constant
  * while the version badge, the login flow and the "Install now" button all
  * resolved through `resolveCliBin()` (runtime install dir first, PATH second).
- * An operator could install a newer CLI through the UI, watch the badge
+ * An administrator could install a newer CLI through the UI, watch the badge
  * update, and have every turn keep running the image binary — including the
  * version probe that decides whether `--restricted` is passed, so the spawn
  * gate silently dropped a layer on a deployment the UI called up to date.
@@ -137,7 +137,7 @@ describe('cliBinaryResolver service grant (#1085)', () => {
   it('every CLI helper spawn site hands the resolved binary in', async () => {
     // `createCliHelper` builds its OWN CliChatAgent deps — it inherits
     // nothing from the chat agent — so each call site has to pass the rule.
-    // Miss one and the main turn runs the operator's installed CLI while that
+    // Miss one and the main turn runs the administrator's installed CLI while that
     // helper keeps spawning whatever PATH resolves: the original bug,
     // surviving in a corner nobody looks at.
     //

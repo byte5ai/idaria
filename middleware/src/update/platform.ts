@@ -2,9 +2,9 @@
  * Which platform is this middleware running on (#432 follow-up).
  *
  * The self-update executor is compose-only, so a Fly.io deployment sits in
- * notify-only mode and the admin page hands the operator a command to run
+ * notify-only mode and the admin page hands the administrator a command to run
  * themselves. A command with `<middleware-app>` in it is a command the
- * operator has to go and look up — and the process already knows the answer:
+ * administrator has to go and look up — and the process already knows the answer:
  * Fly sets `FLY_APP_NAME` and `FLY_MACHINE_ID` inside every Machine.
  *
  * Detection is deliberately positive-only. There is no reliable "am I in

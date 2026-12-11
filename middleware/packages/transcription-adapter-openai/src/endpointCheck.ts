@@ -3,7 +3,7 @@ import { fetch as undiciFetch } from 'undici';
 
 /**
  * #1984 / ADR-0200 — the adapter sends raw audio and its API key only to a
- * host its manifest declares: `api.openai.com`, plus the hosts the operator
+ * host its manifest declares: `api.openai.com`, plus the hosts the administrator
  * listed in `allowed_hosts` (`$config.allowed_hosts` in
  * `permissions.network.outbound`). A Base URL or realtime URL on any other
  * host is refused at activation, so a custom endpoint is an explicit,

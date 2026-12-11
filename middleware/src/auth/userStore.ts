@@ -249,7 +249,7 @@ export class UserStore {
     return row ? rowToRecord(row) : null;
   }
 
-  async hasOtherActiveOperator(id: string | undefined, identity: string): Promise<boolean> {
+  async hasOtherActiveAdmin(id: string | undefined, identity: string): Promise<boolean> {
     const { rows } = await this.pool.query<{ found: boolean }>(
       `SELECT EXISTS (
          SELECT 1 FROM users WHERE status = 'active' AND role = 'admin'
@@ -319,7 +319,7 @@ export class UserStore {
   }
 
   /**
-   * Plain INSERT for the admin-UI user CRUD, where an operator already
+   * Plain INSERT for the admin-UI user CRUD, where an administrator already
    * exists. NOT for the first principal of an install — that is
    * `createFirstAdmin`, whose emptiness check and INSERT are one atomic step.
    */

@@ -40,7 +40,7 @@ interface ProviderRow {
  *
  * D1=C "Hybrid" semantics:
  *   - the env-var `AUTH_PROVIDERS` is the **whitelist** (catalog) — the
- *     operator's static decision about which providers are allowed at
+ *     administrator's static decision about which providers are allowed at
  *     all. Anything outside that list cannot be enabled, even by an
  *     admin with a valid session.
  *   - `platform_settings.auth.active_providers` is the **runtime
@@ -95,7 +95,7 @@ export function createAdminAuthRouter(deps: AdminAuthDeps): Router {
       res.status(409).json({
         code: 'admin_auth.not_in_whitelist',
         message:
-          'provider not present in AUTH_PROVIDERS env-var; an operator must add it before it can be enabled',
+          'provider not present in AUTH_PROVIDERS env-var; an administrator must add it before it can be enabled',
       });
       return;
     }

@@ -14,7 +14,7 @@
  * never a tool result. The model gets the exception's class name, a sanitised
  * error code (a Postgres SQLSTATE such as `22P02`, a Node `ECONNREFUSED`, a
  * numeric XML-RPC fault code) and a log reference. The full error — message,
- * stack, cause — goes to the server log under that reference, where an operator
+ * stack, cause — goes to the server log under that reference, where an administrator
  * debugging their own integration finds it.
  *
  * Two kinds of producer build this notice:
@@ -36,7 +36,7 @@
  * One kind of exception is written FOR the model: a refusal
  * ({@link ToolRefusalError}, and the kernel's own `ctx.http` permission errors).
  * The tool did not carry the call out, and its message says why and what an
- * operator can change. That message reaches the model as a refusal notice
+ * administrator can change. That message reaches the model as a refusal notice
  * ({@link refusedToolErrorNotice}) — without the "outcome is unknown" clause,
  * because nothing happened. It is still an `Error:` result, so the dispatch
  * seams run it through the Privacy Shield's free-text redactor like any other
@@ -115,7 +115,7 @@ export function withheldToolErrorNotice(
   return (
     `${TOOL_ERROR_PREFIX} tool \`${safeToken(toolName, 'unknown')}\` failed with ` +
     `${name}${codeClause} [ref ${safeToken(ref, 'unknown')}]. The error text was ` +
-    'withheld from the model; an operator can find it in the server log under ' +
+    'withheld from the model; an administrator can find it in the server log under ' +
     'this ref. The outcome is unknown, so do not repeat a call that changes ' +
     'data. If the code points at your input, correct the call; otherwise ' +
     'continue without this tool or tell the user it is unavailable.'
@@ -231,7 +231,7 @@ const REFUSAL_UNSAFE_CHARS = /[\u0000-\u001f\u007f-\u009f]+/g;
  * Throw it when the tool did NOT carry the call out (nothing was read from or
  * written to anything upstream) and the reason is something the model can act
  * on or tell the user: a host the audit mode forbids, a target that could not
- * be reached, a precondition the operator has to change. The message reaches
+ * be reached, a precondition the administrator has to change. The message reaches
  * the model as written (one line, trimmed to {@link MAX_REFUSAL_MESSAGE_CHARS},
  * control characters removed; a message with line breaks stays withheld)
  * instead of the withheld notice, so write it yourself and keep it free of

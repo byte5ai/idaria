@@ -131,7 +131,7 @@ describe('room access in routing (ADR-0389)', () => {
     assert.equal(served(route(inChat, access, snapshot({ binding: CHAT }))), 'management');
     // The binding is gone: closed, also for the agent's own bot in that room.
     assert.equal(refused(route(toBot('management', BOB, { conversationId: CHAT }), access)), 'agent_not_available');
-    // The binding rests on the operator who drew it.
+    // The binding rests on the administrator who drew it.
     assert.equal(refused(route(inChat, access, snapshot({ binding: CHAT, principals: [] }))), 'agent_not_available');
   });
 
@@ -149,8 +149,8 @@ describe('room access in routing (ADR-0389)', () => {
     assert.equal(served(route(inRoom, access, snapshot({ principals: [MARTA] }))), 'management');
   });
 
-  it('access the operator gave rests on nobody', async () => {
-    const access = await indexOf([row({ how: 'operator', givenBy: 'user:olga@example.org' })]);
+  it('access the administrator gave rests on nobody', async () => {
+    const access = await indexOf([row({ how: 'admin', givenBy: 'user:olga@example.org' })]);
     assert.equal(served(route(toBot('management', BOB, { conversationId: CHAT }), access, snapshot({ principals: [] }))), 'management');
   });
 

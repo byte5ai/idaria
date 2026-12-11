@@ -184,7 +184,7 @@ export interface ToolDispatchOptions {
   readonly idempotencyKey?: string;
   /**
    * The caller has decided that this call is a write, whatever the tool
-   * declares (#1938). The public MCP endpoint sets it for a tool an operator
+   * declares (#1938). The public MCP endpoint sets it for a tool an administrator
    * listed under a key binding's write tools: such a tool already needs the
    * write scope and spends the write budget there, so it gets the same
    * at-most-once `idempotencyKey` handling as a tool that declares
@@ -585,7 +585,7 @@ export class ToolDispatchService {
    * divergence here is a privacy divergence:
    *   1. raw capture — trace/audit consumers must see ground truth
    *   2. intern-exemption — the agent's own infra tools are never masked
-   *   3. operator bypass (+ receipt entry) — explicit opt-out stays auditable
+   *   3. administrator bypass (+ receipt entry) — explicit opt-out stays auditable
    *   4. intern — the caller receives the identity-free digest, or, when
    *      interning throws, the kernel's withheld notice (fail closed)
    */
@@ -613,7 +613,7 @@ export class ToolDispatchService {
     }
 
     // #2309 / ADR-0207 — a result that is not interned below (no guard,
-    // intern-exempt, field-exempt, operator bypass) is bounded like one that
+    // intern-exempt, field-exempt, administrator bypass) is bounded like one that
     // is: the shield's intern cap, with a notice. A kernel or plugin tool's
     // `_pending*` directive stays whole; an MCP server's text never does.
     const cap = (text: string): string =>
@@ -654,7 +654,7 @@ export class ToolDispatchService {
       : fieldExemptModelCopy(name, result);
     if (fieldExempt !== undefined) return fromTool(cap(fieldExempt));
 
-    // Operator-owned per-plugin bypass (Slice 2.5). Raw passthrough, but the
+    // Administrator-owned per-plugin bypass (Slice 2.5). Raw passthrough, but the
     // receipt entry keeps it transparent.
     // Criterion 18 — mask at entry: no bypass where a member lacks the field right.
     const bypass = (await personalFieldsWithheld()) ? undefined : privacy.checkBypass(name);
@@ -749,7 +749,7 @@ export class ToolDispatchService {
    *    tool result", and its consumers (trace/audit, and on the chat path the
    *    Knowledge-Graph ingest) treat it as business data. A driver stack trace
    *    is not a tool result.
-   *  - **Operator bypass.** `_privacy_mode: bypass` is consent about a specific
+   *  - **Administrator bypass.** `_privacy_mode: bypass` is consent about a specific
    *    plugin's DECLARED output shape, not about arbitrary exception text, and a
    *    `recordBypassedTool` receipt would mis-describe what happened.
    *
@@ -848,7 +848,7 @@ export class ToolDispatchService {
 // `dispatchToolDeadlined`, kept current deliberately.
 //
 // CLOSED (#542 prerequisite): the privacy data-plane boundary — intern-exemption,
-// operator bypass with its receipt entry, and `internToolResultV4` masking — plus
+// administrator bypass with its receipt entry, and `internToolResultV4` masking — plus
 // raw-result capture, now run on this path in the same order as the chat path. A
 // caller reaching tools here no longer bypasses the PII masking chat enforces.
 // Caller identity is carried by `ToolDispatchCallerContext` (a carrier, not an
@@ -859,7 +859,7 @@ export class ToolDispatchService {
 // while the chat path forwarded it raw. There is now ONE policy for both, in
 // `toolErrorRedaction.ts`: a thrown message is withheld (notice with class name,
 // sanitised code and log ref; full error in the log; `thrown` receipt entry),
-// deliberately WITHOUT raw capture or the operator bypass — see `thrownResult`.
+// deliberately WITHOUT raw capture or the administrator bypass — see `thrownResult`.
 // A fulfilled `Error:` text, and an MCP connect prompt the manager produced in
 // the same dispatch (`McpAuthPromptMint`), go through `guardControlFlowResult`
 // exactly as in `Orchestrator.dispatchToolDeadlined`.

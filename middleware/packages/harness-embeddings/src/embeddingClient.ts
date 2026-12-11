@@ -45,16 +45,16 @@ function baseModelName(model: string): string {
 export type OllamaDimensionsResolution =
   /** Verified width — safe to publish as provider metadata. */
   | { kind: 'resolved'; dimensions: number }
-  /** No known width and no operator-supplied one. */
+  /** No known width and no administrator-supplied one. */
   | { kind: 'unknown' }
-  /** Operator-supplied width contradicts the model's known width. */
+  /** Administrator-supplied width contradicts the model's known width. */
   | { kind: 'conflict'; configured: number; known: number };
 
 /**
  * Decide which vector length to publish, or refuse to publish one.
  *
  * The rule mirrors the OpenAI adapter: known model wins, unknown model needs
- * the operator, and a contradiction is an error rather than a preference —
+ * the administrator, and a contradiction is an error rather than a preference —
  * a `dimensions` value nobody confirmed is exactly what the KG gate cannot
  * protect against.
  */

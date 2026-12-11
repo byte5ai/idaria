@@ -23,7 +23,7 @@ import { signIn } from './_helpers/requestIdentity.js';
  * That prefix and that gate are deliberately the SAME as the Danger-Zone purge
  * router's (`/api/v1/admin/memory/purge`, cookie session JWT — NOT the
  * machine-to-machine ADMIN_TOKEN surface). Promotion is the one way knowledge
- * crosses a chat-context boundary, so it is an operator judgement call that has
+ * crosses a chat-context boundary, so it is an administrator judgement call that has
  * to be attributable to a person; the audit line records that person as its
  * actor. The design spec's `/api/agents/:slug/memory/promotions` would have
  * introduced a third auth surface for a Danger-Zone-class action.
@@ -44,7 +44,7 @@ import { signIn } from './_helpers/requestIdentity.js';
 const MOUNT = '/api/v1/admin/memory/promotions';
 const SLUG = 'atlas';
 const OTHER_SLUG = 'borea';
-const ACTOR = 'operator-user-1';
+const ACTOR = 'admin-user-1';
 
 const CHANNEL_KEY = 'teams~19-chan-a-aaaa1111';
 const TEAM_KEY = 'teams~team-alpha-bbbb2222';
@@ -209,7 +209,7 @@ describe('memory-promote router (HTTP, end-to-end)', () => {
       assert.equal(await h.store.fileExists(`${CHANNEL_ROOT}/notes/deploy.md`), true);
       const written = await h.store.readFile(`${TEAM_ROOT}/notes/deploy.md`);
       assert.match(written, /^---\n/);
-      assert.match(written, /promoted-by: "operator-user-1"/);
+      assert.match(written, /promoted-by: "admin-user-1"/);
       assert.match(written, /run-it/);
 
       const lines = await auditLines(h.store);
@@ -278,7 +278,7 @@ describe('memory-promote router (HTTP, end-to-end)', () => {
       assert.equal(res.status, 404);
       assert.equal(res.body['error'], 'source_not_found');
       // A pre-write validation rejection genuinely means both tiers are
-      // untouched, so it must NOT tell the operator to go inspect the target.
+      // untouched, so it must NOT tell the administrator to go inspect the target.
       assert.equal(res.body['partial'], undefined);
     } finally {
       await h.close();
@@ -289,7 +289,7 @@ describe('memory-promote router (HTTP, end-to-end)', () => {
     // `promoteMemory` writes the planned files in an unguarded loop with no
     // rollback. A store failure part-way leaves the promotion half applied —
     // but such an error carries no `code`, so it used to be indistinguishable
-    // from a clean rejection. The operator would retry, hit 409 target_exists
+    // from a clean rejection. The administrator would retry, hit 409 target_exists
     // on the files that DID land, and be told there is a conflict on a
     // promotion the API twice reported as never having started.
     const h = await makeHarness();

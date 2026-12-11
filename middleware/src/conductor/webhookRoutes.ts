@@ -1,4 +1,4 @@
-// Issue #437 — operator-facing webhook admin routes, registered by createConductorRouter
+// Issue #437 — administrator-facing webhook admin routes, registered by createConductorRouter
 // BEFORE its '/:slug' catch-all (split out of routes.ts purely for file size, same
 // convention as templateRoutes.ts). Covers both inbound endpoints (the
 // `/api/hooks/:endpointId` unauthenticated route reads them) and outbound
@@ -10,10 +10,10 @@
 //   - an `admin_audit` row (`deps.auditWebhookChange`). Creating, rotating, disabling
 //     and deleting these objects decides what may start a workflow run and where run
 //     data goes; none of it was recorded before. Best-effort at the call site: an
-//     audit-write failure is logged loudly but never fails the mutation the operator
+//     audit-write failure is logged loudly but never fails the mutation the admin
 //     already performed.
 //   - `GET /webhooks/posture` — the kill switch and the hardening windows, so the
-//     admin UI can SHOW that inbound webhooks are off instead of leaving the operator
+//     admin UI can SHOW that inbound webhooks are off instead of leaving the admin
 //     to infer it from senders that silently see success.
 //   - the subscription payload scope (`includeContext`), the opt-in that decides
 //     whether a delivery carries the run's step results at all.
@@ -35,7 +35,7 @@ import type { ConductorWebhookEndpoint } from './webhookEndpointStore.js';
 import { CONDUCTOR_WEBHOOK_EVENTS, isConductorWebhookEvent } from './webhookEvents.js';
 
 /**
- * #1707 — the operator-visible state of the webhook surface, served verbatim by
+ * #1707 — the administrator-visible state of the webhook surface, served verbatim by
  * `GET /webhooks/posture`. A real type rather than a bag of JSON (review finding):
  * `wireConductor` builds the literal and the admin UI mirrors the same shape, and an
  * untyped `JsonObject` in between let the two drift silently.
@@ -95,7 +95,7 @@ function queryFlag(req: Request, name: string): boolean {
   return req.query[name] === 'true';
 }
 
-/** Review finding (issue #437): the operator UI must display the inbound endpoint URL
+/** Review finding (issue #437): the admin UI must display the inbound endpoint URL
  *  it can actually reach — computed here from the middleware's own configured base
  *  URL, never from the browser's origin. `baseUrl` absent (no config wired) omits the
  *  field rather than guessing; the admin UI falls back to a relative path in that case. */
@@ -105,11 +105,11 @@ function withInboundUrl(endpoint: ConductorWebhookEndpoint, baseUrl: string | un
 
 export function registerWebhookRoutes(router: Router, deps: ConductorRouterDeps): void {
   /** #1707 — one audit write, never able to fail the mutation it describes. The
-   *  mutation has already happened when this runs; refusing the operator a 204
+   *  mutation has already happened when this runs; refusing the administrator a 204
    *  because the trail write failed would be strictly worse than a loud log line.
    *
    *  `actor` reaches the free-text `admin_audit.actor_email`: the e-mail, like
-   *  `auditGroupChange` — an Entra `sub` is a guid, unreadable to the operator who has
+   *  `auditGroupChange` — an Entra `sub` is a guid, unreadable to the administrator who has
    *  to answer "who disabled this?". Handlers read it before they change anything.
    *  `createdBy` stays the SUB: the existing values of that column are subs. */
   const audit = async (req: Request, actor: string, entry: WebhookAuditChange): Promise<void> => {
@@ -131,7 +131,7 @@ export function registerWebhookRoutes(router: Router, deps: ConductorRouterDeps)
   // ── posture (issue #1707) ─────────────────────────────────────────────────
 
   /**
-   * The operator-visible state of the webhook surface: is the inbound route live at
+   * The administrator-visible state of the webhook surface: is the inbound route live at
    * all, and which hardening windows are in force. Reported even when the stores are
    * absent — "webhooks are off" is exactly the answer this route exists to give, and
    * a 503 here would be indistinguishable from the kill switch being on.
@@ -179,7 +179,7 @@ export function registerWebhookRoutes(router: Router, deps: ConductorRouterDeps)
       // `after` carries the routing decision (which event this endpoint can emit),
       // never the secret that was just minted.
       await audit(req, actor, { kind: 'endpoint', change: 'create', id: endpoint.endpointId, after: { eventId, enabled: endpoint.enabled } });
-      // secret is returned ONCE — the operator must copy it now.
+      // secret is returned ONCE — the administrator must copy it now.
       res.status(201).json({ endpoint: withInboundUrl(endpoint, deps.webhookInboundBaseUrl), secret });
     } catch (err) {
       res.status(500).json({ code: 'conductor.webhook_endpoint_create_failed', message: errMsg(err) });
@@ -328,7 +328,7 @@ export function registerWebhookRoutes(router: Router, deps: ConductorRouterDeps)
     // #1705 — a subscription to an event that never fires used to be accepted with a
     // 201 and then stay silent forever (the column is free text). Refuse it here
     // instead: the vocabulary is `CONDUCTOR_WEBHOOK_EVENTS`, and the message names it
-    // so the operator can correct the request.
+    // so the administrator can correct the request.
     if (!isConductorWebhookEvent(event)) {
       res.status(400).json({
         code: 'conductor.invalid_input',
@@ -369,7 +369,7 @@ export function registerWebhookRoutes(router: Router, deps: ConductorRouterDeps)
   /** No grace window here, unlike the inbound endpoint: WE are the sender for an
    *  outbound delivery, so only one secret is ever used to sign. Overlapping validity
    *  is the receiver's side of the contract — it has to accept both secrets while it
-   *  is being reconfigured. The audit row is what tells the operator when to expect
+   *  is being reconfigured. The audit row is what tells the administrator when to expect
    *  that receiver's verification to start failing. */
   router.post('/webhooks/subscriptions/:subscriptionId/rotate-secret', async (req: Request, res: Response): Promise<void> => {
     const actor = signedInEmail(req);

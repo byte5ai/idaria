@@ -5,11 +5,11 @@ import {
 } from '@idaria/plugin-api';
 
 /**
- * Slice 2.5 — which plugin's operator setting decides whether a tool result
+ * Slice 2.5 — which plugin's administrator setting decides whether a tool result
  * bypasses the Privacy Shield. Pure; the orchestrator wires it in
  * `buildPrivacyHandle`. Lookup order:
  *
- *   0. a tool of an MCP server the operator flagged `privacyBypass`
+ *   0. a tool of an MCP server the administrator flagged `privacyBypass`
  *   1. a kernel tool registered with its plugin's `(agentId, readConfig)`
  *   2. a domain tool (helper delegation wrapper) with its agent id
  *   3. a helper's INNER tool — the toolkit tools the agent's helper

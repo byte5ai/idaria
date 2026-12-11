@@ -228,7 +228,7 @@ test('SC-003: removing a plugin makes its memory entry invisible (persists in st
     'persists',
   );
 
-  // Operator removes the plugin from the Public Agent — the scope shrinks
+  // Administrator removes the plugin from the Public Agent — the scope shrinks
   // to `core` only.
   const after = new ScopedMemoryStore({
     agentSlug: 'public',

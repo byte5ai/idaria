@@ -7,7 +7,7 @@
  * `body:'raw'` is the only way it can ask for the global pre-auth raw-body
  * mount. This suite pins the constraint that makes both safe: the prefix must
  * lie beneath a path the plugin declared in `permissions.public_paths` — the
- * same list the operator saw in the install dialog and consented to (or did
+ * same list the administrator saw in the install dialog and consented to (or did
  * not) via C4/H1.
  *
  * The gate lives here, in the context, rather than in `PluginRouteRegistry`,
@@ -182,7 +182,7 @@ describe("#470 C6 / G2+G3 — auth:'public' | 'custom' and body:'raw' need a dec
    * A declaration BENEATH the router must not make the router public. If it
    * did, declaring `/api/plugins/acme/hooks` would buy an unauthenticated
    * router at `/api/plugins/acme` — i.e. the plugin's whole admin surface,
-   * from a declaration the operator read as "one webhook".
+   * from a declaration the administrator read as "one webhook".
    */
   it('a declaration BENEATH the prefix does not make the prefix public', () => {
     const { ctx, seen } = makeCtx([DECLARED]);

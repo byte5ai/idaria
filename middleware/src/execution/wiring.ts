@@ -18,7 +18,7 @@ import { createExecutionGrantsService, createGrantVerificationService } from './
 import { ExecutionScopeStore } from './scopeStore.js';
 import { SessionConversationStore } from './sessionConversationStore.js';
 
-/** Link requests are kept a day past their expiry, for the operator's eye. */
+/** Link requests are kept a day past their expiry, for the administrator's eye. */
 const LINK_REQUEST_KEEP_MS = 24 * 3_600_000;
 
 export interface ExecutionWiring {

@@ -163,7 +163,7 @@ setup:
 playbook:
   when_to_use: |
     Wird automatisch installiert sobald die Empty-Middleware-Roadmap
-    Phase S+9.3 abgeschlossen ist. Operator-Touchpoints:
+    Phase S+9.3 abgeschlossen ist. Administrator-Touchpoints:
       - ANTHROPIC_API_KEY setzen (geteilt mit orchestrator-extras)
       - VERIFIER_ENABLED=true setzen um den Verifier scharf zu schalten
       - VERIFIER_MODE=shadow|enforce wählen (default shadow, sicher für

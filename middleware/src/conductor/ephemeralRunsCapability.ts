@@ -7,7 +7,7 @@
 // the caller-supplied agentId against the kernel-known caller (the plugin id
 // the kernel activated the plugin under) and refuse a mismatch with the SAME
 // answer an unknown run gets — empty list / saved:false / not_found — so a
-// probing plugin learns nothing, while the mismatch is logged for operators.
+// probing plugin learns nothing, while the mismatch is logged for administrators.
 //
 // createEphemeralRun and poke stay pass-through for backwards compatibility:
 // the Facilitator already passes its own plugin id, and a create cannot touch

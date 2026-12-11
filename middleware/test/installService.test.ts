@@ -505,7 +505,7 @@ describe('InstallService.create — capability gate', () => {
       },
     ]);
     // KG plugin exists in catalog but is NOT installed → consumer install
-    // must fail with the chain pointing operator at the missing provider.
+    // must fail with the chain pointing administrator at the missing provider.
     const service = new InstallService({
       catalog: cat,
       registry: makeRegistry(),

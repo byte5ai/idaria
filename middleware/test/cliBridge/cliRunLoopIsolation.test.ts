@@ -2,7 +2,7 @@
  * Spec 2042 §5.10, §6 criterion 37 — `run_loop` on `claude-cli`:
  *
  *   - every CLI spawn runs in a profile that holds only the login: a planted
- *     `CLAUDE.md` in it refuses the spawn, and the operator's `~/.claude`
+ *     `CLAUDE.md` in it refuses the spawn, and the administrator's `~/.claude`
  *     never becomes the CLI's config;
  *   - the CLI's tool list must be exactly the loopback tools offered this
  *     turn, with the loopback server connected.
@@ -109,7 +109,7 @@ describe('run_loop in the CLI profile (criterion 37)', () => {
         }) as never,
       resolveCliVersion: async () => '2.1.259',
       logger: { info: () => {}, warn: () => {} },
-      buildEnv: () => ({ PATH: '/usr/bin', HOME: '/Users/operator', CLAUDE_CONFIG_DIR: '/Users/operator/.claude' }),
+      buildEnv: () => ({ PATH: '/usr/bin', HOME: '/Users/admin', CLAUDE_CONFIG_DIR: '/Users/admin/.claude' }),
       spawnFn: ((_bin: string, argv: readonly string[], options: { readonly env: NodeJS.ProcessEnv }) => {
         spawns.push({ argv, env: options.env });
         const stdout = new PassThrough();

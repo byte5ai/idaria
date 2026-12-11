@@ -1,7 +1,7 @@
 /**
  * #2082 — the kernel's trigger service: creating triggers under the harness
- * rules, routing events to hooks, ending contexts, and the owner/operator
- * controls. The agent tools, the routines and the operator routes all go
+ * rules, routing events to hooks, ending contexts, and the owner/admin
+ * controls. The agent tools, the routines and the administrator routes all go
  * through here; nothing else writes `agent_triggers`.
  */
 
@@ -183,7 +183,7 @@ export class TriggerService {
     return this.deps.store.end(id, reason, detail);
   }
 
-  async pause(id: string, reason: 'owner' | 'operator', by: string): Promise<Trigger | undefined> {
+  async pause(id: string, reason: 'owner' | 'admin', by: string): Promise<Trigger | undefined> {
     return this.deps.store.pause(id, reason, { by });
   }
 

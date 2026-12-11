@@ -2,7 +2,7 @@
  * S3c — a grant of an archetype plugin held by an agent of ANOTHER archetype
  * (for example the facilitation engine on a standard agent, a row from
  * before #2088) is invalid. Found live on the default agent: it made every
- * replace of that agent's grant set fail with 409, so the operator could not
+ * replace of that agent's grant set fail with 409, so the administrator could not
  * remove any grant there.
  *
  *  1. The kernel removes such grants at boot and whenever plugins or grants

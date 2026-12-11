@@ -45,7 +45,7 @@ export function routineOrchestratorOf(
   const listedSlug = speaker?.slug ?? agentSlug ?? STANDARD_AGENT_SLUG;
   const decideUploadIngest = uploadIngestDeciderOrClosed(bundle.agent, `routine of '${listedSlug}'`);
   return {
-    // `trackLiveTurn` (operator UI list) and `expandDegraded` (reads the
+    // `trackLiveTurn` (admin UI list) and `expandDegraded` (reads the
     // locale) get the routine's own input; neither reaches a model. Only
     // `raw.runTurn` does, and it gets the withheld input of an `off` turn.
     runTurn: (input) =>

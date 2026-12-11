@@ -72,7 +72,7 @@ export const installActingAgent = consumerHandles<'fastPath' | 'kernel' | 'toolI
  * #2507 / ADR-0409 — runs `fn` for no agent: outside every agent turn and
  * every acting scope, so neither the grant check nor `kernelTurnIdentity()`
  * finds an agent in it. For work the kernel runs on a plugin's own account
- * (`ctx.tools.invoke` on an operator grant or a declared dependency).
+ * (`ctx.tools.invoke` on an administrator grant or a declared dependency).
  */
 export function runForNoAgent<T>(fn: () => T): T {
   const none: ActingScope = { grants: NO_GRANTS, identity: undefined, enteredIn: null, active: false };

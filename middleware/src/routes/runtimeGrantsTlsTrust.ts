@@ -33,7 +33,7 @@ interface TlsTrustRefusal {
   readonly message: string;
 }
 
-/** One host's TLS trust as the operator sees it. `ca_pem` holds certificates
+/** One host's TLS trust as the administrator sees it. `ca_pem` holds certificates
  *  only (public material), so a client can send the complete set back. */
 export interface TlsTrustView {
   readonly host: string;

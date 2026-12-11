@@ -208,13 +208,13 @@ describe('wiring — the web-ui push reaches every dialog (source contract)', ()
     assert.match(src('main.ts'), /\bt = \(key, fallback\) => shellLocale\.translator\(\)\(key, fallback\);/);
   });
 
-  // The producer of this push is the operator UI, which now lives in
+  // The producer of this push is the admin UI, which now lives in
   // byte5ai/idaria-admin (`src/i18n/locales.ts` offers the locales,
   // `src/components/shell/desktop-shell.ts` calls `setUiLocale`). This repo
   // can no longer read that source, so the contract is pinned as a literal:
   // a UI that offers another locale or renames the bridge must change it here
   // too, in the same pin bump (admin-ui.json).
-  it('accepts exactly the locales the operator UI offers (pinned: de, en)', () => {
+  it('accepts exactly the locales the admin UI offers (pinned: de, en)', () => {
     assert.deepEqual([...SHELL_UI_LOCALES].sort(), ['de', 'en']);
     assert.match(src('preload.ts'), /\bsetUiLocale\b/);
   });

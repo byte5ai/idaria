@@ -1087,7 +1087,7 @@ export function createChatRouter(
         }
         // #1094 — a DEGRADED `done` is a turn that threw; it is reported as
         // `done` only so the tool call it already committed is not written off
-        // as failed (#506). Recording it as the operator's "last turn ok"
+        // as failed (#506). Recording it as the administrator's "last turn ok"
         // signal would be the same false green OM-100b removed below.
         if (event.type === 'done' && event.degraded === true) {
           // The cause rides the run trace; without it the status card shows a
@@ -1171,7 +1171,7 @@ export function createChatRouter(
 }
 
 /**
- * #1094 / ADR-0404 — the operator status line of a degraded turn. On the
+ * #1094 / ADR-0404 — the administrator status line of a degraded turn. On the
  * stream the cause rides `done.runTrace`; the non-stream `SemanticAnswer`
  * carries no run trace (deliberately), so there the line names tools and
  * reference only and the cause is found in the log by the reference.

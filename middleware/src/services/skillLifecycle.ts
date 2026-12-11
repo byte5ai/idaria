@@ -79,7 +79,7 @@ export class SkillAutomationWriteBlocked extends Error {
  *
  * Callers pass the ACTOR's scope (who/what is performing the write), never
  * the skill's `ownerScope` (whose home it is) — those are unrelated axes; an
- * org-owned skill can still be legitimately edited by a live human operator.
+ * org-owned skill can still be legitimately edited by a live human administrator.
  */
 export function assertHumanActor(actorScope: ScopeId): void {
   if (actorScope.kind === 'system') {

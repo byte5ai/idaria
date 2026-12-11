@@ -3,7 +3,7 @@
  * step with the orchestrator's vault key.
  *
  * The shared providers are built once at boot from `ANTHROPIC_API_KEY` (or ''
- * when the operator boots without it). OB-61 re-sourced them from the vault
+ * when the administrator boots without it). OB-61 re-sourced them from the vault
  * after a key was entered, but its early return (`if (!key) return`) meant a
  * REMOVED key was never revoked: host-LLM consumers (plan-runner's gate,
  * LocalHelper inner calls, Teams, the builder) kept billing the deleted key

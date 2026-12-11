@@ -10,7 +10,7 @@
  * Coverage:
  *   1. the replayed MCP result is interned before the note crosses the
  *      server ↔ LLM-provider boundary;
- *   2. an operator-flagged MCP privacy bypass still passes the replay result
+ *   2. an administrator-flagged MCP privacy bypass still passes the replay result
  *      through raw on that boundary (exempt stays exempt, still functional);
  *   3. with no privacy handle the note keeps byte-identical legacy behaviour.
  *

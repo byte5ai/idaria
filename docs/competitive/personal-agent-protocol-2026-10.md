@@ -172,7 +172,7 @@ ohne Codestelle.
 | Opake, stabile User-ID pro Company (technisch PII-frei, rechtlich ein Pseudonym) | Scope-/Identitätsmodell ist in Arbeit (Spec 575, `coreApi.resolveIdentity` ist „v1 passthrough"); eine Tabelle „externe Agent-Identität ↔ Kundenkonto" gibt es nicht | **fehlt** — Spec 575 ist die Vorbedingung |
 | Sign-in-Arten direct / device / mediated | Broker beherrscht Auth-Code + PKCE + Refresh (`oauth/engine.ts` lt. Spec 005-Broker), aber als Client | **teilweise** |
 | `apis[]: mcp` — Company bietet MCP-Server | **Public MCP Server existiert** (#542 W2-3: `mcp/publicMcpServer.ts`, `publicMcpRouter.ts`, `wirePublicMcp.ts`): internet-facing, stateless Streamable-HTTP, vier Default-Deny-Gates (API-Key → Key-Binding auf genau einen Agenten → Tool-Allowlist → Scopes `mcp:list` / `mcp:invoke` / `mcp:write:<tool>`), Rate-Limiter und `ToolIdempotencyStore` verdrahtet. Auth ist **API-Key** (`@idaria/api-key-auth`), nicht OAuth-Bearer mit RFC-9728-Metadata, wie PAP es verlangt | **teilweise** — Server, Scoping und Idempotenz da; Token-Art tauschen |
-| `apis[]: openapi` | Operator-API unter `/api/v1/...` (`api/admin-v1.ts`), kein OpenAPI-Dokument als Agent-Oberfläche | **fehlt** |
+| `apis[]: openapi` | Administrator-API unter `/api/v1/...` (`api/admin-v1.ts`), kein OpenAPI-Dokument als Agent-Oberfläche | **fehlt** |
 | Conversations-Protokoll (`POST /`, `/messages`, `/events`, `/handoff`, `/close`) | Channel-SDK: `SemanticAnswer`, `ChannelKind`, `conversationEventHub.ts`, `targetedDeliveryService.ts`; ein Channel-Plugin ist genau die Abstraktion für einen neuen Eingangskanal (`docs/creating-plugins.md`) | **teilweise** — als Channel-Plugin baubar |
 | `sender: agent \| human` wahrheitsgemäß; `responder` | `harness-channel-sdk/src/aiDisclosure.ts`, `resolveTurnDisclosure` — Kennzeichnung sitzt **hinter dem Modell** im Ausgangs-Contract, nicht im Prompt (`docs/ai-act-transparency.md` §2). Der Mechanismus liefert den Wert für `responder`. **Offen:** Art. 50 AI Act gilt gegenüber dem *Menschen*, und der sitzt hinter dem Personal Agent eines Dritten — ob der die Kennzeichnung durchreicht, regelt PAP nicht, und wer haftet, wenn nicht, auch nicht | **teilweise** — Mechanismus da, Durchreichung ungeregelt |
 | Handoff an einen Menschen (`status: queued`, `responder: human`) | Conductor Human-Step: durable Await (`conductor/awaitStore.ts`, `conductor_awaits`), Principal `user:` \| `role:`, Reminder, Deadline, Fallback; Role-Resolver late-bound (`roleHolderResolver.ts`) | **vorhanden** — Conductor ist der Handoff-Backend |
@@ -239,7 +239,7 @@ Drei Erweiterungen, alle innerhalb der bestehenden Seams, keine neue Engine-Sema
 
 1. **Trigger `event` mit Katalog-Event `pap.operation.proposed`.** Ein PAP-Company-
    Plugin (Channel-Plugin, siehe 4.3) emittiert über `ctx.events.emit` (FR-012; heute
-   noch Operator-Emit-Route und Webhook-Route in `eventRouter.ts`) ein Event mit
+   noch Administrator-Emit-Route und Webhook-Route in `eventRouter.ts`) ein Event mit
    `operation_id`, `summary`, `terms`, `expires_at`, `user_id` (opak). Ein Workflow
    abonniert es mit Filter — z. B. „nur Operationen über 500 €" oder „nur Vertrags-
    kündigungen" — und startet. Nichts davon ist neu: `Trigger.kind='event'` +

@@ -1,7 +1,7 @@
 /**
  * W5 memory-ACL (#860) — the `TurnOrigin` threading, exercised by a REAL turn.
  *
- * Issue #899 asks for the operator surface that makes `agents.context_memory`
+ * Issue #899 asks for the administrator surface that makes `agents.context_memory`
  * switchable, and for someone to read the one part of the wave that shipped
  * with a stated residual risk: the binding is threaded through ~8 signatures
  * in `orchestrator.ts`, and the W5 suites all stop at `MemoryBinder`'s
@@ -259,7 +259,7 @@ describe('W5 TurnOrigin threading — a real turn (#899)', () => {
   });
 
   it('two different team contexts do not see each other', async () => {
-    // The operator-facing promise in one assertion: what a turn in team alpha
+    // The administrator-facing promise in one assertion: what a turn in team alpha
     // writes is not listable from a turn in team beta.
     const alpha = harness('enforce', writeThenAnswer('/memories/note.md', 'alpha-secret'));
     await drain(alpha.orchestrator, teamsOrigin());
@@ -298,7 +298,7 @@ describe('W5 fail-closed on a real turn (#899)', () => {
   });
 
   it('mode `off` ignores a present origin entirely (byte-identical rollout default)', async () => {
-    // The rollout guarantee: until an operator flips the switch, an origin
+    // The rollout guarantee: until an administrator flips the switch, an origin
     // arriving from a channel plugin changes nothing. This is what makes
     // #899's UI safe to ship ahead of any migration.
     const h = harness('off', writeThenAnswer('/memories/note.md', 'alpha'));

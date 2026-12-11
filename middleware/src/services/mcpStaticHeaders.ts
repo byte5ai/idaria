@@ -1,5 +1,5 @@
 /**
- * #1912 / ADR-0210 — operator-set static request headers for http/sse MCP
+ * #1912 / ADR-0210 — administrator-set static request headers for http/sse MCP
  * servers (an API key in `x-api-key`, `Authorization: Bearer …`).
  *
  * Storage model, the same one the config fields already use (epic #459):
@@ -19,7 +19,7 @@ import type { McpConfigField } from '@idaria/orchestrator';
 
 import { deriveMcpConfigSchema } from '../agents/helperToolHydration.js';
 
-/** One header as the operator submits it. */
+/** One header as the administrator submits it. */
 export interface McpHeaderInput {
   readonly name: string;
   /** Plain value, or the new secret. Absent/empty on a secret header keeps
@@ -28,7 +28,7 @@ export interface McpHeaderInput {
   readonly secret: boolean;
 }
 
-/** One header as the operator surface shows it: never a secret value. */
+/** One header as the administrator surface shows it: never a secret value. */
 export interface McpHeaderView {
   readonly name: string;
   readonly secret: boolean;
@@ -168,7 +168,7 @@ export interface SchemaReconcile {
  * fields forced secret, vanished fields dropped (their secrets reported).
  *
  * stdio servers are left alone by the caller: their fields are environment
- * variables declared by a registry or the operator, not placeholders.
+ * variables declared by a registry or the administrator, not placeholders.
  */
 export function reconcileConfigSchema(
   endpoint: string | null,
@@ -200,7 +200,7 @@ function headerLabel(headers: Record<string, unknown>, fieldKey: string): string
   return name === undefined ? undefined : `Header ${name}`;
 }
 
-/** The operator view of stored headers; secret values never leave the Vault. */
+/** The administrator view of stored headers; secret values never leave the Vault. */
 export function viewHeaders(
   headers: Record<string, unknown>,
   secretsSet: Readonly<Record<string, boolean>>,

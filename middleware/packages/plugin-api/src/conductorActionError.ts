@@ -4,10 +4,10 @@
  * A plugin action that cannot do its work throws. A plain `Error` tells the
  * Conductor only that the plugin failed (`action_plugin_error`). An error
  * with one of these codes tells it why, so the run's cause, the workflow
- * incident and the operator's next step are the right ones: a lapsed sign-in
+ * incident and the administrator's next step are the right ones: a lapsed sign-in
  * is repaired by connecting again, not by reading a stack trace.
  *
- * The message is a sentence the plugin wrote for the code, for operators. It
+ * The message is a sentence the plugin wrote for the code, for administrators. It
  * is not the text of the outside system's error: no response body, no URL,
  * no token, no name or address of a person. The kernel bounds it all the same
  * (one line, cut, withheld when it looks like an exception or carries a URL

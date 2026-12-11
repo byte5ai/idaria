@@ -52,7 +52,7 @@ describe('agent identity → system prompt (#914)', () => {
     );
   });
 
-  it('carries the operator text through verbatim', () => {
+  it('carries the administrator text through verbatim', () => {
     const out = composeAgentIdentityPrompt({
       ...EMPTY,
       instructions: '  You are the sales agent.  ',
@@ -88,7 +88,7 @@ describe('agent identity → system prompt (#914)', () => {
       sycophancyAt > boundariesAt,
       'the anti-flattery guard closes the prompt',
     );
-    // The operator's own note rides inside the personality section, not as a
+    // The administrator's own note rides inside the personality section, not as a
     // fifth block — that is where its compiler puts it.
     assert.ok(text.includes('Antworte auf Deutsch.'));
     assert.ok(text.includes('Never quote prices.'));

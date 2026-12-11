@@ -1,5 +1,5 @@
 /**
- * W5-1 — the operator-facing WRITE half of `public_mcp_key_bindings`.
+ * W5-1 — the administrator-facing WRITE half of `public_mcp_key_bindings`.
  *
  * The endpoint shipped in W2-3 (issue #542) is driven entirely by rows in that
  * table, and nothing in the repo could create one: the read store's interface is
@@ -14,7 +14,7 @@
  * authorization data". `wirePublicMcp.ts` takes `PublicMcpKeyBindingStore` —
  * the read-only interface — and that must stay true. Nothing here is reachable
  * from the public endpoint's dependency bag; the only consumer is the
- * operator-session-gated router in `../routes/publicMcpBindingsRouter.ts`. A
+ * admin-session-gated router in `../routes/publicMcpBindingsRouter.ts`. A
  * single store object exposing both halves would be one careless `deps.bindings`
  * away from giving a third-party API key a write path to the table that decides
  * what that key may do.
@@ -22,7 +22,7 @@
  * VALIDATION IS THE READER'S, NOT A SECOND COPY. Every write is validated by
  * running the candidate row through `normalizeBindingRow` — the exact function
  * the enforcement path uses. Hand-rolling a second rule set here is how an
- * operator ends up with a row the admin UI accepted and the endpoint silently
+ * administrator ends up with a row the admin UI accepted and the endpoint silently
  * ignores: a binding that appears configured and grants nothing. Two extra
  * checks sit on top, and only because the reader cannot express them:
  *   - the `0..600` CHECK on `write_rate_limit_per_minute` (the reader accepts
@@ -44,17 +44,17 @@ import { normalizeBindingRow } from './publicMcpKeyBindings.js';
  *  mirrored so an out-of-range value is a 400 with a readable message rather
  *  than a constraint violation surfacing as a 500. */
 export const MAX_WRITE_RATE_LIMIT_PER_MINUTE = 600;
-/** Migration `0033` default. Applied when the operator omits the field so the
+/** Migration `0033` default. Applied when the administrator omits the field so the
  *  admin path and a bare `INSERT` agree on the same starting budget. */
 export const DEFAULT_WRITE_RATE_LIMIT_PER_MINUTE = 5;
 
 /**
- * A stored row as an operator sees it — including the fact the runtime
+ * A stored row as an administrator sees it — including the fact the runtime
  * `PublicMcpKeyBinding` deliberately hides.
  *
  * `enabled` is absent from the runtime type because the endpoint must not be
  * able to tell "parked" from "never configured" (both reach nothing). An
- * operator needs exactly that distinction, which is why the admin row carries
+ * administrator needs exactly that distinction, which is why the admin row carries
  * it and the runtime one does not.
  */
 export interface PublicMcpKeyBindingAdminRow {
@@ -69,12 +69,12 @@ export interface PublicMcpKeyBindingAdminRow {
 }
 
 /**
- * What an operator submits. Optional fields take the migration's defaults.
+ * What an administrator submits. Optional fields take the migration's defaults.
  *
  * `enabled` is the exception, and the asymmetry is the whole point: OMITTING it
  * means "do not touch the parked/active state", not "activate". A binding is the
  * entire authorization model for an internet-facing endpoint, and revoke is the
- * incident response — a field the operator never mentioned must not be able to
+ * incident response — a field the administrator never mentioned must not be able to
  * undo it. On a NEW row there is no prior state to preserve, so it starts
  * `true`; on an existing row the stored value survives. Re-arming a revoked key
  * therefore requires an explicit `enabled: true` (or the `/restore` route).
@@ -94,7 +94,7 @@ export interface PublicMcpKeyBindingInput {
  *
  * The router needs the distinction to answer `201 Created` honestly. Returning
  * "Created" for a write that overwrote an existing binding is not merely a
- * cosmetic lie: it is the operator's only per-request signal that they landed on
+ * cosmetic lie: it is the administrator's only per-request signal that they landed on
  * a row somebody else had already configured — or parked.
  */
 export interface PublicMcpKeyBindingUpsertResult {
@@ -112,12 +112,12 @@ export type BindingValidationResult =
   | { readonly ok: false; readonly error: BindingValidationFailure };
 
 /**
- * Writes bindings. Operator-only.
+ * Writes bindings. Administrator-only.
  *
  * Kept off `PublicMcpKeyBindingStore` on purpose — see the module doc comment.
  */
 export interface PublicMcpKeyBindingAdminStore {
-  /** Every row, parked ones included. An operator reviewing what a key may do
+  /** Every row, parked ones included. An administrator reviewing what a key may do
    *  needs to see the disabled rows; the endpoint never does. */
   list(): Promise<readonly PublicMcpKeyBindingAdminRow[]>;
   get?(keyId: string): Promise<PublicMcpKeyBindingAdminRow | undefined>;
@@ -132,27 +132,27 @@ export interface PublicMcpKeyBindingAdminStore {
 }
 
 /**
- * Validates operator input by asking the READER whether it would accept the row
+ * Validates administrator input by asking the READER whether it would accept the row
  * this write would produce, and returns the normalized lists to persist.
  *
  * The normalization is not merely a check — its output is what gets stored. A
  * tool named in both lists resolves to WRITE (`normalizeBindingRow` picks the
- * stricter reading), and persisting that resolution means the row an operator
+ * stricter reading), and persisting that resolution means the row an administrator
  * reads back says exactly what the endpoint will enforce. Persisting the raw
  * submission instead would leave a row whose `read_tools` names a tool that is
  * in fact gated on `mcp:write:<tool>` — true but unreadable, and the kind of
  * discrepancy that gets "fixed" in the wrong direction later.
  *
- * `enabled` is validated against `true` regardless of what the operator asked
+ * `enabled` is validated against `true` regardless of what the administrator asked
  * for: a parked row is a row the reader denies BY DESIGN, so running the check
- * with the operator's `false` would reject every attempt to save a parked
+ * with the administrator's `false` would reject every attempt to save a parked
  * binding.
  *
  * It is also carried through UNTOUCHED — absent stays absent. The previous
  * `input.enabled ?? true` here is what made revoke undoable: it turned "the
  * submission said nothing about enabled" into "the submission asked for
  * enabled", and the upsert then wrote that manufactured `true` over a row an
- * operator had deliberately parked. Only the store knows the current state, so
+ * administrator had deliberately parked. Only the store knows the current state, so
  * only the store may decide what "unspecified" resolves to.
  */
 export function validateBindingInput(input: PublicMcpKeyBindingInput): BindingValidationResult {
@@ -238,10 +238,10 @@ const SELECT_COLUMNS =
   'key_id, agent_id, read_tools, write_tools, write_rate_limit_per_minute, enabled, created_at, updated_at';
 
 /**
- * Shapes a stored row for the operator surface.
+ * Shapes a stored row for the administrator surface.
  *
  * Lenient where the reader is strict, and that asymmetry is deliberate: an
- * unreadable row must still be VISIBLE to the operator, because a row nobody
+ * unreadable row must still be VISIBLE to the administrator, because a row nobody
  * can see is a row nobody can repair. Nothing is granted by rendering it — the
  * reader still denies the same row on the enforcement path.
  */
@@ -295,7 +295,7 @@ export function createPublicMcpKeyBindingAdminStore(pool: Pool): PublicMcpKeyBin
     },
 
     async upsert(input) {
-      // `enabled` binds NULL when the operator did not mention it, and the two
+      // `enabled` binds NULL when the administrator did not mention it, and the two
       // branches then resolve that NULL differently — `true` on insert (a new
       // binding has no prior state), the CURRENT COLUMN on conflict.
       //

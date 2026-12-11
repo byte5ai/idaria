@@ -71,7 +71,7 @@ describe('GET /skills/:id — persisted verdict ack', () => {
   async function getSkillVerdict(graph: unknown): Promise<Record<string, unknown>> {
     const app: Express = express();
     app.use(
-      '/api/v1/operator',
+      '/api/v1/admin',
       createAgentBuilderRouter({
         getConfigStore: () =>
           ({
@@ -86,7 +86,7 @@ describe('GET /skills/:id — persisted verdict ack', () => {
       const s = app.listen(0, '127.0.0.1', () => resolve(s));
     });
     const port = (server!.address() as AddressInfo).port;
-    const res = await fetch(`http://127.0.0.1:${String(port)}/api/v1/operator/skills/${SKILL_ID}`);
+    const res = await fetch(`http://127.0.0.1:${String(port)}/api/v1/admin/skills/${SKILL_ID}`);
     assert.equal(res.status, 200);
     const body = (await res.json()) as { verdict: Record<string, unknown> };
     return body.verdict;
@@ -97,11 +97,11 @@ describe('GET /skills/:id — persisted verdict ack', () => {
     const verdict = await getSkillVerdict(
       makeGraph({
         contentHash: CONTENT_HASH,
-        ack: { ackedBy: 'operator@example.test', ackedAt: ACKED_AT },
+        ack: { ackedBy: 'admin@example.test', ackedAt: ACKED_AT },
         ackQueries,
       }),
     );
-    assert.equal(verdict['ackedBy'], 'operator@example.test');
+    assert.equal(verdict['ackedBy'], 'admin@example.test');
     assert.equal(verdict['ackedAt'], ACKED_AT.toISOString());
     assert.equal(verdict['severity'], 'high_risk');
     assert.deepEqual(ackQueries, [

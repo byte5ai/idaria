@@ -65,7 +65,7 @@ export type ArchetypeAddition = (typeof ARCHETYPE_ADDITIONS)[number];
 export const ARCHETYPE_REQUIREMENTS = ['own_channel_identity'] as const;
 export type ArchetypeRequirement = (typeof ARCHETYPE_REQUIREMENTS)[number];
 
-/** A text in the operator's languages; a plain string is shown as written. */
+/** A text in the administrator's languages; a plain string is shown as written. */
 export type ArchetypeText = string | Readonly<Partial<Record<'en' | 'de', string>>>;
 
 /** One choice of an `enum` agent setting. */
@@ -82,7 +82,7 @@ interface ArchetypeAgentSettingBase {
 }
 
 /**
- * #2066 — a setting the operator can give each agent of the archetype (spec
+ * #2066 — a setting the administrator can give each agent of the archetype (spec
  * 2043 §7: a facilitator's default methods and reminder policy). The archetype
  * plugin declares the fields; the kernel validates, stores and shows them and
  * hands the values to the plugin with the agent's profile. A field left unset
@@ -117,22 +117,22 @@ export interface ArchetypeDescriptor {
   readonly requires?: readonly ArchetypeRequirement[];
   /** How a refusal names such an agent ("a facilitator"). */
   readonly noun: string;
-  /** Name of the archetype for the operator ("Facilitator"), plural form
+  /** Name of the archetype for the administrator ("Facilitator"), plural form
    *  for the directory section ("Facilitators"), and one paragraph on what
    *  agents of it do. Absent = the kernel's own texts, or the id. */
   readonly label?: ArchetypeText;
   readonly labelPlural?: ArchetypeText;
   readonly description?: ArchetypeText;
-  /** Why, per omission; said to the operator in the refusal. */
+  /** Why, per omission; said to the administrator in the refusal. */
   readonly omissionReasons?: Readonly<Partial<Record<ArchetypeOmission, string>>>;
   /**
    * The role contract: a fixed block that closes the identity of every agent
-   * of the archetype, after the operator's own sections, and that no identity
+   * of the archetype, after the administrator's own sections, and that no identity
    * setting removes (for the facilitator the neutrality contract). Absent =
    * the kernel's own block for that archetype, if it has one.
    */
   readonly roleContract?: string;
-  /** Per-agent settings the operator can set; absent = none. */
+  /** Per-agent settings the administrator can set; absent = none. */
   readonly agentSettings?: readonly ArchetypeAgentSetting[];
 }
 
@@ -348,7 +348,7 @@ export interface ArchetypeAgentSettingIssue {
 }
 
 /**
- * #2066 — check settings an operator wants to store for an agent of the
+ * #2066 — check settings an administrator wants to store for an agent of the
  * archetype against the descriptor's fields. `null` (or an empty list) for a
  * key clears it: the plugin's instance setting applies again. A key the
  * descriptor does not declare, or a value of the wrong shape, is an issue;

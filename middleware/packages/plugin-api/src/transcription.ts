@@ -20,7 +20,7 @@
  * message: producing it sends raw audio to an external provider, and consuming
  * it must ride the existing privacy-masking choke points (the per-turn privacy
  * handle around every LLM call site) before any model sees the text. The
- * operator-facing consent surface for that egress is the transcription
+ * administrator-facing consent surface for that egress is the transcription
  * provider admin panel, the same place the LLM/embedding providers declare
  * theirs.
  *

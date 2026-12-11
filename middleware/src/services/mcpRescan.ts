@@ -3,7 +3,7 @@
  *
  * Re-runs discovery + the #454 scan for every enabled server, so post-import
  * drift (a tool whose description turned hostile since the last discover)
- * surfaces WITHOUT operator action — the credible mitigation the Invariant
+ * surfaces WITHOUT administrator action — the credible mitigation the Invariant
  * Labs writeup calls for beyond one-time scans. Also closes the documented
  * pre-0008 residual gap: after one full pass, every reachable tool has a
  * current verdict and the fail-closed dispatch guard applies everywhere.

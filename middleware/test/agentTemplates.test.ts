@@ -1,7 +1,7 @@
 /**
  * Spec 2042 §5.10 — agent templates: inactive presets of identity,
  * personality and suggested capabilities, carried by a plugin and turned
- * into an agent only by the operator (Agent Builder).
+ * into an agent only by the administrator (Agent Builder).
  *
  *   - the `agent_templates:` block is read strictly: a template the kernel
  *     cannot read in full rejects the manifest;

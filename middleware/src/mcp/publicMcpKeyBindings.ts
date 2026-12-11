@@ -40,7 +40,7 @@ export interface PublicMcpKeyBinding {
 }
 
 /**
- * Reads bindings. Read-only by design: bindings are operator-managed
+ * Reads bindings. Read-only by design: bindings are administrator-managed
  * configuration, and this endpoint — the internet-facing one — has no business
  * holding a writer for its own authorization data.
  */
@@ -83,7 +83,7 @@ export function normalizeBindingRow(raw: {
 
   // `enabled` is NOT NULL DEFAULT true in the schema, so anything other than a
   // boolean is corruption. Treat it as disabled rather than guessing `true`:
-  // guessing wrong in that direction reopens an endpoint an operator parked.
+  // guessing wrong in that direction reopens an endpoint an administrator parked.
   if (typeof raw.enabled !== 'boolean') {
     warnMalformed('enabled is not a boolean', keyId);
     return undefined;
@@ -96,7 +96,7 @@ export function normalizeBindingRow(raw: {
 
   // A tool named in BOTH lists is ambiguous about whether it needs
   // `mcp:write:<tool>`. Resolve toward the STRICTER reading — it is a write —
-  // rather than rejecting the whole row, because an operator adding a write
+  // rather than rejecting the whole row, because an administrator adding a write
   // capability to a tool they had listed as a read is a plausible edit and
   // silently downgrading it to a read would be the dangerous resolution.
   const writeSet = new Set(writeTools);
@@ -156,7 +156,7 @@ function normalizeRateLimit(raw: unknown): number | undefined {
 }
 
 /** A malformed binding silently stops a key from reaching anything; without
- *  this line an operator cannot tell that from a deliberate revoke. Only the
+ *  this line an administrator cannot tell that from a deliberate revoke. Only the
  *  key id and the reason are logged — never the row, which names the tools an
  *  integration is trusted with. */
 function warnMalformed(reason: string, keyId: string): void {
@@ -169,7 +169,7 @@ function warnMalformed(reason: string, keyId: string): void {
  * Postgres-backed store.
  *
  * No cache. A binding is read once per MCP request against a primary-key
- * lookup, and an operator revoking a tool from an integration expects that to
+ * lookup, and an administrator revoking a tool from an integration expects that to
  * take effect on the next call rather than after a TTL. If this ever becomes
  * hot, the fix is a short negative cache — never a positive one, because a
  * cached grant is a grant that outlives its revocation.

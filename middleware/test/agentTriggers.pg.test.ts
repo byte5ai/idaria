@@ -23,7 +23,7 @@ import { ConfigStore } from '../packages/harness-orchestrator/src/registry/confi
 import { runMultiOrchestratorMigrations } from '../packages/harness-orchestrator/src/registry/migrator.js';
 import { storeContextChecks } from '../src/triggers/contextChecks.js';
 import type { DataActionResult, StepExecutors, TurnOutcome } from '../src/triggers/triggerChain.js';
-import { TriggerEngine, type OperatorNotice, type SendWindow } from '../src/triggers/triggerEngine.js';
+import { TriggerEngine, type AdminNotice, type SendWindow } from '../src/triggers/triggerEngine.js';
 import { DEFAULT_TRIGGER_LIMITS, type TriggerEnvelope, type TriggerLimits } from '../src/triggers/triggerPolicy.js';
 import { TriggerService } from '../src/triggers/triggerService.js';
 import { spendMonth, TriggerStore } from '../src/triggers/triggerStore.js';
@@ -55,7 +55,7 @@ describe('#2082 agent triggers (pg, migration 0093)', { skip: !pgAvailable }, ()
   let clock = new Date();
   const now = (): Date => clock;
   let calls: { turns: number; posts: string[]; delivers: number; data: number };
-  let notices: OperatorNotice[];
+  let notices: AdminNotice[];
   let script: Script;
   let window: (t: Trigger) => SendWindow;
 
@@ -91,7 +91,7 @@ describe('#2082 agent triggers (pg, migration 0093)', { skip: !pgAvailable }, ()
       executors,
       resolveAgent: (slug) => agents.get(slug),
       sendWindow: async (t) => window(t),
-      notifyOperator: (n) => notices.push(n),
+      notifyAdmin: (n) => notices.push(n),
       now,
     });
     const service = new TriggerService({

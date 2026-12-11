@@ -390,7 +390,7 @@ describe('/api/v1/admin/users router', () => {
     // disable stay dead after the re-enable.
     assert.equal(store.rows.find((r) => r.id === other.id)?.sessionVersion, 1);
     assert.equal(announced.length, 1);
-    // The re-enable is also the operator unlock of the account's sign-in
+    // The re-enable is also the administrator unlock of the account's sign-in
     // backoff, and makes this process re-read its device-cookie epoch.
     assert.deepEqual(clearedAccounts, ['local:new@example.com']);
     assert.equal(forgottenAccounts.at(-1), 'local:new@example.com');

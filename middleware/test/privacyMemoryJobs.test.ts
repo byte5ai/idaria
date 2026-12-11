@@ -58,7 +58,7 @@ function recordingLlm(reply: string): RecordingLlm {
   return { calls, llm: llm as never };
 }
 
-/** The privacy guard with the operator deny-list naming NAME and prompt
+/** The privacy guard with the administrator deny-list naming NAME and prompt
  *  masking left at its shipped default (off). */
 function guardWithDenyList() {
   return createPrivacyGuardService({

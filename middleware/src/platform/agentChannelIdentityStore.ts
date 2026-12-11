@@ -1,6 +1,6 @@
 // An agent's own bot on a channel other than Teams (spec 2042 §5.3,
 // migration 0105). Routing reads the same rows through
-// `ConfigStore.listChannelIdentities`; this store is the operator's write
+// `ConfigStore.listChannelIdentities`; this store is the administrator's write
 // side. No credential ever reaches it.
 
 import type { Pool } from 'pg';

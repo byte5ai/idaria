@@ -1,6 +1,6 @@
 // ADR-0423 — a version that stops declaring a tool `conductor_only` hands
 // that tool to the agents holding the plugin. It does not start until an
-// operator confirmed it, on every path that changed the version: upload and
+// administrator confirmed it, on every path that changed the version: upload and
 // Hub install confirm in the ingest; a bundled reconcile, an inactive or
 // errored plugin and anything added later meet this check at the activation
 // of every runtime that builds a plugin context (tool and channel).

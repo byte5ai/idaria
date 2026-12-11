@@ -39,7 +39,7 @@ export interface VerifierHarnessOptions {
   /** One verdict per `pipeline.verify` call; the last repeats. */
   verdicts: readonly ScriptedVerdict[];
   maxRetries?: number;
-  /** Operator locale for the withheld-answer notice. */
+  /** Administrator locale for the withheld-answer notice. */
   locale?: string;
   /** Called when the pipeline is asked for a verdict, before it answers — for
    *  a consumer outside the harness (a wrapping agent) to snapshot what it

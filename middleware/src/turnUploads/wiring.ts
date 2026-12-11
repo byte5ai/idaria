@@ -175,7 +175,7 @@ export interface TurnUploadSweepDeps {
 /**
  * Release every live upload past a retention: 14 days after a plugin first
  * read it, and every upload `chat_upload_retention_days` after it was bound
- * when the operator set that. Marks the binding released (unreadable for
+ * when the administrator set that. Marks the binding released (unreadable for
  * every reader), deletes the object where the store can, and deletes again
  * the objects of released rows an earlier delete failed for. Never throws.
  */

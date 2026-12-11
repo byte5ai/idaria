@@ -16,7 +16,7 @@ import { Orchestrator } from '../_helpers/kernelBuiltHoldersSrc.js';
  * MCP → Knowledge-Graph ingestion under the org clamp.
  *
  * A server flagged for KG ingestion stores a value-free digest of each result,
- * and the raw result only while its operator `privacy_bypass` is in force.
+ * and the raw result only while its administrator `privacy_bypass` is in force.
  * `IDARIA_PRIVACY_FORCE_GUARDED=true` clamps every bypass back to guarded, so
  * the ingest branch must store the digest too: a stored raw result would reach
  * recall, the relevance judge and the embedder unmasked later on.

@@ -2,8 +2,8 @@
 // active provider, resolved per request so a changed provider or key applies
 // at once. This file reaches no backend itself: it hands the request to the
 // resolved provider, whose adapter passes the model gateway (`admitModelCall`)
-// in the operator job the route was started in (`WORKFORCE_PLAN`, ADR-0017,
-// `operatorJobRoutes.ts`). The provider is wrapped for the usage ledger, so a
+// in the administrator job the route was started in (`WORKFORCE_PLAN`, ADR-0017,
+// `adminJobRoutes.ts`). The provider is wrapped for the usage ledger, so a
 // plan's tokens are recorded under the source `workforce-plan`.
 
 import {

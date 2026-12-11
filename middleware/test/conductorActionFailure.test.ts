@@ -29,7 +29,7 @@ import { reservedWorkflowSlugCode } from '../src/conductor/workflowSlug.js';
 import { signedInAs } from './_helpers/requestIdentity.js';
 
 // ADR 0419 — a failed action is typed, takes its step's fallback, and an
-// unattended failure opens a workflow incident the operator UI shows.
+// unattended failure opens a workflow incident the admin UI shows.
 
 const MCP_ID = 'mcp:2f1c7a10-0000-4000-8000-000000000001:pleo_search_company_expenses';
 
@@ -254,7 +254,7 @@ const withFallback: WorkflowGraph = {
   steps: [
     { id: 'fetch', kind: 'action', actionId: MCP_ID, fallbackTransitionId: 't-err' },
     { id: 'report', kind: 'action', actionId: 'webhook.post' },
-    { id: 'alert', kind: 'action', actionId: 'notify.operator' },
+    { id: 'alert', kind: 'action', actionId: 'notify.admin' },
   ],
   transitions: [
     { id: 't-ok', source: 'fetch', target: 'report' },
@@ -323,7 +323,7 @@ describe('ConductorRunExecutor — a failed action takes its fallback (ADR 0419)
       entryStepId: 'ask',
       steps: [
         { id: 'ask', kind: 'agent', agentId: 'belegbert', prompt: 'p', fallbackTransitionId: 't-err' },
-        { id: 'alert', kind: 'action', actionId: 'notify.operator' },
+        { id: 'alert', kind: 'action', actionId: 'notify.admin' },
       ],
       transitions: [{ id: 't-err', source: 'ask', target: 'alert' }],
     };
@@ -457,12 +457,12 @@ async function startApp(extra: Partial<ConductorRouterDeps>): Promise<string> {
   const app = express();
   app.use(signedInAs());
   app.use(express.json());
-  app.use('/api/v1/operator/conductors', createConductorRouter(deps));
+  app.use('/api/v1/admin/conductors', createConductorRouter(deps));
   const server: Server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
   servers.push(server);
-  return `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/api/v1/operator/conductors`;
+  return `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/api/v1/admin/conductors`;
 }
 
 describe('incident routes (ADR 0419)', () => {

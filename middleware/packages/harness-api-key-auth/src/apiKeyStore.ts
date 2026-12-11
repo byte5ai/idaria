@@ -12,7 +12,7 @@
  * than one growing blob, so create/revoke touch only their own entry. Reads
  * scale with the number of installed keys (`FileSecretVault`'s own docs cite
  * O(10) keys per agent as the target scale for v1) — acceptable for an
- * operator-managed credential list; a future revision can move to durable
+ * administrator-managed credential list; a future revision can move to durable
  * storage if that stops being true.
  */
 
@@ -41,12 +41,12 @@ export interface ApiKeyRecord {
    *  expiry (every key minted before #1328). A present-but-unreadable value is
    *  hydrated to `0`, i.e. expired: a corrupt end date must fail closed. */
   readonly expiresAt?: number;
-  /** #1328 — the operator who minted the key. Absent on keys minted before
+  /** #1328 — the administrator who minted the key. Absent on keys minted before
    *  #1328 ("unknown owner"). */
   readonly createdBy?: ApiKeyOwner;
 }
 
-/** #1328 — the operator behind a key (from the creating session). */
+/** #1328 — the administrator behind a key (from the creating session). */
 export interface ApiKeyOwner {
   readonly userId?: string;
   readonly email: string;
@@ -81,7 +81,7 @@ export interface CreateApiKeyOptions {
   readonly scopes?: readonly ApiKeyScope[];
   /** #1328 — epoch ms; must lie in the future. Omitted → never expires. */
   readonly expiresAt?: number;
-  /** #1328 — the creating operator, when the caller knows it. */
+  /** #1328 — the creating administrator, when the caller knows it. */
   readonly createdBy?: ApiKeyOwner;
 }
 

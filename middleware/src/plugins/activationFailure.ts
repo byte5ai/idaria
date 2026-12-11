@@ -1,5 +1,5 @@
 /**
- * #1456 — classify an activation failure for the operator, and project the
+ * #1456 — classify an activation failure for the administrator, and project the
  * one activation-result shape every (re)activating write answers with (#1497).
  *
  * WHY
@@ -9,7 +9,7 @@
  * then interpolated it into a translated prefix, so the German UI read
  * "Installiert, aber das Plugin ist nicht gestartet: plugin '…' called
  * ctx.services.get('entityRefBus') but its manifest does not declare that
- * capability — add …", an instruction no operator can follow. One string cannot
+ * capability — add …", an instruction no administrator can follow. One string cannot
  * carry both "fill in the missing key" and "this plugin version does not fit
  * this server", so the failure gets a CODE next to the raw tail.
  *
@@ -107,7 +107,7 @@ function errnoOf(err: unknown): string | undefined {
   return undefined;
 }
 
-/** The operator-facing kind of failure behind a thrown activation error. */
+/** The administrator-facing kind of failure behind a thrown activation error. */
 export function classifyActivationError(err: unknown): ActivationErrorCode {
   const name = readField(err, 'name');
   if (typeof name === 'string') {
@@ -115,7 +115,7 @@ export function classifyActivationError(err: unknown): ActivationErrorCode {
     if (byName) return byName;
     if (name === 'SqlPermissionError') {
       // `undeclared` is the author's missing manifest line; `ungranted` is the
-      // operator's open consent. Only the second is the operator's to fix.
+      // administrator's open consent. Only the second is the administrator's to fix.
       return readField(err, 'reason') === 'ungranted'
         ? 'permission_not_granted'
         : 'capability_not_declared';

@@ -209,7 +209,7 @@ function contextKeyFor(
  * structurally different chats sharing one memory tier.
  *
  * The readable stem survives: `["conversation","msteams","c1"]` sanitises to
- * the stem `conversation-msteams-c1`, so the operator still recognises the
+ * the stem `conversation-msteams-c1`, so the administrator still recognises the
  * tree — it just carries a digest of the exact tuple beside it.
  */
 function scopeTuple(...parts: ReadonlyArray<string | undefined>): string {

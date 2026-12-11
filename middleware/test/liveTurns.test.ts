@@ -22,7 +22,7 @@ import {
 } from '@idaria/orchestrator/dist/liveTurns.js';
 import { NativeToolRegistry } from '@idaria/orchestrator/dist/nativeToolRegistry.js';
 import { type OrchestratorOptions } from '@idaria/orchestrator/dist/orchestrator.js';
-import { createOperatorTurnsRouter } from '../src/routes/operatorTurns.js';
+import { createAdminTurnsRouter } from '../src/routes/adminTurns.js';
 import { runAsConsultation } from './_helpers/kernelBootHandles.js';
 import { scriptedModel, text, toolCalls } from './_helpers/replayTurnFixture.js';
 import { Orchestrator } from './_helpers/kernelBuiltHolders.js';
@@ -355,7 +355,7 @@ describe('live turns: the orchestrator\'s non-streamed loop', () => {
   });
 });
 
-describe('GET /api/v1/operator/turns', () => {
+describe('GET /api/v1/admin/turns', () => {
   it('answers running and recent turns with the plugin of each tool', async () => {
     let now = Date.parse('2026-12-02T10:00:00.000Z');
     const registry = new LiveTurnRegistry(() => now);
@@ -381,7 +381,7 @@ describe('GET /api/v1/operator/turns', () => {
     const app = express();
     app.use(
       '/turns',
-      createOperatorTurnsRouter({
+      createAdminTurnsRouter({
         snapshot: () => registry.snapshot(),
         toolOwner: (name) => (name === 'odoo_search' ? 'de.byte5.integration.odoo' : undefined),
         now: () => now,

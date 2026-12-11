@@ -28,7 +28,7 @@ README.md
 
 # Dev frontend (separate deploy target)
 web-dev
-# Operator UI checkout (byte5ai/idaria-admin at the commit pinned in
+# Admin UI checkout (byte5ai/idaria-admin at the commit pinned in
 # admin-ui.json, see scripts/admin-ui-checkout.mjs). Own image, own context.
 web-ui
 
@@ -59,7 +59,7 @@ middleware/packages/*/node_modules
 # never baked into the core image. Without this their source is copied and the
 # catalog registers them as BUILT-IN entries — but the middleware build chain
 # never compiles their dist/, so activation fails ("entry file not readable")
-# and the operator upload path 409s on a built-in id conflict. Keep them out.
+# and the administrator upload path 409s on a built-in id conflict. Keep them out.
 middleware/packages/integration-github
 middleware/packages/agent-github
 middleware/scripts

@@ -1,8 +1,8 @@
 /**
  * The ONE boundary-preset library (#1104).
  *
- * Two surfaces let an operator forbid an agent something: the per-agent
- * "Boundaries" tab (Agent Builder / operator agent editor) and the install-wide
+ * Two surfaces let an administrator forbid an agent something: the per-agent
+ * "Boundaries" tab (Agent Builder / administrator agent editor) and the install-wide
  * defaults of a `responseGuard@1` provider (`@idaria/plugin-quality-guard`).
  * They used to carry two hard-coded libraries — 12 English ids here, 10 German
  * ids in the plugin — that shared only `no-legal-advice` and `no-speculation`,
@@ -33,7 +33,7 @@ export interface BoundaryPreset {
   readonly category: BoundaryPresetCategory;
   /** i18n leaf under the web UI's boundaries namespace. */
   readonly labelKey: string;
-  /** Rule wording compiled into the system prompt — curated, not operator-edited. */
+  /** Rule wording compiled into the system prompt — curated, not administrator-edited. */
   readonly prompt: string;
 }
 

@@ -12,7 +12,7 @@
  * stamp what they derive `unprotected`.
  *
  * The marker is matched as a whole line anywhere in the note, so provenance
- * frontmatter put in front of it (an operator promotion) does not hide it. A
+ * frontmatter put in front of it (an administrator promotion) does not hide it. A
  * literal marker written in a protected turn only makes the note stricter.
  */
 

@@ -1,6 +1,6 @@
 // What a workforce plan is checked and compiled against (ADR-0385): the
 // agents the instance has, what they are granted, how they relate, and the
-// capabilities an operator can grant. Read once per request; the check and
+// capabilities an administrator can grant. Read once per request; the check and
 // the compile are pure functions of a plan and this.
 
 import {
@@ -120,7 +120,7 @@ export interface WorkforceInventory {
   readonly teamMultipleLeads: boolean;
   /**
    * The kernel refuses a write that opens a member's capabilities to
-   * everyone through its lead until the operator confirmed it. `false` on a
+   * everyone through its lead until the administrator confirmed it. `false` on a
    * kernel without that confirmation: there a plan names no such step.
    */
   readonly teamReachConfirmation: boolean;

@@ -3,7 +3,7 @@
  * `install_state`.
  *
  * The second half is the load-bearing part: 20+ call sites (store.ts,
- * store/[id]/page.tsx, store/(index)/page.tsx, operatorAgents.ts, profiles.ts,
+ * store/[id]/page.tsx, store/(index)/page.tsx, adminAgents.ts, profiles.ts,
  * dependencyChainResolver.ts) branch on `install_state === 'installed'`.
  * Readiness is an orthogonal, additive field — never a widening of
  * `PluginInstallState`.
@@ -114,7 +114,7 @@ describe('store router · readiness projection (OM-16)', () => {
       installed_version: '1.0.0',
       installed_at: '2026-01-01T00:00:00.000Z',
       status: 'active',
-      // OM-16 repro: the operator emptied both fields through
+      // OM-16 repro: the administrator emptied both fields through
       // PATCH /runtime/installed/:id/secrets — key survives, value is ''.
       config: { workspace: '' },
     });

@@ -9,13 +9,13 @@
  *    "Dark Clippy"; "Dark Clippys" (a possessive) or "Mira Schulz" for an
  *    agent "Mira" do not, and stay masked (the safe direction);
  *  - names shorter than 2 characters are ignored;
- *  - the operator deny-list always wins: an own name the deny-list matches
+ *  - the administrator deny-list always wins: an own name the deny-list matches
  *    is never exempt, and a deny-list span is never exempt.
  */
 
 import type { PromptPiiDetector } from '@idaria/plugin-api';
 
-/** Detector id of the operator deny-list (`resolveCustomDetector`). */
+/** Detector id of the administrator deny-list (`resolveCustomDetector`). */
 export const DENY_LIST_DETECTOR_ID = 'custom-terms';
 
 /** Shortest own name that exempts a span; shorter ones are ignored. */
@@ -34,7 +34,7 @@ export function normalizeOwnName(value: string): string {
 }
 
 /**
- * The matcher for one mask call: `ownNames` minus every name the operator
+ * The matcher for one mask call: `ownNames` minus every name the administrator
  * deny-list (one of `detectors`) matches anywhere in it.
  */
 export async function resolveOwnNames(

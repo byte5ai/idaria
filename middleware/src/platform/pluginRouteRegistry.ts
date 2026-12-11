@@ -98,7 +98,7 @@ declare module 'express-serve-static-core' {
  *
  *  - `'public'` — no kernel authentication inside the route's own stack; the
  *    route is served ONLY through C4/H1's terminating public-path mount, and
- *    therefore only while the operator grant stands. Only registerable beneath
+ *    therefore only while the administrator grant stands. Only registerable beneath
  *    a prefix the plugin declared in `permissions.public_paths` (enforced in
  *    `pluginContext.ts`, which is the layer that knows the manifest).
  *
@@ -115,7 +115,7 @@ declare module 'express-serve-static-core' {
  *
  * There is deliberately no `'none'`. A plugin cannot self-declare its way out
  * of authentication: `'public'`/`'custom'`/`'teams-sso'` are only reachable
- * through a manifest declaration the operator consented to (`plan.md` §3 —
+ * through a manifest declaration the administrator consented to (`plan.md` §3 —
  * "an `auth: 'none'` option that a plugin can self-declare would be a security
  * regression").
  */
@@ -499,7 +499,7 @@ export class PluginRouteRegistry {
    *
    * `'public'`, `'custom'` and `'teams-sso'` entries are reachable exclusively through
    * {@link resolvePublicDispatch}, i.e. through C4's terminating public-path
-   * mount, which re-checks the operator grant on every request. Mounting them
+   * mount, which re-checks the administrator grant on every request. Mounting them
    * here too would make consent decorative: a non-session entry composes a
    * stack with no auth handler, so an ambient mount answers it with no session
    * AND no grant. Under `/api` the blanket `app.use('/api', requireAuth)`
@@ -510,7 +510,7 @@ export class PluginRouteRegistry {
    *
    * With this rule the invariant the epic claims is the invariant the code
    * enforces: being served without a session needs declaration AND exclusive
-   * ownership AND a standing operator grant. Revoke the grant and the route
+   * ownership AND a standing administrator grant. Revoke the grant and the route
    * stops being served, inside and outside `/api` alike.
    *
    * No plugin regresses: `auth` ships in C6, so nothing uses
@@ -547,7 +547,7 @@ export class PluginRouteRegistry {
    *
    * It is also the EXCLUSIVE reachability path for `auth:'public'` and
    * `auth:'custom'`. Those entries are not ambiently mounted on the app at
-   * all, so operator consent is genuinely load-bearing: revoke the grant and
+   * all, so administrator consent is genuinely load-bearing: revoke the grant and
    * the route stops being served, inside AND outside `/api`.
    *
    * The disposed check lives INSIDE the wrapper, not just at resolve time, so

@@ -66,9 +66,9 @@ describe('#1707 webhookChangeAuditEntry', () => {
   });
 
   test('before/after are omitted rather than written as nulls', () => {
-    const entry = webhookChangeAuditEntry({ actor: 'operator', kind: 'endpoint', change: 'status', id: 'e' });
+    const entry = webhookChangeAuditEntry({ actor: 'admin', kind: 'endpoint', change: 'status', id: 'e' });
     assert.equal('before' in entry, false);
     assert.equal('after' in entry, false);
-    assert.equal(entry.actor.email, 'operator', 'the operator fallback is preserved, not dropped');
+    assert.equal(entry.actor.email, 'admin', 'the administrator fallback is preserved, not dropped');
   });
 });

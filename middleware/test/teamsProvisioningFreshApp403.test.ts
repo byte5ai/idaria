@@ -7,7 +7,7 @@
  * although that permission is granted (it had just created the application).
  * The re-run succeeded. The connector reports every 403 as missing consent;
  * this one answered `addPassword` on an object Entra had not replicated yet,
- * and the UI told the operator to grant something that was granted.
+ * and the UI told the administrator to grant something that was granted.
  *
  * The runner now waits a bounded time for such a 403 and reports, if it
  * stays, a code of its own that does not ask for a consent.
@@ -148,7 +148,7 @@ describe('a 403 on a follow-up call to the app registration (D22)', () => {
     assert.ok(h.sleeps.includes(5_000), `waited 5 s first (${JSON.stringify(h.sleeps)})`);
     assert.ok(
       h.events.some((e) => e.status === 'retrying' && e.detail === 'awaiting_entra_replication'),
-      'the operator sees that the run is waiting for Entra, not a consent request',
+      'the administrator sees that the run is waiting for Entra, not a consent request',
     );
   });
 

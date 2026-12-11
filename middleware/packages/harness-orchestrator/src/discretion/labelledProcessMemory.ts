@@ -44,7 +44,7 @@ import { labelTurnWithSubjects, mergeSubjectWithTurn } from './toolFlow.js';
 const SUBJECT = 'process' as const;
 
 export class LabelledProcessMemory implements ProcessMemoryService {
-  // #1843 — the erasure primitives pass through unlabelled (operator-only).
+  // #1843 — the erasure primitives pass through unlabelled (administrator-only).
   readonly countByCreator?: ProcessMemoryService['countByCreator'];
   readonly purgeByCreator?: ProcessMemoryService['purgeByCreator'];
 

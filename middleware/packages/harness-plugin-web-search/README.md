@@ -2,7 +2,7 @@
 
 Live web-search core plugin. Publishes the `webSearch@1` capability and a
 `web_search` native tool with structured citation objects, backed by one of
-two providers the operator picks at install time:
+two providers the administrator picks at install time:
 
 - **Tavily** (default) — built for AI use, structured snippets, optional
   extracted full text.
@@ -16,7 +16,7 @@ degrades to "no capability published" instead of failing activation — see
 
 | Surface | What it does |
 |---|---|
-| `web_search` (native tool) | Query → ranked results with title, URL, snippet, and citation objects. Offered only to agents the plugin is assigned to (`/operator/agents`, #1598). |
+| `web_search` (native tool) | Query → ranked results with title, URL, snippet, and citation objects. Offered only to agents the plugin is assigned to (`/admin/agents`, #1598). |
 | `webSearch@1` (capability) | Programmatic search for consuming plugins — declare `requires: ["webSearch@^1"]`. |
 
 ## Config keys (`setup.fields`)

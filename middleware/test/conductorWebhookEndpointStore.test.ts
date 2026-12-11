@@ -125,7 +125,7 @@ describe('ConductorWebhookEndpointStore', () => {
     const { vault, written } = fakeVault();
     const store = new ConductorWebhookEndpointStore(pool, vault);
 
-    const { endpoint, secret } = await store.create({ eventId: 'orders.created', createdBy: 'operator' });
+    const { endpoint, secret } = await store.create({ eventId: 'orders.created', createdBy: 'admin' });
 
     assert.equal(endpoint.eventId, 'orders.created');
     assert.match(secret, /^[0-9a-f]{64}$/);
@@ -139,7 +139,7 @@ describe('ConductorWebhookEndpointStore', () => {
     const { pool } = fakePool();
     const { vault } = fakeVault();
     const store = new ConductorWebhookEndpointStore(pool, vault);
-    const { endpoint, secret: original } = await store.create({ eventId: 'orders.created', createdBy: 'operator' });
+    const { endpoint, secret: original } = await store.create({ eventId: 'orders.created', createdBy: 'admin' });
 
     const rotated = await store.rotateSecret(endpoint.endpointId);
 

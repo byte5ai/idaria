@@ -51,7 +51,7 @@ describe('auth/apiKeyScopes', () => {
   it('normalizeScopes DENIES a present-but-malformed scopes field instead of granting the default', () => {
     // Regression guard for a fail-open: every input below is a `scopes` field
     // that EXISTS and cannot be read. Returning `['chat:write']` for any of
-    // them would hand chat access to a key an operator may have deliberately
+    // them would hand chat access to a key an administrator may have deliberately
     // restricted away from chat.
     assert.deepEqual(normalizeScopes(null), DENY_ALL_SCOPES, 'null is present, not absent');
     assert.deepEqual(

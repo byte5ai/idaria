@@ -1,6 +1,6 @@
 /**
  * #760 — miss-report review queue routes, against a fake pg pool (same
- * pattern as the other operator-route suites: express on 127.0.0.1 + fetch).
+ * pattern as the other administrator-route suites: express on 127.0.0.1 + fetch).
  */
 
 import { strict as assert } from 'node:assert';
@@ -62,13 +62,13 @@ describe('#760 miss-report routes', () => {
       signIn(req, { sub: 'op-1' });
       next();
     });
-    app.use('/api/v1/operator/privacy/miss-reports', createMissReportRoutes(pool));
+    app.use('/api/v1/admin/privacy/miss-reports', createMissReportRoutes(pool));
     const server: Server = await new Promise((resolve) => {
       const s = app.listen(0, '127.0.0.1', () => resolve(s));
     });
     servers.push(server);
     const port = (server.address() as AddressInfo).port;
-    return { baseUrl: `http://127.0.0.1:${String(port)}/api/v1/operator/privacy/miss-reports`, queries };
+    return { baseUrl: `http://127.0.0.1:${String(port)}/api/v1/admin/privacy/miss-reports`, queries };
   }
 
   it('files a report with the session actor and camelCase response shape', async () => {

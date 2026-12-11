@@ -54,7 +54,7 @@ const CLEAR_COMPLETE_REASON = 'stale-vector-clear-complete';
  * provider's width. Vector writes are ALLOWED in this state, so it never
  * reaches `describeGateBlock` — but every stored embedding was destroyed and
  * the backfill is still re-earning them, which is a real, temporary recall
- * degradation an operator should not have to find in the boot log.
+ * degradation an administrator should not have to find in the boot log.
  */
 const VECTOR_COLUMNS_MIGRATED_REASON = 'vector-columns-migrated';
 
@@ -70,7 +70,7 @@ export interface EmbeddingGateStatus {
   activeModelId?: string;
   /** Model the corpus was recorded with, when the two disagree. */
   storedModelId?: string;
-  /** Extra operator-facing context, e.g. which columns disagree. */
+  /** Extra administrator-facing context, e.g. which columns disagree. */
   detail?: string;
 }
 
@@ -113,7 +113,7 @@ interface QueryablePool {
  * Ask the shared pg pool whether it is still usable (#665).
  *
  * WHY THIS EXISTS: every other field in this file is a projection of the
- * REGISTRY — what the operator installed and what the gate decided. None of it
+ * REGISTRY — what the administrator installed and what the gate decided. None of it
  * touches the database, so the outage in #665 was structurally invisible: the
  * knowledge-graph plugin ended the process-wide pool, every query in the
  * process began failing with `Cannot use a pool after calling end on the pool`,
@@ -304,7 +304,7 @@ export function buildKgHealth(
 
 /**
  * Name the two models explicitly. "Embeddings are off" is not actionable when
- * an operator can see an active embeddings plugin in the install UI; "active
+ * an administrator can see an active embeddings plugin in the install UI; "active
  * openai:text-embedding-3-small (1536d) vs stored ollama:nomic-embed-text" is.
  */
 /**
@@ -329,7 +329,7 @@ function describeColumnMigration(gate: EmbeddingGateStatus): string {
 /**
  * #1816 — an embedding adapter is active in the registry but published no
  * `embeddingClient`. Names the adapter and the usual cause per adapter, so the
- * operator lands on Admin → Embedding provider rather than on a URL hint that
+ * administrator lands on Admin → Embedding provider rather than on a URL hint that
  * does not apply to a keyless adapter.
  */
 function describeMissingClient(registry: InstalledRegistry): string {

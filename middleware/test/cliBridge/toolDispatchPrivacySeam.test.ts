@@ -252,7 +252,7 @@ describe('ToolDispatchService — privacy data-plane boundary (#542 prerequisite
     assert.equal(result.content, PII_RESULT, 'an intern-exempt tool must pass through raw');
   });
 
-  it('honours the operator BYPASS and records the receipt entry', async () => {
+  it('honours the administrator BYPASS and records the receipt entry', async () => {
     const receipts: RecordedBypass[] = [];
     const service = new ToolDispatchService({
       nativeTools: registryWith('odoo_read_partner', PII_RESULT),
@@ -266,7 +266,7 @@ describe('ToolDispatchService — privacy data-plane boundary (#542 prerequisite
 
     const result = await service.dispatch('odoo_read_partner', {});
 
-    // Bypass means the operator explicitly opted this plugin out — raw is correct.
+    // Bypass means the administrator explicitly opted this plugin out — raw is correct.
     assert.equal(result.content, PII_RESULT);
     // But it must stay auditable, exactly as on the chat path.
     assert.deepEqual(receipts, [
@@ -606,7 +606,7 @@ describe('ToolDispatchService — error-path privacy boundary (W4)', () => {
     assert.deepEqual(captured, []);
   });
 
-  it('does NOT honour the operator BYPASS for an exception, and records no receipt', async () => {
+  it('does NOT honour the administrator BYPASS for an exception, and records no receipt', async () => {
     // `_privacy_mode: bypass` is consent about a plugin's DECLARED output shape.
     // An exception message is arbitrary — anything the driver was holding — so
     // the consent does not transfer, and a byte-counted "bypassed" receipt would
@@ -650,7 +650,7 @@ describe('ToolDispatchService — error-path privacy boundary (W4)', () => {
   it('leaves the error message UNCHANGED when no privacy provider is installed', async () => {
     // Parity with `afterDispatch`. The public endpoint refuses to call at all in
     // this configuration (`requirePrivacyMasking`), so this is the loopback/CLI
-    // case, where the reader is the local operator.
+    // case, where the reader is the local administrator.
     const service = new ToolDispatchService({
       nativeTools: throwingRegistryWith('odoo_search_partner', PII_ERROR),
       domainTools: [],

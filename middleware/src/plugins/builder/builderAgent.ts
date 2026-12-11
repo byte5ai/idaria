@@ -324,7 +324,7 @@ export interface BuilderAgentDeps {
   };
   /**
    * Issue #206 (v1.2) — true when a GitHub-App issue creator is wired and
-   * the upstream is allowlisted, enabling the direct-create (operator-
+   * the upstream is allowlisted, enabling the direct-create (administrator-
    * confirmed) path instead of browser-submit. Threaded into the tool ctx.
    */
   directIssueCreateAvailable?: boolean;
@@ -592,7 +592,7 @@ export class BuilderAgent {
       yield {
         type: 'error',
         // OM-101: a missing LLM access is a different problem from an unknown
-        // model, and only one of them has a remedy the operator can act on.
+        // model, and only one of them has a remedy the administrator can act on.
         code: builderResolverErrorCode(err),
         message: err instanceof Error ? err.message : String(err),
       };
@@ -922,7 +922,7 @@ export class BuilderAgent {
     // Issue #227 — lead with the platform-version banner (when wired) so the
     // Builder can spot a platform change between turns and re-verify earlier
     // bug hypotheses (via inspect_generated_artifact / get_build_status /
-    // runtime_smoke_status) instead of asking the operator to drive a preview.
+    // runtime_smoke_status) instead of asking the administrator to drive a preview.
     const banner =
       this.platformBanner && this.platformBanner.trim().length > 0
         ? `${this.platformBanner.trim()}\n\n`
@@ -1037,7 +1037,7 @@ async function runBridgedTool(
  * manifest linter), so there the CLI has to own the loop.
  */
 function defaultBuildHelper(opts: BuilderHelperBuildOptions): Askable {
-  // ADR-0196 (#2241, Entscheidung nach Empfehlung, umkehrbar) — an operator
+  // ADR-0196 (#2241, Entscheidung nach Empfehlung, umkehrbar) — an admin
   // job outside the Privacy Shield, like the `LocalHelper` below; only
   // IDARIA_PRIVACY_FORCE_GUARDED refuses it (the CLI agent before the spawn).
   if (opts.cliModel) {
@@ -1047,7 +1047,7 @@ function defaultBuildHelper(opts: BuilderHelperBuildOptions): Askable {
       systemPrompt: opts.systemPrompt,
       model: opts.cliModel,
       tools: opts.tools,
-      // #1085 — the binary an operator installed through the UI, not PATH.
+      // #1085 — the binary an administrator installed through the UI, not PATH.
       resolveCliBinary: resolveClaudeCliBin,
       // #1072 — a foreign call is dropped from the builder trace; count it
       // (#1017 item 4) instead of losing it. Constant slug, not

@@ -20,7 +20,7 @@ export type { VectorColumnTarget } from './vectorColumnCatalog.js';
  * #440 — automatic vector-column width migration, at runtime.
  *
  * The knowledge-graph columns are `vector(768)` (migrations 0005 and 0009).
- * Every OpenAI embedding model emits 1536 or 3072 dimensions, so "the operator
+ * Every OpenAI embedding model emits 1536 or 3072 dimensions, so "the administrator
  * switched provider" and "the declared column width no longer matches" are the
  * SAME event for anyone actually using the pluggable provider. Before this
  * module that combination was terminal: the gate returned
@@ -275,7 +275,7 @@ export interface VectorColumnMigrationOptions {
    * the same reason — a probe that timed out is not evidence of an empty
    * corpus — and the two halves have to agree or the guard has a hole.
    *
-   * Never set on the operator-confirmed destructive switch: there the discard
+   * Never set on the administrator-confirmed destructive switch: there the discard
    * is the point.
    */
   requireEmpty?: boolean;
@@ -533,7 +533,7 @@ function isWithinCooldown(row: StoredRegistryRow, cooldownMs: number): boolean {
  * table-wide, table-locked emptiness check refuses the rebuild. A distinct
  * class rather than a flag because it has to travel out through the same
  * `catch` that maps everything else to `ddl-failed`, and the two mean opposite
- * things to an operator: `ddl-failed` is "something broke", this is "the guard
+ * things to an administrator: `ddl-failed` is "something broke", this is "the guard
  * did its job".
  */
 class CorpusNotEmptyError extends Error {}
@@ -541,7 +541,7 @@ class CorpusNotEmptyError extends Error {}
 /**
  * Cato-Audit Runde 5 / OM-98 — the guard could not ANSWER, which is not the
  * same claim as "there are vectors" and must not be reported as one. Kept
- * separate all the way out to `VectorColumnMigrationFailure` so an operator
+ * separate all the way out to `VectorColumnMigrationFailure` so an administrator
  * reading `blocked/…` is not nudged toward the discard confirmation by a lock
  * timeout.
  */
@@ -676,7 +676,7 @@ async function assertTableWideEmpty(
     hasVectors = await hasAnyVectorTableWide(client, [target]);
   } catch (err) {
     // A DIFFERENT reason from `corpus-not-empty`, on purpose. Both are
-    // fail-closed refusals, but `corpus-not-empty` tells the operator their
+    // fail-closed refusals, but `corpus-not-empty` tells the administrator their
     // corpus is populated and points at the discard confirmation — i.e. at
     // DESTRUCTION. A `lock_timeout` behind a long writer must not read as
     // that; it is a "try again", not a "now delete it all".

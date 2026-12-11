@@ -43,7 +43,7 @@ export type DisclosurePolicy = Readonly<Record<string, DisclosureLevel>>;
 
 export const MAX_DISCLOSURE_KEYS = 64;
 
-/** Validate an operator-supplied policy; returns undefined when malformed. */
+/** Validate an administrator-supplied policy; returns undefined when malformed. */
 export function parseDisclosurePolicy(value: unknown): DisclosurePolicy | undefined {
   if (value === null || value === undefined) return {};
   if (typeof value !== 'object' || Array.isArray(value)) return undefined;

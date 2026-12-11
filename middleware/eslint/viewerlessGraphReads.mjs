@@ -81,13 +81,13 @@ export const VIEWERLESS_GRAPH_READ_ALLOWLIST = {
   'packages/harness-orchestrator-extras/src/sessionBriefing.ts':
     'the orchestrator calls it with this agent\'s own conversation scope and never in members mode',
   'packages/harness-orchestrator-extras/src/topicClustering.ts':
-    'list/getWithMembers gate every member with the viewer (#1851); re-clustering is an operator job',
+    'list/getWithMembers gate every member with the viewer (#1851); re-clustering is an administrator job',
 
   // Background jobs whose results reach people only through viewer-gated routes.
   'packages/harness-orchestrator-extras/src/bulkInconsistency.ts':
-    'operator sweep: re-reads a marker; findings surface through /admin/inconsistencies, gated per viewer',
+    'admin sweep: re-reads a marker; findings surface through /admin/inconsistencies, gated per viewer',
   'packages/harness-orchestrator-extras/src/bulkMergeDetect.ts':
-    'operator sweep: re-reads a marker; findings surface through /admin/duplicates, gated per viewer',
+    'admin sweep: re-reads a marker; findings surface through /admin/duplicates, gated per viewer',
   'packages/harness-orchestrator-extras/src/inconsistencyDetector.ts':
     'background detector: compares memories; findings surface through /admin/inconsistencies, gated per viewer',
   'packages/harness-orchestrator-extras/src/mergeCandidateDetector.ts':
@@ -99,7 +99,7 @@ export const VIEWERLESS_GRAPH_READ_ALLOWLIST = {
   'src/routes/duplicates.ts':
     'finds an excerpt\'s parent, then reads it with getMemorableKnowledge(parent, viewer)',
   'src/routes/memoryOwnerless.ts':
-    'operator-only route (every account is an operator) listing knowledge nobody owns',
+    'admin-only route (every account is an administrator) listing knowledge nobody owns',
   'src/routes/devGraph.ts':
     'dev-only, behind DEV_ENDPOINTS_ENABLED; no production guard yet (#2275)',
 };

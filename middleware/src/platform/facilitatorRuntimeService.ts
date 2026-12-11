@@ -10,7 +10,7 @@
 //                   a model that has no tool to act with.
 //
 // "Usable" is every link of the chain, each read where it is true: one plugin
-// declares the capability AND the operator granted it SQL (bound), it is
+// declares the capability AND the administrator granted it SQL (bound), it is
 // active, it reports itself available (its own state object: Postgres and
 // grant in place), and it is granted to this agent.
 

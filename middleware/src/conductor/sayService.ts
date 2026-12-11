@@ -101,7 +101,7 @@ export interface ConductorSayDeps {
   identityFor?: AgentChannelIdentityResolver;
   /**
    * #1018 — re-evaluated on EVERY utterance, not only at the start of a run.
-   * A discussion that began before an operator switched an agent off would
+   * A discussion that began before an administrator switched an agent off would
    * otherwise keep that agent talking until the run ended; with the check
    * here, the flip bites at the agent's very next turn. Absent = no gate
    * (no store wired), which is the pre-W1 behaviour.
@@ -200,7 +200,7 @@ export class ConductorSayService {
    *
    * NEVER throws: a run must not die because a chat was unreachable. Every
    * failure is a named outcome the caller mirrors into the step result
-   * (`said: false`), so the graph — and the operator lens — see that the turn
+   * (`said: false`), so the graph — and the administrator lens — see that the turn
    * happened but was not heard.
    */
   async say(input: ConductorSayInput): Promise<ConductorSayOutcome> {
@@ -281,7 +281,7 @@ export class ConductorSayService {
       };
     }
 
-    // AN OPERATOR'S SWITCH BITES AT THE NEXT UTTERANCE. Checked after the
+    // AN ADMINISTRATOR'S SWITCH BITES AT THE NEXT UTTERANCE. Checked after the
     // identity so the refusal names the agent that is known and present but
     // not enabled — a different fix than "provision a bot".
     if (
@@ -294,7 +294,7 @@ export class ConductorSayService {
       return {
         said: false,
         reason: 'peer_disabled',
-        message: `agent '${input.agentSlug}' is not enabled for agent-to-agent conversation in ${input.channelType}/${conversationId} — an operator switched it off for the agent or for this chat`,
+        message: `agent '${input.agentSlug}' is not enabled for agent-to-agent conversation in ${input.channelType}/${conversationId} — an administrator switched it off for the agent or for this chat`,
       };
     }
 

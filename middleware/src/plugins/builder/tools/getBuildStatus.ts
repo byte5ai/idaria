@@ -8,7 +8,7 @@ import type { BuilderTool } from './types.js';
  *
  * Pull the last codegen→staging→tsc→zip build outcome for the current draft.
  * Lets the Builder agent verify a manifest-synthesis / tsc fix landed after a
- * platform update without asking the operator to drive a preview round-trip
+ * platform update without asking the administrator to drive a preview round-trip
  * and report back verbally. The status is retained by `BuildPipeline` — the
  * single chokepoint every preview / install build flows through — so it
  * stays in lock-step with the `build_status` SSE events the UI sees.
@@ -38,7 +38,7 @@ export const getBuildStatusTool: BuilderTool<Input, Result> = {
     'Return the last build outcome for the current draft: status (ok | ' +
     'failed), the failure phase when failed (codegen | staging | tsc | …), ' +
     'tsc error count, and a timestamp. Use it to confirm a codegen / tsc fix ' +
-    'took effect after a platform update — no operator preview round-trip ' +
+    'took effect after a platform update — no administrator preview round-trip ' +
     'needed. Reports "unknown" when no build has run yet this process. ' +
     'Read-only.',
   input: InputSchema,

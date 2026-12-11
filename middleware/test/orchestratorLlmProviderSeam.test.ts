@@ -503,7 +503,7 @@ test('toLlmRequest leaves a budget the model can serve untouched', () => {
 });
 
 // The registry is a curated overlay, not the universe of valid ids: an
-// operator-typed id (a local Ollama build, a fine-tune) must keep reaching the
+// administrator-typed id (a local Ollama build, a fine-tune) must keep reaching the
 // vendor with the budget the caller asked for, exactly as before the clamp.
 test('toLlmRequest passes an unregistered model id through unclamped', () => {
   const dispose = registerExternalModels([OPUS, HAIKU]);

@@ -239,7 +239,7 @@ describe('reportPlatformIssueTool', () => {
     assert.match(result.directSubmit?.fingerprintMarker ?? '', /idaria-fingerprint/);
     // No GitHub tab is opened on the direct path.
     assert.equal(result.browserSubmit, undefined);
-    // The operator still confirms a *sanitized* body.
+    // The administrator still confirms a *sanitized* body.
     assert.match(result.sanitizedBody ?? '', /\[REDACTED:email\]/);
     assert.match(result.sanitizedBody ?? '', /\[REDACTED:internal-url\]/);
     // The UI is driven by a cross-tab spec event carrying the sanitized body.
@@ -282,7 +282,7 @@ describe('reportPlatformIssueTool', () => {
     assert.equal(result.rateLimit?.used, 3);
   });
 
-  it('rate-limit is per operator, not per instance', async () => {
+  it('rate-limit is per administrator, not per instance', async () => {
     const fetch: CacheFetch = () =>
       Promise.resolve(
         mockResponse({ status: 200, body: { items: [] } }),
@@ -298,7 +298,7 @@ describe('reportPlatformIssueTool', () => {
         reason: '',
       });
     }
-    // Different operator → own quota.
+    // Different administrator → own quota.
     const ctxB = buildContextStub({
       draftStore: store,
       userEmail: 'other@example.com',
@@ -308,7 +308,7 @@ describe('reportPlatformIssueTool', () => {
     });
     const result = await reportPlatformIssueTool.run(
       {
-        title: 'Operator B submission',
+        title: 'Admin B submission',
         body: 'body',
         fingerprint: 'op-b-1234',
         summary: 'b',
@@ -400,7 +400,7 @@ describe('askUserChoiceTool', () => {
     rmSync(tmp, { recursive: true, force: true });
   });
 
-  it('resolves with the operator-picked value', async () => {
+  it('resolves with the administrator-picked value', async () => {
     const { askUserChoiceTool } = await import(
       '../../src/plugins/builder/tools/askUserChoice.js'
     );

@@ -1,7 +1,7 @@
 /**
  * #2055 — the management layer's HTTP surface (spec 2042 §5.3, §5.6):
  *
- *  - `GET/PUT/DELETE /api/v1/operator/default-agents` — the default-agent
+ *  - `GET/PUT/DELETE /api/v1/admin/default-agents` — the default-agent
  *    table: entries for (user, channel), (user), (channel) and the instance,
  *    each naming an agent or `off`. An entry may only name an agent that is
  *    available there; a facilitator is never a default agent.
@@ -42,7 +42,7 @@ export interface ManagementLayerRouterOptions {
   readonly audit?: (entry: AuditEntryInput) => Promise<void>;
   /** #2054 — what an agent's reach is computed from (spec 2042 §5.7):
    *  making an agent with every connected system a default agent needs the
-   *  operator's confirmation. Absent (tests) = no reach check. */
+   *  administrator's confirmation. Absent (tests) = no reach check. */
   readonly reachSources?: () => ReachSources;
 }
 
@@ -147,7 +147,7 @@ function canonicalUser(raw: string | null): string | null {
   return formatPrincipal(parsed);
 }
 
-export function createOperatorDefaultAgentsRouter(options: ManagementLayerRouterOptions): Router {
+export function createAdminDefaultAgentsRouter(options: ManagementLayerRouterOptions): Router {
   const router = Router();
 
   router.get('/', async (_req: Request, res: Response) => {

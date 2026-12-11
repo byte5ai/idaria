@@ -79,7 +79,7 @@ describe('ToolDispatchService result cap (#2309)', () => {
     assert.match(out.content, /\[result truncated/);
   });
 
-  it('caps an operator-bypassed result', async () => {
+  it('caps an administrator-bypassed result', async () => {
     const privacy = {
       checkBypass: () => ({ pluginId: 'probe' }),
       recordBypassedTool: async () => undefined,

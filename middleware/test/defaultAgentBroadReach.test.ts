@@ -1,6 +1,6 @@
 /**
  * #2054 — spec 2042 §5.7: designating an agent with access to every
- * connected system as a default agent needs the operator's explicit
+ * connected system as a default agent needs the administrator's explicit
  * confirmation and is audited (`agent.broad_reach_default`). An agent short
  * of everything is set without asking.
  */
@@ -17,7 +17,7 @@ import type { ConfigStore, OrchestratorRegistry } from '@idaria/orchestrator';
 import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
 import type { InstalledRegistry } from '../src/plugins/installedRegistry.js';
 import type { PluginCatalog } from '../src/plugins/manifestLoader.js';
-import { createOperatorDefaultAgentsRouter } from '../src/routes/managementLayer.js';
+import { createAdminDefaultAgentsRouter } from '../src/routes/managementLayer.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
 import { signedInAs } from './_helpers/requestIdentity.js';
 
@@ -82,7 +82,7 @@ async function harness(grantsOfMira: string[]): Promise<Harness> {
   app.use(signedInAs());
   app.use(
     '/default-agents',
-    createOperatorDefaultAgentsRouter({
+    createAdminDefaultAgentsRouter({
       getConfigStore: () => store,
       getRegistry: () => registry,
       audit: (entry) => {

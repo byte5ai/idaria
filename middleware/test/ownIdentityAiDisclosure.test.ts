@@ -47,7 +47,7 @@ describe('withoutFoldedAiDisclosure', () => {
     assert.equal(d.text, LINE);
     assert.equal(withoutFoldedAiDisclosure(applyAiDisclosure('Die Abstimmung läuft.', { disclosure: d }).text, d), 'Die Abstimmung läuft.');
     assert.equal(withoutFoldedAiDisclosure(applyAiDisclosure('', { disclosure: d }).text, d), '');
-    const withNote = disclosure({ operatorNote: 'Fragen an it@example.org.' });
+    const withNote = disclosure({ adminNote: 'Fragen an it@example.org.' });
     assert.equal(withoutFoldedAiDisclosure(applyAiDisclosure('Ok.', { disclosure: withNote }).text, withNote), 'Ok.');
     // Not folded this turn (a later turn of the scope), or no disclosure at all.
     assert.equal(withoutFoldedAiDisclosure('Die Abstimmung läuft.', d), 'Die Abstimmung läuft.');
@@ -162,7 +162,7 @@ describe('own-identity sends: the AI marking', () => {
     assert.equal(posted[2]?.text, 'Weiter.');
   });
 
-  it('the operator turned the disclosure off: no sentence', async () => {
+  it('the administrator turned the disclosure off: no sentence', async () => {
     level = undefined;
     await post('Willkommen.');
     assert.deepEqual(posted.map((m) => m.text), ['Willkommen.']);

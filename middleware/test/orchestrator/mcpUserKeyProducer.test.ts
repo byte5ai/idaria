@@ -79,7 +79,7 @@ interface McpDecision {
   readonly userKey: string | null;
   /** What lands in the `mcp_call_log` row. */
   readonly audited: string;
-  /** The operator-facing refusal, or null when the call proceeds. */
+  /** The administrator-facing refusal, or null when the call proceeds. */
   readonly blockedWith: string | null;
 }
 
@@ -384,7 +384,7 @@ const CLUSTER_BY_CHANNEL_USER: Record<string, string> = {
 };
 
 /**
- * #568 — the IdP subject the operator's web login established on the cluster.
+ * #568 — the IdP subject the administrator's web login established on the cluster.
  * This is the session `sub`, i.e. the key `/mcp-servers/:id/authorize` stored
  * the `per_user` token under.
  */
@@ -496,7 +496,7 @@ describe('W4-1 producer — channel turns (orchestrator, option (b))', () => {
       perUser.userKey,
       AUTH_SUBJECT_KEY,
       'the channel turn keyed on something other than the IdP subject — the ' +
-        'operator-authorized token stays unreachable and per_user servers stay dead on Teams',
+        'admin-authorized token stays unreachable and per_user servers stay dead on Teams',
     );
     assert.notEqual(
       perUser.userKey,

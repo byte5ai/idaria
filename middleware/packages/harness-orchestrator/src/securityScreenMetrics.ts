@@ -62,7 +62,7 @@ export interface SecurityScreenMetrics {
  * Chosen against the failure it exists to catch: the #748 bug produced a 100%
  * failure rate from the first turn, so any small threshold fires. It is not 1,
  * because a single miss is exactly the transient the fail-open policy is FOR,
- * and alerting on it would train operators to ignore the signal.
+ * and alerting on it would train administrators to ignore the signal.
  */
 export const UNSCREENABLE_STREAK_ALERT = 5;
 

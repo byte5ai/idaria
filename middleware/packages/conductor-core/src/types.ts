@@ -394,7 +394,7 @@ export type ValidationWarningCode =
   /**
    * #1713 — an event/webhook trigger whose eventId nothing currently emits. NOT an
    * error: an event id is sender-chosen free text (`POST /conductors/emit`, an inbound
-   * webhook endpoint's operator-configured id), not an install-local entity, so a
+   * webhook endpoint's administrator-configured id), not an install-local entity, so a
    * known-refs miss only means "nothing declares this yet" — the designer accepts the
    * same free text. A blocking error here made the bundled event templates
    * un-instantiable on any stack whose event catalog was empty.
@@ -475,7 +475,7 @@ export interface TemplateTextSlot {
   label: LocalizedText;
   /** authored help text for the mapping form. */
   description?: LocalizedText;
-  /** substituted when the instantiating operator supplies no mapping value;
+  /** substituted when the instantiating administrator supplies no mapping value;
    *  a text slot with a default is never reported missing. */
   default?: string;
 }
@@ -498,7 +498,7 @@ export interface TemplateManifest {
   description: LocalizedText;
   /** category tag: 'approval' | 'escalation' | 'reporting' | 'onboarding' | free string. */
   useCase: LocalizedText;
-  /** suggested workflow slug, operator-editable. */
+  /** suggested workflow slug, administrator-editable. */
   defaultSlug: string;
   /** complete graph with `slot:` placeholders in ref fields. */
   graph: WorkflowGraph;

@@ -300,7 +300,7 @@ describe('mount-time auth', () => {
 });
 
 describe('POST /api/v1/admin/embedding-provider/switch', () => {
-  it('removes the threshold idaria recommended for another model, keeps an operator one (#1818)', async () => {
+  it('removes the threshold idaria recommended for another model, keeps an administrator one (#1818)', async () => {
     // A threshold recorded as the keyless adapter's recommendation is not a
     // decision about the OpenAI vector space: a switch there removes it.
     harness = await makeHarness([
@@ -327,14 +327,14 @@ describe('POST /api/v1/admin/embedding-provider/switch', () => {
     assert.equal(config['_process_dedup_threshold_recommended_by'], undefined);
   });
 
-  it('leaves an operator threshold alone on a switch (#1818)', async () => {
+  it('leaves an administrator threshold alone on a switch (#1818)', async () => {
     harness = await makeHarness([
       { id: OLLAMA, status: 'active' },
       { id: OPENAI, status: 'inactive' },
       { id: KG_NEON, status: 'active', config: { process_dedup_threshold: '0.85' } },
     ]);
     const { body } = await harness.postSwitch({ pluginId: OPENAI, confirmDiscardVectors: true });
-    assert.equal((body['dedupThreshold'] as Record<string, unknown>)['reason'], 'operator-set');
+    assert.equal((body['dedupThreshold'] as Record<string, unknown>)['reason'], 'admin-set');
     assert.equal(
       harness.registry.get(KG_NEON)?.config?.['process_dedup_threshold'],
       '0.85',
@@ -364,7 +364,7 @@ describe('POST /api/v1/admin/embedding-provider/switch', () => {
     // once and shares with ~40 subsystems — so a successful switch poisoned
     // all of them until the process restarted. The gate re-evaluates itself in
     // place now, and the knowledge-graph plugin is never touched. `destructive`
-    // because the operator confirmed the discard; that confirmation is the
+    // because the administrator confirmed the discard; that confirmation is the
     // only thing in the system that can hand over the capability.
     assert.deepEqual(harness.calls, [
       `deactivate:${OLLAMA}`,
@@ -634,7 +634,7 @@ describe('POST /switch — in-place gate re-evaluation (F7, repurposed)', () => 
       gateReevaluated: false,
     });
     // And the graph is still embedding with the OLD client, which is exactly
-    // what the 500 is telling the operator.
+    // what the 500 is telling the administrator.
     assert.equal(harness.approvedClientId, OLLAMA);
   });
 
@@ -679,7 +679,7 @@ describe('provider drift — the registry and the verdict name different models'
   // Reachable without anything failing: the generic plugin-install UI can
   // activate a different `embeddingClient@1` adapter and deliberately does NOT
   // re-run the dimension gate. Both numbers were already in the snapshot; only
-  // their disagreement was silent, so an operator had to spot it by comparing
+  // their disagreement was silent, so an administrator had to spot it by comparing
   // two fields.
 
   it('reports no drift while the two agree', async () => {

@@ -20,7 +20,7 @@ import type {
  * Two callers exist for `profileLoader(profileId)`:
  *
  *   1. **Builder-Draft snapshot** — `profile_id == draft_id`. The
- *      operator wants a snapshot of the agent they're authoring,
+ *      administrator wants a snapshot of the agent they're authoring,
  *      NOT the entire installed-plugin set. Plugin pins are empty:
  *      a draft is a single plugin's content; pins belong to
  *      Bootstrap-Profile bundles, not author-time captures.
@@ -28,7 +28,7 @@ import type {
  *   2. **Bootstrap-Profile snapshot** — `profile_id` is a
  *      well-known YAML id (`production`, `minimal-dev`, …). Pins
  *      reflect the full registry. Legacy semantics, kept for
- *      operator-side use of `/api/v1/profiles/<id>/snapshots`.
+ *      administrator-side use of `/api/v1/profiles/<id>/snapshots`.
  *
  * The loader detects the kind by `draftStore.findById(profileId)`.
  * Drafts always have UUIDs that don't collide with Bootstrap-Profile
@@ -51,7 +51,7 @@ export function makeBuilderAwareProfileLoader(deps: {
     if (draft) {
       // Builder-Draft path: snapshot only this agent, no global plugin
       // pins. The bridge mirrors `agent.md` into profile_agent_md on
-      // every spec/name save — but the operator can also click
+      // every spec/name save — but the administrator can also click
       // "Snapshot erstellen" before any save fires, so we render the
       // bytes inline here when the mirror is still empty. Either way,
       // the snapshot reflects the CURRENT spec, not "last save or
@@ -101,7 +101,7 @@ export function makeBuilderAwareProfileLoader(deps: {
       );
 
       // Run the BuildPipeline if available. A successful build produces
-      // the installable plugin ZIP that operators can drop straight into
+      // the installable plugin ZIP that administrators can drop straight into
       // another instance's plugin-upload UI. Failures are swallowed
       // here — the snapshot still captures spec.json + agent.md, and
       // the download endpoint surfaces the build state to the user.
@@ -162,7 +162,7 @@ export function makeBuilderAwareProfileLoader(deps: {
     }
 
     // Bootstrap-Profile: legacy registry-wide pin set. Phase 2.4
-    // (export/import) consumes this when an operator wants to ship
+    // (export/import) consumes this when an administrator wants to ship
     // an entire deployment as a portable bundle.
     return deps.liveProfileStorage.getLiveProfileBundle({
       profileId,

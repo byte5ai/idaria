@@ -65,7 +65,7 @@ export type ConductorAwaitOutcome = 'resumed' | 'recorded' | 'already_resolved' 
 
 /** @deprecated ADR 0446 — retired with kernel 1.139.0; use {@link ConductorAwaitResolverV2}. */
 export interface ConductorAwaitResolver {
-  /** Resolve `awaitId` on behalf of `responderId` (the operator-addressable id —
+  /** Resolve `awaitId` on behalf of `responderId` (the administrator-addressable id —
    *  the user's email — matching the await holder / group key). Never throws for the
    *  expected not-pending / not-a-holder cases; returns the outcome instead. */
   resolve(awaitId: string, responderId: string, approved: boolean): Promise<ConductorAwaitOutcome>;

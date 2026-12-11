@@ -4,7 +4,7 @@
  * `agent_identities.composed_prompt` is a write-time cache: the registry
  * speaks with what the last save compiled. A compiler change (the Boundaries
  * precedence clause) must reach agents saved before the release without an
- * operator re-saving each one — and an up-to-date row must not be rewritten,
+ * administrator re-saving each one — and an up-to-date row must not be rewritten,
  * or every boot would churn the table and rebuild every Agent.
  */
 

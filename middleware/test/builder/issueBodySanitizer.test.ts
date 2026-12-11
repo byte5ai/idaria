@@ -49,7 +49,7 @@ describe('issueBodySanitizer — secrets scanner', () => {
   });
 
   it('redacts email addresses', () => {
-    const result = sanitizeIssueBody('Operator notes: contact alice@byte5.de');
+    const result = sanitizeIssueBody('Admin notes: contact alice@byte5.de');
     assert.match(result.body, /\[REDACTED:email\]/);
   });
 

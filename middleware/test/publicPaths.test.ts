@@ -31,13 +31,13 @@ describe('publicPaths — MCP OAuth callback allowlist', () => {
     );
   });
 
-  it('does NOT widen the bypass to other /api/v1/operator routes', () => {
+  it('does NOT widen the bypass to other /api/v1/admin routes', () => {
     assert.equal(
-      allowlist.some((p) => p.test('/api/v1/operator/mcp-servers')),
+      allowlist.some((p) => p.test('/api/v1/admin/mcp-servers')),
       false,
     );
     assert.equal(
-      allowlist.some((p) => p.test('/api/v1/operator/mcp-servers/abc123/discover')),
+      allowlist.some((p) => p.test('/api/v1/admin/mcp-servers/abc123/discover')),
       false,
     );
   });
@@ -98,7 +98,7 @@ describe('publicPaths — MCP client-ID metadata document allowlist', () => {
       'a prefix match would expose neighbouring well-known routes',
     );
     assert.equal(
-      allowlist.some((p) => p.test('/.well-known/idaria-mcp-client/../../api/v1/operator/x')),
+      allowlist.some((p) => p.test('/.well-known/idaria-mcp-client/../../api/v1/admin/x')),
       false,
     );
   });
@@ -164,9 +164,9 @@ describe('publicPaths — public MCP endpoint allowlist', () => {
     assert.equal(isPublic('/api/v1/mcpsecret'), false);
   });
 
-  it('does NOT exempt the operator MCP admin surfaces', () => {
-    assert.equal(isPublic('/api/v1/operator/mcp-servers'), false);
-    assert.equal(isPublic('/api/v1/operator/mcp-call-log'), false);
+  it('does NOT exempt the administrator MCP admin surfaces', () => {
+    assert.equal(isPublic('/api/v1/admin/mcp-servers'), false);
+    assert.equal(isPublic('/api/v1/admin/mcp-call-log'), false);
   });
 });
 

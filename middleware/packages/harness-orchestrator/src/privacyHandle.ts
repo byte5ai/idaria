@@ -57,7 +57,7 @@ export interface PrivacyTurnHandle {
   }): Promise<{ readonly digestText: string; readonly datasetId: string }>;
   /**
    * Slice 2.5 — record that a tool's raw result was passed through
-   * unmasked this turn (operator set the originating plugin's
+   * unmasked this turn (administrator set the originating plugin's
    * `_privacy_mode` to `bypass`). Drained into the user-facing receipt
    * at turn end.
    */
@@ -140,7 +140,7 @@ export interface PrivacyTurnHandle {
   v4ToolSpecs(): ReadonlyArray<PrivacyV4ToolSpec>;
   /**
    * #361 — mask PII spans in a wire-bound prompt text (user message or
-   * ingested attachment tail). `disabled` when the operator flag is off or
+   * ingested attachment tail). `disabled` when the administrator flag is off or
    * the provider predates the contract — the caller uses the original text
    * (byte-identical legacy behavior). `blocked` = failure-closed: the turn
    * MUST fail instead of sending the prompt. Repeated calls within the
@@ -249,7 +249,7 @@ export function createPrivacyTurnHandle(deps: {
   readonly turnId: string;
   /**
    * Slice 2.5 — synchronous resolver that maps a tool name to the
-   * originating plugin's agent-id IF the operator selected `bypass` for
+   * originating plugin's agent-id IF the administrator selected `bypass` for
    * that plugin (or whitelisted the tool in per-tool mode). `undefined`
    * means "guard as usual". Wired by the orchestrator from
    * `pluginConfigGet` + `nativeToolRegistry.getAgentId` +

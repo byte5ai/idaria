@@ -1,4 +1,4 @@
-// What an operator sees and stops of the runs agents started themselves
+// What an administrator sees and stops of the runs agents started themselves
 // (#2067). The library hides ephemeral workflows on purpose, so a running agent
 // discussion is visible nowhere else. This lists them with what the run itself
 // recorded (who opened it, who takes part, the topic, the conversation) and
@@ -124,7 +124,7 @@ export class ConductorDiscussionAdmin {
    * its next step boundary), then dispose of the workflow so the conversation
    * binding and the reservation go with it. When any cancel fails, nothing is
    * disposed: marking the workflow removed would hide a discussion that is
-   * still running from this very list, so the row stays and the operator
+   * still running from this very list, so the row stays and the administrator
    * retries.
    */
   async stop(workflowId: string, actor: string): Promise<StopDiscussionResult> {

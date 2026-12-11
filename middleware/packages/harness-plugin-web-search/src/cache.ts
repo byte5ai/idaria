@@ -56,7 +56,7 @@ export class TtlLruCache<V> {
   }
 
   /** Drop all entries. Useful for tests and for manual config-change
-   *  invalidation when the operator rotates an API key. */
+   *  invalidation when the administrator rotates an API key. */
   clear(): void {
     this.map.clear();
   }

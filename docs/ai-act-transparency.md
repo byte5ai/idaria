@@ -112,20 +112,20 @@ Betreibers, und der Code lässt sie zu. Setup-Felder des Orchestrator-Plugins
 | `ai_disclosure_level_overrides` | pro Kanal, Format `"telegram=concise,web=off"` |
 | `ai_disclosure_locale` | Ersatzsprache der Kennzeichnung (`de` / `en`); die Zeile folgt der Sprache der Antwort und nutzt die Einstellung nur, wenn diese nicht klar Deutsch oder Englisch ist (ADR-0320) |
 | `ai_disclosure_assistant_name` | Name, der in die Standardformulierung eingewoben wird |
-| `ai_disclosure_operator_note` | wörtlicher Zusatz, **hinter** der Kennzeichnungszeile |
+| `ai_disclosure_admin_note` | wörtlicher Zusatz, **hinter** der Kennzeichnungszeile |
 
 Auslieferungszustand ist `standard` und aktiv (`DEFAULT_AI_DISCLOSURE_POLICY`). Zwei
 Eigenschaften sichern das ab:
 
 - **`off` ist nur über explizite Betreiber-Konfiguration erreichbar.** Ein Turn kann sich
   nicht selbst stummschalten: `applyAiDisclosure` verwirft ein `off`, dessen `source`
-  nicht `operator` ist, und fällt auf den Auslieferungszustand zurück.
+  nicht `admin` ist, und fällt auf den Auslieferungszustand zurück.
 - **Der Betreiber-Zusatz kann die Kennzeichnung nur ergänzen, nie ersetzen.** Er wird
   hinter der Kennzeichnungszeile in einem eigenen Absatz ausgegeben; bei `off` existiert
   gar kein Träger, an dem er hängen könnte.
 
 Seit #648 ist die aufgelöste Haltung ablesbar: `GET /health` meldet sie pro Kanal, das
-Operator-Dashboard weist auf eine Abweichung vom Auslieferungszustand hin, und beim Boot
+Administrator-Dashboard weist auf eine Abweichung vom Auslieferungszustand hin, und beim Boot
 wird gewarnt — aber nur, wenn tatsächlich abgewichen wird.
 
 ## 6. Grenzen, ausdrücklich benannt
@@ -150,7 +150,7 @@ gibt es nicht.
 liefern pro Turn einen `channelKind` (`orchestratorDispatcher.toChannelKind` ist die
 einzige Stelle, die ihn setzt). Ein Override für `email` oder `web` wird angenommen und
 angezeigt, wirkt aber nicht — diese Turns benutzen die globale Stufe. `/health` und das
-Operator-Dashboard weisen seit #648 ausdrücklich darauf hin.
+Administrator-Dashboard weisen seit #648 ausdrücklich darauf hin.
 
 **Der Run-Trace ist Telemetrie, kein Provenienz-Record.** Er ist nicht pro Turn garantiert:
 der Graph-Sink ist optional, und `ingestRun` verweigert den Schreibvorgang, wenn kein
@@ -176,16 +176,16 @@ Streaming kommt er daher mit dem `done`-Event nach der Prüfung (Sicherheitsseit
 `toolErrors`: Tool-Name, Träger (geworfene Exception, zurückgegebener `Error:`-Text,
 MCP-Connect-Prompt), Ergebnis (zurückgehalten, redigiert, durchgereicht), Bytezahl und die
 Typen maskierter Spans. Den Fehlertext selbst enthält er nie (Sicherheitsseite: §6c). Der
-Receipt ist unter `/api/v1/operator/receipts` (auth-gated) sowie im Operator-UI abrufbar.
+Receipt ist unter `/api/v1/admin/receipts` (auth-gated) sowie im Admin-UI abrufbar.
 Fehlschläge werden gezählt und protokolliert, nie still verworfen. **Seit #758 ist der
 Record hash-verkettet und checkpoint-signiert** (Migration `0041`: `entry_hash` über
 `prev_hash` verkettet, Ed25519-Checkpoints mit Schlüssel außerhalb der DB, optionaler
 externer Anker) — eine nachträgliche Änderung bricht die Kette sichtbar. **Seit #761
-existiert die Verifikations-Fläche**: `GET /api/v1/operator/provenance/verify`,
+existiert die Verifikations-Fläche**: `GET /api/v1/admin/provenance/verify`,
 signierter JSONL-Export, ein **Offline-Verifier ohne jede Abhängigkeit** (ein Auditor
 prüft den Export mit dem out-of-band erhaltenen Public Key, ohne unserem Server zu
 vertrauen — `middleware/scripts/verify-audit-export.mjs`), und die Chain-Status-Karte
-unter `/operator/receipts`. Mechanik, Tamper-Demo und die Grenzen (Detektion statt
+unter `/admin/receipts`. Mechanik, Tamper-Demo und die Grenzen (Detektion statt
 Prävention; Zeitanker = Checkpoint-Kadenz; Pre-Chain-Ära) stehen in
 `docs/provenance-verification.md`. Die Aussage „kryptographisch nachweisbar" ist damit
 **durch Code gedeckt** — die Übernahme in öffentliche Texte (Marketing-Site, Sales)
@@ -256,10 +256,10 @@ no slot for provenance, and for plain text there is no standard a recipient woul
 actually read. Excel files are marked more coarsely than Word files. We have not
 implemented C2PA for images.
 
-idaria is self-hosted. The operator can reduce the marking per channel or switch
+idaria is self-hosted. The administrator can reduce the marking per channel or switch
 it off. That is their decision rather than ours, and we make it visible instead of
 hiding it: the resolved setting is reported by the health endpoint, and the
-operator dashboard flags any deviation from the delivered state. As delivered, the
+administrator dashboard flags any deviation from the delivered state. As delivered, the
 marking is active and complete.
 
 More about idaria: idaria.ai

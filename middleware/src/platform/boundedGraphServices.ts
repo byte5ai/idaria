@@ -33,7 +33,7 @@
  * that implement the boundary, {@link GRAPH_BOUNDARY_IMPLEMENTERS}. That is
  * the explicit form: a module on that list, reviewed in this repository.
  *
- * `graphPool` has no bounded form: it is a SQL pool, granted by the operator
+ * `graphPool` has no bounded form: it is a SQL pool, granted by the administrator
  * (`permissions.sql`, C7) and borrowed, never a read path of the boundary.
  */
 import { posix } from 'node:path';
@@ -833,7 +833,7 @@ type TreeAccess = 'none' | 'read' | 'own';
 /**
  * The access to `tree` (lower-cased: a case-insensitive filesystem store
  * resolves `Orchestrators` to the private tree). `core` and the `_*` trees
- * (operator-seeded: `_rules`, `_brand`) are read-only; a declared tree is the
+ * (administrator-seeded: `_rules`, `_brand`) are read-only; a declared tree is the
  * plugin's own; every other tree is another plugin's or nobody's.
  */
 function treeAccess(tree: string, ownTrees: ReadonlySet<string>): TreeAccess {

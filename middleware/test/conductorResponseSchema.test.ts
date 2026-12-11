@@ -4,7 +4,7 @@
  *  - `resolveAwait` refuses a response that does not match it, before anything
  *    is recorded; the await stays open and the run does not move;
  *  - a matching response resolves the await as before; no schema = no check;
- *  - the operator route answers 422 `conductor.response_invalid` with the
+ *  - the administrator route answers 422 `conductor.response_invalid` with the
  *    problems (paths and rules, never the submitted values);
  *  - publish validation refuses a schema that is not a JSON Schema.
  */
@@ -171,13 +171,13 @@ describe('#2639 POST /awaits/:awaitId/respond', () => {
       } as never,
       eventRouter: {} as never,
     };
-    app.use('/api/v1/operator/conductors', createConductorRouter(deps as never));
+    app.use('/api/v1/admin/conductors', createConductorRouter(deps as never));
     const server: Server = await new Promise((resolve) => {
       const s = app.listen(0, '127.0.0.1', () => resolve(s));
     });
     servers.push(server);
     const port = (server.address() as AddressInfo).port;
-    const res = await fetch(`http://127.0.0.1:${String(port)}/api/v1/operator/conductors/awaits/44444444-4444-4444-8444-444444444444/respond`, {
+    const res = await fetch(`http://127.0.0.1:${String(port)}/api/v1/admin/conductors/awaits/44444444-4444-4444-8444-444444444444/respond`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ response: { approved: true, reason: 'x' } }),

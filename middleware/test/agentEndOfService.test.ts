@@ -25,7 +25,7 @@ import type { AgentTombstone, ConfigStore, OrchestratorRegistry, SystemNoticeReq
 import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
 import { createAgentEndOfService } from '../src/platform/agentEndOfService.js';
 import { guardArchetypePluginUninstall } from '../src/platform/archetypeUninstallGuard.js';
-import { createOperatorAgentsRouter } from '../src/routes/operatorAgents.js';
+import { createAdminAgentsRouter } from '../src/routes/adminAgents.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
 import { signedInAs } from './_helpers/requestIdentity.js';
 
@@ -444,7 +444,7 @@ describe('agent routes: disable, delete, deleted agents, purge', () => {
     app.use(signedInAs());
     app.use(
       '/agents',
-      createOperatorAgentsRouter({
+      createAdminAgentsRouter({
         getConfigStore: () => store,
         getRegistry: () => registry,
         getChatSessionStore: () => undefined,
@@ -536,7 +536,7 @@ describe('agent routes: disable, delete, deleted agents, purge', () => {
   it('delete: end of service, then a tombstone, and the agent is in the list of deleted agents', async () => {
     const res = await call('DELETE', '/mara');
     assert.equal(res.status, 200);
-    assert.deepEqual(order, ['endOfService(mara, agent_deleted)', 'store.deleteAgent(id-mara, operator@example.com)', 'audit(agent.delete)']);
+    assert.deepEqual(order, ['endOfService(mara, agent_deleted)', 'store.deleteAgent(id-mara, admin@example.com)', 'audit(agent.delete)']);
     const tombstone = res.json['tombstone'] as Record<string, unknown>;
     assert.deepEqual([tombstone['slug'], tombstone['name'], tombstone['archetype'], tombstone['purgeable_without_confirmation']], [
       'mara',
@@ -564,7 +564,7 @@ describe('agent routes: disable, delete, deleted agents, purge', () => {
         'endOfService(hr, agent_disabled)',
         'store.updateAgent(id-hr, {"status":"disabled"})',
         'endOfService(hr, agent_deleted)',
-        'store.deleteAgent(id-hr, operator@example.com)',
+        'store.deleteAgent(id-hr, admin@example.com)',
       ],
     );
   });

@@ -506,7 +506,7 @@ describe('maskPrompt', () => {
       second.maskedText,
       followUp.replace('Marcel Wege', first.map.forward.get('Marcel Wege') ?? '?'),
     );
-    // And it is reversible, so the operator still reads the real name back.
+    // And it is reversible, so the administrator still reads the real name back.
     assert.equal(resolvePseudonyms(second.maskedText, second.map), followUp);
   });
 

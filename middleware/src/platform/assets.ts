@@ -141,7 +141,7 @@ export type AssetBundleId = keyof typeof ASSETS;
 
 /**
  * Boot-time gate. Run BEFORE `pluginCatalog.load()` in `index.ts`. On
- * failure throws an aggregated Error so the operator sees every missing
+ * failure throws an aggregated Error so the administrator sees every missing
  * bundle in one shot instead of fixing them one boot at a time.
  */
 export async function verifyAssetBundles(): Promise<void> {

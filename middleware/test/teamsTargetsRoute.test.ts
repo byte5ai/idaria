@@ -22,7 +22,7 @@ import express from 'express';
 
 import type { ConfigStore, OrchestratorRegistry } from '@idaria/orchestrator';
 
-import { createOperatorAgentsRouter } from '../src/routes/operatorAgents.js';
+import { createAdminAgentsRouter } from '../src/routes/adminAgents.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
 
 interface Targets {
@@ -50,8 +50,8 @@ describe('GET /:slug/teams/targets with a slow tenant (#2043 D8, D14)', () => {
     const app = express();
     app.use(express.json());
     app.use(
-      '/api/v1/operator/agents',
-      createOperatorAgentsRouter({
+      '/api/v1/admin/agents',
+      createAdminAgentsRouter({
         getConfigStore: () =>
           ({
             getAgentBySlug: (slug: string) =>
@@ -97,7 +97,7 @@ describe('GET /:slug/teams/targets with a slow tenant (#2043 D8, D14)', () => {
       }),
     );
     server = await listenLoopback(app);
-    baseUrl = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/api/v1/operator/agents`;
+    baseUrl = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/api/v1/admin/agents`;
   });
 
   after(async () => {
@@ -128,7 +128,7 @@ describe('GET /:slug/teams/targets with a slow tenant (#2043 D8, D14)', () => {
   });
 
   it('a search enumerates once, however many requests arrive, and a finished enumeration is served to the next request', async () => {
-    // Five polls and a second operator while the source is still paging.
+    // Five polls and a second administrator while the source is still paging.
     // (The route waits 8 s for a result; these run concurrently instead.)
     const pending = Promise.all([get('?q=safe'), get('?q=safe'), get('?chats=all'), get('?q=runde')]);
     for (let i = 0; i < 50 && chatEnumerations === 0; i += 1) await new Promise((r) => setTimeout(r, 10));

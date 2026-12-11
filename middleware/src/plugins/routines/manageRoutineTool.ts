@@ -43,12 +43,12 @@ export const MANAGE_ROUTINE_TOOL_NAME = 'manage_routine';
  * Shown when the per-turn user context is missing.
  *
  * #1086 — this used to call it "a runtime wiring issue" and send the user to
- * their operator (OM-82 / #993 phrasing, when the context was lost crossing the
+ * their administrator (OM-82 / #993 phrasing, when the context was lost crossing the
  * CLI loopback boundary; #993 fixed that transport). What is left is almost
  * always a channel no producer covers: the web chat and every channel that
  * drives its turn through `CoreApi.handleTurnStream` install a context, but an
  * adapter that calls the `chatAgent` capability directly (Telegram, Slack,
- * Discord, WhatsApp as of 2026-09) does not. There is nothing an operator can
+ * Discord, WhatsApp as of 2026-09) does not. There is nothing an administrator can
  * configure for that, so say what is true and point at the path that works.
  * Keeps the `Error:` prefix: it is the tool-error convention the orchestrator
  * and the privacy shield key on.
@@ -108,7 +108,7 @@ export interface ManageRoutineContext {
    * Cold-start authorization (default `false`). When `true`, the caller may
    * create routines that proactively message OTHER people via `targetEmail`.
    * Populated by the channel adapter from its governance source (e.g. an
-   * operator-configured allowlist). Self-targeting routines never consult
+   * administrator-configured allowlist). Self-targeting routines never consult
    * this flag.
    */
   canTargetOthers?: boolean;

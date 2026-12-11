@@ -243,7 +243,7 @@ export { verifierSummaryHasEvidence } from './toSemanticAnswer.js';
 // structured field rides `SemanticAnswer.aiDisclosure`; the same line is folded
 // into `text` (the one field connectors MUST render) by `toSemanticAnswer`. This
 // module ships the carrier, the shipping-default policy, the DE/EN text composer
-// and the first-turn-per-scope fold decision; per-turn resolution + operator
+// and the first-turn-per-scope fold decision; per-turn resolution + admin
 // setup fields land in the orchestrator in #644. Distinct from the envelope
 // marker for the API/MCP paths (#647, exported above).
 export {
@@ -397,7 +397,7 @@ export {
 export { NO_REPLY_SENTINEL, isNoReply, logNoReplyDrop } from './noReply.js';
 export { suppressNoReplyStream } from './noReplyStream.js';
 
-// Phase B+ — channel-key discovery for the /operator/channels dashboard.
+// Phase B+ — channel-key discovery for the /admin/channels dashboard.
 // Each channel-kind plugin contributes a ChannelKeyDirectory during
 // activate(); the kernel aggregates them and exposes the union over REST.
 export type {

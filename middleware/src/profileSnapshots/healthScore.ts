@@ -2,7 +2,7 @@
  * Phase 2.3 — Health-Score Pure-Function (OB-65).
  *
  * Translates an asset-level diff (snapshot vs. live) into a 0-100 health
- * score plus operator-readable suggestions. Heuristic, NOT authoritative;
+ * score plus administrator-readable suggestions. Heuristic, NOT authoritative;
  * the UI surfaces this with a tooltip making clear it's a guidance signal,
  * not an automatic reject-trigger.
  *
@@ -11,7 +11,7 @@
  *   cron worker (computes + persists) and the UI (preview without writes).
  * - Score weighted by asset-path patterns. First match wins. Default
  *   fallback weight 0.1 ("noise") so rapid churn in low-signal files
- *   (e.g. operator-curated knowledge logs) doesn't scare the operator.
+ *   (e.g. administrator-curated knowledge logs) doesn't scare the administrator.
  * - Identical paths are excluded — only added/removed/modified matter.
  * - Suggestion-IDs are stable so the UI can dedupe and React keys are
  *   well-behaved. Don't rename them without coordinating UI + Notion.
@@ -65,7 +65,7 @@ export interface HealthScoreResult {
   score: number;
   /** Per-asset signal — drives the Suggestion-list and the UI tooltip. */
   divergedAssets: ReadonlyArray<DivergedAsset>;
-  /** Operator-readable suggestions. Stable IDs for React keys. */
+  /** Administrator-readable suggestions. Stable IDs for React keys. */
   suggestions: ReadonlyArray<HealthSuggestion>;
 }
 
@@ -146,7 +146,7 @@ function buildSuggestions(
       push({
         id: 'knowledge-modified',
         severity: 'warn',
-        message: 'Operator-Knowledge drifted seit letztem Deploy',
+        message: 'Admin-Knowledge drifted seit letztem Deploy',
       });
     }
   }

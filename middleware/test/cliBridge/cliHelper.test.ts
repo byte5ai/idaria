@@ -23,7 +23,7 @@ describe('createCliHelper', () => {
    * #1085 — a helper turn is a CLI spawn like any other, and
    * `createCliHelper` builds its own deps rather than inheriting the chat
    * agent's, so the resolved binary has to be handed in explicitly. Without
-   * this forward the main chat turn runs the operator's installed CLI while
+   * this forward the main chat turn runs the administrator's installed CLI while
    * every `ask_<slug>` helper still spawns whatever PATH resolves.
    */
   it('forwards the resolved CLI binary into the helper spawn (#1085)', async () => {

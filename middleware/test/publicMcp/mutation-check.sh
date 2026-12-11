@@ -211,7 +211,7 @@ run_mutation "masking failure fails OPEN (the gate stops recording it)" "$PRIVAC
   'failed = true;|||failed = false;'
 run_mutation "the endpoint stops detecting a masking failure" "$SERVER" \
   "if (gate?.maskingFailed() === true) {|||if (false) {"
-run_mutation "the operator privacy bypass is honoured for public callers" "$PRIVACY" \
+run_mutation "the administrator privacy bypass is honoured for public callers" "$PRIVACY" \
   'checkBypass(): undefined {
       return undefined;
     },|||checkBypass(toolName: string) {
@@ -226,10 +226,10 @@ run_mutation "intern-exempt tools become publicly servable" "$PRIVACY" \
 run_mutation "the intern-exemption filter is dropped from the allowlist" "$SERVER" \
   'if (!isPubliclyServableTool(tool)) continue;|||'
 
-echo "── write capability (declaration UNION operator list) ───────────────────"
+echo "── write capability (declaration UNION administrator list) ───────────────────"
 run_mutation "write capability ignores the tool's own declaration" "$SERVER" \
   'return dispatcher.isWriteCapable(name) || binding.writeTools.includes(name);|||return binding.writeTools.includes(name);'
-run_mutation "write capability ignores the operator's write_tools list" "$SERVER" \
+run_mutation "write capability ignores the administrator's write_tools list" "$SERVER" \
   'return dispatcher.isWriteCapable(name) || binding.writeTools.includes(name);|||return dispatcher.isWriteCapable(name);'
 
 echo "── caller context propagation ───────────────────────────────────────────"

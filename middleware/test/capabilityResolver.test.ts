@@ -447,7 +447,7 @@ describe('OM-87 duplicate providers', () => {
     assert.deepEqual(iterative.unresolved, result.unresolved);
   });
 
-  it('keeps the raw colliding provides entry in the operator message', () => {
+  it('keeps the raw colliding provides entry in the administrator message', () => {
     const raw = makeCatalog([
       { id: 'A', provides: ['X@1'], requires: [], depends_on: [] },
       { id: 'B', provides: [' X@^1 '], requires: [], depends_on: [] },

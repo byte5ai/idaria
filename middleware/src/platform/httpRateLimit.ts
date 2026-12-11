@@ -3,7 +3,7 @@
  *
  * A plugin declares the budget it needs in its manifest
  * (`permissions.network.rate_limit_per_minute`); the kernel caps it. The
- * declared value is a property of the package the operator sees before
+ * declared value is a property of the package the administrator sees before
  * installing, not something a plugin raises at runtime.
  */
 

@@ -101,7 +101,7 @@ describe('missingModelFiles', () => {
 
   it('names the one file a half-finished download left out', () => {
     // The realistic failure: the directory exists and looks fetched. Reporting
-    // "model not found" would send the operator hunting for a path problem
+    // "model not found" would send the administrator hunting for a path problem
     // instead of re-running the fetch.
     const root = completeModelDir();
     rmSync(path.join(modelPath(root), 'onnx', 'model_quantized.onnx'));
@@ -144,7 +144,7 @@ describe('activate — when the capability is published', () => {
     // The whole point of #1003 was a capability that was off while the product
     // claimed otherwise. Publishing a client whose cosine scale silently
     // disables dedup would be the same bug wearing a different hat, so the
-    // number has to reach the operator at activation, not only in a manifest
+    // number has to reach the administrator at activation, not only in a manifest
     // nobody re-reads.
     const { ctx, logs } = makeCtx({ model_dir: completeModelDir() });
     const handle = await activate(ctx, { loadPipeline: fakeLoader().loadPipeline });
@@ -157,7 +157,7 @@ describe('activate — when the capability is published', () => {
 
   it('stands down instead of throwing when another provider already won', async () => {
     // Both this adapter and @idaria/embeddings are model built-ins
-    // with no secret field, i.e. both auto-installed. An operator who fetches
+    // with no secret field, i.e. both auto-installed. An administrator who fetches
     // the weights while Ollama is still configured must not get a plugin whose
     // activate() throws — a throwing activate means the plugin does not come
     // up at all.

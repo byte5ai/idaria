@@ -47,7 +47,7 @@ describe('updater env-file pinning (#432)', () => {
     const content = 'IDARIA_VERSION=v1.0.0\nA=1\nIDARIA_VERSION=v1.1.0\n';
     const result = upsertVersion(content, 'v2.0.0');
     // dotenv semantics differ between tools, so the loser is left alone rather
-    // than silently deleted — the operator can see both lines and decide.
+    // than silently deleted — the administrator can see both lines and decide.
     assert.equal(result, 'IDARIA_VERSION=v2.0.0\nA=1\nIDARIA_VERSION=v1.1.0\n');
   });
 

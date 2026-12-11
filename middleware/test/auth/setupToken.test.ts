@@ -1,5 +1,5 @@
 /**
- * Operator authorisation for the first-user wizard (`auth/setupToken.ts`).
+ * Administrator authorisation for the first-user wizard (`auth/setupToken.ts`).
  *
  * The policy is small but it decides who can become admin of a fresh
  * install, so each branch is pinned — above all the exemption: ONLY the
@@ -32,15 +32,15 @@ const OPEN: SetupTokenPolicyInput = {
 };
 
 describe('resolveSetupTokenPolicy', () => {
-  it('an operator-configured token always wins', () => {
+  it('an administrator-configured token always wins', () => {
     for (const input of [
       OPEN,
       { ...OPEN, setupRequired: false },
       { ...OPEN, desktopEmbedded: true, host: '127.0.0.1' },
     ]) {
       assert.deepEqual(
-        resolveSetupTokenPolicy({ ...input, configured: 'operator-chosen-token-123' }),
-        { kind: 'env', token: 'operator-chosen-token-123' },
+        resolveSetupTokenPolicy({ ...input, configured: 'admin-chosen-token-123' }),
+        { kind: 'env', token: 'admin-chosen-token-123' },
       );
     }
   });
@@ -202,14 +202,14 @@ describe('initSetupToken (boot wiring)', () => {
     const logs: string[] = [];
     const boot = await initSetupToken({
       ...OPEN,
-      configured: 'operator-chosen-token-123',
+      configured: 'admin-chosen-token-123',
       store,
       log: (m) => logs.push(m),
     });
-    assert.deepEqual(boot, { token: 'operator-chosen-token-123', source: 'env' });
-    assert.ok(!logs.some((l) => l.includes('operator-chosen-token-123')));
+    assert.deepEqual(boot, { token: 'admin-chosen-token-123', source: 'env' });
+    assert.ok(!logs.some((l) => l.includes('admin-chosen-token-123')));
     assert.ok(logs.some((l) => l.includes('ADMIN_SETUP_TOKEN')));
-    assert.deepEqual(store.claims, [], 'an operator token is never persisted');
+    assert.deepEqual(store.claims, [], 'an administrator token is never persisted');
   });
 
   it('desktop exempt: no token, nothing persisted', async () => {
@@ -280,11 +280,11 @@ describe('config: ADMIN_SETUP_TOKEN and IDARIA_DESKTOP_EMBEDDED', () => {
 
   it('a valid token and the desktop flag parse through', () => {
     const res = loadConfig({
-      ADMIN_SETUP_TOKEN: 'operator-chosen-token-123',
+      ADMIN_SETUP_TOKEN: 'admin-chosen-token-123',
       IDARIA_DESKTOP_EMBEDDED: 'true',
     });
     assert.equal(res.ok, true, res.output);
-    assert.match(res.output, /"token":"operator-chosen-token-123"/);
+    assert.match(res.output, /"token":"admin-chosen-token-123"/);
     assert.match(res.output, /"desktop":true/);
   });
 });

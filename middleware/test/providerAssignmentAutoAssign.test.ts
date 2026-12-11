@@ -7,7 +7,7 @@
  * for a key, finds none and never publishes chatAgent@1. `autoAssignSubscriptionCli`
  * flips that assignment to the CLI provider — but ONLY where there is nothing to
  * lose: the plugin still sits on the platform default (`llm_provider` unset or
- * `anthropic`) AND that default has no credential. An explicit operator choice
+ * `anthropic`) AND that default has no credential. An explicit administrator choice
  * is never overridden, credential or not; a plugin already on the CLI is left
  * alone (idempotent); a failing reactivate is reported, not thrown.
  */
@@ -111,7 +111,7 @@ describe('autoAssignSubscriptionCli (OM-79)', () => {
       { id: ORCH, config: { llm_provider: 'anthropic' } },
     ]);
     // A present key makes the verification `unverified` (not `no_key`), which
-    // counts as "has a credential the operator chose" — leave it alone.
+    // counts as "has a credential the administrator chose" — leave it alone.
     await vault.setMany(ORCH, {
       [providerApiKeyVaultKey('anthropic')]: 'sk-ant-test-key',
     });

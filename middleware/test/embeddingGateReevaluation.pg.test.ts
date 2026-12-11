@@ -334,7 +334,7 @@ describe('#440 in-place gate re-evaluation (real Postgres)', { skip: !pgAvailabl
     // THE Decision-2 case. A deployment sitting on the documented
     // `blocked/column-width-mismatch` (768-wide columns, a 1536-wide provider)
     // upgrades and restarts. The rewrite is destructive and there is no
-    // operator in the loop on this path, so it must not happen — even with
+    // administrator in the loop on this path, so it must not happen — even with
     // `auto_migrate_vector_columns` at its default 'true'.
     for (const autoMigrateVectorColumns of [true, false]) {
       await freshSchema({
@@ -369,7 +369,7 @@ describe('#440 in-place gate re-evaluation (real Postgres)', { skip: !pgAvailabl
   });
 
   it('runs the migration for a CONFIRMED switch, still without ending the pool', async () => {
-    // Same starting point as the boot case above, one difference: an operator
+    // Same starting point as the boot case above, one difference: an admin
     // ticked `confirmDiscardVectors` in the admin UI, so the route hands the
     // capability to this one evaluation.
     await freshSchema({
@@ -427,7 +427,7 @@ describe('#440 in-place gate re-evaluation (real Postgres)', { skip: !pgAvailabl
     // of `reevaluate` AFTER the permitting verdict was published and AFTER the
     // previous sweep had been stopped and `backfill`/`backfillClient` cleared:
     // writes ON, nothing re-earning the corpus, and the admin route telling the
-    // operator the switch failed.
+    // administrator the switch failed.
     await freshSchema({
       nodesWithVectors: 1,
       registry: { modelId: 'ollama:nomic-embed-text', dimensions: 768 },

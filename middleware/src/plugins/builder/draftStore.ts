@@ -312,7 +312,7 @@ export class DraftStore {
   /**
    * Owner-agnostic lookup by draft id. Used by the Phase-2.2.5
    * profileLoader to decide whether a `profile_id` refers to a Builder-
-   * Draft (has a row here, no matter which operator owns it) or a
+   * Draft (has a row here, no matter which administrator owns it) or a
    * Bootstrap-Profile / unknown id (no row → fall back to registry-wide
    * pin semantics).
    *
@@ -343,7 +343,7 @@ export class DraftStore {
    * version) tuple; multiple drafts can pin the same agent_id only via
    * Edit-from-Store re-publish with a version bump. `ORDER BY
    * updated_at DESC LIMIT 1` resolves that to "the most recently
-   * published version" — what the operator expects when they click
+   * published version" — what the administrator expects when they click
    * Edit on the store-card.
    */
   async findByPublishedAgentId(
@@ -616,7 +616,7 @@ export class DraftStore {
       // v2 → v4: rename installed_agent_id → published_agent_id and add
       // issue-reporting tables. TODO(2026-08-01): Remove the rename branches
       // once the eigene Instanz is on v3+ — replace with a fatal error
-      // directing operators to restore from `.bak-v2-*` backup.
+      // directing administrators to restore from `.bak-v2-*` backup.
       await this.backupBeforeV3(db);
       db.transaction(() => {
         this.renameInstalledToPublished(db);
@@ -641,7 +641,7 @@ export class DraftStore {
 
     if (current === CURRENT_SCHEMA_VERSION) {
       // Idempotent re-open. Still validate the schema — protects against an
-      // operator who pinned user_version by hand without running the
+      // administrator who pinned user_version by hand without running the
       // migration.
       this.assertSchemaIntegrity(db);
       return;

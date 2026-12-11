@@ -62,7 +62,7 @@ it:
 | Enforcing code paths behind each security claim | [`security-architecture.md`](security-architecture.md) |
 | Plugin development | [`creating-plugins.md`](creating-plugins.md) |
 | Upgrade steps | [`upgrading.md`](upgrading.md) |
-| Operator UI visual language | [`design.md`](design.md) |
+| Admin UI visual language | [`design.md`](design.md) |
 
 A change that adds a default, a limit or a caveat to a capability updates the
 linked document, and the README only when the one-sentence claim itself

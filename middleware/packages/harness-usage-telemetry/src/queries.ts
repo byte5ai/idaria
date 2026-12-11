@@ -155,7 +155,7 @@ function windowClause(w: UsageWindow, params: unknown[], bucketing?: Bucketing):
     params.push(w.since);
     const since = `$${params.length}::timestamptz`;
     if (bucketing) {
-      // #1396 — floor to the bucket start in the operator's zone, so the
+      // #1396 — floor to the bucket start in the administrator's zone, so the
       // first bar covers a whole day (or hour) and the KPI totals cover
       // exactly the span the chart shows.
       params.push(bucketing.timeZone);

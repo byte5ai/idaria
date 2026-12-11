@@ -169,7 +169,7 @@ describe('auth cookie Secure — an untrusted hop cannot set it', () => {
 });
 
 describe('auth cookie Secure — a trusted hop can set it', () => {
-  it('honours x-forwarded-proto from a proxy the operator named', async () => {
+  it('honours x-forwarded-proto from a proxy the administrator named', async () => {
     // The test client connects over loopback, so `loopback` makes it the
     // trusted hop — the shape of a desktop install, where the shell really is
     // the proxy. Its header is believed; the case above shows that naming any
@@ -198,7 +198,7 @@ describe('auth cookie Secure — a trusted hop can set it', () => {
   });
 });
 
-describe('PUBLIC_SCHEME — the operator declaration', () => {
+describe('PUBLIC_SCHEME — the administrator declaration', () => {
   it('`https` marks every auth cookie Secure behind a proxy that sets no header', async () => {
     // The failure mode narrowing `trust proxy` cannot reach: TLS is terminated
     // upstream, the proxy says nothing, and the connection here is plain HTTP.

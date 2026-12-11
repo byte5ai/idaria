@@ -173,11 +173,11 @@ interface Harness {
   /** Names of the handlers that ran, in order. */
   readonly ran: string[];
   readonly nativeToolRegistry: NativeToolRegistry;
-  /** ADR-0407 — the operator's grant rows of the calling plugin, live. */
-  readonly operatorGrants: Set<string>;
+  /** ADR-0407 — the administrator's grant rows of the calling plugin, live. */
+  readonly adminGrants: Set<string>;
   /** The sandbox scope the kernel stated for each `execute` that ran. */
   readonly executeScopes: (string | undefined)[];
-  /** #2523 — how often the operator's grant was read. */
+  /** #2523 — how often the administrator's grant was read. */
   readonly grantReads: () => number;
 }
 
@@ -186,7 +186,7 @@ function harness(
   opts: {
     registry?: boolean;
     inCatalog?: boolean;
-    operatorGrants?: readonly string[];
+    adminGrants?: readonly string[];
     /** #2523 — the grant read rejects, as a database that is down would. */
     grantReadFails?: boolean;
     /** #2524 — the context an `onMigrate` hook gets instead of the runtime one. */
@@ -195,14 +195,14 @@ function harness(
 ): Harness {
   const nativeToolRegistry = new NativeToolRegistry();
   const ran: string[] = [];
-  const operatorGrants = new Set<string>(opts.operatorGrants ?? []);
+  const adminGrants = new Set<string>(opts.adminGrants ?? []);
   const executeScopes: (string | undefined)[] = [];
   let grantReads = 0;
   const kernelCapabilityGrantStore: PluginKernelCapabilityGrantStore = {
     listForPlugin: (pluginId) => {
       grantReads += 1;
       if (opts.grantReadFails === true) return Promise.reject(new Error('database down'));
-      return Promise.resolve(pluginId === CALLER ? new Set(operatorGrants) : new Set());
+      return Promise.resolve(pluginId === CALLER ? new Set(adminGrants) : new Set());
     },
     grant: () => Promise.resolve(),
     revoke: () => Promise.resolve(false),
@@ -348,7 +348,7 @@ function harness(
     grantsOf,
     ran,
     nativeToolRegistry,
-    operatorGrants,
+    adminGrants,
     executeScopes,
     grantReads: () => grantReads,
   };
@@ -783,32 +783,32 @@ describe('the services the decision rests on are not a plugin\'s to read or repl
   });
 });
 
-describe('ADR-0407 — a kernel capability the operator granted the plugin', () => {
+describe('ADR-0407 — a kernel capability the administrator granted the plugin', () => {
   const SANDBOX = kernelCapabilityGrantId('sandbox');
   const declaring = { kernelCapabilities: [SANDBOX] };
 
   it('runs without an agent, in the plugin\'s own sandbox', async () => {
-    const h = harness(declaring, { operatorGrants: [SANDBOX] });
+    const h = harness(declaring, { adminGrants: [SANDBOX] });
     assert.equal(await h.invoke(EXECUTE), 'execute: ok');
     assert.deepEqual(h.executeScopes, [`plugin:${CALLER}`]);
   });
 
-  it('is nothing without the operator: a declaration alone, or a grant the manifest does not declare', async () => {
+  it('is nothing without the administrator: a declaration alone, or a grant the manifest does not declare', async () => {
     const declaredOnly = harness(declaring);
     await assertRefused(declaredOnly, () => declaredOnly.invoke(EXECUTE), NEEDS_AGENT);
-    const undeclared = harness({}, { operatorGrants: [SANDBOX] });
+    const undeclared = harness({}, { adminGrants: [SANDBOX] });
     await assertRefused(undeclared, () => undeclared.invoke(EXECUTE), NEEDS_AGENT);
   });
 
   it('stops at the next call once revoked', async () => {
-    const h = harness(declaring, { operatorGrants: [SANDBOX] });
+    const h = harness(declaring, { adminGrants: [SANDBOX] });
     assert.equal(await h.invoke(EXECUTE), 'execute: ok');
-    h.operatorGrants.clear();
+    h.adminGrants.clear();
     await assertRefused(h, () => h.invoke(EXECUTE), NEEDS_AGENT);
   });
 
   it('covers only the tools of the granted capability', async () => {
-    const h = harness(declaring, { operatorGrants: [SANDBOX] });
+    const h = harness(declaring, { adminGrants: [SANDBOX] });
     await assertRefused(h, () => h.invoke('list_triggers'), NEEDS_AGENT);
     await assertRefused(h, () => h.invoke(DELIVER_DATA), NEEDS_AGENT);
     await assertRefused(h, () => h.invoke(FIND_FREE_SLOTS), OWN_LOOP_ONLY);
@@ -817,13 +817,13 @@ describe('ADR-0407 — a kernel capability the operator granted the plugin', () 
 
   it("inside another agent's turn it runs in the plugin's sandbox, never the turn's", async () => {
     // `stranger` does not hold the calling plugin: the call is on the plugin's account.
-    const h = harness(declaring, { operatorGrants: [SANDBOX] });
+    const h = harness(declaring, { adminGrants: [SANDBOX] });
     assert.equal(await h.inTurn('stranger', () => h.invoke(EXECUTE)), 'execute: ok');
     assert.deepEqual(h.executeScopes, [`plugin:${CALLER}`]);
   });
 
   it("does not widen a call that runs for an agent: that agent's grant decides", async () => {
-    const h = harness(declaring, { operatorGrants: [SANDBOX] });
+    const h = harness(declaring, { adminGrants: [SANDBOX] });
     await assertRefused(h, () => h.inTurn('plain', () => h.invoke(EXECUTE)), NOT_HELD);
     // An agent that holds the sandbox runs it in the turn's own scope.
     assert.equal(await h.inTurn('dev', () => h.invoke(EXECUTE)), 'execute: ok');
@@ -831,22 +831,22 @@ describe('ADR-0407 — a kernel capability the operator granted the plugin', () 
   });
 
   it('serves a system function that names no agent as well', async () => {
-    const h = harness({ ...declaring, kind: 'system-function' }, { operatorGrants: [SANDBOX] });
+    const h = harness({ ...declaring, kind: 'system-function' }, { adminGrants: [SANDBOX] });
     assert.equal(await h.invoke(EXECUTE), 'execute: ok');
     assert.deepEqual(h.executeScopes, [`plugin:${CALLER}`]);
   });
 
-  it('#2524 — is not in effect in onMigrate: the hook runs before the operator granted the new version', async () => {
-    const h = harness(declaring, { operatorGrants: [SANDBOX], migration: true });
+  it('#2524 — is not in effect in onMigrate: the hook runs before the administrator granted the new version', async () => {
+    const h = harness(declaring, { adminGrants: [SANDBOX], migration: true });
     await assertRefused(h, () => h.invoke(EXECUTE), NEEDS_AGENT);
     assert.equal(h.grantReads(), 0, 'the migration context has no grant store to read');
     // The same plugin, granted, runs it at runtime.
-    const runtime = harness(declaring, { operatorGrants: [SANDBOX] });
+    const runtime = harness(declaring, { adminGrants: [SANDBOX] });
     assert.equal(await runtime.invoke(EXECUTE), 'execute: ok');
   });
 
   it("#2523 — is read only where it can decide: on the plugin's own account", async () => {
-    const h = harness(declaring, { operatorGrants: [SANDBOX] });
+    const h = harness(declaring, { adminGrants: [SANDBOX] });
     // An agent that holds the plugin decides by its own grant: no read.
     await assertRefused(h, () => h.inTurn('plain', () => h.invoke(EXECUTE)), NOT_HELD);
     assert.equal(await h.inTurn('dev', () => h.invoke(EXECUTE)), 'execute: ok');
@@ -858,7 +858,7 @@ describe('ADR-0407 — a kernel capability the operator granted the plugin', () 
   });
 
   it('#2523 — a system function in an agent turn is decided by that agent, without a read', async () => {
-    const h = harness({ ...declaring, kind: 'system-function' }, { operatorGrants: [SANDBOX] });
+    const h = harness({ ...declaring, kind: 'system-function' }, { adminGrants: [SANDBOX] });
     // `plain` holds the plugin but not the sandbox; `stranger` holds the sandbox.
     await assertRefused(h, () => h.inTurn('plain', () => h.invoke(EXECUTE)), NOT_HELD);
     assert.equal(await h.inTurn('stranger', () => h.invoke(EXECUTE)), 'execute: ok');
@@ -866,7 +866,7 @@ describe('ADR-0407 — a kernel capability the operator granted the plugin', () 
   });
 
   it('#2523 — a grant read that fails refuses the call with the usual reason', async () => {
-    const h = harness(declaring, { operatorGrants: [SANDBOX], grantReadFails: true });
+    const h = harness(declaring, { adminGrants: [SANDBOX], grantReadFails: true });
     const warnings = await capturingWarnings(() => assertRefused(h, () => h.invoke(EXECUTE), NEEDS_AGENT));
     assert.equal(h.grantReads(), 1);
     assert.ok(warnings.some((l) => /grant read for '@acme\/caller' failed: database down/.test(l)), warnings.join('\n'));

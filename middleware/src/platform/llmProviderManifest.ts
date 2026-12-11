@@ -92,7 +92,7 @@ function parseModel(raw: unknown): ModelInfo {
 
 /**
  * #1033 — optional `effort_levels` / `effort_default` on a model entry. A
- * level outside the contract vocabulary is a manifest error (the operator UI
+ * level outside the contract vocabulary is a manifest error (the admin UI
  * would otherwise offer a value no adapter can send); a default that is not
  * among the declared levels is one too, for the same reason.
  */
@@ -243,7 +243,7 @@ function parseQuirks(raw: unknown): ProviderQuirks | undefined {
   };
 }
 
-/** Parse the optional `policy` block (operator-UI compliance hints + the
+/** Parse the optional `policy` block (admin-UI compliance hints + the
  *  keyless flag). All fields optional; non-booleans are ignored so a typo can't
  *  flip a default. */
 function parsePolicy(raw: unknown): ProviderPolicy | undefined {

@@ -1,13 +1,13 @@
 import { TURN_TIME_ZONE } from '@idaria/orchestrator';
 
-import type { DirectMessageGrantStore } from '../channels/operatorDirectSend/grantStore.js';
+import type { DirectMessageGrantStore } from '../channels/adminDirectSend/grantStore.js';
 import {
   parsePolicyBody,
   policyView,
   type DirectMessagePolicy,
   type DirectMessagePolicyView,
   type DirectMessagesDeclaration,
-} from '../channels/operatorDirectSend/policy.js';
+} from '../channels/adminDirectSend/policy.js';
 import type { PluginCatalog } from '../plugins/manifestLoader.js';
 
 /**
@@ -50,7 +50,7 @@ export interface DirectMessagesGrantView {
   readonly granted_by: string | null;
   readonly granted_at: string | null;
   /** A row exists whose policy the kernel cannot read, or the read failed:
-   *  nothing is in effect, and the operator should grant again. */
+   *  nothing is in effect, and the administrator should grant again. */
   readonly unreadable: boolean;
 }
 

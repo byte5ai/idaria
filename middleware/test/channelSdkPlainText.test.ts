@@ -245,8 +245,8 @@ describe('AI disclosure frequency (#2087)', () => {
     }
   });
 
-  it('off removes everything (operator source only)', () => {
-    const r = applyAiDisclosure('x', { policy: { level: 'off', source: 'operator' } });
+  it('off removes everything (administrator source only)', () => {
+    const r = applyAiDisclosure('x', { policy: { level: 'off', source: 'admin' } });
     assert.deepEqual(r, { text: 'x' });
   });
 });

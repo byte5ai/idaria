@@ -5,7 +5,7 @@
  * decided `safe-cleartext` or `sensitive-masked` from JSON shape + per-column
  * value statistics ALONE — no domain, tool, or schema knowledge (FR-005), so
  * the classifier is generic across every current and future tool (FR-025).
- * The one exception is opt-in and the operator's: a field listed in
+ * The one exception is opt-in and the administrator's: a field listed in
  * `non_personal_fields` for its source tool may clear as a `label` (#1556).
  *
  * The allowlist (S1–S5) is the ONLY path to `safe-cleartext`; anything not
@@ -55,7 +55,7 @@ export const DEFAULT_THRESHOLDS: ClassifierThresholds = {
 export type DetectorBooster = (value: string) => boolean;
 
 /**
- * #1556 — the operator's `non_personal_fields` rule: does `path`, in rows that
+ * #1556 — the administrator's `non_personal_fields` rule: does `path`, in rows that
  * came from `sources` (tool + scope), hold labels that are no personal data (a
  * department, a job position)? True only when every source is covered. See
  * `nonPersonalFields.ts`.
@@ -163,12 +163,12 @@ function detectableText(v: unknown): string | undefined {
 }
 
 /**
- * #1556 — the `label` type, reached ONLY through an operator rule: every
+ * #1556 — the `label` type, reached ONLY through an administrator rule: every
  * present value is a string or a many2one pair. The shape alone never gets
  * here — a pair can hold a person (`partner_id: [12, "Jonas Weber"]`) as well
- * as a department, so without the operator's word it stays `unknown`.
+ * as a department, so without the administrator's word it stays `unknown`.
  */
-function isOperatorLabel(present: ReadonlyArray<unknown>): boolean {
+function isAdminLabel(present: ReadonlyArray<unknown>): boolean {
   // Odoo sends `false` for an unset many2one: no value, not a reason to mask.
   const values = present.filter((v) => v !== false);
   return values.length > 0 && values.every((v) => typeof v === 'string' || isLabelPair(v));
@@ -180,7 +180,7 @@ function classifyField(
   rowCount: number,
   thresholds: ClassifierThresholds,
   detector: DetectorBooster | undefined,
-  operatorCleared: boolean,
+  adminCleared: boolean,
 ): FieldClassification {
   const present = column.filter((v) => v !== null && v !== undefined);
   const distinctCount = new Set(present.map(distinctKey)).size;
@@ -205,12 +205,12 @@ function classifyField(
     detectorHit,
   };
 
-  // #1556 — an operator rule outranks the shape rules for its field, but not
+  // #1556 — an administrator rule outranks the shape rules for its field, but not
   // the detector below: a value the detector flags still masks the field.
   // A detector hit makes it no label at all, so neither the receipt nor a
   // later verb can treat the field as cleared.
   const type =
-    operatorCleared && !detectorHit && isOperatorLabel(present)
+    adminCleared && !detectorHit && isAdminLabel(present)
       ? 'label'
       : resolveType(present, distinctCount, cardinalityRatio, thresholds);
 

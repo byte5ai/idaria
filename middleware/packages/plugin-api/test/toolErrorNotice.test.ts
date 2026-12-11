@@ -2,7 +2,7 @@
  * The withheld tool-error notice — what a model sees in place of an exception
  * message. The contract under test: the notice NEVER carries the exception
  * text, only the exception's class name, a sanitised error code and a log
- * reference an operator can grep for. Every producer that turns a caught
+ * reference an administrator can grep for. Every producer that turns a caught
  * exception into a tool result (the kernel's dispatch seams and the in-tree
  * tool wrappers) builds it through these helpers, so a drift here reopens the
  * leak everywhere at once.
@@ -199,7 +199,7 @@ describe('refusals (#1343)', () => {
   const BLOCKED =
     "plugin '@idaria/agent-seo-analyst' is not permitted to reach '10.0.0.5' — is a private, " +
     'loopback, link-local or otherwise non-public address (audit mode: public-web). The ' +
-    'requested URL was NOT analysed — ask the operator to widen the audit mode or add the ' +
+    'requested URL was NOT analysed — ask the administrator to widen the audit mode or add the ' +
     'host to the allow-list.';
 
   it('passes a ToolRefusalError message to the model, without "outcome is unknown"', () => {

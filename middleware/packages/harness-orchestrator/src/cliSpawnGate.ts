@@ -1,7 +1,7 @@
 /**
  * The permission gate for every `claude` CLI process idaria spawns (#1007).
  *
- * Two call sites spawn the official CLI on the operator's subscription:
+ * Two call sites spawn the official CLI on the administrator's subscription:
  *
  *   1. `cliChatAgent.ts` — Shape 3, the CLI owns the agent loop and reaches
  *      idaria's tools over a loopback MCP server.
@@ -10,8 +10,8 @@
  *      verifier-judge. It serves NO tools at all.
  *
  * OM-81 (#991) closed the gate on the first path only. The second kept the
- * CLI's full default tool set, the operator's `settings.json` (including
- * `hooks`, which run shell commands whenever a tool fires) and the operator's
+ * CLI's full default tool set, the administrator's `settings.json` (including
+ * `hooks`, which run shell commands whenever a tool fires) and the administrator's
  * MCP servers — while its prompts are assembled from end-user chat text and
  * uploaded documents. Read-only built-ins never prompt for permission, so
  * injected text could read host files and return them inside a "summary"
@@ -56,7 +56,7 @@
  *                          hold the boundary on their own — `--restricted` is
  *                          the third layer, not the first.
  *   --strict-mcp-config    Only the MCP servers in `--mcp-config` — never the
- *                          operator's own.
+ *                          administrator's own.
  *
  * Credentials are unaffected by all of this: the CLI reads them from
  * `CLAUDE_CONFIG_DIR` / the keychain, not from settings files, and
@@ -67,9 +67,9 @@
  * discovery, and only `--bare` skips it. Both call sites therefore spawn with
  * `cwd` set to an empty temp directory so no project memory file is in scope,
  * and (spec 2042 §5.10) with `HOME` and `CLAUDE_CONFIG_DIR` pointing to the
- * kernel's CLI profile, which holds only the login, so the operator's
+ * kernel's CLI profile, which holds only the login, so the administrator's
  * `~/.claude/CLAUDE.md` is not read either (`cliProfile.ts`; in mode `auto`
- * on a keychain login the profile stays inherited until the operator signs
+ * on a keychain login the profile stays inherited until the administrator signs
  * in once more, and the boot log says so).
  */
 import { execFile } from 'node:child_process';

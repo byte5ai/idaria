@@ -1,10 +1,10 @@
 /**
- * Route harness for the facilitator suites: the operator agents, channels
+ * Route harness for the facilitator suites: the administrator agents, channels
  * and builder routers over fakes that record every mutating call.
  *
  * Originally part of: #2060 — write-time refusals for facilitator-kind agents (spec 2043 §2.3).
  *
- * Every omission an operator could try to configure is refused by the route
+ * Every omission an administrator could try to configure is refused by the route
  * that would write it, with a stable `error`/`omission` pair and a message
  * that says why, and WITHOUT a write. The fakes record every mutating call,
  * so "refused" also means "nothing changed".
@@ -21,9 +21,9 @@ import { SnapshotRoutingView } from '@idaria/orchestrator';
 import type { AgentGraphStore, AgentRow, ConfigStore, OrchestratorRegistry } from '@idaria/orchestrator';
 
 import { createAgentBuilderRouter } from '../../src/routes/agentBuilder.js';
-import { createOperatorDefaultAgentsRouter } from '../../src/routes/managementLayer.js';
-import { createOperatorAgentsRouter } from '../../src/routes/operatorAgents.js';
-import { createOperatorChannelsRouter } from '../../src/routes/operatorChannels.js';
+import { createAdminDefaultAgentsRouter } from '../../src/routes/managementLayer.js';
+import { createAdminAgentsRouter } from '../../src/routes/adminAgents.js';
+import { createAdminChannelsRouter } from '../../src/routes/adminChannels.js';
 import { listenLoopback } from './listenLoopback.js';
 import { signedInAs } from './requestIdentity.js';
 import { FakeConfigRevisions } from './fakeConfigRevisions.js';
@@ -190,7 +190,7 @@ export function routesHarness(): RoutesHarness {
     app.use(signedInAs());
     app.use(
       '/agents',
-      createOperatorAgentsRouter({
+      createAdminAgentsRouter({
         getConfigStore: () => store(),
         getRegistry: () => registry,
         getChatSessionStore: () => undefined,
@@ -228,14 +228,14 @@ export function routesHarness(): RoutesHarness {
     );
     app.use(
       '/default-agents',
-      createOperatorDefaultAgentsRouter({
+      createAdminDefaultAgentsRouter({
         getConfigStore: () => store(),
         getRegistry: () => registry,
       }),
     );
     app.use(
       '/channels',
-      createOperatorChannelsRouter({
+      createAdminChannelsRouter({
         getConfigStore: () => store(),
         getRegistry: () => registry,
         getDirectoryRegistry: () => ({ list: () => [], types: () => [] }) as never,

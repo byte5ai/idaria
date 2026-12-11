@@ -191,9 +191,9 @@ const RETIRED_CLAIMS = [
   'withheld like any answer with an unconfirmed claim',
 ] as const;
 
-/** Retired sentences in operator- and API-caller-facing files outside the
+/** Retired sentences in administrator- and API-caller-facing files outside the
  *  public claim files, each kept to one line of its file. */
-const RETIRED_OPERATOR_CLAIMS: ReadonlyArray<readonly [file: string, phrase: string]> = [
+const RETIRED_ADMIN_CLAIMS: ReadonlyArray<readonly [file: string, phrase: string]> = [
   // The prompt mask covers the turn's own model requests, not every copy.
   ['middleware/packages/harness-plugin-privacy-guard/manifest.yaml', 'every LLM-bound copy of the turn'],
   // The shield keeps the raw results of data-source tools from the model; the
@@ -214,7 +214,7 @@ const RETIRED_OPERATOR_CLAIMS: ReadonlyArray<readonly [file: string, phrase: str
 ];
 
 describe('public security claims match the enforced behaviour', () => {
-  it('retired overclaims are gone from the README, the architecture docs, CITATION.cff, the ADR notes, the operator setup texts and the MCP endpoint guide', () => {
+  it('retired overclaims are gone from the README, the architecture docs, CITATION.cff, the ADR notes, the administrator setup texts and the MCP endpoint guide', () => {
     const hits: string[] = [];
     for (const file of PUBLIC_CLAIM_FILES) {
       const text = flatten(read(file)).toLowerCase();
@@ -222,7 +222,7 @@ describe('public security claims match the enforced behaviour', () => {
         if (text.includes(phrase.toLowerCase())) hits.push(`${file}: "${phrase}"`);
       }
     }
-    for (const [file, phrase] of RETIRED_OPERATOR_CLAIMS) {
+    for (const [file, phrase] of RETIRED_ADMIN_CLAIMS) {
       if (flatten(read(file)).toLowerCase().includes(phrase.toLowerCase())) {
         hits.push(`${file}: "${phrase}"`);
       }
@@ -486,7 +486,7 @@ describe('public security claims match the enforced behaviour', () => {
       read('docs/security-architecture.md').includes('`persistFailures`'),
       'docs/security-architecture.md must name the receipt failure counter',
     );
-    const receiptSentences = sentencesMentioning(read(TRUST_DOC), '`/operator/receipts`');
+    const receiptSentences = sentencesMentioning(read(TRUST_DOC), '`/admin/receipts`');
     assert.ok(
       receiptSentences.some((sentence) => /best-effort/i.test(sentence)),
       `docs/trust-and-privacy.md must say that receipts are written best-effort; mentions: ${JSON.stringify(receiptSentences)}`,

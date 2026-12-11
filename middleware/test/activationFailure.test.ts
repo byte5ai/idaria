@@ -22,7 +22,7 @@ import {
 import { computeReadiness } from '../src/plugins/readiness.js';
 
 /**
- * #1456 — an activation failure is recorded with an operator-facing CODE next
+ * #1456 — an activation failure is recorded with an administrator-facing CODE next
  * to the raw developer message, classified from the error object.
  */
 
@@ -40,7 +40,7 @@ function entry(over: Partial<InstalledAgent> = {}): InstalledAgent {
 }
 
 describe('classifyActivationError (#1456)', () => {
-  it('maps the two reproductions of the issue to operator actions', () => {
+  it('maps the two reproductions of the issue to administrator actions', () => {
     assert.equal(
       classifyActivationError(new ServiceNotDeclaredError(ID, 'entityRefBus')),
       'capability_not_declared',
@@ -51,7 +51,7 @@ describe('classifyActivationError (#1456)', () => {
     );
   });
 
-  it('separates the author defect from the operator consent on SQL', () => {
+  it('separates the author defect from the administrator consent on SQL', () => {
     assert.equal(
       classifyActivationError(new SqlPermissionError(ID, 'sql.ledger', 'undeclared')),
       'capability_not_declared',

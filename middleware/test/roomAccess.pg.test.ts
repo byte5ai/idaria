@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 
 import { Pool } from 'pg';
 
+import { applyAdminRenameMigration } from './_helpers/adminRenameMigration.js';
 import { probePgTest } from './_helpers/pgTestDb.js';
 
 import { AgentTeamStore } from '../src/agentTeams/agentTeamStore.js';
@@ -58,6 +59,8 @@ describe('room access (pg, ADR-0389)', { skip: !pgAvailable }, () => {
       await pool.query(sql);
       await pool.query(sql);
     }
+    // The files above write the names of their time; core 0160 gives them today's.
+    await applyAdminRenameMigration(pool, SCHEMA);
     // Count the statements the store sends (one batch per cover).
     const counting = new Proxy(pool, {
       get(target, prop, receiver) {

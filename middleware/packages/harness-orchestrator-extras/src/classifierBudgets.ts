@@ -62,7 +62,7 @@ export const VERDICT_JUDGE_REASONING = { effort: 'low', thinking: 'off' } as con
 /**
  * Budget for the topic detector's `continue` / `reset` / `unsure` call +
  * thinking. Its model is `topic_classifier_model` (Haiku 4.5 by default),
- * which an operator may point at an always-thinking model. With the old 64
+ * which an administrator may point at an always-thinking model. With the old 64
  * tokens such a model spent them all on thinking, the reply was empty, and
  * every ambiguous follow-up became `unsure` (the user is asked each time).
  * It sends {@link VERDICT_JUDGE_REASONING} like the verdict judges.

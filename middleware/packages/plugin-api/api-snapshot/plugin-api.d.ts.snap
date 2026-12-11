@@ -117,6 +117,114 @@ routeCallerHolds(req: unknown, scopeId: string): Promise<RouteScopeCheck>;
 turnAudienceHolds(scopeId: string): Promise<TurnScopeCheck>;
 }
 
+// ===== adminDirectSend.d.ts =====
+export declare const ADMIN_DIRECT_SEND_SERVICE_NAME = "adminDirectSend";
+export declare const ADMIN_DIRECT_SEND_MAX_TEXT_LENGTH = 4000;
+export declare const ADMIN_DIRECT_SEND_MAX_IDEMPOTENCY_KEY_LENGTH = 200;
+export declare const ADMIN_DIRECT_SEND_PURPOSE_PATTERN = "^[a-z0-9_-]{1,64}$";
+export interface AdminDirectSendRequest {
+readonly agentSlug: string;
+readonly channelType: string;
+readonly personId: string;
+readonly message: {
+readonly text: string;
+};
+readonly idempotencyKey: string;
+readonly dryRun?: boolean;
+readonly purpose?: string;
+}
+export type AdminDirectSendRefusalCode =
+'not_granted'
+| 'agent_not_allowed'
+| 'recipient_not_allowed'
+| 'no_identity'
+| 'in_model_turn'
+| 'invalid_request'
+| 'idempotency_conflict'
+| 'in_flight'
+| 'unavailable';
+export type AdminDirectSendDeferralCode =
+'outside_window'
+| 'daily_limit'
+| 'daily_limit_total'
+| 'rate_limit';
+export type AdminDirectSendUnreachableCode =
+'person_not_found'
+| 'person_inactive'
+| 'user_not_found'
+| 'app_not_installed'
+| 'blocked'
+| 'channel_error'
+| 'outcome_unknown';
+export type AdminDirectSendOutcome = {
+readonly outcome: 'delivered';
+readonly messageId?: string;
+readonly conversationId?: string;
+readonly deliveredAt: string;
+readonly replayed: boolean;
+}
+| {
+readonly outcome: 'would_deliver';
+} | {
+readonly outcome: 'deferred';
+readonly code: AdminDirectSendDeferralCode;
+readonly notBefore: string;
+readonly message: string;
+} | {
+readonly outcome: 'refused';
+readonly code: AdminDirectSendRefusalCode;
+readonly message: string;
+} | {
+readonly outcome: 'unreachable';
+readonly code: AdminDirectSendUnreachableCode;
+readonly message: string;
+};
+export type AdminDirectSendWeekday = 1 | 2 | 3 | 4 | 5 | 6 | 7;
+export interface AdminDirectSendWindow {
+readonly timezone: string;
+readonly weekdays: readonly AdminDirectSendWeekday[];
+readonly from: string;
+readonly until: string;
+}
+export type AdminDirectSendRecipients =
+{
+readonly mode: 'list';
+readonly personIds: readonly string[];
+}
+| {
+readonly mode: 'directory';
+};
+export interface AdminDirectSendPolicy {
+readonly channelTypes: readonly string[];
+readonly agentSlugs: readonly string[];
+readonly recipients: AdminDirectSendRecipients;
+readonly dailyLimitPerRecipient: number;
+readonly dailyLimitTotal?: number;
+readonly ratePerMinute: number;
+readonly window: AdminDirectSendWindow;
+}
+export interface AdminDirectSendCorrelation {
+readonly runId?: string;
+readonly stepId?: string;
+readonly purpose?: string;
+}
+export interface AdminDirectSendRecord {
+readonly id: string;
+readonly agentSlug: string;
+readonly channelType: string;
+readonly personId: string;
+readonly at: string;
+readonly dryRun: boolean;
+readonly outcome: 'delivered' | 'would_deliver' | 'deferred' | 'refused' | 'unreachable' | 'sending';
+readonly code?: AdminDirectSendDeferralCode | AdminDirectSendRefusalCode | AdminDirectSendUnreachableCode;
+readonly messageId?: string;
+readonly correlation?: AdminDirectSendCorrelation;
+}
+export interface AdminDirectSendService {
+send(request: AdminDirectSendRequest): Promise<AdminDirectSendOutcome>;
+policy(): Promise<AdminDirectSendPolicy | undefined>;
+}
+
 // ===== agentDirectory.d.ts =====
 export declare const AGENT_DIRECTORY_SERVICE_NAME = "agentDirectory";
 export interface AgentDirectoryRequest {
@@ -1528,7 +1636,7 @@ export * from './objectStore.js';
 export * from './pluginServiceRefusal.js';
 export * from './kernelCatalogs.js';
 export * from './conductorActionError.js';
-export * from './operatorDirectSend.js';
+export * from './adminDirectSend.js';
 export * from './turnUploads.js';
 export * from './directoryPeople.js';
 export * from './turnContext.js';
@@ -2535,7 +2643,7 @@ export declare const BULK_MERGE_DETECT_SERVICE_NAME = "bulkMergeDetect";
 export declare const BULK_MERGE_DETECT_CAPABILITY = "bulkMergeDetect@1";
 
 // ===== modelPassthrough.d.ts =====
-export interface OperatorJob {
+export interface AdminJob {
 readonly id: string;
 readonly signal: AbortSignal;
 end(outcome?: {
@@ -2543,25 +2651,25 @@ readonly failed?: boolean;
 readonly message?: string;
 }): Promise<void>;
 }
-export interface OperatorJobsService {
+export interface AdminJobsService {
 open(input: {
 readonly kind: string;
 readonly startedBy?: string;
 readonly budgetCalls: number;
 readonly deadlineMs: number;
 readonly effects: readonly string[];
-}): Promise<OperatorJob>;
+}): Promise<AdminJob>;
 }
 export interface ModelPassthroughService {
 forwardAnthropicMessages(input: {
-readonly job: OperatorJob;
+readonly job: AdminJob;
 readonly query?: string;
 readonly headers: Readonly<Record<string, string | undefined>>;
 readonly body: Uint8Array | string;
 readonly signal?: AbortSignal;
 }): Promise<Response>;
 }
-export declare const OPERATOR_JOBS_SERVICE_NAME = "operatorJobs";
+export declare const ADMIN_JOBS_SERVICE_NAME = "adminJobs";
 export declare const MODEL_PASSTHROUGH_SERVICE_NAME = "modelPassthrough";
 
 // ===== nativeToolResult.d.ts =====
@@ -2714,114 +2822,6 @@ delete?(key: string): Promise<void>;
 }
 export declare function isNotFound(err: unknown): boolean;
 
-// ===== operatorDirectSend.d.ts =====
-export declare const OPERATOR_DIRECT_SEND_SERVICE_NAME = "operatorDirectSend";
-export declare const OPERATOR_DIRECT_SEND_MAX_TEXT_LENGTH = 4000;
-export declare const OPERATOR_DIRECT_SEND_MAX_IDEMPOTENCY_KEY_LENGTH = 200;
-export declare const OPERATOR_DIRECT_SEND_PURPOSE_PATTERN = "^[a-z0-9_-]{1,64}$";
-export interface OperatorDirectSendRequest {
-readonly agentSlug: string;
-readonly channelType: string;
-readonly personId: string;
-readonly message: {
-readonly text: string;
-};
-readonly idempotencyKey: string;
-readonly dryRun?: boolean;
-readonly purpose?: string;
-}
-export type OperatorDirectSendRefusalCode =
-'not_granted'
-| 'agent_not_allowed'
-| 'recipient_not_allowed'
-| 'no_identity'
-| 'in_model_turn'
-| 'invalid_request'
-| 'idempotency_conflict'
-| 'in_flight'
-| 'unavailable';
-export type OperatorDirectSendDeferralCode =
-'outside_window'
-| 'daily_limit'
-| 'daily_limit_total'
-| 'rate_limit';
-export type OperatorDirectSendUnreachableCode =
-'person_not_found'
-| 'person_inactive'
-| 'user_not_found'
-| 'app_not_installed'
-| 'blocked'
-| 'channel_error'
-| 'outcome_unknown';
-export type OperatorDirectSendOutcome = {
-readonly outcome: 'delivered';
-readonly messageId?: string;
-readonly conversationId?: string;
-readonly deliveredAt: string;
-readonly replayed: boolean;
-}
-| {
-readonly outcome: 'would_deliver';
-} | {
-readonly outcome: 'deferred';
-readonly code: OperatorDirectSendDeferralCode;
-readonly notBefore: string;
-readonly message: string;
-} | {
-readonly outcome: 'refused';
-readonly code: OperatorDirectSendRefusalCode;
-readonly message: string;
-} | {
-readonly outcome: 'unreachable';
-readonly code: OperatorDirectSendUnreachableCode;
-readonly message: string;
-};
-export type OperatorDirectSendWeekday = 1 | 2 | 3 | 4 | 5 | 6 | 7;
-export interface OperatorDirectSendWindow {
-readonly timezone: string;
-readonly weekdays: readonly OperatorDirectSendWeekday[];
-readonly from: string;
-readonly until: string;
-}
-export type OperatorDirectSendRecipients =
-{
-readonly mode: 'list';
-readonly personIds: readonly string[];
-}
-| {
-readonly mode: 'directory';
-};
-export interface OperatorDirectSendPolicy {
-readonly channelTypes: readonly string[];
-readonly agentSlugs: readonly string[];
-readonly recipients: OperatorDirectSendRecipients;
-readonly dailyLimitPerRecipient: number;
-readonly dailyLimitTotal?: number;
-readonly ratePerMinute: number;
-readonly window: OperatorDirectSendWindow;
-}
-export interface OperatorDirectSendCorrelation {
-readonly runId?: string;
-readonly stepId?: string;
-readonly purpose?: string;
-}
-export interface OperatorDirectSendRecord {
-readonly id: string;
-readonly agentSlug: string;
-readonly channelType: string;
-readonly personId: string;
-readonly at: string;
-readonly dryRun: boolean;
-readonly outcome: 'delivered' | 'would_deliver' | 'deferred' | 'refused' | 'unreachable' | 'sending';
-readonly code?: OperatorDirectSendDeferralCode | OperatorDirectSendRefusalCode | OperatorDirectSendUnreachableCode;
-readonly messageId?: string;
-readonly correlation?: OperatorDirectSendCorrelation;
-}
-export interface OperatorDirectSendService {
-send(request: OperatorDirectSendRequest): Promise<OperatorDirectSendOutcome>;
-policy(): Promise<OperatorDirectSendPolicy | undefined>;
-}
-
 // ===== palaiaExcerpt.d.ts =====
 import type { EntryType, MemorableKind } from './knowledgeGraph.js';
 export interface PalaiaExcerpt {
@@ -2967,7 +2967,7 @@ readonly llm?: LlmAccessor;
 readonly mcp?: McpAccessor;
 readonly flows?: FlowsAccessor;
 readonly oauthTokens?: OAuthTokensAccessor;
-readonly operatorAuth?: OperatorAuthAccessor;
+readonly adminSession?: AdminSessionAccessor;
 readonly accessScopes?: AccessScopesAccessor;
 readonly status: StatusAccessor;
 log(...args: unknown[]): void;
@@ -3154,16 +3154,16 @@ export interface OAuthTokensAccessor {
 get(fieldKey: string): Promise<string>;
 }
 export type OAuthTokenErrorCode = 'not_connected' | 'refresh_failed';
-export interface OperatorAuthAccessor {
+export interface AdminSessionAccessor {
 hasValidSession(cookieHeader: string | undefined): Promise<boolean>;
-sessionPrincipal?(cookieHeader: string | undefined): Promise<OperatorPrincipal | null>;
-recordAdminAction?(cookieHeader: string | undefined, entry: OperatorAdminAuditEntry): Promise<boolean>;
+sessionPrincipal?(cookieHeader: string | undefined): Promise<AdminPrincipal | null>;
+recordAdminAction?(cookieHeader: string | undefined, entry: AdminAuditEntry): Promise<boolean>;
 }
-export interface OperatorPrincipal {
+export interface AdminPrincipal {
 readonly userId?: string;
 readonly email: string;
 }
-export interface OperatorAdminAuditEntry {
+export interface AdminAuditEntry {
 readonly action: string;
 readonly target: string;
 readonly before?: Readonly<Record<string, unknown>>;
@@ -3588,7 +3588,7 @@ export declare const PRIVACY_REDACT_SERVICE_NAME = "privacyRedact";
 export declare const PRIVACY_REDACT_CAPABILITY = "privacy.redact@1";
 export declare const AGENT_NAMES_SERVICE_NAME = "agentNames";
 export type AgentNamesProvider = () => readonly string[] | null;
-export interface OperatorClearedFieldEntry {
+export interface AdminClearedFieldEntry {
 readonly toolName: string;
 readonly field: string;
 readonly scope?: string;
@@ -3622,7 +3622,7 @@ readonly verbsExecuted: readonly string[];
 readonly pseudonymProjectionUsed: boolean;
 readonly identityValuesOnWire?: number;
 readonly bypassedTools?: readonly BypassedToolEntry[];
-readonly operatorClearedFields?: readonly OperatorClearedFieldEntry[];
+readonly operatorClearedFields?: readonly AdminClearedFieldEntry[];
 readonly maskedPromptSpans?: readonly PromptMaskedSpanInfo[];
 readonly maskedContextSpans?: readonly PromptMaskedSpanInfo[];
 readonly nameDetector?: PrivacyNameDetectorTurnState;

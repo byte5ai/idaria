@@ -5,9 +5,9 @@
  * caller's own canaries. (`/:id/audit` returns owner lists, not content.)
  *
  * Topics and duplicates live under `/api/v1/admin/*` but filter per viewer,
- * so they are swept like the personal routes. The other admin, operator and
+ * so they are swept like the personal routes. The other admin, administrator and
  * dev routes take no viewer: every account is an administrator today
- * (`adminUsers.ts`), so they are operator-only by design. Purge preview
+ * (`adminUsers.ts`), so they are administrator-only by design. Purge preview
  * returns counts only; promote copies between an agent's tiers.
  *
  * Fixed and asserted: #1762 (a web chat tab belongs to the account that

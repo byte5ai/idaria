@@ -158,7 +158,7 @@ test('a provisioned identity is exclusive — nothing less specific may override
 });
 
 test('a group-chat binding does not steal a provisioned bot key', async () => {
-  // The operator (or the auto-bind sweep) bound the shared group chat to the
+  // The administrator (or the auto-bind sweep) bound the shared group chat to the
   // HR agent. That binding is legitimate for the chat, but the bot key must
   // still resolve to the bot's OWN agent — and say so exclusively, so the
   // channel adapter knows not to prefer the conversation hit.
@@ -249,7 +249,7 @@ test('a provisioned bot whose agent is gone is REFUSED, never served by the defa
 });
 
 test('the refusal names the agent that is missing', async () => {
-  // An operator reading the log must not have to look up which agent went
+  // An administrator reading the log must not have to look up which agent went
   // away — the refusal is otherwise indistinguishable from an unknown key.
   const lines: Array<{ msg: string; fields?: Record<string, unknown> }> = [];
   const registry = new OrchestratorRegistry(

@@ -4,8 +4,8 @@
  * Claude CLI inside a job container speaks the Anthropic Messages API).
  *
  * Such a module holds no model credentials and calls no model API itself.
- * It opens an OPERATOR JOB for its work (`operatorJobs@1`: budget, deadline,
- * cancel, recorded like every operator job) and forwards each model request
+ * It opens an ADMINISTRATOR JOB for its work (`adminJobs@1`: budget, deadline,
+ * cancel, recorded like every administrator job) and forwards each model request
  * through the kernel (`modelPassthrough@1`), which takes the instance's
  * provider credentials, admits the call inside the job's execution context
  * and returns the provider's response as it is (streamed).
@@ -13,21 +13,21 @@
  * Both services are given only to plugins of kind `system-function`.
  */
 
-/** One operator job, opened by the kernel for a system function. */
-export interface OperatorJob {
+/** One administrator job, opened by the kernel for a system function. */
+export interface AdminJob {
   readonly id: string;
-  /** Aborted when an operator cancels the job and at its deadline. */
+  /** Aborted when an administrator cancels the job and at its deadline. */
   readonly signal: AbortSignal;
   /** End the job. Idempotent; a job not ended ends at its deadline. */
   end(outcome?: { readonly failed?: boolean; readonly message?: string }): Promise<void>;
 }
 
-export interface OperatorJobsService {
+export interface AdminJobsService {
   /**
-   * Open one operator job. `kind` names it in the operator's list (it is
+   * Open one administrator job. `kind` names it in the administrator's list (it is
    * prefixed with the plugin id); `budgetCalls` and `deadlineMs` bound it
    * and are capped by the kernel. Rejects when the instance's daily
-   * operator-tools budget is used up.
+   * admin-tools budget is used up.
    */
   open(input: {
     readonly kind: string;
@@ -35,7 +35,7 @@ export interface OperatorJobsService {
     readonly budgetCalls: number;
     readonly deadlineMs: number;
     readonly effects: readonly string[];
-  }): Promise<OperatorJob>;
+  }): Promise<AdminJob>;
 }
 
 export interface ModelPassthroughService {
@@ -48,7 +48,7 @@ export interface ModelPassthroughService {
    * deadline, cancel, kill switch) or no Anthropic credentials are set.
    */
   forwardAnthropicMessages(input: {
-    readonly job: OperatorJob;
+    readonly job: AdminJob;
     /** The query string of the client's request, e.g. `?beta=true`. */
     readonly query?: string;
     readonly headers: Readonly<Record<string, string | undefined>>;
@@ -57,5 +57,5 @@ export interface ModelPassthroughService {
   }): Promise<Response>;
 }
 
-export const OPERATOR_JOBS_SERVICE_NAME = 'operatorJobs';
+export const ADMIN_JOBS_SERVICE_NAME = 'adminJobs';
 export const MODEL_PASSTHROUGH_SERVICE_NAME = 'modelPassthrough';

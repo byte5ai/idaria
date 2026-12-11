@@ -1,7 +1,7 @@
 /**
  * #2319 — assembles the kernel capability `credentialBroker@1`: the broker
  * itself (first instance on main), the per-agent grant store and its offer
- * snapshot, the two native tools, the operator grant routes and the ask
+ * snapshot, the two native tools, the administrator grant routes and the ask
  * notices. `index.ts` only hands in what already exists there.
  *
  * The broker is deliberately NOT published in the service registry: a plugin
@@ -17,7 +17,7 @@ import type { NativeToolSpec } from '@idaria/plugin-api';
 import type { Router } from 'express';
 
 import { systemAuditActor, type AuditEntryInput } from '../auth/adminAuditLog.js';
-import { createOperatorCredentialGrantRouter } from '../routes/operatorCredentialGrants.js';
+import { createAdminCredentialGrantRouter } from '../routes/adminCredentialGrants.js';
 import type { CredentialAsk, CredentialAskStore } from './asks.js';
 import {
   AgentCredentialGrantSnapshot,
@@ -71,8 +71,8 @@ export interface CredentialBrokerWiring {
   readonly broker: CredentialBroker;
   readonly grants: AgentCredentialGrantStore;
   readonly deliveries: CredentialAskDeliveryStore;
-  /** Mount under `/api/v1/operator` behind `requireAuth`. */
-  readonly operatorRouter: Router;
+  /** Mount under `/api/v1/admin` behind `requireAuth`. */
+  readonly adminRouter: Router;
   /** The asks route's `onResolved`: posts the decision to the asking conversation. */
   onAskResolved(ask: CredentialAsk): Promise<void>;
   /** ADR-0290 — the agent's granted credentials and their declared hosts, for its reach. */
@@ -118,7 +118,7 @@ export const CREDENTIAL_BROKER_SYSTEM = 'credential-broker';
 /**
  * Spec 2042 §5.11 — one discretion system per named credential
  * (`credential:<name>`), so what one credential read is checked before it
- * leaves through another, and an operator can declare a readership per
+ * leaves through another, and an administrator can declare a readership per
  * credential. The name is the one the tool resolves (exact, live
  * credentials are unique by name); a call naming none is refused.
  */
@@ -204,7 +204,7 @@ export function wireCredentialBroker(deps: CredentialBrokerWiringDeps): Credenti
     }
   };
 
-  const operatorRouter = createOperatorCredentialGrantRouter({
+  const adminRouter = createAdminCredentialGrantRouter({
     getConfigStore: deps.getConfigStore,
     credentials: deps.credentials,
     grants,
@@ -216,7 +216,7 @@ export function wireCredentialBroker(deps: CredentialBrokerWiringDeps): Credenti
     broker,
     grants,
     deliveries,
-    operatorRouter,
+    adminRouter,
     async onAskResolved(ask) {
       const target = await deliveries.take(ask.id);
       if (!target) return;

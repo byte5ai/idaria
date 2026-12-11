@@ -69,7 +69,7 @@ describe('Conductor publish validation', () => {
     const graph = graphFor({ id: 's', kind: 'human', human: {
       principal: { kind: 'user', ref }, channel: 'teams', message: 'Approve',
     } });
-    assert.equal((await validatePublishGraph(graph, { isOperatorAccountId: async () => true })).errors[0]?.code, 'invalid_user_ref');
-    assert.equal((await validatePublishGraph(graph, { isOperatorAccountId: async () => false })).ok, true);
+    assert.equal((await validatePublishGraph(graph, { isAdminAccountId: async () => true })).errors[0]?.code, 'invalid_user_ref');
+    assert.equal((await validatePublishGraph(graph, { isAdminAccountId: async () => false })).ok, true);
   });
 });

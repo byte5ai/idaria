@@ -31,7 +31,7 @@ export interface BotConversation {
   readonly name: string | null;
   readonly updatedAt: Date;
   /** Lower-cased app ids of EVERY bot with a reference there (the asked-for
-   *  bot included). What the operator needs to see is who else is there. */
+   *  bot included). What the administrator needs to see is who else is there. */
   readonly botAppIds: readonly string[];
 }
 
@@ -39,7 +39,7 @@ export interface BotConversation {
 export interface BotPresenceStore {
   botAppIdsIn(conversationId: string): Promise<readonly string[]>;
   /**
-   * Which conversations THIS bot can be heard in — the operator-facing
+   * Which conversations THIS bot can be heard in — the administrator-facing
    * reverse of {@link botAppIdsIn}. The peer-chat picker on the agent page is
    * built on it: the only chats worth offering for agent-to-agent talk are
    * the ones the agent's own bot actually holds a handle to; a typed-in id

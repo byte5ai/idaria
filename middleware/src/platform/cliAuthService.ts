@@ -12,11 +12,11 @@
  *       "If the browser didn't open, visit: …" and then waits at a "Paste code
  *       here if prompted" stdin prompt: its URL carries `code=true` and the
  *       platform.claude.com callback, so the browser shows a code and nothing
- *       reaches the CLI but stdin. The operator copies the code, the UI posts
+ *       reaches the CLI but stdin. The administrator copies the code, the UI posts
  *       it back and we write it to stdin (leg IN). A wrong code returns
  *       "Invalid code" and the process stays alive to retry.
  *   2b. NEWER CLIs (v2.1.246+) can finish the login through a localhost
- *       callback in the operator's browser, print no code and exit 0 on their
+ *       callback in the administrator's browser, print no code and exit 0 on their
  *       own; they still print the same paste prompt as a fallback.
  *
  *   The paste prompt decides (#1084): whenever it appears, `startCliLogin`
@@ -229,7 +229,7 @@ export interface StartLoginResult {
 
 /**
  * Spawn the login process and resolve once the OAuth URL is captured. Replaces
- * any in-flight session (single-operator, single sticky runtime).
+ * any in-flight session (single-administrator, single sticky runtime).
  */
 export async function startCliLogin(cliId: string): Promise<StartLoginResult> {
   assertSupported(cliId);
@@ -288,7 +288,7 @@ export async function startCliLogin(cliId: string): Promise<StartLoginResult> {
     // was recorded as a failure and the session dropped. Read the exit code:
     //   * exit 0 while pending → the CLI completed; confirm via detection and
     //     mark `authorized` (fires the post-login hook, OM-79).
-    //   * non-zero → a real failure; keep the last output for the operator.
+    //   * non-zero → a real failure; keep the last output for the administrator.
     // No ordering guarantee with `submitCliCode` (older flow): both may observe
     // `pending` and both call `markAuthorized`, which only transitions once and
     // fires the hook once. A session already `authorized`/`error` is left as
@@ -385,7 +385,7 @@ async function confirmAuthorizedAfterExit(session: LoginSession): Promise<void> 
 }
 
 /**
- * Write the operator's login code to the waiting process and report the result.
+ * Write the administrator's login code to the waiting process and report the result.
  * A wrong code keeps the session alive AND `pending` for another attempt.
  */
 export async function submitCliCode(
@@ -528,7 +528,7 @@ export async function cliLogout(cliId: string): Promise<{ ok: boolean }> {
  * A matcher that knew only `claude.com` found nothing, waited out
  * `URL_WAIT_MS` and failed the start with a 400 although the CLI was waiting
  * for its code. Both hosts are matched; nothing else is, because this URL is
- * handed to the operator's browser as the place to sign in.
+ * handed to the administrator's browser as the place to sign in.
  */
 export function extractLoginUrl(buf: string): string | undefined {
   return buf.match(/https:\/\/claude\.(?:com|ai)\/\S+/)?.[0];

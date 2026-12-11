@@ -41,7 +41,7 @@ import {
   TeamsDelegatedSignInService,
   type DelegatedProvisionerPort,
 } from '../src/services/teamsDelegatedSignInService.js';
-import { createOperatorTeamsSignInRouter } from '../src/routes/operatorTeamsSignIn.js';
+import { createAdminTeamsSignInRouter } from '../src/routes/adminTeamsSignIn.js';
 import { createStubTeamsProvisioner } from './_helpers/stubTeamsProvisioner.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
 
@@ -358,17 +358,17 @@ describe('ADR-0403 TeamsDelegatedSignInService.signOut', () => {
 // The route
 // ---------------------------------------------------------------------------
 
-describe('ADR-0403 DELETE /api/v1/operator/teams/sign-in', () => {
+describe('ADR-0403 DELETE /api/v1/admin/teams/sign-in', () => {
   it('answers cleared, tenantGrant unchanged, the consent URL and remote; no tokens', async () => {
     const { provisioner } = connector('old-and-new');
     const { service, store } = await signedInService(provisioner);
     const app = express();
     app.use(express.json());
-    app.use('/api/v1/operator/teams', createOperatorTeamsSignInRouter({ getSignIn: () => service }));
+    app.use('/api/v1/admin/teams', createAdminTeamsSignInRouter({ getSignIn: () => service }));
     const server = await listenLoopback(app);
     try {
       const { port } = server.address() as AddressInfo;
-      const res = await fetch(`http://127.0.0.1:${String(port)}/api/v1/operator/teams/sign-in`, {
+      const res = await fetch(`http://127.0.0.1:${String(port)}/api/v1/admin/teams/sign-in`, {
         method: 'DELETE',
       });
       assert.equal(res.status, 200);

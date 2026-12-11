@@ -2,7 +2,7 @@
  * #967 — the provisioned Teams name becomes the agent's own name.
  *
  * THE FIELD-TEST BUG. A bot provisioned as `Messias` in the tenant introduced
- * itself in chat as the platform assistant, because the operator's display
+ * itself in chat as the platform assistant, because the administrator's display
  * name landed on the bot registration and in the app package and NOWHERE
  * else: `agent_identities` stayed empty, so the agent fell through to the
  * platform-wide identity — one bot wearing two names.
@@ -31,10 +31,10 @@ import express from 'express';
 import type { ConfigStore, OrchestratorRegistry } from '@idaria/orchestrator';
 
 import {
-  createOperatorAgentsRouter,
-  type OperatorAgentIdentityStore,
-  type OperatorTeamsIdentityRecord,
-} from '../src/routes/operatorAgents.js';
+  createAdminAgentsRouter,
+  type AdminAgentIdentityStore,
+  type AdminTeamsIdentityRecord,
+} from '../src/routes/adminAgents.js';
 import type {
   AgentIdentityAvatarInput,
   AgentIdentityComposedPrompt,
@@ -68,7 +68,7 @@ class FakeConfigStore {
  * OR btrim(display_name) = ''`. A fake that adopted unconditionally would make
  * the case that matters most pass for the wrong reason.
  */
-class FakeIdentityStore implements OperatorAgentIdentityStore {
+class FakeIdentityStore implements AdminAgentIdentityStore {
   public rows = new Map<string, AgentIdentityRecord>();
   public adoptCalls: Array<{ agentId: string; displayName: string }> = [];
   /** When set, every call rejects — the "identity table is unreachable" case. */
@@ -179,9 +179,9 @@ function curatedIdentity(): AgentIdentityRecord {
 }
 
 class FakeTeamsIdentityStore {
-  public rows = new Map<string, OperatorTeamsIdentityRecord>();
+  public rows = new Map<string, AdminTeamsIdentityRecord>();
 
-  getByAgentId(agentId: string): Promise<OperatorTeamsIdentityRecord | undefined> {
+  getByAgentId(agentId: string): Promise<AdminTeamsIdentityRecord | undefined> {
     return Promise.resolve(this.rows.get(agentId));
   }
 
@@ -192,14 +192,14 @@ class FakeTeamsIdentityStore {
     botSlug: string;
     displayName: string;
     teamId?: string;
-  }): Promise<OperatorTeamsIdentityRecord> {
+  }): Promise<AdminTeamsIdentityRecord> {
     const existing = this.rows.get(input.agentId);
     if (existing) {
       const next = { ...existing, teamId: input.teamId ?? existing.teamId };
       this.rows.set(input.agentId, next);
       return Promise.resolve(next);
     }
-    const row: OperatorTeamsIdentityRecord = {
+    const row: AdminTeamsIdentityRecord = {
       agentId: input.agentId,
       botSlug: input.botSlug,
       displayName: input.displayName,
@@ -264,8 +264,8 @@ describe('teams provisioning adopts the display name into the agent identity (#9
     const app = express();
     app.use(express.json());
     app.use(
-      '/api/v1/operator/agents',
-      createOperatorAgentsRouter({
+      '/api/v1/admin/agents',
+      createAdminAgentsRouter({
         getConfigStore: () => new FakeConfigStore() as unknown as ConfigStore,
         getRegistry: () => registry,
         getChatSessionStore: () => undefined,
@@ -280,7 +280,7 @@ describe('teams provisioning adopts the display name into the agent identity (#9
     );
     server = await listenLoopback(app);
     const addr = server.address() as AddressInfo;
-    baseUrl = `http://127.0.0.1:${String(addr.port)}/api/v1/operator/agents`;
+    baseUrl = `http://127.0.0.1:${String(addr.port)}/api/v1/admin/agents`;
   });
 
   after(async () => {
@@ -373,7 +373,7 @@ describe('teams provisioning adopts the display name into the agent identity (#9
 
   it('a blank display_name in an existing row is treated as unset', async () => {
     // `resolveAgentIdentity` already reads blank as "inherit", so filling it
-    // takes nothing away from the operator.
+    // takes nothing away from the administrator.
     identityStore.rows.set(AGENT_ID, {
       ...blankIdentity(AGENT_ID),
       displayName: '   ',
@@ -401,7 +401,7 @@ describe('teams provisioning adopts the display name into the agent identity (#9
   });
 
   it('a failing adoption does not take provisioning down with it', async () => {
-    // Provisioning is the operator's actual intent; the name adoption is
+    // Provisioning is the administrator's actual intent; the name adoption is
     // convergence on top of it. A dead identity table must not cost them the
     // bot.
     identityStore.failure = new Error('relation "agent_identities" is gone');

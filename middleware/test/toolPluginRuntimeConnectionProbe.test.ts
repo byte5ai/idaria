@@ -219,7 +219,7 @@ describe('ToolPluginRuntime — connection probe (#1453)', () => {
   });
 
   it('re-probes on demand without a reactivation', async (t) => {
-    // The operator-triggered path: POST /runtime/installed/:id/verify reaches
+    // The administrator-triggered path: POST /runtime/installed/:id/verify reaches
     // this method, so a key fixed upstream can be re-checked in place.
     const h = await makeRuntime(
       t,
@@ -305,7 +305,7 @@ describe('ToolPluginRuntime — connection probe (#1453)', () => {
     await h.runtime.whenConnectionProbesSettled();
     assert.equal(h.statusRegistry.get(PLUGIN_ID)?.state, 'error');
 
-    // The operator fixes the key; the secrets route reactivates.
+    // The administrator fixes the key; the secrets route reactivates.
     await writeFile(
       verdictFile,
       JSON.stringify({ status: 'connected', title: 'Verbunden' }),
@@ -327,7 +327,7 @@ describe('ToolPluginRuntime — connection probe (#1453)', () => {
     // connection as the key, and they are written through
     // `PATCH /installed/:id/config` — which reactivates. Keyed on the vault
     // alone, that reactivation was a cache HIT, so the badge kept the rejection
-    // the wrong host had earned until the TTL ran out, long after the operator
+    // the wrong host had earned until the TTL ran out, long after the admin
     // had repaired it.
     __clearConnectionProbeCache();
     t.after(() => {
@@ -361,7 +361,7 @@ describe('ToolPluginRuntime — connection probe (#1453)', () => {
     await h.runtime.whenConnectionProbesSettled();
     assert.equal(h.statusRegistry.get(PLUGIN_ID)?.state, 'error');
 
-    // The operator repairs the host — the secret is untouched.
+    // The administrator repairs the host — the secret is untouched.
     await writeFile(
       verdictFile,
       JSON.stringify({ status: 'connected', title: 'Verbunden' }),

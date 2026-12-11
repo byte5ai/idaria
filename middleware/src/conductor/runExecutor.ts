@@ -55,7 +55,7 @@ export class WorkflowNotPublishedError extends Error {}
 export class AwaitNotPendingError extends Error {}
 /** #1706 — no await row carries this id at all (a stale or made-up awaitId), as
  *  opposed to one that exists but has already been answered/expired/cancelled.
- *  Separate so the operator route can answer 404 instead of the 409 that reads
+ *  Separate so the administrator route can answer 404 instead of the 409 that reads
  *  as "this await of yours is closed". */
 export class AwaitNotFoundError extends Error {}
 /** A responder who is not a current holder tried to resolve an await (authorization gate). */
@@ -85,7 +85,7 @@ export interface PreviewStep {
 
 /**
  * #1699 — `failed` and its cause are one fact, so they are one variant: a dry
- * run is not persisted, which makes this the operator's whole surface, and a
+ * run is not persisted, which makes this the administrator's whole surface, and a
  * `failed` preview with no reason is exactly what the live trace was blamed for.
  */
 export type PreviewResult =
@@ -124,7 +124,7 @@ function asObject(v: JsonValue | undefined): JsonObject {
  * lose the payload the decision was made on.
  *
  * Shared with `previewRun` (#1698): a dry run that normalized differently from the real run
- * showed the operator the approval path the real run refuses.
+ * showed the administrator the approval path the real run refuses.
  */
 function normalizeHumanResult(response: JsonValue, strict: boolean): JsonValue {
   if (!strict) return response;
@@ -357,14 +357,14 @@ export class ConductorRunExecutor {
         // therefore at the same instant) as its `ended_at`, so every step's
         // duration read as zero. Captured before the step does anything.
         const stepStartedAt = new Date();
-        // #759 — honour a pending operator cancel at the step boundary. A
+        // #759 — honour a pending administrator cancel at the step boundary. A
         // mid-step kill is deliberately not attempted: the at-least-once
         // effect window stays bounded to one step, exactly like crash
         // recovery. The synthetic step row is fenced on the lease, so a
         // superseded driver cannot also record the cancellation.
         if (await this.runStore.isCancelRequested(runId)) {
           await this.runStore.recordStepAndAdvance({
-            runId, seq, stepId, actor: { kind: 'operator_cancel' },
+            runId, seq, stepId, actor: { kind: 'admin_cancel' },
             postconditionOutcome: 'n/a', transitionTaken: null, nextStepId: null,
             context, status: 'cancelled', claimedBy: lease, startedAt: stepStartedAt,
           });
@@ -448,7 +448,7 @@ export class ConductorRunExecutor {
             postconditionOutcome: 'unmet', transitionTaken: fb?.id ?? null, nextStepId: fb?.target ?? null,
             context, status: fb ? 'running' : 'failed', claimedBy: lease, startedAt: stepStartedAt,
             // Recorded even when the fallback saves the run: it ends `completed`
-            // and the operator still has to see that a human was skipped.
+            // and the administrator still has to see that a human was skipped.
             error: runError(
               'no_group_member',
               `human step '${stepId}' has no reachable holder for ${step.human?.principal.kind ?? 'principal'} '${step.human?.principal.ref ?? '?'}'`,
@@ -608,7 +608,7 @@ export class ConductorRunExecutor {
   private finalizeIfEnded(run: ConductorRun): ConductorRun {
     // 'cancelled' (#759) is a terminal outcome subscribers care about — a
     // webhook consumer watching for run end must not wait forever on a run an
-    // operator killed.
+    // administrator killed.
     if (
       (run.status === 'completed' || run.status === 'failed' || run.status === 'cancelled')
     ) {
@@ -653,7 +653,7 @@ export class ConductorRunExecutor {
   }
 
   /**
-   * #759 — operator cancel. A 'waiting' run is finalized immediately (its
+   * #759 — administrator cancel. A 'waiting' run is finalized immediately (its
    * open awaits close as 'cancelled', a synthetic step records the actor);
    * a 'running' run gets the cancel flag and its driver honours it at the
    * next step boundary (`driveFrom`); a terminal run throws
@@ -676,7 +676,7 @@ export class ConductorRunExecutor {
 
   /**
    * #759 — finalize a 'waiting' (or just-parked) run whose cancel flag is set:
-   * close its open awaits as 'cancelled', record the synthetic operator step,
+   * close its open awaits as 'cancelled', record the synthetic administrator step,
    * fire run-ended. `lease` is passed when the caller still owns the run (the
    * park-race path inside driveFrom); absent, a fresh lease is acquired (the
    * route path, where the run is parked with no live driver). `requestedBy`
@@ -692,14 +692,14 @@ export class ConductorRunExecutor {
     await this.runStore.recordStepAndAdvance({
       runId, seq, stepId: run.currentStepId ?? '(cancel)',
       actor: {
-        kind: 'operator_cancel',
+        kind: 'admin_cancel',
         ...(run.cancelRequestedBy ? { requestedBy: run.cancelRequestedBy } : {}),
       },
       postconditionOutcome: 'n/a', transitionTaken: null, nextStepId: null,
       context: run.context, status: 'cancelled', claimedBy: l,
     });
     this.log(
-      `[conductor] run ${runId} cancelled by '${run.cancelRequestedBy ?? 'operator'}' (${closed} await(s) closed)`,
+      `[conductor] run ${runId} cancelled by '${run.cancelRequestedBy ?? 'admin'}' (${closed} await(s) closed)`,
     );
     return this.finalizeIfEnded((await this.runStore.get(runId)) ?? run);
   }
@@ -717,7 +717,7 @@ export class ConductorRunExecutor {
     if (aw.status !== 'waiting') throw new AwaitNotPendingError(`await '${awaitId}' is not pending`);
 
     // Holders resolved LIVE (baton moves re-target) and canonicalized so a lowercased-email responder
-    // (the channel layer always lowercases) matches an operator-typed holder. Used for BOTH the
+    // (the channel layer always lowercases) matches an administrator-typed holder. Used for BOTH the
     // authorization gate below and the quorum='all' completeness check.
     //
     // #333 phase 3 — `membersPartial` is true when a member source could not answer, which makes
@@ -836,7 +836,7 @@ export class ConductorRunExecutor {
     // A timer expiring is the step working as designed — 'unmet' would lie.
     const expiredOutcome = isTimerAwait(aw) ? 'n/a' : 'unmet';
     // #1699 — a human deadline passing unanswered is a cause worth recording, on
-    // the fallback path too (the run can end `completed` and the operator still
+    // the fallback path too (the run can end `completed` and the administrator still
     // needs to know nobody answered). A TIMER expiring is the step doing exactly
     // its job — same reasoning as `expiredOutcome` above — so it records none.
     const expiryError: ConductorRunError | null =
@@ -877,7 +877,7 @@ export class ConductorRunExecutor {
    * agent steps run a real turn WITHOUT tools (#2217, ADR 0043) — the agent's own prompt, model and
    * verifier, so a guard on its answer routes as it would live, but no connector, memory write,
    * helper, chat message or typing indicator; action steps are stubbed (irreversible connector
-   * actions are not executed). Returns the full simulated step path so the operator gains confidence
+   * actions are not executed). Returns the full simulated step path so the administrator gains confidence
    * before activating.
    */
   async previewRun(slug: string, payload: JsonObject, humanResponses: Record<string, JsonValue> = {}): Promise<PreviewResult> {
@@ -1201,7 +1201,7 @@ function actionKindOf(actionId: string | undefined): ActionKind {
  * ADR 0419 — the result a failed action leaves in `ctx.steps.<id>` when its
  * fallback runs: code, category and the KERNEL's fixed sentence for the code,
  * never the service's or the plugin's text (the context reaches later agent
- * steps). The step row keeps the redacted message for the operator.
+ * steps). The step row keeps the redacted message for the administrator.
  */
 function actionFailureResult(cause: ConductorRunError): JsonObject {
   return {

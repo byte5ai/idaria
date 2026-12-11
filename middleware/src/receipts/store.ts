@@ -180,7 +180,7 @@ export function startTurnReceiptReaper(
       // junk checkpoint row at a huge seq must not widen the bound. Pre-chain
       // rows (seq IS NULL) reap freely; without a key, or before the first
       // checkpoint, the bound is NULL and the plain age rule applies — an
-      // operator without a key has no anchor to protect, and the verifiers
+      // administrator without a key has no anchor to protect, and the verifiers
       // report that prefix as unsigned, not broken (#1568).
       const bound = opts.publicKey ? await highestValidCheckpointSeq(pool, opts.publicKey) : 0;
       const result = await pool.query(

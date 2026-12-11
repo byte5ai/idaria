@@ -90,7 +90,7 @@ export function missingSetupValueKey(err: unknown): string | null {
   if (typeof err !== 'object' || err === null) return null;
   const name = (err as { name?: unknown }).name;
   if (name !== 'MissingSecretError' && name !== 'MissingConfigError') return null;
-  // Without a key the operator could never satisfy it: an activation failure.
+  // Without a key the administrator could never satisfy it: an activation failure.
   const key = (err as { key?: unknown }).key;
   return typeof key === 'string' && key.length > 0 ? key : null;
 }

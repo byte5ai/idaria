@@ -127,7 +127,7 @@ import {
  */
 
 // OM-102 — whose `llm_provider` assignment this plugin inherits when it has
-// none of its own. The operator assigns "the assistant", not "the background
+// none of its own. The administrator assigns "the assistant", not "the background
 // scorer", so the orchestrator's choice is the honest second candidate.
 //
 // Exported because the kernel records the same edge as data
@@ -259,7 +259,7 @@ export async function activate(
   // OM-102 precedence, unchanged: does this install hold an Anthropic key?
   // If so it outranks the inherited assignment (see
   // `ProviderCandidateInput.ownScopeAnthropic`): moving an install that pays
-  // for a key onto the operator's personal subscription quota is not a change
+  // for a key onto the administrator's personal subscription quota is not a change
   // a bugfix gets to make silently. Since ADR-0215 "this install's key" is
   // the kernel scope's. `usable()` memoises, so the later `get` is free.
   const ownScopeAnthropic = await providerSource.pool
@@ -284,7 +284,7 @@ export async function activate(
   });
   const baseProvider = resolvedProvider?.provider;
   // Nothing resolved ⇒ nothing calls an LLM, but `providerId` still steers the
-  // model refs below, so it names the FIRST candidate (what the operator
+  // model refs below, so it names the FIRST candidate (what the admin
   // intended) rather than a silent Anthropic fallback. `buildProviderCandidates`
   // never returns an empty list; the `??` only satisfies noUncheckedIndexedAccess.
   const providerId =
@@ -299,7 +299,7 @@ export async function activate(
   // deployment names its own models.
   //
   // Coercion is silent by design for the DEFAULT ref, and loud for anything
-  // else: an operator who typed a model into `fact_extractor_model` deserves
+  // else: an administrator who typed a model into `fact_extractor_model` deserves
   // to know it was rewritten. The second log covers the failure mode
   // coercion cannot fix — when the target provider has no model of that class
   // a concrete id comes back UNCHANGED, which then reaches a backend that never
@@ -394,7 +394,7 @@ export async function activate(
   );
   // #1096 — verbatim in-session tail depth. Was a hard-wired 3 inside the
   // retriever, which silently cut the model's view of the running chat after
-  // three exchanges with no way for an operator to see or change it.
+  // three exchanges with no way for an administrator to see or change it.
   const contextTailSize = resolveContextTailSize(
     ctx.config.get<unknown>('context_tail_size'),
   );
@@ -429,7 +429,7 @@ export async function activate(
   );
 
   // Cross-session recall probe — Plan + Process recall + team-scoped
-  // insights. `teamVisibility` defaults ON (operator-chosen team scope):
+  // insights. `teamVisibility` defaults ON (administrator-chosen team scope):
   // the memory-recall leg then admits `team`/`public` MemorableKnowledge
   // tenant-wide, not just rows the viewer owns. Since #1823 (ADR-0183) only
   // knowledge shared on purpose is `team` (durable rules); everything else
@@ -566,7 +566,7 @@ export async function activate(
     typeof recallJudgeEnabledRaw === 'string'
       ? recallJudgeEnabledRaw.toLowerCase() === 'false'
       : recallJudgeEnabledRaw === false;
-  // #1855 / ADR-0194 — an operator-set model is fixed; the default follows
+  // #1855 / ADR-0194 — an administrator-set model is fixed; the default follows
   // `class:fast` PER CALL. Live model discovery lands after the plugins
   // activated, so resolving it here kept the built-in seed's fast model after
   // every restart and the discovered one after any reactivation. The boot
@@ -894,7 +894,7 @@ export async function activate(
   );
   // OM-102 — the reaper's cause, as a code the dashboard can translate. Kept
   // beside the human log message rather than derived from it: three genuinely
-  // different causes disable this job, and the card must tell "the operator
+  // different causes disable this job, and the card must tell "the admin
   // switched it off" apart from "no LLM provider is assigned".
   let scratchReaperReason: MemoryFeatureReasonCode | undefined;
   {
@@ -958,11 +958,11 @@ export async function activate(
     }
   }
 
-  // Slice 9.5 — operator-triggered bulk inconsistency-detect pass.
+  // Slice 9.5 — administrator-triggered bulk inconsistency-detect pass.
   // Reuses the Slice-9 detector (already constructed above) and the
   // wrapped KG. Always publishes — `preview()` reflects whether the
   // judgement-pass is wired (Anthropic key present); `run()` throws
-  // `bulk.detector_unavailable` if the operator triggers it without
+  // `bulk.detector_unavailable` if the administrator triggers it without
   // a key configured.
   const bulkInconsistency = createBulkInconsistencyService({
     kg: wrappedKg,
@@ -1009,10 +1009,10 @@ export async function activate(
     `[harness-orchestrator-extras] bulkExcerptMergeDetect ready (embed=${embedState()})`,
   );
 
-  // Slice 11 — Topic clustering. Operator-triggered, cosine-only
+  // Slice 11 — Topic clustering. Administrator-triggered, cosine-only
   // discovery + optional Haiku naming (falls back to "Cluster N" when
   // no Anthropic key). Always published; the route 503s nothing — even
-  // without Haiku the operator can still cluster + browse.
+  // without Haiku the administrator can still cluster + browse.
   const topicClustering = createTopicClusteringService({
     kg: wrappedKg,
     ...(llm ? { llm, model: factModel } : {}),
@@ -1108,7 +1108,7 @@ export async function activate(
     );
   } else {
     // OM-102 — name the whole chain that was tried. The old wording blamed a
-    // missing `anthropic_api_key`, which sent abo-only operators looking for a
+    // missing `anthropic_api_key`, which sent abo-only administrators looking for a
     // key they deliberately do not have instead of at their assignment.
     ctx.log(
       `[harness-orchestrator-extras] no usable LLM provider (tried ${providerCandidates.join(', ')}) — FactExtractor + TopicDetector skipped (ContextRetriever still active)`,
@@ -1223,7 +1223,7 @@ const DEFAULT_CONTEXT_TAIL_SIZE = 10;
 const MAX_CONTEXT_TAIL_SIZE = 50;
 
 /**
- * #1096 — the operator's `context_tail_size`, as the whole number of verbatim
+ * #1096 — the administrator's `context_tail_size`, as the whole number of verbatim
  * tail turns the ContextRetriever gets. Unset or unparsable ⇒ 10. Clamped to
  * [1, 50]: the tail is the model's only in-session memory, so "0 turns" is
  * never meant. The ceiling stays well below the default

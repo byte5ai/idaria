@@ -239,7 +239,7 @@ describe('criterion 33 — a cached fast-lane plan after the agent\'s settings c
     assert.equal(modelCalls, callsBefore, 'served from the cache');
     assert.equal(invokes.length, 2);
 
-    // The operator forbids rankings: the cache hit meets the new settings.
+    // The administrator forbids rankings: the cache hit meets the new settings.
     const out = await ask(NO_RANKINGS);
     assert.equal(out.kind === 'agent' && out.reason, 'boundary');
     assert.equal(invokes.length, 2, 'the cached plan did not run');

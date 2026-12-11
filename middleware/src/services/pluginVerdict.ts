@@ -44,9 +44,9 @@ export interface PluginVerdictStore {
     verifierVersion: string,
   ): Promise<PluginVerdictRow | undefined>;
   /**
-   * Rewrites the scan columns. An existing operator ack survives only while
+   * Rewrites the scan columns. An existing administrator ack survives only while
    * the new severity is equal or BETTER than the severity acked (recorded
-   * at ack time); a WORSE re-scan result clears the ack — the operator
+   * at ack time); a WORSE re-scan result clears the ack — the administrator
    * never saw those findings.
    */
   upsertPluginVerdict(row: PluginVerdictRow): Promise<void>;

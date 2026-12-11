@@ -21,7 +21,7 @@
  *     donor rows present, schema objects ABSENT.
  *
  * That is not hypothetical. It is a database restored from a snapshot taken
- * before the objects existed, a version-skewed rollback, or an operator who
+ * before the objects existed, a version-skewed rollback, or an administrator who
  * dropped a table during an incident. The donor ledger still says "applied".
  * A naive seed writes nine rows, the runner applies nothing, the plugin
  * activates green, and every request against the missing tables 500s — with
@@ -45,7 +45,7 @@
  * Read down that table and the rule collapses to "the witness decides". That
  * is the point, and it is why the donor read is reported rather than obeyed:
  * the interesting number in the plan is the DISAGREEMENT between the two, and
- * an operator running `dryRun` against production before installing anything
+ * an administrator running `dryRun` against production before installing anything
  * should see it. Nine donor rows and three true witnesses is a restore, and it
  * is worth knowing that BEFORE the plugin is installed rather than after.
  *
@@ -245,7 +245,7 @@ export async function seedPluginLedgerFromDonor(
   );
 
   // Requested files, in the order the runner would execute them. Sorting here
-  // rather than trusting the caller's array order means the plan an operator
+  // rather than trusting the caller's array order means the plan an admin
   // reads under `dryRun` is in the same order as the applies it is predicting.
   const requested = [...new Set(donor.filenames)].sort();
   if (requested.length === 0) {
@@ -428,7 +428,7 @@ async function runWitness(
 
   // Teardown is deliberately NOT in a `finally`. A `throw` from `finally`
   // replaces whatever was already in flight, so a cleanup failure would erase
-  // the witness error that caused it — the exact case an operator most needs to
+  // the witness error that caused it — the exact case an administrator most needs to
   // read. Both errors are carried out of here instead, and reported together.
   //
   // `ROLLBACK TO SAVEPOINT` is the only way back to a read-write transaction:

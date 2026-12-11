@@ -4,7 +4,7 @@
 //     - catalog_id: pleo
 //       tools: [pleo_search_company_expenses, pleo_get_employees]
 //
-// Read strictly, like `agent_templates:`: the block bounds what the operator
+// Read strictly, like `agent_templates:`: the block bounds what the admin
 // may grant the plugin on a server, so a block the kernel cannot read in full
 // rejects the manifest instead of being completed from defaults. It needs
 // `permissions.mcp` — without it the plugin gets no `ctx.mcp` at all.

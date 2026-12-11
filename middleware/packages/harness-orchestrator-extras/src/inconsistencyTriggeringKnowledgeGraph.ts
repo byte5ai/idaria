@@ -115,12 +115,12 @@ export class InconsistencyTriggeringKnowledgeGraph implements KnowledgeGraph {
   readonly purgeConversationHistory?: (
     filter: ConversationHistoryPurgeFilter,
   ) => Promise<{ deletedNodes: number }>;
-  // ADR-0185 — the operator view of owner-less memory, forwarded the same way.
+  // ADR-0185 — the administrator view of owner-less memory, forwarded the same way.
   readonly listOwnerlessMemorableKnowledge?: KnowledgeGraph['listOwnerlessMemorableKnowledge'];
   readonly deleteOwnerlessMemory?: KnowledgeGraph['deleteOwnerlessMemory'];
   // #1840 / #1843 — identity lookups and the identity purge, forwarded too.
   readonly findIdariaUserIdByChannelIdentity?: KnowledgeGraph['findIdariaUserIdByChannelIdentity'];
-  // ADR-0225 — the operator link of a channel identity, forwarded too.
+  // ADR-0225 — the administrator link of a channel identity, forwarded too.
   readonly linkChannelIdentity?: KnowledgeGraph['linkChannelIdentity'];
   readonly countUserIdentity?: KnowledgeGraph['countUserIdentity'];
   readonly listUserChannelIdentities?: KnowledgeGraph['listUserChannelIdentities'];

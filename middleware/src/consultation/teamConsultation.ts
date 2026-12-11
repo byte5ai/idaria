@@ -185,7 +185,7 @@ export function createTeamConsultation(deps: TeamConsultationDeps, { isAvailable
     to?: ConsultRegistryEntry,
   ): boolean {
     if (turnContext.current()?.mcpUnattended === true) return false;
-    // What the two agents themselves decide: the rule the operator routes
+    // What the two agents themselves decide: the rule the administrator routes
     // report as `consultation.ready` (`teamConsultationBlock`).
     const block = teamConsultationBlock({
       lead: from.agent,

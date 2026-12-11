@@ -14,7 +14,7 @@ import { clearStatedCaller, createRouteAccess, routeCallerRecordOf } from '../sr
 import { sessionOf, teamsSsoUserOf } from '../src/auth/requestIdentity.js';
 import { hideKernelApp } from '../src/http/kernelAppStandIn.js';
 import { markKernelBuilt } from './_helpers/kernelBootHandles.js';
-import { signIn, TEST_OPERATOR } from './_helpers/requestIdentity.js';
+import { signIn, TEST_ADMIN } from './_helpers/requestIdentity.js';
 
 type Method = (...args: unknown[]) => unknown;
 
@@ -78,7 +78,7 @@ describe('#2745 · kernel records after a later change to the runtime', () => {
     const other = { stands: true, value: { sub: 'other-person' }, caller: {}, principal: {} };
     const nobody = {};
     const signedIn = {};
-    signIn(signedIn, TEST_OPERATOR);
+    signIn(signedIn, TEST_ADMIN);
     const store = {} as ApiKeyStore;
     const read = whileReplaced(WeakMap.prototype, ['get'], () => ({ ...other, apiKeys: store }), () => [
       sessionOf(nobody),
@@ -87,7 +87,7 @@ describe('#2745 · kernel records after a later change to the runtime', () => {
       apiKeyPrincipalOf(nobody, store),
       sessionOf(signedIn)?.sub,
     ]);
-    assert.deepEqual(read, [undefined, undefined, undefined, undefined, TEST_OPERATOR.sub]);
+    assert.deepEqual(read, [undefined, undefined, undefined, undefined, TEST_ADMIN.sub]);
   });
 
   it('stating an identity uses the record fixed at load and freezes its value', () => {
@@ -99,12 +99,12 @@ describe('#2745 · kernel records after a later change to the runtime', () => {
     };
     whileReplaced(WeakMap.prototype, ['get', 'set', 'delete'], capture, () =>
       whileReplaced(Object, ['freeze', 'defineProperty', 'getOwnPropertyDescriptor', 'entries'], capture, () => {
-        signIn(req, TEST_OPERATOR);
+        signIn(req, TEST_ADMIN);
         clearStatedCaller(req as never);
       }),
     );
     assert.deepEqual(seen, []);
-    assert.equal(sessionOf(req)?.sub, TEST_OPERATOR.sub);
+    assert.equal(sessionOf(req)?.sub, TEST_ADMIN.sub);
     assert.equal(Object.isFrozen(sessionOf(req)), true);
     assert.equal(Object.getOwnPropertyDescriptor(req, 'session')?.configurable, false);
   });
@@ -119,14 +119,14 @@ describe('#2745 · kernel records after a later change to the runtime', () => {
 
   it('a claim the gate did not verify is undefined, and plugins still read a plain object', () => {
     const req = {} as { session?: object };
-    signIn(req, TEST_OPERATOR);
+    signIn(req, TEST_ADMIN);
     const inherited = whileInherited({ uid: 'other-person', idaria_user_id: 'other-person' }, () => [
       sessionOf(req)?.uid,
       sessionOf(req)?.idaria_user_id,
     ]);
     assert.deepEqual(inherited, [undefined, undefined]);
     assert.equal(Object.getPrototypeOf(req.session), Object.prototype);
-    assert.deepEqual(req.session, TEST_OPERATOR);
+    assert.deepEqual(req.session, TEST_ADMIN);
   });
 
   it('a verified API key keeps the principal it was verified with', async () => {

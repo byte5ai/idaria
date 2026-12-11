@@ -5,7 +5,7 @@
  * Found in the integration run with the real facilitation engine: its
  * `activate()` registered its tools, then threw on a later step. The rollback
  * took routes, UI entries, services and jobs down, but not the tools, so the
- * retry after the operator fixed the cause failed for good with "duplicate
+ * retry after the administrator fixed the cause failed for good with "duplicate
  * native-tool name 'facilitation_start'": an error about the kernel's own
  * leftover, not about the plugin.
  *

@@ -178,7 +178,7 @@ export function pluginWarnings(counts: MemoryPurgeCounts, plan: PluginLayerPlan 
   }
   // A warning, not a stop: what is stored for these plugins is still checked
   // against the live tables, so what runs is safe; only the reach may lag
-  // their code. Stopping would block every erasure on a write the operator
+  // their code. Stopping would block every erasure on a write the admin
   // cannot fix from here (D4: one broken plugin must not block an erasure).
   const pending = counts.pluginDeclarationsPending ?? [];
   if (pending.length > 0) {

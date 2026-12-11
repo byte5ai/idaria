@@ -9,7 +9,7 @@ import { strict as assert } from 'node:assert';
 import type { KnowledgeGraph } from '@idaria/plugin-api';
 
 const ACCOUNT = '7d1c2b3a-0000-4000-8000-00000000a001';
-const OPERATOR = '7d1c2b3a-0000-4000-8000-00000000b002';
+const ADMIN = '7d1c2b3a-0000-4000-8000-00000000b002';
 
 async function accountCluster(kg: KnowledgeGraph): Promise<string> {
   const web = await kg.resolveOrCreateChannelIdentity({
@@ -32,7 +32,7 @@ export async function linkJoinsAnExistingIdentityToTheAccount(kg: KnowledgeGraph
   const result = await kg.linkChannelIdentity!({
     channelKind: 'telegram',
     channelUserId: '4711',
-    target: { idariaUserId: account, userId: ACCOUNT, linkedBy: OPERATOR },
+    target: { idariaUserId: account, userId: ACCOUNT, linkedBy: ADMIN },
   });
   assert.equal(result.idariaUserId, account);
   assert.equal(result.previousIdariaUserId, own.idariaUserId);
@@ -106,7 +106,7 @@ export async function linkToADirectoryPersonRecordsThePerson(kg: KnowledgeGraph)
   await kg.linkChannelIdentity!({
     channelKind: 'telegram',
     channelUserId: '4720',
-    target: { idariaUserId: teams.idariaUserId, directoryPersonId: 'person-1', linkedBy: OPERATOR },
+    target: { idariaUserId: teams.idariaUserId, directoryPersonId: 'person-1', linkedBy: ADMIN },
   });
   const linked = await kg.resolveOrCreateChannelIdentity({ channelKind: 'telegram', channelUserId: '4720' });
   assert.equal(linked.idariaUserId, teams.idariaUserId);

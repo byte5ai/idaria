@@ -151,7 +151,7 @@ describe('conductor — a channel-triggered step runs as the addressed bot', () 
   });
 
   it('does not police a non-channel event trigger', async () => {
-    // An operator emit or an inbound webhook carries no addressed bot either.
+    // An administrator emit or an inbound webhook carries no addressed bot either.
     // Only event ids from a channel that DOES name its bot are policed.
     const ran = { slugs: [] as string[] };
     const effects = new RealStepEffects({

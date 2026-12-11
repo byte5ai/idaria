@@ -10,7 +10,7 @@
  * design (`sidecars/updater/README.md`, "What rollback does not undo") —
  * writes `last_error` alone: its clears leave the stale code behind, and its
  * next failure sentence lands next to that code. Trusting the code then
- * shows the operator a verdict that belongs to an earlier failure.
+ * shows the administrator a verdict that belongs to an earlier failure.
  *
  * So every coded write also stores, inside `error_detail`, a SHA-256 of the
  * sentence it describes (under a reserved key that never reaches the typed

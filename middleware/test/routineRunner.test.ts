@@ -345,7 +345,7 @@ const USER = 'user-1';
 /**
  * #1025 — the scope every routine mutation now requires. These tests own
  * their rows as (TENANT, USER), so scoping as that channel user exercises
- * the same predicate production uses instead of the operator bypass.
+ * the same predicate production uses instead of the administrator bypass.
  */
 const OWNER_SCOPE: RoutineActorScope = {
   kind: 'channel-user',
@@ -901,7 +901,7 @@ describe('RoutineRunner — run-once delivery path', () => {
       /teams adapter expired/,
     );
 
-    // The run-trace insert still records the failure so the operator-UI
+    // The run-trace insert still records the failure so the admin-UI
     // can surface a "delivery failed but agent finished" row.
     assert.equal(h.runsStore.inserts.length, 1);
     assert.equal(h.runsStore.inserts[0]!.status, 'error');
@@ -1307,7 +1307,7 @@ describe('RoutineRunner — Phase C.5 templated end-to-end pipeline', () => {
     // Narrative slots collapsed to nothing (empty-string slots are
     // silently skipped by the renderer).
     assert.doesNotMatch(text, /Heute, 15\. Mai/);
-    // Operator-visible diagnostic.
+    // Administrator-visible diagnostic.
     assert.ok(
       logLines.some((l) => /slot-parse failed/.test(l)),
       'expected a slot-parse-failed log line',

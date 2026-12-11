@@ -7,7 +7,7 @@ import { auditActorFromRequest, type AdminAuditLog } from '../auth/adminAuditLog
 import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
- * ADR-0185 (#1829, #1831) — the operator's view of memorable knowledge that
+ * ADR-0185 (#1829, #1831) — the administrator's view of memorable knowledge that
  * has no owner: entries the system created (scratch reaper, seeded rules,
  * rules planted before ADR-0033). `deleteMemory` requires the actor to be an
  * owner, so before this route only a full Danger-Zone purge or SQL could

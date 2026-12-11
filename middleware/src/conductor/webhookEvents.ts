@@ -5,7 +5,7 @@ import type { RunStatus } from './runStore.js';
  *
  * Before this, the event name was derived inline in `index.ts`'s `notifyRunEnded`
  * hook as `run.status === 'completed' ? 'run.completed' : 'run.failed'`, i.e. every
- * non-completed terminal status collapsed into `run.failed`. An operator cancel
+ * non-completed terminal status collapsed into `run.failed`. An administrator cancel
  * (#759 made `cancelled` a terminal status of its own) was therefore delivered as
  * `x-idaria-event: run.failed` carrying `payload.status: "cancelled"`, so a receiver
  * that treats a crash differently from a cancel had to ignore the event name it

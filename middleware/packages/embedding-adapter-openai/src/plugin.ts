@@ -23,7 +23,7 @@ import { parseAllowedHosts, undeclaredHost } from './endpointHosts.js';
  * that the manifest declares a `secret`-typed field, which makes the built-in
  * catch-all bootstrap skip auto-install (same mechanism the opt-in
  * memoryStore/KG siblings rely on). Installing this adapter is therefore an
- * explicit operator act, and the operator must uninstall or blank out the
+ * explicit administrator act, and the administrator must uninstall or blank out the
  * Ollama adapter first.
  *
  * Config (`ctx.config`, from manifest `setup.fields`):
@@ -42,10 +42,10 @@ import { parseAllowedHosts, undeclaredHost } from './endpointHosts.js';
  *
  * Dimensions are never guessed. `dimensions` carries no manifest default on
  * purpose: bootstrap seeds non-secret manifest defaults into install config,
- * so a default would have followed the operator into every install and
+ * so a default would have followed the administrator into every install and
  * silently contradicted whatever model they picked — the exact "publishes a
  * number nobody confirmed" failure the KG gate cannot defend against. The
- * resolution is: known model → its width; unknown model → the operator must
+ * resolution is: known model → its width; unknown model → the administrator must
  * fill the field; both present and disagreeing → refuse to publish.
  */
 

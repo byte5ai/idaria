@@ -13,7 +13,7 @@ import {
  * code calls `ctx.status.report(...)`. The generic install/Connect flow
  * never does this automatically: a `type:'oauth'` plugin's `activate()` runs
  * — and its `ctx.tools.register(...)`-contributed tools are recorded —
- * the moment `configure()` completes, which is BEFORE the operator has
+ * the moment `configure()` completes, which is BEFORE the administrator has
  * clicked "Connect" and the kernel OAuth broker has stored any tokens
  * (`installService.ts`'s `validateValues` skips `type:'oauth'` fields
  * entirely at configure time — spec 005). Without this tracker, an

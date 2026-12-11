@@ -241,11 +241,11 @@ describe('OM-102 — orchestrator-extras activate() model wiring', () => {
   it('runs the default Anthropic haiku ref as claude-cli’s haiku-cli, silently', async () => {
     const { models, logs } = await modelSentWith({});
     assert.deepEqual(models, ['haiku-cli']);
-    // Coercing the DEFAULT ref is not the operator's business.
+    // Coercing the DEFAULT ref is not the administrator's business.
     assert.deepEqual(coercionLogs(logs), []);
   });
 
-  it('coerces an operator-typed Anthropic model and says so for each key', async () => {
+  it('coerces an administrator-typed Anthropic model and says so for each key', async () => {
     const { models, logs } = await modelSentWith({
       fact_extractor_model: 'claude-haiku-4-5-20251001',
       topic_classifier_model: ' claude-haiku-4-5-20251001 ',

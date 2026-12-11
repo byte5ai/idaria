@@ -8,7 +8,7 @@
  * getSecret})`, i.e. WITHOUT the kernel's `llmProviderCatalog`. Two bugs fell
  * out of that on a subscription-only install (round-5 beta):
  *
- *   1. Nobody ever assigns `llm_provider` on THIS plugin — the operator
+ *   1. Nobody ever assigns `llm_provider` on THIS plugin — the administrator
  *      assigns the orchestrator and reasonably expects memory to follow. So
  *      the candidate stayed `anthropic`, no key existed, and FactExtractor,
  *      TopicDetector and the scratch-promotion reaper all stayed off while a
@@ -22,7 +22,7 @@
  * THE CHAIN
  * ---------
  * Candidates in intent order:
- *   1. explicit `llm_provider` on this plugin — the operator asking directly;
+ *   1. explicit `llm_provider` on this plugin — the administrator asking directly;
  *   2. `anthropic`, but ONLY when this plugin's own vault scope holds the key
  *      (see `ownScopeAnthropic`) — so an install that already pays for a key
  *      is not silently migrated onto a subscription quota;
@@ -67,10 +67,10 @@ export interface ProviderCandidateInput {
    * WHY IT OUTRANKS THE INHERITED ASSIGNMENT: without it, an existing install
    * that has a paid Anthropic key on this plugin AND an orchestrator on
    * `claude-cli` would silently migrate three background jobs off the key it
-   * pays for and onto the operator's personal Claude subscription quota — a
+   * pays for and onto the administrator's personal Claude subscription quota — a
    * spend/quota change nobody asked for, announced only by a log line. An
    * explicitly-configured `llm_provider` still wins over both: that IS the
-   * operator asking.
+   * administrator asking.
    */
   readonly ownScopeAnthropic?: boolean;
   /** `llm_provider` configured on the orchestrator plugin, if readable. */

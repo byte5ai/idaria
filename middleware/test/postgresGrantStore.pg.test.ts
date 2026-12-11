@@ -12,7 +12,7 @@
  * That last one is the point of the whole file. Writes and reads canonicalise
  * independently — user references lower-case, group keys keep their case (#333
  * phase 1) — and if those two ever disagree, every test that only checks one
- * side stays green while the floor silently stops honouring grants an operator
+ * side stays green while the floor silently stops honouring grants an administrator
  * can plainly see in the admin list.
  *
  * Skips cleanly (issue #572: no hardcoded default port) when no test database
@@ -97,26 +97,26 @@ describe('#575 PostgresGrantStore against a real Postgres', { skip: !pgAvailable
   });
 
   it('a grant written through the admin path is found by the floor lookup', async () => {
-    await store.grantToPrincipal(alice, 'tool:send_email', 'operator@example.com');
+    await store.grantToPrincipal(alice, 'tool:send_email', 'admin@example.com');
     assert.deepEqual([...(await store.directGrants(alice))], ['tool:send_email']);
   });
 
   it('finds the grant through a differently-cased spelling of the same user', async () => {
     // The whole reason canonicalisation is applied on BOTH sides: a channel may
-    // hand over `ALICE@EXAMPLE.COM` where the operator typed `Alice@…`.
+    // hand over `ALICE@EXAMPLE.COM` where the administrator typed `Alice@…`.
     const shouty = makePrincipal('user', `ALICE-${mark}@EXAMPLE.COM`) as Principal;
     assert.deepEqual([...(await store.directGrants(shouty))], ['tool:send_email']);
   });
 
   it('re-granting is idempotent and refreshes the trail rather than failing', async () => {
-    await store.grantToPrincipal(alice, 'tool:send_email', 'second-operator@example.com');
+    await store.grantToPrincipal(alice, 'tool:send_email', 'second-admin@example.com');
     const rows = (await store.listDirectGrants()).filter((r) => r.principalRef.includes(mark));
     assert.equal(rows.length, 1, 'the primary key must collapse a repeat grant into one row');
-    assert.equal(rows[0]?.grantedBy, 'second-operator@example.com');
+    assert.equal(rows[0]?.grantedBy, 'second-admin@example.com');
   });
 
   it('keeps a group key case-sensitive, matching conductor_groups', async () => {
-    await store.grantToGroup(groupKey, 'memory:recall', 'operator@example.com');
+    await store.grantToGroup(groupKey, 'memory:recall', 'admin@example.com');
     assert.deepEqual([...(await store.groupGrants(groupKey))], ['memory:recall']);
     // Lower-casing group keys would make this find the grant — it must not.
     assert.deepEqual([...(await store.groupGrants(groupKey.toLowerCase()))], []);
@@ -132,7 +132,7 @@ describe('#575 PostgresGrantStore against a real Postgres', { skip: !pgAvailable
     // End to end through the real consumer, with no group sources registered:
     // direct grants alone must produce a RESOLVED member (not `undefined`),
     // because an empty group registry is a complete answer, not a partial one.
-    await store.grantToPrincipal(alice, 'memory:recall', 'operator@example.com');
+    await store.grantToPrincipal(alice, 'memory:recall', 'admin@example.com');
     const member = await resolveCapabilities(alice, new GroupSourceRegistry(), store);
     assert.ok(member, 'a reachable store with no group sources must resolve');
     assert.deepEqual(

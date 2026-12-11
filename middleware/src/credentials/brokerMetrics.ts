@@ -19,7 +19,7 @@ export type BrokerOutcomeKind = 'allow' | 'deny';
 
 /**
  * Why a request was denied. Kept explicit (mirroring `ScreenFailureCause`)
- * so an operator reading the metrics can tell "the store is unreachable"
+ * so an administrator reading the metrics can tell "the store is unreachable"
  * (an outage) apart from "nobody granted this" (working as intended) apart
  * from "a traversal-shaped path was rejected" (worth an eyebrow-raise) —
  * collapsing these into one free-text reason would make that undecidable
@@ -52,7 +52,7 @@ export type BrokerDenialReason =
   | 'secret-too-short'
   // #778 S3a: the checks passed and the request left, but the upstream did
   // not answer usably. These count toward the streak alert on purpose: five
-  // consecutive upstream timeouts is an operator signal, not noise.
+  // consecutive upstream timeouts is an administrator signal, not noise.
   | 'upstream-unreachable'
   | 'upstream-timeout';
 
@@ -96,7 +96,7 @@ export interface BrokerMetrics {
 
 /**
  * A run this long says "the broker is refusing everything, or its upstream
- * is down", not "an operator is testing grants" — `upstream-*` failures feed
+ * is down", not "an administrator is testing grants" — `upstream-*` failures feed
  * the same streak (see `BrokerDenialReason`), and `byReason` in the alert
  * tells the two apart. Same reasoning and same threshold as
  * `UNSCREENABLE_STREAK_ALERT` (#749): chosen against the failure it exists

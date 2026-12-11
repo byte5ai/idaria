@@ -1,7 +1,7 @@
 /**
  * ADR-0386 — co-invitation: when a person adds a lead's own bot to a
  * conversation, the lead's team members come along where the platform allows
- * it, and the operator sees what happened to each of them.
+ * it, and the administrator sees what happened to each of them.
  *
  * The team hangs on its lead: the members come along when the person who
  * invited may use the LEAD (owner decision 2026-12-04, ADR-0387). The kernel
@@ -114,13 +114,13 @@ export interface TeamCoInviteDeps {
    */
   readonly emailOfChannelUser?: (channelType: string, user: ChannelUserRef) => Promise<string | undefined>;
   /**
-   * The operator who asked the kernel to install this agent into one of these
+   * The administrator who asked the kernel to install this agent into one of these
    * rooms, as a routing principal, once. Asked for every `bot_added` of the
    * agent's own bot: while the kernel's own install there is running or
-   * recorded, the operator is the inviter even when the channel names a
+   * recorded, the administrator is the inviter even when the channel names a
    * person (ADR-0389 item 2; Teams may name somebody for an app-only install).
    */
-  readonly operatorWhoInstalled?: (
+  readonly adminWhoInstalled?: (
     agentId: string,
     channelType: string,
     rooms: readonly string[],
@@ -239,7 +239,7 @@ export class TeamCoInvite {
     if (!lead) return [];
 
     const existing = await this.deps.store.invitesIn(channelType, conversationId);
-    const inviter = await this.operatorBehind(lead.id, event, await this.inviterOf(channelType, event.addedBy));
+    const inviter = await this.adminBehind(lead.id, event, await this.inviterOf(channelType, event.addedBy));
     const principal = inviter.principal;
     const invitedBy = principal ?? null;
 
@@ -450,7 +450,7 @@ export class TeamCoInvite {
    * (its co-invitation records), not rooms the lead merely came along into as
    * somebody's member. The inviting person is whoever added the lead to that
    * room, as recorded, and has to be allowed to use the lead still; the
-   * operator who edited the team is not that person.
+   * administrator who edited the team is not that person.
    */
   async memberJoinedTeam(leadAgentId: string, memberAgentId: string): Promise<readonly TeamCoInviteOutcome[]> {
     const lead = this.deps.agentById(leadAgentId);
@@ -563,7 +563,7 @@ export class TeamCoInvite {
   /**
    * ADR-0389 item 5 — people joined a room. They are covered only when the
    * person who added them may use the agent by its own availability; that
-   * person is identified as an inviter is (no operator note: no kernel install).
+   * person is identified as an inviter is (no administrator note: no kernel install).
    */
   async onMembersAdded(event: MembersAddedEvent): Promise<void> {
     const { channelType } = event;
@@ -608,7 +608,7 @@ export class TeamCoInvite {
   }
 
   /**
-   * The kernel took an agent's bot out of a room itself (the operator's
+   * The kernel took an agent's bot out of a room itself (the administrator's
    * uninstall). The platform reports no leave for that, so the route says it:
    * the same end as a reported leave. `rooms` are the ids the install named.
    */
@@ -653,7 +653,7 @@ export class TeamCoInvite {
     if (ended.length === 0) return [];
     await this.deps.onRoomsChanged?.();
     // The member's own bot left the room (a person removed it, or the
-    // operator did): the kernel has no bot there any more. Whoever brings it
+    // administrator did): the kernel has no bot there any more. Whoever brings it
     // back later, it is theirs, and the kernel takes it out for nobody.
     for (const record of ended) {
       if (record.detail !== MEMBER_LEFT || !record.broughtByKernel) continue;
@@ -723,7 +723,7 @@ export class TeamCoInvite {
     // along (ADR-0387). The member's own availability is not asked; a member
     // that is out of service does not come.
     if (!this.deps.isAvailableTo(lead.id, { channelType, ...(principal !== undefined ? { principal } : {}) })) {
-      // The operator reads why: a person the kernel could not identify is
+      // The administrator reads why: a person the kernel could not identify is
       // matched by nothing but "everyone".
       return {
         status: 'not_available',
@@ -961,15 +961,15 @@ export class TeamCoInvite {
   }
 
   /**
-   * An install the kernel did for an operator has that operator as its
+   * An install the kernel did for an administrator has that administrator as its
    * inviter, whatever person the channel names (ADR-0389 item 2): Teams may
    * name somebody for an app-only install through Graph. Without such an
    * install the person the channel named stays the inviter.
    */
-  private async operatorBehind(leadId: string, event: BotAddedEvent, named: Inviter): Promise<Inviter> {
+  private async adminBehind(leadId: string, event: BotAddedEvent, named: Inviter): Promise<Inviter> {
     const rooms = [event.scopeId, event.conversationId].filter((room): room is string => Boolean(room));
-    const operator = await this.deps.operatorWhoInstalled?.(leadId, event.channelType ?? '', rooms);
-    return operator === undefined ? named : { principal: operator, unidentified: null };
+    const admin = await this.deps.adminWhoInstalled?.(leadId, event.channelType ?? '', rooms);
+    return admin === undefined ? named : { principal: admin, unidentified: null };
   }
 
   private async auditOutcomes(

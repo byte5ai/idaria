@@ -120,8 +120,8 @@ before(async () => {
   app.use((req, _res, next) => {
     signIn(req, {
       sub: 'op',
-      email: 'operator@example.com',
-      display_name: 'Operator',
+      email: 'admin@example.com',
+      display_name: 'Admin',
       provider: 'local',
       role: 'admin',
     });
@@ -386,7 +386,7 @@ describe('POST /api/v1/admin/update', () => {
       ['audit', 'execute'],
       'the process that triggers the update is the process the update kills',
     );
-    assert.equal(audit.rows[0]?.actor, 'operator@example.com');
+    assert.equal(audit.rows[0]?.actor, 'admin@example.com');
     assert.equal(audit.rows[0]?.fromVersion, 'v0.74.0');
     assert.equal(audit.rows[0]?.toVersion, 'v0.75.0');
   });

@@ -78,13 +78,13 @@ export interface TemplateChoiceSlot extends TemplateValueSlotBase {
  * A person of the directory (ADR 0300), or several. Substituted as
  * `directory:<directory_people.id>`, or as an array of such strings when
  * `multiple` is set. Never has a default and is never filled by the builder
- * chat: who is written to is the instantiating operator's choice (ADR 0252).
+ * chat: who is written to is the instantiating administrator's choice (ADR 0252).
  */
 export interface TemplatePersonSlot extends TemplateValueSlotBase {
   type: 'person';
   /** `true` = a list of people (a pilot group). */
   multiple?: boolean;
-  /** `true` = the operator may leave it empty; an empty single slot is
+  /** `true` = the administrator may leave it empty; an empty single slot is
    *  substituted as `null`, an empty list as `[]`. */
   optional?: boolean;
 }
@@ -96,7 +96,7 @@ export type TemplateValueSlot =
   | TemplateChoiceSlot
   | TemplatePersonSlot;
 
-/** A schedule as the operator mapped it. */
+/** A schedule as the administrator mapped it. */
 export interface TemplateScheduleValue {
   cron: string;
   /** IANA zone, required at instantiation. */

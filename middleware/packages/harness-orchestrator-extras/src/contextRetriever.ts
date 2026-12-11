@@ -42,7 +42,7 @@ export interface ContextRetrieverOptions {
    * model's entire in-session memory, so it is the one recall leg that is
    * not about relevance — #1096: at the former hard-wired 3 the model lost
    * sight of turn 4 onwards while the user still saw the whole thread.
-   * Operator-settable via `context_tail_size`; the default matches
+   * Administrator-settable via `context_tail_size`; the default matches
    * `sessionBriefing`'s own tail so the two continuity surfaces agree.
    */
   tailSize?: number;
@@ -334,7 +334,7 @@ export interface AssembleForBudgetInput {
    * Member-scoped memory (`members` context memory) — the room's audience as
    * canonical user ids. Every turn leg — the tail included — keeps only turns
    * all of these people own, from any conversation of the agent; curated
-   * memory keeps rows they all own plus operator-authored ones. Plans and
+   * memory keeps rows they all own plus administrator-authored ones. Plans and
    * processes carry no owners, so they are skipped. Replaces `userId`
    * filtering: the caller leaves `userId` out.
    */
@@ -636,7 +636,7 @@ export class ContextRetriever {
 
   /**
    * How many verbatim turns of the active chat this retriever replays — the
-   * operator's `context_tail_size`, or the default. Read by the
+   * administrator's `context_tail_size`, or the default. Read by the
    * subscription-CLI path (#1087), which replays the raw chat session itself
    * and must keep the same depth as this one.
    */
@@ -838,7 +838,7 @@ export class ContextRetriever {
           userMessage: t.userMessage,
           assistantAnswer: t.assistantAnswer,
           // Entity hits have no score → synthetic 0.7 (between tail
-          // and unranked FTS; operator experience from OB-72 shows they
+          // and unranked FTS; administrator experience from OB-72 shows they
           // are highly relevant whenever the entity was hit).
           rawScore: 0.7,
           origin: 'entity',
@@ -891,7 +891,7 @@ export class ContextRetriever {
       }
       // #575 — drop hits from other conversations before ranking, so a
       // restricted room narrows its recall instead of losing it entirely.
-      // Recorded as an exclusion rather than skipped silently: an operator
+      // Recorded as an exclusion rather than skipped silently: an admin
       // looking at a thin context block needs to see that the floor trimmed it.
       if (input.restrictToScope !== undefined && c.scope !== input.restrictToScope) {
         excluded.push({ turnId: c.turnId, reason: 'audience-scope' });
@@ -1477,7 +1477,7 @@ export class ContextRetriever {
    * excerpts. Skipped when:
    *   - no embeddingClient is wired (the legs need a query vector)
    *   - no `userId` on the input (ACL gate is non-bypassable)
-   *   - `memoryRecallDisabled` is true (operator A/B kill switch)
+   *   - `memoryRecallDisabled` is true (administrator A/B kill switch)
    *
    * Strategy: run MK-search and excerpt-search in parallel against
    * the same query embedding; dedupe on parent-MK external_id so a
@@ -2033,7 +2033,7 @@ function renderHitChunk(hit: CandidateHit, compactMode: boolean): string {
 
 
 function pickReason(c: CandidateHit): AssembledHitReason {
-  // Multiplier reasons override origin in the audit so the operator sees
+  // Multiplier reasons override origin in the audit so the administrator sees
   // what *changed* the ranking — the recall-leg origin is implied by score.
   if (c.agentBoosted) return 'agent-boost';
   if (c.manuallyAuthored && c.origin !== 'tail') return 'manual-boost';

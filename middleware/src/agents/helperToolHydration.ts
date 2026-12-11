@@ -104,10 +104,10 @@ export interface HydrateDeps {
    *  to both the helper grant path and the top-level DomainTool pass. */
   readonly blockedMcpGrant?: (serverId: string, toolName: string) => boolean;
   /** Working modes attached to this agent (issue #456): skills whose
-   *  frontmatter declares `requires_tools` contracts get their OPERATOR-bound
+   *  frontmatter declares `requires_tools` contracts get their ADMINISTRATOR-bound
    *  MCP tools registered as DomainTools with skill attribution. */
   readonly workingModes?: readonly SkillRow[];
-  /** Operator bindings for skill capability contracts (issue #456). */
+  /** Administrator bindings for skill capability contracts (issue #456). */
   readonly skillToolBindings?: readonly SkillToolBindingRow[];
   /**
    * W2-2 (issue #543) — helper tool names (`ask_<slug>`) that ALSO get the
@@ -116,7 +116,7 @@ export interface HydrateDeps {
    *
    * Opt-in per helper, and deliberately NOT a DB column: a column needs a
    * migration, and `0031`/`0032` are taken by parallel units. Sourced from
-   * `LONG_RUNNING_HELPER_TOOLS` config so it is operator-settable today; the
+   * `LONG_RUNNING_HELPER_TOOLS` config so it is administrator-settable today; the
    * per-helper DB flag is the follow-up that owns the migration.
    *
    * The blocking `ask_<slug>` tool stays registered either way — a helper
@@ -230,7 +230,7 @@ export function unfilledMcpPlaceholders(
 
 /** Derive config fields from `{key}` placeholders in an endpoint + header values
  *  (epic #459). Preserves any existing field (keeps its label/secret/type);
- *  new placeholders default to a required non-secret string — the operator can
+ *  new placeholders default to a required non-secret string — the administrator can
  *  flip `secret` per field in the UI. Returns fields for every placeholder found. */
 export function deriveMcpConfigSchema(
   endpoint: string | null,
@@ -299,7 +299,7 @@ export function pluginMcpConfig(
 ): McpServerConfig | undefined {
   const row = rows.find((candidate) => candidate.id === serverId);
   if (!row || row.status === 'disabled') return undefined;
-  const { privacyBypass: _operatorFlagForTurns, ...config } = mcpRowToConfig(row);
+  const { privacyBypass: _adminFlagForTurns, ...config } = mcpRowToConfig(row);
   return config;
 }
 
@@ -624,7 +624,7 @@ export function registerDbHelperTools(
   }
 
   // Skill capability contracts (epic #459 W4, issue #456): working modes may
-  // declare `requires_tools`; only OPERATOR-bound contracts materialize, and
+  // declare `requires_tools`; only ADMINISTRATOR-bound contracts materialize, and
   // unbound contracts fail closed (skill text attaches, capability absent).
   // Calls run with skill attribution so the audit log names the skill.
   const bindingByKey = new Map(

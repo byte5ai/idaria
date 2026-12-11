@@ -87,7 +87,7 @@ describe('union semantics', () => {
   it('canonicalizes member ids with the USER rule — trim AND lowercase', async () => {
     // Member ids are user principals, matched by a case-sensitive `=` in the
     // binding store. Group KEYS keep their case; member ids must not, or an
-    // operator-typed `Jane@Co.com` never matches the stored `jane@co.com`.
+    // administrator-typed `Jane@Co.com` never matches the stored `jane@co.com`.
     const reg = new GroupMemberRegistry();
     reg.register(source('local', resolved('  Jane@Co.COM ', 'jane@co.com')));
     const out = await reg.resolveMembers('approver');

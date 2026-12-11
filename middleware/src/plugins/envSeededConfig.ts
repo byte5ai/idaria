@@ -4,7 +4,7 @@
  * The rule: an environment variable writes its plugin config key only when it
  * is SET. A value the boot wrote stays boot-owned, so it follows the variable
  * on every later boot (changed, or removed when the variable is unset). Once
- * the operator edits the value in the plugin settings it is theirs: the boot
+ * the administrator edits the value in the plugin settings it is theirs: the boot
  * never touches it again, and a set variable it shadows is logged.
  *
  * Ownership is recorded in a hidden config key (`ENV_SEEDED_MARKER_KEY`) that
@@ -37,7 +37,7 @@ export interface EnvSeed {
 export interface EnvSeedResult {
   /** The new config, or `null` when nothing changed. */
   readonly config: Record<string, unknown> | null;
-  /** Operator values that shadow a set variable (one log line each). */
+  /** Administrator values that shadow a set variable (one log line each). */
   readonly shadowed: ReadonlyArray<{
     readonly envName: string;
     readonly configKey: string;
@@ -60,7 +60,7 @@ function readMarker(config: Record<string, unknown>): Record<string, string> | n
     }
     return out;
   } catch {
-    // A corrupt marker owns nothing: every stored value is the operator's.
+    // A corrupt marker owns nothing: every stored value is the administrator's.
     return {};
   }
 }
@@ -113,7 +113,7 @@ export function applyEnvSeeds(
       continue;
     }
     // Variable unset: a boot-owned value goes, so the plugin's own default
-    // applies (or the kernel's `fallback`); an operator value stays.
+    // applies (or the kernel's `fallback`); an administrator value stays.
     if (bootOwned) {
       if (seed.fallback !== undefined) {
         config[seed.configKey] = seed.fallback;

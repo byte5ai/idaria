@@ -10,7 +10,7 @@
  * already listed as connected, with nothing linking the two.
  *
  * The structured `blocked_by_active_provider` is what the client needs: the
- * operator's next step is to CONFIGURE the provider that already exists, and
+ * administrator's next step is to CONFIGURE the provider that already exists, and
  * no client can build that link by parsing an English `blocking_reasons`
  * string.
  */
@@ -174,7 +174,7 @@ describe('store router · already-provided capability (OM-06 / #671)', () => {
   it('does not block the incumbent against itself', async () => {
     // It is installed, so `install_available` is false for that reason alone —
     // but it must not be reported as colliding with itself, or the UI would
-    // tell the operator to configure the very plugin they are looking at.
+    // tell the administrator to configure the very plugin they are looking at.
     const body = await detail(INCUMBENT);
     assert.equal(body.blocked_by_active_provider, undefined);
   });

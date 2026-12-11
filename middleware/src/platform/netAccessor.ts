@@ -14,14 +14,14 @@ import {
  * `httpAccessor`. Enforces:
  *   - An allow-list of concrete `{ host, port }` targets, resolved by the
  *     caller from the plugin's manifest (`permissions.network.outbound_tcp`)
- *     against its operator config. `connect` permits ONLY an exact host+port
+ *     against its administrator config. `connect` permits ONLY an exact host+port
  *     match — case-insensitive host, numeric port.
  *   - A per-minute rolling connection budget (token bucket), mirroring the
  *     HTTP accessor's 60/min default.
  *
- * Why exact-match against operator config rather than a static manifest
+ * Why exact-match against administrator config rather than a static manifest
  * hostname list (as `httpAccessor` uses): a generic mail plugin cannot know
- * the SMTP host at authoring time — the operator enters it at install. Pinning
+ * the SMTP host at authoring time — the administrator enters it at install. Pinning
  * egress to exactly that value keeps internal relays (private IPs) reachable
  * without the SSRF surface a free-form raw-socket API would open.
  *
@@ -42,12 +42,12 @@ const DEFAULT_MAX_CONCURRENT = 8;
 
 /**
  * Egress addresses we refuse even though the design otherwise permits private
- * IPs (operator-chosen internal relays are legitimate). The cloud-metadata
+ * IPs (administrator-chosen internal relays are legitimate). The cloud-metadata
  * service lives on the IPv4 link-local block `169.254.0.0/16` (the well-known
  * `169.254.169.254`); nothing legitimately runs SMTP/IMAP there, and reaching
  * it is a classic SSRF pivot. We also block IPv6 link-local (`fe80::/10`) and
  * IPv4-mapped forms of the same. Loopback and RFC-1918 ranges stay reachable —
- * an operator may well run a relay on localhost or an internal subnet.
+ * an administrator may well run a relay on localhost or an internal subnet.
  */
 function isBlockedEgressIp(ip: string): boolean {
   const v = ip.toLowerCase();

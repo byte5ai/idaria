@@ -13,10 +13,10 @@ import { sessionOf } from '../auth/requestIdentity.js';
  * `memory://ui-prefs/<tenantId>/<userId>/<contextKey>/accent`. The first Lume
  * integration (#284) parked the palette + appearance choice in localStorage —
  * per browser, no multi-device sync. This router moves it into the MemoryStore
- * so the choice follows the user across devices. The operator UI is a single
+ * so the choice follows the user across devices. The admin UI is a single
  * context today, so `tenantId` and `contextKey` collapse to the constants
- * `default` / `operator` (per the ticket: "contextKey can collapse to a single
- * operator context for now").
+ * `default` / `admin` (per the ticket: "contextKey can collapse to a single
+ * administrator context for now").
  *
  * The web-ui mirrors the value into a non-secret cookie so the pre-paint
  * bootstrap can set `data-palette`/`data-theme` on <html> with no FOUC; this
@@ -63,7 +63,7 @@ function safeSegment(id: string): string {
 }
 
 function prefsPath(userId: string): string {
-  return `/memories/ui-prefs/default/${safeSegment(userId)}/operator.json`;
+  return `/memories/ui-prefs/default/${safeSegment(userId)}/admin.json`;
 }
 
 /** Read + validate the stored prefs, or `{}` when absent. A stored value that

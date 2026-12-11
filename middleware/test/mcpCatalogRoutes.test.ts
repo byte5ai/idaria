@@ -1,4 +1,4 @@
-// ADR-0418 — operator routes of the curated catalog: the read-only test
+// ADR-0418 — administrator routes of the curated catalog: the read-only test
 // route's refusals (status + code table), the `plugin_only` switch's 409, and
 // creation from an entry only after `verified`.
 
@@ -159,11 +159,11 @@ async function start(opts: {
   });
   const app = express();
   app.use(express.json());
-  app.use('/api/v1/operator', router);
+  app.use('/api/v1/admin', router);
   server = app.listen(0, '127.0.0.1');
   await listenLoopback(server).catch(() => undefined);
   const { port } = server.address() as AddressInfo;
-  h.base = `http://127.0.0.1:${String(port)}/api/v1/operator`;
+  h.base = `http://127.0.0.1:${String(port)}/api/v1/admin`;
   return h;
 }
 

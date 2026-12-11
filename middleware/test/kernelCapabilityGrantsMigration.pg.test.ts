@@ -70,7 +70,7 @@ describe('migration 0128 — kernel capability grants for existing agents', { sk
        ON CONFLICT (COALESCE(principal, ''), COALESCE(channel_type, '')) DO UPDATE SET agent_id = EXCLUDED.agent_id`,
       [ids['empfang']],
     );
-    // An operator had switched one capability off before: the row stays as it is.
+    // An administrator had switched one capability off before: the row stays as it is.
     await pool.query(`INSERT INTO agent_plugins (agent_id, plugin_id, enabled) VALUES ($1, 'kernel:sandbox', false)`, [
       ids['vertrieb'],
     ]);
@@ -94,7 +94,7 @@ describe('migration 0128 — kernel capability grants for existing agents', { sk
     assert.equal((await grantsOf('berater')).length, KERNEL_CAPABILITY_IDS.length);
   });
 
-  it('keeps a row the operator had switched off', async () => {
+  it('keeps a row the administrator had switched off', async () => {
     const { rows } = await pool.query<{ enabled: boolean }>(
       `SELECT enabled FROM agent_plugins WHERE agent_id = $1 AND plugin_id = 'kernel:sandbox'`,
       [ids['vertrieb']],

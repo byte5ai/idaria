@@ -131,7 +131,7 @@ describe('long-running task execution context', () => {
 
   it('only an agent turn is carried; what it may do is kept', () => {
     assert.equal(
-      splitTaskContext({ a: 1, __idaria_execution_context: { kind: 'operator_job', ownerId: 'job-1' } }).context,
+      splitTaskContext({ a: 1, __idaria_execution_context: { kind: 'admin_job', ownerId: 'job-1' } }).context,
       undefined,
     );
     assert.deepEqual(

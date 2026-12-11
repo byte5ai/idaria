@@ -7,8 +7,8 @@ identity:
   kind: "channel"
   domain: "api"
   description:
-    en: "Opens idaria's chat to other systems over a documented HTTP API, so an application can ask questions without the operator interface. Every caller gets its own API key with a rate limit and an audit log."
-    de: "Öffnet den idaria-Chat für andere Systeme über eine dokumentierte HTTP-Schnittstelle, damit eine Anwendung Fragen stellen kann, ohne die Operator-Oberfläche zu nutzen. Jeder Zugang bekommt einen eigenen API-Key mit Ratenbegrenzung und Protokoll."
+    en: "Opens idaria's chat to other systems over a documented HTTP API, so an application can ask questions without the administrator interface. Every caller gets its own API key with a rate limit and an audit log."
+    de: "Öffnet den idaria-Chat für andere Systeme über eine dokumentierte HTTP-Schnittstelle, damit eine Anwendung Fragen stellen kann, ohne die Administrator-Oberfläche zu nutzen. Jeder Zugang bekommt einen eigenen API-Key mit Ratenbegrenzung und Protokoll."
   authors:
     - name: "byte5 GmbH"
       email: "info@idaria.ai"
@@ -51,7 +51,7 @@ channel:
 
 # #1106 — the kernel-published registry this channel contributes its
 # ChannelKeyDirectory to, so each active API key becomes a bindable row in
-# /operator/channels. `optional_requires`, not `requires`: the KERNEL provides
+# /admin/channels. `optional_requires`, not `requires`: the KERNEL provides
 # it (a hard `requires` names a capability some plugin must provide and would
 # be unresolvable), and a kernel too old to publish it must still let this
 # channel activate — routing by `channelKey` works either way; only the

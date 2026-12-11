@@ -3,7 +3,7 @@
  * surface (`GET|PUT /api/v1/admin/runtime/installed/:id/grants`), and
  * `GET …/direct-sends` lists whom a plugin let an agent write to.
  *
- * What the operator relies on: nothing is granted at install; consent never
+ * What the administrator relies on: nothing is granted at install; consent never
  * exceeds the declaration (channels), names only agents and people that
  * exist; the policy is validated (limits, window, `directory` needs a total);
  * `null` revokes; every change is audited, and a widening to the whole
@@ -18,8 +18,8 @@ import express from 'express';
 import type { Express, NextFunction, Request, Response } from 'express';
 
 import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
-import type { DirectMessageGrant, DirectMessageGrantStore } from '../src/channels/operatorDirectSend/grantStore.js';
-import type { SendLogStore } from '../src/channels/operatorDirectSend/sendLog.js';
+import type { DirectMessageGrant, DirectMessageGrantStore } from '../src/channels/adminDirectSend/grantStore.js';
+import type { SendLogStore } from '../src/channels/adminDirectSend/sendLog.js';
 import { InMemoryInstalledRegistry } from '../src/plugins/installedRegistry.js';
 import type { PluginCatalog, PluginCatalogEntry } from '../src/plugins/manifestLoader.js';
 import { createRuntimeRouter } from '../src/routes/runtime.js';
@@ -28,7 +28,7 @@ import { signIn } from './_helpers/requestIdentity.js';
 type FetchResponse = Awaited<ReturnType<typeof fetch>>;
 
 const PLUGIN = '@test/pleo';
-const OPERATOR = 'operator@example.com';
+const ADMIN = 'admin@example.com';
 const ANNA = '11111111-1111-4111-8111-111111111111';
 const NOBODY = '99999999-9999-4999-8999-999999999999';
 
@@ -93,7 +93,7 @@ async function makeHarness(
   const app: Express = express();
   app.use(express.json());
   app.use((req: Request, _res: Response, next: NextFunction) => {
-    signIn(req, { email: OPERATOR });
+    signIn(req, { email: ADMIN });
     next();
   });
   const stub = { names: () => [], counts: () => ({}) };
@@ -113,7 +113,7 @@ async function makeHarness(
       ...(opts.noStore ? {} : { directMessageGrantStore: memoryGrantStore(grants) }),
       ...(opts.noAgentCheck ? {} : { agentExists: (slug: string) => slug === 'belegbert' }),
       knownPersonIds: (ids: readonly string[]) => Promise.resolve(new Set(ids.filter((id) => id === ANNA))),
-      ...(opts.sendLog ? { operatorDirectSendLog: opts.sendLog } : {}),
+      ...(opts.sendLog ? { adminDirectSendLog: opts.sendLog } : {}),
       audit: {
         record: (entry: AuditEntryInput) => {
           auditRows.push(entry);
@@ -197,7 +197,7 @@ void describe('ADR-0420 — direct messages on the consent surface', () => {
         rate_per_minute: 30,
         window: { timezone: 'Europe/Berlin', weekdays: [1, 2, 3, 4, 5], from: '09:00', until: '17:00' },
       });
-      assert.equal(view.direct_messages.granted_by, OPERATOR);
+      assert.equal(view.direct_messages.granted_by, ADMIN);
       assert.equal(h.auditRows.length, 1);
       assert.equal(h.auditRows[0]?.action, 'plugin.grants_change');
       assert.ok((h.auditRows[0]?.after as { direct_messages?: unknown }).direct_messages);

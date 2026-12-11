@@ -4,9 +4,9 @@
  * The public Docker image deliberately does NOT bundle the vendor CLIs
  * (`INSTALL_SUBSCRIPTION_CLIS=false` — redistributing proprietary CLIs needs
  * legal review). This service closes the resulting dead end in the admin UI:
- * an operator-triggered `npm install` from the public npm registry into a
+ * an administrator-triggered `npm install` from the public npm registry into a
  * writable, persisted tools directory. Installing from the registry at the
- * operator's request is distribution by npm, not redistribution by us.
+ * administrator's request is distribution by npm, not redistribution by us.
  *
  * Hard rules (mirroring `cliBackendDetector`):
  *  - **No shell, no user input in argv.** The package name comes from a fixed
@@ -71,9 +71,9 @@ const MAX_PATH_DETAIL_CHARS = 512;
  * A spawn failure means the OS never started npm, so there is no failed
  * install and no log to read. The two buckets are deliberately NOT merged:
  * `ENOEXEC`/`EACCES`/`EPERM` mean a file WAS found and refused execution, so
- * the operator has to look at that file; `ENOENT` means there was nothing to
+ * the administrator has to look at that file; `ENOENT` means there was nothing to
  * execute, which is what `no_output` already says and what its searched-PATH
- * line already answers. Telling an operator with no npm that "the npm file
+ * line already answers. Telling an administrator with no npm that "the npm file
  * found is not executable" is the same class of untrue message this issue was
  * filed about.
  *
@@ -343,7 +343,7 @@ function asSpawnFailure(failure: unknown): SpawnFailure | undefined {
  * bare `npm` — so on every callback-delivered failure (EACCES, ENOENT) this is
  * the string `'npm'`, which identifies nothing. Measured on Node v22.23.2.
  * Accepting it would silently defeat {@link resolvedNpmFile}, which exists
- * precisely to turn this failure into one the operator can act on, and would
+ * precisely to turn this failure into one the administrator can act on, and would
  * make the help copy's promise that the file is named untrue in the COMMON
  * case while staying true in the rare one.
  */
@@ -357,7 +357,7 @@ function asNamedFile(value: unknown): string | undefined {
  * The npm file the OS would have executed, resolved off the PATH the child was
  * actually handed. `npmRunner` spawns bare `npm` and lets the OS resolve it, so
  * on an `ENOEXEC` nothing in the error names the broken file — and naming it is
- * the only thing that turns this failure into one the operator can act on
+ * the only thing that turns this failure into one the administrator can act on
  * (#933; the reporter's own npm-cli.js was a 0-byte file).
  */
 function resolvedNpmFile(env: NodeJS.ProcessEnv): string | undefined {
@@ -375,7 +375,7 @@ function resolvedNpmFile(env: NodeJS.ProcessEnv): string | undefined {
   return undefined;
 }
 
-/** Operator-facing detail for a spawn failure: the errno and the actual file. */
+/** Administrator-facing detail for a spawn failure: the errno and the actual file. */
 function spawnFailedDetail(failure: SpawnFailure, env: NodeJS.ProcessEnv): string {
   const file = failure.file ?? resolvedNpmFile(env);
   return (
@@ -385,7 +385,7 @@ function spawnFailedDetail(failure: SpawnFailure, env: NodeJS.ProcessEnv): strin
 }
 
 /**
- * Operator-facing detail for the "npm was not found" path (#925).
+ * Administrator-facing detail for the "npm was not found" path (#925).
  *
  * `proven` is set when a spawn `ENOENT` established the absence, as opposed to
  * it being inferred from npm having produced no output. The classifier knows

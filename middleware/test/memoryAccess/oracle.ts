@@ -187,7 +187,7 @@ function memorableKnowledge(v: Viewer, mode: Mode, mk: MkItem, settings: Setting
 
   if (mode === 'members' && isContextBound(v, mode)) {
     // H "Modus members": usable when everyone present is an owner AND it
-    // belongs to the same agent. S/C (newer than H, PA): the operator
+    // belongs to the same agent. S/C (newer than H, PA): the admin
     // exception needs manually_authored AND a created_by that is not
     // `auto:…`; T3 durable auto-promotion sets manually_authored too.
     // Visibility does not widen it (S "teamVisibility does not widen the rule").
@@ -198,10 +198,10 @@ function memorableKnowledge(v: Viewer, mode: Mode, mk: MkItem, settings: Setting
       );
     if (covers(owners, presentIn(v.context, v.user)))
       return doc(true, 'members: everyone present owns it (H "Anwesende ⊆ Owner")');
-    if (mk.authorship === 'operator')
+    if (mk.authorship === 'admin')
       return doc(
         true,
-        'members: operator-authored rows pass (S, C: manually_authored and created_by not auto:)',
+        'members: administrator-authored rows pass (S, C: manually_authored and created_by not auto:)',
       );
     return doc(
       false,

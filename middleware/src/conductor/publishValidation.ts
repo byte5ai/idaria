@@ -46,7 +46,7 @@ function cronTriggerErrors(graph: WorkflowGraph, now: Date): ValidationError[] {
 
 export async function validatePublishGraph(
   graph: WorkflowGraph,
-  deps: Pick<ConductorRouterDeps, 'templateKnownRefs' | 'isOperatorAccountId' | 'publishedWorkflowGraphs'>,
+  deps: Pick<ConductorRouterDeps, 'templateKnownRefs' | 'isAdminAccountId' | 'publishedWorkflowGraphs'>,
   now: Date = new Date(),
   /** ADR 0435 — the slug being published, for the own-slug and cycle checks of a
    *  `workflow` trigger. Absent (a builder draft, a template preview): those are skipped. */
@@ -83,18 +83,18 @@ export async function validatePublishGraph(
       }
     }
     const principal = step.kind === 'human' ? step.human?.principal : undefined;
-    if (principal?.kind !== 'user' || !deps.isOperatorAccountId || !isUuid(principal.ref.trim())) continue;
+    if (principal?.kind !== 'user' || !deps.isAdminAccountId || !isUuid(principal.ref.trim())) continue;
     // A Teams directory object ID can also be a UUID. Only reject IDs from our account table.
     const id = principal.ref.trim().toLowerCase();
     let account = accountIds.get(id);
     if (!account) {
-      account = deps.isOperatorAccountId(id);
+      account = deps.isAdminAccountId(id);
       accountIds.set(id, account);
     }
     if (await account) {
       result.errors.push({
         code: 'invalid_user_ref',
-        message: `human step '${step.id}' uses an operator account ID; choose a person from the channel directory or use their email address`,
+        message: `human step '${step.id}' uses an administrator account ID; choose a person from the channel directory or use their email address`,
         nodeIds: [step.id],
       });
     }

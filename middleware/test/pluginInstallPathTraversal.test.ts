@@ -5,7 +5,7 @@
  * segments: the ingest flow installs into `<packagesDir>/<id>/<version>` and
  * `fs.rm -rf`s that directory before renaming the staged package onto it. An
  * id of `..` with version `migrations` therefore used to resolve to a sibling
- * of the packages root and delete it. Reachable without operator interaction
+ * of the packages root and delete it. Reachable without administrator interaction
  * via the remote registry install and via vendored plugins in an imported
  * profile bundle.
  *
@@ -271,7 +271,7 @@ describe('PackageUploadService ingest × path traversal', () => {
     const result = await service().ingest({
       fileBuffer: await packageZip('@idaria/plugin-office', '0.1.1'),
       originalFilename: 'plugin-office.zip',
-      uploadedBy: 'operator@example.com',
+      uploadedBy: 'admin@example.com',
     });
 
     assert.equal(result.ok, true);

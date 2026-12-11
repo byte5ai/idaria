@@ -29,10 +29,10 @@ Wenn die Zuordnung unklar ist: lieber in einem Changelog-Fragment notieren als g
 
 **Changelog = Fragmente (ADR 0380).** Jeder PR legt seinen Eintrag als eigene Datei `docs/changelog.d/<YYYY-MM-DD>-<slug>.md` an (Datum des Schreibens + Branch-Slug; Inhalt wie früher ein `[Unreleased]`-Abschnitt: `###`-Überschrift + Absatz; Anleitung in `docs/changelog.d/README.md`). `docs/CHANGELOG.md` schreibt nur ein Fold-PR (`node .github/scripts/generate-changelog.mjs fold`, Label `changelog-fold`). Der CI-Job `changelog fragment` lässt einen direkten Eintrag in `docs/CHANGELOG.md` scheitern und warnt bei Code ohne Fragment (Label `no-changelog`, wenn nichts zu notieren ist). Zwei PRs mit je einem Fragment kollidieren nie; zwei PRs unter `[Unreleased]` kollidierten immer.
 
-## Setup für Agenten (Core + Operator-UI)
+## Setup für Agenten (Core + Admin-UI)
 
 Das Produkt besteht aus zwei Repos (ADR 0364): `byte5ai/idaria` (dieses, Backend) und
-`byte5ai/idaria-admin` (Operator-UI). Der Core pinnt in `admin-ui.json` den UI-Commit, den er
+`byte5ai/idaria-admin` (Admin-UI). Der Core pinnt in `admin-ui.json` den UI-Commit, den er
 ausliefert. Ein Agent kann die Entwicklungsumgebung vollständig selbst aufsetzen; die Schritte
 sind so geschrieben, dass sie ohne Rückfrage durchlaufen.
 
@@ -196,7 +196,7 @@ Alle Skripte in `scripts/*.workflow.mjs` laufen über das `Workflow`-Tool (`Work
 
 **Review-Kriterien referenzieren statt duplizieren:**
 - Plugin-Contract (PluginContext, 10-Punkte-Package-Checklist): `middleware/assets/boilerplate/{integration,tool}/CLAUDE.md` — das ist die kanonische Quelle; `docs/harness-platform/` ist nur lokales, gitignored Scratch und darf nicht als Referenz zitiert werden.
-- i18n-Regeln für Frontend-Komponenten: gelten im Operator-UI-Repo `byte5ai/idaria-admin` (dessen `AGENTS.md`/`CLAUDE.md`). Das Operator-UI liegt seit ADR 0364 nicht mehr in diesem Repo; `admin-ui.json` pinnt den ausgelieferten Commit, `node scripts/admin-ui-checkout.mjs` holt ihn nach `./web-ui` (gitignored). Eine UI-Änderung erreicht Nutzer nur über einen Pin-Bump hier.
+- i18n-Regeln für Frontend-Komponenten: gelten im Admin-UI-Repo `byte5ai/idaria-admin` (dessen `AGENTS.md`/`CLAUDE.md`). Das Admin-UI liegt seit ADR 0364 nicht mehr in diesem Repo; `admin-ui.json` pinnt den ausgelieferten Commit, `node scripts/admin-ui-checkout.mjs` holt ihn nach `./web-ui` (gitignored). Eine UI-Änderung erreicht Nutzer nur über einen Pin-Bump hier.
 
 **Bekannte offene Baustelle beim Testen:** In der Middleware-Suite gibt es Cross-File-Test-Pollution (ein Test ist isoliert grün und scheitert im vollen `npm run test`-Lauf wegen State-Leak aus einer anderen Testdatei). Bevor Build-/Test-Caching (z. B. Turborepo) für die `middleware/packages/*`-Packages eingeführt wird, sollte diese Bug-Klasse behoben werden — sonst wird nur unzuverlässiges Grün schneller ausgeliefert.
 
@@ -288,7 +288,7 @@ Den Schutz von `main` leistet allein das Ruleset auf dem Server (ADR 0454).
 - **Releases macht ein Code Owner von Hand** (ADR 0453): `gh workflow run auto-release.yml --ref main`.
   Ein Merge auf `main` released nichts. Der Workflow bricht ab, wenn der Auslöser nicht in
   `.github/CODEOWNERS` steht oder der Ref nicht `main` ist.
-- CI muss grün sein vor Merge. Required sind die Status-Checks `middleware`, `schema`, `desktop` und die zwei `audit`-Jobs (middleware, desktop). Der `web-ui`-Job und sein `audit`-Leg sind mit dem Operator-UI nach `byte5ai/idaria-admin` umgezogen (ADR 0364).
+- CI muss grün sein vor Merge. Required sind die Status-Checks `middleware`, `schema`, `desktop` und die zwei `audit`-Jobs (middleware, desktop). Der `web-ui`-Job und sein `audit`-Leg sind mit dem Admin-UI nach `byte5ai/idaria-admin` umgezogen (ADR 0364).
 - Squash-Merge ist Default; der PR-Titel wird zur Commit-Subject-Zeile (Repo-Einstellung `PR_TITLE`, ADR 0158/0437).
 - **Landen (ADR 0437): grün + reviewed → REST-Squash-Merge, kein Nachziehen auf `main`.** Seit 2026-12-08 verlangt `main` nicht mehr „up to date“ (`strict` aus im Ruleset „Protect Main“ und in der klassischen Branch Protection); die fünf Required Checks, die PR-Pflicht und `enforce_admins` bleiben. Gemergt wird per `gh api -X PUT repos/byte5ai/idaria/pulls/<n>/merge -f merge_method=squash -f sha=<head>`, nicht über `gh pr merge`. Eine koordinierende Session landet seriell: nur mit grünen Required Checks auf dem aktuellen Head (`sha`-Guard), nie bei `mergeable_state` `dirty` oder `blocked`, nie mit `update-branch`, etwa 30 s Abstand zwischen zwei Merges. **Die Merge Queue (ADR 0381, abgelöst durch ADR 0437) ist aus** (Owner-Entscheidung 2026-12-08): Einreihen geht nur über GraphQL und scheiterte bei parallelen Sessions am sekundären GraphQL-Limit. Restrisiko: zwei einzeln grüne PRs können zusammen `main` brechen — nach jedem Schub den `push`-Lauf auf `main` prüfen; ist `main` rot, stoppt das Landen sofort und ein Fix-PR geht vor. Bypass nur durch den Owner im Notfall, mit Changelog-Fragment.
 

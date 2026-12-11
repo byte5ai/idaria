@@ -6,7 +6,7 @@
  *
  * Used by the write guard (`boundedGraphServices.ts`, `entityWriteGuard`) and
  * by the manifest loader, which drops such a declaration from
- * `permissions.graph.entity_systems` so the summary an operator sees is what
+ * `permissions.graph.entity_systems` so the summary an administrator sees is what
  * the plugin can write.
  */
 import type { ChannelKind } from '@idaria/plugin-api';

@@ -1,5 +1,5 @@
 /**
- * Answer verbosity — the operator's target answer size as a prompt contract.
+ * Answer verbosity — the administrator's target answer size as a prompt contract.
  *
  * Three properties carry the feature and are pinned here:
  *
@@ -197,7 +197,7 @@ describe('buildAnswerVerbosityBlock', () => {
       // Domain-agent results are raw material — the block must say so on
       // every level, otherwise the orchestrator re-tells them in full.
       assert.match(block, /Fach-Werkzeugen sind Rohmaterial/, `${level}: condense rule`);
-      // The operator's default never fights the person asking.
+      // The administrator's default never fights the person asking.
       assert.match(block, /gewinnt seine Bitte/, `${level}: user wording wins`);
     }
   });
@@ -328,7 +328,7 @@ describe('per-turn pick (phase 3) — the user re-asks with a different size', (
   });
 });
 
-// ── manifest — the operator's setup field ───────────────────────────────────
+// ── manifest — the administrator's setup field ───────────────────────────────────
 
 const MANIFEST = fileURLToPath(
   new URL('../packages/harness-orchestrator/manifest.yaml', import.meta.url),

@@ -8,7 +8,7 @@ import path from 'node:path';
  * summaries, extraction, classification, the verifier) runs with `HOME` and
  * `CLAUDE_CONFIG_DIR` pointing to ONE kernel-managed directory that holds
  * only the subscription login. So no `~/.claude/CLAUDE.md`, `AGENTS.md` or
- * other instruction file of the operator's home is read; the project-memory
+ * other instruction file of the administrator's home is read; the project-memory
  * half was already closed by spawning in an empty working directory.
  *
  * The directory:
@@ -93,7 +93,7 @@ export function decideCliProfile(input: {
   readonly mode: CliProfileMode;
   /** The deployment's `CLAUDE_CONFIG_DIR`, if set. */
   readonly configuredDir: string | undefined;
-  /** The operator's home (`HOME`). */
+  /** The administrator's home (`HOME`). */
   readonly home: string | undefined;
   /** The kernel's data directory. */
   readonly dataDir: string;

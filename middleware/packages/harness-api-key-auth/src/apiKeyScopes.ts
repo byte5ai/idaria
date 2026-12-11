@@ -18,7 +18,7 @@
  *  (`isValidScope`), not by an allow-list this package would have to own. */
 export type ApiKeyScope = string;
 
-/** Grants every scope. Only ever set explicitly by an operator — never a
+/** Grants every scope. Only ever set explicitly by an administrator — never a
  *  default, and never inferred for a key that predates scopes. */
 export const WILDCARD_SCOPE = '*';
 
@@ -44,14 +44,14 @@ export const MCP_INVOKE_SCOPE = 'mcp:invoke';
  *
  *  - It is PER TOOL. `mcp:invoke` authorizes reads as a class; there is no
  *    equivalent class-wide write scope, because "this integration may write"
- *    is never the sentence an operator means — they mean "this integration may
+ *    is never the sentence an administrator means — they mean "this integration may
  *    call `create_lead`", and nothing else.
  *  - It is NOT reachable via `WILDCARD_SCOPE`. `*` is a convenience for an
- *    operator's own tooling; silently including "delete every Odoo invoice via
+ *    administrator's own tooling; silently including "delete every Odoo invoice via
  *    an internet-facing endpoint" in that convenience is not a trade anyone
  *    consciously makes. `hasScope` enforces this for every caller — see there.
  *  - It is THREE segments, so it cannot collide with, or be satisfied by, any
- *    two-segment scope an operator or plugin already minted.
+ *    two-segment scope an administrator or plugin already minted.
  */
 export const MCP_WRITE_SCOPE_PREFIX = 'mcp:write:';
 
@@ -88,7 +88,7 @@ const SCOPE_PATTERN = /^[a-z][a-z0-9_-]*:[a-z][a-z0-9_-]*$/;
  *
  * Written as a literal `mcp:write:` prefix rather than a generic
  * `<a>:<b>:<c>` rule on purpose. A generic three-segment rule would quietly
- * legalize every `foo:bar:baz` string an operator mistypes, and each such
+ * legalize every `foo:bar:baz` string an administrator mistypes, and each such
  * string would then be a scope that validates, persists, and grants nothing —
  * indistinguishable from a revoked key at debug time. `<tool>` follows the
  * tool-name grammar (`MCP_WRITE_TOOL_NAME_PATTERN` below), so a tool name that
@@ -115,7 +115,7 @@ export function isValidMcpWriteToolName(name: unknown): name is string {
  * The bare two-segment `mcp:write`, rejected outright.
  *
  * It is a perfectly well-formed two-segment scope, so `SCOPE_PATTERN` accepts
- * it — and it is the single most likely thing an operator types when they mean
+ * it — and it is the single most likely thing an administrator types when they mean
  * "let this key write". It would validate, persist, and grant NOTHING (no write
  * check ever asks for it), which is indistinguishable from a revoked key at
  * debug time. Rejecting it turns a silent misconfiguration into an error at the
@@ -151,9 +151,9 @@ export const DENY_ALL_SCOPES: readonly ApiKeyScope[] = [];
  *   bare string), or an array holding anything that is not a valid scope
  *   (`["Chat:Write"]`, `["nonsense"]`), or an empty array — is corruption or
  *   a writer bug. It gets `DENY_ALL_SCOPES`. Such a record is at least as
- *   likely to be a key an operator deliberately restricted AWAY from chat as
+ *   likely to be a key an administrator deliberately restricted AWAY from chat as
  *   it is to be a lost pre-#439 key, and handing it `chat:write` would grant
- *   precisely the access the operator removed.
+ *   precisely the access the administrator removed.
  *
  * Partially-valid arrays deny too, rather than silently narrowing to the
  * valid subset: a record we cannot read faithfully is one we must not guess
@@ -195,7 +195,7 @@ export function normalizeScopes(raw: unknown): readonly ApiKeyScope[] {
 }
 
 /** A malformed persisted `scopes` field silently stops a key from working;
- *  without this line an operator has no way to tell that from a revoke. The
+ *  without this line an administrator has no way to tell that from a revoke. The
  *  raw value is summarized, never dumped — the record it came from also
  *  holds a key hash. */
 function warnMalformedScopes(reason: string, raw: unknown): void {
@@ -207,7 +207,7 @@ function warnMalformedScopes(reason: string, raw: unknown): void {
 }
 
 /**
- * Validates operator-supplied scopes at CREATION time. Strict by design —
+ * Validates administrator-supplied scopes at CREATION time. Strict by design —
  * silently dropping a typo'd scope would hand back a key that looks right and
  * is quietly missing a capability. Callers accepting HTTP input should
  * validate first and answer 400; reaching this throw is a programmer error.

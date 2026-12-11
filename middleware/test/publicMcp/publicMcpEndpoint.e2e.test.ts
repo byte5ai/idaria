@@ -501,7 +501,7 @@ describe('public MCP endpoint', () => {
         {
           key_id: KEY_ID,
           agent_id: 'sales',
-          // Named by the operator; the agent does not advertise it.
+          // Named by the administrator; the agent does not advertise it.
           read_tools: [READ_TOOL, PHANTOM_TOOL],
           write_tools: [WRITE_TOOL],
           write_rate_limit_per_minute: 5,

@@ -2,7 +2,7 @@
  * #2522 (ADR-0407) — removing a plugin's own sandbox when it may no longer
  * use it.
  *
- * A plugin that holds the operator grant for `kernel:sandbox` runs `execute`
+ * A plugin that holds the administrator grant for `kernel:sandbox` runs `execute`
  * in its own sandbox scope, `plugin:<id>` (`runInPluginSandbox`). On uninstall,
  * on revoke of that grant (consent surface, or an update that drops or asks
  * anew for it) and on a fresh install under the same id, the kernel tears that

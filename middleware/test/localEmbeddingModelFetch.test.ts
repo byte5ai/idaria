@@ -91,7 +91,7 @@ describe('fetchLocalEmbeddingModel — the refusals', () => {
   it('states a total that matches the sum of the parts', () => {
     const summed = PINNED_MODEL_FILES.reduce((s, f) => s + f.bytes, 0);
     assert.equal(PINNED_MODEL_TOTAL_BYTES, summed);
-    // The UI promises this number to the operator before a 135 MB download.
+    // The UI promises this number to the administrator before a 135 MB download.
     assert.ok(summed > 100 * 1024 * 1024, 'expected a nine-figure byte total');
   });
 });

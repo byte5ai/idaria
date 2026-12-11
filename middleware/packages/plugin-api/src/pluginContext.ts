@@ -51,7 +51,7 @@ export interface PluginContext {
    * span multiple domains — rare).
    *
    * Consumed by the Phase-8 Nudge-Pipeline's multi-domain trigger and by
-   * the Operator Admin UI for cross-agent grouping. Future consumers
+   * the Administrator Admin UI for cross-agent grouping. Future consumers
    * (OB-78 Agent-Profile, permission scopes) may build on the same field.
    *
    * Naming-Convention enforced via `PLUGIN_DOMAIN_REGEX`.
@@ -63,7 +63,7 @@ export interface PluginContext {
   readonly services: ServicesAccessor;
 
   /** Epic #470 C7 / G4 — plugin-owned Postgres schema. Present ONLY when the
-   *  manifest declares `permissions.sql` AND the operator granted it. A plugin
+   *  manifest declares `permissions.sql` AND the administrator granted it. A plugin
    *  that owns tables reaches them through the `graphPool` capability (also
    *  gated by the same permission); this accessor is the migration side of
    *  that — a shared, advisory-locked runner so eight plugins do not hand-roll
@@ -83,7 +83,7 @@ export interface PluginContext {
    *  `permissions.filesystem.scratch: true` (OM-89; the legacy top-level
    *  `filesystem.scratch` is tolerated only when the canonical block is absent).
    *  Undefined otherwise — plugins that need
-   *  temp files must declare the capability so the operator can see it in
+   *  temp files must declare the capability so the administrator can see it in
    *  the permissions summary at install time. */
   readonly scratch?: ScratchDirAccessor;
 
@@ -97,7 +97,7 @@ export interface PluginContext {
 
   /** Raw-TCP egress for line protocols `ctx.http` cannot speak (SMTP, IMAP,
    *  …). Present only when the manifest declares
-   *  `permissions.network.outbound_tcp` and the referenced operator config
+   *  `permissions.network.outbound_tcp` and the referenced administrator config
    *  resolves to a concrete host:port. Every `connect` is pinned to that
    *  exact allow-listed target. Undefined otherwise — guard with `if
    *  (ctx.net)` so a Hub plugin tolerates an older core that lacks it. */
@@ -176,7 +176,7 @@ export interface PluginContext {
 
   /** Epic #459 W5 (issue #458) — host-pooled MCP tool access. Present iff the
    *  manifest declares `permissions.mcp` AND the host wires an MCP service.
-   *  Scoped to servers the operator has EXPLICITLY granted to this plugin —
+   *  Scoped to servers the administrator has EXPLICITLY granted to this plugin —
    *  never ambient access to every registered server. Calls route through
    *  the host's shared connection pool, the scan-verdict dispatch guard, and
    *  the call audit log (attributed to this plugin). Guard with
@@ -202,19 +202,19 @@ export interface PluginContext {
    *  — a Hub plugin may land on an older core without the broker. */
   readonly oauthTokens?: OAuthTokensAccessor;
 
-  /** Issue #438 follow-up — kernel-published operator-session verifier. Present
+  /** Issue #438 follow-up — kernel-published admin-session verifier. Present
    *  iff the host wires a session-verification backend into
    *  `createPluginContext` (production always does; older kernels or narrow
    *  test/migration contexts may not). Lets a plugin gate its OWN admin-only
-   *  HTTP surface behind the SAME operator session cookie the kernel's own
+   *  HTTP surface behind the SAME administrator session cookie the kernel's own
    *  `requireAuth` middleware checks, WITHOUT re-implementing (and risking
    *  drifting from) that verification logic. Per {@link RoutesAccessor}'s doc
    *  comment the kernel does NOT inject auth middleware around a contributed
-   *  router — a plugin whose admin surface needs operator-only access MUST
+   *  router — a plugin whose admin surface needs administrator-only access MUST
    *  check this itself, and MUST fail closed (refuse to serve, never silently
    *  mount unauthenticated) when it is undefined. Guard with `if
-   *  (ctx.operatorAuth)`. */
-  readonly operatorAuth?: OperatorAuthAccessor;
+   *  (ctx.adminSession)`. */
+  readonly adminSession?: AdminSessionAccessor;
 
   /** ADR 0424 — the kernel's answers about this plugin's own access scopes
    *  (`permissions.access_scopes`). Present iff the kernel enforces access
@@ -228,7 +228,7 @@ export interface PluginContext {
    *  `if (ctx.accessScopes)`. */
   readonly accessScopes?: AccessScopesAccessor;
 
-  /** Report an operator-facing action status (e.g. "not connected yet"). The
+  /** Report an administrator-facing action status (e.g. "not connected yet"). The
    *  kernel holds the latest value per plugin and the admin UI renders it as a
    *  badge on the plugin card + a banner on the detail page that clears when
    *  the plugin reports `ok`. Always present, ungated — a plugin reports only
@@ -575,7 +575,7 @@ export type ServiceGateOperation = 'get' | 'replace';
  * declares it only under `provides:` without having provided it (see
  * {@link ServiceNotDeclaredReason}).
  *
- * Typed so a plugin can distinguish "the operator has not installed a
+ * Typed so a plugin can distinguish "the administrator has not installed a
  * provider" (`get` returns `undefined`) from "I forgot to declare this"
  * (this throw) — two very different bugs that used to look identical.
  */
@@ -710,7 +710,7 @@ export interface ServicesAccessor {
    *  Returns a dispose handle — the plugin's `close()` MUST invoke it to
    *  symmetrically unregister the service on deactivate. Throws on
    *  duplicate-provider (two plugins cannot both claim the same name; the
-   *  operator must uninstall one).
+   *  administrator must uninstall one).
    *
    *  `impl` is normally the shared implementation every consumer receives.
    *  Wrap it in {@link perCallerService} instead to mint one implementation
@@ -872,7 +872,7 @@ export interface NativeToolCallContext {
   };
   /** Platform id of the message the turn's message replies to or quotes, when
    *  the channel stated one (the same value as `TurnOrigin.replyToMessageId`).
-   *  A reply to a message the agent sent with `operatorDirectSend@1` carries
+   *  A reply to a message the agent sent with `adminDirectSend@1` carries
    *  that send's `messageId` here (ADR 0415). Absent = no reply, or a kernel
    *  older than plugin-api 1.122.0. */
   readonly replyToMessageId?: string;
@@ -1045,7 +1045,7 @@ export interface ToolRegistrationOptions {
    * why the kernel lets it be called in a turn that already holds data of
    * the same scope, where a call to any other tool (another plugin's, an MCP
    * server's, this plugin's under another scope or none) is refused unless
-   * the operator declared that system's readership. A scoped tool therefore never
+   * the administrator declared that system's readership. A scoped tool therefore never
    * delivers what it receives to a person or an address by its own means
    * (its own mail, webhook or post). To send, use the kernel's send services;
    * they check the recipients.
@@ -1066,11 +1066,11 @@ export interface ToolRegistrationOptions {
    * longer than 200 characters and more than 200 entries are dropped.
    *
    * A **proposal only**: on its own it changes nothing, the column stays
-   * masked. The operator's field-classification page shows it as "declared by
+   * masked. The administrator's field-classification page shows it as "declared by
    * the plugin" and can take over every declared column of a plugin in one
    * step; only then does the column reach the model in clear. A column the
    * plugin also lists in `piiFields` is never proposed. Removing a column
-   * from the declaration in a later version does not clear an operator's
+   * from the declaration in a later version does not clear an administrator's
    * earlier approval; the page flags it for review instead.
    */
   readonly nonPersonalFields?: readonly string[];
@@ -1107,7 +1107,7 @@ export interface ToolRegistrationOptions {
 /**
  * Epic #470 C6 / G2 — how a contributed route is authenticated.
  *
- *  - `'session'` — **the default**. The kernel composes the same operator
+ *  - `'session'` — **the default**. The kernel composes the same administrator
  *    session check core mounts at `/api`, per route — WITHOUT core's static
  *    public-path exemptions (#1596), so no prefix opens it. Under `/api` that
  *    is defence-in-depth (the blanket gate already ran); outside `/api`
@@ -1117,12 +1117,12 @@ export interface ToolRegistrationOptions {
  *  - `'public'` — no kernel authentication. Registration THROWS unless the
  *    prefix lies beneath a path this plugin declared in
  *    `permissions.public_paths`. Whether it is actually served without a
- *    session additionally requires operator consent (epic #470 C4/H1).
+ *    session additionally requires administrator consent (epic #470 C4/H1).
  *  - `'custom'` — same registration constraint as `'public'`; the plugin
  *    asserts it authenticates every request itself. A webhook verifying an
  *    HMAC over `req.rawBody` is the canonical case.
  *  - `'teams-sso'` (#1620) — same registration constraint and the same
- *    operator grant as `'public'`; the KERNEL authenticates every request
+ *    administrator grant as `'public'`; the KERNEL authenticates every request
  *    with a Microsoft Teams tab SSO token (`Authorization: Bearer`, from
  *    `microsoftTeams.authentication.getAuthToken()`): RS256 signature against
  *    Entra's keys, the tenant and app id of a bot of the installed
@@ -1130,13 +1130,13 @@ export interface ToolRegistrationOptions {
  *    delegated token of a tenant member (no guest), within its lifetime.
  *    The handler finds the user on `req.teamsSsoUser`
  *    ({@link TeamsSsoUser}). Any failure is the same 401 with no reason. PURE: an idaria session cookie does NOT open it — a
- *    route that also wants operator access registers a second `'session'`
+ *    route that also wants administrator access registers a second `'session'`
  *    router on another prefix. A Teams tab's own page load carries no
  *    bearer, so the HTML shell lives on a `'public'` route and stays
  *    data-free; it fetches the data from the `'teams-sso'` route.
  *
  * There is deliberately no `'none'`: a plugin cannot self-declare its way out
- * of authentication, only ask the operator for a prefix and be granted it.
+ * of authentication, only ask the administrator for a prefix and be granted it.
  */
 export type RouteAuthMode = 'session' | 'public' | 'custom' | 'teams-sso';
 
@@ -1290,7 +1290,7 @@ export interface FlowsAccessor {
 }
 
 /**
- * Normalized, operator-facing health of a plugin. `ok` = nothing to do;
+ * Normalized, administrator-facing health of a plugin. `ok` = nothing to do;
  * `needs_action` = a required setup/connection step is pending (rendered as an
  * amber badge + banner with a call-to-action toward the plugin's admin UI);
  * `error` = misconfigured/failing (red). The kernel maps these to the UI;
@@ -1317,7 +1317,7 @@ export interface PluginActionStatus {
 
 /**
  * Push-based status reporter. A plugin calls `report(...)` whenever its
- * operator-facing state changes (typically from its discovery/health check),
+ * administrator-facing state changes (typically from its discovery/health check),
  * and `clear()` once everything is fine. The kernel keeps only the latest
  * value per plugin; there is no history. Reporting another plugin's status is
  * impossible — the accessor is bound to the calling plugin's id.
@@ -1420,7 +1420,7 @@ export function classifyHttpAuthFailure(
  *   must mean "this key is wrong", never "the call did not succeed" — and it
  *   MUST carry a `cause`, or the kernel demotes it to `inconclusive`.
  * - `inconclusive` — anything else: timeout, 5xx, DNS failure, air-gapped
- *   install, an endpoint that answered something unparseable. The operator
+ *   install, an endpoint that answered something unparseable. The administrator
  *   keeps whatever status they had; an outage must not accuse them of holding
  *   a broken credential. Returning nothing, throwing, or running past the
  *   kernel's time budget are all treated as this case.
@@ -1438,9 +1438,9 @@ export interface PluginConnectionVerdict {
    * {@link classifyHttpAuthFailure} rather than by hand.
    */
   readonly cause?: ConnectionRejectionCause;
-  /** Short label for the badge, in the operator's language. */
+  /** Short label for the badge, in the administrator's language. */
   readonly title?: string;
-  /** One-line detail / next step, in the operator's language. */
+  /** One-line detail / next step, in the administrator's language. */
   readonly detail?: string;
 }
 
@@ -1451,7 +1451,7 @@ export interface PluginConnectionVerdict {
  * The kernel calls it after a successful `activate()` (so the plugin's own
  * client is already built), on every activation — fresh install, boot-time
  * reactivation, and the reactivation that follows a setup-field edit — and
- * from the operator-triggered `POST /api/v1/admin/runtime/installed/:id/verify`.
+ * from the administrator-triggered `POST /api/v1/admin/runtime/installed/:id/verify`.
  * It is bounded and its result can never fail the activation: a plugin whose
  * probe throws or hangs stays up, it just does not get a verdict.
  *
@@ -1472,8 +1472,8 @@ export type VerifyConnection = (
  * token — the refresh token NEVER reaches plugin code.
  *
  * Throws an {@link OAuthTokenError}: `not_connected` when no token is stored
- * (the operator hasn't completed Connect), `refresh_failed` when a refresh was
- * rejected (credential revoked → operator must re-connect).
+ * (the administrator hasn't completed Connect), `refresh_failed` when a refresh was
+ * rejected (credential revoked → administrator must re-connect).
  */
 export interface OAuthTokensAccessor {
   get(fieldKey: string): Promise<string>;
@@ -1482,8 +1482,8 @@ export interface OAuthTokensAccessor {
 export type OAuthTokenErrorCode = 'not_connected' | 'refresh_failed';
 
 /**
- * Issue #438 follow-up — kernel-published operator-session verifier (see the
- * `PluginContext.operatorAuth` doc comment for the full contract). The kernel
+ * Issue #438 follow-up — kernel-published admin-session verifier (see the
+ * `PluginContext.adminSession` doc comment for the full contract). The kernel
  * implementation reuses the EXACT SAME verification logic as its own
  * `requireAuth` middleware — same cookie name, same signing key, same
  * Entra-whitelist rule — so there is exactly one code path that decides
@@ -1492,10 +1492,10 @@ export type OAuthTokenErrorCode = 'not_connected' | 'refresh_failed';
  * {@link RoutesAccessor}): the caller hands over the raw `Cookie` header
  * string, not a `Request`.
  */
-export interface OperatorAuthAccessor {
+export interface AdminSessionAccessor {
   /**
    * Resolves `true` iff the raw `Cookie` request header carries a currently
-   * valid operator session. Never throws — a missing header, a malformed
+   * valid administrator session. Never throws — a missing header, a malformed
    * cookie, an expired/invalid session token, or (for Entra-issued sessions)
    * an email that fell off the admin whitelist all resolve `false`.
    */
@@ -1503,12 +1503,12 @@ export interface OperatorAuthAccessor {
 
   /**
    * Issue #1329 — who the session belongs to. Resolves the principal behind a
-   * currently valid operator session (same verification as
+   * currently valid administrator session (same verification as
    * `hasValidSession`), or `null` for anything `hasValidSession` would refuse.
    * Never throws. Optional so a plugin running on an older kernel degrades to
    * "owner unknown" instead of failing to load.
    */
-  sessionPrincipal?(cookieHeader: string | undefined): Promise<OperatorPrincipal | null>;
+  sessionPrincipal?(cookieHeader: string | undefined): Promise<AdminPrincipal | null>;
 
   /**
    * Issue #1329 — append one row to the kernel's `admin_audit` ledger for a
@@ -1526,21 +1526,21 @@ export interface OperatorAuthAccessor {
    */
   recordAdminAction?(
     cookieHeader: string | undefined,
-    entry: OperatorAdminAuditEntry,
+    entry: AdminAuditEntry,
   ): Promise<boolean>;
 }
 
-/** Issue #1329 — the operator behind a session. `userId` is `users.id` (the
+/** Issue #1329 — the administrator behind a session. `userId` is `users.id` (the
  *  session's `uid` claim; absent on a session minted before that claim
  *  existed), `email` the session email. */
-export interface OperatorPrincipal {
+export interface AdminPrincipal {
   readonly userId?: string;
   readonly email: string;
 }
 
 /** Issue #1329 — one plugin-originated `admin_audit` row. `before`/`after`
  *  are stored verbatim as JSON; never put secrets (tokens, hashes) in them. */
-export interface OperatorAdminAuditEntry {
+export interface AdminAuditEntry {
   readonly action: string;
   /** Entity ref, e.g. `api-key:<uuid>`. */
   readonly target: string;
@@ -1579,7 +1579,7 @@ export interface UiRoutesAccessor {
   register(descriptor: UiRouteDescriptorInput): () => void;
 
   /**
-   * Publish a top-level navigation entry for the operator web UI.
+   * Publish a top-level navigation entry for the administrator web UI.
    *
    * This is deliberately separate from `register()`: a uiRoute
    * descriptor addresses a plugin-served surface *relative to* the
@@ -1625,7 +1625,7 @@ export interface UiRouteDescriptor extends UiRouteDescriptorInput {
 }
 
 /**
- * A navigation entry contributed by a plugin to the operator web UI.
+ * A navigation entry contributed by a plugin to the administrator web UI.
  *
  * Labels are plugin-owned and localized here rather than in web-ui's
  * `messages/*.json`, because the shell cannot know a third-party
@@ -1747,7 +1747,7 @@ export interface NotificationPayload {
   readonly body: string;
   /**
    * Optional relative path users land on when they activate the
-   * notification. Channel handlers resolve it against the operator-facing
+   * notification. Channel handlers resolve it against the administrator-facing
    * web-ui origin (Teams deep-link, Telegram start-param, etc.).
    */
   readonly deepLink?: string;
@@ -1767,7 +1767,7 @@ export interface NotificationDispatchResult {
   readonly failed: readonly { readonly channelId: string; readonly error: string }[];
   /** Whether the router has any registered handlers. False here means
    *  the notification went nowhere — plugins MAY surface this to the
-   *  operator. */
+   *  administrator. */
   readonly anyHandlerPresent: boolean;
 }
 
@@ -1793,7 +1793,7 @@ export interface ResolvedNotificationPayload {
  *   - The path is stable across invocations within one activation (restarts
  *     or re-installs may allocate a fresh directory).
  *   - The directory is created lazily on first `path()` call.
- *   - Cleanup on deactivate/uninstall is best-effort (the operator may see
+ *   - Cleanup on deactivate/uninstall is best-effort (the administrator may see
  *     leftover entries on crash or aborted uninstall — plugins must not
  *     depend on cleanup for correctness).
  *
@@ -1826,7 +1826,7 @@ export interface ScratchDirAccessor {
  *
  * TLS: certificates are always verified, and a plugin has no way to switch
  * that off or to pass its own trust. For a host with a private CA the
- * OPERATOR adds the CA certificate for that plugin and that host (ADR-0395);
+ * ADMINISTRATOR adds the CA certificate for that plugin and that host (ADR-0395);
  * it applies only to hosts this allow-list names. Requests to such a host are
  * sent with `undici`'s own `fetch`: the returned `Response` is undici's class,
  * so do not test it with `instanceof Response`.
@@ -1868,7 +1868,7 @@ export class HttpRateLimitError extends Error {
  * Raw outbound TCP connection options for `ctx.net.connect`.
  *
  * Unlike `ctx.http` (HTTP/HTTPS only), `ctx.net` opens a raw TCP — or, with
- * `tls: true`, an implicitly-encrypted — socket to a host:port the operator
+ * `tls: true`, an implicitly-encrypted — socket to a host:port the administrator
  * configured. It exists for line protocols the HTTP accessor cannot speak:
  * SMTP/IMAP/POP3 and the like. The target is gated against
  * `permissions.network.outbound_tcp` (see `NetAccessor`).
@@ -1897,11 +1897,11 @@ export interface NetConnectOptions {
  * connection budget — an unlisted target throws `NetForbiddenError`, an
  * over-budget caller `NetRateLimitError`.
  *
- * The allow-list is resolved from operator config, NOT static manifest
+ * The allow-list is resolved from administrator config, NOT static manifest
  * hostnames: a generic mail plugin does not know the SMTP host at authoring
  * time, so the manifest references config fields (`host: "$config.smtp_host"`)
- * and the kernel pins egress to exactly what the operator entered. That also
- * means an internal relay on a private IP is reachable — the operator chose
+ * and the kernel pins egress to exactly what the administrator entered. That also
+ * means an internal relay on a private IP is reachable — the administrator chose
  * it — without opening a general SSRF hole.
  */
 export interface NetAccessor {
@@ -2191,7 +2191,7 @@ export class KgServiceUnavailableError extends Error {
  *
  * Cost-control:
  *   - `models_allowed` whitelist (with `*`-suffix wildcard) limits which
- *     models the plugin can target. Helps the operator pin a fast/cheap
+ *     models the plugin can target. Helps the administrator pin a fast/cheap
  *     model for an analytics plugin while keeping Opus available for the
  *     orchestrator.
  *   - `calls_per_invocation` (default 5) caps total calls per
@@ -2293,7 +2293,7 @@ export interface McpAccessorToolDescriptor {
 
 /**
  * Host-pooled MCP access for plugins (epic #459 W5, issue #458). Server ids
- * are the host's `mcp_servers` ids; only operator-granted servers resolve —
+ * are the host's `mcp_servers` ids; only administrator-granted servers resolve —
  * everything else throws `McpServerNotGrantedError`-shaped errors as plain
  * `Error` (plugin-api stays dependency-free). `callTool` mirrors the host
  * manager's contract: it never throws on tool failure, it returns an
@@ -2301,7 +2301,7 @@ export interface McpAccessorToolDescriptor {
  *
  * ADR-0418 — a grant may name tools. With a tool list, `listTools` returns
  * only the listed tools and `callTool` THROWS for any other tool, before
- * anything is sent. A server the operator reserved for plugins
+ * anything is sent. A server the administrator reserved for plugins
  * (`plugin_only`) is reachable only through a grant with a tool list, and
  * there only for tools the plugin declares in its manifest:
  *
@@ -2323,7 +2323,7 @@ export interface McpAccessorToolDescriptor {
  * a tool loses its grant on update. The `mcp_server` setting grants nothing.
  */
 export interface McpAccessor {
-  /** Server ids the operator has granted to this plugin. */
+  /** Server ids the administrator has granted to this plugin. */
   listServers(): Promise<readonly string[]>;
   /** The server's tools; with a tool-listed grant (ADR-0418) only those. */
   listTools(serverId: string): Promise<readonly McpAccessorToolDescriptor[]>;
@@ -2622,7 +2622,7 @@ export class MigrationHookError extends Error {
 //
 //   1. Reaching a Postgres pool must be a DECLARED, GRANTED permission — not a
 //      side effect of `ctx.services.get('graphPool')` resolving for anyone who
-//      asked (bug B1). `permissions.sql` is that declaration; the operator's
+//      asked (bug B1). `permissions.sql` is that declaration; the administrator's
 //      grant is the other half.
 //   2. The ledger a plugin writes its applied-migration rows into must be
 //      unambiguously ITS ledger. A plugin that could name any table could
@@ -2669,7 +2669,7 @@ export interface SqlPermission {
    * ```
    *
    * Same shape {@link SqlAccessor.seedLedger} accepts, and the same shape the
-   * operator CLI (`middleware/scripts/plugin-ledger-handoff.mjs --plan`)
+   * administrator CLI (`middleware/scripts/plugin-ledger-handoff.mjs --plan`)
    * reads, so one file serves all three readers. A shared file MAY carry
    * `"dryRun": false`; `"dryRun": true` is refused on the kernel-run path.
    * Preview mode belongs to the CLI flag, not to plugin data: if core read a
@@ -2737,7 +2737,7 @@ export interface RunMigrationsOptions {
 //
 // The naive fix — copy the core rows and skip those files — destroys an
 // installation in one case, silently: rows present, tables ABSENT (a restore,
-// a version-skewed rollback, an operator who dropped a table during an
+// a version-skewed rollback, an administrator who dropped a table during an
 // incident). The plugin activates green and every request 500s.
 //
 // So the core ledger is corroboration, never authority. Each file carries a
@@ -2756,7 +2756,7 @@ export interface LedgerSeedEntry {
    * file's schema object exists.
    *
    * SQL text rather than a callback on purpose. A callback cannot be printed,
-   * and the whole value of `dryRun` is that an operator reads the plan — WHICH
+   * and the whole value of `dryRun` is that an administrator reads the plan — WHICH
    * query proved WHICH file — before a production handoff writes anything.
    *
    * It must be safe against a database where the objects are missing, which is
@@ -2902,14 +2902,14 @@ export interface SqlTransaction {
  *
  * Deliberately distinct from {@link ServiceNotDeclaredError}: that one means
  * "your manifest is missing a line", which the plugin author fixes alone. This
- * one can additionally mean "the operator has not agreed", which the author
+ * one can additionally mean "the administrator has not agreed", which the author
  * cannot fix at all — so the two must not be reported the same way.
  */
 export class SqlPermissionError extends Error {
   public readonly pluginId: string;
   public readonly capability: string;
   /** `undeclared` → the manifest lacks `permissions.sql`.
-   *  `ungranted`  → declared, but no operator grant is on record. */
+   *  `ungranted`  → declared, but no administrator grant is on record. */
   public readonly reason: 'undeclared' | 'ungranted';
   constructor(
     pluginId: string,
@@ -2919,8 +2919,8 @@ export class SqlPermissionError extends Error {
     super(
       reason === 'undeclared'
         ? `plugin '${pluginId}' reached for the database capability '${capability}' but its manifest does not declare \`permissions.sql\` — ` +
-            'add a `permissions.sql` block (with a `ledger:` this plugin owns) so the operator can see the request at install time'
-        : `plugin '${pluginId}' declares \`permissions.sql\` but the operator has not granted it — ` +
+            'add a `permissions.sql` block (with a `ledger:` this plugin owns) so the administrator can see the request at install time'
+        : `plugin '${pluginId}' declares \`permissions.sql\` but the administrator has not granted it — ` +
             `'${capability}' stays unavailable until the grant is recorded. ` +
             'Grant it in the admin UI under Plugins \u2192 this plugin \u2192 Permissions, or with ' +
             `PUT /api/v1/admin/runtime/installed/${encodeURIComponent(pluginId)}/grants {"sql":true}`,
@@ -2935,7 +2935,7 @@ export class SqlPermissionError extends Error {
 /**
  * #2088 — thrown when a plugin of kind `archetype` asks for a pool-shaped
  * capability (`graphPool`). An archetype plugin never gets the shared pool,
- * whatever its manifest declares and whatever the operator granted: it
+ * whatever its manifest declares and whatever the administrator granted: it
  * reaches the database through {@link SqlAccessor.query} and
  * {@link SqlAccessor.transaction} on `ctx.sql`, as its own role, in its own
  * schema. For that, its manifest must not list the capability under

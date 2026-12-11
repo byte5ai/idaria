@@ -305,7 +305,7 @@ describe('ADR-0407 the ingest of an update', () => {
       service.ingest({
         fileBuffer: zip,
         originalFilename: 'kernel-caps-1.1.0.zip',
-        uploadedBy: 'operator@example.test',
+        uploadedBy: 'admin@example.test',
         ...(confirm ? { confirmArchetype: true } : {}),
       }) as Promise<{ ok: boolean; code?: string; message?: string; details?: Record<string, unknown> }>;
     return { ingest, packages, grants, sandboxTeardowns };

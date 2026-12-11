@@ -188,12 +188,12 @@ class FakePool {
     }
 
     if (trimmed.startsWith('UPDATE profile_snapshot SET is_deploy_ready = true')) {
-      const [snapshotId, operator] = params as [string, string];
+      const [snapshotId, admin] = params as [string, string];
       const row = this.snapshots.find((s) => s.id === snapshotId);
       if (!row) return { rows: [], rowCount: 0 };
       row.is_deploy_ready = true;
       row.deploy_ready_at = new Date();
-      row.deploy_ready_by = operator;
+      row.deploy_ready_by = admin;
       return { rows: [{ ...row }], rowCount: 1 };
     }
 
@@ -524,7 +524,7 @@ describe('SnapshotService · mark-deploy-ready', () => {
   it('marks an unmarked snapshot deploy-ready and stamps audit fields', async () => {
     const result = await service.markDeployReady({
       snapshotId,
-      operator: 'op@example.com',
+      admin: 'op@example.com',
     });
     assert.equal(result.isDeployReady, true);
     assert.equal(result.deployReadyBy, 'op@example.com');
@@ -532,10 +532,10 @@ describe('SnapshotService · mark-deploy-ready', () => {
   });
 
   it('is idempotent — second mark refreshes only the audit fields', async () => {
-    const first = await service.markDeployReady({ snapshotId, operator: 'op-a@example.com' });
+    const first = await service.markDeployReady({ snapshotId, admin: 'op-a@example.com' });
     // Tiny wait so the second timestamp is strictly later than the first.
     await new Promise((r) => setTimeout(r, 5));
-    const second = await service.markDeployReady({ snapshotId, operator: 'op-b@example.com' });
+    const second = await service.markDeployReady({ snapshotId, admin: 'op-b@example.com' });
     assert.equal(second.isDeployReady, true);
     assert.equal(second.deployReadyBy, 'op-b@example.com');
     assert.ok(
@@ -549,7 +549,7 @@ describe('SnapshotService · mark-deploy-ready', () => {
       () =>
         service.markDeployReady({
           snapshotId: '00000000-0000-4000-8000-999999999999',
-          operator: 'op@example.com',
+          admin: 'op@example.com',
         }),
       (err) =>
         err instanceof Error &&
@@ -559,7 +559,7 @@ describe('SnapshotService · mark-deploy-ready', () => {
 
   it('rejects malformed snapshot id', async () => {
     await assert.rejects(
-      () => service.markDeployReady({ snapshotId: 'not-a-uuid', operator: 'op@example.com' }),
+      () => service.markDeployReady({ snapshotId: 'not-a-uuid', admin: 'op@example.com' }),
       SnapshotValidationError,
     );
   });
@@ -613,7 +613,7 @@ describe('SnapshotService · rollback', () => {
     }> = [];
     const result = await service.rollback({
       snapshotId: created.snapshotId,
-      operator: 'op@example.com',
+      admin: 'op@example.com',
       onPersist: async (payload) => {
         captured.push({
           manifestProfileId: payload.manifest.profile.id,
@@ -657,7 +657,7 @@ describe('SnapshotService · rollback', () => {
       () =>
         service.rollback({
           snapshotId: '00000000-0000-4000-8000-999999999999',
-          operator: 'op@example.com',
+          admin: 'op@example.com',
           onPersist: async () => {},
         }),
       (err) =>
@@ -680,7 +680,7 @@ describe('SnapshotService · rollback', () => {
       () =>
         service.rollback({
           snapshotId: created.snapshotId,
-          operator: 'op@example.com',
+          admin: 'op@example.com',
           onPersist: async () => {
             throw new Error('storage write blew up');
           },

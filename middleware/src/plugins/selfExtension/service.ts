@@ -10,7 +10,7 @@
  *
  * The reactivation seam is the upload service's `onPackageReady(agentId)` hook
  * (wired to `ToolPluginRuntime.reactivate` in the app boot) — re-using it means
- * a self-extension lands exactly like an operator upload: same gates, same
+ * a self-extension lands exactly like an administrator upload: same gates, same
  * circuit-breaker, same versioned store. The guardrail-inviolability invariant
  * holds for free: the new tools run through the same per-call privacy/data-plane
  * path as every other tool, with no privileged bypass.
@@ -28,11 +28,11 @@ import {
 import type { DraftStore } from '../builder/draftStore.js';
 import type { BuildPipeline } from '../builder/buildPipeline.js';
 import type { PackageUploadService } from '../packageUploadService.js';
-import type { OperatorGate } from './operatorGate.js';
+import type { AdminGate } from './adminGate.js';
 import type { ExtensionStore } from './extensionStore.js';
 
 export interface SelfExtensionServiceDeps {
-  gate: OperatorGate;
+  gate: AdminGate;
   /** Spec path (Builder plugins). */
   draftStore?: DraftStore;
   buildPipeline?: BuildPipeline;
@@ -47,7 +47,7 @@ export interface SelfExtensionServiceDeps {
 
 export interface MaterializeInput {
   proposalId: string;
-  /** Operator on whose behalf the draft is created + installed. */
+  /** Administrator on whose behalf the draft is created + installed. */
   userEmail: string;
   /** Optional draft name; defaults to the spec name. */
   draftName?: string;
@@ -156,7 +156,7 @@ export async function materializeApprovedProposal(
   }
 
   // #1786 — the draft only existed to carry this install; a failed attempt
-  // must not leave one orphaned draft per try in the operator's list.
+  // must not leave one orphaned draft per try in the administrator's list.
   await draftStore.hardDelete(input.userEmail, draft.id).catch((err: unknown) => {
     log(
       `[self-extension] could not remove draft ${draft.id} after failed install: ${

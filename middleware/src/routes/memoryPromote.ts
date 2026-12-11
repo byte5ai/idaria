@@ -12,7 +12,7 @@ import { answerInternalError, CHANGE_FAILED_TEXT, READ_FAILED_TEXT } from './int
 import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
- * Memory promotion — the operator-facing surface for the one explicit act
+ * Memory promotion — the administrator-facing surface for the one explicit act
  * that moves knowledge across an agent's context boundaries (design spec
  * #870 §6, epic #860).
  *
@@ -21,27 +21,27 @@ import { sessionOf } from '../auth/requestIdentity.js';
  *
  * MOUNT + GATE
  * ------------
- * Mounted at `/api/v1/operator/agents` behind `requireAuth` (cookie session
+ * Mounted at `/api/v1/admin/agents` behind `requireAuth` (cookie session
  * JWT) — the SAME gate `routes/memoryPurge.ts` documents for the Danger
- * Zone, and the prefix `routes/operatorAgents.ts` already owns for every
- * other per-agent operator action. The full URLs are therefore
- * `/api/v1/operator/agents/:slug/memory/promotions`. Like purge, this is
+ * Zone, and the prefix `routes/adminAgents.ts` already owns for every
+ * other per-agent administrator action. The full URLs are therefore
+ * `/api/v1/admin/agents/:slug/memory/promotions`. Like purge, this is
  * intentionally NOT on the machine-to-machine `ADMIN_TOKEN` surface in
- * `admin.ts`: the operator authenticates as a logged-in admin user via the
+ * `admin.ts`: the administrator authenticates as a logged-in admin user via the
  * browser session.
  *
  * This is a deliberate reconciliation of the spec, which writes the path as
  * `/api/agents/:slug/memory/promotions` "gleiche Gate wie Purge" — a surface
  * that does not exist in this repo. Keeping the spec's resource shape while
- * reusing the existing `requireAuth`-gated operator prefix satisfies both
+ * reusing the existing `requireAuth`-gated administrator prefix satisfies both
  * halves of that sentence without inventing a third top-level API surface.
- * The router is a separate module (not folded into `operatorAgents.ts`) so
+ * The router is a separate module (not folded into `adminAgents.ts`) so
  * the two can be developed and mounted independently; Express consults both
  * routers at the same prefix in mount order.
  *
  * ACTOR
  * -----
- * `PromoteRequest.actor` is "die Operator-Identität aus der Session" (§6) and
+ * `PromoteRequest.actor` is "die Administrator-Identität aus der Session" (§6) and
  * is written into all three audit surfaces, so it is read from the session
  * here, never hardcoded (the purge once wrote `'admin-ui'`, #1336) — an
  * audit trail that always names the UI instead of the human is worthless.
@@ -169,7 +169,7 @@ function slugParam(req: Request): string {
   return typeof raw === 'string' ? raw : '';
 }
 
-/** Session identity of the operator, or `null` after a 401 was sent. */
+/** Session identity of the administrator, or `null` after a 401 was sent. */
 function requireActor(req: Request, res: Response): string | null {
   const actor = sessionOf(req)?.idaria_user_id ?? sessionOf(req)?.sub;
   if (!actor) {
@@ -219,7 +219,7 @@ async function readAuditEntries(
     if (entry.agentSlug !== agentSlug) continue;
     entries.push(entry);
   }
-  // The file is append-only chronological; the operator wants the latest hop
+  // The file is append-only chronological; the administrator wants the latest hop
   // first, and `limit` must cut the OLDEST entries, not the newest.
   entries.reverse();
   return { entries: entries.slice(0, limit), malformed };
@@ -244,7 +244,7 @@ export function createMemoryPromoteRouter(deps: MemoryPromoteDeps): Router {
   // unguarded loop and, on `mode: 'move'`, deletes the source files after
   // them. A store failure part-way (quota, transient Postgres error, EACCES)
   // leaves the promotion HALF APPLIED. Such an error carries no `code`, so it
-  // would otherwise be indistinguishable from a clean rejection — the operator
+  // would otherwise be indistinguishable from a clean rejection — the admin
   // retries, hits `409 target_exists` on the files that did land, and is told
   // there is a conflict on a promotion the API twice reported as never having
   // started. Any error outside the pre-write validation set is therefore
@@ -296,7 +296,7 @@ export function createMemoryPromoteRouter(deps: MemoryPromoteDeps): Router {
       }
       const status = statusForCode(code ?? 'memory_promote_failed');
       // A failure outside the pre-write set may have written some files and,
-      // on `move`, deleted some sources. Say so — the operator's next action
+      // on `move`, deleted some sources. Say so — the administrator's next action
       // (retry vs. inspect) depends entirely on which of the two it was.
       const partial =
         code === undefined || !PRE_WRITE_CODES.has(code)

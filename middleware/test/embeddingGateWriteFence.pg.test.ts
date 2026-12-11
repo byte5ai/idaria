@@ -365,7 +365,7 @@ describe('#440 gate-epoch write fence (real Postgres, real backfill handle)', { 
   }
 
   it('an in-flight sweep writes NOTHING after a switch replaced it', async () => {
-    // THE BLOCKING CASE. A backlog is exactly why an operator switches
+    // THE BLOCKING CASE. A backlog is exactly why an administrator switches
     // provider, so "a sweep is mid-batch during the switch" is the likely
     // state, not the exotic one.
     await freshSchema({ pendingTurns: 4, pendingProcesses: 2 });
@@ -382,7 +382,7 @@ describe('#440 gate-epoch write fence (real Postgres, real backfill handle)', { 
     await modelA.whenCalled();
     assert.equal(modelA.calls, 1, 'S1 really is mid-batch, not finished');
 
-    // The operator switches to another 768-wide provider. Same width ⇒ no
+    // The administrator switches to another 768-wide provider. Same width ⇒ no
     // column moves: the registry flips, the clear drains, `clearPending` goes
     // false, writes are ALLOWED again, and `syncBackfill` stops S1 and builds
     // S2 around model B — all while S1 is still awaiting model A.

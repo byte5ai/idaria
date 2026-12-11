@@ -1,5 +1,5 @@
 /**
- * #1992 / ADR-0220 — the answer language follows the user; the operator's
+ * #1992 / ADR-0220 — the answer language follows the user; the administrator's
  * `answer_language` is only the fallback. Orchestrator code from SOURCE.
  */
 import { describe, it } from 'node:test';
@@ -120,7 +120,7 @@ describe('answer language (#1992, ADR-0220)', () => {
     assert.match(prompt, /Sprache, in der der Nutzer seine letzte Nachricht geschrieben hat/);
   });
 
-  it('the operator fallback reaches the prompt through the real wiring', async () => {
+  it('the administrator fallback reaches the prompt through the real wiring', async () => {
     const prompt = await systemPromptFor('en');
     assert.match(prompt, /ohne Gespräch auf Englisch\./);
     assert.doesNotMatch(prompt, /ohne Gespräch auf Deutsch/);

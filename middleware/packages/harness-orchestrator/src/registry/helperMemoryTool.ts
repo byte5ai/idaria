@@ -81,7 +81,7 @@ export const HELPER_MEMORY_UNBOUND_ERROR =
   'scoped memory store, and writing to the unscoped one is not permitted.';
 
 /**
- * The `memory` tool a helper gets when an operator grants it (#904).
+ * The `memory` tool a helper gets when an administrator grants it (#904).
  *
  * What it deliberately does NOT do is resolve `memory` out of the process-wide
  * `NativeToolRegistry`. That entry belongs to the memory PROVIDER plugin

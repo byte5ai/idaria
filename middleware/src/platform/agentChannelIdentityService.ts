@@ -1,6 +1,6 @@
 // Registering and removing an agent's own bot on a channel (spec 2042 §5.3).
 //
-// The operator enters the bot's credentials for an agent; the channel plugin
+// The administrator enters the bot's credentials for an agent; the channel plugin
 // that runs the bot checks them with the platform, keeps them in its vault,
 // starts the bot and returns its routing key; this service stores (agent,
 // channel type, key) and reloads the registry, after which every turn through
@@ -332,7 +332,7 @@ export function createAgentChannelIdentityService(deps: AgentChannelIdentityServ
   /**
    * Ask the plugin to stop the bot and forget its credentials. `skipped`
    * when the plugin is not active: there is nothing to stop, but the
-   * credentials may still be in its vault (the operator should revoke them).
+   * credentials may still be in its vault (the administrator should revoke them).
    * A plugin's error text is not logged: it may carry a credential.
    */
   async function releaseRecord(record: AgentChannelIdentityRecord): Promise<'released' | 'skipped' | 'failed'> {

@@ -8,27 +8,27 @@ import { meterModelCalls, type ModelExecutionContext } from '@idaria/usage-telem
 import { signedInEmail } from '../auth/signedInUser.js';
 
 /**
- * Spec 2042 §5.10 — operator jobs and maintenance runs.
+ * Spec 2042 §5.10 — administrator jobs and maintenance runs.
  *
  * Two execution contexts of the model gateway belong to no agent:
  *
- *   - An OPERATOR JOB is an admin function an operator starts explicitly in
+ *   - An ADMINISTRATOR JOB is an admin function an administrator starts explicitly in
  *     the admin UI (the issue preview, a skill verification, topic
  *     regrouping, bulk promotion, a builder's chat …). It runs under the
- *     starting operator, with exactly the effects it declares; its model
+ *     starting administrator, with exactly the effects it declares; its model
  *     calls share one budget, a deadline and a cancel. It never posts to a
  *     team conversation.
  *   - A MAINTENANCE RUN keeps an index current (the embedding backfill). It
  *     only embeds, never completes or transcribes, has a deadline per run and
  *     never posts to people.
  *
- * Both are charged to an instance budget per day (operator tools,
+ * Both are charged to an instance budget per day (administrator tools,
  * maintenance) and recorded in `model_work_runs` (migration 0089). A run
  * that hits its budget, deadline or cancel makes no further model call: the
  * gate refuses it, and the work fails at that call without further effects.
  */
 
-export type ModelWorkContextKind = 'operator_job' | 'maintenance_run';
+export type ModelWorkContextKind = 'admin_job' | 'maintenance_run';
 export type ModelWorkStatus = 'running' | 'succeeded' | 'failed' | 'cancelled' | 'budget_exhausted' | 'deadline';
 
 export interface ModelWorkKind {
@@ -62,7 +62,7 @@ export interface ModelWorkRun {
 export class ModelWorkBudgetError extends Error {
   readonly code = 'model_work.daily_budget_exhausted';
   constructor(context: ModelWorkContextKind, limit: number) {
-    super(`the instance's daily ${context === 'operator_job' ? 'operator-tools' : 'maintenance'} budget of ${String(limit)} model calls is used up`);
+    super(`the instance's daily ${context === 'admin_job' ? 'admin-tools' : 'maintenance'} budget of ${String(limit)} model calls is used up`);
     this.name = 'ModelWorkBudgetError';
   }
 }
@@ -78,8 +78,8 @@ interface ModelWorkStore {
 export interface ModelWorkRunsOptions {
   /** Absent: runs are kept in memory only (in-memory backend, tests). */
   readonly pool?: Pool;
-  /** Model calls per day for all operator jobs together. */
-  readonly operatorDailyCalls: number;
+  /** Model calls per day for all administrator jobs together. */
+  readonly adminDailyCalls: number;
   /** Model calls per day for all maintenance runs together. */
   readonly maintenanceDailyCalls: number;
   readonly log?: (message: string) => void;
@@ -108,20 +108,20 @@ export interface ModelWorkRuns {
   /** Open a run of `kind` whose work comes in pieces ({@link ModelWorkHandle}).
    *  Throws {@link ModelWorkBudgetError} like `run`. */
   open(kind: ModelWorkKind, startedBy: string | undefined): Promise<ModelWorkHandle>;
-  /** Express middleware: the rest of the request is one operator job. */
+  /** Express middleware: the rest of the request is one administrator job. */
   middleware(kind: ModelWorkKind): RequestHandler;
-  /** Cancel a running operator job. `false` when there is none. */
+  /** Cancel a running administrator job. `false` when there is none. */
   cancel(id: string, by: string): boolean;
   list(limit?: number): Promise<ModelWorkRun[]>;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-const OPERATOR_JOB_SIGNAL = 'operatorJobSignal';
+const ADMIN_JOB_SIGNAL = 'adminJobSignal';
 
-/** The abort signal of the operator job this request runs in, if any (cancel, deadline). */
-export function operatorJobSignal(res: Response): AbortSignal | undefined {
-  const signal: unknown = res.locals[OPERATOR_JOB_SIGNAL];
+/** The abort signal of the administrator job this request runs in, if any (cancel, deadline). */
+export function adminJobSignal(res: Response): AbortSignal | undefined {
+  const signal: unknown = res.locals[ADMIN_JOB_SIGNAL];
   return signal instanceof AbortSignal ? signal : undefined;
 }
 
@@ -132,7 +132,7 @@ export function createModelWorkRuns(options: ModelWorkRunsOptions): ModelWorkRun
   const running = new Map<string, { controller: AbortController; context: ModelWorkContextKind }>();
 
   const dailyLimit = (context: ModelWorkContextKind): number =>
-    context === 'operator_job' ? options.operatorDailyCalls : options.maintenanceDailyCalls;
+    context === 'admin_job' ? options.adminDailyCalls : options.maintenanceDailyCalls;
 
   async function open(kind: ModelWorkKind, startedBy: string | undefined): Promise<ModelWorkHandle> {
     const started = now();
@@ -257,10 +257,10 @@ export function createModelWorkRuns(options: ModelWorkRunsOptions): ModelWorkRun
         const startedBy = signedInEmail(req);
         let handedOn = false;
         run(kind, startedBy, ({ id, signal }) => {
-          res.setHeader('x-idaria-operator-job', id);
+          res.setHeader('x-idaria-admin-job', id);
           // The route may hand the job's abort (cancel, deadline) on to its
-          // own work, e.g. a provider request (`operatorJobSignal`).
-          res.locals[OPERATOR_JOB_SIGNAL] = signal;
+          // own work, e.g. a provider request (`adminJobSignal`).
+          res.locals[ADMIN_JOB_SIGNAL] = signal;
           return new Promise<void>((resolve) => {
             res.once('close', resolve);
             handedOn = true;
@@ -268,7 +268,7 @@ export function createModelWorkRuns(options: ModelWorkRunsOptions): ModelWorkRun
           });
         }).catch((err: unknown) => {
           const reason = err instanceof Error ? err.message : String(err);
-          log(`[model-work] operator job ${kind.kind} failed: ${reason}`);
+          log(`[model-work] administrator job ${kind.kind} failed: ${reason}`);
           // After the hand-off the route owns the response; before it, the
           // job could not start (daily budget, the run store unreachable) and
           // the request must still get an answer.
@@ -279,14 +279,14 @@ export function createModelWorkRuns(options: ModelWorkRunsOptions): ModelWorkRun
           }
           res.status(503).json({
             code: 'model_work.unavailable',
-            message: 'the operator job could not be started; try again',
+            message: 'the administrator job could not be started; try again',
           });
         });
       };
     },
     cancel(id, by) {
       const entry = running.get(id);
-      if (!entry || entry.context !== 'operator_job') return false;
+      if (!entry || entry.context !== 'admin_job') return false;
       entry.controller.abort({ by });
       return true;
     },

@@ -116,11 +116,11 @@ export interface CompositeTemplateCatalog {
 /**
  * Visibility rule (#478 — the reviewer-reachable review gate). A user template
  * is visible to `viewer` iff it is 'shared', OR owned by the viewer, OR
- * 'pending': the operator API surface is single-tier, so EVERY authenticated
- * operator is a potential reviewer — without the pending clause the only person
+ * 'pending': the administrator API surface is single-tier, so EVERY authenticated
+ * administrator is a potential reviewer — without the pending clause the only person
  * able to see (and approve) a submission would be its author. Only 'private'
  * templates of OTHER authors are hidden. Write authorization is separate
- * (routes: PUT/DELETE/submit author-only; approve/reject any operator).
+ * (routes: PUT/DELETE/submit author-only; approve/reject any administrator).
  */
 export function userTemplateVisible(record: Pick<TemplateRecord, 'status' | 'createdBy'>, viewer: string): boolean {
   return record.status === 'shared' || record.status === 'pending' || record.createdBy === viewer;

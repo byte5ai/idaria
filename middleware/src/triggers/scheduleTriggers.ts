@@ -11,8 +11,8 @@
  * ahead). A schedule turn has no conversation: its effect is what the agent
  * does with its tools; the answer is recorded, not sent.
  *
- * When the deadline passes, the schedule is disabled and an operator notice
- * is recorded; an operator renews it (`renew`). Deleting or disabling the
+ * When the deadline passes, the schedule is disabled and an administrator notice
+ * is recorded; an administrator renews it (`renew`). Deleting or disabling the
  * schedule ends its trigger. `sync` brings triggers in line with the rows
  * (at boot, after a Builder change, and on the hourly sweep).
  */
@@ -42,7 +42,7 @@ export interface ScheduleTriggerDeps {
   /** A live agent by id. */
   readonly agentById: (agentId: string) => { readonly id: string; readonly slug: string } | undefined;
   readonly limits: () => TriggerLimits;
-  /** An operator notice (audit + log) — a schedule has no person to ask. */
+  /** An administrator notice (audit + log) — a schedule has no person to ask. */
   readonly notice: (scheduleId: string, message: string) => void;
   readonly now?: () => Date;
   readonly log: (message: string) => void;
@@ -57,7 +57,7 @@ export interface ScheduleSyncResult {
 export interface ScheduleTriggerScheduler {
   /** Bring every schedule's trigger in line with its row. */
   sync(): Promise<ScheduleSyncResult>;
-  /** Re-enable a schedule with a fresh deadline (operator renewal). */
+  /** Re-enable a schedule with a fresh deadline (administrator renewal). */
   renew(scheduleId: string, by: string): Promise<ScheduleRow | undefined>;
   /** A firing ran the schedule's turn: stamp the row. */
   ran(trigger: Trigger): Promise<void>;

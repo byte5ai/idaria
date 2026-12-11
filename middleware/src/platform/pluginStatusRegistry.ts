@@ -1,7 +1,7 @@
 import type { PluginActionStatus } from '@idaria/plugin-api';
 
 /**
- * Kernel-held, in-memory store of each plugin's operator-facing action status
+ * Kernel-held, in-memory store of each plugin's administrator-facing action status
  * (spec 004). Plugins push via `ctx.status.report(...)`; the admin API reads
  * it to surface a badge on the plugin card + a banner on the detail page.
  *

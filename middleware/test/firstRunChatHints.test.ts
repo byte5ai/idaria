@@ -2,10 +2,10 @@
  * Issue #1090 / defect 2 — the "chat is off" hints must name a path that
  * still exists.
  *
- * Both the boot warning and the 503 body told the operator to set
+ * Both the boot warning and the 503 body told the administrator to set
  * ANTHROPIC_API_KEY "via the Setup Wizard". The wizard stopped collecting a
  * key in S4 (provider v2) — it creates the first admin account and nothing
- * else — so the one instruction shown on the only two surfaces an operator
+ * else — so the one instruction shown on the only two surfaces an administrator
  * sees when chat is dead pointed at a field that is not there. The supported
  * path is the LLM access page (/admin/providers). middleware/.env is not one:
  * the env key is seeded only on the boot that first registers the
@@ -33,10 +33,10 @@ import { LLM_SETUP_HINT } from '../src/llmSetupHint.js';
 import { createChatSessionsRouter } from '../src/routes/chatSessions.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
 
-/** The wizard no longer collects a key — no operator-facing hint may say it does. */
+/** The wizard no longer collects a key — no administrator-facing hint may say it does. */
 const STALE_WIZARD = /Setup[- ]?Wizard/i;
 /**
- * A hint is only useful if it names somewhere the operator can actually go.
+ * A hint is only useful if it names somewhere the administrator can actually go.
  * English only: middleware copy has no i18n layer and is English by
  * construction, so a German alternative here would accept a string this
  * process cannot produce.
@@ -66,7 +66,7 @@ describe('#1090 — chat-disabled hints point at a path that exists', () => {
     await new Promise<void>((r) => server.close(() => r()));
   });
 
-  it('the chat_unavailable 503 body does not send the operator to the wizard', async () => {
+  it('the chat_unavailable 503 body does not send the administrator to the wizard', async () => {
     const res = await fetch(`${baseUrl}/sessions`);
     assert.equal(res.status, 503);
     const body = (await res.json()) as { error: string; message: string };

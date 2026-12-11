@@ -47,13 +47,13 @@ describe('update_audit (pg)', { skip: !pgAvailable }, () => {
 
   it('creates its table on first use and records the request', async () => {
     const entry = await store.recordRequest({
-      actor: 'operator@example.com',
+      actor: 'admin@example.com',
       fromVersion: 'v0.74.0',
       toVersion: 'v0.75.0',
     });
 
     assert.match(entry.id, /^[0-9a-f-]{36}$/);
-    assert.equal(entry.actor, 'operator@example.com');
+    assert.equal(entry.actor, 'admin@example.com');
     assert.equal(entry.outcome, 'requested');
     assert.equal(entry.detail, null);
     assert.ok(Date.parse(entry.createdAt) > 0);

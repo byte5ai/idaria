@@ -52,7 +52,7 @@ describe('stripKnownAiDisclosureLines (#2003)', () => {
     });
   }
 
-  it('strips an italic line at the start and keeps the operator note', () => {
+  it('strips an italic line at the start and keeps the administrator note', () => {
     const text = `_${lines[0]!}_\n\nAntwort.\n\nHinweis des Betreibers.`;
     assert.equal(stripKnownAiDisclosureLines(text), 'Antwort.\n\nHinweis des Betreibers.');
   });

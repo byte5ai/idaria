@@ -56,12 +56,12 @@ export interface AgentProfile {
   /** The name the agent wears (its identity's display name, else its label). */
   displayName: string;
   shortDescription?: string;
-  /** BCP 47 language the instance answers in, when the operator set one. */
+  /** BCP 47 language the instance answers in, when the administrator set one. */
   language?: string;
   /** Channel types the agent has an identity of its own on. */
   ownIdentityChannelTypes: readonly string[];
   /**
-   * #2066 — the settings the operator gave this agent, for the fields its
+   * #2066 — the settings the administrator gave this agent, for the fields its
    * archetype declares (`archetype.agent_settings` in the archetype plugin's
    * manifest): a string for an `enum` field, a list of numbers for a
    * `number_list` field. Only fields that are set appear; a missing key means

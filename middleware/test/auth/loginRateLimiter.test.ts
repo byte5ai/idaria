@@ -1,6 +1,6 @@
 /**
  * The password sign-in limiter (docs/security-architecture.md §10m), driven
- * with a fake clock. Every threshold asserted here is a default an operator
+ * with a fake clock. Every threshold asserted here is a default an administrator
  * relies on, so the cases read DEFAULT_LOGIN_LIMITER_CONFIG instead of
  * restating numbers where they can.
  */
@@ -302,7 +302,7 @@ describe('reporting — one log/audit line per refusal episode, not per request'
   });
 });
 
-describe('memory bounds, sweep and operator unlock', () => {
+describe('memory bounds, sweep and administrator unlock', () => {
   it('never tracks more than maxTrackedKeys pairs; the least recently used is evicted', () => {
     const { limiter } = setup({ maxTrackedKeys: 3, clientMaxFailures: 1000 });
     for (let i = 0; i < D.accountFreeFailures; i += 1) failOnce(limiter, keys('c1', 'local:old@x'));

@@ -25,7 +25,7 @@ export const installMcpKgIngestServers = consumerHandles<
   ingestServerIds = new Set(ids);
 });
 
-/** True when this MCP server is currently operator-flagged for KG ingestion. */
+/** True when this MCP server is currently administrator-flagged for KG ingestion. */
 export function isMcpServerKgIngest(serverId: string | undefined): boolean {
   return serverId !== undefined && ingestServerIds.has(serverId);
 }

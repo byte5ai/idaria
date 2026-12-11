@@ -14,7 +14,7 @@
  * re-saving an unchanged form does not queue a pointless re-publish.
  *
  * NULL MEANS INHERIT, NOT EMPTY. A text column that was never authored — or
- * that the operator cleared — is `null`, and {@link resolveAgentIdentity}
+ * that the administrator cleared — is `null`, and {@link resolveAgentIdentity}
  * falls back to the registry's `agents.name` / `agents.description`. That is
  * what makes this table optional: an agent without a row behaves exactly as
  * it did before #914.
@@ -44,7 +44,7 @@ import type {
  *
  * Same shapes the Agent Builder's spec carries and `agent.md` frontmatter
  * mirrors — deliberately, so one Zod schema validates both storage sites and
- * one set of compilers renders both prompts. `null` means the operator never
+ * one set of compilers renders both prompts. `null` means the administrator never
  * opened that control.
  */
 export interface AgentIdentityCharacter {
@@ -384,7 +384,7 @@ export class AgentIdentityStore {
    * Give an agent the name it already wears OUTWARD, but only if it has no
    * name of its own yet (byte5ai/idaria#967).
    *
-   * Teams provisioning asks the operator for a display name, writes it onto
+   * Teams provisioning asks the administrator for a display name, writes it onto
    * the bot registration and into the app package, and — before this method —
    * nowhere else. The bot was then called `Messias` in the tenant while its
    * identity stayed unauthored, so the prompt fell through to the platform
@@ -392,7 +392,7 @@ export class AgentIdentityStore {
    * bot, two names, and the mismatch is the first thing a user sees.
    *
    * NEVER OVERWRITES AN AUTHORED NAME. That is the whole point of the method
-   * existing instead of a `save()` from the caller: an operator who wrote a
+   * existing instead of a `save()` from the caller: an administrator who wrote a
    * name (and a personality, and a tone) must not lose it because someone re-ran
    * provisioning. Losing curated work is strictly worse than the mismatch
    * this repairs.
@@ -514,7 +514,7 @@ export class AgentIdentityStore {
    * changes which traits need saying — without touching a single identity
    * field.
    *
-   * Deliberately does NOT bump `revision`: nothing an operator authored
+   * Deliberately does NOT bump `revision`: nothing an administrator authored
    * changed, so nothing about the Teams package did either. Returns
    * `undefined` when the agent has no identity row (nothing to recompose).
    */
@@ -613,7 +613,7 @@ export class AgentIdentityStore {
     return { color: row.icon_color_png, outline: row.icon_outline_png };
   }
 
-  /** The original upload, for the operator UI's preview. */
+  /** The original upload, for the admin UI's preview. */
   async getAvatar(
     agentId: string,
   ): Promise<AgentIdentityAvatarBytes | undefined> {

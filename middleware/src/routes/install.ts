@@ -22,7 +22,7 @@ import { answerInternalError, REQUEST_FAILED_TEXT } from './internalErrorAnswer.
 interface InstallDeps {
   service: InstallService;
   /** Spec 005 — kernel OAuth broker. When present, mounts
-   *  `GET /oauth/start` (operator-authed) + `GET /oauth/callback` (public,
+   *  `GET /oauth/start` (administrator-authed) + `GET /oauth/callback` (public,
    *  state-verified). Absent on cores running without the broker. */
   oauthBroker?: OAuthBrokerService;
   /** ADR 0449 — the router that gets `GET /oauth/callback`, which serves a
@@ -66,7 +66,7 @@ export function createInstallRouter(deps: InstallDeps): Router {
     mountOAuthBroker(router, deps.oauthCallbackRouter ?? router, deps.service, deps.oauthBroker);
   }
 
-  // #2650 (ADR 0441) — kept data a job's operator agreed to adopt, keyed by
+  // #2650 (ADR 0441) — kept data a job's administrator agreed to adopt, keyed by
   // job id, for the `plugin.install` audit row. Process-local like the jobs.
   const adoptions = new Map<string, KeptDataSummary>();
 
@@ -165,7 +165,7 @@ export function createInstallRouter(deps: InstallDeps): Router {
       }
       // ADR 0441 — ask again right before the plugin is registered: a job
       // created while nothing was kept may be configured after another
-      // installation of the same id came and went. A job whose operator did
+      // installation of the same id came and went. A job whose administrator did
       // not adopt is cancelled and the install starts over; an adoption is
       // recorded with what is kept now.
       const pending = deps.service.get(jobId);
@@ -189,7 +189,7 @@ export function createInstallRouter(deps: InstallDeps): Router {
       const adoptedKept = adoptions.get(job.id);
       if (job.state !== 'awaiting_config') adoptions.delete(job.id);
       if (job.state === 'active' || job.state === 'errored') {
-        // ADR 0441 §5 — the adoption is on record with the operator who did it.
+        // ADR 0441 §5 — the adoption is on record with the administrator who did it.
         await recordAudit(deps, {
           actor: auditActorFromRequest(req),
           action: 'plugin.install',
@@ -261,7 +261,7 @@ export function createInstallRouter(deps: InstallDeps): Router {
  * #2650 (ADR 0441) — an earlier installation of `pluginId` left memory trees,
  * owned kernel rows or object files: the new installation would see them, so
  * the install answers `409 install.kept_data` with a summary (paths, names and
- * counts, never contents) unless the operator sends `adopt_kept_data: true`.
+ * counts, never contents) unless the administrator sends `adopt_kept_data: true`.
  * The other choice is the plugin-data purge before the install (ADR 0425 D2).
  * A read that fails or overruns its budget fails closed (`503
  * install.kept_data_unreadable`).
@@ -336,7 +336,7 @@ async function readGrantsForAudit(
 // ---------------------------------------------------------------------------
 
 /**
- * `GET /oauth/start` (operator-authed via the mount's `requireAuth`) begins a
+ * `GET /oauth/start` (administrator-authed via the mount's `requireAuth`) begins a
  * flow and 302-redirects the browser to the IdP. `GET /oauth/callback`
  * (public — see `publicPaths` in index.ts; self-secured by signed state)
  * finishes it and 302-redirects to the store page with a `connected` flag.

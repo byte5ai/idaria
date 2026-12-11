@@ -1,4 +1,4 @@
-# Optional overlay — operator-triggered rolling self-update (issue #432).
+# Optional overlay — administrator-triggered rolling self-update (issue #432).
 #
 # Without this overlay idaria runs in NOTIFY-ONLY mode: Admin → Update still
 # shows the running version and flags when a newer release exists, it just
@@ -80,7 +80,7 @@ services:
       # Admits every non-GET method (POST, DELETE, PUT) on the sections above.
       POST: 1
       # Read-only liveness probe. The updater never calls it; it is kept for
-      # the operator check in docs/upgrading.md.
+      # the administrator check in docs/upgrading.md.
       PING: 1
       # --- off ---
       # The ALLOW_* switches only add access when CONTAINERS=0. With
@@ -131,7 +131,7 @@ services:
     #
     # The updater never replaces ITSELF (it is on the protected list — a
     # container cannot recreate the process doing the recreating), so after an
-    # update it keeps running the old image until the operator's next
+    # update it keeps running the old image until the administrator's next
     # `docker compose up -d` picks up the new pin from .env.
     image: ghcr.io/byte5ai/idaria-updater:${IDARIA_VERSION:-latest}
     restart: unless-stopped
@@ -146,7 +146,7 @@ services:
       UPDATER_HEALTH_URL: http://middleware:8080/health
     volumes:
       # Single-file bind mount of the compose project's .env — the updater
-      # rewrites IDARIA_VERSION in place so the operator's next manual
+      # rewrites IDARIA_VERSION in place so the administrator's next manual
       # `docker compose up -d` keeps the version they chose. `touch .env`
       # first; Docker creates a DIRECTORY for a missing bind source.
       - ./.env:/workspace/.env

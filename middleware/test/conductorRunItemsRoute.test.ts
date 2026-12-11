@@ -58,12 +58,12 @@ async function serve(): Promise<string> {
   } as unknown as ConductorRouterDeps;
   const app = express();
   app.use(express.json());
-  app.use('/api/v1/operator/conductors', createConductorRouter(deps));
+  app.use('/api/v1/admin/conductors', createConductorRouter(deps));
   const server = await new Promise<Server>((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
   servers.push(server);
-  return `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/api/v1/operator/conductors`;
+  return `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/api/v1/admin/conductors`;
 }
 
 const base = await serve();

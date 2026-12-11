@@ -17,7 +17,7 @@ import { InMemoryInstalledRegistry } from '../../src/plugins/installedRegistry.j
 import { registerBuiltinLlmProviders } from '../../src/platform/builtinLlmProviders.js';
 import { GitHubDeviceFlowProvider } from '../../src/issues/githubOAuthProvider.js';
 import { DeviceFlowStore } from '../../src/issues/deviceFlowStore.js';
-import { GITHUB_CONNECT_AGENT_ID } from '../../src/issues/operatorGithubStore.js';
+import { GITHUB_CONNECT_AGENT_ID } from '../../src/issues/adminGithubStore.js';
 import {
   createIssuesRouter,
   type IssuesRouterDeps,
@@ -124,7 +124,7 @@ async function boot(overrides: Partial<IssuesRouterDeps> = {}): Promise<Harness>
 const POST = { method: 'POST' } as const;
 
 describe('issuesRouter (device flow)', () => {
-  it('reports a fresh operator as not connected', async () => {
+  it('reports a fresh administrator as not connected', async () => {
     const h = await boot();
     try {
       const res = await fetch(`${h.base}/api/v1/issues/github/status`);
@@ -319,7 +319,7 @@ describe('issuesRouter (device flow)', () => {
     }
   });
 
-  it('rate-limits issue creation per operator', async () => {
+  it('rate-limits issue creation per admin', async () => {
     const vault = new InMemorySecretVault();
     await vault.set(GITHUB_CONNECT_AGENT_ID, 'op-1/access_token', 'gho_seed');
     const h = await boot({ vault });

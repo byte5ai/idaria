@@ -630,7 +630,7 @@ async function grantRuntime(
 }
 
 /** The statement that takes the create right in a schema away again, from
- *  every role or from the one that holds it by name. Named in the error so the operator can run it as it stands. */
+ *  every role or from the one that holds it by name. Named in the error so the administrator can run it as it stands. */
 export function revokeCreateStatement(schema: string, role?: string): string {
   // Every role has it through PUBLIC, or this role was granted it by name.
   return `REVOKE CREATE ON SCHEMA ${q(schema)} FROM ${role ? q(role) : 'PUBLIC'}`;

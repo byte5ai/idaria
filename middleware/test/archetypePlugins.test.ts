@@ -42,7 +42,7 @@ import { capabilityPluginIds } from '../src/plugins/capabilityPlugins.js';
 import { InstallError, InstallService } from '../src/plugins/installService.js';
 import { adaptManifestV1 } from '../src/plugins/manifestLoader.js';
 import { retiredManifestKinds } from '../src/plugins/retiredPluginKinds.js';
-import { buildOperatorArchetypes } from '../src/routes/operatorArchetypes.js';
+import { buildAdminArchetypes } from '../src/routes/adminArchetypes.js';
 import { syncArchetypesAndAttachEngine } from '../src/platform/facilitatorEngineAttach.js';
 import { registerArchetype } from './_helpers/kernelBootHandles.js';
 
@@ -483,9 +483,9 @@ describe('installing an archetype plugin needs an explicit confirmation', () => 
   });
 });
 
-describe('GET /operator/archetypes', () => {
+describe('GET /admin/archetypes', () => {
   it('lists standard first, the descriptor in force and who delivers it, with agent counts', async () => {
-    const before = buildOperatorArchetypes(listArchetypes(), [], ['standard', 'standard', 'facilitator']);
+    const before = buildAdminArchetypes(listArchetypes(), [], ['standard', 'standard', 'facilitator']);
     assert.deepEqual(before.map((a) => [a.id, a.source, a.built_in, a.plugin, a.agent_count]), [
       ['standard', 'kernel', true, null, 2],
       ['facilitator', 'kernel', false, null, 1],
@@ -496,7 +496,7 @@ describe('GET /operator/archetypes', () => {
     const sync = createArchetypeRegistrySync({ register: registerArchetype, sources: () => sources(current) });
     await sync.sync();
     try {
-      const list = buildOperatorArchetypes(listArchetypes(), installedArchetypePlugins(sources(current)), undefined);
+      const list = buildAdminArchetypes(listArchetypes(), installedArchetypePlugins(sources(current)), undefined);
       const facilitator = list.find((a) => a.id === 'facilitator');
       assert.deepEqual(facilitator?.plugin, { id: ENGINE, status: 'active' });
       assert.deepEqual(facilitator?.label_plural, { en: 'Facilitators', de: 'Facilitatoren' });

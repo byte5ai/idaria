@@ -14,7 +14,7 @@ import type { UserStore } from './userStore.js';
  *
  *   2. setup wizard: when env-seed isn't usable (env unset OR users
  *      already present), `POST /api/v1/auth/setup` opens as a one-shot
- *      endpoint, gated by the operator's setup token (`auth/setupToken.ts`).
+ *      endpoint, gated by the administrator's setup token (`auth/setupToken.ts`).
  *      It locks itself after the first user is created — see
  *      `routes/authSetup.ts`.
  *
@@ -33,7 +33,7 @@ export interface BootstrapResult {
   seeded: boolean;
   /**
    * True when the users table is empty AND no env-seed values were given
-   * → the operator must complete /setup before /login becomes useful.
+   * → the administrator must complete /setup before /login becomes useful.
    * False when a user already exists OR was just seeded.
    */
   setupRequired: boolean;
@@ -84,7 +84,7 @@ export async function runAuthBootstrap(
   const violation = policy.check(password, { email, displayName });
   if (violation === 'too_long') {
     // Sign-in refuses it, so the seeded admin could never sign in. Stop the
-    // boot before anything is hashed or written: the operator meant to set a
+    // boot before anything is hashed or written: the administrator meant to set a
     // working password, and an open wizard would hide that it did not work.
     throw new Error(
       `[auth] bootstrap: ADMIN_BOOTSTRAP_PASSWORD is longer than ${String(policy.maxLength)} characters, the most sign-in accepts — shorten it and restart; no account was created`,

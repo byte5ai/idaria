@@ -9,7 +9,7 @@ import type { JsonPatch } from './specPatcher.js';
  * pre-tsc auto-fix pass (OB-46) when a slot's source was rewritten by
  * ESLint and persisted back to the DraftStore. The frontend uses the
  * cause to render the turn-log entry distinctly ("ESLint auto-fix
- * applied to slot `<key>`") so the operator sees the trail explicitly
+ * applied to slot `<key>`") so the administrator sees the trail explicitly
  * instead of an unattributed mutation.
  */
 export type SpecBusCause = 'agent' | 'user' | 'eslint-autofix';
@@ -49,7 +49,7 @@ export type SpecBusEvent =
       missingSetupKey?: string;
       /** Structured tsc errors (per-file, per-line) — surfaced so the
        *  Slot-Editor can hang Monaco markers on the exact source lines
-       *  instead of forcing the operator to read a stderr-tail. Capped
+       *  instead of forcing the administrator to read a stderr-tail. Capped
        *  at 50 entries to keep the SSE frame size sane. Field name `file`
        *  matches the existing BuildErrorRow wire shape used by the
        *  Preview pane's PreviewStreamEvent.error path. */
@@ -67,7 +67,7 @@ export type SpecBusEvent =
        * retry limit (default 3) within a single turn. Emitted by
        * `fill_slot` when the Nth re-call still returns `ok: false`. The
        * frontend hangs an orange banner in PreviewChatPane asking the
-       * operator to inspect the slot manually. Auto-cleared on the next
+       * administrator to inspect the slot manually. Auto-cleared on the next
        * successful `fill_slot` for the same slotKey or at the start of
        * the next turn.
        */
@@ -158,7 +158,7 @@ export type SpecBusEvent =
        *                    refuses to fire again, PATCHes
        *                    `auto_fix_enabled: false` so the next
        *                    failure does not silently re-arm, and
-       *                    surfaces an operator-needed banner.
+       *                    surfaces an administrator-needed banner.
        *
        * `kind` mirrors the failure source. `identicalCount` is set
        * on `stopped_loop` so the UI can quote the exact retry count.
@@ -173,7 +173,7 @@ export type SpecBusEvent =
       /**
        * Native issue-reporting: the builder agent invoked `ask_user_choice`
        * and the UI should render a smart card with the listed buttons.
-       * The operator's pick is POSTed to the user-choice route and the
+       * The administrator's pick is POSTed to the user-choice route and the
        * coordinator resolves the pending tool call.
        */
       type: 'user_choice_required';
@@ -188,7 +188,7 @@ export type SpecBusEvent =
   | {
       /**
        * Companion to `user_choice_required`. Sent once the choice was
-       * resolved (operator clicked, dismissed, or timed out). Multi-tab
+       * resolved (administrator clicked, dismissed, or timed out). Multi-tab
        * clients use this to clear the smart card on every tab. `value`
        * is `null` when the choice was cancelled or timed out.
        */
@@ -232,7 +232,7 @@ export type SpecBusEvent =
   | {
       /**
        * Issue #206 (v1.2): the builder agent called `idaria_report_core_bug`
-       * and the operator must now confirm before anything goes to the public
+       * and the administrator must now confirm before anything goes to the public
        * repo. The UI renders an issue-report card showing the `sanitizedBody`.
        *
        *   - `created-pending` → the server can file directly via the GitHub

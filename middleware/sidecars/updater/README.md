@@ -1,6 +1,6 @@
 # idaria updater sidecar (#432)
 
-Executes an operator-triggered version bump of the running compose stack.
+Executes an administrator-triggered version bump of the running compose stack.
 Opt-in — the default stack does not include it, and idaria then runs in
 **notify-only** mode: the admin page still reports the running version and
 flags a newer release, it just cannot apply one.
@@ -103,7 +103,7 @@ the connection open would only guarantee it dies mid-flight. Callers poll
 1. Resolve every target container — an unknown or scaled service aborts here.
 2. **Pull every new image before stopping anything.** A typo'd tag or a GHCR
    outage is then discovered while the old stack is still fully up.
-3. Pin `IDARIA_VERSION=<target>` in the project-root `.env`, so the operator's
+3. Pin `IDARIA_VERSION=<target>` in the project-root `.env`, so the administrator's
    next manual `docker compose up -d` does not silently revert the stack.
 4. Recreate each service from its own inspect output — same labels, mounts,
    ports, restart policy, network aliases; only `Image` changes. The stale

@@ -14,7 +14,7 @@ import cookieParser from 'cookie-parser';
 import express, { Router, type Express, type Request, type RequestHandler } from 'express';
 import { apiKeyPrincipalOf, requireApiKey, type ApiKeyStore } from '@idaria/api-key-auth';
 
-import { auditActorFromRequest, recordOperatorAudit } from '../../src/auth/adminAuditLog.js';
+import { auditActorFromRequest, recordAdminAudit } from '../../src/auth/adminAuditLog.js';
 import { publicPaths } from '../../src/auth/publicPaths.js';
 import { createOptionalSession, createRequireAuth, createSessionGate, SESSION_COOKIE } from '../../src/auth/requireAuth.js';
 import { fixIdentityViews, IdentityWithdrawnError, installRequestIdentity, sessionOf, teamsSsoUserOf } from '../../src/auth/requestIdentity.js';
@@ -157,7 +157,7 @@ describe('ADR 0449 the record of a request', () => {
     const audit = { record: (entry: { actor: unknown }) => Promise.resolve(void actors.push(entry.actor)) };
     signIn(req, ANNA);
     signIn(req, undefined);
-    await recordOperatorAudit(audit, req, { action: 'user.create', target: 'user:1' });
+    await recordAdminAudit(audit, req, { action: 'user.create', target: 'user:1' });
     assert.deepEqual(actors, [{ email: ANNA.email }]);
     assert.deepEqual(auditActorFromRequest({} as Request), {});
   });
@@ -211,14 +211,14 @@ describe('ADR 0449 mounts behind the session gate', () => {
     };
     app.use('/api/v1/install', requireAuth, createInstallRouter({ oauthCallbackRouter, service: {}, oauthBroker } as never));
     const live = { getConfigStore: () => ({}), getRegistry: () => ({}), getGraphStore: () => ({}) };
-    app.use('/api/v1/operator', requireAuth, createAgentBuilderRouter({ mcpOAuthCallbackRouter, ...live } as never));
+    app.use('/api/v1/admin', requireAuth, createAgentBuilderRouter({ mcpOAuthCallbackRouter, ...live } as never));
     await withServer(app, async (url) => {
       const status = async (target: string) => (await fetch(`${url}${target}`, { redirect: 'manual' })).status;
       assert.equal(await status('/api/v1/install/oauth/callback'), 302);
       assert.equal(await status('/api/v1/install/oauth/start'), 401);
       // 501: the handler's own answer, no MCP OAuth is configured here.
       assert.equal(await status('/api/v1/operator/mcp-oauth/callback'), 501);
-      assert.equal(await status('/api/v1/operator/mcp-servers'), 401);
+      assert.equal(await status('/api/v1/admin/mcp-servers'), 401);
     });
   });
 

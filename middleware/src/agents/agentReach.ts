@@ -37,7 +37,7 @@
  * An agent whose reach covers every connected system of the instance, and
  * there are at least {@link MIN_BROAD_REACH_SYSTEMS}, holds the master key to
  * all of them. Granting that, or making such an agent the default agent, needs
- * an explicit operator confirmation and is audited (§5.7).
+ * an explicit administrator confirmation and is audited (§5.7).
  */
 
 import {
@@ -216,7 +216,7 @@ export function computeAgentReach(
   };
 }
 
-/** A change that makes an agent's reach broad needs the operator's confirmation. */
+/** A change that makes an agent's reach broad needs the administrator's confirmation. */
 export function requiresBroadReachConfirmation(before: AgentReach, after: AgentReach): boolean {
   return after.broad && !before.broad;
 }

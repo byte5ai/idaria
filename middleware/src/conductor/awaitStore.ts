@@ -37,7 +37,7 @@ export interface ConductorAwait {
   fallbackTransitionId: string | null;
   status: AwaitStatus;
   /** true when the last open notice or reminder found no reachable holder (no current holder, or no
-   *  channel binding) — operator signal. */
+   *  channel binding) — administrator signal. */
   unreachable: boolean;
   /** #2569 (ADR 0422) — when the open notice was claimed; null = still owed. Set at
    *  creation for a step with `notifyOnOpen: false` and for every timer await. */
@@ -46,7 +46,7 @@ export interface ConductorAwait {
 }
 
 /** Resolve an await's principal to concrete holder ids — `group:` via the resolver, `user:` as itself.
- *  Shared by the reminder worker and the operator inbox so the rule never drifts. */
+ *  Shared by the reminder worker and the administrator inbox so the rule never drifts. */
 export async function resolveAwaitHolders(
   aw: Pick<ConductorAwait, 'principalKind' | 'principalRef'>,
   resolveGroup: (groupKey: string) => Promise<string[]>,
@@ -81,7 +81,7 @@ const COLS = `id, run_id, step_id, principal_kind, principal_ref, channel_type, 
 
 // #1709 — the same columns for a READ, plus the run's context, so a row written before
 // the interpolation fix can be rendered on the way out (`storedMessage`). One join here
-// instead of a re-render at each of the three readers (operator inbox, reminder worker,
+// instead of a re-render at each of the three readers (administrator inbox, reminder worker,
 // approval card), and no per-row extra query.
 const SELECT_COLS = `a.id, a.run_id, a.step_id, a.principal_kind, a.principal_ref, a.channel_type,
   a.message, a.quorum, a.reminder_interval_ms, a.deadline_at, a.fallback_transition_id, a.status,
@@ -192,14 +192,14 @@ export class ConductorAwaitStore {
   }
 
   /**
-   * All waiting HUMAN awaits — the operator inbox.
+   * All waiting HUMAN awaits — the administrator inbox.
    *
    * Channel-agnostic: an earlier `channel_type` exclusion filter hid a machine step's
    * synthetic awaits; that step was deleted with its writer, so the excluded set went empty
    * and the filter is gone rather than kept as a generic one — a filter whose complement no
    * member can enter is an invariant asserted in the wrong place, and a future non-human
    * await kind would have to remember to add itself to survive it. A new channel type is
-   * therefore visible to an operator without registering itself anywhere.
+   * therefore visible to an administrator without registering itself anywhere.
    *
    * #1712 — the non-human kind that comment anticipated did land, so it names itself here:
    * a `timer` principal (#330 C3) is a deterministic tick with no holder. The inbox is a
@@ -304,7 +304,7 @@ export class ConductorAwaitStore {
    * notice is still owed. Returns true iff this caller won. Claim-THEN-send, as with reminders:
    * two replicas cannot both send it, and a crash or a failed send after the claim loses the notice
    * rather than repeating it (at most once, ADR 0422). The step's first reminder, if it has a
-   * `reminderInterval`, follows one interval later; a step without one is left to the operator
+   * `reminderInterval`, follows one interval later; a step without one is left to the administrator
    * inbox and the `unreachable` signal.
    */
   async claimOpenNotice(awaitId: string, now: Date): Promise<boolean> {
@@ -316,7 +316,7 @@ export class ConductorAwaitStore {
     return (r.rowCount ?? 0) > 0;
   }
 
-  /** Set the `unreachable` operator signal after a delivery attempt (false clears a stale flag). */
+  /** Set the `unreachable` administrator signal after a delivery attempt (false clears a stale flag). */
   async setReminderUnreachable(awaitId: string, unreachable: boolean): Promise<void> {
     await this.pool.query(`UPDATE conductor_awaits SET unreachable = $2 WHERE id = $1`, [awaitId, unreachable]);
   }
@@ -342,7 +342,7 @@ export class ConductorAwaitStore {
     return r.rows.map((row) => ({ responderId: row.responder_id, response: row.response }));
   }
 
-  /** #759 — close every waiting await of a run as 'cancelled' (operator run
+  /** #759 — close every waiting await of a run as 'cancelled' (administrator run
    *  cancel). Returns the number of awaits closed. The first writer of the
    *  'cancelled' enum value the schema has carried since 0001. */
   async cancelForRun(runId: string): Promise<number> {

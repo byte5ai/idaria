@@ -20,7 +20,7 @@ import {
   type PreviewPluginContext,
 } from '../../src/plugins/builder/previewRuntime.js';
 import { PreviewStore } from '../../src/plugins/builder/previewStore.js';
-import { operatorText } from '../../src/plugins/builder/previewDraftFailure.js';
+import { adminText } from '../../src/plugins/builder/previewDraftFailure.js';
 
 describe('PreviewRuntime', () => {
   let tmp: string;
@@ -371,7 +371,7 @@ describe('PreviewRuntime', () => {
       assert.throws(() => ctx.services.get('knowledgeGraph'), ServiceNotDeclaredError, 'not in the manifest');
       assert.throws(() => ctx.services.get('executionAuthorization'), ServiceNotDeclaredError);
       assert.throws(() => ctx.services.getOptional('odoo.client@2'), ServiceNotDeclaredError, 'only the declared major');
-      // Declared, and still refused: the operator's pool and raw model clients.
+      // Declared, and still refused: the administrator's pool and raw model clients.
       assert.throws(() => ctx.services.get('graphPool'), SharedPoolRefusedError);
       assert.throws(() => ctx.services.get('anthropicClient'), RawModelServiceRefusedError);
       assert.throws(() => ctx.services.get('llm'), RawModelServiceRefusedError);
@@ -770,8 +770,8 @@ describe('PreviewRuntime', () => {
       await assert.rejects(() =>
         runtime.activate({ zipBuffer: Buffer.alloc(0), draftId: 'd1', rev: 1, configValues: {}, secretValues: {} }),
       );
-      assert.equal(operatorText(thrown), 'no module x in <draft>/dist');
-      assert.equal(operatorText(new Error('any other')), undefined);
+      assert.equal(adminText(thrown), 'no module x in <draft>/dist');
+      assert.equal(adminText(new Error('any other')), undefined);
     });
 
     it('cleans up the preview directory when activate throws', async () => {

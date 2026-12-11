@@ -246,7 +246,7 @@ describe('#470 C11 seedPluginLedgerFromDonor', { skip: !pgAvailable }, () => {
   it('seeds on the witness alone when the donor ledger has no row for the file', async () => {
     await createObjects();
     // No donor rows at all: core's ledger was lost, truncated, or the objects
-    // were created by an operator restoring a schema-only dump.
+    // were created by an administrator restoring a schema-only dump.
 
     const plan = await seed();
 

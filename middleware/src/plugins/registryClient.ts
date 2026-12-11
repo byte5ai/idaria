@@ -45,7 +45,7 @@ const INDEX_PATH = '/registry/index.json';
 const DEFAULT_TIMEOUT_MS = 5_000;
 /** Upper bound for a configured index deadline — see DEFAULT_TIMEOUT_MS. */
 export const MAX_INDEX_TIMEOUT_MS = 8_000;
-/** Artifact downloads are explicit operator actions and up to 50 MiB, so they
+/** Artifact downloads are explicit administrator actions and up to 50 MiB, so they
  *  get their own, longer deadline (also covering the body). */
 const DEFAULT_ARTIFACT_TIMEOUT_MS = 120_000;
 /** Same budgets as the MCP registry client: a good index is reused for five

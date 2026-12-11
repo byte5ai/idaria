@@ -1,10 +1,10 @@
 /**
- * ADR-0407 — the sandbox a plugin's operator-granted `execute` runs in.
+ * ADR-0407 — the sandbox a plugin's administrator-granted `execute` runs in.
  *
  * Without a turn the sandbox tool would fall back to one container every
  * turn-less caller shares, and inside some agent's turn it would use that
  * conversation's sandbox. When the kernel allows a call through a plugin's
- * operator grant it states the scope itself, `plugin:<plugin id>`, and the
+ * administrator grant it states the scope itself, `plugin:<plugin id>`, and the
  * sandbox tool takes it before anything the turn says. The prefix is
  * reserved: a scope derived from a turn that happens to start with it is
  * refused, so no conversation can reach a plugin's sandbox.

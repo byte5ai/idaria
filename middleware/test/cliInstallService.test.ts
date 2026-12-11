@@ -296,7 +296,7 @@ describe('cliInstallService', () => {
   });
 
   it('a spawn ENOENT stays on no_output — there is no file to call unrunnable', async () => {
-    // The split is the whole point: telling an operator who has no npm that
+    // The split is the whole point: telling an administrator who has no npm that
     // "the npm file found is not executable" is the same class of untrue
     // message this issue was filed about. ENOENT belongs to the PATH story.
     await withPath('/sentinel/bin', async () => {

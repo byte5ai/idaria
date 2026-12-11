@@ -5,7 +5,7 @@ import { createTavilyProvider } from './tavily.js';
 
 /**
  * Provider factory. Picks the implementation by id and constructs it with
- * the matching API key. Throws {@link WebSearchConfigError} if the operator
+ * the matching API key. Throws {@link WebSearchConfigError} if the administrator
  * selected a provider whose key is missing — caller (plugin's activate)
  * surfaces this as a plain config error rather than a runtime crash.
  */

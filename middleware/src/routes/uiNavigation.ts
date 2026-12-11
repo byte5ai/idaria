@@ -6,7 +6,7 @@ import type { ResolvedUiNavEntry } from '@idaria/plugin-api';
 import type { UiRouteCatalog } from '../platform/uiRouteCatalog.js';
 
 /**
- * `GET /api/v1/ui/navigation` — the operator web UI's dynamic nav source.
+ * `GET /api/v1/ui/navigation` — the administrator web UI's dynamic nav source.
  *
  * The web-ui shell ships a static nav for its own compiled surfaces and
  * merges this response for everything a plugin contributes. That split is
@@ -20,7 +20,7 @@ import type { UiRouteCatalog } from '../platform/uiRouteCatalog.js';
  *
  * Auth: this router is mounted under `/api`, which sits behind the blanket
  * `requireAuth` gate in index.ts. Navigation reveals which features an
- * operator has installed, so it is deliberately not a public path.
+ * administrator has installed, so it is deliberately not a public path.
  */
 
 export interface UiNavigationRouterDeps {

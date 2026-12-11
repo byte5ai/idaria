@@ -3,7 +3,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 
 /**
- * #1481 — built-in plugins the operator uninstalled on purpose.
+ * #1481 — built-in plugins the administrator uninstalled on purpose.
  *
  * Built-ins ship inside the image and `bootstrapBuiltInPackages` seeds every
  * one that is missing from the registry. Before this store, an uninstall
@@ -20,7 +20,7 @@ import path from 'node:path';
 export interface BuiltInOptOutStore {
   has(pluginId: string): boolean;
   list(): readonly string[];
-  /** Record an operator uninstall. Idempotent. */
+  /** Record an administrator uninstall. Idempotent. */
   add(pluginId: string): Promise<void>;
   /** Forget the mark (reinstall). Idempotent. */
   remove(pluginId: string): Promise<void>;
@@ -35,9 +35,9 @@ interface OptOutFile {
 /**
  * #1481 — memory, knowledge-graph, embeddings and the orchestrator are
  * selected by the boot from the environment (`bootstrap*FromEnv` in `bootstrap.ts`): the host
- * needs them to run, so an operator uninstall of one of them does NOT stick —
+ * needs them to run, so an administrator uninstall of one of them does NOT stick —
  * the next boot installs the selected provider again. The store tells the
- * operator so in the uninstall dialog; every other built-in stays uninstalled.
+ * administrator so in the uninstall dialog; every other built-in stays uninstalled.
  */
 export const BOOT_MANAGED_BUILT_IN_IDS: ReadonlySet<string> = new Set([
   '@idaria/orchestrator',
@@ -63,7 +63,7 @@ export class FileBuiltInOptOutStore implements BuiltInOptOutStore {
   /**
    * Never throws for an unreadable file: this is a preference list, and a
    * broken one must not stop the boot. The file is moved aside to
-   * `<file>.corrupt` (kept for the operator) and the store starts empty, i.e.
+   * `<file>.corrupt` (kept for the administrator) and the store starts empty, i.e.
    * built-ins are seeded as before #1481.
    */
   async load(): Promise<void> {

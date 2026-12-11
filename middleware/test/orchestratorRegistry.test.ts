@@ -392,7 +392,7 @@ test('US4-4d: registry.start() quarantines an uninstalled plugin instead of abor
   // after that plugin was unbundled from the deployment. `validateSnapshot`
   // threw on the missing plugin, which aborted `registry.start()` and left
   // the orchestratorRegistry / configStore / channelResolver unpublished —
-  // every `/operator/*` route then returned `multi_orchestrator_unavailable`
+  // every `/admin/*` route then returned `multi_orchestrator_unavailable`
   // (503). The registry must instead disable just the offending binding and
   // come up with the rest.
   const snapshot: ConfigSnapshot = Object.freeze({
@@ -432,7 +432,7 @@ test('US4-4d: registry.start() quarantines an uninstalled plugin instead of abor
     'the uninstalled plugin is quarantined off the general Agent',
   );
 
-  // The quarantine is surfaced loudly so an operator can fix the manifest.
+  // The quarantine is surfaced loudly so an administrator can fix the manifest.
   assert.ok(
     logged.some(
       (l) =>
@@ -516,7 +516,7 @@ test('SC-007 / T018: a build-time failure for Agent B does NOT prevent Agent A',
 test('issue #296 acceptance #4: `agent added` log includes effectiveModel + effectiveModelRouting', async () => {
   // Per-agent overlay: agent persists `model_routing.main = haiku` so the
   // registry must build it on haiku instead of the platform default `m-default`.
-  // The boot log line is the operator-visible surface for that resolution.
+  // The boot log line is the administrator-visible surface for that resolution.
   const snapshot: ConfigSnapshot = {
     agents: [
       {
@@ -543,7 +543,7 @@ test('issue #296 acceptance #4: `agent added` log includes effectiveModel + effe
     'effectiveModel reflects per-agent overlay, not platform default',
   );
 
-  // Triage overlay also surfaces effectiveModelRouting so an operator can
+  // Triage overlay also surfaces effectiveModelRouting so an administrator can
   // confirm per-turn routing is wired without reading the orchestrator state.
   const triageSnap: ConfigSnapshot = {
     ...snapshot,
@@ -571,7 +571,7 @@ test('issue #296 acceptance #4: `agent added` log includes effectiveModel + effe
 test('issue #296 acceptance #4: `agent rebuilt` log includes the new effectiveModel after a routing change', async () => {
   // Hot-apply path: a routing edit triggers a rebuild (see
   // `runtimeChangeReasons:model_routing`). The rebuild log must carry the
-  // freshly-resolved effectiveModel so the operator can confirm the change
+  // freshly-resolved effectiveModel so the administrator can confirm the change
   // landed without restarting.
   const before: ConfigSnapshot = {
     agents: [
@@ -785,7 +785,7 @@ test('issue #296 BLOCKER (claude-cli): a provider-qualified CLI pick resolves to
 });
 
 test('issue #296 regression: a registry-unknown per-turn classifier is passed through raw, NOT collapsed to the main model', () => {
-  // The default classifier (`DEFAULT_CLASSIFIER_MODEL`) and any operator-typed
+  // The default classifier (`DEFAULT_CLASSIFIER_MODEL`) and any administrator-typed
   // id may be absent from the curated registry yet still served by the API.
   // Resolution must pass it through, not drop it — dropping would silently run
   // the cheap-classifier turn on the (expensive) main model.

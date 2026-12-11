@@ -41,9 +41,9 @@ import { answerInternalError, REQUEST_FAILED_TEXT } from './internalErrorAnswer.
 
 export interface AdminCliBackendsRouterOptions {
   /**
-   * Runs on the operator's re-check: a CLI signed in from a terminal while
+   * Runs on the administrator's re-check: a CLI signed in from a terminal while
    * idaria runs reaches the app this way. A failure here must not hide the
-   * detection result the operator asked for.
+   * detection result the administrator asked for.
    */
   readonly onRecheck?: () => Promise<unknown>;
 }

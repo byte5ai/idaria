@@ -22,7 +22,7 @@ import { listenLoopback } from '../_helpers/listenLoopback.js';
  */
 
 const KEY = new TextEncoder().encode('U'.repeat(64));
-const LOCAL_EMAIL = 'operator@example.com';
+const LOCAL_EMAIL = 'admin@example.com';
 const ENTRA_SUB = 'aad-oid-9';
 const ENTRA_EMAIL = 'entra-op@example.com';
 const IDP_LOGOUT = 'https://idp.invalid/logout';
@@ -34,7 +34,7 @@ function row(overrides: Partial<UserRecord>): UserRecord {
     email: LOCAL_EMAIL,
     provider: 'local',
     providerUserId: LOCAL_EMAIL,
-    displayName: 'Operator',
+    displayName: 'Admin',
     role: 'admin',
     status: 'active',
     createdAt: now,
@@ -129,7 +129,7 @@ function session(
     {
       sub: local ? LOCAL_EMAIL : ENTRA_SUB,
       email: local ? LOCAL_EMAIL : ENTRA_EMAIL,
-      display_name: 'Operator',
+      display_name: 'Admin',
       role: 'admin',
       provider,
       sv: 0,

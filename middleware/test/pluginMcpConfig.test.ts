@@ -61,7 +61,7 @@ describe('plugin ctx.mcp config (#2543)', () => {
     assert.equal(pluginMcpConfig(row.id, [row]), undefined);
   });
 
-  it('never carries the operator privacy bypass into a plugin call', () => {
+  it('never carries the administrator privacy bypass into a plugin call', () => {
     const row = httpRow({ privacyBypass: true });
     assert.equal(mcpRowToConfig(row).privacyBypass, true);
     const cfg = pluginMcpConfig(row.id, [row]);

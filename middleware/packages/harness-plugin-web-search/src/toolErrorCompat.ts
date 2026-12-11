@@ -49,7 +49,7 @@ export interface LegacyToolErrorOptions {
  * The tool result for a failure on a host before plugin-api 1.20.0. It names
  * the tool and a fresh log reference, nothing of the error: no message, no
  * class name, no upstream text. The full error goes to the server log under
- * that reference, where an operator finds it.
+ * that reference, where an administrator finds it.
  */
 export function legacyHostToolError(
   toolName: string,

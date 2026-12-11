@@ -24,7 +24,7 @@
  * both are left out of the candidate list and the "eligible" count, so the
  * promote limit is spent only on turns that can be promoted.
  *
- * Cost guard: hard-caps both limits at 1000 per call. Operator can
+ * Cost guard: hard-caps both limits at 1000 per call. Administrator can
  * iterate for larger corpora; the UI confirms anything > 50 so an
  * accidental Bulk-Promote can't burn through hundreds of Haiku calls.
  */

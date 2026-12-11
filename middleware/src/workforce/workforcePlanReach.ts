@@ -2,7 +2,7 @@
 // asks for it. A lead reaches its members with the members' own rights
 // (ADR-0387), so whatever a member holds beyond the base modules is, under a
 // lead everyone may use, reachable by everyone. The kernel refuses such a
-// write until the operator confirmed it (ADR-0384 item 5, ADR-0388,
+// write until the administrator confirmed it (ADR-0384 item 5, ADR-0388,
 // `broad_reach_confirmation_required`).
 //
 // This file is a PREVIEW and nothing more. It names the steps that will be
@@ -24,7 +24,7 @@ export interface WorkforceReachExposure {
   readonly capabilities: readonly string[];
 }
 
-/** A step the kernel is expected to refuse until the operator confirmed it. */
+/** A step the kernel is expected to refuse until the administrator confirmed it. */
 export interface WorkforceReachNeed {
   /** The id of the step, as the compile writes it. */
   readonly step: string;

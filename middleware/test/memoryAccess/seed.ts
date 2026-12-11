@@ -276,7 +276,7 @@ export async function seedWorld(
     const res = await stores[mk.tenant].graph.createMemorableKnowledge({
       kind: 'reference',
       summary: `Wissen ${mk.canary}`,
-      createdBy: mk.authorship === 'operator' ? `web:${users[mk.tenant].alice}` : `auto:${creator}`,
+      createdBy: mk.authorship === 'admin' ? `web:${users[mk.tenant].alice}` : `auto:${creator}`,
       // Promotion and the memory API name the owners as involved, too.
       ...(owners ? { aclOwners: owners, involvedIdariaUserIds: involved } : {}),
       ...(mk.visibility === 'absent' ? {} : { visibility: mk.visibility }),

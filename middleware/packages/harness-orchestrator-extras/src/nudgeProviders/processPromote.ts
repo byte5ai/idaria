@@ -99,7 +99,7 @@ function deriveSteps(trace: readonly ReadonlyToolTraceEntry[]): string[] {
     // Domain-agnostic step label. The orchestrator no longer hardcodes
     // per-agent phrasings (Odoo/Confluence/M365 used to get bespoke
     // strings) — every domain renders the same generic shape and the
-    // operator refines any step later via `edit_process`.
+    // administrator refines any step later via `edit_process`.
     const domainLabel = entry.domain ?? 'externe Quelle';
     steps.push(`${domainLabel}-Daten abrufen via ${entry.toolName}`);
   }
@@ -204,7 +204,7 @@ export class ProcessPromoteProvider implements NudgeProvider {
     // Build the nudge. Title-derivation may fail (no template matches the
     // user-question). In that case we emit a text-only nudge — no CTA, no
     // pre-filled write_process args — so the agent can still surface the
-    // workflow but the operator has to type a title manually. That's the
+    // workflow but the administrator has to type a title manually. That's the
     // documented "no-CTA-fallback" path from the HANDOFF.
     const title = deriveTitle(input.turnContext.userMessage);
     const steps = deriveSteps(countable);

@@ -82,7 +82,7 @@ test('resolveCanvasWsUrl: derives absolute URL from request origin', () => {
 });
 
 test('resolveCanvasWsUrl: explicit override wins (split deployment)', () => {
-  const url = resolveCanvasWsUrl(req({ host: 'operator.example.com' }), {
+  const url = resolveCanvasWsUrl(req({ host: 'admin.example.com' }), {
     publicWsUrl: 'wss://middleware.example.com/idaria-ui/canvas',
   });
   assert.equal(url, 'wss://middleware.example.com/idaria-ui/canvas');
@@ -135,7 +135,7 @@ test('buildPairingDescriptor: instanceName overrides host label', () => {
 });
 
 test('buildPairingDescriptor: publicWsUrl override flows through', () => {
-  const d = buildPairingDescriptor(req({ host: 'operator.example.com' }), {
+  const d = buildPairingDescriptor(req({ host: 'admin.example.com' }), {
     publicWsUrl: 'wss://mw.example.com/idaria-ui/canvas',
   });
   assert.equal(d.wsUrl, 'wss://mw.example.com/idaria-ui/canvas');

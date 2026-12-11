@@ -163,7 +163,7 @@ test('an empty grant list is "nothing", not "everything"', async () => {
  *
  * Everything above tests a freshly built Orchestrator, which is the easy case
  * — the grant was known before the object existed. Production hits the other
- * case: the operator ticks a plugin on a running agent, the row lands, the UI
+ * case: the administrator ticks a plugin on a running agent, the row lands, the UI
  * says saved, and the question is whether the agent that is already serving
  * turns can now use it.
  *
@@ -219,7 +219,7 @@ test('a plugin granted to a RUNNING agent works without a restart', async () => 
   assert.match(await dispatch(before, 'query_odoo_hr'), /not available to this agent/);
   assert.equal(ran.value, false);
 
-  // The operator grants the plugin; the route reloads the registry.
+  // The administrator grants the plugin; the route reloads the registry.
   store.set({
     ...empty,
     agentPlugins: [
@@ -241,7 +241,7 @@ test('a plugin granted to a RUNNING agent works without a restart', async () => 
 
 test('a plugin revoked from a RUNNING agent stops working immediately', async () => {
   // The direction that is a security bug rather than an inconvenience: an
-  // operator who withdraws a capability must not have to restart the process
+  // administrator who withdraws a capability must not have to restart the process
   // to make the withdrawal true.
   const agent = agentRow('clippy');
   const granted: ConfigSnapshot = {

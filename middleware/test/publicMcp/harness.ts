@@ -131,7 +131,7 @@ export interface FakeTool {
    * Declared write capabilities, i.e. what `isWriteCapableTool` reads.
    * Omitted ⇒ the tool declares nothing and the dispatch layer treats it as a
    * READ — which is exactly the "unannotated write tool" case the endpoint must
-   * still catch via the operator's `write_tools` list.
+   * still catch via the administrator's `write_tools` list.
    */
   readonly writeCapabilities?: readonly WriteCapability[];
   /** The plugin the native registration belongs to (`agentId`); omitted ⇒ none. */
@@ -381,7 +381,7 @@ export async function startHarness(opts: HarnessOptions): Promise<Harness> {
   const requireAuth = createRequireAuth({
     identity: requestIdentity,
     signingKey: SESSION_KEY,
-    whitelist: new EmailWhitelist('operator@example.com'),
+    whitelist: new EmailWhitelist('admin@example.com'),
     publicPaths: allowlist,
   });
   // ADR 0449 — as index.ts does before its first mount behind the gate.

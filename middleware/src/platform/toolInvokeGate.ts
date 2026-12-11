@@ -17,7 +17,7 @@ import {
 import type { PluginKind } from '../api/admin-v1.js';
 import {
   decideToolInvoke,
-  operatorGrantableCapabilityOf,
+  adminGrantableCapabilityOf,
   runsOnOwnAccount,
   toolInvokeRefusalMessage,
   type ToolInvokeTarget,
@@ -86,30 +86,30 @@ export interface ToolInvokeGate {
   assertMayNameAgent(toolName: string, namedAgentId: unknown): void;
   /**
    * Throws unless a grant covers running `tool` (ADR-0393) and answers which
-   * one did. `operatorKernelCapabilities` are the kernel capabilities the
-   * operator granted this plugin (ADR-0407), read by the caller only when
-   * {@link operatorGrantCandidate} names one.
+   * one did. `adminKernelCapabilities` are the kernel capabilities the
+   * administrator granted this plugin (ADR-0407), read by the caller only when
+   * {@link adminGrantCandidate} names one.
    */
   assertCovered(
     toolName: string,
     tool: InvokedTool,
     namedAgentId: unknown,
-    operatorKernelCapabilities?: ReadonlySet<string>,
+    adminKernelCapabilities?: ReadonlySet<string>,
   ): ToolInvokeVia;
   /**
-   * ADR-0407 — the kernel capability an operator grant of this plugin could
+   * ADR-0407 — the kernel capability an administrator grant of this plugin could
    * cover for this call, or `undefined`. Lets the caller read the grant only
    * for a call that runs on the plugin's own account (no agent decides it,
    * #2523) and names a kernel tool of a capability, instead of on every call.
    */
-  operatorGrantCandidate(toolName: string, tool: InvokedTool, namedAgentId: unknown): string | undefined;
+  adminGrantCandidate(toolName: string, tool: InvokedTool, namedAgentId: unknown): string | undefined;
   /**
    * #2507 / ADR-0409 — runs the handler of an allowed call for the agent the
    * decision ran it for, in the kernel's record (agent turn / acting agent,
    * read by `kernelTurnIdentity()` and by a nested grant check) and in the
    * turn scope alike: a named agent as an acting agent with its slug and no
    * person; a call on the plugin's own account (`declared_dependency`,
-   * `operator_grant`) for no agent; otherwise the agent the kernel already
+   * `admin_grant`) for no agent; otherwise the agent the kernel already
    * established. Never the calling plugin's turn scope.
    */
   runHandler<T>(namedAgentId: unknown, via: ToolInvokeVia, fn: () => Promise<T>): Promise<T>;
@@ -190,7 +190,7 @@ export function createToolInvokeGate(deps: ToolInvokeGateDeps): ToolInvokeGate {
       // #2578 / ADR-0427 — a plugin started this handler, not the turn's tool
       // loop: `turnContext@1` answers it no turn id and no tool call.
       const fn = () => runAsPluginInvokedHandler(handler);
-      if (via === 'declared_dependency' || via === 'operator_grant') {
+      if (via === 'declared_dependency' || via === 'admin_grant') {
         return runForNoAgent(() => runWithKernelIdentity(undefined, fn));
       }
       if (namedAgentId === undefined) return runWithKernelIdentity(kernelTurnIdentity(), fn);
@@ -203,12 +203,12 @@ export function createToolInvokeGate(deps: ToolInvokeGateDeps): ToolInvokeGate {
       const identity = { agentSlug: slug };
       return actingAgentFor(gate).run(served.built.orchestrator, () => runWithKernelIdentity(identity, fn), identity);
     },
-    operatorGrantCandidate(toolName, tool, namedAgentId) {
+    adminGrantCandidate(toolName, tool, namedAgentId) {
       if (namedAgentId !== undefined) return undefined;
-      const capability = operatorGrantableCapabilityOf(targetOf(toolName, tool));
+      const capability = adminGrantableCapabilityOf(targetOf(toolName, tool));
       if (capability === undefined) return undefined;
       // #2523 — in the turn of an agent that holds this plugin (or for a
-      // system function) the agent's grant decides; reading the operator grant
+      // system function) the agent's grant decides; reading the administrator grant
       // there would cost a database round trip for nothing.
       const onOwnAccount = runsOnOwnAccount({
         agent: agentOf(undefined),
@@ -217,15 +217,15 @@ export function createToolInvokeGate(deps: ToolInvokeGateDeps): ToolInvokeGate {
       });
       return onOwnAccount ? capability : undefined;
     },
-    assertCovered(toolName, tool, namedAgentId, operatorKernelCapabilities) {
+    assertCovered(toolName, tool, namedAgentId, adminKernelCapabilities) {
       const decision = decideToolInvoke({
         callerPluginId: pluginId,
         callerIsSystemFunction,
         callerDependsOn,
         tool: targetOf(toolName, tool),
         agent: agentOf(namedAgentId),
-        ...(operatorKernelCapabilities !== undefined
-          ? { callerOperatorKernelCapabilities: operatorKernelCapabilities }
+        ...(adminKernelCapabilities !== undefined
+          ? { callerAdminKernelCapabilities: adminKernelCapabilities }
           : {}),
       });
       if (decision.allowed) return decision.via;

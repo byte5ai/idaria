@@ -39,7 +39,7 @@ export type ChannelReadinessCode =
 export interface ChannelReadinessIssue {
   /** One of {@link ChannelReadinessCode}, or a code a newer channel added. */
   code: ChannelReadinessCode | (string & {});
-  /** Precise, operator-readable reason. */
+  /** Precise, administrator-readable reason. */
   message: string;
 }
 

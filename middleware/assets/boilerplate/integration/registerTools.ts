@@ -7,7 +7,7 @@ import type { NativeToolSpec, PluginContext, ToolRegistrationOptions } from './t
 /**
  * Tool-runtime contract (spec 2042 §5.10, ADR-0014): a capability plugin
  * registers each tool with the kernel via `ctx.tools.register(spec, handler)`.
- * The kernel offers the tools to the agents the operator granted this plugin
+ * The kernel offers the tools to the agents the administrator granted this plugin
  * to; the calling agent decides when to use them. The plugin has no identity,
  * no system prompt and no model loop of its own.
  *

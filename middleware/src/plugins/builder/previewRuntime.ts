@@ -21,7 +21,7 @@ import {
   createPreviewMemoryAccessor,
   type PreviewMemoryAccessor,
 } from './previewMemoryStore.js';
-import { showToOperator } from './previewDraftFailure.js';
+import { showToAdmin } from './previewDraftFailure.js';
 
 /**
  * PreviewRuntime — activates a builder-built ZIP (a capability plugin of kind
@@ -53,7 +53,7 @@ const PREVIEW_LIMITS: ExtractLimits = {
 
 /**
  * #1809 — a preview read a setup value (`ctx.secrets.require` /
- * `ctx.config.require`) the operator has not entered as a test credential
+ * `ctx.config.require`) the administrator has not entered as a test credential
  * yet. Coded, so the build-status path reports "missing test credential"
  * instead of a failed build: the code compiled, only the value is missing.
  * `name` matches the plugin-api classes so `classifyActivationError` maps it
@@ -249,7 +249,7 @@ export interface PreviewPluginContext {
    *  job calls `ctx.jobs.register(...)` in activate() unconditionally. Before
    *  this stub existed the call threw `Cannot read properties of undefined
    *  (reading 'register')` ONLY in preview — the agent compiled and ran fine
-   *  after install. The preview CAPTURES the registration (so the operator can
+   *  after install. The preview CAPTURES the registration (so the administrator can
    *  see "this agent schedules N jobs") and returns a working disposer, but
    *  deliberately does NOT fire the cron/interval: preview activations are
    *  ephemeral and must not trigger real side effects. Contract-parity without
@@ -258,7 +258,7 @@ export interface PreviewPluginContext {
   readonly jobs: {
     register(spec: PreviewJobSpecInput, handler: PreviewJobHandler): () => void;
   };
-  /** Operator-facing action-status reporter. Non-optional in the kernel
+  /** Administrator-facing action-status reporter. Non-optional in the kernel
    *  contract (`pluginContext.ts` always wires `status`). Preview has no admin
    *  badge to render into, so `report`/`clear` record the call locally (for
    *  introspection + smoke) without surfacing a banner. Same crash class as
@@ -360,7 +360,7 @@ export interface PreviewToolCapture {
 /**
  * Job registration captured at activate-time by the preview's
  * `jobs.register`. The preview does NOT schedule the job (no cron fires in
- * an ephemeral preview); it records the spec + handler so the operator/smoke
+ * an ephemeral preview); it records the spec + handler so the admin/smoke
  * can see what the agent would schedule post-install. `disposed` flips when
  * the plugin's close() calls the returned dispose handle.
  */
@@ -401,7 +401,7 @@ export interface PreviewHandle {
   readonly routeCaptures: ReadonlyArray<PreviewRouteCapture>;
   /** Background jobs the plugin's `activate()` registered via
    *  `ctx.jobs.register(...)`. Captured but never scheduled in preview.
-   *  Lets the operator/smoke confirm the agent wires its job the same way
+   *  Lets the admin/smoke confirm the agent wires its job the same way
    *  the kernel would post-install. Empty for plugins with no jobs. */
   readonly jobCaptures: ReadonlyArray<PreviewJobCapture>;
   /** Action-status values the plugin reported via `ctx.status.report(...)`
@@ -601,7 +601,7 @@ export class PreviewRuntime {
     // the direct tool run does not find it; an invalid declaration fails the
     // preview as it would fail the activation.
     const conductorOnlyTools = await manifestConductorOnlyIds(packageRoot).catch((err: unknown) => {
-      throw showToOperator(err, previewDir);
+      throw showToAdmin(err, previewDir);
     });
 
     // ctx.http is gated on the manifest's outbound allow-list exactly like the
@@ -696,7 +696,7 @@ export class PreviewRuntime {
     } catch (err) {
       unregisterEgress();
       await fs.rm(previewDir, { recursive: true, force: true });
-      throw showToOperator(err, previewDir);
+      throw showToAdmin(err, previewDir);
     }
 
     return {
@@ -1077,7 +1077,7 @@ function createStubContext(opts: {
     // activate(). Before this stub the call threw `Cannot read properties of
     // undefined (reading 'register')` ONLY in preview (the plugin compiled and
     // ran fine after install — the kernel always wires `jobs`). We CAPTURE the
-    // registration so the operator/smoke can see what the agent would schedule,
+    // registration so the admin/smoke can see what the agent would schedule,
     // and return a real disposer matching the kernel shape — but we never fire
     // the cron/interval: preview activations are ephemeral and must not trigger
     // real side effects. Same intent as the routes/uiRoutes stubs.

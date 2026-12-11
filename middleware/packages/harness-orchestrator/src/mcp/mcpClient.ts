@@ -1,7 +1,7 @@
 /**
  * MCP client manager (Agent Builder P4).
  *
- * Connects to operator-registered MCP servers (stdio / streamable-HTTP / SSE)
+ * Connects to administrator-registered MCP servers (stdio / streamable-HTTP / SSE)
  * via the official `@modelcontextprotocol/sdk`, discovers their tools, and
  * adapts each discovered tool into the two shapes the orchestrator already
  * understands:
@@ -147,7 +147,7 @@ export type McpTransportKind = 'stdio' | 'http' | 'sse';
  * endpoint for messages) as **Deprecated**, with a minimum 12-month removal
  * window. Streamable HTTP (our `'http'`) is the migration target.
  *
- * idaria therefore *discourages* `'sse'` for NEW registrations — the operator
+ * idaria therefore *discourages* `'sse'` for NEW registrations — the administrator
  * picker hides it behind a "show deprecated transports" toggle, and the
  * marketplace importer prefers an `http` remote when a catalog entry offers
  * both. Nothing is hard-blocked: the removal window is open, existing rows
@@ -191,7 +191,7 @@ export interface McpServerConfig {
    *  Vault-resolved secrets), merged over a safe base env when the process
    *  spawns. Ignored for http/sse. */
   readonly env?: Record<string, string>;
-  /** Epic #459 — operator opted this server out of Privacy Shield masking. */
+  /** Epic #459 — administrator opted this server out of Privacy Shield masking. */
   readonly privacyBypass?: boolean;
 }
 
@@ -249,7 +249,7 @@ export type McpCallerKind =
  * The audit trail used to be binary (`ok: true | false`), which MRTR breaks:
  * a parked `input_required` call neither succeeded nor failed. Overloading
  * either value would misreport it — `ok: false` would put a phantom failure in
- * front of operators debugging a healthy server, and a bare `ok: true` would
+ * front of administrators debugging a healthy server, and a bare `ok: true` would
  * claim the tool delivered a result it never delivered. So the truth gets its
  * own field, and `ok` keeps its narrower documented meaning: "the call
  * completed without failing".
@@ -320,7 +320,7 @@ export interface McpCallLogEntry {
   /** W0-1 — WHOSE authority this call acted under. `callerAgent` names the
    *  orchestrator; this names the identity its credentials belonged to. The
    *  literal `unresolved` marks a `per_user` server that had no identity to
-   *  act as (the call fails closed), which is exactly the case an operator
+   *  act as (the call fails closed), which is exactly the case an administrator
    *  needs to be able to find in the audit trail. */
   readonly actingIdentity: string | null;
 }
@@ -332,7 +332,7 @@ export type McpCallObserver = (entry: McpCallLogEntry) => void;
 
 /** Dispatch-time policy gate (issue #454, codex-fold 2). Returns a
  *  model-facing error string to DENY the call, or null to allow it. Runs on
- *  every `callTool`, so policy changes (re-discover found a risk, operator
+ *  every `callTool`, so policy changes (re-discover found a risk, administrator
  *  acked one) apply immediately — no registry rebuild required for
  *  enforcement. Denied calls are still audit-logged. */
 export type McpCallGuard = (serverId: string, toolName: string) => string | null;
@@ -425,7 +425,7 @@ export interface McpAuthProvider {
 export type McpSidecarKind = 'structured_output' | 'input_required';
 
 /** Identity carried by every sidecar payload: which turn, which server, which
- *  tool. `turnId` is null outside a turn (e.g. an operator test-call). */
+ *  tool. `turnId` is null outside a turn (e.g. an administrator test-call). */
 export interface McpSidecarIdentity {
   readonly serverId: string;
   readonly toolName: string;
@@ -435,7 +435,7 @@ export interface McpSidecarIdentity {
 /** An MCP tool returned a `structuredContent` payload alongside its text. */
 export interface McpStructuredOutputSidecar extends McpSidecarIdentity {
   readonly kind: 'structured_output';
-  /** The operator-configured server display name (`cfg.name`), so a consumer
+  /** The administrator-configured server display name (`cfg.name`), so a consumer
    *  (e.g. #569 receipt accounting) can attribute the payload to a readable
    *  source rather than the opaque `serverId` UUID. Mirrors why the
    *  `input_required` sidecar carries `pending.serverName`. */
@@ -696,7 +696,7 @@ function sentWithoutAnswer(err: unknown): boolean {
 export function mcpAuthUnattendedError(serverName: string): string {
   return (
     `Error: the MCP server "${serverName}" needs authorization for the identity this run acts as. ` +
-    'Unattended runs (workflows, routines, triggers) cannot sign in; an operator has to connect ' +
+    'Unattended runs (workflows, routines, triggers) cannot sign in; an administrator has to connect ' +
     'the server for that identity first.'
   );
 }
@@ -1141,7 +1141,7 @@ function envMs(name: string, fallback: number): number {
   return parsed;
 }
 
-/** `IDARIA_MCP_TOOLLIST_TTL_MS`, resolved per Listing (an operator change
+/** `IDARIA_MCP_TOOLLIST_TTL_MS`, resolved per Listing (an administrator change
  *  applies without a restart, like the dispatch timeout). NOT `envMs`: there
  *  `<= 0` is a config mistake, here `0` is the deliberate spec-strict opt-out
  *  (ADR-0009) and must survive parsing. A negative value reads as 0 too — the
@@ -1450,7 +1450,7 @@ export class McpManager {
 
   /**
    * List the tools a server exposes. Throws on connection failure so the
-   * operator-facing `/discover` endpoint can report it.
+   * administrator-facing `/discover` endpoint can report it.
    *
    * Issue #545 — results are cached per `ttlMs`/`cacheScope` (MCP 2026-07-28
    * `CacheableResult`; ADR-0009 for the default applied when a server sends no
@@ -1617,7 +1617,7 @@ export class McpManager {
     }
     // Dispatch-time policy gate (issue #454): checked on EVERY call, so a
     // verdict that turned risky on re-discover blocks immediately and an
-    // operator ack unblocks immediately — independent of registry rebuilds.
+    // administrator ack unblocks immediately — independent of registry rebuilds.
     try {
       const denial = this.options?.guard?.(cfg.id, toolName);
       if (denial) {

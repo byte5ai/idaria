@@ -40,7 +40,7 @@ export interface EmbeddingGateStatus {
 
 /**
  * `reason` value published once the owed clear has drained. Also spelled out
- * in `middleware/src/health/kgHealth.ts`, which words the operator-facing
+ * in `middleware/src/health/kgHealth.ts`, which words the administrator-facing
  * warning for it — keep the two in sync.
  */
 export const CLEAR_COMPLETE_REASON = 'stale-vector-clear-complete';
@@ -72,7 +72,7 @@ export interface GateReevaluateRequest {
    * May THIS evaluation rewrite the governed `vector(n)` columns at the new
    * provider's width, destroying every stored embedding?
    *
-   * Defaults to false, and is only ever true for an operator who confirmed the
+   * Defaults to false, and is only ever true for an administrator who confirmed the
    * discard in the admin UI. Activation never passes it — see the boot-path
    * note in `gateReevaluation.ts`.
    */

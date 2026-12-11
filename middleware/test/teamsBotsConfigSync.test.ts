@@ -26,7 +26,7 @@ import {
  * #910 — the automatic `teams_bots` write.
  *
  * The happy path is the least interesting property here. What these tests
- * exist for is the two guarantees an operator's production deployment depends
+ * exist for is the two guarantees an administrator's production deployment depends
  * on: a re-run must not duplicate its own entry, and NOTHING this sync writes
  * may disturb an entry it does not own — above all `teams_bots[0]`, the legacy
  * scalar-shimmed bot that owns the `/api/messages` aliases and is answering
@@ -45,7 +45,7 @@ const IDENTITY: TeamsBotIdentitySource = {
 };
 
 /** The production bot of a legacy single-bot deployment, shimmed onto entry 0
- *  by channel-teams. Hand-written on purpose: the operator typed this. */
+ *  by channel-teams. Hand-written on purpose: the administrator typed this. */
 const LEGACY_ENTRY = {
   botSlug: 'default',
   appId: 'app-legacy-9999',
@@ -55,7 +55,7 @@ const LEGACY_ENTRY = {
   displayName: 'Microsoft Teams Bot',
 };
 
-/** Another agent's entry, hand-tuned by an operator (note the non-default
+/** Another agent's entry, hand-tuned by an administrator (note the non-default
  *  secret ref and the extra key the parser ignores). */
 const FOREIGN_ENTRY = {
   botSlug: 'sales-bot',
@@ -85,7 +85,7 @@ function storedEntries(registry: InstalledRegistry): Record<string, unknown>[] {
 }
 
 // ---------------------------------------------------------------------------
-// The projection (moved here from routes/operatorAgents.ts)
+// The projection (moved here from routes/adminAgents.ts)
 // ---------------------------------------------------------------------------
 
 describe('teams_bots projection', () => {
@@ -152,7 +152,7 @@ describe('readTeamsBotsConfig', () => {
   it('does NOT validate foreign entries — a neighbour is none of its business', () => {
     // No botSlug, no appId: `parseTeamsBotsConfig` would reject this at
     // activate() time. This sync must still be able to read past it, or one
-    // operator's mistake would break an unrelated agent's provisioning.
+    // administrator's mistake would break an unrelated agent's provisioning.
     const doc = readTeamsBotsConfig([{ displayName: 'half-typed' }]);
     assert.equal(doc.entries.length, 1);
   });
@@ -290,7 +290,7 @@ describe('syncTeamsBotConfig', () => {
     const entries = storedEntries(registry);
     assert.equal(entries.length, 3);
     // Byte-identical, not merely equivalent: no re-ordering, no re-defaulting,
-    // and the extra `note` key an operator added survives.
+    // and the extra `note` key an administrator added survives.
     assert.equal(JSON.stringify(entries[0]), JSON.stringify(LEGACY_ENTRY));
     assert.equal(JSON.stringify(entries[1]), JSON.stringify(FOREIGN_ENTRY));
     assert.equal(entries[2]?.['botSlug'], 'hr-bot');
@@ -344,7 +344,7 @@ describe('syncTeamsBotConfig', () => {
       syncTeamsBotConfig({ getInstalledRegistry: () => registry }, IDENTITY),
       TeamsBotsConfigSyncError,
     );
-    // The operator's (broken, but theirs) value is still there.
+    // The administrator's (broken, but theirs) value is still there.
     assert.equal(
       registry.get(CHANNEL_TEAMS_PLUGIN_ID)?.config[TEAMS_BOTS_CONFIG_KEY],
       '{ not json',
@@ -433,7 +433,7 @@ describe('syncTeamsBotConfig', () => {
 });
 
 // ---------------------------------------------------------------------------
-// The status projection the operator UI renders from
+// The status projection the admin UI renders from
 // ---------------------------------------------------------------------------
 
 describe('projectTeamsBotsConfigSyncStatus', () => {
@@ -620,7 +620,7 @@ describe('dropTeamsBotConfig', () => {
   });
 
   it('refuses to clobber a stored value it cannot read', async () => {
-    // Same posture as the sync: an unparsable value may be an operator's
+    // Same posture as the sync: an unparsable value may be an administrator's
     // hand-written list, and rewriting it would destroy work this module has
     // no way to reconstruct.
     await assert.rejects(

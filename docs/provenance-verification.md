@@ -17,8 +17,8 @@ verdict does and does not prove.
 
 | Layer | Trust required | Command / surface |
 |---|---|---|
-| UI | the running server | `/operator/receipts` → "Verify now" (chain-status card) |
-| API | the running server | `GET /api/v1/operator/provenance/verify` |
+| UI | the running server | `/admin/receipts` → "Verify now" (chain-status card) |
+| API | the running server | `GET /api/v1/admin/provenance/verify` |
 | **Offline** | **none** — only the public key you received out-of-band, plus the anchor file from storage the DB admin cannot rewrite | `node middleware/scripts/verify-audit-export.mjs export.jsonl --pubkey idaria-audit.pub.pem --anchor audit-anchors.jsonl` |
 
 Server and offline verification apply the same rules (#1565–#1568) and
@@ -51,7 +51,7 @@ nothing. The offline verifier is a single ~400-line Node script with zero
 dependencies beyond `node:crypto` — an external auditor can read all of it
 before running it.
 
-## Setup (operator)
+## Setup (administrator)
 
 ```bash
 node middleware/scripts/generate-audit-signing-key.mjs
@@ -95,7 +95,7 @@ The demo that answers "prove the proof works" for a prospect or DPO:
 ```bash
 # 1. Produce a few turns (any chat), then export + verify — green:
 curl -s -o export.jsonl --cookie "$SESSION" \
-  "$BASE/api/v1/operator/provenance/export"
+  "$BASE/api/v1/admin/provenance/export"
 node middleware/scripts/verify-audit-export.mjs export.jsonl --pubkey idaria-audit.pub.pem
 # ✓ chain verified …
 
@@ -110,7 +110,7 @@ psql "$DATABASE_URL" -c "DROP TRIGGER turn_receipts_no_update ON turn_receipts" 
 
 # 3. Export + verify again:
 curl -s -o export2.jsonl --cookie "$SESSION" \
-  "$BASE/api/v1/operator/provenance/export"
+  "$BASE/api/v1/admin/provenance/export"
 node middleware/scripts/verify-audit-export.mjs export2.jsonl --pubkey idaria-audit.pub.pem
 # ✗ VERIFICATION FAILED:
 #   - hash_mismatch at seq 2 — the payload does not match its recorded hash

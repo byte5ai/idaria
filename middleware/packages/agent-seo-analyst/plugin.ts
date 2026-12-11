@@ -21,7 +21,7 @@ const SELF_TEST_TIMEOUT_MS = 5_000;
  * Capability plugin of kind `tool` (spec 2042 §5.10, ADR-0014): three
  * read-only SEO tools over public web pages. Every tool is registered with
  * the kernel via `ctx.tools.register` (`registerTools.ts`); the agents the
- * operator grants this plugin to call them. The plugin has no identity and no
+ * administrator grants this plugin to call them. The plugin has no identity and no
  * model loop of its own; the former "SEO Analyst" identity ships as the agent
  * template `seo-analyst` in manifest.yaml.
  */
@@ -38,7 +38,7 @@ export async function activate(ctx: PluginContext): Promise<PluginHandle> {
         'permissions.network.outbound so the kernel provisions the HTTP accessor.',
     );
   }
-  // #91 — operator-selected audit mode. Surfaced in the blocked-host error
+  // #91 — administrator-selected audit mode. Surfaced in the blocked-host error
   // path so the agent never silently substitutes a different URL.
   // Cosmetic only (surfaced in blocked-host errors + the self-test log). The
   // ENFORCED mode lives in the kernel's ctx.http; the manifest declares
@@ -61,7 +61,7 @@ export async function activate(ctx: PluginContext): Promise<PluginHandle> {
 
   // Self-Test: GET on the target URL (many websites answer HEAD with 405).
   // #1351 — only a POLICY refusal stops activation: the audit mode or the
-  // allow-list forbids the configured target, and the operator has to change
+  // allow-list forbids the configured target, and the administrator has to change
   // the configuration. An unreachable target does not — activation must not
   // need internet access (air-gapped host, egress firewall, a short outage at
   // boot), and every tool call checks its own target anyway (`assertFetched`).

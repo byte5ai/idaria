@@ -4,7 +4,7 @@
  * Slice 9 detects contradictions live (on createMemorableKnowledge /
  * updateMemorableKnowledge / auto-promotion). Memories that predate
  * Slice 9 (or predate Slice 7, before they had embeddings) were never
- * checked. Slice 9.5 lets the operator trigger the existing detector
+ * checked. Slice 9.5 lets the administrator trigger the existing detector
  * over MemorableKnowledge rows that
  *   (a) have an embedding (cosine candidate-search can find neighbours)
  *   (b) carry no `last_inconsistency_check_at` marker yet

@@ -46,7 +46,7 @@ export function repairNote(
     case 'truncated':
       // Compact without losing what the checks read: `related_entities`
       // scopes an aggregate's Odoo query and `aggregation` picks its
-      // operator — dropping either turns a correct total into a false
+      // administrator — dropping either turns a correct total into a false
       // contradiction. `unit` no check reads.
       return `REPAIR: your previous ${tool} call was cut off at the output token limit. ${contract} Keep every entry compact: quote the shortest verbatim span that still names its subject, and leave out unit. Keep value, odoo_record, related_entities and aggregation wherever they apply — the checks need them.`;
     case 'malformed_entries':

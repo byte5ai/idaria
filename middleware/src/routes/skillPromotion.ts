@@ -9,14 +9,14 @@ import {
   SkillPromotionRefusedError,
 } from '../services/skillLifecycleStore.js';
 import { SkillAutomationWriteBlocked, SkillManifestError } from '../services/skillLifecycle.js';
-import { recordOperatorAudit, type AdminAuditLog } from '../auth/adminAuditLog.js';
+import { recordAdminAudit, type AdminAuditLog } from '../auth/adminAuditLog.js';
 import { answerInternalError, CHANGE_FAILED_TEXT } from './internalErrorAnswer.js';
 import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
  * #778 W1 — REST surface for `PgSkillOwnershipLifecycleStore.promoteSkillOwnerScope`
  * (#577 P3), the only path a skill ever reaches `group`/`org` ownership.
- * Mounted under `/api/v1/admin/skills`.
+ * Mounted under `/api/v1/admin/skill-promotions`.
  *
  * Endpoints:
  *   GET  /                   → #2320: every skill's owner scope, lifecycle
@@ -28,7 +28,7 @@ import { sessionOf } from '../auth/requestIdentity.js';
  *
  * Auth follows the EXACT `routes/bulkPromotion.ts` precedent
  * (`sessionOf(req).idaria_user_id`, single-tenant install — every authenticated
- * session is an operator). `promoteSkillOwnerScope` itself has no notion of
+ * session is an administrator). `promoteSkillOwnerScope` itself has no notion of
  * roles; this route's session check IS the "admin-gated" half #577 P3's PR
  * description explicitly left to the route layer. A subtly wrong auth check
  * here is a security regression — this is why the route was not rushed
@@ -122,7 +122,7 @@ export function createSkillPromotionRouter(deps: SkillPromotionRouteDeps): Route
         actorScope: { kind: 'personal', userId: sessionUserId },
         signingKey: deps.signingKey,
       });
-      await recordOperatorAudit(deps.adminAudit, req, {
+      await recordAdminAudit(deps.adminAudit, req, {
         action: 'skill.promote',
         target: `skill:${updated.id}`,
         before: { slug: updated.slug, ownerScope: previousOwnerScope },

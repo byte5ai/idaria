@@ -78,7 +78,7 @@ export interface LegacyAdoption {
  *
  * Deliberately best-effort and deliberately silent about the common case (no
  * legacy directory, which is every fresh install). It runs only when the NEW
- * location is incomplete: an operator who already has working weights there is
+ * location is incomplete: an administrator who already has working weights there is
  * never touched, and a half-finished download in the legacy directory is not
  * adopted either — `missingModelFiles` has to come back empty for the source.
  *
@@ -144,7 +144,7 @@ export async function adoptLegacyModelDir(args: {
     // tidy-up, and it is the step most likely to fail on its own (a read-only
     // application bundle is exactly the environment OM-97 is about). Folded
     // into the block above, an EPERM here reported "adoption failed" and sent
-    // the operator off to re-download 129 MB they already have.
+    // the administrator off to re-download 129 MB they already have.
     try {
       await fsp.rm(modelPath(from), { recursive: true, force: true });
     } catch (err) {

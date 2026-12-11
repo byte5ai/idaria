@@ -70,7 +70,7 @@ function fileNameFromKey(key: string): string | undefined {
  * denial is indistinguishable from "unknown key" *to the model*, and that is
  * deliberate rather than sloppy: a message confirming that the key exists but
  * is off-limits would leak the document's existence to a room that may not know
- * it. The real reason goes to the operator log, where it is actionable and not
+ * it. The real reason goes to the administrator log, where it is actionable and not
  * a side channel.
  *
  * Inert when no audience source is installed, like every other guard here.
@@ -244,7 +244,7 @@ export function createAttachmentKeyCheck(bindings: AttachmentBindingStore | unde
  * report, a diagram, another chat's upload) claim it. An unbound key, or a
  * turn without an addressable room, is refused.
  *
- * @returns an operator-readable reason to refuse, or `undefined` to allow.
+ * @returns an administrator-readable reason to refuse, or `undefined` to allow.
  */
 async function enforceScopeBinding(
   bindings: AttachmentBindingStore | undefined,
@@ -270,7 +270,7 @@ async function enforceScopeBinding(
     // model: no model reader takes it, whichever agent asks.
     if (minted.withheldFromModels === true) return 'upload is withheld from models (ADR-0433)';
     if (bindingsEqual(minted, current)) return undefined;
-    // The reason names both rooms for the operator log. The caller turns this
+    // The reason names both rooms for the administrator log. The caller turns this
     // into the reader's ordinary "unavailable", so the model learns nothing
     // about the handle's existence — see the wrapper's header.
     return `handle was minted for ${minted.scopeKind}:${minted.scopeRef}, redeemed from ${current.scopeKind}:${current.scopeRef}`;

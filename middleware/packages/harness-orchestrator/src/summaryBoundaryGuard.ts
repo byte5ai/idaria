@@ -59,7 +59,7 @@ export function createLlmSummaryJudge(options: {
         maxTokens: VERDICT_JUDGE_MAX_TOKENS,
         ...VERDICT_JUDGE_REASONING,
         system: [
-          'You check a short answer an AI agent is about to send against the rules its operator set.',
+          'You check a short answer an AI agent is about to send against the rules its administrator set.',
           'Rules:',
           ...rules.map((r) => `- ${r}`),
           'Answer BLOCK if sending the text would break a rule; PASS otherwise.',

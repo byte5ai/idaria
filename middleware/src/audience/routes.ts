@@ -1,14 +1,14 @@
 /**
- * #575 phase 2 — the operator surface for audience-floor grants.
+ * #575 phase 2 — the administrator surface for audience-floor grants.
  *
  * The floor was switched on by #734 but had nowhere durable to read grants
- * from, and no way for an operator to see or change them. That combination is
+ * from, and no way for an administrator to see or change them. That combination is
  * worse than it sounds: because the floor fails closed, "I cannot see the
  * grants" and "there are no grants" produce the same observable behaviour —
  * every tool refused, no context recalled — with no way to tell them apart.
  * This router exists so that state is inspectable before it is enforced.
  *
- * ## Everything here is operator-gated
+ * ## Everything here is administrator-gated
  *
  * Mounted behind `requireAuth`, like every other `/api/v1/admin/*` router.
  * Issue #669 is the reason that is stated rather than assumed: `/api/dev/*`
@@ -19,7 +19,7 @@
  *
  * These endpoints are available whenever a Postgres grant store exists. They do
  * NOT switch the floor on — that is `AUDIENCE_FLOOR_ENABLED`. The separation is
- * deliberate: an operator must be able to seed and review a grant table BEFORE
+ * deliberate: an administrator must be able to seed and review a grant table BEFORE
  * enforcement begins, because enabling the floor against an empty table shuts
  * every room at once.
  */
@@ -76,7 +76,7 @@ export function createAudienceGrantRouter(deps: AudienceGrantRoutesDeps): Router
       ]);
       // Prohibitions are listed alongside rather than merged into the grant
       // lists: they do not cancel a grant row, they override it at evaluation
-      // time, and an operator reading this needs to see both statements.
+      // time, and an administrator reading this needs to see both statements.
       res.json({ direct, groups, denials: { direct: deniedDirect, groups: deniedGroups } });
     } catch (err) {
       res.status(500).json({ code: 'audience.grants_list_failed', message: errMsg(err) });
@@ -116,7 +116,7 @@ export function createAudienceGrantRouter(deps: AudienceGrantRoutesDeps): Router
     }
     try {
       const removed = await deps.store.revokeFromPrincipal(principal, capability);
-      // 404 rather than a cheerful 200: an operator revoking a capability needs
+      // 404 rather than a cheerful 200: an administrator revoking a capability needs
       // to know the grant was not there, because the usual cause is a
       // mis-spelled id and the room's behaviour will not change.
       if (!removed) {

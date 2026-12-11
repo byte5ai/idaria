@@ -453,7 +453,7 @@ class DualStackServer(ThreadingHTTPServer):
         # Accept v4-mapped connections too. Linux honours this per-socket;
         # if the kernel refuses (IPv6 compiled out), fall through and let
         # the bind fail loudly rather than listening on a narrower stack
-        # than the operator asked for.
+        # than the administrator asked for.
         try:
             self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
         except OSError:

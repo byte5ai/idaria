@@ -2,7 +2,7 @@
  * #2338 / ADR-0299 — is the Kroki renderer a reader inside the instance?
  *
  * `render_diagram` sends the whole diagram source, chart data included, to
- * `kroki_base_url`. A renderer the operator runs as part of the instance may
+ * `kroki_base_url`. A renderer the administrator runs as part of the instance may
  * see everything the turn may show (owner decision 2026-11-27); then the tool
  * declares `side_effects: none` and the discretion integration egress lets it
  * run in any turn. A public or third-party endpoint stays checked like a write,
@@ -12,7 +12,7 @@
  * IPv6 unique-local (Fly's private network `fdaa::/16`), and host names that
  * only resolve inside a private network (`.internal`, `.flycast`, `.local`,
  * `.svc`, a single label such as the compose service `kroki`). Any other host
- * is internal only when the operator says so (`kroki_internal`). The public
+ * is internal only when the administrator says so (`kroki_internal`). The public
  * `kroki.io` service is never internal.
  */
 

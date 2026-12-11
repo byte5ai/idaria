@@ -18,7 +18,7 @@ import { requestIdentity } from '../_helpers/requestIdentity.js';
 
 /**
  * #2653 — the allow-list gates every sign-in provider but `local`. A provider
- * added later (a generic OIDC one, say) fails closed on admin and operator
+ * added later (a generic OIDC one, say) fails closed on admin and administrator
  * routes until its people are on `ADMIN_ALLOWED_EMAILS`.
  */
 
@@ -43,7 +43,7 @@ describe('passesAllowList', () => {
   });
 });
 
-describe('requireAuth on an operator route, per provider', () => {
+describe('requireAuth on an administrator route, per provider', () => {
   const servers: Server[] = [];
   let base = '';
 
@@ -56,7 +56,7 @@ describe('requireAuth on an operator route, per provider', () => {
     const a = express();
     a.use(cookieParser());
     a.use('/api', createRequireAuth({ identity: requestIdentity, signingKey: KEY, whitelist: WHITELIST }));
-    a.get('/api/v1/operator/conductors', (_req, res) => {
+    a.get('/api/v1/admin/conductors', (_req, res) => {
       res.json({ ok: true });
     });
     const server = await listenLoopback(a);
@@ -66,7 +66,7 @@ describe('requireAuth on an operator route, per provider', () => {
   }
 
   async function get(cookie: string): Promise<{ status: number; code?: string }> {
-    const res = await fetch(`${await app()}/api/v1/operator/conductors`, {
+    const res = await fetch(`${await app()}/api/v1/admin/conductors`, {
       headers: { cookie: `${SESSION_COOKIE}=${cookie}` },
     });
     const body = (await res.json()) as { code?: string };

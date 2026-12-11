@@ -69,7 +69,7 @@ export function migrated(world: World): World {
     const stored = mk.visibility === 'absent' ? 'team' : mk.visibility;
     // 0037 (#1823, ADR-0183): a `team` memory with owners becomes private
     // ("memorable knowledge is private unless shared on purpose"). Kept
-    // shared: operator rules (`system:rules-hook`, not in this world),
+    // shared: administrator rules (`system:rules-hook`, not in this world),
     // `public`, and rows without owners.
     const owned = mk.owners !== 'absent' && mk.owners.length > 0;
     const visibility = stored === 'team' && owned ? 'private' : stored;

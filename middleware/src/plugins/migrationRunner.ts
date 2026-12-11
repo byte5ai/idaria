@@ -121,7 +121,7 @@ export class MigrationRunner {
     const hook = mod.onMigrate ?? mod.default?.onMigrate;
 
     if (typeof hook !== 'function') {
-      // Opt-in carry-over. Log so operators see the implicit path taken.
+      // Opt-in carry-over. Log so administrators see the implicit path taken.
       log(
         `[migration] ${params.agentId} v${params.fromVersion} → v${params.toVersion}${change}: no onMigrate hook, carrying config over 1:1`,
       );

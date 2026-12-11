@@ -5,9 +5,9 @@ previous conversation is not carried over.
 
 **Sprachkonvention:** Prosa auf Deutsch (byte5-Arbeitssprache), Code-
 Identifier und Tool/API-Namen auf Englisch. Scope dieser Session:
-**Backend**, also `middleware/` + `skills/`. Das Operator-UI liegt seit
+**Backend**, also `middleware/` + `skills/`. Das Admin-UI liegt seit
 2026-11-30 im eigenen Repo `byte5ai/idaria-admin` (ADR 0364, Abschnitt
-„Operator-UI aus eigenem Repo“ am Ende); Pfade `web-ui/…` in älteren
+„Admin-UI aus eigenem Repo“ am Ende); Pfade `web-ui/…` in älteren
 Abschnitten dieses Dokuments beschreiben den Stand davor.
 
 ---
@@ -34,7 +34,7 @@ nicht nur ein Chatbot.
 
 - **Teams-Bot** — Bot Framework, `/api/messages`. In Prod via Fly.
 - **HTTP Chat** — `/api/chat` (blocking) + `/api/chat/stream` (NDJSON).
-  Wird vom Operator-UI (`byte5ai/idaria-admin`) genutzt.
+  Wird vom Admin-UI (`byte5ai/idaria-admin`) genutzt.
 
 ---
 
@@ -65,7 +65,7 @@ nicht nur ein Chatbot.
 │   ├── odoo-hr/SKILL.md
 │   └── confluence-playbook/SKILL.md
 ├── scripts/                           # Repo-level Scripts (nicht Middleware-scripts!)
-├── admin-ui.json                      # Pin des Operator-UI-Commits (ADR 0364)
+├── admin-ui.json                      # Pin des Admin-UI-Commits (ADR 0364)
 └── web-ui/                           # gitignored: Checkout von byte5ai/idaria-admin
                                        # (node scripts/admin-ui-checkout.mjs)
 ```
@@ -120,7 +120,7 @@ src/
 ### Uploads nicht ans Modell (`upload_ingest`, ADR-0433)
 
 - Spalte `agents.upload_ingest` (`on`/`off`, Migration 0143), Route
-  `GET/PUT /api/v1/operator/agents/:slug/upload-ingest` (Ressource `upload_ingest`, Audit).
+  `GET/PUT /api/v1/admin/agents/:slug/upload-ingest` (Ressource `upload_ingest`, Audit).
 - `harness-orchestrator/src/uploadIngest.ts`: Hülle in `buildOrchestrator.finalize` (direkt in
   `withAgentTurnExecution`); entscheidet einmal pro Turn (`readUploadIngest` live, ohne DB `on`,
   Lesefehler `off`), baut bei `off` die Eingabe um (Block weg, Platzhalter, keine Inline-Dateien)
@@ -214,21 +214,21 @@ src/
   `identityGuard.firstDraft` (plugin-api 1.117.0), Log `[identity-guard] … rewrite=asked|kept|withheld`.
 - **Prompt:** `management/agentIdentityPrompt.ts` (`DEFAULT_AGENT_IDENTITY`,
   `identityRules`), Snapshots in `test/fixtures/agentPrompt/` (`test/agentIdentityRules.test.ts`).
-- **Endpoints:** `/api/v1/operator/default-agents`,
-  `/api/v1/operator/agents/:slug/availability`, `/api/v1/agents/directory`.
-- **Prompt to Belegschaft (ADR-0385):** `POST /api/v1/operator/workforce/plan` (`{ prompt, plan? }`,
-  Operator-Job `workforce_plan`, ein Modellaufruf plus höchstens eine Korrekturrunde) und
-  `POST /api/v1/operator/workforce/plan/compile` (`{ plan }`, ohne Modell) antworten
+- **Endpoints:** `/api/v1/admin/default-agents`,
+  `/api/v1/admin/agents/:slug/availability`, `/api/v1/agents/directory`.
+- **Prompt to Belegschaft (ADR-0385):** `POST /api/v1/admin/workforce/plan` (`{ prompt, plan? }`,
+  Administrator-Job `workforce_plan`, ein Modellaufruf plus höchstens eine Korrekturrunde) und
+  `POST /api/v1/admin/workforce/plan/compile` (`{ plan }`, ohne Modell) antworten
   `{ plan, issues, steps }`. Der Belegschaftsplan ist Daten (`src/workforce/workforcePlan.ts`):
   Agenten mit Identität, Persönlichkeit, Fähigkeiten, dazu Teams, Konsultationen und offene Punkte.
   `workforcePlanCheck.ts` prüft gegen das Inventar (`workforceInventory.ts`),
-  `workforcePlanCompile.ts` übersetzt als Diff in Aufrufe der bestehenden Operator-Routen. Der
+  `workforcePlanCompile.ts` übersetzt als Diff in Aufrufe der bestehenden Administrator-Routen. Der
   Kernel wendet nichts an: die Oberfläche ruft die Schritte nach Bestätigung einzeln auf; erneutes
   Übersetzen nach Teilfehler liefert den Rest. Das Modell kann keine Verfügbarkeit setzen und
   nichts gewähren, was nicht installiert ist (`sanitizeModelPlan`). Team-Schritte brauchen die
-  Team-Beziehung (`teams` im Inventar und `compile: { teamRequest: teamMemberRequest }` in `createOperatorWorkforceRouter`, Route `PUT /agents/:lead/team/members/:member`); ohne sie
+  Team-Beziehung (`teams` im Inventar und `compile: { teamRequest: teamMemberRequest }` in `createAdminWorkforceRouter`, Route `PUT /agents/:lead/team/members/:member`); ohne sie
   stehen sie mit `request: null` in der Liste. Audit: `workforce.plan_generate`, auch für
-  abgebrochene (Client weg, Operator-Job abgebrochen oder abgelaufen) und gescheiterte Läufe
+  abgebrochene (Client weg, Administrator-Job abgebrochen oder abgelaufen) und gescheiterte Läufe
   (Planer-Timeout, Modellfehler, unlesbare Antwort, zu groß) mit `outcome`
   `generated`/`aborted`/`failed`, `error_code` und `attempts` (begonnene Modellaufrufe, `0` ohne
   Aufruf); der Prompt nur als Länge und SHA-256.
@@ -236,7 +236,7 @@ src/
   `readinessOf`) und nimmt Pakete auf, die der Store nur anbietet (`listOfferedPlugins`,
   `not_installed`). Nicht verbundene Systeme sind Warnungen (`capability_not_installed`,
   `capability_not_connected`); der Grant eines nicht installierten Plugins steht mit
-  `request: null`, `unavailable: 'system_not_installed'` in der Liste, bis der Operator das System
+  `request: null`, `unavailable: 'system_not_installed'` in der Liste, bis der Administrator das System
   in der Oberfläche verbunden hat (Store-Installation und Setup-Felder, keine neue Route). Das
   Modell sieht nur `ready | needs_setup | not_installed`, nie Feldwerte.
   **Vorlagen:** Bringt ein Fähigkeits-Plugin Agenten-Vorlagen mit (`agent_templates`), stehen sie
@@ -244,7 +244,7 @@ src/
   starten und nennt sie in `agents[].template`. Geschrieben werden nur die Felder des Plans.
   **Bestehende Agenten:** Ein Plan überschreibt keinen gespeicherten Identitätswert von sich aus.
   Vorschläge stehen als `proposals` (Feld, alt, neu) in der Antwort; geschrieben werden nur Felder
-  aus `agents[].confirmed_changes` (setzt nur der Operator, `sanitizeModelPlan` leert sie).
+  aus `agents[].confirmed_changes` (setzt nur der Administrator, `sanitizeModelPlan` leert sie).
   **Team als Erlaubnis (ADR 0387):** Mit `teams: { list, consultationByTeam: true }` im Inventar
   erzeugt der Plan für Leitung → direktes Mitglied keine `consultation.*`-Schritte und keine
   Warnungen dazu (`consult_covered_by_team`); außerhalb einer Team-Kante gelten die alten Regeln. Leitet der
@@ -270,8 +270,8 @@ src/
   Felds (`before: null`, `fills_empty: true`, `confirmed: true`, ohne Haken geschrieben). Beim
   Instanz-Standardagenten braucht auch das Füllen den Haken. Eine Rolle, die aus der
   Registry-Beschreibung angezeigt wird, gilt als belegt (Überschreiben).
-  **Kostenbremse (ADR 0400/0399):** ein laufender Plan je Operator (sonst 409
-  `workforce.plan_running`); Verbindungsende, Job-Abbruch/-Deadline (`operatorJobSignal`) und
+  **Kostenbremse (ADR 0400/0399):** ein laufender Plan je Administrator (sonst 409
+  `workforce.plan_running`); Verbindungsende, Job-Abbruch/-Deadline (`adminJobSignal`) und
   Timeout brechen den Modellaufruf über `LlmRequest.signal` ab (CLI-Provider beendet den
   Prozess); Inventar im Prompt höchstens `MAX_INVENTORY_PROMPT_CHARS` (60 000), stufenweise
   gekürzt (Store-Angebote zuerst), Entwurf höchstens `MAX_DRAFT_PROMPT_CHARS` (60 000), sonst
@@ -281,7 +281,7 @@ src/
   (getrimmt, Leerraum innen zusammengefasst, keine Steuerzeichen, 1–60 Zeichen, leer = `null`;
   `src/agents/agentArea.ts`; der CHECK `agents_area_shape` hält dieselben Regeln mit Postgres'
   Leerraum-Begriff).
-  Schreiben über `PUT /api/v1/operator/agents/:slug/area` (`{ area, expected_revision? }`, eigene
+  Schreiben über `PUT /api/v1/admin/agents/:slug/area` (`{ area, expected_revision? }`, eigene
   Revision `area` nach ADR-0277) oder beim Anlegen (`POST …/agents`). Lesen in `GET …/agents` und
   `GET …/agents/:slug/graph` (`agent.area`). Nur Ordnung fürs Organigramm: weder Routing noch
   Rechte, Prompt, Verfügbarkeit oder Rebuild lesen ihn (Guard in `test/agentArea.test.ts`). Kein
@@ -292,11 +292,11 @@ src/
   Ketten erlaubt, Zyklen und Facilitators abgelehnt. Lesevertrag `team: { lead, leads, members }`
   (`lead` = erste Leitung); `GET …/:slug/team` nennt je Leitung Status und Verfügbarkeit. In
   einem Raum mit zwei Leitungen desselben Mitglieds bleibt dessen Bot, bis keine Kopplung mehr
-  besteht (ADR-0386 Punkt 9). Routen (`src/routes/operatorAgentTeams.ts`):
-  `GET /api/v1/operator/agents/:slug/team`, `PUT`/`DELETE …/team/members/:member`
+  besteht (ADR-0386 Punkt 9). Routen (`src/routes/adminAgentTeams.ts`):
+  `GET /api/v1/admin/agents/:slug/team`, `PUT`/`DELETE …/team/members/:member`
   (`{ expected_revision? }`, Revision `team` der Leitung nach ADR-0277, Audit `agent.team_change`
   auf beiden Agenten). Lesen zusätzlich in `GET …/agents` (`team: { lead, members }`),
-  `GET …/agents/:slug/graph` (`agent.team`) und `GET /api/v1/operator/agent-teams`
+  `GET …/agents/:slug/graph` (`agent.team`) und `GET /api/v1/admin/agent-teams`
   (`{ teams: [{ lead, member }] }`). `GET …/agents` trägt je Agent außerdem `identity`
   (`display_name`, `short_description`, `accent_color`, `avatar { etag, url } | null`) für die
   Karten des Organigramms. Die Antworten tragen `consultation: { ready, by, reason,
@@ -407,7 +407,7 @@ src/
   `packages/harness-channel-sdk/src/coInvite.ts`). Ergebnis je Mitglied in
   `conversation_team_invites` (`invited`, `already_present`, `needs_human`, `no_own_bot`,
   `not_available`, `unsupported`, `failed`), lesbar über
-  `GET /api/v1/operator/agents/:slug/team/invitations`; Audit `agent.team_invite` (Akteur
+  `GET /api/v1/admin/agents/:slug/team/invitations`; Audit `agent.team_invite` (Akteur
   `system:team-invite`). Eine Ebene, kein Ersatz-Bot, kein Entfernen durch den Kernel. Für
   Teams stellt der Kernel den Provider selbst (`src/agentTeams/teamsCoInviteProvider.ts`): Er
   installiert die App des Mitglieds über denselben Store und Runner wie
@@ -416,12 +416,12 @@ src/
   sein Entra-Verzeichnis (`directory_people`, ADR-0300); unbekannt heißt: nur für alle
   verfügbare Leitungen bringen ihr Team mit, der Grund steht im Protokoll. Die übrigen
   Kanal-Plugins liefern `botChannelKey` und einen Provider noch nicht (siehe §13).
-- **Operator-Installation als Einladung (ADR-0386, ADR-0389 Punkt 2):** `POST /operator/agents/:slug/teams` merkt
-  den Operator der Session als Einladenden (`agentTeams/operatorInstallIntents.ts`, im Speicher,
+- **Administrator-Installation als Einladung (ADR-0386, ADR-0389 Punkt 2):** `POST /admin/agents/:slug/teams` merkt
+  den Administrator der Session als Einladenden (`agentTeams/adminInstallIntents.ts`, im Speicher,
   10 Minuten, einmal verwendbar). Solange die eigene Installation des Kernels in diesen Raum
-  läuft oder erfasst ist, ist der Operator der Einladende, **auch wenn der Kanal eine Person
+  läuft oder erfasst ist, ist der Administrator der Einladende, **auch wenn der Kanal eine Person
   nennt** (Teams nennt bei einer App-only-Installation über Graph womöglich eine fremde Person).
-  Der Operator wird wie jede Person gegen die Erreichbarkeit der Leitung geprüft; Mit-Einladung
+  Der Administrator wird wie jede Person gegen die Erreichbarkeit der Leitung geprüft; Mit-Einladung
   und Raum-Zugriff nutzen denselben Einladenden. Seit #2516 gehört die Notiz zu der Anfrage, die sie
   angelegt hat (`note()` liefert eine Id): endet deren Lauf ohne Installation, verwirft er nur
   diese Notiz, nicht die einer späteren Anfrage für denselben Raum. Ein Lauf, der `installed`
@@ -441,7 +441,7 @@ src/
   nicht Abgedeckten auf der Presence-Zeile (`room_access_*`, gibt niemandem etwas). Routing liest
   über `src/agentTeams/roomAccessIndex.ts` (Reload nach eigener Änderung, alle 30 s, leer bei
   Lesefehler) und die installierte Frage `setRoomAccess`; der Router prüft je Turn, dass der Geber
-  den Agenten noch über die eigene Verfügbarkeit nutzen darf (`hasRoomAccess`, Operator-Vergaben
+  den Agenten noch über die eigene Verfügbarkeit nutzen darf (`hasRoomAccess`, Administrator-Vergaben
   ausgenommen). Gilt nur für `identity`/`explicit`/`selection` im Raum des Turns (`routeRoomOf`,
   `RoutedSender.room`) und für eine Bindung dieses Raums (Punkt 12), nie für einen Default-Eintrag, nie im Direktchat, anderen Raum oder Web-Chat.
   Der Broker zählt den Raum-Zugriff für Absender und Roster (ADR-0387) und
@@ -450,23 +450,23 @@ src/
   berechtigte Person nennt; sonst als nicht abgedeckt gelistet. Nach jedem Mitgliederereignis
   wird der Roster neu gelesen und der Zugriff Gegangener beendet; der Bot geht, der Kernel
   entfernt ihn oder der Agent wird gelöscht: Ende für alle. Audit `agent.room_access`
-  (Akteur `system:room-access` oder Operator). Routen (`src/routes/operatorAgentRoomAccess.ts`):
-  `GET /api/v1/operator/agents/:slug/room-access` (Räume, letzte Einladung, abgedeckt mit
+  (Akteur `system:room-access` oder Administrator). Routen (`src/routes/adminAgentRoomAccess.ts`):
+  `GET /api/v1/admin/agents/:slug/room-access` (Räume, letzte Einladung, abgedeckt mit
   Geber/Art, nicht abgedeckt), `DELETE …/room-access/:channelType/:conversationId` (für alle im
   Raum zurücknehmen), `POST …/room-access/:channelType/:conversationId/refresh` (Roster jetzt,
-  Operator als Geber; 409 mit `roster_unavailable`, wenn unvollständig).
+  Administrator als Geber; 409 mit `roster_unavailable`, wenn unvollständig).
 - **Raum-Zugriff durch Bindung (ADR-0389 Punkt 12):** Wer eine Konversation an einen Agenten
-  bindet (`PUT /api/v1/operator/channels/binding`, `PUT /operator/agents/:slug/bindings`, die
+  bindet (`PUT /api/v1/admin/channels/binding`, `PUT /admin/agents/:slug/bindings`, die
   Kante `channel_bind` im Agent-Builder; die Linie Raum → Agent im Belegschafts-Canvas), gibt den
   Personen auf dem vollständigen Roster dieser Konversation den Agenten dort: Geber ist der
-  angemeldete Operator (`requestPrincipal`), nur wenn er den Agenten über die eigene
+  angemeldete Administrator (`requestPrincipal`), nur wenn er den Agenten über die eigene
   Verfügbarkeit nutzen darf; Art `bound`, Quelle `binding` (Schlüssel der Tabelle enthält die
   Quelle, dieselbe Person kann über Einladung und Bindung abgedeckt sein). Roster über den
   eigenen Bot, sonst über die Standard-Identität des Kanals. Die Bindung wird immer geschrieben;
   die Antwort trägt additiv `roomAccess: { status, covered, notCovered, detail? }`
   (`PUT …/bindings`: Liste nur für Bindungen, die in diesem PUT **neu** für den Agenten sind;
   eine nur gespeicherte, unveränderte Bindung deckt keine Nachzügler ab, Review-Befund 1;
-  bewusstes Neuziehen: `PUT /operator/channels/binding` oder `POST …/room-access/…/refresh`).
+  bewusstes Neuziehen: `PUT /admin/channels/binding` oder `POST …/room-access/…/refresh`).
   `GET …/room-access` listet die Vereinigung aus Räumen mit eigenem Bot und Räumen mit offenen
   Zugriffszeilen (reine Bindungsräume: `bot_present: false`, `last_invitation: null`), je Raum
   `sources` und je Person `how`, `source`, `given_by` und `giver_holds` (Geber hält den Agenten
@@ -503,7 +503,7 @@ src/
   Anwesenheits-Zeile, und im Altbestand zählt nur ein Raum, in dem ein Mitglied tatsächlich war.
   Ein Entfernen, das der Kanal nicht bestätigt, bleibt markiert (`removal_pending_since`,
   Migration 0134); `TeamCoInvite.startRemovalSweep` fragt alle fünf Minuten erneut, auch nach
-  einem Neustart, bis zu einem Tag. Der Operator liest `removal_pending` in
+  einem Neustart, bis zu einem Tag. Der Administrator liest `removal_pending` in
   `GET …/team/invitations`. Ein Ende schließt auch wartende Zeilen (`needs_human`, `failed`);
   `brought_by_kernel` heißt „der Kernel hat dort einen Bot“ und fällt erst, wenn er draußen ist.
   Breite Reichweite (#2054): `PUT …/team/members/:member` und `PUT …/:slug/availability`
@@ -513,7 +513,7 @@ src/
   Der 409 nennt Mitglieder, Grants und Systeme (`exposed`); Audit `agent.broad_reach_team`.
   Trifft eine Anfrage mehrere Prüfungen zugleich (Grant macht den Agenten breit **und** öffnet ihn
   über seine Leitung für alle), nennt der 409 alle in `changes[]`; die erste steht weiter flach im
-  Body. Eine Bestätigung deckt nie eine Prüfung, die der Operator nicht gesehen hat
+  Body. Eine Bestätigung deckt nie eine Prüfung, die der Administrator nicht gesehen hat
   (`refusalOf` in `broadReachGate.ts`); der Audit-Eintrag nennt alle bestätigten in `changes`.
   Der 409 trägt `confirmToken` (Digest über die sortierten `changes`, kein Geheimnis). Kommt er
   mit `confirmBroadReach: true` zurück und passt nicht mehr zum aktuellen Stand, hält der Kernel
@@ -535,8 +535,8 @@ src/
   Kernel ihn wieder heraus (`claimEndedForRemoval`), statt ihn als eigenen Lead zu führen. Geht
   der Lead, während der Kanal gefragt wird, koppelt die späte Antwort den Raum nicht.
   `noteOnInvite` schreibt nur auf `ended`-Zeilen; eine frische Zeile verliert nach bestätigtem
-  Entfernen nur `brought_by_kernel`. Die Operator-Notiz einer Installation verfällt, sobald der
-  Lauf ohne Installation endet (`onNoInstall`, `operatorOfKernelInstall`). Das Löschen eines Agenten ruft
+  Entfernen nur `brought_by_kernel`. Die Administrator-Notiz einer Installation verfällt, sobald der
+  Lauf ohne Installation endet (`onNoInstall`, `adminOfKernelInstall`). Das Löschen eines Agenten ruft
   denselben `onTeamChanged`-Haken wie die Team-Routen (Broker und Raum-Index folgen sofort).
 
 ### Eigener Bot pro Agent auf jedem Kanal (Spec 2042 §5.3, §8 Punkt 20, S7)
@@ -573,9 +573,9 @@ src/
   (`{ channelType, defaultChannelKey() }`, channel-sdk 0.3.14 / plugin-api 1.93.0).
   Registry `ChannelProviderRegistry<DefaultChannelKeyProvider>('defaultChannelKey')`;
   Kanal-Claim (`scopedCoreApi.ts`) und Deactivate wie bei den anderen Providern.
-- **Operator-API** (`src/routes/operatorAgentChannelIdentities.ts`,
+- **Administrator-API** (`src/routes/adminAgentChannelIdentities.ts`,
   Service `src/platform/agentChannelIdentityService.ts`):
-  `GET /api/v1/operator/agents/:slug/channel-identities` (Kanäle, Felder, Bot mit
+  `GET /api/v1/admin/agents/:slug/channel-identities` (Kanäle, Felder, Bot mit
   Status), `PUT …/:channelType` `{credentials}` (201 / 400 invalid_input / 404
   channel_not_available / 409 agent_has_identity|bot_taken|already_in_use / 422
   invalid_credentials / 502 unreachable; 409 `preview_draft_agent` für den Entwurfsagenten
@@ -587,13 +587,13 @@ src/
   wenn ein aktives Plugin einen Bot nicht stoppen kann.
 - **web-ui:** Tab „Kanäle“ der Agent-Seite, Abschnitt „Eigene Bots“
   (`AgentChannelIdentities.tsx`, Felder vom Plugin, Secrets nur schreibbar).
-- **Kanaltypen vom Server:** `GET /api/v1/operator/agents/plugin-catalog` liefert für
+- **Kanaltypen vom Server:** `GET /api/v1/admin/agents/plugin-catalog` liefert für
   Kanal-Plugins `channel_types` (die Typen, die das aktive Plugin beim Registrieren
   geclaimt hat, sonst `deriveChannelType` der ID; der API-Kanal bindet bewusst unter
   `@idaria/channel-api`). Default-Agent-Tabelle, Binding-Formular und Routing-Tester
   bieten nur diese an (`web-ui/app/_lib/channelTypes.ts`), nie eine geratene Plugin-ID.
   Der Server prüft dieselbe Liste (#1879, `routes/registeredChannelTypes.ts`):
-  `PUT /api/v1/operator/agents/:slug/bindings` lehnt ein **neues** Binding unter einem
+  `PUT /api/v1/admin/agents/:slug/bindings` lehnt ein **neues** Binding unter einem
   Typ, den kein installiertes Kanal-Plugin routet, mit `400 unknown_channel_type`
   (`channel_type`, `known_channel_types`) ab; ein Binding, das der Agent schon hat,
   darf bleiben. `POST /resolve-channel` antwortet für einen unbekannten Typ ebenso
@@ -633,7 +633,7 @@ src/
   - `isOwnAuthor` vergleicht über `isOwnBotAuthor` (`src/triggers/ownBot.ts`): Key ==
     Autor-ID oder Key endet auf `:<Autor-ID>` (`tg:`, `discord-app:`, `slack-bot:`).
 
-### Laufende Turns für Operatoren (ADR 0368, 0371, 0376)
+### Laufende Turns für Administratoren (ADR 0368, 0371, 0376)
 
 - **Verzeichnis:** `liveTurns()` in `packages/harness-orchestrator/src/liveTurns.ts`, prozesslokal
   (auf `globalThis`). Gefüllt von `withAgentTurnExecution` (äußerste Schicht jedes Agenten), also
@@ -642,7 +642,7 @@ src/
   am Wrapper vorbei auf; `routineOrchestratorOf` (`src/plugins/routines/routineOrchestrator.ts`)
   listet diesen Aufruf selbst (ADR 0376). Ein Eintrag endet mit Antwort, Fehler oder
   geschlossenem Stream; ein laufender Eintrag älter als 60 Minuten fällt beim Lesen heraus.
-- **Route:** `GET /api/v1/operator/turns` (`routes/operatorTurns.ts`, `requireAuth`) liefert
+- **Route:** `GET /api/v1/admin/turns` (`routes/adminTurns.ts`, `requireAuth`) liefert
   `running`, `recent` (beendet innerhalb `linger_ms` = 15 s), `linger_ms`, `generated_at`. Je Turn:
   `id`, `agent_slug`, `channel_type` (Routing-Typ, Web-Chat = `web`), `conversation_id`,
   `asked_by`, `asked_by_turn`, `origin`, `started_at`, `ended_at`, `tools[]` (`name`,
@@ -665,7 +665,7 @@ src/
   Eintrag oder nirgends. `asked_by`
   setzt nur der Konsultations-Broker (`currentConsultation`).
 - **Nur Anzeige:** keine Grenze, kein Kill-Switch und kein Routing liest das Verzeichnis.
-- **Leser:** das Canvas der Operator-UI (`/agents/canvas` in `byte5ai/idaria-admin`).
+- **Leser:** das Canvas der Admin-UI (`/agents/canvas` in `byte5ai/idaria-admin`).
 
 ### Orchestrator
 
@@ -712,7 +712,7 @@ durch dieselbe Funktion und behalten damit Basis, Name und Steckbrief.
 Identitätsabschnitt die Sprachzeile, die Zeile gegen angekündigte Tool-Aufrufe
 und den Antwortumfang-Block; `buildSystemPrompt` beginnt mit genau diesem Text.
 Der gebaute Agent trägt ihn als `BuiltOrchestrator.identityPrompt`, und
-`GET/PUT /api/v1/operator/agents/:slug/identity` liefern ihn als
+`GET/PUT /api/v1/admin/agents/:slug/identity` liefern ihn als
 `identity_prompt` (`null`, solange der Agent nicht gebaut ist; die Web-UI zeigt
 dann nur `composed_prompt` mit Hinweis). Die Vorschau liest also den laufenden
 Agenten, kein zweites Rendering. Davor steht im Turn nur der
@@ -930,7 +930,7 @@ Zwei Regeln, die beim Erweitern zählen:
 
 - **Pro Turn auflösen, nie einmal beim Bauen.** `resolveCliBin` prüft das
   Dateisystem beim Aufruf — ein beim Konstruieren aufgelöster String verpasst
-  genau die Installation, die der Operator gerade angestoßen hat. Deshalb ist
+  genau die Installation, die der Administrator gerade angestoßen hat. Deshalb ist
   der Dep eine Funktion (`() => string`), kein `string`.
 - **Jede Spawn-Site einzeln.** `createCliHelper` baut seine eigenen
   `CliChatAgentDeps` und erbt nichts vom Chat-Agent, also bekommen
@@ -1019,7 +1019,7 @@ Instanz-Standard eine `kernel:*`-Zeile pro Capability; neue Agenten starten ohne
 Standard schon hat, bleiben gespeichert, wirken aber nicht. Die Registry loggt sie einmal pro
 Änderung (`grants inactive (ADR-0366)`).
 
-**Reach (#2423):** `GET /operator/agents/:slug/reach` und die Directory-Liste lesen den
+**Reach (#2423):** `GET /admin/agents/:slug/reach` und die Directory-Liste lesen den
 Instanz-Standard live (`registry.instanceDefaultSlug()`). Für ihn ist `systems` leer,
 `instance_default: true`, und jede gespeicherte, aber unwirksame Zeile (Plugin, `kernel:*`,
 MCP-Tool-Grant) steht in `inactive_grants`. Für jeden anderen Agenten stehen gewährte
@@ -1068,7 +1068,7 @@ Jetzt entscheidet `decideToolInvoke` (`src/platform/toolInvokeGrant.ts`, Fakten 
   hat): kein Kernel-Tool, auch kein Basis-Modul; das Tool eines anderen Plugins nur, wenn
   dieses Plugin in `depends_on` steht (auch transitiv). Keine Ausnahme nach Plugin-Kind
   (Owner-Entscheidung 2026-12-07). Der Weg für Kernel-Capabilities ohne Agent ist
-  `permissions.kernel_capabilities` mit Operator-Bestätigung (Owner-Entscheidung 2026-12-07,
+  `permissions.kernel_capabilities` mit Administrator-Bestätigung (Owner-Entscheidung 2026-12-07,
   ADR-0407, folgt); der Anschlusspunkt ist `decideOnOwnAccount` in `toolInvokeGrant.ts`.
 - `memory` (#909) und `modelDispatchOnly`-Tools (#2319) werden wie bisher davor entschieden.
 
@@ -1202,12 +1202,12 @@ Input → `identity_from_turn` → Grant des Credentials für **diesen** Agenten
 mindestens einem Grant, aus einem Snapshot (`AgentCredentialGrantSnapshot`, Reload nach
 jeder Grant-Änderung und alle 60 s).
 
-Operator-Routen (`routes/operatorCredentialGrants.ts`, unter `/api/v1/operator`, `requireAuth`):
+Administrator-Routen (`routes/adminCredentialGrants.ts`, unter `/api/v1/admin`, `requireAuth`):
 `GET /agents/:slug/credential-grants` → `{ slug, capability: "credentialBroker@1", grants:
 [{ credentialId, name, kind, host, revoked, grantedBy, grantedAt }] }`, `PUT
 /agents/:slug/credential-grants/:credentialId` (201 neu / 200 vorhanden / 404 / 409
 `credential_revoked`), `DELETE …` (204 / 404). Audit `agent.credential_grant_change`. Die
-Reach (`GET /operator/agents/:slug/reach`, Directory) trägt zusätzlich `credential_hosts`.
+Reach (`GET /admin/agents/:slug/reach`, Directory) trägt zusätzlich `credential_hosts`.
 
 Asks: die Notice an den Owner (ohne den Zweck, den liest der Owner in der Inbox) geht als `system`-DM an eine Kanal-Identität seines
 Account-Clusters (`kg.listUserChannelIdentities`, ohne `web`/`http`/`api`; erste erfolgreiche
@@ -1301,7 +1301,7 @@ kann:
   `ToolPluginRuntime`/`DynamicAgentRuntime.activate()` (Install,
   Boot-Reaktivierung, Post-Connect). Deckt den Fall, dass
   `installService.ts` ein `type:'oauth'`-Plugin schon beim `configure()`
-  aktiviert — bevor der Operator "Connect" geklickt hat —, ohne dass der
+  aktiviert — bevor der Administrator "Connect" geklickt hat —, ohne dass der
   Plugin-Autor dafür einen eigenen `status.report()`-Call schreiben muss.
 
 Beide werden am Boot hinter dem Service-Registry-Key
@@ -1333,7 +1333,7 @@ verdrahtet (Badge, Banner, Tool-Gate #474), aber kein Plugin schrieb hinein.
   ist das einzige Urteil, das rot macht **und** die Tools des Plugins aus dem
   Orchestrator nimmt (`PluginStatusRegistry.isReady`, siehe
   Plugin-Tool-Readiness-Gate oben).
-- `inconclusive` — alles andere: Timeout, 5xx, DNS, Air-Gap. Der Operator
+- `inconclusive` — alles andere: Timeout, 5xx, DNS, Air-Gap. Der Administrator
   behält den Status, den er hatte. Eine Störung darf niemandem vorwerfen, einen
   kaputten Key zu haben.
 
@@ -1386,7 +1386,7 @@ Promises beobachtbar (`whenConnectionProbesSettled()`,
 `reactivateAfterProviderWrite` reaktiviert, läuft die Probe nach jeder
 Credential-Änderung automatisch mit.
 
-**Operator-Fläche.**
+**Administrator-Fläche.**
 
 - `POST /api/v1/admin/runtime/installed/:id/verify` — prüft jetzt neu, ohne
   Reaktivierung, immer mit `force` (ein "jetzt prüfen", das aus dem Cache
@@ -1418,7 +1418,7 @@ Credential-Änderung automatisch mit.
   nicht umgeschrieben, nichts wird automatisch gelöscht; „Paket“ heißt
   Uploaded- oder Built-in-Store, nicht Katalog (ein Manifest ohne Code zählt
   nicht). Seit #1942 auch auf der Agenten-Seite: die Plugin-Listen des
-  Operator-Agent-Routers (`GET /api/v1/operator/agents`, `GET …/:slug/plugins`)
+  Administrator-Agent-Routers (`GET /api/v1/admin/agents`, `GET …/:slug/plugins`)
   tragen pro Zuweisung `package_missing` (Option `hasPackage`, dieselbe Prüfung),
   „Zugewiesene Plugins“ zeigt dafür „Paket fehlt — läuft nicht“. Die Boot-Warnung
   nennt für die Canvas-IDs (`@idaria/ui-orchestrator`, `@idaria/ui-channel`,
@@ -1502,7 +1502,7 @@ list"). Und nur der Install-Job meldete überhaupt, ob das Plugin hochkam; der
 Setup-Feld-PATCH antwortete mit Key-Namen, die Store-Seite zeigte "✓ Saved".
 
 - **`ActivationErrorCode`** (`api/admin-v1.ts`): geschlossene Menge, ein Code
-  pro *Handlung des Operators* — `secret_missing`, `config_missing`,
+  pro *Handlung des Administrators* — `secret_missing`, `config_missing`,
   `capability_not_declared`, `network_not_permitted`,
   `permission_not_granted`, `dependency_unresolved`, `provider_conflict`,
   `target_unreachable`, `database_not_available` (#2088: eigene Datenbank
@@ -1544,11 +1544,11 @@ Setup-Feld-PATCH antwortete mit Key-Namen, die Store-Seite zeigte "✓ Saved".
   RequiresWizard nennt am Ende die Schritte, die installiert, aber nicht
   gestartet sind.
 
-### Kernel-Capabilities ohne Agent: Operator-Grant pro Plugin (ADR-0407, #2417)
+### Kernel-Capabilities ohne Agent: Administrator-Grant pro Plugin (ADR-0407, #2417)
 
 Ein Plugin, das ein Kernel-Tool über `ctx.tools.invoke` **ohne** Agent ausführen will (Job,
 Route), fragt danach in `permissions.kernel_capabilities` (Grant-Ids `kernel:<capability>`).
-Die Anfrage gewährt nichts; erst der Operator bestätigt pro Capability.
+Die Anfrage gewährt nichts; erst der Administrator bestätigt pro Capability.
 
 - **Freigebbar** ist nur, was `AGENTLESS_GRANTABLE_KERNEL_CAPABILITIES`
   (`platform/pluginKernelCapabilityGrants.ts`) nennt: heute nur `kernel:sandbox`. Alles andere
@@ -1581,7 +1581,7 @@ Die Anfrage gewährt nichts; erst der Operator bestätigt pro Capability.
   `KERNEL_CAPABILITY_GRANT_READ_TIMEOUT_MS` (2 s) lang; Fehler oder Timeout = nichts in Kraft,
   der Aufruf wird mit der üblichen Begründung abgelehnt. Ein so zugelassener `execute` läuft im
   Sandbox-Scope `plugin:<id>`, den der Kernel selbst setzt. `onMigrate` läuft ohne Grant
-  (`createMigrationContext` baut den Kontext ohne Grant-Store, also ohne Operator-Grant, #2524).
+  (`createMigrationContext` baut den Kontext ohne Grant-Store, also ohne Administrator-Grant, #2524).
 - **Scope ohne Turn (#2521):** `execute`, `publish` und `publish_rollback` lösen ihren Scope über
   `resolveSandboxScopeKey` (`tools/sandboxScopeKey.ts`) auf. Ohne Turn und ohne vom Kernel
   gesetzten Scope wird der Aufruf abgelehnt (früher teilten sich alle turnlosen Aufrufer den
@@ -1605,7 +1605,7 @@ Die Anfrage gewährt nichts; erst der Operator bestätigt pro Capability.
 
 ### Daten deinstallierter Plugins: Inventar, Vorschau, Löschen (ADR 0425, #2574)
 
-Eine Deinstallation behält die Daten eines Plugins. Löschen ist eine eigene Operator-Aktion auf
+Eine Deinstallation behält die Daten eines Plugins. Löschen ist eine eigene Administrator-Aktion auf
 dem Runtime-Router (`/api/v1/admin/runtime`, Session nötig, `routes/pluginData.ts`):
 
 - **`GET /plugin-data`:** deinstallierte bekannte Ids mit eigenen Präfix-Relationen, Ledger,
@@ -2294,7 +2294,7 @@ durch `packages/canvas-core/test/canvasSocketSession.test.ts` und
 Canvas synthetisieren, sobald Tier 2 (`idaria-ui-orchestrator`) `surface_*`
 emittiert** — der Transport ist vollständig.
 
-### Conductor Workflow-Templates (Operator-API, #429)
+### Conductor Workflow-Templates (Administrator-API, #429)
 
 - **Zeitpläne:** `GET /:slug` liefert die gespeicherten Zonen als `schedules`.
   Derselbe Cron-Ausdruck behält seine Zeile und Zone, neue Ausdrücke starten in UTC
@@ -2318,7 +2318,7 @@ emittiert** — der Transport ist vollständig.
   Unbekannte Rollen liefern 404. Änderungen schreiben Audit-Einträge nach ADR-0100.
 - **Abgeleitete Vorlagen und Freigaben:** `slot:person:<key>` bindet einen Nutzer beim
   Instanziieren (ADR-0252). Die Ableitung markiert Schritte mit URLs in Aktionseingaben.
-  Autoren dürfen nur ohne weiteren aktiven Operator selbst freigeben. Jede Version
+  Autoren dürfen nur ohne weiteren aktiven Administrator selbst freigeben. Jede Version
   beginnt privat, Statuswechsel schreiben Audit-Einträge (ADR-0253).
 
 Kuratierter, file-basierter Template-Katalog für Conductor: `TemplateManifest`s
@@ -2334,7 +2334,7 @@ via `loadTemplateCatalog()` geladen (`templateCatalog.ts`; invalide Assets
 werden mit Log-Zeile übersprungen, CI-Gate ist
 `test/conductorTemplateCatalog.test.ts`). Drei neue Routes in
 `src/conductor/routes.ts`, gemountet unter dem auth-gated
-`/api/v1/operator/conductors`, **vor** dem `/:slug`-Catch-all registriert:
+`/api/v1/admin/conductors`, **vor** dem `/:slug`-Catch-all registriert:
 
 - **`GET /templates`** → `200 { templates: TemplateManifest[] }` — volle
   Manifeste inkl. Graph + Slots (maschinenlesbar für #330/Facilitator). Ohne
@@ -2370,12 +2370,12 @@ werden mit Log-Zeile übersprungen, CI-Gate ist
 `validatePublishGraph` mit Live-Referenzen aus `templateKnownRefs` (Agent-Slugs,
 Action-IDs, Role-Keys, Event-Vorschläge). Statische `webhook.post`-URLs werden auf
 HTTP(S) geprüft. Bei registrierten Plugin- und MCP-Aktionen werden deklarierte
-Pflichteingaben auf Vorhandensein geprüft. UUIDs aus der Operator-Kontentabelle werden in Personen-Referenzen
+Pflichteingaben auf Vorhandensein geprüft. UUIDs aus der Administrator-Kontentabelle werden in Personen-Referenzen
 abgelehnt. Builder-Entwürfe dürfen fehlende Actions für die Inline-Einrichtung behalten.
 
 **Ausnahme Event-Ids (#1713):** eine Event-Id ist Freitext des Senders —
 `POST /conductors/emit` nimmt jede Id, und ein eingehender Webhook-Endpoint
-(#437) trägt eine vom Operator vergebene Id, die in keinem Plugin-Manifest
+(#437) trägt eine vom Administrator vergebene Id, die in keinem Plugin-Manifest
 steht. Der Katalog ist also eine Vorschlagsliste, nie die Menge der erlaubten
 Werte: eine Id ohne Treffer ist seit #1713 die **Warnung**
 `unmatched_event_ref` (`validate()` in `@idaria/conductor-core`), keine
@@ -2420,8 +2420,8 @@ viewer-scoped: `{ list(viewer), get(id, viewer) }`, Viewer =
 `signedInSub(req)` (ohne angemeldete Person 401, ADR 0449).
 **Sichtbarkeitsregel (Review-Gate-Fix):**
 bundled/plugin für alle; User-Template sichtbar wenn `shared` ODER
-`createdBy = viewer` ODER **`pending`** (jeder Operator auf der single-tier
-Operator-API ist potenzieller Reviewer); nur fremde `private` bleiben
+`createdBy = viewer` ODER **`pending`** (jeder Administrator auf der single-tier
+Administrator-API ist potenzieller Reviewer); nur fremde `private` bleiben
 verborgen. `get` wendet exakt die List-Regel an (kein 404-vs-List-Drift).
 
 Routes (in `src/conductor/templateRoutes.ts` ausgelagert, Registrierung
@@ -2447,7 +2447,7 @@ Reviewer-Reachability-Fälle: pending Template von A erscheint in Bs List/Get).
 
 **Templates v2 (#478 B3): Authoring, Review-Gate, Plugin-Templates, Update-Hint.**
 Neu in `templateRoutes.ts`: **`POST /:slug/save-as-template`** (der Router ist
-auf `/api/v1/operator/conductors` gemountet — es gibt keinen
+auf `/api/v1/admin/conductors` gemountet — es gibt keinen
 `/workflows`-Präfix) lädt die aktive publizierte Version und liefert per
 `inferTemplateManifest` einen **Draft** `{ draft, sourceWorkflow: { slug,
 version } }` — jede konkrete Ref wird deklarierter Slot (Label = ursprüngliche
@@ -2457,7 +2457,7 @@ useCase? }`; Default-Id = Slug, bei Kollision `-template`-Suffix; `404
 conductor.workflow_not_found` ohne publizierte Version). **Review-Gate**
 (Make-Shape `private → pending → shared`): `POST /templates/:id/submit`
 (author-only; `409 conductor.template_status_conflict` außer aus `private`),
-`POST /templates/:id/approve` / `reject` (**jeder Operator** — erreichbar,
+`POST /templates/:id/approve` / `reject` (**jeder Administrator** — erreichbar,
 weil `pending` install-weit sichtbar ist; Auflösung über das viewer-scoped
 Katalog-`get`, `reviewed_by = viewer` wird protokolliert; Self-Approval bleibt
 erlaubt/auditierbar, Separation of Duties explizit deferred). Ein Reject durch
@@ -2529,14 +2529,14 @@ Antworten, dedupliziert je `(channelType, principalRef)`, kappt auf ≤25, läss
 einen hängenden Provider nach 4 s als `unavailable/source_error` laufen und
 verwirft Einträge ohne kanonisierbaren Ref. **`principalRef` MUSS der
 Channel-Binding-Key sein** (Teams: E-Mail/UPN, Slack: Member-ID) — sonst
-erreicht die Erinnerung niemanden. Route: `GET /api/v1/operator/conductors/people?q=&channel=&limit=`
+erreicht die Erinnerung niemanden. Route: `GET /api/v1/admin/conductors/people?q=&channel=&limit=`
 (`q` ≥ 2 Zeichen, `limit` ≤ 25, 60 Suchen/min pro Session-Sub, 200 mit
 `people: []` wenn kein Provider registriert ist; `channelUserId` bleibt
 serverseitig). Provider: `idaria-channel-teams` (Graph `/users?$search`, braucht
 `User.Read.All`), `idaria-channel-slack` (`users.list`, braucht `users:read`).
 
 **Personenvorschläge des Builders (`builderPeople.ts`, 2026-12-08).** Ein Name, den der
-Operator nennt, wird gesucht, wenn er in einem `human`-Schritt (`principal.kind: user`)
+Administrator nennt, wird gesucht, wenn er in einem `human`-Schritt (`principal.kind: user`)
 steht **oder** wenn das Modell ihn in einem Vorlagenvorschlag unter `people` nennt
 (Modellausgabe `templateProposals[].people`: Slot-Schlüssel → Name wie geschrieben; der
 Kernel prüft ihn und gibt ihn als `templateProposals[].personNames` zurück;
@@ -2547,7 +2547,7 @@ dem ganzen Namen nahe sind: Ähnlichkeit je Wort, unabhängig von der Reihenfolg
 Klammerzusätze und Kommas, ≥ 0,7, höchstens 3, nächster zuerst, markiert mit
 `similar: true` („Henrike Quasst“ → „Henrike Quast“). Eine Turn-Suche
 (`turnPeopleSearch`) fragt jede Anfrage einmal pro Turn, auch über den zweiten Versuch, und
-zählt jede echte Anfrage gegen das `/people`-Ratenlimit des Operators; eine abgelehnte
+zählt jede echte Anfrage gegen das `/people`-Ratenlimit des Administrators; eine abgelehnte
 Anfrage gilt als unbeantwortet. Antwortfelder: `personSuggestions` (je Schritt),
 `templatePersonSuggestions` (`templateId`, `slotKey`, `query`, `candidates`, `partial`) und
 `personQuestions` (`query`, `similar`, `text`) für Namen mit nur ähnlichen oder (bei
@@ -2556,7 +2556,7 @@ vollständig antwortendem Verzeichnis) keinen Treffern; `text` ist der Satz „M
 Turn-Route oder geraten aus der Nachricht. Die Frage steht **nicht** in `reply`: `reply`
 geht mit der Chat-History zurück ans Modell, und Verzeichnisdaten erreichen das Modell nie
 (ADR 0056). Übernommen wird nie automatisch, auch kein ähnlicher Treffer: Die Auswahl ist
-der Klick des Operators. Tests: `test/conductorBuilderPeopleSimilar.test.ts`.
+der Klick des Administrators. Tests: `test/conductorBuilderPeopleSimilar.test.ts`.
 
 **MCP-Tools als Conductor-Actions.** Action-IDs `mcp:<serverId>:<toolName>`
 (`src/conductor/mcpActionId.ts`) stehen im Action-Katalog (`listActions`, jetzt
@@ -2566,9 +2566,9 @@ async) und werden in `src/conductor/mcpActionInvoker.ts` an
 Denylist), plus dasselbe `mcpDispatchDenial`-Gate wie der Orchestrator-Dispatch
 (Scan-Verdicts/Acks/disabled). Der Katalog wendet dasselbe Gate an, damit
 Signal und Laufzeit nie auseinanderlaufen. `"Error: …"`-Ergebnisse werfen.
-Trust-Klasse: Operator (wie die Control-Center-Test-Call-Route); ein
+Trust-Klasse: Administrator (wie die Control-Center-Test-Call-Route); ein
 per-Server-`allowConductor`-Flag ist Follow-up für den Tag, an dem
-Operator-Rollen von MCP-Admin abweichen.
+Administrator-Rollen von MCP-Admin abweichen.
 
 **Builder-Signal.** `builderAgent.ts` listet bekannte Action-IDs/Agent-Slugs
 (sanitisiert, ≤60) im Prompt und liefert additiv `missingCapabilities[]`
@@ -2640,7 +2640,7 @@ Loop-Exit UND die drei direkten Terminal-Returns in `resolveAwait`/
 1:1-Mapping Status→Event liegen in **`webhookEvents.ts`**
 (`CONDUCTOR_WEBHOOK_EVENTS`, `runEndedEvent`, `isConductorWebhookEvent`) — #1705:
 vorher leitete der Hook den Namen inline ab (`completed ? run.completed :
-run.failed`), ein Operator-Cancel ging damit als `run.failed` mit
+run.failed`), ein Administrator-Cancel ging damit als `run.failed` mit
 `payload.status: "cancelled"` raus. `runEndedEvent` antwortet für einen nicht
 terminalen Status mit `null` (kein Fallback-Name), `isConductorWebhookEvent` ist
 der Guard, mit dem `webhookRoutes.ts` eine Subscription auf ein Event ablehnt,
@@ -2705,7 +2705,7 @@ Connection-Refused und Protokoll-Mismatch identisch. Drei Punkte dagegen:
   `[conductor] webhook delivery <id> for subscription <sub> abandoned:
   subscription no longer exists` statt lautlos `recordFailure` zu rufen.
 - `last_error` ist einzeilig und auf 500 Zeichen begrenzt (`condense`), weil die
-  Operator-UI den Wert wörtlich rendert und `postWebhook` bis zu 64 KiB
+  Admin-UI den Wert wörtlich rendert und `postWebhook` bis zu 64 KiB
   Response-Body durchreicht; ein leerer Body ergibt `http 500` statt des
   abgeschnittenen `http 500: `.
 
@@ -2731,7 +2731,7 @@ einer List/Get-Response (nur einmalig bei Create/Rotate). SSRF-Guard
 `conductor_webhook_subscriptions`, `conductor_webhook_deliveries`.
 
 **Admin-API:** CRUD + Secret-Rotation + Delivery-Logs unter dem bestehenden
-auth-gated `/api/v1/operator/conductors/webhooks/*`
+auth-gated `/api/v1/admin/conductors/webhooks/*`
 (`webhookRoutes.ts`, registriert **vor** `/:slug` wie die Template-Routes).
 Eine minimale Admin-UI-Seite (`web-ui/app/admin/webhooks/`, Endpoints +
 Subscriptions, Secret-Rotation, Delivery-History) **ist** Teil dieser
@@ -2753,7 +2753,7 @@ Matching, keine Regression auf `event`).
 ### Conductor Webhooks — Hardening (#1707)
 
 Fünf Lücken der #437-Oberfläche, die zusammen entscheiden, **was den Server
-verlässt** und **was ein Operator hinterher rekonstruieren kann**. Migration:
+verlässt** und **was ein Administrator hinterher rekonstruieren kann**. Migration:
 `src/conductor/migrations/0015_webhook_hardening.sql`.
 
 **1. Run-Kontext ist opt-in.** Die Delivery-Payload trug den kompletten
@@ -2852,7 +2852,7 @@ den die Rotation gerade geschrieben hatte (Sender bekam 401 für eine zugesagte
 Stunde). Fix: die beiden einzigen Schreiber des Paars serialisieren. Rotation und
 Lapsed-Cleanup halten denselben Per-Endpoint-Advisory-Lock
 (`pg_advisory_xact_lock(1707, hashtext(endpointId))` — eigener Namespace, damit
-eine Operator-Rotation nie den `claim()`-Hot-Path desselben Endpoints blockiert),
+eine Administrator-Rotation nie den `claim()`-Hot-Path desselben Endpoints blockiert),
 und das Cleanup prüft `secret_previous_until <= now()` **innerhalb** des Locks,
 mit dem Vault-Delete konditional auf „UPDATE hat eine Row getroffen". Eine
 Rotation, die während der Lock-Wartezeit eine frische Deadline gestempelt hat,
@@ -2866,13 +2866,13 @@ Endpoint-Id) mit `200 {"ok":true,"outcome":"disabled"}` beantwortet: Sender
 sahen Erfolg und verwarfen das Event, das Log druckte seine übliche
 Mount-Zeile, die Admin-Seite zeigte nichts. Jetzt: `503
 webhook.inbound_disabled` (ehrlich **und** retrybar), die Boot-Zeile nennt den
-Zustand, und `GET /api/v1/operator/conductors/webhooks/posture` liefert ihn
+Zustand, und `GET /api/v1/admin/conductors/webhooks/posture` liefert ihn
 plus die geltenden Hardening-Fenster — gebaut aus genau denselben Werten, die
 Inbound-Router und Retention-Sweep bekommen, damit die Seite nie eine Posture
 anzeigt, die der Server nicht durchsetzt. Die Route antwortet auch unwired mit
 200 (`configured: false`): „Webhooks sind aus" ist die Antwort, für die sie
 existiert, ein 503 wäre vom Kill-Switch nicht unterscheidbar. Auf einer Instanz
-ohne Postgres ist der ganze Conductor-Operator-Router nicht gemountet, die Route
+ohne Postgres ist der ganze Conductor-Administrator-Router nicht gemountet, die Route
 404t also und diese Antwort kommt nie an — der Banner liest einen 404 deshalb als
 genau denselben Zustand („hier gibt es keine Webhook-Oberfläche") statt als
 fehlgeschlagenen Request. Die Admin-Seite rendert das als erstes Element
@@ -3178,22 +3178,22 @@ Memory und Knowledge-Graph unverändert — **kein zweiter Masking-Pfad**.
   Beides kann ein künftiger Refactor versehentlich brechen, ohne dass
   etwas sichtbar fehlschlägt. Deshalb der reale Fix (Kernel-Ebene,
   Security-Nachbesserung), der die Absicherung explizit statt implizit
-  macht: `PluginContext` bekommt ein optionales `ctx.operatorAuth`
-  (`OperatorAuthAccessor`), vom Kernel published und in jede
+  macht: `PluginContext` bekommt ein optionales `ctx.adminSession`
+  (`AdminSessionAccessor`), vom Kernel published und in jede
   Plugin-Runtime durchgereicht (`ToolPluginRuntime`, `DynamicAgentRuntime`,
   `DefaultChannelRegistry`). `hasValidSession(cookieHeader)` nutzt exakt
   dieselbe Verifikationslogik wie `requireAuth`
   (`evaluateSessionToken` in `src/auth/requireAuth.ts`) — ein Code-Pfad,
   keine zwei, die auseinanderlaufen können. `adminKeysRouter.ts` wendet das
   jetzt als Router-Middleware VOR jedem Handler an: fehlende/ungültige
-  Session → `401`; kein `ctx.operatorAuth` verfügbar → `503` (fail closed,
+  Session → `401`; kein `ctx.adminSession` verfügbar → `503` (fail closed,
   nie stillschweigend offen). Der Vorteil ist, dass die Garantie nicht mehr
   an der Mount-Reihenfolge hängt und künftige Plugins mit Admin-Fläche den
   Accessor wiederverwenden können, statt sich auf dieselbe Koinzidenz zu
   verlassen. Siehe `docs/security-architecture.md` § 9 für die volle
   Mechanik.
 - **Key-Lifecycle-Erweiterung (#1327/#1328/#1329/#1324):** weitere Routen
-  unter demselben operator-gegateten Router: `GET .../admin/keys/scopes`
+  unter demselben administrator-gegateten Router: `GET .../admin/keys/scopes`
   (Scope-Katalog aus `@idaria/api-key-auth`; `registerApiKeyScope` existiert,
   hat aber noch keinen Aufrufer), `DELETE .../admin/keys/:id` (nur widerrufene/abgelaufene
   Keys, sonst `409 key_active`), `GET .../admin/keys/:id/usage` (Usage-Log
@@ -3202,7 +3202,7 @@ Memory und Knowledge-Graph unverändert — **kein zweiter Masking-Pfad**.
   optional `expiresAt`; der Record bekommt `createdBy` aus der Session, die
   Liste `lastUsedAt`. Create/Revoke/Delete schreiben
   `api_key.create|revoke|delete` nach `admin_audit` über
-  `ctx.operatorAuth.recordAdminAction` (plugin-api 1.29.0; Kernel löst den
+  `ctx.adminSession.recordAdminAction` (plugin-api 1.29.0; Kernel löst den
   Actor aus dem Cookie auf, `LateBoundAdminAudit` wird beim Bau von
   `AdminAuditLog` attached). Keine Migration — alles bleibt im Vault.
   **Offen:** Rotation (`POST .../:id/rotate`, Grace-Period?) — Entscheidung
@@ -3227,7 +3227,7 @@ Tests: `test/channelApi/` — u.a. eine echte Orchestrator- + echte
 Privacy-Guard-Integration (`chatRouterPrivacyIntegration.test.ts`, spiegelt
 `test/orchestrator/promptMaskPipeline.test.ts`s "realer Turn, gefakter LLM"-
 Muster), Auth/Rate-Limit/Revoke/Audit-Wiring (`chatRouter.test.ts`), Key-CRUD
-+ die reale `ctx.operatorAuth`-Verifikation inkl. Fail-closed-Pfad
++ die reale `ctx.adminSession`-Verifikation inkl. Fail-closed-Pfad
 (`adminKeysRouter.test.ts`), und die `publicPaths`-Exemption
 (`publicPathsExemption.test.ts`).
 
@@ -3236,8 +3236,8 @@ Muster), Auth/Rate-Limit/Revoke/Audit-Wiring (`chatRouter.test.ts`), Key-CRUD
 Bis #1106 landete **jeder** API-Turn beim Fallback-Orchestrator: der Channel
 setzte keinen `channelKey`, also fiel `coreApi.ts` auf `turn.conversationId`
 zurück — und das ist der pro-Conversation-`internalConversationId`-Hash, für
-jede Conversation anders. Ein Operator konnte den Public-API-Channel weder in
-`/operator/channels` sehen noch binden. **Direction A** (aus dem Issue) macht
+jede Conversation anders. Ein Administrator konnte den Public-API-Channel weder in
+`/admin/channels` sehen noch binden. **Direction A** (aus dem Issue) macht
 den API-Key zur Bindungs-Einheit:
 
 - **Router setzt einen stabilen, nie caller-kontrollierten `channelKey`**
@@ -3302,7 +3302,7 @@ vom eigenen Server aus aufruft, ohne menschliche Session.
   danach liest die Route `apiKeyPrincipalOf(req, apiKeys)` (`req.apiKey` nur zur
   Anzeige, ADR 0449). Sie setzt **nicht** `req.session` —
   `SessionClaims.role` ist hart `'admin'`, eine synthetische Session würde
-  jeden session-lesenden Downstream-Handler einen Key für einen Operator
+  jeden session-lesenden Downstream-Handler einen Key für einen Administrator
   halten lassen. Fehlerform `{ error, message }` wie in #438 (nicht
   `{ code, message }` wie `createRequireAuth`), damit die Wire-Form von
   `POST /api/public/v1/chat` unverändert bleibt.
@@ -3319,7 +3319,7 @@ vom eigenen Server aus aufruft, ohne menschliche Session.
   `['Chat:Write']`) ergibt die **leere** Scope-Menge — der Key
   authentifiziert weiter, ist aber für nichts autorisiert, jeder
   `hasScope`-Check schlägt fail-closed fehl. Beides in einen Grant zu
-  kollabieren würde einem Key, den ein Operator bewusst von Chat
+  kollabieren würde einem Key, den ein Administrator bewusst von Chat
   weggeschnitten hat, genau diesen Chat-Zugriff zurückgeben. Jeder solche
   Fall loggt eine `[api-key-auth] malformed persisted scopes`-Warnung.
 - **`publicPaths.ts` bleibt unverändert eng:** weiterhin nur
@@ -3413,7 +3413,7 @@ beschriftete Optionen (`Frontier (auto → Claude Opus 5)`) und behält beim
 Provider-Wechsel einen Klassen-Ref bei.
 
 **Modell-Policy eines Agenten (#1870, #1871, #1877).** `PUT
-/operator/agents/:slug/model-policy` speichert und baut den Agenten neu:
+/admin/agents/:slug/model-policy` speichert und baut den Agenten neu:
 `runtimeChangeReasons` (`registry/applyDiff.ts`) kennt den Grund `model_policy`,
 der nächste Turn läuft also auf Primär, Effort und Fallback der neuen Policy.
 `validateModelPolicy` lehnt einen Provider ab, der keine Tool-Turns im
@@ -3478,7 +3478,7 @@ Boot-`client` aus der ENV.
 Die Middleware hat keine Request-Locale — niemand liest `Accept-Language`, und
 `NEXT_LOCALE` verlässt die Next.js-Schicht nie. Jeder `message`-String auf
 einem Fehler-Envelope ist damit per Konstruktion Englisch, und jede Oberfläche,
-die ihn gerendert hat, hat einem deutschen Operator einen englischen Satz
+die ihn gerendert hat, hat einem deutschen Administrator einen englischen Satz
 gezeigt. Konsequenz für alles, was hier neu gebaut wird: **Codes raus, Sätze
 behalten wir für Logs.**
 
@@ -3588,9 +3588,9 @@ Verdikt ohne `code`), `test/adminProvidersRoute.test.ts` (DTO trägt
 `test/adminSettingsRoute.test.ts` (abgelehnter Wert → `settings.invalid_values`,
 unbekannter Key bzw. nicht installiertes Ziel-Plugin → `settings.no_valid_changes`).
 
-### MCP-Control-Center: Operator-Routen (Welle 5, 2026-11-26)
+### MCP-Control-Center: Administrator-Routen (Welle 5, 2026-11-26)
 
-**Operator-Routen `/api/v1/operator/mcp-*` (Welle 5, #1916/#1955/#1957):** `GET /mcp-servers`
+**Administrator-Routen `/api/v1/admin/mcp-*` (Welle 5, #1916/#1955/#1957):** `GET /mcp-servers`
 liefert zusätzlich `stdioEnabled` (Wert von `MCP_STDIO_ENABLED`; die UI sperrt damit stdio im
 Formular und beim Katalog-Connect), `stdioIsolated` (#2306: `MCP_STDIO_RUN_AS` gesetzt; die
 stdio-Hinweise in Formular und Katalog richten sich danach) und bei gescheiterter Probe
@@ -3602,7 +3602,7 @@ erlaubt) → 400 mit `code` (`name_required`, `endpoint_invalid`, …); doppelte
 `name_taken` (auch Katalog-Import und Registries). Ein Nicht-UUID-`:id` unter `/mcp-servers/…`
 und `/mcp-registries/…` → 404 `not_found` vor jedem Handler (MCP-Präzedenz #1318/#1398; Conductor antwortet laut ADR-0038 mit 400).
 
-**Statische Header / API-Keys (#1912, ADR-0210):** `GET/PUT /api/v1/operator/mcp-servers/:id/headers`
+**Statische Header / API-Keys (#1912, ADR-0210):** `GET/PUT /api/v1/admin/mcp-servers/:id/headers`
 (und `headers` beim `POST /mcp-servers`), nur http/sse. Body `[{name, value?, secret}]`; ein geheimer
 Header wird als `{header_<name>}` in `mcp_servers.headers` gespeichert, der Wert liegt im Vault
 (`@idaria/mcp-config`, `<serverId>:header_<name>`), ohne `value` bleibt der gespeicherte. Geheime
@@ -3692,7 +3692,7 @@ Config-Schema von http/sse-Servern wird bei jedem Lesen/Speichern mit den Platzh
   `verifyCatalogEntry` über `McpAuthDiscovery` (RFC 9728/8414). Keine neue ENV, nichts im Core
   gespeichert. Das Dokument liegt in `byte5ai/idaria-hub` (`catalog/mcp-catalog.json`).
 - **Routen** (`routes/mcpCatalogRoutes.ts`, gemountet im Agent-Builder-Router unter
-  `/api/v1/operator`): `GET /mcp-catalog?q=`, `GET /mcp-catalog/:catalogId/verify`,
+  `/api/v1/admin`): `GET /mcp-catalog?q=`, `GET /mcp-catalog/:catalogId/verify`,
   `POST /mcp-servers/from-catalog`, `PUT /mcp-servers/:id/plugin-only`,
   `POST /mcp-servers/:id/catalog-test`. `mcpNode` liefert `catalogId`, `pluginOnly`. Die 409
   `mcp_server_has_other_holders` des Umschalters nennt `agents[]`, `workflows[{slug,name}]` und
@@ -3762,14 +3762,14 @@ Emission-Asserts in `test/cliBridge/loopbackMcpServer.test.ts` und
 
 ### Privacy Shield: Deny-Lists, Miss-Queue, idnum, Eval-Gate (#760)
 
-Operator-Deny-List: Setup-Felder `custom_terms` (Literale, ';'/Zeilen-getrennt)
+Administrator-Deny-List: Setup-Felder `custom_terms` (Literale, ';'/Zeilen-getrennt)
 + `custom_patterns` (Regex, eine pro Zeile) am Privacy-Plugin; Vetting beim
 Config-Wechsel (Syntax + Escalating-Probe-Zeitbudget gegen katastrophales
 Backtracking), abgelehnte Patterns loggen `customPatternRejected` laut.
 Detector-Id `custom-terms`, Span-Typ `custom`, gleiche Fail-Closed-Maschinerie.
-Miss-Report-Queue: **`POST/GET /api/v1/operator/privacy/miss-reports`** (+
+Miss-Report-Queue: **`POST/GET /api/v1/admin/privacy/miss-reports`** (+
 `/:id/resolve`), Tabelle `privacy_miss_reports` (Migration `0040`), Intake auf
-der PrivacyReceiptCard, Review-UI `/operator/privacy-reports`. `idnum` ist
+der PrivacyReceiptCard, Review-UI `/admin/privacy-reports`. `idnum` ist
 seit #760 gated (DE/ES/IT/UK/FR-Patterns in C0; NL BSN bewusst ungepattern —
 9 nackte Ziffern). CI-Gate: `promptDetectorEval.ts --check` gegen
 `validation/ci-baseline.json` (per-Locale-Floors, leerer Lauf = rot). Tests:
@@ -3807,7 +3807,7 @@ das Helfer-Modell geht — und in `LocalHelper.dispatch`;
 IBAN 22 Zeichen, Beträge/Daten wertbewusst und ohne Epoch, E-Mail folgt dem
 Personen-Surrogat bzw. neutral `kontaktN@example.net`, bereinigte Namenspools
 (#1545, #1554, #1555, #1577); Restore von Namensteilen und umformatierten
-Beträgen/Daten in `promptSurrogates.ts`. Operator-Regexe laufen in
+Beträgen/Daten in `promptSurrogates.ts`. Administrator-Regexe laufen in
 `customPatternWorker.ts` (Worker-Thread, Laufzeitbudget bricht den Match ab,
 #1553). Datensatz-Import: eine Surrogat-Map pro Tabelle,
 `setDatasetVaultKeyFallback` aus `src/index.ts` für den Dev-Vault-Key
@@ -3925,7 +3925,7 @@ Entscheidung `confirm` mit `decision_basis = 'plugin_declared'`, Audit mit `decl
 (reject/keep/revert/Drift), `auto_revoked`, `not_declared`; Undo wie jeder Batch). Jedes Listen-Item trägt `overridable` (Feld personenbezogen eingestuft, `isRatedPersonal` in
 `live.ts`), damit die UI die Regel nicht nachbaut. `POST /:id/decision` nimmt `override: true` (nur mit
 `confirm`, nur bei `personal` bzw. `auto_revoked` + personal): schreibt den Eintrag, Basis
-`operator_override`, Audit `privacy.field_override` (`before.reasons` = Grund-Codes); ohne Flag
+`admin_override`, Audit `privacy.field_override` (`before.reasons` = Grund-Codes); ohne Flag
 409 `action_not_allowed` mit `overridable: true`, Flag an anderem Feld 409
 `override_not_applicable`. Fällt eine Spalte aus der Erklärung (Plugin-Update) und wurde sie
 per Übernahme freigegeben → `confirmed_conflict` + `declaration_withdrawn` (auch wenn die neue
@@ -3999,8 +3999,8 @@ Besuch/Session); `fields_needing_clarification` zählt `auto_revoked` mit.
 
 ### Conductor-Cancel + Approval-Härtung (#759)
 
-Neu: **`POST /api/v1/operator/conductors/:slug/runs/:runId/cancel`** — `waiting`
-endet sofort (Awaits → `'cancelled'`, synthetischer Step mit `operator_cancel`-
+Neu: **`POST /api/v1/admin/conductors/:slug/runs/:runId/cancel`** — `waiting`
+endet sofort (Awaits → `'cancelled'`, synthetischer Step mit `admin_cancel`-
 Actor), `running` wird geflaggt und stoppt an der nächsten Schrittgrenze
 (`runStore.isCancelRequested`-Check am Loop-Kopf von `driveFrom`), terminal ⇒
 409 `conductor.run_already_ended`. Schema: `conductor/migrations/0008_run_cancel.sql`.
@@ -4013,7 +4013,7 @@ weiter; Designer-Checkbox). Validator liefert jetzt non-blocking `warnings`
 Seit #2639 prüft `resolveAwait` jede Antwort gegen `human.responseSchema` (JSON Schema
 2020-12, `checkHumanResponse` in `@idaria/conductor-core`), nach dem Holder-Gate und vor
 `recordResponse`: passt sie nicht, wirft der Executor `AwaitResponseInvalidError`, nichts
-wird gespeichert, der Await bleibt offen; die Operator-Route antwortet 422
+wird gespeichert, der Await bleibt offen; die Administrator-Route antwortet 422
 `conductor.response_invalid` mit `problems` (Pfad + Regel, keine Werte). Der Karten-Resolver
 (seit ADR 0446 `conductorAwaitResolver@2`) reicht den Fehler weiter. Ein Schema, das nicht kompiliert,
 lehnt die Publish-Prüfung ab (`human_response_schema_invalid`). Tests:
@@ -4054,8 +4054,8 @@ der nach dem Fehler startete, schließt sie. Jede Störung nennt Schritt und Akt
 ändern nichts (Upsert prüft Lauf-ID und Zeit). Erledigte Störungen löscht
 `startIncidentRetention` nach 90 Tagen; der User-Purge (ADR 0186) für
 Fehlertexte ist Folgearbeit (§13). Routen: `GET /conductors` liefert
-`incident` je Workflow, **`GET /api/v1/operator/conductors/incidents`**,
-**`POST /api/v1/operator/conductors/:slug/incident/acknowledge`** (Audit
+`incident` je Workflow, **`GET /api/v1/admin/conductors/incidents`**,
+**`POST /api/v1/admin/conductors/:slug/incident/acknowledge`** (Audit
 `conductor.incident_acknowledged`); Slug `incidents` reserviert. Tests:
 `test/conductorActionFailure.test.ts`, `test/conductorIncidentStore.pg.test.ts`.
 
@@ -4147,7 +4147,7 @@ auf `discretion_flow_audit`. `NULL` = Lauf von vor der Migration, alte Regeln (A
 
 **Herkunft.** Kanal-Event: Kontext-Label der Unterhaltung mit deren Lesern
 (`eventRouter.ts`, Dep `conversationLabelReaders`). Agent-gestarteter Lauf: Labels des
-Turns (`ephemeralRunService.ts`; ohne Turn-State `unreadable`; Operator-Start über
+Turns (`ephemeralRunService.ts`; ohne Turn-State `unreadable`; Administrator-Start über
 `POST /discussions`: leer). Agent-Schritt: Turn im Workflow-Schritt-Scope
 (Boot-Handle `installWorkflowStepTurns`, ADR 0442, `packages/harness-orchestrator/src/discretion/workflowStepTurn.ts`);
 der Turn startet mit den Labels des Laufs und exportiert am Ende, was er gelesen hat
@@ -4186,7 +4186,7 @@ conversationLabelReaders, agentEgressMode } })` in `src/index.ts`. Sicherheitsse
 
 ### Conductor-Workflow-Delete (PR #836)
 
-Neu: **`DELETE /api/v1/operator/conductors/:slug`** — löscht einen manuellen
+Neu: **`DELETE /api/v1/admin/conductors/:slug`** — löscht einen manuellen
 Workflow mit den zwei Removal-Shapes des #330-Reapers: **hard** (physischer
 DELETE, wenn kein Run irgendeine Version referenziert; Versions/Drafts/
 Schedules kaskadieren) oder **soft** (`status='disabled'` + `reaped_at`-Stempel;
@@ -4208,7 +4208,7 @@ Tests: `test/conductorWorkflowDelete.test.ts`.
 `POST /conductors/templates/:id/instantiate` ohne `enable: true` legt den
 Workflow mit `status='disabled'` an — jeder Run-Start antwortet dann 409
 `conductor.disabled`. Die Backend-Route **`POST
-/api/v1/operator/conductors/:slug/status`** (`{"status":"enabled"|"disabled"}`
+/api/v1/admin/conductors/:slug/status`** (`{"status":"enabled"|"disabled"}`
 ⇒ 204) existiert seit Spec 005 US3-AS4, hatte aber **keinen Aufrufer im
 Web-UI**: die Liste druckte den Status nur als Text und „Starten“ zeigte das
 rohe 409. Der einzige Ausweg aus dem Default-Zustand einer
@@ -4244,7 +4244,7 @@ Guards), am Graphen `phases` (≤ 20, Reihenfolge = Anzeige) und
 `validate()` meldet `duplicate_phase_id`, `unknown_phase_ref` und
 `invalid_display_text`; zu lange Texte sind `shape`-Fehler, gekürzt wird nie. Der
 Builder bekommt die Patches `set_phases` und `update_transition` (`graphPatch.ts`) und die Anweisung, jedem
-Schritt einen Titel in der Sprache des Operators zu geben. Alle Routen, die einen
+Schritt einen Titel in der Sprache des Administrators zu geben. Alle Routen, die einen
 Graphen liefern, geben die Felder unverändert zurück.
 
 **Typisierte Ergebnisse (U2b).** Eine Capability mit `deterministic_action: true` und
@@ -4257,7 +4257,7 @@ Statuslisten, Längen- und Anzahlgrenzen, nur http(s)-Links, ≤ 256 KiB) und ba
 neues Objekt nur aus den benannten Feldern. Bezeichnungen (`summary[].label`,
 `fields[].label`, `link.label`) sind seit plugin-api 1.132.0 `WorkflowResultText` (ADR 0434):
 ein String oder eine Sprachen-Map mit Pflicht-`en`, Schlüssel nur Sprach-Tags aus Sprache, Schrift, Region (≤ 12 Zeichen), höchstens 16
-Sprachen, je 120 Zeichen; der Kernel speichert sie unverändert, die Operator-UI löst sie nach
+Sprachen, je 120 Zeichen; der Kernel speichert sie unverändert, die Admin-UI löst sie nach
 der Sprache des Lesers auf (Rückfall `en`). Reihenfolge: erst UI mit Auflösung + Pin-Bump, dann
 Plugins mit Sprachen-Maps (eine UI, die nur Strings liest, verwirft den Eintrag). Ein fehlendes oder ungültiges Ergebnis
 wirft `ActionResultInvalidError` → Schrittfehler `action_result_invalid` (Kategorie
@@ -4317,7 +4317,7 @@ passiert ist. Felder: `maskedContextSpans` (frühere Unterhaltungen),
 Turn-Flag aus #1507, vom Turn-Handle gestempelt). „Hat eine Person genannt“
 (`identityValuesOnWire`) zählt nur personenförmige Werte als ganze Wörter
 (`identityOnWire.ts`). Die Card zeigt die Turn-Id und verlinkt
-`/operator/receipts?turn=<id>`. `GET /api/v1/admin/runtime/privacy-posture`
+`/admin/receipts?turn=<id>`. `GET /api/v1/admin/runtime/privacy-posture`
 liefert `name_detector` (Probe auf `/health` des Sidecars, 2 s Timeout).
 
 Ein Turn persistiert seinen PII-freien `PrivacyReceipt` synchron nach
@@ -4347,9 +4347,9 @@ Orchestrator löst den Store late-bound über den Service
 `privacyRedact`); ohne Service bleiben Receipts ephemer. Fehlschläge werden
 gezählt (`persistFailures` in `src/receipts/store.ts`) und greppbar geloggt
 (`turn-receipt persist failed`), scheitern aber nie den Turn. Read-API:
-auth-gated **`GET /api/v1/operator/receipts`** (Liste, Composite-Keyset-Cursor
-`(created_at, id)`) und **`GET /api/v1/operator/receipts/:turnId`**; UI unter
-`/operator/receipts`. Retention: `RECEIPT_RETENTION_DAYS` (Default 90),
+auth-gated **`GET /api/v1/admin/receipts`** (Liste, Composite-Keyset-Cursor
+`(created_at, id)`) und **`GET /api/v1/admin/receipts/:turnId`**; UI unter
+`/admin/receipts`. Retention: `RECEIPT_RETENTION_DAYS` (Default 90),
 Reaper mit Eager-Boot-Tick, Cutoff auf der DB-Uhr. Tests:
 `test/turnReceipts.test.ts`, `test/orchestrator/turnReceiptPersistence.test.ts`.
 
@@ -4435,7 +4435,7 @@ bekam keine Id, die auf seine Receipt-Zeile zeigt. Zwei Nähte gefixt:
   Receipt-Store-Key (`turn_receipts.turn_id`, das per-Turn-`randomUUID`) — NICHT
   die KG-Turn-Node-Id (`turnId`, `turn:<scope>:<time>`). Nur gesetzt, wenn ein
   Receipt geschrieben wurde (Privacy-Shield-Aktivität). Löst über das
-  bestehende **`GET /api/v1/operator/receipts/:turnId`** auf. Dokumentiert im
+  bestehende **`GET /api/v1/admin/receipts/:turnId`** auf. Dokumentiert im
   Public-API-README ("Correlating a turn with its privacy receipt").
 
 ### Receipt-Hash-Kette + signierte Checkpoints (#758)
@@ -4448,9 +4448,9 @@ Retention erlaubt (Lücken sind detektierbar). Ed25519-Checkpoints
 (`src/receipts/checkpoints.ts`): Key NUR in Env (`AUDIT_SIGNING_KEY`,
 Keygen `scripts/generate-audit-signing-key.mjs`), Intervall
 `AUDIT_CHECKPOINT_INTERVAL_MINUTES` (60), externer Anker `AUDIT_ANCHOR_PATH`
-(JSONL). Public Key: **`GET /api/v1/operator/provenance/public-key`**.
+(JSONL). Public Key: **`GET /api/v1/admin/provenance/public-key`**.
 Verify-Grundstein `verifyChainSegment` in `src/receipts/chain.ts` (Tamper-
-Tests in `test/receiptHashChain.test.ts`); die Operator-Verify-Fläche ist
+Tests in `test/receiptHashChain.test.ts`); die Administrator-Verify-Fläche ist
 #761. Zeitanker: Checkpoint-Kadenz, nicht pro Zeile (`created_at` ist
 außerhalb des Hashes — bewusst, begründet in `src/receipts/chain.ts` +
 `receiptChainPayload` in `store.ts`). ⚠️ #761-Pflicht: Retention-Lücken
@@ -4459,13 +4459,13 @@ security-architecture §7b).
 
 ### Provenance-Verifikations-Fläche (#761)
 
-**`GET /api/v1/operator/provenance/verify`** (Chain-Walk + Checkpoint-
+**`GET /api/v1/admin/provenance/verify`** (Chain-Walk + Checkpoint-
 Signaturen + Retention-Prefix inkl. `premature_deletion`-Regel aus #758) und
-**`GET /api/v1/operator/provenance/export`** (signierter JSONL-Export,
+**`GET /api/v1/admin/provenance/export`** (signierter JSONL-Export,
 Format `idaria-audit-export-v1`). Offline-Verifier:
 `scripts/verify-audit-export.mjs` — zero-dep, dupliziert Kanonisierung/Hash
 BEWUSST unabhängig von `chain.ts` (Änderung dort = `hash_version`-Bump +
-Nachzug hier). UI: Chain-Status-Karte auf `/operator/receipts`. Doku +
+Nachzug hier). UI: Chain-Status-Karte auf `/admin/receipts`. Doku +
 Tamper-Demo: `docs/provenance-verification.md`. Tests:
 `test/provenanceVerify.test.ts` (inkl. Offline-Verifier via spawnSync).
 
@@ -4632,7 +4632,7 @@ erste Erinnerung ist ein `reminderInterval` nach der Benachrichtigung fällig
 - Migration `0019_await_open_notice.sql` (Conductor-Serie): Spalte `notified_at`,
   Backfill `notified_at = created_at` für alle bestehenden Zeilen, nur zusammen mit dem
   Anlegen der Spalte. Awaits, die beim Update schon offen waren, bekommen keine Nachricht.
-- Die Schritt-Maske des Operator-UI (`byte5ai/idaria-admin`) hat noch keinen Schalter;
+- Die Schritt-Maske des Admin-UI (`byte5ai/idaria-admin`) hat noch keinen Schalter;
   das Feld läuft über das Graph-JSON (Templates, Builder, Import).
 
 ### Conductor — Run-Kontext-Interpolation (`{{ctx.*}}` / `{{steps.*}}`, #1709)
@@ -4718,7 +4718,7 @@ Der Chat ist die primäre UI; eine Antwort liest sich wie die Nachricht eines Ko
 - **„Woher weißt du das?" (Kriterium 29)**: `SemanticAnswer.turnId` → `AnswerDetails.trace` (Trace-Referenz; allein öffnet sie kein Details-Element). Der Kernel ruft `buildAnswerDetails` selbst: `harness-orchestrator/src/answerDetailsRecall.ts` zeichnet außerhalb des Identity Guards die Details jeder ausgelieferten Antwort pro Konversation auf (zurückgehaltene Antwort = nichts) und gibt sie dem nächsten Turn der Agentenschleife als Harness-Notiz in `extraSystemHint` (`withAnswerDetailsNote`, innerhalb der Fast Lane, sonst wäre jeder Folge-Turn für die Fast Lane ein System-Turn). Nur Status, Zähler, Kollegennamen, Helfer-Anzahl, Turn-Id; nie Werte (der CLI-Pfad maskiert Hints nicht). Ein fehlgeschlagener Turn löscht den Eintrag; der Verifier-Retry hängt seine Korrektur an (`withCorrectionHint`). In-Memory, begrenzt, pro Agent.
 - **Fast-Lane-Summary unter den Boundaries (Kriterium 33)**: `harness-orchestrator/src/summaryBoundaryGuard.ts` prüft im Fast-Path-Service (`ChatTriageRequest.checkSummary`, neben `checkPlan`, vor dem Fetch) Summary-Template und Spaltenlabels jedes Plans (neu und aus dem Cache): `no-individual-rankings`/`no-external-links` deterministisch, übrige Presets (kuratierter Wortlaut) und Freitext-Boundaries per Klassifikator-Modell auf dem durch den Privacy-Run maskierten Text mit maskierten Zahlen, fail-closed. Abgelehnt = Fast-Lane-Miss `summary-boundary` (Cache-Eintrag wird verworfen), die volle Agentenschleife antwortet.
 - **Klartext-Renderer** (`plainAnswer.ts`, `speakerLine.ts`, `questionCardText.ts`): Kanäle ohne Rich-Elemente rendern über `renderPlainAnswer`. Namenszeile nur wo INV-4 sie verlangt (Kanal ohne eigene Identität und mehr als ein Agent oder erster Beitrag nach Sprecherwechsel), Beiträge anderer Agenten als „Mira: …", `system`-Notices als eigener Text, Karten als nummerierter Text. `renderCardAsText`/`parseCardReply` machen Umfragen, Zustimmung und Auswahl über Klartext nutzbar (Kanalparität, Kriterium 30).
-- **Disclosure-Frequenz** (`disclosureFrequency.ts`, Operator-Setting `ai_disclosure_frequency` am Orchestrator-Plugin, optional `ai_disclosure_pause_minutes`): `channel_default` (Default, heutiges Verhalten: Textzeile einmal pro Konversation, Kanal-Chips bei jeder Antwort), `per_answer`, `per_conversation` (erste Antwort eines Agenten in der Konversation, bei Sprecherwechsel, nach Pause); `off` bleibt `ai_disclosure_level=off`. `SemanticAnswer.aiDisclosure.markers = { textLine, chip }` sagt dem Kanal, welche sichtbaren Marker diese Antwort trägt; das strukturierte Feld steht bei jeder Antwort. Eine Abweichung steht in `/health` (`disclosure.frequency`), auf der Operator-Kanalseite und im Boot-Log. Verifier-Wiederholungen eines Requests entscheiden aus demselben Zustand (`ToolReplayLedger.disclosureMarkerPrior`).
+- **Disclosure-Frequenz** (`disclosureFrequency.ts`, Administrator-Setting `ai_disclosure_frequency` am Orchestrator-Plugin, optional `ai_disclosure_pause_minutes`): `channel_default` (Default, heutiges Verhalten: Textzeile einmal pro Konversation, Kanal-Chips bei jeder Antwort), `per_answer`, `per_conversation` (erste Antwort eines Agenten in der Konversation, bei Sprecherwechsel, nach Pause); `off` bleibt `ai_disclosure_level=off`. `SemanticAnswer.aiDisclosure.markers = { textLine, chip }` sagt dem Kanal, welche sichtbaren Marker diese Antwort trägt; das strukturierte Feld steht bei jeder Antwort. Eine Abweichung steht in `/health` (`disclosure.frequency`), auf der Administrator-Kanalseite und im Boot-Log. Verifier-Wiederholungen eines Requests entscheiden aus demselben Zustand (`ToolReplayLedger.disclosureMarkerPrior`).
 - **Pace** (`pace.ts`): `runPacedTurn` gibt jedem Kanal dasselbe Zeitverhalten: Typing-Indikator ab Start, genau eine Bestätigung nach `ackThresholdMs` (Template, kein Modell), und `deliverAsFollowUp`, wenn die Arbeit das Antwortfenster des Kanals überschreitet. Kein Fortschritts-Chatter.
 
 - **Getippte Antwort auf ein Antwort-Element** (`typedInteractiveReply.ts`, Kriterium 30): Ein Kanal, der `choice`/`topic`/`slots` als nummerierten Text zeigt, übergibt `renderPlainAnswer` einen `PendingInteractiveStore` (`pendingInteractives`) und löst die nächste Nachricht der Konversation mit `resolveTypedInteractiveReply(store, conversationKey, text)` auf: die getippte „2" wird zum Wert der Option (bei `slots` zur Buchungsnachricht des Klicks), alles andere bleibt Nachricht; das Element ist nach der nächsten Nachricht verbraucht (TTL 24 h). Der Schlüssel ist, was der Kanal übergibt: in Mehrpersonen-Konversationen nimmt es die nächste Nachricht von irgendwem (wie eine Karte), ein Kanal, der das enger will, nimmt die Person in den Schlüssel.
@@ -4766,8 +4766,8 @@ das Gate, kein Katalogeintrag):
   Index (Annahme: eine Deployment == eine DB).
   Fremd-gebundene Conversations: Refusal via `channel_bindings`-PK.
   `unbind()` ist gleich hart geguarded: nur eigene Ephemeral-Attachment-Rows
-  — Operator-Bindings sind von dieser Fläche aus unerreichbar, und ein
-  vorbestehendes Operator-Binding wird NIE in den Ephemeral-Lifecycle
+  — Administrator-Bindings sind von dieser Fläche aus unerreichbar, und ein
+  vorbestehendes Administrator-Binding wird NIE in den Ephemeral-Lifecycle
   adoptiert. bind/unbind laufen als `channel.binding_change` ins admin_audit.
   `attachWorkflow()` (guarded: nur eigene pending-Row) koppelt das Binding an
   den Facilitation-Run.
@@ -4842,10 +4842,10 @@ nennt es. Ein Rollback ohne vorherigen Provider sagt das und liefert
 Embeddings) deklarieren `api.openai.com` + `$config.allowed_hosts` und lehnen
 eine Base-URL auf einem anderen Host beim Aktivieren ab (ADR-0200).
 
-### Laufende Agenten-Diskussionen: Sicht und Stopp für Operatoren (#2067)
+### Laufende Agenten-Diskussionen: Sicht und Stopp für Administratoren (#2067)
 
 > **Ersetzt die Facilitation-Admin-Lens (#330 Runde 4).** Die Lens, ihre
-> Routen (`/api/v1/operator/conductors/facilitations…`), `facilitationAdmin.ts`
+> Routen (`/api/v1/admin/conductors/facilitations…`), `facilitationAdmin.ts`
 > und das `FacilitationsPanel` samt Details-Modal sind entfernt. Native
 > Facilitations sind Prozesse des Engine-Plugins und erscheinen als
 > Execution-Scopes; was die Lens darüber hinaus zeigte (Goal/DoD, Runden,
@@ -4853,10 +4853,10 @@ eine Base-URL auf einem anderen Host beim Aktivieren ab (ADR-0200).
 > hat keinen Nachfolger im Kernel.
 
 Ephemere Workflows sind bewusst aus der Library gefiltert. Damit ein
-Operator von Agenten selbst gestartete Runs (heute: Diskussionen) sieht und
+Administrator von Agenten selbst gestartete Runs (heute: Diskussionen) sieht und
 beenden kann, hängen sie am Abschnitt „Laufende Prozesse“ der Agenten-Seite:
 
-- **`GET /api/v1/operator/execution`** liefert zusätzlich `discussions[]`
+- **`GET /api/v1/admin/execution`** liefert zusätzlich `discussions[]`
   (jeder nicht gereapte ephemere Workflow: `workflow_id`, `slug`,
   `opened_by` = `created_by_agent`, `participants` und `topic` aus dem
   Run-Context, `conversation` aus der Attachment-Zeile mit Fallback auf den
@@ -4866,7 +4866,7 @@ beenden kann, hängen sie am Abschnitt „Laufende Prozesse“ der Agenten-Seite
   `discussions_failed` ist `true` (nie „keine“). Ein Lookup-Fehler pro Zeile
   ⇒ `incomplete: true` + Log (weniger zeigen ja, erfinden nie). Ein Run, der
   keine Diskussion ist, erscheint ohne Thema und ohne Beteiligte.
-- **`POST /api/v1/operator/execution/discussions/:workflowId/stop`** cancelt
+- **`POST /api/v1/admin/execution/discussions/:workflowId/stop`** cancelt
   die aktiven Runs (#759-Semantik) und entsorgt den Workflow über denselben
   Pfad wie der Reaper (`disposeEphemeralWorkflow` in `src/conductor/index.ts`;
   Binding und Konversations-Reservierung gehen mit). Schlägt EIN Cancel
@@ -4876,7 +4876,7 @@ beenden kann, hängen sie am Abschnitt „Laufende Prozesse“ der Agenten-Seite
   `execution.unknown_discussion`; Conductor noch nicht verdrahtet ⇒ 503.
   Jeder erfolgreiche Stopp landet als `conductor.discussion_stop` im
   admin_audit.
-- **`POST /api/v1/operator/execution/kill-switches`** `{ level, agent_slug?,
+- **`POST /api/v1/admin/execution/kill-switches`** `{ level, agent_slug?,
   process_id?, reason? }`: `level: agent` braucht `agent_slug` (fehlt er ⇒ 400
   `execution.invalid`), `level: process` braucht `process_id`. Fehlt bei
   `process` der `agent_slug`, nimmt der Kernel den Agenten aus den
@@ -4891,10 +4891,10 @@ beenden kann, hängen sie am Abschnitt „Laufende Prozesse“ der Agenten-Seite
 
 **Eine Freigabe auf jedem Weg (ADR-0018).** `ConductorDiscussionService.start`
 prüft selbst, für den Start aus dem Chat und für
-`POST /api/v1/operator/conductors/discussions` gleich: das Peer-Gate jedes
+`POST /api/v1/admin/conductors/discussions` gleich: das Peer-Gate jedes
 Teilnehmers (#1018) und die gegenseitigen Konsultations-Grants jedes Paars
 (`ConsultationStore.hasMutualGrants`, dieselbe Funktion wie `consult`). Ein
-fehlgeschlagener Lookup lehnt ab. Die Operator-Route antwortet dann 403
+fehlgeschlagener Lookup lehnt ab. Die Administrator-Route antwortet dann 403
 `conductor.discussion_not_granted` (`agentA`, `agentB`) bzw. 403
 `conductor.discussion_peer_disabled` (`agentSlug`). Der Run-Context einer
 Diskussion trägt `authorization: 'mutual_consultation_grants'`; damit prüft
@@ -4907,9 +4907,9 @@ räumt der normale Run-Ende-Pfad weg. Ein Workflow, der nur zufällig einen
 `test/conductorDiscussionGrants.test.ts`.
 
 Modul: `src/conductor/discussionAdmin.ts` (`ConductorDiscussionAdmin`, über
-`ConductorWiring.discussionAdmin` an die Operator-Routen gereicht, die früher
+`ConductorWiring.discussionAdmin` an die Administrator-Routen gereicht, die früher
 gemountet werden und deshalb über eine Ref lesen). Web-UI:
-`web-ui/app/operator/agents/_components/RunningDiscussions.tsx` innerhalb von
+`web-ui/app/admin/agents/_components/RunningDiscussions.tsx` innerhalb von
 `ExecutionControl.tsx`; der Stopp fragt in der Zeile nach, ohne Dialog. Tests:
 `test/conductorDiscussionAdmin.test.ts`, `test/executionKernelSeams.test.ts`,
 `ExecutionControl.test.tsx`.
@@ -4934,7 +4934,7 @@ tolerant + size-capped). Pattern `facilitation` ist **v4** (Assess-Tick
 PT1H, max 24 Runden, DoD-met → confirm, exhausted → abort-report);
 Pattern `discussion` ist **v3**.
 `conductorEphemeralRuns.poke(runId)` feuert den offenen Timer-Await sofort.
-Ein Timer-Await ist **kein** Human-Await: `listWaiting` (Operator-Inbox,
+Ein Timer-Await ist **kein** Human-Await: `listWaiting` (Administrator-Inbox,
 `GET /awaits/pending`) filtert `principal_kind = 'timer'` heraus (#1712) — die
 Zeile hat keinen Holder, also konnte `POST /awaits/:id/respond` darauf nur mit
 403 `conductor.await_forbidden` antworten. Auf den Tick wirkt allein der
@@ -4945,7 +4945,7 @@ pro Workflow zu sehen (Status `waiting`), und dort OHNE Deadline — `deadlineAt
 wird in der Web-UI an genau einer Stelle gerendert, in der Inbox-Zeile
 (`web-ui/app/conductor/page.tsx`), die ein Timer jetzt nicht mehr erreicht. Die
 im Issue alternativ vorgeschlagene read-only-Zeile („läuft bis …") ist damit
-nicht gebaut; wer die Deadline im Operator-Blick braucht, baut sie in die
+nicht gebaut; wer die Deadline im Administrator-Blick braucht, baut sie in die
 Run-Liste, nicht in die Inbox.
 Neuer Service **`conversationSend`** (deny-by-default; SDK-Seam
 `registerConversationSendProvider`, Kernel `src/channels/
@@ -4959,7 +4959,7 @@ Zwei kleine API-Ergänzungen, damit Dashboard und Readiness-Banner dieselbe
 Wahrheit lesen (OM-74/75/78/84):
 
 - **`cause` auf dem `multi_orchestrator_unavailable`-503 von
-  `GET /api/v1/operator/agents`.** Werte: `no_llm_access` (kein Key, kein
+  `GET /api/v1/admin/agents`.** Werte: `no_llm_access` (kein Key, kein
   OAuth, kein CLI-Login bei irgendeinem Provider), `no_assignment` (ein Zugang
   existiert, aber der Provider, dem der Orchestrator per `llm_provider`
   zugeordnet ist, hat keinen), `unknown` (Zugang und Zuordnung passen; Runtime
@@ -4968,10 +4968,10 @@ Wahrheit lesen (OM-74/75/78/84):
   `resolveRuntimeReadinessCause` mit denselben Credential-Verdicts wie die
   Providers-Admin, ohne Netz-Probe; `memoizeRuntimeReadinessCause` teilt ein
   Verdict 8 s zwischen parallelen Aufrufern). Router-Dep `getReadinessCause`
-  in `routes/operatorAgents.ts` ist optional; ohne sie bleibt das 503-Payload
+  in `routes/adminAgents.ts` ist optional; ohne sie bleibt das 503-Payload
   unverändert, ein Reject degradiert zu `unknown`. Wiring-Pin in
-  `test/operatorAgentsRouter.test.ts`.
-- **Orchestrator-Seite im Erststart (2026-10-05).** `web-ui/app/operator/agents/page.tsx`
+  `test/adminAgentsRouter.test.ts`.
+- **Orchestrator-Seite im Erststart (2026-10-05).** `web-ui/app/admin/agents/page.tsx`
   liest Agents und Channels per `Promise.allSettled`. Das strukturierte 503 der
   Agents-Route wird über `runtimeUnavailableCause` (`_lib/runtimeReadiness.ts`,
   derselbe Klassifizierer wie Dashboard-Schritt 1 und Banner) zur Ursache und
@@ -4979,7 +4979,7 @@ Wahrheit lesen (OM-74/75/78/84):
   Channels-503 (ohne `cause`) folgt diesem Urteil nur, wenn die Agents-Route
   ebenfalls strukturiert 503 meldet. Jeder andere Fehler (Transport, 500,
   503 ohne Marker) bleibt eine Fehlermeldung mit Katalogtext und technischem
-  Detail darunter. Tests: `web-ui/app/operator/agents/__tests__/page.test.tsx`.
+  Detail darunter. Tests: `web-ui/app/admin/agents/__tests__/page.test.tsx`.
 - **`GET /api/v1/admin/embedding-provider/status`** (auth wie der Rest des
   Routers): `{ capabilityPublished, activeProviderId, activeModel,
   installedProviderIds }` aus der Registry allein. Das bestehende `GET /`
@@ -5001,7 +5001,7 @@ während die halbe Gedächtnis-Pipeline still lag.
 verdrahtet in dessen `plugin.ts`). Kandidaten in Absichts-Reihenfolge, der
 erste, der sich bauen lässt, gewinnt:
 
-1. explizites `llm_provider` auf **diesem** Plugin — der Operator fragt direkt;
+1. explizites `llm_provider` auf **diesem** Plugin — der Administrator fragt direkt;
 2. `anthropic`, **aber nur** wenn der Key im eigenen Vault-Scope liegt
    (`ownScopeAnthropic`). Ohne diese Stufe würde eine Installation, die einen
    Key bezahlt, stillschweigend auf das persönliche Abo-Kontingent migrieren —
@@ -5281,7 +5281,7 @@ Routers, kein Body). Beendet drei Sackgassen, die zusammen die Normalform einer
 Subscription-Installation sind: der keylose Adapter aktivierte vor dem
 Weights-Download und publizierte nichts; die Vektorspalten sind 768 breit und
 **leer**, während das Modell 384d liefert, und der einzige Pfad, der eine
-Spaltenbreite ändern durfte, war ein operator-bestätigter Provider-**Switch** —
+Spaltenbreite ändern durfte, war ein administrator-bestätigter Provider-**Switch** —
 den #1053 unmöglich macht, weil es nach dem Boot keinen zweiten Provider mehr
 gibt, zu dem man wechseln könnte.
 
@@ -5302,7 +5302,7 @@ gateReevaluated, gateWarning?, dedupThreshold }` plus das komplette
 `GET /`-Snapshot. `dedupThreshold` ist `null`, solange nichts publiziert wird,
 sonst `{ applied, value, previous, reason }` — der Adapter-eigene
 `process_dedup_threshold` wird nur in die *Abwesenheit* eines Werts
-geschrieben, nie über eine Operator-Entscheidung, und greift erst beim nächsten
+geschrieben, nie über eine Administrator-Entscheidung, und greift erst beim nächsten
 Start des Knowledge-Graph-Plugins.
 
 Zwei Ergänzungen im `GET /`-Snapshot: `capabilityGap`
@@ -5343,13 +5343,13 @@ solange `kg_recall_relevance_judge_model` leer ist. Tests:
 **Admin-UX und Schwellen-Provenienz (#1814/#1816/#1818/#1857).** `capabilityGap` kennt
 zusätzlich `weights-ready-reactivate` (keyloser Adapter allein installiert, Gewichte
 vollständig, nur Reaktivieren fehlt). `GET /` liefert `installableProviders` (Store-Anbieter,
-nicht installiert) und `dedupThresholdProvenance` (`default` | `recommended` | `operator`).
+nicht installiert) und `dedupThresholdProvenance` (`default` | `recommended` | `admin`).
 Die empfohlene `process_dedup_threshold` trägt ihren Ursprung im kernel-synthetischen
 KG-Config-Key `_process_dedup_threshold_recommended_by`
 (`src/routes/embeddingDedupThreshold.ts`): `/reactivate` und `/switch` gleichen sie an den
 neuen Anbieter an (`dedupThreshold` in beiden Responses, `reason` zusätzlich `cleared` und
 `unchanged`), das Deinstallieren eines Anbieters entfernt den für ihn empfohlenen Wert
-(`onUninstalled`). Ein Operator-Wert bleibt immer. `/health` zählt einen aktiven Adapter
+(`onUninstalled`). Ein Administrator-Wert bleibt immer. `/health` zählt einen aktiven Adapter
 ohne publizierten Client als „Embeddings aus“ (`buildKgHealth(…, embeddingClientPublished)`).
 Kollisionstext von Store und Install-Endpoint: `describeProviderCollision`
 (`capabilityResolver.ts`). Tests: `test/embeddingDedupThreshold.test.ts`,
@@ -5487,7 +5487,7 @@ verlängern). Jetzt gibt es einen Marker pro User.
   `new UserStore(graphPool)` per `attach` verdrahtet): Zeile weg, `disabled`,
   andere `id` oder andere Version → 401 `auth.revoked`. Lookup fehlgeschlagen
   → 503 `auth.unavailable` (Ausfall, kein Urteil über das Cookie). Gilt für
-  `requireAuth`, `ctx.operatorAuth` (`false`), das Channel-WebSocket-Upgrade
+  `requireAuth`, `ctx.adminSession` (`false`), das Channel-WebSocket-Upgrade
   (roh 401 bzw. 503), `POST /renew` und `GET /me` (60-s-Heartbeat des
   `SessionWatcher`). Kein Cache: ein Point-Read pro Request.
 - **Wer hochzählt**: `POST /logout` (nur mit noch gültigem Cookie),
@@ -5526,7 +5526,7 @@ Tests: `test/auth/sessionRevocation.test.ts`,
 ### Ersteinrichtung `POST /api/v1/auth/setup`: atomar und mit Setup-Token
 
 Der Wizard legt den ersten Admin an und liegt unter dem öffentlichen
-`/api/v1/auth/*`-Präfix, weil es noch keinen Operator gibt. Die Route steckt seit
+`/api/v1/auth/*`-Präfix, weil es noch keinen Administrator gibt. Die Route steckt seit
 dieser Änderung in `routes/authSetup.ts` (wie `/renew` in `authRenew.ts`) und prüft in
 dieser Reihenfolge:
 
@@ -5647,7 +5647,7 @@ Der Handler steckt seit dieser Änderung in `routes/authLogin.ts` (wie `/renew` 
    Alle bekannten Browser eines Kontos teilen sich **ein** Paar: Weitere Geräte-ids
    bringen weder weiteres Budget noch einen weiteren Anteil an der Reserve. Hinter dem
    web-ui-Proxy teilen sich sonst alle Browser eine Adresse, und die Fehlversuche eines
-   Angreifers würden den Operator mit bremsen. Passwort-Reset, Deaktivieren und Löschen
+   Angreifers würden den Administrator mit bremsen. Passwort-Reset, Deaktivieren und Löschen
    machen frühere Cookies wertlos (neuer Hash bzw. keine Epoche); `routes/adminUsers.ts`
    ruft dafür (und beim Anlegen) `loginDevices.forget` mit dem Geräte-Schlüssel, damit
    der 10-s-Cache der Epoche sofort neu liest. Nachgeschlagen wird die Epoche nur für
@@ -5743,8 +5743,8 @@ Postgres `test/auth/loginAccountFold.pg.test.ts`; UI
   `before`/`after` = gewährte Menge, `routes/runtimeGrants.ts`), `plugin.install`
   (Install-Wizard endet in `active`/`errored`) und `plugin.uninstall` (mit den Grants,
   die mit dem Plugin gehen, `routes/install.ts`).
-- **Operator-Änderungen (#1752, #1764, #1951, #1740):** Routine-Zeilen
-  unterscheiden den Operator vom Routine-Owner und halten bei Löschung Name,
+- **Administrator-Änderungen (#1752, #1764, #1951, #1740):** Routine-Zeilen
+  unterscheiden den Administrator vom Routine-Owner und halten bei Löschung Name,
   Cron und Kanal fest. Agent-, Provider-, Kanal- und MCP-Änderungen verwenden
   Zusammenfassungen der gespeicherten Felder. Der MCP-Filter liest
   `mcp_server.*`. Der OAuth-Callback übernimmt den Akteur aus dem gestarteten
@@ -5966,7 +5966,7 @@ deinstalliertes Built-in in `plugins/builtInOptOuts.ts`
 `installed.json`, im Vault-Backup enthalten). Eine unlesbare Datei stoppt den Boot nicht:
 sie wird nach `.corrupt` verschoben, der Store startet leer. `bootstrapBuiltInPackages` und
 die optionalen Env-Seeder (orchestrator-extras, verifier, diagrams, office)
-überspringen gemerkte IDs (`… skipped — the operator uninstalled it`).
+überspringen gemerkte IDs (`… skipped — the administrator uninstalled it`).
 Installieren über Store oder Profil-Apply löscht die Markierung. Ausnahme sind
 die Provider in `BOOT_MANAGED_BUILT_IN_IDS` (orchestrator, memory,
 memory-postgres, embeddings, beide KG-Provider): der Host braucht sie, ihre
@@ -5983,14 +5983,14 @@ Fallback-Agent; wer ihn erreichte, hielt alle verbundenen Systeme. Das ist
 komplett entfernt: `attachAllPlugins`, `attachNewPluginsToFallbackAgent`,
 `attachToDefaultOrchestrator`, die Queue `createPendingDefaultAttach` samt
 `plugins/defaultOrchestratorAttach.ts` und die Route
-`POST /api/v1/operator/agents/fallback/rehydrate` („Standard auf alle Plugins
+`POST /api/v1/admin/agents/fallback/rehydrate` („Standard auf alle Plugins
 zurücksetzen“, B3d) gibt es nicht mehr.
 - Erst-Boot: `ensureFallbackAgent` legt den Seed weiter an (Routing, gehört
-  S1), aber **ohne** Plugin. Seine Capabilities vergibt der Operator im
-  Erststart-Flow (siehe „Operator-Agent-Routen“ unten).
+  S1), aber **ohne** Plugin. Seine Capabilities vergibt der Administrator im
+  Erststart-Flow (siehe „Administrator-Agent-Routen“ unten).
 - Install (Store-Install/-Reinstall/-Upload, Profil-Apply): der Kernel hängt
   nichts an. Die Web-UI bietet ein Capability-Plugin danach Agenten an, die der
-  Operator auswählt, **keiner vorausgewählt** (`GrantToAgentsStep.tsx`, schreibt
+  Administrator auswählt, **keiner vorausgewählt** (`GrantToAgentsStep.tsx`, schreibt
   über `PATCH /:slug/plugins` inkl. Breite-Reichweite-Bestätigung). Was
   angeboten wird, entscheidet allein `isCapabilityPlugin`
   (`plugins/capabilityPlugins.ts`): Kinds `integration`, `tool`, `skill` (und
@@ -6163,7 +6163,7 @@ Entras JWKS (pro Tenant gecacht, Refetch gedrosselt), Tenant + App-ID eines
 Bots der installierten, aktiven `@idaria/channel-teams`, Teams-/M365-Client,
 delegiertes User-Token. Der Handler bekommt `req.teamsSsoUser`
 (`{ oid, tenantId, appId, upn? }`). Wie `'public'`/`'custom'` braucht die Route
-eine `permissions.public_paths`-Deklaration und die Operator-Freigabe; ein
+eine `permissions.public_paths`-Deklaration und die Administrator-Freigabe; ein
 Session-Cookie öffnet sie nicht. Dateien: `auth/teamsSsoVerifier.ts`,
 `auth/teamsSsoGate.ts`, `platform/teamsSsoAudiences.ts`, Verdrahtung in
 `index.ts` (`teamsSsoGateRef`). Builder-Codegen nutzt das für die Teams-Tabs
@@ -6337,7 +6337,7 @@ Details im gleichnamigen Abschnitt am Ende dieses Dokuments. Neue Routen
 (alle hinter der Admin-Session):
 
 - `GET /api/v1/admin/model-work`, `POST /api/v1/admin/model-work/:id/cancel`:
-  Operator-Jobs und Maintenance-Runs. Die Admin-Funktionen mit Modellaufrufen
+  Administrator-Jobs und Maintenance-Runs. Die Admin-Funktionen mit Modellaufrufen
   laufen über die Middleware `modelWork.middleware(kind)` als Job; sie
   antwortet `429 model_work.daily_budget_exhausted`, wenn das Tagesbudget
   verbraucht ist, und `503 model_work.unavailable`, wenn der Job nicht
@@ -6346,9 +6346,9 @@ Details im gleichnamigen Abschnitt am Ende dieses Dokuments. Neue Routen
   Fälle der Netz-Sandbox seit Boot (seit S3b: was verweigert wurde).
 - `GET /api/v1/admin/agent-templates`, `GET /api/v1/admin/agent-templates/prefill`.
 - Kernel-Service `maintenanceRun@1` (Embedding-Backfill als Maintenance-Run).
-- Kernel-Services `operatorJobs@1` und `modelPassthrough@1`, nur für
+- Kernel-Services `adminJobs@1` und `modelPassthrough@1`, nur für
   `system-function` (`src/platform/modelPassthrough.ts`): eine Systemfunktion mit
-  eigener Modell-Schleife (dev-platform) öffnet einen Operator-Job und leitet
+  eigener Modell-Schleife (dev-platform) öffnet einen Administrator-Job und leitet
   Anthropic-Messages-Anfragen über den Kernel, der die Credentials hält.
 - Kernel-Service `agentEnvelope@1` (S3b, nur für `system-function`,
   `src/platform/agentEnvelopeService.ts`): die Hülle genau eines Agenten per
@@ -6416,9 +6416,9 @@ in `wiring.ts` (aus `index.ts` aufgerufen).
   wo der Kanal ihn vollständig kennt (sonst der Schnappschuss vom Anlegen).
   Der Roster wird mit dem geteilten Bot gelesen: ein Raum, den nur der eigene
   Bot eines Agenten sieht, ist unbekannt.
-- **Explizite Ziele (Kriterium 24, Migration 0108):** Ein Operator gibt einem
+- **Explizite Ziele (Kriterium 24, Migration 0108):** Ein Administrator gibt einem
   Agenten Zielkonversationen frei (`agent_recipient_grants`,
-  `recipientGrants.ts`; `PUT/GET/DELETE /api/v1/operator/triggers/recipient-grants`,
+  `recipientGrants.ts`; `PUT/GET/DELETE /api/v1/admin/triggers/recipient-grants`,
   Body `{ agent_id, channel, conversation_id, delivery_ref?, label? }`,
   auditiert als `trigger.recipient_grant[_revoke]`). Ohne `delivery_ref` nimmt
   der Kernel für Teams die Referenz des geteilten Bots aus
@@ -6446,7 +6446,7 @@ in `wiring.ts` (aus `index.ts` aufgerufen).
   kein Empfänger, keine Ruhezeiten); Sync beim Boot, im stündlichen Sweep und
   direkt nach Builder-Create/Delete. Abgelaufene Schedules werden deaktiviert
   (`trigger.notice` im Audit), Verlängerung per
-  `POST /api/v1/operator/agents/:slug/schedules/:id/renew`.
+  `POST /api/v1/admin/agents/:slug/schedules/:id/renew`.
 - **Batch-Jobs** (`batchJobs.ts`): Plugins registrieren über
   `batchJobRegistry@1`; der stündliche Sweep legt pro Job und Agent mit
   fälligen Einträgen einen Trigger an (`context_kind 'memory'`). Der
@@ -6454,9 +6454,9 @@ in `wiring.ts` (aus `index.ts` aufgerufen).
   Intervall mehr und promotet `visibility: 'private'`.
 - **Plugin-Jobs** (`src/plugins/jobScheduler.ts`): nach 3 Fehlern in Folge nur
   noch Recovery-Probes, Fenster verdoppelt sich bis 1 h; kein Modell-Call.
-- **Operator:** `/api/v1/operator/triggers` (`routes/operatorTriggers.ts`) und
-  die Seite `/operator/triggers`. Abschalten: `TRIGGERS_ENABLED=false` oder der
-  Kill-Switch unter `/api/v1/operator/execution`.
+- **Administrator:** `/api/v1/admin/triggers` (`routes/adminTriggers.ts`) und
+  die Seite `/admin/triggers`. Abschalten: `TRIGGERS_ENABLED=false` oder der
+  Kill-Switch unter `/api/v1/admin/execution`.
 - **Seitenkanal (#2085, §5.13):** Das Kernel-Tool `deliver_data`
   (`deliverDataTool.ts`, `dataActions.ts`) ist nicht an `TRIGGERS_ENABLED`
   gebunden und steht auf jedem Orchestrator-Turn bereit; Details in §11
@@ -6477,7 +6477,7 @@ durch den Lease-Halter, verlorene Lease zählt als Versuch, nach 5 Versuchen
 `failed`; ein Kanal, der noch nicht oben ist, verschiebt ohne Versuch. Der
 Worker leert die Outbox beim Boot und jede Minute.
 
-Operator-Jobs: die Routentabelle steht in `platform/operatorJobRoutes.ts`
+Administrator-Jobs: die Routentabelle steht in `platform/adminJobRoutes.ts`
 (Agent-Builder-Skill-Verdict, Plugin-Builder-Turn/-Preview, Workflow-Designer,
 Memory- und Issue-Tools).
 
@@ -6485,9 +6485,9 @@ Memory- und Issue-Tools).
 
 Memory, Graph-Scopes und Public-MCP-Key-Bindings hängen am Slug, der Delete gibt
 den Slug frei. `platform/agentSlugState.ts` (Option `slugState` des
-Operator-Agents-Routers, verdrahtet in `src/index.ts`):
+Administrator-Agents-Routers, verdrahtet in `src/index.ts`):
 
-- **`DELETE /api/v1/operator/agents/:slug`** verschiebt nach dem Registry-Reload
+- **`DELETE /api/v1/admin/agents/:slug`** verschiebt nach dem Registry-Reload
   `/memories/orchestrators/<slug>` und `/memories/contexts/<slug>` unter den
   Platzhalter-Slug des Tombstones (`deleted-<id>`, über `LabelledMemoryStore`,
   damit Discretion-Labels mitwandern) und löscht die `public_mcp_key_bindings`
@@ -6496,7 +6496,7 @@ Operator-Agents-Routers, verdrahtet in `src/index.ts`):
   `failures`). Ein Fehler blockiert den Delete nicht.
 - **Danach purgebar** über den Danger-Zone-Purge (ADR-0120), Achse `agent`,
   Selektor = Platzhalter-Slug.
-- **`POST /api/v1/operator/agents`** und **`POST …/onboarding/first-agent`**
+- **`POST /api/v1/admin/agents`** und **`POST …/onboarding/first-agent`**
   lehnen einen Slug ab, unter dem noch Zustand liegt (Graph-Verlauf `<slug>::…`,
   `MemorableKnowledge` mit `origin_agent`, Memory-Baum, Binding):
   `409 slug_state_remains` mit `remaining`; Prüfung nicht möglich →
@@ -6506,14 +6506,14 @@ Operator-Agents-Routers, verdrahtet in `src/index.ts`):
   `agent_overrides`, Routinen (#1745), slug-gebundene Tuning-Tabellen des
   Graph-Providers.
 
-### Operator-Agent-Routen: Reichweite, Erststart, Template, Bestätigung (#2054, #2049, #2050, Epic #2042)
+### Administrator-Agent-Routen: Reichweite, Erststart, Template, Bestätigung (#2054, #2049, #2050, Epic #2042)
 
-Router `routes/operatorAgents.ts` unter `/api/v1/operator/agents`, der
-Agent-Builder-Router `routes/agentBuilder.ts` unter `/api/v1/operator`. Alle
+Router `routes/adminAgents.ts` unter `/api/v1/admin/agents`, der
+Agent-Builder-Router `routes/agentBuilder.ts` unter `/api/v1/admin`. Alle
 hinter der Admin-Session. Sicherheitsseite: `docs/security-architecture.md` §5e.
 
 **Neu**
-- `GET /api/v1/operator/agents/:slug/reach` → `{ slug, systems[], connected_systems,
+- `GET /api/v1/admin/agents/:slug/reach` → `{ slug, systems[], connected_systems,
   covers_every_system, broad }`; je System `{ key: 'plugin:<id>'|'mcp:<id>', type:
   'plugin'|'mcp_server', ref, name, read, write, declared, via[] }`. Abgeleitet
   deterministisch in `agents/agentReach.ts` (Quellen: `agentReachSources.ts`):
@@ -6521,20 +6521,20 @@ hinter der Admin-Session. Sicherheitsseite: `docs/security-architecture.md` §5e
   `plugin_mcp_grants` gehaltener Plugins. Read/Write aus Manifest-`side_effects`
   bzw. MCP-`readOnlyHint`; nichts deklariert = Read **und** Write,
   `declared: false`. `broad` = deckt jedes verbundene System ab und es gibt
-  mindestens 2. Die Directory-Liste (`GET /api/v1/operator/agents`) trägt
+  mindestens 2. Die Directory-Liste (`GET /api/v1/admin/agents`) trägt
   dasselbe Objekt als `reach` (`null`, wenn es nicht berechnet werden konnte). Seit #2423
   zusätzlich `kernel_capabilities[]`, `base_modules[]`, `instance_default`, `inactive_grants[]`
   (ADR-0366).
-- `GET /api/v1/operator/agents/onboarding` → `{ required, agent, capabilities[] }`.
-  `required` solange es keinen Agenten aus Operator-Hand gibt (kein Agent, oder
+- `GET /api/v1/admin/agents/onboarding` → `{ required, agent, capabilities[] }`.
+  `required` solange es keinen Agenten aus Administrator-Hand gibt (kein Agent, oder
   nur der unberührte Seed ohne Plugin-Zeile; `agents/firstAgentOnboarding.ts`).
   `capabilities` = installierte Capability-Plugins, nichts vorausgewählt.
-- `POST /api/v1/operator/agents/onboarding/first-agent`, Body `{ name,
+- `POST /api/v1/admin/agents/onboarding/first-agent`, Body `{ name,
   description?, plugin_ids[], confirmBroadReach? }`: legt den ersten Agenten an
   (201) oder macht den unberührten Seed dazu (200). `plugin_ids` darf leer sein.
   `409 onboarding_not_required`, `400 not_a_capability_plugin` für IDs, die kein
   installiertes Capability-Plugin sind, plus die Breite-Reichweite-Prüfung.
-- `GET /api/v1/operator/agents/:slug/template[?format=yaml]`: der Agent als
+- `GET /api/v1/admin/agents/:slug/template[?format=yaml]`: der Agent als
   **ein** `agent_templates`-Eintrag im Format des Manifest-Readers
   (`agents/agentTemplateExport.ts`, `agentTemplateManifest.ts`): Archetyp, Name,
   Beschreibungen, Instruktionen, Sprache, Persönlichkeit, Quality, Antwortlänge
@@ -6543,10 +6543,10 @@ hinter der Admin-Session. Sicherheitsseite: `docs/security-architecture.md` §5e
   `?format=yaml` als Download, `400 invalid_format`; ein Eintrag, den der
   Reader ablehnen würde, ist `409 template_export_invalid` statt einer kaputten
   Datei.
-- `GET /api/v1/operator/agents/plugin-catalog`: jeder Eintrag trägt
+- `GET /api/v1/admin/agents/plugin-catalog`: jeder Eintrag trägt
   `capability: boolean` (`isCapabilityPlugin`); nur `true` wird Agenten
   angeboten.
-- `GET /api/v1/operator/agents/:slug/graph` (Agent Builder): jeder Helfer-Knoten
+- `GET /api/v1/admin/agents/:slug/graph` (Agent Builder): jeder Helfer-Knoten
   trägt `outOfService: { code, reason } | null`, Codes
   `helper_model_not_allowed` / `helper_name_conflict` (`helpersOutOfService`,
   dieselben Regeln wie die Laufzeit, #2050; siehe „Helfer“ oben).
@@ -6555,15 +6555,15 @@ hinter der Admin-Session. Sicherheitsseite: `docs/security-architecture.md` §5e
 `requireBroadReachConfirmation`). Fragt nur, wenn eine Änderung einen Agenten
 breit macht (vorher nicht breit, nachher breit). Ohne `confirmBroadReach: true`
 im Body: `409 broad_reach_confirmation_required` mit `{ message, change, slug,
-reach }`. Gilt für `PUT|PATCH /api/v1/operator/agents/:slug/plugins`,
-`PUT /api/v1/operator/mcp-grants`, Agent-Builder-Graph-Kanten `tool_grant`
-(`POST /api/v1/operator/agents/:slug/graph/edges`),
-`PUT /api/v1/operator/plugin-mcp-grants` (geprüft für jeden Agenten, der das
+reach }`. Gilt für `PUT|PATCH /api/v1/admin/agents/:slug/plugins`,
+`PUT /api/v1/admin/mcp-grants`, Agent-Builder-Graph-Kanten `tool_grant`
+(`POST /api/v1/admin/agents/:slug/graph/edges`),
+`PUT /api/v1/admin/plugin-mcp-grants` (geprüft für jeden Agenten, der das
 Plugin hält; die 409 nennt die Agenten) und den Erststart-Flow. Audit
 `agent.broad_reach_grant` erst nach erfolgreichem Write; ein fehlgeschlagener
 Audit-Write wird geloggt, der Grant nicht zurückgerollt. Dieselbe
 Bestätigung gilt, wenn ein solcher Agent Default-Agent wird
-(`PUT /api/v1/operator/default-agents` mit `confirmBroadReach`,
+(`PUT /api/v1/admin/default-agents` mit `confirmBroadReach`,
 `change: 'default_agent'`, Audit `agent.broad_reach_default`).
 
 **Nur Capability-Plugins.** Die Plugin-Grant-Routen (`PUT|PATCH
@@ -6582,7 +6582,7 @@ verloren, und `drain`/`kill` fanden nie einen Chat. Grenze: ein Browser, der ein
 gelöschten Chat noch lokal hat, legt ihn beim nächsten Laden wieder an (ohne
 Bindung); der Bestätigungstext sagt das.
 
-**Agent anlegen: Fehlercodes** (`POST /api/v1/operator/agents`, #1885). Ein
+**Agent anlegen: Fehlercodes** (`POST /api/v1/admin/agents`, #1885). Ein
 Slug, der nicht `AGENT_SLUG_RE` entspricht (exportiert von `@idaria/orchestrator`,
 `configStore.ts`), ist `400 invalid_body` mit `issues[].path = 'slug'` statt
 `409 config_validation`; ein vergebener Slug ist `409 slug_taken` (`slug`). Die
@@ -6591,7 +6591,7 @@ Formularwerte bis zur Antwort, und das `pattern` der Slug-Felder kompiliert unte
 dem `v`-Flag der Browser (`web-ui/app/_lib/agentSlug.ts`).
 
 **Entfernt** (ohne Kompatibilitätsschicht)
-- `POST /api/v1/operator/agents/fallback/rehydrate` („Standard auf alle Plugins
+- `POST /api/v1/admin/agents/fallback/rehydrate` („Standard auf alle Plugins
   zurücksetzen“, #2054).
 - Plugin Builder (`/api/v1/builder`, #2049): `GET /drafts/:id/quality`,
   `PATCH /drafts/:id/persona`, `PATCH /drafts/:id/quality`,
@@ -6721,7 +6721,7 @@ Chat-Route und AutoFix) lässt pro Draft genau einen laufenden Turn zu.
   `auto_fix`). Die UI hängt sich über `GET …/turn/:turnId/resume` an den
   laufenden Turn und gibt die nicht gesendete Nachricht zurück ins Eingabefeld.
   Ablehnen statt Warten: eine wartende Nachricht liefe gegen eine Spec, die der
-  Operator noch nicht gesehen hat, und der Request bliebe bis zum Turn-Timeout
+  Administrator noch nicht gesehen hat, und der Request bliebe bis zum Turn-Timeout
   (15 min) offen. AutoFix überspringt einen Trigger auf einem belegten Draft,
   ohne einen Versuch zu verbrauchen.
 - **`POST /drafts/:id/turn/:turnId/stop`** (nur Owner, `404` sonst) bricht den
@@ -6845,12 +6845,12 @@ Kein Auflisten, keine Namenssuche, kein Graph-Aufruf.
   `undefined` außerhalb eines Turns, nach dessen Ende, ohne Erklärung, für eine nicht aktive
   Person oder eine Person eines nicht registrierten Mandanten. Fast Lane und Abo-CLI tragen den
   Schlüssel (noch) nicht → `undefined`.
-- **Offen:** Anzeige im Operator-UI (Store-Block `permissions.directory`, Text zum Update-Grund
+- **Offen:** Anzeige im Admin-UI (Store-Block `permissions.directory`, Text zum Update-Grund
   `adds_directory`) — `idaria-admin`; Wert-Slots der Vorlagen (zweiter Teil von ADR-0416) folgen
   getrennt.
 
-- **Operator-Direktversand (`operatorDirectSend@1`, ADR-0420).** Kernel-Dienst in
-  `src/channels/operatorDirectSend/` (`service.ts` Entscheidung, `policy.ts` Policy-Parser,
+- **Administrator-Direktversand (`adminDirectSend@1`, ADR-0420).** Kernel-Dienst in
+  `src/channels/adminDirectSend/` (`service.ts` Entscheidung, `policy.ts` Policy-Parser,
   `deliveryWindow.ts` Zeitfenster mit Sommerzeit, `grantStore.ts`/`sendLog.ts` Postgres-Stores,
   `wiring.ts` Veröffentlichung pro Aufrufer, `in_model_turn`-Erkennung, 90-Tage-Retention).
   Freigabe auf der Consent-Fläche: `GET/PUT /api/v1/admin/runtime/installed/:id/grants`, Schlüssel
@@ -6860,7 +6860,7 @@ Kein Auflisten, keine Namenssuche, kein Graph-Aufruf.
   `adds_direct_messages`. Run/Step liest der Dienst aus `conductor/actionScope.ts`, das
   `realStepEffects.ts` um jede Plugin-Aktion legt. Zustellung über `TargetedSendRegistry` als
   eigene Identität des Agenten, v1 nur Teams. Migration `0140` (`plugin_direct_message_grants`,
-  `operator_direct_sends`, partieller Unique-Index über `key_held`). Keine neue ENV-Variable.
+  `admin_direct_sends`, partieller Unique-Index über `key_held`). Keine neue ENV-Variable.
 
 - **Gebundene Uploads für Plugin-Tools (`turnUploads@1`, ADR-0415).** Kernel-Dienst in
   `src/turnUploads/` (`service.ts` Antwortreihenfolge und Bytes, `store.ts` Reichweiten-SQL,
@@ -6878,7 +6878,7 @@ Kein Auflisten, keine Namenssuche, kein Graph-Aufruf.
   (`user:<Kanal-User-Id>`), Turn-Schlüssel, Nachricht, Antwort-Id, Kanal-Unterhaltung, Datei;
   dazu erste Plugin-Lesung und Freigabe. Lesbar: Upload dieses Turns (Turn-Schlüssel oder
   Nachrichten-Id), Antwort auf eine zugestellte Nachricht dieses Plugins über diesen Agenten
-  (`operator_direct_sends`, gleiche Kanal-Unterhaltung) oder im Operator-Fenster; nie vor der
+  (`admin_direct_sends`, gleiche Kanal-Unterhaltung) oder im Administrator-Fenster; nie vor der
   Zuweisung (`agent_plugins.created_at`), nie freigegeben, nie über eine Aufbewahrung. Manifest:
   `permissions.turn_uploads: { media_types, max_bytes }` (≤ 25 MiB), Update-Grund
   `adds_turn_uploads`. Instanz-Einstellungen in `platform_settings`:
@@ -7118,8 +7118,8 @@ Kontext-Tail liest. Der Lesezugriff auf gespeicherte Turns ist per Test auf `tur
 - `GET /api/dev/graph/session/:scope`
 - `GET /api/dev/graph/neighbors?nodeId=...`
 
-Alle hinter `DEV_ENDPOINTS_ENABLED=true` **und** der Operator-Session
-(Issue #669 — vorher waren sie unauthentifiziert). Die Operator-Flächen
+Alle hinter `DEV_ENDPOINTS_ENABLED=true` **und** der Administrator-Session
+(Issue #669 — vorher waren sie unauthentifiziert). Die Administrator-Flächen
 (KG-Lifecycle, KG-Priorities, Plugin-Domains) hängen nicht mehr an diesem
 Flag, sondern liegen unter `/api/v1/admin/kg-*` bzw. `/api/admin/domains`.
 Siehe `docs/security-architecture.md` §10.
@@ -7389,7 +7389,7 @@ Users sofort (`users.session_version`, §3 „Serverseitiger Sitzungs-Widerruf�
 
 | Variable | Wirkung |
 |---|---|
-| `GRAPH_EMBEDDING_BACKFILL_ENABLED`, `GRAPH_EMBEDDING_BACKFILL_INTERVAL_MINUTES`, `GRAPH_EMBEDDING_BACKFILL_BATCH_SIZE`, `GRAPH_EMBEDDING_BACKFILL_MAX_ATTEMPTS` | Seeden die gleichnamigen Settings (`graph_embedding_backfill_*`) von `@idaria/knowledge-graph-neon`. `bootstrapKnowledgeGraphFromEnv` schreibt nur **gesetzte** Variablen und merkt sich im versteckten Key `_env_seeded`, welche Werte vom Boot stammen (`src/plugins/envSeededConfig.ts`). Ein vom Boot geschriebener Wert folgt der Variable bei jedem Boot (geändert oder, wenn die Variable wegfällt, entfernt → Plugin-Default). Speichert ein Operator den Wert im Store, gewinnt er; eine gesetzte Variable, die er überdeckt, loggt der Boot als `⚠ … is ignored`. Alt-Installationen ohne Marker: Werte gleich dem eingebauten Default (`true`/`5`/`20`/`5`, vom alten Migrationspfad immer geschrieben) zählen als Boot-Werte. Validierung in `config.ts` bleibt (Wert außerhalb des Bereichs stoppt den Boot). |
+| `GRAPH_EMBEDDING_BACKFILL_ENABLED`, `GRAPH_EMBEDDING_BACKFILL_INTERVAL_MINUTES`, `GRAPH_EMBEDDING_BACKFILL_BATCH_SIZE`, `GRAPH_EMBEDDING_BACKFILL_MAX_ATTEMPTS` | Seeden die gleichnamigen Settings (`graph_embedding_backfill_*`) von `@idaria/knowledge-graph-neon`. `bootstrapKnowledgeGraphFromEnv` schreibt nur **gesetzte** Variablen und merkt sich im versteckten Key `_env_seeded`, welche Werte vom Boot stammen (`src/plugins/envSeededConfig.ts`). Ein vom Boot geschriebener Wert folgt der Variable bei jedem Boot (geändert oder, wenn die Variable wegfällt, entfernt → Plugin-Default). Speichert ein Administrator den Wert im Store, gewinnt er; eine gesetzte Variable, die er überdeckt, loggt der Boot als `⚠ … is ignored`. Alt-Installationen ohne Marker: Werte gleich dem eingebauten Default (`true`/`5`/`20`/`5`, vom alten Migrationspfad immer geschrieben) zählen als Boot-Werte. Validierung in `config.ts` bleibt (Wert außerhalb des Bereichs stoppt den Boot). |
 | `MEMORY_SEED_DIR`, `MEMORY_SEED_MODE` | Seit #2299 nach derselben Regel (`memorySeedSeeds`, `seed_dir`/`seed_mode` von `@idaria/memory` bzw. `@idaria/memory-postgres`), bei jedem Boot. Ungesetztes `MEMORY_SEED_DIR` schreibt den Kernel-Default (aufgelöster Pfad `./seed/memory`) statt den Key zu löschen, weil der Plugin-Default (`memory-seed`) ein anderes Verzeichnis ist (`EnvSeed.fallback`, ADR-0264). |
 | `OLLAMA_BASE_URL`, `OLLAMA_EMBEDDING_MODEL`, `GRAPH_EMBEDDING_MAX_CONCURRENT` | Seit #2299 nach derselben Regel für `@idaria/embeddings` (`ollama_base_url`, `ollama_model`, `max_concurrent`), bei jedem Boot statt des alten „Env gewinnt, wenn gesetzt“. Ungesetzte URL entfernt eine Boot-URL (kein Client); `max_concurrent` fällt auf den Kernel-Default `2` zurück (Plugin-Default wäre 4). Alt-Werte ohne Marker, die dem gesetzten Env-Wert entsprechen, zählen als Boot-Werte. |
 | `TOPIC_CLASSIFIER_MODEL`, `TOPIC_UPPER_THRESHOLD`, `TOPIC_LOWER_THRESHOLD` | Seit #2299 nach derselben Regel für `@idaria/orchestrator-extras` (`fact_extractor_model`, `topic_classifier_model`, `topic_*_threshold`), bei jedem Boot statt nur bei der Erstinstallation. |
@@ -7424,7 +7424,7 @@ Die Schwellen der drei Schichten und die Reserve für Geräte-Cookies sind Konst
 
 | Variable | Wirkung |
 |---|---|
-| `AUTH_LOGIN_CLIENT_ADDRESS` | Woher der Limiter die Client-Adresse nimmt. `socket` (Default): der TCP-Peer, nicht fälschbar, gilt als geteilter Key (keine Client-Bremse); hinter einem Proxy teilen sich alle Clients dessen Adresse, das Geräte-Cookie trennt wiederkehrende Operatoren. `xff:<n>` (1..8): der n-te `X-Forwarded-For`-Eintrag von **rechts**, n = Zahl der vertrauenswürdigen Proxies davor, die die Client-Adresse an den Header **anhängen**. Compose hinter Caddy oder Traefik (hängen standardmäßig an) oder nginx mit `$proxy_add_x_forwarded_for`: `xff:1`, sofern nichts an diesem Proxy vorbei zum web-ui kommt; einmal mit ausgedachtem `X-Forwarded-For` prüfen, die Logzeile `[auth] login refused` muss die echte Adresse zeigen. `header:<name>`: ein Header, den die Edge **setzt**, genau eine Adresse. **Fly.io: `header:Fly-Client-IP`** (setzt `fly/middleware.fly.toml`), nicht `xff:1`: Fly stellt laut Doku die eigene IP der App rechts in `X-Forwarded-For`, damit hätten alle Clients denselben Key. Hinter Cloudflare `header:CF-Connecting-IP`, nur wenn die App nicht an Cloudflare vorbei erreichbar ist. Nie der linke `X-Forwarded-For`-Eintrag, den schreibt der Client. Ohne vorgeschalteten Proxy im Compose-Stack beim Default bleiben: Der web-ui-Proxy reicht den Header des Browsers unverändert durch, Next.js füllt ihn nur, wenn er fehlt. Ungültiger Wert → Config-Fehler beim Boot, leerer Wert = Default. Dieselbe Adresse keyt die Bremse auf falsche `ADMIN_TOKEN`-Bearer (`/api/admin/*`, security-architecture §10zb); bei `socket` gibt es dort keine Bremse. |
+| `AUTH_LOGIN_CLIENT_ADDRESS` | Woher der Limiter die Client-Adresse nimmt. `socket` (Default): der TCP-Peer, nicht fälschbar, gilt als geteilter Key (keine Client-Bremse); hinter einem Proxy teilen sich alle Clients dessen Adresse, das Geräte-Cookie trennt wiederkehrende Administratoren. `xff:<n>` (1..8): der n-te `X-Forwarded-For`-Eintrag von **rechts**, n = Zahl der vertrauenswürdigen Proxies davor, die die Client-Adresse an den Header **anhängen**. Compose hinter Caddy oder Traefik (hängen standardmäßig an) oder nginx mit `$proxy_add_x_forwarded_for`: `xff:1`, sofern nichts an diesem Proxy vorbei zum web-ui kommt; einmal mit ausgedachtem `X-Forwarded-For` prüfen, die Logzeile `[auth] login refused` muss die echte Adresse zeigen. `header:<name>`: ein Header, den die Edge **setzt**, genau eine Adresse. **Fly.io: `header:Fly-Client-IP`** (setzt `fly/middleware.fly.toml`), nicht `xff:1`: Fly stellt laut Doku die eigene IP der App rechts in `X-Forwarded-For`, damit hätten alle Clients denselben Key. Hinter Cloudflare `header:CF-Connecting-IP`, nur wenn die App nicht an Cloudflare vorbei erreichbar ist. Nie der linke `X-Forwarded-For`-Eintrag, den schreibt der Client. Ohne vorgeschalteten Proxy im Compose-Stack beim Default bleiben: Der web-ui-Proxy reicht den Header des Browsers unverändert durch, Next.js füllt ihn nur, wenn er fehlt. Ungültiger Wert → Config-Fehler beim Boot, leerer Wert = Default. Dieselbe Adresse keyt die Bremse auf falsche `ADMIN_TOKEN`-Bearer (`/api/admin/*`, security-architecture §10zb); bei `socket` gibt es dort keine Bremse. |
 | `AUTH_LOGIN_IPV6_PREFIX` | Wie viele führende Bit einer IPv6-Adresse einen Client ausmachen. Default `64`, erlaubt `32`–`64`. Ein /56 enthält 256 /64, ein /48 65.536, bei 64 jedes ein eigener Client-Key mit eigenem Burst. 56 oder 48 fasst so eine Zuteilung zu einem Key zusammen, aber auch fremde Clients, die sich eine teilen (Mobilfunk, Hoster). |
 | `AUTH_LOGIN_MAX_INFLIGHT` | Gleichzeitige argon2-Läufe (Anmeldung und Setup-Hash), danach 503 `auth.busy`; einer davon bleibt Browsern mit Geräte-Cookie vorbehalten (bei `1` keiner). Default `4`, erlaubt `1`–`16`. Jeder Lauf braucht 19 MiB und einen Thread des libuv-Pools (`UV_THREADPOOL_SIZE`, Default 4); mehr Slots als Pool-Threads stehen nur Schlange. 16 × 19 MiB ≈ 300 MiB. |
 
@@ -7432,7 +7432,7 @@ Die Schwellen der drei Schichten und die Reserve für Geräte-Cookies sind Konst
 
 | Variable | Wirkung |
 |---|---|
-| `MCP_STDIO_ENABLED` | `true`/`false`, Default `true` (Verhalten wie vor #1342). Ein stdio-MCP-Server startet seine Kommandozeile als Kindprozess der Middleware, mit deren OS-User, Dateisystem und Netz. `false` schaltet das ab: Anlegen wird mit 400 `mcp_stdio_disabled` / `code: stdio_disabled` abgelehnt, manuell (`POST /api/v1/operator/mcp-servers` mit `transport: stdio`) wie per Katalog-Import (`POST …/mcp-servers/from-registry`, der auf einen stdio-/`npx`-Eintrag auflöst). Bestehende stdio-Zeilen bleiben gespeichert, werden aber beim Verbinden abgewiesen (Discover → 502 `mcp_discover_failed` / `code: stdio_disabled`, Re-Scan aller Server, periodischer Re-Scan, Tool-Aufrufe zur Laufzeit); es wird kein Prozess gestartet. Der Compose-Stack setzt `false` (`middleware/compose.defaults.env`, ADR-0211, #1914): ein stdio-Kind läuft unter dem Middleware-User und kann `/proc/1/environ` (`VAULT_KEY`, `DATABASE_URL`) und `/data` lesen. Wieder einschalten mit `MCP_STDIO_ENABLED=true` in `middleware/.env`. |
+| `MCP_STDIO_ENABLED` | `true`/`false`, Default `true` (Verhalten wie vor #1342). Ein stdio-MCP-Server startet seine Kommandozeile als Kindprozess der Middleware, mit deren OS-User, Dateisystem und Netz. `false` schaltet das ab: Anlegen wird mit 400 `mcp_stdio_disabled` / `code: stdio_disabled` abgelehnt, manuell (`POST /api/v1/admin/mcp-servers` mit `transport: stdio`) wie per Katalog-Import (`POST …/mcp-servers/from-registry`, der auf einen stdio-/`npx`-Eintrag auflöst). Bestehende stdio-Zeilen bleiben gespeichert, werden aber beim Verbinden abgewiesen (Discover → 502 `mcp_discover_failed` / `code: stdio_disabled`, Re-Scan aller Server, periodischer Re-Scan, Tool-Aufrufe zur Laufzeit); es wird kein Prozess gestartet. Der Compose-Stack setzt `false` (`middleware/compose.defaults.env`, ADR-0211, #1914): ein stdio-Kind läuft unter dem Middleware-User und kann `/proc/1/environ` (`VAULT_KEY`, `DATABASE_URL`) und `/data` lesen. Wieder einschalten mit `MCP_STDIO_ENABLED=true` in `middleware/.env`. |
 | `MCP_STDIO_RUN_AS` | Optional, POSIX-Benutzername (#2306, ADR-0270). Jedes stdio-MCP-Kind startet über `sudo -n -E -H -u <user> --`; das Image setzt `idaria-mcp`, legt den System-User an und liefert die sudoers-Regel (`node ALL=(idaria-mcp) NOPASSWD:SETENV: ALL`, `!use_pty`, `runcwd=~`). Das Kind läuft unter eigener UID: kein Lesen von `/proc/1/environ` (`VAULT_KEY`, `DATABASE_URL`, Provider-Keys) und kein Zugriff auf `/data` (Entrypoint setzt `0700`). Gesetzt und der Wechsel klappt nicht (Probe `sudo … -- true`, Erfolg gecacht, Fehler 30 s): Connect wird mit `code: stdio_isolation_unavailable` abgewiesen (Discover → 502 `mcp_discover_failed`), kein Prozess, kein Fallback. Ungesetzt (from-source, Desktop): Kind läuft unter dem Middleware-User. Die Env des Kinds ist immer bereinigt: SDK-Basis + `LANG`/`LC_ALL`/`LC_CTYPE`/`TZ` + Config-Env der Zeile (`stdioLaunch`). Ein `/bin/sh`-Shim setzt `umask 077` und pro Server einen eigenen npm-Cache (`$HOME/.npm-cache/<sha256(id)[:16]>`); er ist zugleich Supervisor (#2329, ADR-0317): Server in eigener Prozessgruppe (`setsid`), bei SIGTERM oder totem sudo-Elternprozess TERM an die Gruppe, nach `MCP_STDIO_STOP_GRACE_S` (3 s) KILL — kein Waisenprozess unter `idaria-mcp`. Alle stdio-Server teilen den einen User und können gegenseitig ihre Config-Werte lesen (Restrisiko ADR-0270). Netz und CPU teilt das Kind weiter mit der Middleware. `GET /mcp-servers` meldet `stdioIsolationError`, wenn die Probe scheitert. |
 | `REGISTRY_URLS` | JSON-Liste `[{name,url,token?}]` der Plugin-Registries (Hub-Quellen). Wird **nur beim ersten Boot** gelesen (#1483): `seedRegistriesOnFirstBoot` schreibt die Liste nach `platform_settings` → `registry.list`; danach verwaltet Admin · Registries sie, und eine geleerte Liste bleibt über Neustarts leer. Ungesetzt → `registry.idaria.ai` (ADR-0365; ältere Instanzen mit `hub.idaria.ai` laden dort weiter); `'[]'` → Instanz ohne Registry (ZIP-Upload geht weiter). DB-loser Boot seedet weiterhin bei jedem Start. |
 | `REGISTRY_FETCH_TIMEOUT_MS` | Deadline für den Index-Abruf einer Registry, Body inklusive (#1458). Default `5000`, Werte über `8000` werden geklemmt, damit `GET /api/v1/store/plugins` unter dem 10-s-Budget der Web-UI (`RSC_FETCH_TIMEOUT_MS`) antwortet. Ergebnisse cacht `RegistryClient` pro Registry (5 min ok, 60 s Fehler), parallele Anfragen teilen einen Abruf, jede Admin-Änderung leert den Cache. Artefakt-Downloads haben eine eigene 120-s-Deadline. |
@@ -7445,7 +7445,7 @@ Die Schwellen der drei Schichten und die Reserve für Geräte-Cookies sind Konst
 | `PUBLIC_MCP_ENABLED` | `true`/`false`, Default `false`. Mountet `POST /api/v1/mcp` (auch mit einem abschließenden `/`). Aus: keine Route. `serverInfo.version` ist die Build-Version (`IDARIA_VERSION`, sonst `unknown`). Jede authentifizierte Anfrage landet im Usage-Log des Keys (`/admin/api-keys`, #1936). |
 | `PUBLIC_MCP_ALLOW_WITHOUT_PRIVACY_MASKING` | `true`/`false`, Default `false`. Ohne Privacy-Provider lehnt `tools/call` sonst jeden Aufruf ab. Nur für Installationen, deren freigegebene Tools nachweislich keine Personendaten tragen. |
 
-Die Outbound-Regel für operator-konfigurierte MCP-Ziele (Registry-URL, `http`-/`sse`-Endpoint) hat keine Env-Variable: Link-Local- und Cloud-Metadata-Ziele werden immer abgewiesen (400 bzw. 502 mit `code: blocked_host`), private und Loopback-Adressen bleiben erlaubt.
+Die Outbound-Regel für administrator-konfigurierte MCP-Ziele (Registry-URL, `http`-/`sse`-Endpoint) hat keine Env-Variable: Link-Local- und Cloud-Metadata-Ziele werden immer abgewiesen (400 bzw. 502 mit `code: blocked_host`), private und Loopback-Adressen bleiben erlaubt.
 
 ### Test-Schalter (nicht von der Middleware gelesen)
 
@@ -7588,12 +7588,12 @@ Details: `docs/security-architecture.md` §3b.
 ### Web-UI: Frame-Freigabe (`UI_FRAME_ANCESTORS`)
 
 Gelesen vom **web-ui**-Prozess, nicht von der Middleware:
-`web-ui/proxy.ts` setzt die Operator-UI-Header pro Request aus
+`web-ui/proxy.ts` setzt die Admin-UI-Header pro Request aus
 `web-ui/app/_lib/securityHeaders.ts`.
 
 | Variable | Wirkung |
 |---|---|
-| `UI_FRAME_ANCESTORS` | CSP-`frame-ancestors`-Quellenliste für alle Operator-Seiten, z. B. `"'self' https://teams.microsoft.com"` (ganzen Wert in doppelte Anführungszeichen setzen). Ungesetzt: `frame-ancestors 'none'` plus `X-Frame-Options: DENY`. Gesetzt: ersetzt `'none'`, `X-Frame-Options` entfällt, weil es keine Freigabeliste kennt. Ungültige Werte (`;`, `,`, andere Schlüsselwörter, Steuerzeichen) werden mit Warnung im web-ui-Log ignoriert, der Default bleibt. `/p/*` und `/bot-api/*` behalten immer die Header der Middleware. Pro Request gelesen, wirkt also ohne Rebuild auf einem veröffentlichten Image. |
+| `UI_FRAME_ANCESTORS` | CSP-`frame-ancestors`-Quellenliste für alle Administrator-Seiten, z. B. `"'self' https://teams.microsoft.com"` (ganzen Wert in doppelte Anführungszeichen setzen). Ungesetzt: `frame-ancestors 'none'` plus `X-Frame-Options: DENY`. Gesetzt: ersetzt `'none'`, `X-Frame-Options` entfällt, weil es keine Freigabeliste kennt. Ungültige Werte (`;`, `,`, andere Schlüsselwörter, Steuerzeichen) werden mit Warnung im web-ui-Log ignoriert, der Default bleibt. `/p/*` und `/bot-api/*` behalten immer die Header der Middleware. Pro Request gelesen, wirkt also ohne Rebuild auf einem veröffentlichten Image. |
 
 Details: `docs/security-architecture.md` §10h.
 
@@ -7612,7 +7612,7 @@ werden verweigert; was verweigert wurde, listet
 
 | Variable | Wirkung |
 |---|---|
-| `OPERATOR_TOOLS_DAILY_MODEL_CALLS` | Tagesbudget (Modellaufrufe pro 24 h) aller Operator-Jobs zusammen. Default `20000`. |
+| `ADMIN_TOOLS_DAILY_MODEL_CALLS` | Tagesbudget (Modellaufrufe pro 24 h) aller Administrator-Jobs zusammen. Default `20000`. |
 | `MAINTENANCE_DAILY_MODEL_CALLS` | Tagesbudget aller Maintenance-Runs zusammen (nur `embed`). Default `200000`. |
 | `IDARIA_CLI_PROFILE` | `auto` (Default), `isolated` oder `inherit`: Profil (`HOME` + `CLAUDE_CONFIG_DIR`) jedes Claude-CLI-Spawns. `auto` isoliert, wo der Login mitkommt (im Image ist `CLAUDE_CONFIG_DIR=/data/claude-cli` das Profil); bei einem macOS-Keychain-Login bleibt die Umgebung, der Boot sagt es (`[cli-profile] …`). Eine Instruktionsdatei (`CLAUDE.md`, `.claude/CLAUDE.md`) im Profil verweigert jeden Spawn. **Lokale Entwicklung:** läuft die Middleware in einer Shell, deren `CLAUDE_CONFIG_DIR` auf ein persönliches Claude-Verzeichnis mit `CLAUDE.md` zeigt (etwa aus einer Agent-Sitzung), `IDARIA_CLI_PROFILE=inherit` setzen oder `CLAUDE_CONFIG_DIR` leeren. **Vor dem Deploy:** prüfen, dass `/data/claude-cli` keine `CLAUDE.md` enthält. |
 
@@ -7700,7 +7700,7 @@ WEB_CHAT_UPLOADS_PER_ACCOUNT=200          # ADR-0333: Web-Chat-Uploads pro Accou
 # Conductor generic webhooks (issue #437) — Kill-Switch für POST /api/hooks/:endpointId.
 # Aus heißt seit #1707 **503 webhook.inbound_disabled** (vorher 200 {"outcome":"disabled"},
 # d.h. jeder Sender sah Erfolg); Zustand steht in der Boot-Log-Zeile und in
-# GET /api/v1/operator/conductors/webhooks/posture.
+# GET /api/v1/admin/conductors/webhooks/posture.
 CONDUCTOR_WEBHOOKS_ENABLED=true
 CONDUCTOR_WEBHOOK_MAX_DELIVERIES_PER_MINUTE=60   # Rate-Limit pro Endpoint (rolling minute)
 # Webhook-Hardening (#1707)
@@ -7727,7 +7727,7 @@ PUBLIC_SCHEME=auto                   # auto | https | http
 WEB_UI_PUBLIC_SCHEME=http            # liest web-ui: http | https
 WS_SESSION_FRAME_RECHECK_MS=5000    # 0..60000; 0 = jeder Frame wird geprüft
 # Agent-eigene Trigger (#2082, §3 „Agent-eigene Trigger“) — Instanz-Caps, kein Prompt hebt sie auf
-TRIGGERS_ENABLED=true               # false = nichts feuert (Live-Stopp: Kill-Switch /api/v1/operator/execution)
+TRIGGERS_ENABLED=true               # false = nichts feuert (Live-Stopp: Kill-Switch /api/v1/admin/execution)
 TRIGGER_TICK_MS=15000
 TRIGGER_LEASE_MS=1200000
 TRIGGER_ONE_SHOT_MAX_DAYS=90
@@ -7885,19 +7885,19 @@ Plugin-Setup-Felder des Orchestrators, **keine** Env-Variablen — gelesen in
 | `ai_disclosure_level_overrides` | `"telegram=concise,web=off"` | pro `ChannelKind` |
 | `ai_disclosure_locale` | z. B. `de`, `en` | Sprache der Kennzeichnung |
 | `ai_disclosure_assistant_name` | Freitext | Name in der Standardformulierung |
-| `ai_disclosure_operator_note` | Freitext | wörtlicher Zusatz **hinter** der Zeile |
+| `ai_disclosure_admin_note` | Freitext | wörtlicher Zusatz **hinter** der Zeile |
 
 Auslieferungszustand ohne jedes gesetzte Feld: `standard`, aktiv,
 `source: 'default'`. Drei Eigenschaften sind load-bearing:
 
-- **Sobald EIN Feld gesetzt ist, ist die gesamte Policy operator-sourced** — erst
+- **Sobald EIN Feld gesetzt ist, ist die gesamte Policy administrator-sourced** — erst
   das macht ein `off` überhaupt gültig. Ein Turn kann sich nicht selbst
   stummschalten.
 - **Unbekannte Kanal-Tokens und Stufen werden mit einer Warnung verworfen.** Ein
   stiller Drop läse sich als "Kennzeichnung konfiguriert", wenn sie es nicht ist.
 - **Nur `teams`/`slack`/`telegram` liefern heute pro Turn einen `channelKind`.**
   Ein Override für `email` oder `web` parst und wird angezeigt, wirkt aber nicht.
-  `/health` und das Operator-Dashboard weisen seit #648 darauf hin.
+  `/health` und das Administrator-Dashboard weisen seit #648 darauf hin.
 
 Die aufgelöste Haltung ist ablesbar: `GET /health` → `disclosure`, plus
 Boot-Warnung und Dashboard-Hinweis **nur** bei Abweichung vom Auslieferungszustand.
@@ -8238,7 +8238,7 @@ degradiert markiert und darf von keinem Consumer als Antwort gerendert werden:
   `composeTurnIncompleteText(locale, tools, ref)` (`@idaria/channel-sdk`) —
   dieselbe Locale-Mechanik wie die KI-Kennzeichnung, Default `de`. Text-only-
   Channels (Teams, Telegram, Mail) rendern damit lesbaren Text statt eines
-  Tags. Auch der Web-Chat zeigt diesen Text (also in der Operator-Locale, nicht
+  Tags. Auch der Web-Chat zeigt diesen Text (also in der Administrator-Locale, nicht
   der UI-Locale) und setzt aus den Event-Feldern nur eine UI-lokalisierte
   Warn-Überschrift darüber (`TurnIncompleteNotice`, `chat.turnIncomplete.*`).
   `web-ui/app/_lib/turnIncomplete.ts` parst den rohen Marker nur als Fallback;
@@ -8249,7 +8249,7 @@ degradiert markiert und darf von keinem Consumer als Antwort gerendert werden:
   serverseitig gerendert (`answerSource: 'privacy-render'`), bleibt diese
   Antwort stehen — die Notiz ersetzt sie nicht. `degraded`, `committedTools`
   und `correlationId` bleiben am Event.
-- Ein degradierter Turn zählt **nicht** als „letzter Turn ok" im Operator-Health
+- Ein degradierter Turn zählt **nicht** als „letzter Turn ok" im Administrator-Health
   (`routes/chat.ts`), **nicht** als `ok` im Public-API-Key-Audit
   (`chatRouter.ts`), und der Verifier überspringt ihn im Stream ganz (kein
   `verifier`-Event, `VerifierService.chatStream`). Seit ADR 0404 gilt das auch
@@ -8282,7 +8282,7 @@ endet auf dieselben drei Arten wie der Stream:
   markieren per WeakMap), `limit` = `TurnLimitError` (Iterationsgrenze, jetzt auf
   beiden Pfaden derselbe Catch, also bei committetem Tool ebenfalls degradiert)
   oder Abbruch durch den Aufrufer (`throwIfTurnAborted`), sonst `internal`.
-- **Operator-Aufzeichnungen** lesen das Original über `turnFailureDetail(err)`
+- **Administrator-Aufzeichnungen** lesen das Original über `turnFailureDetail(err)`
   (`@idaria/orchestrator`) plus Referenz: Workflow-Schritt (`runErrorFromThrow`,
   `detail.correlationId`/`turnStage`), Trigger-Firing, Routinen-Lauf, Status-
   Karte (`classifyTurnError`). Nutzer und Modell sehen es nie.
@@ -8365,7 +8365,7 @@ ziehen per Patch-Release nach.
 trägt die KI-Kennzeichnung zusätzlich zum Antworttext:
 
 - `SemanticAnswer.aiDisclosure` — strukturierter Marker (`text`, `level`, `locale`,
-  `source`, optional `operatorNote`), liegt an **jedem** Turn an, solange der
+  `source`, optional `adminNote`), liegt an **jedem** Turn an, solange der
   Betreiber die Kennzeichnung nicht auf `off` gesetzt hat. Auch am `done`-Event
   (`discloseDoneEvent`).
 - `SemanticAnswer.text` — dieselbe Zeile wird beim **ersten** Turn eines Scopes in
@@ -8448,7 +8448,7 @@ interniert heißt seit dem Tool-Error-Fix nicht ungeprüft (siehe den Absatz
 `LocalHelper.dispatch` (Fehler eines Tools *innerhalb* eines Helfer) und
 `Orchestrator.guardReplayResult` (fehlgeschlagener MCP-Input-Replay — der
 `McpManager` wirft nie, er liefert einen `Error: …`-String). Alle vier Guards
-sitzen an derselben Stelle: nach Intern-Exemption-Allowlist und Operator-Bypass,
+sitzen an derselben Stelle: nach Intern-Exemption-Allowlist und Administrator-Bypass,
 vor dem Internieren — und konsultieren **ein** Prädikat,
 `isGuardedControlFlowResult` (`toolErrorRedaction.ts`).
 
@@ -8529,7 +8529,7 @@ Jeder behandelte Fehler schreibt einen PII-freien Eintrag in
 Span-Typen); die volle Fehlermeldung samt Stack steht einmal im Server-Log
 unter `ref=<ref>` — der Turn-Korrelations-Id (#641, dieselbe wie in
 `<turn-incomplete ref="…">`), der Request-Id des Dispatcher-Callers oder einem
-frischen `err_…`-Token. Das Log ist die einzige Stelle, an der ein Operator den
+frischen `err_…`-Token. Das Log ist die einzige Stelle, an der ein Administrator den
 Treibertext noch findet. Die In-Tree-Wrapper, die `Error: ${err.message}`
 lieferten (die drei Tool-Bridges über `bridgedToolError`, Web-Search,
 Diagramme, Discussion, Transkription, `manage_routine`, `query_dataset`, die
@@ -8544,7 +8544,7 @@ steht unter der Ref im Log.
 **Absagen (`ToolRefusalError`, plugin-api 1.28.0, #1343)** sind die eine
 Exception, deren Text das Modell liest: Ein Plugin-Tool wirft sie, wenn es den
 Call NICHT ausgeführt hat und die Meldung selbst für das Modell formuliert hat
-(gesperrter Host, Ziel nicht erreichbar, eine Vorbedingung, die der Operator
+(gesperrter Host, Ziel nicht erreichbar, eine Vorbedingung, die der Administrator
 ändern muss). Erkannt wird sie am `name` (`'ToolRefusalError'`), nicht per
 `instanceof`, damit ein Plugin sie ohne Import werfen kann; dazu zählen die
 `ctx.http`-Sperren des Kernels (`HttpForbiddenError`,
@@ -8728,7 +8728,7 @@ Auslieferungs-Gate (`verifierDelivery.ts`, Regeln und Grenzen in
   hat Retry und Borderline-Resample und liefert bei einem nicht freigegebenen
   Endurteil dieselbe Notiz als `SemanticAnswer` (`answerSource`/
   `answerIsError` gesetzt, Anhänge und Karten entfernt).
-- Ein zurückgehaltener Turn zählt als `ok` (Operator-Health in `routes/chat.ts`,
+- Ein zurückgehaltener Turn zählt als `ok` (Administrator-Health in `routes/chat.ts`,
   API-Key-Audit in `chatRouter.ts`) — eine Policy-Entscheidung, kein Fehler;
   außer er ist zugleich `degraded`, dann bleibt er ein Fehler.
 - **Canvas-Skeleton:** deklariert der Basis-Agent
@@ -8857,7 +8857,7 @@ abgelehnt (Helfer kriegt `Error: hr_red_line_field — field \`wage\``
   erledigt, siehe Feature-Abschnitt; offen bleibt die Anzeige von Evidenz `declaration` (auch an
   einschließbaren Einträgen), `person_data_declarations` und `plugin_data.declarations_pending` im
   Plugin-Daten-View von `idaria-admin` sowie der Texte von `plugin_ledger_unreadable` und
-  `plugin_evidence_unavailable` in der Purge-Vorschau. (2) Operator-UI (U1 in `idaria-admin`):
+  `plugin_evidence_unavailable` in der Purge-Vorschau. (2) Admin-UI (U1 in `idaria-admin`):
   Abschnitt `pluginData` in der Purge-Vorschau, Zustand je Tabelle auf der Plugin-Seite (deklariert,
   keine Personendaten, nicht deklariert, umstritten), Texte der fünf Warnungen, von
   `plugin_data_busy` und des Aktivierungscodes `person_data_invalid`. (3) Deklarationen
@@ -8869,7 +8869,7 @@ abgelehnt (Helfer kriegt `Error: hr_red_line_field — field \`wage\``
   `conductor_runs.error_message`, `conductor_run_steps.error_message` und
   `conductor_workflow_incidents.error_message` und `acknowledged_by` (`users.id`): braucht eine KG-Methode „Name, E-Mail,
   Kanal-IDs einer Person“, ersetzt Treffer durch `runErrorSentence(code)` und zählt sie in der
-  Purge-Vorschau (auch idaria-admin). (2) Operator-UI (U2 in `idaria-admin`): Badge, Zähler,
+  Purge-Vorschau (auch idaria-admin). (2) Admin-UI (U2 in `idaria-admin`): Badge, Zähler,
   Quittieren, Link zur MCP-Verbindung bei `auth`. (3) Keine Push-Meldung an einen Menschen;
   eine Benachrichtigung ist eine spätere Entscheidung.
 - **Builder-Personenvorschläge in der UI (2026-12-08, #2591):** `templatePersonSuggestions` in
@@ -8890,11 +8890,11 @@ abgelehnt (Helfer kriegt `Error: hr_red_line_field — field \`wage\``
   Hub-Prüfung des `compat`-Minimums; `integration-pleo` erklärt Flag und Anforderung.
 
 - **Betreiberprozesse schreiben Kollegen an (ADR 0415, 0416, 0420) — Verträge stehen, Umsetzung
-  teilweise:** Offen: (1) `operatorDirectSend@1` (ADR 0420): Kernel-Dienst, Freigabe und
-  Sendeprotokoll stehen (Migration 0140, §3 „Operator-Direktversand“); offen sind Policy-Editor,
+  teilweise:** Offen: (1) `adminDirectSend@1` (ADR 0420): Kernel-Dienst, Freigabe und
+  Sendeprotokoll stehen (Migration 0140, §3 „Administrator-Direktversand“); offen sind Policy-Editor,
   Update-Grund `adds_direct_messages` und Sendeliste in `idaria-admin`. (2)
   `directoryPeople@1` (ADR 0416): Fassade gebaut (§3 „Verzeichnis-Fassade für Plugins“). Rest:
-  Anzeige im Operator-UI (`idaria-admin`: `permissions.directory` im Store-Block, Text zum
+  Anzeige im Admin-UI (`idaria-admin`: `permissions.directory` im Store-Block, Text zum
   Update-Grund `adds_directory`) — bis dahin stimmt „der Install-Schritt zeigt es“ aus ADR 0416
   nicht, also vor dem ersten Plugin, das die Erklärung trägt; Route/UI für die Instanz-Einstellung
   `directory_resolve_daily_limit` (heute nur per SQL); eine Grenze für veraltete
@@ -8919,17 +8919,17 @@ abgelehnt (Helfer kriegt `Error: hr_red_line_field — field \`wage\``
   `@idaria/canvas-publish` 0.1.0 und `@idaria/ui-orchestrator` 0.7.0 (eigener PR; Merge dort
   publiziert auf den Hub). (2) Mit dem nächsten plugin-api-Major `ctx.tools.register` einer
   Systemfunktion ablehnen statt nur protokollieren (`platform/systemFunctionTools.ts`).
-  (3) Operator-UI: im Install-Flow von `@idaria/canvas-publish` die Agenten anbieten, an die ein
+  (3) Admin-UI: im Install-Flow von `@idaria/canvas-publish` die Agenten anbieten, an die ein
   Canvas gebunden ist. (4) Die Namen `canvas_publish_*` sind nur per Name vertraut (Privacy-Guard-
   Producer-Liste, Canvas-Output-Allow-Set des Helpers); für `@idaria/canvas-publish` reservieren
   oder den Besitzer prüfen.
 
-- **Delegierter Teams-Sign-out (ADR 0403) — Rest:** Die Operator-UI (`byte5ai/idaria-admin`,
-  `revokeTeamsSignIn`) liest aus `DELETE /api/v1/operator/teams/sign-in` nur `signIn`. Offen:
+- **Delegierter Teams-Sign-out (ADR 0403) — Rest:** Die Admin-UI (`byte5ai/idaria-admin`,
+  `revokeTeamsSignIn`) liest aus `DELETE /api/v1/admin/teams/sign-in` nur `signIn`. Offen:
   nach dem Abmelden zeigen, dass die Tenant-Freigabe bleibt (`tenantGrant: 'unchanged'`), mit
   Link `adminConsentUrl`; Funktion umbenennen. Danach Pin-Bump hier.
 
-- **TLS-Vertrauen pro Plugin-Host (ADR-0395, #2381) — Reste:** (1) Operator-UI in
+- **TLS-Vertrauen pro Plugin-Host (ADR-0395, #2381) — Reste:** (1) Admin-UI in
   `idaria-admin`: im Freigaben-Bereich eines Plugins die genannten Hosts mit CA-Zertifikat
   (Upload/Einfügen, Fingerprint, Ablaufdatum, „greift nicht“) pflegen und das Budget
   `network_rate_limit_per_minute` in der Rechte-Übersicht zeigen; bis dahin per
@@ -8942,8 +8942,8 @@ abgelehnt (Helfer kriegt `Error: hr_red_line_field — field \`wage\``
   des Mandanten-Sign-ins an jede Chat-Installation und -Entfernung
   (`platform/teamsDelegatedChatActor.ts`, eingespeist in `getTeamsProvisioner`); Connector
   >= 0.14.0. Offen: (1) Teams nennt dann immer die angemeldete Person, auch bei Installationen
-  anderer Operatoren und beim Co-Invite — eine Anmeldung je Operator wäre das genaue Gegenstück
-  (bewusst nicht gebaut, ADR-0392 Option D). (2) Operator-UI: `actor` und
+  anderer Administratoren und beim Co-Invite — eine Anmeldung je Administrator wäre das genaue Gegenstück
+  (bewusst nicht gebaut, ADR-0392 Option D). (2) Admin-UI: `actor` und
   `delegatedFallbackReason` der Chat-Installation anzeigen und den Sign-in-Status
   `coversChatInstall` mit „neu anmelden“-Hinweis zeigen.
 
@@ -8953,25 +8953,25 @@ abgelehnt (Helfer kriegt `Error: hr_red_line_field — field \`wage\``
   `ConversationCoInviteProvider` je Plugin — Teams braucht nur `botChannelKey` und `scopeId`
   (Team-Id) im Ereignis, den Provider stellt der Kernel; Slack
   (`conversations.join` als Mitglieds-App, sonst `conversations.invite`), Discord und Telegram
-  (`needs_human` mit Einladungslink); bis dahin lädt kein Kanal mit. (2) Operator-UI in
+  (`needs_human` mit Einladungslink); bis dahin lädt kein Kanal mit. (2) Admin-UI in
   `idaria-admin`: Team-Kante im Organigramm, Mitglieder am Agenten pflegen, Protokoll der
-  Mit-Einladungen mit Link bei `needs_human`. (3) Kein vom Operator ausgelöster zweiter Versuch
+  Mit-Einladungen mit Link bei `needs_human`. (3) Kein vom Administrator ausgelöster zweiter Versuch
   für eine Unterhaltung, in der die Leitung schon ist; heute versucht es das nächste `bot_added`
   der Leitung erneut. (4) Verfügbarkeit wird gegen die einladende Person geprüft, nicht gegen
   alle Teilnehmer der Unterhaltung (bewusst, ADR-0386).
 - **Raum-Zugriff durch Einladung (ADR-0389) — Reste:** (1) Schalter je Agent: „wird nicht per
   Einladung weitergegeben“ (Owner: später). (2) Kanal-Plugins: `MembersAddedEvent.addedBy` füllen
   (Teams: `conversationUpdate.from` bei `membersAdded`), sonst bleibt jede später hinzugefügte
-  Person unabgedeckt. (3) Operator-UI in `idaria-admin`: Liste `GET …/room-access` auf der
+  Person unabgedeckt. (3) Admin-UI in `idaria-admin`: Liste `GET …/room-access` auf der
   Agentenseite mit Zurücknehmen und Neu-Lesen. (4) Live-Mitschnitt von `from` bei einer
   Graph-Installation in Teams.
 - **Prompt to Belegschaft, Folgeschritte (ADR-0385):** Entfernen und Umbenennen per Plan; `expected_revision` in den Schritten (ADR-0277); Team-Schritte an die Team-Route anschließen, sobald sie steht; Entwurfs-Karten direkt auf der Canvas-Zeichnung statt im eigenen Fenster.
 
 - **Agent-Teams, Reste aus #2459:** Token bindet das Ziel einer Default-Agent-Zeile nicht
   (2f, optional); Team-Revision wird vor `addMember` vergeben (ADR-0384 Punkt 5; durch die
-  Broad-Reach-Sperre für parallele Team-Routen weitgehend geschlossen); Operator-Notiz einer
+  Broad-Reach-Sperre für parallele Team-Routen weitgehend geschlossen); Administrator-Notiz einer
   Installation ohne Lauf-Id (ein scheiternder erster Lauf verwirft die Notiz eines zweiten
-  Operators); Broad-Reach-Sperre nur im Prozess (ADR-0401).
+  Administrators); Broad-Reach-Sperre nur im Prozess (ADR-0401).
 
 - **Standard-Ansprechpartner nur mit Basis-Modulen (ADR-0366) — Reste:** Kernel und API stehen
   (Basis-Liste und `kernel:<capability>`-Grants in `kernelCapabilities.ts`, Live-Prüfung des
@@ -8984,12 +8984,12 @@ abgelehnt (Helfer kriegt `Error: hr_red_line_field — field \`wage\``
 - **`ctx.tools.invoke` nur innerhalb eines Grants (ADR-0393) — Reste:** (1) `ui-orchestrator`
   in `idaria-ui-support` nennt den Agenten des Canvas-Turns (`{ agentId }`) und wird
   veröffentlicht; bis dahin fehlen dem Canvas Fast-Path, Refresh, Zeilendetails und native
-  deterministische Aktionen. (2) Operator-Grant für Kernel-Capabilities ohne Agent (ADR-0407).
+  deterministische Aktionen. (2) Administrator-Grant für Kernel-Capabilities ohne Agent (ADR-0407).
   (3) Übrige veröffentlichte Services gegen dieselbe Regel prüfen. (4) `agentToolInvoker@1`
   stilllegen: erledigt mit #2508. (5) Weiteren Kernel-Code, der
   „welcher Agent“ fragt, auf den Agenten-Turn des Kernels umstellen.
 
-- **Operator-UI im eigenen Repo (ADR 0364) — Reste:** Deploy-Key
+- **Admin-UI im eigenen Repo (ADR 0364) — Reste:** Deploy-Key
   `IDARIA_ADMIN_DEPLOY_KEY` (read-only, auf `byte5ai/idaria-admin`) als Repo-Secret
   anlegen; die Required-Checks `web-ui (lint + typecheck + vitest)`,
   `audit (high+critical block) (web-ui)` und `web-ui (build, no push)` aus der
@@ -9032,7 +9032,7 @@ abgelehnt (Helfer kriegt `Error: hr_red_line_field — field \`wage\``
 
 - **Telegram-Plugin-Teile von #1993/#1998/#2001** (W19-27p): Multipart-Upload über
   `CoreApi.readAttachment` mit sichtbarer Fehlernotiz, `dm_policy` als Enum mit Fail-closed auf
-  `pairing`, `ChannelKeyDirectory` für `/operator/channels`.
+  `pairing`, `ChannelKeyDirectory` für `/admin/channels`.
 - **Kernel-Pool-Rest (#2240, ADR-0215).** Der OAuth-Fan-out
   (`fanOutProviderOAuthTokens`) und der Back-compat-Key-Seed von `/setup`
   (`anthropicKeyConsumers`) schreiben weiter Kopien in die Scopes von Verifier und
@@ -9101,7 +9101,7 @@ abgelehnt (Helfer kriegt `Error: hr_red_line_field — field \`wage\``
   - **S5 Rückfrage + Diskretion (#2047, #2079): Kernel gebaut**, siehe Abschnitt
     „Rückfrage statt Delegation + Diskretion“ am Ende; Residuen dort unter „Offen“
     (Existenz-Probe, Streaming-Ausgang, CLI-Pfad, MCP in Rückfragen,
-    Offenlegungsstufen auf Capability-Grants, Operator-UI für Leserschaften).
+    Offenlegungsstufen auf Capability-Grants, Admin-UI für Leserschaften).
 
 - **Plugin-Grenze + Modell-Gateway (#2053, Epic #2042): Expand-Schritt S3a
   und Contract-Schritt S3b im Kernel (plugin-api 1.83.0).** S3b: Pakete der
@@ -9489,7 +9489,7 @@ laufen. Ein neuer Modellaufruf außerhalb des Turns gehört in §6f. Offen:
   pinnen oder das Template ins Image legen.
 - **MCP-Server per `npx` ohne Version.** Der MCP-Katalog schreibt
   `npx -y -- <paket>`; jeder Connect kann eine neuere Paketversion ziehen. Die
-  Version aus dem Registry-Eintrag mitschreiben oder den Operator beim Import
+  Version aus dem Registry-Eintrag mitschreiben oder den Administrator beim Import
   darauf hinweisen.
 - **Texte außerhalb dieses Repos.** Marketing-Site und Hub-Beschreibungen tragen
   die alten Aussagen (signierte Plugins, jede Antwort geprüft, nichts verlässt
@@ -9515,7 +9515,7 @@ laufen. Ein neuer Modellaufruf außerhalb des Turns gehört in §6f. Offen:
   (`turnReceiptCounters()` in `src/receipts/store.ts`), kein Endpunkt meldet
   ihn. Ein werfendes `finalize()` zählt gar nicht (ein Turn, der wirft oder
   vor `done` endet, wird seit #1267 über `closeUndeliveredPass` trotzdem
-  finalisiert). Zähler auf einer Operator-Oberfläche ausgeben und den
+  finalisiert). Zähler auf einer Administrator-Oberfläche ausgeben und den
   `finalize()`-Fall mitzählen; erst dann darf das README „gezählt“ sagen.
 - **Channel-Verlauf und gerenderte Realwerte — erledigt.**
   `maskPriorTurnsForWire` maskiert jede wiederholte Assistant-Antwort über
@@ -9579,7 +9579,7 @@ laufen. Ein neuer Modellaufruf außerhalb des Turns gehört in §6f. Offen:
   Modell-Aufruf. Der Capture-Filter bewertet `TurnIngest.maskedView`
   (`@idaria/plugin-api` 1.24.0), also den Turn so, wie das Modell ihn sah;
   der gespeicherte Turn behält die Realwerte. Seit #1540 maskiert der Scorer
-  selbst über `createJobPrivacy`, also auch der vom Operator gestartete
+  selbst über `createJobPrivacy`, also auch der vom Administrator gestartete
   Backfill (`bulkPromotion.ts`) und der Scratch-Promotion-Reaper.
 - **Provenienz-Backfill für Altbestände (#1540): erledigt, detektorbasiert.**
   `scripts/backfill-unprotected-provenance.ts --before <Deploy von #1587>`
@@ -9597,7 +9597,7 @@ laufen. Ein neuer Modellaufruf außerhalb des Turns gehört in §6f. Offen:
   `maskPromptForWire` blockiert nur bei `blocked`. Namen, die nur C1 findet,
   gehen ungemaskt ans Modell, und die `PrivacyReceipt` zeigt den Degrade
   nicht. Code-Unit: den Degrade in die Receipt schreiben und eine
-  Operator-Einstellung anbieten, die bei konfiguriertem, aber ausgefallenem
+  Administrator-Einstellung anbieten, die bei konfiguriertem, aber ausgefallenem
   C1 die Anfrage blockiert, wie ein gescheitertes C0; Test mit einem
   werfenden Fake-Detektor. Danach Manifest-Hilfe (`mask_user_prompt`,
   `c1_detector_url`), `.env.example` und §6f nachziehen.
@@ -9646,7 +9646,7 @@ ein Update auf ein beliebiges Release-Tag anstoßen. Offen:
 - **Kein Downgrade über das Update-Token.** `POST /api/v1/admin/update`
   (`routes/adminUpdate.ts`) lehnt nur das laufende Release ab, der Sidecar
   (`config.mjs`, `TAG_RE`) prüft nur die Form des Tags. Ein
-  „nicht älter als laufend“-Gate (mit ausdrücklichem Operator-Override für echte
+  „nicht älter als laufend“-Gate (mit ausdrücklichem Administrator-Override für echte
   Rollbacks) fehlt. Für **Plugin-Pakete** existiert dieses Gate seit #1455
   (`package.downgrade_blocked` + `allow_downgrade`, siehe §3); der Host-Updater
   ist das offene Gegenstück und könnte `plugins/versionDirection.ts`
@@ -9662,9 +9662,9 @@ ein Update auf ein beliebiges Release-Tag anstoßen. Offen:
   nicht auf Rootless Docker, Podman oder Docker Desktop. Wer das Overlay dort
   betreibt, führt den Check aus `docs/upgrading.md` aus.
 
-### Operator-UI-Header und Sandbox-Limits — bewusst offen gelassen (Security-Doku §3b, §10h)
+### Admin-UI-Header und Sandbox-Limits — bewusst offen gelassen (Security-Doku §3b, §10h)
 
-- **Keine Script-Policy in der Operator-UI.** Die CSP enthält nur
+- **Keine Script-Policy in der Admin-UI.** Die CSP enthält nur
   `frame-ancestors`, `object-src` und `base-uri`. Der nächste Schritt wäre eine
   Nonce pro Request aus `web-ui/proxy.ts` für `script-src`; das zwingt aber jede
   Seite in dynamisches Rendering und muss vorher gemessen werden. `style-src`
@@ -9687,14 +9687,14 @@ ein Update auf ein beliebiges Release-Tag anstoßen. Offen:
   der Limiter nicht: Ein generiertes Token hat 192 Bit, ein selbst gesetztes aber nur
   mindestens 16 Zeichen.
 - **Token vorab erzeugen in `fly/deploy.sh` und `render.yaml`.** Heute holt der
-  Operator das generierte Token aus `fly logs` bzw. dem Render-Log. Ein beim Deploy
+  Administrator das generierte Token aus `fly logs` bzw. dem Render-Log. Ein beim Deploy
   erzeugtes `ADMIN_SETUP_TOKEN`, wie schon `VAULT_KEY`, würde den Schritt sparen.
 
 ### Routine-Karten: identitätslose Klicks schon im Teams-Adapter ablehnen (#1029 follow-up)
 
 Seit 2026-09-30 lehnt der Kernel `RoutinesIntegration.handleRoutineAction` ohne
 verwendbaren `actor` ab (`RoutineActorRequiredError`, `routineCardActor.ts`) — kein
-Rückfall mehr auf den Turn-Kontext oder auf `{ kind: 'operator' }`. channel-teams
+Rückfall mehr auf den Turn-Kontext oder auf `{ kind: 'admin' }`. channel-teams
 schickt `actor` seit 0.26.1, lässt ihn aber ganz weg, wenn `tenantId` oder die
 User-ID fehlt, und ruft den Kernel trotzdem. Dann sieht der Nutzer die generische
 Kernel-Absage, und im Log steht eine `[security] REFUSED …`-Zeile, obwohl nur der
@@ -9807,7 +9807,7 @@ Stand nach dem Fix „Tool-Fehler an den Dispatch-Nähten“ (§11,
   für ein Steuerzeichen (`… control character U+0001 …`) kommt als
   `U[masked:phone]` beim Modell an, weil C0 `+0001` als Telefonnummer liest.
 - **Abo-CLI-Pfad** läuft seit ADR-0195 (#2239) mit eigenem Privacy-Handle; die
-  Builder-/Preview-Helfer laufen als Operator-Jobs außerhalb des Shields
+  Builder-/Preview-Helfer laufen als Administrator-Jobs außerhalb des Shields
   (ADR-0196).
 - **Öffentlicher MCP-Endpunkt, Helfer:** das Gate redigiert keine
   Tool-Fehler, also sieht der Helfer eines Domain-Tools innere
@@ -10050,7 +10050,7 @@ seit #2545 entfernt, siehe unten) antwortete wie die Kopie in `idaria-integratio
 Person, `managerName` einer Abteilung). Der Privacy Shield v4 wendet eine
 Deklaration nur auf Spalten des einen Datensatz-Arrays an
 (`v4/declaredPii.ts`); unter `extras.*` griff sie nie. Journal-, Konto- und
-Abteilungsnamen berührt die Deklaration nicht (Klassifikator und Operator-Einträge
+Abteilungsnamen berührt die Deklaration nicht (Klassifikator und Administrator-Einträge
 entscheiden wie bisher). Der CRM-Scope hat keinen Graph-Lookup (ADR 0421 §6).
 
 **Seit #2545 gibt es die Kernel-Kopie nicht mehr.** `@idaria/verifier` exportiert
@@ -10164,7 +10164,7 @@ Broker erreichbar macht, bzw. gehören in die Credential-Anlage (#778 S2):
   Host beim Anlegen validieren (heute erst beim Request als
   `invalid-broker-declaration`).
 - **Standard-`fetch` ist nicht `guardedOutboundFetch`.** Bewusst: der Host
-  ist vom Operator deklariert und muss exakt passen, Intranet-Ziele sind
+  ist vom Administrator deklariert und muss exakt passen, Intranet-Ziele sind
   erlaubt. Mit S3b prüfen, ob ein per-Credential-Opt-in für den SSRF-Guard
   nötig ist.
 
@@ -10187,7 +10187,7 @@ Bewusst akzeptiert, Security-Eintrag in `docs/security-architecture.md` §3a:
 - **`checkDeliverable` liest "Datei fehlt" als "Chat gelöscht"** und pausiert die Routine.
   Existiert der Chat nur im Browser (sein erster PUT scheiterte), wird eine gültige Routine
   pausiert. Gleiches nach jedem Neustart mit `MEMORY_BACKEND=inmemory` (oder persistierter
-  Operator-Wahl `inmemory`): alle Chat-Sessions sind weg, der erste Fire vor einem Reload
+  Administrator-Wahl `inmemory`): alle Chat-Sessions sind weg, der erste Fire vor einem Reload
   pausiert. Abhilfe: Tombstone beim `DELETE` oder nicht-pausierender Fehler bei bloßem Fehlen.
 - **Konkurrierendes Umbenennen bei nicht synchronisiertem Titel.** Hält dieser Browser ein
   Umbenennen, dessen PUT scheiterte (`titleUnsynced`), und hat ein anderes Gerät den Chat
@@ -10227,7 +10227,7 @@ danach frei umformuliert werden.
 S1 bindet `/api/v1/admin/credential-asks` an die Session
 (`sessionOf(req).idaria_user_id`), leitet den Owner eines Asks aus dem Owner des
 Credentials ab und lässt nur diesen Owner approven/denyen (D2: kein
-Operator-Break-Glass). Daraus folgt eine Vorgabe für alles, was künftig
+Administrator-Break-Glass). Daraus folgt eine Vorgabe für alles, was künftig
 Credentials anlegt (Create-Route, Admin-UI): der Owner eines
 `personal`-Credentials **muss** als `user:<idaria_user_id>` gespeichert werden —
 nicht als `sub`/E-Mail, nicht als `group:`. Sonst stimmt kein Session-Principal je
@@ -10254,7 +10254,7 @@ prüft die Mounts im Quelltext der Composition Root.
 | `/admin/skills` | `GET /api/v1/admin/skills`, `POST /:skillId/promote` | `promotable` = `published` und Owner gesetzt; Prüfung/Veröffentlichung hat weiter keine Route (ADR-0068) |
 | `/admin/sandboxes` | `GET /api/v1/admin/sandboxes`, `POST /reap`, `POST /teardown` (`routes/adminSandboxes.ts`) | Registry kommt aus `sandbox_registry` (der Orchestrator-Plugin schreibt sie nur mit Graph-Pool); Sweep ist manuell, persistente Sandboxes nie; ohne Pool 503 |
 | `/admin/published-apps` | `GET /api/v1/admin/publish/apps`, `/apps/:appId/versions` (`routes/adminPublish.ts`, `services/publishAppCatalog.ts`) | nur lesend, nur Postgres; Rollback bleibt beim Tool |
-| `/operator/agents/:slug?tab=tools` (Abschnitt „Zugangsdaten“) | `GET/PUT/DELETE /api/v1/operator/agents/:slug/credential-grants[/:credentialId]` aus #2319 | benannte Credentials für `credentialBroker@1`; Angebot = aktive Keychain-Einträge ohne Grant; die Reach zeigt `credential_hosts` |
+| `/admin/agents/:slug?tab=tools` (Abschnitt „Zugangsdaten“) | `GET/PUT/DELETE /api/v1/admin/agents/:slug/credential-grants[/:credentialId]` aus #2319 | benannte Credentials für `credentialBroker@1`; Angebot = aktive Keychain-Einträge ohne Grant; die Reach zeigt `credential_hosts` |
 
 Entscheidungen: ADR-0360 (Keychain-Admin) und ADR-0361 (Sandbox-Registry, manueller
 Sweep; löst ADR-0055 teilweise ab). Audit-Aktionen: `credential.revoke`, `credential.grant_revoke`, `skill.promote`,
@@ -10335,7 +10335,7 @@ hat keinen Lock); ein globaler Reaktivierungs-Lock wäre ein eigener Schritt.
 Ein Hub-Plugin darf seinen Provider unter einer **built-in** ID registrieren
 (`@idaria/plugin-llm-anthropic` liefert `id: anthropic`) und ersetzt damit den
 gebündelten Deskriptor komplett: baseURL, Wire-Format und Modelle bedienen diese
-ID, solange das Plugin installiert ist — der Operator-Key bleibt im Vault unter
+ID, solange das Plugin installiert ist — der Administrator-Key bleibt im Vault unter
 der Provider-ID. Die Registrierung loggt das jetzt als WARNING (vorher
 lautlos). `LlmProviderCatalog` hält die gebündelten Deskriptoren als
 **Base-Layer**: `registerBase` (von `registerBuiltinLlmProviders` benutzt) merkt
@@ -10485,7 +10485,7 @@ irgendwohin geht. Bewusst offen:
 - **Kein externer Zugriff auf die eingebettete Datenbank.** Beide Passwörter
   bleiben verschlüsselt in `secrets.enc`, und kein unterstützter Weg gibt sie
   heraus; ein lokales Werkzeug (psql, ein GUI-Client) kommt nicht mehr an die
-  Daten. Wird das gebraucht, wäre ein Operator-Export des Kernel-DSN hinter
+  Daten. Wird das gebraucht, wäre ein Administrator-Export des Kernel-DSN hinter
   einer Bestätigung im Hilfe-Menü die Ergänzung.
 - **Migration und Laufzeit teilen sich eine Rolle.** `idaria_kernel` besitzt
   die Datenbank und führt Kern- und Plugin-Migrationen aus, beim Boot und bei
@@ -10577,7 +10577,7 @@ Shell sie nicht einschalten kann. Offen:
 - **Semantisches Gedächtnis als echter Opt-in.** Darf nur mit Verdrahtung
   zurück in den Wizard: Gewichte-Download aus der Shell heraus (heute nur über
   die Admin-Route `POST /api/v1/admin/embedding-provider/local-model/fetch`,
-  also mit Operator-Session), danach Selbst-Reaktivierung des Adapters,
+  also mit Administrator-Session), danach Selbst-Reaktivierung des Adapters,
   Neubewertung des Embedding-Gates und ein Readiness-Signal auf `/health`, das
   die Shell prüft — plus ein `supervisorKernelEnv`-Test, der das pinnt.
 - **Diagramme** brauchen eine Owner-Entscheidung: gehosteter Renderer (ein
@@ -10948,7 +10948,7 @@ verteidigen.
 ### Phase 9 — Proper Auth für Dev-Endpoints — ✅ erledigt (#669, #1350)
 
 Erledigt durch #669: Statt eines `DEV_TOKEN` laufen alle `/api/dev/*`-Routen
-hinter dem `/api`-Session-Gate (Operator-Login). `DEV_ENDPOINTS_LOOPBACK_ONLY=true`
+hinter dem `/api`-Session-Gate (Administrator-Login). `DEV_ENDPOINTS_LOOPBACK_ONLY=true`
 bindet seit #1350 das ganze `/api/dev`-Präfix an Loopback, auch die
 Plugin-Route `/api/dev/memory`. Die Flag bleibt Dev-Scaffolding und auf
 deployten Umgebungen aus. Unter `NODE_ENV=production` ist das Präfix seit
@@ -11000,7 +11000,7 @@ Kurzfassung:
   sind bare names (`platformIdentity`, `crossChannelConversationMemory`),
   Capability-Refs mit `@major` nur im Manifest.
 - Vier Plugins als Provider, je Neon + Inmemory-Sibling pro Capability;
-  Mutual-Exclusion pro Capability — Operator wählt Neon für Prod,
+  Mutual-Exclusion pro Capability — Administrator wählt Neon für Prod,
   Inmemory für CI / Smoke / Local-Dev. Pattern analog
   `harness-knowledge-graph-neon` / `-inmemory`. Inmemory-Sibling ist
   explizit nur Single-Process; Multi-Pod-Setups erfordern Neon.
@@ -11078,7 +11078,7 @@ Admin-UI unsichtbar UND unlöschbar:
 ### Offen — Was `agents.privacy_profile = 'strict'` bedeuten soll (#978-Follow-up)
 
 Stand #978: Die Spalte ist **reserviert, nicht wirksam**. Sie wird
-persistiert, von der Operator-API gemeldet und im UI angezeigt, aber kein
+persistiert, von der Administrator-API gemeldet und im UI angezeigt, aber kein
 Runtime-Pfad liest sie. `AgentRuntimeConfig` hat kein Posture-Feld, und nichts
 verzweigt auf `'strict'`. Eine Änderung ist seit #978 ein Metadaten-`update` in
 `applyDiff.ts` und kein `rebuild` mehr. Die Migration `0061` schreibt den
@@ -11102,7 +11102,7 @@ Randbedingungen für jede Variante:
   diese Grenze überleben, sonst gilt `strict` nur für den äußersten Turn.
 - Der Onboarding-Seed legt den Fallback-Agent mit `'strict'` an
   (`registry/onboarding.ts`). Sobald `strict` etwas erzwingt, ist Masking für
-  den produktiven Fallback-Agent **ohne Operator-Aktion** an. Das braucht
+  den produktiven Fallback-Agent **ohne Administrator-Aktion** an. Das braucht
   entweder einen Daten-Backfill oder eine bewusste Release-Notiz.
 - Wird `strict` wirksam, muss `privacy_profile` in `runtimeChangeReasons`
   zurück (sonst greift die Änderung erst nach dem nächsten Neustart), und die
@@ -11153,7 +11153,7 @@ Ein frischer Checkout braucht diese `dist/`-Exports auch für Tests.
 
 `.agents/setup` bereitet den Snapshot vor: Node aus der Root-`.nvmrc` für
 den Kernel, Node 24.22.2 für Desktop-Checks, npm-Abhängigkeiten beider
-Lockfiles (das Operator-UI liegt seit ADR 0364 in `byte5ai/idaria-admin`) mit Dev-/Optional-Paketen, den vollständigen Middleware-/Workspace-Build,
+Lockfiles (das Admin-UI liegt seit ADR 0364 in `byte5ai/idaria-admin`) mit Dev-/Optional-Paketen, den vollständigen Middleware-/Workspace-Build,
 native SQLite-/Sharp-Probes sowie Docker Compose und Buildx. Installationen
 nutzen auf beiden Node-Versionen das mit Node 22 gelieferte npm, damit Desktop-
 Install-Skripte nicht von neueren npm-Approval-Defaults übersprungen werden.
@@ -11298,11 +11298,11 @@ Der Channel-Directory-Contract (`@idaria/channel-sdk` 0.2.0,
 Display-Namen, vom Channel-Plugin aufgelöst — Teams macht das via
 Microsoft Graph) und `memberCount` (ungecappte Gesamtzahl). Der Kernel
 reicht beide durch `ChannelDirectoryRegistry.listAll()` →
-`GET /api/v1/operator/channels` (`members` / `member_count`) und cappt
+`GET /api/v1/admin/channels` (`members` / `member_count`) und cappt
 dabei hart (max. 16 Namen à 120 Zeichen, negative Counts verworfen) —
 Plugins sind untrusted. Das Channels-Dashboard (web-ui, auch eingebettet
-in `/operator/agents`) rendert daraus eine "Mitglieder: …"-Zeile
-(i18n-Keys `operatorChannels.membersLine` / `membersMore`).
+in `/admin/agents`) rendert daraus eine "Mitglieder: …"-Zeile
+(i18n-Keys `adminChannels.membersLine` / `membersMore`).
 
 Die eigentliche Graph-Auflösung (Group-Chat-Topic, Chat-/Team-Members,
 Org-Name für den Catch-all) lebt im Plugin-Repo
@@ -11315,7 +11315,7 @@ Application-Permissions (Admin-Consent im Tenant): `Chat.Read.All`,
 
 ## Agent Factory: Teams-Identity-Provisioning (W1a, 2026-08-26)
 
-Epic #860, Wave W1a. Ein Agent bekommt per Operator-API eine eigene Microsoft-Teams-
+Epic #860, Wave W1a. Ein Agent bekommt per Administrator-API eine eigene Microsoft-Teams-
 Identität — Entra-App-Registration → Azure Bot → Teams-App-Package → Tenant-Katalog →
 Team-Install — ohne dass die Middleware selbst je Graph/ARM spricht.
 
@@ -11328,7 +11328,7 @@ Team-Install — ohne dass die Middleware selbst je Graph/ARM spricht.
 | Accessor | `middleware/src/platform/teamsProvisionerService.ts` | Einzige `serviceRegistry.get('teamsProvisioner')`-Stelle (KERNEL_SERVICE_CALLER), gespiegelter Connector-Contract v0.3.1 (inkl. `getCatalogApp`), Duck-typed Error-Guards, Secret-Stripping, SingleTenant-Guard, `buildTeamsBotMessagingEndpoint()` → `https://<base>/api/teams/<botSlug>/messages`. |
 | Job-Runner | `middleware/src/services/teamsProvisioningJob.ts` | Async in-process, idempotenter Resume ab persistiertem State, bounded Retries (Throttle-Hint ≤ `maxRetryDelayMs`), ConsentMissing→`failed`+Scopes, ArmNotConfigured→bleibt `app_registered`+actionable `last_error`; Team-Konflikt-Enqueue wird `rejected`, nie fremdes Ergebnis. Halbe Installation (#2599): meldet der Install-Schritt `already-existed` in einem Ziel, in dem ein Install dieses Runners gescheitert ist (dieser oder ein früherer Lauf desselben Prozesses, `failedInstallTargets`), entfernt der Runner die App einmal pro Lauf aus Team bzw. Chat und installiert neu (`completeHalfInstall`); meldet Graph die entfernte App noch, wiederholt der Lauf mit Backoff (`TeamsHalfInstallPendingError`). Ohne `uninstallFromTeam`/`uninstallFromChat` im Connector bleibt es bei `installed` mit Log-Hinweis; ein Neustart vergisst die Markierung. `asBackgroundJob()` (Registry-Lifecycle, start() re-armt nach stop()). |
 | Package-Assets | `middleware/src/services/teamsAppPackageAssets.ts` | Liest `appPackage/{manifest.json.template,color.png,outline.png}` aus dem installierten channel-teams-Package, füllt Platzhalter template-getrieben, deterministische Teams-App-GUID pro Agent (Katalog-Idempotenz). |
-| Endpoints | `middleware/src/routes/operatorAgents.ts` | `POST/GET /api/v1/operator/agents/:slug/teams-identity` — 202-async, `{ ok: true }`-Envelope, camelCase `teams_bot`-Projektion (paste-ready für `teams_bots[]`), 503/404/400/409-Reihenfolge korrekt, ehrliches `running`, Enqueue-Fehler landen in `last_error`. |
+| Endpoints | `middleware/src/routes/adminAgents.ts` | `POST/GET /api/v1/admin/agents/:slug/teams-identity` — 202-async, `{ ok: true }`-Envelope, camelCase `teams_bot`-Projektion (paste-ready für `teams_bots[]`), 503/404/400/409-Reihenfolge korrekt, ehrliches `running`, Enqueue-Fehler landen in `last_error`. |
 | Boot-Wiring | `middleware/src/index.ts` (nach graphPool-Resolution) | Registriert `agentTeamsIdentityStore` + `teamsProvisioningJobRunner`, bindet `TEAMS_PUBLIC_BASE_URL ?? PUBLIC_BASE_URL` in den URL-Builder, `backgroundJobRegistry`, Resume offener Jobs (`listResumable`, nur mit `team_id`, `failed` bleibt geparkt). |
 
 **Secret-Custody:** Das Bot-Passwort verlässt den M365-Connector NIE — dessen Vault hält
@@ -11342,10 +11342,10 @@ retryable-pending, POST antwortet 503 `teams_provisioner_unavailable`.
 
 **Out of scope / Follow-ups:** Automatischer Sync der fertigen Identity in die
 channel-teams-Plugin-Config (`teams_bots[]`) ist dokumentierter Follow-up; Extraktion der
-Teams-Identity-Routen aus `operatorAgents.ts` (Datei > 800 Zeilen) bei nächster Gelegenheit.
+Teams-Identity-Routen aus `adminAgents.ts` (Datei > 800 Zeilen) bei nächster Gelegenheit.
 
 **Tests:** `test/teamsProvisioningJob.test.ts` (24), `test/teamsProvisionerService.test.ts`
-(22), `test/operatorAgentsRouter.test.ts` (42), `test/agentTeamsIdentityStore.pg.test.ts`
+(22), `test/adminAgentsRouter.test.ts` (42), `test/agentTeamsIdentityStore.pg.test.ts`
 (9, gegen echtes Postgres, wendet Migration 0049 doppelt an), `coreMigrations.pg.test.ts`
 (Double-Apply aller 49 Files).
 
@@ -11381,7 +11381,7 @@ Write abgelehnt, auch wenn ein zweites Pattern ihn gewähren würde. Sonst re-ö
 `/memories/core/audit/` ist für **jeden** Agent unbeschreibbar (Deny-Prefix vor jeder
 positiven Prüfung). Dort liegt das Promote-Audit-Log; `core` ist ein Read/Write-Grant, das
 jeder Agent hält, also könnte ein Agent ohne diesen Ausschnitt das Protokoll dessen
-überschreiben, was ein Operator mit seinem Memory gemacht hat.
+überschreiben, was ein Administrator mit seinem Memory gemacht hat.
 Seit #1827 gilt das auch für Eltern-Pfade: `delete` und die Quelle von `rename` werden
 abgelehnt, wenn der Pfad das Audit-Log enthält (`/memories/core`, `/memories`), denn die
 Stores nehmen bei Verzeichnissen alle Nachfahren mit. Geprüft wird der kanonische Pfad
@@ -11517,7 +11517,7 @@ demselben Agenten gehört. Austretende behalten ihr Owner-Recht.
   - Tests: `test/orchestrator/memberScopedNotes.test.ts`,
     `test/membersMemoryIndex.test.ts`.
   - Memory-Browser: Achse „Personenkreise“, beschriftet mit den Namen der Owner
-    (`GET /api/v1/operator/memory/contexts/members?agent=<slug>`; Namen aus dem
+    (`GET /api/v1/admin/memory/contexts/members?agent=<slug>`; Namen aus dem
     KG-User-Cluster über `createMemberNameResolver`, Fallback: der Key). Kein
     Promote-Button, dafür ein Hinweis. `members-index` erscheint nicht im Baum.
 
@@ -11561,7 +11561,7 @@ Modellseitig (nur im Kontext-Modus, sonst byte-identischer Prompt):
 `agents.context_memory` (Migration `0050_agent_context_memory_flag.sql`), `off` | `enforce` |
 `enforce-strict`, **Default `off`**. `off` plus optionales `origin` ⇒ jede Kombination aus
 alter/neuer Middleware und altem/neuem Channel-Plugin verhält sich wie heute, bis ein
-Operator umschaltet. Kein Flag-Day. Unbekannte/NULL-Werte lesen sich als `off`
+Administrator umschaltet. Kein Flag-Day. Unbekannte/NULL-Werte lesen sich als `off`
 (deny-default), damit ein Rollback das Memory-Routing nicht ändert.
 
 `buildOrchestrator` baut den Binder **unbedingt** und gated per Modus — `off` und der heutige
@@ -11625,7 +11625,7 @@ Purge-Achse User und All geben frei (refcounted); Preview-Feld `generatedFileCou
 `generatedFilesDeleted`, Warnung `generated_files_pending`.
 
 Direktnachrichten-Protokoll (ADR-0420, #2614): Die Achse User zählt und löscht die Zeilen der
-Person in `operator_direct_sends` (über ihre Teams-Identitäten und das Verzeichnis). Preview-Feld
+Person in `admin_direct_sends` (über ihre Teams-Identitäten und das Verzeichnis). Preview-Feld
 `directSendCount`, Result `directSendsDeleted`; beide nur, wenn das Protokoll gezählt wurde (Achse
 User, Identitäten auflistbar). Fehlt ein Feld, wurde nicht gezählt (nicht „0“). Kann der Kernel
 die Identitäten nicht auflisten, steht `direct_sends` in der Warnung `user_layers_unsupported`.
@@ -11721,7 +11721,7 @@ nie einen Wert, das Pseudonym oder einen Objekt-Key. Sicherheitsregeln:
 **Ohne Eigentümer** (`GET|DELETE /api/v1/admin/memory/ownerless[/:id]`, ADR-0185, #1829/#1831,
 gleiches Gate): listet `MemorableKnowledge` mit leerem `acl_owners` (Scratch-Reaper, Regeln) und
 löscht einen Eintrag einzeln — `admin_audit` `memory.ownerless_delete` vorher (Fehler → 500,
-nichts gelöscht), `memory_acl_audit` `delete` mit der `idaria_user_id` des Operators. Ein Eintrag
+nichts gelöscht), `memory_acl_audit` `delete` mit der `idaria_user_id` des Administrators. Ein Eintrag
 mit Eigentümer → `409 memory.has_owners`. UI: Danger Zone, Abschnitt „Erinnerungen ohne
 Eigentümer“. Der Scratch-Reaper liest Plugin-Storage (`…/<slug>/plugins/`) nicht mehr.
 
@@ -11752,7 +11752,7 @@ User ↮ User, Shared-Namespace als Seitenkanal, Audit-Log, `off`-Golden, `enfor
 
 **Offene Follow-ups:** Der Memory-Browser im web-ui liest die Kontext-Bäume noch über den
 dev-only `GET /bot-api/dev/memory/list` — in Produktion nicht gemountet, also dort inert. Eine
-operator-authentifizierte Listing-Route (gleiches Gate wie Purge) ist der nächste Schritt.
+administrator-authentifizierte Listing-Route (gleiches Gate wie Purge) ist der nächste Schritt.
 Die Channel-Plugins (`idaria-channel-teams`, `idaria-channel-telegram`) bauen den `TurnOrigin`
 in ihren EIGENEN Repos; die können erst nach Release des SDK mit `TurnOrigin` gebaut werden.
 
@@ -11772,7 +11772,7 @@ byte5-interne Endpunkte treffen). Zwei Stufen in einem Entrypoint:
 | Stufe | Was sie beweist | Netz/Seiteneffekte |
 |---|---|---|
 | **STAGE 1** | Das auf dem Hub publizierte channel-teams-Artefakt kommt durch das *produktive* Ingest-Gate (`RegistryClient` → sha256 → `extractZipToDir` mit den Limits aus `packageUploadService.ts:165-167`). Der Check, der bei 0.21.0 gefehlt hat (#880). | nur lesend, nur der Hub |
-| **STAGE 2** | Die Live-Kette: `POST /api/v1/operator/agents/:slug/teams-identity` (202) → Polling `GET …/teams-identity` durch `pending → app_registered → bot_created → package_built → catalog_uploaded → installed` → Messaging-Endpoint des neuen Bots ist gebunden. | **schreibend** — siehe Guard |
+| **STAGE 2** | Die Live-Kette: `POST /api/v1/admin/agents/:slug/teams-identity` (202) → Polling `GET …/teams-identity` durch `pending → app_registered → bot_created → package_built → catalog_uploaded → installed` → Messaging-Endpoint des neuen Bots ist gebunden. | **schreibend** — siehe Guard |
 
 ### ⚠ Production-Write-Guard (fail-closed, kein Default-Ziel)
 
@@ -11807,7 +11807,7 @@ Einen Guard-Abbruch **niemals** durch Aufweichen des Guards "reparieren".
    **nur für die volle Kette**. Ohne sie ist **Registration-only ein PASS**: die Kette hält
    nach `app_registered` an, `last_error` trägt `arm_not_configured: …`, und der Lauf meldet
    *PASSED WITH CAVEAT*. Das ist der dokumentierte Teilerfolg des Job-Runners, kein Fehler.
-6. **Operator-Session:** `SMOKE_MW_SESSION` = Wert des `idaria_session`-Cookies der
+6. **Administrator-Session:** `SMOKE_MW_SESSION` = Wert des `idaria_session`-Cookies der
    Scratch-Instanz (DevTools → Application → Cookies).
 7. **Scratch-Team:** `SMOKE_TEAMS_TEAM_ID`, plus `SMOKE_AGENT_SLUG` als Wegwerf-Agent.
 
@@ -11896,7 +11896,7 @@ Alt-Build-Write),
 
 ### Delegierter Teams-Sign-out (ADR 0403)
 
-`DELETE /api/v1/operator/teams/sign-in` löscht das gespeicherte Token-Set des Mandanten
+`DELETE /api/v1/admin/teams/sign-in` löscht das gespeicherte Token-Set des Mandanten
 (`TeamsDelegatedSignInService.signOut`). Bei Microsoft wird nichts widerrufen: die
 Tenant-Freigabe für die Publisher-App bleibt, ein Refresh-Token bleibt dort bis zu seinem
 Ablauf gültig. Die Antwort sagt das: `{ ok, cleared: true, tenantGrant: 'unchanged',
@@ -11993,7 +11993,7 @@ einem `error`, ohne `done`; der Middleware-Log hat die Zeile *"claude CLI ended 
 with an error result"* mit dem Originaltext.
 
 **Gedächtnis (#1087).** Der Replay-Tail aus dem `ChatSessionStore` (#1180) hat jetzt die
-Tiefe des Operator-Werts `context_tail_size`: `buildOrchestratorForAgent` reicht
+Tiefe des Administrator-Werts `context_tail_size`: `buildOrchestratorForAgent` reicht
 `deps.contextRetriever.tailSize` als `sessionTailSize` durch (neuer Getter auf
 `ContextRetriever`). Ohne Retriever bleibt es bei 10.
 
@@ -12057,7 +12057,7 @@ auch auf dem API-Weg.
 
 Weiter offen: der Antwort-Prüfer (`VerifierService` hängt am In-Process-`Orchestrator`
 mit Re-Entry und Privacy-Hand-over; der CLI-Zweig kehrt vorher zurück) — die
-Abo-Seite sagt das dem Operator jetzt (`adminSubscriptionClis.explainer.featureNote`).
+Abo-Seite sagt das dem Administrator jetzt (`adminSubscriptionClis.explainer.featureNote`).
 
 ### Kosten-Ledger nimmt Abo-Turns (OM-103)
 
@@ -12472,7 +12472,7 @@ Der generische Producer sitzt in `handleTurnStream`. Das deckt **nicht** die Ada
 die `chatAgent` direkt rufen — Stand 2026-09 sind das Teams, Telegram, Slack, Discord und
 WhatsApp. Das Telegram-Repro aus #1086 hat also weiter keinen Kontext; es bekommt jetzt
 aber eine ehrliche Antwort (`ROUTINE_NO_CONTEXT_ERROR`: in diesem Kanal nicht verfügbar,
-Routines-Seite nutzen) statt „runtime wiring issue, melde das deinem Operator". Volle
+Routines-Seite nutzen) statt „runtime wiring issue, melde das deinem Administrator". Volle
 Unterstützung dort braucht `captureRoutineTurn` / `beginRoutineTurn` im jeweiligen Adapter.
 Fünf Entscheidungen, die zum Producer gehören:
 
@@ -12568,7 +12568,7 @@ Dieser Change ist reine Doku/Copy, kein Verhaltenswechsel.
   `responseGuard@1`-Capability und **prependet** ihn vor die Body-Prose, getrennt
   durch `---` (`harness-orchestrator/src/orchestrator.ts` `resolvePrependRules` /
   `composeStableSystemPrompt`).
-- **Agent-Ebene (pro Orchestrator):** die im Agent-Builder / Operator-Tab „Grenzen"
+- **Agent-Ebene (pro Orchestrator):** die im Agent-Builder / Administrator-Tab „Grenzen"
   gesetzten Boundaries sind fest im gespeicherten `composed_prompt` als
   `## Boundaries`-Abschnitt einkompiliert (`middleware/src/services/agentIdentityPrompt.ts`,
   Reihenfolge instructions → personality → boundaries → sycophancy).
@@ -12601,12 +12601,12 @@ der Agent-UI kopierte ID wurde vom Plugin still verworfen. Jetzt:
     (dessen Block ist jetzt gemischtsprachig).
   - Agent-UI-IDs (z. B. `no-pii`), die in 0.1 in `default_boundary_presets` standen,
     wurden still verworfen und **greifen jetzt** — install-weit für alle Agents.
-    Operatoren sollten das Feld vor dem Upgrade prüfen.
+    Administratoren sollten das Feld vor dem Upgrade prüfen.
 - Unbekannte IDs in `default_boundary_presets` loggt das Plugin bei `activate`
   (`unknown preset id(s) … — ignored`), statt sie spurlos zu verwerfen.
 
 Hinweistexte, die das jetzt sagen: `messages/{en,de}.json`
-`operatorAgents.identity.boundaries.pluginStackNote` und
+`adminAgents.identity.boundaries.pluginStackNote` und
 `builder.persona.boundaries.pluginStackNote` (in der UI gerendert), plus die
 `help`-Felder in `harness-plugin-quality-guard/manifest.yaml`
 (`default_sycophancy`, `default_boundary_presets`).
@@ -12647,7 +12647,7 @@ Warum nicht B (umsortieren) oder C (nur UI-Copy weichspülen): B bräche den Rei
 Vertrag und den Parity-Test und ergibt nur mit A kombiniert Sinn; C widerspräche der
 „harte Verbote"-Zusage der UI. Beide Änderungen laufen durch `compileBoundariesSection` /
 `compileSycophancyGuard`, also greifen sie auf dem Runtime- **und** dem Preview-Pfad
-(Parity bleibt byte-identisch). Operator-Agent-Identitäten sprechen allerdings mit dem
+(Parity bleibt byte-identisch). Administrator-Agent-Identitäten sprechen allerdings mit dem
 gespeicherten `agent_identities.composed_prompt` — einem Write-Time-Cache (Migration
 0053), den bisher nur ein Save oder ein Model-Policy-Wechsel neu kompilierte. Damit
 Agents, die vor dem Release gespeichert wurden, die Klausel bekommen, kompiliert
@@ -12739,9 +12739,9 @@ Der Terminal-Handler antwortet immer JSON `{ code, message }`, nie mit Stack:
   eine wohlgeformte Id ohne Zeile mit `404` antwortet und beide Fälle sonst
   nicht unterscheidbar wären.
 
-## Conductor-Operator-API: Id-Form zuerst prüfen (#1706, 2026-11-17)
+## Conductor-Administrator-API: Id-Form zuerst prüfen (#1706, 2026-11-17)
 
-Die id-tragenden Operator-Routen des Conductors gaben die Id des Aufrufers
+Die id-tragenden Administrator-Routen des Conductors gaben die Id des Aufrufers
 ungeprüft an den Store. `conductor_runs.id`, `conductor_awaits.id`,
 `conductor_workflows.id` und `conductor_webhook_subscriptions.id` sind
 `uuid`-Spalten, also scheiterte `999` in Postgres mit
@@ -12779,7 +12779,7 @@ schrieb genau diesen Satz als `500` in den Response-Body — dieselbe Klasse wie
   `src/conductor/index.ts`): `resolveAwait` wirft für "keine Await-Zeile mit
   dieser Id" nicht mehr `AwaitNotPendingError`. Die Route antwortet dafür
   `404 conductor.not_found` statt `409 conductor.await_not_pending`, das als
-  "dein Await ist geschlossen" las und den Operator nach einem Run suchen ließ,
+  "dein Await ist geschlossen" las und den Administrator nach einem Run suchen ließ,
   den es nie gab. Der Karten-Pfad (`conductorAwaitResolver` in `src/index.ts`)
   behandelt beide Klassen weiter als `already_resolved` — aus einem Button
   heißen sie dasselbe.
@@ -13063,7 +13063,7 @@ Fast Lane plant also nur die eigenen Lese-Tools des Agenten, und
 ## Fast Lane: der Fast Path gehört dem angesprochenen Agenten (#1876, Spec 2042 §5.2, §8 Punkt 10)
 
 - **Schalter pro Agent:** `agents.fast_lane` (Migration 0096, Default `true`
-  = bisheriges Verhalten), `GET/PUT /api/v1/operator/agents/:slug/fast-lane`
+  = bisheriges Verhalten), `GET/PUT /api/v1/admin/agents/:slug/fast-lane`
   (abgelehnt für ein Archetyp, das `fast_path` auslässt), Checkbox im
   Modell-Tab des Agenten. Aus → der Agent wird ohne Fast-Path-Wrapper gebaut.
   Ein Facilitator nimmt nie die Fast Lane.
@@ -13093,7 +13093,7 @@ Tests: `test/fastLaneIdentityGuard.test.ts`, `test/dataPlanBoundaries.test.ts`,
 ## Automatisches Merken: Schalter pro Agent (#2582, ADR-0428)
 
 - **Schalter pro Agent:** `agents.auto_memory` (Migration 0145, Default `true` = bisheriges
-  Verhalten), `GET/PUT /api/v1/operator/agents/:slug/auto-memory` (`{ enabled }`, strikter
+  Verhalten), `GET/PUT /api/v1/admin/agents/:slug/auto-memory` (`{ enabled }`, strikter
   Body, `expected_revision` unter der Ressource `auto_memory`, Audit
   `agent.auto_memory_change` und `[security-audit]`-Zeile). Kein Registry-Reload nötig.
 - **Was er sperrt:** jedes automatische Schreiben aus einem Turn ins Langzeitgedächtnis —
@@ -13102,7 +13102,7 @@ Tests: `test/fastLaneIdentityGuard.test.ts`, `test/dataPlanBoundaries.test.ts`,
   Fakten-Extraktion (`TurnRecordWriter.startFactExtraction`), Live-Auto-Promotion
   (`Orchestrator.maybePromoteTurn`) und MCP → KG-Ingestion. Alle Turn-Pfade (gepufferter Turn
   für Kanäle/Routinen/Trigger, Web-Chat-Stream, Verifier-Commit, CLI-Record) laufen darüber.
-  Bulk-Promotion fragt den aktuellen Schalter nicht (Operator-Akt; `tailOnly`-Turns sind ohnehin
+  Bulk-Promotion fragt den aktuellen Schalter nicht (Administrator-Akt; `tailOnly`-Turns sind ohnehin
   keine Kandidaten).
 - **Live gelesen, fail closed:** `autoMemoryGate.ts` fragt vor jedem Schreiben
   `ConfigStore.readAutoMemory(slug)`; nur ein explizites `true` lässt schreiben. Kein Reader
@@ -13299,7 +13299,7 @@ im CHECK fehlender Code würde also genau diesen Statuswrite verlieren (Klasse
 seinen In-Graph-Fallback nimmt, und ein Await, das in seinen Fallback läuft,
 schreiben ihren Code ebenfalls — der Lauf endet `completed`, und der Betrieb muss
 trotzdem sehen, dass ein Mensch übersprungen wurde. Ein tickender Timer schreibt
-keinen (der Step tut genau seine Arbeit), ein Operator-Abbruch auch nicht
+keinen (der Step tut genau seine Arbeit), ein Administrator-Abbruch auch nicht
 (`cancelled` ist ein Ergebnis, kein Fehler). Die Lauf-Kopie entsteht **nur** beim
 terminalen Write, aus dessen eigenem Fehler.
 
@@ -13330,7 +13330,7 @@ Meldung nur als Beleg daneben; Zahl über `useFormatter`, Einheit über den
 Katalog (`durationMs`/`durationSeconds`/`durationMinutes`, de also „1,5 s") —
 und `actorLabel` hängt die bisher verschluckten **booleschen** Qualifier
 (`noHolder`, `timedOut`, `ticked`, `invalid`) an. **Nur** die booleschen:
-`operator_cancel` trägt `requestedBy: <Principal>`, und wer abgebrochen hat,
+`admin_cancel` trägt `requestedBy: <Principal>`, und wer abgebrochen hat,
 gehört nicht in die Trace-Tabelle (FR-030 „respecting existing redaction").
 
 Tests: `test/conductorRunFailureCause.test.ts` (alle sieben Pfade + Redaction +
@@ -13374,7 +13374,7 @@ Tests: `test/conductorReservedContextKeys.test.ts`.
 
 ### Conductor: der Lauf-Verlauf überlebt eine Neu-Veröffentlichung (#1710)
 
-`GET /api/v1/operator/conductors/:slug/runs` filterte auf die **aktive** Version
+`GET /api/v1/admin/conductors/:slug/runs` filterte auf die **aktive** Version
 (`runStore.listForVersion(wf.activeVersionId)`). Wer denselben Slug erneut
 veröffentlichte, hatte damit einen leeren „Verlauf" — auch dann, wenn ein Lauf der
 Vorversion noch `waiting` war: sein Await stand weiter in „Wartende
@@ -13445,7 +13445,7 @@ enthält **keine** Facilitation-Tabellen. Spec: `specs/2043-native-facilitators/
   Kein oder mehr als ein Provider: es lässt sich nichts granten. Die Registry
   schneidet die Grant-Zeilen eines Facilitators zusätzlich mit diesem Plugin
   (`PluginCapabilityLookup.facilitatorGrantable`).
-- **Schreibzeit (Routen):** `operatorAgents.ts` und `agentBuilder.ts` lehnen
+- **Schreibzeit (Routen):** `adminAgents.ts` und `agentBuilder.ts` lehnen
   ab: fremde Plugin-Grants, Context-Memory-Modi, Default-Agent,
   Agent-to-Agent (Schalter und Chat-Policy), Helfer,
   Tool-/MCP-Grants, Schedules. Antwort `409 facilitator_omission`.
@@ -13475,8 +13475,8 @@ enthält **keine** Facilitation-Tabellen. Spec: `specs/2043-native-facilitators/
   `archetypeRegistrySync` in die Registry). Werte pro Agent in
   `agents.archetype_settings` (Migration 0106,
   `platform/agentArchetypeSettingsStore.ts`, Grabsteine ausgenommen).
-- `GET/PUT /api/v1/operator/agents/:slug/archetype-settings`
-  (`routes/operatorAgentArchetypeSettings.ts`, vor dem Agents-Router
+- `GET/PUT /api/v1/admin/agents/:slug/archetype-settings`
+  (`routes/adminAgentArchetypeSettings.ts`, vor dem Agents-Router
   gemountet): Felder des Archetyps und gesetzte Werte; PUT validiert
   (`validateArchetypeAgentSettings`, `null` löscht ein Feld, Zahlen ≤ 10 000),
   422 `invalid_archetype_settings`, Audit `agent.archetype_settings_change`.
@@ -13484,7 +13484,7 @@ enthält **keine** Facilitation-Tabellen. Spec: `specs/2043-native-facilitators/
 - `agentTurn@2` `getProfile` gibt die Werte, die noch zu den Feldern passen,
   als `AgentProfile.archetypeSettings` ans Plugin (plugin-api 1.80.0);
   nicht gesetzt = Instanz-Einstellung des Plugins.
-- `GET /api/v1/operator/agents` trägt `own_identity_channels`
+- `GET /api/v1/admin/agents` trägt `own_identity_channels`
   (`ConfigStore.listChannelIdentities`). Die web-ui nennt einen Facilitator
   bereit, sobald er auf irgendeinem Kanal eine eigene Identität hat und die
   Engine angebunden ist; Teams wird nur für Teams geprüft. Die Bereitschaft
@@ -13500,7 +13500,7 @@ enthält **keine** Facilitation-Tabellen. Spec: `specs/2043-native-facilitators/
 - `src/services/facilitatorContract.ts`: Persönlichkeitsgrenzen (`sarcasm` ≤ 20,
   `drama` ≤ 30, `humor` ≤ 60, `risk_tolerance` ≤ 60, `warmth` ≥ 30,
   Sycophancy-Guard nie `off`) und ein deterministischer Regel-Katalog für
-  Operator-Anweisungen (Deutsch und Englisch, kein Modellaufruf). Verstoß:
+  Administrator-Anweisungen (Deutsch und Englisch, kein Modellaufruf). Verstoß:
   `422 facilitator_contract_violation` mit `issues[]`. Der Katalog ist eine
   Hilfe beim Speichern, nicht die Durchsetzung: die leistet der Block.
 
@@ -13576,7 +13576,7 @@ der Adapter gilt immer.
   nur aus einem `closing`-Scope, in `confirming` nur Konsens/Status/Stop.
   Überholte Revisionen tragen auf jedem Lesepfad `superseded` und
   `latestRevision` (`supersededMarks.ts`).
-- **Engine-Status:** `GET /api/v1/operator/agents/facilitation-engine`
+- **Engine-Status:** `GET /api/v1/admin/agents/facilitation-engine`
   (`src/routes/facilitationEngineStatus.ts`) liest den Zustand, den das
   Engine-Plugin unter dem Service `facilitationEngine` veröffentlicht.
 
@@ -13645,7 +13645,7 @@ Kernel weiß, welches Plugin ruft).
 - **Engine-Grant automatisch** (`src/platform/facilitatorEngineAttach.ts`):
   beim Anlegen eines Facilitators, bei Installation oder Austausch der Engine
   und beim Boot. Insert-if-absent; eine deaktivierte Zeile bleibt die
-  Entscheidung des Operators. Die Engine wird nie per Default an den
+  Entscheidung des Administrators. Die Engine wird nie per Default an den
   Standard-Agenten gehängt und lässt sich keinem Standard-Agenten granten.
 
 ### Readiness, Session-Capabilities, Meeting-Lifecycle
@@ -13800,8 +13800,8 @@ geändert hat, steht unten in „S3b: Contract-Schritt“.
   (`installed`, `grantable`).
 - `GET /api/v1/admin/agent-templates/prefill?plugin=<id>&template=<id>`:
   `{ template, agent, identity }` (`identity` mit `verbosity`); `agent` ist der Body von
-  `POST /api/v1/operator/agents` ohne `slug`/`status`, `identity` der von
-  `PUT /api/v1/operator/agents/:slug/identity`. Die Route legt nichts an und
+  `POST /api/v1/admin/agents` ohne `slug`/`status`, `identity` der von
+  `PUT /api/v1/admin/agents/:slug/identity`. Die Route legt nichts an und
   gewährt nichts; den Entwurfs-Agenten legt der Agent Builder an.
   Fehler `400 agent_template.ref_missing`, `404 agent_template.not_found`.
 
@@ -13823,7 +13823,7 @@ geändert hat, steht unten in „S3b: Contract-Schritt“.
   `withAgentTurnExecution` als äußerste Hülle jedes Chat-Agenten),
   `execution_scope` (`agentTurn@2`), `inbound_processing`
   (`inboundTranscription` für Kanal-Plugins, nur `transcribe`),
-  `operator_job` und `maintenance_run` (`src/platform/modelWorkRuns.ts`,
+  `admin_job` und `maintenance_run` (`src/platform/modelWorkRuns.ts`,
   Migration 0089 `model_work_runs`, Art-Katalog `modelWorkKinds.ts`).
 - Embedding/Transkription: die Service-Registry hält `embeddingClient` und
   `transcription` nur hinter dem Gate (`gateModelService`).
@@ -13849,7 +13849,7 @@ geändert hat, steht unten in „S3b: Contract-Schritt“.
 - **TLS-Vertrauen und Budget von `ctx.http` (ADR-0395, #2381).** `ctx.http`
   prüft TLS immer gegen Nodes Standard-Vertrauensspeicher; einen Schalter zum
   Abschalten gibt es nicht. Für einen Host mit privater CA hinterlegt der
-  Operator das Zertifikat pro installiertem Plugin und exaktem Host über die
+  Administrator das Zertifikat pro installiertem Plugin und exaktem Host über die
   Grants-Route: `PUT /api/v1/admin/runtime/installed/:id/grants` mit
   `tls_trust: [{ host, ca_pem }]` (vollständige Menge; fehlender Schlüssel
   lässt sie unberührt). `GET` derselben Route liefert
@@ -13915,12 +13915,12 @@ Spec 2042 §5.10, Kriterium 15. Branch `feat/2042-s3b-plugin-contract`.
 - **Gateway und Sandbox immer `enforce`:** `MODEL_GATEWAY_MODE` und
   `PLUGIN_EGRESS_MODE` entfernt (§10). `rawModelServiceAccess` kennt nur noch
   `allow` (`model`-Plugin, mitgelieferte Systemfunktion) und `refuse`.
-- **Aufrufstellen:** Feldklassifizierung als Operator-Job
+- **Aufrufstellen:** Feldklassifizierung als Administrator-Job
   `privacy_field_classification`, Boot-Graph-Backfill als Maintenance-Run
   `graph_backfill`, KG-Embedding-Sweep nur mit `maintenanceRun@1`,
   Langläufer-Tasks tragen den Kontext ihres Start-Turns, öffentliche
   MCP-Tool-Aufrufe im Turn des gebundenen Agenten, Plugin-Builder-Auto-Fix
-  und Runtime-Smoke als Operator-Jobs (`plugin_builder_autofix`,
+  und Runtime-Smoke als Administrator-Jobs (`plugin_builder_autofix`,
   `plugin_builder_preview`), `decisionModel@1` (Jev) als `complete` im
   Gateway. Die gemeldete Aufrufstelle überspringt die Kernel-Brücken. Details
   und Lücken: `docs/model-gateway-call-sites.md`.
@@ -13998,7 +13998,7 @@ Leserkreis, Offenlegungsstufe).
 - **Tool:** `consult(agent, request)` ist ein Kernel-Domain-Tool jedes Agenten
   (`packages/harness-orchestrator/src/consultation/consultTool.ts`), angeboten nur,
   solange der Broker einen Kollegen listet (Snapshot, 30 s, Refresh nach jeder
-  Operator-Änderung) und der Agent nicht selbst gerade eine Rückfrage beantwortet
+  Administrator-Änderung) und der Agent nicht selbst gerade eine Rückfrage beantwortet
   (Tiefe 1). Ohne aktiven Audience-Floor im Turn wird abgelehnt. In einem gerouteten
   Turn (`currentRoutedSender`) listet und fragt der Broker nur Kollegen, die dem Sender
   zur Verfügung stehen; einen anderen gegranteten lehnt er mit `not_available` ab, ohne
@@ -14075,7 +14075,7 @@ Leserkreis, Offenlegungsstufe).
   `checkFlow(labels, egress)` für `people`, `agent`, `memory`, `integration`;
   Offenlegungsstufen `full|redacted|aggregate|existence|none`.
 - **Eingänge:** jedes Tool-Ergebnis labelt sein System (`restricted`, wenn der
-  Operator es so deklariert; `classification:personal` bei Privacy-Bypass); Recall
+  Administrator es so deklariert; `classification:personal` bei Privacy-Bypass); Recall
   übernimmt die persistierten Labels der zurückgerufenen Turns; der eigene
   Gesprächskontext (Schlüssel `<channelType>:<conversation>`, Leser = Raum; ohne
   Origin, also Web-Chat/API: `owner:<userId>`, Leser = nur der Owner) kommt beim
@@ -14168,7 +14168,7 @@ Replika neu lädt; die Schalter liegen auf `agents` und melden sich über deren 
 ihre Personen `members`; `role`/`holder` gibt es in dieser Bedeutung nicht mehr. Principal
 `group:<key>` (vorher `role:<key>`), Tabellen `conductor_groups` und `conductor_group_members`
 (`group_key`, `member_id`), `audience_group_grants`/`audience_group_denials`, Routen
-`/api/v1/operator/conductors/groups[/:key[/members]]` und
+`/api/v1/admin/conductors/groups[/:key[/members]]` und
 `/api/v1/admin/audience-grants/groups[/deny]`, Graph-Feld `human.principal.kind: 'group'`,
 Template-Slots `slots.groups` mit `slot:group:<key>`, Run-Fehler `no_group_member`. Core-Migration
 `0154_group_principals.sql` und Conductor-Migration `0023_groups.sql` benennen um und schreiben
@@ -14193,13 +14193,13 @@ Routing-Tester und Management-Layer. `PUT …/availability` nimmt `user:<id>` un
 `group:<key>` an (Gruppenschlüssel behält die Schreibweise). Gruppen gelten nur für die
 Verfügbarkeit, nicht für die Default-Tabelle (§5.6) und nicht für Leserschaften.
 
-### Operator-API (`middleware/src/routes/operatorConsultation.ts`)
+### Administrator-API (`middleware/src/routes/adminConsultation.ts`)
 
 | Route | Zweck |
 |---|---|
-| `GET/PUT /api/v1/operator/agents/:slug/consultation` | Schalter `consultable`, `mayConsult`; Grants beider Richtungen |
-| `PUT/DELETE /api/v1/operator/agents/:slug/consultation/grants/:to` | Grant A→B anlegen/ändern/widerrufen |
-| `GET /api/v1/operator/discretion/readerships`, `PUT/DELETE …/:integration` | Leserschaft deklarieren |
+| `GET/PUT /api/v1/admin/agents/:slug/consultation` | Schalter `consultable`, `mayConsult`; Grants beider Richtungen |
+| `PUT/DELETE /api/v1/admin/agents/:slug/consultation/grants/:to` | Grant A→B anlegen/ändern/widerrufen |
+| `GET /api/v1/admin/discretion/readerships`, `PUT/DELETE …/:integration` | Leserschaft deklarieren |
 
 Audit-Aktionen: `agent.consultation_change` (je Agent eine Zeile), 
 `discretion.readership_change`, `agent.context_memory_change`.
@@ -14234,7 +14234,7 @@ Audit-Aktionen: `agent.consultation_change` (je Agent eine Zeile),
   `labelsOf` nichts (dann wurden auch keine geschrieben).
 - Rückfrage-Ablehnungen erreichen den Nutzer über A's Text, noch nicht als
   `system`-Hinweis des S1-Emitters.
-- Operator-UI gibt es für Schalter und Grants (Agent → Tab „Gespräche“ →
+- Admin-UI gibt es für Schalter und Grants (Agent → Tab „Gespräche“ →
   `AgentConsultation`); die Leserschaften der Integrationen gibt es nur per API.
 
 ## S3c: Kernel-Aufräumen nach dem Contract (Epic #2042, 2026-11-23)
@@ -14286,7 +14286,7 @@ Spec 2042 §5.10, ADR-0014/0017. Folgt auf S3b (#2152).
   Agenten eines anderen Archetyps (Altbestand vor #2088, z. B. die
   Facilitation-Engine am `fallback`) wird beim Boot und bei jeder
   Plugin-/Grant-Änderung entfernt (`revokeForeignArchetypeGrants`, Warnung je
-  Entfernung). `PUT /api/v1/operator/agents/:slug/plugins` entfernt einen
+  Entfernung). `PUT /api/v1/admin/agents/:slug/plugins` entfernt einen
   solchen gehaltenen Grant, ob die Anfrage ihn nennt oder nicht, und scheitert
   nicht mehr an ihm (Antwort `removed_invalid_grants`, Audit
   `agent.plugin_grant_revoked`); ein neuer solcher Grant wird weiter abgelehnt.
@@ -14448,7 +14448,7 @@ Ersetzt den Platzhalter aus #2007.
 - **`CoreApi.channelIdentityLinks`** (channel-sdk 0.3.19, optional, feature-detected;
   Kernel: `src/channels/channelIdentityLinks.ts`, gebunden pro Plugin in `scopedCoreApi.ts`):
   `listLinkableAccounts(cookie)` (aktive `users`), `offerLink(cookie, {channelType, userId})`
-  (Einmal-Angebot im Speicher, ≤ 15 min, Akteur = Operator aus dem Cookie),
+  (Einmal-Angebot im Speicher, ≤ 15 min, Akteur = Administrator aus dem Cookie),
   `redeemLink({channelType, channelUserId, offerId})` (Kanal löst mit dem vom Plattform-Update
   bestätigten Absender ein), `linkOf`, `unlink(cookie, …)`. `channelUserId` ist immer die
   `ChatTurnInput.userId` der Turns (Telegram `telegram:<id>`). Fehlergründe `no_session`,
@@ -14469,7 +14469,7 @@ Ersetzt den Platzhalter aus #2007.
 - **`CoreApi.readAttachment(url)`** (channel-sdk 0.3.17, ADR-0222): optional,
   feature-detected. Liest die Bytes eines ausgehenden Anhangs in-process
   (`src/channels/attachmentByteReader.ts`: Loopback-GET nur unter einem vom
-  Operator freigegebenen Public-Path, ohne Credentials und Redirects, 15 s,
+  Administrator freigegebenen Public-Path, ohne Credentials und Redirects, 15 s,
   25 MiB). Ergebnis `AttachmentReadResult`; `not_kernel_attachment` heißt: die
   URL nehmen. Telegram lädt damit Dateien hoch statt eine `localhost`-URL zu
   übergeben (Plugin-Release in idaria-channel-telegram).
@@ -14528,9 +14528,9 @@ keine Konten (jedes Konto ist Admin, ADR-0113).
 - **Für Plugins (ADR-0416):** `directoryPeople@1` bestätigt Mail-Adressen (Mail, sonst UPN) gegen
   den Store — Details in §3 „Verzeichnis-Fassade für Plugins“.
 
-## Operator-UI aus eigenem Repo (ADR 0364, 2026-11-30)
+## Admin-UI aus eigenem Repo (ADR 0364, 2026-11-30)
 
-Das Operator-UI (früher `web-ui/`) lebt in `byte5ai/idaria-admin` (Next.js 16
+Das Admin-UI (früher `web-ui/`) lebt in `byte5ai/idaria-admin` (Next.js 16
 standalone, eigenes `Dockerfile`, Entry `idaria-server.mjs`, Port 3000, derselbe
 Env-Vertrag: `MIDDLEWARE_URL`, `WEB_UI_PUBLIC_SCHEME`, `UI_FRAME_ANCESTORS`,
 `IDARIA_VERSION`). Der Core behält den veröffentlichten Vertrag:
@@ -14561,13 +14561,13 @@ Env-Vertrag: `MIDDLEWARE_URL`, `WEB_UI_PUBLIC_SCHEME`, `UI_FRAME_ANCESTORS`,
   Shell-Locales `de`/`en` (`desktop/test/shellLocale.test.mts`). Ändert sich eine Seite,
   zieht der Pin-Bump das Literal mit.
 
-## Operator-Capabilities: Microsoft-Funktionen nur, wo sie da sind (ADR 0398, #2464, 2026-12-07)
+## Administrator-Capabilities: Microsoft-Funktionen nur, wo sie da sind (ADR 0398, #2464, 2026-12-07)
 
-- **Route:** `GET /api/v1/operator/capabilities` (Session-Gate, `Cache-Control: no-store`) →
+- **Route:** `GET /api/v1/admin/capabilities` (Session-Gate, `Cache-Control: no-store`) →
   `{ capabilities: { teamsChannel, teamsProvisioner, teamsSignIn, entraDirectory, entraSignIn } }`.
-  Code `middleware/src/routes/operatorCapabilities.ts`, verdrahtet in `src/index.ts` direkt nach
-  `/api/v1/operator/teams`. Fehler einer Probe → `500 { code: 'capabilities.unavailable' }`.
-- **Ableitung = Verdrahtung der Feature-Route** (`operatorCapabilityProbes`): `teamsChannel` aus
+  Code `middleware/src/routes/adminCapabilities.ts`, verdrahtet in `src/index.ts` direkt nach
+  `/api/v1/admin/teams`. Fehler einer Probe → `500 { code: 'capabilities.unavailable' }`.
+- **Ableitung = Verdrahtung der Feature-Route** (`adminCapabilityProbes`): `teamsChannel` aus
   `registeredChannelTypes` (wie `channel_types` im Plugin-Katalog), `teamsProvisioner` = Service
   `teamsProvisioner` plus Kernel-Identity-Store und Job-Runner (nur mit Postgres), `teamsSignIn`
   zusätzlich `supportsDelegatedCatalogUpload` und `teamsDelegatedSignInService`, `entraDirectory`
@@ -14627,7 +14627,7 @@ Harter Schnitt nach dem Glossar vom 2026-12-08: das Wort „Persona“ gibt es i
 ohne Alias und ohne Doppel-Lesen. Es stand für drei Dinge, die jetzt je ein Wort haben.
 
 - **Arbeitsmodus (ADR 0460):** Tabelle `agent_working_modes` (Migration `0151`, vorher
-  `agent_persona_skills`), Routen `POST|DELETE /api/v1/operator/agents/:slug/working-modes[/:skillId]`,
+  `agent_persona_skills`), Routen `POST|DELETE /api/v1/admin/agents/:slug/working-modes[/:skillId]`,
   Graph-Antwort `agent.workingModeIds` und Kante `kind: "working_mode"`, Archetyp-Auslassung
   `working_mode`, Audit-Aktion `agent.working_mode_change`. Exporte von `@idaria/orchestrator`:
   `WorkingModeLinkRow`, `OrchestratorWorkingMode`, `workingModesFor`,
@@ -14803,7 +14803,7 @@ die drei Ablehnungs-Module, `cliSpawnGate.ts` wegen des CLI-Toolnamens).
   `helperUnknownOutcome.ts`, `registry/helperTools.ts`, `registry/helperMemoryTool.ts`,
   `registry/helperRules.ts` (vorher `internalHelpers.ts`), `tasks/helperTaskTool.ts`,
   `src/agents/helperToolHydration.ts`, plugin-api `localHelperTool.ts`.
-- **Routen und Felder:** `/api/v1/operator/agents/:slug/helpers[/:id]`, `helper_not_found`,
+- **Routen und Felder:** `/api/v1/admin/agents/:slug/helpers[/:id]`, `helper_not_found`,
   `helpers`, `helperId`, `helperName`, `helper_id`, `helper:<uuid>`, `kind`/`holderKind`/
   `caller_kind` `'helper'`, Archetyp-Auslassung `helper`.
 - **ENV (§10):** `HELPER_MODEL`, `HELPER_MAX_TOKENS`, `HELPER_MAX_ITERATIONS`, `HELPER_EFFORT`,

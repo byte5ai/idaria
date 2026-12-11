@@ -143,7 +143,7 @@ export const ToolSpecSchema = z.object({
 
 export type ToolSpec = z.infer<typeof ToolSpecSchema>;
 
-// B.11-6: Optional spec.test_cases[] — Operator-promoted tool-test
+// B.11-6: Optional spec.test_cases[] — Administrator-promoted tool-test
 // records. Persisted in spec.yaml so a clone-from-installed picks them
 // up; consumed by B.10's behavior-eval-runner (the field is nominal
 // until B.10 lights up). The schema is intentionally permissive on
@@ -276,7 +276,7 @@ const LlmPermissionSchema = z
   .object({
     /** LLM model whitelist. Prefer provider-agnostic CLASS refs
      *  (`'class:fast' | 'class:balanced' | 'class:frontier'`) so the agent
-     *  runs on whichever provider the operator has active — a class ref
+     *  runs on whichever provider the administrator has active — a class ref
      *  resolves to that provider's model for the class at runtime (Anthropic
      *  default: fast→claude-haiku-4-5, balanced→claude-sonnet-5,
      *  frontier→claude-opus-5). Concrete vendor ids and `*`-suffix wildcards
@@ -294,15 +294,15 @@ const LlmPermissionSchema = z
 const McpPermissionSchema = z
   .object({
     /** Human-readable descriptions of the MCP servers this plugin expects
-     *  (epic #459 W7, issue #458). Shown as a suggestion in the operator's
-     *  grant UI — binding a specific server stays an explicit operator action.
+     *  (epic #459 W7, issue #458). Shown as a suggestion in the administrator's
+     *  grant UI — binding a specific server stays an explicit administrator action.
      *  Presence of this block enables `ctx.mcp` (deny-by-default until the
-     *  operator grants at least one server). */
+     *  administrator grants at least one server). */
     servers_hint: z.array(z.string().min(1)).default([]),
   })
   .strict();
 
-/** Operator-facing text: a bare string (read as English) or a locale map. */
+/** Administrator-facing text: a bare string (read as English) or a locale map. */
 function accessScopeText(max: number) {
   return z.union([
     z.string().trim().min(1).max(max),
@@ -313,13 +313,13 @@ function accessScopeText(max: number) {
 }
 
 /** ADR 0424 — one entry of `permissions.access_scopes`: what needs protecting.
- *  The operator binds it to people and groups; the plugin never names people. */
+ *  The administrator binds it to people and groups; the plugin never names people. */
 export const AccessScopeDeclarationSchema = z
   .object({
     id: AccessScopeIdSchema,
-    /** What the operator binds, in a few words: `{ en, de }` or a string. */
+    /** What the administrator binds, in a few words: `{ en, de }` or a string. */
     label: accessScopeText(ACCESS_SCOPE_LABEL_MAX_LENGTH),
-    /** What a holder gets to see or do; the operator decides on it. */
+    /** What a holder gets to see or do; the administrator decides on it. */
     reason: accessScopeText(ACCESS_SCOPE_REASON_MAX_LENGTH),
   })
   .strict();
@@ -334,7 +334,7 @@ export const PermissionsSchema = z
      *  with `auth: 'custom'` / `'public'` (or `body: 'raw'`) is served under
      *  WITHOUT an idaria session: webhooks, OAuth callbacks, signed
      *  downloads. Codegen writes them to `manifest.permissions.public_paths`;
-     *  the kernel serves a prefix only after the operator granted it, and
+     *  the kernel serves a prefix only after the administrator granted it, and
      *  the route must authenticate every request itself. Never for data
      *  routes. `/p/` is codegen's: ui_routes are session-gated there, and
      *  their Teams tabs get `/p/<slug>/teams` declared automatically (#1620).
@@ -528,7 +528,7 @@ export function stripRetiredSpecKeys(input: unknown): unknown {
 }
 
 // --- Builder settings -----------------------------------------------------
-// Per-draft operator preferences that influence the BUILDER UX, not the
+// Per-draft administrator preferences that influence the BUILDER UX, not the
 // runtime artefact. Codegen + manifestLinter ignore this branch entirely
 // (`builder_settings` is not in the field-iteration of either) — it survives
 // install only because the install path persists the spec verbatim, and on
@@ -536,8 +536,8 @@ export function stripRetiredSpecKeys(input: unknown): unknown {
 //
 // `auto_fix_enabled` (Option-C, C-3): when true the AutoFixOrchestrator
 // (C-4) fires a synthetic Builder turn after every build_status:failed or
-// runtime_smoke_status:failed to attempt a self-fix without operator click.
-// Default off — the operator opts in per draft.
+// runtime_smoke_status:failed to attempt a self-fix without administrator click.
+// Default off — the administrator opts in per draft.
 
 export const BuilderSettingsSchema = z
   .object({
@@ -581,7 +581,7 @@ export type QualityConfig = z.infer<typeof QualityConfigSchema>;
 // name and free-text custom_notes. Since #2049 (spec 2042 §5.10) the Plugin
 // Builder spec carries none: the schema serves the Agent Builder's
 // personality editor
-// (`PUT /api/v1/operator/agents/:slug/identity`), agent templates
+// (`PUT /api/v1/admin/agents/:slug/identity`), agent templates
 // (`agentTemplateManifest.ts`) and reading legacy `agent.md` frontmatter.
 //
 // All fields optional.
@@ -700,12 +700,12 @@ export const AgentSpecSchema = z
     // empty `en:` — the #885 defect in a new shape. Trimming also normalises
     // the value that codegen substitutes.
     description_en: z.string().trim().min(1).optional(),
-    // #225 — operator-entered author/publisher attribution. Codegen maps
+    // #225 — administrator-entered author/publisher attribution. Codegen maps
     // this to `identity.authors[0].name` in the generated manifest via the
     // AGENT_AUTHOR placeholder. Default '' (no attribution) replaces the
     // old hardcoded "byte5 GmbH" boilerplate author — an empty name is
     // filtered out by manifestLoader.extractAuthors, so the store-detail
-    // page shows no author until the operator sets one.
+    // page shows no author until the administrator sets one.
     author: z.string().default(''),
     category: z.enum([
       'productivity',
@@ -767,19 +767,19 @@ export const AgentSpecSchema = z
       .object({
         outbound: z.array(z.string()).default([]),
         // #91 — audit/scanner capability. When true the runtime egress
-        // filter may widen the allow-list per the operator-selected
+        // filter may widen the allow-list per the administrator-selected
         // audit_mode; codegen emits it as permissions.network.web_scanner.
         web_scanner: z.boolean().optional(),
       })
       .strict()
       .default({ outbound: [] }),
 
-    // S+7.7 — Optional Operator-Admin-UI path. When set, the codegen
+    // S+7.7 — Optional Admin-UI path. When set, the codegen
     // injects this as a top-level `admin_ui_path` field in manifest.yaml;
     // web-ui embeds the URL as an iframe on the store-detail page once
     // the plugin is installed. The plugin must additionally mount its UI
     // routes via `ctx.routes.register()` in its activate-body — see
-    // `boilerplate/integration/CLAUDE.md` (Optional: Operator-Admin-UI).
+    // `boilerplate/integration/CLAUDE.md` (Optional: Admin-UI).
     // Path MUST be absolute (start with `/`); the recommended shape is
     // `/api/<slug>/admin/index.html`.
     admin_ui_path: z
@@ -804,11 +804,11 @@ export const AgentSpecSchema = z
     // LLM-generated code chunks. Slot key set is template-defined.
     slots: z.record(z.string(), z.string()).default({}),
 
-    // Operator-only preferences. Not emitted to manifest.yaml. See
+    // Administrator-only preferences. Not emitted to manifest.yaml. See
     // BuilderSettingsSchema docstring above.
     builder_settings: BuilderSettingsSchema,
 
-    // B.11-6: Operator-promoted tool-test records (see TestCaseSchema).
+    // B.11-6: Administrator-promoted tool-test records (see TestCaseSchema).
     // Nominal until B.10 lights up the behavior-eval-runner; codegen
     // ignores this branch and the manifestLinter does not gate on it.
     test_cases: z.array(TestCaseSchema).default([]),
@@ -830,7 +830,7 @@ export type AgentSpec = z.infer<typeof AgentSpecSchema>;
  * OB-77 (Palaia Phase 8) — legacy-draft migration: drafts that pre-date
  * Slice 3d have no `domain` field, but the schema requires it. We
  * synthesise a `unknown.<sanitised-id>` fallback so existing drafts
- * stay loadable; the operator sees the placeholder in the SpecOverview
+ * stay loadable; the administrator sees the placeholder in the SpecOverview
  * and can patch_spec a real domain. New drafts always carry a domain
  * because the Builder prompt elicits it before fill_slot runs.
  */
@@ -1251,7 +1251,7 @@ export function validateSpecForCodegen(
 
     // 5. B.13 — interactive=true ist NUR für react-ssr-mode unterstützt.
     //    Library + free-form-html sind SSR-only (interpolierte html-Strings
-    //    bzw. operator-frei-gewählter renderRoute-Body; in beiden Fällen
+    //    bzw. administrator-frei-gewählter renderRoute-Body; in beiden Fällen
     //    gibt's keine React-Komponente zum Hydraten). Wer interactive=true
     //    für die anderen Modes setzt: schalt auf 'react-ssr' um.
     if (route.interactive && route.render_mode !== 'react-ssr') {

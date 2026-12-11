@@ -9,7 +9,7 @@ import { manifestExists, parseChallenge, splitRepoRef } from '../src/registry.mj
  * On Fly there is no pull step the updater controls, so this check is the only
  * thing standing between a typo'd tag and a machine that has already been told
  * to move. The distinction that matters most here is "tag missing" vs
- * "registry unreachable": conflating them sends the operator hunting for a
+ * "registry unreachable": conflating them sends the administrator hunting for a
  * typo in a perfectly correct tag.
  */
 

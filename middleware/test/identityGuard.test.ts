@@ -126,7 +126,7 @@ describe('identity guard — model layer', () => {
     });
     const result = await guard.check('Mira can help with that.');
     assert.equal(result.outcome, 'unavailable');
-    // the operator log names why
+    // the administrator log names why
     assert.equal(result.outcome === 'unavailable' && result.detail, 'provider down');
   });
 

@@ -24,6 +24,7 @@ import type { AttachmentUploadFacts } from '@idaria/orchestrator';
 
 import { PostgresAttachmentBindingStore } from '../src/audience/postgresAttachmentBindingStore.js';
 import { PostgresTurnUploadStore, type ReachQuery } from '../src/turnUploads/store.js';
+import { applyAdminRenameMigration } from './_helpers/adminRenameMigration.js';
 import { probePgTest } from './_helpers/pgTestDb.js';
 
 const { url: PG_URL, reachable: pgUp } = await probePgTest({
@@ -63,6 +64,8 @@ before(async () => {
     // Applied twice, like the schema CI gate does.
     if (file.startsWith('0148')) await pool.query(sql);
   }
+  // The files above write the names of their time; core 0160 gives them today's.
+  await applyAdminRenameMigration(pool, SCHEMA);
 });
 
 after(async () => {
@@ -75,7 +78,7 @@ let agentId = '';
 
 beforeEach(async () => {
   if (!pool) return;
-  await pool.query('TRUNCATE attachment_scope_bindings, turn_upload_audit, operator_direct_sends, agent_plugins, agents CASCADE');
+  await pool.query('TRUNCATE attachment_scope_bindings, turn_upload_audit, admin_direct_sends, agent_plugins, agents CASCADE');
   const agent = await pool.query<{ id: string }>(
     `INSERT INTO agents (slug, name) VALUES ($1, 'Belegbert') RETURNING id`,
     [AGENT],
@@ -157,7 +160,7 @@ describe('ADR-0415 · reach query (real PG)', () => {
     const store = new PostgresTurnUploadStore(pool);
     const send = async (pluginId: string, agentSlug: string, messageId: string, conversationId: string, outcome = 'delivered', dryRun = false) =>
       pool!.query(
-        `INSERT INTO operator_direct_sends (plugin_id, agent_slug, channel_type, person_id, outcome, message_id,
+        `INSERT INTO admin_direct_sends (plugin_id, agent_slug, channel_type, person_id, outcome, message_id,
                                             conversation_id, idempotency_key_hash, request_hash, dry_run, key_held)
          VALUES ($1, $2, 'teams', $3, $4, $5, $6, $7, 'r', $8, true)`,
         [pluginId, agentSlug, randomUUID(), outcome, messageId, conversationId, randomUUID(), dryRun],
@@ -182,7 +185,7 @@ describe('ADR-0415 · reach query (real PG)', () => {
     assert.equal(rows[0]?.replyToMessageId, 'reminder-1');
   });
 
-  it('the operator window opens the sender’s recent uploads, nothing older', async (t) => {
+  it('the administrator window opens the sender’s recent uploads, nothing older', async (t) => {
     if (!pool) return t.skip('no test database');
     const store = new PostgresTurnUploadStore(pool);
     const recent = facts({ turnKey: 'turn-before', messageId: 'msg-before' });

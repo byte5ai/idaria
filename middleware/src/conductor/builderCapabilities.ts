@@ -1,7 +1,7 @@
 // Builder capability awareness — "this draft names something nobody can run".
 //
 // Computed BESIDE `validate()` on purpose. The engine's `unknown_action_ref`
-// says "graph invalid"; what the operator needs to hear is "graph fine, a
+// says "graph invalid"; what the administrator needs to hear is "graph fine, a
 // connector is not connected yet — connect it inline". Routing the signal
 // through validation would also arm the builder's self-correction retry, which
 // would dutifully delete the placeholder step (the thing we want to surface).

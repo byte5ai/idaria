@@ -29,7 +29,7 @@ import {
   TeamsProvisioningEventStore,
 } from '../src/platform/teamsProvisioningEventStore.js';
 import type { TeamsProvisioningEventSink } from '../src/services/teamsProvisioningJob.js';
-import type { OperatorTeamsEventStore } from '../src/routes/operatorAgents.js';
+import type { AdminTeamsEventStore } from '../src/routes/adminAgents.js';
 
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
   label: 'teamsProvisioningEventStore',
@@ -188,7 +188,7 @@ describe(
         ['agent-1'],
       );
       assert.equal(Number(total.rows[0]?.count), MAX_EVENTS_PER_AGENT);
-      // It is the OLDEST that go — the newest events are what an operator is
+      // It is the OLDEST that go — the newest events are what an administrator is
       // looking at.
       const [newest] = await store.listRecent('agent-1', 1);
       assert.equal(newest?.detail, `n=${String(overflow - 1)}`);
@@ -248,7 +248,7 @@ describe(
       // this class. Assigning here is the compile-time proof that neither
       // drifted — a rename would break this line, not production.
       const sink: TeamsProvisioningEventSink = store;
-      const reader: OperatorTeamsEventStore = store;
+      const reader: AdminTeamsEventStore = store;
       assert.ok(sink);
       assert.ok(reader);
     });

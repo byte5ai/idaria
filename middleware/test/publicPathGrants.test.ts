@@ -28,7 +28,7 @@ import type { PublicPathGrantStore } from '../src/platform/publicPathGrantStore.
 import { requestIdentity, signedInAs } from './_helpers/requestIdentity.js';
 
 /**
- * Epic #470 C4 / H1 — manifest-declared, operator-consented public paths.
+ * Epic #470 C4 / H1 — manifest-declared, administrator-consented public paths.
  *
  * The tests below build the PRODUCTION mount order, not a bare `express()`.
  * That is the whole point: this epic's own runner router once passed an e2e
@@ -70,7 +70,7 @@ async function buildApp(opts: {
   const requireAuth = createRequireAuth({
     identity: requestIdentity,
     signingKey: SIGNING_KEY,
-    whitelist: new EmailWhitelist('operator@example.com'),
+    whitelist: new EmailWhitelist('admin@example.com'),
     publicPaths: publicPaths(),
   });
   // The blanket OB-106 gate. Everything under /api that is not a static core
@@ -132,7 +132,7 @@ describe('#470 C4/H1 — public-path declaration validation', () => {
     assert.equal(validateDeclaredPublicPath('/api/plugins/*', CTX).ok, false);
   });
 
-  it('rejects a core-reserved root even though the operator could consent', () => {
+  it('rejects a core-reserved root even though the administrator could consent', () => {
     const result = validateDeclaredPublicPath('/api/v1/admin/settings', CTX);
     assert.equal(result.ok, false);
     assert.ok(!result.ok && result.reason.includes('core-reserved'));
@@ -151,7 +151,7 @@ describe('#470 C4/H1 — public-path declaration validation', () => {
 
   it('accepts a /p/<plugin> prefix the plugin serves, now that core no longer exempts /p/ (#1596)', () => {
     // The handover: a Teams-tab route that must work without an idaria
-    // session is declared and operator-granted, not statically exempt.
+    // session is declared and administrator-granted, not statically exempt.
     const result = validateDeclaredPublicPath('/p/acme/tab', {
       corePublicPaths: publicPaths(),
       ownRoutePrefixes: ['/p/acme'],
@@ -221,7 +221,7 @@ describe('#1465 — a declared prefix the plugin serves nothing under', () => {
     );
   });
 
-  it('still fails when the operator GRANTED the unserved prefix, naming each own prefix once', () => {
+  it('still fails when the administrator GRANTED the unserved prefix, naming each own prefix once', () => {
     assert.throws(
       () =>
         grants.claim('dev', DECLARED, {
@@ -282,7 +282,7 @@ describe('#470 C4/H1 — exclusive prefix ownership', () => {
     );
     assert.equal(caught.conflictsWith, 'acme');
     assert.equal(caught.pluginId, 'evilcorp');
-    // The message must name BOTH sides — an operator reading a boot log needs
+    // The message must name BOTH sides — an administrator reading a boot log needs
     // to know who lost and who already held it.
     assert.ok(caught.message.includes('acme'));
     assert.ok(caught.message.includes('evilcorp'));
@@ -705,7 +705,7 @@ function putPaths(url: string, paths: readonly string[]): Promise<Response> {
 
 describe('#470 C4/H1 — consent writes close the live surface', () => {
   it('closes a revoked prefix even when a later grant write fails', async () => {
-    // Both consented. The operator drops P_ONE and keeps P_TWO — and the
+    // Both consented. The administrator drops P_ONE and keeps P_TWO — and the
     // re-grant of P_TWO dies after P_ONE's row is already gone.
     const state: StoreState = {
       rows: new Set([P_ONE, P_TWO]),

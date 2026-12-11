@@ -123,8 +123,8 @@ test('a registry-UNKNOWN concrete ref still passes through raw', () => {
 
   const built = buildForAgent(agentRow('cli-agent'), deps(), {
     ...runtime,
-    model: 'some-operator-typed-model',
+    model: 'some-admin-typed-model',
   });
 
-  assert.equal(built.effectiveModel, 'some-operator-typed-model');
+  assert.equal(built.effectiveModel, 'some-admin-typed-model');
 });

@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
-import type { DirectMessageGrantStore } from '../src/channels/operatorDirectSend/grantStore.js';
+import type { DirectMessageGrantStore } from '../src/channels/adminDirectSend/grantStore.js';
 import { InMemoryInstalledRegistry } from '../src/plugins/installedRegistry.js';
 import type { PluginCatalog } from '../src/plugins/manifestLoader.js';
 import { PackageUploadService } from '../src/plugins/packageUploadService.js';
@@ -116,7 +116,7 @@ describe('ADR-0423 · removes_conductor_only across an ingest', () => {
       service.ingest({
         fileBuffer: zip,
         originalFilename: 'conductor-only-1.1.0.zip',
-        uploadedBy: 'operator@example.test',
+        uploadedBy: 'admin@example.test',
         ...(confirm ? { confirmArchetype: true } : {}),
       }) as Promise<{ ok: boolean; code?: string; message?: string; details?: Record<string, unknown> }>;
     return { ingest, packages, registry };

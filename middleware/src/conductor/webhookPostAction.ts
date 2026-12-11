@@ -4,7 +4,7 @@ import { postWebhook } from './webhookOutbound.js';
 
 /**
  * Issue #437 — the `webhook.post` built-in Designer action: an `action` step whose
- * `actionId` is this constant fires an ad-hoc outbound POST to an operator-supplied
+ * `actionId` is this constant fires an ad-hoc outbound POST to an administrator-supplied
  * URL, still behind the shared SSRF guard (`webhookOutbound.ts`). Registered as a
  * built-in in `index.ts` (prepended to the action catalog + special-cased ahead of
  * the plugin-tool dispatch) rather than requiring an installed plugin.

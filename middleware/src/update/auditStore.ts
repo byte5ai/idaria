@@ -1,7 +1,7 @@
 import type { Pool } from 'pg';
 
 /**
- * Audit trail for operator-triggered self-updates (#432, slice 3).
+ * Audit trail for administrator-triggered self-updates (#432, slice 3).
  *
  * Table creation is lazy + idempotent rather than an entry in
  * `middleware/migrations/`, matching `routes/memoryPurge.ts`'s

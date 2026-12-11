@@ -7,7 +7,7 @@
  *      with their ids unchanged;
  *   3. `fast_path_variant_actions` — moved with the canvas runtime to the
  *      @idaria/ui-orchestrator plugin repo;
- *   4. `fast_path_generic_tools` — the operator opt-out for #1607's generic
+ *   4. `fast_path_generic_tools` — the administrator opt-out for #1607's generic
  *      plugin read tools (default on).
  */
 import { createHash } from 'node:crypto';
@@ -346,7 +346,7 @@ function serviceWith(generic: unknown): ReturnType<typeof createFastPathService>
   });
 }
 
-describe('fast_path_generic_tools — operator opt-out for generic plugin read tools', () => {
+describe('fast_path_generic_tools — administrator opt-out for generic plugin read tools', () => {
   it('default on: a generic spec is built and the tool becomes fetchable', () => {
     const svc = serviceWith(undefined);
     assert.equal(svc.genericToolsEnabled, true);

@@ -1,5 +1,5 @@
 /**
- * ADR-0407 — migration 0137 and the Postgres store of operator grants of
+ * ADR-0407 — migration 0137 and the Postgres store of administrator grants of
  * kernel capabilities: one row per plugin and capability, idempotent grant,
  * per-capability revoke, uninstall purge, and reads that fail closed.
  */

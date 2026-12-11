@@ -47,7 +47,7 @@ export const MEMORY_FEATURES: readonly MemoryFeature[] = Object.freeze([
  *  - `no_embedding_provider` topic detection needs vectors as well as an LLM.
  *  - `no_graph_pool`        no Postgres knowledge graph — normal on the
  *                           in-memory backend, not a fault.
- *  - `disabled_by_config`   the operator turned it off on purpose.
+ *  - `disabled_by_config`   the administrator turned it off on purpose.
  *  - `plugin_inactive`      the extras plugin published no status at all.
  */
 export type MemoryFeatureReasonCode =

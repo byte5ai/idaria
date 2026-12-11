@@ -107,7 +107,7 @@ describe('#578 PostgresCredentialStore against a real Postgres', { skip: !pgAvai
       name: `svc-${mark}`,
       kind: 'service',
       secret: 'top-secret-token',
-      createdBy: 'operator@example.com',
+      createdBy: 'admin@example.com',
       broker: {
         host: 'api.example.com',
         injectionScheme: 'bearer',
@@ -148,7 +148,7 @@ describe('#578 PostgresCredentialStore against a real Postgres', { skip: !pgAvai
       principal: alice,
       mode: 'standing',
       purpose: 'sync job',
-      grantedBy: 'operator@example.com',
+      grantedBy: 'admin@example.com',
     });
     const shouty = makePrincipal('user', `ALICE-${mark}@EXAMPLE.COM`) as Principal;
     const found = await store.activeGrant(cred.id, shouty, new Date());
@@ -180,7 +180,7 @@ describe('#578 PostgresCredentialStore against a real Postgres', { skip: !pgAvai
       principal: alice,
       mode: 'standing',
       purpose: 'no agent',
-      grantedBy: 'operator@example.com',
+      grantedBy: 'admin@example.com',
     });
     assert.equal(unbound.agentId, undefined);
     assert.equal((await store.activeGrant(cred.id, alice, now))?.id, unbound.id);
@@ -216,7 +216,7 @@ describe('#578 PostgresCredentialStore against a real Postgres', { skip: !pgAvai
       principal: alice,
       mode: 'standing',
       purpose: 'temporary access',
-      grantedBy: 'operator@example.com',
+      grantedBy: 'admin@example.com',
       expiresAt: new Date(Date.now() - 60_000),
     });
     assert.equal(await store.activeGrant(cred.id, alice, new Date()), undefined);
@@ -229,7 +229,7 @@ describe('#578 PostgresCredentialStore against a real Postgres', { skip: !pgAvai
       principal: alice,
       mode: 'once',
       purpose: 'single lookup',
-      grantedBy: 'operator@example.com',
+      grantedBy: 'admin@example.com',
       expiresAt: new Date(Date.now() + 60_000),
     });
     await store.markGrantConsumed(grant.id, new Date());

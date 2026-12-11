@@ -88,7 +88,7 @@ describe('a throwing source cannot fail the turn', () => {
     assert.equal(out.partial, true);
     const lookup = out.bySource[0]?.lookup;
     assert.equal(lookup?.outcome, 'unavailable');
-    // The cause survives into the operator-facing message.
+    // The cause survives into the administrator-facing message.
     assert.match(lookup?.outcome === 'unavailable' ? lookup.message : '', /socket hang up/);
   });
 
@@ -156,7 +156,7 @@ describe('a group principal is a category error, and is short-circuited', () => 
   });
 });
 
-describe('the catalog is an operator gate, not a formality', () => {
+describe('the catalog is an administrator gate, not a formality', () => {
   it('activate refuses an id that is not catalogued', () => {
     const catalog = new GroupSourceCatalog();
     const reg = new GroupSourceRegistry();

@@ -99,7 +99,7 @@ describe('#575 restrictToScope drops hits from other conversations', () => {
   });
 
   it('records the drop as an exclusion rather than swallowing it', async () => {
-    // An operator staring at a thin context block has to be able to see that
+    // An administrator staring at a thin context block has to be able to see that
     // the floor trimmed it, not guess.
     const result = await new ContextRetriever(graphWith(hits)).assembleForBudget({
       userMessage: 'budget',

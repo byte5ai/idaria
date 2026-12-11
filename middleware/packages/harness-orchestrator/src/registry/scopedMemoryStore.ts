@@ -145,14 +145,14 @@ const CONTEXT_AXIS_PATTERN = /^(?:team|channel|user):[^:]+:\*$/;
  *  2. **The agent tier is read-only from context turns.** Without the `ro:`
  *     modifier, "note this globally" in team A would be a permanent leak
  *     channel into team B — the exact hole this design closes. New knowledge
- *     leaves a context only through the operator promote action.
+ *     leaves a context only through the administrator promote action.
  *  3. **The shared trees are read-only from context turns.** `ro:core`, not
  *     `core`: the namespacer passes `/memories/core`, `sessions`,
  *     `chat-sessions` and top-level `_*` through untouched, so they are the ONE
  *     model-facing surface that two different chat contexts address by the same
  *     path. Writable, `/memories/core/notes.md` would be a one-line bypass of
  *     every tier boundary below it. They stay writable from a context-FREE turn
- *     (operator, CLI, pre-W5 plugin) — except the transcript trees, the audit
+ *     (administrator, CLI, pre-W5 plugin) — except the transcript trees, the audit
  *     log and `_rules`, which no agent writes (`AGENT_UNWRITABLE_PREFIXES`).
  *  4. **Never a throw on the message path.** A malformed `axes` is a bug in a
  *     channel plugin, not a reason to drop a user's turn; it degrades to the
@@ -181,12 +181,12 @@ export function effectiveMemoryScope(
   // matches nothing — fail-closed, and identical to how
   // `orchestratorMemoryScope` already behaves for such a slug.
   const contextFree = (reason: string): readonly string[] => {
-    // `context-free` is a legitimate turn shape — the operator UI, the CLI and
+    // `context-free` is a legitimate turn shape — the admin UI, the CLI and
     // every pre-W5 channel plugin land here by design, so auditing it in the
     // default mode would be pure noise. `axes-missing` and
     // `no-usable-context-pattern` are NOT legitimate: they only happen when a
     // channel plugin emits a broken axes object, and this log line is the sole
-    // signal an operator gets that context memory silently stopped working.
+    // signal an administrator gets that context memory silently stopped working.
     // Those two are therefore audited in BOTH modes.
     if (strict || reason !== 'context-free') {
       options.log?.(
@@ -233,8 +233,8 @@ export function effectiveMemoryScope(
   // chat contexts address by the same path. Leaving them writable would make
   // `/memories/core/notes.md` a one-line bypass of the entire ACL: team A
   // writes, team B reads, and every tier boundary below is irrelevant. Shared
-  // trees stay writable from a context-FREE turn (operator, CLI, pre-W5
-  // plugin); new knowledge leaves a context only through the operator promote
+  // trees stay writable from a context-FREE turn (administrator, CLI, pre-W5
+  // plugin); new knowledge leaves a context only through the administrator promote
   // action (coordinator decision 2).
   //
   // `enforce-strict` narrows further to `ro:core-notes`: the shared notes and
@@ -278,11 +278,11 @@ const CORE_NOTES_PREFIXES = ['/memories/core/'];
  * deny list, evaluated before any positive pattern.
  *
  * `/memories/core/audit/` holds the tamper-evident record of privileged
- * OPERATOR actions (currently the promotion log written by
+ * ADMINISTRATOR actions (currently the promotion log written by
  * `services/memoryPromote.ts`). It was placed under `core` so agents can READ
  * it, but `core` is a read/write grant every agent holds, so without this
  * carve-out any agent could overwrite or delete the log that records what an
- * operator did to its memory — which is precisely the property an audit trail
+ * administrator did to its memory — which is precisely the property an audit trail
  * must not have. It is written by kernel services on the ROOT store, which
  * never passes through this wrapper, so nothing legitimate loses a write.
  *

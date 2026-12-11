@@ -1,6 +1,6 @@
 /**
  * Spec 2042 §6 criterion 19, end to end from the database: an agent created
- * without naming a context-memory mode (as the operator API does) is stored
+ * without naming a context-memory mode (as the administrator API does) is stored
  * in `members` (migration 0099 default), the registry builds it with a
  * `members` binder (`buildForAgent`), and in that mode a recall in a
  * conversation where someone present does not own the knowledge returns

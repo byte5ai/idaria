@@ -88,7 +88,7 @@ describe('facilitation engine auto-attach', () => {
     assert.deepEqual(await attachEngineToFacilitators(w.store, w.sources), [], 'second pass changes nothing');
   });
 
-  it('a replaced engine is attached; a disabled row is left to the operator; two engines attach nothing', async () => {
+  it('a replaced engine is attached; a disabled row is left to the administrator; two engines attach nothing', async () => {
     const w = world([ENGINE]);
     await attachEngineToFacilitators(w.store, w.sources);
     // The old engine is uninstalled (its rows are purged by the uninstall) and another takes its place.

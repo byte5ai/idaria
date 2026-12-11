@@ -161,7 +161,7 @@ export function indexNameOf(def: string): string | undefined {
 /**
  * How many vectors this migration is about to destroy.
  *
- * Best-effort by design: the number exists for the operator-facing WARN log,
+ * Best-effort by design: the number exists for the administrator-facing WARN log,
  * so a `statement_timeout` on a huge table degrades to "unknown" rather than
  * aborting a migration that is otherwise fine. Runs in its own transaction so
  * the timeout cannot leak into the DDL that follows.
@@ -212,7 +212,7 @@ export async function countVectors(
  * blocked for the duration. EXISTS short-circuits on the first row, so the
  * dangerous answer — "there ARE vectors" — is the cheap one, and a large
  * populated corpus refuses immediately instead of timing out into a
- * fail-closed refusal that pushes the operator at the destructive path.
+ * fail-closed refusal that pushes the administrator at the destructive path.
  */
 export async function hasAnyVectorTableWide(
   client: PoolClient,

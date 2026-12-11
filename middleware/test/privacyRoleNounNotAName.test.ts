@@ -46,7 +46,7 @@ function taggingFetch(phrases: readonly string[]): typeof fetch {
 describe('role nouns are not person names', () => {
   it('isRoleNounOnly: role nouns and determiners only, any case, EN and DE', () => {
     for (const roleOnly of [
-      'User', 'user', 'USER', 'the user', 'Users', 'customer', 'Admin', 'operator',
+      'User', 'user', 'USER', 'the user', 'Users', 'customer', 'Admin', 'admin',
       'Benutzer', 'Benutzerin', 'Kunde', 'Kunden', 'der Kunde', 'Nutzerinnen', 'Mitarbeiter',
     ]) {
       assert.equal(isRoleNounOnly(roleOnly), true, roleOnly);

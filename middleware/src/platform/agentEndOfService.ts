@@ -59,7 +59,7 @@ export interface EndOfServiceReport {
   readonly archetype: string;
   readonly reason: AgentEndOfServiceReason;
   readonly processOutcome: ProcessEndOutcome;
-  /** Why step 1 is `failed`, for the operator. */
+  /** Why step 1 is `failed`, for the administrator. */
   readonly processDetail?: string;
   readonly processes: readonly ArchetypeProcessEnded[];
   readonly subscriptionsEnded: readonly EndedSubscription[];

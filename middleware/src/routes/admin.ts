@@ -57,7 +57,7 @@ export function createAdminRouter(deps: AdminDeps): Router {
    * #748 that was not hypothetical — every turn failed, screening was a no-op,
    * and nothing reported it.
    *
-   * `healthy` is the derived judgement so an operator (or a probe) does not have
+   * `healthy` is the derived judgement so an administrator (or a probe) does not have
    * to know the threshold. It is false only on a RUN of failures, never on a
    * single miss: a transient miss is precisely what the fail-open policy exists
    * for, and flagging it would teach people to ignore this endpoint.

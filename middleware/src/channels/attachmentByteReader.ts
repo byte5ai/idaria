@@ -7,7 +7,7 @@ import type { AttachmentReadResult } from '@idaria/channel-sdk';
  * servers never fetched generated files and diagrams).
  *
  * The read is a loopback GET to this kernel for the URL's path and query —
- * and only for a path under an operator-granted public prefix
+ * and only for a path under an administrator-granted public prefix
  * (`PublicPathGrantRegistry.resolve`, e.g. `/diagrams/dl`, `/documents/dl`).
  * Those are exactly the paths an anonymous client on the internet could fetch
  * through the public URL; the owning plugin's router still checks the signed,

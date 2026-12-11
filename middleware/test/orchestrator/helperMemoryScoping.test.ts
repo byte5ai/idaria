@@ -190,7 +190,7 @@ function helperRow(): HelperRow {
   };
 }
 
-/** The supported operator action this issue is about: grant `memory`. */
+/** The supported administrator action this issue is about: grant `memory`. */
 function memoryGrant(): ToolGrantRow {
   return {
     id: 'g-1',

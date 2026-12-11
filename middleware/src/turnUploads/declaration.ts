@@ -1,6 +1,6 @@
 // ADR-0415 — `permissions.turn_uploads` of a manifest: the media types a
 // plugin asks to read from files people hand its agents, and the largest
-// size. A declaration, not an operator grant (assigning the plugin to an
+// size. A declaration, not an administrator grant (assigning the plugin to an
 // agent is the consent, ADR-0415 "Declared"); the install step and the
 // plugin's manifest panel show it, and an update that newly declares it or
 // widens the types needs the update confirmation (`adds_turn_uploads`).

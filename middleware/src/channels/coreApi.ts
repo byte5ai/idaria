@@ -78,7 +78,7 @@ export interface TurnDispatcher {
 }
 
 /**
- * The operator-addressable id a turn registers for the Conductor binding: the
+ * The administrator-addressable id a turn registers for the Conductor binding: the
  * verified e-mail when the channel states one, else — for a channel whose
  * people directory lists people in the canonical principal form (Slack) — that
  * form without its `user:` prefix, so a directory entry and a turn meet on one
@@ -116,9 +116,9 @@ export interface RoutineTurnInfo {
    */
   userId: string;
   /**
-   * Operator-addressable id (email / UPN) when the channel knows one. Used as
+   * Administrator-addressable id (email / UPN) when the channel knows one. Used as
    * the Conductor channel-binding key so proactive reminders reach a principal
-   * an operator can actually name. Does not affect routine attribution.
+   * an administrator can actually name. Does not affect routine attribution.
    */
   principalRef?: string | undefined;
   /** Short binding type ('teams', 'telegram') — what senders register under. */
@@ -252,7 +252,7 @@ export function createCoreApi(opts: CreateCoreApiOptions): CoreApi {
       // US7 per-binding routing selectors. The adapter MAY set channelType /
       // channelKey explicitly; otherwise the dispatcher derives the type from
       // channelId and the key defaults to the conversation id (the value an
-      // operator binds for conversation-scoped channels like Teams).
+      // administrator binds for conversation-scoped channels like Teams).
       const channelKey = turn.channelKey ?? turn.conversationId;
       const dispatch = (): AsyncIterable<ChatStreamEvent> =>
         opts.dispatcher.streamTurn({

@@ -416,7 +416,7 @@ export class ProfileBundleImporter {
       }
       // #1455 — a bundle pins an exact version, and that pin can be older
       // than the version this host happens to have installed. The pin is the
-      // operator's stated intent (they chose this bundle), so the import
+      // administrator's stated intent (they chose this bundle), so the import
       // carries the downgrade consent instead of failing on the ingest guard.
       // Logged, because the swap is otherwise invisible in an import that
       // touches several plugins.
@@ -490,7 +490,7 @@ export class ProfileBundleImporter {
 
     return fail(
       'bundle.unknown_plugin',
-      `plugin ${pin.id}@${pin.version} is not installed locally and not vendored — operator must install it before importing this bundle`,
+      `plugin ${pin.id}@${pin.version} is not installed locally and not vendored — administrator must install it before importing this bundle`,
     );
   }
 }

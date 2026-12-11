@@ -387,8 +387,8 @@ export class RoutineStore {
   }
 
   /**
-   * Operator view: every routine across all tenants, active + paused,
-   * newest-updated first. Used by the operator dashboard route. The size
+   * Administrator view: every routine across all tenants, active + paused,
+   * newest-updated first. Used by the administrator dashboard route. The size
    * is bounded by the global active+paused population — for the v1 cap
    * of 50 per user this stays small. If the paused archive grows past
    * a few thousand, swap for paged listing.

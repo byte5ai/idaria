@@ -1,15 +1,15 @@
 /**
- * AI-Act Art. 50 (#648, epic #642) — the operator's RESOLVED marking posture,
+ * AI-Act Art. 50 (#648, epic #642) — the administrator's RESOLVED marking posture,
  * per channel, as a readable value.
  *
  * ## Why this exists
  *
- * The operator can grade the disclosure down per channel and switch it off
+ * The administrator can grade the disclosure down per channel and switch it off
  * entirely — idaria is self-hosted, that is their call. #648's point is that
  * today the decision is invisible: a reduced marking shows up nowhere, so a
  * copy-paste error in a config or a leftover from a test setup is never
  * noticed. This module turns the same resolution the hot path performs into a
- * value `/health`, the boot log and the operator dashboard can all read.
+ * value `/health`, the boot log and the administrator dashboard can all read.
  *
  * ## Why the level resolution lives HERE and not in the Orchestrator
  *
@@ -25,9 +25,9 @@
  *
  * #648's sharpest acceptance criterion: no field that permits conclusions about
  * content or users. The posture therefore carries levels, sources and booleans
- * only — never the assistant name, never the operator note, never a composed
- * disclosure line. Whether those are SET is the operator-relevant fact; their
- * text is not, and the operator note in particular is free-form.
+ * only — never the assistant name, never the administrator note, never a composed
+ * disclosure line. Whether those are SET is the administrator-relevant fact; their
+ * text is not, and the administrator note in particular is free-form.
  */
 
 import {
@@ -85,7 +85,7 @@ const DISPATCHED_CHANNEL_KINDS: ReadonlySet<string> = new Set([
 
 /**
  * Resolve the disclosure level for one channel: a per-channel override wins
- * over the operator's global default, which wins over the shipping default. A
+ * over the administrator's global default, which wins over the shipping default. A
  * turn whose channel does not resolve to a `ChannelKind` uses the global level
  * — the safe direction, since the marking stays active.
  *
@@ -110,12 +110,12 @@ export interface ChannelPosture {
    *  than the global level. */
   readonly overridden: boolean;
   /** `true` when this level differs from the SHIPPING default (`standard`) —
-   *  i.e. the thing an operator would want to be told about. */
+   *  i.e. the thing an administrator would want to be told about. */
   readonly deviates: boolean;
   /**
    * `false` when this channel never carries a `channelKind` into a turn, so an
    * override configured for it cannot take effect today. Reported rather than
-   * hidden: an operator who set `web=off` and still sees the marking deserves
+   * hidden: an administrator who set `web=off` and still sees the marking deserves
    * the reason, not a mystery.
    */
   readonly effective: boolean;
@@ -126,9 +126,9 @@ export interface ChannelPosture {
  * see the note on omitted fields in this file's header.
  */
 export interface AiDisclosurePosture {
-  /** Where the effective policy came from. `'default'` means the operator set
+  /** Where the effective policy came from. `'default'` means the administrator set
    *  no disclosure field at all. */
-  readonly source: 'default' | 'operator';
+  readonly source: 'default' | 'admin';
   /** The global level per-channel overrides fall back to. */
   readonly defaultLevel: AiDisclosureLevel;
   /** The delivered level, for comparison. Always `standard`. */
@@ -138,14 +138,14 @@ export interface AiDisclosurePosture {
   readonly deviates: boolean;
   /** One row per channel kind, in a stable order. */
   readonly channels: readonly ChannelPosture[];
-  /** Operator pinned a wording language rather than letting the turn decide. */
+  /** Administrator pinned a wording language rather than letting the turn decide. */
   readonly localeConfigured: boolean;
-  /** Operator gave the assistant a name woven into the marking. The name
+  /** Administrator gave the assistant a name woven into the marking. The name
    *  itself is deliberately NOT reported. */
   readonly assistantNameConfigured: boolean;
-  /** Operator attached a verbatim addendum. Its text is deliberately NOT
+  /** Administrator attached a verbatim addendum. Its text is deliberately NOT
    *  reported — it is free-form. */
-  readonly operatorNoteConfigured: boolean;
+  readonly adminNoteConfigured: boolean;
   /** #2087 — how often the visible markers appear. */
   readonly frequency: AiDisclosureFrequency;
   /** #2087 — `true` when the frequency differs from `channel_default`. */
@@ -159,7 +159,7 @@ export interface AiDisclosurePosture {
 export const AI_DISCLOSURE_POSTURE_SERVICE = 'aiDisclosurePosture';
 
 /**
- * Project the operator's resolved setup into the posture view.
+ * Project the administrator's resolved setup into the posture view.
  *
  * `setup === undefined` is the zero-config instance: shipping default on every
  * channel, `source: 'default'`, nothing deviating. That is exactly the state
@@ -182,12 +182,12 @@ export function describeAiDisclosurePosture(
   });
   return Object.freeze({
     // Mirrors `resolveTurnDisclosure`: a resolved setup object exists ONLY when
-    // the operator set at least one disclosure field, so its mere presence
-    // makes the policy operator-sourced.
-    source: setup !== undefined ? 'operator' : DEFAULT_AI_DISCLOSURE_POLICY.source,
+    // the administrator set at least one disclosure field, so its mere presence
+    // makes the policy administrator-sourced.
+    source: setup !== undefined ? 'admin' : DEFAULT_AI_DISCLOSURE_POLICY.source,
     defaultLevel,
     shippedLevel,
-    // The global level counts too: an operator who set `ai_disclosure_level=off`
+    // The global level counts too: an administrator who set `ai_disclosure_level=off`
     // and no overrides has deviated on every channel at once.
     deviates:
       defaultLevel !== shippedLevel ||
@@ -196,7 +196,7 @@ export function describeAiDisclosurePosture(
     channels: Object.freeze(channels),
     localeConfigured: setup?.locale !== undefined,
     assistantNameConfigured: setup?.assistantName !== undefined,
-    operatorNoteConfigured: setup?.operatorNote !== undefined,
+    adminNoteConfigured: setup?.adminNote !== undefined,
     frequency: setup?.frequency ?? DEFAULT_AI_DISCLOSURE_FREQUENCY,
     frequencyDeviates:
       (setup?.frequency ?? DEFAULT_AI_DISCLOSURE_FREQUENCY) !== DEFAULT_AI_DISCLOSURE_FREQUENCY,
@@ -220,7 +220,7 @@ export function formatDisclosureBootWarning(
   return (
     `[orchestrator] AI-Act marking deviates from the delivered state: ` +
     `default=${posture.defaultLevel} (shipped ${posture.shippedLevel}); ${changed}${frequency}. ` +
-    `This is an operator decision and nothing is blocked — logged so a config ` +
+    `This is an administrator decision and nothing is blocked — logged so a config ` +
     `left over from a test setup does not go unnoticed.`
   );
 }

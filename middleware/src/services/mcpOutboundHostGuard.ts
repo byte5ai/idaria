@@ -1,9 +1,9 @@
 /**
- * The operator outbound host rule (issues #1341 / #1342) — ONE implementation
- * for every operator-configured MCP target: registry URLs and manual MCP
+ * The administrator outbound host rule (issues #1341 / #1342) — ONE implementation
+ * for every administrator-configured MCP target: registry URLs and manual MCP
  * `http`/`sse` server endpoints.
  *
- * Operator configuration is the same trust class as an SMTP relay in
+ * Administrator configuration is the same trust class as an SMTP relay in
  * `netAccessor.ts`: private/loopback hosts stay reachable because an intranet
  * registry or MCP server (or a Compose service name) is a legitimate setup.
  * What is refused is the link-local/cloud-metadata block — a classic SSRF
@@ -108,13 +108,13 @@ export function isBlockedResolvedIp(ip: string): boolean {
 }
 
 /**
- * Check an operator-configured URL against the outbound host rule. Returns
+ * Check an administrator-configured URL against the outbound host rule. Returns
  * null when the URL may be dialled, otherwise the refusal. Never throws.
  *
  * A DNS failure is NOT a refusal: the fetch/connect that follows fails loudly
  * on its own, and refusing here would only hide the real cause.
  */
-export async function checkOperatorOutboundUrl(
+export async function checkAdminOutboundUrl(
   raw: string,
   lookup: OutboundLookupFn = defaultLookup,
 ): Promise<OutboundRefusal | null> {
@@ -205,7 +205,7 @@ export function isMcpEndpointRefusal(
  * existed.
  *
  * An unparseable http/sse endpoint is NOT refused here: the transport fails
- * loudly on it exactly as before, and the operator sees that real cause.
+ * loudly on it exactly as before, and the administrator sees that real cause.
  */
 export function createMcpConnectGuard(opts: {
   readonly stdioEnabled: boolean;
@@ -231,7 +231,7 @@ export function createMcpConnectGuard(opts: {
       return;
     }
     if (!cfg.endpoint) return;
-    const refusal = await checkOperatorOutboundUrl(cfg.endpoint, opts.lookup);
+    const refusal = await checkAdminOutboundUrl(cfg.endpoint, opts.lookup);
     if (refusal?.code === 'blocked_host') {
       throw new McpEndpointRefusedError('blocked_host', refusal.message);
     }

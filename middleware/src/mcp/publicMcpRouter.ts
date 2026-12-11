@@ -63,7 +63,7 @@ const setProvenanceHeader: RequestHandler = (_req, res, next) => {
 };
 
 export interface PublicMcpRouterDeps extends PublicMcpServerDeps {
-  /** The SAME store the operator mints keys with. Reused rather than
+  /** The SAME store the administrator mints keys with. Reused rather than
    *  duplicated: a second key store would be a second place to revoke. */
   readonly apiKeys: ApiKeyStore;
   /** General per-key budget, applied by `requireApiKey` to every request

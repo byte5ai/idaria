@@ -70,8 +70,8 @@ describe('K1 — the caller of a tool call is the same principal as the author o
   });
 
   it('a turn without a channel user keeps the stated principal', () => {
-    const input = turn('custom', { principal: { kind: 'user', userId: 'operator@example.com' } });
-    assert.equal(buildToolCallContext('mona-test', input).callerPrincipalId, 'user:operator@example.com');
+    const input = turn('custom', { principal: { kind: 'user', userId: 'admin@example.com' } });
+    assert.equal(buildToolCallContext('mona-test', input).callerPrincipalId, 'user:admin@example.com');
   });
 
   it('the speaker the channel named wins over the knowledge-graph user id of the turn', () => {

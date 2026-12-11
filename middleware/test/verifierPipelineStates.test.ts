@@ -129,7 +129,7 @@ describe('verifier/pipeline — evidence-bound verdict states', () => {
     assert.equal(verdict.status, 'unavailable');
     assert.equal(reasonOf(verdict), 'extractor_error');
     assert.equal(verdict.claims.length, 0);
-    // The reason is a closed code — the error text stays in the operator log
+    // The reason is a closed code — the error text stays in the administrator log
     // and never rides the verdict (which is forwarded on the stream).
     assert.doesNotMatch(JSON.stringify(verdict), /llm\.example\.invalid|rate limit/);
     assert.ok(

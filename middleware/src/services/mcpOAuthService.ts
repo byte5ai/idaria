@@ -5,7 +5,7 @@
  *  - getValidAccessToken(server, userKey) → a live bearer token (refreshing a
  *    near-expired one), or null when the user has not authorized yet.
  *  - beginAuthorization(server, userKey) → discover, ensure an OAuth client
- *    (DCR self-registration, else an operator-provided one), build the PKCE
+ *    (DCR self-registration, else an administrator-provided one), build the PKCE
  *    authorize URL, persist the pending flow, return { authorizeUrl }.
  *  - completeAuthorization(state, code, iss, completingUserKeyFor) → consume
  *    the flow, check that the browser finishing it belongs to the user who
@@ -56,7 +56,7 @@ export interface McpOAuthServiceDeps {
   readonly graph: AgentGraphStore;
   readonly vault: Vault;
   /** Absolute callback URL base, e.g. https://host — the callback path is
-   *  appended. Must match what the operator registers as the redirect URI. */
+   *  appended. Must match what the administrator registers as the redirect URI. */
   readonly redirectUri: string;
   readonly discovery?: McpAuthDiscovery;
   readonly client?: McpOAuthClient;
@@ -73,7 +73,7 @@ export interface McpOAuthServiceDeps {
 
 /** Which link of the acquisition chain produced (or would produce) the OAuth
  *  client for an issuer — surfaced to the UI via {@link McpOAuthService.describeAuth}
- *  so an operator can see WHY a server needs setup, or why it does not. */
+ *  so an administrator can see WHY a server needs setup, or why it does not. */
 export type McpClientAcquisitionMode = 'stored' | 'cimd' | 'dcr' | 'manual';
 
 export interface McpAuthDescription {
@@ -81,7 +81,7 @@ export interface McpAuthDescription {
   readonly issuer: string | null;
   readonly issuerHost: string | null;
   readonly brokered: boolean;
-  /** The chain link this issuer resolves through. `manual` means an operator
+  /** The chain link this issuer resolves through. `manual` means an administrator
    *  must register an app — the Entra ID / Okta steady state, not a failure. */
   readonly acquisitionMode: McpClientAcquisitionMode;
   /** True when the AS advertised `client_id_metadata_document_supported`.
@@ -129,7 +129,7 @@ export interface BeginAuthResult {
 export class McpOAuthNeedsClientError extends Error {
   constructor(readonly issuer: string) {
     super(
-      `issuer "${issuer}" does not support dynamic client registration; an operator must register an OAuth client for it once`,
+      `issuer "${issuer}" does not support dynamic client registration; an administrator must register an OAuth client for it once`,
     );
     this.name = 'McpOAuthNeedsClientError';
   }
@@ -204,7 +204,7 @@ function errorMessage(err: unknown): string {
 export function mcpOAuthConfigBrokenMessage(serverName: string, reason: string): string {
   return (
     `🔒 The MCP server "${serverName}" needs authorization, but its OAuth provider configuration ` +
-    `cannot be used: ${reason.slice(0, 300)}. An operator has to fix the server or provider setup ` +
+    `cannot be used: ${reason.slice(0, 300)}. An administrator has to fix the server or provider setup ` +
     `in the MCP Control Center; connecting again will not help.`
   );
 }
@@ -250,7 +250,7 @@ export class McpOAuthService {
    *  failed refresh never poisons later attempts. */
   private readonly refreshInFlight = new Map<string, Promise<string | null>>();
 
-  /** The redirect URI the operator must register with the OAuth provider. */
+  /** The redirect URI the administrator must register with the OAuth provider. */
   readonly redirectUri: string;
 
   /** W2-4 — reachability of our own CIMD document, cached. `url` is null when
@@ -465,7 +465,7 @@ export class McpOAuthService {
    * for idaria to stop holding it. The outcome says what happened at the AS.
    *
    * `revoke: false` skips the provider entirely, for a server whose host the
-   * operator outbound rule refuses.
+   * administrator outbound rule refuses.
    */
   async disconnect(
     server: McpServerRow,
@@ -805,7 +805,7 @@ export class McpOAuthService {
     }
 
     // ── manual ────────────────────────────────────────────────────────────────
-    // Nothing automatic applies. `setManualClient` is the operator's entry
+    // Nothing automatic applies. `setManualClient` is the administrator's entry
     // point; this error is what the route turns into the client-registration
     // form, so it is a prompt, not a fault.
     throw new McpOAuthNeedsClientError(issuer);
@@ -858,7 +858,7 @@ export class McpOAuthService {
   }
 
   /**
-   * Operator-provided client for an issuer, registered once by hand.
+   * Administrator-provided client for an issuer, registered once by hand.
    *
    * W2-4: this is a FIRST-CLASS, PERMANENT path, not a legacy fallback. Entra ID
    * and Okta do not support Client ID Metadata Documents and never will need to
@@ -874,8 +874,8 @@ export class McpOAuthService {
    */
   async forgetClient(issuer: string): Promise<boolean> {
     const row = await this.deps.graph.getMcpOAuthClient(issuer);
-    // An operator-entered client (Entra ID, Okta) is kept: its secret cannot
-    // be re-acquired without the operator, and a new server may reuse it.
+    // An administrator-entered client (Entra ID, Okta) is kept: its secret cannot
+    // be re-acquired without the administrator, and a new server may reuse it.
     if (!row || row.registeredVia === 'manual') return false;
     if (row.clientSecretRef) {
       try {
@@ -933,9 +933,9 @@ export class McpOAuthService {
   /**
    * Classify a server's auth so the UI can explain the tradeoff:
    *  - protected=false      → no authorization needed.
-   *  - brokered=true        → a client can be acquired with NO operator setup:
+   *  - brokered=true        → a client can be acquired with NO administrator setup:
    *    either a Client ID Metadata Document (W2-4) or working DCR.
-   *  - brokered=false       → a one-time operator OAuth app is required. For
+   *  - brokered=false       → a one-time administrator OAuth app is required. For
    *    Entra ID / Okta this is the normal, permanent path — not a defect.
    *
    * `acquisitionMode` names WHICH link of the chain applies, and
@@ -1003,7 +1003,7 @@ export class McpOAuthService {
     if (cimdSupported) {
       const reach = await this.cimd.get();
       if (reach.reachable) {
-        // CIMD is live for this issuer — zero operator setup, and the manual
+        // CIMD is live for this issuer — zero administrator setup, and the manual
         // form must NOT be shown as if it were required.
         return {
           protected: true,

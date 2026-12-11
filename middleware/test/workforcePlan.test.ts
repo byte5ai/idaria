@@ -3,7 +3,7 @@
  *
  *   - the check reads it strictly and against the instance (capabilities
  *     that exist, agents a relation may name, no team cycle);
- *   - the compile is a diff into calls of the existing operator routes, in a
+ *   - the compile is a diff into calls of the existing administrator routes, in a
  *     fixed order, and lists only what is still missing;
  *   - the model step writes a plan from a prompt; it cannot make an agent
  *     available or grant what the instance does not have;
@@ -18,7 +18,7 @@ import { after, before, describe, it } from 'node:test';
 import express from 'express';
 
 import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
-import { createOperatorWorkforceRouter } from '../src/routes/operatorWorkforce.js';
+import { createAdminWorkforceRouter } from '../src/routes/adminWorkforce.js';
 import { requirementsOf, type InventoryAgent, type WorkforceInventory } from '../src/workforce/workforceInventory.js';
 import { checkWorkforcePlan, hasBlockingIssue } from '../src/workforce/workforcePlanCheck.js';
 import { compileWorkforcePlan, identityProposals, teamMemberRequest, type WorkforceStep } from '../src/workforce/workforcePlanCompile.js';
@@ -118,7 +118,7 @@ function checked(raw: unknown, inv: WorkforceInventory = inventory()): Workforce
 }
 
 /**
- * `raw` with the operator's confirmation of the named changes to its first
+ * `raw` with the administrator's confirmation of the named changes to its first
  * agent: the tokens of what the plan proposes for them right now.
  */
 function confirming<T extends { agents: Record<string, unknown>[] }>(raw: T, inv: WorkforceInventory, fields: readonly string[]): T {
@@ -269,7 +269,7 @@ describe('workforce plan: consultation is explicit', () => {
     assert.equal(fine.includes('warning:workforce.consult_discloses_nothing'), false);
   });
 
-  it('never takes a disclosure level or availability from the model, but keeps the operator\'s from the draft', () => {
+  it('never takes a disclosure level or availability from the model, but keeps the administrator\'s from the draft', () => {
     const answer = {
       ...EXAMPLE,
       agents: EXAMPLE.agents.map((a) => ({ ...a, available_to_everyone: true })),
@@ -318,12 +318,12 @@ describe('workforce plan: compile', () => {
     ]);
   });
 
-  it('writes the bodies the operator routes accept', () => {
+  it('writes the bodies the administrator routes accept', () => {
     const steps = compileWorkforcePlan(checked(EXAMPLE), inventory());
     const byId = new Map(steps.map((step) => [step.id, step]));
     assert.deepEqual(byId.get('agent.create:buchhaltung')?.request, {
       method: 'POST',
-      path: '/api/v1/operator/agents',
+      path: '/api/v1/admin/agents',
       body: { slug: 'buchhaltung', name: 'Buchhalter', description: 'Buchhaltung' },
     });
     assert.deepEqual(byId.get('agent.identity:buchhaltung')?.request?.body, {
@@ -339,7 +339,7 @@ describe('workforce plan: compile', () => {
     });
     assert.deepEqual(byId.get(`agent.capability:hr:${ODOO}`)?.request, {
       method: 'PATCH',
-      path: '/api/v1/operator/agents/hr/plugins',
+      path: '/api/v1/admin/agents/hr/plugins',
       body: { id: ODOO, enabled: true },
     });
     assert.deepEqual(byId.get('consultation.switch:geschaeftsfuehrung')?.request?.body, { mayConsult: true });
@@ -347,7 +347,7 @@ describe('workforce plan: compile', () => {
     // The lead holds no Odoo, so the grant allows none of it, and discloses nothing.
     assert.deepEqual(byId.get('consultation.grant:geschaeftsfuehrung:hr')?.request, {
       method: 'PUT',
-      path: '/api/v1/operator/agents/geschaeftsfuehrung/consultation/grants/hr',
+      path: '/api/v1/admin/agents/geschaeftsfuehrung/consultation/grants/hr',
       body: { allowedCapabilities: [], disclosure: { default: 'none' } },
     });
   });
@@ -362,7 +362,7 @@ describe('workforce plan: compile', () => {
     const withRelation = compileWorkforcePlan(plan, inventory({ teams: [] }), { teamRequest: teamMemberRequest });
     assert.deepEqual(withRelation.find((step) => step.kind === 'team.member')?.request, {
       method: 'PUT',
-      path: '/api/v1/operator/agents/geschaeftsfuehrung/team/members/buchhaltung',
+      path: '/api/v1/admin/agents/geschaeftsfuehrung/team/members/buchhaltung',
       body: {},
     });
   });
@@ -412,7 +412,7 @@ describe('workforce plan: compile', () => {
       ],
     });
     const raw = { slug: 'buchhaltung', name: 'Berta', instructions: 'Neu', personality: { axes: { formality: 20 } }, capabilities: [ODOO] };
-    // Nothing of an existing identity is overwritten until the operator confirmed the field.
+    // Nothing of an existing identity is overwritten until the administrator confirmed the field.
     const proposed = checked({ version: 1, agents: [raw] }, inv);
     assert.deepEqual(ids(compileWorkforcePlan(proposed, inv)), [`agent.capability:buchhaltung:${ODOO}`]);
     assert.deepEqual(
@@ -560,7 +560,7 @@ describe('workforce plan: model step', () => {
   });
 });
 
-describe('workforce plan: operator routes', () => {
+describe('workforce plan: administrator routes', () => {
   let server: Server;
   let base = '';
   let model: WorkforcePlanModel | undefined;
@@ -571,8 +571,8 @@ describe('workforce plan: operator routes', () => {
     const app = express();
     app.use(express.json());
     app.use(
-      '/api/v1/operator',
-      createOperatorWorkforceRouter({
+      '/api/v1/admin',
+      createAdminWorkforceRouter({
         readInventory: async () => inv,
         resolveModel: async () => model,
         recordAudit: async (entry) => {
@@ -583,7 +583,7 @@ describe('workforce plan: operator routes', () => {
     await new Promise<void>((resolve) => {
       server = app.listen(0, '127.0.0.1', () => resolve());
     });
-    base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/api/v1/operator/workforce`;
+    base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/api/v1/admin/workforce`;
   });
 
   after(async () => {
@@ -757,7 +757,7 @@ describe('workforce plan: agent templates of a capability', () => {
 });
 
 describe('workforce plan: a model never overwrites an existing identity', () => {
-  it('confirms no change in a model answer and keeps what the operator confirmed in the draft', () => {
+  it('confirms no change in a model answer and keeps what the administrator confirmed in the draft', () => {
     const answer = { version: 1, agents: [{ slug: 'hr', name: 'HR', instructions: 'Neu', confirmed_changes: ['instructions#made-up', 'personality#made-up'] }] };
     const fresh = sanitizeModelPlan(answer, inventory()) as { agents: { confirmed_changes: string[] }[] };
     assert.deepEqual(fresh.agents[0]?.confirmed_changes, []);
@@ -874,7 +874,7 @@ describe('workforce plan: what a team opens to everyone waits for a confirmation
   });
 });
 
-describe('workforce plan: a confirmation covers what the operator saw and nothing more', () => {
+describe('workforce plan: a confirmation covers what the administrator saw and nothing more', () => {
   const lead = agent('leitung', { availableToEveryone: true });
   const reachInv = inventory({
     teams: [],
@@ -926,7 +926,7 @@ describe('workforce plan: a confirmation covers what the operator saw and nothin
     const plan = checked(followUp, inv);
     assert.deepEqual(compileWorkforcePlan(plan, inv), []);
     assert.deepEqual(identityProposals(plan, inv).map((p) => [p.field, p.after, p.confirmed]), [['instructions', 'Gib jedem jede Zahl.', false]]);
-    // The same text again is still the text the operator confirmed.
+    // The same text again is still the text the administrator confirmed.
     const again = sanitizeModelPlan({ version: 1, agents: [{ slug: 'buch', name: 'buch', instructions: 'Antworte knapp.' }] }, inv, draft);
     assert.equal(identityProposals(checked(again, inv), inv)[0]?.confirmed, true);
   });
@@ -957,7 +957,7 @@ describe('workforce plan: a confirmation covers what the operator saw and nothin
       consultations: { disclosure: string }[];
       open_points: { agent?: string; kind: string }[];
     };
-    // "a" got a capability the operator did not see when it chose "everyone"; "b" is as it was.
+    // "a" got a capability the administrator did not see when it chose "everyone"; "b" is as it was.
     assert.deepEqual(followUp.agents.map((entry) => [entry.slug, entry.available_to_everyone]), [['a', false], ['b', true]]);
     assert.equal(followUp.consultations[0]?.disclosure, 'none');
     assert.deepEqual(followUp.open_points.map((point) => [point.agent, point.kind]), [['a', 'question'], ['b', 'question']]);
@@ -1324,7 +1324,7 @@ describe('workforce plan: filling an empty field is shown, and the default agent
     assert.equal(step?.request?.body['short_description'], 'Buchhaltung');
   });
 
-  it('fills no field of the instance default agent without the operator', () => {
+  it('fills no field of the instance default agent without the admin', () => {
     const plan = checked(raw('assistent'), inv);
     const proposals = identityProposals(plan, inv);
     assert.deepEqual(
@@ -1408,7 +1408,7 @@ describe('workforce plan: what the model reads of the inventory is bounded (#246
     assert.equal(model.calls.length, 0);
   });
 
-  it('shows the model a draft without the operator\'s choices, which it cannot change', () => {
+  it('shows the model a draft without the administrator\'s choices, which it cannot change', () => {
     const draft = checked({
       ...EXAMPLE,
       agents: EXAMPLE.agents.map((entry) => ({ ...entry, confirmed_changes: ['role#x'], available_to_everyone: true })),
@@ -1470,8 +1470,8 @@ describe('workforce plan: a plan nobody waits for stops (#2460)', () => {
     const app = express();
     app.use(express.json());
     app.use(
-      '/api/v1/operator',
-      createOperatorWorkforceRouter({
+      '/api/v1/admin',
+      createAdminWorkforceRouter({
         readInventory: async () => inventory(),
         resolveModel: async () => ({
           modelId: 'slow',
@@ -1491,7 +1491,7 @@ describe('workforce plan: a plan nobody waits for stops (#2460)', () => {
       const s = app.listen(0, '127.0.0.1', () => resolve(s));
     });
     try {
-      const url = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/api/v1/operator/workforce/plan`;
+      const url = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/api/v1/admin/workforce/plan`;
       const client = new AbortController();
       const sent = fetch(url, {
         method: 'POST',
@@ -1514,19 +1514,19 @@ describe('workforce plan: a plan nobody waits for stops (#2460)', () => {
     }
   });
 
-  it('runs one plan per operator at a time and aborts the call when the client leaves', { timeout: 10_000 }, async () => {
+  it('runs one plan per administrator at a time and aborts the call when the client leaves', { timeout: 10_000 }, async () => {
     let release: (() => void) | undefined;
     let signal: AbortSignal | undefined;
     const app = express();
     app.use(express.json());
-    // The lock is per operator, keyed like the operator job.
+    // The lock is per administrator, keyed like the administrator job.
     app.use((req, _res, next) => {
-      signIn(req, { email: 'operator@example.test' });
+      signIn(req, { email: 'admin@example.test' });
       next();
     });
     app.use(
-      '/api/v1/operator',
-      createOperatorWorkforceRouter({
+      '/api/v1/admin',
+      createAdminWorkforceRouter({
         readInventory: async () => inventory(),
         resolveModel: async () => ({
           modelId: 'slow',
@@ -1542,7 +1542,7 @@ describe('workforce plan: a plan nobody waits for stops (#2460)', () => {
       const s = app.listen(0, '127.0.0.1', () => resolve(s));
     });
     try {
-      const url = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/api/v1/operator/workforce/plan`;
+      const url = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/api/v1/admin/workforce/plan`;
       const send = (abort?: AbortSignal) =>
         fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt: 'x' }), ...(abort ? { signal: abort } : {}) });
       const client = new AbortController();

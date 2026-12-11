@@ -4,10 +4,10 @@
  * These lived inline in `index.ts` inside ONE `if (config.DEV_ENDPOINTS_ENABLED)`
  * block, which conflated two different things:
  *
- *   - **Operator surfaces** — the KG-Lifecycle and per-agent-priorities admin
+ *   - **Administrator surfaces** — the KG-Lifecycle and per-agent-priorities admin
  *     routers, consumed by `/admin/kg-lifecycle` and `/admin/kg-priorities`.
- *     These are production operator tooling. Requiring a dev flag to reach them
- *     meant an operator who wanted the page had no supported way to get it
+ *     These are production administrator tooling. Requiring a dev flag to reach them
+ *     meant an administrator who wanted the page had no supported way to get it
  *     without also publishing the dev scaffolding below.
  *   - **Dev scaffolding** — `createDevGraphRouter`, raw graph browsing for the
  *     Next.js dev UI.
@@ -38,11 +38,11 @@ import { createAdminDomainsRouter } from './adminDomains.js';
 import { createLoopbackOnly } from '../auth/loopbackOnly.js';
 import type { PluginCatalog } from '../plugins/manifestLoader.js';
 
-/** Operator surface — authenticated, mounted regardless of any dev flag. */
+/** Administrator surface — authenticated, mounted regardless of any dev flag. */
 export const KG_LIFECYCLE_ADMIN_PATH = '/api/v1/admin/kg-lifecycle';
-/** Operator surface — authenticated, mounted regardless of any dev flag. */
+/** Administrator surface — authenticated, mounted regardless of any dev flag. */
 export const KG_PRIORITIES_ADMIN_PATH = '/api/v1/admin/kg-priorities';
-/** Operator surface — authenticated, mounted regardless of any dev flag. */
+/** Administrator surface — authenticated, mounted regardless of any dev flag. */
 export const PLUGIN_DOMAINS_ADMIN_PATH = '/api/admin/domains';
 /**
  * Every dev-scaffolding route lives under this prefix — the graph browser
@@ -68,7 +68,7 @@ export interface KnowledgeGraphAdminMounted {
 }
 
 /**
- * Mount the operator-facing KG admin routers under the authenticated
+ * Mount the administrator-facing KG admin routers under the authenticated
  * `/api/v1/admin/*` prefix.
  *
  * Call this unconditionally. A router is skipped only when the service backing

@@ -656,7 +656,7 @@ describe('OM-17 / F2 — a refused pattern is SURFACED, not just logged', () => 
     assert.equal(
       f?.pattern_unavailable,
       true,
-      'a dropped pattern must be visible to the operator, not only in a log line',
+      'a dropped pattern must be visible to the administrator, not only in a log line',
     );
   });
 
@@ -880,7 +880,7 @@ describe('#607 — the match budget must not include worker startup', () => {
  * #607 — an overrun is evidence about ONE execution, not about the pattern.
  *
  * `getPatternProblems()` is what surfaces "this field declares a format check
- * that could not be applied" to the operator, for the life of the process. The
+ * that could not be applied" to the administrator, for the life of the process. The
  * first revision wrote into it on the very first overrun, so a single unlucky
  * match permanently mislabelled a healthy pattern. The write still fails closed
  * immediately; only the durable verdict now waits for corroboration.

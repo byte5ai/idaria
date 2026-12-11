@@ -172,7 +172,7 @@ export function pageOfTeamsTargets(
 ): TeamsTargetDirectoryPage {
   // Member names are matched where the connector supplied them. Since
   // connector 0.9.1 that is untitled chats only; `memberSearch` says which,
-  // so the picker can tell the operator instead of silently finding less.
+  // so the picker can tell the administrator instead of silently finding less.
   const chats = page<TeamsChatSummary>(
     directory.chats,
     (chat) => [chat.topic, ...(chat.memberNames ?? [])],

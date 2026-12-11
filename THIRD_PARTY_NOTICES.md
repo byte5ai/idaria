@@ -6,7 +6,7 @@ notices in this file apply to upstream dependencies bundled with the
 respective licenses and copyright. Nothing below modifies the MIT terms
 that govern idaria itself.
 
-The `web-ui` workspace (the operator UI) moved to
+The `web-ui` workspace (the admin UI) moved to
 [`byte5ai/idaria-admin`](https://github.com/byte5ai/idaria-admin) on
 2026-11-30 (ADR 0364). Its rows below are the inventory as generated on
 2026-05-07; the published `idaria-web-ui` image is now built from the admin
@@ -84,7 +84,7 @@ re-run:
 cd middleware && npx --yes license-checker-rseidelsohn \
   --csv --excludePrivatePackages > /tmp/middleware-licenses.csv
 
-# The operator UI: check out the pinned commit first
+# The admin UI: check out the pinned commit first
 # (node scripts/admin-ui-checkout.mjs, from the repository root).
 cd ../web-ui && npx --yes license-checker-rseidelsohn \
   --csv --excludePrivatePackages > /tmp/web-ui-licenses.csv

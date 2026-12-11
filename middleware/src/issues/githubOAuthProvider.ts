@@ -10,7 +10,7 @@
  * the GitHub CLI uses.
  *
  * Flow: requestDeviceCode() -> show user_code + verification_uri to the
- * operator -> poll pollAccessToken(device_code) until authorized. Scope
+ * administrator -> poll pollAccessToken(device_code) until authorized. Scope
  * `public_repo` is enough to open issues on byte5ai/idaria. Tokens are
  * non-expiring (classic OAuth App), so there is no refresh path.
  */
@@ -38,9 +38,9 @@ const USER_AGENT = 'idaria-issue-button';
 export interface DeviceCodeRequest {
   /** Server-only secret half — used to poll, never sent to the browser. */
   deviceCode: string;
-  /** Short code the operator types on the verification page. */
+  /** Short code the administrator types on the verification page. */
   userCode: string;
-  /** Page the operator opens (https://github.com/login/device). */
+  /** Page the administrator opens (https://github.com/login/device). */
   verificationUri: string;
   /** Seconds until the code expires. */
   expiresIn: number;

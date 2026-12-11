@@ -12,7 +12,7 @@
 #   -f docker-compose.diagrams.yaml    Kroki diagram rendering (needs storage too)
 #   -f docker-compose.embeddings.yaml  in-tenant embeddings (Ollama)
 #   -f docker-compose.skillspector.yaml  advisory plugin code scanning (SkillSpector)
-#   -f docker-compose.update.yaml      operator-triggered self-update (#432)
+#   -f docker-compose.update.yaml      administrator-triggered self-update (#432)
 #   -f docker-compose.build.yaml       build middleware + web-ui from source
 #
 # Example — full stack:
@@ -56,7 +56,7 @@ services:
       # `environment:` on purpose: that key beats every env_file.
       - path: middleware/compose.defaults.env
         required: true
-      # Optional: operator copies .env.example → .env and fills in
+      # Optional: administrator copies .env.example → .env and fills in
       # ANTHROPIC_API_KEY (+ any plugin-specific creds). Compose tolerates a
       # missing file when `required: false`, so a fresh clone still validates.
       # The kernel boots without ANTHROPIC_API_KEY — the admin UI + setup
@@ -68,7 +68,7 @@ services:
       # Postgres + pgvector for the knowledge graph, routines store, and
       # verifier store. Without DATABASE_URL the middleware falls back to
       # the in-memory KG (loses state on restart, no routines, no verifier
-      # persistence) — fine for tests but not what an operator who just ran
+      # persistence) — fine for tests but not what an administrator who just ran
       # `docker compose up` wants.
       DATABASE_URL: postgresql://idaria:idaria@postgres:5432/idaria
       # Request trust boundary (#1310, docs/security-architecture.md §10o).
@@ -111,7 +111,7 @@ services:
       AUTH_PASSWORD_POLICY: ${AUTH_PASSWORD_POLICY:-}
       # NB: `DEV_ENDPOINTS_ENABLED` (the session-gated /api/dev/graph +
       # /api/dev/memory dev mounts) is intentionally NOT hard-coded here. The
-      # admin UI's Graph viewer depends on it. The routes need an operator
+      # admin UI's Graph viewer depends on it. The routes need an administrator
       # login, but they hand raw KG + memory state (every user's chat
       # sessions included) to any logged-in session — anyone who reuses this
       # compose file as a template for a non-local deploy would otherwise
@@ -198,7 +198,7 @@ services:
       POSTGRES_PASSWORD: idaria
       POSTGRES_DB: idaria
     ports:
-      # Loopback-only. Operator can connect via psql from the host for
+      # Loopback-only. Administrator can connect via psql from the host for
       # inspection; never expose Postgres publicly.
       - '127.0.0.1:5432:5432'
     volumes:

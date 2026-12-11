@@ -195,12 +195,12 @@ function pluginRow(agentId: string, pluginId: string, enabled = true) {
  * The granted plugin set is baked into the `Orchestrator` twice: as the
  * `grantedPluginIds` its dispatch gate checks, and as the domain tools the
  * kernel hydrates from `onAgentBuilt` — which only `add`/`rebuild` fire. So a
- * metadata-only `update` left the operator's change persisted, reported as
+ * metadata-only `update` left the administrator's change persisted, reported as
  * saved, and inert until the next process start.
  *
  * These two tests pin both directions, because only one of them is merely
  * annoying. Granting late means a capability arrives after a restart nobody
- * asked for; revoking late means a capability the operator took away is still
+ * asked for; revoking late means a capability the administrator took away is still
  * live — the same privilege escalation as #984, just on a timer.
  */
 test('granting a plugin rebuilds the Orchestrator (the grant must not wait for a restart)', async () => {

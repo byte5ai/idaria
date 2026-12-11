@@ -11,7 +11,7 @@
  *
  * No secret material: the route only calls the metadata reads of
  * `CredentialStore` (`getSecretMaterial` is not in its deps type). No
- * fingerprint either — it is safe to log but adds nothing an operator can act
+ * fingerprint either — it is safe to log but adds nothing an administrator can act
  * on, and the less of a secret's shadow the UI holds, the better.
  *
  * ## Who may revoke
@@ -21,7 +21,7 @@
  * are revoked by its owner only (`403 credential.forbidden` for anyone else),
  * the same session identity rule the asks router uses
  * (`user:<idaria_user_id>`, nothing from the body). A `service` credential
- * has no single owner; any signed-in operator administers it (ADR-0113: one
+ * has no single owner; any signed-in administrator administers it (ADR-0113: one
  * admin role).
  *
  * Every revocation is written to the admin audit trail (ADR-0100), best
@@ -39,7 +39,7 @@ import {
   type Principal,
 } from '@idaria/channel-sdk';
 
-import { recordOperatorAudit, type AdminAuditLog } from '../auth/adminAuditLog.js';
+import { recordAdminAudit, type AdminAuditLog } from '../auth/adminAuditLog.js';
 import { sessionOf } from '../auth/requestIdentity.js';
 
 export interface AdminCredentialsRouteDeps {
@@ -219,7 +219,7 @@ export function createAdminCredentialsRouter(deps: AdminCredentialsRouteDeps): R
         res.status(409).json({ code: 'credential.already_revoked', message: 'the credential is already revoked' });
         return;
       }
-      await recordOperatorAudit(deps.adminAudit, req, {
+      await recordAdminAudit(deps.adminAudit, req, {
         action: 'credential.revoke',
         target: `credential:${id}`,
         before: { name: credential.name, kind: credential.kind, revoked: false },
@@ -253,7 +253,7 @@ export function createAdminCredentialsRouter(deps: AdminCredentialsRouteDeps): R
         res.status(409).json({ code: 'credential.grant_already_revoked', message: 'the grant is already revoked' });
         return;
       }
-      await recordOperatorAudit(deps.adminAudit, req, {
+      await recordAdminAudit(deps.adminAudit, req, {
         action: 'credential.grant_revoke',
         target: `credential-grant:${grantId}`,
         before: { credential: credential.name, principal: principalLabel(grant.principal), mode: grant.mode, revoked: false },

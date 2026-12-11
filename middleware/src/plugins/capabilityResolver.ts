@@ -34,7 +34,7 @@ import type { PluginCatalog, PluginCatalogEntry } from './manifestLoader.js';
  *      enumerates every requires-chain capability that lacks an active
  *      provider in `installedRegistry`, paired with the catalog plugins
  *      that *could* provide it. The HTTP layer surfaces this as
- *      `details.available_providers` so the operator-side wizard can
+ *      `details.available_providers` so the administrator-side wizard can
  *      issue a chained install in topo-order. Server-side and complete
  *      (catalog-walk lives here, not in the frontend).
  *
@@ -76,7 +76,7 @@ export interface DuplicateProvider {
    *  later lose a different slot or fail its own requires; the diagnostic
    *  still names the installed manifest that caused this exclusion. */
   readonly keptId: string;
-  /** Raw manifest `provides` entry at the collision, for the operator. */
+  /** Raw manifest `provides` entry at the collision, for the administrator. */
   readonly capability: string;
   readonly message: string;
 }
@@ -298,7 +298,7 @@ export interface UnresolvedCapabilityEntry {
   capability: string;
   /** Catalog plugins that publish a matching `<name>@<major>` in their
    *  `provides` list. Empty when the catalog has no candidate at all
-   *  (operator must upload a provider package first). */
+   *  (administrator must upload a provider package first). */
   providers: CapabilityProviderRef[];
 }
 
@@ -344,7 +344,7 @@ export function findCapabilityProvidersInCatalog(
  * `requires` chain, hopping through catalog providers, and accumulates
  * every capability that lacks an active provider in
  * `installedRegistry`. Server-side and complete: the result tells the
- * frontend exactly which capabilities the operator must address (and
+ * frontend exactly which capabilities the administrator must address (and
  * which catalog plugins can provide them) before the target install
  * succeeds — no client-side recursion needed.
  *
@@ -382,7 +382,7 @@ export function walkCapabilityInstallChain(
     // reason to refuse an install, so it must not enter the chain. Nor is
     // its would-be provider walked: pulling an optional provider's own
     // unmet requires into the 409 would block the install on a plugin the
-    // operator never asked for.
+    // administrator never asked for.
     for (const rawReq of entry.plugin.requires) {
       let capRef: CapabilityRef;
       try {
@@ -576,7 +576,7 @@ export function findActiveProviderCollision(
  * (`blocking_reasons`) and the install endpoint (409
  * `install.capability_already_provided`) used to word the same state
  * differently, and the store's "configure that plugin instead" was wrong
- * whenever the operator wanted a different provider (the keyless embedding
+ * whenever the administrator wanted a different provider (the keyless embedding
  * adapter cannot be reached by configuring the Ollama one). Uninstalling the
  * current provider first is the step that works in every case.
  */

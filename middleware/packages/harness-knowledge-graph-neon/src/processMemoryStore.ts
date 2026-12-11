@@ -75,7 +75,7 @@ export interface NeonProcessMemoryStoreOptions {
    * #440: previously a fixed client captured in the constructor. The
    * model/dimension gate passes `undefined` while it refuses vector writes,
    * and a captured field meant a boot that was gated could never embed again
-   * without an operator restart — including after the stale-vector clear that
+   * without an administrator restart — including after the stale-vector clear that
    * caused the refusal had drained. The resolver removes that.
    */
   resolveEmbeddingClient?: () => EmbeddingClient | undefined;

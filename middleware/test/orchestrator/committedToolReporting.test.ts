@@ -573,7 +573,7 @@ describe('Issue #506 — report success when a tool already committed', () => {
     );
   });
 
-  it('composes the delivered notice in the operator locale, not hardcoded English', async () => {
+  it('composes the delivered notice in the administrator locale, not hardcoded English', async () => {
     // #1094 — the old behaviour was an English sentence hardcoded in the
     // orchestrator, shown verbatim in a German UI. The wording now goes through
     // the same locale mechanism as the AI-Act marking, so an `en` deployment
@@ -627,9 +627,9 @@ describe('Issue #506 — report success when a tool already committed', () => {
     const german = await answerFor(undefined);
     assert.match(german, /Dieser Turn wurde nicht abgeschlossen/);
 
-    // An operator who switched the AI-Act marking OFF still configured a
+    // An administrator who switched the AI-Act marking OFF still configured a
     // language: the notice is not a disclosure, so it must not lose the
-    // operator locale along with the (absent) disclosure carrier.
+    // administrator locale along with the (absent) disclosure carrier.
     const englishDisclosureOff = await answerFor({ level: 'off', locale: 'en' });
     assert.match(
       englishDisclosureOff,

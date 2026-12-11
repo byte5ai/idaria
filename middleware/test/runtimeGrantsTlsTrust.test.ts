@@ -26,7 +26,7 @@ import { createPluginContext } from './_helpers/kernelBuiltFactories.js';
 import { signIn } from './_helpers/requestIdentity.js';
 
 /**
- * ADR-0395 — the operator sets TLS trust for one host of one plugin through
+ * ADR-0395 — the administrator sets TLS trust for one host of one plugin through
  * the grants route. These tests walk that loop: what the route accepts, where
  * the entry is kept, what is recorded, and that the plugin's `ctx.http` then
  * reaches the host while `ctx.config` never sees the entry.
@@ -35,8 +35,8 @@ import { signIn } from './_helpers/requestIdentity.js';
 type FetchResponse = Awaited<ReturnType<typeof fetch>>;
 
 const PLUGIN = '@test/tls-trust';
-const OPERATOR = 'operator@example.com';
-const OPERATOR_UID = '5e4d3c2b-1a09-48f7-a6e5-d4c3b2a19087';
+const ADMIN = 'admin@example.com';
+const ADMIN_UID = '5e4d3c2b-1a09-48f7-a6e5-d4c3b2a19087';
 
 function catalogOf(network: Record<string, unknown>): PluginCatalog {
   const manifest = {
@@ -90,7 +90,7 @@ async function makeHarness(opts: {
   const app: Express = express();
   app.use(express.json({ limit: '1mb' }));
   app.use((req: Request, _res: Response, next: NextFunction) => {
-    signIn(req, { email: OPERATOR, uid: OPERATOR_UID });
+    signIn(req, { email: ADMIN, uid: ADMIN_UID });
     next();
   });
   const stub = { names: () => [], counts: () => ({}) };
@@ -216,7 +216,7 @@ describe('grants route — TLS trust', { skip: skipWithoutOpenssl() }, () => {
       const trust = view.granted.tls_trust[0]!;
       assert.equal(trust.host, 'erp.internal.example');
       assert.equal(trust.applies, true);
-      assert.equal(trust.granted_by, OPERATOR);
+      assert.equal(trust.granted_by, ADMIN);
       assert.equal(trust.certificates[0]!.subject, 'CN=idaria test private CA');
       assert.ok(trust.ca_pem.startsWith('-----BEGIN CERTIFICATE-----'));
 
@@ -298,7 +298,7 @@ describe('grants route — TLS trust', { skip: skipWithoutOpenssl() }, () => {
     }
   });
 
-  it('accepts a host the operator configured through $config', async () => {
+  it('accepts a host the administrator configured through $config', async () => {
     const h = await makeHarness({
       network: { outbound: ['$config.base_url'] },
       config: { base_url: 'https://odoo.internal.example:8069/web' },
@@ -317,7 +317,7 @@ describe('grants route — TLS trust', { skip: skipWithoutOpenssl() }, () => {
     try {
       await putGrants(h, { tls_trust: [{ host: 'localhost', ca_pem: ca.caPem }] });
       const first = h.registry.get(PLUGIN)!.http_tls_trust![0]!;
-      // An earlier operator set it; the next request repeats it unchanged.
+      // An earlier administrator set it; the next request repeats it unchanged.
       await h.registry.register({
         ...h.registry.get(PLUGIN)!,
         http_tls_trust: [{ ...first, granted_by: 'earlier@example.com', granted_at: '2026-01-01T00:00:00.000Z' }],
@@ -333,13 +333,13 @@ describe('grants route — TLS trust', { skip: skipWithoutOpenssl() }, () => {
       const view = (await res.json()) as GrantsView;
       const byHost = new Map(view.granted.tls_trust.map((t) => [t.host, t]));
       assert.equal(byHost.get('localhost')!.granted_by, 'earlier@example.com');
-      assert.equal(byHost.get('erp.internal.example')!.granted_by, OPERATOR);
+      assert.equal(byHost.get('erp.internal.example')!.granted_by, ADMIN);
 
       // A changed certificate is a new decision.
       await putGrants(h, { tls_trust: [{ host: 'localhost', ca_pem: secondCa.caPem }] });
       const after = h.registry.get(PLUGIN)!.http_tls_trust!;
       assert.deepEqual(after.map((e) => e.host), ['localhost']);
-      assert.equal(after[0]!.granted_by, OPERATOR);
+      assert.equal(after[0]!.granted_by, ADMIN);
       assert.ok(h.logLines.some((l) => l.includes('removed TLS trust for ["erp.internal.example"]')));
 
       // The empty set removes the field altogether.

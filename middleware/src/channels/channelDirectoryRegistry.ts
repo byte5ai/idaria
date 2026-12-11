@@ -7,7 +7,7 @@ import type {
  * Aggregator over every channel-plugin's `ChannelKeyDirectory`. One
  * singleton per process; populated by `channelRegistry.activate(...)` when
  * a channel plugin's `register()` (or its install handler) hands a
- * directory to the kernel. Read by `/api/v1/operator/channels`.
+ * directory to the kernel. Read by `/api/v1/admin/channels`.
  *
  * Why not a `serviceRegistry.provide('channelKeyDirectory@1', ...)`-style
  * single capability: there is one directory PER channel type, not one
@@ -142,7 +142,7 @@ export interface EnrichedChannelKey extends ChannelKeyEntry {
 
 // Boundary caps for plugin-provided member data. Plugins are asked to cap
 // at 8 themselves (SDK doc); the kernel enforces a hard ceiling so a
-// misbehaving plugin cannot flood the operator API payload / dashboard DOM.
+// misbehaving plugin cannot flood the administrator API payload / dashboard DOM.
 const MAX_MEMBERS = 16;
 const MAX_MEMBER_NAME_LENGTH = 120;
 

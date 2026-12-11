@@ -95,7 +95,7 @@ describe('#749 GET /admin/security/screening', () => {
 
   it('stays healthy through an isolated miss', async () => {
     // Guards the other direction. An endpoint that flips to unhealthy on one
-    // transient failure is an endpoint operators learn to ignore.
+    // transient failure is an endpoint administrators learn to ignore.
     for (let i = 0; i < 40; i++) recordScreenOutcome('allow', undefined, () => {});
     recordScreenOutcome('unscreenable', 'provider-unavailable', () => {});
 

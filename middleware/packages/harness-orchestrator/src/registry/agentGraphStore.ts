@@ -211,10 +211,10 @@ export interface McpServerRow {
   readonly license: string | null;
   readonly author: string | null;
   readonly sourceUrl: string | null;
-  /** Epic #459 — operator opted this server out of Privacy Shield masking; its
+  /** Epic #459 — administrator opted this server out of Privacy Shield masking; its
    *  tool results pass through unmasked (recorded on the receipt). */
   readonly privacyBypass: boolean;
-  /** Epic #459 — operator opted this server into Knowledge-Graph ingestion:
+  /** Epic #459 — administrator opted this server into Knowledge-Graph ingestion:
    *  successful tool results are written as recallable observations. */
   readonly kgIngest: boolean;
   /** Epic #459 — declared config fields (from placeholders or a registry). */
@@ -224,7 +224,7 @@ export interface McpServerRow {
   readonly config: Record<string, unknown>;
   /** W0-1 — whose authority MCP calls to this server act under.
    *  `per_user`: the acting identity must resolve or the call fails closed —
-   *  no silent inheritance of the operator's authority (confused deputy).
+   *  no silent inheritance of the administrator's authority (confused deputy).
    *  `service`: one shared identity, the explicit opt-in. Migration 0031 sets
    *  `service` on pre-existing servers that already hold a token so installed
    *  deployments keep working; only new rows default to `per_user`. */
@@ -284,7 +284,7 @@ export interface McpOAuthTokenStoredBy {
  *             requires the AS to reach idaria INBOUND.
  *  - `dcr`    RFC 7591 Dynamic Client Registration. Deprecated by the MCP spec
  *             on a 12-month clock; still fully supported here.
- *  - `manual` An operator-registered app. This is the Entra ID / Okta path —
+ *  - `manual` An administrator-registered app. This is the Entra ID / Okta path —
  *             neither supports CIMD — and it has NO sunset.
  */
 export type McpOAuthClientAcquisition = 'dcr' | 'manual' | 'cimd';
@@ -307,7 +307,7 @@ export interface ToolGrantRow {
   readonly grantEpoch?: string | null;
 }
 
-/** One `plugin_mcp_grants` row (epic #459 W5, issue #458): the operator's
+/** One `plugin_mcp_grants` row (epic #459 W5, issue #458): the administrator's
  *  explicit plugin → MCP-server grant. Named so the per-agent read model
  *  (W0c, #861) has a typed row instead of an inline shape. */
 export interface PluginMcpGrantRow {
@@ -400,7 +400,7 @@ export interface McpServerInput {
   readonly pluginOnly?: boolean;
 }
 
-/** One operator-performed skill-contract → MCP-tool binding (issue #456). */
+/** One administrator-performed skill-contract → MCP-tool binding (issue #456). */
 export interface SkillToolBindingRow {
   readonly skillId: string;
   readonly contract: string;
@@ -1258,11 +1258,11 @@ export class AgentGraphStore {
   }
 
   /**
-   * Upsert keeps an operator ack only while the new severity is equal or
-   * BETTER than the severity the operator actually acknowledged
+   * Upsert keeps an administrator ack only while the new severity is equal or
+   * BETTER than the severity the administrator actually acknowledged
    * (`ack_severity`, recorded at ack time): a re-scan that upgrades the row
    * to something WORSE (e.g. acked `scan_failed` → `high_risk`) clears
-   * `ack_by`/`ack_at`/`ack_severity`, because the operator never saw those
+   * `ack_by`/`ack_at`/`ack_severity`, because the administrator never saw those
    * findings. Comparing against `ack_severity` (not the live severity)
    * keeps the scheduler's interim `pending` write from destroying the
    * comparison baseline. A verifier upgrade produces a fresh row (new PK)
@@ -1347,7 +1347,7 @@ export class AgentGraphStore {
 
   /** All verdicts for the given verifier version, across all servers — one
    *  query, grouped by server id by the caller. Used to decorate discovered
-   *  tool lists in operator responses. */
+   *  tool lists in administrator responses. */
   async listMcpToolVerdicts(
     verifierVersion: string,
   ): Promise<readonly McpToolVerdictRow[]> {
@@ -1404,7 +1404,7 @@ export class AgentGraphStore {
    *
    * #1917 — acknowledgements are KEPT. An ack is bound to the content hash of
    * the verdict it accepted, so a tool that comes back unchanged is accepted
-   * again without the operator re-reviewing it, and one that comes back
+   * again without the administrator re-reviewing it, and one that comes back
    * changed does not match. Deleting them together turned one empty
    * `tools/list` (a server restarting) into a re-review of every risky tool.
    */
@@ -1442,7 +1442,7 @@ export class AgentGraphStore {
     return row ? mapMcpToolVerdictAck(row) : undefined;
   }
 
-  /** Record an operator ack for a high-risk tool. Stores the content hash the
+  /** Record an administrator ack for a high-risk tool. Stores the content hash the
    *  ack was given for; the grant gate compares it against the current
    *  verdict's hash, so a content change on re-discover invalidates the ack. */
   async upsertMcpToolVerdictAck(
@@ -2588,7 +2588,7 @@ export class AgentGraphStore {
   /**
    * #1916 — stamps the outcome of one security re-scan. `error` is `null` on
    * success; a failure message is bounded so a chatty transport error cannot
-   * grow the row. Shown to operators only (MCP Control Center).
+   * grow the row. Shown to administrators only (MCP Control Center).
    */
   async recordMcpServerScan(id: string, error: string | null): Promise<void> {
     const bounded = error === null ? null : error.slice(0, MAX_SCAN_ERROR_CHARS);
@@ -2803,7 +2803,7 @@ export class AgentGraphStore {
 
   /**
    * #2082 — set the deadline (and with `enable`, re-enable): arming a new
-   * schedule, or an operator's renewal. Undefined when the row is gone.
+   * schedule, or an administrator's renewal. Undefined when the row is gone.
    */
   async setScheduleDeadline(id: string, until: Date, enable: boolean): Promise<ScheduleRow | undefined> {
     const { rows } = await this.pool.query<ScheduleDbRow>(

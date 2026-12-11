@@ -4,7 +4,7 @@
  * The same string is the caller's `ChannelUserRef.id`, the router's
  * `IncomingTurn.channelKey` routing selector (#1106), and the key the
  * `ChannelKeyDirectory` lists — so it reads identically in logs, in a
- * `channel_bindings` row, and in the operator dashboard. Deriving it in one
+ * `channel_bindings` row, and in the administrator dashboard. Deriving it in one
  * place keeps those three sites from drifting apart if the format ever
  * changes.
  */

@@ -4,13 +4,13 @@
  * A kernel native tool the agent MAY call when a tool result carried a
  * `[tool-limit:…]` note and it cannot finish the task because of that limit.
  * The agent supplies the plugin whose tool is limited + the extension template
- * to instantiate; the tool submits a proposal to the {@link OperatorGate} as
+ * to instantiate; the tool submits a proposal to the {@link AdminGate} as
  * `pending` — NEVER auto-approved. The escalation guard still auto-denies any
- * privilege widening, and a human operator must approve before it takes effect.
+ * privilege widening, and a human administrator must approve before it takes effect.
  *
  * v1 covers the TEMPLATE path (standalone plugins exposing a `selfExtend`
  * contract — the Dynamics use case). Builder-spec plugins are extended through
- * the operator UI, which is owner-scoped (an agent turn has no operator email).
+ * the admin UI, which is owner-scoped (an agent turn has no administrator email).
  *
  * Registered as a kernel tool via `nativeToolRegistry.register(...)` so it is
  * offered in every agent's tool list; dispatch is the registry's generic path.
@@ -20,14 +20,14 @@ import type { NativeToolSpec } from '@idaria/plugin-api';
 
 import type { PluginCatalog } from '../manifestLoader.js';
 import type { NotificationRouter } from '../../platform/notificationRouter.js';
-import type { OperatorGate } from './operatorGate.js';
+import type { AdminGate } from './adminGate.js';
 import type { SelfExtendRegistry } from './selfExtendRegistry.js';
 import { parseTemplateProposal, type TemplateProposal } from './extensionProposal.js';
 
 export const REQUEST_SELF_EXTENSION_TOOL = 'request_self_extension';
 
 export interface RequestSelfExtensionToolDeps {
-  gate: OperatorGate;
+  gate: AdminGate;
   pluginCatalog: PluginCatalog;
   selfExtendRegistry: SelfExtendRegistry;
   notificationRouter?: NotificationRouter;
@@ -46,10 +46,10 @@ export interface KernelToolRegistration {
 const PROMPT_DOC =
   `${REQUEST_SELF_EXTENSION_TOOL}: when a tool result contains a "[tool-limit:…]" ` +
   `note and you cannot complete the task because of that structural limit, you MAY ` +
-  `propose an operator-approved self-extension that lifts it. Supply targetPluginId ` +
+  `propose an administrator-approved self-extension that lifts it. Supply targetPluginId ` +
   `(the plugin whose tool is limited), a one-line rationale, the templateId to ` +
   `instantiate (see the plugin's offered templates), and its params. The proposal ` +
-  `is submitted for OPERATOR APPROVAL — it does NOT take effect immediately, and it ` +
+  `is submitted for ADMINISTRATOR APPROVAL — it does NOT take effect immediately, and it ` +
   `is auto-denied if it would exceed the plugin's existing permissions. Do not call ` +
   `it speculatively; only when a concrete limit blocks the user's request.`;
 
@@ -80,7 +80,7 @@ export function createRequestSelfExtensionTool(
       return `No installed plugin '${targetPluginId}'.`;
     }
     if (!deps.selfExtendRegistry.has(targetPluginId)) {
-      return `Plugin '${targetPluginId}' does not support self-extension (it exposes no templates). It must be extended by an operator instead.`;
+      return `Plugin '${targetPluginId}' does not support self-extension (it exposes no templates). It must be extended by an administrator instead.`;
     }
 
     // Dedupe + rate-limit against open proposals.
@@ -89,10 +89,10 @@ export function createRequestSelfExtensionTool(
       (r) => r.kind === 'template' && (r.proposal as TemplateProposal).templateId === templateId,
     );
     if (dup) {
-      return `A self-extension for template '${templateId}' on '${targetPluginId}' is already pending operator review (${dup.id}).`;
+      return `A self-extension for template '${templateId}' on '${targetPluginId}' is already pending administrator review (${dup.id}).`;
     }
     if (pending.length >= maxPending) {
-      return `Too many pending self-extension proposals for '${targetPluginId}' (${pending.length}); wait for operator review.`;
+      return `Too many pending self-extension proposals for '${targetPluginId}' (${pending.length}); wait for administrator review.`;
     }
 
     let proposal: TemplateProposal;
@@ -129,31 +129,31 @@ export function createRequestSelfExtensionTool(
           log(`[request_self_extension] notify failed: ${err instanceof Error ? err.message : String(err)}`);
         }
       }
-      return `Submitted self-extension proposal ${record.id} for '${targetPluginId}' (template '${templateId}'). It is PENDING operator approval and will not take effect until an operator approves it. Continue with what you can do now and tell the user the capability was requested.`;
+      return `Submitted self-extension proposal ${record.id} for '${targetPluginId}' (template '${templateId}'). It is PENDING administrator approval and will not take effect until an administrator approves it. Continue with what you can do now and tell the user the capability was requested.`;
     }
 
     const why =
       record.evaluation.escalations.length > 0
         ? record.evaluation.escalations.map((e) => `${e.dimension}:${e.item}`).join(', ')
         : (record.denialReason ?? 'invalid');
-    return `Self-extension was auto-denied (${why}). The requested capability would exceed the plugin's existing permissions, so it cannot be granted automatically; the user should raise it with an operator.`;
+    return `Self-extension was auto-denied (${why}). The requested capability would exceed the plugin's existing permissions, so it cannot be granted automatically; the user should raise it with an administrator.`;
   };
 
   const spec: NativeToolSpec = {
     name: REQUEST_SELF_EXTENSION_TOOL,
     description:
-      'Propose an operator-approved self-extension for a plugin whose tool hit a ' +
+      'Propose an administrator-approved self-extension for a plugin whose tool hit a ' +
       'structural limit (a "[tool-limit:…]" note).\n' +
       '\n' +
       'Call it only when such a note appeared AND that limit is what blocks the ' +
       "user's request. Not for a tool that merely returned nothing useful, not to " +
       'widen a limit you expect to hit later, and not speculatively.\n' +
       '\n' +
-      'The proposal goes to a human operator as `pending` and never takes effect ' +
+      'The proposal goes to a human administrator as `pending` and never takes effect ' +
       'on its own, so it does not unblock the current turn — say what is blocked ' +
       'instead of waiting. A proposal that would exceed the plugin\'s existing ' +
       'permissions is auto-denied. A plugin that offers no templates cannot be ' +
-      'extended this way at all and must be extended by an operator.',
+      'extended this way at all and must be extended by an administrator.',
     input_schema: {
       type: 'object',
       properties: {

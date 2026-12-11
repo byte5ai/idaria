@@ -166,7 +166,7 @@ function assertInAppHref(
 /**
  * Validate a locale to label map and freeze a defensive copy. `en` is
  * required so every locale has a fallback; without it a plugin that ships
- * only `de` would render an empty nav entry for English operators.
+ * only `de` would render an empty nav entry for English administrators.
  */
 function normalizeLabels(
   context: string,
@@ -246,7 +246,7 @@ function resolveLabel(
  *       - channel-teams' `/p/channel-teams/tab-config` queries `list()`
  *         to populate the Target-Route dropdown.
  *
- *  2. **nav entries** — entries in the operator web UI's top navigation,
+ *  2. **nav entries** — entries in the administrator web UI's top navigation,
  *     addressed by absolute in-app path. Plugins register via
  *     `ctx.uiRoutes.registerNav(...)`; `GET /api/v1/ui/navigation` serves
  *     them to the web-ui shell with labels already resolved for the
@@ -337,7 +337,7 @@ export class UiRouteCatalog {
    *
    * Every field is treated as untrusted input: `href` is confined to
    * in-app paths and labels are length- and charset-checked, because
-   * both are rendered inside the shell's own header where an operator
+   * both are rendered inside the shell's own header where an administrator
    * has every reason to trust what they see.
    *
    * The destination arrives one of two ways (#798): a literal `href`,

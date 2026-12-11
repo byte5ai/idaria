@@ -3,7 +3,7 @@
  * available to Anna in Teams only. Ben's agent directory (what the web-ui
  * picker lists, `GET /api/v1/agents/directory`) does not list A, Anna's
  * Teams directory does; a default-agent entry naming A for Ben is refused at
- * save time (`PUT /api/v1/operator/default-agents`).
+ * save time (`PUT /api/v1/admin/default-agents`).
  */
 
 import { strict as assert } from 'node:assert';
@@ -19,10 +19,10 @@ import { SnapshotRoutingView } from '../packages/harness-orchestrator/src/regist
 import type { AgentRow, ConfigSnapshot } from '../packages/harness-orchestrator/src/registry/configStore.js';
 import {
   createAgentDirectoryRouter,
-  createOperatorDefaultAgentsRouter,
+  createAdminDefaultAgentsRouter,
 } from '../src/routes/managementLayer.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
-import { signIn, TEST_OPERATOR } from './_helpers/requestIdentity.js';
+import { signIn, TEST_ADMIN } from './_helpers/requestIdentity.js';
 
 const NOW = new Date('2026-11-20T00:00:00Z');
 const ANNA = 'anna@example.com';
@@ -89,11 +89,11 @@ async function harness(): Promise<Harness> {
   // The signed-in user, as the session middleware would set it.
   app.use((req, _res, next) => {
     const email = req.header('x-test-user');
-    signIn(req, email ? { email } : TEST_OPERATOR);
+    signIn(req, email ? { email } : TEST_ADMIN);
     next();
   });
   app.use('/api/v1/agents', createAgentDirectoryRouter(options));
-  app.use('/api/v1/operator/default-agents', createOperatorDefaultAgentsRouter(options));
+  app.use('/api/v1/admin/default-agents', createAdminDefaultAgentsRouter(options));
   const server: Server = await listenLoopback(app);
   return {
     base: `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/api/v1`,
@@ -119,7 +119,7 @@ describe('criterion 40 — directory and default-agent table honour availability
   }
 
   async function putEntry(body: Record<string, unknown>): Promise<{ status: number; json: Record<string, unknown> }> {
-    const res = await fetch(`${h.base}/operator/default-agents`, {
+    const res = await fetch(`${h.base}/admin/default-agents`, {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
@@ -157,6 +157,6 @@ describe('criterion 40 — directory and default-agent table honour availability
   it('criterion 40: the entry naming A for Anna in Teams is saved', async () => {
     const ok = await putEntry({ principal: `user:${ANNA}`, channel_type: 'teams', agent_slug: 'a' });
     assert.equal(ok.status, 200, JSON.stringify(ok.json));
-    assert.deepEqual(h.upserts.at(-1), { principal: `user:${ANNA}`, channelType: 'teams', agentId: A.id, updatedBy: TEST_OPERATOR.email });
+    assert.deepEqual(h.upserts.at(-1), { principal: `user:${ANNA}`, channelType: 'teams', agentId: A.id, updatedBy: TEST_ADMIN.email });
   });
 });

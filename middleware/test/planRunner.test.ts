@@ -303,7 +303,7 @@ describe('#1103 — processReuseThreshold parsing', () => {
       assert.ok(!logs.some((l) => l.includes('is not a number')), logs.join('\n'));
     });
 
-    it('logs a rejected operator-set value instead of swapping in 0.6 silently', async () => {
+    it('logs a rejected administrator-set value instead of swapping in 0.6 silently', async () => {
       const logs = await activateWith('0,9');
       assert.ok(
         logs.includes(

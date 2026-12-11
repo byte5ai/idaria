@@ -2,7 +2,7 @@ import { Router } from 'express';
 import type { Request, Response } from 'express';
 import { isDeepStrictEqual } from 'node:util';
 
-import { readOperatorAuditState, recordOperatorAudit, type AdminAuditLog } from '../auth/adminAuditLog.js';
+import { readAdminAuditState, recordAdminAudit, type AdminAuditLog } from '../auth/adminAuditLog.js';
 import { requireUuidParam } from '../http/uuidParam.js';
 import { nextCronRun, UTC_ZONE } from '../scheduler/zonedCron.js';
 import {
@@ -26,11 +26,11 @@ import { answerInternalError, CHANGE_FAILED_TEXT, READ_FAILED_TEXT, REQUEST_FAIL
 /**
  * #1025 — every mutation on this router runs cross-tenant, which is a
  * decision rather than an omission: the whole router sits behind
- * behind `requireAuth`, and an operator managing one tenant's routines
- * from the Operator UI is the feature. Named once so the intent is
- * greppable and a future non-operator route cannot inherit it by accident.
+ * behind `requireAuth`, and an administrator managing one tenant's routines
+ * from the Admin UI is the feature. Named once so the intent is
+ * greppable and a future non-administrator route cannot inherit it by accident.
  */
-const OPERATOR_SCOPE: RoutineActorScope = { kind: 'operator' };
+const ADMIN_SCOPE: RoutineActorScope = { kind: 'admin' };
 
 export interface RoutinesRouterDeps {
   store: RoutineStore;
@@ -212,12 +212,12 @@ function nextRunAtOf(r: Routine, now: Date = new Date()): string | null {
 }
 
 /**
- * Operator-grade observability + lifecycle endpoint for routines.
+ * Administrator-grade observability + lifecycle endpoint for routines.
  *
  * Today the create flow is intentionally absent: a new routine only makes
  * sense with a real channel-native delivery handle (Teams
  * `conversationReference`), which only the inbound channel adapter
- * captures. Until the chat-create flow is wired, operators can list,
+ * captures. Until the chat-create flow is wired, administrators can list,
  * pause/resume, and delete — covering every observability and incident-
  * response need without producing orphan rows.
  *
@@ -241,9 +241,9 @@ export function createRoutinesRouter(deps: RoutinesRouterDeps): Router {
 
   router.get('/', async (_req: Request, res: Response): Promise<void> => {
     try {
-      // Operator view: include paused rows alongside active.
+      // Administrator view: include paused rows alongside active.
       // Cross-tenant list is acceptable here because the route is behind
-      // requireAuth — any valid operator session, see OPERATOR_SCOPE.
+      // requireAuth — any valid administrator session, see ADMIN_SCOPE.
       const rows = await deps.store.listAll();
       const body: ListRoutinesResponse = {
         routines: rows.map((r) => toDto(r, deps.runner.isRunning(r.id), deps.runner.agentProblemOf(r))),
@@ -272,12 +272,12 @@ export function createRoutinesRouter(deps: RoutinesRouterDeps): Router {
         // #1025 — cross-tenant on purpose, same rationale as the list
         // above: this router sits behind requireAuth. The
         // scope is stated rather than omitted so it reads as a decision.
-        const previous = deps.audit ? await readOperatorAuditState(() => deps.store.get(id)) : undefined;
+        const previous = deps.audit ? await readAdminAuditState(() => deps.store.get(id)) : undefined;
         const updated =
           status === 'paused'
-            ? await deps.runner.pauseRoutine(id, OPERATOR_SCOPE)
-            : await deps.runner.resumeRoutine(id, OPERATOR_SCOPE);
-        await recordOperatorAudit(deps.audit, req, {
+            ? await deps.runner.pauseRoutine(id, ADMIN_SCOPE)
+            : await deps.runner.resumeRoutine(id, ADMIN_SCOPE);
+        await recordAdminAudit(deps.audit, req, {
           action: status === 'paused' ? 'routine.pause' : 'routine.resume',
           target: `routine:${id}`,
           before: previous === 'unknown' ? previous : previous && routineAuditStatus(previous),
@@ -368,13 +368,13 @@ export function createRoutinesRouter(deps: RoutinesRouterDeps): Router {
       // arrives via the proactive sender. Return 202 immediately;
       // the run's outcome is observable via `GET /:id/runs`.
       void deps.runner
-        .triggerRoutineNow(id, OPERATOR_SCOPE)
+        .triggerRoutineNow(id, ADMIN_SCOPE)
         .catch((err: unknown) => {
           log(
             `[routines/route] background trigger run for ${id} failed: ${errMsg(err)}`,
           );
         });
-      void recordOperatorAudit(deps.audit, req, {
+      void recordAdminAudit(deps.audit, req, {
         action: 'routine.trigger',
         target: `routine:${id}`,
         after: { ...routineAuditStatus(routine), trigger: 'manual', accepted: true },
@@ -487,7 +487,7 @@ export function createRoutinesRouter(deps: RoutinesRouterDeps): Router {
         template = parsed.value;
       }
       try {
-        const previous = deps.audit ? await readOperatorAuditState(() => deps.store.get(id)) : undefined;
+        const previous = deps.audit ? await readAdminAuditState(() => deps.store.get(id)) : undefined;
         const updated = await deps.store.setOutputTemplate(id, template);
         if (!updated) {
           res.status(404).json({
@@ -496,7 +496,7 @@ export function createRoutinesRouter(deps: RoutinesRouterDeps): Router {
           });
           return;
         }
-        await recordOperatorAudit(deps.audit, req, {
+        await recordAdminAudit(deps.audit, req, {
           action: 'routine.template_change',
           target: `routine:${id}`,
           before: previous === 'unknown' ? previous : previous && routineAuditTemplate(previous),
@@ -516,10 +516,10 @@ export function createRoutinesRouter(deps: RoutinesRouterDeps): Router {
   );
 
   /**
-   * Phase C.7 — Preview-render a template against operator-supplied
+   * Phase C.7 — Preview-render a template against administrator-supplied
    * synthetic raw tool results + slot values. Stateless: never reads
    * or writes the routine row, so it works for new templates the
-   * operator hasn't saved yet. Body shape: `PreviewRoutineTemplateRequest`.
+   * administrator hasn't saved yet. Body shape: `PreviewRoutineTemplateRequest`.
    * Returns the renderer's union result verbatim so the UI can show
    * either the rendered markdown or the Adaptive Card body items.
    */
@@ -567,8 +567,8 @@ export function createRoutinesRouter(deps: RoutinesRouterDeps): Router {
     const id = typeof idRaw === 'string' ? idRaw : '';
     try {
       // #1025 — cross-tenant by design on this router (see PATCH).
-      const previous = deps.audit ? await readOperatorAuditState(() => deps.store.get(id)) : undefined;
-      const ok = await deps.runner.deleteRoutine(id, OPERATOR_SCOPE);
+      const previous = deps.audit ? await readAdminAuditState(() => deps.store.get(id)) : undefined;
+      const ok = await deps.runner.deleteRoutine(id, ADMIN_SCOPE);
       if (!ok) {
         res.status(404).json({
           code: 'routines.not_found',
@@ -576,7 +576,7 @@ export function createRoutinesRouter(deps: RoutinesRouterDeps): Router {
         });
         return;
       }
-      await recordOperatorAudit(deps.audit, req, {
+      await recordAdminAudit(deps.audit, req, {
         action: 'routine.delete',
         target: `routine:${id}`,
         before: previous === 'unknown' ? previous : previous && {

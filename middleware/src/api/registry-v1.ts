@@ -49,7 +49,7 @@ export interface RegistryManifestSummary {
    *  consent UI renders these as optional prerequisites. */
   optional_requires?: string[];
   depends_on?: string[];
-  /** Setup fields the operator must fill at install-time. Mirrors
+  /** Setup fields the administrator must fill at install-time. Mirrors
    *  `PluginSetupField` but kept loose here to avoid a hard schema coupling. */
   setup_fields?: Array<Record<string, unknown>>;
   /** Localized markdown installation guide for the plugin's third-party system

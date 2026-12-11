@@ -3,7 +3,7 @@
  * snippet is named by an opaque per-request handle (`ev-1`, `ev-2`, …) that
  * the verdict cites and the server resolves back to the snippet, and a node id
  * or record key that appears in the evidence text is replaced like a display
- * name — whether or not the operator enabled prompt masking. Without a shield
+ * name — whether or not the administrator enabled prompt masking. Without a shield
  * the request is unchanged.
  */
 

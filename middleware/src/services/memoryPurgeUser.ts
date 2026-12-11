@@ -8,7 +8,7 @@ import type { ChannelKind, KnowledgeGraph, ProcessMemoryService } from '@idaria/
  * person by the idaria user id of their `User` cluster; a channel-only user
  * (Telegram, Slack, …) exists only as a `ChannelIdentity`. The purge resolves
  * any of the three to the idaria user id before it plans, so the selector an
- * operator can actually copy finds the person's data, and says which reading
+ * administrator can actually copy finds the person's data, and says which reading
  * it took.
  *
  * With a resolved person the purge also reaches what belongs to them beyond
@@ -70,7 +70,7 @@ export interface UserDataCounts {
   datasets: number;
   processes: number;
   identity: number;
-  /** ADR-0420 — rows of the operator direct-send log. */
+  /** ADR-0420 — rows of the administrator direct-send log. */
   directSends?: number;
   /** ADR-0415 — the person's upload bindings and the audit rows about them. */
   turnUploads?: number;
@@ -88,7 +88,7 @@ export interface WorkflowLabelReaderPurge {
 }
 
 /**
- * ADR-0420 — the person's rows of the operator direct-send log. They are
+ * ADR-0420 — the person's rows of the administrator direct-send log. They are
  * reached through the person's channel identities; `'unsupported'` = the log
  * exists but the backend cannot list those identities, so the layer is named
  * in the purge warning instead of claimed.

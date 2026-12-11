@@ -1,9 +1,9 @@
 // A workforce plan (ADR-0385): several agents, what each of them is granted
 // and how they relate, as DATA. Nothing in a plan runs. A model step may
-// write one from an operator's prompt (`workforcePlanGenerator.ts`); the
+// write one from an administrator's prompt (`workforcePlanGenerator.ts`); the
 // kernel checks it against the instance (`workforcePlanCheck.ts`) and
-// compiles it into calls of the existing operator routes
-// (`workforcePlanCompile.ts`), which the operator's client then makes one by
+// compiles it into calls of the existing administrator routes
+// (`workforcePlanCompile.ts`), which the administrator's client then makes one by
 // one.
 //
 // The agent fields are those of an agent template (`agentTemplateManifest.ts`)
@@ -38,7 +38,7 @@ const slug = z
 export const WORKFORCE_IDENTITY_FIELDS = ['short_description', 'long_description', 'instructions', 'language', 'personality'] as const;
 export type WorkforceIdentityField = (typeof WORKFORCE_IDENTITY_FIELDS)[number];
 /**
- * What an operator can confirm on an agent that exists: an identity field, or
+ * What an administrator can confirm on an agent that exists: an identity field, or
  * replacing the free note of its personality (`replace_personality_notes`), which is
  * its own decision next to the sliders.
  */
@@ -73,10 +73,10 @@ export const WorkforcePlanAgentSchema = z
      */
     template: z.object({ capability: text(214), id: text(120) }).strict().optional(),
     /**
-     * For an agent that exists: the changes to its identity the operator
+     * For an agent that exists: the changes to its identity the administrator
      * confirmed, each as the token of the proposal it saw
      * (`proposals[].token`: the field and a digest of the value). Only a
-     * confirmed change becomes a step, and a value the operator did not see
+     * confirmed change becomes a step, and a value the administrator did not see
      * has another token. A plan a model wrote keeps the draft's tokens and
      * adds none (`sanitizeModelPlan`). Without meaning for a new agent.
      */
@@ -89,7 +89,7 @@ export const WorkforcePlanAgentSchema = z
      */
     replace_personality_notes: z.boolean().default(false),
     /**
-     * Only the operator turns this on, in the preview. A plan a model wrote
+     * Only the administrator turns this on, in the preview. A plan a model wrote
      * always carries `false` (`sanitizeModelPlan`).
      */
     available_to_everyone: z.boolean().default(false),
@@ -103,7 +103,7 @@ export const WORKFORCE_OPEN_POINT_KINDS = [
   'capability_unavailable',
   /** Something a plan cannot express (removing, another archetype, a channel). */
   'unsupported',
-  /** The prompt left something open that the operator has to decide. */
+  /** The prompt left something open that the administrator has to decide. */
   'question',
 ] as const;
 
@@ -127,7 +127,7 @@ export const WorkforcePlanSchema = z
             to: slug,
             /**
              * What `to` may pass on of what it reads, the grant's default
-             * disclosure level. Like availability, only the operator raises
+             * disclosure level. Like availability, only the administrator raises
              * it: a plan a model wrote always carries `none`.
              */
             disclosure: z.enum(DISCLOSURE_LEVELS).default('none'),
@@ -136,7 +136,7 @@ export const WorkforcePlanSchema = z
       )
       .max(MAX_PLAN_CONSULTATIONS)
       .default([]),
-    /** What the instance cannot deliver or the operator still has to decide. */
+    /** What the instance cannot deliver or the administrator still has to decide. */
     open_points: z
       .array(
         z

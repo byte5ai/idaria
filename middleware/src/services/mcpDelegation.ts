@@ -1,10 +1,10 @@
 /**
  * Which identity an MCP call acts as (W0-1, D2) — the confused-deputy fix.
  *
- * Before this, both the operator router and the runtime McpManager resolved the
+ * Before this, both the administrator router and the runtime McpManager resolved the
  * OAuth user key as `<something> ?? 'operator'`. That fallback is the bug: a
  * Teams or Telegram turn whose user has no mapped identity would silently reach
- * the customer's MCP server holding the OPERATOR's token — full operator
+ * the customer's MCP server holding the ADMINISTRATOR's token — full administrator
  * authority, granted to whoever happened to be typing in a channel.
  *
  * Resolution is now explicit and per server:
@@ -29,7 +29,7 @@ import type { McpDelegation, McpServerRow } from '@idaria/orchestrator';
 export const SERVICE_USER_KEY = 'operator';
 
 /** Recorded in the audit trail when a `per_user` server had no identity to act
- *  as. A row that simply said nothing would hide exactly the case operators
+ *  as. A row that simply said nothing would hide exactly the case administrators
  *  need to find. */
 export const UNRESOLVED_IDENTITY = 'unresolved';
 
@@ -71,15 +71,15 @@ export function auditIdentity(
   return resolveMcpUserKey(server, candidate, serviceKey) ?? UNRESOLVED_IDENTITY;
 }
 
-/** Operator-facing explanation when a `per_user` server has no caller identity.
+/** Administrator-facing explanation when a `per_user` server has no caller identity.
  *  Returned through the auth provider's `blockedReason` before anything is
  *  sent (#1906), so the turn fails closed with a reason instead of silently
- *  borrowing the operator's authority. */
+ *  borrowing the administrator's authority. */
 export function delegationBlockedMessage(serverName: string): string {
   return (
     `🔒 The MCP server "${serverName}" is set to per-user delegation, but this conversation has no ` +
     `mapped user identity, so there is no one to act as. Nothing was sent to the server. ` +
-    `Either sign in through a channel that maps your identity, or have an operator switch this ` +
+    `Either sign in through a channel that maps your identity, or have an administrator switch this ` +
     `server to a shared service identity in the MCP Control Center.`
   );
 }
@@ -95,7 +95,7 @@ export function delegationBlockedUnattendedMessage(serverName: string): string {
     `🔒 The MCP server "${serverName}" is set to per-user delegation, but this call (a routine, ` +
     `trigger, workflow or API-key call) has no user identity to act as. Nothing was sent to the server. ` +
     `A routine runs as its owner only when it was created from a signed-in chat: delete it and create ` +
-    `it again there. Otherwise have an operator switch this server to a shared service identity in ` +
+    `it again there. Otherwise have an administrator switch this server to a shared service identity in ` +
     `the MCP Control Center.`
   );
 }

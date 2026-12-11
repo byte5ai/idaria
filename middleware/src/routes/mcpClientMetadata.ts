@@ -57,7 +57,7 @@ export function createMcpClientMetadataRouter(options: McpClientMetadataOptions)
       return;
     }
     // Cacheable but short: an IdP may fetch this on every authorize, and the
-    // document only changes when the operator changes the deployment's base URL.
+    // document only changes when the administrator changes the deployment's base URL.
     res.setHeader('cache-control', 'public, max-age=300');
     res.json(
       buildCimdDocument({

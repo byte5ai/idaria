@@ -5,7 +5,7 @@
  *
  * The plugin's setup field `teams_attachment_key_prefix` (the instance's
  * configuration of the installed plugin), else `TEAMS_ATTACHMENT_KEY_PREFIX`
- * (default `teams-attachments`). Read per call: an operator may change the
+ * (default `teams-attachments`). Read per call: an administrator may change the
  * field. After an uninstall the field is gone and the environment answers;
  * the uninstall records the effective prefix (`keptObjectKeyPrefixes.ts`), which
  * the deletions read next to it.

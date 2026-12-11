@@ -10,12 +10,12 @@
  * ## Why prohibitions can land now and the intersection cannot
  *
  * Outbound hosts are granted by a plugin's **manifest**, not by the grant
- * store: `permissions.network.outbound` is what an operator approved at install
+ * store: `permissions.network.outbound` is what an administrator approved at install
  * time, and `createHttpAccessor` already enforces it. So the two directions are
  * not symmetric here:
  *
  *  - A **prohibition** composes cleanly with that list. It can only narrow it,
- *    it only applies where an operator explicitly wrote one, and a deployment
+ *    it only applies where an administrator explicitly wrote one, and a deployment
  *    that has written none is unaffected.
  *  - An **intersection** would need the floor to carry positive host grants for
  *    every host every plugin may legitimately reach. Applying it before those
@@ -88,7 +88,7 @@ export async function audienceDeniesHost(host: string): Promise<boolean> {
 /**
  * Whether this deployment reads host policy as an allow-list.
  *
- * Read per call rather than captured at module load so a test — and an operator
+ * Read per call rather than captured at module load so a test — and an administrator
  * restarting into a different setting — sees the current value rather than
  * whichever one happened to be set when this file was first imported.
  *

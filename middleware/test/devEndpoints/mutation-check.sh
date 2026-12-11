@@ -91,7 +91,7 @@ run_mutation "only the lifecycle sub-tree is re-exempted" "$PATHS" \
   return STATIC_PUBLIC_PATHS;|||export function publicPaths(): readonly RegExp[] {
   return [...STATIC_PUBLIC_PATHS, /^\/api\/dev\/graph(?:\/|$|\?)/];'
 
-echo "── the dev/operator separation ──────────────────────────────────────────"
+echo "── the dev/admin separation ──────────────────────────────────────────"
 # The regression the issue is really about: the admin page needing the dev flag.
 run_mutation "the KG-lifecycle admin router goes back behind a flag" "$MOUNTS" \
   'if (lifecycle) {

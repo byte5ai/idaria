@@ -339,7 +339,7 @@ export function defaultPasswordPolicy(): PasswordPolicy {
   return strictDefault;
 }
 
-/** What an authenticated operator may read about the active policy. */
+/** What an authenticated administrator may read about the active policy. */
 export interface PasswordPolicyDescription {
   mode: PasswordPolicyMode;
   mode_source: PasswordPolicyModeSource;
@@ -373,7 +373,7 @@ export function passwordLengthLimits(policy: PasswordPolicy): PasswordLengthLimi
   return { min_length: policy.minLength, max_length: policy.maxLength };
 }
 
-/** One operator-readable sentence per violation, for logs and API messages. */
+/** One administrator-readable sentence per violation, for logs and API messages. */
 export function describePasswordViolation(
   violation: PasswordPolicyViolation,
   policy: Pick<PasswordPolicy, 'minLength' | 'maxLength'>,

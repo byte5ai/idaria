@@ -1,6 +1,6 @@
 /**
  * ADR-0389 item 12 — binding a conversation to an agent gives the people of
- * that conversation the agent there, given by the signed-in operator. The
+ * that conversation the agent there, given by the signed-in administrator. The
  * routes that write `channel_bindings` hold this seam; the kernel wires it to
  * the room access. The binding is written whatever it answers.
  */
@@ -22,7 +22,7 @@ export interface BindingRoomAccess {
   onBound(
     place: { readonly channelType: string; readonly conversationId: string },
     agent: { readonly id: string; readonly slug: string },
-    operator: string | undefined,
+    admin: string | undefined,
     actor: AuditActor,
   ): Promise<BindingRoomAccessResult>;
   onUnbound(channelType: string, conversationId: string, agentId: string, actor: AuditActor): Promise<void>;

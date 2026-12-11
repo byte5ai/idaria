@@ -20,14 +20,14 @@ import type { ConductorTemplateStore, TemplateRecord, TemplateStatus } from '../
 import { createCompositeTemplateCatalog } from '../src/conductor/templateCatalog.js';
 import type { CompositeTemplateCatalog, TemplateSummary } from '../src/conductor/templateCatalog.js';
 import type { WorkflowWithTemplateHint } from '../src/conductor/templateHints.js';
-import { signIn, TEST_OPERATOR } from './_helpers/requestIdentity.js';
+import { signIn, TEST_ADMIN } from './_helpers/requestIdentity.js';
 
 // Conductor workflow-template routes: the #429 surface (GET /templates, resolve,
 // instantiate) plus the #478 v2 surface (CRUD, versioning, viewer-scoped
 // visibility incl. the reviewer-reachable pending rule, provenance + telemetry).
 // Express harness over the REAL composite catalog with an in-memory template
 // store and a stub workflow store — no DB. Viewer identity is injected from the
-// `x-viewer` header (default: the test operator).
+// `x-viewer` header (default: the test administrator).
 
 /** Fixture manifest: one agent slot + one group slot, minimal valid two-step graph.
  *  Metadata + the worker label are localized records ({ en, de }); the approver slot
@@ -197,7 +197,7 @@ const servers: Server[] = [];
 async function makeHarness(opts?: {
   withCatalog?: boolean;
   manifest?: TemplateManifest;
-  otherOperator?: boolean;
+  otherAdmin?: boolean;
   audit?: AuditEntryInput[];
 }): Promise<Harness> {
   const publishCalls: PublishCall[] = [];
@@ -272,7 +272,7 @@ async function makeHarness(opts?: {
       groupKeys: [KNOWN_GROUP],
       eventIds: [],
     }),
-    hasOtherActiveOperator: async () => opts?.otherOperator === true,
+    hasOtherActiveAdmin: async () => opts?.otherAdmin === true,
     auditGovernanceChange: async (entry: AuditEntryInput) => { opts?.audit?.push(entry); },
   } as unknown as ConductorRouterDeps;
 
@@ -280,17 +280,17 @@ async function makeHarness(opts?: {
   app.use(express.json());
   // Viewer identity injection — states the record requireAuth would.
   app.use((req, _res, next) => {
-    signIn(req, { ...TEST_OPERATOR, sub: req.header('x-viewer') ?? TEST_OPERATOR.sub });
+    signIn(req, { ...TEST_ADMIN, sub: req.header('x-viewer') ?? TEST_ADMIN.sub });
     next();
   });
-  app.use('/api/v1/operator/conductors', createConductorRouter(deps));
+  app.use('/api/v1/admin/conductors', createConductorRouter(deps));
   const server: Server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
   servers.push(server);
   const port = (server.address() as AddressInfo).port;
   return {
-    baseUrl: `http://127.0.0.1:${String(port)}/api/v1/operator/conductors`,
+    baseUrl: `http://127.0.0.1:${String(port)}/api/v1/admin/conductors`,
     publishCalls,
     reconcileCalls,
     existingSlugs,
@@ -409,45 +409,45 @@ describe('GET /templates/:id', () => {
 });
 
 describe('template visibility (#478 — reviewer-reachable review gate)', () => {
-  it("hides operator A's PRIVATE template from operator B (list AND get), but not from A", async () => {
+  it("hides administrator A's PRIVATE template from administrator B (list AND get), but not from A", async () => {
     const h = await makeHarness();
-    await h.templateStore.create(fixtureManifest('a-private'), 'operator-a');
+    await h.templateStore.create(fixtureManifest('a-private'), 'admin-a');
 
-    assert.ok(!(await listIds(h, 'operator-b')).includes('a-private'));
-    assert.equal((await get(`${h.baseUrl}/templates/a-private`, 'operator-b')).status, 404);
+    assert.ok(!(await listIds(h, 'admin-b')).includes('a-private'));
+    assert.equal((await get(`${h.baseUrl}/templates/a-private`, 'admin-b')).status, 404);
 
-    assert.ok((await listIds(h, 'operator-a')).includes('a-private'));
-    assert.equal((await get(`${h.baseUrl}/templates/a-private`, 'operator-a')).status, 200);
+    assert.ok((await listIds(h, 'admin-a')).includes('a-private'));
+    assert.equal((await get(`${h.baseUrl}/templates/a-private`, 'admin-a')).status, 200);
   });
 
-  it("shows operator A's PENDING template to non-author operator B via list and get — the review-gate fix", async () => {
+  it("shows administrator A's PENDING template to non-author administrator B via list and get — the review-gate fix", async () => {
     const h = await makeHarness();
-    await h.templateStore.create(fixtureManifest('a-pending'), 'operator-a');
+    await h.templateStore.create(fixtureManifest('a-pending'), 'admin-a');
     await h.templateStore.setStatus('a-pending', 'pending');
 
-    assert.ok((await listIds(h, 'operator-b')).includes('a-pending'), 'pending template missing from the reviewer list');
-    const res = await get(`${h.baseUrl}/templates/a-pending`, 'operator-b');
+    assert.ok((await listIds(h, 'admin-b')).includes('a-pending'), 'pending template missing from the reviewer list');
+    const res = await get(`${h.baseUrl}/templates/a-pending`, 'admin-b');
     assert.equal(res.status, 200);
     const body = (await res.json()) as { template: TemplateSummary };
     assert.equal(body.template.status, 'pending');
-    assert.equal(body.template.createdBy, 'operator-a');
+    assert.equal(body.template.createdBy, 'admin-a');
   });
 
-  it('shows SHARED templates to every operator', async () => {
+  it('shows SHARED templates to every admin', async () => {
     const h = await makeHarness();
-    await h.templateStore.create(fixtureManifest('a-shared'), 'operator-a');
-    await h.templateStore.setStatus('a-shared', 'shared', 'operator-b');
+    await h.templateStore.create(fixtureManifest('a-shared'), 'admin-a');
+    await h.templateStore.setStatus('a-shared', 'shared', 'admin-b');
 
-    assert.ok((await listIds(h, 'operator-c')).includes('a-shared'));
-    assert.equal((await get(`${h.baseUrl}/templates/a-shared`, 'operator-c')).status, 200);
+    assert.ok((await listIds(h, 'admin-c')).includes('a-shared'));
+    assert.equal((await get(`${h.baseUrl}/templates/a-shared`, 'admin-c')).status, 200);
   });
 
   it('always shows the author their own template regardless of status', async () => {
     const h = await makeHarness();
-    await h.templateStore.create(fixtureManifest('mine'), 'operator-a');
+    await h.templateStore.create(fixtureManifest('mine'), 'admin-a');
     for (const status of ['private', 'pending', 'shared'] as const) {
       await h.templateStore.setStatus('mine', status);
-      assert.ok((await listIds(h, 'operator-a')).includes('mine'), `author lost sight of own '${status}' template`);
+      assert.ok((await listIds(h, 'admin-a')).includes('mine'), `author lost sight of own '${status}' template`);
     }
   });
 });
@@ -455,28 +455,28 @@ describe('template visibility (#478 — reviewer-reachable review gate)', () => 
 describe('POST /templates', () => {
   it("creates a 'private' user template owned by the viewer", async () => {
     const h = await makeHarness();
-    const res = await post(`${h.baseUrl}/templates`, { manifest: fixtureManifest('team-standup') }, 'operator-a');
+    const res = await post(`${h.baseUrl}/templates`, { manifest: fixtureManifest('team-standup') }, 'admin-a');
     assert.equal(res.status, 201);
     const body = (await res.json()) as { template: TemplateSummary };
     assert.equal(body.template.id, 'team-standup');
     assert.equal(body.template.source, 'user');
     assert.equal(body.template.status, 'private');
-    assert.equal(body.template.createdBy, 'operator-a');
+    assert.equal(body.template.createdBy, 'admin-a');
     assert.equal(body.template.version, 1);
     assert.equal(body.template.latestVersion, 1);
   });
 
   it('409s on a duplicate user-template id', async () => {
     const h = await makeHarness();
-    await h.templateStore.create(fixtureManifest('taken'), 'operator-a');
-    const res = await post(`${h.baseUrl}/templates`, { manifest: fixtureManifest('taken') }, 'operator-b');
+    await h.templateStore.create(fixtureManifest('taken'), 'admin-a');
+    const res = await post(`${h.baseUrl}/templates`, { manifest: fixtureManifest('taken') }, 'admin-b');
     assert.equal(res.status, 409);
     assert.equal(((await res.json()) as { code: string }).code, 'conductor.template_id_exists');
   });
 
   it('409s on an id colliding with a bundled manifest', async () => {
     const h = await makeHarness();
-    const res = await post(`${h.baseUrl}/templates`, { manifest: fixtureManifest('fixture-approval') }, 'operator-a');
+    const res = await post(`${h.baseUrl}/templates`, { manifest: fixtureManifest('fixture-approval') }, 'admin-a');
     assert.equal(res.status, 409);
     assert.equal(((await res.json()) as { code: string }).code, 'conductor.template_id_exists');
   });
@@ -485,7 +485,7 @@ describe('POST /templates', () => {
     const h = await makeHarness();
     const broken = fixtureManifest('broken');
     broken.slots = {}; // graph placeholders now undeclared
-    const res = await post(`${h.baseUrl}/templates`, { manifest: broken }, 'operator-a');
+    const res = await post(`${h.baseUrl}/templates`, { manifest: broken }, 'admin-a');
     assert.equal(res.status, 400);
     const body = (await res.json()) as { code: string; errors: Array<{ code: string }> };
     assert.equal(body.code, 'conductor.template_invalid');
@@ -495,7 +495,7 @@ describe('POST /templates', () => {
   it('400s (never 500s) on malformed bodies: {} and a metadata-only manifest', async () => {
     const h = await makeHarness();
     for (const body of [{}, { manifest: { id: 'x' } }]) {
-      const res = await post(`${h.baseUrl}/templates`, body, 'operator-a');
+      const res = await post(`${h.baseUrl}/templates`, body, 'admin-a');
       assert.equal(res.status, 400, JSON.stringify(body));
       const parsed = (await res.json()) as { code: string; errors: Array<{ message: string }> };
       assert.equal(parsed.code, 'conductor.template_invalid');
@@ -507,55 +507,55 @@ describe('POST /templates', () => {
 describe('PUT /templates/:id (versioning)', () => {
   it('author appends version 2; list serves the new latest; version 1 stays resolvable explicitly', async () => {
     const h = await makeHarness();
-    await h.templateStore.create(fixtureManifest('evolving'), 'operator-a');
+    await h.templateStore.create(fixtureManifest('evolving'), 'admin-a');
 
     const v2 = fixtureManifest('evolving');
     v2.graph.steps[0]!.prompt = 'Do the work, v2.';
-    const res = await put(`${h.baseUrl}/templates/evolving`, { manifest: v2 }, 'operator-a');
+    const res = await put(`${h.baseUrl}/templates/evolving`, { manifest: v2 }, 'admin-a');
     assert.equal(res.status, 200);
     const body = (await res.json()) as { template: TemplateSummary };
     assert.equal(body.template.version, 2);
     assert.equal(body.template.latestVersion, 2);
 
     // resolve defaults to latest…
-    const latest = await post(`${h.baseUrl}/templates/evolving/resolve`, { mapping: completeMapping() }, 'operator-a');
+    const latest = await post(`${h.baseUrl}/templates/evolving/resolve`, { mapping: completeMapping() }, 'admin-a');
     assert.equal(latest.status, 200);
     assert.equal(((await latest.json()) as { graph: WorkflowGraph }).graph.steps[0]!.prompt, 'Do the work, v2.');
 
     // …and an explicit body `version` serves the immutable old manifest.
-    const old = await post(`${h.baseUrl}/templates/evolving/resolve`, { mapping: completeMapping(), version: 1 }, 'operator-a');
+    const old = await post(`${h.baseUrl}/templates/evolving/resolve`, { mapping: completeMapping(), version: 1 }, 'admin-a');
     assert.equal(old.status, 200);
     assert.equal(((await old.json()) as { graph: WorkflowGraph }).graph.steps[0]!.prompt, 'Do the work.');
 
-    const gone = await post(`${h.baseUrl}/templates/evolving/resolve`, { mapping: completeMapping(), version: 3 }, 'operator-a');
+    const gone = await post(`${h.baseUrl}/templates/evolving/resolve`, { mapping: completeMapping(), version: 3 }, 'admin-a');
     assert.equal(gone.status, 404);
-    const bad = await post(`${h.baseUrl}/templates/evolving/resolve`, { mapping: completeMapping(), version: 0 }, 'operator-a');
+    const bad = await post(`${h.baseUrl}/templates/evolving/resolve`, { mapping: completeMapping(), version: 0 }, 'admin-a');
     assert.equal(bad.status, 400);
   });
 
   it('403s a non-author even on a shared (visible) template', async () => {
     const h = await makeHarness();
-    await h.templateStore.create(fixtureManifest('shared-tpl'), 'operator-a');
+    await h.templateStore.create(fixtureManifest('shared-tpl'), 'admin-a');
     await h.templateStore.setStatus('shared-tpl', 'shared');
-    const res = await put(`${h.baseUrl}/templates/shared-tpl`, { manifest: fixtureManifest('shared-tpl') }, 'operator-b');
+    const res = await put(`${h.baseUrl}/templates/shared-tpl`, { manifest: fixtureManifest('shared-tpl') }, 'admin-b');
     assert.equal(res.status, 403);
     assert.equal(((await res.json()) as { code: string }).code, 'conductor.template_forbidden');
   });
 
   it("404s a non-author on another author's PRIVATE template (invisible, no existence leak)", async () => {
     const h = await makeHarness();
-    await h.templateStore.create(fixtureManifest('a-secret'), 'operator-a');
-    const res = await put(`${h.baseUrl}/templates/a-secret`, { manifest: fixtureManifest('a-secret') }, 'operator-b');
+    await h.templateStore.create(fixtureManifest('a-secret'), 'admin-a');
+    const res = await put(`${h.baseUrl}/templates/a-secret`, { manifest: fixtureManifest('a-secret') }, 'admin-b');
     assert.equal(res.status, 404);
   });
 
   it('403s on bundled templates (read-only source) and 400s on a manifest.id mismatch', async () => {
     const h = await makeHarness();
-    const bundled = await put(`${h.baseUrl}/templates/fixture-approval`, { manifest: fixtureManifest('fixture-approval') }, 'operator-a');
+    const bundled = await put(`${h.baseUrl}/templates/fixture-approval`, { manifest: fixtureManifest('fixture-approval') }, 'admin-a');
     assert.equal(bundled.status, 403);
 
-    await h.templateStore.create(fixtureManifest('mine'), 'operator-a');
-    const mismatch = await put(`${h.baseUrl}/templates/mine`, { manifest: fixtureManifest('other-id') }, 'operator-a');
+    await h.templateStore.create(fixtureManifest('mine'), 'admin-a');
+    const mismatch = await put(`${h.baseUrl}/templates/mine`, { manifest: fixtureManifest('other-id') }, 'admin-a');
     assert.equal(mismatch.status, 400);
     assert.equal(((await mismatch.json()) as { code: string }).code, 'conductor.invalid_input');
   });
@@ -564,31 +564,31 @@ describe('PUT /templates/:id (versioning)', () => {
 describe('DELETE /templates/:id', () => {
   it('author deletes an own template (204) and it vanishes from the catalog', async () => {
     const h = await makeHarness();
-    await h.templateStore.create(fixtureManifest('doomed'), 'operator-a');
-    const res = await del(`${h.baseUrl}/templates/doomed`, 'operator-a');
+    await h.templateStore.create(fixtureManifest('doomed'), 'admin-a');
+    const res = await del(`${h.baseUrl}/templates/doomed`, 'admin-a');
     assert.equal(res.status, 204);
-    assert.ok(!(await listIds(h, 'operator-a')).includes('doomed'));
+    assert.ok(!(await listIds(h, 'admin-a')).includes('doomed'));
   });
 
   it('403s non-authors (shared) and bundled sources; 404s invisible private templates', async () => {
     const h = await makeHarness();
-    await h.templateStore.create(fixtureManifest('shared-tpl'), 'operator-a');
+    await h.templateStore.create(fixtureManifest('shared-tpl'), 'admin-a');
     await h.templateStore.setStatus('shared-tpl', 'shared');
-    assert.equal((await del(`${h.baseUrl}/templates/shared-tpl`, 'operator-b')).status, 403);
-    assert.equal((await del(`${h.baseUrl}/templates/fixture-approval`, 'operator-a')).status, 403);
+    assert.equal((await del(`${h.baseUrl}/templates/shared-tpl`, 'admin-b')).status, 403);
+    assert.equal((await del(`${h.baseUrl}/templates/fixture-approval`, 'admin-a')).status, 403);
 
-    await h.templateStore.create(fixtureManifest('a-secret'), 'operator-a');
-    assert.equal((await del(`${h.baseUrl}/templates/a-secret`, 'operator-b')).status, 404);
+    await h.templateStore.create(fixtureManifest('a-secret'), 'admin-a');
+    assert.equal((await del(`${h.baseUrl}/templates/a-secret`, 'admin-b')).status, 404);
   });
 });
 
 describe('GET /templates/:id/versions', () => {
   it('lists a user template’s version history; bundled templates report their single version', async () => {
     const h = await makeHarness();
-    await h.templateStore.create(fixtureManifest('evolving'), 'operator-a');
+    await h.templateStore.create(fixtureManifest('evolving'), 'admin-a');
     await h.templateStore.addVersion('evolving', fixtureManifest('evolving'));
 
-    const res = await get(`${h.baseUrl}/templates/evolving/versions`, 'operator-a');
+    const res = await get(`${h.baseUrl}/templates/evolving/versions`, 'admin-a');
     assert.equal(res.status, 200);
     const body = (await res.json()) as { versions: Array<{ version: number }> };
     assert.deepEqual(body.versions.map((v) => v.version), [1, 2]);
@@ -599,8 +599,8 @@ describe('GET /templates/:id/versions', () => {
 
   it('is visibility-gated exactly like get (404 on an invisible private template)', async () => {
     const h = await makeHarness();
-    await h.templateStore.create(fixtureManifest('a-secret'), 'operator-a');
-    assert.equal((await get(`${h.baseUrl}/templates/a-secret/versions`, 'operator-b')).status, 404);
+    await h.templateStore.create(fixtureManifest('a-secret'), 'admin-a');
+    assert.equal((await get(`${h.baseUrl}/templates/a-secret/versions`, 'admin-b')).status, 404);
   });
 });
 
@@ -796,8 +796,8 @@ describe('POST /templates/:id/instantiate', () => {
 describe('review gate: POST /templates/:id/{submit,approve,reject}', () => {
   it('author submits an own PRIVATE template → pending', async () => {
     const h = await makeHarness();
-    await h.templateStore.create(fixtureManifest('mine'), 'operator-a');
-    const res = await post(`${h.baseUrl}/templates/mine/submit`, {}, 'operator-a');
+    await h.templateStore.create(fixtureManifest('mine'), 'admin-a');
+    const res = await post(`${h.baseUrl}/templates/mine/submit`, {}, 'admin-a');
     assert.equal(res.status, 200);
     const body = (await res.json()) as { template: TemplateSummary };
     assert.equal(body.template.status, 'pending');
@@ -807,90 +807,90 @@ describe('review gate: POST /templates/:id/{submit,approve,reject}', () => {
 
   it('submit stays author-only: 404 on an invisible private template, 403 on a visible one', async () => {
     const h = await makeHarness();
-    await h.templateStore.create(fixtureManifest('a-tpl'), 'operator-a');
+    await h.templateStore.create(fixtureManifest('a-tpl'), 'admin-a');
     // invisible (private, foreign) → 404, no existence leak
-    assert.equal((await post(`${h.baseUrl}/templates/a-tpl/submit`, {}, 'operator-b')).status, 404);
+    assert.equal((await post(`${h.baseUrl}/templates/a-tpl/submit`, {}, 'admin-b')).status, 404);
     // visible (shared) but foreign → 403
     await h.templateStore.setStatus('a-tpl', 'shared');
-    const res = await post(`${h.baseUrl}/templates/a-tpl/submit`, {}, 'operator-b');
+    const res = await post(`${h.baseUrl}/templates/a-tpl/submit`, {}, 'admin-b');
     assert.equal(res.status, 403);
     assert.equal(((await res.json()) as { code: string }).code, 'conductor.template_forbidden');
   });
 
   it('submit on a non-private template → 409 template_status_conflict', async () => {
     const h = await makeHarness();
-    await h.templateStore.create(fixtureManifest('mine'), 'operator-a');
+    await h.templateStore.create(fixtureManifest('mine'), 'admin-a');
     await h.templateStore.setStatus('mine', 'pending');
-    const res = await post(`${h.baseUrl}/templates/mine/submit`, {}, 'operator-a');
+    const res = await post(`${h.baseUrl}/templates/mine/submit`, {}, 'admin-a');
     assert.equal(res.status, 409);
     assert.equal(((await res.json()) as { code: string }).code, 'conductor.template_status_conflict');
   });
 
-  it('approve by a NON-AUTHOR operator: pending → shared, reviewed_by recorded (reviewer-reachability)', async () => {
+  it('approve by a NON-AUTHOR administrator: pending → shared, reviewed_by recorded (reviewer-reachability)', async () => {
     const h = await makeHarness();
-    await h.templateStore.create(fixtureManifest('a-pending'), 'operator-a');
+    await h.templateStore.create(fixtureManifest('a-pending'), 'admin-a');
     await h.templateStore.setStatus('a-pending', 'pending');
 
-    const res = await post(`${h.baseUrl}/templates/a-pending/approve`, {}, 'operator-b');
+    const res = await post(`${h.baseUrl}/templates/a-pending/approve`, {}, 'admin-b');
     assert.equal(res.status, 200);
     const body = (await res.json()) as { template: TemplateSummary };
     assert.equal(body.template.status, 'shared');
     const record = (await h.templateStore.get('a-pending'))!;
     assert.equal(record.status, 'shared');
-    assert.equal(record.reviewedBy, 'operator-b');
+    assert.equal(record.reviewedBy, 'admin-b');
     // shared → visible install-wide.
-    assert.ok((await listIds(h, 'operator-c')).includes('a-pending'));
+    assert.ok((await listIds(h, 'admin-c')).includes('a-pending'));
   });
 
   it('reject by a non-author: pending → private, reviewed_by recorded, template leaves the reviewer view', async () => {
     const h = await makeHarness();
-    await h.templateStore.create(fixtureManifest('a-pending'), 'operator-a');
+    await h.templateStore.create(fixtureManifest('a-pending'), 'admin-a');
     await h.templateStore.setStatus('a-pending', 'pending');
 
-    const res = await post(`${h.baseUrl}/templates/a-pending/reject`, {}, 'operator-b');
+    const res = await post(`${h.baseUrl}/templates/a-pending/reject`, {}, 'admin-b');
     assert.equal(res.status, 200);
     // Rejecting flips the template private — the non-author reviewer can no
     // longer see it, so the response carries `template: null` by design.
     assert.equal(((await res.json()) as { template: TemplateSummary | null }).template, null);
     const record = (await h.templateStore.get('a-pending'))!;
     assert.equal(record.status, 'private');
-    assert.equal(record.reviewedBy, 'operator-b');
-    assert.ok(!(await listIds(h, 'operator-b')).includes('a-pending'));
+    assert.equal(record.reviewedBy, 'admin-b');
+    assert.ok(!(await listIds(h, 'admin-b')).includes('a-pending'));
   });
 
   it('approve: 409 on non-pending, 403 on bundled (read-only), 404 on unknown', async () => {
     const h = await makeHarness();
-    await h.templateStore.create(fixtureManifest('a-shared'), 'operator-a');
+    await h.templateStore.create(fixtureManifest('a-shared'), 'admin-a');
     await h.templateStore.setStatus('a-shared', 'shared');
-    const conflict = await post(`${h.baseUrl}/templates/a-shared/approve`, {}, 'operator-b');
+    const conflict = await post(`${h.baseUrl}/templates/a-shared/approve`, {}, 'admin-b');
     assert.equal(conflict.status, 409);
     assert.equal(((await conflict.json()) as { code: string }).code, 'conductor.template_status_conflict');
 
-    assert.equal((await post(`${h.baseUrl}/templates/fixture-approval/approve`, {}, 'operator-b')).status, 403);
-    assert.equal((await post(`${h.baseUrl}/templates/does-not-exist/approve`, {}, 'operator-b')).status, 404);
+    assert.equal((await post(`${h.baseUrl}/templates/fixture-approval/approve`, {}, 'admin-b')).status, 403);
+    assert.equal((await post(`${h.baseUrl}/templates/does-not-exist/approve`, {}, 'admin-b')).status, 404);
   });
 
-  it('self-approval by the author is permitted (single-operator installs must not deadlock)', async () => {
+  it('self-approval by the author is permitted (single-administrator installs must not deadlock)', async () => {
     const h = await makeHarness();
-    await h.templateStore.create(fixtureManifest('solo'), 'operator-a');
+    await h.templateStore.create(fixtureManifest('solo'), 'admin-a');
     await h.templateStore.setStatus('solo', 'pending');
-    const res = await post(`${h.baseUrl}/templates/solo/approve`, {}, 'operator-a');
+    const res = await post(`${h.baseUrl}/templates/solo/approve`, {}, 'admin-a');
     assert.equal(res.status, 200);
     const record = (await h.templateStore.get('solo'))!;
     assert.equal(record.status, 'shared');
-    assert.equal(record.reviewedBy, 'operator-a'); // auditable
+    assert.equal(record.reviewedBy, 'admin-a'); // auditable
   });
 
-  it('requires a second active operator and audits each successful transition', async () => {
+  it('requires a second active administrator and audits each successful transition', async () => {
     const audit: AuditEntryInput[] = [];
-    const h = await makeHarness({ otherOperator: true, audit });
-    await h.templateStore.create(fixtureManifest('team'), 'operator-a');
-    assert.equal((await post(`${h.baseUrl}/templates/team/submit`, {}, 'operator-a')).status, 200);
-    const denied = await post(`${h.baseUrl}/templates/team/approve`, {}, 'operator-a');
+    const h = await makeHarness({ otherAdmin: true, audit });
+    await h.templateStore.create(fixtureManifest('team'), 'admin-a');
+    assert.equal((await post(`${h.baseUrl}/templates/team/submit`, {}, 'admin-a')).status, 200);
+    const denied = await post(`${h.baseUrl}/templates/team/approve`, {}, 'admin-a');
     assert.equal(denied.status, 403);
     assert.equal(((await denied.json()) as { code: string }).code, 'conductor.template_self_approval_forbidden');
-    assert.equal((await post(`${h.baseUrl}/templates/team/approve`, { reviewedVersion: 2 }, 'operator-b')).status, 409);
-    assert.equal((await post(`${h.baseUrl}/templates/team/approve`, { reviewedVersion: 1 }, 'operator-b')).status, 200);
+    assert.equal((await post(`${h.baseUrl}/templates/team/approve`, { reviewedVersion: 2 }, 'admin-b')).status, 409);
+    assert.equal((await post(`${h.baseUrl}/templates/team/approve`, { reviewedVersion: 1 }, 'admin-b')).status, 200);
     assert.deepEqual(audit.map((entry) => entry.action), ['conductor.template_submitted', 'conductor.template_approved']);
     assert.deepEqual(audit[1]?.after, { status: 'shared', version: 1, selfReview: false });
   });
@@ -932,7 +932,7 @@ describe('POST /:slug/save-as-template (#478 slot inference)', () => {
   it('infers one declared slot per distinct concrete ref; the identity mapping reproduces the graph', async () => {
     const h = await makeHarness();
     seedSource(h);
-    const res = await post(`${h.baseUrl}/expense-flow/save-as-template`, {}, 'operator-a');
+    const res = await post(`${h.baseUrl}/expense-flow/save-as-template`, {}, 'admin-a');
     assert.equal(res.status, 200);
     const body = (await res.json()) as { draft: TemplateManifest; sourceWorkflow: { slug: string; version: number } };
     assert.deepEqual(body.sourceWorkflow, { slug: 'expense-flow', version: 3 });
@@ -962,9 +962,9 @@ describe('POST /:slug/save-as-template (#478 slot inference)', () => {
     assert.deepEqual(applyTemplateSlots(draft, mapping), concreteGraph());
 
     // Nothing was persisted — the draft is the UI's to edit and publish.
-    assert.ok(!(await listIds(h, 'operator-a')).includes('expense-flow'));
+    assert.ok(!(await listIds(h, 'admin-a')).includes('expense-flow'));
     // …and the inferred draft is publishable as-is via POST /templates.
-    assert.equal((await post(`${h.baseUrl}/templates`, { manifest: draft }, 'operator-a')).status, 201);
+    assert.equal((await post(`${h.baseUrl}/templates`, { manifest: draft }, 'admin-a')).status, 201);
   });
 
   it('respects explicit id/name/useCase overrides from the body', async () => {
@@ -973,7 +973,7 @@ describe('POST /:slug/save-as-template (#478 slot inference)', () => {
     const res = await post(
       `${h.baseUrl}/expense-flow/save-as-template`,
       { id: 'my-template', name: { en: 'Custom', de: 'Eigenes' }, useCase: 'approval' },
-      'operator-a',
+      'admin-a',
     );
     const { draft } = (await res.json()) as { draft: TemplateManifest };
     assert.equal(draft.id, 'my-template');
@@ -984,20 +984,20 @@ describe('POST /:slug/save-as-template (#478 slot inference)', () => {
   it("suffixes the derived id with '-template' when the slug-based id is taken", async () => {
     const h = await makeHarness();
     seedSource(h);
-    await h.templateStore.create(fixtureManifest('expense-flow'), 'operator-b'); // even a FOREIGN private template blocks the id
-    const res = await post(`${h.baseUrl}/expense-flow/save-as-template`, {}, 'operator-a');
+    await h.templateStore.create(fixtureManifest('expense-flow'), 'admin-b'); // even a FOREIGN private template blocks the id
+    const res = await post(`${h.baseUrl}/expense-flow/save-as-template`, {}, 'admin-a');
     const { draft } = (await res.json()) as { draft: TemplateManifest };
     assert.equal(draft.id, 'expense-flow-template');
   });
 
   it('404s (workflow_not_found) on an unknown slug and on a workflow without a published version', async () => {
     const h = await makeHarness();
-    const unknown = await post(`${h.baseUrl}/nope/save-as-template`, {}, 'operator-a');
+    const unknown = await post(`${h.baseUrl}/nope/save-as-template`, {}, 'admin-a');
     assert.equal(unknown.status, 404);
     assert.equal(((await unknown.json()) as { code: string }).code, 'conductor.workflow_not_found');
 
     h.existingSlugs.add('unpublished'); // getBySlug hit, but activeVersionId null
-    const unpublished = await post(`${h.baseUrl}/unpublished/save-as-template`, {}, 'operator-a');
+    const unpublished = await post(`${h.baseUrl}/unpublished/save-as-template`, {}, 'admin-a');
     assert.equal(unpublished.status, 404);
     assert.equal(((await unpublished.json()) as { code: string }).code, 'conductor.workflow_not_found');
   });
@@ -1020,29 +1020,29 @@ describe('workflow template update hint (#478)', () => {
 
   it('reports updateAvailable on list AND detail once the template gains a newer version', async () => {
     const h = await makeHarness();
-    await h.templateStore.create(fixtureManifest('evolving'), 'operator-a');
+    await h.templateStore.create(fixtureManifest('evolving'), 'admin-a');
     seedInstance(h, 1);
 
     // v1 instantiated, v1 latest → no update.
-    let res = await get(`${h.baseUrl}/from-template`, 'operator-a');
+    let res = await get(`${h.baseUrl}/from-template`, 'admin-a');
     assert.equal(res.status, 200);
     let detail = (await res.json()) as { workflow: WorkflowWithTemplateHint };
     assert.deepEqual(detail.workflow.template, { id: 'evolving', version: 1, latestVersion: 1, updateAvailable: false });
 
     await h.templateStore.addVersion('evolving', fixtureManifest('evolving'));
 
-    const listRes = await get(h.baseUrl, 'operator-a');
+    const listRes = await get(h.baseUrl, 'admin-a');
     assert.equal(listRes.status, 200);
     const { workflows } = (await listRes.json()) as { workflows: WorkflowWithTemplateHint[] };
     assert.deepEqual(workflows[0]!.template, { id: 'evolving', version: 1, latestVersion: 2, updateAvailable: true });
 
-    res = await get(`${h.baseUrl}/from-template`, 'operator-a');
+    res = await get(`${h.baseUrl}/from-template`, 'admin-a');
     detail = (await res.json()) as { workflow: WorkflowWithTemplateHint };
     assert.deepEqual(detail.workflow.template, { id: 'evolving', version: 1, latestVersion: 2, updateAvailable: true });
 
     // A workflow re-instantiated from v2 reports v2, no update pending.
     seedInstance(h, 2, 'from-template-v2');
-    const v2 = await get(`${h.baseUrl}/from-template-v2`, 'operator-a');
+    const v2 = await get(`${h.baseUrl}/from-template-v2`, 'admin-a');
     assert.deepEqual(((await v2.json()) as { workflow: WorkflowWithTemplateHint }).workflow.template, {
       id: 'evolving',
       version: 2,
@@ -1053,11 +1053,11 @@ describe('workflow template update hint (#478)', () => {
 
   it('does not leak an invisible (foreign private) template: hint degrades, never updateAvailable', async () => {
     const h = await makeHarness();
-    await h.templateStore.create(fixtureManifest('evolving'), 'operator-a');
+    await h.templateStore.create(fixtureManifest('evolving'), 'admin-a');
     await h.templateStore.addVersion('evolving', fixtureManifest('evolving'));
     seedInstance(h, 1);
 
-    const res = await get(`${h.baseUrl}/from-template`, 'operator-b'); // NOT the author; template is private
+    const res = await get(`${h.baseUrl}/from-template`, 'admin-b'); // NOT the author; template is private
     const detail = (await res.json()) as { workflow: WorkflowWithTemplateHint };
     assert.deepEqual(detail.workflow.template, { id: 'evolving', version: 1, latestVersion: 1, updateAvailable: false });
   });
@@ -1075,7 +1075,7 @@ describe('workflow template update hint (#478)', () => {
       templateVersion: null,
     });
     h.versionRows.set('v-plain', { id: 'v-plain', workflowId: 'wf-plain', version: 1, graph: concreteGraph() });
-    const res = await get(`${h.baseUrl}/plain`, 'operator-a');
+    const res = await get(`${h.baseUrl}/plain`, 'admin-a');
     const detail = (await res.json()) as { workflow: WorkflowWithTemplateHint };
     assert.equal(detail.workflow.template, undefined);
   });
@@ -1087,8 +1087,8 @@ describe('plugin-contributed templates (#478 read-only catalog source)', () => {
     const id = 'plugin:acme:approval';
     h.catalog!.registerPluginTemplates('acme', [fixtureManifest(id)]);
 
-    assert.ok((await listIds(h, 'operator-a')).includes(id));
-    const res = await get(`${h.baseUrl}/templates/${encodeURIComponent(id)}`, 'operator-a');
+    assert.ok((await listIds(h, 'admin-a')).includes(id));
+    const res = await get(`${h.baseUrl}/templates/${encodeURIComponent(id)}`, 'admin-a');
     assert.equal(res.status, 200);
     const body = (await res.json()) as { template: TemplateSummary };
     assert.equal(body.template.source, 'plugin');
@@ -1096,24 +1096,24 @@ describe('plugin-contributed templates (#478 read-only catalog source)', () => {
 
     // Read-only: PUT / DELETE / submit / approve all refuse.
     const url = `${h.baseUrl}/templates/${encodeURIComponent(id)}`;
-    assert.equal((await put(url, { manifest: fixtureManifest(id) }, 'operator-a')).status, 403);
-    assert.equal((await del(url, 'operator-a')).status, 403);
-    assert.equal((await post(`${url}/submit`, {}, 'operator-a')).status, 403);
-    assert.equal((await post(`${url}/approve`, {}, 'operator-a')).status, 403);
+    assert.equal((await put(url, { manifest: fixtureManifest(id) }, 'admin-a')).status, 403);
+    assert.equal((await del(url, 'admin-a')).status, 403);
+    assert.equal((await post(`${url}/submit`, {}, 'admin-a')).status, 403);
+    assert.equal((await post(`${url}/approve`, {}, 'admin-a')).status, 403);
 
     // POST /templates with a colliding id → 409 (the id is reserved by the plugin source).
-    const collide = await post(`${h.baseUrl}/templates`, { manifest: fixtureManifest(id) }, 'operator-a');
+    const collide = await post(`${h.baseUrl}/templates`, { manifest: fixtureManifest(id) }, 'admin-a');
     assert.equal(collide.status, 409);
 
     h.catalog!.unregisterPluginTemplates('acme');
-    assert.ok(!(await listIds(h, 'operator-a')).includes(id));
-    assert.equal((await get(`${h.baseUrl}/templates/${encodeURIComponent(id)}`, 'operator-a')).status, 404);
+    assert.ok(!(await listIds(h, 'admin-a')).includes(id));
+    assert.equal((await get(`${h.baseUrl}/templates/${encodeURIComponent(id)}`, 'admin-a')).status, 404);
   });
 });
 
 // Issue #1713 — the bundled "notify and escalate on incident" template declares a
 // required `kind:'events'` slot, and on a stack with no event-emitting plugin the strict
-// resolve/instantiate validation rejected EVERY id the operator could enter
+// resolve/instantiate validation rejected EVERY id the administrator could enter
 // (`unknown_event_ref`), while publishing the identical graph through `POST /conductors`
 // (no known refs) worked. The known-event set is a suggestion list, so an unmatched id is
 // now a non-blocking warning that travels back to the form.

@@ -1,8 +1,8 @@
 /**
- * #757 — operator read API for persisted per-turn receipts.
+ * #757 — administrator read API for persisted per-turn receipts.
  *
- * Mounted under `/api/v1/operator/receipts` behind `requireAuth` (same
- * posture as the Conductor's operator API — mounting happens at the caller,
+ * Mounted under `/api/v1/admin/receipts` behind `requireAuth` (same
+ * posture as the Conductor's administrator API — mounting happens at the caller,
  * `middleware/src/index.ts`, which owns the auth middleware).
  *
  * Read-only by design: rows are written solely by the orchestrator's turn

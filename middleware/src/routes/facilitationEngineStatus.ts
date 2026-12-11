@@ -1,4 +1,4 @@
-// GET /api/v1/operator/agents/facilitation-engine (#2043) — what the
+// GET /api/v1/admin/agents/facilitation-engine (#2043) — what the
 // Facilitators directory needs to say "the engine is not set up": which
 // plugin is (or wants to be) the instance's facilitation engine and whether
 // facilitations can run.

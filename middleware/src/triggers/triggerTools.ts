@@ -75,7 +75,7 @@ const ACTIONS_SCHEMA = {
 } as const;
 
 const COMMON = {
-  purpose: { type: 'string', description: 'Why you watch or wake, in one sentence (shown to operators and users).' },
+  purpose: { type: 'string', description: 'Why you watch or wake, in one sentence (shown to administrators and users).' },
   until: { type: 'string', description: "Mandatory deadline: an ISO date-time, or a duration from now like '30m', '2h', '7d' (prefer a duration: you do not know the clock time). The trigger is deleted then. At most 90 days ahead for wake_at, 30 days otherwise, 12 hours in a live meeting." },
   context: {
     type: 'string',
@@ -85,7 +85,7 @@ const COMMON = {
   target: {
     type: 'string',
     description:
-      'Optional: send this trigger\'s messages to another conversation instead of this one. Only the id of one of your granted targets (see `list_triggers` → targets); an operator grants them. What this conversation touched must be allowed for that conversation\'s members when the message goes out, else it is withheld.',
+      'Optional: send this trigger\'s messages to another conversation instead of this one. Only the id of one of your granted targets (see `list_triggers` → targets); an administrator grants them. What this conversation touched must be allowed for that conversation\'s members when the message goes out, else it is withheld.',
   },
   delivery: { type: 'string', enum: ['droppable', 'essential'], description: "'droppable' (default): reminders and nudges, never repeated after an unknown outcome. 'essential': retried until confirmed." },
   budget: {
@@ -148,7 +148,7 @@ export const triggerToolSpecs: Record<TriggerToolName, NativeToolSpec> = {
   list_triggers: {
     name: 'list_triggers',
     description:
-      'What you are currently watching or waiting for in this conversation (your hooks, wakeups and timers with purpose, deadline and cost so far), the events you could hook, and the other conversations you may send to (`targets`, granted by an operator). Use it when someone asks what you are watching for them.',
+      'What you are currently watching or waiting for in this conversation (your hooks, wakeups and timers with purpose, deadline and cost so far), the events you could hook, and the other conversations you may send to (`targets`, granted by an administrator). Use it when someone asks what you are watching for them.',
     input_schema: { type: 'object', properties: {} },
   },
   cancel_trigger: {

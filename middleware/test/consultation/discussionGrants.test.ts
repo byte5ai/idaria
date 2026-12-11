@@ -112,7 +112,7 @@ describe('discussions need mutual consultation grants', () => {
     assert.equal(callSites.length, 1, 'one production call site');
     assert.match(callSites[0]!, /\bmutualGrant: discussionMutualGrant\b/);
     assert.match(callSites[0]!, /\bpeerGate\b/);
-    // ADR-0018 — one grant check, shared with the Conductor wiring (operator
+    // ADR-0018 — one grant check, shared with the Conductor wiring (admin
     // route and every utterance), backed by the consultation store.
     const index = readFileSync(join(srcRoot, 'index.ts'), 'utf8');
     assert.match(

@@ -26,7 +26,7 @@ Body-Inhalts**.
 
 Die Admin-UI rendert in einem Iframe in der Web-Dev-Hostframe-Page
 (`/store/<plugin-id>`). Quelle:
-die Store-Detailseite des Operator-UI (Repo `byte5ai/idaria-admin`; vor dem Split `web-ui/app/store/[id]/page.tsx`), Layout-Grid + Iframe-Höhe.
+die Store-Detailseite des Admin-UI (Repo `byte5ai/idaria-admin`; vor dem Split `web-ui/app/store/[id]/page.tsx`), Layout-Grid + Iframe-Höhe.
 
 | Viewport                        | Iframe-Breite  | Iframe-Höhe   |
 | ------------------------------- | -------------- | ------------- |

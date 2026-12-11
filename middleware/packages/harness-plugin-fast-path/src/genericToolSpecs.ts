@@ -39,7 +39,7 @@ export interface FastPathToolDefinition {
    *  cannot reach (MCP); absent → `ctx.tools.invoke` */
   readonly invoke?: (input: unknown) => Promise<string>;
   /** a helper's own tool: its domain tool (`query_<agent>`) — permitted
-   *  exactly when that is, and only when the operator allow-listed it
+   *  exactly when that is, and only when the administrator allow-listed it
    *  (`fast_path_agent_tools`, service.ts `admitToolDefinitions`) */
   readonly via?: string;
   /** owning plugin id of a `via` tool */

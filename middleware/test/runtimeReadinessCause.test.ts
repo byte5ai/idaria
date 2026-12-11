@@ -2,7 +2,7 @@
  * OM-75 / OM-78 (#1000, #1001) — the readiness banner's `cause`.
  *
  * Round-4 beta test: the tester had a working subscription login and every
- * operator surface still 503ed, because the orchestrator was assigned to the
+ * administrator surface still 503ed, because the orchestrator was assigned to the
  * default `anthropic` provider for which no key existed. The banner told him to
  * "add a key or subscription", which he had already done. These tests pin the
  * verdict that lets the banner name the actual remedy.

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Seeds the "workforce" demo data into a local kernel, through the operator API
+// Seeds the "workforce" demo data into a local kernel, through the administrator API
 // only (never SQL). Idempotent: re-running converges to the same state. Called
 // by `idaria-dev seed` (and `idaria-dev reset`).
 //
@@ -115,13 +115,13 @@ async function ensureAgent(k, agent) {
     ...(agent.archetype ? { archetype: agent.archetype } : {}),
   };
   try {
-    await k.post('/api/v1/operator/agents', body);
+    await k.post('/api/v1/admin/agents', body);
     log(`agent ${agent.slug} created`);
   } catch (err) {
     if (!(err instanceof KernelError) || err.status !== 409) throw err;
     log(`agent ${agent.slug} exists, updating`);
   }
-  await k.patch(`/api/v1/operator/agents/${enc(agent.slug)}`, {
+  await k.patch(`/api/v1/admin/agents/${enc(agent.slug)}`, {
     name: agent.name,
     description: agent.description,
     status: agent.status ?? 'enabled',
@@ -133,23 +133,23 @@ async function grantPlugins(k, agent, grantable) {
   const wanted = agent.plugins.filter((id) => grantable.has(id));
   const missing = agent.plugins.filter((id) => !grantable.has(id));
   if (missing.length) warn(`${agent.slug}: not installed here, skipped: ${missing.join(', ')}`);
-  await k.put(`/api/v1/operator/agents/${enc(agent.slug)}/plugins`, {
+  await k.put(`/api/v1/admin/agents/${enc(agent.slug)}/plugins`, {
     plugins: wanted.map((id) => ({ id, enabled: true })),
     confirmBroadReach: true,
   });
 }
 
 async function setAvailability(k, agent) {
-  await k.put(`/api/v1/operator/agents/${enc(agent.slug)}/availability`, agent.availability);
+  await k.put(`/api/v1/admin/agents/${enc(agent.slug)}/availability`, agent.availability);
 }
 
 async function setConsultation(k, agent) {
   if (!agent.consultation) return;
-  await k.put(`/api/v1/operator/agents/${enc(agent.slug)}/consultation`, agent.consultation);
+  await k.put(`/api/v1/admin/agents/${enc(agent.slug)}/consultation`, agent.consultation);
 }
 
 async function ensureSchedule(k, schedule) {
-  const path = `/api/v1/operator/agents/${enc(schedule.agent)}/schedules`;
+  const path = `/api/v1/admin/agents/${enc(schedule.agent)}/schedules`;
   const { schedules = [] } = await k.get(path);
   const exists = schedules.some(
     (s) => s.cron === schedule.cron && (s.payload?.prompt ?? s.prompt) === schedule.prompt,
@@ -220,7 +220,7 @@ async function main() {
   const k = await connect();
   await ensureLlm(k, log);
 
-  const catalog = await k.get('/api/v1/operator/agents/plugin-catalog');
+  const catalog = await k.get('/api/v1/admin/agents/plugin-catalog');
   const grantable = new Set(catalog.items.filter((i) => i.capability).map((i) => i.id));
 
   // Before the agents: their availability names these groups.
@@ -233,11 +233,11 @@ async function main() {
     await setConsultation(k, agent);
   }
   for (const { from, to, grant } of WORKFORCE.consultationGrants) {
-    await k.put(`/api/v1/operator/agents/${enc(from)}/consultation/grants/${enc(to)}`, grant);
+    await k.put(`/api/v1/admin/agents/${enc(from)}/consultation/grants/${enc(to)}`, grant);
     log(`consultation ${from} → ${to}`);
   }
   for (const { channelType, agent } of WORKFORCE.channelDefaults) {
-    await k.put('/api/v1/operator/default-agents', {
+    await k.put('/api/v1/admin/default-agents', {
       principal: null,
       channel_type: channelType,
       agent_slug: agent,
@@ -250,7 +250,7 @@ async function main() {
   if (skipRoutine) log('routine skipped (--skip-routine)');
   else await ensureRoutine(k, WORKFORCE.routine);
 
-  const { triggers = [] } = await k.get('/api/v1/operator/triggers');
+  const { triggers = [] } = await k.get('/api/v1/admin/triggers');
   log(`done: ${WORKFORCE.agents.length} agents, ${WORKFORCE.consultationGrants.length} consultation grants, ${triggers.length} triggers, ${(await listRoutines(k)).length} routines`);
 }
 

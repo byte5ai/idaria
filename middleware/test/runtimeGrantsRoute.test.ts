@@ -34,11 +34,11 @@ import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
 import { signIn } from './_helpers/requestIdentity.js';
 
 /**
- * Epic #470 C16 (issue #817) — the operator consent surface for the two grants
+ * Epic #470 C16 (issue #817) — the administrator consent surface for the two grants
  * a plugin can ask for.
  *
- * These tests exercise the loop an operator actually walks: the manifest asks,
- * the operator answers through ONE route, the plugin is re-activated in-process,
+ * These tests exercise the loop an administrator actually walks: the manifest asks,
+ * the administrator answers through ONE route, the plugin is re-activated in-process,
  * and the answer that comes back is the state the plugin is really in — not the
  * state the route hoped for. That last clause is the whole point of the issue:
  * before C16 the only way to say yes to `permissions.sql` was an `INSERT` plus a
@@ -54,8 +54,8 @@ const PLUGIN = '@test/grants';
 const LEDGER = 'plg_test_grants_migrations';
 const P_ONE = '/api/plugins/test-grants/hook';
 const P_TWO = '/api/plugins/test-grants/callback';
-const OPERATOR = 'operator@example.com';
-const OPERATOR_UID = '5e4d3c2b-1a09-48f7-a6e5-d4c3b2a19087';
+const ADMIN = 'admin@example.com';
+const ADMIN_UID = '5e4d3c2b-1a09-48f7-a6e5-d4c3b2a19087';
 
 // ── in-memory stores ───────────────────────────────────────────────────────
 //
@@ -305,7 +305,7 @@ async function makeHarness(
     onUninstall: () => Promise.resolve(),
     // THE PLUGIN ITSELF. It reaches for the database at activate exactly as a
     // real `permissions.sql` consumer does, and throws the real error type when
-    // the operator has not granted it.
+    // the administrator has not granted it.
     onInstalled: async (agentId) => {
       harness.activations = (harness.activations ?? 0) + 1;
       if (!(opts.activationNeedsSql ?? true)) return;
@@ -324,7 +324,7 @@ async function makeHarness(
     // Only `email` matters here — it is what `actorOf` reads. Cast rather than
     // fabricating a full SessionClaims: inventing the other four fields would
     // suggest the route reads them, and it must not.
-    signIn(req, { email: OPERATOR, uid: OPERATOR_UID });
+    signIn(req, { email: ADMIN, uid: ADMIN_UID });
     next();
   });
   const stub = { names: () => [], counts: () => ({}) };
@@ -459,14 +459,14 @@ void describe('#470 C16 — granted_by comes from the session', () => {
         // Both are attacker-controlled in the general case and both must be
         // ignored: a consent record the consenting party can dictate records
         // nothing, and a body-supplied ledger would let this route grant a
-        // table no operator ever saw named.
+        // table no administrator ever saw named.
         granted_by: 'attacker@example.com',
         ledger: 'plg_test_grants_somewhere_else',
       });
       assert.equal(res.status, 200);
       const row = h.sqlState.rows.get(PLUGIN);
       assert.ok(row, 'the grant must be written');
-      assert.equal(row.grantedBy, OPERATOR);
+      assert.equal(row.grantedBy, ADMIN);
       assert.equal(row.ledger, LEDGER);
     } finally {
       await h.close();
@@ -479,7 +479,7 @@ void describe('#470 C16 — granted_by comes from the session', () => {
       const res = await putGrants(h, { public_paths: [P_ONE] });
       assert.equal(res.status, 200);
       const row = h.pathState.rows.get(pathKey(PLUGIN, P_ONE));
-      assert.equal(row?.grantedBy, OPERATOR);
+      assert.equal(row?.grantedBy, ADMIN);
     } finally {
       await h.close();
     }
@@ -533,7 +533,7 @@ void describe('#470 C16 — the grant takes effect in-process', () => {
 
   void it('#2043 — tells the kernel after the re-activation, and a failing follow-up does not fail the consent', async () => {
     // What is derived from a grant (which plugin is the facilitation engine)
-    // must be current when the answer goes out: the operator granted SQL and
+    // must be current when the answer goes out: the administrator granted SQL and
     // the engine status still said `ungranted` until a cache aged out.
     const seen: string[] = [];
     const h = await makeHarness({
@@ -600,7 +600,7 @@ void describe('#470 C16 — the grant takes effect in-process', () => {
       assert.equal(body.granted.sql, false);
       assert.deepEqual(body.missing, [{ kind: 'sql', ledger: LEDGER }]);
       // Item 4 of C16: the activation error names the missing grant AND where
-      // to fix it. Before this, an operator got "stays unavailable until the
+      // to fix it. Before this, an administrator got "stays unavailable until the
       // grant is recorded" with no way to record one.
       assert.match(body.last_activation_error ?? '', /permissions\.sql/);
       assert.match(body.last_activation_error ?? '', /grants/);
@@ -612,7 +612,7 @@ void describe('#470 C16 — the grant takes effect in-process', () => {
 
   void it('reports a grant left over for a ledger the manifest no longer declares', async () => {
     // A plugin update that moves its ledger must not carry the old consent
-    // forward — the operator granted a specific table.
+    // forward — the administrator granted a specific table.
     const h = await makeHarness({
       grantedSql: 'plg_test_grants_old',
       declarePaths: [],
@@ -663,7 +663,7 @@ void describe('#470 C16 — a revoked grant denies the pool', () => {
           assert.equal(
             err.reason,
             'ungranted',
-            "'ungranted' is the operator's to fix; 'undeclared' would send the operator chasing the plugin author",
+            "'ungranted' is the administrator's to fix; 'undeclared' would send the administrator chasing the plugin author",
           );
           return true;
         },
@@ -843,13 +843,13 @@ void describe('#470 C16 / B6 — uninstall clears both grant tables', () => {
       h.sqlState.rows.set('@other/plugin', {
         pluginId: '@other/plugin',
         ledger: 'plg_other_plugin_migrations',
-        grantedBy: OPERATOR,
+        grantedBy: ADMIN,
         grantedAt: new Date(),
       });
       h.pathState.rows.set(pathKey('@other/plugin', '/api/plugins/other/x'), {
         pluginId: '@other/plugin',
         pathPrefix: '/api/plugins/other/x',
-        grantedBy: OPERATOR,
+        grantedBy: ADMIN,
         grantedAt: new Date(),
       });
 
@@ -1043,14 +1043,14 @@ void describe('#1347 — grant changes are audited with before/after', () => {
       assert.equal(h.pathState.rows.size, 0, 'the revoke still deletes the grant row');
       assert.deepEqual(auditRows, [
         {
-          actor: { id: OPERATOR_UID, email: OPERATOR },
+          actor: { id: ADMIN_UID, email: ADMIN },
           action: 'plugin.grants_change',
           target: `plugin:${PLUGIN}`,
           before: { public_paths: [], sql: null },
           after: { public_paths: [P_ONE], sql: null },
         },
         {
-          actor: { id: OPERATOR_UID, email: OPERATOR },
+          actor: { id: ADMIN_UID, email: ADMIN },
           action: 'plugin.grants_change',
           target: `plugin:${PLUGIN}`,
           before: { public_paths: [P_ONE], sql: null },
@@ -1058,7 +1058,7 @@ void describe('#1347 — grant changes are audited with before/after', () => {
         },
       ]);
       assert.equal(logLines.length, 2);
-      assert.match(logLines[0]!, /operator@example\.com changed consent for "@test\/grants": opened public paths \["\/api\/plugins\/test-grants\/hook"\]/);
+      assert.match(logLines[0]!, /admin@example\.com changed consent for "@test\/grants": opened public paths \["\/api\/plugins\/test-grants\/hook"\]/);
       assert.match(logLines[1]!, /closed public paths/);
     } finally {
       await h.close();
@@ -1094,7 +1094,7 @@ interface CapView {
 void describe('ADR-0407 — kernel capabilities are a third grant of the consent surface', () => {
   const base = { declareSql: false, activationNeedsSql: false, declarePaths: [] as string[] };
 
-  void it('a declared capability is missing until the operator grants it, with name and tools', async () => {
+  void it('a declared capability is missing until the administrator grants it, with name and tools', async () => {
     const h = await makeHarness({ ...base, declareCaps: [SANDBOX] });
     try {
       const view = (await (await fetch(grantsUrl(h))).json()) as CapView;
@@ -1121,7 +1121,7 @@ void describe('ADR-0407 — kernel capabilities are a third grant of the consent
       const view = (await res.json()) as CapView;
       assert.deepEqual(view.granted.kernel_capabilities, [SANDBOX]);
       assert.deepEqual(view.missing, []);
-      assert.equal(h.capState.rows.get(`${PLUGIN}::${SANDBOX}`), OPERATOR);
+      assert.equal(h.capState.rows.get(`${PLUGIN}::${SANDBOX}`), ADMIN);
       assert.ok(h.activations > before, 'the grant takes effect through a re-activation');
       assert.deepEqual(auditRows.map((r) => [r.action, r.before, r.after]), [
         [
@@ -1256,7 +1256,7 @@ void describe('ADR-0407 — kernel capabilities are a third grant of the consent
   void it('uninstall removes the plugin\'s kernel-capability grants', async () => {
     const h = await makeHarness({ ...base, declareCaps: [SANDBOX], grantedCaps: [SANDBOX] });
     try {
-      h.capState.rows.set(`@other/plugin::${SANDBOX}`, OPERATOR);
+      h.capState.rows.set(`@other/plugin::${SANDBOX}`, ADMIN);
       await h.installService.uninstall(PLUGIN);
       assert.deepEqual([...h.capState.rows.keys()], [`@other/plugin::${SANDBOX}`]);
     } finally {

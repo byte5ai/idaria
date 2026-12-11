@@ -10,9 +10,9 @@ import type { Draft } from './types.js';
  * slots + transcript-stripped state into a new draft owned by the same
  * user. The previously-published plugin stays live; the new draft starts
  * in `status='draft'` with a fresh `id` and no `published_agent_id` link.
- * The operator can iterate freely; re-publishing will route through the
+ * The administrator can iterate freely; re-publishing will route through the
  * normal install-commit (B.6-1) flow + Conflict-Detection (Open Question
- * #2: block on duplicate_version → operator bumps `version` in the spec).
+ * #2: block on duplicate_version → administrator bumps `version` in the spec).
  *
  * Failure modes (mapped to HTTP by the route layer):
  *   source_not_found  → 404  (no draft pinned to that agentId for this
@@ -78,7 +78,7 @@ export async function cloneFromInstalled(
       ok: false,
       reason: 'source_not_found',
       code: 'builder.source_draft_not_found',
-      message: `There is no Builder draft for plugin '${publishedAgentId}' owned by this operator.`,
+      message: `There is no Builder draft for plugin '${publishedAgentId}' owned by this administrator.`,
     };
   }
 
@@ -107,14 +107,14 @@ export async function cloneFromInstalled(
   const cloneName = buildCloneName(source);
   const fresh = await deps.draftStore.create(userEmail, cloneName);
 
-  // Theme C: auto-bump the patch version so the operator does NOT
+  // Theme C: auto-bump the patch version so the administrator does NOT
   // hit `package.duplicate_version` on re-install. Without this, every
   // edit-cycle starts with the same version-string as what's already
-  // installed and the install commit fails until the operator manually
+  // installed and the install commit fails until the administrator manually
   // edits `spec.version`. The bump strips any prerelease tag and
   // increments the patch segment; if the source version isn't valid
   // semver we leave it untouched and let the install validation catch
-  // it (the operator likely typed it manually and is the best judge).
+  // it (the administrator likely typed it manually and is the best judge).
   const bumpedSpec = bumpSpecPatchVersion(source.spec);
 
   const updated = await deps.draftStore.update(userEmail, fresh.id, {
@@ -124,12 +124,12 @@ export async function cloneFromInstalled(
     previewModel: source.previewModel,
     // Transcripts intentionally NOT cloned — chat history belongs to the
     // original conversation. The new draft starts with an empty Builder-
-    // and Preview-chat pane so the operator iterates against the cloned
+    // and Preview-chat pane so the administrator iterates against the cloned
     // spec, not against stale conversation context.
     transcript: [],
     previewTranscript: [],
     // status defaults to 'draft' from create(); no published_agent_id
-    // link — that gets re-pinned only when the operator runs install
+    // link — that gets re-pinned only when the administrator runs install
     // again on the cloned draft.
   });
 
@@ -164,8 +164,8 @@ export async function cloneFromInstalled(
 /**
  * Strip any prerelease tag and increment the patch segment of a semver
  * string. Returns the bumped string. If the input is not a valid semver
- * (operator-typed garbage), returns it unchanged so the install layer
- * surfaces a real validation error to the operator instead of us
+ * (administrator-typed garbage), returns it unchanged so the install layer
+ * surfaces a real validation error to the administrator instead of us
  * silently rewriting the field.
  *
  * Examples:

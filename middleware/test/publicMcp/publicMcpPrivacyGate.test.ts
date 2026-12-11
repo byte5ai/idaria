@@ -81,7 +81,7 @@ describe('public MCP privacy gate — the nested-call handle', () => {
     assert.equal(gate.maskingFailed(), true, 'the call must be discarded');
   });
 
-  it('keeps the operator bypass off and serves no tool-error text', async () => {
+  it('keeps the administrator bypass off and serves no tool-error text', async () => {
     const toolErrors: unknown[] = [];
     const gate = createFailClosedPrivacyGate(baseHandle({ toolErrors }));
     const nested = gate.handle.forNestedCalls?.();

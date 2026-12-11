@@ -4,12 +4,12 @@ import type { BuilderTool } from './types.js';
 
 /**
  * `ask_user_choice` — surface a smart-card with 2-4 buttons and wait
- * for the operator to pick one. Used by the native issue-reporting
+ * for the administrator to pick one. Used by the native issue-reporting
  * flow to confirm Workaround / Pause / Skip after a platform-issue
  * triage, but generic enough to host future choice dialogs.
  *
- * The tool returns `{ ok: true, value }` once the operator clicks a
- * button. If the operator dismisses the card or the choice times out,
+ * The tool returns `{ ok: true, value }` once the administrator clicks a
+ * button. If the administrator dismisses the card or the choice times out,
  * it returns `{ ok: false, reason }` so the agent can branch on
  * cancellation without crashing the turn.
  */
@@ -39,14 +39,14 @@ type Result =
 export const askUserChoiceTool: BuilderTool<Input, Result> = {
   id: 'ask_user_choice',
   description:
-    'Show the operator a smart-card with 2 to 4 buttons and wait for them ' +
+    'Show the administrator a smart-card with 2 to 4 buttons and wait for them ' +
     'to pick one. Use when the agent has identified a fork in the road that ' +
-    'only the operator can answer (e.g. "report this platform bug as an ' +
+    'only the administrator can answer (e.g. "report this platform bug as an ' +
     'issue, pause until it is fixed, or move on without reporting"). Do NOT ' +
     'use as a substitute for chat questions — chat is cheaper and faster ' +
-    'when the operator can express the answer in plain language. The values ' +
+    'when the administrator can express the answer in plain language. The values ' +
     'in `options[].value` are the strings the agent will read back; choose ' +
-    'short, stable identifiers. If the operator types their own reply, the ' +
+    'short, stable identifiers. If the administrator types their own reply, the ' +
     'tool returns answer instead of value. Treat it as chat input; it never ' +
     'counts as selecting a confirmation option.',
   input: InputSchema,

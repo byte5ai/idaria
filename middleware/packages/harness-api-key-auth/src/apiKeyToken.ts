@@ -9,7 +9,7 @@
  * (The path is deliberately not cited — the closest precedent lives in the Dev
  * Platform, which epic #470 is extracting into its own repository.) The
  * plaintext exists
- * exactly once — at creation time, returned to the operator — and is never
+ * exactly once — at creation time, returned to the administrator — and is never
  * persisted. Only its sha256 hex lands in the vault (`apiKeyStore.ts`).
  * Verification hashes the presented token and compares digests with
  * `crypto.timingSafeEqual`, so a wrong key cannot be distinguished by timing.
@@ -25,7 +25,7 @@ export const API_KEY_PREFIX = 'omk_';
 const API_KEY_RANDOM_BYTES = 32;
 
 export interface MintedApiKey {
-  /** Plaintext — hand to the operator once, never store, never log. */
+  /** Plaintext — hand to the administrator once, never store, never log. */
   token: string;
   /** sha256 hex — the ONLY thing that goes into the vault. */
   hash: string;

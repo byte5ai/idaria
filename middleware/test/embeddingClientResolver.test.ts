@@ -11,7 +11,7 @@ import { NeonProcessMemoryStore } from '@idaria/knowledge-graph-neon/dist/proces
  *
  * Both stores used to capture `embeddingClient` in their constructor. The
  * model/dimension gate hands `undefined` whenever it refuses vector writes, so
- * a boot that was gated could never embed again — an operator restart was the
+ * a boot that was gated could never embed again — an administrator restart was the
  * only recovery, including after the stale-vector clear that caused the
  * refusal had finished draining.
  *

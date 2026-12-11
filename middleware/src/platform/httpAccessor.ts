@@ -26,7 +26,7 @@ import { createHostTrustAgent } from './tlsTrustDispatcher.js';
 /**
  * Per-plugin HTTP accessor. Enforces:
  *   - An effective outbound allow-list resolved from the manifest plus the
- *     operator-selected audit mode (#91).
+ *     administrator-selected audit mode (#91).
  *   - A per-minute rolling rate limit via a simple token bucket.
  *   - http(s) only — other URL schemes are rejected.
  *
@@ -34,7 +34,7 @@ import { createHostTrustAgent } from './tlsTrustDispatcher.js';
  * `permissions.network.web_scanner`):
  *   - `single-host`  — manifest `network.outbound[]` only (the default; also
  *                      the forced mode for every non-web_scanner plugin).
- *   - `allowlist`    — manifest hosts ∪ operator-curated `host_list` hosts.
+ *   - `allowlist`    — manifest hosts ∪ administrator-curated `host_list` hosts.
  *   - `public-web`   — any public host; the SSRF guard (see ssrfGuard.ts)
  *                      hard-blocks private / loopback / link-local / metadata
  *                      addresses at connect time.
@@ -43,7 +43,7 @@ import { createHostTrustAgent } from './tlsTrustDispatcher.js';
  *   - The per-minute budget is the manifest's
  *     `permissions.network.rate_limit_per_minute`, capped by the kernel
  *     (`httpRateLimit.ts`); 60 without a declaration.
- *   - The operator may add a certificate for one NAMED host of the plugin
+ *   - The administrator may add a certificate for one NAMED host of the plugin
  *     (`tlsTrust`). Verification stays on; the certificate is seen only by
  *     connections to that host. An entry for a host the plugin does not name
  *     is ignored, so it can never widen where the plugin may go.
@@ -60,7 +60,7 @@ import { createHostTrustAgent } from './tlsTrustDispatcher.js';
 
 export type AuditMode = 'single-host' | 'allowlist' | 'public-web';
 
-/** One host's operator-set TLS trust, as the accessor takes it. */
+/** One host's administrator-set TLS trust, as the accessor takes it. */
 export interface HttpTlsTrust {
   readonly host: string;
   /** PEM certificates added to the default trust store for `host`. */
@@ -69,7 +69,7 @@ export interface HttpTlsTrust {
 
 /**
  * The mode a plugin's `ctx.http` runs in and the hosts it NAMES: the manifest
- * hosts, plus the operator's `host_list` hosts in `allowlist` mode. One
+ * hosts, plus the administrator's `host_list` hosts in `allowlist` mode. One
  * derivation for the accessor and for every caller that has to know which
  * hosts a plugin names (the TLS trust consent, ADR-0395).
  */
@@ -82,7 +82,7 @@ export function namedHttpHosts(opts: {
   // A non-web_scanner plugin is always confined to its manifest allow-list,
   // whatever an `audit_mode` config entry might say.
   const mode: AuditMode = opts.webScanner ? (opts.auditMode ?? 'single-host') : 'single-host';
-  // Operator-curated extras count only in `allowlist` mode.
+  // Administrator-curated extras count only in `allowlist` mode.
   const hosts =
     mode === 'allowlist' ? [...opts.outbound, ...(opts.extraHosts ?? [])] : [...opts.outbound];
   return { mode, hosts };
@@ -107,15 +107,15 @@ export function createHttpAccessor(opts: {
   /** #91 — true iff the manifest declares `permissions.network.web_scanner`.
    *  A non-web_scanner plugin is always confined to `single-host`. */
   webScanner?: boolean;
-  /** #91 — operator-selected audit mode. Honoured only when `webScanner`. */
+  /** #91 — administrator-selected audit mode. Honoured only when `webScanner`. */
   auditMode?: AuditMode;
-  /** #91 — operator-curated extra hosts (from `host_list` setup fields).
+  /** #91 — administrator-curated extra hosts (from `host_list` setup fields).
    *  Unioned into the effective allow-list only in `allowlist` mode. */
   extraHosts?: readonly string[];
   /** The plugin's per-minute budget: the manifest's declared value, already
    *  capped by the kernel (`resolveDeclaredHttpRateLimit`). Default 60. */
   rateLimitPerMinute?: number;
-  /** ADR-0395 — operator-set TLS trust per host. Entries for hosts the plugin
+  /** ADR-0395 — administrator-set TLS trust per host. Entries for hosts the plugin
    *  does not name are ignored. */
   tlsTrust?: readonly HttpTlsTrust[];
   /** Test seam: builds the dispatcher of a host with TLS trust. */
@@ -215,7 +215,7 @@ export function createHttpAccessor(opts: {
 
     // #575 — the room's prohibition is checked BEFORE the mode branches, so
     // it also binds `public-web`: a web_scanner must not be the way around a
-    // host an operator forbade. Also before the rate-limit bucket, so a
+    // host an administrator forbade. Also before the rate-limit bucket, so a
     // refused call costs the plugin nothing — same ordering as the egress
     // guard sitting ahead of the dispatch deadline.
     if (opts.audienceDeniesHost && (await opts.audienceDeniesHost(host))) {
@@ -254,7 +254,7 @@ export function createHttpAccessor(opts: {
     // The request goes to the URL that was parsed and checked, not to
     // whatever the original string reads as a second time.
     const target = parsed.href;
-    // ADR-0395 — a named host with operator-set TLS trust goes through its
+    // ADR-0395 — a named host with administrator-set TLS trust goes through its
     // own dispatcher (in `public-web` mode with the same address check as
     // the guarded agent). Plain http has no certificate to trust.
     const trustDispatcher = parsed.protocol === 'https:' ? trustDispatcherFor(host) : undefined;

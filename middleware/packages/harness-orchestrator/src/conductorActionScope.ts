@@ -4,7 +4,7 @@
  * through the handle the kernel takes once at boot
  * ({@link installConductorActionScope}); nothing a plugin can reach writes it.
  *
- * - Kernel services an action calls (the operator direct send) read run and
+ * - Kernel services an action calls (the administrator direct send) read run and
  *   step from here instead of trusting what the plugin states.
  * - The handler gate of a `conductor_only` tool runs the plugin's handler only
  *   inside the scope of the step whose action is that tool, of the plugin

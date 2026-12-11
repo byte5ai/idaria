@@ -33,7 +33,7 @@ import type { PseudonymMap } from './v4/types.js';
 export interface StoredTextScopeDeps {
   /** PII-free job name, logged with every call. */
   readonly job: string;
-  /** Baseline detectors (identity shapes, operator deny-list), fixed for the run. */
+  /** Baseline detectors (identity shapes, administrator deny-list), fixed for the run. */
   readonly detectors: readonly PromptPiiDetector[];
   /** The optional C1 detector; its failure degrades, it never blocks. */
   readonly c1Detector?: PromptPiiDetector;
@@ -44,7 +44,7 @@ export interface StoredTextScopeDeps {
    * Spec 2042 (#2191) — agent names (`agentNames@1`, read when the scope
    * opens): never masked, under the rules of `ownNames.ts`. A job over an
    * agent's turns otherwise fed a surrogate of the agent's name back into its
-   * context. The operator deny-list still wins.
+   * context. The administrator deny-list still wins.
    */
   readonly ownNames?: readonly string[];
 }

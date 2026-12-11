@@ -134,13 +134,13 @@ describe('the known browsers of an account share one budget', () => {
 
   it('one account’s device ids cannot take the capacity kept for known browsers', async () => {
     const h = await harness({ config: SMALL_CAPACITY });
-    const operator = deviceCookieFrom(await login(h, right(), PROXY));
+    const adminCookie = deviceCookieFrom(await login(h, right(), PROXY));
     await h.store.addLocalUser(FORMER, FORMER_PASSWORD);
     const banked = await signIns(h, 10, FORMER, FORMER_PASSWORD);
 
     await admittedGuesses(h, banked, 3, FORMER);
-    const back = await login(h, right(), { ...PROXY, headers: { cookie: operator } });
-    assert.equal(back.status, 200, 'the operator’s browser still finds room');
+    const back = await login(h, right(), { ...PROXY, headers: { cookie: adminCookie } });
+    assert.equal(back.status, 200, 'the administrator’s browser still finds room');
   });
 });
 
@@ -196,15 +196,15 @@ describe('a password reset, a disable or a delete ends earlier device cookies', 
 
   it('cookies of a deleted account are no known browsers', async () => {
     const h = await harness({ config: SMALL_CAPACITY });
-    const operator = deviceCookieFrom(await login(h, right(), PROXY));
+    const adminCookie = deviceCookieFrom(await login(h, right(), PROXY));
     await h.store.addLocalUser(FORMER, FORMER_PASSWORD);
     const banked = await signIns(h, 3, FORMER, FORMER_PASSWORD);
     assert.equal((await admin(h, 'DELETE', `/${h.store.idOf(FORMER)}`)).status, 204);
 
     // They are the shared address now: one budget between all of them.
     assert.equal(await admittedGuesses(h, banked, FREE, FORMER), FREE);
-    const back = await login(h, right(), { ...PROXY, headers: { cookie: operator } });
-    assert.equal(back.status, 200, 'the operator’s browser still finds room');
+    const back = await login(h, right(), { ...PROXY, headers: { cookie: adminCookie } });
+    assert.equal(back.status, 200, 'the administrator’s browser still finds room');
   });
 });
 

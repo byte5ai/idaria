@@ -104,7 +104,7 @@ for it:
    the agents in the team.
 5. **Open the run's trace.** The per-run call-stack viewer shows every step, tool
    call and decision of the run. The trace is telemetry. The audit record is the
-   hash-chained receipt under `/operator/receipts` (Postgres backend), written
+   hash-chained receipt under `/admin/receipts` (Postgres backend), written
    best-effort for each turn in which the Privacy Shield acted. A turn whose
    receipt write failed has none, and the server log records the failure.
 

@@ -4,11 +4,11 @@
  * The answer verifier (claim extraction, evidence judging) sends model
  * requests AFTER the turn produced its answer. Its judge requests carry
  * knowledge-graph evidence the turn's own model only ever saw as an interned
- * digest, so that text is projected whether or not the operator enabled
+ * digest, so that text is projected whether or not the administrator enabled
  * `mask_user_prompt`:
  *
  *   - identity-bearing C0 shapes (e-mail, IBAN, phone, address, id number),
- *     the operator deny-list and the C1 detector, when wired;
+ *     the administrator deny-list and the C1 detector, when wired;
  *   - every value the caller names as identity-bearing (an evidence node's
  *     id, display name and free-text fields), found case-insensitively;
  *   - the turn's known real values (the sweep in `maskPrompt`).

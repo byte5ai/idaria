@@ -24,7 +24,7 @@ identity:
     - "reference"
 
 # OB-29-0 marker: signal to the Plugin-Catalog endpoint that this plugin
-# must not be visible in the Operator-Store. The Plugin Builder may still
+# must not be visible in the Administrator-Store. The Plugin Builder may still
 # read it as a pattern source (lives in BUILDER_REFERENCE_ESSENTIALS).
 is_reference_only: true
 
@@ -147,7 +147,7 @@ permissions:
 integrations: []
 
 # Inactive presets (spec 2042 §5.10): the former identity of this package.
-# An operator turns a template into an agent in the Agent Builder and grants
+# An administrator turns a template into an agent in the Agent Builder and grants
 # the suggested capability there; installing this plugin creates no agent and
 # grants nothing. One template per language.
 agent_templates:

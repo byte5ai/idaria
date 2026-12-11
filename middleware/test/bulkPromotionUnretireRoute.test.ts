@@ -1,5 +1,5 @@
 /**
- * #2295 — the operator path back from a retired turn: list, then un-retire
+ * #2295 — the administrator path back from a retired turn: list, then un-retire
  * one turn; the audit row is written first and a failed write refuses.
  */
 import { strict as assert } from 'node:assert';
