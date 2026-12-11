@@ -67,5 +67,5 @@ The rules that implement this decision: [CIP-11](../areas/ci-process.md#cip-11),
 ## Changes
 
 - 2026-12-09, #2749: a code owner starts each release by hand (ADR-0453).
-- 2026-12-11, #PRNUM: the desktop app was dropped (ADR-0455); a published release now carries the
+- 2026-12-11, #2982: the desktop app was dropped (ADR-0455); a published release now carries the
   latest flag (highest version wins), and the desktop residuals went with the app.
