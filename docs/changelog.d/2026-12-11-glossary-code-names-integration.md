@@ -26,3 +26,6 @@ The four rename units (ADR 0459 to 0463) are merged into one branch. On top of t
 - The guard for the former kind name also finds the two words wrapped over a comment line
   break; five such comments say "system function" now. ADR 0458 and its changelog entry name
   `system-function` as the kind to update to.
+- ADR 0460 names the types as they are in the code (`AgentRuntimeConfig.workingModes`,
+  `HydrateDeps`). Comments and test names that said "personality" for a working mode are
+  corrected, and the persona guard exempts only the `.sql` files of a migration series.

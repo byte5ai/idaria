@@ -1373,7 +1373,7 @@ export function createAgentBuilderRouter(
       );
       // `risks` (Wave 5 heuristic scan, cheap/regex — no LLM call) rides on
       // the bulk list so any skill-browsing surface (Registry, the Wave 8
-      // personality-attach picker) shows CURRENT risk state, not just a
+      // working-mode picker) shows CURRENT risk state, not just a
       // point-in-time snapshot from import/attach time.
       const skills = rows.map((s) => ({
         ...skillNode(s),

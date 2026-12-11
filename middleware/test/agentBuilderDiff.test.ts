@@ -249,7 +249,7 @@ test('removing a working-mode link rebuilds the owning agent', () => {
   assert.match(onlyRebuild(diffSnapshots(before, after)).reason, /graph/);
 });
 
-test('editing a personality-referenced skill body rebuilds the agent (no helper involved)', () => {
+test('editing a skill body referenced as a working mode rebuilds the agent (no helper involved)', () => {
   const before = snap({
     skills: [skill()],
     workingModeLinks: [personaLink()],
@@ -272,12 +272,12 @@ test("another agent's working-mode link does NOT rebuild this agent", () => {
     workingModeLinks: [personaLink({ agentId: OTHER_AGENT_ID })],
   });
   const plan = diffSnapshots(before, after);
-  // Only the OTHER agent (whose personality list actually changed) rebuilds.
+  // Only the OTHER agent (whose working-mode list actually changed) rebuilds.
   assert.equal(plan.actions.length, 1);
   assert.equal((plan.actions[0] as { agent: AgentRow }).agent.slug, 'other');
 });
 
-test('idempotent: identical personality-populated snapshot yields zero actions', () => {
+test('idempotent: identical snapshot with working modes yields zero actions', () => {
   const populated = snap({
     skills: [skill()],
     workingModeLinks: [personaLink()],

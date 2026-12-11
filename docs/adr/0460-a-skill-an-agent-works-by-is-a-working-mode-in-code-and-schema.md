@@ -70,7 +70,7 @@ Chosen option: **A**.
    kernel log is where an administrator finds it.
 4. **Exports of `@idaria/orchestrator`.** `WorkingModeLinkRow`, `OrchestratorWorkingMode`,
    `workingModesFor`, `GraphIndex.workingModesByAgent`, `ConfigSnapshot.workingModeLinks`,
-   `OrchestratorOptions.workingModes`, `BuildOrchestratorConfig.workingModes`, and on
+   `OrchestratorOptions.workingModes`, `AgentRuntimeConfig.workingModes`, and on
    `AgentGraphStore` `listAllWorkingModeLinks`, `listWorkingModes`, `addWorkingMode`,
    `removeWorkingMode`, `listAgentsByWorkingModeSkillId`. The row type is a link row
    (`agentId`, `skillId`, `position`); `WorkingModeCandidate` and `WorkingModeSkill` keep
@@ -97,8 +97,8 @@ Chosen option: **A**.
   release again.
 - ⚪ **Neutral:** rows of the audit log keep the old action string, so a reader of the log
   sees two spellings of one action.
-- ⚪ **Neutral:** `SubAgentToolHydrationDeps` keeps its type name (it belongs to the rename of
-  ADR-0462); its field is `workingModes`.
+- ⚪ **Neutral:** `HydrateDeps` (`middleware/src/agents/helperToolHydration.ts`) keeps its type
+  name; its field is `workingModes`.
 
 ## Pros and Cons of the Options
 

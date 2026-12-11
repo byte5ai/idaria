@@ -34,11 +34,13 @@ const TEXT_FILE = /\.(?:ts|tsx|js|mjs|cjs|json|md|ya?ml|sql|txt|html|css|sh)$/;
 const OLD_WORD = /(?<![mM])(?:[Pp]ersona|PERSONA)(?![lL])/;
 
 /**
- * History that is never rewritten: changelogs, and the applied migrations of
- * every series (a migration file is immutable once applied).
+ * History that is never rewritten: changelogs, and the SQL files of every
+ * migration series (a migration file is immutable once applied). Only the
+ * `.sql` file itself: a runner, a helper or a test that sits in a
+ * `migrations` directory is code and is scanned.
  */
 function isHistory(file: string): boolean {
-  return file.endsWith('/CHANGELOG.md') || file.includes('/migrations/');
+  return file.endsWith('/CHANGELOG.md') || /\/migrations\/[^/]+\.sql$/.test(file);
 }
 
 /** Files that may hold the old word, with the number of lines and the reason. */

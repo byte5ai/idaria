@@ -235,8 +235,8 @@ describe('AgentGraphStore skill lifecycle (pg)', { skip: !pgAvailable }, () => {
   }
 
   it('addWorkingMode attaches a skill, is idempotent, listWorkingModes returns it', async () => {
-    const agentId = await makeAgent(`${SLUG_PREFIX}personality-agent-a`);
-    const s = await store.upsertSkill({ slug: `${SLUG_PREFIX}personality-a`, name: 'PA', body: 'x' });
+    const agentId = await makeAgent(`${SLUG_PREFIX}working-mode-agent-a`);
+    const s = await store.upsertSkill({ slug: `${SLUG_PREFIX}working-mode-a`, name: 'PA', body: 'x' });
 
     const first = await store.addWorkingMode(agentId, s.id);
     assert.equal(first.agentId, agentId);
@@ -252,9 +252,9 @@ describe('AgentGraphStore skill lifecycle (pg)', { skip: !pgAvailable }, () => {
   });
 
   it('removeWorkingMode detaches without affecting other agents', async () => {
-    const agentA = await makeAgent(`${SLUG_PREFIX}personality-agent-b1`);
-    const agentB = await makeAgent(`${SLUG_PREFIX}personality-agent-b2`);
-    const s = await store.upsertSkill({ slug: `${SLUG_PREFIX}personality-b`, name: 'PB', body: 'x' });
+    const agentA = await makeAgent(`${SLUG_PREFIX}working-mode-agent-b1`);
+    const agentB = await makeAgent(`${SLUG_PREFIX}working-mode-agent-b2`);
+    const s = await store.upsertSkill({ slug: `${SLUG_PREFIX}working-mode-b`, name: 'PB', body: 'x' });
 
     await store.addWorkingMode(agentA, s.id);
     await store.addWorkingMode(agentB, s.id);
@@ -265,8 +265,8 @@ describe('AgentGraphStore skill lifecycle (pg)', { skip: !pgAvailable }, () => {
   });
 
   it('listAgentsByWorkingModeSkillId reflects attach/detach', async () => {
-    const agentId = await makeAgent(`${SLUG_PREFIX}personality-agent-c`);
-    const s = await store.upsertSkill({ slug: `${SLUG_PREFIX}personality-c`, name: 'PC', body: 'x' });
+    const agentId = await makeAgent(`${SLUG_PREFIX}working-mode-agent-c`);
+    const s = await store.upsertSkill({ slug: `${SLUG_PREFIX}working-mode-c`, name: 'PC', body: 'x' });
 
     assert.deepEqual(await store.listAgentsByWorkingModeSkillId(s.id), []);
     await store.addWorkingMode(agentId, s.id);
@@ -275,18 +275,18 @@ describe('AgentGraphStore skill lifecycle (pg)', { skip: !pgAvailable }, () => {
     assert.deepEqual(await store.listAgentsByWorkingModeSkillId(s.id), []);
   });
 
-  it('deleting a skill cascades: the personality link disappears', async () => {
-    const agentId = await makeAgent(`${SLUG_PREFIX}personality-agent-d`);
-    const s = await store.upsertSkill({ slug: `${SLUG_PREFIX}personality-d`, name: 'PD', body: 'x' });
+  it('deleting a skill cascades: the working-mode link disappears', async () => {
+    const agentId = await makeAgent(`${SLUG_PREFIX}working-mode-agent-d`);
+    const s = await store.upsertSkill({ slug: `${SLUG_PREFIX}working-mode-d`, name: 'PD', body: 'x' });
     await store.addWorkingMode(agentId, s.id);
 
     await store.deleteSkill(s.id);
     assert.deepEqual(await store.listWorkingModes(agentId), []);
   });
 
-  it('deleting an agent cascades: the personality link disappears', async () => {
-    const agentId = await makeAgent(`${SLUG_PREFIX}personality-agent-e`);
-    const s = await store.upsertSkill({ slug: `${SLUG_PREFIX}personality-e`, name: 'PE', body: 'x' });
+  it('deleting an agent cascades: the working-mode link disappears', async () => {
+    const agentId = await makeAgent(`${SLUG_PREFIX}working-mode-agent-e`);
+    const s = await store.upsertSkill({ slug: `${SLUG_PREFIX}working-mode-e`, name: 'PE', body: 'x' });
     await store.addWorkingMode(agentId, s.id);
 
     await pool.query('DELETE FROM agents WHERE id = $1', [agentId]);
