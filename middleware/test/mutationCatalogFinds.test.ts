@@ -42,7 +42,7 @@ function occurrences(source: string, edit: Edit): number {
 }
 
 describe('hand mutation catalog — every mutant finds its code', () => {
-  const mutants = MUTANTS as Mutant[];
+  const mutants: Mutant[] = MUTANTS;
 
   it('each find string occurs in its file', () => {
     const stale: string[] = [];

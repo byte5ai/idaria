@@ -29,7 +29,7 @@ const RENAMED: ReadonlyArray<readonly [string, string]> = [
 ];
 
 it('every table a later migration renames is listed under both names, with the same columns', () => {
-  const byTable = new Map((ROW_LOCATIONS as ReadonlyArray<{ table: string; columns: unknown }>).map((l) => [l.table, l.columns]));
+  const byTable = new Map(ROW_LOCATIONS.map((l) => [l.table, l.columns]));
   for (const [before, after] of RENAMED) {
     assert.ok(byTable.has(before), `${before}: the name the old kernel left is not listed`);
     assert.ok(byTable.has(after), `${after}: the name after the boot migrations is not listed`);
@@ -38,7 +38,7 @@ it('every table a later migration renames is listed under both names, with the s
 });
 
 it('the routine reference column is read under both names', () => {
-  const routines = (ROW_LOCATIONS as ReadonlyArray<{ table: string; columns: Array<{ name: string }> }>).find((l) => l.table === 'routines');
+  const routines = ROW_LOCATIONS.find((l) => l.table === 'routines');
   const names = routines?.columns.map((c) => c.name) ?? [];
   assert.ok(names.includes('conversation_ref') && names.includes('chat_ref'), names.join(', '));
 });
