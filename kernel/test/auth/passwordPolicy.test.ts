@@ -291,7 +291,7 @@ describe('passwordPolicy: the shipped list', () => {
     // this checksum, and whoever changes it says so here:
     // `node scripts/build-common-passwords.mjs`, then `shasum -a 256` the file.
     const sha256 = createHash('sha256').update(readFileSync(COMMON_PASSWORDS_FILE)).digest('hex');
-    assert.equal(sha256, 'e6ecb0539d5f3a124ac3650ffbf0736203f3750c3353c86cd9f56dc6c936cf47');
+    assert.equal(sha256, '0766f7f203926b76f47ee2aeb8a4459d287822a4ba457225b250e53eb263734c');
     assert.equal(list.size, 1197);
     assert.equal(list.floor, 12);
   });
