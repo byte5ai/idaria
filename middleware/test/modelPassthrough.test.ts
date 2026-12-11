@@ -126,9 +126,9 @@ describe('model passthrough for system modules', () => {
     assert.equal(sent[0]?.url, 'https://api.anthropic.com/v1/messages');
   });
 
-  it('is given only to system modules (extension read as one)', () => {
+  it('is given only to system modules', () => {
     const { services } = setup();
-    const kinds: Record<string, string> = { '@idaria/dev-platform': 'system-module', '@acme/legacy': 'extension', '@acme/tool': 'tool', '@acme/coach': 'archetype' };
+    const kinds: Record<string, string> = { '@idaria/dev-platform': 'system-module', '@acme/tool': 'tool', '@acme/coach': 'archetype' };
     const registry = new ServiceRegistry();
     registry.provide(
       'operatorJobs',
@@ -136,7 +136,6 @@ describe('model passthrough for system modules', () => {
     );
     const caller = (id: string) => ({ agentId: id, pluginId: id });
     assert.ok(registry.get('operatorJobs', caller('@idaria/dev-platform')));
-    assert.ok(registry.get('operatorJobs', caller('@acme/legacy')));
     for (const id of ['@acme/tool', '@acme/coach', '@acme/unknown']) {
       assert.throws(
         () => registry.get('operatorJobs', caller(id)),

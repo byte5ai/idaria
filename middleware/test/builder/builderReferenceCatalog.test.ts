@@ -12,7 +12,7 @@ type AnyPlugin = any;
 
 function makeEntry(opts: {
   id: string;
-  kind: 'agent' | 'integration' | 'channel' | 'extension';
+  kind: 'agent' | 'integration' | 'channel' | 'system-module';
   version: string;
   source_path: string;
 }): PluginCatalogEntry {
@@ -78,7 +78,7 @@ describe('resolveBuilderReferenceCatalog', () => {
     assert.ok(catalog['integration-confluence']);
   });
 
-  it('skips agent-kind / channel-kind / extension-kind plugins', () => {
+  it('skips agent-kind / channel-kind / infrastructure plugins', () => {
     const catalog = resolveBuilderReferenceCatalog(
       fakeCatalog([
         makeEntry({
@@ -95,7 +95,7 @@ describe('resolveBuilderReferenceCatalog', () => {
         }),
         makeEntry({
           id: 'de.byte5.tool.baz',
-          kind: 'extension',
+          kind: 'system-module',
           version: '0.1.0',
           source_path: '/abs/packages/tool-baz/manifest.yaml',
         }),

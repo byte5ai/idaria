@@ -666,14 +666,14 @@ describe('memoryStore provider selection', () => {
   const memCatalog = makeCatalog([
     {
       id: MEMORY_ID,
-      kind: 'extension',
+      kind: 'system-module',
       provides: ['memoryStore@1'],
       requires: [],
       depends_on: [],
     },
     {
       id: MEMORY_PG_ID,
-      kind: 'extension',
+      kind: 'system-module',
       provides: ['memoryStore@1'],
       requires: ['graphPool@^1'],
       depends_on: [],
@@ -868,8 +868,8 @@ describe('memoryStore provider selection', () => {
     const KG_INMEMORY = '@idaria/knowledge-graph-inmemory';
     const KG_NEON = '@idaria/knowledge-graph-neon';
     const kgCatalog = makeCatalog([
-      { id: KG_INMEMORY, kind: 'extension', provides: ['knowledgeGraph@1'], requires: [], depends_on: [] },
-      { id: KG_NEON, kind: 'extension', provides: ['knowledgeGraph@1'], requires: ['graphPool@^1'], depends_on: [] },
+      { id: KG_INMEMORY, kind: 'system-module', provides: ['knowledgeGraph@1'], requires: [], depends_on: [] },
+      { id: KG_NEON, kind: 'system-module', provides: ['knowledgeGraph@1'], requires: ['graphPool@^1'], depends_on: [] },
     ]);
     const kgVault = {
       get: async () => undefined,
@@ -899,8 +899,8 @@ describe('memoryStore provider selection', () => {
     const KG_INMEMORY = '@idaria/knowledge-graph-inmemory';
     const KG_NEON = '@idaria/knowledge-graph-neon';
     const kgCatalog = makeCatalog([
-      { id: KG_INMEMORY, kind: 'extension', provides: ['knowledgeGraph@1'], requires: [], depends_on: [] },
-      { id: KG_NEON, kind: 'extension', provides: ['knowledgeGraph@1'], requires: ['graphPool@^1'], depends_on: [] },
+      { id: KG_INMEMORY, kind: 'system-module', provides: ['knowledgeGraph@1'], requires: [], depends_on: [] },
+      { id: KG_NEON, kind: 'system-module', provides: ['knowledgeGraph@1'], requires: ['graphPool@^1'], depends_on: [] },
     ]);
     const kgVault = {
       get: async () => undefined,
@@ -930,8 +930,8 @@ describe('memoryStore provider selection', () => {
     const KG_INMEMORY = '@idaria/knowledge-graph-inmemory';
     const KG_NEON = '@idaria/knowledge-graph-neon';
     const kgCatalog = makeCatalog([
-      { id: KG_INMEMORY, kind: 'extension', provides: ['knowledgeGraph@1'], requires: [], depends_on: [] },
-      { id: KG_NEON, kind: 'extension', provides: ['knowledgeGraph@1'], requires: ['graphPool@^1'], depends_on: [] },
+      { id: KG_INMEMORY, kind: 'system-module', provides: ['knowledgeGraph@1'], requires: [], depends_on: [] },
+      { id: KG_NEON, kind: 'system-module', provides: ['knowledgeGraph@1'], requires: ['graphPool@^1'], depends_on: [] },
     ]);
     // Vault returns a DSN for neon (env DATABASE_URL stays unset).
     const vaultWithNeonDsn = {
@@ -961,8 +961,8 @@ describe('memoryStore provider selection', () => {
     const KG_INMEMORY = '@idaria/knowledge-graph-inmemory';
     const KG_NEON = '@idaria/knowledge-graph-neon';
     const kgCatalog = makeCatalog([
-      { id: KG_INMEMORY, kind: 'extension', provides: ['knowledgeGraph@1'], requires: [], depends_on: [] },
-      { id: KG_NEON, kind: 'extension', provides: ['knowledgeGraph@1'], requires: ['graphPool@^1'], depends_on: [] },
+      { id: KG_INMEMORY, kind: 'system-module', provides: ['knowledgeGraph@1'], requires: [], depends_on: [] },
+      { id: KG_NEON, kind: 'system-module', provides: ['knowledgeGraph@1'], requires: ['graphPool@^1'], depends_on: [] },
     ]);
     const kgVault = {
       get: async () => undefined,
@@ -1019,7 +1019,7 @@ describe('memoryStore provider selection', () => {
 describe('bootstrapEmbeddingsFromEnv — env→config reconcile (overlay-on-existing fix)', () => {
   const EMB_ID = '@idaria/embeddings';
   const embCatalog = makeCatalog([
-    { id: EMB_ID, kind: 'extension', provides: ['embeddingClient@1'], requires: [], depends_on: [] },
+    { id: EMB_ID, kind: 'model', provides: ['embeddingClient@1'], requires: [], depends_on: [] },
   ]);
   const stubVault = { get: async () => undefined, setMany: async () => {} } as unknown as SecretVault;
   function embCfg(opts: { url?: string; model?: string; concurrent?: number }): Config {
@@ -1226,8 +1226,8 @@ describe('embeddingClient@1 mutual exclusion — Ollama vs keyless local adapter
   const EMB_ID = '@idaria/embeddings';
   const LOCAL_ID = '@idaria/embedding-adapter-local';
   const twoCatalog = makeCatalog([
-    { id: EMB_ID, kind: 'extension', provides: ['embeddingClient@1'], requires: [], depends_on: [] },
-    { id: LOCAL_ID, kind: 'extension', provides: ['embeddingClient@1'], requires: [], depends_on: [] },
+    { id: EMB_ID, kind: 'model', provides: ['embeddingClient@1'], requires: [], depends_on: [] },
+    { id: LOCAL_ID, kind: 'model', provides: ['embeddingClient@1'], requires: [], depends_on: [] },
   ]);
   const stubVault = { get: async () => undefined, setMany: async () => {} } as unknown as SecretVault;
   const cfg = (url?: string): Config => ({ ...(url ? { OLLAMA_BASE_URL: url } : {}) }) as unknown as Config;
@@ -1322,12 +1322,12 @@ describe('onPluginRemoved — bootstrap auto-removals report the removed id (#10
   };
 
   const catalog = makeCatalog([
-    { id: MEMORY_ID, kind: 'extension', provides: ['memoryStore@1'], requires: [], depends_on: [] },
-    { id: MEMORY_PG_ID, kind: 'extension', provides: ['memoryStore@1'], requires: ['graphPool@^1'], depends_on: [] },
-    { id: EMB_ID, kind: 'extension', provides: ['embeddingClient@1'], requires: [], depends_on: [] },
-    { id: LOCAL_ID, kind: 'extension', provides: ['embeddingClient@1'], requires: [], depends_on: [] },
-    { id: KG_INMEMORY, kind: 'extension', provides: ['knowledgeGraph@1'], requires: [], depends_on: [] },
-    { id: KG_NEON, kind: 'extension', provides: ['knowledgeGraph@1'], requires: ['graphPool@^1'], depends_on: [] },
+    { id: MEMORY_ID, kind: 'system-module', provides: ['memoryStore@1'], requires: [], depends_on: [] },
+    { id: MEMORY_PG_ID, kind: 'system-module', provides: ['memoryStore@1'], requires: ['graphPool@^1'], depends_on: [] },
+    { id: EMB_ID, kind: 'model', provides: ['embeddingClient@1'], requires: [], depends_on: [] },
+    { id: LOCAL_ID, kind: 'model', provides: ['embeddingClient@1'], requires: [], depends_on: [] },
+    { id: KG_INMEMORY, kind: 'system-module', provides: ['knowledgeGraph@1'], requires: [], depends_on: [] },
+    { id: KG_NEON, kind: 'system-module', provides: ['knowledgeGraph@1'], requires: ['graphPool@^1'], depends_on: [] },
   ]);
   const vault = {
     get: async () => undefined,

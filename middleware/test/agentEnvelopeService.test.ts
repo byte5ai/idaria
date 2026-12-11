@@ -46,7 +46,6 @@ describe('agentEnvelope@1', () => {
   it('is given to system modules only', () => {
     const kinds: Record<string, string> = {
       '@idaria/ui-orchestrator': 'system-module',
-      '@idaria/legacy-ext': 'extension',
       '@acme/tool': 'tool',
     };
     const registry = new ServiceRegistry();
@@ -59,7 +58,6 @@ describe('agentEnvelope@1', () => {
     assert.equal(forHelper?.resolve('id-mira')?.agentId, 'id-mira');
     // #2550 — the caller gets the facade the kernel built, never the agent itself
     assert.equal(forHelper?.resolve('id-mira')?.agent, 'facade of mira-chat');
-    assert.ok(registry.get(AGENT_ENVELOPE_SERVICE_NAME, caller('@idaria/legacy-ext')));
     for (const id of ['@acme/tool', '@acme/unknown']) {
       assert.throws(
         () => registry.get(AGENT_ENVELOPE_SERVICE_NAME, caller(id)),

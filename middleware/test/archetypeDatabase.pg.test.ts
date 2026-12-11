@@ -642,7 +642,7 @@ describe('#2088 which plugin owns its database', () => {
     assert.equal(ownsItsDatabase({ kind: 'archetype', requires: ['graphPool@^1'] }), false);
     assert.equal(ownsItsDatabase({ kind: 'archetype', requires: ['graphPool'] }), false);
     assert.equal(ownsItsDatabase({ kind: 'archetype', optional_requires: ['graphPool@^1'] }), false);
-    for (const kind of ['extension', 'tool', 'integration', 'agent', 'channel']) {
+    for (const kind of ['system-module', 'tool', 'integration', 'agent', 'channel']) {
       assert.equal(ownsItsDatabase({ kind }), false, kind);
     }
   });
@@ -650,7 +650,7 @@ describe('#2088 which plugin owns its database', () => {
 
 describe('#2088 boot order of a plugin that owns its database', () => {
   const plugins: Record<string, Parameters<typeof ownsItsDatabase>[0] & { provides?: string[]; permissions_summary?: { sql?: unknown } }> = {
-    kg: { kind: 'extension', provides: ['graphPool@1', 'knowledgeGraph@1'] },
+    kg: { kind: 'system-module', provides: ['graphPool@1', 'knowledgeGraph@1'] },
     own: { kind: 'archetype', permissions_summary: { sql: { ledger: 'x' } } },
     ownNoSql: { kind: 'archetype', permissions_summary: {} },
     shared: { kind: 'archetype', requires: ['graphPool@^1'], permissions_summary: { sql: { ledger: 'y' } } },

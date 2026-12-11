@@ -177,7 +177,8 @@ describe('isCapabilityPlugin', () => {
     assert.equal(isCapabilityPlugin(p('@a/offers', 'skill')), true);
     assert.equal(isCapabilityPlugin(p('@a/hr', 'agent')), false);
     assert.equal(isCapabilityPlugin(p('@a/teams', 'channel')), false);
-    assert.equal(isCapabilityPlugin(p('@a/llm', 'extension')), false);
+    assert.equal(isCapabilityPlugin(p('@a/llm', 'model')), false);
+    assert.equal(isCapabilityPlugin(p('@a/memory', 'system-module')), false);
     assert.equal(isCapabilityPlugin(p('@a/facilitator', 'archetype')), false);
     assert.equal(isCapabilityPlugin(p('@idaria/orchestrator', 'tool')), false);
     assert.equal(isCapabilityPlugin(p('@a/ref', 'agent', { is_reference_only: true })), false);

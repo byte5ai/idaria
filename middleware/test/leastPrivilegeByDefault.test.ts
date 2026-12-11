@@ -47,7 +47,7 @@ const FIVE: ReadonlyArray<{ dir: string; id: string; kind: string }> = [
   { dir: 'search', id: '@test/web-search', kind: 'tool' },
   { dir: 'hr', id: '@test/agent-hr', kind: 'agent' },
   { dir: 'chat', id: '@test/channel-chat', kind: 'channel' },
-  { dir: 'memory', id: '@test/memory', kind: 'extension' },
+  { dir: 'memory', id: '@test/memory', kind: 'system-module' },
 ];
 const SIXTH = { dir: 'jira', id: '@test/integration-jira', kind: 'integration' };
 

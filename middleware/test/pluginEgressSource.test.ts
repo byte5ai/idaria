@@ -3,6 +3,9 @@
  * the effective permission resolves `$config.*` base URLs to their host, and
  * a local model server's host is not a model endpoint (it would cut every
  * plugin off loopback).
+ *
+ * ADR 0458 — a model plugin is a plugin of kind `model`. An `llm_provider:`
+ * block in a manifest of another kind does not make it one.
  */
 
 import { strict as assert } from 'node:assert';
@@ -28,7 +31,8 @@ function entry(id: string, kind: string, outbound: string[], extra: Record<strin
 
 const entries = [
   entry('@idaria/llm-ollama', 'model', ['localhost', '127.0.0.1', 'host.docker.internal', '$config.ollama_base_url']),
-  entry('@idaria/llm-anthropic', 'extension', ['api.anthropic.com'], { llm_provider: { id: 'anthropic' } }),
+  entry('@idaria/llm-anthropic', 'model', ['api.anthropic.com'], { llm_provider: { id: 'anthropic' } }),
+  entry('@acme/claims-a-provider', 'tool', ['llm.acme.example'], { llm_provider: { id: 'acme' } }),
   entry('@idaria/decision-jev', 'model', ['api.typesafe.ai', '$config.jev_base_url']),
   entry('@acme/crm', 'integration', ['$config.crm_url', 'static.example.com']),
 ];
@@ -59,10 +63,17 @@ describe('plugin egress source', () => {
     assert.equal(source.permissionOf('@acme/crm')?.isModelPlugin, false);
   });
 
-  it('knows model plugins by kind and by an llm_provider block', () => {
+  it('knows model plugins by kind', () => {
     assert.equal(source.permissionOf('@idaria/llm-ollama')?.isModelPlugin, true);
     assert.equal(source.permissionOf('@idaria/llm-anthropic')?.isModelPlugin, true);
     assert.equal(source.permissionOf('@idaria/decision-jev')?.isModelPlugin, true);
+  });
+
+  it('ADR 0458: an llm_provider block alone makes no model plugin', () => {
+    const claimed = source.permissionOf('@acme/claims-a-provider');
+    assert.equal(claimed?.isModelPlugin, false);
+    assert.deepEqual(claimed?.hosts, ['llm.acme.example'], 'its own network permission is unchanged');
+    assert.ok(!source.modelProviderHosts().has('llm.acme.example'), 'its hosts are no model endpoints');
   });
 
   it('lists public model endpoints, never local or private ones', () => {

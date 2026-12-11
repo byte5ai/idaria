@@ -41,6 +41,7 @@ import { readArchetypeManifest } from '../src/plugins/archetypeManifest.js';
 import { capabilityPluginIds } from '../src/plugins/capabilityPlugins.js';
 import { InstallError, InstallService } from '../src/plugins/installService.js';
 import { adaptManifestV1 } from '../src/plugins/manifestLoader.js';
+import { retiredManifestKinds } from '../src/plugins/retiredPluginKinds.js';
 import { buildOperatorArchetypes } from '../src/routes/operatorArchetypes.js';
 import { syncArchetypesAndAttachEngine } from '../src/platform/facilitatorEngineAttach.js';
 import { registerArchetype } from './_helpers/kernelBootHandles.js';
@@ -103,12 +104,22 @@ describe('manifest kind', () => {
     for (const kind of ['archetyp', 'systemmodule', 'provider', 'ui', 'Agent', 42, '']) {
       const { plugin, warnings } = load(manifest({ kind, archetype: undefined }));
       assert.equal(plugin, null, `kind ${JSON.stringify(kind)} must be rejected`);
-      assert.match(warnings, /manifest rejected: plugin '@idaria\/agent-facilitator' has identity\.kind .* which this kernel does not know \(it knows: integration, tool, skill, channel, model, archetype, system-module, agent-template, agent, extension\)/);
+      assert.match(warnings, /manifest rejected: plugin '@idaria\/agent-facilitator' has identity\.kind .* which this kernel does not know \(it knows: integration, tool, skill, channel, model, archetype, system-module, agent-template, agent\)/);
     }
   });
 
+  it('ADR 0458: rejects a kind that is gone and names the kinds to declare instead', () => {
+    for (const { kind, successors } of retiredManifestKinds()) {
+      const { plugin, warnings } = load(manifest({ kind, archetype: undefined }));
+      assert.equal(plugin, null, `kind ${kind} must be rejected, not read as ${successors.join('/')}`);
+      assert.match(warnings, new RegExp(`manifest rejected: plugin '@idaria/agent-facilitator': kind '${kind}' is retired`));
+      for (const successor of successors) assert.ok(warnings.includes(`'${successor}'`), successor);
+    }
+    assert.ok(retiredManifestKinds().length > 0);
+  });
+
   it('keeps every known kind, and a manifest without the field stays an agent plugin', () => {
-    for (const kind of ['agent', 'integration', 'channel', 'tool', 'extension', 'skill', 'model', 'system-module', 'agent-template']) {
+    for (const kind of ['agent', 'integration', 'channel', 'tool', 'skill', 'model', 'system-module', 'agent-template']) {
       const doc = manifest({ kind, archetype: undefined });
       // A template package delivers at least one template (spec 2042 §5.10).
       if (kind === 'agent-template') doc['agent_templates'] = [{ id: 'hr', name: 'Hanna' }];
@@ -118,8 +129,8 @@ describe('manifest kind', () => {
   });
 
   it("an `archetype:` block on another kind is ignored and says so", () => {
-    const { plugin, warnings } = load(manifest({ kind: 'extension' }));
-    assert.equal(plugin?.kind, 'extension');
+    const { plugin, warnings } = load(manifest({ kind: 'tool' }));
+    assert.equal(plugin?.kind, 'tool');
     assert.equal(plugin?.archetype, undefined);
     assert.match(warnings, /only read for identity\.kind 'archetype'/);
   });
@@ -371,7 +382,7 @@ describe('the role contract of an archetype', () => {
 });
 
 describe('the facilitation engine: found by the archetype it delivers', () => {
-  const legacy = { id: ENGINE, doc: manifest({ kind: 'extension', archetype: undefined, provides: ['facilitationEngine@1'] }) };
+  const legacy = { id: ENGINE, doc: manifest({ kind: 'tool', archetype: undefined, provides: ['facilitationEngine@1'] }) };
   const byKind = { id: ENGINE, doc: manifest() };
 
   it('an archetype plugin that delivers `facilitator` is the engine; a `provides: facilitationEngine@1` line alone is not', () => {
@@ -397,7 +408,7 @@ describe('the facilitation engine: found by the archetype it delivers', () => {
       state: 'ambiguous',
       pluginIds: ['@acme/second-engine', ENGINE],
     });
-    const old = { id: '@acme/legacy-engine', doc: manifest({ id: '@acme/legacy-engine', kind: 'extension', archetype: undefined, provides: ['facilitationEngine@1'] }) };
+    const old = { id: '@acme/legacy-engine', doc: manifest({ id: '@acme/legacy-engine', kind: 'tool', archetype: undefined, provides: ['facilitationEngine@1'] }) };
     assert.deepEqual(resolveFacilitationEngine(sources([byKind, old])), { state: 'bound', pluginId: ENGINE });
   });
 });

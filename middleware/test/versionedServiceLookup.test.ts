@@ -25,7 +25,7 @@ const PLUGIN = '@acme/consumer';
 function catalogWith(requires: string[], optional: string[] = []): PluginCatalog {
   const manifest = {
     schema_version: '1',
-    identity: { id: PLUGIN, kind: 'extension', domain: 'test.versions', name: 'Consumer', version: '1.0.0' },
+    identity: { id: PLUGIN, kind: 'system-module', domain: 'test.versions', name: 'Consumer', version: '1.0.0' },
     requires,
     optional_requires: optional,
   };

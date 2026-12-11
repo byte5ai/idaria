@@ -112,7 +112,7 @@ describe('#470 C11 ctx.sql.seedLedger', { skip: !pgAvailable }, () => {
         id: pluginId,
         name: pluginId,
         version: '1.0.0',
-        kind: 'extension',
+        kind: 'system-module',
         domain: 'test.adopt',
       },
       requires: ['graphPool@^1'],

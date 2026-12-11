@@ -95,8 +95,14 @@ const INDEX = JSON.stringify({
           network: { outbound: ['api.github.com'] },
         }),
       ],
-      { kind: 'extension' },
+      { kind: 'system-module' },
     ),
+    // Spec 2042 §5.10 — a hub entry of the retired kind `agent`.
+    hubEntry('@acme/hub-agent', 'Hub Agent', [hubVersion('@acme/hub-agent', '1.0.0', HUB_SHA_033)], { kind: 'agent' }),
+    // ADR 0458 — a hub entry of a kind that is gone.
+    hubEntry('@acme/hub-gone-kind', 'Hub Gone Kind', [hubVersion('@acme/hub-gone-kind', '1.0.0', HUB_SHA_033)], {
+      kind: 'extension',
+    }),
     // A malformed teaser must degrade to "declared none", never 500.
     hubEntry('@idaria/broken', 'Broken Teaser', [
       hubVersion('@idaria/broken', '1.0.0', HUB_SHA_033, ['not', 'an', 'object']),
@@ -447,6 +453,9 @@ describe('store · search + order (#1471)', () => {
           'Broken Teaser',
           'Confluence Agent',
           'Dev Platform',
+          // The hub's retired `agent` entry is listed (as incompatible); its
+          // entry of a kind that is gone (ADR 0458) is not.
+          'Hub Agent',
           'Todoist Agent',
           'Zeta',
         ]);
@@ -479,7 +488,7 @@ describe('store · search + order (#1471)', () => {
 // listed, never offered for install (the install would be refused); one
 // that is installed stays installed (legacy).
 describe('store · retired kinds', () => {
-  it('a hub or local package of kind agent/extension is incompatible unless installed', async () => {
+  it('a hub or local package of kind agent is incompatible unless installed', async () => {
     await withStore(
       {
         catalog: [
@@ -490,12 +499,20 @@ describe('store · retired kinds', () => {
       },
       async (base) => {
         const items = await list(base);
-        assert.equal(items.find((p) => p.id === DEV)?.install_state, 'incompatible', 'hub extension');
+        assert.equal(items.find((p) => p.id === '@acme/hub-agent')?.install_state, 'incompatible', 'hub agent');
         assert.equal(items.find((p) => p.id === '@acme/old-agent')?.install_state, 'incompatible');
         assert.equal(items.find((p) => p.id === '@acme/legacy-agent')?.install_state, 'installed');
         assert.equal(items.find((p) => p.id === TODOIST)?.install_state, 'available', 'a current kind is offered');
       },
     );
+  });
+
+  it('ADR 0458: a hub entry of a kind that is gone is not listed at all', async () => {
+    await withStore({ catalog: [] }, async (base) => {
+      const items = await list(base);
+      assert.equal(items.find((p) => p.id === '@acme/hub-gone-kind'), undefined);
+      assert.ok(!items.some((p) => (p.kind as string) === 'extension'), 'no entry carries the kind');
+    });
   });
 
   it('an uninstalled hub download of a retired kind yields to the hub’s migrated version', async () => {

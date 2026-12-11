@@ -659,11 +659,6 @@ describe('a system module that names the agent it acts for', () => {
     assert.equal(await h.invoke(OWN_TOOL, idOf('plain')), `${OWN_TOOL}: ok`);
   });
 
-  it('counts a legacy package of the retired kind `extension` as a system module', async () => {
-    const h = harness({ kind: 'extension' });
-    assert.equal(await h.invoke(ODOO_TOOL, idOf('dev')), `${ODOO_TOOL}: ok`);
-    await assertRefused(h, () => h.invoke(ODOO_TOOL), /name the agent/);
-  });
 });
 
 describe('naming an agent is not open to other plugins', () => {

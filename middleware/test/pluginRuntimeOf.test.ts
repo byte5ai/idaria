@@ -28,7 +28,6 @@ describe('#2088 runtime of a plugin kind', () => {
       'system-module': 'tool',
       'agent-template': 'tool',
       agent: 'none',
-      extension: 'tool',
     });
   });
 

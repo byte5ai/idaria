@@ -21,11 +21,11 @@ import {
 } from '../src/platform/llmProviderManifest.js';
 
 // A minimal MiniMax-shaped manifest with an `llm_provider` block in the exact
-// snake_case shape a plugin ships — and `kind: extension`, mirroring how the
+// snake_case shape a plugin ships — and `kind: model`, mirroring how the
 // real MiniMax plugin is published. A unique provider id keeps the global model
 // overlay clean across the suite.
 const MINIMAX_MANIFEST = {
-  kind: 'extension',
+  kind: 'model',
   llm_provider: {
     id: 'minimax-test',
     label: 'MiniMax (test)',

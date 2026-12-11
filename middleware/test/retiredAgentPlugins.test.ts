@@ -13,13 +13,20 @@ import { describe, it } from 'node:test';
 import { activationResultOf, classifyActivationError } from '../src/plugins/activationFailure.js';
 import { InMemoryInstalledRegistry } from '../src/plugins/installedRegistry.js';
 import { blockRetiredAgentPlugins, noRuntimeError, RetiredPluginKindError } from '../src/plugins/retiredAgentPlugins.js';
+import { retiredManifestKind } from '../src/plugins/retiredPluginKinds.js';
 
 const AGENT = 'de.byte5.agent.legacy';
 const TOOL = '@idaria/integration-odoo';
 
-function catalog(kinds: Record<string, string>) {
+/** `gone` — ids whose package declares a kind the loader rejects as retired
+ *  (ADR 0458): no catalog entry, only the kind it declared. */
+function catalog(kinds: Record<string, string>, gone: Record<string, string> = {}) {
   return {
     get: (id: string) => (kinds[id] ? ({ plugin: { id, kind: kinds[id] } } as never) : undefined),
+    retiredKindOf: (id: string) => {
+      const retired = retiredManifestKind(gone[id]);
+      return retired ? { ...retired, pluginId: id, source_path: `/data/${id}/manifest.yaml` } : undefined;
+    },
   };
 }
 
@@ -57,6 +64,26 @@ describe('retired agent plugins (S3c)', () => {
     assert.equal(logs.length, 1);
   });
 
+  it('ADR 0458: records an installed plugin of a kind that is gone, and says which kind to update to', async () => {
+    const GONE = '@idaria/llm-legacy';
+    const registry = await registryWith(GONE, TOOL);
+    const logs: string[] = [];
+    const blocked = await blockRetiredAgentPlugins({
+      registry,
+      catalog: catalog({ [TOOL]: 'integration' }, { [GONE]: 'extension' }),
+      log: (m) => logs.push(m),
+    });
+
+    assert.deepEqual(blocked, [GONE]);
+    const result = activationResultOf(registry.get(GONE));
+    assert.equal(result?.state, 'errored');
+    assert.equal(result?.error_code, 'kind_retired');
+    assert.match(result?.error ?? '', /retired kind 'extension'.*update it to a version of kind 'system-module' or 'model', or uninstall it/);
+    assert.deepEqual(registry.get(GONE)?.config, { region: 'eu' }, 'its config stays for the replacing version');
+    assert.equal(registry.get(TOOL)?.status, 'active');
+    assert.equal(logs.length, 1);
+  });
+
   it('never throws when the registry write fails, and goes on with the next plugin', async () => {
     const written: string[] = [];
     const registry = {
@@ -80,6 +107,10 @@ describe('retired agent plugins (S3c)', () => {
   it('a reactivation throws an error the install service classifies as kind_retired', () => {
     assert.equal(classifyActivationError(new RetiredPluginKindError(AGENT)), 'kind_retired');
     assert.equal(classifyActivationError(noRuntimeError(AGENT, 'agent')), 'kind_retired');
+    // ADR 0458 — the kind the loader kept of a rejected manifest.
+    const gone = noRuntimeError('@idaria/llm-legacy', 'extension');
+    assert.equal(classifyActivationError(gone), 'kind_retired');
+    assert.match(gone.message, /retired kind 'extension'/);
   });
 
   it('a plugin the catalog does not know is not reported as a retired agent plugin', () => {
@@ -96,6 +127,10 @@ describe('retired agent plugins (S3c)', () => {
     assert.ok(retry > 0 && retired > retry, 'after the retry, which may lift `errored` to `active`');
     assert.ok(toolBoot > retired, 'before any runtime or capability resolution reads the registry');
     assert.equal(source.includes('DynamicAgentRuntime'), false, 'no agent runtime is wired');
-    assert.equal(source.match(/throw noRuntimeError\(agentId, kind\)/g)?.length, 2, 'install and update refuse to start one');
+    assert.equal(
+      source.match(/throw noRuntimeError\(agentId, kind \?\? pluginCatalog\.retiredKindOf\(agentId\)\?\.kind\)/g)?.length,
+      2,
+      'install and update refuse to start one, whether the catalog knows the kind or the loader rejected it',
+    );
   });
 });

@@ -30,7 +30,7 @@ import {
 /** A plugin manifest shaped like `@idaria/plugin-llm-anthropic`: it declares
  *  the provider under the id the bundled descriptor already owns. */
 const SHADOWING_MANIFEST = {
-  kind: 'extension',
+  kind: 'model',
   llm_provider: {
     id: 'anthropic',
     label: 'Anthropic (plugin)',
@@ -97,7 +97,7 @@ test('uninstalling a plugin that shadowed a built-in restores the bundled provid
 
 test('a plugin provider on its OWN id still disappears completely on uninstall', () => {
   const own = {
-    kind: 'extension',
+    kind: 'model',
     llm_provider: {
       ...SHADOWING_MANIFEST.llm_provider,
       id: 'shadow-test-own',

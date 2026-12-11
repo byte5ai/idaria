@@ -1015,7 +1015,7 @@ describe('admin providers route — after a shadowing provider plugin is uninsta
   /** The `llm_provider` block a plugin like `@idaria/plugin-llm-anthropic`
    *  ships: the provider id the bundled descriptor already owns. */
   const SHADOWING_MANIFEST = {
-    kind: 'extension',
+    kind: 'model',
     llm_provider: {
       id: 'anthropic',
       label: 'Anthropic (plugin)',

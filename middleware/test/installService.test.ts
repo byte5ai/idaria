@@ -104,6 +104,7 @@ function makeCatalog(plugins: Partial_Plugin[]): PluginCatalog {
   }
   return {
     get: (id: string) => map.get(id),
+    retiredKindOf: () => undefined,
     list: () => Array.from(map.values()),
   } as unknown as PluginCatalog;
 }
@@ -989,17 +990,15 @@ describe('InstallService.create — the plugin boundary (spec 2042 criterion 15)
     return () => service.create('@t/legacy');
   }
 
-  for (const kind of ['agent', 'extension'] as const) {
-    it(`criterion 15: refuses kind \`${kind}\` at install with install.retired_kind`, () => {
-      assert.throws(create(catalogOf({ kind, manifest: {} })), (err: unknown) => {
-        assert.ok(err instanceof InstallError);
-        assert.equal(err.code, 'install.retired_kind');
-        assert.equal(err.status, 422);
-        assert.deepEqual(err.details, { kind });
-        return true;
-      });
+  it('criterion 15: refuses kind `agent` at install with install.retired_kind', () => {
+    assert.throws(create(catalogOf({ kind: 'agent', manifest: {} })), (err: unknown) => {
+      assert.ok(err instanceof InstallError);
+      assert.equal(err.code, 'install.retired_kind');
+      assert.equal(err.status, 422);
+      assert.deepEqual(err.details, { kind: 'agent' });
+      return true;
     });
-  }
+  });
 
   // A package uploaded before the boundary existed still sits in the store;
   // installing it anew must not bring its persona in.

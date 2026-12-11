@@ -191,14 +191,13 @@ describe('raw model services', () => {
     assert.equal(access('anthropicClient', 'channel', false), 'refuse');
     assert.equal(access('llm', 'integration', false), 'refuse');
     assert.equal(access('llm', 'tool', false), 'refuse');
-    assert.equal(access('llmProviderPool', 'extension', false), 'refuse');
     assert.equal(access('llmProviderPool', 'system-module', false), 'refuse');
   });
 
   it('stay with model plugins and the kernel’s own system modules', () => {
     assert.equal(access('llmProviderPool', 'model', false), 'allow');
     assert.equal(access('llmProviderPool', 'system-module', true), 'allow');
-    assert.equal(access('llm', 'extension', true), 'allow');
+    assert.equal(access('llm', 'system-module', true), 'allow');
   });
 
   it('leave every other service alone', () => {

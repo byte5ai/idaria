@@ -156,7 +156,7 @@ describe('activate — when the capability is published', () => {
   });
 
   it('stands down instead of throwing when another provider already won', async () => {
-    // Both this adapter and @idaria/embeddings are extension-kind built-ins
+    // Both this adapter and @idaria/embeddings are model built-ins
     // with no secret field, i.e. both auto-installed. An operator who fetches
     // the weights while Ollama is still configured must not get a plugin whose
     // activate() throws — a throwing activate means the plugin does not come

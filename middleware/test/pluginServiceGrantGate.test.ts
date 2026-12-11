@@ -72,7 +72,7 @@ function pluginOf(
       id,
       name: id,
       version: '1.0.0',
-      kind: 'extension',
+      kind: 'system-module',
       domain: 'test.gate',
     },
     requires,
