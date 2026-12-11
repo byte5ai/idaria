@@ -419,7 +419,7 @@ names are not aliased: what still carries one is refused by name.
 
   | Where | Before | Now |
   |---|---|---|
-  | list of what an agent can be built from | `GET /api/v1/operator/archetypes` | `GET /api/v1/operator/blueprints` |
+  | list of what an agent can be built from | `GET /api/v1/operator/archetypes` | `GET /api/v1/admin/blueprints` |
   | per-agent settings | `…/agents/:slug/archetype-settings` | `…/agents/:slug/blueprint-settings` |
   | state of the engine | `GET …/agents/facilitation-engine` | `GET …/agents/moderation-engine` |
   | agent bodies and answers | `archetype`, `archetype_settings` | `blueprint`, `blueprint_settings` |
@@ -491,7 +491,7 @@ keeps its name (see "Kept names" below).
    UI reads `force_guarded`, sends the mode `guarded` and links to the former plugin id.
 4. **Update channel plugins and other plugins in the same release** if they come from their
    own repositories (see "Plugin authors").
-5. **Check after the update:** `GET /api/v1/operator/runtime/privacy-posture` reports
+5. **Check after the update:** `GET /api/v1/admin/runtime/privacy-posture` reports
    `shield_active: true` and your `force_shielded`; the Privacy Shield plugin shows your
    deny-list and cleared fields; the fact check plugin shows `fact_check_mode` as before.
 
@@ -952,21 +952,74 @@ they said `operator`. The cut is hard: the kernel serves no old path and reads n
 
 - **Update the admin UI together with the kernel** (the pinned UI of the release). An older UI
   calls routes that no longer exist and gets `404` on most pages.
-- **Routes.** Every path under `/api/v1/operator/` is the same path under `/api/v1/admin/`:
-  `agents` (with everything below it), `agent-teams`, `archetypes`, `capabilities`, `channels`,
-  `conductors`, `default-agents`, `discretion/readerships`, `execution`, `mcp-call-log`,
-  `mcp-grants`, `mcp-oauth-clients`, `mcp-orchestrators`, `mcp-plugin-candidates`,
-  `mcp-registries`, `mcp-servers`, `memory/contexts`, `plugin-mcp-grants`,
-  `privacy/miss-reports`, `provenance`, `receipts`, `run-trace`, `security`, `skills`, `teams`,
-  `triggers`, `turns`, `workforce/plan`. Two exceptions:
+- **Routes.** The session-protected admin API moved from `/api/v1/operator/` to
+  `/api/v1/admin/`. The list below is generated from the route definitions of the release
+  before and of this one; it is complete for the routes the kernel defines itself, and it
+  already contains what the other renames of this release did to a path (the entries above
+  and below describe those renames one by one and name the paths as they were then).
+
+<!-- renamed-routes:start (generated with middleware/scripts/http-routes.mjs from main and this release; test/upgradingRenamedRoutes.test.ts checks it) -->
+  **Prefix only.** Under these first path segments every route keeps its path and its method;
+  only `/api/v1/operator/` became `/api/v1/admin/` (174 routes):
+
+  `agent-teams`, `agents`, `capabilities`, `channels`, `conductors`, `default-agents`, `discretion`, `execution`, `mcp-call-log`, `mcp-grants`, `mcp-oauth-clients`, `mcp-plugin-candidates`, `mcp-servers`, `memory`, `plugin-mcp-grants`, `privacy`, `provenance`, `public-mcp-bindings`, `receipts`, `skills`, `teams`, `triggers`, `turns`, `workforce`.
+
+  **Prefix and name.** These routes changed more than the prefix, because another rename of
+  this release touches their path:
+
+  | Before | Now |
+  |---|---|
+  | `DELETE /api/v1/admin/audience-grants/roles` | `DELETE /api/v1/admin/audience-grants/groups` |
+  | `DELETE /api/v1/admin/audience-grants/roles/deny` | `DELETE /api/v1/admin/audience-grants/groups/deny` |
+  | `DELETE /api/v1/admin/registries/:name` | `DELETE /api/v1/admin/plugin-sources/:name` |
+  | `DELETE /api/v1/operator/agents/:slug/channel-identities/:channelType` | `DELETE /api/v1/admin/agents/:slug/bots/:channelType` |
+  | `DELETE /api/v1/operator/agents/:slug/persona-skills/:skillId` | `DELETE /api/v1/admin/agents/:slug/working-modes/:skillId` |
+  | `DELETE /api/v1/operator/agents/:slug/room-access/:channelType/:conversationId` | `DELETE /api/v1/admin/agents/:slug/room-access/:channelType/:chatId` |
+  | `DELETE /api/v1/operator/agents/:slug/subagents/:id` | `DELETE /api/v1/admin/agents/:slug/helpers/:id` |
+  | `DELETE /api/v1/operator/conductors/roles/:key` | `DELETE /api/v1/admin/conductors/groups/:key` |
+  | `DELETE /api/v1/operator/mcp-registries/:id` | `DELETE /api/v1/admin/mcp-sources/:id` |
+  | `GET /api/v1/admin/registries` | `GET /api/v1/admin/plugin-sources` |
+  | `GET /api/v1/operator/agents/:slug/archetype-settings` | `GET /api/v1/admin/agents/:slug/blueprint-settings` |
+  | `GET /api/v1/operator/agents/:slug/channel-identities` | `GET /api/v1/admin/agents/:slug/bots` |
+  | `GET /api/v1/operator/agents/facilitation-engine` | `GET /api/v1/admin/agents/moderation-engine` |
+  | `GET /api/v1/operator/archetypes` | `GET /api/v1/admin/blueprints` |
+  | `GET /api/v1/operator/conductors/roles` | `GET /api/v1/admin/conductors/groups` |
+  | `GET /api/v1/operator/mcp-orchestrators` | `GET /api/v1/admin/mcp-agents` |
+  | `GET /api/v1/operator/mcp-registries` | `GET /api/v1/admin/mcp-sources` |
+  | `GET /api/v1/operator/mcp-registries/:id/catalog` | `GET /api/v1/admin/mcp-sources/:id/catalog` |
+  | `PATCH /api/v1/admin/registries/:name` | `PATCH /api/v1/admin/plugin-sources/:name` |
+  | `PATCH /api/v1/operator/agents/:slug/subagents/:id` | `PATCH /api/v1/admin/agents/:slug/helpers/:id` |
+  | `PATCH /api/v1/operator/conductors/roles/:key` | `PATCH /api/v1/admin/conductors/groups/:key` |
+  | `POST /api/v1/admin/audience-grants/roles` | `POST /api/v1/admin/audience-grants/groups` |
+  | `POST /api/v1/admin/audience-grants/roles/deny` | `POST /api/v1/admin/audience-grants/groups/deny` |
+  | `POST /api/v1/admin/registries` | `POST /api/v1/admin/plugin-sources` |
+  | `POST /api/v1/admin/skills/:skillId/promote` | `POST /api/v1/admin/skill-promotions/:skillId/promote` |
+  | `POST /api/v1/install/registry/:id` | `POST /api/v1/install/source/:id` |
+  | `POST /api/v1/operator/agents/:slug/persona-skills` | `POST /api/v1/admin/agents/:slug/working-modes` |
+  | `POST /api/v1/operator/agents/:slug/room-access/:channelType/:conversationId/refresh` | `POST /api/v1/admin/agents/:slug/room-access/:channelType/:chatId/refresh` |
+  | `POST /api/v1/operator/agents/:slug/subagents` | `POST /api/v1/admin/agents/:slug/helpers` |
+  | `POST /api/v1/operator/conductors/roles` | `POST /api/v1/admin/conductors/groups` |
+  | `POST /api/v1/operator/conductors/roles/:key/holders` | `POST /api/v1/admin/conductors/groups/:key/members` |
+  | `POST /api/v1/operator/mcp-registries` | `POST /api/v1/admin/mcp-sources` |
+  | `POST /api/v1/operator/mcp-servers/:id/tools/:toolName/verdict/ack` | `POST /api/v1/admin/mcp-servers/:id/tools/:toolName/verdict/acknowledgement` |
+  | `POST /api/v1/operator/mcp-servers/from-registry` | `POST /api/v1/admin/mcp-servers/from-source` |
+  | `POST /api/v1/operator/skills/:id/verdict/ack` | `POST /api/v1/admin/skills/:id/verdict/acknowledgement` |
+  | `POST /api/v1/store/plugins/:id/verdict/ack` | `POST /api/v1/store/plugins/:id/verdict/acknowledgement` |
+  | `PUT /api/v1/operator/agents/:slug/archetype-settings` | `PUT /api/v1/admin/agents/:slug/blueprint-settings` |
+  | `PUT /api/v1/operator/agents/:slug/channel-identities/:channelType` | `PUT /api/v1/admin/agents/:slug/bots/:channelType` |
+  | `PUT /api/v1/operator/mcp-servers/:id/delegation` | `PUT /api/v1/admin/mcp-servers/:id/sign-in-mode` |
+<!-- renamed-routes:end -->
+
+  What did not move:
   - **The MCP OAuth callback stays** `/api/v1/operator/mcp-oauth/callback`. It is the redirect
     URI registered at the authorization servers of your MCP servers and possibly in
     `MCP_OAUTH_REDIRECT_URI`. Nothing to change there.
-  - **Skill promotion moved** from `/api/v1/admin/skills` (`GET /`, `POST /:skillId/promote`)
-    to `/api/v1/admin/skill-promotions`, because `/api/v1/admin/skills` is now the skill
-    management that was `/api/v1/operator/skills`.
+  - **The bearer-token endpoints under `/api/admin`** (`run-trace`, `security/screening` and
+    the others) are a different surface and did not change.
+  - **Skill promotion** was already under `/api/v1/admin/skills` and moved to
+    `/api/v1/admin/skill-promotions` (in the table), because `/api/v1/admin/skills` is now the
+    skill management that was `/api/v1/operator/skills`.
 
-  The bearer-token endpoints under `/api/admin` are a different surface and did not change.
 - **Environment.** `OPERATOR_TOOLS_DAILY_MODEL_CALLS` is `ADMIN_TOOLS_DAILY_MODEL_CALLS`. The
   kernel refuses to start while the old name is set and names both in the message. Rename the
   variable before the update.
