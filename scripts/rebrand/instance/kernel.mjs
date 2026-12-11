@@ -1,8 +1,8 @@
 /**
- * Loads the kernel's own functions from the BUILT middleware, so the
+ * Loads the kernel's own functions from the BUILT kernel, so the
  * migration derives names, checksums and archives exactly as the kernel that
  * will boot afterwards does. Dependencies (pg, better-sqlite3, yaml) are
- * resolved from `middleware/node_modules` as well: this directory has none.
+ * resolved from `kernel/node_modules` as well: this directory has none.
  */
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -11,28 +11,28 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 /**
- * The built middleware: `middleware/` of this checkout, or the directory in
- * REBRAND_MIDDLEWARE_DIR (`/app` inside the idaria image, where the tool runs
- * next to the volume). Read at import; the CLI sets it from --middleware-dir
+ * The built kernel: `kernel/` of this checkout, or the directory in
+ * REBRAND_KERNEL_DIR (`/app` inside the idaria image, where the tool runs
+ * next to the volume). Read at import; the CLI sets it from --kernel-dir
  * before it imports this module.
  */
-export const MIDDLEWARE_DIR = process.env['REBRAND_MIDDLEWARE_DIR']
-  ? path.resolve(process.env['REBRAND_MIDDLEWARE_DIR'])
-  : path.join(REPO_ROOT, 'middleware');
-const DIST = path.join(MIDDLEWARE_DIR, 'dist');
+export const KERNEL_DIR = process.env['REBRAND_KERNEL_DIR']
+  ? path.resolve(process.env['REBRAND_KERNEL_DIR'])
+  : path.join(REPO_ROOT, 'kernel');
+const DIST = path.join(KERNEL_DIR, 'dist');
 
-const requireFromMiddleware = createRequire(path.join(MIDDLEWARE_DIR, 'package.json'));
+const requireFromKernel = createRequire(path.join(KERNEL_DIR, 'package.json'));
 
-/** A dependency of the middleware (`pg`, `better-sqlite3`, `yaml`). */
-export function middlewareDependency(name) {
-  return requireFromMiddleware(name);
+/** A dependency of the kernel (`pg`, `better-sqlite3`, `yaml`). */
+export function kernelDependency(name) {
+  return requireFromKernel(name);
 }
 
 async function distModule(relative) {
   const file = path.join(DIST, relative);
   if (!existsSync(file)) {
     throw new Error(
-      `kernel module ${relative} not found under ${DIST}. Build the middleware of the idaria checkout first (cd middleware && npm install && npm run build), or point --middleware-dir at an installed idaria middleware (/app in the image)`,
+      `kernel module ${relative} not found under ${DIST}. Build the kernel of the idaria checkout first (cd kernel && npm install && npm run build), or point --kernel-dir at an installed idaria kernel (/app in the image)`,
     );
   }
   return import(pathToFileURL(file).href);

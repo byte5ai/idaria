@@ -7,19 +7,19 @@
  *   node scripts/rebrand/migrate-instance.mjs --data-dir /data --apply    # write
  *
  * Run once per instance, with the kernel stopped, before the first boot of
- * the idaria image. Needs the middleware of this checkout built.
+ * the idaria image. Needs the kernel of this checkout built.
  */
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 
-// The tool modules load the kernel at import, so --middleware-dir must be
+// The tool modules load the kernel at import, so --kernel-dir must be
 // known first: everything else is imported dynamically in main().
 
 const USAGE = `usage: node scripts/rebrand/migrate-instance.mjs [options]
 
   --data-dir <dir>              the instance's data dir; default like the kernel: env PLATFORM_DATA_DIR,
-                                else <middleware>/data. Must contain installed.json
+                                else <kernel>/data. Must contain installed.json
   --database-url <url>          Postgres of the instance (or env DATABASE_URL)
   --no-database                 the instance has no Postgres; skip that part
   --uploaded-packages-dir <dir> default like the kernel: env UPLOADED_PACKAGES_DIR, else
@@ -30,8 +30,8 @@ const USAGE = `usage: node scripts/rebrand/migrate-instance.mjs [options]
   --skip-ledger-checksums <id>  keep the stored checksums of this plugin's ledger (repeatable)
   --map <old>=<new>             extra id pair, e.g. de.byte5.agent.geo-analyst=@idaria/agent-geo-analyst (repeatable)
   --plugin-id <old id>          a plugin id the instance no longer lists anywhere (repeatable)
-  --middleware-dir <dir>        built idaria middleware to take the kernel functions from
-                                (default middleware/ of this checkout; /app inside the image)
+  --kernel-dir <dir>        built idaria kernel to take the kernel functions from
+                                (default kernel/ of this checkout; /app inside the image)
   --docker                      also copy published-app volumes (compose host only)
   --strict-residue              exit 2 when any text column of a non-forbidden table still holds a value
                                 that is exactly an old id (default: listed only)
@@ -54,7 +54,7 @@ async function main() {
       map: { type: 'string', multiple: true, default: [] },
       'plugin-id': { type: 'string', multiple: true, default: [] },
       docker: { type: 'boolean', default: false },
-      'middleware-dir': { type: 'string' },
+      'kernel-dir': { type: 'string' },
       'strict-residue': { type: 'boolean', default: false },
       report: { type: 'string' },
       'vault-key': { type: 'string' },
@@ -62,7 +62,7 @@ async function main() {
     },
     strict: true,
   });
-  if (values['middleware-dir']) process.env.REBRAND_MIDDLEWARE_DIR = path.resolve(values['middleware-dir']);
+  if (values['kernel-dir']) process.env.REBRAND_KERNEL_DIR = path.resolve(values['kernel-dir']);
   const { parseMapPairs } = await import('./instance/ids.mjs');
   const { EXIT, runMigration } = await import('./instance/migrate.mjs');
   const { PreconditionError } = await import('./instance/report.mjs');

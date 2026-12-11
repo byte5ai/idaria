@@ -84,11 +84,11 @@ test('reads the inline matrix form', () => {
     '  audit:',
     '    strategy:',
     '      matrix:',
-    "        workspace: [middleware, 'web-ui', desktop] # comment",
+    "        workspace: [kernel, 'web-ui', desktop] # comment",
     '  other:',
     '    steps: []',
   ].join('\n');
-  assert.deepEqual(auditMatrixWorkspaces(text), ['middleware', 'web-ui', 'desktop']);
+  assert.deepEqual(auditMatrixWorkspaces(text), ['kernel', 'web-ui', 'desktop']);
 });
 
 test('reads the block matrix form', () => {
@@ -98,11 +98,11 @@ test('reads the block matrix form', () => {
     '    strategy:',
     '      matrix:',
     '        workspace:',
-    '          - middleware',
+    '          - kernel',
     '          - "desktop"',
     '    steps: []',
   ].join('\n');
-  assert.deepEqual(auditMatrixWorkspaces(text), ['middleware', 'desktop']);
+  assert.deepEqual(auditMatrixWorkspaces(text), ['kernel', 'desktop']);
 });
 
 test('does not read a workspace key that belongs to another job', () => {
@@ -113,7 +113,7 @@ test('does not read a workspace key that belongs to another job', () => {
     '  build:',
     '    strategy:',
     '      matrix:',
-    '        workspace: [middleware]',
+    '        workspace: [other]',
   ].join('\n');
   assert.throws(() => auditMatrixWorkspaces(text), /no `workspace` matrix/);
 });

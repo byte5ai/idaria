@@ -8,7 +8,7 @@
 #            desktop-apps.yml (preferred); legacy CSC_LINK + CSC_KEY_PASSWORD
 #            only for Authenticode certs issued before 2023-06-01.
 #
-# The idaria runtime (middleware dist + node_modules, web-ui standalone) is shipped
+# The idaria runtime (kernel dist + node_modules, web-ui standalone) is shipped
 # as unpacked extraResources so the kernel can be forked as a child process and so
 # the WASM/native bits are not trapped inside the asar archive.
 
@@ -38,7 +38,7 @@ files:
 
 # The idaria stack lives outside the asar so child processes can execute it. These
 # paths are produced by `scripts/stage-runtime.mjs` (run before electron-builder),
-# which copies the built middleware + web-ui + the bundled Postgres engine here.
+# which copies the built kernel + web-ui + the bundled Postgres engine here.
 # electron-builder 26 leaves out the top-level node_modules of every
 # extraResources source (app-builder-lib util/filter.js), and the kernel and the
 # web UI load everything from theirs. So each node_modules is an entry of its
@@ -67,7 +67,7 @@ extraResources:
 
 asar: true
 
-# Sign the native Mach-O binaries inside the staged middleware (extraResources)
+# Sign the native Mach-O binaries inside the staged kernel (extraResources)
 # BEFORE the outer app is signed — electron-builder does not sign extraResources,
 # and notarization rejects unsigned nested Mach-O. Fail-soft when unsigned.
 afterPack: buildResources/afterPack.js
@@ -83,7 +83,7 @@ mac:
   # and each arch is built on a runner of that architecture.
   #
   # It has to work that way: the idaria runtime ships as unpacked extraResources
-  # (middleware node_modules with better-sqlite3/argon2/sharp, plus the embedded
+  # (kernel node_modules with better-sqlite3/argon2/sharp, plus the embedded
   # Postgres engine), and extraResources are copied verbatim — they cannot be
   # arch-split within one bundle. Building x64 on an arm64 host would therefore
   # produce a DMG containing arm64 binaries that crashes on Intel.

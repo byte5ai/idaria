@@ -10,7 +10,7 @@ import { log } from './log';
  * the two layouts:
  *   - packaged:  idaria runtime lives under `process.resourcesPath/idaria/*`
  *                (placed there as extraResources by electron-builder).
- *   - dev:       idaria runtime is the sibling `middleware/` + `web-ui/` of this
+ *   - dev:       idaria runtime is the sibling `kernel/` + `web-ui/` of this
  *                workspace in the repo checkout (`web-ui/` is the admin UI
  *                checked out by `node scripts/admin-ui-checkout.mjs`).
  *
@@ -26,7 +26,7 @@ let syncedSnapshotNoticeLogged = false;
 
 function runtimeRoot(): string {
   if (isDev) {
-    // desktop/ is a sibling of middleware/ and web-ui/ in the repo.
+    // desktop/ is a sibling of kernel/ and web-ui/ in the repo.
     return path.resolve(__dirname, '..', '..');
   }
   return path.join(process.resourcesPath, 'idaria');
@@ -41,18 +41,18 @@ export function isPackagedRuntime(): boolean {
   return !isDev;
 }
 
-/** Entry script for the middleware kernel (`node dist/index.js`). */
+/** Entry script for the kernel (`node dist/index.js`). */
 export function kernelEntry(): string {
   const root = runtimeRoot();
   return isDev
-    ? path.join(devRuntimeRoot(), 'middleware', 'dist', 'index.js')
+    ? path.join(devRuntimeRoot(), 'kernel', 'dist', 'index.js')
     : path.join(root, 'middleware', 'dist', 'index.js');
 }
 
 /** Working directory for the kernel process (so relative asset/migration paths resolve). */
 export function kernelCwd(): string {
   return isDev
-    ? path.join(devRuntimeRoot(), 'middleware')
+    ? path.join(devRuntimeRoot(), 'kernel')
     : path.join(runtimeRoot(), 'middleware');
 }
 
@@ -104,8 +104,8 @@ export function dbSocketParentDir(): string {
 /**
  * Where the keyless embedding adapter keeps its model weights (OM-97).
  *
- * NOT under the middleware tree: the adapter's old default was
- * `<middleware>/var/embedding-models`, which in a packaged app is inside
+ * NOT under the kernel tree: the adapter's old default was
+ * `<kernel>/var/embedding-models`, which in a packaged app is inside
  * `Resources/idaria/` — i.e. inside the SIGNED bundle. Writing ~129 MB of
  * weights there invalidates the macOS code signature and Gatekeeper then
  * refuses the next launch, with a reinstall as the only recovery.

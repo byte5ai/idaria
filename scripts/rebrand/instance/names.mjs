@@ -2,7 +2,7 @@
  * Database names of a plugin, under the OLD and the NEW rule.
  *
  * New names come from the kernel itself (`blueprintDatabaseNames`,
- * middleware/src/platform/blueprintDatabase.ts). Old names cannot: the rename
+ * kernel/src/platform/blueprintDatabase.ts). Old names cannot: the rename
  * changed the role stem (`omadia_plg_` -> `idaria_plg_`) and the HMAC key that
  * shortens names longer than 63 characters (`omadia-identifier` ->
  * `idaria-identifier`). The old rule is therefore spelled out here, copied

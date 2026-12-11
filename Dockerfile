@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 #
 # Repo-root Dockerfile. Build context is the repo root so we can bundle the
-# middleware TypeScript app under `middleware/` together with its runtime
+# kernel TypeScript app under `kernel/` together with its runtime
 # assets (plugin manifests, builder boilerplate, entity registry).
 
 # LAYER ORDER (ADR 0374). The dependency layers (`npm ci` in both stages, the
@@ -19,7 +19,7 @@
 # content, so it stays a hit while no manifest changes.
 FROM node:22.23.5-slim AS manifests
 WORKDIR /manifests
-COPY middleware/packages ./packages
+COPY kernel/packages ./packages
 RUN find packages -mindepth 2 -maxdepth 2 ! -name package.json -exec rm -rf {} +
 
 # --- builder ----------------------------------------------------------------
@@ -36,11 +36,11 @@ WORKDIR /app
 # package.json resolve — otherwise the @idaria/* symlinks in node_modules
 # would be missing and imports break at build/runtime. Their sources follow
 # after the install (see LAYER ORDER above).
-COPY middleware/package.json middleware/package-lock.json ./
+COPY kernel/package.json kernel/package-lock.json ./
 COPY --from=manifests /manifests/packages ./packages
 # preinstall hook from package.json requires this file; copy it BEFORE
 # `npm ci` so the hook can resolve. Full `scripts/` overlay follows after.
-COPY middleware/scripts/check-node-version.mjs ./scripts/check-node-version.mjs
+COPY kernel/scripts/check-node-version.mjs ./scripts/check-node-version.mjs
 # sharp ships pre-built native binaries per CPU arch. The `npm ci` above
 # already pulls the right one when the host arch matches the target — for
 # cross-platform builds (e.g. Apple Silicon building a linux-amd64 image)
@@ -68,10 +68,10 @@ RUN NPM_CPU=$(case "${TARGETARCH:-amd64}" in arm64) echo arm64;; *) echo x64;; e
  && npm rebuild argon2 esbuild \
  && npm install --no-save --include=optional --os=linux --cpu="${NPM_CPU}" sharp
 
-COPY middleware/packages ./packages
-COPY middleware/tsconfig.json ./
-COPY middleware/src ./src
-COPY middleware/scripts ./scripts
+COPY kernel/packages ./packages
+COPY kernel/tsconfig.json ./
+COPY kernel/src ./src
+COPY kernel/scripts ./scripts
 # The nested node_modules of a workspace package hold only what npm could not
 # hoist; today that is typescript, a dev dependency of conductor-core. The
 # runtime stage installs its own and then copies these packages over it, so
@@ -104,14 +104,14 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 # stdio MCP servers (#2306 / ADR-0270) run as their own system user, never as
-# `node`: a different UID cannot read the middleware's /proc/<pid>/environ
+# `node`: a different UID cannot read the kernel's /proc/<pid>/environ
 # (VAULT_KEY, DATABASE_URL, provider keys) nor the 0700 /data. The sudoers rule
 # lets `node` start any command as `idaria-mcp` only (no root, no password);
 # SETENV is what lets `sudo -E` hand the row's config env over through execve
 # instead of argv. `runcwd=~` starts the child in its own writable home (npx
 # cache). `!use_pty`: the MCP stdio pipes must stay pipes.
 # `/home/node` is closed too (defense in depth: npm cache, CLI state of the
-# middleware user).
+# kernel user).
 RUN useradd --system --user-group --create-home --home-dir /home/idaria-mcp \
       --shell /usr/sbin/nologin idaria-mcp \
  && chmod 0700 /home/idaria-mcp /home/node \
@@ -150,7 +150,7 @@ ENV CLAUDE_CONFIG_DIR=/data/claude-cli
 # /app is handed over while empty, every COPY says --chown, and the install
 # runs as `node`.
 RUN chown node:node /app
-COPY --chown=node:node middleware/package.json middleware/package-lock.json ./
+COPY --chown=node:node kernel/package.json kernel/package-lock.json ./
 # Workspace manifests only, so this install stays cached across code changes
 # (LAYER ORDER at the top). They must be in place BEFORE `npm ci --omit=dev`
 # so npm can create the @idaria/* plugin symlinks in node_modules (at runtime,
@@ -158,7 +158,7 @@ COPY --chown=node:node middleware/package.json middleware/package-lock.json ./
 # those symlinks). The compiled packages follow after the install.
 COPY --from=manifests --chown=node:node /manifests/packages ./packages
 # preinstall hook from package.json requires this file (Node-version guard).
-COPY --chown=node:node middleware/scripts/check-node-version.mjs ./scripts/check-node-version.mjs
+COPY --chown=node:node kernel/scripts/check-node-version.mjs ./scripts/check-node-version.mjs
 # See the builder stage for why `--ignore-scripts` + an explicit rebuild is
 # required here (better-sqlite3 v13 + `npm ci` ignoring `gypfile: false`).
 # esbuild is dev-only, so this stage rebuilds argon2 alone.
@@ -168,7 +168,7 @@ ENV NPM_CONFIG_FETCH_RETRIES=5 \
     NPM_CONFIG_FETCH_RETRY_MAXTIMEOUT=120000
 # Installed as `node` through gosu rather than `USER node`, so the image's
 # configured user stays unset, as before. npm keeps its cache and debug logs
-# in /home/node/.npm; they go with the layer, so the middleware user's home
+# in /home/node/.npm; they go with the layer, so the kernel user's home
 # stays as empty as before.
 RUN NPM_CPU=$(case "${TARGETARCH:-amd64}" in arm64) echo arm64;; *) echo x64;; esac) \
  && gosu node sh -c "npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
@@ -184,65 +184,65 @@ COPY --from=builder --chown=node:node /app/packages ./packages
 COPY --from=builder --chown=node:node /app/dist ./dist
 # Non-TS prompt assets — tsc skips .md, so copy them next to the compiled
 # loader (BUILDER_PROMPT_PATH expects them in dist/plugins/builder/prompts).
-COPY --chown=node:node middleware/src/plugins/builder/prompts ./dist/plugins/builder/prompts
+COPY --chown=node:node kernel/src/plugins/builder/prompts ./dist/plugins/builder/prompts
 # Routines migrations — tsc skips .sql, so copy them next to the compiled
 # migrator (runRoutineMigrations resolves the dir relative to its own URL).
-COPY --chown=node:node middleware/src/plugins/routines/migrations ./dist/plugins/routines/migrations
+COPY --chown=node:node kernel/src/plugins/routines/migrations ./dist/plugins/routines/migrations
 # Auth migrations (OB-49a) — same reason as routines: tsc doesn't bundle
 # .sql, so the runtime needs them copied next to the compiled migrator.
-COPY --chown=node:node middleware/src/auth/migrations ./dist/auth/migrations
+COPY --chown=node:node kernel/src/auth/migrations ./dist/auth/migrations
 # Common-password list of the strict password policy (ADR 0396): digests in a
 # .txt next to the compiled loader. The kernel refuses to boot in strict mode
 # without it, so a missing COPY shows at once.
-COPY --chown=node:node middleware/src/auth/password-lists ./dist/auth/password-lists
+COPY --chown=node:node kernel/src/auth/password-lists ./dist/auth/password-lists
 # Profile-storage migrations — runProfileStorageMigrations scans this dir
 # at boot; tsc skips .sql so the .sql files need explicit COPY.
-COPY --chown=node:node middleware/src/profileStorage/migrations ./dist/profileStorage/migrations
+COPY --chown=node:node kernel/src/profileStorage/migrations ./dist/profileStorage/migrations
 # Profile-snapshots migrations — same pattern (palaia-phase profile snapshots).
-COPY --chown=node:node middleware/src/profileSnapshots/migrations ./dist/profileSnapshots/migrations
+COPY --chown=node:node kernel/src/profileSnapshots/migrations ./dist/profileSnapshots/migrations
 # Conductor migrations (Spec 005) — tsc skips .sql, so copy them next to the
 # compiled migrator (runConductorMigrations scans dist/conductor/migrations).
-COPY --chown=node:node middleware/src/conductor/migrations ./dist/conductor/migrations
+COPY --chown=node:node kernel/src/conductor/migrations ./dist/conductor/migrations
 # Multi-agent runtime migrations — applyCoreMigrations
 # (in @idaria/orchestrator) scans this dir. Top-level location matches the
 # spec convention (specs/001-multi-orchestrator-runtime/data-model.md); the
 # runner's defaultMigrationsDir resolves ../../../../migrations relative to
 # the compiled migrator.js, which lands here in the Docker layout.
-COPY --chown=node:node middleware/migrations ./migrations
+COPY --chown=node:node kernel/migrations ./migrations
 # Graph services migrations — same pattern (KG schema bootstrap helpers).
 # Graph migrations now live inside the @idaria/knowledge-graph-neon plugin
 # package (consolidated into a single ordered series). The plugin's
 # copy-sql-assets.mjs build step puts them under dist/migrations/, which is
 # bundled via the `COPY --from=builder /app/packages` step above.
 # Seed files are bundled with the image so a fresh volume gets primed on first boot.
-COPY --chown=node:node middleware/seed ./seed
+COPY --chown=node:node kernel/seed ./seed
 # Plugin manifests directory. The loader reads `<plugin-id>.manifest.yaml`
 # files here at boot to register external plugins without going through the
 # ZIP upload flow. Empty by default (ships with a README only).
-COPY --chown=node:node middleware/plugin-manifests ./plugin-manifests
+COPY --chown=node:node kernel/plugin-manifests ./plugin-manifests
 # Bootstrap profiles — profileLoader.ts reads the curated plugin stacks
 # (production / minimal-dev / blank) here. Without this path the onboarding
 # modal cannot offer profile templates.
-COPY --chown=node:node middleware/profiles ./profiles
+COPY --chown=node:node kernel/profiles ./profiles
 ENV PROFILES_DIR=/app/profiles
 # Plugin-Builder boilerplate — boilerplateSource.ts reads the template files
 # for the codegen engine here. Whole-tree COPY so both templates
 # (integration, tool) land in the image; BUILDER_BOILERPLATE_DIR
 # points at the root, individual templates are resolved via templateId.
-COPY --chown=node:node middleware/assets/boilerplate ./boilerplate
+COPY --chown=node:node kernel/assets/boilerplate ./boilerplate
 ENV BUILDER_BOILERPLATE_DIR=/app/boilerplate
 # Entity-Registry (Builder vocabulary) — entityVocabulary.ts reads this yaml
 # at boot. Without the env var the dist-relative walk would target a docs/
 # path that doesn't ship in the public release.
-COPY --chown=node:node middleware/assets/entity-registry.v1.yaml ./entity-registry.v1.yaml
+COPY --chown=node:node kernel/assets/entity-registry.v1.yaml ./entity-registry.v1.yaml
 ENV BUILDER_ENTITY_REGISTRY_PATH=/app/entity-registry.v1.yaml
 # Plugin-UI assets — the generated design-system stylesheet plugin UIs link
 # (`/api/_harness/plugin-ui.css`) plus any @font-face sources. Generated by
-# `middleware/scripts/build-plugin-ui-css.mjs` and committed (its sources in
+# `kernel/scripts/build-plugin-ui-css.mjs` and committed (its sources in
 # assets/plugin-ui/src are excluded by .dockerignore; the route only serves
 # plugin-ui.css and fonts/); a missing directory
 # aborts boot via verifyAssetBundles rather than 404ing at runtime.
-COPY --chown=node:node middleware/assets/plugin-ui ./plugin-ui
+COPY --chown=node:node kernel/assets/plugin-ui ./plugin-ui
 ENV PLUGIN_UI_ASSETS_DIR=/app/plugin-ui
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh
@@ -275,7 +275,7 @@ ENV IDARIA_VERSION=${IDARIA_VERSION}
 RUN if [ -z "$IDARIA_VERSION" ]; then \
       printf '%s\n' \
         '==============================================================' \
-        'WARNING: IDARIA_VERSION build arg is EMPTY (middleware image).' \
+        'WARNING: IDARIA_VERSION build arg is EMPTY (kernel image).' \
         '/health will report version "unknown".' \
         'Fine for a local build. For anything that gets deployed, pass' \
         '--build-arg IDARIA_VERSION=sha-<8>.' \

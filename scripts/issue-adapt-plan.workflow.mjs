@@ -216,7 +216,7 @@ function plannerPrompt(research, revision) {
     '- Adapt, do not clone: serve the researched use cases with OUR primitives and conventions. Where a',
     '  source toolset\'s design conflicts with our core, our core wins; say so in overviewMd.',
     '- Scope a shippable v1: mustHaves in, niceToHaves in outOfScopeMd with one line of rationale each.',
-    '- Split into UNITS: backendUnits (middleware) only. frontendUnits MUST be an empty array: the',
+    '- Split into UNITS: backendUnits (kernel) only. frontendUnits MUST be an empty array: the',
     '  admin UI lives in byte5ai/idaria-admin (ADR 0364), so the UI half goes into outOfScopeMd as a',
     '  follow-up for that repository, stating the API it consumes. Each unit is one coherent commit for',
     '  one dedicated agent: self-contained spec, exact files, API shapes, tests, and its own verification.',

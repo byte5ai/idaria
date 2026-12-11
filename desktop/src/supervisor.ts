@@ -605,7 +605,7 @@ export class Supervisor extends EventEmitter {
       // `/api/v1/*` — so the callback would 404 and every MCP OAuth connect
       // would die on the last hop. Unlike the Entra callback, this one CAN be
       // served over the UI origin, so keep it there and prefix it so the
-      // rewrite forwards it (pattern from `middleware/.env.example`).
+      // rewrite forwards it (pattern from `kernel/.env.example`).
       MCP_OAUTH_REDIRECT_URI: `http://127.0.0.1:${uiPort}/bot-api/v1/operator/mcp-oauth/callback`,
       // Follow-up, same class of bug, deliberately NOT fixed here: the
       // Conductor webhook base and the Teams reader also derive from

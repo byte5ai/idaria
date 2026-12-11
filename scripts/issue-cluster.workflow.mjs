@@ -330,7 +330,7 @@ function reducePrompt(records, hubFiles) {
     '  will skip them at the per-issue gate, and seeing them is useful signal).',
     '- slug must be kebab-case and safe inside a git branch name.',
     '- cohesionEvidence must name the actual overlapping paths or symbols. "They are all about auth" is not',
-    '  evidence. "#12 and #19 both modify middleware/src/auth/session.ts" is evidence.',
+    '  evidence. "#12 and #19 both modify kernel/src/auth/session.ts" is evidence.',
     '',
     '## Descriptors',
     table,

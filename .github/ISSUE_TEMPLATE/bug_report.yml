@@ -42,5 +42,5 @@ body:
     id: logs
     attributes:
       label: Relevant logs
-      description: Paste container or middleware logs. This is automatically formatted as code.
+      description: Paste container or kernel logs. This is automatically formatted as code.
       render: shell

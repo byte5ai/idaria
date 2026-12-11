@@ -1,6 +1,6 @@
 # Reusable image-publish workflow (called by release.yml and auto-release.yml).
 #
-# Builds + pushes the multi-arch (amd64+arm64) middleware + web-ui images to
+# Builds + pushes the multi-arch (amd64+arm64) kernel + web-ui images to
 # GHCR. The web-ui image is the operator UI from byte5ai/idaria-admin, built at
 # the commit admin-ui.json pins and stamped with the core version (ADR 0364);
 # its image name stays idaria-web-ui so the updater keeps recreating existing
@@ -13,7 +13,7 @@
 # ONE RUNNER PER ARCHITECTURE (ADR 0373). Each image is built twice, on a
 # runner of the architecture it is for, pushed by digest, and the `manifest`
 # job joins the two into the multi-arch tags. Until 2026-12-03 one amd64 runner
-# built both and emulated arm64 (QEMU): of the 46 minutes the middleware image
+# built both and emulated arm64 (QEMU): of the 46 minutes the kernel image
 # took for v0.254.0, 40 were the arm64 leg (`npm run build` 1199 s against
 # 98 s natively, two `npm ci` 652 s and 535 s).
 #
@@ -77,7 +77,7 @@ jobs:
             image: ghcr.io/byte5ai/idaria-middleware
             context: .
             dockerfile: ./Dockerfile
-            # Bundle the official Claude CLI into the published middleware image
+            # Bundle the official Claude CLI into the published kernel image
             # so subscription-CLI agents (#309) work out of the box on a
             # self-host. NOTE: redistributing a proprietary vendor CLI in a
             # public image — see the Dockerfile comment by INSTALL_SUBSCRIPTION_CLIS.
@@ -86,7 +86,7 @@ jobs:
           # The operator UI. Source: byte5ai/idaria-admin at the commit pinned
           # in admin-ui.json, checked out into ./web-ui below. Image name is
           # unchanged on purpose (ADR 0364). MIDDLEWARE_URL is a runtime
-          # setting; nothing middleware-related is baked at build time.
+          # setting; nothing kernel-related is baked at build time.
           - name: web-ui
             image: ghcr.io/byte5ai/idaria-web-ui
             context: ./web-ui
@@ -94,14 +94,14 @@ jobs:
             admin_ui: true
             build_args: ''
           # Updater sidecar (#432) — the opt-in self-update executor. Rides
-          # THIS workflow so its tag moves in lockstep with the middleware it
+          # THIS workflow so its tag moves in lockstep with the kernel it
           # updates, which is what lets docker-compose.update.yaml pull it by
           # the same ${IDARIA_VERSION} as everything else. Zero npm deps, so
           # the build is seconds; context is the sidecar dir alone.
           - name: updater
             image: ghcr.io/byte5ai/idaria-updater
-            context: ./middleware/sidecars/updater
-            dockerfile: ./middleware/sidecars/updater/Dockerfile
+            context: ./kernel/sidecars/updater
+            dockerfile: ./kernel/sidecars/updater/Dockerfile
     steps:
       - uses: actions/checkout@v7
         with:

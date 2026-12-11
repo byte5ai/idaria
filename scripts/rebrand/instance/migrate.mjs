@@ -24,7 +24,7 @@ import {
 import { readJsonIfExists } from './fsutil.mjs';
 import { createIdMap, OLD_SCOPE, sanitizedSessionPrefix } from './ids.mjs';
 import { NEVER_WRITTEN_TABLES } from './locations.mjs';
-import { loadKernel, middlewareDependency, MIDDLEWARE_DIR } from './kernel.mjs';
+import { loadKernel, kernelDependency, KERNEL_DIR } from './kernel.mjs';
 import { resolveInstancePaths } from './paths.mjs';
 import { applyLedgers, findLedgers, ledgerBlocker, planLedgers, readBundledPackages, readPluginPackage } from './ledgers.mjs';
 import { newBlueprintDatabaseNames, NEW_OBJECT_PREFIX, OLD_OBJECT_PREFIX, tablePrefixPair } from './names.mjs';
@@ -157,7 +157,7 @@ export async function runMigration(opts) {
     dataDirFlag: opts.dataDir,
     uploadedDirFlag: opts.uploadedPackagesDir,
     env: opts.env ?? process.env,
-    middlewareDir: MIDDLEWARE_DIR,
+    kernelDir: KERNEL_DIR,
   });
   const { dataDir, uploadedDir } = resolved;
   const backupDir = path.resolve(opts.backupDir ?? path.join(dataDir, `rebrand-backup-${new Date().toISOString().replace(/[:.]/g, '-')}`));
@@ -180,7 +180,7 @@ export async function runMigration(opts) {
   let pg;
   let client;
   if (opts.databaseUrl) {
-    pg = middlewareDependency('pg');
+    pg = kernelDependency('pg');
     client = new pg.Client({ connectionString: opts.databaseUrl, application_name: 'idaria-rebrand-migration' });
     await client.connect();
     const host = (() => { try { return new URL(opts.databaseUrl).hostname; } catch { return ''; } })();

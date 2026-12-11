@@ -18,7 +18,7 @@ name: auto-release
 # created as a DRAFT; `publish-release` publishes it as soon as `publish-images`
 # has pushed all three images. From then on a server can install it: the
 # kernel's update check reads the release list and takes the highest published
-# version (`middleware/src/update/releaseLookup.ts`).
+# version (`kernel/src/update/releaseLookup.ts`).
 #
 # The release is published WITHOUT the latest flag. That flag belongs to the
 # desktop installers: electron-updater (6.8.9, GitHubProvider) resolves the
@@ -275,7 +275,7 @@ jobs:
   # the pull request first: `middleware checks`).
   #
   # OFF until the repository variable NPM_PUBLISH_ENABLED is 'true'. Before
-  # setting it (owner, once; docs/middleware-agent-handoff.md "SDK-Pakete auf
+  # setting it (owner, once; docs/kernel-agent-handoff.md "SDK-Pakete auf
   # npm"): the npm organisation `idaria` exists (two-factor required); each of
   # the four packages exists (npm accepts a trusted publisher only for an
   # existing package, so the owner publishes `0.0.0-placeholder` once by hand)
@@ -327,7 +327,7 @@ jobs:
           node-version-file: .nvmrc
 
       - name: Install (no lifecycle scripts) and build the four SDK packages
-        working-directory: middleware
+        working-directory: kernel
         run: |
           set -euo pipefail
           npm ci --ignore-scripts --no-audit --no-fund

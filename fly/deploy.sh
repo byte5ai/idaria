@@ -11,7 +11,7 @@
 #
 # Secrets are generated here (VAULT_KEY, CREDENTIAL_KEYCHAIN_KEY, Postgres
 # password). The first-admin /setup wizard asks for the one-time setup token
-# the middleware prints to its log on first boot; the LLM is connected in the
+# the kernel prints to its log on first boot; the LLM is connected in the
 # admin UI afterwards (Admin → LLM access).
 #
 # Prerequisites: flyctl installed and logged in (fly auth login), and
@@ -28,7 +28,7 @@
 #   IDARIA_WITH_UPDATER=1  also provision the updater sidecar app, which
 #                  enables one-click updates from Admin → Update (#696).
 #                  Opt-in: it mints app-scoped deploy tokens for the
-#                  middleware and web-ui apps and holds them.
+#                  kernel and web-ui apps and holds them.
 #
 # This is a one-shot installer, not an upgrade tool. To upgrade later:
 #   fly deploy --app <middleware-app> --config fly/middleware.fly.toml
@@ -70,7 +70,7 @@ PG_PASSWORD="$(openssl rand -hex 16)"
   CREDENTIAL_KEYCHAIN_KEY="$(openssl rand -base64 32)" \
   DATABASE_URL="postgresql://idaria:${PG_PASSWORD}@${PG_APP}.internal:5432/idaria"
 # Keep MIDDLEWARE_URL on .internal (machine to machine, no proxy hop): the
-# middleware keys sign-in attempts by Fly-Client-IP (middleware.fly.toml), and
+# kernel keys sign-in attempts by Fly-Client-IP (middleware.fly.toml), and
 # a .flycast hop is Fly Proxy, which would most likely overwrite that header
 # with web-ui's own address (docs/security-architecture.md §10m).
 "$FLY" secrets set --app "$UI_APP" \
@@ -79,8 +79,8 @@ PG_PASSWORD="$(openssl rand -hex 16)"
 echo "==> Deploying Postgres (${PG_APP})"
 "$FLY" deploy --app "$PG_APP" --config pg.fly.toml --ha=false
 
-echo "==> Deploying middleware (${MW_APP}) — first boot runs migrations, allow a minute"
-# If the middleware wins the race against initdb on the very first boot,
+echo "==> Deploying kernel (${MW_APP}) — first boot runs migrations, allow a minute"
+# If the kernel wins the race against initdb on the very first boot,
 # its machine exits and Fly's restart policy retries until Postgres is up.
 "$FLY" deploy --app "$MW_APP" --config middleware.fly.toml --ha=false
 
@@ -122,9 +122,9 @@ fi
 
 echo
 echo "Done. Open https://${UI_APP}.fly.dev and finish the /setup wizard"
-echo "(first admin). It asks for the one-time setup token the middleware"
+echo "(first admin). It asks for the one-time setup token the kernel"
 echo "printed at start:  fly logs -a ${MW_APP} | grep 'setup token'"
 echo
-echo "The middleware is public at https://${MW_APP}.fly.dev (needed for"
+echo "The kernel is public at https://${MW_APP}.fly.dev (needed for"
 echo "channel webhooks). VAULT_KEY and CREDENTIAL_KEYCHAIN_KEY live only as Fly"
 echo "secrets on ${MW_APP}; losing them makes vault / keychain entries unrecoverable."

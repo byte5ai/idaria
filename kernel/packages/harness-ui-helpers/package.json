@@ -1,0 +1,51 @@
+{
+  "name": "@idaria/plugin-ui-helpers",
+  "version": "0.2.2",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist",
+    "!dist/**/*.map",
+    "!dist/**/*.tsbuildinfo"
+  ],
+  "description": "UI-helpers for plugin-served HTML/React routes. Tailwind-CDN HTML wrapper + iframe-safe CSP + library templates (list-card, kpi-tiles) + React-SSR helper.",
+  "license": "MIT",
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "express": "^5.1.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.0",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/byte5ai/idaria.git",
+    "directory": "kernel/packages/harness-ui-helpers"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
+}

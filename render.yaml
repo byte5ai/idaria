@@ -10,20 +10,20 @@
 # No secrets to paste: VAULT_KEY and CREDENTIAL_KEYCHAIN_KEY are generated
 # by Render on first sync (the GHCR image bakes NODE_ENV=production, which
 # makes both keys mandatory at boot — see README "Deployment"). The
-# first-admin /setup wizard asks for the one-time setup token the middleware
+# first-admin /setup wizard asks for the one-time setup token the kernel
 # prints to its log on first boot (or set ADMIN_SETUP_TOKEN), and the LLM key
 # is connected in the admin UI afterwards and stored encrypted in the vault.
 # DEV_ENDPOINTS_ENABLED stays unset: these services are publicly reachable,
 # and the dev mounts are dev scaffolding that hand raw KG + memory state to
 # any logged-in session.
 #
-# Costs: the middleware needs a persistent disk, which requires paid
+# Costs: the kernel needs a persistent disk, which requires paid
 # instance types — `starter` for both services plus `basic-256mb`
 # Postgres. Everything is pinned to one region (frankfurt) so the
 # database connection string resolves over the private network.
 
 services:
-  # --- idaria middleware (TypeScript kernel + plugin runtime) ---------------
+  # --- idaria kernel (TypeScript + plugin runtime) ----------------------
   - type: web
     name: idaria-middleware
     runtime: image
@@ -54,9 +54,9 @@ services:
       - key: PLATFORM_DATA_DIR
         value: /data
       # Password sign-in limiter: AUTH_LOGIN_CLIENT_ADDRESS is left at its
-      # default `socket` (docs/upgrading.md, middleware/.env.example). web-ui
-      # reaches the middleware through its public URL, so a browser's request
-      # passes more proxies than one sent to the middleware directly, and no
+      # default `socket` (docs/upgrading.md, kernel/.env.example). web-ui
+      # reaches the kernel through its public URL, so a browser's request
+      # passes more proxies than one sent to the kernel directly, and no
       # single `xff:<n>` picks the browser's address on both paths. Every
       # browser then shares one key, which the limiter treats as shared;
       # browsers that have signed in before keep a budget of their own.
@@ -64,7 +64,7 @@ services:
       # The scheme clients reach this service over (#1310,
       # docs/security-architecture.md §10o). `https`, not the `auto` default:
       # Render serves both services over HTTPS only, but TLS is terminated at
-      # its edge and the middleware sees a plain-HTTP connection from an address
+      # its edge and the kernel sees a plain-HTTP connection from an address
       # TRUSTED_PROXY_ADDRESSES cannot name stably. `auto` would leave the auth
       # cookies without Secure AND make the pairing descriptor advertise ws://
       # to an HTTPS page, which the browser blocks as mixed content.
@@ -75,7 +75,7 @@ services:
       mountPath: /data
       sizeGB: 1
 
-  # --- Admin UI (Next.js, talks to middleware over /bot-api) ----------------
+  # --- Admin UI (Next.js, talks to kernel over /bot-api) ----------------
   - type: web
     name: idaria-web-ui
     runtime: image
@@ -84,8 +84,8 @@ services:
     plan: starter
     region: frankfurt
     envVars:
-      # Server-side base URL the admin UI uses to reach the middleware.
-      # RENDER_EXTERNAL_URL is the middleware's public https URL, injected
+      # Server-side base URL the admin UI uses to reach the kernel.
+      # RENDER_EXTERNAL_URL is the kernel's public https URL, injected
       # by Render — a full URL with scheme, which MIDDLEWARE_URL requires.
       - key: MIDDLEWARE_URL
         fromService:
@@ -101,7 +101,7 @@ services:
 
 databases:
   # --- Postgres + pgvector (knowledge graph, routines, fact check store) -----
-  # Migrations run automatically on the middleware's first boot, including
+  # Migrations run automatically on the kernel's first boot, including
   # CREATE EXTENSION IF NOT EXISTS vector (supported on Render Postgres).
   - name: idaria-postgres
     plan: basic-256mb

@@ -1,9 +1,9 @@
-// Stages the built idaria runtime (middleware + web-ui) into desktop/runtime so
+// Stages the built idaria runtime (kernel + web-ui) into desktop/runtime so
 // electron-builder can ship it as unpacked extraResources.
 //
-// Run AFTER building middleware and web-ui (the admin UI, checked out from
+// Run AFTER building kernel and web-ui (the admin UI, checked out from
 // byte5ai/idaria-admin at the commit pinned in admin-ui.json):
-//   (repo) $ cd middleware && npm run build
+//   (repo) $ cd kernel && npm run build
 //   (repo) $ node scripts/admin-ui-checkout.mjs
 //   (repo) $ cd web-ui && npm ci && npm run build
 //   (repo) $ cd desktop && node scripts/stage-runtime.mjs
@@ -25,7 +25,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '..', '..');
 const runtime = path.join(here, '..', 'runtime');
 
-const mwSrc = path.join(repo, 'middleware');
+const mwSrc = path.join(repo, 'kernel');
 const uiStandalone = path.join(repo, 'web-ui', '.next', 'standalone');
 const uiStatic = path.join(repo, 'web-ui', '.next', 'static');
 const uiPublic = path.join(repo, 'web-ui', 'public');
@@ -37,7 +37,7 @@ function requireDir(p, hint) {
   }
 }
 
-requireDir(path.join(mwSrc, 'dist'), 'build the middleware first: (cd middleware && npm run build)');
+requireDir(path.join(mwSrc, 'dist'), 'build the kernel first: (cd kernel && npm run build)');
 requireDir(
   uiStandalone,
   'build web-ui first with output:"standalone": (node scripts/admin-ui-checkout.mjs && cd web-ui && npm ci && npm run build)',
@@ -46,7 +46,7 @@ requireDir(
 fs.rmSync(runtime, { recursive: true, force: true });
 fs.mkdirSync(runtime, { recursive: true });
 
-// --- middleware: copy the pieces the kernel needs at runtime ---
+// --- kernel: copy the pieces it needs at runtime ---
 const mwDest = path.join(runtime, 'middleware');
 for (const entry of ['dist', 'node_modules', 'packages', 'migrations', 'assets', 'package.json']) {
   const from = path.join(mwSrc, entry);
@@ -73,7 +73,7 @@ if (fs.existsSync(scope)) {
     try {
       target = fs.realpathSync(link);
     } catch {
-      console.error(`[stage-runtime] FATAL: dangling @idaria/${name} symlink — build the middleware first`);
+      console.error(`[stage-runtime] FATAL: dangling @idaria/${name} symlink — build the kernel first`);
       process.exit(1);
     }
     fs.rmSync(link, { force: true });
@@ -82,7 +82,7 @@ if (fs.existsSync(scope)) {
   }
   console.log(`[stage-runtime] materialised ${materialised} @idaria workspace package(s)`);
 }
-console.log('[stage-runtime] staged middleware');
+console.log('[stage-runtime] staged kernel');
 
 // --- web-ui: flatten the Next standalone output into runtime/web-ui ---
 const uiDest = path.join(runtime, 'web-ui');
@@ -164,9 +164,9 @@ if (missing.length) {
 console.log(`[stage-runtime] staged Postgres engine (${pgPlat}) + pgvector (control + ${moduleName} + install SQL)`);
 
 // --- drop build-time-only files from the staged tree ---------------------
-// The staged middleware ships its FULL node_modules as unpacked extraResources,
+// The staged kernel ships its FULL node_modules as unpacked extraResources,
 // which is ~34k files — and over half of them can never be loaded at runtime:
-// the kernel runs compiled JS (`middleware/dist/index.js`), so TypeScript
+// the kernel runs compiled JS (`kernel/dist/index.js`), so TypeScript
 // declarations, TypeScript sources and source maps are pure ballast.
 //
 // This is not just about size. macOS signing hashes EVERY file in the bundle,

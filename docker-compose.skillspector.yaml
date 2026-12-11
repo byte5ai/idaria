@@ -1,7 +1,7 @@
 # Optional overlay — SkillSpector plugin code scanning (issue #453).
 #
-# Adds the SkillSpector sidecar (built from middleware/sidecars/skillspector)
-# and points the middleware at it. Advisory-only: without this overlay the
+# Adds the SkillSpector sidecar (built from kernel/sidecars/skillspector)
+# and points the kernel at it. Advisory-only: without this overlay the
 # default stack runs unchanged, installs never block, no scan is scheduled,
 # and no plugin verdict rows are written (`scan_failed` is reserved for real
 # sidecar failures).
@@ -14,7 +14,7 @@ services:
       SKILLSPECTOR_URL: http://skillspector:8811
 
   skillspector:
-    build: middleware/sidecars/skillspector
+    build: kernel/sidecars/skillspector
     restart: unless-stopped
     # No ports: the scanner is only reachable from inside the compose
     # network — it accepts arbitrary file trees and must never be public.

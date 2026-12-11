@@ -10,10 +10,10 @@
 # additionally gated by the shared UPDATER_TOKEN.
 #
 # Secrets set by deploy.sh:
-#   UPDATER_TOKEN               shared with the middleware
+#   UPDATER_TOKEN               shared with the kernel
 #   UPDATER_FLY_APP_MIDDLEWARE  / UPDATER_FLY_TOKEN_MIDDLEWARE
 #   UPDATER_FLY_APP_WEB_UI      / UPDATER_FLY_TOKEN_WEB_UI
-#   UPDATER_HEALTH_URL          the middleware's /health over 6PN
+#   UPDATER_HEALTH_URL          the kernel's /health over 6PN
 #
 # The two Fly tokens are APP-SCOPED deploy tokens (`fly tokens create deploy`),
 # one per app it is allowed to move. Never an org-scoped token: this app's whole
@@ -29,7 +29,7 @@ primary_region = "fra"
   UPDATER_SERVICES = "middleware,web-ui"
   UPDATER_PORT = "8090"
 
-# No [http_service]: no public IP, no proxy, no certificate. The middleware
+# No [http_service]: no public IP, no proxy, no certificate. The kernel
 # reaches this over 6PN. `auto_stop` is therefore not even a question — but
 # note it would be wrong regardless: an updater that scaled to zero mid-job
 # would abandon its own health gate half-way through a stack replacement.

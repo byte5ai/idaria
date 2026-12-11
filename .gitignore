@@ -23,7 +23,7 @@ build/
 out/
 .next/
 *.tsbuildinfo
-# Python bytecode from the sidecar unit tests (middleware/sidecars/*)
+# Python bytecode from the sidecar unit tests (kernel/sidecars/*)
 __pycache__/
 *.pyc
 
@@ -35,14 +35,14 @@ __pycache__/
 # ─── Local-only dev state ─────────────────────────────────────────────────
 # Data pulled from production Fly volumes (never commit — user-specific + sensitive)
 **/fly-memory-pull/
-# Local memory dir used by the middleware's filesystem memory store
-middleware/.memory/
+# Local memory dir used by the kernel's filesystem memory store
+kernel/.memory/
 # Teams app package artifacts (manifest + icons ARE tracked; the zipped bundle isn't)
-middleware/appPackage/*.zip
-middleware/*.zip
+kernel/appPackage/*.zip
+kernel/*.zip
 # Per-file test durations, written by `npm test` and read by `test:filetimes`
 # (issue #566). A measurement of the machine that ran it, not a repo fact.
-middleware/test-file-durations.json
+kernel/test-file-durations.json
 
 # ─── Editor / OS ──────────────────────────────────────────────────────────
 .DS_Store
@@ -97,7 +97,7 @@ marketing-site/
 # its human storefront UI. byte5-hosted, outside OSS-Core scope. Lives in its
 # own repo (byte5ai/idaria-hub), mirrored here as a gitignored folder exactly
 # like marketing-site. NOTE: the registry *client* (RegistryClient, remote
-# install, store merge) IS OSS-Core and lives in middleware/src/ — only the
+# install, store merge) IS OSS-Core and lives in kernel/src/ — only the
 # hosted service is private.
 hub/
 
@@ -143,13 +143,13 @@ compose.yml
 infra/
 kroki/
 ollama/
-middleware/DEPLOY.md
-middleware/data/
-middleware/.uploaded-packages/
-middleware/appPackage/
-middleware/sidecars/*/fly.*.toml
-middleware/seed/memory/_rules/hr-conventions.md
-middleware/seed/memory/_rules/accounting-conventions.md
+kernel/DEPLOY.md
+kernel/data/
+kernel/.uploaded-packages/
+kernel/appPackage/
+kernel/sidecars/*/fly.*.toml
+kernel/seed/memory/_rules/hr-conventions.md
+kernel/seed/memory/_rules/accounting-conventions.md
 
 # ─── Internal-only docs (whole harness-platform tree + session handoffs) ──
 # Session-context, planning, deployment hints, customer evaluations etc.
@@ -171,8 +171,8 @@ docs/audits/
 # Boot-test scripts that hit live byte5 Fly endpoints / Neon project. The
 # OSS audience doesn't have access to those targets; equivalent guidance
 # lives in the public test/ directories per package.
-middleware/scripts/smoke-*.ts
-middleware/scripts/smoke-*.mjs
+kernel/scripts/smoke-*.ts
+kernel/scripts/smoke-*.mjs
 
 # ─── Private byte5 plugins (channels + integrations) ──────────────────────
 # byte5-specific channel adapters (Teams, Telegram) and SaaS integrations
@@ -181,19 +181,19 @@ middleware/scripts/smoke-*.mjs
 # packages/integration-*). The copies here are working-dev mirrors and
 # must never reach the public idaria repo. Reconciliation between the two
 # locations is a separate cleanup (see HANDOFF when scheduled).
-middleware/packages/harness-channel-teams/
-middleware/packages/harness-channel-telegram/
-middleware/packages/harness-integration-confluence/
-middleware/packages/harness-integration-microsoft365/
-middleware/packages/harness-integration-odoo/
+kernel/packages/harness-channel-teams/
+kernel/packages/harness-channel-telegram/
+kernel/packages/harness-integration-confluence/
+kernel/packages/harness-integration-microsoft365/
+kernel/packages/harness-integration-odoo/
 
 # ─── Hub-distributed plugins ──────────────────────────────────────────────
 # GitHub integration + agent. Distributed via the idaria Hub
 # (hub.idaria.ai), not committed here — the published .zip is the source of
 # truth. Kept on disk as a working-dev copy for local build/test/publish.
-middleware/packages/integration-github/
-middleware/packages/agent-github/
-middleware/test/integration-github/
+kernel/packages/integration-github/
+kernel/packages/agent-github/
+kernel/test/integration-github/
 
 # Local-only screencast pipeline (Playwright recorder + GIF conversion).
 # Tooling for the README demo GIF; not part of the repo.

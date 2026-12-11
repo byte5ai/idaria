@@ -1,10 +1,10 @@
 {
-  "$comment": "Allowlist for the omadia -> idaria rebrand (ADR-0362). Read by scripts/rebrand/rebrand-idaria.mjs (what the codemod leaves alone) and by middleware/scripts/check-no-old-brand.mjs (what the CI gate accepts). Every entry carries its reason. 'scope': 'frozen' = neither rewritten nor gated; 'regenerated' = not rewritten by text replacement (a tool regenerates it) but still gated.",
+  "$comment": "Allowlist for the omadia -> idaria rebrand (ADR-0362). Read by scripts/rebrand/rebrand-idaria.mjs (what the codemod leaves alone) and by kernel/scripts/check-no-old-brand.mjs (what the CI gate accepts). Every entry carries its reason. 'scope': 'frozen' = neither rewritten nor gated; 'regenerated' = not rewritten by text replacement (a tool regenerates it) but still gated.",
   "tokens": [
-    { "pattern": "omadia-audit-checkpoint-v1(?![A-Za-z0-9_])", "reason": "Ed25519 signing domain of stored audit checkpoints (middleware/src/receipts/checkpoints.ts, scripts/verify-audit-export.mjs). Renaming makes every stored checkpoint and the external anchor file unverifiable." },
+    { "pattern": "omadia-audit-checkpoint-v1(?![A-Za-z0-9_])", "reason": "Ed25519 signing domain of stored audit checkpoints (kernel/src/receipts/checkpoints.ts, scripts/verify-audit-export.mjs). Renaming makes every stored checkpoint and the external anchor file unverifiable." },
     { "pattern": "omadia/dataset-cell-encryption/v1(?![A-Za-z0-9_])", "reason": "HKDF info of encrypted dataset cells (harness-agent-runtime/src/datasetCellCrypto.ts). Renaming makes stored cells undecryptable." },
     { "pattern": "omadia/dataset-link-key/v1(?![A-Za-z0-9_])", "reason": "HKDF info deriving the persisted dataset link-key columns (harness-agent-runtime/src/datasetLinkKey.ts). Renaming breaks every stored link key." },
-    { "pattern": "omadia-teams-app:", "reason": "Hash input of stableTeamsAppExternalId (middleware/src/services/teamsAppPackageAssets.ts); the result is stored and keys the idempotent Teams catalog upload. Renaming mints new Teams apps." },
+    { "pattern": "omadia-teams-app:", "reason": "Hash input of stableTeamsAppExternalId (kernel/src/services/teamsAppPackageAssets.ts); the result is stored and keys the idempotent Teams catalog upload. Renaming mints new Teams apps." },
     { "pattern": "omadia-website(?![A-Za-z0-9_])", "reason": "Side repository byte5ai/omadia-website is not renamed yet (owner decision 2026-11-29)." },
     { "pattern": "omadia-byte5-plugins(?![A-Za-z0-9_])", "reason": "Archived plugin monorepo byte5ai/omadia-byte5-plugins is not renamed." },
     { "pattern": "omadia-deck(?![A-Za-z0-9_])", "reason": "Side repository byte5ai/omadia-deck is not renamed yet." },
@@ -21,9 +21,9 @@
   ],
   "paths": [
     { "glob": "scripts/rebrand/**", "scope": "frozen", "reason": "The codemod and this allowlist name the old brand by definition." },
-    { "glob": "middleware/scripts/check-no-old-brand.mjs", "scope": "frozen", "reason": "The CI gate names the old brand by definition." },
-    { "glob": "middleware/test/rebrand/**", "scope": "frozen", "reason": "Tests of the one-time instance migration (scripts/rebrand/migrate-instance.mjs) build instances under the old ids and assert they are gone; rewriting them would turn every fixture into the expected result." },
-    { "glob": "middleware/test/agentRuntimeVocabularyGuard.test.ts", "scope": "frozen", "reason": "The vocabulary guard of the agent runtime lists the plugin id under the old brand as a frozen name, because the tests of the instance migration (middleware/test/rebrand/**) build instances with it." },
+    { "glob": "kernel/scripts/check-no-old-brand.mjs", "scope": "frozen", "reason": "The CI gate names the old brand by definition." },
+    { "glob": "kernel/test/rebrand/**", "scope": "frozen", "reason": "Tests of the one-time instance migration (scripts/rebrand/migrate-instance.mjs) build instances under the old ids and assert they are gone; rewriting them would turn every fixture into the expected result." },
+    { "glob": "kernel/test/agentRuntimeVocabularyGuard.test.ts", "scope": "frozen", "reason": "The vocabulary guard of the agent runtime lists the plugin id under the old brand as a frozen name, because the tests of the instance migration (kernel/test/rebrand/**) build instances with it." },
     { "glob": "docs/rebrand-instance-migration.md", "scope": "frozen", "reason": "Operator runbook of the one-time instance migration: it names the old ids, schemas, roles and paths the migration rewrites." },
     { "glob": "docs/adr/*-product-name-is-idaria.md", "scope": "frozen", "reason": "ADR-0362 records the rename and legitimately names the old brand." },
     { "glob": "**/migrations/**/*.sql", "scope": "frozen", "reason": "Migration files are recorded as applied by filename (core and subsystem runners) or by filename plus sha256 checksum (plugin runner); an applied file is never edited. The rename migrations that follow them must name the old objects." },

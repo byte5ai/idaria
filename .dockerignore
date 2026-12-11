@@ -33,44 +33,44 @@ web-dev
 web-ui
 
 # Nested separate-repo folders — each is its own git repo, never part of the
-# middleware image, and each carries a large node_modules / .next that would
+# kernel image, and each carries a large node_modules / .next that would
 # bloat the build context.
 channel-whatsapp
 hub
 marketing-site
 
-# Middleware local state / build artefacts
-middleware/node_modules
-middleware/dist
-middleware/.memory
-middleware/.env
-middleware/.env.*
-middleware/fly-memory-pull
+# Kernel local state / build artefacts
+kernel/node_modules
+kernel/dist
+kernel/.memory
+kernel/.env
+kernel/.env.*
+kernel/fly-memory-pull
 # Sources of the generated plugin stylesheet. The image ships only the built
-# middleware/assets/plugin-ui/plugin-ui.css (+ fonts/); the route never serves src/.
-middleware/assets/plugin-ui/src
+# kernel/assets/plugin-ui/plugin-ui.css (+ fonts/); the route never serves src/.
+kernel/assets/plugin-ui/src
 # Workspace-Pakete: Source bleibt drin (Builder-Stage compiliert frisch),
 # aber lokale dist/ + tsbuildinfo werden im Container neu gebaut. Defense
 # gegen stale-build-artefacts shipping.
-middleware/packages/*/dist
-middleware/packages/*/tsconfig.tsbuildinfo
-middleware/packages/*/node_modules
+kernel/packages/*/dist
+kernel/packages/*/tsconfig.tsbuildinfo
+kernel/packages/*/node_modules
 # Hub-distributed plugins (gitignored): these ship via the Hub / zip-upload,
 # never baked into the core image. Without this their source is copied and the
-# catalog registers them as BUILT-IN entries — but the middleware build chain
+# catalog registers them as BUILT-IN entries — but the kernel build chain
 # never compiles their dist/, so activation fails ("entry file not readable")
 # and the administrator upload path 409s on a built-in id conflict. Keep them out.
-middleware/packages/integration-github
-middleware/packages/agent-github
-middleware/scripts
+kernel/packages/integration-github
+kernel/packages/agent-github
+kernel/scripts
 # Re-include the build-asset copier — it runs as part of `npm run build`
 # inside the Docker builder stage.
-!middleware/scripts/copy-build-assets.mjs
+!kernel/scripts/copy-build-assets.mjs
 # Re-include the Node-version guard — preinstall hook from
-# middleware/package.json that runs before `npm ci` in both stages.
-!middleware/scripts/check-node-version.mjs
-middleware/test
-middleware/*.log
+# kernel/package.json that runs before `npm ci` in both stages.
+!kernel/scripts/check-node-version.mjs
+kernel/test
+kernel/*.log
 
 # Legacy Managed-Agent zip bundles in skills/ — we only need the SKILL.md trees
 skills/*.zip

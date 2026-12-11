@@ -1,4 +1,4 @@
-/** Types of index.mjs, for the TypeScript tests in middleware/test/rebrand/. */
+/** Types of index.mjs, for the TypeScript tests in kernel/test/rebrand/. */
 export declare const OLD_SCOPE: '@omadia/';
 export declare const NEW_SCOPE: '@idaria/';
 
@@ -60,7 +60,7 @@ export declare function planJsonFiles(dataDir: string, idMap: IdMap): Promise<Js
 export declare function planScratch(dataDir: string, idMap: IdMap, knownIds: Iterable<string>): Promise<{ from: string; to: string; rel: string }[]>;
 export declare function planUploadedPackages(dir: string, idMap: IdMap): Promise<{ remove: { id: string; newId: string; version: string; keepsId: boolean }[] }>;
 export declare function importsOldScope(pkgDir: string): Promise<boolean>;
-export declare function resolveInstancePaths(opts: { dataDirFlag?: string; uploadedDirFlag?: string; env: Record<string, string | undefined>; middlewareDir: string }): { dataDir: string; uploadedDir: string; source: { dataDir: string; uploadedDir: string } };
+export declare function resolveInstancePaths(opts: { dataDirFlag?: string; uploadedDirFlag?: string; env: Record<string, string | undefined>; kernelDir: string }): { dataDir: string; uploadedDir: string; source: { dataDir: string; uploadedDir: string } };
 export declare function scratchDirName(pluginId: string): string;
 
 export interface RowContext {

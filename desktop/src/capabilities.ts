@@ -86,7 +86,7 @@ function reportedAttachmentStore(health: unknown): ReportedStore | undefined {
  * On: honoured when the kernel runs a store, the local one or an S3 bucket the
  * environment configured (the kernel prefers S3). Off: honoured unless the
  * kernel still keeps attachments on this computer, which can only come from
- * outside the app (a middleware `.env`, for instance).
+ * outside the app (a kernel `.env`, for instance).
  */
 export function attachmentReadiness(requested: boolean, health: unknown): CapabilityReadiness {
   const store = reportedAttachmentStore(health);

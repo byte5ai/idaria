@@ -11,7 +11,7 @@
 #   # bind mount is created (Docker would otherwise create a directory).
 #   touch .env
 #
-#   # required: the shared secret between middleware and updater
+#   # required: the shared secret between kernel and updater
 #   echo "UPDATER_TOKEN=$(openssl rand -hex 24)" >> .env
 #
 #   docker compose -f docker-compose.yaml -f docker-compose.update.yaml up -d
@@ -73,7 +73,7 @@ services:
       IMAGES: 1
       # Needed only when a service is on more than one network, but kept on:
       # recreate.mjs attaches the second and later networks AFTER stop +
-      # remove, so a 403 here would strand a half-recreated middleware, and its
+      # remove, so a 403 here would strand a half-recreated kernel, and its
       # rollback, on any stack that put it on an extra (e.g. reverse-proxy)
       # network.
       NETWORKS: 1
@@ -120,11 +120,11 @@ services:
   # --- Updater sidecar ------------------------------------------------------
   updater:
     # Published to GHCR by the same workflow (and on the same tag) as the
-    # middleware it updates, so a self-hoster needs no source checkout.
+    # kernel it updates, so a self-hoster needs no source checkout.
     #
     # To run a locally built one instead, build it under the same name first:
     #   docker build -t ghcr.io/byte5ai/idaria-updater:latest \
-    #     middleware/sidecars/updater
+    #     kernel/sidecars/updater
     # (deliberately NOT a `build:` section here: this service is also absent
     # from docker-compose.build.yaml, so that overlay cannot accidentally
     # start an updater on a stack that never opted into one.)
@@ -153,8 +153,8 @@ services:
     depends_on:
       - docker-socket-proxy
     # No ports: — the control plane is compose-network only and bearer-authed.
-    # The only service on both networks: `idaria` so the middleware can reach
-    # it (IDARIA_UPDATER_URL) and its health gate can reach the middleware
+    # The only service on both networks: `idaria` so the kernel can reach
+    # it (IDARIA_UPDATER_URL) and its health gate can reach the kernel
     # (UPDATER_HEALTH_URL); `idaria-control` for the Engine proxy
     # (UPDATER_DOCKER_API).
     networks: [idaria, idaria-control]

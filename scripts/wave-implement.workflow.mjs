@@ -291,7 +291,7 @@ function auditPrompt(unit, branch) {
     ``,
     `This unit is security-sensitive. The epic's structural invariants — verify each against the diff:`,
     `- No git credential in any process env, in argv, or in .git/config. Credential files are mode 0600 and deleted.`,
-    `- No \`git push\` anywhere in the runner path. The middleware applies the reviewed diff server-side.`,
+    `- No \`git push\` anywhere in the runner path. The kernel applies the reviewed diff server-side.`,
     `- No \`--force\`. No token with merge or admin scope, ever.`,
     `- The runner token is stored only as a hash; comparison is timing-safe.`,
     `- Terminal state transitions go through the subsystem's single finalizer, not through the store directly.`,

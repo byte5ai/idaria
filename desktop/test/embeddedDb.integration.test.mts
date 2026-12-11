@@ -49,7 +49,7 @@ const vectorShipped = [
 const graphInitSql = path.resolve(
   desktopDir,
   '..',
-  'middleware/packages/harness-knowledge-graph-neon/src/migrations/0001_graph_init.sql',
+  'kernel/packages/harness-knowledge-graph-neon/src/migrations/0001_graph_init.sql',
 );
 
 const required = process.env['IDARIA_EMBEDDED_PG_IT'] === 'require';

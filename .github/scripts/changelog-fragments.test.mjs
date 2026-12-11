@@ -43,7 +43,7 @@ const guard = (files, labels = [], contents = {}) =>
   });
 
 test('a pull request with a good fragment passes quietly', () => {
-  assert.deepEqual(guard([['modified', 'middleware/src/a.ts'], ['added', 'docs/changelog.d/2026-12-03-a.md']]), {
+  assert.deepEqual(guard([['modified', 'kernel/src/a.ts'], ['added', 'docs/changelog.d/2026-12-03-a.md']]), {
     errors: [],
     warnings: [],
   });
@@ -72,12 +72,12 @@ test('writing docs/CHANGELOG.md directly fails, a fold may', () => {
 });
 
 test('code without a fragment warns, unless labelled no-changelog', () => {
-  assert.equal(guard([['modified', 'middleware/src/a.ts']]).warnings.length, 1);
+  assert.equal(guard([['modified', 'kernel/src/a.ts']]).warnings.length, 1);
   assert.equal(guard([['modified', 'admin-ui.json']]).warnings.length, 1);
-  assert.equal(guard([['modified', 'middleware/src/a.ts']], ['no-changelog']).warnings.length, 0);
+  assert.equal(guard([['modified', 'kernel/src/a.ts']], ['no-changelog']).warnings.length, 0);
   assert.equal(guard([['modified', 'docs/adr/README.md']]).warnings.length, 0, 'docs alone need none');
   assert.equal(guard([['modified', 'README.md']]).warnings.length, 0);
-  assert.equal(guard([['modified', 'middleware/src/a.ts']]).errors.length, 0, 'a warning only');
+  assert.equal(guard([['modified', 'kernel/src/a.ts']]).errors.length, 0, 'a warning only');
 });
 
 test('fragments go on top of the section body, the heading stays put', () => {

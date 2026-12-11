@@ -13,7 +13,7 @@
 #   -f docker-compose.embeddings.yaml  in-tenant embeddings (Ollama)
 #   -f docker-compose.skillspector.yaml  advisory plugin code scanning (SkillSpector)
 #   -f docker-compose.update.yaml      administrator-triggered self-update (#432)
-#   -f docker-compose.build.yaml       build middleware + web-ui from source
+#   -f docker-compose.build.yaml       build kernel + web-ui from source
 #
 # Example — full stack:
 #   docker compose -f docker-compose.yaml \
@@ -23,7 +23,7 @@
 # Image tag: defaults to `latest` (newest release). Pin a specific version
 # with `IDARIA_VERSION=vX.Y.Z` as a shell env var, or in a project-root `.env`
 # file next to this compose file. Compose reads image-tag variables only from
-# the shell or the root `.env`, never from middleware/.env.
+# the shell or the root `.env`, never from kernel/.env.
 #
 # NOTE (#432): `IDARIA_VERSION` is deliberately NOT listed under the services'
 # `environment:` below. It is baked into each image at build time and reported
@@ -31,9 +31,9 @@
 # that baked stamp with an empty string whenever the variable is unset.
 #
 # Usage:
-#   cp middleware/.env.example middleware/.env   # set ANTHROPIC_API_KEY
+#   cp kernel/.env.example kernel/.env   # set ANTHROPIC_API_KEY
 #   docker compose up -d                         # start the minimal core (pulls)
-#   docker compose logs -f middleware            # tail middleware boot; on a fresh
+#   docker compose logs -f middleware            # tail kernel boot; on a fresh
 #                                                # install it prints the one-time
 #                                                # "setup token" the first-admin
 #                                                # wizard asks for
@@ -44,17 +44,17 @@
 # public interface without an external reverse-proxy + auth layer.
 
 services:
-  # --- idaria middleware (TypeScript kernel + plugin runtime) ---------------
+  # --- idaria kernel (TypeScript + plugin runtime) ----------------------
   middleware:
     image: ghcr.io/byte5ai/idaria-middleware:${IDARIA_VERSION:-latest}
     restart: unless-stopped
     env_file:
       # Stack defaults (#1317): PUBLIC_BASE_URL and the redirect URIs, set to
-      # the origins this stack actually serves (UI :3333, middleware :8080) —
-      # the middleware's own default, :3979, has nothing listening here. Listed
-      # FIRST so middleware/.env below overrides any of them. They are not under
+      # the origins this stack actually serves (UI :3333, kernel :8080) —
+      # the kernel's own default, :3979, has nothing listening here. Listed
+      # FIRST so kernel/.env below overrides any of them. They are not under
       # `environment:` on purpose: that key beats every env_file.
-      - path: middleware/compose.defaults.env
+      - path: kernel/compose.defaults.env
         required: true
       # Optional: administrator copies .env.example → .env and fills in
       # ANTHROPIC_API_KEY (+ any plugin-specific creds). Compose tolerates a
@@ -62,11 +62,11 @@ services:
       # The kernel boots without ANTHROPIC_API_KEY — the admin UI + setup
       # wizard come up and the chat route returns 503 until a key is saved
       # (via the wizard or this file).
-      - path: middleware/.env
+      - path: kernel/.env
         required: false
     environment:
       # Postgres + pgvector for the knowledge graph, routines store, and
-      # fact check store. Without DATABASE_URL the middleware falls back to
+      # fact check store. Without DATABASE_URL the kernel falls back to
       # the in-memory KG (loses state on restart, no routines, no fact check
       # persistence) — fine for tests but not what an administrator who just ran
       # `docker compose up` wants.
@@ -82,14 +82,14 @@ services:
       # header, so nothing it forwards needs trusting. Put a TLS-terminating
       # proxy in front of the stack and you set its address here (or `loopback`
       # when it runs on this host), plus PUBLIC_SCHEME=https if it sets no
-      # X-Forwarded-Proto. See middleware/.env.example.
+      # X-Forwarded-Proto. See kernel/.env.example.
       # Vault master key. The shipped image bakes `NODE_ENV=production`
-      # (see Dockerfile), which would normally make the middleware refuse
+      # (see Dockerfile), which would normally make the kernel refuse
       # to boot without VAULT_KEY set — by design, because the dev
       # fallback writes the master key into the data volume (encrypted
       # vault → plaintext-at-rest equivalence). For the local compose
       # stack we override to `development` so the dev fallback stays
-      # available: on first boot the middleware writes a random key into
+      # available: on first boot the kernel writes a random key into
       # /data/.dev-vault.key on the persistent volume, and it's re-read
       # across `docker compose restart` and rebuilds.
       #
@@ -104,7 +104,7 @@ services:
       # separate trust domain — never reuse the VAULT_KEY value.
       CREDENTIAL_KEYCHAIN_KEY: ${CREDENTIAL_KEYCHAIN_KEY:-}
       # `development` also relaxes the password policy for local accounts to
-      # 8 characters (ADR 0396); the middleware warns about that on every
+      # 8 characters (ADR 0396); the kernel warns about that on every
       # boot and in the admin UI. A deployment drops this override, or sets
       # AUTH_PASSWORD_POLICY=strict in `.env`.
       NODE_ENV: ${NODE_ENV:-development}
@@ -116,7 +116,7 @@ services:
       # sessions included) to any logged-in session — anyone who reuses this
       # compose file as a template for a non-local deploy would otherwise
       # publish that. To enable for local inspection, uncomment
-      # `DEV_ENDPOINTS_ENABLED=true` in `middleware/.env` (already picked up
+      # `DEV_ENDPOINTS_ENABLED=true` in `kernel/.env` (already picked up
       # via `env_file` above). `DEV_ENDPOINTS_LOOPBACK_ONLY=true` additionally
       # refuses every /api/dev request that is not from loopback — note that
       # requests from the host and from web-ui reach this container from a
@@ -155,7 +155,7 @@ services:
       # cold machine. Don't fail the healthcheck during that window.
       start_period: 90s
 
-  # --- Admin UI (Next.js, talks to middleware over /bot-api) ----------------
+  # --- Admin UI (Next.js, talks to kernel over /bot-api) ----------------
   web-ui:
     image: ghcr.io/byte5ai/idaria-web-ui:${IDARIA_VERSION:-latest}
     restart: unless-stopped
@@ -168,9 +168,9 @@ services:
       - '127.0.0.1:3333:3000'
     networks: [idaria]
     healthcheck:
-      # Same node-based probe as the middleware (#1382): the runtime image has
+      # Same node-based probe as the kernel (#1382): the runtime image has
       # neither curl nor wget. /health is static liveness, so this goes red
-      # only when Next itself stops serving, not when the middleware is down.
+      # only when Next itself stops serving, not when the kernel is down.
       test:
         - 'CMD'
         - 'node'
@@ -183,11 +183,11 @@ services:
 
   # --- Postgres + pgvector (knowledge graph, routines, fact check store) -----
   # Same image as Neon-style production deployments — pgvector pre-installed.
-  # Migrations run automatically on the middleware's first boot.
+  # Migrations run automatically on the kernel's first boot.
   postgres:
     image: pgvector/pgvector:pg17
     restart: unless-stopped
-    # Network alias + hostname so the middleware always resolves the
+    # Network alias + hostname so the kernel always resolves the
     # `postgres` DNS name regardless of the compose project prefix. No explicit
     # container_name: it's redundant for in-network DNS (the service name +
     # `networks.idaria.aliases` below already resolve `postgres`) and a fixed
@@ -212,7 +212,7 @@ services:
       timeout: 3s
       retries: 10
       # First-boot initdb runs while pg_isready already says "ready" — give
-      # it a head start so the middleware doesn't race against role + DB
+      # it a head start so the kernel doesn't race against role + DB
       # creation finishing.
       start_period: 15s
 

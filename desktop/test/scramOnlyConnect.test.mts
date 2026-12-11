@@ -180,7 +180,7 @@ describe("the shell's connections use the guard", () => {
 });
 
 describe("the kernel's pools use the same guard", () => {
-  // `middleware/packages/harness-knowledge-graph-neon/src/scramOnlyClient.ts`
+  // `kernel/packages/harness-knowledge-graph-neon/src/scramOnlyClient.ts`
   // carries a copy of this guard for the kernel's pg pools. Both are described
   // as one mechanism, so they must not drift apart. Only the password callback
   // differs: the kernel's pools may hand pg a password function.
@@ -197,7 +197,7 @@ describe("the kernel's pools use the same guard", () => {
 
   it('the shell and the kernel refuse the same messages the same way', () => {
     assert.equal(
-      guardOf('../../middleware/packages/harness-knowledge-graph-neon/src/scramOnlyClient.ts'),
+      guardOf('../../kernel/packages/harness-knowledge-graph-neon/src/scramOnlyClient.ts'),
       guardOf('../src/scramOnlyConnect.ts'),
     );
   });

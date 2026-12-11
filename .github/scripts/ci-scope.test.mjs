@@ -26,11 +26,11 @@ test('a pin bump that writes docs/CHANGELOG.md directly runs the suites (ADR 038
 });
 
 test('anything beside the pin runs the suites', () => {
-  assert.equal(pr(['admin-ui.json', 'middleware/src/index.ts']).full, true);
+  assert.equal(pr(['admin-ui.json', 'kernel/src/index.ts']).full, true);
   assert.equal(pr(['admin-ui.json', '.github/workflows/ci.yml']).full, true);
   assert.equal(pr(['admin-ui.json', 'docs/adr/README.md']).full, true);
   // A file that only looks like the pin.
-  assert.equal(pr(['admin-ui.json', 'middleware/admin-ui.json']).full, true);
+  assert.equal(pr(['admin-ui.json', 'kernel/admin-ui.json']).full, true);
 });
 
 test('a changelog fragment without the pin is no pin bump', () => {
@@ -52,7 +52,7 @@ test('every job of ci.yml that needs scope runs when scope gives no answer', () 
   const yml = fs.readFileSync(path.join(repo, '.github/workflows/ci.yml'), 'utf8');
   const jobs = yml.split(/\n(?=  [a-z][a-z0-9_-]*:\n)/).slice(1);
   // `needs: scope` or a list that names it first, e.g. the `middleware` job
-  // that collects the middleware jobs (ADR 0375).
+  // that collects the kernel jobs (ADR 0375).
   const gated = jobs.filter((job) => /\n    needs: (scope|\[scope(, [a-z0-9_-]+)*\])\n/.test(job));
   assert.deepEqual(
     gated.map((job) => job.match(/^  ([a-z0-9_-]+):/)[1]).sort(),
@@ -84,10 +84,10 @@ test('audit waits for the pin build and fails when a pin-only pull request has n
 });
 
 // ADR 0375: the required check `middleware (lint + typecheck + test)` is a job
-// that collects the middleware jobs. It must wait for every one of them and
+// that collects the kernel jobs. It must wait for every one of them and
 // fail unless each succeeded, or a job that never ran would pass as a skipped
 // required check. The floor counts every Postgres shard.
-test('the middleware check collects every middleware job and every Postgres shard', () => {
+test('the middleware check collects every kernel job and every Postgres shard', () => {
   const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
   const yml = fs.readFileSync(path.join(repo, '.github/workflows/ci.yml'), 'utf8');
   const jobs = Object.fromEntries(

@@ -11,7 +11,7 @@ chown -R node:node /data
 # volume (Fly, Compose) was created with the default 0755.
 chmod 0700 /data
 # Fly exposes the Machines API as the unix socket /.fly/api inside the VM. The
-# middleware does not use it; close it to everyone but root so a stdio child
+# kernel does not use it; close it to everyone but root so a stdio child
 # cannot manage the app's machines through it. Only when present (Fly), and a
 # failure never stops the boot.
 if [ -S /.fly/api ]; then

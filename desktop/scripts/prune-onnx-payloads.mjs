@@ -34,7 +34,7 @@ export function hostTriple() {
 }
 
 /**
- * @param {string} root staged middleware root (the parent of `node_modules`)
+ * @param {string} root staged kernel root (the parent of `node_modules`)
  * @param {string} [keepTriple] defaults to {@link hostTriple}
  * @returns {{bytes: number, files: number}}
  */
