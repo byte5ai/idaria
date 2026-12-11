@@ -45,7 +45,7 @@ export {
 export {
   exitConditionMet,
   isToolFailure,
-  markLatestPlanVerifierBlocked,
+  markLatestPlanFactCheckBlocked,
   replanRemainder,
   REPLAN_MODEL,
   type ReplanInput,

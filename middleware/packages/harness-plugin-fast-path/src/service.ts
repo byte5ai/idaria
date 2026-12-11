@@ -1,4 +1,4 @@
-import type { DataPlanGuard, DataPlanVerdict, DecisionModelService, PrivacyGuardService, TableData } from '@idaria/plugin-api';
+import type { DataPlanGuard, DataPlanVerdict, DecisionModelService, PrivacyShieldService, TableData } from '@idaria/plugin-api';
 
 import {
   ANSWER_CACHE_PRIVACY_JOB,
@@ -194,7 +194,7 @@ export interface FastPathServiceDeps {
   invoke?: ToolInvoke;
   memory?: PlanMemory;
   /** the Privacy Shield, resolved lazily per call */
-  privacyGuard: () => PrivacyGuardService | undefined;
+  privacyShield: () => PrivacyShieldService | undefined;
   /** the org policy requires a shield and none runs (#1535) */
   privacyForced: () => boolean;
   /** the `decisionModel@1` provider, resolved lazily per call */
@@ -317,7 +317,7 @@ export function createFastPathService(deps: FastPathServiceDeps): FastPathServic
     // user-derived turn message goes through ONE stored-text scope, masked
     // once for router + planner (failure-closed) on the sidecar's
     // interactive lane — the turn waits. Fixed prompt text is never masked.
-    const guard = deps.privacyGuard();
+    const guard = deps.privacyShield();
     const privacy = guard !== undefined ? openStoredTextPrivacy(guard, TRIAGE_PRIVACY_JOB, 'interactive') : undefined;
     const llm = deps.llm;
     const invoke = turnInvoker(deps.invoke, toolDefinitions);
@@ -447,7 +447,7 @@ export function createFastPathService(deps: FastPathServiceDeps): FastPathServic
   /** Book a triage plan's execution in the answer cache (see CacheTicket). */
   function settleTriage(outcome: TriageOutcome, result: { ok: true } | { ok: false; reason: string }): void {
     if (answerCache === undefined || outcome.kind !== 'plan' || outcome.cache === undefined) return;
-    const guard = deps.privacyGuard();
+    const guard = deps.privacyShield();
     const open = guard?.openStoredTextScope?.bind(guard);
     settleAnswerCache(answerCache, outcome.cache, outcome.plan, result, open ? () => open({ job: ANSWER_CACHE_PRIVACY_JOB }) : undefined);
   }

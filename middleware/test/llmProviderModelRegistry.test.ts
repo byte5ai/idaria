@@ -100,9 +100,9 @@ test('resolveRole maps role → default class → model', () => {
   // orchestrator/helper remain frontier, preserving the historical Opus class.
   assert.equal(resolveRole('orchestrator', 'anthropic')?.modelId, 'claude-opus-5');
   assert.equal(resolveRole('helper', 'anthropic')?.modelId, 'claude-opus-5');
-  // classifier/verifier default to fast (== historical Haiku default)
+  // classifier/fact-check default to fast (== historical Haiku default)
   assert.equal(resolveRole('classifier', 'anthropic')?.modelId, 'claude-haiku-4-5-20251001');
-  assert.equal(resolveRole('verifier', 'anthropic')?.modelId, 'claude-haiku-4-5-20251001');
+  assert.equal(resolveRole('factCheck', 'anthropic')?.modelId, 'claude-haiku-4-5-20251001');
   // preview is balanced
   assert.equal(resolveRole('preview', 'anthropic')?.modelId, 'claude-sonnet-5');
   // same roles resolve to OpenAI models when pinned to openai
@@ -112,12 +112,12 @@ test('resolveRole maps role → default class → model', () => {
 
 test('ROLE_DEFAULT_CLASS preserves the historical Anthropic defaults', () => {
   // The historical Anthropic defaults mapped orchestrator/helper to Opus
-  // (frontier) and classifier/verifier to Haiku (fast); preserve those classes
+  // (frontier) and classifier/fact-check to Haiku (fast); preserve those classes
   // so role→class→model resolves against the current catalog unchanged.
   assert.equal(ROLE_DEFAULT_CLASS.orchestrator, 'frontier');
   assert.equal(ROLE_DEFAULT_CLASS.helper, 'frontier');
   assert.equal(ROLE_DEFAULT_CLASS.classifier, 'fast');
-  assert.equal(ROLE_DEFAULT_CLASS.verifier, 'fast');
+  assert.equal(ROLE_DEFAULT_CLASS.factCheck, 'fast');
 });
 
 test('listModelsByProvider / listModelsByClass filter correctly', () => {
@@ -192,7 +192,7 @@ test('Mistral: first-class provider resolves by class, role, and cross-provider 
   assert.equal(modelForClass('fast', 'mistral')?.modelId, 'mistral-small-latest');
   // role → class → model
   assert.equal(resolveRole('orchestrator', 'mistral')?.modelId, 'mistral-large-latest');
-  assert.equal(resolveRole('verifier', 'mistral')?.modelId, 'mistral-small-latest');
+  assert.equal(resolveRole('factCheck', 'mistral')?.modelId, 'mistral-small-latest');
   // provider-qualified + bare vendor id both resolve
   assert.equal(resolveModelRef('mistral:mistral-medium-latest')?.provider, 'mistral');
   assert.equal(resolveModelRef('mistral-small-latest')?.id, 'mistral:mistral-small-latest');

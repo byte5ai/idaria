@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import { afterEach, describe, it } from 'node:test';
 
 import { MCP_INVOKE_SCOPE, MCP_LIST_SCOPE } from '@idaria/api-key-auth';
-import type { PrivacyGuardService } from '@idaria/plugin-api';
+import type { PrivacyShieldService } from '@idaria/plugin-api';
 
 import {
   callResultText,
@@ -30,7 +30,7 @@ const DIRTY = JSON.stringify({ filename: 'erika.mustermann@example.com.xlsx', ro
 
 type Verdict = 'clean' | 'spans' | 'degraded' | 'withheld' | 'absent' | 'throws';
 
-function privacyWith(verdict: Verdict, finalized: string[]): PrivacyGuardService {
+function privacyWith(verdict: Verdict, finalized: string[]): PrivacyShieldService {
   const base = maskingPrivacyService();
   return {
     ...base,
@@ -53,7 +53,7 @@ function privacyWith(verdict: Verdict, finalized: string[]): PrivacyGuardService
             };
           },
         }),
-  } as unknown as PrivacyGuardService;
+  } as unknown as PrivacyShieldService;
 }
 
 function options(result: string, verdict: Verdict, finalized: string[]): HarnessOptions {

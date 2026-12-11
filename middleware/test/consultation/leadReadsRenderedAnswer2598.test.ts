@@ -18,7 +18,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import type { PrivacyGuardService, PrivacyRenderedAnswer } from '@idaria/plugin-api';
+import type { PrivacyShieldService, PrivacyRenderedAnswer } from '@idaria/plugin-api';
 
 import {
   installConsultationRuns,
@@ -43,7 +43,7 @@ interface ShieldOptions {
   readonly surrogates?: number;
 }
 
-function shield(options: ShieldOptions): PrivacyGuardService {
+function shield(options: ShieldOptions): PrivacyShieldService {
   return {
     async internToolResultV4(request: { toolName: string; rawResult: string }) {
       return { digestText: request.rawResult, datasetId: `ds-${request.toolName}` };
@@ -66,14 +66,14 @@ function shield(options: ShieldOptions): PrivacyGuardService {
     async finalizeTurn() {
       return undefined;
     },
-  } as unknown as PrivacyGuardService;
+  } as unknown as PrivacyShieldService;
 }
 
 function rendered(extra: Partial<PrivacyRenderedAnswer> = {}): PrivacyRenderedAnswer {
   return { text: REAL, maskedValues: ['Jana Beispiel'], prose: PROSE, ...extra };
 }
 
-function member(service: PrivacyGuardService) {
+function member(service: PrivacyShieldService) {
   return new Orchestrator({
     provider: scriptedModel([text(CLOSING)]).provider,
     model: 'test',
@@ -82,7 +82,7 @@ function member(service: PrivacyGuardService) {
     domainTools: [],
     nativeToolRegistry: new NativeToolRegistry(),
     agentId: 'chancen',
-    privacyGuard: () => service,
+    privacyShield: () => service,
   });
 }
 

@@ -2,7 +2,7 @@
  * ADR-0195 (#2239) — the Privacy Shield on the subscription-CLI path.
  *
  * The CLI child is a model that reads everything on its stdin and every tool
- * result the loopback MCP server hands it. Under a privacy guard the turn
+ * result the loopback MCP server hands it. Under a privacy shield the turn
  * therefore runs through the same handle an in-process turn uses:
  *
  *  - the user message and the recalled context are masked before the spawn,
@@ -26,7 +26,7 @@ import type { LoopbackDispatch } from './cliMemoryTool.js';
 import type { PrivacyTurnHandle } from './privacyHandle.js';
 import type { DispatchableToolSpec } from './toolDispatchService.js';
 
-/** The final answer of a guarded CLI turn, ready for the `done` event. */
+/** The final answer of a shielded CLI turn, ready for the `done` event. */
 export interface CliReleasedAnswer {
   readonly answer: string;
   /** `'privacy-render'` when a `v4_render_answer` call produced the answer. */
@@ -42,7 +42,7 @@ export interface CliPrivacyReceiptFields {
 }
 
 /**
- * One guarded CLI turn's privacy state. Every method runs in the turn's
+ * One shielded CLI turn's privacy state. Every method runs in the turn's
  * captured context (the caller wraps it in `runInTurnContext`): the room's
  * field rights and the canvas sink are read from there.
  */

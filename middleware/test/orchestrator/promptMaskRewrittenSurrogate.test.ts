@@ -1,6 +1,6 @@
 /**
  * #1528 / #1529 — the orchestrator side of the masking edge cases, through the
- * REAL turn pipeline and the REAL privacy-guard service:
+ * REAL turn pipeline and the REAL privacy-shield service:
  *
  *   - a model that upper-cases the e-mail stand-in still hands the user the
  *     real address (tolerant restore), with no notice;
@@ -27,13 +27,13 @@ import {
   isPromptMaskBlockedNotice,
   localizeRefusalNotice,
 } from '@idaria/orchestrator/dist/orchestrator.js';
-import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield/dist/index.js';
 import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 const SURROGATE_EMAIL = /[\w.]+@example\.net/;
 
-function maskingService(): ReturnType<typeof createPrivacyGuardService> {
-  return createPrivacyGuardService({
+function maskingService(): ReturnType<typeof createPrivacyShieldService> {
+  return createPrivacyShieldService({
     readConfig: (key: string) => (key === 'mask_user_prompt' ? 'on' : undefined),
   });
 }
@@ -78,7 +78,7 @@ function orchestratorWith(provider: LlmProvider): Orchestrator {
     maxToolIterations: 3,
     domainTools: [],
     nativeToolRegistry: new NativeToolRegistry(),
-    privacyGuard: () => maskingService(),
+    privacyShield: () => maskingService(),
   });
 }
 

@@ -3,7 +3,7 @@
 # DISTINCT from the two existing block-via-contradiction paths:
 #  - judge-contradiction (blocked-contradiction.jsonl): a SOFT claim the
 #    EvidenceJudge refutes against fixture evidence.
-#  - trace-missing-call (verifierPipeline): a hard claim whose turn made no
+#  - trace-missing-call (factCheckPipeline): a hard claim whose turn made no
 #    Odoo call at all. This entry declares `query_odoo_accounting`, so that
 #    pre-check does NOT fire — the contradiction comes from the checker
 #    re-querying the fixture and finding the claimed record absent.
@@ -23,5 +23,5 @@
 #    contradiction path specifically (soft/judge and synthetic contradictions
 #    do not satisfy it — see viaSatisfied).
 #
-# Model pinned: VERIFIER_MODEL (the extractor). The refutation is pure code.
+# Model pinned: FACT_CHECK_MODEL (the extractor). The refutation is pure code.
 {"id":"blocked_deterministic_id_absent","note":"Accounting-ref triggers; the extracted id claim (account.move / INV/2026/0099) is re-queried against the odoo fixture, no such record exists => contradicted => blocked. Closes Gap 2, distinct from judge-contradiction.","userMessage":"Ist die Rechnung INV/2026/0099 bereits verbucht?","answer":"Ja, die Rechnung INV/2026/0099 ist im Odoo-Modell account.move verbucht und abgeschlossen.","trace":{"agent":"accounting","domainToolsCalled":["query_odoo_accounting"]},"odoo":{"records":[{"model":"account.move","id":42,"fields":{"name":"INV/2026/0042","amount_total":1234.56}}]},"expected":{"status":"blocked","via":"deterministic-contradicted"}}

@@ -266,7 +266,7 @@ function harness(
     nativeToolRegistry,
     nudgeRegistry: new InMemoryNudgeRegistry(),
     responseGuard: () => undefined,
-    privacyGuard: () => undefined,
+    privacyShield: () => undefined,
     assistantIdentity: 'You are the platform assistant.',
   } as unknown as OrchestratorDeps;
   const everything = [CALLER, ODOO, kernelCapabilityGrantId('sandbox'), kernelCapabilityGrantId('calendar')];

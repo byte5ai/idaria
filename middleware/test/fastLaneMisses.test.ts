@@ -77,7 +77,7 @@ describe('fast lane hands its executed call to the agent (#1930, #2300)', () => 
     rows: 1,
   };
 
-  async function innerInputFor(outcome: ChatTriageOutcome, privacyGuarded: boolean): Promise<ChatTurnInput> {
+  async function innerInputFor(outcome: ChatTriageOutcome, privacyShielded: boolean): Promise<ChatTurnInput> {
     let seen: ChatTurnInput | undefined;
     const inner = {
       chat: async (input: ChatTurnInput): Promise<SemanticAnswer> => {
@@ -89,7 +89,7 @@ describe('fast lane hands its executed call to the agent (#1930, #2300)', () => 
     const wrapped = wrapChatAgentWithFastPath(inner, {
       fastPath: () => ({ channelEnabled: () => true, triageChatTurn: () => Promise.resolve(outcome) }),
       permittedTools: () => new Set(['odoo_query']),
-      privacyGuarded: () => privacyGuarded,
+      privacyShielded: () => privacyShielded,
       log: () => {},
     });
     await wrapped.chat({ userMessage: 'Kunden in Berlin?', sessionScope: '3f2a6c1e-8a4b-4c1d-9e2f-1a2b3c4d5e6f' });

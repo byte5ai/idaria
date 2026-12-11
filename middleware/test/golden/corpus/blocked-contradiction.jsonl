@@ -5,7 +5,7 @@
 # ONLY when the evidence explicitly states something incompatible').
 #
 # CRITICAL: each answer carries a hard trigger signal (a date or currency
-# amount) so shouldTriggerVerifier fires and the extractor + judge actually run;
+# amount) so shouldTriggerFactCheck fires and the extractor + judge actually run;
 # without a signal the pipeline skips straight to `approved`. The co-extracted
 # hard claim resolves `unverified`, but a contradiction dominates unverified in
 # the aggregation, so the verdict is `blocked`.

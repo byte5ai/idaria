@@ -13,7 +13,7 @@ import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
 import type { ChatAgent } from '@idaria/channel-sdk';
-import type { PrivacyGuardService, PrivacyPromptMaskResult } from '@idaria/plugin-api';
+import type { PrivacyShieldService, PrivacyPromptMaskResult } from '@idaria/plugin-api';
 
 import { type FastPathTriagePort } from '../packages/harness-orchestrator/src/fastPathAgent.js';
 import {
@@ -48,7 +48,7 @@ const shield = {
       }),
     restoreStoredText: (text: string) => text.split('‹P1›').join('Müller GmbH'),
   }),
-} as unknown as PrivacyGuardService;
+} as unknown as PrivacyShieldService;
 
 function service(opts: { summary: string; cached?: boolean; checkSummary: SummaryBoundaryGuard }) {
   const invokes: string[] = [];
@@ -72,7 +72,7 @@ function service(opts: { summary: string; cached?: boolean; checkSummary: Summar
       invokes.push(name);
       return Promise.resolve(JSON.stringify({ records: [{ id: 1, name: 'RE-1', partner_id: [7, 'Müller GmbH'], amount_residual: 99 }] }));
     },
-    privacyGuard: () => shield,
+    privacyShield: () => shield,
     privacyForced: () => false,
     log: () => undefined,
     answerCache: cache,
@@ -142,7 +142,7 @@ describe('criterion 33 — the planner summary under the agent boundaries (fast-
     const agent = wrapChatAgentWithFastPath(inner, {
       fastPath: () => port,
       permittedTools: () => new Set(['odoo_query']),
-      privacyGuarded: () => false,
+      privacyShielded: () => false,
       checkSummary: guard,
       log: () => undefined,
     });

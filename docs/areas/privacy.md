@@ -58,8 +58,8 @@ enforcing it needs a new decision and an update of `docs/security-architecture.m
 an instance with no privacy provider masks nothing and runs (`shield_active: false`); a bypassed tool's returned
 `Error:` text reaches the model.
 *Source: ADR 0092.*
-Tested by: `test/installServicePrivacyMode.test.ts` › injects _privacy_mode + _privacy_bypass_scopes for integration kind · _privacy_mode is enum/guarded-by-default, not required · skips injection for channel-kind plugins
-Tested by: `test/privacyV4Bypass.test.ts` › defaults to guarded when no mode is stored · honors stored bypass for every tool name · per_tool: bypass iff tool name is in the array whitelist · falls back to guarded on garbage stored modes · FORCE_GUARDED only triggers on the literal string "true" · accumulates entries and emits them on finalizeTurn · co-exists with internToolResultV4: receipt carries both counts and bypassed list
+Tested by: `test/installServicePrivacyMode.test.ts` › injects _privacy_mode + _privacy_bypass_scopes for integration kind · _privacy_mode is enum/shielded-by-default, not required · skips injection for channel-kind plugins
+Tested by: `test/privacyV4Bypass.test.ts` › defaults to shielded when no mode is stored · honors stored bypass for every tool name · per_tool: bypass iff tool name is in the array whitelist · falls back to shielded on garbage stored modes · FORCE_SHIELDED only triggers on the literal string "true" · accumulates entries and emits them on finalizeTurn · co-exists with internToolResultV4: receipt carries both counts and bypassed list
 Tested by: `test/runtimePrivacyPostureRoute.test.ts` › refuses an unknown privacy mode and keeps the stored one
 Tested by: `test/orchestrator/mcpKgIngestPrivacyClamp.test.ts` › control — without the clamp the bypassed server still stores its raw result
 Tested by: `test/privacyFollowups1507.test.ts` › bypasses the owner's helper toolkit tools · keeps an ownerless kernel tool guarded whatever the helper owner says · keeps another agent's domain tool on that agent's own setting · keeps a plugin-registered kernel tool on its plugin's setting
@@ -82,14 +82,14 @@ posture is reported on the session-gated `GET /api/v1/admin/runtime/privacy-post
 intern-exempt tool, no tool with exempt operations and no field-exempt tool, except the file producers (`render_diagram`,
 `create_xlsx`, `create_docx`) behind a per-result check.
 *Source: ADR 0092; ADR 0195; ADR 0197; ADR 0271.*
-Tested by: `test/privacyV4Bypass.test.ts` › IDARIA_PRIVACY_FORCE_GUARDED overrides bypass back to guarded
-Tested by: `test/privacyFollowups1507.test.ts` › honours the org clamp on every path · refuses with 409 install.privacy_guard_required and keeps the plugin · allows it without the policy, for a second provider, and for other plugins
+Tested by: `test/privacyV4Bypass.test.ts` › IDARIA_PRIVACY_FORCE_SHIELDED overrides bypass back to shielded
+Tested by: `test/privacyFollowups1507.test.ts` › honours the org clamp on every path · refuses with 409 install.privacy_shield_required and keeps the plugin · allows it without the policy, for a second provider, and for other plugins
 Tested by: `test/orchestrator/mcpKgIngestPrivacyClamp.test.ts` › stores only the value-free digest for a bypassed server while the clamp is set
 Tested by: none for the operator-job CLI sub-agent exception
 Tested by: `test/privacyResidualLeaksN15.test.ts` › refuses a turn without a running provider; the model never runs · refuses a streamed turn the same way · runs the turn as before without the policy · refuses every subscription-CLI turn under the policy, before any spawn · words the refusal in the turn language and tells the operator why · memory jobs refuse outside a turn without a guard under the policy
-Tested by: `test/cliPrivacyGuardRefusal.test.ts` › is refused before any spawn and logs the guard as the cause · fails closed when the guard check throws
+Tested by: `test/cliPrivacyShieldRefusal.test.ts` › is refused before any spawn and logs the guard as the cause · fails closed when the guard check throws
 Tested by: `test/cliBridge/cliPrivacyMasking.test.ts` › refuses a guarded turn that gets no handle (fail closed) · refuses when building the handle throws
-Tested by: `test/privacyPreexistingLeaksN16.test.ts` › refuses before the draft is touched or a model resolved · refuses under IDARIA_PRIVACY_FORCE_GUARDED with no guard running
+Tested by: `test/privacyPreexistingLeaksN16.test.ts` › refuses before the draft is touched or a model resolved · refuses under IDARIA_PRIVACY_FORCE_SHIELDED with no guard running
 Tested by: `test/runtimePrivacyPostureRoute.test.ts` › reports an active shield and its provider · reports the org clamp exactly when the dispatch hook applies it · reports the shield as off once the guard is uninstalled · reports the name detector state of the running shield
 Tested by: `test/publicMcp/publicMcpPrivacyGate.test.ts` › keeps the operator bypass off and serves no tool-error text
 Tested by: `test/privacyInternPolicy.test.ts` › never serves intern-exempt tools or tools with exempt operations · serves the file producers behind the per-result check · keeps a field-exempt tool off the public MCP endpoint

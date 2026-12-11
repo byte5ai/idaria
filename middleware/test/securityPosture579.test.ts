@@ -32,7 +32,7 @@ import {
   type ChatTurnAttachment,
 } from '@idaria/channel-sdk';
 import type { PromptPiiDetector, PromptPiiSpan } from '@idaria/plugin-api';
-import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield/dist/index.js';
 // Internal refusal notices — imported from source for an exact read-back (they
 // are module-scoped in orchestrator.ts, not part of the built barrel).
 import {
@@ -547,7 +547,7 @@ describe('#579 AC7 — MCP input-card replies are exempt from screening', () => 
   });
 });
 
-describe('#579 verifier re-entry is screened once per USER turn', () => {
+describe('#579 fact check re-entry is screened once per USER turn', () => {
   it('a marked re-entry input skips screening + audit (no double-fire on retry)', async () => {
     const seen: LlmRequest[] = [];
     const audits: SecurityAuditEvent[] = [];
@@ -563,7 +563,7 @@ describe('#579 verifier re-entry is screened once per USER turn', () => {
       userMessage: 'run this',
       attachments: [PDF_ATTACHMENT],
     };
-    // Mark this exact input object as a re-entry — what the verifier does for a
+    // Mark this exact input object as a re-entry — what the fact check does for a
     // correction-retry / borderline-resample of an already-screened user turn.
     o.markScreeningReentry(input);
     const sa = await o.chat(input);
@@ -712,9 +712,9 @@ function namesC1(...names: readonly string[]): PromptPiiDetector {
   };
 }
 
-/** The privacy-guard service with prompt masking on and a C1 that finds names. */
-function promptMaskingService(): ReturnType<typeof createPrivacyGuardService> {
-  return createPrivacyGuardService({
+/** The privacy-shield service with prompt masking on and a C1 that finds names. */
+function promptMaskingService(): ReturnType<typeof createPrivacyShieldService> {
+  return createPrivacyShieldService({
     readConfig: (key: string) => (key === 'mask_user_prompt' ? 'on' : undefined),
     c1Detector: namesC1(RAW_NAME),
   });
@@ -747,7 +747,7 @@ function turnWithPii(sessionScope: string): ChatTurnInput {
 }
 
 function maskedOrchestrator(opts: {
-  privacyGuard: () => ReturnType<typeof createPrivacyGuardService>;
+  privacyShield: () => ReturnType<typeof createPrivacyShieldService>;
   payloads: string[];
   seen: LlmRequest[];
 }): Orchestrator {
@@ -760,7 +760,7 @@ function maskedOrchestrator(opts: {
     nativeToolRegistry: new NativeToolRegistry(),
     // No `securityPosture`: the shipping default `auto` screens uploads.
     securityScreener: () => payloadScreener(opts.payloads),
-    privacyGuard: opts.privacyGuard,
+    privacyShield: opts.privacyShield,
   });
 }
 
@@ -786,7 +786,7 @@ describe('WP-09 — the inbound screener sees the masked turn (posture auto)', (
   it('non-streaming: message, replayed user message and upload name arrive masked', async () => {
     const payloads: string[] = [];
     const seen: LlmRequest[] = [];
-    const orch = maskedOrchestrator({ privacyGuard: promptMaskingService, payloads, seen });
+    const orch = maskedOrchestrator({ privacyShield: promptMaskingService, payloads, seen });
     const result = await orch.runTurn(turnWithPii('wp09-buffered'));
     assertScreenedMasked(payloads, seen);
     assert.equal(result.answer, 'Erledigt.');
@@ -795,14 +795,14 @@ describe('WP-09 — the inbound screener sees the masked turn (posture auto)', (
   it('streaming: message, replayed user message and upload name arrive masked', async () => {
     const payloads: string[] = [];
     const seen: LlmRequest[] = [];
-    const orch = maskedOrchestrator({ privacyGuard: promptMaskingService, payloads, seen });
+    const orch = maskedOrchestrator({ privacyShield: promptMaskingService, payloads, seen });
     const done = await streamDone(orch, turnWithPii('wp09-stream'));
     assertScreenedMasked(payloads, seen);
     // The stream folds the AI disclosure into its `done`.
     assert.ok(done.answer.startsWith('Erledigt.'), done.answer);
   });
 
-  const blockingService = (): ReturnType<typeof createPrivacyGuardService> => ({
+  const blockingService = (): ReturnType<typeof createPrivacyShieldService> => ({
     ...promptMaskingService(),
     maskUserPrompt: async () => ({
       outcome: 'blocked' as const,
@@ -813,7 +813,7 @@ describe('WP-09 — the inbound screener sees the masked turn (posture auto)', (
   it('non-streaming: a blocked mask fails the turn closed before the screener is called', async () => {
     const payloads: string[] = [];
     const seen: LlmRequest[] = [];
-    const orch = maskedOrchestrator({ privacyGuard: blockingService, payloads, seen });
+    const orch = maskedOrchestrator({ privacyShield: blockingService, payloads, seen });
     const result = await orch.runTurn(turnWithPii('wp09-blocked'));
     assert.equal(result.answer, PROMPT_MASK_BLOCKED_ANSWER);
     assert.equal(payloads.length, 0, 'the screener must not be called');
@@ -823,7 +823,7 @@ describe('WP-09 — the inbound screener sees the masked turn (posture auto)', (
   it('streaming: a blocked mask fails the turn closed before the screener is called', async () => {
     const payloads: string[] = [];
     const seen: LlmRequest[] = [];
-    const orch = maskedOrchestrator({ privacyGuard: blockingService, payloads, seen });
+    const orch = maskedOrchestrator({ privacyShield: blockingService, payloads, seen });
     const done = await streamDone(orch, turnWithPii('wp09-blocked-stream'));
     // Delivered in the turn's language (#1529) — German by default.
     const delivered = localizeRefusalNotice(PROMPT_MASK_BLOCKED_ANSWER, undefined);

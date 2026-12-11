@@ -28,12 +28,12 @@ import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
 import type { PromptPiiDetector, PromptPiiSpan } from '@idaria/plugin-api';
-import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield/dist/index.js';
 import {
   c1SegmentKey,
   createC1SegmentCache,
-} from '@idaria/plugin-privacy-guard/dist/c1SegmentCache.js';
-import { propagatePersonNames } from '@idaria/plugin-privacy-guard/dist/c1NamePropagation.js';
+} from '@idaria/plugin-privacy-shield/dist/c1SegmentCache.js';
+import { propagatePersonNames } from '@idaria/plugin-privacy-shield/dist/c1NamePropagation.js';
 
 const NAMES = ['Anna Schmidt', 'Marvin Vomberg', 'Jens Kowalski'];
 
@@ -85,15 +85,15 @@ const T3 = turnChunk(
 function svcWith(
   c1: PromptPiiDetector,
   c1CacheScope?: () => string | undefined,
-): ReturnType<typeof createPrivacyGuardService> {
-  return createPrivacyGuardService({
+): ReturnType<typeof createPrivacyShieldService> {
+  return createPrivacyShieldService({
     c1Detector: c1,
     ...(c1CacheScope !== undefined ? { c1CacheScope } : {}),
   });
 }
 
 async function maskTail(
-  svc: ReturnType<typeof createPrivacyGuardService>,
+  svc: ReturnType<typeof createPrivacyShieldService>,
   turnId: string,
   segments: readonly string[] | undefined,
   text: string = (segments ?? []).join(''),
@@ -121,7 +121,7 @@ async function captureLog<T>(fn: () => Promise<T>): Promise<{ lines: string[]; v
   }
 }
 
-describe('PrivacyGuardService — per-segment C1 cache for the recalled tail', () => {
+describe('PrivacyShieldService — per-segment C1 cache for the recalled tail', () => {
   // The segmented path adds a name-propagation step (person tokens found in
   // one segment are masked wherever else they occur), so in general its
   // masking is a SUPERSET of the whole-text path's. This fixture has no
@@ -179,7 +179,7 @@ describe('PrivacyGuardService — per-segment C1 cache for the recalled tail', (
     await svc.finalizeTurn('t-1');
     const second = await captureLog(() => maskTail(svc, 't-2', [HEADER, T1, T2, T3]));
 
-    const C1_LINE = /^\[privacy-guard v4\] c1-detect ms=\d+ chars=(\d+) spans=(\d+) cached=(\d+)\/(\d+)/;
+    const C1_LINE = /^\[privacy-shield v4\] c1-detect ms=\d+ chars=(\d+) spans=(\d+) cached=(\d+)\/(\d+)/;
     const m1 = first.lines.map((l) => C1_LINE.exec(l)).find((m) => m !== null);
     const m2 = second.lines.map((l) => C1_LINE.exec(l)).find((m) => m !== null);
     assert.ok(m1, `no c1-detect line in: ${first.lines.join(' | ')}`);
@@ -190,7 +190,7 @@ describe('PrivacyGuardService — per-segment C1 cache for the recalled tail', (
   });
 
   it('the whole-text path logs cached=0/1', async () => {
-    const svc = createPrivacyGuardService({ readConfig: () => 'on', c1Detector: nameC1([]) });
+    const svc = createPrivacyShieldService({ readConfig: () => 'on', c1Detector: nameC1([]) });
     const { lines } = await captureLog(() =>
       svc.maskUserPrompt!({ sessionId: 's', turnId: 't-u', text: 'Mail an Anna Schmidt' }),
     );
@@ -291,7 +291,7 @@ function fullNameOnlyC1(seen: string[] = []): PromptPiiDetector {
   };
 }
 
-describe('PrivacyGuardService — person-name propagation across segments', () => {
+describe('PrivacyShieldService — person-name propagation across segments', () => {
   const A = turnChunk('2026-10-02T09:00:00Z', 'Wer ist Helga Weißenborn?', 'Die Teamleitung.');
   const B = turnChunk('2026-10-02T09:05:00Z', 'Ruf Frau Weißenborn an.', 'Erledigt.');
 

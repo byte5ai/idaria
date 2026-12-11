@@ -99,7 +99,7 @@ function lead(opts: {
     sessionLogger: new SessionLogger(new InMemoryMemoryStore(), graph, undefined, 'ceo'),
     contextRetriever: new ContextRetriever(graph),
     ...(opts.discretion === false ? {} : { discretion }),
-    ...(opts.shielded === true ? { privacyGuard: () => countingService(false).service } : {}),
+    ...(opts.shielded === true ? { privacyShield: () => countingService(false).service } : {}),
   } as never);
   const rounds = async (between: () => void = () => undefined) => {
     await orchestrator.runTurn(ROUND_1);

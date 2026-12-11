@@ -1,14 +1,14 @@
 # Golden-set regression eval (#129)
 
-A behaviour-level regression gate for the verifier's stochastic LLM stages. CI's
+A behaviour-level regression gate for the fact check's stochastic LLM stages. CI's
 `middleware` job proves the plumbing (lint / typecheck / unit tests); this proves
-that the **pinned model still classifies known inputs into the same verifier
+that the **pinned model still classifies known inputs into the same fact check
 verdict class**. A model bump or a prompt edit that silently regresses agent
 behaviour (LLM weakness #13, version drift) fails here instead of shipping.
 
 ## What it asserts
 
-The assertion target is **not** the raw model string — it is the verifier
+The assertion target is **not** the raw model string — it is the fact check
 verdict *class*, which is stable despite generation stochasticity:
 
 - `approved` — only via (v2) a deterministic-verified hard claim: every
@@ -28,7 +28,7 @@ class: a sample that lands there fails its entry.
 
 Each corpus entry is a frozen `(userMessage, answer, trace fields, fixture
 evidence, fixture Odoo records, expected status)` tuple run through a **real**
-`VerifierPipeline` — real `ClaimExtractor` + real `EvidenceJudge` +
+`FactCheckPipeline` — real `ClaimExtractor` + real `EvidenceJudge` +
 real `DeterministicChecker` on the Anthropic adapter — with **fixture-backed**
 sources (an in-memory `FixtureOdooReader`, no Postgres, no live Odoo, no
 orchestrator). That keeps the job hermetic and cheap while still exercising the
@@ -49,14 +49,14 @@ so a soft (judge) or synthetic verdict does not satisfy it.
 
 ## Scope: v1, v2, and what is still open
 
-All corpus paths pin **`VERIFIER_MODEL`** (default `claude-haiku-4-5-20251001`)
+All corpus paths pin **`FACT_CHECK_MODEL`** (default `claude-haiku-4-5-20251001`)
 — the model the stochastic `ClaimExtractor`/`EvidenceJudge` actually run on.
 Asserting against the orchestrator model would be dishonest; those stages never
 call it. The deterministic checker is **pure code** (no model), so the v2
-paths still pin only `VERIFIER_MODEL` (for the extractor that produces the
+paths still pin only `FACT_CHECK_MODEL` (for the extractor that produces the
 claim).
 
-- **v1 (#129):** verifier-stage eval with `DeterministicChecker({})` — no reader,
+- **v1 (#129):** fact-check-stage eval with `DeterministicChecker({})` — no reader,
   so every hard claim resolved `unverified` and the checker's verified/
   contradicted branches had zero coverage. `approved` was reachable **only** via
   trigger-skip (no hard signal → extraction skipped) — a path that is `skipped`
@@ -82,7 +82,7 @@ claim).
   headless turn runner that does not yet exist, and it is the larger lift called
   out as its own slice in #639. Until it lands, a model/prompt regression in the
   orchestrator itself (e.g. it stops calling a domain tool) is out of scope
-  here — the corpus evaluates the verifier on frozen answers, it does not
+  here — the corpus evaluates the fact check on frozen answers, it does not
   generate them.
 
 ## Running locally
@@ -101,10 +101,10 @@ the key-free suites run there:
 - `test/goldenRunner.test.ts` covers the **pure** harness (`goldenRunner.ts`:
   parsing, majority voting, flake-tolerant `runEntry`, the `via` path assertion,
   summary) and the pure `FixtureOdooReader` (`read`/`search`/`search_read` over
-  declared rows). Both import `@idaria/verifier` as `import type` only, so this
+  declared rows). Both import `@idaria/fact-check` as `import type` only, so this
   suite needs no build.
 - `test/goldenModel.test.ts` covers the **model** layer (`goldenModel.ts`: the
-  real `VerifierPipeline` wiring) with a **stub** `LlmProvider`. Two stub flavours:
+  real `FactCheckPipeline` wiring) with a **stub** `LlmProvider`. Two stub flavours:
   an empty-content stub drives the synthetic block paths (`tool_postcondition`,
   `citation_missing`, no model needed); a scripted `record_claims` stub drives
   the real extractor → classify → `DeterministicChecker` + `FixtureOdooReader`
@@ -117,7 +117,7 @@ the key-free suites run there:
 The middleware `lint`/`typecheck` scripts only cover `src/`, so `test/` is
 normally unchecked. `npm run typecheck:golden` (chained into `npm run typecheck`,
 i.e. run on every PR) type-checks `test/golden/**` + the two suites via
-`test/golden/tsconfig.json`, so a drift in `@idaria/verifier`'s types fails a PR
+`test/golden/tsconfig.json`, so a drift in `@idaria/fact-check`'s types fails a PR
 instead of surfacing only at the key-gated eval on `main`.
 
 ## Flake policy
@@ -152,7 +152,7 @@ on `pull_request`, forks never attempt to run it.
      "note": "why this class is expected", // recommended
      "userMessage": "…",                 // required
      "answer": "…",                      // required — the answer under eval
-     "trace": {                           // optional VerifierInput trace fields
+     "trace": {                           // optional FactCheckInput trace fields
        "agent": "accounting",
        "domainToolsCalled": ["query_odoo_accounting"],
        "knowledgeGraphToolsCalled": true,
@@ -186,13 +186,13 @@ on `pull_request`, forks never attempt to run it.
    The `evidence` fixture is exactly the set the judge may cite: a verdict
    naming any other `nodeId` is demoted to `unverified`, so the entry lands on
    `approved_with_disclaimer`. When a judge-backed entry flips to a disclaimer
-   unexpectedly, look for `[verifier/judge] evidence_node_id not in evidence
+   unexpectedly, look for `[fact-check/judge] evidence_node_id not in evidence
    set` on stderr; it names the claim id and the length of the id the model
    cited. The id itself is model output and is never logged.
 
 3. **The trigger trap — read this before writing a judge fixture.** The
    pipeline runs the stochastic extractor + judge only when
-   `shouldTriggerVerifier(answer)` fires, and it fires **only on a hard signal in
+   `shouldTriggerFactCheck(answer)` fires, and it fires **only on a hard signal in
    the answer**: a currency amount (`1.234,56 €`), a date (`01.03.2023` /
    `2026-04-19`), an accounting ref (`INV/2026/0042`), a percentage, or a
    duration (`12 Urlaubstage`) — an aggregate keyword next to a 3+ digit number
@@ -208,7 +208,7 @@ on `pull_request`, forks never attempt to run it.
    - `blocked` via `trace.toolPostconditionViolations` or
      `trace.knowledgeGraphToolsCalled=true` + no `[ref:]` marker is synthetic and
      robust — the extractor need not cooperate, and no trigger signal is needed
-     (these fire independent of `shouldTriggerVerifier`).
+     (these fire independent of `shouldTriggerFactCheck`).
    - `approved_with_disclaimer` needs a soft (qualitative/name) claim in the
      answer **plus a trigger signal**, with `evidence: []` (or on-topic-but-silent
      evidence) → judge returns `unverified`. The signal's own hard claim also
@@ -299,6 +299,6 @@ written. The robust, model-independent choice is the synthetic
    real `eval:golden` run.
 
 4. The `agent` id in `trace.agent` is free-form here (it flows into
-   `VerifierInput.agent`); use the same id the orchestrator tags that agent with,
+   `FactCheckInput.agent`); use the same id the orchestrator tags that agent with,
    so a `git grep` for the agent id turns up both its code and its golden
    coverage.

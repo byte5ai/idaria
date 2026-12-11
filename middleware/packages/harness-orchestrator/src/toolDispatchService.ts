@@ -515,7 +515,7 @@ export class ToolDispatchService {
         `[toolDispatchService:${name}] no privacy handle for this dispatch — refused before the handler ran`,
       );
       return {
-        content: `Error: tool \`${name}\` was not run: no privacy guard is active for this call.`,
+        content: `Error: tool \`${name}\` was not run: no privacy shield is active for this call.`,
         isError: true,
         origin: 'dispatcher',
       };
@@ -597,7 +597,7 @@ export class ToolDispatchService {
     /** The connect prompts the MCP manager produced in this dispatch. */
     authPromptMint: McpAuthPromptMint,
     options?: ToolDispatchOptions,
-    /** A verifier re-entry handed back the first run's result. */
+    /** A fact check re-entry handed back the first run's result. */
     replayed = false,
   ): Promise<ToolDispatchResult> {
     const capture = this.deps.captureRawToolResult;
@@ -876,7 +876,7 @@ export class ToolDispatchService {
 // KEPT IN SYNC: the request's tool replay ledger (`toolReplayLedger.ts`).
 // `invoke` asks the AMBIENT `turnContext.toolReplayLedger` before the handler
 // runs, exactly like `Orchestrator.dispatchToolDeadlined` and
-// `LocalHelper.dispatch`: a verifier re-entry replays the first run's
+// `LocalHelper.dispatch`: a fact check re-entry replays the first run's
 // outcome (a thrown handler as the same rejection, through `thrownResult`), a
 // call outside the first run is refused, and an identical repeat of a call
 // whose outcome is unknown is refused in every pass. Nothing on this path is

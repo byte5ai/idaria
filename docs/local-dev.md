@@ -132,7 +132,7 @@ an und ist idempotent. Die Daten stehen oben in der Datei (`SCENARIO`).
 |---|---|---|---|
 | Geschäftsführung (`geschaeftsfuehrung`) | Geschäftsführung | knapp, entscheidungsorientiert, fragt ihr Team | keins |
 | Buchhalter (`buchhalter`) | Finanzen | genau, zahlenorientiert, nennt nichts ohne Beleg | `@idaria/agent-odoo-accounting` |
-| HR (`hr`) | Personal | zugewandt, diskret bei Personaldaten | `@idaria/agent-odoo-hr`, dazu der Privacy Guard |
+| HR (`hr`) | Personal | zugewandt, diskret bei Personaldaten | `@idaria/agent-odoo-hr`, dazu der Privacy Shield |
 
 Die Geschäftsführung leitet das Team Buchhalter und HR (ADR 0384). Die Team-Zuordnung ist die
 Rückfrage-Freigabe (ADR 0387): Das Skript setzt für die beiden Kanten weder Schalter noch
@@ -334,7 +334,7 @@ löschen und die Azure-Ressourcen (Ressourcengruppe, App-Registrierung) im Porta
 | Agent | Rolle | Plugins | Erreichbar |
 |---|---|---|---|
 | Vertrieb (`vertrieb`) | Leitung: spricht mit Menschen, plant, schreibt Nachfass-Texte; fragt jede Kunden- und Chancenfrage neu ans Team, sagt nie, was der Kollege tun würde, setzt keine Kundennamen selbst ein (Platzhalter `[Ansprechpartner]`, die Leitung sieht Antworten maskiert, ADR 0387) | keine | nur benannte Personen (lokaler Admin + `IDARIA_DEV_SCENARIO_LEAD_PEOPLE`), Teams und Web |
-| Chancenbert (`chancenbert`) | Mitglied, einziger mit CRM-Zugriff: liest Kunden und Chancen, legt Chancen an und hängt Log-Notizen an, nie ohne Vorschau, die die fragende Person bestätigt | `@idaria/agent-odoo-crm`, `@idaria/plugin-privacy-guard` (`confirmBroadReach`) | wie die Leitung |
+| Chancenbert (`chancenbert`) | Mitglied, einziger mit CRM-Zugriff: liest Kunden und Chancen, legt Chancen an und hängt Log-Notizen an, nie ohne Vorschau, die die fragende Person bestätigt | `@idaria/agent-odoo-crm`, `@idaria/plugin-privacy-shield` (`confirmBroadReach`) | wie die Leitung |
 
 Beide sind `standard`-Agenten; die Team-Kante `vertrieb → chancenbert` ist die Rückfrage-Freigabe
 (`PUT …/agents/vertrieb/team/members/chancenbert`). Odoo ist die Quelle der Wahrheit, das Memory

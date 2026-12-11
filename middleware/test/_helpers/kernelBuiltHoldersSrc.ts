@@ -9,7 +9,7 @@
 import { Orchestrator as KernelOrchestrator } from '../../packages/harness-orchestrator/src/orchestrator.js';
 import { CliChatAgent as KernelCliChatAgent } from '../../packages/harness-orchestrator/src/cliChatAgent.js';
 import { ToolDispatchService as KernelToolDispatchService } from '../../packages/harness-orchestrator/src/toolDispatchService.js';
-import { VerifierService as KernelVerifierService } from '../../packages/harness-orchestrator/src/verifierService.js';
+import { FactCheckService as KernelFactCheckService } from '../../packages/harness-orchestrator/src/factCheckService.js';
 import { McpManager as KernelMcpManager } from '../../packages/harness-orchestrator/src/mcp/mcpClient.js';
 import { ChannelResolver as KernelChannelResolver, type ChannelResolverOptions } from '../../packages/harness-orchestrator/src/routing/channelResolver.js';
 import { buildOrchestratorForAgent as kernelBuildOrchestratorForAgent } from '../../packages/harness-orchestrator/src/buildOrchestrator.js';
@@ -43,8 +43,8 @@ export class ToolDispatchService extends KernelToolDispatchService {
   }
 }
 
-export class VerifierService extends KernelVerifierService {
-  constructor(...args: ConstructorParameters<typeof KernelVerifierService>) {
+export class FactCheckService extends KernelFactCheckService {
+  constructor(...args: ConstructorParameters<typeof KernelFactCheckService>) {
     super(...args);
     markKernelBuilt(this);
   }

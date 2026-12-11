@@ -5,9 +5,9 @@
  *   - `resolveEffectivePrivacyMode` pure-function semantics (default,
  *     bypass, per-tool whitelist, org-policy override)
  *   - `parseScopes` tolerates both array and comma-separated string
- *   - `PrivacyGuardService.recordBypassedTool` accumulates entries and
+ *   - `PrivacyShieldService.recordBypassedTool` accumulates entries and
  *     drains them into the receipt at `finalizeTurn`
- *   - `PrivacyGuardService.finalizeTurn` emits a receipt for bypass-only
+ *   - `PrivacyShieldService.finalizeTurn` emits a receipt for bypass-only
  *     turns (datasetsInterned === 0) — previously short-circuited.
  */
 
@@ -15,7 +15,7 @@ import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
 import {
-  PRIVACY_FORCE_GUARDED_ENV_VAR,
+  PRIVACY_FORCE_SHIELDED_ENV_VAR,
   parseScopes,
   resolveEffectivePrivacyMode,
 } from '@idaria/plugin-api';
@@ -23,28 +23,28 @@ import {
 // `service.ts` src is then visible without a rebuild, so a mutation check
 // cannot report GREEN over stale compiled code (same discipline as
 // `mcpStructuredOutputPrivacy.test.ts`).
-import { createPrivacyGuardService } from '../packages/harness-plugin-privacy-guard/src/index.js';
+import { createPrivacyShieldService } from '../packages/harness-plugin-privacy-shield/src/index.js';
 
 describe('resolveEffectivePrivacyMode', () => {
-  it('defaults to guarded when no mode is stored', () => {
+  it('defaults to shielded when no mode is stored', () => {
     const eff = resolveEffectivePrivacyMode({
       storedMode: undefined,
       storedScopes: undefined,
       toolName: 'confluence_search',
       env: {},
     });
-    assert.equal(eff, 'guarded');
+    assert.equal(eff, 'shielded');
   });
 
-  it('honors stored guarded explicitly', () => {
+  it('honors stored shielded explicitly', () => {
     assert.equal(
       resolveEffectivePrivacyMode({
-        storedMode: 'guarded',
+        storedMode: 'shielded',
         storedScopes: undefined,
         toolName: 't',
         env: {},
       }),
-      'guarded',
+      'shielded',
     );
   });
 
@@ -80,7 +80,7 @@ describe('resolveEffectivePrivacyMode', () => {
         toolName: 'confluence_search',
         env: {},
       }),
-      'guarded',
+      'shielded',
     );
   });
 
@@ -102,48 +102,48 @@ describe('resolveEffectivePrivacyMode', () => {
         toolName: 'confluence_search',
         env: {},
       }),
-      'guarded',
+      'shielded',
     );
   });
 
-  it('IDARIA_PRIVACY_FORCE_GUARDED overrides bypass back to guarded', () => {
+  it('IDARIA_PRIVACY_FORCE_SHIELDED overrides bypass back to shielded', () => {
     assert.equal(
       resolveEffectivePrivacyMode({
         storedMode: 'bypass',
         storedScopes: undefined,
         toolName: 't',
-        env: { [PRIVACY_FORCE_GUARDED_ENV_VAR]: 'true' },
+        env: { [PRIVACY_FORCE_SHIELDED_ENV_VAR]: 'true' },
       }),
-      'guarded',
+      'shielded',
     );
     assert.equal(
       resolveEffectivePrivacyMode({
         storedMode: 'per_tool',
         storedScopes: ['t'],
         toolName: 't',
-        env: { [PRIVACY_FORCE_GUARDED_ENV_VAR]: 'true' },
+        env: { [PRIVACY_FORCE_SHIELDED_ENV_VAR]: 'true' },
       }),
-      'guarded',
+      'shielded',
     );
   });
 
-  it('FORCE_GUARDED only triggers on the literal string "true"', () => {
+  it('FORCE_SHIELDED only triggers on the literal string "true"', () => {
     for (const v of ['1', 'yes', 'True', 'TRUE', '']) {
       assert.equal(
         resolveEffectivePrivacyMode({
           storedMode: 'bypass',
           storedScopes: undefined,
           toolName: 't',
-          env: { [PRIVACY_FORCE_GUARDED_ENV_VAR]: v },
+          env: { [PRIVACY_FORCE_SHIELDED_ENV_VAR]: v },
         }),
         'bypass',
-        `value "${v}" should NOT force guarded — only literal "true" does`,
+        `value "${v}" should NOT force shielded — only literal "true" does`,
       );
     }
   });
 
-  it('falls back to guarded on garbage stored modes', () => {
-    for (const garbage of [42, null, {}, [], 'GUARDED', 'YES']) {
+  it('falls back to shielded on garbage stored modes', () => {
+    for (const garbage of [42, null, {}, [], 'SHIELDED', 'YES']) {
       assert.equal(
         resolveEffectivePrivacyMode({
           storedMode: garbage,
@@ -151,7 +151,7 @@ describe('resolveEffectivePrivacyMode', () => {
           toolName: 't',
           env: {},
         }),
-        'guarded',
+        'shielded',
       );
     }
   });
@@ -181,9 +181,9 @@ describe('parseScopes', () => {
   });
 });
 
-describe('PrivacyGuardService.recordBypassedTool', () => {
+describe('PrivacyShieldService.recordBypassedTool', () => {
   it('accumulates entries and emits them on finalizeTurn', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     const turnId = 't-bypass-1';
     await svc.recordBypassedTool({
       turnId,
@@ -221,7 +221,7 @@ describe('PrivacyGuardService.recordBypassedTool', () => {
   });
 
   it('drops bypass state on finalizeTurn (no leakage to next turn)', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     await svc.recordBypassedTool({
       turnId: 't-a',
       toolName: 't',
@@ -235,7 +235,7 @@ describe('PrivacyGuardService.recordBypassedTool', () => {
   });
 
   it('co-exists with internToolResultV4: receipt carries both counts and bypassed list', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     const turnId = 't-mix';
     await svc.internToolResultV4({
       sessionId: 's',
@@ -260,7 +260,7 @@ describe('PrivacyGuardService.recordBypassedTool', () => {
   });
 
   it('returns undefined when a turn neither intern nor bypassed', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     const receipt = await svc.finalizeTurn('t-empty');
     assert.equal(receipt, undefined);
   });
@@ -274,9 +274,9 @@ describe('PrivacyGuardService.recordBypassedTool', () => {
  * trusted side), so the assertions pin that the metadata is recorded and stays
  * PII-free, NOT that anything is redacted.
  */
-describe('PrivacyGuardService.recordStructuredPayload', () => {
+describe('PrivacyShieldService.recordStructuredPayload', () => {
   it('accumulates entries and emits them on finalizeTurn (structured-only turn)', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     assert.ok(
       svc.recordStructuredPayload,
       'the shipped provider must implement the #569 accounting method',
@@ -315,7 +315,7 @@ describe('PrivacyGuardService.recordStructuredPayload', () => {
   });
 
   it('keeps every entry PII-free: metadata keys only, never a value', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     const turnId = 't-structured-pii';
     await svc.recordStructuredPayload?.({
       turnId,
@@ -339,7 +339,7 @@ describe('PrivacyGuardService.recordStructuredPayload', () => {
   });
 
   it('drops structured state on finalizeTurn (no leakage to next turn)', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     await svc.recordStructuredPayload?.({
       turnId: 't-s-a',
       toolName: 't',
@@ -353,7 +353,7 @@ describe('PrivacyGuardService.recordStructuredPayload', () => {
   });
 
   it('co-exists with internToolResultV4 and bypass in one receipt', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     const turnId = 't-s-mix';
     await svc.internToolResultV4({
       sessionId: 's',

@@ -1,6 +1,6 @@
 /**
  * #2046 — the identity guard on an agent's answers (spec 2042 INV-3, §5.5,
- * ADR-0013). Mandatory, fail-closed, independent of the fact verifier.
+ * ADR-0013). Mandatory, fail-closed, independent of the fact fact check.
  *
  * Streaming: text is released in complete sentences, each checked together
  * with all text released so far ({@link SentenceGate}). Once a check fails or
@@ -13,7 +13,7 @@
  * their text and no facts are learned from it, so no later turn recalls it.
  *
  * Only model prose is checked. A management-layer notice (`system`), the
- * verifier's withheld notice and the server-rendered data of the privacy
+ * fact check's withheld notice and the server-rendered data of the privacy
  * shield are not the agent's prose; for a privacy-rendered answer the model
  * layer sees the text with the restored values masked again.
  */
@@ -70,8 +70,8 @@ function isAgentProse(answer: {
   readonly answerSource?: string;
   readonly degraded?: true;
 }): boolean {
-  // The verifier's notice is the harness's own text, not the agent's prose.
-  if (answer.answerSource === 'verifier-blocked') return false;
+  // The fact check's notice is the harness's own text, not the agent's prose.
+  if (answer.answerSource === 'fact-check-blocked') return false;
   // ADR-0404 — a degraded turn's notice is the harness's turn-incomplete
   // text, not prose: rewriting or withholding it would drop the truth that a
   // tool already ran. An answer Privacy Shield v4 rendered is still checked.
@@ -282,7 +282,7 @@ export function withIdentityGuard<A extends ChatAgent>(
       }
       if (failure) return failure.outcome === 'blocked' ? startRewrite(failure, 0) : undefined;
       if (gate.releasedText.length > 0) return undefined;
-      // Nothing streamed through the gate (a verifier holds the preview until
+      // Nothing streamed through the gate (a fact check holds the preview until
       // the end): the draft is checked whole. A pass is not kept: `done`
       // checks what is delivered.
       const result = await emitter

@@ -1,5 +1,5 @@
 /**
- * WP-10 — memory jobs OUTSIDE a turn: `PrivacyGuardService.openStoredTextScope`
+ * WP-10 — memory jobs OUTSIDE a turn: `PrivacyShieldService.openStoredTextScope`
  * and the extras' jobs wired through it.
  *
  * A job that runs outside a turn (the inconsistency detector, topic-cluster
@@ -8,10 +8,10 @@
  * identity shapes of the C0 baseline, the operator deny-list and C1 when
  * configured, whatever `mask_user_prompt` says, through the run's own
  * surrogate map so an output a user reads gets the real values back.
- * Failure-closed: `blocked`, or a privacy guard without the member, skips the
+ * Failure-closed: `blocked`, or a privacy shield without the member, skips the
  * job's model call.
  *
- * Everything runs against the REAL privacy-guard service; values are synthetic.
+ * Everything runs against the REAL privacy-shield service; values are synthetic.
  */
 
 import { strict as assert } from 'node:assert';
@@ -22,7 +22,7 @@ import type {
   ConversationTurn,
   GraphNode,
   KnowledgeGraph,
-  PrivacyGuardService,
+  PrivacyShieldService,
   PrivacyStoredTextScope,
   PromptPiiDetector,
   PromptPiiSpan,
@@ -38,8 +38,8 @@ import {
   createInTurnJobPrivacy,
   createJobPrivacy,
 } from '@idaria/orchestrator-extras/dist/jobPrivacy.js';
-import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
-import { createStoredTextScope } from '@idaria/plugin-privacy-guard/dist/storedTextScope.js';
+import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield/dist/index.js';
+import { createStoredTextScope } from '@idaria/plugin-privacy-shield/dist/storedTextScope.js';
 
 const MAIL = 'jana.beispiel@firma.example';
 const NAME = 'Jana Beispielfrau';
@@ -88,14 +88,14 @@ function assertMaskedWire(call: unknown): void {
 }
 
 /** Prompt masking left at its shipped default (off); NAME on the deny-list. */
-function guardWithDenyList(): PrivacyGuardService {
-  return createPrivacyGuardService({
+function guardWithDenyList(): PrivacyShieldService {
+  return createPrivacyShieldService({
     readConfig: (key) => (key === 'custom_terms' ? NAME : undefined),
   });
 }
 
 /** A guard whose stored-text scope blocks every text. */
-function blockingGuard(): PrivacyGuardService {
+function blockingGuard(): PrivacyShieldService {
   return {
     ...guardWithDenyList(),
     openStoredTextScope: (): PrivacyStoredTextScope => ({
@@ -105,9 +105,9 @@ function blockingGuard(): PrivacyGuardService {
   };
 }
 
-/** A privacy guard that predates the stored-text member. */
-function olderGuard(): PrivacyGuardService {
-  const older: PrivacyGuardService = { ...guardWithDenyList() };
+/** A privacy shield that predates the stored-text member. */
+function olderGuard(): PrivacyShieldService {
+  const older: PrivacyShieldService = { ...guardWithDenyList() };
   delete older.openStoredTextScope;
   return older;
 }
@@ -132,7 +132,7 @@ function mkNode(id: string, props: Record<string, unknown>): GraphNode {
   return { id, type: 'MemorableKnowledge', props } as unknown as GraphNode;
 }
 
-describe('privacy-guard — openStoredTextScope', () => {
+describe('privacy-shield — openStoredTextScope', () => {
   it('masks identity values with mask_user_prompt off and restores them in the output', async () => {
     const scope = guardWithDenyList().openStoredTextScope!({ job: 'test-job' });
 
@@ -166,7 +166,7 @@ describe('privacy-guard — openStoredTextScope', () => {
   });
 
   it('masks C1 names and degrades to the baseline for the rest of the run when C1 fails', async () => {
-    const withC1 = createPrivacyGuardService({ c1Detector: namesC1('Max Mustermann') });
+    const withC1 = createPrivacyShieldService({ c1Detector: namesC1('Max Mustermann') });
     const named = await withC1.openStoredTextScope!({ job: 'c1' }).maskStoredText(
       'Max Mustermann hat angerufen',
     );
@@ -180,7 +180,7 @@ describe('privacy-guard — openStoredTextScope', () => {
         throw new Error('sidecar unreachable');
       },
     };
-    const scope = createPrivacyGuardService({ c1Detector: failingC1 }).openStoredTextScope!({
+    const scope = createPrivacyShieldService({ c1Detector: failingC1 }).openStoredTextScope!({
       job: 'c1-down',
     });
     const first = await scope.maskStoredText(STORED);

@@ -163,7 +163,7 @@ covers manifest, packaging and publishing to the [hub](https://hub.idaria.ai).
 
 - [Getting started](docs/getting-started.md): install, first run, optional features, troubleshooting
 - [Deployment](docs/deployment.md): Render, Fly.io, your own host, production secrets
-- [Trust & privacy](docs/trust-and-privacy.md): what the Privacy Shield, the verifier and receipts cover
+- [Trust & privacy](docs/trust-and-privacy.md): what the Privacy Shield, the fact check and receipts cover
 - [Architecture](docs/architecture.md): component map and request flow
 - [Creating plugins](docs/creating-plugins.md): scaffold, manifest, ZIP, publish
 - [Upgrading](docs/upgrading.md): migration steps per version

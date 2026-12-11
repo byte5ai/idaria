@@ -74,7 +74,7 @@ outside a turn are not covered.
 *Source: ADR 0095.*
 Tested by: `test/privacyReplayedAnswerMask.test.ts` › masks identity values with mask_user_prompt off · masks names through C1 and terms on the operator deny-list, with the flag off · degrades to the baseline when C1 fails, instead of blocking the replay
 Tested by: `test/orchestrator/promptMaskPipeline.test.ts` › turn N+2: a recalled answer with restored values is masked with mask_user_prompt off · turn N+1: a replayed answer is masked with mask_user_prompt off, the replayed user message is not · mid-turn steering (/chat/steer) is masked before it crosses the wire · masks main + fact-extraction LLM params, persists real values · turn N+1: a blocked replayed answer fails the turn closed before the model is called
-Tested by: `test/privacyVerifierProjection.test.ts` › masks identity values and identity shapes even with prompt masking off
+Tested by: `test/privacyFactCheckProjection.test.ts` › masks identity values and identity shapes even with prompt masking off
 Tested by: `test/privacySurrogateShapes.test.ts` › remaskKnownValues reverses every value the restore can put in, slugs included
 Tested by: `test/privacyRoleNounNotAName.test.ts` › re-mask: a case variant only as a whole word, the exact value anywhere
 Tested by: none for a shorter spelling of an echoed value staying unmasked

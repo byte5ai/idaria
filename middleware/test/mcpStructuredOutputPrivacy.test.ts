@@ -11,7 +11,7 @@
  *
  * REVISITED ON PURPOSE (#569). The sink now HAS a first consumer, and it is
  * accounting — NOT rendering. `index.ts` wires `structuredSink` to
- * `PrivacyGuardService.recordStructuredPayload`, which records a PII-free entry
+ * `PrivacyShieldService.recordStructuredPayload`, which records a PII-free entry
  * (tool + server + byte count + schema flag) into the turn's privacy receipt.
  * That closes #569: the sidecar fired beneath every dispatcher, so structured
  * content appeared in no receipt at all even though masking was never owed on
@@ -64,7 +64,7 @@
  * the payload never crosses it. What WAS owed, and was missing, is accounting —
  * an operator auditing the turn could not see the structured payload. That is
  * the NEW method on the published `@idaria/plugin-api` surface this file's
- * header now points at (`recordStructuredPayload`), with a privacy-guard
+ * header now points at (`recordStructuredPayload`), with a privacy-shield
  * implementation and boot wiring — shipped, PII-free, and pinned below. The
  * renderer that consumes the accounted payload is the remaining, separate half.
  *
@@ -460,7 +460,7 @@ describe('#547 structured-output sidecar vs. the privacy boundary (W5-2)', () =>
 
 /**
  * A minimal recorder that reproduces the boot sink's contract
- * (`index.ts` -> `PrivacyGuardService.recordStructuredPayload`) so the seam can
+ * (`index.ts` -> `PrivacyShieldService.recordStructuredPayload`) so the seam can
  * be exercised over the same real socket the block above uses. The point is not
  * the recorder — it is that the ACCOUNTING PAYLOAD the seam produces carries
  * only metadata, never the raw values the sidecar legitimately still holds.

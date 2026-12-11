@@ -10,7 +10,7 @@ import { parseRefreshSource, type RefreshFilter, type RefreshSort, type RefreshS
  * A plan is the ONE read query an agent turn used to fill a canvas table,
  * literal-stripped (literalStripping.ts) so every user of the instance can
  * reuse it. It becomes ACTIVE only after two agent turns solved the same
- * intent with a structurally identical plan, both not verifier-blocked and
+ * intent with a structurally identical plan, both not fact-check-blocked and
  * error-free; two consecutive fast-path execution failures deactivate it
  * again. Persisted as one schema-versioned JSON file in the plugin's own
  * memory scope, bounded (LRU by lastUsed), tolerant to a corrupt file.

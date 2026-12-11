@@ -3,7 +3,7 @@
  * but nothing produced it: no turn ever carried one. These tests pin the chain
  * from the capture filter's decision to the stream's `done` event, including
  * the three ways a `done` gets its Turn id: written inside the turn, committed
- * by a verifier, and written by the fast path.
+ * by a fact check, and written by the fast path.
  *
  * The chain runs on the real decorator, the real `SessionLogger` and the real
  * in-memory graph. All values are synthetic.
@@ -24,8 +24,8 @@ import { CaptureFilteringKnowledgeGraph } from '../packages/harness-orchestrator
 import { RequestTurnRecord } from '../packages/harness-orchestrator/src/requestTurnRecord.js';
 import { SessionLogger, type SessionLogEntry } from '../packages/harness-orchestrator/src/sessionLogger.js';
 import { TurnRecordWriter } from '../packages/harness-orchestrator/src/turnRecordWriter.js';
-import { withheldDone } from '../packages/harness-orchestrator/src/verifierDelivery.js';
-import { finishRequestDone } from '../packages/harness-orchestrator/src/verifierReentry.js';
+import { withheldDone } from '../packages/harness-orchestrator/src/factCheckDelivery.js';
+import { finishRequestDone } from '../packages/harness-orchestrator/src/factCheckReentry.js';
 import type { ToolReplayLedger } from '../packages/harness-orchestrator/src/toolReplayLedger.js';
 import { wrapChatAgentWithFastPath } from './_helpers/kernelBuiltHoldersSrc.js';
 import { Orchestrator } from './_helpers/kernelBuiltHolders.js';
@@ -322,7 +322,7 @@ describe('`done` carries the disclosure', () => {
           Promise.resolve({ kind: 'answer', text: 'rows', summary: 'rows', table: { kind: 'table' as const, columns: [], rows: [] }, tool: 'odoo_query', rows: 2, toolCalls: 1, ms: 30 }),
       }),
       logSession: (entry: SessionLogEntry) => logger.log(entry),
-      privacyGuarded: () => false,
+      privacyShielded: () => false,
       permittedTools: () => new Set(['odoo_query']),
       log: () => {},
     } as never);

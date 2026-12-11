@@ -36,7 +36,7 @@ import {
 import { labelProcessMemory } from '../../packages/harness-orchestrator/src/discretion/labelledProcessMemory.js';
 import { ServiceRegistry } from '../../src/platform/serviceRegistry.js';
 import { scriptedModel, text } from '../_helpers/replayTurnFixture.js';
-import { enforcedVerifiedStream } from '../../packages/harness-orchestrator/src/verifierDelivery.js';
+import { enforcedVerifiedStream } from '../../packages/harness-orchestrator/src/factCheckDelivery.js';
 import { answerWithheldText } from '../../packages/harness-orchestrator/src/discretion/disclosure.js';
 import { inKernelAgentTurn } from '../_helpers/kernelAgentTurnSrc.js';
 import { CliChatAgent, Orchestrator } from '../_helpers/kernelBuiltHoldersSrc.js';
@@ -516,7 +516,7 @@ describe('cards derived from a withheld answer stay back on the stream (#2198)',
   });
 });
 
-describe('the verifier releases nothing derived from a withheld answer (#2198)', () => {
+describe('the fact check releases nothing derived from a withheld answer (#2198)', () => {
   const kgInsert = { type: 'turn_annotation', channel: 'kg_insert', payload: { mk: 'P' } } as ChatStreamEvent;
 
   async function released(answer: string) {

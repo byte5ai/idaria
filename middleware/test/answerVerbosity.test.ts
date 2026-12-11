@@ -135,7 +135,7 @@ async function turnFor(
     nativeToolRegistry: new NativeToolRegistry(),
     nudgeRegistry: new InMemoryNudgeRegistry(),
     responseGuard: () => undefined,
-    privacyGuard: () => undefined,
+    privacyShield: () => undefined,
     ...(answerVerbosity ? { answerVerbosity } : {}),
   };
   const built = buildOrchestratorForAgent(
@@ -210,7 +210,7 @@ describe('buildAnswerVerbosityBlock', () => {
   });
 
   it('short levels trim the DATASET, not just the prose around it', () => {
-    // The privacy guard renders up to 50 rows server-side; a prose-only rule
+    // The privacy shield renders up to 50 rows server-side; a prose-only rule
     // would leave a 50-row table under a one-sentence answer.
     assert.match(buildAnswerVerbosityBlock('tldr'), /v4_top_n.*höchstens 5 Zeilen/);
     assert.match(buildAnswerVerbosityBlock('brief'), /v4_top_n.*höchstens 10 Zeilen/);
@@ -305,7 +305,7 @@ describe('per-turn pick (phase 3) — the user re-asks with a different size', (
         nativeToolRegistry: new NativeToolRegistry(),
         nudgeRegistry: new InMemoryNudgeRegistry(),
         responseGuard: () => undefined,
-        privacyGuard: () => undefined,
+        privacyShield: () => undefined,
         answerVerbosity: 'brief',
       },
     );

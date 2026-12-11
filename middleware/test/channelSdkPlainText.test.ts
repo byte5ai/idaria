@@ -57,7 +57,7 @@ describe('plain answer (criterion 29: telegram is plain text)', () => {
         { id: 'c2', speaker: jonas, text: 'Jonas konnte nicht antworten.', status: 'failed' },
       ],
       // none of these may leak into the plain text
-      verifier: { status: 'verified' },
+      factCheck: { status: 'verified' },
       disclaimer: 'unverified claims',
       followUps: [{ label: 'Mehr', prompt: 'Mehr bitte' }],
       agentsConsulted: [{ label: 'Jonas', status: 'success' }],
@@ -261,7 +261,7 @@ describe('answer details (criterion 29: reachable on demand, not in the body)', 
     const answer: SemanticAnswer = {
       text: 'Es sind 3 Rechnungen offen.',
       speaker: mira,
-      verifier: { status: 'verified' },
+      factCheck: { status: 'verified' },
       contributions: [{ id: 'c1', speaker: jonas, text: 'ok', status: 'delivered' }],
       privacyReceipt: { datasetsInterned: 1, fieldsMasked: 4, fieldsCleartext: 2, verbsExecuted: [], pseudonymProjectionUsed: false },
       answerSource: 'privacy-render',

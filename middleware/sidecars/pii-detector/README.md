@@ -2,15 +2,15 @@
 
 HTTP shim around [urchade/GLiNER](https://github.com/urchade/GLiNER)
 (Apache-2.0) running the `gliner_multi_pii-v1` multilingual PII fine-tune
-(Apache-2.0). It is the C1 transformer tier of the privacy guard (prompt
-masking, tool-error redaction and the answer verifier's evidence
+(Apache-2.0). It is the C1 transformer tier of the privacy shield (prompt
+masking, tool-error redaction and the fact check's evidence
 projection): it finds the PII classes regex structurally cannot detect — `person` names and free-form `address`es — in en/de/fr/es/it
 (the fine-tune's card does not list nl; the per-locale validation gate
 absorbs that honestly).
 
 The middleware posts raw text to `POST /detect`: the turn's prompt text while
 `mask_user_prompt` is on and, regardless of that flag, tool-error text and
-every evidence-judge request of the answer verifier (the restored claim plus
+every evidence-judge request of the fact check (the restored claim plus
 knowledge-graph evidence). The shim runs chunked GLiNER inference and answers
 scored spans. Enable in the middleware via `PRIVACY_C1_DETECTOR_URL` (see
 `docker-compose.pii-detector.yaml`). Sidecar unavailable ⇒ the middleware's
@@ -18,7 +18,7 @@ audited degrade-to-C0 path fires (`promptMaskDegraded`,
 `toolErrorRedactDegraded`) — never a silent unmasked pass-through.
 
 **This sidecar handles raw customer data** (prompt text, tool-error text,
-verifier evidence). It must only ever be reachable
+fact check evidence). It must only ever be reachable
 from the internal network (the compose overlay publishes no ports), it is
 stateless, and it never logs request text or span values — only lengths,
 counts, and durations.
@@ -46,7 +46,7 @@ requests queue for one slot. The optional request header
 `X-PII-Priority: interactive|background` picks the queue:
 
 - `interactive`: turn masking on the critical path of a chat turn (user
-  prompt, recalled tail, verifier projection, tool-error redaction). The
+  prompt, recalled tail, fact check projection, tool-error redaction). The
   middleware's shared C1 detector sends this by default.
 - `background`: stored-text masking for memory jobs and skeleton masking
   (`openStoredTextScope` → `storedTextScope.ts` rebinds the detector via
@@ -152,7 +152,7 @@ To bump the pin (model revision or the `gliner`/`onnxruntime` pins in
    (`docker build middleware/sidecars/pii-detector`), and re-run the smoke
    probe below.
 3. Re-run the 6-locale validation harness
-   (`harness-plugin-privacy-guard/src/validation/`) before any locale keeps
+   (`harness-plugin-privacy-shield/src/validation/`) before any locale keeps
    `mask_user_prompt` enabled on the new pin — detector quality is gated per
    locale, not assumed.
 

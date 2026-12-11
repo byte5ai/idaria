@@ -307,7 +307,7 @@ export class ConductorBuilderAgent {
       // default agent could not run the turn under the Privacy Shield.
       if (isPrivacyRefusalReply(text)) {
         throw new ConductorBuilderUnavailableError(
-          `builder Agent '${slug}' refused the turn under the Privacy Shield — the workflow builder is unavailable until that agent can run guarded turns`,
+          `builder Agent '${slug}' refused the turn under the Privacy Shield — the workflow builder is unavailable until that agent can run shielded turns`,
         );
       }
       const parsed = parseTurnResponse(text);

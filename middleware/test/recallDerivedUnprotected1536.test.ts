@@ -28,7 +28,7 @@ import { turnContext as srcTurnContext } from '../packages/harness-orchestrator/
 import type {
   KnowledgeGraph,
   MemorableKnowledgeIngest,
-  PrivacyGuardService,
+  PrivacyShieldService,
 } from '@idaria/plugin-api';
 
 import { runContract, seed, VECTOR, VIEWER } from './recallDerivedUnprotected1536Contract.js';
@@ -108,7 +108,7 @@ const noRowsPool = { query: async () => ({ rows: [] }) } as unknown as Pool;
 
 function guardHandle(bypassed: boolean) {
   const handle = createPrivacyTurnHandle({
-    service: { recordBypassedTool: async () => undefined } as unknown as PrivacyGuardService,
+    service: { recordBypassedTool: async () => undefined } as unknown as PrivacyShieldService,
     sessionId: 's',
     turnId: 't',
     resolveBypass: (tool: string) => (bypassed && tool === 'raw_tool' ? { pluginId: 'p' } : undefined),

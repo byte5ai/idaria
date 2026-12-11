@@ -67,8 +67,8 @@ const ALLOWED: Readonly<Record<string, string>> = {
   // False friends: a database role is a `kind: \'role\'` object of a plugin's database.
   'src/platform/pluginDataService.ts': 'database role',
   'test/pluginDataMemory.test.ts': 'database role',
-  // False friend: the privacy guard's "role nouns" (Geschäftsführer, Kollegin).
-  'packages/harness-plugin-privacy-guard/': '`hasRole` of role nouns',
+  // False friend: the privacy shield's "role nouns" (Geschäftsführer, Kollegin).
+  'packages/harness-plugin-privacy-shield/': '`hasRole` of role nouns',
 };
 
 function isAllowed(path: string): boolean {

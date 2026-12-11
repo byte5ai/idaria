@@ -272,11 +272,11 @@ test('a stored key with no probe history returns unverified, which the Hub must 
 test('findProviderKey returns a key stored in a later LLM-plugin scope and reports that scope', async () => {
   __clearVerificationCache();
   const vault = new InMemorySecretVault();
-  await vault.set('@idaria/verifier', providerApiKeyVaultKey('anthropic'), 'sk-verifier');
+  await vault.set('@idaria/fact-check', providerApiKeyVaultKey('anthropic'), 'sk-fact-check');
 
   const found = await findProviderKey(vault, 'anthropic');
   assert.deepEqual(found, {
-    scope: '@idaria/verifier',
-    apiKey: 'sk-verifier',
+    scope: '@idaria/fact-check',
+    apiKey: 'sk-fact-check',
   });
 });

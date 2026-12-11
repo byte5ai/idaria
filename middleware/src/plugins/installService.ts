@@ -53,7 +53,7 @@ import { checkPluginBoundary } from './pluginBoundary.js';
 import { retiredKindInstallMessage } from './retiredPluginKinds.js';
 import { readGrantGap } from './grantGap.js';
 import { extractTemplateDeclarations } from './manifestLoader.js';
-import { uninstallVoidsForceGuarded } from './privacyPosture.js';
+import { uninstallVoidsForceShielded } from './privacyPosture.js';
 import type { PluginCatalog, PluginCatalogEntry } from './manifestLoader.js';
 import { loadPluginTemplates } from './pluginTemplates.js';
 import type { PluginTemplateRegistrar } from './pluginTemplates.js';
@@ -1059,7 +1059,7 @@ export class InstallService {
     }
 
     if (
-      uninstallVoidsForceGuarded({
+      uninstallVoidsForceShielded({
         pluginId: agentId,
         installedRegistry: this.deps.registry,
         catalog: this.deps.catalog,
@@ -1067,8 +1067,8 @@ export class InstallService {
       })
     ) {
       throw new InstallError(
-        'install.privacy_guard_required',
-        `cannot uninstall '${agentId}' — it is the only Privacy Shield provider and IDARIA_PRIVACY_FORCE_GUARDED=true requires masking`,
+        'install.privacy_shield_required',
+        `cannot uninstall '${agentId}' — it is the only Privacy Shield provider and IDARIA_PRIVACY_FORCE_SHIELDED=true requires masking`,
         409,
       );
     }
@@ -1545,7 +1545,7 @@ export function extractSetupSchema(
   // Slice 2.5 — kernel-injected synthetic `_privacy_mode` field. Appears
   // on every plugin's install form regardless of whether the manifest
   // declares it. The operator picks how the orchestrator's dispatch hook
-  // should treat raw tool results from this plugin (`guarded` default,
+  // should treat raw tool results from this plugin (`shielded` default,
   // `bypass`, or `per_tool` for the advanced override). The chosen value
   // lands in `installedRegistry.get(id).config['_privacy_mode']` via the
   // standard `configure()` validation path and is read back at dispatch
@@ -1562,7 +1562,7 @@ export function extractSetupSchema(
     // by `resolveEffectivePrivacyMode` only when `_privacy_mode = 'per_tool'`;
     // the resolver tolerates both comma-separated strings (manual entry)
     // and arrays (programmatic API). Optional string field — operators
-    // using `guarded` or `bypass` simply leave it empty.
+    // using `shielded` or `bypass` simply leave it empty.
     fields.push(privacyBypassScopesField());
   }
   return { fields };
@@ -1573,7 +1573,7 @@ function pluginContributesTools(entry: PluginCatalogEntry): boolean {
   if (!manifest) return false;
   const kind = typeof manifest['kind'] === 'string' ? manifest['kind'] : '';
   // Channels never expose LLM-callable tools; everything else may. We
-  // err on the inclusive side — adding a guarded-by-default dropdown
+  // err on the inclusive side — adding a shielded-by-default dropdown
   // to a plugin without tools is harmless (the dispatch hook simply
   // never consults it). Excluding channels keeps the install UI tidy
   // for the most common no-tool case.
@@ -1650,7 +1650,7 @@ function privacyBypassScopesField(): InstallSetupField {
         'Komma- oder Leerzeichen-getrennte Liste von Tool-Namen, die bei ' +
         'Privacy Mode "Per-Tool" unmaskiert durchgelassen werden. Beispiel: ' +
         '"confluence_get_page, confluence_get_page_by_title". Tools die hier ' +
-        'NICHT stehen bleiben "guarded". Wird ignoriert wenn Privacy Mode auf ' +
+        'NICHT stehen bleiben "shielded". Wird ignoriert wenn Privacy Mode auf ' +
         '"Geschützt" oder "Bypass" steht.',
     },
   };
@@ -1658,7 +1658,7 @@ function privacyBypassScopesField(): InstallSetupField {
 
 function privacyModeLabel(value: string): string {
   switch (value) {
-    case 'guarded':
+    case 'shielded':
       return 'Geschützt (Default — Privacy Shield v4)';
     case 'bypass':
       return 'Bypass (Roh durchlassen — Operator übernimmt Verantwortung)';

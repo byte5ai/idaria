@@ -250,7 +250,7 @@ describe('#643 toSemanticAnswer — carrier wiring, read back off the produced a
   it('additive: unrelated fields are untouched by the disclosure fold', () => {
     const r: ChatTurnResult = {
       ...base,
-      verifier: {
+      factCheck: {
         badge: 'verified',
         status: 'approved',
         claimCount: 1,
@@ -262,7 +262,7 @@ describe('#643 toSemanticAnswer — carrier wiring, read back off the produced a
       },
     };
     const sa = toSemanticAnswer(r, {});
-    assert.equal(sa.verifier?.status, 'verified');
+    assert.equal(sa.factCheck?.status, 'verified');
     assert.match(sa.text, /KI-System/);
   });
 

@@ -8,7 +8,7 @@
 // The turn runs through the agent's own `ChatAgent` bundle, so everything
 // that makes it this agent's turn applies without being repeated here: the
 // identity prompt with the neutrality block, the model policy, the Privacy
-// Shield and its receipt, the verifier, the tool grants. `engineContext`
+// Shield and its receipt, the fact check, the tool grants. `engineContext`
 // travels as the turn's system hint, which the orchestrator places AFTER the
 // identity and masks like any other wire content.
 //

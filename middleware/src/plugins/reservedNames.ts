@@ -23,7 +23,7 @@ const exactReserved = new Set<string>([
   'query_calendar',
   // Bundle-capability + service names
   'chat_agent',
-  'verifier',
+  'factCheck',
   'memory',
   // Orchestrator-extras tools
   'extract_facts',

@@ -381,7 +381,7 @@ async function undoBatch(
         status: shown.status,
         batchId,
         entry,
-        plugin: change.guardId,
+        plugin: change.shieldId,
       },
     });
   }
@@ -493,7 +493,7 @@ export async function applyConfirmBatch(
         status: 'confirmed',
         batchId,
         entry: e.entry,
-        plugin: change.guardId,
+        plugin: change.shieldId,
         ...(basis !== undefined ? { basis } : {}),
         ...(origin?.declaredBy !== undefined ? { declaredBy: origin.declaredBy } : {}),
       },

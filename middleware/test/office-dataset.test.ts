@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert';
 import { Readable } from 'node:stream';
 import ExcelJS from 'exceljs';
 import type { TigrisStore } from '@idaria/diagrams';
-import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard';
+import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield';
 import { OfficeService, OfficeTool } from '@idaria/plugin-office';
 
 const SECRET = 'z'.repeat(32);
@@ -63,11 +63,11 @@ async function loadStoredWorkbook(store: InMemoryStore, toolOutput: string): Pro
   return wb;
 }
 
-// --- B1: privacy-guard resolver --------------------------------------------
+// --- B1: privacy-shield resolver --------------------------------------------
 
-describe('privacy-guard resolveDatasetForRender (B1)', () => {
+describe('privacy-shield resolveDatasetForRender (B1)', () => {
   it('interns rows and resolves the datasetId to full real rows in-turn', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     const turnId = 'turn-1';
     const rows = [
       { partner: 'Acme GmbH', amount: 100 },

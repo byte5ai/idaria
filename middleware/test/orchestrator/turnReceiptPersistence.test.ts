@@ -2,7 +2,7 @@
  * #757 — orchestrator-side wiring: a receipt that reaches the user also
  * reaches the persistent store, and a failing store never fails the turn.
  *
- * Setup mirrors `promptMaskPipeline.test.ts`: the REAL privacy-guard service
+ * Setup mirrors `promptMaskPipeline.test.ts`: the REAL privacy-shield service
  * with `mask_user_prompt` forced on produces a real receipt (masked email
  * span) on a real `runTurn`; the store is a fake capturing `record()` calls.
  */
@@ -18,7 +18,7 @@ import type {
 } from '@idaria/llm-provider';
 import { NativeToolRegistry } from '@idaria/orchestrator';
 import type { TurnReceiptRecordInput } from '@idaria/plugin-api';
-import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield/dist/index.js';
 import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 const providerCapabilities = {
@@ -32,8 +32,8 @@ const providerCapabilities = {
 
 const RAW_EMAIL = 'anna.schmidt@firma.de';
 
-function maskingService(): ReturnType<typeof createPrivacyGuardService> {
-  return createPrivacyGuardService({
+function maskingService(): ReturnType<typeof createPrivacyShieldService> {
+  return createPrivacyShieldService({
     readConfig: (key: string) => (key === 'mask_user_prompt' ? 'on' : undefined),
   });
 }
@@ -87,7 +87,7 @@ function buildOrch(store: {
     domainTools: [],
     nativeToolRegistry: new NativeToolRegistry(),
     sessionLogger,
-    privacyGuard: () => maskingService(),
+    privacyShield: () => maskingService(),
     turnReceiptStore: () => store,
   });
 }
@@ -223,7 +223,7 @@ describe('#757 turn-receipt persistence — orchestrator wiring', () => {
       nativeToolRegistry: registry,
       sessionLogger,
       // Prompt masking stays OFF: the tool error is the turn's only activity.
-      privacyGuard: () => createPrivacyGuardService(),
+      privacyShield: () => createPrivacyShieldService(),
       turnReceiptStore: () => ({
         record: async (entry: TurnReceiptRecordInput) => {
           recorded.push(entry);
@@ -264,7 +264,7 @@ describe('#757 turn-receipt persistence — orchestrator wiring', () => {
       domainTools: [],
       nativeToolRegistry: new NativeToolRegistry(),
       sessionLogger,
-      privacyGuard: () => maskingService(),
+      privacyShield: () => maskingService(),
       // deliberately: no turnReceiptStore option
     });
     const result = await orch.runTurn({

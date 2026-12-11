@@ -1,11 +1,11 @@
 /**
- * Spec 2042 §5.10, §6 criterion 37 — "the agent runtime, verifier and fast
+ * Spec 2042 §5.10, §6 criterion 37 — "the agent runtime, fact check and fast
  * lane keep working through the gateway".
  *
  * With the gateway in `enforce`, a model call outside any execution context
  * is refused. `withAgentTurnExecution` is the outermost layer of every
  * agent's chat agent, so what runs before the loop (the fast lane's triage),
- * the loop itself, what runs after it (the verifier's scorers) and the
+ * the loop itself, what runs after it (the fact check's scorers) and the
  * `claude-cli` runtime (which opens no turn scope of its own) all run as the
  * agent's turn and are admitted.
  */
@@ -35,16 +35,16 @@ const ask = (provider: LlmProvider, text: string): Promise<unknown> =>
 
 /**
  * A chat agent shaped like the runtime around the loop: the fast lane's
- * triage call before it, the loop's call, the verifier's scorer after it.
+ * triage call before it, the loop's call, the fact check's scorer after it.
  */
-function laneLoopVerifierAgent(provider: LlmProvider, seen: string[]): ChatAgent {
+function laneLoopFactCheckAgent(provider: LlmProvider, seen: string[]): ChatAgent {
   const run = async (): Promise<SemanticAnswer> => {
     await ask(provider, 'fast lane triage');
     seen.push(`triage:${currentExecutionContext()?.agentSlug ?? 'none'}`);
     await ask(provider, 'agent loop');
     seen.push(`loop:${currentExecutionContext()?.agentSlug ?? 'none'}`);
-    await ask(provider, 'verifier scorer');
-    seen.push(`verifier:${currentExecutionContext()?.agentSlug ?? 'none'}`);
+    await ask(provider, 'fact check scorer');
+    seen.push(`fact check:${currentExecutionContext()?.agentSlug ?? 'none'}`);
     return { text: 'answer' } as SemanticAnswer;
   };
   return {
@@ -92,16 +92,16 @@ function fakeCliAgent(): { readonly agent: CliChatAgent; readonly spawned: () =>
 }
 
 describe('agent turns under the gateway in enforce (criterion 37)', () => {
-  it('criterion 37: the fast lane, the agent loop and the verifier keep working through the gateway in enforce', async () => {
+  it('criterion 37: the fast lane, the agent loop and the fact check keep working through the gateway in enforce', async () => {
     setModelGatewayMode('enforce');
     const model = scriptedModel();
     model.script({ text: 'triage' }, { text: 'loop' }, { text: 'verdict' });
     const seen: string[] = [];
-    const agent = withAgentTurnExecution(laneLoopVerifierAgent(model.provider, seen), 'sales');
+    const agent = withAgentTurnExecution(laneLoopFactCheckAgent(model.provider, seen), 'sales');
 
     const answer = await agent.chat({ userMessage: 'hi' } as ChatTurnInput);
     assert.equal(answer.text, 'answer');
-    assert.deepEqual(seen, ['triage:sales', 'loop:sales', 'verifier:sales']);
+    assert.deepEqual(seen, ['triage:sales', 'loop:sales', 'fact check:sales']);
     assert.equal(model.requests.length, 3);
 
     // The streaming path too.
@@ -117,7 +117,7 @@ describe('agent turns under the gateway in enforce (criterion 37)', () => {
     const model = scriptedModel();
     model.script({ text: 'triage' });
     await assert.rejects(
-      laneLoopVerifierAgent(model.provider, []).chat({ userMessage: 'hi' } as ChatTurnInput),
+      laneLoopFactCheckAgent(model.provider, []).chat({ userMessage: 'hi' } as ChatTurnInput),
       (err: unknown) => isModelCallNotCovered(err),
     );
     assert.equal(model.requests.length, 0);

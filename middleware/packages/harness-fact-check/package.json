@@ -1,0 +1,23 @@
+{
+  "name": "@idaria/fact-check",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "description": "Fact check tool-set for idaria. Bundles FactCheckService + FactCheckPipeline + ClaimExtractor + DeterministicChecker + EvidenceJudge + GraphEvidenceFetcher + FactCheckStore + TriggerRouter + FailureReplayDetector + CorrectionPrompt. Consumes the kernel capability knowledgeGraph (and graphPool for FactCheckStore writes) via ctx.services.get instead of direct construction.",
+  "license": "MIT",
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "@idaria/llm-provider": "*",
+    "@idaria/plugin-api": "*",
+    "@idaria/usage-telemetry": "*",
+    "pg": "^8.13.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

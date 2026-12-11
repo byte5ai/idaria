@@ -20,7 +20,7 @@ import { boundTurnSearch } from '../src/platform/pluginContext.js';
 import { ContextRetriever } from '@idaria/orchestrator-extras';
 import { createSessionBriefingService } from '@idaria/orchestrator-extras/dist/index.js';
 import { SESSION_SUMMARY_MARKER } from '@idaria/orchestrator-extras/dist/sessionSummaryGenerator.js';
-import type { PrivacyGuardService, TurnIngest } from '@idaria/plugin-api';
+import type { PrivacyShieldService, TurnIngest } from '@idaria/plugin-api';
 import { inKernelAgentTurn } from './_helpers/kernelAgentTurn.js';
 
 function turn(
@@ -212,7 +212,7 @@ describe('#1507 privacy handle reports a bypass', () => {
     return createPrivacyTurnHandle({
       service: {
         recordBypassedTool: async () => undefined,
-      } as unknown as PrivacyGuardService,
+      } as unknown as PrivacyShieldService,
       sessionId: 's',
       turnId: 't',
       resolveBypass: (name) =>
@@ -345,7 +345,7 @@ describe('#1507 a plugin turn search follows the turn shield', () => {
         ...(shielded
           ? {
               privacyHandle: createPrivacyTurnHandle({
-                service: {} as unknown as PrivacyGuardService,
+                service: {} as unknown as PrivacyShieldService,
                 sessionId: 's',
                 turnId: 't',
               }),

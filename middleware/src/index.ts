@@ -127,7 +127,7 @@ import { installConductorActionScope, installWorkflowStepTurns } from './conduct
 import { wireConductor, AwaitNotFoundError, AwaitNotPendingError, AwaitResponderNotHolderError, ConductorGroupStore, ConductorEphemeralAttachmentsStore, ambientTurnFrom, createDiscussionsCapability, bindEphemeralRunsToCaller } from './conductor/index.js';
 import { agentGrantedSystems } from './conductor/runDiscretion.js';
 import { createMissReportRoutes } from './privacy/missReportRoutes.js';
-import { readNonPersonalFieldsConfig } from './privacy/fieldClassification/guardConfig.js';
+import { readNonPersonalFieldsConfig } from './privacy/fieldClassification/shieldConfig.js';
 import {
   createFieldClassificationScheduler,
   recomputeFieldClassification,
@@ -419,7 +419,7 @@ import {
 } from './mcp/publicMcpKeyBindingCascade.js';
 import {
   PRIVACY_REDACT_SERVICE_NAME,
-  type PrivacyGuardService,
+  type PrivacyShieldService,
 } from '@idaria/plugin-api';
 import {
   createOptionalSession,
@@ -530,6 +530,7 @@ import {
   PendingFlowStore,
 } from './plugins/oauth/index.js';
 import { blockRetiredAgentPlugins, noRuntimeError } from './plugins/retiredAgentPlugins.js';
+import { migrateSafetyPluginFiles, migrateSafetyPluginVault } from './plugins/safetyPluginRename.js';
 import { invokeDeclaredAction, pluginToolOwner } from './platform/pluginToolInvoker.js';
 import { createWorkflowResultPurge, type WorkflowResultPurge } from './conductor/typedResultPurge.js';
 import { JobScheduler } from './plugins/jobScheduler.js';
@@ -1008,7 +1009,7 @@ async function main(): Promise<void> {
   // register into them during the activation sequence further down. Today
   // only the ServiceRegistry participates in the happy path (plumbed into
   // every createPluginContext call) — the others are infrastructure waiting
-  // for Phase 1+ consumers (KG, Verifier, uploaded plugin packages).
+  // for Phase 1+ consumers (KG, Fact check, uploaded plugin packages).
   const serviceRegistry = new ServiceRegistry();
   // Kernel-held facades (ADR-0408): no plugin may provide, wrap or replace
   // these names. Reserved before ANY plugin is activated — a plugin that
@@ -1469,7 +1470,7 @@ async function main(): Promise<void> {
   // inside the SDK instead of surfacing as a failed turn.
   //
   // OB-61: apiKey may be empty when the operator boots without ENV and
-  // hasn't completed /setup yet. The orchestrator + verifier + extras
+  // hasn't completed /setup yet. The orchestrator + fact check + extras
   // plugins each build their own per-plugin client from the vault, so
   // the path that would actually hit this shared client (LocalHelper
   // inner calls / Teams) is only reachable AFTER the orchestrator has
@@ -1653,6 +1654,16 @@ async function main(): Promise<void> {
 
   const secretVault = new FileSecretVault(VAULT_PATH, masterKey.key);
   await secretVault.load();
+  // The Privacy Shield and fact check plugins got new ids: their vault scopes
+  // move before anything reads the vault, their registry entries and
+  // uninstall marks before the registry loads (`safetyPluginRename.ts`).
+  // Without this both would be seeded as fresh installs: protection off.
+  await migrateSafetyPluginVault(secretVault, (m) => { console.log(m); });
+  await migrateSafetyPluginFiles({
+    installedRegistryPath: INSTALLED_REGISTRY_PATH,
+    builtInOptOutsPath: builtInOptOutsPathFor(INSTALLED_REGISTRY_PATH),
+    log: (m) => { console.log(m); },
+  });
 
   // Session signing key lives in the vault (`core:auth` scope). First boot
   // generates; every subsequent boot reuses the same key so outstanding
@@ -1915,7 +1926,7 @@ async function main(): Promise<void> {
   // #1080 — created here, before the provider-plugin boot loop below, so the
   // catalog register/unregister helpers can invalidate it.
   // #2240 / ADR-0215 — the ONE pool of the system functions: the orchestrator,
-  // the verifier and orchestrator-extras build their providers from it, so a
+  // the fact check and orchestrator-extras build their providers from it, so a
   // key rotation (vault write → `invalidate` below) reaches all of them.
   const kernelProviderPool = createLlmProviderPool({
     getSecret: (k) => secretVault.get(KERNEL_PROVIDER_CREDENTIAL_SCOPE, k),
@@ -2004,7 +2015,7 @@ async function main(): Promise<void> {
     // #1451 — the catalog restores a BUNDLED descriptor the plugin had
     // shadowed, so the id is a live provider again. Heal the consumers the way
     // the install path does: the restored models are an offline seed (discovery
-    // ran against the plugin's catalog), and orchestrator, verifier and extras
+    // ran against the plugin's catalog), and orchestrator, fact check and extras
     // still hold what they resolved while the plugin was installed. Kept
     // OUTSIDE the catch above so a throw in the healing itself is visible
     // rather than read as "malformed manifest".
@@ -2660,7 +2671,7 @@ async function main(): Promise<void> {
     // it resolved.
     onActivating: (agentId) => classDefaultRebuilder.noteActivated(agentId),
     onActivated: async (entry, packagePath) => {
-      // Debounced; never per chat turn. Covers the privacy guard itself and
+      // Debounced; never per chat turn. Covers the privacy shield itself and
       // every tool plugin whose fields it may observe.
       fieldClassificationTriggerRef?.(`activated ${entry.plugin.id}`);
       if (entry.plugin.id === '@idaria/orchestrator') {
@@ -3184,7 +3195,7 @@ async function main(): Promise<void> {
     builtInOptOuts,
   });
   // #2240 / ADR-0215 — provider API keys live in the kernel scope only; the
-  // verifier's and extras' own copies (the old three-scope fan-out, the env
+  // fact check's and extras' own copies (the old three-scope fan-out, the env
   // seeding above) move there before any plugin activates. Idempotent.
   await consolidateProviderCredentials(secretVault);
 
@@ -3410,7 +3421,7 @@ async function main(): Promise<void> {
     humanNameDirectory.snapshot(),
   );
   // #2191 / #2192 — `agentNames@1`: the roster's agent names minus every name
-  // an active user bears, never masked by the privacy guard. Published before
+  // an active user bears, never masked by the privacy shield. Published before
   // plugin activation like `humanNames@1`; `null` until the registry is up.
   serviceRegistry.provide<AgentNamesProvider>(
     AGENT_NAMES_SERVICE_NAME,
@@ -4147,7 +4158,7 @@ async function main(): Promise<void> {
 
   // S+10-4a: capability-flip — the @idaria/orchestrator plugin's
   // activate() owns Orchestrator + 5 native-tools + ChatSessionStore +
-  // SessionLogger + (optional) VerifierService construction and publishes
+  // SessionLogger + (optional) FactCheckService construction and publishes
   // the bundle as `chatAgent@1`. Kernel late-resolves it here.
   //
   // Without `anthropic_api_key` set in the orchestrator-plugin's setup,
@@ -4257,7 +4268,7 @@ async function main(): Promise<void> {
         );
         return;
       }
-      const privacy = serviceRegistry.get<PrivacyGuardService>(
+      const privacy = serviceRegistry.get<PrivacyShieldService>(
         PRIVACY_REDACT_SERVICE_NAME,
       );
       // Feature-detected: a privacy provider that predates #569 (or none
@@ -5362,11 +5373,11 @@ async function main(): Promise<void> {
     getRegistry,
     nativeToolRegistry,
     // Resolved LIVE from the service registry, the same late-bound pattern the
-    // orchestrator plugin uses: installing the privacy-guard plugin takes effect
+    // orchestrator plugin uses: installing the privacy-shield plugin takes effect
     // without a restart, and — the direction that matters here — uninstalling it
     // closes the endpoint's tool calls immediately rather than on next boot.
     getPrivacyService: () =>
-      serviceRegistry.get<PrivacyGuardService>(PRIVACY_REDACT_SERVICE_NAME),
+      serviceRegistry.get<PrivacyShieldService>(PRIVACY_REDACT_SERVICE_NAME),
   });
 
   // Chat-sessions CRUD behind `requireAuth` — sessions may contain
@@ -6622,7 +6633,7 @@ async function main(): Promise<void> {
   };
 
   // Phase 1b (issue #436) — resolves the skill-verdict LLM instruction-intent
-  // verifier lazily, on each explicit-trigger request, so a runtime provider
+  // fact check lazily, on each explicit-trigger request, so a runtime provider
   // switch (or a not-yet-configured API key) is picked up without a restart.
   // Mirrors `defaultResolveLlm` in issues/issuesRouter.ts (resolved fresh per
   // call, no caching, same as that router). Returns undefined (never throws)
@@ -7788,7 +7799,7 @@ async function main(): Promise<void> {
     // #761 — the verification surface over the chain: server-side verify
     // (incl. the #758 premature-deletion check against the checkpoint
     // timeline) and the signed JSONL export the zero-dependency offline
-    // verifier (scripts/verify-audit-export.mjs) validates WITHOUT trusting
+    // fact check (scripts/verify-audit-export.mjs) validates WITHOUT trusting
     // this server.
     app.use(
       '/api/v1/operator/provenance',
@@ -7968,7 +7979,7 @@ async function main(): Promise<void> {
         anthropicKeyConsumers: [
           '@idaria/orchestrator',
           '@idaria/orchestrator-extras',
-          '@idaria/verifier',
+          '@idaria/fact-check',
         ],
         // Slice 1b-channel-web — on each login (local + entra), resolve
         // (or create) the KG User-Cluster + ChannelIdentity and cache
@@ -8381,7 +8392,7 @@ async function main(): Promise<void> {
     }).then((m) => m.default as { dependencies?: Record<string, string> });
     // Merge workspace packages into hostDependencies so the upload-side
     // peer-dep validation knows the core @idaria/* packages (channel-sdk,
-    // plugin-api, orchestrator, diagrams, embeddings, memory, verifier,
+    // plugin-api, orchestrator, diagrams, embeddings, memory, fact check,
     // knowledge-graph-{inmemory,neon}, orchestrator-extras, …) are baked
     // into the image and resolve via /app/node_modules at runtime.
     // Without this, every ZIP upload that peer-depends on a kernel package
@@ -8605,12 +8616,12 @@ async function main(): Promise<void> {
   );
   console.log('[middleware] vault-status endpoint ready at /api/v1/admin/vault-status (auth: required)');
 
-  // #1556 follow-up — field classification for the privacy guard's
+  // #1556 follow-up — field classification for the privacy shield's
   // `non_personal_fields`: candidates from the guard's field observations,
   // classified (Odoo schema + detector verdicts + schema-only model verdict)
   // and shown to admins, who confirm every entry. Recompute runs on plugin
   // (de)activation, every 6 h and on POST /recompute — never per chat turn —
-  // and writes config only through the auto-approval step (privacy guard
+  // and writes config only through the auto-approval step (privacy shield
   // setting `auto_approve_non_personal`, default on; migration 0066): the
   // narrow set of fields `autoApprove.ts` defines, audited per field as
   // `system:auto-classifier`. Postgres-only (migrations 0065/0066).
@@ -10219,9 +10230,9 @@ async function main(): Promise<void> {
 // runtime's loadSystemPrompt() concatenates those manifest-declared
 // prompt-partials in front of the playbook body, replacing this helper.
 
-// `buildVerifierService` (kernel-side) was removed in S+10-4a — the
+// `buildFactCheckService` (kernel-side) was removed in S+10-4a — the
 // @idaria/orchestrator plugin's activate() now owns the wrap
-// against the verifier@1 bundle and publishes the verifier-wrapped
+// against the factCheck@1 bundle and publishes the fact-check-wrapped
 // agent as `chatAgent@1.agent`.
 
 main().catch((err) => {

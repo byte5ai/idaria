@@ -197,13 +197,13 @@ export interface PrivacyReceipt {
    * Slice 2.5 — tools whose raw results bypassed the data-plane boundary
    * this turn, per the operator's per-plugin `_privacy_mode` setting.
    * Absent / empty when no bypass fired (the universal default is
-   * `guarded`). PII-free: entries carry tool name + plugin id + a byte
+   * `shielded`). PII-free: entries carry tool name + plugin id + a byte
    * count, never a raw value.
    */
   readonly bypassedTools?: readonly BypassedToolEntry[];
   /**
    * #1556 — fields the model received in clear because the operator listed
-   * them as non-personal (privacy-guard setting `non_personal_fields`), one
+   * them as non-personal (privacy-shield setting `non_personal_fields`), one
    * entry per tool and field. Absent when no such rule applied this turn.
    * PII-free: tool name and field path only, never a value.
    */
@@ -253,13 +253,13 @@ export interface PrivacyReceipt {
    */
   readonly structuredPayloads?: readonly StructuredPayloadEntry[];
   /**
-   * The answer verifier's post-turn model requests (claim extraction,
+   * The fact check's post-turn model requests (claim extraction,
    * evidence judging), gated by this turn's privacy view. Kept apart from
    * `maskedPromptSpans`, which covers only the turn's own model calls. Absent
-   * when the verifier sent nothing for this turn. PII-free: a request count
+   * when the fact check sent nothing for this turn. PII-free: a request count
    * plus span TYPE + detector id, never a value.
    */
-  readonly verifierEgress?: VerifierEgressSummary;
+  readonly verifierEgress?: FactCheckEgressSummary;
   /**
    * Tool errors a dispatch seam withheld, redacted or passed this turn (see
    * {@link ToolErrorEntry}). Absent / empty when no tool failed. PII-free:
@@ -292,14 +292,14 @@ export interface PrivacyNameDetectorStatus {
 }
 
 /**
- * Accounting for the answer verifier's model requests on one turn. The
- * verifier runs after the turn produced its answer but before the receipt
+ * Accounting for the fact check's model requests on one turn. The
+ * fact check runs after the turn produced its answer but before the receipt
  * is finalised, so these requests belong to the same receipt.
  */
-export interface VerifierEgressSummary {
-  /** Model requests the verifier sent under this turn's privacy view. */
+export interface FactCheckEgressSummary {
+  /** Model requests the fact check sent under this turn's privacy view. */
   readonly requests: number;
-  /** Spans replaced with placeholders in verifier-bound text. */
+  /** Spans replaced with placeholders in fact-check-bound text. */
   readonly maskedSpans: readonly PromptMaskedSpanInfo[];
 }
 
@@ -327,7 +327,7 @@ export interface PrivacyToolResultV4Request {
    * The tool call input as dispatched to the handler (1.44.0). Optional:
    * kept server-side, turn-scoped, as the dataset's provenance — so a
    * consumer can learn WHICH call produced a dataset
-   * ({@link PrivacyGuardService.datasetProvenance}). Never serialized to an
+   * ({@link PrivacyShieldService.datasetProvenance}). Never serialized to an
    * LLM. Absent ⇒ the dataset simply has no provenance.
    */
   readonly toolInput?: unknown;
@@ -344,7 +344,7 @@ export interface PrivacyToolResultV4Request {
    * Spec 2042 §5.10 (1.83.0) — the tool's declared PII fields
    * (`ToolRegistrationOptions.piiFields`): masked in the digest whatever the
    * classifier says. Absent ⇒ the classifier alone decides. Honoured by the
-   * bundled privacy guard; another `privacy.redact@1` provider may ignore it.
+   * bundled privacy shield; another `privacy.redact@1` provider may ignore it.
    */
   readonly piiFields?: readonly ToolPIIField[];
 }
@@ -475,7 +475,7 @@ export interface PrivacyRenderedAnswer {
   /**
    * The directive's `prose` exactly as the model wrote it — PII-free, in the
    * turn's masked space — or `''` when it wrote none. A provider sets it on
-   * every rendered answer. The answer verifier checks this, never `text`;
+   * every rendered answer. The fact check checks this, never `text`;
    * the cell values in `text` are materialized from the turn's interned
    * tool results (system data). Column labels and a rank header are model
    * text too, but are not part of it. Absent only from a provider that
@@ -598,7 +598,7 @@ export interface PromptPiiSpan {
 
 /**
  * Pluggable prompt-PII detector seam (#361). C0 is the deterministic regex
- * baseline shipped with the privacy-guard plugin; C1 is the transformer
+ * baseline shipped with the privacy-shield plugin; C1 is the transformer
  * ensemble slot (Piiranha / GLiNER) — wired only after the committed
  * validation harness passes its documented recall gates for a locale.
  */
@@ -617,11 +617,11 @@ export interface PromptMaskedSpanInfo {
 /**
  * Which model egress a masked text is bound for. `turn` (the default) is the
  * turn's own model calls; its spans aggregate into
- * `PrivacyReceipt.maskedPromptSpans`. `verifier` is the answer verifier's
+ * `PrivacyReceipt.maskedPromptSpans`. `fact-check` is the fact check's
  * post-turn requests; its spans aggregate into `PrivacyReceipt.verifierEgress`
- * and every non-blocked call counts as one verifier request.
+ * and every non-blocked call counts as one fact check request.
  */
-export type PrivacyEgressStage = 'turn' | 'verifier';
+export type PrivacyEgressStage = 'turn' | 'fact-check';
 
 export interface PrivacyPromptMaskRequest {
   readonly sessionId: string;
@@ -660,17 +660,17 @@ export interface PrivacyPromptMaskRequest {
 export type PrivacyPromptOrigin = 'message' | 'context';
 
 /**
- * Text the answer verifier composed from REAL values (a restored claim plus
- * the evidence it is judged against), bound for the verifier's model.
+ * Text the fact check composed from REAL values (a restored claim plus
+ * the evidence it is judged against), bound for the fact check's model.
  * Projected through the turn's surrogate map whether or not the operator
  * enabled `mask_user_prompt`: evidence comes from the knowledge graph, and
  * the turn itself only ever showed that data to its model as an interned
  * digest.
  */
-export interface PrivacyVerifierProjectionRequest {
+export interface PrivacyFactCheckProjectionRequest {
   readonly sessionId: string;
   readonly turnId: string;
-  /** The real, verifier-composed text. */
+  /** The real, fact-check-composed text. */
   readonly text: string;
   /**
    * Values the caller knows identify a person or record (an evidence node's
@@ -736,7 +736,7 @@ export type PrivacyStoredTextPriority = 'interactive' | 'background';
 
 /**
  * The privacy scope of one job run
- * ({@link PrivacyGuardService.openStoredTextScope}). It holds the run's own
+ * ({@link PrivacyShieldService.openStoredTextScope}). It holds the run's own
  * surrogate map, so nothing outlives the object and there is nothing to
  * finalize; no turn receipt books its spans.
  */
@@ -834,11 +834,11 @@ export type PrivacyToolErrorRedactResult =
 /**
  * Service surface published by the `privacy.redact@1` provider plugin.
  */
-/** #1528 — options of `PrivacyGuardService.countUnresolvedSurrogates`. */
+/** #1528 — options of `PrivacyShieldService.countUnresolvedSurrogates`. */
 export interface UnresolvedSurrogateCountOptions {
   /** Count a date or amount literal whose value cannot be read (or a
    *  placeholder with none) as a hit. Default `true`, fail closed for the
-   *  answer verifier; `false` for a notice to the user. */
+   *  fact check; `false` for a notice to the user. */
   readonly unreadableLiterals?: boolean;
   /**
    * #2296 (1.112.0) — also count surrogates of the reserved shapes the shield
@@ -850,7 +850,7 @@ export interface UnresolvedSurrogateCountOptions {
   readonly reservedShapes?: boolean;
 }
 
-export interface PrivacyGuardService {
+export interface PrivacyShieldService {
   /**
    * Privacy Shield v4 — intern a raw tool result server-side behind a
    * `datasetId` and return the identity-free digest text to use as the
@@ -1010,9 +1010,9 @@ export interface PrivacyGuardService {
    */
   restoreToolInputValues?(turnId: string, text: string): string;
   /**
-   * Project a verifier-composed text through this turn's surrogate map —
+   * Project a fact-check-composed text through this turn's surrogate map —
    * always on, independent of `mask_user_prompt` (see
-   * {@link PrivacyVerifierProjectionRequest}). Never returns `disabled`;
+   * {@link PrivacyFactCheckProjectionRequest}). Never returns `disabled`;
    * `blocked` means the text must not be sent (a real value in it collides
    * with a surrogate already minted this turn, detection failed, or a
    * residual span survived). Recorded under `verifierEgress`.
@@ -1020,8 +1020,8 @@ export interface PrivacyGuardService {
    * Optional so alternative privacy providers (and test stubs) stay
    * compilable; a caller without it must not send evidence at all.
    */
-  projectVerifierText?(
-    request: PrivacyVerifierProjectionRequest,
+  projectFactCheckText?(
+    request: PrivacyFactCheckProjectionRequest,
   ): Promise<PrivacyPromptMaskResult>;
   /**
    * Mask an answer a channel replays as chat history (see
@@ -1096,7 +1096,7 @@ export interface PrivacyGuardService {
    * lets the receipt report `identityValuesOnWire`: personal-identity values
    * the user named themselves. Returns `undefined` when the shield did
    * nothing this turn — no dataset interned, no bypass, no structured
-   * output, no masked prompt span, no answer-verifier request, no tool error
+   * output, no masked prompt span, no fact-check request, no tool error
    * handled (nothing to report). Idempotent — a second call with the same
    * `turnId` returns `undefined`.
    */
@@ -1111,7 +1111,7 @@ export interface PrivacyGuardService {
    */
   takeFieldObservations?(): readonly FieldObservation[];
   /**
-   * Vet the privacy guard's bounded in-memory value sample of a field with
+   * Vet the privacy shield's bounded in-memory value sample of a field with
    * its own detectors (C0 identity shapes + the operator deny-list, C1 when
    * configured, also at a lower "near-miss" threshold) and drop the sample.
    * Only the verdict leaves the plugin.

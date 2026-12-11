@@ -100,7 +100,7 @@ services:
         value: https
 
 databases:
-  # --- Postgres + pgvector (knowledge graph, routines, verifier store) -----
+  # --- Postgres + pgvector (knowledge graph, routines, fact check store) -----
   # Migrations run automatically on the middleware's first boot, including
   # CREATE EXTENSION IF NOT EXISTS vector (supported on Render Postgres).
   - name: idaria-postgres

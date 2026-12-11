@@ -12,7 +12,7 @@ import type { PluginCatalog } from '../plugins/manifestLoader.js';
  * a local-dev package claiming one of these ids gets the bounded form, as it
  * inherits no legacy grant either (#789).
  *
- * Not on the list, by decision (ADR-0044): `@idaria/verifier` (reads master
+ * Not on the list, by decision (ADR-0044): `@idaria/fact-check` (reads master
  * data through `findEntities` only), `@idaria/plugin-plan-runner` (its own
  * plans; processes like the process tools), `@idaria/diagrams` (`_brand`).
  */

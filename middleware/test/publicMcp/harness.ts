@@ -45,7 +45,7 @@ import type {
   ToolDispatchResult,
 } from '@idaria/orchestrator';
 import { isWriteCapableTool } from '@idaria/plugin-api';
-import type { PrivacyGuardService, WriteCapability } from '@idaria/plugin-api';
+import type { PrivacyShieldService, WriteCapability } from '@idaria/plugin-api';
 
 import { publicPaths, STATIC_PUBLIC_PATHS } from '../../src/auth/publicPaths.js';
 import { createRequireAuth } from '../../src/auth/requireAuth.js';
@@ -269,7 +269,7 @@ export function realDispatcher(
 }
 
 /**
- * A `PrivacyGuardService` stub that genuinely masks.
+ * A `PrivacyShieldService` stub that genuinely masks.
  *
  * `mask` replaces every email-looking span with `[email]`, so a test can assert
  * the real address never reaches the wire. `failOn` makes `internToolResultV4`
@@ -277,7 +277,7 @@ export function realDispatcher(
  * CLOSED on by refusing the call (the dispatch layer on its own answers with
  * the `internFailedNotice` error instead).
  */
-export function maskingPrivacyService(opts?: { failOn?: string }): PrivacyGuardService {
+export function maskingPrivacyService(opts?: { failOn?: string }): PrivacyShieldService {
   return {
     async internToolResultV4(request) {
       if (opts?.failOn === request.toolName) {
@@ -304,12 +304,12 @@ export function maskingPrivacyService(opts?: { failOn?: string }): PrivacyGuardS
     async finalizeTurn() {
       return undefined;
     },
-  } as unknown as PrivacyGuardService;
+  } as unknown as PrivacyShieldService;
 }
 
 /** A privacy provider function shaped the way `PublicMcpServerDeps` wants it. */
 export function privacyProviderFrom(
-  service: PrivacyGuardService | undefined,
+  service: PrivacyShieldService | undefined,
 ): (scope: { sessionId: string; turnId: string }) => PrivacyTurnHandle | undefined {
   return (scope) =>
     service
@@ -331,7 +331,7 @@ export interface HarnessOptions {
    *  required); the privacy tests set this false explicitly. */
   readonly allowWithoutPrivacyMasking?: boolean;
   /** Installed `privacyRedact` provider. Absent ⇒ none installed. */
-  readonly privacyService?: PrivacyGuardService;
+  readonly privacyService?: PrivacyShieldService;
   /** Full override of the per-dispatch handle factory, for tests that need a
    *  handle built with non-default options (e.g. a firing `resolveBypass`). */
   readonly privacy?: (scope: {

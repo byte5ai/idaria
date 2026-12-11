@@ -4,7 +4,7 @@
  * unless the provider records its own usage.
  *
  * This is the provider-level successor to `withUsageTracking` (which proxies a
- * raw Anthropic SDK client). The background Haiku callers — verifier
+ * raw Anthropic SDK client). The background Haiku callers — fact check
  * ClaimExtractor/EvidenceJudge, the orchestrator-extras scorers/extractors —
  * migrated off the SDK onto the neutral contract in phase 2 of
  * docs/plans/llm-provider-interface-plan.md; they now receive a provider, so
@@ -25,7 +25,7 @@ import { usageTokensFromLlm } from './pricing.js';
 import { providerRecordsOwnUsage, recordUsage } from './recorder.js';
 
 export interface UsageTrackingOptions {
-  /** Logical origin tag stored on each row (e.g. 'verifier', 'extras'). */
+  /** Logical origin tag stored on each row (e.g. 'fact-check', 'extras'). */
   readonly source: string;
   readonly tenantId?: string | undefined;
 }
@@ -46,7 +46,7 @@ function record(
       tenantId: opts.tenantId,
       // #1098: turnId/sessionId come from the ambient turn context when the
       // call runs inside the orchestrator's turn scope (the extras hooks do);
-      // the verifier scorers run after that scope has closed and stay NULL.
+      // the fact check scorers run after that scope has closed and stay NULL.
       // The provider id is known here at the boundary.
       provider: providerId,
       ...usageTokensFromLlm(usage),

@@ -200,7 +200,7 @@ interface Said {
 }
 
 /**
- * B's identity guard or verifier refused its text, or the turn ended in an
+ * B's identity guard or fact check refused its text, or the turn ended in an
  * error notice: what came back is the harness's, never B's words, and the
  * masked view still holds what was refused.
  */

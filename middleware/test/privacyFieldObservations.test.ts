@@ -1,5 +1,5 @@
 /**
- * #1556 follow-up — the privacy guard's half of field classification:
+ * #1556 follow-up — the privacy shield's half of field classification:
  * schema-only observations of masked fields per (tool, scope, path) from any
  * interned tool, a bounded value sample per field vetted by the guard's own
  * detectors, schema-only model classification, the shape-masked preview and
@@ -14,23 +14,23 @@ import { describe, it } from 'node:test';
 
 import type { PromptPiiDetector, PromptPiiSpan } from '@idaria/plugin-api';
 import {
-  createPrivacyGuardService,
-  createPrivacyGuardServices,
-} from '@idaria/plugin-privacy-guard/dist/index.js';
+  createPrivacyShieldService,
+  createPrivacyShieldServices,
+} from '@idaria/plugin-privacy-shield/dist/index.js';
 import {
   MAX_SAMPLE_VALUES,
   SAMPLE_TTL_MS,
   createFieldObservationRecorder,
   isObservedTool,
-} from '@idaria/plugin-privacy-guard/dist/fieldObservations.js';
-import { maskedPreview, shapeMask } from '@idaria/plugin-privacy-guard/dist/fieldVetting.js';
+} from '@idaria/plugin-privacy-shield/dist/fieldObservations.js';
+import { maskedPreview, shapeMask } from '@idaria/plugin-privacy-shield/dist/fieldVetting.js';
 import {
   MODELS_PER_CALL,
   classifyModelsSchemaOnly,
-} from '@idaria/plugin-privacy-guard/dist/v4/modelClassifier.js';
-import { buildDigest } from '@idaria/plugin-privacy-guard/dist/v4/digest.js';
-import { createDatasetStore } from '@idaria/plugin-privacy-guard/dist/v4/datasetStore.js';
-import { createShapeClassifier } from '@idaria/plugin-privacy-guard/dist/v4/shapeClassifier.js';
+} from '@idaria/plugin-privacy-shield/dist/v4/modelClassifier.js';
+import { buildDigest } from '@idaria/plugin-privacy-shield/dist/v4/digest.js';
+import { createDatasetStore } from '@idaria/plugin-privacy-shield/dist/v4/datasetStore.js';
+import { createShapeClassifier } from '@idaria/plugin-privacy-shield/dist/v4/shapeClassifier.js';
 
 const RND = 'Research & Development';
 const NAMES = ['Paul Williams', 'Beth Evans', 'Matthias Bärwald', 'Thomas Görres'];
@@ -44,7 +44,7 @@ const SAMPLE_VALUES = [...NAMES, RND, 'Sales Team', 'Management'];
 
 let turnSeq = 0;
 async function intern(
-  svc: ReturnType<typeof createPrivacyGuardService>,
+  svc: ReturnType<typeof createPrivacyShieldService>,
   toolName: string,
   raw: unknown,
   toolInput?: unknown,
@@ -75,7 +75,7 @@ function fakeC1(spans: readonly PromptPiiSpan[] | Error): PromptPiiDetector {
 
 describe('#1556 follow-up — field observations', () => {
   it('records masked m2o/text fields per (tool, scope, path), schema only', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     await intern(svc, 'odoo_execute', EMPLOYEES, { model: 'hr.employee', method: 'search_read' });
     await intern(svc, 'odoo_execute', EMPLOYEES, { model: 'hr.employee' });
     const obs = svc.takeFieldObservations!();
@@ -97,7 +97,7 @@ describe('#1556 follow-up — field observations', () => {
   });
 
   it('reads the scope from an envelope', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     await intern(svc, 'odoo_query', {
       model: 'hr.employee',
       count: 4,
@@ -110,7 +110,7 @@ describe('#1556 follow-up — field observations', () => {
   });
 
   it('records every tool: plugin, MCP-like and query_dataset with its dataset id', async () => {
-    const { service: svc, fieldSamples } = createPrivacyGuardServices();
+    const { service: svc, fieldSamples } = createPrivacyShieldServices();
     const DS = '0f8e2c1a-7b3d-4e5f-9a1b-2c3d4e5f6a7b';
     const upload = EMPLOYEES.map((e) => ({ id: e.id, 'Mitarbeiter name': e.name }));
     await intern(svc, 'hr_export', EMPLOYEES);
@@ -135,7 +135,7 @@ describe('#1556 follow-up — field observations', () => {
   });
 
   it('one observation per scope: the same field of two models stays two candidates', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     await intern(svc, 'odoo_execute', EMPLOYEES, { model: 'hr.employee' });
     await intern(svc, 'odoo_execute', EMPLOYEES, { model: 'res.partner' });
     await intern(svc, 'odoo_execute', EMPLOYEES, { model: 'res.partner' });
@@ -150,7 +150,7 @@ describe('#1556 follow-up — field observations', () => {
   });
 
   it('ignores helper narration, canvas producers and v4_* verbs', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     await intern(svc, 'canvas_publish_rows', EMPLOYEES);
     await intern(svc, 'v4_filter', EMPLOYEES);
     await svc.helperResultV4({
@@ -176,7 +176,7 @@ describe('#1556 follow-up — field observations', () => {
       logs.push(args.map(String).join(' '));
     };
     try {
-      const svc = createPrivacyGuardService({
+      const svc = createPrivacyShieldService({
         readConfig: (key) =>
           key === 'non_personal_fields' ? 'odoo_execute:hr.employee/department_id' : undefined,
       });
@@ -239,7 +239,7 @@ describe('#1556 follow-up — observation grammar (security review H2)', () => {
   const VALID_PATHS = ['Abteilung name', 'Name', '1x'];
 
   it('records only scoped-field names — never a key that could become several entries', async () => {
-    const { service: svc, fieldSamples } = createPrivacyGuardServices();
+    const { service: svc, fieldSamples } = createPrivacyShieldServices();
     const rows = NAMES.map((name, i) => {
       const row: Record<string, unknown> = { id: i + 1, name };
       for (const path of [...INVALID_PATHS, ...VALID_PATHS]) row[path] = name;
@@ -258,7 +258,7 @@ describe('#1556 follow-up — observation grammar (security review H2)', () => {
   });
 
   it('a model outside the scope grammar becomes scope -', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     await intern(svc, 'odoo_execute', EMPLOYEES, { model: 'res.partner\n*:name' });
     await intern(svc, 'odoo_execute', EMPLOYEES, { model: 'Bad Model' });
     const names = svc.takeFieldObservations!().filter((o) => o.fieldPath === 'name');
@@ -269,7 +269,7 @@ describe('#1556 follow-up — observation grammar (security review H2)', () => {
   });
 
   it('ignores tools whose name is outside the tool grammar', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     await intern(svc, 'odoo_x:y', EMPLOYEES, { model: 'hr.employee' });
     await intern(svc, 'odoo_x y', EMPLOYEES, { model: 'hr.employee' });
     assert.deepEqual(svc.takeFieldObservations!(), []);
@@ -307,7 +307,7 @@ describe('#1556 follow-up — value sample buffer', () => {
   });
 
   it('vetting clears the sample', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     await intern(svc, 'odoo_execute', EMPLOYEES, { model: 'hr.employee' });
     const field = { toolName: 'odoo_execute', scope: 'hr.employee', fieldPath: 'department_id' };
     assert.equal(svc.maskedFieldPreview!({ ...field, limit: 10 }).length, 3);
@@ -325,7 +325,7 @@ describe('#1556 follow-up — vetFieldSample', () => {
   const field = { toolName: 'odoo_execute', scope: '-', fieldPath: 'department_id' };
 
   it('an e-mail in a label is an identity hit', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     await intern(svc, 'odoo_execute', [
       { id: 1, department_id: [1, 'Sales'] },
       { id: 2, department_id: [2, 'ops lead jonas.weber@example.com'] },
@@ -338,7 +338,7 @@ describe('#1556 follow-up — vetFieldSample', () => {
   });
 
   it('a deny-list term is an identity hit', async () => {
-    const svc = createPrivacyGuardService({
+    const svc = createPrivacyShieldService({
       readConfig: (key) => (key === 'custom_terms' ? 'Projekt Falke' : undefined),
     });
     await intern(svc, 'odoo_execute', [
@@ -352,7 +352,7 @@ describe('#1556 follow-up — vetFieldSample', () => {
   });
 
   async function vetWith(c1: PromptPiiDetector, nearMiss?: PromptPiiDetector) {
-    const svc = createPrivacyGuardService({
+    const svc = createPrivacyShieldService({
       c1Detector: c1,
       ...(nearMiss !== undefined ? { c1NearMissDetector: nearMiss } : {}),
     });
@@ -371,7 +371,7 @@ describe('#1556 follow-up — vetFieldSample', () => {
 
   it('C1 failing or unconfigured is unavailable', async () => {
     assert.equal((await vetWith(fakeC1(new Error('down')))).c1, 'unavailable');
-    const svc = createPrivacyGuardService({
+    const svc = createPrivacyShieldService({
       c1Detector: fakeC1([span('person', 0.9)]),
       c1CacheScope: () => undefined,
     });
@@ -405,7 +405,7 @@ describe('#1556 follow-up — classifyModelsSchemaOnly', () => {
   ];
 
   it('sends schema only and parses the verdicts', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     await intern(svc, 'odoo_execute', EMPLOYEES, { model: 'hr.employee' });
     const prompts: string[] = [];
     const llm = async (req: { system?: string; messages: ReadonlyArray<{ content: string }> }) => {
@@ -429,7 +429,7 @@ describe('#1556 follow-up — classifyModelsSchemaOnly', () => {
 
     // Through the service as well: same prompt contract, no buffered value.
     const viaSvc: string[] = [];
-    const svc2 = createPrivacyGuardService({
+    const svc2 = createPrivacyShieldService({
       llmComplete: async (req) => {
         viaSvc.push(JSON.stringify(req));
         return { text: '[]' };
@@ -458,7 +458,7 @@ describe('#1556 follow-up — classifyModelsSchemaOnly', () => {
       uncertain,
     );
     assert.deepEqual(await classifyModelsSchemaOnly(requests, undefined), uncertain);
-    assert.deepEqual(await createPrivacyGuardService().classifyModelsSchemaOnly!(requests), uncertain);
+    assert.deepEqual(await createPrivacyShieldService().classifyModelsSchemaOnly!(requests), uncertain);
     // A definite verdict without a confidence is not trusted.
     const noConf = await classifyModelsSchemaOnly(requests.slice(0, 1), async () => ({
       text: '[{"model":"hr.department","verdict":"non-personal"}]',
@@ -507,7 +507,7 @@ describe('#1556 follow-up — maskedFieldPreview', () => {
   });
 
   it('the service preview never contains a letter of the sample', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     await intern(svc, 'odoo_execute', EMPLOYEES);
     const preview = svc.maskedFieldPreview!({ toolName: 'odoo_execute', scope: '-', fieldPath: 'name' });
     assert.equal(preview.length, 4);
@@ -535,12 +535,12 @@ describe('contract v2 — fieldSampleForAdmin', () => {
   }
 
   it('is not part of the plugin-facing privacyRedact service', () => {
-    const svc = createPrivacyGuardService() as unknown as Record<string, unknown>;
+    const svc = createPrivacyShieldService() as unknown as Record<string, unknown>;
     assert.ok(!('fieldSampleForAdmin' in svc));
   });
 
   it('returns the real buffered values, logs nothing and keeps the sample', async () => {
-    const { service: svc, fieldSamples } = createPrivacyGuardServices();
+    const { service: svc, fieldSamples } = createPrivacyShieldServices();
     await intern(svc, 'odoo_execute', EMPLOYEES, { model: 'hr.employee' });
     const key = { toolName: 'odoo_execute', scope: 'hr.employee', fieldPath: 'name' };
     const spy = spyConsole();
@@ -561,7 +561,7 @@ describe('contract v2 — fieldSampleForAdmin', () => {
   });
 
   it('is keyed by scope and bounded: default 10, max 50', async () => {
-    const { service: svc, fieldSamples } = createPrivacyGuardServices();
+    const { service: svc, fieldSamples } = createPrivacyShieldServices();
     const rows = Array.from({ length: 80 }, (_, i) => ({ id: i, name: `Person Number ${String(i)}` }));
     await intern(svc, 'odoo_execute', rows, { model: 'res.partner' });
     const key = { toolName: 'odoo_execute', scope: 'res.partner', fieldPath: 'name' };
@@ -578,7 +578,7 @@ describe('security review — recorder refuses non-columns and value-like keys',
   const DS = '0f8e2c1a-7b3d-4e5f-9a1b-2c3d4e5f6a7b';
 
   it('skips key / value / groups of a grouped query_dataset result', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     const grouped = {
       groups: [
         { key: 'Paul Williams', value: 'Research & Development' },
@@ -597,7 +597,7 @@ describe('security review — recorder refuses non-columns and value-like keys',
   });
 
   it('drops keys that are values: e-mail-keyed maps and person-name headers', async () => {
-    const { service: svc, fieldSamples } = createPrivacyGuardServices();
+    const { service: svc, fieldSamples } = createPrivacyShieldServices();
     const byMail = [
       { 'anna.mueller@example.com': 'Sales', 'bob@example.de': 'HR', Abteilung: 'Sales' },
       { 'anna.mueller@example.com': 'HR', 'bob@example.de': 'Sales', Abteilung: 'HR' },
@@ -621,7 +621,7 @@ describe('security review — recorder refuses non-columns and value-like keys',
   });
 
   it('refuses invisible format characters and a tool literally named dataset', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     const rows = NAMES.map((name) => ({
       'name​': name,
       'ab‮teilung': name,

@@ -5,7 +5,7 @@ import type { EntityIngest, KnowledgeGraph } from '@idaria/plugin-api';
 
 /**
  * Backend-agnostic contract for the exact-id lookup `findEntities({ id })`
- * (plugin-api 1.21.0). The verifier resolves an entity handle such as
+ * (plugin-api 1.21.0). The fact check resolves an entity handle such as
  * `hr.employee:7` through it, so every backend must treat `id` as an
  * identity, never as a search:
  *

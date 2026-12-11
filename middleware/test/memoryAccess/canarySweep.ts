@@ -37,11 +37,11 @@ import type {
   EmbeddingClient,
   KnowledgeGraph,
   MemoryStore,
-  PrivacyGuardService,
+  PrivacyShieldService,
   ProcessMemoryService,
 } from '@idaria/plugin-api';
 import { EntityRefBus, InMemoryNudgeRegistry, nativeToolResultText } from '@idaria/plugin-api';
-import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield/dist/index.js';
 import { parseSessionScope } from '../../packages/harness-channel-sdk/src/scopeId.js';
 import type { TurnOrigin } from '../../packages/harness-channel-sdk/src/turnOrigin.js';
 
@@ -630,11 +630,11 @@ interface RawResult {
 }
 
 /** The shield, recording each raw tool result it is handed to intern. */
-function recordingRaw(service: PrivacyGuardService, log: RawResult[]): PrivacyGuardService {
+function recordingRaw(service: PrivacyShieldService, log: RawResult[]): PrivacyShieldService {
   return new Proxy(service, {
     get(target, prop, receiver) {
       if (prop === 'internToolResultV4') {
-        return (request: Parameters<PrivacyGuardService['internToolResultV4']>[0]) => {
+        return (request: Parameters<PrivacyShieldService['internToolResultV4']>[0]) => {
           log.push({ tool: request.toolName, raw: request.rawResult });
           return target.internToolResultV4(request);
         };
@@ -665,7 +665,7 @@ function buildAgent(
   const stores = seeded.stores[tenant];
   const graph = sweepGraph(wrapGraph ? wrapGraph(stores.graph) : stores.graph);
   const rawResults: RawResult[] = [];
-  const privacy = shielded ? recordingRaw(createPrivacyGuardService({ readConfig: () => undefined }), rawResults) : undefined;
+  const privacy = shielded ? recordingRaw(createPrivacyShieldService({ readConfig: () => undefined }), rawResults) : undefined;
   const nativeToolRegistry = new NativeToolRegistry();
   const built = buildOrchestratorForAgent(
     {
@@ -683,7 +683,7 @@ function buildAgent(
       nativeToolRegistry,
       nudgeRegistry: new InMemoryNudgeRegistry(),
       responseGuard: () => undefined,
-      privacyGuard: () => privacy,
+      privacyShield: () => privacy,
       embeddingClient: sweepEmbedder,
       contextRetriever: new ContextRetriever(
         graph,

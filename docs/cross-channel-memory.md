@@ -7,7 +7,7 @@
 | **Service-registry keys (runtime)** | `platformIdentity`, `crossChannelConversationMemory` |
 | **Plugins (provider candidates)** | `@idaria/platform-identity-neon`, `@idaria/platform-identity-inmemory`, `@idaria/cross-channel-conversation-memory-neon`, `@idaria/cross-channel-conversation-memory-inmemory` |
 | **Owners** | idaria-middleware (providers); idaria-ui Tier-2 orchestrator (first consumer); channel-plugin maintainers (write path) |
-| **Depends on** | `plugin-api` PluginContext / capability resolver, `harness-channel-sdk` `ConversationHistoryStore` contract, `harness-plugin-privacy-guard` (soft), `harness-orchestrator` `TurnContextValue` extension (specified in §10) |
+| **Depends on** | `plugin-api` PluginContext / capability resolver, `harness-channel-sdk` `ConversationHistoryStore` contract, `harness-plugin-privacy-shield` (soft), `harness-orchestrator` `TurnContextValue` extension (specified in §10) |
 
 ## 1. Context & Motivation
 
@@ -36,7 +36,7 @@ and treats cross-channel memory as an idaria-core responsibility.
   (`platformId = "${kind}:${id}"`); no cross-channel resolution today.
 - Scope = channel-native identifier (Teams thread id, Slack channel +
   thread tuple, Telegram chat id). Not user-scoped, not tenant-scoped.
-- Privacy redaction (`egressWalker` + `harness-plugin-privacy-guard`)
+- Privacy redaction (`egressWalker` + `harness-plugin-privacy-shield`)
   runs on egress, after the chat agent produces a result. Redaction does
   not touch persistence today.
 - `SessionLogger` writes markdown transcripts to `MemoryStore` at

@@ -5,8 +5,8 @@
  * from (a) a hardcoded preamble with integrity rules, (b) a list of
  * registered DomainTools, (c) a per-turn ContextRetriever block, and
  * (d) the current date header. Two of those (integrity rules referencing
- * the Verifier by name, ContextRetriever's "Früher besprochene Entitäten"
- * block) are logically owned by plugins of their own (Verifier, KG) that will
+ * the fact check by name, ContextRetriever's "Früher besprochene Entitäten"
+ * block) are logically owned by plugins of their own (Fact check, KG) that will
  * live in their own packages post-extraction.
  *
  * This registry is the seam. A PromptContributor returns either a **static**
@@ -17,7 +17,7 @@
  *
  * v1 (this file): registry exists, nothing registers yet. The existing
  * Orchestrator prompt-assembly logic stays byte-for-byte identical — that
- * migration happens in Phase 4 (KG) and Phase 5 (Verifier), at which point
+ * migration happens in Phase 4 (KG) and Phase 5 (Fact check), at which point
  * those packages register their contributions here and the kernel stops
  * hardcoding them.
  *

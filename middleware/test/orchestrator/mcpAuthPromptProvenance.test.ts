@@ -23,7 +23,7 @@ import { strict as assert } from 'node:assert';
 import { after, describe, it } from 'node:test';
 
 import type { LlmProvider, LlmRequest, LlmResponse } from '@idaria/llm-provider';
-import type { PrivacyGuardService, PrivacyToolErrorRequest } from '@idaria/plugin-api';
+import type { PrivacyShieldService, PrivacyToolErrorRequest } from '@idaria/plugin-api';
 import { LocalHelper } from '../../packages/harness-orchestrator/src/localHelper.js';
 import {
   McpAuthPromptMint,
@@ -86,7 +86,7 @@ function promptingManager(): McpManager {
 function recordingService(
   recorded: PrivacyToolErrorRequest[],
   redactCalls: string[] = [],
-): PrivacyGuardService {
+): PrivacyShieldService {
   const mask = (text: string): string => text.replaceAll(EMAIL, '[masked:email]');
   return {
     async internToolResultV4({ toolName, rawResult }: { toolName: string; rawResult: string }) {
@@ -110,10 +110,10 @@ function recordingService(
     takeRenderedAnswerV4: async () => undefined,
     v4ToolSpecs: () => [],
     finalizeTurn: async () => undefined,
-  } as unknown as PrivacyGuardService;
+  } as unknown as PrivacyShieldService;
 }
 
-function handleFor(service: PrivacyGuardService): ReturnType<typeof createPrivacyTurnHandle> {
+function handleFor(service: PrivacyShieldService): ReturnType<typeof createPrivacyTurnHandle> {
   return createPrivacyTurnHandle({ service, sessionId: 's-1097', turnId: 't-1097' });
 }
 
@@ -326,7 +326,7 @@ describe('connect-prompt provenance — at every dispatch seam', () => {
       maxToolIterations: 3,
       domainTools: [],
       nativeToolRegistry: promptPairRegistry(),
-      privacyGuard: () => recordingService(recorded),
+      privacyShield: () => recordingService(recorded),
     } as ConstructorParameters<typeof Orchestrator>[0]);
 
     await orchestrator.runTurn({ userMessage: 'Zeig meine Läufe.' });
@@ -425,7 +425,7 @@ describe('connect-prompt provenance — at every dispatch seam', () => {
         createDomainTool({ name: 'ask_strava', description: 'Strava', agent: helper, domain: 'test.strava' }),
       ],
       nativeToolRegistry: new NativeToolRegistry(),
-      privacyGuard: () => recordingService(recorded),
+      privacyShield: () => recordingService(recorded),
     } as ConstructorParameters<typeof Orchestrator>[0]);
     await orchestrator.runTurn({ userMessage: 'Zeig meine Läufe.' });
     return toolResultTexts(parent.seen[1])[0] ?? '';
@@ -469,7 +469,7 @@ describe('connect-prompt provenance — at every dispatch seam', () => {
       nativeToolRegistry: new NativeToolRegistry(),
       pendingMcpInput: store,
       mcpInputReplay: { replay },
-      privacyGuard: () => recordingService(recorded),
+      privacyShield: () => recordingService(recorded),
     } as ConstructorParameters<typeof Orchestrator>[0]);
     await orchestrator.runTurn({
       userMessage: formatMcpInputReply({ correlationId: 'corr-1097', inputResponses: { pin: '0000' } }),

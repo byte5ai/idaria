@@ -30,7 +30,7 @@ values are NEVER logged — only lengths, counts, and durations.
 Deliberately stdlib-only apart from the model runtime itself (precedent:
 middleware/sidecars/skillspector/server.py). Stateless: nothing is persisted
 between requests. The middleware-side contract lands with the
-`createC1HttpDetector` client in harness-plugin-privacy-guard.
+`createC1HttpDetector` client in harness-plugin-privacy-shield.
 """
 
 import json

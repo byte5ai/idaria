@@ -14,7 +14,7 @@ import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
 import type { PromptPiiDetector } from '@idaria/plugin-api';
-import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield/dist/index.js';
 
 const ROWS = [
   { employee: 'Marvin Vomberg', employee_id: 7, birthday: '1990-01-04' },
@@ -22,11 +22,11 @@ const ROWS = [
 ];
 
 function countingService(): {
-  svc: ReturnType<typeof createPrivacyGuardService>;
+  svc: ReturnType<typeof createPrivacyShieldService>;
   calls: () => number;
 } {
   let n = 0;
-  const svc = createPrivacyGuardService({
+  const svc = createPrivacyShieldService({
     llmComplete: async () => {
       n += 1;
       return { text: '["employee"]' };
@@ -35,7 +35,7 @@ function countingService(): {
   return { svc, calls: () => n };
 }
 
-describe('PrivacyGuardService — canvas producer tools skip PII classification', () => {
+describe('PrivacyShieldService — canvas producer tools skip PII classification', () => {
   for (const toolName of [
     'canvas_publish_rows',
     'canvas_publish_choice',
@@ -88,16 +88,16 @@ async function captureLog(fn: () => Promise<unknown>): Promise<string[]> {
   return lines;
 }
 
-const C1_LINE = /^\[privacy-guard v4\] c1-detect ms=\d+ chars=(\d+) spans=(\d+)/;
+const C1_LINE = /^\[privacy-shield v4\] c1-detect ms=\d+ chars=(\d+) spans=(\d+)/;
 
-describe('PrivacyGuardService — C1 timing log', () => {
+describe('PrivacyShieldService — C1 timing log', () => {
   it('logs ms/chars/spans around a successful detector call', async () => {
     const text = 'Mail an Anna Schmidt';
     const c1: PromptPiiDetector = {
       id: 'c1-test',
       detect: async () => [{ start: 8, end: 20, type: 'person', confidence: 0.9 }],
     };
-    const svc = createPrivacyGuardService({ readConfig: () => 'on', c1Detector: c1 });
+    const svc = createPrivacyShieldService({ readConfig: () => 'on', c1Detector: c1 });
     const lines = await captureLog(() =>
       svc.maskUserPrompt!({ sessionId: 's', turnId: 't-c1-ok', text }),
     );
@@ -114,7 +114,7 @@ describe('PrivacyGuardService — C1 timing log', () => {
         throw new Error('C1 detector timed out after 15000 ms');
       },
     };
-    const svc = createPrivacyGuardService({ readConfig: () => 'on', c1Detector: c1 });
+    const svc = createPrivacyShieldService({ readConfig: () => 'on', c1Detector: c1 });
     const lines = await captureLog(() =>
       svc.maskUserPrompt!({ sessionId: 's', turnId: 't-c1-fail', text: 'Mail an Anna' }),
     );

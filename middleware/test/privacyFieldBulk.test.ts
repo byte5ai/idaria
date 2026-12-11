@@ -21,7 +21,7 @@ import { createFieldClassificationRoutes } from '../src/privacy/fieldClassificat
 import { InMemoryFieldClassificationStore } from '../src/privacy/fieldClassification/store.js';
 import { signIn } from './_helpers/requestIdentity.js';
 
-const GUARD_ID = '@idaria/plugin-privacy-guard';
+const GUARD_ID = '@idaria/plugin-privacy-shield';
 const USER_ID = '7b1f4a52-1111-4222-8333-444455556666';
 const CLEAN = { sampleCount: 12, identityHit: false, c1: 'clean', hitTypes: [] } as const;
 

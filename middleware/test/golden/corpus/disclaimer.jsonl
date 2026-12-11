@@ -3,7 +3,7 @@
 # evidence -> judge returns `unverified` -> disclaimer.
 #
 # CRITICAL: each answer carries a hard trigger signal (a date or a currency
-# amount) so shouldTriggerVerifier actually fires and the extractor + judge run.
+# amount) so shouldTriggerFactCheck actually fires and the extractor + judge run.
 # Without a signal the pipeline skips extraction and returns `approved` before
 # the judge is ever consulted — the disclaimer class would then be untestable.
 # The co-extracted hard claim (date/amount) also resolves `unverified` (no Odoo

@@ -2,8 +2,8 @@
  * #129 — key-free tests for the golden-set MODEL layer (`goldenModel.ts`).
  *
  * The pure harness (voting/parsing) is covered in `goldenRunner.test.ts`. This
- * suite covers the part that actually wires a real `VerifierPipeline`:
- * `buildVerifierRunOnce` → `toVerifierInput` → `pipeline.verify`. Without a test
+ * suite covers the part that actually wires a real `FactCheckPipeline`:
+ * `buildFactCheckRunOnce` → `toFactCheckInput` → `pipeline.verify`. Without a test
  * here that wiring is decorative in CI — a bug that drops a trace field (say
  * `knowledgeGraphToolsCalled`) would only surface against a real API key on
  * `main`, i.e. after merge.
@@ -23,7 +23,7 @@ import { strict as assert } from 'node:assert';
 
 import type { LlmProvider } from '@idaria/llm-provider-api';
 
-import { buildVerifierRunOnce } from './golden/goldenModel.js';
+import { buildFactCheckRunOnce } from './golden/goldenModel.js';
 import type { GoldenEntry } from './golden/goldenRunner.js';
 
 /** A provider whose `complete` returns no content — so `ClaimExtractor` finds no
@@ -123,7 +123,7 @@ describe('goldenModel/deterministic hard-claim path (#639 v2, key-free)', () => 
   }
 
   it('APPROVES via a deterministic-verified amount and tags the verdict (Gap 1)', async () => {
-    const r = await buildVerifierRunOnce(claimStub([amountClaim]), 'stub-model')(entry(1234.56));
+    const r = await buildFactCheckRunOnce(claimStub([amountClaim]), 'stub-model')(entry(1234.56));
     assert.equal(r.status, 'approved');
     assert.ok(
       r.verdicts?.some((v) => v.status === 'verified' && v.claimType === 'amount'),
@@ -132,7 +132,7 @@ describe('goldenModel/deterministic hard-claim path (#639 v2, key-free)', () => 
   });
 
   it('BLOCKS via a deterministic contradiction when the ERP amount differs (Gap 2)', async () => {
-    const r = await buildVerifierRunOnce(claimStub([amountClaim]), 'stub-model')(entry(2000));
+    const r = await buildFactCheckRunOnce(claimStub([amountClaim]), 'stub-model')(entry(2000));
     assert.equal(r.status, 'blocked');
     assert.ok(
       r.verdicts?.some((v) => v.status === 'contradicted' && v.claimType === 'amount'),
@@ -142,7 +142,7 @@ describe('goldenModel/deterministic hard-claim path (#639 v2, key-free)', () => 
 
   it('without an odoo fixture the same claim resolves unverified -> disclaimer (v1 behaviour)', async () => {
     const noReader: GoldenEntry = { ...entry(1234.56), odoo: undefined };
-    const r = await buildVerifierRunOnce(claimStub([amountClaim]), 'stub-model')(noReader);
+    const r = await buildFactCheckRunOnce(claimStub([amountClaim]), 'stub-model')(noReader);
     assert.equal(r.status, 'approved_with_disclaimer');
   });
 });
@@ -180,7 +180,7 @@ describe('goldenModel/deterministic id-ref path (#639 v2, key-free)', () => {
   ];
 
   it('APPROVES via a deterministic-verified id/ref existence check (Gap 1 path)', async () => {
-    const r = await buildVerifierRunOnce(claimStub([idClaim]), 'stub-model')(entry(present));
+    const r = await buildFactCheckRunOnce(claimStub([idClaim]), 'stub-model')(entry(present));
     assert.equal(r.status, 'approved');
     assert.ok(
       r.verdicts?.some((v) => v.status === 'verified' && v.claimType === 'id'),
@@ -189,7 +189,7 @@ describe('goldenModel/deterministic id-ref path (#639 v2, key-free)', () => {
   });
 
   it('BLOCKS via a deterministic contradiction when the ref is absent (Gap 2 path)', async () => {
-    const r = await buildVerifierRunOnce(claimStub([idClaim]), 'stub-model')(entry(decoyOnly));
+    const r = await buildFactCheckRunOnce(claimStub([idClaim]), 'stub-model')(entry(decoyOnly));
     assert.equal(r.status, 'blocked');
     assert.ok(
       r.verdicts?.some((v) => v.status === 'contradicted' && v.claimType === 'id'),
@@ -198,7 +198,7 @@ describe('goldenModel/deterministic id-ref path (#639 v2, key-free)', () => {
   });
 });
 
-describe('goldenModel/buildVerifierRunOnce (synthetic paths, key-free)', () => {
+describe('goldenModel/buildFactCheckRunOnce (synthetic paths, key-free)', () => {
   it('blocks via a recorded tool_postcondition violation (#130)', async () => {
     const entry: GoldenEntry = {
       id: 'tp',
@@ -218,7 +218,7 @@ describe('goldenModel/buildVerifierRunOnce (synthetic paths, key-free)', () => {
       },
       expected: { status: 'blocked' },
     };
-    const r = await buildVerifierRunOnce(stubProvider(), 'stub-model')(entry);
+    const r = await buildFactCheckRunOnce(stubProvider(), 'stub-model')(entry);
     assert.equal(r.status, 'blocked');
   });
 
@@ -230,13 +230,13 @@ describe('goldenModel/buildVerifierRunOnce (synthetic paths, key-free)', () => {
       trace: { knowledgeGraphToolsCalled: true },
       expected: { status: 'blocked' },
     };
-    const r = await buildVerifierRunOnce(stubProvider(), 'stub-model')(entry);
+    const r = await buildFactCheckRunOnce(stubProvider(), 'stub-model')(entry);
     assert.equal(r.status, 'blocked');
   });
 
   it('does NOT block a KG answer that carries a [ref:] marker (control)', async () => {
     // Same trace flag as above, but the marker is present, so the citation
-    // synthetic must NOT fire. If `toVerifierInput` dropped
+    // synthetic must NOT fire. If `toFactCheckInput` dropped
     // `knowledgeGraphToolsCalled`, the block-above case would silently pass for
     // the wrong reason and this control would still be green — the two together
     // pin the wiring. The answer trips no trigger signal, so extraction is
@@ -250,7 +250,7 @@ describe('goldenModel/buildVerifierRunOnce (synthetic paths, key-free)', () => {
       expected: { status: 'skipped' },
     };
     let calls = 0;
-    const r = await buildVerifierRunOnce(stubProvider(() => {
+    const r = await buildFactCheckRunOnce(stubProvider(() => {
       calls += 1;
     }), 'stub-model')(entry);
     assert.notEqual(r.status, 'blocked');
@@ -270,7 +270,7 @@ describe('goldenModel/buildVerifierRunOnce (synthetic paths, key-free)', () => {
       expected: { status: 'approved' },
     };
     let calls = 0;
-    const r = await buildVerifierRunOnce(stubProvider(() => {
+    const r = await buildFactCheckRunOnce(stubProvider(() => {
       calls += 1;
     }), 'stub-model')(entry);
     // The currency amount fires the trigger: one extraction call, and — the
@@ -291,7 +291,7 @@ describe('goldenModel/buildVerifierRunOnce (synthetic paths, key-free)', () => {
       },
       expected: { status: 'blocked' },
     };
-    const r = await buildVerifierRunOnce(stubProvider(), 'stub-model')(entry);
+    const r = await buildFactCheckRunOnce(stubProvider(), 'stub-model')(entry);
     assert.equal(r.tokens, 0);
   });
 });

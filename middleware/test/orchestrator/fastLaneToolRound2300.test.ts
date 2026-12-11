@@ -2,9 +2,9 @@
  * #2300 / ADR-0265 — the call the fast lane already ran reaches the agent as
  * its first tool round (`tool_use` + `tool_result`), not as system text: the
  * handler does not run again, the Privacy Shield interns the output like any
- * result of that tool, and the verifier sees the call in the run trace.
+ * result of that tool, and the fact check sees the call in the run trace.
  *
- * Real `Orchestrator` and `VerifierService` over a scripted model; all values
+ * Real `Orchestrator` and `FactCheckService` over a scripted model; all values
  * are synthetic.
  */
 
@@ -24,7 +24,7 @@ import {
   toolResultContents,
   verifiedTurn,
 } from '../_helpers/replayTurnFixture.js';
-import { approved } from '../_helpers/verifierVerdictFixtures.js';
+import { approved } from '../_helpers/factCheckVerdictFixtures.js';
 
 const TOOL = 'odoo_query';
 const OUTPUT = `{"records":[{"id":1,"display":"Acme","email":"${EMAIL}"}]}`;
@@ -63,7 +63,7 @@ function systemText(request: LlmRequest | undefined): string {
 }
 
 describe('fast lane hands its executed call over as a tool round (#2300)', () => {
-  it('without a shield: the output is a tool result, the handler does not run, the verifier sees the call', async () => {
+  it('without a shield: the output is a tool result, the handler does not run, the fact check sees the call', async () => {
     const tool = readTool();
     const t = verifiedTurn({
       responses: [text('Acme ist der Kunde.')],
@@ -78,7 +78,7 @@ describe('fast lane hands its executed call over as a tool round (#2300)', () =>
     assert.match(JSON.stringify(first), /Kernel-Hinweis/);
     assert.ok(
       t.verifyInputs[0]?.domainToolsCalled?.includes(TOOL),
-      `verifier did not see the call: ${JSON.stringify(t.verifyInputs[0]?.domainToolsCalled)}`,
+      `fact check did not see the call: ${JSON.stringify(t.verifyInputs[0]?.domainToolsCalled)}`,
     );
   });
 
@@ -90,7 +90,7 @@ describe('fast lane hands its executed call over as a tool round (#2300)', () =>
       verdicts: [approved()],
       registry: tool.registry,
       mode: 'shadow',
-      orchestrator: { privacyGuard: () => privacy.service },
+      orchestrator: { privacyShield: () => privacy.service },
     });
     await t.orchestrator.runTurn(INPUT);
     assert.equal(tool.runs(), 0);

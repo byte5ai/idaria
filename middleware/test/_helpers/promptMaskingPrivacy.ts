@@ -5,7 +5,7 @@
  * a turn, like the real service), restores the map over the answer, and
  * reports each masked span on the turn's receipt. Like the real service it
  * honours a `preview` request (the outcome only: no new surrogate, nothing on
- * the receipt) and books a `stage: 'verifier'` request under
+ * the receipt) and books a `stage: 'fact-check'` request under
  * `verifierEgress`. Everything else is a no-op shield: tool results pass
  * through unchanged.
  *
@@ -13,7 +13,7 @@
  */
 
 import type {
-  PrivacyGuardService,
+  PrivacyShieldService,
   PrivacyPromptMaskRequest,
   PrivacyPromptMaskResult,
   PrivacyReceipt,
@@ -23,9 +23,9 @@ import type {
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.example\b/g;
 
 export interface PromptMaskingPrivacy {
-  readonly service: PrivacyGuardService;
+  readonly service: PrivacyShieldService;
   /** Every text a turn asked to mask for the wire, in order (previews and
-   *  verifier admissions are not wire masks of the turn and are left out). */
+   *  fact check admissions are not wire masks of the turn and are left out). */
   readonly maskRequests: string[];
 }
 
@@ -37,8 +37,8 @@ export interface PromptMaskingOptions {
 interface TurnState {
   readonly forward: Map<string, string>;
   readonly spans: PromptMaskedSpanInfo[];
-  verifierRequests: number;
-  readonly verifierSpans: PromptMaskedSpanInfo[];
+  factCheckRequests: number;
+  readonly factCheckSpans: PromptMaskedSpanInfo[];
 }
 
 /** The surrogate the n-th distinct address of a turn gets. */
@@ -51,7 +51,7 @@ export function promptMaskingPrivacy(options: PromptMaskingOptions = {}): Prompt
   const turn = (turnId: string): TurnState => {
     let t = turns.get(turnId);
     if (!t) {
-      t = { forward: new Map(), spans: [], verifierRequests: 0, verifierSpans: [] };
+      t = { forward: new Map(), spans: [], factCheckRequests: 0, factCheckSpans: [] };
       turns.set(turnId, t);
     }
     return t;
@@ -65,8 +65,8 @@ export function promptMaskingPrivacy(options: PromptMaskingOptions = {}): Prompt
   const service = {
     maskUserPrompt(request: PrivacyPromptMaskRequest): Promise<PrivacyPromptMaskResult> {
       const preview = request.preview === true;
-      const verifier = request.stage === 'verifier';
-      if (!preview && !verifier) maskRequests.push(request.text);
+      const factCheck = request.stage === 'fact-check';
+      if (!preview && !factCheck) maskRequests.push(request.text);
       if (options.blockWhen?.(request.text) === true) {
         return Promise.resolve({ outcome: 'blocked', reason: 'test: masking could not be guaranteed' });
       }
@@ -85,9 +85,9 @@ export function promptMaskingPrivacy(options: PromptMaskingOptions = {}): Prompt
         return sur;
       });
       if (!preview) {
-        if (verifier) {
-          t.verifierRequests += 1;
-          t.verifierSpans.push(...spans);
+        if (factCheck) {
+          t.factCheckRequests += 1;
+          t.factCheckSpans.push(...spans);
         } else {
           t.spans.push(...spans);
         }
@@ -103,8 +103,8 @@ export function promptMaskingPrivacy(options: PromptMaskingOptions = {}): Prompt
       const copy: TurnState = {
         forward: new Map(t.forward),
         spans: [],
-        verifierRequests: 0,
-        verifierSpans: [],
+        factCheckRequests: 0,
+        factCheckSpans: [],
       };
       return (text: string) => restore(copy, text);
     },
@@ -130,11 +130,11 @@ export function promptMaskingPrivacy(options: PromptMaskingOptions = {}): Prompt
         verbsExecuted: [],
         pseudonymProjectionUsed: false,
         ...(t.spans.length > 0 ? { maskedPromptSpans: [...t.spans] } : {}),
-        ...(t.verifierRequests > 0
-          ? { verifierEgress: { requests: t.verifierRequests, maskedSpans: [...t.verifierSpans] } }
+        ...(t.factCheckRequests > 0
+          ? { verifierEgress: { requests: t.factCheckRequests, maskedSpans: [...t.factCheckSpans] } }
           : {}),
       });
     },
-  } as unknown as PrivacyGuardService;
+  } as unknown as PrivacyShieldService;
   return { service, maskRequests };
 }

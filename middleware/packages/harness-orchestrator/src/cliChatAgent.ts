@@ -87,7 +87,7 @@ import {
   type CliReleasedAnswer,
   type CliTurnPrivacy,
 } from './cliTurnPrivacy.js';
-import { isPrivacyForceGuarded } from './privacyPolicy.js';
+import { isPrivacyForceShielded } from './privacyPolicy.js';
 import type { LoopbackMcpServerHandle } from './loopbackMcpServer.js';
 import { CLI_CHAT_USAGE_SOURCE, normalizeUsage, recordUsage } from '@idaria/usage-telemetry';
 import { TOOLS_OFF_DIRECTIVE, UNATTENDED_DIRECTIVE, UNATTENDED_DROPPED_TOOLS, isToolsOffTurn, isUnattendedTurn } from './toolsOffTurn.js';
@@ -1225,19 +1225,19 @@ export interface CliChatAgentDeps {
    */
   readonly egressRefusesNow?: () => Promise<boolean>;
   /**
-   * #1535 — the environment the org policy `IDARIA_PRIVACY_FORCE_GUARDED` is
+   * #1535 — the environment the org policy `IDARIA_PRIVACY_FORCE_SHIELDED` is
    * read from. Defaults to `process.env`; a seam for tests.
    */
   readonly policyEnv?: NodeJS.ProcessEnv;
   /**
    * ADR-0165 / ADR-0195 — whether a Privacy Shield guards this instance's
-   * turns (a privacy guard service is installed). While it holds, a turn runs
+   * turns (a privacy shield service is installed). While it holds, a turn runs
    * only with a privacy handle — its own ({@link turnPrivacy}) or the one of
    * the turn that called it — and is refused otherwise (fail closed), exactly
    * as under the org policy. Absent → only the org policy decides (operator
    * tools, ADR-0196).
    */
-  readonly privacyGuarded?: () => boolean;
+  readonly privacyShielded?: () => boolean;
   /**
    * ADR-0195 (#2239) — the Privacy Shield for one top-level CLI turn: masks,
    * tool-result interning, v4 tools, restore and receipt
@@ -1367,11 +1367,11 @@ interface CapturedTurnContext {
   readonly privacy?: CliTurnPrivacy;
   /**
    * ADR-0195 — the calling turn's handle, for a CLI helper asked from
-   * inside a guarded turn: its prompt is masked through it, and its answer
+   * inside a shielded turn: its prompt is masked through it, and its answer
    * goes back to the calling model unrestored.
    */
   readonly callerPrivacy?: PrivacyTurnHandle;
-  /** A guarded turn with no handle at all: refused before anything runs. */
+  /** A shielded turn with no handle at all: refused before anything runs. */
   readonly refused: boolean;
   /**
    * ADR-0404 — the bridge tools of this turn that committed (recorded at the
@@ -1435,18 +1435,18 @@ export function cliPrivacyShieldRequiredAnswer(locale: string | undefined): stri
  * where the operator learns which switch did it.
  */
 export const CLI_PRIVACY_SHIELD_REQUIRED_LOG =
-  'turn refused: IDARIA_PRIVACY_FORCE_GUARDED is set and this Claude subscription ' +
-  'CLI (claude-cli) turn has no Privacy Shield handle (no privacy guard running, ' +
-  'or a CLI helper/operator tool outside a guarded turn). Install the privacy ' +
+  'turn refused: IDARIA_PRIVACY_FORCE_SHIELDED is set and this Claude subscription ' +
+  'CLI (claude-cli) turn has no Privacy Shield handle (no privacy shield running, ' +
+  'or a CLI helper/operator tool outside a shielded turn). Install the privacy ' +
   'guard, assign this agent a provider with an API key under LLM access, or ' +
-  'unset IDARIA_PRIVACY_FORCE_GUARDED.';
+  'unset IDARIA_PRIVACY_FORCE_SHIELDED.';
 
-/** ADR-0195 — the same refusal when a privacy guard is installed but this
+/** ADR-0195 — the same refusal when a privacy shield is installed but this
  *  turn got no handle from it (fail closed). */
-export const CLI_PRIVACY_GUARD_ACTIVE_LOG =
+export const CLI_PRIVACY_SHIELD_ACTIVE_LOG =
   'turn refused: a Privacy Shield guards this instance and no privacy handle could ' +
   'be built for this Claude subscription CLI (claude-cli) turn, so it cannot be ' +
-  'masked. Check the privacy guard plugin, or assign this agent a provider with an ' +
+  'masked. Check the privacy shield plugin, or assign this agent a provider with an ' +
   'API key under LLM access.';
 
 /**
@@ -1579,7 +1579,7 @@ export class CliChatAgent implements ChatAgent {
     const refused =
       privacy === undefined &&
       callerPrivacy === undefined &&
-      (this.forceGuarded() || this.guardActive());
+      (this.forceShielded() || this.guardActive());
     const clock = runInTurnContext(() => frozenClockOf(turnContextStore.current(), input.userTimeZone));
     return {
       runInTurnContext,
@@ -2122,18 +2122,18 @@ export class CliChatAgent implements ChatAgent {
 
   /**
    * #1535 / ADR-0195 — a turn that must be guarded (the org policy
-   * `IDARIA_PRIVACY_FORCE_GUARDED`, or an installed guard) and has no privacy
+   * `IDARIA_PRIVACY_FORCE_SHIELDED`, or an installed guard) and has no privacy
    * handle is refused before anything is spawned (`CapturedTurnContext.refused`).
    * Read per turn, like the in-process check.
    */
-  private forceGuarded(): boolean {
-    return isPrivacyForceGuarded(this.deps.policyEnv ?? process.env);
+  private forceShielded(): boolean {
+    return isPrivacyForceShielded(this.deps.policyEnv ?? process.env);
   }
 
   /** ADR-0017 — a guard that fails to answer counts as active (fail closed). */
   private guardActive(): boolean {
     try {
-      return this.deps.privacyGuarded?.() === true;
+      return this.deps.privacyShielded?.() === true;
     } catch {
       return true;
     }
@@ -2141,7 +2141,7 @@ export class CliChatAgent implements ChatAgent {
 
   /** The refusal for `input`'s language, logged for the operator. */
   private refusalAnswer(input: ChatTurnInput): string {
-    const cause = this.forceGuarded() ? CLI_PRIVACY_SHIELD_REQUIRED_LOG : CLI_PRIVACY_GUARD_ACTIVE_LOG;
+    const cause = this.forceShielded() ? CLI_PRIVACY_SHIELD_REQUIRED_LOG : CLI_PRIVACY_SHIELD_ACTIVE_LOG;
     (this.deps.logger ?? consoleSpawnLogger).warn(cause, {
       ...(input.sessionScope !== undefined ? { sessionScope: input.sessionScope } : {}),
     });
@@ -2403,8 +2403,8 @@ export class CliChatAgent implements ChatAgent {
    * an enhancement, and a blocked history must not become raw history.
    *
    * ADR-0195 — the handle is the turn's own (`installPrivacy`) or, for a
-   * helper, the calling turn's. Without one (an unguarded instance) the
-   * replay goes out as stored; a guarded turn without a handle never gets
+   * helper, the calling turn's. Without one (an unshielded instance) the
+   * replay goes out as stored; a shielded turn without a handle never gets
    * here (`CapturedTurnContext.refused`).
    */
   private async maskHistory(
@@ -2716,7 +2716,7 @@ export class CliChatAgent implements ChatAgent {
         if (privacy !== undefined && privacy.tools.length > 0) {
           tools = [...tools, ...privacy.tools];
         }
-        // #2301 / ADR-0268 — a helper asked inside a guarded turn works
+        // #2301 / ADR-0268 — a helper asked inside a shielded turn works
         // under that turn's handle: v4 verb tools, restored inputs, re-masked
         // results (the render stays with the calling turn).
         callerTools =

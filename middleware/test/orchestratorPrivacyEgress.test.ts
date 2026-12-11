@@ -1,6 +1,6 @@
 /**
- * Orchestrator side of the verifier's privacy hand-over, against the REAL
- * Orchestrator and the REAL privacy-guard service (prompt masking on):
+ * Orchestrator side of the fact check's privacy hand-over, against the REAL
+ * Orchestrator and the REAL privacy-shield service (prompt masking on):
  *
  *   - a held turn returns without a receipt, keeps its privacy state alive
  *     and hands a continuation over; `finalize()` then finalizes and persists
@@ -8,7 +8,7 @@
  *   - an unheld turn behaves exactly as before;
  *   - the continuation's view is the turn's WIRE view (pre-restore answer,
  *     masked prompt) — never a real value, never a server-rendered answer;
- *   - a caller-supplied system hint (the verifier's correction) reaches the
+ *   - a caller-supplied system hint (the fact check's correction) reaches the
  *     model only masked, and a blocked mask refuses the turn;
  *   - a thrown or abandoned turn drops its privacy state and keeps its
  *     receipt: its own row, or under a request ledger the request's one row
@@ -16,7 +16,7 @@
  *     takes the row over);
  *   - the streaming path hands over the same way.
  *
- * The verifier wrapped around this, end to end: verifierPrivacyEgressEndToEnd.
+ * The fact check wrapped around this, end to end: factCheckPrivacyEgressEndToEnd.
  */
 
 import { strict as assert } from 'node:assert';
@@ -24,8 +24,8 @@ import { describe, it } from 'node:test';
 
 import type { LlmProvider, LlmRequest, LlmResponse } from '@idaria/llm-provider';
 import { ToolReplayLedger, type ChatTurnInput } from '@idaria/orchestrator';
-import type { PrivacyGuardService, TurnReceiptRecordInput } from '@idaria/plugin-api';
-import { findIdentityLeaks } from '@idaria/plugin-privacy-guard/dist/v4/onTheWire.js';
+import type { PrivacyShieldService, TurnReceiptRecordInput } from '@idaria/plugin-api';
+import { findIdentityLeaks } from '@idaria/plugin-privacy-shield/dist/v4/onTheWire.js';
 
 import {
   RAW_EMAIL,
@@ -54,7 +54,7 @@ function failingProvider(answers = 0): LlmProvider {
 
 /** The counting privacy service whose every receipt names its turn, so a
  *  request's merged receipt shows which passes it covers. */
-function passTaggingService(): PrivacyGuardService {
+function passTaggingService(): PrivacyShieldService {
   const { service } = countingService();
   return {
     ...service,
@@ -65,7 +65,7 @@ function passTaggingService(): PrivacyGuardService {
   };
 }
 
-describe('orchestrator — privacy hand-over for the verifier (runTurn)', () => {
+describe('orchestrator — privacy hand-over for the fact check (runTurn)', () => {
   it('a held turn keeps its privacy state until the continuation finalizes it, then persists once', async () => {
     const { service, finalizeCalls } = countingService();
     const recorded: TurnReceiptRecordInput[] = [];
@@ -82,16 +82,16 @@ describe('orchestrator — privacy hand-over for the verifier (runTurn)', () => 
     const result = await orch.runTurn(input);
 
     assert.equal(result.privacyReceipt, undefined, 'a held turn must not attach a receipt');
-    assert.equal(finalizeCalls(), 0, 'finalizeTurn ran before the verifier');
+    assert.equal(finalizeCalls(), 0, 'finalizeTurn ran before the fact check');
     assert.equal(recorded.length, 0);
     assert.ok(result.answer.includes(RAW_EMAIL), 'the user still gets the restored answer');
 
     const egress = orch.takePrivacyEgress(input);
     assert.ok(egress, 'no continuation was handed over');
     assert.equal(orch.takePrivacyEgress(input), undefined, 'a continuation is taken once');
-    const view = egress.verifierPrivacy;
+    const view = egress.factCheckPrivacy;
     assert.ok(view);
-    // The verifier's view is the WIRE view: the model's own answer (surrogate)
+    // The fact check's view is the WIRE view: the model's own answer (surrogate)
     // and the prompt exactly as the model received it.
     assert.deepEqual(findIdentityLeaks(view.wireAnswer, [RAW_EMAIL]), []);
     assert.match(view.wireAnswer, SURROGATE_EMAIL);
@@ -99,7 +99,7 @@ describe('orchestrator — privacy hand-over for the verifier (runTurn)', () => 
     assert.match(view.wireUserMessage, SURROGATE_EMAIL);
     assert.ok(modelRequests[0]!.includes(view.wireUserMessage), 'not the prompt the model received');
     assert.equal(await view.restore(view.wireAnswer), result.answer);
-    // One verifier request (the extractor's) is admitted through the view.
+    // One fact check request (the extractor's) is admitted through the view.
     await view.admitWireView();
 
     const receipt = await egress.finalize();
@@ -109,7 +109,7 @@ describe('orchestrator — privacy hand-over for the verifier (runTurn)', () => 
     assert.deepEqual(recorded[0]!.receipt, receipt);
     // Attribution captured at hand-over survives the deferred persist.
     assert.equal(recorded[0]!.model, 'test-model');
-    // Turn spans and verifier requests are booked apart; admitting the wire
+    // Turn spans and fact check requests are booked apart; admitting the wire
     // view masked nothing new.
     assert.ok((receipt?.maskedPromptSpans ?? []).some((s) => s.type === 'email'));
     assert.equal(receipt?.verifierEgress?.requests, 1);
@@ -136,7 +136,7 @@ describe('orchestrator — privacy hand-over for the verifier (runTurn)', () => 
       else await drain(orch.chatStream(input));
 
       const egress = orch.takePrivacyEgress(input);
-      assert.equal(egress?.verifierPrivacy?.wireUserMessage, '[Eingaben übermittelt: password]', path);
+      assert.equal(egress?.factCheckPrivacy?.wireUserMessage, '[Eingaben übermittelt: password]', path);
       await egress?.finalize();
     }
   });
@@ -171,9 +171,9 @@ describe('orchestrator — privacy hand-over for the verifier (runTurn)', () => 
     assert.equal(finalizeCalls(), 2);
   });
 
-  it('a server-rendered answer is handed over without a view for the verifier', async () => {
+  it('a server-rendered answer is handed over without a view for the fact check', async () => {
     // A v4 render materializes real values the turn's model never saw; the
-    // verifier must not get them, but the wrapper still owns the finalize.
+    // fact check must not get them, but the wrapper still owns the finalize.
     const rendered = `| Name | E-Mail |\n| Jana | ${RAW_EMAIL} |`;
     const { service, finalizeCalls } = countingService(true, {
       takeRenderedAnswerV4: async () => ({ text: rendered, maskedValues: [RAW_EMAIL], prose: '' }),
@@ -188,7 +188,7 @@ describe('orchestrator — privacy hand-over for the verifier (runTurn)', () => 
     assert.equal(result.answer, rendered);
     const egress = orch.takePrivacyEgress(input);
     assert.ok(egress, 'the render site did not hand over');
-    assert.equal(egress.verifierPrivacy, undefined, 'rendered values must not reach the verifier');
+    assert.equal(egress.factCheckPrivacy, undefined, 'rendered values must not reach the fact check');
     assert.equal(egress.systemDataOnly, true, 'no prose: the answer is system data only');
     assert.equal(finalizeCalls(), 0);
     await egress.finalize();
@@ -211,8 +211,8 @@ describe('orchestrator — privacy hand-over for the verifier (runTurn)', () => 
 
       const egress = orch.takePrivacyEgress(input);
       assert.ok(egress, `${path}: the render site did not hand over`);
-      assert.equal(egress.verifierPrivacy?.wireAnswer, prose, path);
-      assert.deepEqual(findIdentityLeaks(egress.verifierPrivacy.wireAnswer, [RAW_EMAIL]), [], path);
+      assert.equal(egress.factCheckPrivacy?.wireAnswer, prose, path);
+      assert.deepEqual(findIdentityLeaks(egress.factCheckPrivacy.wireAnswer, [RAW_EMAIL]), [], path);
       assert.equal(egress.systemDataOnly, false, path);
       await egress.finalize();
     }
@@ -240,7 +240,7 @@ describe('orchestrator — privacy hand-over for the verifier (runTurn)', () => 
 
       const egress = orch.takePrivacyEgress(input);
       assert.ok(egress, at);
-      assert.equal(egress.verifierPrivacy, undefined, at);
+      assert.equal(egress.factCheckPrivacy, undefined, at);
       assert.equal(egress.systemDataOnly, false, at);
       await egress.finalize();
     }
@@ -254,7 +254,7 @@ describe('orchestrator — privacy hand-over for the verifier (runTurn)', () => 
     await orch.runTurn({
       userMessage: 'Wie ist der Stand?',
       sessionScope: 'sess-hint',
-      extraSystemHint: `# Verifier hat Widersprüche erkannt\n- Behauptet: "Mail an ${RAW_EMAIL} ist raus" → widerspricht der Quelle`,
+      extraSystemHint: `# Die Faktenprüfung hat Widersprüche erkannt\n- Behauptet: "Mail an ${RAW_EMAIL} ist raus" → widerspricht der Quelle`,
     });
 
     assert.ok(requests.length > 0);
@@ -266,7 +266,7 @@ describe('orchestrator — privacy hand-over for the verifier (runTurn)', () => 
 
   it('a blocked hint mask refuses the turn instead of sending the raw hint', async () => {
     const requests: string[] = [];
-    const service: PrivacyGuardService = {
+    const service: PrivacyShieldService = {
       internToolResultV4: async () => ({ digestText: '', datasetId: 'ds' }),
       recordBypassedTool: async () => undefined,
       runV4Tool: async () => ({ resultText: '' }),
@@ -333,7 +333,7 @@ describe('orchestrator — privacy hand-over for the verifier (runTurn)', () => 
     const release = orch.bindToolReplayLedger(input, ledger);
 
     // Held like under `enforce`: the first run's receipt joins the request's
-    // only when its verifier finalizes it — after the re-entry.
+    // only when its fact check finalizes it — after the re-entry.
     orch.markPrivacyFinalizeHeld(input);
     await orch.runTurn(input);
     const first = orch.takePrivacyEgress(input);
@@ -355,7 +355,7 @@ describe('orchestrator — privacy hand-over for the verifier (runTurn)', () => 
   });
 });
 
-describe('orchestrator — privacy hand-over for the verifier (chatStream)', () => {
+describe('orchestrator — privacy hand-over for the fact check (chatStream)', () => {
   it('a held stream emits done without a receipt and hands the wire view over', async () => {
     const { service, finalizeCalls } = countingService();
     const recorded: TurnReceiptRecordInput[] = [];
@@ -371,8 +371,8 @@ describe('orchestrator — privacy hand-over for the verifier (chatStream)', () 
     assert.ok(done.answer.includes(RAW_EMAIL));
     assert.equal(finalizeCalls(), 0);
     const egress = orch.takePrivacyEgress(input);
-    assert.ok(egress?.verifierPrivacy);
-    assert.deepEqual(findIdentityLeaks(egress.verifierPrivacy.wireAnswer, [RAW_EMAIL]), []);
+    assert.ok(egress?.factCheckPrivacy);
+    assert.deepEqual(findIdentityLeaks(egress.factCheckPrivacy.wireAnswer, [RAW_EMAIL]), []);
 
     await egress.finalize();
     assert.equal(finalizeCalls(), 1);

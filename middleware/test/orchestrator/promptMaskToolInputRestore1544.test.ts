@@ -3,7 +3,7 @@
  * model saw ("PLATZHALTER-CUSTOM-1") instead of the user's value, so every
  * search for a masked term came back empty.
  *
- * Drives the REAL `Orchestrator` with the REAL privacy-guard service:
+ * Drives the REAL `Orchestrator` with the REAL privacy-shield service:
  *   - a native tool's handler gets the user's value, while no model request
  *     carries it;
  *   - a domain tool keeps the placeholder: its input is the question for a
@@ -17,15 +17,15 @@ import { describe, it } from 'node:test';
 
 import type { LlmProvider, LlmRequest, LlmResponse } from '@idaria/llm-provider';
 import { NativeToolRegistry } from '@idaria/orchestrator';
-import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield/dist/index.js';
 import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 const TERM = 'Projekt Falkenstein';
 const PLACEHOLDER = /PLATZHALTER-CUSTOM-\d+/;
 const usage = { inputTokens: 10, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 0 } as const;
 
-function maskingService(): ReturnType<typeof createPrivacyGuardService> {
-  return createPrivacyGuardService({
+function maskingService(): ReturnType<typeof createPrivacyShieldService> {
+  return createPrivacyShieldService({
     readConfig: (key: string) =>
       key === 'mask_user_prompt' ? 'on' : key === 'custom_terms' ? TERM : undefined,
   });
@@ -101,7 +101,7 @@ describe('#1544 — tools run on the user values, models see placeholders', () =
       maxToolIterations: 3,
       domainTools: [],
       nativeToolRegistry: registry,
-      privacyGuard: () => maskingService(),
+      privacyShield: () => maskingService(),
     } as ConstructorParameters<typeof Orchestrator>[0]);
 
     await orchestrator.runTurn({ userMessage: `Was ist der aktuelle Stand von ${TERM}?` });
@@ -136,7 +136,7 @@ describe('#1544 — tools run on the user values, models see placeholders', () =
         },
       ],
       nativeToolRegistry: new NativeToolRegistry(),
-      privacyGuard: () => maskingService(),
+      privacyShield: () => maskingService(),
     } as unknown as ConstructorParameters<typeof Orchestrator>[0]);
 
     await orchestrator.runTurn({ userMessage: `Was ist der aktuelle Stand von ${TERM}?` });
@@ -172,7 +172,7 @@ describe('#1544 — tools run on the user values, models see placeholders', () =
         },
       ],
       nativeToolRegistry: new NativeToolRegistry(),
-      privacyGuard: () => maskingService(),
+      privacyShield: () => maskingService(),
     } as unknown as ConstructorParameters<typeof Orchestrator>[0]);
 
     await orchestrator.runTurn({ userMessage: `Was ist der aktuelle Stand von ${TERM}?` });

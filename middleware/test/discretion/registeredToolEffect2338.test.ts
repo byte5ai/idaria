@@ -16,7 +16,7 @@ import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nati
 import type { ToolSystem } from '../../packages/harness-orchestrator/src/discretion/toolFlow.js';
 import { ServiceRegistry } from '../../src/platform/serviceRegistry.js';
 import { CREATE_INVOICE, text, verifiedTurn } from '../_helpers/replayTurnFixture.js';
-import { approved } from '../_helpers/verifierVerdictFixtures.js';
+import { approved } from '../_helpers/factCheckVerdictFixtures.js';
 import { createPluginContext } from '../_helpers/kernelBuiltFactories.js';
 
 type Opts = Parameters<typeof createPluginContext>[0];

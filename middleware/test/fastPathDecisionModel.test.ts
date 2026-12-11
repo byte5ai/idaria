@@ -350,7 +350,7 @@ describe('chat triage service — decision model + MCP executor', () => {
         kernelInvokes.push(name);
         return Promise.reject(new Error(`unknown or handler-less tool ${name}`));
       },
-      privacyGuard: () => undefined,
+      privacyShield: () => undefined,
       privacyForced: () => false,
       ...(decide ? { decisionModel: () => decide } : {}),
       log: () => {},
@@ -462,7 +462,7 @@ describe('decision trace → web chat (`done.fastPathDecision`)', () => {
   const wrap = (outcome: ChatTriageOutcome): ChatAgent =>
     wrapChatAgentWithFastPath(innerAgent(), {
       fastPath: () => ({ channelEnabled: () => true, triageChatTurn: () => Promise.resolve(outcome) }),
-      privacyGuarded: () => false,
+      privacyShielded: () => false,
       permittedTools: () => new Set(['odoo_query']),
       log: () => {},
     });

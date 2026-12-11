@@ -25,7 +25,7 @@ import { InMemorySecretVault } from '../src/secrets/vault.js';
 import { registerBuiltinLlmProviders } from '../src/platform/builtinLlmProviders.js';
 
 const ORCH = '@idaria/orchestrator';
-const VERIFIER = '@idaria/verifier';
+const FACT_CHECK = '@idaria/fact-check';
 const EXTRAS = '@idaria/orchestrator-extras';
 const PROVIDER = 'openai-chatgpt';
 const CFG: OAuthClientConfig = {
@@ -60,7 +60,7 @@ async function makeHarness(steps: Step[]) {
   __resetProviderOAuthTokenStore();
   const vault = new InMemorySecretVault();
   const registry = new InMemoryInstalledRegistry();
-  for (const id of [ORCH, VERIFIER, EXTRAS]) {
+  for (const id of [ORCH, FACT_CHECK, EXTRAS]) {
     await registry.register({
       id,
       installed_version: '0.1.0',
@@ -181,11 +181,11 @@ describe('POST /oauth/poll', () => {
     assert.equal(await harness.vault.get(ORCH, keys.access), 'at');
     assert.equal(await harness.vault.get(ORCH, keys.refresh), 'rt');
     assert.ok(await harness.vault.get(ORCH, keys.updatedAt));
-    for (const scope of [VERIFIER, EXTRAS]) {
+    for (const scope of [FACT_CHECK, EXTRAS]) {
       assert.equal(await harness.vault.get(scope, keys.access), undefined);
     }
     // All three installed plugins reactivated.
-    assert.deepEqual([...harness.reactivated].sort(), [EXTRAS, ORCH, VERIFIER].sort());
+    assert.deepEqual([...harness.reactivated].sort(), [EXTRAS, ORCH, FACT_CHECK].sort());
   });
 
   async function poll(flowId: string): Promise<{ status: number; body: Record<string, unknown> }> {

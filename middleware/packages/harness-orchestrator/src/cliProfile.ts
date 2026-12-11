@@ -5,7 +5,7 @@ import path from 'node:path';
  * Spec 2042 §5.10 — the isolated profile of every Claude CLI spawn.
  *
  * Every start of the CLI (`run_loop` for an agent turn, `complete` for
- * summaries, extraction, classification, the verifier) runs with `HOME` and
+ * summaries, extraction, classification, the fact check) runs with `HOME` and
  * `CLAUDE_CONFIG_DIR` pointing to ONE kernel-managed directory that holds
  * only the subscription login. So no `~/.claude/CLAUDE.md`, `AGENTS.md` or
  * other instruction file of the operator's home is read; the project-memory

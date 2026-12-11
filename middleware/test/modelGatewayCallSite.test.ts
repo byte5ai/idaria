@@ -19,10 +19,10 @@ describe('model gateway call site', () => {
         'Object.complete (file:///app/packages/llm-adapter-anthropic/dist/adapter.js:88:5)',
         'Object.complete (file:///app/dist/platform/anthropicLlmProvider.js:57:44)',
         'Object.complete (file:///app/dist/platform/pluginContext.js:1947:20)',
-        'async classifyBatch (file:///app/packages/harness-plugin-privacy-guard/dist/v4/modelClassifier.js:146:22)',
+        'async classifyBatch (file:///app/packages/harness-plugin-privacy-shield/dist/v4/modelClassifier.js:146:22)',
       ),
     );
-    assert.equal(site, 'async classifyBatch (packages/harness-plugin-privacy-guard/dist/v4/modelClassifier.js:146:22)');
+    assert.equal(site, 'async classifyBatch (packages/harness-plugin-privacy-shield/dist/v4/modelClassifier.js:146:22)');
   });
 
   it('strips the checkout prefix as well as the image prefix', () => {

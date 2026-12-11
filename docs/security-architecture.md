@@ -46,7 +46,7 @@ Benefits:
   `anthropicClient`/`llm` live (falling back to `ANTHROPIC_API_KEY` if set,
   otherwise to an unauthenticated client). After a deletion the kernel pool
   and the orchestrator stop using the key immediately; since ADR-0215 the
-  verifier and orchestrator-extras read the same kernel scope through the
+  fact check and orchestrator-extras read the same kernel scope through the
   kernel pool, and a key change under LLM access rebuilds them too (§8).
   Two limits remain:
   the shared host client falls back to `ANTHROPIC_API_KEY` when it is set,
@@ -71,7 +71,7 @@ installs set `USAGE_FX_DISABLED=true`; the dashboard then stays in USD.
 Helpers operate with a `sessionScope` that constrains what they can read
 or write. When a helper is constructed it receives a *scoped* lookup
 tool (`createGraphLookupTool(scope)`, shipped by `idaria-integration-odoo`
-since the kernel copy in `@idaria/verifier` was removed, #2545), not the raw
+since the kernel copy in `@idaria/fact-check` was removed, #2545), not the raw
 graph client. The scope:
 
 - Restricts entity reads to the current tenant / chat / user as appropriate.
@@ -85,7 +85,7 @@ On the subscription path (`claude-cli` provider, Shape 3) the agent loop does
 not run in the middleware. `CliChatAgent` spawns the official `claude` CLI as a
 child process and hands it idaria's tools over a per-turn loopback MCP server
 (`mcp__idaria__*`). Everything idaria enforces in-process — plugin grants,
-audience floor, privacy guard, `sandbox_execute_enabled` — sits in front of
+audience floor, privacy shield, `sandbox_execute_enabled` — sits in front of
 *idaria's* tools. The CLI's own built-in tools (Bash, Edit, Write, Read,
 WebFetch, WebSearch, Agent, …) sit behind them, run with the user's OS rights,
 and are one prompt injection away from any mail, document or web page the agent
@@ -101,7 +101,7 @@ limits MCP servers only.
 `middleware/packages/harness-orchestrator/src/cliSpawnGate.ts`, and applied by
 `cliChatAgent.ts` (Shape 3, tools over the loopback server) and
 `middleware/src/platform/claudeCliAdapter.ts` (Shape 2, single-shot
-completions: session summary, fact extraction, classifier, verifier-judge).
+completions: session summary, fact extraction, classifier, fact-check-judge).
 The second site was missed by #991 and was the more exposed of the two: its
 prompts are assembled from end-user chat text and uploaded documents, and the
 read-only built-ins never prompt for permission, so injected text could read
@@ -129,7 +129,7 @@ The gate, asserted by `test/cliBridge/cliSpawnGate.test.ts` and
 
 ### Privacy Shield on this path (ADR-0195, #2239) — chat history and graph recall are replayed (#1087, #1391)
 
-Since ADR-0195 a CLI turn on an instance with a privacy guard runs through its
+Since ADR-0195 a CLI turn on an instance with a privacy shield runs through its
 own per-turn privacy handle (`Orchestrator.cliTurnPrivacy`, installed by
 `CliChatAgent.captureTurnContext` / `installPrivacy` on the turn context). The
 live user message and steering hint (under `mask_user_prompt`), the recalled
@@ -140,9 +140,9 @@ gets its prompt surrogates restored and every result is re-masked (#1544). The
 streamed text is restored on the way out (`StreamSurrogateRestorer`, a surrogate
 split across chunks restores whole), the final answer takes the server render
 and the restore, and the receipt rides the `done`. A blocked mask ends the turn
-before the spawn. A guarded turn without a handle (none could be built, or
-`IDARIA_PRIVACY_FORCE_GUARDED` without a running guard) is refused before the
-spawn. A CLI helper asked inside a guarded turn masks through the calling
+before the spawn. A shielded turn without a handle (none could be built, or
+`IDARIA_PRIVACY_FORCE_SHIELDED` without a running guard) is refused before the
+spawn. A CLI helper asked inside a shielded turn masks through the calling
 turn's handle and returns its answer unrestored. Since #2301 (ADR-0268) it also
 gets the v4 verb tools served by that handle (`v4_render_answer` stays with the
 calling turn and is refused), its tool inputs get the turn's prompt surrogates
@@ -151,7 +151,7 @@ re-masked (`cliCallerPrivacy.ts`); the Builder and preview-chat
 CLI helpers are operator jobs outside the shield, refused only under the org
 policy (ADR-0196).
 
-Without a privacy guard (an unguarded instance) the paragraphs below describe
+Without a privacy shield (an unshielded instance) the paragraphs below describe
 what reaches the vendor: the live user message, tool results, the replayed chat
 history (#1087) and the knowledge-graph recall (#1391) go out unmasked. `CliChatAgent` replays the newest completed turns of the session into
 the child's stdin prompt — as many as the operator's `context_tail_size`
@@ -217,15 +217,15 @@ personal data through this provider; the decision is recorded on #1087.
 `maskHistory` already routes the replay through the turn's privacy handle and
 becomes effective the moment one is installed on this path.
 
-The answer verifier is never installed on this path: `buildOrchestratorForAgent`
-returns the `CliChatAgent` bundle before the `VerifierService` wrap, so a
-subscription-CLI chat turn has no verifier egress at all, and the subscription
-page tells the operator so (#1391). The reverse case — the verifier plugin's
+The fact check is never installed on this path: `buildOrchestratorForAgent`
+returns the `CliChatAgent` bundle before the `FactCheckService` wrap, so a
+subscription-CLI chat turn has no fact check egress at all, and the subscription
+page tells the operator so (#1391). The reverse case — the fact check plugin's
 OWN model on the `claude-cli` completion provider — is refused since #1583:
-the verifier resolves its provider without the catalog, needs an API key and
-would never publish `verifier@1` there, so `POST /admin/providers/assignment`
+the fact check resolves its provider without the catalog, needs an API key and
+would never publish `factCheck@1` there, so `POST /admin/providers/assignment`
 answers `providers.subscription_cli_unsupported` and the subscription hand-off
-skips it. A verifier whose provider is any other one has its requests masked
+skips it. A fact check whose provider is any other one has its requests masked
 before `llm.complete` (§6e).
 
 ### Why the deny list is generated, not written (#1014)
@@ -805,7 +805,7 @@ This keeps the supply chain explicit:
   when its server declares the tool `readOnlyHint` or `idempotentHint`, or
   when the server provably never ran it (failed connect, session 404); any
   other such call returns "outcome unknown" (ADR-0205). On the chat path a
-  verifier re-entry replays every external call the first run recorded and
+  fact check re-entry replays every external call the first run recorded and
   executes none of them again (a helper whose data the shield interned runs
   again, with its own calls replayed, §7c). A server that wrongly declares a
   write tool idempotent can still get it twice.
@@ -1130,7 +1130,7 @@ ADR-0411 residual (ADR-0442 rule 14, follow-up #2722).
 ADR-0447 (#2722) narrows that residual: a holder slot writes only for a
 holder the kernel built. The kernel takes a mark once at boot and stamps
 the objects its own wiring constructs (orchestrator, CLI runtime, dispatch
-service, verifier, fast-lane wrapper, channel dispatcher, chat routes, origin
+service, fact check, fast-lane wrapper, channel dispatcher, chat routes, origin
 guard, management agent, identity guard, upload-ingest wrapper, trigger
 executors, tool invoke gate, plugin context, MCP manager);
 the bundled agent runtime receives it as the bundled-only
@@ -1319,7 +1319,7 @@ deliberately data-only:
 ### `ctx.tools.invoke('memory')` runs in the caller's own scope (#909)
 
 `ctx.tools.invoke(name, input)` dispatches straight to a `NativeToolRegistry`
-handler and bypasses the per-turn dispatch hooks (privacy guard, telemetry).
+handler and bypasses the per-turn dispatch hooks (privacy shield, telemetry).
 For `memory` that handler belongs to the memory provider and is bound to the
 undecorated root store, so before #909 any activated plugin could read, write,
 rename and delete every Agent's and every plugin's memory, with or without
@@ -1729,7 +1729,7 @@ of the turn carries all of it.
 | Answer to people | every reader may know every label, a `classification` label only when every reader holds the field right for it (below); otherwise the result is rebuilt from bookkeeping fields only (no attachments, files, cards, canvas, recall or contributions) and the session row stores only the replacement. On the streaming path the `done` event is rebuilt the same way; text deltas already sent are the residual | `guardAnswerEgress`, `guardStreamedDone`, `beforeTurnWritten` |
 | Contribution to an agent | the receiver's grants cover every source and its readers may know it; then the grant's disclosure level caps what is new to the receiver | consultation broker |
 | Persistence | a written turn keeps its label set | `onTurnWritten` |
-| Memory write | another conversation's knowledge only into a tier whose readers may all know it (members: the owners; context-bound: the room; else the agent's memory, readers unknown, which only the turn's own conversation may enter). Notes keep the union of their writers' labels by canonical physical path, stored before the content (no labels, no write); directory renames and deletes take the labels along; session transcripts keep every turn's labels; memorables (auto-promotion, MCP→KG ingestion, durable rules) keep them too; reading, recalling or replaying them (verifier re-entry) adds them back. The members index is kept out of the label layer (read for every room) | `guardMemoryEgress`, `LabelledMemoryStore`, `maybePromoteTurn` |
+| Memory write | another conversation's knowledge only into a tier whose readers may all know it (members: the owners; context-bound: the room; else the agent's memory, readers unknown, which only the turn's own conversation may enter). Notes keep the union of their writers' labels by canonical physical path, stored before the content (no labels, no write); directory renames and deletes take the labels along; session transcripts keep every turn's labels; memorables (auto-promotion, MCP→KG ingestion, durable rules) keep them too; reading, recalling or replaying them (fact check re-entry) adds them back. The members index is kept out of the label layer (read for every room) | `guardMemoryEgress`, `LabelledMemoryStore`, `maybePromoteTurn` |
 | Write to an integration | its declared readership (`integration_readerships`) covers every label; undeclared integrations get nothing from foreign contexts, restricted sources or classified fields. Effect of a tool: `write` (manifest `capabilities[].side_effects: write`, `writeCapabilities`, MCP without `readOnlyHint`) is checked against every label; `read`/`none` is not checked; a tool that declared nothing is `unknown` and checked like a write, against every label (since the contract step, S3b). A tool whose input and output leave the instance only with the answer (Office `create_xlsx`/`create_docx`) declares `none`: the answer's people egress gates its file (#2338, ADR-0298). Diagrams declares its effect at activation (`ToolRegistrationOptions.sideEffects`, ADR-0299): `none` only while its Kroki endpoint is internal (private address or name, or the setup field `kroki_internal`; never `kroki.io`), else checked like a write, since the source and chart data go to Kroki. A streamed tool output goes out live only while the egress check, with the labels collected so far, would let the answer through; otherwise it is held, and a withheld answer never sends it (#2342, ADR-0316) | `guardIntegrationEgress`, before the call runs |
 
 **Exception for a writing team member (ADR-0431, owner decision).** In a team
@@ -2563,7 +2563,7 @@ tool scopes and publishes `ctx.accessScopes` (the one feature test) since plugin
   again, and the bindings decide. An Entra **account** (as originator or as administrator) is
   judged by the account's status and the allow-list, as the session gate judges it; a person
   deprovisioned in the directory keeps an active account until it is disabled.
-- **The verifier reads scoped data on behalf of the checked turn.** The verifier checks an
+- **The fact check reads scoped data on behalf of the checked turn.** The fact check checks an
   answer after the agent turn ended, as kernel code. It reads HR records (`hr.*`,
   `resource.*`) only through the HR plugin's tool `odoo_hr_execute`, and only when the registry
   holds that name as `@idaria/agent-odoo-hr`'s tool registered with `hr.records`: through the
@@ -2572,17 +2572,17 @@ tool scopes and publishes `ctx.accessScopes` (the one feature test) since plugin
   and clock (`takeVerificationContext`, handed out once, keyed on the pass's input). Only the
   HR read itself runs under them (the reader's `execute`); the rest of the verification (model
   calls, graph reads) does not. So the readers of that pass decide, the read labels that pass,
-  and later passes of the request, a correction retry included, start with the label. The verifier reads HR records only when the checked agent holds the tool itself.
+  and later passes of the request, a correction retry included, start with the label. The fact check reads HR records only when the checked agent holds the tool itself.
   Without the tool, the scope or a known pass nothing is read and the claim stays unverified;
-  every other consumer of `odoo.client`, the verifier included, gets no HR records from the
+  every other consumer of `odoo.client`, the fact check included, gets no HR records from the
   integration. A contradiction that rests on an HR read keeps its values in the verdict only:
-  `verifier_contradictions` stores no claim text, claimed value, found value or detail for it.
+  `fact_check_contradictions` stores no claim text, claimed value, found value or detail for it.
   A contradiction the evidence judge finds without an HR read of its own (from the turn's
   recorded tool results) is not marked scoped: its row keeps the claim text, a sentence of the
   answer the asker already received, like any other contradiction.
 - **Directory data in the graph is not `hr.records`.** The knowledge graph's `hr.employee` and
   `hr.department` nodes carry directory data only: name, work e-mail and phone, position and
-  department (ADR-0300). The verifier and other graph readers read them without the HR scope;
+  department (ADR-0300). The fact check and other graph readers read them without the HR scope;
   everything else about a person stays behind `hr.records`.
   Known gap: in shadow mode and without a re-entry ledger the pass's turn row is written before
   the verification, so a label the verification adds does not reach that row; the verdict
@@ -2908,7 +2908,7 @@ history are convenience layers, not security layers. They:
 ### Rendered tables stay off the model wire (#1402)
 
 `v4_render_answer` materializes the answer from the turn's real rows. Until
-privacy-guard 0.10.0 a `format: table` render returned its `_pendingCanvasTree`
+privacy-shield 0.10.0 a `format: table` render returned its `_pendingCanvasTree`
 snapshot — real cell values — as the tool's `tool_result`, and the tool loop
 always calls the model once more after a tool round, so every table render
 sent those values to the provider (and a memory-tool call after it could
@@ -2921,7 +2921,7 @@ before interning), never to the model. A guard that predates the field and
 still embeds a `_pending*` sentinel in `resultText` is caught at the same
 seam (`v4RenderSideChannel.ts`): the sentinel goes to the sink and the model
 gets a kernel-authored note. The user-facing answer (`takeRenderedAnswerV4`)
-and the verifier hand-over of its prose are unchanged.
+and the fact check hand-over of its prose are unchanged.
 
 ### Data side channel: `deliver_data` rows never reach a model (#2085)
 
@@ -2935,9 +2935,9 @@ declares no write capability, and that is neither a helper's inner tool
 from there onto the answer as `data` (`SemanticAnswer`, `ChatTurnResult`,
 `done`). `text` gets a markdown rendering of them after the prose and before
 the AI disclosure (`sideChannelData.ts`); `textWithoutData` omits it. The
-model gets a status only: row count, columns, or the refusal. The verifier
-checks the prose only (`withoutDataText` in `verifierJudge.ts`), and an
-answer it withholds (`verifier-blocked`) goes out without its data:
+model gets a status only: row count, columns, or the refusal. The fact check
+checks the prose only (`withoutDataText` in `factCheckJudge.ts`), and an
+answer it withholds (`fact-check-blocked`) goes out without its data:
 `withheldDone` and `withheldTurnResult` do not copy `data`.
 
 Proactive messages from triggers (#2082) use the same channel for the rows
@@ -3148,7 +3148,7 @@ came in:
 |---|---|---|
 | Chat turn (`Orchestrator`, privacy provider installed) | The turn's handle, inherited through `turnContext` | Withheld or redacted at every seam, receipted |
 | Public MCP endpoint (`/api/v1/mcp`) | The call's fail-closed gate, as its nested handle `forNestedCalls()` | Withheld for the helper's model (the gate redacts nothing); the API caller gets a masked result, a dispatcher notice for a throw, or a refusal for a returned `Error:` text |
-| Loopback MCP for the subscription CLI | The CLI turn's own handle (ADR-0195); a CLI helper in a guarded turn inherits the caller's through `turnContext` | Withheld or redacted at every seam, receipted |
+| Loopback MCP for the subscription CLI | The CLI turn's own handle (ADR-0195); a CLI helper in a shielded turn inherits the caller's through `turnContext` | Withheld or redacted at every seam, receipted |
 
 | Public MCP endpoint (`/api/v1/mcp`) | The call's fail-closed gate, as its nested handle `forNestedCalls()` | Withheld for the helper's model (the gate redacts nothing); the API caller gets a masked result, a dispatcher notice for a throw, or a generic `isError` result without the tool's text for a returned `Error:` text (ADR-0212) |
 | Loopback MCP for the subscription CLI | None (§3a, #1087) | Raw — see Residuals |
@@ -3232,9 +3232,9 @@ place the driver text can be recovered. Receipt entries are PII-free by
 contract: tool name, carrier, outcome, byte count, masked span types.
 
 **Provider pairing.** `redactToolErrorText` and `recordToolError` are optional
-members of `PrivacyGuardService` (`@idaria/plugin-api` 1.20.0). The bundled
-`@idaria/plugin-privacy-guard` implements both from 0.6.0 on, together with
-the verifier's members (§6e). The plugin is not on the Hub, and a ZIP that
+members of `PrivacyShieldService` (`@idaria/plugin-api` 1.20.0). The bundled
+`@idaria/plugin-privacy-shield` implements both from 0.6.0 on, together with
+the fact check's members (§6e). The plugin is not on the Hub, and a ZIP that
 claims its id is refused (`package.id_conflict_bundled`) unless the operator
 set `PLUGIN_ALLOW_BUNDLED_ID_OVERRIDE=1`. A provider without the redactor is
 therefore an older copy someone put in place of the bundled one on purpose,
@@ -3270,8 +3270,8 @@ finalized.
   the request still goes out as the plugin built it.
 - The subscription-CLI path runs under the turn's own privacy handle since
   ADR-0195 (§3a, #2239), so both carriers take the same seams as in-process. A
-  guarded CLI turn that gets no handle is refused before the spawn
-  (`CLI_PRIVACY_GUARD_ACTIVE_LOG`); the CLI runs unmasked only on an instance
+  shielded CLI turn that gets no handle is refused before the spawn
+  (`CLI_PRIVACY_SHIELD_ACTIVE_LOG`); the CLI runs unmasked only on an instance
   without a guard, and the Builder/preview CLI helpers run as operator jobs
   outside the shield (ADR-0196).
 - C0 detects no names; C1 does when it is configured. Without C1 a returned
@@ -3309,7 +3309,7 @@ result equal to a connect prompt minted in that dispatch. It never matches a
 substring, so a marker planted in one cell cannot unmask a multi-row result
 such as a decrypted `query_dataset` page (§6b). `isControlFlowToolResult`
 (`@idaria/plugin-api`) still classifies by prefix alone, and no seam decides
-with it; the privacy guard uses it only to flag a rendered one-cell dataset as
+with it; the privacy shield uses it only to flag a rendered one-cell dataset as
 a failure. The shape classifier has **no** control-flow exemption — verbs
 re-classify derived datasets, so one would turn `filter` + `select` into a
 cleartext channel.
@@ -3351,14 +3351,14 @@ backstop, not the guarantee.
 
 ### 6d. `agents.privacy_profile` is not a Privacy Shield control (#978)
 
-`agents.privacy_profile` (`'strict' | 'default'`, CHECK since migration `0001`) is written by the operator API (`POST` / `PATCH /api/v1/operator/agents`) and `scripts/agents-apply.ts`, and reported by `GET /api/v1/operator/agents`, `GET /api/v1/operator/agents/enabled`, `POST /api/v1/operator/agents/resolve-channel` and the Agent Builder graph (`agentNode()` in `routes/agentBuilder.ts`; contract field `AgentNode.privacyProfile` in `@idaria/plugin-api`). No runtime path reads it: `AgentRuntimeConfig` has no posture field, `buildForAgent` does not forward the value, and nothing branches on `'strict'`. What masks a turn is the `privacy.redact@1` provider, reached through the late-bound `OrchestratorDeps.privacyGuard` lookup that the registry passes unchanged into every agent's build, plus the tool-name-only exemptions in `privacyInternPolicy.ts`; neither receives the agent's profile. `strict` therefore behaves exactly like `default`, including for the first-boot fallback agent that `registry/onboarding.ts` seeds as `strict`: a `strict` value in the table, the API or the UI is not evidence that an agent's traffic is masked.
+`agents.privacy_profile` (`'strict' | 'default'`, CHECK since migration `0001`) is written by the operator API (`POST` / `PATCH /api/v1/operator/agents`) and `scripts/agents-apply.ts`, and reported by `GET /api/v1/operator/agents`, `GET /api/v1/operator/agents/enabled`, `POST /api/v1/operator/agents/resolve-channel` and the Agent Builder graph (`agentNode()` in `routes/agentBuilder.ts`; contract field `AgentNode.privacyProfile` in `@idaria/plugin-api`). No runtime path reads it: `AgentRuntimeConfig` has no posture field, `buildForAgent` does not forward the value, and nothing branches on `'strict'`. What masks a turn is the `privacy.redact@1` provider, reached through the late-bound `OrchestratorDeps.privacyShield` lookup that the registry passes unchanged into every agent's build, plus the tool-name-only exemptions in `privacyInternPolicy.ts`; neither receives the agent's profile. `strict` therefore behaves exactly like `default`, including for the first-boot fallback agent that `registry/onboarding.ts` seeds as `strict`: a `strict` value in the table, the API or the UI is not evidence that an agent's traffic is masked.
 
 Since #978 a change to the value is a metadata `update` (registry row refreshed, live orchestrator kept), not a `rebuild`; the web UI no longer offers a toggle and labels the value "(not enforced)"; migration `0061` records the status as a column comment. Making `strict` enforce anything is a security decision that must update this section: the posture has to reach `AgentRuntimeConfig`, survive the helper boundary (`turnContext.privacyHandle` in `localHelper.ts` / `toolDispatchService.ts`), go back into `runtimeChangeReasons` in `applyDiff.ts`, and it changes behaviour for the seeded fallback agent without operator action (open decision: `docs/middleware-agent-handoff.md` §13).
 
-### 6e. The answer verifier's model requests run under the turn's privacy view
+### 6e. The fact check's model requests run under the turn's privacy view
 
-The answer verifier (`verifier@1`, wrapped around the orchestrator by
-`VerifierService` whenever the bundle is published) sends model requests
+The fact check (`factCheck@1`, wrapped around the orchestrator by
+`FactCheckService` whenever the bundle is published) sends model requests
 AFTER the turn produced its answer: one claim extraction and one
 evidence-judge request per soft claim (two on a confirmed contradiction). In
 `enforce` mode it may re-enter the turn — a borderline resample, a correction
@@ -3376,12 +3376,12 @@ answer they check:
   over, keyed on the caller's input object (one-shot mark, weak maps). Both
   finalize sites hand over — buffered `runTurn` and streaming `done` (the
   third, streaming Direct Line, went with Direct Line itself, spec 2042).
-  Every verifier request about a pass's answer goes
+  Every fact check request about a pass's answer goes
   through that pass's continuation, and every pass that handed over is
   finalized exactly once, after them (`EgressLedger` on `chat()`,
   `StreamPasses` on the stream; also on errors, abandoned re-entries and
   early client exits). That drops the pass's surrogate map, dataset store and
-  C1 cache, and its receipt covers the pass and the verifier's requests about
+  C1 cache, and its receipt covers the pass and the fact check's requests about
   it, with the model attribution captured at hand-over. A pass that throws,
   or whose stream ends before `done` (an `error`, a client that leaves —
   also during the stream's prelude, at the `onBeforeTurn` annotations, after
@@ -3392,21 +3392,21 @@ answer they check:
   hash-chained `turn_receipts` row: the pass writes it when the request
   cannot be re-entered; otherwise every pass's receipt — a pass that threw,
   was abandoned or was cut off by the client included — is merged into the
-  request's one row, written once when the verifier is done with the request
+  request's one row, written once when the fact check is done with the request
   (`requestReceipts.ts`, §7c). Every pass with a receipt offers to own that
   row, and the earliest pass owns it — in pass order, not in the order the
   passes are finalized: the first run whenever it had a receipt, also when
   its continuation is finalized after a re-entry; otherwise the earliest
   re-entry that had one, so a request whose only receipt is a failed or
   abandoned re-entry's still gets its row.
-- **What the verifier sees.** The extractor gets the turn's WIRE view, as the
+- **What the fact check sees.** The extractor gets the turn's WIRE view, as the
   turn recorded it (`TurnContextValue.wireView`): the prompt exactly as the
   turn's model received it — normalised (an MCP input-card reply is its label,
   never the envelope with the values the user typed for a third-party server)
   and masked under the turn's `mask_user_prompt` policy (as written when the
   operator left it off — the turn's own model saw the same) — and the answer as
   the model wrote it, before restore. The request is admitted through the view
-  (`admitWireView`, one verifier request in the receipt) but never masked a
+  (`admitWireView`, one fact check request in the receipt) but never masked a
   second time, which would read the turn's placeholders as new values. The
   extractor's one repair attempt (an unusable `record_claims` response) is a
   request of its own: admitted again, counted again, the same wire view plus
@@ -3415,10 +3415,10 @@ answer they check:
   no shield is installed) is the same normalised text, never the envelope.
   A server-rendered v4 answer (`answerSource: 'privacy-render'`, real values
   the model never saw) and the privacy refusal are never
-  verified (`verifierGate`; what `enforce` delivers instead is in §7c). The
+  verified (`factCheckGate`; what `enforce` delivers instead is in §7c). The
   extraction window and the verbatim guard (§7c) apply to the wire answer,
   the text the model saw. Claims come back with placeholders and are
-  restored server-side (`harness-verifier/src/claimRestore.ts`); an amount or
+  restored server-side (`harness-fact-check/src/claimRestore.ts`); an amount or
   date the model parsed from a placeholder is re-read from the real literal
   it stands for, never compared as the placeholder's value. A claim that
   does not map back onto the answer the user was shown never reaches a
@@ -3431,7 +3431,7 @@ answer they check:
   leave the process.
 - **Evidence is projected regardless of the flag.** The judge's claim,
   context and knowledge-graph evidence are projected in ONE call per request
-  through the turn's surrogate map (`projectVerifierText`): identity-shaped C0
+  through the turn's surrogate map (`projectFactCheckText`): identity-shaped C0
   spans, the operator deny-list, the C1 detector when wired, the node's display
   name and free-text fields (`EvidenceSnippet.identityValues`, deny-by-default
   like the v4 classifier), and the turn's known real values. Dates and amounts
@@ -3460,13 +3460,13 @@ answer they check:
   `extractor_error`, never an empty extraction; a blocked judge request
   leaves its claim `unverified` with `cause: 'check_failed'`. With a shield
   installed but no continuation handed back, the wrapper does not verify at
-  all (`verifierGate`; `enforce` withholds the answer as `unavailable` /
-  `privacy_shield`). A provider without `projectVerifierText` blocks every
+  all (`factCheckGate`; `enforce` withholds the answer as `unavailable` /
+  `privacy_shield`). A provider without `projectFactCheckText` blocks every
   judge request, so an answer whose checks all go to the judge has every
   check fail and `enforce` withholds it (`check_failed`). One without `countUnresolvedSurrogates` reports no
   placeholders, so the check under **Correction retry** never keeps a second
-  answer back. The bundled privacy guard implements both from 0.6.0 on.
-- **Correction retry.** The hint carries no verifier evidence, with or
+  answer back. The bundled privacy shield implements both from 0.6.0 on.
+- **Correction retry.** The hint carries no fact check evidence, with or
   without a shield (§7c): it names the contradicted claims, the turn's own
   tool names and call ids and fixed text — no truth values, no value-bearing
   detail (`Δ=…`, the judge's rationale). The claims are cut from the restored
@@ -3492,21 +3492,21 @@ answer they check:
   same value in another spelling — the request then carries that value, and
   the check flags the restored real value, which only withholds a second
   answer.
-- **Receipt.** Verifier spans are booked in `PrivacyReceipt.verifierEgress`
+- **Receipt.** Fact check spans are booked in `PrivacyReceipt.verifierEgress`
   (request count + span types), never in `maskedPromptSpans`; a turn whose
-  only privacy-relevant event was the verifier still gets a receipt. Merged
+  only privacy-relevant event was the fact check still gets a receipt. Merged
   over a request's passes, the request counts add up and the span types are
   united (`mergePrivacyReceipts`). On streaming turns `done` is held until
   the inner stream has drained (steering and turn-auth cleanup run first)
-  and the verifier finished — in `enforce` until every pass was finalized —
-  then goes out with the receipt, followed by the `verifier` event.
+  and the fact check finished — in `enforce` until every pass was finalized —
+  then goes out with the receipt, followed by the `fact-check` event.
 
 Callers: every `bundle.agent` caller goes through the wrapper — chat routes,
 channel adapters, trigger turns (`src/triggers/kernelExecutors.ts`, which
 replaced the Agent Builder `scheduleWorker.ts`) and conductor steps
 (`realStepEffects.ts`, `builderAgent.ts`). The subscription-CLI chat runtime
-is never wrapped (§3a); the verifier's own provider cannot be `claude-cli`
-(#1583). Deliberately unchanged: `verifier_contradictions`
+is never wrapped (§3a); the fact check's own provider cannot be `claude-cli`
+(#1583). Deliberately unchanged: `fact_check_contradictions`
 stores claim text, claimed and truth values restored to real values
 (server-side, same trust zone as the session log); prompt masking stays
 default-off, so the extraction request carries the raw prompt when the
@@ -3514,19 +3514,19 @@ operator chose so. Why a continuation and not the in-turn snapshot used for
 fact extraction: the judge masks evidence fetched after the turn with the
 live detectors and the same map, and only an unfinalized turn still has both.
 
-Tests: `middleware/test/verifierServicePrivacyEgress.test.ts` and
-`verifierServiceStreamPrivacyEgress.test.ts` (every pass of both modes
+Tests: `middleware/test/factCheckServicePrivacyEgress.test.ts` and
+`factCheckServiceStreamPrivacyEgress.test.ts` (every pass of both modes
 verified through its own view and finalized once, one receipt row per
 request — a pass that threw or that the client left included — the privacy
 refusal and the screening quarantine released in `enforce`),
-`orchestratorPrivacyEgress.test.ts` and `verifierReentryRecords.test.ts` (a
+`orchestratorPrivacyEgress.test.ts` and `factCheckReentryRecords.test.ts` (a
 pass that throws or is cut off keeps its receipt: its own row, or the
-request's without taking it), `verifierPrivacyEgressEndToEnd.test.ts`,
-`verifierCorrectionHintPrivacy.test.ts` (a hint the masking would alter is
+request's without taking it), `factCheckPrivacyEgressEndToEnd.test.ts`,
+`factCheckCorrectionHintPrivacy.test.ts` (a hint the masking would alter is
 not sent; one that passes is masked once, by the retry),
-`verifierPipeline.test.ts` (a claim that does not restore is a coverage
-gap), `verifierEvidenceHandles.test.ts` and
-`privacyVerifierProjection.test.ts`.
+`factCheckPipeline.test.ts` (a claim that does not restore is a coverage
+gap), `factCheckEvidenceHandles.test.ts` and
+`privacyFactCheckProjection.test.ts`.
 
 ### 6f. What the shield masks, and what reaches the model as it is
 
@@ -3538,11 +3538,11 @@ is active, the orchestrator mints that handle for each turn
 (`buildPrivacyHandle`, before the inbound screening gate) and threads it
 through `turnContext` to the model requests of the turn's own call tree, the
 agent's model loop and its helpers (`LocalHelper`, a domain tool's
-helper). The answer verifier's requests about the turn's answer go
+helper). The fact check's requests about the turn's answer go
 through the same handle, which the turn hands over to them (§6e). In those
 requests, and only there, the shield acts on four kinds of text:
 
-- **Tool results, under `guarded` (the default).** A tool's result is interned
+- **Tool results, under `shielded` (the default).** A tool's result is interned
   into the turn's dataset store and the model gets an identity-free digest in
   its place (`internToolResultV4`). The results that skip this step are
   listed further down.
@@ -3575,7 +3575,7 @@ requests, and only there, the shield acts on four kinds of text:
 - **Prompt text, only while `mask_user_prompt` is on.** The setting is off by
   default. While it is on, the user's message, document text inlined at
   upload, the user messages a channel replays in `priorTurns`, live steering text
-  and a verifier correction hint are masked in the turn's own model
+  and a fact check correction hint are masked in the turn's own model
   requests through the turn's prompt map (`maskPromptForWire`): the C0
   baseline and the operator's deny-list, plus names when the C1 detector is
   configured. The turn's model and working-mode routing, its card routing, fact
@@ -3586,7 +3586,7 @@ requests, and only there, the shield acts on four kinds of text:
   substitution, the guard reports `blocked` and the request is not sent
   unmasked (`PromptMaskBlockedError`: the turn answers with a privacy
   notice, a fact-extraction pass
-  is skipped and a verifier re-entry is abandoned, §7c). If the configured
+  is skipped and a fact check re-entry is abandoned, §7c). If the configured
   C1 detector fails, C1 stays off for the rest of the turn and masking falls
   back to the C0 baseline (`c1DetectorFor`, logged as `promptMaskDegraded`),
   so names only C1 detects reach the model unmasked. Restoring real values
@@ -3627,7 +3627,7 @@ requests, and only there, the shield acts on four kinds of text:
   known values (`remaskPromptValues`: case-insensitive, whitespace in the
   value also matching `-`/`_`), and because restore only ever puts in a
   whole real value, every restored value is one the re-mask catches. The
-  restore runs only when the provider implements both methods (privacy guard
+  restore runs only when the provider implements both methods (privacy shield
   0.13.0); an older provider keeps giving tools the surrogates. Residuals: a
   tool that echoes the value in another form (an abbreviation, a translation)
   is not re-masked. The subscription-CLI path restores the same way since
@@ -3643,7 +3643,7 @@ out of a surrogate whose real address holds no name, a date surrogate
 restated in another spelling) leaves the final answer with a bilingual notice
 appended (`PSEUDONYM_UNRESOLVED_NOTICE`, localized at delivery); it is counted
 by `countUnresolvedSurrogates(…, { unreadableLiterals: false })`, so an
-unreadable date literal is a fail-closed hit for the verifier only. A case
+unreadable date literal is a fail-closed hit for the fact check only. A case
 variant of a value already masked in the turn gets the same surrogate in its
 case. Surrogates are unique case-insensitively across unrelated values, so a
 case-insensitive restore can never swap two people. Two exceptions keep the
@@ -3666,22 +3666,22 @@ model as part of that shape. The prompt-mask refusal
 (`PROMPT_MASK_BLOCKED_ANSWER`) is now persisted in both languages and
 delivered in the turn's language, like the model refusal (#1401).
 
-The verifier's evidence-judge requests are projected through the turn's map
+The fact check's evidence-judge requests are projected through the turn's map
 whatever `mask_user_prompt` says (§6e). The subscription-CLI path carries the
-shield since ADR-0195 (§3a), and without an active privacy-guard provider nothing is
+shield since ADR-0195 (§3a), and without an active privacy-shield provider nothing is
 interned or masked (§6c, residuals).
 
 **The agent's own names (spec 2042, plugin-api 1.90.0).** In an agent's own
 turn the shield does not mask that agent's own names. Otherwise C1 tags "Dark
 Clippy" in the agent's recalled self-introductions as a person, and the model
 reads "Ich bin <surrogate>" and "corrects" its own name. The rules
-(`harness-plugin-privacy-guard/src/ownNames.ts`):
+(`harness-plugin-privacy-shield/src/ownNames.ts`):
 
 - **Who supplies them.** Only operator-set agent identity:
   `buildOrchestratorForAgent` derives `ownNames` from the agent's display
   name, slug and identity name (else the platform
   `ai_disclosure_assistant_name` it signs with), and the turn handle passes
-  them to `maskUserPrompt`, `maskReplayedAnswer` and `projectVerifierText`.
+  them to `maskUserPrompt`, `maskReplayedAnswer` and `projectFactCheckText`.
   Nothing from a prompt, a message or a tool result can add one.
 - **Exact equality.** A detected span is exempt only if its whole value
   equals an own name, ignoring case, whitespace, surrounding quotes
@@ -3736,9 +3736,9 @@ reads "Ich bin <surrogate>" and "corrects" its own name. The rules
   names are masked again), minus every name a known human bears
   (`rosterAgentNames`, the namesake rule above, compared with the guard's
   normalisation so quotes or punctuation cannot get a name past the veto).
-  The privacy guard declares it under `optional_requires` and exempts those
+  The privacy shield declares it under `optional_requires` and exempts those
   names under the same rules: in every turn's `maskUserPrompt`,
-  `maskReplayedAnswer` and `projectVerifierText` (in a consultation, A's turn
+  `maskReplayedAnswer` and `projectFactCheckText` (in a consultation, A's turn
   keeps colleague B's name and B's run keeps A's), and in every stored-text
   scope (`openStoredTextScope`: the significance scorer, the canvas skeleton
   and the other memory jobs over an agent's turns no longer feed a surrogate
@@ -3752,13 +3752,13 @@ reads "Ich bin <surrogate>" and "corrects" its own name. The rules
   idaria login who bears an agent's name exactly ("Karen" for an Odoo
   employee and an agent "Karen") reaches the model unmasked in every agent's
   turns and in the memory jobs, not only in that agent's own turns. A
-  caller-named `identityValues` entry of `projectVerifierText` that equals a
+  caller-named `identityValues` entry of `projectFactCheckText` that equals a
   roster name is not masked either. The operator deny-list is the remedy for
   such a name.
 
 **Memory jobs, independent of `mask_user_prompt`.** The memory jobs of
 `@idaria/orchestrator-extras` send stored text, which holds real values,
-through that plugin's own provider, and with a privacy-guard provider active
+through that plugin's own provider, and with a privacy-shield provider active
 they mask it whatever `mask_user_prompt` says
 (`harness-orchestrator-extras/src/jobPrivacy.ts`; the plugin declares
 `turnContext@1` and `privacyRedact@1` under `optional_requires`). Two routes:
@@ -3778,7 +3778,7 @@ they mask it whatever `mask_user_prompt` says
   finalized its map) and the topic detector the Teams channel calls before a
   turn (`topicDetector.ts`) open one scope per run (topic naming: one per
   owner set, ADR 0045) with `openStoredTextScope`
-  (`@idaria/plugin-api` 1.25.0, privacy-guard 0.8.0, `storedTextScope.ts`):
+  (`@idaria/plugin-api` 1.25.0, privacy-shield 0.8.0, `storedTextScope.ts`):
   the same detectors through the run's own surrogate map, which restores the
   cluster name and description and the inconsistency summary before they are
   stored. No receipt books these spans; each call logs
@@ -3791,7 +3791,7 @@ writes no summary, a cluster gets its numbered fallback name, the
 inconsistency pass leaves the memory unchecked for the next sweep, and the
 topic detector asks the user. A privacy provider without `openStoredTextScope`
 (or a turn handle without `maskReplayedAnswer`) skips the job's model call the
-same way. Only a host with no privacy-guard provider sends the stored text as
+same way. Only a host with no privacy-shield provider sends the stored text as
 stored. The significance scorer takes the outside-turn route too (#1540): the
 live capture filter (the turn's masked view, or the stored turn when the turn
 had no shield), the operator's bulk promotion over stored turns
@@ -3806,7 +3806,7 @@ answer rendered by `v4_render_answer` carries real values (`maskedValues`,
 `answerSource: 'privacy-render'`) its model never saw, and the Teams and
 Telegram channel plugins build `priorTurns` from the answers they delivered.
 A privacy provider without `maskReplayedAnswer` (it arrived with
-`@idaria/plugin-api` 1.23.0 and privacy-guard 0.7.0) masks a replayed answer
+`@idaria/plugin-api` 1.23.0 and privacy-shield 0.7.0) masks a replayed answer
 through `maskUserPrompt`, so with masking off it hands those values to the
 model on the next turn in `priorTurns`. Recalled context, the knowledge-graph recall and the session tail, goes
 through `maskReplayedAnswer` as well, whatever `mask_user_prompt` says: the
@@ -3942,7 +3942,7 @@ Accepted with notes and the canvas skeleton (#1540):
 
 The session transcripts under `/memories/sessions/` hold every turn with its
 real values restored, protected or not, and `memory` is intern-exempt. While a
-`privacy.redact@1` provider runs, or `IDARIA_PRIVACY_FORCE_GUARDED` is on, the
+`privacy.redact@1` provider runs, or `IDARIA_PRIVACY_FORCE_SHIELDED` is on, the
 memory namespacers refuse that tree for every operation (`MemoryPathDenied`,
 `SHIELDED_SEGMENTS` in `orchestratorMemoryNamespacer.ts`, #1534). Masking the
 text on the way out would only catch detector-visible spans. The check is read
@@ -3951,7 +3951,7 @@ reach the model through recall, which masks and skips `unprotected` turns.
 Without a shield the transcripts stay readable: nothing is masked then anyway.
 
 **Operator-cleared labels (#1556).** One field-level exception sits inside the
-digest itself. The privacy guard's `non_personal_fields` setting (empty by
+digest itself. The privacy shield's `non_personal_fields` setting (empty by
 default) lets an operator declare fields that hold no personal data, such as
 `department_id` or `job_id`. Entries are scoped per source and model
 (contract v2, 2026-10-30): `odoo_execute:hr.employee/department_id` (a tool's
@@ -4014,7 +4014,7 @@ trusts the plugin's column names, so a column that holds names in some rows (or 
 vet) reaches the model once taken over.
 
 **Suggestions for the `non_personal_fields` list (#1556 follow-up, contract v2).** idaria proposes
-entries; it writes one itself only through the auto-approval below. The privacy guard records masked fields of every
+entries; it writes one itself only through the auto-approval below. The privacy shield records masked fields of every
 interned tool result schema-only, one observation per tool + scope + field
 (`fieldObservations.ts`; never `helper`, canvas producers or `v4_*` verbs,
 never the `key` / `value` / `groups` fields of a grouped `query_dataset`
@@ -4097,7 +4097,7 @@ and could show fabricated samples, never read real ones. The banner and nav
 badge are informational.
 
 **Auto-approval — the one exception to "an admin confirms every entry"
-(2026-10-31).** With the privacy guard's `auto_approve_non_personal` (boolean,
+(2026-10-31).** With the privacy shield's `auto_approve_non_personal` (boolean,
 default ON; parsed strictly — only unset, `true`, `"true"`, `"on"`, `"1"`,
 `"yes"`, `"ja"` mean on, any other value means off) the recompute pass writes
 the scoped entry itself for a narrow set of fields (`autoApprove.ts`,
@@ -4277,7 +4277,7 @@ These tool results skip the digest:
   `identityOnWire.ts`); it is a transparency notice and never drives masking.
   The posture is not on the public `/health`. While the clamp is
   on, uninstalling the last `privacy.redact@1` provider is refused
-  (`409 install.privacy_guard_required`), since without one no turn is
+  (`409 install.privacy_shield_required`), since without one no turn is
   masked and the policy would be void. A provider that is installed but not
   running (failed boot activation, a reactivation in flight, a tripped
   breaker) is caught per turn instead: the clamp makes the turn fail closed
@@ -4286,7 +4286,7 @@ These tool results skip the digest:
   instance still boots, and the admin UI and the store keep working, so the
   guard can be repaired; only chat answers with the refusal until it is back.
   A turn on the subscription CLI (`claude-cli`), which has no shield, is
-  refused the same way under the clamp, and whenever a privacy guard is
+  refused the same way under the clamp, and whenever a privacy shield is
   installed (ADR-0017), before the child is spawned
   (`CliChatAgent`, `cliPrivacyShieldRequiredAnswer`). Its answer names the
   cause and the API-key provider as the fix, in the turn's language
@@ -4299,7 +4299,7 @@ These tool results skip the digest:
   clamp, even while the guard runs (`PreviewChatService.runTurn`,
   `builder.privacy_shield_required`, #1540): its model loop has no privacy
   handle, so the draft toolkit's results reach the model as they come back.
-  `IDARIA_PRIVACY_FORCE_GUARDED=true` switches all three off for the result
+  `IDARIA_PRIVACY_FORCE_SHIELDED=true` switches all three off for the result
   the model gets, and for the MCP-to-knowledge-graph ingestion
   (`Orchestrator.dispatchTool`, epic #459) as well: every seam that reads a
   server's `privacyBypass` flag, the ingestion included, decides through
@@ -4323,7 +4323,7 @@ A result whose interning fails does not reach the model. When
 `ToolDispatchService.afterDispatch` and the MCP input replay,
 `guardReplayResult`) logs a warning and hands the model the kernel's notice
 (`internFailedNotice`, `privacyInternPolicy.ts`) instead, on a first run and
-on a verifier re-entry's replay alike. `query_dataset` keeps its own wording,
+on a fact check re-entry's replay alike. `query_dataset` keeps its own wording,
 because its page carries decrypted cell values (§6b) and repeating a page read
 is safe. The public MCP endpoint discards such a result
 (`createFailClosedPrivacyGate`, `src/mcp/publicMcpPrivacy.ts`) and serves no
@@ -4381,10 +4381,10 @@ masks text only, so it reads no image block. In-tree these are:
   (`bulkPromotion.ts`) and the scratch-promotion reaper
   (`scratchPromotionReaper.ts`) score stored text, which holds real values,
   with the turn scorer through the own provider of
-  `@idaria/orchestrator-extras`. With a privacy guard running the scorer masks
+  `@idaria/orchestrator-extras`. With a privacy shield running the scorer masks
   it through a stored-text scope (#1540, "Memory jobs" above). The plugin's other memory jobs mask what they
   send (see "Memory jobs" above).
-- **Plugin requests through `ctx.llm`.** Inside a guarded turn the accessor
+- **Plugin requests through `ctx.llm`.** Inside a shielded turn the accessor
   (`createLlmAccessor`, `src/platform/pluginContext.ts`) masks the system
   prompt and every message through the turn's privacy handle before the
   request leaves and restores the answer (`pluginLlmPrivacy.ts`, ADR-0017):
@@ -4393,7 +4393,7 @@ masks text only, so it reads no image block. In-tree these are:
   as the plugin built it (§6c, residuals). In-tree, the canvas composer sends the user's message, or the
   serialised UI action, to its composition model before the turn starts
   (`composeSkeleton`, `idaria-ui-orchestrator/src/composition.ts`). With a
-  privacy guard running that text goes through the guard's stored-text scope
+  privacy shield running that text goes through the guard's stored-text scope
   first (`skeletonPrivacy.ts`, #1540): the C0 identity shapes, the deny-list
   and C1, with the skeleton restored afterwards; a scope that cannot mask
   skips the model call and the turn gets the static skeleton. The
@@ -4409,7 +4409,7 @@ masks text only, so it reads no image block. In-tree these are:
   only the tool's result crosses the shield.
 - **Images.** Images the user attaches go into the turn's own request to a
   model with image input as base64 blocks (`buildUserContent`,
-  `harness-orchestrator/src/orchestrator.ts`), and a verifier re-entry sends
+  `harness-orchestrator/src/orchestrator.ts`), and a fact check re-entry sends
   the first run's image blocks again (§7c).
 - **Embeddings.** With the OpenAI-compatible embedding adapter
   (`@idaria/embedding-adapter-openai`, default endpoint
@@ -4739,27 +4739,27 @@ best-effort, because the user's answer outranks the audit row
 (`persistFailures`, `turnReceiptCounters()`), and no endpoint reports that
 count yet. A receipt whose `finalize()` throws is logged and dropped. A turn
 that throws, or whose stream ends before `done`, is still finalized and keeps
-its receipt (`closeUndeliveredPass`, §6e), and a verifier request writes one
+its receipt (`closeUndeliveredPass`, §6e), and a fact check request writes one
 row for all of its passes (§7c). Nothing is retried. `seq` is assigned inside
 the insert transaction, so a missing receipt leaves no sequence gap and the
 chain verifier reports green without it. The receipts are also Postgres-only:
 on the in-memory backend no store is wired and nothing is persisted.
 
-## 7c. Answer-verifier verdicts and badges are evidence-bound
+## 7c. Fact-check verdicts and badges are evidence-bound
 
-The answer verifier (`@idaria/verifier`, wrapped by `VerifierService` in
+The fact check (`@idaria/fact-check`, wrapped by `FactCheckService` in
 `@idaria/orchestrator`) puts a trust signal on a turn: a verdict, and from it
 a badge. A badge that says "verified" is a statement about the answer, so it
-may only follow from claims the verifier actually checked. Five paths check
+may only follow from claims the fact check actually checked. Five paths check
 nothing: the answer carries no trigger signal, the extractor fails, the
 extractor returns no claims, no extracted claim fits a checker, or the
 pipeline itself throws. None of them is a pass.
 
-The verifier is opt-in. `VERIFIER_ENABLED` (`verifier_enabled`) is off by
-default, and the plugin publishes `verifier@1` only once it is switched on and
+The fact check is opt-in. `FACT_CHECK_ENABLED` (`fact_check_enabled`) is off by
+default, and the plugin publishes `factCheck@1` only once it is switched on and
 an API key for its model provider and a knowledge graph are available
-(`harness-verifier/src/plugin.ts`); without the capability the bare
-orchestrator is the chat agent (`buildOrchestrator.ts`). `VERIFIER_MODE`
+(`harness-fact-check/src/plugin.ts`); without the capability the bare
+orchestrator is the chat agent (`buildOrchestrator.ts`). `FACT_CHECK_MODE`
 defaults to `shadow`, which records verdicts and never withholds or changes an
 answer. The subscription-CLI runtime and routines are never verified (below).
 
@@ -4792,10 +4792,10 @@ invariant cannot cover — a claim the model never lists — is stated below.
 | `skipped` — `no_trigger`, `no_claims`, `no_checkable_claims`, `incomplete_coverage` | ran, nothing checkable | `unverified` | none | neutral "not verified" |
 | `skipped` — `system_data` | a Privacy Shield v4 rendered answer with no model prose: system data only, nothing to check (below) | `unverified` | none | none; the answer's own "original system data" chip |
 | `unavailable` — `extractor_error`, `pipeline_error` | could not run, or the pipeline returned no usable verdict | `unavailable` | none | neutral "unavailable" |
-| `unavailable` — `privacy_shield` | `enforce` only: an answer the verifier may not see behind Privacy Shield — a pass without a privacy view, a rendered failure, or a render whose provider reports no prose — was never sent to it (below) | `unavailable` | none | neutral "unavailable" |
+| `unavailable` — `privacy_shield` | `enforce` only: an answer the fact check may not see behind Privacy Shield — a pass without a privacy view, a rendered failure, or a render whose provider reports no prose — was never sent to it (below) | `unavailable` | none | neutral "unavailable" |
 
 - **The trigger patterns decide whether an answer is checked at all.**
-  `shouldTriggerVerifier` (`harness-verifier/src/triggerRouter.ts`) hands an
+  `shouldTriggerFactCheck` (`harness-fact-check/src/triggerRouter.ts`) hands an
   answer to the claim extractor only when one of its regular expressions
   matches somewhere in the answer's text, read without its `[ref:…]` citation
   markers (a marker's id digits are no figure). They look for a euro amount (`€` or
@@ -4815,7 +4815,7 @@ invariant cannot cover — a claim the model never lists — is stated below.
   (`3 unpaid invoices`). On such an
   answer only the checks that need no extraction run (failure replay, tool
   postconditions and missing knowledge-graph citations,
-  `verifierPipeline.ts`); any of them blocks it, and otherwise the verdict is
+  `factCheckPipeline.ts`); any of them blocks it, and otherwise the verdict is
   `skipped` / `no_trigger`. `enforce` releases a `no_trigger` verdict, so such
   an answer goes out unchecked, and `shadow` records it as `skipped`.
 - **A failed extraction is not an empty one.** `ClaimExtractor.extract`
@@ -4834,11 +4834,11 @@ invariant cannot cover — a claim the model never lists — is stated below.
 - **Coverage is explicit.** An extraction that covers only part of the
   answer says so. The extractor sends the model the first 6000 characters of
   the answer (`EXTRACTION_WINDOW_CHARS`) and asks for at most
-  `VERIFIER_MAX_CLAIMS + 1` claims; its result names what it did not cover
+  `FACT_CHECK_MAX_CLAIMS + 1` claims; its result names what it did not cover
   (`ClaimExtraction.gaps`): `answer_beyond_window` for a longer answer;
   `claim_list_full` when the model's list reached that limit — a model that
   keeps to the limit may have left claims out, so a full list never passes
-  for a complete one, while an answer with exactly `VERIFIER_MAX_CLAIMS`
+  for a complete one, while an answer with exactly `FACT_CHECK_MAX_CLAIMS`
   claims still gets its whole list; `claims_not_in_answer` when the model
   returned a well-formed claim that is not in the answer;
   `claims_too_long` when it returned a claim that quotes the answer but is
@@ -4850,7 +4850,7 @@ invariant cannot cover — a claim the model never lists — is stated below.
   nothing in the covered part could be checked, the verdict is `skipped` with
   reason `incomplete_coverage` rather than `no_claims`, which would say more
   than was looked at. The summary counts the entries as `uncoveredCount`, and
-  the web chat's tooltip says the verifier did not check all of the answer.
+  the web chat's tooltip says the fact check did not check all of the answer.
 - **The verbatim guard reports what it keeps out.** A claim must quote the
   answer as the user reads it: extraction and guard see the answer without its
   `[ref:…]` citation markers (`stripCitationMarkers`, stripped exactly as every
@@ -4877,7 +4877,7 @@ invariant cannot cover — a claim the model never lists — is stated below.
   `record_claims` call in the response is read: a model that splits its list
   over several calls gets every part checked, where reading only the first
   call would leave the rest unchecked without a trace.
-- **What no check can see.** The verifier checks the claims its extraction
+- **What no check can see.** The fact check checks the claims its extraction
   model lists. A claim the model leaves out of a list that stays below the
   request limit leaves no trace in the response, so `approved` / `verified`
   says that every claim the extraction found was confirmed and nothing marks
@@ -4888,7 +4888,7 @@ invariant cannot cover — a claim the model never lists — is stated below.
   fails when the pinned model stops finding a claim that decides the verdict.
 - **A claim nobody checked still counts.** A claim no checker accepts (an
   amount, id, date or aggregate whose source is neither Odoo nor the graph)
-  and a claim beyond the per-answer cap (`VERIFIER_MAX_CLAIMS`, applied by
+  and a claim beyond the per-answer cap (`FACT_CHECK_MAX_CLAIMS`, applied by
   the pipeline) stay in the verdict as `not_checked`. An answer checked only
   in part is therefore `approved_with_disclaimer` / `partial`, and the
   summary reports them, with the coverage entries, as `uncheckedCount`.
@@ -4898,7 +4898,7 @@ invariant cannot cover — a claim the model never lists — is stated below.
   that way is badged `unavailable`; one whose claims all stayed unconfirmed
   for any other reason is `unverified`, never `partial`.
 - **An injected verdict is held to its claims.** The pipeline is injected
-  (`verifier@1`), so `VerifierService` binds the verdict it returns to its
+  (`factCheck@1`), so `FactCheckService` binds the verdict it returns to its
   claims (`bindVerdictToClaims`) before it retries, resamples, stores or
   streams anything on it, and `summarise` binds again where the summary
   leaves for the stream. A status is never higher than its claims earn: an
@@ -4911,30 +4911,30 @@ invariant cannot cover — a claim the model never lists — is stated below.
   (JSON-escaped, cut short), never onto the stream. A latency that is not a
   duration is 0. The built-in pipeline's verdicts pass unchanged.
 - **Badges are derived under the evidence gate, not from the status alone.**
-  `badgeFor` (`verifierService.ts`) checks `hasVerificationEvidence()` and
+  `badgeFor` (`factCheckService.ts`) checks `hasVerificationEvidence()` and
   gives `verified` only when every claim was confirmed, so even a verdict
   that bypassed the binding cannot earn more. A correction retry earns
   `corrected` only when the retry's own verdict confirmed every claim; a
   retry that confirmed only some — the rest unconfirmed, not checked or not
   covered — is `partial`, as the same verdict is on a first pass.
 - **`toSemanticAnswer` is the single connector badge gate.** It forwards a
-  badge only when `verifierSummaryHasEvidence()` holds, the badge is in the
+  badge only when `factCheckSummaryHasEvidence()` holds, the badge is in the
   unchanged wire union `verified | partial | corrected | failed`
-  (`SemanticAnswer.verifier`) and the summary's counts back it (`verified`
-  and `corrected` need every claim confirmed). `verifierSummaryHasEvidence()`
+  (`SemanticAnswer.fact check`) and the summary's counts back it (`verified`
+  and `corrected` need every claim confirmed). `factCheckSummaryHasEvidence()`
   also needs counts that can describe one claim list — nonnegative integers
   with `uncoveredCount ≤ uncheckedCount ≤ unverifiedCount` and
   `contradictionCount + unverifiedCount ≤ claimCount` (absent optional counts
   are 0) — so a summary from a foreign `ChatAgent` cannot buy a badge with
   counts that contradict each other. Connectors (Teams card, Telegram) need
   no change: a turn without evidence renders no chip there.
-- **The stream event carries every state.** The trailing `verifier` event is
+- **The stream event carries every state.** The trailing `fact-check` event is
   forwarded verbatim by `/api/chat/stream` and by the public API-key stream
-  (in `enforce` mode `done.verifier` carries the same summary, see below),
+  (in `enforce` mode `done.fact check` carries the same summary, see below),
   so its `status` / `badge` can be `skipped` / `unverified` and
   `unavailable`. Its `reason` is a closed code set, never an error message:
   the message stays in the log line where the failure is caught. The web chat
-  renders the event as a footer chip (`web-ui/app/_components/chat/VerifierBadge.tsx`),
+  renders the event as a footer chip (`web-ui/app/_components/chat/FactCheckBadge.tsx`),
   green only for a `verified` summary whose every claim was confirmed, blue
   `corrected` under the same condition, never stronger than the summary's
   counts back (a `verified` or `corrected` badge whose counts back only part
@@ -4947,49 +4947,49 @@ invariant cannot cover — a claim the model never lists — is stated below.
   check. `skipped` / `unavailable`, a verdict that confirmed nothing and one
   whose only doubt is `not_checked` claims never buy a resample — it is a
   second paid orchestrator turn.
-- **Telemetry keeps the distinction.** `verifier_verdicts.status` stores
+- **Telemetry keeps the distinction.** `fact_check_verdicts.status` stores
   `skipped` / `unavailable` as their own values (free `TEXT` column), so a
   calibration query no longer counts an outage as a clean turn, and
-  `verifier_verdicts.reason` (knowledge-graph migration 0034) holds their
+  `fact_check_verdicts.reason` (knowledge-graph migration 0034) holds their
   closed reason code, so it can tell a `skipped` answer `enforce` delivers
   (`no_trigger`, `no_claims`) from one it withholds. The row carries the
   bound verdict, and `unverified_count` is counted from its claims, never
   inferred from its status. `shadow` writes no row for an answer the
-  verifier may not see behind the shield (it logs `verification skipped`
+  fact check may not see behind the shield (it logs `verification skipped`
   instead). No code in the repository reads the table.
 
-Tests: `middleware/test/verifierPipelineStates.test.ts` (including the
+Tests: `middleware/test/factCheckPipelineStates.test.ts` (including the
 production `ClaimExtractor` over a failing, a truncated and a malformed LLM
 response, and answers checked only in part),
-`middleware/test/verifierExtractionCoverage.test.ts` (the production
+`middleware/test/factCheckExtractionCoverage.test.ts` (the production
 extractor and pipeline over a model that keeps to the claim limit: an answer
 longer than the window, and one with more claims than the cap),
-`middleware/test/verifierExtractionVerbatim.test.ts` (claims whose text
+`middleware/test/factCheckExtractionVerbatim.test.ts` (claims whose text
 differs from the answer — whitespace drift, a stitched subject — and a list
 split over several `record_claims` calls, through the extractor, pipeline,
 badge and service),
-`middleware/test/verifierExtractionLongClaim.test.ts` (claims longer than a
+`middleware/test/factCheckExtractionLongClaim.test.ts` (claims longer than a
 check takes — one whose tail is not in the answer, one the answer holds word
 for word, and the exact length limit — through the same stages),
-`middleware/test/verifierClaimExtractorFailure.test.ts`,
-`middleware/test/verifierVerdictBinding.test.ts` (injected verdicts whose
+`middleware/test/factCheckClaimExtractorFailure.test.ts`,
+`middleware/test/factCheckVerdictBinding.test.ts` (injected verdicts whose
 status, reason or latency their claims do not back, through the service into
 the stream summary and the stored row),
-`middleware/test/verifierStoreStates.test.ts`,
-`middleware/test/verifierServiceStates.test.ts`,
-`middleware/test/verifierServiceResample.test.ts`,
-`middleware/test/verifierDeterministicChecker.test.ts`,
-`middleware/test/verifierEvidenceJudge.test.ts`,
+`middleware/test/factCheckStoreStates.test.ts`,
+`middleware/test/factCheckServiceStates.test.ts`,
+`middleware/test/factCheckServiceResample.test.ts`,
+`middleware/test/factCheckDeterministicChecker.test.ts`,
+`middleware/test/factCheckEvidenceJudge.test.ts`,
 `middleware/test/semanticAnswerGates.test.ts`,
-`middleware/test/channelApi/chatRouterVerifierStates.test.ts`,
-`web-ui/app/_lib/__tests__/verifierBadge.test.ts` and
-`web-ui/app/_components/chat/__tests__/VerifierBadge.test.tsx`.
+`middleware/test/channelApi/chatRouterFactCheckStates.test.ts`,
+`web-ui/app/_lib/__tests__/factCheckBadge.test.ts` and
+`web-ui/app/_components/chat/__tests__/FactCheckBadge.test.tsx`.
 
 ### `enforce` is a delivery gate, not a badge
 
-`VERIFIER_MODE=shadow` observes; `enforce` decides whether the user sees an
+`FACT_CHECK_MODE=shadow` observes; `enforce` decides whether the user sees an
 answer (`verdictReleasesAnswer` in
-`harness-orchestrator/src/verifierDelivery.ts`, applied to the bound verdict):
+`harness-orchestrator/src/factCheckDelivery.ts`, applied to the bound verdict):
 
 - **Released** — `approved`, and `skipped` because no trigger pattern matched
   the answer or the extraction listed no claim in it (`no_trigger`,
@@ -5006,7 +5006,7 @@ answer (`verdictReleasesAnswer` in
   request never printed or another record than the claim pins); and
   `skipped` with `no_checkable_claims` /
   `incomplete_coverage` (`verdictNeedsDisclaimer`). The answer carries a
-  localized paragraph (`composeVerifierDisclaimerText`, `@idaria/channel-sdk`)
+  localized paragraph (`composeFactCheckDisclaimerText`, `@idaria/channel-sdk`)
   that it "could not be confirmed automatically" — "confirmed", not
   "checked", because a claim the judge checked and found unsupported was
   checked: "some statements" only when the counts are valid and show a
@@ -5019,12 +5019,12 @@ answer (`verdictReleasesAnswer` in
   common).
 - **Withheld** — the gate fails closed on `blocked` (a refutation, a missing or
   invented citation, a call the turn never made), on `unavailable` (the
-  verifier could not run, or Privacy Shield kept the answer from it), and on
+  fact check could not run, or Privacy Shield kept the answer from it), and on
   an `approved_with_disclaimer` whose every check that ran failed — no claim
   got a real verdict (`withheldCause` `check_failed`), the same technical
   fault as `unavailable`, claim by claim. A withheld answer is replaced by a
-  localized notice (`composeVerifierBlockedText`) marked
-  `answerSource: 'verifier-blocked'` + `answerIsError: true`.
+  localized notice (`composeFactCheckBlockedText`) marked
+  `answerSource: 'fact-check-blocked'` + `answerIsError: true`.
 
 The summary keeps the badge its verdict earns (a withheld contradiction is
 `failed`, a withheld technical fault `unavailable`), so the evidence rules
@@ -5050,7 +5050,7 @@ trace does not support.
   (`sub_iteration` with its parent call), `nudge` (nudge text derived from
   tool results), `turn_annotation` (plan, recall and knowledge-graph
   payloads), `surface_*` and `done`. A released turn's held events go out
-  in order, `done` with `verifier` — except its text deltas and
+  in order, `done` with `factCheck` — except its text deltas and
   `text_retract` events (which edit a preview the held turn never streamed;
   they carry no text): the answer goes
   out as one `text_delta` carrying `done.answer` (without the disclosure
@@ -5103,24 +5103,24 @@ trace does not support.
   the model. The values never reach the pipeline. The prose does: the
   provider reports it apart (`PrivacyRenderedAnswer.prose`, plugin-api
   1.27.0), the orchestrator hands it over as the turn's wire view
-  (`renderedVerifierHandOver`), and the pipeline checks it like any answer
-  — the extractor reads the masked prose, `VerifierInput.answer` is the
+  (`renderedFactCheckHandOver`), and the pipeline checks it like any answer
+  — the extractor reads the masked prose, `FactCheckInput.answer` is the
   prose restored, never the rendered text. A contradicted prose buys the
   usual correction retry, which re-renders. A render with no prose
-  (`prose: ''`) is system data only: `verifierGate` skips it with
+  (`prose: ''`) is system data only: `factCheckGate` skips it with
   `skipped` / `system_data`, in both modes, and `enforce` releases it
   without the disclaimer. Clients mark every rendered, non-failure answer as
   original system data (web chat: the "original system data" chip). Not
   checked, by design: the model's choice of dataset and verb chain (as with
   any tool query) and its column labels and rank header, which it writes as
   free text into the rendered table.
-- **Never verified: what the verifier may not see.** Behind a shield, a pass
+- **Never verified: what the fact check may not see.** Behind a shield, a pass
   that handed over no privacy view leaves nothing the
-  verifier may read (§6e), and neither does a rendered failure (#1097:
+  fact check may read (§6e), and neither does a rendered failure (#1097:
   `answerIsError`, control flow rather than system data) or a render whose
   provider does not report `prose` (it predates plugin-api 1.27.0, so prose
   and values cannot be told apart). None reaches the pipeline
-  (`verifierGate`): `enforce` records `unavailable` with reason
+  (`factCheckGate`): `enforce` records `unavailable` with reason
   `privacy_shield` and withholds the answer, on both paths and for every
   answer it would verify — the first answer, a borderline resample and a
   correction retry; `shadow` records no verdict. A degraded turn whose
@@ -5129,12 +5129,12 @@ trace does not support.
   as any rendered answer, and its `done` keeps `degraded` and
   `committedTools`, so the turn still reports its failure. The card
   exemption (above) runs first and releases a turn with an input card
-  unchecked (`releasesWithoutVerification` before `verifierGate`, in
-  `VerifierService.chat` and in `enforcedVerifiedStream`).
-- **Re-entries.** `VerifierService.chat` runs at most one correction retry for
-  a contradiction (`VERIFIER_MAX_RETRIES`, default 1: 0 switches it off, and
+  unchecked (`releasesWithoutVerification` before `factCheckGate`, in
+  `FactCheckService.chat` and in `enforcedVerifiedStream`).
+- **Re-entries.** `FactCheckService.chat` runs at most one correction retry for
+  a contradiction (`FACT_CHECK_MAX_RETRIES`, default 1: 0 switches it off, and
   the schema's maximum of 2 still runs one) and a borderline resample
-  (`verifier_resample_on_borderline`, default on); the stream runs the
+  (`fact_check_resample_on_borderline`, default on); the stream runs the
   correction retry too, at most once and not on canvas turns, and holds it
   like the first run. Both deliver the notice when the final verdict does not
   release the answer. No re-entry executes an external call the first run
@@ -5158,7 +5158,7 @@ trace does not support.
   tool committed), which both still record as a failure.
 - **Not covered — by design or still open:**
   - the subscription-CLI runtime (`claude-cli` provider): `buildOrchestrator`
-    returns the CLI chat agent before the verifier wrapper, so `VERIFIER_MODE`
+    returns the CLI chat agent before the fact check wrapper, so `FACT_CHECK_MODE`
     has no effect on CLI-backed agents;
   - proactive routines: the routine runner calls `runTurn` on the raw
     orchestrator, so routine output is neither verified nor gated;
@@ -5176,28 +5176,28 @@ trace does not support.
     answer the card rides on included (above);
   - LLM-free canvas actions and refreshes (a deterministic action or a
     refresh recipe runs the tool directly) involve no model answer and no
-    verifier;
+    fact check;
   - latency: no answer text arrives before the turn and its verification have
     finished, and on the canvas no skeleton either (its first paint waits for
     the verdict). The kernel route keeps sending heartbeats; the public
     API-key stream and the canvas get only the live events above, so a turn
     without tool calls is silent until the verdict.
 
-Tests: `middleware/test/verifierServiceEnforceStream.test.ts` (what a consumer
-holds when the verifier is asked; release, withhold and fail-closed verdicts;
+Tests: `middleware/test/factCheckServiceEnforceStream.test.ts` (what a consumer
+holds when the fact check is asked; release, withhold and fail-closed verdicts;
 control-flow terminals, `NO_REPLY` and its trailing form; answers Privacy
 Shield rendered, degraded or not; failed turns; disclosure and locale;
 observer forwarding; `shadow` unchanged),
-`middleware/test/verifierServiceEnforceRelease.test.ts` (the released text is
+`middleware/test/factCheckServiceEnforceRelease.test.ts` (the released text is
 `done.answer`, never a discarded response's deltas),
-`middleware/test/uiOrchestratorVerifierEnforce.test.ts` (the canvas skeleton),
-`middleware/test/verifierServiceEnforceChat.test.ts` (including rendered
+`middleware/test/uiOrchestratorFactCheckEnforce.test.ts` (the canvas skeleton),
+`middleware/test/factCheckServiceEnforceChat.test.ts` (including rendered
 first answers, resamples and retries),
-`middleware/test/verifierBlockedText.test.ts`,
-`middleware/test/channelApi/chatRouterVerifierEnforce.test.ts` (the public
-API-key wire), `middleware/test/chatSessionsMirrorVerifier.test.ts`,
+`middleware/test/factCheckBlockedText.test.ts`,
+`middleware/test/channelApi/chatRouterFactCheckEnforce.test.ts` (the public
+API-key wire), `middleware/test/chatSessionsMirrorFactCheck.test.ts`,
 `web-ui/app/_lib/__tests__/chatStreamEvents.test.ts` and
-`web-ui/app/_components/chat/__tests__/VerifierBlockedNotice.test.tsx`.
+`web-ui/app/_components/chat/__tests__/FactCheckBlockedNotice.test.tsx`.
 
 ### A re-entry re-generates the answer and replays the first run's calls
 
@@ -5205,7 +5205,7 @@ A borderline resample and a correction retry used to be complete new turns:
 the model was asked again and every tool it called ran again, so a write the
 first run had made ran twice for one user request — three times when a
 resample turned up a contradiction and the retry followed. The invariant now
-is scoped to those re-entries: **a verifier re-entry executes no write** — a
+is scoped to those re-entries: **a fact check re-entry executes no write** — a
 call the request's first run made comes back from the request's ledger (a
 helper that interned data behind the shield or ran a bypassed tool runs
 again, its own calls replayed: "Helpers under Privacy Shield" below), any
@@ -5219,14 +5219,14 @@ seam runs its handler sending each call once, so the MCP transport does not
 repeat a call after a transient failure ("Below the ledger", further down).
 What the ledger does not cover is listed under "What the ledger does NOT
 guarantee". A re-entry also sends the model nothing the first run's privacy
-rules would have kept from it: its correction hint carries no verifier
+rules would have kept from it: its correction hint carries no fact check
 evidence and crosses the wire masked like the user's message (§6e), and a
 replayed result the shield cannot intern again is withheld, never sent raw.
 
-- **The replay ledger.** `VerifierService` binds a per-request
+- **The replay ledger.** `FactCheckService` binds a per-request
   `ToolReplayLedger` (`harness-orchestrator/src/toolReplayLedger.ts`) to the
   turn input before the first run, whenever the request can be re-entered
-  (`verifierReentry.ts`). It travels through `turnContext.toolReplayLedger` to
+  (`factCheckReentry.ts`). It travels through `turnContext.toolReplayLedger` to
   every seam that runs a handler — `Orchestrator.dispatchToolDeadlined`,
   `LocalHelper.dispatch`, `ToolDispatchService.invoke` — and each seam asks
   it before the handler runs. The first run records every outcome under
@@ -5243,7 +5243,7 @@ replayed result the shield cannot intern again is withheld, never sent raw.
   replayed as the same rejection and withheld again — the raw error text
   never reaches the model. A replayed memory read re-arms the Fresh-Check
   gate; a domain tool's replay re-emits its helper's inner tool events, so
-  the trace and the postconditions the verifier reads match the first run;
+  the trace and the postconditions the fact check reads match the first run;
   and what a replayed tool attached in the first run (a diagram, a generated
   file — handed over through its attachment sink, which a replay does not
   fill) is handed back with it, so a delivered retry carries the same file,
@@ -5274,21 +5274,21 @@ replayed result the shield cannot intern again is withheld, never sent raw.
   claims, not the user's words); and failure-closed — a re-entry whose prompt cannot
   be masked is abandoned instead of answered with the privacy error, and the
   first answer's verdict decides. The kernel's fresh-check text is not
-  masked. Behind a shield the verifier does not send a hint the contradicted
+  masked. Behind a shield the fact check does not send a hint the contradicted
   pass's masking would alter at all (§6e), so a hint is masked once, by the
   retry's own pass.
-- **No verifier evidence in the hint.** The checks fetch their evidence with
-  the verifier's own access, not with the grants of the user whose turn they
+- **No fact check evidence in the hint.** The checks fetch their evidence with
+  the fact check's own access, not with the grants of the user whose turn they
   check: the graph evidence fetcher looks entities up tenant-wide by model
   and name (`res.partner` and `hr.employee` name probes included), the
-  deterministic checker re-queries Odoo through the verifier plugin's reader.
+  deterministic checker re-queries Odoo through the fact check plugin's reader.
   The hint goes to that user's turn model, so `buildCorrectionPrompt` puts
   nothing of it there — no `truth`, no `detail`, not a postcondition's schema
   issues (read off the tool's raw output). It names the claims (the answer's
   own words), the call ids of the turn's own trace and fixed instructions;
   the retry corrects from the turn's own tool results, which it replays, or
   says that a claim could not be confirmed. Evidence content stays with the
-  verifier: its judge model and the `verifier_contradictions` table (operator
+  fact check: its judge model and the `fact_check_contradictions` table (operator
   database; no route reads it). The retrieval itself stays tenant-wide
   (handoff §13).
 - **What may run, what ends the re-entry.** A call the first run did not make
@@ -5317,7 +5317,7 @@ replayed result the shield cannot intern again is withheld, never sent raw.
   again, every inner call it repeats is replayed at the `helper:<name>`
   seam and interned in the re-entry's scope, and an inner call the first run
   did not make abandons the re-entry. Any other domain-tool result — and every
-  result without a privacy guard — is replayed as it is.
+  result without a privacy shield — is replayed as it is.
 - **One request, one record — the delivered one.** A re-entry fires no
   per-call turn hook (`onBeforeTurn`, `onAfterToolCall`), ingests no replayed
   MCP result into the Knowledge Graph and records no bypass again. Its run
@@ -5326,21 +5326,21 @@ replayed result the shield cannot intern again is withheld, never sent raw.
   `requestTurnRecord.ts`): while a request ledger is bound, no pass — the
   first run included — writes its session-log row or fires `onAfterTurn`;
   each offers the row to `ledger.turnRecord` and notes its answer, and the
-  verifier commits the pass it delivers, or for a withheld answer the pass
+  fact check commits the pass it delivers, or for a withheld answer the pass
   its final verdict was about. The commit writes that pass's row with the
   entities of every pass, inside that pass's turn scope (usage attribution,
   identity), then fact extraction and auto-promotion over it, then the
   request's `onAfterTurn` in the first run's hook context;
-  `onVerifierBlocked` waits for the commit, so it still follows
+  `onFactCheckBlocked` waits for the commit, so it still follows
   `onAfterTurn`. The stream's `done.turnId` names the committed row, which
   is what save-as-memory promotes. Before, the first run wrote its row as
   soon as it ended, so a delivered retry left the contradicted first answer
   in the session log, the next turn's context and the extracted facts. A
   re-entry no longer sees its own request's first answer in its history.
   Every pass's privacy receipt goes to the ledger (`requestReceipts.ts`) —
-  behind a shield once the verifier is done with that pass, so it covers the
-  verifier's requests about it (§6e). The delivered answer carries the merge
-  (counts of the largest pass, the verifier's request counts summed, lists
+  behind a shield once the fact check is done with that pass, so it covers the
+  fact check's requests about it (§6e). The delivered answer carries the merge
+  (counts of the largest pass, the fact check's request counts summed, lists
   united), and the request has ONE `turn_receipts` row, written once with
   that merged receipt under the turn id of the first pass that had a
   receipt — first in pass order (the pass number is taken when the pass
@@ -5354,7 +5354,7 @@ replayed result the shield cannot intern again is withheld, never sent raw.
   was then abandoned), and so does a request whose first run threw.
 - **Detached work keeps out of the request.** A long-running task's runner
   (`<tool>_start`, e.g. a deferred helper) keeps working after the turn —
-  in `enforce` also while the verifier re-enters the request — so it starts
+  in `enforce` also while the fact check re-enters the request — so it starts
   under `runDetachedFromRequestLedger` with a turn-local ledger of its own:
   its inner calls execute, only an identical repeat of a call whose outcome
   is unknown is refused, within the task. Inheriting the request's ledger,
@@ -5362,15 +5362,15 @@ replayed result the shield cannot intern again is withheld, never sent raw.
   the task and abandoning the running re-entry) or handed a first-run
   result, and the request's raw results stayed alive with the runner.
 - **No repeat of an unknown outcome.** Every turn carries a ledger — a
-  turn-local one that keeps no results when no verifier bound one. A call
+  turn-local one that keeps no results when no fact check bound one. A call
   whose handler threw, or whose wrapper returned the withheld exception
   notice, may have taken effect; an identical repeat within the request
   (same tool, same canonical input, at any seam) is refused unless the tool
   is a kernel read. That closes the repeat in the orchestrator's own loops
   and in a subscription-CLI helper's loopback dispatch; `LocalHelper`'s
   own per-run refusal (§6c) stays.
-- **The operator switch.** `verifier_resample_on_borderline` (seeded from
-  `VERIFIER_RESAMPLE_ON_BORDERLINE`, default `true`) turns the borderline
+- **The operator switch.** `fact_check_resample_on_borderline` (seeded from
+  `FACT_CHECK_RESAMPLE_ON_BORDERLINE`, default `true`) turns the borderline
   resample off.
 - **One ledger per request; failures logged without content.** A request's
   ledger is bound to the request's own input object, and an input that
@@ -5386,7 +5386,7 @@ A new message, a retried HTTP call or another middleware instance runs its
 tools again, and a canvas turn is not retried on the stream. Inputs must
 match exactly after key ordering, so a re-sampled model that phrases a write
 differently is abandoned rather than matched loosely. A turn without a
-verifier still runs two identical SUCCESSFUL calls twice (first-run behaviour
+fact check still runs two identical SUCCESSFUL calls twice (first-run behaviour
 is unchanged), and a subscription-CLI helper's obligation re-prompt (a
 second CLI spawn inside one request) is only told, not prevented, not to
 repeat a write that succeeded. Below the ledger, for a first run and a
@@ -5406,7 +5406,7 @@ replay alike:
   turn-context re-scopes of the skill-binding and plugin `ctx.mcp` paths keep
   it; a long-running task's runner started inside the request inherits it.
   A lost reply then reaches the model as the MCP error. A turn without a
-  request ledger — `shadow`, a disabled verifier, `enforce` with no re-entry
+  request ledger — `shadow`, a disabled fact check, `enforce` with no re-entry
   allowed, a canvas stream — keeps the one retry (#542), so there an MCP
   write whose reply was lost can still run twice (handoff §13).
 - **Interning failures fail closed.** When interning a tool result under the
@@ -5417,45 +5417,45 @@ replay alike:
   was withheld, do not call it again for the result; `query_dataset` keeps
   its own wording), on a replay as on a first run. The raw result used to go
   to the model, so on a re-entry a result the first run had interned could
-  reach the model raw, and from its answer the verifier's claim extractor.
+  reach the model raw, and from its answer the fact check's claim extractor.
 
 The correction hint is masked with the same detectors as the user's message,
 so a value no detector recognises reaches the model as it does in the
 message; with prompt masking off (the default) nothing is masked, but the
-hint still carries no verifier evidence. The open points are in handoff §13.
+hint still carries no fact check evidence. The open points are in handoff §13.
 
 Tests: `middleware/test/toolReplayLedger.test.ts`,
 `middleware/test/toolReplaySeams.test.ts` (the standalone dispatcher with and
 without an ambient ledger, the MCP input-card abort),
-`middleware/test/verifierServiceWriteSafety.test.ts` (resample, chained
+`middleware/test/factCheckServiceWriteSafety.test.ts` (resample, chained
 resample and retry, abandoned re-entries, read-only misses, thrown and
 returned errors replayed through the shield),
-`middleware/test/verifierStreamRetry.test.ts`,
-`middleware/test/verifierReentryRecords.test.ts` (trace flag, hooks, session
+`middleware/test/factCheckStreamRetry.test.ts`,
+`middleware/test/factCheckReentryRecords.test.ts` (trace flag, hooks, session
 log, the one receipt row, Knowledge-Graph ingestion),
-`middleware/test/verifierDeliveredTurnRecord.test.ts` (the delivered pass's
+`middleware/test/factCheckDeliveredTurnRecord.test.ts` (the delivered pass's
 row, facts, `onAfterTurn` and `done.turnId`; withheld and abandoned
 re-entries; the pass's turn scope), `middleware/test/requestTurnRecord.test.ts`,
 `middleware/test/longRunningTaskReplayLedger.test.ts` (a detached task runner
-across a re-entry), `middleware/test/verifierHelperReplay.test.ts`,
-`middleware/test/verifierResampleKillSwitch.test.ts`,
+across a re-entry), `middleware/test/factCheckHelperReplay.test.ts`,
+`middleware/test/factCheckResampleKillSwitch.test.ts`,
 `middleware/test/orchestrator/parentLoopThrownCallRepeat.test.ts`,
-`middleware/test/verifierReentryAttachments.test.ts` (one dataset import
+`middleware/test/factCheckReentryAttachments.test.ts` (one dataset import
 across a resample and a retry on `chat()` and the stream; a re-entry without a
 first-run ingestion), `middleware/test/mcpWriteIdempotency.test.ts` and
 `toolReplaySeams.test.ts` (no transport re-send while a request ledger is
 bound, at every seam), `middleware/test/orchestrator/internFailureFailsClosed.test.ts`
 (an uninternable result withheld, on a replay too),
-`middleware/test/verifierCorrectionHintPrivacy.test.ts`
+`middleware/test/factCheckCorrectionHintPrivacy.test.ts`
 (a hint the masking would alter never reaches the wire, on both paths; one
 that passes reaches the retry once masked, without evidence),
 `middleware/test/correctionPromptEvidence.test.ts` and
-`middleware/test/verifierReentryHardening.test.ts` (the failure log line, a
+`middleware/test/factCheckReentryHardening.test.ts` (the failure log line, a
 second ledger on one input).
 
 ### Evidence judge: a verdict counts only with a citation its request printed
 
-The answer verifier (`@idaria/verifier`) hands every soft claim (names,
+The fact check (`@idaria/fact-check`) hands every soft claim (names,
 qualitative statements) to `EvidenceJudge`: an LLM call that sees the claim and
 a bundle of evidence snippets, never the answer, and must reply through the
 forced `record_verdict` tool. Each snippet appears in the prompt as
@@ -5502,7 +5502,7 @@ contradiction must point at evidence by contract, and the deterministic
 checker (hard claims, anchored Odoo records, the trace cross-check) still
 blocks on its own.
 
-Each unknown-ref demotion is logged as `[verifier/judge] evidence_node_id not in
+Each unknown-ref demotion is logged as `[fact-check/judge] evidence_node_id not in
 evidence set, downgrading to unverified claim=<id> cited_len=<n>`: the claim id
 the extractor assigned (`c_001`, …) and the length of the cited ref, nothing
 else. The cited ref itself is never logged. It is model output and can repeat
@@ -5516,18 +5516,18 @@ reason string, so the cited id goes no further in the verdict.
 
 The check proves that the judge cited a snippet it was shown, not that the
 snippet supports the verdict; that remains the judge's call. Asserted by
-`test/verifierEvidenceJudge.test.ts` and, behind a shield,
-`test/verifierEvidenceHandles.test.ts`.
+`test/factCheckEvidenceJudge.test.ts` and, behind a shield,
+`test/factCheckEvidenceHandles.test.ts`.
 
 ### Evidence lookup: an entity handle resolves exactly its record
 
-The answer verifier's evidence judge (`EvidenceJudge`) sees only the snippets
+The fact check's evidence judge (`EvidenceJudge`) sees only the snippets
 `GraphEvidenceFetcher` hands it — never the answer, never the graph itself. So
 which node the fetcher picks decides what "verified" means. The claim
 extractor attaches entity handles to each claim (`related_entities`:
 `odoo:hr.employee:7`, `hr.employee:7`, or a bare model such as
 `hr.department`), and the fetcher treats them as follows
-(`middleware/packages/harness-verifier/src/graphEvidenceFetcher.ts`,
+(`middleware/packages/harness-fact-check/src/graphEvidenceFetcher.ts`,
 `entityHandle.ts`):
 
 - **An id-bearing handle names one record.** It is resolved with
@@ -5583,15 +5583,15 @@ Limits, stated so nobody reads more into "exact id" than it covers:
 - `findEntities` returns `OdooEntity` and `ConfluencePage` nodes only. A handle
   in a plugin namespace (`PluginEntity`, e.g. `dataset:…`) never resolves, with
   or without `id`, and such claims get no graph evidence.
-- This is an integrity rule for verifier evidence, not an access control.
+- This is an integrity rule for fact check evidence, not an access control.
   `findEntities` returns every match in the graph's tenant and applies no
   per-user, per-chat or per-agent scope.
 
-Tests: `middleware/test/verifierGraphEvidenceFetcher.test.ts` (fetcher and
+Tests: `middleware/test/factCheckGraphEvidenceFetcher.test.ts` (fetcher and
 judge, including a provider that ignores `id`),
 `kgFindEntitiesById.test.ts` / `kgFindEntitiesById.pg.test.ts` (the exact-id
 contract on both backends, tenant scope on Neon), and the graph cases in
-`verifierDeterministicChecker.test.ts`.
+`factCheckDeterministicChecker.test.ts`.
 
 ## 7a. Conductor approvals: strict semantics, cancellation, and the baton audit (#759)
 
@@ -5760,7 +5760,7 @@ If it does, that is a bug — file an issue and rotate.
 LLM provider API keys (`provider:<id>/api_key`, the legacy `anthropic_api_key`)
 live in ONE vault scope, `KERNEL_PROVIDER_CREDENTIAL_SCOPE`
 (`src/platform/kernelProviderCredentials.ts`; the id stays
-`@idaria/orchestrator`). The agent runtime, the answer verifier and
+`@idaria/orchestrator`). The agent runtime, the fact check and
 `orchestrator-extras` build their providers from the kernel provider pool, which
 reads only that scope; their own scopes are read only on a host that publishes no
 pool. LLM access (and the orchestrator's own secret editor, which writes the same
@@ -5770,14 +5770,14 @@ three modules.
 
 Before, the key was written into three scopes. At every boot, after the legacy
 bootstrap and before any plugin activates, `consolidateProviderCredentials` clears
-the verifier's and extras' scopes key name by key name: a copy equal to the kernel
+the fact check's and extras' scopes key name by key name: a copy equal to the kernel
 key is deleted, every other copy is renamed to `superseded:<key>` (numbered when
 taken; the secret stays in the vault, nothing reads it, the boot log names scope and
 key name, never a value). A key only a module held is deliberately not promoted into
 the kernel scope — that would widen the instance's provider reach without the
 operator entering it under LLM access (ADR-0084); the log asks for that. A revoke
 under LLM access deletes copies and `superseded:` copies in those two scopes, and a
-provider plugin's uninstall purge removes its `superseded:` copies. A provider API key sent to the verifier's or extras' scope through the
+provider plugin's uninstall purge removes its `superseded:` copies. A provider API key sent to the fact check's or extras' scope through the
 per-plugin editor is refused (`400 runtime.provider_key_in_kernel_scope`) instead
 of being stored where nothing reads it. Residual: an install that ran extras on a
 dedicated Anthropic key now runs it on the key under LLM access.
@@ -5995,7 +5995,7 @@ which can run `COPY ... TO PROGRAM` as the desktop user.
   shell process. The kernel's reaches the kernel only inside `DATABASE_URL`,
   under the same same-user environment boundary as `VAULT_KEY` (an accepted v1
   limitation, `desktop/README.md`). Passwords reach the server as SCRAM
-  verifiers, so a failing `ALTER ROLE` cannot put one in the server log, which
+  fact checks, so a failing `ALTER ROLE` cannot put one in the server log, which
   the shell copies into its own.
 - **The shell owns `pg_hba.conf`.** Rules for exactly those two roles, all
   `scram-sha-256`, no `trust`. The file is rewritten (temp file, rename)
@@ -6026,7 +6026,7 @@ which can run `COPY ... TO PROGRAM` as the desktop user.
   without SCRAM, or an AuthenticationOk or ReadyForQuery without a verified
   exchange is refused before a password or a query is sent. A connection counts
   as open only after pg's server-signature check passed, which makes the server
-  prove it holds the role's verifier. The first login after every start is the
+  prove it holds the role's fact check. The first login after every start is the
   superuser's and must report this cluster's `data_directory` before the kernel
   password is offered. Before provisioning, before the verification and before
   the DSN is handed to the kernel, the shell confirms again that its server
@@ -6363,8 +6363,8 @@ entry meaningful.
 **PII masking.** Chat turns from this ingress go through the exact same
 `CoreApi.handleTurnStream` dispatch as every other channel (Teams,
 Telegram, idaria UI) — no second, parallel response path — so
-privacy-guard's prompt masking and receipt behavior apply identically. That
-includes the answer verifier's post-turn model requests: they run under the
+privacy-shield's prompt masking and receipt behavior apply identically. That
+includes the fact check's post-turn model requests: they run under the
 turn's own privacy view and are booked on the same receipt (§6e).
 
 **Operator deny-lists and the miss-report queue (#760).** Operators can add
@@ -8989,7 +8989,7 @@ A provider plugin's API key is not stored in the plugin's own vault namespace.
 The settings page and `POST /admin/providers/:id/verify` write
 `provider:<id>/api_key` and `provider:<id>/verified_at` (OAuth providers also
 `provider:<id>/oauth_*`) into the three LLM scopes `@idaria/orchestrator`,
-`@idaria/verifier` and `@idaria/orchestrator-extras`. Since ADR-0215 the API key
+`@idaria/fact-check` and `@idaria/orchestrator-extras`. Since ADR-0215 the API key
 itself is written to the kernel scope (`@idaria/orchestrator`) only (§8); the
 purge still covers all three scopes for copies written before. Uninstall's
 `vault.purge(pluginId)` never reached them, so the key outlived the plugin and a
@@ -9185,7 +9185,7 @@ from routing (`withSpeaker` around every agent bundle); no model output can set
 it.
 
 **Identity guard (textual, fail-closed).** Every `prose` emission passes
-`identityGuard/` before publication, independent of the fact verifier's
+`identityGuard/` before publication, independent of the fact fact check's
 settings: a deterministic layer against all agents' names and aliases and
 claims to be human, then a model layer on the masked text (values the privacy
 shield restored are masked again) for text that mentions a colleague or
@@ -9592,7 +9592,7 @@ A `workflow` trigger lets the end of one run start another workflow
 ## 10zi. An agent can keep uploads from its model (ADR-0433, 2026-12-08)
 
 `agents.upload_ingest` (migration 0143, `on` by default) is read when a turn's message arrives
-(`uploadIngest.ts`, the outermost layer of an agent's chat agent, around fast lane, verifier,
+(`uploadIngest.ts`, the outermost layer of an agent's chat agent, around fast lane, fact check,
 identity guard and the CLI runtime) and recorded for the turn in a module-private store. No
 database means no setting (`on`); a failing read means `off`. With `off`:
 
@@ -9639,7 +9639,7 @@ database means no setting (`on`); a failing read means `off`. With `off`:
 - **Template export.** `upload_ingest: off` travels in an exported agent template
   (`agent_templates[].upload_ingest`, `on` left out; a missing value exports as `off`) and in the prefill (`upload_ingest`); the
   Builder writes it through the upload-ingest route (operator UI follow-up).
-- **Verifier.** On such a turn the correction hint points at the `[file received: #n, …]` lines
+- **Fact check.** On such a turn the correction hint points at the `[file received: #n, …]` lines
   instead of the block, and the replay detector reads a placeholder line as a file that came in.
 - **Every block.** On such a turn every block of the builder's shape is cut, not only the last
   (a replayed original plus a new message); an earlier block takes the text after it along (fail
@@ -9924,19 +9924,19 @@ which holds the operator UI since ADR 0364, and to every pin bump of
 - [ ] A new native tool bound to shared/unscoped state (like memory) is routed
       through the caller's scoped accessor in `ctx.tools.invoke`, or denied
       there (§4, #909).
-- [ ] A new consumer of `VerifierVerdict` or `VerifierResultSummary` shows
+- [ ] A new consumer of `FactCheckVerdict` or `FactCheckResultSummary` shows
       `verified`, `partial` or `corrected` only when a check settled a claim:
-      `hasVerificationEvidence()` for a verdict, `verifierSummaryHasEvidence()`
+      `hasVerificationEvidence()` for a verdict, `factCheckSummaryHasEvidence()`
       for a summary (a contradicted claim for `blocked`, otherwise
       `claimCount - contradictionCount - unverifiedCount > 0`), and green or
       `corrected` only when every claim was confirmed. `skipped`,
       `unavailable` and verdicts whose claims all stayed unconfirmed never map
-      to a green badge, and a verifier `reason` stays a closed code (§7c). A
+      to a green badge, and a fact check `reason` stays a closed code (§7c). A
       verdict from the injected pipeline is bound to its claims
       (`bindVerdictToClaims`) before anything acts on it. A summary is
       untrusted input: a gate never reads a missing count as 0 and backs no
       badge with counts that contradict each other.
-- [ ] A verifier stage that cannot do its work (a failed LLM call, a model
+- [ ] A fact check stage that cannot do its work (a failed LLM call, a model
       response it cannot read, cut off at the token limit or with an entry
       that breaks the schema) never returns an empty or partial result: claim
       extraction rejects, so the pipeline reports `unavailable`, and a
@@ -9944,7 +9944,7 @@ which holds the operator UI since ADR 0364, and to every pin bump of
       `cause: 'check_failed'`. A claim the pipeline does not check stays in
       the verdict as `not_checked` instead of being dropped. None of these may
       look like "nothing to check" or "fully checked" (§7c).
-- [ ] A verifier stage that reads only part of its input by design (a text
+- [ ] A fact check stage that reads only part of its input by design (a text
       window, a limit on how many claims a model may list) reports what it
       left out, and the pipeline keeps it in the verdict as `not_checked`. A
       prompt never tells a model to stop at a limit unless a list that
@@ -9967,11 +9967,11 @@ which holds the operator UI since ADR 0364, and to every pin bump of
       (`releasesWithoutVerification`) is limited to turns whose answer states
       no fact; the existing card exemptions already release the answer a
       card rides on unchecked (§7c), so they are not a precedent to widen.
-      An answer the verifier may not see — `answerSource: "privacy-render"`,
+      An answer the fact check may not see — `answerSource: "privacy-render"`,
       or behind a shield a pass that handed over no privacy view — is never
-      passed to the verifier pipeline (`verifierGate`); `enforce` withholds
+      passed to the fact check pipeline (`factCheckGate`); `enforce` withholds
       it. A turn
-      marked `answerSource: "verifier-blocked"` is a withheld answer: its
+      marked `answerSource: "fact-check-blocked"` is a withheld answer: its
       `answer` is the notice, and nothing of the original answer reaches the
       client (§7c).
 
@@ -10086,7 +10086,7 @@ which holds the operator UI since ADR 0364, and to every pin bump of
       a sign-in that proved the password, at most once per sign-in, and
       shares one budget per account however many of it a client holds.
 - [ ] A new model call made after `runTurn` / `chatStream` produced the
-      answer (verifier stages, extractors, judges, any post-turn pass) sends
+      answer (fact check stages, extractors, judges, any post-turn pass) sends
       only what the `PrivacyEgressContinuation` view of the pass whose answer
       it checks holds or returns (the pass's recorded wire view, a
       projection) — never the caller's own input (it may still be an MCP
@@ -10155,7 +10155,7 @@ which holds the operator UI since ADR 0364, and to every pin bump of
       `CITATION.cff` that promises a security property names the control that
       enforces it and that control's default. Words like "signed", "verified",
       "never" and "every" stand only where a check runs on the default path, and
-      an opt-in control (`verifier_enabled`, `mask_user_prompt`,
+      an opt-in control (`fact_check_enabled`, `mask_user_prompt`,
       `human.strictApproval`) is called opt-in (§3a, §4, §6d, §7a,
       `docs/ai-act-transparency.md` §6). A limit the code puts on such a
       property, like an exemption list, a fail-open branch, a replayed chat
@@ -10173,12 +10173,12 @@ which holds the operator UI since ADR 0364, and to every pin bump of
       rest of the turn (§6f). A claim about the org clamp says that it
       changes the mode selection only, the MCP-to-knowledge-graph ingestion
       included (§6f). A claim about
-      what the verifier checks names its trigger patterns and the answers
+      what the fact check checks names its trigger patterns and the answers
       `enforce` delivers unchecked, an input-card turn's rendered answer
       included, and those it delivers with the "could not be confirmed
       automatically" disclaimer (§7c).
       A claim that a call runs once names the scope the code gives it: one
-      request for the verifier's replay ledger, one process and the cache
+      request for the fact check's replay ledger, one process and the cache
       window for an idempotency key (§4, §7c).
       `test/docsClaimsGuard.test.ts` keeps the retired claims out and ties the
       defaults and limits the README names to the code; a new public claim
@@ -10209,26 +10209,26 @@ which holds the operator UI since ADR 0364, and to every pin bump of
       answer", commits `ledger.turnRecord` for the pass it delivers — on
       every exit path, the first pass when it delivers nothing — commits
       `ledger.receipts` once and releases the binding when the request is
-      over (`verifierReentry.ts`). A re-entry without a ledger runs every tool
+      over (`factCheckReentry.ts`). A re-entry without a ledger runs every tool
       again; a request that never commits its record loses its session-log
       row.
 - [ ] A new place that writes a turn's record (session-log row, fact
       extraction, auto-promotion, `onAfterTurn`) goes through
       `TurnRecordWriter` (`recordRow`, `offerRow`) and
-      `Orchestrator.afterTurn`, so a pass a verifier may re-enter offers it
+      `Orchestrator.afterTurn`, so a pass a fact check may re-enter offers it
       instead of writing it (commit-on-delivery, §7c); a signal that must
       follow the request's `onAfterTurn` waits for the commit
       (`afterRequestRecord`).
 - [ ] A new turn step outside tool dispatch that changes data (like the
-      upload import in `ingestAttachments`) runs once per request: a verifier
+      upload import in `ingestAttachments`) runs once per request: a fact check
       re-entry gets the first run's outcome from the request's ledger
       (`ToolReplayLedger.ingestAttachmentsOnce`) or is abandoned — it never
       performs the step a second time (§7c).
 - [ ] Text a caller hands a turn for its system prompt (`extraSystemHint`)
       reaches the model only through `wireExtraSystemHint`, which masks it
       through the turn's prompt map and fails closed. A correction hint or
-      any other text built from a verifier verdict carries the claims only —
-      never `truth`, `detail` or other evidence the verifier fetched with its
+      any other text built from a fact check verdict carries the claims only —
+      never `truth`, `detail` or other evidence the fact check fetched with its
       own access (§7c).
 
 - [ ] An LLM judge or classifier output that references an input item by id
@@ -10245,4 +10245,4 @@ which holds the operator UI since ADR 0364, and to every pin bump of
 
 ---
 
-*Last reviewed: 2026-10 (§10q: plugin registry changes are audited, never with the token, and an emptied registry list is not re-seeded (#1483, #1487); §10q added: the admin audit trail — one actor rule (`users.id` from the session's `uid` claim), a read route behind `requireAuth`, plugin grant changes recorded with before/after, and failed password sign-ins recorded per account and client per minute (§10m); §10p added: operator MCP registry URLs and manual `http`/`sse` endpoints refuse link-local and cloud-metadata targets on save and on every connect, private and loopback stay allowed, the DNS check is not pinned to the connection, and `MCP_STDIO_ENABLED` switches stdio servers off; §6c: a `ToolRefusalError` or a kernel `ctx.http` permission error reaches the model as a refusal notice through the returned-error redactor; §10o added: the request trust boundary — `trust proxy` is an operator-named list of proxy ADDRESSES, empty by default, and a hop count is refused at boot because Express counts the immediate peer as a trusted hop; `requestIsSecure` reads `req.secure` instead of a raw `X-Forwarded-Proto`, `PUBLIC_SCHEME` is the operator's one answer for a TLS proxy that sets no header — governing the cookie flags and the pairing descriptor's scheme alike, since a `ws://` URL on an HTTPS page is blocked as mixed content — and the web-ui proxy DECLARES its `X-Forwarded-Proto` rather than relaying or deriving it, a Route Handler having no way to observe its own TLS; §10m: the login-device cookie's `Secure` claim names its control and that control's default; §6f: the org clamp covers MCP-to-knowledge-graph ingestion, and intern-exempt tools' errors are redacted or withheld like any tool's; §6c: positional record dumps and personal `key=value` pairs are withheld whole; §6f: the memory jobs mask the stored text they send to their model whatever `mask_user_prompt` says, in a turn through its handle and outside one through `openStoredTextScope`, and masking embeddings stays open; §4a added: npm dependency audit scope and the desktop runtime; §7c: answer-verifier verdicts and badges are evidence-bound — a run that checked nothing is `skipped` or `unavailable`, never `approved`, and an answer checked only in part is never `approved`; `enforce` holds every content event until the verdict, withholds an answer with a refuted claim or one it could not check (the verifier could not run, every check failed, or Privacy Shield kept the answer from it), and releases one it could not fully confirm with a disclaimer; extraction, its verbatim guard and the trigger read the answer without its `[ref:…]` markers, and a marker's record handle pins the claims it cites; the evidence judge counts a verdict only with a citation its request printed, and an entity handle with an id resolves exactly its record; a verifier re-entry replays the first run's tool results through a per-request ledger and executes no write, no transport re-sends a call below the bound ledger and a result the shield cannot intern is withheld at every seam, reuses the first run's upload ingestion instead of importing the uploads again, and gets a correction hint that is masked like the user's message and carries no verifier evidence, the `enforce` stream retries a contradiction, a request has one receipt row and one session-log row — the delivered pass's, written once the verifier decided — a detached task runner keeps out of the request's ledger, and no loop repeats a call whose outcome is unknown; §10e added: same-origin return paths; §10f added: self-update control plane, #432; §10g added: the operator front's login gate and its public allowlist; §3b and §10h added: sandbox container limits, operator UI headers and the web-ui image user; §8a added: desktop secret custody; §8b added: embedded Postgres authentication, hardened so a kernel-owned database cannot redirect the shell's superuser sessions; §10i added: desktop renderer trust boundary; §10j added: desktop wizard switches; §10k added: server-side session revocation; §10l added: first-user setup; §10m added: password sign-in rate limiting, its device cookies and its account key; §6e added: the answer verifier's model requests run under the turn's privacy view, and the receipt is finalised after them — per pass, for every resample and retry, with one receipt row per request — owned by its earliest pass with a receipt — that also keeps the receipt of a pass that threw or was cut off (in a stream's prelude too), and a claim that does not map back onto the shown answer is a coverage gap; §6c rewritten: tool errors withheld or redacted at every dispatch seam; the MCP connect prompt passes on per-dispatch provenance, not on its prefix; the public MCP endpoint's privacy gate covers a domain tool's helper, with the guarantee stated per entry point; typed web-search and Kroki errors keep upstream text off their messages, and the provider pairing names privacy guard 0.6.0; keyword-field, Go-style and Postgres detail-line record dumps are withheld whole, and a helper refuses an identical repeat of a call that ended in an exception; §5a added: office formula cells; §4 rewritten: plugin integrity is SHA-256 pinning with no publisher signature, where idaria itself runs npm, and write confirmation is a connector feature; §11: a public security claim names its control and that control's default; §6f added: what reaches the model unmasked under `guarded` (intern-exempt tools, operator bypass, control flow, prompt text); §7b: appending a receipt is best-effort, and the chain cannot show one that was never written; §11: a claim names the limits the code puts on it; §4: registry downloads are pinned to host and port, not scheme, manifest permissions gate the `PluginContext` accessors and sandbox no Node API, unbundled dependencies resolve from the image, Builder previews run the npm-installed template in-process, and an idempotency key on the public MCP endpoint is process-local deduplication with a cache window; §6f: the per-MCP-server bypass, a failed interning withheld at every seam, and a channel's replayed history carrying rendered real values; §7b: a turn that throws or ends before `done` keeps its receipt; §7c: the verifier is named opt-in, with `shadow` as its default mode; §11: a run-once claim names its scope; §6f: images, the model calls plugins make through `ctx.llm` and the memory jobs' requests reach the provider unmasked, with prompt masking on or off; §7c: the trigger patterns decide whether an answer is checked, `enforce` delivers an answer none of them matched unchecked, and a contradiction gets at most one correction retry; §11: a shield or verifier claim names what passes outside it; §6f restructured: the requests the shield masks and the setting each needs, then every model call outside it, the inbound security screener, turn scoring and embeddings included, and the org clamp does not reach MCP-to-knowledge-graph ingestion; §7c: an input-card turn releases a rendered answer unchecked, the trigger patterns are regular-expression matches over the whole answer, and a re-entry runs a shielded helper again with its calls replayed; §4: 1,000 records is the idempotency store's eviction target; §6f: tool errors are redacted or withheld only for tools that are neither intern-exempt nor bypassed, prompt masking blocks a request only when the C0 baseline fails, a failed C1 detector leaves the rest of the turn on C0, and restoring real values is best-effort; §6c: the bypass residual covers bypassed tools and MCP servers; §11: a tool-error or fail-closed claim names what it skips).*
+*Last reviewed: 2026-10 (§10q: plugin registry changes are audited, never with the token, and an emptied registry list is not re-seeded (#1483, #1487); §10q added: the admin audit trail — one actor rule (`users.id` from the session's `uid` claim), a read route behind `requireAuth`, plugin grant changes recorded with before/after, and failed password sign-ins recorded per account and client per minute (§10m); §10p added: operator MCP registry URLs and manual `http`/`sse` endpoints refuse link-local and cloud-metadata targets on save and on every connect, private and loopback stay allowed, the DNS check is not pinned to the connection, and `MCP_STDIO_ENABLED` switches stdio servers off; §6c: a `ToolRefusalError` or a kernel `ctx.http` permission error reaches the model as a refusal notice through the returned-error redactor; §10o added: the request trust boundary — `trust proxy` is an operator-named list of proxy ADDRESSES, empty by default, and a hop count is refused at boot because Express counts the immediate peer as a trusted hop; `requestIsSecure` reads `req.secure` instead of a raw `X-Forwarded-Proto`, `PUBLIC_SCHEME` is the operator's one answer for a TLS proxy that sets no header — governing the cookie flags and the pairing descriptor's scheme alike, since a `ws://` URL on an HTTPS page is blocked as mixed content — and the web-ui proxy DECLARES its `X-Forwarded-Proto` rather than relaying or deriving it, a Route Handler having no way to observe its own TLS; §10m: the login-device cookie's `Secure` claim names its control and that control's default; §6f: the org clamp covers MCP-to-knowledge-graph ingestion, and intern-exempt tools' errors are redacted or withheld like any tool's; §6c: positional record dumps and personal `key=value` pairs are withheld whole; §6f: the memory jobs mask the stored text they send to their model whatever `mask_user_prompt` says, in a turn through its handle and outside one through `openStoredTextScope`, and masking embeddings stays open; §4a added: npm dependency audit scope and the desktop runtime; §7c: fact-check verdicts and badges are evidence-bound — a run that checked nothing is `skipped` or `unavailable`, never `approved`, and an answer checked only in part is never `approved`; `enforce` holds every content event until the verdict, withholds an answer with a refuted claim or one it could not check (the fact check could not run, every check failed, or Privacy Shield kept the answer from it), and releases one it could not fully confirm with a disclaimer; extraction, its verbatim guard and the trigger read the answer without its `[ref:…]` markers, and a marker's record handle pins the claims it cites; the evidence judge counts a verdict only with a citation its request printed, and an entity handle with an id resolves exactly its record; a fact check re-entry replays the first run's tool results through a per-request ledger and executes no write, no transport re-sends a call below the bound ledger and a result the shield cannot intern is withheld at every seam, reuses the first run's upload ingestion instead of importing the uploads again, and gets a correction hint that is masked like the user's message and carries no fact check evidence, the `enforce` stream retries a contradiction, a request has one receipt row and one session-log row — the delivered pass's, written once the fact check decided — a detached task runner keeps out of the request's ledger, and no loop repeats a call whose outcome is unknown; §10e added: same-origin return paths; §10f added: self-update control plane, #432; §10g added: the operator front's login gate and its public allowlist; §3b and §10h added: sandbox container limits, operator UI headers and the web-ui image user; §8a added: desktop secret custody; §8b added: embedded Postgres authentication, hardened so a kernel-owned database cannot redirect the shell's superuser sessions; §10i added: desktop renderer trust boundary; §10j added: desktop wizard switches; §10k added: server-side session revocation; §10l added: first-user setup; §10m added: password sign-in rate limiting, its device cookies and its account key; §6e added: the fact check's model requests run under the turn's privacy view, and the receipt is finalised after them — per pass, for every resample and retry, with one receipt row per request — owned by its earliest pass with a receipt — that also keeps the receipt of a pass that threw or was cut off (in a stream's prelude too), and a claim that does not map back onto the shown answer is a coverage gap; §6c rewritten: tool errors withheld or redacted at every dispatch seam; the MCP connect prompt passes on per-dispatch provenance, not on its prefix; the public MCP endpoint's privacy gate covers a domain tool's helper, with the guarantee stated per entry point; typed web-search and Kroki errors keep upstream text off their messages, and the provider pairing names privacy shield 0.6.0; keyword-field, Go-style and Postgres detail-line record dumps are withheld whole, and a helper refuses an identical repeat of a call that ended in an exception; §5a added: office formula cells; §4 rewritten: plugin integrity is SHA-256 pinning with no publisher signature, where idaria itself runs npm, and write confirmation is a connector feature; §11: a public security claim names its control and that control's default; §6f added: what reaches the model unmasked under `shielded` (intern-exempt tools, operator bypass, control flow, prompt text); §7b: appending a receipt is best-effort, and the chain cannot show one that was never written; §11: a claim names the limits the code puts on it; §4: registry downloads are pinned to host and port, not scheme, manifest permissions gate the `PluginContext` accessors and sandbox no Node API, unbundled dependencies resolve from the image, Builder previews run the npm-installed template in-process, and an idempotency key on the public MCP endpoint is process-local deduplication with a cache window; §6f: the per-MCP-server bypass, a failed interning withheld at every seam, and a channel's replayed history carrying rendered real values; §7b: a turn that throws or ends before `done` keeps its receipt; §7c: the fact check is named opt-in, with `shadow` as its default mode; §11: a run-once claim names its scope; §6f: images, the model calls plugins make through `ctx.llm` and the memory jobs' requests reach the provider unmasked, with prompt masking on or off; §7c: the trigger patterns decide whether an answer is checked, `enforce` delivers an answer none of them matched unchecked, and a contradiction gets at most one correction retry; §11: a shield or fact check claim names what passes outside it; §6f restructured: the requests the shield masks and the setting each needs, then every model call outside it, the inbound security screener, turn scoring and embeddings included, and the org clamp does not reach MCP-to-knowledge-graph ingestion; §7c: an input-card turn releases a rendered answer unchecked, the trigger patterns are regular-expression matches over the whole answer, and a re-entry runs a shielded helper again with its calls replayed; §4: 1,000 records is the idempotency store's eviction target; §6f: tool errors are redacted or withheld only for tools that are neither intern-exempt nor bypassed, prompt masking blocks a request only when the C0 baseline fails, a failed C1 detector leaves the rest of the turn on C0, and restoring real values is best-effort; §6c: the bypass residual covers bypassed tools and MCP servers; §11: a tool-error or fail-closed claim names what it skips).*

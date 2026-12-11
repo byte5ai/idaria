@@ -4,7 +4,7 @@
  * buffered `ChatTurnResult` / `SemanticAnswer` and on the streamed `done`
  * (rendered into `answer` before the AI disclosure, `textWithoutData`
  * beside it); the model's next request holds the status, not the rows; a
- * verifier re-entry on the same request keeps the table; an answer that
+ * fact check re-entry on the same request keeps the table; an answer that
  * discretion (#2079) refuses as a whole goes out without its rows.
  */
 
@@ -171,7 +171,7 @@ describe('#2085 side channel through the orchestrator', () => {
     assert.equal(modelSaw(requests).includes(SECRET_ROW), false, 'a row reached the model');
   });
 
-  it('a verifier re-entry replays deliver_data and keeps the table', async () => {
+  it('a fact check re-entry replays deliver_data and keeps the table', async () => {
     const requests: LlmRequest[] = [];
     const o = build(requests);
     const input: ChatTurnInput = { userMessage: 'Offene Rechnungen?', sessionScope: 'sc-3' };
@@ -243,7 +243,7 @@ describe('#2085 side channel through the orchestrator', () => {
       nativeToolRegistry: deliverDataRegistry(),
       nudgeRegistry: new InMemoryNudgeRegistry(),
       responseGuard: () => undefined,
-      privacyGuard: () => undefined,
+      privacyShield: () => undefined,
       markKernelBuilt,
     } as unknown as OrchestratorDeps;
     const built = buildForAgent(agentRow, deps, { model: 'test', maxTokens: 1024, maxToolIterations: 3 });

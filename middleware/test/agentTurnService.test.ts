@@ -102,7 +102,7 @@ describe('NativeToolCallContext', () => {
       nativeToolRegistry: registry,
       nudgeRegistry: new InMemoryNudgeRegistry(),
       responseGuard: () => undefined,
-      privacyGuard: () => undefined,
+      privacyShield: () => undefined,
     } as unknown as OrchestratorDeps;
     return { deps, registry, seen };
   }

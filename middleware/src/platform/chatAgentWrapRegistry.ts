@@ -1,5 +1,5 @@
 /**
- * Registry for ChatAgent wrappers — the extension-point the Answer-Verifier
+ * Registry for ChatAgent wrappers — the extension-point the fact check
  * and future "intercept-the-turn" extensions plug into.
  *
  * A wrapper is a decorator: `(inner: ChatAgent) => ChatAgent`. The kernel
@@ -7,13 +7,13 @@
  * so the outermost wrapper is the last one registered and the innermost
  * call target is the base Orchestrator.
  *
- * Today the Verifier is wired up by hand in `index.ts` — `new VerifierService({
+ * Today the fact check is wired up by hand in `index.ts` — `new FactCheckService({
  * orchestrator: baseOrchestrator, ... })` then the Teams bot + HTTP router
  * accept the wrapped instance. Phase 5 migrates that to `ctx.agents.wrap(...)`
- * so the Verifier becomes a plugin package registering into this registry
+ * so the fact check becomes a plugin package registering into this registry
  * rather than being hardcoded in the kernel wiring.
  *
- * For Phase 0c: the registry exists but nothing registers yet. The VerifierService
+ * For Phase 0c: the registry exists but nothing registers yet. The FactCheckService
  * stays hardcoded in index.ts until Phase 5 extracts it into its own package.
  */
 

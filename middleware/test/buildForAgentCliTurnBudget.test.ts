@@ -39,7 +39,7 @@ function cliDeps(): OrchestratorDeps {
     nativeToolRegistry: fakeNativeToolRegistry(),
     nudgeRegistry: new InMemoryNudgeRegistry(),
     responseGuard: () => undefined,
-    privacyGuard: () => undefined,
+    privacyShield: () => undefined,
     // Only `id` is read at construction time; the CLI runtime owns the turn
     // loop, so nothing calls stream()/complete() on this provider.
     provider: { id: 'claude-cli' } as unknown as OrchestratorDeps['provider'],

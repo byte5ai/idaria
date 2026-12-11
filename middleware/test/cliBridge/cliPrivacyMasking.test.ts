@@ -4,7 +4,7 @@
  * spawn, the handle sits on the turn context for the loopback dispatch, the
  * streamed text is restored (a surrogate split across chunks included), the
  * final answer is released through the shield and the receipt is drained
- * once. A guarded turn without a handle is still refused (fail closed).
+ * once. A shielded turn without a handle is still refused (fail closed).
  */
 import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
@@ -147,14 +147,14 @@ async function collect(agent: CliChatAgent, userMessage: string): Promise<ChatSt
   return events;
 }
 
-describe('CliChatAgent under a privacy guard (ADR-0195)', () => {
+describe('CliChatAgent under a privacy shield (ADR-0195)', () => {
   it('masks the prompt before the spawn and restores the stream and the answer', async () => {
     const spawned: Spawned[] = [];
     const log: string[] = [];
     const recorded: Array<{ answer: string; wireView?: { userMessage: string; answer: string } }> = [];
     const agent = agentWith(
       {
-        privacyGuarded: () => true,
+        privacyShielded: () => true,
         turnPrivacy: () => fakePrivacy(log),
         recordTurn: async (_input, turn) => {
           recorded.push(turn);
@@ -191,7 +191,7 @@ describe('CliChatAgent under a privacy guard (ADR-0195)', () => {
       const spawned: Spawned[] = [];
       const agent = agentWith(
         {
-          privacyGuarded: () => true,
+          privacyShielded: () => true,
           turnPrivacy: () => fakePrivacy([]),
           recallContext: async () => ({ text: recalledText }),
         },
@@ -215,7 +215,7 @@ describe('CliChatAgent under a privacy guard (ADR-0195)', () => {
     const spawned: Spawned[] = [];
     const log: string[] = [];
     const agent = agentWith(
-      { privacyGuarded: () => true, turnPrivacy: () => fakePrivacy(log, { blocked: true }) },
+      { privacyShielded: () => true, turnPrivacy: () => fakePrivacy(log, { blocked: true }) },
       spawned,
       [],
       'x',
@@ -226,10 +226,10 @@ describe('CliChatAgent under a privacy guard (ADR-0195)', () => {
     assert.deepEqual(log, ['installed:true', 'finalize']);
   });
 
-  it('refuses a guarded turn that gets no handle (fail closed)', async () => {
+  it('refuses a shielded turn that gets no handle (fail closed)', async () => {
     const spawned: Spawned[] = [];
     const agent = agentWith(
-      { privacyGuarded: () => true, turnPrivacy: () => undefined },
+      { privacyShielded: () => true, turnPrivacy: () => undefined },
       spawned,
       [],
       'x',
@@ -244,7 +244,7 @@ describe('CliChatAgent under a privacy guard (ADR-0195)', () => {
     const spawned: Spawned[] = [];
     const agent = agentWith(
       {
-        privacyGuarded: () => true,
+        privacyShielded: () => true,
         turnPrivacy: () => {
           throw new Error('guard gone');
         },
@@ -258,7 +258,7 @@ describe('CliChatAgent under a privacy guard (ADR-0195)', () => {
     assert.equal(spawned.length, 0);
   });
 
-  it('a helper asked inside a guarded turn masks through the caller handle and does not restore', async () => {
+  it('a helper asked inside a shielded turn masks through the caller handle and does not restore', async () => {
     const spawned: Spawned[] = [];
     const caller = {
       maskUserPrompt: async (text: string) => ({
@@ -318,7 +318,7 @@ describe('CliChatAgent under a privacy guard (ADR-0195)', () => {
     const agent = agentWith({}, spawned, ['ok'], 'ok');
     const answer = await agent.chat({ userMessage: 'Entwurf prüfen' });
     assert.equal(answer.text, 'ok');
-    const forced = agentWith({ policyEnv: { IDARIA_PRIVACY_FORCE_GUARDED: 'true' } }, spawned, [], 'x');
+    const forced = agentWith({ policyEnv: { IDARIA_PRIVACY_FORCE_SHIELDED: 'true' } }, spawned, [], 'x');
     assert.equal((await forced.chat({ userMessage: 'x' })).text, CLI_PRIVACY_SHIELD_REQUIRED_ANSWER_DE);
     assert.equal(spawned.length, 1);
   });

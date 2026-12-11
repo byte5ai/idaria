@@ -6,7 +6,7 @@
  * Every provider adapter sends `model` RAW. A class ref (`class:frontier`) or a
  * provider-qualified id (`anthropic:claude-opus-5`) that reaches the vendor API
  * unresolved is a 404 on every call (#296, #1079). This module is the ONE
- * resolver the orchestrator, the dynamic helpers, the verifier, the
+ * resolver the orchestrator, the dynamic helpers, the fact check, the
  * orchestrator-extras and the plugin `ctx.llm` all share, so no call site can
  * drift into its own partial resolution again.
  */

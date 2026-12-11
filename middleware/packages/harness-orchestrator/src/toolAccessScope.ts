@@ -95,7 +95,7 @@ const runAudiences = new AsyncLocalStorage<CallAudience>();
  */
 export type CallAudienceRunner = <T>(audience: CallAudience, fn: () => T) => T;
 
-/** The holders of the audience opener: the kernel's entry points, the verifier's judge, and the kernel's boot slot. */
+/** The holders of the audience opener: the kernel's entry points, the fact check's judge, and the kernel's boot slot. */
 const CALL_AUDIENCE_SLOTS = [
   'conductor',
   'consultation',
@@ -104,7 +104,7 @@ const CALL_AUDIENCE_SLOTS = [
   'routines',
   'triggerTools',
   'triggers',
-  'verifier',
+  'factCheck',
 ] as const;
 export type CallAudienceSlot = (typeof CALL_AUDIENCE_SLOTS)[number];
 
@@ -112,14 +112,14 @@ export type CallAudienceSlot = (typeof CALL_AUDIENCE_SLOTS)[number];
  * #2716 / ADR 0442 — the opener of a stated run audience. Each holder takes
  * its slot when its module loads: the kernel's entry points (Conductor,
  * consultation broker, public MCP endpoint, routine runner, trigger executor
- * and trigger tools) and the verifier's judge. `kernel` is the kernel's boot
+ * and trigger tools) and the fact check's judge. `kernel` is the kernel's boot
  * slot, closed at boot. Not in the package index.
  */
-export const installCallAudiences = consumerHandles<CallAudienceSlot, CallAudienceRunner, 'verifier'>(
+export const installCallAudiences = consumerHandles<CallAudienceSlot, CallAudienceRunner, 'factCheck'>(
   'call audience',
   CALL_AUDIENCE_SLOTS,
   (audience, fn) => runAudiences.run(audience, fn),
-  { verifier: 'verifier service' },
+  { factCheck: 'fact check service' },
 );
 
 /** The audience a run entry point stated around the current call, if any. */

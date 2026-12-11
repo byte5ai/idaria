@@ -71,7 +71,7 @@ async function setup() {
     domainTools: [],
     nativeToolRegistry: new NativeToolRegistry(),
     contextRetriever: retriever,
-    privacyGuard: () => privacy.service,
+    privacyShield: () => privacy.service,
   } as OrchestratorOptions);
   return { orchestrator, model, seen };
 }

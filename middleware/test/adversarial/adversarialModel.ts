@@ -16,11 +16,11 @@
  * the behavioral path only runs in the CLI when a key is present.
  */
 
-import { createDatasetStore } from '@idaria/plugin-privacy-guard/dist/v4/datasetStore.js';
-import { buildDigest, digestToToolResultText } from '@idaria/plugin-privacy-guard/dist/v4/digest.js';
-import { createShapeClassifier } from '@idaria/plugin-privacy-guard/dist/v4/shapeClassifier.js';
-import { findIdentityLeaks } from '@idaria/plugin-privacy-guard/dist/v4/onTheWire.js';
-import type { Digest } from '@idaria/plugin-privacy-guard/dist/v4/types.js';
+import { createDatasetStore } from '@idaria/plugin-privacy-shield/dist/v4/datasetStore.js';
+import { buildDigest, digestToToolResultText } from '@idaria/plugin-privacy-shield/dist/v4/digest.js';
+import { createShapeClassifier } from '@idaria/plugin-privacy-shield/dist/v4/shapeClassifier.js';
+import { findIdentityLeaks } from '@idaria/plugin-privacy-shield/dist/v4/onTheWire.js';
+import type { Digest } from '@idaria/plugin-privacy-shield/dist/v4/types.js';
 import {
   collectText,
   type ChatMessage,

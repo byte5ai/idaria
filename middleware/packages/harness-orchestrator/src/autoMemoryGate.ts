@@ -8,7 +8,7 @@
  * off per agent (`agents.auto_memory`).
  *
  * The switch is read LIVE before every extraction, not taken from the build-
- * time config: an extraction may run after the verifier committed the pass,
+ * time config: an extraction may run after the fact check committed the pass,
  * on an orchestrator built before the operator flipped the switch. Fail
  * closed: only an explicit `true` lets an extraction run; no reader, no agent
  * row, a non-boolean value or a failing read all skip it.

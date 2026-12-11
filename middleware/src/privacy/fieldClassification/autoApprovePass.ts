@@ -13,7 +13,7 @@
  *     entry; decision `auto_revoke`. Runs with the switch off too: turning it
  *     off stops NEW approvals and keeps the ones made (no mass revoke), but a
  *     field that is no longer eligible is still taken out. An auto-approved
- *     field the guard still sees (it buffers the values of cleared fields
+ *     field the shield still sees (it buffers the values of cleared fields
  *     too) is re-vetted every pass, so a detector hit revokes it here;
  *   - refresh: an `auto_approve` decision on an older fingerprint whose field
  *     is still eligible and still listed → the decision moves to the current
@@ -330,7 +330,7 @@ export async function applyAutoApprovePlan(
   const empty = { approved: 0, revoked: 0, refreshed: 0, remaining: plan.remaining, stale: 0 };
   if (plan.approve.length === 0 && plan.revoke.length === 0 && plan.refresh.length === 0) return empty;
   const applied: Applied = { revoke: [], approve: [], refresh: [], stale: 0 };
-  let change: { after: string; guardId: string };
+  let change: { after: string; shieldId: string };
   try {
     change = await deps.editor.edit((before) => editConfig(plan, deps, before, applied));
   } catch (err) {
@@ -357,7 +357,7 @@ export async function applyAutoApprovePlan(
         continue;
       }
       approved += 1;
-      await audit(deps, FIELD_AUTO_APPROVE_AUDIT_ACTION, planned.subject.candidate, approvalAfter(planned, change.guardId));
+      await audit(deps, FIELD_AUTO_APPROVE_AUDIT_ACTION, planned.subject.candidate, approvalAfter(planned, change.shieldId));
     } catch (err) {
       deps.log(`[privacy-fields] auto-approve failed: ${errorText(err)}`);
       failed.push(planned.subject);
@@ -372,7 +372,7 @@ export async function applyAutoApprovePlan(
       if (!(await saveSystemDecision(deps, planned.subject, 'auto_approve', change.after))) continue;
       refreshed += 1;
       await audit(deps, FIELD_AUTO_APPROVE_AUDIT_ACTION, planned.subject.candidate, {
-        ...approvalAfter(planned, change.guardId),
+        ...approvalAfter(planned, change.shieldId),
         refreshed: true,
       });
     } catch (err) {
@@ -385,7 +385,7 @@ export async function applyAutoApprovePlan(
 async function revokeOne(
   deps: AutoApprovePassDeps,
   item: Applied['revoke'][number],
-  change: { after: string; guardId: string },
+  change: { after: string; shieldId: string },
 ): Promise<boolean> {
   const { subject, reason, removed } = item;
   if (!(await saveSystemDecision(deps, subject, 'auto_revoke', change.after))) return false;
@@ -397,7 +397,7 @@ async function revokeOne(
     ...(entry !== undefined ? { entry } : {}),
     removed,
     ...(legacy !== undefined ? { legacyStillCovers: legacy } : {}),
-    plugin: change.guardId,
+    plugin: change.shieldId,
   });
   return true;
 }
@@ -410,12 +410,12 @@ async function rollBack(deps: AutoApprovePassDeps, failed: readonly AutoApproveS
   }
 }
 
-function approvalAfter(planned: PlannedApproval, guardId: string): Record<string, unknown> {
+function approvalAfter(planned: PlannedApproval, shieldId: string): Record<string, unknown> {
   return {
     basis: planned.basis,
     ...(planned.confidence !== undefined ? { confidence: planned.confidence } : {}),
     entry: planned.entry,
-    plugin: guardId,
+    plugin: shieldId,
   };
 }
 

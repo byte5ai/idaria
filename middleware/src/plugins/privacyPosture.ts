@@ -1,30 +1,31 @@
 import {
   PRIVACY_BYPASS_SCOPES_CONFIG_KEY,
-  PRIVACY_FORCE_GUARDED_ENV_VAR,
+  PRIVACY_FORCE_SHIELDED_ENV_VAR,
   PRIVACY_MODE_CONFIG_KEY,
   PRIVACY_MODE_VALUES,
   PRIVACY_REDACT_CAPABILITY,
   PRIVACY_REDACT_SERVICE_NAME,
   parseScopes,
-  type PrivacyGuardService,
+  type PrivacyShieldService,
 } from '@idaria/plugin-api';
 
 import type { InstalledRegistry } from './installedRegistry.js';
 import type { PluginCatalog } from './manifestLoader.js';
+import { PRIVACY_MODE_SUCCESSOR_VALUE, RETIRED_PRIVACY_MODE_VALUE } from './safetyPluginRename.js';
 
 /**
  * The instance's Privacy Shield posture, for admins (#1507, #1508).
  *
  * - `shield_active`  a `privacy.redact@1` provider is published right now.
  *                    The orchestrator resolves it late and runs every turn
- *                    UNMASKED when it is absent, so an uninstalled guard used
+ *                    UNMASKED when it is absent, so an uninstalled shield used
  *                    to switch the shield off without any surface saying so.
- * - `force_guarded`  `IDARIA_PRIVACY_FORCE_GUARDED` clamps every plugin to
- *                    `guarded` (`resolveEffectivePrivacyMode`). The per-plugin
+ * - `force_shielded`  `IDARIA_PRIVACY_FORCE_SHIELDED` clamps every plugin to
+ *                    `shielded` (`resolveEffectivePrivacyMode`). The per-plugin
  *                    picker reads it to show "Locked by org policy" instead of
  *                    offering a bypass that would have no effect.
  * - `provider_ids`   installed plugins whose manifest provides the capability.
- *                    Non-empty with `shield_active: false` means the guard is
+ *                    Non-empty with `shield_active: false` means the shield is
  *                    installed but not running (failed activation), which the
  *                    banner words differently from "uninstalled".
  *
@@ -41,7 +42,7 @@ import type { PluginCatalog } from './manifestLoader.js';
  */
 export interface PrivacyPosture {
   readonly shield_active: boolean;
-  readonly force_guarded: boolean;
+  readonly force_shielded: boolean;
   readonly provider_ids: readonly string[];
   readonly name_detector?: NameDetectorPosture | null;
   /** #1556 follow-up — field-classification candidates an admin still has
@@ -75,7 +76,7 @@ export interface NameDetectorPosture {
 export async function readNameDetectorPosture(serviceRegistry: {
   get<T>(name: string): T | undefined;
 }): Promise<NameDetectorPosture | null> {
-  const service = serviceRegistry.get<PrivacyGuardService>(PRIVACY_REDACT_SERVICE_NAME);
+  const service = serviceRegistry.get<PrivacyShieldService>(PRIVACY_REDACT_SERVICE_NAME);
   if (service?.nameDetectorStatus === undefined) return null;
   try {
     const status = await service.nameDetectorStatus();
@@ -142,10 +143,10 @@ export async function readOpenFieldClassification(
   }
 }
 
-export function isForceGuarded(env: NodeJS.ProcessEnv): boolean {
+export function isForceShielded(env: NodeJS.ProcessEnv): boolean {
   // Exactly the comparison `resolveEffectivePrivacyMode` makes, so the UI never
   // shows a lock the dispatch hook does not apply, or the reverse.
-  return env[PRIVACY_FORCE_GUARDED_ENV_VAR] === 'true';
+  return env[PRIVACY_FORCE_SHIELDED_ENV_VAR] === 'true';
 }
 
 export function buildPrivacyPosture(input: {
@@ -157,7 +158,7 @@ export function buildPrivacyPosture(input: {
   const providerIds = privacyProviderIds(input.installedRegistry, input.catalog);
   return {
     shield_active: input.serviceRegistry.has(PRIVACY_REDACT_SERVICE_NAME),
-    force_guarded: isForceGuarded(input.env),
+    force_shielded: isForceShielded(input.env),
     provider_ids: providerIds,
   };
 }
@@ -179,18 +180,18 @@ export function privacyProviderIds(
 
 /**
  * #1507 — would uninstalling `pluginId` remove the last Privacy Shield
- * provider while the org policy `IDARIA_PRIVACY_FORCE_GUARDED` is on? The
+ * provider while the org policy `IDARIA_PRIVACY_FORCE_SHIELDED` is on? The
  * orchestrator runs every turn unmasked without a provider, so the uninstall
  * would void the policy without any setting saying so. Removing one of two
  * providers stays allowed.
  */
-export function uninstallVoidsForceGuarded(input: {
+export function uninstallVoidsForceShielded(input: {
   readonly pluginId: string;
   readonly installedRegistry: Pick<InstalledRegistry, 'list'>;
   readonly catalog?: Pick<PluginCatalog, 'get'>;
   readonly env: NodeJS.ProcessEnv;
 }): boolean {
-  if (!isForceGuarded(input.env)) return false;
+  if (!isForceShielded(input.env)) return false;
   // Only RUNNING providers keep the shield up: an errored or inactive second
   // provider must not make the active one look removable.
   const active = new Set(
@@ -212,12 +213,12 @@ export function isPrivacyConfigKey(key: string): boolean {
   );
 }
 
-/** The privacy guard's list of fields that reach the model in clear (#1556). */
+/** The privacy shield's list of fields that reach the model in clear (#1556). */
 export const NON_PERSONAL_FIELDS_CONFIG_KEY = 'non_personal_fields';
 
 /**
  * Just the privacy keys of a plugin config, for the audit trail. The privacy
- * guard's `non_personal_fields` is one of them (#1556 follow-up): a listed
+ * shield's `non_personal_fields` is one of them (#1556 follow-up): a listed
  * field reaches the model in clear, so a manual edit through the PATCH route
  * is audited like a confirm on the field-classification page. It is included
  * only when set, so plugins without it keep their two-key audit shape.
@@ -245,7 +246,7 @@ export type PrivacyConfigCheck =
  * privacy keys (`isPrivacyConfigKey`). Other keys pass through untouched.
  *
  * `_privacy_mode` must be one of the known modes: an unknown value used to be
- * stored and then silently read as `guarded`, so the picker showed a mode the
+ * stored and then silently read as `shielded`, so the picker showed a mode the
  * dispatch hook never applied. `_privacy_bypass_scopes` is stored as the
  * canonical `string[]` (#1510): the store editor sends a comma-separated
  * string, and `parseScopes` is the parser the dispatch hook itself uses.
@@ -255,6 +256,14 @@ export function checkPrivacyConfigValue(
   value: unknown,
 ): PrivacyConfigCheck {
   if (key === PRIVACY_MODE_CONFIG_KEY) {
+    // The former name of the default mode is refused by name, so a client that
+    // still sends it learns what to send instead.
+    if (value === RETIRED_PRIVACY_MODE_VALUE) {
+      return {
+        ok: false,
+        message: `${PRIVACY_MODE_CONFIG_KEY} '${RETIRED_PRIVACY_MODE_VALUE}' was renamed to '${PRIVACY_MODE_SUCCESSOR_VALUE}'`,
+      };
+    }
     return (PRIVACY_MODE_VALUES as readonly unknown[]).includes(value)
       ? { ok: true, value }
       : {

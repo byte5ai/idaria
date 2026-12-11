@@ -4,7 +4,7 @@
 # needs, pulling prebuilt images from GHCR (no source build):
 #   - middleware  (idaria kernel API on http://localhost:8080)
 #   - web-ui      (Admin UI on http://localhost:3333)
-#   - postgres    (Postgres + pgvector — KG / routines / verifier store)
+#   - postgres    (Postgres + pgvector — KG / routines / fact check store)
 #
 # Optional features are opt-in overlay files, composed with `-f` (each adds
 # its sidecar service AND the env that activates the matching plugin):
@@ -66,8 +66,8 @@ services:
         required: false
     environment:
       # Postgres + pgvector for the knowledge graph, routines store, and
-      # verifier store. Without DATABASE_URL the middleware falls back to
-      # the in-memory KG (loses state on restart, no routines, no verifier
+      # fact check store. Without DATABASE_URL the middleware falls back to
+      # the in-memory KG (loses state on restart, no routines, no fact check
       # persistence) — fine for tests but not what an operator who just ran
       # `docker compose up` wants.
       DATABASE_URL: postgresql://idaria:idaria@postgres:5432/idaria
@@ -181,7 +181,7 @@ services:
       retries: 6
       start_period: 30s
 
-  # --- Postgres + pgvector (knowledge graph, routines, verifier store) -----
+  # --- Postgres + pgvector (knowledge graph, routines, fact check store) -----
   # Same image as Neon-style production deployments — pgvector pre-installed.
   # Migrations run automatically on the middleware's first boot.
   postgres:

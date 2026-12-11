@@ -33,9 +33,9 @@
   <text x="60" y="204" fill="#b9d6de" font-size="13">routes each turn to the right agent, dispatches tools,</text>
   <text x="60" y="221" fill="#b9d6de" font-size="13">streams the answer back</text>
 
-  <!-- Verifier + Conductor -->
+  <!-- Fact check + Conductor -->
   <rect x="476" y="152" width="132" height="34" rx="8" fill="url(#surface)" stroke="#1d4a5e"/>
-  <text x="542" y="174" fill="#e6f4f7" font-size="13" text-anchor="middle">Answer verifier</text>
+  <text x="542" y="174" fill="#e6f4f7" font-size="13" text-anchor="middle">Fact check</text>
   <rect x="476" y="194" width="132" height="34" rx="8" fill="url(#surface)" stroke="#1d4a5e"/>
   <text x="542" y="216" fill="#e6f4f7" font-size="13" text-anchor="middle">Conductor</text>
 

@@ -1,6 +1,6 @@
 /**
  * #1866 / #1967 / #1985 — what the REAL `Orchestrator` with the REAL
- * privacy-guard service hands the model for the new intern exemptions:
+ * privacy-shield service hands the model for the new intern exemptions:
  *
  *   - `query_dataset` `list_datasets` / `get_schema` in clear, `query_rows`
  *     still interned (ADR-0197, per-operation exemption);
@@ -17,15 +17,15 @@ import { describe, it } from 'node:test';
 import type { StoredTurnAttachment } from '@idaria/channel-sdk';
 import type { LlmProvider, LlmRequest, LlmResponse } from '@idaria/llm-provider';
 import { NativeToolRegistry } from '@idaria/orchestrator';
-import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield/dist/index.js';
 import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 const TERM = 'Projekt Falkenstein';
 const PLACEHOLDER = /PLATZHALTER-CUSTOM-\d+/;
 const usage = { inputTokens: 10, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 0 } as const;
 
-function maskingService(): ReturnType<typeof createPrivacyGuardService> {
-  return createPrivacyGuardService({
+function maskingService(): ReturnType<typeof createPrivacyShieldService> {
+  return createPrivacyShieldService({
     readConfig: (key: string) =>
       key === 'mask_user_prompt' ? 'on' : key === 'custom_terms' ? TERM : undefined,
   });
@@ -116,7 +116,7 @@ async function runOne(args: {
     maxToolIterations: 3,
     domainTools: [],
     nativeToolRegistry: registry,
-    privacyGuard: () => maskingService(),
+    privacyShield: () => maskingService(),
   } as ConstructorParameters<typeof Orchestrator>[0]);
 
   await orchestrator.runTurn({

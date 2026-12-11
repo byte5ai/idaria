@@ -1,7 +1,7 @@
 /**
  * #1769 — a turn that calls `v4_render_answer` twice shows BOTH renders, in
  * call order, driven through the REAL `Orchestrator` with the REAL
- * privacy-guard service — on the buffered (`runTurn`) and the streaming
+ * privacy-shield service — on the buffered (`runTurn`) and the streaming
  * (`chatStream`) path. Before, the second render overwrote the first while
  * the model was told each one was shown.
  */
@@ -16,9 +16,9 @@ import type {
   LlmResponse,
   LlmStreamEvent,
 } from '@idaria/llm-provider';
-import type { PrivacyGuardService } from '@idaria/plugin-api';
+import type { PrivacyShieldService } from '@idaria/plugin-api';
 import { NativeToolRegistry, today, turnContext } from '@idaria/orchestrator';
-import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield/dist/index.js';
 import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 const usage = { inputTokens: 10, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 0 } as const;
@@ -139,7 +139,7 @@ function registry(): NativeToolRegistry {
 }
 
 function buildOrchestrator(): Orchestrator {
-  const service: PrivacyGuardService = createPrivacyGuardService();
+  const service: PrivacyShieldService = createPrivacyShieldService();
   return new Orchestrator({
     provider: scriptedProvider(),
     model: 'test',
@@ -147,7 +147,7 @@ function buildOrchestrator(): Orchestrator {
     maxToolIterations: 8,
     domainTools: [],
     nativeToolRegistry: registry(),
-    privacyGuard: () => service,
+    privacyShield: () => service,
   } as unknown as ConstructorParameters<typeof Orchestrator>[0]);
 }
 

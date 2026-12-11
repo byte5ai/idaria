@@ -3,8 +3,8 @@ import { strict as assert } from 'node:assert';
 import {
   buildCorrectionPrompt,
   type ClaimVerdict,
-  type VerifierVerdict,
-} from '@idaria/verifier';
+  type FactCheckVerdict,
+} from '@idaria/fact-check';
 
 // #130 — buildCorrectionPrompt must surface a dedicated postcondition
 // section so the orchestrator's retry knows the tool's output didn't
@@ -33,7 +33,7 @@ function postconditionVerdict(callId: string, issues: string[]): ClaimVerdict {
 
 function blockedVerdictWith(
   contradictions: ClaimVerdict[],
-): VerifierVerdict {
+): FactCheckVerdict {
   return {
     status: 'blocked',
     claims: contradictions,
@@ -70,7 +70,7 @@ describe('buildCorrectionPrompt — postcondition', () => {
   });
 
   it('returns undefined for non-blocked verdicts', () => {
-    const verdict: VerifierVerdict = {
+    const verdict: FactCheckVerdict = {
       status: 'approved',
       claims: [
         {
@@ -89,13 +89,13 @@ describe('buildCorrectionPrompt — postcondition', () => {
     };
     assert.equal(buildCorrectionPrompt(verdict), undefined);
     // Nothing checked is not a contradiction to correct either.
-    const skipped: VerifierVerdict = {
+    const skipped: FactCheckVerdict = {
       status: 'skipped',
       reason: 'no_trigger',
       claims: [],
       latencyMs: 0,
     };
-    const unavailable: VerifierVerdict = {
+    const unavailable: FactCheckVerdict = {
       status: 'unavailable',
       reason: 'extractor_error',
       claims: [],

@@ -65,7 +65,7 @@ function setup(): { registry: NativeToolRegistry; ran: { value: boolean }; deps:
     nativeToolRegistry: registry,
     nudgeRegistry: new InMemoryNudgeRegistry(),
     responseGuard: () => undefined,
-    privacyGuard: () => undefined,
+    privacyShield: () => undefined,
     assistantIdentity: 'You are the platform assistant.',
   } as unknown as OrchestratorDeps;
   return { registry, ran, deps };

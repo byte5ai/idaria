@@ -50,7 +50,7 @@ function fastLane(summary: string, table: TableData): ChatAgent {
     wrapChatAgentWithFastPath(inner, {
       fastPath: () => port,
       permittedTools: () => new Set(['odoo_query']),
-      privacyGuarded: () => false,
+      privacyShielded: () => false,
       log: () => undefined,
     }),
     emitter(),

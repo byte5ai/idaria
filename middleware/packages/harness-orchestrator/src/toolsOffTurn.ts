@@ -3,7 +3,7 @@ import type { ChatTurnInput } from '@idaria/channel-sdk';
 /**
  * #2217 — a tool-less turn (`ChatTurnInput.toolsOff`). The model gets no tool
  * definitions and answers in prose only. The Conductor's draft preview uses it
- * to run an agent step as the real agent (prompt, model, personality, verifier)
+ * to run an agent step as the real agent (prompt, model, personality, fact check)
  * without letting the rehearsal touch a connector, write memory or call a
  * helper (ADR 0043).
  *

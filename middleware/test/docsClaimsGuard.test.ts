@@ -10,7 +10,7 @@
  * Kept narrow on purpose. Retired claims are matched as exact phrases, and the
  * positive checks look for the named control (a config key, a default, a
  * catalog field, an exemption list, a cache bound, a failure counter, the
- * verifier's trigger router) plus the one word that states its limit, not for
+ * fact check's trigger router) plus the one word that states its limit, not for
  * the wording around it.
  */
 
@@ -31,15 +31,15 @@ import {
   ToolIdempotencyStore,
 } from '@idaria/orchestrator/dist/toolIdempotency.js';
 import { ReadAttachmentTool } from '@idaria/orchestrator/dist/tools/readAttachmentTool.js';
-import { verdictReleasesAnswer } from '@idaria/orchestrator/dist/verifierDelivery.js';
+import { verdictReleasesAnswer } from '@idaria/orchestrator/dist/factCheckDelivery.js';
 import { bundleProvenance, DEFAULT_SECURITY_POSTURE_POLICY } from '@idaria/channel-sdk';
 import { isWriteCapableTool, PRIVACY_MODE_DEFAULT } from '@idaria/plugin-api';
 import {
-  createPrivacyGuardService,
+  createPrivacyShieldService,
   MASK_USER_PROMPT_CONFIG_KEY,
-} from '@idaria/plugin-privacy-guard/dist/service.js';
-import { shouldTriggerVerifier, VerifierPipeline } from '@idaria/verifier';
-import type { VerifierPipelineOptions } from '@idaria/verifier';
+} from '@idaria/plugin-privacy-shield/dist/service.js';
+import { shouldTriggerFactCheck, FactCheckPipeline } from '@idaria/fact-check';
+import type { FactCheckPipelineOptions } from '@idaria/fact-check';
 import { parse as parseYaml } from 'yaml';
 
 import { ConfigSchema } from '../src/config.js';
@@ -136,7 +136,7 @@ const RETIRED_CLAIMS = [
   'at most once per key',
   // idaria evaluates no spreadsheet formula.
   'calculated by that engine rather than produced by the model',
-  // The verifier checks only answers its trigger patterns match, and `enforce`
+  // The fact check checks only answers its trigger patterns match, and `enforce`
   // delivers the others unchecked: figures in other formats are not checked.
   'checks answers that contain figures',
   'checks answers that carry figures',
@@ -149,7 +149,7 @@ const RETIRED_CLAIMS = [
   // The org clamp covers the result the model gets, not the MCP-to-knowledge-
   // graph ingestion, which stores a bypassed server's raw result regardless.
   'switches all three off.',
-  'to `guarded` org-wide.',
+  'to `shielded` org-wide.',
   // The card exemption runs before the privacy gate, so an input-card turn
   // releases a rendered answer unchecked.
   'so `enforce` withholds it.',
@@ -195,18 +195,18 @@ const RETIRED_CLAIMS = [
  *  public claim files, each kept to one line of its file. */
 const RETIRED_OPERATOR_CLAIMS: ReadonlyArray<readonly [file: string, phrase: string]> = [
   // The prompt mask covers the turn's own model requests, not every copy.
-  ['middleware/packages/harness-plugin-privacy-guard/manifest.yaml', 'every LLM-bound copy of the turn'],
+  ['middleware/packages/harness-plugin-privacy-shield/manifest.yaml', 'every LLM-bound copy of the turn'],
   // The shield keeps the raw results of data-source tools from the model; the
   // user's own messages are masked only with `mask_user_prompt` on.
-  ['middleware/packages/harness-plugin-privacy-guard/manifest.yaml', 'Keeps personal data away from the language model'],
+  ['middleware/packages/harness-plugin-privacy-shield/manifest.yaml', 'Keeps personal data away from the language model'],
   // Only a failed C0 pass blocks a request: a failed C1 detector falls back to
   // C0 for the rest of the turn, and restoring the real values is best-effort.
   [
-    'middleware/packages/harness-plugin-privacy-guard/manifest.yaml',
+    'middleware/packages/harness-plugin-privacy-shield/manifest.yaml',
     'if masking cannot be guaranteed, the turn is blocked rather than sent unmasked',
   ],
-  ['middleware/packages/harness-plugin-privacy-guard/manifest.yaml', 'in the final answer and in everything persisted'],
-  ['middleware/.env.example', 'clamps all of them back to `guarded`, whatever'],
+  ['middleware/packages/harness-plugin-privacy-shield/manifest.yaml', 'in the final answer and in everything persisted'],
+  ['middleware/.env.example', 'clamps all of them back to `shielded`, whatever'],
   ['middleware/.env.example', 'runs a tool again'],
   // A failed call leaves no record and the store evicts its oldest records, so
   // a retry inside the window can run a write again.
@@ -241,13 +241,13 @@ describe('public security claims match the enforced behaviour', () => {
   it('the trust page names the Privacy Shield defaults the code ships, and its limits', () => {
     const trust = read(TRUST_DOC);
 
-    assert.equal(PRIVACY_MODE_DEFAULT, 'guarded');
+    assert.equal(PRIVACY_MODE_DEFAULT, 'shielded');
     assert.ok(
-      /`guarded` (?:by default|is the default)/.test(flatten(trust)),
-      'docs/trust-and-privacy.md must name `guarded` as the default privacy mode',
+      /`shielded` (?:by default|is the default)/.test(flatten(trust)),
+      'docs/trust-and-privacy.md must name `shielded` as the default privacy mode',
     );
 
-    // Prompt masking is a privacy-guard setting that ships switched off.
+    // Prompt masking is a privacy-shield setting that ships switched off.
     assert.equal(MASK_USER_PROMPT_CONFIG_KEY, 'mask_user_prompt');
     const maskSentences = sentencesMentioning(trust, '`mask_user_prompt`');
     assert.equal(maskDefault(), 'off');
@@ -271,7 +271,7 @@ describe('public security claims match the enforced behaviour', () => {
     // `priorTurns` included. A replayed ANSWER goes through
     // `maskReplayedAnswer` whatever the flag says: an answer the shield
     // rendered carries real values the model never saw.
-    const service = createPrivacyGuardService({
+    const service = createPrivacyShieldService({
       readConfig: (key) => (key === MASK_USER_PROMPT_CONFIG_KEY ? maskDefault() : undefined),
     });
     const turn = { sessionId: 'docs-claims-session', turnId: 'docs-claims-turn' };
@@ -384,7 +384,7 @@ describe('public security claims match the enforced behaviour', () => {
     // A memory job outside a turn masks through `openStoredTextScope`, whatever
     // `mask_user_prompt` says (the jobs a turn awaits use `maskReplayedAnswer`,
     // pinned above).
-    const service = createPrivacyGuardService({
+    const service = createPrivacyShieldService({
       readConfig: (key) => (key === MASK_USER_PROMPT_CONFIG_KEY ? maskDefault() : undefined),
     });
     const scope = service.openStoredTextScope?.({ job: 'docs-claims' });
@@ -493,29 +493,29 @@ describe('public security claims match the enforced behaviour', () => {
     );
   });
 
-  it('the answer verifier ships off, and in shadow mode once switched on', () => {
-    assert.equal(ConfigSchema.shape.VERIFIER_ENABLED.parse(undefined), false);
-    assert.equal(ConfigSchema.shape.VERIFIER_MODE.parse(undefined), 'shadow');
+  it('the fact check ships off, and in shadow mode once switched on', () => {
+    assert.equal(ConfigSchema.shape.FACT_CHECK_ENABLED.parse(undefined), false);
+    assert.equal(ConfigSchema.shape.FACT_CHECK_MODE.parse(undefined), 'shadow');
 
     const trust = read(TRUST_DOC);
-    const enabledSentences = sentencesMentioning(trust, '`verifier_enabled`');
+    const enabledSentences = sentencesMentioning(trust, '`fact_check_enabled`');
     assert.ok(
       enabledSentences.some((sentence) => /\boff by default\b/i.test(sentence)),
-      `docs/trust-and-privacy.md must call the verifier off by default where it names \`verifier_enabled\`; mentions: ${JSON.stringify(enabledSentences)}`,
+      `docs/trust-and-privacy.md must call the fact check off by default where it names \`fact_check_enabled\`; mentions: ${JSON.stringify(enabledSentences)}`,
     );
     const shadowSentences = sentencesMentioning(trust, '`shadow`');
     assert.ok(
       shadowSentences.some((sentence) => /\bdefault\b/i.test(sentence)),
-      `docs/trust-and-privacy.md must name \`shadow\` as the verifier's default mode; mentions: ${JSON.stringify(shadowSentences)}`,
+      `docs/trust-and-privacy.md must name \`shadow\` as the fact check's default mode; mentions: ${JSON.stringify(shadowSentences)}`,
     );
   });
 
-  it('the docs say that the verifier checks only what its trigger patterns match, and enforce delivers the rest unchecked', async () => {
+  it('the docs say that the fact check checks only what its trigger patterns match, and enforce delivers the rest unchecked', async () => {
     // A figure in a format the trigger router has no pattern for never reaches
     // the claim extractor: the pipeline reports `skipped` / `no_trigger`, and
     // `enforce` releases that verdict, so the answer goes out unchecked.
     for (const figure of ['USD 50,000', '$500', 'October 2, 2026', '3 unpaid invoices']) {
-      assert.equal(shouldTriggerVerifier(figure).shouldVerify, false, figure);
+      assert.equal(shouldTriggerFactCheck(figure).shouldVerify, false, figure);
     }
     const extracted: string[] = [];
     const extractor = {
@@ -524,10 +524,10 @@ describe('public security claims match the enforced behaviour', () => {
         return { claims: [], gaps: [] };
       },
     };
-    const pipeline = new VerifierPipeline({
-      extractor: extractor as unknown as VerifierPipelineOptions['extractor'],
-      deterministic: {} as VerifierPipelineOptions['deterministic'],
-      judge: {} as VerifierPipelineOptions['judge'],
+    const pipeline = new FactCheckPipeline({
+      extractor: extractor as unknown as FactCheckPipelineOptions['extractor'],
+      deterministic: {} as FactCheckPipelineOptions['deterministic'],
+      judge: {} as FactCheckPipelineOptions['judge'],
       log: () => {},
     });
     const unmatched = await pipeline.verify({
@@ -652,10 +652,10 @@ describe('public security claims match the enforced behaviour', () => {
   });
 });
 
-/** The `mask_user_prompt` default the privacy guard's manifest ships. */
+/** The `mask_user_prompt` default the privacy shield's manifest ships. */
 function maskDefault(): unknown {
   const manifest: unknown = parseYaml(
-    read('middleware/packages/harness-plugin-privacy-guard/manifest.yaml'),
+    read('middleware/packages/harness-plugin-privacy-shield/manifest.yaml'),
   );
   const fields = (manifest as { setup?: { fields?: Array<{ key?: unknown; default?: unknown }> } })
     .setup?.fields;

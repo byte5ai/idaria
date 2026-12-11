@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 
 import type { LlmProvider, LlmRequest, LlmResponse } from '@idaria/llm-provider';
-import type { PrivacyGuardService } from '@idaria/plugin-api';
+import type { PrivacyShieldService } from '@idaria/plugin-api';
 
 import { LocalHelper } from '../../packages/harness-orchestrator/src/localHelper.js';
 import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
@@ -154,8 +154,8 @@ function privacyHandle(): PrivacyTurnHandle {
   return { ...privacyMembers } as unknown as PrivacyTurnHandle;
 }
 
-function privacyService(): PrivacyGuardService {
-  return { ...privacyMembers } as unknown as PrivacyGuardService;
+function privacyService(): PrivacyShieldService {
+  return { ...privacyMembers } as unknown as PrivacyShieldService;
 }
 
 function registryWith(name: string, handler: () => Promise<string>): NativeToolRegistry {
@@ -194,7 +194,7 @@ describe('exempt tool errors — orchestrator dispatch', () => {
       maxToolIterations: 3,
       domainTools: [],
       nativeToolRegistry: registryWith(tool, handler),
-      privacyGuard: () => privacyService(),
+      privacyShield: () => privacyService(),
     });
     await orchestrator.runTurn({ userMessage: 'go' });
     const results = toolResults(seen);

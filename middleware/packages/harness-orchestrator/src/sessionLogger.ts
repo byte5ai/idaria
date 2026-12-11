@@ -76,7 +76,7 @@ export interface SessionLogEntry {
    * session-continuity record only (no embedding, no cross-session recall, no
    * entity capture). Set by the writer from the discretion state of the turn
    * it writes (`TurnRecordWriter`), never read from whatever scope the write
-   * happens to run in: a deferred write (verifier) can run in another one.
+   * happens to run in: a deferred write (fact check) can run in another one.
    */
   accessScoped?: boolean;
   /**

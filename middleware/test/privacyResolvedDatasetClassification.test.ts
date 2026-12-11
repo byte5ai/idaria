@@ -5,7 +5,7 @@
  * ## Why this file exists
  *
  * The renderer-side tests (`canvasPublishMaskedColumns.test.ts`) feed a column
- * schema straight into the composer, so they never execute the privacy-guard
+ * schema straight into the composer, so they never execute the privacy-shield
  * service that produces it. A mutation run caught that: **deleting
  * `classification: f.classification` from `resolveDatasetForRender` failed no
  * test at all.** Every guard badge in the product would have disappeared while
@@ -16,14 +16,14 @@
  * would only prove that the fake forwards it.
  *
  * Note for future mutation runs: this suite imports
- * `@idaria/plugin-privacy-guard/dist`, so a `src`-only mutation is invisible
+ * `@idaria/plugin-privacy-shield/dist`, so a `src`-only mutation is invisible
  * until the package is rebuilt.
  */
 
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield/dist/index.js';
 
 interface DigestField {
   path: string;
@@ -40,7 +40,7 @@ function digestFields(digestText: string): DigestField[] {
   return fields;
 }
 
-async function intern(svc: ReturnType<typeof createPrivacyGuardService>, turnId: string, rows: unknown[]) {
+async function intern(svc: ReturnType<typeof createPrivacyShieldService>, turnId: string, rows: unknown[]) {
   return svc.internToolResultV4({
     sessionId: `session-${turnId}`,
     turnId,
@@ -51,7 +51,7 @@ async function intern(svc: ReturnType<typeof createPrivacyGuardService>, turnId:
 
 describe('PR #326 — resolveDatasetForRender carries the classification', () => {
   it('returns a verdict per column, and both verdicts are representable', async () => {
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     const turnId = 'turn-326';
     // `partner` is unique per row and name-shaped → masked; `amount` is
     // numeric → cleartext. The point is not WHICH verdict the classifier
@@ -83,7 +83,7 @@ describe('PR #326 — resolveDatasetForRender carries the classification', () =>
     // Two sources of truth for the same column would drift, and the one the
     // renderer sees is this one. Compared against the digest the model was
     // handed, so the two cannot disagree without a test noticing.
-    const svc = createPrivacyGuardService();
+    const svc = createPrivacyShieldService();
     const turnId = 'turn-326-b';
     const interned = await intern(svc, turnId, [
       { employee_id: 'E-1', full_name: 'Anna Becker', salary: 50000 },

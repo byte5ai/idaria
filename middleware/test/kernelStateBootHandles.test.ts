@@ -314,7 +314,7 @@ const SLOTTED: ReadonlyArray<readonly [string, (slot: never) => unknown, readonl
   [
     'call audience',
     installCallAudiences,
-    ['conductor', 'consultation', 'kernel', 'publicMcp', 'routines', 'triggerTools', 'triggers', 'verifier'],
+    ['conductor', 'consultation', 'kernel', 'publicMcp', 'routines', 'triggerTools', 'triggers', 'factCheck'],
   ],
   ['channel attestation', installChannelAttestation, ['dispatcher', 'kernel', 'originGuard']],
   ['dispatch caller', installDispatchCaller, ['dispatch', 'kernel']],

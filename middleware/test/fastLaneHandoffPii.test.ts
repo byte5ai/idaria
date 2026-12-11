@@ -11,10 +11,10 @@ import { describe, it } from 'node:test';
 import {
   nonPersonalFieldRule,
   parseNonPersonalFields,
-} from '@idaria/plugin-privacy-guard/dist/nonPersonalFields.js';
-import { buildDigest } from '@idaria/plugin-privacy-guard/dist/v4/digest.js';
-import { createDatasetStore } from '@idaria/plugin-privacy-guard/dist/v4/datasetStore.js';
-import { createShapeClassifier } from '@idaria/plugin-privacy-guard/dist/v4/shapeClassifier.js';
+} from '@idaria/plugin-privacy-shield/dist/nonPersonalFields.js';
+import { buildDigest } from '@idaria/plugin-privacy-shield/dist/v4/digest.js';
+import { createDatasetStore } from '@idaria/plugin-privacy-shield/dist/v4/datasetStore.js';
+import { createShapeClassifier } from '@idaria/plugin-privacy-shield/dist/v4/shapeClassifier.js';
 
 import {
   FAST_LANE_HANDOFF_MAX_OUTPUT_CHARS,

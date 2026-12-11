@@ -3,9 +3,9 @@
  * started it, so it never runs against that request's replay ledger.
  *
  * `<tool>_start` returns at once and its runner keeps working after the turn —
- * and, in `enforce`, while the verifier re-enters the request. The runner is
+ * and, in `enforce`, while the fact check re-enters the request. The runner is
  * started inside the dispatch's turn scope, so it used to inherit the
- * request's `ToolReplayLedger` through AsyncLocalStorage. Once the verifier
+ * request's `ToolReplayLedger` through AsyncLocalStorage. Once the fact check
  * called `beginReentry()` that ledger was in replay mode for good: every inner
  * call the background task made afterwards was refused as a miss outside the
  * first run (which also abandoned whatever re-entry was running at that
@@ -15,7 +15,7 @@
  * repeat of a call whose outcome is unknown is refused, within the task.
  *
  * Drives the REAL `LocalHelper`, long-running helper tool and — in the
- * second test — `Orchestrator` under `VerifierService`; only the models, the
+ * second test — `Orchestrator` under `FactCheckService`; only the models, the
  * pipeline and the store are scripted. All values are synthetic.
  */
 
@@ -40,7 +40,7 @@ import {
   toolCalls,
   verifiedTurn,
 } from './_helpers/replayTurnFixture.js';
-import { approved, blocked } from './_helpers/verifierVerdictFixtures.js';
+import { approved, blocked } from './_helpers/factCheckVerdictFixtures.js';
 
 const QUESTION = 'Wie viele Urlaubstage hat MA-7 noch?';
 const LOOKUP = { model: 'hr.leave.allocation', employee: 'MA-7' };
@@ -145,7 +145,7 @@ describe('a detached task runner keeps out of the request’s replay ledger', ()
     );
     const { taskId } = JSON.parse(started) as { taskId: string };
 
-    // The verifier re-enters the request while the task is still running.
+    // The fact check re-enters the request while the task is still running.
     ledger.beginReentry();
     hr.release();
     await hr.handle.drainForTest();
@@ -192,7 +192,7 @@ describe('a detached task runner keeps out of the request’s replay ledger', ()
 
     assert.equal(parent.requests.length, 3, 'the correction retry ran');
     assert.deepEqual(hr.lookups, [LOOKUP], 'the background task ran its inner call once');
-    assert.deepEqual(sa.verifier, { status: 'corrected' }, 'the retry was not abandoned');
+    assert.deepEqual(sa.factCheck, { status: 'corrected' }, 'the retry was not abandoned');
     assert.equal(
       t.logs.some((l) => /abandoned/.test(l)),
       false,

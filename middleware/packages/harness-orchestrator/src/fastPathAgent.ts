@@ -31,7 +31,7 @@ const actingAgentFor = installActingAgent('fastPath');
 /**
  * Deterministic fast path for every NON-canvas channel (web chat, HTTP API,
  * Teams, Telegram, Slack, …) — a `ChatAgent` decorator around the bundle's
- * agent (outside the verifier). Per human text turn it asks the `fastPath@1`
+ * agent (outside the fact check). Per human text turn it asks the `fastPath@1`
  * service (`@idaria/fast-path`) for ONE fast-model triage:
  *
  *   - deterministic → the service ran the ONE read query and rendered the
@@ -45,7 +45,7 @@ const actingAgentFor = installActingAgent('fastPath');
  *   - any miss (service absent, channel filtered, privacy refusal, invalid
  *     plan, tool error, …) → the inner agent, byte-for-byte.
  *
- * Why the verifier may be bypassed for a hit: the answer carries no model
+ * Why the fact check may be bypassed for a hit: the answer carries no model
  * claim. The rows are system data straight from the tool, the figures are
  * computed (`{count}`, currency-safe `{sum:…}`), and the triage model only
  * chose a query and a sentence template from the masked request — it never
@@ -54,7 +54,7 @@ const actingAgentFor = installActingAgent('fastPath');
  *
  * Canvas turns are the canvas orchestrator's (it runs its own composer on
  * the same service); slash commands, attachments, empty text, structured
- * actions and system/headless turns (schedules, conductor steps, verifier
+ * actions and system/headless turns (schedules, conductor steps, fact check
  * retries, fresh checks, answer-size re-runs) are never triaged.
  */
 
@@ -85,7 +85,7 @@ export interface FastPathAgentDeps {
   ) => Promise<{ turnExternalId: string; captureDisclosure?: CaptureDisclosure }>;
   /** a Privacy Shield runs: the recorded turn gets an EMPTY masked view so
    *  no capture decorator sends the rows to a model of its own */
-  privacyGuarded: () => boolean;
+  privacyShielded: () => boolean;
   /**
    * #1876 — the agent's own AI disclosure for a fast-lane answer: the same
    * per-turn resolution and first-turn fold as any answer of this agent
@@ -230,7 +230,7 @@ export function wrapChatAgentWithFastPath(inner: ChatAgent, deps: FastPathAgentD
     toolCalls: number,
   ): Promise<{ turnId: string; captureDisclosure?: CaptureDisclosure } | undefined> {
     if (!deps.logSession || input.sessionScope === undefined) return undefined;
-    const guarded = deps.privacyGuarded();
+    const shielded = deps.privacyShielded();
     // ADR 0424 §10 — the triage ran in this call, so this call's record says
     // whether a scoped tool's data is in the answer: the turn's label set, or
     // the run that stated the audience (a routine has no label set).
@@ -248,8 +248,8 @@ export function wrapChatAgentWithFastPath(inner: ChatAgent, deps: FastPathAgentD
         ...(input.userId !== undefined ? { userId: input.userId } : {}),
         // No model saw the rows: under a shield, an EMPTY masked view tells
         // a capture decorator to send nothing to a model of its own.
-        ...(guarded ? { maskedView: { userMessage: '', assistantAnswer: '' } } : {}),
-        unprotected: !guarded,
+        ...(shielded ? { maskedView: { userMessage: '', assistantAnswer: '' } } : {}),
+        unprotected: !shielded,
         ...(scoped ? { accessScoped: true } : {}),
       });
       return { turnId: turnExternalId, ...(captureDisclosure ? { captureDisclosure } : {}) };
@@ -313,7 +313,7 @@ export function wrapChatAgentWithFastPath(inner: ChatAgent, deps: FastPathAgentD
     if (outcome.kind === 'agent') {
       // #2300 / ADR-0265 — a call that already ran goes to the agent as its
       // first tool round (the orchestrator replays it through its dispatch
-      // path), so it is not run twice and the verifier sees it.
+      // path), so it is not run twice and the fact check sees it.
       const fastLaneCall = outcome.executed
         ? fastLaneCallOf(outcome.executed, outcome.reason)
         : undefined;

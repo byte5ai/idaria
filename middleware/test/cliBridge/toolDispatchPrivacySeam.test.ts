@@ -15,7 +15,7 @@ import type { DomainTool } from '../../packages/harness-orchestrator/src/tools/d
 // Imported from SOURCE (like privacyV4Bypass.test.ts): the real classifier is
 // what the thrown-exception case below pins, so a change in `src/` must turn
 // it red without a rebuild.
-import { createPrivacyGuardService } from '../../packages/harness-plugin-privacy-guard/src/index.js';
+import { createPrivacyShieldService } from '../../packages/harness-plugin-privacy-shield/src/index.js';
 import { ToolDispatchService } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 /**
@@ -514,13 +514,13 @@ describe('ToolDispatchService — error-path privacy boundary (W4)', () => {
   });
 
   /**
-   * #1097 / triage AC3 — the same pin against the REAL privacy-guard service,
+   * #1097 / triage AC3 — the same pin against the REAL privacy-shield service,
    * whose receipt must then list the withheld error. This message carries no
    * email, IBAN or phone — only a name and a salary, which no regex detector
    * sees; withholding does not depend on detection.
    */
-  it('still WITHHOLDS a thrown `Error:` message through the real privacy-guard service', async () => {
-    const guard = createPrivacyGuardService();
+  it('still WITHHOLDS a thrown `Error:` message through the real privacy-shield service', async () => {
+    const guard = createPrivacyShieldService();
     const turnHandle = createPrivacyTurnHandle({
       service: guard,
       sessionId: 's-1097',

@@ -2,7 +2,7 @@
  * Field classification (#1556 follow-up) — the recompute pass and its
  * scheduler.
  *
- * One pass: drain the privacy guard's field observations (one per tool +
+ * One pass: drain the privacy shield's field observations (one per tool +
  * scope + field), upsert them as candidates, seed the many2one fields of
  * every model the Odoo plugin's `odoo.schema` lists (schema only, seen 0
  * times — so suggestions exist right after the integration is activated,
@@ -10,18 +10,18 @@
  * to — Odoo `fields_get` on the scope model only, when the scope is an Odoo
  * model and the Odoo client is there — take the shape-masked preview and
  * THEN vet the value sample (vetting drops the sample) for new/changed
- * candidates or ones without a verdict, ask the guard's small model about
+ * candidates or ones without a verdict, ask the shield's small model about
  * unknown non-person relation targets and about sources without relation
  * information (ONE schema-only request per source `<tool>:<scope>`; cached
  * 30 days, re-asked when the source's field set changes), classify and
  * persist.
  *
- * Without `deps.autoApprove` it never writes the guard's config — it has no
+ * Without `deps.autoApprove` it never writes the shield's config — it has no
  * writer to call. With it (wired in `index.ts`), the auto-approval step
  * (`autoApprovePass.ts`) appends the scoped entries of eligible fields
- * while the guard's `auto_approve_non_personal` switch is on, and revokes
+ * while the shield's `auto_approve_non_personal` switch is on, and revokes
  * auto-approvals that are no longer eligible — one config write per pass.
- * An auto-approved field is re-vetted every pass (the guard samples cleared
+ * An auto-approved field is re-vetted every pass (the shield samples cleared
  * fields too; a `cleared` observation only counts for a listed field). It runs on
  * lifecycle events (plugin activation/deactivation), every 6 hours and on
  * `POST /recompute`; never per chat turn. Debounced and single-flight.
@@ -34,7 +34,7 @@ import {
   type FieldKey,
   type FieldObservation,
   type ModelClassificationRequest,
-  type PrivacyGuardService,
+  type PrivacyShieldService,
 } from '@idaria/plugin-api';
 
 import {
@@ -47,7 +47,7 @@ import {
   type ModelVerdictSummary,
   type SampleVerdictSummary,
 } from './engine.js';
-import { isValueLikeFieldName } from '@idaria/plugin-privacy-guard/dist/valueLikeFieldName.js';
+import { isValueLikeFieldName } from '@idaria/plugin-privacy-shield/dist/valueLikeFieldName.js';
 
 import type { AdminAuditLog } from '../../auth/adminAuditLog.js';
 import { keepsStoredVet } from './autoApprove.js';
@@ -74,9 +74,9 @@ import {
 import type { FieldCandidate, FieldClassificationStore, StoredModelVerdict } from './store.js';
 
 /** Never candidates: a helper's prose narration (its keys are whatever
- *  that model wrote). The guard does not observe them either. */
+ *  that model wrote). The shield does not observe them either. */
 export const EXCLUDED_CANDIDATE_TOOLS: ReadonlySet<string> = new Set(['helper']);
-/** v4 verbs work on datasets the guard already observed at their source. */
+/** v4 verbs work on datasets the shield already observed at their source. */
 export const EXCLUDED_CANDIDATE_TOOL_PREFIX = 'v4_';
 export const MODEL_VERDICT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 export const RECOMPUTE_DEBOUNCE_MS = 5_000;
@@ -94,7 +94,7 @@ export interface RecomputeDeps {
     get<T>(name: string): T | undefined;
     providedBy(owner: string, name: string): boolean;
   };
-  /** The guard's current `non_personal_fields` value. Read-only. */
+  /** The shield's current `non_personal_fields` value. Read-only. */
   readonly readNonPersonalFields: () => string | undefined;
   /** The auto-approval step: the shared config editor (its settings say
    *  whether the switch is on) and the audit log for its rows. Absent → the
@@ -147,7 +147,7 @@ export function isCandidateObservation(obs: FieldObservation): boolean {
     isValidFieldIdentity(obs) &&
     !hasLinkKeySegment(obs.fieldPath) &&
     // A key that is a value (e-mail-keyed map, a person as a CSV header):
-    // the guard does not record it either — defense in depth.
+    // the shield does not record it either — defense in depth.
     !isValueLikeFieldName(obs.fieldPath) &&
     obs.valueShape !== 'mixed'
   );
@@ -165,7 +165,7 @@ export function isModelScope(scope: string): boolean {
   return MODEL_NAME.test(scope);
 }
 
-/** The Odoo field type whose values the guard sees as `[id, "label"]`
+/** The Odoo field type whose values the shield sees as `[id, "label"]`
  *  pairs (`m2o`) — the only one seeded from the schema. one2many/many2many
  *  values are id lists, never a masked label. */
 const SEEDED_FIELD_TYPE = 'many2one';
@@ -232,11 +232,11 @@ interface Resolved {
 }
 
 function needsVetting(candidate: FieldCandidate, fingerprint: string): boolean {
-  // Seeded from the schema and never seen in a tool result: the guard holds
+  // Seeded from the schema and never seen in a tool result: the shield holds
   // no value of it, so a vet would only log an empty verdict every pass.
   if (candidate.seenCount === 0) return false;
   return (
-    // Auto-approved: in clear now, so re-vetted every pass on what the guard
+    // Auto-approved: in clear now, so re-vetted every pass on what the shield
     // still buffers of it (it samples cleared fields too) — a name or an
     // identity among the values revokes it in this same pass.
     candidate.decision?.action === 'auto_approve' ||
@@ -253,7 +253,7 @@ export function fieldKeyOf(candidate: FieldCandidate): FieldKey {
 async function resolveCandidate(
   candidate: FieldCandidate,
   resolver: ReturnType<typeof createOdooRelationResolver>,
-  guard: PrivacyGuardService | undefined,
+  shield: PrivacyShieldService | undefined,
   log: (msg: string) => void,
 ): Promise<Resolved> {
   // Odoo resolution on the scope model only; any other source has no
@@ -274,12 +274,12 @@ async function resolveCandidate(
     valueShape: candidate.valueShape,
   });
   const field = fieldKeyOf(candidate);
-  // Preview BEFORE vetting: vetting drops the guard's sample.
-  const maskedPreview = guard?.maskedFieldPreview?.({ ...field, limit: PREVIEW_LIMIT });
+  // Preview BEFORE vetting: vetting drops the shield's sample.
+  const maskedPreview = shield?.maskedFieldPreview?.({ ...field, limit: PREVIEW_LIMIT });
   let freshSample: SampleVerdictSummary | undefined;
-  if (guard?.vetFieldSample !== undefined && needsVetting(candidate, fingerprint)) {
+  if (shield?.vetFieldSample !== undefined && needsVetting(candidate, fingerprint)) {
     try {
-      const v = await guard.vetFieldSample(field);
+      const v = await shield.vetFieldSample(field);
       freshSample = {
         sampleCount: v.sampleCount,
         identityHit: v.identityHit,
@@ -407,14 +407,14 @@ function errorText(err: unknown): string {
 }
 
 async function askSchemaModel(
-  guard: PrivacyGuardService | undefined,
+  shield: PrivacyShieldService | undefined,
   missing: readonly VerdictRequest[],
   log: (msg: string) => void,
 ): Promise<Map<string, ModelVerdictSummary & { reason: string }>> {
   const answers = new Map<string, ModelVerdictSummary & { reason: string }>();
-  if (missing.length === 0 || guard?.classifyModelsSchemaOnly === undefined) return answers;
+  if (missing.length === 0 || shield?.classifyModelsSchemaOnly === undefined) return answers;
   try {
-    const results = await guard.classifyModelsSchemaOnly(
+    const results = await shield.classifyModelsSchemaOnly(
       missing.map(({ fieldsHash: _hash, ...request }) => request),
     );
     const asked = new Set(missing.map((r) => r.model));
@@ -432,7 +432,7 @@ async function askSchemaModel(
 async function loadModelVerdicts(
   requests: readonly VerdictRequest[],
   deps: RecomputeDeps,
-  guard: PrivacyGuardService | undefined,
+  shield: PrivacyShieldService | undefined,
   now: Date,
 ): Promise<Map<string, ModelVerdictSummary>> {
   const verdicts = new Map<string, ModelVerdictSummary>();
@@ -460,7 +460,7 @@ async function loadModelVerdicts(
   const missing = requests.filter(
     (r) => (stale.has(r.model) || !isFirm(cached.get(r.model))) && !isPersonModel(r.model),
   );
-  const answers = await askSchemaModel(guard, missing, deps.log ?? (() => undefined));
+  const answers = await askSchemaModel(shield, missing, deps.log ?? (() => undefined));
   const toSave: Omit<StoredModelVerdict, 'decidedAt'>[] = [];
   for (const r of missing) {
     const answer = answers.get(r.model);
@@ -517,7 +517,7 @@ function observationKey(field: FieldKey): string {
 /**
  * The drained observations to persist. A `cleared` one (an operator rule
  * let the field through in clear) only counts a sighting of a field the page
- * already lists — the guard reports it so an auto-approved field keeps being
+ * already lists — the shield reports it so an auto-approved field keeps being
  * re-vetted; it never creates a candidate of its own.
  */
 async function observationsToStore(
@@ -534,9 +534,9 @@ export async function recomputeFieldClassification(deps: RecomputeDeps): Promise
   const clock = deps.now ?? ((): Date => new Date());
   const now = clock();
   const log = deps.log ?? (() => undefined);
-  const guard = deps.serviceRegistry.get<PrivacyGuardService>(PRIVACY_REDACT_SERVICE_NAME);
+  const shield = deps.serviceRegistry.get<PrivacyShieldService>(PRIVACY_REDACT_SERVICE_NAME);
 
-  const observations = await observationsToStore(guard?.takeFieldObservations?.() ?? [], deps.store);
+  const observations = await observationsToStore(shield?.takeFieldObservations?.() ?? [], deps.store);
   for (const obs of observations) await deps.store.upsertObservation(storableObservation(obs));
 
   const schema = odooService<OdooSchemaSource>(deps, ODOO_SCHEMA_SERVICE_NAME, log);
@@ -550,10 +550,10 @@ export async function recomputeFieldClassification(deps: RecomputeDeps): Promise
   const candidates = (await deps.store.list()).filter((c) => isValidFieldIdentity(c));
   const resolved: Resolved[] = [];
   for (const candidate of candidates) {
-    resolved.push(await resolveCandidate(candidate, resolver, guard, log));
+    resolved.push(await resolveCandidate(candidate, resolver, shield, log));
   }
 
-  const modelVerdicts = await loadModelVerdicts(modelsNeedingVerdict(resolved), deps, guard, now);
+  const modelVerdicts = await loadModelVerdicts(modelsNeedingVerdict(resolved), deps, shield, now);
   const rawConfig = deps.readNonPersonalFields();
   const computedAt = now.toISOString();
 

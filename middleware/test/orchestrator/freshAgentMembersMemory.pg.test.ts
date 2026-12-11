@@ -73,7 +73,7 @@ function deps(): OrchestratorDeps {
     nativeToolRegistry,
     nudgeRegistry: new InMemoryNudgeRegistry(),
     responseGuard: () => undefined,
-    privacyGuard: () => undefined,
+    privacyShield: () => undefined,
     assistantIdentity: 'You are the platform assistant.',
     // ADR 0447 rule 2 — the built agents are kernel-built holders.
     markKernelBuilt,

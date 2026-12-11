@@ -6,7 +6,7 @@ import {
   type KnowledgeGraph,
 } from '@idaria/plugin-api';
 
-import { createBaselineDetector, maskPrompt } from '@idaria/plugin-privacy-guard';
+import { createBaselineDetector, maskPrompt } from '@idaria/plugin-privacy-shield';
 
 import {
   decryptRows,

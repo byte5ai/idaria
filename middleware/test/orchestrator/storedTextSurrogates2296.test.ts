@@ -11,8 +11,8 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import { reservedSurrogateShapesIn } from '@idaria/plugin-privacy-guard/dist/promptSurrogates.js';
-import { countUnresolvedSurrogates } from '@idaria/plugin-privacy-guard/dist/verifierProjection.js';
+import { reservedSurrogateShapesIn } from '@idaria/plugin-privacy-shield/dist/promptSurrogates.js';
+import { countUnresolvedSurrogates } from '@idaria/plugin-privacy-shield/dist/factCheckProjection.js';
 
 import {
   isMemoryNoteTool,

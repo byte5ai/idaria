@@ -111,7 +111,7 @@ export interface KnowledgeGraph {
   ): Promise<void>;
   /**
    * #133 (E6/E7) — list `Plan` nodes for a scope, most-recent first. Powers
-   * the graph-view plan overlay and the verifier-replan lookup (a verifier
+   * the graph-view plan overlay and the fact-check-replan lookup (a fact check
    * retry is a fresh turn, so the prior turn's plan is found by scope, not id).
    */
   listPlansForScope(scope: string): Promise<GraphNode[]>;
@@ -212,7 +212,7 @@ export interface KnowledgeGraph {
    * Lookup of business entities by model + optional exact id and/or name
    * substring. Used by the helpers' `query_graph` tool to resolve stable
    * master data (journals, departments, partners, etc.) without
-   * round-tripping to Odoo, and by the answer verifier to resolve the exact
+   * round-tripping to Odoo, and by the fact check to resolve the exact
    * record an entity handle names (`FindEntitiesOptions.id`). Covers
    * `OdooEntity` and `ConfluencePage` nodes only.
    * Scope-filtering is up to the caller — the graph returns every match.
@@ -2242,13 +2242,13 @@ export interface RunToolCall {
    * Wired by the entity-ref bus, same source as TurnIngest.entityRefs. */
   producedEntityIds?: string[];
   /** #130 — set when the bridge ran an optional output Zod schema on the
-   * tool's return value and it failed. The verifier converts this into a
+   * tool's return value and it failed. The fact check converts this into a
    * `tool_postcondition` claim which drives the existing correctionPrompt
    * retry loop. Absent on every successful call. */
   postcondition?: {
     issues: readonly string[];
   };
-  /** The call did not run in this pass: a verifier re-entry (borderline
+  /** The call did not run in this pass: a fact check re-entry (borderline
    * resample, correction retry) handed back the first run's result instead
    * of executing the tool again. Absent on every call that ran. */
   replayed?: boolean;
@@ -2267,7 +2267,7 @@ export interface RunAgentInvocation {
   subIterations: number;
   status: RunStatus;
   toolCalls: RunToolCall[];
-  /** The helper did not run in this pass: a verifier re-entry handed back
+  /** The helper did not run in this pass: a fact check re-entry handed back
    *  the first run's answer and inner calls (see `RunToolCall.replayed`). */
   replayed?: boolean;
 }

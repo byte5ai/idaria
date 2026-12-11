@@ -28,7 +28,7 @@ import {
   BOOKKEEPING_TOOL_NAMES,
   SubToolOutcomeTally,
 } from '../../packages/harness-orchestrator/src/toolCallOutcome.js';
-import { passesBeforeVerdict } from '../../packages/harness-orchestrator/src/verifierDelivery.js';
+import { passesBeforeVerdict } from '../../packages/harness-orchestrator/src/factCheckDelivery.js';
 import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 type Block =

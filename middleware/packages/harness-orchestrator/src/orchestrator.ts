@@ -109,7 +109,7 @@ import { memoryIndexHint, prefetchMemoryIndex } from './memoryIndexPrefetch.js';
 import { buildToolCallContext, currentToolCallContext } from './toolCallContext.js';
 import type { CallAudience } from './callAudience.js';
 import { currentWebSessionAccount, statedRunAudience } from './toolAccessScope.js';
-import { scopedHrReader, type ScopedOdooReader, type VerificationContext } from './verifierScope.js';
+import { scopedHrReader, type ScopedOdooReader, type VerificationContext } from './factCheckScope.js';
 import { callAudienceForTurn } from './turnCallAudience.js';
 import type { ChatParticipant } from './chatParticipants.js';
 import { currentRoutedSender } from './routing/routedSender.js';
@@ -200,7 +200,7 @@ import type {
   NudgeStateStore,
   PalaiaExcerpt,
   PalaiaExcerptExtractor,
-  PrivacyGuardService,
+  PrivacyShieldService,
   PrivacyReceipt,
   PrivacyRenderedAnswer,
   PrivacyV4ToolResult,
@@ -271,7 +271,7 @@ import {
   withModelImages,
   type McpModelImage,
 } from './mcp/mcpBinaryContent.js';
-import { isPrivacyForceGuarded } from './privacyPolicy.js';
+import { isPrivacyForceShielded } from './privacyPolicy.js';
 import {
   createPrivacyTurnHandle,
   ensureWellFormedParams,
@@ -370,7 +370,7 @@ import { withReplayedAnswerNote } from './replayedAnswerNote.js';
 import { announcesFileBuild } from './fileAnnouncement.js';
 import { redactReadableContribution } from './consultation/readableContribution.js';
 import { noteReceivedContribution, shownContributionsReference } from './consultation/receivedContributions.js';
-import { isDeliberateSilence } from './verifierDelivery.js';
+import { isDeliberateSilence } from './factCheckDelivery.js';
 import {
   consultationAllowsTool,
   consultationToolRefusal,
@@ -554,7 +554,7 @@ function turnOwnersField(turnMemory: TurnMemoryBinding | undefined): {
 }
 
 // S+10-2 back-compat re-exports: kernel-side callers that still
-// `import { … } from './orchestrator.js'` (verifierService.ts, routes/chat.ts,
+// `import { … } from './orchestrator.js'` (factCheckService.ts, routes/chat.ts,
 // services/sessionLogger.ts and a few others)
 // keep working unchanged. Sub-Commit S+10-3 flips those import paths to
 // `@idaria/channel-sdk` and these re-exports go away.
@@ -566,7 +566,7 @@ export type {
   ChatTurnResult,
   DiagramAttachment,
   RunTracePayload,
-  VerifierResultSummary,
+  FactCheckResultSummary,
 } from '@idaria/channel-sdk';
 export { toSemanticAnswer } from '@idaria/channel-sdk';
 // #575 — the audience floor's inputs, supplied by the deployment.
@@ -1134,10 +1134,10 @@ export interface OrchestratorOptions {
    * restores tokens on inbound text. The aggregated PII-free receipt is
    * attached to the returned `ChatTurnResult.privacyReceipt`.
    */
-  privacyGuard?: () => PrivacyGuardService | undefined;
+  privacyShield?: () => PrivacyShieldService | undefined;
   /**
    * #757 — persistent per-turn receipt store lookup. Same late-bound thunk
-   * shape as `privacyGuard` (the kernel provides the service once its pg
+   * shape as `privacyShield` (the kernel provides the service once its pg
    * pool resolves; a per-turn lookup needs no restart). When present, every
    * receipt `finalizeTurn` emits is ALSO persisted before the `done` event
    * is considered flushed — the receipt of a turn that threw or whose stream
@@ -1326,7 +1326,7 @@ export interface OrchestratorOptions {
   /**
    * #579 — late-bound screener factory (LLM judge or external HTTP proxy),
    * resolved once per turn. Same late-bound-thunk rationale as
-   * {@link OrchestratorOptions.privacyGuard}: the provider of the screener may
+   * {@link OrchestratorOptions.privacyShield}: the provider of the screener may
    * activate after this Orchestrator is constructed. Absent → when screening is
    * enabled and there is non-human content, the turn is UNSCREENABLE (fail open
    * with the untrusted marker + an audit event), never silently cleared.
@@ -1354,7 +1354,7 @@ export interface OrchestratorWorkingMode extends WorkingModeCandidate {
 // the channel-side shape flows in via the channel-plugin DI, not by
 // importing the SDK into the kernel runtime.
 
-// `ChatTurnResult`, `ChatAgent`, `VerifierResultSummary` and `ChatStreamEvent`
+// `ChatTurnResult`, `ChatAgent`, `FactCheckResultSummary` and `ChatStreamEvent`
 // were lifted to `@idaria/channel-sdk` in S+10-2 (see top-of-file
 // import block). Re-exported below from this module's barrel for
 // back-compat with kernel-side callers that still import them from
@@ -1610,12 +1610,12 @@ export const PROMPT_MASK_BLOCKED_AFTER_HOOKS_ANSWER = `${PROMPT_MASK_BLOCKED_AFT
  *  it must not echo any detected value. Both languages, like
  *  {@link MODEL_REFUSAL_NOTICE}: the turn persists this form, delivery swaps
  *  in the turn's language ({@link localizeRefusalNotice}, #1529). Exported for
- *  the verifier wrapper, which must not treat this refusal as a corrected
+ *  the fact check wrapper, which must not treat this refusal as a corrected
  *  answer ({@link isPromptMaskBlockedNotice}). */
 export const PROMPT_MASK_BLOCKED_ANSWER = `${PROMPT_MASK_BLOCKED_ANSWER_DE} / ${PROMPT_MASK_BLOCKED_ANSWER_EN}`;
 
 /**
- * #1535 — the org policy `IDARIA_PRIVACY_FORCE_GUARDED` requires the Privacy
+ * #1535 — the org policy `IDARIA_PRIVACY_FORCE_SHIELDED` requires the Privacy
  * Shield, but no `privacy.redact@1` provider is running. Failure-closed like a
  * blocked mask: the turn is refused before the screener or the model see
  * anything. A subclass, so every seam that already
@@ -1623,7 +1623,7 @@ export const PROMPT_MASK_BLOCKED_ANSWER = `${PROMPT_MASK_BLOCKED_ANSWER_DE} / ${
  */
 export class PrivacyShieldRequiredError extends PromptMaskBlockedError {
   constructor() {
-    super('no privacy.redact@1 provider is running and IDARIA_PRIVACY_FORCE_GUARDED=true');
+    super('no privacy.redact@1 provider is running and IDARIA_PRIVACY_FORCE_SHIELDED=true');
     this.name = 'PrivacyShieldRequiredError';
   }
 }
@@ -1950,7 +1950,7 @@ async function screeningBundleForWire(
  * "01.01.1970", a name read out of an e-mail), and without the note the user
  * reads it as their own value. Unreadable date/amount literals do not count
  * (`unreadableLiterals: false`): they are hits only for the fail-closed
- * verifier, and would put the note under answers that merely name a month.
+ * fact check, and would put the note under answers that merely name a month.
  */
 async function restoreAnswerForUser(
   privacy: PrivacyTurnHandle,
@@ -2001,8 +2001,8 @@ async function restorePromptForPersistence(
 
 /**
  * {@link maskPromptForWire} for the turn's user message. Also keeps the
- * result on the turn context (`wireView`): a verifier-wrapped turn hands the
- * verifier exactly this text — the prompt as the model received it — never
+ * result on the turn context (`wireView`): a fact-check-wrapped turn hands the
+ * fact check exactly this text — the prompt as the model received it — never
  * the caller's raw message (an MCP input-card reply is still its envelope
  * there, carrying the values the user typed for a third-party server).
  */
@@ -2019,7 +2019,7 @@ async function maskTurnPromptForWire(
 /**
  * {@link restorePromptForPersistence} for a turn's FINAL answer. Also keeps
  * the wire variant (the answer exactly as the model wrote it, surrogates and
- * all) on the turn context: a verifier-wrapped turn hands it to the verifier,
+ * all) on the turn context: a fact-check-wrapped turn hands it to the fact check,
  * which may see the turn's wire view only — never restored values.
  */
 async function restoreTurnAnswer(
@@ -2082,24 +2082,24 @@ function recordedWireView(): TurnWireView | undefined {
   return { userMessage: box.userMessage, answer: box.answer };
 }
 
-/** What the verifier gets of a turn: its wire view, and whether the answer is
+/** What the fact check gets of a turn: its wire view, and whether the answer is
  *  system data only (nothing model-authored to verify). */
-interface VerifierHandOver {
+interface FactCheckHandOver {
   readonly wireView: TurnWireView | undefined;
   readonly systemDataOnly: boolean;
 }
 
 /**
- * The verifier's share of a server-rendered v4 answer. The rendered cell
+ * The fact check's share of a server-rendered v4 answer. The rendered cell
  * values are system data — materialized from the turn's interned tool
- * results, never written by the model — so they are not the verifier's to
+ * results, never written by the model — so they are not the fact check's to
  * check. The directive's prose is model text, written in the turn's masked
  * space: it is verified through the turn's view like any answer. A model that
  * wrote no prose (`''`) left nothing to verify (`systemDataOnly`). Fails
  * closed — no view, not system data — for a rendered failure (#1097), which
  * is control flow, and for a provider that does not report the prose at all.
  */
-function renderedVerifierHandOver(rendered: PrivacyRenderedAnswer): VerifierHandOver {
+function renderedFactCheckHandOver(rendered: PrivacyRenderedAnswer): FactCheckHandOver {
   if (rendered.isError === true || rendered.prose === undefined) {
     return { wireView: undefined, systemDataOnly: false };
   }
@@ -2150,7 +2150,7 @@ function choiceCardLogLine(answer: string, question: string): string {
  *
  * `restore` is the turn's `snapshotPromptRestorer()`, taken when the excerpt
  * call started: the call may finish after the pass's privacy handle was
- * finalized (it overlaps the verifier, see `startPalaiaExcerpt`), and the
+ * finalized (it overlaps the fact check, see `startPalaiaExcerpt`), and the
  * snapshot keeps working once `finalize` dropped the live map. Absent ⇒
  * nothing was masked this turn, the excerpt is already in real values.
  */
@@ -2295,7 +2295,7 @@ ${priorContext}`,
     type: 'text',
     text: turnContext.currentDateHeader(),
   });
-  // Per-turn hint (e.g. verifier correction on retry). Not cache-eligible —
+  // Per-turn hint (e.g. fact check correction on retry). Not cache-eligible —
   // this block is exactly what should INVALIDATE the cache for the retry.
   if (extraSystemHint && extraSystemHint.trim().length > 0) {
     blocks.push({
@@ -2333,8 +2333,8 @@ export async function wireConversationContextHint(
  * `extraSystemHint` masked through the turn's prompt map like the user's
  * message — once, through this turn's map — then composed with the kernel's
  * own per-turn prose (the fresh-check block, the answer-size pick). The
- * caller's hint (a verifier correction on a retry,
- * the screening marker) is wire content, not kernel prose — the verifier's
+ * caller's hint (a fact check correction on a retry,
+ * the screening marker) is wire content, not kernel prose — the fact check's
  * correction hint quotes claims cut from the RESTORED answer, i.e. the real
  * values the mask kept from the model — so it gets the message's protection:
  * the same surrogates (restored in the answer), its masked spans on the
@@ -2405,10 +2405,10 @@ export const CANVAS_RECALL_TAIL_TURNS = 2;
  * {@link wireExtraSystemHint}) with a turn-scoped fresh-check instruction
  * when the user clicked "🔄 Fresh Check" on the previous card. The
  * fresh-check hint tells the model to bypass the memory-read convention for
- * this turn — both hints (verifier correction + fresh-check bypass) can
+ * this turn — both hints (fact check correction + fresh-check bypass) can
  * coexist. A canvas turn adds {@link CANVAS_TURN_MEMORY_HINT}; a trusted
  * wrapper's `fixedSystemHint` (unmasked, static) lands before the caller's
- * hint so a verifier correction stays the last word.
+ * hint so a fact check correction stays the last word.
  */
 function composeExtraSystemHint(
   freshCheck: ChatTurnInput['freshCheck'],
@@ -2684,9 +2684,9 @@ type TurnIsolation =
   | { readonly kind: 'members'; readonly audience: readonly string[] | null };
 
 /**
- * A pass of a request a verifier bound a ledger to (`bindToolReplayLedger`):
+ * A pass of a request a fact check bound a ledger to (`bindToolReplayLedger`):
  * the ledger, which holds the request's receipts, and which pass this is.
- * Taken when the pass starts — a pass the verifier holds is finalized after
+ * Taken when the pass starts — a pass the fact check holds is finalized after
  * the next one began — and offered with the pass's receipt, so the request's
  * row goes to its earliest pass with a receipt (`requestReceipts.ts`).
  */
@@ -2697,7 +2697,7 @@ interface BoundPass {
 }
 
 /**
- * #1578 — the disclosure seen-store as one verifier request sees it. The
+ * #1578 — the disclosure seen-store as one fact check request sees it. The
  * first pass that folds the line marks the conversation seen AND the request
  * (`ToolReplayLedger.disclosureFolded`); every later pass of that request — a
  * correction retry, a resample — then folds again, so the answer the user
@@ -2719,7 +2719,7 @@ function requestDisclosureSeen(
 }
 
 /**
- * #2087 — the `per_conversation` marker store as one verifier request sees it:
+ * #2087 — the `per_conversation` marker store as one fact check request sees it:
  * the first read of a scope freezes the state before this request, every later
  * pass of the request decides from that same state (see
  * `ToolReplayLedger.disclosureMarkerPrior`).
@@ -2758,7 +2758,7 @@ interface UndeliveredPass {
   readonly turnId: string;
   /** The turn's input after normalisation and the screening gate. */
   readonly input: ChatTurnInput;
-  /** The request pass, when a verifier bound a ledger to the request. */
+  /** The request pass, when a fact check bound a ledger to the request. */
   readonly bound: BoundPass | undefined;
 }
 
@@ -2989,11 +2989,11 @@ Regeln:
 6. Persönliche Daten (Ansprechpartner-Namen etc.) nur speichern, wenn sie für die fachliche Arbeit notwendig sind. Der HR-Agent hat zusätzlich eigene PII-Guardrails — respektiere diese auch in deiner Zusammenfassung der Antwort.
 7. Am Ende jeder Antwort: Schreibe KEIN Zwischenstand-Update in den Memory, wenn sich nichts Neues ergeben hat.
 
-**Kritische Integritäts-Regeln (Verifier-Härtung):**
+**Kritische Integritäts-Regeln (Härtung der Faktenprüfung):**
 
-8. **Keine Selbst-Verifizierung im Antworttext.** Schreibe NIEMALS Wörter wie "verifiziert", "geprüft", "bestätigt", "live", "live-verifiziert", "nachgeschlagen", "aus Odoo geholt" in deine Antwort, um Daten als frisch zu kennzeichnen. Das entscheidet ausschließlich das Verifier-Badge nach Turn-Ende — und es prüft anhand deines Tool-Traces, ob du wirklich ein Fach-Werkzeug gefragt hast. Wenn du diese Wörter trotzdem nutzt und in Wirklichkeit keinen Fach-Werkzeug-Aufruf gemacht hast, widerspricht der Verifier hart.
+8. **Keine Selbst-Verifizierung im Antworttext.** Schreibe NIEMALS Wörter wie "verifiziert", "geprüft", "bestätigt", "live", "live-verifiziert", "nachgeschlagen", "aus Odoo geholt" in deine Antwort, um Daten als frisch zu kennzeichnen. Das entscheidet ausschließlich das Badge der Faktenprüfung nach Turn-Ende — und es prüft anhand deines Tool-Traces, ob du wirklich ein Fach-Werkzeug gefragt hast. Wenn du diese Wörter trotzdem nutzt und in Wirklichkeit keinen Fach-Werkzeug-Aufruf gemacht hast, widerspricht der FactCheck hart.
 
-9. **Zahlen aus dem Kontext-Block sind NICHT live.** Konkret: Zahlen unter \`${RECALL_HEADINGS.relatedTurns}\` und \`${RECALL_HEADINGS.tail}\` stammen aus der Vergangenheit. Präsentiere sie NICHT als aktuellen Stand. Wenn der User nach aktuellen Zahlen fragt (Umsatz, offene Rechnungen, Urlaubstage, Teamleistung), musst du im selben Turn mindestens EINEN passenden Fach-Werkzeug-Aufruf machen — sonst widerspricht der Verifier automatisch und erzwingt einen Retry.
+9. **Zahlen aus dem Kontext-Block sind NICHT live.** Konkret: Zahlen unter \`${RECALL_HEADINGS.relatedTurns}\` und \`${RECALL_HEADINGS.tail}\` stammen aus der Vergangenheit. Präsentiere sie NICHT als aktuellen Stand. Wenn der User nach aktuellen Zahlen fragt (Umsatz, offene Rechnungen, Urlaubstage, Teamleistung), musst du im selben Turn mindestens EINEN passenden Fach-Werkzeug-Aufruf machen — sonst widerspricht der FactCheck automatisch und erzwingt einen Retry.
 
 10. **Gültiger Rückbezug:** Wenn der User explizit auf einen früheren Turn verweist ("wie eben berichtet", "die Zahl von gestern"), darfst du die Kontext-Zahl zitieren — aber formuliere dann klar als Rückbezug ("laut Stand vom <Datum>, keine Neu-Abfrage in diesem Turn"), niemals als "verifiziert/geprüft". Für Aggregate über mehrere Dimensionen (Team × Kunde × Zeitraum) immer einen Plausibilitäts-Check gegen bekannte Muster aus \`/memories/\`: wenn die Zahl >50 % vom Erwartungsband abweicht, EXPLIZIT als Auffälligkeit markieren und nachfragen statt bestätigen.
 
@@ -3042,19 +3042,19 @@ interface ParallelSlot {
  * `dispatchToolDeadlined`, read once the dispatch settled.
  */
 interface ToolDispatchMeta {
-  /** A verifier re-entry handed back the first run's result; the handler did
+  /** A fact check re-entry handed back the first run's result; the handler did
    *  not run (`toolReplayLedger.ts`). The run trace flags the call. */
   replayed: boolean;
   /** S3c — a plugin tool's result reported failed output checks
    *  (`NativeToolResult.postcondition`). The run trace carries them to the
-   *  verifier, which raises a `tool_postcondition` claim. */
+   *  fact check, which raises a `tool_postcondition` claim. */
   postcondition?: { readonly issues: readonly string[] };
   /** #2300 / ADR-0265 — IN: the output of a call the fast lane already ran.
    *  The handler does not run again; the output takes every step after it
    *  (shield, ledger, labels) like a fresh result. */
   readonly prefetchedOutput?: string;
   /** #1920 / ADR-0272 — set by the dispatch when an MCP tool's result went to
-   *  the model unmasked (operator bypass in force, or no privacy guard). */
+   *  the model unmasked (operator bypass in force, or no privacy shield). */
   unmaskedMcpResult?: boolean;
   /** #1920 / ADR-0272 — images the tool loop attaches to this call's
    *  `tool_result`. Only set together with `unmaskedMcpResult`. */
@@ -3217,7 +3217,7 @@ export function mcpObservationDigest(raw: string): string {
  * Whether an MCP server's operator `privacy_bypass` is in force for this tool.
  * The flag is read LIVE by server id (a reload is additive and won't update a
  * baked marker), then routed through `resolveEffectivePrivacyMode`, so the org
- * clamp `IDARIA_PRIVACY_FORCE_GUARDED` holds it back to guarded at every seam
+ * clamp `IDARIA_PRIVACY_FORCE_SHIELDED` holds it back to guarded at every seam
  * that reads it: masking, the input replay and Knowledge-Graph ingestion.
  */
 function isMcpServerBypassInForce(serverId: string | undefined, toolName: string): boolean {
@@ -3473,7 +3473,7 @@ export class Orchestrator {
   /** #2582 / ADR-0428 — see `OrchestratorOptions.memoryExtractionAllowed`. */
   private readonly memoryExtractionAllowed: MemoryExtractionAllowed;
   /** Writes a turn's session-log row and fact extraction — now, or offered to
-   *  the request's record while a verifier may re-enter it (commit-on-delivery). */
+   *  the request's record while a fact check may re-enter it (commit-on-delivery). */
   private readonly turnRecords: TurnRecordWriter;
   /** #133 E0 — optional side-channel turn-hook runner (see OrchestratorOptions). */
   private readonly turnHookRegistry: TurnHookRunner | undefined;
@@ -3494,7 +3494,7 @@ export class Orchestrator {
   private readonly bookMeetingTool: BookMeetingTool | undefined;
   private readonly responseGuard: (() => ResponseGuardService | undefined) | undefined;
   private readonly agentQuality: ProfileQualityConfig | undefined;
-  private readonly privacyGuard: (() => PrivacyGuardService | undefined) | undefined;
+  private readonly privacyShield: (() => PrivacyShieldService | undefined) | undefined;
   private readonly turnReceiptStore: (() => TurnReceiptStore | undefined) | undefined;
   /**
    * #1033 W0 — what each in-flight turn actually ran on, keyed by turn id.
@@ -3554,10 +3554,10 @@ export class Orchestrator {
   private readonly aiDisclosure: AiDisclosureSetup | undefined;
   /** #644 — first-turn-per-scope fold-dedup store (see OrchestratorOptions). */
   private readonly disclosureSeen: DisclosureSeenStore;
-  /** #2085 — one side-channel collector per verifier-bound request. */
+  /** #2085 — one side-channel collector per fact-check-bound request. */
   private readonly requestDataCollectors = new WeakMap<ToolReplayLedger, TurnDataCollector>();
   /**
-   * ADR-0379 — a verifier re-entry replays `consult` without running it, so
+   * ADR-0379 — a fact check re-entry replays `consult` without running it, so
    * the contributions belong to the request, not to one pass of it.
    */
   private readonly requestContributions = new WeakMap<ToolReplayLedger, Contribution[]>();
@@ -3573,7 +3573,7 @@ export class Orchestrator {
     | undefined;
   /**
    * #579 — inputs that are re-entries of an already-screened user turn (a
-   * verifier correction-retry / borderline-resample). The inbound gate skips
+   * fact check correction-retry / borderline-resample). The inbound gate skips
    * them, so screening + audit run once per USER turn, not once per internal
    * `runTurn` — the same once-per-turn contract the disclosure resolution keeps
    * at the output boundary. WeakSet-keyed on the input object: nothing touches
@@ -3581,13 +3581,13 @@ export class Orchestrator {
    */
   private readonly screeningReentries = new WeakSet<ChatTurnInput>();
   /**
-   * Turns whose privacy finalisation the verifier wrapper defers until its
+   * Turns whose privacy finalisation the fact check wrapper defers until its
    * own model requests are done (see `privacyEgress.ts`). Weakly keyed on
    * the caller's input object, like `screeningReentries`.
    */
   private readonly privacyEgress = new PrivacyEgressHandover();
   /**
-   * The tool replay ledger a verifier bound to an input for its request
+   * The tool replay ledger a fact check bound to an input for its request
    * (`toolReplayLedger.ts`, {@link bindToolReplayLedger}). Same identity
    * contract as {@link screeningReentries}: keyed on the input OBJECT, read
    * once at the top of the turn entry point — before the input is re-bound —
@@ -3597,8 +3597,8 @@ export class Orchestrator {
   /**
    * ADR 0424 — per pass, whom its tool calls were for and its label state,
    * keyed on the caller's input object like {@link toolReplayLedgers}. The
-   * verifier runs after the agent turn ended; it reads its scoped data under
-   * this (`VerifierService`, `verifierScope.ts`). Kernel only.
+   * fact check runs after the agent turn ended; it reads its scoped data under
+   * this (`FactCheckService`, `factCheckScope.ts`). Kernel only.
    */
   private readonly verificationContexts = new WeakMap<ChatTurnInput, VerificationContext>();
   private readonly nativeTools: NativeToolRegistry;
@@ -3668,7 +3668,7 @@ export class Orchestrator {
     this.bookMeetingTool = options.bookMeetingTool;
     this.responseGuard = options.responseGuard;
     this.agentQuality = options.agentQuality;
-    this.privacyGuard = options.privacyGuard;
+    this.privacyShield = options.privacyShield;
     this.turnReceiptStore = options.turnReceiptStore;
     this.pluginConfigGet = options.pluginConfigGet;
     this.isPluginToolsReady = options.isPluginToolsReady;
@@ -3889,15 +3889,15 @@ export class Orchestrator {
    * Starts the save-as-memory excerpt of a streamed answer and returns it as
    * a promise — restored to real values, never rejecting (a miss is
    * `undefined`). Started as soon as the answer is known, so its Haiku call
-   * overlaps the row write; under a verifier that may re-enter the request
+   * overlaps the row write; under a fact check that may re-enter the request
    * (`deferringLedger`) nobody awaits it before `done` at all: it runs
-   * alongside the verifier and lands on the `done` that goes out through the
+   * alongside the fact check and lands on the `done` that goes out through the
    * request's commit (`finishRequestDone`). Measured live, awaiting it before
-   * `done` held the verifier back by ~2–5 s on a plain chat turn.
+   * `done` held the fact check back by ~2–5 s on a plain chat turn.
    *
    * The restorer is snapshotted synchronously, before the first await: the
    * call may outlive the pass's privacy handle (finalized after the
-   * verifier), and the snapshot stays valid after `finalize` dropped the map.
+   * fact check), and the snapshot stays valid after `finalize` dropped the map.
    */
   private startPalaiaExcerpt(
     privacy: PrivacyTurnHandle | undefined,
@@ -4126,7 +4126,7 @@ export class Orchestrator {
     // this single pass: `diagram` → inline image (render_diagram), `file` →
     // downloadable document (@idaria/plugin-office).
     //
-    // A verifier re-entry replays the first run's calls without running
+    // A fact check re-entry replays the first run's calls without running
     // them, so their sinks stay empty: the ledger keeps what each tool
     // attached in the first run and hands it back for the tools this pass
     // replayed (`toolReplayLedger.ts`) — the same file, built once.
@@ -4786,7 +4786,7 @@ export class Orchestrator {
     turnId: string,
     model: string,
   ): CliTurnPrivacy | undefined {
-    const service = this.privacyGuard?.();
+    const service = this.privacyShield?.();
     if (service === undefined) return undefined;
     const handle = this.buildPrivacyHandle(service, input.sessionScope ?? turnId, turnId);
     const ran = { model, provider: 'claude-cli', fallbackUsed: false };
@@ -4902,7 +4902,7 @@ export class Orchestrator {
    * row and nothing else, so Memory and the session log stayed empty for every
    * turn on that provider.
    *
-   * ADR-0195 — a guarded CLI turn hands its wire texts (`turn.wireView`):
+   * ADR-0195 — a shielded CLI turn hands its wire texts (`turn.wireView`):
    * the row then carries the masked view and the protected flag, and the
    * facts are extracted from the wire texts and restored, as in-process.
    * Without a handle the row carries the real texts, no masked view, and is
@@ -5504,7 +5504,7 @@ export class Orchestrator {
    * Public ChatAgent.chat — channel-facing. Delegates to the full-state
    * `runTurn()` and converts the internal `ChatTurnResult` to the
    * channel-agnostic `SemanticAnswer` at the boundary. Callers that need the
-   * internal shape (currently: `VerifierService` for `runTrace` access) use
+   * internal shape (currently: `FactCheckService` for `runTrace` access) use
    * `runTurn()` directly.
    */
   async chat(input: ChatTurnInput): Promise<SemanticAnswer> {
@@ -5761,7 +5761,7 @@ export class Orchestrator {
   }
 
   /**
-   * #2085 — one collector per request: a verifier re-entry replays
+   * #2085 — one collector per request: a fact check re-entry replays
    * `deliver_data` from the request's ledger without running it, so its
    * answer must find the data the first pass delivered. A turn without a
    * bound ledger gets its own.
@@ -5822,10 +5822,10 @@ export class Orchestrator {
    * server-side (`answerSource: 'privacy-render'`): a `v4_render_answer` call
    * counts as committed, so a throw on the model call after it lands here, and
    * replacing that table with "your question is still unanswered" would drop
-   * a real answer. The event stays flagged `degraded` for audit/health/verifier.
+   * a real answer. The event stays flagged `degraded` for audit/health/fact check.
    */
   /** The language a delivered notice (refusal, withheld answer, degraded
-   *  turn, privacy and verifier notices) is written in. #2372 / ADR-0332 —
+   *  turn, privacy and fact check notices) is written in. #2372 / ADR-0332 —
    *  the language of the user's message, as the answer would be (ADR-0220);
    *  else the operator's configured one (composers default to `de`). */
   private turnLocale(input: ChatTurnInput): string | undefined {
@@ -5833,7 +5833,7 @@ export class Orchestrator {
   }
 
   /** {@link turnLocale} for a runtime outside this loop: the subscription
-   *  CLI's refusal under `IDARIA_PRIVACY_FORCE_GUARDED` (#1535). */
+   *  CLI's refusal under `IDARIA_PRIVACY_FORCE_SHIELDED` (#1535). */
   public noticeLocale(input: ChatTurnInput): string | undefined {
     return this.turnLocale(input);
   }
@@ -5846,7 +5846,7 @@ export class Orchestrator {
   }
 
   /** ADR-0404 — {@link expandDegradedDoneEvent} for a `runTurn()` result
-   *  that is delivered as an answer (`chat()`, the verifier's `chat()`). */
+   *  that is delivered as an answer (`chat()`, the fact check's `chat()`). */
   expandDegradedResult(turn: ChatTurnResult, input: ChatTurnInput): ChatTurnResult {
     return this.expandDegraded(turn, input);
   }
@@ -5878,17 +5878,17 @@ export class Orchestrator {
   /**
    * Public ChatAgent.runTurn — thin wrapper resolving this turn's AI disclosure
    * (#644) and placing it on the result, so EVERY consumer of the internal
-   * shape gets it: `chat()` above, the verifier's retry loop, and the proactive
+   * shape gets it: `chat()` above, the fact check's retry loop, and the proactive
    * routine runner (which calls `toSemanticAnswer(result)` directly). The
    * resolution is fold-free and seen-store-free — the fold happens once, at the
-   * output boundary — so resolving on each internal `runTurn` (e.g. a verifier
+   * output boundary — so resolving on each internal `runTurn` (e.g. a fact check
    * retry) never double-counts a scope.
    */
   /**
    * #579 — best-effort security audit. Resolves the sink thunk once and calls
    * it; a sink that throws must NEVER break the turn (audit is evidence, not a
-   * control-flow dependency — same fire-and-forget contract as the verifier's
-   * `onVerifierBlocked` hook).
+   * control-flow dependency — same fire-and-forget contract as the fact check's
+   * `onFactCheckBlocked` hook).
    */
   private emitSecurityAudit(event: SecurityAuditEvent): void {
     const sink = this.securityAuditSink?.();
@@ -5922,7 +5922,7 @@ export class Orchestrator {
    */
   /**
    * #579 — mark an input object as a re-entry of an already-screened user turn.
-   * The verifier calls this for its correction-retry and borderline-resample
+   * The fact check calls this for its correction-retry and borderline-resample
    * re-runs so the inbound gate does not screen (and audit) the same user turn
    * twice. Keyed on object identity — pass the SAME input you then hand to
    * {@link runTurn}. See {@link Orchestrator.screeningReentries}.
@@ -5932,11 +5932,11 @@ export class Orchestrator {
   }
 
   /**
-   * Verifier wrapper hook: the NEXT turn run with this input object (via
+   * Fact check wrapper hook: the NEXT turn run with this input object (via
    * {@link runTurn} or {@link chatStream}) does not finalize its privacy
    * state. It returns its result without a receipt and hands a
    * {@link PrivacyEgressContinuation} over instead — collect it with
-   * {@link takePrivacyEgress} and finalize it once the verifier is done. The
+   * {@link takePrivacyEgress} and finalize it once the fact check is done. The
    * mark is one-shot (consumed when the turn starts); set it before every
    * run. No effect without a privacy provider.
    */
@@ -5954,7 +5954,7 @@ export class Orchestrator {
     return context;
   }
 
-  /** ADR 0424 — HR records through the HR plugin's scoped tool, for the verifier (kernel only). */
+  /** ADR 0424 — HR records through the HR plugin's scoped tool, for the fact check (kernel only). */
   scopedHrReader(): ScopedOdooReader {
     return scopedHrReader(this.nativeTools);
   }
@@ -5970,9 +5970,9 @@ export class Orchestrator {
   }
 
   /** True when a `privacy.redact@1` provider is installed right now. Lets the
-   *  verifier wrapper refuse to verify raw when no continuation came back. */
-  isPrivacyGuardActive(): boolean {
-    return this.privacyGuard?.() !== undefined;
+   *  fact check wrapper refuse to verify raw when no continuation came back. */
+  isPrivacyShieldActive(): boolean {
+    return this.privacyShield?.() !== undefined;
   }
 
   /**
@@ -5984,14 +5984,14 @@ export class Orchestrator {
    * running unmasked; the instance, the admin UI and the store keep working,
    * so an operator can repair or reinstall the guard.
    */
-  private shieldRequiredButMissing(service: PrivacyGuardService | undefined): boolean {
-    return service === undefined && isPrivacyForceGuarded(process.env);
+  private shieldRequiredButMissing(service: PrivacyShieldService | undefined): boolean {
+    return service === undefined && isPrivacyForceShielded(process.env);
   }
 
   /**
-   * Hand a held turn's privacy state to the verifier wrapper instead of
+   * Hand a held turn's privacy state to the fact check wrapper instead of
    * finalizing it. The receipt's model attribution is taken NOW: the
-   * verifier runs for seconds, and the bounded attribution map could evict
+   * fact check runs for seconds, and the bounded attribution map could evict
    * the entry before the receipt is persisted.
    */
   private stashPrivacyEgress(args: {
@@ -5999,11 +5999,11 @@ export class Orchestrator {
     readonly handle: PrivacyTurnHandle;
     readonly turnId: string;
     readonly input: ChatTurnInput;
-    /** What the verifier may see; `undefined` ⇒ it verifies nothing. */
+    /** What the fact check may see; `undefined` ⇒ it verifies nothing. */
     readonly wireView: TurnWireView | undefined;
-    /** The answer is system data only — nothing for the verifier to check. */
+    /** The answer is system data only — nothing for the fact check to check. */
     readonly systemDataOnly?: boolean;
-    /** The request pass when a verifier may re-enter the request: the
+    /** The request pass when a fact check may re-enter the request: the
      *  receipt then joins the request's one row (`requestReceipts.ts`). */
     readonly bound: BoundPass | undefined;
   }): void {
@@ -6024,7 +6024,7 @@ export class Orchestrator {
             return receipt;
           } catch (err) {
             console.warn(
-              '[orchestrator] privacyGuard.finalizeTurn threw — receipt dropped:',
+              '[orchestrator] privacyShield.finalizeTurn threw — receipt dropped:',
               err,
             );
             return undefined;
@@ -6042,7 +6042,7 @@ export class Orchestrator {
    * values must not outlive the turn — and drains the receipt of what the
    * pass did put on the wire. That receipt is kept like a delivered pass's
    * (`settleTurnReceipt`): the turn's own row, or the request's one row when
-   * a verifier bound a ledger. A re-entry closed here offers to own that row
+   * a fact check bound a ledger. A re-entry closed here offers to own that row
    * like any pass, as an abandoned re-entry does (`closeAbandonedReentry`):
    * it keeps it only while no earlier pass had a receipt, so the first run —
    * whose continuation is often finalized later — still takes it over.
@@ -6054,7 +6054,7 @@ export class Orchestrator {
     try {
       receipt = await handle.finalize(input.userMessage);
     } catch (err) {
-      console.warn('[orchestrator] privacyGuard.finalizeTurn threw — receipt dropped:', err);
+      console.warn('[orchestrator] privacyShield.finalizeTurn threw — receipt dropped:', err);
       return;
     }
     if (receipt === undefined) return;
@@ -6063,7 +6063,7 @@ export class Orchestrator {
 
   /**
    * Binds a request's tool replay ledger (`toolReplayLedger.ts`) to an input
-   * object. The verifier binds it before the first run of a request it may
+   * object. The fact check binds it before the first run of a request it may
    * re-enter, and again for every re-entry input — a correction retry is a NEW
    * object. Keyed on object identity: pass the SAME input to {@link runTurn} or
    * {@link chatStream}.
@@ -6201,7 +6201,7 @@ export class Orchestrator {
   }
 
   runTurn(input: ChatTurnInput): Promise<ChatTurnResult> {
-    // ADR-0423 — every caller of `runTurn` (chat, the verifier, routines)
+    // ADR-0423 — every caller of `runTurn` (chat, the fact check, routines)
     // starts its turn outside every Conductor action step.
     return outsideConductorAction(() => this.runTurnOutsideAction(input));
   }
@@ -6212,7 +6212,7 @@ export class Orchestrator {
       result = await this.runTurnCore(input);
     } catch (err) {
       if (!(err instanceof PrimaryModelUnavailableError)) throw err;
-      // #1877 — every caller of `runTurn` (chat, the verifier, routines) gets
+      // #1877 — every caller of `runTurn` (chat, the fact check, routines) gets
       // the `model_unavailable` notice instead of a generic error.
       const notice = this.modelUnavailableNotice(input, err.reason);
       return { answer: notice.text, toolCalls: 0, iterations: 0, systemNotice: notice };
@@ -6526,7 +6526,7 @@ export class Orchestrator {
     const toolReplayLedger = boundLedger ?? new ToolReplayLedger({ retainResults: false });
     // Which pass of the request this is, for its receipt (`BoundPass`).
     const bound = boundPassOf(boundLedger);
-    // Verifier hand-over, read on the CALLER's object before `input` is
+    // Fact check hand-over, read on the CALLER's object before `input` is
     // re-bound below (MCP envelope, screening gate). One-shot.
     const callerInput = input;
     const holdPrivacyFinalize = this.privacyEgress.consumeHold(callerInput);
@@ -6552,7 +6552,7 @@ export class Orchestrator {
     // turn-aggregated receipt and attach it to the result. Minted before the
     // screening gate: the screener gets the turn's masked text too.
     const sessionId = input.sessionScope ?? turnId;
-    const privacyService = this.privacyGuard?.();
+    const privacyService = this.privacyShield?.();
     const privacyHandle = privacyService
       ? this.buildPrivacyHandle(privacyService, sessionId, turnId)
       : undefined;
@@ -6683,7 +6683,7 @@ export class Orchestrator {
       input,
     );
     const passClock = turnClock(new Date(), input.userTimeZone);
-    // ADR 0424 — what a verification of this pass runs under (`verifierScope.ts`).
+    // ADR 0424 — what a verification of this pass runs under (`factCheckScope.ts`).
     this.verificationContexts.set(callerInput, {
       audience: callAudience,
       discretion: discretionFields.discretion,
@@ -6715,7 +6715,7 @@ export class Orchestrator {
         // BY REFERENCE into every nested per-dispatch scope and a memory read
         // reaches the reader that assembles this turn's result.
         memoryFileRead: { value: false },
-        // The turn's wire view (prompt + answer), for a verifier hand-over.
+        // The turn's wire view (prompt + answer), for a fact check hand-over.
         wireView: {},
         // ADR-0198 — the files the user uploaded in this turn.
         turnUploadKeys: turnUploadKeysOf(input),
@@ -6746,7 +6746,7 @@ export class Orchestrator {
         ...(input.userTimeZone ? { userTimeZone: input.userTimeZone } : {}),
         // Canvas sentinel tap — installed by the ui-orchestrator in its
         // OUTER scope before this turn scope exists; must survive into the
-        // turn so dispatchTool can hand raw sentinels past the privacy guard.
+        // turn so dispatchTool can hand raw sentinels past the privacy shield.
         ...(parent?.canvasSentinelSink
           ? { canvasSentinelSink: parent.canvasSentinelSink }
           : {}),
@@ -6771,7 +6771,7 @@ export class Orchestrator {
           ...(privacyHandle ? { privacyHandle } : {}),
         });
         // Commit-on-delivery: the request's `onAfterTurn` runs in the first
-        // run's hook context, whichever pass the verifier delivers.
+        // run's hook context, whichever pass the fact check delivers.
         this.bindRequestAfterTurn(boundLedger, turnId, input);
         let result: ChatTurnResult | undefined;
         let promptMaskBlocked = false;
@@ -6786,7 +6786,7 @@ export class Orchestrator {
         } catch (err) {
           // #361 — failure-closed prompt masking: the prompt never reached
           // the model; answer with a generic privacy error instead of a raw
-          // 500. Audited above by the guard service itself. A verifier
+          // 500. Audited above by the guard service itself. A fact check
           // re-entry is abandoned instead — its prompt (the correction hint
           // included) never reached the model either, and the first answer's
           // verdict decides; the privacy error is no answer to judge.
@@ -6802,7 +6802,7 @@ export class Orchestrator {
             throw err;
           }
         }
-        // The ONE authoritative check that a verifier re-entry stayed inside
+        // The ONE authoritative check that a fact check re-entry stayed inside
         // the first run's results. The tool loop stops at the first refused
         // miss (post-batch), but a helper loop folds the refusal into an
         // answer of its own — this catches that.
@@ -6812,7 +6812,7 @@ export class Orchestrator {
           await this.closeAbandonedReentry(toolReplayLedger, bound, privacyHandle, turnId, input);
           throw new ToolReplayAbortError(toolReplayLedger.abortedTool ?? 'unknown');
         }
-        let rendered: VerifierHandOver | undefined;
+        let rendered: FactCheckHandOver | undefined;
         // Privacy Shield v4 — when a v4_render_answer call produced the
         // answer this turn it is final and already safe (real values
         // materialized server-side from ground truth). Swap it in.
@@ -6820,7 +6820,7 @@ export class Orchestrator {
           const taken = await privacyHandle.takeRenderedAnswerV4();
           const v4Rendered = taken !== undefined ? await renderedAnswerForAudience(taken) : undefined;
           if (v4Rendered !== undefined) {
-            rendered = renderedVerifierHandOver(v4Rendered);
+            rendered = renderedFactCheckHandOver(v4Rendered);
             // The broker's copy was taken before the swap; take it again.
             if (await keepRenderedModelView(privacyHandle, v4Rendered)) await this.exportConsultationResult();
             result = {
@@ -6840,13 +6840,13 @@ export class Orchestrator {
             };
           }
         }
-        // What the verifier may see: the prompt exactly as this turn's model
+        // What the fact check may see: the prompt exactly as this turn's model
         // received it and the answer exactly as it wrote it, recorded BEFORE
         // the answer loop restored the text. For a server-rendered v4 answer
         // only the prose its model wrote — never the rendered rows, real
-        // values the model never saw (`renderedVerifierHandOver`). Nothing for
+        // values the model never saw (`renderedFactCheckHandOver`). Nothing for
         // the privacy refusal. Nothing recorded ⇒ nothing to verify.
-        const verifierWireView =
+        const factCheckWireView =
           promptMaskBlocked
             ? undefined
             : rendered !== undefined
@@ -6868,7 +6868,7 @@ export class Orchestrator {
             );
           }
         }
-        // Verifier-wrapped turn: its requests must run under this turn's map
+        // Fact check-wrapped turn: its requests must run under this turn's map
         // and land in this turn's receipt, so finalize is handed over.
         if (privacyHandle && holdPrivacyFinalize) {
           this.stashPrivacyEgress({
@@ -6876,7 +6876,7 @@ export class Orchestrator {
             handle: privacyHandle,
             turnId,
             input,
-            wireView: verifierWireView,
+            wireView: factCheckWireView,
             systemDataOnly: rendered?.systemDataOnly === true,
             bound,
           });
@@ -6897,7 +6897,7 @@ export class Orchestrator {
             }
           } catch (err) {
             console.warn(
-              '[orchestrator] privacyGuard.finalizeTurn threw — receipt dropped:',
+              '[orchestrator] privacyShield.finalizeTurn threw — receipt dropped:',
               err,
             );
           }
@@ -6914,7 +6914,7 @@ export class Orchestrator {
    * degraded instead, `degradedTurnResult`). The original is logged once,
    * with the reference, and rides `cause`; the error's message is a fixed
    * sentence. Errors the kernel catches by class to steer a request pass
-   * through unwrapped: the verifier's re-entry abort, a blocked prompt mask,
+   * through unwrapped: the fact check's re-entry abort, a blocked prompt mask,
    * an unavailable primary model, and an already branded failure (a nested
    * turn keeps its own reference).
    */
@@ -6937,7 +6937,7 @@ export class Orchestrator {
   /** Run a turn body; a throw that escapes it never reached the finalize
    *  block, so the pass is closed before rethrowing — its privacy state
    *  dropped, its receipt kept (`closeUndeliveredPass`). An abandoned
-   *  verifier re-entry is the exception: it closed its privacy scope
+   *  fact check re-entry is the exception: it closed its privacy scope
    *  itself, once, before throwing (`closeAbandonedReentry`). */
   private async closePassOnThrow<T>(
     pass: UndeliveredPass | undefined,
@@ -6952,14 +6952,14 @@ export class Orchestrator {
   }
 
   /**
-   * Writes the turn's receipt row — unless a verifier bound a ledger to the
+   * Writes the turn's receipt row — unless a fact check bound a ledger to the
    * request (`requestReceipts.ts`): then the request has ONE row, owned by
    * the earliest pass that had a receipt (the first run whenever it had one)
    * and written by the binder once it delivered, with the receipt of every
    * pass merged in. Every pass offers to own it, so the row exists whenever
-   * any pass had a receipt. A pass whose finalisation the verifier held
-   * (`stashPrivacyEgress`) comes here only once the verifier is done with it,
-   * so its receipt also covers the verifier's requests (`verifierEgress`).
+   * any pass had a receipt. A pass whose finalisation the fact check held
+   * (`stashPrivacyEgress`) comes here only once the fact check is done with it,
+   * so its receipt also covers the fact check's requests (`verifierEgress`).
    * `ran` is the pass's model attribution, taken when the pass ended. Returns
    * whether a row is (or will be) written under this turn's id — under a
    * ledger, as far as the passes finalized so far tell.
@@ -6997,7 +6997,7 @@ export class Orchestrator {
     input: ChatTurnInput,
   ): Promise<void> {
     console.warn(
-      `[orchestrator] verifier re-entry abandoned (turn ${turnId}): ${describeAbandonment(ledger.abortedTool ?? 'unknown')}`,
+      `[orchestrator] fact check re-entry abandoned (turn ${turnId}): ${describeAbandonment(ledger.abortedTool ?? 'unknown')}`,
     );
     const ran = this.takeTurnAttribution(turnId);
     if (privacyHandle === undefined) return;
@@ -7005,7 +7005,7 @@ export class Orchestrator {
       const receipt = await privacyHandle.finalize(input.userMessage);
       if (receipt) await this.settleTurnReceipt(turnId, input, receipt, bound, ran);
     } catch (err) {
-      console.warn('[orchestrator] privacyGuard.finalizeTurn threw — receipt dropped:', err);
+      console.warn('[orchestrator] privacyShield.finalizeTurn threw — receipt dropped:', err);
     }
   }
 
@@ -7013,12 +7013,12 @@ export class Orchestrator {
    *  (`REENTRY_ABANDONED.mcpInputReply`). */
   private abandonReentryEarly(ledger: ToolReplayLedger, reason: string): ToolReplayAbortError {
     ledger.abort(reason);
-    console.warn(`[orchestrator] verifier re-entry abandoned before it started: ${describeAbandonment(reason)}`);
+    console.warn(`[orchestrator] fact check re-entry abandoned before it started: ${describeAbandonment(reason)}`);
     return new ToolReplayAbortError(reason);
   }
 
-  /** True while a verifier re-entry runs: the request's first run already
-   *  fired its turn hooks, and its record is the verifier's to commit. */
+  /** True while a fact check re-entry runs: the request's first run already
+   *  fired its turn hooks, and its record is the fact check's to commit. */
   private isReentryPass(): boolean {
     return turnContext.current()?.toolReplayLedger?.mode === 'replay';
   }
@@ -7026,7 +7026,7 @@ export class Orchestrator {
   /**
    * `onAfterTurn` for this pass's answer — or, while the record is deferred
    * (commit-on-delivery, `requestTurnRecord.ts`), notes the answer: the
-   * verifier's commit fires the request's `onAfterTurn` once, for the pass it
+   * fact check's commit fires the request's `onAfterTurn` once, for the pass it
    * delivers ({@link bindRequestAfterTurn}).
    */
   private async afterTurn(
@@ -7052,7 +7052,7 @@ export class Orchestrator {
   /**
    * Binds the request's `onAfterTurn` to the first run's hook context — the
    * plan-runner keyed what `onBeforeTurn` materialised on this turn id — when
-   * the request's record is deferred to the verifier.
+   * the request's record is deferred to the fact check.
    */
   private bindRequestAfterTurn(
     ledger: ToolReplayLedger | undefined,
@@ -7084,7 +7084,7 @@ export class Orchestrator {
   }
 
   /** The streaming loop's counterpart of {@link throwIfReentryAbandoned}: the
-   *  event that ends an abandoned re-entry's stream. Only the verifier that
+   *  event that ends an abandoned re-entry's stream. Only the fact check that
    *  re-entered sees it; it delivers its first answer's outcome instead. */
   private abandonedReentryEvent(): Extract<ChatStreamEvent, { type: 'error' }> | undefined {
     const tool = turnContext.current()?.toolReplayLedger?.abortedTool;
@@ -7397,7 +7397,7 @@ export class Orchestrator {
   }
 
   /** `persistTurnReceipt` with an attribution taken earlier — a turn whose
-   *  receipt is finalized after the verifier ran snapshots it at hand-over. */
+   *  receipt is finalized after the fact check ran snapshots it at hand-over. */
   private async persistTurnReceiptWith(
     turnId: string,
     input: ChatTurnInput,
@@ -7530,10 +7530,10 @@ export class Orchestrator {
   }
 
   /**
-   * Fire a turn-hook side-channel (#133 E0) for this pass. A verifier
+   * Fire a turn-hook side-channel (#133 E0) for this pass. A fact check
    * re-entry is the same user turn: its first run fired every hook already (a
    * plan, a step update), so it fires none — the request's `onAfterTurn` is
-   * fired once, by the verifier's commit ({@link afterTurn}).
+   * fired once, by the fact check's commit ({@link afterTurn}).
    */
   private async fireTurnHook(
     point: TurnHookPoint,
@@ -7845,7 +7845,7 @@ export class Orchestrator {
     // otherwise). `input.userMessage` stays untouched for memory
     // persistence (sessionLogger / factExtractor) and receipt attribution.
     // Failure-closed: a `blocked` outcome throws and the turn fails.
-    // Recorded on the turn's wire view — the verifier sees this, nothing else.
+    // Recorded on the turn's wire view — the fact check sees this, nothing else.
     // #1547 — before `onBeforeTurn` as well: the plan-runner's gate and
     // materialiser send the message to a model from that hook, so a turn
     // whose mask is blocked must throw before the hook fires, or the refusal
@@ -7903,14 +7903,14 @@ export class Orchestrator {
       skippedVisionImageCount,
       rejectedImageReasons,
     } = await this.ingestAttachmentsForPass(input, visionSupported);
-    // A verifier re-entry without a first-run ingestion to reuse ends here,
+    // A fact check re-entry without a first-run ingestion to reuse ends here,
     // before the model runs (`runTurnCore` closes it).
     this.throwIfReentryAbandoned();
     const ingestedText = await maskIngestedForWire(
       privacyForPrompt,
       ingestedRawText,
     );
-    // The caller's hint (a verifier correction on a retry) is wire content:
+    // The caller's hint (a fact check correction on a retry) is wire content:
     // masked through the turn's map like the prompt. Fails closed.
     const effectiveExtraSystemHint = await wireExtraSystemHint(
       privacyForPrompt,
@@ -8289,7 +8289,7 @@ export class Orchestrator {
           // Hoisted so the return payload can carry the KG turn id back to
           // the chat UI (powers the save-as-memory affordance). Stays
           // undefined when session-logging is disabled or threw, and while
-          // the row is offered to the request's record instead (a verifier
+          // the row is offered to the request's record instead (a fact check
           // writes it for the pass it delivers, `requestTurnRecord.ts`).
           let persistedTurnId: string | undefined;
           if (this.sessionLogger && input.sessionScope) {
@@ -8716,8 +8716,8 @@ export class Orchestrator {
       );
     } catch (err) {
       // ADR-0404 2A — the non-streamed twin of the stream's #506 branch. A
-      // verifier re-entry keeps throwing: its tools were replayed from the
-      // first run, nothing committed anew, and the verifier falls back to the
+      // fact check re-entry keeps throwing: its tools were replayed from the
+      // first run, nothing committed anew, and the fact check falls back to the
       // first answer on a throw (`reentryFailureLine`).
       if (
         committedToolNames.length === 0 ||
@@ -8769,7 +8769,7 @@ export class Orchestrator {
     const toolReplayLedger = boundLedger ?? new ToolReplayLedger({ retainResults: false });
     const bound = boundPassOf(boundLedger);
     const turnId = randomUUID();
-    // Verifier hand-over — read on the CALLER's object before `input` is
+    // Fact check hand-over — read on the CALLER's object before `input` is
     // re-bound below; see `runTurnCore`. One-shot.
     const callerInput = input;
     const holdPrivacyFinalize = this.privacyEgress.consumeHold(callerInput);
@@ -8791,7 +8791,7 @@ export class Orchestrator {
     // with the aggregated receipt. Minted before the screening gate, as in
     // `runTurnCore`: the screener gets the turn's masked text.
     const sessionId = input.sessionScope ?? turnId;
-    const privacyService = this.privacyGuard?.();
+    const privacyService = this.privacyShield?.();
     const privacyHandle = privacyService
       ? this.buildPrivacyHandle(privacyService, sessionId, turnId)
       : undefined;
@@ -8953,7 +8953,7 @@ export class Orchestrator {
       runTraceOwner,
       // W2-1 (#544) — see the matching `turnContext.run` above.
       sessionScope: sessionId,
-      // The turn's wire view (prompt + answer), for a verifier hand-over.
+      // The turn's wire view (prompt + answer), for a fact check hand-over.
       wireView: {},
       // ADR-0198 — see the matching `turnContext.run` above.
       turnUploadKeys: turnUploadKeysOf(input),
@@ -8986,7 +8986,7 @@ export class Orchestrator {
       toolReplayLedger,
       ...streamDiscretionFields,
     };
-    // ADR 0424 — what a verification of this pass runs under (`verifierScope.ts`).
+    // ADR 0424 — what a verification of this pass runs under (`factCheckScope.ts`).
     this.verificationContexts.set(callerInput, {
       audience: callAudience,
       discretion: streamDiscretionFields.discretion,
@@ -9028,13 +9028,13 @@ export class Orchestrator {
     readonly turnId: string;
     readonly sessionId: string;
     readonly mcpInputReply: McpInputReply | undefined;
-    /** The object the caller passed — the verifier hand-over key. */
+    /** The object the caller passed — the fact check hand-over key. */
     readonly callerInput: ChatTurnInput;
-    /** Hand the privacy finalisation to the verifier wrapper. */
+    /** Hand the privacy finalisation to the fact check wrapper. */
     readonly holdPrivacyFinalize: boolean;
     /** The ledger the turn scope carries (bound or turn-local). */
     readonly toolReplayLedger: ToolReplayLedger;
-    /** The request pass, when a verifier bound a ledger to the request. */
+    /** The request pass, when a fact check bound a ledger to the request. */
     readonly bound?: BoundPass;
     readonly privacyHandle?: PrivacyTurnHandle;
     readonly observer?: AskObserver;
@@ -9185,7 +9185,7 @@ export class Orchestrator {
             console.error(`[orchestrator] ${err.message}`);
             if (beforeTurnFired && err !== screeningBlocked) err.afterTurnHooks = true;
             promptMaskBlocked = true;
-            // A verifier re-entry is abandoned instead (see `runTurnCore`):
+            // A fact check re-entry is abandoned instead (see `runTurnCore`):
             // the check below turns this `done` into the abandonment error.
             if (toolReplayLedger.mode === 'replay') {
               toolReplayLedger.abort(REENTRY_ABANDONED.promptMaskBlocked);
@@ -9282,10 +9282,10 @@ export class Orchestrator {
                     : {}),
                 }
               : event;
-          // What the verifier may see — see the buffered twin in runTurnCore.
+          // What the fact check may see — see the buffered twin in runTurnCore.
           const rendered =
-            v4Rendered !== undefined ? renderedVerifierHandOver(v4Rendered) : undefined;
-          const verifierWireView = promptMaskBlocked
+            v4Rendered !== undefined ? renderedFactCheckHandOver(v4Rendered) : undefined;
+          const factCheckWireView = promptMaskBlocked
             ? undefined
             : rendered !== undefined
               ? rendered.wireView
@@ -9309,7 +9309,7 @@ export class Orchestrator {
           if (args.holdPrivacyFinalize) {
             // The wrapper verifies first, then finalizes and attaches the
             // receipt to the `done` it re-emits.
-            handOver(privacyHandle, verifierWireView, rendered?.systemDataOnly === true);
+            handOver(privacyHandle, factCheckWireView, rendered?.systemDataOnly === true);
           } else {
             try {
               const receipt = await privacyHandle.finalize(input.userMessage);
@@ -9334,7 +9334,7 @@ export class Orchestrator {
               }
             } catch (err) {
               console.warn(
-                '[orchestrator] privacyGuard.finalizeTurn threw — receipt dropped:',
+                '[orchestrator] privacyShield.finalizeTurn threw — receipt dropped:',
                 err,
               );
             }
@@ -9433,7 +9433,7 @@ export class Orchestrator {
       skippedVisionImageCount,
       rejectedImageReasons,
     } = await this.ingestAttachmentsForPass(input, visionSupported);
-    // A verifier re-entry without a first-run ingestion to reuse ends here,
+    // A fact check re-entry without a first-run ingestion to reuse ends here,
     // before the model runs (see chatInContextInner).
     const abandonedAtIngestion = this.abandonedReentryEvent();
     if (abandonedAtIngestion) {
@@ -9444,7 +9444,7 @@ export class Orchestrator {
       privacyForPrompt,
       ingestedRawText,
     );
-    // The caller's hint (a verifier correction on a retry) is wire content:
+    // The caller's hint (a fact check correction on a retry) is wire content:
     // masked through the turn's map like the prompt. Fails closed.
     const effectiveExtraSystemHint = await wireExtraSystemHint(
       privacyForPrompt,
@@ -9915,7 +9915,7 @@ export class Orchestrator {
             drainedAttachments.files.length > 0
               ? drainedAttachments.files
               : undefined;
-          // Hoisted out of the sessionLogger branch so the verifier wrapper
+          // Hoisted out of the sessionLogger branch so the fact check wrapper
           // can read the trace from the `done` event even when no session
           // logger is configured (dev calls, tests).
           const runTrace = traceCollector?.finish({
@@ -9924,7 +9924,7 @@ export class Orchestrator {
           });
           // Slice 4a — the save-as-memory excerpt (a Haiku call), started
           // now so it overlaps the row write; see `startPalaiaExcerpt` for
-          // why a verifier-wrapped turn does not wait for it before `done`.
+          // why a fact-check-wrapped turn does not wait for it before `done`.
           // #361 — it gets the wire variants in; it restores its output.
           // Skipped on a canvas turn: the canvas has no save-as-memory modal,
           // so the Haiku call only delayed `done`. Auto-promotion then skips
@@ -9945,10 +9945,10 @@ export class Orchestrator {
           // verbatim-tail retrieval can see this turn. Streaming callers
           // are already committed to waiting for the final `done` event,
           // so the extra ~sub-second is paid by the client already. While a
-          // verifier may re-enter the request, the row is offered to the
+          // fact check may re-enter the request, the row is offered to the
           // request's record further down instead — once the excerpt its
           // auto-promotion needs is known — and written for the pass the
-          // verifier delivers (`requestTurnRecord.ts`).
+          // fact check delivers (`requestTurnRecord.ts`).
           const deferring = this.turnRecords.deferringLedger();
           let row: TurnRow | undefined;
           let persistedTurnId: string | undefined;
@@ -10006,10 +10006,10 @@ export class Orchestrator {
           const mcpConnectRequired = drainMcpConnects();
           // Slice 4a — the excerpt rides the `done` event (the save-as-memory
           // modal prefill; a miss → the modal's 240-char prefill). Without a
-          // re-entering verifier it is awaited here, as before. Under one
+          // re-entering fact check it is awaited here, as before. Under one
           // (`deferring`) the row and its promotion wait for it in the
           // request's commit instead, and the commit hands it to the `done`
-          // that goes out — so the verifier, which starts at this `done`,
+          // that goes out — so the fact check, which starts at this `done`,
           // no longer waits for the Haiku call. No row to offer (no session
           // logger) ⇒ no commit to carry it: awaited here as well.
           const palaiaExcerpt =
@@ -10190,7 +10190,7 @@ export class Orchestrator {
             if (next) yield next;
           }
         }
-        // Post-batch fail-fast (see `throwIfReentryAbandoned`): a verifier
+        // Post-batch fail-fast (see `throwIfReentryAbandoned`): a fact check
         // re-entry that needed a call outside the first run ends here.
         const abandoned = this.abandonedReentryEvent();
         if (abandoned) {
@@ -10921,7 +10921,7 @@ export class Orchestrator {
       return v4Tool.llmText;
     }
     // The request's tool replay ledger (`toolReplayLedger.ts`), asked BEFORE
-    // the handler runs. A verifier re-entry gets the first run's outcome back
+    // the handler runs. A fact check re-entry gets the first run's outcome back
     // instead of running the tool again; a call the first run did not make
     // runs only when it is a kernel read, any other is refused and ends the
     // re-entry; and no pass repeats a write whose outcome is unknown. The
@@ -10940,7 +10940,7 @@ export class Orchestrator {
     }
     if (decision?.action === 'refuse-miss') {
       console.warn(
-        `[orchestrator.dispatchTool:${name}] not run: a verifier re-entry needed a call outside the first run's results`,
+        `[orchestrator.dispatchTool:${name}] not run: a fact check re-entry needed a call outside the first run's results`,
       );
       return replayMissNotice(name);
     }
@@ -10964,7 +10964,7 @@ export class Orchestrator {
     // #570 — provenance receipt for an MRTR sentinel minted DURING this
     // dispatch. Scoped per call (never per turn) so two MCP tools parking in
     // the same `allSettled` batch cannot exempt each other's results. Only
-    // installed when a privacy guard is active: with no guard nothing interns,
+    // installed when a privacy shield is active: with no guard nothing interns,
     // so the extra scope would buy nothing and every guard-less dispatch stays
     // byte-identical to before. See `McpInputSentinelMint`.
     const mcpInputSentinelMint: McpInputSentinelMint = {};
@@ -11091,7 +11091,7 @@ export class Orchestrator {
       }
     } else {
       try {
-        // Inside a request a verifier may re-enter, no call beneath the
+        // Inside a request a fact check may re-enter, no call beneath the
         // handler is re-sent by its transport (`runHandlerAtMostOnce`).
         result = takeResult(await runHandlerAtMostOnce(ledger, execute));
       } catch (err) {
@@ -11182,7 +11182,7 @@ export class Orchestrator {
       // replace the correlation id with a digest, `parseMcpInputSentinel` (
       // prefix-anchored) would miss, `drainPendingMcpInput` would find nothing
       // and the input card would never render — i.e. the entire #544 feature is
-      // dead whenever a privacy guard is installed, which is the default.
+      // dead whenever a privacy shield is installed, which is the default.
       //
       // What this newly exposes to the LLM is bounded by what the sentinel
       // contains and nothing else: a random UUID, the operator-configured
@@ -11253,7 +11253,7 @@ export class Orchestrator {
       // affects the tool call. Stores a value-free structural digest by default
       // and the raw result only when the server's privacy bypass is in force —
       // decided like masking (`isMcpServerBypassInForce`), so under the org
-      // clamp `IDARIA_PRIVACY_FORCE_GUARDED` only the digest is stored; always
+      // clamp `IDARIA_PRIVACY_FORCE_SHIELDED` only the digest is stored; always
       // ACL-gated to the turn's user.
       const kgTool = this.domainToolsByName.get(name);
       // A replayed result was ingested by the run that produced it.
@@ -11325,8 +11325,8 @@ export class Orchestrator {
       // plugin's `_privacy_mode` is `bypass` (or per-tool whitelist hits
       // this name), pass the raw result through unmasked AND record an
       // entry on the receipt for transparency. Org-policy override
-      // (`IDARIA_PRIVACY_FORCE_GUARDED=true`) clamps every plugin back
-      // to `guarded` inside the resolver.
+      // (`IDARIA_PRIVACY_FORCE_SHIELDED=true`) clamps every plugin back
+      // to `shielded` inside the resolver.
       // Criterion 18 — mask at entry: no bypass in a room where someone may
       // not know personal fields.
       const bypass = (await personalFieldsWithheld()) ? undefined : privacy.checkBypass(name);
@@ -11471,7 +11471,7 @@ export class Orchestrator {
     if (unshielded?.readable === true) {
       noteReceivedContribution(turnContext.current()?.consultation?.received, unshielded.header, unshielded.body);
     }
-    // #1920 — no privacy guard: nothing else bounds the result (ADR-0207).
+    // #1920 — no privacy shield: nothing else bounds the result (ADR-0207).
     this.markUnmaskedMcpResult(name, meta);
     return capToolResultText(result, {
       keepDirectives: this.domainToolsByName.get(name)?.mcpServerId === undefined,
@@ -11486,13 +11486,13 @@ export class Orchestrator {
    * The resolver consults the native-tool registration for `(agentId,
    * readConfig)` — both set by `ToolsAccessor.register` from the
    * activating plugin's context. Marker-only kernel registrations carry
-   * neither, so they always go through `guarded`. The readConfig closure
+   * neither, so they always go through `shielded`. The readConfig closure
    * routes through the plugin's own ConfigAccessor chain, so an
    * operator setting saved via the install UI is visible to the very
    * next dispatch (no restart).
    */
   private buildPrivacyHandle(
-    service: PrivacyGuardService,
+    service: PrivacyShieldService,
     sessionId: string,
     turnId: string,
   ): ReturnType<typeof createPrivacyTurnHandle> {
@@ -11503,7 +11503,7 @@ export class Orchestrator {
     const resolveBypass = createPrivacyBypassResolver({
       mcpBypassInForce: (toolName) => {
         // Path 0 — per-MCP-server operator bypass (epic #459), clamped by
-        // `IDARIA_PRIVACY_FORCE_GUARDED` inside `isMcpServerBypassInForce`.
+        // `IDARIA_PRIVACY_FORCE_SHIELDED` inside `isMcpServerBypassInForce`.
         const tool = domainTools.get(toolName);
         return isMcpServerBypassInForce(tool?.mcpServerId, toolName)
           ? { pluginId: tool?.domain ?? toolName }
@@ -11810,7 +11810,7 @@ export class Orchestrator {
       this.askUserChoiceTool !== undefined,
       this.suggestFollowUpsTool !== undefined,
       this.findFreeSlotsTool !== undefined && this.bookMeetingTool !== undefined,
-      this.privacyGuard?.() !== undefined,
+      this.privacyShield?.() !== undefined,
       extraDocs,
       memoryPrompt,
       this.answerVerbosity,
@@ -12059,7 +12059,7 @@ export class Orchestrator {
    * kernel note. The output goes through {@link Orchestrator.dispatchTool}
    * with the handler skipped, so the Privacy Shield, the replay ledger and the
    * labels treat it like a fresh result of that tool, and the run trace lists
-   * the call (the verifier's evidence). The input is masked through the
+   * the call (the fact check's evidence). The input is masked through the
    * turn's prompt map first — the model only ever sees surrogates.
    */
   private async fastLaneToolRound(
@@ -12170,7 +12170,7 @@ export class Orchestrator {
    * NEVER throws — any failure logs a warning and returns the empty shape.
    *
    * A turn calls it through {@link ingestAttachmentsForPass}: once per user
-   * request, however often the verifier re-enters the turn.
+   * request, however often the fact check re-enters the turn.
    */
   private async ingestAttachments(
     input: ChatTurnInput,
@@ -12459,7 +12459,7 @@ export class Orchestrator {
   }
 
   /**
-   * {@link ingestAttachments} once per user request. A verifier re-entry is a
+   * {@link ingestAttachments} once per user request. A fact check re-entry is a
    * turn of its own, and a tabular upload's import is a write — a new dataset
    * per call, no dedupe — so the request's ledger keeps the first run's
    * outcome and hands it to every re-entry
@@ -12696,7 +12696,7 @@ export class Orchestrator {
     ownerId: string | undefined,
     /** The turn's audience floor: whose field rights bound the answer (criterion 18). */
     audienceFloor: AudienceFloorProvider | undefined,
-    /** The ledger a verifier bound to the turn's request, if one did. */
+    /** The ledger a fact check bound to the turn's request, if one did. */
     boundLedger?: ToolReplayLedger,
   ): Pick<TurnContextValue, 'discretion' | 'consultation'> {
     // A turn without origin (web chat, API) is the owner's private context:
@@ -12762,7 +12762,7 @@ export class Orchestrator {
     };
   }
 
-  /** One list per request a verifier bound a ledger to; a fresh one for any other turn. */
+  /** One list per request a fact check bound a ledger to; a fresh one for any other turn. */
   private contributionsOfRequest(boundLedger: ToolReplayLedger | undefined): Contribution[] {
     const known = boundLedger ? this.requestContributions.get(boundLedger) : undefined;
     if (known) return known;
@@ -13562,7 +13562,7 @@ function collectTextBlocks(content: ContentBlock[]): string[] {
 // `toSemanticAnswer` was lifted to `@idaria/channel-sdk` in S+10-2.
 // It's imported at the top of this file and re-exported via the back-compat
 // barrel so `import { toSemanticAnswer } from '../orchestrator.js'` callers
-// (verifier wrapper today, channel adapters until S+11) keep working.
+// (fact check wrapper today, channel adapters until S+11) keep working.
 
 /** Hand a raw, sentinel-bearing tool result to the turn's canvas-sentinel
  *  sink (installed by the canvas UI orchestrator), if one is set. The raw

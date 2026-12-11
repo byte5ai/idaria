@@ -1,13 +1,13 @@
 import type {
   PrivacyNameDetectorTurnState,
   PrivacyReceipt,
-  VerifierEgressSummary,
+  FactCheckEgressSummary,
 } from '@idaria/plugin-api';
 
 /**
  * The privacy receipt of ONE user request that ran in several passes.
  *
- * A verifier re-entry (borderline resample, correction retry, stream retry)
+ * A fact check re-entry (borderline resample, correction retry, stream retry)
  * is a pass of its own: it opens a privacy scope, sends the first run's tool
  * results to the model again and finalizes that scope into a receipt. Before
  * this module every pass also persisted its receipt as a row of its own, and
@@ -15,9 +15,9 @@ import type {
  * it — a delivered retry hid the first run's bypassed tools, a delivered first
  * answer hid what the resample sent.
  *
- * Now the binder of a re-entry (`VerifierService`) collects every pass's
+ * Now the binder of a re-entry (`FactCheckService`) collects every pass's
  * receipt here — behind a Privacy Shield once the pass is finalized after the
- * verifier, so the pass's receipt also accounts for the verifier's requests
+ * fact check, so the pass's receipt also accounts for the fact check's requests
  * on it (`verifierEgress`). The answer it delivers carries {@link mergePrivacyReceipts} of
  * all of them, and the request's ONE row is written once, with that merged
  * receipt, under the turn id of the earliest pass that had a receipt — the
@@ -35,7 +35,7 @@ import type {
  * its receipt byte for byte. For several passes:
  *  - counts are the LARGEST pass, not the sum: a re-entry replays the same
  *    tool results, and interning them again is the same data, not more;
- *  - the verifier's requests are the exception: each pass's are requests of
+ *  - the fact check's requests are the exception: each pass's are requests of
  *    their own, so `verifierEgress.requests` is the SUM, its masked span
  *    types the union;
  *  - lists are the union, first occurrence first: an entry every pass
@@ -57,7 +57,7 @@ export function mergePrivacyReceipts(receipts: readonly PrivacyReceipt[]): Priva
   const nameDetector = worstNameDetector(receipts.map((r) => r.nameDetector));
   const structuredPayloads = union(receipts.map((r) => r.structuredPayloads));
   const toolErrors = union(receipts.map((r) => r.toolErrors));
-  const verifierEgress = mergeVerifierEgress(receipts.map((r) => r.verifierEgress));
+  const verifierEgress = mergeFactCheckEgress(receipts.map((r) => r.verifierEgress));
   return {
     datasetsInterned: max((r) => r.datasetsInterned),
     fieldsMasked: max((r) => r.fieldsMasked),
@@ -87,12 +87,12 @@ function worstNameDetector(
   return undefined;
 }
 
-/** The verifier's requests over several passes: summed, span types unioned.
+/** The fact check's requests over several passes: summed, span types unioned.
  *  Absent when no pass sent one. */
-function mergeVerifierEgress(
-  summaries: ReadonlyArray<VerifierEgressSummary | undefined>,
-): VerifierEgressSummary | undefined {
-  const present = summaries.filter((v): v is VerifierEgressSummary => v !== undefined);
+function mergeFactCheckEgress(
+  summaries: ReadonlyArray<FactCheckEgressSummary | undefined>,
+): FactCheckEgressSummary | undefined {
+  const present = summaries.filter((v): v is FactCheckEgressSummary => v !== undefined);
   if (present.length === 0) return undefined;
   return {
     requests: present.reduce((sum, v) => sum + v.requests, 0),
@@ -136,7 +136,7 @@ export class RequestReceipts {
    * Adds one pass's receipt with that pass's offer to own the request's row.
    * The EARLIEST pass that had a receipt owns it, in whatever order the
    * passes are finalized: a re-entry that ended early is closed before the
-   * verifier finalizes the first run's handed-over pass, and holds the row
+   * fact check finalizes the first run's handed-over pass, and holds the row
    * only until an earlier pass's receipt arrives. So the first run owns the
    * row whenever it had a receipt, and a request whose only receipts come
    * from re-entries still gets its row. Returns whether this pass owns the

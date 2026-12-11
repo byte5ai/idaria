@@ -100,7 +100,7 @@ export type ToolErrorWithholdReason =
  * The contract whose `redactToolErrorText` returned-error redaction needs.
  * The model-facing notice names the contract rather than a package: the
  * installed `privacy.redact@1` provider need not be the bundled
- * `@idaria/plugin-privacy-guard`, which implements it from 0.6.0 on.
+ * `@idaria/plugin-privacy-shield`, which implements it from 0.6.0 on.
  */
 const REQUIRED_CONTRACT = '@idaria/plugin-api 1.20.0';
 
@@ -476,6 +476,6 @@ function logProviderGapOnce(): void {
     '[orchestrator] the installed privacy.redact@1 provider does not implement ' +
       'redactToolErrorText — returned `Error:` tool results are WITHHELD from the ' +
       `model until a provider that implements it (${REQUIRED_CONTRACT} contract) is ` +
-      'installed, such as the bundled @idaria/plugin-privacy-guard 0.6.0 or later (logged once per process).',
+      'installed, such as the bundled @idaria/plugin-privacy-shield 0.6.0 or later (logged once per process).',
   );
 }

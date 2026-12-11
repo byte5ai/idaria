@@ -45,7 +45,7 @@ describe('#1451 boot wiring — uninstalling a shadowing provider plugin heals t
     assert.match(
       unregister,
       /classDefaultRebuilder\.onDefaultsChanged\(id\)/,
-      'the orchestrator, verifier and extras must be rebuilt off the restored catalog',
+      'the orchestrator, fact check and extras must be rebuilt off the restored catalog',
     );
   });
 

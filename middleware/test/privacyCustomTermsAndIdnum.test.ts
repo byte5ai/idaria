@@ -11,17 +11,17 @@ import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield/dist/index.js';
 import {
   createBaselineDetector,
   createCustomTermsDetector,
   hasNestedUnboundedQuantifier,
-} from '@idaria/plugin-privacy-guard/dist/promptMask.js';
+} from '@idaria/plugin-privacy-shield/dist/promptMask.js';
 import {
   CUSTOM_PATTERNS_CONFIG_KEY,
   CUSTOM_TERMS_CONFIG_KEY,
   MASK_USER_PROMPT_CONFIG_KEY,
-} from '@idaria/plugin-privacy-guard/dist/service.js';
+} from '@idaria/plugin-privacy-shield/dist/service.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -229,7 +229,7 @@ describe('custom pattern worker: a pending request keeps the event loop alive', 
       };
       syncBuiltinESMExports();
       void (async () => {
-        const dist = process.env.PRIVACY_GUARD_DIST;
+        const dist = process.env.PRIVACY_SHIELD_DIST;
         const { CustomPatternWorker } = await import(dist + '/customPatternWorker.js');
         const worker = new CustomPatternWorker();
         for (let round = 0; round < 3; round += 1) {
@@ -249,8 +249,8 @@ describe('custom pattern worker: a pending request keeps the event loop alive', 
       timeout: 30_000,
       env: {
         ...process.env,
-        PRIVACY_GUARD_DIST: dirname(
-          fileURLToPath(import.meta.resolve('@idaria/plugin-privacy-guard/dist/customPatternWorker.js')),
+        PRIVACY_SHIELD_DIST: dirname(
+          fileURLToPath(import.meta.resolve('@idaria/plugin-privacy-shield/dist/customPatternWorker.js')),
         ),
       },
     });
@@ -294,7 +294,7 @@ describe('#760 service wiring: config → detector → receipt', () => {
   // Each call constructs a fresh service — the detector fingerprint cache
   // lives in the service closure (review M4), so no global reset is needed.
   function service(config: Record<string, unknown>) {
-    return createPrivacyGuardService({
+    return createPrivacyShieldService({
       readConfig: (key: string) => config[key],
     });
   }
@@ -350,7 +350,7 @@ describe('#760 manifest ↔ code wiring', () => {
     // The Wave-L lesson: a declared field nobody reads (or a read key nobody
     // declares) passes every unit test — assert against manifest.yaml itself.
     const manifest = readFileSync(
-      join(HERE, '..', 'packages', 'harness-plugin-privacy-guard', 'manifest.yaml'),
+      join(HERE, '..', 'packages', 'harness-plugin-privacy-shield', 'manifest.yaml'),
       'utf-8',
     );
     for (const key of [CUSTOM_TERMS_CONFIG_KEY, CUSTOM_PATTERNS_CONFIG_KEY, MASK_USER_PROMPT_CONFIG_KEY]) {
@@ -362,7 +362,7 @@ describe('#760 manifest ↔ code wiring', () => {
 describe('#760 CI eval gate smoke', () => {
   it('promptDetectorEval --check exits 0 against the committed baselines', () => {
     const evalPath = join(
-      HERE, '..', 'packages', 'harness-plugin-privacy-guard', 'src', 'validation', 'promptDetectorEval.ts',
+      HERE, '..', 'packages', 'harness-plugin-privacy-shield', 'src', 'validation', 'promptDetectorEval.ts',
     );
     const out = spawnSync(
       process.execPath,

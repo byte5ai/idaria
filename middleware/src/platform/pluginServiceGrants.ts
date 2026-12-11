@@ -86,7 +86,7 @@
  * It grandfathers history, it does not open a door.
  *
  * Two of the entries are not laziness but a genuine naming defect worth
- * recording: `harness-plugin-privacy-guard` declares the capability
+ * recording: `harness-plugin-privacy-shield` declares the capability
  * `privacy.redact@1` but registers the service under the key `privacyRedact`.
  * Capability name and service key disagree, so no `requires:` entry could
  * grant it. That mismatch has to be fixed on one side or the other before the
@@ -147,7 +147,7 @@ export const BUNDLED_LEGACY_SERVICE_GRANTS_2026_08_20: Readonly<
   Record<string, readonly string[]>
 > = Object.freeze({
   '@idaria/plugin-office': Object.freeze(['privacyRedact']),
-  '@idaria/verifier': Object.freeze(['graphPool', 'odoo.client']),
+  '@idaria/fact-check': Object.freeze(['graphPool', 'odoo.client']),
   '@idaria/knowledge-graph-inmemory': Object.freeze(['turnContext']),
   '@idaria/knowledge-graph-neon': Object.freeze(['turnContext']),
   '@idaria/plugin-plan-runner': Object.freeze([
@@ -338,7 +338,7 @@ export function legacyServiceGrantsFor(
  * legacy ramp lists. The kernel reads them through `serviceRegistry.get`
  * directly; this gate sits in front of plugin consumers only.
  *
- *  - `privacyFieldSamples` — the privacy guard's REAL buffered values of
+ *  - `privacyFieldSamples` — the privacy shield's REAL buffered values of
  *    masked fields, for the audited admin preview of the field-classification
  *    page. A `requires:` line costs an uploaded plugin nothing, so a
  *    declaration cannot be the bar for reading other users' data. The
@@ -533,7 +533,7 @@ export const RAW_MODEL_SERVICE_NAMES: ReadonlySet<string> = new Set(['anthropicC
  * S3b):
  *
  *   - `allow`   — not a raw model service; a model plugin (it is one); or one
- *     of the kernel's own system functions (agent runtime, verifier, fast lane
+ *     of the kernel's own system functions (agent runtime, fact check, fast lane
  *     …), the gateway's trusted callers;
  *   - `refuse`  — every other plugin: it reaches models through `ctx.llm`, in
  *     its caller's context.

@@ -10,7 +10,7 @@
  *
  * This drives the REAL orchestrator streaming path through the REAL
  * `createApiChatRouter` seam (same wiring as `chatRouterPrivacyIntegration`),
- * with a privacy-guard service whose `takeRenderedAnswerV4` yields a
+ * with a privacy-shield service whose `takeRenderedAnswerV4` yields a
  * server-rendered answer — the exact condition under which
  * `Orchestrator.chatStream` swaps the answer in just before `done`.
  */
@@ -27,7 +27,7 @@ import type {
   LlmStreamEvent,
 } from '@idaria/llm-provider';
 import { NativeToolRegistry } from '@idaria/orchestrator';
-import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield/dist/index.js';
 
 import { createApiKeyStore } from '../../packages/harness-api-key-auth/src/apiKeyStore.js';
 import { createAuditLog } from '../../packages/harness-api-key-auth/src/auditLog.js';
@@ -78,7 +78,7 @@ function previewStreamProvider(): LlmProvider {
 }
 
 /**
- * The real privacy-guard service, but with `takeRenderedAnswerV4` overridden to
+ * The real privacy-shield service, but with `takeRenderedAnswerV4` overridden to
  * yield a server render — the exact hook `Orchestrator.chatStream` drains right
  * before `done`. `renderText: undefined` leaves the real behaviour (no render),
  * the control for "no `answerSource` on an ordinary turn".
@@ -89,8 +89,8 @@ function serviceWith(
    *  re-implementation of the rule: the stamping itself is pinned in
    *  `privacyV4Service.test.ts`; here it only has to reach the wire. */
   renderIsError?: boolean,
-): ReturnType<typeof createPrivacyGuardService> {
-  const real = createPrivacyGuardService();
+): ReturnType<typeof createPrivacyShieldService> {
+  const real = createPrivacyShieldService();
   if (renderText === undefined) return real;
   return {
     ...real,
@@ -130,7 +130,7 @@ function buildClient(
     maxToolIterations: 3,
     domainTools: [],
     nativeToolRegistry: new NativeToolRegistry(),
-    privacyGuard: () => serviceWith(renderText, renderIsError),
+    privacyShield: () => serviceWith(renderText, renderIsError),
   } as ConstructorParameters<typeof Orchestrator>[0]);
 
   const app = express();

@@ -72,8 +72,8 @@ export interface TurnRecordWriterDeps {
 
 /**
  * How the orchestrator writes a turn's record — its session-log row and the
- * fact extraction over it: now, or, while a verifier may re-enter the
- * request, as an offer to the request's record, which the verifier commits
+ * fact extraction over it: now, or, while a fact check may re-enter the
+ * request, as an offer to the request's record, which the fact check commits
  * for the pass it delivers (commit-on-delivery, `requestTurnRecord.ts`).
  * Every write is best-effort, as at every site before: a failing log is
  * reported and the turn goes on.
@@ -91,10 +91,10 @@ export class TurnRecordWriter {
   constructor(private readonly deps: TurnRecordWriterDeps) {}
 
   /**
-   * The request ledger while this pass defers its record to the verifier:
+   * The request ledger while this pass defers its record to the fact check:
    * the pass offers its row and notes its `onAfterTurn` answer instead of
    * writing them. Undefined when the turn writes its record itself (no
-   * verifier bound a ledger to the request).
+   * fact check bound a ledger to the request).
    */
   deferringLedger(): ToolReplayLedger | undefined {
     const ledger = turnContext.current()?.toolReplayLedger;
@@ -153,7 +153,7 @@ export class TurnRecordWriter {
    * Spec 2042 — inside an agent turn the identity guard decides after the row
    * is written (it wraps the agent from outside). The row is amended once it
    * has: it gets the verdict, and a withheld answer loses its text, so no later
-   * turn recalls the draft. Outside a guarded turn nothing happens.
+   * turn recalls the draft. Outside a shielded turn nothing happens.
    */
   private amendOnVerdict(logger: SessionLogger, turnExternalId: string, what: string): void {
     currentAnswerRecordGate()?.recorded(async (verdict) => {
@@ -195,7 +195,7 @@ export class TurnRecordWriter {
 
   /**
    * Offers this pass's row to the request's record: written — with the
-   * entities of every pass — only when the verifier commits this pass, and
+   * entities of every pass — only when the fact check commits this pass, and
    * `after` follows the write.
    */
   offerRow(
@@ -204,7 +204,7 @@ export class TurnRecordWriter {
     what: string,
     after?: AfterRow,
   ): void {
-    // The write may run later, in the verifier's scope: keep this pass's labels.
+    // The write may run later, in the fact check's scope: keep this pass's labels.
     const discretion = turnContext.current()?.discretion;
     // … and what colleagues contributed to it (ADR-0390).
     const received = turnContext.current()?.consultation?.received;

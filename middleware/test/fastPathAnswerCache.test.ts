@@ -9,7 +9,7 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import type { PrivacyGuardService, PrivacyPromptMaskResult } from '@idaria/plugin-api';
+import type { PrivacyShieldService, PrivacyPromptMaskResult } from '@idaria/plugin-api';
 
 import {
   ANSWER_CACHE_PATH,
@@ -94,8 +94,8 @@ function memory(): PlanMemory & { files: Map<string, string> } {
   };
 }
 
-/** A privacy guard whose C1 finds the canary's names and `personIn`. */
-function guard(opts: { personIn?: string } = {}): PrivacyGuardService {
+/** A privacy shield whose C1 finds the canary's names and `personIn`. */
+function guard(opts: { personIn?: string } = {}): PrivacyShieldService {
   const person = (text: string): boolean =>
     text === PERSON_CANARY || (opts.personIn !== undefined && text.includes(opts.personIn));
   return {
@@ -109,7 +109,7 @@ function guard(opts: { personIn?: string } = {}): PrivacyGuardService {
         }),
       restoreStoredText: (text: string) => text,
     }),
-  } as unknown as PrivacyGuardService;
+  } as unknown as PrivacyShieldService;
 }
 
 /** Router: always deterministic odoo_query; planner: planInput(turn). */
@@ -144,7 +144,7 @@ interface Harness {
   reply: { records: unknown[] | string };
 }
 
-function harness(opts: { config?: Record<string, string>; guard?: PrivacyGuardService; mem?: ReturnType<typeof memory> } = {}): Harness {
+function harness(opts: { config?: Record<string, string>; guard?: PrivacyShieldService; mem?: ReturnType<typeof memory> } = {}): Harness {
   const logs: string[] = [];
   const invokes: Array<{ name: string; input: unknown }> = [];
   const reply: Harness['reply'] = { records: INVOICES };
@@ -159,7 +159,7 @@ function harness(opts: { config?: Record<string, string>; guard?: PrivacyGuardSe
       return Promise.resolve(typeof reply.records === 'string' ? reply.records : odooOutput(reply.records));
     },
     memory: mem,
-    privacyGuard: () => ('guard' in opts ? opts.guard : guard()),
+    privacyShield: () => ('guard' in opts ? opts.guard : guard()),
     privacyForced: () => false,
     log: (m) => logs.push(m),
   });
@@ -380,7 +380,7 @@ describe('answer cache — chat triage', () => {
 // ── store + triage level ──────────────────────────────────────────────────
 
 describe('answer cache — store bounds and tool scope', () => {
-  const scope = (): ReturnType<NonNullable<PrivacyGuardService['openStoredTextScope']>> =>
+  const scope = (): ReturnType<NonNullable<PrivacyShieldService['openStoredTextScope']>> =>
     guard().openStoredTextScope!({ job: 'test' });
 
   async function stored(cache: AnswerCache, question: string): Promise<void> {
@@ -454,7 +454,7 @@ describe('answer cache — store bounds and tool scope', () => {
 describe('answer cache — a span that only masked a slot sentinel is no personal data', () => {
   /** C1 like live: "von <Capitalised>" reads as a name — also the sentinel
    *  and a placeholder; `personIn` is a real name in the fixed text. */
-  const liveGuard = (personIn?: string): PrivacyGuardService =>
+  const liveGuard = (personIn?: string): PrivacyShieldService =>
     ({
       openStoredTextScope: () => ({
         maskStoredText: (text: string): Promise<PrivacyPromptMaskResult> => {
@@ -470,7 +470,7 @@ describe('answer cache — a span that only masked a slot sentinel is no persona
         },
         restoreStoredText: (t: string) => t,
       }),
-    }) as unknown as PrivacyGuardService;
+    }) as unknown as PrivacyShieldService;
 
   it('onlySentinelsMasked: fixed parts verbatim and in order', () => {
     assert.equal(onlySentinelsMasked('Posten von zzslot1zz', 'Posten von {{person_1}}'), true);
@@ -560,7 +560,7 @@ describe('answer cache — format tokens are checked as the sentence the user re
         },
         restoreStoredText: (x: string) => x,
       }),
-    } as unknown as PrivacyGuardService;
+    } as unknown as PrivacyShieldService;
     const cache = createAnswerCache({ log: () => {} });
     const q = 'Offene Posten von Müller';
     const plan = planned(q);

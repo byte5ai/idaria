@@ -44,11 +44,11 @@ Line numbers drift; the names are what to search for.
 | `sessionLogger.ts` → `ingestTurn` | embed, complete | AT | |
 | `tasks/helperTaskTool.ts` | complete | AT inline; **NONE when re-driven by the resume driver** | only with `LONG_RUNNING_HELPER_TOOLS` |
 
-## Verifier, fast lane, plan runner
+## Fact check, fast lane, plan runner
 
 | Site | Operation | Context | Note |
 |---|---|---|---|
-| `harness-verifier/src/claimExtractor.ts`, `evidenceJudge.ts` | complete | AT | after the loop, inside the wrapper |
+| `harness-fact-check/src/claimExtractor.ts`, `evidenceJudge.ts` | complete | AT | after the loop, inside the wrapper |
 | `harness-plugin-fast-path/src/router.ts`, `planner.ts` (`ctx.llm`) | complete | AT | |
 | `harness-plugin-plan-runner/src/gate.ts`, `materializer.ts`, `stepMapper.ts`, `replanner.ts`, `gc.ts` (`ctx.llm`) | complete | AT | turn hooks |
 | `evidenceDecision.ts`, `decisionRouter.ts`, `turnGate.ts`, `recallRelevanceJudge.ts`, `significanceScorer.ts` (`decideAll` / `choose`) | `decisionModel@1` | AT, **not gated** | see "Not gated" |
@@ -79,7 +79,7 @@ Line numbers drift; the names are what to search for.
 
 | Site | Operation | Context | Note |
 |---|---|---|---|
-| privacy-guard `v4/piiClassifier.ts` | complete | AT | |
+| privacy-shield `v4/piiClassifier.ts` | complete | AT | |
 | `v4/modelClassifier.ts` via `src/privacy/fieldClassification/recompute.ts` | complete | **NONE** | boot, activation, 6 h interval, `POST …/privacy/field-classification/recompute` |
 | `c1Detector.ts` (GLiNER sidecar) | – | not gated | not a gateway operation |
 

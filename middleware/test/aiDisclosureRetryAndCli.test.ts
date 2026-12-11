@@ -12,7 +12,7 @@ import { Orchestrator } from './_helpers/kernelBuiltHolders.js';
 
 /**
  * #1578 — the first answer a user receives in a conversation carries the AI
- * disclosure line, however many passes the verifier ran: a correction retry
+ * disclosure line, however many passes the fact check ran: a correction retry
  * of the first turn folds it again. #1582 — subscription-CLI turns carry the
  * line and the structured carrier like API-key turns.
  */
@@ -73,7 +73,7 @@ async function streamDone(
   return done;
 }
 
-/** One verifier request: a first pass and a correction retry on one ledger. */
+/** One fact check request: a first pass and a correction retry on one ledger. */
 async function firstPassAndRetry(
   o: Orchestrator,
   scope: string,
@@ -91,7 +91,7 @@ async function firstPassAndRetry(
   return { first: first.answer, retry: retry.answer };
 }
 
-describe('#1578 — a verifier retry of the first turn keeps the disclosure line', () => {
+describe('#1578 — a fact check retry of the first turn keeps the disclosure line', () => {
   it('folds the line into the retry answer the user receives', async () => {
     const o = orchestrator();
     const { first, retry } = await firstPassAndRetry(o, 'conv-1578-a');

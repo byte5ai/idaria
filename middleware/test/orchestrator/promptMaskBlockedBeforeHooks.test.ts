@@ -17,7 +17,7 @@ import {
   PROMPT_MASK_BLOCKED_AFTER_HOOKS_ANSWER,
   PROMPT_MASK_BLOCKED_ANSWER,
 } from '@idaria/orchestrator/dist/orchestrator.js';
-import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield/dist/index.js';
 import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 const capabilities = {
@@ -88,8 +88,8 @@ function orchestrator(requests: string[], hooks: TurnHookRunner): Orchestrator {
     domainTools: [],
     nativeToolRegistry: new NativeToolRegistry(),
     turnHookRegistry: hooks,
-    privacyGuard: () => ({
-      ...createPrivacyGuardService(),
+    privacyShield: () => ({
+      ...createPrivacyShieldService(),
       maskUserPrompt: async () => ({
         outcome: 'blocked' as const,
         reason: 'test: custom pattern exceeded its runtime budget',
@@ -147,7 +147,7 @@ describe('#1547 — a blocked prompt mask fires no hook', () => {
       domainTools: [],
       nativeToolRegistry: new NativeToolRegistry(),
       turnHookRegistry: hooks.runner,
-      privacyGuard: () => createPrivacyGuardService(),
+      privacyShield: () => createPrivacyShieldService(),
     });
     for await (const event of orch.chatStream({ userMessage: 'Hallo', sessionScope: 's-ok', userId: 'u1' })) {
       void event;
@@ -169,8 +169,8 @@ describe('#1547 — a blocked prompt mask fires no hook', () => {
         domainTools: [],
         nativeToolRegistry: new NativeToolRegistry(),
         turnHookRegistry: hooks.runner,
-        privacyGuard: () => ({
-          ...createPrivacyGuardService(),
+        privacyShield: () => ({
+          ...createPrivacyShieldService(),
           // The message passes; the replayed answer (after the hook) blocks.
           maskReplayedAnswer: async () => ({
             outcome: 'blocked' as const,

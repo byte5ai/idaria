@@ -14,7 +14,7 @@ import {
 } from '@idaria/orchestrator';
 
 import { recordForeignToolCall } from '../../platform/foreignToolMetrics.js';
-import { isForceGuarded } from '../privacyPosture.js';
+import { isForceShielded } from '../privacyPosture.js';
 import { bridgedToolError, type BridgeStage } from '../bridgedToolError.js';
 import { effectivePluginKind } from './agentSpec.js';
 import {
@@ -127,7 +127,7 @@ export interface PreviewChatServiceDeps {
   helperMaxTokens?: number;
   helperMaxIterations?: number;
   logger?: (...args: unknown[]) => void;
-  /** #1540 — read for `IDARIA_PRIVACY_FORCE_GUARDED`; a seam for tests. */
+  /** #1540 — read for `IDARIA_PRIVACY_FORCE_SHIELDED`; a seam for tests. */
   policyEnv?: NodeJS.ProcessEnv;
 }
 
@@ -196,16 +196,16 @@ export class PreviewChatService {
 
   private async *runTurnInScope(opts: RunTurnOptions, turnId: string): AsyncGenerator<PreviewChatEvent> {
     // #1540 — the preview's model loop has no Privacy Shield (no turn handle,
-    // no interning), even while a privacy guard runs. Under the org policy it
+    // no interning), even while a privacy shield runs. Under the org policy it
     // is refused before anything is stored or sent, like a CLI turn
     // (`CliChatAgent.refusedByPolicy`). Read per turn: the policy can change
     // without a restart of this service.
-    if (isForceGuarded(this.policyEnv)) {
+    if (isForceShielded(this.policyEnv)) {
       yield {
         type: 'error',
         code: PREVIEW_PRIVACY_REFUSED_CODE,
         message:
-          'IDARIA_PRIVACY_FORCE_GUARDED=true: the preview chat runs without the Privacy Shield and is disabled.',
+          'IDARIA_PRIVACY_FORCE_SHIELDED=true: the preview chat runs without the Privacy Shield and is disabled.',
       };
       return;
     }
@@ -451,7 +451,7 @@ function parseToolText(text: string): unknown {
 function defaultBuildHelper(opts: HelperBuildOptions): Askable {
   // ADR-0196 (#2241, Entscheidung nach Empfehlung, umkehrbar) — an operator
   // job outside the Privacy Shield, like the `LocalHelper` below; only
-  // IDARIA_PRIVACY_FORCE_GUARDED refuses it (the CLI agent before the spawn).
+  // IDARIA_PRIVACY_FORCE_SHIELDED refuses it (the CLI agent before the spawn).
   if (opts.cliModel) {
     return createCliHelper({
       ...(opts.markKernelBuilt ? { markKernelBuilt: opts.markKernelBuilt } : {}),

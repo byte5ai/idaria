@@ -10,7 +10,7 @@ import { parseRefreshSource, type RefreshFilter, type RefreshSource } from './re
  * Learned fast path — capture on the agent path.
  *
  * Observes one agent canvas turn (new canvas or in-place) and, when its
- * `done` is neither verifier-blocked nor an error, derives a plan candidate:
+ * `done` is neither fact-check-blocked nor an error, derives a plan candidate:
  * the rows published to ONE container came from exactly ONE learnable read
  * tool call (top-level or helper), the column map is known (the publish's
  * own `source` recipe, else the dataset's column paths), and the turn ran no
@@ -154,7 +154,7 @@ export function createTurnLearner(opts: TurnLearnerOptions): TurnLearner {
 
   /** Never throws; never logs the question. */
   async function commit(done: Extract<ChatStreamEvent, { type: 'done' }>): Promise<void> {
-    if (done.answerSource === 'verifier-blocked' || done.answerIsError === true) {
+    if (done.answerSource === 'fact-check-blocked' || done.answerIsError === true) {
       opts.log(`[fast-path] learned skip reason=blocked`);
       return;
     }

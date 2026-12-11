@@ -22,7 +22,7 @@ import type { SecretVault } from '../secrets/vault.js';
  *  `providerKeySettings` in settingsCatalog.ts and the OAuth token binding). */
 export const LLM_CREDENTIAL_SCOPES: readonly string[] = [
   '@idaria/orchestrator',
-  '@idaria/verifier',
+  '@idaria/fact-check',
   '@idaria/orchestrator-extras',
 ];
 

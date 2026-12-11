@@ -7,7 +7,7 @@ import type { CaptureDisclosure, EntityRef, PalaiaExcerpt } from '@idaria/plugin
  * The recorded turn of ONE user request that ran in several passes —
  * commit-on-delivery.
  *
- * A request the answer verifier may re-enter runs one pass per attempt: the
+ * A request the fact check may re-enter runs one pass per attempt: the
  * first run, a borderline resample, a correction retry. The user gets ONE
  * answer, so the request records one turn: the session-log row (and with it
  * the Knowledge-Graph turn and the next turn's verbatim context), the fact
@@ -15,14 +15,14 @@ import type { CaptureDisclosure, EntityRef, PalaiaExcerpt } from '@idaria/plugin
  * must hold the answer the user got. A pass cannot know that when it ends —
  * the verdict comes after it — so a pass whose ledger defers its record
  * (`ToolReplayLedger.defersTurnRecord`) writes nothing: it offers its row
- * here, and the verifier commits the row of the pass it delivers, or, when it
+ * here, and the fact check commits the row of the pass it delivers, or, when it
  * withholds the answer, of the pass its final verdict was about. Once.
  *
  * Before this, the first run wrote its row as soon as it ended and a re-entry
  * wrote none, so a delivered correction retry left the contradicted first
  * answer in every one of those places.
  *
- * A turn no re-entry can follow (no verifier, `shadow`, no retry or resample
+ * A turn no re-entry can follow (no fact check, `shadow`, no retry or resample
  * allowed, a canvas stream) has no request ledger and writes its record
  * inside the turn, exactly as before.
  */
@@ -34,7 +34,7 @@ export interface WrittenTurn {
   /** Stream only: the memory the answer was auto-promoted to. */
   readonly autoPromotedMkId?: string;
   /** Stream only: the save-as-memory excerpt of this pass's answer. Its model
-   *  call ran alongside the verifier instead of before it, so it reaches the
+   *  call ran alongside the fact check instead of before it, so it reaches the
    *  `done` that goes out through the commit. */
   readonly palaiaExcerpt?: PalaiaExcerpt;
   /** What the capture filter decided for the row. */

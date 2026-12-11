@@ -621,8 +621,8 @@ describe('channelApi/chatRouter — audit-log accuracy for every authenticated o
   });
 
   it('audits status "error" — never "ok" — for an in-band {type:"error"} event with no throw', async () => {
-    // The real orchestrator (and the verifier-wrapped orchestrator, when
-    // verifier mode is on) can yield a `{type:'error', message}` event on an
+    // The real orchestrator (and the fact-check-wrapped orchestrator, when
+    // fact check mode is on) can yield a `{type:'error', message}` event on an
     // already-open 200 stream WITHOUT throwing — the async iterator
     // completes normally. This is the exact bug class that hit issue #403:
     // nothing throws, so a naive "loop completed => audit ok" is wrong.

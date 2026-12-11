@@ -44,7 +44,7 @@ import { REQUEST_FAILED_TEXT } from '../src/routes/internalErrorAnswer.js';
  */
 
 const ORCH = '@idaria/orchestrator';
-const VERIFIER = '@idaria/verifier';
+const FACT_CHECK = '@idaria/fact-check';
 const EXTRAS = '@idaria/orchestrator-extras';
 
 interface Harness {
@@ -213,7 +213,7 @@ describe('admin providers route — GET /', () => {
   });
 
   it('lists providers + registry models and per-plugin assignments', async () => {
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }]);
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }]);
     const body = await getProviders(h);
     const anthropic = body.providers.find((p) => p.id === 'anthropic');
     const openai = body.providers.find((p) => p.id === 'openai');
@@ -254,7 +254,7 @@ describe('admin providers route — GET /', () => {
   });
 
   it('reports connected providers from the vault (canonical + legacy)', async () => {
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }]);
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }]);
     await h.vault.setMany(ORCH, {
       [providerApiKeyVaultKey('openai')]: 'sk-openai',
       anthropic_api_key: 'sk-ant-legacy', // legacy fallback counts for anthropic
@@ -265,7 +265,7 @@ describe('admin providers route — GET /', () => {
   });
 
   it('an empty vault is no_key, not merely "not connected"', async () => {
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }]);
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }]);
     const body = await getProviders(h);
     const anthropic = body.providers.find((p) => p.id === 'anthropic');
     assert.equal(anthropic?.status, 'no_key');
@@ -276,7 +276,7 @@ describe('admin providers route — GET /', () => {
     // This is the whole bug (OM-02/03/04): the dashboard said "VERBUNDEN"
     // purely because a string sat in the vault. `connected` must keep its old
     // meaning for back-compat, but `status` must tell the truth.
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }]);
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }]);
     await h.vault.setMany(ORCH, {
       [providerApiKeyVaultKey('anthropic')]: 'sk-ant-never-checked',
     });
@@ -291,7 +291,7 @@ describe('admin providers route — GET /', () => {
     // Load-bearing regression guard. If the listing endpoint ever probes, the
     // dashboard becomes slow, rate-limitable and dependent on the vendor being
     // up — the exact failure mode the cache exists to prevent.
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }]);
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }]);
     await h.vault.setMany(ORCH, {
       [providerApiKeyVaultKey('anthropic')]: 'sk-ant-never-checked',
       [providerApiKeyVaultKey('openai')]: 'sk-openai',
@@ -306,7 +306,7 @@ describe('admin providers route — GET /', () => {
     // OM-10b: `listModels()` returns providers in plugin ACTIVATION order, and
     // a key save re-registers the plugin's models — which used to move the
     // provider the operator just configured to the bottom of the list.
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }]);
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }]);
     const first = (await getProviders(h)).providers.map((p) => p.id);
     // Simulate the re-registration `reactivate()` performs after a key save:
     // the plugin's models are disposed and re-registered, landing at the END of
@@ -358,7 +358,7 @@ describe('admin providers route — POST /:id/verify', () => {
   }
 
   it('a failed vault read answers without its cause (#2735)', async () => {
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }], { probeStatus: 200 });
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }], { probeStatus: 200 });
     h.vault.get = () => Promise.reject(new Error('cause-marker'));
     assert.deepEqual(await verify(h, 'anthropic'), {
       status: 500,
@@ -367,7 +367,7 @@ describe('admin providers route — POST /:id/verify', () => {
   });
 
   it('a 200 probe yields verified + verifiedAt, and the next GET serves it from cache', async () => {
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }], {
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }], {
       probeStatus: 200,
     });
     await h.vault.setMany(ORCH, {
@@ -388,7 +388,7 @@ describe('admin providers route — POST /:id/verify', () => {
   });
 
   it('persists the verdict so it survives a cold cache (restart)', async () => {
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }], {
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }], {
       probeStatus: 200,
     });
     await h.vault.setMany(ORCH, {
@@ -406,7 +406,7 @@ describe('admin providers route — POST /:id/verify', () => {
   });
 
   it('a 401 probe yields invalid with an explanatory error', async () => {
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }], {
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }], {
       probeStatus: 401,
     });
     await h.vault.setMany(ORCH, {
@@ -432,7 +432,7 @@ describe('admin providers route — POST /:id/verify', () => {
   // payload entirely, so `verifyErrorCode === undefined` keeps meaning
   // "nothing to resolve" for both older and newer clients.
   it('omits verifyErrorCode entirely on every non-rejected provider', async () => {
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }], {
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }], {
       probeStatus: 200,
     });
     await h.vault.setMany(ORCH, {
@@ -452,7 +452,7 @@ describe('admin providers route — POST /:id/verify', () => {
   });
 
   it('a 500 probe stays unverified — an outage must not accuse the key', async () => {
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }], {
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }], {
       probeStatus: 503,
     });
     await h.vault.setMany(ORCH, {
@@ -464,7 +464,7 @@ describe('admin providers route — POST /:id/verify', () => {
   });
 
   it('reports no_key when nothing is stored, and 404 for an unknown provider', async () => {
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }]);
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }]);
     const empty = await verify(h, 'anthropic');
     assert.equal(empty.json['status'], 'no_key');
     assert.equal(h.probeCalls.length, 0);
@@ -477,7 +477,7 @@ describe('admin providers route — POST /:id/verify', () => {
   it('reflects a configured assignment', async () => {
     h = await makeHarness([
       { id: ORCH, config: { llm_provider: 'openai', orchestrator_model: 'gpt-5.5' } },
-      { id: VERIFIER },
+      { id: FACT_CHECK },
       { id: EXTRAS },
     ]);
     const body = await getProviders(h);
@@ -493,7 +493,7 @@ describe('admin providers route — POST /:id/verify', () => {
   it('reports what a stored class ref resolves to', async () => {
     h = await makeHarness([
       { id: ORCH, config: { llm_provider: 'anthropic', orchestrator_model: 'class:fast' } },
-      { id: VERIFIER },
+      { id: FACT_CHECK },
       { id: EXTRAS },
     ]);
     const body = await getProviders(h);
@@ -507,20 +507,20 @@ describe('admin providers route — POST /:id/verify', () => {
   it('resolves a legacy alias, and reports null when no model is stored', async () => {
     h = await makeHarness([
       { id: ORCH, config: { llm_provider: 'anthropic', orchestrator_model: 'opus' } },
-      { id: VERIFIER },
+      { id: FACT_CHECK },
       { id: EXTRAS },
     ]);
     const body = await getProviders(h);
     const orch = body.assignments.find((a) => a.pluginId === ORCH);
     assert.equal(orch?.model, 'opus');
     assert.equal(orch?.resolvedModel, 'claude-opus-5');
-    const verifier = body.assignments.find((a) => a.pluginId === VERIFIER);
-    assert.equal(verifier?.model, null);
-    assert.equal(verifier?.resolvedModel, null);
+    const factCheck = body.assignments.find((a) => a.pluginId === FACT_CHECK);
+    assert.equal(factCheck?.model, null);
+    assert.equal(factCheck?.resolvedModel, null);
   });
 
   it('lists each provider\'s class defaults, drawn from its own model list', async () => {
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }]);
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }]);
     const body = await getProviders(h);
     const anthropic = body.providers.find((p) => p.id === 'anthropic');
     assert.ok(anthropic?.classDefaults, 'classDefaults present');
@@ -612,7 +612,7 @@ describe('admin providers route — POST /assignment', () => {
   it('sets provider + model, disables routing for the orchestrator, rebuilds extras then the orchestrator', async () => {
     h = await makeHarness([
       { id: ORCH, config: { orchestrator_model: 'claude-opus-4-8', orchestrator_model_routing: 'true' } },
-      { id: VERIFIER },
+      { id: FACT_CHECK },
       { id: EXTRAS },
     ]);
     const { status, json } = await assign(h, {
@@ -633,7 +633,7 @@ describe('admin providers route — POST /assignment', () => {
   });
 
   it('answers dependent_rebuild_failed with dependentId + primaryApplied when only extras fails', async () => {
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }], {
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }], {
       reactivateThrowsFor: EXTRAS,
     });
     const { status, json } = await assign(h, {
@@ -652,7 +652,7 @@ describe('admin providers route — POST /assignment', () => {
   });
 
   it('answers primaryApplied: false when the orchestrator is left errored too', async () => {
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }], {
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }], {
       reactivateLeavesErrored: [EXTRAS, ORCH],
     });
     const { status, json } = await assign(h, {
@@ -676,7 +676,7 @@ describe('admin providers route — POST /assignment', () => {
   });
 
   it('answers rebuild_failed with primaryApplied: false when only the orchestrator is left errored', async () => {
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }], {
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }], {
       reactivateLeavesErrored: [ORCH],
     });
     const { status, json } = await assign(h, {
@@ -694,7 +694,7 @@ describe('admin providers route — POST /assignment', () => {
   });
 
   it('sets BOTH model keys for the extras plugin', async () => {
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }]);
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }]);
     const { status } = await assign(h, {
       pluginId: EXTRAS,
       provider: 'openai',
@@ -709,7 +709,7 @@ describe('admin providers route — POST /assignment', () => {
   it('keeps anthropic routing untouched on an anthropic assignment', async () => {
     h = await makeHarness([
       { id: ORCH, config: { orchestrator_model_routing: 'true' } },
-      { id: VERIFIER },
+      { id: FACT_CHECK },
       { id: EXTRAS },
     ]);
     const { status } = await assign(h, {
@@ -723,7 +723,7 @@ describe('admin providers route — POST /assignment', () => {
   });
 
   it('rejects a model that belongs to a different provider', async () => {
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }]);
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }]);
     const { status, json } = await assign(h, {
       pluginId: ORCH,
       provider: 'openai',
@@ -734,7 +734,7 @@ describe('admin providers route — POST /assignment', () => {
   });
 
   it('allows an unknown (custom/openai-compatible) model id', async () => {
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }]);
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }]);
     // A genuinely-unregistered model id passes through (custom/self-hosted).
     // (`mistral-large-latest` is now a first-class registry model, so it would
     // correctly mismatch provider 'openai-compatible' — see the Mistral test.)
@@ -749,7 +749,7 @@ describe('admin providers route — POST /assignment', () => {
   it('assigns a Mistral model by class ref, keeps the ref, disables routing', async () => {
     h = await makeHarness([
       { id: ORCH, config: { orchestrator_model_routing: 'true' } },
-      { id: VERIFIER },
+      { id: FACT_CHECK },
       { id: EXTRAS },
     ]);
     // #1083 — a deliberately chosen class ref is stored verbatim (like the
@@ -771,7 +771,7 @@ describe('admin providers route — POST /assignment', () => {
   });
 
   it('rejects a Mistral model assigned to the wrong provider', async () => {
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }]);
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }]);
     const { status, json } = await assign(h, {
       pluginId: ORCH,
       provider: 'openai',
@@ -791,7 +791,7 @@ describe('admin providers route — POST /assignment', () => {
           assistant_identity: 'Lucy',
         },
       },
-      { id: VERIFIER },
+      { id: FACT_CHECK },
       { id: EXTRAS },
     ]);
     const { status } = await assign(h, { pluginId: ORCH, provider: 'openai', model: 'gpt-5.5' });
@@ -804,7 +804,7 @@ describe('admin providers route — POST /assignment', () => {
   });
 
   it('normalises provider-qualified ids and aliases to the bare vendor id, keeps class refs', async () => {
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }]);
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }]);
     // provider-qualified id
     const qualified = await assign(h, { pluginId: ORCH, provider: 'openai', model: 'openai:gpt-5.5' });
     assert.equal(h.registry.get(ORCH)?.config['orchestrator_model'], 'gpt-5.5');
@@ -820,7 +820,7 @@ describe('admin providers route — POST /assignment', () => {
   });
 
   it('writes a class ref to BOTH model keys of the extras plugin', async () => {
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }]);
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }]);
     const { status, json } = await assign(h, {
       pluginId: EXTRAS,
       provider: 'openai',
@@ -834,7 +834,7 @@ describe('admin providers route — POST /assignment', () => {
   });
 
   it('rejects a class ref the provider cannot serve with any model', async () => {
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }]);
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }]);
     const { status, json } = await assign(h, {
       pluginId: ORCH,
       provider: 'no-such-provider',
@@ -847,7 +847,7 @@ describe('admin providers route — POST /assignment', () => {
   });
 
   it('400 for a non-LLM plugin, 404 for not-installed', async () => {
-    h = await makeHarness([{ id: VERIFIER }, { id: EXTRAS }]);
+    h = await makeHarness([{ id: FACT_CHECK }, { id: EXTRAS }]);
     const unknown = await assign(h, { pluginId: '@idaria/diagrams', provider: 'openai', model: 'gpt-5.5' });
     assert.equal(unknown.status, 400);
     assert.equal(unknown.json['code'], 'providers.unknown_plugin');
@@ -907,7 +907,7 @@ describe('admin providers route — live model discovery', () => {
       dropped: [{ modelId: 'claude-embed-1', reason: 'unclassified' }],
       at: '2026-09-08T12:00:00.000Z',
     }));
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }], { modelCatalogSync: sync });
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }], { modelCatalogSync: sync });
     const { status, json } = await refreshModels(h, 'anthropic');
     assert.equal(status, 200);
     assert.equal(json['status'], 'discovered');
@@ -924,7 +924,7 @@ describe('admin providers route — live model discovery', () => {
       dropped: [],
       at: '2026-09-08T12:00:00.000Z',
     }));
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }], { modelCatalogSync: sync });
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }], { modelCatalogSync: sync });
     const { status, json } = await refreshModels(h, 'openai');
     assert.equal(status, 200);
     assert.equal(json['status'], 'no-credentials');
@@ -932,21 +932,21 @@ describe('admin providers route — live model discovery', () => {
 
   it('404 for an unknown provider, 503 when discovery is not wired', async () => {
     const sync = fakeSync((providerId) => ({ providerId, status: 'discovered', models: 1, dropped: [], at: 'x' }));
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }], { modelCatalogSync: sync });
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }], { modelCatalogSync: sync });
     const unknown = await refreshModels(h, 'nope');
     assert.equal(unknown.status, 404);
     assert.equal(unknown.json['code'], 'providers.unknown_provider');
     assert.deepEqual(sync.calls, []);
     await h.close();
 
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }]);
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }]);
     const off = await refreshModels(h, 'anthropic');
     assert.equal(off.status, 503);
     assert.equal(off.json['code'], 'providers.discovery_unavailable');
   });
 
   it('GET / reports the provenance of a discovered model list', async () => {
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }]);
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }]);
     const before = await getProviders(h);
     const seedRow = before.providers.find((p) => p.id === 'anthropic') as Record<string, unknown> | undefined;
     assert.equal(seedRow?.['modelsSource'], undefined, 'seed list carries no provenance');
@@ -974,7 +974,7 @@ describe('admin providers route — live model discovery', () => {
       ...fakeSync(() => last),
       lastResult: (id: string) => (id === 'anthropic' ? last : undefined),
     };
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }], { modelCatalogSync: sync });
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }], { modelCatalogSync: sync });
     const { providers } = await getProviders(h);
     const anthropic = providers.find((p) => p.id === 'anthropic') as Record<string, unknown> | undefined;
     // Only `unclassified` counts — an `excluded` retired family is intended.
@@ -985,7 +985,7 @@ describe('admin providers route — live model discovery', () => {
 
   it('a verified key kicks off a background refresh for that provider', async () => {
     const sync = fakeSync((providerId) => ({ providerId, status: 'discovered', models: 1, dropped: [], at: 'x' }));
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }], { modelCatalogSync: sync });
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }], { modelCatalogSync: sync });
     await h.vault.setMany(ORCH, { 'provider:openai/api_key': 'sk-test' });
     const res = await fetch(`${h.baseUrl}/api/v1/admin/providers/openai/verify`, { method: 'POST' });
     assert.equal(res.status, 200);
@@ -1037,7 +1037,7 @@ describe('admin providers route — after a shadowing provider plugin is uninsta
   };
 
   it('still lists anthropic with its bundled models, and verify answers 200', async () => {
-    h = await makeHarness([{ id: ORCH }, { id: VERIFIER }, { id: EXTRAS }], {
+    h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }], {
       probeStatus: 200,
     });
     await h.vault.setMany(ORCH, {

@@ -286,7 +286,7 @@ describe('the answer egress (criterion 18)', () => {
 
 /**
  * The shield masks classified fields for the model whoever is present (the
- * REAL privacy-guard service, built orchestrator). Field rights per member
+ * REAL privacy-shield service, built orchestrator). Field rights per member
  * (bypass, restore, render, classification egress) are covered in
  * `fieldRights.test.ts`.
  */
@@ -335,7 +335,7 @@ describe('mask at entry with the privacy shield (criterion 18)', () => {
       nativeToolRegistry: new DistNativeToolRegistry(),
       agentId: 'mira',
       knowledgeGraph,
-      privacyGuard: () => countingService().service,
+      privacyShield: () => countingService().service,
     } as never);
     const { input, participants } = groupTurn(['a', 'b', 'c']);
     const result = await distTurnContext.runWithChatParticipants(participants as never, () =>

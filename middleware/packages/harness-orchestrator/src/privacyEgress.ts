@@ -1,12 +1,12 @@
 /**
- * Deferred privacy finalisation for turns the answer verifier wraps.
+ * Deferred privacy finalisation for turns the fact check wraps.
  *
  * A turn behind a Privacy Shield ends with `finalize`: the turn's surrogate
  * map, dataset store and C1 cache are dropped and the receipt row is written
  * (`turn_receipts`, idempotent on the turn id — it cannot be amended later).
- * The verifier runs AFTER the turn produced its answer, and its model
+ * The fact check runs AFTER the turn produced its answer, and its model
  * requests must use that same map and land in that same receipt. So a turn
- * run on the verifier's behalf does not finalize itself: it hands a
+ * run on the fact check's behalf does not finalize itself: it hands a
  * {@link PrivacyEgressContinuation} to the wrapper, which verifies through it
  * and then finalizes — exactly once, also when verification fails or the
  * client goes away.
@@ -16,16 +16,16 @@
  */
 
 import type { PrivacyReceipt } from '@idaria/plugin-api';
-import type { VerifierPrivacy } from '@idaria/verifier';
+import type { FactCheckPrivacy } from '@idaria/fact-check';
 
 import type { PrivacyTurnHandle } from './privacyHandle.js';
 
-/** Thrown by the verifier privacy view when masking cannot be guaranteed.
- *  The verifier stages catch it and send nothing. */
-export class VerifierEgressBlockedError extends Error {
+/** Thrown by the fact check privacy view when masking cannot be guaranteed.
+ *  The fact check stages catch it and send nothing. */
+export class FactCheckEgressBlockedError extends Error {
   constructor(reason: string) {
-    super(`[privacy] verifier request not sent — ${reason}`);
-    this.name = 'VerifierEgressBlockedError';
+    super(`[privacy] fact check request not sent — ${reason}`);
+    this.name = 'FactCheckEgressBlockedError';
   }
 }
 
@@ -42,14 +42,14 @@ export interface PrivacyEgressContinuation {
   /** The turn id — also the key of the turn's `turn_receipts` row. */
   readonly receiptId: string;
   /**
-   * The view the verifier sends through, bound to this turn's handle.
-   * `undefined` when the turn's answer is not model prose the verifier may
+   * The view the fact check sends through, bound to this turn's handle.
+   * `undefined` when the turn's answer is not model prose the fact check may
    * see: the privacy refusal, a server-rendered v4 answer whose model wrote no prose, or a
    * turn that recorded no wire view. The wrapper then skips verification.
    * For a server-rendered answer with prose, the view's answer is that prose
    * — never the rendered rows, real values its model never saw.
    */
-  readonly verifierPrivacy: VerifierPrivacy | undefined;
+  readonly factCheckPrivacy: FactCheckPrivacy | undefined;
   /**
    * `true` when the turn's answer is system data only: Privacy Shield v4
    * rendered it from the turn's tool results and the model wrote no prose
@@ -74,7 +74,7 @@ export interface PrivacyEgressContinuation {
 export function createPrivacyEgressContinuation(deps: {
   readonly handle: PrivacyTurnHandle;
   readonly receiptId: string;
-  /** The turn's wire view, or `undefined` when the verifier must skip. */
+  /** The turn's wire view, or `undefined` when the fact check must skip. */
   readonly wireView: TurnWireView | undefined;
   /** The answer is system data only (see the continuation's field). */
   readonly systemDataOnly?: boolean;
@@ -83,7 +83,7 @@ export function createPrivacyEgressContinuation(deps: {
 }): PrivacyEgressContinuation {
   const { handle } = deps;
   let settled: Promise<PrivacyReceipt | undefined> | undefined;
-  const verifierPrivacy: VerifierPrivacy | undefined =
+  const factCheckPrivacy: FactCheckPrivacy | undefined =
     deps.wireView === undefined
       ? undefined
       : {
@@ -93,24 +93,24 @@ export function createPrivacyEgressContinuation(deps: {
             // The wire view already went through the turn's policy, and a
             // second pass would read its placeholders as new values — so
             // nothing is masked. The request still leaves the process: a
-            // verifier-stage call over no new text books it in the receipt.
-            const result = await handle.maskUserPrompt('', { stage: 'verifier' });
+            // fact-check-stage call over no new text books it in the receipt.
+            const result = await handle.maskUserPrompt('', { stage: 'fact-check' });
             if (result.outcome === 'blocked') {
-              throw new VerifierEgressBlockedError(result.reason);
+              throw new FactCheckEgressBlockedError(result.reason);
             }
           },
           async projectForWire(
             text: string,
             identityValues: readonly string[],
           ): Promise<string> {
-            if (handle.projectVerifierText === undefined) {
-              throw new VerifierEgressBlockedError('projection unavailable');
+            if (handle.projectFactCheckText === undefined) {
+              throw new FactCheckEgressBlockedError('projection unavailable');
             }
-            const result = await handle.projectVerifierText(text, identityValues);
+            const result = await handle.projectFactCheckText(text, identityValues);
             // Anything but `masked` — including a provider that answers
             // `disabled` — means the text is not projected: never send it.
             if (result.outcome !== 'masked') {
-              throw new VerifierEgressBlockedError(
+              throw new FactCheckEgressBlockedError(
                 result.outcome === 'blocked' ? result.reason : 'projection unavailable',
               );
             }
@@ -120,11 +120,11 @@ export function createPrivacyEgressContinuation(deps: {
         };
   return {
     receiptId: deps.receiptId,
-    verifierPrivacy,
+    factCheckPrivacy,
     systemDataOnly: deps.systemDataOnly === true,
     async maskWouldAlter(text: string): Promise<boolean> {
       const result = await handle.maskUserPrompt(text, {
-        stage: 'verifier',
+        stage: 'fact-check',
         preview: true,
       });
       if (result.outcome === 'blocked') return true;

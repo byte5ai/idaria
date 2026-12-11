@@ -12,7 +12,7 @@ import {
   type RenderOutput,
 } from '@idaria/diagrams';
 import { createPrivacyTurnHandle, guardControlFlowResult } from '@idaria/orchestrator';
-import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield/dist/index.js';
 
 function stubService(
   render: (input: RenderInput) => Promise<RenderOutput>,
@@ -165,7 +165,7 @@ describe('DiagramTool — renderer failures keep foreign text off the model', ()
     assertLoggedUnderRef(out, logged, NAME);
   });
 
-  it('through the dispatch seam with the real privacy guard: no name, hint intact', async () => {
+  it('through the dispatch seam with the real privacy shield: no name, hint intact', async () => {
     // The seam redacts identity patterns, the deny-list and C1 when it is
     // configured — a name in running prose passes it, so it must not be in
     // the tool result in the first place.
@@ -173,7 +173,7 @@ describe('DiagramTool — renderer failures keep foreign text off the model', ()
       new DiagramRenderError(`Kroki mermaid/png responded 400: Syntax error near "${NAME}"`, 400),
     );
     const privacy = createPrivacyTurnHandle({
-      service: createPrivacyGuardService(),
+      service: createPrivacyShieldService(),
       sessionId: 'session-diagrams',
       turnId: 'turn-diagrams',
     });

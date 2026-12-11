@@ -161,7 +161,7 @@ describe('#2379 · the orchestrator freezes the speaker\'s zone', () => {
       nativeToolRegistry: new NativeToolRegistry(),
       nudgeRegistry: new InMemoryNudgeRegistry(),
       responseGuard: () => undefined,
-      privacyGuard: () => undefined,
+      privacyShield: () => undefined,
     };
     return buildOrchestratorForAgent(
       { agentId: 'solo', model: 'test', maxTokens: 256, maxToolIterations: 2 },

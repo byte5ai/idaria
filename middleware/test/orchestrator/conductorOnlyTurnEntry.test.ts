@@ -1,5 +1,5 @@
 // ADR-0423 — every turn entry of the orchestrator runs outside the Conductor
-// action scope: `runTurn` (the verifier and routines call it directly),
+// action scope: `runTurn` (the fact check and routines call it directly),
 // `chat` and `chatStream`. A turn a plugin starts from inside its action step
 // therefore reaches no `conductor_only` handler.
 

@@ -5,7 +5,7 @@
  * earlier answer. The turn's system hint now carries a data-free kernel note
  * whenever a replayed answer was masked, and only then.
  *
- * Real `Orchestrator` and real privacy-guard service over a scripted model;
+ * Real `Orchestrator` and real privacy-shield service over a scripted model;
  * the names are synthetic.
  */
 
@@ -14,12 +14,12 @@ import { describe, it } from 'node:test';
 
 import type { LlmRequest } from '@idaria/llm-provider';
 import type { PromptPiiDetector, PromptPiiSpan } from '@idaria/plugin-api';
-import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield/dist/index.js';
 
 import type { ChatTurnInput } from '../../packages/harness-channel-sdk/src/chatAgent.js';
 import { REPLAYED_ANSWER_MASKED_NOTE } from '../../packages/harness-orchestrator/src/replayedAnswerNote.js';
 import { REQUEST, drain, text, verifiedTurn } from '../_helpers/replayTurnFixture.js';
-import { approved } from '../_helpers/verifierVerdictFixtures.js';
+import { approved } from '../_helpers/factCheckVerdictFixtures.js';
 
 const NAME = 'Gaius Beispielius';
 
@@ -51,12 +51,12 @@ function systemText(request: LlmRequest | undefined): string {
 }
 
 function guardedTurn() {
-  const service = createPrivacyGuardService({ c1Detector: namesC1(NAME) });
+  const service = createPrivacyShieldService({ c1Detector: namesC1(NAME) });
   return verifiedTurn({
     responses: [text('Hier ist die Tabelle.')],
     verdicts: [approved()],
     mode: 'shadow',
-    orchestrator: { privacyGuard: () => service },
+    orchestrator: { privacyShield: () => service },
   });
 }
 

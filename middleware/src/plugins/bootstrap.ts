@@ -29,7 +29,7 @@ const MEMORY_TOOL_ID = '@idaria/memory';
 const MEMORY_POSTGRES_ID = '@idaria/memory-postgres';
 const ORCHESTRATOR_TOOL_ID = '@idaria/orchestrator';
 const ORCHESTRATOR_EXTRAS_TOOL_ID = '@idaria/orchestrator-extras';
-const VERIFIER_TOOL_ID = '@idaria/verifier';
+const FACT_CHECK_TOOL_ID = '@idaria/fact-check';
 /** The canvas orchestrator — a standalone plugin (Hub / ZIP upload), not a
  *  built-in. Named here only as a key-mirror target. */
 const UI_ORCHESTRATOR_TOOL_ID = '@idaria/ui-orchestrator';
@@ -351,7 +351,7 @@ export async function runLegacyBootstrap(deps: BootstrapDeps): Promise<void> {
   await bootstrapEmbeddingsFromEnv(deps);
   await bootstrapKnowledgeGraphFromEnv(deps);
   await bootstrapOrchestratorExtrasFromEnv(deps);
-  await bootstrapVerifierFromEnv(deps);
+  await bootstrapFactCheckFromEnv(deps);
   await bootstrapOrchestratorFromEnv(deps);
   // Canvas plugin makes its own ctx.llm call but has no provider key of its own
   // — mirror the orchestrator's keys into its scope (must run AFTER the
@@ -460,7 +460,7 @@ async function reconcileBuiltInOptOuts(
  * doesn't already have one. write-before-clear (Rule #37) — vault gets the
  * value first, then the config entry is re-registered without it.
  *
- * Used by `bootstrapOrchestratorExtrasFromEnv`, `bootstrapVerifierFromEnv`,
+ * Used by `bootstrapOrchestratorExtrasFromEnv`, `bootstrapFactCheckFromEnv`,
  * and `bootstrapOrchestratorFromEnv`. Same logic, three call sites — DRY
  * via this helper.
  */
@@ -1201,65 +1201,65 @@ async function bootstrapOrchestratorExtrasFromEnv(
 }
 
 // ---------------------------------------------------------------------------
-// Verifier (infrastructure built-in, optional Anthropic key + opt-in flag →
+// Fact check (infrastructure built-in, optional Anthropic key + opt-in flag →
 // always auto-install)
 // ---------------------------------------------------------------------------
 
 /**
- * Seeds `@idaria/verifier` into the registry on first boot,
- * migrating the legacy ANTHROPIC_API_KEY / VERIFIER_ENABLED /
- * VERIFIER_MODE / VERIFIER_MODEL / VERIFIER_MAX_CLAIMS /
- * VERIFIER_AMOUNT_TOLERANCE / VERIFIER_MAX_RETRIES /
- * VERIFIER_RESAMPLE_ON_BORDERLINE / GRAPH_TENANT_ID
+ * Seeds `@idaria/fact-check` into the registry on first boot,
+ * migrating the legacy ANTHROPIC_API_KEY / FACT_CHECK_ENABLED /
+ * FACT_CHECK_MODE / FACT_CHECK_MODEL / FACT_CHECK_MAX_CLAIMS /
+ * FACT_CHECK_AMOUNT_TOLERANCE / FACT_CHECK_MAX_RETRIES /
+ * FACT_CHECK_RESAMPLE_ON_BORDERLINE / GRAPH_TENANT_ID
  * env vars into per-plugin config so the plugin's activate() (S+9.3
  * sub-commit 2b) can build the pipeline via `ctx.config.get` instead
  * of reading env directly.
  *
- * **Always registers**, even when `VERIFIER_ENABLED` is false or
+ * **Always registers**, even when `FACT_CHECK_ENABLED` is false or
  * `ANTHROPIC_API_KEY` is empty. The plugin's activate() handles both
- * cases (logs + skips publishing `verifier@1`); leaving the entry
- * un-registered would lock the operator out of toggling the verifier
+ * cases (logs + skips publishing `factCheck@1`); leaving the entry
+ * un-registered would lock the operator out of toggling the fact check
  * later through the install UI.
  *
  * Idempotent: once the registry entry exists we never overwrite the
  * operator's settings.
  */
-export async function bootstrapVerifierFromEnv(
+export async function bootstrapFactCheckFromEnv(
   deps: BootstrapDeps,
 ): Promise<void> {
   const log = deps.log ?? ((m) => console.log(m));
 
   // S+12.6: migrate pre-S+12.6 anthropic_api_key from config to vault.
-  await migrateAnthropicKeyToVault(deps, VERIFIER_TOOL_ID, log);
+  await migrateAnthropicKeyToVault(deps, FACT_CHECK_TOOL_ID, log);
   // Phase 4: copy legacy vault key → provider:anthropic/api_key (non-destructive).
-  await migrateAnthropicKeyToCanonical(deps, VERIFIER_TOOL_ID, log);
+  await migrateAnthropicKeyToCanonical(deps, FACT_CHECK_TOOL_ID, log);
 
-  if (deps.registry.has(VERIFIER_TOOL_ID)) return;
-  if (isOptedOut(deps, VERIFIER_TOOL_ID, log)) return;
+  if (deps.registry.has(FACT_CHECK_TOOL_ID)) return;
+  if (isOptedOut(deps, FACT_CHECK_TOOL_ID, log)) return;
 
-  const catalogEntry = deps.catalog.get(VERIFIER_TOOL_ID);
+  const catalogEntry = deps.catalog.get(FACT_CHECK_TOOL_ID);
   if (!catalogEntry) {
     log(
-      `[bootstrap] cannot migrate ${VERIFIER_TOOL_ID}: not in plugin catalog (built-in package not picked up?)`,
+      `[bootstrap] cannot migrate ${FACT_CHECK_TOOL_ID}: not in plugin catalog (built-in package not picked up?)`,
     );
     return;
   }
 
   // Phase 4: env key seeds the provider-namespaced canonical vault key.
   if (deps.config.ANTHROPIC_API_KEY) {
-    await deps.vault.setMany(VERIFIER_TOOL_ID, {
+    await deps.vault.setMany(FACT_CHECK_TOOL_ID, {
       [providerApiKeyVaultKey('anthropic')]: deps.config.ANTHROPIC_API_KEY,
     });
   }
 
   const config: Record<string, unknown> = {};
-  config['verifier_enabled'] = deps.config.VERIFIER_ENABLED ? 'true' : 'false';
-  config['verifier_mode'] = deps.config.VERIFIER_MODE;
-  config['verifier_model'] = deps.config.VERIFIER_MODEL;
-  config['verifier_max_claims'] = deps.config.VERIFIER_MAX_CLAIMS;
-  config['verifier_amount_tolerance'] = deps.config.VERIFIER_AMOUNT_TOLERANCE;
-  config['verifier_max_retries'] = deps.config.VERIFIER_MAX_RETRIES;
-  config['verifier_resample_on_borderline'] = deps.config.VERIFIER_RESAMPLE_ON_BORDERLINE
+  config['fact_check_enabled'] = deps.config.FACT_CHECK_ENABLED ? 'true' : 'false';
+  config['fact_check_mode'] = deps.config.FACT_CHECK_MODE;
+  config['fact_check_model'] = deps.config.FACT_CHECK_MODEL;
+  config['fact_check_max_claims'] = deps.config.FACT_CHECK_MAX_CLAIMS;
+  config['fact_check_amount_tolerance'] = deps.config.FACT_CHECK_AMOUNT_TOLERANCE;
+  config['fact_check_max_retries'] = deps.config.FACT_CHECK_MAX_RETRIES;
+  config['fact_check_resample_on_borderline'] = deps.config.FACT_CHECK_RESAMPLE_ON_BORDERLINE
     ? 'true'
     : 'false';
   if (deps.config.GRAPH_TENANT_ID) {
@@ -1267,7 +1267,7 @@ export async function bootstrapVerifierFromEnv(
   }
 
   await deps.registry.register({
-    id: VERIFIER_TOOL_ID,
+    id: FACT_CHECK_TOOL_ID,
     installed_version: catalogEntry.plugin.version,
     installed_at: new Date().toISOString(),
     status: 'active',
@@ -1276,7 +1276,7 @@ export async function bootstrapVerifierFromEnv(
   });
 
   log(
-    `[bootstrap] ⚐ auto-installed ${VERIFIER_TOOL_ID} (verifier_enabled=${deps.config.VERIFIER_ENABLED ? 'true' : 'false'}, mode=${deps.config.VERIFIER_MODE}, anthropic_api_key=${deps.config.ANTHROPIC_API_KEY ? '(set)' : '(unset → verifier@1 capability not published)'})`,
+    `[bootstrap] ⚐ auto-installed ${FACT_CHECK_TOOL_ID} (fact_check_enabled=${deps.config.FACT_CHECK_ENABLED ? 'true' : 'false'}, mode=${deps.config.FACT_CHECK_MODE}, anthropic_api_key=${deps.config.ANTHROPIC_API_KEY ? '(set)' : '(unset → factCheck@1 capability not published)'})`,
   );
 }
 

@@ -772,11 +772,11 @@ describe('consultation broker', () => {
     assert.deepEqual(calls.map((c) => c.outcome), ['undelivered_part']);
   });
 
-  it('ADR-0379: what B\'s guard or verifier refused is never posted as B\'s words', async () => {
+  it('ADR-0379: what B\'s guard or fact check refused is never posted as B\'s words', async () => {
     const memoryKnowledge: DiscretionLabel = { kind: 'context', key: 'members:abc', readers: salesReaders };
     const refusals: Partial<SemanticAnswer>[] = [
       { speaker: { kind: 'system' } },
-      { answerSource: 'verifier-blocked', answerIsError: true },
+      { answerSource: 'fact-check-blocked', answerIsError: true },
     ];
     for (const extra of refusals) {
       for (const level of ['full', 'redacted'] as const) {

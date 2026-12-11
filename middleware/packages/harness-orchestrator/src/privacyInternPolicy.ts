@@ -22,7 +22,7 @@
  *
  * SECURITY NOTE — keep this list deliberately narrow. Add a tool here ONLY if
  * its result is the agent's own operational state or self-produced output with
- * no external/PII payload. When in doubt, leave it guarded (interned).
+ * no external/PII payload. When in doubt, leave it shielded (interned).
  *
  * Deliberately NOT exempt (still interned — they can carry external/PII data):
  *   - `query_knowledge_graph` — recall of consolidated knowledge that can
@@ -43,7 +43,7 @@ export const INTERN_EXEMPT_TOOLS: ReadonlySet<string> = new Set([
   'memory',
   // Stored-process CRUD — query templates + entity-set names are scaffolding,
   // not customer rows. The actual data fetch happens later in `dynamics_query`
-  // (still guarded).
+  // (still shielded).
   'query_processes',
   'run_stored_process',
   'write_process',
@@ -83,7 +83,7 @@ export const PLUGIN_PROVIDED_EXEMPT_TOOLS: ReadonlyMap<string, string> = new Map
 
 /**
  * Exempt tools whose handler still runs on the user's restored values
- * (#1544), like every guarded tool: what they produce goes to the user as a
+ * (#1544), like every shielded tool: what they produce goes to the user as a
  * file or an image, so it must carry the real names, not the placeholders
  * the model wrote. Every other exempt tool runs on the model's input as
  * written (attachments keep placeholders); `memory` and the stored-process
@@ -273,7 +273,7 @@ export function isPromptMaskedUploadCall(
  * intern (`internToolResultV4` threw). Every seam that interns fails closed —
  * the orchestrator's dispatch, `LocalHelper`, `ToolDispatchService` and the
  * MCP input-card replay: the raw result never reaches the model, on a
- * verifier re-entry's replay neither (`toolReplayLedger.ts`).
+ * fact check re-entry's replay neither (`toolReplayLedger.ts`).
  *
  * Kernel-authored and PII-free (it names only the tool), with the `Error:`
  * prefix the tool-result assembly reads to mark the block as an error. The

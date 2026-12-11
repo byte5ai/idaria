@@ -1,5 +1,5 @@
 /**
- * #2301 / ADR-0268 — a CLI helper asked inside a guarded turn works under
+ * #2301 / ADR-0268 — a CLI helper asked inside a shielded turn works under
  * the calling turn's handle like the main turn: it gets the v4 verb tools
  * (served by that handle, never the render tool), its tool inputs have the
  * prompt surrogates restored and its results are re-masked.

@@ -16,25 +16,25 @@ import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield/dist/index.js';
 import {
   countUnresolvedForms,
   findResidualRealValues,
   isReservedSurrogateShape,
   resolvePromptPseudonyms,
-} from '@idaria/plugin-privacy-guard/dist/promptSurrogates.js';
+} from '@idaria/plugin-privacy-shield/dist/promptSurrogates.js';
 import {
   CUSTOM_PATTERNS_CONFIG_KEY,
   CUSTOM_TERMS_CONFIG_KEY,
   MASK_USER_PROMPT_CONFIG_KEY,
-} from '@idaria/plugin-privacy-guard/dist/service.js';
+} from '@idaria/plugin-privacy-shield/dist/service.js';
 import {
   createBaselineDetector,
   createCustomTermsDetector,
   maskPrompt,
-} from '@idaria/plugin-privacy-guard/dist/promptMask.js';
-import { createPromptPseudonymMap } from '@idaria/plugin-privacy-guard/dist/v4/pseudonym.js';
-import type { PseudonymMap } from '@idaria/plugin-privacy-guard/dist/v4/types.js';
+} from '@idaria/plugin-privacy-shield/dist/promptMask.js';
+import { createPromptPseudonymMap } from '@idaria/plugin-privacy-shield/dist/v4/pseudonym.js';
+import type { PseudonymMap } from '@idaria/plugin-privacy-shield/dist/v4/types.js';
 
 import { loadManifestFromPath } from '../src/plugins/manifestLoader.js';
 
@@ -48,7 +48,7 @@ function mapOf(pairs: ReadonlyArray<readonly [string, string]>): PseudonymMap {
 }
 
 function serviceWith(config: Record<string, string>) {
-  return createPrivacyGuardService({ readConfig: (key: string) => config[key] });
+  return createPrivacyShieldService({ readConfig: (key: string) => config[key] });
 }
 
 describe('#1529 deny-list term inside the shield placeholder', () => {
@@ -156,7 +156,7 @@ describe('#1528 tolerant pseudonym restore', () => {
     const restated = `Das war am ${surrogate[3]!}-${surrogate[2]!}-${surrogate[1]!}.`;
     assert.equal(await svc.countUnresolvedSurrogates!('t', restated), 1);
     assert.equal(await svc.countUnresolvedSurrogates!('t', restated, notice), 1);
-    // A date nobody can read: fail-closed hit for the verifier only.
+    // A date nobody can read: fail-closed hit for the fact check only.
     const unreadable = 'Das Datum 31.02.1970 gibt es nicht.';
     assert.equal(await svc.countUnresolvedSurrogates!('t', unreadable), 1);
     assert.equal(await svc.countUnresolvedSurrogates!('t', unreadable, notice), 0);
@@ -264,7 +264,7 @@ describe('#1528 one surrogate per value, none re-masked', () => {
 describe('#1525 custom_patterns is a multi-line setup field', () => {
   it('the manifest marks custom_patterns multiline', () => {
     const manifest = readFileSync(
-      join(HERE, '..', 'packages', 'harness-plugin-privacy-guard', 'manifest.yaml'),
+      join(HERE, '..', 'packages', 'harness-plugin-privacy-shield', 'manifest.yaml'),
       'utf8',
     );
     const block = manifest.slice(manifest.indexOf(`- key: "${CUSTOM_PATTERNS_CONFIG_KEY}"`));
@@ -274,7 +274,7 @@ describe('#1525 custom_patterns is a multi-line setup field', () => {
 
   it('the store catalog carries the flag to the edit form', async () => {
     const entry = await loadManifestFromPath(
-      join(HERE, '..', 'packages', 'harness-plugin-privacy-guard', 'manifest.yaml'),
+      join(HERE, '..', 'packages', 'harness-plugin-privacy-shield', 'manifest.yaml'),
     );
     const fields = entry?.plugin.setup_fields ?? [];
     const byKey = new Map(fields.map((f) => [f.key, f]));

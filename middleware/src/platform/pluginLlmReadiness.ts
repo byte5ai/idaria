@@ -55,7 +55,7 @@ export interface LlmPluginDesc {
    *  inherited provider is resolved once per `activate()`. */
   readonly inheritsProviderFrom?: string;
   /** The plugin whose `activate()` captures this plugin's published services
-   *  (`verifier`, `factExtractor`, `contextRetriever`, …) eagerly. Rebuilding
+   *  (`factCheck`, `factExtractor`, `contextRetriever`, …) eagerly. Rebuilding
    *  this plugin must rebuild THAT one afterwards, or it keeps serving the old,
    *  torn-down instances until a restart (#1394). See `rebuildOrder` in
    *  `providerDependents.ts`. */
@@ -72,14 +72,14 @@ export const LLM_PLUGINS: ReadonlyArray<LlmPluginDesc> = [
     extraOnNonAnthropic: { orchestrator_model_routing: 'false' },
   },
   {
-    id: '@idaria/verifier',
-    label: 'Verifier',
-    modelKeys: ['verifier_model'],
-    // #1583 — the verifier cannot run on the subscription CLI: it refuses
+    id: '@idaria/fact-check',
+    label: 'Fact check',
+    modelKeys: ['fact_check_model'],
+    // #1583 — the fact check cannot run on the subscription CLI: it refuses
     // `claude-cli` before asking the kernel provider pool (ADR-0215) and never
-    // publishes `verifier@1` there. The assignment is refused.
+    // publishes `factCheck@1` there. The assignment is refused.
     rejectsSubscriptionCli: true,
-    // The orchestrator captures the `verifier` bundle in its own activate().
+    // The orchestrator captures the `factCheck` bundle in its own activate().
     capturedBy: '@idaria/orchestrator',
   },
   {

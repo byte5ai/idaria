@@ -442,7 +442,7 @@ export type PluginKind =
    *  an agent; the operator creates agents OF the blueprint. Installing it
    *  needs a confirmation. */
   | 'blueprint'
-  /** Infrastructure of idaria itself (agent runtime, verifier, fast lane,
+  /** Infrastructure of idaria itself (agent runtime, fact check, fast lane,
    *  memory system, Conductor …). Never attached to an agent; installing it
    *  needs a confirmation. */
   | 'system-function'

@@ -1,7 +1,7 @@
 /**
  * #1359 — rebuild the LLM plugins whose class-ref model moved under them.
  *
- * The orchestrator, verifier and extras resolve their configured model ref
+ * The orchestrator, fact check and extras resolve their configured model ref
  * ONCE, in `activate()` (`resolveConfiguredModel`). A class ref
  * (`class:frontier`, the orchestrator's default) resolves to whatever the
  * catalog names as that class's default at that moment. At boot the plugins
@@ -18,7 +18,7 @@
  * on an older generation, (b) runs on that provider and (c) follows a class
  * ref. A plugin that activated AFTER the discovery run (the run finished
  * first) carries the current generation and is left alone. The rebuild order
- * is the capture order (`rebuildOrder`): extras and verifier before the
+ * is the capture order (`rebuildOrder`): extras and fact check before the
  * orchestrator that captures them.
  *
  * #1083 shipped and then withdrew an automatic reactivation like this one,
@@ -26,7 +26,7 @@
  * domain tools (re-bound on every activation since #1406, key-less boot
  * included); a late boot run could race the kernel's hydration (`ready`
  * gates every rebuild); a failed activation was logged as success (the status
- * is read after each rebuild); and rebuilding the verifier or extras alone
+ * is read after each rebuild); and rebuilding the fact check or extras alone
  * changed nothing for the orchestrator holding them (`rebuildOrder`).
  */
 import { isClassRef } from '@idaria/llm-provider';
@@ -42,7 +42,7 @@ import {
 import { rebuildOrder } from './providerDependents.js';
 
 /** A plugin's own model default when its model keys are unset. Only class refs
- *  matter here; the verifier and extras default to concrete vendor ids. */
+ *  matter here; the fact check and extras default to concrete vendor ids. */
 const CLASS_REF_DEFAULTS: Readonly<Record<string, string>> = {
   '@idaria/orchestrator': DEFAULT_ORCHESTRATOR_MODEL,
 };

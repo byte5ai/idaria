@@ -18,7 +18,7 @@
  * secrets writes in routes/runtime.ts.
  *
  * #1394 — the capture also runs the other way: a write to extras (or the
- * verifier) rebuilds that plugin, and the orchestrator then still holds the
+ * fact check) rebuilds that plugin, and the orchestrator then still holds the
  * torn-down instances. So the plugin that captures a rebuilt one is rebuilt
  * after it ({@link rebuildOrder}); the settings PATCH, which reactivates
  * several scopes at once, sorts by the same rule.

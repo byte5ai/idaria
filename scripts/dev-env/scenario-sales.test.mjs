@@ -20,11 +20,11 @@ function mockKernel({ connectorVersion = '0.9.0', crmInstalled = true, catalogCr
   const installed = [
     { id: '@idaria/integration-odoo', installed_version: connectorVersion },
     ...(crmInstalled ? [{ id: '@idaria/agent-odoo-crm', installed_version: '0.1.0', status: crmStatus, last_activation_error: crmStatus === 'active' ? null : 'toolkit not published' }] : []),
-    { id: '@idaria/plugin-privacy-guard', installed_version: '1.0.0' },
+    { id: '@idaria/plugin-privacy-shield', installed_version: '1.0.0' },
   ];
   const catalog = [
     ...(catalogCrm ? [{ id: '@idaria/agent-odoo-crm', capability: 'x' }] : []),
-    { id: '@idaria/plugin-privacy-guard', capability: 'y' },
+    { id: '@idaria/plugin-privacy-shield', capability: 'y' },
   ];
   const server = createServer((req, res) => {
     const chunks = [];
@@ -90,7 +90,7 @@ test('builds both agents, the team edge and only the CRM fields', async () => {
   assert.equal(code, 0, out);
   const put = (path) => kernel.requests.find((r) => r.method === 'PUT' && r.path === path);
   assert.ok(put('/api/v1/operator/agents/vertrieb/team/members/chancenbert'), 'team edge');
-  assert.deepEqual(put('/api/v1/operator/agents/chancenbert/plugins').body.plugins.map((p) => p.id), ['@idaria/agent-odoo-crm', '@idaria/plugin-privacy-guard']);
+  assert.deepEqual(put('/api/v1/operator/agents/chancenbert/plugins').body.plugins.map((p) => p.id), ['@idaria/agent-odoo-crm', '@idaria/plugin-privacy-shield']);
   assert.equal(put('/api/v1/operator/agents/chancenbert/plugins').body.confirmBroadReach, true);
   assert.deepEqual(put('/api/v1/operator/agents/vertrieb/plugins').body.plugins, []);
   for (const slug of ['vertrieb', 'chancenbert']) {

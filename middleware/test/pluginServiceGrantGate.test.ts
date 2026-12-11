@@ -661,7 +661,7 @@ describe('declaredServiceNames', () => {
 describe('services.get — kernel-only names (privacyFieldSamples)', () => {
   const samples = { fieldSampleForAdmin: (): string[] => ['Jonas Weber'] };
 
-  it('lists the privacy guard field-sample service as kernel-only', () => {
+  it('lists the privacy shield field-sample service as kernel-only', () => {
     assert.ok(KERNEL_ONLY_SERVICE_NAMES.has(PRIVACY_FIELD_SAMPLES_SERVICE_NAME));
     assert.equal(PRIVACY_FIELD_SAMPLES_SERVICE_NAME, 'privacyFieldSamples');
   });

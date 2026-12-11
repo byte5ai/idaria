@@ -1,9 +1,9 @@
 /**
- * Issue #438 acceptance: "API chat responses pass through privacy-guard PII
+ * Issue #438 acceptance: "API chat responses pass through privacy-shield PII
  * masking the same way other channels' responses do — test asserts masking
  * actually ran (not just that the plugin was called)."
  *
- * Exercises the REAL orchestrator turn pipeline and the REAL privacy-guard
+ * Exercises the REAL orchestrator turn pipeline and the REAL privacy-shield
  * service (same construction as `test/orchestrator/promptMaskPipeline.test.ts`
  * — the established pattern in this repo for "real orchestrator, fake LLM")
  * wired through `createApiChatRouter`'s `core.handleTurnStream` seam, exactly
@@ -24,7 +24,7 @@ import type {
   LlmStreamEvent,
 } from '@idaria/llm-provider';
 import { NativeToolRegistry } from '@idaria/orchestrator';
-import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield/dist/index.js';
 
 import { createApiKeyStore } from '../../packages/harness-api-key-auth/src/apiKeyStore.js';
 import { createAuditLog } from '../../packages/harness-api-key-auth/src/auditLog.js';
@@ -46,9 +46,9 @@ const providerCapabilities = {
 const RAW_EMAIL = 'anna.schmidt@firma.de';
 const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
 
-/** The privacy-guard service with the #361 user-prompt-masking flag forced on. */
-function maskingService(): ReturnType<typeof createPrivacyGuardService> {
-  return createPrivacyGuardService({
+/** The privacy-shield service with the #361 user-prompt-masking flag forced on. */
+function maskingService(): ReturnType<typeof createPrivacyShieldService> {
+  return createPrivacyShieldService({
     readConfig: (key: string) => (key === 'mask_user_prompt' ? 'on' : undefined),
   });
 }
@@ -91,7 +91,7 @@ function parseNdjson(body: string): Array<Record<string, unknown>> {
     .map((line) => JSON.parse(line) as Record<string, unknown>);
 }
 
-describe('channelApi/chatRouter — real orchestrator + real privacy-guard', () => {
+describe('channelApi/chatRouter — real orchestrator + real privacy-shield', () => {
   let client: InProcessClient;
   const baseUrl = '/chat';
   let apiKeys: ReturnType<typeof createApiKeyStore>;
@@ -110,7 +110,7 @@ describe('channelApi/chatRouter — real orchestrator + real privacy-guard', () 
       maxToolIterations: 3,
       domainTools: [],
       nativeToolRegistry: new NativeToolRegistry(),
-      privacyGuard: () => maskingService(),
+      privacyShield: () => maskingService(),
     } as ConstructorParameters<typeof Orchestrator>[0]);
 
     const app = express();

@@ -121,10 +121,10 @@ test('a pinned default that returns undefined still fails fast', () => {
   assert.throws(
     () =>
       resolveModelRefStrict('class:fast', 'ghost', {
-        configKey: 'verifier_model',
+        configKey: 'fact_check_model',
         pinnedClassDefault: () => undefined,
       }),
-    /verifier_model/,
+    /fact_check_model/,
   );
 });
 

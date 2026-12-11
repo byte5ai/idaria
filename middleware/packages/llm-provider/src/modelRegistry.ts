@@ -49,14 +49,14 @@ export type { ModelClass, ModelInfo, ModelRole, ProviderId };
 const RAW_MODELS: ReadonlyArray<ModelInfo> = [];
 
 /** Default class per functional role. Chosen to match the historical config
- *  defaults (orchestrator/helper = Opus = frontier; classifier/verifier =
+ *  defaults (orchestrator/helper = Opus = frontier; classifier/fact-check =
  *  Haiku = fast) so role→class→model resolution is a no-op for the Anthropic
  *  default path. */
 export const ROLE_DEFAULT_CLASS: Readonly<Record<ModelRole, ModelClass>> = {
   orchestrator: 'frontier',
   helper: 'frontier',
   classifier: 'fast',
-  verifier: 'fast',
+  factCheck: 'fast',
   codegen: 'frontier',
   preview: 'balanced',
 };

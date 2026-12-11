@@ -1,7 +1,7 @@
 /**
  * #361 — orchestrator-level end-to-end assertions for free-text user-prompt
  * PII masking. Complements `test/privacyPromptMask.test.ts` (engine/service
- * units) by exercising the REAL turn pipeline with the REAL privacy-guard
+ * units) by exercising the REAL turn pipeline with the REAL privacy-shield
  * service and the REAL FactExtractor:
  *
  *   1. flag on → the outgoing LLM params of the MAIN call AND of the
@@ -37,12 +37,12 @@ import {
 import type {
   FactIngest,
   KnowledgeGraph,
-  PrivacyGuardService,
+  PrivacyShieldService,
   PromptPiiDetector,
   PromptPiiSpan,
   TurnIngest,
 } from '@idaria/plugin-api';
-import { createPrivacyGuardService } from '@idaria/plugin-privacy-guard/dist/index.js';
+import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield/dist/index.js';
 import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
 const providerCapabilities = {
@@ -57,9 +57,9 @@ const providerCapabilities = {
 const RAW_EMAIL = 'anna.schmidt@firma.de';
 const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
 
-/** The privacy-guard service with the #361 flag forced ON. */
-function maskingService(): ReturnType<typeof createPrivacyGuardService> {
-  return createPrivacyGuardService({
+/** The privacy-shield service with the #361 flag forced ON. */
+function maskingService(): ReturnType<typeof createPrivacyShieldService> {
+  return createPrivacyShieldService({
     readConfig: (key: string) => (key === 'mask_user_prompt' ? 'on' : undefined),
   });
 }
@@ -198,7 +198,7 @@ describe('#361 prompt masking — orchestrator pipeline', () => {
       factExtractor: new FactExtractor({ llm: factLlm(factRequests), graph }),
       // ADR-0428 — the agent's automatic memory switch is on.
       memoryExtractionAllowed: () => Promise.resolve(true),
-      privacyGuard: () => maskingService(),
+      privacyShield: () => maskingService(),
     });
 
     const result = await orch.runTurn({
@@ -288,7 +288,7 @@ describe('#361 prompt masking — orchestrator pipeline', () => {
       domainTools: [],
       nativeToolRegistry: new NativeToolRegistry(),
       contextRetriever,
-      privacyGuard: () => maskingService(),
+      privacyShield: () => maskingService(),
     });
 
     const result = await orch.runTurn({
@@ -337,7 +337,7 @@ describe('#361 prompt masking — orchestrator pipeline', () => {
       nativeToolRegistry: new NativeToolRegistry(),
       contextRetriever,
       // No `mask_user_prompt` in the config; C1 finds names.
-      privacyGuard: () => createPrivacyGuardService({ c1Detector: namesC1(RAW_NAME) }),
+      privacyShield: () => createPrivacyShieldService({ c1Detector: namesC1(RAW_NAME) }),
     });
 
     const result = await orch.runTurn({
@@ -385,7 +385,7 @@ describe('#361 prompt masking — orchestrator pipeline', () => {
       maxToolIterations: 3,
       domainTools: [],
       nativeToolRegistry: new NativeToolRegistry(),
-      privacyGuard: () => maskingService(),
+      privacyShield: () => maskingService(),
     });
 
     const result = await orch.runTurn({
@@ -461,7 +461,7 @@ describe('#361 prompt masking — orchestrator pipeline', () => {
       nativeToolRegistry: new NativeToolRegistry(),
       // No `mask_user_prompt` in the config; C1 finds names, as the GLiNER
       // sidecar would.
-      privacyGuard: () => createPrivacyGuardService({ c1Detector: namesC1(RAW_NAME) }),
+      privacyShield: () => createPrivacyShieldService({ c1Detector: namesC1(RAW_NAME) }),
     });
 
     const result = await orch.runTurn({
@@ -517,7 +517,7 @@ describe('#361 prompt masking — orchestrator pipeline', () => {
       },
       classifyError: () => ({ retryable: false, kind: 'other' as const }),
     } as unknown as LlmProvider;
-    const legacy = (): PrivacyGuardService => ({
+    const legacy = (): PrivacyShieldService => ({
       ...maskingService(),
       maskReplayedAnswer: undefined,
     });
@@ -529,7 +529,7 @@ describe('#361 prompt masking — orchestrator pipeline', () => {
       maxToolIterations: 3,
       domainTools: [],
       nativeToolRegistry: new NativeToolRegistry(),
-      privacyGuard: legacy,
+      privacyShield: legacy,
     });
 
     await orch.runTurn({
@@ -555,8 +555,8 @@ describe('#361 prompt masking — orchestrator pipeline', () => {
       maxToolIterations: 3,
       domainTools: [],
       nativeToolRegistry: new NativeToolRegistry(),
-      privacyGuard: () => ({
-        ...createPrivacyGuardService(),
+      privacyShield: () => ({
+        ...createPrivacyShieldService(),
         maskReplayedAnswer: async () => ({
           outcome: 'blocked' as const,
           reason: 'test: masking could not be guaranteed',
@@ -626,7 +626,7 @@ describe('#361 prompt masking — orchestrator pipeline', () => {
       maxToolIterations: 3,
       domainTools: [],
       nativeToolRegistry: new NativeToolRegistry(),
-      privacyGuard: () => maskingService(),
+      privacyShield: () => maskingService(),
     });
 
     const events: Array<{ type: string } & Record<string, unknown>> = [];
@@ -778,7 +778,7 @@ describe('WP-09 — the capture filter scores the masked turn', () => {
         domainTools: [],
         nativeToolRegistry: new NativeToolRegistry(),
         sessionLogger,
-        privacyGuard: () => maskingService(),
+        privacyShield: () => maskingService(),
       });
       const input = {
         userMessage: `Bitte schreibe an ${RAW_EMAIL} wegen des Vertrags.`,

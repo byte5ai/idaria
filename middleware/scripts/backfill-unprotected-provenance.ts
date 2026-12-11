@@ -22,7 +22,7 @@
 import 'dotenv/config';
 import { Pool } from 'pg';
 import { runProvenanceBackfill } from '@idaria/orchestrator-extras';
-import { baselineHasIdentityPii, createC1HttpDetector } from '@idaria/plugin-privacy-guard';
+import { baselineHasIdentityPii, createC1HttpDetector } from '@idaria/plugin-privacy-shield';
 
 /**
  * C1 also tags role nouns ("User", "Kunde", "Claude") as persons, at scores

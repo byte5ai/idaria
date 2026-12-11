@@ -176,13 +176,13 @@ export async function replanRemainder(
 }
 
 /**
- * #133 (E6) — record a verifier block on the scope's most-recent plan: mark
+ * #133 (E6) — record a fact check block on the scope's most-recent plan: mark
  * its last executed (`done`) step `failed` with the block reason. Advisory —
- * the verifier runs its own retry; this only surfaces the rejection on the
+ * the fact check runs its own retry; this only surfaces the rejection on the
  * plan (e.g. in the graph view). Returns the marked step's external id, or
  * null when there is no plan/step to mark.
  */
-export async function markLatestPlanVerifierBlocked(
+export async function markLatestPlanFactCheckBlocked(
   scope: string,
   reason: string,
   kg: KnowledgeGraph,
@@ -197,7 +197,7 @@ export async function markLatestPlanVerifierBlocked(
   const target = lastDone ?? steps[steps.length - 1];
   if (!target) return null;
   await kg.setPlanStepStatus(target.id, 'failed', {
-    resultSummary: `verifier blocked: ${reason}`.slice(0, 200),
+    resultSummary: `fact check blocked: ${reason}`.slice(0, 200),
   });
   return target.id;
 }

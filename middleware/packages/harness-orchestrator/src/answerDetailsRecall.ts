@@ -149,9 +149,9 @@ export function withAnswerDetailsRecall<A extends ChatAgent>(inner: A, memory: A
           // A withheld answer (identity guard, management notice) is not the agent's.
           speakerIsSystem = event.speaker?.kind === 'system' || event.systemNotice !== undefined;
           recordStreamed(scope, done, speakerIsSystem);
-        } else if (scope && event.type === 'verifier' && done) {
+        } else if (scope && event.type === 'fact-check' && done) {
           // `shadow` mode: the verdict trails `done`.
-          done = { ...done, verifier: event.summary };
+          done = { ...done, factCheck: event.summary };
           recordStreamed(scope, done, speakerIsSystem);
         }
         yield event;

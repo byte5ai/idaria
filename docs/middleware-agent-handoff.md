@@ -137,7 +137,7 @@ src/
   (`noteUploadNameHandedOut`); fehlt der Entscheider, gilt `off` (`uploadIngestDeciderOrClosed`);
   bei `off` fallen alle `[attachments-info]`-Blöcke; `attachmentKeyCheck` lehnt bei `off` ab
   (`uploadsWithheld()`, Diagramm ohne Logo); `ChannelResolveResult.uploadIngest()`
-  für Kanal-Adapter; `upload_ingest` im Template-Export und Prefill; Verifier-Korrektur nennt bei
+  für Kanal-Adapter; `upload_ingest` im Template-Export und Prefill; Faktenprüfungs-Korrektur nennt bei
   `off` die Platzhalterzeilen.
 
 ### Workflow-Schritte, die kein Agent-Tool sind (`conductor_only`, ADR-0423)
@@ -379,7 +379,7 @@ src/
   (Punkt 10, `shownContributionsReference`). Plugins bekommen das Feld nie: die begrenzten
   Graph-Lesewege (`getSession`, `getNeighbors`) liefern den Turn ohne es
   (`withoutColleagueContributions`), der Capture-Filter entfernt `<private>`-Blöcke auch dort. Dazu: der Replay-Eintrag von `consult` trägt jetzt die
-  Labels des Turns, damit der ausgelieferte Durchlauf eines Verifier-Wiedereinstiegs die Labels
+  Labels des Turns, damit der ausgelieferte Durchlauf eines Faktenprüfungs-Wiedereinstiegs die Labels
   des Kollegen behält. Tests `test/consultation/{receivedContributions,colleagueContributionTail,colleagueContributionReaders,leadSeesTeamContributionE2e,leadSeesTeamContributionReentry}.test.ts`, `test/turnColleagueContributions.pg.test.ts`.
   Nennt die Leitung gemerktes Team-Wissen mit Herkunft („laut Buchhaltung …“), bekommt der
   Identity-Judge den wiederverwendeten Text als Vergleich (`teamKnowledge`, Punkt 10): erlaubt ist,
@@ -756,7 +756,7 @@ byte-identisch. Die Auswahl ist ein Helfer des Agenten: sie läuft im
 Turn-Kontext auf `modelRouting.classifierModel`, sonst auf dem Primärmodell
 der Policy (`resolvePrimaryExecution()`), Usage-Source `working-mode-router`.
 Ergebnis: Stream-Event `turn_working_mode` (`bucket`, `classifierModel`,
-`skillId`, `modeName`; nur bei Agenten mit Modi, vor dem Verifier-Verdikt
+`skillId`, `modeName`; nur bei Agenten mit Modi, vor dem Faktenprüfungs-Verdikt
 erlaubt), `runTrace.workingMode` und `workingMode`/`workingModeSkillId` auf dem
 Run-Knoten. Der Web-Chat zeigt „Modus: X“ nur in der Detail-Zeile der Antwort,
 nie über der Nachricht (Spec §5.14).
@@ -977,8 +977,8 @@ Kernel-Service direkt nach `humanNames@1` in `middleware/src/index.ts`:
 gelöschte nicht), abzüglich jedes Namens, den ein aktiver Benutzer trägt
 (`createAgentNamesProvider` in `src/platform/agentNamesService.ts`). `null`, solange Registry oder Menschennamen unbekannt sind. Konstante
 und Typ in plugin-api (`AGENT_NAMES_SERVICE_NAME`, `AgentNamesProvider`,
-1.91.0). Der Privacy Guard deklariert `optional_requires: ["agentNames@1"]`,
-liest pro Aufruf (`PrivacyGuardServiceDeps.agentNames`) und nimmt die Namen in
+1.91.0). Der Privacy Shield deklariert `optional_requires: ["agentNames@1"]`,
+liest pro Aufruf (`PrivacyShieldServiceDeps.agentNames`) und nimmt die Namen in
 jeder Turn-Maskierung und in jedem Stored-Text-Scope aus. Regeln:
 `docs/security-architecture.md` §6f.
 
@@ -1098,7 +1098,7 @@ Plugin-Vertrag gehört in dieses Set, bevor er per `serviceRegistry.provide` ers
 Seit #2707 auch `turnReceiptStore` (schreibt nur die gebündelte Agenten-Laufzeit).
 Seit #2722 (ADR 0447) auch `kernelBuiltMark`: der Markierer der Halter, die der Kernel baut. Die
 gebündelte Agenten-Laufzeit markiert damit Orchestrator, Fast-Lane-Hülle, Dispatch-Service,
-CLI-Laufzeit, Verifier, Identitätswächter, Upload-Hülle und Management-Agent; ein Halter ohne
+CLI-Laufzeit, Faktenprüfung, Identitätswächter, Upload-Hülle und Management-Agent; ein Halter ohne
 Marke wird von den Schreibern des Turn-Zustands mit `NotKernelBuiltError`
 (`holder_not_kernel_built`) abgelehnt.
 
@@ -1279,7 +1279,7 @@ Seit #1007 liegt dieses Gate in **einem** Modul,
 `CLI_BUILTIN_TOOL_DENYLIST`), und wird von **beiden** Spawn-Stellen benutzt:
 `cliChatAgent.ts` (Shape 3) und `platform/claudeCliAdapter.ts` (Shape 2,
 Single-Shot-Completions für Session-Summary, Fact-Extraction, Classifier,
-Verifier-Judge). Letztere hatte das Gate nicht und war die exponiertere von
+Faktenprüfungs-Judge). Letztere hatte das Gate nicht und war die exponiertere von
 beiden, weil ihre Prompts aus Nutzertext und Uploads zusammengesetzt werden.
 Wer eine neue Spawn-Stelle baut, importiert dieses Modul und kopiert die Flags
 nicht. Dazu kommen ein leeres `cwd` (die CLI-eigene `CLAUDE.md`-Discovery ist
@@ -1735,13 +1735,13 @@ User → Orchestrator.chatStream
                           └─ entityRefBus.publish (tagged mit turnId)
 ```
 
-Mit aktivem Answer-Verifier sitzt `VerifierService` vor dem Orchestrator
-(`User → VerifierService.chatStream/chat → Orchestrator`): in `shadow` prüft er
+Mit aktivem Answer-Faktenprüfung sitzt `FactCheckService` vor dem Orchestrator
+(`User → FactCheckService.chatStream/chat → Orchestrator`): in `shadow` prüft er
 nur und hängt das Urteil an, in `enforce` ist er ein Auslieferungs-Gate — der
 Stream hält jeden Inhalt bis zum Urteil (der Canvas-Composer sein Skeleton
 ebenso), eine widerlegte oder nicht prüfbare Antwort wird durch eine Notiz
 ersetzt, eine nicht vollständig bestätigte geht mit Hinweis raus (§11,
-Kontrakt-Erweiterung Verifier-Gate). Agenten auf dem Abo-CLI-Runtime und
+Kontrakt-Erweiterung Faktenprüfungs-Gate). Agenten auf dem Abo-CLI-Runtime und
 Routinen laufen ohne diesen Wrapper; Trigger-Turns (Agent-Builder-Schedules,
 Hooks, Wakeups) rufen `bundle.agent.chat()` und laufen mit ihm.
 
@@ -1939,10 +1939,10 @@ Macht den `canvasChatAgent` zum echten Tier-2-Composer. Für einen Canvas-Turn
    Skeleton geht als `surface_snapshot` (Revision `"0"`) raus, **bevor** der
    langsame Hauptturn startet (~500ms-Ziel, implementation-plan Risiko #1;
    Spike-Gate: <95% First-Attempt-Validität → Modell auf Sonnet pinnen).
-   Ausnahme Answer-Verifier in `enforce` (Basis-Agent mit
+   Ausnahme Answer-Faktenprüfung in `enforce` (Basis-Agent mit
    `holdsContentUntilVerdict`): dann wartet das Skeleton auf das Urteil und
    geht nur mit einem freigegebenen Turn raus (`src/verdictHold.ts`, §11
-   Verifier-Gate).
+   Faktenprüfungs-Gate).
 2. **Requirement-Handoff**: der delegierte Hauptturn bekommt die
    `dataRequirements` als `[canvas-context]`-Block an die `userMessage`
    angehängt (containerIds + exakte fieldKeys + Instruktion) — Tier-3
@@ -2256,7 +2256,7 @@ PR-11s `CoreApi.registerWebSocket` aufsetzend. Drei neue Module im Package
      `surface_`-Prefix), faltet `text_delta` → `agent_text_delta`; ein `error`
      **terminiert** den Turn (`turn_error` statt, nicht zusätzlich zu,
      `turn_complete`). Orchestrator-Telemetrie (`iteration_start`, `tool_*`,
-     `verifier`, …) wird **verworfen**. Turns sind **pro Verbindung
+     `factCheck`, …) wird **verworfen**. Turns sind **pro Verbindung
      serialisiert** (Promise-Chain), damit Surface-Frames nicht interleaven.
      Schließt der Socket (auch weil der Kernel die Sitzung beendet), bricht
      `onClose` den laufenden Turn ab (der Orchestrator-Generator wird per
@@ -2996,7 +2996,7 @@ Nicht-UTF-8 als Windows-1252 dekodiert, doppelte Spaltennamen werden zu
 (`dataset.csv_unreadable` …), die die Admin-UI übersetzt. Datumszellen werden
 als ISO-8601 gespeichert (`datasetDates.ts`), Ziffernfolgen über 15 Stellen
 bleiben `string`. Maskiert wird die ganze Tabelle in einem linearen Durchlauf
-(`maskTableCells` im privacy-guard, ein Surrogat pro Wert und Tabelle), mit
+(`maskTableCells` im privacy-shield, ein Surrogat pro Wert und Tabelle), mit
 Event-Loop-Yields. Die web-ui puffert Request-Bodies bis 26 MiB
 (`proxyClientMaxBodySize`, `app/_lib/proxyBodyLimit.ts`, #1846).
 Schlägt das Internieren einer `query_dataset`-Seite fehl, hält der
@@ -3127,7 +3127,7 @@ wie jeder andere Channel — über `core.registerRouter` +
 `CoreApi.handleTurnStream` —, authentifiziert aber per **API-Key**
 (`Authorization: Bearer omk_…`) statt Session-Cookie. NDJSON-Framing
 identisch zu `/chat/stream` (`src/routes/chat.ts`); da der Turn über
-`CoreApi.handleTurnStream` läuft, greifen PII-Masking (Privacy-Guard),
+`CoreApi.handleTurnStream` läuft, greifen PII-Masking (Privacy-Shield),
 Memory und Knowledge-Graph unverändert — **kein zweiter Masking-Pfad**.
 
 - **Credential-Modell** (geklärte Design-Entscheidung im Issue): ein API-Key
@@ -3224,7 +3224,7 @@ Memory und Knowledge-Graph unverändert — **kein zweiter Masking-Pfad**.
   `invalid_request`.
 
 Tests: `test/channelApi/` — u.a. eine echte Orchestrator- + echte
-Privacy-Guard-Integration (`chatRouterPrivacyIntegration.test.ts`, spiegelt
+Privacy-Shield-Integration (`chatRouterPrivacyIntegration.test.ts`, spiegelt
 `test/orchestrator/promptMaskPipeline.test.ts`s "realer Turn, gefakter LLM"-
 Muster), Auth/Rate-Limit/Revoke/Audit-Wiring (`chatRouter.test.ts`), Key-CRUD
 + die reale `ctx.operatorAuth`-Verifikation inkl. Fail-closed-Pfad
@@ -3378,7 +3378,7 @@ feuert genau einmal pro Session auf dem Übergang pending → authorized
 `src/platform/providerAssignment.ts` ein: jedes installierte LLM-Plugin, das
 noch auf dem Plattform-Default (`llm_provider` unset oder `anthropic`) ohne
 Credential steht, wird auf `claude-cli` umgestellt und reaktiviert — außer
-einem Plugin mit `rejectsSubscriptionCli` (heute nur `@idaria/verifier`, #1583;
+einem Plugin mit `rejectsSubscriptionCli` (heute nur `@idaria/fact-check`, #1583;
 Skip-Grund `subscription_cli_unsupported`). Eine
 explizite Wahl (`openai`, OAuth, lokaler keyless Server) wird nie überschrieben.
 `applyProviderAssignment` ist dieselbe Funktion, die `POST /admin/providers/assignment`
@@ -3394,7 +3394,7 @@ Modell/Provider-Mismatch, Routing-Disable bei Nicht-Anthropic). `GET
 `applyProviderAssignment` wörtlich — wie der Runtime-`PATCH` — statt sie auf die
 heutige konkrete `modelId` festzunageln; die Konsumenten lösen sie über
 `resolveConfiguredModel` / `resolveModelRefStrict` auf (#1079) — Orchestrator,
-Verifier und Extras einmal bei der Aktivierung (das Assignment reaktiviert das
+Faktenprüfung und Extras einmal bei der Aktivierung (das Assignment reaktiviert das
 Plugin), die Issue-Umformulierung (`issuesRouter`, liest `orchestrator_model`)
 pro Aufruf. Die Helfer lesen keinen dieser Keys (`HELPER_MODEL` bzw. das
 Manifest) und lösen in `DynamicAgentRuntime.activate()` auf. Kann der Provider
@@ -3775,11 +3775,11 @@ seit #760 gated (DE/ES/IT/UK/FR-Patterns in C0; NL BSN bewusst ungepattern —
 `validation/ci-baseline.json` (per-Locale-Floors, leerer Lauf = rot). Tests:
 `test/privacyCustomTermsAndIdnum.test.ts`, `test/privacyMissReports.test.ts`.
 
-**Masking-Randfälle (#1525, #1528, #1529, privacy-guard 0.11.0, plugin-api
+**Masking-Randfälle (#1525, #1528, #1529, privacy-shield 0.11.0, plugin-api
 1.37.0).** `custom_patterns` ist `multiline: true`; Katalog-Projektion
 (`manifestLoader`) und Edit-Formular (`CredentialsEditor`, `<textarea>`)
 tragen das Flag jetzt wie schon das Install-Schema. Neues Modul
-`harness-plugin-privacy-guard/src/promptSurrogates.ts`: tolerantes Restore
+`harness-plugin-privacy-shield/src/promptSurrogates.ts`: tolerantes Restore
 (`resolvePromptPseudonyms`: Groß-/Kleinschreibung, Local-Part und Name aus
 einem E-Mail-Surrogat), reservierte Surrogat-Formen
 (`isReservedSurrogateShape`: `first.last@example.net` aus dem Namenspool
@@ -3797,7 +3797,7 @@ erkennt alle drei Formen. Tests: `test/privacyMaskingEdges.test.ts`,
 `test/orchestrator/promptMaskRewrittenSurrogate.test.ts`,
 `web-ui/…/CredentialsEditorMultiline.test.tsx`.
 
-**Masking-Korrektheit und Rendering (S3-B, privacy-guard 0.13.0, plugin-api
+**Masking-Korrektheit und Rendering (S3-B, privacy-shield 0.13.0, plugin-api
 1.47.0).** Tool-Eingaben laufen auf Realwerten: `promptSurrogateToolInput.ts`
 (`restorePromptSurrogatesInToolInput` vor dem Handler in
 `Orchestrator.dispatchToolDeadlined` — nicht für Domain-Tools, deren Frage an
@@ -3817,7 +3817,7 @@ Ack und als `<!-- orchestrator:rendered_table … -->` in der persistierten
 Antwort, Prompt-Regel e), `fileExportAvailable` für den Excel-Hinweis,
 Digest-Audience `public-api` für `/api/v1/mcp` (#1542, #1543, #1559, #1561).
 
-**Nicht personenbezogene Felder (#1556, privacy-guard 0.14.0, plugin-api
+**Nicht personenbezogene Felder (#1556, privacy-shield 0.14.0, plugin-api
 1.48.0).** Setup-Feld `non_personal_fields` (leer = aus) →
 `nonPersonalFields.ts` (`parseNonPersonalFields`, `nonPersonalFieldRule`) →
 `createShapeClassifier({ nonPersonal })`: ein gelistetes Feld aus Text oder
@@ -3835,7 +3835,7 @@ Service-Methoden `takeFieldObservations`, `vetFieldSample`,
 `classifyModelsSchemaOnly`, `maskedFieldPreview`. Die echten Werte für die
 Admin-Vorschau liegen NICHT auf `privacyRedact`, sondern auf einem eigenen
 Service `privacyFieldSamples` (`PrivacyFieldSampleService.fieldSampleForAdmin`,
-`PRIVACY_FIELD_SAMPLES_SERVICE_NAME`; `createPrivacyGuardServices` liefert
+`PRIVACY_FIELD_SAMPLES_SERVICE_NAME`; `createPrivacyShieldServices` liefert
 beide); `KERNEL_ONLY_SERVICE_NAMES` in `pluginServiceGrants.ts` verweigert ihn
 jedem Plugin (auch mit `requires:` und dem Provider selbst), nur der Kernel
 liest ihn über die Service-Registry. Für `query_dataset` liefert er nie
@@ -3864,7 +3864,7 @@ Eintrag (`formatScopedEntry`/`configEntryOf`), `SCOPED_FIELD_GRAMMAR` lehnt
 **Kernel:** `src/privacy/fieldClassification/` (`modelCatalog`,
 `odooRelationResolver` — nur `fields_get` auf dem Scope-Modell; Modelle, die
 `odoo.schema@1` (Odoo-Plugin ≥ 0.5.0) listet, über diesen Service —, `engine`,
-`store`, `recompute`, `routes`, `guardConfig`), Migration
+`store`, `recompute`, `routes`, `shieldConfig`), Migration
 `0065_privacy_field_classification` (Kandidat eindeutig über `tool_name`,
 `scope`, `field_path`; `label`; Verdict-Cache mit `fields_hash`). Quellen ohne
 Relationsinformation (Textfelder, Datensätze, MCP-/Plugin-Tools) bekommen eine
@@ -3912,7 +3912,7 @@ entstehen.
 **Vom Plugin erklärte Spalten + Übersteuerung (ADR 0430, #2588, plugin-api 1.127.0,
 Migration `0146_privacy_field_decision_basis`).** `ToolRegistrationOptions.nonPersonalFields`
 (Spaltennamen der Ergebniszeilen) landet über `ctx.tools.register`/`registerHandler` auf der
-`NativeToolRegistration`; der Privacy Guard liest es nie. `declared.ts` (Lookup über die
+`NativeToolRegistration`; der Privacy Shield liest es nie. `declared.ts` (Lookup über die
 Registry, nur Plugin-Tools mit `agentId`, ohne `piiFields`-Spalten, max. 200 Einträge à 200
 Zeichen, keine `[ ] , ; : /`, keine Steuer-/Formatzeichen; beim Registrieren kopiert und
 eingefroren) legt die Erklärung über den Live-Status: Grund `plugin_declared`,
@@ -3933,8 +3933,8 @@ Version gar nichts mehr erklärt), Eintrag bleibt, bis der Admin bestätigt (Bas
 oder zurücknimmt; nur solange das Tool registriert ist. Live-Overlay: Liste und `/declared`
 zeigen es, Nav-Badge und „neu seit letztem Besuch“ nicht. UI: idaria-admin `src/features/privacy/fields/`.
 
-**Auto-Freigabe + Sammelübernahme (2026-10-31, Privacy Guard 0.16.0,
-Migration `0066_privacy_field_auto_approve`).** Settings am Privacy Guard
+**Auto-Freigabe + Sammelübernahme (2026-10-31, Privacy Shield 0.16.0,
+Migration `0066_privacy_field_auto_approve`).** Settings am Privacy Shield
 (liest der KERNEL, nicht das Plugin): `auto_approve_non_personal` (boolean,
 Default `"true"`; aus = genau das alte Nur-Vorschlagen) und
 `auto_approve_confidence` (string, auf 0.8–0.99 geklemmt, Default `0.85`,
@@ -4323,7 +4323,7 @@ liefert `name_detector` (Probe auf `/health` des Sidecars, 2 s Timeout).
 Ein Turn persistiert seinen PII-freien `PrivacyReceipt` synchron nach
 `turn_receipts` (Migration `0039`, Postgres-Backend only) — aber **nur, wenn
 der Privacy Shield in diesem Turn aktiv war**: `finalizeTurn()` in
-`harness-plugin-privacy-guard/src/service.ts` liefert nur dann einen Receipt,
+`harness-plugin-privacy-shield/src/service.ts` liefert nur dann einen Receipt,
 wenn der Turn ein Dataset interniert, einen Bypass oder die strukturierte
 Ausgabe eines angebundenen Tools protokolliert, den Prompt oder Text aus
 früheren Unterhaltungen maskiert (Letzteres nur bei mindestens einem
@@ -4333,7 +4333,7 @@ Antworten), der C1-Namensdetektor im Turn ausgefallen ist
 (`nameDetector: 'failed'`, #1562), einen Tool-Fehler
 behandelt hat (`toolErrors`: Exception-Text zurückgehalten, `Error:`-Text
 redigiert oder zurückgehalten, MCP-Connect-Prompt durchgereicht — siehe §11
-„Tool-Fehler an den Dispatch-Nähten“) oder der Antwort-Verifier unter seiner
+„Tool-Fehler an den Dispatch-Nähten“) oder die Faktenprüfung unter seiner
 Privacy-Sicht Modellanfragen gestellt hat (`verifierEgress`, siehe unten); der
 Orchestrator persistiert nur `if (receipt)`. Ein Turn ohne Shield-Aktivität
 (z. B. reine Antwort ohne Tool-Aufrufe, deren Prompt nichts zu maskieren enthielt;
@@ -4353,9 +4353,9 @@ auth-gated **`GET /api/v1/operator/receipts`** (Liste, Composite-Keyset-Cursor
 Reaper mit Eager-Boot-Tick, Cutoff auf der DB-Uhr. Tests:
 `test/turnReceipts.test.ts`, `test/orchestrator/turnReceiptPersistence.test.ts`.
 
-#### Verifier-gewrappte Turns finalisieren erst nach dem Verifier
+#### Fact check-gewrappte Turns finalisieren erst nach der Faktenprüfung
 
-Läuft ein Turn über `VerifierService` (Bundle `verifier@1` publiziert) und ist
+Läuft ein Turn über `FactCheckService` (Bundle `factCheck@1` publiziert) und ist
 der Privacy Shield aktiv, finalisiert der Turn **nicht selbst**: Der Wrapper
 setzt vor jedem `runTurn`/`chatStream` `markPrivacyFinalizeHeld(input)`
 (One-Shot, gekeyt auf das Input-Objekt des Aufrufers), der Turn liefert sein
@@ -4364,24 +4364,24 @@ Ergebnis ohne `privacyReceipt` und übergibt eine
 die der Wrapper mit `takePrivacyEgress(input)` abholt. Beide
 Finalize-Stellen übergeben (gepuffert und Streaming-`done`; die dritte,
 Streaming-Direct-Line, ist mit Spec 2042 entfallen).
-Über `continuation.verifierPrivacy` laufen Extractor- und Judge-Requests unter
+Über `continuation.factCheckPrivacy` laufen Extractor- und Judge-Requests unter
 der Surrogat-Map des Turns; danach ruft der Wrapper `finalize()` **genau
-einmal** pro Lauf (`EgressLedger` in `verifierPrivacyGate.ts` für `chat()`,
+einmal** pro Lauf (`EgressLedger` in `factCheckPrivacyGate.ts` für `chat()`,
 `StreamPasses` im Stream; auch bei Fehlern, abgebrochenen Wiedereintritten
 und Client-Abbruch) — erst dann entsteht der Receipt des Laufs. Jeder Lauf
 (erster Lauf, Resample, Retry) wird über seine eigene Sicht verifiziert. Kann
 die Anfrage wieder betreten werden (Request-Ledger, §3 „Replay-Ledger“),
 gehen die Receipts aller Läufe in die **eine** `turn_receipts`-Zeile der
 Anfrage, nach dem Urteil geschrieben (`requestReceipts.ts`, die
-Verifier-Requests der Läufe summiert); sonst schreibt der Lauf die Zeile
+Faktenprüfungs-Requests der Läufe summiert); sonst schreibt der Lauf die Zeile
 selbst.
 Das Modell-Attribut wird bei der Übergabe gesichert (die 512er-FIFO
 `turnAttribution` könnte es sonst verdrängen). Der Receipt trägt die
-Verifier-Requests getrennt in `verifierEgress` (Anzahl + Span-Typen); ein Turn,
-dessen einzige Shield-Aktivität der Verifier war, bekommt dadurch ebenfalls
+Faktenprüfungs-Requests getrennt in `verifierEgress` (Anzahl + Span-Typen); ein Turn,
+dessen einzige Shield-Aktivität die Faktenprüfung war, bekommt dadurch ebenfalls
 eine Zeile. Beim Streaming hält der Wrapper `done` zurück, bis der innere
-Stream gedrained ist und der Verifier fertig ist, und sendet es dann mit
-`privacyReceipt` + `receiptId`, gefolgt vom `verifier`-Event. Ein Turn, der
+Stream gedrained ist und die Faktenprüfung fertig ist, und sendet es dann mit
+`privacyReceipt` + `receiptId`, gefolgt vom `factCheck`-Event. Ein Turn, der
 wirft, oder ein abgebrochener Stream verwirft seinen Privacy-State jetzt
 sofort (vorher blieb er bis zum Neustart im Speicher). Sicherheitsseite:
 `docs/security-architecture.md` §6e. Die Wire-Sicht zeichnet der Turn selbst
@@ -4389,9 +4389,9 @@ auf (`TurnContextValue.wireView`): den Prompt so, wie ihn das Modell bekam —
 eine MCP-Input-Card-Antwort also nur als Label, nie als Envelope mit den
 eingegebenen Werten — und die Antwort vor dem Restore. Der Extractor schickt
 genau das und maskiert es nicht erneut (`admitWireView` bucht den Request nur);
-`VerifierService` gibt der Pipeline auch als `userMessage` nie den Envelope
+`FactCheckService` gibt der Pipeline auch als `userMessage` nie den Envelope
 (`modelFacingUserMessage`). Claims aus der Wire-Sicht stellt
-`harness-verifier/src/claimRestore.ts` serverseitig wieder her (Beträge/Daten
+`harness-fact-check/src/claimRestore.ts` serverseitig wieder her (Beträge/Daten
 aus Platzhaltern werden aus dem echten Literal neu gelesen); ein Claim, der
 sich nicht auf die gezeigte Antwort zurückführen lässt, erreicht keinen
 Checker und ist die Abdeckungslücke `claims_not_restored` — die Antwort ist
@@ -4404,19 +4404,19 @@ Antwort mit ungelösten Platzhaltern (`countUnresolvedSurrogates`) ersetzt die
 erste nie — weder ein Retry (er wird dann gar nicht beurteilt) noch ein
 blockiertes Re-Sample nach einer Borderline-Antwort. Ungelöst heißt: wörtlich, in anderer
 Groß-/Kleinschreibung, mit umgruppierten Ziffern oder — bei Datum und Betrag —
-als anderes Literal desselben Werts (`harness-plugin-privacy-guard/src/valueLiterals.ts`:
+als anderes Literal desselben Werts (`harness-plugin-privacy-shield/src/valueLiterals.ts`:
 ISO, Punkt/Slash, ohne führende Null, zweistelliges Jahr, ausgeschriebener
 Monat in sechs Locales, Tausendergruppen, „k“/„Tsd.“/„T€“/„Mio.“); denn Restore
 ersetzt nur den exakten Platzhalter-String. Ein Datums- oder Betragsliteral
 ohne lesbaren Wert passt auf jeden Platzhalter seiner Art (fail closed).
 Tests:
 `test/orchestratorPrivacyEgress.test.ts` (Übergabe),
-`test/verifierPrivacyEgressEndToEnd.test.ts` (Verifier um den echten
+`test/factCheckPrivacyEgressEndToEnd.test.ts` (Faktenprüfung um den echten
 Orchestrator, auch ein als ISO umgeschriebener Datums-Platzhalter in Retry und
 Re-Sample), `test/privacyValueLiterals.test.ts` (Wert-Grammatik),
-`test/verifierEvidenceHandles.test.ts` (Judge-Kennungen),
-`test/verifierServicePrivacyEgress.test.ts` /
-`test/verifierServiceStreamPrivacyEgress.test.ts` (Wrapper, Harness in
+`test/factCheckEvidenceHandles.test.ts` (Judge-Kennungen),
+`test/factCheckServicePrivacyEgress.test.ts` /
+`test/factCheckServiceStreamPrivacyEgress.test.ts` (Wrapper, Harness in
 `test/_helpers/`).
 
 #### API-Turn-Attribution + Korrelations-Id (#1107)
@@ -4713,12 +4713,12 @@ Conversation-Refs kommen aus `conductorWiring.channelBindingStore.getMany`.
 
 Der Chat ist die primäre UI; eine Antwort liest sich wie die Nachricht eines Kollegen. Der Nachrichtentext enthält, was ein guter Kollege sagen würde. Alles andere liegt im strukturierten `SemanticAnswer` und in On-Demand-Details. Die Bausteine liegen im Channel-SDK (`middleware/packages/harness-channel-sdk/src`):
 
-- **Dekorations-Registry** (`decorations.ts`): jede Zeile, jeder Chip, Footer, jede Reaction, jeder Button oder jede Karte über oder unter einer Antwort ist einmal mit Begründung (`legal` oder `next_action`) und den rendernden Kanälen deklariert. Kanäle schicken Dekorationen durch `admitDecorations(channelType, …)`; Undeklariertes, Entferntes (`REMOVED_DECORATIONS`: Verifier-Badge, System-Data-Chip, „Konsultiert"-Footer, „Direkte Antwort von", „Kürzer/Mehr Details", Direct-Line-Buttons, 👀) und Kanal-Fremdes wird verworfen. `test/decorationRegistry.test.ts` pinnt die Id-Liste der Registry: Eine neue Dekoration braucht Registry-Eintrag, Begründung und bewusste Anpassung der erwarteten Liste im Test (Review). Dass ein Kanal nur durch `admitDecorations` rendert, prüft der Kanal in seinem eigenen Repo (die Plugin-Tests von Teams, Slack, Discord und iMessage tun es); der Kernel erzwingt es nicht.
+- **Dekorations-Registry** (`decorations.ts`): jede Zeile, jeder Chip, Footer, jede Reaction, jeder Button oder jede Karte über oder unter einer Antwort ist einmal mit Begründung (`legal` oder `next_action`) und den rendernden Kanälen deklariert. Kanäle schicken Dekorationen durch `admitDecorations(channelType, …)`; Undeklariertes, Entferntes (`REMOVED_DECORATIONS`: Faktenprüfungs-Badge, System-Data-Chip, „Konsultiert"-Footer, „Direkte Antwort von", „Kürzer/Mehr Details", Direct-Line-Buttons, 👀) und Kanal-Fremdes wird verworfen. `test/decorationRegistry.test.ts` pinnt die Id-Liste der Registry: Eine neue Dekoration braucht Registry-Eintrag, Begründung und bewusste Anpassung der erwarteten Liste im Test (Review). Dass ein Kanal nur durch `admitDecorations` rendert, prüft der Kanal in seinem eigenen Repo (die Plugin-Tests von Teams, Slack, Discord und iMessage tun es); der Kernel erzwingt es nicht.
 - **Details** (`answerDetails.ts`): `buildAnswerDetails(answer)` ist die eine Projektion von Verifikation, Beiträgen, Systemdaten-Herkunft, Privacy-Zählern und Speicher-Nutzung; `answerDetailsText` die Klartextform (für Kanäle ohne eingeklapptes Element und für „woher weißt du das?"). Nichts davon gehört in den Nachrichtentext.
-- **„Woher weißt du das?" (Kriterium 29)**: `SemanticAnswer.turnId` → `AnswerDetails.trace` (Trace-Referenz; allein öffnet sie kein Details-Element). Der Kernel ruft `buildAnswerDetails` selbst: `harness-orchestrator/src/answerDetailsRecall.ts` zeichnet außerhalb des Identity Guards die Details jeder ausgelieferten Antwort pro Konversation auf (zurückgehaltene Antwort = nichts) und gibt sie dem nächsten Turn der Agentenschleife als Harness-Notiz in `extraSystemHint` (`withAnswerDetailsNote`, innerhalb der Fast Lane, sonst wäre jeder Folge-Turn für die Fast Lane ein System-Turn). Nur Status, Zähler, Kollegennamen, Helfer-Anzahl, Turn-Id; nie Werte (der CLI-Pfad maskiert Hints nicht). Ein fehlgeschlagener Turn löscht den Eintrag; der Verifier-Retry hängt seine Korrektur an (`withCorrectionHint`). In-Memory, begrenzt, pro Agent.
+- **„Woher weißt du das?" (Kriterium 29)**: `SemanticAnswer.turnId` → `AnswerDetails.trace` (Trace-Referenz; allein öffnet sie kein Details-Element). Der Kernel ruft `buildAnswerDetails` selbst: `harness-orchestrator/src/answerDetailsRecall.ts` zeichnet außerhalb des Identity Guards die Details jeder ausgelieferten Antwort pro Konversation auf (zurückgehaltene Antwort = nichts) und gibt sie dem nächsten Turn der Agentenschleife als Harness-Notiz in `extraSystemHint` (`withAnswerDetailsNote`, innerhalb der Fast Lane, sonst wäre jeder Folge-Turn für die Fast Lane ein System-Turn). Nur Status, Zähler, Kollegennamen, Helfer-Anzahl, Turn-Id; nie Werte (der CLI-Pfad maskiert Hints nicht). Ein fehlgeschlagener Turn löscht den Eintrag; der Faktenprüfungs-Retry hängt seine Korrektur an (`withCorrectionHint`). In-Memory, begrenzt, pro Agent.
 - **Fast-Lane-Summary unter den Boundaries (Kriterium 33)**: `harness-orchestrator/src/summaryBoundaryGuard.ts` prüft im Fast-Path-Service (`ChatTriageRequest.checkSummary`, neben `checkPlan`, vor dem Fetch) Summary-Template und Spaltenlabels jedes Plans (neu und aus dem Cache): `no-individual-rankings`/`no-external-links` deterministisch, übrige Presets (kuratierter Wortlaut) und Freitext-Boundaries per Klassifikator-Modell auf dem durch den Privacy-Run maskierten Text mit maskierten Zahlen, fail-closed. Abgelehnt = Fast-Lane-Miss `summary-boundary` (Cache-Eintrag wird verworfen), die volle Agentenschleife antwortet.
 - **Klartext-Renderer** (`plainAnswer.ts`, `speakerLine.ts`, `questionCardText.ts`): Kanäle ohne Rich-Elemente rendern über `renderPlainAnswer`. Namenszeile nur wo INV-4 sie verlangt (Kanal ohne eigene Identität und mehr als ein Agent oder erster Beitrag nach Sprecherwechsel), Beiträge anderer Agenten als „Mira: …", `system`-Notices als eigener Text, Karten als nummerierter Text. `renderCardAsText`/`parseCardReply` machen Umfragen, Zustimmung und Auswahl über Klartext nutzbar (Kanalparität, Kriterium 30).
-- **Disclosure-Frequenz** (`disclosureFrequency.ts`, Operator-Setting `ai_disclosure_frequency` am Orchestrator-Plugin, optional `ai_disclosure_pause_minutes`): `channel_default` (Default, heutiges Verhalten: Textzeile einmal pro Konversation, Kanal-Chips bei jeder Antwort), `per_answer`, `per_conversation` (erste Antwort eines Agenten in der Konversation, bei Sprecherwechsel, nach Pause); `off` bleibt `ai_disclosure_level=off`. `SemanticAnswer.aiDisclosure.markers = { textLine, chip }` sagt dem Kanal, welche sichtbaren Marker diese Antwort trägt; das strukturierte Feld steht bei jeder Antwort. Eine Abweichung steht in `/health` (`disclosure.frequency`), auf der Operator-Kanalseite und im Boot-Log. Verifier-Wiederholungen eines Requests entscheiden aus demselben Zustand (`ToolReplayLedger.disclosureMarkerPrior`).
+- **Disclosure-Frequenz** (`disclosureFrequency.ts`, Operator-Setting `ai_disclosure_frequency` am Orchestrator-Plugin, optional `ai_disclosure_pause_minutes`): `channel_default` (Default, heutiges Verhalten: Textzeile einmal pro Konversation, Kanal-Chips bei jeder Antwort), `per_answer`, `per_conversation` (erste Antwort eines Agenten in der Konversation, bei Sprecherwechsel, nach Pause); `off` bleibt `ai_disclosure_level=off`. `SemanticAnswer.aiDisclosure.markers = { textLine, chip }` sagt dem Kanal, welche sichtbaren Marker diese Antwort trägt; das strukturierte Feld steht bei jeder Antwort. Eine Abweichung steht in `/health` (`disclosure.frequency`), auf der Operator-Kanalseite und im Boot-Log. Faktenprüfungs-Wiederholungen eines Requests entscheiden aus demselben Zustand (`ToolReplayLedger.disclosureMarkerPrior`).
 - **Pace** (`pace.ts`): `runPacedTurn` gibt jedem Kanal dasselbe Zeitverhalten: Typing-Indikator ab Start, genau eine Bestätigung nach `ackThresholdMs` (Template, kein Modell), und `deliverAsFollowUp`, wenn die Arbeit das Antwortfenster des Kanals überschreitet. Kein Fortschritts-Chatter.
 
 - **Getippte Antwort auf ein Antwort-Element** (`typedInteractiveReply.ts`, Kriterium 30): Ein Kanal, der `choice`/`topic`/`slots` als nummerierten Text zeigt, übergibt `renderPlainAnswer` einen `PendingInteractiveStore` (`pendingInteractives`) und löst die nächste Nachricht der Konversation mit `resolveTypedInteractiveReply(store, conversationKey, text)` auf: die getippte „2" wird zum Wert der Option (bei `slots` zur Buchungsnachricht des Klicks), alles andere bleibt Nachricht; das Element ist nach der nächsten Nachricht verbraucht (TTL 24 h). Der Schlüssel ist, was der Kanal übergibt: in Mehrpersonen-Konversationen nimmt es die nächste Nachricht von irgendwem (wie eine Karte), ein Kanal, der das enger will, nimmt die Person in den Schlüssel.
@@ -5056,7 +5056,7 @@ Plugin selbst. #1891: Ein Config- oder Secret-Write an ein **Provider-Plugin**
 LLM-Plugins, die auf seiner Provider-Id laufen können
 (`llmPluginsUsingProvider`): erst das Provider-Plugin (es registriert den
 Deskriptor neu), dann in `rebuildOrder` die Agentenlaufzeit (immer, eine
-Modell-Policy kann den Provider pinnen), der Verifier nur bei passendem
+Modell-Policy kann den Provider pinnen), die Faktenprüfung nur bei passendem
 `llm_provider` (Default `anthropic`), extras bei passendem eigenem oder
 geerbtem Provider oder `anthropic`. Bleibt das Provider-Plugin selbst `errored`,
 wird nichts darauf neu gebaut und die Antwort ist
@@ -5134,7 +5134,7 @@ extras weiter ausfällt. Alle Schreibpfade für
 bzw. `applyProviderAssignment`, `PATCH /api/v1/admin/runtime/installed/:id/config`
 und der Config-Zweig von `PATCH …/secrets` (`applySetupValues`). Der
 Abo-Hand-off `autoAssignSubscriptionCli` bearbeitet Plugins mit Abhängigen
-**zuletzt** (heute nur der Orchestrator; Reihenfolge damit Verifier, extras,
+**zuletzt** (heute nur der Orchestrator; Reihenfolge damit Faktenprüfung, extras,
 Orchestrator), damit der letzte Rebuild extras
 mit dessen finaler Konfiguration einfängt; `LLM_PLUGINS` selbst bleibt
 unsortiert, weil es auch die UI-Liste ordnet.
@@ -5180,24 +5180,24 @@ getauscht. Tests: `test/orchestratorExtrasProviderResolution.test.ts`,
 ### Provider-Pool-Invalidierung bei Credential-Änderung (#1080)
 
 **Ein Kernel-Pool für die Systemfunktionen (#2240, ADR-0215).** Orchestrator,
-Verifier und orchestrator-extras bauen ihre Provider nur noch aus dem
+Faktenprüfung und orchestrator-extras bauen ihre Provider nur noch aus dem
 Kernel-`llmProviderPool` (`optional_requires: llmProviderPool@1`); Provider-API-Keys
 liegen in einem Vault-Scope, `KERNEL_PROVIDER_CREDENTIAL_SCOPE`
 (`src/platform/kernelProviderCredentials.ts`, Id weiter `@idaria/orchestrator`).
 Der LLM-Zugang schreibt nur dorthin und baut alle installierten LLM-Plugins neu
 (`llmPluginsToRebuild`). `consolidateProviderCredentials` läuft bei jedem Boot nach
 `runLegacyBootstrap` und vor der ersten Plugin-Aktivierung: Kopien in den Scopes
-von Verifier und extras werden pro Key-Name gelöscht (gleich dem Kernel-Key) oder
+von Faktenprüfung und extras werden pro Key-Name gelöscht (gleich dem Kernel-Key) oder
 als `superseded:<key>` (bei Kollision `#<n>`) beiseitegelegt — auch wenn der
 Kernel-Scope keinen Key hat: ein nur im Modul vorhandener Key wird bewusst nicht
 in den Kernel-Scope befördert (ADR-0084, Log verweist auf LLM-Zugang). Revoke im
 LLM-Zugang und der Provider-Purge beim Uninstall löschen auch die
 `superseded:`-Kopien. Ein Provider-API-Key an die
-Scopes von Verifier/extras über den Plugin-Editor wird mit
+Scopes von Fact check/extras über den Plugin-Editor wird mit
 `400 runtime.provider_key_in_kernel_scope` abgelehnt; beide Manifeste haben kein
-`anthropic_api_key`-Feld mehr (Versionen verifier 0.2.0, extras 0.3.0). Ein
+`anthropic_api_key`-Feld mehr (Versionen fact check 0.2.0, extras 0.3.0). Ein
 Provider-Key über den Secret-Editor des Orchestrators (Kernel-Scope) baut wie der
-LLM-Zugang alle installierten LLM-Plugins neu (`kernelCredentialWritten`). Der Verifier lehnt `claude-cli` vor dem Pool ab.
+LLM-Zugang alle installierten LLM-Plugins neu (`kernelCredentialWritten`). Die Faktenprüfung lehnt `claude-cli` vor dem Pool ab.
 
 Der Kernel-`llmProviderPool` memoisiert pro Provider-Id, auch ein negatives
 „kein Key". Deshalb hängt er an einem kernel-internen Write-Observer der
@@ -5756,15 +5756,15 @@ Postgres `test/auth/loginAccountFold.pg.test.ts`; UI
   `[auth] setup: first admin created via the setup wizard (…)` beim Wizard (#1092),
   `[registry] ingested … — package registered, not yet installed` statt „installed“.
 
-### Replay-Ledger: ein Verifier-Wiedereintritt führt keinen Write aus
+### Replay-Ledger: ein Faktenprüfungs-Wiedereintritt führt keinen Write aus
 
-`VerifierService` betritt in `enforce` einen Turn erneut — Borderline-Resample
+`FactCheckService` betritt in `enforce` einen Turn erneut — Borderline-Resample
 (`chat()`), Correction-Retry (`chat()` und Stream, nicht bei Canvas-Turns).
 Früher war jeder Wiedereintritt ein kompletter neuer Turn, der alle Tools des
 Modells wieder ausführte; ein Write lief so zwei- bis dreimal pro Nachricht.
 Jetzt erzeugt ein Wiedereintritt nur die Antwort neu:
 
-- **Bindung.** `bindRequestLedger` (`verifierReentry.ts`) legt vor dem ersten
+- **Bindung.** `bindRequestLedger` (`factCheckReentry.ts`) legt vor dem ersten
   Lauf einen `ToolReplayLedger` (`toolReplayLedger.ts`) an und bindet ihn per
   `Orchestrator.bindToolReplayLedger(input, ledger)` an das Input-Objekt
   (WeakMap, wie `markScreeningReentry`; Rückgabe ist die Freigabe am Ende der
@@ -5812,14 +5812,14 @@ Jetzt erzeugt ein Wiedereintritt nur die Antwort neu:
   `onAfterTurn`; jeder Lauf bietet seine Zeile an (`TurnRecordWriter`,
   `turnRecordWriter.ts`: `recordRow` / `offerRow` →
   `ledger.turnRecord.offer(pass, …)`) und notiert seine Antwort
-  (`Orchestrator.afterTurn` → `noteAnswer`). Der Verifier committet nach dem
+  (`Orchestrator.afterTurn` → `noteAnswer`). Die Faktenprüfung committet nach dem
   Urteil den gelieferten Lauf (bei Zurückhalten den, über den das Endurteil
   ging): `asRequestResult` / `finishRequestDone` →
   `turnRecord.commit(pass)`; `prepareReentry` liefert die Pass-Nummer. Die
   Zeile trägt die Entities aller Läufe, wird im Turn-Scope ihres Laufs
   geschrieben (`AsyncLocalStorage.snapshot()`, wegen Usage-Attribution),
   danach `onAfterTurn` im Hook-Kontext des ersten Laufs (der Plan-Runner
-  hängt dort); `onVerifierBlocked` wartet auf den Commit
+  hängt dort); `onFactCheckBlocked` wartet auf den Commit
   (`afterRequestRecord`), damit er wie vorher nach `onAfterTurn` kommt.
   `done.turnId` nennt die committete Zeile. Ohne Lieferung committet das
   `finally` den ersten Lauf. Die Receipts aller Läufe sammelt
@@ -5843,7 +5843,7 @@ Jetzt erzeugt ein Wiedereintritt nur die Antwort neu:
   nach dem Turn weiter, auch während eines Wiedereintritts, und darf weder
   gegen den Replay-Modus der Anfrage laufen (Miss → Task `failed`,
   Wiedereintritt abgebrochen) noch deren Rohergebnisse am Leben halten.
-- **Wiederholungssperre.** Unabhängig vom Verifier verweigert jede Naht die
+- **Wiederholungssperre.** Unabhängig von der Faktenprüfung verweigert jede Naht die
   identische Wiederholung eines Write-Calls, dessen Ausgang unbekannt ist
   (geworfen oder Withheld-Notiz), für die ganze Anfrage — damit auch in den
   Eltern-Loops und beim CLI-Helfer (offener Punkt aus der
@@ -5868,13 +5868,13 @@ Jetzt erzeugt ein Wiedereintritt nur die Antwort neu:
   unmaskiert. `PromptMaskBlockedError` in einem Wiedereintritt bricht ihn ab
   (`REENTRY_ABANDONED.promptMaskBlocked`) statt die Privacy-Fehlerantwort zu
   liefern; der erste Lauf behält sein Verhalten. Hinter einem Shield schickt
-  der Verifier einen Hint, den die Maskierung des widersprochenen Laufs
+  die Faktenprüfung einen Hint, den die Maskierung des widersprochenen Laufs
   verändern würde, gar nicht (`privacySafeCorrection` → Retry zurückgehalten,
   Badge `failed`); ein Hint, der durchgeht, wird genau einmal maskiert, vom
   Retry-Lauf selbst. `buildCorrectionPrompt`
-  (`@idaria/verifier`) nennt nur noch die Claims (Wortlaut der Antwort),
+  (`@idaria/fact-check`) nennt nur noch die Claims (Wortlaut der Antwort),
   Call-IDs und feste Anweisungen — kein `truth`, kein `detail`, keine
-  Postcondition-Issues: die Evidenz holt der Verifier mit eigenem Zugriff
+  Postcondition-Issues: die Evidenz holt die Faktenprüfung mit eigenem Zugriff
   (KG mandantenweit, Odoo-Reader des Plugins), nicht mit den Grants des Users.
   Abbruchgründe ohne Tool tragen Namen (`REENTRY_ABANDONED`,
   `describeAbandonment`, `reentryAbandonment.ts`), die Log-Zeilen nennen sie.
@@ -5892,17 +5892,17 @@ Jetzt erzeugt ein Wiedereintritt nur die Antwort neu:
   (`privacyInternPolicy.ts`) statt des Rohergebnisses ans Modell, im ersten
   Lauf wie im Wiedereintritt; `query_dataset` behält seinen eigenen Text.
 
-Schalter: `verifier_resample_on_borderline` (§10). Sicherheitsbegründung,
+Schalter: `fact_check_resample_on_borderline` (§10). Sicherheitsbegründung,
 Grenzen und Reviewer-Regeln: `docs/security-architecture.md` §7c und §11.
 Tests: `test/toolReplayLedger.test.ts`, `test/toolReplaySeams.test.ts`,
-`test/verifierServiceWriteSafety.test.ts`, `test/verifierStreamRetry.test.ts`,
-`test/verifierReentryRecords.test.ts`, `test/verifierDeliveredTurnRecord.test.ts`,
+`test/factCheckServiceWriteSafety.test.ts`, `test/factCheckStreamRetry.test.ts`,
+`test/factCheckReentryRecords.test.ts`, `test/factCheckDeliveredTurnRecord.test.ts`,
 `test/requestTurnRecord.test.ts`,
-`test/verifierHelperReplay.test.ts`, `test/verifierResampleKillSwitch.test.ts`,
+`test/factCheckHelperReplay.test.ts`, `test/factCheckResampleKillSwitch.test.ts`,
 `test/longRunningTaskReplayLedger.test.ts`,
 `test/orchestrator/parentLoopThrownCallRepeat.test.ts`,
-`test/verifierReentryAttachments.test.ts`,
-`test/verifierCorrectionHintPrivacy.test.ts`,
+`test/factCheckReentryAttachments.test.ts`,
+`test/factCheckCorrectionHintPrivacy.test.ts`,
 `test/correctionPromptEvidence.test.ts`, `test/mcpWriteIdempotency.test.ts`,
 `test/orchestrator/internFailureFailsClosed.test.ts`,
 `test/orchestratorPrivacyEgress.test.ts`.
@@ -5965,7 +5965,7 @@ deinstalliertes Built-in in `plugins/builtInOptOuts.ts`
 (`FileBuiltInOptOutStore`, Datei `builtin-uninstalls.json` neben
 `installed.json`, im Vault-Backup enthalten). Eine unlesbare Datei stoppt den Boot nicht:
 sie wird nach `.corrupt` verschoben, der Store startet leer. `bootstrapBuiltInPackages` und
-die optionalen Env-Seeder (orchestrator-extras, verifier, diagrams, office)
+die optionalen Env-Seeder (orchestrator-extras, fact check, diagrams, office)
 überspringen gemerkte IDs (`… skipped — the operator uninstalled it`).
 Installieren über Store oder Profil-Apply löscht die Markierung. Ausnahme sind
 die Provider in `BOOT_MANAGED_BUILT_IN_IDS` (orchestrator, memory,
@@ -6272,18 +6272,18 @@ Purge bei Uninstall/Neuinstallation, Prune beim Update nach erfolgreichem
   Vorabprüfung beim Anlegen eines Triggers fragt den Urheber außerhalb des Turns. Ein Workflow-Lauf läuft
   außerhalb des Agent-Turns, aus dem er gestartet oder fortgesetzt wurde
   (`runExecutor.driveFrom` → `outsideAgentTurn`; Aktionsschritte zusätzlich).
-- **Verifier und HR-Daten:** Der Verifier läuft nach dem Agent-Turn. Der
+- **Faktenprüfung und HR-Daten:** Die Faktenprüfung läuft nach dem Agent-Turn. Der
   Orchestrator hält je Durchgang Publikum und Label-Stand fest
   (`takeVerificationContext`, einmal ausgegeben, keyed auf das Input-Objekt des Durchgangs; ein Korrektur-Retry hat seinen eigenen); der
-  `VerifierJudge` stellt nur den HR-Lesezugriff darunter (`verifierScope.ts`,
+  `FactCheckJudge` stellt nur den HR-Lesezugriff darunter (`factCheckScope.ts`,
   `runInVerificationContext` um `hrReader.execute`), nicht die ganze
   Verifikation. HR-Modelle (`hr.*`, `resource.*`) liest der
-  Verifier nur über `scopedHrReader`, also über den Handler von
+  Faktenprüfung nur über `scopedHrReader`, also über den Handler von
   `odoo_hr_execute`, den die Registry ausgibt (Prüfpunkt `scopedToolHandler`),
   und nur, wenn der geprüfte Agent das Tool hält. Das Label landet im
   Label-Stand des Durchgangs und über `ToolReplayLedger.verificationLabels` in
   jedem weiteren Durchgang der Anfrage. Gescopte Widersprüche speichert
-  `VerifierStore` ohne Werte.
+  `FactCheckStore` ohne Werte.
 - **Turn-Scope bleibt beim Kernel:** ein hochgeladenes Plugin, das kein Kanal
   ist, bekommt den Dienst `turnContext` nur lesend
   (`platform/readOnlyTurnContext.ts`: die `turnContext@1`-Fassade `turnId()`,
@@ -7146,7 +7146,7 @@ ID liefert `[]`, nie einen Nachbar-Datensatz; mit `nameContains` kombiniert
 gelten beide Bedingungen. Die extras-Wrapper reichen `opts` unverändert durch.
 `nameContains` bleibt Suche, keine Identität: `'7'` trifft 7, 17 und 70.
 
-Der Verifier nutzt das an zwei Stellen: `GraphEvidenceFetcher` löst jedes
+Die Faktenprüfung nutzt das an zwei Stellen: `GraphEvidenceFetcher` löst jedes
 Entity-Handle mit ID (`odoo:hr.employee:7`, `hr.employee:7`) exakt auf und
 prüft Modell/ID/System des Treffers nach; ein Claim mit so einem Handle
 bekommt nur diese Datensätze (kein Modell-Sample, keine Namenssuche), fehlt
@@ -7218,7 +7218,7 @@ migrations/0029_datasets.sql`); pro Dataset genau EIN `Dataset`-Graph-Node
   `ingestAttachments` — ersetzt den bisherigen 20.000-Zeichen-Text-Cutoff
   für CSVs).
 - **Privacy:** jede importierte Zeile läuft vor dem Schreiben durch den
-  bestehenden C0-Regex-Baseline-Detector (`@idaria/plugin-privacy-guard`'s
+  bestehenden C0-Regex-Baseline-Detector (`@idaria/plugin-privacy-shield`'s
   `createBaselineDetector`/`maskPrompt`) — dieselbe Pipeline, die
   Freitext-User-Prompts schützt. Nur `string`/`date`-Spalten werden
   gescannt (Details + Kosten-Hinweis in `datasetImport.ts`'s Modul-Doc).
@@ -7468,12 +7468,12 @@ weil das README die Variable nennt.
 
 | Variable | Wirkung |
 |---|---|
-| `IDARIA_PRIVACY_FORCE_GUARDED` | Genau `true` klemmt jedes Tool-Plugin auf `guarded`, egal was in seinem `_privacy_mode` steht (`bypass`/`per_tool` und der Privacy-Bypass eines MCP-Servers, `mcpPrivacyBypass.ts`, wirken dann für das Ergebnis, das das Modell bekommt, nicht). Jeder andere Wert ist wirkungslos. Erfasst ist auch die MCP→Knowledge-Graph-Ingestion (Epic #459, `Orchestrator.dispatchTool`): Jede Stelle, die das Bypass-Flag eines MCP-Servers liest, entscheidet über `isMcpServerBypassInForce` (Flag → `resolveEffectivePrivacyMode`), also speichert ein Server mit `kgIngest` und `privacyBypass` mit Klammer nur die wertfreie Form-Notiz (`mcpObservationDigest`) statt bis zu 8.000 Zeichen des Rohergebnisses. Ändert nur die Moduswahl: die Ausnahmen aus `docs/security-architecture.md` §6f (intern-exempte Tools, Control-Flow, Prompt-Text samt vom Channel wiederholtem Verlauf, Modellaufrufe außerhalb des Privacy-Handles) bleiben. Schaltet kein Prompt-Masking ein (`mask_user_prompt` bleibt eine Einstellung des Privacy-Guard-Plugins, Default aus). Fail-closed (#1535): Läuft kein `privacy.redact@1`-Provider, wird jeder Chat-Turn mit einer Absage beantwortet statt ungeschützt zu laufen (`PrivacyShieldRequiredError`); Turns auf dem Abo-CLI-Provider (`claude-cli`) laufen seit ADR-0195 mit eigenem Privacy-Handle und werden nur abgelehnt, wenn keins gebaut werden kann (kein Guard aktiv). Instanz, Admin-UI und Store laufen weiter, damit der Guard repariert werden kann. |
+| `IDARIA_PRIVACY_FORCE_SHIELDED` | Genau `true` klemmt jedes Tool-Plugin auf `shielded`, egal was in seinem `_privacy_mode` steht (`bypass`/`per_tool` und der Privacy-Bypass eines MCP-Servers, `mcpPrivacyBypass.ts`, wirken dann für das Ergebnis, das das Modell bekommt, nicht). Jeder andere Wert ist wirkungslos. Erfasst ist auch die MCP→Knowledge-Graph-Ingestion (Epic #459, `Orchestrator.dispatchTool`): Jede Stelle, die das Bypass-Flag eines MCP-Servers liest, entscheidet über `isMcpServerBypassInForce` (Flag → `resolveEffectivePrivacyMode`), also speichert ein Server mit `kgIngest` und `privacyBypass` mit Klammer nur die wertfreie Form-Notiz (`mcpObservationDigest`) statt bis zu 8.000 Zeichen des Rohergebnisses. Ändert nur die Moduswahl: die Ausnahmen aus `docs/security-architecture.md` §6f (intern-exempte Tools, Control-Flow, Prompt-Text samt vom Channel wiederholtem Verlauf, Modellaufrufe außerhalb des Privacy-Handles) bleiben. Schaltet kein Prompt-Masking ein (`mask_user_prompt` bleibt eine Einstellung des Privacy-Shield-Plugins, Default aus). Fail-closed (#1535): Läuft kein `privacy.redact@1`-Provider, wird jeder Chat-Turn mit einer Absage beantwortet statt ungeschützt zu laufen (`PrivacyShieldRequiredError`); Turns auf dem Abo-CLI-Provider (`claude-cli`) laufen seit ADR-0195 mit eigenem Privacy-Handle und werden nur abgelehnt, wenn keins gebaut werden kann (kein Guard aktiv). Instanz, Admin-UI und Store laufen weiter, damit der Guard repariert werden kann. |
 
 **Sichtbarkeit (#1508, #1507).** `GET /api/v1/admin/runtime/privacy-posture`
 (hinter `requireAuth`, nicht in `/health`) liefert
-`{ shield_active, force_guarded, provider_ids, name_detector }` aus
-`middleware/src/plugins/privacyPosture.ts`. `force_guarded` vergleicht exakt
+`{ shield_active, force_shielded, provider_ids, name_detector }` aus
+`middleware/src/plugins/privacyPosture.ts`. `force_shielded` vergleicht exakt
 wie `resolveEffectivePrivacyMode`. Der Privacy-Picker im Store
 (`web-ui/app/_components/store/PrivacyModePicker.tsx`) zeigt damit "Locked by
 org policy" statt eines wirkungslosen Bypass; `shield_active: false` (kein
@@ -7487,10 +7487,10 @@ Privacy-Keys (`checkPrivacyConfigValue`), speichert die Liste als
 `parseScopes` ebenso liest) und schreibt jede Änderung als
 `plugin.privacy_change` ins Admin-Audit.
 
-**Folgearbeiten #1507.** Mit `IDARIA_PRIVACY_FORCE_GUARDED=true` lehnt
+**Folgearbeiten #1507.** Mit `IDARIA_PRIVACY_FORCE_SHIELDED=true` lehnt
 `InstallService.uninstall` das Entfernen des letzten
-`privacy.redact@1`-Providers mit `409 install.privacy_guard_required` ab
-(`uninstallVoidsForceGuarded`); der Store blendet den Button dann aus. Turns
+`privacy.redact@1`-Providers mit `409 install.privacy_shield_required` ab
+(`uninstallVoidsForceShielded`); der Store blendet den Button dann aus. Turns
 ohne Handle oder mit gebypasstem Tool (`PrivacyTurnHandle.hasBypassed()`)
 landen als `unprotected` im KG (`maskedRowView` → `SessionLogEntry` →
 `TurnIngest.unprotected`, plugin-api 1.38.0); unter einem Shield übergibt
@@ -7504,10 +7504,10 @@ Session-Briefing derselben Session behalten sie. Der Bypass-Resolver steckt jetz
 mit Eigentümer fällt nie auf den Helfer-Owner durch.
 
 **Restlecks S2-N15 (#1534, #1535, #1536).** Unter einem Shield (Provider läuft
-oder `IDARIA_PRIVACY_FORCE_GUARDED`) verweigern beide Memory-Namespacer
+oder `IDARIA_PRIVACY_FORCE_SHIELDED`) verweigern beide Memory-Namespacer
 `/memories/sessions/` (`SHIELDED_SEGMENTS`, Prädikat `shieldActive` aus
 `buildOrchestrator` über `MemoryBinder`), weil die Transkripte echte Werte
-tragen. `privacyPolicy.ts` (`isPrivacyForceGuarded`) liefert die Policy für
+tragen. `privacyPolicy.ts` (`isPrivacyForceShielded`) liefert die Policy für
 den Fail-Closed-Turn (`Orchestrator.shieldRequiredButMissing` vor dem
 Screening-Gate in `runTurnCore`/`chatStream`, `CliChatAgent.refusedByPolicy`).
 Abgeleitetes: `excludeUnprotected` auf MK-, Excerpt- und Plan-Suche
@@ -7534,7 +7534,7 @@ Scratch-Reaper übernehmen den Marker als `unprotected`-Stempel.
 (`src/platform/shieldedNeighbors.ts`). Prozesse: Spalte `processes.unprotected`
 (Migration 0035, plugin-api 1.40.0), gesetzt von den Prozess-Tools über
 `turnProtection.ts`, gefiltert in Tools, Recall-Leg und Plan-Runner-Reuse.
-Builder-Preview-Chat unter `IDARIA_PRIVACY_FORCE_GUARDED` verweigert
+Builder-Preview-Chat unter `IDARIA_PRIVACY_FORCE_SHIELDED` verweigert
 (`builder.privacy_shield_required`). Unter Shield verweigern die Namespacer
 auch den physischen Plugin-Memory-Baum
 `/memories/orchestrators/<slug>/plugins/` (`SHIELDED_PHYSICAL`); `delete`/`rename`
@@ -7616,21 +7616,21 @@ werden verweigert; was verweigert wurde, listet
 | `MAINTENANCE_DAILY_MODEL_CALLS` | Tagesbudget aller Maintenance-Runs zusammen (nur `embed`). Default `200000`. |
 | `IDARIA_CLI_PROFILE` | `auto` (Default), `isolated` oder `inherit`: Profil (`HOME` + `CLAUDE_CONFIG_DIR`) jedes Claude-CLI-Spawns. `auto` isoliert, wo der Login mitkommt (im Image ist `CLAUDE_CONFIG_DIR=/data/claude-cli` das Profil); bei einem macOS-Keychain-Login bleibt die Umgebung, der Boot sagt es (`[cli-profile] …`). Eine Instruktionsdatei (`CLAUDE.md`, `.claude/CLAUDE.md`) im Profil verweigert jeden Spawn. **Lokale Entwicklung:** läuft die Middleware in einer Shell, deren `CLAUDE_CONFIG_DIR` auf ein persönliches Claude-Verzeichnis mit `CLAUDE.md` zeigt (etwa aus einer Agent-Sitzung), `IDARIA_CLI_PROFILE=inherit` setzen oder `CLAUDE_CONFIG_DIR` leeren. **Vor dem Deploy:** prüfen, dass `/data/claude-cli` keine `CLAUDE.md` enthält. |
 
-### Answer-Verifier (`VERIFIER_*`)
+### Answer-Faktenprüfung (`FACT_CHECK_*`)
 
 Die Variablen werden beim ersten Boot einmal in die Setup-Felder des Plugins
-`@idaria/verifier` migriert (`bootstrap.ts`, `verifier_*`); danach gelten die
+`@idaria/fact-check` migriert (`bootstrap.ts`, `fact_check_*`); danach gelten die
 Setup-Felder, nicht mehr die Env.
 
 | Variable / Setup-Feld | Wirkung |
 |---|---|
-| `VERIFIER_ENABLED` / `verifier_enabled` | `true` schaltet den Verifier-Wrapper ein. Default `false`. |
-| `VERIFIER_MODE` / `verifier_mode` | `shadow` (Default): prüft und speichert nur, die Antwort geht unverändert raus. `enforce`: Auslieferungs-Gate auf Stream **und** `chat()` — eine Antwort geht bei `approved` und `skipped` (`no_trigger`/`no_claims`) raus, bei `approved_with_disclaimer` und `skipped` (`no_checkable_claims`/`incomplete_coverage`) mit lokalisiertem Hinweis „ließ sich nicht automatisch bestätigen“ (außer alle gelaufenen Checks scheiterten technisch: dann zurückgehalten); bei `blocked` oder `unavailable` statt ihrer eine Notiz (`answerSource: 'verifier-blocked'`); im Stream kommt bis zum Urteil kein Antworttext (§11, Security §7c). Eine von Privacy Shield gerenderte Antwort wird an ihrer Prosa geprüft; die Zellwerte sind Systemdaten und gehen nie an den Verifier. Ohne Prosa ist sie reine Systemdaten (`skipped` / `system_data`) und geht ohne Hinweis raus; die Web-UI markiert jede gerenderte Antwort als „Originaldaten aus dem System“. Ein gerenderter Fehler, ein Provider ohne `prose`-Feld und hinter dem Shield ein Lauf ohne Privacy-Sicht gehen nie an den Verifier und werden zurückgehalten (`privacy_shield`), außer an einem Turn mit Input-Karte: Die Karten-Ausnahme (`releasesWithoutVerification`) greift vorher und gibt ihn ungeprüft frei; `shadow` speichert für sie kein Verdict. Gilt nicht für den Abo-CLI-Runtime und nicht für Routinen. |
-| `VERIFIER_MODEL` / `verifier_model` | Modell für Claim-Extraktion und Evidence-Judge. |
-| `VERIFIER_MAX_CLAIMS` / `verifier_max_claims` | Höchstzahl geprüfter Claims pro Antwort, Default `20`. |
-| `VERIFIER_AMOUNT_TOLERANCE` / `verifier_amount_tolerance` | Absolute Toleranz für Betrags- und Summenvergleiche in der Einheit des Felds (`0.01` = ein Cent bzw. 0,01 Urlaubstage, nicht 1 %), Default `0.01` (#1564). |
-| `VERIFIER_MAX_RETRIES` / `verifier_max_retries` | Correction-Retry nach einem Widerspruch in `enforce`, auf `chat()` (`/api/chat`, Scheduler, Conductor) und im Stream (nicht bei Canvas-Turns); `0` schaltet ihn ab, und hinter dem Shield entfällt er, wenn die Maskierung den Correction-Hint verändern würde. Default `1`; jeder Wert ab `1` führt genau einen Retry aus (`2` wird angenommen, wirkt wie `1`, #1564). Der Retry führt keinen aufgezeichneten externen Call erneut aus, er spielt ihn aus dem Replay-Ledger zurück; nur ein Helfer, der hinter dem Shield Daten interniert oder ein Bypass-Tool gelesen hat, läuft neu, seine eigenen Calls wieder aus dem Ledger (§3 und Security §7c). |
-| `VERIFIER_RESAMPLE_ON_BORDERLINE` / `verifier_resample_on_borderline` | `false` schaltet in `enforce` die zweite Stichprobe für Grenzfall-Antworten ab (nur `chat()`); jeder andere Wert lässt sie an. Default `true`. Die Stichprobe führt, wie der Retry, keinen aufgezeichneten externen Call erneut aus. Wie alle `VERIFIER_*` nur beim ersten Boot übernommen. |
+| `FACT_CHECK_ENABLED` / `fact_check_enabled` | `true` schaltet den Faktenprüfungs-Wrapper ein. Default `false`. |
+| `FACT_CHECK_MODE` / `fact_check_mode` | `shadow` (Default): prüft und speichert nur, die Antwort geht unverändert raus. `enforce`: Auslieferungs-Gate auf Stream **und** `chat()` — eine Antwort geht bei `approved` und `skipped` (`no_trigger`/`no_claims`) raus, bei `approved_with_disclaimer` und `skipped` (`no_checkable_claims`/`incomplete_coverage`) mit lokalisiertem Hinweis „ließ sich nicht automatisch bestätigen“ (außer alle gelaufenen Checks scheiterten technisch: dann zurückgehalten); bei `blocked` oder `unavailable` statt ihrer eine Notiz (`answerSource: 'fact-check-blocked'`); im Stream kommt bis zum Urteil kein Antworttext (§11, Security §7c). Eine von Privacy Shield gerenderte Antwort wird an ihrer Prosa geprüft; die Zellwerte sind Systemdaten und gehen nie an die Faktenprüfung. Ohne Prosa ist sie reine Systemdaten (`skipped` / `system_data`) und geht ohne Hinweis raus; die Web-UI markiert jede gerenderte Antwort als „Originaldaten aus dem System“. Ein gerenderter Fehler, ein Provider ohne `prose`-Feld und hinter dem Shield ein Lauf ohne Privacy-Sicht gehen nie an die Faktenprüfung und werden zurückgehalten (`privacy_shield`), außer an einem Turn mit Input-Karte: Die Karten-Ausnahme (`releasesWithoutVerification`) greift vorher und gibt ihn ungeprüft frei; `shadow` speichert für sie kein Verdict. Gilt nicht für den Abo-CLI-Runtime und nicht für Routinen. |
+| `FACT_CHECK_MODEL` / `fact_check_model` | Modell für Claim-Extraktion und Evidence-Judge. |
+| `FACT_CHECK_MAX_CLAIMS` / `fact_check_max_claims` | Höchstzahl geprüfter Claims pro Antwort, Default `20`. |
+| `FACT_CHECK_AMOUNT_TOLERANCE` / `fact_check_amount_tolerance` | Absolute Toleranz für Betrags- und Summenvergleiche in der Einheit des Felds (`0.01` = ein Cent bzw. 0,01 Urlaubstage, nicht 1 %), Default `0.01` (#1564). |
+| `FACT_CHECK_MAX_RETRIES` / `fact_check_max_retries` | Correction-Retry nach einem Widerspruch in `enforce`, auf `chat()` (`/api/chat`, Scheduler, Conductor) und im Stream (nicht bei Canvas-Turns); `0` schaltet ihn ab, und hinter dem Shield entfällt er, wenn die Maskierung den Correction-Hint verändern würde. Default `1`; jeder Wert ab `1` führt genau einen Retry aus (`2` wird angenommen, wirkt wie `1`, #1564). Der Retry führt keinen aufgezeichneten externen Call erneut aus, er spielt ihn aus dem Replay-Ledger zurück; nur ein Helfer, der hinter dem Shield Daten interniert oder ein Bypass-Tool gelesen hat, läuft neu, seine eigenen Calls wieder aus dem Ledger (§3 und Security §7c). |
+| `FACT_CHECK_RESAMPLE_ON_BORDERLINE` / `fact_check_resample_on_borderline` | `false` schaltet in `enforce` die zweite Stichprobe für Grenzfall-Antworten ab (nur `chat()`); jeder andere Wert lässt sie an. Default `true`. Die Stichprobe führt, wie der Retry, keinen aufgezeichneten externen Call erneut aus. Wie alle `FACT_CHECK_*` nur beim ersten Boot übernommen. |
 
 ### `middleware/config.ts` — alle Env-Variablen mit zod-Schema
 
@@ -7811,7 +7811,7 @@ fetch-model` benutzt dieselbe Auflösung, statt sie nachzubauen.
 
 ### Prompt-PII-Masking (#361): C1-Transformer-Detector (GLiNER-Sidecar)
 
-Das Privacy-Guard-Plugin (`middleware/packages/harness-plugin-privacy-guard`,
+Das Privacy-Shield-Plugin (`middleware/packages/harness-plugin-privacy-shield`,
 Manifest 0.4.0) maskiert bei aktiviertem Setup-Field `mask_user_prompt`
 (default **off**) PII-Spans im freien User-Prompt durch Pseudonyme, bevor der
 Text die LLM-Wire kreuzt; die Realwerte werden server-seitig in der finalen
@@ -7823,7 +7823,7 @@ Antwort restauriert. Zwei Detektor-Tiers:
   `src/c1Detector.ts` (`createC1HttpDetector`, Detector-Id `c1-gliner`)
   spricht den GLiNER-Inference-Sidecar `middleware/sidecars/pii-detector/`
   über `POST /detect` an. Injection über den bestehenden
-  `createPrivacyGuardService({c1Detector})`-Slot — **keine** Änderungen an
+  `createPrivacyShieldService({c1Detector})`-Slot — **keine** Änderungen an
   `service.ts` / Orchestrator; `promptMask.ts` wurde nur durch den
   Overlap-Remainder-Fix (`6b42c6c`, siehe unten) angepasst.
 
@@ -7834,7 +7834,7 @@ versucht (kein Degrade-Audit-Noise). Docker: Overlay
 `docker-compose.pii-detector.yaml` baut den Sidecar (keine published Ports —
 er sieht rohe Kundendaten: Prompt-Text bei `mask_user_prompt=on` und,
 unabhängig davon, Tool-Fehlertexte und jede Evidence-Judge-Anfrage des
-Verifiers; niemals öffentlich exponieren) und setzt die URL.
+Faktenprüfung; niemals öffentlich exponieren) und setzt die URL.
 
 Fail-closed-Verhalten des Clients: Response-Schema wird **positiv**
 validiert (skillspector-Präzedenz); Non-200, `ok:false`, malformed Spans,
@@ -7868,7 +7868,7 @@ ein langer C1-Adress-Span wird nie mehr komplett verworfen, nur weil ein
 kurzer C0-Treffer in ihm liegt).
 
 Recorded Validation-Run (2026-07-10, alle drei Detector-Sets × 6 Locales):
-`middleware/packages/harness-plugin-privacy-guard/src/validation/RESULTS.md`
+`middleware/packages/harness-plugin-privacy-shield/src/validation/RESULTS.md`
 — de/en/it bestehen ALLE Gates auf `c0+c1`; es/fr/nl scheitern an
 dokumentierten C0-Locale-Lücken (Beträge/Daten/Telefonformate). Flag-Policy
 unverändert: Tabellen müssen vor dem Flag-Flip pro Locale auf Issue #361
@@ -7937,7 +7937,7 @@ Drei Eigenschaften sind load-bearing:
   Block sagt, was die Antwort enthält — und dass Fach-Agenten-Ergebnisse
   Rohmaterial sind, das verdichtet und nicht nacherzählt wird.
 - **Die kurzen Stufen kürzen den Datensatz, nicht nur die Prosa.** Tabellen
-  rendert der Privacy-Guard serverseitig (`MAX_CHAT_ROWS = 50`); eine reine
+  rendert der Privacy-Shield serverseitig (`MAX_CHAT_ROWS = 50`); eine reine
   Prosa-Regel ließe eine 50-Zeilen-Tabelle unter einem Ein-Satz-Text stehen.
 - **Die Bitte des Users gewinnt pro Turn.** »kurz«, »nur die Zahl«, »alle
   Details« in der Nachricht übersteuern den Betreiber-Default für diesen Turn.
@@ -7975,11 +7975,11 @@ source: 'turn' | 'configured' }` (→ `SemanticAnswer`), damit ein Kanal die
 Nachbarstufen anbieten kann — Teams rendert daraus „🔽 Kürzer“ / „🔼 Mehr
 Details“ (`idaria-channel-teams` ≥ 0.29.0, Payload `verbosity_step`). Der
 Stream-`done`-Event trägt dasselbe Feld (Funnel `discloseDoneEvent`, auch auf
-dem `withheldDone`-Pfad des Verifiers); `POST /api/chat[/stream]` nimmt
+dem `withheldDone`-Pfad der Faktenprüfung); `POST /api/chat[/stream]` nimmt
 `answerVerbosity` im Body, und der Web-Debug-Chat zeigt unter der **letzten**
 Antwort „🔽 Kürzer“ / „🔼 Mehr Details“ (`VerbosityStepButtons`, stellt die
 zugehörige getippte User-Frage mit der Nachbarstufe neu — nicht unter
-Verifier-Hinweis, Degraded-Karte, offener Choice-/MCP-Form oder der Antwort
+Faktenprüfungs-Hinweis, Degraded-Karte, offener Choice-/MCP-Form oder der Antwort
 auf einen Card-Klick, siehe `resizableQuestionFor`). Das Feld lebt nur auf
 der gestreamten Nachricht, nicht im Session-Mirror: nach Reload sind die
 Buttons bis zur nächsten Antwort weg.
@@ -7995,37 +7995,37 @@ type ChatStreamEvent =
   | { type: 'iteration_start'; iteration: number }
   | { type: 'text_delta'; text: string }
   // #1500 — letzte `chars` Zeichen der Vorschau zurücknehmen (Präambel vor
-  // einem datenholenden Tool-Call); textlos, unter Verifier-`enforce` nie gesendet.
+  // einem datenholenden Tool-Call); textlos, unter Fact check-`enforce` nie gesendet.
   | { type: 'text_retract'; chars: number }
   | { type: 'tool_use'; id: string; name: string; input: unknown }
   | { type: 'tool_result'; id: string; output: string; durationMs: number; isError?: boolean }
   | { type: 'done'; answer: string; toolCalls: number; iterations: number }
-  | { type: 'verifier'; summary: VerifierResultSummary } // nur mit aktivem Verifier, nach `done`
+  | { type: 'fact-check'; summary: FactCheckResultSummary } // nur mit aktivem Faktenprüfung, nach `done`
   | { type: 'error'; message: string }
 ```
 
-Genau ein `done` oder `error` schließt den Turn; mit aktivem Verifier folgt auf
-`done` noch genau ein `verifier`-Event (siehe unten). Header:
+Genau ein `done` oder `error` schließt den Turn; mit aktivem Faktenprüfung folgt auf
+`done` noch genau ein `factCheck`-Event (siehe unten). Header:
 `Content-Type: application/x-ndjson; charset=utf-8`, `X-Accel-Buffering: no`
 (nginx-buffer-off).
 
-**Antwort-Verifier.** Ist `verifier@1` aktiv, folgt auf `done` noch genau ein
-`{ type: 'verifier'; summary }` (Status/Badge der Prüfung, Werte siehe
+**Faktenprüfung.** Ist `factCheck@1` aktiv, folgt auf `done` noch genau ein
+`{ type: 'fact-check'; summary }` (Status/Badge der Prüfung, Werte siehe
 unten). Läuft zusätzlich der Privacy Shield, hält der Wrapper
-`done` zurück, bis der innere Stream gedrained und der Verifier fertig ist:
+`done` zurück, bis der innere Stream gedrained und die Faktenprüfung fertig ist:
 `done` trägt dann — sofern der Turn einen hat — den vollständigen Receipt
 (`privacyReceipt` inkl. `verifierEgress`, `receiptId`), direkt danach kommt
-`verifier`. Text-Deltas
+`factCheck`. Text-Deltas
 laufen in `shadow` unverändert live, nur der Abschluss wartet (Heartbeats
 laufen weiter); `enforce` hält ohnehin alles Inhaltliche bis zum Urteil
-(Verifier-Gate, unten). Details: `docs/security-architecture.md` §6e.
+(Faktenprüfungs-Gate, unten). Details: `docs/security-architecture.md` §6e.
 
-**Verifier-Event (`verifier`).** `summary` ist ein `VerifierResultSummary`
+**Faktenprüfungs-Event (`factCheck`).** `summary` ist ein `FactCheckResultSummary`
 (`@idaria/channel-sdk`). Die Werte sind an Evidenz gebunden:
 
 - `status`: `approved` | `approved_with_disclaimer` | `blocked` — es wurden
-  Claims geprüft; `skipped` — der Verifier lief, fand aber nichts Prüfbares;
-  `unavailable` — der Verifier konnte nicht laufen (Extractor- oder
+  Claims geprüft; `skipped` — die Faktenprüfung lief, fand aber nichts Prüfbares;
+  `unavailable` — die Faktenprüfung konnte nicht laufen (Extractor- oder
   Pipeline-Fehler). `approved` heißt: die Extraktion meldet keine Lücke (das
   Modell hat die ganze Antwort gesehen, seine Liste blieb unter dem
   Anfrage-Limit, alle `record_claims`-Calls wurden gelesen und jeder
@@ -8036,19 +8036,19 @@ laufen weiter); `enforce` hält ohnehin alles Inhaltliche bis zum Urteil
   „nichts bekannt Ungeprüftes“, nicht „die Antwort enthält sonst nichts“. Ein
   Claim, den kein Checker nimmt (Betrag, Datum, ID oder Summe mit
   Quelle weder Odoo noch Graph) oder der über dem Claim-Limit pro Antwort
-  liegt (`VERIFIER_MAX_CLAIMS`, greift in der Pipeline), bleibt als
+  liegt (`FACT_CHECK_MAX_CLAIMS`, greift in der Pipeline), bleibt als
   `unverified` mit `cause: 'not_checked'` im Verdict — eine nur teilweise
   prüfbare Antwort ist damit `approved_with_disclaimer`, nie `approved`.
   Ebenso, was die Extraktion nicht erfasst hat: Der `ClaimExtractor` liest
   die ersten 6000 Zeichen der Antwort (`EXTRACTION_WINDOW_CHARS`) und bittet
-  das Modell um höchstens `VERIFIER_MAX_CLAIMS + 1` Claims; Text jenseits des
+  das Modell um höchstens `FACT_CHECK_MAX_CLAIMS + 1` Claims; Text jenseits des
   Fensters, eine bis zu diesem Limit gefüllte Liste (das Modell hat dann
   womöglich Claims ausgelassen) und Claims, die nicht in der Antwort stehen
   (`claims_not_in_answer`), meldet er in `ClaimExtraction.gaps`, und die
   Pipeline hält jede Lücke als `not_checked`-Eintrag (Claim-Typ
   `coverage_gap`) im Verdict. Extraktion, Verbatim-Guard und Trigger-Router
   lesen die Antwort **ohne `[ref:…]`-Marker** (`stripCitationMarkers` in
-  `harness-verifier/src/citationMarkers.ts`, dieselbe Regex wie der
+  `harness-fact-check/src/citationMarkers.ts`, dieselbe Regex wie der
   Channel-Stripper): ein Marker mitten im Satz ließ ein treues Zitat am
   Guard scheitern (2026-10-08 gemessen: 8 statt 3 `not_in_answer`), und
   seine ID-Ziffern sind keine Angabe. Nur der Zitations-Check liest die
@@ -8127,7 +8127,7 @@ laufen weiter); `enforce` hält ohnehin alles Inhaltliche bis zum Urteil
   Badge `unverified` — auch bei `status` `approved_with_disclaimer`, wenn die
   Quellen schwiegen — bzw. `unavailable`, wenn jede gelaufene Prüfung
   scheiterte (Re-Query oder Judge-Call fehlgeschlagen,
-  `cause: 'check_failed'`) oder der Verifier nicht lief.
+  `cause: 'check_failed'`) oder die Faktenprüfung nicht lief.
 - `reason`: nur bei `skipped` (`no_trigger` | `no_claims` |
   `no_checkable_claims` | `incomplete_coverage`) und `unavailable`
   (`extractor_error` | `pipeline_error`). Geschlossener Code-Satz, nie eine
@@ -8138,8 +8138,8 @@ laufen weiter); `enforce` hält ohnehin alles Inhaltliche bis zum Urteil
   geprüft. Bestätigte Claims sind `claimCount - contradictionCount -
   unverifiedCount`.
 
-Die Pipeline ist injiziert (`verifier@1`). `VerifierService.safeVerify` bindet
-ihr Verdict deshalb an seine Claims (`bindVerdictToClaims`, `@idaria/verifier`),
+Die Pipeline ist injiziert (`factCheck@1`). `FactCheckService.safeVerify` bindet
+ihr Verdict deshalb an seine Claims (`bindVerdictToClaims`, `@idaria/fact-check`),
 bevor Retry, Resample, Persistenz oder Stream darauf aufsetzen; `summarise`
 bindet beim Bau des Stream-Summaries noch einmal. Ein Status wird nie höher
 gemeldet, als die Claims tragen (`approved` mit unbestätigtem Claim →
@@ -8147,17 +8147,17 @@ gemeldet, als die Claims tragen (`approved` mit unbestätigtem Claim →
 angehoben. `approved` / `approved_with_disclaimer` / `blocked` ohne Claim, ein
 unbekannter Status, Einträge, die keine Claim-Verdicts sind, und ein `reason`
 außerhalb der geschlossenen Codes werden `unavailable` / `pipeline_error`; der
-Rohwert steht nur in der Server-Logzeile (`[verifier/service] pipeline verdict
+Rohwert steht nur in der Server-Logzeile (`[fact-check/service] pipeline verdict
 not taken as returned: …`). Die eingebaute Pipeline ist davon nicht betroffen.
-`verifier_verdicts.unverified_count` zählt die Claims selbst, nicht den Status.
+`fact_check_verdicts.unverified_count` zählt die Claims selbst, nicht den Status.
 
-**Zuordnung zum Turn (#1571).** `verifier_verdicts.run_id` und
-`verifier_contradictions.run_id` tragen die Turn-ID des ersten Durchlaufs des
+**Zuordnung zum Turn (#1571).** `fact_check_verdicts.run_id` und
+`fact_check_contradictions.run_id` tragen die Turn-ID des ersten Durchlaufs des
 Requests — denselben Schlüssel wie `turn_receipts.turn_id` —, `agent` die
-`agentId` des Orchestrators. Die Modell-Calls des Verifiers laufen in
+`agentId` des Orchestrators. Die Modell-Calls der Faktenprüfung laufen in
 `runWithUsageContext` (`@idaria/usage-telemetry`), ihre `token_usage`-Zeilen
-(`source = 'verifier'`) tragen dieselbe `turn_id`. Die Server-Logzeilen
-(`[verifier/service] … run=<uuid> turn=<turnId>`) nennen beide IDs. Die
+(`source = 'fact-check'`) tragen dieselbe `turn_id`. Die Server-Logzeilen
+(`[fact-check/service] … run=<uuid> turn=<turnId>`) nennen beide IDs. Die
 Turn-ID reist neben dem Trace (`turnEvidenceOf`, WeakMap in
 `runTraceCollector.ts`), nie im `done`-Event.
 
@@ -8168,7 +8168,7 @@ die Odoo-Records, die die Tools des Turns gelesen haben (EntityRefBus,
 und bestätigt damit Beträge, Daten und Namen, deren Antworttext keine
 Record-ID nennt — hinter dem Privacy Shield der Normalfall. Ein Treffer
 bestätigt nur; ein Fehlschlag bleibt `unverified`. Re-Entries spielen Tools
-ab und lesen nichts selbst; der `VerifierJudge` behält die Records des ersten
+ab und lesen nichts selbst; der `FactCheckJudge` behält die Records des ersten
 Durchlaufs pro Request. Summen werden nur gegen ihren Scope verglichen: ein
 Mitarbeiter bzw. Partner (aus dem Claim, sonst eindeutig aus den Turn-Records),
 bei `hr.leave` nur genehmigte (`validate`) bzw. genehmigte plus offene
@@ -8178,23 +8178,23 @@ Claim `unverified`, nie `contradicted`. Eine Summe, die der Extraktor an
 `hr.employee` hängt, wird als `hr.leave`-Summe dieses Mitarbeiters geprüft.
 
 **`shadow`-Diagnose (#1576).** `shadow` schreibt pro geprüfter Antwort
-`[verifier/service] shadow verdict run=… enforce=release|release_unconfirmed|withhold
+`[fact-check/service] shadow verdict run=… enforce=release|release_unconfirmed|withhold
 status=… cause=… claims=<id>:<ergebnis>[/<cause>],…` — dieselbe Diagnose, die
 `enforce` loggt, plus was `enforce` mit der Antwort getan hätte.
 
 Das Event geht unverändert über `/api/chat/stream` und den Public-API-Key-Stream
 (`chatRouter.ts`) raus. Ein Connector-Badge entsteht daraus nur über
 `toSemanticAnswer` und nur, wenn die Zähler das Badge tragen
-(`verifierSummaryHasEvidence`, `verified` und `corrected` nur bei lauter
+(`factCheckSummaryHasEvidence`, `verified` und `corrected` nur bei lauter
 bestätigten Claims) und zueinander passen: nichtnegative ganze Zahlen,
 `uncoveredCount ≤ uncheckedCount ≤ unverifiedCount`,
 `contradictionCount + unverifiedCount ≤ claimCount`; fehlende optionale
 Zähler gelten als 0, fehlende Pflichtzähler nie. Der Web-Chip wendet dieselbe
 Regel an (ein Summary mit widersprüchlichen Zählern bekommt einen neutralen
-Chip); der Wire-Typ `SemanticAnswer.verifier` bleibt
+Chip); der Wire-Typ `SemanticAnswer.fact check` bleibt
 `verified | partial | corrected | failed`, Turns ohne Evidenz ergeben dort
-kein Badge. Der Web-Chat zeigt das Event als Footer-Chip (`VerifierBadge`,
-Keys `chat.verifier.*`), grün nur für ein `verified` mit lauter bestätigten
+kein Badge. Der Web-Chat zeigt das Event als Footer-Chip (`FactCheckBadge`,
+Keys `chat.fact check.*`), grün nur für ein `verified` mit lauter bestätigten
 Claims, `corrected` nur unter derselben Bedingung; der Tooltip nennt nicht
 geprüfte Claims bzw. sagt, dass nicht die ganze Antwort geprüft wurde. Der
 Borderline-Resample (#132) läuft nur, wenn ein Verdict Claims bestätigt und
@@ -8251,12 +8251,12 @@ degradiert markiert und darf von keinem Consumer als Antwort gerendert werden:
   und `correlationId` bleiben am Event.
 - Ein degradierter Turn zählt **nicht** als „letzter Turn ok" im Operator-Health
   (`routes/chat.ts`), **nicht** als `ok` im Public-API-Key-Audit
-  (`chatRouter.ts`), und der Verifier überspringt ihn im Stream ganz (kein
-  `verifier`-Event, `VerifierService.chatStream`). Seit ADR 0404 gilt das auch
-  für `VerifierService.chat`: ein degradierter erster Durchlauf wird ohne Urteil
-  und ohne Retry ausgeliefert (`isUnverifiedDegraded`). Eine Verifier-Re-Entry
+  (`chatRouter.ts`), und die Faktenprüfung überspringt ihn im Stream ganz (kein
+  `factCheck`-Event, `FactCheckService.chatStream`). Seit ADR 0404 gilt das auch
+  für `FactCheckService.chat`: ein degradierter erster Durchlauf wird ohne Urteil
+  und ohne Retry ausgeliefert (`isUnverifiedDegraded`). Eine Faktenprüfungs-Re-Entry
   (`toolReplayLedger.mode === 'replay'`) wirft dagegen weiter, damit der
-  Verifier auf die erste Antwort zurückfällt.
+  Faktenprüfung auf die erste Antwort zurückfällt.
 
 **Nicht-Stream-Pfad `chat()` (ADR 0404, `@idaria/channel-sdk` 0.3.27).** `chat()`
 endet auf dieselben drei Arten wie der Stream:
@@ -8390,7 +8390,7 @@ Faltung, die Kennzeichnung kommt über `done.aiDisclosure` bzw.
 
 **Contract-Erweiterung — Daten-Seitenkanal (#2085, Spec 2042 §5.13).** Zeilen,
 die `deliver_data` während des Turns liefert, sammelt der `TurnDataCollector`
-(`harness-orchestrator/src/turnDataCollector.ts`, einer pro verifier-gebundener
+(`harness-orchestrator/src/turnDataCollector.ts`, einer pro fact-check-gebundener
 Anfrage, damit ein Wiedereintritt die Tabelle behält; höchstens 5 Tabellen pro
 Antwort). Sie landen als `data` (`TableData`) auf `ChatTurnResult`, `done`
 (`attachSideChannelData` in `discloseDoneEvent`) und `SemanticAnswer`. `text`
@@ -8398,14 +8398,14 @@ enthält zusätzlich eine Markdown-Darstellung (`sideChannelData.ts`, höchstens
 50 Zeilen) **nach** der Prosa und **vor** der gefalteten KI-Kennzeichnung;
 `textWithoutData` ist derselbe Text ohne sie, für Kanäle, die `data` selbst
 rendern. Das Modell bekommt nur einen Status (Zeilenzahl, Spalten), der
-Verifier prüft nur die Prosa, und eine zurückgehaltene Antwort
-(`verifier-blocked`) trägt kein `data`. Ohne `data` bleibt `done`
+Faktenprüfung prüft nur die Prosa, und eine zurückgehaltene Antwort
+(`fact-check-blocked`) trägt kein `data`. Ohne `data` bleibt `done`
 byte-identisch.
 
 **Tabellen-Render und `tool_result` (#1402).** Der `tool_result` von
 `v4_render_answer` ist LLM-gebunden und enthält nur eine Form-Quittung
 (Zeilenzahl, vom Modell gewählte Spaltennamen). Den `_pendingCanvasTree`-
-Snapshot mit den echten Zellen liefert die Privacy-Guard als
+Snapshot mit den echten Zellen liefert die Privacy-Shield als
 `PrivacyV4ToolResult.canvasSentinel`; `dispatchToolDeadlined` reicht ihn an den
 `canvasSentinelSink` des Turns (die Canvas-Synthese holt ihn per
 `takeRawSentinel`), nie ans Modell. `splitV4ToolResult`
@@ -8426,7 +8426,7 @@ widersprüchlich bleiben, trägt `done` (und für den gepufferten Pfad
 weggelassen (bedeutet `'model'`). **`done.answer` ist autoritativ**; ein Client,
 der die Antwort aus Deltas rekonstruiert, muss sie durch `done.answer` ersetzen,
 sobald `answerSource` gesetzt und nicht `'model'` ist. Additiv/optional wie oben.
-Dritter Wert seit dem Verifier-Gate: `'verifier-blocked'` (siehe unten).
+Dritter Wert seit dem Faktenprüfungs-Gate: `'fact-check-blocked'` (siehe unten).
 
 **Kontrakt-Erweiterung — `answerIsError` (#1097).** Ein Server-Render kann auch
 ein *Fehler* sein (das Modell hat den Shield gebeten, etwas zu rendern, das in
@@ -8435,7 +8435,7 @@ Wahrheit ein Tool-Fehler oder ein Auth-Prompt ist). Dann trägt `done` (bzw.
 `PrivacyRenderedAnswer.isError`. Kanäle dürfen den Turn damit als Fehler
 darstellen, statt den englischen Fehlertext als Ergebnis zu zeigen. Nur
 zusammen mit `answerSource: 'privacy-render'` oder (immer) mit
-`'verifier-blocked'`, nie `false`, additiv/optional.
+`'fact-check-blocked'`, nie `false`, additiv/optional.
 Zweiter, unabhängiger Fix im selben Issue: ein Guarded-Tool, das einen prosaischen
 `Error:`-String **zurückgibt** (die `Error:`-Konvention, aus der auch `is_error`
 abgeleitet wird), wird an den Dispatch-Nähten nicht mehr als 1-Zeilen-Dataset
@@ -8576,16 +8576,16 @@ Ohne Privacy-Provider fließt der Text wie jedes andere Tool-Ergebnis roh —
 Parität; intern-exempte Self-Tools bekommen diese Ausnahme nicht, ihre
 Fehlertexte werden redigiert bzw. zurückgehalten. Auf dem Abo-CLI-Pfad gibt es keinen
 Shield (#1087). Versions-Paarung: der gebündelte
-`@idaria/plugin-privacy-guard` implementiert `redactToolErrorText` ab 0.6.0.
+`@idaria/plugin-privacy-shield` implementiert `redactToolErrorText` ab 0.6.0.
 Ein Provider ohne die Methode lässt den Kernel zurückgegebene `Error:`-Texte
 vollständig zurückhalten, und das Log meldet einmal pro Prozess
 `does not implement redactToolErrorText`. Details, Residuen und Reviewer-Regel:
 `docs/security-architecture.md` §6c und §11.
 
-**Kontrakt-Erweiterung — Verifier-Gate im Stream (`VERIFIER_MODE=enforce`).**
+**Kontrakt-Erweiterung — Faktenprüfungs-Gate im Stream (`FACT_CHECK_MODE=enforce`).**
 `shadow` bleibt der unveränderte Pass-through: alle Events wie erzeugt, danach
-ein `verifier`-Event. In `enforce` ist `VerifierService.chatStream` ein
-Auslieferungs-Gate (`verifierDelivery.ts`, Regeln und Grenzen in
+ein `factCheck`-Event. In `enforce` ist `FactCheckService.chatStream` ein
+Auslieferungs-Gate (`factCheckDelivery.ts`, Regeln und Grenzen in
 `docs/security-architecture.md` §7c):
 
 - **Bis zum Urteil** gehen nur Lebenszeichen raus: `iteration_start`,
@@ -8601,8 +8601,8 @@ Auslieferungs-Gate (`verifierDelivery.ts`, Regeln und Grenzen in
   `approved_with_disclaimer`: die gehaltenen Events in Originalreihenfolge, aber ohne die
   gestreamten `text_delta`s — der Text geht als **ein** `text_delta` mit
   `done.answer` (ohne gefalteten KI-Kennzeichnungsblock) direkt vor `done`
-  raus, `done` mit `verifier` (dasselbe Summary wie das folgende
-  `verifier`-Event): `…, text_delta(done.answer), done{verifier}, verifier`.
+  raus, `done` mit `factCheck` (dasselbe Summary wie das folgende
+  `factCheck`-Event): `…, text_delta(done.answer), done{fact check}, fact check`.
   Grund: der Orchestrator streamt jede Modellantwort live und verwirft sie
   ggf. danach (#332-L3-Eskalation, File-Retry: `textParts.length = 0`) — die
   verworfene Antwort steht in den Deltas, nicht in `done.answer`, und das
@@ -8620,7 +8620,7 @@ Auslieferungs-Gate (`verifierDelivery.ts`, Regeln und Grenzen in
   zurückgehalten, live (2026-10-08) traf das die meisten echten Antworten
   (Claims, die kein Checker nimmt, und `[ref:…]`-bedingte
   `not_in_answer`-Lücken). `done.answer` bekommt einen lokalisierten Absatz
-  (`composeVerifierDisclaimerText`, Locale wie die Notiz), der nur sagt, was
+  (`composeFactCheckDisclaimerText`, Locale wie die Notiz), der nur sagt, was
   die Zählung trägt — „bestätigen“, nicht „prüfen“, denn ein geprüfter, aber
   unbelegter Claim wurde geprüft: „Ein Teil der Angaben in dieser Antwort
   ließ sich nicht automatisch bestätigen“ nur, wenn alle Zählungen gültig
@@ -8628,31 +8628,31 @@ Auslieferungs-Gate (`verifierDelivery.ts`, Regeln und Grenzen in
   „Die Angaben in dieser Antwort ließen sich nicht automatisch bestätigen“;
   jeweils „Prüfe wichtige Angaben bei Bedarf im Quellsystem.“ Ein
   gefalteter KI-Kennzeichnungsblock bleibt der letzte Absatz
-  (`withVerifierDisclaimer`); eine Antwort, die mit einer `NO_REPLY`-Zeile
+  (`withFactCheckDisclaimer`); eine Antwort, die mit einer `NO_REPLY`-Zeile
   endet, bekommt den Hinweis davor, damit Teams/Telegram weiter schweigen.
   Das eine `text_delta` trägt Antwort und Hinweis. `chat()` hängt denselben
   Hinweis an `result.answer`, die Kennzeichnung faltet `toSemanticAnswer`
   danach. Ein `approved_with_disclaimer`, dessen Claims alle `verified` sind
   (schwächerer Status eines injizierten Pipelines), geht ohne Hinweis raus.
   Log, inhaltsfrei wie beim Zurückhalten (IDs/Codes außerhalb
-  `[\w.:-]{1,64}` als `invalid`): `[verifier/service] answer released with
+  `[\w.:-]{1,64}` als `invalid`): `[fact-check/service] answer released with
   disclaimer run=… status=… [reason=…] cause=…
   claims=<id>:<basis>|<id>:unverified/<cause>,…`. Kein Retry, kein
-  `onVerifierBlocked` (der nicht-streamende Pfad kann bei Borderline
+  `onFactCheckBlocked` (der nicht-streamende Pfad kann bei Borderline
   trotzdem seine Stichprobe ziehen).
 - **Zurückgehalten** (fail-closed) bei `blocked` (Widerspruch, fehlende oder
   erfundene Quelle, nicht gemachter Aufruf), `unavailable` (technische
   Störung, Privacy Shield) und bei einem `approved_with_disclaimer`, dessen
   sämtliche gelaufenen Checks technisch scheiterten — kein Claim bekam ein
   echtes Urteil (`withheldCause` `check_failed`, dieselbe Störungsnotiz wie
-  bei einem Verifier- oder Extraktionsfehler; ein Judge-Recheck, der selbst scheitert, zählt als
+  bei einem Fact check- oder Extraktionsfehler; ein Judge-Recheck, der selbst scheitert, zählt als
   `check_failed`): genau ein `text_delta` mit der
-  lokalisierten Notiz (`composeVerifierBlockedText`, Locale: Turn-Disclosure →
+  lokalisierten Notiz (`composeFactCheckBlockedText`, Locale: Turn-Disclosure →
   `ai_disclosure_locale` → `de`), dann `done` mit dieser Notiz als `answer`,
-  `answerSource: 'verifier-blocked'`, `answerIsError: true`, `verifier` und nur
+  `answerSource: 'fact-check-blocked'`, `answerIsError: true`, `fact-check` und nur
   Identitäts-/Telemetriefeldern (Allowlist; Anhänge, Dateien, Follow-ups,
   `maskedValues`, Karten, Excerpts fallen weg), dann das
-  `verifier`-Event: `text_delta(Notiz), done{verifier-blocked}, verifier`.
+  `factCheck`-Event: `text_delta(Notiz), done{fact-check-blocked}, fact check`.
   Hatte der Turn die KI-Kennzeichnung in `done.answer` gefaltet (erster Turn
   des Scopes), trägt die Notiz in `done.answer` denselben Block — nie im
   Delta.
@@ -8665,7 +8665,7 @@ Auslieferungs-Gate (`verifierDelivery.ts`, Regeln und Grenzen in
   Zugriff auf X“, „X nicht erreichbar“, „kann X nicht lesen“, wenn der Satz
   (bis Satz- oder Listenende) ein bekanntes System nennt, für das der Agent
   kein Werkzeug hat (`KNOWN_SYSTEMS`: Mail, Kalender, Lohn, Rechner,
-  Internet, Telefon, Bank, ERP/Odoo, HR, Wiki, Jira, CRM — gegen `VerifierInput.offeredToolNames` aus
+  Internet, Telefon, Bank, ERP/Odoo, HR, Wiki, Jira, CRM — gegen `FactCheckInput.offeredToolNames` aus
   `Orchestrator.offeredToolNames()`), und keines, das er hat. Nennt er nichts,
   ein Pronomen oder ein gehaltenes System: weiter zurückgehalten.
   „konnte nicht laden“, Zugriffsereignisse, Absenz und Bitte um Wiederholung
@@ -8673,9 +8673,9 @@ Auslieferungs-Gate (`verifierDelivery.ts`, Regeln und Grenzen in
   `citation_missing` (Graph-Ergebnisse genutzt,
   keine Quelle genannt), `insufficient_evidence` (nicht belegt: unbestätigte
   Claims, erfundene `[ref:…]`, ein Zugriffsproblem ohne fehlgeschlagenen
-  Aufruf), `check_failed` (technische Störung: Verifier, Prüfung oder
+  Aufruf), `check_failed` (technische Störung: Faktenprüfung, Prüfung oder
   ungültiges Tool-Ergebnis), `not_checked` (Privacy Shield, nie an den
-  Verifier). Ein `contradicted`-Verdict trägt dafür `basis`
+  Faktenprüfung). Ein `contradicted`-Verdict trägt dafür `basis`
   (`ContradictionBasis`); `contradictionCount` und Badge `failed` zählen nur
   `basis: 'evidence'`, alle anderen Rückhalte zählen als `unverifiedCount`.
   Ob zurückgehalten wird, entscheidet `verdictReleasesAnswer` (oben); die
@@ -8690,7 +8690,7 @@ Auslieferungs-Gate (`verifierDelivery.ts`, Regeln und Grenzen in
   und die Screening-Quarantäne (`SECURITY_QUARANTINE_NOTICE`) — beide ohne
   Modelllauf, erkannt auch mit gefaltetem KI-Kennzeichnungsblock — gehaltene
   Events wie bei der Freigabe (Text als ein Delta aus `done.answer`), kein
-  `verifier`-Event. Sicher faktenfrei sind nur die Server-Notizen und
+  `factCheck`-Event. Sicher faktenfrei sind nur die Server-Notizen und
   `NO_REPLY`: eine Karte hängt an der Antwort ihres Turns.
   Auswahlkarte und MCP-Eingabeformular beenden den Turn am Tool-Call (Antwort
   = Text davor); `pendingSlotCard`, `pendingOAuthConsent` (turnweit, sobald
@@ -8703,12 +8703,12 @@ Auslieferungs-Gate (`verifierDelivery.ts`, Regeln und Grenzen in
   jede Antwort wird eine Antwort, die nur mit `NO_REPLY` **endet**
   (`isNoReply` akzeptiert die Form, Stream-Clients verwerfen sie aber nicht).
   Endet der Turn mit `error`, geht nur der `error` raus, nichts Gehaltenes.
-- **Nie an den Verifier: was er hinter dem Privacy Shield nicht sehen darf.**
+- **Nie an die Faktenprüfung: was er hinter dem Privacy Shield nicht sehen darf.**
   Eine Antwort mit `answerSource: 'privacy-render'` (auch ein `degraded`-Turn,
   dessen Antwort der Shield schon gerendert hatte) und — hinter einem Shield —
   ein Lauf ohne Privacy-Sicht (keine übergebene Continuation, etwa die
-  Privacy-Ablehnung) gehen nie an `pipeline.verify` (`verifierGate`,
-  `verifierPrivacyGate.ts`): die gerenderte Antwort hält echte Werte, die der
+  Privacy-Ablehnung) gehen nie an `pipeline.verify` (`factCheckGate`,
+  `factCheckPrivacyGate.ts`): die gerenderte Antwort hält echte Werte, die der
   Shield dem Modell vorenthalten hat. In `enforce` wird daraus das Verdict
   `unavailable` / `privacy_shield` → zurückgehalten, auf Stream und `chat()`,
   dort auch für Resample und Retry; `shadow` speichert kein Verdict. Ein
@@ -8723,7 +8723,7 @@ Auslieferungs-Gate (`verifierDelivery.ts`, Regeln und Grenzen in
   abgebrochener oder gescheiterter Retry bleibt intern, dann gilt die Notiz
   zum ersten Lauf. `done.turnId` nennt die Session-Log-Zeile des gelieferten
   Laufs (Commit-on-Delivery, §3); `onAfterTurn`-Annotationen kommen mit der
-  freigegebenen Antwort direkt vor ihr. `VerifierService.chat` (`/api/chat`,
+  freigegebenen Antwort direkt vor ihr. `FactCheckService.chat` (`/api/chat`,
   Scheduler, Conductor)
   hat Retry und Borderline-Resample und liefert bei einem nicht freigegebenen
   Endurteil dieselbe Notiz als `SemanticAnswer` (`answerSource`/
@@ -8732,17 +8732,17 @@ Auslieferungs-Gate (`verifierDelivery.ts`, Regeln und Grenzen in
   API-Key-Audit in `chatRouter.ts`) — eine Policy-Entscheidung, kein Fehler;
   außer er ist zugleich `degraded`, dann bleibt er ein Fehler.
 - **Canvas-Skeleton:** deklariert der Basis-Agent
-  `ChatAgent.holdsContentUntilVerdict` (der `VerifierService` in `enforce`),
+  `ChatAgent.holdsContentUntilVerdict` (der `FactCheckService` in `enforce`),
   hält der Canvas-Composer sein Skeleton zurück (`verdictHold.ts`): es geht
   direkt vor dem ersten `surface_*` bzw. dem freigebenden `done` raus, vor
   dem Antworttext, und nie mit einem zurückgehaltenen oder fehlgeschlagenen
-  Turn. In `shadow` und ohne Verifier bleibt Skeleton-first unverändert.
-- Der Web-Chat faltet `done.verifier` und `verifierBlocked` in die Nachricht
-  (`chatStreamEvents.ts`) und setzt `VerifierBlockedNotice`
-  (`chat.verifierBlocked.*`) über die Notiz; der Server-Mirror
+  Turn. In `shadow` und ohne Faktenprüfung bleibt Skeleton-first unverändert.
+- Der Web-Chat faltet `done.fact check` und `factCheckBlocked` in die Nachricht
+  (`chatStreamEvents.ts`) und setzt `FactCheckBlockedNotice`
+  (`chat.factCheckBlocked.*`) über die Notiz; der Server-Mirror
   (`MessageSchema`) behält beide Felder.
 - **Nicht abgedeckt:** der Abo-CLI-Runtime (`claude-cli`; `buildOrchestrator`
-  gibt den `CliChatAgent` vor dem Verifier-Wrapper zurück) und Routinen (der
+  gibt den `CliChatAgent` vor dem Faktenprüfungs-Wrapper zurück) und Routinen (der
   Routine-Runner ruft `runTurn` auf dem rohen Orchestrator). Persistenz
   (Session-Log, KG-Turn, Auto-Promotion) passiert vor `done` — mit
   Request-Ledger erst nach dem Urteil, für den Lauf, über den es ging —, also
@@ -8841,7 +8841,7 @@ abgelehnt (Helfer kriegt `Error: hr_red_line_field — field \`wage\``
   Seiten mit Scope nicht).
   (8) Diskretions-Labels im Kernel-Datensatz des Agent-Turns statt im Turn-Scope
   (Restgrenze nach ADR 0411, Aufwand ca. 1–1,5 Tage: ~47 Lesestellen in 9 Dateien,
-  dazu Konsultation, Helfer, Verifier-Wiederholung und Generator-Turns).
+  dazu Konsultation, Helfer, Faktenprüfungs-Wiederholung und Generator-Turns).
   (9) Entra-Konten (Urheber, Administrator) gegen das Verzeichnis prüfen: eine im
   Verzeichnis deprovisionierte Person behält ihr aktives Konto, bis es deaktiviert
   wird (wie beim Session-Gate). (10) Wenn `scopedToolsInWorkflows` eingeschaltet
@@ -8883,7 +8883,7 @@ abgelehnt (Helfer kriegt `Error: hr_red_line_field — field \`wage\``
   Platzhalter, Leser- und Tool-Sperre, Markierung `withheld_from_models`) und 3b
   (`permissions.turn_uploads.requires_upload_ingest_off`, Antwort `model_ingest_on`, plugin-api
   1.138.0) und 3a-2 (2026-12-09: Tool-Server außerhalb eines Turns, Namens-Netz, Routinen,
-  `render_diagram`, Agent-Auflösung der Kanäle, Vorlagen-Export, Verifier-Hinweis). Offen:
+  `render_diagram`, Agent-Auflösung der Kanäle, Vorlagen-Export, Faktenprüfungs-Hinweis). Offen:
   channel-teams nutzt den SDK-Builder, fragt `ChannelResolveResult.uploadIngest()` und
   klassifiziert auf `rawUserMessage`; Agent Builder und Workforce-Plan (`workforcePlan.ts`,
   `template` ist dort nur Herkunft) übernehmen `upload_ingest: off` eines Templates nicht;
@@ -8920,7 +8920,7 @@ abgelehnt (Helfer kriegt `Error: hr_red_line_field — field \`wage\``
   publiziert auf den Hub). (2) Mit dem nächsten plugin-api-Major `ctx.tools.register` einer
   Systemfunktion ablehnen statt nur protokollieren (`platform/systemFunctionTools.ts`).
   (3) Operator-UI: im Install-Flow von `@idaria/canvas-publish` die Agenten anbieten, an die ein
-  Canvas gebunden ist. (4) Die Namen `canvas_publish_*` sind nur per Name vertraut (Privacy-Guard-
+  Canvas gebunden ist. (4) Die Namen `canvas_publish_*` sind nur per Name vertraut (Privacy-Shield-
   Producer-Liste, Canvas-Output-Allow-Set des Helpers); für `@idaria/canvas-publish` reservieren
   oder den Besitzer prüfen.
 
@@ -9035,7 +9035,7 @@ abgelehnt (Helfer kriegt `Error: hr_red_line_field — field \`wage\``
   `pairing`, `ChannelKeyDirectory` für `/operator/channels`.
 - **Kernel-Pool-Rest (#2240, ADR-0215).** Der OAuth-Fan-out
   (`fanOutProviderOAuthTokens`) und der Back-compat-Key-Seed von `/setup`
-  (`anthropicKeyConsumers`) schreiben weiter Kopien in die Scopes von Verifier und
+  (`anthropicKeyConsumers`) schreiben weiter Kopien in die Scopes von Faktenprüfung und
   extras; die Module lesen sie nicht, die API-Key-Kopien räumt der nächste Boot auf.
   Beide auf den Kernel-Scope verengen (OAuth: Hydration „newest wins“ über die
   Scopes vorher prüfen).
@@ -9154,7 +9154,7 @@ abgelehnt (Helfer kriegt `Error: hr_red_line_field — field \`wage\``
   Pflicht-Konsultation (`consultObligationState()`).
 
 - **Teams-SSO für Plugin-Routen (#1620): Kernel-Modus erledigt.** Offen:
-  channel-teams auf den Kernel-Verifier umstellen (eigene Kopie in
+  channel-teams auf den Kernel-Faktenprüfung umstellen (eigene Kopie in
   `teamsTabAuth.ts`); Hydration interaktiver `react-ssr`-Seiten im Teams-Tab
   (die Komponente liegt hinter der Session-Route); Entra „Expose an API“
   (`access_as_user`, Teams-Clients vorautorisiert) muss pro Bot-App gesetzt
@@ -9425,7 +9425,7 @@ Request und bei jedem WebSocket-Upgrade. Offen:
   durch ein hartes `tsc -p test/tsconfig.json` ersetzen, wie `desktop` es mit
   `typecheck:test` schon tut.
 - **Prompt-PII C0, Locale `nl`: strukturierter Recall 88,2 % statt 0,97.** Der Floor in
-  `packages/harness-plugin-privacy-guard/src/validation/ci-baseline.json` steht für `nl` auf
+  `packages/harness-plugin-privacy-shield/src/validation/ci-baseline.json` steht für `nl` auf
   0.84 (de/en/es/fr/it: 0.97). Ursachen: NL-Adressen (`straat`/`gracht`/`plein`, Postcode
   `1016 AZ`) ohne C0-Muster und bewusst ungepatterte BSN. Wege: NL-Adressmuster in C0, oder
   `nl` nur mit C1-Sidecar freigeben (`c0+c1` laut `validation/README.md` 89,0 % / 100 %).
@@ -9494,7 +9494,7 @@ laufen. Ein neuer Modellaufruf außerhalb des Turns gehört in §6f. Offen:
 - **Texte außerhalb dieses Repos.** Marketing-Site und Hub-Beschreibungen tragen
   die alten Aussagen (signierte Plugins, jede Antwort geprüft, nichts verlässt
   das Haus im Klartext) noch. Abgleich dort als eigener Schritt.
-- **Verifier-Absätze im README.** Beschreiben seit dem Verifier-Design aus
+- **Faktenprüfungs-Absätze im README.** Beschreiben seit dem Faktenprüfungs-Design aus
   #1267 die ehrlichen Zustände (`skipped`, `unavailable`, nur teilweise
   geprüft), `shadow` als Default-Modus und `enforce` als Auslieferungs-Gate mit
   Retry und Resample über den Replay-Ledger, samt Grenzen (Input-Cards,
@@ -9502,7 +9502,7 @@ laufen. Ein neuer Modellaufruf außerhalb des Turns gehört in §6f. Offen:
   Ledger) und der Trigger-Muster, ohne deren Treffer `enforce` eine Antwort
   ungeprüft ausliefert. Ändern sich Verdikt-Zustände, Trigger-Muster oder das
   Enforce-Verhalten, README „Answer verification“, §7c und die
-  Verifier-Prüfungen in `docsClaimsGuard.test.ts` im selben PR mitziehen.
+  Faktenprüfungs-Prüfungen in `docsClaimsGuard.test.ts` im selben PR mitziehen.
 - **`read_attachment` und tabellarische Uploads — erledigt.** Das Tool lehnt
   eine Tabelle (CSV, XLSX; `detectTabularFormat`, dieselbe Regel wie der
   Attachment-Ingest, der Storage-Key ersetzt einen fehlenden Dateinamen) mit
@@ -9519,7 +9519,7 @@ laufen. Ein neuer Modellaufruf außerhalb des Turns gehört in §6f. Offen:
   `finalize()`-Fall mitzählen; erst dann darf das README „gezählt“ sagen.
 - **Channel-Verlauf und gerenderte Realwerte — erledigt.**
   `maskPriorTurnsForWire` maskiert jede wiederholte Assistant-Antwort über
-  `maskReplayedAnswer` (`@idaria/plugin-api` 1.23.0, Privacy-Guard 0.7.0),
+  `maskReplayedAnswer` (`@idaria/plugin-api` 1.23.0, Privacy-Shield 0.7.0),
   unabhängig von `mask_user_prompt`: C0-Identitätsmuster, Deny-Liste, C1,
   über die Platzhalter-Map des Turns (Restore in der Antwort), als eigener
   Egress des Turns gebucht; `blocked` lässt den Turn scheitern. Wiederholte
@@ -9563,7 +9563,7 @@ laufen. Ein neuer Modellaufruf außerhalb des Turns gehört in §6f. Offen:
   bei laufendem Guard seit #1540 über `openStoredTextScope`
   (`skeletonPrivacy.ts`). Die Einzelpunkte zu
   `ctx.llm`, Canvas und Bildern stehen unter „Tool-Fehler-Politik“ und
-  „Verifier-Wiedereintritt“; diese Unit fasst sie zusammen: `ctx.llm`- und
+  „Faktenprüfungs-Wiedereintritt“; diese Unit fasst sie zusammen: `ctx.llm`- und
   Memory-Job-Anfragen über die Prompt-Maske des Turns bzw. eine Maske für
   gespeicherten Text führen (Handle aus `turnContext`, Maskierung nach dem
   Muster von `maskUserPrompt`, fail-closed), den Canvas-Composer bei aktivem
@@ -9590,8 +9590,8 @@ laufen. Ein neuer Modellaufruf außerhalb des Turns gehört in §6f. Offen:
   vor #1507 (keine Provenienz, bewusst nicht im Backfill).
 - **Ausgefallener C1-Detektor: der Rest des Turns läuft still auf C0.**
   Wirft der konfigurierte C1-Detektor, sperrt `c1DetectorFor`
-  (`harness-plugin-privacy-guard/src/service.ts`) C1 für den Rest des Turns.
-  Prompt-Masking, Tool-Fehler-Redaktion und Verifier-Projektion laufen dann
+  (`harness-plugin-privacy-shield/src/service.ts`) C1 für den Rest des Turns.
+  Prompt-Masking, Tool-Fehler-Redaktion und Faktenprüfungs-Projektion laufen dann
   nur auf C0 und der Deny-Liste (`outcome: 'masked'` mit `degraded: true`,
   im Log `promptMaskDegraded`/`toolErrorRedactDegraded`), und
   `maskPromptForWire` blockiert nur bei `blocked`. Namen, die nur C1 findet,
@@ -9601,8 +9601,8 @@ laufen. Ein neuer Modellaufruf außerhalb des Turns gehört in §6f. Offen:
   C1 die Anfrage blockiert, wie ein gescheitertes C0; Test mit einem
   werfenden Fake-Detektor. Danach Manifest-Hilfe (`mask_user_prompt`,
   `c1_detector_url`), `.env.example` und §6f nachziehen.
-- **Verifier prüft nur, was ein Trigger-Muster trifft.** `shouldTriggerVerifier`
-  (`harness-verifier/src/triggerRouter.ts`) kennt Euro-Beträge,
+- **Faktenprüfung prüft nur, was ein Trigger-Muster trifft.** `shouldTriggerFactCheck`
+  (`harness-fact-check/src/triggerRouter.ts`) kennt Euro-Beträge,
   Buchungsreferenzen, ISO- und `dd.mm.yyyy`-Daten, Prozente, deutsche
   Stunden-/Tagesangaben und Aggregat-Schlüsselwörter (überwiegend deutsch) mit
   einer mindestens dreistelligen Zahl. Andere Währungen, englische Datumsformate
@@ -9614,11 +9614,11 @@ laufen. Ein neuer Modellaufruf außerhalb des Turns gehört in §6f. Offen:
   erweitern, oder `enforce` eine
   Antwort mit Zahlen ohne Treffer zurückhalten lassen. Danach README, §7c und
   `docsClaimsGuard.test.ts` nachziehen.
-- **`verifier_max_retries` über 1 wirkt nicht.** Schema (`VERIFIER_MAX_RETRIES`,
-  `max(2)`) und `clampMaxRetries` erlauben 2, `VerifierService.chat` und
+- **`fact_check_max_retries` über 1 wirkt nicht.** Schema (`FACT_CHECK_MAX_RETRIES`,
+  `max(2)`) und `clampMaxRetries` erlauben 2, `FactCheckService.chat` und
   `streamRetry` laufen aber höchstens einen Retry. Die Manifest-Hilfe sagt das
   seit #1564; offen bleibt, eine Retry-Schleife bis `maxRetries` zu bauen oder
-  Schema und Clamp auf 1 zu setzen. Die Manifest-Hilfe zu `verifier_mode` („nichts
+  Schema und Clamp auf 1 zu setzen. Die Manifest-Hilfe zu `fact_check_mode` („nichts
   Prüfbares fand“) dabei auf die Trigger-Muster präzisieren.
 
 ### Self-Update-Steuerungsebene: Vertrauensmodell und offene Härtung (#432 follow-up)
@@ -9753,10 +9753,10 @@ Adapter falsch konfiguriert ist. Offen:
   kein argon2-Slot frei ist. Die Login-Seite zeigt dafür „bitte N Sekunden warten“, die
   Setup-Seite (`web-ui/app/setup/page.tsx`) zeigt noch die rohe Fehlermeldung.
 
-### Verifier hinter dem Privacy Shield — Folgearbeiten
+### Faktenprüfung hinter dem Privacy Shield — Folgearbeiten
 
 Seit dem Privacy-Hand-over (Turn-Receipts, `security-architecture.md` §6e)
-laufen die Verifier-Requests unter der Surrogat-Map des Turns. Offen:
+laufen die Faktenprüfungs-Requests unter der Surrogat-Map des Turns. Offen:
 - **Teams-Card:** `channel-teams` (eigenes Repo) rendert
   `PrivacyReceipt.verifierEgress` noch nicht — das Feld wird ignoriert, bis die
   Card eine "Antwortprüfung"-Zeile bekommt (Web-UI hat sie).
@@ -9765,7 +9765,7 @@ laufen die Verifier-Requests unter der Surrogat-Map des Turns. Offen:
   zwischen Claim und Evidenz würden sonst korrekte Antworten blocken). Ein
   format-bewusster Vergleich (z. B. Datums-/Betrags-Normalisierung vor der
   Maskierung) könnte weiche Widersprüche wieder blockierend machen.
-- **Ledger-Attribution:** die Verifier-Kostenzeilen können an
+- **Ledger-Attribution:** die Faktenprüfungs-Kostenzeilen können an
   `continuation.receiptId` anknüpfen (siehe Cost-Ledger "Offen").
 - **Wertgleiche Platzhalter beim Minting:** `createPromptPseudonymMap`
   (`v4/pseudonym.ts`) prüft Kollisionen nur als String. Ein echtes Datum oder
@@ -9877,12 +9877,12 @@ verspricht Hub-Installationen office 0.1.4 erst mit diesem Schritt.
   anderen publizieren, nie `?overwrite=true`, danach den Index pollen
   (`docs/creating-plugins.md` §8, dort auch Bundled-ID-Ablehnung und toter
   Update-Badge).
-- **Nicht auf dem Hub:** Privacy Guard (0.6.0), Diagramme und Discussion (je
+- **Nicht auf dem Hub:** Privacy Shield (0.6.0), Diagramme und Discussion (je
   0.2.0) laufen nur gebündelt. Ein ZIP mit ihrer ID lehnt der Upload ab
   (`package.id_conflict_bundled`), außer mit
   `PLUGIN_ALLOW_BUNDLED_ID_OVERRIDE=1`.
 
-### Verifier-Wiedereintritt (Replay-Ledger): offene Enden
+### Faktenprüfungs-Wiedereintritt (Replay-Ledger): offene Enden
 
 Stand nach „Wiedereintritte führen kein Tool erneut aus“ (§3,
 `docs/security-architecture.md` §7c):
@@ -9931,20 +9931,20 @@ Stand nach „Wiedereintritte führen kein Tool erneut aus“ (§3,
   als der Ledger, der freigegeben wird). Ein Aufrufer, der dasselbe Objekt für
   eine neue Nachricht wiederverwendet, umginge das Inbound-Screening. Kein
   bekannter Aufrufer tut das; Freigabe analog zum Ledger wäre billig.
-- **Verifier-Evidenz wird mandantenweit geholt.** `GraphEvidenceFetcher`
+- **Faktenprüfungs-Evidenz wird mandantenweit geholt.** `GraphEvidenceFetcher`
   (`findEntities` nach Modell, exakter ID und Name, inkl. der
   `res.partner`/`hr.employee`-Namensproben) und der deterministische
   Odoo-Re-Query laufen ohne User-Identität und Grants. Seit dem Fix verlässt
-  ihr Inhalt den Verifier nicht mehr Richtung Turn (kein `truth`/`detail` im
+  ihr Inhalt die Faktenprüfung nicht mehr Richtung Turn (kein `truth`/`detail` im
   Correction-Hint, die Summary trägt nur Zähler); er geht aber an das
   Judge-Modell (hinter dem Shield projiziert, Security §6e, ohne Shield roh)
-  und in `verifier_contradictions`. Offen: den Abruf auf den aufgelösten
+  und in `fact_check_contradictions`. Offen: den Abruf auf den aufgelösten
   User und seine Grants beschränken und ohne beides fail-closed werten
   (keine Evidenz → `unverified`) — Voraussetzung, bevor Evidenz je wieder an
   ein Turn-Modell oder einen User geht.
 - **Retry ohne Messwert.** Der Correction-Retry korrigiert nur noch aus den
   (abgespielten) Tool-Ergebnissen des Turns; einen Wert, den nur der
-  Verifier kannte, kann er nicht übernehmen. Erwartung: weniger
+  Faktenprüfung kannte, kann er nicht übernehmen. Erwartung: weniger
   `corrected`, mehr zurückgehaltene Antworten — `corrected`-Rate vor/nach
   messen.
 - **Hint-Texte passen nicht zum Replay.** Postcondition- und Replay-Abschnitt
@@ -9985,7 +9985,7 @@ Stand nach „Wiedereintritte führen kein Tool erneut aus“ (§3,
 - **MCP-Transport-Retry in Turns ohne Request-Ledger.** Bei gebundenem
   Request-Ledger sendet jede Naht jeden Call nur einmal
   (`runHandlerAtMostOnce` → `sendsEachCallOnce`, §3). Turns ohne
-  Request-Ledger — `shadow`, Verifier aus, `enforce` ohne erlaubten
+  Request-Ledger — `shadow`, Faktenprüfung aus, `enforce` ohne erlaubten
   Wiedereintritt, Canvas-Stream — behalten den einen Retry
   (`MCP_CALL_MAX_ATTEMPTS = 2`, `mcp/mcpClient.ts`): dort kann
   ein MCP-Write, dessen Antwort verloren ging, zweimal laufen. Bewusst so
@@ -10004,7 +10004,7 @@ Stand nach „Wiedereintritte führen kein Tool erneut aus“ (§3,
   `privacy.internToolResultV4 threw — result WITHHELD`). Ein Receipt-Eintrag
   für den zurückgehaltenen Inhalt fehlt noch — es ging nichts raus, aber der
   Turn-Receipt zeigt den Ausfall nicht.
-- **`replayed` erreicht den Knowledge Graph nicht.** Liefert der Verifier
+- **`replayed` erreicht den Knowledge Graph nicht.** Liefert die Faktenprüfung
   einen Wiedereintritt, schreibt das Session-Log dessen Trace
   (Commit-on-Delivery); beide KG-Backends legen pro Trace-Eintrag einen
   `ToolCall`-/`AgentInvocation`-Knoten an und lassen `replayed` fallen
@@ -10018,9 +10018,9 @@ Stand nach „Wiedereintritte führen kein Tool erneut aus“ (§3,
   Skelett wird zurückgerechnet; kann der Scope nicht maskieren, kommt das
   statische Fallback-Skelett ohne Modellaufruf.
 - **Kalibrierung vor `enforce`: verborgene Antworten haben keine Zeile.**
-  `verifier_verdicts.reason` (KG-Migration 0034) macht `skipped`-Gründe
+  `fact_check_verdicts.reason` (KG-Migration 0034) macht `skipped`-Gründe
   abfragbar (`docs/upgrading.md`). `shadow` schreibt aber keine Zeile für eine
-  Antwort, die der Verifier hinter dem Shield nicht sehen darf (Render) —
+  Antwort, die die Faktenprüfung hinter dem Shield nicht sehen darf (Render) —
   `enforce` hält jede davon zurück. Gezählt werden kann
   nur über die Log-Zeile `verification skipped run=…`. Fix: in `shadow` eine
   `unavailable`/`privacy_shield`-Zeile schreiben, ohne zu prüfen.
@@ -10041,7 +10041,7 @@ Felds in beiden Re-Scopes.
 
 ### `query_graph`: Antwortform und deklarierte PII (#2579)
 
-Die frühere Kernel-Kopie von `query_graph` (`harness-verifier/src/graphLookupTool.ts`,
+Die frühere Kernel-Kopie von `query_graph` (`harness-fact-check/src/graphLookupTool.ts`,
 seit #2545 entfernt, siehe unten) antwortete wie die Kopie in `idaria-integration-odoo` 0.9.0: Datensätze von
 `res.partner` und `hr.employee` stehen unter `people`, alle anderen unter
 `entities`; die synchronisierten Felder sind Spalten der Zeile (`email`,
@@ -10053,7 +10053,7 @@ Deklaration nur auf Spalten des einen Datensatz-Arrays an
 Abteilungsnamen berührt die Deklaration nicht (Klassifikator und Operator-Einträge
 entscheiden wie bisher). Der CRM-Scope hat keinen Graph-Lookup (ADR 0421 §6).
 
-**Seit #2545 gibt es die Kernel-Kopie nicht mehr.** `@idaria/verifier` exportiert
+**Seit #2545 gibt es die Kernel-Kopie nicht mehr.** `@idaria/fact-check` exportiert
 `createGraphLookupTool` nicht mehr; `query_graph` lebt nur noch in
 `idaria-integration-odoo` (`src/graphLookupTool.ts`, ab 0.9.0). integration-odoo
 ≤ 0.8.x, das die Fabrik vom Host auflöste, läuft auf diesem Kernel nicht mehr und
@@ -10062,7 +10062,7 @@ muss vorher auf ≥ 0.9.0 aktualisiert werden.
 ### Graph-Tools: exakte ID-Abfrage auch für Agenten
 
 Seit plugin-api 1.21.0 kann `findEntities` einen Datensatz über `id` exakt
-adressieren (§7), der Verifier nutzt das. Die Agenten-Tools tun es noch nicht:
+adressieren (§7), die Faktenprüfung nutzt das. Die Agenten-Tools tun es noch nicht:
 `query_graph` (`createGraphLookupTool` in `idaria-integration-odoo`, `src/graphLookupTool.ts`)
 und `find_entity` in `query_knowledge_graph` kennen nur `name_contains`. Ein
 Helfer, der nach „Partner 42“ fragt, bekommt so auch 142, 420 oder
@@ -10263,13 +10263,13 @@ Prüfung/Veröffentlichung von Skills.
 
 ### Umgekehrte Richtung: extras allein neu gebaut, Orchestrator hält alte Instanzen (#1076 follow-up) — erledigt (#1394)
 
-Der Orchestrator greift die Dienste von extras **und** Verifier eager in
+Der Orchestrator greift die Dienste von extras **und** Faktenprüfung eager in
 `activate()` ab (`LlmPluginDesc.capturedBy`). `rebuildOrder`
 (`src/platform/providerDependents.ts`) baut deshalb den abgreifenden Plugin
 immer **nach** den abgegriffenen neu und ergänzt ihn, wenn er fehlt. Genutzt
-von `reactivateAfterProviderWrite` (direkte Zuweisung an extras/Verifier →
+von `reactivateAfterProviderWrite` (direkte Zuweisung an extras/Faktenprüfung →
 danach Orchestrator), vom Settings-`PATCH` (Key landet seit ADR-0215 nur im
-Kernel-Scope; jeder installierte LLM-Plugin wird neu gebaut → Verifier, extras,
+Kernel-Scope; jeder installierte LLM-Plugin wird neu gebaut → Faktenprüfung, extras,
 Orchestrator) und vom OAuth-Fan-out
 `fanOutProviderOAuthTokens`. Der Subscription-Hand-off verschiebt den Rebuild
 (`deferCapturerRebuild`) und baut den Orchestrator nur dann einmal am Ende,
@@ -10283,7 +10283,7 @@ Dieselbe Klasse wie oben, außerhalb des Scopes von #1076:
   (`idaria-channel-teams`, `src/plugin.ts`). Nach einer Neuzuweisung des
   Orchestrators kann `memoryFeatureStatus` den Detektor als aktiv auf dem neuen
   Provider melden, während Teams noch die alte (oder keine) Instanz hält.
-- **Plan-Runner und Verifier** halten den KG-Wrapper von extras aus ihrem
+- **Plan-Runner und Faktenprüfung** halten den KG-Wrapper von extras aus ihrem
   eigenen `activate()`.
 - **Dynamische Helfer** lösen `hostProviderId` einmal je Aktivierung auf
   (`src/index.ts`, `dynamicAgentRuntime.ts`).
@@ -10306,7 +10306,7 @@ Option C) steht er aus demselben Grund auf 1000000. Ein Budget pro Turn
 bleibt offen.
 
 **Klassen-Refs veralten nach Discovery (#1083) — erledigt (#1359).**
-Orchestrator, Verifier und extras lösen einen Klassen-Ref (`class:frontier` …)
+Orchestrator, Faktenprüfung und extras lösen einen Klassen-Ref (`class:frontier` …)
 **einmal bei der Aktivierung** auf; beim Boot also gegen den gebündelten Seed,
 weil `modelCatalogSync.refreshAll()` fire-and-forget erst danach landet.
 `createClassDefaultRebuilder` (`src/platform/classDefaultRebuild.ts`) stempelt
@@ -10317,7 +10317,7 @@ Discovery-Lauf, der während `activate()` landet, als neuer zählt;
 Klassen-Defaults eines Providers verschiebt. Dann werden genau die
 installierten LLM-Plugins neu gebaut, die auf einer älteren Generation
 aktiviert wurden, auf diesem Provider laufen und einem Klassen-Ref folgen
-(Orchestrator-Default `class:frontier`; Verifier/extras haben konkrete
+(Orchestrator-Default `class:frontier`; Fact check/extras haben konkrete
 Defaults). Die drei Voraussetzungen aus #1083 sind erfüllt: (1) Re-Bind der
 Domain-Tools bei jeder Orchestrator-Aktivierung (#1406, key-los inklusive);
 (2) der Status wird nach jedem Rebuild gelesen (`errored` → geloggt, nicht als
@@ -10662,17 +10662,17 @@ ein Update einen dieser Werte anders, etwa Text mit führendem `=` als Formel,
 umgeht er die Policy. `office-cell-values.test.ts` prüft die abgelehnten
 Objektformen und dass solcher Text Text bleibt.
 
-### Answer-Verifier: offene Punkte nach den evidenzgebundenen Verdicts (2026-09-30)
+### Answer-Faktenprüfung: offene Punkte nach den evidenzgebundenen Verdicts (2026-09-30)
 
 - **Connector-Chip für `skipped` / `unavailable` — Produktentscheidung.** Teams
   und Telegram bekommen für diese Turns bewusst **kein** Badge; der Wire-Typ
-  `SemanticAnswer.verifier` blieb unverändert, damit die Connector-Repos kein
+  `SemanticAnswer.fact check` blieb unverändert, damit die Connector-Repos kein
   Release brauchen. Ein expliziter „nicht geprüft"- / „Prüfung nicht
   verfügbar"-Chip hieße: Union in `outgoing.ts` erweitern, `teamsCard.ts`
-  (`verifierChip`) nachziehen, beide Connector-Repos releasen — und ein
+  (`factCheckChip`) nachziehen, beide Connector-Repos releasen — und ein
   neutrales Badge auf jedem Small-Talk-Turn. Der Web-Chat zeigt beide Zustände
-  bereits (`VerifierBadge`).
-- **`CHECK`-Constraint auf `verifier_verdicts.status`.** Das Vokabular ist
+  bereits (`FactCheckBadge`).
+- **`CHECK`-Constraint auf `fact_check_verdicts.status`.** Das Vokabular ist
   jetzt geschlossen (`approved`, `approved_with_disclaimer`, `blocked`,
   `skipped`, `unavailable`); eine Migration in der KG-neon-Serie könnte es
   festschreiben. Heute freie `TEXT`-Spalte ohne Leser im Repo.
@@ -10685,7 +10685,7 @@ Objektformen und dass solcher Text Text bleibt.
   `approved_with_disclaimer`; eine am Token-Limit abgeschnittene oder
   schemawidrige Extraktion in `unavailable` — ein erster roter Lauf von
   `npm run eval:golden` ist zu untersuchen, nicht wegzuwinken.
-- **Nicht gelistete Claims bleiben unsichtbar.** Der Verifier prüft, was das
+- **Nicht gelistete Claims bleiben unsichtbar.** Die Faktenprüfung prüft, was das
   Extraktionsmodell auflistet. Lässt es unter dem Anfrage-Limit einen Claim
   weg, hinterlässt das keine Spur; `approved` heißt deshalb „keine bekannte
   Lücke", nicht „die Antwort enthält sonst nichts" (so auch in
@@ -10695,23 +10695,23 @@ Objektformen und dass solcher Text Text bleibt.
   oder ein Pflichtfeld im `record_claims`-Schema, in dem das Modell
   Vollständigkeit bestätigt. Heute beobachtet nur die Golden-Eval, ob das
   Modell die entscheidenden Claims findet.
-- **Verifier-Aufzählung in der README-Feature-Tabelle.** Die Zeile
+- **Faktenprüfungs-Aufzählung in der README-Feature-Tabelle.** Die Zeile
   „Answer verification" nennt nur `approved` / `approved_with_disclaimer` und
   „each answer"; beim nächsten Abgleich der README-Aussagen mit dem erzwungenen
   Verhalten auf `skipped` / `unavailable` erweitern — und sagen, dass nur
   `enforce` blockiert (auch im Stream), `shadow` nur beobachtet, und dass der
   Abo-CLI-Runtime und Routinen nicht verifiziert werden.
 - **Verdict-Zustand im Server-Mirror — erledigt.** Der Chat-Mirror
-  (`MessageSchema`, `routes/chatSessions.ts`) behält `Message.verifier` (ein
+  (`MessageSchema`, `routes/chatSessions.ts`) behält `Message.fact check` (ein
   Summary, das nicht ins Schema passt, fällt einzeln weg) und
-  `verifierBlocked`.
-- **Abdeckung nur im Log, nicht in `verifier_verdicts`.** Die Tabelle hat keine
+  `factCheckBlocked`.
+- **Abdeckung nur im Log, nicht in `fact_check_verdicts`.** Die Tabelle hat keine
   Spalte für nicht geprüfte (`not_checked`) oder gescheiterte
   (`check_failed`) Claims; beide zählen dort in `unverified_count`. Eine
   Kalibrierungs-Abfrage trennt „nicht geprüft" und „Check gescheitert" von
   „geprüft, nicht bestätigt" heute nur über die Logzeilen
-  (`[verifier/pipeline] … not checked`, `[verifier/deterministic] FAIL`,
-  `[verifier/judge] API FAIL`). Eine Migration mit eigenen Zählern wäre der
+  (`[fact-check/pipeline] … not checked`, `[fact-check/deterministic] FAIL`,
+  `[fact-check/judge] API FAIL`). Eine Migration mit eigenen Zählern wäre der
   saubere Weg; der Stream (`uncheckedCount`) hat die Zahl bereits.
 - **Konfigurationslücken zählen als „geprüft, nicht bestätigt".** Ein Claim,
   den der `DeterministicChecker` mangels Odoo-/Graph-Reader oder bekanntem
@@ -10750,7 +10750,7 @@ Objektformen und dass solcher Text Text bleibt.
   gezielt überspringen, statt den Guard allgemein zu lockern.
 - ~~**Token-Budget der Extraktion an das Claim-Limit koppeln.**~~ Erledigt
   2026-10-08: `extractionTokenBudget(maxClaims)` = max(1024, 256 + 110 ×
-  (maxClaims + 1)), Default 2566 bei `VERIFIER_MAX_CLAIMS` 20. Anlass: live
+  (maxClaims + 1)), Default 2566 bei `FACT_CHECK_MAX_CLAIMS` 20. Anlass: live
   riss ein Extraktions-Call bei ~10 Claims an den festen 1024 Tokens;
   gemessen (Haiku 4.5, strict, synthetisch) braucht eine Antwort mit ~20
   Claims 1063–1403 Ausgabe-Tokens. Kostet nur, wenn die Liste es braucht;
@@ -10783,15 +10783,15 @@ Objektformen und dass solcher Text Text bleibt.
   Shadow-Betrieb die Logzeilen `[claim-extractor] … too_long=` beobachten;
   sind sie häufig, das Modell im System-Prompt ausdrücklich lange Aussagen in
   mehrere Claims teilen lassen, statt die Grenze anzuheben.
-- **`verifierService.ts` über der 500-Zeilen-Grenze — erledigt.** Die reinen
+- **`factCheckService.ts` über der 500-Zeilen-Grenze — erledigt.** Die reinen
   Helfer liegen jetzt in eigenen Modulen: Summary, Badge und Merge
   (`summarise`, `badgeFor`, `mergeBadges`, `mergeBorderlineVerdicts`,
-  `withVerifier`) in `verifierVerdicts.ts`, die Trace-Extraktion
-  (`extractToolsCalled` u. a.) in `verifierTraceEvidence.ts`.
-  `verifierService.ts` exportiert `badgeFor`, `mergeBadges` und
+  `withFactCheck`) in `factCheckVerdicts.ts`, die Trace-Extraktion
+  (`extractToolsCalled` u. a.) in `factCheckTraceEvidence.ts`.
+  `factCheckService.ts` exportiert `badgeFor`, `mergeBadges` und
   `mergeBorderlineVerdicts` weiter, weil Tests sie von dort importieren.
 
-### Answer-Verifier: offene Punkte zum `enforce`-Gate (2026-10-01)
+### Answer-Faktenprüfung: offene Punkte zum `enforce`-Gate (2026-10-01)
 
 - **Correction-Retry im Stream — erledigt** (Replay-Ledger, §3), außer bei
   Canvas-Turns (Punkt „Canvas-Turns ohne Stream-Retry“ oben).
@@ -10802,7 +10802,7 @@ Objektformen und dass solcher Text Text bleibt.
   Verwerfen an). Mit Request-Ledger (Retry oder Resample möglich) ist die
   Persistenz schon bis nach dem Urteil zurückgestellt (Commit-on-Delivery,
   §3); dort nach dem #1094-Muster einen Marker statt der Antwort committen
-  und die Promotion auslassen. Ohne Ledger (`VERIFIER_MAX_RETRIES=0` ohne
+  und die Promotion auslassen. Ohne Ledger (`FACT_CHECK_MAX_RETRIES=0` ohne
   Resample, Canvas-Stream) schreibt der Turn weiterhin vor dem Urteil.
 - **Zurückgehaltener Turn zeigt nicht, welche Tools liefen.** Tool-Trace und
   Tool-Ergebnisse fallen mit der Antwort weg; der Web-Chat zeigt nur die
@@ -10826,11 +10826,11 @@ Objektformen und dass solcher Text Text bleibt.
   Composer Zahlen im Skeleton, wäre ein Skeleton ohne Freitext in `enforce`
   (oder eine Prüfung seines Texts) der nächste Schritt.
 - **Nachgestelltes `NO_REPLY` in Teams/Telegram.** Eine Antwort, die nur mit
-  `NO_REPLY` endet, wird in `enforce` geprüft; hält der Verifier sie zurück,
+  `NO_REPLY` endet, wird in `enforce` geprüft; hält die Faktenprüfung sie zurück,
   postet der Channel die Notiz statt zu schweigen. Falls das stört: die Form
-  vor dem Verifier auf das strikte `NO_REPLY` normalisieren (Prosa verwerfen)
+  vor der Faktenprüfung auf das strikte `NO_REPLY` normalisieren (Prosa verwerfen)
   — Produktentscheidung.
-- **`onVerifierBlocked` nur bei Widerspruch.** Der Plan-Hook feuert für
+- **`onFactCheckBlocked` nur bei Widerspruch.** Der Plan-Hook feuert für
   `blocked`; eine wegen `unavailable` zurückgehaltene Antwort erscheint im
   Plan nicht als abgelehnt.
 - **Lange Antworten gehen nur mit Hinweis raus.** Eine Antwort über 6000
@@ -10843,9 +10843,9 @@ Objektformen und dass solcher Text Text bleibt.
   `approved_with_disclaimer` und geht mit Hinweis raus; der bezahlte Resample
   ändert daran nur etwas, wenn er auf `blocked` eskaliert (dann Retry oder
   Notiz). Kosten gegen Nutzen neu abwägen. Seit dem Replay-Ledger führt er
-  kein Tool mehr erneut aus, und `verifier_resample_on_borderline=false`
+  kein Tool mehr erneut aus, und `fact_check_resample_on_borderline=false`
   schaltet ihn ab.
-- **Abo-CLI-Runtime und Routinen ohne Verifier.** `VERIFIER_MODE` wirkt weder
+- **Abo-CLI-Runtime und Routinen ohne Fact check.** `FACT_CHECK_MODE` wirkt weder
   auf `claude-cli`-Agenten (der `CliChatAgent` wird vor dem Wrapper
   zurückgegeben) noch auf Routinen (`runTurn` auf dem rohen Orchestrator).
 - **Connector-Badge auf der Notiz.** Teams/Telegram zeigen an einer
@@ -10857,7 +10857,7 @@ Objektformen und dass solcher Text Text bleibt.
   frei — auch die vollständige Antwort, an der ein Slot-Picker, ein
   Consent-Prompt (turnweit) oder eine Card-Router-Auswahlkarte hängt, samt
   Tool-Output, Surfaces und Canvas-Skeleton, ohne Badge. Die Ausnahme greift
-  vor dem Privacy-Gate (`verifierGate`, in `VerifierService.chat` wie in
+  vor dem Privacy-Gate (`factCheckGate`, in `FactCheckService.chat` wie in
   `enforcedVerifiedStream`), also geht an einem solchen Turn auch eine von
   Privacy Shield gerenderte Antwort ungeprüft raus. Engere Regel zur
   Entscheidung: den Antworttext solcher Turns prüfen und die Karte nur
@@ -10866,7 +10866,7 @@ Objektformen und dass solcher Text Text bleibt.
   zurückhalten wie ohne Karte. Die vier Ausnahmen sind derzeit
   so gesetzt; Security §7c beschreibt die Lücke.
 - **`enforce` mit Privacy Shield v4 — Prosa geprüft, Werte als Systemdaten
-  (erledigt 2026-10-15).** Der Verifier prüft die Prosa einer gerenderten
+  (erledigt 2026-10-15).** Die Faktenprüfung prüft die Prosa einer gerenderten
   Antwort über die Privacy-Sicht des Turns; die Zellwerte sind Systemdaten
   und gehen nie an ihn, ohne Prosa wird die Antwort als `system_data`
   freigegeben (Security §7c). Weiter zurückgehalten: ein gerenderter
@@ -10875,8 +10875,8 @@ Objektformen und dass solcher Text Text bleibt.
   als Freitext in die Tabelle, ungeprüft; sie könnten maskiert mit der Prosa
   in die Wire-View. Ein Hinweis zu unbestätigter Prosa steht hinter der
   Tabelle, obwohl er nur die Prosa meint.
-- **Zusammenführen mit der Privacy-Bindung der Verifier-Requests — erledigt.**
-  `verifierGate` entscheidet für beide Modi und jeden Lauf: „nicht prüfen“
+- **Zusammenführen mit der Privacy-Bindung der Faktenprüfungs-Requests — erledigt.**
+  `factCheckGate` entscheidet für beide Modi und jeden Lauf: „nicht prüfen“
   wird in `enforce` zu `unavailable` / `privacy_shield` (zurückgehalten), nie
   zu einer Auslieferung ohne Urteil, und in `shadow` zu keinem Verdict;
   `mayVerifyAnswer` entfällt, `shadow` schickt keine gerenderte Antwort mehr
@@ -11088,8 +11088,8 @@ steht mit „(nicht wirksam)“ in der Zusammenfassung.
 Bevor `strict` etwas erzwingt, muss eine Produktentscheidung fallen. Die
 Optionen aus dem Issue:
 
-- **Privacy Guard erzwingen**, unabhängig von der installationsweiten
-  Einstellung. Heute ist `deps.privacyGuard` ein spät gebundener
+- **Privacy Shield erzwingen**, unabhängig von der installationsweiten
+  Einstellung. Heute ist `deps.privacyShield` ein spät gebundener
   `privacy.redact@1`-Lookup und plattformweit.
 - **Strengere Intern-Policy** (`packages/harness-orchestrator/src/privacyInternPolicy.ts`),
   heute ebenfalls plattformweit.
@@ -12055,7 +12055,7 @@ Memory-Namespacer jetzt `/memories/chat-sessions/` (`MemoryPathDenied`) — dort
 die vom Shield gerenderten Tabellenzeilen; vorher per `view` im Klartext erreichbar,
 auch auf dem API-Weg.
 
-Weiter offen: der Antwort-Prüfer (`VerifierService` hängt am In-Process-`Orchestrator`
+Weiter offen: der Antwort-Prüfer (`FactCheckService` hängt am In-Process-`Orchestrator`
 mit Re-Entry und Privacy-Hand-over; der CLI-Zweig kehrt vorher zurück) — die
 Abo-Seite sagt das dem Operator jetzt (`adminSubscriptionClis.explainer.featureNote`).
 
@@ -12091,10 +12091,10 @@ ergeben NULL statt einer plausiblen, falschen ID. `CliChatAgent` hat keinen
 Orchestrator-Scope und übergibt eine eigene Turn-ID pro Lauf explizit — explizite IDs
 gewinnen immer.
 
-Offen: Verifier-Zeilen (laufen nach dem Turn-Scope) und `claude-cli-completion` bleiben
-NULL, bis der Orchestrator seine Ledger-Turn-ID nach außen gibt. Für den Verifier
+Offen: Faktenprüfungs-Zeilen (laufen nach dem Turn-Scope) und `claude-cli-completion` bleiben
+NULL, bis der Orchestrator seine Ledger-Turn-ID nach außen gibt. Für die Faktenprüfung
 liegt die Turn-ID inzwischen vor: die `PrivacyEgressContinuation` trägt sie als
-`receiptId`, solange der Verifier läuft — die Ledger-Attribution kann daran
+`receiptId`, solange die Faktenprüfung läuft — die Ledger-Attribution kann daran
 anknüpfen (Privacy-Hand-over, siehe Turn-Receipts). ⚠️ Wie bei 0032:
 Migration vor Deploy, sonst verwirft jeder Flush den ganzen Batch.
 
@@ -12157,11 +12157,11 @@ den Abruf ab. Das Ledger bleibt USD; die Web-UI rechnet nur zur Anzeige um,
 nennt Kurs und Datum unter den Gesamtkosten und startet auf `de` in EUR, sonst
 in USD (Umschalter EUR | USD, nur wenn ein Kurs da ist).
 
-Noch offen: der Verifier läuft nach dem Turn-Scope (Zeilen ohne Turn-ID,
+Noch offen: die Faktenprüfung läuft nach dem Turn-Scope (Zeilen ohne Turn-ID,
 siehe #1098); `ctx.llm` liefert keine Cache-Zahlen (Plugin-Vertrag hat keine);
 ein `ctx.llm`-Call innerhalb verschachtelter Scopes ohne `sessionScope`
 (`pluginContext.callTool`, skill-gebundene Tools) bleibt ohne Turn-Zuordnung;
-Extras/Verifier über `withProviderUsageTracking` auf `claude-cli` zählen
+Extras/Faktenprüfung über `withProviderUsageTracking` auf `claude-cli` zählen
 weiterhin doppelt (älter als dieser Fix).
 
 ### Systemstatus: "Letzter Turn" (OM-100b, §3)
@@ -12920,14 +12920,14 @@ dafür schneller und billiger als der Forced-Tool-Router.
   `fastPathAgent.ts` als `done.fastPathDecision` (channel-sdk
   `FastPathDecision`) ausgeliefert — bei FastPath-Antworten
   (`answered: true`) UND bei Agent-Turns, die Jev geroutet hat (der `done`
-  des Agenten wird gestempelt; der Wrapper sitzt außerhalb des Verifiers).
+  des Agenten wird gestempelt; der Wrapper sitzt außerhalb der Faktenprüfung).
   Web-UI: `DecisionBadge` oben in der Assistant-Karte („Jev → ohne LLM
   beantwortet · odoo_query · 91 % · 14 ms“ bzw. „Modell nötig · komplex“),
   persistiert über `MessageSchema.fastPathDecision` (`chatSessions.ts`).
 
 Tests: `test/fastPathDecisionModel.test.ts`,
 `test/helperToolHydrationTopLevel.test.ts` (readOnly-Hint, Kürzung),
-`test/chatSessionsMirrorVerifier.test.ts` (Persistenz),
+`test/chatSessionsMirrorFactCheck.test.ts` (Persistenz),
 `web-ui/app/_components/chat/__tests__/DecisionBadge.test.tsx`.
 
 ## Canvas: Entscheidungsmodell baut die Ansicht (`canvas.layout`, 2026-11-03)
@@ -13101,7 +13101,7 @@ Tests: `test/fastLaneIdentityGuard.test.ts`, `test/dataPlanBoundaries.test.ts`,
   Entity-Anker, kein Cross-Session-Recall, nie promotet, auch nicht später per Bulk),
   Fakten-Extraktion (`TurnRecordWriter.startFactExtraction`), Live-Auto-Promotion
   (`Orchestrator.maybePromoteTurn`) und MCP → KG-Ingestion. Alle Turn-Pfade (gepufferter Turn
-  für Kanäle/Routinen/Trigger, Web-Chat-Stream, Verifier-Commit, CLI-Record) laufen darüber.
+  für Kanäle/Routinen/Trigger, Web-Chat-Stream, Faktenprüfungs-Commit, CLI-Record) laufen darüber.
   Bulk-Promotion fragt den aktuellen Schalter nicht (Operator-Akt; `tailOnly`-Turns sind ohnehin
   keine Kandidaten).
 - **Live gelesen, fail closed:** `autoMemoryGate.ts` fragt vor jedem Schreiben
@@ -13129,7 +13129,7 @@ Tests: `test/fastLaneIdentityGuard.test.ts`, `test/dataPlanBoundaries.test.ts`,
 ## Canvas: generische Zeilendetails (`canvas.detail-tool`, 2026-11-03)
 
 „Details anzeigen“ war nur für `odoo_query` LLM-frei. Bei jeder anderen Tabelle
-lief der Klick über den Agenten (live: GitHub-Issue → Verifier hielt die Antwort
+lief der Klick über den Agenten (live: GitHub-Issue → Faktenprüfung hielt die Antwort
 zurück). Jetzt gilt es für jede Integration, ohne Sonderfall
 (`idaria-ui-orchestrator/src/rowDetailsGeneric.ts`):
 
@@ -13629,7 +13629,7 @@ Kernel weiß, welches Plugin ruft).
 - **`agentTurn`** (`src/agents/agentTurnService.ts`, `agentTurnWiring.ts`):
   nur das Engine-Plugin, nur für einen Moderator, dem es gegrantet ist.
   Der Turn läuft über das normale `ChatAgent`-Bundle des Agents
-  (Neutralitätsblock, Model-Policy, Privacy Shield, Receipts, Verifier);
+  (Neutralitätsblock, Model-Policy, Privacy Shield, Receipts, Faktenprüfung);
   `engineContext` ist der `extraSystemHint` des Turns, steht also hinter der
   Identität und wird maskiert. Rückgabe ist der Text, gepostet wird nichts.
   Jeder Turn ist eine autorisierte Aktion unter einem Execution Scope eines
@@ -13939,7 +13939,7 @@ Spec 2042 §5.10, Kriterium 15. Branch `feat/2042-s3b-plugin-contract`.
   Tool-Registrierung getragen (`nativeToolRegistry.ts`) und mit jedem
   internierten Ergebnis an den Privacy Shield gegeben (Orchestrator-Dispatch,
   `ToolDispatchService`, `PrivacyToolResultV4Request.piiFields`). Leser:
-  `packages/harness-plugin-privacy-guard/src/v4/declaredPii.ts`; deklarierte
+  `packages/harness-plugin-privacy-shield/src/v4/declaredPii.ts`; deklarierte
   Spalten werden maskiert, egal was der Classifier oder ein
   Nicht-personenbezogen-Eintrag sagt. Nur Pfade, die eine Zeilenspalte
   nennen (`field`, `[].field`, `<items>[].field`, optional `[N]` am Ende),
@@ -14113,7 +14113,7 @@ Leserkreis, Offenlegungsstufe).
     physischem Pfad (`LabelledMemoryStore` unter dem Binder, Subjekt `memory_file`):
     vor dem Schreiben wird die Vereinigung gespeichert, ohne Labels kein Schreiben;
     Umbenennen und Löschen nehmen die Labels eines ganzen Verzeichnisses mit; Lesen
-    fügt sie dem lesenden Turn hinzu, auch beim Verifier-Replay (Labels im
+    fügt sie dem lesenden Turn hinzu, auch beim Faktenprüfungs-Replay (Labels im
     Replay-Record). Session-Transcripts bekommen die Labels jedes Turns (eigener
     Label-Layer unter dem Session-Store, ohne Lese-Labels). Der Members-Index liegt
     bewusst im ungelabelten Store (`MemoryBinder.indexStore`), weil er für jeden
@@ -14269,19 +14269,19 @@ Spec 2042 §5.10, ADR-0014/0017. Folgt auf S3b (#2152).
 - **Native Tool-Ergebnisse** (plugin-api `NativeToolResult`): ein Handler darf
   `{ output, limitSignal?, postcondition?, structured? }` liefern. Modell sieht
   `output` + Limit-Hinweis; `postcondition` landet im Run-Trace (beide
-  Tool-Loops) und beim Verifier, auch bei einer Re-Entry (der Replay-Ledger hält
+  Tool-Loops) und bei der Faktenprüfung, auch bei einer Re-Entry (der Replay-Ledger hält
   das Rohergebnis); `structured` geht nie ans Modell. Alle anderen Aufrufer
   (`ctx.tools.invoke`, Invoker, Setup-Options, CLI-Dispatcher, MCP-/Preview-
   Bridges) lesen den Text (`nativeToolResultText`). Ein Ergebnis, das weder Text
   noch `NativeToolResult` ist, wird auf jedem Dispatch-Pfad abgelehnt
   (`nativeToolDispatchText`), nie unmaskiert weitergegeben. **Offen:** auf dem
   CLI-Pfad (`ToolDispatchService`) gibt es keinen Run-Trace für
-  Orchestrator-Tool-Calls; eine `postcondition` erreicht dort den Verifier
+  Orchestrator-Tool-Calls; eine `postcondition` erreicht dort die Faktenprüfung
   nicht.
 - **Builder-Boilerplates:** `piiFields` auf dem `ToolDescriptor`,
   `registerTools.ts` reicht sie an `ctx.tools.register` weiter.
 - **Receipt:** deklarierte PII-Spalten zählen zu den PII-Pfaden für
-  `identityValuesOnWire` (privacy-guard 0.16.3), auch ohne Klassifikator.
+  `identityValuesOnWire` (privacy-shield 0.16.3), auch ohne Klassifikator.
 - **Ungültige Blueprint-Grants:** ein Grant eines Blueprint-Plugins an einem
   Agenten eines anderen Blueprints (Altbestand vor #2088, z. B. die
   Moderation-Engine am `fallback`) wird beim Boot und bei jeder
@@ -14426,8 +14426,8 @@ Ersetzt den Platzhalter aus #2007.
     mcp-config ohne Server, kein `--allowedTools`. Das Gate aus
     `buildCliToolGateArgv` bleibt unverändert.
   - Fast Path: `passThroughReason` → `'system'`.
-  - Verifier und Moderator geben das Feld per Spread weiter
-    (`withCorrectionHint` ist getestet). Der Verifier darf für seine
+  - Faktenprüfung und Moderator geben das Feld per Spread weiter
+    (`withCorrectionHint` ist getestet). Die Faktenprüfung darf für seine
     Belegprüfung weiter lesend auf Odoo zugreifen.
 - **Conductor:** `StepMeta.preview` → `RealStepEffects` ruft `chat({ userMessage,
   toolsOff: true })` **ohne `sessionScope`** auf. Dadurch entstehen keine
@@ -14486,7 +14486,7 @@ Ersetzt den Platzhalter aus #2007.
   den Aufruf; der Orchestrator spielt ihn als erste Tool-Runde ein
   (`fastLaneToolRound`: `tool_use` + `tool_result` über `dispatchTool` mit
   `prefetchedOutput`, also Shield/Ledger/Trace wie ein eigener Aufruf; der
-  Verifier zählt ihn). Kein Rohoutput mehr im System-Hint; der CLI-Pfad bekommt
+  Faktenprüfung zählt ihn). Kein Rohoutput mehr im System-Hint; der CLI-Pfad bekommt
   nur einen datenfreien Hinweis. Router kennt
   `agent_no_tool`, bei nur einem Tool gilt Konfidenz 0,8. Eine geplante Spalte,
   die kein Datensatz füllt, ist eine falsche Map (`unmappable`).
@@ -14618,7 +14618,7 @@ Env-Vertrag: `MIDDLEWARE_URL`, `WEB_UI_PUBLIC_SCHEME`, `UI_FRAME_ANCESTORS`,
 - **Kernel unverändert:** Der Kernel installiert nie von npm; Plugins laufen weiter gegen die
   Workspace-Pakete im Image (`ensureHostNodeModulesLink`, `checkCoreCompat`).
 - **Offen:** Umstellung der Plugin-Repos (Pilot, Wellen), `compat.core`-Prüfung in deren
-  Packskripten, Plugin-Starter ohne Stubs, Symbole aus `orchestrator`/`verifier`/`diagrams` ins
+  Packskripten, Plugin-Starter ohne Stubs, Symbole aus `orchestrator`/`factCheck`/`diagrams` ins
   SDK heben; `scripts/plugin-sdk-setup.mjs` bleibt bis dahin.
 
 ## Code-Namen: Arbeitsmodus und Persönlichkeit (ADR 0460, ADR 0461, 2026-12-11)
@@ -14750,7 +14750,7 @@ Doppel-Lesen. Keine Migration, weil das Kind nicht in der Datenbank steht (es ko
 
 - **Kind:** `PluginKind` und `PLUGIN_KINDS` (`src/api/admin-v1.ts`) führen `system-function`;
   die neun Built-in-Manifeste (`harness-{knowledge-graph-inmemory,knowledge-graph-neon,memory,
-  memory-postgres,orchestrator,orchestrator-extras,plugin-fast-path,plugin-plan-runner,verifier}`)
+  memory-postgres,orchestrator,orchestrator-extras,plugin-fast-path,plugin-plan-runner,fact check}`)
   deklarieren es.
 - **Bezeichner:** `src/platform/systemFunctionTools.ts` (`systemFunctionToolNotice`,
   `createSystemFunctionToolWarner`, `warnSystemFunctionTool`), `systemFunctionOnlyService`
@@ -14781,6 +14781,51 @@ Doppel-Lesen. Keine Migration, weil das Kind nicht in der Datenbank steht (es ko
   Message-Keys; muss im selben Release per Pin-Bump kommen), `idaria-hub`
   (`lib/registry-v1.ts`), `idaria-dev-platform`, `idaria-ui-support`, `idaria-plugin-starter`,
   `idaria-website`.
+
+## Privacy Shield und Faktenprüfung im Code (2026-12-11)
+
+Der Code benutzt die Produktwörter der beiden Schutzfunktionen: **Privacy Shield**
+(`@idaria/plugin-privacy-shield`, `packages/harness-plugin-privacy-shield`, Modus `shielded`)
+und **Faktenprüfung** (`@idaria/fact-check`, `packages/harness-fact-check`, Schreibweisen
+`factCheck`, `fact-check`, `fact_check`, `FACT_CHECK_*`). Harter Schnitt ohne Alias.
+`test/privacyShieldVocabularyGuard.test.ts` und `test/factCheckVocabularyGuard.test.ts`
+schlagen fehl, wenn ein früheres Wort zurückkommt. Schritte für Betreiber, Plugin-Autoren und
+Clients der Public API: `docs/upgrading.md`.
+
+- **Gespeicherter Plugin-Zustand zieht vor dem Start um:** Built-ins werden über ihre Id
+  gesät. Ohne Umzug wären beide Plugins nach dem Update frisch installiert: Deny-Liste und
+  freigegebene Felder weg, eine Faktenprüfung in `enforce` wieder aus.
+  `src/plugins/safetyPluginRename.ts` läuft in `src/index.ts` direkt nach
+  `secretVault.load()` und vor dem Laden der `FileInstalledRegistry`: Eintrag und Konfiguration
+  in `installed.json` (Id, Setup-Keys `verifier_*` → `fact_check_*`, `_privacy_mode`
+  `guarded` → `shielded`), Markierung in `builtin-uninstalls.json`, Vault-Scope. Idempotent;
+  eine unlesbare `installed.json` bricht den Start ab, statt mit leerem Zustand weiterzulaufen.
+  Liegen alter und neuer Eintrag zugleich vor, behält der neue seine Buchführung und
+  übernimmt die Konfiguration des alten: den alten hat der Administrator eingestellt.
+- **Schema:** Core `0157_privacy_shield_fact_check.sql` (Plugin-Ids in `agent_plugins` und
+  den Grant-Tabellen, `_privacy_mode`-Wert, Setup-Keys in `agent_plugins.config`). KG-Serie
+  `0043_fact_check_tables.sql` (`fact_check_verdicts`, `fact_check_contradictions` samt
+  Indizes und Sequenzen, `token_usage.source` `fact-check`). Memory-Serie
+  `0002_chat_session_fact_check_keys.sql` (Nachrichten-Keys `factCheck`, `factCheckBlocked` in
+  gespeicherten Chat-Sitzungen; nur der Postgres-Store). `kernelSqlRelations.ts` schützt die
+  alten und die neuen Tabellennamen, weil KG `0012` die alten weiter anlegt.
+- **Alte Namen werden mit Namen abgelehnt:** `src/retiredSafetyEnv.ts` lässt `loadConfig`
+  scheitern (`IDARIA_PRIVACY_FORCE_GUARDED`, sieben `VERIFIER_*`),
+  `packages/harness-fact-check/src/retiredConfigKeys.ts` die Aktivierung der Faktenprüfung
+  (`config_key_retired`), `checkPrivacyConfigValue` das Schreiben des Modus `guarded`.
+- **Stream und Public API:** Event `fact-check`, Feld `factCheck`, `answerSource`
+  `fact-check-blocked`; Posture-Feld `force_shielded`; Codes
+  `install.privacy_shield_required`, `privacy_shield_not_installed`. Capability `factCheck@1`,
+  Hook `onFactCheckBlocked`, Modellrolle `factCheck`, Decision-Task
+  `fact-check.evidence-judge`, Dekoration `fact_check_badge`.
+- **Eingefroren:** der Receipt-Key `verifierEgress` (Receipts sind hash-verkettet und
+  signiert; Typ `FactCheckEgressSummary`). Audit-Zeilen behalten die alten Ids. Andere
+  „Verifier“ (PKCE, SCRAM, Teams-SSO, Credential-Prüfung, Skill- und Plugin-Scanner,
+  Receipt-Ketten-Prüfer) und generische Guards heißen weiter so.
+- **Offen (andere Repos):** `byte5ai/idaria-admin` (Posture-Feld, Moduswert, Plugin-Ids,
+  Stream-Felder, Message-Keys; muss im selben Release per Pin-Bump kommen), die Kanal-Plugins
+  (Badge und zurückgehaltene Antwort), Decision-Model-Provider (Task-Id), die Abnahmematrix
+  in `idaria-agent-facilitator`, falls sie umbenannte Tests zitiert.
 
 ## Helfer statt Sub-Agent im Code (ADR 0462, 2026-12-11)
 

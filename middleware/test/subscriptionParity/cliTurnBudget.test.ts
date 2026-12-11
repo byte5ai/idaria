@@ -67,7 +67,7 @@ describe('OM-104 — CLI turn budget precedence', () => {
       nativeToolRegistry: fakeNativeToolRegistry(),
       nudgeRegistry: new InMemoryNudgeRegistry(),
       responseGuard: () => undefined,
-      privacyGuard: () => undefined,
+      privacyShield: () => undefined,
     };
     const built = buildOrchestratorForAgent(
       {

@@ -86,7 +86,7 @@ test('uninstalling a plugin that shadowed a built-in restores the bundled provid
   );
   // The exact failure from the issue: `class:balanced` reached the vendor raw.
   // Checked for every class, because each LLM plugin follows its own: the
-  // orchestrator `class:frontier`/`class:balanced`, the verifier `class:fast`.
+  // orchestrator `class:frontier`/`class:balanced`, the fact check `class:fast`.
   // A rebuild of any of them (the uninstall path triggers one) must resolve.
   for (const cls of ['class:fast', 'class:balanced', 'class:frontier']) {
     const model = resolveConfiguredModel(cls, 'anthropic');

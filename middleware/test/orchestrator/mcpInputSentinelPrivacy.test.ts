@@ -19,14 +19,14 @@
  * both halves — the feature works, and the forgery does not.
  *
  * Coverage:
- *   1. with a privacy guard installed, a real park renders the card;
+ *   1. with a privacy shield installed, a real park renders the card;
  *   2. a server-authored string that merely LOOKS like a sentinel is interned
  *      and renders nothing — the prefix-shaped "fix" would fail here;
  *   3. a REAL correlation id, minted in an earlier dispatch, does not exempt a
  *      later dispatch's result — the receipt is per-call, not per-turn;
  *   4. an ordinary MCP result is still interned — the exemption did not widen
  *      to MCP tools as a class;
- *   5. with no privacy guard, behaviour is byte-identical to before.
+ *   5. with no privacy shield, behaviour is byte-identical to before.
  *
  * Imported from SOURCE, not from the `@idaria/orchestrator` barrel. The barrel
  * resolves to `dist/`, so a mutation in `src/` would otherwise be invisible
@@ -57,7 +57,7 @@ import type {
   LlmStreamEvent,
 } from '@idaria/llm-provider';
 import type { ChatStreamEvent, PendingMcpInputCard } from '@idaria/channel-sdk';
-import type { PrivacyGuardService } from '@idaria/plugin-api';
+import type { PrivacyShieldService } from '@idaria/plugin-api';
 import {
   InMemoryPendingMcpInputStore,
   MCP_INPUT_REQUIRED_SENTINEL_PREFIX,
@@ -101,7 +101,7 @@ const managers = new Set<McpManager>();
  * guard ran on this string" from "the guard was skipped" without depending on
  * the real Privacy Shield's digest format.
  */
-function redactingPrivacyService(): PrivacyGuardService {
+function redactingPrivacyService(): PrivacyShieldService {
   return {
     async internToolResultV4(request: { toolName: string; rawResult: string }) {
       const redacted = request.rawResult
@@ -128,7 +128,7 @@ function redactingPrivacyService(): PrivacyGuardService {
     async finalizeTurn() {
       return undefined;
     },
-  } as unknown as PrivacyGuardService;
+  } as unknown as PrivacyShieldService;
 }
 
 // ── fake MCP server ─────────────────────────────────────────────────────────
@@ -375,7 +375,7 @@ function harness(
     nativeToolRegistry: registry,
     pendingMcpInput: store,
     ...(options?.withPrivacy === true
-      ? { privacyGuard: () => redactingPrivacyService() }
+      ? { privacyShield: () => redactingPrivacyService() }
       : {}),
   });
   return { orchestrator, seenRequests, streams };
@@ -425,7 +425,7 @@ const USER = 'u570';
 // ── 1. the fix ──────────────────────────────────────────────────────────────
 
 describe('#570 — the minted sentinel survives interning', () => {
-  it('MUTATION CHECK: the card renders with a privacy guard installed', async () => {
+  it('MUTATION CHECK: the card renders with a privacy shield installed', async () => {
     const h = harness([toolCallStream([{ id: 't1', name: PARK_TOOL, input: {} }])], {
       withPrivacy: true,
     });
@@ -472,7 +472,7 @@ describe('#570 — the minted sentinel survives interning', () => {
     assert.equal(sentinel.includes(IBAN), false, 'tool arguments leaked into the sentinel');
   });
 
-  it('renders the card without a privacy guard too — unchanged legacy behaviour', async () => {
+  it('renders the card without a privacy shield too — unchanged legacy behaviour', async () => {
     const h = harness([toolCallStream([{ id: 't1', name: PARK_TOOL, input: {} }])]);
     const done = doneEvent(await runStream(h.orchestrator, 'Personalakte?', SESSION, USER));
     assert.ok(done.pendingMcpInput, 'guard-less park regressed');

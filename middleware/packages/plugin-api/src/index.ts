@@ -28,7 +28,7 @@ export * from './agentGraph.js';
 // S+11-1: Knowledge-graph capability contract (interface + DTOs + node-id
 // helpers) lives on the plugin-api surface. Both the in-memory and the Neon
 // `knowledgeGraph@1` provider plugins (S+11-2 split of @idaria/knowledge-graph)
-// import the contract from here; consumers (orchestrator, verifier, extras,
+// import the contract from here; consumers (orchestrator, fact check, extras,
 // confluence, odoo) do the same. The `@idaria/knowledge-graph` package
 // re-exports these symbols for backwards-compatibility until S+11-close.
 export * from './entityRef.js';
@@ -67,14 +67,14 @@ export * from './dataPlanBoundaries.js';
 export * from './agentPriorities.js';
 
 // Privacy-Proxy: shared `PrivacyReceipt` vocabulary. The redaction itself
-// is now the Privacy Shield v4 Data-Plane Boundary (@idaria/plugin-privacy-guard):
+// is now the Privacy Shield v4 Data-Plane Boundary (@idaria/plugin-privacy-shield):
 // tool results are interned server-side into a Dataset Store and only a masked
 // Digest crosses the LLM wire — no external NER sidecar. The Web + Teams
 // renderers build against the fixtures here.
 export * from './privacyReceipt.js';
 export * from './privacyFieldClassification.js';
 // #1527 — tolerant parser for the JSON a Haiku helper call returns; shared
-// by orchestrator-extras and the privacy guard.
+// by orchestrator-extras and the privacy shield.
 export * from './llmJson.js';
 export * from './privacyReceiptFixtures.js';
 // #757 — persistent per-turn audit receipts (kernel-provided store the

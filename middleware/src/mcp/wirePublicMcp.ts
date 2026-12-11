@@ -32,7 +32,7 @@ import type {
   OrchestratorRegistry,
   PrivacyTurnHandle,
 } from '@idaria/orchestrator';
-import type { PrivacyGuardService } from '@idaria/plugin-api';
+import type { PrivacyShieldService } from '@idaria/plugin-api';
 
 import type { SecretVault } from '../secrets/vault.js';
 import {
@@ -148,9 +148,9 @@ export interface WirePublicMcpDeps {
   /** See `PUBLIC_MCP_ALLOW_WITHOUT_PRIVACY_MASKING`. */
   readonly allowWithoutPrivacyMasking: boolean;
   /** Resolves the installed `privacyRedact` provider. Read LIVE — installing or
-   *  uninstalling the privacy-guard plugin must take effect without a restart,
+   *  uninstalling the privacy-shield plugin must take effect without a restart,
    *  and in the closing direction it must take effect IMMEDIATELY. */
-  readonly getPrivacyService?: () => PrivacyGuardService | undefined;
+  readonly getPrivacyService?: () => PrivacyShieldService | undefined;
   /** Only read when `apiKeys` is not supplied. */
   readonly vault?: SecretVault;
   /** Bindings and the audit trail both live in the graph DB. Absent ⇒ the
@@ -303,7 +303,7 @@ function makeDispatcherResolver(
  * because this is the difference between a masked digest and raw customer rows.
  */
 function makePrivacyProvider(
-  getPrivacyService: () => PrivacyGuardService | undefined,
+  getPrivacyService: () => PrivacyShieldService | undefined,
 ): (scope: { sessionId: string; turnId: string }) => PrivacyTurnHandle | undefined {
   return (scope) => {
     const service = getPrivacyService();

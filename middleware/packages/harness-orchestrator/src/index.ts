@@ -3,7 +3,7 @@
  *
  * **S+10-3**: file moves landed. The Orchestrator class itself, six native-
  * tool factories (chat_participants/ask_user_choice/suggest_follow_ups/
- * find_free_slots/book_meeting/query_knowledge_graph), VerifierService
+ * find_free_slots/book_meeting/query_knowledge_graph), FactCheckService
  * wrapper, NativeToolRegistry, RunTraceCollector, the SessionLogger +
  * ChatSessionStore + turnContext + chatParticipants cluster, and the
  * LocalHelper + DomainTool contract are plugin-owned. (S+12.5-1 moved
@@ -646,8 +646,8 @@ export type {
 // Streaming retry predicate (exported for unit coverage)
 export { isRetryableStreamError } from './streaming.js';
 
-// Verifier wrapper (couples verifier@1 pipeline + Orchestrator + toSemanticAnswer)
-export { VerifierService } from './verifierService.js';
+// Fact check wrapper (couples factCheck@1 pipeline + Orchestrator + toSemanticAnswer)
+export { FactCheckService } from './factCheckService.js';
 
 // Helper runtime
 export { LocalHelper } from './localHelper.js';
@@ -712,8 +712,8 @@ export {
 // internet-facing caller — so the endpoint refuses to serve those names at all.
 export { createPrivacyTurnHandle } from './privacyHandle.js';
 export type { PrivacyTurnHandle, PromptMaskOptions } from './privacyHandle.js';
-// Verifier privacy hand-over: the continuation a held turn hands to the
-// answer-verifier wrapper (see privacyEgress.ts).
+// Fact check privacy hand-over: the continuation a held turn hands to the
+// fact-check wrapper (see privacyEgress.ts).
 export type { PrivacyEgressContinuation } from './privacyEgress.js';
 export {
   INTERN_EXEMPT_OPERATIONS,
@@ -1243,7 +1243,7 @@ export type {
   ChatTurnInput,
   ChatTurnResult,
   DiagramAttachment,
-  VerifierResultSummary,
+  FactCheckResultSummary,
 } from '@idaria/channel-sdk';
 export { toSemanticAnswer } from '@idaria/channel-sdk';
 

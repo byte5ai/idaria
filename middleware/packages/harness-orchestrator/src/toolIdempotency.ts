@@ -31,7 +31,7 @@
  *   option; ambient propagation is the same trick the privacy handle already
  *   uses via `turnContext`.
  * - {@link runSendingEachCallOnce} / {@link sendsEachCallOnce} — the same
- *   layer-1 suppression without a key, for the chat path: a verifier's request
+ *   layer-1 suppression without a key, for the chat path: a fact check's request
  *   ledger (`toolReplayLedger.ts`) holds its request to one execution per
  *   write, and the dispatch seams publish it while that ledger is bound.
  *
@@ -117,7 +117,7 @@ export function runWithIdempotencyScope<T>(
  * nothing here identifies one logical call, so a server-side dedupe could not
  * use one.
  *
- * Published by the tool-dispatch seams around a handler while a verifier's
+ * Published by the tool-dispatch seams around a handler while a fact check's
  * request ledger is bound (`toolReplayLedger.ts`, `runHandlerAtMostOnce`):
  * that request runs each write at most once, it counts every MCP tool as a
  * write, and the ledger sees one handler call however often the transport

@@ -8,7 +8,7 @@ import type {
   LlmStreamEvent,
 } from '@idaria/llm-provider';
 import type { ChatStreamEvent } from '@idaria/channel-sdk';
-import type { PrivacyGuardService } from '@idaria/plugin-api';
+import type { PrivacyShieldService } from '@idaria/plugin-api';
 import { NativeToolRegistry } from '@idaria/orchestrator';
 import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
 
@@ -269,7 +269,7 @@ describe('Orchestrator streaming dispatch — a throwing tool (#1093)', () => {
       async finalizeTurn() {
         return undefined;
       },
-    } as unknown as PrivacyGuardService;
+    } as unknown as PrivacyShieldService;
     const orchestrator = new Orchestrator({
       provider: fakeStreamProvider([
         streamWithTools([{ id: 'use-throw', name: 'throwing_tool', input: {} }]),
@@ -280,7 +280,7 @@ describe('Orchestrator streaming dispatch — a throwing tool (#1093)', () => {
       maxToolIterations: 5,
       domainTools: [],
       nativeToolRegistry: registry,
-      privacyGuard: () => service,
+      privacyShield: () => service,
     });
 
     const errorLog = mock.method(console, 'error', () => {});

@@ -390,7 +390,7 @@ export function supportsStrictTools(model: string): boolean {
  * (keeping `disableParallel`). Every caller that forces a tool already treats
  * "no tool_use in the response" as a normal outcome (reminder loop, fail-open
  * extractor/judge), whereas the 400 turned each of those paths into an
- * exception — the claim verifier and the card router went silently dark.
+ * exception — the claim fact check and the card router went silently dark.
  */
 function effectiveToolChoice(req: LlmRequest): ToolChoice | undefined {
   const choice = req.toolChoice;
@@ -558,7 +558,7 @@ function buildParams(req: LlmRequest): Record<string, unknown> {
  * GA from the 4.6 generation; Opus 4.5 takes it behind {@link EFFORT_BETA}).
  * The `LlmRequest` contract: an adapter IGNORES an effort the model cannot
  * take, with a one-time warning — a caller's `effort: 'low'` (fast-path,
- * extras, verifier calls on a fast model) must never break a turn on an
+ * extras, fact check calls on a fast model) must never break a turn on an
  * install whose fast class is still Haiku 4.5.
  */
 const EFFORT_UNSUPPORTED = [

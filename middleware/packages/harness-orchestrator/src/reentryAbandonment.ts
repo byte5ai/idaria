@@ -1,5 +1,5 @@
 /**
- * How a verifier re-entry that cannot stay inside the first run ends
+ * How a fact check re-entry that cannot stay inside the first run ends
  * (`toolReplayLedger.ts`): the notice a seam hands the model for a refused
  * call, the names a re-entry is abandoned under, and the error the
  * orchestrator throws for it. Re-exported by `toolReplayLedger.ts`.
@@ -13,7 +13,7 @@ export const REENTRY_ABANDONED = {
   /** The turn answers an MCP input card: its parked call is take-once and
    *  already ran in the first run. */
   mcpInputReply: 'mcp-input-reply',
-  /** The pass's prompt — the verifier's correction hint included — could not
+  /** The pass's prompt — the fact check's correction hint included — could not
    *  be masked for the model (#361, failure-closed). */
   promptMaskBlocked: 'prompt-mask-blocked',
   /** The pass found no first-run attachment ingestion to reuse; ingesting
@@ -57,7 +57,7 @@ export function replayMissNotice(toolName: string): string {
 }
 
 /**
- * A verifier re-entry could not stay inside the first run's results.
+ * A fact check re-entry could not stay inside the first run's results.
  * `toolName` is the tool whose miss abandoned it, or one of
  * {@link REENTRY_ABANDONED}.
  */
@@ -65,7 +65,7 @@ export class ToolReplayAbortError extends Error {
   readonly toolName: string;
 
   constructor(toolName: string) {
-    super(`verifier re-entry abandoned: ${describeAbandonment(toolName)}`);
+    super(`fact check re-entry abandoned: ${describeAbandonment(toolName)}`);
     this.name = 'ToolReplayAbortError';
     this.toolName = toolName;
   }

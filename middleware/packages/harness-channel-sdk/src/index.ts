@@ -201,9 +201,9 @@ export type {
   ChatTurnAttachment,
   StoredTurnAttachment,
   ChatTurnResult,
-  VerifierResultSummary,
-  VerifierSummaryReason,
-  VerifierWithheldCause,
+  FactCheckResultSummary,
+  FactCheckSummaryReason,
+  FactCheckWithheldCause,
   RunTracePayload,
   RunStatus,
   RunToolCall,
@@ -235,9 +235,9 @@ export { withMcpInputPrompt } from './toSemanticAnswer.js';
 // the IDENTICAL curated agentsConsulted array from the same run-trace.
 export { deriveAgentsConsulted } from './toSemanticAnswer.js';
 
-// The evidence rule behind every verifier badge: a summary without a checked
+// The evidence rule behind every fact check badge: a summary without a checked
 // claim (`skipped`, `unavailable`, or zero claims) is never rendered as a check.
-export { verifierSummaryHasEvidence } from './toSemanticAnswer.js';
+export { factCheckSummaryHasEvidence } from './toSemanticAnswer.js';
 
 // AI-Act Art. 50 channel-agnostic AI disclosure carrier (#643, epic #642). The
 // structured field rides `SemanticAnswer.aiDisclosure`; the same line is folded
@@ -284,15 +284,15 @@ export type {
 // marker and persists that.
 export { composeTurnIncompleteText } from './turnIncomplete.js';
 
-// Wording for an answer the answer verifier withheld in `enforce` mode
-// (`answerSource: 'verifier-blocked'`). Composed at the delivery boundary
+// Wording for an answer the fact check withheld in `enforce` mode
+// (`answerSource: 'fact-check-blocked'`). Composed at the delivery boundary
 // through the same locale mechanism as the turn-incomplete notice above.
 export {
-  composeVerifierBlockedText,
-  verifierBlockedCause,
-} from './verifierBlocked.js';
-export type { VerifierBlockedCause } from './verifierBlocked.js';
-// `[ref:…]` citation markers are verifier input; every channel strips them.
+  composeFactCheckBlockedText,
+  factCheckBlockedCause,
+} from './factCheckBlocked.js';
+export type { FactCheckBlockedCause } from './factCheckBlocked.js';
+// `[ref:…]` citation markers are fact check input; every channel strips them.
 export { stripCitationMarkers } from './citationMarkers.js';
 
 // Org security postures + provenance-labelled inbound screening (#579). Shared
@@ -345,7 +345,7 @@ export type {
   AnswerSource,
   OutgoingAttachment,
   AttachmentReadResult,
-  VerifierBadge,
+  FactCheckBadge,
   FollowUpOption,
   OutgoingInteractive,
   OutgoingChoiceCard,

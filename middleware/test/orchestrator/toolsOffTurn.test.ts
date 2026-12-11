@@ -28,7 +28,7 @@ import {
   ToolsOffViolationError,
   assertNoToolUseInToolsOffTurn,
 } from '../../packages/harness-orchestrator/src/toolsOffTurn.js';
-import { withCorrectionHint } from '../../packages/harness-orchestrator/src/verifierEnforceStream.js';
+import { withCorrectionHint } from '../../packages/harness-orchestrator/src/factCheckEnforceStream.js';
 import { Orchestrator } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 const usage = { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 };
@@ -179,7 +179,7 @@ describe('toolsOffTurn helpers', () => {
     assert.throws(() => assertNoToolUseInToolsOffTurn({ toolsOff: true }, [{ name: 'x' }]), ToolsOffViolationError);
   });
 
-  it('the verifier retry keeps the turn tool-less', () => {
+  it('the fact check retry keeps the turn tool-less', () => {
     const retry = withCorrectionHint({ userMessage: 'x', toolsOff: true }, 'Korrektur');
     assert.equal(retry.toolsOff, true);
   });

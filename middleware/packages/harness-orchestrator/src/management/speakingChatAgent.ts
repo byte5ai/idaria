@@ -3,7 +3,7 @@
  *
  * The outermost wrapper of every agent bundle (`buildOrchestratorForAgent`):
  * whatever produced the answer inside the agent's envelope (model loop, CLI
- * loop, fast lane, moderator engine, verifier notice), the speaker on it is
+ * loop, fast lane, moderator engine, fact check notice), the speaker on it is
  * the agent routing chose, stamped here, never by a model. An answer already
  * marked `system` (a management-layer notice) keeps that speaker.
  */

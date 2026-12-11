@@ -219,7 +219,7 @@ async function consultFromSales(scenario: Scenario) {
     },
   } as ChatTurnInput;
   const answer = await turnContext.runWithChatParticipants(participants as never, () => anna.chat(input));
-  /** The same request once more, as a verifier re-enters it (the ledger replays `consult`). */
+  /** The same request once more, as a fact check re-enters it (the ledger replays `consult`). */
   const reentered = async () => {
     const ledger = new ToolReplayLedger();
     const pass = () => {
@@ -273,7 +273,7 @@ describe('discretion across agents through real orchestrators', () => {
     assert.equal(JSON.stringify(run.audits).includes('verlässt'), false, 'the audit carries no content');
   });
 
-  it('ADR-0379: a verifier re-entry keeps the contribution though `consult` does not run again', async () => {
+  it('ADR-0379: a fact check re-entry keeps the contribution though `consult` does not run again', async () => {
     const run = await consultFromSales({ hrMemory: false, disclosure: {} });
     const { first, second, ran, ranAgain } = await run.reentered();
     assert.equal(ran, 1);

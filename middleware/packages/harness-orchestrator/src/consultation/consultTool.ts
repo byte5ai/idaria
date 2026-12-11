@@ -159,7 +159,7 @@ export function createConsultationTurnState(opts: {
   readonly origin?: TurnOrigin;
   readonly userId?: string;
   readonly userMessage?: string;
-  /** The request's list, shared by every pass of a verifier re-entry. */
+  /** The request's list, shared by every pass of a fact check re-entry. */
   readonly contributions?: Contribution[];
 }): ConsultationTurnState {
   return {

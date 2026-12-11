@@ -14,7 +14,7 @@ import {
   type FieldSampleVerdict,
   type ModelClassificationRequest,
   type ModelClassificationResult,
-  type PrivacyGuardService,
+  type PrivacyShieldService,
 } from '@idaria/plugin-api';
 
 import { InMemoryInstalledRegistry } from '../src/plugins/installedRegistry.js';
@@ -226,7 +226,7 @@ describe('auto-approval — plan', () => {
 // Recompute end to end
 // ---------------------------------------------------------------------------
 
-const GUARD_ID = '@idaria/plugin-privacy-guard';
+const GUARD_ID = '@idaria/plugin-privacy-shield';
 
 type Fields = Record<string, Record<string, { type: string; relation?: string; string?: string }>>;
 
@@ -305,7 +305,7 @@ async function makeHarness(opts: {
     },
     npf: () => registry.get(GUARD_ID)?.config['non_personal_fields'],
     run() {
-      const guard: Partial<PrivacyGuardService> = {
+      const guard: Partial<PrivacyShieldService> = {
         takeFieldObservations: () => {
           const out = pending;
           pending = [];

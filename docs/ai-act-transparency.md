@@ -162,15 +162,15 @@ und begründet in #684; jeder Ausfall wird seitdem gezählt und protokolliert.
 Migration `0039`): der PII-freie Privacy-Receipt jedes abgeschlossenen Turns, in dem der
 Privacy Shield aktiv war (Dataset interniert, Bypass protokolliert, strukturierte
 Tool-Ausgabe protokolliert, Prompt maskiert, Text eines Tool-Fehlers zurückgehalten oder
-redigiert, oder eine Modellanfrage des Antwort-Verifiers unter der Privacy-Sicht des Turns
+redigiert, oder eine Modellanfrage der Faktenprüfung unter der Privacy-Sicht des Turns
 gestellt), wird auf dem Postgres-Backend synchron
 gespeichert — ohne Graph-Sink, ohne User-Cluster-Vorbedingung. Ein Turn ohne
 Shield-Aktivität hinterlässt keine Zeile (#1081); ein fehlender Receipt heißt daher nie
 "diesen Turn gab es nicht". Agenten auf dem Claude-Abo-Provider (`claude-cli`) laufen über
 die CLI-Runtime, die keinen Privacy Shield installiert (Masking-Parität offen, #1087): ihre
 Turns werden weder maskiert noch interniert und schreiben nie einen Receipt. Ist der
-Antwort-Verifier aktiv, deckt derselbe Receipt auch dessen Modellanfragen ab (getrennt
-ausgewiesen als `verifierEgress`); er wird erst nach dem Verifier abgeschlossen, im
+Faktenprüfung aktiv, deckt derselbe Receipt auch deren Modellanfragen ab (getrennt
+ausgewiesen als `verifierEgress`); er wird erst nach der Faktenprüfung abgeschlossen, im
 Streaming kommt er daher mit dem `done`-Event nach der Prüfung (Sicherheitsseite:
 `docs/security-architecture.md` §6e). Jeden behandelten Tool-Fehler führt der Receipt unter
 `toolErrors`: Tool-Name, Träger (geworfene Exception, zurückgegebener `Error:`-Text,

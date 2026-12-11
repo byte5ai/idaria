@@ -16,7 +16,7 @@ import type { PrivacyV4ToolResult } from '@idaria/plugin-api';
 export const V4_RENDER_TOOL_NAME = 'v4_render_answer';
 
 /** Same wording as the guard's private `V4_RENDER_NOTE`
- *  (harness-plugin-privacy-guard/src/service.ts) — keep the two in step. */
+ *  (harness-plugin-privacy-shield/src/service.ts) — keep the two in step. */
 export const V4_RENDER_KERNEL_NOTE =
   '[privacy-shield-v4] Final answer rendered server-side for the user. ' +
   'The turn is complete — do not restate the answer.';

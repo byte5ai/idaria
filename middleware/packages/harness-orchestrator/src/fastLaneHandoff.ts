@@ -10,7 +10,7 @@ import type { ChatTurnInput } from '@idaria/channel-sdk';
  * the `tool_result` — through the ordinary dispatch path
  * (`Orchestrator.dispatchTool` with the output preset): the Privacy Shield
  * interns it like any result of that tool, the replay ledger records it, and
- * the run trace lists it, so the answer verifier counts it as evidence. Raw
+ * the run trace lists it, so the fact check counts it as evidence. Raw
  * tool output never enters a system block.
  *
  * The note below is kernel-authored and data-free (tool name and miss reason
@@ -113,7 +113,7 @@ function isRecordArray(value: unknown): value is readonly Record<string, unknown
 }
 
 /** What the shield's envelope accepts beside the records (`isEnvelopeScalar`,
- *  `isEmptyContainer` in the privacy guard's `v4/datasetStore.ts`). */
+ *  `isEmptyContainer` in the privacy shield's `v4/datasetStore.ts`). */
 function isHeadValue(value: unknown): boolean {
   if (value === null || typeof value !== 'object') return true;
   if (Array.isArray(value)) {

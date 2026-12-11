@@ -536,7 +536,7 @@ export class LocalHelper {
           });
           recentToolCalls.push({ name: toolName, inputHash, isError });
         }
-        // A verifier re-entry that needed an inner call outside the first run
+        // A fact check re-entry that needed an inner call outside the first run
         // is abandoned (`toolReplayLedger.ts`): stop here rather than pay a
         // model call to answer around the refusal. The parent's checks end
         // the re-entry either way.
@@ -638,7 +638,7 @@ export class LocalHelper {
     // exact text skips interning below (`mcpAuthPromptMint.ts`).
     const authPromptMint = new McpAuthPromptMint();
     // The request's tool replay ledger (`toolReplayLedger.ts`), asked before
-    // the inner handler runs. Inner tools declare nothing, so on a verifier
+    // the inner handler runs. Inner tools declare nothing, so on a fact check
     // re-entry every call outside the first run counts as a write: refused,
     // and the whole re-entry is abandoned (the parent checks the shared flag).
     // A repeat of a call whose outcome is unknown is refused in every pass,
