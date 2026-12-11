@@ -144,7 +144,7 @@ describe('nextStep — #1698 rejected human step', () => {
       {
         id: 'h1',
         kind: 'human',
-        human: { principal: { kind: 'role', ref: 'approvers' }, channel: 'teams', message: 'ok?' },
+        human: { principal: { kind: 'group', ref: 'approvers' }, channel: 'teams', message: 'ok?' },
         ...(fallbackTransitionId !== undefined ? { fallbackTransitionId } : {}),
       },
       { id: 'act', kind: 'action', actionId: 'webhook.post' },
@@ -230,7 +230,7 @@ describe('nextStep — #1698 rejected human step', () => {
         {
           id: 'h1',
           kind: 'human',
-          human: { principal: { kind: 'role', ref: 'approvers' }, channel: 'teams', message: 'ok?' },
+          human: { principal: { kind: 'group', ref: 'approvers' }, channel: 'teams', message: 'ok?' },
           postcondition: { op: 'exists', path: 'stepResult.note' },
           fallbackTransitionId: 't-fb',
         },

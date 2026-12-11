@@ -13,7 +13,7 @@
       "id": "s2",
       "kind": "human",
       "human": {
-        "principal": { "kind": "role", "ref": "approver.release" },
+        "principal": { "kind": "group", "ref": "approver.release" },
         "channel": "teams",
         "message": "Release {{ctx.tag}} ready — approve?",
         "reminderInterval": "PT6H",

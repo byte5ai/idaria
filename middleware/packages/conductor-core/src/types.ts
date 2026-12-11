@@ -112,11 +112,11 @@ export interface TimerStepConfig {
   duration: string;
 }
 
-export type PrincipalKind = 'user' | 'role';
+export type PrincipalKind = 'user' | 'group';
 
 export interface Principal {
   kind: PrincipalKind;
-  /** user uuid (kind='user') or role key (kind='role'). */
+  /** user uuid (kind='user') or group key (kind='group'). */
   ref: string;
 }
 
@@ -350,7 +350,9 @@ export type ValidationCode =
   | 'say_requires_agent_step'
   | 'unknown_agent_ref'
   | 'unknown_action_ref'
-  | 'unknown_role_ref'
+  | 'unknown_group_ref'
+  // ADR 0463 — a principal or placeholder in the retired spelling (retiredNames.ts).
+  | 'retired_principal_kind'
   | 'invalid_user_ref'
   | 'invalid_action_input'
   | 'unknown_event_ref'
@@ -371,7 +373,9 @@ export type ValidationCode =
   | 'template_malformed_slot_ref'
   | 'template_text_slot_undeclared'
   | 'template_text_slot_unused'
-  | 'template_concrete_ref_in_strict_mode';
+  | 'template_concrete_ref_in_strict_mode'
+  // ADR 0463 — the manifest still declares `slots.roles` (retired spelling).
+  | 'template_retired_slot_kind';
 
 export interface ValidationError {
   code: ValidationCode;
@@ -414,12 +418,12 @@ export interface ValidationResult {
 }
 
 /** Optional known-reference sets supplied by the kernel so the pure engine can verify that
- *  referenced agents/actions/roles/events resolve against the live catalog. An absent set is
+ *  referenced agents/actions/groups/events resolve against the live catalog. An absent set is
  *  not checked (structural presence only), keeping the engine usable standalone. */
 export interface KnownRefs {
   agentIds?: readonly string[];
   actionIds?: readonly string[];
-  roleKeys?: readonly string[];
+  groupKeys?: readonly string[];
   eventIds?: readonly string[];
   /** ADR 0435 — slugs of the library workflows a `workflow` trigger may name. */
   workflowSlugs?: readonly string[];
@@ -432,10 +436,10 @@ export interface KnownRefs {
 /** The five slot kinds a template graph can parameterize. Referenced from graph ref
  *  fields with the kind-SINGULAR placeholder syntax `slot:<kind-singular>:<key>`
  *  (e.g. kind 'agents' → `slot:agent:<key>`). Placeholders appear ONLY in ref fields
- *  (`step.agentId`, `step.actionId`, role `step.human.principal.ref`,
+ *  (`step.agentId`, `step.actionId`, group `step.human.principal.ref`,
  *  `step.human.channel`, `trigger.eventId`) — never in `step.prompt` /
  *  `human.message`, whose `{{...}}` syntax is run-context interpolation. */
-export type TemplateSlotKind = 'agents' | 'actions' | 'roles' | 'people' | 'events' | 'channels';
+export type TemplateSlotKind = 'agents' | 'actions' | 'groups' | 'people' | 'events' | 'channels';
 
 /** Per-locale text record carried by a manifest. `en` is the required base and the
  *  universal fallback; any further locale key ('de', ...) is optional. */
@@ -479,7 +483,7 @@ export interface TemplateTextSlot {
 export interface TemplateSlots {
   agents?: TemplateSlot[];
   actions?: TemplateSlot[];
-  roles?: TemplateSlot[];
+  groups?: TemplateSlot[];
   people?: TemplateSlot[];
   events?: TemplateSlot[];
   channels?: TemplateSlot[];

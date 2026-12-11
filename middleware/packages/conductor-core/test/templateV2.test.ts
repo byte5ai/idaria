@@ -36,9 +36,9 @@ function makeGraph(): WorkflowGraph {
         id: 's_human',
         kind: 'human',
         human: {
-          principal: { kind: 'role', ref: 'slot:role:approver' },
+          principal: { kind: 'group', ref: 'slot:group:approver' },
           channel: 'slot:channel:approvals',
-          message: 'Please approve. (slot:role:approver appears here as plain text)',
+          message: 'Please approve. (slot:group:approver appears here as plain text)',
         },
       },
     ],
@@ -61,7 +61,7 @@ function makeManifest(): TemplateManifest {
     slots: {
       agents: [{ key: 'worker', label: 'Summarizing agent' }],
       actions: [{ key: 'notify', label: 'Notify action' }],
-      roles: [{ key: 'approver', label: 'Approver role' }],
+      groups: [{ key: 'approver', label: 'Approver group' }],
       events: [{ key: 'submitted', label: 'Submission event' }],
       channels: [{ key: 'approvals', label: 'Approval channel' }],
     },
@@ -72,7 +72,7 @@ function makeMapping(): TemplateSlotMapping {
   return {
     agents: { worker: 'fallback' },
     actions: { notify: 'act.notify' },
-    roles: { approver: 'finance' },
+    groups: { approver: 'finance' },
     events: { submitted: 'expense.submitted' },
     channels: { approvals: 'teams' },
   };
@@ -234,13 +234,13 @@ describe('inferTemplateManifest', () => {
     expect(manifest.defaultSlug).toBe('saved-approval');
     expect(manifest.graph.steps[0]!.agentId).toBe('slot:agent:fallback');
     expect(manifest.graph.steps[1]!.actionId).toBe('slot:action:act-notify');
-    expect(manifest.graph.steps[2]!.human!.principal.ref).toBe('slot:role:finance');
+    expect(manifest.graph.steps[2]!.human!.principal.ref).toBe('slot:group:finance');
     expect(manifest.graph.steps[2]!.human!.channel).toBe('slot:channel:teams');
     expect(manifest.graph.triggers![0]!.eventId).toBe('slot:event:expense-submitted');
     expect(manifest.slots).toEqual({
       agents: [{ key: 'fallback', label: 'fallback' }],
       actions: [{ key: 'act-notify', label: 'act.notify' }],
-      roles: [{ key: 'finance', label: 'finance' }],
+      groups: [{ key: 'finance', label: 'finance' }],
       events: [{ key: 'expense-submitted', label: 'expense.submitted' }],
       channels: [{ key: 'teams', label: 'teams' }],
     });
@@ -253,7 +253,7 @@ describe('inferTemplateManifest', () => {
     const original = makeConcreteGraph();
     const manifest = inferTemplateManifest(original, inferOpts);
     const identity: TemplateSlotMapping = {};
-    for (const kind of ['agents', 'actions', 'roles', 'events', 'channels'] as const) {
+    for (const kind of ['agents', 'actions', 'groups', 'events', 'channels'] as const) {
       identity[kind] = Object.fromEntries(
         (manifest.slots[kind] ?? []).map((slot) => [slot.key, slot.label as string]),
       );

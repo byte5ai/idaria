@@ -31,9 +31,9 @@ function makeGraph(): WorkflowGraph {
         id: 's_human',
         kind: 'human',
         human: {
-          principal: { kind: 'role', ref: 'slot:role:approver' },
+          principal: { kind: 'group', ref: 'slot:group:approver' },
           channel: 'slot:channel:approvals',
-          message: 'Please approve. (slot:role:approver appears here as plain text)',
+          message: 'Please approve. (slot:group:approver appears here as plain text)',
         },
       },
     ],
@@ -56,7 +56,7 @@ function makeManifest(): TemplateManifest {
     slots: {
       agents: [{ key: 'worker', label: 'Summarizing agent' }],
       actions: [{ key: 'notify', label: 'Notify action', description: 'Sends the decision.' }],
-      roles: [{ key: 'approver', label: 'Approver role' }],
+      groups: [{ key: 'approver', label: 'Approver group' }],
       events: [{ key: 'submitted', label: 'Submission event' }],
       channels: [{ key: 'approvals', label: 'Approval channel' }],
     },
@@ -67,7 +67,7 @@ function makeMapping(): TemplateSlotMapping {
   return {
     agents: { worker: 'fallback' },
     actions: { notify: 'act.notify' },
-    roles: { approver: 'finance' },
+    groups: { approver: 'finance' },
     events: { submitted: 'expense.submitted' },
     channels: { approvals: 'teams' },
   };
@@ -83,7 +83,7 @@ describe('extractSlotRefs', () => {
     expect(refs).toEqual([
       { kind: 'agents', key: 'worker', nodeIds: ['s_agent'] },
       { kind: 'actions', key: 'notify', nodeIds: ['s_action'] },
-      { kind: 'roles', key: 'approver', nodeIds: ['s_human'] },
+      { kind: 'groups', key: 'approver', nodeIds: ['s_human'] },
       { kind: 'channels', key: 'approvals', nodeIds: ['s_human'] },
       { kind: 'events', key: 'submitted', nodeIds: ['tr_event'] },
     ]);
@@ -109,11 +109,11 @@ describe('extractSlotRefs', () => {
     expect(extractSlotRefs(graph)).toEqual([]);
   });
 
-  it('does not treat a role placeholder on a user principal as a role slot', () => {
+  it('does not treat a group placeholder on a user principal as a group slot', () => {
     const graph = makeGraph();
-    graph.steps[2]!.human!.principal = { kind: 'user', ref: 'slot:role:approver' };
+    graph.steps[2]!.human!.principal = { kind: 'user', ref: 'slot:group:approver' };
     const refs = extractSlotRefs(graph);
-    expect(refs.some((r) => r.kind === 'roles')).toBe(false);
+    expect(refs.some((r) => r.kind === 'groups')).toBe(false);
   });
 });
 
@@ -124,10 +124,10 @@ describe('missingSlotMappings', () => {
 
   it('returns exactly the unmapped slots with kind, key and label', () => {
     const mapping = makeMapping();
-    delete mapping.roles;
+    delete mapping.groups;
     delete mapping.events!.submitted;
     expect(missingSlotMappings(makeManifest(), mapping)).toEqual([
-      { kind: 'roles', key: 'approver', label: 'Approver role' },
+      { kind: 'groups', key: 'approver', label: 'Approver group' },
       { kind: 'events', key: 'submitted', label: 'Submission event' },
     ]);
   });
@@ -142,11 +142,11 @@ describe('missingSlotMappings', () => {
 
   it('flattens a localized slot label to its en base (wire envelope stays a string)', () => {
     const manifest = makeManifest();
-    manifest.slots.roles = [{ key: 'approver', label: { en: 'Approver role', de: 'Freigaberolle' } }];
+    manifest.slots.groups = [{ key: 'approver', label: { en: 'Approver group', de: 'Freigabegruppe' } }];
     const mapping = makeMapping();
-    delete mapping.roles;
+    delete mapping.groups;
     expect(missingSlotMappings(manifest, mapping)).toEqual([
-      { kind: 'roles', key: 'approver', label: 'Approver role' },
+      { kind: 'groups', key: 'approver', label: 'Approver group' },
     ]);
   });
 });
@@ -182,7 +182,7 @@ describe('applyTemplateSlots', () => {
     expect(graph.triggers![0]!.eventId).toBe('expense.submitted');
     // prompt / message decoys untouched
     expect(graph.steps[0]!.prompt).toContain('slot:agent:worker');
-    expect(graph.steps[2]!.human!.message).toContain('slot:role:approver');
+    expect(graph.steps[2]!.human!.message).toContain('slot:group:approver');
     // manifest not mutated
     expect(manifest).toEqual(before);
   });
@@ -192,7 +192,7 @@ describe('applyTemplateSlots', () => {
     const result = validate(graph, {
       agentIds: ['fallback'],
       actionIds: ['act.notify'],
-      roleKeys: ['finance'],
+      groupKeys: ['finance'],
       eventIds: ['expense.submitted'],
     });
     expect(result).toEqual({ ok: true, errors: [] });
@@ -215,14 +215,14 @@ describe('applyTemplateSlots', () => {
 
   it('throws TypeError on an unmapped placeholder', () => {
     const mapping = makeMapping();
-    delete mapping.roles;
+    delete mapping.groups;
     expect(() => applyTemplateSlots(makeManifest(), mapping)).toThrow(TypeError);
-    expect(() => applyTemplateSlots(makeManifest(), mapping)).toThrow(/roles slot 'approver'/);
+    expect(() => applyTemplateSlots(makeManifest(), mapping)).toThrow(/groups slot 'approver'/);
   });
 
   it('throws TypeError on a malformed slot ref (wrong kind token for the field)', () => {
     const manifest = makeManifest();
-    manifest.graph.steps[0]!.agentId = 'slot:role:worker';
+    manifest.graph.steps[0]!.agentId = 'slot:group:worker';
     expect(() => applyTemplateSlots(manifest, makeMapping())).toThrow(TypeError);
   });
 
@@ -257,7 +257,7 @@ describe('checkTemplateManifest', () => {
 
   it('rejects a duplicate slot key within a kind', () => {
     const manifest = makeManifest();
-    manifest.slots.roles!.push({ key: 'approver', label: 'Approver again' });
+    manifest.slots.groups!.push({ key: 'approver', label: 'Approver again' });
     expect(codesOf(manifest)).toContain('template_duplicate_slot_key');
   });
 
@@ -276,8 +276,8 @@ describe('checkTemplateManifest', () => {
     manifest.name = { en: 'Expense approval', de: 'Spesenfreigabe' };
     manifest.description = { en: 'Route an expense.', de: 'Leitet Spesen weiter.' };
     manifest.useCase = { en: 'approval', de: 'Freigabe' };
-    manifest.slots.roles = [
-      { key: 'approver', label: { en: 'Approver role', de: 'Freigaberolle' }, description: { en: 'Signs off.', de: 'Gibt frei.' } },
+    manifest.slots.groups = [
+      { key: 'approver', label: { en: 'Approver group', de: 'Freigabegruppe' }, description: { en: 'Signs off.', de: 'Gibt frei.' } },
     ];
     expect(checkTemplateManifest(manifest)).toEqual({ ok: true, errors: [] });
   });

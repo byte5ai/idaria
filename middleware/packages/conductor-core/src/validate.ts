@@ -11,6 +11,7 @@ import type {
   WorkflowGraph,
 } from './types.js';
 import { responseSchemaProblem } from './responseSchema.js';
+import { retiredGraphNameErrors } from './retiredNames.js';
 import { validateGraphShape } from './schema.js';
 import { isTemplateExpression } from './runTokens.js';
 import { unguardedHappyTransitions } from './transitions.js';
@@ -88,9 +89,14 @@ function findUnguardedCycle(transitions: Transition[], stepIds: Set<string>): st
 /**
  * Validate a workflow graph: structural shape, unique ids, resolvable transition endpoints
  * and fallbacks, reachability, unguarded cycles, deadline-without-fallback, per-kind config,
- * and (when `knownRefs` is supplied) that referenced agents/actions/roles/events resolve.
+ * and (when `knownRefs` is supplied) that referenced agents/actions/groups/events resolve.
  */
 export function validate(graph: WorkflowGraph, knownRefs?: KnownRefs): ValidationResult {
+  // ADR 0463 — a graph in the retired `role` spelling gets a named refusal, not
+  // the bare shape error the gate below would give it.
+  const retired = retiredGraphNameErrors(graph);
+  if (retired.length) return { ok: false, errors: retired };
+
   // 0. shape gate — if the raw shape is wrong, deeper checks would be noise.
   const shape = validateGraphShape(graph);
   if (!shape.ok) {
@@ -303,8 +309,8 @@ export function validate(graph: WorkflowGraph, knownRefs?: KnownRefs): Validatio
     if (knownRefs?.actionIds && s.kind === 'action' && s.actionId && !knownRefs.actionIds.includes(s.actionId)) {
       errors.push({ code: 'unknown_action_ref', message: `step '${s.id}' references unknown action '${s.actionId}'`, nodeIds: [s.id] });
     }
-    if (knownRefs?.roleKeys && s.kind === 'human' && s.human?.principal.kind === 'role' && !knownRefs.roleKeys.includes(s.human.principal.ref)) {
-      errors.push({ code: 'unknown_role_ref', message: `step '${s.id}' references unknown role '${s.human.principal.ref}'`, nodeIds: [s.id] });
+    if (knownRefs?.groupKeys && s.kind === 'human' && s.human?.principal.kind === 'group' && !knownRefs.groupKeys.includes(s.human.principal.ref)) {
+      errors.push({ code: 'unknown_group_ref', message: `step '${s.id}' references unknown group '${s.human.principal.ref}'`, nodeIds: [s.id] });
     }
   }
 
