@@ -17,7 +17,7 @@ failed one is logged and not retried
 | Component | What it does |
 |---|---|
 | **Middleware kernel** | The Node process that boots everything, loads plugins, and exposes the HTTP API. Runs on `:3333` in the default compose setup. |
-| **AgentRuntime** | Routes each conversation turn to the right agent, dispatches tool calls, and streams the result back. Records a per-run trace. |
+| **Agent runtime** | Routes each conversation turn to the right agent, dispatches tool calls, and streams the result back. Records a per-run trace. |
 | **Plugin runtime** | Loads agents, tools, capability providers, and integrations behind one stable contract, [`@idaria/plugin-api`](../middleware/packages/plugin-api). Plugins ship as ZIPs pinned by SHA-256. A ZIP can bundle its dependencies, and whatever it does not bundle resolves from the idaria image. There is no publisher signature yet. |
 | **Knowledge graph** | The agent memory substrate. pgvector on Postgres in production, with an in-memory alternative for tests. |
 | **Embeddings** | Turns content into vectors for retrieval. Local Ollama or an external API, opt-in via a compose overlay. |

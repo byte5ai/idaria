@@ -23,7 +23,7 @@ The Docker image gets the directory via `COPY middleware/migrations ./migrations
 `defaultMigrationsDir()` resolves to.
 
 > This section previously said the runner was still to come with
-> `specs/001-multi-agent-runtime` task T027. It landed; the note was
+> `specs/001-multi-orchestrator-runtime` task T027. It landed; the note was
 > stale, and #432 depended on knowing which way round it is — an operator-facing
 > one-click update needs to know whether a version bump also migrates.
 

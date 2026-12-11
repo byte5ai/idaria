@@ -320,7 +320,7 @@ Angriffsfläche, die keine der obigen Zeilen abdeckt, und sie wiegt schwerer als
 
 | Risiko | Was PAP mitbringt | Was idaria hat | Lücke |
 |---|---|---|---|
-| Prompt-Injection über Conversations (`text`/`data` eines fremden Agenten landet im Turn) | `sender`-Markierung; sonst nichts | Privacy Shield (Datenquellen-Ergebnisse), Tool-Error-Redaction; **keine** Provenienz-Screening-Stufe — die qm-Analyse hat sie als #579 vorgeschlagen | Eingehende PAP-Nachrichten brauchen ein Provenienz-Label (`external-agent:<client_id>`) und eine Screening-Stufe *vor* der Agentenlaufzeit-Turn |
+| Prompt-Injection über Conversations (`text`/`data` eines fremden Agenten landet im Turn) | `sender`-Markierung; sonst nichts | Privacy Shield (Datenquellen-Ergebnisse), Tool-Error-Redaction; **keine** Provenienz-Screening-Stufe — die qm-Analyse hat sie als #579 vorgeschlagen | Eingehende PAP-Nachrichten brauchen ein Provenienz-Label (`external-agent:<client_id>`) und eine Screening-Stufe *vor* dem Orchestrator-Turn |
 | Welche Workflows sind von außen auslösbar? | Scopes (`poppy:read/write`, Custom) | Event-Trigger starten *jeden* abonnierten Workflow (`eventRouter.ts`); Public MCP hat Per-Key-Allowlists (#542) | Ein expliziter „extern auslösbar"-Marker auf Workflow-Version + Scope-Bindung, analog zur Key-Binding-Tabelle |
 | Missbrauch / Flooding | Rate-Limits, `rate_limited`, Allow-/Denylists für `client_id` | Per-Key-Rate-Limiter am Public MCP | Per-`client_id`- und per-Session-Budgets; Deny-by-default für unbekannte `client_id` |
 | Mandanten-Isolation | – | Single-Tenant per Design (ADR-0007: „no tenant column") | Keine Lücke *innerhalb* einer Installation; Multi-Tenant-Fork (Roadmap) müsste es neu lösen |

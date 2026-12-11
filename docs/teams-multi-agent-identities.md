@@ -686,8 +686,8 @@ Weitere Antworten der Route:
 
 **`409 team_install_conflict`.** Ein Retarget wird **vor jedem Schreibvorgang**
 abgelehnt — sowohl bei einer bereits `installed`-Zeile mit anderem Team als auch bei
-einem laufenden Lauf auf ein anderes Team. Die UI zeigt: „Dieser AgentRuntime ist
-bereits einem anderen Team zugeordnet. Löse diese Zuordnung zuerst — pro AgentRuntime
+einem laufenden Lauf auf ein anderes Team. Die UI zeigt: „Dieser Agent ist
+bereits einem anderen Team zugeordnet. Löse diese Zuordnung zuerst — pro Agent
 wird ein Team geführt." Ein POST auf **dasselbe** Team ist idempotent und antwortet
 `200` mit `already_installed: true`.
 
