@@ -30,7 +30,7 @@ import {
   stubOrchestrator,
   turn,
   verdicts,
-} from './_helpers/verifierEgressStub.js';
+} from './_helpers/factCheckEgressStub.js';
 import { FactCheckService } from './_helpers/kernelBuiltHoldersSrc.js';
 
 /**

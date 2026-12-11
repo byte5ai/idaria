@@ -5,7 +5,7 @@
  *     the ONE query and renders summary + markdown table (rows capped, never
  *     sent to a model); an agent decision carries the simple/complex route;
  *     misses are reasoned; the prompt is masked through the privacy shield's
- *     stored-text scope and skipped under the force-guarded policy; the
+ *     stored-text scope and skipped under the force-shielded policy; the
  *     channel filter; the shared learned store feeds the triage and books
  *     executions; the previous query of a conversation rides along;
  *   - wrapper (harness-orchestrator): a hit streams text_delta + done, is
@@ -225,7 +225,7 @@ describe('fast-path chat triage — service', () => {
     assert.deepEqual(domain, [['name', 'ilike', 'Anna Schmidt']], 'the query runs with the restored value');
   });
 
-  it('privacy: a refused mask and the force-guarded policy skip the model call', async () => {
+  it('privacy: a refused mask and the force-shielded policy skip the model call', async () => {
     const refused = serviceHarness({ guard: fakeGuard({ refuse: true }) });
     const a = await refused.triage('Geburtstage im Januar');
     assert.equal(a.kind === 'agent' ? a.reason : '', 'privacy-refused');

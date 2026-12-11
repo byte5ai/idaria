@@ -26,7 +26,7 @@ import {
   failingPipeline,
   stubOrchestrator,
   verdicts,
-} from './_helpers/verifierEgressStub.js';
+} from './_helpers/factCheckEgressStub.js';
 import { FactCheckService } from './_helpers/kernelBuiltHoldersSrc.js';
 
 async function collect(

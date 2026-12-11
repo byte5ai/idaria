@@ -49,7 +49,7 @@ import {
   drain,
   echoingProvider,
 } from './_helpers/privacyEgressHarness.js';
-import { BLOCKED, BORDERLINE, verdicts } from './_helpers/verifierEgressStub.js';
+import { BLOCKED, BORDERLINE, verdicts } from './_helpers/factCheckEgressStub.js';
 import { FactCheckService } from '../packages/harness-orchestrator/src/factCheckService.js';
 import { buildOrchestratorForAgent } from './_helpers/kernelBuiltHoldersSrc.js';
 import { FactCheckService as BuiltFactCheckService } from './_helpers/kernelBuiltHolders.js';

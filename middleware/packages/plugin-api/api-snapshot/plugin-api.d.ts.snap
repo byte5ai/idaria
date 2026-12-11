@@ -3570,7 +3570,7 @@ readonly limit?: number;
 export declare const PRIVACY_MODE_CONFIG_KEY = "_privacy_mode";
 export declare const PRIVACY_BYPASS_SCOPES_CONFIG_KEY = "_privacy_bypass_scopes";
 export declare const PRIVACY_FORCE_SHIELDED_ENV_VAR = "IDARIA_PRIVACY_FORCE_SHIELDED";
-export declare const PRIVACY_MODE_VALUES: readonly ["guarded", "bypass", "per_tool"];
+export declare const PRIVACY_MODE_VALUES: readonly ["shielded", "bypass", "per_tool"];
 export type PrivacyMode = (typeof PRIVACY_MODE_VALUES)[number];
 export declare const PRIVACY_MODE_DEFAULT: PrivacyMode;
 export declare function resolveEffectivePrivacyMode(input: {
@@ -3578,7 +3578,7 @@ readonly storedMode: unknown;
 readonly storedScopes: unknown;
 readonly toolName: string;
 readonly env: NodeJS.ProcessEnv;
-}): 'guarded' | 'bypass';
+}): 'shielded' | 'bypass';
 export declare function parseScopes(stored: unknown): readonly string[];
 
 // ===== privacyReceipt.d.ts =====
