@@ -59,7 +59,7 @@ async function drive(triggerSource: JsonValue | null): Promise<{ ran: string[]; 
     } as never,
     awaitStore: {} as never,
     effects: new RealStepEffects({ getRegistry: () => registry(ran) }),
-    resolveRoleHolders: async () => ({ holders: [], partial: false, bySource: [] }),
+    resolveGroupMembers: async () => ({ members: [], partial: false, bySource: [] }),
   });
   await executor.startRun({ slug: 'payment-reminder', payload: {}, triggerKind: 'workflow', triggerSource, awaitCompletion: true });
   return { ran, error: recorded[0]?.error, status: run.status };

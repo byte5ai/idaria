@@ -1,18 +1,18 @@
 /**
- * ADR 0424 §3 — one membership source. The Conductor's role snapshot answers
- * availability, access-scope group bindings and the audience floor's roles,
- * all under the routing principal (`user:<e-mail>`) group holders are kept
+ * ADR 0424 §3 — one membership source. The Conductor's group snapshot answers
+ * availability, access-scope group bindings and the audience floor's groups,
+ * all under the routing principal (`user:<e-mail>`) group members are kept
  * in. A partial lookup confers no membership (ADR 0130).
  */
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { InMemoryGrantStore, RoleSourceRegistry, floorPermits, makePrincipal } from '@idaria/channel-sdk';
+import { InMemoryGrantStore, GroupSourceRegistry, floorPermits, makePrincipal } from '@idaria/channel-sdk';
 import { createAudienceFloorProvider } from '../../packages/harness-orchestrator/src/audienceFloorProvider.js';
 import { participantRoutingPrincipal } from '../../packages/harness-orchestrator/src/turnReaders.js';
 import type { ChatParticipant } from '../../packages/harness-orchestrator/src/chatParticipants.js';
-import { RoleMembershipSnapshot } from '../../src/conductor/roleMembership.js';
+import { GroupMembershipSnapshot } from '../../src/conductor/groupMembership.js';
 
 const person = (over: Partial<ChatParticipant>): ChatParticipant => ({
   channelUserId: '29:bf-id',
@@ -37,31 +37,31 @@ void describe('people present, in the routing form', () => {
   });
 });
 
-void describe('the Conductor role snapshot keeps "unknown" apart from "no"', () => {
-  void it('answers unknown before the first load and for a partial role, member/not_member otherwise', async () => {
-    const holders: Record<string, { holders: string[]; partial: boolean }> = {
-      hr: { holders: ['Erika.Musterfrau@example.com'], partial: false },
-      finance: { holders: [], partial: true },
+void describe('the Conductor group snapshot keeps "unknown" apart from "no"', () => {
+  void it('answers unknown before the first load and for a partial group, member/not_member otherwise', async () => {
+    const members: Record<string, { members: string[]; partial: boolean }> = {
+      hr: { members: ['Erika.Musterfrau@example.com'], partial: false },
+      finance: { members: [], partial: true },
     };
-    const snapshot = new RoleMembershipSnapshot({
-      listRoleKeys: async () => Object.keys(holders),
-      resolveHolders: async (key) => ({ ...holders[key]!, bySource: [] }),
+    const snapshot = new GroupMembershipSnapshot({
+      listGroupKeys: async () => Object.keys(members),
+      resolveMembers: async (key) => ({ ...members[key]!, bySource: [] }),
     });
     assert.equal(snapshot.membership('user:erika.musterfrau@example.com', 'hr'), 'unknown');
     await snapshot.refresh();
     assert.equal(snapshot.membership('user:erika.musterfrau@example.com', 'hr'), 'member');
     assert.equal(snapshot.membership('user:max@example.com', 'hr'), 'not_member');
     assert.equal(snapshot.membership('user:erika.musterfrau@example.com', 'finance'), 'unknown');
-    assert.equal(snapshot.hasRole('user:erika.musterfrau@example.com', 'finance'), false);
-    assert.deepEqual(snapshot.rolesOf('user:erika.musterfrau@example.com'), { roles: ['hr'], incomplete: ['finance'], partial: false });
-    holders.finance = { holders: [], partial: false };
+    assert.equal(snapshot.inGroup('user:erika.musterfrau@example.com', 'finance'), false);
+    assert.deepEqual(snapshot.groupsOf('user:erika.musterfrau@example.com'), { groups: ['hr'], incomplete: ['finance'], partial: false });
+    members.finance = { members: [], partial: false };
     await snapshot.refresh();
-    assert.deepEqual(snapshot.rolesOf('user:erika.musterfrau@example.com'), { roles: ['hr'], incomplete: [], partial: false });
+    assert.deepEqual(snapshot.groupsOf('user:erika.musterfrau@example.com'), { groups: ['hr'], incomplete: [], partial: false });
   });
 });
 
 void describe('the audience floor reads the Conductor groups under the routing principal', () => {
-  const grants = new InMemoryGrantStore().grantToRole('hr', 'tool:hr_report');
+  const grants = new InMemoryGrantStore().grantToGroup('hr', 'tool:hr_report');
   // The floor's own principal is the knowledge-graph cluster id.
   const byCluster = async (p: ChatParticipant) => makePrincipal('user', `cluster-${p.channelUserId}`);
 
@@ -69,10 +69,10 @@ void describe('the audience floor reads the Conductor groups under the routing p
     const floor = await createAudienceFloorProvider({
       participants: async () => [person({ channelUserId: 'a', email: 'erika.musterfrau@example.com' })],
       resolvePrincipal: byCluster,
-      roles: new RoleSourceRegistry(),
+      groups: new GroupSourceRegistry(),
       grants,
-      principalRoles: (subject) => ({ roles: subject === 'user:erika.musterfrau@example.com' ? ['hr'] : [], partial: false }),
-      roleSubjectOf: (p) => participantRoutingPrincipal(p, 'teams'),
+      principalGroups: (subject) => ({ groups: subject === 'user:erika.musterfrau@example.com' ? ['hr'] : [], partial: false }),
+      groupSubjectOf: (p) => participantRoutingPrincipal(p, 'teams'),
     })();
     assert.equal(floorPermits(floor, 'tool:hr_report'), true);
   });
@@ -81,10 +81,10 @@ void describe('the audience floor reads the Conductor groups under the routing p
     const floor = await createAudienceFloorProvider({
       participants: async () => [person({ channelUserId: 'a', email: 'erika.musterfrau@example.com' })],
       resolvePrincipal: byCluster,
-      roles: new RoleSourceRegistry(),
+      groups: new GroupSourceRegistry(),
       grants,
-      principalRoles: () => ({ roles: ['hr'], incomplete: ['finance'], partial: false }),
-      roleSubjectOf: (p) => participantRoutingPrincipal(p, 'teams'),
+      principalGroups: () => ({ groups: ['hr'], incomplete: ['finance'], partial: false }),
+      groupSubjectOf: (p) => participantRoutingPrincipal(p, 'teams'),
     })();
     assert.equal(floorPermits(floor, 'tool:hr_report'), true);
   });
@@ -93,10 +93,10 @@ void describe('the audience floor reads the Conductor groups under the routing p
     const floor = await createAudienceFloorProvider({
       participants: async () => [person({ channelUserId: 'a', email: 'erika.musterfrau@example.com' })],
       resolvePrincipal: byCluster,
-      roles: new RoleSourceRegistry(),
+      groups: new GroupSourceRegistry(),
       grants,
-      principalRoles: () => ({ roles: [], incomplete: ['hr'], partial: false }),
-      roleSubjectOf: (p) => participantRoutingPrincipal(p, 'teams'),
+      principalGroups: () => ({ groups: [], incomplete: ['hr'], partial: false }),
+      groupSubjectOf: (p) => participantRoutingPrincipal(p, 'teams'),
     })();
     assert.equal(floor.outcome, 'closed');
   });
@@ -105,10 +105,10 @@ void describe('the audience floor reads the Conductor groups under the routing p
     const floor = await createAudienceFloorProvider({
       participants: async () => [person({ channelUserId: 'a', email: 'erika.musterfrau@example.com' })],
       resolvePrincipal: byCluster,
-      roles: new RoleSourceRegistry(),
+      groups: new GroupSourceRegistry(),
       grants,
-      principalRoles: () => ({ roles: ['hr'], partial: true }),
-      roleSubjectOf: (p) => participantRoutingPrincipal(p, 'teams'),
+      principalGroups: () => ({ groups: ['hr'], partial: true }),
+      groupSubjectOf: (p) => participantRoutingPrincipal(p, 'teams'),
     })();
     assert.equal(floor.outcome, 'closed');
   });
@@ -117,11 +117,11 @@ void describe('the audience floor reads the Conductor groups under the routing p
     const floor = await createAudienceFloorProvider({
       participants: undefined,
       resolvePrincipal: byCluster,
-      roles: new RoleSourceRegistry(),
+      groups: new GroupSourceRegistry(),
       grants,
       room: { kind: 'personal', owner: makePrincipal('user', 'cluster-owner') },
-      principalRoles: (subject) => ({ roles: subject === 'user:erika.musterfrau@example.com' ? ['hr'] : [], partial: false }),
-      ownerRoleSubject: 'user:erika.musterfrau@example.com',
+      principalGroups: (subject) => ({ groups: subject === 'user:erika.musterfrau@example.com' ? ['hr'] : [], partial: false }),
+      ownerGroupSubject: 'user:erika.musterfrau@example.com',
     })();
     assert.equal(floorPermits(floor, 'tool:hr_report'), true);
   });

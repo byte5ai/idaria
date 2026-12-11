@@ -253,7 +253,7 @@ void describe('ADR 0424 §8/§9 — workflow steps and event triggers', () => {
           return { result: { text: 'action' }, actor: { kind: 'action' } };
         },
       },
-      resolveRoleHolders: async () => ({ holders: [], partial: false, bySource: [] }),
+      resolveGroupMembers: async () => ({ members: [], partial: false, bySource: [] }),
     } as never);
     const turn = pkgOpenAgentTurn({ isToolGranted: () => true, holdsPlugin: () => true }, undefined, undefined, {
       kind: 'readers',

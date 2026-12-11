@@ -2,9 +2,9 @@
  * #775 — the end-to-end proof at the layer where the bug actually lived.
  *
  * The defect was a DATABASE-level cast failure: an email in the uuid
- * `actor_id` column made every `conductor.role_holders_change` insert throw,
+ * `actor_id` column made every `conductor.group_members_change` insert throw,
  * so the unit-level mapper tests alone cannot prove the fix — this suite runs
- * `roleChangeAuditEntry` output through the real `AdminAuditLog.record`
+ * `groupChangeAuditEntry` output through the real `AdminAuditLog.record`
  * against the real `admin_audit` DDL (migration 0002, applied verbatim).
  */
 import assert from 'node:assert/strict';
@@ -15,20 +15,20 @@ import { Pool } from 'pg';
 
 import { probePgTest } from './_helpers/pgTestDb.js';
 
-import { AdminAuditLog, roleChangeAuditEntry } from '../src/auth/adminAuditLog.js';
+import { AdminAuditLog, groupChangeAuditEntry } from '../src/auth/adminAuditLog.js';
 import { runAuthMigrations } from '../src/auth/migrator.js';
 
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
-  label: 'roleChangeAudit775',
+  label: 'groupChangeAudit775',
   vars: ['GRAPH_PG_TEST_URL', 'MEMORY_PG_TEST_URL', 'DATABASE_URL'],
   timeoutMs: 1_500,
 });
 
-describe('#775 role-holders audit against real Postgres', { skip: !pgAvailable }, () => {
+describe('#775 group-members audit against real Postgres', { skip: !pgAvailable }, () => {
   let pool: Pool;
-  const roleKey = `release-approver-${randomUUID()}`;
-  const target = `conductor-role:${roleKey}`;
-  const action = 'conductor.role_holders_change';
+  const groupKey = `release-approver-${randomUUID()}`;
+  const target = `conductor-group:${groupKey}`;
+  const action = 'conductor.group_members_change';
 
   before(async () => {
     pool = new Pool({ connectionString: PG_URL });
@@ -47,12 +47,12 @@ describe('#775 role-holders audit against real Postgres', { skip: !pgAvailable }
     const log = new AdminAuditLog(pool);
 
     await log.record(
-      roleChangeAuditEntry({
+      groupChangeAuditEntry({
         actor: 'demo@byte5.de',
-        roleKey,
+        groupKey,
         action: 'add',
-        holderId: 'user:u-2',
-        holdersAfter: ['user:u-1', 'user:u-2'],
+        memberId: 'user:u-2',
+        membersAfter: ['user:u-1', 'user:u-2'],
       }),
     );
 

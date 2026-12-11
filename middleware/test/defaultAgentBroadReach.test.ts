@@ -68,7 +68,7 @@ async function harness(grantsOfMira: string[]): Promise<Harness> {
       defaultEntries: () => [],
       availabilityPrincipals: () => [],
       selections: () => [],
-      roleMembership: () => [],
+      groupMembership: () => [],
     }),
   } as unknown as OrchestratorRegistry;
   const entries = [

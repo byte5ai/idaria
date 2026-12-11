@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import { InMemoryGrantStore, RoleSourceRegistry, makePrincipal } from '@idaria/channel-sdk';
+import { InMemoryGrantStore, GroupSourceRegistry, makePrincipal } from '@idaria/channel-sdk';
 import { InMemoryPublishStore } from '../../packages/harness-publish/src/publishStore.js';
 import {
   checkPublishAccess,
@@ -32,9 +32,9 @@ describe('checkPublishAccess — ownership', () => {
   it('the owner scope needs NO grant to write its own app', async () => {
     const store = await seededStore('personal:owner');
     const grants = new InMemoryGrantStore(); // deliberately empty — no grant configured anywhere
-    const roles = new RoleSourceRegistry();
+    const groups = new GroupSourceRegistry();
     const decision = await checkPublishAccess(
-      { store, grants, roles },
+      { store, grants, groups },
       { appId: 'todo-app', callerScopeKey: 'personal:owner', capability: 'write' },
     );
     assert.deepEqual(decision, { allowed: true, reason: 'owner' });
@@ -43,9 +43,9 @@ describe('checkPublishAccess — ownership', () => {
   it('the owner scope needs NO grant to read its own app', async () => {
     const store = await seededStore('personal:owner');
     const grants = new InMemoryGrantStore();
-    const roles = new RoleSourceRegistry();
+    const groups = new GroupSourceRegistry();
     const decision = await checkPublishAccess(
-      { store, grants, roles },
+      { store, grants, groups },
       { appId: 'todo-app', callerScopeKey: 'personal:owner', capability: 'read' },
     );
     assert.deepEqual(decision, { allowed: true, reason: 'owner' });
@@ -54,9 +54,9 @@ describe('checkPublishAccess — ownership', () => {
   it('a brand-new appId (no version 1 yet) is allowed unconditionally — establishing ownership', async () => {
     const store = new InMemoryPublishStore();
     const grants = new InMemoryGrantStore();
-    const roles = new RoleSourceRegistry();
+    const groups = new GroupSourceRegistry();
     const decision = await checkPublishAccess(
-      { store, grants, roles },
+      { store, grants, groups },
       { appId: 'fresh-app', callerScopeKey: 'personal:anyone', capability: 'write' },
     );
     assert.deepEqual(decision, { allowed: true, reason: 'unpublished' });
@@ -67,9 +67,9 @@ describe('checkPublishAccess — DENIAL direction (no grant)', () => {
   it('a non-owner scope with NO grant is refused write access', async () => {
     const store = await seededStore('personal:owner');
     const grants = new InMemoryGrantStore();
-    const roles = new RoleSourceRegistry();
+    const groups = new GroupSourceRegistry();
     const decision = await checkPublishAccess(
-      { store, grants, roles },
+      { store, grants, groups },
       { appId: 'todo-app', callerScopeKey: 'personal:stranger', capability: 'write' },
     );
     assert.deepEqual(decision, { allowed: false, reason: 'no_grant' });
@@ -78,9 +78,9 @@ describe('checkPublishAccess — DENIAL direction (no grant)', () => {
   it('a non-owner scope with NO grant is refused read access', async () => {
     const store = await seededStore('personal:owner');
     const grants = new InMemoryGrantStore();
-    const roles = new RoleSourceRegistry();
+    const groups = new GroupSourceRegistry();
     const decision = await checkPublishAccess(
-      { store, grants, roles },
+      { store, grants, groups },
       { appId: 'todo-app', callerScopeKey: 'personal:stranger', capability: 'read' },
     );
     assert.deepEqual(decision, { allowed: false, reason: 'no_grant' });
@@ -91,16 +91,16 @@ describe('checkPublishAccess — DENIAL direction (no grant)', () => {
     const grants = new InMemoryGrantStore();
     const strangerPrincipal = makePrincipal('user', 'stranger')!;
     grants.grantToPrincipal(strangerPrincipal, publishCapability('read', 'todo-app'));
-    const roles = new RoleSourceRegistry();
+    const groups = new GroupSourceRegistry();
 
     const readDecision = await checkPublishAccess(
-      { store, grants, roles },
+      { store, grants, groups },
       { appId: 'todo-app', callerScopeKey: 'personal:stranger', capability: 'read' },
     );
     assert.equal(readDecision.allowed, true);
 
     const writeDecision = await checkPublishAccess(
-      { store, grants, roles },
+      { store, grants, groups },
       { appId: 'todo-app', callerScopeKey: 'personal:stranger', capability: 'write' },
     );
     assert.deepEqual(writeDecision, { allowed: false, reason: 'no_grant' });
@@ -111,9 +111,9 @@ describe('checkPublishAccess — DENIAL direction (no grant)', () => {
     const grants = new InMemoryGrantStore();
     const strangerPrincipal = makePrincipal('user', 'stranger')!;
     grants.grantToPrincipal(strangerPrincipal, publishCapability('write', 'some-other-app'));
-    const roles = new RoleSourceRegistry();
+    const groups = new GroupSourceRegistry();
     const decision = await checkPublishAccess(
-      { store, grants, roles },
+      { store, grants, groups },
       { appId: 'todo-app', callerScopeKey: 'personal:stranger', capability: 'write' },
     );
     assert.deepEqual(decision, { allowed: false, reason: 'no_grant' });
@@ -125,9 +125,9 @@ describe('checkPublishAccess — DENIAL direction (no grant)', () => {
     const strangerPrincipal = makePrincipal('user', 'stranger')!;
     grants.grantToPrincipal(strangerPrincipal, publishCapability('write', 'todo-app'));
     grants.denyToPrincipal(strangerPrincipal, publishCapability('write', 'todo-app'));
-    const roles = new RoleSourceRegistry();
+    const groups = new GroupSourceRegistry();
     const decision = await checkPublishAccess(
-      { store, grants, roles },
+      { store, grants, groups },
       { appId: 'todo-app', callerScopeKey: 'personal:stranger', capability: 'write' },
     );
     assert.deepEqual(decision, { allowed: false, reason: 'denied' });
@@ -140,38 +140,38 @@ describe('checkPublishAccess — a real grant permits the SHARED direction too',
     const grants = new InMemoryGrantStore();
     const sharedPrincipal = makePrincipal('user', 'collaborator')!;
     grants.grantToPrincipal(sharedPrincipal, publishCapability('write', 'todo-app'));
-    const roles = new RoleSourceRegistry();
+    const groups = new GroupSourceRegistry();
     const decision = await checkPublishAccess(
-      { store, grants, roles },
+      { store, grants, groups },
       { appId: 'todo-app', callerScopeKey: 'personal:collaborator', capability: 'write' },
     );
     assert.deepEqual(decision, { allowed: true, reason: 'granted' });
   });
 
-  it('a role grant lets any holder of that role redeploy', async () => {
+  it('a group grant lets any member of that group redeploy', async () => {
     const store = await seededStore('personal:owner');
     const grants = new InMemoryGrantStore();
-    grants.grantToRole('deployers', publishCapability('write', 'todo-app'));
-    const roles = new RoleSourceRegistry();
-    roles.register({
-      id: 'test-role-source',
-      displayName: 'Test Role Source',
-      rolesFor: async (principal) => ({
+    grants.grantToGroup('deployers', publishCapability('write', 'todo-app'));
+    const groups = new GroupSourceRegistry();
+    groups.register({
+      id: 'test-group-source',
+      displayName: 'Test Group Source',
+      groupsFor: async (principal) => ({
         outcome: 'resolved',
-        roles: principal.kind === 'user' && principal.userId === 'collaborator' ? ['deployers'] : [],
+        groups: principal.kind === 'user' && principal.userId === 'collaborator' ? ['deployers'] : [],
       }),
     });
     const granted = await checkPublishAccess(
-      { store, grants, roles },
+      { store, grants, groups },
       { appId: 'todo-app', callerScopeKey: 'personal:collaborator', capability: 'write' },
     );
     assert.deepEqual(granted, { allowed: true, reason: 'granted' });
 
-    const notInRole = await checkPublishAccess(
-      { store, grants, roles },
+    const notInGroup = await checkPublishAccess(
+      { store, grants, groups },
       { appId: 'todo-app', callerScopeKey: 'personal:stranger', capability: 'write' },
     );
-    assert.deepEqual(notInRole, { allowed: false, reason: 'no_grant' });
+    assert.deepEqual(notInGroup, { allowed: false, reason: 'no_grant' });
   });
 });
 
@@ -179,9 +179,9 @@ describe('checkPublishAccess — non-personal scopes cannot hold a share grant (
   it('a conversation-scoped caller (no resolvable Principal) is denied even with a matching grant on file', async () => {
     const store = await seededStore('personal:owner');
     const grants = new InMemoryGrantStore();
-    const roles = new RoleSourceRegistry();
+    const groups = new GroupSourceRegistry();
     const decision = await checkPublishAccess(
-      { store, grants, roles },
+      { store, grants, groups },
       { appId: 'todo-app', callerScopeKey: 'conversation::abc123', capability: 'write' },
     );
     assert.deepEqual(decision, { allowed: false, reason: 'principal_unresolvable' });
@@ -190,31 +190,31 @@ describe('checkPublishAccess — non-personal scopes cannot hold a share grant (
   it('an unscoped caller is denied', async () => {
     const store = await seededStore('personal:owner');
     const grants = new InMemoryGrantStore();
-    const roles = new RoleSourceRegistry();
+    const groups = new GroupSourceRegistry();
     const decision = await checkPublishAccess(
-      { store, grants, roles },
+      { store, grants, groups },
       { appId: 'todo-app', callerScopeKey: '', capability: 'write' },
     );
     assert.deepEqual(decision, { allowed: false, reason: 'principal_unresolvable' });
   });
 });
 
-describe('checkPublishAccess — fails CLOSED when the role lookup is partial', () => {
-  it('an unavailable role source denies a non-owner, even though a direct grant alone would have sufficed', async () => {
+describe('checkPublishAccess — fails CLOSED when the group lookup is partial', () => {
+  it('an unavailable group source denies a non-owner, even though a direct grant alone would have sufficed', async () => {
     const store = await seededStore('personal:owner');
     const grants = new InMemoryGrantStore();
     const collaborator = makePrincipal('user', 'collaborator')!;
     grants.grantToPrincipal(collaborator, publishCapability('write', 'todo-app'));
-    const roles = new RoleSourceRegistry();
-    roles.register({
-      id: 'flaky-role-source',
-      displayName: 'Flaky Role Source',
-      rolesFor: async () => {
+    const groups = new GroupSourceRegistry();
+    groups.register({
+      id: 'flaky-group-source',
+      displayName: 'Flaky Group Source',
+      groupsFor: async () => {
         throw new Error('directory unreachable');
       },
     });
     const decision = await checkPublishAccess(
-      { store, grants, roles },
+      { store, grants, groups },
       { appId: 'todo-app', callerScopeKey: 'personal:collaborator', capability: 'write' },
     );
     assert.deepEqual(decision, { allowed: false, reason: 'grant_lookup_unresolved' });
@@ -233,9 +233,9 @@ describe('createGrantCheckedResolveTarget — the gateway read-path', () => {
   it('resolves the target for the owner without any grant', async () => {
     const store = await seededStore('personal:owner');
     const grants = new InMemoryGrantStore();
-    const roles = new RoleSourceRegistry();
+    const groups = new GroupSourceRegistry();
     const runtime = fakeRuntime({ 'todo-app:1': 54321 });
-    const resolveTarget = createGrantCheckedResolveTarget({ store, grants, roles, runtime }, 'personal:owner');
+    const resolveTarget = createGrantCheckedResolveTarget({ store, grants, groups, runtime }, 'personal:owner');
     const target = await resolveTarget('todo-app');
     assert.deepEqual(target, { host: '127.0.0.1', port: 54321 });
   });
@@ -243,9 +243,9 @@ describe('createGrantCheckedResolveTarget — the gateway read-path', () => {
   it('DENIES resolution for a non-owner with no read grant — indistinguishable from not-found', async () => {
     const store = await seededStore('personal:owner');
     const grants = new InMemoryGrantStore();
-    const roles = new RoleSourceRegistry();
+    const groups = new GroupSourceRegistry();
     const runtime = fakeRuntime({ 'todo-app:1': 54321 });
-    const resolveTarget = createGrantCheckedResolveTarget({ store, grants, roles, runtime }, 'personal:stranger');
+    const resolveTarget = createGrantCheckedResolveTarget({ store, grants, groups, runtime }, 'personal:stranger');
     assert.equal(await resolveTarget('todo-app'), undefined);
   });
 
@@ -253,9 +253,9 @@ describe('createGrantCheckedResolveTarget — the gateway read-path', () => {
     const store = await seededStore('personal:owner');
     const grants = new InMemoryGrantStore();
     grants.grantToPrincipal(makePrincipal('user', 'collaborator')!, publishCapability('read', 'todo-app'));
-    const roles = new RoleSourceRegistry();
+    const groups = new GroupSourceRegistry();
     const runtime = fakeRuntime({ 'todo-app:1': 54321 });
-    const resolveTarget = createGrantCheckedResolveTarget({ store, grants, roles, runtime }, 'personal:collaborator');
+    const resolveTarget = createGrantCheckedResolveTarget({ store, grants, groups, runtime }, 'personal:collaborator');
     const target = await resolveTarget('todo-app');
     assert.deepEqual(target, { host: '127.0.0.1', port: 54321 });
   });
@@ -263,9 +263,9 @@ describe('createGrantCheckedResolveTarget — the gateway read-path', () => {
   it('returns undefined for an app that was never published', async () => {
     const store = new InMemoryPublishStore();
     const grants = new InMemoryGrantStore();
-    const roles = new RoleSourceRegistry();
+    const groups = new GroupSourceRegistry();
     const runtime = fakeRuntime({});
-    const resolveTarget = createGrantCheckedResolveTarget({ store, grants, roles, runtime }, 'personal:anyone');
+    const resolveTarget = createGrantCheckedResolveTarget({ store, grants, groups, runtime }, 'personal:anyone');
     assert.equal(await resolveTarget('nonexistent-app'), undefined);
   });
 });

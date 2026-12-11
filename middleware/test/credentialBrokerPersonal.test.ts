@@ -466,9 +466,9 @@ describe('ADR-0394 · the declaration and the grant are the owner\'s', () => {
     assert.equal(egressIneligibility({ ...declared, createdBy: '' }), 'declaration-not-by-owner');
     assert.equal(egressIneligibility({ ...declared, owner: undefined }), 'declaration-not-by-owner');
     assert.equal(
-      egressIneligibility({ ...declared, owner: makePrincipal('role', OTTO_ID) as Principal }),
+      egressIneligibility({ ...declared, owner: makePrincipal('group', OTTO_ID) as Principal }),
       'declaration-not-by-owner',
-      'a role owns nothing a session could decide about',
+      'a group owns nothing a session could decide about',
     );
     assert.equal(egressIneligibility({ kind: 'service', createdBy: 'op', broker: { host: 'api.example.com' } }), undefined);
     // A kind this code does not know gets the owner rules, never the administrative ones.

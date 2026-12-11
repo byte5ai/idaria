@@ -87,12 +87,12 @@ describe('management layer tables (pg, migrations 0081–0083)', { skip: !pgAvai
     await store.routing.setAvailability(fresh.id, {
       everyone: false,
       channels: ['teams'],
-      principals: ['user:anna@example.com', 'role:sales'],
+      principals: ['user:anna@example.com', 'group:sales'],
     });
     const after = await store.getAgentBySlug('fresh');
     assert.deepEqual(after?.availableChannels, ['teams']);
     const principals = (await store.routing.listAvailabilityPrincipals()).filter((p) => p.agentId === fresh.id);
-    assert.deepEqual(principals.map((p) => p.principal).sort(), ['role:sales', 'user:anna@example.com']);
+    assert.deepEqual(principals.map((p) => p.principal).sort(), ['group:sales', 'user:anna@example.com']);
   });
 
   it('one entry per scope; the instance entry is never removed, only set off', async () => {

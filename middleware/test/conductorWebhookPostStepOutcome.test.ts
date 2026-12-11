@@ -152,7 +152,7 @@ function makeHarness(graph: WorkflowGraph, actionOut: string) {
       getRegistry: () => undefined,
       invokeAction: async () => actionOut,
     }),
-    resolveRoleHolders: async () => ({ holders: [], partial: false, bySource: [] }),
+    resolveGroupMembers: async () => ({ members: [], partial: false, bySource: [] }),
   });
   return { executor, recorded, run };
 }

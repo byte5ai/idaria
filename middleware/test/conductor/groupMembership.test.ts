@@ -1,74 +1,74 @@
 /**
- * Spec 2042 §5.3 — the role-membership snapshot behind availability entries
- * `role:<key>`: synchronous, canonical, and fail closed (a partial lookup
+ * Spec 2042 §5.3 — the group-membership snapshot behind availability entries
+ * `group:<key>`: synchronous, canonical, and fail closed (a partial lookup
  * admits nobody, a failed refresh keeps the last snapshot).
  */
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import type { AggregateHolderLookup } from '@idaria/channel-sdk';
+import type { AggregateMemberLookup } from '@idaria/channel-sdk';
 
-import { RoleMembershipSnapshot } from '../../src/conductor/roleMembership.js';
+import { GroupMembershipSnapshot } from '../../src/conductor/groupMembership.js';
 
-function lookup(holders: string[], partial = false): AggregateHolderLookup {
-  return { holders, partial, bySource: [] };
+function lookup(members: string[], partial = false): AggregateMemberLookup {
+  return { members, partial, bySource: [] };
 }
 
-describe('role membership snapshot', () => {
+describe('group membership snapshot', () => {
   it('answers from the snapshot, canonically; nobody before the first refresh', async () => {
-    const snapshot = new RoleMembershipSnapshot({
-      listRoleKeys: async () => ['HR-Team'],
-      resolveHolders: async () => lookup(['jane@co.com']),
+    const snapshot = new GroupMembershipSnapshot({
+      listGroupKeys: async () => ['HR-Team'],
+      resolveMembers: async () => lookup(['jane@co.com']),
     });
-    assert.equal(snapshot.hasRole('user:jane@co.com', 'HR-Team'), false);
+    assert.equal(snapshot.inGroup('user:jane@co.com', 'HR-Team'), false);
     await snapshot.refresh();
-    assert.equal(snapshot.hasRole('user:Jane@Co.com ', 'HR-Team'), true);
-    assert.equal(snapshot.hasRole('user:jane@co.com', 'hr-team'), false, 'role keys keep their case');
-    assert.equal(snapshot.hasRole('user:bob@co.com', 'HR-Team'), false);
-    assert.equal(snapshot.hasRole('role:HR-Team', 'HR-Team'), false);
-    assert.equal(snapshot.hasRole('garbage', 'HR-Team'), false);
+    assert.equal(snapshot.inGroup('user:Jane@Co.com ', 'HR-Team'), true);
+    assert.equal(snapshot.inGroup('user:jane@co.com', 'hr-team'), false, 'group keys keep their case');
+    assert.equal(snapshot.inGroup('user:bob@co.com', 'HR-Team'), false);
+    assert.equal(snapshot.inGroup('group:HR-Team', 'HR-Team'), false);
+    assert.equal(snapshot.inGroup('garbage', 'HR-Team'), false);
   });
 
   it('a partial lookup admits nobody; a failed refresh keeps the last snapshot', async () => {
     let partial = false;
     let failList = false;
-    const snapshot = new RoleMembershipSnapshot({
-      listRoleKeys: async () => {
+    const snapshot = new GroupMembershipSnapshot({
+      listGroupKeys: async () => {
         if (failList) throw new Error('db down');
         return ['sales'];
       },
-      resolveHolders: async () => lookup(['ann'], partial),
+      resolveMembers: async () => lookup(['ann'], partial),
     });
     await snapshot.refresh();
-    assert.equal(snapshot.hasRole('user:ann', 'sales'), true);
+    assert.equal(snapshot.inGroup('user:ann', 'sales'), true);
     failList = true;
     await snapshot.refresh();
-    assert.equal(snapshot.hasRole('user:ann', 'sales'), true);
+    assert.equal(snapshot.inGroup('user:ann', 'sales'), true);
     failList = false;
     partial = true;
     await snapshot.refresh();
-    assert.equal(snapshot.hasRole('user:ann', 'sales'), false);
+    assert.equal(snapshot.inGroup('user:ann', 'sales'), false);
   });
 
   it('refreshes during a running refresh coalesce into one more run, so the last change is seen', async () => {
-    let holders = ['ann'];
+    let members = ['ann'];
     let reads = 0;
-    const snapshot = new RoleMembershipSnapshot({
-      listRoleKeys: async () => {
+    const snapshot = new GroupMembershipSnapshot({
+      listGroupKeys: async () => {
         reads += 1;
         await new Promise((resolve) => setImmediate(resolve));
         return ['sales'];
       },
-      resolveHolders: async () => lookup(holders),
+      resolveMembers: async () => lookup(members),
     });
     const first = snapshot.refresh();
-    holders = ['bob'];
+    members = ['bob'];
     void snapshot.refresh();
     void snapshot.refresh();
     await first;
     await new Promise((resolve) => setTimeout(resolve, 10));
     assert.equal(reads, 2);
-    assert.equal(snapshot.hasRole('user:bob', 'sales'), true);
+    assert.equal(snapshot.inGroup('user:bob', 'sales'), true);
   });
 });

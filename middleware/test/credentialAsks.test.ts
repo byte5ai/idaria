@@ -203,7 +203,7 @@ describe('#778 S1 resolveAskOwner', () => {
 
   it('rejects a requested owner of a different subject or kind', () => {
     assert.throws(() => resolveAskOwner(facts, ALICE), rejectedWith('owner_mismatch'));
-    assert.throws(() => resolveAskOwner(facts, { kind: 'role', roleKey: 'owner@example.com' }), rejectedWith('owner_mismatch'));
+    assert.throws(() => resolveAskOwner(facts, { kind: 'group', groupKey: 'owner@example.com' }), rejectedWith('owner_mismatch'));
   });
 });
 
@@ -469,12 +469,12 @@ describe('#578 InMemoryCredentialAskStore', () => {
     assert.deepEqual(ask.owner, OWNER);
   });
 
-  it('#778 S1: a role-owned personal credential is not askable — no session principal could ever answer it', async () => {
+  it('#778 S1: a group-owned personal credential is not askable — no session principal could ever answer it', async () => {
     const credStore = await makeCredentialStore();
     const cred = await credStore.createCredential({
       name: 'p',
       kind: 'personal',
-      owner: makePrincipal('role', 'finance') as Principal,
+      owner: makePrincipal('group', 'finance') as Principal,
       secret: 's',
       createdBy: 'op',
     });

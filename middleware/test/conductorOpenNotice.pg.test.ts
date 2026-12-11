@@ -88,13 +88,13 @@ describe('ConductorAwaitStore — open notice (pg, #2569)', { skip: !pgAvailable
 
   async function openAwait(
     runId: string,
-    opts: { notifyOnOpen: boolean; principalKind?: 'role' | 'timer'; deadlineAt?: Date | null; reminderIntervalMs?: number },
+    opts: { notifyOnOpen: boolean; principalKind?: 'group' | 'timer'; deadlineAt?: Date | null; reminderIntervalMs?: number },
   ) {
     return awaitStore.create({
       runId,
       stepId: `s-${randomUUID().slice(0, 6)}`,
-      principalKind: opts.principalKind ?? 'role',
-      principalRef: opts.principalKind === 'timer' ? 'timer' : 'role-approvers',
+      principalKind: opts.principalKind ?? 'group',
+      principalRef: opts.principalKind === 'timer' ? 'timer' : 'group-approvers',
       channelType: opts.principalKind === 'timer' ? 'timer' : 'teams',
       message: 'approve?',
       quorum: 'any',

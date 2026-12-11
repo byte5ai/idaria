@@ -20,7 +20,7 @@ import {
   audienceFloor,
   InMemoryGrantStore,
   makePrincipal,
-  RoleSourceRegistry,
+  GroupSourceRegistry,
   type AudienceFloor,
   type Principal,
 } from '@idaria/channel-sdk';
@@ -420,7 +420,7 @@ describe('a firing reads field rights now, never wider than at creation (criteri
   const stored = { readers: readersOf(['a', 'b']), fieldClasses: ['personal'] };
   const own = { target: null } as never;
   const room = { contextKey: 'telegram:group-1', readers: readersOf(['a', 'b']) };
-  const sources = (denied?: string) => ({ grants: grants(denied), roles: new RoleSourceRegistry() });
+  const sources = (denied?: string) => ({ grants: grants(denied), groups: new GroupSourceRegistry() });
 
   it('criterion 18: a right withdrawn after creation is gone at firing', async () => {
     assert.deepEqual(await firingFieldClasses(own, stored, room, sources()), ['personal'], 'still held: kept');

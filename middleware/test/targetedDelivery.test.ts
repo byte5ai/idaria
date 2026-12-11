@@ -1,22 +1,22 @@
 import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
 
-import type { AggregateHolderLookup, TargetedSendProvider } from '@idaria/channel-sdk';
+import type { AggregateMemberLookup, TargetedSendProvider } from '@idaria/channel-sdk';
 
 import { createTargetedDeliveryService } from '../src/channels/targetedDeliveryService.js';
 import { TargetedSendRegistry } from '../src/channels/targetedSendRegistry.js';
 
-// #330 B3 — Principal fan-out semantics: one delivery per current role holder
-// (notification, no quorum), partial surfaced, empty role = diagnostic, never
+// #330 B3 — Principal fan-out semantics: one delivery per current group member
+// (notification, no quorum), partial surfaced, empty group = diagnostic, never
 // a silent drop or a throw.
 
-function lookup(holders: string[], partial = false): AggregateHolderLookup {
-  return { holders, partial, bySource: [] };
+function lookup(members: string[], partial = false): AggregateMemberLookup {
+  return { members, partial, bySource: [] };
 }
 
 function harness(opts?: {
   unreachableFor?: string[];
-  holders?: AggregateHolderLookup;
+  members?: AggregateMemberLookup;
   resolverError?: Error;
   noResolver?: boolean;
   noProvider?: boolean;
@@ -46,9 +46,9 @@ function harness(opts?: {
     ...(opts?.noResolver
       ? {}
       : {
-          resolveRoleHolders: async () => {
+          resolveGroupMembers: async () => {
             if (opts?.resolverError) throw opts.resolverError;
-            return opts?.holders ?? lookup([]);
+            return opts?.members ?? lookup([]);
           },
         }),
     ...(opts?.refs ? { lookupConversationRefs: async () => opts.refs! } : {}),
@@ -108,37 +108,37 @@ describe('targeted delivery — user principal', () => {
   });
 });
 
-describe('targeted delivery — role principal (late-bound fan-out, no quorum)', () => {
-  it('a role with two holders produces exactly two deliveries', async () => {
-    const { service, sent } = harness({ holders: lookup(['a@co.com', 'b@co.com']) });
-    const report = await service.sendToPrincipal({ channelType: 'teams', principal: 'role:management', message: { text: 'report' } });
+describe('targeted delivery — group principal (late-bound fan-out, no quorum)', () => {
+  it('a group with two members produces exactly two deliveries', async () => {
+    const { service, sent } = harness({ members: lookup(['a@co.com', 'b@co.com']) });
+    const report = await service.sendToPrincipal({ channelType: 'teams', principal: 'group:management', message: { text: 'report' } });
 
-    assert.deepEqual(report.resolution, { kind: 'role', holders: ['a@co.com', 'b@co.com'], partial: false });
+    assert.deepEqual(report.resolution, { kind: 'group', members: ['a@co.com', 'b@co.com'], partial: false });
     assert.equal(sent.length, 2);
     assert.deepEqual(report.deliveries.map((d) => d.principalId), ['a@co.com', 'b@co.com']);
     assert.deepEqual(report.diagnostics, []);
   });
 
-  it("an empty role yields zero deliveries + 'role_has_no_holders' — no silent drop, no throw", async () => {
-    const { service, sent } = harness({ holders: lookup([]) });
-    const report = await service.sendToPrincipal({ channelType: 'teams', principal: 'role:management', message: { text: 'x' } });
+  it("an empty group yields zero deliveries + 'group_has_no_members' — no silent drop, no throw", async () => {
+    const { service, sent } = harness({ members: lookup([]) });
+    const report = await service.sendToPrincipal({ channelType: 'teams', principal: 'group:management', message: { text: 'x' } });
 
     assert.equal(sent.length, 0);
-    assert.equal(report.diagnostics[0]?.code, 'role_has_no_holders');
+    assert.equal(report.diagnostics[0]?.code, 'group_has_no_members');
   });
 
-  it('a partial holder list is surfaced AND the known holders are still delivered to', async () => {
-    const { service, sent } = harness({ holders: lookup(['a@co.com'], true) });
-    const report = await service.sendToPrincipal({ channelType: 'teams', principal: 'role:management', message: { text: 'x' } });
+  it('a partial member list is surfaced AND the known members are still delivered to', async () => {
+    const { service, sent } = harness({ members: lookup(['a@co.com'], true) });
+    const report = await service.sendToPrincipal({ channelType: 'teams', principal: 'group:management', message: { text: 'x' } });
 
     assert.equal(sent.length, 1);
-    assert.deepEqual(report.resolution, { kind: 'role', holders: ['a@co.com'], partial: true });
-    assert.equal(report.diagnostics[0]?.code, 'role_resolution_partial');
+    assert.deepEqual(report.resolution, { kind: 'group', members: ['a@co.com'], partial: true });
+    assert.equal(report.diagnostics[0]?.code, 'group_resolution_partial');
   });
 
-  it('one unreachable holder gets a per-holder diagnostic while the second is still delivered', async () => {
-    const { service } = harness({ holders: lookup(['a@co.com', 'b@co.com']), unreachableFor: ['a@co.com'] });
-    const report = await service.sendToPrincipal({ channelType: 'teams', principal: 'role:management', message: { text: 'x' } });
+  it('one unreachable member gets a per-member diagnostic while the second is still delivered', async () => {
+    const { service } = harness({ members: lookup(['a@co.com', 'b@co.com']), unreachableFor: ['a@co.com'] });
+    const report = await service.sendToPrincipal({ channelType: 'teams', principal: 'group:management', message: { text: 'x' } });
 
     assert.deepEqual(
       report.deliveries.map((d) => ({ id: d.principalId, ok: d.outcome.outcome === 'delivered' })),
@@ -148,20 +148,20 @@ describe('targeted delivery — role principal (late-bound fan-out, no quorum)',
     assert.equal(diag?.principalId, 'a@co.com');
   });
 
-  it("without a role resolver (no Postgres) roles degrade to 'role_resolution_unavailable' while users keep working", async () => {
+  it("without a group resolver (no Postgres) groups degrade to 'group_resolution_unavailable' while users keep working", async () => {
     const { service, sent } = harness({ noResolver: true });
-    const roleReport = await service.sendToPrincipal({ channelType: 'teams', principal: 'role:management', message: { text: 'x' } });
-    assert.equal(roleReport.diagnostics[0]?.code, 'role_resolution_unavailable');
+    const groupReport = await service.sendToPrincipal({ channelType: 'teams', principal: 'group:management', message: { text: 'x' } });
+    assert.equal(groupReport.diagnostics[0]?.code, 'group_resolution_unavailable');
     assert.equal(sent.length, 0);
 
     const userReport = await service.sendToPrincipal({ channelType: 'teams', principal: 'user:jane@co.com', message: { text: 'x' } });
     assert.deepEqual(userReport.deliveries, [{ principalId: 'jane@co.com', outcome: { outcome: 'delivered' } }]);
   });
 
-  it("a throwing resolver is reported as 'role_resolution_unavailable', not thrown", async () => {
+  it("a throwing resolver is reported as 'group_resolution_unavailable', not thrown", async () => {
     const { service } = harness({ resolverError: new Error('graph down') });
-    const report = await service.sendToPrincipal({ channelType: 'teams', principal: 'role:management', message: { text: 'x' } });
-    assert.equal(report.diagnostics[0]?.code, 'role_resolution_unavailable');
+    const report = await service.sendToPrincipal({ channelType: 'teams', principal: 'group:management', message: { text: 'x' } });
+    assert.equal(report.diagnostics[0]?.code, 'group_resolution_unavailable');
     // ADR-0406 — the source's error text goes to the log, not into the report.
     assert.ok(!report.diagnostics[0]?.message.includes('graph down'));
     assert.match(report.diagnostics[0]?.message ?? '', /the server log has the details/);

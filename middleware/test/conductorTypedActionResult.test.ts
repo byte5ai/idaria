@@ -320,7 +320,7 @@ describe('ConductorRunExecutor — typed result reaches the step row with the re
       } as never,
       awaitStore: { create: async () => ({ id: 'aw1' }), get: async () => null, close: async () => true } as never,
       effects: effects({ text: '{"batchId":"b1"}', structured: { kind: WORKFLOW_ACTION_RESULT_KIND, data: valid } }, WORKFLOW_ACTION_RESULT_KIND),
-      resolveRoleHolders: async () => ({ holders: [], partial: false, bySource: [] }),
+      resolveGroupMembers: async () => ({ members: [], partial: false, bySource: [] }),
     });
     const out = await executor.startRun({ slug: 'pleo', payload: {}, awaitCompletion: true });
     assert.equal(out.status, 'completed');

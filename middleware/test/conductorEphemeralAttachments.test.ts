@@ -20,7 +20,7 @@ const ROW = {
   agent_slug: 'facilitator',
   channel_type: 'teams',
   channel_key: 'conv-1',
-  role_key: null,
+  group_key: null,
   state: 'pending',
   expires_at: new Date('2026-08-22T10:00:00.000Z'),
 };
@@ -54,14 +54,14 @@ describe('ConductorEphemeralAttachmentsStore', () => {
     assert.ok(sql.includes("state = 'pending'"), 'expiry refresh must be pending-gated');
   });
 
-  it('attachToWorkflow ties workflow + role and flips the state', async () => {
-    const { pool, queries } = fakePool([{ ...ROW, workflow_id: 'wf-1', role_key: 'facilitation-x', state: 'attached' }]);
+  it('attachToWorkflow ties workflow + group and flips the state', async () => {
+    const { pool, queries } = fakePool([{ ...ROW, workflow_id: 'wf-1', group_key: 'facilitation-x', state: 'attached' }]);
     const out = await new ConductorEphemeralAttachmentsStore(pool).attachToWorkflow({
       agentSlug: 'facilitator',
       channelType: 'teams',
       channelKey: 'conv-1',
       workflowId: 'wf-1',
-      roleKey: 'facilitation-x',
+      groupKey: 'facilitation-x',
       expiresAt: new Date('2026-08-23T10:00:00.000Z'),
     });
     assert.equal(out?.state, 'attached');

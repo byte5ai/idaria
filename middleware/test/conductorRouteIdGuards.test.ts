@@ -106,7 +106,7 @@ describe('conductor router — well-formed ids that name no row (#1706)', () => 
       runStore: { get: async () => null } as unknown as ConductorRunStore,
       awaitStore: { get: async () => null } as unknown as ConductorAwaitStore,
       effects: {} as never,
-      resolveRoleHolders: async () => ({ holders: [], partial: false, bySource: [] }),
+      resolveGroupMembers: async () => ({ members: [], partial: false, bySource: [] }),
     });
   }
 

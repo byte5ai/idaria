@@ -22,7 +22,7 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import { makePrincipal, resolveCapabilities, RoleSourceRegistry } from '@idaria/channel-sdk';
+import { makePrincipal, resolveCapabilities, GroupSourceRegistry } from '@idaria/channel-sdk';
 import type { Principal } from '@idaria/channel-sdk';
 import type { Pool } from 'pg';
 
@@ -65,9 +65,9 @@ describe('#575 PostgresGrantStore — an unreachable store must throw, not answe
     );
   });
 
-  it('propagates a database failure out of roleGrants', async () => {
+  it('propagates a database failure out of groupGrants', async () => {
     const store = new PostgresGrantStore(failingPool());
-    await assert.rejects(() => store.roleGrants('Approver'), /connection terminated/);
+    await assert.rejects(() => store.groupGrants('Approver'), /connection terminated/);
   });
 
   it('a failing store closes the floor instead of shrinking it', async () => {
@@ -78,7 +78,7 @@ describe('#575 PostgresGrantStore — an unreachable store must throw, not answe
     // empty capability set — indistinguishable from a deliberate policy.
     const member = await resolveCapabilities(
       ALICE,
-      new RoleSourceRegistry(),
+      new GroupSourceRegistry(),
       new PostgresGrantStore(failingPool()),
     );
     assert.equal(member, undefined);
@@ -89,7 +89,7 @@ describe('#575 late-bound grant store — unhydrated is an outage, not an empty 
   it('throws while the backing store is still unset', async () => {
     const store = createLateBoundGrantStore(() => undefined);
     await assert.rejects(() => store.directGrants(ALICE), GrantStoreNotReadyError);
-    await assert.rejects(() => store.roleGrants('Approver'), GrantStoreNotReadyError);
+    await assert.rejects(() => store.groupGrants('Approver'), GrantStoreNotReadyError);
   });
 
   it('delegates once the backing store arrives', async () => {
@@ -115,9 +115,9 @@ describe('#575 late-bound grant store — unhydrated is an outage, not an empty 
     let backing = new PostgresGrantStore(first.pool);
     const store = createLateBoundGrantStore(() => backing);
 
-    assert.deepEqual([...(await store.roleGrants('Approver'))], ['memory:recall']);
+    assert.deepEqual([...(await store.groupGrants('Approver'))], ['memory:recall']);
     backing = new PostgresGrantStore(second.pool);
-    assert.deepEqual([...(await store.roleGrants('Approver'))], ['attachment:read']);
+    assert.deepEqual([...(await store.groupGrants('Approver'))], ['attachment:read']);
   });
 });
 
@@ -131,11 +131,11 @@ describe('#575 PostgresGrantStore — canonicalisation matches the lookup that h
     assert.deepEqual(calls[0]?.params, ['user', 'alice@example.com']);
   });
 
-  it('does NOT lower-case a role key', async () => {
+  it('does NOT lower-case a group key', async () => {
     const { pool, calls } = recordingPool([]);
-    await new PostgresGrantStore(pool).roleGrants('  Approver  ');
-    // `conductor_roles.key` is written verbatim by `createRole`, so lower-casing
-    // here would miss every mixed-case role — while still trimming whitespace.
+    await new PostgresGrantStore(pool).groupGrants('  Approver  ');
+    // `conductor_groups.key` is written verbatim by `createGroup`, so lower-casing
+    // here would miss every mixed-case group — while still trimming whitespace.
     assert.deepEqual(calls[0]?.params, ['Approver']);
   });
 
@@ -145,6 +145,6 @@ describe('#575 PostgresGrantStore — canonicalisation matches the lookup that h
     // The floor skips empty capabilities when building its set, so such a row
     // would show up in the admin list while granting nothing.
     await assert.rejects(() => store.grantToPrincipal(ALICE, '   ', 'operator'), /must not be empty/);
-    await assert.rejects(() => store.grantToRole('Approver', '', 'operator'), /must not be empty/);
+    await assert.rejects(() => store.grantToGroup('Approver', '', 'operator'), /must not be empty/);
   });
 });

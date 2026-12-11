@@ -1223,7 +1223,7 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
       // The Conductor's table, as its own migrator creates it (0010).
       await pool.query(`CREATE TABLE IF NOT EXISTS conductor_ephemeral_attachments (
         id BIGSERIAL PRIMARY KEY, workflow_id TEXT, agent_slug TEXT NOT NULL, channel_type TEXT NOT NULL,
-        channel_key TEXT NOT NULL, role_key TEXT, state TEXT NOT NULL DEFAULT 'pending',
+        channel_key TEXT NOT NULL, group_key TEXT, state TEXT NOT NULL DEFAULT 'pending',
         expires_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
         UNIQUE (channel_type, channel_key))`);
     });

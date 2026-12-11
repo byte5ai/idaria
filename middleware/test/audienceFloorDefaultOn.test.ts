@@ -22,7 +22,7 @@ import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 
 import {
   InMemoryGrantStore,
-  RoleSourceRegistry,
+  GroupSourceRegistry,
   floorPermits,
   makePrincipal,
   type AudienceFloor,
@@ -82,7 +82,7 @@ function groupFloor(ids: readonly string[], grants: InMemoryGrantStore): () => P
   return createAudienceFloorProvider({
     participants: async () => ids.map((id) => participant(id)),
     resolvePrincipal: async (p) => (p.channelUserId === 'ghost' ? undefined : makePrincipal('user', p.channelUserId)),
-    roles: new RoleSourceRegistry(),
+    groups: new GroupSourceRegistry(),
     grants: new MemberBaselineGrantStore(grants),
     room: { kind: 'shared' },
   });
@@ -109,13 +109,13 @@ describe('#2048 — a fresh configuration enforces the audience floor', () => {
 });
 
 describe('#2048 — the member baseline', () => {
-  it('gives every resolved person the baseline on top of stored grants, and roles nothing extra', async () => {
+  it('gives every resolved person the baseline on top of stored grants, and groups nothing extra', async () => {
     const store = new MemberBaselineGrantStore(new InMemoryGrantStore().grantToPrincipal(ANNA, 'net:*'));
     assert.deepEqual(
       new Set(await store.directGrants(ANNA)),
       new Set(['net:*', ...MEMBER_BASELINE_CAPABILITIES]),
     );
-    assert.deepEqual(await store.roleGrants('sales'), []);
+    assert.deepEqual(await store.groupGrants('sales'), []);
   });
 
   it('passes prohibitions through and does not swallow an unreadable grant table', async () => {
@@ -125,7 +125,7 @@ describe('#2048 — the member baseline', () => {
 
     const broken = new MemberBaselineGrantStore({
       directGrants: () => Promise.reject(new Error('db down')),
-      roleGrants: () => Promise.resolve([]),
+      groupGrants: () => Promise.resolve([]),
     });
     await assert.rejects(() => broken.directGrants(ANNA), /db down/);
   });
@@ -164,7 +164,7 @@ describe('#2048 — acceptance: a member lacking a right withholds that tool fro
     const floor = createAudienceFloorProvider({
       participants: undefined,
       resolvePrincipal: async () => ANNA,
-      roles: new RoleSourceRegistry(),
+      groups: new GroupSourceRegistry(),
       grants: new MemberBaselineGrantStore(),
       room: { kind: 'shared' },
     });
@@ -179,7 +179,7 @@ describe('#2048 — acceptance: a member lacking a right withholds that tool fro
       participants: async () => [participant('anna'), participant('bot-mira', 'agent')],
       resolvePrincipal: async (p) =>
         p.channelUserId === 'anna' ? ANNA : undefined,
-      roles: new RoleSourceRegistry(),
+      groups: new GroupSourceRegistry(),
       grants: new MemberBaselineGrantStore(),
       room: { kind: 'shared' },
     });
@@ -226,7 +226,7 @@ describe('#2048 — which room a turn is', () => {
     const floor = createAudienceFloorProvider({
       participants: undefined,
       resolvePrincipal: async () => undefined,
-      roles: new RoleSourceRegistry(),
+      groups: new GroupSourceRegistry(),
       grants: new MemberBaselineGrantStore(),
       ...(room ? { room } : {}),
     });
@@ -360,7 +360,7 @@ describe('#2048 — the orchestrator installs the floor on both turn paths', () 
       const askersFloor = floor ?? createAudienceFloorProvider({
         participants: undefined,
         resolvePrincipal: async () => undefined,
-        roles: new RoleSourceRegistry(),
+        groups: new GroupSourceRegistry(),
         grants: new MemberBaselineGrantStore(grants),
         room: { kind: 'personal', owner: ANNA },
       });

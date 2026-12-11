@@ -200,7 +200,7 @@ async function makeHarness(): Promise<Harness> {
       },
     },
     awaitStore: {},
-    roleStore: {},
+    groupStore: {},
     scheduleStore: {},
     eventRouter: {},
   } as unknown as ConductorRouterDeps;
@@ -232,8 +232,8 @@ after(async () => {
 function manualRow(overrides: Partial<ConductorWorkflow> = {}): ConductorWorkflow {
   return {
     id: 'wf-1',
-    slug: 'p09-rolle',
-    name: 'P09 Rolle',
+    slug: 'p09-gruppe',
+    name: 'P09 Gruppe',
     description: null,
     status: 'enabled',
     activeVersionId: 'ver-2',
@@ -247,7 +247,7 @@ describe('GET /:slug/runs', () => {
   it('lists runs of the WORKFLOW, so a republish no longer empties the history', async () => {
     const h = await makeHarness();
     h.workflowRows.push(manualRow());
-    const res = await fetch(`${h.baseUrl}/p09-rolle/runs`);
+    const res = await fetch(`${h.baseUrl}/p09-gruppe/runs`);
     assert.equal(res.status, 200);
     const body = (await res.json()) as { runs: Array<{ id: string; status: string; workflowVersion: number }> };
     assert.deepEqual(
@@ -262,7 +262,7 @@ describe('GET /:slug/runs', () => {
   it('answers an empty history — not 404 — for a workflow with no active version', async () => {
     const h = await makeHarness();
     h.workflowRows.push(manualRow({ activeVersionId: null }));
-    const res = await fetch(`${h.baseUrl}/p09-rolle/runs`);
+    const res = await fetch(`${h.baseUrl}/p09-gruppe/runs`);
     assert.equal(res.status, 200);
     assert.deepEqual(h.listedWorkflowIds, ['wf-1']);
   });
@@ -282,20 +282,20 @@ describe('the cancel → delete escape for a superseded waiting run', () => {
     const h = await makeHarness();
     h.workflowRows.push(manualRow());
 
-    const listed = (await (await fetch(`${h.baseUrl}/p09-rolle/runs`)).json()) as {
+    const listed = (await (await fetch(`${h.baseUrl}/p09-gruppe/runs`)).json()) as {
       runs: Array<{ id: string; workflowVersion: number }>;
     };
     assert.deepEqual(listed.runs.map((r) => r.id), [RUN_OLD_ID], 'the cancel button needs this row');
 
-    const blocked = await fetch(`${h.baseUrl}/p09-rolle`, { method: 'DELETE' });
+    const blocked = await fetch(`${h.baseUrl}/p09-gruppe`, { method: 'DELETE' });
     assert.equal(blocked.status, 409);
     assert.equal(((await blocked.json()) as { code: string }).code, 'conductor.has_active_runs');
 
-    const cancelled = await fetch(`${h.baseUrl}/p09-rolle/runs/${listed.runs[0]!.id}/cancel`, { method: 'POST' });
+    const cancelled = await fetch(`${h.baseUrl}/p09-gruppe/runs/${listed.runs[0]!.id}/cancel`, { method: 'POST' });
     assert.equal(cancelled.status, 200);
     assert.equal(((await cancelled.json()) as { run: { status: string } }).run.status, 'cancelled');
 
-    const deleted = await fetch(`${h.baseUrl}/p09-rolle`, { method: 'DELETE' });
+    const deleted = await fetch(`${h.baseUrl}/p09-gruppe`, { method: 'DELETE' });
     assert.equal(deleted.status, 200);
     assert.deepEqual(await deleted.json(), { deleted: true, mode: 'soft' });
     assert.deepEqual(h.removedLogical, ['wf-1']);

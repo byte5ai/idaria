@@ -20,7 +20,7 @@ async function startApp(extra: Partial<ConductorRouterDeps>): Promise<string> {
     workflowStore: { getBySlug: async () => undefined },
     runStore: {},
     awaitStore: {},
-    roleStore: {},
+    groupStore: {},
     scheduleStore: {},
     executor: {},
     eventRouter: {},

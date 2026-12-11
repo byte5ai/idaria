@@ -199,11 +199,11 @@ void describe('ADR 0424 — a teams-sso route with a scope', () => {
 
   void it('admits a member of a bound group, and refuses while the group cannot be read', async () => {
     const bound = mount();
-    await bound.store.bind(PLUGIN, 'hr.absences', 'role:hr', 'op');
+    await bound.store.bind(PLUGIN, 'hr.absences', 'group:hr', 'op');
     assert.equal((await get(bound.app, '/p/hr/tab', { 'x-test-oid': MEMBER_OID })).status, 200);
 
     const unknown = mount({ membership: 'unknown' });
-    await unknown.store.bind(PLUGIN, 'hr.absences', 'role:hr', 'op');
+    await unknown.store.bind(PLUGIN, 'hr.absences', 'group:hr', 'op');
     assert.equal((await get(unknown.app, '/p/hr/tab', { 'x-test-oid': MEMBER_OID })).status, 403);
   });
 

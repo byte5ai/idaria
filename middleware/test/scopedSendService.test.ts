@@ -228,7 +228,7 @@ describe('#2091 direct messages, card updates and readiness under a scope', () =
 
   it('refuses a recipient that is not a user principal, and a refused authorization', async () => {
     const h = harness();
-    const bad = await h.service.sendToPerson({ agentSlug: 'mara', channelType: 'teams', principal: 'role:hr', message: { text: 'x' }, authorization: AUTH });
+    const bad = await h.service.sendToPerson({ agentSlug: 'mara', channelType: 'teams', principal: 'group:hr', message: { text: 'x' }, authorization: AUTH });
     assert.equal(bad.outcome === 'unreachable' && bad.code, 'not_permitted');
     assert.deepEqual(h.order, []);
     const refused = harness({ refuse: 'target_not_allowed' });

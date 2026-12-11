@@ -15,7 +15,7 @@ import { ConductorRunExecutor } from '../src/conductor/runExecutor.js';
 
 const MAPPING = {
   agents: { triage: 'fallback', notifier: 'fallback' },
-  roles: { 'on-duty': 'role-oncall', escalation: 'role-lead' },
+  groups: { 'on-duty': 'group-oncall', escalation: 'group-lead' },
   events: { incident: 'teams.message.posted' },
   channels: { delivery: 'teams' },
 };
@@ -85,13 +85,13 @@ function makeHarness(graph: WorkflowGraph) {
       runAgentStep: async () => ({ result: { text: 'triage note' }, actor: { kind: 'agent', agentSlug: 'x' } }),
       runActionStep: async () => ({ result: { text: 'action' }, actor: { kind: 'action' } }),
     } as never,
-    resolveRoleHolders: async () => ({ holders: ['user-1'], partial: false, bySource: [] }),
+    resolveGroupMembers: async () => ({ members: ['user-1'], partial: false, bySource: [] }),
   });
   return { executor, awaitsCreated, recorded, run };
 }
 
 describe('notify-and-escalate template (#2562)', () => {
-  it('an acknowledged incident goes to the announcement, not to the escalation role', async () => {
+  it('an acknowledged incident goes to the announcement, not to the escalation group', async () => {
     const graph = instantiate();
     const { executor, awaitsCreated, recorded, run } = makeHarness(graph);
 
@@ -99,13 +99,13 @@ describe('notify-and-escalate template (#2562)', () => {
     assert.equal(awaitsCreated.length, 1);
     assert.equal(awaitsCreated[0]!.stepId, 'acknowledge');
 
-    // What the approval card posts when the on-duty holder acknowledges.
+    // What the approval card posts when the on-duty member acknowledges.
     await executor.resolveAwait('aw1', 'user-1', { approved: true });
 
     const ack = recorded.find((r) => r.stepId === 'acknowledge');
     assert.equal(ack?.transitionTaken, 't-acknowledged');
     assert.equal(ack?.nextStepId, 'announce');
-    // No second await: the escalation role is never asked.
+    // No second await: the escalation group is never asked.
     assert.equal(awaitsCreated.length, 1);
     assert.ok(!recorded.some((r) => r.stepId === 'escalate'), 'escalate step must not run');
     assert.equal(run.status, 'completed');
@@ -141,7 +141,7 @@ describe('notify-and-escalate template (#2562)', () => {
   it('an answer without `approved` escalates rather than counting as an acknowledgement', async () => {
     // Deliberate: the edge asks for an explicit `approved: true`. Card, inbox and run trace
     // all send that key; a keyless body only reaches the raw REST route. For an incident,
-    // paging the escalation role early is the safer misread than treating noise as "on it".
+    // paging the escalation group early is the safer misread than treating noise as "on it".
     const graph = instantiate();
     const { executor, awaitsCreated } = makeHarness(graph);
 

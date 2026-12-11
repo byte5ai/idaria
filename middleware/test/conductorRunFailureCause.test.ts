@@ -74,7 +74,7 @@ interface RecordedStep {
 }
 
 interface HarnessOpts {
-  holders?: { holders: string[]; partial: boolean };
+  members?: { members: string[]; partial: boolean };
   agent?: () => never;
   currentStepId?: string | null;
   awaitCreatedAt?: Date;
@@ -139,9 +139,9 @@ function makeHarness(graph: WorkflowGraph, opts?: HarnessOpts) {
       },
       runActionStep: async () => ({ result: { text: 'action' }, actor: { kind: 'action' } }),
     } as never,
-    resolveRoleHolders: async () => ({
-      holders: opts?.holders?.holders ?? [],
-      partial: opts?.holders?.partial ?? false,
+    resolveGroupMembers: async () => ({
+      members: opts?.members?.members ?? [],
+      partial: opts?.members?.partial ?? false,
       bySource: [],
     }),
   });
@@ -260,47 +260,47 @@ describe('ConductorRunExecutor — every failed write names its cause (#1699)', 
     assert.match(String(lastFailure(recorded).error?.message), /no parsable duration \('PT'\)/);
   });
 
-  it('records no_role_holder when a human step has nobody to ask', async () => {
+  it('records no_group_member when a human step has nobody to ask', async () => {
     const graph: WorkflowGraph = {
       entryStepId: 'h',
       steps: [
         {
           id: 'h',
           kind: 'human',
-          human: { principal: { kind: 'role', ref: 'reviewer' }, channel: 'teams', message: 'ok?' },
+          human: { principal: { kind: 'group', ref: 'reviewer' }, channel: 'teams', message: 'ok?' },
         },
       ],
       transitions: [],
     };
-    const { executor, recorded } = makeHarness(graph, { holders: { holders: [], partial: false } });
+    const { executor, recorded } = makeHarness(graph, { members: { members: [], partial: false } });
     await executor.startRun({ slug: 'wf', payload: {}, awaitCompletion: true });
 
     const row = lastFailure(recorded);
     assert.equal(row.status, 'failed');
-    assert.equal(row.error?.code, 'no_role_holder');
+    assert.equal(row.error?.code, 'no_group_member');
     assert.match(String(row.error?.message), /'reviewer'/);
   });
 
-  it('records no_role_holder on the RECOVERED path too (the run advances via its fallback)', async () => {
+  it('records no_group_member on the RECOVERED path too (the run advances via its fallback)', async () => {
     const graph: WorkflowGraph = {
       entryStepId: 'h',
       steps: [
         {
           id: 'h',
           kind: 'human',
-          human: { principal: { kind: 'role', ref: 'reviewer' }, channel: 'teams', message: 'ok?' },
+          human: { principal: { kind: 'group', ref: 'reviewer' }, channel: 'teams', message: 'ok?' },
           fallbackTransitionId: 't-skip',
         },
         { id: 'a', kind: 'agent', agentId: 'fallback', prompt: 'p' },
       ],
       transitions: [{ id: 't-skip', source: 'h', target: 'a' }],
     };
-    const { executor, recorded } = makeHarness(graph, { holders: { holders: [], partial: false } });
+    const { executor, recorded } = makeHarness(graph, { members: { members: [], partial: false } });
     await executor.startRun({ slug: 'wf', payload: {}, awaitCompletion: true });
 
     const human = recorded.find((r) => r.stepId === 'h');
     assert.equal(human?.status, 'running', 'the fallback keeps the run alive');
-    assert.equal(human?.error?.code, 'no_role_holder');
+    assert.equal(human?.error?.code, 'no_group_member');
     assert.equal(
       (human?.error?.detail as { fallbackTransitionId?: string } | undefined)?.fallbackTransitionId,
       't-skip',

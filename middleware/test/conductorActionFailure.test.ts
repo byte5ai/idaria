@@ -244,7 +244,7 @@ function harness(graph: WorkflowGraph, actionThrows: () => never) {
         return { result: { text: 'done' }, actor: { kind: 'action' } };
       },
     } as never,
-    resolveRoleHolders: async () => ({ holders: [], partial: false, bySource: [] }),
+    resolveGroupMembers: async () => ({ members: [], partial: false, bySource: [] }),
   });
   return { executor, recorded, run, ranActions };
 }
@@ -451,7 +451,7 @@ async function startApp(extra: Partial<ConductorRouterDeps>): Promise<string> {
       getBySlug: async (slug: string) =>
         slug === 'pleo-belege' ? { id: 'w1', slug, origin: 'manual', reapedAt: null } : null,
     },
-    runStore: {}, awaitStore: {}, roleStore: {}, scheduleStore: {}, executor: {}, eventRouter: {},
+    runStore: {}, awaitStore: {}, groupStore: {}, scheduleStore: {}, executor: {}, eventRouter: {},
     ...extra,
   } as unknown as ConductorRouterDeps;
   const app = express();

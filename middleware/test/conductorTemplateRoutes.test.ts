@@ -29,7 +29,7 @@ import { signIn, TEST_OPERATOR } from './_helpers/requestIdentity.js';
 // store and a stub workflow store — no DB. Viewer identity is injected from the
 // `x-viewer` header (default: the test operator).
 
-/** Fixture manifest: one agent slot + one role slot, minimal valid two-step graph.
+/** Fixture manifest: one agent slot + one group slot, minimal valid two-step graph.
  *  Metadata + the worker label are localized records ({ en, de }); the approver slot
  *  stays a plain string to prove both LocalizedText shapes survive the routes. */
 function fixtureManifest(id = 'fixture-approval'): TemplateManifest {
@@ -47,7 +47,7 @@ function fixtureManifest(id = 'fixture-approval'): TemplateManifest {
           id: 'approve',
           kind: 'human',
           human: {
-            principal: { kind: 'role', ref: 'slot:role:approver' },
+            principal: { kind: 'group', ref: 'slot:group:approver' },
             channel: 'teams',
             message: 'Approve the result?',
           },
@@ -57,16 +57,16 @@ function fixtureManifest(id = 'fixture-approval'): TemplateManifest {
     },
     slots: {
       agents: [{ key: 'worker', label: { en: 'Worker agent', de: 'Arbeits-Agent' } }],
-      roles: [{ key: 'approver', label: 'Approver role' }],
+      groups: [{ key: 'approver', label: 'Approver group' }],
     },
   };
 }
 
 const KNOWN_AGENT = 'real-agent';
-const KNOWN_ROLE = 'real-role';
+const KNOWN_GROUP = 'real-group';
 
 function completeMapping(): Record<string, Record<string, string>> {
-  return { agents: { worker: KNOWN_AGENT }, roles: { approver: KNOWN_ROLE } };
+  return { agents: { worker: KNOWN_AGENT }, groups: { approver: KNOWN_GROUP } };
 }
 
 interface PublishCall {
@@ -256,7 +256,7 @@ async function makeHarness(opts?: {
     workflowStore,
     runStore: {},
     awaitStore: {},
-    roleStore: {},
+    groupStore: {},
     scheduleStore,
     executor: {},
     eventRouter: {},
@@ -269,7 +269,7 @@ async function makeHarness(opts?: {
     templateKnownRefs: async () => ({
       agentIds: [KNOWN_AGENT],
       actionIds: [],
-      roleKeys: [KNOWN_ROLE],
+      groupKeys: [KNOWN_GROUP],
       eventIds: [],
     }),
     hasOtherActiveOperator: async () => opts?.otherOperator === true,
@@ -347,7 +347,7 @@ describe('GET /templates', () => {
     // (#330) and the client resolves the active locale itself.
     assert.deepEqual(tpl!.name, { en: 'Fixture approval', de: 'Fixture-Freigabe' });
     assert.deepEqual(tpl!.slots.agents, [{ key: 'worker', label: { en: 'Worker agent', de: 'Arbeits-Agent' } }]);
-    assert.deepEqual(tpl!.slots.roles, [{ key: 'approver', label: 'Approver role' }]);
+    assert.deepEqual(tpl!.slots.groups, [{ key: 'approver', label: 'Approver group' }]);
     assert.equal(tpl!.graph.steps[0]!.agentId, 'slot:agent:worker');
   });
 
@@ -611,25 +611,25 @@ describe('POST /templates/:id/resolve', () => {
     assert.equal(res.status, 200);
     const body = (await res.json()) as { graph: WorkflowGraph };
     assert.equal(body.graph.steps[0]!.agentId, KNOWN_AGENT);
-    assert.equal(body.graph.steps[1]!.human!.principal.ref, KNOWN_ROLE);
+    assert.equal(body.graph.steps[1]!.human!.principal.ref, KNOWN_GROUP);
     assert.ok(!JSON.stringify(body.graph).includes('slot:'), 'resolved graph still contains a placeholder');
   });
 
   it('rejects an incomplete mapping fail-clear, listing exactly the missing slots', async () => {
     const h = await makeHarness();
     const res = await post(`${h.baseUrl}/templates/fixture-approval/resolve`, {
-      mapping: { agents: { worker: KNOWN_AGENT } }, // role mapping missing
+      mapping: { agents: { worker: KNOWN_AGENT } }, // group mapping missing
     });
     assert.equal(res.status, 400);
     const body = (await res.json()) as { code: string; missing: unknown };
     assert.equal(body.code, 'conductor.template_slot_mapping_incomplete');
-    assert.deepEqual(body.missing, [{ kind: 'roles', key: 'approver', label: 'Approver role' }]);
+    assert.deepEqual(body.missing, [{ kind: 'groups', key: 'approver', label: 'Approver group' }]);
   });
 
   it('rejects a mapping to a nonexistent agent with the live-refs validation codes', async () => {
     const h = await makeHarness();
     const res = await post(`${h.baseUrl}/templates/fixture-approval/resolve`, {
-      mapping: { agents: { worker: 'no-such-agent' }, roles: { approver: KNOWN_ROLE } },
+      mapping: { agents: { worker: 'no-such-agent' }, groups: { approver: KNOWN_GROUP } },
     });
     assert.equal(res.status, 400);
     const body = (await res.json()) as { code: string; errors: Array<{ code: string }> };
@@ -668,7 +668,7 @@ describe('POST /templates/:id/instantiate', () => {
 
     // onPublished is wired to the atomic cron-schedule reconcile.
     assert.equal(typeof call.onPublished, 'function');
-    await call.onPublished!({ query: async () => ({ rows: [{ key: KNOWN_ROLE }] }) } as unknown as PoolClient, 'wf-1');
+    await call.onPublished!({ query: async () => ({ rows: [{ key: KNOWN_GROUP }] }) } as unknown as PoolClient, 'wf-1');
     assert.equal(h.reconcileCalls.length, 1);
     assert.equal(h.reconcileCalls[0]!.workflowId, 'wf-1');
     assert.equal(h.reconcileCalls[0]!.graph, call.graph);
@@ -688,7 +688,7 @@ describe('POST /templates/:id/instantiate', () => {
     ]);
 
     // Provenance stamp rides the SAME onPublished callback as the schedule reconcile.
-    await h.publishCalls[0]!.onPublished!({ query: async () => ({ rows: [{ key: KNOWN_ROLE }] }) } as unknown as PoolClient, 'wf-1');
+    await h.publishCalls[0]!.onPublished!({ query: async () => ({ rows: [{ key: KNOWN_GROUP }] }) } as unknown as PoolClient, 'wf-1');
     assert.deepEqual(h.stamps, [{ workflowId: 'wf-1', templateId: 'fixture-approval', version: 1 }]);
 
     // The counter surfaces in the catalog list.
@@ -772,17 +772,17 @@ describe('POST /templates/:id/instantiate', () => {
     assert.equal(incompleteBody.code, 'conductor.template_slot_mapping_incomplete');
     assert.deepEqual(
       incompleteBody.missing.map((m) => `${m.kind}:${m.key}`).sort(),
-      ['agents:worker', 'roles:approver'],
+      ['agents:worker', 'groups:approver'],
     );
 
     const invalid = await post(`${h.baseUrl}/templates/fixture-approval/instantiate`, {
       slug: 'x',
-      mapping: { agents: { worker: KNOWN_AGENT }, roles: { approver: 'no-such-role' } },
+      mapping: { agents: { worker: KNOWN_AGENT }, groups: { approver: 'no-such-group' } },
     });
     assert.equal(invalid.status, 400);
     const invalidBody = (await invalid.json()) as { code: string; errors: Array<{ code: string }> };
     assert.equal(invalidBody.code, 'conductor.invalid_graph');
-    assert.ok(invalidBody.errors.some((e) => e.code === 'unknown_role_ref'), JSON.stringify(invalidBody.errors));
+    assert.ok(invalidBody.errors.some((e) => e.code === 'unknown_group_ref'), JSON.stringify(invalidBody.errors));
 
     assert.equal(h.publishCalls.length, 0);
   });
@@ -906,7 +906,7 @@ function concreteGraph(): WorkflowGraph {
       {
         id: 'approve',
         kind: 'human',
-        human: { principal: { kind: 'role', ref: KNOWN_ROLE }, channel: 'teams', message: 'Approve the result?' },
+        human: { principal: { kind: 'group', ref: KNOWN_GROUP }, channel: 'teams', message: 'Approve the result?' },
       },
     ],
     transitions: [{ id: 't-done', source: 'work', target: 'approve' }],
@@ -947,14 +947,14 @@ describe('POST /:slug/save-as-template (#478 slot inference)', () => {
     // Every concrete ref became a placeholder + declaration (labels = the concrete ref).
     assert.equal(draft.graph.steps[0]!.agentId, `slot:agent:${KNOWN_AGENT}`);
     assert.deepEqual(draft.slots.agents, [{ key: KNOWN_AGENT, label: KNOWN_AGENT }]);
-    assert.deepEqual(draft.slots.roles, [{ key: KNOWN_ROLE, label: KNOWN_ROLE }]);
+    assert.deepEqual(draft.slots.groups, [{ key: KNOWN_GROUP, label: KNOWN_GROUP }]);
     assert.deepEqual(draft.slots.channels, [{ key: 'teams', label: 'teams' }]);
     assert.deepEqual(draft.slots.events, [{ key: 'expense-created', label: 'expense.created' }]); // key slugified
 
     // Identity mapping (slot key → its original concrete ref, i.e. the label)
     // round-trips to the exact source graph.
     const mapping: Record<string, Record<string, string>> = {};
-    for (const kind of ['agents', 'actions', 'roles', 'events', 'channels'] as const) {
+    for (const kind of ['agents', 'actions', 'groups', 'events', 'channels'] as const) {
       for (const slot of draft.slots[kind] ?? []) {
         mapping[kind] = { ...mapping[kind], [slot.key]: slot.label as string };
       }
@@ -1230,7 +1230,7 @@ describe('cron trigger time zones on the publish routes (ADR 0250)', () => {
       mapping: completeMapping(),
     });
     assert.equal(res.status, 201);
-    await h.publishCalls[0]!.onPublished!({ query: async () => ({ rows: [{ key: KNOWN_ROLE }] }) } as unknown as PoolClient, 'wf-1');
+    await h.publishCalls[0]!.onPublished!({ query: async () => ({ rows: [{ key: KNOWN_GROUP }] }) } as unknown as PoolClient, 'wf-1');
     assert.equal(h.reconcileCalls[0]!.graph.triggers?.[0]?.timezone, 'Europe/Berlin');
   });
 });

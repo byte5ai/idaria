@@ -227,7 +227,7 @@ async function makeHarness(opts?: {
     workflowStore: {},
     runStore: {},
     awaitStore: {},
-    roleStore: {},
+    groupStore: {},
     scheduleStore: {},
     executor: {},
     eventRouter: {},
@@ -728,7 +728,7 @@ describe('webhook admin hardening (#1707)', () => {
 
   // Review finding: `actor_email` was receiving the session SUB, which under Entra is
   // a guid — unreadable for the operator who has to answer "who disabled this?".
-  // `auditRoleChange` (the sibling sink) has always preferred the email.
+  // `auditGroupChange` (the sibling sink) has always preferred the email.
   it('the audit actor label is the session email', async () => {
     const h = await makeHarness();
     await fetch(`${h.baseUrl}/webhooks/endpoints`, {

@@ -6,22 +6,22 @@ import type { ConductorAwaitStore } from '../src/conductor/awaitStore.js';
 import type { ConductorChannelBindingStore } from '../src/conductor/channelBindingStore.js';
 import type { ConductorRunExecutor } from '../src/conductor/runExecutor.js';
 
-// Conductor US5 reminders — the await worker nudges a waiting holder on their bound channel,
+// Conductor US5 reminders — the await worker nudges a waiting member on their bound channel,
 // or flags `unreachable` when no binding resolves. Tick logic exercised with fakes (no DB).
 
 const NOW = () => new Date('2026-06-29T12:00:00.000Z');
 
 function reminderAwait() {
   return {
-    id: 'aw1', runId: 'run1', stepId: 'h1', principalKind: 'role', principalRef: 'approvers',
+    id: 'aw1', runId: 'run1', stepId: 'h1', principalKind: 'group', principalRef: 'approvers',
     channelType: 'teams', message: 'approve the release', quorum: 'any', reminderIntervalMs: 3_600_000,
     deadlineAt: null, fallbackTransitionId: null, status: 'waiting', createdAt: new Date(0),
   };
 }
 
 function makeWorker(opts: {
-  bindings: Record<string, unknown>; // holderId -> conversationRef
-  holders: string[];
+  bindings: Record<string, unknown>; // memberId -> conversationRef
+  members: string[];
   reminders?: unknown[];
   responded?: string[]; // responders already recorded (quorum='all' filtering)
   withSender?: boolean;
@@ -52,7 +52,7 @@ function makeWorker(opts: {
     awaitStore,
     executor: {} as unknown as ConductorRunExecutor,
     bindingStore,
-    resolveRoleHolders: async () => opts.holders,
+    resolveGroupMembers: async () => opts.members,
     // Dep is always wired; `withSender:false` models "no sender registered for this channel" (returns undefined).
     getProactiveSender: () => (opts.withSender === false ? undefined : sender),
     now: NOW,
@@ -61,9 +61,9 @@ function makeWorker(opts: {
 }
 
 describe('ConductorAwaitWorker reminders', () => {
-  it('sends a reminder to each holder that has a channel binding', async () => {
+  it('sends a reminder to each member that has a channel binding', async () => {
     const { worker, sent, unreachableCalls } = makeWorker({
-      holders: ['alice', 'bob'],
+      members: ['alice', 'bob'],
       bindings: { alice: { conv: 'A' }, bob: { conv: 'B' } },
     });
     await worker.tick();
@@ -72,9 +72,9 @@ describe('ConductorAwaitWorker reminders', () => {
     assert.deepEqual(unreachableCalls, [{ id: 'aw1', unreachable: false }]);
   });
 
-  it('flags unreachable when no holder has a binding (and still advances the clock)', async () => {
+  it('flags unreachable when no member has a binding (and still advances the clock)', async () => {
     const { worker, sent, unreachableCalls } = makeWorker({
-      holders: ['alice', 'bob'],
+      members: ['alice', 'bob'],
       bindings: {}, // nobody bound a channel
     });
     await worker.tick();
@@ -82,9 +82,9 @@ describe('ConductorAwaitWorker reminders', () => {
     assert.deepEqual(unreachableCalls, [{ id: 'aw1', unreachable: true }]);
   });
 
-  it('only reminds holders with a binding; partial binding is not unreachable', async () => {
+  it('only reminds members with a binding; partial binding is not unreachable', async () => {
     const { worker, sent, unreachableCalls } = makeWorker({
-      holders: ['alice', 'bob'],
+      members: ['alice', 'bob'],
       bindings: { bob: { conv: 'B' } }, // only bob bound
     });
     await worker.tick();
@@ -94,7 +94,7 @@ describe('ConductorAwaitWorker reminders', () => {
 
   it('flags unreachable when no sender is registered for the channel', async () => {
     const { worker, sent, unreachableCalls } = makeWorker({
-      holders: ['alice'],
+      members: ['alice'],
       bindings: { alice: { conv: 'A' } },
       withSender: false,
     });
@@ -105,7 +105,7 @@ describe('ConductorAwaitWorker reminders', () => {
 
   it('does not send when the per-interval claim is lost (another replica won)', async () => {
     const { worker, sent, claims, unreachableCalls } = makeWorker({
-      holders: ['alice'],
+      members: ['alice'],
       bindings: { alice: { conv: 'A' } },
       claimWins: false,
     });
@@ -115,10 +115,10 @@ describe('ConductorAwaitWorker reminders', () => {
     assert.deepEqual(unreachableCalls, []); // and no bookkeeping (the winner owns it)
   });
 
-  it("quorum='all' does not re-nudge holders who already responded", async () => {
+  it("quorum='all' does not re-nudge members who already responded", async () => {
     const allAwait = { ...reminderAwait(), quorum: 'all' };
     const { worker, sent } = makeWorker({
-      holders: ['alice', 'bob'],
+      members: ['alice', 'bob'],
       responded: ['alice'], // alice already approved
       bindings: { alice: { conv: 'A' }, bob: { conv: 'B' } },
       reminders: [allAwait],

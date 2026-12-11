@@ -9,7 +9,7 @@ import type { ConductorAwait, ConductorAwaitStore } from '../src/conductor/await
 import type { ConductorChannelBindingStore } from '../src/conductor/channelBindingStore.js';
 import { ConductorRunExecutor } from '../src/conductor/runExecutor.js';
 
-// #2569 (ADR 0422) — a human step tells its holders on their channel as soon as it opens,
+// #2569 (ADR 0422) — a human step tells its members on their channel as soon as it opens,
 // instead of waiting a full reminder interval (Spec 005 US5, acceptance 1). The worker
 // delivers it on its next tick, claim-then-send, through the same path as a reminder.
 
@@ -17,7 +17,7 @@ const NOW = () => new Date('2026-12-08T09:00:00.000Z');
 
 function openedAwait(overrides: Partial<ConductorAwait> = {}): ConductorAwait {
   return {
-    id: 'aw1', runId: 'run1', stepId: 'approve', principalKind: 'role', principalRef: 'approvers',
+    id: 'aw1', runId: 'run1', stepId: 'approve', principalKind: 'group', principalRef: 'approvers',
     channelType: 'teams', message: 'approve the release', quorum: 'any', reminderIntervalMs: null,
     deadlineAt: null, fallbackTransitionId: null, status: 'waiting', unreachable: false,
     notifiedAt: null, createdAt: new Date('2026-12-08T08:59:30.000Z'),
@@ -28,7 +28,7 @@ function openedAwait(overrides: Partial<ConductorAwait> = {}): ConductorAwait {
 function makeWorker(opts: {
   opened?: ConductorAwait[];
   reminders?: ConductorAwait[];
-  holders?: string[];
+  members?: string[];
   bindings?: Record<string, unknown>;
   claimWins?: boolean;
   responded?: string[];
@@ -67,7 +67,7 @@ function makeWorker(opts: {
     awaitStore,
     executor: {} as unknown as ConductorRunExecutor,
     bindingStore,
-    resolveRoleHolders: async () => opts.holders ?? ['alice'],
+    resolveGroupMembers: async () => opts.members ?? ['alice'],
     getProactiveSender: () => (opts.noSender ? undefined : sender),
     describeApproval: async (aw) => ({
       awaitId: aw.id, runId: aw.runId, question: aw.message, workflowName: 'Release', stepLabel: aw.stepId, quorum: aw.quorum,
@@ -79,9 +79,9 @@ function makeWorker(opts: {
 }
 
 describe('ConductorAwaitWorker — open notice (#2569)', () => {
-  it('sends the step message to each bound holder, without the reminder prefix, with the approval card', async () => {
+  it('sends the step message to each bound member, without the reminder prefix, with the approval card', async () => {
     const { worker, sent, openClaims, unreachableCalls } = makeWorker({
-      holders: ['alice', 'bob'],
+      members: ['alice', 'bob'],
       bindings: { alice: { conv: 'A' }, bob: { conv: 'B' } },
     });
     await worker.tick();
@@ -102,7 +102,7 @@ describe('ConductorAwaitWorker — open notice (#2569)', () => {
     assert.deepEqual(unreachableCalls, []);
   });
 
-  it('flags unreachable when no holder has a channel binding', async () => {
+  it('flags unreachable when no member has a channel binding', async () => {
     const { worker, sent, unreachableCalls } = makeWorker({ bindings: {} });
     await worker.tick();
     assert.equal(sent.length, 0);
@@ -126,8 +126,8 @@ describe('ConductorAwaitWorker — open notice (#2569)', () => {
     assert.deepEqual(unreachableCalls, [{ id: 'aw1', unreachable: true }]);
   });
 
-  it('flags unreachable and logs when the role has no current holder', async () => {
-    const { worker, sent, unreachableCalls, logs } = makeWorker({ holders: [] });
+  it('flags unreachable and logs when the group has no current member', async () => {
+    const { worker, sent, unreachableCalls, logs } = makeWorker({ members: [] });
     await worker.tick();
     assert.equal(sent.length, 0);
     assert.deepEqual(unreachableCalls, [{ id: 'aw1', unreachable: true }]);
@@ -143,10 +143,10 @@ describe('ConductorAwaitWorker — open notice (#2569)', () => {
     assert.equal(sent[0]!.text, 'Reminder: approve the release');
   });
 
-  it("quorum='all' skips a holder who already answered", async () => {
+  it("quorum='all' skips a member who already answered", async () => {
     const { worker, sent } = makeWorker({
       opened: [openedAwait({ quorum: 'all' })],
-      holders: ['alice', 'bob'],
+      members: ['alice', 'bob'],
       bindings: { alice: { conv: 'A' }, bob: { conv: 'B' } },
       responded: ['alice'],
     });
@@ -234,7 +234,7 @@ describe('ConductorRunExecutor — notifyOnOpen reaches the await row (#2569)', 
         runAgentStep: async () => ({ result: { text: 'ok' }, actor: { kind: 'agent' } }),
         runActionStep: async () => ({ result: { text: 'ok' }, actor: { kind: 'action' } }),
       } as never,
-      resolveRoleHolders: async () => ({ holders: ['alice'], partial: false, bySource: [] }),
+      resolveGroupMembers: async () => ({ members: ['alice'], partial: false, bySource: [] }),
     });
     await executor.startRun({ slug: 'probe', payload: {}, awaitCompletion: true });
     await executor.resolveAwait('aw1', 'alice', { approved: true });

@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import { InMemoryGrantStore, RoleSourceRegistry, makePrincipal } from '@idaria/channel-sdk';
+import { InMemoryGrantStore, GroupSourceRegistry, makePrincipal } from '@idaria/channel-sdk';
 import { resolveAgentComputerProfile } from '../../packages/harness-sandbox/src/agentComputerProfile.js';
 import type { Sandbox, SandboxBackend } from '../../packages/harness-sandbox/src/sandbox.js';
 import { InMemoryPublishStore } from '../../packages/harness-publish/src/publishStore.js';
@@ -15,7 +15,7 @@ import { turnContext } from '../../packages/harness-orchestrator/src/turnContext
 
 /**
  * Issue #581 P3 — the grant-checked tool wrappers, end to end: a real
- * `InMemoryPublishStore` + `InMemoryGrantStore` + `RoleSourceRegistry`,
+ * `InMemoryPublishStore` + `InMemoryGrantStore` + `GroupSourceRegistry`,
  * exercised through the ACTUAL native-tool handler shape (a string in,
  * a string out), the same as `publishTool.test.ts`/`publishRollbackTool.test.ts`.
  * The refusal string is asserted explicitly — a silent no-op would pass a
@@ -79,12 +79,12 @@ describe('createGrantCheckedPublishHandler', () => {
     const backend = new StubBackend();
     const runtime = spyRuntime();
     const grants = new InMemoryGrantStore();
-    const roles = new RoleSourceRegistry();
+    const groups = new GroupSourceRegistry();
     const handler = createGrantCheckedPublishHandler({
       sandboxBackend: backend,
       runtime,
       store,
-      sharing: { grants, roles },
+      sharing: { grants, groups },
     });
     const raw = await runInTurn('personal:owner', () => handler(PUBLISH_INPUT));
     const parsed = JSON.parse(raw) as { version: number };
@@ -97,12 +97,12 @@ describe('createGrantCheckedPublishHandler', () => {
     const backend = new StubBackend();
     const runtime = spyRuntime();
     const grants = new InMemoryGrantStore();
-    const roles = new RoleSourceRegistry();
+    const groups = new GroupSourceRegistry();
     const handler = createGrantCheckedPublishHandler({
       sandboxBackend: backend,
       runtime,
       store,
-      sharing: { grants, roles },
+      sharing: { grants, groups },
     });
     const result = await runInTurn('personal:stranger', () => handler(PUBLISH_INPUT));
     assert.match(result, /^Error: publish — refused:/);
@@ -118,12 +118,12 @@ describe('createGrantCheckedPublishHandler', () => {
     const runtime = spyRuntime();
     const grants = new InMemoryGrantStore();
     grants.grantToPrincipal(makePrincipal('user', 'collaborator')!, publishCapability('write', 'todo-app'));
-    const roles = new RoleSourceRegistry();
+    const groups = new GroupSourceRegistry();
     const handler = createGrantCheckedPublishHandler({
       sandboxBackend: backend,
       runtime,
       store,
-      sharing: { grants, roles },
+      sharing: { grants, groups },
     });
     const raw = await runInTurn('personal:collaborator', () => handler(PUBLISH_INPUT));
     const parsed = JSON.parse(raw) as { version: number };
@@ -135,12 +135,12 @@ describe('createGrantCheckedPublishHandler', () => {
     const backend = new StubBackend();
     const runtime = spyRuntime();
     const grants = new InMemoryGrantStore();
-    const roles = new RoleSourceRegistry();
+    const groups = new GroupSourceRegistry();
     const handler = createGrantCheckedPublishHandler({
       sandboxBackend: backend,
       runtime,
       store,
-      sharing: { grants, roles },
+      sharing: { grants, groups },
     });
     const raw = await runInTurn('personal:first-timer', () => handler(PUBLISH_INPUT));
     const parsed = JSON.parse(raw) as { version: number };
@@ -152,8 +152,8 @@ describe('createGrantCheckedPublishHandler', () => {
     const backend = new StubBackend();
     const runtime = spyRuntime();
     const grants = new InMemoryGrantStore();
-    const roles = new RoleSourceRegistry();
-    const handler = createGrantCheckedPublishHandler({ sandboxBackend: backend, runtime, store, sharing: { grants, roles } });
+    const groups = new GroupSourceRegistry();
+    const handler = createGrantCheckedPublishHandler({ sandboxBackend: backend, runtime, store, sharing: { grants, groups } });
     const result = await runInTurn('personal:stranger', () => handler({ name: 'no appId at all' }));
     assert.match(result, /^Error: invalid publish input/);
   });
@@ -165,8 +165,8 @@ describe('createGrantCheckedPublishRollbackHandler', () => {
     await store.createVersion({ appId: 'todo-app', name: 'Todo', entrypoint: 'server.js', dirHash: 'h2', sourceScopeKey: 'personal:owner', now: new Date() });
     await store.setPointer('todo-app', 2, new Date());
     const grants = new InMemoryGrantStore();
-    const roles = new RoleSourceRegistry();
-    const handler = createGrantCheckedPublishRollbackHandler({ store, sharing: { grants, roles } });
+    const groups = new GroupSourceRegistry();
+    const handler = createGrantCheckedPublishRollbackHandler({ store, sharing: { grants, groups } });
     const raw = await runInTurn('personal:owner', () => handler({ appId: 'todo-app', version: 1 }));
     const parsed = JSON.parse(raw) as { currentVersion: number };
     assert.equal(parsed.currentVersion, 1);
@@ -177,8 +177,8 @@ describe('createGrantCheckedPublishRollbackHandler', () => {
     await store.createVersion({ appId: 'todo-app', name: 'Todo', entrypoint: 'server.js', dirHash: 'h2', sourceScopeKey: 'personal:owner', now: new Date() });
     await store.setPointer('todo-app', 2, new Date());
     const grants = new InMemoryGrantStore();
-    const roles = new RoleSourceRegistry();
-    const handler = createGrantCheckedPublishRollbackHandler({ store, sharing: { grants, roles } });
+    const groups = new GroupSourceRegistry();
+    const handler = createGrantCheckedPublishRollbackHandler({ store, sharing: { grants, groups } });
     const result = await runInTurn('personal:stranger', () => handler({ appId: 'todo-app', version: 1 }));
     assert.match(result, /^Error: publish_rollback — refused:/);
     assert.equal((await store.getPointer('todo-app'))!.currentVersion, 2, 'a denied rollback must never move the pointer');
@@ -190,8 +190,8 @@ describe('createGrantCheckedPublishRollbackHandler', () => {
     await store.setPointer('todo-app', 2, new Date());
     const grants = new InMemoryGrantStore();
     grants.grantToPrincipal(makePrincipal('user', 'collaborator')!, publishCapability('write', 'todo-app'));
-    const roles = new RoleSourceRegistry();
-    const handler = createGrantCheckedPublishRollbackHandler({ store, sharing: { grants, roles } });
+    const groups = new GroupSourceRegistry();
+    const handler = createGrantCheckedPublishRollbackHandler({ store, sharing: { grants, groups } });
     const raw = await runInTurn('personal:collaborator', () => handler({ appId: 'todo-app', version: 1 }));
     const parsed = JSON.parse(raw) as { currentVersion: number };
     assert.equal(parsed.currentVersion, 1);
@@ -203,8 +203,8 @@ describe('createGrantCheckedPublishRollbackHandler', () => {
     await store.setPointer('todo-app', 2, new Date());
     const grants = new InMemoryGrantStore();
     grants.grantToPrincipal(makePrincipal('user', 'collaborator')!, publishCapability('read', 'todo-app'));
-    const roles = new RoleSourceRegistry();
-    const handler = createGrantCheckedPublishRollbackHandler({ store, sharing: { grants, roles } });
+    const groups = new GroupSourceRegistry();
+    const handler = createGrantCheckedPublishRollbackHandler({ store, sharing: { grants, groups } });
     const result = await runInTurn('personal:collaborator', () => handler({ appId: 'todo-app', version: 1 }));
     assert.match(result, /^Error: publish_rollback — refused:/);
     assert.equal((await store.getPointer('todo-app'))!.currentVersion, 2);
@@ -259,7 +259,7 @@ describe('#2521 — turn-less calls share no scope', () => {
     const store = await seededStore('unscoped:no-turn');
     await store.createVersion({ appId: 'todo-app', name: 'Todo', entrypoint: 'server.js', dirHash: 'h2', sourceScopeKey: 'unscoped:no-turn', now: new Date() });
     await store.setPointer('todo-app', 2, new Date());
-    const sharing = { grants: new InMemoryGrantStore(), roles: new RoleSourceRegistry() };
+    const sharing = { grants: new InMemoryGrantStore(), groups: new GroupSourceRegistry() };
     for (const handler of [
       createGrantCheckedPublishRollbackHandler({ store }),
       createGrantCheckedPublishRollbackHandler({ store, sharing }),
