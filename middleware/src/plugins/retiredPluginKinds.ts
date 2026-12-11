@@ -1,7 +1,7 @@
 import type { PluginKind } from '../api/admin-v1.js';
 
 /**
- * ADR 0458 — manifest kinds that were kernel kinds and are gone.
+ * ADR 0458, ADR 0459 — manifest kinds that were kernel kinds and are gone.
  *
  * Such a kind is in no type and no branch: `PLUGIN_KINDS` does not hold it,
  * so the manifest loader rejects a manifest that declares it and no catalog
@@ -14,27 +14,41 @@ import type { PluginKind } from '../api/admin-v1.js';
  *
  * The successors are the kinds the message tells the author to declare. This
  * is the single place a retired kind is listed; add the next one here.
+ *
+ * `system-module` is the former spelling of `system-function` (ADR 0459). It
+ * is a row here and nothing else: the kernel does not read it as its
+ * successor, so a package that still declares it stays refused until a
+ * version that declares `system-function` is installed.
  */
-const RETIRED_MANIFEST_KINDS: ReadonlyMap<string, readonly PluginKind[]> = new Map<string, readonly PluginKind[]>([
-  ['extension', ['system-function', 'model']],
+const RETIRED_MANIFEST_KINDS: ReadonlyMap<string, RetiredKindRow> = new Map<string, RetiredKindRow>([
+  ['extension', { successors: ['system-function', 'model'], adr: 'ADR 0458' }],
+  ['system-module', { successors: ['system-function'], adr: 'ADR 0459' }],
 ]);
+
+interface RetiredKindRow {
+  readonly successors: readonly PluginKind[];
+  /** The decision that retired the kind, named in the upload refusal. */
+  readonly adr: string;
+}
 
 /** A retired kind and the kinds that replace it. */
 export interface RetiredManifestKind {
   readonly kind: string;
   readonly successors: readonly PluginKind[];
+  /** The decision that retired the kind. */
+  readonly adr: string;
 }
 
 /** What a manifest's raw `identity.kind` is when it names a retired kind. */
 export function retiredManifestKind(rawKind: unknown): RetiredManifestKind | undefined {
   if (typeof rawKind !== 'string') return undefined;
-  const successors = RETIRED_MANIFEST_KINDS.get(rawKind);
-  return successors ? { kind: rawKind, successors } : undefined;
+  const row = RETIRED_MANIFEST_KINDS.get(rawKind);
+  return row ? { kind: rawKind, ...row } : undefined;
 }
 
 /** Every retired kind, for tests and messages. */
 export function retiredManifestKinds(): readonly RetiredManifestKind[] {
-  return [...RETIRED_MANIFEST_KINDS].map(([kind, successors]) => ({ kind, successors }));
+  return [...RETIRED_MANIFEST_KINDS].map(([kind, row]) => ({ kind, ...row }));
 }
 
 /** `'system-function' or 'model'` — the kinds to declare instead. */
@@ -56,7 +70,7 @@ export interface RetiredKindManifest extends RetiredManifestKind {
 
 /** Refusal text of an upload (`package.retired_kind`). */
 export function retiredKindUploadMessage(retired: RetiredManifestKind): string {
-  return `kind '${retired.kind}' is retired and no longer a plugin kind: declare ${successorKindsText(retired)} instead (ADR 0458)`;
+  return `kind '${retired.kind}' is retired and no longer a plugin kind: declare ${successorKindsText(retired)} instead (${retired.adr})`;
 }
 
 /** Refusal text of an install (`install.retired_kind`). */

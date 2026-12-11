@@ -467,7 +467,7 @@ export type PluginKind =
 /** Every manifest `kind` this kernel accepts. Anything else is rejected at
  *  ingest: a kind the kernel does not know is not silently run as another.
  *  `provider` and `ui` were never kernel kinds and stay rejected. A kind that
- *  was one and is gone (ADR 0458) is rejected too, but named in the refusal
+ *  was one and is gone (ADR 0458, ADR 0459) is rejected too, but named in the
  *  (`plugins/retiredPluginKinds.ts`). */
 export const PLUGIN_KINDS = [
   'integration',
