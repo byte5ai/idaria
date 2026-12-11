@@ -204,7 +204,11 @@ embeddings are off and nothing fails. The local adapter fetches its weights on d
 with SHA-256 digests (`paraphrase-multilingual-MiniLM-L12-v2`, 384 dimensions). Each adapter names its
 `process_dedup_threshold` (0.45 local, default 0.9) and limits concurrency with the contract's wrapper
 (`max_concurrent` ≤ 0 = no limit). Every `embed` passes the gateway (`gateModelService`). The kernel imports
-no adapter; its catalog mirrors widths and thresholds for preview only.
+no adapter; its catalog mirrors widths and thresholds for preview only. The local adapter runs on transformers.js 4
+(onnxruntime 1.30), which ships native binaries for Linux x64/arm64, macOS arm64 and Windows x64/arm64; a model or
+runtime bump keeps the vector space only after a before/after check on the pinned model (same sentence ≥ 0.998
+cosine, pair scores within 0.01). Accepted: a kernel run natively on an Intel Mac cannot load the local adapter (the
+images are Linux, so Docker on any Mac is unaffected).
 *Source: ADR 0080.*
 
 <a id="mod-15"></a>**MOD-15** — Switching is live and needs consent: `/api/v1/admin/embedding-provider`
