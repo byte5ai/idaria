@@ -1,7 +1,7 @@
 /**
  * Spec 2042 §5.11 — a streamed answer the discretion check withholds takes
  * back its preview (`text_retract` before the withheld `done`). The identity
- * guard sits outside the orchestrator and releases sentence by sentence; the
+ * guard sits outside the agent runtime and releases sentence by sentence; the
  * retract must also take back what it already released, and no sentence of
  * the draft may come out after it.
  */
@@ -12,9 +12,9 @@ import { describe, it } from 'node:test';
 import type { ChatAgent, ChatStreamEvent, SemanticAnswer } from '@idaria/channel-sdk';
 import type { AgentSpeaker } from '@idaria/plugin-api';
 
-import type { GuardDirectoryEntry } from '../packages/harness-orchestrator/src/identityGuard/deterministic.js';
-import { IdentityGuard, type IdentityJudge } from '../packages/harness-orchestrator/src/identityGuard/guard.js';
-import { AgentAnswerEmitter } from '../packages/harness-orchestrator/src/management/answerEmitter.js';
+import type { GuardDirectoryEntry } from '../packages/harness-agent-runtime/src/identityGuard/deterministic.js';
+import { IdentityGuard, type IdentityJudge } from '../packages/harness-agent-runtime/src/identityGuard/guard.js';
+import { AgentAnswerEmitter } from '../packages/harness-agent-runtime/src/management/answerEmitter.js';
 import { withIdentityGuard } from './_helpers/kernelBuiltHoldersSrc.js';
 
 const mira: AgentSpeaker = { kind: 'agent', agentId: 'id-mira', slug: 'mira', displayName: 'Mira' };

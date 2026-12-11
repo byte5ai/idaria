@@ -12,11 +12,11 @@
  * same as the runtime config PATCH does — so the agent follows the provider's
  * catalog instead of being pinned to today's frontier model. The consumers of
  * the keys written here resolve it with `resolveConfiguredModel` /
- * `resolveModelRefStrict` (#1079): the orchestrator, fact check and extras once
+ * `resolveModelRefStrict` (#1079): the agent runtime, fact check and extras once
  * at activation (the assignment reactivates the plugin; a later discovery run
  * that moves the class rebuilds them — `classDefaultRebuild.ts`, #1359), the
  * issue reformulation (`issuesRouter`, reading
- * `orchestrator_model`) per call.
+ * `model`) per call.
  * It fails closed only when the provider serves no model at all.
  * Provider-qualified ids and legacy aliases are still normalised to the bare
  * vendor `modelId`.
@@ -68,7 +68,7 @@ export interface ProviderAssignmentInput {
   readonly provider: string;
   readonly model: string;
   /** Leave the rebuild of the plugin that captures this one (the
-   *  orchestrator, for extras and the fact check — #1394) to the caller. For a
+   *  agent runtime, for extras and the fact check — #1394) to the caller. For a
    *  batch that rebuilds the capturer itself afterwards. */
   readonly deferCapturerRebuild?: boolean;
 }
@@ -275,10 +275,10 @@ function resolveAssignedModel(model: string, provider: string): AssignedModelRes
 // ---------------------------------------------------------------------------
 // OM-79 (#994) — subscription-login hand-off.
 //
-// After `claude auth login` succeeds, everything needed to run the orchestrator
+// After `claude auth login` succeeds, everything needed to run the agent runtime
 // on the subscription exists (keyless provider, provider factory, readiness
 // gate), except the one setting nobody names: `llm_provider` still points at
-// `anthropic`, the orchestrator asks the vault for a key, finds none and never
+// `anthropic`, the agent runtime asks the vault for a key, finds none and never
 // publishes `chatAgent@1`. Every operator surface then answers 503.
 //
 // The hand-off flips that assignment automatically, but only where there is
@@ -345,7 +345,7 @@ export async function autoAssignSubscriptionCli(
   // #1076 — plugins that others inherit their provider from go LAST. Their
   // assignment rebuilds those dependents and then themselves; processing them
   // after the dependents' own assignment means the final rebuild sees every
-  // dependent's final config (the orchestrator ends up holding an extras
+  // dependent's final config (the agent runtime ends up holding an extras
   // instance with extras' hand-off model, not an intermediate one). The UI
   // order of `LLM_PLUGINS` stays untouched.
   const hasDependents = (id: string): boolean => providerDependentsOf(id).length > 0;
@@ -402,7 +402,7 @@ export async function autoAssignSubscriptionCli(
       pluginId: desc.id,
       provider: SUBSCRIPTION_CLI_PROVIDER,
       model: model.modelId,
-      // The capturing orchestrator is processed last and rebuilt by its own
+      // The capturing agent runtime is processed last and rebuilt by its own
       // step; when that step does not run, it is rebuilt once below.
       deferCapturerRebuild: true,
     });
@@ -437,8 +437,8 @@ export async function autoAssignSubscriptionCli(
       log(`[providers] subscription hand-off: ${desc.id} ${verdict} (${result.code}: ${result.message})`);
     }
   }
-  // #1394 — a switched extras / fact check is captured by the orchestrator; when
-  // the orchestrator's own step did not rebuild it (skipped: it has a
+  // #1394 — a switched extras / fact check is captured by the agent runtime; when
+  // the agent runtime's own step did not rebuild it (skipped: it has a
   // credential, an explicit provider, …), rebuild it once now.
   for (const capturer of capturersToRebuild) {
     if (rebuilt.has(capturer) || !deps.installedRegistry.has(capturer)) continue;
@@ -487,7 +487,7 @@ let existingLoginHandOff: Promise<SubscriptionAutoAssignOutcome | undefined> | u
 /**
  * The login hook only sees a sign-in made through idaria. A CLI that was already
  * signed in on the host (the usual case for someone who picks "I already have a
- * subscription") would otherwise leave the orchestrator on an Anthropic default
+ * subscription") would otherwise leave the agent runtime on an Anthropic default
  * with no key, and chat answers 503 although the subscription is ready.
  *
  * Stricter than the login path, because nobody asked for it here: it only runs

@@ -25,10 +25,10 @@ import {
   AnswerDetailsMemory,
   withAnswerDetailsNote,
   withAnswerDetailsRecall,
-} from '../packages/harness-orchestrator/src/answerDetailsRecall.js';
-import { answerWithheldText } from '../packages/harness-orchestrator/src/discretion/disclosure.js';
-import { buildSystemNotice } from '../packages/harness-orchestrator/src/management/systemNotices.js';
-import { withCorrectionHint } from '../packages/harness-orchestrator/src/factCheckEnforceStream.js';
+} from '../packages/harness-agent-runtime/src/answerDetailsRecall.js';
+import { answerWithheldText } from '../packages/harness-agent-runtime/src/discretion/disclosure.js';
+import { buildSystemNotice } from '../packages/harness-agent-runtime/src/management/systemNotices.js';
+import { withCorrectionHint } from '../packages/harness-agent-runtime/src/factCheckEnforceStream.js';
 
 /** Both halves as the kernel composes them (recorder outside, note inside). */
 function recalling(agent: ChatAgent, memory = new AnswerDetailsMemory()): ChatAgent {

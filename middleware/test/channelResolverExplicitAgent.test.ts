@@ -17,15 +17,15 @@ import type {
   MemoryStore,
 } from '@idaria/plugin-api';
 
-import type { OrchestratorDeps } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
-import type { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
+import type { AgentRuntimeDeps } from '../packages/harness-agent-runtime/src/buildAgentRuntime.js';
+import type { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
 import {
   type AgentRow,
   type ConfigSnapshot,
   type ConfigStore,
-} from '../packages/harness-orchestrator/src/registry/configStore.js';
-import { OrchestratorRegistry } from '../packages/harness-orchestrator/src/registry/index.js';
-import type { DefaultAgentEntryRow } from '../packages/harness-orchestrator/src/registry/routingTables.js';
+} from '../packages/harness-agent-runtime/src/registry/configStore.js';
+import { AgentRuntimeRegistry } from '../packages/harness-agent-runtime/src/registry/index.js';
+import type { DefaultAgentEntryRow } from '../packages/harness-agent-runtime/src/registry/routingTables.js';
 import { ChannelResolver } from './_helpers/kernelBuiltHoldersSrc.js';
 
 function fakeNativeToolRegistry(): NativeToolRegistry {
@@ -39,7 +39,7 @@ function fakeNativeToolRegistry(): NativeToolRegistry {
   } as unknown as NativeToolRegistry;
 }
 
-function deps(): OrchestratorDeps {
+function deps(): AgentRuntimeDeps {
   return {
     provider: {} as unknown as LlmProvider,
     knowledgeGraph: {} as KnowledgeGraph,
@@ -99,8 +99,8 @@ async function noticeAnswerOf(chatAgent: ChatAgent): Promise<Record<string, unkn
   return events[0];
 }
 
-async function buildRegistry(snap: ConfigSnapshot): Promise<OrchestratorRegistry> {
-  const r = new OrchestratorRegistry(fakeStore(snap), deps(), {
+async function buildRegistry(snap: ConfigSnapshot): Promise<AgentRuntimeRegistry> {
+  const r = new AgentRuntimeRegistry(fakeStore(snap), deps(), {
     defaultRuntimeConfig: { model: 'm', maxTokens: 100, maxToolIterations: 4 },
   });
   await r.start();

@@ -19,8 +19,8 @@ import { parseCapabilityRef } from '@idaria/plugin-api';
 import type { PromptPiiDetector, PromptPiiSpan } from '@idaria/plugin-api';
 import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield/dist/index.js';
 
-import { agentOwnNames } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
-import { HUMAN_NAMES_SERVICE } from '../packages/harness-orchestrator/src/plugin.js';
+import { agentOwnNames } from '../packages/harness-agent-runtime/src/buildAgentRuntime.js';
+import { HUMAN_NAMES_SERVICE } from '../packages/harness-agent-runtime/src/plugin.js';
 import {
   createUserHumanNameDirectory,
   HumanNameDirectory,
@@ -295,11 +295,11 @@ describe('end to end — Karen\'s own turn with a colleague Karen Müller', () =
 });
 
 describe('humanNames@1 — manifest declaration', () => {
-  it('the orchestrator manifest declares the service it resolves per turn', () => {
+  it('the agent runtime manifest declares the service it resolves per turn', () => {
     const manifest = path.resolve(
       import.meta.dirname,
       '..',
-      'packages/harness-orchestrator/manifest.yaml',
+      'packages/harness-agent-runtime/manifest.yaml',
     );
     const raw = parseDocument(readFileSync(manifest, 'utf8')).get('optional_requires');
     const names = ((raw as { toJSON: () => unknown }).toJSON() as unknown[])

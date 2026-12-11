@@ -12,7 +12,7 @@ import {
   fastLaneCallOf,
   fastLaneCliHint,
   fastLaneToolResultNote,
-} from '../packages/harness-orchestrator/src/fastLaneHandoff.js';
+} from '../packages/harness-agent-runtime/src/fastLaneHandoff.js';
 import { wrapChatAgentWithFastLane } from './_helpers/kernelBuiltHoldersSrc.js';
 
 /**
@@ -109,7 +109,7 @@ describe('fast lane hands its executed call to the agent (#1930, #2300)', () => 
     });
   });
 
-  it('under a shield the carrier is the same: the orchestrator interns the output', async () => {
+  it('under a shield the carrier is the same: the agent runtime interns the output', async () => {
     const input = await innerInputFor({ kind: 'agent', reason: 'unmappable', ms: 1, executed }, true);
     assert.equal(input.fastLaneCall?.output, executed.output);
     assert.equal(input.extraSystemHint, undefined);

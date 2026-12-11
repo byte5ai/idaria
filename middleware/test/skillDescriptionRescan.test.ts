@@ -1,5 +1,5 @@
 /**
- * #1219 review — the skill description reaches the PARENT orchestrator's
+ * #1219 review — the skill description reaches the PARENT agent runtime's
  * roster and tool list (`helperToolDescription`), so it must be scanned and
  * must be part of the skill's content identity: before this, a description-only
  * PATCH kept the content hash, so `getOrComputeVerdict` served the old verdict
@@ -11,8 +11,8 @@ import express from 'express';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
-import type { SkillRow } from '../packages/harness-orchestrator/src/registry/agentGraphStore.js';
-import { computeSkillHash } from '../packages/harness-orchestrator/src/registry/skillHash.js';
+import type { SkillRow } from '../packages/harness-agent-runtime/src/registry/agentGraphStore.js';
+import { computeSkillHash } from '../packages/harness-agent-runtime/src/registry/skillHash.js';
 import { createAgentBuilderRouter } from '../src/routes/agentBuilder.js';
 import { scanSkillForRisks } from '../src/services/skillGuard.js';
 import type { SkillVerdictRow } from '../src/services/skillVerdict.js';

@@ -2,7 +2,7 @@
  * Helper model-ref resolution (issue #296 MAJOR 3).
  *
  * `LocalHelper` sends its `model` RAW to the provider adapter — exactly like
- * the orchestrator main loop. So a picker-stored provider-qualified id or alias
+ * the agent runtime main loop. So a picker-stored provider-qualified id or alias
  * must be resolved to the active provider's bare `modelId` before it reaches the
  * helper, or every delegated turn 404s. `resolveHelperModel` is the pure
  * resolver the builder uses; tested directly (the resolved id is otherwise
@@ -22,7 +22,7 @@ import {
 import {
   resolveHelperModel,
   resolveCliHelperModel,
-} from '../packages/harness-orchestrator/src/registry/helperTools.js';
+} from '../packages/harness-agent-runtime/src/registry/helperTools.js';
 
 const OPUS: ModelInfo = {
   id: 'anthropic:claude-opus-4-8',

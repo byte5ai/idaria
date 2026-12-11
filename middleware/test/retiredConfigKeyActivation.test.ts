@@ -29,7 +29,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { NativeToolRegistry } from '@idaria/orchestrator';
 
-import { RETIRED_CONFIG_KEYS } from '../packages/harness-orchestrator/src/retiredConfigKeys.js';
+import { RETIRED_CONFIG_KEYS } from '../packages/harness-agent-runtime/src/retiredConfigKeys.js';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
 import { UiRouteCatalog } from '../src/platform/uiRouteCatalog.js';
 import { activationResultOf } from '../src/plugins/activationFailure.js';
@@ -41,7 +41,7 @@ import { newTestRouteRegistry } from './_helpers/routeRegistry.js';
 
 const [RETIRED_KEY, SUCCESSOR_KEY] = [...RETIRED_CONFIG_KEYS.entries()][0] as [string, string];
 const RETIRED_KEYS_MODULE = pathToFileURL(
-  path.join(path.dirname(fileURLToPath(import.meta.url)), '../packages/harness-orchestrator/src/retiredConfigKeys.ts'),
+  path.join(path.dirname(fileURLToPath(import.meta.url)), '../packages/harness-agent-runtime/src/retiredConfigKeys.ts'),
 ).href;
 const STARTED = '__retiredConfigKeyStarted';
 

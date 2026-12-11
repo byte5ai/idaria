@@ -14,7 +14,7 @@ import { after, before, beforeEach, describe, it } from 'node:test';
 
 import express from 'express';
 import { InMemoryMemoryStore } from '@idaria/memory';
-import { ChatSessionStore, OrchestratorRegistry } from '@idaria/orchestrator';
+import { ChatSessionStore, AgentRuntimeRegistry } from '@idaria/orchestrator';
 import type { ChatSession, SessionConfigSnapshot } from '@idaria/orchestrator';
 
 import { createChatSessionsRouter } from '../src/routes/chatSessions.js';
@@ -44,8 +44,8 @@ function pin(agentSlug: string): () => Promise<SessionConfigSnapshot> {
 
 /** `forceInvalidate` needs nothing of the registry but its log. */
 function forceInvalidate(slug: string, mode: 'drain' | 'kill', store: ChatSessionStore): Promise<number> {
-  return OrchestratorRegistry.prototype.forceInvalidate.call(
-    { log: () => undefined } as unknown as OrchestratorRegistry,
+  return AgentRuntimeRegistry.prototype.forceInvalidate.call(
+    { log: () => undefined } as unknown as AgentRuntimeRegistry,
     slug,
     mode,
     store,

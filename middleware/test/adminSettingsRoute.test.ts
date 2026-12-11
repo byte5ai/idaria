@@ -184,10 +184,10 @@ describe('admin settings route — PATCH /', () => {
     assert.deepEqual(h.reactivated.sort(), [ORCH, EXTRAS, FACT_CHECK].sort());
   });
 
-  // #1394 case 2 — the orchestrator captures extras' and the fact check's
-  // services in its own activate(). Catalog order (orchestrator first) left it
+  // #1394 case 2 — the agent runtime captures extras' and the fact check's
+  // services in its own activate(). Catalog order (agent runtime first) left it
   // holding extras' key-less boot instances after the first key save.
-  it('rebuilds the fact check and extras BEFORE the orchestrator that captures them', async () => {
+  it('rebuilds the fact check and extras BEFORE the agent runtime that captures them', async () => {
     h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }]);
     const { status } = await patch(h, [
       { key: 'ANTHROPIC_API_KEY', value: 'sk-ant-test123' },
@@ -293,20 +293,20 @@ describe('admin settings route — PATCH /', () => {
   it('errors on an unknown setting key', async () => {
     h = await makeHarness([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }]);
     const { status, body } = await patch(h, [
-      { key: 'ORCHESTRATOR_MODEL', value: 'claude-opus-4-8' },
+      { key: 'AGENT_RUNTIME_MODEL', value: 'claude-opus-4-8' },
     ]);
-    // No longer in the catalog — orchestrator settings moved to the per-plugin editor.
+    // No longer in the catalog — agent runtime settings moved to the per-plugin editor.
     assert.equal(status, 400);
     assert.equal(body.code, 'settings.no_valid_changes');
     assert.ok(
       body.errors?.some(
-        (e) => e.key === 'ORCHESTRATOR_MODEL' && e.message.includes('unknown'),
+        (e) => e.key === 'AGENT_RUNTIME_MODEL' && e.message.includes('unknown'),
       ),
     );
   });
 
   it('errors when the kernel scope plugin is not installed', async () => {
-    h = await makeHarness([{ id: FACT_CHECK }, { id: EXTRAS }]); // orchestrator missing
+    h = await makeHarness([{ id: FACT_CHECK }, { id: EXTRAS }]); // agent runtime missing
     const { status, body } = await patch(h, [
       { key: 'ANTHROPIC_API_KEY', value: 'sk-ant-test123' },
     ]);

@@ -10,15 +10,15 @@ import type { MemoryStore } from '@idaria/plugin-api';
  * Danger-Zone scratch-memory purge helpers (WS3, backend).
  *
  * These operate on the ROOT (undecorated) {@link MemoryStore} so a purge
- * reaches EVERY agent's subtree, not a single per-orchestrator scope. They
+ * reaches EVERY agent's subtree, not a single per-agent scope. They
  * are deliberately backend-agnostic: they only use the existing
  * `list` + `delete` surface, so the same code works against both the
  * filesystem store and the Postgres store without any new interface method.
  *
- * Physical layout (see harness-orchestrator `scopedMemoryStore` /
- * `orchestratorMemoryNamespacer`):
+ * Physical layout (see harness-agent-runtime `scopedMemoryStore` /
+ * `agentMemoryNamespacer`):
  *
- *   /memories/orchestrators/<slug>/...             — per-agent private tree
+ *   /memories/private/<slug>/...             — per-agent private tree
  *   /memories/contexts/<slug>/<axis>/<ctxKey>/...  — per-agent × chat-context
  *                                                    tree (axis = team |
  *                                                    channel | user)
@@ -209,7 +209,7 @@ async function membersTargets(store: MemoryStore, userId: string): Promise<strin
  *               (save the `reseedEntries` the caller restores). `contexts` is not
  *               protected, so it is included.
  *   - 'agent' → everything that belongs to one agent: its
- *               `/memories/orchestrators/<selector>` tree AND its whole
+ *               `/memories/private/<selector>` tree AND its whole
  *               `/memories/contexts/<selector>` context forest.
  *   - 'team' | 'channel' | 'user' → one chat context ACROSS every agent:
  *               `/memories/contexts/<each agent>/<axis>/<ctxKey>`. The
@@ -231,7 +231,7 @@ export async function resolvePurgeTargets(
     if (slug.length === 0) throw selectorRequired();
 
     const candidates = [
-      `${MEMORIES_ROOT}/orchestrators/${slug}`,
+      `${MEMORIES_ROOT}/private/${slug}`,
       `${CONTEXTS_ROOT}/${slug}`,
     ];
     const targets: string[] = [];
@@ -302,7 +302,7 @@ export async function previewMemoryPurge(
 /**
  * Execute the scratch purge. Deletes the resolved targets and returns how many
  * were removed. `delete` is recursive (per the MemoryStore contract), so
- * deleting `/memories/orchestrators/<slug>` or
+ * deleting `/memories/private/<slug>` or
  * `/memories/contexts/<slug>/team/<ctxKey>` removes the whole subtree.
  */
 export async function purgeMemory(

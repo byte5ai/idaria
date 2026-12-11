@@ -6,7 +6,7 @@
  * (provider readiness, model discovery, the ChatGPT token store, the shared
  * Anthropic client, the mirrored keys of the canvas and fast-lane plugins)
  * already reads it, and renaming it would move every credential of every
- * install. The orchestrator, the fact check and orchestrator-extras build their
+ * install. The agent runtime, the fact check and agent-runtime-extras build their
  * providers from that pool only.
  *
  * Before ADR-0215 the LLM access page wrote each key into three scopes and the

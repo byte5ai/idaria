@@ -2,8 +2,8 @@ import { strict as assert } from 'node:assert';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { afterEach, describe, it } from 'node:test';
 
-import { LoopbackMcpServer } from '../../packages/harness-orchestrator/src/loopbackMcpServer.js';
-import type { ToolDispatchService } from '../../packages/harness-orchestrator/src/toolDispatchService.js';
+import { LoopbackMcpServer } from '../../packages/harness-agent-runtime/src/loopbackMcpServer.js';
+import type { ToolDispatchService } from '../../packages/harness-agent-runtime/src/toolDispatchService.js';
 import { isSandboxListenDenied } from '../_helpers/listenLoopback.js';
 
 function parseMcpJson(text: string): unknown {

@@ -19,7 +19,7 @@ export {
 
 // #1016 — the guard that refuses a loopback dispatch whose restored routine
 // context belongs to an earlier turn. The kernel publishes the factory as a
-// service; the orchestrator package consumes it, since it cannot read this
+// service; the agent runtime package consumes it, since it cannot read this
 // store itself.
 export {
   ROUTINE_TURN_OWNER_GUARD_SERVICE_NAME,
@@ -85,7 +85,7 @@ export {
   DEFAULT_MAX_ACTIVE_PER_USER,
   MIN_RUN_INTERVAL_MS,
   type JobSchedulerLike,
-  type OrchestratorLike,
+  type AgentRuntimeLike,
   type RoutineRunnerOptions,
 } from './routineRunner.js';
 

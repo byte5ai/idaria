@@ -105,7 +105,7 @@ describe('who makes the request', () => {
     const stack = [
       'Error',
       '    at Anthropic.post (/opt/idaria/node_modules/@anthropic-ai/sdk/client.js:1:1)',
-      '    at async chat (/opt/idaria/node_modules/@idaria/orchestrator/dist/orchestrator.js:9:1)',
+      '    at async chat (/opt/idaria/node_modules/@idaria/orchestrator/dist/agentRuntime.js:9:1)',
       '    at async onMessage (/data/plugins/@acme/notion/1.0.0/dist/plugin.js:3:1)',
     ].join('\n');
     assert.equal(attributeStack(stack, roots), undefined);

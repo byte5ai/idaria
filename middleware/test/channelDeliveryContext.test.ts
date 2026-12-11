@@ -8,7 +8,7 @@ import { describe, it } from 'node:test';
 
 import type { ChatAgent, ChatStreamEvent, ChatTurnInput, SemanticAnswer } from '@idaria/channel-sdk';
 
-import { wrapChatAgentWithConversationContext } from '../packages/harness-orchestrator/src/conversationContextAgent.js';
+import { wrapChatAgentWithConversationContext } from '../packages/harness-agent-runtime/src/conversationContextAgent.js';
 import {
   createChannelDeliveryContext,
   DELIVERY_CONTEXT_WINDOW_MS,

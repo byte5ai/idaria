@@ -19,7 +19,7 @@ import { test } from 'node:test';
 
 import type { Pool } from 'pg';
 
-import { AgentGraphStore } from '../packages/harness-orchestrator/src/registry/agentGraphStore.js';
+import { AgentGraphStore } from '../packages/harness-agent-runtime/src/registry/agentGraphStore.js';
 
 interface QueryCall {
   sql: string;

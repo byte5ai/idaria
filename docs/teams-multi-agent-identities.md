@@ -322,7 +322,7 @@ vertikale Seite ohne Tabs; die Abschnitte in Reihenfolge:
 
 | Feld | Pflicht | Hinweis in der UI |
 |---|---|---|
-| **Bot-Slug** | nein | „Kleinbuchstaben, Ziffern und Bindestriche. Muss über alle Orchestratoren hinweg eindeutig sein." |
+| **Bot-Slug** | nein | „Kleinbuchstaben, Ziffern und Bindestriche. Muss über alle Agentenlaufzeiten hinweg eindeutig sein." |
 | **Anzeigename** | nein | „Der Name, den Menschen in Teams sehen." |
 | **Ziel-Team-ID** | **ja** | „Pflichtfeld. Die Teams-Team-(Gruppen-)ID, in die die App installiert wird." |
 
@@ -686,8 +686,8 @@ Weitere Antworten der Route:
 
 **`409 team_install_conflict`.** Ein Retarget wird **vor jedem Schreibvorgang**
 abgelehnt — sowohl bei einer bereits `installed`-Zeile mit anderem Team als auch bei
-einem laufenden Lauf auf ein anderes Team. Die UI zeigt: „Dieser Orchestrator ist
-bereits einem anderen Team zugeordnet. Löse diese Zuordnung zuerst — pro Orchestrator
+einem laufenden Lauf auf ein anderes Team. Die UI zeigt: „Dieser Agent ist
+bereits einem anderen Team zugeordnet. Löse diese Zuordnung zuerst — pro Agent
 wird ein Team geführt." Ein POST auf **dasselbe** Team ist idempotent und antwortet
 `200` mit `already_installed: true`.
 
@@ -778,7 +778,7 @@ Alle Routen hängen hinter `requireAuth`.
 <!-- VERIFY: Die Aussage des Entwurfs "der Fallback-Agent läuft Plugins immer mit der
      globalen Store-Konfiguration; Per-Agent-Config-Overrides sind benannten Agenten
      vorbehalten" ließ sich auf main nicht belegen — weder in
-     routes/operatorAgents.ts noch im Orchestrator-ConfigStore. Belegt ist nur, dass
+     routes/operatorAgents.ts noch in der Agentenlaufzeit-ConfigStore. Belegt ist nur, dass
      der Fallback-Agent gegen Löschen/Deaktivieren geschützt ist (409
      `fallback_protected`). Vor Veröffentlichung entweder belegen oder streichen. -->
 
@@ -795,7 +795,7 @@ Von der Agent-Detailseite führt der Abschnitt „Persönlichkeit und Verhalten"
 **„Agent Builder öffnen"** direkt dorthin: auf `/store/builder/<draft-id>`, wenn sich
 genau ein Builder-Entwurf eindeutig zuordnen lässt, sonst auf die Übersicht
 `/store/builder`. Die UI sagt das auch: „Persönlichkeit, Tonalität und Verhalten werden im
-Agent Builder entworfen. Diese Seite weist dem Orchestrator nur Fähigkeiten zu."
+Agent Builder entworfen. Diese Seite weist der Agentenlaufzeit nur Fähigkeiten zu."
 
 Im Builder liegt die Persönlichkeit im Tab **Persönlichkeit** (neben Übersicht, Spec, Slots, Skills,
 Versionen). Der Bereich „Charakter prägen" bietet:
@@ -895,8 +895,8 @@ Der effektive Scope entsteht aus statischer Agent-Konfiguration ∩ dynamischem 
 
 ```
 scope = axes.isContextFree
-  ? ['core',    `orchestrator:<slug>:*`]                       // = heutiges Verhalten
-  : ['ro:core', `ro:orchestrator:<slug>:*`, …axes.patterns]    // enforce
+  ? ['core',    `private:<slug>:*`]                       // = heutiges Verhalten
+  : ['ro:core', `ro:private:<slug>:*`, …axes.patterns]    // enforce
   : ['ro:core-notes',                       …axes.patterns]    // enforce-strict (ohne Transkripte)
 ```
 
@@ -929,8 +929,8 @@ Origin sendet.
 ### Scope-Grammatik und der Baum
 
 `/memories/contexts/` ist ein **neues Top-Level-Segment**, kein Unterbaum von
-`/memories/orchestrators/`. Das ist das Kollisionsfreiheits-Argument:
-`orchestrator:<slug>:*` matcht ausschließlich den Agent-Baum, also erreicht kein
+`/memories/private/`. Das ist das Kollisionsfreiheits-Argument:
+`private:<slug>:*` matcht ausschließlich den Agent-Baum, also erreicht kein
 Alt-Scope einen Kontextbaum und kein Kontext-Scope den Agent-Baum.
 
 | Scope-Token | matcht |
@@ -943,7 +943,7 @@ Alt-Scope einen Kontextbaum und kein Kontext-Scope den Agent-Baum.
 Das nachgestellte `:*` gehört zur Grammatik. `ro:` ist ein **Veto, kein schwaches
 Grant**: matcht ein `ro:`-Pattern den Pfad, wird der Write abgelehnt, auch wenn ein
 zweites Pattern ihn gewähren würde. In der ausgelieferten Konfiguration steht `ro:` nur
-vor `core` und `orchestrator:` — nie vor einem Kontext-Tier.
+vor `core` und `agent runtime:` — nie vor einem Kontext-Tier.
 
 `/memories/core/audit/` ist für **jeden** Agenten unbeschreibbar (Deny-Prefix vor jeder
 positiven Prüfung). Dort liegt das Promote-Audit-Log.
@@ -1096,23 +1096,23 @@ Tiefe Details zur Scope-Auflösung, zur Turn-Bindung und zu den Tests stehen in
 - **`promoteMemory` ist nicht atomar.** Validierungsfehler lassen beide Tiers
   unberührt; ein Store-Fehler mitten im Schreiben nicht. Solche Antworten tragen
   `partial: true` (siehe Abschnitt 8).
-- **Der Schalter wirkt nur auf dem Orchestrator-Pfad.** Läuft ein Agent über den
+- **Der Schalter wirkt nur auf der Agentenlaufzeit-Pfad.** Läuft ein Agent über den
   `claude-cli`-Provider, beantwortet ein `CliChatAgent` den Turn, nicht der
-  `Orchestrator` — die Bindung wird dort nie gebildet, und der Modus bleibt folgenlos.
+  `AgentRuntime` — die Bindung wird dort nie gebildet, und der Modus bleibt folgenlos.
   Das ist älter als diese Wave und in #899 dokumentiert (siehe dort den Befund im PR).
 - **Helfer mit `memory`-Grant: seit #904 geschlossen.** Ein Helfer, dem das
   native `memory`-Tool zugeteilt ist, bekam seinen Handler früher aus der
   prozessweiten `NativeToolRegistry` — und der gehört dem Memory-*Provider*-Plugin und
   hängt am **undekorierten** Store. Damit lag der Schreibzugriff nicht nur außerhalb
   der Kontext-ACL, sondern auch außerhalb der älteren Pro-Agent-Isolation
-  (`orchestrator:<slug>:*`). Der Grant läuft jetzt über genau den turn-gebundenen,
+  (`private:<slug>:*`). Der Grant läuft jetzt über genau den turn-gebundenen,
   gescopten Store, den auch der Dispatch des Elternagenten benutzt. Zwei Folgen, die
   man kennen sollte:
   - Der Grant war vorher faktisch **wirkungslos** (die beiden ausgelieferten
     Memory-Provider registrieren handler-only, ohne Wire-Spec, und der Adapter ließ
     solche Einträge fallen). Ab jetzt ist er wirksam — mit dem Scope des Elternturns.
   - **Fail-closed statt Fallback:** Ist kein turn-gebundener Store da — etwa in einem
-    abgekoppelten `ask_<slug>_start`-Runner oder außerhalb eines Orchestrator-Turns —
+    abgekoppelten `ask_<slug>_start`-Runner oder außerhalb eines Agent-runtime-Turns —
     verweigert das Tool den Aufruf, statt auf einen weiteren Store auszuweichen.
 
 ### Was in Arbeit ist
@@ -1145,7 +1145,7 @@ Tiefe Details zur Scope-Auflösung, zur Turn-Bindung und zu den Tests stehen in
 | Rollout-Flag Memory-ACL | `middleware/migrations/0050_agent_context_memory_flag.sql` |
 | Schalter (API) | `middleware/src/routes/operatorAgents.ts` → `GET`/`PUT /:slug/context-memory` |
 | Schalter (UI) | `web-ui/app/operator/agents/[slug]/_components/AgentContextMemory.tsx` |
-| Turn-Bindung, echter Turn | `middleware/test/orchestrator/contextMemoryTurnBinding.test.ts` |
+| Turn-Bindung, echter Turn | `middleware/test/agentRuntime/contextMemoryTurnBinding.test.ts` |
 | Conversation-Refs pro Bot | `middleware/packages/harness-knowledge-graph-neon/src/migrations/0031_teams_conversation_refs.sql` |
 | Memory-ACL im Detail | [`middleware-agent-handoff.md`](middleware-agent-handoff.md) → „Chat-Kontext-Memory-ACL" |
 | Operator-UI Teams-Identität | `web-ui/app/operator/agents/[slug]/_components/AgentTeamsIdentity.tsx`, `AgentTeamsInstalls.tsx` |

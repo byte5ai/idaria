@@ -144,17 +144,17 @@ export type SpecBusEvent =
     }
   | {
       /**
-       * Option-C, C-4: AutoFixOrchestrator surfaces its trigger
+       * Option-C, C-4: AutoFixCoordinator surfaces its trigger
        * lifecycle. Emitted on every reaction to build_status:failed
        * or runtime_smoke_status:failed when the draft has the
        * `builder_settings.auto_fix_enabled` flag set.
        *
-       *   `triggered`    — orchestrator is firing a synthetic
+       *   `triggered`    — agent runtime is firing a synthetic
        *                    Builder turn now. The frontend renders
        *                    a compact "Auto-Fix #N running" indicator.
        *   `stopped_loop` — the same error fingerprint repeated for
        *                    the Nth consecutive auto-attempt
-       *                    (default cap: 3). The orchestrator
+       *                    (default cap: 3). The agent runtime
        *                    refuses to fire again, PATCHes
        *                    `auto_fix_enabled: false` so the next
        *                    failure does not silently re-arm, and

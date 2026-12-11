@@ -296,7 +296,7 @@ const ToolCallPropsSchema = z
     toolName: z.string().min(1),
     durationMs: z.number().int().nonnegative(),
     isError: z.boolean(),
-    /** Orchestrator-level tool, or the name of the helper that owned it. */
+    /** Agent-runtime-level tool, or the name of the helper that owned it. */
     agentContext: z.string().optional(),
   })
   .passthrough();

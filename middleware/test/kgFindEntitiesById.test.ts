@@ -29,11 +29,11 @@ runFindEntitiesByIdContract('InMemoryKnowledgeGraph', () => {
   return graph;
 });
 
-// The fact check gets the knowledge graph through the orchestrator-extras
+// The fact check gets the knowledge graph through the agent-runtime-extras
 // decorators. `findEntities` must reach the backend with `id` intact — a
 // wrapper that rebuilt the options field by field would silently drop it and
 // turn the exact lookup back into a model-wide one.
-describe('findEntities({ id }) — orchestrator-extras decorators forward the id', () => {
+describe('findEntities({ id }) — agent-runtime-extras decorators forward the id', () => {
   const wrappers: ReadonlyArray<[string, (inner: KnowledgeGraph) => KnowledgeGraph]> = [
     [
       'CaptureFilteringKnowledgeGraph',

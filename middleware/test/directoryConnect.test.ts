@@ -235,7 +235,7 @@ describe('ADR-0301 · connect redirect and connect requests', () => {
   });
 
   it('reads the server of a minted connect prompt', async () => {
-    const { parseMcpConnectRequest } = await import('../packages/harness-orchestrator/src/mcp/mcpAuthPromptMint.js');
+    const { parseMcpConnectRequest } = await import('../packages/harness-agent-runtime/src/mcp/mcpAuthPromptMint.js');
     const prompt =
       '🔒 The MCP server "A&amp;B" needs authorization.\n<mcp-auth-required serverId="srv-1" server="A&amp;B" needsClient="false"></mcp-auth-required>';
     assert.deepEqual(parseMcpConnectRequest(prompt), { serverId: 'srv-1', serverName: 'A&B' });
@@ -257,7 +257,7 @@ describe('ADR-0301 · public path', () => {
 
 describe('#2312 · connect requests are per turn', () => {
   it('two concurrent turns keep their own servers', async () => {
-    const { turnContext } = await import('../packages/harness-orchestrator/src/turnContext.js');
+    const { turnContext } = await import('../packages/harness-agent-runtime/src/turnContext.js');
     const mapA = new Map();
     const mapB = new Map();
     await Promise.all([

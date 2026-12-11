@@ -21,23 +21,23 @@ import {
   type ConsultOutcome,
   type ConsultationPort,
   type ContributionModelView,
-} from '../../packages/harness-orchestrator/src/consultation/consultTool.js';
+} from '../../packages/harness-agent-runtime/src/consultation/consultTool.js';
 import {
   AnswerRecordGate,
-} from '../../packages/harness-orchestrator/src/identityGuard/answerRecordGate.js';
+} from '../../packages/harness-agent-runtime/src/identityGuard/answerRecordGate.js';
 import {
   IdentityGuard,
   MAX_COLLEAGUE_MESSAGE_CHARS,
   SentenceGate,
   type IdentityJudgeRequest,
-} from '../../packages/harness-orchestrator/src/identityGuard/guard.js';
-import { withColleaguesNote } from '../../packages/harness-orchestrator/src/identityGuard/guardedChatAgent.js';
-import { createLlmIdentityJudge } from '../../packages/harness-orchestrator/src/identityGuard/llmJudge.js';
-import { MemberBaselineGrantStore } from '../../packages/harness-orchestrator/src/memberBaselineGrantStore.js';
-import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
+} from '../../packages/harness-agent-runtime/src/identityGuard/guard.js';
+import { withColleaguesNote } from '../../packages/harness-agent-runtime/src/identityGuard/guardedChatAgent.js';
+import { createLlmIdentityJudge } from '../../packages/harness-agent-runtime/src/identityGuard/llmJudge.js';
+import { MemberBaselineGrantStore } from '../../packages/harness-agent-runtime/src/memberBaselineGrantStore.js';
+import { NativeToolRegistry } from '../../packages/harness-agent-runtime/src/nativeToolRegistry.js';
 import { drain, scriptedModel, text, toolCalls } from '../_helpers/replayTurnFixture.js';
 import { runWithAnswerRecordGate } from '../_helpers/kernelBootHandlesSrc.js';
-import { Orchestrator } from '../_helpers/kernelBuiltHoldersSrc.js';
+import { AgentRuntime } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 const lead: AgentSpeaker = { kind: 'agent', agentId: 'm', slug: 'management', displayName: 'Management' };
 const directory = [
@@ -166,7 +166,7 @@ describe('ADR-0387: a lead that ends its turn silently after reading its team is
       }),
     };
     const model = scriptedModel(script);
-    const orchestrator = new Orchestrator({
+    const agentRuntime = new AgentRuntime({
       provider: model.provider,
       model: 'test',
       maxTokens: 1024,
@@ -180,8 +180,8 @@ describe('ADR-0387: a lead that ends its turn silently after reading its team is
     } as never);
     const gate = new AnswerRecordGate();
     const input = { userMessage: 'How much revenue, and what follows for us?', userId: 'anna' };
-    const run = () => runWithAnswerRecordGate(gate, () => orchestrator.runTurn(input));
-    const stream = () => runWithAnswerRecordGate(gate, () => drain(orchestrator.chatStream(input)));
+    const run = () => runWithAnswerRecordGate(gate, () => agentRuntime.runTurn(input));
+    const stream = () => runWithAnswerRecordGate(gate, () => drain(agentRuntime.chatStream(input)));
     return { run, stream, model, gate };
   }
   const ASK = toolCalls(['consult', { agent: 'accounting', request: 'Net revenue this year?' }]);

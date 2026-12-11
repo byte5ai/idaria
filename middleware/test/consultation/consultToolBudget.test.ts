@@ -1,7 +1,7 @@
 /**
  * Spec 2042 §5.4 — the `consult` tool reserves its per-turn slot before the
  * first await. A model step may call `consult` several times at once, and the
- * orchestrator runs those calls in parallel: each must see the others' slots
+ * agent runtime runs those calls in parallel: each must see the others' slots
  * and get its own contribution id.
  */
 
@@ -17,13 +17,13 @@ import {
   type ConsultOutcome,
   type ConsultRequest,
   type ConsultationPort,
-} from '../../packages/harness-orchestrator/src/consultation/consultTool.js';
+} from '../../packages/harness-agent-runtime/src/consultation/consultTool.js';
 import {
   AnswerRecordGate,
-} from '../../packages/harness-orchestrator/src/identityGuard/answerRecordGate.js';
-import { IdentityGuard } from '../../packages/harness-orchestrator/src/identityGuard/guard.js';
-import { createLlmIdentityJudge } from '../../packages/harness-orchestrator/src/identityGuard/llmJudge.js';
-import { turnContext } from '../../packages/harness-orchestrator/src/turnContext.js';
+} from '../../packages/harness-agent-runtime/src/identityGuard/answerRecordGate.js';
+import { IdentityGuard } from '../../packages/harness-agent-runtime/src/identityGuard/guard.js';
+import { createLlmIdentityJudge } from '../../packages/harness-agent-runtime/src/identityGuard/llmJudge.js';
+import { turnContext } from '../../packages/harness-agent-runtime/src/turnContext.js';
 import { runWithAnswerRecordGate } from '../_helpers/kernelBootHandlesSrc.js';
 
 const MAX_PER_TURN = 2;

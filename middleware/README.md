@@ -1,7 +1,7 @@
 # idaria Middleware
 
 Express server that runs the idaria kernel: Anthropic-Messages-API
-orchestrator + plugin runtime + vault + builder + admin endpoints.
+agent runtime + plugin runtime + vault + builder + admin endpoints.
 
 ## Layout
 

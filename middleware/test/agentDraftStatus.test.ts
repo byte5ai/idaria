@@ -9,8 +9,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { diffSnapshots } from '../packages/harness-orchestrator/src/registry/applyDiff.js';
-import type { AgentRow, ConfigSnapshot } from '../packages/harness-orchestrator/src/registry/configStore.js';
+import { diffSnapshots } from '../packages/harness-agent-runtime/src/registry/applyDiff.js';
+import type { AgentRow, ConfigSnapshot } from '../packages/harness-agent-runtime/src/registry/configStore.js';
 
 const ID = '00000000-0000-0000-0000-0000000000d1';
 

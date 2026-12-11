@@ -177,7 +177,7 @@ export class PostgresPluginSqlGrantStore implements PluginSqlGrantStore {
  * topological order has already brought the provider up.
  *
  * A plugin that activates BEFORE the pool provider (or before migration 0047
- * has been applied by `runMultiOrchestratorMigrations`) reads no grant and is
+ * has been applied by `applyCoreMigrations`) reads no grant and is
  * treated as ungranted. That is the fail-closed direction and it self-corrects
  * on the next boot, when the ordering has settled.
  */

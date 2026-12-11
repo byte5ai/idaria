@@ -215,7 +215,7 @@ describe('PrivacyShieldService.runV4Tool — end-to-end data path', () => {
   /**
    * #1097 — a render of a dataset that is one control-flow cell (a tool error,
    * an MCP auth prompt) is a rendered FAILURE. The stashed answer says so, so the
-   * orchestrator can put `answerIsError` on the wire and channels can present
+   * agent runtime can put `answerIsError` on the wire and channels can present
    * it as an error instead of success prose wrapped around an error string.
    *
    * Reaching the store at all takes the `internToolResultV4` path directly:

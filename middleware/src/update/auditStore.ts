@@ -6,8 +6,8 @@ import type { Pool } from 'pg';
  * Table creation is lazy + idempotent rather than an entry in
  * `middleware/migrations/`, matching `routes/memoryPurge.ts`'s
  * `memory_purge_audit`. That is a deliberate copy: the numbered kernel
- * migrations are applied by `runMultiOrchestratorMigrations` inside the
- * harness-orchestrator plugin, so a deployment that runs without that plugin
+ * migrations are applied by `applyCoreMigrations` inside the
+ * harness-agent-runtime plugin, so a deployment that runs without that plugin
  * would silently never get the table — and the audit row would then be the
  * thing that fails on the one operation that most needs a record.
  *

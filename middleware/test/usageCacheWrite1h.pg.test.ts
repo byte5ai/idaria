@@ -67,7 +67,7 @@ before(async () => {
   initUsageRecorder(pool);
   // Opus 5.5 ($4/MTok): 1M writes, 400k of them with the 1-hour TTL, 1M reads.
   recordUsage({
-    source: 'orchestrator',
+    source: 'agent-runtime',
     model: 'claude-opus-5-5',
     provider: 'anthropic',
     inputTokens: 0,
@@ -79,7 +79,7 @@ before(async () => {
   });
   // A malformed split: more 1-hour writes than writes. Stored clamped.
   recordUsage({
-    source: 'orchestrator',
+    source: 'agent-runtime',
     model: 'claude-opus-5-5',
     provider: 'anthropic',
     inputTokens: 0,

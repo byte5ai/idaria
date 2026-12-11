@@ -14,8 +14,8 @@ import { NativeToolRegistry, SessionLogger } from '@idaria/orchestrator';
 import type { Pool } from 'pg';
 
 import { probePgTest } from './_helpers/pgTestDb.js';
-import { Orchestrator } from './_helpers/kernelBuiltHolders.js';
-import { createOrchestratorDispatcher } from './_helpers/kernelBuiltFactories.js';
+import { AgentRuntime } from './_helpers/kernelBuiltHolders.js';
+import { createChannelDispatcher } from './_helpers/kernelBuiltFactories.js';
 
 // ---------------------------------------------------------------------------
 // An API-key chat turn, end to end, read back from the graph.
@@ -196,7 +196,7 @@ describe('API-key turn · run trace persists under the canonical user', () => {
     const sessionId = `api-sess-${randomUUID()}`;
     const answer = 'Der Graph ist erreichbar.';
 
-    const orchestrator = new Orchestrator({
+    const agentRuntime = new AgentRuntime({
       provider: scriptedProvider(answer),
       model: 'scripted-model',
       maxTokens: 1024,
@@ -206,10 +206,10 @@ describe('API-key turn · run trace persists under the canonical user', () => {
       agentId: 'api-e2e',
       knowledgeGraph: kg,
       sessionLogger: new SessionLogger(new InMemoryMemoryStore(), kg),
-    } as unknown as ConstructorParameters<typeof Orchestrator>[0]);
-    const dispatcher = createOrchestratorDispatcher({
+    } as unknown as ConstructorParameters<typeof AgentRuntime>[0]);
+    const dispatcher = createChannelDispatcher({
       getChannelBlock: () => undefined,
-      getAgentBundle: () => ({ agent: orchestrator }) as never,
+      getAgentBundle: () => ({ agent: agentRuntime }) as never,
     });
 
     const events = await collect(

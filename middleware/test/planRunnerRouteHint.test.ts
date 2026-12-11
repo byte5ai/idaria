@@ -6,11 +6,11 @@ import type { LlmCompleteResult, PluginContext } from '@idaria/plugin-api';
 import type { TurnHook, TurnHookPayload, TurnHookPoint } from '@idaria/orchestrator';
 import { activate } from '@idaria/plugin-plan-runner';
 
-// The fast-lane triage classifies every chat turn before the orchestrator
+// The fast-lane triage classifies every chat turn before the agent runtime
 // runs; on a `simple` verdict (one direct answer / one tool call) the
 // plan-runner's `onBeforeTurn` used to spend two more Haiku calls — the gate
 // and, when the gate said PLAN for an open question, a materialised plan the
-// orchestrator then skipped step by step. Measured live: ~2.8 s on the
+// agent runtime then skipped step by step. Measured live: ~2.8 s on the
 // critical path of a trivial turn. The hook now honours the verdict.
 
 const THREE_STEPS =

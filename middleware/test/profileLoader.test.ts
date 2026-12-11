@@ -59,7 +59,7 @@ describe('profileLoader / built-in profiles', () => {
     const ids = new Set(profile.plugins.map((p) => p.id));
     assert.ok(
       ids.has('@idaria/embeddings'),
-      'minimal-dev must include embeddings — orchestrator-extras requires embeddingClient@^1',
+      'minimal-dev must include embeddings — agent-runtime-extras requires embeddingClient@^1',
     );
     assert.ok(!ids.has('@idaria/fact-check'));
   });

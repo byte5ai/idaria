@@ -26,7 +26,7 @@ import { Pool } from 'pg';
 
 import { endAndDisconnect, probePgTest } from './_helpers/pgTestDb.js';
 
-import { runMultiOrchestratorMigrations } from '../packages/harness-orchestrator/src/registry/migrator.js';
+import { applyCoreMigrations } from '../packages/harness-agent-runtime/src/registry/migrator.js';
 
 import { adaptManifestV1 } from '../src/plugins/manifestLoader.js';
 import type { PluginCatalog } from '../src/plugins/manifestLoader.js';
@@ -127,7 +127,7 @@ describe('#2088 blueprint plugin database', { skip: !pgAvailable }, () => {
     // What the kernel has in `public`: its own tables (the real core
     // migration series, as the kernel's non-superuser role applies it), and a
     // plugin's tables from the time it still ran on the shared pool.
-    await runMultiOrchestratorMigrations(admin, () => undefined, MIGRATIONS_DIR);
+    await applyCoreMigrations(admin, () => undefined, MIGRATIONS_DIR);
     await admin.query(`
       INSERT INTO agents (slug, name) VALUES ('mira', 'Mira');
       INSERT INTO plugin_sql_grants (plugin_id, ledger, granted_by) VALUES ('${PLUGIN}', '${LEDGER}', 'op'), ('${SIBLING}', 'x', 'op');

@@ -7,7 +7,7 @@ import { uiRouteMountSlug } from '../plugins/builder/codegenUiRoute.js';
 import type { BuildResult } from '../plugins/builder/buildSandbox.js';
 import type { DraftStore } from '../plugins/builder/draftStore.js';
 import type { PreviewCache } from '../plugins/builder/previewCache.js';
-import type { RuntimeSmokeOrchestrator } from '../plugins/builder/runtimeSmokeOrchestrator.js';
+import type { RuntimeSmokeRunner } from '../plugins/builder/runtimeSmokeRunner.js';
 import type {
   PreviewChatEvent,
   PreviewChatService,
@@ -60,12 +60,12 @@ export interface BuilderPreviewDeps {
    *  consumer never sees tsc errors triggered by REBUILD-button or a
    *  chat-turn-driven rebuild — only auto-rebuilds in index.ts emit. */
   bus: SpecEventBus;
-  /** Optional B.9-3 runtime-smoke orchestrator. When provided, fires a
+  /** Optional B.9-3 runtime-smoke agent runtime. When provided, fires a
    *  fire-and-forget smoke pass after every fresh ensureWarm activation;
    *  dedup'd per (draftId, rev) so repeated calls on the cached handle
    *  don't re-trigger. Tests omit it (smoke needs the whole preview
    *  toolkit). */
-  runtimeSmokeOrchestrator?: RuntimeSmokeOrchestrator;
+  runtimeSmokeRunner?: RuntimeSmokeRunner;
   /** Override the per-turn maximum NDJSON time-budget (ms). Default 600s. */
   turnTimeoutMs?: number;
 }
@@ -792,7 +792,7 @@ async function ensureWarmHandle(opts: {
   // B.9-3: runtime smoke after every fresh build, on its own stub instance
   // of the ZIP (#1778). A cache hit built nothing and smokes nothing.
   if (builtZip) {
-    deps.runtimeSmokeOrchestrator?.attemptSmoke({
+    deps.runtimeSmokeRunner?.attemptSmoke({
       rev: handle.rev,
       zipBuffer: builtZip,
       userEmail: email,

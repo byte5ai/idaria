@@ -1,7 +1,7 @@
 /**
  * Public surface of `@idaria/fast-path`. The kernel loads `./plugin.js`
  * (`activate`) via `manifest.lifecycle.entry`; the re-exports are the shared
- * building blocks the canvas orchestrator imports and the `fastLane@1`
+ * building blocks the canvas agent runtime imports and the `fastLane@1`
  * service contract its consumers type against.
  */
 export * from './refreshRecipes.js';

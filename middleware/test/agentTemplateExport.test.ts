@@ -21,7 +21,7 @@ import type { Server } from 'node:http';
 import express from 'express';
 import { parse as parseYaml } from 'yaml';
 
-import type { ChatSessionStore, ConfigStore, OrchestratorRegistry } from '@idaria/orchestrator';
+import type { ChatSessionStore, ConfigStore, AgentRuntimeRegistry } from '@idaria/orchestrator';
 
 import type { Plugin } from '../src/api/admin-v1.js';
 import { templateIdFromSlug } from '../src/agents/agentTemplateExport.js';
@@ -132,7 +132,7 @@ async function harness(identities: Map<string, AgentIdentityRecord>, withIdentit
     '/api/v1/operator/agents',
     createOperatorAgentsRouter({
       getConfigStore: () => store as unknown as ConfigStore,
-      getRegistry: () => ({ reload: () => Promise.resolve() }) as unknown as OrchestratorRegistry,
+      getRegistry: () => ({ reload: () => Promise.resolve() }) as unknown as AgentRuntimeRegistry,
       getChatSessionStore: () => ({}) as unknown as ChatSessionStore,
       getPluginCatalog: () => catalogOf(),
       ...(withIdentityStore ? { getAgentIdentity: () => ({ store: identityStore }) } : {}),

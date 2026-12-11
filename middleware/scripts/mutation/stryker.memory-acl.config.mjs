@@ -10,7 +10,7 @@
  * literals) and the in-memory graph's search methods (too large a file to
  * mutate whole every night).
  *
- * In place, because the orchestrator's tests load its `dist/`: the build runs
+ * In place, because the agent runtime's tests load its `dist/`: the build runs
  * once on the instrumented sources, and each mutant is switched on by
  * Stryker's environment variable in the test processes. Run from
  * `middleware/` on a throwaway checkout:
@@ -40,9 +40,9 @@ export default {
     command: `node scripts/mutation/runUntilRed.mjs --width 2 ${suites.join(' ')}`,
   },
   mutate: [
-    'packages/harness-orchestrator/src/graphNodeAccess.ts',
-    'packages/harness-orchestrator/src/registry/scopedMemoryStore.ts',
-    'packages/harness-orchestrator/src/membersMemory.ts',
+    'packages/harness-agent-runtime/src/graphNodeAccess.ts',
+    'packages/harness-agent-runtime/src/registry/scopedMemoryStore.ts',
+    'packages/harness-agent-runtime/src/membersMemory.ts',
     'src/platform/shieldedNeighbors.ts',
     'src/platform/boundedGraphServices.ts',
     'src/routes/chatSessionAccess.ts',

@@ -10,19 +10,19 @@ import { afterEach, describe, it } from 'node:test';
 import { DeterministicChecker, FactCheckStore, type HardClaim, type OdooReader, type FactCheckPipeline } from '@idaria/fact-check';
 
 import type { ChatStreamEvent } from '../../packages/harness-channel-sdk/src/chatAgent.js';
-import type { Orchestrator } from '../../packages/harness-orchestrator/src/orchestrator.js';
-import { addTurnLabels } from '../../packages/harness-orchestrator/src/discretion/turnLabels.js';
+import type { AgentRuntime } from '../../packages/harness-agent-runtime/src/agentRuntime.js';
+import { addTurnLabels } from '../../packages/harness-agent-runtime/src/discretion/turnLabels.js';
 import { createFactCheckHarness } from '../_helpers/factCheckServiceHarness.js';
 import { approved, blocked } from '../_helpers/factCheckVerdictFixtures.js';
 
-import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
+import { NativeToolRegistry } from '../../packages/harness-agent-runtime/src/nativeToolRegistry.js';
 import {
   ACCESS_SCOPE_TOOL_REFUSAL,
   type ToolAccessAuthority,
-} from '../../packages/harness-orchestrator/src/toolAccessScope.js';
-import { createDiscretionTurnState } from '../../packages/harness-orchestrator/src/discretion/turnLabels.js';
-import { ToolReplayLedger } from '../../packages/harness-orchestrator/src/toolReplayLedger.js';
-import { turnContext } from '../../packages/harness-orchestrator/src/turnContext.js';
+} from '../../packages/harness-agent-runtime/src/toolAccessScope.js';
+import { createDiscretionTurnState } from '../../packages/harness-agent-runtime/src/discretion/turnLabels.js';
+import { ToolReplayLedger } from '../../packages/harness-agent-runtime/src/toolReplayLedger.js';
+import { turnContext } from '../../packages/harness-agent-runtime/src/turnContext.js';
 import {
   HR_RECORDS_TOOL,
   ScopedReadUnavailableError,
@@ -31,7 +31,7 @@ import {
   runInVerificationContext,
   scopedHrReader,
   type VerificationContext,
-} from '../../packages/harness-orchestrator/src/factCheckScope.js';
+} from '../../packages/harness-agent-runtime/src/factCheckScope.js';
 import { runWithCallAudience, setToolAccessAuthority } from '../_helpers/kernelBootHandlesSrc.js';
 import { FactCheckService } from '../_helpers/kernelBuiltHoldersSrc.js';
 
@@ -270,7 +270,7 @@ describe('ADR 0424 — FactCheckService hands HR records to the pipeline only fo
         return [];
       },
     };
-    const orchestrator = {
+    const agentRuntime = {
       agentId: 'hr',
       offeredToolNames: () => new Set(opts.offered),
       takeVerificationContext: () => (opts.withContext ? ctx : undefined),
@@ -280,7 +280,7 @@ describe('ADR 0424 — FactCheckService hands HR records to the pipeline only fo
         await Promise.resolve();
         yield { type: 'done', answer: 'Erika hat 5 Tage genommen.', toolCalls: 1, iterations: 1 };
       },
-    } as unknown as Orchestrator;
+    } as unknown as AgentRuntime;
     const pipeline = {
       verify: async (input: { hrReader?: OdooReader }) => {
         seen.push(input);
@@ -289,7 +289,7 @@ describe('ADR 0424 — FactCheckService hands HR records to the pipeline only fo
         return { status: 'skipped', reason: 'no_trigger', claims: [], latencyMs: 1 };
       },
     } as unknown as FactCheckPipeline;
-    const service = new FactCheckService({ orchestrator, pipeline, enabled: true, mode: 'shadow', log: () => {} });
+    const service = new FactCheckService({ agentRuntime, pipeline, enabled: true, mode: 'shadow', log: () => {} });
     for await (const _ of service.chatStream({ userMessage: 'Wie viele Tage?' })) void _;
     return { seen, kept, ctx, turnOutsideRead, turnInRead };
   }

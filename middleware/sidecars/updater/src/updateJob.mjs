@@ -20,7 +20,7 @@
  *
  * What rollback does NOT undo: schema migrations. The kernel migrations under
  * `middleware/migrations/` are forward-only and are applied automatically at
- * boot by the harness-orchestrator plugin, so a rolled-back image can meet a
+ * boot by the harness-agent-runtime plugin, so a rolled-back image can meet a
  * migrated database. That is documented in docs/upgrading.md as the reason to
  * snapshot the volume before a major bump; it is not something this sidecar
  * can honestly promise away.

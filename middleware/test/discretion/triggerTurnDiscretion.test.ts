@@ -9,7 +9,7 @@
  *  - what only a narrower room may know is still refused as a whole;
  *  - the creating turn's labels are the turn's from its start.
  *
- * Real `Orchestrator`, scripted model, fake retriever and stores.
+ * Real `AgentRuntime`, scripted model, fake retriever and stores.
  */
 
 import assert from 'node:assert/strict';
@@ -18,13 +18,13 @@ import { describe, it } from 'node:test';
 import type { KnowledgeGraph } from '@idaria/plugin-api';
 
 import type { ChatTurnInput } from '../../packages/harness-channel-sdk/src/chatAgent.js';
-import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { type OrchestratorOptions } from '../../packages/harness-orchestrator/src/orchestrator.js';
-import { readersOf, unionLabels, type LabelSet } from '../../packages/harness-orchestrator/src/discretion/labels.js';
-import type { DiscretionPort } from '../../packages/harness-orchestrator/src/discretion/port.js';
+import { NativeToolRegistry } from '../../packages/harness-agent-runtime/src/nativeToolRegistry.js';
+import { type AgentRuntimeOptions } from '../../packages/harness-agent-runtime/src/agentRuntime.js';
+import { readersOf, unionLabels, type LabelSet } from '../../packages/harness-agent-runtime/src/discretion/labels.js';
+import type { DiscretionPort } from '../../packages/harness-agent-runtime/src/discretion/port.js';
 import { scriptedModel, text } from '../_helpers/replayTurnFixture.js';
 import { runWithSeededDiscretion } from '../_helpers/kernelBootHandlesSrc.js';
-import { Orchestrator } from '../_helpers/kernelBuiltHoldersSrc.js';
+import { AgentRuntime } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 const NOTE = 'Das Angebot für ACME geht morgen raus';
 const ROOM = 'telegram:group-1';
@@ -43,7 +43,7 @@ function build(recalledLabels: LabelSet) {
     },
     audit: () => undefined,
   };
-  const orchestrator = new Orchestrator({
+  const agentRuntime = new AgentRuntime({
     provider: model.provider,
     model: 'test',
     maxTokens: 1024,
@@ -65,8 +65,8 @@ function build(recalledLabels: LabelSet) {
     sessionLogger: {
       log: async () => ({ turnExternalId: 'turn-new' }),
     },
-  } as unknown as OrchestratorOptions);
-  return { orchestrator, persisted };
+  } as unknown as AgentRuntimeOptions);
+  return { agentRuntime, persisted };
 }
 
 /** A trigger firing's turn: no origin, no person. */
@@ -78,18 +78,18 @@ describe('a trigger firing is a labelled turn of its conversation (INV-9)', () =
   it('what was said in the room flows back to it; unseeded the room is unknown and it is refused', async () => {
     const recalled = unionLabels([roomLabel]);
     const withSeed = build(recalled);
-    const answer = await seeded(unionLabels([roomLabel]), () => withSeed.orchestrator.chat(firing));
+    const answer = await seeded(unionLabels([roomLabel]), () => withSeed.agentRuntime.chat(firing));
     assert.match(answer.text, /ACME/);
 
     const withoutSeed = build(recalled);
-    const refused = await withoutSeed.orchestrator.chat(firing);
+    const refused = await withoutSeed.agentRuntime.chat(firing);
     assert.equal(refused.text.includes('ACME'), false, 'an unknown room fails closed');
   });
 
   it('what only a narrower room may know is refused as a whole', async () => {
     const narrow = unionLabels([{ kind: 'context', key: 'telegram:dm-ab', readers: readersOf(['a', 'b']) }]);
-    const { orchestrator } = build(narrow);
-    const answer = await seeded(unionLabels([roomLabel]), () => orchestrator.chat(firing));
+    const { agentRuntime } = build(narrow);
+    const answer = await seeded(unionLabels([roomLabel]), () => agentRuntime.chat(firing));
     assert.equal(answer.text.includes('ACME'), false);
     assert.match(answer.text, /nicht alle hier|not everyone here/);
   });
@@ -98,15 +98,15 @@ describe('a trigger firing is a labelled turn of its conversation (INV-9)', () =
     // c joined later; an older turn of the room kept room:{a,b}.
     const olderRoomTurn = { ...roomLabel, readers: readersOf(['a', 'b']) };
     const narrow = unionLabels([{ kind: 'context', key: 'telegram:dm-ab', readers: readersOf(['a', 'b']) }]);
-    const { orchestrator } = build(narrow);
-    const answer = await seeded(unionLabels([roomLabel, olderRoomTurn]), () => orchestrator.chat(firing));
+    const { agentRuntime } = build(narrow);
+    const answer = await seeded(unionLabels([roomLabel, olderRoomTurn]), () => agentRuntime.chat(firing));
     assert.equal(answer.text.includes('ACME'), false, 'c may not know what only a and b may know');
   });
 
   it('a seed for another agent, or a turn with its own origin, is not seeded', async () => {
     const recalled = unionLabels([roomLabel]);
     const other = build(recalled);
-    const refused = await seeded(unionLabels([roomLabel]), () => other.orchestrator.chat(firing), 'someone-else');
+    const refused = await seeded(unionLabels([roomLabel]), () => other.agentRuntime.chat(firing), 'someone-else');
     assert.equal(refused.text.includes('ACME'), false, 'mira takes no seed meant for someone else');
 
     const withOrigin = build(recalled);
@@ -114,14 +114,14 @@ describe('a trigger firing is a labelled turn of its conversation (INV-9)', () =
       ...firing,
       origin: { channelType: 'telegram', scope: { kind: 'conversation', conversationId: 'dm-x' }, conversationType: 'personal', channelConversationId: 'dm-x' },
     } as unknown as ChatTurnInput;
-    const answer = await seeded(unionLabels([roomLabel]), () => withOrigin.orchestrator.chat(input));
+    const answer = await seeded(unionLabels([roomLabel]), () => withOrigin.agentRuntime.chat(input));
     assert.equal(answer.text.includes('ACME'), false, 'a turn with an origin is its own room, not the seed');
   });
 
   it('the creating turn labels are the turn labels from its start', async () => {
     const source = { kind: 'source' as const, system: 'odoo', restricted: true };
-    const { orchestrator, persisted } = build(unionLabels([roomLabel]));
-    await seeded(unionLabels([roomLabel, source]), () => orchestrator.chat(firing));
+    const { agentRuntime, persisted } = build(unionLabels([roomLabel]));
+    await seeded(unionLabels([roomLabel, source]), () => agentRuntime.chat(firing));
     const kept = persisted.get('turn-new');
     assert.ok(kept?.labels.some((l) => l.kind === 'source' && l.system === 'odoo'), 'the creating turn read odoo');
     assert.ok(kept?.labels.some((l) => l.kind === 'context' && l.key === ROOM));

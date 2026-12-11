@@ -21,11 +21,11 @@ import type {
   ChatTurnResult,
   FactCheckResultSummary,
 } from '../packages/harness-channel-sdk/src/chatAgent.js';
-import type { Orchestrator } from '../packages/harness-orchestrator/src/orchestrator.js';
+import type { AgentRuntime } from '../packages/harness-agent-runtime/src/agentRuntime.js';
 import {
   badgeFor,
   mergeBadges,
-} from '../packages/harness-orchestrator/src/factCheckService.js';
+} from '../packages/harness-agent-runtime/src/factCheckService.js';
 import { FactCheckService } from './_helpers/kernelBuiltHoldersSrc.js';
 
 const AMOUNT = {
@@ -117,15 +117,15 @@ async function streamFactCheck(
   verify: () => Promise<FactCheckVerdict>,
 ): Promise<{ summary: FactCheckResultSummary | undefined; logs: string[] }> {
   const logs: string[] = [];
-  const orchestrator = {
+  const agentRuntime = {
     agentId: 'default',
     async *chatStream(): AsyncGenerator<ChatStreamEvent> {
       await Promise.resolve();
       yield { type: 'done', answer: ANSWER, toolCalls: 1, iterations: 1 };
     },
-  } as unknown as Orchestrator;
+  } as unknown as AgentRuntime;
   const service = new FactCheckService({
-    orchestrator,
+    agentRuntime,
     pipeline: { verify } as unknown as FactCheckPipeline,
     enabled: true,
     mode: 'shadow',
@@ -260,7 +260,7 @@ describe('FactCheckService.chat — no resample or retry without evidence', () =
   ): Promise<{ runTurns: number; sa: Awaited<ReturnType<FactCheckService['chat']>> }> {
     let runTurns = 0;
     let verifyCalls = 0;
-    const orchestrator = {
+    const agentRuntime = {
       agentId: 'default',
       markScreeningReentry: (): void => undefined,
       bindToolReplayLedger: () => () => undefined,
@@ -268,7 +268,7 @@ describe('FactCheckService.chat — no resample or retry without evidence', () =
         runTurns += 1;
         return Promise.resolve({ answer: ANSWER, toolCalls: 1, iterations: 1 });
       },
-    } as unknown as Orchestrator;
+    } as unknown as AgentRuntime;
     const pipeline = {
       verify: (): Promise<FactCheckVerdict> => {
         const next = verdicts[Math.min(verifyCalls, verdicts.length - 1)]!;
@@ -277,7 +277,7 @@ describe('FactCheckService.chat — no resample or retry without evidence', () =
       },
     } as unknown as FactCheckPipeline;
     const service = new FactCheckService({
-      orchestrator,
+      agentRuntime,
       pipeline,
       enabled: true,
       mode: 'enforce',

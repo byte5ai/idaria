@@ -53,7 +53,7 @@ export interface OperatorClearedFieldEntry {
 }
 
 /**
- * One tool whose raw result the orchestrator passed through UNINTERNED this
+ * One tool whose raw result the agent runtime passed through UNINTERNED this
  * turn — i.e. the LLM saw real values, not a `[masked]` digest — because
  * the operator set the originating plugin's `_privacy_mode` to `bypass`
  * (Slice 2.5). Surfaced in the receipt so the user sees a transparency
@@ -306,7 +306,7 @@ export interface FactCheckEgressSummary {
 // ---------------------------------------------------------------------------
 // Privacy Shield v4 — Data-Plane Boundary service surface.
 //
-// The orchestrator drives the service through the tool-dispatch seam:
+// The agent runtime drives the service through the tool-dispatch seam:
 //   1. `internToolResultV4` once per raw tool result — interns the rows
 //      server-side, returns the identity-free Digest text.
 //   2. `runV4Tool` for every `v4_*` tool call the LLM composes — runs the
@@ -401,7 +401,7 @@ export interface PrivacyToolResultV4Result {
  * v4 boundary: every tool result it fetches is interned, so its LLM only ever
  * sees `[masked]` and the prose answer it returns has `[masked]` baked in.
  * Re-interning that prose as a fresh dataset would lose the real values for
- * good. Instead the orchestrator tracks the `datasetId`s the helper
+ * good. Instead the agent runtime tracks the `datasetId`s the helper
  * interned and passes them — by reference — to `helperResultV4`, which
  * re-surfaces the digests of those REAL datasets to the parent agent so its
  * `v4_render_answer` resolves ground truth.
@@ -860,10 +860,10 @@ export interface PrivacyShieldService {
     request: PrivacyToolResultV4Request,
   ): Promise<PrivacyToolResultV4Result>;
   /**
-   * Slice 2.5 — record that the orchestrator passed a tool's raw result
+   * Slice 2.5 — record that the agent runtime passed a tool's raw result
    * through unmasked this turn (operator opted into `bypass` for the
    * originating plugin). The entry surfaces in the user-facing receipt
-   * emitted by `finalizeTurn`. Idempotent within a turn: the orchestrator
+   * emitted by `finalizeTurn`. Idempotent within a turn: the agent runtime
    * may call this for every bypassed dispatch and every entry is kept.
    */
   recordBypassedTool(request: PrivacyBypassedToolRequest): Promise<void>;

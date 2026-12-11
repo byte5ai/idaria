@@ -2,8 +2,8 @@
   "$comment": "Allowlist for the omadia -> idaria rebrand (ADR-0362). Read by scripts/rebrand/rebrand-idaria.mjs (what the codemod leaves alone) and by middleware/scripts/check-no-old-brand.mjs (what the CI gate accepts). Every entry carries its reason. 'scope': 'frozen' = neither rewritten nor gated; 'regenerated' = not rewritten by text replacement (a tool regenerates it) but still gated.",
   "tokens": [
     { "pattern": "omadia-audit-checkpoint-v1(?![A-Za-z0-9_])", "reason": "Ed25519 signing domain of stored audit checkpoints (middleware/src/receipts/checkpoints.ts, scripts/verify-audit-export.mjs). Renaming makes every stored checkpoint and the external anchor file unverifiable." },
-    { "pattern": "omadia/dataset-cell-encryption/v1(?![A-Za-z0-9_])", "reason": "HKDF info of encrypted dataset cells (harness-orchestrator/src/datasetCellCrypto.ts). Renaming makes stored cells undecryptable." },
-    { "pattern": "omadia/dataset-link-key/v1(?![A-Za-z0-9_])", "reason": "HKDF info deriving the persisted dataset link-key columns (harness-orchestrator/src/datasetLinkKey.ts). Renaming breaks every stored link key." },
+    { "pattern": "omadia/dataset-cell-encryption/v1(?![A-Za-z0-9_])", "reason": "HKDF info of encrypted dataset cells (harness-agent-runtime/src/datasetCellCrypto.ts). Renaming makes stored cells undecryptable." },
+    { "pattern": "omadia/dataset-link-key/v1(?![A-Za-z0-9_])", "reason": "HKDF info deriving the persisted dataset link-key columns (harness-agent-runtime/src/datasetLinkKey.ts). Renaming breaks every stored link key." },
     { "pattern": "omadia-teams-app:", "reason": "Hash input of stableTeamsAppExternalId (middleware/src/services/teamsAppPackageAssets.ts); the result is stored and keys the idempotent Teams catalog upload. Renaming mints new Teams apps." },
     { "pattern": "omadia-website(?![A-Za-z0-9_])", "reason": "Side repository byte5ai/omadia-website is not renamed yet (owner decision 2026-11-29)." },
     { "pattern": "omadia-byte5-plugins(?![A-Za-z0-9_])", "reason": "Archived plugin monorepo byte5ai/omadia-byte5-plugins is not renamed." },

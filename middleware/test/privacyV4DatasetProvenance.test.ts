@@ -3,7 +3,7 @@
  *
  * A canvas publish by datasetId needs to know WHICH tool call produced the
  * dataset (tool + input as dispatched) and which verbs were applied on the
- * way, so the canvas orchestrator can derive an LLM-free refresh recipe for
+ * way, so the canvas agent runtime can derive an LLM-free refresh recipe for
  * agent-filled tables. Provenance is turn-scoped like the datasets: it never
  * outlives `finalizeTurn`, and only a dataset interned WITH its tool input
  * has one.

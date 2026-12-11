@@ -467,12 +467,12 @@ describe('structured-content sidecar over a real MCP connection (#547 W1-3)', ()
   });
 
   // ── PRIVACY SHIELD ────────────────────────────────────────────────────────
-  // orchestrator.dispatchTool gates BOTH `captureRawToolResult` and Privacy
+  // agentRuntime.dispatchTool gates BOTH `captureRawToolResult` and Privacy
   // Shield masking on `typeof result === 'string'`. A non-string result would
   // silently skip masking, i.e. bypass the shield. Assert the value that
   // actually reaches that branch — the NativeToolHandler's return — is still a
   // string with a sink installed.
-  it('PRIVACY SHIELD: the value reaching the orchestrator masking branch is still a string', async () => {
+  it('PRIVACY SHIELD: the value reaching the agent runtime masking branch is still a string', async () => {
     const seen: McpSidecarPayload[] = [];
     const manager = new McpManager({ structuredSink: (p) => seen.push(p) });
     const handler = mcpNativeHandler(manager, FAKE_CFG, 'get_weather');

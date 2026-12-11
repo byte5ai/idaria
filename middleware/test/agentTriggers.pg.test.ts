@@ -17,10 +17,10 @@ import { Pool } from 'pg';
 
 import { probePgTest } from './_helpers/pgTestDb.js';
 
-import { readersOf, unionLabels } from '../packages/harness-orchestrator/src/discretion/labels.js';
+import { readersOf, unionLabels } from '../packages/harness-agent-runtime/src/discretion/labels.js';
 
-import { ConfigStore } from '../packages/harness-orchestrator/src/registry/configStore.js';
-import { runMultiOrchestratorMigrations } from '../packages/harness-orchestrator/src/registry/migrator.js';
+import { ConfigStore } from '../packages/harness-agent-runtime/src/registry/configStore.js';
+import { applyCoreMigrations } from '../packages/harness-agent-runtime/src/registry/migrator.js';
 import { storeContextChecks } from '../src/triggers/contextChecks.js';
 import type { DataActionResult, StepExecutors, TurnOutcome } from '../src/triggers/triggerChain.js';
 import { TriggerEngine, type OperatorNotice, type SendWindow } from '../src/triggers/triggerEngine.js';
@@ -155,7 +155,7 @@ describe('#2082 agent triggers (pg, migration 0093)', { skip: !pgAvailable }, ()
     await bootstrap.query(`CREATE SCHEMA ${SCHEMA}`);
     await bootstrap.end();
     pool = new Pool({ connectionString: PG_URL, max: 8, options: `-c search_path=${SCHEMA},public` });
-    await runMultiOrchestratorMigrations(pool, () => undefined, MIGRATIONS_DIR);
+    await applyCoreMigrations(pool, () => undefined, MIGRATIONS_DIR);
     // The CI schema job applies everything twice.
     await pool.query(await readFile(resolve(MIGRATIONS_DIR, '0093_agent_triggers.sql'), 'utf8'));
     const config = new ConfigStore(pool);

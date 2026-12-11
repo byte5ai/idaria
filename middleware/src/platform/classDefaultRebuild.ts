@@ -1,13 +1,13 @@
 /**
  * #1359 — rebuild the LLM plugins whose class-ref model moved under them.
  *
- * The orchestrator, fact check and extras resolve their configured model ref
+ * The agent runtime, fact check and extras resolve their configured model ref
  * ONCE, in `activate()` (`resolveConfiguredModel`). A class ref
- * (`class:frontier`, the orchestrator's default) resolves to whatever the
+ * (`class:frontier`, the agent runtime's default) resolves to whatever the
  * catalog names as that class's default at that moment. At boot the plugins
  * activate on the built-in seed, and the fire-and-forget discovery run lands a
  * fraction of a second later with the vendor's real defaults — so after every
- * restart the orchestrator ran on the seed's frontier model (`claude-opus-5`)
+ * restart the agent runtime ran on the seed's frontier model (`claude-opus-5`)
  * instead of the discovered one (`claude-opus-5-5`), until some admin save
  * happened to reactivate it.
  *
@@ -19,18 +19,18 @@
  * ref. A plugin that activated AFTER the discovery run (the run finished
  * first) carries the current generation and is left alone. The rebuild order
  * is the capture order (`rebuildOrder`): extras and fact check before the
- * orchestrator that captures them.
+ * agent runtime that captures them.
  *
  * #1083 shipped and then withdrew an automatic reactivation like this one,
- * for four reasons that no longer hold: a reactivated orchestrator lost its
+ * for four reasons that no longer hold: a reactivated agent runtime lost its
  * domain tools (re-bound on every activation since #1406, key-less boot
  * included); a late boot run could race the kernel's hydration (`ready`
  * gates every rebuild); a failed activation was logged as success (the status
  * is read after each rebuild); and rebuilding the fact check or extras alone
- * changed nothing for the orchestrator holding them (`rebuildOrder`).
+ * changed nothing for the agent runtime holding them (`rebuildOrder`).
  */
 import { isClassRef } from '@idaria/llm-provider';
-import { DEFAULT_ORCHESTRATOR_MODEL } from '@idaria/orchestrator';
+import { DEFAULT_AGENT_RUNTIME_MODEL } from '@idaria/orchestrator';
 
 import type { InstalledRegistry } from '../plugins/installedRegistry.js';
 import {
@@ -44,7 +44,7 @@ import { rebuildOrder } from './providerDependents.js';
 /** A plugin's own model default when its model keys are unset. Only class refs
  *  matter here; the fact check and extras default to concrete vendor ids. */
 const CLASS_REF_DEFAULTS: Readonly<Record<string, string>> = {
-  '@idaria/orchestrator': DEFAULT_ORCHESTRATOR_MODEL,
+  '@idaria/orchestrator': DEFAULT_AGENT_RUNTIME_MODEL,
 };
 
 export interface ClassDefaultRebuildDeps {

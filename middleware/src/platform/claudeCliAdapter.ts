@@ -235,7 +235,7 @@ function spawnClaude(
   cliVersion: string | undefined,
   cliBin: string,
 ): Promise<LlmResponse> {
-  // #1007 — argv and gate come from the orchestrator package, the same source
+  // #1007 — argv and gate come from the agent runtime package, the same source
   // the chat path uses, so a flag cannot be present on one spawn site and
   // missing on the other. No `allowedTools`: nothing is pre-approved here
   // because this path serves no tools at all.
@@ -343,7 +343,7 @@ function spawnClaude(
         source: CLI_COMPLETION_USAGE_SOURCE,
         model: req.model,
         // #1098 — the subscription runtime. Turn attribution stays ambient,
-        // so these rows are NULL-attributed outside an orchestrator turn.
+        // so these rows are NULL-attributed outside an agent runtime turn.
         provider: 'claude-cli',
         inputTokens: usage.inputTokens,
         outputTokens: usage.outputTokens,

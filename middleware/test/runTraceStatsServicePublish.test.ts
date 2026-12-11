@@ -14,14 +14,14 @@ import type { EntityRefBus, PluginContext } from '@idaria/plugin-api';
 
 import { InMemoryMemoryStore } from '../packages/harness-memory/src/inMemoryMemoryStore.js';
 import { InMemoryKnowledgeGraph } from '../packages/harness-knowledge-graph-inmemory/src/inMemoryKnowledgeGraph.js';
-import { CaptureFilter } from '../packages/harness-orchestrator-extras/src/captureFilter.js';
-import { CaptureFilteringKnowledgeGraph } from '../packages/harness-orchestrator-extras/src/captureFilteringKnowledgeGraph.js';
+import { CaptureFilter } from '../packages/harness-agent-runtime-extras/src/captureFilter.js';
+import { CaptureFilteringKnowledgeGraph } from '../packages/harness-agent-runtime-extras/src/captureFilteringKnowledgeGraph.js';
 import { NativeToolRegistry } from '@idaria/orchestrator/dist/nativeToolRegistry.js';
 import {
   activate,
   LLM_PROVIDER_POOL_SERVICE,
   type ChatAgentBundle,
-  type OrchestratorPluginHandle,
+  type AgentRuntimePluginHandle,
 } from '@idaria/orchestrator/dist/plugin.js';
 import {
   RunTraceOutcomeStats,
@@ -33,8 +33,8 @@ import { registerBuiltinProvidersIntoOverlay } from './_helpers/builtinProviders
 
 /**
  * #1082 — the PUBLISH pin. `adminRunTraceRoute.test.ts` drives the route with a
- * hand-held tally and `buildOrchestrator.test.ts` pins that every built Agent
- * shares `deps.runTraceStats`; neither notices when the orchestrator plugin
+ * hand-held tally and `buildAgentRuntime.test.ts` pins that every built Agent
+ * shares `deps.runTraceStats`; neither notices when the agent runtime plugin
  * stops publishing that tally. The route would then answer 503 forever, with
  * every other test green. So here the REAL `activate()` runs against a real
  * `ServiceRegistry`, and the admin route is wired exactly as `src/index.ts`
@@ -43,7 +43,7 @@ import { registerBuiltinProvidersIntoOverlay } from './_helpers/builtinProviders
 
 const TOKEN = 'test-admin-token';
 const services = new ServiceRegistry();
-let handle: OrchestratorPluginHandle;
+let handle: AgentRuntimePluginHandle;
 let server: Server;
 let base: string;
 
@@ -129,8 +129,8 @@ after(async () => {
   clearExternalModels();
 });
 
-describe('#1082 orchestrator publishes its run-trace tally', () => {
-  it('the route answers 503 until the orchestrator is active', async () => {
+describe('#1082 agent runtime publishes its run-trace tally', () => {
+  it('the route answers 503 until the agent runtime is active', async () => {
     const { status } = await getRunTrace();
     assert.equal(status, 503);
   });

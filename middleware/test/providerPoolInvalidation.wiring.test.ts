@@ -87,11 +87,11 @@ describe('#1080 boot wiring — the kernel provider pool follows vault writes', 
       'secretVault.onWrite((event) => {',
       'const reactivateAgent = ',
     );
-    assert.match(listener, /event\.scope !== ORCHESTRATOR_SECRET_SOURCE/);
+    assert.match(listener, /event\.scope !== AGENT_RUNTIME_SECRET_SOURCE/);
     assert.match(listener, /sharedAnthropicClientRefresher\.refresh\(\)/);
     assert.match(
       src,
-      /readVaultKey: \(\) =>\s*readProviderApiKey\(\s*\(k\) => secretVault\.get\(ORCHESTRATOR_SECRET_SOURCE, k\)/,
+      /readVaultKey: \(\) =>\s*readProviderApiKey\(\s*\(k\) => secretVault\.get\(AGENT_RUNTIME_SECRET_SOURCE, k\)/,
     );
   });
 });

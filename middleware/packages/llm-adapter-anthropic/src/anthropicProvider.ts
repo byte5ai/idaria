@@ -3,7 +3,7 @@
  *
  * All `@anthropic-ai/sdk` knowledge of the middleware is meant to end up
  * HERE (phase 2 of docs/plans/llm-provider-interface-plan.md migrates the
- * orchestrator/streaming call-sites onto this adapter): message/content
+ * agent runtime/streaming call-sites onto this adapter): message/content
  * mapping, `cache_control`, stop_reason normalisation, and the retryable
  * error taxonomy that `streaming.ts` historically owned.
  */
@@ -663,7 +663,7 @@ function toRequestOptions(
 
 // ---------------------------------------------------------------------------
 // Error classification — semantics ported from the historical
-// `isRetryableStreamError()` in harness-orchestrator/src/streaming.ts:
+// `isRetryableStreamError()` in harness-agent-runtime/src/streaming.ts:
 // nested ({type:'error',error:{type}}), flattened ({type}), and raw
 // message-text shapes all occur in practice.
 // ---------------------------------------------------------------------------
@@ -747,7 +747,7 @@ export function classifyAnthropicError(err: unknown): LlmErrorClassification {
  * model, and lower for the models in the SDK's internal, unexported
  * `MODEL_NONSTREAMING_TOKENS` table (8192 for the Opus 4 / 4.1 entries).
  * 8192 sits under both, so the adapter need not mirror that table; every
- * smaller request keeps the plain call shape it always had. The orchestrator
+ * smaller request keeps the plain call shape it always had. The agent runtime
  * budget (32 000) and the helper budget (16 000) both stream (#1210).
  */
 const MAX_UNSTREAMED_TOKENS = 8192;
@@ -811,7 +811,7 @@ export function createAnthropicProvider(
       forcedToolChoice: true,
       // #1211 — the Messages API honours `tool_choice: { type: 'none' }`
       // (`effectiveToolChoice` passes it through unchanged), so the
-      // orchestrator's finalize pass keeps the full tool list, and with it the
+      // agent runtime's finalize pass keeps the full tool list, and with it the
       // cached prefix, instead of sending none.
       toolChoiceNone: true,
       parallelToolCalls: true,

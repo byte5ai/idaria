@@ -10,8 +10,8 @@ import { describe, it } from 'node:test';
 
 import { MCP_AUTH_PROMPT_PREFIX } from '@idaria/plugin-api';
 
-import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { turnContext, today } from '../packages/harness-orchestrator/src/turnContext.js';
+import { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
+import { turnContext, today } from '../packages/harness-agent-runtime/src/turnContext.js';
 import { recordMcpAuthPrompt } from './_helpers/kernelBootHandlesSrc.js';
 import { ToolDispatchService } from './_helpers/kernelBuiltHoldersSrc.js';
 

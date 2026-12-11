@@ -7,7 +7,7 @@
  * `fact-check` event.
  *
  * Drives the REAL `createApiChatRouter` over a REAL `FactCheckService`; only
- * the orchestrator (a scripted stream) and the pipeline are stubbed.
+ * the agent runtime (a scripted stream) and the pipeline are stubbed.
  */
 
 import { strict as assert } from 'node:assert';
@@ -22,7 +22,7 @@ import { createAuditLog } from '../../packages/harness-api-key-auth/src/auditLog
 import { createRateLimiter } from '../../packages/harness-api-key-auth/src/rateLimiter.js';
 import type { ChatStreamEvent } from '../../packages/harness-channel-sdk/src/chatAgent.js';
 import { createApiChatRouter } from '../../packages/harness-channel-api/src/chatRouter.js';
-import type { Orchestrator } from '../../packages/harness-orchestrator/src/orchestrator.js';
+import type { AgentRuntime } from '../../packages/harness-agent-runtime/src/agentRuntime.js';
 import { createInProcessClient } from '../support/inProcessHttp.js';
 import { AMOUNT_TEXT, approved, blocked } from '../_helpers/factCheckVerdictFixtures.js';
 import { createFakeSecrets } from './testSecrets.js';
@@ -33,7 +33,7 @@ const ANSWER = `Der Umsatz beträgt ${AMOUNT_TEXT}.`;
 async function enforcedWire(verdict: FactCheckVerdict): Promise<Record<string, unknown>[]> {
   const secrets = createFakeSecrets();
   const apiKeys = createApiKeyStore(secrets);
-  const orchestrator = {
+  const agentRuntime = {
     agentId: 'default',
     // A contradiction buys one correction retry over the first run's results;
     // the scripted turn runs no tools and answers the same again.
@@ -46,9 +46,9 @@ async function enforcedWire(verdict: FactCheckVerdict): Promise<Record<string, u
       yield { type: 'text_delta', text: `${AMOUNT_TEXT}.` };
       yield { type: 'done', answer: ANSWER, toolCalls: 0, iterations: 1 };
     },
-  } as unknown as Orchestrator;
+  } as unknown as AgentRuntime;
   const service = new FactCheckService({
-    orchestrator,
+    agentRuntime,
     pipeline: { verify: () => Promise.resolve(verdict) } as unknown as FactCheckPipeline,
     enabled: true,
     mode: 'enforce',

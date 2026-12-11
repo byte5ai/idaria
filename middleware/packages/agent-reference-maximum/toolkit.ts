@@ -183,7 +183,7 @@ export function createToolkit(opts: ToolkitOptions): Toolkit {
         'case-insensitive Substring über Body und Title. Nutze das Tool, wenn der ' +
         'Nutzer nach Notizen zu einer Person fragt. Bei Mehrdeutigkeit (≥2 ' +
         'Matches) rät das Tool nicht, sondern meldet die Treffer als ' +
-        '`_pendingClarifyingQuestion`. Ruft der Orchestrator das Tool selbst auf und ' +
+        '`_pendingClarifyingQuestion`. Ruft die Agentenlaufzeit das Tool selbst auf und ' +
         'interniert der Privacy Shield das Ergebnis nicht, beendet er den Turn ' +
         'und rendert eine Auswahl-Smart-Card. Kommt keine Karte, frag den Nutzer, ' +
         'welche Notiz er meint — rate nie.',
@@ -200,7 +200,7 @@ export function createToolkit(opts: ToolkitOptions): Toolkit {
           log('query_notes_by_person', { needle, count: matches.length });
           return { ok: true, matches: matches.map((n) => ({ noteId: n.id, title: n.title })) };
         }
-        // Ambiguity → emit _pendingClarifyingQuestion. The orchestrator short-circuits
+        // Ambiguity → emit _pendingClarifyingQuestion. The agent runtime short-circuits
         // the turn and renders a Smart-Card; a click fires a new turn with the
         // chosen value as the user message.
         log('query_notes_by_person ambiguous → _pendingClarifyingQuestion', { count: matches.length });

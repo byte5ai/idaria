@@ -15,7 +15,7 @@ import { InMemoryKnowledgeGraph } from '@idaria/knowledge-graph-inmemory';
 import { InMemoryMemoryStore, MemoryToolHandler } from '@idaria/memory';
 import { ContextRetriever } from '@idaria/orchestrator-extras';
 
-import { turnContext } from '../../packages/harness-orchestrator/src/turnContext.js';
+import { turnContext } from '../../packages/harness-agent-runtime/src/turnContext.js';
 import {
   parseLabelSet,
   readersOf,
@@ -24,21 +24,21 @@ import {
   UNKNOWN_READERS,
   type DiscretionLabel,
   type LabelSet,
-} from '../../packages/harness-orchestrator/src/discretion/labels.js';
-import { checkFlow, violationSummary } from '../../packages/harness-orchestrator/src/discretion/flowRule.js';
-import type { DiscretionPort, LabelSubjectKind } from '../../packages/harness-orchestrator/src/discretion/port.js';
+} from '../../packages/harness-agent-runtime/src/discretion/labels.js';
+import { checkFlow, violationSummary } from '../../packages/harness-agent-runtime/src/discretion/flowRule.js';
+import type { DiscretionPort, LabelSubjectKind } from '../../packages/harness-agent-runtime/src/discretion/port.js';
 import {
   createDiscretionTurnState,
   currentDiscretion,
   currentTurnLabels,
   peopleEgressDecision,
-} from '../../packages/harness-orchestrator/src/discretion/turnLabels.js';
-import { LabelledMemoryStore } from '../../packages/harness-orchestrator/src/discretion/labelledMemoryStore.js';
+} from '../../packages/harness-agent-runtime/src/discretion/turnLabels.js';
+import { LabelledMemoryStore } from '../../packages/harness-agent-runtime/src/discretion/labelledMemoryStore.js';
 import {
   subjectsWithoutTeamBasis,
   TEAM_KNOWLEDGE_LEFT_OUT_NOTICE,
   TeamKnowledgeUnavailableError,
-} from '../../packages/harness-orchestrator/src/discretion/teamKnowledge.js';
+} from '../../packages/harness-agent-runtime/src/discretion/teamKnowledge.js';
 import {
   createConsultationBroker,
   readThroughTeam,
@@ -47,14 +47,14 @@ import {
 import { webIdentityDelivery } from '../_helpers/contributionDelivery.js';
 import {
   AnswerRecordGate,
-} from '../../packages/harness-orchestrator/src/identityGuard/answerRecordGate.js';
+} from '../../packages/harness-agent-runtime/src/identityGuard/answerRecordGate.js';
 import {
   IdentityGuard,
   MAX_TEAM_KNOWLEDGE_CHARS,
   MAX_TEAM_KNOWLEDGE_PIECES,
   type IdentityJudgeRequest,
-} from '../../packages/harness-orchestrator/src/identityGuard/guard.js';
-import { createLlmIdentityJudge } from '../../packages/harness-orchestrator/src/identityGuard/llmJudge.js';
+} from '../../packages/harness-agent-runtime/src/identityGuard/guard.js';
+import { createLlmIdentityJudge } from '../../packages/harness-agent-runtime/src/identityGuard/llmJudge.js';
 import { runAsConsultation } from '../_helpers/kernelBootHandles.js';
 import { runWithAnswerRecordGate } from '../_helpers/kernelBootHandlesSrc.js';
 

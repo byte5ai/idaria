@@ -11,13 +11,13 @@ import * as channelSdk from '@idaria/channel-sdk';
 import { DiagramService } from '@idaria/diagrams';
 import { buildCorrectionPrompt, detectFailureReplay, type FactCheckVerdict } from '@idaria/fact-check';
 
-import { createAttachmentKeyCheck } from '../packages/harness-orchestrator/src/attachmentReaderFactory.js';
-import type { AttachmentBindingStore } from '../packages/harness-orchestrator/src/attachmentBinding.js';
-import { withAgentTurnExecution } from '../packages/harness-orchestrator/src/agentTurnExecution.js';
-import { withSpeaker } from '../packages/harness-orchestrator/src/management/speakingChatAgent.js';
-import { TranscribeRecordingTool } from '../packages/harness-orchestrator/src/tools/transcribeRecordingTool.js';
-import { withholdThrownToolError } from '../packages/harness-orchestrator/src/toolErrorRedaction.js';
-import { turnContext } from '../packages/harness-orchestrator/src/turnContext.js';
+import { createAttachmentKeyCheck } from '../packages/harness-agent-runtime/src/attachmentReaderFactory.js';
+import type { AttachmentBindingStore } from '../packages/harness-agent-runtime/src/attachmentBinding.js';
+import { withAgentTurnExecution } from '../packages/harness-agent-runtime/src/agentTurnExecution.js';
+import { withSpeaker } from '../packages/harness-agent-runtime/src/management/speakingChatAgent.js';
+import { TranscribeRecordingTool } from '../packages/harness-agent-runtime/src/tools/transcribeRecordingTool.js';
+import { withholdThrownToolError } from '../packages/harness-agent-runtime/src/toolErrorRedaction.js';
+import { turnContext } from '../packages/harness-agent-runtime/src/turnContext.js';
 import {
   currentUploadIngest,
   maskUploadNames,
@@ -26,13 +26,13 @@ import {
   uploadIngestDeciderOf,
   uploadsWithheldFromModel,
   withUploadNamesMasked,
-} from '../packages/harness-orchestrator/src/uploadIngest.js';
-import * as orchestratorPackage from '@idaria/orchestrator';
+} from '../packages/harness-agent-runtime/src/uploadIngest.js';
+import * as agentRuntimePackage from '@idaria/orchestrator';
 
 import { agentTemplateFromAgent } from '../src/agents/agentTemplateExport.js';
 import { channelResolverFacade } from '../src/channels/pluginServiceFacades.js';
 import { readAgentTemplates } from '../src/plugins/agentTemplateManifest.js';
-import { routineOrchestratorOf } from '../src/plugins/routines/routineOrchestrator.js';
+import { routineAgentRuntimeOf } from '../src/plugins/routines/routineAgentRuntime.js';
 import { runCallWithUploadIngest, runTurnWithUploadIngest, runWithUploadIngest } from './_helpers/kernelBootHandlesSrc.js';
 import { wrapChatAgentWithUploadIngest } from './_helpers/kernelBuiltHoldersSrc.js';
 
@@ -112,7 +112,7 @@ describe('ADR-0433 · gap 2: the name net on tool results', () => {
   });
 
   it('masks a file of an earlier message a kernel service handed out on this turn as [file]', () => {
-    const { noteUploadNameHandedOut } = orchestratorPackage;
+    const { noteUploadNameHandedOut } = agentRuntimePackage;
     assert.equal(maskUploadNames('Apotheke_0112.jpg sent', [], ['Apotheke_0112.jpg']), '[file] sent');
     // Outside an off turn noting a name does nothing.
     noteUploadNameHandedOut('Apotheke_0112.jpg');
@@ -161,11 +161,11 @@ describe('ADR-0433 · gap 2: the name net on tool results', () => {
 describe('ADR-0433 · an agent without a decision fails closed', () => {
   it('a chat agent that lost the decider answers off, logged', async () => {
     const lines: string[] = [];
-    const decide = orchestratorPackage.uploadIngestDeciderOrClosed({} as ChatAgent, 'test', (l) => lines.push(l));
+    const decide = agentRuntimePackage.uploadIngestDeciderOrClosed({} as ChatAgent, 'test', (l) => lines.push(l));
     assert.equal(await decide(), 'off');
     assert.equal(lines.length, 1);
-    const kept = orchestratorPackage.wrapChatAgentWithUploadIngest({ chat: async () => ({ text: '' }) } as unknown as ChatAgent, on);
-    assert.equal(await orchestratorPackage.uploadIngestDeciderOrClosed(kept, 'test', (l) => lines.push(l))(), 'on');
+    const kept = agentRuntimePackage.wrapChatAgentWithUploadIngest({ chat: async () => ({ text: '' }) } as unknown as ChatAgent, on);
+    assert.equal(await agentRuntimePackage.uploadIngestDeciderOrClosed(kept, 'test', (l) => lines.push(l))(), 'on');
     assert.equal(lines.length, 1);
   });
 });
@@ -175,7 +175,7 @@ describe('ADR-0433 · the block on an off turn', () => {
     const { attachmentsInfoBlock } = channelSdk;
     const first = attachmentsInfoBlock([{ fileName: 'alt.pdf', contentType: 'application/pdf', storageKey: 'teams/a1' }]);
     const second = attachmentsInfoBlock([{ fileName: 'neu.pdf', contentType: 'application/pdf', storageKey: 'teams/a2' }]);
-    const { input } = orchestratorPackage.withheldUploadsInput({ userMessage: `zitiert${first}\n\nneu${second}` } as ChatTurnInput);
+    const { input } = agentRuntimePackage.withheldUploadsInput({ userMessage: `zitiert${first}\n\nneu${second}` } as ChatTurnInput);
     assert.ok(!input.userMessage.includes('alt.pdf'), input.userMessage);
     assert.ok(!input.userMessage.includes('teams/a1'), input.userMessage);
     assert.ok(!input.userMessage.includes('neu.pdf'), input.userMessage);
@@ -192,17 +192,17 @@ describe('ADR-0433 · the block on an off turn', () => {
 
 describe('ADR-0433 · gap 3: a routine’s direct runTurn', () => {
   it('runs under the agent’s decision: the instruction, recorded off', async () => {
-    // `routineOrchestrator.ts` imports the package build: wrap and read with it.
+    // `routineAgentRuntime.ts` imports the package build: wrap and read with it.
     const seen: { input: ChatTurnInput; withheld: boolean }[] = [];
     const raw = {
       runTurn: async (input: ChatTurnInput) => {
-        seen.push({ input, withheld: orchestratorPackage.uploadsWithheldFromModel() });
+        seen.push({ input, withheld: agentRuntimePackage.uploadsWithheldFromModel() });
         return { answer: 'ok', toolCalls: 0, iterations: 0 };
       },
       expandDegradedResult: (r: unknown) => r,
     };
-    const bundle = { agent: orchestratorPackage.wrapChatAgentWithUploadIngest(innerAgent(), off), raw } as never;
-    await routineOrchestratorOf(bundle, 'beleg')?.runTurn({ userMessage: 'Wochenbericht' } as ChatTurnInput);
+    const bundle = { agent: agentRuntimePackage.wrapChatAgentWithUploadIngest(innerAgent(), off), raw } as never;
+    await routineAgentRuntimeOf(bundle, 'beleg')?.runTurn({ userMessage: 'Wochenbericht' } as ChatTurnInput);
     assert.equal(seen[0]?.withheld, true);
     assert.ok(seen[0]?.input.fixedSystemHint?.includes(UPLOADS_WITHHELD_INSTRUCTION));
   });

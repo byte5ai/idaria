@@ -3,7 +3,7 @@
  * outcomes: a DEGRADED answer (a tool committed, a later step threw) is never
  * taken as a result and never repeated; a failed turn (`ChatTurnError`) keeps
  * its original detail in operator records only, joined by its reference.
- * The orchestrator side is pinned in `orchestrator/chatFailureContract.test.ts`.
+ * The agent runtime side is pinned in `agent runtime/chatFailureContract.test.ts`.
  */
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
@@ -15,15 +15,15 @@ import {
   type SemanticAnswer,
 } from '@idaria/channel-sdk';
 import type { Step } from '@idaria/conductor-core';
-import { unionLabels, type ConsultRequest, type OrchestratorRegistry, readersOf, turnContext } from '@idaria/orchestrator';
+import { unionLabels, type ConsultRequest, type AgentRuntimeRegistry, readersOf, turnContext } from '@idaria/orchestrator';
 import type { AgentSpeaker } from '@idaria/plugin-api';
 
 import {
   AnswerDetailsMemory,
   withAnswerDetailsRecall,
-} from '../packages/harness-orchestrator/src/answerDetailsRecall.js';
-import { IdentityGuard } from '../packages/harness-orchestrator/src/identityGuard/guard.js';
-import { AgentAnswerEmitter, TemplateRegistry } from '../packages/harness-orchestrator/src/management/answerEmitter.js';
+} from '../packages/harness-agent-runtime/src/answerDetailsRecall.js';
+import { IdentityGuard } from '../packages/harness-agent-runtime/src/identityGuard/guard.js';
+import { AgentAnswerEmitter, TemplateRegistry } from '../packages/harness-agent-runtime/src/management/answerEmitter.js';
 import { ConductorBuilderAgent } from '../src/conductor/builderAgent.js';
 import { AgentStepIncompleteError, RealStepEffects } from '../src/conductor/realStepEffects.js';
 import { runErrorFromThrow } from '../src/conductor/runError.js';
@@ -135,7 +135,7 @@ describe('ADR-0404 kernel callers: a degraded turn is no result and is not repea
     const { agent, calls } = answering(DEGRADED);
     const registry = {
       get: (s: string) => (s === 'lena' ? { agent: { slug: 'lena', id: 'id-lena' }, built: { bundle: { agent } } } : undefined),
-    } as unknown as OrchestratorRegistry;
+    } as unknown as AgentRuntimeRegistry;
     const effects = new RealStepEffects({ getRegistry: () => registry });
     const step = { id: 'ask', kind: 'agent', agentId: 'lena', prompt: 'do it' } as unknown as Step;
     await assert.rejects(
@@ -164,7 +164,7 @@ describe('ADR-0404 kernel callers: a degraded turn is no result and is not repea
     const registry = {
       instanceDefaultSlug: () => 'assistant',
       get: () => ({ built: { bundle: { agent } } }),
-    } as unknown as OrchestratorRegistry;
+    } as unknown as AgentRuntimeRegistry;
     const builder = new ConductorBuilderAgent({ getRegistry: () => registry });
     await assert.rejects(() => builder.runTurn({ viewer: 'operator', message: 'hi' }), /did not finish after tools had already run \(tool_a\), reference ref-404/);
     assert.equal(calls(), 1);
@@ -280,7 +280,7 @@ describe('ADR-0404 trigger firings', () => {
 describe('ADR-0404 operator status card', () => {
   it('shows the original detail and the reference of a failed turn', () => {
     const outcome = classifyTurnError(failed());
-    assert.equal(outcome.errorCode, 'orchestrator_failure');
+    assert.equal(outcome.errorCode, 'agent_runtime_failure');
     assert.match(outcome.errorMessage ?? '', /upstream 529 overloaded/);
     assert.match(outcome.errorMessage ?? '', /ref-500/);
   });

@@ -9,7 +9,7 @@ import type { CoreApi } from './coreApi.js';
  * WhatsApp, Discord, custom webhooks, …). Each channel package implements
  * `ChannelPlugin`; the core hands it a `PluginContext` (secrets + config via
  * dependency-chain resolution) and a `CoreApi` (the handle the channel uses
- * to drive orchestrator turns + register routes).
+ * to drive agent runtime turns + register routes).
  *
  * Agents stay channel-agnostic: they never see the `ChannelUserRef` or the
  * native event payload. Channel-native rendering (Adaptive Card, Block Kit,

@@ -10,7 +10,7 @@ import type {
   KnowledgeGraph,
 } from '@idaria/plugin-api';
 
-import { createBulkInconsistencyService } from '../packages/harness-orchestrator-extras/src/bulkInconsistency.js';
+import { createBulkInconsistencyService } from '../packages/harness-agent-runtime-extras/src/bulkInconsistency.js';
 
 /**
  * Slice 9.5 — Bulk Inconsistency Detect.

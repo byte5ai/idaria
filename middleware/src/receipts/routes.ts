@@ -5,7 +5,7 @@
  * posture as the Conductor's operator API — mounting happens at the caller,
  * `middleware/src/index.ts`, which owns the auth middleware).
  *
- * Read-only by design: rows are written solely by the orchestrator's turn
+ * Read-only by design: rows are written solely by the agent runtime's turn
  * path. Query params are validated at the boundary; the receipt payload is
  * PII-free by construction, so no masking is owed on this surface.
  *

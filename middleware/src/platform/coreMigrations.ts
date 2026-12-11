@@ -1,7 +1,7 @@
 import { Pool } from 'pg';
 
 import { isTransientDbError, scramOnlyPoolOptions } from '@idaria/knowledge-graph-neon';
-import { runMultiOrchestratorMigrations } from '@idaria/orchestrator';
+import { applyCoreMigrations } from '@idaria/orchestrator';
 
 /**
  * Core's own base schema, applied by core (#796, epic #470 C9 / G3).
@@ -12,14 +12,14 @@ import { runMultiOrchestratorMigrations } from '@idaria/orchestrator';
  * `0046_plugin_public_path_grants.sql` (C4's operator-consent table for
  * plugin public paths) and `0047_plugin_sql_grants.sql` (C7's operator-consent
  * table for plugin SQL access). Its only production caller was the
- * harness-orchestrator plugin's `activate()`, several hundred lines after an
+ * harness-agent-runtime plugin's `activate()`, several hundred lines after an
  * early return:
  *
  *     const provider = await resolveLlmProvider(...);
  *     if (!provider) return { async close() {...} };   // <- ledger never runs
  *
  * So on a deployment with no LLM provider key, core had no schema. Not a
- * degraded one — none. `_multi_orchestrator_migrations` did not exist,
+ * degraded one — none. `_core_migrations` did not exist,
  * neither grant table existed, and recording either consent was structurally
  * impossible. The failure was silent by construction: nothing logged a
  * migration error because no migration was ever attempted.
@@ -44,17 +44,17 @@ import { runMultiOrchestratorMigrations } from '@idaria/orchestrator';
  *
  * IDEMPOTENCE
  * -----------
- * `runMultiOrchestratorMigrations` reads its ledger first and takes the
- * `_multi_orchestrator_migrations` advisory lock only when there is work owed,
- * so the steady-state boot is one SELECT and the orchestrator's own later call
+ * `applyCoreMigrations` reads its ledger first and takes the
+ * `_core_migrations` advisory lock only when there is work owed,
+ * so the steady-state boot is one SELECT and the agent runtime's own later call
  * is a no-op second pass. Multiple replicas booting together serialise on the
  * same lock they always did.
  *
  * LOCK CONTENTION
  * ---------------
  * The migrator gives up on the advisory lock after
- * `MULTI_ORCH_MIGRATION_LOCK_WAIT_MS` (2s) and throws. That budget was sized
- * for its ORIGINAL call site — inside the orchestrator plugin's `activate()`,
+ * `CORE_MIGRATION_LOCK_WAIT_MS` (2s) and throws. That budget was sized
+ * for its ORIGINAL call site — inside the agent runtime plugin's `activate()`,
  * which `ToolPluginRuntime` hard-caps at 10s, and where the throw was caught
  * per-plugin: `activateAllInstalled` logged it, marked that one plugin
  * errored, and boot continued. The wording ("timed out") was even chosen so
@@ -124,7 +124,7 @@ export interface CoreMigrationsOptions {
   readonly createPool?: ((connectionString: string) => Pool) | undefined;
   /**
    * Migration-runner seam. Defaults to the real
-   * `runMultiOrchestratorMigrations`; overridden in tests that need to drive
+   * `applyCoreMigrations`; overridden in tests that need to drive
    * the lock-contention retry without racing two real boots against one
    * database.
    */
@@ -159,7 +159,7 @@ function isLockContentionError(err: unknown): boolean {
   return (
     err instanceof Error &&
     err.message.includes(
-      'waiting for the _multi_orchestrator_migrations advisory lock',
+      'waiting for the _core_migrations advisory lock',
     )
   );
 }
@@ -215,7 +215,7 @@ export async function runCoreMigrations(
         ...scramOnlyPoolOptions(),
       }));
 
-  const runMigrations = opts.runMigrations ?? runMultiOrchestratorMigrations;
+  const runMigrations = opts.runMigrations ?? applyCoreMigrations;
 
   const pause = opts.sleep ?? sleep;
   const pool = createPool(databaseUrl);

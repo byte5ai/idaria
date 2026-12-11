@@ -26,7 +26,7 @@ import type {
   MergeCandidateDetectorService,
 } from '@idaria/plugin-api';
 
-import { createBulkMergeDetectService } from '../../packages/harness-orchestrator-extras/src/bulkMergeDetect.js';
+import { createBulkMergeDetectService } from '../../packages/harness-agent-runtime-extras/src/bulkMergeDetect.js';
 
 const TENANT = 'slice-10-smoke';
 

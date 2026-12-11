@@ -41,13 +41,13 @@ await graph.ingestRun({
   durationMs: 1200,
   status: 'success',
   iterations: 1,
-  orchestratorToolCalls: [
+  agentToolCalls: [
     {
       callId: 'orch-1',
       toolName: 'query_knowledge_graph',
       durationMs: 30,
       isError: false,
-      agentContext: 'orchestrator',
+      agentContext: 'agent-runtime',
     },
   ],
   agentInvocations: [

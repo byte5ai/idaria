@@ -18,8 +18,8 @@ import type {
   MergeCandidateDetectorService,
 } from '@idaria/plugin-api';
 
-import { createBulkMergeDetectService } from '../packages/harness-orchestrator-extras/src/bulkMergeDetect.js';
-import { MergeTriggeringKnowledgeGraph } from '../packages/harness-orchestrator-extras/src/mergeTriggeringKnowledgeGraph.js';
+import { createBulkMergeDetectService } from '../packages/harness-agent-runtime-extras/src/bulkMergeDetect.js';
+import { MergeTriggeringKnowledgeGraph } from '../packages/harness-agent-runtime-extras/src/mergeTriggeringKnowledgeGraph.js';
 
 /**
  * Slice 10 — MK-Auto-Merge detector + resolver.

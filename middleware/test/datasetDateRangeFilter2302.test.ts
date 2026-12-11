@@ -11,9 +11,9 @@ import {
 
 // Same relative source paths `queryDatasetTool.ts` uses (see
 // queryDatasetTool.test.ts: one module instance of turnContext).
-import { turnContext } from '../packages/harness-orchestrator/src/turnContext.js';
-import { QueryDatasetTool } from '../packages/harness-orchestrator/src/tools/queryDatasetTool.js';
-import { normaliseDateFilterValue } from '../packages/harness-orchestrator/src/datasetDates.js';
+import { turnContext } from '../packages/harness-agent-runtime/src/turnContext.js';
+import { QueryDatasetTool } from '../packages/harness-agent-runtime/src/tools/queryDatasetTool.js';
+import { normaliseDateFilterValue } from '../packages/harness-agent-runtime/src/datasetDates.js';
 
 /**
  * #2302 (ADR-0267) — `query_rows` range filters (gt/gte/lt/lte) on `date`

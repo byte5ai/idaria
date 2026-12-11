@@ -6,7 +6,7 @@ import type { AgentSpeaker } from '@idaria/plugin-api';
 import {
   checkIdentityDeterministic,
   type GuardDirectoryEntry,
-} from '../packages/harness-orchestrator/src/identityGuard/deterministic.js';
+} from '../packages/harness-agent-runtime/src/identityGuard/deterministic.js';
 import {
   IdentityGuard,
   JUDGED_PORTION_CHARS,
@@ -15,8 +15,8 @@ import {
   type IdentityJudge,
   type IdentityJudgeRequest,
   type IdentityGuardResult,
-} from '../packages/harness-orchestrator/src/identityGuard/guard.js';
-import { parseJudgeVerdict } from '../packages/harness-orchestrator/src/identityGuard/llmJudge.js';
+} from '../packages/harness-agent-runtime/src/identityGuard/guard.js';
+import { parseJudgeVerdict } from '../packages/harness-agent-runtime/src/identityGuard/llmJudge.js';
 
 import { BLOCKED, CHUNK_SEEDS, GUARD_COLLEAGUES, chunk } from './_helpers/identityGuardCases.js';
 

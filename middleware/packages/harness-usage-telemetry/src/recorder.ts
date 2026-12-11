@@ -7,14 +7,14 @@
  *    must not break a chat turn. All writes are fire-and-forget with swallowed
  *    (once-logged) errors.
  *  - **Non-blocking hot path.** `recordUsage` buffers in memory and flushes on
- *    an interval / size threshold, so the orchestrator never awaits a DB round
+ *    an interval / size threshold, so the agent runtime never awaits a DB round
  *    trip mid-stream.
  *  - **No-op until wired.** Before `initUsageRecorder(pool)` runs — or in
  *    in-memory-KG mode where no pool exists — `recordUsage` silently drops.
  *    The cost dashboard simply shows no data, which is correct.
  *
  * The recorder is a singleton (not per-plugin) because the capture points live
- * in three different packages (orchestrator streaming, extras, fact check) that
+ * in three different packages (agent runtime streaming, extras, fact check) that
  * must all write to one place without threading a pool through every seam.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -24,7 +24,7 @@ import { computeCostUsd, type UsageTokens } from './pricing.js';
 
 /** A single LLM call's usage, as handed to {@link recordUsage}. */
 export interface UsageRecord extends UsageTokens {
-  /** Logical origin: 'orchestrator', 'helper', 'fact-check', 'extras', … */
+  /** Logical origin: 'agent-runtime', 'helper', 'fact-check', 'extras', … */
   readonly source: string;
   /** The model id the request was sent to (e.g. 'claude-opus-4-7'). */
   readonly model: string;
@@ -71,9 +71,9 @@ interface BufferedRow extends UsageRecord {
 
 /**
  * #1098 — ambient turn attribution. Most capture seams (streaming, extras,
- * routers) run inside the orchestrator's per-turn AsyncLocalStorage scope, but
- * this package sits below the orchestrator and cannot import it. So the
- * orchestrator registers a provider once (see `setUsageContextProvider`) and
+ * routers) run inside the agent runtime's per-turn AsyncLocalStorage scope, but
+ * this package sits below the agent runtime and cannot import it. So the
+ * agent runtime registers a provider once (see `setUsageContextProvider`) and
  * the recorder reads `turnId`/`sessionId` from it at `recordUsage()` time.
  * Ids passed explicitly on a `UsageRecord` still win; off-turn callers (e.g.
  * background jobs, the fact check after the turn scope closed) get `undefined`
@@ -114,7 +114,7 @@ export function runWithUsageContext<T>(ctx: UsageContext, fn: () => T): T {
  * call. The `claude-cli` adapter records each completion as
  * `claude-cli-completion` with `cost_usd = 0` and the CLI's reference cost
  * (OM-103). A seam that records at a layer above such a provider (the
- * orchestrator's buffered path, `ctx.llm`) must skip it, or every subscription
+ * agent runtime's buffered path, `ctx.llm`) must skip it, or every subscription
  * call lands in the ledger twice — once at a price nobody paid.
  */
 const SELF_RECORDING_PROVIDER_IDS: ReadonlySet<string> = new Set(['claude-cli']);

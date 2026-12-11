@@ -6,7 +6,7 @@
  * `LlmProviderCatalog` (overlay). To keep a fresh idaria install functional out
  * of the box, the APP (middleware) ships these three providers as bundled
  * built-ins and registers them into the catalog at boot — BEFORE any plugin
- * activates and before the builder/orchestrator resolve a model. This is the
+ * activates and before the builder/agent runtime resolve a model. This is the
  * "auto-installed built-ins" the design calls for; the standalone, installable
  * versions live in their own repos (byte5ai/idaria-llm-{anthropic,openai,mistral}).
  *

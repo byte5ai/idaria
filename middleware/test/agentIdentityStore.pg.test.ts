@@ -522,7 +522,7 @@ describe('AgentIdentityStore against a real Postgres (#914)', { skip: !pgAvailab
   });
 
   it('an adopted name is what the registry joins into the system prompt', async () => {
-    // The column the orchestrator's AGENT_SELECT reads (#967). Pinned here so
+    // The column the agent runtime's AGENT_SELECT reads (#967). Pinned here so
     // the store and that join cannot drift apart silently — a name in a
     // column nobody reads is the bug this feature exists to fix.
     await store.adoptDisplayName(agentId, 'Messias');

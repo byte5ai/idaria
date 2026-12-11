@@ -3,7 +3,7 @@
  *
  * Type definitions for the `output_template` JSONB column added in
  * migration 0004. When a routine carries a non-NULL template, the
- * orchestrator routes the run through the template-rendering path:
+ * agent runtime routes the run through the template-rendering path:
  *
  *   1. LLM produces ONLY narrative slot strings (intro / summary /
  *      transitions). It does not author data tables or lists.
@@ -35,7 +35,7 @@
  * (every run fell back to the plain model answer); it is refused until a
  * renderer exists.
  *
- * The orchestrator can request a downcast: a template authored as
+ * The agent runtime can request a downcast: a template authored as
  * `adaptive-card` can be rendered to markdown for a channel that
  * does not support cards. Reverse is not supported (markdown loses
  * structural fidelity).
@@ -51,7 +51,7 @@ export type RoutineOutputFormat = 'markdown' | 'adaptive-card';
  *
  * Slots carry tokenised PII when the LLM references restored values
  * — `processInbound` + `applyEgressFilter` + Phase A.2 still apply
- * to them at orchestrator-finalise time. Data leakage protection is
+ * to them at agent-runtime-finalise time. Data leakage protection is
  * unchanged for the narrative path.
  */
 export interface RoutineNarrativeSlotSection {
@@ -77,7 +77,7 @@ export interface RoutineTemplateColumn {
  * A data-table section pulls structured rows from a tool result and
  * renders them as a table (markdown table, Adaptive Card FactSet,
  * HTML <table>, …). The `sourceTool` is the tool name the routine
- * invoked; the orchestrator captured its raw output BEFORE
+ * invoked; the agent runtime captured its raw output BEFORE
  * tokenisation, keyed by tool name on the turn context.
  *
  * `sourcePath` is an optional JSON path into the captured object,
@@ -139,7 +139,7 @@ export type RoutineTemplateSection =
   | RoutineStaticMarkdownSection;
 
 /**
- * Top-level template attached to a routine row. The orchestrator
+ * Top-level template attached to a routine row. The agent runtime
  * checks for its presence to decide which pipeline to run. Operator
  * UI / admin API persist the JSON blob.
  */
@@ -158,7 +158,7 @@ export function isStaticOnlyTemplate(template: RoutineOutputTemplate): boolean {
 }
 
 /**
- * Narrow type-guard the orchestrator uses to validate a JSONB blob
+ * Narrow type-guard the agent runtime uses to validate a JSONB blob
  * fetched from Postgres before treating it as a template. Defensive
  * against operator typos and schema drift. Returns the typed value
  * on success, or a descriptive error message string on failure.
@@ -166,7 +166,7 @@ export function isStaticOnlyTemplate(template: RoutineOutputTemplate): boolean {
  * Validation is shallow — structural shape only, not semantic
  * correctness (e.g. we don't yet verify that `sourceTool` refers to
  * a registered tool, or that `field` paths exist on real rows). The
- * orchestrator's template-rendering call is the next layer that
+ * agent runtime's template-rendering call is the next layer that
  * catches semantic errors and surfaces them via the receipt.
  */
 export function parseRoutineOutputTemplate(

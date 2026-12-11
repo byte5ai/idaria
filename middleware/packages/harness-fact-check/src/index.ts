@@ -11,14 +11,14 @@
  *
  * **The kernel-side `FactCheckService` wrapper is intentionally NOT
  * moved here.** It consumes seven kernel-internal symbols from
- * `src/services/orchestrator.ts` (Orchestrator, ChatAgent,
+ * `src/services/agentRuntime.ts` (Agent runtime, ChatAgent,
  * ChatStreamEvent, ChatTurnInput, ChatTurnResult, FactCheckResultSummary,
  * toSemanticAnswer) plus `RunTracePayload` from
- * `src/services/runTraceCollector.ts`. Lifting the orchestrator surface
+ * `src/services/runTraceCollector.ts`. Lifting the agent runtime surface
  * to `@idaria/plugin-api` is a separate refactor (S+10+ scope —
- * the Orchestrator class is ~1k LOC and not yet plugin-extractable).
- * FactCheckService stays kernel-side as the orchestrator-binding wrapper;
- * the kernel late-resolves `factCheck@1` after Orchestrator construction
+ * the agent runtime class is ~1k LOC and not yet plugin-extractable).
+ * FactCheckService stays kernel-side as the agent-runtime-binding wrapper;
+ * the kernel late-resolves `factCheck@1` after AgentRuntime construction
  * and wraps the bundle's pipeline + (optional) store with FactCheckService.
  */
 

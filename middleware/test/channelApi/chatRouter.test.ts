@@ -24,7 +24,7 @@ import { createFakeSecrets } from './testSecrets.js';
 // Import from source: `graphScopeFor` was added after the last dist build,
 // so the built `@idaria/orchestrator` barrel doesn't re-export it yet (same
 // rationale as test/sessionLoggerGraphScope.test.ts).
-import { graphScopeFor } from '../../packages/harness-orchestrator/src/sessionLogger.js';
+import { graphScopeFor } from '../../packages/harness-agent-runtime/src/sessionLogger.js';
 
 /** Parses an NDJSON response body (one JSON object per line) into events. */
 function parseNdjson(body: string): unknown[] {
@@ -569,11 +569,11 @@ describe('channelApi/chatRouter — audit-log accuracy for every authenticated o
     assert.equal(entries[0]?.status, 'invalid_request');
   });
 
-  it('audits status "error" — never "ok" — when the orchestrator throws mid-turn', async () => {
+  it('audits status "error" — never "ok" — when the agent runtime throws mid-turn', async () => {
     const harness = startTestServer({
       async *handleTurnStream() {
         await Promise.resolve();
-        throw new Error('orchestrator exploded');
+        throw new Error('agent runtime exploded');
       },
     });
     const created = await harness.apiKeys.create({ label: 'crasher' });
@@ -594,7 +594,7 @@ describe('channelApi/chatRouter — audit-log accuracy for every authenticated o
     const body = await res.text();
     // ADR-0404 — the caller reads the fixed sentence and a reference, never
     // the thrown text (that goes to the server log under the same reference).
-    assert.ok(!body.includes('orchestrator exploded'), body);
+    assert.ok(!body.includes('agent runtime exploded'), body);
     const failure = parseNdjson(body).find((e) => (e as { type: string }).type === 'error') as
       | { message: string; correlationId?: string; stage?: string }
       | undefined;
@@ -621,7 +621,7 @@ describe('channelApi/chatRouter — audit-log accuracy for every authenticated o
   });
 
   it('audits status "error" — never "ok" — for an in-band {type:"error"} event with no throw', async () => {
-    // The real orchestrator (and the fact-check-wrapped orchestrator, when
+    // The real agent runtime (and the fact-check-wrapped agent runtime, when
     // fact check mode is on) can yield a `{type:'error', message}` event on an
     // already-open 200 stream WITHOUT throwing — the async iterator
     // completes normally. This is the exact bug class that hit issue #403:

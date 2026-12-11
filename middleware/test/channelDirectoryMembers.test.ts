@@ -11,7 +11,7 @@ import type {
 } from '@idaria/channel-sdk';
 import type {
   ConfigStore,
-  OrchestratorRegistry,
+  AgentRuntimeRegistry,
 } from '@idaria/orchestrator';
 
 import { ChannelDirectoryRegistry } from '../src/channels/channelDirectoryRegistry.js';
@@ -130,9 +130,9 @@ async function makeRouteHarness(
       ],
     },
   } as unknown as ConfigStore;
-  const orchestratorRegistry = {
+  const agentRuntimeRegistry = {
     reload: async () => undefined,
-  } as unknown as OrchestratorRegistry;
+  } as unknown as AgentRuntimeRegistry;
 
   const app: Express = express();
   app.use(express.json());
@@ -140,7 +140,7 @@ async function makeRouteHarness(
     '/api/v1/operator/channels',
     createOperatorChannelsRouter({
       getConfigStore: () => store,
-      getRegistry: () => orchestratorRegistry,
+      getRegistry: () => agentRuntimeRegistry,
       getDirectoryRegistry: () => directory,
     }),
   );

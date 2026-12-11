@@ -7,8 +7,8 @@ import { blueprintDatabaseNames } from '../src/platform/blueprintDatabase.js';
 import { KERNEL_SQL_RELATIONS } from '../src/platform/kernelSqlRelations.js';
 import { MINIMUM_STARTABLE_VERSIONS } from '../src/plugins/coreCompat.js';
 import { currentBlueprintIdOf } from '../src/plugins/formerBlueprintNames.js';
-import { MODERATOR_BLUEPRINT, getBlueprint } from '../packages/harness-orchestrator/src/registry/blueprint.js';
-import { findWorkingModeIdentityReplacement } from '../packages/harness-orchestrator/src/workingModeIdentity.js';
+import { MODERATOR_BLUEPRINT, getBlueprint } from '../packages/harness-agent-runtime/src/registry/blueprint.js';
+import { findWorkingModeIdentityReplacement } from '../packages/harness-agent-runtime/src/workingModeIdentity.js';
 
 import { findings, leftovers, readScanned, staleAllowances, type WordGuard } from './_helpers/vocabularyGuard.js';
 
@@ -50,7 +50,7 @@ const GUARD: WordGuard = {
     'src/platform/kernelSqlRelations.ts': 'the old function names stay protected from plugins (derived from the migration files)',
     // False friends: the word in text people write, not a name of the code.
     'packages/harness-plugin-privacy-guard/src/roleNouns.ts': 'role nouns the Privacy Shield recognises in user text',
-    'packages/harness-orchestrator/src/workingModeIdentity.ts': 'matchers over administrator-written working modes',
+    'packages/harness-agent-runtime/src/workingModeIdentity.ts': 'matchers over administrator-written working modes',
     'test/moderatorWorkingModes.test.ts': 'feeds those matchers the word administrators still write',
     // The cut itself: code and tests that name the retired spelling to refuse or migrate it.
     'src/plugins/formerBlueprintNames.ts': 'the former blueprint id, spelled once to refuse it by name',

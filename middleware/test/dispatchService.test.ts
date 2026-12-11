@@ -8,7 +8,7 @@ import { resolveDispatchService } from '../src/channels/dispatchService.js';
 
 /**
  * PR-6 — per-channel dispatch resolution. A channel manifest may declare
- * `channel.dispatch_service` to route its turns to an alternate orchestrator
+ * `channel.dispatch_service` to route its turns to an alternate agent runtime
  * (idaria UI's `canvasChatAgent`); classic channels declare none and must keep
  * resolving to the shared `chatAgent`, with zero behaviour change.
  */

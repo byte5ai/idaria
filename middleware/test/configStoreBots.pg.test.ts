@@ -23,7 +23,7 @@ import { Pool } from 'pg';
 
 import { probePgTest } from './_helpers/pgTestDb.js';
 
-import { ConfigStore } from '../packages/harness-orchestrator/src/registry/configStore.js';
+import { ConfigStore } from '../packages/harness-agent-runtime/src/registry/configStore.js';
 
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
   label: 'configStoreBots',
@@ -114,7 +114,7 @@ describe('ConfigStore.listBots (pg)', { skip: !pgAvailable }, () => {
   });
 
   it('returns nothing when the platform identity table is absent', async () => {
-    // An embedding host that ran the orchestrator's own migrations but not
+    // An embedding host that ran the agent runtime's own migrations but not
     // the platform series. "No table" means "no provisioned bots" — it must
     // not take the snapshot load, and with it the registry boot, down.
     const bare = `${SCHEMA}_bare`;

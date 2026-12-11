@@ -22,9 +22,9 @@ import {
   turnContext,
 } from '@idaria/orchestrator';
 import { ContextRetriever } from '@idaria/orchestrator-extras';
-import { DurableRulesMemoryStore } from '../packages/harness-orchestrator/src/durableRulesMemoryStore.js';
+import { DurableRulesMemoryStore } from '../packages/harness-agent-runtime/src/durableRulesMemoryStore.js';
 // The decorator above is imported from source, so its turn context is too.
-import { turnContext as srcTurnContext } from '../packages/harness-orchestrator/src/turnContext.js';
+import { turnContext as srcTurnContext } from '../packages/harness-agent-runtime/src/turnContext.js';
 import type {
   KnowledgeGraph,
   MemorableKnowledgeIngest,

@@ -5,7 +5,7 @@ import path from 'node:path';
  * Reads a SKILL.md (Anthropic-style skill file with YAML frontmatter) and
  * returns the prose body for use as a local helper's system prompt. The
  * frontmatter's `description` is returned separately — we surface it as a
- * delegation hint in the orchestrator's domain-tool description.
+ * delegation hint in the agent runtime's domain-tool description.
  *
  * Skill files live at <skillDir>/SKILL.md. The YAML frontmatter block is
  * stripped from the returned body so the helper doesn't see it.

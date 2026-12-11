@@ -14,9 +14,9 @@ import type { BulkPromotionService, KnowledgeGraph } from '@idaria/plugin-api';
 import {
   createBulkPromotionGate,
   withBulkPromotionGate,
-} from '../../packages/harness-orchestrator/src/discretion/bulkPromotionGate.js';
-import { readersOf, unionLabels, type LabelSet } from '../../packages/harness-orchestrator/src/discretion/labels.js';
-import type { DiscretionAuditEntry, DiscretionPort } from '../../packages/harness-orchestrator/src/discretion/port.js';
+} from '../../packages/harness-agent-runtime/src/discretion/bulkPromotionGate.js';
+import { readersOf, unionLabels, type LabelSet } from '../../packages/harness-agent-runtime/src/discretion/labels.js';
+import type { DiscretionAuditEntry, DiscretionPort } from '../../packages/harness-agent-runtime/src/discretion/port.js';
 
 const OWN = unionLabels([{ kind: 'context', key: 'telegram:dm-ab', readers: readersOf(['a', 'b']) }]);
 const FOREIGN = unionLabels([

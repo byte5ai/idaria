@@ -31,7 +31,7 @@ const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
 });
 
 /** Migration 0040's two tables, created directly so this suite does not
- *  depend on the multi-orchestrator migrator having run against the test DB. */
+ *  depend on the multi-agent migrator having run against the test DB. */
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS credentials (
   id                       UUID PRIMARY KEY DEFAULT gen_random_uuid(),

@@ -159,7 +159,7 @@ describe('FactCheckService.chatStream — enforce withholds an answer it found w
       followUpOptions: [{ label: 'Q4?', prompt: `Und Q4 nach ${AMOUNT_TEXT}?` }],
       maskedValues: [AMOUNT_TEXT],
       agentsConsulted: [{ label: 'Buchhaltung', status: 'success', toolCalls: 1 }],
-      // The orchestrator also sets these two, outside the SDK type.
+      // The agent runtime also sets these two, outside the SDK type.
       ...({ palaiaExcerpt: { text: AMOUNT_TEXT }, autoPromotedMkId: 'mk-1' } as unknown as Partial<DoneEvent>),
     });
     const { h, events } = await runEnforced([blocked()], turn(terminal));
@@ -459,7 +459,7 @@ describe('FactCheckService.chatStream — enforce release rules without a verdic
 });
 
 describe('FactCheckService.chatStream — observer and the unchanged modes', () => {
-  it('forwards the route observer to the orchestrator in every mode', async () => {
+  it('forwards the route observer to the agent runtime in every mode', async () => {
     const observer: ChatStreamObserver = { onIteration: () => undefined };
     for (const opts of [
       { mode: 'enforce' as const },

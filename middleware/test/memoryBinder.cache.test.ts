@@ -25,7 +25,7 @@ import {
   DEFAULT_BINDER_CACHE_CAP,
   MemoryBinder,
   memoryBindingCacheKey,
-} from '../packages/harness-orchestrator/src/memoryBinder.js';
+} from '../packages/harness-agent-runtime/src/memoryBinder.js';
 import {
   memoryAxesForOrigin,
   type TurnOrigin,

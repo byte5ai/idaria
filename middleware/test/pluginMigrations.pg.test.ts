@@ -48,7 +48,7 @@ const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
 });
 
 /** Migration 0047, applied directly so this suite does not depend on the
- *  multi-orchestrator migrator having run against the test database. */
+ *  multi-agent migrator having run against the test database. */
 const GRANTS_SCHEMA = `
 CREATE TABLE IF NOT EXISTS plugin_sql_grants (
   plugin_id  TEXT NOT NULL,

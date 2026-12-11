@@ -1,7 +1,7 @@
 /**
  * Turn-Hook registry.
  *
- * Extension points that fire during an Orchestrator chat turn:
+ * Extension points that fire during an agent runtime chat turn:
  *   - `onBeforeTurn`      — before the first LLM inference (consumer e.g.
  *                           future @idaria/knowledge-graph ContextRetriever)
  *   - `onAfterToolCall`   — after each tool invocation in the tool loop
@@ -11,14 +11,14 @@
  *                           (consumer e.g. future @idaria/knowledge-graph
  *                           FactExtractor, Fact check-equivalent side-channels)
  *
- * v1 (this file): registry exists, hook-points are wired into the Orchestrator,
+ * v1 (this file): registry exists, hook-points are wired into the agent runtime,
  * but no plugin registers yet. The built-ins (ContextRetriever,
- * FactExtractor) still run as direct Orchestrator-owned steps; the migration
+ * FactExtractor) still run as direct Agent-runtime-owned steps; the migration
  * to TurnHook-based invocation happens in Phase 4 when KG is extracted.
  *
  * Error-handling contract: a thrown hook does NOT abort the turn. The error
  * is logged and the remaining hooks continue. Turn-critical logic stays in
- * the Orchestrator itself — hooks are side-channel observers, not gatekeepers.
+ * the agent runtime itself — hooks are side-channel observers, not gatekeepers.
  */
 
 export type TurnHookPoint =
@@ -56,7 +56,7 @@ export interface TurnHookPayload {
   readonly turnExternalId?: string;
 }
 
-/** #133 (E9) — opaque annotation a hook returns for the orchestrator to emit
+/** #133 (E9) — opaque annotation a hook returns for the agent runtime to emit
  *  into the turn's event stream. Mirrors `@idaria/orchestrator`'s contract. */
 export interface TurnAnnotation {
   readonly channel: string;

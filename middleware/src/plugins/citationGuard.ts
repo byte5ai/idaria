@@ -35,7 +35,7 @@ Ohne Citations wird die Antwort blockiert und du wirst aufgefordert, sie mit Mar
 
 /**
  * Returns the citation-guard prompt section. Always-on — no per-agent
- * configuration. The orchestrator simply concatenates the result into
+ * configuration. The agent runtime simply concatenates the result into
  * the compiled system prompt next to sycophancy + boundaries.
  *
  * Returns an empty string when called with the explicit `'off'` level

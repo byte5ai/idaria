@@ -79,10 +79,10 @@ export interface AgentPluginBindingStore {
  * auto-removals (#1070): `bootstrap.ts` drops a losing provider at four sites
  * (the memory self-heal, the #1053 embeddings conflict, the legacy-KG
  * migration and the KG conflict) and reports each id through
- * `BootstrapDeps.onPluginRemoved`. Those removals run before the orchestrator
+ * `BootstrapDeps.onPluginRemoved`. Those removals run before the agent runtime
  * store exists, so the host queues them in `pendingBindingPurge.ts` and calls
  * this function per id once the store is available.
- * Resolve the store lazily because the orchestrator can become available after
+ * Resolve the store lazily because the agent runtime can become available after
  * this service is constructed. Hosts without it have no binding store to clean;
  * lookup/query failures are best-effort and must never abort plugin removal.
  */
@@ -121,7 +121,7 @@ export interface InstallServiceDeps {
     agentId: string,
     /** #1491 — `install` for a fresh install, `reactivate` for a runtime
      *  restart of an installed plugin. Only an install attaches the plugin to
-     *  the default orchestrator; a reactivation must not re-attach a plugin
+     *  the default agent runtime; a reactivation must not re-attach a plugin
      *  the operator detached. */
     reason: 'install' | 'reactivate',
   ) => Promise<void>;
@@ -186,7 +186,7 @@ export interface InstallServiceDeps {
    *  left SQL data. Marks a missing SQL grant in `activation_state` with
    *  `existing_data: true`, so the grant is known to need `adopt_existing_data`. */
   hasLeftoverSqlData?: (pluginId: string) => Promise<boolean>;
-  /** OM-95 — late-resolved orchestrator config store. Bindings are purged only
+  /** OM-95 — late-resolved agent runtime config store. Bindings are purged only
    *  on real uninstall; `onUninstall` also runs during `reactivate()`. */
   agentPluginBindingStore?: () => AgentPluginBindingStore | undefined;
   /** #2088 — after a real uninstall, once the registry entry is gone. A
@@ -853,7 +853,7 @@ export class InstallService {
 
   // -------------------------------------------------------------------------
   // Uninstall — reverses `configure()`:
-  //   1) purge agent-plugin bindings while the orchestrator store is available
+  //   1) purge agent-plugin bindings while the agent runtime store is available
   //   2) onUninstall hook (runtime: close handle, unregister domain tool)
   //   3) vault.purge (namespace deleted), then purge operator grants
   //   4) registry.remove (installed → available)
@@ -1141,7 +1141,7 @@ export class InstallService {
   /** Stop the plugin, drop what belongs to it, remove the registry entry.
    *  Runs under the `uninstalling` mark. */
   private async removeInstalled(agentId: string): Promise<void> {
-    // The removed plugin may own the orchestrator store. Clean its bindings
+    // The removed plugin may own the agent runtime store. Clean its bindings
     // before runtime teardown makes that store unavailable.
     await purgePluginAgentBindings(agentId, this.deps.agentPluginBindingStore);
 
@@ -1544,12 +1544,12 @@ export function extractSetupSchema(
   }
   // Slice 2.5 — kernel-injected synthetic `_privacy_mode` field. Appears
   // on every plugin's install form regardless of whether the manifest
-  // declares it. The operator picks how the orchestrator's dispatch hook
+  // declares it. The operator picks how the agent runtime's dispatch hook
   // should treat raw tool results from this plugin (`shielded` default,
   // `bypass`, or `per_tool` for the advanced override). The chosen value
   // lands in `installedRegistry.get(id).config['_privacy_mode']` via the
   // standard `configure()` validation path and is read back at dispatch
-  // time by the orchestrator's `resolveBypass` resolver.
+  // time by the agent runtime's `resolveBypass` resolver.
   //
   // Skipped for plugins that contribute no tools — they have nothing to
   // privacy-route. We approximate "contributes tools" as "any catalog

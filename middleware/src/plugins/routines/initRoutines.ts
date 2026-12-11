@@ -14,7 +14,7 @@ import {
 } from './proactiveSender.js';
 import {
   RoutineRunner,
-  type OrchestratorLike,
+  type AgentRuntimeLike,
   type RoutineRunnerOptions,
 } from './routineRunner.js';
 import { RoutineRunsStore } from './routineRunsStore.js';
@@ -25,13 +25,13 @@ import { routineTurnContext } from './routineTurnContext.js';
  * Single-call wiring for the routines feature. The kernel calls this once
  * after the Postgres pool and the JobScheduler are available — the chat
  * agent is NOT required at wiring time: the runner resolves it live per
- * run via `getOrchestrator`, so routines hot-enable the moment the Setup
+ * run via `getAgentRuntime`, so routines hot-enable the moment the Setup
  * Wizard key save publishes chatAgent@1 (issue #473). Everything below
  * the surface is created here so `index.ts` stays thin.
  *
  * Lifecycle:
  *   - Runs DB migrations (idempotent — `_routine_migrations` tracks).
- *   - Wires the `manage_routine` native tool into the orchestrator's
+ *   - Wires the `manage_routine` native tool into the agent runtime's
  *     registry (returns the dispose handle the kernel's shutdown sequence
  *     should call).
  *   - Loads every active routine via `runner.start()` and registers it
@@ -54,23 +54,23 @@ export interface InitRoutinesOptions {
   /** #1598 — see `ManageRoutineToolOptions.requiresAgentSlug`. */
   requiresAgentSlug?: () => boolean;
   /**
-   * Live resolver for the real `Orchestrator` (typically
+   * Live resolver for the real `AgentRuntime` (typically
    * `() => chatAgentBundle?.raw` over the service registry). Resolved per
-   * run, never captured — see `RoutineRunnerOptions.getOrchestrator`. The
+   * run, never captured — see `RoutineRunnerOptions.getAgentRuntime`. The
    * runner needs the lower-level `runTurn` (not the higher-level `chat`)
    * so it can persist the per-turn `runTrace` for the call-stack viewer.
    * The structural type keeps this layer free of a hard import on the
-   * orchestrator package.
+   * agent runtime package.
    */
   /** #1743 / ADR 0240 — the instance zone (`PROACTIVE_TIMEZONE`) a routine
    *  gets when its creator's zone is unknown. */
   defaultTimeZone?: string;
-  /** #1598 — see `RoutineRunnerOptions.getOrchestrator`. */
-  getOrchestrator: (agentSlug: string | null) => OrchestratorLike | undefined;
+  /** #1598 — see `RoutineRunnerOptions.getAgentRuntime`. */
+  getAgentRuntime: (agentSlug: string | null) => AgentRuntimeLike | undefined;
   /**
    * Native-tool registration surface. Production passes the kernel-owned
    * `nativeToolRegistry`. The shape is the minimum used here so a stub
-   * fits in tests without pulling the orchestrator package.
+   * fits in tests without pulling the agent runtime package.
    */
   registerNativeTool: (
     name: string,
@@ -139,7 +139,7 @@ export async function initRoutines(
     store,
     runsStore,
     scheduler: opts.scheduler,
-    getOrchestrator: opts.getOrchestrator,
+    getAgentRuntime: opts.getAgentRuntime,
     senderRegistry,
     ...(opts.deliveryRefusal ? { deliveryRefusal: opts.deliveryRefusal } : {}),
     ...(opts.resolveAgent ? { resolveAgent: opts.resolveAgent } : {}),
@@ -153,8 +153,8 @@ export async function initRoutines(
   const tool = new ManageRoutineTool({
     runner,
     ...(opts.requiresAgentSlug ? { requiresAgentSlug: opts.requiresAgentSlug } : {}),
-    // #1598 — plus the orchestrator handling the turn, so the routine runs
-    // with that orchestrator's plugin grants.
+    // #1598 — plus the agent runtime handling the turn, so the routine runs
+    // with that agent runtime's plugin grants.
     resolveContext: () => {
       const ctx = routineTurnContext.current();
       if (!ctx) return undefined;

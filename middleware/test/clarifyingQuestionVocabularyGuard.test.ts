@@ -39,7 +39,7 @@ describe('the agent\'s question to the person is spelled clarifying question', (
     rules: RULES,
     hint: 'say clarifyingQuestion / clarifying_question (the tool name ask_user_choice stays), or add a false friend to the allow-list with its reason',
     allowed: {
-      'packages/harness-orchestrator/src/retiredClarifyingQuestionKey.ts': 'the one module that spells the retired in-band key, to name it in the log',
+      'packages/harness-agent-runtime/src/retiredClarifyingQuestionKey.ts': 'the one module that spells the retired in-band key, to name it in the log',
       'test/retiredClarifyingQuestionKey.test.ts': 'feeds a tool result with the retired key in',
     },
     old: [

@@ -60,7 +60,7 @@ import {
  * The in-band key a dispatched tool sets to ask for more input.
  *
  * Sibling of `_pendingClarifyingQuestion`. Distinct on purpose: a choice is 2–4 buttons
- * the orchestrator renders in a chat channel, an input request is free-text
+ * the agent runtime renders in a chat channel, an input request is free-text
  * fields an external MCP client renders. Reusing one key for both would make the
  * endpoint guess which shape it was handed.
  */

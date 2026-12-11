@@ -1,7 +1,7 @@
 /**
  * Route surface — `agentNode()` shape on `GET /agents/:slug/graph` (and
  * the `setModelRouting` response). Issue #296 acceptance #4: the registry's
- * resolved orchestrator model must be reachable from the Admin UI without
+ * resolved agent runtime model must be reachable from the Admin UI without
  * a kernel-side restart.
  *
  * `agentNode` is the route helper that builds the `agent` node payload from
@@ -14,8 +14,8 @@ import { test } from 'node:test';
 
 import type {
   AgentRow,
-  BuiltOrchestrator,
-  OrchestratorRegistry,
+  BuiltAgentRuntime,
+  AgentRuntimeRegistry,
 } from '@idaria/orchestrator';
 
 import { agentNode } from '../src/routes/agentBuilder.js';
@@ -36,14 +36,14 @@ function agentRow(overrides: Partial<AgentRow> = {}): AgentRow {
   };
 }
 
-/** Minimal `OrchestratorRegistry` stub — `agentNode` only calls `.get(slug)`. */
+/** Minimal `AgentRuntimeRegistry` stub — `agentNode` only calls `.get(slug)`. */
 function fakeRegistry(
   slug: string,
-  built: Partial<BuiltOrchestrator>,
-): OrchestratorRegistry {
+  built: Partial<BuiltAgentRuntime>,
+): AgentRuntimeRegistry {
   return {
     get: (s: string) => (s === slug ? { built } : undefined),
-  } as unknown as OrchestratorRegistry;
+  } as unknown as AgentRuntimeRegistry;
 }
 
 test('effectiveModel is null when no registry is available (in-memory boot / disabled agent)', () => {

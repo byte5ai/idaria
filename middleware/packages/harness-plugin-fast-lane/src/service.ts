@@ -128,7 +128,7 @@ export type ChatTriageOutcome =
  * `fastLane@1` — the shared deterministic fast lane. ONE tenant-wide learned
  * plan store, the allow-list/kill switch, the timezone and the channel
  * filter for every channel; the chat triage for non-canvas channels. The
- * canvas orchestrator runs its own composer/in-place planner on top of the
+ * canvas agent runtime runs its own composer/in-place planner on top of the
  * same store and building blocks.
  */
 export interface FastLaneService {

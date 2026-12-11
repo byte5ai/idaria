@@ -321,7 +321,7 @@ describe('POST /api/v1/auth/setup (OB-61)', () => {
     await h.close();
   });
 
-  it('seeds anthropic_api_key into the kernel scope only and reactivates each consumer, orchestrator last (#2313)', async () => {
+  it('seeds anthropic_api_key into the kernel scope only and reactivates each consumer, agent runtime last (#2313)', async () => {
     const res = await fetch(`${h.baseUrl}/api/v1/auth/setup`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -346,7 +346,7 @@ describe('POST /api/v1/auth/setup (OB-61)', () => {
       'sk-ant-api03-validlooking-key',
     );
 
-    // Reactivate fired once per consumer; the capturing orchestrator last (#1394).
+    // Reactivate fired once per consumer; the capturing agent runtime last (#1394).
     assert.equal(h.reactivateCalls.length, 3);
     assert.equal(h.reactivateCalls.at(-1), '@idaria/orchestrator');
     assert.deepEqual([...h.reactivateCalls].sort(), [

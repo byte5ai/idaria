@@ -22,15 +22,15 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import { audienceGuardedAttachmentReader } from '../packages/harness-orchestrator/src/attachmentReaderFactory.js';
+import { audienceGuardedAttachmentReader } from '../packages/harness-agent-runtime/src/attachmentReaderFactory.js';
 import {
   bindingForRawScope,
   bindingsEqual,
   type AttachmentBindingStore,
   type AttachmentScopeBinding,
-} from '../packages/harness-orchestrator/src/attachmentBinding.js';
-import { turnContext } from '../packages/harness-orchestrator/src/turnContext.js';
-import type { AttachmentReader } from '../packages/harness-orchestrator/src/tools/readAttachmentTool.js';
+} from '../packages/harness-agent-runtime/src/attachmentBinding.js';
+import { turnContext } from '../packages/harness-agent-runtime/src/turnContext.js';
+import type { AttachmentReader } from '../packages/harness-agent-runtime/src/tools/readAttachmentTool.js';
 
 /** A reader that records whether the inner byte source was reached at all. */
 function spyReader(): { reader: AttachmentReader; reads: string[] } {

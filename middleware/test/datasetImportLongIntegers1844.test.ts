@@ -7,7 +7,7 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import { buildDatasetFromCsv } from '../packages/harness-orchestrator/src/datasetImport.js';
+import { buildDatasetFromCsv } from '../packages/harness-agent-runtime/src/datasetImport.js';
 
 describe('#1844 — long integers', () => {
   it('keeps 16+ digit identifiers exact as strings', async () => {

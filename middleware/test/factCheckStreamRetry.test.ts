@@ -11,7 +11,7 @@
  * verdict releases it; otherwise one notice and `answerSource:
  * 'fact-check-blocked'`). Canvas turns keep the withhold-only behaviour.
  *
- * Drives the REAL `Orchestrator.chatStream` under the REAL `FactCheckService`;
+ * Drives the REAL `AgentRuntime.chatStream` under the REAL `FactCheckService`;
  * only the model, the pipeline and the verdict store are scripted. All values
  * are synthetic.
  */
@@ -19,7 +19,7 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
+import { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
 import {
   REQUEST,
   doneOf,

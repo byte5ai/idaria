@@ -63,7 +63,7 @@ describe('#1821 / #1852 — memory owners', () => {
         durationMs: 1,
         status: 'success',
         iterations: 1,
-        orchestratorToolCalls: [],
+        agentToolCalls: [],
         agentInvocations: [],
       });
       return res.turnId;

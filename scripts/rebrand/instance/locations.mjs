@@ -113,7 +113,7 @@ export const ROW_LOCATIONS = Object.freeze([
   { table: 'discretion_flow_audit', columns: [id('target')] },
   { table: 'execution_grant_uses', columns: [id('asked_by')] },
   // The stored task input carries the execution context under a brand-named
-  // key (harness-orchestrator/src/tasks/taskTypes.ts TASK_CONTEXT_KEY).
+  // key (harness-agent-runtime/src/tasks/taskTypes.ts TASK_CONTEXT_KEY).
   { table: 'tasks', columns: [json('input', { __omadia_execution_context: '__idaria_execution_context' })] },
   { table: 'platform_settings', columns: [json('value')] },
   // Teams conversation references (knowledge-graph 0031) carry a brand-named

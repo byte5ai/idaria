@@ -331,7 +331,7 @@ describe('#470 C7 — pool-gate decision table', () => {
   });
 
   it('#794 — the bundled ramp is the reason reported when both ramps apply', () => {
-    // Both true is the normal state for orchestrator/fact check/extras. The
+    // Both true is the normal state for agent runtime/fact check/extras. The
     // bundled reason is the accurate one and names the right remedy.
     assert.equal(
       classifySqlAccess({

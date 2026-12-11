@@ -9,7 +9,7 @@
  *
  * Middleware copy has no i18n layer and is English by construction.
  *
- * `middleware/.env` is deliberately not offered: `bootstrapOrchestratorFromEnv`
+ * `middleware/.env` is deliberately not offered: `bootstrapAgentRuntimeFromEnv`
  * seeds `ANTHROPIC_API_KEY` into the vault only on the boot that first
  * registers `@idaria/orchestrator`, and every keyless boot that prints this
  * hint has already registered it — so an env key set now is never read.

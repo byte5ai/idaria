@@ -6,7 +6,7 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import { checkFlow } from '../../packages/harness-orchestrator/src/discretion/flowRule.js';
+import { checkFlow } from '../../packages/harness-agent-runtime/src/discretion/flowRule.js';
 import {
   EVERYONE,
   labelId,
@@ -14,7 +14,7 @@ import {
   serializeLabelSet,
   unionLabels,
   type DiscretionLabel,
-} from '../../packages/harness-orchestrator/src/discretion/labels.js';
+} from '../../packages/harness-agent-runtime/src/discretion/labels.js';
 
 const HR: DiscretionLabel = { kind: 'access_scope', plugin: '@acme/hr', scope: 'hr.absences' };
 const CAP = 'scope:@acme/hr:hr.absences';

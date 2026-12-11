@@ -23,7 +23,7 @@ import {
 import type { StoredTextPrivacyRun } from '../packages/harness-plugin-fast-lane/src/storedTextPrivacy.js';
 import { triageTurn } from '../packages/harness-plugin-fast-lane/src/triageTurn.js';
 import { TURN_GATE_TASK } from '../packages/harness-plugin-fast-lane/src/turnGate.js';
-import { passThroughReason } from '../packages/harness-orchestrator/src/fastLaneAgent.js';
+import { passThroughReason } from '../packages/harness-agent-runtime/src/fastLaneAgent.js';
 
 type Req = Parameters<FastLlm['complete']>[0];
 type Res = Awaited<ReturnType<FastLlm['complete']>>;

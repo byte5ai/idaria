@@ -6,7 +6,7 @@
 // bindings and its graph history.
 //
 // On delete (`retire`):
-//   - the memory trees `/memories/orchestrators/<slug>` and
+//   - the memory trees `/memories/private/<slug>` and
 //     `/memories/contexts/<slug>` MOVE under the tombstone's placeholder slug
 //     (`deleted-<id>`). They stay purgeable through the Danger-Zone purge
 //     (ADR-0120, axis `agent`, selector = the placeholder slug): previewed,
@@ -34,7 +34,7 @@ const MEMORIES_ROOT = '/memories';
 
 /** The per-agent top-level trees, both keyed `<root>/<slug>`. */
 export const AGENT_MEMORY_ROOTS = [
-  `${MEMORIES_ROOT}/orchestrators`,
+  `${MEMORIES_ROOT}/private`,
   `${MEMORIES_ROOT}/contexts`,
 ] as const;
 

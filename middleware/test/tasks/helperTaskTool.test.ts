@@ -24,7 +24,7 @@ import { registerDbHelperTools } from '../../src/agents/helperToolHydration.js';
  * This drives a REAL `LocalHelper` (the thing `registry/helperTools.ts`
  * builds) through the generic seam and asserts the parent turn stops blocking on
  * it. Not a stub of the seam and not a stub of the helper: only the LLM wire
- * is stubbed, exactly as `test/orchestrator/localHelper.test.ts` does.
+ * is stubbed, exactly as `test/agentRuntime/localHelper.test.ts` does.
  */
 
 const CAPS = {
@@ -52,7 +52,7 @@ function llmResponse(answer: string): LlmResponse {
  * parent turn block?" is decidable rather than a timing guess.
  *
  * `LocalHelper.ask` goes through `streamMessageWithObserver`, so the stub must
- * provide `stream` + `classifyError` (mirrors `test/orchestrator/localHelper.test.ts`).
+ * provide `stream` + `classifyError` (mirrors `test/agentRuntime/localHelper.test.ts`).
  */
 function latchedProvider(answer: string): {
   provider: LlmProvider;
@@ -210,7 +210,7 @@ describe('tasks/boot wiring — registerDbHelperTools opt-in', () => {
     return {
       registered,
       host: {
-        orchestrator: {
+        agentRuntime: {
           hasDomainTool: (n: string) => registered.includes(n),
           registerDomainTool: (t: { name: string }) => registered.push(t.name),
         },

@@ -266,7 +266,7 @@ describe('public security claims match the enforced behaviour', () => {
 
   it('the docs say that replayed user messages reach the model as typed by default, replayed answers masked', async () => {
     // With the shipped default the guard reports prompt masking `disabled`, and
-    // the orchestrator hands the user's own words to the model unchanged
+    // the agent runtime hands the user's own words to the model unchanged
     // (`maskPromptForWire`), the user messages a channel replays in
     // `priorTurns` included. A replayed ANSWER goes through
     // `maskReplayedAnswer` whatever the flag says: an answer the shield
@@ -479,7 +479,7 @@ describe('public security claims match the enforced behaviour', () => {
   });
 
   it('receipts are described as best-effort, as the store writes them', () => {
-    // A failed insert is counted and rethrown; the orchestrator logs it and
+    // A failed insert is counted and rethrown; the agent runtime logs it and
     // completes the turn without a receipt.
     assert.equal(typeof turnReceiptCounters().persistFailures, 'number');
     assert.ok(

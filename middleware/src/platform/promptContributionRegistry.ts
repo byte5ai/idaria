@@ -1,7 +1,7 @@
 /**
  * Registry for system-prompt blocks that plugins contribute.
  *
- * Today the top-level Orchestrator's system prompt is assembled in-place
+ * Today the top-level AgentRuntime's system prompt is assembled in-place
  * from (a) a hardcoded preamble with integrity rules, (b) a list of
  * registered DomainTools, (c) a per-turn ContextRetriever block, and
  * (d) the current date header. Two of those (integrity rules referencing
@@ -16,16 +16,16 @@
  * registration order.
  *
  * v1 (this file): registry exists, nothing registers yet. The existing
- * Orchestrator prompt-assembly logic stays byte-for-byte identical — that
+ * AgentRuntime prompt-assembly logic stays byte-for-byte identical — that
  * migration happens in Phase 4 (KG) and Phase 5 (Fact check), at which point
  * those packages register their contributions here and the kernel stops
  * hardcoding them.
  *
- * Caching note: the Orchestrator caches system blocks across iterations
+ * Caching note: the agent runtime caches system blocks across iterations
  * within one turn for prompt-caching hits on Anthropic's side. A contributor
  * that returns identical text across the same turn preserves that property.
  * A contributor returning turn-dependent text (e.g. ContextRetriever) is
- * fine too — the orchestrator calls the registry once per turn before the
+ * fine too — the agent runtime calls the registry once per turn before the
  * tool loop and holds the resolved blocks byte-identical across iterations.
  */
 

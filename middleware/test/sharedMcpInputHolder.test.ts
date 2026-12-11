@@ -1,5 +1,5 @@
 // ADR 0447 rules 3, 4 and 8 (#2743) — the kernel's pending MCP input store and
-// its replayer answer only an orchestrator the kernel built. The REAL
+// its replayer answer only an agent runtime the kernel built. The REAL
 // `activate()` of the agent runtime runs here in boot order: it activates
 // first, and the kernel registers the replayer afterwards.
 
@@ -11,15 +11,15 @@ import type { EntityRefBus, PluginContext } from '@idaria/plugin-api';
 
 import { InMemoryKnowledgeGraph } from '../packages/harness-knowledge-graph-inmemory/src/inMemoryKnowledgeGraph.js';
 import { InMemoryMemoryStore } from '../packages/harness-memory/src/inMemoryMemoryStore.js';
-import { KERNEL_BUILT_MARK_SERVICE, NotKernelBuiltError } from '../packages/harness-orchestrator/src/kernelBuilt.js';
-import type { McpInputReplayer, PendingMcpInput } from '../packages/harness-orchestrator/src/mcp/pendingMcpInput.js';
-import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
+import { KERNEL_BUILT_MARK_SERVICE, NotKernelBuiltError } from '../packages/harness-agent-runtime/src/kernelBuilt.js';
+import type { McpInputReplayer, PendingMcpInput } from '../packages/harness-agent-runtime/src/mcp/pendingMcpInput.js';
+import { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
 import {
   activate,
   LLM_PROVIDER_POOL_SERVICE,
   type ChatAgentBundle,
-  type OrchestratorPluginHandle,
-} from '../packages/harness-orchestrator/src/plugin.js';
+  type AgentRuntimePluginHandle,
+} from '../packages/harness-agent-runtime/src/plugin.js';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
 import { registerBuiltinProvidersIntoOverlay } from './_helpers/builtinProviders.js';
 import {
@@ -30,7 +30,7 @@ import {
 } from './_helpers/kernelBootHandlesSrc.js';
 
 const OWNER = { userId: 'u-1', sessionId: 's-1' };
-const handles: OrchestratorPluginHandle[] = [];
+const handles: AgentRuntimePluginHandle[] = [];
 const replayed: PendingMcpInput[] = [];
 const replayer: McpInputReplayer = {
   replay: async (record) => {
@@ -62,7 +62,7 @@ async function activated(marker: unknown): Promise<object> {
     } as unknown as PluginContext),
   );
   const bundle = services.get<ChatAgentBundle>('chatAgent');
-  assert.ok(bundle?.raw, 'activate() publishes its orchestrator');
+  assert.ok(bundle?.raw, 'activate() publishes its agent runtime');
   return bundle.raw;
 }
 
@@ -80,10 +80,10 @@ function park(correlationId: string): void {
   assert.ok(store.claim(correlationId, OWNER));
 }
 
-/** The orchestrator's own replay step, as a turn that answers a card runs it. */
-function replayStep(orchestrator: object, correlationId: string): Promise<string | undefined> {
+/** The agent runtime's own replay step, as a turn that answers a card runs it. */
+function replayStep(agentRuntime: object, correlationId: string): Promise<string | undefined> {
   return (
-    orchestrator as {
+    agentRuntime as {
       runMcpInputReplay(reply: object, input: object, turnId: string): Promise<string | undefined>;
     }
   ).runMcpInputReplay(
@@ -93,7 +93,7 @@ function replayStep(orchestrator: object, correlationId: string): Promise<string
   );
 }
 
-describe('#2743 the shared MCP input answers kernel-built orchestrators only', () => {
+describe('#2743 the shared MCP input answers kernel-built agent runtimes only', () => {
   before(() => registerBuiltinProvidersIntoOverlay());
   beforeEach(() => {
     replayed.length = 0;
@@ -108,29 +108,29 @@ describe('#2743 the shared MCP input answers kernel-built orchestrators only', (
   });
 
   it('an agent activated before the kernel registers the replayer replays a parked call', async () => {
-    const orchestrator = await activated(markKernelBuilt);
+    const agentRuntime = await activated(markKernelBuilt);
     setSharedMcpInputReplayer(replayer);
     park('corr-1');
-    await replayStep(orchestrator, 'corr-1');
+    await replayStep(agentRuntime, 'corr-1');
     assert.deepEqual(replayed.map((record) => record.correlationId), ['corr-1']);
   });
 
   it('without a registered replayer nothing is taken from the store', async () => {
-    const orchestrator = await activated(markKernelBuilt);
+    const agentRuntime = await activated(markKernelBuilt);
     park('corr-2');
-    assert.match(String(await replayStep(orchestrator, 'corr-2')), /existiert nicht mehr/);
+    assert.match(String(await replayStep(agentRuntime, 'corr-2')), /existiert nicht mehr/);
     assert.equal(pendingMcpInputStore().size(), 1);
   });
 
-  it('a runtime activated with another mark gets neither, and keeps neither on its orchestrator', async () => {
+  it('a runtime activated with another mark gets neither, and keeps neither on its agent runtime', async () => {
     setSharedMcpInputReplayer(replayer);
     park('corr-3');
-    const orchestrator = await activated(<T>(holder: T): T => holder);
-    for (const key of Reflect.ownKeys(orchestrator)) {
-      const value: unknown = Reflect.get(orchestrator, key);
+    const agentRuntime = await activated(<T>(holder: T): T => holder);
+    for (const key of Reflect.ownKeys(agentRuntime)) {
+      const value: unknown = Reflect.get(agentRuntime, key);
       assert.ok(value !== replayer && value !== pendingMcpInputStore(), `${String(key)} holds kernel state`);
     }
-    await assert.rejects(replayStep(orchestrator, 'corr-3'), NotKernelBuiltError);
+    await assert.rejects(replayStep(agentRuntime, 'corr-3'), NotKernelBuiltError);
     assert.equal(replayed.length, 0);
     assert.equal(pendingMcpInputStore().size(), 1);
   });

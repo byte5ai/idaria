@@ -25,7 +25,7 @@ import {
   RoutineNotActiveError,
   RoutineRunner,
   type JobSchedulerLike,
-  type OrchestratorLike,
+  type AgentRuntimeLike,
   type RoutineActorScope,
 } from '../src/plugins/routines/routineRunner.js';
 import type {
@@ -113,7 +113,7 @@ class FakeRunsStore {
 
 let nextAnswer = 'report';
 let turns = 0;
-const orchestrator: OrchestratorLike = {
+const agentRuntime: AgentRuntimeLike = {
   async runTurn(): Promise<ChatTurnResult> {
     turns += 1;
     return { answer: nextAnswer, toolCalls: 0, iterations: 1 };
@@ -157,7 +157,7 @@ describe('#1071 — routines created from the web chat', () => {
       store: store as unknown as RoutineStore,
       runsStore: new FakeRunsStore() as unknown as RoutineRunsStore,
       scheduler,
-      getOrchestrator: () => orchestrator,
+      getAgentRuntime: () => agentRuntime,
       senderRegistry,
       log: () => {},
     });
@@ -223,7 +223,7 @@ describe('#1071 — routines created from the web chat', () => {
     const routine = await runner.createRoutine(
       createInput(webChatConversationRef(SESSION_ID, SESSION_ID)),
     );
-    const deleting: OrchestratorLike = {
+    const deleting: AgentRuntimeLike = {
       async runTurn(): Promise<ChatTurnResult> {
         await chats.delete(SESSION_ID);
         return { answer: 'report', toolCalls: 0, iterations: 1 };
@@ -235,7 +235,7 @@ describe('#1071 — routines created from the web chat', () => {
       store: store as unknown as RoutineStore,
       runsStore: new FakeRunsStore() as unknown as RoutineRunsStore,
       scheduler: new NoopScheduler(),
-      getOrchestrator: () => deleting,
+      getAgentRuntime: () => deleting,
       senderRegistry,
       log: () => {},
     });
@@ -295,7 +295,7 @@ describe('spec 2042 §5.3 — a routine on an agent\'s own bot', () => {
       store: store as unknown as RoutineStore,
       runsStore: new FakeRunsStore() as unknown as RoutineRunsStore,
       scheduler: new NoopScheduler(),
-      getOrchestrator: () => orchestrator,
+      getAgentRuntime: () => agentRuntime,
       senderRegistry,
       deliveryRefusal: ({ conversationRef }) =>
         (conversationRef as { asChannelKey?: string }).asChannelKey === ownKey ? undefined : 'the bot is no longer mira\'s own bot',

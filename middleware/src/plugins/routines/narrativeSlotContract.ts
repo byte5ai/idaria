@@ -30,8 +30,8 @@
  *      answer (with tolerance for code fences and surrounding chatter)
  *      and validates that every required slot is present and a string.
  *
- * Orchestrator wiring lives in C.5 (`runTurn` branch for templated
- * routines). This file stays pure — no I/O, no orchestrator imports,
+ * Agent runtime wiring lives in C.5 (`runTurn` branch for templated
+ * routines). This file stays pure — no I/O, no agent runtime imports,
  * deterministic output for the same input. That keeps it cheap to
  * unit-test and reusable from a "preview-template-with-last-run" UI
  * affordance later (C.7).
@@ -45,7 +45,7 @@ import type { RoutineOutputTemplate } from './routineOutputTemplate.js';
  * renderer decides what to do with blank narrative — typically it
  * just renders no prose for that slot), but the key MUST be present
  * for every required slot id; missing keys are a contract violation
- * and the orchestrator (C.5) will retry / placeholder the output.
+ * and the agent runtime (C.5) will retry / placeholder the output.
  */
 export interface NarrativeSlotResponse {
   readonly slots: Readonly<Record<string, string>>;
@@ -111,7 +111,7 @@ function collectSlotHints(
 }
 
 /**
- * Compose the directive string the orchestrator appends to a templated
+ * Compose the directive string the agent runtime appends to a templated
  * routine's prompt. Gives the LLM:
  *
  *   - the JSON shape it must emit
@@ -197,7 +197,7 @@ export function buildSlotDirective(template: RoutineOutputTemplate): string {
  * over-emission).
  *
  * On failure returns `{ ok: false, reason }` with a one-line diagnostic
- * the orchestrator can log + use to decide retry vs. placeholder.
+ * the agent runtime can log + use to decide retry vs. placeholder.
  */
 export function parseSlotResponse(
   text: string,

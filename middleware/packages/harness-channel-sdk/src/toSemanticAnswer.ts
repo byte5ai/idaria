@@ -171,11 +171,11 @@ export function deriveAgentsConsulted(
  * `SemanticAnswer` contract. Observability-only fields (runTrace, toolCalls,
  * iterations) are dropped — connectors must not see them. Retrieval of
  * `runTrace` for fact check evidence / session logs goes via
- * `Orchestrator.runTurn()` which returns the full internal shape.
+ * `AgentRuntime.runTurn()` which returns the full internal shape.
  *
- * Lifted from `middleware/src/services/orchestrator.ts` in S+10-2 — colocated
+ * Lifted from `middleware/src/services/agentRuntime.ts` in S+10-2 — colocated
  * with `SemanticAnswer` (its sibling output contract) so channel adapters
- * and the orchestrator-plugin can both import from the same package without
+ * and the agent-runtime-plugin can both import from the same package without
  * pulling in kernel-internal symbols.
  */
 /**
@@ -328,7 +328,7 @@ export function toSemanticAnswer(
   // #643 (epic #642) — AI-Act Art. 50 disclosure. Fold the harness-owned
   // marking into `text` (the one field every connector renders) and forward the
   // structured field. Engaged only when a caller threads the per-turn resolution
-  // context (the orchestrator does so in #644) or the result already carries a
+  // context (the agent runtime does so in #644) or the result already carries a
   // resolved marker — a bare legacy call is byte-for-byte unchanged, honouring
   // the additive-only stability contract (outgoing.ts). The fold + resolution is
   // the single shared derivation `applyAiDisclosure`, so the streaming `done`

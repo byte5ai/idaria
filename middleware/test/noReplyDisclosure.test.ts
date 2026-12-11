@@ -57,7 +57,7 @@ describe('NO_REPLY survives the AI-Act disclosure fold', () => {
 
   it('reproduces the routine delivery path end to end (the 2026-08-17 incident)', () => {
     // routineRunner.ts: `toSemanticAnswer(result)` with NO ctx — the marking
-    // rides `result.aiDisclosure`, resolved by the orchestrator (#644).
+    // rides `result.aiDisclosure`, resolved by the agent runtime (#644).
     const sa = toSemanticAnswer({
       ...turn(PROSE_SENTINEL),
       aiDisclosure: resolveAiDisclosure(),

@@ -8,7 +8,7 @@ import {
   RETIRED_CLARIFYING_QUESTION_KEY,
   retiredClarifyingQuestionKeyMessage,
   usesRetiredClarifyingQuestionKey,
-} from '../packages/harness-orchestrator/src/retiredClarifyingQuestionKey.js';
+} from '../packages/harness-agent-runtime/src/retiredClarifyingQuestionKey.js';
 
 // A plugin tool asks the person a clarifying question by returning the key
 // `_pendingClarifyingQuestion`. The key it used before the hard cut is read

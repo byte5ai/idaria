@@ -5,9 +5,9 @@ import {
   getCommandPolicyMetrics,
   recordCommandPolicyOutcome,
   resetCommandPolicyMetrics,
-} from '../packages/harness-orchestrator/src/commandPolicyMetrics.js';
-import { guardToolCommands } from '../packages/harness-orchestrator/src/commandPolicyGuard.js';
-import { turnContext } from '../packages/harness-orchestrator/src/turnContext.js';
+} from '../packages/harness-agent-runtime/src/commandPolicyMetrics.js';
+import { guardToolCommands } from '../packages/harness-agent-runtime/src/commandPolicyGuard.js';
+import { turnContext } from '../packages/harness-agent-runtime/src/turnContext.js';
 import { defaultCommandPolicy, type CommandPolicy } from '../packages/harness-channel-sdk/src/commandPolicy.js';
 
 /**

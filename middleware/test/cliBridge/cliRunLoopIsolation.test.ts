@@ -15,16 +15,16 @@ import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
-import { checkCliInit } from '../../packages/harness-orchestrator/src/cliChatAgent.js';
-import type { CliChatAgentDeps } from '../../packages/harness-orchestrator/src/cliChatAgent.js';
+import { checkCliInit } from '../../packages/harness-agent-runtime/src/cliChatAgent.js';
+import type { CliChatAgentDeps } from '../../packages/harness-agent-runtime/src/cliChatAgent.js';
 import {
   CliProfileNotCleanError,
   applyCliProfile,
   assertCliProfileClean,
   decideCliProfile,
   installCliProfile,
-} from '../../packages/harness-orchestrator/src/cliProfile.js';
-import { buildGatedCliEnv } from '../../packages/harness-orchestrator/src/cliSpawnGate.js';
+} from '../../packages/harness-agent-runtime/src/cliProfile.js';
+import { buildGatedCliEnv } from '../../packages/harness-agent-runtime/src/cliSpawnGate.js';
 import { causeOf } from '../_helpers/turnFailureCause.js';
 import { CliChatAgent } from '../_helpers/kernelBuiltHoldersSrc.js';
 

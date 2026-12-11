@@ -11,17 +11,17 @@ import type {
   NudgeStateStore,
 } from '@idaria/plugin-api';
 
-import type { OrchestratorDeps } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
-import type { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import type { AgentRow } from '../packages/harness-orchestrator/src/registry/configStore.js';
-import { buildForAgent } from '../packages/harness-orchestrator/src/registry/applyDiff.js';
-import { createNudgeTurnCounter } from '../packages/harness-orchestrator/src/nudgePipeline.js';
+import type { AgentRuntimeDeps } from '../packages/harness-agent-runtime/src/buildAgentRuntime.js';
+import type { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
+import type { AgentRow } from '../packages/harness-agent-runtime/src/registry/configStore.js';
+import { buildForAgent } from '../packages/harness-agent-runtime/src/registry/applyDiff.js';
+import { createNudgeTurnCounter } from '../packages/harness-agent-runtime/src/nudgePipeline.js';
 
 /**
  * Nudge state belongs to ONE agent, not to the process.
  *
  * The pipeline keys cooldowns, suppressions and open-emission follow-ups on
- * `(agentId, nudgeId)`. That key was the literal string `'orchestrator'` for
+ * `(agentId, nudgeId)`. That key was one literal string, the same for
  * every agent in the process, which is invisible in a single-agent deployment
  * and wrong in every multi-agent one: agent A emitting a nudge put it on
  * cooldown for agent B, and B's next turn could mark A's emission as followed.
@@ -73,7 +73,7 @@ class RecordingNudgeStateStore implements NudgeStateStore {
   }
 }
 
-function deps(stateStore: NudgeStateStore): OrchestratorDeps {
+function deps(stateStore: NudgeStateStore): AgentRuntimeDeps {
   const registry = new InMemoryNudgeRegistry();
   // One provider, so the pipeline has a reason to read state at all. It never
   // fires — `evaluate` returning null is the common case and keeps this test
@@ -93,7 +93,7 @@ function deps(stateStore: NudgeStateStore): OrchestratorDeps {
     responseGuard: () => undefined,
     privacyShield: () => undefined,
     assistantIdentity: 'You are the platform assistant.',
-  } as unknown as OrchestratorDeps;
+  } as unknown as AgentRuntimeDeps;
 }
 
 function agentRow(slug: string): AgentRow {
@@ -115,7 +115,7 @@ const RUNTIME = { model: 'm', maxTokens: 100, maxToolIterations: 4 };
 async function runPipeline(
   built: ReturnType<typeof buildForAgent>,
 ): Promise<void> {
-  const orchestrator = built.orchestrator as unknown as {
+  const agentRuntime = built.agentRuntime as unknown as {
     applyNudgePipeline(
       toolUses: unknown[],
       toolResults: unknown[],
@@ -125,7 +125,7 @@ async function runPipeline(
       turnId: string,
     ): Promise<void>;
   };
-  await orchestrator.applyNudgePipeline(
+  await agentRuntime.applyNudgePipeline(
     [{ type: 'tool_use', id: 'tu-1', name: 'search', input: {} }],
     [{ type: 'tool_result', tool_use_id: 'tu-1', content: 'ok' }],
     createNudgeTurnCounter(),
@@ -147,10 +147,5 @@ test('each agent reads its own nudge state, not a process-wide key', async () =>
     agentIds,
     ['hr', 'sales'],
     'two agents in one process must not share one nudge-state key',
-  );
-  assert.equal(
-    agentIds.includes('orchestrator'),
-    false,
-    'the literal process-wide key must be gone',
   );
 });

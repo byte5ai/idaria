@@ -704,7 +704,7 @@ export function isTeamsProvisionerError(err: unknown): err is Error {
  * The `teamsProvisioner` service is not registered — the
  * `@idaria/integration-microsoft365` connector plugin (≥ 0.3.1) is not
  * installed or not active. Routers map this to 503 (mirroring the
- * `orchestratorRegistry@1` unavailable shape), the job runner to a retryable
+ * `agentRuntimeRegistry@1` unavailable shape), the job runner to a retryable
  * failure. Never a crash.
  */
 export class TeamsProvisionerUnavailableError extends Error {

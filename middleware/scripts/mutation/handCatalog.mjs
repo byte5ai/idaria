@@ -3,12 +3,12 @@
 // (mem = in-memory memoryAccess files, pg = the Neon ones, both = mem then pg).
 const IM = 'packages/harness-knowledge-graph-inmemory/src/inMemoryKnowledgeGraph.ts';
 const NEON = 'packages/harness-knowledge-graph-neon/src/neonKnowledgeGraph.ts';
-const VIEW = 'packages/harness-orchestrator/src/graphNodeAccess.ts';
-const SCOPED = 'packages/harness-orchestrator/src/registry/scopedMemoryStore.ts';
-const NS = 'packages/harness-orchestrator/src/orchestratorMemoryNamespacer.ts';
-const MEMBERS = 'packages/harness-orchestrator/src/membersMemory.ts';
+const VIEW = 'packages/harness-agent-runtime/src/graphNodeAccess.ts';
+const SCOPED = 'packages/harness-agent-runtime/src/registry/scopedMemoryStore.ts';
+const NS = 'packages/harness-agent-runtime/src/agentMemoryNamespacer.ts';
+const MEMBERS = 'packages/harness-agent-runtime/src/membersMemory.ts';
 const BOUND = 'src/platform/boundedGraphServices.ts';
-const RETR = 'packages/harness-orchestrator-extras/src/contextRetriever.ts';
+const RETR = 'packages/harness-agent-runtime-extras/src/contextRetriever.ts';
 const MK = 'async searchMemorableKnowledgeByEmbedding(';
 const EX = 'async searchExcerptsByEmbedding(';
 
@@ -86,7 +86,7 @@ export const MUTANTS = [
   { id: 'MS01', layer: '/memories scope', set: 'both', what: 'scoped store: every read allowed', file: SCOPED, find: 'for (const p of this.patterns) if (p.match(virtualPath)) return true;\n    return false;', replace: 'return true;' },
   { id: 'MS02', layer: '/memories scope', set: 'both', what: 'scoped store: ro: veto on writes dropped', file: SCOPED, find: 'if (p.readOnly) return false;', replace: '' },
   { id: 'MS03', layer: '/memories scope', set: 'both', what: 'enforce-strict reads the transcript trees (core, not core-notes)', file: SCOPED, find: "? ['ro:core-notes', ...patterns]", replace: "? ['ro:core', ...patterns]" },
-  { id: 'MS04', layer: '/memories scope', set: 'both', what: 'enforce: shared trees writable', file: SCOPED, find: ": ['ro:core', `ro:orchestrator:${agentSlug}:*`, ...patterns];", replace: ": ['core', `ro:orchestrator:${agentSlug}:*`, ...patterns];" },
+  { id: 'MS04', layer: '/memories scope', set: 'both', what: 'enforce: shared trees writable', file: SCOPED, find: ": ['ro:core', `ro:private:${agentSlug}:*`, ...patterns];", replace: ": ['core', `ro:private:${agentSlug}:*`, ...patterns];" },
   { id: 'MS05', layer: '/memories scope', set: 'both', what: 'namespacer: every path passes through to the shared namespace', file: NS, find: "return seg.startsWith('_') || SHARED_SEGMENTS.has(seg);", replace: 'return true;' },
   { id: 'MS06', layer: '/memories scope', set: 'both', what: 'members index: groups not covering the room are readable', file: MEMBERS, find: 'if (wanted.every((id) => owners.has(id))) out.push(entry);', replace: 'out.push(entry);' },
 

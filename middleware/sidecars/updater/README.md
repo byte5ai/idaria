@@ -116,7 +116,7 @@ the connection open would only guarantee it dies mid-flight. Callers poll
 ## What rollback does not undo
 
 Schema migrations. The kernel migrations under `middleware/migrations/` are
-forward-only and applied automatically at boot by the harness-orchestrator
+forward-only and applied automatically at boot by the harness-agent-runtime
 plugin, so a rolled-back image can meet an already-migrated database. Snapshot
 the `postgres-data` volume before a major bump — see `docs/upgrading.md`.
 

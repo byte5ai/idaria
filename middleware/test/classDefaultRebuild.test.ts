@@ -1,5 +1,5 @@
 /**
- * #1359 — after a restart the orchestrator ran on the seed's frontier model
+ * #1359 — after a restart the agent runtime ran on the seed's frontier model
  * (`claude-opus-5`) instead of the discovered default (`claude-opus-5-5`): the
  * plugins activate on the built-in seed, and the fire-and-forget boot
  * discovery lands a fraction of a second later. A discovery run that moves a
@@ -116,11 +116,11 @@ describe('class-default rebuild (#1359)', () => {
     clearExternalModels();
   });
 
-  it('boot: the orchestrator built on the seed is rebuilt on the discovered frontier default', async () => {
+  it('boot: the agent runtime built on the seed is rebuilt on the discovered frontier default', async () => {
     const registry = await installed([{ id: ORCH }, { id: FACT_CHECK }, { id: EXTRAS }]);
-    // Stands in for the orchestrator plugin's activate(): resolve its default
+    // Stands in for the agent runtime plugin's activate(): resolve its default
     // `class:frontier` against the catalog as it is NOW.
-    let orchestratorModel: string | undefined;
+    let agentRuntimeModel: string | undefined;
     const reactivated: string[] = [];
     const rebuilder = createClassDefaultRebuilder({
       installedRegistry: registry,
@@ -134,10 +134,10 @@ describe('class-default rebuild (#1359)', () => {
     // `onActivating` stamps before the plugin's activate() reads the catalog.
     function activate(id: string): void {
       rebuilder.noteActivated(id);
-      if (id === ORCH) orchestratorModel = resolveConfiguredModel('class:frontier', 'anthropic');
+      if (id === ORCH) agentRuntimeModel = resolveConfiguredModel('class:frontier', 'anthropic');
     }
     for (const id of [EXTRAS, FACT_CHECK, ORCH]) activate(id);
-    assert.equal(orchestratorModel, 'claude-opus-5', 'boot activation sees the seed');
+    assert.equal(agentRuntimeModel, 'claude-opus-5', 'boot activation sees the seed');
 
     // The boot discovery run lands after activation.
     const adapters = new LlmAdapterRegistryImpl();
@@ -168,14 +168,14 @@ describe('class-default rebuild (#1359)', () => {
     // Extras and the fact check default to concrete vendor ids: left alone.
     assert.deepEqual(await pending, [ORCH]);
     assert.deepEqual(reactivated, [ORCH]);
-    assert.equal(orchestratorModel, 'claude-opus-5-5');
+    assert.equal(agentRuntimeModel, 'claude-opus-5-5');
   });
 
   it('a plugin that activated AFTER the change is not rebuilt', async () => {
     const registry = await installed([{ id: ORCH }]);
     const { ready, release } = gate();
     const { rebuilder, reactivated } = recordingRebuilder(registry, ready);
-    // Discovery finishes first (before the boot wiring); the orchestrator
+    // Discovery finishes first (before the boot wiring); the agent runtime
     // activates afterwards, on the already-discovered catalog.
     const pending = rebuilder.onDefaultsChanged('anthropic');
     rebuilder.noteActivated(ORCH);
@@ -237,7 +237,7 @@ describe('class-default rebuild (#1359)', () => {
 
   it('skips a concrete model, another provider, and a plugin that never activated', async () => {
     const registry = await installed([
-      { id: ORCH, config: { orchestrator_model: 'claude-opus-5' } },
+      { id: ORCH, config: { model: 'claude-opus-5' } },
       { id: FACT_CHECK, config: { llm_provider: 'openai', fact_check_model: 'class:fast' } },
       { id: EXTRAS, config: { fact_extractor_model: 'class:fast' } },
     ]);
@@ -267,15 +267,15 @@ describe('class-default rebuild (#1359)', () => {
     assert.match(logs.join('\n'), /left it errored: activate\(\) exploded/);
   });
 
-  it('a class-ref extras inheriting the orchestrator provider is rebuilt before the orchestrator', async () => {
+  it('a class-ref extras inheriting the agent runtime provider is rebuilt before the agent runtime', async () => {
     const registry = await installed([
-      { id: ORCH, config: { llm_provider: 'openai', orchestrator_model: 'gpt-5.5' } },
+      { id: ORCH, config: { llm_provider: 'openai', model: 'gpt-5.5' } },
       { id: EXTRAS, config: { fact_extractor_model: 'class:fast' } },
     ]);
     const { rebuilder, reactivated } = recordingRebuilder(registry);
     rebuilder.noteActivated(ORCH);
     rebuilder.noteActivated(EXTRAS);
-    // Extras runs on openai (inherited). The orchestrator is pinned to a
+    // Extras runs on openai (inherited). The agent runtime is pinned to a
     // concrete id but captures extras, so it is rebuilt after it.
     assert.deepEqual(await rebuilder.onDefaultsChanged('openai'), [EXTRAS, ORCH]);
     assert.deepEqual(reactivated, [EXTRAS, ORCH]);

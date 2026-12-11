@@ -18,7 +18,7 @@ import { after, before, beforeEach } from 'node:test';
 import express from 'express';
 
 import { SnapshotRoutingView } from '@idaria/orchestrator';
-import type { AgentGraphStore, AgentRow, ConfigStore, OrchestratorRegistry } from '@idaria/orchestrator';
+import type { AgentGraphStore, AgentRow, ConfigStore, AgentRuntimeRegistry } from '@idaria/orchestrator';
 
 import { createAgentBuilderRouter } from '../../src/routes/agentBuilder.js';
 import { createOperatorDefaultAgentsRouter } from '../../src/routes/managementLayer.js';
@@ -184,7 +184,7 @@ export function routesHarness(): RoutesHarness {
           agentPlugins: [],
           channelBindings: [],
         }),
-    } as unknown as OrchestratorRegistry;
+    } as unknown as AgentRuntimeRegistry;
     const app = express();
     app.use(express.json());
     app.use(signedInAs());

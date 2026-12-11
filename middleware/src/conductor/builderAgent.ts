@@ -9,8 +9,8 @@
 // from (graph, message) → (graph, reply).
 //
 // The agent runs via the SAME proven seam Conductor agent-steps use: it resolves an Agent
-// (orchestrator instance) in the multi-orchestrator registry and runs a real `bundle.agent.chat`
-// turn — NOT a bare model call. The orchestrator is instructed to answer with a single JSON
+// (agent runtime instance) in the multi-agent registry and runs a real `bundle.agent.chat`
+// turn — NOT a bare model call. The agent runtime is instructed to answer with a single JSON
 // object `{ reply, patches }`; we parse robustly (tolerating markdown fences / surrounding prose)
 // and self-correct once if the JSON is unparseable or the resulting graph fails validation.
 //
@@ -20,7 +20,7 @@
 
 import { randomUUID } from 'node:crypto';
 
-import { isCliPrivacyRefusal, isPromptMaskBlockedNotice, type OrchestratorRegistry } from '@idaria/orchestrator';
+import { isCliPrivacyRefusal, isPromptMaskBlockedNotice, type AgentRuntimeRegistry } from '@idaria/orchestrator';
 import { resolveLocalizedText } from '@idaria/conductor-core';
 import type {
   KnownRefs,
@@ -63,7 +63,7 @@ export type {
   TemplatePersonSuggestion,
 } from './builderPeople.js';
 
-// Bound the builder's LLM turn so a hung orchestrator can't hang the HTTP request (the retry would
+// Bound the builder's LLM turn so a hung agent runtime can't hang the HTTP request (the retry would
 // otherwise be two un-timed sequential calls). Mirrors realStepEffects' withTimeout — a 6th copy;
 // the shared `withTimeout` util is a documented follow-up.
 const DEFAULT_BUILDER_CHAT_TIMEOUT_MS = 180_000;
@@ -152,7 +152,7 @@ export interface ConductorBuilderTurnResult {
   personQuestions?: PersonQuestion[];
 }
 
-/** Thrown when no Agent (orchestrator) is available to drive the builder — surfaced as 503. */
+/** Thrown when no Agent (agent runtime) is available to drive the builder — surfaced as 503. */
 export class ConductorBuilderUnavailableError extends Error {
   constructor(message: string) {
     super(message);
@@ -161,9 +161,9 @@ export class ConductorBuilderUnavailableError extends Error {
 }
 
 export interface ConductorBuilderAgentDeps {
-  /** the multi-orchestrator registry — resolves the Agent that drives the builder. */
-  getRegistry: () => OrchestratorRegistry | undefined;
-  /** slug of the Agent (orchestrator) used to drive the builder. Default: the
+  /** the multi-agent registry — resolves the Agent that drives the builder. */
+  getRegistry: () => AgentRuntimeRegistry | undefined;
+  /** slug of the Agent (agent runtime) used to drive the builder. Default: the
    *  instance's default agent (ADR-0012 — there is no special `fallback` agent
    *  any more, #2055). */
   builderAgentSlug?: string;
@@ -182,7 +182,7 @@ export interface ConductorBuilderAgentDeps {
    *  the missing-capability signal is computed against. Absent ⇒ no actions are reported
    *  missing (unknown set ≡ accept, parity with validate()'s KnownRefs rule). */
   listActions?: () => ActionCatalogEntry[] | Promise<ActionCatalogEntry[]>;
-  /** live Agent (orchestrator) slugs — same two roles as `listActions`. */
+  /** live Agent (agent runtime) slugs — same two roles as `listActions`. */
   listAgents?: () => string[];
   /** people-directory search for human steps whose `user` principal is a name, not an
    *  address. Absent ⇒ no suggestions. Never fed to the LLM. */
@@ -201,7 +201,7 @@ function isPrivacyRefusalReply(text: string): boolean {
   return isCliPrivacyRefusal(text) || isPromptMaskBlockedNotice(text.trim());
 }
 
-/** The minimal SemanticAnswer shape we depend on (the orchestrator chat result). */
+/** The minimal SemanticAnswer shape we depend on (the agent runtime chat result). */
 interface ChatAnswerLike {
   text: string;
   /** #2085 — `text` without side-channel rows, when the turn delivered any. */
@@ -222,7 +222,7 @@ export class ConductorBuilderAgent {
   async runTurn(input: ConductorBuilderTurnInput): Promise<ConductorBuilderTurnResult> {
     const registry = this.deps.getRegistry();
     if (!registry) {
-      throw new ConductorBuilderUnavailableError('orchestrator registry is unavailable (no graphPool / registry not built)');
+      throw new ConductorBuilderUnavailableError('agent runtime registry is unavailable (no graphPool / registry not built)');
     }
     // ADR-0012 — the builder runs on the instance's default agent, resolved per
     // turn so a changed default applies at once. No agent is special by name.
@@ -234,7 +234,7 @@ export class ConductorBuilderAgent {
     }
     const entry = registry.get(slug);
     if (!entry) {
-      throw new ConductorBuilderUnavailableError(`builder Agent '${slug}' is not active in the orchestrator registry`);
+      throw new ConductorBuilderUnavailableError(`builder Agent '${slug}' is not active in the agent runtime registry`);
     }
 
     const knownRefs = (await this.deps.knownRefs?.()) ?? {};
@@ -278,7 +278,7 @@ export class ConductorBuilderAgent {
       const prompt = buildPrompt(baseGraph, input.message, input.history ?? [], knownRefs, correction, digest, known);
 
       this.deps.log?.(`[conductor] builder turn → Agent '${slug}' (attempt ${String(attempt + 1)})`);
-      // Unique per-turn session scope: the orchestrator qualifies sessionScope into its recall/memory
+      // Unique per-turn session scope: the agent runtime qualifies sessionScope into its recall/memory
       // pipeline, so a constant scope would accumulate state and bleed across operators. A fresh id
       // keeps the turn genuinely stateless (history is passed explicitly, never recalled).
       const answer = (await withTimeout(
@@ -439,7 +439,7 @@ interface ParsedResponse {
 }
 
 /**
- * Extract `{ reply, patches }` from an orchestrator's prose answer. Tolerates ```json fences and
+ * Extract `{ reply, patches }` from an agent runtime's prose answer. Tolerates ```json fences and
  * leading/trailing commentary by scanning EVERY balanced top-level `{...}` block (not just the
  * first) and returning the first that JSON-parses into a well-formed response — so prose that
  * contains a stray `{` (e.g. "set the guard to {op:eq}. Here is the patch: {...}") before the real

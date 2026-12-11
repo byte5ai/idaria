@@ -27,7 +27,7 @@ type CtxOpts = Parameters<typeof createPluginContext>[0];
 
 const PLUGIN_ID = 'caller';
 const DYNAMICS_PLUGIN_ID = 'dynamics';
-const SECRET_PATH = '/memories/orchestrators/other-agent/secret.md';
+const SECRET_PATH = '/memories/private/other-agent/secret.md';
 const SECRET = 'TOP-SECRET-OTHER-AGENT';
 
 interface Harness {
@@ -175,7 +175,7 @@ function invoke(h: Harness, name: string, input: unknown): Promise<string> {
   return fn(name, input);
 }
 
-// #2507 — an agent turn the kernel opened, as the orchestrator does: the
+// #2507 — an agent turn the kernel opened, as the agent runtime does: the
 // memory scope follows the agent turn, not the turn scope.
 function inTurn<T>(agentSlug: string, fn: () => Promise<T>): Promise<T> {
   return inKernelAgentTurn(
@@ -246,7 +246,7 @@ describe('#909 — plugin WITH permissions.memory', () => {
     const out = await invoke(h, 'memory', { command: 'view', path: '/memories' });
     assert.match(out, /\/memories\/mine\.md/);
     assert.doesNotMatch(out, /other-agent/);
-    assert.doesNotMatch(out, /orchestrators/);
+    assert.doesNotMatch(out, /private/);
     assert.equal(h.registryMemoryCalls.length, 0);
   });
 
@@ -261,7 +261,7 @@ describe('#909 — plugin WITH permissions.memory', () => {
     assert.match(out, /File created at \/memories\/notes\.md/);
     assert.equal(
       await h.rootStore.readFile(
-        `/memories/orchestrators/agent-a/plugins/${PLUGIN_ID}/notes.md`,
+        `/memories/private/agent-a/plugins/${PLUGIN_ID}/notes.md`,
       ),
       'from-invoke',
     );
@@ -281,7 +281,7 @@ describe('#909 — plugin WITH permissions.memory', () => {
     });
     assert.equal(
       await h.rootStore.fileExists(
-        `/memories/orchestrators/default/plugins/${PLUGIN_ID}/outside.md`,
+        `/memories/private/default/plugins/${PLUGIN_ID}/outside.md`,
       ),
       true,
     );
@@ -290,7 +290,7 @@ describe('#909 — plugin WITH permissions.memory', () => {
   it('a traversal path yields an error string and leaks nothing', async () => {
     const out = await invoke(h, 'memory', {
       command: 'view',
-      path: '/memories/../orchestrators/other-agent/secret.md',
+      path: '/memories/../private/other-agent/secret.md',
     });
     assert.match(out, /^Error:/);
     assert.doesNotMatch(out, new RegExp(SECRET));

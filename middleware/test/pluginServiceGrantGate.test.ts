@@ -838,12 +838,12 @@ describe('services.get — ADR-0044 bounded graph services', () => {
     assert.equal(published.length, 1);
     assert.throws(() => bounded.beginCollection(), { name: 'GraphServiceRefusedError' });
 
-    const orchestrator = makeCtx(
+    const agentRuntime = makeCtx(
       '@idaria/orchestrator',
       catalogWithOrigin('bundled', [pluginOf('@idaria/orchestrator', ['entityRefBus@^1'])]),
     );
-    orchestrator.registry.provide('entityRefBus', bus);
-    assert.equal(orchestrator.ctx.services.get('entityRefBus'), bus);
+    agentRuntime.registry.provide('entityRefBus', bus);
+    assert.equal(agentRuntime.ctx.services.get('entityRefBus'), bus);
   });
 
   it('ADR-0256: memoryStore@1 changes the trees the manifest declares, first user owns them', async () => {
@@ -924,7 +924,7 @@ describe('ADR-0393: services the kernel decides by are a bundled module\'s only'
   // `discretion` are pinned by their own tests).
   const NAMES = [
     'nativeToolRegistry',
-    'orchestratorRegistry',
+    'agentRuntimeRegistry',
     'configStore',
     'agentIdentityStore',
     'agentTeamsIdentityStore',
@@ -994,19 +994,19 @@ describe('ADR-0393: services the kernel decides by are a bundled module\'s only'
     }
   });
 
-  it('the bundled orchestrator module resolves the tool registry and publishes the agent registry', () => {
+  it('the bundled agent runtime module resolves the tool registry and publishes the agent registry', () => {
     const bundled = makeCtx(
       '@idaria/orchestrator',
       catalogWithOrigin('bundled', [
-        pluginOf('@idaria/orchestrator', ['nativeToolRegistry@^1'], ['orchestratorRegistry@1']),
+        pluginOf('@idaria/orchestrator', ['nativeToolRegistry@^1'], ['agentRuntimeRegistry@1']),
       ]),
     );
     bundled.registry.provide('nativeToolRegistry', impl);
     assert.equal(bundled.ctx.services.get('nativeToolRegistry'), impl);
     const registry = { agents: true };
-    bundled.ctx.services.provide('orchestratorRegistry', registry);
-    assert.equal(bundled.registry.get('orchestratorRegistry'), registry);
-    assert.equal(bundled.ctx.services.get('orchestratorRegistry'), registry);
+    bundled.ctx.services.provide('agentRuntimeRegistry', registry);
+    assert.equal(bundled.registry.get('agentRuntimeRegistry'), registry);
+    assert.equal(bundled.ctx.services.get('agentRuntimeRegistry'), registry);
   });
 });
 
@@ -1024,7 +1024,7 @@ describe('#2705: configStore is the kernel\'s agent store, a bundled module\'s o
     assert.equal(upload.registry.get('configStore', KERNEL_SERVICE_CALLER), store, 'the kernel still reads it');
   });
 
-  it('the bundled orchestrator publishes it and bundled orchestrator-extras reads it through optional_requires', () => {
+  it('the bundled agent runtime publishes it and bundled agent-runtime-extras reads it through optional_requires', () => {
     const catalog = catalogWithOrigin('bundled', [
       pluginOf('@idaria/orchestrator', []),
       pluginOf('@idaria/orchestrator-extras', [], [], {}, ['configStore@1']),

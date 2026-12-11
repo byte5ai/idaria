@@ -6,7 +6,7 @@
  *
  *  1. Snapshot is captured at first-use and pinned for the session's
  *     entire lifetime (subsequent captureSnapshot calls reuse it).
- *  2. A registry rebuild of Agent A's Orchestrator does NOT mutate the
+ *  2. A registry rebuild of Agent A's AgentRuntime does NOT mutate the
  *     pinned snapshot on existing sessions.
  *  3. A NEW session captured after the rebuild reflects the new config.
  *  4. `forceInvalidate(slug, 'drain', ...)` clears the snapshot AND keeps
@@ -25,18 +25,18 @@ import type {
   KnowledgeGraph,
 } from '@idaria/plugin-api';
 
-import type { OrchestratorDeps } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
+import type { AgentRuntimeDeps } from '../packages/harness-agent-runtime/src/buildAgentRuntime.js';
 import {
   ChatSessionStore,
   type ChatSession,
-} from '../packages/harness-orchestrator/src/chatSessionStore.js';
-import type { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
+} from '../packages/harness-agent-runtime/src/chatSessionStore.js';
+import type { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
 import type {
   AgentRow,
   ConfigSnapshot,
   ConfigStore,
-} from '../packages/harness-orchestrator/src/registry/configStore.js';
-import { OrchestratorRegistry } from '../packages/harness-orchestrator/src/registry/index.js';
+} from '../packages/harness-agent-runtime/src/registry/configStore.js';
+import { AgentRuntimeRegistry } from '../packages/harness-agent-runtime/src/registry/index.js';
 
 function fakeNativeToolRegistry(): NativeToolRegistry {
   const names = new Set<string>();
@@ -49,7 +49,7 @@ function fakeNativeToolRegistry(): NativeToolRegistry {
   } as unknown as NativeToolRegistry;
 }
 
-function deps(memoryStore: InMemoryMemoryStore): OrchestratorDeps {
+function deps(memoryStore: InMemoryMemoryStore): AgentRuntimeDeps {
   return {
     client: new Anthropic({ apiKey: 'test-key' }),
     knowledgeGraph: {} as KnowledgeGraph,
@@ -110,7 +110,7 @@ async function setup() {
   const memoryStore = new InMemoryMemoryStore();
   const chatSessionStore = new ChatSessionStore(memoryStore);
   const cfgStore = new MutableFakeStore(baseSnapshot);
-  const registry = new OrchestratorRegistry(
+  const registry = new AgentRuntimeRegistry(
     cfgStore as ConfigStore,
     deps(memoryStore),
     {
@@ -286,7 +286,7 @@ test('T026: forceInvalidate is scoped to the named slug — other Agents\' sessi
   assert.ok(await chatSessionStore.get('gen-sess'), 'general session preserved');
 });
 
-test('T025: lookupForSession routes by snapshot agentSlug, surviving an Orchestrator rebuild', async () => {
+test('T025: lookupForSession routes by snapshot agentSlug, surviving an agent runtime rebuild', async () => {
   const { chatSessionStore, cfgStore, registry } = await setup();
   await makeSession(chatSessionStore, 'sess1');
   const snap = await chatSessionStore.captureSnapshot('sess1', () =>
@@ -310,7 +310,7 @@ test('T025: lookupForSession routes by snapshot agentSlug, surviving an Orchestr
   await registry.reload();
 
   // lookupForSession still resolves the snapshot's slug — but to the
-  // newly-built Orchestrator instance (the snapshot is the routing key,
+  // newly-built AgentRuntime instance (the snapshot is the routing key,
   // not a hard reference). The session's snapshot remains pinned; the
   // route surface caller decides whether to honor the pin (drain) or
   // re-snapshot on next turn (which would happen via clearSnapshot).

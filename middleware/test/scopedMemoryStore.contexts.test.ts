@@ -5,14 +5,14 @@
  *
  *  1. Token matrix for `team:` / `channel:` / `user:` — exact root, child
  *     path, neighbour key, neighbour axis, neighbour agent and the legacy
- *     `/memories/orchestrators/…` tree, each for read and for write.
+ *     `/memories/private/…` tree, each for read and for write.
  *  2. The `ro:` access modifier — reads and filtered lists pass,
  *     write / create / delete / rename raise `MemoryScopeViolation`.
  *  3. Collision-freedom: `/memories/contexts/…` is a top-level segment of its
- *     own, so no legacy `orchestrator:<slug>:*` scope reaches a context tree
+ *     own, so no legacy `private:<slug>:*` scope reaches a context tree
  *     and no context scope reaches the agent tree.
  *  4. Compatibility: unknown tokens stay soft-deny + warning, and
- *     `orchestratorMemoryScope` returns byte-identically what it did before.
+ *     `agentMemoryScope` returns byte-identically what it did before.
  *
  * Pollution guard (known full-suite bug): every test builds its own
  * `InMemoryMemoryStore` + `ScopedMemoryStore` through `harness()`. There are
@@ -26,9 +26,9 @@ import { InMemoryMemoryStore } from '@idaria/memory';
 
 import {
   MemoryScopeViolation,
-  orchestratorMemoryScope,
+  agentMemoryScope,
   ScopedMemoryStore,
-} from '../packages/harness-orchestrator/src/registry/scopedMemoryStore.js';
+} from '../packages/harness-agent-runtime/src/registry/scopedMemoryStore.js';
 
 const AGENT = 'alpha';
 const OTHER_AGENT = 'beta';
@@ -196,7 +196,7 @@ for (const axis of AXES) {
     ['neighbour key', `${contextRoot(axis, OTHER_KEY)}/notes.md`],
     ['neighbour axis', `${contextRoot(neighbourAxis)}/notes.md`],
     ['neighbour agent', `${contextRoot(axis, KEY, OTHER_AGENT)}/notes.md`],
-    ['legacy agent tree', `/memories/orchestrators/${AGENT}/notes.md`],
+    ['legacy agent tree', `/memories/private/${AGENT}/notes.md`],
   ];
 
   test(`${pattern} — exact root is readable and writable`, async () => {
@@ -260,13 +260,13 @@ test('context tokens are bound to the store’s own agent slug', async () => {
  * ------------------------------------------------------------------ */
 
 test('ro: grants reads on the legacy agent tree', async () => {
-  const path = `/memories/orchestrators/${AGENT}/notes.md`;
-  await assertFileReadable(harness([`ro:orchestrator:${AGENT}:*`]), path);
+  const path = `/memories/private/${AGENT}/notes.md`;
+  await assertFileReadable(harness([`ro:private:${AGENT}:*`]), path);
 });
 
 test('ro: refuses every write on the legacy agent tree', async () => {
-  const h = harness([`ro:orchestrator:${AGENT}:*`]);
-  const path = `/memories/orchestrators/${AGENT}/notes.md`;
+  const h = harness([`ro:private:${AGENT}:*`]);
+  const path = `/memories/private/${AGENT}/notes.md`;
   await h.root.writeFile(path, 'existing');
   await assertFileNotWritable(h, path);
   assert.equal(await h.root.readFile(path), 'existing');
@@ -281,7 +281,7 @@ test('ro: applies to context tokens as well', async () => {
 });
 
 test('ro: still filters list output to the readable subset', async () => {
-  const dir = `/memories/orchestrators/${AGENT}`;
+  const dir = `/memories/private/${AGENT}`;
   const h = harness([`ro:${dir}`, `ro:${dir}/keep.md`]);
   await h.root.writeFile(`${dir}/keep.md`, 'keep');
   await h.root.writeFile(`${dir}/drop.md`, 'drop');
@@ -293,11 +293,11 @@ test('ro: still filters list output to the readable subset', async () => {
 });
 
 test('a read-only tier combines with a writable context tier', async () => {
-  const agentPath = `/memories/orchestrators/${AGENT}/legacy.md`;
+  const agentPath = `/memories/private/${AGENT}/legacy.md`;
   const ctxPath = `${contextRoot('channel')}/notes.md`;
   const h = harness([
     'core',
-    `ro:orchestrator:${AGENT}:*`,
+    `ro:private:${AGENT}:*`,
     `channel:${KEY}:*`,
   ]);
   await h.root.writeFile(agentPath, 'legacy');
@@ -313,9 +313,9 @@ test('a read-only tier combines with a writable context tier', async () => {
 });
 
 test('rename across the read-only boundary is refused in both directions', async () => {
-  const agentPath = `/memories/orchestrators/${AGENT}/legacy.md`;
+  const agentPath = `/memories/private/${AGENT}/legacy.md`;
   const ctxPath = `${contextRoot('channel')}/promoted.md`;
-  const h = harness([`ro:orchestrator:${AGENT}:*`, `channel:${KEY}:*`]);
+  const h = harness([`ro:private:${AGENT}:*`, `channel:${KEY}:*`]);
   await h.root.writeFile(agentPath, 'legacy');
   await h.root.writeFile(ctxPath, 'fresh');
 
@@ -330,10 +330,10 @@ test('rename across the read-only boundary is refused in both directions', async
 });
 
 test('nested ro: is not a pattern — soft-deny plus warning', async () => {
-  const h = harness([`ro:ro:orchestrator:${AGENT}:*`]);
+  const h = harness([`ro:ro:private:${AGENT}:*`]);
   assert.equal(h.warnings.length, 1);
   assert.match(h.warnings[0]!.msg, /unknown scope pattern/);
-  await assertFileNotReadable(h, `/memories/orchestrators/${AGENT}/notes.md`);
+  await assertFileNotReadable(h, `/memories/private/${AGENT}/notes.md`);
 });
 
 /* ------------------------------------------------------------------ *
@@ -342,11 +342,11 @@ test('nested ro: is not a pattern — soft-deny plus warning', async () => {
 
 test('a legacy agent scope reaches no context tree', async () => {
   for (const axis of AXES) {
-    const h = harness(orchestratorMemoryScope(AGENT));
+    const h = harness(agentMemoryScope(AGENT));
     await assertFileNotReadable(h, `${contextRoot(axis)}/notes.md`);
     await assertFileNotWritable(h, `${contextRoot(axis)}/notes.md`);
   }
-  const h = harness(orchestratorMemoryScope(AGENT));
+  const h = harness(agentMemoryScope(AGENT));
   await assertRootDenied(h, `/memories/contexts/${AGENT}`);
 });
 
@@ -356,11 +356,11 @@ test('a context scope reaches neither the agent tree nor foreign contexts', asyn
     `channel:${KEY}:*`,
     `user:${KEY}:*`,
   ]);
-  await assertFileNotReadable(h, `/memories/orchestrators/${AGENT}/notes.md`);
-  await assertFileNotWritable(h, `/memories/orchestrators/${AGENT}/notes.md`);
+  await assertFileNotReadable(h, `/memories/private/${AGENT}/notes.md`);
+  await assertFileNotWritable(h, `/memories/private/${AGENT}/notes.md`);
   await assertRootDenied(
     harness([`team:${KEY}:*`]),
-    `/memories/orchestrators/${AGENT}`,
+    `/memories/private/${AGENT}`,
   );
 });
 
@@ -373,14 +373,14 @@ test('the contexts root itself is never granted by a tier token', async () => {
  * 4. Compatibility of the pre-existing grammar
  * ------------------------------------------------------------------ */
 
-test('orchestratorMemoryScope is byte-identical to the legacy contract', () => {
-  assert.deepEqual(orchestratorMemoryScope(AGENT), [
+test('agentMemoryScope is byte-identical to the legacy contract', () => {
+  assert.deepEqual(agentMemoryScope(AGENT), [
     'core',
-    `orchestrator:${AGENT}:*`,
+    `private:${AGENT}:*`,
   ]);
-  assert.deepEqual(orchestratorMemoryScope('svc-1'), [
+  assert.deepEqual(agentMemoryScope('svc-1'), [
     'core',
-    'orchestrator:svc-1:*',
+    'private:svc-1:*',
   ]);
 });
 
@@ -390,7 +390,7 @@ test('legacy tokens keep their exact meaning', async () => {
     // `_rules/` is read-only for agents (#1827); `_brand/` keeps the `_*` grant.
     ['core', '/memories/_brand/hr.md'],
     ['agent:hr:*', '/memories/agents/hr/notes.md'],
-    [`orchestrator:${AGENT}:*`, `/memories/orchestrators/${AGENT}/notes.md`],
+    [`private:${AGENT}:*`, `/memories/private/${AGENT}/notes.md`],
     ['/memories/prefixed/*', '/memories/prefixed/deep/notes.md'],
   ];
   for (const [pattern, path] of cases) {

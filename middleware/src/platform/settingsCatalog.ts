@@ -12,7 +12,7 @@
  * single plugin's setup field — the LLM provider API keys. Since ADR-0215
  * (#2240) they live in ONE vault scope, the kernel's
  * (`KERNEL_PROVIDER_CREDENTIAL_SCOPE`); the agent runtime, the fact check and
- * orchestrator-extras read them through the kernel provider pool, and a key
+ * agent-runtime-extras read them through the kernel provider pool, and a key
  * change rebuilds all three (see `adminSettings.ts`). Before, each key was
  * written into three scopes. The web UI edits them under Admin → LLM
  * access → "API keys" (`/admin/providers`); the old `/admin/settings` page that
@@ -88,13 +88,13 @@ const C_MODELS = 'Models & routing';
 
 export const SETTINGS_CATALOG: readonly SettingDef[] = [
   // ── Models & routing — cross-plugin secret only ────────────────────────
-  // Everything else that used to live here (orchestrator/fact check/embeddings/
+  // Everything else that used to live here (agent runtime/fact check/embeddings/
   // knowledge-graph/diagrams/integration settings) is now edited per-plugin via
   // the runtime editor, driven by each plugin's manifest setup.fields.
   {
     key: 'ANTHROPIC_API_KEY',
     label: 'Anthropic API key',
-    help: 'Used by the orchestrator, the fact check and the background tasks. Starts with "sk-ant-". The stored value is never shown. Stored once in the vault for the agent runtime, the fact check and the background tasks.',
+    help: 'Used by the agent runtime, the fact check and the background tasks. Starts with "sk-ant-". The stored value is never shown. Stored once in the vault for the agent runtime, the fact check and the background tasks.',
     category: C_MODELS,
     type: 'secret',
     placeholder: 'sk-ant-…',

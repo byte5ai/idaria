@@ -19,7 +19,7 @@ import { probePgTest } from './_helpers/pgTestDb.js';
 import {
   AgentConfigRevisionConflictError,
   ConfigStore,
-} from '../packages/harness-orchestrator/src/registry/configStore.js';
+} from '../packages/harness-agent-runtime/src/registry/configStore.js';
 
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
   label: 'configStoreConfigRevisions',

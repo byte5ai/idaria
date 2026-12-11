@@ -32,7 +32,7 @@ import type {
   KnowledgeGraph,
 } from '@idaria/plugin-api';
 
-import { createBulkInconsistencyService } from '../../packages/harness-orchestrator-extras/src/bulkInconsistency.js';
+import { createBulkInconsistencyService } from '../../packages/harness-agent-runtime-extras/src/bulkInconsistency.js';
 
 const TENANT = 'slice-9_5-smoke';
 

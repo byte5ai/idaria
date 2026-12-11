@@ -7,14 +7,14 @@ import {
   IdentityGuard,
   type IdentityJudge,
   type IdentityJudgeRequest,
-} from '../packages/harness-orchestrator/src/identityGuard/guard.js';
+} from '../packages/harness-agent-runtime/src/identityGuard/guard.js';
 import {
   JUDGE_WINDOW_CHARS,
   JUDGE_WINDOW_OVERLAP_CHARS,
   MAX_JUDGE_WINDOWS,
   createLlmIdentityJudge,
   judgeWindows,
-} from '../packages/harness-orchestrator/src/identityGuard/llmJudge.js';
+} from '../packages/harness-agent-runtime/src/identityGuard/llmJudge.js';
 
 import { GUARD_COLLEAGUES } from './_helpers/identityGuardCases.js';
 

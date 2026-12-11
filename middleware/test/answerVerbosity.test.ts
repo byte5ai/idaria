@@ -12,7 +12,7 @@
  *    produced it, tells the model to condense domain-agent results instead of
  *    re-telling them, and lets the user's own wording win for a turn.
  *
- * Orchestrator code is imported from SOURCE, not the built barrel, so a
+ * Agent runtime code is imported from SOURCE, not the built barrel, so a
  * mutation in `src/` cannot pass against a stale `dist/`.
  */
 import { describe, it } from 'node:test';
@@ -34,15 +34,15 @@ import {
   buildAnswerVerbosityBlock,
   parseAnswerVerbosity,
   type AnswerVerbosity,
-} from '../packages/harness-orchestrator/src/answerVerbosity.js';
+} from '../packages/harness-agent-runtime/src/answerVerbosity.js';
 import {
-  type OrchestratorDeps,
-} from '../packages/harness-orchestrator/src/buildOrchestrator.js';
-import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import type { Orchestrator } from '../packages/harness-orchestrator/src/orchestrator.js';
-import { buildAnswerVerbosityTurnBlock } from '../packages/harness-orchestrator/src/answerVerbosity.js';
+  type AgentRuntimeDeps,
+} from '../packages/harness-agent-runtime/src/buildAgentRuntime.js';
+import { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
+import type { AgentRuntime } from '../packages/harness-agent-runtime/src/agentRuntime.js';
+import { buildAnswerVerbosityTurnBlock } from '../packages/harness-agent-runtime/src/answerVerbosity.js';
 import { loadManifestFromPath } from '../src/plugins/manifestLoader.js';
-import { buildOrchestratorForAgent } from './_helpers/kernelBuiltHoldersSrc.js';
+import { buildAgentRuntime } from './_helpers/kernelBuiltHoldersSrc.js';
 
 // ── fixtures ────────────────────────────────────────────────────────────────
 
@@ -101,9 +101,9 @@ function capturingProvider(captured: string[]): LlmProvider {
 
 /**
  * Through the REAL wiring — `plugin.ts` hands the parsed field to
- * `OrchestratorDeps`, and `buildOrchestratorForAgent` is the single place a
- * production `Orchestrator` is constructed (main agent and registry agents
- * alike). A direct `new Orchestrator({ answerVerbosity })` would pass even if
+ * `AgentRuntimeDeps`, and `buildAgentRuntime` is the single place a
+ * production `AgentRuntime` is constructed (main agent and registry agents
+ * alike). A direct `new AgentRuntime({ answerVerbosity })` would pass even if
  * the deps whitelist dropped the value, which is exactly the regression the
  * first draft of this feature had.
  */
@@ -123,11 +123,11 @@ async function turnFor(
   answerVerbosity: AnswerVerbosity | undefined,
   agentVerbosity?: AnswerVerbosity,
   turnPick?: string,
-): Promise<{ prompt: string; answer: Awaited<ReturnType<Orchestrator['chat']>> }> {
+): Promise<{ prompt: string; answer: Awaited<ReturnType<AgentRuntime['chat']>> }> {
   const captured: string[] = [];
-  const deps: OrchestratorDeps = {
+  const deps: AgentRuntimeDeps = {
     provider: capturingProvider(captured),
-    // Absent, not stubbed: the Orchestrator optional-chains these on a plain
+    // Absent, not stubbed: the agent runtime optional-chains these on a plain
     // text turn, while an empty `{}` would trip `entityRefBus.beginCollection`.
     knowledgeGraph: undefined as unknown as KnowledgeGraph,
     memoryStore: undefined as unknown as MemoryStore,
@@ -138,7 +138,7 @@ async function turnFor(
     privacyShield: () => undefined,
     ...(answerVerbosity ? { answerVerbosity } : {}),
   };
-  const built = buildOrchestratorForAgent(
+  const built = buildAgentRuntime(
     {
       agentId: 'solo',
       model: 'test',
@@ -148,10 +148,10 @@ async function turnFor(
     },
     deps,
   );
-  const answer = await built.orchestrator.chat({
+  const answer = await built.agentRuntime.chat({
     userMessage: 'Wie viele offene Rechnungen gibt es?',
     // Deliberately typed loosely: the wire may carry anything, the
-    // orchestrator parses it.
+    // agent runtime parses it.
     ...(turnPick !== undefined
       ? { answerVerbosity: turnPick as AnswerVerbosity }
       : {}),
@@ -195,7 +195,7 @@ describe('buildAnswerVerbosityBlock', () => {
       assert.ok(block.startsWith('Antwortumfang ('), `${level}: heading`);
       assert.ok(block.endsWith('\n'), `${level}: trailing newline for splicing`);
       // Domain-agent results are raw material — the block must say so on
-      // every level, otherwise the orchestrator re-tells them in full.
+      // every level, otherwise the agent runtime re-tells them in full.
       assert.match(block, /Fach-Werkzeugen sind Rohmaterial/, `${level}: condense rule`);
       // The operator's default never fights the person asking.
       assert.match(block, /gewinnt seine Bitte/, `${level}: user wording wins`);
@@ -222,7 +222,7 @@ describe('buildAnswerVerbosityBlock', () => {
   });
 });
 
-describe('buildOrchestratorForAgent — answerVerbosity reaches the system prompt', () => {
+describe('buildAgentRuntime — answerVerbosity reaches the system prompt', () => {
   it('an unset option produces the same prompt as an explicit standard', async () => {
     const unset = await systemPromptFor(undefined);
     const standard = await systemPromptFor('standard');
@@ -295,7 +295,7 @@ describe('per-turn pick (phase 3) — the user re-asks with a different size', (
 
   it('the stream done event carries the level too (web chat)', async () => {
     const captured: string[] = [];
-    const built = buildOrchestratorForAgent(
+    const built = buildAgentRuntime(
       { agentId: 'solo', model: 'test', maxTokens: 1024, maxToolIterations: 3 },
       {
         provider: capturingProvider(captured),
@@ -310,7 +310,7 @@ describe('per-turn pick (phase 3) — the user re-asks with a different size', (
       },
     );
     let done: { answerVerbosity?: unknown } | undefined;
-    for await (const ev of built.orchestrator.chatStream({
+    for await (const ev of built.agentRuntime.chatStream({
       userMessage: 'Wie viele offene Rechnungen gibt es?',
       answerVerbosity: 'max',
     })) {
@@ -331,13 +331,13 @@ describe('per-turn pick (phase 3) — the user re-asks with a different size', (
 // ── manifest — the operator's setup field ───────────────────────────────────
 
 const MANIFEST = fileURLToPath(
-  new URL('../packages/harness-orchestrator/manifest.yaml', import.meta.url),
+  new URL('../packages/harness-agent-runtime/manifest.yaml', import.meta.url),
 );
 
-describe('orchestrator manifest — answer_verbosity setup field', () => {
+describe('agent runtime manifest — answer_verbosity setup field', () => {
   it('is an enum whose values are exactly the code levels, defaulting to standard', async () => {
     const entry = await loadManifestFromPath(MANIFEST);
-    assert.ok(entry, 'orchestrator manifest.yaml failed to load');
+    assert.ok(entry, 'agent runtime manifest.yaml failed to load');
     const field = (entry.plugin.setup_fields ?? []).find(
       (f) => f.key === 'answer_verbosity',
     );

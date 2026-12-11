@@ -2,7 +2,7 @@
  * #1881 (ADR-0218) — deleting an agent must not hand its slug-keyed state to
  * the next agent with the same slug.
  *
- * A delete moves the memory trees `/memories/orchestrators/<slug>` and
+ * A delete moves the memory trees `/memories/private/<slug>` and
  * `/memories/contexts/<slug>` under the tombstone's placeholder slug, where
  * the Danger-Zone purge (ADR-0120, axis `agent`) still reaches them, and it
  * removes the slug's public MCP key bindings. The graph's scopes cannot be
@@ -19,7 +19,7 @@ import express from 'express';
 
 import { InMemoryMemoryStore } from '@idaria/memory';
 import type { MemoryStore } from '@idaria/plugin-api';
-import { tombstoneSlug, type AgentTombstone, type ConfigStore, type OrchestratorRegistry } from '@idaria/orchestrator';
+import { tombstoneSlug, type AgentTombstone, type ConfigStore, type AgentRuntimeRegistry } from '@idaria/orchestrator';
 
 import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
 import {
@@ -34,7 +34,7 @@ import { signedInAs } from './_helpers/requestIdentity.js';
 
 const AGENT_ID = '0b9f3c1e-5d2a-4c7b-9e8f-1a2b3c4d5e6f';
 const SLUG = 'slug-reuse';
-const NOTE = `/memories/orchestrators/${SLUG}/observations/codewoerter.md`;
+const NOTE = `/memories/private/${SLUG}/observations/codewoerter.md`;
 const CONTEXT_NOTE = `/memories/contexts/${SLUG}/team/teams~abc/notes.md`;
 
 function binding(keyId: string, agentId: string) {
@@ -80,13 +80,13 @@ describe('agent slug state: retire and remaining', () => {
 
     assert.deepEqual(report.failures, []);
     assert.deepEqual(report.memoryMoved, [
-      `/memories/orchestrators/${SLUG} -> /memories/orchestrators/${tomb}`,
+      `/memories/private/${SLUG} -> /memories/private/${tomb}`,
       `/memories/contexts/${SLUG} -> /memories/contexts/${tomb}`,
     ]);
     assert.deepEqual(report.mcpBindingsRemoved, ['key-1']);
     assert.equal(await memory.fileExists(NOTE), false);
     assert.equal(
-      await memory.readFile(`/memories/orchestrators/${tomb}/observations/codewoerter.md`),
+      await memory.readFile(`/memories/private/${tomb}/observations/codewoerter.md`),
       'Das Codewort ist Bernstein.',
     );
     assert.deepEqual((await bindings.list()).map((b) => b.keyId), ['key-other']);
@@ -101,11 +101,11 @@ describe('agent slug state: retire and remaining', () => {
     await state.retire(SLUG, tomb);
 
     assert.deepEqual(await resolvePurgeTargets(memory, 'agent', tomb), [
-      `/memories/orchestrators/${tomb}`,
+      `/memories/private/${tomb}`,
       `/memories/contexts/${tomb}`,
     ]);
     assert.equal(await purgeMemory(memory, 'agent', tomb), 2);
-    assert.equal(await memory.directoryExists(`/memories/orchestrators/${tomb}`), false);
+    assert.equal(await memory.directoryExists(`/memories/private/${tomb}`), false);
     assert.equal(await memory.directoryExists(`/memories/contexts/${tomb}`), false);
   });
 
@@ -136,7 +136,7 @@ describe('agent slug state: retire and remaining', () => {
     assert.deepEqual(report.failures.map((f) => f.part), ['memory', 'memory']);
     assert.match(logs.join('\n'), /disk full/);
     const remaining = await state.remaining(SLUG);
-    assert.deepEqual(remaining.memoryTrees, [`/memories/orchestrators/${SLUG}`, `/memories/contexts/${SLUG}`]);
+    assert.deepEqual(remaining.memoryTrees, [`/memories/private/${SLUG}`, `/memories/contexts/${SLUG}`]);
     assert.equal(hasRemainingSlugState(remaining), true);
   });
 
@@ -206,7 +206,7 @@ describe('agent slug state: delete, then create with the same slug', () => {
       },
       listTombstones: () => Promise.resolve(tombstones),
     } as unknown as ConfigStore;
-    const registry = { reload: () => Promise.resolve({ actions: [] }), get: () => undefined } as unknown as OrchestratorRegistry;
+    const registry = { reload: () => Promise.resolve({ actions: [] }), get: () => undefined } as unknown as AgentRuntimeRegistry;
     const app = express();
     app.use(express.json());
     app.use(signedInAs());
@@ -255,7 +255,7 @@ describe('agent slug state: delete, then create with the same slug', () => {
     assert.deepEqual(deleted.json['slug_state'], {
       moved_to_slug: tomb,
       memory_moved: [
-        `/memories/orchestrators/${SLUG} -> /memories/orchestrators/${tomb}`,
+        `/memories/private/${SLUG} -> /memories/private/${tomb}`,
         `/memories/contexts/${SLUG} -> /memories/contexts/${tomb}`,
       ],
       mcp_bindings_removed: ['key-1'],
@@ -268,7 +268,7 @@ describe('agent slug state: delete, then create with the same slug', () => {
     const recreated = await call('POST', '/agents', { slug: SLUG, name: 'Slug Reuse 2' });
     assert.equal(recreated.status, 201);
     assert.notEqual(recreated.json['id'], AGENT_ID);
-    assert.equal(await memory.directoryExists(`/memories/orchestrators/${SLUG}`), false);
+    assert.equal(await memory.directoryExists(`/memories/private/${SLUG}`), false);
     assert.equal(await memory.directoryExists(`/memories/contexts/${SLUG}`), false);
     assert.deepEqual((await bindings.list()).filter((b) => b.agentId === SLUG), []);
   });
@@ -298,14 +298,14 @@ describe('agent slug state: delete, then create with the same slug', () => {
   it('refuses a slug whose state was left by a delete from before this change', async () => {
     // Seeded memory and binding of a slug no agent has.
     const fresh = 'legacy-slug';
-    await memory.createFile(`/memories/orchestrators/${fresh}/x.md`, 'old');
+    await memory.createFile(`/memories/private/${fresh}/x.md`, 'old');
     await bindings.upsert(binding('key-legacy', fresh));
 
     const created = await call('POST', '/agents', { slug: fresh, name: 'Legacy' });
 
     assert.equal(created.status, 409);
     assert.deepEqual(created.json['remaining'], {
-      memory_trees: [`/memories/orchestrators/${fresh}`],
+      memory_trees: [`/memories/private/${fresh}`],
       mcp_bindings: ['key-legacy'],
       graph_history: 0,
       memorable_knowledge: 0,

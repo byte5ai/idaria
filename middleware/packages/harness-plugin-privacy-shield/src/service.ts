@@ -194,7 +194,7 @@ interface V4ReceiptAccum {
 
 /** #361 — config key on THIS plugin's install that turns prompt masking on.
  *  Default off: absent/other values mean `maskUserPrompt` reports `disabled`
- *  and the orchestrator proceeds byte-identically to legacy behavior. */
+ *  and the agent runtime proceeds byte-identically to legacy behavior. */
 export const MASK_USER_PROMPT_CONFIG_KEY = 'mask_user_prompt';
 
 /** #760 — operator deny-list config keys (multiline strings, one entry per

@@ -15,7 +15,7 @@ import {
   type HardClaim,
   type FactCheckInput,
 } from '../packages/harness-fact-check/src/index.js';
-import { summarise } from '../packages/harness-orchestrator/src/factCheckVerdicts.js';
+import { summarise } from '../packages/harness-agent-runtime/src/factCheckVerdicts.js';
 
 const CLAIM: HardClaim = {
   id: 'c_001',

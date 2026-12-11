@@ -16,19 +16,19 @@ import {
   mcpToolToNativeSpec,
   renderToolResult,
   splitCommand,
-} from '../packages/harness-orchestrator/src/mcp/mcpClient.js';
+} from '../packages/harness-agent-runtime/src/mcp/mcpClient.js';
 import type {
   SkillRow,
   HelperRow,
   ToolGrantRow,
-} from '../packages/harness-orchestrator/src/registry/agentGraphStore.js';
+} from '../packages/harness-agent-runtime/src/registry/agentGraphStore.js';
 import {
   MAX_ROSTER_SKILL_DESCRIPTION_CHARS,
   buildHelperDomainTools,
   mcpToolNameFromRef,
   skillDescriptionForRoster,
-} from '../packages/harness-orchestrator/src/registry/helperTools.js';
-import { helperToolName } from '../packages/harness-orchestrator/src/registry/helperRules.js';
+} from '../packages/harness-agent-runtime/src/registry/helperTools.js';
+import { helperToolName } from '../packages/harness-agent-runtime/src/registry/helperRules.js';
 import { registerDbHelperTools } from '../src/agents/helperToolHydration.js';
 import { markKernelBuilt } from './_helpers/kernelBootHandles.js';
 
@@ -221,7 +221,7 @@ test('registerDbHelperTools registers one domain tool on local and CLI host path
     const registered: Array<{ name: string }> = [];
     return {
       built: {
-        orchestrator: {
+        agentRuntime: {
           hasDomainTool: (name: string): boolean =>
             registered.some((tool) => tool.name === name),
           registerDomainTool: (tool: { name: string }): void => {
@@ -304,7 +304,7 @@ test(
     try {
       const registered: Array<{ name: string; handle(input: unknown): Promise<string> }> = [];
       const built = {
-        orchestrator: {
+        agentRuntime: {
           hasDomainTool: (name: string): boolean =>
             registered.some((tool) => tool.name === name),
           registerDomainTool: (tool: {

@@ -226,7 +226,7 @@ const SYNC_VERIFIERS: readonly Verifier[] = [regexPatternVerifier];
  * invoked separately by the verdict service, never from this import-time path.
  *
  * #1219 — `description` is scanned as well: it is the routing text of the
- * helper's delegation tool, so it reaches the PARENT orchestrator's system
+ * helper's delegation tool, so it reaches the PARENT agent runtime's system
  * prompt and tool list, a wider audience than the body. It is scanned as text
  * ahead of the body, so the verifiers need no new parameter.
  */

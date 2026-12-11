@@ -26,7 +26,7 @@ import {
   type AgentGraphStore,
   type ChatSessionStore,
   type ConfigStore,
-  type OrchestratorRegistry,
+  type AgentRuntimeRegistry,
   kernelCapabilityEntries,
 } from '@idaria/orchestrator';
 
@@ -196,7 +196,7 @@ async function harness(): Promise<Harness> {
     '/api/v1/operator/agents',
     createOperatorAgentsRouter({
       getConfigStore: () => store as unknown as ConfigStore,
-      getRegistry: () => registry as unknown as OrchestratorRegistry,
+      getRegistry: () => registry as unknown as AgentRuntimeRegistry,
       getChatSessionStore: () => ({}) as unknown as ChatSessionStore,
       getAgentGraphStore: () => graph as unknown as AgentGraphStore,
       getPluginCatalog: () => catalog,

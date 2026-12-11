@@ -9,9 +9,9 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { InMemoryGrantStore, GroupSourceRegistry, floorPermits, makePrincipal } from '@idaria/channel-sdk';
-import { createAudienceFloorProvider } from '../../packages/harness-orchestrator/src/audienceFloorProvider.js';
-import { participantRoutingPrincipal } from '../../packages/harness-orchestrator/src/turnReaders.js';
-import type { ChatParticipant } from '../../packages/harness-orchestrator/src/chatParticipants.js';
+import { createAudienceFloorProvider } from '../../packages/harness-agent-runtime/src/audienceFloorProvider.js';
+import { participantRoutingPrincipal } from '../../packages/harness-agent-runtime/src/turnReaders.js';
+import type { ChatParticipant } from '../../packages/harness-agent-runtime/src/chatParticipants.js';
 import { GroupMembershipSnapshot } from '../../src/conductor/groupMembership.js';
 
 const person = (over: Partial<ChatParticipant>): ChatParticipant => ({

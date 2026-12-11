@@ -37,7 +37,7 @@ import {
 /**
  * #1893 — the family a personality is measured against: one of the Anthropic
  * tiers below, or a vendor family from `basePersonalities.ts` (`unknown` for a
- * model nobody profiled). Defined in the orchestrator package next to the one
+ * model nobody profiled). Defined in the agent runtime package next to the one
  * mapper ({@link inferFamilyFromModel}), because the turn loop picks the
  * per-family prompt by the same keys.
  */
@@ -221,9 +221,9 @@ export function personalityBaseline(family: PersonalityModelFamily | string): Re
  * Map a concrete model id to its personality family (#1893): the Anthropic tiers
  * (`haiku`, `sonnet`, `opus`, `fable`), the vendor families of
  * `basePersonalities.ts`, else `unknown`. A class ref or `auto` is not a model and
- * maps to `unknown` — resolve it first (`OrchestratorRegistry.runModelFor`).
+ * maps to `unknown` — resolve it first (`AgentRuntimeRegistry.runModelFor`).
  *
- * The orchestrator package's {@link inferPersonalityFamily}, re-exported under
+ * The agent runtime package's {@link inferPersonalityFamily}, re-exported under
  * this name: the family decides which axes are emitted at all, and the turn
  * loop picks the per-family prompt by the same keys, so a second mapper would
  * let the preview, the stored prompt and the running agent disagree.

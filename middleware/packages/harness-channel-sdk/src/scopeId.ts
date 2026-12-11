@@ -253,7 +253,7 @@ const UNSCOPED_GRAPH_KEY = 'unscoped';
 /**
  * #575 D3 — the injective replacement for `sanitizeScope`.
  *
- * `sanitizeScope` (`harness-orchestrator/src/sessionLogger.ts`) maps a scope to
+ * `sanitizeScope` (`harness-agent-runtime/src/sessionLogger.ts`) maps a scope to
  * the graph partition key by collapsing every non-`[a-zA-Z0-9_-]` run to `-`,
  * truncating at 80 characters and lowercasing. That mapping is **not
  * injective**: `teams::c1`, `teams:c1` and `teams-c1` all become `teams-c1`, as

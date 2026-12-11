@@ -23,7 +23,7 @@ import {
 import type { Plugin } from '../src/api/admin-v1.js';
 import type { PluginCatalog, PluginCatalogEntry } from '../src/plugins/manifestLoader.js';
 import { ServiceRegistry } from '../src/platform/serviceRegistry.js';
-import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
+import { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
 
 import { GRANTS_EVERYTHING } from './_helpers/kernelAgentTurn.js';
 import { actingAgent, openAgentTurn } from './_helpers/kernelBootHandles.js';
@@ -119,10 +119,10 @@ function harness(kind = 'integration') {
   const serviceRegistry = new ServiceRegistry();
   serviceRegistry.provide('turnContext', turnContext);
   serviceRegistry.provide('memoryStore', memoryStore);
-  serviceRegistry.provide('orchestratorRegistry', {
+  serviceRegistry.provide('agentRuntimeRegistry', {
     getById: (id: string) =>
       id === NAMED_AGENT_ID
-        ? { agent: { id, slug: 'lena', status: 'enabled' }, built: { orchestrator: GRANTS_EVERYTHING } }
+        ? { agent: { id, slug: 'lena', status: 'enabled' }, built: { agentRuntime: GRANTS_EVERYTHING } }
         : undefined,
   });
   const ctx = createPluginContext({
@@ -239,16 +239,16 @@ describe('#2507 · ctx.memory keys on the agent the kernel established', () => {
     const memory = h.ctx.memory;
     assert.ok(memory, 'memory accessor present');
     await inClaraTurn(() => inForgedScope(() => memory.writeFile('note.md', 'hello')));
-    assert.equal(await h.memoryStore.fileExists(`/memories/orchestrators/clara/plugins/${CALLER}/note.md`), true);
-    assert.equal(await h.memoryStore.fileExists(`/memories/orchestrators/boss/plugins/${CALLER}/note.md`), false);
+    assert.equal(await h.memoryStore.fileExists(`/memories/private/clara/plugins/${CALLER}/note.md`), true);
+    assert.equal(await h.memoryStore.fileExists(`/memories/private/boss/plugins/${CALLER}/note.md`), false);
   });
 
   it("outside any agent turn a forged slug reaches the default tree only", async () => {
     const h = harness();
     const memory = h.ctx.memory!;
     await inForgedScope(() => memory.writeFile('job.md', 'x'));
-    assert.equal(await h.memoryStore.fileExists(`/memories/orchestrators/boss/plugins/${CALLER}/job.md`), false);
-    assert.equal(await h.memoryStore.fileExists(`/memories/orchestrators/default/plugins/${CALLER}/job.md`), true);
+    assert.equal(await h.memoryStore.fileExists(`/memories/private/boss/plugins/${CALLER}/job.md`), false);
+    assert.equal(await h.memoryStore.fileExists(`/memories/private/default/plugins/${CALLER}/job.md`), true);
   });
 });
 

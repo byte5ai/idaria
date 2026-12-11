@@ -384,7 +384,7 @@ function reproduceManifestCapabilities(
     doc.set('admin_ui_path', spec.admin_ui_path);
   }
 
-  // Multi-orchestrator runtime (US2) — manifest extension. Codegen writes
+  // Multi-agent runtime (US2) — manifest extension. Codegen writes
   // these as top-level keys; the registry reads them at activation time.
   // The boilerplate manifests also carry static defaults so a manually-
   // built plugin is valid; codegen overwrites with the spec values.

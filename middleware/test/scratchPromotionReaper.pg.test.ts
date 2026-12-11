@@ -37,9 +37,9 @@ const SIGNIFICANT_BODY =
   'net-14, EUR, and always wants a PDF copy mailed to accounting@byte5.de.';
 const TRIVIAL_BODY = 'ok thanks bye';
 
-const SIG_PATH = '/memories/orchestrators/a/note.md';
-const TRIVIAL_PATH = '/memories/orchestrators/b/chitchat.md';
-const FRESH_PATH = '/memories/orchestrators/c/fresh.md';
+const SIG_PATH = '/memories/private/a/note.md';
+const TRIVIAL_PATH = '/memories/private/b/chitchat.md';
+const FRESH_PATH = '/memories/private/c/fresh.md';
 
 // --- Real-PG suite (preferred) -------------------------------------------
 const { url: PG_URL, reachable: pgUp } = await probePgTest({
@@ -274,10 +274,10 @@ if (pgUp) {
       await pool.query('DROP TABLE IF EXISTS memory_files');
       await pool.query(MEMORY_FILES_DDL);
       const rows: [string, string][] = [
-        ['/memories/orchestrators/a/one.md', SIGNIFICANT_BODY],
-        ['/memories/orchestrators/a/two.md', SIGNIFICANT_BODY],
-        ['/memories/orchestrators/a_b/other.md', SIGNIFICANT_BODY],
-        ['/memories/orchestrators/b/chitchat.md', TRIVIAL_BODY],
+        ['/memories/private/a/one.md', SIGNIFICANT_BODY],
+        ['/memories/private/a/two.md', SIGNIFICANT_BODY],
+        ['/memories/private/a_b/other.md', SIGNIFICANT_BODY],
+        ['/memories/private/b/chitchat.md', TRIVIAL_BODY],
       ];
       for (const [path, body] of rows) {
         await pool.query(
@@ -303,7 +303,7 @@ if (pgUp) {
       assert.equal(await reaper.due('nobody'), 0);
 
       const job = reaper.asBatchJob();
-      assert.equal(job.id, 'orchestrator-extras.scratch-promotion');
+      assert.equal(job.id, 'agent-runtime-extras.scratch-promotion');
       assert.equal(job.intervalMinutes, 60);
       const out = await job.run('a', { limit: 1, signal: new AbortController().signal });
       assert.deepEqual(out, { processed: 1, failed: 0 });
@@ -316,13 +316,13 @@ if (pgUp) {
       await pool.query(
         `INSERT INTO memory_files (virtual_path, content, size_bytes, created_at, updated_at)
          VALUES ($1, $2, $3, now() - interval '2 days', now() - interval '2 days')`,
-        ['/memories/orchestrators/c/low.md', TRIVIAL_BODY.repeat(3), TRIVIAL_BODY.length * 3],
+        ['/memories/private/c/low.md', TRIVIAL_BODY.repeat(3), TRIVIAL_BODY.length * 3],
       );
       assert.equal(await reaper.due('c'), 1);
       await job.run('c', { limit: 5, signal: new AbortController().signal });
       assert.equal(await reaper.due('c'), 0, 'scored once, then not due');
       await pool.query(`UPDATE memory_files SET updated_at = now() - interval '25 hours' WHERE virtual_path = $1`, [
-        '/memories/orchestrators/c/low.md',
+        '/memories/private/c/low.md',
       ]);
       assert.equal(await reaper.due('c'), 1, 'due again once rewritten');
     });
@@ -332,8 +332,8 @@ if (pgUp) {
     it('never counts, promotes or drops a plugin ctx.memory file', async () => {
       await pool.query('DROP TABLE IF EXISTS memory_files');
       await pool.query(MEMORY_FILES_DDL);
-      const pluginPath = '/memories/orchestrators/a/plugins/crm/cache.md';
-      for (const path of [pluginPath, '/memories/orchestrators/a/note.md']) {
+      const pluginPath = '/memories/private/a/plugins/crm/cache.md';
+      for (const path of [pluginPath, '/memories/private/a/note.md']) {
         await pool.query(
           `INSERT INTO memory_files (virtual_path, content, size_bytes, created_at, updated_at)
            VALUES ($1, $2, $3, now() - interval '2 days', now() - interval '2 days')`,

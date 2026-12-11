@@ -11,11 +11,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { turnContext } from '../../packages/harness-orchestrator/src/turnContext.js';
-import { readersOf, unionLabels, type DiscretionLabel, type LabelSet } from '../../packages/harness-orchestrator/src/discretion/labels.js';
-import type { DiscretionPort } from '../../packages/harness-orchestrator/src/discretion/port.js';
-import { createDiscretionTurnState } from '../../packages/harness-orchestrator/src/discretion/turnLabels.js';
-import { guardIntegrationEgress } from '../../packages/harness-orchestrator/src/discretion/toolFlow.js';
+import { turnContext } from '../../packages/harness-agent-runtime/src/turnContext.js';
+import { readersOf, unionLabels, type DiscretionLabel, type LabelSet } from '../../packages/harness-agent-runtime/src/discretion/labels.js';
+import type { DiscretionPort } from '../../packages/harness-agent-runtime/src/discretion/port.js';
+import { createDiscretionTurnState } from '../../packages/harness-agent-runtime/src/discretion/turnLabels.js';
+import { guardIntegrationEgress } from '../../packages/harness-agent-runtime/src/discretion/toolFlow.js';
 import { DiscretionStore } from '../../src/discretion/discretionStore.js';
 
 const hrRecord: DiscretionLabel = { kind: 'source', system: '@idaria/odoo-hr', restricted: true };

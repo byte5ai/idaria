@@ -1512,7 +1512,7 @@ async function applyProfile(
       // for it by name, so the entry stops being a boot artifact. Without this
       // promotion a profile whose plugins the kernel already auto-installed
       // (on a default Compose deploy that is `@idaria/embeddings`, the
-      // orchestrator and orchestrator-extras from `minimal-dev`) would apply
+      // agent runtime and agent-runtime-extras from `minimal-dev`) would apply
       // with nothing but `already_installed` skips for those, and a profile
       // made only of such plugins would leave the operator count at zero and
       // reopen the very modal that triggered the apply.

@@ -118,7 +118,7 @@ export type {
   SessionEvent,
 } from './sessionCapabilities.js';
 
-// Orchestrator access — the typed, blessed way for a channel to resolve the
+// Agent runtime access — the typed, blessed way for a channel to resolve the
 // ChatAgent it drives turns with (alternative to CoreApi.handleTurnStream when
 // a folded SemanticAnswer / richer control is wanted).
 export {
@@ -153,7 +153,7 @@ export type {
   CanvasSelection,
 } from './incoming.js';
 
-// Orchestrator → channel stream envelope (back-compat re-export)
+// Agent runtime → channel stream envelope (back-compat re-export)
 export type { ChatStreamEvent } from './streamEvent.js';
 
 // AI-Act Art. 50 machine-readable provenance marker for the envelope-controlled
@@ -185,9 +185,9 @@ export type {
   SurfaceMutationResolvedEvent,
 } from './surface.js';
 
-// Orchestrator surface contract — lifted from the kernel in S+10-2 so
-// channel-plugins-final (S+11) and the orchestrator-plugin (S+10-3/4) can
-// consume `ChatAgent` without depending on the concrete Orchestrator class.
+// Agent runtime surface contract — lifted from the kernel in S+10-2 so
+// channel-plugins-final (S+11) and the agent-runtime-plugin (S+10-3/4) can
+// consume `ChatAgent` without depending on the concrete AgentRuntime class.
 export type {
   AnswerVerbosityInfo,
   AnswerVerbosityLevel,
@@ -218,12 +218,12 @@ export type {
   PendingRoutineList,
   AgentMeta,
 } from './chatAgent.js';
-// Phase 3 — the answer-size scale by VALUE: the orchestrator re-exports it
+// Phase 3 — the answer-size scale by VALUE: the agent runtime re-exports it
 // (single definition), channels validate card payloads against it.
 export { ANSWER_VERBOSITY_LEVELS } from './chatAgent.js';
 
 // Conversion helper from kernel-shaped result to channel-agnostic outgoing
-// message — lifted from `services/orchestrator.ts` in S+10-2 so channel
+// message — lifted from `services/agentRuntime.ts` in S+10-2 so channel
 // adapters can call it without crossing into kernel internals.
 export { toSemanticAnswer } from './toSemanticAnswer.js';
 
@@ -244,7 +244,7 @@ export { factCheckSummaryHasEvidence } from './toSemanticAnswer.js';
 // into `text` (the one field connectors MUST render) by `toSemanticAnswer`. This
 // module ships the carrier, the shipping-default policy, the DE/EN text composer
 // and the first-turn-per-scope fold decision; per-turn resolution + operator
-// setup fields land in the orchestrator in #644. Distinct from the envelope
+// setup fields land in the agent runtime in #644. Distinct from the envelope
 // marker for the API/MCP paths (#647, exported above).
 export {
   DEFAULT_AI_DISCLOSURE_POLICY,
@@ -280,7 +280,7 @@ export type {
 
 // #1094 — wording for a degraded turn (a tool committed, a later step threw).
 // Composed at the delivery boundary through the same locale mechanism as the
-// AI-Act marking above; the orchestrator itself emits only a language-free
+// AI-Act marking above; the agent runtime itself emits only a language-free
 // marker and persists that.
 export { composeTurnIncompleteText } from './turnIncomplete.js';
 
@@ -299,7 +299,7 @@ export { stripCitationMarkers } from './citationMarkers.js';
 // primitives — the posture model, tighten-only floor math, the provenance
 // bundler + judge-facing legend, the payload renderer, the shipping-default
 // policy and the unscreened marker. The screener call + quarantine/fail-open
-// wiring lives in the orchestrator; mirror of Privacy Shield on the ingress side.
+// wiring lives in the agent runtime; mirror of Privacy Shield on the ingress side.
 export {
   POSTURE_ORDER,
   tightenPosture,
@@ -320,7 +320,7 @@ export type {
 // Shell-normalizing command policy for gating agent-executed commands (#580).
 // The reusable primitive: the shell normalizer + tokenizer, the rule/decision
 // model, the shipped org floor and the cascade evaluator. Pure and byte-stable;
-// the honest-inert enforcement seam lives in the orchestrator (commandPolicyGuard).
+// the honest-inert enforcement seam lives in the agent runtime (commandPolicyGuard).
 export {
   normalizeCommand,
   decideCommand,
@@ -409,7 +409,7 @@ export type {
 export { CHANNEL_DIRECTORY_REGISTRY_SERVICE_NAME } from './channelKeyDirectory.js';
 
 // #575 Phase 1 — the typed session scope. Lives in the channel SDK because it
-// is consumed by the orchestrator, the kernel AND the channel plugins, and this
+// is consumed by the agent runtime, the kernel AND the channel plugins, and this
 // package is the leaf all three already depend on. `sessionScope` stays a
 // `string` on the plugin-facing contract (spec §8 D2); the type is produced and
 // consumed internally by parsing at ingress.
@@ -443,7 +443,7 @@ export {
 } from './turnOrigin.js';
 
 // #333 Phase 1 — the typed principal. Same home as `ScopeId` and for the same
-// reason: Conductor (`middleware/src`), the orchestrator and the kernel all
+// reason: Conductor (`middleware/src`), the agent runtime and the kernel all
 // depend on this package and it depends on none of them. `Principal` says WHO;
 // it carries no entitlement, because #575 — not #333 — evaluates permissions
 // (spec §6).

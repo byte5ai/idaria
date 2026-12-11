@@ -47,14 +47,14 @@ export class ToolInvokePermissionError extends Error {
   }
 }
 
-/** The slice of the orchestrator registry the gate reads. */
+/** The slice of the agent runtime registry the gate reads. */
 export interface AgentGrantsRegistry {
   getById(agentId: string): ServedAgent | undefined;
 }
 
 export interface ServedAgent {
   readonly agent: { readonly id: string; readonly status: string; readonly slug?: string };
-  readonly built: { readonly orchestrator: AgentToolGrants };
+  readonly built: { readonly agentRuntime: AgentToolGrants };
 }
 
 export interface ToolInvokeGateDeps {
@@ -75,7 +75,7 @@ export interface ToolInvokeGateDeps {
 /** The registration facts of the tool a call names. */
 export interface InvokedTool {
   readonly agentId?: string;
-  readonly orchestratorScope?: string;
+  readonly agentScope?: string;
 }
 
 export interface ToolInvokeGate {
@@ -131,7 +131,7 @@ function targetOf(toolName: string, tool: InvokedTool): ToolInvokeTarget {
   return {
     name: toolName,
     ownerPluginId: tool.agentId,
-    orchestratorScope: tool.orchestratorScope,
+    agentScope: tool.agentScope,
     boundToAgentInstance: tool.agentId === undefined && AGENT_BOUND_KERNEL_TOOLS.has(toolName),
   };
 }
@@ -155,7 +155,7 @@ export function createToolInvokeGate(deps: ToolInvokeGateDeps): ToolInvokeGate {
 
   const agentOf = (namedAgentId: unknown): ToolInvokeAgent => {
     if (namedAgentId !== undefined) {
-      return { kind: 'named', grants: servedAgent(namedAgentId)?.built.orchestrator };
+      return { kind: 'named', grants: servedAgent(namedAgentId)?.built.agentRuntime };
     }
     // Only what the kernel itself established counts: the agent kernel code
     // acts for (its fast lane), else the agent whose turn the kernel opened.
@@ -201,7 +201,7 @@ export function createToolInvokeGate(deps: ToolInvokeGateDeps): ToolInvokeGate {
         return runForNoAgent(() => runWithKernelIdentity(undefined, fn));
       }
       const identity = { agentSlug: slug };
-      return actingAgentFor(gate).run(served.built.orchestrator, () => runWithKernelIdentity(identity, fn), identity);
+      return actingAgentFor(gate).run(served.built.agentRuntime, () => runWithKernelIdentity(identity, fn), identity);
     },
     operatorGrantCandidate(toolName, tool, namedAgentId) {
       if (namedAgentId !== undefined) return undefined;

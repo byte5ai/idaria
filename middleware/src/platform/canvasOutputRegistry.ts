@@ -2,12 +2,12 @@
  * Canvas-output capability registry (declare → resolve → derive).
  *
  * Replaces the operator-maintained `canvas_output_tools` string on the
- * ui-orchestrator as the PRIMARY authorisation source for canvas sentinels
+ * @idaria/ui-orchestrator as the PRIMARY authorisation source for canvas sentinels
  * (`_pendingCanvasTree` / `_pendingStructuredPayload`): a plugin DECLARES
  * `canvas_output: true` on a manifest capability entry, the kernel RESOLVES
  * those declarations into this registry as plugins (de)activate, and the
- * ui-orchestrator DERIVES its allow-set lazily per check — so a plugin
- * installed after the orchestrator activated is authorised without any
+ * @idaria/ui-orchestrator DERIVES its allow-set lazily per check — so a plugin
+ * installed after the agent runtime activated is authorised without any
  * re-activation. The config field stays as an operator override.
  *
  * Deny-by-default is preserved: emitting canvas output remains an explicit,

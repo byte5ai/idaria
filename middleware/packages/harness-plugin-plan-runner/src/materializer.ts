@@ -69,7 +69,7 @@ export function summariseRequest(userMessage: string): string {
 }
 
 export interface MaterializeInput {
-  /** Stable plan id for this turn (the orchestrator turn id). */
+  /** Stable plan id for this turn (the agent runtime turn id). */
   planId: string;
   scope: string;
   userMessage: string;

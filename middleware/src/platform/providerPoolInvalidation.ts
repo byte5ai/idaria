@@ -61,7 +61,7 @@ export function classifyProviderCredentialKey(
 
 export interface ProviderPoolCredentialListenerOptions {
   readonly pool: InvalidatablePool;
-  /** The vault scope the pool's `getSecret` reads (the orchestrator's). */
+  /** The vault scope the pool's `getSecret` reads (the agent runtime's). */
   readonly scope: string;
   readonly log?: (message: string) => void;
 }

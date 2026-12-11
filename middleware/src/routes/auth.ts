@@ -115,7 +115,7 @@ interface AuthDeps {
   /**
    * OB-61 — per-plugin secret vault. The /setup endpoint writes an
    * operator-supplied `anthropic_api_key` here for every plugin in
-   * `anthropicKeyConsumers` so the orchestrator/fact check/extras plugins
+   * `anthropicKeyConsumers` so the agent runtime/fact check/extras plugins
    * pick it up on the next activate(). Back-compat only since S4: the
    * wizard UI no longer sends a key, so in practice this seed step is
    * skipped and the key arrives via the LLM access page (#1090). Optional

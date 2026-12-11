@@ -21,11 +21,11 @@ import {
   trackLiveTurnTool,
 } from '@idaria/orchestrator/dist/liveTurns.js';
 import { NativeToolRegistry } from '@idaria/orchestrator/dist/nativeToolRegistry.js';
-import { type OrchestratorOptions } from '@idaria/orchestrator/dist/orchestrator.js';
+import { type AgentRuntimeOptions } from '@idaria/orchestrator/dist/agentRuntime.js';
 import { createOperatorTurnsRouter } from '../src/routes/operatorTurns.js';
 import { runAsConsultation } from './_helpers/kernelBootHandles.js';
 import { scriptedModel, text, toolCalls } from './_helpers/replayTurnFixture.js';
-import { Orchestrator } from './_helpers/kernelBuiltHolders.js';
+import { AgentRuntime } from './_helpers/kernelBuiltHolders.js';
 
 const ofAgent = (slug: string) => liveTurns().snapshot().running.filter((turn) => turn.agentSlug === slug);
 const endedOf = (slug: string) => liveTurns().snapshot().recent.filter((turn) => turn.agentSlug === slug);
@@ -312,9 +312,9 @@ describe('live turns: every agent turn is listed', () => {
   });
 });
 
-describe('live turns: the orchestrator\'s non-streamed loop', () => {
+describe('live turns: the agent runtime\'s non-streamed loop', () => {
   it('a turn asked through chat() lists the tool it waits for and the tools it called', async () => {
-    const slug = 'live-orchestrator-agent';
+    const slug = 'live-agent-runtime-agent';
     const wait = gate();
     const started = gate();
     const registry = new NativeToolRegistry();
@@ -331,16 +331,16 @@ describe('live turns: the orchestrator\'s non-streamed loop', () => {
       } as never,
       domain: 'test.seo',
     });
-    const orchestrator = new Orchestrator({
+    const agentRuntime = new AgentRuntime({
       provider: scriptedModel([toolCalls(['seo_check', { url: 'never listed' }]), text('done')]).provider,
       model: 'test',
       maxTokens: 1024,
       maxToolIterations: 4,
       domainTools: [],
       nativeToolRegistry: registry,
-    } as OrchestratorOptions);
+    } as AgentRuntimeOptions);
 
-    const call = withAgentTurnExecution(orchestrator, slug).chat(teamsInput('check the page'));
+    const call = withAgentTurnExecution(agentRuntime, slug).chat(teamsInput('check the page'));
     await started.promise;
     const [running] = ofAgent(slug);
     assert.equal(running?.channelType, 'teams');

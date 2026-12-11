@@ -10,8 +10,8 @@ import { describe, it } from 'node:test';
 
 import type { EntityRef } from '@idaria/plugin-api';
 
-import { RequestTurnRecord } from '../packages/harness-orchestrator/src/requestTurnRecord.js';
-import { turnContext } from '../packages/harness-orchestrator/src/turnContext.js';
+import { RequestTurnRecord } from '../packages/harness-agent-runtime/src/requestTurnRecord.js';
+import { turnContext } from '../packages/harness-agent-runtime/src/turnContext.js';
 
 const ref = (id: number): EntityRef => ({ system: 'odoo', model: 'account.move', id, op: 'read' });
 

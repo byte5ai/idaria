@@ -6,7 +6,7 @@
  *    wider room and its CRM write are refused;
  *  - a memory write that would carry another conversation's knowledge into a
  *    tier with other readers is refused before anything is written, also
- *    through the real orchestrator's `memory` dispatch;
+ *    through the real agent runtime's `memory` dispatch;
  *  - a recalled memorable brings the labels it was written with.
  */
 
@@ -17,28 +17,28 @@ import type { KnowledgeGraph } from '@idaria/plugin-api';
 import { InMemoryMemoryStore, MemoryToolHandler } from '@idaria/memory';
 
 import type { ChatTurnInput } from '../../packages/harness-channel-sdk/src/chatAgent.js';
-import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { type OrchestratorOptions } from '../../packages/harness-orchestrator/src/orchestrator.js';
-import { turnContext } from '../../packages/harness-orchestrator/src/turnContext.js';
+import { NativeToolRegistry } from '../../packages/harness-agent-runtime/src/nativeToolRegistry.js';
+import { type AgentRuntimeOptions } from '../../packages/harness-agent-runtime/src/agentRuntime.js';
+import { turnContext } from '../../packages/harness-agent-runtime/src/turnContext.js';
 import {
   readersOf,
   unionLabels,
   type DiscretionLabel,
   type LabelSet,
-} from '../../packages/harness-orchestrator/src/discretion/labels.js';
-import type { DiscretionAuditEntry, DiscretionPort, LabelSubjectKind } from '../../packages/harness-orchestrator/src/discretion/port.js';
+} from '../../packages/harness-agent-runtime/src/discretion/labels.js';
+import type { DiscretionAuditEntry, DiscretionPort, LabelSubjectKind } from '../../packages/harness-agent-runtime/src/discretion/port.js';
 import {
   createDiscretionTurnState,
   currentTurnLabels,
   peopleEgressDecision,
-} from '../../packages/harness-orchestrator/src/discretion/turnLabels.js';
-import { guardIntegrationEgress, guardMemoryEgress } from '../../packages/harness-orchestrator/src/discretion/toolFlow.js';
-import { LabelledMemoryStore } from '../../packages/harness-orchestrator/src/discretion/labelledMemoryStore.js';
-import { MemoryBinder } from '../../packages/harness-orchestrator/src/memoryBinder.js';
+} from '../../packages/harness-agent-runtime/src/discretion/turnLabels.js';
+import { guardIntegrationEgress, guardMemoryEgress } from '../../packages/harness-agent-runtime/src/discretion/toolFlow.js';
+import { LabelledMemoryStore } from '../../packages/harness-agent-runtime/src/discretion/labelledMemoryStore.js';
+import { MemoryBinder } from '../../packages/harness-agent-runtime/src/memoryBinder.js';
 import { parseSessionScope } from '../../packages/harness-channel-sdk/src/scopeId.js';
 import { scriptedModel, text, toolCalls, verifiedTurn } from '../_helpers/replayTurnFixture.js';
 import { approved, blocked } from '../_helpers/factCheckVerdictFixtures.js';
-import { Orchestrator } from '../_helpers/kernelBuiltHoldersSrc.js';
+import { AgentRuntime } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 const HR_DM = 'teams:dm-hr';
 const SALES = 'teams:sales';
@@ -230,7 +230,7 @@ function groupTurn(members: string[]) {
   };
 }
 
-describe('memory through the real orchestrator', () => {
+describe('memory through the real agent runtime', () => {
   function build(
     responses: Parameters<typeof scriptedModel>[0],
     recall: { turns?: string[]; insights?: string[]; unlabelled?: boolean },
@@ -246,7 +246,7 @@ describe('memory through the real orchestrator', () => {
     );
     const memory = new InMemoryMemoryStore();
     const model = scriptedModel(responses);
-    const orchestrator = new Orchestrator({
+    const agentRuntime = new AgentRuntime({
       provider: model.provider,
       model: 'test',
       maxTokens: 1024,
@@ -270,12 +270,12 @@ describe('memory through the real orchestrator', () => {
           stats: { candidatePool: 1, compactMode: false, tokensUsed: 10 },
         }),
       },
-    } as unknown as OrchestratorOptions);
-    return { orchestrator, model, memory };
+    } as unknown as AgentRuntimeOptions);
+    return { agentRuntime, model, memory };
   }
 
   it('a memory write carrying recalled HR knowledge into the agent-wide memory is refused, nothing is written', async () => {
-    const { orchestrator, memory } = build(
+    const { agentRuntime, memory } = build(
       [
         toolCalls(['memory', { command: 'create', path: '/memories/p.md', file_text: 'P verlässt das Unternehmen' }]),
         text('Erledigt.'),
@@ -283,12 +283,12 @@ describe('memory through the real orchestrator', () => {
       { turns: ['turn-hr'] },
     );
     const { input, participants } = groupTurn(['hr-mgr']);
-    await turnContext.runWithChatParticipants(participants as never, () => orchestrator.chat(input));
+    await turnContext.runWithChatParticipants(participants as never, () => agentRuntime.chat(input));
     assert.equal(await memory.fileExists('/memories/p.md'), false);
   });
 
   it('the same write without foreign knowledge goes through (the dispatch hook is what refused above)', async () => {
-    const { orchestrator, memory } = build(
+    const { agentRuntime, memory } = build(
       [
         toolCalls(['memory', { command: 'create', path: '/memories/p.md', file_text: 'Notiz aus diesem Chat' }]),
         text('Erledigt.'),
@@ -296,18 +296,18 @@ describe('memory through the real orchestrator', () => {
       {},
     );
     const { input, participants } = groupTurn(['hr-mgr']);
-    await turnContext.runWithChatParticipants(participants as never, () => orchestrator.chat(input));
+    await turnContext.runWithChatParticipants(participants as never, () => agentRuntime.chat(input));
     assert.equal(await memory.fileExists('/memories/p.md'), true);
   });
 
   it('a recalled memorable brings its labels: the answer to the sales group is withheld', async () => {
-    const { orchestrator } = build([text('Kurz: P verlässt das Unternehmen.')], { insights: ['mk:1'] });
+    const { agentRuntime } = build([text('Kurz: P verlässt das Unternehmen.')], { insights: ['mk:1'] });
     const { input, participants } = groupTurn(['s1', 's2']);
-    const result = await turnContext.runWithChatParticipants(participants as never, () => orchestrator.chat(input));
+    const result = await turnContext.runWithChatParticipants(participants as never, () => agentRuntime.chat(input));
     assert.equal(result.text.includes('verlässt'), false);
 
     const control = build([text('Kurz: P verlässt das Unternehmen.')], { insights: ['mk:1'], unlabelled: true });
-    const open = await turnContext.runWithChatParticipants(participants as never, () => control.orchestrator.chat(input));
+    const open = await turnContext.runWithChatParticipants(participants as never, () => control.agentRuntime.chat(input));
     assert.match(open.text, /verlässt/, 'without stored labels the same recall answers');
   });
 
@@ -315,11 +315,11 @@ describe('memory through the real orchestrator', () => {
     // The cards precede the answer: on the streaming path they went out
     // before the people-egress check of the answer ran.
     const cardsOf = async (unlabelled: boolean) => {
-      const { orchestrator } = build([text('Kurz: P verlässt das Unternehmen.')], { insights: ['mk:1'], unlabelled });
+      const { agentRuntime } = build([text('Kurz: P verlässt das Unternehmen.')], { insights: ['mk:1'], unlabelled });
       const { input, participants } = groupTurn(['s1', 's2']);
       const events: Array<{ type: string; channel?: string }> = [];
       await turnContext.runWithChatParticipants(participants as never, async () => {
-        for await (const ev of orchestrator.chatStream(input)) events.push(ev as { type: string; channel?: string });
+        for await (const ev of agentRuntime.chatStream(input)) events.push(ev as { type: string; channel?: string });
       });
       return events.filter((e) => e.type === 'turn_annotation' && e.channel === 'kg_recall');
     };
@@ -327,9 +327,9 @@ describe('memory through the real orchestrator', () => {
     assert.equal((await cardsOf(true)).length, 1, 'without stored labels the same recall shows its card');
 
     // The buffered path (Teams) drops the card with the withheld answer.
-    const { orchestrator } = build([text('Kurz: P verlässt das Unternehmen.')], { insights: ['mk:1'] });
+    const { agentRuntime } = build([text('Kurz: P verlässt das Unternehmen.')], { insights: ['mk:1'] });
     const { input, participants } = groupTurn(['s1', 's2']);
-    const result = await turnContext.runWithChatParticipants(participants as never, () => orchestrator.chat(input));
+    const result = await turnContext.runWithChatParticipants(participants as never, () => agentRuntime.chat(input));
     assert.equal((result as { recalled?: unknown }).recalled, undefined);
   });
 
@@ -342,7 +342,7 @@ describe('memory through the real orchestrator', () => {
     const t = verifiedTurn({
       responses: [toolCalls(view), text('P verlässt das Unternehmen.'), toolCalls(view), text('Korrigiert: P verlässt das Unternehmen.')],
       verdicts: [blocked(), approved()],
-      orchestrator: {
+      agentRuntime: {
         agentId: 'mira',
         knowledgeGraph,
         discretion: port,

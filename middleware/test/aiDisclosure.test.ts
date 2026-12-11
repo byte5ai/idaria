@@ -222,7 +222,7 @@ describe('#643 toSemanticAnswer — carrier wiring, read back off the produced a
     assert.match(sa.text, /KI-System/);
   });
 
-  it('forwards a marker the orchestrator pre-resolved on the result (#644 handoff)', () => {
+  it('forwards a marker the agent runtime pre-resolved on the result (#644 handoff)', () => {
     const r: ChatTurnResult = {
       ...base,
       aiDisclosure: {

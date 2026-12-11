@@ -210,7 +210,7 @@ async function makeHarness(opts: {
   const userEmail = 'tester@example.com';
   const draft = await store.create(userEmail, 'Install Test');
 
-  // Pre-populate spec with id+version so the orchestrator can derive a
+  // Pre-populate spec with id+version so the agent runtime can derive a
   // sensible zip filename.
   const baseSpec: Record<string, unknown> = {
     id: 'de.test.draft.installcommit',
@@ -237,7 +237,7 @@ async function makeHarness(opts: {
   };
 }
 
-describe('installDraft (B.6-1 orchestrator)', () => {
+describe('installDraft (B.6-1 agent runtime)', () => {
   let h: Harness;
   beforeEach(async () => {
     h = await makeHarness();

@@ -200,10 +200,10 @@ describe('ManageRoutineTool — create', () => {
   });
 });
 
-describe('#1598 — a routine records the orchestrator that runs it', () => {
+describe('#1598 — a routine records the agent runtime that runs it', () => {
   const args = { action: 'create' as const, name: 'demo', cron: '0 9 * * 1', prompt: 'ping' };
 
-  it('stores the turn\'s orchestrator slug on the routine', async () => {
+  it('stores the turn\'s agent runtime slug on the routine', async () => {
     const { runner, calls } = stubRunner();
     const tool = new ManageRoutineTool({
       runner,
@@ -224,7 +224,7 @@ describe('#1598 — a routine records the orchestrator that runs it', () => {
     assert.equal((calls[0]!.args[0] as { mcpUserKey?: string }).mcpUserKey, 'owner-sub');
   });
 
-  it('refuses a create whose orchestrator is unknown when one is required', async () => {
+  it('refuses a create whose agent runtime is unknown when one is required', async () => {
     const { runner, calls } = stubRunner();
     const tool = new ManageRoutineTool({
       runner,
@@ -232,7 +232,7 @@ describe('#1598 — a routine records the orchestrator that runs it', () => {
       requiresAgentSlug: () => true,
     });
     const result = await tool.handle(args);
-    assert.match(result, /orchestrator that would run it is unknown/);
+    assert.match(result, /agent runtime that would run it is unknown/);
     assert.equal(calls.length, 0);
   });
 });
@@ -296,7 +296,7 @@ describe('ManageRoutineTool — create with targetEmail (cold-start outreach)', 
       by: 'email',
       email: 'recipient@byte5.de',
     });
-    assert.equal(input.conversationRef.orchestratorProfile, 'bare');
+    assert.equal(input.conversationRef.agentProfile, 'bare');
     assert.deepEqual(input.conversationRef.createdBy, {
       tenant: TENANT,
       userId: USER,

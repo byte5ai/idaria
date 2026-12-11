@@ -17,7 +17,7 @@ import {
   fallbackReasonFor,
   streamMessageEvents,
   type StreamMessageEvent,
-} from '../packages/harness-orchestrator/src/streaming.js';
+} from '../packages/harness-agent-runtime/src/streaming.js';
 
 const CAPS = {
   tools: true,

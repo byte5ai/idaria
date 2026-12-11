@@ -20,9 +20,9 @@ import { Pool } from 'pg';
 import { probePgTest } from './_helpers/pgTestDb.js';
 
 import {
-  MULTI_ORCH_MIGRATION_LOCK_WAIT_MS,
-  runMultiOrchestratorMigrations,
-} from '../packages/harness-orchestrator/src/registry/migrator.js';
+  CORE_MIGRATION_LOCK_WAIT_MS,
+  applyCoreMigrations,
+} from '../packages/harness-agent-runtime/src/registry/migrator.js';
 
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
   label: 'migratorXactLock',
@@ -32,7 +32,7 @@ const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
 
 const MIGRATIONS_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'migrations');
 const LOCK_NS = 4_410;
-const LOCK_KEY = '_multi_orchestrator_migrations';
+const LOCK_KEY = '_core_migrations';
 
 describe('migration lock (pg, transaction-scoped)', { skip: !pgAvailable }, () => {
   const schemas: string[] = [];
@@ -72,16 +72,16 @@ describe('migration lock (pg, transaction-scoped)', { skip: !pgAvailable }, () =
     const pool = await freshSchema('mig_xact_race');
     const logs: string[] = [];
     await Promise.all([
-      runMultiOrchestratorMigrations(pool, (m) => logs.push(`a ${m}`), MIGRATIONS_DIR),
-      runMultiOrchestratorMigrations(pool, (m) => logs.push(`b ${m}`), MIGRATIONS_DIR),
+      applyCoreMigrations(pool, (m) => logs.push(`a ${m}`), MIGRATIONS_DIR),
+      applyCoreMigrations(pool, (m) => logs.push(`b ${m}`), MIGRATIONS_DIR),
     ]);
-    const ledger = await pool.query<{ id: string }>('SELECT id FROM _multi_orchestrator_migrations ORDER BY id');
+    const ledger = await pool.query<{ id: string }>('SELECT id FROM _core_migrations ORDER BY id');
     const applied = logs.filter((l) => /applying migration/.test(l)).map((l) => l.replace(/^. .*applying migration /, ''));
     assert.equal(ledger.rows.length > 60, true, 'the whole directory was applied');
     assert.deepEqual([...applied].sort(), ledger.rows.map((r) => r.id), 'each file was applied by exactly one of the two');
     assert.equal(await advisoryLocksHeld(), 0, 'no advisory lock outlives the run');
     // A third boot has nothing to do and takes no lock.
-    await runMultiOrchestratorMigrations(pool, () => undefined, MIGRATIONS_DIR);
+    await applyCoreMigrations(pool, () => undefined, MIGRATIONS_DIR);
   });
 
   it('a replica that cannot get the lock gives up after its budget with a retryable error, and holds nothing', async () => {
@@ -92,12 +92,12 @@ describe('migration lock (pg, transaction-scoped)', { skip: !pgAvailable }, () =
       await holder.query('SELECT pg_advisory_xact_lock($1::int, hashtext($2)::int)', [LOCK_NS, LOCK_KEY]);
       const started = Date.now();
       await assert.rejects(
-        runMultiOrchestratorMigrations(pool, () => undefined, MIGRATIONS_DIR),
-        /timed out after 2000ms waiting for the _multi_orchestrator_migrations advisory lock; \d+ migration\(s\) still pending/,
+        applyCoreMigrations(pool, () => undefined, MIGRATIONS_DIR),
+        /timed out after 2000ms waiting for the _core_migrations advisory lock; \d+ migration\(s\) still pending/,
       );
       const elapsed = Date.now() - started;
-      assert.ok(elapsed >= MULTI_ORCH_MIGRATION_LOCK_WAIT_MS - 200, `gave up after ${String(elapsed)}ms`);
-      assert.ok(elapsed < MULTI_ORCH_MIGRATION_LOCK_WAIT_MS + 3_000, `overran: ${String(elapsed)}ms`);
+      assert.ok(elapsed >= CORE_MIGRATION_LOCK_WAIT_MS - 200, `gave up after ${String(elapsed)}ms`);
+      assert.ok(elapsed < CORE_MIGRATION_LOCK_WAIT_MS + 3_000, `overran: ${String(elapsed)}ms`);
       assert.equal(await advisoryLocksHeld(), 1, 'only the holder holds the lock');
     } finally {
       await holder.query('ROLLBACK');
@@ -105,8 +105,8 @@ describe('migration lock (pg, transaction-scoped)', { skip: !pgAvailable }, () =
     }
     assert.equal(await advisoryLocksHeld(), 0);
     // With the lock free the same replica succeeds.
-    await runMultiOrchestratorMigrations(pool, () => undefined, MIGRATIONS_DIR);
-    const count = await pool.query<{ n: string }>('SELECT count(*)::text AS n FROM _multi_orchestrator_migrations');
+    await applyCoreMigrations(pool, () => undefined, MIGRATIONS_DIR);
+    const count = await pool.query<{ n: string }>('SELECT count(*)::text AS n FROM _core_migrations');
     assert.ok(Number(count.rows[0]!.n) > 60);
   });
 });

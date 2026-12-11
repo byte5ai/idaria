@@ -78,7 +78,7 @@ export interface ModelPrice {
 export const CACHE_READ_MULTIPLIER = 0.1;
 /** 5-minute cache-write tokens bill at this multiple of the base input rate. */
 export const CACHE_WRITE_MULTIPLIER = 1.25;
-/** 1-hour cache-write tokens (`cache_control.ttl: '1h'`, the orchestrator's
+/** 1-hour cache-write tokens (`cache_control.ttl: '1h'`, the agent runtime's
  *  stable prefix since #1634) bill at this multiple of the base input rate. */
 export const CACHE_WRITE_1H_MULTIPLIER = 2;
 

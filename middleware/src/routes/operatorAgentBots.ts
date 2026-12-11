@@ -23,7 +23,7 @@ import { isPreviewDraftAgentSlug } from '../plugins/builder/previewDraftAgents.j
 const CHANNEL_TYPE_RE = /^[a-z][a-z0-9_-]{0,31}$/;
 
 export interface OperatorAgentBotsOptions {
-  /** Undefined while the database or the orchestrator registry is not up. */
+  /** Undefined while the database or the agent runtime registry is not up. */
   readonly getService: () => AgentBotService | undefined;
   /** A live agent by slug; deleted agents are not found. */
   readonly findAgent: (slug: string) => Promise<IdentityAgent | undefined>;

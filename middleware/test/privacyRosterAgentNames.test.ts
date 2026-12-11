@@ -29,10 +29,10 @@ import type {
 } from '@idaria/plugin-api';
 import { createPrivacyShieldService } from '@idaria/plugin-privacy-shield/dist/index.js';
 
-import { rosterAgentNames, type OrchestratorDeps } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
-import type { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import type { AgentRow, ConfigSnapshot, ConfigStore } from '../packages/harness-orchestrator/src/registry/configStore.js';
-import { OrchestratorRegistry } from '../packages/harness-orchestrator/src/registry/index.js';
+import { rosterAgentNames, type AgentRuntimeDeps } from '../packages/harness-agent-runtime/src/buildAgentRuntime.js';
+import type { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
+import type { AgentRow, ConfigSnapshot, ConfigStore } from '../packages/harness-agent-runtime/src/registry/configStore.js';
+import { AgentRuntimeRegistry } from '../packages/harness-agent-runtime/src/registry/index.js';
 import { activate as activatePrivacyShield } from '../packages/harness-plugin-privacy-shield/src/plugin.js';
 import { createAgentNamesProvider } from '../src/platform/agentNamesService.js';
 
@@ -233,7 +233,7 @@ describe('rosterAgentNames — what the kernel publishes as agentNames@1', () =>
   });
 });
 
-describe('OrchestratorRegistry.agentNames — the roster behind agentNames@1', () => {
+describe('AgentRuntimeRegistry.agentNames — the roster behind agentNames@1', () => {
   function agent(slug: string, id: string, overrides: Partial<AgentRow> = {}): AgentRow {
     return {
       id,
@@ -277,8 +277,8 @@ describe('OrchestratorRegistry.agentNames — the roster behind agentNames@1', (
       nudgeRegistry: new InMemoryNudgeRegistry(),
       responseGuard: () => undefined,
       privacyShield: () => undefined,
-    } as OrchestratorDeps;
-    const registry = new OrchestratorRegistry(
+    } as AgentRuntimeDeps;
+    const registry = new AgentRuntimeRegistry(
       { loadSnapshot: () => Promise.resolve(snap) } as unknown as ConfigStore,
       deps,
       { defaultRuntimeConfig: { model: 'm', maxTokens: 100, maxToolIterations: 4 } },

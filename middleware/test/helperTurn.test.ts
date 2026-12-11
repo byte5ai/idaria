@@ -2,7 +2,7 @@
  * #2050 — spec 2042 §6 criterion 28 (helper part): "a helper helper runs on
  * a cheaper model within the agent's budget and is never named to the user".
  *
- * One scripted model drives a real `Orchestrator` turn. The agent runs on a
+ * One scripted model drives a real `AgentRuntime` turn. The agent runs on a
  * balanced model; its DB helper "Strategist" (built by the production
  * factory `buildHelperDomainTools`) runs on a fast one. Checked:
  *
@@ -46,7 +46,7 @@ import {
   setUsageContextProvider,
 } from '@idaria/usage-telemetry';
 import { deriveAgentsConsulted } from '@idaria/channel-sdk';
-import { Orchestrator } from './_helpers/kernelBuiltHolders.js';
+import { AgentRuntime } from './_helpers/kernelBuiltHolders.js';
 
 const SONNET: ModelInfo = {
   id: 'anthropic:claude-sonnet-test',
@@ -173,7 +173,7 @@ test('a helper runs on a cheaper model within the agent budget and is never name
     classifyError: () => ({ retryable: false, kind: 'other' as const }),
   } as unknown as LlmProvider;
 
-  const orch = new Orchestrator({
+  const orch = new AgentRuntime({
     provider,
     model: SONNET.modelId,
     maxTokens: 1024,

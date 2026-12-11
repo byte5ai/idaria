@@ -4,8 +4,8 @@
  * Verifies that `diffSnapshots` treats the new editable-graph collections
  * (helpers, tool grants, referenced-skill bodies, model routing) as
  * runtime-relevant — a change rebuilds the owning agent — while schedules,
- * consumed by the cron worker rather than the orchestrator build, produce no
- * orchestrator action.
+ * consumed by the cron worker rather than the agent runtime build, produce no
+ * agent runtime action.
  */
 
 import assert from 'node:assert/strict';
@@ -17,12 +17,12 @@ import type {
   SkillRow,
   HelperRow,
   ToolGrantRow,
-} from '../packages/harness-orchestrator/src/registry/agentGraphStore.js';
-import { diffSnapshots } from '../packages/harness-orchestrator/src/registry/applyDiff.js';
+} from '../packages/harness-agent-runtime/src/registry/agentGraphStore.js';
+import { diffSnapshots } from '../packages/harness-agent-runtime/src/registry/applyDiff.js';
 import type {
   AgentRow,
   ConfigSnapshot,
-} from '../packages/harness-orchestrator/src/registry/configStore.js';
+} from '../packages/harness-agent-runtime/src/registry/configStore.js';
 
 const AGENT_ID = '00000000-0000-0000-0000-000000000001';
 const OTHER_AGENT_ID = '00000000-0000-0000-0000-000000000002';
@@ -206,7 +206,7 @@ test('#1870 — an absent policy equals the explicit default: no action', () => 
   assert.equal(diffSnapshots(snap(), after).actions.length, 0);
 });
 
-test('adding a schedule produces NO orchestrator action', () => {
+test('adding a schedule produces NO agent runtime action', () => {
   const before = snap();
   const after = snap({
     schedules: [

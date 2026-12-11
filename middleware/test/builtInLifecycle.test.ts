@@ -30,7 +30,7 @@ import { InMemorySecretVault } from '../src/secrets/vault.js';
 /**
  * Sweep 2 / N05 — how built-in plugins are installed and versioned:
  * #1505 (version reconcile), #1481 (uninstall sticks), #1499 (bundled manifest
- * rule), #1484 (shipped profiles). The attach to the default orchestrator
+ * rule), #1484 (shipped profiles). The attach to the default agent runtime
  * (#1498 / #1491) is gone (#2054): `leastPrivilegeByDefault.test.ts`.
  */
 

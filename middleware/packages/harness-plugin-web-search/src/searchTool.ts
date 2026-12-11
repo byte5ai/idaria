@@ -20,7 +20,7 @@ import type { SearchOptions, WebSearchService } from './types.js';
  * time via `ctx.tools.register(searchToolSpec, handler, options)`.
  *
  * Tool result shape (success): JSON `{ provider, query, cached, results: [...] }`.
- * Tool result shape (error):   `Error: <message>` — the orchestrator-side
+ * Tool result shape (error):   `Error: <message>` — the agent-runtime-side
  * convention; the LLM sees a recoverable signal and can retry / pivot rather
  * than crashing the turn. The text is this plugin's own (auth, quota, config,
  * provider id and HTTP status); a provider failure's upstream body and

@@ -11,8 +11,8 @@ import { join, relative } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import type { AgentRow, ConfigSnapshot } from '../packages/harness-orchestrator/src/registry/configStore.js';
-import { diffSnapshots } from '../packages/harness-orchestrator/src/registry/applyDiff.js';
+import type { AgentRow, ConfigSnapshot } from '../packages/harness-agent-runtime/src/registry/configStore.js';
+import { diffSnapshots } from '../packages/harness-agent-runtime/src/registry/applyDiff.js';
 import { AGENT_AREA_MAX_LENGTH, AgentAreaField, normalizeAgentArea } from '../src/agents/agentArea.js';
 
 const MIDDLEWARE = fileURLToPath(new URL('..', import.meta.url));
@@ -129,7 +129,7 @@ describe('agent area: no runtime effect', () => {
     // turn envelope) would give the area a run-time meaning ADR-0377 rules
     // out. Extending this list is a decision for a new ADR, not a fix.
     const allowed = new Set([
-      'packages/harness-orchestrator/src/registry/configStore.ts',
+      'packages/harness-agent-runtime/src/registry/configStore.ts',
       'src/agents/agentArea.ts',
       'src/routes/operatorAgents.ts',
       'src/routes/agentBuilder.ts',

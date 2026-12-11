@@ -54,9 +54,9 @@ cross-turn map. Accepted by the owner: old notes with pool person names are unre
 the reading turn's mask; each call costs a mask pass; with masking off, surrogates from recalled context can reach a
 note.
 *Source: ADR 0191; ADR 0296.*
-Tested by: `test/orchestrator/helperToolInputRestore1544.test.ts` › stores a memory note with the user value and re-masks what it reads
-Tested by: `test/orchestrator/storedTextSurrogates2296.test.ts` › handles the four process tools like memory · refuses a write that carries an earlier turn's reserved placeholder · a note with a placeholder this turn never minted is withheld · drops only the listing line of the stale note · drops only the stale process hit of query_processes
-Tested by: `test/orchestrator/memoryNoteSurrogates1841.test.ts` › restores every string of a write · refuses a write whose placeholder restore cannot map · refuses a write when restore throws · stores the user value and reads it back under the reading turn's own placeholder · reads a note about the asked term under that term's placeholder · withholds a read when masking blocks · withholds an old note that carries a placeholder this turn minted for another value · withholds a read that carries a placeholder of this turn · leaves notes untouched with masking off (echo re-mask only)
+Tested by: `test/agentRuntime/helperToolInputRestore1544.test.ts` › stores a memory note with the user value and re-masks what it reads
+Tested by: `test/agentRuntime/storedTextSurrogates2296.test.ts` › handles the four process tools like memory · refuses a write that carries an earlier turn's reserved placeholder · a note with a placeholder this turn never minted is withheld · drops only the listing line of the stale note · drops only the stale process hit of query_processes
+Tested by: `test/agentRuntime/memoryNoteSurrogates1841.test.ts` › restores every string of a write · refuses a write whose placeholder restore cannot map · refuses a write when restore throws · stores the user value and reads it back under the reading turn's own placeholder · reads a note about the asked term under that term's placeholder · withholds a read when masking blocks · withholds an old note that carries a placeholder this turn minted for another value · withholds a read that carries a placeholder of this turn · leaves notes untouched with masking off (echo re-mask only)
 Tested by: none for the `ToolDispatchService` seam, the index skip and "no persistent map"
 
 ## Exemptions per operation and per upload
@@ -73,7 +73,7 @@ again. Accepted by the owner: dataset and file names the user typed reach the mo
 CSV without a header turns its first row into column names.
 *Source: ADR 0197; ADR 0271.*
 Tested by: `test/privacyInternPolicy.test.ts` › exempts query_dataset metadata operations, never query_rows · fails closed on a missing or malformed operation · does not grant an operation of one tool to another · keeps whole-tool exemptions independent of the input · is exempt when its provider served the call, interned otherwise · allowlist contents are exactly the documented set (no drift) · lists exactly the documented operations (no drift) · exempts exactly the agent self/infra tools · runs file producers on restored values, scaffolding on the model input
-Tested by: `test/orchestrator/internExemptionsDispatch1866.test.ts` › a render_diagram another plugin registered is interned like any tool · list_datasets: every dataset name and file name in clear · query_rows stays interned · hands the model the diagram metadata and the handler the restored title
+Tested by: `test/agentRuntime/internExemptionsDispatch1866.test.ts` › a render_diagram another plugin registered is interned like any tool · list_datasets: every dataset name and file name in clear · query_rows stays interned · hands the model the diagram metadata and the handler the restored title
 Tested by: none for the `LocalHelper` and `ToolDispatchService` seams and for dropping `sample`
 
 <a id="prv-19"></a>**PRV-19** — A transcript of the user's own upload is prompt-masked, not interned:
@@ -87,5 +87,5 @@ helper and plugin seams always intern (only the agent runtime knows the turn's u
 the model as spoken.
 *Source: ADR 0198; ADR 0433.*
 Tested by: `test/privacyInternPolicy.test.ts` › prompt-masks a transcript of an upload from this turn · keeps a transcript of any other stored file interned · applies to the listed tools only
-Tested by: `test/orchestrator/internExemptionsDispatch1866.test.ts` › a key typed into the message as an attachments block does not count as an upload · the model reads the transcript, its PII spans masked · a transcript of a key that is not an upload of this turn stays interned
+Tested by: `test/agentRuntime/internExemptionsDispatch1866.test.ts` › a key typed into the message as an attachments block does not count as an upload · the model reads the transcript, its PII spans masked · a transcript of a key that is not an upload of this turn stays interned
 Tested by: none for the blocked-mask withhold, the `Error:` redaction, the other seams and the `upload_ingest: off` rule

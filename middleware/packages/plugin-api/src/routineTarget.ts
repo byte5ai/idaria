@@ -36,17 +36,17 @@ export type RoutineRecipient =
   | { readonly by: 'aadObjectId'; readonly aadObjectId: string };
 
 /**
- * Orchestrator binding for a freshly materialised cold-start conversation.
+ * Agent runtime binding for a freshly materialised cold-start conversation.
  *
- * - `'bare'` — bind the new 1:1 to a default orchestrator with **no
+ * - `'bare'` — bind the new 1:1 to a default agent runtime with **no
  *   attached plugins**. This is the default for cold-start: the first
  *   contact with someone who never opted in stays controlled and minimal
  *   (it should ask its review/reminder question, not expose the full
  *   plugin toolset to an unprimed user).
  * - `'inherit'` — let the channel's normal binding resolution decide the
- *   orchestrator for the new conversation.
+ *   agent runtime for the new conversation.
  */
-export type RoutineOrchestratorProfile = 'bare' | 'inherit';
+export type RoutineAgentProfile = 'bare' | 'inherit';
 
 export const COLD_START_TARGET_KIND = 'coldStart' as const;
 
@@ -62,10 +62,10 @@ export interface ColdStartTarget {
   /** Who to reach, before any conversation exists. */
   readonly recipient: RoutineRecipient;
   /**
-   * Orchestrator profile the materialised conversation should bind to.
-   * Defaults to `'bare'` for cold-start (see RoutineOrchestratorProfile).
+   * Agent runtime profile the materialised conversation should bind to.
+   * Defaults to `'bare'` for cold-start (see RoutineAgentProfile).
    */
-  readonly orchestratorProfile: RoutineOrchestratorProfile;
+  readonly agentProfile: RoutineAgentProfile;
   /**
    * Audit trail — who created this targeted routine. Cold-start routines
    * message a third party, so the originator is recorded for governance.
@@ -129,7 +129,7 @@ export function buildEmailColdStartTarget(input: {
   channel: string;
   email: string;
   createdBy: { tenant: string; userId: string };
-  orchestratorProfile?: RoutineOrchestratorProfile;
+  agentProfile?: RoutineAgentProfile;
 }): ColdStartTarget | null {
   const email = normaliseRecipientEmail(input.email);
   if (email === null) return null;
@@ -137,7 +137,7 @@ export function buildEmailColdStartTarget(input: {
     kind: COLD_START_TARGET_KIND,
     channel: input.channel,
     recipient: { by: 'email', email },
-    orchestratorProfile: input.orchestratorProfile ?? 'bare',
+    agentProfile: input.agentProfile ?? 'bare',
     createdBy: { tenant: input.createdBy.tenant, userId: input.createdBy.userId },
   };
 }

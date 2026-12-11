@@ -61,7 +61,7 @@ export function packagedVersionEnv(runtime: PackagedRuntime): { IDARIA_VERSION?:
  * Load the built-in plugins from the directory `@idaria/*` imports resolve to.
  * `stage-runtime.mjs` has to replace the workspace symlinks with real copies,
  * which leaves each package twice, and Node keys modules by real path. With the
- * kernel's default `./packages` the orchestrator plugin and the kernel each got
+ * kernel's default `./packages` the agent runtime plugin and the kernel each got
  * their own module instance, so the kernel never saw the plugin's
  * AsyncLocalStorage scopes (`turnContext.currentAgentSlug()` was always empty).
  */

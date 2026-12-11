@@ -82,7 +82,7 @@ describe('rebrand id mapping', () => {
     assert.equal(m.mapTokens('@omadia/channel-api::c1'), '@idaria/channel-api::c1');
     assert.equal(m.mapTokens('plugin:@omadia/x:tpl'), 'plugin:@idaria/x:tpl');
     assert.equal(m.mapTokens('plugin @omadia/x'), 'plugin @idaria/x');
-    assert.equal(m.mapTokens('/memories/orchestrators/a/plugins/@omadia/x/n.md'), '/memories/orchestrators/a/plugins/@idaria/x/n.md');
+    assert.equal(m.mapTokens('/memories/private/a/plugins/@omadia/x/n.md'), '/memories/private/a/plugins/@idaria/x/n.md');
     assert.equal(m.mapTokens('mail@omadia/x'), 'mail@omadia/x');
     assert.equal(m.mapTokens('plugin:de.byte5.agent.geo-analyst:t'), 'plugin:@idaria/agent-geo-analyst:t');
     assert.equal(m.mapTokens('de.byte5.agent.geo-analyst-v2'), 'de.byte5.agent.geo-analyst-v2');

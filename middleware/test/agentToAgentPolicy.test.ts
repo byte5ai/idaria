@@ -15,7 +15,7 @@ import {
   AGENT_TO_AGENT_MODES,
   isAgentToAgentEnabled,
   parseAgentToAgentMode,
-} from '../packages/harness-orchestrator/src/registry/agentToAgent.js';
+} from '../packages/harness-agent-runtime/src/registry/agentToAgent.js';
 
 test('parseAgentToAgentMode is deny-default', () => {
   assert.equal(parseAgentToAgentMode('on'), 'on');

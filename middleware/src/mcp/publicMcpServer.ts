@@ -138,9 +138,9 @@ export const DEFAULT_MAX_CONCURRENT_CALLS = 4;
  * The subset of `ToolDispatchService` this server uses.
  *
  * Structural rather than the concrete class so the wiring can supply a
- * per-agent dispatcher without this module importing the orchestrator's
+ * per-agent dispatcher without this module importing the agent runtime's
  * construction path — and so tests exercise the real gates against a fake
- * dispatcher instead of a whole orchestrator.
+ * dispatcher instead of a whole agent runtime.
  *
  * `isWriteCapable` is the dispatch layer's OWN predicate
  * (`isWriteCapableTool(writeCapabilities)`): declaration-driven, never derived

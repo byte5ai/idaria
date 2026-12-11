@@ -7,7 +7,7 @@ import {
   checkPublishAccess,
   createGrantCheckedResolveTarget,
   publishCapability,
-} from '../../packages/harness-orchestrator/src/tools/publishAccess.js';
+} from '../../packages/harness-agent-runtime/src/tools/publishAccess.js';
 
 /**
  * Issue #581 P3 — `checkPublishAccess` / `createGrantCheckedResolveTarget`.

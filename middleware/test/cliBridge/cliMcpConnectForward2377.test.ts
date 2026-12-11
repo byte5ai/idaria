@@ -11,13 +11,13 @@ import { PassThrough } from 'node:stream';
 
 import { MCP_AUTH_PROMPT_PREFIX } from '@idaria/plugin-api';
 
-import type { CliChatAgentDeps } from '../../packages/harness-orchestrator/src/cliChatAgent.js';
+import type { CliChatAgentDeps } from '../../packages/harness-agent-runtime/src/cliChatAgent.js';
 import {
   McpAuthPromptMint,
   notePendingMcpConnect,
   runWithMcpAuthPromptMint,
-} from '../../packages/harness-orchestrator/src/mcp/mcpAuthPromptMint.js';
-import { turnContext } from '../../packages/harness-orchestrator/src/turnContext.js';
+} from '../../packages/harness-agent-runtime/src/mcp/mcpAuthPromptMint.js';
+import { turnContext } from '../../packages/harness-agent-runtime/src/turnContext.js';
 import { recordMcpAuthPrompt } from '../_helpers/kernelBootHandlesSrc.js';
 import { CliChatAgent, createCliHelper } from '../_helpers/kernelBuiltHoldersSrc.js';
 

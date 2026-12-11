@@ -114,7 +114,7 @@ export interface AgentSpecSkeleton {
     input?: unknown;
     expected?: unknown;
   }>;
-  /** Multi-orchestrator runtime (US2) — manifest extension. Defaults are
+  /** Multi-agent runtime (US2) — manifest extension. Defaults are
    *  filled by the Zod parser (`multi_instance: true`, `privacy_class:
    *  'strict'`); codegen writes them into the generated `manifest.yaml`. */
   multi_instance?: boolean;

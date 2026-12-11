@@ -13,7 +13,7 @@
  *  5. POST /:slug/drain and /:slug/kill call registry.forceInvalidate.
  *  6. ConfigValidationError surfaces as HTTP 409.
  *  7. Zod errors surface as HTTP 400 with a structured `issues` array.
- *  8. 503 when no orchestratorRegistry is published.
+ *  8. 503 when no agentRuntimeRegistry is published.
  *  9. W0c (#861): GET /:slug/plugins reads the assignment; PATCH
  *     /:slug/plugins flips ONE plugin (config preserved, also for the default
  *     agent, unassigned+disable → 404); GET /:slug/grants returns
@@ -50,7 +50,7 @@ import {
   type AgentGraphStore,
   type ChatSessionStore,
   type ConfigStore,
-  type OrchestratorRegistry,
+  type AgentRuntimeRegistry,
 } from '@idaria/orchestrator';
 import {
   CONTEXT_MEMORY_MODES,
@@ -845,7 +845,7 @@ describe('createOperatorAgentsRouter', () => {
             return removed;
           },
         },
-        getRegistry: () => registry as unknown as OrchestratorRegistry,
+        getRegistry: () => registry as unknown as AgentRuntimeRegistry,
         getChatSessionStore: () => sessionStore as unknown as ChatSessionStore,
         getAgentGraphStore: () => graph as unknown as AgentGraphStore,
         // #910 — read live, like every other getter here.
@@ -2378,7 +2378,7 @@ describe('createOperatorAgentsRouter', () => {
       '/api/v1/operator/agents',
       createOperatorAgentsRouter({
         getConfigStore: () => store as unknown as ConfigStore,
-        getRegistry: () => registry as unknown as OrchestratorRegistry,
+        getRegistry: () => registry as unknown as AgentRuntimeRegistry,
         getChatSessionStore: () => sessionStore as unknown as ChatSessionStore,
       }),
     );
@@ -3090,7 +3090,7 @@ describe('createOperatorAgentsRouter', () => {
       '/api/v1/operator/agents',
       createOperatorAgentsRouter({
         getConfigStore: () => overrideConfig as unknown as ConfigStore,
-        getRegistry: () => registry as unknown as OrchestratorRegistry,
+        getRegistry: () => registry as unknown as AgentRuntimeRegistry,
         getChatSessionStore: () => sessionStore as unknown as ChatSessionStore,
         getAgentGraphStore: () => graph as unknown as AgentGraphStore,
         getTeamsIdentity: () => ({
@@ -3438,7 +3438,7 @@ describe('createOperatorAgentsRouter', () => {
       '/api/v1/operator/agents',
       createOperatorAgentsRouter({
         getConfigStore: () => store as unknown as ConfigStore,
-        getRegistry: () => registry as unknown as OrchestratorRegistry,
+        getRegistry: () => registry as unknown as AgentRuntimeRegistry,
         getChatSessionStore: () => sessionStore as unknown as ChatSessionStore,
       }),
     );
@@ -4399,7 +4399,7 @@ describe('createOperatorAgentsRouter', () => {
       '/api/v1/operator/agents',
       createOperatorAgentsRouter({
         getConfigStore: () => store as unknown as ConfigStore,
-        getRegistry: () => registry as unknown as OrchestratorRegistry,
+        getRegistry: () => registry as unknown as AgentRuntimeRegistry,
         getChatSessionStore: () => sessionStore as unknown as ChatSessionStore,
       }),
     );
@@ -4539,7 +4539,7 @@ describe('createOperatorAgentsRouter', () => {
     assert.equal(registry.reloadCalls, 1);
   });
 
-  it('503 when the orchestratorRegistry is not published', async () => {
+  it('503 when the agentRuntimeRegistry is not published', async () => {
     const app = express();
     app.use(express.json());
     app.use(
@@ -4559,7 +4559,7 @@ describe('createOperatorAgentsRouter', () => {
       assert.equal(res.status, 503);
       // Without a cause resolver the payload is exactly what it always was.
       const body = (await res.json()) as Record<string, unknown>;
-      assert.equal(body['error'], 'multi_orchestrator_unavailable');
+      assert.equal(body['error'], 'management_layer_unavailable');
       assert.equal('cause' in body, false);
     } finally {
       await new Promise<void>((r) => s.close(() => r()));
@@ -4567,7 +4567,7 @@ describe('createOperatorAgentsRouter', () => {
   });
 
   // OM-75 / OM-78 (#1000, #1001) — the readiness banner reads `cause` off this
-  // 503 to tell "no access at all" from "access exists, orchestrator not
+  // 503 to tell "no access at all" from "access exists, agent runtime not
   // assigned to it". A failing resolver must degrade, never hang or 500.
   it('503 carries the readiness cause when a resolver is wired', async () => {
     const app = express();
@@ -4589,7 +4589,7 @@ describe('createOperatorAgentsRouter', () => {
       );
       assert.equal(res.status, 503);
       const body = (await res.json()) as Record<string, unknown>;
-      assert.equal(body['error'], 'multi_orchestrator_unavailable');
+      assert.equal(body['error'], 'management_layer_unavailable');
       assert.equal(body['cause'], 'no_assignment');
     } finally {
       await new Promise<void>((r) => s.close(() => r()));

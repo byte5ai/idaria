@@ -25,7 +25,7 @@ import { NativeToolRegistry } from '@idaria/orchestrator';
 import {
   isPromptMaskBlockedNotice,
   PRIVACY_SHIELD_REQUIRED_ANSWER,
-} from '@idaria/orchestrator/dist/orchestrator.js';
+} from '@idaria/orchestrator/dist/agentRuntime.js';
 import { createJobPrivacy } from '@idaria/orchestrator-extras/dist/jobPrivacy.js';
 import { PRIVACY_FORCE_SHIELDED_ENV_VAR } from '@idaria/plugin-api';
 
@@ -33,16 +33,16 @@ import {
   CLI_PRIVACY_SHIELD_REQUIRED_ANSWER_DE,
   CLI_PRIVACY_SHIELD_REQUIRED_ANSWER_EN,
   CLI_PRIVACY_SHIELD_REQUIRED_LOG,
-} from '../packages/harness-orchestrator/src/cliChatAgent.js';
-import { MemoryBinder } from '../packages/harness-orchestrator/src/memoryBinder.js';
+} from '../packages/harness-agent-runtime/src/cliChatAgent.js';
+import { MemoryBinder } from '../packages/harness-agent-runtime/src/memoryBinder.js';
 import {
   ContextMemoryNamespacer,
   MemoryPathDenied,
-  OrchestratorMemoryNamespacer,
-} from '../packages/harness-orchestrator/src/orchestratorMemoryNamespacer.js';
-import type { ToolDispatchService } from '../packages/harness-orchestrator/src/toolDispatchService.js';
+  AgentMemoryNamespacer,
+} from '../packages/harness-agent-runtime/src/agentMemoryNamespacer.js';
+import type { ToolDispatchService } from '../packages/harness-agent-runtime/src/toolDispatchService.js';
 import { CliChatAgent } from './_helpers/kernelBuiltHoldersSrc.js';
-import { Orchestrator } from './_helpers/kernelBuiltHolders.js';
+import { AgentRuntime } from './_helpers/kernelBuiltHolders.js';
 
 const TRANSCRIPT = '/memories/sessions/chat-1/2026-10-28.md';
 
@@ -54,7 +54,7 @@ async function seededStore(): Promise<InMemoryMemoryStore> {
 
 describe('#1534 memory tool and session transcripts under a shield', () => {
   it('refuses /memories/sessions while a shield is active, for every command', async () => {
-    const nsr = new OrchestratorMemoryNamespacer('main', await seededStore(), () => true);
+    const nsr = new AgentMemoryNamespacer('main', await seededStore(), () => true);
     await assert.rejects(nsr.readFile(TRANSCRIPT), MemoryPathDenied);
     await assert.rejects(nsr.list('/memories/sessions'), MemoryPathDenied);
     await assert.rejects(nsr.fileExists(TRANSCRIPT), MemoryPathDenied);
@@ -66,15 +66,15 @@ describe('#1534 memory tool and session transcripts under a shield', () => {
   });
 
   it('keeps the transcripts readable without a shield', async () => {
-    const off = new OrchestratorMemoryNamespacer('main', await seededStore(), () => false);
+    const off = new AgentMemoryNamespacer('main', await seededStore(), () => false);
     assert.match(await off.readFile(TRANSCRIPT), /Marc Demo/);
-    const unwired = new OrchestratorMemoryNamespacer('main', await seededStore());
+    const unwired = new AgentMemoryNamespacer('main', await seededStore());
     assert.match(await unwired.readFile(TRANSCRIPT), /Marc Demo/);
   });
 
   it('reads the predicate per call, so a cached binding follows the provider', async () => {
     let active = false;
-    const nsr = new OrchestratorMemoryNamespacer('main', await seededStore(), () => active);
+    const nsr = new AgentMemoryNamespacer('main', await seededStore(), () => active);
     assert.match(await nsr.readFile(TRANSCRIPT), /Marc Demo/);
     active = true;
     await assert.rejects(nsr.readFile(TRANSCRIPT), MemoryPathDenied);
@@ -83,7 +83,7 @@ describe('#1534 memory tool and session transcripts under a shield', () => {
   it('leaves the rest of the shared tree alone under a shield', async () => {
     const store = await seededStore();
     await store.writeFile('/memories/core/rules.md', 'rule');
-    const nsr = new OrchestratorMemoryNamespacer('main', store, () => true);
+    const nsr = new AgentMemoryNamespacer('main', store, () => true);
     assert.equal(await nsr.readFile('/memories/core/rules.md'), 'rule');
     await nsr.writeFile('/memories/notes.md', 'mine');
     assert.equal(await nsr.readFile('/memories/notes.md'), 'mine');
@@ -93,7 +93,7 @@ describe('#1534 memory tool and session transcripts under a shield', () => {
     const nsr = new ContextMemoryNamespacer(
       {
         privateRoot: '/memories/contexts/main/channel/abc',
-        agentRoot: '/memories/orchestrators/main',
+        agentRoot: '/memories/private/main',
         shieldActive: () => true,
       },
       await seededStore(),
@@ -152,8 +152,8 @@ function countingProvider(calls: { n: number }): LlmProvider {
   } as unknown as LlmProvider;
 }
 
-function orchestrator(calls: { n: number }, hooks: string[] = []): Orchestrator {
-  return new Orchestrator({
+function agentRuntime(calls: { n: number }, hooks: string[] = []): AgentRuntime {
+  return new AgentRuntime({
     turnHookRegistry: {
       run: async (point: string) => {
         hooks.push(point);
@@ -184,7 +184,7 @@ describe('#1535 IDARIA_PRIVACY_FORCE_SHIELDED fails closed', () => {
     process.env[PRIVACY_FORCE_SHIELDED_ENV_VAR] = 'true';
     const calls = { n: 0 };
     const hooks: string[] = [];
-    const result = await orchestrator(calls, hooks).runTurn({
+    const result = await agentRuntime(calls, hooks).runTurn({
       userMessage: 'Wer ist Marc Demo?',
       sessionScope: 's-1',
     });
@@ -199,7 +199,7 @@ describe('#1535 IDARIA_PRIVACY_FORCE_SHIELDED fails closed', () => {
     const calls = { n: 0 };
     const hooks: string[] = [];
     const events = [];
-    for await (const event of orchestrator(calls, hooks).chatStream({
+    for await (const event of agentRuntime(calls, hooks).chatStream({
       userMessage: 'Wer ist Marc Demo?',
       sessionScope: 's-2',
     })) {
@@ -218,7 +218,7 @@ describe('#1535 IDARIA_PRIVACY_FORCE_SHIELDED fails closed', () => {
     delete process.env[PRIVACY_FORCE_SHIELDED_ENV_VAR];
     const calls = { n: 0 };
     const hooks: string[] = [];
-    const result = await orchestrator(calls, hooks).runTurn({
+    const result = await agentRuntime(calls, hooks).runTurn({
       userMessage: 'Hallo',
       sessionScope: 's-3',
     });

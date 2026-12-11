@@ -4,7 +4,7 @@ import { strict as assert } from 'node:assert';
 import { InMemoryKnowledgeGraph } from '@idaria/knowledge-graph-inmemory';
 import type { ChatParticipant, ChatParticipantsProvider } from '@idaria/orchestrator';
 
-import { resolveTurnAudience } from '../packages/harness-orchestrator/src/turnAudience.js';
+import { resolveTurnAudience } from '../packages/harness-agent-runtime/src/turnAudience.js';
 import { parseSessionScope } from '../packages/harness-channel-sdk/src/scopeId.js';
 
 /**

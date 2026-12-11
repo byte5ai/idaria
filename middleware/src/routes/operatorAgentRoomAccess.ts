@@ -105,7 +105,7 @@ export function createOperatorAgentRoomAccessRouter(options: OperatorAgentRoomAc
   async function agentOr404(req: Request, res: Response): Promise<AgentRow | undefined> {
     const store = options.getConfigStore();
     if (!store) {
-      res.status(503).json({ error: 'multi_orchestrator_unavailable' });
+      res.status(503).json({ error: 'management_layer_unavailable' });
       return undefined;
     }
     const slug = req.params['slug'];

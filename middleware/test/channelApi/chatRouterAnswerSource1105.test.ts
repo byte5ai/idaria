@@ -8,11 +8,11 @@
  * so a streaming client knows the accumulated deltas are stale and must render
  * `done.answer` instead.
  *
- * This drives the REAL orchestrator streaming path through the REAL
+ * This drives the REAL agent runtime streaming path through the REAL
  * `createApiChatRouter` seam (same wiring as `chatRouterPrivacyIntegration`),
  * with a privacy-shield service whose `takeRenderedAnswerV4` yields a
  * server-rendered answer — the exact condition under which
- * `Orchestrator.chatStream` swaps the answer in just before `done`.
+ * `AgentRuntime.chatStream` swaps the answer in just before `done`.
  */
 
 import { strict as assert } from 'node:assert';
@@ -35,7 +35,7 @@ import { createRateLimiter } from '../../packages/harness-api-key-auth/src/rateL
 import { createApiChatRouter } from '../../packages/harness-channel-api/src/chatRouter.js';
 import { createInProcessClient, type InProcessClient } from '../support/inProcessHttp.js';
 import { createFakeSecrets } from './testSecrets.js';
-import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
+import { AgentRuntime } from '../_helpers/kernelBuiltHolders.js';
 
 const providerCapabilities = {
   tools: true,
@@ -79,7 +79,7 @@ function previewStreamProvider(): LlmProvider {
 
 /**
  * The real privacy-shield service, but with `takeRenderedAnswerV4` overridden to
- * yield a server render — the exact hook `Orchestrator.chatStream` drains right
+ * yield a server render — the exact hook `AgentRuntime.chatStream` drains right
  * before `done`. `renderText: undefined` leaves the real behaviour (no render),
  * the control for "no `answerSource` on an ordinary turn".
  */
@@ -123,7 +123,7 @@ function buildClient(
   const auditLog = createAuditLog(secrets);
   const rateLimiter = createRateLimiter();
 
-  const orchestrator = new Orchestrator({
+  const agentRuntime = new AgentRuntime({
     provider: previewStreamProvider(),
     model: 'test',
     maxTokens: 1024,
@@ -131,7 +131,7 @@ function buildClient(
     domainTools: [],
     nativeToolRegistry: new NativeToolRegistry(),
     privacyShield: () => serviceWith(renderText, renderIsError),
-  } as ConstructorParameters<typeof Orchestrator>[0]);
+  } as ConstructorParameters<typeof AgentRuntime>[0]);
 
   const app = express();
   app.use(express.json());
@@ -143,7 +143,7 @@ function buildClient(
       rateLimiter,
       core: {
         handleTurnStream(turn: IncomingTurn) {
-          return orchestrator.chatStream({
+          return agentRuntime.chatStream({
             userMessage: turn.text,
             sessionScope: turn.conversationId,
           });

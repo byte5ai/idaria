@@ -8,7 +8,7 @@ import { suppressNoReplyStream, type ChatStreamEvent } from '@idaria/channel-sdk
 /**
  * W15 — what the web chat shows:
  *  - #1896: a bare NO_REPLY never reaches the stream as text; `done` is silent.
- *  - #1956: the session mirror stores the answer without orchestrator notes.
+ *  - #1956: the session mirror stores the answer without agent runtime notes.
  */
 
 function done(answer: string): ChatStreamEvent {
@@ -120,12 +120,12 @@ describe('web-chat mirror (#1956, #1896)', () => {
   it('mirrors the answer without rendered_table / rendered_attachments notes', async () => {
     const { logger, chats } = await setup();
     const persisted = [
-      '<!-- orchestrator:rendered_table',
+      '<!-- agent-runtime:rendered_table',
       '  - source=odoo_query rows=3',
       '-->',
       'Here are the three open invoices.',
       '',
-      '<!-- orchestrator:rendered_attachments',
+      '<!-- agent-runtime:rendered_attachments',
       '  - kind=file producer=xlsx name="x.xlsx" bytes=10',
       '-->',
     ].join('\n');
@@ -155,7 +155,7 @@ describe('web-chat mirror (#1956, #1896)', () => {
     await logger.log({
       scope: SESSION,
       userMessage: 'q',
-      assistantAnswer: '<!-- orchestrator:rendered_table\n  - rows=1\n-->\nA.',
+      assistantAnswer: '<!-- agent-runtime:rendered_table\n  - rows=1\n-->\nA.',
       entityRefs: [],
     });
     assert.equal((await chats.get(SESSION))?.messages.length, 2);

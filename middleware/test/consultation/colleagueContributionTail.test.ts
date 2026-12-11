@@ -16,8 +16,8 @@ import {
   renderColleagueContributions,
   shownColleagueContributions,
   TAIL_CONTRIBUTION_CHARS,
-} from '../../packages/harness-orchestrator-extras/src/colleagueContributionRender.js';
-import { ContextRetriever } from '../../packages/harness-orchestrator-extras/src/contextRetriever.js';
+} from '../../packages/harness-agent-runtime-extras/src/colleagueContributionRender.js';
+import { ContextRetriever } from '../../packages/harness-agent-runtime-extras/src/contextRetriever.js';
 
 const SCOPE = 'ceo::teams-chat';
 const T1 = '2026-12-04T17:38:00.000Z';

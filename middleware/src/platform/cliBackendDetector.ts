@@ -190,7 +190,7 @@ export function cliBackendBin(cliId: string): string {
  * #1085 — the kernel service that carries {@link resolveCliBin} to the spawn
  * sites that cannot import it.
  *
- * `harness-orchestrator` is a separate package and the app layer imports
+ * `harness-agent-runtime` is a separate package and the app layer imports
  * packages, never the reverse — which is how the CLI chat agent came to spawn
  * its own `'claude'` constant while everything the operator sees (version
  * badge, login state, "Install now") resolved through the rule above. Publish

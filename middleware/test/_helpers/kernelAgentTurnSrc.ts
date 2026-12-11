@@ -1,15 +1,15 @@
 /**
  * {@link inKernelAgentTurn} for tests that import `@idaria/orchestrator` from
- * its sources (`packages/harness-orchestrator/src`) instead of `dist`: the
+ * its sources (`packages/harness-agent-runtime/src`) instead of `dist`: the
  * agent turn and the turn scope must be the module instances the code under
  * test reads.
  */
-import { turnIdentityOf } from '../../packages/harness-orchestrator/src/kernelTurnIdentity.js';
+import { turnIdentityOf } from '../../packages/harness-agent-runtime/src/kernelTurnIdentity.js';
 import {
   turnContext,
   type AgentTurnGrants,
   type TurnContextValue,
-} from '../../packages/harness-orchestrator/src/turnContext.js';
+} from '../../packages/harness-agent-runtime/src/turnContext.js';
 import { openAgentTurn, publishAgentTurnGraphRead } from './kernelBootHandlesSrc.js';
 
 const GRANTS_EVERYTHING: AgentTurnGrants = { isToolGranted: () => true, holdsPlugin: () => true };

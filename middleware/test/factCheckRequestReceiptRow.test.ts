@@ -13,7 +13,7 @@
  * receipt used to join the request's without an offer to own the row, so the
  * merged receipt went out on the answer while no row was written at all.
  *
- * Drives the REAL `Orchestrator` under the REAL `FactCheckService`. All values
+ * Drives the REAL `AgentRuntime` under the REAL `FactCheckService`. All values
  * are synthetic.
  */
 
@@ -23,12 +23,12 @@ import { describe, it } from 'node:test';
 import type { PrivacyShieldService, PrivacyReceipt, TurnReceiptRecordInput } from '@idaria/plugin-api';
 import type { LlmResponse } from '@idaria/llm-provider';
 
-import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import type { OrchestratorOptions } from '../packages/harness-orchestrator/src/orchestrator.js';
+import { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
+import type { AgentRuntimeOptions } from '../packages/harness-agent-runtime/src/agentRuntime.js';
 import {
   CHAT_PARTICIPANTS_TOOL_NAME,
   ChatParticipantsTool,
-} from '../packages/harness-orchestrator/src/tools/chatParticipantsTool.js';
+} from '../packages/harness-agent-runtime/src/tools/chatParticipantsTool.js';
 import {
   REQUEST,
   doneOf,
@@ -79,7 +79,7 @@ function shieldedRequest(responses: readonly LlmResponse[]): ShieldedRequest {
     registry,
     responses,
     verdicts: [blocked(), approved()],
-    orchestrator: {
+    agentRuntime: {
       privacyShield: () => service,
       chatParticipantsTool: new ChatParticipantsTool(),
       turnReceiptStore: () => ({
@@ -88,7 +88,7 @@ function shieldedRequest(responses: readonly LlmResponse[]): ShieldedRequest {
           return Promise.resolve();
         },
       }),
-    } as Partial<OrchestratorOptions>,
+    } as Partial<AgentRuntimeOptions>,
   });
   return { ...turn, rows, internedIn, invoices };
 }

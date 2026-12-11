@@ -20,7 +20,7 @@ export interface RoutineRun {
   iterations: number | null;
   toolCalls: number | null;
   /**
-   * Full agentic trace produced by `Orchestrator.runTurn`. Stored as
+   * Full agentic trace produced by `AgentRuntime.runTurn`. Stored as
    * opaque JSONB so the store layer doesn't have to track every field
    * the channel-sdk evolves over time. The Operator-UI viewer renders
    * this with a generic JSON-tree component.

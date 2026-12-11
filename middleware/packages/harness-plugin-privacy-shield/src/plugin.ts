@@ -18,7 +18,7 @@ import { createPrivacyShieldServices } from './service.js';
  * Activation wiring:
  *   1. Build the v4 {@link PrivacyShieldService} via the pure factory.
  *   2. Publish it as `privacyRedact` (capability `privacy.redact@1`) for
- *      the orchestrator's tool-dispatch hook.
+ *      the agent runtime's tool-dispatch hook.
  *   3. Publish the real-value field sample (`fieldSampleForAdmin`) as the
  *      separate `privacyFieldSamples` service. The kernel's service gate
  *      refuses that name to every plugin (`KERNEL_ONLY_SERVICE_NAMES`), so

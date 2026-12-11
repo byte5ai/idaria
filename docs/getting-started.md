@@ -100,7 +100,7 @@ for it:
 2. **Open `http://localhost:3333`** and finish the first-admin `/setup` wizard
    with the setup token from `docker compose logs middleware`.
 3. **Start a demo agent team** from a single prompt in the web chat.
-4. **Watch it work.** The orchestrator streams turns and dispatches tools across
+4. **Watch it work.** The agent runtime streams turns and dispatches tools across
    the agents in the team.
 5. **Open the run's trace.** The per-run call-stack viewer shows every step, tool
    call and decision of the run. The trace is telemetry. The audit record is the

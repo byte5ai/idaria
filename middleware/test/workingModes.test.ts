@@ -4,8 +4,8 @@ import { strict as assert } from 'node:assert';
 import {
   routeTurnWorkingMode,
   withWorkingMode,
-} from '../packages/harness-orchestrator/src/workingModes.js';
-import { WORKING_MODE_CLASSIFIER_MAX_TOKENS } from '../packages/harness-orchestrator/src/classifierBudgets.js';
+} from '../packages/harness-agent-runtime/src/workingModes.js';
+import { WORKING_MODE_CLASSIFIER_MAX_TOKENS } from '../packages/harness-agent-runtime/src/classifierBudgets.js';
 
 /**
  * #2051 — per-turn working-mode selection. Twin

@@ -8,7 +8,7 @@ import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
 import type { Step } from '@idaria/conductor-core';
-import type { OrchestratorRegistry } from '@idaria/orchestrator';
+import type { AgentRuntimeRegistry } from '@idaria/orchestrator';
 
 import { DiscussionNotGrantedError, DiscussionPeerDisabledError } from '../src/conductor/discussionHere.js';
 import { ConductorDiscussionService, DISCUSSION_AUTHORIZATION } from '../src/conductor/discussionService.js';
@@ -147,7 +147,7 @@ describe('say — a revoked grant bites at the next utterance', () => {
 });
 
 describe('agent step — a revoked grant ends the discussion run', () => {
-  function registry(turns: { n: number }): OrchestratorRegistry {
+  function registry(turns: { n: number }): AgentRuntimeRegistry {
     const entry = {
       agent: { slug: 'hr', id: 'id-hr' },
       bindings: [],
@@ -169,7 +169,7 @@ describe('agent step — a revoked grant ends the discussion run', () => {
       botForChannel: () => undefined,
       identityOwnerFor: () => undefined,
       botFor: () => undefined,
-    } as unknown as OrchestratorRegistry;
+    } as unknown as AgentRuntimeRegistry;
   }
   const step = { id: 'speak', kind: 'agent', agentId: 'hr', prompt: 'p', say: { channel: 'teams' } } as unknown as Step;
   const meta = { runId: 'run-1', workflowId: 'wf-1', triggerKind: 'manual' as const } as never;

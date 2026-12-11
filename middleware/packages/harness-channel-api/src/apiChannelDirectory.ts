@@ -4,7 +4,7 @@
  * Without this, `/operator/channels` builds its list purely from the
  * directories aggregated in the kernel's `ChannelDirectoryRegistry`, so the
  * API channel contributed no rows: an operator had nothing to bind an agent
- * to, and every API turn fell through to the platform fallback orchestrator.
+ * to, and every API turn fell through to the platform fallback agent runtime.
  *
  * The directory lists one row per ACTIVE (non-revoked) API key, keyed by
  * `key:<uuid>` — the exact value `chatRouter.ts` now sets as

@@ -34,20 +34,20 @@ import { CLI_BINARY_RESOLVER_SERVICE } from '@idaria/orchestrator/dist/plugin.js
 import { CLI_BINARY_RESOLVER_SERVICE_NAME } from '../src/platform/cliBackendDetector.js';
 
 const MIDDLEWARE_ROOT = path.resolve(import.meta.dirname, '..');
-const ORCHESTRATOR_MANIFEST = path.join(
+const AGENT_RUNTIME_MANIFEST = path.join(
   MIDDLEWARE_ROOT,
-  'packages/harness-orchestrator/manifest.yaml',
+  'packages/harness-agent-runtime/manifest.yaml',
 );
 const PLUGIN_SOURCE = path.join(
   MIDDLEWARE_ROOT,
-  'packages/harness-orchestrator/src/plugin.ts',
+  'packages/harness-agent-runtime/src/plugin.ts',
 );
 const KERNEL_SOURCE = path.join(MIDDLEWARE_ROOT, 'src/index.ts');
 
 describe('cliBinaryResolver service grant (#1085)', () => {
   it('the kernel publishes the rule before any plugin activates', () => {
     // The first half of the chain. Every other pin here stays green with this
-    // provide deleted: the orchestrator reads the service with getOptional, so
+    // provide deleted: the agent runtime reads the service with getOptional, so
     // its absence is the supported "no resolver" state and every turn quietly
     // spawns from PATH again. Read out of `index.ts` source, like
     // `coreMigrationsBootWiring.test.ts`, because importing it boots the
@@ -66,7 +66,7 @@ describe('cliBinaryResolver service grant (#1085)', () => {
     assert.notEqual(activate, -1, 'could not find activateAllInstalled() in index.ts');
     assert.ok(
       provide < activate,
-      'the resolver must be provided BEFORE activateAllInstalled(): the orchestrator ' +
+      'the resolver must be provided BEFORE activateAllInstalled(): the agent runtime ' +
         'resolves it once in activate(), so a later provide is never seen',
     );
   });
@@ -76,12 +76,12 @@ describe('cliBinaryResolver service grant (#1085)', () => {
     assert.equal(
       CLI_BINARY_RESOLVER_SERVICE,
       CLI_BINARY_RESOLVER_SERVICE_NAME,
-      'the orchestrator package and the kernel must name the same service',
+      'the agent runtime package and the kernel must name the same service',
     );
   });
 
-  it('the orchestrator manifest declares the resolver service', () => {
-    const doc = parseDocument(readFileSync(ORCHESTRATOR_MANIFEST, 'utf8'));
+  it('the agent runtime manifest declares the resolver service', () => {
+    const doc = parseDocument(readFileSync(AGENT_RUNTIME_MANIFEST, 'utf8'));
     const names = new Set<string>();
     for (const block of ['requires', 'optional_requires', 'provides'] as const) {
       const list = (doc.get(block) as { toJSON?: () => unknown } | null)?.toJSON?.();
@@ -92,14 +92,14 @@ describe('cliBinaryResolver service grant (#1085)', () => {
     }
     assert.ok(
       names.has(CLI_BINARY_RESOLVER_SERVICE),
-      `harness-orchestrator/manifest.yaml must declare "${CLI_BINARY_RESOLVER_SERVICE}" — ` +
+      `harness-agent-runtime/manifest.yaml must declare "${CLI_BINARY_RESOLVER_SERVICE}" — ` +
         'without it the grant gate throws ServiceNotDeclaredError out of activate() ' +
         `and chatAgent@1 is never published. Declared: ${[...names].sort().join(', ')}`,
     );
   });
 
   it('declares it as optional, so a host without the resolver still boots', () => {
-    const doc = parseDocument(readFileSync(ORCHESTRATOR_MANIFEST, 'utf8'));
+    const doc = parseDocument(readFileSync(AGENT_RUNTIME_MANIFEST, 'utf8'));
     const optional = (doc.get('optional_requires') as { toJSON?: () => unknown } | null)?.toJSON?.();
     assert.ok(Array.isArray(optional), 'optional_requires must be a list');
     const names = (optional as string[]).map((ref) => parseCapabilityRef(ref).name);
@@ -142,7 +142,7 @@ describe('cliBinaryResolver service grant (#1085)', () => {
     // surviving in a corner nobody looks at.
     //
     // Scanned across the kernel AND every workspace package, not just the
-    // orchestrator: a channel or agent plugin that grows a helper is the
+    // agent runtime: a channel or agent plugin that grows a helper is the
     // likeliest place for the next forgotten call site. The call text is cut
     // at its real closing paren rather than a fixed window, so a neighbouring
     // branch that does pass the option cannot vouch for one that does not —
@@ -201,17 +201,17 @@ describe('cliBinaryResolver service grant (#1085)', () => {
     assert.match(
       plugin,
       /resolveCliBinary: \(\): string => cliBinaryResolver\(DEFAULT_CLI_BINARY\)/,
-      'plugin.ts must pass a per-call resolver into the orchestrator deps',
+      'plugin.ts must pass a per-call resolver into the agent runtime deps',
     );
 
     const build = readFileSync(
-      path.join(MIDDLEWARE_ROOT, 'packages/harness-orchestrator/src/buildOrchestrator.ts'),
+      path.join(MIDDLEWARE_ROOT, 'packages/harness-agent-runtime/src/buildAgentRuntime.ts'),
       'utf8',
     );
     assert.match(
       build,
       /resolveCliBinary: deps\.resolveCliBinary/,
-      'buildOrchestrator must forward the resolver into CliChatAgent',
+      'buildAgentRuntime must forward the resolver into CliChatAgent',
     );
   });
 });

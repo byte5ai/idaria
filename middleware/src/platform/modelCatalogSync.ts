@@ -53,7 +53,7 @@ export interface ModelCatalogSyncDeps {
   readonly catalog: LlmProviderCatalog;
   /** Wire-format adapters; defaults to the process-wide registry. */
   readonly adapters?: LlmAdapterRegistry;
-  /** Scope-bound vault read for provider credentials (the orchestrator scope). */
+  /** Scope-bound vault read for provider credentials (the agent runtime scope). */
   readonly getSecret: (key: string) => Promise<string | undefined>;
   readonly oauth?: ProviderOAuthDeps;
   readonly log?: (message: string) => void;

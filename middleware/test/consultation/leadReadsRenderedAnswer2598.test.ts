@@ -23,11 +23,11 @@ import type { PrivacyShieldService, PrivacyRenderedAnswer } from '@idaria/plugin
 import {
   installConsultationRuns,
   type ConsultationRunScope,
-} from '../../packages/harness-orchestrator/src/consultation/consultationScope.js';
-import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { turnContext } from '../../packages/harness-orchestrator/src/turnContext.js';
+} from '../../packages/harness-agent-runtime/src/consultation/consultationScope.js';
+import { NativeToolRegistry } from '../../packages/harness-agent-runtime/src/nativeToolRegistry.js';
+import { turnContext } from '../../packages/harness-agent-runtime/src/turnContext.js';
 import { REQUEST, scriptedModel, text } from '../_helpers/replayTurnFixture.js';
-import { Orchestrator } from '../_helpers/kernelBuiltHoldersSrc.js';
+import { AgentRuntime } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 // #2697 — the consultation opener is a boot handle; this test process takes it.
 const runAsConsultation = installConsultationRuns();
@@ -74,7 +74,7 @@ function rendered(extra: Partial<PrivacyRenderedAnswer> = {}): PrivacyRenderedAn
 }
 
 function member(service: PrivacyShieldService) {
-  return new Orchestrator({
+  return new AgentRuntime({
     provider: scriptedModel([text(CLOSING)]).provider,
     model: 'test',
     maxTokens: 1024,
@@ -105,8 +105,8 @@ const asked = (run: () => Promise<unknown>) =>
 describe('#2598 — the lead reads the member’s server-rendered answer as the member’s model may see it', () => {
   it('buffered turn: the wire answer is the render’s model view, not the closing sentence', async () => {
     const s = scope();
-    const orchestrator = member(shield({ rendered: rendered({ modelText: MODEL_VIEW }) }));
-    const result = await asked(() => runAsConsultation(s, () => orchestrator.runTurn({ userMessage: REQUEST.userMessage })));
+    const agentRuntime = member(shield({ rendered: rendered({ modelText: MODEL_VIEW }) }));
+    const result = await asked(() => runAsConsultation(s, () => agentRuntime.runTurn({ userMessage: REQUEST.userMessage })));
     assert.equal((result as { answer: string }).answer, REAL, 'the person still gets the real values');
     assert.equal(s.result.shielded, true);
     assert.equal(s.result.wireAnswer, MODEL_VIEW);
@@ -116,8 +116,8 @@ describe('#2598 — the lead reads the member’s server-rendered answer as the 
 
   it('a model view holding a surrogate is not vouched for (ADR-0387 item 13)', async () => {
     const s = scope();
-    const orchestrator = member(shield({ rendered: rendered({ modelText: MODEL_VIEW }), surrogates: 1 }));
-    await asked(() => runAsConsultation(s, () => orchestrator.runTurn({ userMessage: REQUEST.userMessage })));
+    const agentRuntime = member(shield({ rendered: rendered({ modelText: MODEL_VIEW }), surrogates: 1 }));
+    await asked(() => runAsConsultation(s, () => agentRuntime.runTurn({ userMessage: REQUEST.userMessage })));
     assert.equal(s.result.wireAnswer, MODEL_VIEW);
     assert.equal(s.result.wireSurrogateFree, false);
   });
@@ -125,8 +125,8 @@ describe('#2598 — the lead reads the member’s server-rendered answer as the 
   it('a shield without a model view, or a rendered failure, leaves the export as before', async () => {
     for (const answer of [rendered(), rendered({ modelText: MODEL_VIEW, isError: true })]) {
       const s = scope();
-      const orchestrator = member(shield({ rendered: answer }));
-      await asked(() => runAsConsultation(s, () => orchestrator.runTurn({ userMessage: REQUEST.userMessage })));
+      const agentRuntime = member(shield({ rendered: answer }));
+      await asked(() => runAsConsultation(s, () => agentRuntime.runTurn({ userMessage: REQUEST.userMessage })));
       assert.equal(s.result.wireAnswer, CLOSING);
     }
   });

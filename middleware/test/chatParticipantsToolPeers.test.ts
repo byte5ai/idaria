@@ -11,8 +11,8 @@ import { describe, it } from 'node:test';
 import {
   ChatParticipantsTool,
   turnContext,
-} from '../packages/harness-orchestrator/src/index.js';
-import type { ChatParticipant } from '../packages/harness-orchestrator/src/index.js';
+} from '../packages/harness-agent-runtime/src/index.js';
+import type { ChatParticipant } from '../packages/harness-agent-runtime/src/index.js';
 
 const HUMAN: ChatParticipant = {
   channelUserId: '29:human',

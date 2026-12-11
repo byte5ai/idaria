@@ -6,7 +6,7 @@ import type {
   CliChatAgentDeps,
   CliSpawnLogger,
   CliUsage,
-} from '../../packages/harness-orchestrator/src/cliChatAgent.js';
+} from '../../packages/harness-agent-runtime/src/cliChatAgent.js';
 import type { ChatStreamEvent } from '../../packages/harness-channel-sdk/src/chatAgent.js';
 import { rejectsWithCause } from '../_helpers/turnFailureCause.js';
 import { CliChatAgent } from '../_helpers/kernelBuiltHoldersSrc.js';

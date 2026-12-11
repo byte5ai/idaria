@@ -2,7 +2,7 @@
  * {{AGENT_NAME}} — External API Client
  *
  * Reine Business-Logik gegen die externe API. Kein LLM-/Zod-Code hier
- * (das lebt im toolkit). Macht den Client ohne Orchestrator-Stub testbar.
+ * (das lebt im toolkit). Macht den Client ohne Agent-runtime-Stub testbar.
  */
 
 export interface ClientOptions {

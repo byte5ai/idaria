@@ -1,13 +1,13 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import { VERDICT_JUDGE_MAX_TOKENS } from '../packages/harness-orchestrator/src/classifierBudgets.js';
-import { createDataPlanGuard, createLlmDataPlanJudge } from '../packages/harness-orchestrator/src/dataPlanGuard.js';
-import { createLlmIdentityJudge } from '../packages/harness-orchestrator/src/identityGuard/llmJudge.js';
+import { VERDICT_JUDGE_MAX_TOKENS } from '../packages/harness-agent-runtime/src/classifierBudgets.js';
+import { createDataPlanGuard, createLlmDataPlanJudge } from '../packages/harness-agent-runtime/src/dataPlanGuard.js';
+import { createLlmIdentityJudge } from '../packages/harness-agent-runtime/src/identityGuard/llmJudge.js';
 import {
   createLlmSummaryJudge,
   createSummaryBoundaryGuard,
-} from '../packages/harness-orchestrator/src/summaryBoundaryGuard.js';
+} from '../packages/harness-agent-runtime/src/summaryBoundaryGuard.js';
 
 /**
  * Spec 2042 §5.5, #2085, criterion 33 — the PASS / BLOCK judges run on the

@@ -12,7 +12,7 @@ import type { Server } from 'node:http';
 
 import express from 'express';
 
-import type { ConfigStore, OrchestratorRegistry } from '@idaria/orchestrator';
+import type { ConfigStore, AgentRuntimeRegistry } from '@idaria/orchestrator';
 
 import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
 import type { InstalledRegistry } from '../src/plugins/installedRegistry.js';
@@ -70,7 +70,7 @@ async function harness(grantsOfMira: string[]): Promise<Harness> {
       selections: () => [],
       groupMembership: () => [],
     }),
-  } as unknown as OrchestratorRegistry;
+  } as unknown as AgentRuntimeRegistry;
   const entries = [
     { plugin: { id: ODOO, name: 'Odoo', kind: 'integration' }, manifest: {} },
     { plugin: { id: SEARCH, name: 'Web search', kind: 'tool' }, manifest: {} },

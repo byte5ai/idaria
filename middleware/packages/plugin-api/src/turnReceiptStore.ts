@@ -29,7 +29,7 @@ import type { PrivacyReceipt } from './privacyReceipt.js';
 
 /**
  * Service-registry name the kernel publishes its store under. The
- * harness-orchestrator resolves it late-bound (per turn, like
+ * harness-agent-runtime resolves it late-bound (per turn, like
  * `privacyRedact`) so boot order does not matter; absent service — e.g. the
  * in-memory backend, unit tests — means receipts stay ephemeral, exactly the
  * pre-#757 behaviour.
@@ -38,7 +38,7 @@ export const TURN_RECEIPT_STORE_SERVICE_NAME = 'turnReceiptStore';
 
 /** One persisted per-turn receipt row. PII-free: counts + routing metadata. */
 export interface TurnReceiptRecordInput {
-  /** The orchestrator's per-turn id — unique key of the row. */
+  /** The agent runtime's per-turn id — unique key of the row. */
   readonly turnId: string;
   /** Session-transcript bucket the turn ran in (`ChatTurnInput.sessionScope`). */
   readonly sessionScope?: string;
@@ -46,7 +46,7 @@ export interface TurnReceiptRecordInput {
   readonly channel?: string;
   /**
    * Model id the turn ACTUALLY ran on — the routed `turnModel`, not the
-   * orchestrator's configured default (#1033 W0). Triage routing already
+   * agent runtime's configured default (#1033 W0). Triage routing already
    * varies this per turn; a provider fallback varies it further. A receipt
    * naming a model the turn never used answers "what answered this?" wrongly.
    */

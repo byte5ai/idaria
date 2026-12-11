@@ -84,7 +84,7 @@ before(async () => {
   initUsageRecorder(pool);
   // A metered API call: billed, warm cache.
   recordUsage({
-    source: 'orchestrator',
+    source: 'agent-runtime',
     model: 'claude-opus-4-7',
     provider: 'anthropic',
     inputTokens: 1000,
@@ -177,7 +177,7 @@ describe('OM-103 — getUsageDashboard over real token_usage rows', () => {
     assert.deepEqual(
       bySource.slice(0, 2).map((r) => [r.key, r.costUsd]),
       [
-        ['orchestrator', 0.5],
+        ['agent-runtime', 0.5],
         ['claude-cli-something', 0.25],
       ],
     );

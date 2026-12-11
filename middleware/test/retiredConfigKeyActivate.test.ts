@@ -14,11 +14,11 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import { activate } from '../packages/harness-orchestrator/src/plugin.js';
+import { activate } from '../packages/harness-agent-runtime/src/plugin.js';
 import {
   RETIRED_CONFIG_KEYS,
   RetiredConfigKeyError,
-} from '../packages/harness-orchestrator/src/retiredConfigKeys.js';
+} from '../packages/harness-agent-runtime/src/retiredConfigKeys.js';
 import { classifyActivationError, isAdministratorBlockedActivation } from '../src/plugins/activationFailure.js';
 import { fakePluginContext } from './_helpers/fakePluginContext.js';
 

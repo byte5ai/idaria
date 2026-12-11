@@ -24,7 +24,7 @@ import type {
   NativeToolCallContext,
 } from '@idaria/plugin-api';
 
-import type { OrchestratorDeps } from '@idaria/orchestrator/dist/buildOrchestrator.js';
+import type { AgentRuntimeDeps } from '@idaria/orchestrator/dist/buildAgentRuntime.js';
 import {
   currentEngineTurn,
   wrapModeratorAgent,
@@ -82,7 +82,7 @@ function row(overrides: Partial<AgentRow> = {}): AgentRow {
 }
 
 describe('NativeToolCallContext', () => {
-  function setup(): { deps: OrchestratorDeps; registry: NativeToolRegistry; seen: (NativeToolCallContext | undefined)[] } {
+  function setup(): { deps: AgentRuntimeDeps; registry: NativeToolRegistry; seen: (NativeToolCallContext | undefined)[] } {
     const registry = new NativeToolRegistry();
     const seen: (NativeToolCallContext | undefined)[] = [];
     registry.register('moderation_status', {
@@ -103,7 +103,7 @@ describe('NativeToolCallContext', () => {
       nudgeRegistry: new InMemoryNudgeRegistry(),
       responseGuard: () => undefined,
       privacyShield: () => undefined,
-    } as unknown as OrchestratorDeps;
+    } as unknown as AgentRuntimeDeps;
     return { deps, registry, seen };
   }
 
@@ -168,23 +168,23 @@ describe('NativeToolCallContext', () => {
   it('reaches a plugin tool handler as the second argument (in-process loop)', async () => {
     const { deps, seen } = setup();
     const built = buildForAgent(row(), deps, RUNTIME, undefined, [ENGINE]);
-    const orchestrator = built.orchestrator as unknown as {
+    const agentRuntime = built.agentRuntime as unknown as {
       dispatchTool(n: string, i: unknown, o?: unknown, m?: unknown): Promise<string>;
     };
     const toolCall = buildToolCallContext('mara', groupTurn);
-    // The kernel's record of the agent turn carries it, as the orchestrator
+    // The kernel's record of the agent turn carries it, as the agent runtime
     // opens its turns.
-    const turn = openAgentTurn(built.orchestrator as never, undefined, { turnId: 't1', toolCall });
+    const turn = openAgentTurn(built.agentRuntime as never, undefined, { turnId: 't1', toolCall });
     await turn.run(() =>
       turnContext.run({ turnId: 't1', turnDate: '2026-11-18', toolCall }, () =>
-        orchestrator.dispatchTool('moderation_status', {}),
+        agentRuntime.dispatchTool('moderation_status', {}),
       ),
     );
     // Outside any turn the handler still learns which agent dispatched it.
-    await orchestrator.dispatchTool('moderation_status', {});
+    await agentRuntime.dispatchTool('moderation_status', {});
     // #2716 — a turn scope's copy without the kernel's record states nothing.
     await turnContext.run({ turnId: 't2', turnDate: '2026-11-18', toolCall }, () =>
-      orchestrator.dispatchTool('moderation_status', {}),
+      agentRuntime.dispatchTool('moderation_status', {}),
     );
     assert.deepEqual(seen, [toolCall, { agentSlug: 'mara' }, { agentSlug: 'mara' }]);
   });

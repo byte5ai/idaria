@@ -1,6 +1,6 @@
 /**
  * #1527 — the shared JSON parser for the Haiku helper calls in
- * orchestrator-extras (excerpt extractor, fact extractor, significance
+ * agent-runtime-extras (excerpt extractor, fact extractor, significance
  * scorer, recall judge, inconsistency detector).
  */
 

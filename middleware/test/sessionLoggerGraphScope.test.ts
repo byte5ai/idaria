@@ -1,5 +1,5 @@
 /**
- * Per-orchestrator KG isolation at the write side (`SessionLogger`).
+ * Per-agent KG isolation at the write side (`SessionLogger`).
  *
  * An agent-bound logger ingests Turns under the agent-qualified graph scope
  * `<agentSlug>::<conversation>` (so recall can constrain to the Agent), while
@@ -17,7 +17,7 @@ import { InMemoryKnowledgeGraph } from '@idaria/knowledge-graph-inmemory';
 import {
   SessionLogger,
   graphScopeFor,
-} from '../packages/harness-orchestrator/src/sessionLogger.js';
+} from '../packages/harness-agent-runtime/src/sessionLogger.js';
 
 test('graphScopeFor qualifies with the agent slug; sanitizes the base; undefined = legacy', () => {
   assert.equal(graphScopeFor('agent-a', 'conv'), 'agent-a::conv');

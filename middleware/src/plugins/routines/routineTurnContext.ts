@@ -8,7 +8,7 @@ import type { ManageRoutineContext } from './manageRoutineTool.js';
  *   - capture the channel-native delivery handle for proactive sends
  *
  * The context is installed at the OUTER edge of an inbound turn (before
- * the orchestrator-internal AsyncLocalStorage scope). Three producers,
+ * the agent-runtime-internal AsyncLocalStorage scope). Three producers,
  * in the order they were added:
  *   - a channel adapter, via `RoutinesIntegration.captureRoutineTurn`
  *     (Teams) — `enterWith`, so it never exits (see `enter` below);
@@ -19,7 +19,7 @@ import type { ManageRoutineContext } from './manageRoutineTool.js';
  * that calls the `chatAgent` capability directly reaches none of them
  * unless it calls `captureRoutineTurn` / `beginRoutineTurn` itself.
  *
- * Decoupled from the orchestrator's `turnContext` so we don't have to
+ * Decoupled from the agent runtime's `turnContext` so we don't have to
  * touch that package — the cost is one extra ALS per turn (negligible)
  * in exchange for plugin isolation.
  *
@@ -35,12 +35,12 @@ const storage = new AsyncLocalStorage<ManageRoutineContext>();
  * Phase C.2 — Raw tool-result capture storage.
  *
  * The routine runner enters this ALS with a fresh `Map<toolName, unknown>`
- * before invoking `orchestrator.runTurn`, and installs a bridging callback
- * on the orchestrator's `turnContext.captureRawToolResult`. The
- * orchestrator's tool dispatcher (main + helpers) writes raw,
+ * before invoking `agentRuntime.runTurn`, and installs a bridging callback
+ * on the agent runtime's `turnContext.captureRawToolResult`. The
+ * agent runtime's tool dispatcher (main + helpers) writes raw,
  * pre-tokenisation results into this map.
  *
- * Later slices (C.4 — template renderer, C.5 — orchestrator branch) read
+ * Later slices (C.4 — template renderer, C.5 — agent runtime branch) read
  * `currentRawToolResults()` to pull data for `data-table` / `data-list`
  * sections — bypassing the LLM as the data renderer.
  *
@@ -62,7 +62,7 @@ export const routineTurnContext = {
   /**
    * Set the routine context for the current async resource and its
    * descendants. Use from async generators where `run()` doesn't compose
-   * with `yield` (mirrors the orchestrator's `turnContext.enter`).
+   * with `yield` (mirrors the agent runtime's `turnContext.enter`).
    *
    * #1016 — `enterWith` has NO scope exit. The value persists forward on the
    * async chain until something overwrites it, so a chain that starts a new
@@ -79,7 +79,7 @@ export const routineTurnContext = {
    * That hook is wired in production by `createRoutineTurnOwnerGuard`
    * (`./turnOwnerGuard.ts`), published by the kernel as
    * `routineTurnOwnerGuard` and forwarded into `CliChatAgent` by
-   * `buildOrchestratorForAgent`. It compares this store's `userId` against the
+   * `buildAgentRuntime`. It compares this store's `userId` against the
    * turn's own, so a stale chain fails closed.
    */
   enter(value: ManageRoutineContext): void {

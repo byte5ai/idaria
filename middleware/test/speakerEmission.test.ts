@@ -7,13 +7,13 @@ import { fileURLToPath } from 'node:url';
 import type { ChatAgent, ChatStreamEvent, SemanticAnswer, TargetedMessage, TargetedSendProvider } from '@idaria/channel-sdk';
 import { SYSTEM_SPEAKER, type AgentSpeaker, type Contribution } from '@idaria/plugin-api';
 
-import { withSpeaker, speakerOf, emitterOf } from '../packages/harness-orchestrator/src/management/speakingChatAgent.js';
+import { withSpeaker, speakerOf, emitterOf } from '../packages/harness-agent-runtime/src/management/speakingChatAgent.js';
 import {
   AgentAnswerEmitter,
   TemplateRegistry,
-} from '../packages/harness-orchestrator/src/management/answerEmitter.js';
-import { IdentityGuard } from '../packages/harness-orchestrator/src/identityGuard/guard.js';
-import type { GuardDirectoryEntry } from '../packages/harness-orchestrator/src/identityGuard/deterministic.js';
+} from '../packages/harness-agent-runtime/src/management/answerEmitter.js';
+import { IdentityGuard } from '../packages/harness-agent-runtime/src/identityGuard/guard.js';
+import type { GuardDirectoryEntry } from '../packages/harness-agent-runtime/src/identityGuard/deterministic.js';
 import { publishRoutineAnswer } from '../src/plugins/routines/routineRunner.js';
 import { createTargetedDeliveryService } from '../src/channels/targetedDeliveryService.js';
 import type { TargetedSendRegistry } from '../src/channels/targetedSendRegistry.js';
@@ -351,18 +351,18 @@ const EMITTERS: Readonly<Record<string, string>> = {
   'packages/harness-channel-sdk/src/aiDisclosure.ts': 'type/doc only: folds the disclosure into an answer it is given',
   'packages/harness-channel-sdk/src/chatAgent.ts': 'the ChatStreamEvent contract (done.speaker, error.speaker)',
   'packages/harness-channel-sdk/src/toSemanticAnswer.ts': 'conversion; the caller stamps the speaker',
-  'packages/harness-orchestrator/src/cliChatAgent.ts': 'inside the agent bundle: withSpeaker + withIdentityGuard',
-  'packages/harness-orchestrator/src/moderatorAgent.ts': 'inside the agent bundle: withSpeaker + withIdentityGuard',
-  'packages/harness-orchestrator/src/fastLaneAgent.ts': 'inside the agent bundle: withSpeaker + withIdentityGuard',
-  'packages/harness-orchestrator/src/orchestrator.ts': 'inside the agent bundle: withSpeaker + withIdentityGuard',
-  'packages/harness-orchestrator/src/factCheckDelivery.ts': 'inside the agent bundle: withSpeaker + withIdentityGuard',
-  'packages/harness-orchestrator/src/factCheckPrivacyGate.ts': 'inside the agent bundle: withSpeaker + withIdentityGuard',
-  'packages/harness-orchestrator/src/factCheckReentry.ts': 'inside the agent bundle: withSpeaker + withIdentityGuard',
-  'packages/harness-orchestrator/src/factCheckService.ts': 'inside the agent bundle: withSpeaker + withIdentityGuard',
-  'packages/harness-orchestrator/src/identityGuard/guardedChatAgent.ts': 'the guard itself: notice done with system or agent speaker',
+  'packages/harness-agent-runtime/src/cliChatAgent.ts': 'inside the agent bundle: withSpeaker + withIdentityGuard',
+  'packages/harness-agent-runtime/src/moderatorAgent.ts': 'inside the agent bundle: withSpeaker + withIdentityGuard',
+  'packages/harness-agent-runtime/src/fastLaneAgent.ts': 'inside the agent bundle: withSpeaker + withIdentityGuard',
+  'packages/harness-agent-runtime/src/agentRuntime.ts': 'inside the agent bundle: withSpeaker + withIdentityGuard',
+  'packages/harness-agent-runtime/src/factCheckDelivery.ts': 'inside the agent bundle: withSpeaker + withIdentityGuard',
+  'packages/harness-agent-runtime/src/factCheckPrivacyGate.ts': 'inside the agent bundle: withSpeaker + withIdentityGuard',
+  'packages/harness-agent-runtime/src/factCheckReentry.ts': 'inside the agent bundle: withSpeaker + withIdentityGuard',
+  'packages/harness-agent-runtime/src/factCheckService.ts': 'inside the agent bundle: withSpeaker + withIdentityGuard',
+  'packages/harness-agent-runtime/src/identityGuard/guardedChatAgent.ts': 'the guard itself: notice done with system or agent speaker',
   'packages/harness-plugin-fast-lane/src/learningCapture.ts': 'observes done events, emits none',
-  'packages/harness-orchestrator/src/answerDetailsRecall.ts': 'observes done events (toSemanticAnswer for the record), emits none',
-  'packages/harness-orchestrator/src/management/managementChatAgent.ts': 'systemNoticeDone / systemNoticeAnswer: speaker system',
+  'packages/harness-agent-runtime/src/answerDetailsRecall.ts': 'observes done events (toSemanticAnswer for the record), emits none',
+  'packages/harness-agent-runtime/src/management/managementChatAgent.ts': 'systemNoticeDone / systemNoticeAnswer: speaker system',
   'src/plugins/routines/routineRunner.ts': 'publishRoutineAnswer: through the agent emitter, speaker stamped',
   'src/routes/chat.ts': 'management-layer notice: speaker system; agent turns stamped by the bundle',
 };
@@ -480,7 +480,7 @@ const PROACTIVE_POSTS: Readonly<Record<string, { stamp: string; proof: RegExp; p
     // #1763 — or the answer the agent's own chat agent already published
     // (subscription CLI), which passed the same emitter inside the bundle.
     stamp: 'routine delivery: publishRoutineAnswer through the agent emitter, or the chat agent\'s published answer',
-    proof: /const published = turn\.published\s*\? \{ value: turn\.published, costUsd: 0 \}\s*: await meterUsageCost\(\(\) => asAgentTurn\(\(\) => publishRoutineAnswer\(orchestrator, finished\)\)\);[\s\S]{0,400}?await sender\.send\(\{\s*conversationRef: fresh\.conversationRef,\s*message: answer,/,
+    proof: /const published = turn\.published\s*\? \{ value: turn\.published, costUsd: 0 \}\s*: await meterUsageCost\(\(\) => asAgentTurn\(\(\) => publishRoutineAnswer\(agentRuntime, finished\)\)\);[\s\S]{0,400}?await sender\.send\(\{\s*conversationRef: fresh\.conversationRef,\s*message: answer,/,
   },
   'src/credentials/credentialAskNotices.ts': {
     stamp: 'credential ask notice to the owner and decision post: speaker system (#2319)',

@@ -4,7 +4,7 @@
  * The column is persisted, echoed by the operator API and rendered in the UI,
  * but no runtime path reads it: `AgentRuntimeConfig` has no posture field and
  * nothing branches on `'strict'`. It used to be a REBUILD reason all the same,
- * so every flip threw away the live `Orchestrator` and rolled every session of
+ * so every flip threw away the live `AgentRuntime` and rolled every session of
  * that agent — for a value that changed nothing.
  *
  * What a privacy-only edit must do instead is a metadata `update`: the
@@ -24,15 +24,15 @@ import type {
   MemoryStore,
 } from '@idaria/plugin-api';
 
-import type { OrchestratorDeps } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
-import type { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { diffSnapshots } from '../packages/harness-orchestrator/src/registry/applyDiff.js';
+import type { AgentRuntimeDeps } from '../packages/harness-agent-runtime/src/buildAgentRuntime.js';
+import type { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
+import { diffSnapshots } from '../packages/harness-agent-runtime/src/registry/applyDiff.js';
 import type {
   AgentRow,
   ConfigSnapshot,
   ConfigStore,
-} from '../packages/harness-orchestrator/src/registry/configStore.js';
-import { OrchestratorRegistry } from '../packages/harness-orchestrator/src/registry/index.js';
+} from '../packages/harness-agent-runtime/src/registry/configStore.js';
+import { AgentRuntimeRegistry } from '../packages/harness-agent-runtime/src/registry/index.js';
 
 const PUBLIC_ID = '00000000-0000-0000-0000-000000000001';
 
@@ -47,7 +47,7 @@ function fakeNativeToolRegistry(): NativeToolRegistry {
   } as unknown as NativeToolRegistry;
 }
 
-function deps(): OrchestratorDeps {
+function deps(): AgentRuntimeDeps {
   return {
     knowledgeGraph: {} as KnowledgeGraph,
     memoryStore: {} as MemoryStore,
@@ -56,7 +56,7 @@ function deps(): OrchestratorDeps {
     nudgeRegistry: new InMemoryNudgeRegistry(),
     responseGuard: () => undefined,
     privacyShield: () => undefined,
-  } as unknown as OrchestratorDeps;
+  } as unknown as AgentRuntimeDeps;
 }
 
 function agent(overrides: Partial<AgentRow> = {}): AgentRow {
@@ -105,10 +105,10 @@ test('#978: a privacy_profile-only change is a metadata update, not a rebuild', 
   assert.equal(action.kind === 'update' && action.agent.privacyProfile, 'strict');
 });
 
-test('#978: flipping privacy_profile keeps the live Orchestrator and refreshes the registry row', async () => {
+test('#978: flipping privacy_profile keeps the live agent runtime and refreshes the registry row', async () => {
   const store = new MutableFakeStore(snapshot(agent()));
   const builds: Array<{ slug: string; reason: string }> = [];
-  const registry = new OrchestratorRegistry(
+  const registry = new AgentRuntimeRegistry(
     store as unknown as ConfigStore,
     deps(),
     {
@@ -120,7 +120,7 @@ test('#978: flipping privacy_profile keeps the live Orchestrator and refreshes t
   await registry.start();
   builds.length = 0;
 
-  const before = registry.get('public')!.built.orchestrator;
+  const before = registry.get('public')!.built.agentRuntime;
 
   store.set(snapshot(agent({ privacyProfile: 'strict' })));
   const plan = await registry.reload();
@@ -130,7 +130,7 @@ test('#978: flipping privacy_profile keeps the live Orchestrator and refreshes t
     ['update'],
   );
   assert.equal(
-    registry.get('public')!.built.orchestrator,
+    registry.get('public')!.built.agentRuntime,
     before,
     'a no-op posture edit must not roll the live sessions of the agent',
   );

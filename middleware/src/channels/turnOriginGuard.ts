@@ -207,7 +207,7 @@ export function guardPluginStatedTurn<T extends ChatTurnInput>(
  * #2525 — a plugin-stated turn runs in the scope the plugin called from, minus
  * that scope's identity fields (`agentSlug`, `userId`, `mcpUserKey`, …): the
  * turn establishes its own, and a value a plugin put into its scope is not one
- * the kernel accepts (`orchestrator.ts` inherits `mcpUserKey` from the scope it
+ * the kernel accepts (`agentRuntime.ts` inherits `mcpUserKey` from the scope it
  * is called in).
  */
 /**
@@ -309,7 +309,7 @@ const isKernel = (caller: ServiceCaller): boolean => caller.pluginId === KERNEL_
 /**
  * `chatAgent@1` for one caller. The kernel's own reads get the whole bundle
  * (the dispatcher checked the origin). A plugin gets only the guarded `agent`
- * — the part the SDK types (`ChatAgentBundle`): the raw orchestrator and the
+ * — the part the SDK types (`ChatAgentBundle`): the raw agent runtime and the
  * stores in the bundle would run turns around the guard.
  */
 export function chatAgentBundleFor<B extends { readonly agent: ChatAgent }>(

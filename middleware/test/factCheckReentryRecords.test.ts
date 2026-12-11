@@ -17,7 +17,7 @@
  *    once, whose receipt covers every pass (the egress of the resample and the
  *    retry included), and the delivered answer carries that receipt.
  *
- * Drives the REAL `Orchestrator` under the REAL `FactCheckService`. All values
+ * Drives the REAL `AgentRuntime` under the REAL `FactCheckService`. All values
  * are synthetic.
  */
 
@@ -31,11 +31,11 @@ import type {
   TurnReceiptRecordInput,
 } from '@idaria/plugin-api';
 
-import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import type { OrchestratorOptions } from '../packages/harness-orchestrator/src/orchestrator.js';
-import type { SessionLogger } from '../packages/harness-orchestrator/src/sessionLogger.js';
-import type { DomainTool } from '../packages/harness-orchestrator/src/tools/domainQueryTool.js';
-import type { TurnHookRunner } from '../packages/harness-orchestrator/src/turnHooks.js';
+import { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
+import type { AgentRuntimeOptions } from '../packages/harness-agent-runtime/src/agentRuntime.js';
+import type { SessionLogger } from '../packages/harness-agent-runtime/src/sessionLogger.js';
+import type { DomainTool } from '../packages/harness-agent-runtime/src/tools/domainQueryTool.js';
+import type { TurnHookRunner } from '../packages/harness-agent-runtime/src/turnHooks.js';
 import {
   REQUEST,
   doneOf,
@@ -77,7 +77,7 @@ describe('a fact check re-entry records as part of the same request', () => {
 
     const terminal = doneOf(await drain(t.service.chatStream(REQUEST)));
 
-    const calls = terminal?.runTrace?.orchestratorToolCalls ?? [];
+    const calls = terminal?.runTrace?.agentToolCalls ?? [];
     assert.equal(calls.length, 1, 'the replayed call is in the delivered trace');
     assert.equal(calls[0]?.toolName, 'create_invoice');
     assert.equal(calls[0]?.replayed, true);
@@ -95,7 +95,7 @@ describe('a fact check re-entry records as part of the same request', () => {
       registry: invoiceRegistry(),
       responses: twoRuns(),
       verdicts: [blocked(), approved()],
-      orchestrator: { turnHookRegistry },
+      agentRuntime: { turnHookRegistry },
     });
 
     const sa = await t.service.chat(REQUEST);
@@ -124,7 +124,7 @@ describe('a fact check re-entry records as part of the same request', () => {
         text(ANSWER),
       ],
       verdicts: [blocked(), approved()],
-      orchestrator: { sessionLogger },
+      agentRuntime: { sessionLogger },
     });
 
     const sa = await t.service.chat(REQUEST);
@@ -163,7 +163,7 @@ describe('a fact check re-entry records as part of the same request', () => {
       registry,
       responses: [...both(), ...both()],
       verdicts: [blocked(), approved()],
-      orchestrator: {
+      agentRuntime: {
         privacyShield: () => privacy.service,
         turnReceiptStore: () => ({
           record(entry: TurnReceiptRecordInput) {
@@ -171,7 +171,7 @@ describe('a fact check re-entry records as part of the same request', () => {
             return Promise.resolve();
           },
         }),
-      } as Partial<OrchestratorOptions>,
+      } as Partial<AgentRuntimeOptions>,
     });
 
     const sa = await t.service.chat(REQUEST);
@@ -202,7 +202,7 @@ function passTaggingPrivacy(): { service: PrivacyShieldService; finalized: strin
   return { service, finalized: inner.finalized };
 }
 
-function receiptRows(rows: TurnReceiptRecordInput[]): Partial<OrchestratorOptions> {
+function receiptRows(rows: TurnReceiptRecordInput[]): Partial<AgentRuntimeOptions> {
   return {
     turnReceiptStore: () => ({
       record(entry: TurnReceiptRecordInput) {
@@ -210,7 +210,7 @@ function receiptRows(rows: TurnReceiptRecordInput[]): Partial<OrchestratorOption
         return Promise.resolve();
       },
     }),
-  } as Partial<OrchestratorOptions>;
+  } as Partial<AgentRuntimeOptions>;
 }
 
 describe('a pass that never delivers keeps its receipt in the request’s row', () => {
@@ -229,7 +229,7 @@ describe('a pass that never delivers keeps its receipt in the request’s row', 
       registry: invoiceRegistry(),
       responses: retryThatFails(),
       verdicts: [blocked()],
-      orchestrator: { privacyShield: () => privacy.service, ...receiptRows(rows) },
+      agentRuntime: { privacyShield: () => privacy.service, ...receiptRows(rows) },
     });
 
     const sa = await t.service.chat(REQUEST);
@@ -252,7 +252,7 @@ describe('a pass that never delivers keeps its receipt in the request’s row', 
       registry: invoiceRegistry(),
       responses: [...retryThatFails(), text(ANSWER)],
       verdicts: [blocked(), approved()],
-      orchestrator: { privacyShield: () => privacy.service, ...receiptRows(rows) },
+      agentRuntime: { privacyShield: () => privacy.service, ...receiptRows(rows) },
     });
 
     // Iterations 0 and 1 are the first run's, 2 and 3 the retry's: the
@@ -361,13 +361,13 @@ describe('a replayed MCP result is not ingested into the Knowledge Graph again',
     const t = verifiedTurn({
       responses: [...run(), ...run()],
       verdicts: [blocked(), approved()],
-      orchestrator: {
+      agentRuntime: {
         domainTools: [crm],
         knowledgeGraph,
         privacyShield: () => privacy.service,
         // ADR-0428 — the agent's automatic memory switch is on.
         memoryExtractionAllowed: () => Promise.resolve(true),
-      } as Partial<OrchestratorOptions>,
+      } as Partial<AgentRuntimeOptions>,
     });
 
     await t.service.chat({ ...REQUEST, userId: 'user-1' });

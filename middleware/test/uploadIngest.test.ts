@@ -12,18 +12,18 @@ import {
   type ChatTurnInput,
 } from '@idaria/channel-sdk';
 
-import { audienceGuardedAttachmentReader } from '../packages/harness-orchestrator/src/attachmentReaderFactory.js';
-import type { AttachmentBindingStore, AttachmentScopeBinding } from '../packages/harness-orchestrator/src/attachmentBinding.js';
-import { ReadAttachmentTool } from '../packages/harness-orchestrator/src/tools/readAttachmentTool.js';
-import { TranscribeRecordingTool } from '../packages/harness-orchestrator/src/tools/transcribeRecordingTool.js';
-import { turnContext } from '../packages/harness-orchestrator/src/turnContext.js';
+import { audienceGuardedAttachmentReader } from '../packages/harness-agent-runtime/src/attachmentReaderFactory.js';
+import type { AttachmentBindingStore, AttachmentScopeBinding } from '../packages/harness-agent-runtime/src/attachmentBinding.js';
+import { ReadAttachmentTool } from '../packages/harness-agent-runtime/src/tools/readAttachmentTool.js';
+import { TranscribeRecordingTool } from '../packages/harness-agent-runtime/src/tools/transcribeRecordingTool.js';
+import { turnContext } from '../packages/harness-agent-runtime/src/turnContext.js';
 import {
   currentUploadIngest,
   UPLOADS_WITHHELD_TOOL_ANSWER,
   uploadIngestDecider,
   uploadsWithheldFromModel,
   withheldUploadsInput,
-} from '../packages/harness-orchestrator/src/uploadIngest.js';
+} from '../packages/harness-agent-runtime/src/uploadIngest.js';
 import { runWithUploadIngest } from './_helpers/kernelBootHandlesSrc.js';
 import { wrapChatAgentWithUploadIngest } from './_helpers/kernelBuiltHoldersSrc.js';
 

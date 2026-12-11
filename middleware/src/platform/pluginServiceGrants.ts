@@ -363,7 +363,7 @@ export const KERNEL_ONLY_SERVICE_NAMES: ReadonlySet<string> = new Set([
  *  - `nativeToolRegistry`: every registered tool handler, the kernel's own
  *    included. A plugin runs tools through `ctx.tools.invoke`, which asks
  *    whose grant covers the call; the raw registry asks nothing.
- *  - `orchestratorRegistry`: every built agent with its grant check. The
+ *  - `agentRuntimeRegistry`: every built agent with its grant check. The
  *    kernel reads it to answer for an agent a system function names; a plugin
  *    that could publish or wrap it would answer in the kernel's place.
  *
@@ -408,7 +408,7 @@ export const KERNEL_ONLY_SERVICE_NAMES: ReadonlySet<string> = new Set([
  *
  * Audit 2026-12-07: among the plugin repositories only the bundled
  * `@idaria/orchestrator` consumes `nativeToolRegistry` and `consultation` and
- * publishes `orchestratorRegistry`. Audit 2026-12-08: only it consumes
+ * publishes `agentRuntimeRegistry`. Audit 2026-12-08: only it consumes
  * `discretion`. Audit 2026-12-09: only `@idaria/orchestrator` publishes
  * `configStore`; no plugin outside this repository declares it, and the
  * bundled `@idaria/orchestrator-extras` reads it (#2691). The same audit found
@@ -420,7 +420,7 @@ export const KERNEL_ONLY_SERVICE_NAMES: ReadonlySet<string> = new Set([
  */
 export const BUNDLED_ONLY_SERVICE_NAMES: ReadonlySet<string> = new Set([
   'nativeToolRegistry',
-  'orchestratorRegistry',
+  'agentRuntimeRegistry',
   'consultation',
   'discretion',
   'configStore',
@@ -467,7 +467,7 @@ export function serviceNameOf(key: string): string {
 /**
  * #2508 — kernel services that are retired. No plugin publishes them, bundled
  * ones included, so a published plugin that still reads one (older
- * `ui-orchestrator` versions declare `agentToolInvoker@1` under
+ * `@idaria/ui-orchestrator` versions declare `agentToolInvoker@1` under
  * `optional_requires` and fall back to it) gets `undefined` and never another
  * plugin's implementation. `get` stays unrestricted: such a read must keep
  * answering `undefined`, not throw.
@@ -493,13 +493,13 @@ export function isRetiredKernelServiceName(name: string): boolean {
  *  - `inconsistencyDetector`, `mergeCandidateDetector`: write review nodes
  *    for any memory node id the caller names;
  *  - `nudgeProviders`: the queued providers of other plugins, handed to the
- *    orchestrator's registry;
+ *    agent runtime's registry;
  *  - `graphLifecycle`: graph-wide purges and re-embeds;
  *  - `conversationContext` (#2316, ADR-0279): the routine deliveries of any
  *    conversation the caller names by session scope.
  *
  * Audit 2026-11-26: no Hub plugin at `origin/main` declares one of them; the
- * orchestrator (an implementer) consumes `contextRetriever`,
+ * agent runtime (an implementer) consumes `contextRetriever`,
  * `sessionBriefing`, `palaiaExcerpt`, `nudgeProviders` and (#2316)
  * `conversationContext`. `entityRefBus`
  * stays plugin-facing in a bounded form (publish only, `boundedGraphServices.ts`).

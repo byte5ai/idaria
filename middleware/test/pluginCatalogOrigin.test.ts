@@ -1,7 +1,7 @@
 /**
  * #794 / ADR-0393 — "bundled" is where the kernel found a package, never
  * something a package says about itself. The bundled-only services
- * (`nativeToolRegistry`, `orchestratorRegistry`) and the dated service ramps
+ * (`nativeToolRegistry`, `agentRuntimeRegistry`) and the dated service ramps
  * rest on this, so it is pinned against the real loader here.
  */
 

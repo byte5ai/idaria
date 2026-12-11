@@ -15,7 +15,7 @@ import { deriveChannelType } from '../../src/channels/channelType.js';
 import { createInProcessClient } from '../support/inProcessHttp.js';
 import { createFakeSecrets } from './testSecrets.js';
 import { managementChatAgent } from '../_helpers/kernelBuiltHoldersSrc.js';
-import { createOrchestratorDispatcher } from '../_helpers/kernelBuiltFactories.js';
+import { createChannelDispatcher } from '../_helpers/kernelBuiltFactories.js';
 
 /**
  * #1106 end-to-end routing (suggested regression tests 2 & 3): a turn made with
@@ -23,9 +23,9 @@ import { createOrchestratorDispatcher } from '../_helpers/kernelBuiltFactories.j
  * there is no fallback agent: a key the management layer refuses gets the
  * `system` notice, and only a deployment WITHOUT a resolver (Postgres-less)
  * takes the static dispatch_service. This wires the REAL path a live turn takes —
- * `createApiChatRouter` → `createCoreApi` → `createOrchestratorDispatcher` —
+ * `createApiChatRouter` → `createCoreApi` → `createChannelDispatcher` —
  * with the real `deriveChannelType` (the value an operator binds under) and a
- * spy `resolveBinding` standing in for the multi-orchestrator channelResolver.
+ * spy `resolveBinding` standing in for the multi-agent channelResolver.
  *
  * Using the real `deriveChannelType` also guards the latent fragility the
  * plugin only documents: the directory advertises `channelType = ctx.agentId`,
@@ -68,7 +68,7 @@ function startServer(deps: {
   const auditLog = createAuditLog(secrets);
   const rateLimiter = createRateLimiter();
 
-  const dispatcher = createOrchestratorDispatcher({
+  const dispatcher = createChannelDispatcher({
     // No manifest block → dispatch_service defaults to the shared chatAgent, so
     // the per-binding routing path (US7) is the one under test.
     getChannelBlock: () => undefined,
@@ -150,7 +150,7 @@ describe('channelApi — end-to-end binding routing (#1106)', () => {
   it("criterion 5: the public API's done event carries the speaker: the agent for its answer, system for a refused key", async () => {
     const strategist = { kind: 'agent', agentId: 'a-strategist', slug: 'strategist', displayName: 'Strategist' } as const;
     // What the channelResolver hands out on `bound`: the management layer over
-    // the agent's runtime, which `buildOrchestratorForAgent` wraps in `withSpeaker`.
+    // the agent's runtime, which `buildAgentRuntime` wraps in `withSpeaker`.
     const boundKeys = new Set<string>();
     const { client, apiKeys } = startServer({
       fallback: tagAgent('shared-agent'),

@@ -11,7 +11,7 @@
  *
  * Deliberately self-contained and envelope-only: it does NOT depend on the
  * channel-agnostic disclosure carrier (#643) or the per-turn resolution in the
- * orchestrator (#644), both of which land separately — which is what makes #647
+ * agent runtime (#644), both of which land separately — which is what makes #647
  * parallelizable, as the epic states. The marker asserts exactly one thing a
  * caller may rely on — the response is served by an idaria AI system — and
  * nothing it may not: it does NOT name the model (that rides the `done` event's
@@ -26,7 +26,7 @@
  *
  * Set BEFORE any turn work runs, which is what makes it survive the in-band
  * error path: on the chat API the stream is already a committed 200 by the time
- * an orchestrator `{type:'error'}` event or a mid-turn throw happens, so a
+ * an agent runtime `{type:'error'}` event or a mid-turn throw happens, so a
  * header set at `flushHeaders()` time is present regardless of how the turn
  * ends. Uses the conventional `X-` prefix already carried on this route
  * (`X-Accel-Buffering`); a header value is a plain string, never JSON.

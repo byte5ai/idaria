@@ -3,7 +3,7 @@ import type { GraphNode, KnowledgeGraph, LlmAccessor } from '@idaria/plugin-api'
 /**
  * #237 (plan GC) — garbage-collect prior semantic-duplicate plans for a scope.
  *
- * The orchestrator re-plans repeatedly within a session: each turn that the
+ * The agent runtime re-plans repeatedly within a session: each turn that the
  * gate deems plan-worthy materialises a fresh `Plan` node, so a session whose
  * user keeps refining the same goal ("update the participant…", "modify the
  * planning…", "test the system…") accumulates a pile of near-identical plans in

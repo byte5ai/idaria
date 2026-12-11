@@ -1,13 +1,13 @@
 /**
  * #757 — Postgres-backed persistent per-turn receipt store.
  *
- * Backs the `turnReceiptStore` service the orchestrator resolves late-bound
+ * Backs the `turnReceiptStore` service the agent runtime resolves late-bound
  * at turn end (see `plugin-api/src/turnReceiptStore.ts` for the contract and
  * why this is deliberately NOT the RunTrace). Postgres-only, like the
  * Conductor: on the in-memory backend the service is simply never provided
  * and receipts stay ephemeral.
  *
- * Failure posture: `record()` throws to its caller; the orchestrator counts
+ * Failure posture: `record()` throws to its caller; the agent runtime counts
  * and logs the failure but never fails the turn over it — the user's answer
  * outranks the audit row, and the loss is observable (`persistFailures`),
  * never silent. That is the exact inversion of the RunTrace defect (#684):

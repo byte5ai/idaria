@@ -15,7 +15,7 @@
  * repeat of a call whose outcome is unknown is refused, within the task.
  *
  * Drives the REAL `LocalHelper`, long-running helper tool and — in the
- * second test — `Orchestrator` under `FactCheckService`; only the models, the
+ * second test — `AgentRuntime` under `FactCheckService`; only the models, the
  * pipeline and the store are scripted. All values are synthetic.
  */
 
@@ -25,14 +25,14 @@ import { describe, it } from 'node:test';
 import type { LlmProvider, LlmRequest } from '@idaria/llm-provider';
 import type { LocalHelperTool } from '@idaria/plugin-api';
 
-import { LocalHelper } from '../packages/harness-orchestrator/src/localHelper.js';
-import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { InMemoryTaskStore } from '../packages/harness-orchestrator/src/tasks/inMemoryTaskStore.js';
-import type { LongRunningToolHandle } from '../packages/harness-orchestrator/src/tasks/longRunningTool.js';
-import { createLongRunningHelperTool } from '../packages/harness-orchestrator/src/tasks/helperTaskTool.js';
-import { createDomainTool } from '../packages/harness-orchestrator/src/tools/domainQueryTool.js';
-import { ToolReplayLedger } from '../packages/harness-orchestrator/src/toolReplayLedger.js';
-import { turnContext } from '../packages/harness-orchestrator/src/turnContext.js';
+import { LocalHelper } from '../packages/harness-agent-runtime/src/localHelper.js';
+import { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
+import { InMemoryTaskStore } from '../packages/harness-agent-runtime/src/tasks/inMemoryTaskStore.js';
+import type { LongRunningToolHandle } from '../packages/harness-agent-runtime/src/tasks/longRunningTool.js';
+import { createLongRunningHelperTool } from '../packages/harness-agent-runtime/src/tasks/helperTaskTool.js';
+import { createDomainTool } from '../packages/harness-agent-runtime/src/tools/domainQueryTool.js';
+import { ToolReplayLedger } from '../packages/harness-agent-runtime/src/toolReplayLedger.js';
+import { turnContext } from '../packages/harness-agent-runtime/src/turnContext.js';
 import {
   REQUEST,
   scriptedModel,
@@ -185,7 +185,7 @@ describe('a detached task runner keeps out of the request’s replay ledger', ()
       registry,
       responses: [],
       verdicts: [blocked(), approved()],
-      orchestrator: { provider },
+      agentRuntime: { provider },
     });
 
     const sa = await t.service.chat(REQUEST);

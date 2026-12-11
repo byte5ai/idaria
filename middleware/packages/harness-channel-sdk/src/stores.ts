@@ -41,7 +41,7 @@ export interface ConversationHistoryStore {
 }
 
 /**
- * An attachment the orchestrator / connector has persisted for later
+ * An attachment the agent runtime / connector has persisted for later
  * retrieval (e.g. as an `OutgoingAttachment.url`). The shape is stable
  * across storage backends (Tigris, S3, local fs, in-memory).
  */

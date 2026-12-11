@@ -32,7 +32,7 @@ export class PluginStatusRegistry {
    *  `error` status, i.e. its own `activate()`/auth-completion code has not
    *  flagged a required setup/connection step as outstanding. Used to gate
    *  whether a plugin's `ctx.tools.register()`-contributed tools may be
-   *  surfaced to and invoked by the orchestrator. A plugin that never calls
+   *  surfaced to and invoked by the agent runtime. A plugin that never calls
    *  `ctx.status.report(...)` at all (the common case — most plugins have no
    *  connection step) is always ready.
    *

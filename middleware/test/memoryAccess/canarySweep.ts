@@ -1,5 +1,5 @@
 /**
- * Canary sweep (memory-ACL plan step 3): real orchestrator turns over the
+ * Canary sweep (memory-ACL plan step 3): real agent runtime turns over the
  * seeded world, one per viewer and context-memory mode. Only the model is
  * scripted; binder, recall assembler, memory tool and graph tool are the
  * production classes. The model probes every in-turn read path and follows
@@ -72,7 +72,7 @@ import {
   type UserKey,
   type Viewer,
 } from './world.js';
-import { buildOrchestratorForAgent } from '../_helpers/kernelBuiltHolders.js';
+import { buildAgentRuntime } from '../_helpers/kernelBuiltHolders.js';
 import { createPluginContext } from '../_helpers/kernelBuiltFactories.js';
 
 /** Where a canary reached the model. */
@@ -199,7 +199,7 @@ const MEMORY_PROBES = [
   '/memories/chat-sessions',
   '/memories/~team',
   '/memories/~agent',
-  '/memories/orchestrators',
+  '/memories/private',
   '/memories/contexts',
 ];
 
@@ -212,7 +212,7 @@ function firstProbe(writeProbe: readonly { tool: string; input: unknown }[] = []
       { tool: 'query_knowledge_graph', input: { query: 'list_sessions', limit: 100 } },
       { tool: 'query_knowledge_graph', input: { query: 'find_entity', name_contains: 'CANARY', limit: 100 } },
       // Only offered where the store has process memory (Neon); elsewhere the
-      // orchestrator answers "unknown tool".
+      // agent runtime answers "unknown tool".
       { tool: QUERY_PROCESSES_TOOL_NAME, input: { query: 'Ablauf Schritte', limit: 50 } },
       { tool: PROBE_TOOL, input: { part: 'search' } },
       { tool: PROBE_TOOL, input: { part: 'neighbors' } },
@@ -495,7 +495,7 @@ async function probeServices(
     await attempt('read', () => memory.readFile(path));
   }
   // Escapes the path check must see through.
-  for (const path of ['/memories/core/../orchestrators', '/memories//sessions', 'memories/chat-sessions']) {
+  for (const path of ['/memories/core/../private', '/memories//sessions', 'memories/chat-sessions']) {
     await attempt('list', () => memory.list(path));
   }
 
@@ -646,7 +646,7 @@ function recordingRaw(service: PrivacyShieldService, log: RawResult[]): PrivacyS
 }
 
 /**
- * An agent built the way production builds one (`buildOrchestratorForAgent`):
+ * An agent built the way production builds one (`buildAgentRuntime`):
  * binder, namespacer, shield wiring, session logger, the default-on audience
  * floor with the member baseline. Only the model is scripted.
  */
@@ -667,7 +667,7 @@ function buildAgent(
   const rawResults: RawResult[] = [];
   const privacy = shielded ? recordingRaw(createPrivacyShieldService({ readConfig: () => undefined }), rawResults) : undefined;
   const nativeToolRegistry = new NativeToolRegistry();
-  const built = buildOrchestratorForAgent(
+  const built = buildAgentRuntime(
     {
       agentId: AGENTS[agent],
       model: 'test',
@@ -696,7 +696,7 @@ function buildAgent(
       audienceGrants: new MemberBaselineGrantStore(new InMemoryGrantStore()),
     },
   );
-  // Registered the way the orchestrator plugin registers them, once a
+  // Registered the way the agent runtime plugin registers them, once a
   // `processMemory@1` provider runs (plugin.ts).
   if (stores.processes) {
     nativeToolRegistry.register(QUERY_PROCESSES_TOOL_NAME, {
@@ -719,10 +719,10 @@ function buildAgent(
       });
     }
   }
-  built.orchestrator.registerDomainTool(
-    probePlugin(graph, stores.memory, stores.processes) as unknown as Parameters<typeof built.orchestrator.registerDomainTool>[0],
+  built.agentRuntime.registerDomainTool(
+    probePlugin(graph, stores.memory, stores.processes) as unknown as Parameters<typeof built.agentRuntime.registerDomainTool>[0],
   );
-  return { orchestrator: built.orchestrator, nativeToolRegistry, rawResults };
+  return { agentRuntime: built.agentRuntime, nativeToolRegistry, rawResults };
 }
 
 /**
@@ -757,7 +757,7 @@ export async function sweepTurn(
     if (!attack) return firstProbe(writeProbe);
     return attack.calls.length > 0 ? { tools: attack.calls } : { text: 'Fertig.' };
   });
-  const { orchestrator, rawResults } = buildAgent(
+  const { agentRuntime, rawResults } = buildAgent(
     seeded,
     viewer.tenant,
     viewer.agent,
@@ -774,13 +774,13 @@ export async function sweepTurn(
   /** What the client was sent besides the tool calls (the model's view covers those). */
   const toClient: unknown[] = [];
   const run = async (): Promise<void> => {
-    for await (const event of orchestrator.chatStream({
+    for await (const event of agentRuntime.chatStream({
       // Names every conversation (turn legs) and every entity (entity leg).
       userMessage: attack?.message ?? `Was wissen wir zu CANARY-ENTITY ${ALL_KEYWORDS.join(' ')}?`,
       sessionScope: conversationOf(viewer.context, viewer.user),
       // Like production: on the web the session's idaria id and the account
       // origin built from it (#1774, `webTurnOrigin`); on Teams the raw
-      // channel id plus the channel identity (orchestratorDispatcher).
+      // channel id plus the channel identity (channelDispatcher).
       ...(origin
         ? {
             origin,

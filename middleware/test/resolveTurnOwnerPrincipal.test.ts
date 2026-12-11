@@ -20,7 +20,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { resolveTurnOwnerIdentity } from '../packages/harness-orchestrator/src/resolveTurnOwnerIdentity.js';
+import { resolveTurnOwnerIdentity } from '../packages/harness-agent-runtime/src/resolveTurnOwnerIdentity.js';
 
 type KgStub = Parameters<typeof resolveTurnOwnerIdentity>[0];
 

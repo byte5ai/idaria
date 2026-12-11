@@ -88,7 +88,7 @@ eine spätere 2.x-Version bringt (`">=2.3.0 <3.0"`). Fehlt `compat.core`, gilt
   | Bundler | `@idaria/*` bleibt `external`, ins ZIP kommt nie `node_modules` |
 
   Zur Laufzeit ändert sich nichts: das Plugin nutzt immer die Pakete des Hosts.
-  Kernel-Pakete außerhalb dieser vier (`orchestrator`, `fact-check`, `diagrams`, …)
+  Kernel-Pakete außerhalb dieser vier (`agentRuntime`, `fact-check`, `diagrams`, …)
   liegen nicht auf npm; was ein Plugin davon braucht, wandert ins SDK.
 - Solange die Pakete nicht auf npm liegen, oder für Repos, die noch nicht umgestellt
   sind: `@idaria/*` aus einem Geschwisterverzeichnis
@@ -465,7 +465,7 @@ npm run lint:fix && npm run typecheck   # nicht bauen — nur prüfen
 
 Ein Channel ist ein **Plattform-Adapter**: er hält Transport (WebSocket /
 Webhook / Long-Poll) offen, übersetzt native Events in `IncomingTurn`, fährt den
-Orchestrator-Turn und rendert die Antwort zurück. Quelle: `@idaria/channel-sdk`
+Agent-runtime-Turn und rendert die Antwort zurück. Quelle: `@idaria/channel-sdk`
 (`middleware/packages/harness-channel-sdk/src/`). Öffentliche Referenz:
 **`byte5ai/idaria-channel-whatsapp`**.
 
@@ -483,7 +483,7 @@ und `core` (CoreApi):
 
 ```ts
 import {
-  getChatAgent,                 // SDK-Helper: löst den Orchestrator auf
+  getChatAgent,                 // SDK-Helper: löst die Agentenlaufzeit auf
   isNoReply,
   type CoreApi, type ChannelHandle, type IncomingTurn,
 } from '@idaria/channel-sdk';
@@ -502,7 +502,7 @@ export async function activate(ctx: PluginContext, core: CoreApi): Promise<Chann
 ```ts
 // (a) Gefaltete Antwort (ein await, kein Event-Loop) — am einfachsten:
 const agent = getChatAgent(ctx);              // ← SDK-Helper, Typ ChatAgent | undefined
-if (!agent) throw new Error('orchestrator unavailable');
+if (!agent) throw new Error('agent runtime unavailable');
 const answer = await agent.chat({ userMessage: turn.text, sessionScope, userId });
 // answer: SemanticAnswer { text, interactive?, attachments?, followUps?, disclaimer? }
 
@@ -510,9 +510,9 @@ const answer = await agent.chat({ userMessage: turn.text, sessionScope, userId }
 for await (const ev of core.handleTurnStream(turn)) { /* ev: ChatStreamEvent */ }
 ```
 
-> `core.handleTurnStream(turn)` ist seit der Orchestrator-Verkabelung **real**
+> `core.handleTurnStream(turn)` ist seit die Agentenlaufzeit-Verkabelung **real**
 > an den aktiven `chatAgent` gebunden (`middleware/src/index.ts` →
-> `orchestratorDispatcher`). Vorher war der Dispatcher ein Stub, der Turns
+> `channelDispatcher`). Vorher war der Dispatcher ein Stub, der Turns
 > still verschluckte (Log `stub dispatcher: turn ignored`) — wer darüber fuhr,
 > bekam keine Antwort. Für simple Frage→Antwort genügt
 > `getChatAgent(ctx).chat(...)` (gibt direkt eine `SemanticAnswer`).
@@ -789,7 +789,7 @@ lokal und startet dann den normalen Install-Job.
 | Symptom | Ursache / Fix |
 |---|---|
 | Channel aktiviert nicht / `activate is not a function` | Falscher Export-Shape. `dist/plugin.js` muss `export async function activate(ctx, core)` (oder `export default {activate}`) liefern — siehe §4b. |
-| Channel ackt Nachrichten, antwortet aber nie | Turn wird ins Leere gefahren. Über `getChatAgent(ctx).chat(...)` ODER `core.handleTurnStream(turn)` fahren (beides an den aktiven Orchestrator gebunden) — und sicherstellen, dass das Orchestrator-Plugin aktiv ist (`anthropic_api_key` gesetzt). |
+| Channel ackt Nachrichten, antwortet aber nie | Turn wird ins Leere gefahren. Über `getChatAgent(ctx).chat(...)` ODER `core.handleTurnStream(turn)` fahren (beides an den aktiven AgentRuntime gebunden) — und sicherstellen, dass das Agent-runtime-Plugin aktiv ist (`anthropic_api_key` gesetzt). |
 | Plugin crasht zur Laufzeit mit `Cannot find package 'X'` | `X` ist nicht im Host-`node_modules` und wurde nicht gebundelt. Entweder `X` in `dist/` bundeln (esbuild, §5) oder — wenn host-bereitgestellt — als `peerDependencies` deklarieren. |
 | Ingest warnt `peers_missing` | Eine deklarierte Peer-Dep fehlt im Host. Host-Dep ergänzen, oder (für eigene Deps) auf `dependencies` + Bundle umstellen. |
 | `npm install` schlägt mit 404 auf `@idaria/*` fehl | Peers sind privat/nicht-npm. `.npmrc` mit `legacy-peer-deps=true`; `@idaria/*`-Typen via `tsconfig.paths` resolven. |
@@ -812,6 +812,6 @@ lokal und startet dann den normalen Install-Job.
 - Runtime-Contract: `middleware/packages/plugin-api/src/pluginContext.ts` (`@idaria/plugin-api`)
 - Manifest-Schema (inkl. `channel:`-Block §14): `docs/harness-platform/manifest-schema.v1.yaml`
 - Channel-Resolver (Export-Shapes): `middleware/src/channels/dynamicChannelResolver.ts`
-- Turn-Dispatcher (CoreApi → Orchestrator): `middleware/src/channels/coreApi.ts` + `middleware/src/index.ts`
+- Turn-Dispatcher (CoreApi → AgentRuntime): `middleware/src/channels/coreApi.ts` + `middleware/src/index.ts`
 - Dep-Resolution / Symlink-Bridge: `middleware/src/plugins/{packageUploadService,uploadedPackageStore}.ts`
 - Hub-Publish-Route (Service): `app/api/publish/route.ts` im Repo `byte5ai/idaria-hub`

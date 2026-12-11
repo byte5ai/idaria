@@ -4,7 +4,7 @@
  *
  * `llmProviderBuiltinShadowing.test.ts` proves the catalog restores the bundled
  * descriptor. That alone leaves the running consumers on whatever they resolved
- * while the plugin was installed, and the orchestrator is rebuilt on the next
+ * while the plugin was installed, and the agent runtime is rebuilt on the next
  * setup save against a provider whose models just changed underneath it. The
  * kernel therefore has to refresh discovery and rebuild the class-ref consumers
  * on the uninstall path, exactly as it already does on the install path.
@@ -45,7 +45,7 @@ describe('#1451 boot wiring — uninstalling a shadowing provider plugin heals t
     assert.match(
       unregister,
       /classDefaultRebuilder\.onDefaultsChanged\(id\)/,
-      'the orchestrator, fact check and extras must be rebuilt off the restored catalog',
+      'the agent runtime, fact check and extras must be rebuilt off the restored catalog',
     );
   });
 

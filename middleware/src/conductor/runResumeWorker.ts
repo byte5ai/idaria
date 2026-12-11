@@ -17,7 +17,7 @@ export const DEFAULT_RESUME_STALE_MS = 900_000; // 15 min
  * Two guarantees keep it from racing a LIVE drive:
  *   1. Heartbeat + staleness. Every step a live drive records refreshes `conductor_runs.claimed_at`.
  *      This worker claims only rows whose heartbeat is older than `staleMs`. `staleMs` MUST be set
- *      comfortably larger than the orchestrator's hard per-turn wall-clock cap (a single agent step
+ *      comfortably larger than the agent runtime's hard per-turn wall-clock cap (a single agent step
  *      is otherwise unbounded), so an actively-driven run is never mistaken for orphaned.
  *   2. Lease fencing. The claim stamps a fresh per-tick lease onto `claimed_by`; the executor fences
  *      every step write on that token. If a stalled live drive is nonetheless claimed, its next write
@@ -67,7 +67,7 @@ export class ConductorRunResumeWorker {
     if (this.ticking) return; // never let two ticks overlap
     this.ticking = true;
     try {
-      const staleMs = this.deps.staleMs ?? DEFAULT_RESUME_STALE_MS; // 15 min ≫ any single orchestrator turn
+      const staleMs = this.deps.staleMs ?? DEFAULT_RESUME_STALE_MS; // 15 min ≫ any single agent runtime turn
       const maxConcurrent = this.deps.maxConcurrent ?? 20;
       const slots = maxConcurrent - this.inFlight.size;
       if (slots <= 0) return; // already saturated; let in-flight drives finish first

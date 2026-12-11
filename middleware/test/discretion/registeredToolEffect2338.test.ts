@@ -5,15 +5,15 @@
  * endpoint is internal, so `render_diagram` declares `none` only then.
  *
  * Walks the plugin-facing `ctx.tools.register` shim into the registry and the
- * orchestrator's tool-system lookup the integration egress reads.
+ * agent runtime's tool-system lookup the integration egress reads.
  */
 
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
 import { configFlag, isInternalKrokiEndpoint } from '../../packages/harness-diagrams/src/krokiEndpoint.js';
-import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import type { ToolSystem } from '../../packages/harness-orchestrator/src/discretion/toolFlow.js';
+import { NativeToolRegistry } from '../../packages/harness-agent-runtime/src/nativeToolRegistry.js';
+import type { ToolSystem } from '../../packages/harness-agent-runtime/src/discretion/toolFlow.js';
 import { ServiceRegistry } from '../../src/platform/serviceRegistry.js';
 import { CREATE_INVOICE, text, verifiedTurn } from '../_helpers/replayTurnFixture.js';
 import { approved } from '../_helpers/factCheckVerdictFixtures.js';
@@ -95,9 +95,9 @@ describe('effect declared at registration (#2338, ADR-0299)', () => {
       sideEffects: 'none',
       writeCapabilities: CREATE_INVOICE,
     });
-    const { orchestrator } = verifiedTurn({ responses: [text('ok')], verdicts: [approved()], registry: nativeTools });
+    const { agentRuntime } = verifiedTurn({ responses: [text('ok')], verdicts: [approved()], registry: nativeTools });
     const systemOf = (name: string): ToolSystem | undefined =>
-      (orchestrator as unknown as { toolSystemOf(n: string): ToolSystem | undefined }).toolSystemOf(name);
+      (agentRuntime as unknown as { toolSystemOf(n: string): ToolSystem | undefined }).toolSystemOf(name);
     assert.deepEqual(systemOf('diagram_probe'), { system: '@idaria/diagrams', effect: 'none' });
     assert.deepEqual(systemOf('legacy_tool'), { system: '@idaria/diagrams', effect: 'unknown' });
     assert.equal(systemOf('posting_tool')?.effect, 'write');
@@ -118,9 +118,9 @@ describe('a kernel tool that declares its system (#2319)', () => {
     nativeTools.register('static_kernel_tool', { handler, spec: spec('static_kernel_tool'), kernelSystem: 'some-system' });
     nativeTools.register('plain_kernel_tool', { handler, spec: spec('plain_kernel_tool') });
     assert.equal(nativeTools.get('credential_request')?.modelDispatchOnly, true);
-    const { orchestrator } = verifiedTurn({ responses: [text('ok')], verdicts: [approved()], registry: nativeTools });
+    const { agentRuntime } = verifiedTurn({ responses: [text('ok')], verdicts: [approved()], registry: nativeTools });
     const systemOf = (name: string, input?: unknown): ToolSystem | undefined =>
-      (orchestrator as unknown as { toolSystemOf(n: string, i?: unknown): ToolSystem | undefined }).toolSystemOf(name, input);
+      (agentRuntime as unknown as { toolSystemOf(n: string, i?: unknown): ToolSystem | undefined }).toolSystemOf(name, input);
     // One system per named credential: what one read is checked before it leaves through another.
     assert.deepEqual(systemOf('credential_request', { credential: 'hr-api' }), { system: 'credential:hr-api', effect: 'write' });
     assert.deepEqual(systemOf('credential_request', { credential: 'crm' }), { system: 'credential:crm', effect: 'write' });

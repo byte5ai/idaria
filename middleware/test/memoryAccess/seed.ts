@@ -134,7 +134,7 @@ export function scratchPath(s: ScratchItem, users: UserIds): string {
     case 'rules':
       return `/memories/_rules/${file}`;
     case 'agent':
-      return `/memories/orchestrators/${slug}/${file}`;
+      return `/memories/private/${slug}/${file}`;
     case 'transcript':
       return `/memories/sessions/${graphScope(s.agent as 'atlas', s.context!, s.sender!)}/2026-10-01.md`;
     case 'chat-session':
@@ -181,7 +181,7 @@ export async function seedWorld(
     owners.map((u) => users[tenant][u]);
   /**
    * The `userId` a turn of `sender` carries: the session's idaria id on the
-   * web, the raw channel id on Teams (orchestratorDispatcher: "`userId` stays
+   * web, the raw channel id on Teams (channelDispatcher: "`userId` stays
    * the raw channel-native id").
    */
   const turnUserId = (tenant: TenantKey, context: string, sender: UserKey): string =>
@@ -231,7 +231,7 @@ export async function seedWorld(
       durationMs: 1,
       status: 'success',
       iterations: 1,
-      orchestratorToolCalls: [],
+      agentToolCalls: [],
       agentInvocations: [],
     });
     location.set(t.canary, res.turnId);

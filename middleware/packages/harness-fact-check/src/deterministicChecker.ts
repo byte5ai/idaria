@@ -22,8 +22,8 @@ import {
  * and compares the result to the claim. Never mutates.
  *
  * Independence is the whole point: we don't reuse whatever tool output the
- * orchestrator had during the first pass — a second query fresh from the
- * DB is what catches "orchestrator read the right record but then
+ * agent runtime had during the first pass — a second query fresh from the
+ * DB is what catches "agent runtime read the right record but then
  * reported the wrong field" class of hallucinations.
  *
  * Design choices:

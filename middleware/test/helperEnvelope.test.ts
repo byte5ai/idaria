@@ -445,7 +445,7 @@ describe('#2050 — helper tool names are collision-free (runtime)', () => {
     const registered: { name: string }[] = [];
     const logs: string[] = [];
     const built = {
-      orchestrator: {
+      agentRuntime: {
         hasDomainTool: (name: string) => registered.some((t) => t.name === name),
         registerDomainTool: (tool: { name: string }) => {
           registered.push(tool);

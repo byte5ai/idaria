@@ -20,7 +20,7 @@ import { Client, Pool } from 'pg';
 
 import { probePgTest } from './_helpers/pgTestDb.js';
 
-import { ConfigStore } from '../packages/harness-orchestrator/src/registry/configStore.js';
+import { ConfigStore } from '../packages/harness-agent-runtime/src/registry/configStore.js';
 import {
   AgentBotConflict,
   createAgentBotStore,

@@ -3,7 +3,7 @@ import type { z } from 'zod';
 import type { AuditLogger } from '../audit.js';
 import type { BuildStatusSnapshot } from '../buildPipeline.js';
 import type { DraftStore } from '../draftStore.js';
-import type { SmokeStatusSnapshot } from '../runtimeSmokeOrchestrator.js';
+import type { SmokeStatusSnapshot } from '../runtimeSmokeRunner.js';
 import type { SlotTypecheckService } from '../slotTypecheckPipeline.js';
 import type { SpecEventBus } from '../specEventBus.js';
 import type { ClarifyingQuestionCoordinator } from '../clarifyingQuestionCoordinator.js';
@@ -12,7 +12,7 @@ import type { GithubIssueCache } from '../githubIssueCache.js';
 
 /**
  * Resolves catalog tool names that newly-built agents must not collide with.
- * Returns the union of orchestrator-native tool names and reserved-prefix
+ * Returns the union of agent-runtime-native tool names and reserved-prefix
  * matches from the platform's installed/built-in tools at call time.
  */
 export type CatalogToolNamesProvider = () => readonly string[];
@@ -196,7 +196,7 @@ export interface BuilderToolContext {
    * Issue #227 — pull-accessor for the last runtime-smoke result of this draft
    * (activate success + ctx.memory/http availability + route smoke), surfaced
    * by the `runtime_smoke_status` tool. Backed by
-   * `RuntimeSmokeOrchestrator.getLastSmokeStatus`. Optional.
+   * `RuntimeSmokeRunner.getLastSmokeStatus`. Optional.
    */
   readonly lastSmokeStatus?: (draftId: string) => SmokeStatusSnapshot | undefined;
 }

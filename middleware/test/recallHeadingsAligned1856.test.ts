@@ -1,11 +1,11 @@
 /**
- * #1856 — every context heading the orchestrator's trust rules name is one the
+ * #1856 — every context heading the agent runtime's trust rules name is one the
  * chat path renders. The rules used to name `## Früher besprochene Entitäten`
  * and `## Inhaltlich ähnliche Turns`, while `assembleForBudget` puts hits from
  * other chats under `## Inhaltlich verwandte Turns`. Both sides now take the
  * headings from `RECALL_HEADINGS`.
  *
- * Drives the REAL `Orchestrator` with the REAL `ContextRetriever` over the
+ * Drives the REAL `AgentRuntime` with the REAL `ContextRetriever` over the
  * in-memory graph; only the model is scripted. All values are synthetic.
  */
 import { strict as assert } from 'node:assert';
@@ -14,18 +14,18 @@ import { describe, it } from 'node:test';
 import { InMemoryKnowledgeGraph } from '@idaria/knowledge-graph-inmemory';
 import type { LlmRequest } from '@idaria/llm-provider';
 
-import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
+import { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
 import {
-  type OrchestratorOptions,
-} from '../packages/harness-orchestrator/src/orchestrator.js';
+  type AgentRuntimeOptions,
+} from '../packages/harness-agent-runtime/src/agentRuntime.js';
 import {
   ContextRetriever,
   RECALL_HEADINGS,
   USER_CORRECTED_MARKER,
 } from '@idaria/orchestrator-extras';
-import { graphScopeFor } from '../packages/harness-orchestrator/src/sessionLogger.js';
+import { graphScopeFor } from '../packages/harness-agent-runtime/src/sessionLogger.js';
 import { scriptedModel, text } from './_helpers/replayTurnFixture.js';
-import { Orchestrator } from './_helpers/kernelBuiltHoldersSrc.js';
+import { AgentRuntime } from './_helpers/kernelBuiltHoldersSrc.js';
 
 const USER = 'user-1856';
 
@@ -66,7 +66,7 @@ describe('trust rules name the headings the chat path renders (#1856)', () => {
       userId: USER,
     });
     const model = scriptedModel([text('Vertrieb Nord.')]);
-    const orchestrator = new Orchestrator({
+    const agentRuntime = new AgentRuntime({
       provider: model.provider,
       model: 'test',
       maxTokens: 1024,
@@ -74,9 +74,9 @@ describe('trust rules name the headings the chat path renders (#1856)', () => {
       domainTools: [],
       nativeToolRegistry: new NativeToolRegistry(),
       contextRetriever: new ContextRetriever(graph),
-    } as OrchestratorOptions);
+    } as AgentRuntimeOptions);
 
-    await orchestrator.chat({
+    await agentRuntime.chat({
       userMessage: 'Zu welcher Abteilung gehört Projekt Falkenstein?',
       sessionScope: 'chat-now',
       userId: USER,

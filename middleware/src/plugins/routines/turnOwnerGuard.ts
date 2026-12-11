@@ -29,7 +29,7 @@ import { routineTurnContext } from './routineTurnContext.js';
  * uuid via the KnowledgeGraph, which is async and would compare two different
  * id spaces here.
  *
- * Scope. Only the CLI agent runtime is guarded — the in-process orchestrator
+ * Scope. Only the CLI agent runtime is guarded — the in-process agent runtime
  * path never crosses a process boundary.
  *
  * What this guard sees changed with #1086. Channels that drive their turn

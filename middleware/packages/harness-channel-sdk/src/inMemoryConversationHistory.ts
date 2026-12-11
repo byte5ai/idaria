@@ -15,7 +15,7 @@
  *
  * Not concurrency-safe across processes; single-instance per channel.
  * Two concurrent turns in the same scope would race the append; the
- * orchestrator serialises turns per chat so that race never arises in
+ * agent runtime serialises turns per chat so that race never arises in
  * practice.
  */
 

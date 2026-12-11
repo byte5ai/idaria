@@ -9,7 +9,7 @@ import { createConsultationBroker, type ConsultationBrokerStore } from '../../sr
 import { COLLEAGUE_HIDDEN_MESSAGE } from '../../src/consultation/contributionDelivery.js';
 import { webIdentityDelivery } from '../_helpers/contributionDelivery.js';
 import { runAsConsultation } from '../_helpers/kernelBootHandles.js';
-import { createOrchestratorDispatcher } from '../_helpers/kernelBuiltFactories.js';
+import { createChannelDispatcher } from '../_helpers/kernelBuiltFactories.js';
 
 /**
  * ADR-0382 — a canvas turn addressed to an agent is taken by the channel's
@@ -100,7 +100,7 @@ function setup() {
       yield { type: 'done', answer: 'service', toolCalls: 0, iterations: 1 };
     },
   } as ChatAgent;
-  const dispatcher = createOrchestratorDispatcher({
+  const dispatcher = createChannelDispatcher({
     getChannelBlock: () => canvasBlock,
     getAgentBundle: (name) => (name === 'canvasChatAgent' ? { agent: service } : undefined),
     channelTypeFor: () => 'canvas',

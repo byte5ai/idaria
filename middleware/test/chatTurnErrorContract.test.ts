@@ -12,7 +12,7 @@ import {
   isChatTurnError,
 } from '../packages/harness-channel-sdk/src/chatTurnError.js';
 import { toSemanticAnswer } from '../packages/harness-channel-sdk/src/toSemanticAnswer.js';
-import { turnErrorStage, turnFailureDetail, TurnLimitError } from '../packages/harness-orchestrator/src/turnFailure.js';
+import { turnErrorStage, turnFailureDetail, TurnLimitError } from '../packages/harness-agent-runtime/src/turnFailure.js';
 
 describe('isChatTurnError', () => {
   it('recognises a branded plain object from another module copy', () => {

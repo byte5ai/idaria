@@ -2,7 +2,7 @@
  * OM-101 — the builder's "no LLM access" verdict, as a class the UI can act on.
  *
  * The round-5 tester ran idaria purely on a Claude subscription, with no API
- * key anywhere. The orchestrator has handled that since round 4; the plugin
+ * key anywhere. The agent runtime has handled that since round 4; the plugin
  * builder had not caught up. It resolved every Anthropic-family model to the
  * metered API client and the first turn came back as
  * `[builder] turn … ask failed: 401 API key is invalid` — for a key that was

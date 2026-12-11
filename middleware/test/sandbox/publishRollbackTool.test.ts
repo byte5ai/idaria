@@ -3,8 +3,8 @@ import { strict as assert } from 'node:assert';
 
 import { defaultCommandPolicy, type CommandPolicy } from '../../packages/harness-channel-sdk/src/commandPolicy.js';
 import { InMemoryPublishStore } from '../../packages/harness-publish/src/publishStore.js';
-import { createPublishRollbackHandler } from '../../packages/harness-orchestrator/src/tools/publishRollbackTool.js';
-import { getCommandPolicyMetrics, resetCommandPolicyMetrics } from '../../packages/harness-orchestrator/src/commandPolicyMetrics.js';
+import { createPublishRollbackHandler } from '../../packages/harness-agent-runtime/src/tools/publishRollbackTool.js';
+import { getCommandPolicyMetrics, resetCommandPolicyMetrics } from '../../packages/harness-agent-runtime/src/commandPolicyMetrics.js';
 
 /** Issue #581 P2 — `publish_rollback` tool tests. */
 

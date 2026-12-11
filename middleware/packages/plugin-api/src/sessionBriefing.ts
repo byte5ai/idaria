@@ -56,7 +56,7 @@ export interface SessionBriefingResult {
 
 /**
  * Service surface that a `sessionBriefing@1` provider publishes.
- * The provider lives in `harness-orchestrator-extras` (needs
+ * The provider lives in `harness-agent-runtime-extras` (needs
  * KnowledgeGraph + ContextRetriever + SessionSummaryGenerator);
  * consumers pull it via `ctx.services.get<SessionBriefingService>('sessionBriefing')`.
  */

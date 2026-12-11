@@ -19,9 +19,9 @@ import {
   guardContextRecall,
   guardToolEgress,
   toolCapability,
-} from '../packages/harness-orchestrator/src/audienceFloorGuard.js';
-import { audienceGuardedAttachmentReader } from '../packages/harness-orchestrator/src/attachmentReaderFactory.js';
-import { turnContext } from '../packages/harness-orchestrator/src/turnContext.js';
+} from '../packages/harness-agent-runtime/src/audienceFloorGuard.js';
+import { audienceGuardedAttachmentReader } from '../packages/harness-agent-runtime/src/attachmentReaderFactory.js';
+import { turnContext } from '../packages/harness-agent-runtime/src/turnContext.js';
 import type { AudienceFloor } from '../packages/harness-channel-sdk/src/audienceFloor.js';
 
 // `denied` is required on an open floor: a consumer with its own allow-list to

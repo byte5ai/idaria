@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
 
 import type { JsonObject, WorkflowGraph } from '@idaria/conductor-core';
-import type { OrchestratorRegistry } from '@idaria/orchestrator';
+import type { AgentRuntimeRegistry } from '@idaria/orchestrator';
 
 import { addressedAgentForEvent } from '../src/conductor/channelBotOwnership.js';
 import { ConductorEventRouter, foreignAgentSteps } from '../src/conductor/eventRouter.js';
@@ -20,7 +20,7 @@ import type { ConductorRunExecutor } from '../src/conductor/runExecutor.js';
 const MONA_BOT = '28:aaaaaaaa-1111-2222-3333-444444444444';
 const DEFAULT_BOT = '28:bbbbbbbb-1111-2222-3333-444444444444';
 
-function registry(): OrchestratorRegistry {
+function registry(): AgentRuntimeRegistry {
   const entry = (slug: string) => ({ agent: { slug, id: `id-${slug}` }, bindings: [] });
   return {
     botForChannel: (type: string, key: string) =>
@@ -29,7 +29,7 @@ function registry(): OrchestratorRegistry {
       type === 'teams' && key === MONA_BOT ? 'id-mona-test' : undefined,
     resolveByChannel: () => entry('fallback'),
     list: () => [entry('mona-test'), entry('fallback')],
-  } as unknown as OrchestratorRegistry;
+  } as unknown as AgentRuntimeRegistry;
 }
 
 function graph(agentIds: string[]): WorkflowGraph {

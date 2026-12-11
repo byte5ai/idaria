@@ -26,7 +26,7 @@ import {
   RoutineRunner,
   UnknownChannelError,
   type JobSchedulerLike,
-  type OrchestratorLike,
+  type AgentRuntimeLike,
   type RoutineActorScope,
   type RoutineRunnerOptions,
 } from '../src/plugins/routines/routineRunner.js';
@@ -42,7 +42,7 @@ import {
   turnContext,
   type ChatAgentBundle,
 } from '@idaria/orchestrator';
-import { routineOrchestratorOf } from '../src/plugins/routines/routineOrchestrator.js';
+import { routineAgentRuntimeOf } from '../src/plugins/routines/routineAgentRuntime.js';
 import { currentExecutionContext, runInExecutionContext, type ModelExecutionContext } from '@idaria/usage-telemetry';
 import type { RoutineOutputTemplate } from '../src/plugins/routines/routineOutputTemplate.js';
 import type {
@@ -269,19 +269,19 @@ class InMemoryRoutineRunsStore {
   }
 }
 
-interface StubOrchestratorOptions {
-  /** Plain text answer the orchestrator returns. Defaults to 'ok'. */
+interface StubAgentRuntimeOptions {
+  /** Plain text answer the agent runtime returns. Defaults to 'ok'. */
   answerText?: string;
   /** Throws this error instead of returning a result. */
   throwError?: Error;
   /** Synthetic run-trace blob — the runner persists it as JSONB. */
   runTrace?: unknown;
-  /** When set, the orchestrator waits on this resolve handle before returning. */
+  /** When set, the agent runtime waits on this resolve handle before returning. */
   awaitableHandle?: { resolve?: () => void };
 }
 
-function makeStubOrchestrator(opts: StubOrchestratorOptions = {}): {
-  orchestrator: OrchestratorLike;
+function makeStubAgentRuntime(opts: StubAgentRuntimeOptions = {}): {
+  agentRuntime: AgentRuntimeLike;
   calls: Array<{ userMessage: string; userId?: string; sessionScope?: string }>;
 } {
   const calls: Array<{
@@ -289,7 +289,7 @@ function makeStubOrchestrator(opts: StubOrchestratorOptions = {}): {
     userId?: string;
     sessionScope?: string;
   }> = [];
-  const orchestrator: OrchestratorLike = {
+  const agentRuntime: AgentRuntimeLike = {
     async runTurn(input: ChatTurnInput): Promise<ChatTurnResult> {
       calls.push({
         userMessage: input.userMessage,
@@ -312,7 +312,7 @@ function makeStubOrchestrator(opts: StubOrchestratorOptions = {}): {
       };
     },
   };
-  return { orchestrator, calls };
+  return { agentRuntime, calls };
 }
 
 class StubSender implements ProactiveSender {
@@ -368,12 +368,12 @@ interface Harness {
 }
 
 interface MakeHarnessOptions {
-  orchestrator?: OrchestratorLike;
+  agentRuntime?: AgentRuntimeLike;
   /** #2357 — the budget pre-check of manual runs. */
   manualRunRefusal?: (routineId: string) => Promise<string | undefined>;
-  /** Live resolver seam (issue #473). Takes precedence over `orchestrator`;
+  /** Live resolver seam (issue #473). Takes precedence over `agentRuntime`;
    *  lets tests flip the chat agent between fires (hot-enable / rotation). */
-  getOrchestrator?: (agentSlug: string | null) => OrchestratorLike | undefined;
+  getAgentRuntime?: (agentSlug: string | null) => AgentRuntimeLike | undefined;
   agentCallsRef?: Array<{
     userMessage: string;
     userId?: string;
@@ -399,9 +399,9 @@ function makeHarness(options: MakeHarnessOptions = {}): Harness {
       throw err;
     }) as typeof scheduler.register;
   }
-  const stubOrch = options.orchestrator
-    ? { orchestrator: options.orchestrator, calls: options.agentCallsRef ?? [] }
-    : makeStubOrchestrator();
+  const stubOrch = options.agentRuntime
+    ? { agentRuntime: options.agentRuntime, calls: options.agentCallsRef ?? [] }
+    : makeStubAgentRuntime();
   const sender = options.sender ?? new StubSender();
   const senderRegistry = new InMemoryProactiveSenderRegistry();
   if (options.registerSender !== false) {
@@ -411,7 +411,7 @@ function makeHarness(options: MakeHarnessOptions = {}): Harness {
     store: store as unknown as RoutineStore,
     runsStore: runsStore as unknown as RoutineRunsStore,
     scheduler,
-    getOrchestrator: options.getOrchestrator ?? (() => stubOrch.orchestrator),
+    getAgentRuntime: options.getAgentRuntime ?? (() => stubOrch.agentRuntime),
     senderRegistry,
     log: () => {},
     maxActivePerUser: options.maxActivePerUser,
@@ -784,11 +784,11 @@ describe('RoutineRunner — pause / resume / delete', () => {
 });
 
 describe('RoutineRunner — run-once delivery path', () => {
-  it('invokes the orchestrator and forwards the answer to the sender', async () => {
-    const stub = makeStubOrchestrator({ answerText: 'cron output' });
+  it('invokes the agent runtime and forwards the answer to the sender', async () => {
+    const stub = makeStubAgentRuntime({ answerText: 'cron output' });
     const sender = new StubSender();
     const h = makeHarness({
-      orchestrator: stub.orchestrator,
+      agentRuntime: stub.agentRuntime,
       agentCallsRef: stub.calls,
       sender,
     });
@@ -826,8 +826,8 @@ describe('RoutineRunner — run-once delivery path', () => {
   });
 
   it('ADR-0404 — a degraded run delivers the expanded notice and is recorded as an error', async () => {
-    const stub = makeStubOrchestrator();
-    const orchestrator: OrchestratorLike = {
+    const stub = makeStubAgentRuntime();
+    const agentRuntime: AgentRuntimeLike = {
       runTurn: async () => ({
         answer: '<turn-incomplete tools="tool_a" ref="ref-7"></turn-incomplete>',
         toolCalls: 1,
@@ -839,7 +839,7 @@ describe('RoutineRunner — run-once delivery path', () => {
       expandDegraded: (result) => ({ ...result, answer: 'Dieser Turn wurde nicht abgeschlossen. tool_a' }),
     };
     const sender = new StubSender();
-    const h = makeHarness({ orchestrator, agentCallsRef: stub.calls, sender });
+    const h = makeHarness({ agentRuntime, agentCallsRef: stub.calls, sender });
     const routine = await h.runner.createRoutine(baseInput);
 
     await h.scheduler.fire(routine.id);
@@ -853,10 +853,10 @@ describe('RoutineRunner — run-once delivery path', () => {
   });
 
   it('ADR-0404 — a failed run records the original detail with the reference', async () => {
-    const stub = makeStubOrchestrator({
+    const stub = makeStubAgentRuntime({
       throwError: new ChatTurnError({ correlationId: 'ref-8', stage: 'model', cause: new Error('provider 529') }),
     });
-    const h = makeHarness({ orchestrator: stub.orchestrator, agentCallsRef: stub.calls, sender: new StubSender() });
+    const h = makeHarness({ agentRuntime: stub.agentRuntime, agentCallsRef: stub.calls, sender: new StubSender() });
     const routine = await h.runner.createRoutine(baseInput);
 
     await h.scheduler.fire(routine.id);
@@ -866,11 +866,11 @@ describe('RoutineRunner — run-once delivery path', () => {
     assert.match(ins.errorMessage ?? '', /provider 529 \(reference ref-8\)/);
   });
 
-  it('persists the run-trace JSONB blob when the orchestrator returned one', async () => {
-    const trace = { scope: 'routine:x', iterations: 3, orchestratorToolCalls: [] };
-    const stub = makeStubOrchestrator({ answerText: 'ok', runTrace: trace });
+  it('persists the run-trace JSONB blob when the agent runtime returned one', async () => {
+    const trace = { scope: 'routine:x', iterations: 3, agentToolCalls: [] };
+    const stub = makeStubAgentRuntime({ answerText: 'ok', runTrace: trace });
     const h = makeHarness({
-      orchestrator: stub.orchestrator,
+      agentRuntime: stub.agentRuntime,
       agentCallsRef: stub.calls,
     });
     const routine = await h.runner.createRoutine(baseInput);
@@ -882,11 +882,11 @@ describe('RoutineRunner — run-once delivery path', () => {
   });
 
   it('records error when the sender throws but does not rethrow', async () => {
-    const stub = makeStubOrchestrator({ answerText: 'output' });
+    const stub = makeStubAgentRuntime({ answerText: 'output' });
     const sender = new StubSender();
     sender.throwError = new Error('teams adapter expired');
     const h = makeHarness({
-      orchestrator: stub.orchestrator,
+      agentRuntime: stub.agentRuntime,
       agentCallsRef: stub.calls,
       sender,
     });
@@ -912,10 +912,10 @@ describe('RoutineRunner — run-once delivery path', () => {
   });
 
   it('skips delivery when the routine got paused between schedule and trigger', async () => {
-    const stub = makeStubOrchestrator();
+    const stub = makeStubAgentRuntime();
     const sender = new StubSender();
     const h = makeHarness({
-      orchestrator: stub.orchestrator,
+      agentRuntime: stub.agentRuntime,
       agentCallsRef: stub.calls,
       sender,
     });
@@ -931,7 +931,7 @@ describe('RoutineRunner — run-once delivery path', () => {
 
     await h.scheduler.fire(routine.id);
 
-    assert.equal(stub.calls.length, 0, 'orchestrator must not be invoked');
+    assert.equal(stub.calls.length, 0, 'agent runtime must not be invoked');
     assert.equal(sender.calls.length, 0, 'sender must not be called');
     // #1071 — a skipped fire is not a run: recording it as `ok` overwrote
     // the last_run_error that explains an auto-pause.
@@ -940,10 +940,10 @@ describe('RoutineRunner — run-once delivery path', () => {
   });
 
   it('marks manually-triggered runs with trigger=manual', async () => {
-    const stub = makeStubOrchestrator({ answerText: 'manual answer' });
+    const stub = makeStubAgentRuntime({ answerText: 'manual answer' });
     const sender = new StubSender();
     const h = makeHarness({
-      orchestrator: stub.orchestrator,
+      agentRuntime: stub.agentRuntime,
       agentCallsRef: stub.calls,
       sender,
     });
@@ -960,14 +960,14 @@ describe('RoutineRunner — run-once delivery path', () => {
 
   it('a run is the turn of the agent that runs it, whatever context the caller had (spec 2042 §5.10)', async () => {
     const seen: (ModelExecutionContext | undefined)[] = [];
-    const orchestrator: OrchestratorLike = {
+    const agentRuntime: AgentRuntimeLike = {
       runTurn: async () => {
         seen.push(currentExecutionContext());
         return { answer: 'ok', toolCalls: 0, iterations: 1 };
       },
       speaker: { kind: 'agent', agentId: 'id-lena', slug: 'lena', displayName: 'Lena' },
     };
-    const h = makeHarness({ orchestrator });
+    const h = makeHarness({ agentRuntime });
     const routine = await h.runner.createRoutine(baseInput);
     // "Run now" from another agent's chat turn, and from the HTTP route.
     await runInExecutionContext({ kind: 'agent_turn', ownerId: 'other', agentSlug: 'other' }, () =>
@@ -983,8 +983,8 @@ describe('RoutineRunner — run-once delivery path', () => {
   it('a run states its routine as the origin of its listed turn (ADR 0376), on both turn paths', async () => {
     const origins: unknown[] = [];
     const listedAs: unknown[] = [];
-    // `runTurn` as the kernel wires it (`routineOrchestratorOf`): listed
-    // around the raw orchestrator.
+    // `runTurn` as the kernel wires it (`routineAgentRuntimeOf`): listed
+    // around the raw agent runtime.
     const raw = {
       runTurn: async () => {
         const id = currentLiveTurnId();
@@ -994,13 +994,13 @@ describe('RoutineRunner — run-once delivery path', () => {
         return { answer: 'ok', toolCalls: 0, iterations: 1 };
       },
     };
-    const inProcess = routineOrchestratorOf({ agent: {}, raw } as unknown as ChatAgentBundle, 'lena');
+    const inProcess = routineAgentRuntimeOf({ agent: {}, raw } as unknown as ChatAgentBundle, 'lena');
     assert.ok(inProcess);
-    const h = makeHarness({ orchestrator: inProcess });
+    const h = makeHarness({ agentRuntime: inProcess });
     const routine = await h.runner.createRoutine(baseInput);
     await h.runner.triggerRoutineNow(routine.id, OWNER_SCOPE);
     // The subscription CLI path: the agent's chat agent, from another turn.
-    const viaChat: OrchestratorLike = {
+    const viaChat: AgentRuntimeLike = {
       runTurn: async () => assert.fail('the CLI path runs chat()'),
       chat: async (input) => {
         // What the agent's chat agent (its live-turn wrapper) reads.
@@ -1008,7 +1008,7 @@ describe('RoutineRunner — run-once delivery path', () => {
         return { text: 'ok' } as SemanticAnswer;
       },
     };
-    const h2 = makeHarness({ orchestrator: viaChat });
+    const h2 = makeHarness({ agentRuntime: viaChat });
     const second = await h2.runner.createRoutine(baseInput);
     await runWithLiveTurnOrigin({ kind: 'trigger', ref: 'outer' }, () =>
       h2.runner.triggerRoutineNow(second.id, OWNER_SCOPE),
@@ -1019,10 +1019,10 @@ describe('RoutineRunner — run-once delivery path', () => {
     ]);
     assert.deepEqual(listedAs, ['lena']);
     // A routine that names no agent runs, and is listed, on the standard one.
-    const standard = routineOrchestratorOf({ agent: {}, raw } as unknown as ChatAgentBundle, null);
+    const standard = routineAgentRuntimeOf({ agent: {}, raw } as unknown as ChatAgentBundle, null);
     await standard?.runTurn({ userMessage: 'x' } as ChatTurnInput);
     assert.deepEqual(listedAs, ['lena', 'default']);
-    assert.equal(routineOrchestratorOf(undefined, 'lena'), undefined);
+    assert.equal(routineAgentRuntimeOf(undefined, 'lena'), undefined);
   });
 });
 
@@ -1032,13 +1032,13 @@ describe('RoutineRunner — run-once delivery path', () => {
  * The runner is responsible for opting templated routines into the capture
  * path: instantiate a fresh `Map<toolName, unknown>`, expose it via
  * `routineTurnContext.withRawToolResults`, and inject a
- * `captureRawToolResult` callback into the orchestrator's outer
+ * `captureRawToolResult` callback into the agent runtime's outer
  * `turnContext` so the inner `runTurn` inherits it.
  *
- * These tests use a custom stub orchestrator that simulates a tool
+ * These tests use a custom stub agent runtime that simulates a tool
  * dispatch — reading `turnContext.current()?.captureRawToolResult` and
  * invoking it with a synthetic raw result. That verifies the parent →
- * child ALS forwarding works without spinning up the real orchestrator.
+ * child ALS forwarding works without spinning up the real agent runtime.
  */
 describe('RoutineRunner — Phase C.2 raw tool-result capture', () => {
   const TEMPLATE: RoutineOutputTemplate = {
@@ -1052,11 +1052,11 @@ describe('RoutineRunner — Phase C.2 raw tool-result capture', () => {
     ],
   };
 
-  function makeCapturingOrchestrator(synthetic: {
+  function makeCapturingAgentRuntime(synthetic: {
     toolName: string;
     rawResult: string;
   }): {
-    orchestrator: OrchestratorLike;
+    agentRuntime: AgentRuntimeLike;
     seenCapture: { called: boolean; toolName?: string; rawResult?: string };
     seenRoutineMap: { map?: Map<string, unknown> };
   } {
@@ -1066,7 +1066,7 @@ describe('RoutineRunner — Phase C.2 raw tool-result capture', () => {
       rawResult?: string;
     } = { called: false };
     const seenRoutineMap: { map?: Map<string, unknown> } = {};
-    const orchestrator: OrchestratorLike = {
+    const agentRuntime: AgentRuntimeLike = {
       async runTurn(): Promise<ChatTurnResult> {
         // Snapshot what the inner code sees — the runner's bridge must
         // have established both ALS scopes by the time `runTurn` runs.
@@ -1081,15 +1081,15 @@ describe('RoutineRunner — Phase C.2 raw tool-result capture', () => {
         return { answer: 'ok', toolCalls: 1, iterations: 1 };
       },
     };
-    return { orchestrator, seenCapture, seenRoutineMap };
+    return { agentRuntime, seenCapture, seenRoutineMap };
   }
 
   it('non-templated routine: no capture callback, no raw map in ALS', async () => {
-    const cap = makeCapturingOrchestrator({
+    const cap = makeCapturingAgentRuntime({
       toolName: 'query_odoo_hr',
       rawResult: '{"absences":[]}',
     });
-    const h = makeHarness({ orchestrator: cap.orchestrator });
+    const h = makeHarness({ agentRuntime: cap.agentRuntime });
     const routine = await h.runner.createRoutine(baseInput);
 
     await h.scheduler.fire(routine.id);
@@ -1099,11 +1099,11 @@ describe('RoutineRunner — Phase C.2 raw tool-result capture', () => {
   });
 
   it('templated routine: capture callback fires and writes into the routine map', async () => {
-    const cap = makeCapturingOrchestrator({
+    const cap = makeCapturingAgentRuntime({
       toolName: 'query_odoo_hr',
       rawResult: '{"absences":[{"name":"Anna Müller"}]}',
     });
-    const h = makeHarness({ orchestrator: cap.orchestrator });
+    const h = makeHarness({ agentRuntime: cap.agentRuntime });
     const routine = await h.runner.createRoutine({
       ...baseInput,
       outputTemplate: TEMPLATE,
@@ -1121,7 +1121,7 @@ describe('RoutineRunner — Phase C.2 raw tool-result capture', () => {
 
   it('templated routine: raw-result map is fresh per turn (no cross-run bleed)', async () => {
     const observed: Array<Map<string, unknown> | undefined> = [];
-    const orchestrator: OrchestratorLike = {
+    const agentRuntime: AgentRuntimeLike = {
       async runTurn(): Promise<ChatTurnResult> {
         const map = routineTurnContext.currentRawToolResults();
         observed.push(map);
@@ -1132,7 +1132,7 @@ describe('RoutineRunner — Phase C.2 raw tool-result capture', () => {
         return { answer: 'ok', toolCalls: 1, iterations: 1 };
       },
     };
-    const h = makeHarness({ orchestrator });
+    const h = makeHarness({ agentRuntime });
     const routine = await h.runner.createRoutine({
       ...baseInput,
       outputTemplate: TEMPLATE,
@@ -1148,11 +1148,11 @@ describe('RoutineRunner — Phase C.2 raw tool-result capture', () => {
   });
 
   it('templated routine: ALS scope clears after runTurn — caller-side map retains the captures', async () => {
-    const cap = makeCapturingOrchestrator({
+    const cap = makeCapturingAgentRuntime({
       toolName: 'query_knowledge_graph',
       rawResult: '[{"id":"node-1"}]',
     });
-    const h = makeHarness({ orchestrator: cap.orchestrator });
+    const h = makeHarness({ agentRuntime: cap.agentRuntime });
     const routine = await h.runner.createRoutine({
       ...baseInput,
       outputTemplate: TEMPLATE,
@@ -1183,7 +1183,7 @@ describe('RoutineRunner — Phase C.2 raw tool-result capture', () => {
  *   4. Render the final markdown via `renderRoutineTemplate`.
  *   5. Replace `result.answer` with the rendered markdown.
  *
- * These tests use a stub orchestrator that simulates the LLM's tool
+ * These tests use a stub agent runtime that simulates the LLM's tool
  * use + JSON response so we can verify the runner's wiring without
  * spinning up the real Claude client.
  */
@@ -1208,7 +1208,7 @@ describe('RoutineRunner — Phase C.5 templated end-to-end pipeline', () => {
 
   it('augments prompt with slot directive, captures tool, and renders final markdown', async () => {
     let receivedPrompt = '';
-    const orchestrator: OrchestratorLike = {
+    const agentRuntime: AgentRuntimeLike = {
       async runTurn(input: ChatTurnInput): Promise<ChatTurnResult> {
         receivedPrompt = input.userMessage;
         // Simulate the LLM having called query_odoo_hr (capture fires).
@@ -1231,7 +1231,7 @@ describe('RoutineRunner — Phase C.5 templated end-to-end pipeline', () => {
       },
     };
     const sender = new StubSender();
-    const h = makeHarness({ orchestrator, sender });
+    const h = makeHarness({ agentRuntime, sender });
     const routine = await h.runner.createRoutine({
       ...baseInput,
       prompt: 'Erzeuge den HR-Tagesbericht.',
@@ -1261,7 +1261,7 @@ describe('RoutineRunner — Phase C.5 templated end-to-end pipeline', () => {
 
   it('falls back to empty slots when LLM response is not parseable JSON', async () => {
     const logLines: string[] = [];
-    const orchestrator: OrchestratorLike = {
+    const agentRuntime: AgentRuntimeLike = {
       async runTurn(): Promise<ChatTurnResult> {
         const capture = turnContext.current()?.captureRawToolResult;
         capture?.(
@@ -1285,7 +1285,7 @@ describe('RoutineRunner — Phase C.5 templated end-to-end pipeline', () => {
       store: store as unknown as RoutineStore,
       runsStore: runsStore as unknown as RoutineRunsStore,
       scheduler,
-      getOrchestrator: () => orchestrator,
+      getAgentRuntime: () => agentRuntime,
       senderRegistry,
       log: (msg) => {
         logLines.push(msg);
@@ -1315,7 +1315,7 @@ describe('RoutineRunner — Phase C.5 templated end-to-end pipeline', () => {
   });
 
   it('persists the rendered markdown as the run answer (not the LLM JSON)', async () => {
-    const orchestrator: OrchestratorLike = {
+    const agentRuntime: AgentRuntimeLike = {
       async runTurn(): Promise<ChatTurnResult> {
         const capture = turnContext.current()?.captureRawToolResult;
         capture?.(
@@ -1331,7 +1331,7 @@ describe('RoutineRunner — Phase C.5 templated end-to-end pipeline', () => {
         };
       },
     };
-    const h = makeHarness({ orchestrator });
+    const h = makeHarness({ agentRuntime });
     const routine = await h.runner.createRoutine({
       ...baseInput,
       outputTemplate: HR_TEMPLATE,
@@ -1362,7 +1362,7 @@ describe('RoutineRunner — Phase C.5 templated end-to-end pipeline', () => {
       ],
     };
     let receivedPrompt = '';
-    const orchestrator: OrchestratorLike = {
+    const agentRuntime: AgentRuntimeLike = {
       async runTurn(input: ChatTurnInput): Promise<ChatTurnResult> {
         receivedPrompt = input.userMessage;
         const capture = turnContext.current()?.captureRawToolResult;
@@ -1374,7 +1374,7 @@ describe('RoutineRunner — Phase C.5 templated end-to-end pipeline', () => {
         };
       },
     };
-    const h = makeHarness({ orchestrator });
+    const h = makeHarness({ agentRuntime });
     const routine = await h.runner.createRoutine({
       ...baseInput,
       prompt: 'Status heute.',
@@ -1422,7 +1422,7 @@ describe('RoutineRunner — Phase C.6 adaptive-card path', () => {
   };
 
   it('attaches cardBody to sender.send and ships a markdown text fallback', async () => {
-    const orchestrator: OrchestratorLike = {
+    const agentRuntime: AgentRuntimeLike = {
       async runTurn(): Promise<ChatTurnResult> {
         const capture = turnContext.current()?.captureRawToolResult;
         capture?.(
@@ -1438,7 +1438,7 @@ describe('RoutineRunner — Phase C.6 adaptive-card path', () => {
         };
       },
     };
-    const h = makeHarness({ orchestrator });
+    const h = makeHarness({ agentRuntime });
     const routine = await h.runner.createRoutine({
       ...baseInput,
       outputTemplate: HR_CARD_TEMPLATE,
@@ -1472,12 +1472,12 @@ describe('RoutineRunner — Phase C.6 adaptive-card path', () => {
   });
 
   it('non-templated routines do not set cardBody', async () => {
-    const orchestrator: OrchestratorLike = {
+    const agentRuntime: AgentRuntimeLike = {
       async runTurn(): Promise<ChatTurnResult> {
         return { answer: 'plain answer', toolCalls: 0, iterations: 1 };
       },
     };
-    const h = makeHarness({ orchestrator });
+    const h = makeHarness({ agentRuntime });
     const routine = await h.runner.createRoutine(baseInput);
 
     await h.scheduler.fire(routine.id);
@@ -1491,7 +1491,7 @@ describe('RoutineRunner — Phase C.6 adaptive-card path', () => {
       format: 'markdown',
       sections: [{ kind: 'narrative-slot', id: 'intro' }],
     };
-    const orchestrator: OrchestratorLike = {
+    const agentRuntime: AgentRuntimeLike = {
       async runTurn(): Promise<ChatTurnResult> {
         return {
           answer: JSON.stringify({ slots: { intro: 'Hi.' } }),
@@ -1500,7 +1500,7 @@ describe('RoutineRunner — Phase C.6 adaptive-card path', () => {
         };
       },
     };
-    const h = makeHarness({ orchestrator });
+    const h = makeHarness({ agentRuntime });
     const routine = await h.runner.createRoutine({
       ...baseInput,
       outputTemplate: MARKDOWN_TEMPLATE,
@@ -1518,17 +1518,17 @@ describe('RoutineRunner — Phase C.6 adaptive-card path', () => {
  * Issue #473 — the runner resolves the chat agent LIVE per fire (never
  * captured at construction), so routines hot-enable the moment the Setup
  * Wizard key save publishes chatAgent@1, and a key rotation swaps
- * orchestrator instances without a restart. Keyless fires record an
+ * agent runtime instances without a restart. Keyless fires record an
  * `error` run naming the missing key.
  */
 describe('live chat-agent resolution (issue #473)', () => {
-  it('records a chat-unavailable error run when no orchestrator resolves — before the sender lookup', async () => {
+  it('records a chat-unavailable error run when no agent runtime resolves — before the sender lookup', async () => {
     // Pre-key BOTH the chat agent and the channel senders are dark
     // (channel plugins require chatAgent@^1). The recorded error must
     // name the missing key, not the missing sender — so the routine is
     // registered without a sender and the chat-agent check has to win.
     const h = makeHarness({
-      getOrchestrator: () => undefined,
+      getAgentRuntime: () => undefined,
       registerSender: false,
     });
     // createRoutine guards on a registered sender; seed the row directly
@@ -1553,20 +1553,20 @@ describe('live chat-agent resolution (issue #473)', () => {
     assert.equal(h.store.recordRunCalls[0]!.status, 'error');
   });
 
-  it('hot-enables: a fire after the resolver starts returning an orchestrator succeeds without re-registration', async () => {
-    const stub = makeStubOrchestrator({ answerText: 'routines are live' });
-    let current: OrchestratorLike | undefined;
-    const h = makeHarness({ getOrchestrator: () => current });
+  it('hot-enables: a fire after the resolver starts returning an agent runtime succeeds without re-registration', async () => {
+    const stub = makeStubAgentRuntime({ answerText: 'routines are live' });
+    let current: AgentRuntimeLike | undefined;
+    const h = makeHarness({ getAgentRuntime: () => current });
     const routine = await h.runner.createRoutine(baseInput);
 
-    // Keyless fire → error run, orchestrator never invoked.
+    // Keyless fire → error run, agent runtime never invoked.
     await h.scheduler.fire(routine.id);
     assert.equal(h.runsStore.inserts[0]!.status, 'error');
     assert.equal(h.sender.calls.length, 0);
 
     // Key saved → chatAgent@1 published. Same scheduler entry, next fire
     // just works — no restart, no re-init.
-    current = stub.orchestrator;
+    current = stub.agentRuntime;
     await h.scheduler.fire(routine.id);
 
     assert.equal(h.runsStore.inserts.length, 2);
@@ -1576,15 +1576,15 @@ describe('live chat-agent resolution (issue #473)', () => {
     assert.equal(h.sender.calls[0]!.message.text, 'routines are live');
   });
 
-  it('key rotation: each fire uses the orchestrator instance current at fire time', async () => {
-    const a = makeStubOrchestrator({ answerText: 'from A' });
-    const b = makeStubOrchestrator({ answerText: 'from B' });
-    let current: OrchestratorLike | undefined = a.orchestrator;
-    const h = makeHarness({ getOrchestrator: () => current });
+  it('key rotation: each fire uses the agent runtime instance current at fire time', async () => {
+    const a = makeStubAgentRuntime({ answerText: 'from A' });
+    const b = makeStubAgentRuntime({ answerText: 'from B' });
+    let current: AgentRuntimeLike | undefined = a.agentRuntime;
+    const h = makeHarness({ getAgentRuntime: () => current });
     const routine = await h.runner.createRoutine(baseInput);
 
     await h.scheduler.fire(routine.id);
-    current = b.orchestrator; // reactivate published a NEW bundle
+    current = b.agentRuntime; // reactivate published a NEW bundle
     await h.scheduler.fire(routine.id);
 
     assert.equal(a.calls.length, 1);
@@ -1598,22 +1598,22 @@ describe('live chat-agent resolution (issue #473)', () => {
   });
 
   it('chatAgentAvailable() mirrors the resolver', async () => {
-    let current: OrchestratorLike | undefined;
-    const h = makeHarness({ getOrchestrator: () => current });
+    let current: AgentRuntimeLike | undefined;
+    const h = makeHarness({ getAgentRuntime: () => current });
     assert.equal(h.runner.chatAgentAvailable(), false);
-    current = makeStubOrchestrator().orchestrator;
+    current = makeStubAgentRuntime().agentRuntime;
     assert.equal(h.runner.chatAgentAvailable(), true);
   });
 });
 
-describe('#1598 — a routine runs on the orchestrator that created it', () => {
+describe('#1598 — a routine runs on the agent runtime that created it', () => {
   it('passes the stored agentSlug to the resolver on every fire', async () => {
-    const hr = makeStubOrchestrator({ answerText: 'from hr' });
+    const hr = makeStubAgentRuntime({ answerText: 'from hr' });
     const asked: Array<string | null> = [];
     const h = makeHarness({
-      getOrchestrator: (slug) => {
+      getAgentRuntime: (slug) => {
         asked.push(slug);
-        return slug === 'hr' ? hr.orchestrator : undefined;
+        return slug === 'hr' ? hr.agentRuntime : undefined;
       },
     });
     const routine = await h.runner.createRoutine({ ...baseInput, agentSlug: 'hr' });
@@ -1623,10 +1623,10 @@ describe('#1598 — a routine runs on the orchestrator that created it', () => {
     assert.equal(hr.calls.length, 1);
   });
 
-  it('an orchestrator that no longer exists records an error run, never a wider one', async () => {
-    const wide = makeStubOrchestrator({ answerText: 'from the ungated bundle' });
+  it('an agent runtime that no longer exists records an error run, never a wider one', async () => {
+    const wide = makeStubAgentRuntime({ answerText: 'from the ungated bundle' });
     const h = makeHarness({
-      getOrchestrator: (slug) => (slug === null ? wide.orchestrator : undefined),
+      getAgentRuntime: (slug) => (slug === null ? wide.agentRuntime : undefined),
     });
     const routine = await h.runner.createRoutine({ ...baseInput, agentSlug: 'deleted-agent' });
     await h.scheduler.fire(routine.id);
@@ -1634,13 +1634,13 @@ describe('#1598 — a routine runs on the orchestrator that created it', () => {
     assert.equal(wide.calls.length, 0);
   });
 
-  it('a routine without an owner (pre-0005) asks for the standard orchestrator (null)', async () => {
+  it('a routine without an owner (pre-0005) asks for the standard agent runtime (null)', async () => {
     const asked: Array<string | null> = [];
-    const std = makeStubOrchestrator();
+    const std = makeStubAgentRuntime();
     const h = makeHarness({
-      getOrchestrator: (slug) => {
+      getAgentRuntime: (slug) => {
         asked.push(slug);
-        return std.orchestrator;
+        return std.agentRuntime;
       },
     });
     const routine = await h.runner.createRoutine(baseInput);
@@ -1652,9 +1652,9 @@ describe('#1598 — a routine runs on the orchestrator that created it', () => {
 
 
 describe('#1746 / #1747 / #1748 — run control: cancel, timeout signal, one run at a time', () => {
-  /** An orchestrator whose turn waits until the test releases it. */
-  function gatedOrchestrator(): {
-    orchestrator: OrchestratorLike;
+  /** An agent runtime whose turn waits until the test releases it. */
+  function gatedAgentRuntime(): {
+    agentRuntime: AgentRuntimeLike;
     started: Promise<void>;
     release: () => void;
     seenSignals: Array<AbortSignal | undefined>;
@@ -1670,7 +1670,7 @@ describe('#1746 / #1747 / #1748 — run control: cancel, timeout signal, one run
     });
     const seenSignals: Array<AbortSignal | undefined> = [];
     let calls = 0;
-    const orchestrator: OrchestratorLike = {
+    const agentRuntime: AgentRuntimeLike = {
       async runTurn(): Promise<ChatTurnResult> {
         calls += 1;
         seenSignals.push(turnContext.current()?.abortSignal);
@@ -1679,13 +1679,13 @@ describe('#1746 / #1747 / #1748 — run control: cancel, timeout signal, one run
         return { answer: 'late answer', toolCalls: 0, iterations: 1 };
       },
     };
-    return { orchestrator, started, release, seenSignals, runTurnCalls: () => calls };
+    return { agentRuntime, started, release, seenSignals, runTurnCalls: () => calls };
   }
 
   it('a pause during a run records `cancelled`, stops the turn signal and delivers nothing', async () => {
-    const gated = gatedOrchestrator();
+    const gated = gatedAgentRuntime();
     const sender = new StubSender();
-    const h = makeHarness({ orchestrator: gated.orchestrator, sender });
+    const h = makeHarness({ agentRuntime: gated.agentRuntime, sender });
     const routine = await h.runner.createRoutine(baseInput);
 
     const run = h.scheduler.fire(routine.id);
@@ -1704,9 +1704,9 @@ describe('#1746 / #1747 / #1748 — run control: cancel, timeout signal, one run
   });
 
   it('a delete during a run writes no run row (its history went with it) and delivers nothing', async () => {
-    const gated = gatedOrchestrator();
+    const gated = gatedAgentRuntime();
     const sender = new StubSender();
-    const h = makeHarness({ orchestrator: gated.orchestrator, sender });
+    const h = makeHarness({ agentRuntime: gated.agentRuntime, sender });
     const routine = await h.runner.createRoutine(baseInput);
 
     const run = h.scheduler.fire(routine.id);
@@ -1721,9 +1721,9 @@ describe('#1746 / #1747 / #1748 — run control: cancel, timeout signal, one run
   });
 
   it('a routine paused elsewhere while the turn ran is not delivered (status re-read before delivery)', async () => {
-    const gated = gatedOrchestrator();
+    const gated = gatedAgentRuntime();
     const sender = new StubSender();
-    const h = makeHarness({ orchestrator: gated.orchestrator, sender });
+    const h = makeHarness({ agentRuntime: gated.agentRuntime, sender });
     const routine = await h.runner.createRoutine(baseInput);
 
     const run = h.runner.triggerRoutineNow(routine.id, OWNER_SCOPE);
@@ -1739,8 +1739,8 @@ describe('#1746 / #1747 / #1748 — run control: cancel, timeout signal, one run
   });
 
   it('a manual run while one is in flight is refused; a cron firing then is skipped', async () => {
-    const gated = gatedOrchestrator();
-    const h = makeHarness({ orchestrator: gated.orchestrator });
+    const gated = gatedAgentRuntime();
+    const h = makeHarness({ agentRuntime: gated.agentRuntime });
     const routine = await h.runner.createRoutine(baseInput);
 
     const first = h.runner.triggerRoutineNow(routine.id, OWNER_SCOPE);
@@ -1759,13 +1759,13 @@ describe('#1746 / #1747 / #1748 — run control: cancel, timeout signal, one run
   });
 
   it('#2339 — run_now answers at once, refuses a second start, and runs outside the asking turn', async () => {
-    const gated = gatedOrchestrator();
-    const h = makeHarness({ orchestrator: gated.orchestrator });
+    const gated = gatedAgentRuntime();
+    const h = makeHarness({ agentRuntime: gated.agentRuntime });
     const routine = await h.runner.createRoutine(baseInput);
     const asking = new AsyncLocalStorage<string>();
     let seenAsking: string | undefined = 'unset';
-    const runTurn = gated.orchestrator.runTurn.bind(gated.orchestrator);
-    gated.orchestrator.runTurn = (...args) => {
+    const runTurn = gated.agentRuntime.runTurn.bind(gated.agentRuntime);
+    gated.agentRuntime.runTurn = (...args) => {
       seenAsking = asking.getStore();
       return runTurn(...args);
     };
@@ -1831,8 +1831,8 @@ describe('#1746 / #1747 / #1748 — run control: cancel, timeout signal, one run
   });
 
   it('#2339 — two run_now calls at once: the second is refused, only one turn runs', async () => {
-    const gated = gatedOrchestrator();
-    const h = makeHarness({ orchestrator: gated.orchestrator });
+    const gated = gatedAgentRuntime();
+    const h = makeHarness({ agentRuntime: gated.agentRuntime });
     const routine = await h.runner.createRoutine(baseInput);
     const results = await Promise.allSettled([
       h.runner.startManualRun(routine.id, OWNER_SCOPE),
@@ -1852,7 +1852,7 @@ describe('#1746 / #1747 / #1748 — run control: cancel, timeout signal, one run
     const r1 = await gone.runner.createRoutine(baseInput);
     await assert.rejects(gone.runner.startManualRun(r1.id, OWNER_SCOPE), (err: Error) =>
       err.name === 'ToolRefusalError' && /was deleted/.test(err.message));
-    const noChat = makeHarness({ getOrchestrator: () => undefined });
+    const noChat = makeHarness({ getAgentRuntime: () => undefined });
     const r2 = await noChat.runner.createRoutine(baseInput);
     await assert.rejects(noChat.runner.startManualRun(r2.id, OWNER_SCOPE), (err: Error) =>
       err.name === 'ToolRefusalError' && /no chat agent/.test(err.message));
@@ -1860,8 +1860,8 @@ describe('#1746 / #1747 / #1748 — run control: cancel, timeout signal, one run
   });
 
   it('a manual run hands the turn an abort signal (its timeout), like a scheduled one', async () => {
-    const gated = gatedOrchestrator();
-    const h = makeHarness({ orchestrator: gated.orchestrator });
+    const gated = gatedAgentRuntime();
+    const h = makeHarness({ agentRuntime: gated.agentRuntime });
     const routine = await h.runner.createRoutine(baseInput);
     const run = h.runner.triggerRoutineNow(routine.id, OWNER_SCOPE);
     await gated.started;
@@ -1895,7 +1895,7 @@ describe('#1763 — a routine on an agent whose tool loop runs outside the kerne
   it('runs through the agent chat agent, delivers its published answer as-is and records unknown counts', async () => {
     let runTurnCalls = 0;
     const chatInputs: ChatTurnInput[] = [];
-    const orchestrator: OrchestratorLike = {
+    const agentRuntime: AgentRuntimeLike = {
       runTurn(): Promise<ChatTurnResult> {
         runTurnCalls += 1;
         return Promise.reject(new Error('claude-cli provider supports only forced single-tool structured output'));
@@ -1906,12 +1906,12 @@ describe('#1763 — a routine on an agent whose tool loop runs outside the kerne
       },
     };
     const sender = new StubSender();
-    const h = makeHarness({ orchestrator, sender });
+    const h = makeHarness({ agentRuntime, sender });
     const routine = await h.runner.createRoutine(baseInput);
 
     await h.runner.triggerRoutineNow(routine.id, OWNER_SCOPE);
 
-    assert.equal(runTurnCalls, 0, 'the tool-less in-process orchestrator is never used');
+    assert.equal(runTurnCalls, 0, 'the tool-less in-process agent runtime is never used');
     assert.equal(chatInputs.length, 1);
     assert.equal(chatInputs[0]!.sessionScope, `routine:${routine.id}`);
     assert.equal(chatInputs[0]!.userId, USER);
@@ -1994,13 +1994,13 @@ describe('#1744 / #1745 — a routine is bound to its agent by id', () => {
 describe('#1770 / #1771 / #1772 — a routine turn is unattended and outside any routines principal', () => {
   it('runs unattended with its time, and without the clicking turn\'s principal (no manage_routine)', async () => {
     const seen: Array<{ input: ChatTurnInput; principal: unknown }> = [];
-    const orchestrator: OrchestratorLike = {
+    const agentRuntime: AgentRuntimeLike = {
       runTurn(input: ChatTurnInput): Promise<ChatTurnResult> {
         seen.push({ input, principal: routineTurnContext.current() });
         return Promise.resolve({ answer: 'ok', toolCalls: 0, iterations: 1 });
       },
     };
-    const h = makeHarness({ orchestrator });
+    const h = makeHarness({ agentRuntime });
     const routine = await h.runner.createRoutine({ ...baseInput, timezone: 'Europe/Berlin' });
 
     // A smart-card "run now" inside a chat turn that carries a routines principal.
@@ -2018,9 +2018,9 @@ describe('#1770 / #1771 / #1772 — a routine turn is unattended and outside any
 
 describe('#1759 / #1760 / #1761 — template run outcomes', () => {
   it('a static-only template delivers its text without running a turn', async () => {
-    const stub = makeStubOrchestrator();
+    const stub = makeStubAgentRuntime();
     const sender = new StubSender();
-    const h = makeHarness({ orchestrator: stub.orchestrator, agentCallsRef: stub.calls, sender });
+    const h = makeHarness({ agentRuntime: stub.agentRuntime, agentCallsRef: stub.calls, sender });
     const routine = await h.runner.createRoutine({
       ...baseInput,
       outputTemplate: { format: 'markdown', sections: [{ kind: 'static-markdown', text: 'Stand-up in 5 Minuten.' }] },
@@ -2032,9 +2032,9 @@ describe('#1759 / #1760 / #1761 — template run outcomes', () => {
   });
 
   it('an answer of [[nothing]] ends the run silent, with nothing delivered', async () => {
-    const stub = makeStubOrchestrator({ answerText: '[[nothing]]' });
+    const stub = makeStubAgentRuntime({ answerText: '[[nothing]]' });
     const sender = new StubSender();
-    const h = makeHarness({ orchestrator: stub.orchestrator, agentCallsRef: stub.calls, sender });
+    const h = makeHarness({ agentRuntime: stub.agentRuntime, agentCallsRef: stub.calls, sender });
     const routine = await h.runner.createRoutine({
       ...baseInput,
       outputTemplate: { format: 'markdown', sections: [{ kind: 'narrative-slot', id: 'intro' }] },
@@ -2046,9 +2046,9 @@ describe('#1759 / #1760 / #1761 — template run outcomes', () => {
   });
 
   it('records template problems on a delivered run and keeps the slots the model did write', async () => {
-    const stub = makeStubOrchestrator({ answerText: '{"slots":{"intro":"Hallo"}}' });
+    const stub = makeStubAgentRuntime({ answerText: '{"slots":{"intro":"Hallo"}}' });
     const sender = new StubSender();
-    const h = makeHarness({ orchestrator: stub.orchestrator, agentCallsRef: stub.calls, sender });
+    const h = makeHarness({ agentRuntime: stub.agentRuntime, agentCallsRef: stub.calls, sender });
     const routine = await h.runner.createRoutine({
       ...baseInput,
       outputTemplate: {
@@ -2074,7 +2074,7 @@ describe('#1776 — what a routine run cost', () => {
     const { addMeteredCost } = await import('@idaria/usage-telemetry');
     const booked: Array<{ id: string; cost: number }> = [];
     let fail = false;
-    const orchestrator: OrchestratorLike = {
+    const agentRuntime: AgentRuntimeLike = {
       runTurn(): Promise<ChatTurnResult> {
         addMeteredCost(0.25);
         if (fail) return Promise.reject(new Error('provider down'));
@@ -2090,7 +2090,7 @@ describe('#1776 — what a routine run cost', () => {
       store: store as unknown as RoutineStore,
       runsStore: runsStore as unknown as RoutineRunsStore,
       scheduler,
-      getOrchestrator: () => orchestrator,
+      getAgentRuntime: () => agentRuntime,
       senderRegistry,
       bookManualRunCost: (id, cost) => {
         booked.push({ id, cost });
@@ -2117,12 +2117,12 @@ describe('#1776 — what a routine run cost', () => {
 describe('review fixes — withheld answers and the pause reason', () => {
   it('CLI path: a withheld slot answer goes out as the notice, never as the rendered template or card', async () => {
     const notice = { text: 'Diese Antwort wurde zurückgehalten.', speaker: { kind: 'system' as const }, systemNotice: { kind: 'identity_guard', text: 'Diese Antwort wurde zurückgehalten.' } };
-    const orchestrator: OrchestratorLike = {
+    const agentRuntime: AgentRuntimeLike = {
       runTurn: () => Promise.reject(new Error('not on the CLI path')),
       chat: () => Promise.resolve(notice as unknown as SemanticAnswer),
     };
     const sender = new StubSender();
-    const h = makeHarness({ orchestrator, sender });
+    const h = makeHarness({ agentRuntime, sender });
     const routine = await h.runner.createRoutine({
       ...baseInput,
       outputTemplate: {
@@ -2144,14 +2144,14 @@ describe('review fixes — withheld answers and the pause reason', () => {
     let release: () => void = () => {};
     let started: () => void = () => {};
     const startedP = new Promise<void>((r) => (started = r));
-    const orchestrator: OrchestratorLike = {
+    const agentRuntime: AgentRuntimeLike = {
       runTurn: async () => {
         started();
         await new Promise<void>((r) => (release = r));
         return { answer: 'x', toolCalls: 0, iterations: 1 };
       },
     };
-    const h = makeHarness({ orchestrator });
+    const h = makeHarness({ agentRuntime });
     const routine = await h.runner.createRoutine({ ...baseInput, agentSlug: 'seo', agentId: 'a1' });
     const run = h.runner.triggerRoutineNow(routine.id, OWNER_SCOPE);
     await startedP;
@@ -2165,7 +2165,7 @@ describe('review fixes — withheld answers and the pause reason', () => {
 
 describe('#1766 — an empty answer is checked before the AI disclosure is folded in', () => {
   it('fails the run instead of delivering a disclosure line alone', async () => {
-    const orchestrator: OrchestratorLike = {
+    const agentRuntime: AgentRuntimeLike = {
       runTurn: () =>
         Promise.resolve({
           answer: '   ',
@@ -2175,7 +2175,7 @@ describe('#1766 — an empty answer is checked before the AI disclosure is folde
         } as unknown as ChatTurnResult),
     };
     const sender = new StubSender();
-    const h = makeHarness({ orchestrator, sender });
+    const h = makeHarness({ agentRuntime, sender });
     const routine = await h.runner.createRoutine(baseInput);
     await h.runner.triggerRoutineNow(routine.id, OWNER_SCOPE);
     assert.equal(sender.calls.length, 0);
@@ -2184,7 +2184,7 @@ describe('#1766 — an empty answer is checked before the AI disclosure is folde
   });
 });
 describe('RoutineRunner — MCP identity of a run (#1907, ADR-0206)', () => {
-  function observingOrchestrator(seen: Array<{ key?: string; unattended?: boolean; kernel?: boolean }>): OrchestratorLike {
+  function observingAgentRuntime(seen: Array<{ key?: string; unattended?: boolean; kernel?: boolean }>): AgentRuntimeLike {
     return {
       async runTurn(): Promise<ChatTurnResult> {
         const ctx = turnContext.current();
@@ -2202,7 +2202,7 @@ describe('RoutineRunner — MCP identity of a run (#1907, ADR-0206)', () => {
   it("runs as the owner's recorded MCP identity, unattended, on both branches", async () => {
     for (const outputTemplate of [null, TEMPLATE_FOR_IDENTITY]) {
       const seen: Array<{ key?: string; unattended?: boolean; kernel?: boolean }> = [];
-      const h = makeHarness({ orchestrator: observingOrchestrator(seen) });
+      const h = makeHarness({ agentRuntime: observingAgentRuntime(seen) });
       const routine = await h.runner.createRoutine({
         ...baseInput,
         outputTemplate,
@@ -2219,7 +2219,7 @@ describe('RoutineRunner — MCP identity of a run (#1907, ADR-0206)', () => {
 
   it('a routine without a recorded identity runs with none', async () => {
     const seen: Array<{ key?: string; unattended?: boolean; kernel?: boolean }> = [];
-    const h = makeHarness({ orchestrator: observingOrchestrator(seen) });
+    const h = makeHarness({ agentRuntime: observingAgentRuntime(seen) });
     const routine = await h.runner.createRoutine(baseInput);
     await turnContext.run(
       { turnId: 'other-turn', turnDate: '2026-11-26', mcpUserKey: 'someone-else' },
@@ -2251,7 +2251,7 @@ describe('#1753 / #1757 / #1765 — cleanup', () => {
       store: store as unknown as RoutineStore,
       runsStore: new InMemoryRoutineRunsStore() as unknown as RoutineRunsStore,
       scheduler: new StubScheduler(),
-      getOrchestrator: () => makeStubOrchestrator().orchestrator,
+      getAgentRuntime: () => makeStubAgentRuntime().agentRuntime,
       senderRegistry,
       purgeTranscripts: (scope) => {
         purged.push(scope);

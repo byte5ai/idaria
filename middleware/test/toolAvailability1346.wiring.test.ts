@@ -1,6 +1,6 @@
 /**
  * #1346 / #1086 — the per-turn `isAvailable` predicate must survive every hop
- * between the place it is declared and the registry the orchestrator reads.
+ * between the place it is declared and the registry the agent runtime reads.
  *
  * The behaviour tests (`toolAvailability1346.test.ts`,
  * `turnBoundToolsAvailability.test.ts`) register straight on the registry or
@@ -28,7 +28,7 @@ describe('#1346 — isAvailable is forwarded into the native-tool registry', () 
   });
 
   it('the registry keeps it on both register paths (nativeToolRegistry.ts)', () => {
-    const src = read('packages', 'harness-orchestrator', 'src', 'nativeToolRegistry.ts');
+    const src = read('packages', 'harness-agent-runtime', 'src', 'nativeToolRegistry.ts');
     const matches = src.match(FORWARD) ?? [];
     assert.equal(matches.length, 2, 'register() and registerHandler() must store isAvailable');
   });

@@ -1,0 +1,24 @@
+{
+  "name": "@idaria/orchestrator-extras",
+  "version": "0.3.1",
+  "private": true,
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "description": "Agent-runtime-extras tool-set for idaria. Bundles ContextRetriever (pre-turn KG/embedding lookup), FactExtractor (LLM-driven KG ingest from chat turns), TopicDetector (per-message embedding-similarity routing), and GraphBackfill (offline graph-evidence catch-up). Consumes the kernel capabilities knowledgeGraph + entityRefBus + embeddingClient + memoryStore via ctx.services.get instead of direct construction.",
+  "license": "MIT",
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "@idaria/embeddings": "*",
+    "@idaria/llm-provider": "*",
+    "@idaria/plugin-api": "*",
+    "@idaria/usage-telemetry": "*",
+    "pg": "^8.13.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

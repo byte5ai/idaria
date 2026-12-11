@@ -25,7 +25,7 @@ import { endAndDisconnect, probePgTest } from '../_helpers/pgTestDb.js';
 
 import { runGraphMigrations } from '../../packages/harness-knowledge-graph-neon/src/migrator.js';
 import { runMemoryMigrations } from '../../packages/harness-memory-postgres/src/migrator.js';
-import { runMultiOrchestratorMigrations } from '../../packages/harness-orchestrator/src/registry/migrator.js';
+import { applyCoreMigrations } from '../../packages/harness-agent-runtime/src/registry/migrator.js';
 import { runAuthMigrations } from '../../src/auth/migrator.js';
 import { runConductorMigrations } from '../../src/conductor/migrator.js';
 import { runRoutineMigrations } from '../../src/plugins/routines/migrator.js';
@@ -53,7 +53,7 @@ const CORE_MIGRATIONS_DIR = join(MIDDLEWARE, 'migrations');
 /** Every series through its real runner, in boot order (core before the knowledge graph). */
 async function migrateLikeBoot(pool: Pool): Promise<void> {
   const quiet = (): void => undefined;
-  await runMultiOrchestratorMigrations(pool, quiet, CORE_MIGRATIONS_DIR);
+  await applyCoreMigrations(pool, quiet, CORE_MIGRATIONS_DIR);
   await runGraphMigrations(pool, quiet);
   await runMemoryMigrations(pool, quiet);
   await runAuthMigrations(pool, quiet);
@@ -219,7 +219,7 @@ describe('ADR-0362 instance migration on Postgres', { skip: !pgAvailable }, () =
        INSERT INTO graph_nodes (external_id, type, scope, properties) VALUES
          ('session:@omadia/channel-api::c1', 'Session', '@omadia/channel-api::c1', '{"scope":"@omadia/channel-api::c1","omadiaUserId":"u1"}');
        INSERT INTO memory_files (virtual_path, content, size_bytes) VALUES
-         ('/memories/orchestrators/mira/plugins/@omadia/x/n.md', 'hello', 5),
+         ('/memories/private/mira/plugins/@omadia/x/n.md', 'hello', 5),
          ('/memories/agents/@omadia/x/legacy.md', 'old', 3),
          ('/memories/sessions/omadia-channel-api-c1/2026-11-01.md', 'transcript', 10),
          ('/memories/_plugin-trees/pairings.json', '{"pluginId":"@omadia/channel-telegram"}', 39);
@@ -386,7 +386,7 @@ describe('ADR-0362 instance migration on Postgres', { skip: !pgAvailable }, () =
     });
     assert.deepEqual(
       (await admin.query<{ virtual_path: string }>(`SELECT virtual_path FROM memory_files`)).rows.map((r) => r.virtual_path).sort(),
-      ['/memories/_plugin-trees/pairings.json', '/memories/agents/@idaria/x/legacy.md', '/memories/orchestrators/mira/plugins/@idaria/x/n.md', '/memories/sessions/idaria-channel-api-c1/2026-11-01.md'].sort(),
+      ['/memories/_plugin-trees/pairings.json', '/memories/agents/@idaria/x/legacy.md', '/memories/private/mira/plugins/@idaria/x/n.md', '/memories/sessions/idaria-channel-api-c1/2026-11-01.md'].sort(),
     );
     assert.deepEqual(await one(`SELECT content FROM memory_files WHERE virtual_path LIKE '%pairings.json'`), { content: '{"pluginId":"@idaria/channel-telegram"}' });
     // Discretion: a memory file's labels follow it to the new path, turn keys stay, source labels name the new id.

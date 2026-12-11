@@ -39,7 +39,7 @@ import type {
   SoftClaim,
   FactCheckPrivacy,
 } from '../packages/harness-fact-check/src/index.js';
-import { summarise } from '../packages/harness-orchestrator/src/factCheckVerdicts.js';
+import { summarise } from '../packages/harness-agent-runtime/src/factCheckVerdicts.js';
 import { composeFactCheckBlockedText } from '../packages/harness-channel-sdk/src/factCheckBlocked.js';
 
 // --- fixtures -----------------------------------------------------------
@@ -429,7 +429,7 @@ describe('pipeline — a repaired extraction is checked like any other', () => {
 
   it('each attempt is a fresh, forced record_claims call — no tool results, no turn history', async () => {
     // The agent's turn and its tools are re-run by neither attempt (the
-    // end-to-end proof against the real orchestrator is in
+    // end-to-end proof against the real agent runtime is in
     // `factCheckExtractorRepairEgress.test.ts`); here: the repair carries no
     // tool result and no prior turn, only the extraction prompt.
     const run = pipelineOver([call({ claims: 7 }), VALID], (c) => ({

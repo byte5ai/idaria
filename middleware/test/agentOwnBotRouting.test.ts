@@ -23,10 +23,10 @@ import { InMemoryNudgeRegistry } from '@idaria/plugin-api';
 import type { EntityRefBus, KnowledgeGraph, MemoryStore } from '@idaria/plugin-api';
 import type { AgentSelectionService } from '@idaria/channel-sdk';
 
-import type { OrchestratorDeps } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
-import type { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import type { AgentRow, ConfigSnapshot, ConfigStore } from '../packages/harness-orchestrator/src/registry/configStore.js';
-import { OrchestratorRegistry } from '../packages/harness-orchestrator/src/registry/index.js';
+import type { AgentRuntimeDeps } from '../packages/harness-agent-runtime/src/buildAgentRuntime.js';
+import type { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
+import type { AgentRow, ConfigSnapshot, ConfigStore } from '../packages/harness-agent-runtime/src/registry/configStore.js';
+import { AgentRuntimeRegistry } from '../packages/harness-agent-runtime/src/registry/index.js';
 import { ChannelResolver, markKernelBuilt } from './_helpers/kernelBuiltHoldersSrc.js';
 
 const MIRA_ID = '0b6f4c6e-1111-4c4a-b3e6-0b51c89c4f01';
@@ -51,7 +51,7 @@ function fakeNativeToolRegistry(): NativeToolRegistry {
   } as unknown as NativeToolRegistry;
 }
 
-function deps(): OrchestratorDeps {
+function deps(): AgentRuntimeDeps {
   return {
     provider: {} as LlmProvider,
     knowledgeGraph: {} as KnowledgeGraph,
@@ -107,7 +107,7 @@ function recordingSelection(): AgentSelectionService & { calls: number } {
 }
 
 async function resolverFor(snap: ConfigSnapshot, selection?: AgentSelectionService): Promise<ChannelResolver> {
-  const registry = new OrchestratorRegistry(
+  const registry = new AgentRuntimeRegistry(
     { loadSnapshot: () => Promise.resolve(snap) } as unknown as ConfigStore,
     deps(),
     { defaultRuntimeConfig: { model: 'm', maxTokens: 100, maxToolIterations: 4 } },

@@ -35,8 +35,8 @@ describe('memoryPurge (scratch helpers)', () => {
 
   beforeEach(async () => {
     store = new InMemoryMemoryStore();
-    await store.createFile('/memories/orchestrators/a/x.md', 'a-content');
-    await store.createFile('/memories/orchestrators/b/y.md', 'b-content');
+    await store.createFile('/memories/private/a/x.md', 'a-content');
+    await store.createFile('/memories/private/b/y.md', 'b-content');
     await store.createFile('/memories/_rules/r.md', 'rule-content');
   });
 
@@ -73,10 +73,10 @@ describe('memoryPurge (scratch helpers)', () => {
     const deleted = await purgeMemory(store, 'agent', 'a');
     assert.equal(deleted, 1);
 
-    assert.equal(await store.fileExists('/memories/orchestrators/a/x.md'), false);
-    assert.equal(await store.directoryExists('/memories/orchestrators/a'), false);
+    assert.equal(await store.fileExists('/memories/private/a/x.md'), false);
+    assert.equal(await store.directoryExists('/memories/private/a'), false);
     // b + _rules untouched.
-    assert.equal(await store.fileExists('/memories/orchestrators/b/y.md'), true);
+    assert.equal(await store.fileExists('/memories/private/b/y.md'), true);
     assert.equal(await store.fileExists('/memories/_rules/r.md'), true);
   });
 
@@ -90,14 +90,14 @@ describe('memoryPurge (scratch helpers)', () => {
 
   it("axis 'all' without reseed removes agents but keeps _rules", async () => {
     const preview = await previewMemoryPurge(store, 'all');
-    // orchestrators (parent of a + b) counts once; _rules protected.
+    // private (parent of a + b) counts once; _rules protected.
     assert.equal(preview, 1);
 
     const deleted = await purgeMemory(store, 'all');
     assert.equal(deleted, 1);
 
-    assert.equal(await store.fileExists('/memories/orchestrators/a/x.md'), false);
-    assert.equal(await store.fileExists('/memories/orchestrators/b/y.md'), false);
+    assert.equal(await store.fileExists('/memories/private/a/x.md'), false);
+    assert.equal(await store.fileExists('/memories/private/b/y.md'), false);
     // Seed survives.
     assert.equal(await store.fileExists('/memories/_rules/r.md'), true);
   });
@@ -112,12 +112,12 @@ describe('memoryPurge (scratch helpers)', () => {
 
     const options = { reseedEntries: ['_rules'] };
     const preview = await previewMemoryPurge(store, 'all', undefined, options);
-    assert.equal(preview, 2); // orchestrators + _rules
+    assert.equal(preview, 2); // private + _rules
 
     const deleted = await purgeMemory(store, 'all', undefined, options);
     assert.equal(deleted, preview, 'the purge deletes exactly what the preview counted');
 
-    assert.equal(await store.fileExists('/memories/orchestrators/a/x.md'), false);
+    assert.equal(await store.fileExists('/memories/private/a/x.md'), false);
     assert.equal(await store.fileExists('/memories/_rules/r.md'), false);
     for (const kept of [
       '/memories/chat-sessions/u1/tabs.json',
@@ -165,8 +165,8 @@ describe('memoryPurge (scratch helpers)', () => {
     const deleted = await purgeMemory(store, 'user', 'teams~someone');
     assert.equal(deleted, 0);
 
-    assert.equal(await store.fileExists('/memories/orchestrators/a/x.md'), true);
-    assert.equal(await store.fileExists('/memories/orchestrators/b/y.md'), true);
+    assert.equal(await store.fileExists('/memories/private/a/x.md'), true);
+    assert.equal(await store.fileExists('/memories/private/b/y.md'), true);
     assert.equal(await store.fileExists('/memories/_rules/r.md'), true);
   });
 
@@ -208,7 +208,7 @@ describe('memoryPurge (scratch helpers)', () => {
       true,
       'the same key under a different axis is a different partition',
     );
-    assert.equal(await store.fileExists('/memories/orchestrators/a/x.md'), true);
+    assert.equal(await store.fileExists('/memories/private/a/x.md'), true);
     assert.equal(await store.fileExists('/memories/_rules/r.md'), true);
   });
 
@@ -269,14 +269,14 @@ describe('memoryPurge (scratch helpers)', () => {
   it("axis 'agent' takes the agent's whole context forest with it", async () => {
     await seedContexts();
 
-    // /memories/orchestrators/a + /memories/contexts/a.
+    // /memories/private/a + /memories/contexts/a.
     const preview = await previewMemoryPurge(store, 'agent', 'a');
     assert.equal(preview, 2);
     assert.equal(await purgeMemory(store, 'agent', 'a'), 2);
 
     assert.equal(await store.directoryExists('/memories/contexts/a'), false);
     assert.equal(
-      await store.directoryExists('/memories/orchestrators/a'),
+      await store.directoryExists('/memories/private/a'),
       false,
     );
     // Agent b keeps both of its trees — including its half of team ALPHA.
@@ -284,19 +284,19 @@ describe('memoryPurge (scratch helpers)', () => {
       await store.fileExists(`/memories/contexts/b/team/${TEAM_KEY}/note.md`),
       true,
     );
-    assert.equal(await store.fileExists('/memories/orchestrators/b/y.md'), true);
+    assert.equal(await store.fileExists('/memories/private/b/y.md'), true);
   });
 
   it("axis 'all' sweeps contexts up without naming it", async () => {
     await seedContexts();
 
-    // orchestrators + contexts; _rules still protected.
+    // private + contexts; _rules still protected.
     const preview = await previewMemoryPurge(store, 'all');
     assert.equal(preview, 2);
     assert.equal(await purgeMemory(store, 'all'), 2);
 
     assert.equal(await store.directoryExists('/memories/contexts'), false);
-    assert.equal(await store.directoryExists('/memories/orchestrators'), false);
+    assert.equal(await store.directoryExists('/memories/private'), false);
     assert.equal(await store.fileExists('/memories/_rules/r.md'), true);
   });
 });

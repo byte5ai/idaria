@@ -114,7 +114,7 @@ export const BOUNDED_GRAPH_SERVICE_NAMES: ReadonlySet<string> = new Set([
   // viewer id and `recluster` rebuilds every account's topics. Kernel-only.
   TOPIC_CLUSTERING_SERVICE_NAME,
   // ADR-0257 — plugins publish the refs their tools saw; collecting another
-  // turn's refs is the orchestrator's.
+  // turn's refs is the agent runtime's.
   ENTITY_REF_BUS_SERVICE_NAME,
 ]);
 
@@ -832,7 +832,7 @@ type TreeAccess = 'none' | 'read' | 'own';
 
 /**
  * The access to `tree` (lower-cased: a case-insensitive filesystem store
- * resolves `Orchestrators` to the private tree). `core` and the `_*` trees
+ * resolves `Private` to the private tree). `core` and the `_*` trees
  * (operator-seeded: `_rules`, `_brand`) are read-only; a declared tree is the
  * plugin's own; every other tree is another plugin's or nobody's.
  */
@@ -1176,7 +1176,7 @@ export function boundTopicClustering(pluginId: string): TopicClusteringService {
  * ADR-0257 — the bounded `entityRefBus@1`: `publish` passes (the bus tags the
  * ref with the turn the call runs in, and drops it outside a turn).
  * `beginCollection` takes any turn id and would hand the caller every ref of
- * another user's turn: kernel-only, the orchestrator collects.
+ * another user's turn: kernel-only, the agent runtime collects.
  */
 export function boundEntityRefBus(bus: EntityRefBus, pluginId: string): EntityRefBus {
   return Object.freeze({

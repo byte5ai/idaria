@@ -17,14 +17,14 @@ import type { ChatStreamEvent } from '../packages/harness-channel-sdk/src/chatAg
 import {
   PROMPT_MASK_BLOCKED_ANSWER,
   SECURITY_QUARANTINE_NOTICE,
-} from '../packages/harness-orchestrator/src/orchestrator.js';
-import { mergePrivacyReceipts } from '../packages/harness-orchestrator/src/requestReceipts.js';
+} from '../packages/harness-agent-runtime/src/agentRuntime.js';
+import { mergePrivacyReceipts } from '../packages/harness-agent-runtime/src/requestReceipts.js';
 import {
   APPROVED,
   BLOCKED,
   SILENT,
   failingPipeline,
-  stubOrchestrator,
+  stubAgentRuntime,
   verdicts,
 } from './_helpers/factCheckEgressStub.js';
 import { FactCheckService } from './_helpers/kernelBuiltHoldersSrc.js';
@@ -57,13 +57,13 @@ const DELTA: ChatStreamEvent = { type: 'text_delta', text: 'Die Rechnung' } as C
 
 describe('FactCheckService.chatStream — privacy egress', () => {
   it('holds done until the inner stream is drained and verified, then emits done with the receipt and the fact check event', async () => {
-    const { orchestrator, state } = stubOrchestrator({ stream: [DELTA, DONE], handOver: true, privacyActive: true });
+    const { agentRuntime, state } = stubAgentRuntime({ stream: [DELTA, DONE], handOver: true, privacyActive: true });
     const { pipeline, inputs, onVerify } = verdicts([APPROVED]);
     let innerClosedAtVerify: boolean | undefined;
     onVerify.hook = () => {
       innerClosedAtVerify = state.streamClosed;
     };
-    const service = new FactCheckService({ orchestrator, pipeline, enabled: true, mode: 'shadow', log: SILENT });
+    const service = new FactCheckService({ agentRuntime, pipeline, enabled: true, mode: 'shadow', log: SILENT });
 
     const events = await collect(service.chatStream({ userMessage: 'frage' }));
 
@@ -84,9 +84,9 @@ describe('FactCheckService.chatStream — privacy egress', () => {
       { ...DONE, degraded: true } as ChatStreamEvent,
       { ...DONE, pendingClarifyingQuestion: { question: 'Welche?', options: [] } } as unknown as ChatStreamEvent,
     ]) {
-      const { orchestrator, state } = stubOrchestrator({ stream: [special], handOver: true, privacyActive: true });
+      const { agentRuntime, state } = stubAgentRuntime({ stream: [special], handOver: true, privacyActive: true });
       const { pipeline, inputs } = verdicts([APPROVED]);
-      const service = new FactCheckService({ orchestrator, pipeline, enabled: true, mode: 'shadow', log: SILENT });
+      const service = new FactCheckService({ agentRuntime, pipeline, enabled: true, mode: 'shadow', log: SILENT });
 
       const events = await collect(service.chatStream({ userMessage: 'frage' }));
 
@@ -98,14 +98,14 @@ describe('FactCheckService.chatStream — privacy egress', () => {
   });
 
   it('a continuation without a view (privacy refusal) is not verified; done still carries its receipt', async () => {
-    const { orchestrator, state } = stubOrchestrator({
+    const { agentRuntime, state } = stubAgentRuntime({
       stream: [DELTA, DONE],
       handOver: true,
       privacyActive: true,
       continuation: () => ({ wireAnswer: undefined }),
     });
     const { pipeline, inputs } = verdicts([APPROVED]);
-    const service = new FactCheckService({ orchestrator, pipeline, enabled: true, mode: 'shadow', log: SILENT });
+    const service = new FactCheckService({ agentRuntime, pipeline, enabled: true, mode: 'shadow', log: SILENT });
 
     const events = await collect(service.chatStream({ userMessage: 'frage' }));
 
@@ -118,11 +118,11 @@ describe('FactCheckService.chatStream — privacy egress', () => {
   });
 
   it('without a continuation, done goes out before verification (no shield installed)', async () => {
-    const { orchestrator } = stubOrchestrator({ stream: [DELTA, DONE], handOver: false, privacyActive: false });
+    const { agentRuntime } = stubAgentRuntime({ stream: [DELTA, DONE], handOver: false, privacyActive: false });
     const order: string[] = [];
     const { pipeline, onVerify } = verdicts([APPROVED]);
     onVerify.hook = () => order.push('verify');
-    const service = new FactCheckService({ orchestrator, pipeline, enabled: true, mode: 'shadow', log: SILENT });
+    const service = new FactCheckService({ agentRuntime, pipeline, enabled: true, mode: 'shadow', log: SILENT });
 
     for await (const event of service.chatStream({ userMessage: 'frage' })) {
       order.push(event.type);
@@ -132,9 +132,9 @@ describe('FactCheckService.chatStream — privacy egress', () => {
   });
 
   it('fails closed on the stream: an active shield without a continuation is not verified', async () => {
-    const { orchestrator } = stubOrchestrator({ stream: [DONE], handOver: false, privacyActive: true });
+    const { agentRuntime } = stubAgentRuntime({ stream: [DONE], handOver: false, privacyActive: true });
     const { pipeline, inputs } = verdicts([APPROVED]);
-    const service = new FactCheckService({ orchestrator, pipeline, enabled: true, mode: 'shadow', log: SILENT });
+    const service = new FactCheckService({ agentRuntime, pipeline, enabled: true, mode: 'shadow', log: SILENT });
 
     const events = await collect(service.chatStream({ userMessage: 'frage' }));
 
@@ -143,9 +143,9 @@ describe('FactCheckService.chatStream — privacy egress', () => {
   });
 
   it('a client that stops right after done still gets the turn finalized exactly once', async () => {
-    const { orchestrator, state } = stubOrchestrator({ stream: [DELTA, DONE], handOver: true, privacyActive: true });
+    const { agentRuntime, state } = stubAgentRuntime({ stream: [DELTA, DONE], handOver: true, privacyActive: true });
     const { pipeline } = verdicts([APPROVED]);
-    const service = new FactCheckService({ orchestrator, pipeline, enabled: true, mode: 'shadow', log: SILENT });
+    const service = new FactCheckService({ agentRuntime, pipeline, enabled: true, mode: 'shadow', log: SILENT });
 
     const events = await collect(service.chatStream({ userMessage: 'frage' }), 'done');
 
@@ -154,9 +154,9 @@ describe('FactCheckService.chatStream — privacy egress', () => {
   });
 
   it('a client that leaves before done hands nothing over and finalizes nothing twice', async () => {
-    const { orchestrator, state } = stubOrchestrator({ stream: [DELTA, DONE], handOver: true, privacyActive: true });
+    const { agentRuntime, state } = stubAgentRuntime({ stream: [DELTA, DONE], handOver: true, privacyActive: true });
     const { pipeline, inputs } = verdicts([APPROVED]);
-    const service = new FactCheckService({ orchestrator, pipeline, enabled: true, mode: 'shadow', log: SILENT });
+    const service = new FactCheckService({ agentRuntime, pipeline, enabled: true, mode: 'shadow', log: SILENT });
 
     const events = await collect(service.chatStream({ userMessage: 'frage' }), 'text_delta');
 
@@ -164,14 +164,14 @@ describe('FactCheckService.chatStream — privacy egress', () => {
     assert.equal(state.streamClosed, true, 'the inner stream was not closed');
     assert.equal(inputs.length, 0);
     // The turn never reached `done`, so it handed nothing over: the
-    // orchestrator drops its own state (see orchestratorPrivacyEgress).
+    // agent runtime drops its own state (see agentRuntimePrivacyEgress).
     assert.equal(state.continuations.length, 0);
   });
 
   it('a pipeline failure still finalizes and delivers done', async () => {
-    const { orchestrator, state } = stubOrchestrator({ stream: [DONE], handOver: true, privacyActive: true });
+    const { agentRuntime, state } = stubAgentRuntime({ stream: [DONE], handOver: true, privacyActive: true });
     const service = new FactCheckService({
-      orchestrator,
+      agentRuntime,
       pipeline: failingPipeline(),
       enabled: true,
       mode: 'shadow',
@@ -194,10 +194,10 @@ describe('FactCheckService.chatStream (enforce) — privacy egress', () => {
   const ITERATION: ChatStreamEvent = { type: 'iteration_start', iteration: 1 } as ChatStreamEvent;
 
   it('verifies through the pass’s view and puts its receipt on the released done', async () => {
-    const { orchestrator, state } = stubOrchestrator({ stream: [DELTA, DONE], handOver: true, privacyActive: true });
+    const { agentRuntime, state } = stubAgentRuntime({ stream: [DELTA, DONE], handOver: true, privacyActive: true });
     const { pipeline, inputs } = verdicts([APPROVED]);
     const service = new FactCheckService({
-      orchestrator,
+      agentRuntime,
       pipeline,
       enabled: true,
       mode: 'enforce',
@@ -218,10 +218,10 @@ describe('FactCheckService.chatStream (enforce) — privacy egress', () => {
   });
 
   it('a withheld answer keeps the pass’s receipt', async () => {
-    const { orchestrator, state } = stubOrchestrator({ stream: [DELTA, DONE], handOver: true, privacyActive: true });
+    const { agentRuntime, state } = stubAgentRuntime({ stream: [DELTA, DONE], handOver: true, privacyActive: true });
     const { pipeline } = verdicts([BLOCKED]);
     const service = new FactCheckService({
-      orchestrator,
+      agentRuntime,
       pipeline,
       enabled: true,
       mode: 'enforce',
@@ -240,9 +240,9 @@ describe('FactCheckService.chatStream (enforce) — privacy egress', () => {
   });
 
   it('the stream retry is verified through its own view; one merged receipt, one row', async () => {
-    const { orchestrator, state } = stubOrchestrator({ stream: [DELTA, DONE], handOver: true, privacyActive: true });
+    const { agentRuntime, state } = stubAgentRuntime({ stream: [DELTA, DONE], handOver: true, privacyActive: true });
     const { pipeline, inputs } = verdicts([BLOCKED, APPROVED]);
-    const service = new FactCheckService({ orchestrator, pipeline, enabled: true, mode: 'enforce', log: SILENT });
+    const service = new FactCheckService({ agentRuntime, pipeline, enabled: true, mode: 'enforce', log: SILENT });
 
     const events = await collect(service.chatStream({ userMessage: 'frage' }));
 
@@ -260,13 +260,13 @@ describe('FactCheckService.chatStream (enforce) — privacy egress', () => {
   });
 
   it('a client that leaves during the retry finalizes the first pass once and writes one row with both passes', async () => {
-    const { orchestrator, state } = stubOrchestrator({
+    const { agentRuntime, state } = stubAgentRuntime({
       stream: [ITERATION, DELTA, DONE],
       handOver: true,
       privacyActive: true,
     });
     const { pipeline } = verdicts([BLOCKED, APPROVED]);
-    const service = new FactCheckService({ orchestrator, pipeline, enabled: true, mode: 'enforce', log: SILENT });
+    const service = new FactCheckService({ agentRuntime, pipeline, enabled: true, mode: 'enforce', log: SILENT });
 
     // The first liveness event is the first pass's, the second the retry's.
     const stream = service.chatStream({ userMessage: 'frage' });
@@ -288,13 +288,13 @@ describe('FactCheckService.chatStream (enforce) — privacy egress', () => {
   });
 
   it('a client that leaves before the first done still gets the request one row', async () => {
-    const { orchestrator, state } = stubOrchestrator({
+    const { agentRuntime, state } = stubAgentRuntime({
       stream: [ITERATION, DELTA, DONE],
       handOver: true,
       privacyActive: true,
     });
     const { pipeline, inputs } = verdicts([APPROVED]);
-    const service = new FactCheckService({ orchestrator, pipeline, enabled: true, mode: 'enforce', log: SILENT });
+    const service = new FactCheckService({ agentRuntime, pipeline, enabled: true, mode: 'enforce', log: SILENT });
 
     const events = await collect(service.chatStream({ userMessage: 'frage' }), 'iteration_start');
 
@@ -329,14 +329,14 @@ describe('FactCheckService.chatStream (enforce) — server-composed notices', ()
         iterations: 0,
         aiDisclosure: DISCLOSURE,
       } as ChatStreamEvent;
-      const { orchestrator, state } = stubOrchestrator({
+      const { agentRuntime, state } = stubAgentRuntime({
         stream: [terminal],
         handOver: true,
         privacyActive: true,
         continuation: () => ({ wireAnswer: undefined }),
       });
       const { pipeline, inputs } = verdicts([APPROVED]);
-      const service = new FactCheckService({ orchestrator, pipeline, enabled: true, mode: 'enforce', log: SILENT });
+      const service = new FactCheckService({ agentRuntime, pipeline, enabled: true, mode: 'enforce', log: SILENT });
 
       const events = await collect(service.chatStream({ userMessage: 'frage' }));
 

@@ -16,7 +16,7 @@ describe('routineTarget — isColdStartTarget', () => {
       kind: COLD_START_TARGET_KIND,
       channel: 'teams',
       recipient: { by: 'email', email: 'marcel@byte5.de' },
-      orchestratorProfile: 'bare',
+      agentProfile: 'bare',
       createdBy: { tenant: 't1', userId: 'u1' },
     };
     assert.equal(isColdStartTarget(target), true);
@@ -27,7 +27,7 @@ describe('routineTarget — isColdStartTarget', () => {
       kind: COLD_START_TARGET_KIND,
       channel: 'teams',
       recipient: { by: 'aadObjectId', aadObjectId: 'guid-123' },
-      orchestratorProfile: 'inherit',
+      agentProfile: 'inherit',
       createdBy: { tenant: 't1', userId: 'u1' },
     };
     assert.equal(isColdStartTarget(target), true);
@@ -99,7 +99,7 @@ describe('routineTarget — normaliseRecipientEmail', () => {
 });
 
 describe('routineTarget — buildEmailColdStartTarget', () => {
-  it('builds a bare-orchestrator target by default and normalises the email', () => {
+  it('builds a bare-agent-runtime target by default and normalises the email', () => {
     const target = buildEmailColdStartTarget({
       channel: 'teams',
       email: '  Marcel@Byte5.DE ',
@@ -108,20 +108,20 @@ describe('routineTarget — buildEmailColdStartTarget', () => {
     assert.ok(target);
     assert.equal(target.kind, COLD_START_TARGET_KIND);
     assert.equal(target.channel, 'teams');
-    assert.equal(target.orchestratorProfile, 'bare');
+    assert.equal(target.agentProfile, 'bare');
     assert.deepEqual(target.recipient, { by: 'email', email: 'marcel@byte5.de' });
     assert.deepEqual(target.createdBy, { tenant: 't1', userId: 'u1' });
     assert.equal(isColdStartTarget(target), true);
   });
 
-  it('honours an explicit orchestratorProfile override', () => {
+  it('honours an explicit agentProfile override', () => {
     const target = buildEmailColdStartTarget({
       channel: 'teams',
       email: 'a@b.de',
       createdBy: { tenant: 't1', userId: 'u1' },
-      orchestratorProfile: 'inherit',
+      agentProfile: 'inherit',
     });
-    assert.equal(target?.orchestratorProfile, 'inherit');
+    assert.equal(target?.agentProfile, 'inherit');
   });
 
   it('returns null for an invalid email', () => {

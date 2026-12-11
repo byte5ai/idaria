@@ -99,14 +99,14 @@ await contractSuite('native moderators: kernel contract, guards (pg)', 'moderato
       [mara!.id, BUSINESS_PLUGIN],
     );
     await c.k.registry.reload();
-    const orchestrator = c.k.registry.get('mara')!.built.orchestrator as unknown as {
+    const agentRuntime = c.k.registry.get('mara')!.built.agentRuntime as unknown as {
       offeredToolNames(): ReadonlySet<string>;
       dispatchTool(name: string, input: unknown): Promise<string>;
     };
-    assert.equal(orchestrator.offeredToolNames().has('crm_lookup'), false);
-    assert.match(await orchestrator.dispatchTool('crm_lookup', {}), /not available to this agent/);
-    assert.match(await orchestrator.dispatchTool('memory', { command: 'view', path: '/memories' }), /unknown tool|not available/i);
-    assert.equal(orchestrator.offeredToolNames().has('moderation_start'), true);
+    assert.equal(agentRuntime.offeredToolNames().has('crm_lookup'), false);
+    assert.match(await agentRuntime.dispatchTool('crm_lookup', {}), /not available to this agent/);
+    assert.match(await agentRuntime.dispatchTool('memory', { command: 'view', path: '/memories' }), /unknown tool|not available/i);
+    assert.equal(agentRuntime.offeredToolNames().has('moderation_start'), true);
   });
 
   it('a standard agent cannot use any of it', async () => {
@@ -121,8 +121,8 @@ await contractSuite('native moderators: kernel contract, guards (pg)', 'moderato
     assert.equal(grant.status, 409);
     await c.pool.query(`INSERT INTO agent_plugins (agent_id, plugin_id, enabled) VALUES ($1, $2, true)`, [hr!.id, ENGINE_PLUGIN]);
     await c.k.registry.reload();
-    const orchestrator = c.k.registry.get('hr')!.built.orchestrator as unknown as { offeredToolNames(): ReadonlySet<string> };
-    assert.equal(orchestrator.offeredToolNames().has('moderation_start'), false);
+    const agentRuntime = c.k.registry.get('hr')!.built.agentRuntime as unknown as { offeredToolNames(): ReadonlySet<string> };
+    assert.equal(agentRuntime.offeredToolNames().has('moderation_start'), false);
 
     // No execution scope for an agent whose blueprint the engine does not
     // deliver: there is no process of a standard agent to act for.
@@ -248,8 +248,8 @@ await contractSuite('native moderators: kernel contract, guards (pg)', 'moderato
     c.k.installed = [BUSINESS_PLUGIN, ENGINE_PLUGIN];
     await c.k.propagateInstall();
     assert.deepEqual((await c.k.store.listAgentPlugins(mara!.id)).map((p) => p.pluginId), [ENGINE_PLUGIN]);
-    const orchestrator = c.k.registry.get('mara')!.built.orchestrator as unknown as { offeredToolNames(): ReadonlySet<string> };
-    assert.equal(orchestrator.offeredToolNames().has('moderation_start'), true);
+    const agentRuntime = c.k.registry.get('mara')!.built.agentRuntime as unknown as { offeredToolNames(): ReadonlySet<string> };
+    assert.equal(agentRuntime.offeredToolNames().has('moderation_start'), true);
     assert.equal((await c.k.api('GET', '/agents/moderation-engine')).json['state'], 'bound');
   });
 

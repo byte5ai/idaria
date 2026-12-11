@@ -13,12 +13,12 @@ import { afterEach, describe, it } from 'node:test';
 import { admitModelCall } from '@idaria/llm-provider';
 import { currentExecutionContext, runInExecutionContext } from '@idaria/usage-telemetry';
 
-import { InMemoryTaskStore } from '../packages/harness-orchestrator/src/tasks/inMemoryTaskStore.js';
-import { carryTaskContext } from '../packages/harness-orchestrator/src/tasks/taskTypes.js';
+import { InMemoryTaskStore } from '../packages/harness-agent-runtime/src/tasks/inMemoryTaskStore.js';
+import { carryTaskContext } from '../packages/harness-agent-runtime/src/tasks/taskTypes.js';
 import {
   defineLongRunningTool,
   splitTaskContext,
-} from '../packages/harness-orchestrator/src/tasks/longRunningTool.js';
+} from '../packages/harness-agent-runtime/src/tasks/longRunningTool.js';
 import { resetModelGatewayForTests, setModelGatewayMode } from './_helpers/modelGatewayHandles.js';
 
 afterEach(() => resetModelGatewayForTests());

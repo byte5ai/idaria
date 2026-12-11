@@ -216,7 +216,7 @@ describe('registration: what is installed is what is enforced', () => {
   }
 
   // Boot without a config store (an instance without LLM access, so the
-  // orchestrator publishes none): the blueprint sync must still run, or the
+  // agent runtime publishes none): the blueprint sync must still run, or the
   // kernel seed stays in force until the next restart.
   it('boot without a config store still registers the plugin descriptor; nothing is attached', async () => {
     let installed = [{ id: ENGINE, doc: manifest() }];

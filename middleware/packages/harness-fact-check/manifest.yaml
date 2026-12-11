@@ -42,9 +42,9 @@ lifecycle:
 #   }
 #
 # The kernel late-resolves the bundle after `activateAllInstalled` and the
-# Orchestrator construction, then wraps with `FactCheckService` (still
-# lives kernel-side because it consumes Orchestrator + toSemanticAnswer
-# from orchestrator.ts — lifting the Orchestrator-Surface-Type into
+# AgentRuntime construction, then wraps with `FactCheckService` (still
+# lives kernel-side because it consumes AgentRuntime + toSemanticAnswer
+# from agentRuntime.ts — lifting the Agent-runtime-Surface-Type into
 # plugin-api is S+10+ scope).
 #
 # **Always-Register-Bootstrap-Pattern (S+9.1 Rule #8)**: bootstrap.ts
@@ -53,7 +53,7 @@ lifecycle:
 # then decides at runtime whether `factCheck@1` goes to the ServiceRegistry.
 # Without key/enable → activate() logs + returns a no-op handle; downstream
 # consumers (kernel checks `serviceRegistry.get('factCheck')`) degrade to
-# orchestrator-only.
+# agent-runtime-only.
 #
 # Because FactCheckService stays kernel-side, NO consumer manifest
 # declares `requires: ["factCheck@^1"]` today — the capability-resolver
@@ -72,7 +72,7 @@ requires:
 optional_requires:
   - "decisionModel@1"
   # #2240 / ADR-0215 — the kernel provider pool: the fact check's provider is
-  # built from the kernel's vault scope, like the orchestrator's and extras'.
+  # built from the kernel's vault scope, like the agent runtime's and extras'.
   - "llmProviderPool@1"
 
 setup:
@@ -164,7 +164,7 @@ playbook:
   when_to_use: |
     Wird automatisch installiert sobald die Empty-Middleware-Roadmap
     Phase S+9.3 abgeschlossen ist. Operator-Touchpoints:
-      - ANTHROPIC_API_KEY setzen (geteilt mit orchestrator-extras)
+      - ANTHROPIC_API_KEY setzen (geteilt mit agent-runtime-extras)
       - FACT_CHECK_ENABLED=true setzen um die Faktenprüfung scharf zu schalten
       - FACT_CHECK_MODE=shadow|enforce wählen (default shadow, sicher für
         Calibration im Live-Betrieb ohne Retry-Risiko)

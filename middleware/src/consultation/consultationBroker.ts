@@ -336,7 +336,7 @@ export function createConsultationBroker(deps: ConsultationBrokerDeps): Consulta
       }
   > {
     // Depth 1, enforced here as well as by the tool: no consultation starts
-    // inside a consultation run, whichever orchestrator asks.
+    // inside a consultation run, whichever agent runtime asks.
     if (currentConsultation()) {
       return { ok: false, outcome: refused('depth', 'a consultation cannot start inside another consultation.') };
     }

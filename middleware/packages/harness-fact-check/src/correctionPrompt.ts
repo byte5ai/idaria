@@ -1,10 +1,10 @@
 import { contradictionBasis, type ClaimVerdict, type FactCheckVerdict } from './claimTypes.js';
 
 /**
- * Produces a correction hint appended to the orchestrator's system prompt
+ * Produces a correction hint appended to the agent runtime's system prompt
  * for a retry after the fact check blocked the first answer. The hint names
  * every contradicted claim and the kind of correction it needs, so the
- * orchestrator can reformulate without repeating them.
+ * agent runtime can reformulate without repeating them.
  *
  * It carries nothing the fact check found out itself — no `truth`, no `detail`
  * (measured values, knowledge-graph snippets, lookup details, a
@@ -13,7 +13,7 @@ import { contradictionBasis, type ClaimVerdict, type FactCheckVerdict } from './
  * reader), not with the grants of the user whose turn they check, and the
  * hint goes to that turn's model and from there into an answer for that
  * user. What remains is the claims — the answer's own words — the tool names
- * and call ids of the turn's own trace, and fixed text. The orchestrator
+ * and call ids of the turn's own trace, and fixed text. The agent runtime
  * masks the hint through the turn's prompt map before it reaches the model,
  * like the user's message (#361): the claims are cut from the restored
  * answer. Behind a Privacy Shield the fact check wrapper sends no retry at all
@@ -22,7 +22,7 @@ import { contradictionBasis, type ClaimVerdict, type FactCheckVerdict } from './
  * never gets a placeholder-bearing hint, and the hint is masked once, by the
  * retry's own turn.
  *
- * Deliberately German — matches the orchestrator's primary response
+ * Deliberately German — matches the agent runtime's primary response
  * language; switching languages mid-prompt confuses the model.
  */
 

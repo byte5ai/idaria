@@ -26,7 +26,7 @@ import type { Pool } from 'pg';
 export interface PublicMcpKeyBinding {
   /** `ApiKeyRecord.id` — the key this binding belongs to. */
   readonly keyId: string;
-  /** The ONE agent (orchestrator slug) whose tools this key reaches. */
+  /** The ONE agent (agent runtime slug) whose tools this key reaches. */
   readonly agentId: string;
   /** Exact names of read-only tools this key may call. No patterns. */
   readonly readTools: readonly string[];

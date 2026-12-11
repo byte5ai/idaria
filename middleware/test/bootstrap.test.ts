@@ -1304,7 +1304,7 @@ describe('embeddingClient@1 mutual exclusion — Ollama vs keyless local adapter
 
 // #1070 (OM-95 follow-up) — every bootstrap auto-removal must report the
 // removed id through `onPluginRemoved`, so the host can purge the plugin's
-// `agent_plugins` bindings once the orchestrator's store exists. Before this
+// `agent_plugins` bindings once the agent runtime's store exists. Before this
 // hook the four `registry.remove` sites left those rows behind as orphans.
 describe('onPluginRemoved — bootstrap auto-removals report the removed id (#1070)', () => {
   const MEMORY_ID = '@idaria/memory';

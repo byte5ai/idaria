@@ -16,7 +16,7 @@ import { createFastLaneService, FAST_LANE_SERVICE } from './service.js';
  * Infrastructure of idaria itself (kind: see `manifest.yaml`). Publishes
  * `fastLane@1` (see service.ts). The chat-agent
  * wrapper of `@idaria/orchestrator` consults it for every non-canvas turn;
- * the canvas orchestrator uses its learned plan store and settings.
+ * the canvas agent runtime uses its learned plan store and settings.
  */
 
 /** Triage always runs on the cheapest tier of the active provider. */

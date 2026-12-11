@@ -13,7 +13,7 @@ import {
   channelTurnMcpUserKey,
   resolveRunTraceOwner,
   resolveTurnOwnerIdentity,
-} from '../packages/harness-orchestrator/src/resolveTurnOwnerIdentity.js';
+} from '../packages/harness-agent-runtime/src/resolveTurnOwnerIdentity.js';
 
 const ACCOUNT = '7d1c2b3a-0000-4000-8000-00000000a001';
 

@@ -14,7 +14,7 @@ import {
   channelTurnMcpUserKey,
   resolveTurnOwnerIdentity,
   type TurnIdentityDirectory,
-} from '../packages/harness-orchestrator/src/resolveTurnOwnerIdentity.js';
+} from '../packages/harness-agent-runtime/src/resolveTurnOwnerIdentity.js';
 
 const ACCOUNT = '7d1c2b3a-0000-4000-8000-00000000a001';
 const OID = '4f0c1d2e-3b4a-4c5d-8e6f-7a8b9c0d1e2f';

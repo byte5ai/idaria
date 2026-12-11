@@ -4,14 +4,14 @@
  * WHAT WAS WRONG
  * --------------
  * `middleware/migrations/` is a core-owned directory whose only production
- * caller lived inside the harness-orchestrator plugin's `activate()`, several
+ * caller lived inside the harness-agent-runtime plugin's `activate()`, several
  * hundred lines past an early return taken whenever no LLM provider resolves:
  *
  *     const provider = await resolveLlmProvider(...);
  *     if (!provider) return { async close() {...} };
  *
  * On a deployment with no provider key, core therefore had no schema at all.
- * `_multi_orchestrator_migrations` did not exist, and neither did
+ * `_core_migrations` did not exist, and neither did
  * `plugin_public_path_grants` (C4's public-path consent table) nor
  * `plugin_sql_grants` (C7's SQL consent table) — so recording either operator
  * consent was structurally impossible. The failure was silent by
@@ -146,7 +146,7 @@ describe('#796 core migrations run at boot, without any LLM provider', () => {
         f.endsWith('.sql'),
       );
       const ledger = await probePool?.query<{ n: string }>(
-        `SELECT count(*)::text AS n FROM ${schema}._multi_orchestrator_migrations`,
+        `SELECT count(*)::text AS n FROM ${schema}._core_migrations`,
       );
       assert.equal(
         Number(ledger?.rows[0]?.n),
@@ -177,16 +177,16 @@ describe('#796 core migrations run at boot, without any LLM provider', () => {
     try {
       await migrateInto(schema);
       const first = await probePool?.query<{ n: string }>(
-        `SELECT count(*)::text AS n FROM ${schema}._multi_orchestrator_migrations`,
+        `SELECT count(*)::text AS n FROM ${schema}._core_migrations`,
       );
 
-      // This is the shape the harness-orchestrator plugin's retained call
+      // This is the shape the harness-agent-runtime plugin's retained call
       // now has: core already ran the ledger at boot, so the plugin's own
       // invocation must be a cheap no-op rather than a re-apply.
       assert.equal(await migrateInto2(schema), 'applied');
 
       const second = await probePool?.query<{ n: string }>(
-        `SELECT count(*)::text AS n FROM ${schema}._multi_orchestrator_migrations`,
+        `SELECT count(*)::text AS n FROM ${schema}._core_migrations`,
       );
       assert.equal(second?.rows[0]?.n, first?.rows[0]?.n);
 

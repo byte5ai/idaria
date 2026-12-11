@@ -5,7 +5,7 @@ import { agentAutoMemoryGate } from '@idaria/orchestrator-extras/dist/agentAutoM
 
 // #2610 / ADR-0428 — the extras ask the kernel's `ConfigStore.readAutoMemory`
 // (they read `agents` nowhere themselves) and fail closed.
-describe('#2610 · agentAutoMemoryGate (orchestrator-extras)', () => {
+describe('#2610 · agentAutoMemoryGate (agent-runtime-extras)', () => {
   const storeAnswering = (answer: boolean | undefined | unknown | Error) => ({
     readAutoMemory: (slug: string) => {
       assert.equal(slug, 'hr');

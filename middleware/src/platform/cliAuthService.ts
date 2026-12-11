@@ -27,7 +27,7 @@
  *   generations and carry no signal.
  *
  * Either way, once a login succeeds the `authorized` hook fires (OM-79, #994):
- * the subscription is connected but no orchestrator points at it yet, and the
+ * the subscription is connected but no agent runtime points at it yet, and the
  * hook is where the platform re-assigns the credential-less plugins to the CLI.
  *
  * Hard rules:

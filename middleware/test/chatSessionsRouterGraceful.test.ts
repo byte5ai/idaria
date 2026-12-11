@@ -33,7 +33,7 @@ describe('createChatSessionsRouter — graceful (getStore)', () => {
   let server: Server;
   let baseUrl: string;
   // The live store handle: undefined simulates "chat disabled" (no key yet),
-  // assigning it simulates the orchestrator publishing it after the wizard.
+  // assigning it simulates the agent runtime publishing it after the wizard.
   let liveStore: ChatSessionStore | undefined;
 
   before(async () => {

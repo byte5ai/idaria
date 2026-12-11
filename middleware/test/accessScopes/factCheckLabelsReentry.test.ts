@@ -1,7 +1,7 @@
 /**
  * ADR 0424 — a pass of a verified request starts with the scope labels a
  * verification of an earlier pass added (`ToolReplayLedger.verificationLabels`),
- * and the orchestrator keeps each pass's verification context.
+ * and the agent runtime keeps each pass's verification context.
  */
 
 import { strict as assert } from 'node:assert';
@@ -9,11 +9,11 @@ import { describe, it } from 'node:test';
 
 import type { ContentPart, LlmProvider, LlmResponse, LlmStreamEvent } from '@idaria/llm-provider';
 // One module graph with the probe: the turn scope is the source package's.
-import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
+import { NativeToolRegistry } from '../../packages/harness-agent-runtime/src/nativeToolRegistry.js';
 
-import { currentTurnLabels } from '../../packages/harness-orchestrator/src/discretion/turnLabels.js';
-import { ToolReplayLedger } from '../../packages/harness-orchestrator/src/toolReplayLedger.js';
-import { Orchestrator } from '../_helpers/kernelBuiltHoldersSrc.js';
+import { currentTurnLabels } from '../../packages/harness-agent-runtime/src/discretion/turnLabels.js';
+import { ToolReplayLedger } from '../../packages/harness-agent-runtime/src/toolReplayLedger.js';
+import { AgentRuntime } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 const HR_LABEL = { kind: 'access_scope' as const, plugin: '@idaria/agent-odoo-hr', scope: 'hr.records' };
 
@@ -38,7 +38,7 @@ const response = (content: ContentPart[], toolCall: boolean): LlmResponse => ({
   usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 },
 });
 
-async function labelsSeenInPass(ledger: ToolReplayLedger | undefined): Promise<{ seen: unknown[]; orchestrator: Orchestrator; input: object }> {
+async function labelsSeenInPass(ledger: ToolReplayLedger | undefined): Promise<{ seen: unknown[]; agentRuntime: AgentRuntime; input: object }> {
   const seen: unknown[] = [];
   const registry = new NativeToolRegistry();
   registry.register('probe_labels', {
@@ -48,7 +48,7 @@ async function labelsSeenInPass(ledger: ToolReplayLedger | undefined): Promise<{
       return 'ok';
     },
   });
-  const orchestrator = new Orchestrator({
+  const agentRuntime = new AgentRuntime({
     provider: scripted([
       response([{ type: 'tool_call', id: 'p1', name: 'probe_labels', input: {} }], true),
       response([{ type: 'text', text: 'Done.' }], false),
@@ -60,13 +60,13 @@ async function labelsSeenInPass(ledger: ToolReplayLedger | undefined): Promise<{
     nativeToolRegistry: registry,
   });
   const input = { userMessage: 'q', sessionScope: 's' };
-  const release = ledger ? orchestrator.bindToolReplayLedger(input, ledger) : undefined;
+  const release = ledger ? agentRuntime.bindToolReplayLedger(input, ledger) : undefined;
   try {
-    await orchestrator.runTurn(input);
+    await agentRuntime.runTurn(input);
   } finally {
     release?.();
   }
-  return { seen, orchestrator, input };
+  return { seen, agentRuntime, input };
 }
 
 void describe('ADR 0424 — verification labels reach the later passes of a request', () => {
@@ -82,14 +82,14 @@ void describe('ADR 0424 — verification labels reach the later passes of a requ
     assert.ok(!seen.some((label) => JSON.stringify(label) === JSON.stringify(HR_LABEL)));
   });
 
-  void it('the orchestrator keeps the pass\'s verification context, keyed on the caller\'s input', async () => {
-    const { orchestrator, input } = await labelsSeenInPass(undefined);
-    const context = orchestrator.takeVerificationContext(input as never);
+  void it('the agent runtime keeps the pass\'s verification context, keyed on the caller\'s input', async () => {
+    const { agentRuntime, input } = await labelsSeenInPass(undefined);
+    const context = agentRuntime.takeVerificationContext(input as never);
     assert.ok(context, 'a context exists for the pass');
     assert.ok(context.discretion, 'with the pass\'s label state');
-    assert.equal(context.turn.agentSlug, orchestrator.agentId);
+    assert.equal(context.turn.agentSlug, agentRuntime.agentId);
     assert.equal(typeof context.turn.turnId, 'string');
-    assert.equal(orchestrator.takeVerificationContext(input as never), undefined, 'handed out once');
-    assert.equal(orchestrator.takeVerificationContext({ userMessage: 'other' } as never), undefined);
+    assert.equal(agentRuntime.takeVerificationContext(input as never), undefined, 'handed out once');
+    assert.equal(agentRuntime.takeVerificationContext({ userMessage: 'other' } as never), undefined);
   });
 });

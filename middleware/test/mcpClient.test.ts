@@ -18,7 +18,7 @@ import { SdkHttpError, SdkErrorCode, ProtocolError } from '@modelcontextprotocol
 import { SseError } from '@modelcontextprotocol/sdk/client/sse.js';
 import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js';
 import { McpError } from '@modelcontextprotocol/sdk/types.js';
-import type { ToolDispatchService } from '../packages/harness-orchestrator/src/toolDispatchService.js';
+import type { ToolDispatchService } from '../packages/harness-agent-runtime/src/toolDispatchService.js';
 import { isSandboxListenDenied } from './_helpers/listenLoopback.js';
 import { McpManager } from './_helpers/kernelBuiltHolders.js';
 

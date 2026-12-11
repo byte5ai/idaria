@@ -1,7 +1,7 @@
 schema_version: 1
 id: production
 name: Recommended Production
-description: Full orchestrator stack with the fact check. Set DATABASE_URL so the boot selects the Postgres memory and knowledge-graph backend, and an LLM key before applying. Install channel plugins (Teams, Telegram, …) from the store afterwards.
+description: Full agent runtime stack with the fact check. Set DATABASE_URL so the boot selects the Postgres memory and knowledge-graph backend, and an LLM key before applying. Install channel plugins (Teams, Telegram, …) from the store afterwards.
 plugins:
   - "@idaria/embeddings"
   - "@idaria/orchestrator-extras"

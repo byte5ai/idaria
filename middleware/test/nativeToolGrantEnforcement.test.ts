@@ -5,19 +5,19 @@ import Anthropic from '@anthropic-ai/sdk';
 import { InMemoryNudgeRegistry } from '@idaria/plugin-api';
 import type { EntityRefBus, KnowledgeGraph, MemoryStore } from '@idaria/plugin-api';
 
-import type { OrchestratorDeps } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
-import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import type { AgentRow } from '../packages/harness-orchestrator/src/registry/configStore.js';
-import { buildForAgent } from '../packages/harness-orchestrator/src/registry/applyDiff.js';
+import type { AgentRuntimeDeps } from '../packages/harness-agent-runtime/src/buildAgentRuntime.js';
+import { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
+import type { AgentRow } from '../packages/harness-agent-runtime/src/registry/configStore.js';
+import { buildForAgent } from '../packages/harness-agent-runtime/src/registry/applyDiff.js';
 import { ToolDispatchService } from './_helpers/kernelBuiltHoldersSrc.js';
 
 /**
- * #1598 — per-orchestrator plugin assignment covers `ctx.tools.register`
+ * #1598 — per-agent plugin assignment covers `ctx.tools.register`
  * tools, not only domain tools (#983).
  *
  * Native tools live in ONE kernel-wide registry. Before the fix an
- * orchestrator granted nothing was offered — and ran — `odoo_version` of an
- * Odoo integration assigned to no orchestrator at all. The registry here is
+ * agent runtime granted nothing was offered — and ran — `odoo_version` of an
+ * Odoo integration assigned to no agent runtime at all. The registry here is
  * the real one, shared by every agent, exactly as in production.
  */
 
@@ -40,7 +40,7 @@ function agentRow(slug: string): AgentRow {
   } as AgentRow;
 }
 
-function setup(): { registry: NativeToolRegistry; ran: { value: boolean }; deps: OrchestratorDeps } {
+function setup(): { registry: NativeToolRegistry; ran: { value: boolean }; deps: AgentRuntimeDeps } {
   const registry = new NativeToolRegistry();
   const ran = { value: false };
   registry.register(TOOL, {
@@ -67,19 +67,19 @@ function setup(): { registry: NativeToolRegistry; ran: { value: boolean }; deps:
     responseGuard: () => undefined,
     privacyShield: () => undefined,
     assistantIdentity: 'You are the platform assistant.',
-  } as unknown as OrchestratorDeps;
+  } as unknown as AgentRuntimeDeps;
   return { registry, ran, deps };
 }
 
-interface OrchestratorProbe {
+interface AgentRuntimeProbe {
   getSystemPrompt(): string;
   dispatchTool(n: string, i: unknown, o?: unknown, m?: unknown): Promise<string>;
   offeredToolNames(): ReadonlySet<string>;
   isToolGranted(name: string, pluginId: string | undefined): boolean;
 }
 
-function probe(built: ReturnType<typeof buildForAgent>): OrchestratorProbe {
-  return built.orchestrator as unknown as OrchestratorProbe;
+function probe(built: ReturnType<typeof buildForAgent>): AgentRuntimeProbe {
+  return built.agentRuntime as unknown as AgentRuntimeProbe;
 }
 
 test('an un-granted plugin native tool is neither offered nor run', async () => {
@@ -103,7 +103,7 @@ test('an un-granted tool is not described in the system prompt either', () => {
 
 test('the grant is checked before readiness, so a refusal never names the plugin', async () => {
   const { ran, deps } = setup();
-  const notReady = { ...deps, isPluginToolsReady: () => false } as OrchestratorDeps;
+  const notReady = { ...deps, isPluginToolsReady: () => false } as AgentRuntimeDeps;
   const orch = probe(buildForAgent(agentRow('zweiter'), notReady, RUNTIME, undefined, []));
   const result = await orch.dispatchTool(TOOL, {}, undefined, undefined);
   assert.match(result, /not available to this agent/);
@@ -181,7 +181,7 @@ test('subscription-CLI dispatcher: the granted agent runs it', async () => {
   assert.equal(ran.value, true);
 });
 
-test('an orchestrator-scoped tool (deferred helper twin) is only its owner\'s', async () => {
+test('an agent-runtime-scoped tool (deferred helper twin) is only its owner\'s', async () => {
   const { registry, deps } = setup();
   let ran = 0;
   registry.register('ask_hr_start', {
@@ -190,7 +190,7 @@ test('an orchestrator-scoped tool (deferred helper twin) is only its owner\'s', 
       ran += 1;
       return 'started';
     },
-    orchestratorScope: 'hrdesk',
+    agentScope: 'hrdesk',
   });
   const other = probe(buildForAgent(agentRow('zweiter'), deps, RUNTIME, undefined, []));
   const owner = probe(buildForAgent(agentRow('hrdesk'), deps, RUNTIME, undefined, []));

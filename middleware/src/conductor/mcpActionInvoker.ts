@@ -64,7 +64,7 @@ export interface McpActionInvokerDeps {
   /** Row → connect config (the kernel passes `mcpRowToConfig`; injected so this module stays free of the hydration import graph). */
   toConfig: (row: McpServerRow) => McpServerConfig;
   /**
-   * The SAME scan-verdict / disabled-server gate the orchestrator dispatch runs
+   * The SAME scan-verdict / disabled-server gate the agent runtime dispatch runs
    * (`mcpDispatchDenial`): a denial string blocks the call. Fail-closed on
    * unscanned pairs and unacknowledged high-risk verdicts — Conductor must not
    * be the one caller that skips the Control Center's policy.

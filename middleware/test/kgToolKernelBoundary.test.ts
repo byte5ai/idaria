@@ -4,7 +4,7 @@
  * earlier in the turn and rewrites the scope's `graphReadScope` box (shared
  * by reference) does not widen what the graph tool reads.
  *
- * A REAL `Orchestrator` from source and a real in-memory graph; only the model
+ * A REAL `AgentRuntime` from source and a real in-memory graph; only the model
  * is scripted (one AsyncLocalStorage — see `_helpers/replayTurnFixture.ts`).
  */
 import { strict as assert } from 'node:assert';
@@ -13,10 +13,10 @@ import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import { InMemoryKnowledgeGraph } from '@idaria/knowledge-graph-inmemory';
 
 import type { ChatTurnInput } from '../packages/harness-channel-sdk/src/chatAgent.js';
-import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { turnContext } from '../packages/harness-orchestrator/src/turnContext.js';
+import { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
+import { turnContext } from '../packages/harness-agent-runtime/src/turnContext.js';
 import { REQUEST, scriptedModel, text, toolCalls, toolResultContents } from './_helpers/replayTurnFixture.js';
-import { Orchestrator } from './_helpers/kernelBuiltHoldersSrc.js';
+import { AgentRuntime } from './_helpers/kernelBuiltHoldersSrc.js';
 
 const ASKER: ChatTurnInput = { ...REQUEST, userId: 'user-anna' };
 
@@ -73,7 +73,7 @@ describe('#2551 · the kernel graph tool reads the kernel’s boundary', () => {
       toolCalls(['query_knowledge_graph', { query: 'search_turns', text: 'Kranich' }]),
       text('fertig'),
     ]);
-    const orchestrator = new Orchestrator({
+    const agentRuntime = new AgentRuntime({
       provider: model.provider,
       model: 'test',
       maxTokens: 1024,
@@ -83,7 +83,7 @@ describe('#2551 · the kernel graph tool reads the kernel’s boundary', () => {
       knowledgeGraph: graph,
     });
 
-    await orchestrator.runTurn({ ...ASKER });
+    await agentRuntime.runTurn({ ...ASKER });
 
     assert.equal(tampered, true, 'the plugin tool rewrote the box');
     const graphResult = toolResultContents(model.requests[2]).join('\n');

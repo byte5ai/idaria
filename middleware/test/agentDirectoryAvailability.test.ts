@@ -13,10 +13,10 @@ import type { Server } from 'node:http';
 
 import express from 'express';
 
-import type { ConfigStore, OrchestratorRegistry } from '@idaria/orchestrator';
+import type { ConfigStore, AgentRuntimeRegistry } from '@idaria/orchestrator';
 
-import { SnapshotRoutingView } from '../packages/harness-orchestrator/src/registry/routingView.js';
-import type { AgentRow, ConfigSnapshot } from '../packages/harness-orchestrator/src/registry/configStore.js';
+import { SnapshotRoutingView } from '../packages/harness-agent-runtime/src/registry/routingView.js';
+import type { AgentRow, ConfigSnapshot } from '../packages/harness-agent-runtime/src/registry/configStore.js';
 import {
   createAgentDirectoryRouter,
   createOperatorDefaultAgentsRouter,
@@ -81,7 +81,7 @@ async function harness(): Promise<Harness> {
     routingView: () => view,
     // No built runtime: the directory reads rows only for avatars/descriptions.
     getById: () => undefined,
-  } as unknown as OrchestratorRegistry;
+  } as unknown as AgentRuntimeRegistry;
   const options = { getConfigStore: () => store, getRegistry: () => registry };
 
   const app = express();

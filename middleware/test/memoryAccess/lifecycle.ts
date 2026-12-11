@@ -40,7 +40,7 @@ let neon: NeonSeeded | undefined;
 export const world = (): NeonSeeded | undefined => neon;
 /** Unique per run: names this run's identities and scratch path. */
 export const run = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-export const reaperPath = `/memories/orchestrators/${AGENTS.atlas}/lifecycle-${run}.md`;
+export const reaperPath = `/memories/private/${AGENTS.atlas}/lifecycle-${run}.md`;
 
 /** canary → MK external id, for memories a job created. */
 const created = new Map<string, string>();

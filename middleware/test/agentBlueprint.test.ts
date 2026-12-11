@@ -20,7 +20,7 @@ import {
   listBlueprints,
   installBlueprintRegistry,
   parseBlueprint,
-} from '../packages/harness-orchestrator/src/registry/blueprint.js';
+} from '../packages/harness-agent-runtime/src/registry/blueprint.js';
 
 // #2696 — the registry's writer is a boot handle; this test process takes it.
 const registerBlueprint = installBlueprintRegistry();

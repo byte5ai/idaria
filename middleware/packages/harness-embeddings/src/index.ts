@@ -4,7 +4,7 @@
  * Sub-Commit 2a (S+9.1): the EmbeddingClient interface, factory,
  * `withConcurrencyLimit`, `cosineSimilarity`, and `EmbeddingError` now
  * live in this package. Kernel code and other plugins (KG, future
- * orchestrator-extras) import from here instead of the old
+ * agent-runtime-extras) import from here instead of the old
  * `src/services/embeddingClient.js` path.
  *
  * Sub-Commit 2b flipped the lifetime: `activate()` constructs the client

@@ -1,9 +1,9 @@
 /**
- * #1076 — the generic runtime config-write paths can write the orchestrator's
+ * #1076 — the generic runtime config-write paths can write the agent runtime's
  * `llm_provider` too (it is not a secret field, so it lands in the registry
  * config). They go through the same `reactivateAfterProviderWrite` as the
  * providers admin route, so EVERY writer of that key rebuilds
- * `@idaria/orchestrator-extras` before the orchestrator.
+ * `@idaria/orchestrator-extras` before the agent runtime.
  */
 import { strict as assert } from 'node:assert';
 import type { Server } from 'node:http';
@@ -59,7 +59,7 @@ async function makeHarness(
   // The secrets route splits vault vs config by the manifest's field types.
   // Declaring `llm_provider` as a plain string routes it into the config.
   const orchEntry: PluginCatalogEntry = {
-    plugin: { id: ORCH, name: 'Orchestrator', version: '0.1.0' } as never,
+    plugin: { id: ORCH, name: 'Agent-runtime', version: '0.1.0' } as never,
     manifest: {
       setup: {
         fields: [
@@ -176,7 +176,7 @@ describe('runtime config writes rebuild provider dependents (#1076)', () => {
     h = undefined;
   });
 
-  it('PATCH /installed/:id/config with a new llm_provider rebuilds extras, then the orchestrator', async () => {
+  it('PATCH /installed/:id/config with a new llm_provider rebuilds extras, then the agent runtime', async () => {
     h = await makeHarness([{ id: ORCH }, { id: EXTRAS }]);
     const status = await patch(`${h.baseUrl}/installed/${encodeURIComponent(ORCH)}/config`, {
       llm_provider: 'claude-cli',
@@ -195,10 +195,10 @@ describe('runtime config writes rebuild provider dependents (#1076)', () => {
     assert.equal(res.status, 500);
     const body = JSON.parse(res.body) as DependentFailureBody;
     assert.equal(body.code, 'runtime.dependent_rebuild_failed');
-    assert.match(body.message, /orchestrator-extras failed to rebuild/);
+    assert.match(body.message, /@idaria\/orchestrator-extras failed to rebuild/);
     assert.equal(body.dependentId, EXTRAS);
     assert.equal(body.primaryApplied, true);
-    // The orchestrator was still rebuilt on the persisted config.
+    // The agent runtime was still rebuilt on the persisted config.
     assert.deepEqual(h.reactivated, [EXTRAS, ORCH]);
     assert.equal(h.registry.get(ORCH)?.config['llm_provider'], 'claude-cli');
   });
@@ -244,7 +244,7 @@ describe('runtime config writes rebuild provider dependents (#1076)', () => {
     assert.equal(res.status, 500);
     const body = JSON.parse(res.body) as DependentFailureBody;
     assert.equal(body.code, 'runtime.dependent_rebuild_failed');
-    assert.match(body.message, /orchestrator-extras failed to rebuild/);
+    assert.match(body.message, /@idaria\/orchestrator-extras failed to rebuild/);
     assert.equal(body.dependentId, EXTRAS);
     assert.equal(body.primaryApplied, true);
     // The config write itself landed.
@@ -281,8 +281,8 @@ describe('runtime config writes rebuild provider dependents (#1076)', () => {
   });
 
   // #2240 / ADR-0215 — a provider key in the kernel scope is every LLM
-  // plugin's key: extras is rebuilt first, then the orchestrator.
-  it('PATCH /installed/:id/secrets with the Anthropic key rebuilds extras, then the orchestrator', async () => {
+  // plugin's key: extras is rebuilt first, then the agent runtime.
+  it('PATCH /installed/:id/secrets with the Anthropic key rebuilds extras, then the agent runtime', async () => {
     h = await makeHarness([{ id: ORCH, config: { llm_provider: 'anthropic' } }, { id: EXTRAS }]);
     const status = await patch(`${h.baseUrl}/installed/${encodeURIComponent(ORCH)}/secrets`, {
       set: { anthropic_api_key: 'sk-ant-test' },
@@ -299,7 +299,7 @@ describe('#1891 — a provider plugin config write rebuilds the LLM plugins', ()
     h = undefined;
   });
 
-  it('PATCH config of the provider plugin rebuilds it, then the LLM plugins on its provider, the orchestrator last', async () => {
+  it('PATCH config of the provider plugin rebuilds it, then the LLM plugins on its provider, the agent runtime last', async () => {
     h = await makeHarness([{ id: ANTHROPIC_PLUGIN }, { id: ORCH }, { id: EXTRAS }, { id: FACT_CHECK }]);
     const status = await patch(`${h.baseUrl}/installed/${encodeURIComponent(ANTHROPIC_PLUGIN)}/config`, {
       anthropic_base_url: 'https://api.anthropic.com',
@@ -307,7 +307,7 @@ describe('#1891 — a provider plugin config write rebuilds the LLM plugins', ()
     assert.equal(status, 200);
     assert.equal(h.reactivated[0], ANTHROPIC_PLUGIN);
     assert.deepEqual([...h.reactivated].sort(), [ANTHROPIC_PLUGIN, EXTRAS, ORCH, FACT_CHECK].sort());
-    assert.equal(h.reactivated.at(-1), ORCH, 'the capturing orchestrator is rebuilt last');
+    assert.equal(h.reactivated.at(-1), ORCH, 'the capturing agent runtime is rebuilt last');
   });
 
   it('skips a fact check that runs on another provider; the agent runtime is always rebuilt', async () => {
@@ -385,7 +385,7 @@ describe('#2240 — provider keys are refused outside the kernel scope', () => {
     assert.equal(h.registry.get(FACT_CHECK)?.config['anthropic_api_key'], undefined);
   });
 
-  it('a key written to the kernel scope rebuilds every LLM plugin, the orchestrator last', async () => {
+  it('a key written to the kernel scope rebuilds every LLM plugin, the agent runtime last', async () => {
     h = await makeHarness([{ id: ORCH }, { id: EXTRAS }, { id: FACT_CHECK }]);
     const status = await patch(`${h.baseUrl}/installed/${encodeURIComponent(ORCH)}/secrets`, {
       set: { anthropic_api_key: 'sk-ant-kernel' },

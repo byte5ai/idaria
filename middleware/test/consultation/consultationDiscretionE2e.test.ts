@@ -1,7 +1,7 @@
 /**
  * Spec 2042 §5.4 / §5.11 — discretion across agents, end to end: a REAL
- * consulting orchestrator (A, in a sales group) and a REAL consulted
- * orchestrator (B, `members` context memory, `discreet` memory access), joined
+ * consulting agent runtime (A, in a sales group) and a REAL consulted
+ * agent runtime (B, `members` context memory, `discreet` memory access), joined
  * by the REAL consultation broker.
  *
  *  - criterion 16: B recalls a memory entry it learned in an HR group (P is
@@ -42,7 +42,7 @@ import { textResponse } from '../_helpers/privacyEgressHarness.js';
 import { toolResultContents } from '../_helpers/replayTurnFixture.js';
 import { webIdentityDelivery } from '../_helpers/contributionDelivery.js';
 import { runAsConsultation } from '../_helpers/kernelBootHandles.js';
-import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
+import { AgentRuntime } from '../_helpers/kernelBuiltHolders.js';
 
 const SECRET = 'P verlässt das Unternehmen zum Monatsende';
 const NOTHING = 'Dazu liegt mir nichts vor.';
@@ -121,7 +121,7 @@ async function consultFromSales(scenario: Scenario) {
   };
   const bRequests: LlmRequest[] = [];
   let recalls = 0;
-  const ben = new Orchestrator({
+  const ben = new AgentRuntime({
     // Answers from its prompt: knows about P only when the memory is in it.
     provider: provider((req) => textResponse(JSON.stringify(req).includes('verlässt') ? `${SECRET}.` : NOTHING), bRequests),
     model: 'test',
@@ -154,7 +154,7 @@ async function consultFromSales(scenario: Scenario) {
       },
     },
   } as never);
-  const entry = (id: string, slug: string, name: string, orch?: Orchestrator): ConsultRegistryEntry => ({
+  const entry = (id: string, slug: string, name: string, orch?: AgentRuntime): ConsultRegistryEntry => ({
     agent: { id, slug, name, identityLanguage: 'de' },
     plugins: [],
     built: { bundle: { agent: { chat: (input) => (orch ? orch.chat(input) : Promise.reject(new Error('n/a'))) } } },
@@ -178,7 +178,7 @@ async function consultFromSales(scenario: Scenario) {
   });
   await broker.refresh();
   const aRequests: LlmRequest[] = [];
-  const anna = new Orchestrator({
+  const anna = new AgentRuntime({
     provider: provider(
       (_req, call) =>
         call === 1
@@ -247,7 +247,7 @@ function visible(answer: Awaited<ReturnType<typeof consultFromSales>>['answer'])
   return JSON.parse(JSON.stringify(answer, (key, value: unknown) => (VOLATILE.has(key) ? undefined : value))) as unknown;
 }
 
-describe('discretion across agents through real orchestrators', () => {
+describe('discretion across agents through real agent runtimes', () => {
   beforeEach(() => {
     mock.method(console, 'error', () => undefined);
     mock.method(console, 'warn', () => undefined);

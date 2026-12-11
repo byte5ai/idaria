@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { Pool } from 'pg';
 
 import type { ChatTurnInput, ConversationMessageEvent } from '@idaria/channel-sdk';
-import { runMultiOrchestratorMigrations } from '@idaria/orchestrator';
+import { applyCoreMigrations } from '@idaria/orchestrator';
 
 import {
   bootModeratorKernel,
@@ -144,7 +144,7 @@ export async function contractSuite(
       await bootstrap.end();
       c.pool = new Pool({ connectionString: url, max: 6, options: `-c search_path=${schema},public` });
       // The whole core series, through the runner the kernel boots with.
-      await runMultiOrchestratorMigrations(c.pool, undefined, MIGRATIONS_DIR);
+      await applyCoreMigrations(c.pool, undefined, MIGRATIONS_DIR);
     });
 
     after(async () => {

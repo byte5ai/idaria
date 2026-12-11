@@ -4,7 +4,7 @@
  * A Tier-3 tool that hits a *structural* wall at runtime — a server-side row
  * cap, an unsupported query operation, a truncated page — emits a structured
  * {@link LimitSignal} alongside its result instead of silently degrading. The
- * orchestrator surfaces the signal so the agent can decide to PROPOSE a
+ * agent runtime surfaces the signal so the agent can decide to PROPOSE a
  * self-extension (a new tool that lifts the wall) rather than returning partial
  * data and pretending it was complete.
  *

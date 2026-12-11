@@ -169,32 +169,32 @@ export const ROUTES: Readonly<Record<string, Classification>> = {
 };
 
 export const TOOLS: Readonly<Record<string, Classification>> = {
-  // Kernel tools the orchestrator dispatches itself.
-  'packages/harness-orchestrator/src/orchestrator.ts dispatch MEMORY_TOOL_NAME': viewer('the agent\'s /memories under the turn\'s memory binder', TURN_SWEEP, 'memory-tool'),
-  'packages/harness-orchestrator/src/orchestrator.ts dispatch KNOWLEDGE_GRAPH_TOOL_NAME': viewer('graph reads through the turn\'s graph view (#2204)', TURN_SWEEP, 'graph-tool'),
-  'packages/harness-orchestrator/src/orchestrator.ts dispatch QUERY_DATASET_TOOL_NAME': viewer('datasets owned by the turn\'s resolved user', 'test/queryDatasetTool.test.ts'),
-  'packages/harness-orchestrator/src/orchestrator.ts dispatch READ_ATTACHMENT_TOOL_NAME': viewer('attachments bound to the turn\'s own session scope', 'test/attachmentScopeBinding.test.ts'),
-  'packages/harness-orchestrator/src/orchestrator.ts dispatch CHAT_PARTICIPANTS_TOOL_NAME': none('who is in the current chat'),
-  'packages/harness-orchestrator/src/orchestrator.ts dispatch CLARIFYING_QUESTION_TOOL_NAME': none('asks the user'),
-  'packages/harness-orchestrator/src/orchestrator.ts dispatch SUGGEST_FOLLOW_UPS_TOOL_NAME': none('suggests replies'),
-  'packages/harness-orchestrator/src/orchestrator.ts dispatch FIND_FREE_SLOTS_TOOL_NAME': none('calendar availability'),
-  'packages/harness-orchestrator/src/orchestrator.ts dispatch BOOK_MEETING_TOOL_NAME': none('books a meeting'),
+  // Kernel tools the agent runtime dispatches itself.
+  'packages/harness-agent-runtime/src/agentRuntime.ts dispatch MEMORY_TOOL_NAME': viewer('the agent\'s /memories under the turn\'s memory binder', TURN_SWEEP, 'memory-tool'),
+  'packages/harness-agent-runtime/src/agentRuntime.ts dispatch KNOWLEDGE_GRAPH_TOOL_NAME': viewer('graph reads through the turn\'s graph view (#2204)', TURN_SWEEP, 'graph-tool'),
+  'packages/harness-agent-runtime/src/agentRuntime.ts dispatch QUERY_DATASET_TOOL_NAME': viewer('datasets owned by the turn\'s resolved user', 'test/queryDatasetTool.test.ts'),
+  'packages/harness-agent-runtime/src/agentRuntime.ts dispatch READ_ATTACHMENT_TOOL_NAME': viewer('attachments bound to the turn\'s own session scope', 'test/attachmentScopeBinding.test.ts'),
+  'packages/harness-agent-runtime/src/agentRuntime.ts dispatch CHAT_PARTICIPANTS_TOOL_NAME': none('who is in the current chat'),
+  'packages/harness-agent-runtime/src/agentRuntime.ts dispatch CLARIFYING_QUESTION_TOOL_NAME': none('asks the user'),
+  'packages/harness-agent-runtime/src/agentRuntime.ts dispatch SUGGEST_FOLLOW_UPS_TOOL_NAME': none('suggests replies'),
+  'packages/harness-agent-runtime/src/agentRuntime.ts dispatch FIND_FREE_SLOTS_TOOL_NAME': none('calendar availability'),
+  'packages/harness-agent-runtime/src/agentRuntime.ts dispatch BOOK_MEETING_TOOL_NAME': none('books a meeting'),
 
   // Process memory.
-  'packages/harness-orchestrator/src/plugin.ts register QUERY_PROCESSES_TOOL_NAME': viewer('this agent\'s processes, nothing in a context-bound or boundary-less turn (#2207)', TURN_SWEEP, 'process-tool'),
-  'packages/harness-orchestrator/src/plugin.ts register RUN_STORED_PROCESS_TOOL_NAME': viewer('this agent\'s processes, nothing in a context-bound or boundary-less turn (#2207)', TURN_SWEEP, 'process-tool'),
-  'packages/harness-orchestrator/src/plugin.ts register WRITE_PROCESS_TOOL_NAME': viewer('writes only into this agent\'s scopes (#2223)', 'test/processMemoryTool.test.ts'),
-  'packages/harness-orchestrator/src/plugin.ts register EDIT_PROCESS_TOOL_NAME': viewer('edits only this agent\'s processes (#2223)', 'test/processMemoryTool.test.ts'),
+  'packages/harness-agent-runtime/src/plugin.ts register QUERY_PROCESSES_TOOL_NAME': viewer('this agent\'s processes, nothing in a context-bound or boundary-less turn (#2207)', TURN_SWEEP, 'process-tool'),
+  'packages/harness-agent-runtime/src/plugin.ts register RUN_STORED_PROCESS_TOOL_NAME': viewer('this agent\'s processes, nothing in a context-bound or boundary-less turn (#2207)', TURN_SWEEP, 'process-tool'),
+  'packages/harness-agent-runtime/src/plugin.ts register WRITE_PROCESS_TOOL_NAME': viewer('writes only into this agent\'s scopes (#2223)', 'test/processMemoryTool.test.ts'),
+  'packages/harness-agent-runtime/src/plugin.ts register EDIT_PROCESS_TOOL_NAME': viewer('edits only this agent\'s processes (#2223)', 'test/processMemoryTool.test.ts'),
 
   // Memory providers' handler for the kernel memory tool.
   'packages/harness-memory/src/plugin.ts registerHandler memory': viewer('handler of the memory tool; the kernel scopes it per turn', TURN_SWEEP, 'memory-tool'),
   'packages/harness-memory-postgres/src/plugin.ts registerHandler memory': viewer('handler of the memory tool; the kernel scopes it per turn', TURN_SWEEP, 'memory-tool'),
 
   // Other kernel and plugin tools.
-  'packages/harness-orchestrator/src/plugin.ts register EXECUTE_TOOL_NAME': none('shell in the agent\'s sandbox, which holds no memory store'),
-  'packages/harness-orchestrator/src/plugin.ts register PUBLISH_TOOL_NAME': none('publishes a build'),
-  'packages/harness-orchestrator/src/plugin.ts register PUBLISH_ROLLBACK_TOOL_NAME': none('rolls a publish back'),
-  'packages/harness-orchestrator/src/plugin.ts register TRANSCRIBE_RECORDING_TOOL_NAME': none('transcribes a recording the user supplied'),
+  'packages/harness-agent-runtime/src/plugin.ts register EXECUTE_TOOL_NAME': none('shell in the agent\'s sandbox, which holds no memory store'),
+  'packages/harness-agent-runtime/src/plugin.ts register PUBLISH_TOOL_NAME': none('publishes a build'),
+  'packages/harness-agent-runtime/src/plugin.ts register PUBLISH_ROLLBACK_TOOL_NAME': none('rolls a publish back'),
+  'packages/harness-agent-runtime/src/plugin.ts register TRANSCRIBE_RECORDING_TOOL_NAME': none('transcribes a recording the user supplied'),
   'packages/harness-diagrams/src/plugin.ts register diagramToolSpec': none('renders a diagram from the model\'s input'),
   'packages/harness-plugin-office/src/plugin.ts register createDocxToolSpec': none('writes a document from the model\'s input'),
   'packages/harness-plugin-office/src/plugin.ts register createXlsxToolSpec': none('writes a spreadsheet from the model\'s input'),
@@ -231,7 +231,7 @@ export const ACCESSORS: Readonly<Record<string, Classification>> = {
   'memory.createFile': none('writes the plugin\'s own subtree'),
   'memory.delete': none('deletes in the plugin\'s own subtree'),
   'services.get': viewer('knowledgeGraph, memoryStore and processMemory come bounded to the turn (ADR-0044)', pluginTurns, 'plugin-service'),
-  'services.getOptional': viewer('same bounded services as services.get (ADR-0044)', pluginTurns, 'plugin-service'),
+  'services.getOptional': viewer('same bounded services.get (ADR-0044)', pluginTurns, 'plugin-service'),
   'services.has': none('presence check'),
   'services.provide': none('publishes a service'),
   'services.replace': none('wraps a service the plugin may already read'),

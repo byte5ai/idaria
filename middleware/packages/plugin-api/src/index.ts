@@ -16,7 +16,7 @@ export * from './piiAnnotation.js';
 // helpers. Consumed by the channel-sdk (`IncomingTurn.target`, `surface_local_action`).
 export * from './targetRef.js';
 // idaria UI — write-tool capability contract + the deterministic Tier-2
-// mutability derivation. Consumed by the canvas orchestrator (PR-9).
+// mutability derivation. Consumed by the canvas agent runtime (PR-9).
 export * from './writeCapabilities.js';
 
 // Agent Builder canvas (P0): the shared graph contract — AgentGraph, node
@@ -28,7 +28,7 @@ export * from './agentGraph.js';
 // S+11-1: Knowledge-graph capability contract (interface + DTOs + node-id
 // helpers) lives on the plugin-api surface. Both the in-memory and the Neon
 // `knowledgeGraph@1` provider plugins (S+11-2 split of @idaria/knowledge-graph)
-// import the contract from here; consumers (orchestrator, fact check, extras,
+// import the contract from here; consumers (agent runtime, fact check, extras,
 // confluence, odoo) do the same. The `@idaria/knowledge-graph` package
 // re-exports these symbols for backwards-compatibility until S+11-close.
 export * from './entityRef.js';
@@ -43,13 +43,13 @@ export * from './fileLinkRenewal.js';
 // #440: provider-neutral `embeddingClient@1` contract. Lives here for the same
 // reason the KG contract does — every adapter (`@idaria/embeddings` for Ollama,
 // `@idaria/embedding-adapter-openai` for OpenAI-compatible servers) and every
-// consumer (KG, orchestrator, orchestrator-extras) needs it without depending
+// consumer (KG, agent runtime, agent-runtime-extras) needs it without depending
 // on a sibling adapter package.
 export * from './embeddingClient.js';
 
 // Phase-1 of the Kemia integration: opt-in `responseGuard@1` capability.
 // Lives on the plugin-api surface so both the provider plugin
-// (`harness-plugin-quality-guard`) and the orchestrator hook reach the
+// (`harness-plugin-quality-guard`) and the agent runtime hook reach the
 // same contract without a dependency between them.
 export * from './responseGuard.js';
 
@@ -74,36 +74,36 @@ export * from './agentPriorities.js';
 export * from './privacyReceipt.js';
 export * from './privacyFieldClassification.js';
 // #1527 — tolerant parser for the JSON a Haiku helper call returns; shared
-// by orchestrator-extras and the privacy shield.
+// by agent-runtime-extras and the privacy shield.
 export * from './llmJson.js';
 export * from './privacyReceiptFixtures.js';
 // #757 — persistent per-turn audit receipts (kernel-provided store the
-// orchestrator resolves late-bound; receipts stay ephemeral when absent).
+// agent runtime resolves late-bound; receipts stay ephemeral when absent).
 export * from './turnReceiptStore.js';
 
 // Slice 2.5 — operator-owned per-plugin Privacy Mode contract. Shared by
-// the orchestrator dispatch hook (resolves mode at dispatch time) and the
+// the agent runtime dispatch hook (resolves mode at dispatch time) and the
 // install service (injects synthetic `_privacy_mode` field into every
 // plugin's setup schema).
 export * from './privacyMode.js';
 
 // Palaia-Phase-6 (OB-75): Session-Continuity Briefings. Lazy summary
 // + open tasks for bootstrap system messages. Provider lives in
-// `harness-orchestrator-extras` (needs KG + ContextRetriever +
+// `harness-agent-runtime-extras` (needs KG + ContextRetriever +
 // SessionSummaryGenerator).
 export * from './sessionBriefing.js';
 
 // Palaia-Phase-7 (OB-76): Process-Memory. Structured workflows with
 // dedup-first-write + versioning. Provider:
 // `harness-knowledge-graph-neon` (durable, tenant-scoped). Consumers:
-// `harness-orchestrator` (4 native tools).
+// `harness-agent-runtime` (4 native tools).
 export * from './processMemory.js';
 
 // Palaia-Phase-8 (OB-77): Nudge pipeline. Plugin-contributed nudge providers
 // attach `<nudge>` blocks to tool_results. Lifecycle (success_streak,
 // suppressed_until, retired_at) lives in the `nudge_state` + `nudge_emissions`
 // tables. Provider: `harness-knowledge-graph-neon` (durable). Registry
-// provider: `harness-orchestrator` (in-memory, plugin-extensible).
+// provider: `harness-agent-runtime` (in-memory, plugin-extensible).
 export * from './nudge.js';
 
 // Phase 5B: kernel-published RoutinesIntegration service contract. Channel
@@ -124,18 +124,18 @@ export * from './routineTarget.js';
 
 // KG-ACL Slice 4a: Palaia-Excerpt-Extractor capability. Haiku-backed
 // per-turn enrichment producing {suggestedKind, suggestedSummary,
-// suggestedRationale?, excerpts[]}. Streamed via the orchestrator's
+// suggestedRationale?, excerpts[]}. Streamed via the agent runtime's
 // `done` event so the chat-side save-as-memory modal can pre-fill,
 // and (Slice 4b) consumed by the auto-promotion hook so manual and
 // automatic MemorableKnowledge creations share the same payload shape.
-// Provider lives in `harness-orchestrator-extras/src/excerptExtractor.ts`.
+// Provider lives in `harness-agent-runtime-extras/src/excerptExtractor.ts`.
 export * from './palaiaExcerpt.js';
 
 // KG-ACL Slice 8: retrospective bulk score + promotion. Operator-
 // triggered admin endpoint that scores historical Turns with
 // significance=NULL via the existing Haiku scorer and promotes those
 // crossing threshold via the existing promoteTurnIfSignificant
-// pipeline. Provider lives in `harness-orchestrator-extras/src/
+// pipeline. Provider lives in `harness-agent-runtime-extras/src/
 // bulkPromotion.ts`.
 export * from './bulkPromotion.js';
 
@@ -143,28 +143,28 @@ export * from './bulkPromotion.js';
 // Two semantically-similar MKs with disagreeing content become an
 // `Inconsistency` node + two `CONFLICTS_WITH` edges. Operator
 // resolves manually via /admin/inconsistencies. Provider lives in
-// `harness-orchestrator-extras/src/inconsistencyDetector.ts`.
+// `harness-agent-runtime-extras/src/inconsistencyDetector.ts`.
 export * from './inconsistency.js';
 
 // KG-ACL Slice 9.5: operator-triggered bulk pass over MemorableKnowledge
 // rows that have an embedding but no `last_inconsistency_check_at`
 // marker yet — surfaces contradictions in memories that predate
 // Slice 9. Reuses the existing detector; idempotent via marker. Provider
-// lives in `harness-orchestrator-extras/src/bulkInconsistency.ts`.
+// lives in `harness-agent-runtime-extras/src/bulkInconsistency.ts`.
 export * from './bulkInconsistency.js';
 
 // KG-ACL Slice 10: MK-Auto-Merge. Near-duplicate MKs (cosine ≥ 0.95)
 // become a `MergeCandidate` node + two `DUPLICATE_OF` edges. Operator
 // resolves keep_a / keep_b / not_duplicate via /admin/duplicates.
 // Cosine-only detection (no Haiku) → cost-free. Provider lives in
-// `harness-orchestrator-extras/src/mergeCandidateDetector.ts` and
-// `harness-orchestrator-extras/src/bulkMergeDetect.ts`.
+// `harness-agent-runtime-extras/src/mergeCandidateDetector.ts` and
+// `harness-agent-runtime-extras/src/bulkMergeDetect.ts`.
 export * from './mergeCandidate.js';
 
 // KG-ACL Slice 11: Topic clustering. Operator-triggered pass that
 // clusters MemorableKnowledge nodes by their embedding (connected-
 // components on cosine ≥ threshold) and gives each cluster a Haiku
-// name. Provider lives in `harness-orchestrator-extras/src/
+// name. Provider lives in `harness-agent-runtime-extras/src/
 // topicClustering.ts`.
 export * from './topic.js';
 

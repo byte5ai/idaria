@@ -11,7 +11,7 @@
  * fact check writes the row of the pass it delivers — or, when it withholds the
  * answer, of the pass its final verdict was about — once.
  *
- * Drives the REAL `Orchestrator` under the REAL `FactCheckService`; only the
+ * Drives the REAL `AgentRuntime` under the REAL `FactCheckService`; only the
  * model, the pipeline, the verdict store, the session logger, the fact
  * extractor and the turn-hook runner are recording stubs. All values are
  * synthetic.
@@ -23,18 +23,18 @@ import { describe, it } from 'node:test';
 import type { LlmProvider, LlmRequest } from '@idaria/llm-provider';
 import type { FactExtractor } from '@idaria/orchestrator-extras';
 
-import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
+import { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
 import type {
   SessionLogEntry,
   SessionLogger,
-} from '../packages/harness-orchestrator/src/sessionLogger.js';
-import { turnContext } from '../packages/harness-orchestrator/src/turnContext.js';
+} from '../packages/harness-agent-runtime/src/sessionLogger.js';
+import { turnContext } from '../packages/harness-agent-runtime/src/turnContext.js';
 import type {
   TurnHookContext,
   TurnHookPayload,
   TurnHookPoint,
   TurnHookRunner,
-} from '../packages/harness-orchestrator/src/turnHooks.js';
+} from '../packages/harness-agent-runtime/src/turnHooks.js';
 import {
   REQUEST,
   doneOf,
@@ -104,7 +104,7 @@ function invoiceTurn(
   const registry = new NativeToolRegistry();
   const invoice = registerWriteTool(registry, 'create_invoice', () => Promise.resolve(CREATED));
   const rec = recorders();
-  const t = verifiedTurn({ registry, responses, verdicts, orchestrator: rec.options, ...extra });
+  const t = verifiedTurn({ registry, responses, verdicts, agentRuntime: rec.options, ...extra });
   return { invoice, rec, t };
 }
 
@@ -239,7 +239,7 @@ describe('commit-on-delivery: a delivered re-entry is the request’s record', (
       registry,
       responses: [],
       verdicts: [blocked(), approved()],
-      orchestrator: { ...rec.options, sessionLogger, provider },
+      agentRuntime: { ...rec.options, sessionLogger, provider },
     });
 
     await t.service.chat(REQUEST);
@@ -270,7 +270,7 @@ describe('commit-on-delivery: a delivered re-entry is the request’s record', (
       responses: run(WRONG),
       verdicts: [blocked()],
       mode: 'shadow',
-      orchestrator: rec.options,
+      agentRuntime: rec.options,
     });
 
     const events = await drain(t.service.chatStream(REQUEST));

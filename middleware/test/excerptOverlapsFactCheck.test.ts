@@ -1,12 +1,12 @@
 /**
  * The save-as-memory excerpt (a Haiku call) no longer holds the fact check
  * back. A streamed answer's `done` is what the fact check starts at; before,
- * the orchestrator awaited the excerpt before yielding it, which measured
+ * the agent runtime awaited the excerpt before yielding it, which measured
  * live ~2–5 s of a plain chat turn. Under a fact check that may re-enter the
  * request, the excerpt now runs alongside the fact check and reaches the
  * `done` that goes out through the request's commit.
  *
- * Drives the REAL `Orchestrator` under the REAL `FactCheckService` (stream,
+ * Drives the REAL `AgentRuntime` under the REAL `FactCheckService` (stream,
  * `enforce`); the model, the pipeline and the session logger are stubs. The
  * excerpt extractor only answers once the fact check pipeline has been called,
  * so the old order (excerpt before `done`) would never see it running.
@@ -20,7 +20,7 @@ import type { PalaiaExcerpt, PalaiaExcerptExtractor } from '@idaria/plugin-api';
 import type {
   SessionLogEntry,
   SessionLogger,
-} from '../packages/harness-orchestrator/src/sessionLogger.js';
+} from '../packages/harness-agent-runtime/src/sessionLogger.js';
 import {
   REQUEST,
   doneOf,
@@ -83,7 +83,7 @@ describe('the save-as-memory excerpt overlaps the fact check (stream, enforce)',
     const t = (ref.t = verifiedTurn({
       responses: [text(FIRST)],
       verdicts: [approved()],
-      orchestrator: { sessionLogger: sessionLogger(), excerptExtractor: extractor },
+      agentRuntime: { sessionLogger: sessionLogger(), excerptExtractor: extractor },
     }));
 
     const done = doneOf(await drain(t.service.chatStream(REQUEST)));
@@ -104,7 +104,7 @@ describe('the save-as-memory excerpt overlaps the fact check (stream, enforce)',
     const t = (ref.t = verifiedTurn({
       responses: [text(FIRST), text(CORRECTED)],
       verdicts: [blocked(), approved()],
-      orchestrator: { sessionLogger: sessionLogger(), excerptExtractor: extractor },
+      agentRuntime: { sessionLogger: sessionLogger(), excerptExtractor: extractor },
     }));
 
     const done = doneOf(await drain(t.service.chatStream(REQUEST)));

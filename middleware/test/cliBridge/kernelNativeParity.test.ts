@@ -1,13 +1,13 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { ClarifyingQuestionTool } from '../../packages/harness-orchestrator/src/tools/clarifyingQuestionTool.js';
+import { NativeToolRegistry } from '../../packages/harness-agent-runtime/src/nativeToolRegistry.js';
+import { ClarifyingQuestionTool } from '../../packages/harness-agent-runtime/src/tools/clarifyingQuestionTool.js';
 import {
   KERNEL_NATIVE_TOOL_NAMES,
   registerKernelNativeTools,
   type KernelNativeInstances,
-} from '../../packages/harness-orchestrator/src/orchestrator.js';
+} from '../../packages/harness-agent-runtime/src/agentRuntime.js';
 import { ToolDispatchService } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 // Issue #1102 — on the subscription-CLI path the only way a spawned CLI learns
@@ -137,7 +137,7 @@ describe('registerKernelNativeTools (#1102 parity)', () => {
     // The other half of the card path (drain → done event) is covered in
     // cliChatAgent.test.ts with a stub. This closes the loop with a REAL
     // ClarifyingQuestionTool: a loopback dispatch must land in `handle` and leave a
-    // pending card the orchestrator's drain will pick up — no stub in between.
+    // pending card the agent runtime's drain will pick up — no stub in between.
     const choiceTool = new ClarifyingQuestionTool();
     const registry = new NativeToolRegistry();
     registerKernelNativeTools(registry, {

@@ -446,7 +446,7 @@ describe('ADR-0044 · bounded memoryStore@1', () => {
       ['/memories/_brand/logo.md', 'logo'],
       ['/memories/_rules/r.md', 'rule'],
       ['/memories/core/notes.md', 'core'],
-      ['/memories/orchestrators/atlas/secret-alice.md', 'private'],
+      ['/memories/private/atlas/secret-alice.md', 'private'],
       ['/memories/sessions/atlas/2026-11-25.md', 'transcript'],
       ['/memories/chat-sessions/chat-1.json', 'chat'],
       ['/memories/contexts/atlas/user/u-a/n.md', 'context'],
@@ -519,7 +519,7 @@ describe('ADR-0044 · bounded memoryStore@1', () => {
   it('never reaches a private tree or a loose root file, and names no path in the refusal', async () => {
     const bounded = boundMemoryStore(await seededStore(), PLUGIN);
     for (const path of [
-      '/memories/orchestrators/atlas/secret-alice.md',
+      '/memories/private/atlas/secret-alice.md',
       '/memories/sessions/atlas/2026-11-25.md',
       '/memories/chat-sessions/chat-1.json',
       '/memories/contexts/atlas/user/u-a/n.md',
@@ -527,9 +527,9 @@ describe('ADR-0044 · bounded memoryStore@1', () => {
       '/memories/Agents/@idaria/channel-teams/refs-alice.json',
       '/memories/ui-prefs/default/u-a/operator.json',
       '/memories/loose-alice.md',
-      '/memories/core/../orchestrators/atlas/secret-alice.md',
+      '/memories/core/../private/atlas/secret-alice.md',
       '/memories//sessions/atlas/2026-11-25.md',
-      '/memories/Orchestrators/atlas/secret-alice.md',
+      '/memories/Private/atlas/secret-alice.md',
       '/etc/passwd',
     ]) {
       await assert.rejects(
@@ -545,7 +545,7 @@ describe('ADR-0044 · bounded memoryStore@1', () => {
     const listed = (await bounded.list('/memories')).map((e) => e.virtualPath);
     assert.ok(listed.some((p) => p.startsWith('/memories/core')), listed.join(','));
     for (const p of listed) {
-      assert.doesNotMatch(p, /orchestrators|agents|ui-prefs|sessions|contexts|loose-alice|pairings|_plugin-trees/, p);
+      assert.doesNotMatch(p, /private\/|agents|ui-prefs|sessions|contexts|loose-alice|pairings|_plugin-trees/, p);
     }
   });
 
@@ -558,7 +558,7 @@ describe('ADR-0044 · bounded memoryStore@1', () => {
       () => bounded.createFile('/memories/core/audit/x.md', 'x'),
       () => bounded.delete('/memories/core'),
       () => bounded.delete('/memories'),
-      () => bounded.rename('/memories/pairings', '/memories/orchestrators/atlas/p'),
+      () => bounded.rename('/memories/pairings', '/memories/private/atlas/p'),
       () => bounded.writeFile('/memories/core/notes.md', 'x'),
     ]) {
       await assert.rejects(change, MemoryPathError);

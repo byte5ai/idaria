@@ -1,7 +1,7 @@
 /**
  * Structured reference to an entity in an upstream business system, captured at
  * the moment a proxy route returns a successful response. Emitted onto the
- * EntityRefBus so the orchestrator can attach it to the current turn's session
+ * EntityRefBus so the agent runtime can attach it to the current turn's session
  * transcript — turning prose ("Employee Müller") into a machine-readable
  * anchor ("odoo://hr.employee/42") that a future knowledge-graph ingest can
  * lift without LLM guesswork.

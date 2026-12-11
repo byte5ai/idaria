@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
 
-import { routeTurnModel } from '../packages/harness-orchestrator/src/modelRouter.js';
+import { routeTurnModel } from '../packages/harness-agent-runtime/src/modelRouter.js';
 
 /**
  * Per-turn Haiku-triage router. Verifies the decision → model mapping and the

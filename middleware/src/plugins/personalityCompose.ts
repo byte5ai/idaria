@@ -28,7 +28,7 @@ import {
  *   Antworte auf Deutsch wenn der User auf Deutsch schreibt.
  *   </personality>
  *
- * Empty input or all-neutral axes → empty string. The orchestrator's
+ * Empty input or all-neutral axes → empty string. The agent runtime's
  * compose path treats empty-string as "no personality section" and emits
  * the unmodified prompt — cache shape stays byte-identical to a
  * personality-less profile.

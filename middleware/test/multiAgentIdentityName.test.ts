@@ -6,10 +6,10 @@ import { InMemoryDisclosureSeenStore } from '@idaria/channel-sdk';
 import { InMemoryNudgeRegistry } from '@idaria/plugin-api';
 import type { EntityRefBus, KnowledgeGraph, MemoryStore } from '@idaria/plugin-api';
 
-import type { OrchestratorDeps } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
-import type { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import type { AgentRow } from '../packages/harness-orchestrator/src/registry/configStore.js';
-import { buildForAgent } from '../packages/harness-orchestrator/src/registry/applyDiff.js';
+import type { AgentRuntimeDeps } from '../packages/harness-agent-runtime/src/buildAgentRuntime.js';
+import type { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
+import type { AgentRow } from '../packages/harness-agent-runtime/src/registry/configStore.js';
+import { buildForAgent } from '../packages/harness-agent-runtime/src/registry/applyDiff.js';
 
 /**
  * #967 follow-up — the agent's name must be per AGENT, on every surface that
@@ -52,11 +52,11 @@ function fakeNativeToolRegistry(): NativeToolRegistry {
 
 /**
  * One deps object, reused for every agent in a test — deliberately, because
- * that is what `OrchestratorRegistry` does (`this.deps` is built once at
+ * that is what `AgentRuntimeRegistry` does (`this.deps` is built once at
  * activate() and handed to every `buildForAgent` call). Handing each agent a
  * private deps object would hide precisely the sharing under test.
  */
-function sharedDeps(overrides: Partial<OrchestratorDeps> = {}): OrchestratorDeps {
+function sharedDeps(overrides: Partial<AgentRuntimeDeps> = {}): AgentRuntimeDeps {
   return {
     client: new Anthropic({ apiKey: 'test-key' }),
     knowledgeGraph: {} as KnowledgeGraph,
@@ -68,7 +68,7 @@ function sharedDeps(overrides: Partial<OrchestratorDeps> = {}): OrchestratorDeps
     privacyShield: () => undefined,
     assistantIdentity: PLATFORM_IDENTITY,
     ...overrides,
-  } as unknown as OrchestratorDeps;
+  } as unknown as AgentRuntimeDeps;
 }
 
 function agentRow(slug: string, id: string, identityName: string): AgentRow {
@@ -92,11 +92,11 @@ const HR = agentRow('hr', '00000000-0000-0000-0000-0000000000a1', 'Karen');
 
 type Built = ReturnType<typeof buildForAgent>;
 
-/** The Orchestrator's private identity slot — same structural-cast convention
+/** The agent runtime's private identity slot — same structural-cast convention
  *  as `buildForAgentIdentity.test.ts`. */
 function identityOf(built: Built): string {
   return String(
-    (built.orchestrator as unknown as { assistantIdentity?: unknown }).assistantIdentity,
+    (built.agentRuntime as unknown as { assistantIdentity?: unknown }).assistantIdentity,
   );
 }
 
@@ -107,13 +107,13 @@ function identityOf(built: Built): string {
  * structural call exercises production behaviour without a wire mock.
  */
 function discloseAnswer(built: Built, sessionScope: string): string {
-  const orchestrator = built.orchestrator as unknown as {
+  const agentRuntime = built.agentRuntime as unknown as {
     discloseDoneEvent: (
       done: { type: 'done'; answer: string },
       input: { sessionScope: string; userMessage: string },
     ) => { answer: string };
   };
-  return orchestrator.discloseDoneEvent(
+  return agentRuntime.discloseDoneEvent(
     { type: 'done', answer: 'Guten Morgen!' },
     { sessionScope, userMessage: 'Wie heißt du?' },
   ).answer;
@@ -164,7 +164,7 @@ test('two agents disclose under their OWN name, not the platform-wide one', () =
   const deps = sharedDeps({
     aiDisclosure: { level: 'standard', assistantName: 'Karen' },
     aiDisclosureSeenStore: new InMemoryDisclosureSeenStore(),
-  } as Partial<OrchestratorDeps>);
+  } as Partial<AgentRuntimeDeps>);
   const hr = buildForAgent(HR, deps, RUNTIME);
   const messias = buildForAgent(MESSIAS, deps, RUNTIME);
 
@@ -183,7 +183,7 @@ test('the platform-wide disclosure name still serves an agent that authored none
   const deps = sharedDeps({
     aiDisclosure: { level: 'standard', assistantName: 'Willi' },
     aiDisclosureSeenStore: new InMemoryDisclosureSeenStore(),
-  } as Partial<OrchestratorDeps>);
+  } as Partial<AgentRuntimeDeps>);
   const unnamed = buildForAgent(
     { ...HR, identityName: null } as unknown as AgentRow,
     deps,
@@ -202,7 +202,7 @@ test('two agents in ONE group chat each fold their own disclosure', () => {
   const deps = sharedDeps({
     aiDisclosure: { level: 'standard' },
     aiDisclosureSeenStore: new InMemoryDisclosureSeenStore(),
-  } as Partial<OrchestratorDeps>);
+  } as Partial<AgentRuntimeDeps>);
   const hr = buildForAgent(HR, deps, RUNTIME);
   const messias = buildForAgent(MESSIAS, deps, RUNTIME);
   const groupChat = 'teams:19:meeting@thread.v2';
@@ -221,7 +221,7 @@ test('the fold-dedup still suppresses the SAME agent’s repeat in a chat', () =
   const deps = sharedDeps({
     aiDisclosure: { level: 'standard' },
     aiDisclosureSeenStore: new InMemoryDisclosureSeenStore(),
-  } as Partial<OrchestratorDeps>);
+  } as Partial<AgentRuntimeDeps>);
   const messias = buildForAgent(MESSIAS, deps, RUNTIME);
   const groupChat = 'teams:19:meeting@thread.v2';
 

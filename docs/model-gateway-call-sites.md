@@ -25,20 +25,20 @@ Line numbers drift; the names are what to search for.
 | `packages/llm-adapter-anthropic/src/anthropicProvider.ts` (`complete`, `stream`) | complete | provider gate; the kernel's `llm` service (`src/platform/anthropicLlmProvider.ts`) and every `ctx.llm` build on these adapters |
 | `packages/llm-adapter-openai/src/openaiProvider.ts`, `llm-adapter-openai-responses/src/responsesProvider.ts` | complete | |
 | `src/platform/claudeCliAdapter.ts` | complete | single-shot CLI provider |
-| `packages/harness-orchestrator/src/cliChatAgent.ts` | run_loop | CLI-owned loop |
+| `packages/harness-agent-runtime/src/cliChatAgent.ts` | run_loop | CLI-owned loop |
 | `src/platform/modelGatewayServices.ts` (`gateModelService`) | embed, transcribe | wraps `embeddingClient.embed` and `transcription.transcribeFile` / `transcribeStream` for every consumer |
 | `packages/transcription-adapter-openai/src/plugin.ts`, `batchProvider.ts`, `realtimeProvider.ts` | transcribe | the transcription adapter's direct clients; consumers reach them only as the `transcription` service, which `gateModelService` wraps |
 
-## Agent runtime (`harness-orchestrator`)
+## Agent runtime (`harness-agent-runtime`)
 
 | Site | Operation | Context | Note |
 |---|---|---|---|
-| `streaming.ts` (`completeWithFallback`, stream) from `orchestrator.ts` and `localHelper.ts` | complete | AT | main loop, helpers, dynamic agents; routine turns through the ambient `turnContext` |
-| `orchestrator.ts` `maybeRouteCardsFromText`, `maybeDirectLineNote`; `modelRouter.ts`, `workingModes.ts` | complete | AT | |
+| `streaming.ts` (`completeWithFallback`, stream) from `agentRuntime.ts` and `localHelper.ts` | complete | AT | main loop, helpers, dynamic agents; routine turns through the ambient `turnContext` |
+| `agentRuntime.ts` `maybeRouteCardsFromText`, `maybeDirectLineNote`; `modelRouter.ts`, `workingModes.ts` | complete | AT | |
 | `workingModes.ts` (`routeTurnWorkingMode`), `dataPlanGuard.ts` (`createLlmDataPlanJudge`), `summaryBoundaryGuard.ts` (`createLlmSummaryJudge`), `identityGuard/llmJudge.ts` (`createLlmIdentityJudge`) | complete | AT | the agent's helpers: working-mode classifier, data-plan and fast-lane summary boundary judges, identity guard judge |
 | `securityScreener.ts` (`screenInboundTurn`) | complete | AT | on routine turns through the running agent's turn (`routineRunner.ts` `runOnce`, scheduled or "run now") |
 | `cliChatAgent.ts`, `cliHelper.ts` | run_loop | AT (OJ for the Plugin Builder) | |
-| `orchestrator.ts` `recallCliContext`, `recordCliTurn` | embed, complete | AT | |
+| `agentRuntime.ts` `recallCliContext`, `recordCliTurn` | embed, complete | AT | |
 | `knowledgeGraphTool.ts` | embed | AT; **NONE through the public MCP server** | |
 | `tools/transcribeRecordingTool.ts` | transcribe | AT | |
 | `sessionLogger.ts` → `ingestTurn` | embed, complete | AT | |
@@ -53,7 +53,7 @@ Line numbers drift; the names are what to search for.
 | `harness-plugin-plan-runner/src/gate.ts`, `materializer.ts`, `stepMapper.ts`, `replanner.ts`, `gc.ts` (`ctx.llm`) | complete | AT | turn hooks |
 | `evidenceDecision.ts`, `decisionRouter.ts`, `turnGate.ts`, `recallRelevanceJudge.ts`, `significanceScorer.ts` (`decideAll` / `choose`) | `decisionModel@1` | AT, **not gated** | see "Not gated" |
 
-## Orchestrator-extras (memory learning)
+## Agent-runtime-extras (memory learning)
 
 | Site | Operation | Context | Note |
 |---|---|---|---|
@@ -92,10 +92,10 @@ Line numbers drift; the names are what to search for.
 | `src/services/skillVerdictLlmVerifier.ts` | complete | OJ:skill_verification | |
 | Plugin Builder `builderAgent.ts` (`builderChat.ts`) | complete, run_loop | OJ:plugin_builder_turn | |
 | Plugin Builder preview (`previewChatService.ts`, `previewRuntime.ts`) | complete | OJ:plugin_builder_preview | |
-| Plugin Builder `autoFixOrchestrator.ts`, runtime smoke, preview refresh, rebuilds | complete, run_loop | **NONE or inherited** | `PLUGIN_BUILDER_AUTOFIX` is defined, not wired |
+| Plugin Builder `autoFixCoordinator.ts`, runtime smoke, preview refresh, rebuilds | complete, run_loop | **NONE or inherited** | `PLUGIN_BUILDER_AUTOFIX` is defined, not wired |
 | Conductor `builderAgent.ts` | complete | OJ:workflow_designer_turn with AT nested | |
 | `src/workforce/workforcePlanModel.ts` (`POST /api/v1/operator/workforce/plan`) | complete | OJ:workforce_plan | prompt to workforce (ADR-0385): one call and one correction round, writes nothing; usage is recorded under the source `workforce-plan` |
-| Conductor steps, schedules, `routes/chat.ts`, `orchestratorDispatcher.ts` | complete | AT | through the agent's chat agent |
+| Conductor steps, schedules, `routes/chat.ts`, `channelDispatcher.ts` | complete | AT | through the agent's chat agent |
 | `agents/agentTurnService.ts` (`agentTurn@2`) | complete | ES with AT nested | |
 | `plugins/routines/routineRunner.ts` | complete | AT | every run (scheduled through its trigger, or "run now" from the route or a chat action) is the turn of the agent that runs it, screener and emitter included |
 | `src/platform/pluginContext.ts` `ctx.llm` | complete | the caller's; blueprint plugins only ES | **NONE from a plugin's `activate()`, `ctx.jobs` handler or timer** |

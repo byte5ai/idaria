@@ -111,7 +111,7 @@ export interface PluginContext {
    *  `permissions.memory.writes` with at least one entry; absent otherwise. */
   readonly memory?: MemoryAccessor;
 
-  /** Contribute native tools to the orchestrator. A tool registered here
+  /** Contribute native tools to the agent runtime. A tool registered here
    *  appears in the system-prompt tool list, becomes dispatchable via
    *  Claude's tool-use flow, and can optionally produce per-turn attachments
    *  (e.g. image URLs for rich channel cards). */
@@ -733,7 +733,7 @@ export interface ServicesAccessor {
    * asked for.
    *
    * So the canonical decorator declares the capability it wraps under
-   * `requires:`/`optional_requires:` (e.g. `harness-orchestrator-extras`
+   * `requires:`/`optional_requires:` (e.g. `harness-agent-runtime-extras`
    * declares `knowledgeGraph@^1` and wraps it with the capture-filter), and a
    * plugin re-wrapping its OWN registration is already permitted. Treat the
    * swap as a coordinated handoff, not a competing provider.
@@ -750,7 +750,7 @@ export interface ServicesAccessor {
 
 /**
  * Native-tool specification in the shape Anthropic's Messages API accepts.
- * Plugins emit this when they register a top-level orchestrator tool via
+ * Plugins emit this when they register a top-level agent runtime tool via
  * `ctx.tools.register(...)`. The kernel is responsible for feeding the spec
  * into the system-prompt tool list and for routing `tool_use` events with
  * a matching `name` to the plugin's handler.
@@ -879,7 +879,7 @@ export interface NativeToolCallContext {
 }
 
 /**
- * Optional per-turn attachment sink. Called once at the end of each orchestrator
+ * Optional per-turn attachment sink. Called once at the end of each agent runtime
  * turn so the plugin can return any media (image URLs, cards, …) produced during
  * this turn and clear its internal buffer. The kernel forwards the returned
  * attachments to the channel adapter for inline rendering (Teams cards, web UI,
@@ -905,7 +905,7 @@ export interface NativeToolAttachment {
 }
 
 /**
- * Contributes a tool to the orchestrator. Returns a dispose handle that
+ * Contributes a tool to the agent runtime. Returns a dispose handle that
  * unregisters the tool — callers who get one at `activate()`-time MUST
  * invoke it at `close()`-time so deactivation really removes the tool
  * from the system-prompt and dispatch table.
@@ -932,7 +932,7 @@ export interface ToolsAccessor {
     handler: NativeToolHandler,
     options?: ToolRegistrationOptions,
   ): () => void;
-  /** Invoke a registered native tool OUTSIDE the orchestrator turn loop.
+  /** Invoke a registered native tool OUTSIDE the agent runtime turn loop.
    *  Powers the deterministic canvas refresh (idaria-ui#5): a recorded
    *  source query is re-executed with no LLM in the seat. Resolves to the
    *  handler's string result; rejects when the tool is unknown or was
@@ -944,7 +944,7 @@ export interface ToolsAccessor {
    *  `memory` is special (#909): it never reaches the memory provider's
    *  root-bound handler. It runs against the caller's OWN `ctx.memory`
    *  scope — `/memories` is the plugin's subtree
-   *  (`/memories/orchestrators/<agentSlug>/plugins/<pluginId>/`), with the
+   *  (`/memories/private/<agentSlug>/plugins/<pluginId>/`), with the
    *  same default-Agent read-only legacy fallback — and rejects when the
    *  manifest declares no `permissions.memory` or no memory store is
    *  published.
@@ -1337,7 +1337,7 @@ export interface StatusAccessor {
  * Issue #1453 — WHY a plugin says the target system refused its credentials.
  *
  * `rejected` is the only verdict that turns a plugin red and withholds its
- * tools from the orchestrator, so the kernel does not accept it on the
+ * tools from the agent runtime, so the kernel does not accept it on the
  * plugin's word alone: a verdict that names no recognised cause here is
  * demoted to `inconclusive`. The kernel cannot inspect the exchange itself —
  * only the plugin knows its wire protocol — but it can insist the plugin
@@ -2193,7 +2193,7 @@ export class KgServiceUnavailableError extends Error {
  *   - `models_allowed` whitelist (with `*`-suffix wildcard) limits which
  *     models the plugin can target. Helps the operator pin a fast/cheap
  *     model for an analytics plugin while keeping Opus available for the
- *     orchestrator.
+ *     agent runtime.
  *   - `calls_per_invocation` (default 5) caps total calls per
  *     `createPluginContext` lifetime.
  *   - `max_tokens_per_call` (default 4096) silently clamps `req.maxTokens`
@@ -2360,7 +2360,7 @@ export interface McpAccessor {
 export interface LlmCompleteResult {
   /** Concatenated text content of the assistant turn. Tool-use finish reasons
    *  produce empty `text` — plugins should branch on `finishReason` if they
-   *  enable tool-use (which is uncommon at the plugin layer; the orchestrator
+   *  enable tool-use (which is uncommon at the plugin layer; the agent runtime
    *  handles tool-loops itself). */
   readonly text: string;
   readonly model: string;

@@ -4,7 +4,7 @@
 // pushes need message subscriptions and are delivered to nobody without them.
 
 import type { ChannelReadinessProvider, MeetingSourceProvider } from '@idaria/channel-sdk';
-import { blueprintAdds, type OrchestratorRegistry } from '@idaria/orchestrator';
+import { blueprintAdds, type AgentRuntimeRegistry } from '@idaria/orchestrator';
 import {
   CHANNEL_READINESS_SERVICE_NAME,
   SESSION_CAPABILITIES_SERVICE_NAME,
@@ -30,7 +30,7 @@ export function wireSessionCapabilities(deps: {
   serviceRegistry: ServiceRegistry;
   readiness: ChannelProviderRegistry<ChannelReadinessProvider>;
   meetingSources: ChannelProviderRegistry<MeetingSourceProvider>;
-  getRegistry: () => OrchestratorRegistry | undefined;
+  getRegistry: () => AgentRuntimeRegistry | undefined;
   /** Late-bound: the message hub exists only with a database. */
   getMessages: () => Pick<ConversationMessageHub, 'subscriptionsIn'> | undefined;
   engineSources: () => ModerationEngineSources;

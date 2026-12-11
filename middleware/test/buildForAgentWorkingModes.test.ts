@@ -5,16 +5,16 @@ import Anthropic from '@anthropic-ai/sdk';
 import { InMemoryNudgeRegistry } from '@idaria/plugin-api';
 import type { EntityRefBus, KnowledgeGraph, MemoryStore } from '@idaria/plugin-api';
 
-import type { OrchestratorDeps } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
-import type { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import type { AgentRow } from '../packages/harness-orchestrator/src/registry/configStore.js';
-import { buildForAgent } from '../packages/harness-orchestrator/src/registry/applyDiff.js';
+import type { AgentRuntimeDeps } from '../packages/harness-agent-runtime/src/buildAgentRuntime.js';
+import type { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
+import type { AgentRow } from '../packages/harness-agent-runtime/src/registry/configStore.js';
+import { buildForAgent } from '../packages/harness-agent-runtime/src/registry/applyDiff.js';
 
 /**
  * Wave 8 — regression guard, twin of buildForAgentRouting.test.ts: verifies
  * `buildForAgent` forwards its resolved `workingModes` param through to the
- * per-Agent orchestrator's private field (read via a structural cast, same
- * convention as uiOrchestratorSurface.test.ts / buildForAgentRouting.test.ts).
+ * per-Agent agent runtime's private field (read via a structural cast, same
+ * convention as uiSupportSurface.test.ts / buildForAgentRouting.test.ts).
  * Guards against the exact "forgotten field in the factory's hand-list"
  * regression that once broke modelRouting.
  */
@@ -30,7 +30,7 @@ function fakeNativeToolRegistry(): NativeToolRegistry {
   } as unknown as NativeToolRegistry;
 }
 
-function deps(): OrchestratorDeps {
+function deps(): AgentRuntimeDeps {
   return {
     client: new Anthropic({ apiKey: 'test-key' }),
     knowledgeGraph: {} as KnowledgeGraph,
@@ -67,10 +67,10 @@ const personality = [
 ];
 
 function workingModesOf(built: ReturnType<typeof buildForAgent>): unknown {
-  return (built.orchestrator as unknown as { workingModes?: unknown }).workingModes;
+  return (built.agentRuntime as unknown as { workingModes?: unknown }).workingModes;
 }
 
-test('buildForAgent forwards workingModes into the per-Agent orchestrator', () => {
+test('buildForAgent forwards workingModes into the per-Agent agent runtime', () => {
   const built = buildForAgent(
     agentRow('accounting'),
     deps(),
@@ -81,7 +81,7 @@ test('buildForAgent forwards workingModes into the per-Agent orchestrator', () =
   assert.deepEqual(
     workingModesOf(built),
     personality,
-    'per-Agent orchestrator must carry the working-mode candidates so it emits turn_working_mode',
+    'per-Agent agent runtime must carry the working-mode candidates so it emits turn_working_mode',
   );
 });
 
@@ -95,6 +95,6 @@ test('buildForAgent leaves workingModes empty when none are resolved for this ag
   assert.deepEqual(
     workingModesOf(built),
     [],
-    'no working modes in → empty on the orchestrator (no classifier call, no event)',
+    'no working modes in → empty on the agent runtime (no classifier call, no event)',
   );
 });

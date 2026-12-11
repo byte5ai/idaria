@@ -87,8 +87,8 @@ describe('#796 boot wiring — lock contention must not kill the process', () =>
     // Verbatim shape of the migrator's timeout (registry/migrator.ts), which is
     // what `isLockContentionError` keys on.
     const contention = new Error(
-      '[multi-orchestrator] timed out after 2000ms waiting for the ' +
-        '_multi_orchestrator_migrations advisory lock; 47 migration(s) still ' +
+      '[management-layer] timed out after 2000ms waiting for the ' +
+        '_core_migrations advisory lock; 47 migration(s) still ' +
         'pending (0001_init.sql) — another replica is mid-migration, retry the boot',
     );
 
@@ -134,7 +134,7 @@ describe('#796 the retry predicate is pinned to the migrator that produces it', 
         srcDir,
         '..',
         'packages',
-        'harness-orchestrator',
+        'harness-agent-runtime',
         'src',
         'registry',
         'migrator.ts',
@@ -152,11 +152,11 @@ describe('#796 the retry predicate is pinned to the migrator that produces it', 
         'of waiting. Update both together.',
     );
     assert.ok(
-      migrator.includes("const LOCK_KEY = '_multi_orchestrator_migrations';"),
+      migrator.includes("const LOCK_KEY = '_core_migrations';"),
       'LOCK_KEY changed value — the phrase coreMigrations.ts matches is built from it',
     );
     assert.ok(
-      core.includes("'waiting for the _multi_orchestrator_migrations advisory lock'"),
+      core.includes("'waiting for the _core_migrations advisory lock'"),
       'coreMigrations.ts no longer matches the migrator phrase this test pins',
     );
   });
@@ -235,8 +235,8 @@ describe('#1386 boot waits for a Postgres that is not reachable yet', () => {
     // for the migration lock. The lock budget must start at the first
     // contention, not at boot, or the loser of that race crashes (#796).
     const contention = new Error(
-      '[multi-orchestrator] timed out after 2000ms waiting for the ' +
-        '_multi_orchestrator_migrations advisory lock; retry the boot',
+      '[management-layer] timed out after 2000ms waiting for the ' +
+        '_core_migrations advisory lock; retry the boot',
     );
     const realNow = Date.now;
     let clock = realNow();

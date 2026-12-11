@@ -69,7 +69,7 @@ export async function attachEngineToModerators(
  *
  * The blueprint sync does not depend on the agent runtime. It runs even when
  * there is no config store yet (an instance without LLM access, where the
- * orchestrator does not publish one): the descriptor in force must be the
+ * agent runtime does not publish one): the descriptor in force must be the
  * plugin's from the start, not the kernel's seed until the next restart.
  * Attaching needs the config store and is skipped without one. A failed sync
  * attaches nothing: the attach is decided on the registered descriptors.

@@ -9,8 +9,8 @@ import { describe, it } from 'node:test';
 import {
   CLI_PRIVACY_SHIELD_ACTIVE_LOG,
   CLI_PRIVACY_SHIELD_REQUIRED_ANSWER_DE,
-} from '../packages/harness-orchestrator/src/cliChatAgent.js';
-import type { ToolDispatchService } from '../packages/harness-orchestrator/src/toolDispatchService.js';
+} from '../packages/harness-agent-runtime/src/cliChatAgent.js';
+import type { ToolDispatchService } from '../packages/harness-agent-runtime/src/toolDispatchService.js';
 import { CliChatAgent } from './_helpers/kernelBuiltHoldersSrc.js';
 
 function agent(privacyShielded: () => boolean) {

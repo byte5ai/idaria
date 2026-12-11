@@ -5,7 +5,7 @@ import { after, before, describe, it } from 'node:test';
 
 import { Pool } from 'pg';
 
-import { AgentGraphStore, runMultiOrchestratorMigrations } from '@idaria/orchestrator';
+import { AgentGraphStore, applyCoreMigrations } from '@idaria/orchestrator';
 
 import { probePgTest } from './_helpers/pgTestDb.js';
 import { importSkillMarkdown } from '../src/services/skillImport.js';
@@ -37,7 +37,7 @@ describe('AgentGraphStore skill lifecycle (pg)', { skip: !pgAvailable }, () => {
   }
 
   before(async () => {
-    await runMultiOrchestratorMigrations(pool, undefined, migrationsDir);
+    await applyCoreMigrations(pool, undefined, migrationsDir);
     await cleanup();
     store = new AgentGraphStore(pool);
   });

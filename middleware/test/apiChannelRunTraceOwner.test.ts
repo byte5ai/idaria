@@ -21,7 +21,7 @@ import {
   validateNodeProps,
   type ChannelKind as NeonChannelKind,
 } from '../packages/harness-knowledge-graph-neon/src/schema.js';
-import { runTraceOwnerId } from '../packages/harness-orchestrator/src/resolveTurnOwnerIdentity.js';
+import { runTraceOwnerId } from '../packages/harness-agent-runtime/src/resolveTurnOwnerIdentity.js';
 
 // Compile-time parity (checked by `typecheck:test`): both directions must be
 // `never`, or the two unions have drifted apart the way `'api'` did.

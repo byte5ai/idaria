@@ -17,7 +17,7 @@ import {
   createAttachmentKeyCheck,
   createAttachmentReader,
   ownStoreUrlMatcher,
-} from '../packages/harness-orchestrator/src/attachmentReaderFactory.js';
+} from '../packages/harness-agent-runtime/src/attachmentReaderFactory.js';
 import { urlNamesInternalHost } from '../src/services/ssrfGuard.js';
 import {
   cleanUploadFileName,
@@ -25,14 +25,14 @@ import {
   type AttachmentBindingStore,
   type AttachmentScopeBinding,
   type AttachmentUploadFacts,
-} from '../packages/harness-orchestrator/src/attachmentBinding.js';
-import { freezeAgentTurnIdentity, turnContext } from '../packages/harness-orchestrator/src/turnContext.js';
-import type { AttachmentReader } from '../packages/harness-orchestrator/src/tools/readAttachmentTool.js';
-import { uploadTurnFactsOf } from '../packages/harness-orchestrator/src/uploadTurnFacts.js';
+} from '../packages/harness-agent-runtime/src/attachmentBinding.js';
+import { freezeAgentTurnIdentity, turnContext } from '../packages/harness-agent-runtime/src/turnContext.js';
+import type { AttachmentReader } from '../packages/harness-agent-runtime/src/tools/readAttachmentTool.js';
+import { uploadTurnFactsOf } from '../packages/harness-agent-runtime/src/uploadTurnFacts.js';
 import {
   attestationOf,
-} from '../packages/harness-orchestrator/src/attestedChannelTurn.js';
-import { installConsultationRuns } from '../packages/harness-orchestrator/src/consultation/consultationScope.js';
+} from '../packages/harness-agent-runtime/src/attestedChannelTurn.js';
+import { installConsultationRuns } from '../packages/harness-agent-runtime/src/consultation/consultationScope.js';
 import { updateConfirmationReasons } from '../src/plugins/blueprintUpdateConfirmation.js';
 import { addsTurnUploads, parseTurnUploadsDeclaration } from '../src/turnUploads/declaration.js';
 import { canonicalMediaType, detectMediaType } from '../src/turnUploads/mediaSignature.js';

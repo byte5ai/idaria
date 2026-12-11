@@ -11,7 +11,7 @@ import { Pool } from 'pg';
 
 import { probePgTest } from './_helpers/pgTestDb.js';
 
-import { ReloadBus } from '../packages/harness-orchestrator/src/registry/reloadBus.js';
+import { ReloadBus } from '../packages/harness-agent-runtime/src/registry/reloadBus.js';
 
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
   label: 'reloadBusListen',

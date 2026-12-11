@@ -229,7 +229,7 @@ async function checkAccounts(ctx, label, firstRun) {
   const login = await http(`${KERNEL_URL}/api/v1/auth/login/local`, { method: 'POST', body: { email, password } });
   const cookie = sessionCookie(login.setCookies);
   check(`${label}.admin-login`, 'the admin signs in with a password', login.status === 200 && cookie, `HTTP ${login.status} ${login.json?.code ?? ''}`);
-  // The kernel seeds the vault from the stored key while its orchestrator registers.
+  // The kernel seeds the vault from the stored key while its agent runtime registers.
   const verify = await waitFor(
     'a provider verdict other than no_key',
     async () => {

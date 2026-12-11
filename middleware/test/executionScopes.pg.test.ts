@@ -20,7 +20,7 @@ import { Pool } from 'pg';
 import { probePgTest } from './_helpers/pgTestDb.js';
 
 import { ConfigStore } from '@idaria/orchestrator/dist/registry/configStore.js';
-import { runMultiOrchestratorMigrations } from '@idaria/orchestrator/dist/registry/migrator.js';
+import { applyCoreMigrations } from '@idaria/orchestrator/dist/registry/migrator.js';
 import {
   createExecutionAuthorizationService,
   type ExecutionAgent,
@@ -104,7 +104,7 @@ describe('#2090 execution scopes (pg, migration 0073)', { skip: !pgAvailable }, 
     await bootstrap.query(`CREATE SCHEMA ${SCHEMA}`);
     await bootstrap.end();
     pool = new Pool({ connectionString: PG_URL, max: 6, options: `-c search_path=${SCHEMA},public` });
-    await runMultiOrchestratorMigrations(pool, () => undefined, MIGRATIONS_DIR);
+    await applyCoreMigrations(pool, () => undefined, MIGRATIONS_DIR);
     // The CI schema job applies everything twice.
     await pool.query(await readFile(resolve(MIGRATIONS_DIR, '0073_execution_scopes.sql'), 'utf8'));
     await pool.query(await readFile(resolve(MIGRATIONS_DIR, '0074_execution_authorization_emission.sql'), 'utf8'));

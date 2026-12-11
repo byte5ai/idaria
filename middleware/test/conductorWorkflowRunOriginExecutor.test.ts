@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
 
 import type { JsonValue, WorkflowGraph } from '@idaria/conductor-core';
-import type { OrchestratorRegistry } from '@idaria/orchestrator';
+import type { AgentRuntimeRegistry } from '@idaria/orchestrator';
 
 import type { ConductorRunError } from '../src/conductor/runError.js';
 import { ConductorRunExecutor } from '../src/conductor/runExecutor.js';
@@ -20,7 +20,7 @@ const graph: WorkflowGraph = {
   transitions: [],
 };
 
-function registry(ran: string[]): OrchestratorRegistry {
+function registry(ran: string[]): AgentRuntimeRegistry {
   const entryFor = (slug: string) => ({
     agent: { slug, id: `id-${slug}` },
     built: { bundle: { agent: { chat: async () => { ran.push(slug); return { text: 'ok' }; } } } },
@@ -30,7 +30,7 @@ function registry(ran: string[]): OrchestratorRegistry {
     identityOwnerFor: () => undefined,
     resolveByChannel: () => undefined,
     get: (slug: string) => entryFor(slug),
-  } as unknown as OrchestratorRegistry;
+  } as unknown as AgentRuntimeRegistry;
 }
 
 async function drive(triggerSource: JsonValue | null): Promise<{ ran: string[]; error: ConductorRunError | null | undefined; status: unknown }> {

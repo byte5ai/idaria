@@ -7,7 +7,7 @@
  * and hands back only the identity-free Digest. `finalizeTurn` drops every
  * dataset (FR-003).
  *
- * One store instance exists per orchestrator turn — all state lives on the
+ * One store instance exists per agent runtime turn — all state lives on the
  * instance, never at module scope (Constitution I).
  *
  * The classifier (US2) and the digest builder (US3) are injected so this

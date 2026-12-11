@@ -406,7 +406,7 @@ export function createAdminSettingsRouter(deps: AdminSettingsDeps): Router {
         }
       }
       // Live apply: reactivate every touched plugin so it re-reads config.
-      // The orchestrator captures the fact check's and extras' services in its
+      // The agent runtime captures the fact check's and extras' services in its
       // own activate(), so it goes last (#1394) — otherwise the first key save
       // on a fresh stack left it holding extras' key-less boot instances (fact
       // extraction off until a restart).

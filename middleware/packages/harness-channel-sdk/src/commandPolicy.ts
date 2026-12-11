@@ -32,7 +32,7 @@
  * It does NOT enforce anything on its own: idaria has no shell-execute tool yet
  * (the durable-sandbox issue). The honest-inert enforcement seam — a per-dispatch
  * guard that is a no-op until a policy provider is installed — lives in the
- * orchestrator (`commandPolicyGuard.ts`), mirroring the #575 audience-floor guard
+ * agent runtime (`commandPolicyGuard.ts`), mirroring the #575 audience-floor guard
  * and the #579 screener.
  *
  * ## ReDoS and untrusted rule patterns (deliberately out of this layer)
@@ -96,7 +96,7 @@ export interface NormalizedCommand {
    * True when substitution nesting hit the depth cap ({@link MAX_SUBSTITUTION_DEPTH})
    * and scanning stopped descending. An HONEST signal that the normalized view is
    * incomplete below that point — a caller enforcing a policy should treat a
-   * truncated normalization as suspicious rather than clean. The orchestrator's
+   * truncated normalization as suspicious rather than clean. The agent runtime's
    * `guardToolCommands` does exactly that: it refuses a command whose
    * normalization truncated instead of clearing it on a partial view.
    */

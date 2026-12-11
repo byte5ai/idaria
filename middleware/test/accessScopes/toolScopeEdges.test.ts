@@ -25,21 +25,21 @@ import {
   turnContext as pkgTurnContext,
 } from '@idaria/orchestrator';
 
-import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
+import { NativeToolRegistry } from '../../packages/harness-agent-runtime/src/nativeToolRegistry.js';
 import {
   ACCESS_SCOPE_TOOL_REFUSAL,
   scopeEgressFor,
   statedRunAudience,
   type ToolAccessAuthority,
-} from '../../packages/harness-orchestrator/src/toolAccessScope.js';
-import { outsideAgentTurn, turnContext } from '../../packages/harness-orchestrator/src/turnContext.js';
-import { createDiscretionTurnState, peopleEgressDecision } from '../../packages/harness-orchestrator/src/discretion/turnLabels.js';
-import { guardScopeLabelsAtTool } from '../../packages/harness-orchestrator/src/discretion/toolFlow.js';
-import { checkFlow } from '../../packages/harness-orchestrator/src/discretion/flowRule.js';
-import { EVERYONE, unionLabels } from '../../packages/harness-orchestrator/src/discretion/labels.js';
-import { SessionLogger } from '../../packages/harness-orchestrator/src/sessionLogger.js';
-import { TurnRecordWriter } from '../../packages/harness-orchestrator/src/turnRecordWriter.js';
-import type { CallAudience } from '../../packages/harness-orchestrator/src/callAudience.js';
+} from '../../packages/harness-agent-runtime/src/toolAccessScope.js';
+import { outsideAgentTurn, turnContext } from '../../packages/harness-agent-runtime/src/turnContext.js';
+import { createDiscretionTurnState, peopleEgressDecision } from '../../packages/harness-agent-runtime/src/discretion/turnLabels.js';
+import { guardScopeLabelsAtTool } from '../../packages/harness-agent-runtime/src/discretion/toolFlow.js';
+import { checkFlow } from '../../packages/harness-agent-runtime/src/discretion/flowRule.js';
+import { EVERYONE, unionLabels } from '../../packages/harness-agent-runtime/src/discretion/labels.js';
+import { SessionLogger } from '../../packages/harness-agent-runtime/src/sessionLogger.js';
+import { TurnRecordWriter } from '../../packages/harness-agent-runtime/src/turnRecordWriter.js';
+import type { CallAudience } from '../../packages/harness-agent-runtime/src/callAudience.js';
 import { accessScopesFacadeFor } from '../../src/accessScopes/facade.js';
 import { createAccessScopeResolver } from '../../src/accessScopes/accessScopeResolver.js';
 import { InMemoryAccessScopeGrantStore } from '../../src/accessScopes/accessScopeGrantStore.js';
@@ -47,7 +47,7 @@ import { RealStepEffects } from '../../src/conductor/realStepEffects.js';
 import { ConductorRunExecutor } from '../../src/conductor/runExecutor.js';
 import { publisherOf } from '../../src/conductor/workflowPublisher.js';
 import { triggerAudience } from '../../src/triggers/kernelExecutors.js';
-import { readTurnOrigin } from '../../src/channels/orchestratorDispatcher.js';
+import { readTurnOrigin } from '../../src/channels/channelDispatcher.js';
 import type { Trigger } from '../../src/triggers/types.js';
 import { openAgentTurn as pkgOpenAgentTurn, runWithCallAudience as pkgRunWithCallAudience, setToolAccessAuthority as pkgSetAuthority } from '../_helpers/kernelBootHandles.js';
 import { runWithCallAudience, setToolAccessAuthority } from '../_helpers/kernelBootHandlesSrc.js';
@@ -346,8 +346,8 @@ void describe('ADR 0424 §8 — one place a scoped handler is reached from', () 
     const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
     // Each of these takes the handler from the registry, so it gets the wrapper.
     const allowed = new Map<string, RegExp>([
-      ['packages/harness-orchestrator/src/orchestrator.ts', /reg\.handler\(/],
-      ['packages/harness-orchestrator/src/toolDispatchService.ts', /nativeHandler\(handlerInput/],
+      ['packages/harness-agent-runtime/src/agentRuntime.ts', /reg\.handler\(/],
+      ['packages/harness-agent-runtime/src/toolDispatchService.ts', /nativeHandler\(handlerInput/],
       ['src/platform/pluginContext.ts', /const handler = entry\.handler;/],
       ['src/platform/pluginToolInvoker.ts', /entry\.handler\(input\)/],
       ['src/plugins/setupOptionsResolver.ts', /entry\.handler\(input\)/],

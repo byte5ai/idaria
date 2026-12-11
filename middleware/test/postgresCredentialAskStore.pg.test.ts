@@ -35,7 +35,7 @@ const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
 
 /** Migrations 0040 + 0041's tables, created directly — see the sibling
  *  `postgresCredentialStore.pg.test.ts` for why (suite independence from the
- *  multi-orchestrator migrator). */
+ *  multi-agent migrator). */
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS credentials (
   id                       UUID PRIMARY KEY DEFAULT gen_random_uuid(),

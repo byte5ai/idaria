@@ -19,7 +19,7 @@
  * mask as the message (`wireExtraSystemHint`), once, through the retry's own
  * map.
  *
- * Drives the REAL `Orchestrator` under the REAL `FactCheckService`; only the
+ * Drives the REAL `AgentRuntime` under the REAL `FactCheckService`; only the
  * model, the pipeline, the verdict store and the privacy service are
  * scripted. All values are synthetic.
  */
@@ -89,7 +89,7 @@ function setup(options: {
   const t = verifiedTurn({
     responses: options.responses,
     verdicts: options.verdicts,
-    orchestrator: { privacyShield: () => privacy.service },
+    agentRuntime: { privacyShield: () => privacy.service },
   });
   return { t, privacy };
 }

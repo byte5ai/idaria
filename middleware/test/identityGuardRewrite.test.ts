@@ -19,22 +19,22 @@ import type { AgentSpeaker, TurnAmend } from '@idaria/plugin-api';
 import {
   AnswerRecordGate,
   currentAnswerRecordGate,
-} from '../packages/harness-orchestrator/src/identityGuard/answerRecordGate.js';
-import type { GuardDirectoryEntry } from '../packages/harness-orchestrator/src/identityGuard/deterministic.js';
-import { IdentityGuard, type IdentityJudge } from '../packages/harness-orchestrator/src/identityGuard/guard.js';
+} from '../packages/harness-agent-runtime/src/identityGuard/answerRecordGate.js';
+import type { GuardDirectoryEntry } from '../packages/harness-agent-runtime/src/identityGuard/deterministic.js';
+import { IdentityGuard, type IdentityJudge } from '../packages/harness-agent-runtime/src/identityGuard/guard.js';
 import {
   IDENTITY_REWRITE_MAX_TURN_MS,
   identityRewriteInstruction,
-} from '../packages/harness-orchestrator/src/identityGuard/identityRewrite.js';
-import { AgentAnswerEmitter } from '../packages/harness-orchestrator/src/management/answerEmitter.js';
-import { MemberBaselineGrantStore } from '../packages/harness-orchestrator/src/memberBaselineGrantStore.js';
-import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import type { SessionLogEntry, SessionLogger } from '../packages/harness-orchestrator/src/sessionLogger.js';
-import { TurnRecordWriter } from '../packages/harness-orchestrator/src/turnRecordWriter.js';
+} from '../packages/harness-agent-runtime/src/identityGuard/identityRewrite.js';
+import { AgentAnswerEmitter } from '../packages/harness-agent-runtime/src/management/answerEmitter.js';
+import { MemberBaselineGrantStore } from '../packages/harness-agent-runtime/src/memberBaselineGrantStore.js';
+import { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
+import type { SessionLogEntry, SessionLogger } from '../packages/harness-agent-runtime/src/sessionLogger.js';
+import { TurnRecordWriter } from '../packages/harness-agent-runtime/src/turnRecordWriter.js';
 
 import { scriptedModel, text } from './_helpers/replayTurnFixture.js';
 import { runGeneratorWithAnswerRecordGate, runWithAnswerRecordGate } from './_helpers/kernelBootHandlesSrc.js';
-import { Orchestrator, withIdentityGuard } from './_helpers/kernelBuiltHoldersSrc.js';
+import { AgentRuntime, withIdentityGuard } from './_helpers/kernelBuiltHoldersSrc.js';
 
 const ceo: AgentSpeaker = { kind: 'agent', agentId: 'id-ceo', slug: 'ceo', displayName: 'CEO' };
 const directory: GuardDirectoryEntry[] = [
@@ -74,7 +74,7 @@ interface Harness {
 }
 
 /**
- * An inner agent that behaves like the orchestrator's loop: it streams its
+ * An inner agent that behaves like the agent runtime's loop: it streams its
  * draft, asks the guard (through the record gate) before it ends the turn,
  * and on a block withdraws the draft and writes `drafts[1]`.
  */
@@ -274,7 +274,7 @@ describe('ADR-0391: the instruction carries the rule, never the draft or a name'
   });
 });
 
-describe('ADR-0391: the orchestrator loop writes a blocked draft once more', () => {
+describe('ADR-0391: the agent runtime loop writes a blocked draft once more', () => {
   let logged: string[] = [];
   beforeEach(() => {
     logged = [];
@@ -284,9 +284,9 @@ describe('ADR-0391: the orchestrator loop writes a blocked draft once more', () 
   });
   afterEach(() => mock.restoreAll());
 
-  function orchestratorWith(responses: Parameters<typeof scriptedModel>[0]) {
+  function agentRuntimeWith(responses: Parameters<typeof scriptedModel>[0]) {
     const model = scriptedModel(responses);
-    const orchestrator = new Orchestrator({
+    const agentRuntime = new AgentRuntime({
       provider: model.provider,
       model: 'test',
       maxTokens: 1024,
@@ -297,7 +297,7 @@ describe('ADR-0391: the orchestrator loop writes a blocked draft once more', () 
       knowledgeGraph: new InMemoryKnowledgeGraph(),
       audienceGrants: new MemberBaselineGrantStore(new InMemoryGrantStore()),
     } as never);
-    return { orchestrator, model };
+    return { agentRuntime, model };
   }
   const lastUserText = (request: unknown): string => {
     const messages = (request as { messages: Array<{ role: string; content: unknown }> }).messages;
@@ -313,9 +313,9 @@ describe('ADR-0391: the orchestrator loop writes a blocked draft once more', () 
   }
 
   it('one more model round with the fixed instruction; its answer is the turn\'s answer', async () => {
-    const { orchestrator, model } = orchestratorWith([text(BLOCKED), text(REWRITE)]);
+    const { agentRuntime, model } = agentRuntimeWith([text(BLOCKED), text(REWRITE)]);
     const gate = gateBlocking(BLOCKED);
-    const result = await runWithAnswerRecordGate(gate, () => orchestrator.runTurn({ userMessage: 'Adresse?', userId: 'anna' }));
+    const result = await runWithAnswerRecordGate(gate, () => agentRuntime.runTurn({ userMessage: 'Adresse?', userId: 'anna' }));
     assert.equal(model.requests.length, 2);
     const instruction = lastUserText(model.requests[1]);
     assert.ok(instruction.includes('Your answer was not delivered'));
@@ -325,19 +325,19 @@ describe('ADR-0391: the orchestrator loop writes a blocked draft once more', () 
   });
 
   it('a second blocked draft is not rewritten again', async () => {
-    const { orchestrator, model } = orchestratorWith([text(BLOCKED), text(BLOCKED)]);
+    const { agentRuntime, model } = agentRuntimeWith([text(BLOCKED), text(BLOCKED)]);
     const gate = gateBlocking(BLOCKED);
-    const result = await runWithAnswerRecordGate(gate, () => orchestrator.runTurn({ userMessage: 'Adresse?', userId: 'anna' }));
+    const result = await runWithAnswerRecordGate(gate, () => agentRuntime.runTurn({ userMessage: 'Adresse?', userId: 'anna' }));
     assert.equal(model.requests.length, 2, 'one rewrite, not a loop');
     assert.equal(result.answer, BLOCKED, 'the guard wrapper withholds it as before');
   });
 
   it('the streamed turn rewrites too and delivers only the rewrite', async () => {
-    const { orchestrator, model } = orchestratorWith([text(BLOCKED), text(REWRITE)]);
+    const { agentRuntime, model } = agentRuntimeWith([text(BLOCKED), text(REWRITE)]);
     const gate = gateBlocking(BLOCKED);
     const events: ChatStreamEvent[] = [];
     for await (const event of runGeneratorWithAnswerRecordGate(gate, () =>
-      orchestrator.chatStream({ userMessage: 'Adresse?', userId: 'anna' } as never),
+      agentRuntime.chatStream({ userMessage: 'Adresse?', userId: 'anna' } as never),
     )) {
       events.push(event);
     }
@@ -348,19 +348,19 @@ describe('ADR-0391: the orchestrator loop writes a blocked draft once more', () 
   });
 
   it('without a guard around the turn nothing changes', async () => {
-    const { orchestrator, model } = orchestratorWith([text(BLOCKED)]);
-    const result = await orchestrator.runTurn({ userMessage: 'Adresse?', userId: 'anna' });
+    const { agentRuntime, model } = agentRuntimeWith([text(BLOCKED)]);
+    const result = await agentRuntime.runTurn({ userMessage: 'Adresse?', userId: 'anna' });
     assert.equal(model.requests.length, 1);
     assert.equal(result.answer, BLOCKED);
   });
 
   it('a turn past the time limit gets no rewrite', async () => {
-    const { orchestrator, model } = orchestratorWith([text(BLOCKED), text(REWRITE)]);
+    const { agentRuntime, model } = agentRuntimeWith([text(BLOCKED), text(REWRITE)]);
     const gate = gateBlocking(BLOCKED);
     const realNow = Date.now.bind(Date);
     // The turn starts before the first model call; after it, the clock is past the limit.
     mock.method(Date, 'now', () => realNow() + (model.requests.length > 0 ? IDENTITY_REWRITE_MAX_TURN_MS + 1 : 0));
-    const result = await runWithAnswerRecordGate(gate, () => orchestrator.runTurn({ userMessage: 'Adresse?', userId: 'anna' }));
+    const result = await runWithAnswerRecordGate(gate, () => agentRuntime.runTurn({ userMessage: 'Adresse?', userId: 'anna' }));
     assert.equal(model.requests.length, 1);
     assert.equal(result.answer, BLOCKED);
   });

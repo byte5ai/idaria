@@ -10,7 +10,7 @@ import {
   UNKNOWN_READERS,
   type LabelSet,
   type LiveTurnOrigin,
-  type OrchestratorRegistry,
+  type AgentRuntimeRegistry,
   type ReaderIdentity,
   type Readers,
   runAsUnattendedWork,
@@ -114,8 +114,8 @@ async function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise
 }
 
 export interface RealStepEffectsDeps {
-  /** the multi-orchestrator registry — resolves an Agent (orchestrator) by slug. */
-  getRegistry: () => OrchestratorRegistry | undefined;
+  /** the multi-agent registry — resolves an Agent (agent runtime) by slug. */
+  getRegistry: () => AgentRuntimeRegistry | undefined;
   /** The deployment's configured default bot per channel type — the one bot
    *  without an identity row that still has an owner (`channelBotOwnership`).
    *  Absent: only provisioned bots can start an agent step. */
@@ -177,13 +177,13 @@ export const DEFAULT_STEP_TIMEOUT_MS = 600_000;
 
 /**
  * Real step execution — no stubs.
- *  - agent step: resolves `step.agentId` (an Agent / orchestrator-instance slug) in the
- *    multi-orchestrator registry and runs a genuine turn via `bundle.agent.chat(...)`,
+ *  - agent step: resolves `step.agentId` (an Agent / agent-runtime-instance slug) in the
+ *    multi-agent registry and runs a genuine turn via `bundle.agent.chat(...)`,
  *    the same headless entrypoint the schedule worker uses. The Agent's prose answer
  *    becomes the step result (`{ text }`).
  *  - action step: invokes the named connector/deterministic tool and captures its output.
  *
- * This is the seam that distinguishes an *Agent* (an independent orchestrator instance that
+ * This is the seam that distinguishes an *Agent* (an independent agent runtime instance that
  * runs a full tool/helper/memory loop) from a helper or a bare model call.
  */
 export class RealStepEffects implements StepEffects {
@@ -243,7 +243,7 @@ export class RealStepEffects implements StepEffects {
     }
 
     const registry = this.deps.getRegistry();
-    if (!registry) throw new Error('orchestrator registry is unavailable (no graphPool / registry not built)');
+    if (!registry) throw new Error('agent runtime registry is unavailable (no graphPool / registry not built)');
 
     // WORK STARTED BY A MESSAGE TO A BOT RUNS AS THAT BOT'S AGENT. FULL STOP.
     //
@@ -274,7 +274,7 @@ export class RealStepEffects implements StepEffects {
 
     const entry = registry.get(slug);
     if (!entry) {
-      throw new Error(`Agent '${slug}' is not active in the orchestrator registry`);
+      throw new Error(`Agent '${slug}' is not active in the agent runtime registry`);
     }
     // #2060 — a workflow step consults an agent on somebody's behalf. A
     // moderator is run by its engine only (`agentTurn`), never as a step.
@@ -715,7 +715,7 @@ function assertChannelOriginAllows(
   step: Step,
   context: JsonObject,
   meta: StepMeta,
-  registry: OrchestratorRegistry,
+  registry: AgentRuntimeRegistry,
   defaultBotKey: DefaultChannelBotKey | undefined,
   log?: (msg: string) => void,
 ): void {

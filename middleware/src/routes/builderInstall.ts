@@ -31,7 +31,7 @@ import { sessionOf } from '../auth/requestIdentity.js';
  *   POST /drafts/from-installed/:agentId      (B.6-3, edit-from-store)
  *
  * Both share the install-adjacent dependency surface (DraftStore + an extra
- * orchestrator dep) so they live in the same module. Owner-scoped — drafts
+ * agent runtime dep) so they live in the same module. Owner-scoped — drafts
  * belonging to user A are unreachable for user B (DraftStore queries always
  * filter by `user_email`).
  *

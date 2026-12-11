@@ -4,7 +4,7 @@ import { QuotaExceededError } from './draftQuota.js';
 import type { Draft } from './types.js';
 
 /**
- * Edit-from-Store orchestrator (B.6-3).
+ * Edit-from-Store agent runtime (B.6-3).
  *
  * Resolves the source draft for a published agent and clones its spec +
  * slots + transcript-stripped state into a new draft owned by the same

@@ -1,13 +1,13 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import type { PrivacyTurnHandle } from '../packages/harness-orchestrator/src/index.js';
-import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { mcpObservationDigest } from '../packages/harness-orchestrator/src/orchestrator.js';
+import type { PrivacyTurnHandle } from '../packages/harness-agent-runtime/src/index.js';
+import { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
+import { mcpObservationDigest } from '../packages/harness-agent-runtime/src/agentRuntime.js';
 import {
   MAX_TOOL_RESULT_CHARS,
   capToolResultText,
-} from '../packages/harness-orchestrator/src/toolResultCap.js';
+} from '../packages/harness-agent-runtime/src/toolResultCap.js';
 import { ToolDispatchService } from './_helpers/kernelBuiltHoldersSrc.js';
 
 /** W09-10 result safety — #1920 result cap, #1934 value-free KG digest. */

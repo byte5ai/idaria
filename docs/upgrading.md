@@ -723,6 +723,103 @@ the update does not come up, restore the database backup together with the old i
   `/registry/mcp-catalog.json`, with the key `registry` inside the index) and the hosts
   `registry.idaria.ai` / `hub.idaria.ai`. A self-hosted plugin source needs no change.
 
+## Next release — the code says "agent runtime" and "management layer"; the old word is gone
+
+**Breaking, with no way back by rolling back the image.** The code that runs an agent's turns is
+the *agent runtime*; the deterministic layer below it (routing, configuration, memory scoping,
+migrations) is the *management layer*. The former word for both is gone as a hard cut: no alias,
+nothing is read under two names. The kernel moves its own stored data at boot (core migration
+`0162`, knowledge-graph `0043`, routines `0015`, and a rename of the core migration ledger before
+it is read). These are renames of stored data, not additive migrations: the previous kernel does
+not find its ledger, its memory tree or its usage source again. If the update does not come up,
+restore the database backup together with the old image. Back up before you update.
+
+What stays, on purpose: the plugin ids and npm names `@idaria/orchestrator`,
+`@idaria/orchestrator-extras` and `@idaria/ui-orchestrator`. They key installed plugins, grants
+and the vault scope that holds your provider keys, so nothing you installed or stored under them
+moves.
+
+What you must change before you update, and what the kernel moves for you:
+
+- **Environment variables (the kernel refuses to boot while an old one is set, even empty).**
+  Rename them in your `.env`, compose file, Key Vault or Fly secrets:
+
+  | Old | New |
+  |---|---|
+  | `ORCHESTRATOR_MODEL` | `AGENT_RUNTIME_MODEL` |
+  | `ORCHESTRATOR_MAX_TOKENS` | `AGENT_RUNTIME_MAX_TOKENS` |
+  | `ORCHESTRATOR_MODEL_ROUTING` | `AGENT_RUNTIME_MODEL_ROUTING` |
+  | `MULTI_ORCH_MIGRATIONS_DIR` | `CORE_MIGRATIONS_DIR` |
+
+  The refusal reads `Invalid configuration: - ORCHESTRATOR_MODEL: renamed to AGENT_RUNTIME_MODEL …`.
+  Check this even if you never set them on purpose: `middleware/.env.example` shipped the first
+  three with values, so an `.env` copied from it has them.
+- **Config keys of the agent runtime plugin.** The three setup fields of `@idaria/orchestrator`
+  lost their prefix:
+
+  | Old | New |
+  |---|---|
+  | `orchestrator_model` | `model` |
+  | `orchestrator_max_tokens` | `max_tokens` |
+  | `orchestrator_model_routing` | `model_routing` |
+
+  The kernel wrote these keys itself (the first boot seeds them from the environment), so it
+  moves them: before the plugin is activated, a stored old key becomes the new key with the same
+  value, and the old key is removed from `installed.json`. A pinned model, the token budget and
+  per-turn routing that was switched off survive the update. If a value is already stored under
+  the new key, it wins. Nothing reads an old key afterwards: a configuration that is written
+  again under an old key (a script, an old admin UI) does **not** stop the kernel, but the agent
+  runtime refuses its activation before it publishes anything and is recorded as not started
+  with the code `config_key_retired` and a message that names the key to set. Until then no
+  agent answers (`chat DISABLED — chatAgent@1 not published`); the admin UI and every other
+  route work.
+- **Memory seed directory.** The per-agent private memory tree is `/memories/private/<slug>/`
+  (was a folder named after the old word). Stored files and their discretion labels are moved by
+  migration `0162`. A seed directory (`seed_dir` of `@idaria/memory` or `@idaria/memory-postgres`)
+  that still has the old top-level folder is refused when the memory plugin starts, with a
+  message naming the folder: rename it to `private/`.
+- **A file already at the new path.** If your instance has a memory file under
+  `/memories/private/…` with the same path as one under the old tree (possible only if a plugin
+  declared a memory tree named `private`), migration `0162` stops and names the file. Move or
+  delete one of the two and boot again.
+
+What changes for callers and plugins:
+
+- **HTTP.** `GET …/mcp-orchestrators` is `GET …/mcp-agents` and answers `{ agents: [...] }`;
+  `404 orchestrator_not_found` is `agent_not_found`; `503 multi_orchestrator_unavailable` is
+  `management_layer_unavailable`; the chat error code `orchestrator_failure` is
+  `agent_runtime_failure`; run traces answer `agentToolCalls` instead of `orchestratorToolCalls`.
+- **Plugin API (`@idaria/plugin-api` 2.0.0, unreleased).** `RoutineOrchestratorProfile` →
+  `RoutineAgentProfile`; `RoutineTarget.orchestratorProfile` → `agentProfile` (stored routine
+  targets are rewritten by routines migration `0015`); `RunTrace.orchestratorToolCalls` and
+  `RunTraceView.orchestratorToolCalls` → `agentToolCalls`; the documented value of
+  `RunToolCall.agentContext` for a top-level tool call is `'agent-runtime'`.
+- **Channel SDK.** `orchestratorToolCalls` on the turn result → `agentToolCalls`.
+- **LLM provider API.** The `ModelRole` value `'orchestrator'` is `'agent'`.
+- **Services and memory scopes.** The bundled-only service `orchestratorRegistry@1` is
+  `agentRuntimeRegistry@1`. The memory scope `orchestrator:<slug>:*` is `private:<slug>:*`
+  (`ro:private:<slug>:*` read-only). A plugin manifest that names the old service, scope or a
+  literal path under the old tree has to follow.
+- **Module paths.** The package directories are `middleware/packages/harness-agent-runtime` and
+  `harness-agent-runtime-extras`; the npm names did not change. Deep imports follow the renamed
+  files: `@idaria/orchestrator/dist/orchestrator.js` → `…/dist/agentRuntime.js`,
+  `…/dist/buildOrchestrator.js` → `…/dist/buildAgentRuntime.js`. Exported symbols:
+  `Orchestrator` → `AgentRuntime` (with `…Options`, `…Deps`, `…PluginHandle`, `…Execution`),
+  `buildOrchestratorForAgent` → `buildAgentRuntime`, `OrchestratorRegistry` →
+  `AgentRuntimeRegistry`, `runMultiOrchestratorMigrations` → `applyCoreMigrations`,
+  `OrchestratorMemoryNamespacer` → `AgentMemoryNamespacer`.
+- **Usage page and run traces.** Usage rows of the agent's own loop are recorded under the
+  source `agent-runtime`; old rows are moved, so the history stays in one line.
+- **Database.** The ledger of the core migration series is `_core_migrations`. Anything of yours
+  that reads the ledger by name (backup checks, monitoring) has to follow.
+
+What is not rewritten: hash-chained and signed rows (`turn_receipts`, audit checkpoints) keep
+what they recorded. Answers stored before the update keep their render-provenance note with the
+old prefix; the note is still recognised by its shape and still never shown to a person.
+
+The admin UI (`byte5ai/idaria-admin`) and plugins from the sister repositories follow in their
+own releases; update them together with the kernel.
+
 ## Next release — the plugin kind `system-module` is now `system-function` (ADR 0459)
 
 **Breaking** for an instance that has a system function installed that is not built in (the

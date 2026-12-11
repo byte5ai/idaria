@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { createPrivacyTurnHandle } from '../../packages/harness-orchestrator/src/privacyHandle.js';
+import { createPrivacyTurnHandle } from '../../packages/harness-agent-runtime/src/privacyHandle.js';
 
 const handle = (service: Record<string, unknown>) =>
   createPrivacyTurnHandle({ service: service as never, sessionId: 's', turnId: 't' });

@@ -4,20 +4,20 @@ import { PassThrough } from 'node:stream';
 
 import {
   describeCliTerminalError,
-} from '../../packages/harness-orchestrator/src/cliChatAgent.js';
+} from '../../packages/harness-agent-runtime/src/cliChatAgent.js';
 import type {
   CliChatAgentDeps,
   CliSpawnLogger,
-} from '../../packages/harness-orchestrator/src/cliChatAgent.js';
+} from '../../packages/harness-agent-runtime/src/cliChatAgent.js';
 import {
   CliToolTrace,
   type CliCompletedTurn,
-} from '../../packages/harness-orchestrator/src/cliTurnRecord.js';
+} from '../../packages/harness-agent-runtime/src/cliTurnRecord.js';
 import type {
   ChatStreamEvent,
   ChatTurnInput,
 } from '../../packages/harness-channel-sdk/src/chatAgent.js';
-import { turnFailureCauseOf } from '../../packages/harness-orchestrator/src/turnFailure.js';
+import { turnFailureCauseOf } from '../../packages/harness-agent-runtime/src/turnFailure.js';
 import { causeOf, rejectsWithCause } from '../_helpers/turnFailureCause.js';
 import { CliChatAgent } from '../_helpers/kernelBuiltHoldersSrc.js';
 
@@ -245,7 +245,7 @@ describe('CliChatAgent turn record and recall (#1391)', () => {
     assert.equal(turn.runTrace.userId, 'user-1');
     assert.equal(turn.runTrace.provider, 'claude-cli');
     assert.deepEqual(
-      turn.runTrace.orchestratorToolCalls.map((c) => [c.callId, c.toolName, c.isError]),
+      turn.runTrace.agentToolCalls.map((c) => [c.callId, c.toolName, c.isError]),
       [['tu_1', 'query_knowledge_graph', true]],
     );
 
@@ -379,13 +379,13 @@ describe('CliToolTrace (#1391)', () => {
     clock = 1_250;
     const payload = trace.finish({ scope: 's', iterations: 1, model: 'sonnet' });
     assert.equal(payload.durationMs, 250);
-    assert.deepEqual(payload.orchestratorToolCalls, [
+    assert.deepEqual(payload.agentToolCalls, [
       {
         callId: 'a',
         toolName: 'ask_user_choice',
         durationMs: 250,
         isError: false,
-        agentContext: 'orchestrator',
+        agentContext: 'agent-runtime',
       },
     ]);
     assert.equal(payload.status, 'success');

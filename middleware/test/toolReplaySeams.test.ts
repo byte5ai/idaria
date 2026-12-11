@@ -17,19 +17,19 @@
 import { strict as assert } from 'node:assert';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 
-import { formatMcpInputReply } from '../packages/harness-orchestrator/src/mcp/pendingMcpInput.js';
+import { formatMcpInputReply } from '../packages/harness-agent-runtime/src/mcp/pendingMcpInput.js';
 import type {
   McpInputReplayer,
   PendingMcpInputStore,
-} from '../packages/harness-orchestrator/src/mcp/pendingMcpInput.js';
-import { LocalHelper } from '../packages/harness-orchestrator/src/localHelper.js';
-import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { sendsEachCallOnce } from '../packages/harness-orchestrator/src/toolIdempotency.js';
+} from '../packages/harness-agent-runtime/src/mcp/pendingMcpInput.js';
+import { LocalHelper } from '../packages/harness-agent-runtime/src/localHelper.js';
+import { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
+import { sendsEachCallOnce } from '../packages/harness-agent-runtime/src/toolIdempotency.js';
 import {
   ToolReplayAbortError,
   ToolReplayLedger,
-} from '../packages/harness-orchestrator/src/toolReplayLedger.js';
-import { turnContext } from '../packages/harness-orchestrator/src/turnContext.js';
+} from '../packages/harness-agent-runtime/src/toolReplayLedger.js';
+import { turnContext } from '../packages/harness-agent-runtime/src/turnContext.js';
 import {
   REQUEST,
   registerWriteTool,
@@ -37,7 +37,7 @@ import {
   text,
   toolCalls,
 } from './_helpers/replayTurnFixture.js';
-import { Orchestrator, ToolDispatchService } from './_helpers/kernelBuiltHoldersSrc.js';
+import { AgentRuntime, ToolDispatchService } from './_helpers/kernelBuiltHoldersSrc.js';
 
 const TICKET = { title: 'Drucker defekt' };
 const CREATED = 'Ticket T-7 angelegt.';
@@ -92,7 +92,7 @@ describe('ToolDispatchService honours the ambient replay ledger', () => {
   });
 });
 
-describe('the orchestrator abandons a re-entry it cannot replay', () => {
+describe('the agent runtime abandons a re-entry it cannot replay', () => {
   beforeEach(() => {
     mock.method(console, 'error', () => undefined);
     mock.method(console, 'warn', () => undefined);
@@ -121,7 +121,7 @@ describe('the orchestrator abandons a re-entry it cannot replay', () => {
       }),
     } as unknown as PendingMcpInputStore;
     const model = scriptedModel([text('Erledigt.'), text('Erledigt.')]);
-    const orchestrator = new Orchestrator({
+    const agentRuntime = new AgentRuntime({
       provider: model.provider,
       model: 'test',
       maxTokens: 1024,
@@ -136,11 +136,11 @@ describe('the orchestrator abandons a re-entry it cannot replay', () => {
       userMessage: formatMcpInputReply({ correlationId: 'corr-1', inputResponses: { code: '4711' } }),
     };
     const ledger = new ToolReplayLedger();
-    orchestrator.bindToolReplayLedger(input, ledger);
+    agentRuntime.bindToolReplayLedger(input, ledger);
 
-    await orchestrator.runTurn(input);
+    await agentRuntime.runTurn(input);
     ledger.beginReentry();
-    await assert.rejects(orchestrator.runTurn(input), ToolReplayAbortError);
+    await assert.rejects(agentRuntime.runTurn(input), ToolReplayAbortError);
 
     assert.equal(replays.length, 1, 'the parked call ran for the first run only');
     assert.equal(model.requests.length, 1, 'the re-entry never reached the model');
@@ -155,7 +155,7 @@ describe('the orchestrator abandons a re-entry it cannot replay', () => {
       toolCalls(['create_ticket', TICKET]),
       text('Angelegt.'),
     ]);
-    const orchestrator = new Orchestrator({
+    const agentRuntime = new AgentRuntime({
       provider: model.provider,
       model: 'test',
       maxTokens: 1024,
@@ -164,8 +164,8 @@ describe('the orchestrator abandons a re-entry it cannot replay', () => {
       nativeToolRegistry: registry,
     });
 
-    await orchestrator.runTurn(REQUEST);
-    await orchestrator.runTurn(REQUEST);
+    await agentRuntime.runTurn(REQUEST);
+    await agentRuntime.runTurn(REQUEST);
 
     assert.equal(ticket.inputs.length, 2, 'two requests, two writes');
   });
@@ -196,7 +196,7 @@ describe('a seam sends each call once only while a request ledger is bound', () 
     return registry;
   }
 
-  it('the orchestrator’s dispatch', async () => {
+  it('the agent runtime’s dispatch', async () => {
     const seen: boolean[] = [];
     const model = scriptedModel([
       toolCalls(['probe_send_once', {}]),
@@ -204,7 +204,7 @@ describe('a seam sends each call once only while a request ledger is bound', () 
       toolCalls(['probe_send_once', {}]),
       text('fertig'),
     ]);
-    const orchestrator = new Orchestrator({
+    const agentRuntime = new AgentRuntime({
       provider: model.provider,
       model: 'test',
       maxTokens: 1024,
@@ -213,11 +213,11 @@ describe('a seam sends each call once only while a request ledger is bound', () 
       nativeToolRegistry: probeRegistry(seen),
     });
     const bound = { ...REQUEST };
-    const release = orchestrator.bindToolReplayLedger(bound, new ToolReplayLedger());
+    const release = agentRuntime.bindToolReplayLedger(bound, new ToolReplayLedger());
 
-    await orchestrator.runTurn(bound);
+    await agentRuntime.runTurn(bound);
     release();
-    await orchestrator.runTurn({ ...REQUEST });
+    await agentRuntime.runTurn({ ...REQUEST });
 
     assert.deepEqual(seen, [true, false], 'bound request, then a turn-local ledger');
   });

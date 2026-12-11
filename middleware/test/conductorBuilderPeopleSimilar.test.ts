@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
 
-import type { OrchestratorRegistry } from '@idaria/orchestrator';
+import type { AgentRuntimeRegistry } from '@idaria/orchestrator';
 import type { WorkflowGraph } from '@idaria/conductor-core';
 
 import { ConductorBuilderAgent, replyLanguage } from '../src/conductor/builderAgent.js';
@@ -92,11 +92,11 @@ describe('collectPersonSuggestions — similar names', () => {
 
 // ── through a builder turn ─────────────────────────────────────────────────
 
-function stubRegistry(reply: unknown): OrchestratorRegistry {
+function stubRegistry(reply: unknown): AgentRuntimeRegistry {
   return {
     instanceDefaultSlug: () => 'assistant',
     get: () => ({ built: { bundle: { agent: { chat: async () => ({ text: JSON.stringify(reply) }) } } } }),
-  } as unknown as OrchestratorRegistry;
+  } as unknown as AgentRuntimeRegistry;
 }
 
 const receiptsTemplate: TemplateSummary = {
@@ -224,7 +224,7 @@ describe('a builder turn and the directory', () => {
           },
         },
       }),
-    } as unknown as OrchestratorRegistry;
+    } as unknown as AgentRuntimeRegistry;
     const agent = new ConductorBuilderAgent({
       getRegistry: () => registry,
       templateCatalog: { list: async () => [receiptsTemplate] },
@@ -255,7 +255,7 @@ describe('a builder turn and the directory', () => {
         ({
           instanceDefaultSlug: () => 'assistant',
           get: () => ({ built: { bundle: { agent: { chat: async () => ({ text: 'not json' }) } } } }),
-        }) as unknown as OrchestratorRegistry,
+        }) as unknown as AgentRuntimeRegistry,
       searchPeople: search,
     });
     await agent.runTurn({ viewer: 'operator', graph, message: 'x' });

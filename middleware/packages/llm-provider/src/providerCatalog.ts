@@ -4,7 +4,7 @@
  * A kernel-owned registry of provider descriptors contributed by plugins. The
  * kernel populates it at manifest-load (before any plugin activates) from each
  * plugin's `llm_provider` manifest block, then publishes it as a service so the
- * orchestrator can resolve a plugin-contributed provider at its own activation
+ * agent runtime can resolve a plugin-contributed provider at its own activation
  * regardless of load order.
  *
  * Registering a provider also registers its models into the model-registry
@@ -47,7 +47,7 @@ export class LlmProviderCatalog {
    * replaces the bundled entry while installed. Before #1451 its UNINSTALL
    * left the id with no entry at all until the next restart, which took the
    * built-in provider down with it: no Anthropic model in the registry, every
-   * `class:*` ref unresolvable, and the orchestrator publishing `class:balanced`
+   * `class:*` ref unresolvable, and the agent runtime publishing `class:balanced`
    * as its model — an opaque vendor 404 on every turn. Remembering the bundled
    * descriptor here is what lets {@link unregister} put it back.
    */

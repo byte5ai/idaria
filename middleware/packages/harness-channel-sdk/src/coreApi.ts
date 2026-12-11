@@ -109,16 +109,16 @@ export type ChannelSocketHandler = (
 
 /**
  * What channels call on the core. The core hands an instance of this to each
- * `ChannelPlugin.activate(ctx, core)`. Channels use it to drive orchestrator
+ * `ChannelPlugin.activate(ctx, core)`. Channels use it to drive agent runtime
  * turns, register routes (scoped to the channel so they can be deactivated
  * together), and resolve channel-native user refs to platform identities.
  */
 export interface CoreApi {
   /**
-   * Drive an orchestrator turn with the user's message. Returns a stream of
+   * Drive an agent runtime turn with the user's message. Returns a stream of
    * events the channel adapter translates to native format.
    *
-   * Backed by the currently-active orchestrator (the `chatAgent` service). For
+   * Backed by the currently-active agent runtime (the `chatAgent` service). For
    * a folded {@link SemanticAnswer} (one `await`, no event loop) or richer
    * control, resolve the agent directly via `getChatAgent(ctx)` instead.
    */

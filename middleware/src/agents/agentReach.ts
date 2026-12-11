@@ -16,7 +16,7 @@
  *  - a plugin: its manifest capabilities' `side_effects` (`read` | `write` |
  *    `none`). A plugin that declares none is shown as read AND write, marked
  *    undeclared — the same conservative rule the agent runtime applies, where
- *    every plugin tool counts as a write (`orchestrator.ts`, `replayClassOf`).
+ *    every plugin tool counts as a write (`agentRuntime.ts`, `replayClassOf`).
  *  - an MCP server: each reachable tool's `annotations.readOnlyHint` from the
  *    last discovery. `true` is a read, anything else a write (the MCP default).
  *    A tool the discovery does not know, or a server granted whole with no

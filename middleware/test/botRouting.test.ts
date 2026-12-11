@@ -31,14 +31,14 @@ import type {
   MemoryStore,
 } from '@idaria/plugin-api';
 
-import type { OrchestratorDeps } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
-import type { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
+import type { AgentRuntimeDeps } from '../packages/harness-agent-runtime/src/buildAgentRuntime.js';
+import type { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
 import type {
   AgentRow,
   ConfigSnapshot,
   ConfigStore,
-} from '../packages/harness-orchestrator/src/registry/configStore.js';
-import { OrchestratorRegistry } from '../packages/harness-orchestrator/src/registry/index.js';
+} from '../packages/harness-agent-runtime/src/registry/configStore.js';
+import { AgentRuntimeRegistry } from '../packages/harness-agent-runtime/src/registry/index.js';
 import { ChannelResolver } from './_helpers/kernelBuiltHoldersSrc.js';
 
 /** The three ids from the field report, shortened. */
@@ -63,7 +63,7 @@ function fakeNativeToolRegistry(): NativeToolRegistry {
   } as unknown as NativeToolRegistry;
 }
 
-function deps(): OrchestratorDeps {
+function deps(): AgentRuntimeDeps {
   return {
     provider: {} as LlmProvider,
     knowledgeGraph: {} as KnowledgeGraph,
@@ -126,7 +126,7 @@ function fakeStore(snap: ConfigSnapshot): ConfigStore {
 }
 
 async function resolverFor(snap: ConfigSnapshot): Promise<ChannelResolver> {
-  const registry = new OrchestratorRegistry(fakeStore(snap), deps(), {
+  const registry = new AgentRuntimeRegistry(fakeStore(snap), deps(), {
     defaultRuntimeConfig: { model: 'm', maxTokens: 100, maxToolIterations: 4 },
   });
   await registry.start();
@@ -252,7 +252,7 @@ test('the refusal names the agent that is missing', async () => {
   // An operator reading the log must not have to look up which agent went
   // away — the refusal is otherwise indistinguishable from an unknown key.
   const lines: Array<{ msg: string; fields?: Record<string, unknown> }> = [];
-  const registry = new OrchestratorRegistry(
+  const registry = new AgentRuntimeRegistry(
     fakeStore(
       snapshot({
         bots: [
@@ -332,7 +332,7 @@ test('identity routing survives a reload that changes nothing else', async () =>
   const store = {
     loadSnapshot: () => Promise.resolve(snap),
   } as unknown as ConfigStore;
-  const registry = new OrchestratorRegistry(store, deps(), {
+  const registry = new AgentRuntimeRegistry(store, deps(), {
     defaultRuntimeConfig: { model: 'm', maxTokens: 100, maxToolIterations: 4 },
   });
   await registry.start();
@@ -351,7 +351,7 @@ test('identity routing survives a reload that changes nothing else', async () =>
 
 test('the routing decision is logged with its match source', async () => {
   const lines: Array<{ msg: string; fields?: Record<string, unknown> }> = [];
-  const registry = new OrchestratorRegistry(
+  const registry = new AgentRuntimeRegistry(
     fakeStore(snapshot({ bots: PROVISIONED })),
     deps(),
     { defaultRuntimeConfig: { model: 'm', maxTokens: 100, maxToolIterations: 4 } },

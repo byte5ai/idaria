@@ -18,8 +18,8 @@ import { Pool } from 'pg';
 
 import { probePgTest } from './_helpers/pgTestDb.js';
 
-import { ConfigStore } from '../packages/harness-orchestrator/src/registry/configStore.js';
-import { runMultiOrchestratorMigrations } from '../packages/harness-orchestrator/src/registry/migrator.js';
+import { ConfigStore } from '../packages/harness-agent-runtime/src/registry/configStore.js';
+import { applyCoreMigrations } from '../packages/harness-agent-runtime/src/registry/migrator.js';
 import { currentExecutionContext, recordUsage, type ModelExecutionContext } from '../packages/harness-usage-telemetry/src/index.js';
 import { runRoutineMigrations } from '../src/plugins/routines/migrator.js';
 import { InMemoryProactiveSenderRegistry } from '../src/plugins/routines/proactiveSender.js';
@@ -74,7 +74,7 @@ describe('#2082 routines as triggers (pg)', { skip: !pgAvailable }, () => {
     await bootstrap.query(`CREATE SCHEMA ${SCHEMA}`);
     await bootstrap.end();
     pool = new Pool({ connectionString: PG_URL, max: 6, options: `-c search_path=${SCHEMA},public` });
-    await runMultiOrchestratorMigrations(pool, () => undefined, MIGRATIONS_DIR);
+    await applyCoreMigrations(pool, () => undefined, MIGRATIONS_DIR);
     await runRoutineMigrations(pool);
     agentId = (await new ConfigStore(pool).createAgent({ slug: 'erika', name: 'Erika' })).id;
 
@@ -104,7 +104,7 @@ describe('#2082 routines as triggers (pg)', { skip: !pgAvailable }, () => {
       store,
       runsStore: new RoutineRunsStore({ pool, log: () => undefined }),
       scheduler,
-      getOrchestrator: () => ({
+      getAgentRuntime: () => ({
         runTurn: async (_input: ChatTurnInput): Promise<ChatTurnResult> => {
           turns += 1;
           turnContexts.push(currentExecutionContext());
@@ -259,7 +259,7 @@ describe('#2082 routines as triggers (pg)', { skip: !pgAvailable }, () => {
       store,
       runsStore: new RoutineRunsStore({ pool, log: () => undefined }),
       scheduler,
-      getOrchestrator: () => ({
+      getAgentRuntime: () => ({
         runTurn: async (): Promise<ChatTurnResult> => {
           turns += 1;
           return { answer: 'nach Neustart', toolCalls: 0, iterations: 1 } as ChatTurnResult;
@@ -317,7 +317,7 @@ describe('#2082 routines as triggers (pg)', { skip: !pgAvailable }, () => {
       store,
       runsStore,
       scheduler,
-      getOrchestrator: () => ({
+      getAgentRuntime: () => ({
         runTurn: async (): Promise<ChatTurnResult> => {
           recordUsage({ source: 'test', model: 'scripted', inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheCreationTokens: 0, costUsd: 0.05 });
           return { answer: 'manuell', toolCalls: 0, iterations: 1 } as ChatTurnResult;

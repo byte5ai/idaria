@@ -31,7 +31,7 @@ import {
  *   1. Read default sycophancy + boundaries from `ctx.config`.
  *   2. Read the optional per-agent sycophancy override map (JSON string).
  *   3. Build the {@link ResponseGuardService} and publish it as
- *      `responseGuard@1` for the orchestrator hook to consume.
+ *      `responseGuard@1` for the agent runtime hook to consume.
  *
  * The plugin holds no state across turns: every `getRules` call resolves
  * its inputs, formats a string block, returns. That keeps the surface
@@ -142,7 +142,7 @@ function resolveProfileQuality(
 
 /**
  * Format the rules into a single string block. Empty when no rules apply
- * (sycophancy=off + no boundaries). The orchestrator hook checks for the
+ * (sycophancy=off + no boundaries). The agent runtime hook checks for the
  * empty-string case and skips the splice so the cache shape stays stable
  * for guard-free turns.
  */

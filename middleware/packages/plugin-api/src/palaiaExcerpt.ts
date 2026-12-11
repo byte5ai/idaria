@@ -6,7 +6,7 @@
  * rationale + 0-5 verbatim spans pulled from the cleaned assistant
  * answer. The contract is intentionally minimal so that:
  *
- *   - The orchestrator can stream it inside the `done` event without
+ *   - The agent runtime can stream it inside the `done` event without
  *     blowing up the stream shape (one optional field, easy to spread).
  *   - The chat UI can pre-fill the save-as-memory modal directly with
  *     no further inference round-trips.
@@ -80,7 +80,7 @@ export interface PalaiaExcerpt {
 
 /**
  * Inputs the extractor needs to make a useful classification. Mirrors
- * the fields the capture-filter already computes so the orchestrator
+ * the fields the capture-filter already computes so the agent runtime
  * can hand them over without a second privacy-strip pass.
  */
 export interface PalaiaExcerptExtractInput {
@@ -107,8 +107,8 @@ export interface PalaiaExcerptExtractInput {
 
 /**
  * Capability contract published by the extractor provider (lives in
- * `harness-orchestrator-extras/src/excerptExtractor.ts`). The
- * orchestrator holds an optional reference; absence means "no
+ * `harness-agent-runtime-extras/src/excerptExtractor.ts`). The
+ * agent runtime holds an optional reference; absence means "no
  * enrichment", not an error.
  */
 export interface PalaiaExcerptExtractor {
@@ -116,7 +116,7 @@ export interface PalaiaExcerptExtractor {
    * Run extraction. MUST resolve in bounded time (≤ a few seconds);
    * the chat `done` event is gated on this. Errors are caught by the
    * caller — implementations should log + return `undefined` rather
-   * than throw, but throws are tolerated (the orchestrator wraps the
+   * than throw, but throws are tolerated (the agent runtime wraps the
    * call in try/catch and degrades gracefully).
    *
    * Returns `undefined` to signal "no enrichment available" so the

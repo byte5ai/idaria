@@ -10,7 +10,7 @@
  * scopes existed) carries by default.
  *
  * Past the guard, the turn is driven via `CoreApi.handleTurnStream` — the
- * SAME orchestrator dispatch every other channel uses, so PII masking
+ * SAME agent runtime dispatch every other channel uses, so PII masking
  * (privacy-shield), memory, and the knowledge graph all apply exactly as they
  * do for Teams/Telegram/idaria UI. No second response-masking path here.
  *
@@ -68,7 +68,7 @@ function writeEvent(res: Response, event: unknown): void {
 
 /**
  * True for an in-band `{type:'error', ...}` event forwarded from the
- * orchestrator stream. These complete the async iterator normally — nothing
+ * agent runtime stream. These complete the async iterator normally — nothing
  * throws — so the caller has to inspect the events themselves to notice the
  * turn failed (see the `sawInBandError` tracking below).
  */
@@ -82,7 +82,7 @@ function isErrorEvent(event: unknown): boolean {
 }
 
 /**
- * True for a `done` event the orchestrator marked DEGRADED (#1094): a tool call
+ * True for a `done` event the agent runtime marked DEGRADED (#1094): a tool call
  * committed a real side effect and a later step of the same turn threw. It is
  * a `done` so the committed work is not reported as failed, but it is not a
  * successful turn — for auditing it counts as a failure.
@@ -104,7 +104,7 @@ function isDegradedDoneEvent(event: unknown): boolean {
  *
  * Only the `done` event is stamped; every other event passes through untouched,
  * so the NDJSON framing is unchanged and one JSON object still occupies one
- * line. Preserves a marker the base orchestrator might already carry (it does
+ * line. Preserves a marker the base agent runtime might already carry (it does
  * not today, but #644 may) rather than overwriting it — this channel only fills
  * the gap. A turn that ends in-band with `{type:'error'}` never emits a `done`,
  * so on that path the marking is carried by the response header alone, which is
@@ -143,7 +143,7 @@ export function internalConversationId(keyId: string, callerConversationId: stri
 
 export interface ApiChatRouterDeps {
   /** Channel id this plugin registered under (== `ctx.agentId`). Scopes the
-   *  orchestrator's conversation-id derivation, same as every other channel. */
+   *  agent runtime's conversation-id derivation, same as every other channel. */
   channelId: string;
   core: Pick<CoreApi, 'handleTurnStream'>;
   apiKeys: ApiKeyStore;
@@ -277,7 +277,7 @@ export function createApiChatRouter(deps: ApiChatRouterDeps): Router {
           //   - `ChannelUserRef.id` is typed "channel-native user id (opaque
           //     to core)" (harness-channel-sdk/src/incoming.ts) — no channel
           //     is expected to pre-resolve it.
-          //   - `orchestratorDispatcher.ts` passes `input.userRef.id` straight
+          //   - `channelDispatcher.ts` passes `input.userRef.id` straight
           //     through as `userId` with no resolution step, for every channel.
           //   - `resolveOrCreateChannelIdentity` is only ever called from the
           //     browser-login flow (src/index.ts, `/api/v1/auth`) to cache an
@@ -301,7 +301,7 @@ export function createApiChatRouter(deps: ApiChatRouterDeps): Router {
           text: parsed.data.message,
           metadata: { origin: apiKeyOrigin(key.keyId) },
         };
-        // The orchestrator (or, with fact check mode on, the fact check wrapper)
+        // The agent runtime (or, with fact check mode on, the fact check wrapper)
         // can yield an in-band `{type:'error', ...}` event on this already-open
         // 200 stream WITHOUT throwing — the async iterator completes normally.
         // Track whether one was seen so we don't record 'ok' for a turn that

@@ -5,8 +5,8 @@ import { InMemoryMemoryStore, MemoryToolHandler } from '@idaria/memory';
 import { MemoryBinder, type ContextMemoryMode } from '@idaria/orchestrator';
 import {
   MemoryPathDenied,
-  OrchestratorMemoryNamespacer,
-} from '../packages/harness-orchestrator/src/orchestratorMemoryNamespacer.js';
+  AgentMemoryNamespacer,
+} from '../packages/harness-agent-runtime/src/agentMemoryNamespacer.js';
 import type { TurnOrigin } from '../packages/harness-channel-sdk/src/turnOrigin.js';
 import { parseSessionScope } from '../packages/harness-channel-sdk/src/scopeId.js';
 
@@ -37,7 +37,7 @@ async function seeded(): Promise<InMemoryMemoryStore> {
 
 describe('memory tool and chat-sessions (#1102)', () => {
   it('the agent namespacer refuses every operation on chat-sessions', async () => {
-    const nsr = new OrchestratorMemoryNamespacer('agent-a', await seeded());
+    const nsr = new AgentMemoryNamespacer('agent-a', await seeded());
     await assert.rejects(() => nsr.readFile(CHAT), MemoryPathDenied);
     await assert.rejects(() => nsr.list('/memories/chat-sessions'), MemoryPathDenied);
     await assert.rejects(() => nsr.fileExists(CHAT), MemoryPathDenied);
@@ -48,7 +48,7 @@ describe('memory tool and chat-sessions (#1102)', () => {
 
   it('a view through the memory tool returns an error, never the rendered rows', async () => {
     const handler = new MemoryToolHandler(
-      new OrchestratorMemoryNamespacer('agent-a', await seeded()),
+      new AgentMemoryNamespacer('agent-a', await seeded()),
     );
     const viewed = await handler.handle({ command: 'view', path: CHAT });
     assert.match(viewed, /not available to the memory tool/);
@@ -67,7 +67,7 @@ describe('memory tool and chat-sessions (#1102)', () => {
 
   it('CONTROL: session transcripts stay readable outside strict mode', async () => {
     const handler = new MemoryToolHandler(
-      new OrchestratorMemoryNamespacer('agent-a', await seeded()),
+      new AgentMemoryNamespacer('agent-a', await seeded()),
     );
     assert.match(await handler.handle({ command: 'view', path: TRANSCRIPT }), /offene Posten/);
   });

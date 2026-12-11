@@ -6,9 +6,9 @@
  * "has a handler ⇒ write" ran before the read-only branch). A re-entry may run
  * a kernel read it did not make in the first run; the graph tool is one.
  *
- * Pinned against a REAL `Orchestrator`, a real `FactCheckPipeline` /
+ * Pinned against a REAL `AgentRuntime`, a real `FactCheckPipeline` /
  * `FactCheckService` and a real in-memory knowledge graph. Only the model is
- * scripted. Orchestrator, ledger and turn context come from SOURCE (one
+ * scripted. Agent runtime, ledger and turn context come from SOURCE (one
  * AsyncLocalStorage — see `_helpers/replayTurnFixture.ts`).
  */
 
@@ -18,9 +18,9 @@ import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import { InMemoryKnowledgeGraph } from '@idaria/knowledge-graph-inmemory';
 
 import type { ChatTurnInput } from '../packages/harness-channel-sdk/src/chatAgent.js';
-import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import { ToolReplayLedger } from '../packages/harness-orchestrator/src/toolReplayLedger.js';
-import { knowledgeGraphRefsOf } from '../packages/harness-orchestrator/src/runTraceCollector.js';
+import { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
+import { ToolReplayLedger } from '../packages/harness-agent-runtime/src/toolReplayLedger.js';
+import { knowledgeGraphRefsOf } from '../packages/harness-agent-runtime/src/runTraceCollector.js';
 import {
   FactCheckPipeline,
   type ClaimExtraction,
@@ -29,7 +29,7 @@ import {
   type EvidenceJudge,
 } from '../packages/harness-fact-check/src/index.js';
 import { REQUEST, scriptedModel, text, toolCalls, toolResultContents } from './_helpers/replayTurnFixture.js';
-import { Orchestrator, FactCheckService } from './_helpers/kernelBuiltHoldersSrc.js';
+import { AgentRuntime, FactCheckService } from './_helpers/kernelBuiltHoldersSrc.js';
 
 /** The graph tool reads the asker's own chats with the agent (#2204). */
 const ASKER: ChatTurnInput = { ...REQUEST, userId: 'user-anna-asker' };
@@ -55,9 +55,9 @@ async function seededGraph(): Promise<{ graph: InMemoryKnowledgeGraph; reads: st
   return { graph, reads };
 }
 
-function orchestratorOver(graph: InMemoryKnowledgeGraph, responses: Parameters<typeof scriptedModel>[0]) {
+function agentRuntimeOver(graph: InMemoryKnowledgeGraph, responses: Parameters<typeof scriptedModel>[0]) {
   const model = scriptedModel(responses);
-  const orchestrator = new Orchestrator({
+  const agentRuntime = new AgentRuntime({
     provider: model.provider,
     model: 'test',
     maxTokens: 1024,
@@ -66,7 +66,7 @@ function orchestratorOver(graph: InMemoryKnowledgeGraph, responses: Parameters<t
     nativeToolRegistry: new NativeToolRegistry(),
     knowledgeGraph: graph,
   });
-  return { orchestrator, model };
+  return { agentRuntime, model };
 }
 
 describe('a correction re-entry may read the knowledge graph again', () => {
@@ -80,7 +80,7 @@ describe('a correction re-entry may read the knowledge graph again', () => {
 
   it('runs a DIFFERENT query_knowledge_graph call on the re-entry instead of abandoning it', async () => {
     const { graph, reads } = await seededGraph();
-    const { orchestrator, model } = orchestratorOver(graph, [
+    const { agentRuntime, model } = agentRuntimeOver(graph, [
       toolCalls(['query_knowledge_graph', { query: 'search_turns', text: 'Anna' }]),
       text('Anna ist Mitarbeiterin.'),
       toolCalls(['query_knowledge_graph', { query: 'search_turns', text: 'Mitarbeiterin' }]),
@@ -88,11 +88,11 @@ describe('a correction re-entry may read the knowledge graph again', () => {
     ]);
     const input: ChatTurnInput = { ...ASKER };
     const ledger = new ToolReplayLedger();
-    orchestrator.bindToolReplayLedger(input, ledger);
+    agentRuntime.bindToolReplayLedger(input, ledger);
 
-    await orchestrator.runTurn(input);
+    await agentRuntime.runTurn(input);
     ledger.beginReentry();
-    const retry = await orchestrator.runTurn(input);
+    const retry = await agentRuntime.runTurn(input);
 
     assert.equal(ledger.abortedTool, undefined, 'the re-entry was not abandoned');
     assert.deepEqual(reads, ['Anna', 'Mitarbeiterin'], 'the new read ran on the re-entry');
@@ -104,7 +104,7 @@ describe('a correction re-entry may read the knowledge graph again', () => {
   it('answers an IDENTICAL query from the first run without asking the graph again', async () => {
     const { graph, reads } = await seededGraph();
     const call = ['query_knowledge_graph', { query: 'search_turns', text: 'Anna' }] as const;
-    const { orchestrator } = orchestratorOver(graph, [
+    const { agentRuntime } = agentRuntimeOver(graph, [
       toolCalls(call),
       text('Anna ist Mitarbeiterin.'),
       toolCalls(call),
@@ -112,11 +112,11 @@ describe('a correction re-entry may read the knowledge graph again', () => {
     ]);
     const input: ChatTurnInput = { ...ASKER };
     const ledger = new ToolReplayLedger();
-    orchestrator.bindToolReplayLedger(input, ledger);
+    agentRuntime.bindToolReplayLedger(input, ledger);
 
-    await orchestrator.runTurn(input);
+    await agentRuntime.runTurn(input);
     ledger.beginReentry();
-    const retry = await orchestrator.runTurn(input);
+    const retry = await agentRuntime.runTurn(input);
 
     assert.deepEqual(reads, ['Anna'], 'the stored first-run result was replayed');
     // The replayed result still supplies the citable ids the fact check checks.
@@ -126,11 +126,11 @@ describe('a correction re-entry may read the knowledge graph again', () => {
 
   it('records the turn ids a graph result showed the model, with their colons and dots', async () => {
     const { graph } = await seededGraph();
-    const { orchestrator, model } = orchestratorOver(graph, [
+    const { agentRuntime, model } = agentRuntimeOver(graph, [
       toolCalls(['query_knowledge_graph', { query: 'search_turns', text: 'Anna' }]),
       text('Anna ist Mitarbeiterin.'),
     ]);
-    const result = await orchestrator.runTurn({ ...ASKER });
+    const result = await agentRuntime.runTurn({ ...ASKER });
     const refs = knowledgeGraphRefsOf(result.runTrace!) ?? [];
     assert.equal(refs.length, 1, JSON.stringify(refs));
     assert.match(refs[0]!, /^turn:talk-a:2026-10-07T09:16:00\.000Z$/);
@@ -139,18 +139,18 @@ describe('a correction re-entry may read the knowledge graph again', () => {
 
   it('records an empty list when the graph returned nothing citable', async () => {
     const { graph } = await seededGraph();
-    const { orchestrator } = orchestratorOver(graph, [
+    const { agentRuntime } = agentRuntimeOver(graph, [
       toolCalls(['query_knowledge_graph', { query: 'search_turns', text: 'nichts-dergleichen' }]),
       text('Dazu finde ich nichts.'),
     ]);
-    const result = await orchestrator.runTurn({ ...ASKER });
+    const result = await agentRuntime.runTurn({ ...ASKER });
     assert.deepEqual(knowledgeGraphRefsOf(result.runTrace!), []);
   });
 
   it('leaves a turn without a graph call without the field', async () => {
     const { graph } = await seededGraph();
-    const { orchestrator } = orchestratorOver(graph, [text('Hallo.')]);
-    const result = await orchestrator.runTurn({ ...ASKER });
+    const { agentRuntime } = agentRuntimeOver(graph, [text('Hallo.')]);
+    const result = await agentRuntime.runTurn({ ...ASKER });
     assert.equal(knowledgeGraphRefsOf(result.runTrace!), undefined);
   });
 });
@@ -182,7 +182,7 @@ describe('end to end: a citation_missing withhold is corrected from the graph re
 
   async function enforced(retryAnswer: string) {
     const { graph, reads } = await seededGraph();
-    const { orchestrator, model } = orchestratorOver(graph, [
+    const { agentRuntime, model } = agentRuntimeOver(graph, [
       toolCalls(['query_knowledge_graph', { query: 'search_turns', text: 'Anna' }]),
       text('Anna ist Mitarbeiterin.'),
       // The retry asks differently — the production case that was abandoned.
@@ -191,7 +191,7 @@ describe('end to end: a citation_missing withhold is corrected from the graph re
     ]);
     const logs: string[] = [];
     const service = new FactCheckService({
-      orchestrator,
+      agentRuntime,
       // Source pipeline into the source service; the option is typed against
       // the package's built declarations.
       pipeline: realPipeline() as unknown as ConstructorParameters<typeof FactCheckService>[0]['pipeline'],
@@ -228,11 +228,11 @@ describe('end to end: a citation_missing withhold is corrected from the graph re
 
   it('keeps the citable ids off the delivered trace payload', async () => {
     const { graph } = await seededGraph();
-    const { orchestrator } = orchestratorOver(graph, [
+    const { agentRuntime } = agentRuntimeOver(graph, [
       toolCalls(['query_knowledge_graph', { query: 'search_turns', text: 'Anna' }]),
       text(`Anna ist Mitarbeiterin [ref:${TURN}].`),
     ]);
-    const result = await orchestrator.runTurn({ ...ASKER });
+    const result = await agentRuntime.runTurn({ ...ASKER });
     assert.deepEqual(knowledgeGraphRefsOf(result.runTrace!), [TURN]);
     assert.doesNotMatch(JSON.stringify(result.runTrace), /knowledgeGraphRefs|turn:talk-a/);
   });

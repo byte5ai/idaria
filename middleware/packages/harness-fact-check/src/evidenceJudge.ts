@@ -11,7 +11,7 @@ import { decideClaims, type DecidedClaim } from './evidenceDecision.js';
 /**
  * LLM-as-Judge for SoftClaims (names, qualitative statements) that can't
  * be checked deterministically. The judge sees ONLY the claim text plus a
- * bundle of evidence snippets — never the original orchestrator answer.
+ * bundle of evidence snippets — never the original agent runtime answer.
  * This is the key anti-anchoring guard: if the judge sees "the assistant
  * said X", it will find a way to agree.
  *

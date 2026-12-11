@@ -25,7 +25,7 @@ import type { Server } from 'node:http';
 
 import express from 'express';
 
-import type { ConfigStore, OrchestratorRegistry } from '@idaria/orchestrator';
+import type { ConfigStore, AgentRuntimeRegistry } from '@idaria/orchestrator';
 
 import {
   createOperatorAgentsRouter,
@@ -79,7 +79,7 @@ describe('#924 Teams app package download', () => {
       createOperatorAgentsRouter({
         getConfigStore: () => new FakeConfigStore() as unknown as ConfigStore,
         getRegistry: () =>
-          ({ reload: () => Promise.resolve() }) as unknown as OrchestratorRegistry,
+          ({ reload: () => Promise.resolve() }) as unknown as AgentRuntimeRegistry,
         getChatSessionStore: () => undefined,
         getTeamsIdentity: () => ({
           store: {

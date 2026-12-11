@@ -508,11 +508,11 @@ describe('W0c schema-fit gate — the sign-in mode stays per-server (#860)', () 
     // The convention (recorded on `McpSignInMode` in agentGraphStore.ts) is
     // that storing any `config.signInMode*` key on a grant row is forbidden,
     // under the former word `delegation` as well;
-    // this scan enforces it across the middleware and the orchestrator
+    // this scan enforces it across the middleware and the agent runtime
     // package. Comment lines are stripped so prose may explain the rule.
     const SRC_ROOTS = [
       new URL('../src/', import.meta.url),
-      new URL('../packages/harness-orchestrator/src/', import.meta.url),
+      new URL('../packages/harness-agent-runtime/src/', import.meta.url),
     ];
     const FORBIDDEN = [
       // config.signInMode / config?.signInMode / config['sign_in_mode'] / config["delegation"]

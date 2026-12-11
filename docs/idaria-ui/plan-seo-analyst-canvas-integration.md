@@ -1,10 +1,10 @@
 # Plan — Propagate capability output-schemas through the canvas pipeline (general)
 
-Status: proposed · Scope: `idaria-ui-orchestrator` (generic) + `@idaria/agent-seo-analyst`
-(first consumer) · Anchor PR: #277 (`fix/ui-orchestrator-skeleton-fallback`)
+Status: proposed · Scope: `@idaria/ui-orchestrator` (generic) + `@idaria/agent-seo-analyst`
+(first consumer) · Anchor PR: #277 (`fix/ui-agent-runtime-skeleton-fallback`)
 
 > **Design principle (per product owner):** This is a GENERAL solution, not a SEO hack.
-> **Agents offer capabilities; the orchestrator consumes them. The only missing piece is
+> **Agents offer capabilities; the agent runtime consumes them. The only missing piece is
 > passing the capability's data schema through the pipeline cleanly.** No per-agent code,
 > no kernel boundary change. The SEO Analyst is merely the first capability we make render
 > end-to-end.
@@ -21,20 +21,20 @@ problem, and it is generic.
 ## Why
 
 PR #277 introduced the Tier-2 canvas pipeline. The flow (verified in
-`idaria-ui-orchestrator/src/plugin.ts` + `composition.ts`):
+`@idaria/ui-orchestrator/src/plugin.ts` + `composition.ts`):
 
 1. **Skeleton composition** — one fast-model (Haiku) call (`composeSkeleton`) turns the
    user text into a schema-valid skeleton tree **and** a `dataRequirements` contract
    (containerId + fieldKeys). It selects **no tools**; it only decides the UI shape.
-2. **Requirement handoff** — the delegated **main turn is the normal base-orchestrator
-   tool loop with the FULL capability set of every plugin** ("The base orchestrator tool
+2. **Requirement handoff** — the delegated **main turn is the normal base-agent-runtime
+   tool loop with the FULL capability set of every plugin** ("The base agent runtime tool
    loop is untouched"), plus a `[canvas-context]` block: "satisfy these dataRequirements,
    then publish via `canvas_publish_rows`".
 3. **Synthesis** — `canvas_publish_rows` emits `_pendingStructuredPayload` → a
    deterministic `surface_patch`; a `source` passed on that call is captured as the
    refresh recipe (`ctx.tools.invoke` replays it later with no LLM).
 
-So the orchestrator **already exposes every plugin capability to the main turn** — there
+So the agent runtime **already exposes every plugin capability to the main turn** — there
 is no capability-access gap, and no "native tool" needs inventing. Yet a live canvas
 turn against the SEO Analyst publishes **nothing**.
 
@@ -140,7 +140,7 @@ the first to exercise it. No `query_*`-vs-integration boundary change, no per-ag
 ### Phase 3 — Deterministic refresh (generic, schema-keyed)
 - With the schema carried on the publish payload, `RefreshSource` keys off the same
   contract. Whichever tool the main turn actually called (integration tool directly, or an
-  agent capability the orchestrator invoked) is recorded as the recipe `tool` + `input`;
+  agent capability the agent runtime invoked) is recorded as the recipe `tool` + `input`;
   `canvas_refresh` replays it via `ctx.tools.invoke` and maps by the field contract — no
   LLM. Success signal: `[canvas-refresh] deterministic: … (no LLM)` for the SEO container,
   identical to the Dynamics path. (Whether an agent capability is directly invocable by
@@ -162,10 +162,10 @@ the first to exercise it. No `query_*`-vs-integration boundary change, no per-ag
 
 ## Validation process (per repo convention)
 
-1. `EnterWorktree` off `fix/ui-orchestrator-skeleton-fallback` (or a follow-up branch).
+1. `EnterWorktree` off `fix/ui-agent-runtime-skeleton-fallback` (or a follow-up branch).
 2. Implement phase-by-phase; **no `npm run build`** — `lint:fix` + `typecheck` only
    (per CLAUDE.md), plus `vitest run` for the touched packages
-   (`uiCanvasRefresh.test.ts`, `uiOrchestratorComposition.test.ts`, new SEO toolkit tests).
+   (`uiCanvasRefresh.test.ts`, `uiSupportComposition.test.ts`, new SEO toolkit tests).
 3. Rebuild + redeploy the **middleware** container; confirm a canvas turn against the SEO
    Analyst now logs (today it logs none of these — see Live evidence):
    - `tool=canvas_publish_rows plugin=@idaria/ui-orchestrator` for the SEO turn (skeleton
@@ -210,6 +210,6 @@ idaria-ui slice.
 - **Refresh replay for agent capabilities (Phase 3)**: confirm whether an agent capability
   is invocable via `ctx.tools.invoke` for model-free replay, or whether agent-served
   containers refresh through the normal capability path.
-- **Scope on #277 vs. follow-up**: the generic orchestrator changes (Phases 1–3) are a
+- **Scope on #277 vs. follow-up**: the generic agent runtime changes (Phases 1–3) are a
   clean standalone `feat: schema-driven canvas surfaces` PR; SEO Phases 4–5 ride along as
   the proof consumer.

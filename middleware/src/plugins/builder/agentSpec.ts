@@ -47,7 +47,7 @@ import { UiRouteSchema } from './uiRouteSchema.js';
  */
 
 // Tool ids are snake_case so they line up with how tool-names appear in the
-// Anthropic tool-use payload and how `Orchestrator.registerDomainTool` keys
+// Anthropic tool-use payload and how `AgentRuntime.registerDomainTool` keys
 // them.
 const ToolIdSchema = z
   .string()
@@ -534,7 +534,7 @@ export function stripRetiredSpecKeys(input: unknown): unknown {
 // install only because the install path persists the spec verbatim, and on
 // the next clone it is irrelevant for runtime.
 //
-// `auto_fix_enabled` (Option-C, C-3): when true the AutoFixOrchestrator
+// `auto_fix_enabled` (Option-C, C-3): when true the AutoFixCoordinator
 // (C-4) fires a synthetic Builder turn after every build_status:failed or
 // runtime_smoke_status:failed to attempt a self-fix without operator click.
 // Default off — the operator opts in per draft.
@@ -813,9 +813,9 @@ export const AgentSpecSchema = z
     // ignores this branch and the manifestLinter does not gate on it.
     test_cases: z.array(TestCaseSchema).default([]),
 
-    // Multi-orchestrator runtime (US2) — manifest extension. Codegen writes
+    // Multi-agent runtime (US2) — manifest extension. Codegen writes
     // these into the generated manifest.yaml as top-level keys; the
-    // multi-orchestrator registry consumes them at activation time.
+    // multi-agent registry consumes them at activation time.
     // The conditional `multi_instance: false ⇒ justification required` is
     // enforced by `manifestLinter.validateSpec` (semantic rule), not Zod.
     multi_instance: z.boolean().default(true),

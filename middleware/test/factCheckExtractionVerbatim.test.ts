@@ -34,10 +34,10 @@ import type {
   ChatTurnResult,
   FactCheckResultSummary,
 } from '../packages/harness-channel-sdk/src/chatAgent.js';
-import type { Orchestrator } from '../packages/harness-orchestrator/src/orchestrator.js';
+import type { AgentRuntime } from '../packages/harness-agent-runtime/src/agentRuntime.js';
 import {
   badgeFor,
-} from '../packages/harness-orchestrator/src/factCheckService.js';
+} from '../packages/harness-agent-runtime/src/factCheckService.js';
 import { FactCheckService } from './_helpers/kernelBuiltHoldersSrc.js';
 
 interface RawClaim {
@@ -258,7 +258,7 @@ describe('claim extraction — a list split over several record_claims calls', (
 
 describe('claim extraction — what the turn reports for a claim it could not place', () => {
   function serviceOver(answer: string, llm: ClaimExtractorOptions['llm']): FactCheckService {
-    const orchestrator = {
+    const agentRuntime = {
       agentId: 'default',
       async *chatStream(): AsyncGenerator<ChatStreamEvent> {
         await Promise.resolve();
@@ -266,9 +266,9 @@ describe('claim extraction — what the turn reports for a claim it could not pl
       },
       runTurn: (): Promise<ChatTurnResult> =>
         Promise.resolve({ answer, toolCalls: 1, iterations: 1 }),
-    } as unknown as Orchestrator;
+    } as unknown as AgentRuntime;
     return new FactCheckService({
-      orchestrator,
+      agentRuntime,
       pipeline: pipelineOver(llm, []),
       enabled: true,
       mode: 'shadow',

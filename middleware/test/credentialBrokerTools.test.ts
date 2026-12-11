@@ -31,7 +31,7 @@ import { brokerAuditEntry } from '../src/credentials/credentialBrokerWiring.js';
 import {
   resolveTurnOwnerIdentity,
   turnAccountUserId,
-} from '../packages/harness-orchestrator/src/resolveTurnOwnerIdentity.js';
+} from '../packages/harness-agent-runtime/src/resolveTurnOwnerIdentity.js';
 
 const seal = (plaintext: string): EncryptedSecretMaterial => ({
   iv: 'iv',

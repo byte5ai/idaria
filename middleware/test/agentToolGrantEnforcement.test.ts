@@ -5,15 +5,15 @@ import Anthropic from '@anthropic-ai/sdk';
 import { InMemoryNudgeRegistry } from '@idaria/plugin-api';
 import type { EntityRefBus, KnowledgeGraph, MemoryStore } from '@idaria/plugin-api';
 
-import type { OrchestratorDeps } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
-import type { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
+import type { AgentRuntimeDeps } from '../packages/harness-agent-runtime/src/buildAgentRuntime.js';
+import type { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
 import type {
   AgentRow,
   ConfigSnapshot,
   ConfigStore,
-} from '../packages/harness-orchestrator/src/registry/configStore.js';
-import { buildForAgent } from '../packages/harness-orchestrator/src/registry/applyDiff.js';
-import { OrchestratorRegistry } from '../packages/harness-orchestrator/src/registry/index.js';
+} from '../packages/harness-agent-runtime/src/registry/configStore.js';
+import { buildForAgent } from '../packages/harness-agent-runtime/src/registry/applyDiff.js';
+import { AgentRuntimeRegistry } from '../packages/harness-agent-runtime/src/registry/index.js';
 
 /**
  * AN AGENT MAY ONLY RUN WHAT IT WAS GRANTED — enforced where the tool is
@@ -46,7 +46,7 @@ function fakeNativeToolRegistry(): NativeToolRegistry {
   } as unknown as NativeToolRegistry;
 }
 
-function deps(): OrchestratorDeps {
+function deps(): AgentRuntimeDeps {
   return {
     client: new Anthropic({ apiKey: 'test-key' }),
     knowledgeGraph: {} as KnowledgeGraph,
@@ -57,7 +57,7 @@ function deps(): OrchestratorDeps {
     responseGuard: () => undefined,
     privacyShield: () => undefined,
     assistantIdentity: 'You are the platform assistant.',
-  } as unknown as OrchestratorDeps;
+  } as unknown as AgentRuntimeDeps;
 }
 
 function agentRow(slug: string): AgentRow {
@@ -98,7 +98,7 @@ async function dispatch(
   built: ReturnType<typeof buildForAgent>,
   name: string,
 ): Promise<string> {
-  const orch = built.orchestrator as unknown as {
+  const orch = built.agentRuntime as unknown as {
     dispatchTool(n: string, i: unknown, o?: unknown, m?: unknown): Promise<string>;
   };
   return orch.dispatchTool(name, {}, undefined, undefined);
@@ -108,7 +108,7 @@ test('an un-granted plugin tool cannot run, even when registered on the agent', 
   const ran = { value: false };
   // messias, as found in production: zero grants.
   const built = buildForAgent(agentRow('messias'), deps(), RUNTIME, undefined, []);
-  built.orchestrator.registerDomainTool(hrTool(ran));
+  built.agentRuntime.registerDomainTool(hrTool(ran));
 
   const result = await dispatch(built, 'query_odoo_hr');
 
@@ -126,7 +126,7 @@ test('the granted agent runs the very same tool', async () => {
   const built = buildForAgent(agentRow('hr'), deps(), RUNTIME, undefined, [
     HR_PLUGIN,
   ]);
-  built.orchestrator.registerDomainTool(hrTool(ran));
+  built.agentRuntime.registerDomainTool(hrTool(ran));
 
   const result = await dispatch(built, 'query_odoo_hr');
 
@@ -135,11 +135,11 @@ test('the granted agent runs the very same tool', async () => {
 });
 
 test('an agent with no grant set at all stays ungated', async () => {
-  // The legacy single-Agent orchestrator holds the whole deployment's tools
+  // The legacy single-Agent agent runtime holds the whole deployment's tools
   // and has no per-agent grants. Passing nothing must not disable it.
   const ran = { value: false };
   const built = buildForAgent(agentRow('legacy'), deps(), RUNTIME);
-  built.orchestrator.registerDomainTool(hrTool(ran));
+  built.agentRuntime.registerDomainTool(hrTool(ran));
 
   assert.equal(await dispatch(built, 'query_odoo_hr'), 'REAL HR DATA');
   assert.equal(ran.value, true);
@@ -151,7 +151,7 @@ test('an empty grant list is "nothing", not "everything"', async () => {
   // (ungated). Pinned separately because that collapse is a one-character bug.
   const ran = { value: false };
   const granted = buildForAgent(agentRow('none'), deps(), RUNTIME, undefined, []);
-  granted.orchestrator.registerDomainTool(hrTool(ran));
+  granted.agentRuntime.registerDomainTool(hrTool(ran));
 
   assert.match(await dispatch(granted, 'query_odoo_hr'), /not available/);
   assert.equal(ran.value, false);
@@ -161,14 +161,14 @@ test('an empty grant list is "nothing", not "everything"', async () => {
 /**
  * THE GRANT HAS TO ARM THE LIVE AGENT, NOT THE NEXT ONE.
  *
- * Everything above tests a freshly built Orchestrator, which is the easy case
+ * Everything above tests a freshly built AgentRuntime, which is the easy case
  * — the grant was known before the object existed. Production hits the other
  * case: the operator ticks a plugin on a running agent, the row lands, the UI
  * says saved, and the question is whether the agent that is already serving
  * turns can now use it.
  *
  * It could not. A grant change produced a metadata-only `update`, so the
- * running Orchestrator kept both the tool surface and the `grantedPluginIds`
+ * running AgentRuntime kept both the tool surface and the `grantedPluginIds`
  * it was born with. The capability appeared on the next process start, which
  * read from the outside as "assigned plugins only work after a restart".
  *
@@ -195,11 +195,11 @@ test('a plugin granted to a RUNNING agent works without a restart', async () => 
     channelBindings: [],
   };
   const store = new FakeStore(empty);
-  const registry = new OrchestratorRegistry(store as unknown as ConfigStore, deps(), {
+  const registry = new AgentRuntimeRegistry(store as unknown as ConfigStore, deps(), {
     defaultRuntimeConfig: RUNTIME,
   });
 
-  // Stand in for the kernel's boot wiring: every built Orchestrator gets the
+  // Stand in for the kernel's boot wiring: every built AgentRuntime gets the
   // tools its plugin grants allow, and nothing else.
   const ran = { value: false };
   const hydrate = (slug: string, built: ReturnType<typeof buildForAgent>): void => {
@@ -207,7 +207,7 @@ test('a plugin granted to a RUNNING agent works without a restart', async () => 
     const enabled = new Set(
       (entry?.plugins ?? []).filter((p) => p.enabled).map((p) => p.pluginId),
     );
-    if (enabled.has(HR_PLUGIN)) built.orchestrator.registerDomainTool(hrTool(ran));
+    if (enabled.has(HR_PLUGIN)) built.agentRuntime.registerDomainTool(hrTool(ran));
   };
   registry.setOnAgentBuilt(hydrate);
   await registry.start();
@@ -215,7 +215,7 @@ test('a plugin granted to a RUNNING agent works without a restart', async () => 
 
   // Before the grant: refused, and the handler is never reached.
   const before = registry.get('clippy')!.built;
-  before.orchestrator.registerDomainTool(hrTool(ran));
+  before.agentRuntime.registerDomainTool(hrTool(ran));
   assert.match(await dispatch(before, 'query_odoo_hr'), /not available to this agent/);
   assert.equal(ran.value, false);
 
@@ -258,13 +258,13 @@ test('a plugin revoked from a RUNNING agent stops working immediately', async ()
     channelBindings: [],
   };
   const store = new FakeStore(granted);
-  const registry = new OrchestratorRegistry(store as unknown as ConfigStore, deps(), {
+  const registry = new AgentRuntimeRegistry(store as unknown as ConfigStore, deps(), {
     defaultRuntimeConfig: RUNTIME,
   });
   await registry.start();
 
   const ran = { value: false };
-  registry.get('clippy')!.built.orchestrator.registerDomainTool(hrTool(ran));
+  registry.get('clippy')!.built.agentRuntime.registerDomainTool(hrTool(ran));
   assert.equal(
     await dispatch(registry.get('clippy')!.built, 'query_odoo_hr'),
     'REAL HR DATA',
@@ -273,11 +273,11 @@ test('a plugin revoked from a RUNNING agent stops working immediately', async ()
   store.set({ ...granted, agentPlugins: [] });
   await registry.reload();
 
-  // The rebuilt Orchestrator has no tool AND no grant. Re-register the tool to
+  // The rebuilt AgentRuntime has no tool AND no grant. Re-register the tool to
   // prove the gate — not merely the missing registration — is what refuses.
   ran.value = false;
   const after = registry.get('clippy')!.built;
-  after.orchestrator.registerDomainTool(hrTool(ran));
+  after.agentRuntime.registerDomainTool(hrTool(ran));
   assert.match(await dispatch(after, 'query_odoo_hr'), /not available to this agent/);
   assert.equal(ran.value, false);
 });

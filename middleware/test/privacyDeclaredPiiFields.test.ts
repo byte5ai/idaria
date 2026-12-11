@@ -19,7 +19,7 @@ import { createDatasetStore } from '@idaria/plugin-privacy-shield/dist/v4/datase
 import { createShapeClassifier } from '@idaria/plugin-privacy-shield/dist/v4/shapeClassifier.js';
 import type { DatasetRow } from '@idaria/plugin-privacy-shield/dist/v4/types.js';
 
-import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
+import { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
 
 const ROWS: DatasetRow[] = [
   { name: 'Paul Williams', department_id: [4, 'Research'], active: true },

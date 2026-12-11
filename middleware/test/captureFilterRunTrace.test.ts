@@ -21,10 +21,10 @@ import { strict as assert } from 'node:assert';
 import { turnNodeId } from '@idaria/plugin-api';
 import { InMemoryMemoryStore } from '../packages/harness-memory/src/inMemoryMemoryStore.js';
 import { InMemoryKnowledgeGraph } from '../packages/harness-knowledge-graph-inmemory/src/inMemoryKnowledgeGraph.js';
-import { CaptureFilter } from '../packages/harness-orchestrator-extras/src/captureFilter.js';
-import { CaptureFilteringKnowledgeGraph } from '../packages/harness-orchestrator-extras/src/captureFilteringKnowledgeGraph.js';
-import { SessionLogger } from '../packages/harness-orchestrator/src/sessionLogger.js';
-import { RunTraceOutcomeStats } from '../packages/harness-orchestrator/src/runTraceObservability.js';
+import { CaptureFilter } from '../packages/harness-agent-runtime-extras/src/captureFilter.js';
+import { CaptureFilteringKnowledgeGraph } from '../packages/harness-agent-runtime-extras/src/captureFilteringKnowledgeGraph.js';
+import { SessionLogger } from '../packages/harness-agent-runtime/src/sessionLogger.js';
+import { RunTraceOutcomeStats } from '../packages/harness-agent-runtime/src/runTraceObservability.js';
 import type { RunTracePayload } from '../packages/harness-channel-sdk/src/chatAgent.js';
 
 const THRESHOLD = 0.2;
@@ -37,13 +37,13 @@ function payload(scope: string, over: Partial<RunTracePayload> = {}): RunTracePa
     durationMs: 1250,
     status: 'success',
     iterations: 1,
-    orchestratorToolCalls: [
+    agentToolCalls: [
       {
         callId: 'toolu_1082',
         toolName: 'memory',
         durationMs: 40,
         isError: false,
-        agentContext: 'orchestrator',
+        agentContext: 'agent-runtime',
       },
     ],
     agentInvocations: [],
@@ -133,8 +133,8 @@ describe('#1082 — capture-filtered turns keep their run trace and are counted'
     assert.equal(view.run.props['model'], 'claude-sonnet-4-5-20250929');
     assert.equal(view.run.props['provider'], 'anthropic');
     assert.equal(view.run.props['durationMs'], 1250);
-    assert.equal(view.orchestratorToolCalls.length, 1);
-    assert.equal(view.orchestratorToolCalls[0]?.node.props['toolName'], 'memory');
+    assert.equal(view.agentToolCalls.length, 1);
+    assert.equal(view.agentToolCalls[0]?.node.props['toolName'], 'memory');
     // The Turn behind it is the tail-only record, not a knowledge turn.
     assert.equal(view.turn.props['tailOnly'], true);
 
@@ -218,7 +218,7 @@ describe('#1082 — capture-filtered turns keep their run trace and are counted'
 
   it('counts a filtered turn even when it carried no run trace', async () => {
     // Criterion 4 asks for the number of FILTERED TURNS, not of traces: a turn
-    // the orchestrator collected no trace for is still a turn the filter
+    // the agent runtime collected no trace for is still a turn the filter
     // judged below the bar.
     const { stats, logger } = rig(0.0);
 

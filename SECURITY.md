@@ -31,7 +31,7 @@ you ask to remain anonymous.
 In scope:
 
 - The `idaria` platform code in this repository (middleware,
-  plugin-api, channel-sdk, orchestrator, knowledge-graph, embeddings,
+  plugin-api, channel-sdk, agent runtime, knowledge-graph, embeddings,
   diagrams, fact check, desktop shell).
 - The operator UI (`byte5ai/idaria-admin`) as shipped in the
   `idaria-web-ui` image this repository publishes.

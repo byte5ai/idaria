@@ -40,7 +40,7 @@ describe('LocalHelperToolResult.limitSignal (additive)', () => {
   });
 });
 
-describe('formatLimitSignalNote / appendLimitSignalNote (orchestrator surfacing)', () => {
+describe('formatLimitSignalNote / appendLimitSignalNote (agent runtime surfacing)', () => {
   it('returns empty for no signal and leaves output untouched', () => {
     assert.equal(formatLimitSignalNote(undefined), '');
     assert.equal(appendLimitSignalNote('rows…', undefined), 'rows…');

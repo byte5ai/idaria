@@ -9,7 +9,7 @@ import type { ChatAgent } from '@idaria/channel-sdk';
 
 /**
  * #1598 — the grant-less legacy `chatAgent@1` bundle answers only while there
- * is no orchestrator registry. With one, a turn without an orchestrator of its
+ * is no agent runtime registry. With one, a turn without an agent runtime of its
  * own goes to the instance's default agent (#2055: the instance entry of the
  * default-agent table), or is refused when that entry is `off` or unserved.
  */
@@ -47,7 +47,7 @@ describe('resolveScopedBundle', () => {
     assert.equal(resolveScopedBundle(reg, legacy)?.agent.offeredToolNames?.().has('std_tool'), true);
     assert.equal(resolveScopedBundle(reg, legacy, 'default')?.agent.offeredToolNames?.().has('std_tool'), true);
   });
-  it('registry, a slug → that orchestrator', () => {
+  it('registry, a slug → that agent runtime', () => {
     assert.equal(resolveScopedBundle(reg, legacy, 'hr')?.agent.offeredToolNames?.().has('hr_tool'), true);
   });
   it('an operator Agent named "default" wins over the instance default', () => {

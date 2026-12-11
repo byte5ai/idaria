@@ -8,7 +8,7 @@
  * "ALWAYS end a data question with this call" while the others carried the
  * file/download exception, and only two of the three named the export tool
  * the model can actually call (#1215). Both halves of the contract live here
- * once for this plugin's three surfaces. The orchestrator's system prompt
+ * once for this plugin's three surfaces. The agent runtime's system prompt
  * (rules a and 14) and the office plugin's prompts state the same contract in
  * their own words, so a change to it has to follow there too.
  */

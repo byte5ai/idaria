@@ -1,7 +1,7 @@
 /**
  * Replayed assistant answers on their way to the model:
  * `PrivacyShieldService.maskReplayedAnswer` and the turn handle that carries it
- * to the orchestrator.
+ * to the agent runtime.
  *
  * Teams and Telegram replay the answer they delivered as `priorTurns`, and an
  * answer `v4_render_answer` materialized server-side carries real values the

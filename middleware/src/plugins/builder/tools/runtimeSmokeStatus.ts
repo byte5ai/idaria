@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import type { SmokeStatusSnapshot } from '../runtimeSmokeOrchestrator.js';
+import type { SmokeStatusSnapshot } from '../runtimeSmokeRunner.js';
 import type { BuilderTool } from './types.js';
 
 /**
@@ -49,7 +49,7 @@ export const runtimeSmokeStatusTool: BuilderTool<Input, Result> = {
         ok: false,
         error:
           'runtime-smoke surface is not wired in this environment — no smoke ' +
-          'orchestrator available to query',
+          'agent runtime available to query',
       };
     }
     const snapshot = ctx.lastSmokeStatus(ctx.draftId);

@@ -1,4 +1,4 @@
-// What the orchestrator asks the kernel about a moderator at turn time
+// What the agent runtime asks the kernel about a moderator at turn time
 // (#2043), published as `moderatorConversations`:
 //
 //   isEngineDriven  the engine holds the agent's message subscription for the
@@ -14,7 +14,7 @@
 // active, it reports itself available (its own state object: Postgres and
 // grant in place), and it is granted to this agent.
 
-import type { ModeratorRuntimeLookup, OrchestratorRegistry } from '@idaria/orchestrator';
+import type { ModeratorRuntimeLookup, AgentRuntimeRegistry } from '@idaria/orchestrator';
 
 import type { ConversationMessageHub } from '../channels/conversationMessages/hub.js';
 import type { OwnBotPostLog } from '../channels/ownBotPostLog.js';
@@ -26,7 +26,7 @@ import {
   type ModerationEngineSources,
 } from './moderatorGuard.js';
 
-/** Service name; the orchestrator plugin declares it under `optional_requires`. */
+/** Service name; the agent runtime plugin declares it under `optional_requires`. */
 export const MODERATOR_CONVERSATIONS_SERVICE = 'moderatorConversations';
 
 export type EngineUnusableReason =
@@ -80,7 +80,7 @@ export function engineUsability(sources: ModerationEngineSources, reported: unkn
 }
 
 export function createModeratorRuntimeLookup(deps: {
-  getRegistry: () => OrchestratorRegistry | undefined;
+  getRegistry: () => AgentRuntimeRegistry | undefined;
   getMessages: () => Pick<ConversationMessageHub, 'readsEverything'> | undefined;
   engineSources: () => ModerationEngineSources;
   /** The state object the engine plugin publishes, or `undefined`. */

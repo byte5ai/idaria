@@ -7,11 +7,11 @@ import {
   MemoryToolHandler,
 } from '@idaria/memory';
 import type { MemoryStore } from '@idaria/plugin-api';
-import { OrchestratorMemoryNamespacer } from '../packages/harness-orchestrator/src/orchestratorMemoryNamespacer.js';
+import { AgentMemoryNamespacer } from '../packages/harness-agent-runtime/src/agentMemoryNamespacer.js';
 import {
   MemoryScopeViolation,
   ScopedMemoryStore,
-} from '../packages/harness-orchestrator/src/registry/scopedMemoryStore.js';
+} from '../packages/harness-agent-runtime/src/registry/scopedMemoryStore.js';
 
 /**
  * #1832 — the memory tool's errors and log lines.
@@ -26,7 +26,7 @@ function tool(store: MemoryStore = new InMemoryMemoryStore()): {
   store: MemoryStore;
   handler: MemoryToolHandler;
 } {
-  return { store, handler: new MemoryToolHandler(new OrchestratorMemoryNamespacer('fallback', store)) };
+  return { store, handler: new MemoryToolHandler(new AgentMemoryNamespacer('fallback', store)) };
 }
 
 describe('#1832 · memory tool error hygiene', () => {
@@ -45,7 +45,7 @@ describe('#1832 · memory tool error hygiene', () => {
     await handler.handle({ command: 'create', path: '/memories/p11/codewort.md', file_text: 'x' });
     const out = await handler.handle({ command: 'create', path: '/memories/p11/codewort.md', file_text: 'y' });
     assert.equal(out, 'Error: File /memories/p11/codewort.md already exists');
-    assert.ok(!out.includes('orchestrators'));
+    assert.ok(!out.includes('private'));
   });
 
   it('a missing file is reported at the model-facing path', async () => {
@@ -53,22 +53,22 @@ describe('#1832 · memory tool error hygiene', () => {
     const out = await handler.handle({ command: 'str_replace', path: '/memories/nope.md', old_str: 'a', new_str: 'b' });
     assert.ok(out.startsWith('Error:'), out);
     assert.ok(out.includes('/memories/nope.md'), out);
-    assert.ok(!out.includes('orchestrators/fallback'), out);
+    assert.ok(!out.includes('private/fallback'), out);
   });
 
   it('the namespacer rethrows the same error class', async () => {
-    const nsr = new OrchestratorMemoryNamespacer('fallback', new InMemoryMemoryStore());
+    const nsr = new AgentMemoryNamespacer('fallback', new InMemoryMemoryStore());
     await nsr.createFile('/memories/a.md', 'x');
     await assert.rejects(() => nsr.createFile('/memories/a.md', 'y'), (err: unknown) => {
       assert.ok(err instanceof MemoryAlreadyExistsError);
-      assert.ok(!(err as Error).message.includes('orchestrators'));
+      assert.ok(!(err as Error).message.includes('private'));
       return true;
     });
   });
 
   it('a scope violation names neither the agent nor the physical path', async () => {
     const scoped = new ScopedMemoryStore({ inner: new InMemoryMemoryStore(), agentSlug: 'fallback', scope: ['ro:core'] });
-    const handler = new MemoryToolHandler(new OrchestratorMemoryNamespacer('fallback', scoped));
+    const handler = new MemoryToolHandler(new AgentMemoryNamespacer('fallback', scoped));
     const out = await handler.handle({ command: 'create', path: '/memories/x.md', file_text: 'x' });
     assert.equal(out, 'Error: The path /memories/x.md is not available to the memory tool.');
     assert.equal(errors.length, 0, 'an expected refusal logs no stack trace');

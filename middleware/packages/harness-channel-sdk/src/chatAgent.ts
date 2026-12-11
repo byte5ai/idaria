@@ -22,8 +22,8 @@ import type { ChatTurnErrorStage } from './chatTurnError.js';
 
 /**
  * The closed answer-size scale. Mirrors `ANSWER_VERBOSITY_LEVELS` in the
- * orchestrator package (which depends on this one, so the list lives here by
- * value and there by name); the orchestrator parses, never trusts, the wire.
+ * agent runtime package (which depends on this one, so the list lives here by
+ * value and there by name); the agent runtime parses, never trusts, the wire.
  */
 export const ANSWER_VERBOSITY_LEVELS = [
   'tldr',
@@ -41,8 +41,8 @@ export interface AnswerVerbosityInfo {
 }
 
 /**
- * Orchestrator surface contract — the duck-typed interface every chat-handling
- * implementation satisfies (the concrete `Orchestrator` class plus any
+ * Agent runtime surface contract — the duck-typed interface every chat-handling
+ * implementation satisfies (the concrete `AgentRuntime` class plus any
  * wrappers like the fact check's `FactCheckService`). Channel adapters
  * (Teams, Telegram, the HTTP dev route) hold a `ChatAgent` and never depend
  * on the concrete class — that lets the kernel swap in wrappers without
@@ -53,17 +53,17 @@ export interface AnswerVerbosityInfo {
  * inline keyboards / …). `chatStream()` stays internal-observability-shaped
  * so dev UIs and the fact check wrapper can render a live trace.
  *
- * Lifted from `middleware/src/services/orchestrator.ts` in S+10-2 so the
- * orchestrator-plugin (S+10-3/4) and channel-plugins-final (S+11) can
+ * Lifted from `middleware/src/services/agentRuntime.ts` in S+10-2 so the
+ * agent-runtime-plugin (S+10-3/4) and channel-plugins-final (S+11) can
  * consume it without depending on the kernel-internal class.
  */
 /**
  * Channel-side hooks the route wires up so it can render a live "what is the
  * agent doing right now" indicator. All callbacks are optional and
- * fire-and-forget — the orchestrator never throws if a hook errors.
+ * fire-and-forget — the agent runtime never throws if a hook errors.
  *
- * Structurally compatible with the orchestrator-internal `AskObserver` so
- * the orchestrator's wider observer type assigns into this without copying
+ * Structurally compatible with the agent-runtime-internal `AskObserver` so
+ * the agent runtime's wider observer type assigns into this without copying
  * fields.
  */
 export interface ChatStreamObserver {
@@ -99,7 +99,7 @@ export interface ChatAgent {
    * the stream carries liveness, progress and usage events only; a turn
    * whose content was withheld ends in a `done` marked `answerSource:
    * 'fact-check-blocked'`. A wrapper that adds content of its own to such a
-   * stream must not put model claims in it: the canvas orchestrator sends its
+   * stream must not put model claims in it: the canvas agent runtime sends its
    * skeleton (built from the user's request only, no figures) immediately and
    * replaces it with a status tree when the turn ends withheld or failed.
    * Absent or `false`: the stream delivers content as it is produced.
@@ -110,7 +110,7 @@ export interface ChatAgent {
    * tool list: kernel tools, the plugin tools that are ready and offered,
    * its domain tools). A trusted wrapper that runs a tool ON the agent's
    * behalf without a model turn (the deterministic fast lane) must stay
-   * within this set — a per-Agent orchestrator without a tool must not reach
+   * within this set — a per-Agent agent runtime without a tool must not reach
    * it that way. Absent: the set is unknown, and such a wrapper fails closed.
    */
   offeredToolNames?(): ReadonlySet<string>;
@@ -203,7 +203,7 @@ export interface ChatTurnAttachment {
   name?: string;
   sizeBytes?: number;
   /** Optional pre-fetched bytes when the channel owns a token-protected fetch
-   *  path (Telegram). Absent → orchestrator fetches `url` itself. */
+   *  path (Telegram). Absent → agent runtime fetches `url` itself. */
   bytesBase64?: string;
 }
 
@@ -250,7 +250,7 @@ export interface OutgoingFileAttachment {
 }
 
 /** Pending Smart-Card clarification request — populated when the model
- *  invoked `ask_user_choice` and the orchestrator short-circuited the turn.
+ *  invoked `ask_user_choice` and the agent runtime short-circuited the turn.
  *  Mirrors the kernel-side `PendingClarifyingQuestion` from
  *  `middleware/src/tools/clarifyingQuestionTool.ts`; assignment-compatible by
  *  structure. */
@@ -281,7 +281,7 @@ export interface McpInputCardField {
 
 /**
  * Pending mid-call input request from an MCP tool (#544 W2-1, MRTR
- * `resultType: "input_required"`). Populated when the orchestrator
+ * `resultType: "input_required"`). Populated when the agent runtime
  * short-circuited the turn so the channel can collect the fields; the answer
  * arrives as a fresh turn carrying `MCP_INPUT_REPLY_PREFIX`.
  *
@@ -334,13 +334,13 @@ export type RunStatus = 'success' | 'error';
  *  `RunToolCall`; identical shape so the session logger can hand the trace
  *  straight to `KnowledgeGraph.ingestTurn` after stamping `turnId`. */
 export interface RunToolCall {
-  /** Unique id within the turn — orchestrator tool_use id or nanoid from the
+  /** Unique id within the turn — agent runtime tool_use id or nanoid from the
    *  helper. Becomes part of the ToolCall node's external id. */
   callId: string;
   toolName: string;
   durationMs: number;
   isError: boolean;
-  /** Orchestrator-level tool: 'orchestrator'. Helper tool: the agent name. */
+  /** Agent-runtime-level tool: 'agent-runtime'. Helper tool: the agent name. */
   agentContext: string;
   /** External ids of entities produced by this call (odoo://…, confluence://…).
    *  Wired by the entity-ref bus, same source as `TurnIngest.entityRefs`. */
@@ -402,8 +402,8 @@ export interface RunTracePayload {
   durationMs: number;
   status: RunStatus;
   iterations: number;
-  /** Top-level tool calls the orchestrator issued directly (memory, graph, …). */
-  orchestratorToolCalls: RunToolCall[];
+  /** Top-level tool calls the agent runtime issued directly (memory, graph, …). */
+  agentToolCalls: RunToolCall[];
   /** One entry per helper invocation in invocation-order. */
   agentInvocations: RunAgentInvocation[];
   /**
@@ -564,8 +564,8 @@ export interface ChatTurnInput {
    * #430 fixup — the turn's channel-native identity, when the dispatcher can
    * map one. Populated ONLY for channel turns whose `ChannelUserRef.kind`
    * maps to a {@link ChannelKind} the `KnowledgeGraph` ACL model understands
-   * (`createOrchestratorDispatcher` in `middleware/src/channels/
-   * orchestratorDispatcher.ts` is the sole producer). When present, `userId`
+   * (`createChannelDispatcher` in `middleware/src/channels/
+   * channelDispatcher.ts` is the sole producer). When present, `userId`
    * above is a RAW channel-native id (Teams AAD oid, …) — NOT the canonical
    * `idariaUserId` uuid the KG's ACL routes filter on — and any code that
    * needs to write an `ownerIdariaUserId` (dataset ingest, MK ACLs, …) must
@@ -579,7 +579,7 @@ export interface ChatTurnInput {
   channelIdentity?: { channelKind: ChannelKind; channelUserId: string };
   /**
    * Chronologically ordered previous turns of this chat (oldest first), as
-   * maintained by an in-memory store outside the orchestrator. When present,
+   * maintained by an in-memory store outside the agent runtime. When present,
    * they are injected as real `messages[]` entries ahead of the current user
    * message — this is the authoritative mechanism for follow-up coherence.
    * The graph-based retriever still runs (for cross-chat context), but it
@@ -591,7 +591,7 @@ export interface ChatTurnInput {
    * Currently used by the fact check's retry path to hand back a
    * correction hint after contradictions were detected. Callers that don't
    * need it simply omit. It is wire content like `userMessage`: the
-   * orchestrator masks it through the turn's prompt map before the model
+   * agent runtime masks it through the turn's prompt map before the model
    * sees it, and a turn whose hint cannot be masked fails closed.
    */
   extraSystemHint?: string;
@@ -606,7 +606,7 @@ export interface ChatTurnInput {
   conversationContextHint?: string;
   /**
    * #332 Layer 3 — forced-delegation obligation. The tool name of a helper
-   * that MUST be invoked at least once during this turn. If the orchestrator
+   * that MUST be invoked at least once during this turn. If the agent runtime
    * tries to end the turn (pure-text stop) without ever calling it, the harness
    * performs ONE bounded escalation iteration with
    * `tool_choice: { type: 'tool', name: <X> }` plus a synthetic reminder —
@@ -618,7 +618,7 @@ export interface ChatTurnInput {
   expectedDomainTool?: string;
   /**
    * "Fresh check" mode — bypass the FTS context block, verbatim tail, and
-   * memory-read convention for this turn only. The orchestrator treats the
+   * memory-read convention for this turn only. The agent runtime treats the
    * user message as the sole source of truth and is explicitly told not to
    * consult `/memories/` for this turn. Used by the Teams card's
    * `🔄 Fresh Check` button when the user distrusts a cached-memory answer.
@@ -685,7 +685,7 @@ export interface ChatTurnInput {
    * kinds (audio/video/file) are ignored for now (channel-specific
    * pre-processing land later). Channel adapters supply
    * `bytesBase64` when they own a token-protected fetch path
-   * (Telegram); otherwise the orchestrator fetches `url` itself.
+   * (Telegram); otherwise the agent runtime fetches `url` itself.
    */
   attachments?: ChatTurnAttachment[];
   /**
@@ -699,7 +699,7 @@ export interface ChatTurnInput {
   /**
    * idaria UI canvas session id for this turn. Set only by the canvas channel
    * (threaded from the channel's `IncomingTurn` metadata through the dispatcher);
-   * classic channels leave it unset. A canvas-aware orchestrator
+   * classic channels leave it unset. A canvas-aware agent runtime
    * (`canvasChatAgent`) stamps it onto the `surface_*` events it synthesises so
    * Tier 1 can correlate them to the right canvas. Never reaches the model prompt.
    */
@@ -716,7 +716,7 @@ export interface ChatTurnInput {
   agentId?: string;
   /**
    * Fixed, per-turn system directive from a TRUSTED in-process wrapper (the
-   * canvas orchestrator's `[canvas-context]` protocol instructions). MUST be a
+   * canvas agent runtime's `[canvas-context]` protocol instructions). MUST be a
    * compile-time constant: no user text, no model output, no tool data — it
    * is appended to the system prompt UNMASKED and kept out of `userMessage`,
    * so the plan gate, the C1 detector, recall and the session log only ever
@@ -727,7 +727,7 @@ export interface ChatTurnInput {
    * Precomputed per-turn model route from a TRUSTED in-process wrapper — the
    * fast-lane triage (`@idaria/fast-path`), whose single fast-model call
    * already classified the message. With model routing configured the
-   * orchestrator takes it instead of running its own classifier call; with
+   * agent runtime takes it instead of running its own classifier call; with
    * routing off it is ignored. Never set it from channel input.
    */
   routeHint?: 'simple' | 'complex';
@@ -741,7 +741,7 @@ export interface ChatTurnInput {
   /**
    * #2300 / ADR-0265 — the read call the same TRUSTED fast-lane wrapper
    * already ran before it missed (the output did not make a finished
-   * answer). The orchestrator replays it as the turn's first tool round —
+   * answer). The agent runtime replays it as the turn's first tool round —
    * `tool_use` plus `tool_result`, through its ordinary dispatch path (Privacy
    * Shield, replay ledger, run trace) — so the agent does not run it again
    * and the fact check counts it as evidence. `output` is raw tool
@@ -763,7 +763,7 @@ export interface ChatTurnInput {
    * Structured UI action from an idaria UI canvas client (button click,
    * choice pick, row action) — the typed field promised in protocol 1.0 §5.1
    * (until now the action rode `IncomingTurn.metadata.action` and was dropped
-   * at the dispatcher). Set only for canvas turns; a canvas-aware orchestrator
+   * at the dispatcher). Set only for canvas turns; a canvas-aware agent runtime
    * threads it to the main turn as a `[canvas-action]` block. The optional
    * `target` is the originating element's TargetRef, passed through untyped.
    */
@@ -772,14 +772,14 @@ export interface ChatTurnInput {
    * idaria UI: the TargetRef a TEXT turn is bound to (beam on a row, context
    * action) — protocol 1.0 §6. Threaded by the dispatcher for canvas turns
    * whether or not a structured `action` rides along; a canvas-aware
-   * orchestrator hands it to the main turn as a `[canvas-target]` block so
+   * agent runtime hands it to the main turn as a `[canvas-target]` block so
    * the agent never guesses which record the user meant.
    */
   target?: unknown;
   /**
    * idaria UI deterministic refresh (protocol 1.1 `canvas_refresh`,
    * idaria-ui#5): the client sends its CURRENT tree + revision; a
-   * canvas-aware orchestrator skips skeleton composition, derives the data
+   * canvas-aware agent runtime skips skeleton composition, derives the data
    * requirements from that tree's own containers and re-fetches ONLY — the
    * first publish per container REPLACES its stale rows. `scope` narrows the
    * refresh to one container id. Set only by the canvas channel.
@@ -787,7 +787,7 @@ export interface ChatTurnInput {
   canvasRefresh?: { basedOnRevision: string; currentTree: unknown; scope?: string };
   /**
    * idaria UI in-place action (PR-9b-3): on a structured ACTION turn the client
-   * sends its CURRENT tree + revision so a canvas-aware orchestrator can SKIP
+   * sends its CURRENT tree + revision so a canvas-aware agent runtime can SKIP
    * skeleton composition and synthesise on top of that live tree — a plugin
    * status-flip then lands as a `surface_patch` (no remount), while a full
    * recompose still replaces the tree via a snapshot. Mirrors `canvasRefresh`'s
@@ -802,7 +802,7 @@ export interface ChatTurnInput {
    * chat-context memory ACL needs. `ChatAgent.chat()` is the only surface every
    * channel adapter shares, so this is where "which team / channel / user is
    * this turn from" can be stated once instead of per connector. The
-   * orchestrator resolves it to memory axes at the start of the turn
+   * agent runtime resolves it to memory axes at the start of the turn
    * (`memoryAxesForOrigin`) and never lets the model see it.
    *
    * Optional on purpose — an older channel plugin sends nothing, resolves to
@@ -838,20 +838,20 @@ export interface ChatTurnResult {
   systemNotice?: SystemNotice;
   /**
    * Agentic run trace for the turn, suitable for rendering a tool-trace
-   * panel. Present when a sessionScope was supplied (helpers + orchestrator
+   * panel. Present when a sessionScope was supplied (helpers + agent runtime
    * tool calls get recorded). Absent for fire-and-forget dev calls without a
    * scope. Callers that only need the answer can ignore this.
    */
   runTrace?: RunTracePayload;
   /**
-   * Image attachments emitted by Orchestrator tools during this turn (currently
+   * Image attachments emitted by AgentRuntime tools during this turn (currently
    * only `render_diagram`). Consumers like the Teams adapter append these as
    * Adaptive-Card Image elements on the final reply. Empty/undefined when no
    * diagram was rendered.
    */
   attachments?: DiagramAttachment[];
   /**
-   * Downloadable files emitted by Orchestrator tools during this turn (e.g.
+   * Downloadable files emitted by AgentRuntime tools during this turn (e.g.
    * `create_xlsx` / `create_docx`). Channel adapters render these as download
    * links / file cards. Empty/undefined when no file was produced. Kept
    * separate from `attachments` (inline images) so the diagram path stays
@@ -868,7 +868,7 @@ export interface ChatTurnResult {
    */
   factCheck?: FactCheckResultSummary;
   /**
-   * Set when the orchestrator short-circuits after the model invoked
+   * Set when the agent runtime short-circuits after the model invoked
    * `ask_user_choice`. Channel adapters (Teams, web-ui UI) render this as a
    * Smart-Card with button options instead of a plain answer. A click fires a
    * fresh turn with the chosen label/value as `userMessage`. Mutually exclusive
@@ -877,11 +877,11 @@ export interface ChatTurnResult {
    */
   pendingClarifyingQuestion?: PendingClarifyingQuestion;
   /**
-   * Set when the orchestrator short-circuits because an MCP tool answered
+   * Set when the agent runtime short-circuits because an MCP tool answered
    * `resultType: "input_required"` (#544 W2-1). Channels with rich UI render an
    * input form; channels without one degrade to a plain-text prompt, exactly as
    * the `pendingClarifyingQuestion` path already does. A submitted answer fires a fresh
-   * turn carrying the reply envelope, which the orchestrator resolves and
+   * turn carrying the reply envelope, which the agent runtime resolves and
    * replays. Mutually exclusive with `pendingClarifyingQuestion` — when both were
    * pending in one batch, the choice card wins.
    *
@@ -1032,11 +1032,11 @@ export interface ChatTurnResult {
    */
   data?: readonly DataPayload[];
   /**
-   * AI-Act Art. 50 — the AI disclosure the orchestrator resolved for this turn
+   * AI-Act Art. 50 — the AI disclosure the agent runtime resolved for this turn
    * (#643, epic #642). `toSemanticAnswer` forwards it to
    * `SemanticAnswer.aiDisclosure` and folds its line into `text`. The per-turn
    * RESOLUTION that populates this (channel policy, locale, operator setup
-   * fields) lands in the orchestrator in #644; until then `toSemanticAnswer`
+   * fields) lands in the agent runtime in #644; until then `toSemanticAnswer`
    * derives the shipping default when a caller opts in. Omitted only when an
    * operator turned the disclosure `'off'`.
    */
@@ -1047,7 +1047,7 @@ export interface ChatTurnResult {
  * Routine list payload — kernel-internal mirror of `OutgoingRoutineList`
  * (channel-sdk's outgoing.ts). Kept structurally compatible so
  * `toSemanticAnswer` is a 1:1 map. Lives on the kernel-internal contract
- * so the orchestrator can drain a `pendingRoutineList` field without
+ * so the agent runtime can drain a `pendingRoutineList` field without
  * pulling the channel-shaped name into its tool-side types.
  */
 export interface PendingRoutineList {
@@ -1295,14 +1295,14 @@ export type ChatStreamEvent =
       /**
        * #1094 — the tools that committed before the throw. DISTINCT names in
        * first-commit order, NOT a call count: two calls to the same tool
-       * appear once (the orchestrator deduplicates while collecting them).
+       * appear once (the agent runtime deduplicates while collecting them).
        * Present only alongside {@link degraded}. Lets a client name what did
        * happen without parsing the answer text.
        */
       committedTools?: readonly string[];
       /**
        * #1094 — the same per-turn token the `error` variant carries (#641) and
-       * the `[orchestrator] turn failed (correlationId=…)` log line quotes, so
+       * the `[agent-runtime] turn failed (correlationId=…)` log line quotes, so
        * a degraded turn is exactly as diagnosable as a failed one. Present only
        * alongside {@link degraded}.
        */
@@ -1400,7 +1400,7 @@ export type ChatStreamEvent =
        * Additive and optional: connectors that render this event without knowing
        * the field ignore it, so the NDJSON framing stays backward-compatible.
        * The channel that owns the envelope stamps it on forward — the base
-       * orchestrator does not set it (the in-text disclosure that reaches the
+       * agent runtime does not set it (the in-text disclosure that reaches the
        * wire-format channels is the separate #643/#644 carrier).
        */
       provenance?: EnvelopeProvenance;
@@ -1418,7 +1418,7 @@ export type ChatStreamEvent =
        * machine-readable envelope marker for the paths idaria frames end to end
        * (#647), this is the human-readable line for the recipient. The per-turn
        * RESOLUTION that populates it (channel policy, locale, operator setup
-       * fields) landed in the orchestrator in #644: `resolveTurnDisclosure`
+       * fields) landed in the agent runtime in #644: `resolveTurnDisclosure`
        * derives the marker once and `discloseDoneEvent` both folds it into
        * `answer` above and attaches it here, so a streaming client gets the
        * SAME marking the non-streaming `toSemanticAnswer` path produces — that
@@ -1472,12 +1472,12 @@ export type ChatStreamEvent =
    * as a check. In `shadow` mode it arrives after an answer the client already
    * has; in `enforce` mode `done` itself was held until the verdict and
    * carries the same summary (`done.fact check`). Never emitted by the base
-   * orchestrator.
+   * agent runtime.
    */
   | { type: 'fact-check'; summary: FactCheckResultSummary }
   /**
    * #133 (E9) — opaque turn annotation a turn-hook emitted, forwarded by the
-   * orchestrator without inspecting it (it stays plan-agnostic). `channel`
+   * agent runtime without inspecting it (it stays plan-agnostic). `channel`
    * routes it client-side (e.g. the plan-runner emits `channel: 'plan'` with a
    * plan-DAG snapshot at turn start + on every step change, so the UI renders
    * the live plan from the stream instead of polling). Additive; clients that
@@ -1496,11 +1496,11 @@ export type ChatStreamEvent =
    *
    * `message` alone leaves a genuine failure undiagnosable by anyone not
    * reading server logs: no code, no id, nothing to hand to support. The
-   * information exists (the orchestrator `console.error`s the technical
+   * information exists (the agent runtime `console.error`s the technical
    * detail) — it just never reached the person who hit the problem, whose only
    * anchor was a wall-clock timestamp.
    *
-   * `correlationId` is the turn id the orchestrator already mints per turn —
+   * `correlationId` is the turn id the agent runtime already mints per turn —
    * deliberately NOT a second identifier invented for errors. It is the same
    * value MCP call auditing and the session logger key on, so a support query
    * by this token joins against records that already exist. It also appears in

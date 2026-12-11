@@ -5,22 +5,22 @@ import Anthropic from '@anthropic-ai/sdk';
 import { InMemoryNudgeRegistry } from '@idaria/plugin-api';
 import type { EntityRefBus, KnowledgeGraph, MemoryStore } from '@idaria/plugin-api';
 
-import type { OrchestratorDeps } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
-import type { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import type { ModelRoutingConfig } from '../packages/harness-orchestrator/src/modelRouter.js';
-import type { AgentRow } from '../packages/harness-orchestrator/src/registry/configStore.js';
-import { buildForAgent } from '../packages/harness-orchestrator/src/registry/applyDiff.js';
+import type { AgentRuntimeDeps } from '../packages/harness-agent-runtime/src/buildAgentRuntime.js';
+import type { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
+import type { ModelRoutingConfig } from '../packages/harness-agent-runtime/src/modelRouter.js';
+import type { AgentRow } from '../packages/harness-agent-runtime/src/registry/configStore.js';
+import { buildForAgent } from '../packages/harness-agent-runtime/src/registry/applyDiff.js';
 
 /**
  * Regression guard: `buildForAgent` must forward `modelRouting` from the
- * registry's `defaultRuntimeConfig` into each per-Agent orchestrator. It was
+ * registry's `defaultRuntimeConfig` into each per-Agent agent runtime. It was
  * dropped once — the factory hand-lists runtime knobs and the field was
  * forgotten — so per-Agent chats never emitted `turn_routing` and the UI's
- * Haiku-triage badge only ever showed for the default boot-path orchestrator.
+ * Haiku-triage badge only ever showed for the default boot-path agent runtime.
  *
- * The decision wiring is verified directly off the built orchestrator (the
+ * The decision wiring is verified directly off the built agent runtime (the
  * field is private; read via a structural cast, matching the convention in
- * uiOrchestratorSurface.test.ts).
+ * uiSupportSurface.test.ts).
  */
 
 function fakeNativeToolRegistry(): NativeToolRegistry {
@@ -34,7 +34,7 @@ function fakeNativeToolRegistry(): NativeToolRegistry {
   } as unknown as NativeToolRegistry;
 }
 
-function deps(): OrchestratorDeps {
+function deps(): AgentRuntimeDeps {
   return {
     client: new Anthropic({ apiKey: 'test-key' }),
     knowledgeGraph: {} as KnowledgeGraph,
@@ -67,10 +67,10 @@ const modelRouting: ModelRoutingConfig = {
 };
 
 function routingOf(built: ReturnType<typeof buildForAgent>): unknown {
-  return (built.orchestrator as unknown as { modelRouting?: unknown }).modelRouting;
+  return (built.agentRuntime as unknown as { modelRouting?: unknown }).modelRouting;
 }
 
-test('buildForAgent forwards modelRouting into the per-Agent orchestrator', () => {
+test('buildForAgent forwards modelRouting into the per-Agent agent runtime', () => {
   const built = buildForAgent(agentRow('accounting'), deps(), {
     model: 'm',
     maxTokens: 100,
@@ -81,7 +81,7 @@ test('buildForAgent forwards modelRouting into the per-Agent orchestrator', () =
   assert.deepEqual(
     routingOf(built),
     modelRouting,
-    'per-Agent orchestrator must carry the routing config so it emits turn_routing',
+    'per-Agent agent runtime must carry the routing config so it emits turn_routing',
   );
 });
 
@@ -95,6 +95,6 @@ test('buildForAgent leaves routing unset when the runtime config has none', () =
   assert.equal(
     routingOf(built),
     undefined,
-    'no routing config in → no routing on the orchestrator (no event, no badge)',
+    'no routing config in → no routing on the agent runtime (no event, no badge)',
   );
 });

@@ -15,12 +15,12 @@ import { strict as assert } from 'node:assert';
 import { randomBytes } from 'node:crypto';
 import { afterEach, describe, it } from 'node:test';
 
-import { resolveDatasetCellKey } from '../packages/harness-orchestrator/src/datasetCellCrypto.js';
-import { buildDatasetFromCsv } from '../packages/harness-orchestrator/src/datasetImport.js';
+import { resolveDatasetCellKey } from '../packages/harness-agent-runtime/src/datasetCellCrypto.js';
+import { buildDatasetFromCsv } from '../packages/harness-agent-runtime/src/datasetImport.js';
 import {
   VAULT_KEY_ENV,
   resolveDatasetLinkKeySecret,
-} from '../packages/harness-orchestrator/src/datasetLinkKey.js';
+} from '../packages/harness-agent-runtime/src/datasetLinkKey.js';
 import { setDatasetVaultKeyFallback } from './_helpers/kernelBootHandlesSrc.js';
 
 function contactsCsv(rows: number): Buffer {

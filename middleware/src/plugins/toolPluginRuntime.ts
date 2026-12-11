@@ -193,7 +193,7 @@ export interface ToolPluginRuntimeDeps {
   blueprintDatabase?: BlueprintDatabase;
   /** Canvas-output autodiscovery: manifest capability entries declaring
    *  `canvas_output: true` are resolved into this registry on (de)activation
-   *  so the ui-orchestrator can derive its sentinel allow-set without
+   *  so the @idaria/ui-orchestrator can derive its sentinel allow-set without
    *  operator config. Optional — absent in narrow test contexts. */
   canvasOutputRegistry?: {
     register(pluginId: string, toolIds: readonly string[]): void;
@@ -201,7 +201,7 @@ export interface ToolPluginRuntimeDeps {
   };
   /** Deterministic-action autodiscovery: manifest capability entries declaring
    *  `deterministic_action: true` are resolved into this registry on
-   *  (de)activation so the ui-orchestrator can dispatch them without a model
+   *  (de)activation so the @idaria/ui-orchestrator can dispatch them without a model
    *  turn (through `ctx.tools.invoke` for the turn's agent, ADR-0393). Optional
    *  — absent in narrow test contexts. */
   deterministicActionRegistry?: {
@@ -818,7 +818,7 @@ export class ToolPluginRuntime {
     // Canvas-output and deterministic-action autodiscovery: resolve the
     // manifest's `canvas_output: true` / `deterministic_action: true`
     // capability declarations into the kernel registries. Hot installs flow
-    // through this same path, so a fresh plugin needs no orchestrator
+    // through this same path, so a fresh plugin needs no agent runtime
     // re-activation to be authorised for canvas sentinels or the fast-lane.
     const canvasOutputIds = canvasOutputToolIds(catalogEntry.manifest);
     if (canvasOutputIds.length > 0) {
@@ -874,7 +874,7 @@ export class ToolPluginRuntime {
     // by now, and an activation must never wait on a third-party system that
     // may be slow, rate-limiting or gone. The verdict lands in `ctx.status`
     // whenever it arrives, which is where the badge, the banner and the
-    // orchestrator's tool gate already read from.
+    // agent runtime's tool gate already read from.
     if (probe) this.probes.start(agentId, probe);
   }
 

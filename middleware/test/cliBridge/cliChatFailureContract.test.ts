@@ -17,19 +17,19 @@ import { PassThrough } from 'node:stream';
 import type {
   CliChatAgentDeps,
   CliSpawnLogger,
-} from '../../packages/harness-orchestrator/src/cliChatAgent.js';
-import type { CliCompletedTurn } from '../../packages/harness-orchestrator/src/cliTurnRecord.js';
-import type { LoopbackDispatch } from '../../packages/harness-orchestrator/src/cliMemoryTool.js';
-import type { ToolDispatchResult } from '../../packages/harness-orchestrator/src/toolDispatchService.js';
-import { turnFailureCauseOf } from '../../packages/harness-orchestrator/src/turnFailure.js';
+} from '../../packages/harness-agent-runtime/src/cliChatAgent.js';
+import type { CliCompletedTurn } from '../../packages/harness-agent-runtime/src/cliTurnRecord.js';
+import type { LoopbackDispatch } from '../../packages/harness-agent-runtime/src/cliMemoryTool.js';
+import type { ToolDispatchResult } from '../../packages/harness-agent-runtime/src/toolDispatchService.js';
+import { turnFailureCauseOf } from '../../packages/harness-agent-runtime/src/turnFailure.js';
 import type {
   ChatStreamEvent,
   ChatTurnInput,
 } from '../../packages/harness-channel-sdk/src/chatAgent.js';
 import type { SemanticAnswer } from '../../packages/harness-channel-sdk/src/outgoing.js';
 import { isChatTurnError } from '../../packages/harness-channel-sdk/src/chatTurnError.js';
-import type { CliTurnPrivacy } from '../../packages/harness-orchestrator/src/cliTurnPrivacy.js';
-import type { PrivacyTurnHandle } from '../../packages/harness-orchestrator/src/privacyHandle.js';
+import type { CliTurnPrivacy } from '../../packages/harness-agent-runtime/src/cliTurnPrivacy.js';
+import type { PrivacyTurnHandle } from '../../packages/harness-agent-runtime/src/privacyHandle.js';
 import { CliChatAgent } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

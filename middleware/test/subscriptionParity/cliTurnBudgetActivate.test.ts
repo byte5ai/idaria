@@ -1,22 +1,22 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import { activate } from '../../packages/harness-orchestrator/src/plugin.js';
+import { activate } from '../../packages/harness-agent-runtime/src/plugin.js';
 import { fakePluginContext } from '../_helpers/fakePluginContext.js';
 
 import {
   agentDeps,
-  cliOrchestratorConfig,
-  orchestratorKernelServices,
-} from './orchestratorActivateFixture.js';
+  cliAgentRuntimeConfig,
+  agentRuntimeKernelServices,
+} from './agentRuntimeActivateFixture.js';
 
 /**
  * OM-104 / #1077 — the `cli_turn_seconds` setup field, end to end through the
- * orchestrator plugin's REAL `activate()`.
+ * agent runtime plugin's REAL `activate()`.
  *
  * The LLM-access page writes the field as a string (`'240'`), the plugin
  * parses it and forwards it into the default Agent's runtime config, and
- * `buildOrchestratorForAgent` turns it into the `spawnTimeoutMs` of the
+ * `buildAgentRuntime` turns it into the `spawnTimeoutMs` of the
  * `CliChatAgent` published as `chatAgent@1`. Before #1077 no test called
  * `activate()`, so deleting the forward in `plugin.ts` passed CI.
  *
@@ -28,10 +28,10 @@ async function spawnTimeoutFor(
   cliTurnSeconds: unknown,
 ): Promise<{ timeout: unknown; hasKey: boolean }> {
   const { ctx, provided } = fakePluginContext({
-    config: cliOrchestratorConfig(
+    config: cliAgentRuntimeConfig(
       cliTurnSeconds === undefined ? {} : { cli_turn_seconds: cliTurnSeconds },
     ),
-    services: orchestratorKernelServices(),
+    services: agentRuntimeKernelServices(),
   });
   const handle = await activate(ctx);
   try {
@@ -45,7 +45,7 @@ async function spawnTimeoutFor(
     };
     // The CLI branch must have produced a CliChatAgent, or the deps read below
     // inspects the wrong object and proves nothing.
-    assert.notEqual(bundle.agent, bundle.raw, 'expected the CliChatAgent, not the orchestrator');
+    assert.notEqual(bundle.agent, bundle.raw, 'expected the CliChatAgent, not the agent runtime');
     const deps = agentDeps(bundle.agent);
     assert.ok(deps, 'the CliChatAgent keeps its construction deps');
     return {
@@ -57,7 +57,7 @@ async function spawnTimeoutFor(
   }
 }
 
-describe('OM-104 — cli_turn_seconds through the orchestrator activate()', () => {
+describe('OM-104 — cli_turn_seconds through the agent runtime activate()', () => {
   it('turns the string the admin page writes into milliseconds', async () => {
     const { timeout } = await spawnTimeoutFor('240');
     assert.equal(timeout, 240_000);

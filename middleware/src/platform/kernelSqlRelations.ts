@@ -3,7 +3,7 @@
  *
  * Every table, view and function a kernel migration series (core
  * `migrations/`, the graph, memory, auth, conductor, routines, profile and
- * orchestrator-registry series) or a kernel store creates. A plugin holding
+ * agent-runtime-registry series) or a kernel store creates. A plugin holding
  * the borrowed `graphPool` may not name them (`sqlTableGuard.ts`), unless the
  * table is listed for it in {@link PLUGIN_OWNED_KERNEL_RELATIONS}.
  *
@@ -17,7 +17,7 @@ export const KERNEL_SQL_RELATIONS: ReadonlySet<string> = new Set([
   '_conductor_migrations',
   '_graph_migrations',
   '_memory_migrations',
-  '_multi_orchestrator_migrations',
+  '_core_migrations',
   '_profile_snapshot_migrations',
   '_profile_storage_migrations',
   '_routine_migrations',

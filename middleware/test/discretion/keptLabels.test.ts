@@ -9,15 +9,15 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { turnContext } from '../../packages/harness-orchestrator/src/turnContext.js';
-import { readersOf, unionLabels, type DiscretionLabel, type LabelSet } from '../../packages/harness-orchestrator/src/discretion/labels.js';
-import type { DiscretionPort, LabelSubjectKind } from '../../packages/harness-orchestrator/src/discretion/port.js';
-import { createDiscretionTurnState, labelsToKeep } from '../../packages/harness-orchestrator/src/discretion/turnLabels.js';
+import { turnContext } from '../../packages/harness-agent-runtime/src/turnContext.js';
+import { readersOf, unionLabels, type DiscretionLabel, type LabelSet } from '../../packages/harness-agent-runtime/src/discretion/labels.js';
+import type { DiscretionPort, LabelSubjectKind } from '../../packages/harness-agent-runtime/src/discretion/port.js';
+import { createDiscretionTurnState, labelsToKeep } from '../../packages/harness-agent-runtime/src/discretion/turnLabels.js';
 import {
   guardIntegrationEgress,
   labelSubjectWithTurn,
   mergeSubjectWithTurn,
-} from '../../packages/harness-orchestrator/src/discretion/toolFlow.js';
+} from '../../packages/harness-agent-runtime/src/discretion/toolFlow.js';
 
 const SALES = 'teams:sales';
 const sales = readersOf(['a', 'b']);

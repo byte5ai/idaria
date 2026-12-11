@@ -60,7 +60,7 @@ function grant(overrides?: Partial<ToolGrantRow>): ToolGrantRow {
 
 interface FakeHost {
   readonly registered: Map<string, { name: string; domain: string; handle: (i: unknown) => Promise<string> }>;
-  readonly orchestrator: {
+  readonly agentRuntime: {
     hasDomainTool(name: string): boolean;
     registerDomainTool(tool: unknown): void;
   };
@@ -70,7 +70,7 @@ function fakeHost(): FakeHost {
   const registered = new Map<string, { name: string; domain: string; handle: (i: unknown) => Promise<string> }>();
   return {
     registered,
-    orchestrator: {
+    agentRuntime: {
       hasDomainTool: (name: string) => registered.has(name),
       registerDomainTool: (tool: unknown) => {
         const t = tool as { name: string; domain: string; handle: (i: unknown) => Promise<string> };

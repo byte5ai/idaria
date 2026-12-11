@@ -1,13 +1,13 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import { NativeToolRegistry } from '../packages/harness-orchestrator/src/nativeToolRegistry.js';
+import { NativeToolRegistry } from '../packages/harness-agent-runtime/src/nativeToolRegistry.js';
 import {
   ToolIdempotencyStore,
   currentIdempotencyScope,
   fingerprintToolInput,
   idempotencyCacheKey,
-} from '../packages/harness-orchestrator/src/toolIdempotency.js';
+} from '../packages/harness-agent-runtime/src/toolIdempotency.js';
 import type { WriteCapability } from '../packages/plugin-api/src/writeCapabilities.js';
 import { isWriteCapableTool } from '../packages/plugin-api/src/writeCapabilities.js';
 import { ToolDispatchService } from './_helpers/kernelBuiltHoldersSrc.js';

@@ -469,7 +469,7 @@ describe('codegen.generate', () => {
     });
     // Security-critical: a write tool must NEVER surface as side_effects:
     // 'read' or autonomous:true — that's what let mutations skip the
-    // orchestrator's confirm-gate.
+    // agent runtime's confirm-gate.
     assert.equal(createIssue.side_effects, 'write');
     assert.equal(createIssue.idempotent, false);
     assert.equal(createIssue.autonomous, false);
@@ -1202,7 +1202,7 @@ describe('codegen.generate', () => {
     const text = (await generate({ spec, slots })).get('manifest.yaml')!.toString('utf-8');
     // Template-defaults still there (memory/graph.{reads,writes}/network)
     // but neither the retired permission nor permissions.llm appears.
-    // Note: the template has a TOP-LEVEL `llm:` block (orchestrator
+    // Note: the template has a TOP-LEVEL `llm:` block (agent runtime
     // model-prefs) that is unrelated to permissions.llm — slice the
     // permissions block out before checking.
     const permsMatch = text.match(/\npermissions:\n([\s\S]*?)(?=\n\S)/);

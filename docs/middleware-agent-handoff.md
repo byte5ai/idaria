@@ -21,7 +21,7 @@ nicht nur ein Chatbot.
 
 ### Drei-Schichten-Architektur (mental model)
 
-1. **Execution-Layer** — Orchestrator + Domain-Helfer. Tool-Loop gegen
+1. **Execution-Layer** — Agent runtime + Domain-Helfer. Tool-Loop gegen
    Anthropic Claude. **Läuft vollständig lokal in-process** (kein Managed
    Agent mehr).
 2. **Knowledge-Layer** — Lokaler Knowledge-Graph über Sessions, Turns und
@@ -87,7 +87,7 @@ src/
 │   ├── devMemory.ts                   # Unauth. Memory-Browser (flag-gated)
 │   └── devGraph.ts                    # Unauth. Graph-Inspect (flag-gated)
 ├── services/
-│   ├── orchestrator.ts                # Tool-Loop, chat + chatStream
+│   ├── agentRuntime.ts                # Tool-Loop, chat + chatStream
 │   ├── localHelper.ts               # Generischer Helfer-Loop
 │   ├── odooClient.ts                  # JSON-RPC + UID-Cache + TLS-Bypass
 │   ├── odooCore.ts                    # Whitelist + Red-Line-Filter (shared)
@@ -108,7 +108,7 @@ src/
 ├── tools/
 │   ├── memoryTool.ts                  # Wrapper um Anthropic memory_20250818
 │   ├── domainQueryTool.ts             # DomainTool-Interface (akzeptiert Askable)
-│   └── knowledgeGraphTool.ts          # query_knowledge_graph für Orchestrator
+│   └── knowledgeGraphTool.ts          # query_knowledge_graph für AgentRuntime
 └── types/
     └── entityRef.ts                   # Gemeinsamer EntityRef-Type
 ```
@@ -121,7 +121,7 @@ src/
 
 - Spalte `agents.upload_ingest` (`on`/`off`, Migration 0143), Route
   `GET/PUT /api/v1/operator/agents/:slug/upload-ingest` (Ressource `upload_ingest`, Audit).
-- `harness-orchestrator/src/uploadIngest.ts`: Hülle in `buildOrchestrator.finalize` (direkt in
+- `harness-agent-runtime/src/uploadIngest.ts`: Hülle in `buildAgentRuntime.finalize` (direkt in
   `withAgentTurnExecution`); entscheidet einmal pro Turn (`readUploadIngest` live, ohne DB `on`,
   Lesefehler `off`), baut bei `off` die Eingabe um (Block weg, Platzhalter, keine Inline-Dateien)
   und hält die Entscheidung modulprivat (`uploadsWithheldFromModel()`).
@@ -131,8 +131,8 @@ src/
   `@idaria/channel-sdk` (`attachmentsInfo.ts`).
 - Außerhalb des Chat-Agenten (2026-12-09): `uploadIngestDeciderOf(bundle.agent)` liefert den
   Entscheider; `runCallWithUploadIngest` (öffentlicher MCP-Endpunkt, `wirePublicMcp.ts`) und
-  `runTurnWithUploadIngest` (Routinen, `routineOrchestrator.ts`) laufen darunter. Namensnetz
-  `withUploadNamesMasked` in `Orchestrator.dispatchTool`, `LocalHelper` und
+  `runTurnWithUploadIngest` (Routinen, `routineAgentRuntime.ts`) laufen darunter. Namensnetz
+  `withUploadNamesMasked` in `AgentRuntime.dispatchTool`, `LocalHelper` und
   `ToolDispatchService` sowie `withholdThrownToolError`, dazu Namen aus `turnUploads@1`
   (`noteUploadNameHandedOut`); fehlt der Entscheider, gilt `off` (`uploadIngestDeciderOrClosed`);
   bei `off` fallen alle `[attachments-info]`-Blöcke; `attachmentKeyCheck` lehnt bei `off` ab
@@ -163,7 +163,7 @@ src/
 
 ### Management-Layer, Speaker und Identity-Guard (Spec 2042, #2045 #2046 #2055 #2056 #1880)
 
-- **Routing** (`harness-orchestrator/src/routing/managementRouter.ts`, rein,
+- **Routing** (`harness-agent-runtime/src/routing/managementRouter.ts`, rein,
   ohne Modell): eigene Kanalidentität → explizite Ansprache (Slug, `resolveAgent`
   per ID) → Auswahl des Absenders (`agent_selections`) → Bindung → Default-Agent-
   Tabelle (`agent_default_entries`: (User, Kanal) > (User) > (Kanal) > Instanz,
@@ -182,7 +182,7 @@ src/
   Turns (`channelKey` des Resolve-Aufrufs, z. B. der Slack-Channel bzw. Thread,
   nicht der Workspace) und am Principal des Absenders; im Web-Chat
   `session:<id>`.
-- **Speaker:** `buildOrchestratorForAgent` wickelt jedes Agent-Bundle außen in
+- **Speaker:** `buildAgentRuntime` wickelt jedes Agent-Bundle außen in
   `withSpeaker(withIdentityGuard(…))`; `AgentAnswerEmitter`
   (`management/answerEmitter.ts`) ist der typisierte Emitter pro Agent
   (`emitterOf(bundle.agent)`), auch für Routinen. `test/speakerEmission.test.ts`
@@ -194,7 +194,7 @@ src/
   Texte über 8.000 Zeichen prüft der Judge in überlappenden Fenstern (`judgeWindows`,
   8.000 Zeichen, 2.000 Überlappung, parallel, höchstens 8 Fenster; ein Fenster ohne
   Urteil sperrt), beim Streaming nur ab `checkFrom` (ADR-0383).
-  `identityGuard/answerRecordGate.ts`: der Orchestrator schreibt die Turn-Zeile, bevor
+  `identityGuard/answerRecordGate.ts`: die Agentenlaufzeit schreibt die Turn-Zeile, bevor
   der Guard (außen) entscheidet; der `TurnRecordWriter` meldet jede Zeile dem Record-Gate
   des Turns und hält die Fakten-Extraktion zurück. Nach dem Urteil patcht der Guard den
   Turn per `KnowledgeGraph.amendTurn` ohne neue Klassifikation (Property `identityGuard`:
@@ -203,7 +203,7 @@ src/
   Fakten werden nur aus behaltenen Antworten gelernt. Offen: Auto-Promotion und `onAfterTurn` sehen den Entwurf
   noch (laufen vor dem Urteil); das Markdown-Transkript behält ihn.
   **Eine Neuformulierung (ADR-0391):** der Guard-Wrapper bietet über das Record-Gate eine
-  Prüfung an (`offerIdentityRewrite`), der Orchestrator fragt sie vor dem Turn-Ende einmal
+  Prüfung an (`offerIdentityRewrite`), die Agentenlaufzeit fragt sie vor dem Turn-Ende einmal
   (`identityRewriteFor` in beiden Schleifen, nicht bei Stille, Tool-Call, letzter Runde,
   nach 60 s `IDENTITY_REWRITE_MAX_TURN_MS` oder bei `unavailable`). Bei `blocked` bekommt das
   Modell die feste Anweisung `identityRewriteInstruction` (Grund als Regel, kein Name, kein
@@ -323,7 +323,7 @@ src/
   Antwort des Mitglieds gerendert (`v4_render_answer`), ist diese Fassung die Modellsicht des
   Renders (ADR-0432, #2598): `PrivacyRenderedAnswer.modelText`, sichere Spalten klar,
   `sensitive-masked`-Zellen als `[masked]`, statt des Schlusssatzes, den die Person nie liest
-  (`keepRenderedModelView` in `orchestrator.ts`); ohne `modelText` oder bei `isError` bleibt es
+  (`keepRenderedModelView` in `agentRuntime.ts`); ohne `modelText` oder bei `isError` bleibt es
   beim Schlusssatz. Abschaltbar an einer
   Stelle: `LEAD_READS_MEMBER_ANSWER` in `teamConsultation.ts`. Die Leitung ordnet ein und
   entscheidet in eigener Stimme; wiederholen oder für das Mitglied sprechen blockt die
@@ -391,7 +391,7 @@ src/
   nicht) oder die Redaktion der Leitung `degraded` lief: dann wie außerhalb des Teams ganz
   interniert. Ein Zug ohne `origin` ist nur in Web-Chat und API ein persönlicher Raum, sonst
   kein Team. Im gemeinsamen Raum nennt `targetsFor` das Team nur, wenn alle dort die Leitung
-  nutzen dürfen: Der Orchestrator fragt einmal vor der Werkzeugliste
+  nutzen dürfen: Die Agentenlaufzeit fragt einmal vor der Werkzeugliste
   (`ConsultationPort.teamRoomFor` → `ConsultationTurnState.teamInRoom`). Der Identity-Judge
   neutralisiert Trenner in seinen Datenteilen (`asJudgeData`).
   Wer zum Team gehört, sagt der Kernel je Zug: Die `consult`-Beschreibung nennt zuerst die
@@ -635,11 +635,11 @@ src/
 
 ### Laufende Turns für Operatoren (ADR 0368, 0371, 0376)
 
-- **Verzeichnis:** `liveTurns()` in `packages/harness-orchestrator/src/liveTurns.ts`, prozesslokal
+- **Verzeichnis:** `liveTurns()` in `packages/harness-agent-runtime/src/liveTurns.ts`, prozesslokal
   (auf `globalThis`). Gefüllt von `withAgentTurnExecution` (äußerste Schicht jedes Agenten), also
   für jeden Weg in einen Agenten: Kanal-Plugins über `chatAgent`, Dispatcher, Web-Chat, Routinen,
   Trigger, Workflow-Schritte, Konsultationen. Routinen auf In-Process-Runtimes rufen `runTurn`
-  am Wrapper vorbei auf; `routineOrchestratorOf` (`src/plugins/routines/routineOrchestrator.ts`)
+  am Wrapper vorbei auf; `routineAgentRuntimeOf` (`src/plugins/routines/routineAgentRuntime.ts`)
   listet diesen Aufruf selbst (ADR 0376). Ein Eintrag endet mit Antwort, Fehler oder
   geschlossenem Stream; ein laufender Eintrag älter als 60 Minuten fällt beim Lesen heraus.
 - **Route:** `GET /api/v1/operator/turns` (`routes/operatorTurns.ts`, `requireAuth`) liefert
@@ -659,7 +659,7 @@ src/
 - **Nur Metadaten:** kein Nachrichtentext, keine Tool-Eingaben oder -Ausgaben, keine User-ID. Die
   `conversation_id` ist die des Kanals (wie im Kanal-Routing). Tools stammen beim Stream aus dessen
   Ereignissen. Ein Turn ohne Stream (`chat()`: Teams, Telegram, Routinen, Trigger, Konsultationen,
-  Workflow-Schritte) meldet sie selbst (ADR 0371): die Tool-Schleife des Orchestrators über
+  Workflow-Schritte) meldet sie selbst (ADR 0371): die Tool-Schleife der Agentenlaufzeit über
   `trackLiveTurnTool`, die `claude-cli`-Runtime über `noteLiveTurnEvent`. Gelistet wird nur, was
   die eigene Schleife des Turns aufruft; was ein Tool seinerseits startet, meldet an seinen eigenen
   Eintrag oder nirgends. `asked_by`
@@ -667,11 +667,11 @@ src/
 - **Nur Anzeige:** keine Grenze, kein Kill-Switch und kein Routing liest das Verzeichnis.
 - **Leser:** das Canvas der Operator-UI (`/agents/canvas` in `byte5ai/idaria-admin`).
 
-### Orchestrator
+### Agent runtime
 
-- **Datei:** `services/orchestrator.ts`
+- **Datei:** `services/agentRuntime.ts`
 - **Rolle:** Top-Level-Agent im Teams-Bot / HTTP-Chat-Kontext.
-- **Model:** `claude-opus-4-7` (konfigurierbar via `ORCHESTRATOR_MODEL`).
+- **Model:** `claude-opus-4-7` (konfigurierbar via `AGENT_RUNTIME_MODEL`).
 - **Tools:**
   - `memory` (Anthropic managed memory_20250818, beta-header
     `context-management-2025-06-27`)
@@ -696,7 +696,7 @@ src/
 
 ### Identitätsschicht eines Agenten (#1878)
 
-`assembleAgentIdentity` (`harness-orchestrator/src/agentIdentityLayers.ts`)
+`assembleAgentIdentity` (`harness-agent-runtime/src/agentIdentityLayers.ts`)
 baut den Identitätsabschnitt jedes Agenten in fester Reihenfolge: Basis
 (plattformweite `assistant_identity`, sonst `DEFAULT_AGENT_IDENTITY`) →
 Steckbrief → Name → Identitätsregeln (#2056) → Rollenvertrag des Blueprints
@@ -711,7 +711,7 @@ durch dieselbe Funktion und behalten damit Basis, Name und Steckbrief.
 **Prompt-Vorschau (#1890):** `identityPreamble` (gleiche Datei) hängt an den
 Identitätsabschnitt die Sprachzeile, die Zeile gegen angekündigte Tool-Aufrufe
 und den Antwortumfang-Block; `buildSystemPrompt` beginnt mit genau diesem Text.
-Der gebaute Agent trägt ihn als `BuiltOrchestrator.identityPrompt`, und
+Der gebaute Agent trägt ihn als `BuiltAgentRuntime.identityPrompt`, und
 `GET/PUT /api/v1/operator/agents/:slug/identity` liefern ihn als
 `identity_prompt` (`null`, solange der Agent nicht gebaut ist; die Web-UI zeigt
 dann nur `composed_prompt` mit Hinweis). Die Vorschau liest also den laufenden
@@ -720,7 +720,7 @@ Quality-Guard-Block; ein Arbeitsmodus folgt direkt auf die Identität,
 Werkzeuge, Datum und Gesprächskontext danach (ADR-0077).
 
 **Turn-Uhr und Zeitzone (#2376, #2379; ADR-0340, ADR-0350):** `turnClock(at, zone)`
-(`harness-orchestrator/src/turnContext.ts`) friert beim Turn-Start `turnDate`,
+(`harness-agent-runtime/src/turnContext.ts`) friert beim Turn-Start `turnDate`,
 `turnStartedAt` und `turnTimeZone` aus einer Ablesung ein. Die Zone ist die der
 sprechenden Person (`ChatTurnInput.userTimeZone`, dieselbe Quelle wie Trigger und
 Routinen; im Web-Chat das Browser-Cookie `idaria-tz`, gelesen von
@@ -735,10 +735,10 @@ mit; turn-lose Fallbacks nehmen `today()`, nie `toISOString().slice(0, 10)`.
 **Charakter-Regler gegen die Modell-Grundhaltung (#1893, ADR-0217):** Ein
 Reglerwert ist eine Zielstufe; `personalityDelta.ts` schreibt nur den Abstand zur
 Grundhaltung der Modellfamilie, auf der der Agent läuft. Die Familie liefert
-`inferPersonalityFamily` (`harness-orchestrator/src/personalityFamily.ts`, auch
-`Orchestrator.familyOf`): `haiku`/`sonnet`/`opus`/`fable`, die Anbieter-Familien
+`inferPersonalityFamily` (`harness-agent-runtime/src/personalityFamily.ts`, auch
+`AgentRuntime.familyOf`): `haiku`/`sonnet`/`opus`/`fable`, die Anbieter-Familien
 aus `basePersonalities.ts`, sonst `unknown` — nicht mehr pauschal Sonnet. Bei
-„Auto" löst `OrchestratorRegistry.runModelFor` (= `resolveAgentRunModel`, die
+„Auto" löst `AgentRuntimeRegistry.runModelFor` (= `resolveAgentRunModel`, die
 Auflösung des Builds) das Modell auf. Fable hat eine eigene, von Opus
 abgeleitete Grundhaltung. Die Identity-Routen liefern
 `personality_baseline: { family, axes }`; der Editor zeigt sie als
@@ -777,13 +777,13 @@ Tools werden für Agenten ohne Tool-Grants nicht hydriert.
 
 ### `get_chat_participants` — per-Turn-Roster-Gating (#1108)
 
-- **Datei:** `packages/harness-orchestrator/src/tools/chatParticipantsTool.ts`.
+- **Datei:** `packages/harness-agent-runtime/src/tools/chatParticipantsTool.ts`.
 - **Rolle:** Liefert dem Modell die Teilnehmer des aktuellen Chats für
   `<at>…</at>`-Mentions. Der Roster-Provider wird **pro Turn** vom Channel
   verdrahtet (nur Teams / Telegram-Gruppen mit Admin-Rechten führen einen).
 - **Gating (der Kern von #1108):** Die Tool-Instanz wird einmalig gebaut und
   ist kanal-unabhängig — daher wird das Tool **nicht** an der Instanz, sondern
-  am Live-Provider gegatet. `Orchestrator.turnHasChatRoster()` prüft
+  am Live-Provider gegatet. `AgentRuntime.turnHasChatRoster()` prüft
   `turnContext.current()?.chatParticipants` und wird an **beiden** Advertise-
   Stellen konsultiert: `buildToolsList()` (Tool-Specs) und der
   `buildSystemPrompt`-Aufruf (`hasChatParticipants`-Roster). Ein Kanal ohne
@@ -808,7 +808,7 @@ Tools werden für Agenten ohne Tool-Grants nicht hydriert.
   sobald er die Tool-Liste baut; `false` (oder ein Throw) blendet Spec **und**
   `promptDoc` für diesen Turn aus. Fehlt es, bleibt das Tool angeboten.
 - **Eine Prüfung, drei Advertise-Stellen:** `isOfferedThisTurn(entry)` in
-  `nativeToolRegistry.ts`, konsultiert von `Orchestrator.buildToolsList()`,
+  `nativeToolRegistry.ts`, konsultiert von `AgentRuntime.buildToolsList()`,
   `getSystemPrompt()` (Plugin-`promptDoc`s) und
   `ToolDispatchService.listDispatchableToolSpecs()` (CLI-Loopback und
   Public-MCP `tools/list`). Außerhalb eines Turns (Public MCP) ist so ein Tool
@@ -836,7 +836,7 @@ Tools werden für Agenten ohne Tool-Grants nicht hydriert.
 
 ### `find_free_slots` + `book_meeting` — M365-Kalender-Tools (#1214)
 
-- **Dateien:** `packages/harness-orchestrator/src/tools/findFreeSlotsTool.ts`
+- **Dateien:** `packages/harness-agent-runtime/src/tools/findFreeSlotsTool.ts`
   (Slot-Suche via Graph `getSchedule` auf dem Kalender des Hosts; Teilnehmer
   werden nur eingeladen; dazu die Slot-Card) und
   `.../bookMeetingTool.ts` (Kalendereintrag auf einen zuvor gefundenen Slot).
@@ -870,12 +870,12 @@ Tools werden für Agenten ohne Tool-Grants nicht hydriert.
 Neue Kernel-Service-Registrierung neben `installedPluginConfigReader` und
 `installedPluginToolsReadyReader`: `serviceRegistry.provide('routineTurnOwnerGuard',
 createRoutineTurnOwnerGuard())` in `middleware/src/index.ts`. Der
-Orchestrator-Plugin **deklariert** sie in seinem Manifest unter
+Agent-runtime-Plugin **deklariert** sie in seinem Manifest unter
 `optional_requires: ["routineTurnOwnerGuard@1"]` und löst sie per
-`ctx.services.getOptional` auf; `buildOrchestratorForAgent` reicht sie als
+`ctx.services.getOptional` auf; `buildAgentRuntime` reicht sie als
 `turnOwnerGuard` in `CliChatAgent` weiter.
 
-Warum nicht als Default im Orchestrator-Package: der Guard liest
+Warum nicht als Default in der Agentenlaufzeit-Package: der Guard liest
 `routineTurnContext`, und der Store liegt in der App-Schicht. Deshalb Service
 statt Konstante.
 
@@ -907,15 +907,15 @@ diesen Service verhalten sich wie vor #1016.
 
 Zweite Kernel-Service-Registrierung nach demselben Muster:
 `serviceRegistry.provide('cliBinaryResolver', (bin) => resolveCliBin(bin))` in
-`middleware/src/index.ts`, deklariert im Orchestrator-Manifest unter
+`middleware/src/index.ts`, deklariert in der Agentenlaufzeit-Manifest unter
 `optional_requires: ["cliBinaryResolver@1"]`, aufgelöst per
-`ctx.services.getOptional`, weitergereicht von `buildOrchestratorForAgent` als
+`ctx.services.getOptional`, weitergereicht von `buildAgentRuntime` als
 `resolveCliBinary` in `CliChatAgent`. Die Deklarationspflicht und die
 Legacy-Allowlist-Regel aus dem Abschnitt oben gelten unverändert;
 `test/cliBinaryResolverGrant.test.ts` pinnt Konstante, Literal und Manifest
 gegeneinander.
 
-Warum nicht als Default im Orchestrator-Package: `resolveCliBin` liest
+Warum nicht als Default in der Agentenlaufzeit-Package: `resolveCliBin` liest
 `CLI_TOOLS_DIR` / `PLATFORM_DATA_DIR` und das Verzeichnis, in das der
 "Install now"-Button der Admin-UI installiert — App-Schicht, die dieses Package
 nicht importieren darf. Genau deshalb existierte vorher ein zweites
@@ -952,7 +952,7 @@ Kernel-Service nach demselben Muster: `serviceRegistry.provide('humanNames',
 () => humanNameDirectory.snapshot())` in `middleware/src/index.ts`, **vor**
 `activateAllInstalled()` registriert; die `users`-Tabelle wird erst nach dem
 Datenbank-Start angehängt (`humanNameDirectory.attach(userStore)`), was den
-ersten Load startet. Deklariert im Orchestrator-Manifest unter
+ersten Load startet. Deklariert in der Agentenlaufzeit-Manifest unter
 `optional_requires: ["humanNames@1"]`, pro Turn aufgelöst über
 `kernelHumanNames(ctx.services)` (plugin.ts) und über die
 `defaultRuntimeConfig` der Registry + `buildForAgent` (applyDiff.ts) an
@@ -973,7 +973,7 @@ geloggt und bricht den Write nicht ab.
 
 Kernel-Service direkt nach `humanNames@1` in `middleware/src/index.ts`:
 `rosterAgentNames({ names: registry.agentNames(), humanNames })` über die
-`orchestratorRegistry` (Slugs, Namen und Identitätsnamen bestehender Agents,
+`agentRuntimeRegistry` (Slugs, Namen und Identitätsnamen bestehender Agents,
 gelöschte nicht), abzüglich jedes Namens, den ein aktiver Benutzer trägt
 (`createAgentNamesProvider` in `src/platform/agentNamesService.ts`). `null`, solange Registry oder Menschennamen unbekannt sind. Konstante
 und Typ in plugin-api (`AGENT_NAMES_SERVICE_NAME`, `AgentNamesProvider`,
@@ -985,7 +985,7 @@ jeder Turn-Maskierung und in jedem Stored-Text-Scope aus. Regeln:
 ### Basis-Module und Kernel-Capabilities; der Instanz-Standard hält nur die Basis (ADR-0366)
 
 Ein Tool, das der Kernel selbst registriert (kein besitzendes Plugin), ist entweder ein
-**Basis-Modul** oder eine **Kernel-Capability** (`harness-orchestrator/src/kernelCapabilities.ts`):
+**Basis-Modul** oder eine **Kernel-Capability** (`harness-agent-runtime/src/kernelCapabilities.ts`):
 
 - **Basis-Module** (jeder Standard-Agent, auch der Instanz-Standard): `memory`, `read_attachment`,
   `ask_user_choice`, `suggest_follow_ups`, `get_chat_participants`, `consult`,
@@ -999,7 +999,7 @@ Ein Tool, das der Kernel selbst registriert (kein besitzendes Plugin), ist entwe
   closed). Wer ein neues Kernel-Tool ohne Besitzer registriert, trägt es in `kernelCapabilities.ts`
   **und** in `KERNEL_REGISTERED_TOOLS` von `test/defaultAgentBaseModules.test.ts` ein.
 
-**Instanz-Standard** (Instanz-Eintrag von `agent_default_entries`): `Orchestrator.isToolGranted`
+**Instanz-Standard** (Instanz-Eintrag von `agent_default_entries`): `AgentRuntime.isToolGranted`
 und die Domain-Tool-Gates fragen das Live-Prädikat `baseModulesOnly`. Die Registry setzt dafür in
 `runtimeConfig()` `isInstanceDefault(slug)` (`instanceDefaultSlug() === slug`). Ist der Agent der
 Instanz-Standard, laufen nur Basis-Module und `consult`. Plugin-, MCP-, Helper- und
@@ -1039,7 +1039,7 @@ Jetzt entscheidet `decideToolInvoke` (`src/platform/toolInvokeGrant.ts`, Fakten 
   `ask_user_choice`, `suggest_follow_ups`, `get_chat_participants`, `find_free_slots`,
   `book_meeting`, `query_knowledge_graph`): laufen hier nie. Ihr Registry-Handler bedient den
   zuletzt gebauten Agenten, nicht den, für den der Aufruf läuft.
-- **Der Aufruf läuft für einen Agenten:** es gilt allein `Orchestrator.isToolGranted` dieses
+- **Der Aufruf läuft für einen Agenten:** es gilt allein `AgentRuntime.isToolGranted` dieses
   Agenten, also dieselbe Frage wie im Tool-Loop. Der Instanz-Standard bleibt bei den
   Basis-Modulen, ein Moderator bei seiner strengeren Regel. Das Manifest des aufrufenden
   Plugins erweitert hier nichts. Für welchen Agenten, in dieser Reihenfolge:
@@ -1050,10 +1050,10 @@ Jetzt entscheidet `decideToolInvoke` (`src/platform/toolInvokeGrant.ts`, Fakten 
      Manifest, dieselbe Prüfung wie `agentEnvelope@1`).
   2. **Kernel-Code nennt ihn** über `actingAgent.run(grants, …)` (`@idaria/orchestrator`, kein
      Teil von plugin-api): `wrapChatAgentWithFastLane` für die Triage (`fastLaneAgent.ts`,
-     `grants: orchestrator` aus `buildOrchestrator.ts`), weil sie vor dem Turn läuft. Endet,
+     `grants: agent runtime` aus `buildAgentRuntime.ts`), weil sie vor dem Turn läuft. Endet,
      wenn die Triage zurückkehrt.
-  3. Der **Turn gehört dem Agenten**: `Orchestrator.chat`/`chatStream` und das
-     Subscription-CLI-Backend (`CliChatAgent.captureTurnContext`, `agentGrants: orchestrator`)
+  3. Der **Turn gehört dem Agenten**: `AgentRuntime.chat`/`chatStream` und das
+     Subscription-CLI-Backend (`CliChatAgent.captureTurnContext`, `agentGrants: agent runtime`)
      öffnen den Agenten-Turn (`openAgentTurn`) und beenden ihn, wenn der Turn zurückkehrt;
      gelesen wird über `currentAgentTurn()`. Ein Helper (auch `createCliHelper`, ohne
      `agentGrants`) läuft im Turn seines Agenten. Eine Konsultation läuft außerhalb des
@@ -1061,10 +1061,10 @@ Jetzt entscheidet `decideToolInvoke` (`src/platform/toolInvokeGrant.ts`, Fakten 
      öffnet sich darin als eigener.
 
   Bei 2 und 3 leiht der Agent seine Reichweite nur Code seiner Hülle: einem Plugin, das er
-  hält (`Orchestrator.holdsPlugin`), oder einer Systemfunktion. Ein Plugin, das dort nur Code
+  hält (`AgentRuntime.holdsPlugin`), oder einer Systemfunktion. Ein Plugin, das dort nur Code
   hat (Turn-Hook eines nicht gewährten Plugins, ein Service, den die Fast Lane fragt), handelt
   auf eigene Rechnung.
-- **Ohne Agent** (Job, Route, Aktivierung, oder ein Turn-Scope, den kein Orchestrator geöffnet
+- **Ohne Agent** (Job, Route, Aktivierung, oder ein Turn-Scope, den keine Agentenlaufzeit geöffnet
   hat): kein Kernel-Tool, auch kein Basis-Modul; das Tool eines anderen Plugins nur, wenn
   dieses Plugin in `depends_on` steht (auch transitiv). Keine Ausnahme nach Plugin-Kind
   (Owner-Entscheidung 2026-12-07). Der Weg für Kernel-Capabilities ohne Agent ist
@@ -1077,7 +1077,7 @@ eigenen, modulprivaten Speicher (`turnContext.ts`), nicht im `TurnContextValue`,
 über den Service `turnContext` mitbenutzen. `openAgentTurn`, `outsideAgentTurn`,
 `currentAgentTurn`, `currentAgentTurnKey` und `runGeneratorInAgentTurn` sind Kernel-Exporte von
 `@idaria/orchestrator` und keine Methoden des Service-Objekts. Wer im Kernel einen neuen
-Einstieg baut, der einen Agenten-Turn ohne `Orchestrator.chat`/`chatStream` oder `CliChatAgent`
+Einstieg baut, der einen Agenten-Turn ohne `AgentRuntime.chat`/`chatStream` oder `CliChatAgent`
 fährt, öffnet dort den Agenten-Turn, sonst gilt er für `tools.invoke` als „ohne Agent“; wer
 aus dem Turn eines Agenten einen anderen Agenten fragt, tut das in `outsideAgentTurn`.
 Sub-Scopes erben den Agenten-Turn automatisch (eigener `AsyncLocalStorage`). Nach der Rückkehr
@@ -1088,7 +1088,7 @@ der Turn für `turnContext@1` (`turnId()`, `toolCall()`) keine ID. Plugins lesen
 über die Fassade in `platform/turnContextService.ts`, Kernel-Code über `kernelTurnRecord()`. Der Public-MCP-Endpunkt läuft bewusst
 ohne Agenten-Turn.
 
-**Nur gebündelte Module** lösen `nativeToolRegistry` und `orchestratorRegistry` auf, ersetzen
+**Nur gebündelte Module** lösen `nativeToolRegistry` und `agentRuntimeRegistry` auf, ersetzen
 oder veröffentlichen sie (`BUNDLED_ONLY_SERVICE_NAMES` in `pluginServiceGrants.ts`). Seit #2705 (ADR 0444)
 gilt das auch für die Kernel-Stores und -Registries ohne Plugin-Vertrag: `configStore`, die
 Agenten- und Teams-Stores, `teamsDelegatedTokenStore`, `audienceGrants`, `attachmentBindings`,
@@ -1097,7 +1097,7 @@ Agenten- und Teams-Stores, `teamsDelegatedTokenStore`, `audienceGrants`, `attach
 Plugin-Vertrag gehört in dieses Set, bevor er per `serviceRegistry.provide` erscheint.
 Seit #2707 auch `turnReceiptStore` (schreibt nur die gebündelte Agenten-Laufzeit).
 Seit #2722 (ADR 0447) auch `kernelBuiltMark`: der Markierer der Halter, die der Kernel baut. Die
-gebündelte Agenten-Laufzeit markiert damit Orchestrator, Fast-Lane-Hülle, Dispatch-Service,
+gebündelte Agenten-Laufzeit markiert damit AgentRuntime, Fast-Lane-Hülle, Dispatch-Service,
 CLI-Laufzeit, Faktenprüfung, Identitätswächter, Upload-Hülle und Management-Agent; ein Halter ohne
 Marke wird von den Schreibern des Turn-Zustands mit `NotKernelBuiltError`
 (`holder_not_kernel_built`) abgelehnt.
@@ -1150,19 +1150,19 @@ Der Builder lehnt dieselben Namen schon in der Spec ab (`isReservedToolId` in
 gebündelter Plugins (`render_diagram`, `create_xlsx`, `create_docx`,
 `PLUGIN_PROVIDED_EXEMPT_TOOLS` in `privacyInternPolicy.ts`); `isInternExemptCall(name, input,
 servedBy)` nimmt die Ausnahme nur an, wenn die Registrierung ihres Anbieters den Aufruf bedient
-hat (Orchestrator, `ToolDispatchService`, Helfer über `helperToolProvider`). Zur Laufzeit gebaute
+hat (Agent runtime, `ToolDispatchService`, Helfer über `helperToolProvider`). Zur Laufzeit gebaute
 Namen sind nach ihrer Form reserviert (#2554, `RESERVED_KERNEL_TOOL_NAME_PREFIXES`): `ask_`
 (Helfer-Tools `ask_<slug>` und die verzögerten `_start`/`_status`/`_list`) und `mcp__`
 (MCP-Tools), für jedes Plugin, auch gebündelte, weil sich die Menge mit Agenten und MCP-Servern
 ändert. Tests: `test/pluginContextReservedToolNames.test.ts`,
 `test/toolPluginRuntimeToolRollback.test.ts`.
 
-Eine Systemfunktion, die keinen Agenten nennt (`ui-orchestrator` vor der Version für plugin-api
+Eine Systemfunktion, die keinen Agenten nennt (`@idaria/ui-orchestrator` vor der Version für plugin-api
 1.118.0), wird abgelehnt, bei Plugin- wie bei Kernel-Tools; die erste Ablehnung nach einer
 Aktivierung steht einmal im Log
 (`without naming the agent it acts for`). Tests: `test/toolInvokeGrant.test.ts`,
 `test/pluginContextToolsInvokeGrants.test.ts`, `test/fastLaneActingAgent.test.ts`,
-`test/fastLaneGrantEndToEnd.test.ts`, `test/orchestrator/agentTurn.test.ts`,
+`test/fastLaneGrantEndToEnd.test.ts`, `test/agentRuntime/agentTurn.test.ts`,
 `test/cliAgentTurn.test.ts`, `test/pluginCatalogOrigin.test.ts`.
 
 ### Credential-Broker als Kernel-Capability `credentialBroker@1` (#2319, ADR-0290, ADR-0355)
@@ -1187,14 +1187,14 @@ sonst könnte ein Plugin ihn ohne Agent-Envelope rufen):
 Beide Tools sind `modelDispatchOnly` (ein Plugin-`ctx.tools.invoke` wird abgelehnt, ein
 ein Helfer bekommt sie nicht, `adaptNativeToolForHelper`) und haben pro Aufruf das
 Discretion-System `credential:<name>` (`kernelSystem` als Funktion des Inputs in
-`NativeToolRegistrationOptions`, gelesen von `Orchestrator.toolSystemOf(name, input)`), also
+`NativeToolRegistrationOptions`, gelesen von `AgentRuntime.toolSystemOf(name, input)`), also
 Integrations-Egress-Check und Read-Labels wie ein Plugin-Tool, getrennt je Credential. Auf dem
 Subscription-CLI-Pfad fehlt `accountUserId`; dort lehnen beide mit `account_not_linked` ab
 (`ToolDispatchService` hat keinen Discretion-Egress-Check, s. security-architecture §10ze).
 
 Reihenfolge pro Aufruf (`credentialBrokerTools.ts`, fail-closed): Turn mit Agent →
 Account der Runde (`TurnContextValue.accountUserId`, gesetzt über `turnAccountUserId` in
-`harness-orchestrator/src/resolveTurnOwnerIdentity.ts`: Web-Session-Account oder per
+`harness-agent-runtime/src/resolveTurnOwnerIdentity.ts`: Web-Session-Account oder per
 ADR-0225 verknüpfter Account, sonst nichts → `account_not_linked`) → Principal-Felder im
 Input → `identity_from_turn` → Grant des Credentials für **diesen** Agenten (live gelesen,
 `agent_credential_grants`, Migration 0125) → Broker mit `user:<accountUserId>` (prüft den
@@ -1250,7 +1250,7 @@ sind unverändert (Grant ohne Agent). Es gibt weiter keine Anlage-Route (#778 S2
 
 ### Plugin-Tool-Readiness-Gate (#474)
 
-`Orchestrator.isToolAvailable(agentId)` entscheidet pro Tool, ob es dem
+`AgentRuntime.isToolAvailable(agentId)` entscheidet pro Tool, ob es dem
 Modell angeboten und bei Dispatch ausgeführt wird. Ohne `agentId`
 (kernel-interne Registrierungen wie `render_diagram`) oder ohne
 verdrahtetes `isPluginToolsReady` (Legacy-Hosts, Unit-Tests) bleibt das
@@ -1266,7 +1266,7 @@ Forced-`tool_choice`; hieß bis Spec 2042 `directLineObligationState()`). Die
 Direct-Line-Auflösung (`executeDirectLine()`) gibt es nicht mehr (siehe §13,
 „Entfernt: Direct Line“). Die parallele
 `ToolDispatchService` (Subscription-CLI-Bridge) trägt dieselbe Gate-Logik
-unabhängig nach, da sie ohne Orchestrator-Instanz läuft. Auf dieser Bridge gibt
+unabhängig nach, da sie ohne Agent-runtime-Instanz läuft. Auf dieser Bridge gibt
 es zusätzlich ein Gate auf der Spawn-Seite: `CliChatAgent` startet die CLI mit
 `--tools ""`, `--disallowedTools`, `--permission-mode dontAsk`,
 `--setting-sources ""` und `--system-prompt`, damit die eingebauten CLI-Tools
@@ -1274,7 +1274,7 @@ es zusätzlich ein Gate auf der Spawn-Seite: `CliChatAgent` startet die CLI mit
 sind (#991/#992; Details in `docs/security-architecture.md` § 3a).
 
 Seit #1007 liegt dieses Gate in **einem** Modul,
-`packages/harness-orchestrator/src/cliSpawnGate.ts`
+`packages/harness-agent-runtime/src/cliSpawnGate.ts`
 (`buildCliToolGateArgv`, `buildCompletionCliArgv`, `buildGatedCliEnv`,
 `CLI_BUILTIN_TOOL_DENYLIST`), und wird von **beiden** Spawn-Stellen benutzt:
 `cliChatAgent.ts` (Shape 3) und `platform/claudeCliAdapter.ts` (Shape 2,
@@ -1306,8 +1306,8 @@ kann:
 
 Beide werden am Boot hinter dem Service-Registry-Key
 `installedPluginToolsReadyReader` (`middleware/src/index.ts`)
-veröffentlicht und von `harness-orchestrator/src/plugin.ts` als
-`OrchestratorOptions.isPluginToolsReady` verdrahtet. Bewusst getrennt von
+veröffentlicht und von `harness-agent-runtime/src/plugin.ts` als
+`AgentRuntimeOptions.isPluginToolsReady` verdrahtet. Bewusst getrennt von
 der MCP-Server-spezifischen Auth-Lücke (`mcpOAuthService`), die für
 MCP-Server bereits existiert — dieses Gate deckt nur native
 Plugin-Tool-Registrierungen ab.
@@ -1331,7 +1331,7 @@ verdrahtet (Badge, Banner, Tool-Gate #474), aber kein Plugin schrieb hinein.
   zurückgezogen.
 - `rejected` — Zielsystem hat die Credentials **ausdrücklich** abgelehnt. Das
   ist das einzige Urteil, das rot macht **und** die Tools des Plugins aus dem
-  Orchestrator nimmt (`PluginStatusRegistry.isReady`, siehe
+  AgentRuntime nimmt (`PluginStatusRegistry.isReady`, siehe
   Plugin-Tool-Readiness-Gate oben).
 - `inconclusive` — alles andere: Timeout, 5xx, DNS, Air-Gap. Der Operator
   behält den Status, den er hatte. Eine Störung darf niemandem vorwerfen, einen
@@ -1641,7 +1641,7 @@ dem Runtime-Router (`/api/v1/admin/runtime`, Session nötig, `routes/pluginData.
   Ledger-Lock; nicht installiert, kein SQL-Grant, Inventar neu, Digest-Vergleich, Audit
   `plugin.data_purge`, DROP/TRUNCATE/Blueprint, COMMIT. Gescheitertes COMMIT →
   `outcome_unknown`, kaputte Verbindung wird verworfen. Danach best effort: Memory-Bäume
-  (`/memories/agents/<id>`, `/memories/orchestrators/*/plugins/<id>`, beanspruchte Bäume mit
+  (`/memories/agents/<id>`, `/memories/private/*/plugins/<id>`, beanspruchte Bäume mit
   deklarierbarem Namen samt Claim-Record), Teams-Anhänge nur unter
   `TEAMS_ATTACHMENT_KEY_PREFIX` und ohne Kernel-Verweis, zweite Audit-Zeile mit
   `objects.keys_left` (Logs nur Zahlen).
@@ -1694,7 +1694,7 @@ Test-Button heißt bei Keyless "Verbindung testen".
   (`HELPER_MAX_ITERATIONS`, default 16) und eigene Tools.
 - **Logging:** jede Tool-Ausführung loggt `[helper <name>] <tool> → ok|ERR (<ms>, <chars>)`.
 - **Kein Memory-Tool:** Helfer sollen nicht eigenständig in den
-  globalen Memory schreiben — nur der Orchestrator tut das. Das hält den
+  globalen Memory schreiben — nur die Agentenlaufzeit tut das. Das hält den
   Memory scharf fokussiert.
 
 ### Helfer (DB-Helfer, #2050, Epic #2042)
@@ -1721,8 +1721,8 @@ Spezialist, den Menschen ansprechen sollen, wird als eigener Agent angelegt.
 ### Wer ruft wen?
 
 ```
-User → Orchestrator.chatStream
-  ├─ memory (orchestrator-eigene Writes)
+User → AgentRuntime.chatStream
+  ├─ memory (agent-runtime-eigene Writes)
   ├─ query_knowledge_graph (eigener Lookup)
   └─ query_odoo_hr (DomainTool)
         └─ LocalHelper.ask
@@ -1735,8 +1735,8 @@ User → Orchestrator.chatStream
                           └─ entityRefBus.publish (tagged mit turnId)
 ```
 
-Mit aktivem Answer-Faktenprüfung sitzt `FactCheckService` vor dem Orchestrator
-(`User → FactCheckService.chatStream/chat → Orchestrator`): in `shadow` prüft er
+Mit aktivem Answer-Faktenprüfung sitzt `FactCheckService` vor der Agentenlaufzeit
+(`User → FactCheckService.chatStream/chat → AgentRuntime`): in `shadow` prüft er
 nur und hängt das Urteil an, in `enforce` ist er ein Auslieferungs-Gate — der
 Stream hält jeden Inhalt bis zum Urteil (der Canvas-Composer sein Skeleton
 ebenso), eine widerlegte oder nicht prüfbare Antwort wird durch eine Notiz
@@ -1769,9 +1769,9 @@ Freigabe); `registerRoute`/`registerRouter` werden mit channel-sdk 0.4.1 als ver
 markiert und entfallen mit dessen nächstem Major. Tests ohne Auth-Bezug nehmen
 `test/_helpers/channelRouteRegistry.ts`.
 
-### Channel → Orchestrator-Dispatch (per-Channel, idaria UI)
+### Channel → Agent-runtime-Dispatch (per-Channel, idaria UI)
 
-Ein Channel-Turn erreicht den Orchestrator über den **`orchestratorDispatcher`**
+Ein Channel-Turn erreicht die Agentenlaufzeit über den **`channelDispatcher`**
 (`TurnDispatcher` in `src/channels/coreApi.ts`, verdrahtet in `index.ts`).
 `CoreApi.handleTurnStream(turn)` reicht `channelId` durch; der Dispatcher löst
 **pro Turn lazy** den Ziel-Service aus der Service-Registry auf:
@@ -1786,7 +1786,7 @@ Fallback. **Klassische Channels deklarieren kein `channel.dispatch_service`** un
 landen unverändert bei `'chatAgent'`. idaria UI setzt im Channel-Manifest
 `dispatch_service: canvasChatAgent` (**bare Key, kein `@N`** — die Registry
 strippt keine Versionen) und routet so seine Turns an den
-`idaria-ui-orchestrator` (publiziert `canvasChatAgent@1`, runtime-Key
+`@idaria/ui-orchestrator` (publiziert `canvasChatAgent@1`, runtime-Key
 `canvasChatAgent`). Annahme: `IncomingTurn.channelId` == Plugin-Catalog-Id des
 Channels; trifft das nicht zu, greift sicher der `'chatAgent'`-Default.
 Zusätzliches additives Manifest-Feld: `channel.canvas_protocol_version`
@@ -1805,15 +1805,15 @@ Kontext sonst nur um seinen eigenen Stream öffnet.
 Canvas-aware Tier-3-Tools (und der Canvas-Client für `_pendingMutation`)
 emittieren strukturierte Payloads als **In-Band-JSON-Sentinels** im Tool-Result-
 String — dasselbe Muster wie `_pendingClarifyingQuestion` / `_pendingRoutineList`
-(`parseToolEmittedClarifyingQuestion` in `orchestrator.ts`). Neu in
-`harness-orchestrator/src/canvasSentinels.ts`: die reinen Parser
+(`parseToolEmittedClarifyingQuestion` in `agentRuntime.ts`). Neu in
+`harness-agent-runtime/src/canvasSentinels.ts`: die reinen Parser
 `parseToolEmitted{StructuredPayload,CanvasTree,Mutation}` plus der
 **`canvas-output`-Gate** (`isCanvasOutputAuthorized`, **deny-by-default**) —
 ein Tool-Sentinel wird nur akzeptiert, wenn das Plugin die `canvas-output`-
 Capability deklariert. Parser sind tolerant (malformed JSON / Shape-Mismatch →
 `undefined`). **Noch nicht** in den Tool-Loop verdrahtet: das Enforcement plus
 das beim Boot aus dem `pluginCatalog` berechnete Allow-Set (welche Tools
-`canvas-output` führen) kommt mit dem Canvas-Orchestrator (PR-9), zusammen mit
+`canvas-output` führen) kommt mit dem Canvas-Agent-runtime (PR-9), zusammen mit
 den Tools, die diese Sentinels überhaupt erst erzeugen. Bis dahin emittiert
 niemand sie — Wiring jetzt wäre spekulativ.
 ### Write-Capabilities + `structured?`-Tool-Output (idaria UI, PR-8)
@@ -1836,32 +1836,32 @@ LLM-Call) `editable` / `canAddItems` / `canRemoveItems` / `canReorder` ab:
 read-only** (strenger Default gegen Rollback-Hölle). Noch **nicht** verdrahtet:
 Manifest-Loader-Parsing von `writeCapabilities` + System-Prompt-Emission +
 das Threading von `structured` durch `localHelper.ts` kommen mit dem
-Canvas-Orchestrator (PR-9, erster Consumer).
+Canvas-Agent-runtime (PR-9, erster Consumer).
 
-### idaria-ui-orchestrator (Tier-2, Skeleton, PR-9a)
+### @idaria/ui-orchestrator (Tier-2, Skeleton, PR-9a)
 
 > **Stand 2026-11: nicht mehr im Core.** Das Package liegt mit
 > `@idaria/ui-channel` und der Bibliothek `@idaria/canvas-core` im Repo
-> `byte5ai/idaria-ui-support` (`packages/ui-orchestrator`, gleiche Plugin-ID
+> `byte5ai/idaria-ui-support` (`packages/ui-agent-runtime`, gleiche Plugin-ID
 > `@idaria/ui-orchestrator`, ab `0.2.0`) und wird wie jedes Standalone-Plugin
 > über den Hub oder ZIP-Upload installiert — es wird **nicht** mehr vom
 > `builtInPackageStore` entdeckt und nicht mehr im Image gebaut. Bestehende
 > Installationen behalten ihren Registry-Eintrag, Config und Vault-Scope (gleiche
 > ID); bis das Paket hochgeladen ist, wird es beim Boot nicht aktiviert und
 > `canvasChatAgent` fehlt — Canvas-Turns der `idaria-ui-channel` laufen dann ins
-> Leere. Peers vom Host: `@idaria/{plugin-api,channel-sdk,orchestrator,fast-lane}`;
+> Leere. Peers vom Host: `@idaria/{plugin-api,channel-sdk,agent runtime,fast-lane}`;
 > `ajv` und die Canvas-Schemas aus `@idaria/canvas-core` werden gebundelt. Der
 > Core kennt die ID nur noch im Provider-Key-Mirror (`bootstrap.ts`, nur wenn
 > installiert — `security-architecture.md` §10u). Die Pfadangaben unten
-> (`packages/idaria-ui-orchestrator/…`) beziehen sich jetzt auf
-> `packages/ui-orchestrator/src/` im Plugin-Repo; die Tests (u. a.
-> `uiOrchestrator*.test.ts` und die Canvas-Hälften der Fast-Lane-/Privacy-Tests)
-> liegen dort unter `packages/ui-orchestrator/test/`.
+> (`packages/@idaria/ui-orchestrator/…`) beziehen sich jetzt auf
+> `packages/ui-agent-runtime/src/` im Plugin-Repo; die Tests (u. a.
+> `uiSupport*.test.ts` und die Canvas-Hälften der Fast-Lane-/Privacy-Tests)
+> liegen dort unter `packages/ui-agent-runtime/test/`.
 
 > **Stand 2026-12-08 (ADR 0413, idaria#2510): Canvas-Publish ist ein Grant.** Eine
 > Systemfunktion bringt keine modellseitigen Tools, weil nur Capability-Plugins gegrantet
 > werden können. `canvas_publish_rows`/`_choice`/`_lumen` (Namen unverändert) registriert ab
-> `ui-orchestrator` 0.7.0 das Capability-Plugin `@idaria/canvas-publish` (kind `tool`, gleiches
+> `@idaria/ui-orchestrator` 0.7.0 das Capability-Plugin `@idaria/canvas-publish` (kind `tool`, gleiches
 > Repo); es leitet an den Service `canvasPublish@1` des Helpers weiter, der Handler, Privacy-
 > Auflösung und Provenance hält. Der Agent eines Canvas braucht den Grant; bietet
 > `offeredToolNames()` des Envelope-Agenten kein Canvas-Output-Tool an (nicht gegrantet oder
@@ -1870,7 +1870,7 @@ Canvas-Orchestrator (PR-9, erster Consumer).
 > Systemfunktion bleibt registriert und wird einmal pro Plugin und Tool geloggt
 > (`src/platform/systemFunctionTools.ts`).
 
-Neues Plugin-Package `packages/idaria-ui-orchestrator/` (`@idaria/ui-orchestrator`,
+Neues Plugin-Package `packages/@idaria/ui-orchestrator/` (`@idaria/ui-orchestrator`,
 heute `kind: system-function`) — wird vom `builtInPackageStore` automatisch entdeckt (jeder
 `packages/*`-Ordner mit gültiger `manifest.yaml`), **kein Boot-Edit nötig**. Es
 publiziert `canvasChatAgent@1` (runtime bare-key `canvasChatAgent`) — den
@@ -1888,9 +1888,9 @@ sind Folge-Slices. **Surface-Synthese aufgelöst durch PR-9b-1 (unten).**
 ### Tier-2 Surface-Synthese (idaria UI, PR-9b-1)
 
 Macht `canvasChatAgent` zum echten Stream-Transformer — **ohne den geteilten
-Base-Orchestrator-Tool-Loop anzufassen**. Für einen **Canvas-Turn** (einen, der
+Base-Agent-runtime-Tool-Loop anzufassen**. Für einen **Canvas-Turn** (einen, der
 `input.canvasSessionId` trägt) wickelt `canvasChatAgent` den `base.chatStream`-
-Event-Stream in `synthesizeSurfaceEvents` (`packages/idaria-ui-orchestrator/src/
+Event-Stream in `synthesizeSurfaceEvents` (`packages/@idaria/ui-orchestrator/src/
 surfaceSynthesis.ts`): pro `tool_result` eines **autorisierten** Tools wird die
 Ausgabe mit `parseToolEmittedCanvasTree` (#169) gescannt; bei einem
 `_pendingCanvasTree`-Sentinel wird ein `surface_snapshot` synthetisiert und in
@@ -1904,10 +1904,10 @@ und der `chat()`-Pfad gehen byte-genau durch.
   Synthesizer in Produktion korrekt inert (secure-by-construction). Der
   Gate-Mechanismus selbst ist live + getestet.
 - **`canvasSessionId`-Threading** (2 geteilte Dateien, additiv): `ChatTurnInput`
-  bekommt ein optionales `canvasSessionId`; der `orchestratorDispatcher` liest es
+  bekommt ein optionales `canvasSessionId`; der `channelDispatcher` liest es
   aus den Turn-Metadaten (vom Canvas-Channel gesetzt, PR-10b) und reicht es in
   `chatStream` durch. Klassische Channels setzen es nie → unverändert.
-- **Dependency:** `@idaria/orchestrator` als peerDep des ui-orchestrator (für die
+- **Dependency:** `@idaria/orchestrator` als peerDep des @idaria/ui-orchestrator (für die
   #169-Parser).
 
 **Noch offen (spätere 9b-Slices):** der **Producer** (canvas-output-Tool / UI
@@ -1916,7 +1916,7 @@ Synthese nur in Tests) + das Allow-Set-Boot-Wiring (9b-2);
 `_pendingStructuredPayload` → `surface_data_ref_created` (braucht DataRef-HMAC);
 per-`canvasSessionId`-Mutex + cross-turn-`surfaceSeq`-Kontinuität + Cache (9b-3).
 
-Test: `test/uiOrchestratorSurface.test.ts` treibt `synthesizeSurfaceEvents` mit
+Test: `test/uiSupportSurface.test.ts` treibt `synthesizeSurfaceEvents` mit
 einem Fake-Base-Stream (autorisierter Sentinel → `surface_snapshot`; leeres
 Allow-Set → nichts; kein Sentinel → nichts; Nicht-Tool-Events unverändert;
 monotone `surfaceSeq`/Revision).
@@ -1928,11 +1928,11 @@ Macht den `canvasChatAgent` zum echten Tier-2-Composer. Für einen Canvas-Turn
 `chat()` bleiben Byte-für-Byte-Passthrough (testbelegt, null LLM-Calls):
 
 1. **Skeleton-first** (`src/composition.ts`): ein Fast-Tier-Call
-   (`ctx.llm.complete`, Modell aus Setup-Feld `ui_orchestrator_model`, Default
+   (`ctx.llm.complete`, Modell aus Setup-Feld `ui_support_model`, Default
    `claude-haiku-4-5`; Manifest-Gate `permissions.llm`) erzeugt
    `{ tree, dataRequirements }`. Der Tree wird **server-seitig gegen die
    Protokoll-Schemas validiert** (`src/treeValidator.ts`, Ajv 2020 über die
-   nach `packages/idaria-ui-orchestrator/schema/` **vendorte** Kopie der
+   nach `packages/@idaria/ui-orchestrator/schema/` **vendorte** Kopie der
    idaria-ui-Spec 1.0); ein begrenzter Repair-Retry trägt die Validator-Fehler
    in den Prompt; danach deterministischer Fallback (`FALLBACK_SKELETON`) —
    die Komposition blockiert den Turn **nie** (auch ohne `ctx.llm`). Das
@@ -1968,7 +1968,7 @@ canvas-output-Capability-Wiring (PR-7b) landet. Leer → keine Synthese.
 State-Persistenz (Re-Handshake-Snapshot-Replay), `surface_data_ref_created` +
 DataRef-HMAC, `writeCapabilities`-Ableitung.
 
-Test: `test/uiOrchestratorComposition.test.ts` — `composeSkeleton`
+Test: `test/uiSupportComposition.test.ts` — `composeSkeleton`
 (Model-Pfad, Repair-Retry mit Validator-Fehlern, Fallback bei Non-JSON /
 Invalid-Twice / fehlendem LLM), `composeStructuredPayloadPatch` (Mapping +
 gepinnte Patch-Grammatik, `null` bei unmappbar), Plugin-Ebene (Skeleton ist
@@ -1981,7 +1981,7 @@ gepinnte Patch-Grammatik, `null` bei unmappbar), Plugin-Ebene (Skeleton ist
 > `byte5ai/idaria-ui-support` (`packages/ui-channel`, gleiche Plugin-ID
 > `@idaria/ui-channel`, ab `0.2.0`), ebenso `@idaria/canvas-core`
 > (`packages/canvas-core`). Letzteres ist seit idaria-ui-support#2 **kein Plugin
-> mehr**, sondern eine Bibliothek (`ui-orchestrator` 0.6.1 ersetzt es; kein
+> mehr**, sondern eine Bibliothek (`@idaria/ui-orchestrator` 0.6.1 ersetzt es; kein
 > `canvasValidator@1` mehr). Der Channel wird über den Hub oder ZIP-Upload installiert. Der Kernel behält den
 > generischen Teil: `WebSocketRegistry` (Auth vor dem Handler) und die
 > Pairing-Discovery (`/.well-known/idaria-ui`, `CANVAS_WS_PATH`), die den
@@ -1995,7 +1995,7 @@ gepinnte Patch-Grammatik, `null` bei unmappbar), Plugin-Ebene (Skeleton ist
 Neues Channel-Plugin `packages/idaria-ui-channel/` (`@idaria/ui-channel`,
 `kind: channel`). Das Manifest deklariert die Canvas-Surface —
 `channel.capabilities: [text, canvas]` + `channel.dispatch_service:
-canvasChatAgent` —, sodass ein Turn an den `idaria-ui-orchestrator` routet
+canvasChatAgent` —, sodass ein Turn an den `@idaria/ui-orchestrator` routet
 (#168 + #171). **v0** registriert via `core.registerRoute` einen
 Discovery-Endpoint (`GET /idaria-ui/info`), der Protokoll-/Catalog-Versionen +
 Capabilities annonciert (was ein Client vor dem Connect liest).
@@ -2255,11 +2255,11 @@ PR-11s `CoreApi.registerWebSocket` aufsetzend. Drei neue Module im Package
      **1:1** an den Client (gegen ein explizites Typ-Set, nicht per
      `surface_`-Prefix), faltet `text_delta` → `agent_text_delta`; ein `error`
      **terminiert** den Turn (`turn_error` statt, nicht zusätzlich zu,
-     `turn_complete`). Orchestrator-Telemetrie (`iteration_start`, `tool_*`,
+     `turn_complete`). Agent-runtime-Telemetrie (`iteration_start`, `tool_*`,
      `factCheck`, …) wird **verworfen**. Turns sind **pro Verbindung
      serialisiert** (Promise-Chain), damit Surface-Frames nicht interleaven.
      Schließt der Socket (auch weil der Kernel die Sitzung beendet), bricht
-     `onClose` den laufenden Turn ab (der Orchestrator-Generator wird per
+     `onClose` den laufenden Turn ab (die Agentenlaufzeit-Generator wird per
      `return()` abgewickelt), und in der Kette wartende Turns starten nicht
      mehr.
 - **`plugin.ts`** — `activate` registriert zusätzlich zur Discovery-Route
@@ -2291,7 +2291,7 @@ wartenden). Real-Socket-Pfad ist durch PR-11s
 `webSocketRegistry.test.ts` abgedeckt; die Client-Seite des Lebensdauer-Vertrags
 durch `packages/canvas-core/test/canvasSocketSession.test.ts` und
 `canvasSocket.test.ts`. **Damit kann der Agent live UI über den
-Canvas synthetisieren, sobald Tier 2 (`idaria-ui-orchestrator`) `surface_*`
+Canvas synthetisieren, sobald Tier 2 (`@idaria/ui-orchestrator`) `surface_*`
 emittiert** — der Transport ist vollständig.
 
 ### Conductor Workflow-Templates (Operator-API, #429)
@@ -2563,7 +2563,7 @@ der Klick des Operators. Tests: `test/conductorBuilderPeopleSimilar.test.ts`.
 async) und werden in `src/conductor/mcpActionInvoker.ts` an
 `McpManager.callTool` dispatcht — **nur** `status = enabled` **und**
 `sign_in_mode = service` (ein Conductor-Run hat keinen acting user; Allowlist, kein
-Denylist), plus dasselbe `mcpDispatchDenial`-Gate wie der Orchestrator-Dispatch
+Denylist), plus dasselbe `mcpDispatchDenial`-Gate wie die Agentenlaufzeit-Dispatch
 (Scan-Verdicts/Acknowledgements/disabled). Der Katalog wendet dasselbe Gate an, damit
 Signal und Laufzeit nie auseinanderlaufen. `"Error: …"`-Ergebnisse werfen.
 Trust-Klasse: Operator (wie die Control-Center-Test-Call-Route); ein
@@ -2935,13 +2935,13 @@ Neue REST-Oberfläche `src/routes/datasets.ts`, gemountet unter
 - `DELETE /api/v1/datasets/:id` — Dataset löschen.
 
 Dieselbe Pipeline (`importCsvDataset` aus
-`harness-orchestrator/src/datasetImport.ts`) läuft auch automatisch beim
-CSV-Chat-Attachment-Pfad in `orchestrator.ts`'s `ingestAttachments` (ersetzt
+`harness-agent-runtime/src/datasetImport.ts`) läuft auch automatisch beim
+CSV-Chat-Attachment-Pfad in `agentRuntime.ts`'s `ingestAttachments` (ersetzt
 dort den bisherigen 20.000-Zeichen-Text-Cutoff für CSVs) — siehe §7 für die
 Knowledge-Graph-seitige Implementierung.
 
 Neues natives Tool **`query_dataset`** (`tools/queryDatasetTool.ts`),
-registriert wie die übrigen Orchestrator-Tools in §3's Orchestrator-Setup:
+registriert wie die übrigen Agent-runtime-Tools in §3's Agent-runtime-Setup:
 `list_datasets` / `get_schema` / `query_rows` gegen eine eingeschränkte
 Filter/Aggregat-DSL (nie rohes SQL vom Modell), Ergebnisse immer
 server-seitig paginiert/aggregiert bzw. auf 200 Gruppen gecappt.
@@ -3000,7 +3000,7 @@ bleiben `string`. Maskiert wird die ganze Tabelle in einem linearen Durchlauf
 Event-Loop-Yields. Die web-ui puffert Request-Bodies bis 26 MiB
 (`proxyClientMaxBodySize`, `app/_lib/proxyBodyLimit.ts`, #1846).
 Schlägt das Internieren einer `query_dataset`-Seite fehl, hält der
-Orchestrator die Zeilen **zurück**, weil sie Klartext tragen. Seit #1267 gilt
+AgentRuntime die Zeilen **zurück**, weil sie Klartext tragen. Seit #1267 gilt
 das für jedes Tool an jeder Naht (`internFailedNotice`, Abschnitt
 „Unterhalb des Ledgers“); `query_dataset` behält seinen eigenen Text.
 
@@ -3013,7 +3013,7 @@ gesetzt ist — sonst fällt sie auf `input.userId` zurück, das für HTTP/CLI-
 Turns bereits kanonisch ist) und legt sie in
 `TurnContextValue.resolvedIdariaUserId` ab — einmal in `runTurn` (non-
 streaming) und einmal in `chatStream` (der Pfad, den
-`createOrchestratorDispatcher` für Channel-Turns tatsächlich aufruft).
+`createChannelDispatcher` für Channel-Turns tatsächlich aufruft).
 `QueryDatasetTool` und `ingestAttachments` lesen beide ausschließlich dieses
 Feld für die Dataset-ACL (niemals das rohe `TurnContextValue.userId`) — vorher
 schrieb der Import-Pfad unter der kanonischen id, während der Query-Pfad die
@@ -3056,7 +3056,7 @@ generische:
 
 4. **Generisch, unabhängig vom Dataset-Pfad (gelandet mit #1095; #1093 hatte
    denselben Catch unabhängig gebaut und verlässt sich jetzt darauf):** `prepareStreamSlot`
-   (`orchestrator.ts`) fängt jetzt pro Slot ab. Der Streaming-Dispatch rennt
+   (`agentRuntime.ts`) fängt jetzt pro Slot ab. Der Streaming-Dispatch rennt
    die Slot-Promises mit `Promise.race` — eine einzige Rejection riss vorher
    den Race, verließ `chatStreamInner` und beendete den Turn (Client sah ein
    terminales `error`-Event; hatte vorher ein anderes Tool committed, kam
@@ -3223,9 +3223,9 @@ Memory und Knowledge-Graph unverändert — **kein zweiter Masking-Pfad**.
   "expected object, received undefined"-Meldung. Beide Ausgänge auditieren als
   `invalid_request`.
 
-Tests: `test/channelApi/` — u.a. eine echte Orchestrator- + echte
+Tests: `test/channelApi/` — u.a. eine echte AgentRuntime- + echte
 Privacy-Shield-Integration (`chatRouterPrivacyIntegration.test.ts`, spiegelt
-`test/orchestrator/promptMaskPipeline.test.ts`s "realer Turn, gefakter LLM"-
+`test/agentRuntime/promptMaskPipeline.test.ts`s "realer Turn, gefakter LLM"-
 Muster), Auth/Rate-Limit/Revoke/Audit-Wiring (`chatRouter.test.ts`), Key-CRUD
 + die reale `ctx.operatorAuth`-Verifikation inkl. Fail-closed-Pfad
 (`adminKeysRouter.test.ts`), und die `publicPaths`-Exemption
@@ -3233,7 +3233,7 @@ Muster), Auth/Rate-Limit/Revoke/Audit-Wiring (`chatRouter.test.ts`), Key-CRUD
 
 #### Agent-Bindung pro API-Key (issue #1106)
 
-Bis #1106 landete **jeder** API-Turn beim Fallback-Orchestrator: der Channel
+Bis #1106 landete **jeder** API-Turn beim Fallback-Agent-runtime: der Channel
 setzte keinen `channelKey`, also fiel `coreApi.ts` auf `turn.conversationId`
 zurück — und das ist der pro-Conversation-`internalConversationId`-Hash, für
 jede Conversation anders. Ein Operator konnte den Public-API-Channel weder in
@@ -3243,7 +3243,7 @@ den API-Key zur Bindungs-Einheit:
 - **Router setzt einen stabilen, nie caller-kontrollierten `channelKey`**
   (`chatRouter.ts`): `IncomingTurn.channelKey = key:<keyId>`. Getrennt vom
   `conversationId` — der bleibt der Hash (der Memory-Scope, absichtlich pro
-  Thread verschieden). So löst der Dispatcher (`orchestratorDispatcher.ts`,
+  Thread verschieden). So löst der Dispatcher (`channelDispatcher.ts`,
   US7-Pfad) die Bindung über `(channelType, channelKey)` auf: zwei Turns
   desselben Keys mit unterschiedlichen `conversationId` treffen **dieselbe**
   Bindung, behalten aber **getrennte** Memory-Scopes.
@@ -3393,9 +3393,9 @@ Modell/Provider-Mismatch, Routing-Disable bei Nicht-Anthropic). `GET
 (`class:frontier` / `class:balanced` / `class:fast`) speichert
 `applyProviderAssignment` wörtlich — wie der Runtime-`PATCH` — statt sie auf die
 heutige konkrete `modelId` festzunageln; die Konsumenten lösen sie über
-`resolveConfiguredModel` / `resolveModelRefStrict` auf (#1079) — Orchestrator,
+`resolveConfiguredModel` / `resolveModelRefStrict` auf (#1079) — Agent runtime,
 Faktenprüfung und Extras einmal bei der Aktivierung (das Assignment reaktiviert das
-Plugin), die Issue-Umformulierung (`issuesRouter`, liest `orchestrator_model`)
+Plugin), die Issue-Umformulierung (`issuesRouter`, liest `model`)
 pro Aufruf. Die Helfer lesen keinen dieser Keys (`HELPER_MODEL` bzw. das
 Manifest) und lösen in `DynamicAgentRuntime.activate()` auf. Kann der Provider
 gar kein Modell liefern (auch keine Nachbarklasse), antwortet der
@@ -3427,48 +3427,48 @@ Policy und ist als Fallback markiert (Receipt `fallbackUsed`, Chip
 nutzbaren Fallback) endet er mit der `system`-Notiz `model_unavailable`
 (plugin-api 1.102.0) statt still auf einem anderen Provider zu laufen.
 
-**Helfer fallen auf das Orchestrator-Modell zurück.** Weil die Helfer
+**Helfer fallen auf das Agentenlaufzeit-Modell zurück.** Weil die Helfer
 ihr Modell selbst auflösen, kann es nach einem Provider-Wechsel veralten — eine
 konkrete Claude-ID in `HELPER_MODEL` oder im Manifest läuft gegen den neuen
-Provider ins `model_not_found`. Der Orchestrator veröffentlicht deshalb pro Turn,
-wo er läuft: `TurnContextValue.orchestratorExecution` (mutabler Holder, gesetzt
+Provider ins `model_not_found`. Die Agentenlaufzeit veröffentlicht deshalb pro Turn,
+wo er läuft: `TurnContextValue.agentRuntimeExecution` (mutabler Holder, gesetzt
 nach `resolveTurnExecution` und nach jedem eigenen #1033-W3-Hop). `LocalHelper`
 nimmt das als seinen Fallback (`helperModelFallback.ts`) und springt mit
-derselben Logik wie der Orchestrator (`streamMessageEvents`, `fallbackReasonFor`)
+derselben Logik wie die Agentenlaufzeit (`streamMessageEvents`, `fallbackReasonFor`)
 — nur vor jedem Output, nur bei Verfügbarkeitsfehlern, und auf einen ANDEREN
 Provider nur in Iteration 0 (danach trägt das Transkript tool_use/tool_result im
 Format des Primär-Adapters). Auf demselben Provider hilft der Sprung nur bei
 `model_not_found`; Key- oder Endpoint-Fehler (`isProviderWideFailure`) träfen das
 zweite Modell genauso. Ein Konfigurationsfehler (`model_not_found`, `auth`)
 öffnet pro Helfer einen Cooldown von zehn Minuten (`PrimaryModelCooldown`),
-in dem die Läufe direkt auf dem Orchestrator-Modell starten; beides loggt eine
-Warnung mit beiden Modellen. Außerhalb eines Orchestrator-Turns (Builder,
+in dem die Läufe direkt auf der Agentenlaufzeit-Modell starten; beides loggt eine
+Warnung mit beiden Modellen. Außerhalb eines Agent-runtime-Turns (Builder,
 Preview, Tests) ist der Holder leer und es gibt keinen Fallback. Der
 CLI-Helfer (`claude-cli`) ist nicht betroffen — dort führt die CLI den Loop.
 Der Fallback ist ein Sicherheitsnetz: das richtige Helfer-Modell bleibt eine
 Konfigurationsfrage.
 
-**Domain-Tools überleben eine Re-Aktivierung des Orchestrators.** Jede
+**Domain-Tools überleben eine Re-Aktivierung der Agentenlaufzeit.** Jede
 Provider-Umstellung (ebenso Key-Speichern, Reactivate) aktiviert
 `@idaria/orchestrator` neu; das Plugin veröffentlicht dabei einen neuen
-`chatAgent`-Orchestrator und eine neue `orchestratorRegistry`, beide ohne
+`chatAgent`-AgentRuntime und eine neue `agentRuntimeRegistry`, beide ohne
 Domain-Tools. Früher wurden nur die Boot-Instanzen hydratisiert — nach der
 Umstellung fehlten allen Agents ihre `query_*`-Helfer bis zum Neustart.
 Jetzt ruft `toolPluginRuntime.onActivated` für dieses Plugin
-`rebindOrchestratorToolsRef` (`src/index.ts`): Kernel-Tools +
-`dynamicAgentRuntime.attachOrchestrator` auf den LIVE-Chat-Orchestrator,
+`rebindAgentToolsRef` (`src/index.ts`): Kernel-Tools +
+`dynamicAgentRuntime.attachAgentRuntime` auf den LIVE-Chat-Agent-runtime,
 `hydrateAgentRegistry` (`src/agents/runtimeToolPropagation.ts`) auf die
 LIVE-Registry inkl. `setOnAgentBuilt`. Die Tool-Quelle ist `liveDomainTools`:
 Kernel-Built-ins aus dem Boot-Set, Dynamic-Agent-Tools aus der Runtime (der
 Boot-Handle eines später neu hochgeladenen oder entfernten Agents ist tot).
-Die Verdrahtung steckt in `createOrchestratorToolRebinder`
+Die Verdrahtung steckt in `createAgentToolRebinder`
 (`runtimeToolPropagation.ts`) und wird auch bei einem key-losen Erst-Boot
 installiert (mit Datenbank inkl. MCP-Pool und Registry-Hydration): das erste
-Key-Speichern veröffentlicht Chat-Orchestrator und Registry, `rebind()` bindet
+Key-Speichern veröffentlicht Chat-Agent-runtime und Registry, `rebind()` bindet
 beide (#1358). Alle Auslöser — Key-Speichern auf `/admin/settings` (#1345),
 Modellwechsel auf der LLM-Zugangsseite (#1400), OAuth-Login, Setup-Editor —
 enden in `reactivateAgent` → `toolPluginRuntime.onActivated`; Regressionstests
-pro Auslöser in `test/orchestratorReactivationTriggers.test.ts`. Vor dem
+pro Auslöser in `test/agentRuntimeReactivationTriggers.test.ts`. Vor dem
 Re-Bind wartet `onActivated` auf den Refresh des geteilten Anthropic-Clients;
 DB-definierte Helfer bekommen `currentAnthropicClient()` statt des
 Boot-`client` aus der ENV.
@@ -3666,7 +3666,7 @@ Config-Schema von http/sse-Servern wird bei jedem Lesen/Speichern mit den Platzh
 - **Cap überall (#2309):** `capToolResultText` auch auf intern-exempten Tools unter Guard und auf
   jedem nicht internierten Ergebnis im `ToolDispatchService` (CLI, Loopback, Public MCP).
 - **MCP-Bilder (#1920, ADR-0272):** `mcpBinaryContent.ts` sammelt Bilder pro Dispatch; der
-  Orchestrator hängt sie nur bei Bypass/ohne Guard und Provider-Capability `toolResultImages`
+  AgentRuntime hängt sie nur bei Bypass/ohne Guard und Provider-Capability `toolResultImages`
   (`@idaria/llm-provider-api`, Anthropic) als Bildblock an den `tool_result`.
 - **Public MCP (#2305, ADR-0271):** `render_diagram`, `create_xlsx`, `create_docx` wieder
   servierbar; jedes Ergebnis läuft durch `PublicMcpPrivacyGate.checkResult` (Shield-Detektoren),
@@ -3729,7 +3729,7 @@ MCP 2026-07-28 macht `tools/list`-Results cachebar (`CacheableResult`:
 die Felder überleben das loose Result-Parsing (gleiches Muster wie
 `resultType`, #544).
 
-- **Client** (`McpManager.listTools`, `packages/harness-orchestrator/src/mcp/
+- **Client** (`McpManager.listTools`, `packages/harness-agent-runtime/src/mcp/
   mcpClient.ts`): TTL-Cache, Key via `mcpToolListCacheKey` — `public` ⇒ bare
   Server-ID, `private`/unbekannt/fehlend ⇒ Pool-Key (Server-ID + Token-Hash,
   Token-Rotation = Cache-Miss). Der Bare-Id-Probe akzeptiert nur als `public`
@@ -3788,19 +3788,19 @@ Realwert maskiert; Formen mit freien Ziffern bewusst nicht) und der
 Residual-Check `findResidualRealValues`, der nur Vorkommen GANZ innerhalb
 eines Surrogats ignoriert; Surrogate sind case-insensitiv eindeutig (Deny-List-Begriff `CUSTOM` in
 `PLATZHALTER-CUSTOM-1` blockiert nicht mehr). Gleiches für `[masked:…]` im
-Tool-Error-Pfad (`withoutMaskMarkers`). Orchestrator: `restoreAnswerForUser`
+Tool-Error-Pfad (`withoutMaskMarkers`). Agent runtime: `restoreAnswerForUser`
 hängt `PSEUDONYM_UNRESOLVED_NOTICE` an, wenn nach dem Restore Surrogate
 übrig sind (`countUnresolvedSurrogates` mit neuer Option
 `unreadableLiterals: false`); `PROMPT_MASK_BLOCKED_ANSWER` ist zweisprachig
 und wird über `localizeRefusalNotice` lokalisiert, `isPromptMaskBlockedNotice`
 erkennt alle drei Formen. Tests: `test/privacyMaskingEdges.test.ts`,
-`test/orchestrator/promptMaskRewrittenSurrogate.test.ts`,
+`test/agentRuntime/promptMaskRewrittenSurrogate.test.ts`,
 `web-ui/…/CredentialsEditorMultiline.test.tsx`.
 
 **Masking-Korrektheit und Rendering (S3-B, privacy-shield 0.13.0, plugin-api
 1.47.0).** Tool-Eingaben laufen auf Realwerten: `promptSurrogateToolInput.ts`
 (`restorePromptSurrogatesInToolInput` vor dem Handler in
-`Orchestrator.dispatchToolDeadlined` — nicht für Domain-Tools, deren Frage an
+`AgentRuntime.dispatchToolDeadlined` — nicht für Domain-Tools, deren Frage an
 das Helfer-Modell geht — und in `LocalHelper.dispatch`;
 `remaskEchoedValues` für intern-exempte Ergebnisse, Service-Methode
 `remaskPromptValues`) (#1544). Surrogat-Generatoren in `v4/pseudonym.ts`:
@@ -3813,7 +3813,7 @@ Beträgen/Daten in `promptSurrogates.ts`. Operator-Regexe laufen in
 `setDatasetVaultKeyFallback` aus `src/index.ts` für den Dev-Vault-Key
 (#1546). `v4_filter` lehnt `__k_*` ab (#1560). Rendering: verschachtelte
 Zellen (`materializer.ts`), `v4/renderProvenance.ts` (wertfreie Herkunft im
-Ack und als `<!-- orchestrator:rendered_table … -->` in der persistierten
+Ack und als `<!-- agent-runtime:rendered_table … -->` in der persistierten
 Antwort, Prompt-Regel e), `fileExportAvailable` für den Excel-Hinweis,
 Digest-Audience `public-api` für `/api/v1/mcp` (#1542, #1543, #1559, #1561).
 
@@ -4149,7 +4149,7 @@ auf `discretion_flow_audit`. `NULL` = Lauf von vor der Migration, alte Regeln (A
 (`eventRouter.ts`, Dep `conversationLabelReaders`). Agent-gestarteter Lauf: Labels des
 Turns (`ephemeralRunService.ts`; ohne Turn-State `unreadable`; Operator-Start über
 `POST /discussions`: leer). Agent-Schritt: Turn im Workflow-Schritt-Scope
-(Boot-Handle `installWorkflowStepTurns`, ADR 0442, `packages/harness-orchestrator/src/discretion/workflowStepTurn.ts`);
+(Boot-Handle `installWorkflowStepTurns`, ADR 0442, `packages/harness-agent-runtime/src/discretion/workflowStepTurn.ts`);
 der Turn startet mit den Labels des Laufs und exportiert am Ende, was er gelesen hat
 (fehlt der Export: `unreadable`). Nur der vom Schritt gestartete Turn (ohne `origin`, ohne
 Trigger-Seed) überspringt die People-Prüfung am Antwortende (`claimWorkflowStepTurn`). Aktions-Schritt: Quell-Label des gelesenen Systems.
@@ -4335,14 +4335,14 @@ behandelt hat (`toolErrors`: Exception-Text zurückgehalten, `Error:`-Text
 redigiert oder zurückgehalten, MCP-Connect-Prompt durchgereicht — siehe §11
 „Tool-Fehler an den Dispatch-Nähten“) oder die Faktenprüfung unter seiner
 Privacy-Sicht Modellanfragen gestellt hat (`verifierEgress`, siehe unten); der
-Orchestrator persistiert nur `if (receipt)`. Ein Turn ohne Shield-Aktivität
+AgentRuntime persistiert nur `if (receipt)`. Ein Turn ohne Shield-Aktivität
 (z. B. reine Antwort ohne Tool-Aufrufe, deren Prompt nichts zu maskieren enthielt;
 `mask_user_prompt` ist per Default ohnehin aus) schreibt weder eine Zeile
 noch eine Log-Zeile. UI-Copy und README sagen das seit #1081 so. Ein
 Null-Aktivitäts-Receipt pro Turn wurde bewusst verworfen: er würde die
 Hash-Kette (#758), die signierten Checkpoints und das Retention-Volumen
 verändern und braucht eine eigene Produktentscheidung. Der
-Orchestrator löst den Store late-bound über den Service
+AgentRuntime löst den Store late-bound über den Service
 `turnReceiptStore` auf (Kernel provided in `index.ts`, gleiches Muster wie
 `privacyRedact`); ohne Service bleiben Receipts ephemer. Fehlschläge werden
 gezählt (`persistFailures` in `src/receipts/store.ts`) und greppbar geloggt
@@ -4351,7 +4351,7 @@ auth-gated **`GET /api/v1/operator/receipts`** (Liste, Composite-Keyset-Cursor
 `(created_at, id)`) und **`GET /api/v1/operator/receipts/:turnId`**; UI unter
 `/operator/receipts`. Retention: `RECEIPT_RETENTION_DAYS` (Default 90),
 Reaper mit Eager-Boot-Tick, Cutoff auf der DB-Uhr. Tests:
-`test/turnReceipts.test.ts`, `test/orchestrator/turnReceiptPersistence.test.ts`.
+`test/turnReceipts.test.ts`, `test/agentRuntime/turnReceiptPersistence.test.ts`.
 
 #### Fact check-gewrappte Turns finalisieren erst nach der Faktenprüfung
 
@@ -4360,7 +4360,7 @@ der Privacy Shield aktiv, finalisiert der Turn **nicht selbst**: Der Wrapper
 setzt vor jedem `runTurn`/`chatStream` `markPrivacyFinalizeHeld(input)`
 (One-Shot, gekeyt auf das Input-Objekt des Aufrufers), der Turn liefert sein
 Ergebnis ohne `privacyReceipt` und übergibt eine
-`PrivacyEgressContinuation` (`harness-orchestrator/src/privacyEgress.ts`),
+`PrivacyEgressContinuation` (`harness-agent-runtime/src/privacyEgress.ts`),
 die der Wrapper mit `takePrivacyEgress(input)` abholt. Beide
 Finalize-Stellen übergeben (gepuffert und Streaming-`done`; die dritte,
 Streaming-Direct-Line, ist mit Spec 2042 entfallen).
@@ -4410,9 +4410,9 @@ Monat in sechs Locales, Tausendergruppen, „k“/„Tsd.“/„T€“/„Mio.�
 ersetzt nur den exakten Platzhalter-String. Ein Datums- oder Betragsliteral
 ohne lesbaren Wert passt auf jeden Platzhalter seiner Art (fail closed).
 Tests:
-`test/orchestratorPrivacyEgress.test.ts` (Übergabe),
+`test/agentRuntimePrivacyEgress.test.ts` (Übergabe),
 `test/factCheckPrivacyEgressEndToEnd.test.ts` (Faktenprüfung um den echten
-Orchestrator, auch ein als ISO umgeschriebener Datums-Platzhalter in Retry und
+AgentRuntime, auch ein als ISO umgeschriebener Datums-Platzhalter in Retry und
 Re-Sample), `test/privacyValueLiterals.test.ts` (Wert-Grammatik),
 `test/factCheckEvidenceHandles.test.ts` (Judge-Kennungen),
 `test/factCheckServicePrivacyEgress.test.ts` /
@@ -4425,7 +4425,7 @@ Turns über `POST /api/public/v1/chat` trugen `channel = NULL` und der Caller
 bekam keine Id, die auf seine Receipt-Zeile zeigt. Zwei Nähte gefixt:
 - **`channel`-Label:** Der Public-API-Channel authentifiziert den Caller ALS
   seinen Key (`userRef = { kind:'custom', id:'key:<uuid>' }`, #438). Da Canvas
-  denselben `custom`-Kind nutzt, diskriminiert `orchestratorDispatcher.toChannelKind`
+  denselben `custom`-Kind nutzt, diskriminiert `channelDispatcher.toChannelKind`
   jetzt am `key:`-Präfix und liefert die neue `ChannelKind` `'api'`
   (`@idaria/plugin-api`, 1.14.0). `'api'` ist damit auch gültiges Ziel für
   `ai_disclosure_level_overrides` und erscheint unter `/health`
@@ -4715,17 +4715,17 @@ Der Chat ist die primäre UI; eine Antwort liest sich wie die Nachricht eines Ko
 
 - **Dekorations-Registry** (`decorations.ts`): jede Zeile, jeder Chip, Footer, jede Reaction, jeder Button oder jede Karte über oder unter einer Antwort ist einmal mit Begründung (`legal` oder `next_action`) und den rendernden Kanälen deklariert. Kanäle schicken Dekorationen durch `admitDecorations(channelType, …)`; Undeklariertes, Entferntes (`REMOVED_DECORATIONS`: Faktenprüfungs-Badge, System-Data-Chip, „Konsultiert"-Footer, „Direkte Antwort von", „Kürzer/Mehr Details", Direct-Line-Buttons, 👀) und Kanal-Fremdes wird verworfen. `test/decorationRegistry.test.ts` pinnt die Id-Liste der Registry: Eine neue Dekoration braucht Registry-Eintrag, Begründung und bewusste Anpassung der erwarteten Liste im Test (Review). Dass ein Kanal nur durch `admitDecorations` rendert, prüft der Kanal in seinem eigenen Repo (die Plugin-Tests von Teams, Slack, Discord und iMessage tun es); der Kernel erzwingt es nicht.
 - **Details** (`answerDetails.ts`): `buildAnswerDetails(answer)` ist die eine Projektion von Verifikation, Beiträgen, Systemdaten-Herkunft, Privacy-Zählern und Speicher-Nutzung; `answerDetailsText` die Klartextform (für Kanäle ohne eingeklapptes Element und für „woher weißt du das?"). Nichts davon gehört in den Nachrichtentext.
-- **„Woher weißt du das?" (Kriterium 29)**: `SemanticAnswer.turnId` → `AnswerDetails.trace` (Trace-Referenz; allein öffnet sie kein Details-Element). Der Kernel ruft `buildAnswerDetails` selbst: `harness-orchestrator/src/answerDetailsRecall.ts` zeichnet außerhalb des Identity Guards die Details jeder ausgelieferten Antwort pro Konversation auf (zurückgehaltene Antwort = nichts) und gibt sie dem nächsten Turn der Agentenschleife als Harness-Notiz in `extraSystemHint` (`withAnswerDetailsNote`, innerhalb der Fast Lane, sonst wäre jeder Folge-Turn für die Fast Lane ein System-Turn). Nur Status, Zähler, Kollegennamen, Helfer-Anzahl, Turn-Id; nie Werte (der CLI-Pfad maskiert Hints nicht). Ein fehlgeschlagener Turn löscht den Eintrag; der Faktenprüfungs-Retry hängt seine Korrektur an (`withCorrectionHint`). In-Memory, begrenzt, pro Agent.
-- **Fast-Lane-Summary unter den Boundaries (Kriterium 33)**: `harness-orchestrator/src/summaryBoundaryGuard.ts` prüft im Fast-Lane-Service (`ChatTriageRequest.checkSummary`, neben `checkPlan`, vor dem Fetch) Summary-Template und Spaltenlabels jedes Plans (neu und aus dem Cache): `no-individual-rankings`/`no-external-links` deterministisch, übrige Presets (kuratierter Wortlaut) und Freitext-Boundaries per Klassifikator-Modell auf dem durch den Privacy-Run maskierten Text mit maskierten Zahlen, fail-closed. Abgelehnt = Fast-Lane-Miss `summary-boundary` (Cache-Eintrag wird verworfen), die volle Agentenschleife antwortet.
+- **„Woher weißt du das?" (Kriterium 29)**: `SemanticAnswer.turnId` → `AnswerDetails.trace` (Trace-Referenz; allein öffnet sie kein Details-Element). Der Kernel ruft `buildAnswerDetails` selbst: `harness-agent-runtime/src/answerDetailsRecall.ts` zeichnet außerhalb des Identity Guards die Details jeder ausgelieferten Antwort pro Konversation auf (zurückgehaltene Antwort = nichts) und gibt sie dem nächsten Turn der Agentenschleife als Harness-Notiz in `extraSystemHint` (`withAnswerDetailsNote`, innerhalb der Fast Lane, sonst wäre jeder Folge-Turn für die Fast Lane ein System-Turn). Nur Status, Zähler, Kollegennamen, Helfer-Anzahl, Turn-Id; nie Werte (der CLI-Pfad maskiert Hints nicht). Ein fehlgeschlagener Turn löscht den Eintrag; der Faktenprüfungs-Retry hängt seine Korrektur an (`withCorrectionHint`). In-Memory, begrenzt, pro Agent.
+- **Fast-Lane-Summary unter den Boundaries (Kriterium 33)**: `harness-agent-runtime/src/summaryBoundaryGuard.ts` prüft im Fast-Lane-Service (`ChatTriageRequest.checkSummary`, neben `checkPlan`, vor dem Fetch) Summary-Template und Spaltenlabels jedes Plans (neu und aus dem Cache): `no-individual-rankings`/`no-external-links` deterministisch, übrige Presets (kuratierter Wortlaut) und Freitext-Boundaries per Klassifikator-Modell auf dem durch den Privacy-Run maskierten Text mit maskierten Zahlen, fail-closed. Abgelehnt = Fast-Lane-Miss `summary-boundary` (Cache-Eintrag wird verworfen), die volle Agentenschleife antwortet.
 - **Klartext-Renderer** (`plainAnswer.ts`, `speakerLine.ts`, `questionCardText.ts`): Kanäle ohne Rich-Elemente rendern über `renderPlainAnswer`. Namenszeile nur wo INV-4 sie verlangt (Kanal ohne eigene Identität und mehr als ein Agent oder erster Beitrag nach Sprecherwechsel), Beiträge anderer Agenten als „Mira: …", `system`-Notices als eigener Text, Karten als nummerierter Text. `renderCardAsText`/`parseCardReply` machen Umfragen, Zustimmung und Auswahl über Klartext nutzbar (Kanalparität, Kriterium 30).
-- **Disclosure-Frequenz** (`disclosureFrequency.ts`, Operator-Setting `ai_disclosure_frequency` am Orchestrator-Plugin, optional `ai_disclosure_pause_minutes`): `channel_default` (Default, heutiges Verhalten: Textzeile einmal pro Konversation, Kanal-Chips bei jeder Antwort), `per_answer`, `per_conversation` (erste Antwort eines Agenten in der Konversation, bei Sprecherwechsel, nach Pause); `off` bleibt `ai_disclosure_level=off`. `SemanticAnswer.aiDisclosure.markers = { textLine, chip }` sagt dem Kanal, welche sichtbaren Marker diese Antwort trägt; das strukturierte Feld steht bei jeder Antwort. Eine Abweichung steht in `/health` (`disclosure.frequency`), auf der Operator-Kanalseite und im Boot-Log. Faktenprüfungs-Wiederholungen eines Requests entscheiden aus demselben Zustand (`ToolReplayLedger.disclosureMarkerPrior`).
+- **Disclosure-Frequenz** (`disclosureFrequency.ts`, Operator-Setting `ai_disclosure_frequency` am Agent-runtime-Plugin, optional `ai_disclosure_pause_minutes`): `channel_default` (Default, heutiges Verhalten: Textzeile einmal pro Konversation, Kanal-Chips bei jeder Antwort), `per_answer`, `per_conversation` (erste Antwort eines Agenten in der Konversation, bei Sprecherwechsel, nach Pause); `off` bleibt `ai_disclosure_level=off`. `SemanticAnswer.aiDisclosure.markers = { textLine, chip }` sagt dem Kanal, welche sichtbaren Marker diese Antwort trägt; das strukturierte Feld steht bei jeder Antwort. Eine Abweichung steht in `/health` (`disclosure.frequency`), auf der Operator-Kanalseite und im Boot-Log. Faktenprüfungs-Wiederholungen eines Requests entscheiden aus demselben Zustand (`ToolReplayLedger.disclosureMarkerPrior`).
 - **Pace** (`pace.ts`): `runPacedTurn` gibt jedem Kanal dasselbe Zeitverhalten: Typing-Indikator ab Start, genau eine Bestätigung nach `ackThresholdMs` (Template, kein Modell), und `deliverAsFollowUp`, wenn die Arbeit das Antwortfenster des Kanals überschreitet. Kein Fortschritts-Chatter.
 
 - **Getippte Antwort auf ein Antwort-Element** (`typedInteractiveReply.ts`, Kriterium 30): Ein Kanal, der `choice`/`topic`/`slots` als nummerierten Text zeigt, übergibt `renderPlainAnswer` einen `PendingInteractiveStore` (`pendingInteractives`) und löst die nächste Nachricht der Konversation mit `resolveTypedInteractiveReply(store, conversationKey, text)` auf: die getippte „2" wird zum Wert der Option (bei `slots` zur Buchungsnachricht des Klicks), alles andere bleibt Nachricht; das Element ist nach der nächsten Nachricht verbraucht (TTL 24 h). Der Schlüssel ist, was der Kanal übergibt: in Mehrpersonen-Konversationen nimmt es die nächste Nachricht von irgendwem (wie eine Karte), ein Kanal, der das enger will, nimmt die Person in den Schlüssel.
 - **Karten und Polls als Text, getippte Antworten als `card_answer`** (`src/channels/openCardQuestions.ts`, Migration 0101 `open_card_questions`, `conversationSendService.ts`, Hub `asTypedAnswer`): Ein Kanal deklariert nur, was er nativ zeigt. Eine Karte (genau eine Frage; `assignment` nur mit Kandidatenliste oder `allowVolunteer`) oder ein Poll, den er nicht zeigt, schickt `sendToConversation` selbst als nummerierten Text (`renderCardAsText`), registriert die offene Frage mit der von der Plattform gemeldeten Nachrichten-Id (`delivered.cardMessageId`) und schließt sie mit der Karte (`closesAt`, sonst nach 24 h). Der Hub macht aus einer `created`-Nachricht, die auf diese Nachricht antwortet (`replyToMessageId`) oder die den Bot anspricht, während genau eine Frage offen ist (nie bei Freitext), per `parseCardReply` ein typisiertes `card_answer` (`answererVerified: true`, Autor = der Absender; Polls als `{ optionId }`), das statt der Nachricht gespeichert wird. Was nicht passt, bleibt eine normale Nachricht. `capabilities(channelType)` meldet mit dem Store jeden Kanal als fähig zu Polls und Ein-Fragen-Karten. Ein Kanal, der für dieselbe Nachricht einen eigenen Turn startet, fragt vorher `core.reportConversationMessage(event)` (statt `emitConversationMessage`): `answeredCard: true` heißt, der Kernel hat sie als Antwort verbraucht, der Kanal startet keinen Turn (sonst antwortet der Agent zusätzlich auf „2“). Der Scoped-CoreApi stempelt und prüft den Kanal wie bei `emitConversationMessage`. Kanal-Plugins brauchen dafür nur `created`-Events mit `replyToMessageId` und `addressedToBot` und die richtige `messageId` beim Senden; eigene Karten-Antwort-Logik entfällt. Wirksam ist das, wo der Hub einen Abonnenten kennt (Identität des Agenten im Kanal: heute Teams, mit S7 weitere).
 - **Routing eines Kanals** (S1-Kontrakt, `channelRouting.ts`, `principal.ts`): pro Turn `resolveChannelRoute(ctx, type, key, { principal, locale })` (volles Ergebnis: `decision` `bound|reject`, `notice`, `speaker`, `chatAgent`) oder `resolveChatAgentForChannel` (nur der ChatAgent). Der Text geht unverändert an `chatAgent`: `/agent <Name>`, `/agent` (leer löscht die Auswahl) und `/agents` (Liste) fängt der Resolver-ChatAgent ab, kein Kanal parst sie. Bei `reject` antwortet dieser ChatAgent mit der `system`-Notice; ein Kanal postet sie als `system`, nie als Agent. Principal ausschließlich über `channelUserPrincipal(userRef)` bzw. `turnPrincipal(userRef, origin.principal)` (`user:<email>`, wenn der Kanal sie verifiziert hat, sonst `user:<kind>:<id>`). Der `speaker` kommt vorab im Ergebnis: Die Pace-Bestätigung geht in den Worten des Agenten unter seinem Namen raus. Ohne Speaker an einer Agentenantwort posten die Kanalplugins fail-closed nichts, sondern eine `system`-Notice.
 - **Gruppen-Audience**: `CHANNEL_KIND_BY_ORIGIN` (`resolveTurnOwnerIdentity.ts`) kennt `slack`, `discord`, `whatsapp`, `imessage`, `CONTEXT_MEMORY_CHANNEL_TYPES` (`turnOrigin.ts`) ebenso; `ChannelKind` (plugin-api, additiv) und die Neon-`CHANNEL_KINDS` führen `discord`, `whatsapp`, `imessage`. Ohne Kind bleibt die Audience einer Gruppe `unknown` und es gibt kein Gruppengedächtnis.
-- **Canvas pro Agent** (#2059, `orchestratorDispatcher.ts`): Ein Turn mit `metadata.agentId` geht über `channelResolver.resolveAgent(agentId, { channelType, channelKey }, { principal, locale })` an die Hülle genau dieses Agenten, ohne Modell davor. Unbekannt oder nicht verfügbar: der Resolver-ChatAgent antwortet mit der `system`-Notice; ohne `resolveAgent` im Resolver endet der Turn mit einem Fehler. Nie ein anderer Agent.
+- **Canvas pro Agent** (#2059, `channelDispatcher.ts`): Ein Turn mit `metadata.agentId` geht über `channelResolver.resolveAgent(agentId, { channelType, channelKey }, { principal, locale })` an die Hülle genau dieses Agenten, ohne Modell davor. Unbekannt oder nicht verfügbar: der Resolver-ChatAgent antwortet mit der `system`-Notice; ohne `resolveAgent` im Resolver endet der Turn mit einem Fehler. Nie ein anderer Agent.
 - **Verzeichnis in der web-ui** (#2057): Picker und Verzeichnis lesen `GET /api/v1/agents/directory?channel=web` (`web-ui/app/_lib/availableAgents.ts`); ohne Default-Agent zeigt der Picker die Notice des Servers und bindet keinen Agenten.
 
 Kanal-Plugin-Leitfaden (Kurzfassung): Text = was ein Kollege sagt; Sprecher über eigene Identität des Kanals; Beiträge/Notices über den Klartext-Renderer; Karten nur für konkrete wahrscheinliche nächste Aktionen und nur in Kanälen, die sie rendern; Details nur auf Abruf; Disclosure-Chip nur wenn `aiDisclosure.markers.chip`.
@@ -4748,8 +4748,8 @@ das Gate, kein Katalogeintrag):
   idempotent; Arbeitsmodus via `skills`-Upsert + `agent_working_modes`-Link
   (Wave 8 — Agents haben KEINE instructions-Spalte); attached nur das
   aufrufende Plugin; `fallback`-Slug verboten; bestehende Agenten werden nie
-  mutiert. `configStore`/`orchestratorRegistry` werden **lazy pro Call**
-  aufgelöst (das Orchestrator-Plugin published sie erst bei seiner eigenen
+  mutiert. `configStore`/`agentRuntimeRegistry` werden **lazy pro Call**
+  aufgelöst (das Agent-runtime-Plugin published sie erst bei seiner eigenen
   Aktivierung).
 - **`conversationBindings`**: `bind()` nur für Conversations, für die der
   Kernel selbst ein Gruppen-`bot_added` beobachtet hat
@@ -4789,7 +4789,7 @@ gemeinsamen, in `src/index.ts` VOR wireConductor konstruierten
 Cleanup-Pfad (`disposeEphemeralAttachment`): Binding entfernen,
 Gruppen-Mitglieder schließen (auditiert), erst DANN Row löschen. Retry-Wahrheit:
 schlägt das Cleanup fehl (oder läuft der Reaper-Boot-Tick, bevor
-configStore/orchestratorRegistry published sind), bleibt die Row stehen und
+configStore/agentRuntimeRegistry published sind), bleibt die Row stehen und
 der **Attachment-Sweep** räumt sie nach Ablauf ab — expired `pending`
 (Invite ohne Moderation) UND expired `attached` (verpasstes
 Reap-Cleanup). Tests: `test/agentSetupService.test.ts`,
@@ -4819,7 +4819,7 @@ schlankes Spiegelbild der Embedding-Route ohne Corpus/Gate) + web-ui-Panel
 Installation", i18n en+de).
 
 Workstream I: Native-Tool `transcribe_recording`
-(`packages/harness-orchestrator/src/tools/transcribeRecordingTool.ts`,
+(`packages/harness-agent-runtime/src/tools/transcribeRecordingTool.ts`,
 Registrierung in `plugin.ts` mit late-bound Service-Resolve). Ingestiert
 Aufnahmen in dieselbe Artefakt-Substanz wie Live-Chat: ein `SessionLogEntry`
 pro Utterance (additive Felder `speaker?`/`time?`; `TurnIngest.speaker` in
@@ -4836,7 +4836,7 @@ exportieren `verifyConnection` (Probe: eine Mini-Suche bzw. `GET /v1/models`;
 `needs_action` „Nicht konfiguriert“. Der Kernel publiziert
 `transcriptionProviderState@1` (`ready` / `not_configured` / `not_installed`,
 `adminTranscriptionProvider.ts`), damit `transcribe_recording` „nicht installiert“
-von „nicht konfiguriert“ trennt; die Orchestrator-Manifest-`optional_requires`
+von „nicht konfiguriert“ trennt; die Agent-runtime-Manifest-`optional_requires`
 nennt es. Ein Rollback ohne vorherigen Provider sagt das und liefert
 `details.previousProviderId: null`. Die OpenAI-Adapter (Transkription,
 Embeddings) deklarieren `api.openai.com` + `$config.allowed_hosts` und lehnen
@@ -4958,10 +4958,10 @@ Gegenstück zu targetedSend. Tests: `test/conductorTimerStep.test.ts`,
 Zwei kleine API-Ergänzungen, damit Dashboard und Readiness-Banner dieselbe
 Wahrheit lesen (OM-74/75/78/84):
 
-- **`cause` auf dem `multi_orchestrator_unavailable`-503 von
+- **`cause` auf dem `management_layer_unavailable`-503 von
   `GET /api/v1/operator/agents`.** Werte: `no_llm_access` (kein Key, kein
   OAuth, kein CLI-Login bei irgendeinem Provider), `no_assignment` (ein Zugang
-  existiert, aber der Provider, dem der Orchestrator per `llm_provider`
+  existiert, aber der Provider, dem die Agentenlaufzeit per `llm_provider`
   zugeordnet ist, hat keinen), `unknown` (Zugang und Zuordnung passen; Runtime
   aus anderem Grund down, z. B. DATABASE_URL, Boot). Berechnung in
   `src/platform/pluginLlmReadiness.ts` (`computeRuntimeReadinessCause` pur,
@@ -4971,11 +4971,11 @@ Wahrheit lesen (OM-74/75/78/84):
   in `routes/operatorAgents.ts` ist optional; ohne sie bleibt das 503-Payload
   unverändert, ein Reject degradiert zu `unknown`. Wiring-Pin in
   `test/operatorAgentsRouter.test.ts`.
-- **Orchestrator-Seite im Erststart (2026-10-05).** `web-ui/app/operator/agents/page.tsx`
+- **Agent-runtime-Seite im Erststart (2026-10-05).** `web-ui/app/operator/agents/page.tsx`
   liest Agents und Channels per `Promise.allSettled`. Das strukturierte 503 der
   Agents-Route wird über `runtimeUnavailableCause` (`_lib/runtimeReadiness.ts`,
   derselbe Klassifizierer wie Dashboard-Schritt 1 und Banner) zur Ursache und
-  rendert `OrchestratorSetupState` mit Link auf `/admin/providers`; das
+  rendert `AgentRuntimeSetupState` mit Link auf `/admin/providers`; das
   Channels-503 (ohne `cause`) folgt diesem Urteil nur, wenn die Agents-Route
   ebenfalls strukturiert 503 meldet. Jeder andere Fehler (Transport, 500,
   503 ohne Marker) bleibt eine Fehlermeldung mit Katalogtext und technischem
@@ -4992,12 +4992,12 @@ Wahrheit lesen (OM-74/75/78/84):
 
 Faktenextraktion, Themenerkennung und der Scratch-Promotion-Reaper hingen am
 Config-Key `anthropic_api_key` von `@idaria/orchestrator-extras` statt am
-LLM-Provider, der dem Orchestrator zugewiesen ist. Auf einer reinen
+LLM-Provider, der der Agentenlaufzeit zugewiesen ist. Auf einer reinen
 Abo-Installation (`llm_provider: claude-cli`, kein Anthropic-Key) blieben alle
 drei aus, und das Dashboard sprach nur über Embeddings — meldete also „OK“,
 während die halbe Gedächtnis-Pipeline still lag.
 
-**Provider-Kandidatenkette** (`packages/harness-orchestrator-extras/src/llmProviderResolution.ts`,
+**Provider-Kandidatenkette** (`packages/harness-agent-runtime-extras/src/llmProviderResolution.ts`,
 verdrahtet in dessen `plugin.ts`). Kandidaten in Absichts-Reihenfolge, der
 erste, der sich bauen lässt, gewinnt:
 
@@ -5006,11 +5006,11 @@ erste, der sich bauen lässt, gewinnt:
    (`ownScopeAnthropic`). Ohne diese Stufe würde eine Installation, die einen
    Key bezahlt, stillschweigend auf das persönliche Abo-Kontingent migrieren —
    eine Kosten-/Quota-Änderung, die ein Bugfix nicht nebenbei machen darf;
-3. die Zuordnung des **Orchestrators**, gelesen über den Kernel-Service
+3. die Zuordnung des **Agent runtimes**, gelesen über den Kernel-Service
    `installedPluginConfigReader`. Dieses Plugin aktiviert **vor** dem
-   Orchestrator (der `contextRetriever@^1` + `factExtractor@^1` `requires:`),
+   AgentRuntime (der `contextRetriever@^1` + `factExtractor@^1` `requires:`),
    deshalb ist der Config-Reader der einzige Weg — ein Service des
-   Orchestrators wäre zur Aktivierungszeit noch nicht da. Das ist die Stufe,
+   Agent runtimes wäre zur Aktivierungszeit noch nicht da. Das ist die Stufe,
    die den Abo-Fall repariert;
 4. `anthropic` als historischer Default.
 
@@ -5035,13 +5035,13 @@ der nur Completions und forced single-tool structured output kann.
 "installedPluginConfigReader@1"]`. `optional_requires` ist der dokumentierte
 Retirement-Pfad des Service-Grant-Gates (`src/platform/pluginServiceGrants.ts`)
 — es gewährt `get`/`getOptional`, ohne eine Aktivierungskante zu erzeugen, was
-hier zwingend ist: der Orchestrator muss downstream bleiben. Alle drei Services
+hier zwingend ist: die Agentenlaufzeit muss downstream bleiben. Alle drei Services
 stellt der Kernel beim Boot bereit, vor jeder Plugin-Aktivierung, deshalb ist
 das eager `getOptional` in `activate()` zulässig.
 
-**Neuzuweisung des Orchestrator-Providers (#1076).** Die Kette wird bewusst
+**Neuzuweisung des Agent-runtime-Providers (#1076).** Die Kette wird bewusst
 **einmal je `activate()`** aufgelöst. Ändert sich das `llm_provider` des
-Orchestrators, baut die Zuweisungsseite extras neu — die Lehre aus #989: eine
+Agent runtimes, baut die Zuweisungsseite extras neu — die Lehre aus #989: eine
 capability-relevante Änderung ist ein Rebuild, kein Update. Die Kante steht als
 Daten im Kernel: `inheritsProviderFrom: '@idaria/orchestrator'` am extras-Eintrag
 von `LLM_PLUGINS` (`src/platform/pluginLlmReadiness.ts`), gespiegelt durch die
@@ -5062,15 +5062,15 @@ geerbtem Provider oder `anthropic`. Bleibt das Provider-Plugin selbst `errored`,
 wird nichts darauf neu gebaut und die Antwort ist
 `runtime.dependent_rebuild_failed` mit `dependentId` = Provider-Plugin,
 `primaryApplied: false`; ein Plugin, das nicht wieder hochkommt, kommt ebenso
-zurück. Die Reihenfolge ist tragend: der Orchestrator greift
+zurück. Die Reihenfolge ist tragend: die Agentenlaufzeit greift
 `factExtractor`, `contextRetriever` und `sessionBriefing` von extras eager in
 seinem eigenen `activate()` ab, und ein Teardown von extras kaskadiert nicht
 (`toolPluginRuntime.deactivate` ruft nur `disposeBySource`). Extras erst danach
 neu zu bauen, ließe die Chat-Turn-Faktenextraktion auf der alten Instanz. Scheitert
-ein abhängiges Plugin, wird der Orchestrator trotzdem neu gebaut und danach eine
+ein abhängiges Plugin, wird die Agentenlaufzeit trotzdem neu gebaut und danach eine
 `ProviderDependentRebuildError` (mit `dependentId`, `primaryApplied` und
 dem `last_activation_error` im Text) geworfen. `primaryApplied` ist nur `true`,
-wenn der Orchestrator selbst wieder hochkam; lässt auch sein eigener Rebuild
+wenn die Agentenlaufzeit selbst wieder hochkam; lässt auch sein eigener Rebuild
 ihn `errored` zurück (dieselbe Registry-Prüfung wie bei den Abhängigen), ist es
 `false`, und der Text behauptet nicht, dass er läuft. Sonst steht „runs on its
 new provider“ nur bei einer effektiven Änderung, ansonsten „rebuilt on its
@@ -5109,7 +5109,7 @@ gebucht hat — ein Agent hält sonst den Client, den er in seinem eigenen
 `activate()` geholt hat. Seit #1860 fragt `reactivateOne` vorher
 `reactivationBlocker` (Host: `serviceRegistry.shadowedServicesOf`): Hält ein
 anderes Plugin einen `replace` über einen `provide` des Plugins (heute
-orchestrator-extras um `knowledgeGraph`), wird nichts abgebaut, der Status
+agent-runtime-extras um `knowledgeGraph`), wird nichts abgebaut, der Status
 bleibt `active`, und `restartPending` meldet der Setup-Route
 `activation.restart_pending: true` — die neuen Werte greifen beim nächsten
 Start. Ein Hot-Restart scheiterte dort an „duplicate provider“ und hinterließ
@@ -5128,18 +5128,18 @@ wurde; der Channel- und der Agent-Zweig prüfen dafür `isActive` bzw. den
 Providers (der Retry-Button nach der Fehlermeldung) ist keine effektive
 Änderung, baut aber jedes abhängige Plugin neu, das noch `errored` ist
 (`providerWritten` im Helper, gesetzt, sobald der Write `llm_provider` enthält);
-sonst hätte der Retry nur den Orchestrator neu gebaut und `ok` gemeldet, während
+sonst hätte der Retry nur die Agentenlaufzeit neu gebaut und `ok` gemeldet, während
 extras weiter ausfällt. Alle Schreibpfade für
 `llm_provider` laufen durch den Helper: `POST /api/v1/admin/providers/assignment`
 bzw. `applyProviderAssignment`, `PATCH /api/v1/admin/runtime/installed/:id/config`
 und der Config-Zweig von `PATCH …/secrets` (`applySetupValues`). Der
 Abo-Hand-off `autoAssignSubscriptionCli` bearbeitet Plugins mit Abhängigen
-**zuletzt** (heute nur der Orchestrator; Reihenfolge damit Faktenprüfung, extras,
-Orchestrator), damit der letzte Rebuild extras
+**zuletzt** (heute nur die Agentenlaufzeit; Reihenfolge damit Faktenprüfung, extras,
+AgentRuntime), damit der letzte Rebuild extras
 mit dessen finaler Konfiguration einfängt; `LLM_PLUGINS` selbst bleibt
 unsortiert, weil es auch die UI-Liste ordnet.
 
-Der Orchestrator deklariert `llmProviderCatalog@1` und
+Die Agentenlaufzeit deklariert `llmProviderCatalog@1` und
 `installedPluginConfigReader@1` seit #1076 ebenfalls unter `optional_requires`
 und liest beide per `getOptional`; die beiden Zeilen sind aus seinem Eintrag in
 `BUNDLED_LEGACY_SERVICE_GRANTS_2026_08_20` entfernt (19 → 17 Namen).
@@ -5160,7 +5160,7 @@ memoryFeatures: {
 
 Reason-Codes (geschlossenes Enum): `no_llm_provider`, `no_embedding_provider`,
 `no_graph_pool`, `disabled_by_config`, `plugin_inactive`, `no_batch_job_registry`
-(seit orchestrator-extras 0.2.0 hat der Reaper kein eigenes Intervall mehr,
+(seit agent-runtime-extras 0.2.0 hat der Reaper kein eigenes Intervall mehr,
 sondern läuft als Batch-Job über die Trigger des Kernels, siehe §3 „Agent-eigene
 Trigger“; ohne `batchJobRegistry@1` bleibt er aus). Geschlossen, weil die
 UI je Code eine Übersetzung führt — Backend-Englisch darf nie der primäre
@@ -5174,13 +5174,13 @@ Auf der Dashboard-Karte färbt **nur** `no_llm_provider` den Status auf WARN —
 ein bewusst abgeschalteter Reaper (`disabled_by_config`) oder ein
 In-Memory-Graph (`no_graph_pool`) sind normale Zustände; sie als Warnung zu
 rendern hätte OM-84s falsches OK nur gegen ein ebenso nutzloses falsches WARN
-getauscht. Tests: `test/orchestratorExtrasProviderResolution.test.ts`,
+getauscht. Tests: `test/agentRuntimeExtrasProviderResolution.test.ts`,
 `test/adminEmbeddingProviderRoute.test.ts`, `web-ui/app/__tests__/page.test.tsx`.
 
 ### Provider-Pool-Invalidierung bei Credential-Änderung (#1080)
 
-**Ein Kernel-Pool für die Systemfunktionen (#2240, ADR-0215).** Orchestrator,
-Faktenprüfung und orchestrator-extras bauen ihre Provider nur noch aus dem
+**Ein Kernel-Pool für die Systemfunktionen (#2240, ADR-0215).** Agent runtime,
+Faktenprüfung und agent-runtime-extras bauen ihre Provider nur noch aus dem
 Kernel-`llmProviderPool` (`optional_requires: llmProviderPool@1`); Provider-API-Keys
 liegen in einem Vault-Scope, `KERNEL_PROVIDER_CREDENTIAL_SCOPE`
 (`src/platform/kernelProviderCredentials.ts`, Id weiter `@idaria/orchestrator`).
@@ -5196,7 +5196,7 @@ LLM-Zugang und der Provider-Purge beim Uninstall löschen auch die
 Scopes von Fact check/extras über den Plugin-Editor wird mit
 `400 runtime.provider_key_in_kernel_scope` abgelehnt; beide Manifeste haben kein
 `anthropic_api_key`-Feld mehr (Versionen fact check 0.2.0, extras 0.3.0). Ein
-Provider-Key über den Secret-Editor des Orchestrators (Kernel-Scope) baut wie der
+Provider-Key über den Secret-Editor der Agentenlaufzeit (Kernel-Scope) baut wie der
 LLM-Zugang alle installierten LLM-Plugins neu (`kernelCredentialWritten`). Die Faktenprüfung lehnt `claude-cli` vor dem Pool ab.
 
 Der Kernel-`llmProviderPool` memoisiert pro Provider-Id, auch ein negatives
@@ -5228,7 +5228,7 @@ auf `ANTHROPIC_API_KEY` zurück, sonst auf einen unauthentifizierten
 `''`-Client. Auf Installationen, deren Vault-Key beim ersten Boot aus
 `ANTHROPIC_API_KEY` geseedet wurde (`src/plugins/bootstrap.ts`), ist das
 derselbe Key: Host-Consumer (Plan-Runner-Gate, Teams, Builder) nutzen ihn nach
-dem Löschen weiter, nur der Orchestrator verweigert. Bereits gebaute
+dem Löschen weiter, nur die Agentenlaufzeit verweigert. Bereits gebaute
 dynamische Helfer behalten ihren Provider bis zum nächsten Rebuild — siehe
 §13 „Dynamische Helfer übernehmen Key-Änderungen erst nach Rebuild".
 
@@ -5325,7 +5325,7 @@ Fehlerpfade), `test/embeddingColumnMigrationGuard.test.ts` (Gate-Hälfte:
 Permission, Master-Switch `auto_migrate_vector_columns`, `requireEmpty`),
 `web-ui/app/admin/embedding-provider/__tests__/page.test.tsx` (UI).
 
-**Alle Verbraucher folgen live (#1815/#1817/#1855, ADR-0194).** orchestrator-extras
+**Alle Verbraucher folgen live (#1815/#1817/#1855, ADR-0194).** agent-runtime-extras
 löst `embeddingClient@1` pro Aufruf auf (`liveEmbeddingClient.ts`: Recall,
 Widerspruchs- und Duplikaterkennung, Themenerkennung); der `topicDetector` ist
 publiziert, sobald ein LLM da ist, und antwortet ohne Anbieter mit
@@ -5360,7 +5360,7 @@ Kollisionstext von Store und Install-Endpoint: `describeProviderCollision`
 
 Die Run-Trace-Outcomes (#684) und die Zahl der vom Capture-Filter als
 tail-only geschriebenen Turns sind Zähler, nicht nur Log-Zeilen. Das
-Orchestrator-Plugin baut **eine** `RunTraceOutcomeStats`-Instanz, reicht sie
+Agent-runtime-Plugin baut **eine** `RunTraceOutcomeStats`-Instanz, reicht sie
 an jeden `SessionLogger` weiter (jeder Agent, Registry-Rebuilds,
 `transcribe_recording`) und publiziert sie als Service `runTraceStats`
 (`RUN_TRACE_STATS_SERVICE`). Der Admin-Router löst sie pro Request über die
@@ -5382,10 +5382,10 @@ Service-Registry auf.
   Turns, keine Traces, und fließt bewusst **nicht** in `droppedTotal` ein: der
   Trace eines gefilterten Turns ist `recorded`.
 - **`503 { error: 'run_trace_stats_unavailable' }`**, solange kein
-  Orchestrator aktiv ist (kein LLM-Zugang, fehlende Kernel-Services,
+  AgentRuntime aktiv ist (kein LLM-Zugang, fehlende Kernel-Services,
   deaktiviert).
 - **In-Memory, prozessweit:** kein Persistenz-Store. Die Zähler starten bei
-  einem Neustart und bei jeder Reaktivierung des Orchestrator-Plugins (z. B.
+  einem Neustart und bei jeder Reaktivierung des Agent-runtime-Plugins (z. B.
   Provider-Wechsel) wieder bei null. Nicht auf `/health`, das keine
   Traffic-Zahlen trägt.
 
@@ -5393,7 +5393,7 @@ Tests: `test/adminRunTraceRoute.test.ts` (Route mit echtem Capture-Decorator
 und `SessionLogger`), `test/runTraceStatsServicePublish.test.ts` (echtes
 `activate()` gegen eine `ServiceRegistry`: publizierte Instanz = die des
 Agent-Loggers, 503 vor Aktivierung und nach Deaktivierung),
-`test/buildOrchestrator.test.ts` (jeder gebaute Agent teilt
+`test/buildAgentRuntime.test.ts` (jeder gebaute Agent teilt
 `deps.runTraceStats`).
 
 ### Session-Verlängerung „Ich bin noch da“ (`POST /api/v1/auth/renew`, #965)
@@ -5766,7 +5766,7 @@ Jetzt erzeugt ein Wiedereintritt nur die Antwort neu:
 
 - **Bindung.** `bindRequestLedger` (`factCheckReentry.ts`) legt vor dem ersten
   Lauf einen `ToolReplayLedger` (`toolReplayLedger.ts`) an und bindet ihn per
-  `Orchestrator.bindToolReplayLedger(input, ledger)` an das Input-Objekt
+  `AgentRuntime.bindToolReplayLedger(input, ledger)` an das Input-Objekt
   (WeakMap, wie `markScreeningReentry`; Rückgabe ist die Freigabe am Ende der
   Anfrage). Trägt der Input schon einen anderen Ledger, wirft die Bindung
   (zwei Anfragen auf einem Input-Objekt spielten sonst gegenseitig ihre
@@ -5775,7 +5775,7 @@ Jetzt erzeugt ein Wiedereintritt nur die Antwort neu:
   dem Umbinden von `input`, und legen ihn als `turnContext.toolReplayLedger`
   ab. Ohne Bindung bekommt jeder Turn einen turn-lokalen Ledger ohne
   Ergebnisse (nur für die Wiederholungssperre unten).
-- **Nähte.** `dispatchToolDeadlined` (Orchestrator), `LocalHelper.dispatch`
+- **Nähte.** `dispatchToolDeadlined` (Agent runtime), `LocalHelper.dispatch`
   (`helper:<name>`) und `ToolDispatchService.invoke` (`dispatch`, CLI-Sub-
   Agent über den Loopback-Snapshot) fragen `decide()` vor dem Handler: im
   ersten Lauf `execute` + `record()` (Rohergebnis nach der Deadline-Firewall
@@ -5812,7 +5812,7 @@ Jetzt erzeugt ein Wiedereintritt nur die Antwort neu:
   `onAfterTurn`; jeder Lauf bietet seine Zeile an (`TurnRecordWriter`,
   `turnRecordWriter.ts`: `recordRow` / `offerRow` →
   `ledger.turnRecord.offer(pass, …)`) und notiert seine Antwort
-  (`Orchestrator.afterTurn` → `noteAnswer`). Die Faktenprüfung committet nach dem
+  (`AgentRuntime.afterTurn` → `noteAnswer`). Die Faktenprüfung committet nach dem
   Urteil den gelieferten Lauf (bei Zurückhalten den, über den das Endurteil
   ging): `asRequestResult` / `finishRequestDone` →
   `turnRecord.commit(pass)`; `prepareReentry` liefert die Pass-Nummer. Die
@@ -5828,7 +5828,7 @@ Jetzt erzeugt ein Wiedereintritt nur die Antwort neu:
   Lauf geschrieben (`receiptId` im Stream). Ein Lauf, der wirft oder dessen
   Stream vor `done` endet (`error`, Client weg — auch schon im Vorlauf, an
   den `onBeforeTurn`-Annotationen nach einem MCP-Input-Card-Replay),
-  übergibt nichts; der Orchestrator schließt ihn selbst
+  übergibt nichts; die Agentenlaufzeit schließt ihn selbst
   (`closeUndeliveredPass`, samt Auth-Kontext) und behält sein Receipt — in
   der Zeile der Anfrage oder ohne Request-Ledger als eigene Zeile. Vorher
   wurde es verworfen. Jeder Lauf mit Receipt bietet an, die Zeile zu
@@ -5887,7 +5887,7 @@ Jetzt erzeugt ein Wiedereintritt nur die Antwort neu:
   der „ausgeführt, Antwort verloren“ nicht von „nie ausgeführt“
   unterscheiden kann. Turns ohne Request-Ledger behalten den einen Retry
   (#542; offener Punkt in §13). Wirft `internToolResultV4`, geben alle Nähte
-  (Orchestrator-Dispatch, `LocalHelper`, `ToolDispatchService`,
+  (Agent-runtime-Dispatch, `LocalHelper`, `ToolDispatchService`,
   MCP-Input-Card-Replay) die Notiz `internFailedNotice`
   (`privacyInternPolicy.ts`) statt des Rohergebnisses ans Modell, im ersten
   Lauf wie im Wiedereintritt; `query_dataset` behält seinen eigenen Text.
@@ -5900,12 +5900,12 @@ Tests: `test/toolReplayLedger.test.ts`, `test/toolReplaySeams.test.ts`,
 `test/requestTurnRecord.test.ts`,
 `test/factCheckHelperReplay.test.ts`, `test/factCheckResampleKillSwitch.test.ts`,
 `test/longRunningTaskReplayLedger.test.ts`,
-`test/orchestrator/parentLoopThrownCallRepeat.test.ts`,
+`test/agentRuntime/parentLoopThrownCallRepeat.test.ts`,
 `test/factCheckReentryAttachments.test.ts`,
 `test/factCheckCorrectionHintPrivacy.test.ts`,
 `test/correctionPromptEvidence.test.ts`, `test/mcpWriteIdempotency.test.ts`,
-`test/orchestrator/internFailureFailsClosed.test.ts`,
-`test/orchestratorPrivacyEgress.test.ts`.
+`test/agentRuntime/internFailureFailsClosed.test.ts`,
+`test/agentRuntimePrivacyEgress.test.ts`.
 
 ### Plattform-Checks auf `/health` + Postgres-Wartezeit beim Boot (#1384–#1387, #1332)
 
@@ -5965,10 +5965,10 @@ deinstalliertes Built-in in `plugins/builtInOptOuts.ts`
 (`FileBuiltInOptOutStore`, Datei `builtin-uninstalls.json` neben
 `installed.json`, im Vault-Backup enthalten). Eine unlesbare Datei stoppt den Boot nicht:
 sie wird nach `.corrupt` verschoben, der Store startet leer. `bootstrapBuiltInPackages` und
-die optionalen Env-Seeder (orchestrator-extras, fact check, diagrams, office)
+die optionalen Env-Seeder (agent-runtime-extras, fact check, diagrams, office)
 überspringen gemerkte IDs (`… skipped — the operator uninstalled it`).
 Installieren über Store oder Profil-Apply löscht die Markierung. Ausnahme sind
-die Provider in `BOOT_MANAGED_BUILT_IN_IDS` (orchestrator, memory,
+die Provider in `BOOT_MANAGED_BUILT_IN_IDS` (agent runtime, memory,
 memory-postgres, embeddings, beide KG-Provider): der Host braucht sie, ihre
 `bootstrap*FromEnv` installieren den gewählten wieder, und eine dann
 überflüssige Markierung räumt `runLegacyBootstrap` ab. Der Store liefert dafür
@@ -5981,8 +5981,8 @@ Bis #2054 hängten Erst-Boot und jeder Install-Weg (Hub, Upload,
 Store-Reinstall, Profil-Apply, beim Boot gesäte Built-ins) jedes Plugin an den
 Fallback-Agent; wer ihn erreichte, hielt alle verbundenen Systeme. Das ist
 komplett entfernt: `attachAllPlugins`, `attachNewPluginsToFallbackAgent`,
-`attachToDefaultOrchestrator`, die Queue `createPendingDefaultAttach` samt
-`plugins/defaultOrchestratorAttach.ts` und die Route
+`attachToDefaultAgentRuntime`, die Queue `createPendingDefaultAttach` samt
+`plugins/defaultAgentRuntimeAttach.ts` und die Route
 `POST /api/v1/operator/agents/fallback/rehydrate` („Standard auf alle Plugins
 zurücksetzen“, B3d) gibt es nicht mehr.
 - Erst-Boot: `ensureFallbackAgent` legt den Seed weiter an (Routing, gehört
@@ -6239,7 +6239,7 @@ Purge bei Uninstall/Neuinstallation, Prune beim Update nach erfolgreichem
 ### Zugriffsbereiche an Tool-Aufrufen (ADR 0424, Kernel-Teil 2)
 
 - **Ein Prüfpunkt:** `NativeToolRegistry` speichert für ein Tool mit `accessScope`
-  nur den Wrapper `scopedToolHandler` (`harness-orchestrator/src/toolAccessScope.ts`);
+  nur den Wrapper `scopedToolHandler` (`harness-agent-runtime/src/toolAccessScope.ts`);
   jeder Weg, der den Handler aus der Registry holt (Modell-Schleife, CLI-Loopback,
   Public-MCP, `ctx.tools.invoke`, Conductor-Aktion, Trigger-Datenaktion), läuft
   durch `checkToolAccessScope`. Ablehnung = fester Satz als Tool-Ergebnis
@@ -6273,7 +6273,7 @@ Purge bei Uninstall/Neuinstallation, Prune beim Update nach erfolgreichem
   außerhalb des Agent-Turns, aus dem er gestartet oder fortgesetzt wurde
   (`runExecutor.driveFrom` → `outsideAgentTurn`; Aktionsschritte zusätzlich).
 - **Faktenprüfung und HR-Daten:** Die Faktenprüfung läuft nach dem Agent-Turn. Der
-  Orchestrator hält je Durchgang Publikum und Label-Stand fest
+  AgentRuntime hält je Durchgang Publikum und Label-Stand fest
   (`takeVerificationContext`, einmal ausgegeben, keyed auf das Input-Objekt des Durchgangs; ein Korrektur-Retry hat seinen eigenen); der
   `FactCheckJudge` stellt nur den HR-Lesezugriff darunter (`factCheckScope.ts`,
   `runInVerificationContext` um `hrReader.execute`), nicht die ganze
@@ -6363,7 +6363,7 @@ Details im gleichnamigen Abschnitt am Ende dieses Dokuments. Neue Routen
   routet (`user:<e-mail>`, sonst `user:custom:<subject>`). Er entscheidet nie,
   ob ein Turn läuft; das tut der `channelResolver` pro Turn.
 - **Canvas-Turns mit Agent (`ChatTurnInput.agentId`).** Der Dispatcher
-  (`orchestratorDispatcher.ts`, Stufe 0) löst `metadata.agentId` mit
+  (`channelDispatcher.ts`, Stufe 0) löst `metadata.agentId` mit
   `resolveAgent` auf. Ist der Agent `bound` und deklariert der Kanal eine
   eigene `dispatch_service` (der Canvas-Präsentationshelfer), geht der Turn an
   diesen Service, mit `agentId` im Input (vom Dispatcher nach der Prüfung
@@ -6437,7 +6437,7 @@ in `wiring.ts` (aus `index.ts` aufgerufen).
   Rate-Limit).
 - **Routinen** (`routineTriggers.ts`): Der Scheduler-Port des Routine-Runners
   ist durch Trigger ersetzt (ein Trigger pro Routine); der Runner selbst
-  (`runTurn` auf dem rohen Orchestrator, Owner, Templates, Run-Historie) bleibt.
+  (`runTurn` auf dem rohen AgentRuntime, Owner, Templates, Run-Historie) bleibt.
   Neu: Frist `routines.until` (Routines-Migration 0006), Rückfrage an den Owner
   drei Tage vorher, `manage_routine` `renew`, nach Ablauf pausiert.
 - **Agent-Builder-Schedules** (`scheduleTriggers.ts`, Migration 0095): Der
@@ -6450,7 +6450,7 @@ in `wiring.ts` (aus `index.ts` aufgerufen).
 - **Batch-Jobs** (`batchJobs.ts`): Plugins registrieren über
   `batchJobRegistry@1`; der stündliche Sweep legt pro Job und Agent mit
   fälligen Einträgen einen Trigger an (`context_kind 'memory'`). Der
-  Scratch-Promotion-Reaper (orchestrator-extras 0.2.0) hat kein eigenes
+  Scratch-Promotion-Reaper (agent-runtime-extras 0.2.0) hat kein eigenes
   Intervall mehr und promotet `visibility: 'private'`.
 - **Plugin-Jobs** (`src/plugins/jobScheduler.ts`): nach 3 Fehlern in Folge nur
   noch Recovery-Probes, Fenster verdoppelt sich bis 1 h; kein Modell-Call.
@@ -6459,7 +6459,7 @@ in `wiring.ts` (aus `index.ts` aufgerufen).
   Kill-Switch unter `/api/v1/operator/execution`.
 - **Seitenkanal (#2085, §5.13):** Das Kernel-Tool `deliver_data`
   (`deliverDataTool.ts`, `dataActions.ts`) ist nicht an `TRIGGERS_ENABLED`
-  gebunden und steht auf jedem Orchestrator-Turn bereit; Details in §11
+  gebunden und steht auf jedem Agent-runtime-Turn bereit; Details in §11
   „Daten-Seitenkanal“.
 
 ### System-Notices außerhalb eines Turns (Spec 2042 §5.10, Kriterium 37)
@@ -6488,7 +6488,7 @@ den Slug frei. `platform/agentSlugState.ts` (Option `slugState` des
 Operator-Agents-Routers, verdrahtet in `src/index.ts`):
 
 - **`DELETE /api/v1/operator/agents/:slug`** verschiebt nach dem Registry-Reload
-  `/memories/orchestrators/<slug>` und `/memories/contexts/<slug>` unter den
+  `/memories/private/<slug>` und `/memories/contexts/<slug>` unter den
   Platzhalter-Slug des Tombstones (`deleted-<id>`, über `LabelledMemoryStore`,
   damit Discretion-Labels mitwandern) und löscht die `public_mcp_key_bindings`
   des Slugs. Antwort (`slug_state`) und Audit `agent.slug_state_moved` nennen,
@@ -6735,7 +6735,7 @@ Chat-Route und AutoFix) lässt pro Draft genau einen laufenden Turn zu.
   Bereits gemeldete Patches und Tool-Ergebnisse gehen noch raus, dann
   `error builder.turn_stopped`. Ein gestoppter Turn schreibt keinen
   Assistant-Eintrag. Der Helfer hält über `AskOptions.signal`
-  (harness-orchestrator) an der nächsten Grenze an: `LocalHelper` vor jedem
+  (harness-agent-runtime) an der nächsten Grenze an: `LocalHelper` vor jedem
   Model-Call und vor dem Tool-Dispatch, der CLI-Helfer vor dem Re-Prompt.
   Ein laufender Model-Call läuft aus, kann den Draft aber nicht mehr ändern.
 - **Timeout.** Chat- und AutoFix-Turns brechen nach dem Turn-Budget über
@@ -6768,7 +6768,7 @@ Tests: `test/builder/draftTurnLock.test.ts`, `test/builder/builderAgentStop.test
   und Diagrams legen Ausgaben unter der Turn-ID ab, der Sink (im Turn-Kontext aufgerufen) leert
   nur den eigenen Turn. Vertrag dokumentiert an `NativeToolAttachmentSink`. Seit #2303 leert
   auch ein CLI-Turn die Sinks (`CliChatAgentDeps.drainTurnAttachments` →
-  `Orchestrator.drainCliTurnAttachments`, im erfassten Turn-Kontext) und liefert die Dateien am
+  `AgentRuntime.drainCliTurnAttachments`, im erfassten Turn-Kontext) und liefert die Dateien am
   `done`-Event aus.
 - **Signierte Links routengebunden (#1979, ADR-0176).** HMAC über `<route prefix><key>.<exp>`,
   Router prüfen ihr Key-Layout.
@@ -6839,7 +6839,7 @@ Kein Auflisten, keine Namenssuche, kein Graph-Aufruf.
 - **Log:** eine Zeile je Aufruf: Plugin, Anzahl, Zähler je Ergebnis, Tagesstand. Keine Adressen.
 - **Absender des Turns:** `currentTurnPerson()` liest den Personenschlüssel aus dem Kernel-Record
   des Turns (`AgentTurnIdentity.directoryPersonKey`, gesetzt aus `resolveTurnOwnerIdentity` in
-  beiden `openAgentTurn`-Pfaden des Orchestrators; ADR-0409) — nie aus dem Turn-Scope und nie aus
+  beiden `openAgentTurn`-Pfaden der Agentenlaufzeit; ADR-0409) — nie aus dem Turn-Scope und nie aus
   `callerUserRef`. Das Feld steht bewusst nicht in `TURN_IDENTITY_FIELDS`: `scopeWithIdentity`
   kopiert nur diese Felder, ein Plugin-Scope kann den Schlüssel weder setzen noch lesen.
   `undefined` außerhalb eines Turns, nach dessen Ende, ohne Erklärung, für eine nicht aktive
@@ -6868,7 +6868,7 @@ Kein Auflisten, keine Namenssuche, kein Graph-Aufruf.
   stündlicher Sweep, `declaration.ts` Manifest, `mediaSignature.ts` PDF/JPEG/PNG/GIF/HEIC).
   Die Reichweite kommt aus dem Kernel-Register des offenen Turns
   (`AgentTurnIdentity.uploadTurn`, gesetzt in `openAgentTurn` über
-  `harness-orchestrator/src/uploadTurnFacts.ts`, nur für Turns mit Kanal-Identität, nicht
+  `harness-agent-runtime/src/uploadTurnFacts.ts`, nur für Turns mit Kanal-Identität, nicht
   unbeaufsichtigt, keine Konsultation, keine Engine-Runde), nie aus dem Plugin-Scope. Zusätzlich
   braucht der Turn die Kernel-Attestierung (`attestedChannelTurn.ts`): Der Dispatcher attestiert
   seine Turns, die `chatAgent@1`-Fassade nur Turns, die ein Kanal-Plugin für seinen eigenen Kanal
@@ -6939,8 +6939,8 @@ Tools zu nutzen. Funktionierte on first try.
 
 ### Zwei Memory-Typen
 
-1. **Orchestrator-Memory** — das Anthropic-eigene `memory_20250818`-Tool.
-   Der Orchestrator nutzt ein **virtuelles `/memories`-Verzeichnis**,
+1. **Agent-runtime-Memory** — das Anthropic-eigene `memory_20250818`-Tool.
+   Die Agentenlaufzeit nutzt ein **virtuelles `/memories`-Verzeichnis**,
    dessen Inhalt physisch auf der Middleware liegt (nicht bei Anthropic).
 2. **Session-Transkript** — vom `SessionLogger` geschrieben, *nicht* vom
    Modell. Jeder abgeschlossene Turn wird an eine tagesweise `.md`-Datei
@@ -6972,7 +6972,7 @@ URL-encoded-`..`-Schutz). Austauschbar gegen Postgres/S3 ohne
 Call-Site-Änderung. Diese Abstraktion kostet fast nichts und macht
 spätere Migrationen trivial.
 
-### Namespace-Konventionen (im Orchestrator-System-Prompt festgeschrieben)
+### Namespace-Konventionen (in der Agentenlaufzeit-System-Prompt festgeschrieben)
 
 - `/memories/_rules/` — **Gepflegte Regeln aus dem Repo.** Wird beim
   Startup aus `middleware/seed/memory/_rules/` kopiert. Modus `missing`
@@ -7038,7 +7038,7 @@ den Knowledge-Graph brauchen wir die strukturierten IDs aber permanent.
    jede gefundene Ref wird auf `entityRefBus.publish(ref)` gesetzt.
 2. **Tagging:** `bus.publish` liest `turnContext.current()` und emittiert
    `{ ref, turnId }`.
-3. **Collect:** Der Orchestrator ruft `bus.beginCollection(turnId)` am
+3. **Collect:** Die Agentenlaufzeit ruft `bus.beginCollection(turnId)` am
    Turn-Start — der resultierende Listener filtert hart auf genau dieses
    Turn-Id.
 4. **Drain:** Am Turn-Ende (oder im `finally`) `collection.drain()`, und
@@ -7051,8 +7051,8 @@ den Knowledge-Graph brauchen wir die strukturierten IDs aber permanent.
 - **Datei:** `services/turnContext.ts`
 - **Warum ALS:** die Alternative wäre, turnId durch alle Funktions-
   signaturen zu schleifen — unzumutbar bei 4–5 Hops.
-- **`run(turnId, fn)`** — für `orchestrator.chat()` (normale async fn).
-- **`enter(turnId)`** — für `orchestrator.chatStream()`. ALS.run ist
+- **`run(turnId, fn)`** — für `agentRuntime.chat()` (normale async fn).
+- **`enter(turnId)`** — für `agentRuntime.chatStream()`. ALS.run ist
   inkompatibel mit Async-Generators (kann nicht um `yield` herum), daher
   `enterWith`. Scope endet mit dem HTTP-Request-Resource-Lifecycle.
 - **Filter per turnId** schützt gegen Cross-Contamination bei parallelen
@@ -7132,8 +7132,8 @@ Siehe `docs/security-architecture.md` §10.
 - `find_entity` (`name_contains`, `model`, `limit`)
 - `session_summary` (`scope`)
 
-Wird vom Orchestrator aufgerufen, wenn der User auf prior art verweist.
-End-to-End verifiziert: der Orchestrator nutzt das Tool von selbst, ohne
+Wird von der Agentenlaufzeit aufgerufen, wenn der User auf prior art verweist.
+End-to-End verifiziert: die Agentenlaufzeit nutzt das Tool von selbst, ohne
 dass man ihn zwingt. `find_entity` (und das Helfer-Tool `query_graph`)
 bleiben bei `name_contains`, also einer Substring-Suche.
 
@@ -7214,7 +7214,7 @@ migrations/0029_datasets.sql`); pro Dataset genau EIN `Dataset`-Graph-Node
   keine fabrizierten Totals.
 - **Import:** `POST /api/v1/datasets` (multipart CSV, `src/routes/
   datasets.ts`) sowie automatisch bei CSV-Chat-Attachments
-  (`attachmentExtract.ts`'s `isCsvAttachment` branch in `orchestrator.ts`'s
+  (`attachmentExtract.ts`'s `isCsvAttachment` branch in `agentRuntime.ts`'s
   `ingestAttachments` — ersetzt den bisherigen 20.000-Zeichen-Text-Cutoff
   für CSVs).
 - **Privacy:** jede importierte Zeile läuft vor dem Schreiben durch den
@@ -7285,14 +7285,14 @@ produziert, Skill selbst anpassen.
 ### Cross-Referenz: `query_dataset` (#430) ist kein Skill
 
 AGENTS.md's Doku-Regel ordnet "Neue Route / Tool / Helfer" §3 **und**
-§8 zu. #430's `query_dataset`-Tool ist ein natives Orchestrator-Tool ohne
+§8 zu. #430's `query_dataset`-Tool ist ein natives Agent-runtime-Tool ohne
 eigenen `skills/<name>/SKILL.md`-Ordner — es gehört also inhaltlich nicht
 in "Aktuelle Skills" oben. Referenz statt Duplikat: volle Doku in §3
 ("Dataset-Routen + `query_dataset`-Tool") und §7 (Knowledge-Graph-Schicht).
 
 ### Cross-Referenz: `get_chat_participants` (#1108) ist kein Skill
 
-Ebenfalls ein natives Orchestrator-Tool ohne eigenen
+Ebenfalls ein natives Agent-runtime-Tool ohne eigenen
 `skills/<name>/SKILL.md`-Ordner. Volle Doku in §3
 ("`get_chat_participants` — per-Turn-Roster-Gating"): das Tool wird nur auf
 Turns angeboten, die einen Roster-Provider führen, und liefert bei
@@ -7330,7 +7330,7 @@ npm test         # alles
 ### Was **nicht** abgedeckt ist
 
 - `LocalHelper.ask` (Tool-Loop) — würde Anthropic-Mock brauchen
-- `Orchestrator.chat/chatStream` — selbes Thema
+- `AgentRuntime.chat/chatStream` — selbes Thema
 - `OdooClient` (JSON-RPC + Auth) — würde HTTP-Mock oder Vitest brauchen
 - `ConfluenceClient` — selbes
 - Teams-Route — botbuilder-Mock
@@ -7461,14 +7461,14 @@ AGENTS.md jede Env-Variable an einer Stelle dokumentiert haben will:
 
 ### Privacy-Shield-Klammer
 
-Wird vom Dispatch-Hook des Orchestrators gelesen
+Wird vom Dispatch-Hook der Agentenlaufzeit gelesen
 (`resolveEffectivePrivacyMode()` in `@idaria/plugin-api`, `privacyMode.ts`),
 nicht über `config.ts`. Seit 2026-10-01 auch in `.env.example` dokumentiert,
 weil das README die Variable nennt.
 
 | Variable | Wirkung |
 |---|---|
-| `IDARIA_PRIVACY_FORCE_SHIELDED` | Genau `true` klemmt jedes Tool-Plugin auf `shielded`, egal was in seinem `_privacy_mode` steht (`bypass`/`per_tool` und der Privacy-Bypass eines MCP-Servers, `mcpPrivacyBypass.ts`, wirken dann für das Ergebnis, das das Modell bekommt, nicht). Jeder andere Wert ist wirkungslos. Erfasst ist auch die MCP→Knowledge-Graph-Ingestion (Epic #459, `Orchestrator.dispatchTool`): Jede Stelle, die das Bypass-Flag eines MCP-Servers liest, entscheidet über `isMcpServerBypassInForce` (Flag → `resolveEffectivePrivacyMode`), also speichert ein Server mit `kgIngest` und `privacyBypass` mit Klammer nur die wertfreie Form-Notiz (`mcpObservationDigest`) statt bis zu 8.000 Zeichen des Rohergebnisses. Ändert nur die Moduswahl: die Ausnahmen aus `docs/security-architecture.md` §6f (intern-exempte Tools, Control-Flow, Prompt-Text samt vom Channel wiederholtem Verlauf, Modellaufrufe außerhalb des Privacy-Handles) bleiben. Schaltet kein Prompt-Masking ein (`mask_user_prompt` bleibt eine Einstellung des Privacy-Shield-Plugins, Default aus). Fail-closed (#1535): Läuft kein `privacy.redact@1`-Provider, wird jeder Chat-Turn mit einer Absage beantwortet statt ungeschützt zu laufen (`PrivacyShieldRequiredError`); Turns auf dem Abo-CLI-Provider (`claude-cli`) laufen seit ADR-0195 mit eigenem Privacy-Handle und werden nur abgelehnt, wenn keins gebaut werden kann (kein Guard aktiv). Instanz, Admin-UI und Store laufen weiter, damit der Guard repariert werden kann. |
+| `IDARIA_PRIVACY_FORCE_SHIELDED` | Genau `true` klemmt jedes Tool-Plugin auf `shielded`, egal was in seinem `_privacy_mode` steht (`bypass`/`per_tool` und der Privacy-Bypass eines MCP-Servers, `mcpPrivacyBypass.ts`, wirken dann für das Ergebnis, das das Modell bekommt, nicht). Jeder andere Wert ist wirkungslos. Erfasst ist auch die MCP→Knowledge-Graph-Ingestion (Epic #459, `AgentRuntime.dispatchTool`): Jede Stelle, die das Bypass-Flag eines MCP-Servers liest, entscheidet über `isMcpServerBypassInForce` (Flag → `resolveEffectivePrivacyMode`), also speichert ein Server mit `kgIngest` und `privacyBypass` mit Klammer nur die wertfreie Form-Notiz (`mcpObservationDigest`) statt bis zu 8.000 Zeichen des Rohergebnisses. Ändert nur die Moduswahl: die Ausnahmen aus `docs/security-architecture.md` §6f (intern-exempte Tools, Control-Flow, Prompt-Text samt vom Channel wiederholtem Verlauf, Modellaufrufe außerhalb des Privacy-Handles) bleiben. Schaltet kein Prompt-Masking ein (`mask_user_prompt` bleibt eine Einstellung des Privacy-Shield-Plugins, Default aus). Fail-closed (#1535): Läuft kein `privacy.redact@1`-Provider, wird jeder Chat-Turn mit einer Absage beantwortet statt ungeschützt zu laufen (`PrivacyShieldRequiredError`); Turns auf dem Abo-CLI-Provider (`claude-cli`) laufen seit ADR-0195 mit eigenem Privacy-Handle und werden nur abgelehnt, wenn keins gebaut werden kann (kein Guard aktiv). Instanz, Admin-UI und Store laufen weiter, damit der Guard repariert werden kann. |
 
 **Sichtbarkeit (#1508, #1507).** `GET /api/v1/admin/runtime/privacy-posture`
 (hinter `requireAuth`, nicht in `/health`) liefert
@@ -7506,9 +7506,9 @@ mit Eigentümer fällt nie auf den Helfer-Owner durch.
 **Restlecks S2-N15 (#1534, #1535, #1536).** Unter einem Shield (Provider läuft
 oder `IDARIA_PRIVACY_FORCE_SHIELDED`) verweigern beide Memory-Namespacer
 `/memories/sessions/` (`SHIELDED_SEGMENTS`, Prädikat `shieldActive` aus
-`buildOrchestrator` über `MemoryBinder`), weil die Transkripte echte Werte
+`buildAgentRuntime` über `MemoryBinder`), weil die Transkripte echte Werte
 tragen. `privacyPolicy.ts` (`isPrivacyForceShielded`) liefert die Policy für
-den Fail-Closed-Turn (`Orchestrator.shieldRequiredButMissing` vor dem
+den Fail-Closed-Turn (`AgentRuntime.shieldRequiredButMissing` vor dem
 Screening-Gate in `runTurnCore`/`chatStream`, `CliChatAgent.refusedByPolicy`).
 Abgeleitetes: `excludeUnprotected` auf MK-, Excerpt- und Plan-Suche
 (plugin-api 1.39.0), in beiden Backends über Property-Stempel oder
@@ -7520,14 +7520,14 @@ den statischen Fallback (`composeSkeleton({ skipModel })`), und
 `createJobPrivacy` verweigert Memory-Jobs ohne Guard unter der Policy.
 
 **Vorbestehende Lecks S2-N16 (#1540).** Canvas-Skeleton maskiert mit laufendem
-Guard über `openStoredTextScope` (`idaria-ui-orchestrator/src/skeletonPrivacy.ts`,
+Guard über `openStoredTextScope` (`@idaria/ui-orchestrator/src/skeletonPrivacy.ts`,
 Fallback-Skeleton, wenn das nicht geht). Der Significance-Scorer bekommt
 `privacy: outsideTurnPrivacy` (Live-Capture, `bulkPromotion`, Scratch-Reaper);
 ein verweigerter Lauf wirft. Notizen aus ungeschützten Turns tragen
-`<!-- idaria:unprotected -->` (`noteProvenance.ts` in orchestrator-extras);
+`<!-- idaria:unprotected -->` (`noteProvenance.ts` in agent-runtime-extras);
 die Namespacer stempeln beim Schreiben und verweigern beim Lesen unter Shield,
 wenn der Turn ein Privacy-Handle hat (`NoteProvenance`, Produktion:
-`TURN_NOTE_PROVENANCE` aus `buildOrchestrator` über `MemoryBinder`; ohne
+`TURN_NOTE_PROVENANCE` aus `buildAgentRuntime` über `MemoryBinder`; ohne
 Injektion wird nichts gestempelt). `promoteRuleFileToDurable` und der
 Scratch-Reaper übernehmen den Marker als `unprotected`-Stempel.
 `ctx.knowledgeGraph.getNeighbors` filtert unter Handle
@@ -7537,7 +7537,7 @@ Scratch-Reaper übernehmen den Marker als `unprotected`-Stempel.
 Builder-Preview-Chat unter `IDARIA_PRIVACY_FORCE_SHIELDED` verweigert
 (`builder.privacy_shield_required`). Unter Shield verweigern die Namespacer
 auch den physischen Plugin-Memory-Baum
-`/memories/orchestrators/<slug>/plugins/` (`SHIELDED_PHYSICAL`); `delete`/`rename`
+`/memories/private/<slug>/plugins/` (`SHIELDED_PHYSICAL`); `delete`/`rename`
 dieses Baums und eines gebundenen Roots (`/memories`, `~team`, `~agent`) verweigern
 sie immer, auch ohne Shield (#1828). Offen:
 Backfill für Altbestände ohne Flag (§13).
@@ -7559,8 +7559,8 @@ Gelesen vom `@idaria/sandbox`-Package (`resolveSandboxResourceLimits()` in
 in dem Agent-Code läuft (Sandbox des `execute`-Tools und per `publish`
 veröffentlichte Apps), also nur, wenn `sandbox_execute_enabled` bzw.
 `sandbox_publish_enabled` an ist. Reihenfolge je Wert wie bei OM-104:
-Orchestrator-Setup-Feld > ENV > Default. Die Setup-Felder sind Plugin-Konfiguration
-(`manifest.yaml` des Orchestrators), keine Env-Variablen.
+Agent-runtime-Setup-Feld > ENV > Default. Die Setup-Felder sind Plugin-Konfiguration
+(`manifest.yaml` der Agentenlaufzeit), keine Env-Variablen.
 
 | Variable | Setup-Feld | Default | Wirkung |
 |---|---|---|---|
@@ -7638,8 +7638,8 @@ Setup-Felder, nicht mehr die Env.
 # Required
 ANTHROPIC_API_KEY
 # Core
-ORCHESTRATOR_MODEL=claude-opus-4-7
-ORCHESTRATOR_MAX_TOKENS=32000   # inkl. Thinking
+AGENT_RUNTIME_MODEL=claude-opus-4-7
+AGENT_RUNTIME_MAX_TOKENS=32000   # inkl. Thinking
 MAX_TOOL_ITERATIONS=12
 # Helpers
 HELPER_MODEL=claude-opus-4-7     # kann auf haiku/sonnet runter
@@ -7752,7 +7752,7 @@ PORT=3979
 
 ### Package-lokale Env-Variablen (`IDARIA_*`, ohne zod-Schema)
 
-Das `harness-orchestrator`-Package importiert `config.ts` **nicht**; seine
+Das `harness-agent-runtime`-Package importiert `config.ts` **nicht**; seine
 Optionen laufen als `IDARIA_*`-Env mit Modul-Konstante als Default und werden
 pro Aufruf aufgelöst (Änderung greift ohne Restart):
 
@@ -7824,7 +7824,7 @@ Antwort restauriert. Zwei Detektor-Tiers:
   spricht den GLiNER-Inference-Sidecar `middleware/sidecars/pii-detector/`
   über `POST /detect` an. Injection über den bestehenden
   `createPrivacyShieldService({c1Detector})`-Slot — **keine** Änderungen an
-  `service.ts` / Orchestrator; `promptMask.ts` wurde nur durch den
+  `service.ts` / AgentRuntime; `promptMask.ts` wurde nur durch den
   Overlap-Remainder-Fix (`6b42c6c`, siehe unten) angepasst.
 
 Konfiguration (live pro Call aufgelöst, kein Restart nötig): Setup-Field
@@ -7876,8 +7876,8 @@ gepostet sein.
 
 ### 10.x Setup-Felder der KI-Kennzeichnung (Epic #642 / #644)
 
-Plugin-Setup-Felder des Orchestrators, **keine** Env-Variablen — gelesen in
-`resolveAiDisclosureSetup` (`packages/harness-orchestrator/src/plugin.ts`):
+Plugin-Setup-Felder der Agentenlaufzeit, **keine** Env-Variablen — gelesen in
+`resolveAiDisclosureSetup` (`packages/harness-agent-runtime/src/plugin.ts`):
 
 | Feld | Werte | Wirkung |
 |---|---|---|
@@ -7904,10 +7904,10 @@ Boot-Warnung und Dashboard-Hinweis **nur** bei Abweichung vom Auslieferungszusta
 
 ### 10.x Antwortsprache (`answer_language`, #1992, ADR-0220)
 
-Plugin-Setup-Feld des Orchestrators (enum `de`/`en`/`fr`/`es`/`it`/`nl`/`pl`,
+Plugin-Setup-Feld der Agentenlaufzeit (enum `de`/`en`/`fr`/`es`/`it`/`nl`/`pl`,
 Default `de`), gelesen in `plugin.ts` über `parseAnswerLanguage`
-(`packages/harness-orchestrator/src/answerLanguage.ts`) und wie
-`answer_verbosity` über `OrchestratorDeps.answerLanguage` an jeden Agenten
+(`packages/harness-agent-runtime/src/answerLanguage.ts`) und wie
+`answer_verbosity` über `AgentRuntimeDeps.answerLanguage` an jeden Agenten
 gereicht. Die Regel im System-Prompt (`buildAnswerLanguageRule`): Antwort in der
 Sprache der letzten Nutzernachricht; lässt sie keine erkennen, die Sprache des
 bisherigen Gesprächs; ohne Gespräch die Rückfallsprache dieses Felds.
@@ -7916,10 +7916,10 @@ Rückfallsprache, also ein Prompt-Cache-Key pro Installation.
 
 ### 10.x Antwortumfang (`answer_verbosity`)
 
-Plugin-Setup-Feld des Orchestrators, gelesen in `plugin.ts` über
-`parseAnswerVerbosity` (`packages/harness-orchestrator/src/answerVerbosity.ts`)
-und über `OrchestratorDeps.answerVerbosity` an **jeden** per
-`buildOrchestratorForAgent` gebauten Agenten gereicht (Haupt-Agent und
+Plugin-Setup-Feld der Agentenlaufzeit, gelesen in `plugin.ts` über
+`parseAnswerVerbosity` (`packages/harness-agent-runtime/src/answerVerbosity.ts`)
+und über `AgentRuntimeDeps.answerVerbosity` an **jeden** per
+`buildAgentRuntime` gebauten Agenten gereicht (Haupt-Agent und
 Registry-Agenten teilen den Installationswert).
 
 | Wert | Vertrag im System-Prompt |
@@ -7932,7 +7932,7 @@ Registry-Agenten teilen den Installationswert).
 
 Drei Eigenschaften sind load-bearing:
 
-- **Prompt-Vertrag, kein Token-Limit.** `orchestrator_max_tokens` ist nach unten
+- **Prompt-Vertrag, kein Token-Limit.** `max_tokens` ist nach unten
   auf den Default begrenzt und würde ohnehin mitten im Satz abschneiden. Der
   Block sagt, was die Antwort enthält — und dass Fach-Agenten-Ergebnisse
   Rohmaterial sind, das verdichtet und nicht nacherzählt wird.
@@ -7954,7 +7954,7 @@ ADR-0216 mit optionalem `expected_revision`: veraltete Revision → `409
 identity_revision_conflict`, nichts geschrieben; die Web-UI sendet es immer) mit
 zod-Enum, Store `agentIdentityStore.ts`. Der Registry-Join
 (`AGENT_SELECT` → `identity_verbosity` → `AgentRow.answerVerbosity`) reicht ihn
-als `AgentRuntimeConfig.answerVerbosity` an `buildOrchestratorForAgent`, wo er
+als `AgentRuntimeConfig.answerVerbosity` an `buildAgentRuntime`, wo er
 `deps.answerVerbosity` **ersetzt** (Slot, kein Layer) — es landet immer genau
 ein Block im Prompt. Ein Agent auf `standard` schaltet den Installationswert
 für sich ab. Eine Änderung ist ein Rebuild-Grund (`identity_verbosity` in
@@ -8154,7 +8154,7 @@ not taken as returned: …`). Die eingebaute Pipeline ist davon nicht betroffen.
 **Zuordnung zum Turn (#1571).** `fact_check_verdicts.run_id` und
 `fact_check_contradictions.run_id` tragen die Turn-ID des ersten Durchlaufs des
 Requests — denselben Schlüssel wie `turn_receipts.turn_id` —, `agent` die
-`agentId` des Orchestrators. Die Modell-Calls der Faktenprüfung laufen in
+`agentId` der Agentenlaufzeit. Die Modell-Calls der Faktenprüfung laufen in
 `runWithUsageContext` (`@idaria/usage-telemetry`), ihre `token_usage`-Zeilen
 (`source = 'fact-check'`) tragen dieselbe `turn_id`. Die Server-Logzeilen
 (`[fact-check/service] … run=<uuid> turn=<turnId>`) nennen beide IDs. Die
@@ -8221,7 +8221,7 @@ degradiert markiert und darf von keinem Consumer als Antwort gerendert werden:
 - `degraded: true`, `committedTools: string[]` (deduplizierte Tool-**Namen** in
   Commit-Reihenfolge, **keine** Call-Anzahl) und `correlationId` — derselbe
   Token wie im `error`-Zweig (#641) und in der Logzeile
-  `[orchestrator] turn failed (correlationId=…)`.
+  `[agent-runtime] turn failed (correlationId=…)`.
 - `runTrace.status` ist `'error'`. `RunStatus` bleibt binär (`'success' |
   'error'`, doppelt deklariert in `@idaria/channel-sdk` und `@idaria/plugin-api`,
   persistiert am KG-Run-Node) — die Degradations-Nuance liegt am Event, nicht in
@@ -8267,12 +8267,12 @@ endet auf dieselben drei Arten wie der Stream:
 | Tool committet, später Throw | `done` mit `degraded`, `committedTools`, `correlationId` | `SemanticAnswer` mit denselben Feldern; `text` = lokalisierte Notiz (`expandDegradedResult`), persistiert der Marker |
 | Fehlgeschlagen, nichts committet | `error` mit `correlationId` und neu `stage` | wirft `ChatTurnError` (`code: 'idaria.chat_turn_error'`, `correlationId`, `stage`) |
 
-- **Ein Builder für beide Pfade:** `Orchestrator.degradedTurnResult` (Marker,
+- **Ein Builder für beide Pfade:** `AgentRuntime.degradedTurnResult` (Marker,
   Session-Log-Zeile `emergency done`, `runTrace.status: 'error'`). Der
   Nicht-Stream-Loop sammelt `committedToolNames` wie der Stream.
 - **`ChatTurnError`** entsteht genau einmal, in `runTurnCore` um den ganzen
   Turn (auch Screening, Privacy-Handle, Trace-Owner vor dem Turn-Scope) und
-  in `chat()` um die Auslieferung (`failedTurnError`): Logzeile `[orchestrator] turn failed (correlationId=…)` mit
+  in `chat()` um die Auslieferung (`failedTurnError`): Logzeile `[agent-runtime] turn failed (correlationId=…)` mit
   dem Original, `message` ist ein fester Satz mit Stufe und Referenz, das
   Original liegt nur in `cause`. Nicht gewrappt: `ToolReplayAbortError`,
   `PromptMaskBlockedError`, `PrimaryModelUnavailableError` und ein schon
@@ -8308,7 +8308,7 @@ endet auf dieselben drei Arten wie der Stream:
   (`cliTurnFailure.ts`, `committingDispatch`, äußerste Hülle), nicht erst, wenn
   die CLI das `tool_result` druckt. Scheitert der Turn danach, endet
   `runLifecycle` mit einem degradierten `done` (lokalisierte Notiz, Marker-Zeile
-  über `recordDegradedTurn` → `Orchestrator.recordCliDegradedTurn`, Session-Log
+  über `recordDegradedTurn` → `AgentRuntime.recordCliDegradedTurn`, Session-Log
   `cli emergency done`, ohne Fakten/Excerpt/Hooks; `runTrace.error` nur erste
   Zeile, max. 300 Zeichen); sonst wirft `chat()` `ChatTurnError` mit der
   CLI-Turn-Id als Referenz. Ein Bridge-Call, der beim Abbruch noch läuft, wird
@@ -8322,7 +8322,7 @@ endet auf dieselben drei Arten wie der Stream:
   Turn eines CLI-Helfer (`createCliHelper`) geht als Tool-Ergebnis „did
   not finish … already ran: … Do not ask it to repeat them“ an das rufende
   Modell (kein `Error:`-Ergebnis, kein Re-Prompt).
-- **`error.message` des Streams ist öffentlich:** Orchestrator und CLI setzen
+- **`error.message` des Streams ist öffentlich:** Agent runtime und CLI setzen
   `composeTurnFailedText(locale, stage, correlationId)` (DE/EN, „Deine Anfrage
   ist fehlgeschlagen. Es wurde keine Aktion abgeschlossen.“ + Stufen-Satz +
   „Referenz: …“), nie den geworfenen Text. Das Original hängt serverseitig am
@@ -8330,7 +8330,7 @@ endet auf dieselben drei Arten wie der Stream:
   `JSON.stringify` lässt ihn weg, Spread behält ihn), daraus liest
   `routes/chat.ts` die Status-Karte (Klasse `cli_timeout`/`cli_incompatible`
   bleibt erkennbar; `classifyTurnError` prüft die Klasse am `cause`). Das
-  degradierte `done` des Orchestrators geht ohne `runTrace.error` hinaus.
+  degradierte `done` der Agentenlaufzeit geht ohne `runTrace.error` hinaus.
   Fängt eine Route selbst einen Fehler (außerhalb des Turns: `/api/chat`,
   `/api/chat/stream`, NDJSON-API `chatRouter.ts`), antwortet sie mit dem festen
   Satz eines `ChatTurnError`, neu gebaut nur aus Stufe und Referenz (ein
@@ -8383,14 +8383,14 @@ rückwärtskompatibel. Vollständige Darstellung samt Grenzen:
 [`ai-act-transparency.md`](ai-act-transparency.md).
 
 Eine Fast-Lane-Antwort (#1876) trägt dieselbe Kennzeichnung wie jede andere
-Antwort des Agenten (`Orchestrator.discloseCliAnswer`: gleiche Auflösung pro
+Antwort des Agenten (`AgentRuntime.discloseCliAnswer`: gleiche Auflösung pro
 Turn, gleiche Faltung beim ersten Turn); der gestreamte Delta bleibt ohne
 Faltung, die Kennzeichnung kommt über `done.aiDisclosure` bzw.
 `SemanticAnswer.aiDisclosure`.
 
 **Contract-Erweiterung — Daten-Seitenkanal (#2085, Spec 2042 §5.13).** Zeilen,
 die `deliver_data` während des Turns liefert, sammelt der `TurnDataCollector`
-(`harness-orchestrator/src/turnDataCollector.ts`, einer pro fact-check-gebundener
+(`harness-agent-runtime/src/turnDataCollector.ts`, einer pro fact-check-gebundener
 Anfrage, damit ein Wiedereintritt die Tabelle behält; höchstens 5 Tabellen pro
 Antwort). Sie landen als `data` (`TableData`) auf `ChatTurnResult`, `done`
 (`attachSideChannelData` in `discloseDoneEvent`) und `SemanticAnswer`. `text`
@@ -8414,7 +8414,7 @@ noch in `resultText` packt. Wer neue `v4_*`-Ergebnisse baut: echte Werte nie
 in `resultText`.
 
 **Contract-Erweiterung — `answerSource` (#1105).** Wenn Privacy Shield v4 die
-Antwort serverseitig rendert (`v4_render_answer`), tauscht der Orchestrator den
+Antwort serverseitig rendert (`v4_render_answer`), tauscht die Agentenlaufzeit den
 gerenderten Text kurz vor dem `done`-Event in `answer` — die zuvor als
 `text_delta` gestreamten Modell-Tokens sind dann veraltet. Damit die beiden
 dokumentierten Lesarten (Deltas konkatenieren vs. `done.answer`) nicht
@@ -8443,10 +8443,10 @@ interniert, sondern als Text an das Modell gegeben — sonst sah das Modell den
 Fehler nie und ein späteres Render materialisierte ihn als Daten. Nicht
 interniert heißt seit dem Tool-Error-Fix nicht ungeprüft (siehe den Absatz
 „Tool-Fehler an den Dispatch-Nähten“ unten).
-#1105 schloss die beiden Nähte seiner Repros (`Orchestrator.dispatchTool`,
+#1105 schloss die beiden Nähte seiner Repros (`AgentRuntime.dispatchTool`,
 `ToolDispatchService.afterDispatch`), **#1097** die restlichen zwei:
 `LocalHelper.dispatch` (Fehler eines Tools *innerhalb* eines Helfer) und
-`Orchestrator.guardReplayResult` (fehlgeschlagener MCP-Input-Replay — der
+`AgentRuntime.guardReplayResult` (fehlgeschlagener MCP-Input-Replay — der
 `McpManager` wirft nie, er liefert einen `Error: …`-String). Alle vier Guards
 sitzen an derselben Stelle: nach Intern-Exemption-Allowlist und Operator-Bypass,
 vor dem Internieren — und konsultieren **ein** Prädikat,
@@ -8472,7 +8472,7 @@ Präfix; an den Nähten entscheidet es nichts mehr.
 
 Ein **gerenderter Fehler** wird als solcher markiert —
 `PrivacyRenderedAnswer.isError` (entschieden an der Quell-Zelle: ein Dataset
-aus genau einer Control-Flow-Zelle), vom Orchestrator als
+aus genau einer Control-Flow-Zelle), von der Agentenlaufzeit als
 `answerIsError: true` auf beide Antwortpfade gelegt (siehe §11-Kontrakt). Der
 **Shape-Classifier bleibt unverändert**: eine Ausnahme für 1×1-`Error:`-Skalare
 wäre ein Klartext-Kanal, weil Verben abgeleitete Datasets neu klassifizieren
@@ -8487,7 +8487,7 @@ Herkunft:
 - **Geworfen** (`withholdThrownToolError`): das Modell bekommt nur die
   Withheld-Notice ``Error: tool `<name>` failed with <Klasse> (code <code>)
   [ref <ref>] …`` — Klassenname und bereinigter Code (`describeThrownError`,
-  `@idaria/plugin-api`), nie die Message. `Orchestrator.dispatchTool` rejected
+  `@idaria/plugin-api`), nie die Message. `AgentRuntime.dispatchTool` rejected
   dafür nie mehr (auch nicht bei `IDARIA_TOOL_DISPATCH_TIMEOUT_MS=0`); die
   Rejection-Zweige beider Loops sind nur noch Backstops mit derselben Notice.
   `ToolDispatchService.thrownResult` ersetzt das frühere `maskErrorText`
@@ -8603,7 +8603,7 @@ Auslieferungs-Gate (`factCheckDelivery.ts`, Regeln und Grenzen in
   `done.answer` (ohne gefalteten KI-Kennzeichnungsblock) direkt vor `done`
   raus, `done` mit `factCheck` (dasselbe Summary wie das folgende
   `factCheck`-Event): `…, text_delta(done.answer), done{fact check}, fact check`.
-  Grund: der Orchestrator streamt jede Modellantwort live und verwirft sie
+  Grund: die Agentenlaufzeit streamt jede Modellantwort live und verwirft sie
   ggf. danach (#332-L3-Eskalation, File-Retry: `textParts.length = 0`) — die
   verworfene Antwort steht in den Deltas, nicht in `done.answer`, und das
   Urteil gilt nur `done.answer`.
@@ -8666,7 +8666,7 @@ Auslieferungs-Gate (`factCheckDelivery.ts`, Regeln und Grenzen in
   (bis Satz- oder Listenende) ein bekanntes System nennt, für das der Agent
   kein Werkzeug hat (`KNOWN_SYSTEMS`: Mail, Kalender, Lohn, Rechner,
   Internet, Telefon, Bank, ERP/Odoo, HR, Wiki, Jira, CRM — gegen `FactCheckInput.offeredToolNames` aus
-  `Orchestrator.offeredToolNames()`), und keines, das er hat. Nennt er nichts,
+  `AgentRuntime.offeredToolNames()`), und keines, das er hat. Nennt er nichts,
   ein Pronomen oder ein gehaltenes System: weiter zurückgehalten.
   „konnte nicht laden“, Zugriffsereignisse, Absenz und Bitte um Wiederholung
   unverändert),
@@ -8741,14 +8741,14 @@ Auslieferungs-Gate (`factCheckDelivery.ts`, Regeln und Grenzen in
   (`chatStreamEvents.ts`) und setzt `FactCheckBlockedNotice`
   (`chat.factCheckBlocked.*`) über die Notiz; der Server-Mirror
   (`MessageSchema`) behält beide Felder.
-- **Nicht abgedeckt:** der Abo-CLI-Runtime (`claude-cli`; `buildOrchestrator`
+- **Nicht abgedeckt:** der Abo-CLI-Runtime (`claude-cli`; `buildAgentRuntime`
   gibt den `CliChatAgent` vor dem Faktenprüfungs-Wrapper zurück) und Routinen (der
-  Routine-Runner ruft `runTurn` auf dem rohen Orchestrator). Persistenz
+  Routine-Runner ruft `runTurn` auf dem rohen AgentRuntime). Persistenz
   (Session-Log, KG-Turn, Auto-Promotion) passiert vor `done` — mit
   Request-Ledger erst nach dem Urteil, für den Lauf, über den es ging —, also
   auch für eine zurückgehaltene Antwort.
 
-`orchestrator.chatStream` ist ein Async-Generator. Text-Deltas stammen
+`agentRuntime.chatStream` ist ein Async-Generator. Text-Deltas stammen
 aus `anthropic.messages.stream` (nicht `.create`). Tool-Use-Deltas werden
 nicht weitergeleitet — stattdessen emittiert das `tool_use`-Event einmal
 den vollen Input, sobald der Content-Block schließt.
@@ -8782,7 +8782,7 @@ erweitert. Bestehende Channels sind unberührt — sie deklarieren die neue
 Noch **nicht** in diesem Schritt: Boot-Dispatch (`channel.dispatchService`),
 die Canvas-Sentinel-Extractoren (`_pendingCanvasTree` etc.), das
 `structured?`/`writeCapabilities`-Tool-Manifest und die zwei neuen Plugins
-(`idaria-ui-orchestrator`, `idaria-ui-channel`) — separate Folge-PRs.
+(`@idaria/ui-orchestrator`, `idaria-ui-channel`) — separate Folge-PRs.
 
 ---
 
@@ -8981,7 +8981,7 @@ abgelehnt (Helfer kriegt `Error: hr_red_line_field — field \`wage\``
   dafür seit #2423 `instance_default`, `kernel_capabilities` und `inactive_grants`), auf `idaria.byte5.net` nach dem Deploy prüfen, welche
   Grants der Instanz-Standard verliert, und sie auf einen benannten Agenten legen.
 
-- **`ctx.tools.invoke` nur innerhalb eines Grants (ADR-0393) — Reste:** (1) `ui-orchestrator`
+- **`ctx.tools.invoke` nur innerhalb eines Grants (ADR-0393) — Reste:** (1) `@idaria/ui-orchestrator`
   in `idaria-ui-support` nennt den Agenten des Canvas-Turns (`{ agentId }`) und wird
   veröffentlicht; bis dahin fehlen dem Canvas Fast-Lane, Refresh, Zeilendetails und native
   deterministische Aktionen. (2) Operator-Grant für Kernel-Capabilities ohne Agent (ADR-0407).
@@ -9083,10 +9083,10 @@ abgelehnt (Helfer kriegt `Error: hr_red_line_field — field \`wage\``
   `message_reference`, Telegram `reply_to_message`); bis dahin greift die Rückfrage mit
   Buchstaben (`1a`/`1b`).
 
-- **Agenten als virtuelle Mitarbeiter, kein Orchestrator (#2042), native
+- **Agenten als virtuelle Mitarbeiter, keine Agentenlaufzeit (#2042), native
   Moderatoren (#2043): Specs im Entwurf.** `specs/2042-agents-as-virtual-employees/`
   und `specs/2043-native-facilitators/` legen das Zielmodell fest: nur Agenten plus
-  eine deterministische Verwaltungsebene, kein Orchestrator-Agent, keine versteckten
+  eine deterministische Verwaltungsebene, keine Agentenlaufzeit-Agent, keine versteckten
   Helfer, kein Super-Agent ab Werk, Moderator als eigene Agent-Art statt Plugin.
   Ohne Kompatibilitätsschicht, weil es noch keine Kundeninstallationen gibt. Die
   Abschnitte dieses Dokuments zu Helfer, Arbeitsmodi und
@@ -9136,12 +9136,12 @@ abgelehnt (Helfer kriegt `Error: hr_red_line_field — field \`wage\``
   weg; die direkte Adressierung eines Agenten ersetzt sie. `#name Text` ist
   jetzt gewöhnlicher Text für den aktuellen Agenten — der Harness wertet
   keine Direktive mehr aus und dispatcht nichts selbst
-  (`test/orchestrator/hashNameIsOrdinaryText.test.ts`). Entfernt:
+  (`test/agentRuntime/hashNameIsOrdinaryText.test.ts`). Entfernt:
   `directLine.ts`, `directLineSticky.ts`, `executeDirectLine()` samt
-  Guarded-Note-Pass, die Orchestrator-Optionen `directLineMode` /
+  Guarded-Note-Pass, die Agent-runtime-Optionen `directLineMode` /
   `directLinePrefix` / `directLineSticky` / `directLineStickyStore`, die ENV
-  `ORCHESTRATOR_DIRECT_LINE_STICKY` und das Setup-Feld
-  `orchestrator_direct_line_sticky` (ein gesetzter Wert wird ignoriert), das
+  `AGENT_RUNTIME_DIRECT_LINE_STICKY` und das Setup-Feld
+  `agent_runtime_direct_line_sticky` (ein gesetzter Wert wird ignoriert), das
   persistierte `directLineSession` an Chat-Nachrichten (zod strippt es beim
   nächsten PUT). In `@idaria/channel-sdk` fallen `delegatedAnswer` und
   `directLineSession` an `SemanticAnswer`, `ChatTurnResult` und dem
@@ -9510,7 +9510,7 @@ laufen. Ein neuer Modellaufruf außerhalb des Turns gehört in §6f. Offen:
   `.csv` nicht mehr an. Der automatische Ingest der Nachricht schickte schon
   vorher keine Tabelle als `[attachment-content]`-Text: sie wird Dataset oder
   abgelehnt. Tests: `test/readAttachmentTabular.test.ts`,
-  `test/orchestrator/tabularUploadPrivacy.test.ts`.
+  `test/agentRuntime/tabularUploadPrivacy.test.ts`.
 - **Receipt-Verluste sichtbar machen.** `persistFailures` zählt nur im Prozess
   (`turnReceiptCounters()` in `src/receipts/store.ts`), kein Endpunkt meldet
   ihn. Ein werfendes `finalize()` zählt gar nicht (ein Turn, der wirft oder
@@ -9583,7 +9583,7 @@ laufen. Ein neuer Modellaufruf außerhalb des Turns gehört in §6f. Offen:
   Backfill (`bulkPromotion.ts`) und der Scratch-Promotion-Reaper.
 - **Provenienz-Backfill für Altbestände (#1540): erledigt, detektorbasiert.**
   `scripts/backfill-unprotected-provenance.ts --before <Deploy von #1587>`
-  (`runProvenanceBackfill` in orchestrator-extras) markiert Notizen, Prozesse,
+  (`runProvenanceBackfill` in agent-runtime-extras) markiert Notizen, Prozesse,
   Regel-Promotions und rohe MCP-Ergebnisse von vorher nur, wenn C0
   (Identitätsmuster) oder C1 (Personen, Adressen) anschlagen; der Rest bleibt
   lesbar. Dry-Run ohne `--apply`, Abbruch bei Detektorfehler. Offen: Turns von
@@ -9841,7 +9841,7 @@ Stand nach dem Fix „Tool-Fehler an den Dispatch-Nähten“ (§11,
   einer Exception oder der Withheld-Notiz endete — nahtübergreifend,
   `LocalHelper` behält zusätzlich seine Sperre pro Lauf. Offen bleibt:
   (a) der **Haupt**-Abo-CLI-Agent (`CliChatAgent` als Chat-Agent) läuft ohne
-  Orchestrator-Turn und hat keinen Ledger, dort sperrt nichts; (b) zwei
+  Agent-runtime-Turn und hat keinen Ledger, dort sperrt nichts; (b) zwei
   identische Calls im **selben** parallelen Batch laufen beide, die Sperre
   greift erst für Calls, die nach dem Throw entschieden werden; (c) nach
   einem Dispatch-Deadline-Timeout oder einem zurückgegebenen Fehler mit
@@ -10028,7 +10028,7 @@ Stand nach „Wiedereintritte führen kein Tool erneut aus“ (§3,
 ### MRTR-Sentinel über Skill-Bindung und `ctx.mcp` (#570 follow-up)
 
 Die skill-gebundenen MCP-Tools (`helperToolHydration.ts`, Domain-Tools des
-Orchestrators) und der Plugin-Accessor `ctx.mcp.callTool` (`pluginContext.ts`)
+Agent runtimes) und der Plugin-Accessor `ctx.mcp.callTool` (`pluginContext.ts`)
 rufen den `McpManager` in einem `turnContext.run(...)` mit **neu gebautem**
 Store auf und reichen nur ausgewählte Felder weiter. `mcpInputSentinelMint`
 gehört nicht dazu: parkt ein solcher Call eine `input_required`-Karte, schreibt
@@ -10252,7 +10252,7 @@ prüft die Mounts im Quelltext der Composition Root.
 | `/admin/credentials` | `GET/POST /api/v1/admin/credentials` (`routes/adminCredentials.ts`) | nur Metadaten; `personal` widerruft nur der Owner (Session-`idaria_user_id`), `service` jede Admin-Session |
 | `/admin/credentials/asks?ask=<id>` | bestehendes `/api/v1/admin/credential-asks` | Pfad ist das Linkziel der Owner-Notice aus #2319; `ask` hebt eine Zeile hervor |
 | `/admin/skills` | `GET /api/v1/admin/skills`, `POST /:skillId/promote` | `promotable` = `published` und Owner gesetzt; Prüfung/Veröffentlichung hat weiter keine Route (ADR-0068) |
-| `/admin/sandboxes` | `GET /api/v1/admin/sandboxes`, `POST /reap`, `POST /teardown` (`routes/adminSandboxes.ts`) | Registry kommt aus `sandbox_registry` (der Orchestrator-Plugin schreibt sie nur mit Graph-Pool); Sweep ist manuell, persistente Sandboxes nie; ohne Pool 503 |
+| `/admin/sandboxes` | `GET /api/v1/admin/sandboxes`, `POST /reap`, `POST /teardown` (`routes/adminSandboxes.ts`) | Registry kommt aus `sandbox_registry` (die Agentenlaufzeit-Plugin schreibt sie nur mit Graph-Pool); Sweep ist manuell, persistente Sandboxes nie; ohne Pool 503 |
 | `/admin/published-apps` | `GET /api/v1/admin/publish/apps`, `/apps/:appId/versions` (`routes/adminPublish.ts`, `services/publishAppCatalog.ts`) | nur lesend, nur Postgres; Rollback bleibt beim Tool |
 | `/operator/agents/:slug?tab=tools` (Abschnitt „Zugangsdaten“) | `GET/PUT/DELETE /api/v1/operator/agents/:slug/credential-grants[/:credentialId]` aus #2319 | benannte Credentials für `credentialBroker@1`; Angebot = aktive Keychain-Einträge ohne Grant; die Reach zeigt `credential_hosts` |
 
@@ -10261,18 +10261,18 @@ Sweep; löst ADR-0055 teilweise ab). Audit-Aktionen: `credential.revoke`, `crede
 `sandbox.teardown`, `sandbox.reap`. Offen: ein geplanter Reaper,
 Prüfung/Veröffentlichung von Skills.
 
-### Umgekehrte Richtung: extras allein neu gebaut, Orchestrator hält alte Instanzen (#1076 follow-up) — erledigt (#1394)
+### Umgekehrte Richtung: extras allein neu gebaut, AgentRuntime hält alte Instanzen (#1076 follow-up) — erledigt (#1394)
 
-Der Orchestrator greift die Dienste von extras **und** Faktenprüfung eager in
+Die Agentenlaufzeit greift die Dienste von extras **und** Faktenprüfung eager in
 `activate()` ab (`LlmPluginDesc.capturedBy`). `rebuildOrder`
 (`src/platform/providerDependents.ts`) baut deshalb den abgreifenden Plugin
 immer **nach** den abgegriffenen neu und ergänzt ihn, wenn er fehlt. Genutzt
 von `reactivateAfterProviderWrite` (direkte Zuweisung an extras/Faktenprüfung →
-danach Orchestrator), vom Settings-`PATCH` (Key landet seit ADR-0215 nur im
+danach AgentRuntime), vom Settings-`PATCH` (Key landet seit ADR-0215 nur im
 Kernel-Scope; jeder installierte LLM-Plugin wird neu gebaut → Faktenprüfung, extras,
-Orchestrator) und vom OAuth-Fan-out
+AgentRuntime) und vom OAuth-Fan-out
 `fanOutProviderOAuthTokens`. Der Subscription-Hand-off verschiebt den Rebuild
-(`deferCapturerRebuild`) und baut den Orchestrator nur dann einmal am Ende,
+(`deferCapturerRebuild`) und baut die Agentenlaufzeit nur dann einmal am Ende,
 wenn dessen eigener Schritt übersprungen wurde.
 
 ### Weitere eager Abgriffe, die ein extras- oder Provider-Rebuild nicht erreicht
@@ -10281,7 +10281,7 @@ Dieselbe Klasse wie oben, außerhalb des Scopes von #1076:
 
 - **Teams** greift den `topicDetector` von extras einmal in `activate()` ab
   (`idaria-channel-teams`, `src/plugin.ts`). Nach einer Neuzuweisung des
-  Orchestrators kann `memoryFeatureStatus` den Detektor als aktiv auf dem neuen
+  Agent runtimes kann `memoryFeatureStatus` den Detektor als aktiv auf dem neuen
   Provider melden, während Teams noch die alte (oder keine) Instanz hält.
 - **Plan-Runner und Faktenprüfung** halten den KG-Wrapper von extras aus ihrem
   eigenen `activate()`.
@@ -10292,13 +10292,13 @@ Dieselbe Klasse wie oben, außerhalb des Scopes von #1076:
 
 `resolveActiveProvider` (`src/platform/pluginContext.ts`) wird einmal in
 `createPluginContext` ausgewertet. Für jedes Plugin ohne eigenes `llm_provider`
-steht damit der geerbte Orchestrator-Provider bis zum nächsten Rebuild fest.
+steht damit der geerbte Agent-runtime-Provider bis zum nächsten Rebuild fest.
 Ein lazy Getter würde das dort beheben; das „kein Lazy-Lookup“ aus #1076 gilt nur
-für extras, dessen Instanzen der Orchestrator eager festhält.
+für extras, dessen Instanzen die Agentenlaufzeit eager festhält.
 
 Ebenso zählt der Aufrufzähler des Accessors (`callsUsed`) über die Lebenszeit
 des Kontexts. Für ein Extension-Plugin ist `calls_per_invocation` damit ein
-Budget seit der Aktivierung (das ui-orchestrator-Manifest setzt deshalb
+Budget seit der Aktivierung (das @idaria/ui-orchestrator-Manifest setzt deshalb
 1000000). Der Plan-Runner bekam mit `calls_per_invocation: 30` nach 30
 Modellaufrufen `LlmBudgetExceededError`; `shouldPlan` fing ihn und plante bis
 zur nächsten Aktivierung nichts mehr, ohne Meldung. Seit 0.2.0 (#1502
@@ -10306,7 +10306,7 @@ Option C) steht er aus demselben Grund auf 1000000. Ein Budget pro Turn
 bleibt offen.
 
 **Klassen-Refs veralten nach Discovery (#1083) — erledigt (#1359).**
-Orchestrator, Faktenprüfung und extras lösen einen Klassen-Ref (`class:frontier` …)
+Agent runtime, Faktenprüfung und extras lösen einen Klassen-Ref (`class:frontier` …)
 **einmal bei der Aktivierung** auf; beim Boot also gegen den gebündelten Seed,
 weil `modelCatalogSync.refreshAll()` fire-and-forget erst danach landet.
 `createClassDefaultRebuilder` (`src/platform/classDefaultRebuild.ts`) stempelt
@@ -10317,9 +10317,9 @@ Discovery-Lauf, der während `activate()` landet, als neuer zählt;
 Klassen-Defaults eines Providers verschiebt. Dann werden genau die
 installierten LLM-Plugins neu gebaut, die auf einer älteren Generation
 aktiviert wurden, auf diesem Provider laufen und einem Klassen-Ref folgen
-(Orchestrator-Default `class:frontier`; Fact check/extras haben konkrete
+(Agent-runtime-Default `class:frontier`; Fact check/extras haben konkrete
 Defaults). Die drei Voraussetzungen aus #1083 sind erfüllt: (1) Re-Bind der
-Domain-Tools bei jeder Orchestrator-Aktivierung (#1406, key-los inklusive);
+Domain-Tools bei jede Agentenlaufzeit-Aktivierung (#1406, key-los inklusive);
 (2) der Status wird nach jedem Rebuild gelesen (`errored` → geloggt, nicht als
 Erfolg gezählt); (3) Reihenfolge nach `rebuildOrder`. Rebuilds warten auf
 `bootWired` (gesetzt nach der Kernel-Verdrahtung in `src/index.ts`), ein Lauf
@@ -10344,16 +10344,16 @@ lassen, `isBundled(id)` sagt, ob eine ID gebündelt ist, `clear()` leert beide
 Ebenen. Vorher war die ID nach dem Uninstall bis zum nächsten Neustart **gar
 nicht** belegt: `/api/v1/admin/providers` ohne `anthropic`, `verify` mit
 `providers.unknown_provider`, kein Anthropic-Modell in der Registry — und der
-nächste Orchestrator-Rebuild veröffentlichte den rohen Klassen-Ref
+nächste Agent-runtime-Rebuild veröffentlichte den rohen Klassen-Ref
 `class:balanced`, was jeden Turn mit einem Anthropic-404 beendete.
 `unregisterProviderFromPlugin` (`src/index.ts`) heilt die Konsumenten
 symmetrisch zum Install-Pfad: Discovery-Refresh für den restaurierten Built-in
 plus `classDefaultRebuilder.onDefaultsChanged(id)`. Zusätzlich kann seitdem kein
-Klassen-Ref mehr auf die Leitung: das Orchestrator-Plugin behält seine zwei
+Klassen-Ref mehr auf die Leitung: das Agent-runtime-Plugin behält seine zwei
 Auflösungsstufen, lässt aber den rohen `?? configuredModelRef`-Schwanz weg und
 **scheitert** bei einem Provider ohne jedes Modell mit Nennung des Settings
 (Plugin-Status `errored`); `buildForAgent` wirft `UnresolvedModelRefError` mit
-Agent-Slug statt `DEFAULT_ORCHESTRATOR_MODEL` (selbst ein Klassen-Ref) als
+Agent-Slug statt `DEFAULT_AGENT_RUNTIME_MODEL` (selbst ein Klassen-Ref) als
 letzte Stufe durchzulassen. Registry-**unbekannte** konkrete IDs (eigene Vendor-IDs, nackte
 CLI-Aliase) gehen unverändert roh durch — genau deshalb bleibt der Zustand
 „Provider ohne Modelle" erreichbar, und `buildHelperDomainTools`
@@ -10372,7 +10372,7 @@ zu geben.
   Rebuild). Nicht-Anthropic-Agenten, deren Aktivierung mangels Key
   fehlgeschlagen ist, werden nie erneut aktiviert. Umgekehrt nutzen gebaute
   Helfer einen gelöschten Key weiter. Der Chat-Pfad ist zu, weil der
-  Orchestrator ohne Key `chatAgent@1` nicht mehr published; der frühere Weg
+  AgentRuntime ohne Key `chatAgent@1` nicht mehr published; der frühere Weg
   eines Plugins zu einem Agenten ist mit plugin-api 2.0.0 entfallen (ADR 0462).
   Das begrenzt den Schaden, behebt ihn aber nicht.
   Reparatur: Provider pro Aufruf spät auflösen oder die dynamischen Agenten
@@ -10729,7 +10729,7 @@ Objektformen und dass solcher Text Text bleibt.
   Abdeckungslücke zählen.
 - **Resample bei gescheitertem Check neben bestätigtem Claim.** Ein Verdict mit
   einem bestätigten und einem `check_failed`-Claim gilt weiter als
-  Borderline und kauft einen zweiten Orchestrator-Turn (#132), weil ein
+  Borderline und kauft einen zweiten Agent-runtime-Turn (#132), weil ein
   transienter Fehler beim zweiten Sample verschwinden kann. Seit dem
   Replay-Ledger führt ein Resample kein Tool erneut aus; bleibt die Abwägung
   gegen die Kosten des zweiten Turns.
@@ -10795,7 +10795,7 @@ Objektformen und dass solcher Text Text bleibt.
 
 - **Correction-Retry im Stream — erledigt** (Replay-Ledger, §3), außer bei
   Canvas-Turns (Punkt „Canvas-Turns ohne Stream-Retry“ oben).
-- **Zurückgehaltene Antwort wird trotzdem persistiert.** Der Orchestrator
+- **Zurückgehaltene Antwort wird trotzdem persistiert.** Die Agentenlaufzeit
   schreibt Session-Log, KG-Turn und ggf. die Auto-Promotion vor `done`; die
   zurückgehaltene Antwort landet so im Kontext späterer Turns, und ihre
   `autoPromotedMkId` wird nicht ausgeliefert (der Web-Chat bietet kein
@@ -10847,7 +10847,7 @@ Objektformen und dass solcher Text Text bleibt.
   schaltet ihn ab.
 - **Abo-CLI-Runtime und Routinen ohne Fact check.** `FACT_CHECK_MODE` wirkt weder
   auf `claude-cli`-Agenten (der `CliChatAgent` wird vor dem Wrapper
-  zurückgegeben) noch auf Routinen (`runTurn` auf dem rohen Orchestrator).
+  zurückgegeben) noch auf Routinen (`runTurn` auf dem rohen AgentRuntime).
 - **Connector-Badge auf der Notiz.** Teams/Telegram zeigen an einer
   zurückgehaltenen Antwort das Badge ihres Verdicts (`failed`, `partial`) neben
   der Notiz. Produktentscheidung, ob es dort entfallen soll.
@@ -10901,7 +10901,7 @@ Alles hier ist **nicht** umgesetzt. Vollständige Darstellung samt Codestellen:
 - **Per-Kanal-Overrides greifen nur auf `teams`/`slack`/`telegram`.** `email`,
   `web` und die kind-losen Kanäle tragen keinen `channelKind` in den Turn. Die
   Lücke ist gemeldet (#648), aber nicht geschlossen — dafür müsste
-  `orchestratorDispatcher.toChannelKind` mehr Kanäle auflösen.
+  `channelDispatcher.toChannelKind` mehr Kanäle auflösen.
 - **Fließtext-Kanäle bleiben ohne maschinenlesbare Markierung.** Teams, Slack,
   Telegram, WhatsApp bieten keinen Slot, und für reinen Text existiert kein
   Standard, den ein Empfänger auswerten würde. Kein offener Task, sondern eine
@@ -10987,7 +10987,7 @@ in `TurnContextValue` fließen — analog `turnId`. `DiagramService` liest dann
 ### Phase 13 — Cross-Channel Conversation Memory
 
 Durable, user-scoped Conversation-Memory über Channel-Grenzen hinweg.
-Treiber: idaria-ui-Orchestrator deklariert `requires:
+Treiber: idaria-ui-Agent-runtime deklariert `requires:
 crossChannelConversationMemory@1`. Use-Case ist die "S-Bahn → Büro"-
 Continuity (Telegram unterwegs → Desktop-App im Büro nahtlos weiter).
 
@@ -11039,7 +11039,7 @@ PR-Sequenz (additiv gegen `main`, **source-mergeable**; Deployment
 gekettet, weil `requires` beim Boot enforced wird): docs-RFC (diese PR)
 → `platformIdentity@1`-Provider → `ccm@1`-Provider → Adapter im SDK
 (plus `TurnContextValue`-Extension) → vier Per-Channel-Opt-in-PRs →
-idaria-ui-Orchestrator-Consumer. Details + per-PR-Doc-Pflichten in §15
+idaria-ui-Agent-runtime-Consumer. Details + per-PR-Doc-Pflichten in §15
 des RFC.
 
 ### Phase 14 — Admin-UI für Dataset-Upload/Schema/Delete (#430 Follow-up) — **erledigt (#532)**
@@ -11091,7 +11091,7 @@ Optionen aus dem Issue:
 - **Privacy Shield erzwingen**, unabhängig von der installationsweiten
   Einstellung. Heute ist `deps.privacyShield` ein spät gebundener
   `privacy.redact@1`-Lookup und plattformweit.
-- **Strengere Intern-Policy** (`packages/harness-orchestrator/src/privacyInternPolicy.ts`),
+- **Strengere Intern-Policy** (`packages/harness-agent-runtime/src/privacyInternPolicy.ts`),
   heute ebenfalls plattformweit.
 - **Engerer Memory-Scope** für das Agent.
 
@@ -11352,7 +11352,7 @@ Teams-Identity-Routen aus `operatorAgents.ts` (Datei > 800 Zeilen) bei nächster
 ## Chat-Kontext-Memory-ACL (W5, #860 / #870, 2026-08-27)
 
 **Das Problem.** Agent-Memory war pro AGENT isoliert (`ScopedMemoryStore` über
-`['core', 'orchestrator:<slug>:*']`), nicht pro CHAT-KONTEXT. Was ein Agent in Teams-Team A
+`['core', 'private:<slug>:*']`), nicht pro CHAT-KONTEXT. Was ein Agent in Teams-Team A
 lernte, landete im agent-globalen Baum und war im nächsten Turn in Team B zitierbar. W5
 partitioniert diesen Baum nach Chat-Kontext.
 
@@ -11370,8 +11370,8 @@ wäre eine Partition, die der kompilierte Scope nicht gewährt:
 | `ro:<pattern>` | Access-Modifier: read/list/exists ja, write/delete/rename → `MemoryScopeViolation` |
 
 `/memories/contexts/` ist ein **neues Top-Level-Segment**, nicht ein Unterbaum von
-`/memories/orchestrators/`. Das ist das strukturelle Kollisionsfreiheits-Argument:
-`orchestrator:<slug>:*` matcht ausschliesslich den Agent-Baum, also erreicht kein Alt-Scope
+`/memories/private/`. Das ist das strukturelle Kollisionsfreiheits-Argument:
+`private:<slug>:*` matcht ausschliesslich den Agent-Baum, also erreicht kein Alt-Scope
 einen Kontextbaum und kein Kontext-Scope den Agent-Baum. **Nicht "aufräumen".**
 
 `ro:` ist ein **Veto**, kein schwaches Grant: matcht ein `ro:`-Pattern den Pfad, wird der
@@ -11392,7 +11392,7 @@ Agent/Account), ist offen (§13).
 Ebenso `/memories/sessions/` und `/memories/chat-sessions/` (#2216): die Transkripte aller
 Agents liegen in einem flachen Baum, und `delete /memories/sessions` aus einem kontextfreien
 Turn hätte sie alle gelöscht. Geschrieben werden sie nur vom Kernel: `SessionLogger` und
-`ChatSessionStore` bekommen in `buildOrchestratorForAgent` den ungescopten Store.
+`ChatSessionStore` bekommen in `buildAgentRuntime` den ungescopten Store.
 
 ### Kontext-Key
 
@@ -11423,8 +11423,8 @@ Sonst teilen sich `{kind:'group',groupRef:'x'}` und
 
 ```
 scope = axes.isContextFree
-  ? ['core', `orchestrator:${slug}:*`]                        // exakt heute
-  : ['ro:core', `ro:orchestrator:${slug}:*`, …axes.patterns]  // enforce
+  ? ['core', `private:${slug}:*`]                        // exakt heute
+  : ['ro:core', `ro:private:${slug}:*`, …axes.patterns]  // enforce
   : ['ro:core-notes', …axes.patterns]                         // enforce-strict
 ```
 
@@ -11457,7 +11457,7 @@ Agenten, die der User geschickt hat, plus die eigene Konversation ganz
 (`GraphReadScope` `user`); der registrierte CLI-Handler sieht in jedem Modus nichts. Kanäle im Repo
 (Web, API, Canvas) senden kein `origin`, und Teams/Telegram senden es erst mit dem
 SDK-Release, das in ihren Repos aussteht. Der Claude-CLI-Pfad nutzt den Binder nicht.
-Tests: `test/orchestrator/strictContextIsolation.test.ts` (echte Turns, Kontrolle in
+Tests: `test/agentRuntime/strictContextIsolation.test.ts` (echte Turns, Kontrolle in
 `enforce`), `test/knowledgeGraphToolStrictView{,.pg}.test.ts`,
 `test/strictTranscriptAccess.test.ts`.
 
@@ -11466,7 +11466,7 @@ gehört den Personen, die beim Entstehen anwesend waren (`owners`, kanonische Us
 Turn darf ihn nutzen, wenn alle Anwesenden Owner sind (Anwesende ⊆ Owner) und er
 demselben Agenten gehört. Austretende behalten ihr Owner-Recht.
 
-- **Anwesende:** `resolveTurnAudience` (`harness-orchestrator/src/turnAudience.ts`)
+- **Anwesende:** `resolveTurnAudience` (`harness-agent-runtime/src/turnAudience.ts`)
   liefert `known` (sortierte kanonische IDs) oder `unknown` mit Grund. Fälle:
   - Persönlicher Scope oder API-Key → der Absender allein.
   - Gruppe → alle Menschen aus dem Roster plus der Absender. Das gilt **nur**, wenn der
@@ -11493,13 +11493,13 @@ demselben Agenten gehört. Austretende behalten ihr Owner-Recht.
     Session-Briefing (keine Owner) entfallen.
   - `query_knowledge_graph` bekommt die Sicht `{ audienceOwners, agentScopePrefix }`.
 - **Falle:** Graph-Decoratoren müssen `getSession(scope, options)` weiterreichen. Die drei
-  in orchestrator-extras taten das nicht.
+  in agent-runtime-extras taten das nicht.
 - **Kein Backfill:** Turns ohne `owners` sind im Modus unsichtbar.
 - **Kanalübergreifend:** Das funktioniert nur, wenn die Kanal-Identitäten einer Person im
   selben User-Cluster liegen (Merge über verifizierte E-Mail oder AAD-ID). Die
   Telegram-Identität wird heute ohne E-Mail angelegt und bildet daher einen eigenen
   Cluster, bis sie verknüpft ist.
-- Migration 0062 erweitert den CHECK. Tests: `test/orchestrator/memberScopedMemory.test.ts`,
+- Migration 0062 erweitert den CHECK. Tests: `test/agentRuntime/memberScopedMemory.test.ts`,
   `test/memberScopedOwners.pg.test.ts`, `test/turnAudience.test.ts`.
 - **Notizen (W3):** `MemoryBinder.forAudience` ersetzt im Modus `members` die
   Channel-, Team- und User-Tiers, denn ein Channel-Tier sieht jeder, der später dazukommt.
@@ -11514,7 +11514,7 @@ demselben Agenten gehört. Austretende behalten ihr Owner-Recht.
   - Purge: `user`-Achse mit idaria-User-ID löscht alle Mengen der Person, Tier und
     Index-Eintrag.
   - Promote aus einem Members-Tier lehnt der Server ab (`invalid_axis`).
-  - Tests: `test/orchestrator/memberScopedNotes.test.ts`,
+  - Tests: `test/agentRuntime/memberScopedNotes.test.ts`,
     `test/membersMemoryIndex.test.ts`.
   - Memory-Browser: Achse „Personenkreise“, beschriftet mit den Namen der Owner
     (`GET /api/v1/operator/memory/contexts/members?agent=<slug>`; Namen aus dem
@@ -11540,7 +11540,7 @@ demselben Agenten gehört. Austretende behalten ihr Owner-Recht.
 
 `MemoryBinder.forOrigin(origin)` liefert synchron und LRU-gecacht (Cap 256) den Stack
 `DurableRulesMemoryStore?( ContextMemoryNamespacer( ScopedMemoryStore(scope, rootStore) ) )`.
-Der Orchestrator ruft das **einmal am Turn-Anfang** und reicht das Ergebnis als **expliziten
+Die Agentenlaufzeit ruft das **einmal am Turn-Anfang** und reicht das Ergebnis als **expliziten
 Parameter** bis `dispatchToolInner` durch — ausdrücklich **nicht** über `turnContext`
 (AsyncLocalStorage). Ein Generator wird im Async-Kontext seines Aufrufers fortgesetzt; genau
 so hat `turnContext.enter` vor W3-A auf jedem Streaming-Turn den Kontext still verloren. Eine
@@ -11564,7 +11564,7 @@ alter/neuer Middleware und altem/neuem Channel-Plugin verhält sich wie heute, b
 Operator umschaltet. Kein Flag-Day. Unbekannte/NULL-Werte lesen sich als `off`
 (deny-default), damit ein Rollback das Memory-Routing nicht ändert.
 
-`buildOrchestrator` baut den Binder **unbedingt** und gated per Modus — `off` und der heutige
+`buildAgentRuntime` baut den Binder **unbedingt** und gated per Modus — `off` und der heutige
 Stack sind ein Codepfad, damit der Schalter nicht von dem wegdriftet, was er schaltet.
 `ChatSessionStore`/`SessionLogger` bleiben auf dem statischen `scopedStore`: Session-
 Transkripte bleiben geteilt unter `core/sessions` (Entscheidung A3a).
@@ -11744,7 +11744,7 @@ mit der Quelle zusammen gelöscht und Erfolg gemeldet.
 `test/memoryAxesForOrigin.test.ts` (§2-Tabelle als Cases + Cross-Kind-Kollisionen),
 `test/scopedMemoryStore.contexts.test.ts` (Token-Matrix × read/write, `ro:`,
 Kollisionsfreiheit), `test/effectiveMemoryScope.test.ts` (fail-closed + Golden gegen
-`orchestratorMemoryScope`), `test/contextMemoryNamespacer.test.ts` (Bijektion),
+`agentMemoryScope`), `test/contextMemoryNamespacer.test.ts` (Bijektion),
 `test/memoryContextIsolation.test.ts` (**der Abnahmetest**: Team A ↮ Team B, Kanal ↮ Kanal,
 User ↮ User, Shared-Namespace als Seitenkanal, Audit-Log, `off`-Golden, `enforce-strict`),
 `test/memoryBinder.cache.test.ts` (LRU + Key-Kollisionsfreiheit),
@@ -11913,7 +11913,7 @@ Neustart (bewusst, ADR 0403 Punkt 7, byte5ai/idaria-m365-connector#13 bleibt daf
 
 ## Abo-Parität: der Weg ohne API-Key (Runde 5, Wave 3)
 
-Der Orchestrator kann seit Runde 4 rein auf dem Claude-Abo laufen (Provider `claude-cli`).
+Die Agentenlaufzeit kann seit Runde 4 rein auf dem Claude-Abo laufen (Provider `claude-cli`).
 Die Randbereiche konnten es nicht: Der Plugin-Builder rief die Anthropic-API direkt, die
 Kostenseite zeigte "0 Calls", der Systemstatus meldete grün, während jeder Turn abbrach,
 und `manage_routine` bekam den Principal nie. Diese Wave zieht die vier Ränder nach.
@@ -11993,21 +11993,21 @@ einem `error`, ohne `done`; der Middleware-Log hat die Zeile *"claude CLI ended 
 with an error result"* mit dem Originaltext.
 
 **Gedächtnis (#1087).** Der Replay-Tail aus dem `ChatSessionStore` (#1180) hat jetzt die
-Tiefe des Operator-Werts `context_tail_size`: `buildOrchestratorForAgent` reicht
+Tiefe des Operator-Werts `context_tail_size`: `buildAgentRuntime` reicht
 `deps.contextRetriever.tailSize` als `sessionTailSize` durch (neuer Getter auf
 `ContextRetriever`). Ohne Retriever bleibt es bei 10.
 
 **Knowledge Graph (#1391).** Zwei neue Hooks am `CliChatAgent`, verdrahtet in
-`buildOrchestratorForAgent`:
+`buildAgentRuntime`:
 
-- `recallContext` → `Orchestrator.recallCliContext(input)`: derselbe
+- `recallContext` → `AgentRuntime.recallCliContext(input)`: derselbe
   `retrievePriorContext` wie im In-Process-Turn (Graph-Tail, Entitäten, Volltext,
   Pläne/Prozesse/Insights, Session-Briefing, mit Audience-Floor und Context-Memory-
   Isolation). Der Text kommt über stdin vor den Verlauf (`System Hint:`-Kopf,
   Rollenmarker neutralisiert), nie über argv; die `kg_recall`/`kg_graph`-
   Annotationen gehen vor dem Spawn raus. Deadline 15 s (`recallTimeoutMs`). Nur für
   Chat-Turns (`sessionScope` gesetzt), nie für CLI-Helfer.
-- `recordTurn` → `Orchestrator.recordCliTurn(input, turn)`: nach einem erfolgreichen Turn
+- `recordTurn` → `AgentRuntime.recordCliTurn(input, turn)`: nach einem erfolgreichen Turn
   und vor dem `done` dieselbe Persistenz wie im In-Process-`done`-Zweig —
   `SessionLogger.log` (Markdown-Transkript, Chat-Session-Spiegel, Graph-`Session`/`Turn`
   mit Capture-Filter, `Run`/`ToolCall` aus dem Run-Trace), Faktenextraktion,
@@ -12017,7 +12017,7 @@ Tiefe des Operator-Werts `context_tail_size`: `buildOrchestratorForAgent` reicht
   (`runTraceUserSpread`). `turnId`,
   `palaiaExcerpt` und `autoPromotedMkId` reiten auf dem `done`. Den Run-Trace baut
   `CliToolTrace` (`cliTurnRecord.ts`) aus den `tool_use`/`tool_result`-Events der CLI;
-  alle Calls sind `agentContext: 'orchestrator'`, der Präfix `mcp__idaria__` wird
+  alle Calls sind `agentContext: 'agent-runtime'`, der Präfix `mcp__idaria__` wird
   abgeschnitten.
 
 Beide Hooks laufen im beim Turn-Einstieg gefangenen Async-Kontext (#1016) und können den
@@ -12035,7 +12035,7 @@ können sich im Prompt daher teilweise überschneiden.
 **`memory`-Tool (#1102).** Der Registry-Eintrag `memory` gehört dem Memory-Plugin
 (Handler auf dem rohen Root-Store, prozessweit), darf also nie über den Loopback laufen.
 Stattdessen bindet `CliChatAgent` pro Turn (`bindTurnMemory` →
-`Orchestrator.bindCliTurnMemory` → `bindTurnMemoryForTurn`, also `MemoryBinder` wie
+`AgentRuntime.bindCliTurnMemory` → `bindTurnMemoryForTurn`, also `MemoryBinder` wie
 In-Process, plus Readiness-Gate des Memory-Plugins) einen Handler. Ist einer da,
 annonciert der Turn `CLI_MEMORY_TOOL_SPEC` (die sechs Kommandos als JSON-Schema, geteilt
 mit dem Helfer-Memory-Tool aus #904) und reicht dem Loopback-Server
@@ -12055,7 +12055,7 @@ Memory-Namespacer jetzt `/memories/chat-sessions/` (`MemoryPathDenied`) — dort
 die vom Shield gerenderten Tabellenzeilen; vorher per `view` im Klartext erreichbar,
 auch auf dem API-Weg.
 
-Weiter offen: der Antwort-Prüfer (`FactCheckService` hängt am In-Process-`Orchestrator`
+Weiter offen: der Antwort-Prüfer (`FactCheckService` hängt am In-Process-`AgentRuntime`
 mit Re-Entry und Privacy-Hand-over; der CLI-Zweig kehrt vorher zurück) — die
 Abo-Seite sagt das dem Operator jetzt (`adminSubscriptionClis.explainer.featureNote`).
 
@@ -12084,15 +12084,15 @@ Aufrufzeitpunkt (`occurredAt`), nicht mehr per `DEFAULT NOW()` beim 5-s-Flush.
 Gruppierschlüssel ist `turn_id` — `session_id` bleibt best-effort (`http-default`, #445).
 
 Die IDs kommen über `setUsageContextProvider` (`@idaria/usage-telemetry`); der
-Orchestrator registriert `currentUsageContext` aus `turnContext.ts`. Der liefert nur für
-den **eigenen** Turn-Scope des Orchestrators etwas (erkennbar an gesetztem
+AgentRuntime registriert `currentUsageContext` aus `turnContext.ts`. Der liefert nur für
+den **eigenen** Turn-Scope der Agentenlaufzeit etwas (erkennbar an gesetztem
 `sessionScope`). Die Platzhalter-Scopes der Routen/Adapter (`http-chat-<scope>`, `''`)
 ergeben NULL statt einer plausiblen, falschen ID. `CliChatAgent` hat keinen
-Orchestrator-Scope und übergibt eine eigene Turn-ID pro Lauf explizit — explizite IDs
+Agent-runtime-Scope und übergibt eine eigene Turn-ID pro Lauf explizit — explizite IDs
 gewinnen immer.
 
 Offen: Faktenprüfungs-Zeilen (laufen nach dem Turn-Scope) und `claude-cli-completion` bleiben
-NULL, bis der Orchestrator seine Ledger-Turn-ID nach außen gibt. Für die Faktenprüfung
+NULL, bis die Agentenlaufzeit seine Ledger-Turn-ID nach außen gibt. Für die Faktenprüfung
 liegt die Turn-ID inzwischen vor: die `PrivacyEgressContinuation` trägt sie als
 `receiptId`, solange die Faktenprüfung läuft — die Ledger-Attribution kann daran
 anknüpfen (Privacy-Hand-over, siehe Turn-Receipts). ⚠️ Wie bei 0032:
@@ -12101,12 +12101,12 @@ Migration vor Deploy, sonst verwirft jeder Flush den ganzen Batch.
 ### Kosten-Ledger: Lücken und Dashboard-Korrektheit (#1388, #1390, #1392, #1393, #1396)
 
 Capture-Seams, die vorher fehlten: `completeWithFallback` (gepufferter
-Orchestrator-Pfad hinter `runTurn()` — Routinen, Trigger-Turns (Agent-Builder-
+Agent-runtime-Pfad hinter `runTurn()` — Routinen, Trigger-Turns (Agent-Builder-
 Schedules, Hooks, Wakeups; `src/triggers/kernelExecutors.ts`),
 `ChatAgent.chat()`) schreibt pro Modell-Call eine Zeile (`source` = Stream-Label,
 `provider` = der tatsächlich antwortende Provider, auch nach Fallback).
 Plugin-`ctx.llm` schreibt `plugin <id>` (Builder-Preview: `plugin <id> (preview)`)
-über `platform/pluginLlmUsage.ts`. Alle Orchestrator-Seams — auch der
+über `platform/pluginLlmUsage.ts`. Alle Agent-runtime-Seams — auch der
 gestreamte Pfad — überspringen Provider, die selbst buchen
 (`providerRecordsOwnUsage` in `@idaria/usage-telemetry`, heute die Provider-ID
 `claude-cli`) — sonst zählt jeder Abo-Call doppelt. Folge: ein auf `claude-cli`
@@ -12174,23 +12174,23 @@ Abhilfe, kein Zustand, der ihn überleben soll. `null` heißt "seit dem Start li
 Turn" und wird als *unbekannt* gerendert, nicht als grün.
 
 Fehlerklassen: `cli_incompatible` (aus `CliIncompatibleError`, mit installierter und
-geforderter CLI-Version), `cli_timeout`, `orchestrator_failure`.
+geforderter CLI-Version), `cli_timeout`, `agent_runtime_failure`.
 
 **Die Falle, die das Ganze fast unbrauchbar gemacht hätte:** Keine der beiden Runtimes
 *wirft* bei einem gescheiterten Turn. `CliChatAgent.chatStream` und
-`Orchestrator.chatStream` melden den Fehler als `error`-Event und laufen dann normal aus.
+`AgentRuntime.chatStream` melden den Fehler als `error`-Event und laufen dann normal aus.
 Wer im Streaming-Handler nach dem Drain "Erfolg" schreibt, protokolliert genau die tote
 Beta-Runde als lauter Erfolge. Der Handler liest das Ergebnis deshalb vom Draht.
 `cli_timeout` wird über den Wortlaut *"CLI timed out after &lt;n&gt;ms"* erkannt — der
 Produzent in `cliChatAgent.ts` trägt einen Kommentar, dass das ein Vertrag ist.
 
 Das Dashboard zeigt eine eigene Karte und setzt zusätzlich LLM-Provider und
-Orchestratoren auf "Aufmerksamkeit nötig", wenn der letzte Turn scheiterte — beide Karten
+Agentenlaufzeiten auf "Aufmerksamkeit nötig", wenn der letzte Turn scheiterte — beide Karten
 beantworten Konfigurationsfragen und waren wahrheitsgemäß grün, während der Chat tot war.
 
 ### Turn-Budget als Setup-Feld (OM-104, §10)
 
-Orchestrator-Setup-Feld **`cli_turn_seconds`** → `spawnTimeoutMs` des `CliChatAgent`.
+Agent-runtime-Setup-Feld **`cli_turn_seconds`** → `spawnTimeoutMs` des `CliChatAgent`.
 Reihenfolge: Setting > ENV `IDARIA_CLI_SPAWN_TIMEOUT_MS` > Default 600 s. Leer/0 heißt
 "nicht gesetzt", damit ein leeres Feld die ENV nicht überschreibt. UI auf der
 LLM-Zugang-Seite, Reiter Abos; sie schreibt über den normalen Plugin-Config-PATCH, das
@@ -12208,7 +12208,7 @@ Die UI (`TurnBudgetField`) sperrt Eingabe und Speichern, solange der aktuelle We
 geladen ist, und bietet nach einem Ladefehler "Erneut laden" an. Ein leeres Speichern
 PATCHt `null` und darf deshalb nur nach erfolgreichem Laden möglich sein. Akzeptiert werden
 nur ganze Zahlen 30–3600 (`/^\d+$/`, plus `validity.badInput`). Ein gespeicherter
-Bruchwert wird so angezeigt, wie der Orchestrator ihn liest (`Number()`), und beim nächsten
+Bruchwert wird so angezeigt, wie die Agentenlaufzeit ihn liest (`Number()`), und beim nächsten
 Speichern abgelehnt.
 
 ### `manage_routine` bekommt den Principal (OM-82)
@@ -12396,7 +12396,7 @@ durch den Web-Sender unten.
 - **Per-Session-Lock, modulweit, nur in-process.** Append, Merge-Save,
   `appendTurnFromServer`, `captureSnapshot`, `clearSnapshot`, `resetMessages` und `delete`
   laufen unter einem Lock pro Session-Id, den **alle** `ChatSessionStore`-Instanzen teilen
-  (`buildOrchestrator` baut eine pro Agent, alle über dasselbe
+  (`buildAgentRuntime` baut eine pro Agent, alle über dasselbe
   `/memories/chat-sessions`). Damit ist auch der SessionLogger-Mirror eines Registry-Agents
   gegen Web-Sender und PUT-Route serialisiert, und ein DELETE kann nicht von einem
   parallelen Read-Modify-Write zurückgeholt werden. Er gilt **nicht** über Prozesse
@@ -12430,7 +12430,7 @@ durch den Web-Sender unten.
   bleibt die Ausgabe der Routine — keine englische Prosa darin. Eine **leere Antwort** (z. B. ein reiner
   Diagramm-Turn) wirft — der Lauf landet als `error` in `last_run_error` statt als `ok`
   ohne Zustellung.
-- **`NO_REPLY` wird verworfen, nicht zugestellt.** Der Orchestrator-Systemprompt macht
+- **`NO_REPLY` wird verworfen, nicht zugestellt.** Die Agentenlaufzeit-Systemprompt macht
   `NO_REPLY` zur Standardantwort einer Routine ohne Neuigkeiten. Der Web-Sender prüft das
   wie Teams, Telegram und die eingehende Web-Route (`isNoReply`, strikte und
   angehängte Form) **vor** dem Leer-Text-Wurf, loggt `logNoReplyDrop('web', …)` und
@@ -12438,7 +12438,7 @@ durch den Web-Sender unten.
 - **Nicht im Modellkontext.** `chatSessionTailTurns` überspringt Proactive-Nachrichten,
   sonst würde ein Report hinter einer unbeantworteten Frage als deren Antwort replayed —
   wie bei Teams, wo Routine-Turns unter `routine:<id>` laufen. Die Lücken-Prüfung des
-  CLI-Tails (`buildOrchestrator.ts`, "Verlauf nicht lesbar") zählt sie ebenfalls nicht:
+  CLI-Tails (`buildAgentRuntime.ts`, "Verlauf nicht lesbar") zählt sie ebenfalls nicht:
   ein Chat, der nur Zustellungen enthält, ist leer (`[]`), keine Lücke.
 - **Owner:** unverändert. Identität nur aus der Session, `canTargetOthers: false`,
   `pause`/`resume`/`delete`/`trigger` owner-gescoped (#1025). Die `sessionId` kommt aus
@@ -12461,7 +12461,7 @@ prüft nur die Syntax der `sessionId`, nicht ob der Chat existiert.
 
 Der OM-82-Fix oben war route-lokal. Channel-Plugins hatten weiter keinen Producer:
 `RoutinesIntegration.captureRoutineTurn` rief nur der (out-of-tree) Teams-Adapter. Kanäle
-erreichen den Orchestrator über **zwei** Türen: `CoreApi.handleTurnStream`
+erreichen die Agentenlaufzeit über **zwei** Türen: `CoreApi.handleTurnStream`
 (`middleware/src/channels/coreApi.ts`) oder direkt über die `chatAgent`-Capability. Keine
 der beiden hat den Kontext gesetzt. `manage_routine` lehnte dort **alle fünf** Aktionen
 ab, inklusive des lesenden `list` — auch auf den zwei Kanälen, die in diesem Repo liegen:
@@ -12496,7 +12496,7 @@ Fünf Entscheidungen, die zum Producer gehören:
   Tenant-Töpfe gelegt, die sich gegenseitig nicht sehen: `list` liefert leer, ohne Fehler.
 - **`userId` unverändert durchreichen.** Der #1016-Owner-Guard vergleicht den Kontext
   gegen `ChatTurnInput.userId`, und der Dispatcher füllt den aus demselben
-  `turn.userRef.id` (`channels/orchestratorDispatcher.ts`). Jede Kanonisierung an dieser
+  `turn.userRef.id` (`channels/channelDispatcher.ts`). Jede Kanonisierung an dieser
   Stelle würde den Guard auf dem Subscription-CLI-Pfad jeden Dispatch ablehnen lassen.
 - **`canTargetOthers` bleibt `false`.** Cold-Start-Outreach an *andere* Personen braucht
   eine Governance-Quelle; der Kern hat keine. Der generische Producer kann das Flag gar
@@ -12550,7 +12550,7 @@ Zwei Grenzen, die bewusst offen bleiben:
 > **Überholt seit #1569/#1610, UI-Text korrigiert mit #1894 (2026-11-26):** Ein Feld, das der
 > Agent selbst setzt (eigene Grenzen bzw. eigene Stufe der Schmeichel-Bremse), **ersetzt** den
 > Quality-Guard-Wert für dieses Feld — `responseGuardProfileFor`
-> (`harness-orchestrator/src/agentQuality.ts`) sagt dem Guard „nichts von dir“ für jedes
+> (`harness-agent-runtime/src/agentQuality.ts`) sagt dem Guard „nichts von dir“ für jedes
 > eigene Feld. Nur offen gelassene Felder kommen vom Guard. Der Limits-Tab bietet dafür
 > „Nicht gesetzt (Vorgabe des Quality Guard gilt)“ getrennt von „Aus“; ein Wechsel des
 > `quality`-Blocks lädt die Registry neu (`PUT /:slug/identity`, `qualityChanged`), weil
@@ -12564,11 +12564,11 @@ Dieser Change ist reine Doku/Copy, kein Verhaltenswechsel.
 - **Plugin-Ebene (install-weit):** `@idaria/plugin-quality-guard` löst *intern*
   drei Quellen per **Override** zu einem Block auf — AGENT.md-`quality`-Frontmatter →
   `agent_overrides`-Map → Plugin-Defaults (`src/plugin.ts` `resolveProfileQuality`,
-  `?? deps.defaults`). Der Orchestrator holt diesen Block über die
+  `?? deps.defaults`). Die Agentenlaufzeit holt diesen Block über die
   `responseGuard@1`-Capability und **prependet** ihn vor die Body-Prose, getrennt
-  durch `---` (`harness-orchestrator/src/orchestrator.ts` `resolvePrependRules` /
+  durch `---` (`harness-agent-runtime/src/agentRuntime.ts` `resolvePrependRules` /
   `composeStableSystemPrompt`).
-- **Agent-Ebene (pro Orchestrator):** die im Agent-Builder / Operator-Tab „Grenzen"
+- **Agent-Ebene (pro AgentRuntime):** die im Agent-Builder / Operator-Tab „Grenzen"
   gesetzten Boundaries sind fest im gespeicherten `composed_prompt` als
   `## Boundaries`-Abschnitt einkompiliert (`middleware/src/services/agentIdentityPrompt.ts`,
   Reihenfolge instructions → personality → boundaries → sycophancy).
@@ -12861,7 +12861,7 @@ Vorlauf — Plan-Runner-Gate + Materialisierung (~2,8 s, alle Schritte danach
 einleitende `memory`-View des Modells auf ein `/memories`, das es nicht gab
 (~4 s, eine ganze Iteration). Drei Änderungen am Kernel:
 
-- **`startPriorContextRecall` (`orchestrator.ts`)** startet Recall +
+- **`startPriorContextRecall` (`agentRuntime.ts`)** startet Recall +
   `maskRecalledForWire` VOR `onBeforeTurn` und wartet erst danach — auf beiden
   Pfaden. Die Promise ist vor-gehandelt (`recall.catch`), ein `blocked` der
   Recall-Maske fliegt weiterhin dort, wo der sequenzielle Code warf (#1547).
@@ -12885,7 +12885,7 @@ einleitende `memory`-View des Modells auf ein `/memories`, das es nicht gab
   out=… cached=… stop=… ms=…`, damit die Hauptmodell-Runden im Fly-Log stehen
   wie `[llm] complete ok … ms=` für die Hilfsmodelle.
 
-Tests: `test/orchestrator/turnStartOverlap.test.ts` (Overlap via Hook-Gate,
+Tests: `test/agentRuntime/turnStartOverlap.test.ts` (Overlap via Hook-Gate,
 `routeHint` im Payload, leerer Index im Hint, beide Pfade),
 `test/planRunnerRouteHint.test.ts`, `memoryIndexPrefetch.test.ts` ergänzt.
 
@@ -12922,7 +12922,7 @@ dafür schneller und billiger als der Forced-Tool-Router.
   Deskriptor (persistiert in `mcp_servers.discovered_tools`, alte Server
   brauchen eine Re-Discovery). `mcpGrantToDomainTool` setzt
   `DomainTool.readOnly` nur bei ungekürztem Namen;
-  `Orchestrator.offeredToolDefinitions` bietet solche Tools mit eigenem
+  `AgentRuntime.offeredToolDefinitions` bietet solche Tools mit eigenem
   `invoke` an; `isPlannableReadTool` verlangt zusätzlich Lese-Verb im
   Tool-Teil und kein Schreib-Verb (camelCase-aware). Ausführung über
   `invokeFastLaneMcpTool` (Registrierung, Angebot, Readiness, Grant,
@@ -12954,7 +12954,7 @@ Tests: `test/fastLaneDecisionModel.test.ts`,
 Ziel: Auf dem Canvas bestimmte bisher der Skeleton-Composer (ein Modellaufruf,
 2–2,6 s) den ersten Paint jedes Turns — auch wenn Jev in ~0,3 s schon wusste,
 dass Daten die Antwort sind. Jetzt nutzt der Canvas das Gate auch für die
-Ansicht (`idaria-ui-orchestrator/src/decisionCanvas.ts`, `skeletonTurn.ts`).
+Ansicht (`@idaria/ui-orchestrator/src/decisionCanvas.ts`, `skeletonTurn.ts`).
 
 - **Gate-Signal:** `triageTurn` meldet das Gate per `onGate` (`GateSignal`
   `data` / `model`+Route / `none`) genau einmal, sobald es geantwortet hat;
@@ -13048,7 +13048,7 @@ korrekt als Daten (0,85), fand aber keine Quelle (`source=none`): Das Tool
 
 - `DomainTool.helperTools()` (`domainQueryTool.ts`), gesetzt vom
   `dynamicAgentRuntime` aus den gebridgten Toolkit-Tools.
-- `Orchestrator.offeredToolDefinitions` gibt sie mit `via` = Domain-Tool und
+- `AgentRuntime.offeredToolDefinitions` gibt sie mit `via` = Domain-Tool und
   `agentId` aus, mit eigenem `invoke` (der Tool-Handler, ohne Modell). Nur
   solange das Domain-Tool angeboten wird; dem Modell werden sie nie
   angeboten (`offeredToolNames` bleibt unverändert).
@@ -13075,7 +13075,7 @@ und mehrere Kandidaten bleiben ein Miss. `unmappable` loggt jetzt die Form
 (`itemsPath=… map=… output={ok:boolean,items:array[30]}`), nie Werte.
 
 **Nachtrag (#1876, Fast Lane):** Der Fast-Lane-Wrapper des Agenten
-(`buildOrchestrator.ts`) übergibt nur noch Tool-Definitionen ohne `via`; die
+(`buildAgentRuntime.ts`) übergibt nur noch Tool-Definitionen ohne `via`; die
 Fast Lane plant also nur die eigenen Lese-Tools des Agenten, und
 `fast_lane_agent_tools` wirkt auf diesem Pfad nicht mehr.
 
@@ -13099,7 +13099,7 @@ Fast Lane plant also nur die eigenen Lese-Tools des Agenten, und
   Tabellenzeilen.
 - **Grenzprüfung (§5.13 1a, Kriterium 35):** Jeder Plan, neu oder aus dem
   Cache, wird vor der Ausführung gegen die Boundaries des Agenten geprüft
-  (`BuiltOrchestrator.dataPlanGuard`): Presets deterministisch (neues Preset
+  (`BuiltAgentRuntime.dataPlanGuard`): Presets deterministisch (neues Preset
   `no-individual-rankings`), Freitext-Boundaries per Klassifikator-Modell
   auf der Planbeschreibung ohne Werte; Fehler/Timeout lehnen ab. Eine
   Ablehnung gibt den Zug an den Agenten. Dieselbe Prüfung gilt für
@@ -13119,14 +13119,14 @@ Tests: `test/fastLaneIdentityGuard.test.ts`, `test/dataPlanBoundaries.test.ts`,
   den Turn-Datensatz (aus → `tailOnly`: bleibt Gesprächs-Tail, kein Embedding, keine
   Entity-Anker, kein Cross-Session-Recall, nie promotet, auch nicht später per Bulk),
   Fakten-Extraktion (`TurnRecordWriter.startFactExtraction`), Live-Auto-Promotion
-  (`Orchestrator.maybePromoteTurn`) und MCP → KG-Ingestion. Alle Turn-Pfade (gepufferter Turn
+  (`AgentRuntime.maybePromoteTurn`) und MCP → KG-Ingestion. Alle Turn-Pfade (gepufferter Turn
   für Kanäle/Routinen/Trigger, Web-Chat-Stream, Faktenprüfungs-Commit, CLI-Record) laufen darüber.
   Bulk-Promotion fragt den aktuellen Schalter nicht (Operator-Akt; `tailOnly`-Turns sind ohnehin
   keine Kandidaten).
 - **Live gelesen, fail closed:** `autoMemoryGate.ts` fragt vor jedem Schreiben
   `ConfigStore.readAutoMemory(slug)`; nur ein explizites `true` lässt schreiben. Kein Reader
   (kein Postgres), kein Agent-Datensatz (`default`-Bundle ohne Registry), Nicht-Boolean,
-  Lesefehler oder ein werfendes Gate → aus (geloggt). Ein `Orchestrator` ohne
+  Lesefehler oder ein werfendes Gate → aus (geloggt). Ein `AgentRuntime` ohne
   `memoryExtractionAllowed` schreibt nichts ins Gedächtnis.
 - **Bleibt:** Transkript unter `/memories/sessions`, Excerpt-Vorschlag und manuelles Speichern,
   das `memory`-Tool des Agenten, Plugins über ihre begrenzten Dienste.
@@ -13134,7 +13134,7 @@ Tests: `test/fastLaneIdentityGuard.test.ts`, `test/dataPlanBoundaries.test.ts`,
   des Briefings über tail-only Turns; `query_knowledge_graph` lässt tail-only Turns anderer
   Gespräche weg. Eine tail-only geschriebene Zeile bekommt keine Fakten-Extraktion.
 - **Folge-Issues erledigt (#2610–#2612, 2026-12-09):** Der Scratch-Reaper liest den Schalter
-  live je Agent vor dem Lauf, vor dem Scoring und direkt vor dem Schreiben (`orchestrator-extras/src/agentAutoMemory.ts` fragt `ConfigStore.readAutoMemory` über den Dienst `configStore`, je Lesen aufgelöst, `optional_requires: configStore@1`; fail closed); bei
+  live je Agent vor dem Lauf, vor dem Scoring und direkt vor dem Schreiben (`agent-runtime-extras/src/agentAutoMemory.ts` fragt `ConfigStore.readAutoMemory` über den Dienst `configStore`, je Lesen aufgelöst, `optional_requires: configStore@1`; fail closed); bei
   aus bleiben Notizen Notizen, `due` = 0. Plan-Step-`resultSummary` behält Ergebnistext nur bei
   an: der Kernel kürzt am begrenzten `knowledgeGraph@1` auf `<tool>:`
   (`src/platform/planStepEvidence.ts`, Reader = `configStore.readAutoMemory`), Plan-Runner und
@@ -13150,7 +13150,7 @@ Tests: `test/fastLaneIdentityGuard.test.ts`, `test/dataPlanBoundaries.test.ts`,
 „Details anzeigen“ war nur für `odoo_query` LLM-frei. Bei jeder anderen Tabelle
 lief der Klick über den Agenten (live: GitHub-Issue → Faktenprüfung hielt die Antwort
 zurück). Jetzt gilt es für jede Integration, ohne Sonderfall
-(`idaria-ui-orchestrator/src/rowDetailsGeneric.ts`):
+(`@idaria/ui-orchestrator/src/rowDetailsGeneric.ts`):
 
 1. **Kandidaten:** angebotene Lese-Tools DESSELBEN Agenten wie das Tabellen-Tool
    (`agentId` bzw. `via`), mit Lese-Namen und genau EINEM Schlüsselparameter
@@ -13170,7 +13170,7 @@ zurück). Jetzt gilt es für jede Integration, ohne Sonderfall
 5. `done.fastLaneDecision` trägt die Wahl (Chip/Badge: „Detail-Abfrage“).
 
 `odoo_query` bleibt beim bisherigen Pfad mit den Katalog-Beschriftungen.
-Tests: `test/uiOrchestratorRowDetailsGeneric.test.ts` (GitHub-artiger
+Tests: `test/uiSupportRowDetailsGeneric.test.ts` (GitHub-artiger
 Builder-Agent und CRM-artiger Kontakt).
 
 ### Store: ein veralteter Hub-Download verdeckt die Hub-Version nicht mehr
@@ -13450,7 +13450,7 @@ enthält **keine** Moderation-Tabellen. Spec: `specs/2043-native-facilitators/sp
 
 ### Kind und erzwungene Auslassungen (#2060)
 
-- `packages/harness-orchestrator/src/registry/agentKind.ts`: `AgentKind`,
+- `packages/harness-agent-runtime/src/registry/agentKind.ts`: `AgentKind`,
   `assertNotModerator(agent, omission)` als **der** Seam für „nicht für
   Moderatoren“ (Epic #2042 nutzt ihn für Konsultation in beide Richtungen),
   `BlueprintOmissionError` (`code: 'blueprint_omission'`).
@@ -13470,11 +13470,11 @@ enthält **keine** Moderation-Tabellen. Spec: `specs/2043-native-facilitators/sp
   Tool-/MCP-Grants, Schedules. Antwort `409 blueprint_omission`.
   Arbeitsmodi sind seit #2060 erlaubt, siehe
   „Arbeitsmodi bei Blueprints mit fester Identität“.
-- **Laufzeit (`buildOrchestratorForAgent`, `AgentRuntimeConfig.kind`):** kein
+- **Laufzeit (`buildAgentRuntime`, `AgentRuntimeConfig.kind`):** kein
   Memory-Tool/-Binder, kein Recall (`contextRetriever`, `sessionBriefing`),
   kein Capture (`sessionLogger`, Knowledge Graph), kein Learning
   (`factExtractor`, `excerptExtractor`, Auto-Promote), keine Kalender-Tools,
-  keine Arbeitsmodi, keine Fast Lane. `Orchestrator.agentKind` dreht die
+  keine Arbeitsmodi, keine Fast Lane. `AgentRuntime.agentKind` dreht die
   Grant-Regel um: ein Moderator bekommt **nur** Tools seiner gegranteten
   Plugins (kein Owner oder kein Grant-Set = verweigert).
 - **Assistenz-Verweigerung:** `moderatorAgent.ts` umschließt den
@@ -13640,7 +13640,7 @@ Kernel weiß, welches Plugin ruft).
   Session-Scope-Präfix), `inboundEventId`, `callerPrincipalId`
   (`user:<id kleingeschrieben>`), `callerUserRef` (`kind`/`id` wie
   `record.author`). Alles vom Kernel gesetzt, nie aus Tool-Argumenten.
-  Code: `packages/harness-orchestrator/src/toolCallContext.ts`. Der
+  Code: `packages/harness-agent-runtime/src/toolCallContext.ts`. Der
   In-Process-Loop liest es aus `TurnContextValue.toolCall`, die
   Subscription-CLI bindet es im wiederhergestellten Snapshot
   (`CliChatAgent.captureTurnContext`). Die Stores sind prozessweit
@@ -13740,7 +13740,7 @@ Pushes hängen an Message-Subscriptions.
   mehr und `ungranted` kein Zustand: ohne Grant hat das Plugin keine
   Datenbank und startet nicht, der Status meldet `inactive`.
   `moderatorRuntimeService.ts` beantwortet dem
-  Orchestrator `isEngineUsable`; ohne nutzbare Engine sagt ein erwähnter
+  AgentRuntime `isEngineUsable`; ohne nutzbare Engine sagt ein erwähnter
   Moderator fest „nicht eingerichtet“, ohne Modellaufruf.
 - **Gruppen-Turn nur mit positiver Aussage:** `TurnOrigin.conversationType:
   'group'` (channel-sdk, additiv). Ein `conversation`-Scope allein gilt als
@@ -13776,7 +13776,7 @@ Pushes hängen an Message-Subscriptions.
 
 ### Offen
 
-- Der allgemeine Orchestrator-System-Prompt (Memory-Konventionen,
+- Der allgemeine Agent-runtime-System-Prompt (Memory-Konventionen,
   Fach-Agenten-Liste) wird auch für Moderatoren gebaut; die Abschnitte sind
   ohne die zugehörigen Tools wirkungslos. Ein schlanker Moderator-Rumpf ist
   ein Follow-up.
@@ -13834,7 +13834,7 @@ geändert hat, steht unten in „S3b: Contract-Schritt“.
   mit je einem Halter (ADR 0450): `installModelGatewayMode` (`src/index.ts`),
   `installModelCallHalts` (`src/execution/modelCallHalts.ts`, dessen
   Spiegel-Fabrik `src/index.ts` einmalig über `installModelCallHaltMirror` nimmt),
-  `installAmbientExecutionContext` (`plugin.ts` des Orchestrators, auf
+  `installAmbientExecutionContext` (`plugin.ts` der Agentenlaufzeit, auf
   Modulebene, weil `activate()` mehrfach läuft). `claimModelCallGate()` belegt
   beim Laden von `src/index.ts` den prozessweiten Gate-Slot; ist er fremd
   belegt, startet der Kernel nicht. Tests nehmen die Handles über
@@ -13906,7 +13906,7 @@ geändert hat, steht unten in „S3b: Contract-Schritt“.
 
 ### `claude-cli` (`run_loop`)
 
-- `packages/harness-orchestrator/src/cliProfile.ts` (`IDARIA_CLI_PROFILE`),
+- `packages/harness-agent-runtime/src/cliProfile.ts` (`IDARIA_CLI_PROFILE`),
   `checkCliInit` verlangt exakt die angebotenen Loopback-Tools und einen
   verbundenen Loopback-Server, Kill Switch beendet den Kindprozess.
 
@@ -13956,7 +13956,7 @@ Spec 2042 §5.10, Kriterium 15. Branch `feat/2042-s3b-plugin-contract`.
 - **`piiFields` an der Tool-Registrierung:** `ToolRegistrationOptions.piiFields`
   (`ctx.tools.register`/`registerHandler`) wird an der nativen
   Tool-Registrierung getragen (`nativeToolRegistry.ts`) und mit jedem
-  internierten Ergebnis an den Privacy Shield gegeben (Orchestrator-Dispatch,
+  internierten Ergebnis an den Privacy Shield gegeben (Agent-runtime-Dispatch,
   `ToolDispatchService`, `PrivacyToolResultV4Request.piiFields`). Leser:
   `packages/harness-plugin-privacy-shield/src/v4/declaredPii.ts`; deklarierte
   Spalten werden maskiert, egal was der Classifier oder ein
@@ -14015,7 +14015,7 @@ Leserkreis, Offenlegungsstufe).
   Klassifizierung, `{}` = `none`; Budgets pro Turn und Tag). Moderatoren halten und
   empfangen keine Grants (Blueprint-Omission `consultation`).
 - **Tool:** `consult(agent, request)` ist ein Kernel-Domain-Tool jedes Agenten
-  (`packages/harness-orchestrator/src/consultation/consultTool.ts`), angeboten nur,
+  (`packages/harness-agent-runtime/src/consultation/consultTool.ts`), angeboten nur,
   solange der Broker einen Kollegen listet (Snapshot, 30 s, Refresh nach jeder
   Operator-Änderung) und der Agent nicht selbst gerade eine Rückfrage beantwortet
   (Tiefe 1). Ohne aktiven Audience-Floor im Turn wird abgelehnt. In einem gerouteten
@@ -14029,7 +14029,7 @@ Leserkreis, Offenlegungsstufe).
   Labels eines schreibenden Mitglieds — in `teamConsultation.ts`, die Texte in
   `consultationTexts.ts`, Registry-Lesungen in `consultRegistry.ts`; #2514): prüft bei jedem Aufruf frisch Schalter, Grant, Kanal,
   Audience-Floor, Tiefe (kein `consult` innerhalb einer Rückfrage, egal welcher
-  Orchestrator fragt), Budgets (pro Turn: Slot wird im Tool vor dem ersten `await`
+  AgentRuntime fragt), Budgets (pro Turn: Slot wird im Tool vor dem ersten `await`
   reserviert, parallele Aufrufe sehen einander; pro Tag: Zählen und Ledger-Eintrag
   `agent_consultation_calls` in einer Transaktion unter
   `pg_advisory_xact_lock`, pooler-tauglich). Vor B's Lauf prüft er A's Anfrage:
@@ -14088,7 +14088,7 @@ Leserkreis, Offenlegungsstufe).
 
 ### Diskretion
 
-- **Kern** (`packages/harness-orchestrator/src/discretion/`, rein): Labels
+- **Kern** (`packages/harness-agent-runtime/src/discretion/`, rein): Labels
   `context{key, readers}`, `source{system, restricted}`, `classification{class}`;
   Turn-Label-Set (Vereinigung, strengste Leser gewinnen); Flussregel
   `checkFlow(labels, egress)` für `people`, `agent`, `memory`, `integration`;
@@ -14262,11 +14262,11 @@ Spec 2042 §5.10, ADR-0014/0017. Folgt auf S3b (#2152).
 
 - **Keine Agent-Plugin-Laufzeit mehr.** `dynamicAgentRuntime.ts`,
   `helperHostModel.ts`, die `query_*`-Domain-Tools und ihre Propagation über
-  die Per-Agent-Orchestratoren (`reconcileRuntimeDomainTool`, `liveDomainTools`,
+  die Per-Agent-Agentenlaufzeiten (`reconcileRuntimeDomainTool`, `liveDomainTools`,
   `attachDynamicAgents`, `scopeDomainTools.ts`) sind gelöscht.
   `pluginRuntimeOf(agent | undefined)` → `none`. `runtimeToolPropagation.ts`
   hydriert nur noch die DB-definierten Helfer-Tools (Agent Builder) und
-  bindet sie nach jeder Reaktivierung des Orchestrator-Plugins neu.
+  bindet sie nach jeder Reaktivierung des Agent-runtime-Plugins neu.
 - **Noch installiertes `agent`-Plugin:** startet keinen Code. Beim Boot
   (`blockRetiredAgentPlugins`, nach dem Tool-Runtime-Boot) und bei jeder
   Reaktivierung oder jedem Update (`RetiredPluginKindError` in
@@ -14295,7 +14295,7 @@ Spec 2042 §5.10, ADR-0014/0017. Folgt auf S3b (#2152).
   noch `NativeToolResult` ist, wird auf jedem Dispatch-Pfad abgelehnt
   (`nativeToolDispatchText`), nie unmaskiert weitergegeben. **Offen:** auf dem
   CLI-Pfad (`ToolDispatchService`) gibt es keinen Run-Trace für
-  Orchestrator-Tool-Calls; eine `postcondition` erreicht dort die Faktenprüfung
+  Agent-runtime-Tool-Calls; eine `postcondition` erreicht dort die Faktenprüfung
   nicht.
 - **Builder-Boilerplates:** `piiFields` auf dem `ToolDescriptor`,
   `registerTools.ts` reicht sie an `ctx.tools.register` weiter.
@@ -14433,7 +14433,7 @@ Ersetzt den Platzhalter aus #2007.
 
 - **`ChatTurnInput.toolsOff`** (channel-sdk 0.3.15): Turn ohne jedes Tool.
   Nur vertrauenswürdige In-Process-Aufrufer setzen es, nie Kanal-Input.
-  Gemeinsame Helfer in `packages/harness-orchestrator/src/toolsOffTurn.ts`.
+  Gemeinsame Helfer in `packages/harness-agent-runtime/src/toolsOffTurn.ts`.
   - Beide Tool-Loops: `tools: []` (auch für den Fallback-Provider), keine
     Consult-Pflicht, kein File-Retry, kein Card-Router, `TOOLS_OFF_DIRECTIVE`
     im per-Turn-Hint. Ein trotzdem gesendeter Tool-Call wird vor dem Dispatch
@@ -14502,7 +14502,7 @@ Ersetzt den Platzhalter aus #2007.
 - **Fast-Lane-Übergabe** (`@idaria/fast-path` 0.7.0, ADR-0221 ergänzt ADR-0074):
   ein Miss nach gelaufener Abfrage trägt `ChatTriageOutcome.executed`;
   seit #2300 (ADR-0265, löst ADR-0221 ab) trägt `ChatTurnInput.fastLaneCall`
-  den Aufruf; der Orchestrator spielt ihn als erste Tool-Runde ein
+  den Aufruf; die Agentenlaufzeit spielt ihn als erste Tool-Runde ein
   (`fastLaneToolRound`: `tool_use` + `tool_result` über `dispatchTool` mit
   `prefetchedOutput`, also Shield/Ledger/Trace wie ein eigener Aufruf; der
   Faktenprüfung zählt ihn). Kein Rohoutput mehr im System-Hint; der CLI-Pfad bekommt
@@ -14512,7 +14512,7 @@ Ersetzt den Platzhalter aus #2007.
 - **Setup-PATCH validiert `enum`** (#1998): wie der Install-Pfad; leerer Wert
   löscht ein optionales Enum, ein Pflicht-Enum kann nicht geleert werden.
 - **Web-Chat:** keine Nudge-Karte mehr (#1900, ADR-0021); der Session-Mirror
-  speichert Antworten ohne `<!-- orchestrator:… -->`-Notizen (#1956).
+  speichert Antworten ohne `<!-- agent-runtime:… -->`-Notizen (#1956).
 
 ## Entra-Verzeichnis: Personen ohne Web-Login als Anker (W40, #2335 / #2324, 2026-11-27)
 
@@ -14637,7 +14637,7 @@ Env-Vertrag: `MIDDLEWARE_URL`, `WEB_UI_PUBLIC_SCHEME`, `UI_FRAME_ANCESTORS`,
 - **Kernel unverändert:** Der Kernel installiert nie von npm; Plugins laufen weiter gegen die
   Workspace-Pakete im Image (`ensureHostNodeModulesLink`, `checkCoreCompat`).
 - **Offen:** Umstellung der Plugin-Repos (Pilot, Wellen), `compat.core`-Prüfung in deren
-  Packskripten, Plugin-Starter ohne Stubs, Symbole aus `orchestrator`/`factCheck`/`diagrams` ins
+  Packskripten, Plugin-Starter ohne Stubs, Symbole aus `agentRuntime`/`factCheck`/`diagrams` ins
   SDK heben; `scripts/plugin-sdk-setup.mjs` bleibt bis dahin.
 
 ## Code-Namen: Arbeitsmodus und Persönlichkeit (ADR 0460, ADR 0461, 2026-12-11)
@@ -14649,7 +14649,7 @@ ohne Alias und ohne Doppel-Lesen. Es stand für drei Dinge, die jetzt je ein Wor
   `agent_persona_skills`), Routen `POST|DELETE /api/v1/operator/agents/:slug/working-modes[/:skillId]`,
   Graph-Antwort `agent.workingModeIds` und Kante `kind: "working_mode"`, Blueprint-Auslassung
   `working_mode`, Audit-Aktion `agent.working_mode_change`. Exporte von `@idaria/orchestrator`:
-  `WorkingModeLinkRow`, `OrchestratorWorkingMode`, `workingModesFor`,
+  `WorkingModeLinkRow`, `AgentRuntimeWorkingMode`, `workingModesFor`,
   `AgentGraphStore.listWorkingModes` / `addWorkingMode` / `removeWorkingMode` /
   `listAllWorkingModeLinks` / `listAgentsByWorkingModeSkillId`.
 - **Persönlichkeit (ADR 0461):** Spalte `agent_identities.personality` (Migration `0152`),
@@ -14658,7 +14658,7 @@ ohne Alias und ohne Doppel-Lesen. Es stand für drei Dinge, die jetzt je ein Wor
   und `personality_axis_above_bound` / `_below_bound`, Agent-Vorlagen und Workforce-Plan mit
   `personality` (`replace_personality_notes`, `personality_notes`). Dateien:
   `personalityCompose.ts`, `personalityDelta.ts`, `basePersonalities.ts`,
-  `builder/personalityTemplates.ts`, `harness-orchestrator/src/personalityFamily.ts`.
+  `builder/personalityTemplates.ts`, `harness-agent-runtime/src/personalityFamily.ts`.
   `verbosity`, `quality` und „Charakter“ (`AgentIdentityCharacter`) heißen weiter so.
 - **Identität:** Ein Plugin hat keine. Die Ingest-Codes heißen `package.identity_declared` und
   `install.identity_declared`. Im Web-Chat erscheint ein Agent mit seiner Identität
@@ -14769,7 +14769,7 @@ Doppel-Lesen. Keine Migration, weil das Kind nicht in der Datenbank steht (es ko
 
 - **Kind:** `PluginKind` und `PLUGIN_KINDS` (`src/api/admin-v1.ts`) führen `system-function`;
   die neun Built-in-Manifeste (`harness-{knowledge-graph-inmemory,knowledge-graph-neon,memory,
-  memory-postgres,orchestrator,orchestrator-extras,plugin-fast-lane,plugin-plan-runner,fact check}`)
+  memory-postgres,agent runtime,agent-runtime-extras,plugin-fast-lane,plugin-plan-runner,fact check}`)
   deklarieren es.
 - **Bezeichner:** `src/platform/systemFunctionTools.ts` (`systemFunctionToolNotice`,
   `createSystemFunctionToolWarner`, `warnSystemFunctionTool`), `systemFunctionOnlyService`
@@ -14873,7 +14873,7 @@ die drei Ablehnungs-Module, `cliSpawnGate.ts` wegen des CLI-Toolnamens).
 - **ENV (§10):** `HELPER_MODEL`, `HELPER_MAX_TOKENS`, `HELPER_MAX_ITERATIONS`, `HELPER_EFFORT`,
   `LONG_RUNNING_HELPER_TOOLS`; Config-Key `helper_model`. Ein alter Name wird nicht still
   ignoriert: `src/retiredHelperEnv.ts` lässt `loadConfig` scheitern,
-  `packages/harness-orchestrator/src/retiredConfigKeys.ts` die Aktivierung des Orchestrators.
+  `packages/harness-agent-runtime/src/retiredConfigKeys.ts` die Aktivierung der Agentenlaufzeit.
   Der Konfig-Schlüssel stoppt also nicht den Boot (ADR 0046): `activate()` prüft ihn als
   erste Anweisung, die Tool-Runtime trägt das Plugin sofort als blockiert mit dem
   Aktivierungscode `config_key_retired` ein (`isAdministratorBlockedActivation`,

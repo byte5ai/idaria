@@ -7,7 +7,7 @@ import type { AddressInfo } from 'node:net';
 import {
   type McpCallLogEntry,
   type McpServerConfig,
-} from '../packages/harness-orchestrator/src/mcp/mcpClient.js';
+} from '../packages/harness-agent-runtime/src/mcp/mcpClient.js';
 import { isSandboxListenDenied } from './_helpers/listenLoopback.js';
 import { McpManager } from './_helpers/kernelBuiltHoldersSrc.js';
 

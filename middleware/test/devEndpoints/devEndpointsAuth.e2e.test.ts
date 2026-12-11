@@ -207,7 +207,7 @@ describe('#669 — the operator surfaces no longer need DEV_ENDPOINTS_ENABLED', 
   const ADMIN_ROUTES: readonly string[] = [
     `${KG_LIFECYCLE_ADMIN_PATH}/stats`,
     `${KG_LIFECYCLE_ADMIN_PATH}/last-runs`,
-    `${KG_PRIORITIES_ADMIN_PATH}/orchestrator-default`,
+    `${KG_PRIORITIES_ADMIN_PATH}/agent-runtime-default`,
     PLUGIN_DOMAINS_ADMIN_PATH,
   ];
 

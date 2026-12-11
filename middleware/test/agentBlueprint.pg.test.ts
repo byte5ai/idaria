@@ -32,8 +32,8 @@ import { Pool } from 'pg';
 
 import { probePgTest } from './_helpers/pgTestDb.js';
 
-import { ConfigStore } from '../packages/harness-orchestrator/src/registry/configStore.js';
-import { blueprintOf, blueprintOmits } from '../packages/harness-orchestrator/src/registry/blueprint.js';
+import { ConfigStore } from '../packages/harness-agent-runtime/src/registry/configStore.js';
+import { blueprintOf, blueprintOmits } from '../packages/harness-agent-runtime/src/registry/blueprint.js';
 
 const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
   label: 'agentBlueprint',

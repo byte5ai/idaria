@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 
 import ts from 'typescript';
 
-import * as orchestratorIndex from '@idaria/orchestrator';
+import * as agentRuntimeIndex from '@idaria/orchestrator';
 import { installActingAgent } from '@idaria/orchestrator/dist/actingAgent.js';
 import { installChannelAttestation } from '@idaria/orchestrator/dist/attestedChannelTurn.js';
 import { oneTimeHandle, consumerHandles } from '@idaria/orchestrator/dist/bootHandles.js';
@@ -47,7 +47,7 @@ import { installAgentTurns } from '@idaria/orchestrator/dist/turnContext.js';
 import { installUploadIngest } from '@idaria/orchestrator/dist/uploadIngest.js';
 
 // The kernel modules that take their own slot when they load.
-import '../src/channels/orchestratorDispatcher.js';
+import '../src/channels/channelDispatcher.js';
 import '../src/channels/turnOriginGuard.js';
 import '../src/conductor/realStepEffects.js';
 import '../src/consultation/consultationBroker.js';
@@ -55,7 +55,7 @@ import '../src/mcp/publicMcpServer.js';
 import '../src/mcp/wirePublicMcp.js';
 import '../src/platform/pluginContext.js';
 import '../src/platform/toolInvokeGate.js';
-import '../src/plugins/routines/routineOrchestrator.js';
+import '../src/plugins/routines/routineAgentRuntime.js';
 import '../src/plugins/routines/routineRunner.js';
 import '../src/routes/chat.js';
 import '../src/services/mcpGrantPolicy.js';
@@ -69,7 +69,7 @@ const MIDDLEWARE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)
 
 /** The kernel holders that take their own slot when they load. */
 const KERNEL_HOLDERS = [
-  'src/channels/orchestratorDispatcher.ts',
+  'src/channels/channelDispatcher.ts',
   'src/channels/turnOriginGuard.ts',
   'src/conductor/realStepEffects.ts',
   'src/consultation/consultationBroker.ts',
@@ -78,7 +78,7 @@ const KERNEL_HOLDERS = [
   'src/mcp/wirePublicMcp.ts',
   'src/platform/pluginContext.ts',
   'src/platform/toolInvokeGate.ts',
-  'src/plugins/routines/routineOrchestrator.ts',
+  'src/plugins/routines/routineAgentRuntime.ts',
   'src/plugins/routines/routineRunner.ts',
   'src/routes/chat.ts',
   'src/services/mcpGrantPolicy.ts',
@@ -222,7 +222,7 @@ const BUILDERS_GIVEN_THE_MARKER = [
   'chatAgentBundleFor',
   'createAgentBuilderRouter',
   'createChatRouter',
-  'createOrchestratorDispatcher',
+  'createChannelDispatcher',
   'guardChatAgent',
   'mountPublicMcp',
   'registerDbHelperTools',
@@ -293,7 +293,7 @@ const NON_DECISION_RESETS = [
 const MODEL_GATEWAY_SETTERS = [
   ['setModelGatewayMode', 'installModelGatewayMode', 'src/index.ts'],
   ['setModelCallHalts', 'installModelCallHalts', 'src/execution/modelCallHalts.ts'],
-  ['setAmbientExecutionContext', 'installAmbientExecutionContext', 'packages/harness-orchestrator/src/plugin.ts'],
+  ['setAmbientExecutionContext', 'installAmbientExecutionContext', 'packages/harness-agent-runtime/src/plugin.ts'],
 ] as const;
 
 const RESET_SHAPED = /^(?:_{0,2}reset[A-Z]|__set[A-Z]|_rebuild[A-Z])|ForTests$/;
@@ -309,7 +309,7 @@ function closeKernelSlotsOnce(): void {
 /** Every installer with named slots, and all of its slots. */
 const SLOTTED: ReadonlyArray<readonly [string, (slot: never) => unknown, readonly string[]]> = [
   ['acting agent', installActingAgent, ['fastLane', 'kernel', 'toolInvoke']],
-  ['agent turn', installAgentTurns, ['cli', 'kernel', 'orchestrator']],
+  ['agent turn', installAgentTurns, ['cli', 'kernel', 'agentRuntime']],
   ['answer record gate', installAnswerRecordGates, ['guard', 'kernel']],
   [
     'call audience',
@@ -361,7 +361,7 @@ const FORMER_EXPORTS = [
 
 describe('#2716 kernel state writers are boot handles', () => {
   it('the package index exports no writer and no installer', () => {
-    const names = Object.keys(orchestratorIndex);
+    const names = Object.keys(agentRuntimeIndex);
     for (const name of FORMER_EXPORTS) assert.ok(!names.includes(name), `${name} is still exported`);
     const installers = names.filter((name) => /^install[A-Z]/.test(name));
     assert.deepEqual(installers, []);
@@ -455,7 +455,7 @@ describe('ADR-0447 kernel-built mark, kernel-module handles, no exported resets'
     }
     for (const installer of ['installPendingMcpInputStore', 'installSharedMcpInputReplayer']) {
       assert.deepEqual(callersOf(installer).sort(), [
-        'packages/harness-orchestrator/src/orchestrator.ts',
+        'packages/harness-agent-runtime/src/agentRuntime.ts',
         'src/index.ts',
       ]);
     }
@@ -479,7 +479,7 @@ describe('ADR-0447 kernel-built mark, kernel-module handles, no exported resets'
     assert.match(index(), /^  setModelGatewayMode\('enforce'\);$/m, 'the boot sets enforce');
     assert.equal(index().match(/\bsetModelGatewayMode\(/g)?.length, 1, 'the boot sets the mode once');
     assert.match(
-      readFileSync(path.join(MIDDLEWARE_ROOT, 'packages/harness-orchestrator/src/plugin.ts'), 'utf8'),
+      readFileSync(path.join(MIDDLEWARE_ROOT, 'packages/harness-agent-runtime/src/plugin.ts'), 'utf8'),
       /^  setAmbientExecutionContext\(currentAgentTurnExecutionContext\);$/m,
       'activate() sets the ambient context',
     );
@@ -543,7 +543,7 @@ describe('ADR-0447 kernel-built mark, kernel-module handles, no exported resets'
     assert.equal(KERNEL_BUILT_MARK_SERVICE, 'kernelBuiltMark');
     const runtime = ts.createSourceFile(
       'plugin.ts',
-      readFileSync(path.join(MIDDLEWARE_ROOT, 'packages/harness-orchestrator/src/plugin.ts'), 'utf8'),
+      readFileSync(path.join(MIDDLEWARE_ROOT, 'packages/harness-agent-runtime/src/plugin.ts'), 'utf8'),
       ts.ScriptTarget.Latest,
       true,
       ts.ScriptKind.TS,
@@ -569,7 +569,7 @@ describe('ADR-0447 kernel-built mark, kernel-module handles, no exported resets'
       'installPendingMcpInputStore',
       'installPluginEgressGuard',
     ];
-    for (const names of [Object.keys(orchestratorIndex), Object.keys(usageTelemetryIndex)]) {
+    for (const names of [Object.keys(agentRuntimeIndex), Object.keys(usageTelemetryIndex)]) {
       for (const installer of installers) assert.ok(!names.includes(installer), `${installer} is in an index`);
       assert.ok(!names.includes('sharedPendingMcpInputStore'));
     }
@@ -585,7 +585,7 @@ describe('ADR-0447 kernel-built mark, kernel-module handles, no exported resets'
     }
     assert.deepEqual(unsorted, [], 'sort each new reset into DECISION_STATE_RESETS or NON_DECISION_RESETS');
     for (const name of DECISION_STATE_RESETS) {
-      assert.ok(!(name in orchestratorIndex) && !(name in usageTelemetryIndex), `${name} is exported by an index`);
+      assert.ok(!(name in agentRuntimeIndex) && !(name in usageTelemetryIndex), `${name} is exported by an index`);
     }
   });
 });

@@ -9,9 +9,9 @@
  *
  * Model pinned: the fact check's stochastic stages (ClaimExtractor, EvidenceJudge)
  * run on FACT_CHECK_MODEL — so THAT is the honest thing to regression-test here,
- * not ORCHESTRATOR_MODEL, which these stages never call. Override with
+ * not AGENT_RUNTIME_MODEL, which these stages never call. Override with
  * GOLDEN_MODEL. Default mirrors config.ts (`claude-haiku-4-5-20251001`).
- * Full-turn generation eval against the orchestrator model is v2 (see README).
+ * Full-turn generation eval against the agent runtime model is v2 (see README).
  *
  * Key handling: absent ANTHROPIC_API_KEY => skip-with-notice, exit 0. That keeps
  * the CI job green on a repo/fork where the secret is not configured instead of

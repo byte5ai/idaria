@@ -1,7 +1,7 @@
 /**
  * Privacy Shield v4 — HR-Urlaubsranking acceptance scaffold.
  *
- * Drives the full v4 service path the way the orchestrator would for the
+ * Drives the full v4 service path the way the agent runtime would for the
  * failure-of-record case — "Wer hat dieses Jahr den meisten Urlaub?" — and
  * asserts the spec §Success-Criteria at the engine level:
  *
@@ -181,7 +181,7 @@ describe('Privacy Shield v4 — HR-Urlaubsranking acceptance', () => {
       'Top-Ranking: [masked] mit 32 Tagen — die Namen sind durch den ' +
       'Datenschutzfilter maskiert und können nicht angezeigt werden.';
 
-    // Bridge: the orchestrator hands the parent agent the REAL datasets by
+    // Bridge: the agent runtime hands the parent agent the REAL datasets by
     // reference instead of re-interning the `[masked]`-poisoned prose.
     const bridged = await svc.helperResultV4({
       turnId,

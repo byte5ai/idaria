@@ -122,7 +122,7 @@ export const createDocxToolSpec: NativeToolSpec = {
 
 export interface OfficeToolOptions {
   readonly log?: (msg: string) => void;
-  /** Returns the current turn's id (from the orchestrator's turnContext), so
+  /** Returns the current turn's id (from the agent runtime's turnContext), so
    *  dataset resolution is scoped to this turn. Undefined → no active turn. */
   readonly currentTurnId?: () => string | undefined;
   /** Returns the dataset resolver, resolved LAZILY at tool-call time. Lazy on
@@ -133,7 +133,7 @@ export interface OfficeToolOptions {
 }
 
 /**
- * Orchestrator-side wrapper around {@link OfficeService}. Two tools
+ * Agent-runtime-side wrapper around {@link OfficeService}. Two tools
  * (`create_xlsx`, `create_docx`) share one instance and one pending-attachment
  * buffer; the plugin registers the attachment sink exactly once (on the xlsx
  * tool) so `drain()` runs a single time per turn.

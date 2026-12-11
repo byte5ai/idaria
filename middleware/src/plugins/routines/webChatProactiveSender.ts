@@ -23,7 +23,7 @@ import { ProactiveTargetGoneError, type ProactiveSender } from './proactiveSende
  *    throws `ProactiveTargetGoneError`: the runner records it as
  *    `last_run_error` and PAUSES the routine, so cron stops spending a full
  *    agent turn on every fire for a chat nobody can open.
- *  - A `NO_REPLY` answer (the orchestrator's default for a routine with
+ *  - A `NO_REPLY` answer (the agent runtime's default for a routine with
  *    nothing to report) is dropped, not delivered — as on every other
  *    channel. The run is recorded `ok`: saying nothing was the intent.
  *  - Text only. `cardBody` / `approval` are ignored; `message.text` already
@@ -41,7 +41,7 @@ import { ProactiveTargetGoneError, type ProactiveSender } from './proactiveSende
 export const WEB_ROUTINE_CHANNEL = 'web';
 
 /**
- * The web chat's delivery handle. `sessionScope` is the orchestrator scope of
+ * The web chat's delivery handle. `sessionScope` is the agent runtime scope of
  * the creating turn (kept for correlation); `sessionId` names the persisted
  * chat the output is delivered into. It is absent when the creating turn ran
  * under a debug `scope` or without a saved chat — such a routine has nowhere
@@ -89,7 +89,7 @@ function targetSessionId(ref: unknown): string {
 }
 
 export interface WebChatProactiveSenderOptions {
-  /** Live resolver — the store is published by the orchestrator plugin and
+  /** Live resolver — the store is published by the agent runtime plugin and
    *  can appear after boot (LLM-key hot-enable). */
   getStore: () => ChatSessionStore | undefined;
   /** Warn-level sink (dropped content). Defaults to `console.warn`. */

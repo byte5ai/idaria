@@ -3,7 +3,7 @@
  * (same convention as `postgresCredentialStore.pg.test.ts`) when no test
  * database is configured. Schema is created inline from migration
  * `0044_sandbox_registry.sql` so this suite does not depend on the
- * multi-orchestrator migrator having run against the test DB.
+ * multi-agent migrator having run against the test DB.
  */
 
 import { strict as assert } from 'node:assert';

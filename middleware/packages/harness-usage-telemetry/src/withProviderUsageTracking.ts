@@ -5,7 +5,7 @@
  *
  * This is the provider-level successor to `withUsageTracking` (which proxies a
  * raw Anthropic SDK client). The background Haiku callers — fact check
- * ClaimExtractor/EvidenceJudge, the orchestrator-extras scorers/extractors —
+ * ClaimExtractor/EvidenceJudge, the agent-runtime-extras scorers/extractors —
  * migrated off the SDK onto the neutral contract in phase 2 of
  * docs/plans/llm-provider-interface-plan.md; they now receive a provider, so
  * telemetry moves to the provider boundary too.
@@ -45,7 +45,7 @@ function record(
       model,
       tenantId: opts.tenantId,
       // #1098: turnId/sessionId come from the ambient turn context when the
-      // call runs inside the orchestrator's turn scope (the extras hooks do);
+      // call runs inside the agent runtime's turn scope (the extras hooks do);
       // the fact check scorers run after that scope has closed and stay NULL.
       // The provider id is known here at the boundary.
       provider: providerId,

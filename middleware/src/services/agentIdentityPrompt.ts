@@ -27,7 +27,7 @@
  * ONLY THE INSTRUCTIONS REPLACE (#1878). The runtime replaces the platform
  * identity with this text only when `instructions` is authored; otherwise the
  * text holds only personality/boundaries/sycophancy and is appended after the
- * platform identity (`assembleAgentIdentity` in the orchestrator package).
+ * platform identity (`assembleAgentIdentity` in the agent runtime package).
  */
 
 import {
@@ -129,7 +129,7 @@ export function composeAgentIdentityPrompt(
  */
 export { inferFamilyFromModel } from '../plugins/personalityDelta.js';
 
-/** The agent facts the family choice reads — an orchestrator `AgentRow`
+/** The agent facts the family choice reads — an agent runtime `AgentRow`
  *  satisfies it structurally. */
 export interface AgentPersonalityFamilySource {
   readonly modelRouting?: Record<string, unknown> | null;
@@ -144,7 +144,7 @@ export interface AgentPersonalityFamilySource {
  *
  * An explicit primary in the model policy names it (#1033). Otherwise the
  * agent runs on `autoModel` — the registry's own resolution
- * (`OrchestratorRegistry.runModelFor`: `model_routing.main`, else the
+ * (`AgentRuntimeRegistry.runModelFor`: `model_routing.main`, else the
  * platform default, on the active provider). Without that, a concrete
  * `model_routing.main` still names it; a class ref, "Auto" or nothing at all
  * reads as `unknown`, never as a guessed Sonnet.
@@ -219,7 +219,7 @@ export interface IdentityRecomposeStore {
 
 export interface RecomposeStaleIdentitiesDeps {
   readonly identityStore: IdentityRecomposeStore;
-  /** The orchestrator's `ConfigStore`; `undefined` while that plugin is not
+  /** The agent runtime's `ConfigStore`; `undefined` while that plugin is not
    *  active, in which case there is no agent to compile against. */
   readonly agentStore:
     | {
@@ -285,7 +285,7 @@ export async function recomposeStaleIdentities(
 ): Promise<RecomposeStaleIdentitiesResult> {
   const tag = '[agent-identity] boot recompose';
   if (!deps.agentStore) {
-    deps.log(`${tag} skipped — agent store not available (orchestrator inactive)`);
+    deps.log(`${tag} skipped — agent store not available (agent runtime inactive)`);
     return { refreshed: 0, failed: 0 };
   }
   let identities: readonly AgentIdentityRecord[];

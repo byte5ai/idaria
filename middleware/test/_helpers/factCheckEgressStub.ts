@@ -1,10 +1,10 @@
 /**
- * Stub orchestrator for the fact check wrapper's privacy hand-over tests. It
+ * Stub agent runtime for the fact check wrapper's privacy hand-over tests. It
  * implements `markPrivacyFinalizeHeld` / `takePrivacyEgress` /
  * `isPrivacyShieldActive` with recording continuations, so a test pins the
  * wrapper's side of the contract: which view reaches the pipeline, when
  * `done` is emitted, and how often each turn is finalized. Like the real
- * orchestrator, a pass that throws or whose stream ends before `done` hands
+ * agent runtime, a pass that throws or whose stream ends before `done` hands
  * nothing over and settles its own receipt (`closeUndeliveredPass`).
  */
 
@@ -23,9 +23,9 @@ import type {
   ChatTurnInput,
   ChatTurnResult,
 } from '../../packages/harness-channel-sdk/src/chatAgent.js';
-import type { Orchestrator } from '../../packages/harness-orchestrator/src/orchestrator.js';
-import type { PrivacyEgressContinuation } from '../../packages/harness-orchestrator/src/privacyEgress.js';
-import type { ToolReplayLedger } from '../../packages/harness-orchestrator/src/toolReplayLedger.js';
+import type { AgentRuntime } from '../../packages/harness-agent-runtime/src/agentRuntime.js';
+import type { PrivacyEgressContinuation } from '../../packages/harness-agent-runtime/src/privacyEgress.js';
+import type { ToolReplayLedger } from '../../packages/harness-agent-runtime/src/toolReplayLedger.js';
 
 export interface RecordingContinuation extends PrivacyEgressContinuation {
   finalizeCalls: number;
@@ -59,7 +59,7 @@ function recordingContinuation(
   n: number,
   opts: ContinuationOpts,
   input: ChatTurnInput,
-  /** Like the real orchestrator: a bound request ledger collects the
+  /** Like the real agent runtime: a bound request ledger collects the
    *  receipt, and the earliest pass with one owns the request's one row. */
   ledger: ToolReplayLedger | undefined,
   rows: PrivacyReceipt[],
@@ -120,14 +120,14 @@ export interface StubState {
   readonly runs: ChatTurnInput[];
   readonly continuations: RecordingContinuation[];
   /** The receipts of passes that threw or ended before `done`, settled by
-   *  the orchestrator itself (only with `privacyActive`). */
+   *  the agent runtime itself (only with `privacyActive`). */
   readonly undelivered: PrivacyReceipt[];
   /** The receipt rows written (`turn_receipts`): one per request. */
   readonly rows: PrivacyReceipt[];
   streamClosed: boolean;
 }
 
-export function stubOrchestrator(opts: {
+export function stubAgentRuntime(opts: {
   readonly results?: readonly ChatTurnResult[];
   readonly stream?: readonly ChatStreamEvent[];
   /** Hand the finalisation over when marked (a privacy provider is wired). */
@@ -137,7 +137,7 @@ export function stubOrchestrator(opts: {
    *  wire answer is the run's own answer. */
   readonly continuation?: (index: number, result: ChatTurnResult) => ContinuationOpts;
   readonly throwOnRun?: number;
-}): { orchestrator: Orchestrator; state: StubState } {
+}): { agentRuntime: AgentRuntime; state: StubState } {
   const held = new WeakSet<object>();
   const stashed = new WeakMap<object, RecordingContinuation>();
   const ledgers = new WeakMap<object, ToolReplayLedger>();
@@ -150,7 +150,7 @@ export function stubOrchestrator(opts: {
     streamClosed: false,
   };
   /** A pass that ended without handing over closes itself, like the real
-   *  orchestrator: its receipt is the turn's own row, or joins the bound
+   *  agent runtime: its receipt is the turn's own row, or joins the bound
    *  request's with the pass's offer to own the row — which an earlier pass
    *  with a receipt takes over. */
   const closeUndelivered = (input: ChatTurnInput, run: number): void => {
@@ -184,7 +184,7 @@ export function stubOrchestrator(opts: {
     state.continuations.push(c);
     stashed.set(input, c);
   };
-  const orchestrator = {
+  const agentRuntime = {
     agentId: 'default',
     markScreeningReentry(): void {},
     bindToolReplayLedger(input: ChatTurnInput, ledger: ToolReplayLedger): () => void {
@@ -234,7 +234,7 @@ export function stubOrchestrator(opts: {
       }
     },
   };
-  return { orchestrator: orchestrator as unknown as Orchestrator, state };
+  return { agentRuntime: agentRuntime as unknown as AgentRuntime, state };
 }
 
 /** A pipeline that returns `sequence` in order and records its inputs. */

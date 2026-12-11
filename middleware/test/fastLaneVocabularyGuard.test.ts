@@ -77,7 +77,7 @@ const FALSE_FRIENDS: Readonly<Record<string, string>> = {
   'privacyCustomTermsAndIdnum.test.ts': 'detector list without custom terms',
   'memoryNoteSurrogates.ts': 'no surrogate in the text',
   'mcpSourceClient.ts': 'entry found on the first page',
-  'index.ts': 'agent registry reload with an empty plan (packages/harness-orchestrator/src/registry)',
+  'index.ts': 'agent registry reload with an empty plan (packages/harness-agent-runtime/src/registry)',
   'orchestrator.ts': 'the hardcoded memory-tool dispatch (issue #474)',
   'pluginToolsReadyGate.test.ts': 'tests that dispatch',
   'slice1bUserCluster.test.ts': 'known identity at login',

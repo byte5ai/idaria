@@ -16,10 +16,10 @@ import { InMemoryMemoryStore } from '@idaria/memory';
 import { EntityRefBus, InMemoryNudgeRegistry } from '@idaria/plugin-api';
 
 import type { ChatAgent, ChatStreamEvent } from '../packages/harness-channel-sdk/src/index.js';
-import type { OrchestratorDeps } from '../packages/harness-orchestrator/src/buildOrchestrator.js';
-import { buildForAgent } from '../packages/harness-orchestrator/src/registry/applyDiff.js';
-import type { AgentRow } from '../packages/harness-orchestrator/src/registry/configStore.js';
-import { ScriptedModel, answer } from './orchestrator/memberScopedWorld.js';
+import type { AgentRuntimeDeps } from '../packages/harness-agent-runtime/src/buildAgentRuntime.js';
+import { buildForAgent } from '../packages/harness-agent-runtime/src/registry/applyDiff.js';
+import type { AgentRow } from '../packages/harness-agent-runtime/src/registry/configStore.js';
+import { ScriptedModel, answer } from './agentRuntime/memberScopedWorld.js';
 import { markKernelBuilt } from './_helpers/kernelBootHandlesSrc.js';
 
 const NOW = new Date('2026-11-20T00:00:00Z');
@@ -43,7 +43,7 @@ const HELPER = row('00000000-0000-0000-0000-00000000005b', 'helper', 'Helper');
 const RUNTIME = { model: 'm', maxTokens: 100, maxToolIterations: 2 };
 
 /** One set of deps for both agents, as the registry shares them. */
-function sharedDeps(model: ScriptedModel): OrchestratorDeps {
+function sharedDeps(model: ScriptedModel): AgentRuntimeDeps {
   const names = new Set<string>();
   return {
     provider: model.provider(),
@@ -63,7 +63,7 @@ function sharedDeps(model: ScriptedModel): OrchestratorDeps {
     responseGuard: () => undefined,
     privacyShield: () => undefined,
     markKernelBuilt,
-  } as unknown as OrchestratorDeps;
+  } as unknown as AgentRuntimeDeps;
 }
 
 async function doneOf(agent: ChatAgent): Promise<Extract<ChatStreamEvent, { type: 'done' }>> {
@@ -104,7 +104,7 @@ describe('criterion 1 — the Strategist answers as itself and is nobody else’
   });
 
   it('criterion 1: no tool offered to the second agent reaches the Strategist', () => {
-    const offered = [...(helper.bundle.agent.offeredToolNames?.() ?? helper.orchestrator.offeredToolNames())];
+    const offered = [...(helper.bundle.agent.offeredToolNames?.() ?? helper.agentRuntime.offeredToolNames())];
     assert.ok(offered.length > 0, 'the agent offers its kernel tools');
     for (const name of offered) {
       assert.doesNotMatch(name, /strategist|consult/i, `hidden route to the Strategist: ${name}`);
@@ -112,6 +112,6 @@ describe('criterion 1 — the Strategist answers as itself and is nobody else’
     // Built alone, the second agent offers exactly the same tools: nothing of
     // the Strategist's build leaked into its tool list.
     const alone = buildForAgent(HELPER, sharedDeps(new ScriptedModel()), RUNTIME);
-    assert.deepEqual(offered.sort(), [...alone.orchestrator.offeredToolNames()].sort());
+    assert.deepEqual(offered.sort(), [...alone.agentRuntime.offeredToolNames()].sort());
   });
 });

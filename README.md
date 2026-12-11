@@ -34,7 +34,7 @@ infrastructure, and answers you have to stand behind.
 - 🧮 **[Excel from real rows](docs/trust-and-privacy.md#trust--privacy-architecture)**: Get workbooks filled server-side with the real rows, straight from the data source into the file. Sums and pivots stay live Excel formulas.
 - 🧾 **[Traces and receipts](docs/trust-and-privacy.md#controls-and-defaults)**: Follow a run step by step in the call-stack viewer. Hash-chained receipts record where the Privacy Shield stepped in.
 - 👥 **[Multiplayer by design](docs/teams-multi-agent-identities.md)**: Work with the same agents as a team in web chat, Teams, Slack, Telegram, Discord or WhatsApp, in one shared context.
-- 🤖 **[Agent teams](docs/architecture.md)**: Ask once, and an orchestrator hands the turn to the specialist agent that fits it.
+- 🤖 **[Agent teams](docs/architecture.md)**: Ask once, and an agent runtime hands the turn to the specialist agent that fits it.
 - 🧭 **[Conductor workflows](docs/architecture.md#component-map)**: Chain agent, action and human steps into deterministic workflows, with durable approvals, crash-safe resume and a visual designer.
 - 🧩 **[No-code builder](docs/creating-plugins.md)**: Describe an agent in plain words, and the Builder generates, typechecks and smoke-tests it. Install it as a hash-pinned ZIP.
 - 🔌 **[30 plugins in the hub](https://hub.idaria.ai)**: Connect Microsoft 365, Google Workspace, Odoo, Confluence, GitHub, Dynamics CRM and bexio, and run on Anthropic, OpenAI, Mistral, MiniMax or a local Ollama.
@@ -75,11 +75,11 @@ connect your LLM under **System → LLM access** (`/system/llm`).
 
 <div align="center">
 
-<img src="docs/media/idaria-architecture.svg" alt="idaria architecture: channels feed the orchestrator on your infrastructure, which dispatches plugins backed by the knowledge graph, the vault and hash-chained receipts; model requests pass the Privacy Shield to the LLM provider of your choice" width="820">
+<img src="docs/media/idaria-architecture.svg" alt="idaria architecture: channels feed the agent runtime on your infrastructure, which dispatches plugins backed by the knowledge graph, the vault and hash-chained receipts; model requests pass the Privacy Shield to the LLM provider of your choice" width="820">
 
 </div>
 
-Channels hand each turn to the orchestrator, which routes it to specialist
+Channels hand each turn to the agent runtime, which routes it to specialist
 agents and dispatches their tools. Everything below it is a plugin behind
 [`@idaria/plugin-api`](middleware/packages/plugin-api), and model requests
 pass the Privacy Shield on their way to your LLM provider. The

@@ -56,43 +56,43 @@ export const VIEWERLESS_GRAPH_READ_ALLOWLIST = {
     'neighborsOfType(): the batched-read fallback; callers filter its result like getNeighbors',
 
   // Decorators that forward the caller's arguments unchanged.
-  'packages/harness-orchestrator-extras/src/captureFilteringKnowledgeGraph.ts':
+  'packages/harness-agent-runtime-extras/src/captureFilteringKnowledgeGraph.ts':
     'pass-through decorator: forwards each read with the arguments it was given',
-  'packages/harness-orchestrator-extras/src/inconsistencyTriggeringKnowledgeGraph.ts':
+  'packages/harness-agent-runtime-extras/src/inconsistencyTriggeringKnowledgeGraph.ts':
     'pass-through decorator: forwards each read with the arguments it was given',
-  'packages/harness-orchestrator-extras/src/mergeTriggeringKnowledgeGraph.ts':
+  'packages/harness-agent-runtime-extras/src/mergeTriggeringKnowledgeGraph.ts':
     'pass-through decorator: forwards each read with the arguments it was given',
 
   // The viewer filters.
-  'packages/harness-orchestrator/src/graphNodeAccess.ts':
+  'packages/harness-agent-runtime/src/graphNodeAccess.ts':
     'the graph-walk viewer filter itself (#1825, #2208): neighbours pass `visible` before anyone sees them',
   'src/platform/shieldedNeighbors.ts':
     'Privacy Shield check: reads a node\'s turns to decide whether it is protected, returns no neighbour',
   'src/platform/boundedGraphServices.ts':
     'ADR-0044 plugin bound: reads a step\'s plan only to check it is in the plugin\'s own scope before a write',
-  'packages/harness-orchestrator/src/knowledgeGraphTool.ts':
+  'packages/harness-agent-runtime/src/knowledgeGraphTool.ts':
     'query_knowledge_graph: restricted views read through graphViewAccess; the view-less branch is a turn without a graph boundary (canary sweep, off mode)',
 
   // Turn paths whose result is filtered or bounded by the caller.
-  'packages/harness-orchestrator-extras/src/contextRetriever.ts':
+  'packages/harness-agent-runtime-extras/src/contextRetriever.ts':
     'entities next to turns recall already admitted for this viewer; only entity node types are kept',
-  'packages/harness-orchestrator-extras/src/kgWalkPayload.ts':
-    'the orchestrator passes every payload through boundToViewer before the client sees it (#1825)',
-  'packages/harness-orchestrator-extras/src/sessionBriefing.ts':
-    'the orchestrator calls it with this agent\'s own conversation scope and never in members mode',
-  'packages/harness-orchestrator-extras/src/topicClustering.ts':
+  'packages/harness-agent-runtime-extras/src/kgWalkPayload.ts':
+    'the agent runtime passes every payload through boundToViewer before the client sees it (#1825)',
+  'packages/harness-agent-runtime-extras/src/sessionBriefing.ts':
+    'the agent runtime calls it with this agent\'s own conversation scope and never in members mode',
+  'packages/harness-agent-runtime-extras/src/topicClustering.ts':
     'list/getWithMembers gate every member with the viewer (#1851); re-clustering is an operator job',
 
   // Background jobs whose results reach people only through viewer-gated routes.
-  'packages/harness-orchestrator-extras/src/bulkInconsistency.ts':
+  'packages/harness-agent-runtime-extras/src/bulkInconsistency.ts':
     'operator sweep: re-reads a marker; findings surface through /admin/inconsistencies, gated per viewer',
-  'packages/harness-orchestrator-extras/src/bulkMergeDetect.ts':
+  'packages/harness-agent-runtime-extras/src/bulkMergeDetect.ts':
     'operator sweep: re-reads a marker; findings surface through /admin/duplicates, gated per viewer',
-  'packages/harness-orchestrator-extras/src/inconsistencyDetector.ts':
+  'packages/harness-agent-runtime-extras/src/inconsistencyDetector.ts':
     'background detector: compares memories; findings surface through /admin/inconsistencies, gated per viewer',
-  'packages/harness-orchestrator-extras/src/mergeCandidateDetector.ts':
+  'packages/harness-agent-runtime-extras/src/mergeCandidateDetector.ts':
     'background detector: compares memories; findings surface through /admin/duplicates, gated per viewer',
-  'packages/harness-orchestrator-extras/src/graphBackfill.ts':
+  'packages/harness-agent-runtime-extras/src/graphBackfill.ts':
     'boot backfill: reads only the stored turn ids of every session to skip them (#2692), pinned by test/graphBackfill.test.ts (#2724); nothing reaches a person or model',
 
   // Routes.

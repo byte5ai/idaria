@@ -7,7 +7,7 @@
  * literals: a caller asks for a *class* (`class:frontier`), a *role default*, a
  * provider-qualified id (`openai:gpt-4.1`), or a legacy builder slug (`opus`),
  * and the registry resolves it to a concrete `ModelInfo`. The resolution layer
- * is what lets an admin connect OpenAI and have orchestrator/helper/builder
+ * is what lets an admin connect OpenAI and have agent runtime/helper/builder
  * pick OpenAI models by class instead of by vendor id.
  *
  * Scope boundary: this registry holds *resolution* metadata (provider, vendor
@@ -49,11 +49,11 @@ export type { ModelClass, ModelInfo, ModelRole, ProviderId };
 const RAW_MODELS: ReadonlyArray<ModelInfo> = [];
 
 /** Default class per functional role. Chosen to match the historical config
- *  defaults (orchestrator/helper = Opus = frontier; classifier/fact-check =
+ *  defaults (agent runtime/helper = Opus = frontier; classifier/fact-check =
  *  Haiku = fast) so role→class→model resolution is a no-op for the Anthropic
  *  default path. */
 export const ROLE_DEFAULT_CLASS: Readonly<Record<ModelRole, ModelClass>> = {
-  orchestrator: 'frontier',
+  agent: 'frontier',
   helper: 'frontier',
   classifier: 'fast',
   factCheck: 'fast',

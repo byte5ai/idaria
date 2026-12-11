@@ -167,7 +167,7 @@ const ALLOW_LIST: readonly AllowedPath[] = [
     reason: 'the checker of the receipt chain (server side and offline script)',
   },
   {
-    pattern: /^src\/services\/(skillGuard|skillVerdict|skillVerdictLlm\w+(\.fake)?|mcpToolGuard|pluginVerdict)\.ts$|^src\/routes\/agentBuilder\.ts$|^packages\/harness-orchestrator\/src\/registry\/agentGraphStore\.ts$/,
+    pattern: /^src\/services\/(skillGuard|skillVerdict|skillVerdictLlm\w+(\.fake)?|mcpToolGuard|pluginVerdict)\.ts$|^src\/routes\/agentBuilder\.ts$|^packages\/harness-agent-runtime\/src\/registry\/agentGraphStore\.ts$/,
     reason: 'scanners of imported skills, MCP tools and plugin packages',
   },
   {
@@ -334,7 +334,7 @@ describe('frozen names of the fact check rename', () => {
   });
 
   it('the receipt writer books fact check requests under that key', () => {
-    const merged = read('packages/harness-orchestrator/src/requestReceipts.ts');
+    const merged = read('packages/harness-agent-runtime/src/requestReceipts.ts');
     assert.match(merged, new RegExp(`\\b${FROZEN_RECEIPT_KEY}\\b`));
     const shield = read('packages/harness-plugin-privacy-shield/src/service.ts');
     assert.match(shield, new RegExp(`\\b${FROZEN_RECEIPT_KEY}\\b`));

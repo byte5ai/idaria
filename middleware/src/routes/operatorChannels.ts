@@ -8,7 +8,7 @@ import {
   ConfigValidationError,
   type BotRow,
   type ConfigStore,
-  type OrchestratorRegistry,
+  type AgentRuntimeRegistry,
 } from '@idaria/orchestrator';
 
 import type { ChannelDirectoryRegistry } from '../channels/channelDirectoryRegistry.js';
@@ -69,7 +69,7 @@ const DeleteBindingSchema = z.object({
 
 export interface OperatorChannelsRouterOptions {
   readonly getConfigStore: () => ConfigStore | undefined;
-  readonly getRegistry: () => OrchestratorRegistry | undefined;
+  readonly getRegistry: () => AgentRuntimeRegistry | undefined;
   readonly getDirectoryRegistry: () => ChannelDirectoryRegistry | undefined;
   readonly getAudit?: () => Pick<AdminAuditLog, 'record'> | undefined;
   /** ADR-0389 item 12 — a binding gives the people of the conversation the agent there. */
@@ -120,7 +120,7 @@ export function createOperatorChannelsRouter(
 
   function svc(): {
     store: ConfigStore;
-    registry: OrchestratorRegistry;
+    registry: AgentRuntimeRegistry;
     directory: ChannelDirectoryRegistry;
   } | undefined {
     const store = options.getConfigStore();
@@ -132,9 +132,9 @@ export function createOperatorChannelsRouter(
 
   function unavailable(res: Response): void {
     res.status(503).json({
-      error: 'multi_orchestrator_unavailable',
+      error: 'management_layer_unavailable',
       message:
-        'orchestratorRegistry / configStore / channelDirectoryRegistry not all available — DATABASE_URL must be set and the orchestrator plugin must be active.',
+        'agentRuntimeRegistry / configStore / channelDirectoryRegistry not all available — DATABASE_URL must be set and the agent runtime plugin must be active.',
     });
   }
 

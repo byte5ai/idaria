@@ -8,8 +8,8 @@ import type { ChannelUserRef, IncomingTurn } from './incoming.js';
 export type ConversationType = 'direct' | 'group';
 
 /** One member of a conversation, as the channel knows it. Field names align
- *  with the orchestrator's ChatParticipant deliberately WITHOUT importing it —
- *  the SDK must not depend on the orchestrator package. */
+ *  with the agent runtime's ChatParticipant deliberately WITHOUT importing it —
+ *  the SDK must not depend on the agent runtime package. */
 export interface ConversationParticipant {
   userRef: ChannelUserRef;
   /** True for bot/agent identities (including the agent's own). */

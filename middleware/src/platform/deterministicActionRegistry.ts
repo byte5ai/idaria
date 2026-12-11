@@ -5,7 +5,7 @@
  * authorises a tool to EMIT a canvas surface, `deterministic_action: true`
  * declares that a tool's result is FULLY determined by the plugin — there is
  * nothing for a model to decide. When a structured canvas action names such a
- * tool, the ui-orchestrator dispatches it DIRECTLY (no skeleton, no helper
+ * tool, the @idaria/ui-orchestrator dispatches it DIRECTLY (no skeleton, no helper
  * LLM turn) and synthesises its sentinel straight into surface events.
  *
  * This is the generic contract behind "an agent can ship its own deterministic
@@ -17,7 +17,7 @@
  * Deny-by-default is preserved: a tool reaches the fast-lane ONLY when it both
  * declares `deterministic_action: true` here AND remains canvas-output
  * authorised for its sentinel to resolve. Registration is automatic per
- * manifest; the orchestrator's `deterministic_action_tools` config field stays
+ * manifest; the agent runtime's `deterministic_action_tools` config field stays
  * as an operator override on top.
  */
 

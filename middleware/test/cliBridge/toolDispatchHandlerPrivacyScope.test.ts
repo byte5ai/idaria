@@ -1,13 +1,13 @@
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 
-import { NativeToolRegistry } from '../../packages/harness-orchestrator/src/nativeToolRegistry.js';
-import type { PrivacyTurnHandle } from '../../packages/harness-orchestrator/src/privacyHandle.js';
-import type { DomainTool } from '../../packages/harness-orchestrator/src/tools/domainQueryTool.js';
+import { NativeToolRegistry } from '../../packages/harness-agent-runtime/src/nativeToolRegistry.js';
+import type { PrivacyTurnHandle } from '../../packages/harness-agent-runtime/src/privacyHandle.js';
+import type { DomainTool } from '../../packages/harness-agent-runtime/src/tools/domainQueryTool.js';
 import {
   turnContext,
   type TurnContextValue,
-} from '../../packages/harness-orchestrator/src/turnContext.js';
+} from '../../packages/harness-agent-runtime/src/turnContext.js';
 import { ToolDispatchService } from '../_helpers/kernelBuiltHoldersSrc.js';
 
 /**

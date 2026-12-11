@@ -11,8 +11,8 @@ import { describe, it } from 'node:test';
 
 import { AGENT_DIRECTORY_SERVICE_NAME, type AgentDirectoryService } from '@idaria/plugin-api';
 
-import { SnapshotRoutingView } from '../packages/harness-orchestrator/src/registry/routingView.js';
-import type { AgentRow, ConfigSnapshot } from '../packages/harness-orchestrator/src/registry/configStore.js';
+import { SnapshotRoutingView } from '../packages/harness-agent-runtime/src/registry/routingView.js';
+import type { AgentRow, ConfigSnapshot } from '../packages/harness-agent-runtime/src/registry/configStore.js';
 import {
   AgentDirectoryRefusedError,
   agentDirectoryService,

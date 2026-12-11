@@ -4,7 +4,7 @@
  *
  * Two carriers exist in the kernel, both recognized by an anchored PREFIX only:
  *
- *  - the `Error:` tool-error convention. The orchestrator derives the
+ *  - the `Error:` tool-error convention. The agent runtime derives the
  *    `is_error` flag on a `tool_result` block from exactly this prefix, and
  *    the text behind it is the hint the model needs to correct its call
  *    (`requires \`scope\``, `use search_turns instead`).
@@ -56,7 +56,7 @@
  * predicate classifies a shape, it grants no exemption.
  */
 
-/** The orchestrator's tool-error convention prefix. */
+/** The agent runtime's tool-error convention prefix. */
 export const TOOL_ERROR_PREFIX = 'Error:';
 
 /**

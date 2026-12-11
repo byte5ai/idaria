@@ -19,9 +19,9 @@ import { Pool } from 'pg';
 
 import { probePgTest } from '../_helpers/pgTestDb.js';
 
-import { ConfigStore } from '../../packages/harness-orchestrator/src/registry/configStore.js';
-import { runMultiOrchestratorMigrations } from '../../packages/harness-orchestrator/src/registry/migrator.js';
-import { readersOf, serializeLabelSet, unionLabels, EVERYONE } from '../../packages/harness-orchestrator/src/discretion/labels.js';
+import { ConfigStore } from '../../packages/harness-agent-runtime/src/registry/configStore.js';
+import { applyCoreMigrations } from '../../packages/harness-agent-runtime/src/registry/migrator.js';
+import { readersOf, serializeLabelSet, unionLabels, EVERYONE } from '../../packages/harness-agent-runtime/src/discretion/labels.js';
 import { ConsultationStore } from '../../src/consultation/consultationStore.js';
 import { DiscretionStore } from '../../src/discretion/discretionStore.js';
 
@@ -48,7 +48,7 @@ describe('consultation and discretion stores (pg, migrations 0097–0099, 0112)'
     await bootstrap.end();
     pool = new Pool({ connectionString: PG_URL, max: 3, options: `-c search_path=${SCHEMA},public` });
     // An agent that exists before 0099 keeps its mode.
-    await runMultiOrchestratorMigrations(pool, () => undefined, MIGRATIONS_DIR);
+    await applyCoreMigrations(pool, () => undefined, MIGRATIONS_DIR);
     for (const file of [
       '0097_agent_consultation.sql',
       '0098_discretion.sql',
@@ -204,10 +204,10 @@ describe('consultation and discretion stores (pg, migrations 0097–0099, 0112)'
     assert.equal(found.has('turn-missing'), false);
     // Memorables and memory notes keep labels the same way; a deleted note's go.
     await discretion.persistLabels('memorable', 'mk:1', 'anna', labels);
-    await discretion.persistLabels('memory_file', '/memories/orchestrator/anna/p.md', 'anna', labels);
+    await discretion.persistLabels('memory_file', '/memories/agentRuntime/anna/p.md', 'anna', labels);
     assert.deepEqual((await discretion.labelsOf('memorable', ['mk:1'])).get('mk:1'), labels);
-    await discretion.dropLabels('memory_file', '/memories/orchestrator/anna/p.md');
-    assert.equal((await discretion.labelsOf('memory_file', ['/memories/orchestrator/anna/p.md'])).size, 0);
+    await discretion.dropLabels('memory_file', '/memories/agentRuntime/anna/p.md');
+    assert.equal((await discretion.labelsOf('memory_file', ['/memories/agentRuntime/anna/p.md'])).size, 0);
     // #2194 (migration 0112) — a stored process keeps labels too.
     await discretion.persistLabels('process', 'process:hr:offboarding', 'anna', labels);
     assert.deepEqual((await discretion.labelsOf('process', ['process:hr:offboarding'])).get('process:hr:offboarding'), labels);

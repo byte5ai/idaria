@@ -71,7 +71,7 @@ Id-Regel: jede `@omadia/<name>` wird `@idaria/<name>`, dazu die `--map`-Paare. E
 | `teams_conversation_refs.ref` (Knowledge-Graph 0031): Top-Level-Schlüssel `omadiaTeamAadGroupId` → `idariaTeamAadGroupId`, Wert bleibt (wie `(ref - 'omadiaTeamAadGroupId') \|\| jsonb_build_object('idariaTeamAadGroupId', ref -> 'omadiaTeamAadGroupId')`) | JSON-Schlüssel | Unit- und pg-Test |
 | `installed.json` (Schlüssel, `.id`, Ids in `config`), `builtin-uninstalls.json`, `self-extensions.json` (`byPlugin`) | Schlüssel | Unit-Test |
 | `scratch/_omadia_<x>/` → `_idaria_<x>/` | `rename` | Unit-Test |
-| `vault.enc.json`: Namespaces `@omadia/<x>` (auch die kernelweiten: `orchestrator`, `verifier`, `orchestrator-extras`, `channel-api`, `teams-delegated`, `mcp-config`, `mcp-oauth`, `mcp-registry`), Schlüssel in `__registries__` | entschlüsseln, umbenennen, mit demselben Schlüssel neu verschlüsseln | Unit- und pg-Test mit `FileSecretVault` |
+| `vault.enc.json`: Namespaces `@omadia/<x>` (auch die kernelweiten: `agentRuntime`, `verifier`, `agent-runtime-extras`, `channel-api`, `teams-delegated`, `mcp-config`, `mcp-oauth`, `mcp-registry`), Schlüssel in `__registries__` | entschlüsseln, umbenennen, mit demselben Schlüssel neu verschlüsseln | Unit- und pg-Test mit `FileSecretVault` |
 | `.uploaded-packages/`: Pakete alter Ids | Verzeichnis ins Backup, `index.json`-Eintrag weg, Report nennt Id + Version zum Neuinstallieren | Unit-Test |
 | `builder/drafts.db` (`drafts.published_agent_id`, `spec_json`, `agent_workaround_state.installed_agent_id`, `builder_audit.details_json`) | eine SQLite-Transaktion, vorher Online-Backup | Unit-Test |
 | `sandbox_registry.sandbox_ref` (`omadia-sbx-<hash>` → `idaria-sbx-<hash>`) | Präfix | pg-Test |

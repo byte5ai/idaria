@@ -143,7 +143,7 @@ describe('stdioLaunch / stdioChildEnv', () => {
     assert.deepEqual(stdioRunAsPrefix('idaria-mcp').slice(-2), ['idaria-mcp', '--']);
   });
 
-  it('config.ts accepts the same user grammar as the orchestrator', () => {
+  it('config.ts accepts the same user grammar as the agent runtime', () => {
     assert.equal(MCP_STDIO_RUN_AS_PATTERN.source, '^[a-z_][a-z0-9_-]{0,31}$');
     // The test process has no MCP_STDIO_RUN_AS: from-source runs keep the middleware's user.
     assert.equal(config.MCP_STDIO_RUN_AS, process.env.MCP_STDIO_RUN_AS || undefined);

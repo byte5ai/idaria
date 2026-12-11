@@ -7,10 +7,10 @@ import express from 'express';
 
 import { InMemoryMemoryStore } from '../packages/harness-memory/src/inMemoryMemoryStore.js';
 import { InMemoryKnowledgeGraph } from '../packages/harness-knowledge-graph-inmemory/src/inMemoryKnowledgeGraph.js';
-import { CaptureFilter } from '../packages/harness-orchestrator-extras/src/captureFilter.js';
-import { CaptureFilteringKnowledgeGraph } from '../packages/harness-orchestrator-extras/src/captureFilteringKnowledgeGraph.js';
-import { SessionLogger } from '../packages/harness-orchestrator/src/sessionLogger.js';
-import { RunTraceOutcomeStats } from '../packages/harness-orchestrator/src/runTraceObservability.js';
+import { CaptureFilter } from '../packages/harness-agent-runtime-extras/src/captureFilter.js';
+import { CaptureFilteringKnowledgeGraph } from '../packages/harness-agent-runtime-extras/src/captureFilteringKnowledgeGraph.js';
+import { SessionLogger } from '../packages/harness-agent-runtime/src/sessionLogger.js';
+import { RunTraceOutcomeStats } from '../packages/harness-agent-runtime/src/runTraceObservability.js';
 import { createAdminRouter } from '../src/routes/admin.js';
 
 /**
@@ -81,7 +81,7 @@ describe('#1082 GET /admin/run-trace', () => {
     assert.equal(res.status, 401);
   });
 
-  it('answers 503 while no orchestrator has published the tally', async () => {
+  it('answers 503 while no agent runtime has published the tally', async () => {
     current = undefined;
     const { status, body } = await get();
     assert.equal(status, 503);

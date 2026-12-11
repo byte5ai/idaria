@@ -1,5 +1,5 @@
 /**
- * Per-orchestrator Knowledge-Graph isolation (in-memory backend).
+ * Per-agent Knowledge-Graph isolation (in-memory backend).
  *
  * Cross-agent leak regression: two Agents share one single-tenant graph;
  * recall must NOT surface another Agent's turns. Scope is agent-qualified

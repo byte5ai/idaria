@@ -3,13 +3,13 @@
  * masking the same way other channels' responses do — test asserts masking
  * actually ran (not just that the plugin was called)."
  *
- * Exercises the REAL orchestrator turn pipeline and the REAL privacy-shield
- * service (same construction as `test/orchestrator/promptMaskPipeline.test.ts`
- * — the established pattern in this repo for "real orchestrator, fake LLM")
+ * Exercises the REAL agent runtime turn pipeline and the REAL privacy-shield
+ * service (same construction as `test/agentRuntime/promptMaskPipeline.test.ts`
+ * — the established pattern in this repo for "real agent runtime, fake LLM")
  * wired through `createApiChatRouter`'s `core.handleTurnStream` seam, exactly
  * as `@idaria/channel-api`'s `plugin.ts` wires the real `CoreApi.handleTurnStream`.
  * No second/parallel masking path is built here — the plugin reuses whatever
- * `Orchestrator.chatStream` already does for every other channel.
+ * `AgentRuntime.chatStream` already does for every other channel.
  */
 
 import { strict as assert } from 'node:assert';
@@ -32,7 +32,7 @@ import { createRateLimiter } from '../../packages/harness-api-key-auth/src/rateL
 import { createApiChatRouter } from '../../packages/harness-channel-api/src/chatRouter.js';
 import { createInProcessClient, type InProcessClient } from '../support/inProcessHttp.js';
 import { createFakeSecrets } from './testSecrets.js';
-import { Orchestrator } from '../_helpers/kernelBuiltHolders.js';
+import { AgentRuntime } from '../_helpers/kernelBuiltHolders.js';
 
 const providerCapabilities = {
   tools: true,
@@ -91,7 +91,7 @@ function parseNdjson(body: string): Array<Record<string, unknown>> {
     .map((line) => JSON.parse(line) as Record<string, unknown>);
 }
 
-describe('channelApi/chatRouter — real orchestrator + real privacy-shield', () => {
+describe('channelApi/chatRouter — real agent runtime + real privacy-shield', () => {
   let client: InProcessClient;
   const baseUrl = '/chat';
   let apiKeys: ReturnType<typeof createApiKeyStore>;
@@ -103,7 +103,7 @@ describe('channelApi/chatRouter — real orchestrator + real privacy-shield', ()
     const auditLog = createAuditLog(secrets);
     const rateLimiter = createRateLimiter();
 
-    const orchestrator = new Orchestrator({
+    const agentRuntime = new AgentRuntime({
       provider: echoingStreamProvider(mainRequests),
       model: 'test',
       maxTokens: 1024,
@@ -111,7 +111,7 @@ describe('channelApi/chatRouter — real orchestrator + real privacy-shield', ()
       domainTools: [],
       nativeToolRegistry: new NativeToolRegistry(),
       privacyShield: () => maskingService(),
-    } as ConstructorParameters<typeof Orchestrator>[0]);
+    } as ConstructorParameters<typeof AgentRuntime>[0]);
 
     const app = express();
     app.use(express.json());
@@ -123,7 +123,7 @@ describe('channelApi/chatRouter — real orchestrator + real privacy-shield', ()
         rateLimiter,
         core: {
           handleTurnStream(turn: IncomingTurn) {
-            return orchestrator.chatStream({
+            return agentRuntime.chatStream({
               userMessage: turn.text,
               sessionScope: turn.conversationId,
             });

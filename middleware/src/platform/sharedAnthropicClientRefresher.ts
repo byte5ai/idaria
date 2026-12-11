@@ -1,6 +1,6 @@
 /**
  * OB-61 / #1080 — keep the shared host `anthropicClient` + `llm` providers in
- * step with the orchestrator's vault key.
+ * step with the agent runtime's vault key.
  *
  * The shared providers are built once at boot from `ANTHROPIC_API_KEY` (or ''
  * when the operator boots without it). OB-61 re-sourced them from the vault
@@ -60,7 +60,7 @@ export function createSharedAnthropicClientRefresher(
       applied = target;
       if (vaultKey.length > 0) {
         log(
-          '[middleware] shared llm/anthropicClient sourced from the orchestrator vault key — host-LLM plugins (plan-runner gate, LocalHelper inner calls, Teams) now armed',
+          '[middleware] shared llm/anthropicClient sourced from the agent runtime vault key — host-LLM plugins (plan-runner gate, LocalHelper inner calls, Teams) now armed',
         );
       } else if (target.length > 0) {
         log(

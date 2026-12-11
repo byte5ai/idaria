@@ -1,7 +1,7 @@
 # Privacy Shield (`@idaria/plugin-privacy-shield`)
 
 Privacy Shield **v4 — Data-Plane Boundary**. Publishes the
-`privacy.redact@1` capability the orchestrator's tool-dispatch hook calls on
+`privacy.redact@1` capability the agent runtime's tool-dispatch hook calls on
 every tool result:
 
 1. Raw tool results are **interned server-side** into a per-turn Dataset
@@ -20,14 +20,14 @@ every tool result:
 
 **Control-flow results are not interned, but they are checked (#1105,
 #1097).** A tool result that is control flow rather than data — the
-orchestrator's `Error:`-prefix convention (the same prefix that derives the
+agent runtime's `Error:`-prefix convention (the same prefix that derives the
 `is_error` flag on the tool_result), or the MCP connect prompt `McpManager`
 produced in the same dispatch — reaches the LLM as text instead of being
 interned. Interning it would both hide the failure behind a masked digest (the
 model would narrate success) and register a renderable 1-row dataset that a
 later `v4_render_answer` could materialize as if the error were data. The
-decision lives at the dispatch seams (`Orchestrator.dispatchTool`,
-`Orchestrator.guardReplayResult`, `ToolDispatchService`,
+decision lives at the dispatch seams (`AgentRuntime.dispatchTool`,
+`AgentRuntime.guardReplayResult`, `ToolDispatchService`,
 `LocalHelper.dispatch`), which use `isGuardedControlFlowResult` and
 `guardControlFlowResult` from `@idaria/orchestrator` (`toolErrorRedaction.ts`).
 The text behind `Error:` comes back to this package through
@@ -102,7 +102,7 @@ in a v4 digest), the operator deny-list and C1 when wired, through the turn's
 map, so the answer-side restore covers these spans. The spans count as the
 turn's own egress, as earlier context (`maskedContextSpans`). Failure-closed like prompt masking: a failing
 C1 degrades to C0, a detection failure or a surviving value answers `blocked`
-and the orchestrator fails the turn rather than replay the answer unmasked. The
+and the agent runtime fails the turn rather than replay the answer unmasked. The
 replayed user messages still follow `mask_user_prompt`.
 
 ### Memory jobs (always on, from 0.8.0)
@@ -182,7 +182,7 @@ behavioral gain.
 | `ctx.llm` | **adopted** (Slice 2) | Schema-level PII classification (field names + types only, never values); absent LLM ⇒ byte-identical no-classifier behavior. |
 | `ctx.jobs` | skip | All state is turn-scoped and dropped in `finalizeTurn`; nothing outlives a turn. |
 | `ctx.status` | skip | No external connection or degraded mode to report. |
-| `ctx.mcp` | skip | MCP tool results reach the boundary via the orchestrator choke point (`internToolResultV4`) like every other tool result; the guard must not source data itself. |
+| `ctx.mcp` | skip | MCP tool results reach the boundary via the agent runtime choke point (`internToolResultV4`) like every other tool result; the guard must not source data itself. |
 
 Versioning: manifest and `package.json` are aligned (the `package.json
 0.1.0` vs manifest `0.2.0` mismatch was fixed in #431; both bumped to

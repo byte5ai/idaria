@@ -28,7 +28,7 @@ export const WORKFORCE_PLAN_USAGE_SOURCE = 'workforce-plan';
 const PLAN_MAX_TOKENS = 12_000;
 const PLAN_TIMEOUT_MS = 150_000;
 
-/** Used when `orchestrator_model` does not resolve on the active provider. */
+/** Used when `model` does not resolve on the active provider. */
 function fallbackModelFor(providerId: string): string {
   switch (providerId) {
     case 'openai':
@@ -88,7 +88,7 @@ export async function resolveWorkforcePlanModel(deps: WorkforcePlanModelDeps): P
   const config = deps.installedRegistry.get(AGENT_RUNTIME_PLUGIN_ID)?.config ?? {};
   const rawProvider = config['llm_provider'];
   const providerId = typeof rawProvider === 'string' && rawProvider.trim() ? rawProvider.trim() : DEFAULT_PROVIDER_ID;
-  const rawModel = config['orchestrator_model'];
+  const rawModel = config['model'];
   const resolved = typeof rawModel === 'string' ? resolveConfiguredModel(rawModel, providerId) : undefined;
   const model = resolved || fallbackModelFor(providerId);
   const resolvedProvider = await resolveLlmProvider({

@@ -12,7 +12,7 @@ import type { Server } from 'node:http';
 
 import express from 'express';
 
-import type { AgentGraphStore, ConfigStore, OrchestratorRegistry } from '@idaria/orchestrator';
+import type { AgentGraphStore, ConfigStore, AgentRuntimeRegistry } from '@idaria/orchestrator';
 
 import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
 import type { InstalledRegistry } from '../src/plugins/installedRegistry.js';
@@ -96,7 +96,7 @@ async function harness(
       getConfigStore: () => config,
       getGraphStore: () => graph,
       getRegistry: () =>
-        ({ reload: () => Promise.resolve(), instanceDefaultSlug: () => instanceDefault }) as unknown as OrchestratorRegistry,
+        ({ reload: () => Promise.resolve(), instanceDefaultSlug: () => instanceDefault }) as unknown as AgentRuntimeRegistry,
       listMcpPluginCandidates: () => [{ id: ODOO, name: 'Odoo', mcp: true, serversHint: [] }],
       getReachPluginSources: () => ({ catalog, installed }),
       // ADR-0384 — sales is a member of management.

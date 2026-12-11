@@ -114,7 +114,7 @@ describe('#2089 subscribing a process', () => {
   });
 
   it('a channel-started turn is suppressed exactly where a process reads everything', async () => {
-    // The kernel's lookup for the orchestrator (`moderatorConversations`):
+    // The kernel's lookup for the agent runtime (`moderatorConversations`):
     // in such a conversation the engine answers, so a mention must not get a
     // second answer from the moderator's ordinary turn.
     const h = setup();

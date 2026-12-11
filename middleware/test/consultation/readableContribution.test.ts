@@ -13,11 +13,11 @@ import {
   asContributionData,
   contributionModelText,
   splitContributionModelText,
-} from '../../packages/harness-orchestrator/src/consultation/consultTool.js';
+} from '../../packages/harness-agent-runtime/src/consultation/consultTool.js';
 import {
   MAX_READABLE_CONTRIBUTION_CHARS,
   redactReadableContribution,
-} from '../../packages/harness-orchestrator/src/consultation/readableContribution.js';
+} from '../../packages/harness-agent-runtime/src/consultation/readableContribution.js';
 
 const contribution = (over: Partial<Contribution> = {}): Contribution =>
   ({

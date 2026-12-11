@@ -6,7 +6,7 @@ import { after, describe, it } from 'node:test';
 
 import { Pool } from 'pg';
 
-import { runMultiOrchestratorMigrations } from '@idaria/orchestrator';
+import { applyCoreMigrations } from '@idaria/orchestrator';
 
 import { probePgTest } from '../_helpers/pgTestDb.js';
 import { DurableTaskStore } from '../../src/tasks/durableTaskStore.js';
@@ -37,7 +37,7 @@ const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
 if (pgAvailable && PG_URL) {
   const pool = new Pool({ connectionString: PG_URL });
   after(() => pool.end());
-  await runMultiOrchestratorMigrations(pool, undefined, migrationsDir);
+  await applyCoreMigrations(pool, undefined, migrationsDir);
 
   // Shared conformance — a fresh, truncated table per test.
   runTaskStoreConformance('durable (pg)', async () => {

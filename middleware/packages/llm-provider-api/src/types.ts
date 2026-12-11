@@ -144,7 +144,7 @@ export interface CacheHints {
 }
 
 /** One block of a structured system prompt. The structured form exists so a
- *  caller can place prompt-cache breakpoints PRECISELY: the orchestrator caches
+ *  caller can place prompt-cache breakpoints PRECISELY: the agent runtime caches
  *  its stable domain prompt + prior-context block but leaves the per-turn date
  *  and retry-hint blocks uncached, so the cache survives across turns. A single
  *  `string` system (with `cacheHints.system`) caches all-or-nothing and cannot
@@ -186,7 +186,7 @@ export interface LlmRequest {
   readonly toolChoice?: ToolChoice;
   readonly cacheHints?: CacheHints;
   /** Provider-specific preview/beta opt-ins. The Anthropic adapter maps these
-   *  to the `anthropic-beta` request header (e.g. the orchestrator opts into
+   *  to the `anthropic-beta` request header (e.g. the agent runtime opts into
    *  `context-management-2025-06-27`); adapters without a beta channel ignore
    *  them. The one sanctioned escape hatch for vendor preview features — keep
    *  it short and provider-neutral at the call site (pass a documented const). */
@@ -324,7 +324,7 @@ export interface LlmResponse {
  *  - `final`          — exactly one terminal event with the full response.
  *
  * `text_delta` + `final` are the original phase-1 pair; `tool_use_start` and
- * `tool_input_delta` were added in phase 2 for the orchestrator streaming path
+ * `tool_input_delta` were added in phase 2 for the agent runtime streaming path
  * and are OPTIONAL to emit — a caller that ignores them still works.
  */
 export type LlmStreamEvent =
@@ -358,7 +358,7 @@ export interface ProviderCapabilities {
   /**
    * #1211 — `true` = the provider honours `toolChoice: { type: 'none' }`
    * (`tool_choice` on the wire); unset or `false` = it may not, and the
-   * orchestrator's finalize pass, which must end the turn in text, sends no
+   * agent runtime's finalize pass, which must end the turn in text, sends no
    * tools. Opt-in: an OpenAI-compatible server may accept the field and ignore
    * it, and the OpenAI adapter reports `false` under its `dropToolChoice`
    * quirk, which strips the field before the wire. */
@@ -371,14 +371,14 @@ export interface ProviderCapabilities {
    *  non-blocking "sidecar" tool the model is asked to call *alongside* its
    *  prose answer (e.g. `suggest_follow_ups`) only get it on interleaving
    *  providers; on non-interleaving ones the model tends to express the same
-   *  intent as PROSE instead, so the orchestrator compensates with a post-turn
+   *  intent as PROSE instead, so the agent runtime compensates with a post-turn
    *  pass. Optional; treated as `true` (interleaves) when unset, preserving
    *  pre-existing behaviour for every provider that doesn't set it. */
   readonly interleavedToolUse?: boolean;
   /**
    * #1920 — `true` = a `tool_result` may carry image parts (Anthropic). Unset
    * or `false` = text only: the OpenAI Chat Completions and Responses wire
-   * mappings refuse an image part there, so the orchestrator attaches none.
+   * mappings refuse an image part there, so the agent runtime attaches none.
    */
   readonly toolResultImages?: boolean;
 }
