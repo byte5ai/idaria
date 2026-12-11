@@ -138,8 +138,7 @@ function targetOf(toolName: string, tool: InvokedTool): ToolInvokeTarget {
 
 export function createToolInvokeGate(deps: ToolInvokeGateDeps): ToolInvokeGate {
   const { pluginId } = deps;
-  const callerIsSystemModule =
-    deps.installedKind !== undefined && deps.installedKind === 'system-module';
+  const callerIsSystemModule = deps.installedKind === 'system-module';
   const callerDependsOn: ReadonlySet<string> = new Set(deps.dependsOn);
 
   // Same answer as `agentEnvelope@1`: an enabled agent the registry serves,

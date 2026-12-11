@@ -20,8 +20,7 @@ export interface PluginKindFacts {
 /** Whether `pluginId` passes the gate for `kind`. */
 export function passesKindGate(facts: PluginKindFacts, pluginId: string, kind: PluginKind): boolean {
   if (facts.isBundled(pluginId)) return true;
-  const own = facts.kindOf(pluginId);
-  return own !== undefined && own === kind;
+  return facts.kindOf(pluginId) === kind;
 }
 
 /**

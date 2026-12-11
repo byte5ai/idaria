@@ -6,8 +6,8 @@
  * and must disappear again on uninstall.
  *
  * Before the fix, `llm_provider` blocks were only registered by a boot-time
- * loop; a plugin installed at runtime (e.g. MiniMax) activated as a tool
- * extension but never contributed its provider, so it was missing from the
+ * loop; a plugin installed at runtime (e.g. MiniMax) activated in the tool
+ * runtime but never contributed its provider, so it was missing from the
  * admin page until the next middleware restart.
  */
 import assert from 'node:assert/strict';

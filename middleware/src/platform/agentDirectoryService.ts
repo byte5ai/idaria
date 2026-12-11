@@ -121,7 +121,7 @@ export function agentDirectoryService(
   const service = createAgentDirectoryService(registry);
   return perCallerService((caller) => {
     const kind = kindOf(caller.pluginId);
-    if (kind === undefined || kind !== 'channel') {
+    if (kind !== 'channel') {
       throw new AgentDirectoryRefusedError(caller.pluginId);
     }
     return service;

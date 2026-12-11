@@ -1,12 +1,12 @@
 /**
- * Registry for extension-contributed system-prompt blocks.
+ * Registry for system-prompt blocks that plugins contribute.
  *
  * Today the top-level Orchestrator's system prompt is assembled in-place
  * from (a) a hardcoded preamble with integrity rules, (b) a list of
  * registered DomainTools, (c) a per-turn ContextRetriever block, and
  * (d) the current date header. Two of those (integrity rules referencing
  * the Verifier by name, ContextRetriever's "Früher besprochene Entitäten"
- * block) are logically owned by extension concerns (Verifier, KG) that will
+ * block) are logically owned by plugins of their own (Verifier, KG) that will
  * live in their own packages post-extraction.
  *
  * This registry is the seam. A PromptContributor returns either a **static**
@@ -82,7 +82,7 @@ export class PromptContributionRegistry {
 
   /** Collect every contributor's block for this turn. Blocks are returned
    *  in priority order. Failing contributors are logged and skipped — a
-   *  broken extension must not block the turn. */
+   *  broken plugin must not block the turn. */
   async collect(ctx: PromptContributionContext): Promise<string[]> {
     const out: string[] = [];
     for (const entry of this.entries) {

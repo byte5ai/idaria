@@ -1024,7 +1024,7 @@ identity:
   id: "@idaria/cross-channel-conversation-memory-neon"
   name: "Cross-Channel Conversation Memory (Neon Postgres)"
   version: "0.1.0"
-  kind: "extension"
+  kind: "system-module"
   domain: "core.conversation-memory"
   description: "Durable per-user conversation log across channels. Neon
     Postgres backend. Provides crossChannelConversationMemory@1.

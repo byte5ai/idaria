@@ -43,9 +43,8 @@ export function pluginRuntimeOf(kind: PluginKind | undefined): PluginRuntime {
  * the upload accepts it without an entry file.
  */
 export function isDataOnlyPlugin(kind: PluginKind, manifest: unknown): boolean {
-  const k = kind;
-  if (k === 'agent-template') return true;
-  if (k !== 'skill') return false;
+  if (kind === 'agent-template') return true;
+  if (kind !== 'skill') return false;
   const lifecycle = (manifest as { lifecycle?: { entry?: unknown } } | undefined)?.lifecycle;
   return typeof lifecycle?.entry !== 'string' || lifecycle.entry.length === 0;
 }

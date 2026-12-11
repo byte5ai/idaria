@@ -70,7 +70,7 @@ export function agentEnvelopeService<TAgent>(
   const resolver = createAgentEnvelopeResolver(source);
   return perCallerService((caller) => {
     const kind = kindOf(caller.pluginId);
-    if (kind === undefined || kind !== 'system-module') {
+    if (kind !== 'system-module') {
       throw new AgentEnvelopeRefusedError(caller.pluginId);
     }
     return Object.freeze({

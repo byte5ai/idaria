@@ -80,7 +80,7 @@ that date.
 | 0011 | [The root README is a landing page; detail lives in `docs/`](0011-readme-as-landing-page.md) | Accepted | 2026-10-09 |
 | 0012 | [Agents are virtual employees; no orchestrator agent](0012-agents-are-virtual-employees.md) | Accepted; Superseded in part by 0386, 0387, 0389 | 2026-11-19 |
 | 0013 | [Speaker stamping, one typed emitter and a fail-closed identity guard](0013-speaker-stamping-and-identity-guard.md) | Accepted; Amended by 0391 | 2026-11-19 |
-| 0014 | [Plugins are only the delivery form; one manifest kind per plugin](0014-plugins-are-only-the-delivery-form.md) | Accepted ; Superseded in part by [0458](0458-the-plugin-kind-extension-is-gone.md) | 2026-11-19 |
+| 0014 | [Plugins are only the delivery form; one manifest kind per plugin](0014-plugins-are-only-the-delivery-form.md) | Accepted; Superseded in part by [0458](0458-the-plugin-kind-extension-is-gone.md) | 2026-11-19 |
 | 0015 | [Agent archetypes, delivered by archetype plugins](0015-agent-archetypes-and-archetype-plugins.md) | Accepted; Superseded in part by 0166 | 2026-11-19 |
 | 0016 | [Least privilege by default; everything inside one agent's envelope](0016-least-privilege-and-the-agent-envelope.md) | Accepted; Superseded in part by 0366 | 2026-11-19 |
 | 0017 | [Model gateway, execution contexts and the plugin sandbox](0017-model-gateway-and-execution-contexts.md) | Accepted; Superseded in part by 0165 | 2026-11-19 |
@@ -377,7 +377,7 @@ that date.
 | 0390 | [A turn keeps what colleagues contributed to it, and the tail shows it as theirs](0390-a-turn-keeps-what-colleagues-contributed-and-the-tail-shows-it-as-theirs.md) | Accepted | 2026-12-04 |
 | 0391 | [A draft the identity guard blocks gets one rewrite before the notice](0391-a-blocked-draft-gets-one-rewrite-before-the-notice.md) | Accepted | 2026-12-04 |
 | 0392 | [A chat install runs as the signed-in administrator when the sign-in allows it](0392-a-chat-install-runs-as-the-signed-in-admin-when-the-sign-in-allows-it.md) | Accepted | 2026-12-05 |
-| 0393 | [A plugin runs a tool through `ctx.tools.invoke` only inside a grant: the agent's, or a declared dependency](0393-a-plugin-runs-a-tool-only-inside-a-grant.md) | Accepted ; Superseded in part by [0458](0458-the-plugin-kind-extension-is-gone.md) | 2026-12-07 |
+| 0393 | [A plugin runs a tool through `ctx.tools.invoke` only inside a grant: the agent's, or a declared dependency](0393-a-plugin-runs-a-tool-only-inside-a-grant.md) | Accepted; Superseded in part by [0458](0458-the-plugin-kind-extension-is-gone.md) | 2026-12-07 |
 | 0394 | [A personal credential is used through the broker, under the grant its owner approved for one agent](0394-a-personal-credential-is-used-through-the-broker-under-its-owners-grant-for-one-agent.md) | Accepted | 2026-12-07 |
 | 0395 | [`ctx.http` trusts an operator-set certificate per plugin host; the request budget is declared](0395-ctx-http-trusts-an-operator-set-certificate-per-plugin-host.md) | Accepted | 2026-12-07 |
 | 0396 | [The local password policy has two modes, and is strict outside development](0396-local-password-policy-has-two-modes-strict-outside-development.md) | Accepted | 2026-12-07 |

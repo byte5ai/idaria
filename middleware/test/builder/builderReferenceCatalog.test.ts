@@ -101,10 +101,10 @@ describe('resolveBuilderReferenceCatalog', () => {
         }),
       ]),
     );
-    // No `<kind>-foo` / `<kind>-bar` keys appear.
+    // No key appears for a plugin that is not an integration.
     assert.equal(catalog['agent-foo'], undefined);
     assert.equal(catalog['channel-bar'], undefined);
-    assert.equal(catalog['extension-baz'], undefined);
+    assert.equal(catalog['integration-baz'], undefined);
     // But essentials still present.
     assert.ok(catalog['seo-analyst']);
   });

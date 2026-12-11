@@ -140,7 +140,7 @@ export function systemModuleOnlyService<T>(
 ): PerCallerFactory<T> {
   return perCallerService((caller): T => {
     const kind = kindOf(caller.pluginId);
-    if (kind === undefined || kind !== 'system-module') {
+    if (kind !== 'system-module') {
       throw new ModelPassthroughError(
         'model_passthrough.not_system_module',
         `'${name}' is only given to system modules; plugin '${caller.pluginId}' reaches models through ctx.llm`,
