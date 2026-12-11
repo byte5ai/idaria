@@ -3,7 +3,8 @@
 ## Status
 
 Accepted — superseded in part by [ADR-0405](0405-sdk-packages-are-published-to-npm-plugins-run-against-the-hosts-copy.md)
-(npm publishing: the SDK packages are published from `auto-release.yml`)
+(npm publishing: the SDK packages are published from `auto-release.yml`) and by
+[ADR-0453](0453-releases-are-cut-by-hand-by-a-code-owner.md) (trigger: a code owner cuts a release by hand; a push to `main` releases nothing)
 
 - **Date:** 2026-11-25
 - **Deciders:** idaria maintainers (recorded retroactively from
