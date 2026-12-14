@@ -11145,7 +11145,7 @@ Sonst teilen sich `{kind:'group',groupRef:'x'}` und
 ```
 scope = axes.isContextFree
   ? ['core', `private:${slug}:*`]                        // exakt heute
-  : ['ro:core', `ro:private:${slug}:*`, …axes.patterns]  // enforce
+  : ['ro:core-notes', `ro:private:${slug}:*`, …axes.patterns]  // enforce (#2867)
   : ['ro:core-notes', …axes.patterns]                         // enforce-strict
 ```
 
@@ -11249,10 +11249,12 @@ demselben Agenten gehört. Austretende behalten ihr Owner-Recht.
   unabhängig versionierten Channel-Plugin.
 - **Agent-Tier ist read-only.** Sonst wäre "notiere das global" ein permanenter Leak-Kanal
   von Team A nach Team B.
-- **`ro:core`, nicht `core`.** Die Shared-Bäume (`core`, `sessions`, `chat-sessions`,
+- **`ro:core-notes`, nicht `core`.** Die Shared-Bäume (`core`, `sessions`, `chat-sessions`,
   Top-Level `_*`) reicht der Namespacer unverändert durch — sie sind die EINE modellseitige
   Fläche, die zwei Kontexte unter demselben Pfad ansprechen. Schreibbar wäre
-  `/memories/core/notes.md` ein Einzeiler-Bypass der ganzen ACL.
+  `/memories/core/notes.md` ein Einzeiler-Bypass der ganzen ACL. Seit #2867 (2026-12-14)
+  liest auch ein `enforce`-Kontext-Turn die Transkript-Bäume nicht mehr (wie `enforce-strict`):
+  sie sind nach Chat, nicht nach Kontext geschlüsselt.
 - **Nie ein Throw auf dem Message-Pfad.** Kaputte Axes degradieren auf den Agent-Privat-Scope
   und loggen laut (`[security-audit]`) — in BEIDEN Modi, weil ein Plugin-Bug sonst unsichtbar
   bleibt.

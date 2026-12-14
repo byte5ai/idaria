@@ -22,9 +22,9 @@ that and logs, never throws, never widens. `off` is a routing decision in the bi
 axes only `team|channel|user:<key>:*` are accepted; anything else is dropped and logged. `members`: `forAudience` gives
 the room's owner set one writable tier and every larger owner set including everyone present a read-only tier
 (`/memories/~g-<key>/`); owner lists live in `members-index/`, outside every grant; an unknown room gets no tier at all (`forMembers` with no members);
-a binder failure leaves the turn without a memory tool. Transcripts stay shared under `/memories/sessions`;
-`enforce-strict` and `members` context turns hold `ro:core-notes` and cannot read them, while an `enforce` context turn
-holds `ro:core` and reads them. Known deviation: see [#2867](https://github.com/byte5ai/idaria/issues/2867). Crossing a tier is an administrator act: `promoteMemory`
+a binder failure leaves the turn without a memory tool. Transcripts stay shared under `/memories/sessions`; every
+context turn (`enforce`, `enforce-strict`, `members`) holds `ro:core-notes` instead of `ro:core` and cannot read them;
+`enforce` differs from `enforce-strict` only in the read-only agent tier. Crossing a tier is an administrator act: `promoteMemory`
 copies or moves notes between tiers of one agent, never across agents, recorded as an audit JSONL line under
 `/memories/core/audit/`, provenance frontmatter and a `[security-audit]` log line.
 *Source: ADR 0116; ADR 0261; ADR 0182.*
