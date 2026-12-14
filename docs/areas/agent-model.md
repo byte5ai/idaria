@@ -102,12 +102,12 @@ immutable. The kernel keeps a blueprint registry: `standard` is built in and can
 blueprint plugins (manifest kind `blueprint`) register the others, today `moderator`.
 *Source: ADR 0015.*
 
-<a id="agt-13"></a>**AGT-13** — A blueprint declares a descriptor the kernel enforces: what it
-inherits, adds and deliberately omits (grants, memory, consultation, default-agent job, fast lane,
-…), its role contract and personality bounds. Callers ask `blueprintOmits`, never "is this a
+<a id="agt-13"></a>**AGT-13** — A blueprint declares an enforced descriptor: what it
+inherits, adds and omits (grants, memory, consultation, default-agent job, fast lane, …), role contract,
+personality bounds. Callers ask `blueprintOmits`, never "is this a
 moderator". An unregistered blueprint omits everything; after uninstall the
-kernel's `moderator` seed returns. Offering an omitted thing is refused (`BlueprintOmissionError`, `409
-blueprint_omission` for every blueprint).
+kernel's `moderator` seed returns. Offering an omitted thing is refused with
+`409 blueprint_omission` (consultation and team routes: `{ error: "blueprint_omits" }`).
 *Source: ADR 0015.*
 
 <a id="agt-14"></a>**AGT-14** — For every blueprint the kernel stays responsible for identity,

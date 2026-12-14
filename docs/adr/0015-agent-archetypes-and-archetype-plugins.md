@@ -29,7 +29,8 @@ For a blueprint plugin's database, ADR 0166 weighed three ways to reach the conf
 - **Opt-in, the shared pool deprecated for blueprints until plugin-api 2.0.0:** ADR 0166's choice;
   lost because the kernel refused the pool from plugin-api 1.72.0 on and 2.0.0 has shipped.
 - **Own roles mandatory:** chosen; it breaks plugins on the shared pool and instances without
-  `CREATEROLE` or PostgreSQL 16, and moves no existing tables.
+  `CREATEROLE` or PostgreSQL 16, and moves a plugin's prefixed tables from `public` into its
+  schema at setup.
 - **Opt-in with no end date:** lost because the confinement would never become the rule.
 
 ## Decision
@@ -63,8 +64,8 @@ declares or the administrator granted.
 - 🔴 **Bad (accepted residual):** The kernel needed schema-scoped database roles, execution scopes
   and a guarded uninstall before any third-party blueprint is safe.
 - 🔴 **Bad (accepted residual):** An instance without `CREATEROLE` or PostgreSQL 16 cannot run a
-  blueprint plugin with a database, the cost ADR 0166 meant to avoid, and no migration path for
-  blueprint tables exists.
+  blueprint plugin with a database, the cost ADR 0166 meant to avoid; only tables under the plugin's prefix in
+  `public` move into its schema.
 
 ## Rules
 
@@ -72,5 +73,5 @@ The rules that implement this decision: [AGT-12](../areas/agent-model.md#agt-12)
 
 ## Changes
 
-- 2026-12-14, #2792: the shared pool is refused outright; the old 2.0.0 date is dropped.
-- 2026-12-14, #2773: the kernel's moderator descriptor stays as the fallback.
+- 2026-12-14, #3032 (#2792): pool refused outright, as the code already did; the expired 2.0.0 date dropped.
+- 2026-12-14, #3032 (#2773): owner kept the moderator seed as fallback; uninstall disables its agents.

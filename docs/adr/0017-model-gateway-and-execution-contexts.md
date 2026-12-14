@@ -39,7 +39,7 @@ Chosen: **A**; it puts policy, shield, usage attribution and kill switch on ever
 The gateway is an admission check every wire-format adapter makes before sending, plus a gate on
 embedding and transcription. A call without an execution context is refused:
 agent turn (helpers, capability calls, previews), execution scope (a blueprint plugin's process),
-inbound processing (charged to the channel plugin until routed), operator job, or maintenance run
+inbound processing (named for the channel plugin until routed), operator job, or maintenance run
 (only `embed`). Plugins never receive raw model clients or provider pools and reach models only
 through `ctx.llm`, masked and restored in a guarded turn. Bundled system functions use the kernel's one provider pool; provider keys live in one kernel
 scope, so a rotation reaches every function; differing function copies are set aside, never promoted. A
@@ -54,7 +54,7 @@ the workflow builder reports a privacy refusal as "unavailable".
 
 - 🟢 **Good:** A plugin bug cannot silently run up model costs or send unmasked data to a provider.
 - 🔴 **Bad (accepted residual):** Every model call site must map to a context; coverage rests on a
-  call-site test. Plugins calling model APIs directly break. The network permission is a policy, not
+  call-site test. Plugins calling model APIs break. The network permission is a policy, not
   a boundary: bundled clients and raw sockets bypass it
   ([ADR-0411](0411-plugins-run-in-the-kernel-process-until-the-hub-opens-to-third-parties.md)).
 - 🔴 **Bad (accepted residual):** Under the shield the CLI stream holds back up to a line or 96
@@ -62,7 +62,6 @@ the workflow builder reports a privacy refusal as "unavailable".
   interned digests of its tools' results and cannot render rows.
 - 🔴 **Bad (accepted residual):** Operator-job content reaches the model unmasked on a guarded
   instance unless the org clamp is set.
-
 - 🔴 **Bad (accepted residual):** No dedicated key for background jobs; a function that alone held a
   key loses that provider until the administrator enters it under model access; the fact check shares the
   pool's retry budget.
@@ -80,4 +79,4 @@ The rules that implement this decision: [PLG-10](../areas/plugin-platform.md#plg
 
 ## Changes
 
-- 2026-12-14, #2786, #2788: egress residual and inbound charging added.
+- 2026-12-14, #3032 (#2786, #2788): owner accepted the code as residual.

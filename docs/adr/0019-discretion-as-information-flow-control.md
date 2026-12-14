@@ -56,16 +56,15 @@ consultations ([ADR-0018](0018-consultation-instead-of-delegation.md)) are not d
 
 ## Consequences
 
-- 🟢 **Good:** Sharing between agents and systems is safe enough to enable; writing through a lead works.
-- 🔴 **Bad (accepted residual):** Transitive labels make long chats stricter.
+- 🟢 **Good:** Sharing between agents and systems is safe to enable; writing through a lead works.
+- 🔴 **Bad (accepted residual):** Transitive labels tighten long chats.
 - 🔴 **Bad (accepted residual):** Administrators must declare integration readership to send restricted data.
 - 🔴 **Bad (accepted residual):** Recalled knowledge in the lead's wording can be written into an
-  integration with wider readers than its chat, which the flow rule used to refuse. Bounded
-  by the room check, the kept source and classification labels, and the human confirmation: word
+  integration with wider readers than its chat, which the flow rule used to refuse. Bounded by the room check, the kept source and classification labels and the human confirmation: word
   for word for CRM writes, otherwise only as strong as the integration made it under
   [ADR-0005](0005-two-phase-confirmation-for-writes.md), which the kernel does not enforce.
 - 🔴 **Bad (accepted residual):** Administrator-written instructions and skills are unlabelled.
-- 🔴 **Bad (accepted residual):** The audit names the dropped labels, not what reached the integration.
+- 🔴 **Bad (accepted residual):** The audit names dropped labels, not what reached the integration.
 - 🔴 **Bad (accepted residual):** A member whose plugin declares no tool effects, or writes only at
   runtime, is not narrowed: its writes through a lead that recalled stay refused until the manifest
   declares `side_effects: write`.
@@ -83,4 +82,4 @@ The rules that implement this decision: [AGT-73](../areas/agent-model-consultati
 
 ## Changes
 
-- 2026-12-14, #2777: unlabelled configuration accepted.
+- 2026-12-14, #3032 (#2777): unlabelled configuration accepted, unrequested.

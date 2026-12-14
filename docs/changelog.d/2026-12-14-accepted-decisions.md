@@ -17,4 +17,4 @@ names the validated locales de, en and it (PRV-8). Channels and UI: answer lengt
 `answer_verbosity`, default `standard` (CHN-20); the login gate's icon, font and design-kit paths
 are static assets (WUI-3); the per-table person-data state lives in the purge preview (WUI-19);
 the canvas draws channel, trigger and routine lines and matches consultations by agent pair
-(WUI-27). No behaviour changes.
+(WUI-27). Review on #3032 tightened the wording: prefixed blueprint tables do move into the plugin schema, the inbound context names the channel plugin, and automatic OAuth client cleanup is best effort. No behaviour changes.

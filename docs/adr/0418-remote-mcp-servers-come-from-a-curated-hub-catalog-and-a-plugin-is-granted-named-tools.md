@@ -47,17 +47,16 @@ plugin's code. Without the Hub, an administrator still connects by URL, unlabell
 - 🔴 **Bad (accepted residual):** The Hub is a trust source for endpoints: whoever publishes the
   catalog decides which endpoint is shown as the vendor's. It is fetched over TLS, not signed; the
   metadata check, sign-in and read-only test bound a wrong entry's damage, not prevent it.
-- 🔴 **Bad (accepted residual):** The catalog is curated by hand and goes stale. A tool the vendor
+- 🔴 **Bad (accepted residual):** The hand-curated catalog goes stale. A tool the vendor
   adds counts as writing and cannot be granted on a `plugin_only` server until a plugin version
   declares it.
 - 🔴 **Bad (accepted residual):** Tool list and `plugin_only` are in-process checks
   ([ADR-0411](0411-plugins-run-in-the-kernel-process-until-the-hub-opens-to-third-parties.md)): they
-  bind honest code, not a malicious plugin. Installing a plugin is the trust decision.
+  bind honest code, not a malicious plugin. Installing is the trust decision.
 - 🔴 **Bad (accepted residual):** "Reading" is the catalog's statement; a test tool wrongly listed
   as reading is called by the test.
 - 🔴 **Bad (accepted residual):** Without the Hub there is no recognition and no "checked" mark (air-gapped:
   manual path only), and the wizard cannot test a connected server.
-
 - 🔴 **Bad (accepted residual):** A `plugin_only` server cannot serve an agent directly; lift the
   mark or connect the service twice.
 - 🔴 **Bad (accepted residual):** The plugin grant has two shapes: server-wide on ordinary servers,
@@ -74,4 +73,4 @@ The rules that implement this decision: [PLG-88](../areas/plugin-platform-scopes
 
 ## Changes
 
-- 2026-12-14, #2909: the origin match recorded.
+- 2026-12-14, #3032 (#2909): origin match accepted; the curated entry pins the host.

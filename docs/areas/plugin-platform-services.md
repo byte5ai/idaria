@@ -32,8 +32,9 @@ only through `ctx.sql`; kernel tables are unreachable. Setup failure fails the a
 `login_failed`); the plugin never runs with more. A blueprint plugin never gets the shared pool:
 `graphPool` throws `SharedPoolRefusedError` whatever it declares or the administrator granted, and then it
 gets no `ctx.sql` either. An update that moves a blueprint's database needs confirmation. Accepted: an
-instance without `CREATEROLE` or PostgreSQL 16 cannot run a blueprint plugin with a database, and no
-migration path moves blueprint tables off the shared pool.
+instance without `CREATEROLE` or PostgreSQL 16 cannot run a blueprint plugin with a database, and only the plugin's own prefixed tables, types and routines in `public` (not those
+under another plugin's longer prefix) move into its schema at setup, owned by the migration role and granted to the
+runtime role.
 *Source: ADR 0015; ADR 0166.*
 
 <a id="plg-25"></a>**PLG-25** — Installing a blueprint plugin needs explicit confirmation that a new

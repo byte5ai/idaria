@@ -39,20 +39,20 @@ rule built from existing groups, audience floor and labels.
 
 The administrator binds each declared scope to people or groups; unbound means administrators only. A
 scoped route admits holders; a scoped tool runs only when every reader of the chat holds
-the scope (unattended: its originator); its result keeps the scope for every later egress. What
+the scope (unattended: its originator); in the live turn its result keeps the scope for every later egress. What
 the kernel cannot establish is refused.
 
 ## Consequences
 
-- 🟢 **Good:** "only these people" is a manifest entry and an administrator choice.
+- 🟢 **Good:** "only these people" is a manifest entry plus an administrator choice.
 - 🔴 **Bad (accepted residual):** administrators are always included; their audit row is no
   control. Local-password administrators count only in the browser.
 - 🔴 **Bad (accepted residual):** until non-administrator accounts exist, session routes narrow
   nothing and every routine, workflow and API key holds every scope.
 - 🔴 **Bad (accepted residual):** an unattended run delivers to its originator's fixed destination
-  without checking readers there.
+  unchecked.
 - 🔴 **Bad (accepted residual):** a turn holding a scoped result cannot call web search or other
-  tools; mixed rooms refuse later answers built on it.
+  tools; mixed rooms refuse answers built on it.
 - 🔴 **Bad (accepted residual):** a scope protects against callers, not plugin code
   ([ADR-0411](0411-plugins-run-in-the-kernel-process-until-the-hub-opens-to-third-parties.md));
   writing back into the scope's own system trusts the plugin until the hub opens.
@@ -61,10 +61,9 @@ the kernel cannot establish is refused.
 - 🔴 **Bad (accepted residual):** runs without a recorded originator, ownerless API keys and, without
   an audit store, all unattended runs cannot use scoped tools.
 - 🔴 **Bad (accepted residual):** without a directory source a Teams tab admits only
-  administrators; a newly added scope closes it until bound.
+  administrators; a new scope closes it until bound.
 - 🔴 **Bad (accepted residual):** a binding follows the address to its next holder; a person with
-  two principals needs two bindings; a removed group member keeps access for the snapshot's life;
-  a restart may write a second admin-use row.
+  two principals needs two bindings; a removed member keeps access for the snapshot's life; a restart may write a second admin-use row.
 
 ## Rules
 
@@ -72,4 +71,4 @@ The rules that implement this decision: [AGT-41](../areas/agent-model.md#agt-41)
 
 ## Changes
 
-- 2026-12-14, #2782: stored turns follow P3.
+- 2026-12-14, #3032 (#2782): stored turns follow P3, safer.

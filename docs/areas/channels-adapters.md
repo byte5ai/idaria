@@ -12,7 +12,8 @@ repositories; the kernel half is checked here. -->
 `speakerLine()` adds a plain `<displayName>:` line only where the speaker would otherwise be unclear: never for `system`,
 never in a channel with one identity per agent, otherwise only when more than one agent has spoken in the chat or
 the speaker changed. The message body holds what a good colleague would say; everything else lives in structured fields
-(`SemanticAnswer.details`). Answer length follows `answer_verbosity` (default `standard`). Every decoration (status line, chip, footer, reaction,
+(`SemanticAnswer.details`). Answer length follows `answer_verbosity` (default `standard`), which an agent's
+`verbosity` replaces and a per-turn value overrides for one turn. Every decoration (status line, chip, footer, reaction,
 button, card, details) is declared once in the registry with a written justification (`legal` with a citable basis, or
 `next_action`) and the channels that render it; `admitDecorations` drops and reports an undeclared or removed id or an
 unlisted channel; a test fails on an undeclared id in SDK or kernel source. Every agent capability (choosing an agent,

@@ -64,4 +64,5 @@ The rules that implement this decision: [MCP-29](../areas/mcp-public.md#mcp-29),
 
 ## Changes
 
-- 2026-12-14, #2908: the `tools/list` refusal is logged per key only.
+- 2026-12-14, #3032 (#2908): the `tools/list` refusal is logged per key only; the key's usage log
+  already audits it.

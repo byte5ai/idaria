@@ -108,7 +108,8 @@ with an audit log; it never blocks a turn. The posture reports `name_detector` a
 `unreachable`. A locale may enable `mask_user_prompt` only after a green run of the committed harness (identifier recall
 ≥ 0.97, person recall ≥ 0.90 on `c0+c1`, precision proxy ≥ 0.85, p95 added latency ≤ 400 ms), and a model bump re-runs
 the six-locale harness; the switch itself is instance-wide, so the locale gate is a release rule, not a kernel
-check, and the setting's help text names the validated locales (de, en, it). Per-locale CI floors for
+check, and the setting's help text names the validated locales (de, en, it, recorded with the
+quantized C1 export; the shipped FP32 export was not re-run). Per-locale CI floors for
 C0 live in `src/validation/ci-baseline.json` (nl below 0.97 by design). Accepted: without the sidecar no names are masked
 in free text, replays, tool errors or fact-check excerpts; the sidecar is a second place handling raw data and costs CPU
 seconds; the NL BSN is deliberately unpatterned.

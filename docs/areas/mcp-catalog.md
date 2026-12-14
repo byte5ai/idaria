@@ -71,8 +71,8 @@ tested only through discovery; the administrator's Control Center test call is a
 (`GET /mcp-catalog`, `GET /mcp-catalog/:catalogId/verify`, `POST /mcp-servers/from-catalog`,
 `POST /mcp-servers/:id/catalog-test`, `PUT /mcp-servers/:id/plugin-only`) sit under `/api/v1/admin` behind the
 session gate and enforce every check, so an API client gets the same refusals as the connect wizard. Accepted by the owner: these routes and the
-other admin MCP routes answer errors as `{ error }`, not `{ code, message }`, until one migration moves the
-whole router family. Accepted by the owner: "reading" is the catalog's statement about a tool, so a test tool the entry
+other admin MCP routes answer errors as `{ error }`, not `{ code, message }`, until one migration moves the whole router family; the
+session gate in front of them still answers `{ code, message }` (`auth.missing`). Accepted by the owner: "reading" is the catalog's statement about a tool, so a test tool the entry
 wrongly lists as reading would be called; with the Hub down a connected server cannot be tested through this route.
 *Source: ADR 0418.*
 

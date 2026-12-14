@@ -45,13 +45,13 @@ the preview and audit row every plugin and table it cannot reach. Free text is n
 - 🟢 **Good:** One purge reaches plugin data of installed and removed plugins with one selection
   for preview, delete and audit; group data keeps its shape.
 - 🔴 **Bad (accepted residual):** A declaration is the author's statement: a wrong or missing
-  column leaves data the preview reports as reached. Until each Hub plugin declares, the purge warns for it. A table whose `set` a column or unique index cannot take is skipped and reported.
+  column leaves data the preview reports as reached. Until a Hub plugin declares, the purge warns for it.
+  A table whose `set` a column or unique index cannot take is skipped and reported.
 - 🔴 **Bad (accepted residual):** Free text naming the person in other people's rows stays.
-  Identifiers that are no idaria identity are not matched, and a file holding several people or under a per-agent tree is not
-  reachable.
+  Identifiers that are no idaria identity are not matched, and a file holding several people or under a per-agent tree is
+  unreachable.
 - 🔴 **Bad (accepted residual):** No per-row conditions: the kernel's declaration deletes a Teams
-  conversation reference that names the person, also of a group chat; the bot learns it
-  again with the next message.
+  conversation reference that names the person, also of a group chat; the bot relearns it with the next message.
 - 🔴 **Bad (accepted residual):** A running plugin is not told and can write the person back from
   process memory; shared memory files and external systems are out of reach. A notification hook
   needs its own decision.
@@ -78,4 +78,4 @@ The rules that implement this decision: [PLG-108](../areas/plugin-platform-purge
 
 ## Changes
 
-- 2026-12-14, #2813: per-agent trees out of reach.
+- 2026-12-14, #3032 (#2813): owner accepted the shorter reach.
