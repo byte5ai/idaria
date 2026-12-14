@@ -200,9 +200,19 @@ describe('ConductorSayService — the floor is derived from the RUN', () => {
     );
   });
 
-  it('delivers on a still-pending attachment — createEphemeralRun starts before it can attach', async () => {
-    const { service } = harness({ attachment: attachment({ workflowId: null, state: 'pending' }) });
-    assert.deepEqual(await service.say(input), { said: true });
+  it('#2880 — refuses a pending attachment: the claiming discussion binds it before its run starts', async () => {
+    const pending = attachment({ workflowId: null, state: 'pending' });
+    // Any persisted workflow's run, no discussion cast.
+    const plain = harness({ attachment: pending });
+    const outcome = await plain.service.say(input);
+    assert.equal(outcome.said === false && outcome.reason, 'foreign_pending');
+    assert.deepEqual(plain.sent, []);
+    // A run whose cast holds both the speaker and the claiming agent is not
+    // the claiming run either: a cast match proves nothing.
+    const other = harness({ attachment: pending });
+    const forged = await other.service.say({ ...input, participants: ['hr', 'accounting'] });
+    assert.equal(forged.said === false && forged.reason, 'foreign_pending');
+    assert.deepEqual(other.sent, []);
   });
 
   it('refuses when the chat belongs to ANOTHER workflow', async () => {

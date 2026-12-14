@@ -50,7 +50,7 @@ import type {
   CreateIssueResult,
 } from '../plugins/builder/githubIssueCreator.js';
 import { loadUpstreamIssueConfig } from '../plugins/builder/upstreamIssueConfig.js';
-import { sanitizeIssueBody } from '../plugins/builder/issueBodySanitizer.js';
+import { sanitizeIssueBody, sanitizeIssueTitle } from '../plugins/builder/issueBodySanitizer.js';
 
 import { GITHUB_ISSUE_SCOPES } from './githubOAuthProvider.js';
 import type { GitHubDeviceFlowProvider } from './githubOAuthProvider.js';
@@ -294,7 +294,8 @@ export function createIssuesRouter(deps: IssuesRouterDeps): Router {
         result = await reformulateIssue({
           provider: llm.provider,
           model: llm.model,
-          rawText: text,
+          // #2816 — credentials and PII in the note never reach the model.
+          rawText: sanitizeIssueBody(text).body,
           category,
         });
       } catch (err) {
@@ -376,8 +377,9 @@ export function createIssuesRouter(deps: IssuesRouterDeps): Router {
       // administrator's real GitHub identity: no @mention pings, no #ref
       // cross-link spam, no raw HTML (tracking pixels). The footer is
       // trusted server content, so it is built AFTER sanitizing.
-      const safeTitle = sanitizeIssueText(title);
-      const safeBody = sanitizeIssueText(issueBody);
+      // #2816 — credentials and PII are redacted first, like the diagnostics.
+      const safeTitle = sanitizeIssueText(sanitizeIssueTitle(title).title);
+      const safeBody = sanitizeIssueText(sanitizeIssueBody(issueBody).body);
       // The diagnostics block is server-generated markup (a `<details>`
       // wrapper around already-sanitized text) — it must NOT go through
       // sanitizeIssueText a second time, or that would escape our own

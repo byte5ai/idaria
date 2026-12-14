@@ -5,6 +5,7 @@ import type {
   AdminPrincipal,
 } from '@idaria/plugin-api';
 
+import { isUuid } from '../http/uuidParam.js';
 import { isPluginAuditAllowed, type AuditAction, type AuditEntryInput } from './adminAuditLog.js';
 import {
   evaluateSessionToken,
@@ -105,9 +106,12 @@ export function createAdminSessionAccessor(
       if (!result.ok) return null;
       // `uid` is `users.id`; `sub` is provider-internal (an email for local
       // users) and `idaria_user_id` is the KG cluster id — neither belongs in
-      // `admin_audit.actor_id`, which is a uuid column.
+      // `admin_audit.actor_id`, which is a uuid column. A `uid` that is not a
+      // uuid is dropped, as `auditActorFromRequest` does, so the row keeps
+      // its e-mail actor instead of failing the INSERT (#2840).
+      const uid = result.claims.uid;
       return {
-        ...(result.claims.uid ? { userId: result.claims.uid } : {}),
+        ...(typeof uid === 'string' && isUuid(uid) ? { userId: uid } : {}),
         email: result.claims.email,
       };
     } catch {

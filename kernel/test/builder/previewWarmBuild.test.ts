@@ -103,6 +103,17 @@ describe('warmPreview', () => {
     assert.ok(!JSON.stringify(h.events).includes(USER), 'no e-mail on the wire');
   });
 
+  it('a pipeline that throws something else fails with the stable reason preview_failed (#2818)', async () => {
+    const h = makeHarness({ outcomes: ['ok'] });
+    (h.deps.buildPipeline as unknown as { run: () => Promise<never> }).run = async () => {
+      throw new Error('disk full');
+    };
+    await warmPreview(h.deps, { userEmail: USER, draftId: DRAFT }).catch(() => undefined);
+    const failed = h.events.filter((e) => e.phase === 'failed');
+    assert.equal(failed.length, 1);
+    assert.equal(failed[0]!.reason, 'preview_failed');
+  });
+
   it('a cache hit emits no building event (#1807)', async () => {
     const h = makeHarness({ outcomes: ['ok'], template: 'agent-pure-llm' });
     await warmPreview(h.deps, { userEmail: USER, draftId: DRAFT });

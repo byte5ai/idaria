@@ -74,6 +74,7 @@ Line numbers drift; the names are what to search for.
 | `neonKnowledgeGraph.ts` `embedAndStoreNode` | embed | AT or OJ by caller (OJ:memory_edit for `src/routes/memory.ts` writes; AT from the reaper) | |
 | `processMemoryStore.ts` | embed | AT | |
 | `embeddingBackfill.ts` | embed | MR (`maintenanceRun@1`); **NONE if that service is missing** | |
+| `harness-embeddings/src/plugin.ts` (`probeDimensions`, `activate`) | embed | MR (`maintenanceRun@1`, run `embedding_width_probe`) | owner `@idaria/embeddings`; one probe embedding that measures the width of an Ollama model outside the verified table (#2834); not sent without that service (the boot activation), the client is then published without metadata |
 
 ## Privacy
 

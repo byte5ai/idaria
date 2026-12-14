@@ -84,6 +84,14 @@ export function readTurnOrigin(raw: unknown, channelId: string): TurnOrigin | un
     channelType.trim().toLowerCase() === 'teams' && typeof rawTenant === 'string' && ENTRA_TENANT_ID.test(rawTenant)
       ? rawTenant.toLowerCase()
       : undefined;
+  // #2897 — the platform ids are opaque: kept verbatim (never trimmed or
+  // re-cased) when they are non-empty strings within the stored-id bound,
+  // dropped field by field otherwise. Uploads (#2900), moderators and the
+  // discretion setup read them from here.
+  const channelChatId = boundedOriginId(candidate['channelChatId']);
+  const messageId = boundedOriginId(candidate['messageId']);
+  const replyToMessageId = boundedOriginId(candidate['replyToMessageId']);
+  const speaker = readSpeaker(candidate['speaker']);
   return {
     channelType,
     scope: scope as TurnOrigin['scope'],
@@ -91,8 +99,36 @@ export function readTurnOrigin(raw: unknown, channelId: string): TurnOrigin | un
     ...(principal ? { principal } : {}),
     // #2043 — only the two known values pass; anything else stays "unknown".
     ...(rawType === 'group' || rawType === 'direct' ? { chatType: rawType } : {}),
+    ...(channelChatId !== undefined ? { channelChatId } : {}),
+    ...(messageId !== undefined ? { messageId } : {}),
+    ...(replyToMessageId !== undefined ? { replyToMessageId } : {}),
+    ...(speaker ? { speaker } : {}),
     ...(entraTenantId ? { entraTenantId } : {}),
   };
+}
+
+/** A non-empty string id within the bound stored message events use, verbatim; else nothing. */
+function boundedOriginId(value: unknown): string | undefined {
+  return isBoundedText(value, MAX_ID_LENGTH) ? value : undefined;
+}
+
+const MAX_SPEAKER_KIND_LENGTH = 64;
+const MAX_SPEAKER_NAME_LENGTH = 256;
+
+/**
+ * The origin's `speaker`, copied as plain data when it is well formed: a
+ * bounded `kind` and `id` and, if stated, a bounded `displayName`. Anything
+ * else drops the speaker, never the origin.
+ */
+function readSpeaker(raw: unknown): TurnOrigin['speaker'] {
+  if (raw === null || typeof raw !== 'object') return undefined;
+  const r = raw as Record<string, unknown>;
+  const kind = r['kind'];
+  const id = r['id'];
+  const displayName = r['displayName'];
+  if (!isBoundedText(kind, MAX_SPEAKER_KIND_LENGTH) || !isBoundedText(id, MAX_ID_LENGTH)) return undefined;
+  if (displayName !== undefined && !isBoundedText(displayName, MAX_SPEAKER_NAME_LENGTH)) return undefined;
+  return { kind, id, ...(displayName !== undefined ? { displayName } : {}) };
 }
 
 const ENTRA_TENANT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -144,6 +180,7 @@ function toChannelKind(ref: {
 }
 
 import type { ChannelManifestBlock } from '../api/admin-v1.js';
+import { isBoundedText, MAX_ID_LENGTH } from './chatMessages/eventIntake.js';
 import type { TurnDispatcher } from './coreApi.js';
 import { resolveDispatchService } from './dispatchService.js';
 import { handedTurnOf, runGeneratorAsHandedTurn } from './handedTurn.js';

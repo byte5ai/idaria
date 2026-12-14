@@ -13,7 +13,7 @@
  */
 
 import type { RunOriginator } from '@idaria/orchestrator';
-import { isValidCron } from '../scheduler/cron.js';
+import { checkCronSchedule } from '../scheduler/zonedCron.js';
 import { EVENT_FIELDS } from './triggerChain.js';
 import { createCron } from '../scheduler/cronerCompat.js';
 import type {
@@ -382,11 +382,14 @@ export function validateTriggerRequest(
     }
     if (typeof raw['cron'] === 'string' && raw['cron'].trim() !== '') {
       const c = raw['cron'].trim();
-      if (!isValidCron(c)) return refuse('invalid', 'cron must be a valid 5-field expression');
-      const gap = cronMinGapSeconds(c, timezone ?? undefined, now);
-      if (gap === undefined) return refuse('invalid', 'cron must fire repeatedly');
-      if (gap < minInterval) {
-        return refuse('interval_too_short', `the interval must be at least ${String(minInterval / 60)} minute(s) here`);
+      // #2775 — the one cron gate every scheduler uses (AGT-37): no `?`,
+      // nicknames or L/W/#, must recur, minimum gap in the trigger's zone.
+      const check = checkCronSchedule(c, timezone ?? 'UTC', now, { minGapSeconds: minInterval });
+      if (!check.ok) {
+        if (check.code === 'too_frequent') {
+          return refuse('interval_too_short', `the interval must be at least ${String(minInterval / 60)} minute(s) here`);
+        }
+        return refuse('invalid', check.message);
       }
       cron = c;
     } else {
