@@ -2910,10 +2910,12 @@ Two behaviour changes worth knowing:
   `setup_required` only says whether the wizard is available: it is also
   `false` without a local sign-in provider and on a process whose wizard was
   disabled at boot, when no administrator exists. A script that wants to know
-  whether setup is done sends the token and reads the code of the 410:
-  `auth.setup_locked` means users exist, `auth.setup_no_local_provider`
-  (checked first, with or without users) and `auth.setup_disabled` do not
-  say that.
+  whether setup is done sends a body with only `setup_token` (with an email
+  and password an open wizard would create the first administrator) and
+  reads the answer: 410 `auth.setup_locked` means users exist; 400
+  `auth.setup_invalid_email` means the wizard is open and nothing was
+  created; 410 `auth.setup_no_local_provider` (checked first, with or
+  without users) and 410 `auth.setup_disabled` say neither.
 - **Emptying the `users` table does not reopen the wizard on the running
   process any more.** A process that started with users answers 410
   `auth.setup_locked` while any exist, as before, and 410

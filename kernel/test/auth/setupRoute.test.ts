@@ -747,6 +747,19 @@ describe('POST /api/v1/auth/setup — administrator setup token', () => {
     assert.equal(h.store.rows.length, 1);
   });
 
+  it('a body with only the token probes an open wizard: 400 invalid_email, nothing created', async () => {
+    const own = await startHarness({ setupToken: TOKEN });
+    try {
+      const res = await postSetup(own, { setup_token: TOKEN });
+      assert.equal(res.status, 400);
+      assert.equal(res.code, 'auth.setup_invalid_email');
+      assert.equal(own.store.firstAdminCalls, 0);
+      assert.equal(own.store.rows.length, 0);
+    } finally {
+      await stopHarness(own);
+    }
+  });
+
   it('after setup, the token gate stays: no token is 403, not 410, and discovery still asks for it', async () => {
     // The process keeps the token it got at boot (AUT-36). A script must not
     // read 410 as the only sign of a finished setup. Own harness and own
