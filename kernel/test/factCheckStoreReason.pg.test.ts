@@ -49,6 +49,11 @@ const VERDICTS: readonly FactCheckVerdict[] = [
   { status: 'skipped', reason: 'no_checkable_claims', claims: [], latencyMs: 1 },
   { status: 'skipped', reason: 'incomplete_coverage', claims: [], latencyMs: 1 },
   { status: 'unavailable', reason: 'extractor_error', claims: [], latencyMs: 1 },
+  {
+    status: 'approved_with_disclaimer',
+    claims: [{ status: 'unverified', claim: CLAIM, reason: 'no evidence' }],
+    latencyMs: 1,
+  },
 ];
 
 describe('fact_check_verdicts.reason (knowledge-graph migration 0034)', () => {
@@ -83,16 +88,17 @@ describe('fact_check_verdicts.reason (knowledge-graph migration 0034)', () => {
         ['skipped', 'no_checkable_claims'],
         ['skipped', 'incomplete_coverage'],
         ['unavailable', 'extractor_error'],
+        ['approved_with_disclaimer', null],
       ],
     );
-    const share = await pool.query<{ withheld: number; withheld_if_every_check_failed: number; checked: number }>(
-      `SELECT count(*) FILTER (WHERE status IN ('blocked', 'unavailable'))::int AS withheld,
-              count(*) FILTER (WHERE status = 'approved_with_disclaimer')::int AS withheld_if_every_check_failed,
+    const share = await pool.query<{ withheld_at_least: number; withheld_at_most: number; checked: number }>(
+      `SELECT count(*) FILTER (WHERE status IN ('blocked', 'unavailable'))::int AS withheld_at_least,
+              count(*) FILTER (WHERE status IN ('blocked', 'unavailable', 'approved_with_disclaimer'))::int AS withheld_at_most,
               count(*)::int AS checked
          FROM fact_check_verdicts
         WHERE tenant = $1`,
       [TENANT],
     );
-    assert.deepEqual(share.rows[0], { withheld: 1, withheld_if_every_check_failed: 0, checked: 6 });
+    assert.deepEqual(share.rows[0], { withheld_at_least: 1, withheld_at_most: 2, checked: 7 });
   });
 });

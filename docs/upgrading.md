@@ -2104,24 +2104,26 @@ from one role only, and without a right on a table it reads nothing.
 
 `enforce` withholds an answer the fact check found wrong or could not run on: `blocked`, `unavailable`, or an
 `approved_with_disclaimer` whose every check that ran failed. It releases the rest, unconfirmed claims included
-(`approved_with_disclaimer`, and `skipped` with `no_checkable_claims` or `incomplete_coverage`). Run `shadow` first
-and count what `enforce` would withhold:
+(`approved_with_disclaimer` otherwise, and `skipped` with any reason). The table does not record whether every check of
+a disclaimer failed, so run `shadow` first and read the withheld share as a range:
 
 ```sql
-SELECT count(*) FILTER (WHERE status IN ('blocked', 'unavailable')) AS withheld,
-       count(*) FILTER (WHERE status = 'approved_with_disclaimer') AS withheld_if_every_check_failed,
+SELECT count(*) FILTER (WHERE status IN ('blocked', 'unavailable')) AS withheld_at_least,
+       count(*) FILTER (WHERE status IN ('blocked', 'unavailable', 'approved_with_disclaimer')) AS withheld_at_most,
        count(*) AS checked
   FROM fact_check_verdicts
  WHERE mode = 'shadow' AND created_at >= '<start of the shadow period>';
 ```
 
 Two things the rows do not show. Behind the Privacy Shield, `shadow` writes no row for an answer the fact check
-may not see (one the shield rendered server-side, or a turn without a privacy view), and `enforce` withholds each
-of them; each such turn logs `[fact-check/service] verification skipped run=<id>: <reason>`, so add their number
-to `withheld` and `checked`. And `shadow` runs no correction retry, which can turn a `blocked` answer into a
-delivered one, so `withheld` is an upper bound.
+may not see, and `enforce` withholds it; such a turn logs `[fact-check/service] verification skipped run=<id>:
+<reason>`. Add the lines whose reason is not `server-rendered system data` to both withheld counts and to `checked`
+(a system-data answer has a `skipped` row already and is released). And `shadow` runs no correction retry, which can
+turn a `blocked` answer into a delivered one, so treat the range as an estimate.
 
 Release notes of versions before v0.210.0 are in git history and in the GitHub Releases.
+Upgrading from before v0.200.2 with the canvas: install `@idaria/ui-channel` together with
+`@idaria/ui-orchestrator`; without the channel the advertised canvas path `/idaria-ui/canvas` answers 404.
 
 ## Keeping this guide current
 
