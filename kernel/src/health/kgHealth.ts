@@ -103,7 +103,7 @@ export interface PoolProbe {
   /** Failure text, for the warning line. Never surfaced when `live`. */
   error?: string;
   /**
-   * #3005 — why a `dead` probe failed, as far as the probe can tell. It only
+   * Why a `dead` probe failed, as far as the probe can tell. It only
    * picks the advice in the warning and is not part of the `/health` body.
    * `ended`: the pool object itself was ended, broken until the process
    * restarts. `transient`: the database did not answer (network error, the
@@ -123,7 +123,7 @@ interface QueryablePool {
   ended?: boolean;
 }
 
-/** The text pg-pool rejects every query with after `end()` (#665). */
+/** The text pg-pool rejects every query with after `end()`. */
 const POOL_ENDED_ERROR = 'Cannot use a pool after calling end on the pool';
 
 /**
@@ -195,7 +195,7 @@ export async function probeGraphPool(
     return { state: 'live' };
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err);
-    // #3005 — both signals, because either alone can miss: the flags are pg-pool
+    // Both signals, because either alone can miss: the flags are pg-pool
     // internals a wrapper may hide, and a wrapper may also reword the error.
     const p = pool as QueryablePool;
     if (p.ending === true || p.ended === true || error.includes(POOL_ENDED_ERROR)) {
@@ -335,7 +335,7 @@ export function buildKgHealth(
   const pool: KgHealth['pool'] =
     backend === 'neon' ? (poolProbe?.state ?? 'skipped') : 'skipped';
   if (pool === 'dead') {
-    // #3005 — the advice follows the cause. An ended pool stays broken until
+    // The advice follows the cause. An ended pool stays broken until
     // the process restarts; a database that is not answering does not, and
     // telling an administrator (or a monitoring rule) to restart then costs a
     // restart for nothing. Any other failure (rejected credentials, a missing
