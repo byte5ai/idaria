@@ -145,7 +145,8 @@ Tested by: `test/scopedMemoryStore.contexts.test.ts` › context tokens are boun
 user in `enforce`/`enforce-strict`, its `members` tier in `members`). `enforce` adds `/memories/~team/…` (read-write,
 only when a team axis exists) and `/memories/~agent/…` (read-only through `ro:`); `enforce-strict` the same without
 `~agent`; `members` has neither and adds `/memories/~g-<key>/…` per larger owner set containing everyone present
-(read-only, listed under `/memories`). A context-free turn's prompt and paths are unchanged.
+(read-only, listed under `/memories`); with an unknown audience or an unavailable members index it has no own tier
+(reads empty, writes refused) and no `~g-`. A context-free turn's prompt and paths are unchanged.
 A `members` owner set's tier is `contexts/<slug>/members/<key>`, `key = membersTierKey(owners)` (SHA-256 of the
 canonical, sorted, de-duplicated ids, 32 hex); `members-index/<key>.json` records its owners and an entry whose owners do
 not hash to its name, or that is unreadable, is ignored (index cached 30 s). The binding is built once per turn and

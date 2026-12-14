@@ -123,8 +123,10 @@ touch the bucket; the filesystem fallback has no expiry and is not shared betwee
 object lives under the SHA-256 hex of its key, so no key, traversal-shaped or not, leaves the directory (the directory and
 its entries are trusted: a symlinked digest-prefix directory redirects writes); an empty or oversized key reads as missing
 and is refused on write; an unknown key answers as the S3 store does. Missing directories are created `0700` (existing
-ones keep their mode), objects written `0600` through a temp file and rename, leaving no temp file. S3 wins when all four
-S3 values are set; an `ATTACHMENT_STORE_DIR` that fails the boot create-and-read/write check degrades to no store with
+ones keep their mode), objects written `0600` through a temp file and rename; a failed write removes its temp file, but a
+process stopped between write and rename leaves it until manual cleanup. S3 wins when all four S3 values are set; an
+`ATTACHMENT_STORE_DIR` that fails the boot check (create, then `access` for read and write permission; no test write, so
+a full disk passes) degrades to no store with
 the reason in the boot log, never a failed boot (one that passes but cannot be traversed is selected and uploads fail). `/health` `attachments.store` is `s3`, `filesystem` or `none` and names nothing that locates the store.
 *Source: ADR 0115.*
 Tested by: `test/filesystemObjectStore.test.ts` › writes every key, however it is spelled, inside the store directory · cannot read a file outside the store through a traversal key · keeps the directory and every object owner-only; `test/attachmentStore.test.ts` › keeps S3 when all four S3 values are set, even with ATTACHMENT_STORE_DIR · degrades to no store, with the reason, when the directory is unusable · reports which store is live, and nothing that locates it
