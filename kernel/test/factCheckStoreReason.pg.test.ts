@@ -12,9 +12,9 @@ import { probePgTest } from './_helpers/pgTestDb.js';
  * `fact_check_verdicts.reason` (knowledge-graph migration 0034) against a
  * throwaway pgvector Postgres: the calibration query `docs/upgrading.md`
  * gives before switching from `shadow` to `enforce` runs on the rows
- * `FactCheckStore` writes. `enforce` delivers `approved` and a `skipped`
- * answer whose reason is `no_trigger` / `no_claims`; it withholds every
- * other row.
+ * `FactCheckStore` writes. `enforce` withholds `blocked`, `unavailable` and an
+ * `approved_with_disclaimer` whose every check failed; it releases every
+ * `skipped` reason (`verdictReleasesAnswer`).
  *
  * Skipping is per test, not suite-level: this file also matches the plain
  * `test/**\/*.test.ts` glob and must self-skip there without a database.
@@ -52,7 +52,7 @@ const VERDICTS: readonly FactCheckVerdict[] = [
 ];
 
 describe('fact_check_verdicts.reason (knowledge-graph migration 0034)', () => {
-  it('the shadow calibration query counts what enforce would deliver', async (t) => {
+  it('the shadow calibration query counts what enforce would withhold', async (t) => {
     if (pool === undefined) {
       t.skip('no test Postgres configured');
       return;
@@ -85,16 +85,14 @@ describe('fact_check_verdicts.reason (knowledge-graph migration 0034)', () => {
         ['unavailable', 'extractor_error'],
       ],
     );
-    const share = await pool.query<{ delivered: number; total: number }>(
-      `SELECT count(*) FILTER (
-                WHERE status = 'approved'
-                   OR (status = 'skipped' AND reason IN ('no_trigger', 'no_claims'))
-              )::int AS delivered,
-              count(*)::int AS total
+    const share = await pool.query<{ withheld: number; withheld_if_every_check_failed: number; checked: number }>(
+      `SELECT count(*) FILTER (WHERE status IN ('blocked', 'unavailable'))::int AS withheld,
+              count(*) FILTER (WHERE status = 'approved_with_disclaimer')::int AS withheld_if_every_check_failed,
+              count(*)::int AS checked
          FROM fact_check_verdicts
         WHERE tenant = $1`,
       [TENANT],
     );
-    assert.deepEqual(share.rows[0], { delivered: 3, total: 6 });
+    assert.deepEqual(share.rows[0], { withheld: 1, withheld_if_every_check_failed: 0, checked: 6 });
   });
 });
