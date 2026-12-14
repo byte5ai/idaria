@@ -15,6 +15,7 @@ import { adaptManifestV1 } from '../src/plugins/manifestLoader.js';
 import type { PluginCatalog, PluginCatalogEntry } from '../src/plugins/manifestLoader.js';
 import { readGrantSnapshot, type GrantsView } from '../src/routes/runtimeGrants.js';
 import { createRuntimeRouter } from '../src/routes/runtime.js';
+import { restoreTlsTrust } from '../src/routes/runtimeGrantsTlsTrust.js';
 import {
   createTestCa,
   skipWithoutOpenssl,
@@ -254,6 +255,41 @@ describe('grants route — TLS trust', { skip: skipWithoutOpenssl() }, () => {
       assert.equal(res.status, 500);
       assert.equal(h.registry.get(PLUGIN)!.http_tls_trust, undefined, 'no trust without its audit row');
       assert.equal(h.reactivations, 0);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('takes the trust back out when the registry file cannot be written', async () => {
+    const h = await makeHarness();
+    try {
+      const register = h.registry.register.bind(h.registry);
+      let failing = true;
+      // As the file registry does: the entry is in memory before the persist that fails.
+      h.registry.register = async (entry) => {
+        await register(entry);
+        if (failing) {
+          failing = false;
+          throw new Error('registry file not writable');
+        }
+      };
+      const res = await putGrants(h, { tls_trust: [{ host: 'erp.internal.example', ca_pem: ca.caPem }] });
+      assert.equal(res.status, 500);
+      assert.equal(h.registry.get(PLUGIN)!.http_tls_trust, undefined, 'no trust without its audit row');
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('a failed change does not put its earlier trust onto a plugin that was installed again meanwhile', async () => {
+    const h = await makeHarness();
+    try {
+      const first = h.registry.get(PLUGIN)!;
+      const earlierTrust = [{ host: 'erp.internal.example', ca_pem: ca.caPem, granted_by: 'a@example.org', granted_at: first.installed_at }];
+      const { http_tls_trust: _none, ...rest } = first;
+      await h.registry.register({ ...rest, installed_at: '2031-01-01T00:00:00.000Z' });
+      await restoreTlsTrust({ installedRegistry: h.registry }, PLUGIN, { ...first, http_tls_trust: earlierTrust });
+      assert.equal(h.registry.get(PLUGIN)!.http_tls_trust, undefined);
     } finally {
       await h.close();
     }

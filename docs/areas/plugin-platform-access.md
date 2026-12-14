@@ -37,13 +37,14 @@ SQL, kernel capabilities, MCP tool lists, direct messages, access-scope bindings
 `plugin.grants_change` and `access_scope.*` rows in one transaction ([AUT-59](auth-api.md#aut-59)): a failed
 write, re-read or audit row answers `500 runtime.update_failed` (a taken ledger `409
 runtime.ledger_already_owned`) and nothing changed. TLS trust lives in the registry file: written before the
-transaction and put back when it fails (a failed restore is logged). After the commit, in order: the public-path
+transaction and put back when it or the registry write itself fails (a failed restore is logged; an entry installed
+again meanwhile, read from `installed_at`, is left alone). After the commit, in order: the public-path
 routing registry takes the committed set, the MCP reach policy is refreshed, a revoked `kernel:sandbox` tears
 the plugin's sandbox down, then the grant views refresh and the plugin re-activates; none of them runs for a
 rolled-back change.
 *Source: ADR 0050; ADR 0052; ADR 0482.*
 Tested by: `test/runtimeGrantsRoute.test.ts` › a failing audit write answers 500 and leaves every grant, the routing registry and the plugin as they were · a ledger owned by another plugin rolls back the paths written in the same request · the routing registry learns the committed set only after the commit
-Tested by: `test/runtimeGrantsTlsTrust.test.ts` › ADR 0482 — a failing audit write answers 500 and takes the trust it wrote back out of the registry
+Tested by: `test/runtimeGrantsTlsTrust.test.ts` › ADR 0482 — a failing audit write answers 500 and takes the trust it wrote back out of the registry · takes the trust back out when the registry file cannot be written · a failed change does not put its earlier trust onto a plugin that was installed again meanwhile
 
 <a id="plg-137"></a>**PLG-137** — Consent does not outlive the installation. `DELETE /api/v1/admin/install/installed/:id`
 first removes, in one transaction ([AUT-59](auth-api.md#aut-59)), the plugin's `agent_plugins` rows, its public-path,

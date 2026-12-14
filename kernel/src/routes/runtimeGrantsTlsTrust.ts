@@ -199,19 +199,28 @@ export async function writeTlsTrust(
  * The trust lives in the installed-registry file, outside the step's
  * transaction, so it is written before the step and undone here when the step
  * rolls back. Only `http_tls_trust` is restored; the rest of the entry stays
- * as it is now. Never throws: a failure is logged, loud, because the trust
- * then stands without its audit row.
+ * as it is now. `prior` is the entry the write was made on: when the plugin
+ * was uninstalled and installed again meanwhile, the entry under this id is a
+ * different installation and gets none of the earlier one's trust. Never
+ * throws: a failure is logged, loud, because the trust then stands without
+ * its audit row.
  */
 export async function restoreTlsTrust(
   deps: Pick<TlsTrustDeps, 'installedRegistry'>,
   id: string,
-  prior: { readonly http_tls_trust?: StoredTlsTrustEntry[] } | undefined,
+  prior: { readonly installed_at: string; readonly http_tls_trust?: StoredTlsTrustEntry[] } | undefined,
 ): Promise<void> {
   try {
     const current = deps.installedRegistry.get(id);
-    if (!current) return;
+    if (!current || !prior) return;
+    if (current.installed_at !== prior.installed_at) {
+      console.warn(
+        `[grants] '${id}' was installed again while a consent change was failing; its TLS trust is left as the new installation has it`,
+      );
+      return;
+    }
     const { http_tls_trust: _written, ...rest } = current;
-    const previous = prior?.http_tls_trust;
+    const previous = prior.http_tls_trust;
     await deps.installedRegistry.register(
       previous === undefined ? rest : { ...rest, http_tls_trust: previous },
     );

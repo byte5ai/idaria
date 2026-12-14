@@ -1054,6 +1054,10 @@ async function commitGrantsExclusively(
     try {
       await writeTlsTrust(deps, id, request.tlsTrust, admin);
     } catch (err) {
+      // The registry holds the entry in memory before the file write that
+      // failed: without this the trust would stand, unrecorded, and an
+      // identical retry would see no change to audit.
+      await restoreTlsTrust(deps, id, priorEntry);
       answerInternalError(res, { code: 'runtime.update_failed', text: CHANGE_FAILED_TEXT }, err, `runtime-grants ${JSON.stringify(id)}`);
       return null;
     }
