@@ -267,6 +267,25 @@ function castFor(type) {
 }
 
 /** Writes the plan. Caller holds the transaction. */
+/**
+ * Append-only guards on tables this migration rewrites on purpose (ADR-0362):
+ * `admin_audit` refuses UPDATE since auth migration 0005 (#2851). The guard is
+ * disabled only inside the migration's one transaction, so a failed run rolls
+ * the disable back with everything else.
+ */
+const APPEND_ONLY_GUARDS = Object.freeze({ admin_audit: 'admin_audit_append_only' });
+
+/** The guard trigger of `table` when the table has it, else undefined. */
+async function appendOnlyGuardOf(client, table) {
+  const guard = APPEND_ONLY_GUARDS[table];
+  if (!guard) return undefined;
+  const r = await client.query(
+    `SELECT 1 FROM pg_trigger WHERE tgrelid = to_regclass($1) AND tgname = $2`,
+    [`public.${table}`, guard],
+  );
+  return r.rowCount > 0 ? guard : undefined;
+}
+
 export async function applyRows(client, plan, reporter) {
   const fks = await referencingForeignKeys(client, plan);
   for (const fk of fks) {
@@ -276,6 +295,11 @@ export async function applyRows(client, plan, reporter) {
   for (const t of plan.tables) {
     const summary = Object.entries(t.counts).filter(([, n]) => n > 0).map(([c, n]) => `${c} ${String(n)}`).join(', ');
     reporter.change('db.rows', `update ${t.table}: ${summary}`);
+    const guard = await appendOnlyGuardOf(client, t.table);
+    if (guard) {
+      reporter.change('db.trigger', `disable ${guard} on ${t.table} for the duration of the transaction (re-enabled below)`);
+      await client.query(`ALTER TABLE public.${q(t.table)} DISABLE TRIGGER ${q(guard)}`);
+    }
     for (let i = 0; i < t.rows.length; i += BATCH) {
       const batch = t.rows.slice(i, i + BATCH);
       const sets = t.columns.map((c, ci) => {
@@ -307,6 +331,7 @@ export async function applyRows(client, plan, reporter) {
         throw new Error(`${t.table}: expected to update ${String(batch.length)} rows, updated ${String(res.rowCount)}`);
       }
     }
+    if (guard) await client.query(`ALTER TABLE public.${q(t.table)} ENABLE TRIGGER ${q(guard)}`);
   }
   for (const fk of fks) {
     reporter.change('db.constraint', `re-add ${fk.conname} on ${fk.child} (validates every row)`);

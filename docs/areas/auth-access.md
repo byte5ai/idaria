@@ -136,9 +136,12 @@ owner); the row carries the nil actor uuid with the job label, the reason carrie
 `resolved_by` is `null`.
 The administrator's GitHub token for issue reporting is stored in the vault under `core:github-connect`, keyed by the
 session `sub`, and never returned to the browser (status says `connected` and `login` only). `admin_audit` stays
-append-only. Known deviation: see [#2851](https://github.com/byte5ai/idaria/issues/2851).
+append-only, enforced in the database (auth migration 0005): triggers refuse UPDATE, DELETE and TRUNCATE. The table
+owner can still disable them; the one-time instance migration of ADR 0362 does so only inside its own transaction to
+rewrite old plugin ids.
 *Source: ADR 0014; ADR 0409 (item 3); ADR 0190 (rule 5); ADR 0069; ADR 0245.*
 Tested by: `test/credentialBrokerTools.test.ts` › is offered only to an agent holding a credential grant · calls the broker as the turn account and returns status, content type and a scrubbed body only · refuses outside an agent turn · refuses a turn that speaks for no account, before anything is looked up
 Tested by: `test/memorableLifecycle.test.ts` › retires the auto-saved copy of a hand-saved entry, audited as the system
 Tested by: `test/issues/issuesRouter.test.ts` › start + poll authorizes and persists the connection
-Tested by: none for "agents never see secrets", the GitHub token staying out of responses, and `admin_audit` append-only
+Tested by: `test/groupChangeAudit775.pg.test.ts` › refuses UPDATE, DELETE and TRUNCATE on admin_audit (#2851)
+Tested by: none for "agents never see secrets" and the GitHub token staying out of responses
