@@ -8,7 +8,9 @@
  * stub `ollama` (and a stub `sleep`) first on PATH, so it pins the behaviour:
  * the only probe is the `ollama` CLI, the pull starts as soon as the server
  * answers and never before, and a server that stays away ends the step with a
- * clear message and a non-zero exit.
+ * clear message and a non-zero exit. That also holds for a server that takes
+ * the connection and never answers: every probe has a deadline, so the count
+ * of probes advances.
  *
  * It cannot tell whether the real image behaves like the stub; nothing here
  * starts a container.
@@ -45,11 +47,27 @@ after(() => {
   for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
 });
 
+interface Stubs {
+  /** `ollama list` fails this many times before it succeeds. */
+  readonly failures: number;
+  /** `ollama list` never returns: the server took the connection and stays silent. */
+  readonly hangs?: boolean;
+  /**
+   * What the script's `sleep 3` really takes, in seconds. It is both the
+   * probe's deadline and the pause between probes, so a run with a probe that
+   * must succeed needs room for the stub to finish, and a run that only fails
+   * can be short.
+   */
+  readonly tick: number;
+}
+
 /**
- * Runs the init script with a stub `ollama` whose `list` fails `failures`
- * times before it succeeds. Every call of a stub is appended to a log.
+ * Runs the init script with stubs for `ollama` and `sleep`. Every call of a
+ * stub is appended to a log; `ollama` calls and `sleep` calls of one round
+ * run side by side, so their order in the log is only fixed per command.
  */
-function run(failures: number): { status: number | null; stderr: string; calls: string[] } {
+function run(stubs: Stubs): { status: number | null; stderr: string; ollama: string[]; sleeps: number } {
+  const { failures, hangs = false, tick } = stubs;
   const dir = mkdtempSync(join(tmpdir(), 'ollama-init-'));
   dirs.push(dir);
   const log = join(dir, 'calls.log');
@@ -61,6 +79,8 @@ function run(failures: number): { status: number | null; stderr: string; calls: 
       '#!/bin/sh',
       `echo "$OLLAMA_HOST $*" >> "${log}"`,
       'if [ "$1" = "list" ]; then',
+      // exec: the deadline's kill must reach the process that hangs.
+      ...(hangs ? ['  exec /bin/sleep 600'] : []),
       `  n=$(cat "${counter}")`,
       `  echo $((n + 1)) > "${counter}"`,
       `  if [ "$n" -lt ${failures} ]; then echo "Error: could not connect to ollama server" >&2; exit 1; fi`,
@@ -69,7 +89,7 @@ function run(failures: number): { status: number | null; stderr: string; calls: 
       '',
     ].join('\n'),
   );
-  writeFileSync(join(dir, 'sleep'), `#!/bin/sh\necho "sleep $*" >> "${log}"\n`);
+  writeFileSync(join(dir, 'sleep'), `#!/bin/sh\necho "sleep $*" >> "${log}"\nexec /bin/sleep ${tick}\n`);
   // A wget or curl that answers would hide a probe that the image cannot run.
   for (const tool of ['wget', 'curl']) {
     writeFileSync(join(dir, tool), `#!/bin/sh\necho "${tool} $*" >> "${log}"\nexit 0\n`);
@@ -82,7 +102,18 @@ function run(failures: number): { status: number | null; stderr: string; calls: 
     timeout: 30_000,
   });
   const calls = readFileSync(log, 'utf8').trim().split('\n');
-  return { status: result.status, stderr: result.stderr, calls };
+  assert.ok(!calls.some((call) => /^(wget|curl) /.test(call)), 'no probe the image cannot run');
+  const sleeps = calls.filter((call) => call.startsWith('sleep '));
+  assert.ok(
+    sleeps.every((call) => call === 'sleep 3'),
+    'deadline and pause are 3 s',
+  );
+  return {
+    status: result.status,
+    stderr: result.stderr,
+    ollama: calls.filter((call) => !call.startsWith('sleep ')),
+    sleeps: sleeps.length,
+  };
 }
 
 const HOST = 'http://ollama:11434';
@@ -94,32 +125,36 @@ describe('docker-compose.embeddings.yaml: ollama-init (#2968)', () => {
   });
 
   it('pulls at once when the server already answers', () => {
-    const { status, calls } = run(0);
+    const { status, ollama } = run({ failures: 0, tick: 2 });
     assert.equal(status, 0);
-    assert.deepEqual(calls, [`${HOST} list`, `${HOST} pull nomic-embed-text`]);
+    assert.deepEqual(ollama, [`${HOST} list`, `${HOST} pull nomic-embed-text`]);
   });
 
   it('waits only until the server answers, then pulls', () => {
-    const { status, calls } = run(2);
+    const { status, ollama, sleeps } = run({ failures: 2, tick: 1 });
     assert.equal(status, 0);
-    assert.deepEqual(calls, [
-      `${HOST} list`,
-      'sleep 3',
-      `${HOST} list`,
-      'sleep 3',
-      `${HOST} list`,
-      `${HOST} pull nomic-embed-text`,
-    ]);
+    assert.deepEqual(ollama, [`${HOST} list`, `${HOST} list`, `${HOST} list`, `${HOST} pull nomic-embed-text`]);
+    // One timer per probe; the third is stopped as soon as the probe answers.
+    assert.ok(sleeps >= 2 && sleeps <= 3, `${sleeps} timers for three probes`);
   });
 
   it('fails with a clear message and no pull when the server never answers', () => {
-    const { status, stderr, calls } = run(1_000_000);
+    const { status, stderr, ollama, sleeps } = run({ failures: 1_000_000, tick: 0.05 });
     assert.equal(status, 1);
     assert.match(stderr, /ollama did not answer at http:\/\/ollama:11434 within 120 s, not pulling/);
     assert.match(stderr, /could not connect to ollama server/);
-    assert.ok(!calls.some((call) => call.includes('pull')), 'no pull without a server');
-    assert.ok(!calls.some((call) => /^(wget|curl) /.test(call)), 'no probe the image cannot run');
-    // 39 waits of 3 s before the 40th failed probe ends the step: under 120 s.
-    assert.equal(calls.filter((call) => call === 'sleep 3').length, 39);
+    // 40 probes, then one more whose error is shown.
+    assert.deepEqual(ollama, Array.from({ length: 41 }, () => `${HOST} list`));
+    // 39 pauses of 3 s are waited out before the 40th probe ends the step.
+    assert.ok(sleeps >= 39 && sleeps <= 41, `${sleeps} timers for 41 probes`);
+  });
+
+  it('ends the same way when the server takes the connection and never answers', () => {
+    const { status, stderr, ollama, sleeps } = run({ failures: 0, hangs: true, tick: 0.05 });
+    assert.equal(status, 1);
+    assert.match(stderr, /ollama did not answer at http:\/\/ollama:11434 within 120 s, not pulling/);
+    // Every probe, the one for the error text included, is ended by its timer.
+    assert.deepEqual(ollama, Array.from({ length: 41 }, () => `${HOST} list`));
+    assert.equal(sleeps, 41);
   });
 });

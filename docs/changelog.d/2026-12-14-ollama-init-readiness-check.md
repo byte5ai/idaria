@@ -10,7 +10,11 @@ The loop now probes with the image's own CLI (`ollama list` against `http://olla
 and pulls as soon as the server answers. If the server has not answered after 40 probes
 (about 120 seconds instead of 30), `ollama-init` prints
 `ollama did not answer at http://ollama:11434 within 120 s, not pulling` together with the
-CLI's last error and exits 1, instead of running into a failed pull. An operator notices a
+CLI's last error and exits 1, instead of running into a failed pull. Each probe has a
+deadline of 3 seconds, set in plain `sh` (the script starts the probe in the background and
+ends it from a timer, so it needs no `timeout` command): a server that takes the connection
+and never answers counts as a failed probe instead of holding the step forever. The timer is
+also the pause before the next probe, so the 40 probes take 120 seconds at most. An operator notices a
 faster first start, and a readable reason in `docker compose logs ollama-init` when Ollama
 stays down. `kernel/test/composeEmbeddingsOverlay.test.ts` runs the script against a stub
 CLI. The `ollama` service still has no healthcheck. No new setting.

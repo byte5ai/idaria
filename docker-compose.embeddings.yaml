@@ -47,17 +47,32 @@ services:
         export OLLAMA_HOST=http://ollama:11434
         # Wait until the Ollama server answers. The probe is the image's own
         # CLI: the image ships neither wget nor curl (#2968).
+        # One probe with a 3 s deadline, in plain sh (no `timeout` needed): a
+        # server that accepts the connection and never answers must not hold
+        # the loop. The timer that ends a hung probe is also the pause before
+        # the next one, so a failed round takes 3 s, hung or refused.
+        probe() {
+          ollama list &
+          pid=$$!
+          (sleep 3; kill "$$pid") >/dev/null 2>&1 &
+          timer=$$!
+          wait "$$pid"
+        }
+        stop_timer() { kill "$$timer" 2>/dev/null || true; }
         i=0
-        until ollama list >/dev/null 2>&1; do
+        until probe >/dev/null 2>&1; do
           i=$$((i + 1))
           if [ "$$i" -ge 40 ]; then
+            stop_timer
             echo "[ollama-init] ollama did not answer at $$OLLAMA_HOST within 120 s, not pulling. Last error:" >&2
-            ollama list >&2 || true
+            probe >&2 || true
+            stop_timer
             exit 1
           fi
           echo "[ollama-init] waiting for ollama ($$i)…"
-          sleep 3
+          wait "$$timer" || true
         done
+        stop_timer
         ollama pull nomic-embed-text
         echo "[ollama-init] nomic-embed-text ready."
     restart: 'no'
