@@ -110,7 +110,7 @@ Tested by: `test/agentReach.test.ts` › marks read and write per plugin from th
 `capability`. `GET …/agents/onboarding` answers `{ required, capabilities }`, `required` while no agent exists (preview
 drafts left out); `POST …/onboarding/first-agent` (`{ name, description?, plugin_ids[], confirmBroadReach?,
 confirmToken? }`, ids may be empty or `kernel:*`) creates it (201), else `409 onboarding_not_required`, `400
-not_a_capability_plugin`, or the broad-reach refusal.
+not_a_capability_plugin`, or the broad-reach refusal. Allowed besides capability plugins are `kernel:<capability>` ids and the blueprint plugin of the agent's own blueprint; the only automatic grant is the moderation engine to moderator agents.
 *Source: ADR 0016.*
 
 <a id="agt-167"></a>**AGT-167** — `GET /api/v1/admin/agents/:slug/template[?format=json|yaml]` exports the agent as one
