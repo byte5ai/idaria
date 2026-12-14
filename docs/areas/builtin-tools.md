@@ -207,7 +207,7 @@ requests go to these tools), the name-to-address hop through a people agent, the
 evaluates no formula (no formula engine; HyperFormula is excluded). `FormulaCellSchema` has no `result` (a sent one is
 stripped), and `renderXlsx` accepts only text, numbers, booleans, `null` and `{ formula }` rebuilt from a non-empty
 string (`cellValueOf`, own keys only); any other cell value, a non-text header or a non-text computed-column formula
-(a falsy `formula` makes an ordinary column) fails with `OfficeRenderError` before exceljs sees it, so no cached `<v>`, link or unchecked formula is written. A
+(an empty one included; a missing, `null`, `false` or `0` `formula` makes an ordinary column) fails with `OfficeRenderError` before exceljs sees it, so no cached `<v>`, link or unchecked formula is written. A
 workbook with a formula sets `fullCalcOnLoad="1"`; a non-calculating reader shows the cell empty. Rows behind a
 `datasetId` pass `normalizeCell`, which JSON-stringifies every object and array except a pair `[id, "Label"]`, which
 becomes its label text, so a system of record cannot inject a
