@@ -19,6 +19,8 @@ import { createHash } from 'node:crypto';
 import type { SemanticAnswer } from '@idaria/channel-sdk';
 import type { Pool } from 'pg';
 
+import type { Transaction } from '../platform/transaction.js';
+
 import type { ProactiveSenderRegistry } from '../plugins/routines/proactiveSender.js';
 import { ownBotRefusal, type OwnChannelKey } from './ownBot.js';
 import { deliveryAddressOf, targetChat, type RecipientGrant } from './recipientGrants.js';
@@ -116,8 +118,8 @@ export class RecipientProfileStore {
     };
   }
 
-  async set(key: string, profile: Partial<RecipientProfile>, by: string): Promise<void> {
-    await this.pool.query(
+  async set(key: string, profile: Partial<RecipientProfile>, by: string, tx?: Transaction): Promise<void> {
+    await (tx?.db ?? this.pool).query(
       `INSERT INTO proactive_recipient_profiles (recipient_key, timezone, quiet_from, quiet_to, max_per_hour, updated_by)
        VALUES ($1, $2, $3::time, $4::time, $5, $6)
        ON CONFLICT (recipient_key) DO UPDATE SET

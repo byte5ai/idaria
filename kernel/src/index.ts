@@ -6579,9 +6579,10 @@ async function main(): Promise<void> {
       },
       jobs: () => jobScheduler.list(),
       batchJobs: () => batchJobRegistry.list(),
-      audit: async (entry) => {
-        await adminAudit?.record(entry);
+      audit: async (entry, tx) => {
+        await adminAudit?.record(entry, tx);
       },
+      transaction: graphStepTransaction,
     }),
   );
   app.use(

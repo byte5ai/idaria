@@ -16,6 +16,11 @@
 import { parseStoredOriginator } from '@idaria/orchestrator';
 import type { Pool, PoolClient } from 'pg';
 
+import type { Transaction } from '../platform/transaction.js';
+
+/** What the statements of one transaction run on: a checked-out client or a step's. */
+type Client = Pick<PoolClient, 'query'>;
+
 import { parseLabelSet, parseStoredReaders, serializeLabelSet, UNKNOWN_READERS } from '@idaria/orchestrator';
 
 import type {
@@ -277,7 +282,13 @@ const KILLED_FOR_AGENT = `EXISTS (
 export class TriggerStore {
   constructor(private readonly pool: Pool) {}
 
-  private async inTransaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
+  /**
+   * `work` in one transaction. ADR 0481 — with `tx` it runs on the caller's
+   * step instead (no BEGIN or COMMIT of its own): the trigger's rows and its
+   * `agent_trigger_audit` row then commit with the caller's audit row.
+   */
+  private async inTransaction<T>(work: (client: Client) => Promise<T>, tx?: Transaction): Promise<T> {
+    if (tx) return work(tx.db);
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
@@ -295,7 +306,7 @@ export class TriggerStore {
   }
 
   private async auditIn(
-    client: PoolClient,
+    client: Client,
     t: Pick<Trigger, 'id' | 'agentId' | 'agentSlug'>,
     event: TriggerAuditEvent,
     detail: Record<string, unknown>,
@@ -389,7 +400,7 @@ export class TriggerStore {
     });
   }
 
-  private async insertTimerOccurrence(client: PoolClient, triggerId: string, dueAt: Date): Promise<void> {
+  private async insertTimerOccurrence(client: Client, triggerId: string, dueAt: Date): Promise<void> {
     await client.query(
       `INSERT INTO agent_trigger_occurrences (trigger_id, occurrence_key, due_at)
        VALUES ($1, $2, $3) ON CONFLICT (trigger_id, occurrence_key) DO NOTHING`,
@@ -397,8 +408,8 @@ export class TriggerStore {
     );
   }
 
-  async get(id: string): Promise<Trigger | undefined> {
-    const { rows } = await this.pool.query<TriggerRowDb>('SELECT * FROM agent_triggers WHERE id = $1', [id]);
+  async get(id: string, tx?: Transaction): Promise<Trigger | undefined> {
+    const { rows } = await (tx?.db ?? this.pool).query<TriggerRowDb>('SELECT * FROM agent_triggers WHERE id = $1', [id]);
     return rows[0] ? toTrigger(rows[0]) : undefined;
   }
 
@@ -714,7 +725,7 @@ export class TriggerStore {
   }
 
   /** Remove a firing's reservation; what it held, or 0 when none is left. */
-  private async takeReservationIn(client: PoolClient, occurrenceId: string): Promise<number> {
+  private async takeReservationIn(client: Client, occurrenceId: string): Promise<number> {
     const { rows } = await client.query<{ amount_usd: string }>(
       'DELETE FROM agent_trigger_reservations WHERE occurrence_id = $1 RETURNING amount_usd',
       [occurrenceId],
@@ -722,7 +733,7 @@ export class TriggerStore {
     return rows[0] ? Number(rows[0].amount_usd) : 0;
   }
 
-  private async settleSpendIn(client: PoolClient, input: FinishInput, released: number): Promise<void> {
+  private async settleSpendIn(client: Client, input: FinishInput, released: number): Promise<void> {
     if (input.costUsd <= 0 && released <= 0) return;
     for (const scope of ['instance', input.agentId]) {
       await client.query(
@@ -739,7 +750,7 @@ export class TriggerStore {
    * Release reservations whose firing will never settle: the occurrence is
    * gone (its trigger was deleted) or no longer leased (the lease expired).
    */
-  private async releaseOrphanReservationsIn(client: PoolClient, now: Date): Promise<number> {
+  private async releaseOrphanReservationsIn(client: Client, now: Date): Promise<number> {
     const { rows } = await client.query<{ trigger_id: string; agent_id: string; month: Date; amount_usd: string }>(
       `DELETE FROM agent_trigger_reservations r
         WHERE NOT EXISTS (
@@ -764,7 +775,7 @@ export class TriggerStore {
     return rows.length;
   }
 
-  private async deleteIn(client: PoolClient, trigger: Trigger, reason: TriggerEndReason, detail: Record<string, unknown>): Promise<void> {
+  private async deleteIn(client: Client, trigger: Trigger, reason: TriggerEndReason, detail: Record<string, unknown>): Promise<void> {
     await client.query('DELETE FROM agent_triggers WHERE id = $1', [trigger.id]);
     await this.auditIn(client, trigger, 'ended', {
       reason,
@@ -775,7 +786,7 @@ export class TriggerStore {
     });
   }
 
-  private async pauseIn(client: PoolClient, trigger: Trigger, reason: TriggerPauseReason, detail: Record<string, unknown>): Promise<void> {
+  private async pauseIn(client: Client, trigger: Trigger, reason: TriggerPauseReason, detail: Record<string, unknown>): Promise<void> {
     await client.query(
       `UPDATE agent_triggers SET state = 'paused', pause_reason = $2, updated_at = now() WHERE id = $1`,
       [trigger.id, reason],
@@ -789,13 +800,13 @@ export class TriggerStore {
   }
 
   /** End (delete) one trigger. False when it was already gone. */
-  async end(id: string, reason: TriggerEndReason, detail: Record<string, unknown> = {}): Promise<boolean> {
+  async end(id: string, reason: TriggerEndReason, detail: Record<string, unknown> = {}, tx?: Transaction): Promise<boolean> {
     return this.inTransaction(async (client) => {
       const { rows } = await client.query<TriggerRowDb>('SELECT * FROM agent_triggers WHERE id = $1 FOR UPDATE', [id]);
       if (!rows[0]) return false;
       await this.deleteIn(client, toTrigger(rows[0]), reason, detail);
       return true;
-    });
+    }, tx);
   }
 
   /**
@@ -821,7 +832,12 @@ export class TriggerStore {
   }
 
   /** Pause a trigger (owner, administrator, breaker or budget). */
-  async pause(id: string, reason: TriggerPauseReason, detail: Record<string, unknown> = {}): Promise<Trigger | undefined> {
+  async pause(
+    id: string,
+    reason: TriggerPauseReason,
+    detail: Record<string, unknown> = {},
+    tx?: Transaction,
+  ): Promise<Trigger | undefined> {
     return this.inTransaction(async (client) => {
       const { rows } = await client.query<TriggerRowDb>('SELECT * FROM agent_triggers WHERE id = $1 FOR UPDATE', [id]);
       if (!rows[0]) return undefined;
@@ -829,12 +845,12 @@ export class TriggerStore {
       if (t.state === 'paused') return t;
       await this.pauseIn(client, t, reason, detail);
       return { ...t, state: 'paused' as const, pauseReason: reason };
-    });
+    }, tx);
   }
 
   /** Resume a paused trigger; the breaker starts over and the next
    *  occurrence is scheduled. */
-  async resume(id: string, nextDueAt: Date | undefined, by: string): Promise<Trigger | undefined> {
+  async resume(id: string, nextDueAt: Date | undefined, by: string, tx?: Transaction): Promise<Trigger | undefined> {
     return this.inTransaction(async (client) => {
       const { rows } = await client.query<TriggerRowDb>(
         `UPDATE agent_triggers
@@ -852,7 +868,7 @@ export class TriggerStore {
       if (nextDueAt) await this.insertTimerOccurrence(client, id, nextDueAt);
       await this.auditIn(client, t, 'resumed', { by });
       return t;
-    });
+    }, tx);
   }
 
   /** Move the deadline (a routine's renewal). */
