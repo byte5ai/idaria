@@ -88,6 +88,8 @@ touch .env
 echo "UPDATER_TOKEN=$(openssl rand -hex 24)" >> .env
 # On Linux, if your uid is not 1000, also set UPDATER_UID / UPDATER_GID.
 
+# Add every overlay you already use (storage, embeddings, ...) to this command:
+# without its file, compose recreates the middleware without that overlay's settings.
 docker compose -f docker-compose.yaml -f docker-compose.update.yaml up -d
 ```
 
