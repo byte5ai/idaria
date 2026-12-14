@@ -54,6 +54,74 @@ subscriptions stop sending context until an administrator opts in; replay protec
 stored context is cleared by the 30-day window, not backfilled.
 *Source: ADR 0041.*
 
+<a id="con-42"></a>**CON-42** — `POST /api/hooks/:endpointId` has no session auth: the per-endpoint HMAC
+(`X-Webhook-Signature: sha256=<hex>` over the raw body, `crypto.timingSafeEqual`) is the authentication. The body is
+read by `express.raw` with a function type matcher (any or no `Content-Type` verifies; limit 256 KB). Order: kill switch,
+timestamp checks ([CON-44](#con-44)), signature, then the endpoint; an unknown endpoint and a wrong secret answer the same
+`401 webhook.bad_signature`. One transaction then claims the delivery id (`X-Webhook-Delivery-Id`, else a server-minted
+id: no dedupe) and enforces the per-endpoint rolling-minute cap (`CONDUCTOR_WEBHOOK_MAX_DELIVERIES_PER_MINUTE`, default
+60; over it `429 webhook.rate_limited`, no row written). A duplicate answers `200 { outcome: 'duplicate' }`; every claimed
+delivery ends with exactly one outcome: `disabled`, `invalid_payload` (not JSON; a non-object body counts as `{}`),
+`no_subscribers` (all 200) or `started` (202, `startedRuns`). The event goes to `ConductorEventRouter.emit(eventId,
+payload, 'webhook:<endpointId>')`, which starts workflows with an `event` or `webhook` trigger on that id alike. Before
+wiring the route answers `503 webhook.not_ready`.
+Tested by: `test/conductorWebhookInbound.test.ts`, `test/conductorEventRouterWebhookTrigger.test.ts`
+*Source: ADR 0041.*
+
+<a id="con-43"></a>**CON-43** — In the inbound ledger (one row per endpoint and delivery id) only `disabled` is redeliverable
+(`REDELIVERABLE_OUTCOMES`): `claim()` hands that row out again and a successful redelivery overwrites it, so `disabled`
+stays only while the event is missing. A refusal still takes a rate-limit slot (`received_at` reset); redelivering a
+refused id is never throttled. `started`, `no_subscribers` and `invalid_payload` are terminal. A row still `received`
+after 30 s (`IN_FLIGHT_CLAIM_STALE_MS`) is an abandoned claim a retry with the same id may take over.
+*Source: ADR 0041.*
+
+<a id="con-44"></a>**CON-44** — `X-Webhook-Timestamp` is unix seconds; malformed or outside the tolerance is `401
+webhook.stale_timestamp`, absent under `CONDUCTOR_WEBHOOK_REQUIRE_TIMESTAMP=true` `401 webhook.timestamp_required`,
+timestamped without a delivery id `401 webhook.delivery_id_required`, all before any endpoint lookup. A timestamped
+request verifies only under the timestamped scheme. During a grace the previous secret (vault key
+`webhook-endpoint/<id>/secret.previous`) verifies through the same constant-time compare; which secret matched is never
+reported. A lapsed grace is cleaned once (column `NULL`, vault key deleted) under the rotation's lock
+(`pg_advisory_xact_lock(1707, hashtext(endpointId))`), re-checking `secret_previous_until <= now()` inside it; concurrent
+rotations of one endpoint chain. `?immediate=true` deletes the old key instead of parking it.
+Tested by: `test/conductorWebhookInbound.test.ts`, `test/conductorWebhookEndpointStore.pg.test.ts`
+*Source: ADR 0041.*
+
+<a id="con-45"></a>**CON-45** — Endpoint and subscription secrets live only in the vault (namespace `core:conductor`):
+`conductor_webhook_endpoints` and `conductor_webhook_subscriptions` have no secret column, a graph never holds one, and
+a secret is returned once, in the create (`201 { endpoint|subscription, secret }`) or rotate answer, never by list or
+get. An endpoint answer carries `inboundUrl`, built from `CONDUCTOR_WEBHOOK_PUBLIC_BASE_URL`, else `PUBLIC_BASE_URL`.
+Tested by: `test/conductorWebhookEndpointStore.test.ts`, `test/conductorWebhookRoutes.test.ts`
+*Source: ADR 0041.*
+
+<a id="con-46"></a>**CON-46** — Outbound events are `run.completed`, `run.failed`, `run.cancelled`
+(`CONDUCTOR_WEBHOOK_EVENTS`), one per terminal status; subscribing to another event is `400 conductor.invalid_input`
+(the column stays free text). The payload is `{ runId, status, workflowSlug, workflowName, triggerKind, context |
+contextOmitted, errorCode, errorMessage }`, signed in `x-idaria-signature`. The first attempt runs inline after claiming
+the row; `ConductorWebhookRetryWorker` retries due rows across restarts: 6 attempts by default, backoff 30 s doubling,
+capped at 30 min. `last_error` is one line of at most 500 characters including the error's cause chain; each failed
+attempt logs a line; a delivery whose subscription is disabled, lost its secret or was deleted is `abandoned` without
+spending attempts. A partial unique index on (`subscription_id`, `run_id`) allows one delivery per run; payload redaction
+keeps `runId` for it.
+*Source: ADR 0041.*
+
+<a id="con-47"></a>**CON-47** — Both outbound paths (the dispatcher and `webhook.post`) send through `webhookOutbound.ts`:
+`assertOutboundUrlAllowed` refuses a literal private, loopback, link-local or metadata address before DNS, and a guarded
+undici `Agent` re-checks the resolved address at connect. A subscription URL is checked at create (`400`); a hostname
+resolving to a private address passes there and fails at connect. Redirects are followed by the kernel hop by hop
+(`MAX_REDIRECT_HOPS` 10, one timeout for the chain), each hop checked before anything is sent to it; 307/308 repeat the
+signed POST, 301/302/303 turn it into a GET without body. At most 64 KiB of a response body is read.
+Tested by: `test/conductorWebhookRedirect.test.ts`, `test/ssrfGuard.test.ts`, `test/conductorWebhookPostAction.test.ts`
+*Source: ADR 0041.*
+
+<a id="con-48"></a>**CON-48** — `GET /conductors/webhooks/posture` reports the kill switch and the windows from the values
+handed to the inbound router and the retention sweep, and answers 200 also unwired (`{ inboundEnabled: false,
+configured: false }`); without Postgres the Conductor administrator router is not mounted and the route is 404. The boot
+log states whether inbound webhooks are enabled. Endpoint and subscription mutations read the row first; a failed read is
+`500` before anything changes, and the delete's audit row carries the row as read. The audit write is best effort: a
+failure is logged and the mutation stands.
+Tested by: `test/conductorWebhookRoutes.test.ts`, `test/webhookChangeAudit1707.test.ts`
+*Source: ADR 0041.*
+
 ## Event ids
 
 <a id="con-5"></a>**CON-5** — Event ids belong to the sender; the catalog only suggests. `validate()` reports an event id no
