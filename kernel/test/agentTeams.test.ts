@@ -12,7 +12,8 @@ import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { AGENT_CONFIG_RESOURCES } from '../packages/harness-agent-runtime/src/registry/configStore.js';
-import { closesTeamCycle, leadsByMember, type TeamEdge } from '../src/agentTeams/agentTeamStore.js';
+import { AgentTeamStore, closesTeamCycle, leadsByMember, type TeamEdge } from '../src/agentTeams/agentTeamStore.js';
+import type { Transaction } from '../src/platform/transaction.js';
 import { teamViewOf } from '../src/agentTeams/teamView.js';
 import { CoupledRooms } from '../src/agentTeams/coupledRooms.js';
 import { RoomAccessIndex } from '../src/agentTeams/roomAccessIndex.js';
@@ -94,6 +95,28 @@ describe('agent teams: the relation', () => {
 
   it('is a config resource of its own, so a team edit conflicts with no other edit', () => {
     assert.ok((AGENT_CONFIG_RESOURCES as readonly string[]).includes('team'));
+  });
+});
+
+describe('agent teams: lock order of a step', () => {
+  it('a deleted agent\'s step locks the rows of its leads before it deletes the edges', async () => {
+    const statements: string[] = [];
+    const tx = {
+      db: {
+        query: async (text: string) => {
+          statements.push(text.replace(/\s+/g, ' ').trim());
+          return { rows: [], rowCount: 0 };
+        },
+      },
+      afterCommit: () => undefined,
+    } as unknown as Transaction;
+    const noPool = (() => {
+      throw new Error('the step must not take a second client');
+    }) as never;
+    await new AgentTeamStore(noPool).removeAgent('00000000-0000-4000-8000-000000000001', tx);
+    assert.equal(statements.length, 2);
+    assert.match(statements[0]!, /^SELECT a\.id FROM agents a WHERE a\.id IN \(SELECT e\.lead_agent_id .* ORDER BY a\.id FOR UPDATE$/);
+    assert.match(statements[1]!, /^DELETE FROM agent_team_members/);
   });
 });
 

@@ -375,6 +375,19 @@ export class AgentTeamStore {
    * Returns the removed edges, for the audit.
    */
   async removeAgent(agentId: string, tx?: Transaction): Promise<readonly TeamEdge[]> {
+    if (tx) {
+      // A lead's row before its edges, the order the team routes take them in
+      // (revision claim, then the edge). The caller claims the leads'
+      // revisions after this delete; taking their rows only then would
+      // deadlock against a member removal that already holds one.
+      await tx.db.query(
+        `SELECT a.id FROM agents a
+          WHERE a.id IN (SELECT e.lead_agent_id FROM agent_team_members e WHERE e.member_agent_id = $1)
+          ORDER BY a.id
+            FOR UPDATE`,
+        [agentId],
+      );
+    }
     const { rows } = await (tx?.db ?? this.pool).query<EdgeDbRow>(
       `DELETE FROM agent_team_members e
         WHERE e.lead_agent_id = $1 OR e.member_agent_id = $1
