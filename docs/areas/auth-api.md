@@ -71,8 +71,8 @@ guard and the Conductor routes answer the same shape; new routes use it. Rate-li
 `{ code, retry_after_s }` instead. A route whose `:id` is a uuid
 column registers `requireUuidParam('<area>.not_found')` (default 404; Conductor 400). Flags in request text are read with
 `isTruthyFlag`: `1`, `true`, `yes` (trimmed, any case) are on, everything else, arrays included, off; only a route that
-opts in (`allow_downgrade`, `confirm_blueprint`) reads a bare `?flag` as on, on purpose: the caller still has to name
-the flag.
+opts in (`allow_downgrade`, `confirm_blueprint`, query string only) also reads an empty or whitespace-only value as on
+(`?flag`, `?flag=`, `?flag=%20`), on purpose: the caller still has to name the flag.
 Accepted: many older routes still send `{ error }`; the terminal callback relies on an undeclared Express argument; the
 global JSON parser reads up to 10 MB before any route.
 *Source: ADR 0104; ADR 0424.*
