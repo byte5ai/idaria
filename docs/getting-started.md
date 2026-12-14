@@ -119,14 +119,15 @@ admin audit trail under **Access → Audit log** (`/access/audit`).
 
 The minimal core is postgres + kernel + admin UI. Everything else is off by
 default. Each optional feature is an overlay file you add with `-f`, which
-starts the sidecar and sets the environment that switches the feature on.
+starts the sidecar and sets the environment that connects the kernel to it.
+The table says where a feature needs a further step.
 
 | Overlay | What it adds |
 |---|---|
 | `docker-compose.storage.yaml` | Object storage (SeaweedFS) for chat attachments. |
 | `docker-compose.diagrams.yaml` | Diagram rendering (Kroki). Needs the storage overlay too. |
 | `docker-compose.embeddings.yaml` | In-tenant embeddings (Ollama). |
-| `docker-compose.pii-detector.yaml` | Person-name detection for prompt masking (GLiNER sidecar). Without it, prompt masking runs on the regex baseline only and does not mask person names. |
+| `docker-compose.pii-detector.yaml` | Person-name detection for the Privacy Shield (GLiNER sidecar). The overlay only connects the detector: masking of what a user types stays off until an administrator switches it on in the Privacy Shield setup (`mask_user_prompt`, default off, see [Trust & privacy](trust-and-privacy.md)). Without the overlay, masking runs on the regex baseline and does not mask person names. |
 | `docker-compose.skillspector.yaml` | Advisory code scanning of plugins (SkillSpector sidecar). Without it no scan runs; installs are never blocked either way. |
 | `docker-compose.update.yaml` | Lets Admin → Update apply a new release. Without it the page only reports that one exists. Setup and risks: [Upgrading](upgrading.md#enabling-one-click-updates). |
 | `docker-compose.build.yaml` | Not a feature: builds kernel and admin UI from source instead of pulling the released images. |
@@ -143,8 +144,9 @@ docker compose -f docker-compose.yaml \
 # so it needs network access the first time it starts.
 docker compose -f docker-compose.yaml -f docker-compose.embeddings.yaml up -d
 
-# Person-name detection for prompt masking. The sidecar image is built on your
+# Person-name detection for the Privacy Shield. The sidecar image is built on your
 # machine from kernel/sidecars/pii-detector, so this needs the repository checkout.
+# Masking of user prompts is a separate setting (mask_user_prompt, default off).
 docker compose -f docker-compose.yaml -f docker-compose.pii-detector.yaml up -d
 
 # Plugin code scanning. Also built locally, from kernel/sidecars/skillspector.
