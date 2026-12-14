@@ -221,7 +221,9 @@ counts an active adapter without a published client as embeddings off.
 
 <a id="mod-57"></a>**MOD-57** — `POST /api/v1/admin/embedding-provider/reactivate` (no body) shares `/switch`'s
 serialisation (`409 embeddingProvider.switch_in_progress`) and never discards vectors: `409 no_active_provider`; `409
-corpus_not_empty` (`vectorsToDiscard`, `columnDimensions`; the switch with `confirmDiscardVectors` is the way); otherwise
+corpus_not_empty` when the current tenant's count is above 0 (`vectorsToDiscard`, `columnDimensions`; the switch with
+`confirmDiscardVectors` is the way; another tenant's vectors or an uncountable corpus pass here and are refused by the
+rebuild's table-wide check, MOD-59); otherwise
 deactivate, activate, then re-evaluate the gate with `allowEmptyColumnMigration: true`, `allowDestructiveMigration:
 false`. An activation that throws is retried once: `500 reactivate_failed` (`capabilityPublished`, `gateReevaluated:
 false`); a throwing re-evaluation is `500 gate_reevaluation_failed` and the graph keeps the previous verdict. Success
@@ -229,10 +231,10 @@ returns `reactivated`, `capabilityPublished`, `gateReevaluated`, `gateWarning?`,
 *Source: ADR 0080.*
 
 <a id="mod-58"></a>**MOD-58** — `GET /api/v1/admin/embedding-provider` adds `capabilityGap` (`no-active-provider`,
-`missing-credentials`, `missing-weights`, `weights-ready-reactivate` when the keyless adapter is the only provider with
-complete weights, `not-published`), `widthCollision` (`providerDimensions`, `columnDimensions`, `columnsEmpty`; `null` =
+`missing-credentials`, `missing-weights`, `weights-ready-reactivate` when the active keyless adapter has complete weights
+and is the only installed provider, else `not-published`), `widthCollision` (`providerDimensions`, `columnDimensions`, `columnsEmpty`; `null` =
 not countable, and no rebuild is offered), `installableProviders` and `dedupThresholdProvenance` (`default`,
-`recommended`, `admin`). `/reactivate` and `/switch` reconcile `process_dedup_threshold` with the new provider and mark it
+`recommended`, `admin`). `/switch`, and `/reactivate` only when a client got published (else `dedupThreshold: null`), reconcile `process_dedup_threshold` with the new provider and mark it
 in `_process_dedup_threshold_recommended_by` (reasons `applied`, `unchanged`, `cleared`, `admin-set`, `no-recommendation`,
 `no-knowledge-graph`); an administrator value is never overwritten; uninstalling a provider removes its recommended value;
 the value applies at the knowledge graph's next activation.
@@ -254,7 +256,8 @@ Tested by: `test/embeddingModelGateMigrationGuards.pg.test.ts` › refuses the n
 `optional_requires` so `transcribe_recording` names the next step. The OpenAI adapter without a key reports `ctx.status`
 `needs_action` "Nicht konfiguriert"; its `verifyConnection` probes `GET /v1/models` and is `inconclusive` without a key or
 for an undeclared host. A switch whose target publishes nothing answers `409 transcriptionProvider.target_unavailable`
-with `restoredProviderId` and `previousProviderId` (`null` when none was active).
+with `previousProviderId` (`null` when none was active) and `restoredProviderId` (`null` when nothing was restored,
+including a failed rollback of an active provider).
 *Source: ADR 0087.*
 
 ## Usage dashboard
@@ -265,6 +268,7 @@ a prefix; skipping self-recording providers is by provider id. The buffered agen
 call with the provider that answered; plugin `ctx.llm` writes `plugin <id>`; Builder turns open a turn scope
 (`builder:<draftId>`). Dashboard: `bucket=hour` needs `since`; `since` rounds down to the bucket start in `tz`; a zone
 Postgres does not know falls back to UTC; the series has no gaps; `bySource` folds `helper builder-*` into one row (`group:
-'builder'`, `members`) and cuts after 10 (`BY_SOURCE_LIMIT`) into `other`. The EUR rate is awaited at most 1.5 s, else
+'builder'`, `members`) and, from 12 rows on, folds all after the first 10 (`BY_SOURCE_LIMIT`) into `other` (11 rows
+stay as they are). The EUR rate is awaited at most 1.5 s, else
 `fx: null`; `USAGE_FX_DISABLED=true` turns the fetch off.
 *Source: ADR 0088.*
