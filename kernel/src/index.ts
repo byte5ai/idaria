@@ -2886,6 +2886,11 @@ async function main(): Promise<void> {
     kernelCapabilityGrantStore,
     accessScopeGrantStore,
     audit: () => pluginAdminAudit.current,
+    // ADR 0481 — install clean-up and uninstall purge, each one step.
+    transaction: () => {
+      const pool = serviceRegistry.get<Pool>('graphPool');
+      return pool ? transactionRunner(pool) : undefined;
+    },
     directMessageGrantStore,
     // ADR-0418 — `missing[]` of declared MCP tools; `mcp_server` settings.
     mcpToolGrantStore,

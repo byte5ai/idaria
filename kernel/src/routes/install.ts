@@ -242,12 +242,18 @@ export function createInstallRouter(deps: InstallDeps): Router {
           return;
         }
         const grants = await readGrantsForAudit(deps, agentId);
-        await deps.service.uninstall(agentId);
-        await recordAudit(deps, {
+        const entry: AuditEntryInput = {
           actor: auditActorFromRequest(req),
           action: 'plugin.uninstall',
           target: `plugin:${agentId}`,
           ...(grants ? { before: { grants } } : {}),
+        };
+        // ADR 0481 — the row commits with the purge of the plugin's grants
+        // (and a failed write leaves the plugin installed); without a
+        // database there is no step and the write stays best effort.
+        await deps.service.uninstall(agentId, async (tx) => {
+          if (tx) await deps.audit?.record(entry, tx);
+          else await recordAudit(deps, entry);
         });
         res.status(204).end();
       });

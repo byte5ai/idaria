@@ -182,7 +182,9 @@ export type BindingCleanupReason = 'uninstall' | 'install' | 'update';
  * `keepScopeIds` (all of them for `[]`), and record what went as one
  * `access_scope.revoke` row with the kernel as actor: an update or an
  * uninstall ends access no administrator revoked. THROWS when the removal fails;
- * the audit write is best-effort and loud.
+ * the audit write is best-effort and loud — except inside a step (`tx`,
+ * ADR 0481), where the row commits with the removal and a failed write throws
+ * and rolls it back.
  */
 export async function cleanUpBindings(
   store: AccessScopeGrantStore,
@@ -190,24 +192,33 @@ export async function cleanUpBindings(
   keepScopeIds: readonly string[],
   reason: BindingCleanupReason,
   audit: Pick<AdminAuditLog, 'record'> | undefined,
+  tx?: Transaction,
 ): Promise<number> {
   // The removal below decides; an unreadable prior state makes the row say
-  // `unknown`.
-  const before: readonly AccessScopeBinding[] = await store.listForPlugin(pluginId).catch(() => []);
+  // `unknown`. Inside a step a failed read has aborted the transaction, so
+  // the removal below throws.
+  const before: readonly AccessScopeBinding[] = await store.listForPlugin(pluginId, tx).catch(() => []);
   const removedCount =
-    keepScopeIds.length === 0 ? await store.revokeAllForPlugin(pluginId) : await store.revokeAllExceptScopes(pluginId, keepScopeIds);
+    keepScopeIds.length === 0
+      ? await store.revokeAllForPlugin(pluginId, tx)
+      : await store.revokeAllExceptScopes(pluginId, keepScopeIds, tx);
   if (removedCount === 0) return 0;
   const removed = before
     .filter((binding) => !keepScopeIds.includes(binding.scopeId))
     .map((binding) => ({ scope: binding.scopeId, principal: binding.principal }));
+  const entry = {
+    actor: systemAuditActor('system:access-scope'),
+    action: 'access_scope.revoke' as const,
+    target: `plugin:${pluginId}`,
+    before: removed.length > 0 ? { plugin: pluginId, bindings: removed } : 'unknown',
+    after: { plugin: pluginId, reason, removed: removedCount },
+  };
+  if (tx) {
+    await audit?.record(entry, tx);
+    return removedCount;
+  }
   try {
-    await audit?.record({
-      actor: systemAuditActor('system:access-scope'),
-      action: 'access_scope.revoke',
-      target: `plugin:${pluginId}`,
-      before: removed.length > 0 ? { plugin: pluginId, bindings: removed } : 'unknown',
-      after: { plugin: pluginId, reason, removed: removedCount },
-    });
+    await audit?.record(entry);
   } catch (err) {
     console.error(
       `[access-scopes] audit of the ${reason} clean-up of ${JSON.stringify(pluginId)} failed:`,
