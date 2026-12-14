@@ -75,6 +75,7 @@ function makeHarness(opts: {
   const cancelledAwaitRuns: string[] = [];
   const ended: string[] = [];
   const recordedResponses: string[] = [];
+  const locks: string[] = [];
   const awaitRow = {
     id: 'aw1', runId: 'run1', stepId: 'h1', principalKind: 'group', principalRef: 'approvers',
     channelType: 'teams', message: 'ok?', quorum: opts.quorum ?? 'any', reminderIntervalMs: null,
@@ -82,7 +83,7 @@ function makeHarness(opts: {
   };
   const awaitStore = {
     async get() { return awaitRow; },
-    async lockWaiting() { return awaitRow.status === 'waiting'; },
+    async lockWaiting() { locks.push('await'); return awaitRow.status === 'waiting'; },
     async recordResponse(_awaitId: string, responderId: string) { recordedResponses.push(responderId); },
     async listResponses() { return opts.responses ?? []; },
     async close() { awaitRow.status = 'resolved'; return true; },
@@ -90,6 +91,7 @@ function makeHarness(opts: {
   };
   const runStore = {
     async get() { return opts.run; },
+    async lockForStep() { locks.push('run'); },
     async acquireLease() {},
     async stepsForRun() { return []; },
     async isCancelRequested() { return opts.cancelRequested ?? false; },
@@ -102,6 +104,8 @@ function makeHarness(opts: {
     },
     async recordStepAndAdvance(input: RecordedStep & { runId: string; transitionTaken?: string | null }) {
       if (opts.recordThrows) throw new Error('step record failed');
+      // As the real store: a terminal step ends the run.
+      if (input.status === 'cancelled') (opts.run as { status: string }).status = 'cancelled';
       recorded.push({
         stepId: input.stepId,
         actor: input.actor,
@@ -153,7 +157,7 @@ function makeHarness(opts: {
     }),
     notifyRunEnded: (run) => { ended.push(String((run as { status: string }).status)); },
   });
-  return { executor, recorded, cancelledAwaitRuns, ended, effectCalls, recordedResponses, awaitRow };
+  return { executor, recorded, cancelledAwaitRuns, ended, effectCalls, recordedResponses, awaitRow, locks };
 }
 
 const WAITING_RUN = {
@@ -232,10 +236,18 @@ describe('ADR 0482 — cancel and answer are one step', () => {
   it('a committed cancel fires run-ended after the step', async () => {
     const run = { ...WAITING_RUN };
     const h = makeHarness({ graph: humanGraph(false), run, transaction: true });
-    await h.executor.cancelRun('run1', 'marcel');
+    const cancelled = await h.executor.cancelRun('run1', 'marcel');
     assert.deepEqual(h.cancelledAwaitRuns, ['run1']);
     assert.equal(h.recorded.length, 1);
     assert.equal(run.cancelRequestedBy, 'marcel');
+    assert.equal(cancelled.status, 'cancelled');
+    assert.deepEqual(h.ended, ['cancelled']);
+  });
+
+  it('an answer locks the run before its await, the order a cancel takes them in', async () => {
+    const h = makeHarness({ graph: humanGraph(false), run: { ...WAITING_RUN }, members: ['alice'], transaction: true });
+    await h.executor.resolveAwait('aw1', 'alice', { approved: true });
+    assert.deepEqual(h.locks, ['run', 'await']);
   });
 
   it('a failed step record rolls back the answer: no response, await still waiting, run not driven', async () => {

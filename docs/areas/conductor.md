@@ -35,8 +35,8 @@ a client relying on `204` for an unknown endpoint gets `404`.
 or not at all; a failed audit write rolls the change back and the route answers `500`. This covers incident
 acknowledge, group create, relabel, delete and member changes, template submit, approve and reject, and webhook endpoint
 and subscription create, status, payload scope and delete (the row read under `FOR UPDATE` inside the step). A run
-cancel (flag, closed awaits, lease, step record) and an answered await (responses, close, lease, step record; the await
-row locked first, so two answers to a `quorum: 'all'` await see each other) are one step each; run-ended and the
+cancel (flag, closed awaits, lease, step record) and an answered await (responses, close, lease, step record; the run
+row locked first as a cancel does, then the await row, so two answers to a `quorum: 'all'` await see each other) are one step each; run-ended and the
 driving of the following steps run only after the commit. Group-change listeners fire after the commit. Vault keys are
 outside the transaction: a new secret is written before the step and deleted again when it fails; a deleted object's
 keys are removed after the commit (a failure there is logged and the delete stands); an endpoint rotation writes its

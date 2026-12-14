@@ -780,6 +780,8 @@ export class ConductorRunExecutor {
     // ADR 0482 — the responses, the closed await, the lease and the step record commit
     // together; the run drives on (agent turns, actions) only after the commit.
     const outcome = await this.inStep(async (tx) => {
+      // The run before the await, the order a cancel takes them in.
+      if (tx) await this.runStore.lockForStep(aw.runId, tx);
       // Serialises two answers to one await (see `lockWaiting`); a closed await stops here.
       if (tx && !(await this.awaitStore.lockWaiting(awaitId, tx))) {
         throw new AwaitNotPendingError(`await '${awaitId}' is not pending`);

@@ -427,6 +427,16 @@ export class ConductorRunStore {
     );
   }
 
+  /**
+   * Lock the run row for a step that will go on to change it. Every step that
+   * touches a run and one of its awaits takes this lock first: a cancel
+   * updates the run before it closes the awaits, so an answer that locked its
+   * await first and the run second would deadlock against it.
+   */
+  async lockForStep(runId: string, tx: Transaction): Promise<void> {
+    await tx.db.query('SELECT 1 FROM conductor_runs WHERE id = $1 FOR UPDATE', [runId]);
+  }
+
   async get(runId: string, tx?: Transaction): Promise<ConductorRun | null> {
     const r = await (tx?.db ?? this.pool).query<RunRow>(`SELECT ${RUN_COLS} FROM conductor_runs WHERE id = $1`, [runId]);
     return r.rows[0] ? toRun(r.rows[0]) : null;
