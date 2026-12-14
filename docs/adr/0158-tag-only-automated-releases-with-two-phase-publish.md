@@ -16,7 +16,7 @@ How is a release's number decided, where are its notes, and when is it offered t
 ## Considered Options
 
 - **A — Tags computed from Conventional Commits, built in the same run, published once the images
-  exist; the highest published release carries the latest flag.**
+  exist; the latest flag goes to the highest published release, best effort.**
 - **B — A release pull request per version:** lost because Actions may not open one, a bot would
   be a standing credential, and it is a manual step per version.
 - **C — Hand-written tags:** lost because they make the number and the notes optional.
@@ -35,14 +35,15 @@ How is a release's number decided, where are its notes, and when is it offered t
 ## Decision
 
 Chosen option: **A**: no hand-written number or notes, no standing credential, servers updated once
-the images exist, and a latest flag that names the newest release.
+the images exist, and a latest flag that names the newest release when its write succeeds.
 
 A code owner starts a release by hand (ADR-0453). The release workflow then reads the commit types
 since the last tag: `fix:` gives a patch, `feat:` a minor, a breaking change a minor while the major
 is 0, anything else nothing; the squash subject is the pull request title, so its type decides. The
 tag is the version of record. The same job writes the notes; GitHub Releases are the changelog's
 source of truth. The release is published once its images are pushed, and the latest flag then goes
-to the highest published version; servers take the highest published version from the release list.
+to the highest published version, best effort: a failed write leaves it on an older release until the
+next release or a manual repair, and the release still counts as published; servers take the highest published version from the release list.
 The SDK packages go to npm from the same workflow
 ([ADR-0049](0049-plugin-api-semver-snapshot-and-compat-core.md)).
 
@@ -67,5 +68,5 @@ The rules that implement this decision: [CIP-11](../areas/ci-process.md#cip-11),
 ## Changes
 
 - 2026-12-09, #2749: a code owner starts each release by hand (ADR-0453).
-- 2026-12-11, #2982: the desktop app was dropped (ADR-0481); a published release now carries the
-  latest flag (highest version wins), and the desktop residuals went with the app.
+- 2026-12-11, #2982: the desktop app was dropped (ADR-0481); the latest flag now goes to the highest
+  published release, best effort, and the desktop residuals went with the app.

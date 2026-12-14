@@ -6761,8 +6761,9 @@ Tests: `test/builder/draftTurnLock.test.ts`, `test/builder/builderAgentStop.test
   completingUserKeyFor)` speichert nur, wenn die abschließende Session auf den Starter des Flows
   abbildet; sonst `McpOAuthCompleterMismatchError` (403, nichts gespeichert). Der Callback bleibt
   Public Path; `createOptionalSession` (`auth/requireAuth.ts`) hängt eine gültige Session an, ohne
-  selbst 401 zu antworten. Eine Ausnahme ohne Session gibt es nicht (die frühere für den
-  Desktop-Kernel ist mit der Desktop-App entfallen, ADR 0481). Der Auth-Failure-Hook in `index.ts` startet keinen Flow mehr und
+  selbst 401 zu antworten. Ein in einer Session gestarteter Flow schließt ohne Session nicht ab (die frühere Ausnahme für
+  den Desktop-Kernel ist mit der Desktop-App entfallen, ADR 0481); ein `teams-sso`-Flow schließt
+  ohne Admin-Session über seine Teams-Route ab (`completion: 'teams-sso'`, AUT-46). Der Auth-Failure-Hook in `index.ts` startet keinen Flow mehr und
   schreibt keine Authorize-URL in den Modelltext.
 - **Tool-Ausgaben pro Turn (#1961, ADR-0177).** `PerTurnBuffer` (`@idaria/diagrams`); Office
   und Diagrams legen Ausgaben unter der Turn-ID ab, der Sink (im Turn-Kontext aufgerufen) leert
@@ -7412,7 +7413,7 @@ Siehe §3 „Ersteinrichtung `POST /api/v1/auth/setup`“ und `docs/security-arc
 |---|---|
 | `ADMIN_SETUP_TOKEN` | Setup-Token, das der Wizard im Body-Feld `setup_token` verlangt. 16 bis 512 Zeichen (sonst bricht der Boot mit Config-Fehler ab), ein leerer Wert gilt als nicht gesetzt (`optionalNonEmpty`). Nicht gesetzt: Der Kernel generiert beim Start ein Token, speichert es in `platform_settings` (gleich auf allen Replicas und über Neustarts, bis der erste Admin existiert) und loggt es einmal pro Start (`setup token: …`). Ein gesetzter Wert wird nie geloggt. Wer den Wert vor dem ersten Start kennen will (etwa für ein Deploy-Skript), setzt ihn selbst (`openssl rand -base64 24`). |
 | `IDARIA_DESKTOP_EMBEDDED` | **Entfallen** mit der Desktop-App (ADR 0481). Ein übrig gebliebener Eintrag in einer Env-Datei wird ignoriert; der Wizard braucht auf jeder Installation das Setup-Token. |
-| `HOST` | Bind-Adresse des Kernels, Default `::`. Für die Setup-Token-Ausnahme zählt nur eine literale Loopback-Adresse (`127.0.0.0/8`, `::1`, `::ffff:127.x`), kein `localhost`. |
+| `HOST` | Bind-Adresse des Kernels, Default `::`. Auch eine Loopback-Bindung öffnet den Setup-Wizard nicht ohne Setup-Token. |
 | `ADMIN_BOOTSTRAP_EMAIL`, `ADMIN_BOOTSTRAP_PASSWORD`, `ADMIN_BOOTSTRAP_DISPLAY_NAME` | Deklarativer Seed statt Wizard: Ist die `users`-Tabelle beim Boot leer und sind E-Mail und Passwort gesetzt, legt der Boot diesen Admin über `createFirstAdmin` an. Der Wizard bleibt dann zu. Das Passwort folgt der Passwort-Policy (`AUTH_PASSWORD_POLICY`). Ungültige Werte loggen den Grund (nie den Wert) und fallen auf den Wizard zurück. Ein Passwort über 1024 Zeichen stoppt dagegen den Boot, bevor ein Konto entsteht, weil die Anmeldung es ablehnen würde. |
 | `AUTH_PASSWORD_POLICY` | `strict` oder `relaxed`, Passwort-Policy für lokale Konten (ADR 0396), angewendet von Wizard, Admin-Anlage, Admin-Reset und `ADMIN_BOOTSTRAP_PASSWORD`. `strict`: mindestens 15 Zeichen, kein häufig benutztes Passwort, kein Wiederholungsmuster; E-Mail, Name, `idaria` und Hostname zählen nicht zur Länge. `relaxed`: mindestens 8 Zeichen, nur für Entwicklungs-Stacks. Nicht gesetzt: `relaxed` unter `NODE_ENV=development`, sonst `strict` (das ausgelieferte Image ist `strict`). `relaxed` schreibt bei jedem Start eine Warnung ins Log, die Admin-UI zeigt sie an. Bestandskonten melden sich weiter an und werden beim nächsten Sign-in markiert, wenn ihr Passwort die Policy nicht erfüllt. |
 

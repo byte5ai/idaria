@@ -2049,7 +2049,9 @@ runtime. The admin UI's dependencies are audited in its own repository,
 - **Audit gate.** The `audit (high+critical block)` job in
   `.github/workflows/ci.yml` runs `npm audit --audit-level=high` in every
   directory that has its own `package.json` and `package-lock.json`; today
-  that is `middleware` alone. Before it audits, every leg runs
+  that is `kernel` alone. Its leg keeps the status name it had before the
+  folder move, `audit (high+critical block) (middleware)`, which is the
+  required check (ADR 0479). Before it audits, every leg runs
   `.github/scripts/audit-scope.test.mjs`, which fails when a lockfile directory
   git tracks is missing from the matrix, or a leg names a directory without
   one. The root `package-lock.json` is an empty stub with no

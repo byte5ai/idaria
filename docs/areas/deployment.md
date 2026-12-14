@@ -24,8 +24,8 @@ unauthenticated callers on `/health` (release tags are public); an unstamped bui
 <a id="dep-2"></a>**DEP-2** — The kernel's `GET /health` needs no session. It answers `200` with `status: 'ok'`, or
 `503` with `status: 'error'` when the graph pool is dead. The body holds `status`, `version`, `checks` (the database
 verdict), `kg` (capability states), `disclosure` (the AI-Act marking posture: levels and booleans only) and
-`attachments` (backend kind only); new fields are additive only, because the updater's health gate keys on `status`,
-the HTTP code and `version`. Where the master keys come from is not on `/health`
+`attachments` (backend kind only); new fields are additive only. The updater's health gate keys on the HTTP code and
+`version`, not on the body's `status` (a dead pool answers `503`). Where the master keys come from is not on `/health`
 ([AUT-23](auth-secrets.md#aut-23)). The UI's `/health` is static liveness JSON `{ status, service, version }`, rendered
 per request and independent of the kernel ([WUI-1](web-ui.md#wui-1)).
 *Source: ADR 0148.*

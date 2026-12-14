@@ -375,8 +375,12 @@ Render and your own host are unchanged; nothing to do there.
   MCP OAuth flow started from a session never completes in a browser without a
   signed-in session, and
   the update platform reports `fly` or `unknown`.
-- **GitHub's "Latest" flag** now marks the highest published release; it was
-  reserved for releases with desktop installers before.
+- **GitHub's "Latest" flag** now goes to the highest published release, best
+  effort: if the release workflow cannot set it, it stays on an older release
+  until the next release or the repair command in
+  [DEP-6](areas/deployment.md#dep-6). It was reserved for releases with
+  desktop installers before. Server update checks read the release list, not
+  the flag.
 - No schema change and no new environment variable.
 
 

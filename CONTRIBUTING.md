@@ -164,8 +164,10 @@ Three rules keep that from turning into a surprise at the end:
   release PR to approve: everything in the release was already approved on
   its way into `main`.
 - A release is published as soon as its container images are pushed
-  (ADR 0372), and the highest published version carries GitHub's "Latest"
-  flag. idaria ships no desktop installers (ADR 0481).
+  (ADR 0372). The workflow then moves GitHub's "Latest" flag to the highest
+  published version, best effort: if that fails, the flag stays on an older
+  release and the run shows a warning with the repair command
+  ([DEP-6](docs/areas/deployment.md#dep-6)). idaria ships no desktop installers (ADR 0481).
 - Each GitHub Release gets a categorized changelog (Added/Changed/Fixed,
   generated from commit subjects by `.github/scripts/generate-changelog.mjs`)
   as part of the same step that creates the tag. This is the canonical,

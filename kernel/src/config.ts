@@ -50,9 +50,9 @@ export const ConfigSchema = z.object({
   PORT: z.coerce.number().int().positive().default(3979),
 
   // Interface to bind. Defaults to dual-stack `::` (all interfaces) so Fly-Edge
-  // IPv6 + flycast keep working. A local single-tenant install (e.g. the idaria
-  // desktop app) sets `HOST=127.0.0.1` so the kernel is NOT reachable on the LAN
-  // — the desktop threat model is loopback-only.
+  // IPv6 + flycast keep working. A local single-tenant install sets
+  // `HOST=127.0.0.1` so the kernel is NOT reachable on the LAN. A loopback
+  // bind opens nothing without the setup token (ADR 0481).
   HOST: z.string().min(1).default('::'),
 
   // Anthropic SDK — optional since OB-61: the administrator can supply the key
