@@ -152,7 +152,8 @@ reachable; `PluginEntity` is not.
 pages with `limit` 1–500 (default 50) and an opaque `cursor` (`^\d{1,9}$`); the answer carries `nextCursor`, `null`
 when nothing follows (a full page is probed with one more row). An entry the caller does not own answers `404
 memory.not_found`, as an unknown id, on every route (read, owners, audit, delete; formerly `403 memory.not_an_owner`;
-an invalid body or query is `400 memory.invalid_request` before the ownership check),
+an invalid body is `400 memory.invalid_request`, an invalid query `400 memory.invalid_query`, both before the ownership
+check),
 except that the audit trail of a deleted entry stays readable for its owners at deletion (latest row's `afterOwners`,
 else `beforeOwners`); removing the last owner is `409 memory.cannot_remove_last_owner`.
 *Source: ADR 0019; ADR 0181.*
@@ -170,7 +171,7 @@ nil uuid plus label, `resolved_by: null`) with the cosine. Deleting an excerpt c
 the heading for a tail-only turn, user message, answer, `*Telemetrie: …*`, captured entity refs as `<!-- entities: […]
 -->`. The graph backfill (`backfillGraph`) runs at boot only with `BACKFILL_AT_STARTUP=1`, as a model-gateway maintenance
 run; it never rewrites a turn the graph holds (matched by chat and time in the bare or any `<agent>::` scope; its Neon
-`getSession` read only marks the turn accessed; a decay run, if `graph_decay_enabled`, then flushes
+`getSession` read of every listed session marks all its turns accessed, matched or not; a decay run, if `graph_decay_enabled`, then flushes
 `access_count`/`accessed_at` and lifts a COLD turn to WARM) and
 restores a missing turn tail-only, without entity anchors and `unprotected`, under the bare directory scope; it logs
 `scopes files turns existing skipped`. Accepted: with `IDARIA_INJECTIVE_SCOPE_KEYS=1` a lossy scope's stored turns are

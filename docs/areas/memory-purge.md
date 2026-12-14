@@ -109,7 +109,8 @@ Tested by: `test/memoryPurgeRoute.test.ts` › a selector without a channel type
 <a id="mem-57"></a>**MEM-57** — The preview answers `scratchCount`, `kgCount`, `kgDeownedCount`, `kgExcerptCount`,
 `chatHistoryCount`, `datasetCount`, `processCount`, `identityCount`, `generatedFileCount`, `sessionAccountCount`,
 `workflowPositionCount`, `workflowMessageCount`, `resolvedUser` and `pluginData` (user axis only, and only when it
-resolved a user or planned a plugin layer; an unknown uuid still yields `resolvedUser` with `via: 'unresolved'`), `reseedEntries`, `warnings`, `previewToken`, `previewExpiresAt`; the delete
+resolved a user or planned a plugin layer; an unknown uuid still yields `resolvedUser` with `via: 'unresolved'`, or `via: 'idaria_user_id'` when the graph lacks
+`countUserIdentity`), `reseedEntries`, `warnings`, `previewToken`, `previewExpiresAt`; the delete
 answers the matching `…Deleted`/`…Cleared` counts (`kgDeowned` keeps its name), `sessionsRevoked`, `pluginData` as in
 the preview, `reseededFiles` (only after a re-seed), `auditId` (only with an audit store), `warnings`. `directSendCount`/`directSendsDeleted` (rows of `admin_direct_sends` reached
 through the person's Teams identities and directory entry), `turnUploadCount` and `workflowLabelRowCount` appear only
