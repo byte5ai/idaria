@@ -1093,6 +1093,9 @@ async function commitGrantsExclusively(
   if (request.publicPaths !== undefined) {
     deps.publicPathGrants?.setGranted(id, new Set(request.publicPaths));
   }
+  // The call guard answers from the refreshed tool list: the answer and the
+  // re-activation wait for it.
+  if (request.mcpTools !== undefined) await deps.mcpToolGrantStore?.policyRefreshed?.();
   await tearDownRevokedPluginSandbox(deps, id, request);
 
   // ADR 0424 — bindings are read per check; nothing the running plugin was

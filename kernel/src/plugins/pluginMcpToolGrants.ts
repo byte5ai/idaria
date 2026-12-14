@@ -27,6 +27,10 @@ export interface PluginMcpToolGrantStore {
   /** Replace the tool list of the plugin's grant on the server. */
   setTools(pluginId: string, serverId: string, tools: readonly string[], actor: string, tx?: Transaction): Promise<void>;
   revoke(pluginId: string, serverId: string, tx?: Transaction): Promise<void>;
+  /** Settles once the reach-policy refreshes of committed steps have run
+   *  (a failed one is logged and still settles). A caller that reports a
+   *  grant as in effect awaits this after its step. */
+  policyRefreshed?(): Promise<void>;
 }
 
 /** One requested change: the complete tool list for one server; `[]` revokes. */
@@ -293,27 +297,31 @@ export interface PluginMcpGrantGraph {
  * before it resolves — the kernel passes the reach-policy refresh, so the call
  * guard never answers from a tool list older than the one on record. A write
  * inside a step (ADR 0482) refreshes after the commit instead: the refresh
- * reads the table, and before the commit it would read the old rows.
+ * reads the table, and before the commit it would read the old rows. The
+ * step's caller awaits `policyRefreshed` before it reports the grant.
  */
 export function createPluginMcpToolGrantStore(
   graph: PluginMcpGrantGraph,
   onChange: () => Promise<void>,
 ): PluginMcpToolGrantStore {
+  let refreshes: Promise<void> = Promise.resolve();
   const changed = async (tx: Transaction | undefined): Promise<void> => {
     if (!tx) {
       await onChange();
       return;
     }
     tx.afterCommit(() => {
-      onChange().catch((err: unknown) => {
+      const refresh = onChange().catch((err: unknown) => {
         console.error(
           '[mcp-grants] refreshing the reach policy after a committed grant change failed:',
           err instanceof Error ? err.message : String(err),
         );
       });
+      refreshes = Promise.all([refreshes, refresh]).then(() => undefined);
     });
   };
   return {
+    policyRefreshed: () => refreshes,
     listServers: (tx) => graph.listMcpServers(tx),
     listForPlugin: (pluginId, tx) => graph.listPluginMcpGrantsForPlugins([pluginId], tx),
     setTools: async (pluginId, serverId, tools, actor, tx) => {

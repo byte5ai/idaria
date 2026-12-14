@@ -17,6 +17,7 @@ import { createPluginMcpAccessor } from '../src/platform/pluginContext.js';
 import { createMcpActionInvoker, listMcpActions } from '../src/conductor/mcpActionInvoker.js';
 import {
   checkMcpToolRequest,
+  createPluginMcpToolGrantStore,
   mcpToolGap,
   parseMcpToolsBody,
   pruneMcpToolGrantsForVersion,
@@ -309,6 +310,41 @@ describe('audit snapshot of a plugin\'s MCP tool grants', () => {
     const snapshot = await readMcpToolSnapshot(s, PLUGIN, step);
     assert.equal(snapshot.length, 1);
     assert.deepEqual(readOn, [step, step]);
+  });
+});
+
+describe('reach-policy refresh after a grant change inside a step', () => {
+  it('policyRefreshed settles only after the refresh that followed the commit', async () => {
+    const effects: Array<() => void> = [];
+    const step = { db: { query: async () => ({ rows: [] }) }, afterCommit: (e: () => void) => effects.push(e) } as unknown as Transaction;
+    let finishRefresh: () => void = () => undefined;
+    let refreshed = false;
+    const graph = {
+      listMcpServers: async () => [],
+      listPluginMcpGrantsForPlugins: async () => [],
+      upsertPluginMcpGrant: async () => undefined,
+      deletePluginMcpGrant: async () => true,
+    };
+    const s = createPluginMcpToolGrantStore(graph as never, () =>
+      new Promise<void>((resolve) => {
+        finishRefresh = () => {
+          refreshed = true;
+          resolve();
+        };
+      }),
+    );
+    await s.setTools(PLUGIN, RESERVED, ['read_a'], 'admin@example.com', step);
+    assert.equal(effects.length, 1, 'the refresh waits for the commit');
+    for (const effect of effects) effect();
+    let settled = false;
+    const waiting = s.policyRefreshed!().then(() => {
+      settled = true;
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(settled, false);
+    finishRefresh();
+    await waiting;
+    assert.equal(refreshed, true);
   });
 });
 
