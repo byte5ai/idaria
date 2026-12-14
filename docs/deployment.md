@@ -73,6 +73,61 @@ and an admin password reset clears the mark
 To move a running deployment to a newer version, follow the
 [upgrade guide](upgrading.md).
 
+## Subscription CLIs (Claude Pro/Max and others)
+
+The published `idaria-middleware` image bundles no vendor CLI: redistributing a
+proprietary CLI in a public image is a licence risk ([MOD-12](areas/models.md#mod-12)).
+To run agents on a subscription instead of an API key, add the CLI yourself:
+
+- **In the admin UI (recommended):** open **System → LLM access** (`/system/llm`), pick the
+  subscription CLI and install it. The kernel runs `npm install` from the public npm
+  registry into `CLI_TOOLS_DIR` (default `<PLATFORM_DATA_DIR>/cli-tools`). The shipped
+  Compose, Render and Fly configs set `PLATFORM_DATA_DIR=/data`, so the install lands on the
+  persisted volume and survives restarts and updates. On your own host, point
+  `PLATFORM_DATA_DIR` (or `CLI_TOOLS_DIR`) at a directory on a persistent volume; setting the
+  variable without mounting a volume there does not help, and the install goes with the
+  container. It takes the latest version unless a version is given
+  (`POST /api/v1/admin/cli-backends/claude/install` with `{ "version": "2.1.312" }`
+  pins the version the image used to bundle). Then sign in on the same page; the in-app
+  sign-in supports Claude only (Codex and Gemini can be installed but not signed in there).
+- **A derived image:** check out the release you run, then build the kernel image with the
+  switch on, which installs the pinned `CLAUDE_CODE_VERSION`:
+
+  ```bash
+  git checkout vX.Y.Z
+  docker build --build-arg INSTALL_SUBSCRIPTION_CLIS=true \
+    --build-arg IDARIA_VERSION=vX.Y.Z -t my-idaria-middleware:vX.Y.Z .
+  ```
+
+  With Compose, point the `middleware` service at it in a `docker-compose.override.yaml`
+  next to `docker-compose.yaml`. Take the tag from the same `IDARIA_VERSION` pin as the
+  other services, so the override never keeps an old release:
+
+  ```yaml
+  services:
+    middleware:
+      image: my-idaria-middleware:${IDARIA_VERSION:?set IDARIA_VERSION in .env}
+  ```
+
+  Compose loads this file on its own only when you name no files; if you list them in
+  `COMPOSE_FILE` or with `-f`, add `docker-compose.override.yaml` to that list. Set
+  `IDARIA_VERSION=vX.Y.Z` in the project-root `.env`, then run
+  `docker compose up -d middleware web-ui`, so the admin UI runs the same release. Update
+  such a stack by hand: build the new release the same way, set its tag in `.env`, and run
+  the same command. The one-click updater
+  pulls the running image's repository at the new release tag; a locally built image is
+  not in any registry, so the update stops while pulling, before any container is
+  replaced. It works only if you publish each derived release under that repository
+  name. Check the vendor's licence terms before you push such an image anywhere others
+  can pull it.
+
+  A CLI installed earlier in the admin UI still takes precedence: the kernel runs
+  `<CLI_TOOLS_DIR>/bin/claude` when it is executable and falls back to the image's copy
+  only otherwise. To use the version pinned in the image, delete that file (with
+  Compose: `docker compose exec middleware rm /data/cli-tools/bin/claude`).
+
+Sign-ins live on the volume (`CLAUDE_CONFIG_DIR=/data/claude-cli`), never in the image.
+
 ## Troubleshooting
 
 **`VAULT_KEY` or `CREDENTIAL_KEYCHAIN_KEY` missing at boot.** A production

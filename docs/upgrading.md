@@ -368,6 +368,22 @@ bump: it holds the data volume, exactly as with the compose stack.
   are unaffected.
 - No schema change and no new environment variable.
 
+## Next release — the published image no longer bundles the Claude CLI (#2944)
+
+The `idaria-middleware` image is now built with `INSTALL_SUBSCRIPTION_CLIS=false`
+([MOD-12](areas/models.md#mod-12)): redistributing the proprietary CLI in a public
+image is a licence risk.
+
+- **Agents on the Claude subscription (`claude-cli`) stop answering after the
+  update** until the CLI is installed again. Open **System → LLM access** in the admin UI and install it (it goes into `CLI_TOOLS_DIR` on the volume and survives
+  later updates), or build a derived image; both ways are in
+  [Deployment](deployment.md#subscription-clis-claude-promax-and-others). An
+  install made earlier through the admin UI is already on the volume and keeps
+  working.
+- **The sign-in stays.** It lives in `/data/claude-cli`, not in the image, so you
+  do not sign in again.
+- API-key agents are not affected. No schema change and no new environment variable.
+
 ## Next release — the desktop app is gone (ADR 0481)
 
 idaria ships as a server only
