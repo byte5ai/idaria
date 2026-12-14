@@ -46,8 +46,9 @@ the change. Where the main effect of an action is outside the database and canno
 the audit row is still written first, as the record that the attempt was made.
 
 A transaction on one connection is transaction-scoped state, which the pooled connection keeps
-together ([ADR-0034](0034-no-session-state-behind-a-transaction-pooler.md)). Routes move to this
-rule one area at a time; until a route has moved, its spec rule states how it still behaves.
+together ([ADR-0034](0034-no-session-state-behind-a-transaction-pooler.md)). Where a store sits
+behind a plugin contract that cannot take the transaction yet, the area rule states the order the
+route uses instead and the residual that remains.
 
 ## Consequences
 
@@ -67,6 +68,8 @@ rule one area at a time; until a route has moved, its spec rule states how it st
 ## Rules
 
 The rules that implement this decision: [AUT-33](../areas/auth-api.md#aut-33),
-[AUT-59](../areas/auth-api.md#aut-59).
+[AUT-59](../areas/auth-api.md#aut-59), [CON-42](../areas/conductor.md#con-42),
+[MCP-51](../areas/mcp-servers.md#mcp-51), [PLG-137](../areas/plugin-platform-access.md#plg-137),
+[MEM-23](../areas/memory-purge.md#mem-23).
 
 ## Changes

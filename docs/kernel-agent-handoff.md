@@ -6918,9 +6918,21 @@ Der Audit-Eintrag gehört in dieselbe Transaktion.
 - **Tests:** `test/_helpers/inMemoryTransaction.ts` für Route-Tests mit In-Memory-Fakes (stellt
   die Fakes bei einem Fehler zurück); echte Transaktionen in `*.pg.test.ts`.
 
-Umgestellt sind bisher die Benutzer-Routen (`/api/v1/admin/users…`) und das Ein- und Ausschalten
-der Login-Provider. Die übrigen Admin-Routen folgen bereichsweise; bis dahin gilt für sie AUT-33
-(best-effort Audit nach der Änderung).
+- **Stille Rollbacks:** Postgres beantwortet `COMMIT` auf eine abgebrochene Transaktion mit
+  `ROLLBACK`; `withTransaction` wirft dann `TransactionAbortedError`. Ein Store, der in einem Schritt
+  einen Unique-Konflikt abfängt, nutzt `ON CONFLICT` oder einen Savepoint.
+- **Audit:** `recordAdminAuditInStep(audit, req, entry, tx)` für Änderungen in Postgres (schluckt
+  nichts); `recordAdminAudit` nur noch für Änderungen außerhalb von Postgres.
+- **Packages:** `StepTransaction` aus `@idaria/orchestrator` (strukturell gleich); `harness-sandbox`
+  hat ein eigenes. Stores mit eigenem `BEGIN` (z. B. `replaceSkillResources`, `applyMcpToolAllowlist`,
+  `addMember`, `setAvailability`, `withLockedGroup`, `recordStepAndAdvance`) laufen mit `tx` ohne
+  eigenes `BEGIN` auf `tx.db`.
+
+Umgestellt sind alle Admin-Routen, die Postgres-Zeilen ändern (Liste im Changelog-Fragment vom
+2026-12-14 und in den Area-Regeln CON-42, MCP-51, PLG-137, AGT-83/84, AGT-112, PRV-10, MEM-23,
+BLD-21). Bewusst ausgenommen: Memory-Purge, eingehender Webhook, Diskussionsstart, Topic-Recluster,
+herrenlose Memories und `unretire` (Audit zuerst, Plugin-Vertrag des Wissensgraphen nimmt keine
+Transaktion), Directory-Unlink, verwaiste Chats.
 
 ## 4. Migration Managed Agents → Lokal
 
