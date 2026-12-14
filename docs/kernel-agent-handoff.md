@@ -7761,6 +7761,9 @@ IDARIA_MCP_CALL_TIMEOUT_MS=60000            # Idle-Budget pro MCP-Request (W0-2)
 IDARIA_MCP_CALL_MAX_TOTAL_TIMEOUT_MS=180000 # absolute Decke inkl. Retry (W0-2)
 IDARIA_MCP_TOOLLIST_TTL_MS=60000            # Default-TTL Tool-List-Cache (#545,
                                             # ADR-0009); 0 = spec-strikt aus
+IDARIA_SECURITY_SCREEN_TIMEOUT_MS=15000     # Deadline des Security-Screeners pro Turn
+                                            # (#2838, AUT-9); danach `unscreenable`
+                                            # mit cause `timeout`, Proxy-Request abgebrochen
 ```
 
 `@idaria/embedding-adapter-local` (keyloser Embedder) liest ebenfalls ohne zod:

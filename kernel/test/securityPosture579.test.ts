@@ -44,6 +44,10 @@ import {
 // #1208 — the budget constants are internal to the package (not barrel
 // exports); the test pins both the wire value and the number itself.
 import { SCREENER_MAX_TOKENS } from '../packages/harness-agent-runtime/src/classifierBudgets.js';
+import {
+  DEFAULT_SCREEN_DEADLINE_MS,
+  resolveScreenDeadlineMs,
+} from '../packages/harness-agent-runtime/src/securityScreener.js';
 import { loadManifestFromPath } from '../src/plugins/manifestLoader.js';
 import { AgentRuntime } from './_helpers/kernelBuiltHolders.js';
 
@@ -225,6 +229,24 @@ describe('#579 LlmScreener', () => {
     await s.screen('payload');
     assert.equal(seen[0]?.maxTokens, 256);
   });
+
+  it('passes the screening deadline to the provider call (#2838)', async () => {
+    let signal: LlmRequest['signal'];
+    const hung = {
+      ...recordingProvider('ALLOW', []),
+      complete: (req: LlmRequest) => {
+        signal = req.signal;
+        return new Promise<LlmResponse>(() => undefined);
+      },
+    } as LlmProvider;
+    const outcome = await screenProvenance(
+      new LlmScreener({ provider: hung, model: 'test' }),
+      bundleProvenance({ userMessage: 'hi', attachments: [PDF_ATTACHMENT] }),
+      20,
+    );
+    assert.equal(outcome.status === 'unscreenable' ? outcome.cause : undefined, 'timeout');
+    assert.equal(signal?.aborted, true, 'the judge call is cancelled');
+  });
 });
 
 describe('#579 HttpProxyScreener', () => {
@@ -299,6 +321,96 @@ describe('#579 HttpProxyScreener', () => {
     const s = new HttpProxyScreener({ url: 'https://proxy', fetchImpl });
     await assert.rejects(() => s.screen('x'));
   });
+
+  it('aborts a request past its deadline and names the cause timeout (#2838)', async () => {
+    let signal: AbortSignal | undefined;
+    const fetchImpl: FetchLike = (_url, init) => {
+      signal = init.signal;
+      return new Promise((_resolve, reject) => {
+        init.signal?.addEventListener('abort', () => {
+          reject(init.signal?.reason as Error);
+        });
+      });
+    };
+    const s = new HttpProxyScreener({ url: 'https://proxy', fetchImpl, timeoutMs: 20 });
+    await assert.rejects(() => s.screen('x'), { name: 'ScreenerFailure', failureCause: 'timeout' });
+    assert.equal(signal?.aborted, true);
+  });
+
+  it('keeps one deadline across chunks and starts no chunk after it (#2838)', async () => {
+    const started: number[] = [];
+    const fetchImpl: FetchLike = (_url, init) => {
+      started.push(Date.now());
+      // Each chunk answers `allow` after 15 ms; a fresh 25 ms per chunk would let all three run.
+      return new Promise((resolve, reject) => {
+        const t = setTimeout(() => resolve({ ok: true, status: 200, json: async () => ({ decision: 'allow' }) }), 15);
+        init.signal?.addEventListener('abort', () => {
+          clearTimeout(t);
+          reject(init.signal?.reason as Error);
+        });
+      });
+    };
+    const s = new HttpProxyScreener({ url: 'https://proxy', fetchImpl, timeoutMs: 25, chunkChars: 4 });
+    await assert.rejects(() => s.screen('aaaabbbbcccc'), { name: 'ScreenerFailure', failureCause: 'timeout' });
+    assert.equal(started.length, 2, 'the third chunk never starts');
+  });
+
+  it('stops the proxy when screenProvenance gives up (#2838)', async () => {
+    let signal: AbortSignal | undefined;
+    const fetchImpl: FetchLike = (_url, init) => {
+      signal = init.signal;
+      return new Promise(() => undefined);
+    };
+    const s = new HttpProxyScreener({ url: 'https://proxy', fetchImpl, timeoutMs: 60_000 });
+    const outcome = await screenProvenance(s, bundleProvenance({ userMessage: 'hi', attachments: [PDF_ATTACHMENT] }), 20);
+    assert.equal(outcome.status === 'unscreenable' ? outcome.cause : undefined, 'timeout');
+    assert.equal(signal?.aborted, true, 'the outstanding request is aborted');
+  });
+
+  it('names a body that stalls past the deadline a timeout, and a bad body not (#2838)', async () => {
+    const stalled: FetchLike = async (_url, init) => ({
+      ok: true,
+      status: 200,
+      json: () =>
+        new Promise((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () => {
+            reject(init.signal?.reason as Error);
+          });
+        }),
+    });
+    await assert.rejects(() => new HttpProxyScreener({ url: 'https://proxy', fetchImpl: stalled, timeoutMs: 20 }).screen('x'), {
+      name: 'ScreenerFailure',
+      failureCause: 'timeout',
+    });
+    const broken: FetchLike = async () => ({ ok: true, status: 200, json: () => Promise.reject(new SyntaxError('bad json')) });
+    await assert.rejects(() => new HttpProxyScreener({ url: 'https://proxy', fetchImpl: broken, timeoutMs: 1_000 }).screen('x'), {
+      name: 'SyntaxError',
+    });
+  });
+
+  it('accepts only whole timer-range deadlines, else the default (#2838)', async () => {
+    const before = process.env['IDARIA_SECURITY_SCREEN_TIMEOUT_MS'];
+    try {
+      for (const [raw, want] of [
+        ['15000', 15_000],
+        ['15000.5', DEFAULT_SCREEN_DEADLINE_MS],
+        ['2147483647', 2_147_483_647],
+        ['2147483648', DEFAULT_SCREEN_DEADLINE_MS],
+        ['0', DEFAULT_SCREEN_DEADLINE_MS],
+        ['-5', DEFAULT_SCREEN_DEADLINE_MS],
+        ['abc', DEFAULT_SCREEN_DEADLINE_MS],
+      ] as const) {
+        process.env['IDARIA_SECURITY_SCREEN_TIMEOUT_MS'] = raw;
+        assert.equal(resolveScreenDeadlineMs(), want, raw);
+      }
+    } finally {
+      if (before === undefined) delete process.env['IDARIA_SECURITY_SCREEN_TIMEOUT_MS'];
+      else process.env['IDARIA_SECURITY_SCREEN_TIMEOUT_MS'] = before;
+    }
+    // An explicit override is held to the same range: 0.5 ms would make AbortSignal.timeout throw.
+    const allow: FetchLike = async () => ({ ok: true, status: 200, json: async () => ({ decision: 'allow' }) });
+    assert.deepEqual(await new HttpProxyScreener({ url: 'https://proxy', fetchImpl: allow, timeoutMs: 0.5 }).screen('x'), { decision: 'allow' });
+  });
 });
 
 describe('#579 chunkString', () => {
@@ -345,6 +457,34 @@ describe('#579 screenProvenance — fail-open contract', () => {
       bundleProvenance({ userMessage: 'hi', attachments: [PDF_ATTACHMENT] }),
     );
     assert.equal(outcome.status, 'unscreenable');
+  });
+
+  it('turns a screener that never answers into unscreenable with cause timeout (#2838)', async () => {
+    const hung: SecurityScreener = { screen: () => new Promise(() => undefined) };
+    const outcome = await screenProvenance(
+      hung,
+      bundleProvenance({ userMessage: 'hi', attachments: [PDF_ATTACHMENT] }),
+      20,
+    );
+    assert.equal(outcome.status, 'unscreenable');
+    assert.equal(outcome.status === 'unscreenable' ? outcome.cause : undefined, 'timeout');
+  });
+
+  it('names the miss timeout when the screener rejects in its abort listener (#2838)', async () => {
+    const aborting: SecurityScreener = {
+      screen: (_payload, signal) =>
+        new Promise((_resolve, reject) => {
+          signal?.addEventListener('abort', () => {
+            reject(new DOMException('aborted', 'AbortError'));
+          });
+        }),
+    };
+    const outcome = await screenProvenance(
+      aborting,
+      bundleProvenance({ userMessage: 'hi', attachments: [PDF_ATTACHMENT] }),
+      20,
+    );
+    assert.equal(outcome.status === 'unscreenable' ? outcome.cause : undefined, 'timeout');
   });
 
   it('#2829 — rethrows a model-call gate refusal instead of masking it as unscreenable', async () => {
