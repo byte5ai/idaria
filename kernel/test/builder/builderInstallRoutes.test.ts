@@ -15,6 +15,7 @@ import {
   type BuildPipeline,
 } from '../../src/plugins/builder/buildPipeline.js';
 import { CodegenError } from '../../src/plugins/builder/codegen.js';
+import { publishReviewFingerprint } from '../../src/plugins/builder/installCommit.js';
 import type { PackageUploadService } from '../../src/plugins/packageUploadService.js';
 import { createBuilderRouter } from '../../src/routes/builder.js';
 import { signIn } from '../_helpers/requestIdentity.js';
@@ -225,10 +226,12 @@ async function createTestApp(opts: {
 async function postJson(
   baseUrl: string,
   url: string,
+  body?: unknown,
 ): Promise<{ status: number; json: Record<string, unknown> | null }> {
   const res = await fetch(`${baseUrl}${url}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
   let json: Record<string, unknown> | null = null;
   try {
@@ -237,6 +240,17 @@ async function postJson(
     json = null;
   }
   return { status: res.status, json };
+}
+
+/** #2822 — the review an install must carry: the publish fingerprint of the stored draft. */
+async function reviewOf(store: DraftStore, email: string, draftId: string): Promise<unknown> {
+  const draft = await store.load(email, draftId);
+  return {
+    review: {
+      fingerprint: draft ? publishReviewFingerprint(draft) : '0'.repeat(64),
+      installed: { version: null, manifestFingerprint: null },
+    },
+  };
 }
 
 void withSessionEmail; // silence "unused import" — kept for parallel route tests
@@ -257,6 +271,7 @@ describe('POST /api/v1/builder/drafts/:id/install (B.6-1)', () => {
     const { status, json } = await postJson(
       app.baseUrl,
       `/api/v1/builder/drafts/${app.draftId}/install`,
+      await reviewOf(app.draftStore, app.userEmail, app.draftId),
     );
     assert.equal(status, 200);
     assert.ok(json);
@@ -270,11 +285,26 @@ describe('POST /api/v1/builder/drafts/:id/install (B.6-1)', () => {
     assert.equal(refreshed.publishedAgentId, 'de.test.routes.installcommit');
   });
 
+  it('#2822 — refuses an install without a review, before anything is built or ingested', async () => {
+    let ingested = 0;
+    const ingest = makeFakeIngest({ pluginId: 'de.test.routes.installcommit', pluginVersion: '0.1.0' });
+    app = await createTestApp({
+      ingest: { ingest: async (input: never) => { ingested += 1; return ingest.ingest(input); } } as never,
+    });
+    const { status, json } = await postJson(app.baseUrl, `/api/v1/builder/drafts/${app.draftId}/install`);
+    assert.equal(status, 400);
+    assert.equal(json?.['code'], 'builder.install_review_required');
+    assert.equal(ingested, 0);
+    const refreshed = await app.draftStore.load(app.userEmail, app.draftId);
+    assert.equal(refreshed?.status, 'draft');
+  });
+
   it('returns 401 when session is missing', async () => {
     app = await createTestApp({ email: null });
     const { status, json } = await postJson(
       app.baseUrl,
       `/api/v1/builder/drafts/${app.draftId}/install`,
+      await reviewOf(app.draftStore, app.userEmail, app.draftId),
     );
     assert.equal(status, 401);
     assert.ok(json);
@@ -287,6 +317,7 @@ describe('POST /api/v1/builder/drafts/:id/install (B.6-1)', () => {
     const { status, json } = await postJson(
       app.baseUrl,
       `/api/v1/builder/drafts/${app.draftId}/install`,
+      await reviewOf(app.draftStore, app.userEmail, app.draftId),
     );
     assert.equal(status, 404);
     assert.ok(json);
@@ -305,6 +336,7 @@ describe('POST /api/v1/builder/drafts/:id/install (B.6-1)', () => {
     const { status, json } = await postJson(
       app.baseUrl,
       `/api/v1/builder/drafts/${app.draftId}/install`,
+      await reviewOf(app.draftStore, app.userEmail, app.draftId),
     );
     assert.equal(status, 409);
     assert.ok(json);
@@ -328,6 +360,7 @@ describe('POST /api/v1/builder/drafts/:id/install (B.6-1)', () => {
     const { status, json } = await postJson(
       app.baseUrl,
       `/api/v1/builder/drafts/${app.draftId}/install`,
+      await reviewOf(app.draftStore, app.userEmail, app.draftId),
     );
     assert.equal(status, 409);
     assert.ok(json);
@@ -412,6 +445,7 @@ describe('POST /api/v1/builder/drafts/:id/install (B.6-1)', () => {
       const { status, json } = await postJson(
         baseUrl,
         `/api/v1/builder/drafts/${draft.id}/install`,
+        await reviewOf(draftStore, userEmail, draft.id),
       );
       assert.equal(status, 422);
       assert.ok(json);
@@ -441,6 +475,7 @@ describe('POST /api/v1/builder/drafts/:id/install (B.6-1)', () => {
     const { status, json } = await postJson(
       app.baseUrl,
       `/api/v1/builder/drafts/${app.draftId}/install`,
+      await reviewOf(app.draftStore, app.userEmail, app.draftId),
     );
     assert.equal(status, 422);
     assert.ok(json);
@@ -461,6 +496,7 @@ describe('POST /api/v1/builder/drafts/:id/install (B.6-1)', () => {
     const { status, json } = await postJson(
       app.baseUrl,
       `/api/v1/builder/drafts/${app.draftId}/install`,
+      await reviewOf(app.draftStore, app.userEmail, app.draftId),
     );
     assert.equal(status, 413);
     assert.ok(json);
@@ -477,6 +513,7 @@ describe('POST /api/v1/builder/drafts/:id/install (B.6-1)', () => {
     const { status, json } = await postJson(
       app.baseUrl,
       `/api/v1/builder/drafts/${app.draftId}/install`,
+      await reviewOf(app.draftStore, app.userEmail, app.draftId),
     );
     assert.equal(status, 422);
     assert.ok(json);
@@ -496,6 +533,7 @@ describe('POST /api/v1/builder/drafts/:id/install (B.6-1)', () => {
     const { status, json } = await postJson(
       app.baseUrl,
       `/api/v1/builder/drafts/${app.draftId}/install`,
+      await reviewOf(app.draftStore, app.userEmail, app.draftId),
     );
     assert.equal(status, 422);
     assert.ok(json);
