@@ -6,7 +6,7 @@ import { buildSystemNotice } from '@idaria/orchestrator';
 
 
 import type { ChannelManifestBlock } from '../src/api/admin-v1.js';
-import { NO_AGENT_AVAILABLE_MESSAGE } from '../src/channels/channelDispatcher.js';
+import { NO_AGENT_AVAILABLE_MESSAGE, readTurnOrigin } from '../src/channels/channelDispatcher.js';
 import { managementChatAgent } from './_helpers/kernelBuiltHoldersSrc.js';
 import { createChannelDispatcher } from './_helpers/kernelBuiltFactories.js';
 
@@ -442,5 +442,65 @@ describe('#1774 / #1826 — reserved origin types at intake (ADR-0182)', () => {
 
   it('other channel types pass unchanged', async () => {
     assert.equal(((await originSeen('de.byte5.channel.teams', 'teams')) as { channelType: string }).channelType, 'teams');
+  });
+});
+
+describe('#2897 — readTurnOrigin keeps the platform ids and the speaker', () => {
+  const scope = { kind: 'chat', chatId: 'c1' };
+
+  it('keeps channelChatId, messageId, replyToMessageId verbatim and a well-formed speaker', () => {
+    const origin = readTurnOrigin(
+      {
+        channelType: 'teams',
+        scope,
+        channelChatId: ' 19:abc@thread.tacv2;messageid=1 ',
+        messageId: 'MSG-1',
+        replyToMessageId: 'Root-9',
+        speaker: { kind: 'teams-aad', id: 'aad-1', displayName: 'Ada' },
+      },
+      'de.byte5.channel.teams',
+    );
+    assert.equal(origin?.channelChatId, ' 19:abc@thread.tacv2;messageid=1 ');
+    assert.equal(origin?.messageId, 'MSG-1');
+    assert.equal(origin?.replyToMessageId, 'Root-9');
+    assert.deepEqual(origin?.speaker, { kind: 'teams-aad', id: 'aad-1', displayName: 'Ada' });
+  });
+
+  it('drops an empty, over-long or non-string id field by field and keeps the origin', () => {
+    const origin = readTurnOrigin(
+      { channelType: 'teams', scope, channelChatId: '', messageId: 'x'.repeat(513), replyToMessageId: 42 },
+      'de.byte5.channel.teams',
+    );
+    assert.equal(origin?.channelType, 'teams');
+    assert.equal(origin?.channelChatId, undefined);
+    assert.equal(origin?.messageId, undefined);
+    assert.equal(origin?.replyToMessageId, undefined);
+  });
+
+  it('drops a malformed speaker and copies a good one as plain data', () => {
+    for (const speaker of [
+      null,
+      'ada',
+      { kind: 'teams-aad' },
+      { kind: '', id: 'a' },
+      { kind: 'teams-aad', id: 'a', displayName: 7 },
+      { kind: 'teams-aad', id: 'a', displayName: 'n'.repeat(257) },
+    ]) {
+      assert.equal(readTurnOrigin({ channelType: 'teams', scope, speaker }, 'de.byte5.channel.teams')?.speaker, undefined);
+    }
+    const raw = { kind: 'telegram', id: '7', extra: 'x' };
+    const speaker = readTurnOrigin({ channelType: 'telegram', scope, speaker: raw }, 'de.byte5.channel.telegram')?.speaker;
+    assert.deepEqual(speaker, { kind: 'telegram', id: '7' });
+    assert.notEqual(speaker, raw);
+  });
+
+  it('a bad principal or chatType is still dropped field by field', () => {
+    const origin = readTurnOrigin(
+      { channelType: 'teams', scope, principal: 'p', chatType: 'channel', messageId: 'm1' },
+      'de.byte5.channel.teams',
+    );
+    assert.equal(origin?.principal, undefined);
+    assert.equal(origin?.chatType, undefined);
+    assert.equal(origin?.messageId, 'm1');
   });
 });
