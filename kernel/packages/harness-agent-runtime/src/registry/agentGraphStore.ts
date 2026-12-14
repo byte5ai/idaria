@@ -2671,6 +2671,11 @@ export class AgentGraphStore {
     readonly revokeIds: readonly string[];
   }, tx?: StepTransaction): Promise<void> {
     const write = async (db: StepTransaction['db']): Promise<void> => {
+      // The server row before its grant rows, the order a status or sign-in
+      // mode change takes them in (server first, then the epoch bump on the
+      // grants). Deleting a grant first and touching the server afterwards
+      // would deadlock against such a change.
+      await db.query('SELECT 1 FROM mcp_servers WHERE id = $1 FOR UPDATE', [input.mcpServerId]);
       // ADR-0418 — checked on the transaction client, so the gate and the
       // writes see the same snapshot.
       if (input.grantRefs.length > 0) await this.assertServerOpenToAgents(input.mcpServerId, db);

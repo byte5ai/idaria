@@ -232,6 +232,7 @@ test('applyMcpToolAllowlist wraps every grant and revoke in one BEGIN/COMMIT', a
     revokeIds: ['00000000-0000-0000-0000-0000000000aa'],
   });
   assert.equal(calls[0], 'BEGIN');
+  assert.match(calls[1]!, /FROM mcp_servers WHERE id = \$1 FOR UPDATE/, 'the server row is locked before any grant row');
   assert.equal(calls.at(-1), 'COMMIT');
   const inserts = calls.filter((c) => /INSERT INTO agent_tool_grants/.test(c));
   const deletes = calls.filter((c) => /DELETE FROM agent_tool_grants/.test(c));
