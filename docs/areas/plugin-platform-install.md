@@ -116,14 +116,6 @@ Tested by: `test/pluginSourceResilience.test.ts`, `test/pluginSourceConfig.test.
 
 ## Grants to agents
 
-<a id="plg-147"></a>**PLG-147** — Only capability plugins are granted to agents: `isCapabilityPlugin` is kind
-`integration`, `tool` or `skill`, not `@idaria/orchestrator`, not `is_reference_only`. A new grant of anything
-else is `400 not_a_capability_plugin` (`plugin_ids`); allowed besides are `kernel:<capability>` ids and the
-blueprint plugin of the agent's own blueprint; rows the agent holds stay. Install attaches nothing
-([AGT-17](agent-model.md#agt-17)); the only automatic grant is the moderation engine to moderator agents.
-*Source: ADR 0014; ADR 0016.*
-Tested by: `test/pluginContextToolsInvokeGrants.test.ts`, `test/agentReachRoute.test.ts`
-
 <a id="plg-148"></a>**PLG-148** — A grant of a blueprint plugin held by an agent of another blueprint is
 removed at boot and on every plugin or grant change, before the engine is attached
 (`revokeForeignBlueprintGrants`, a warning per removal). `PUT /api/v1/admin/agents/:slug/plugins` removes such a
@@ -138,23 +130,6 @@ provider and no channel. The store's `built_in_uninstall` (`persistent` | `reins
 only) says whether an uninstall sticks ([PLG-17](plugin-platform.md#plg-17)).
 *Source: #1481, #1484 (no ADR); ADR 0047.*
 Tested by: `test/profilesRouter.test.ts`; none for `built_in_uninstall`
-
-<a id="plg-150"></a>**PLG-150** — Agent templates (`agent_templates:`) are inactive data, read strictly (a
-template not read in full rejects the manifest), carried only by kinds `integration`, `tool`, `skill`,
-`blueprint`, `agent-template`. `GET /api/v1/admin/agent-templates` lists them and `…/prefill?plugin=&template=`
-returns form bodies; nothing there creates an agent or grants anything.
-*Source: ADR 0014.*
-Tested by: `test/agentTemplates.test.ts`
-
-<a id="plg-151"></a>**PLG-151** — Plugin workflow templates are data only: `permissions.templates` lists
-package-relative `.json` files; no runtime template API exists. `InstallService.configure` gates them before any
-write: the real path (after `realpath`) inside the package root, id `plugin:<pluginId>:<name>`,
-`checkTemplateManifest({ strict: true })` (undeclared concrete refs refused), every cron value `isValidCron`;
-any violation fails the install `install.template_invalid` with the findings. Accepted ones are read-only
-`source: 'plugin'` catalog entries (writes `403 conductor.template_forbidden`), unregistered on uninstall and
-re-registered at boot fail-open per template; instantiation validates live refs.
-*Source: #478 (no ADR).*
-Tested by: `test/pluginTemplates.test.ts`
 
 ## Checks around installation
 

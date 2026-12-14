@@ -209,15 +209,6 @@ older kernels; a person's text can reach an action's input through a workflow bu
 
 ## Counting, attestation and plugin MCP grants
 
-<a id="plg-165"></a>**PLG-165** — Upload facts exist only for a turn the kernel attested for its room and channel
-user (`attestedChannelTurn.ts`, module-private, written through a boot handle): by the dispatcher, or by the
-`chatAgent@1` facade when a channel plugin states a turn of its own channel (channel kind, origin type and the
-channel named by the scope's leading segment all its own; a scope naming no channel attests nothing). Every other
-plugin-stated turn runs with the attestation cleared, also inside a real one, so no plugin opens a person turn
-that `turnUploads@1` reads.
-*Source: ADR 0415; ADR 0409.*
-Tested by: `test/turnUploadsAttestation.test.ts`, `test/turnUploadsBinding.test.ts`
-
 <a id="plg-166"></a>**PLG-166** — `directory_resolve_quota` (migration 0142) holds SHA-256 over plugin, UTC day
 and address, never the address; each call counts under a per-plugin transaction advisory lock and deletes the
 plugin's earlier days; a call that would pass the bound reads nothing.
@@ -232,10 +223,8 @@ that fails nothing is deleted (`503 direct_message_grants_cleanup_failed`, audit
 *Source: ADR 0420.*
 Tested by: `test/adminDirectSend.test.ts`, `test/adminAgentsRouter.test.ts`
 
-<a id="plg-168"></a>**PLG-168** — `PUT /api/v1/admin/plugin-mcp-grants` (server-wide grants) answers
-`409 mcp_server_plugin_only` on a `plugin_only` server and `409 plugin_grant_has_tool_list` when the plugin's
-grant on the server names tools; a server-wide upsert never widens a stored tool list. An update ingest keeps a
-listed tool only when both versions declare it ([PLG-89](plugin-platform-scopes.md#plg-89)); an ingest for a
-plugin that is not installed keeps no tool-listed grant; a failed write fails the ingest.
+<a id="plg-168"></a>**PLG-168** — A server-wide plugin MCP grant ([MCP-60](mcp-catalog.md#mcp-60)) never widens a stored tool
+list. An update ingest keeps a listed tool only when both versions declare it ([PLG-89](plugin-platform-scopes.md#plg-89));
+an ingest for a plugin that is not installed keeps no tool-listed grant; a failed write fails the ingest.
 *Source: ADR 0418.*
 Tested by: `test/mcpPluginOnlyReach.test.ts`

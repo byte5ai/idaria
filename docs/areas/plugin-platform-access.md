@@ -197,45 +197,7 @@ own `redirect: 'manual'` or `'error'` stands; `node:http(s)` follows none.
 *Source: ADR 0017.*
 Tested by: `test/pluginEgressGuard.test.ts`, `test/pluginEgressGuardRedirect.test.ts`
 
-<a id="plg-156"></a>**PLG-156** — `ctx.http` never lets the client follow a redirect: it sends `redirect:
-'manual'` and follows at most 10 hops (`MAX_REDIRECT_HOPS`), each hop passing a first URL's checks (scheme, room
-host prohibition, model endpoint block, allow-list or the `public-web` address check) before anything is sent,
-failing with the same error. One call costs one unit of the budget. Method and body follow the Fetch standard (303,
-and POST on 301/302, become GET without body; 307/308 repeat). A cross-origin hop drops `authorization`, `cookie`,
-`proxy-authorization` and an explicit `host`; other headers travel on. A caller's `redirect: 'manual'` or
-`'error'` stands; the response reads `redirected: true` and the last hop's `url`. Accepted: a credential in a
-custom header reaches every allowed host a redirect leads to.
-*Source: ADR 0017.*
-Tested by: `test/httpAccessorRedirect.test.ts`
-
 ## Services for system functions and channels
-
-<a id="plg-157"></a>**PLG-157** — `agentEnvelope@1` is minted per caller for kind `system-function` only (else
-`AgentEnvelopeRefusedError`, `agent_envelope.not_system_function`). `resolve(agentId)` looks up `agents.id` in
-the live agent registry, with no model and no routing; an unknown, disabled or unbuilt agent is `undefined`, never
-another agent; the answer is a frozen object holding the caller's `chatAgent@1` facade ([PLG-68](plugin-platform-identity.md#plg-68)).
-`agentDirectory@1` is given to channel plugins only and answers what `GET /api/v1/agents/directory` answers; it
-lists, never authorises.
-*Source: ADR 0017; ADR 0408.*
-Tested by: `test/agentEnvelopeService.test.ts`, `test/agentDirectoryService.test.ts`
-
-<a id="plg-158"></a>**PLG-158** — `adminJobs@1` and `modelPassthrough@1` are given to kind `system-function`
-only. `adminJobs` opens an admin-job execution context (kind `^[a-z][a-z0-9_-]{0,59}$`, stored as
-`<pluginId>:<kind>`; budget clamped to 1–10,000 calls; deadline 1 s–24 h). `forwardAnthropicMessages` runs only
-for a job the kernel issued to the same plugin (`model_passthrough.unknown_job`), adds the instance's Anthropic key
-(`model_passthrough.no_credentials` without one), forwards only `anthropic-version`, `anthropic-beta`, `accept`,
-`content-type`, admits the call in the job's context, drops hop-by-hop and auth-like response headers and scrubs
-the key from the body, across stream chunks too.
-*Source: ADR 0017.*
-Tested by: `test/modelPassthrough.test.ts`
-
-<a id="plg-159"></a>**PLG-159** — A channel's `dispatch_service` (the canvas helper) takes a turn only after the
-dispatcher resolved an explicitly addressed agent (`resolveAgent`: enabled, available to this sender here) to
-`bound`; the dispatcher then sets `ChatTurnInput.agentId` itself and opens that agent's turn around the service.
-A refused agent, a `/agent` command or an unresolvable address never reaches the service (the refusal is a
-`system` notice, a platform without `resolveAgent` refuses the turn).
-*Source: ADR 0014; ADR 0409.*
-Tested by: `test/dispatcherAgentAddressing.test.ts`
 
 <a id="plg-160"></a>**PLG-160** — `routinesIntegration@1` is minted per calling plugin
 (`scopedRoutinesIntegration.ts`): `captureRoutineTurn`, `beginRoutineTurn`, `publishProactiveSend`,
@@ -253,17 +215,6 @@ installed plugin's id stays editable). A Builder preview asks per-caller service
 Tested by: `test/kernelCallerIdReserved.test.ts`, `test/builder/manifestLinter.test.ts`
 
 ## Tool names and tool results
-
-<a id="plg-162"></a>**PLG-162** — `ctx.tools.register` and `registerHandler` refuse every name in
-`RESERVED_KERNEL_TOOL_NAMES` (`KERNEL_NATIVE_TOOL_NAMES`, the classified kernel tools, and the Privacy Shield's
-exempt plugin tools `render_diagram`, `create_xlsx`, `create_docx`), also while the name is free, with
-`ReservedKernelToolNameError`, failing the activation; only `BUNDLED_KERNEL_TOOL_PROVIDERS` may (`memory` →
-`@idaria/memory`, `@idaria/memory-postgres`; each exempt tool → its provider), judged by catalogue origin
-`bundled`. Names starting `ask_` or `mcp__` are refused to every plugin, bundled ones included. The Builder refuses
-the same names in a spec. Each dispatch seam passes the serving plugin, so an exemption holds only for its provider's
-own tool.
-*Source: ADR 0393.*
-Tested by: `test/pluginContextReservedToolNames.test.ts`, `test/toolPluginRuntimeToolRollback.test.ts`
 
 <a id="plg-163"></a>**PLG-163** — `ctx.tools.invoke('memory', …)` never reaches the registry handler. Without
 `permissions.memory` (non-empty `reads`/`writes`) it is `ToolInvokePermissionError`; with no memory store it throws
