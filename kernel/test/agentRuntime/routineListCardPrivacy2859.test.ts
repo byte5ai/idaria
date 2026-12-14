@@ -11,6 +11,7 @@ import { strict as assert } from 'node:assert';
 
 import type { LlmProvider, LlmRequest, LlmResponse, LlmStreamEvent } from '@idaria/llm-provider';
 import { NativeToolRegistry, type ChatStreamEvent } from '../../packages/harness-agent-runtime/src/index.js';
+import type { PendingRoutineList } from '../../packages/harness-channel-sdk/src/chatAgent.js';
 import { createPrivacyShieldService } from '../../packages/harness-plugin-privacy-shield/src/index.js';
 import { AgentRuntime } from '../_helpers/kernelBuiltHoldersSrc.js';
 
@@ -137,7 +138,10 @@ describe('#2859 — routine-list card under a privacy handle', () => {
 
     const done = events.find((e) => e.type === 'done') as Extract<ChatStreamEvent, { type: 'done' }> | undefined;
     assert.ok(done, 'no done event');
-    assert.deepEqual(done.pendingRoutineList?.routines, [ROUTINE]);
+    // The streamed `done` carries the card at runtime (the agent runtime
+    // spreads it in), but the event type does not declare the field.
+    const card = (done as { pendingRoutineList?: PendingRoutineList }).pendingRoutineList;
+    assert.deepEqual(card?.routines, [ROUTINE]);
     assertModelCopyWithoutSidecar(requests);
   });
 
