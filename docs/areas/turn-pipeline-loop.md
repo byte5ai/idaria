@@ -64,7 +64,7 @@ wrong step until the record is corrected; a planned turn costs extra small-model
 <a id="trn-16"></a>**TRN-16** — The stable prompt precedes every per-turn block. The agent runtime's system
 blocks, in order: stable domain prompt (cached, with any `responseGuard@1` rules prepended inside it),
 prior context when present (cached), per-turn date header (not cached), per-turn hint such as a fact-check
-correction (not cached). Known deviation: see [#2826](https://github.com/byte5ai/idaria/issues/2826). Every agent-runtime breakpoint is `{ type:
+correction (not cached). Every agent-runtime breakpoint is `{ type:
 'ephemeral', ttl: '1h' }`. Dynamic tool specs are sorted by name with a locale-pinned comparison (`'en'`),
 and the last carries the breakpoint; ordering is advertisement only (dispatch resolves by name). One spec per
 name: the survivor is the spec whose handler dispatch runs (v4, then kernel `memory`, native, kernel,

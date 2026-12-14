@@ -20,14 +20,15 @@ unique across the parts. -->
 <a id="mod-1"></a>**MOD-1** — Three layers: `@idaria/llm-provider-api` is the contract (neutral DTOs,
 `LlmAdapter`/`LlmAdapterRegistry`, `LlmProviderDescriptor`, model types); `@idaria/llm-provider` is the
 runtime (adapter registry, provider catalog, factory, pool, model registry) and imports no vendor SDK;
-`@idaria/llm-adapter-*` packages hold SDKs and wire mapping. Importing `@anthropic-ai/sdk` or `openai` is a
-lint error in production sources except `packages/llm-adapter-anthropic` and `packages/llm-adapter-openai`;
-other adapters (OpenAI Responses over SSE, embeddings, transcription) write their requests by hand. Known
-deviation: see [#2828](https://github.com/byte5ai/idaria/issues/2828). Adapters are keyed by wire format (`openai-compatible`, `anthropic`,
+`@idaria/llm-adapter-*` packages hold SDKs and wire mapping. Importing `@anthropic-ai/sdk` or `openai` is an ESLint error except in
+`packages/llm-adapter-anthropic` and `packages/llm-adapter-openai`; `npm run lint` covers `src/` and the package
+sources it lists (not `test/`, not every package, e.g. `conductor-core`), so tests may import a vendor SDK;
+other adapters (OpenAI Responses over SSE, embeddings, transcription) write their requests by hand. Adapters are keyed by wire format (`openai-compatible`, `anthropic`,
 `claude-cli`, `openai-responses`); a provider on an existing format is a descriptor only (id, label,
 `baseURL`, `quirks`, `policy`, models, optional `discovery`) from a manifest's `llm_provider` block or the
 built-ins; vendor deviations are `ProviderQuirks` (`maxTokensField`, `dropToolChoice`, `checkBaseResp`,
-`extraBody`). `resolveLlmProvider` looks up the adapter for the descriptor's format (a missing adapter
+`extraBody`; it never sets `model`, `messages`, `max_tokens` or `max_completion_tokens`, which stay the
+caller's). `resolveLlmProvider` looks up the adapter for the descriptor's format (a missing adapter
 throws) and calls `build()`, returning the raw provider or `undefined` when a needed credential is missing;
 usage tracking is layered by the caller.
 *Source: ADR 0083.*
@@ -37,9 +38,10 @@ at the provider boundary (`toLlmRequest`, `fromLlmResponse`). Every provider cal
 before reaching its backend, once per `complete()` and once per `stream()` (its own retries are one call);
 the function lives in the contract package and the host installs its behaviour. Gate refusals
 (`ModelCallNotCoveredError`, `ModelCallRefusedError`, `LlmScopeRequiredError`) are never retried and never
-become a helper's silent fallback. Known deviation: see [#2829](https://github.com/byte5ai/idaria/issues/2829). The contract is versioned
-(`LLM_PROVIDER_API_VERSION`): major on a breaking change to an exported type, minor on an addition. Known
-deviation: see [#2830](https://github.com/byte5ai/idaria/issues/2830). Accepted by the maintainers: every request crosses two mappings; vendor
+become a helper's silent fallback; the security screener rethrows one (`isModelCallNotCovered`) instead of
+reporting the turn `unscreenable`. The contract is versioned (`LLM_PROVIDER_API_VERSION`, `2.0.0` since the
+`ModelRole` members became `agent`, `helper`, `factCheck`): major on a breaking change to an exported type, minor on
+an addition. Accepted by the maintainers: every request crosses two mappings; vendor
 previews pass through `LlmRequest.betas`; a third-party adapter that does not call `admitModelCall` runs past
 the gateway undetected.
 *Source: ADR 0083.*
@@ -88,7 +90,8 @@ family-specific system prompt) and the stream layer decides only when; the buffe
 rule. A `fallback` event names provider, model and reason, and the ledger row carries the provider that
 ran. Fallback only for availability failures: `auth`; `rate_limit` or `overloaded` after 5 attempts;
 `unreachable`; `model_not_found`; content and tool errors never switch. A helper's same-provider fallback
-takes only `model_not_found`. Known deviation: see [#2831](https://github.com/byte5ai/idaria/issues/2831). A fallback is withheld when the turn
+takes only `model_not_found`; the agent runtime's, on the streamed and the buffered path, takes `model_not_found`,
+`rate_limit` and `overloaded`, never `auth` or `unreachable` (`acceptsSameProviderFallback`). A fallback is withheld when the turn
 carries images the fallback cannot read; a pinned primary that cannot be served raises
 `PrimaryModelUnavailableError` (`no_fallback`, `fallback_no_vision`, `fallback_unavailable`). Per-provider
 breaker (cooldown 60 s, in memory): the first provider-wide switch marks the provider; turns in the cooldown
@@ -117,8 +120,8 @@ key is added or rotated. Keyless providers declare `policy.requiresApiKey: false
 time, the newest copy wins on restart, a terminal refresh failure parks the provider in
 `reconnect_required` without retry; adapters take the bearer from `bearerProvider` per request. Rotated
 tokens are written with an `oauth_updated_at` stamp to the kernel credential scope before the refresh
-resolves (older copies per system function are folded in at boot); a persist failure is logged and the token kept in
-memory. Known deviation: see [#2832](https://github.com/byte5ai/idaria/issues/2832). Accepted: the legacy key has no end date (only the agent runtime's
+resolves (older copies per system function are folded in at boot); a persist failure keeps the token in
+memory and is logged only when the caller passes `oauth.log`, which no kernel caller does today, so it is silent. Accepted: the legacy key has no end date (only the agent runtime's
 manifest still declares it); two processes sharing a vault can both refresh.
 *Source: ADR 0084; ADR 0215.*
 
@@ -175,7 +178,7 @@ figure in `reference_cost_usd`, recorded once (`SELF_RECORDING_PROVIDER_IDS`). A
 wall clock and 60 s idle (`cli_turn_seconds`, then `IDARIA_CLI_SPAWN_TIMEOUT_MS`, then the default). A
 kernel tool exists for the CLI only with a spec and handler in the dispatch service; `memory` and
 `get_chat_participants` are marker-only in the shared registry, and a CLI turn gets `memory` from a
-turn-bound handler. Known deviation: see [#2833](https://github.com/byte5ai/idaria/issues/2833). The Dockerfile's build switch
+turn-bound handler. The Dockerfile's build switch
 `INSTALL_SUBSCRIPTION_CLIS` defaults to `false`, and the published kernel image and its pull-request check are
 built with it `false`, so no released image contains a vendor CLI (redistributing it is a licence risk). A
 self-host adds the CLI through the in-app install (npm into `CLI_TOOLS_DIR` on the volume; latest unless a
@@ -189,8 +192,8 @@ true` (set on `claude-cli` and `openai-chatgpt`, with `requiresAvvDisclosure: fa
 warning replaces the ordinary one), the system does not block such routing, and the administrator decides whether
 to route personal data through such an agent. Also accepted: every CLI release can change flags, login prompt
 or tools, and only the bundled build is pinned; the completion shape has no streaming, vision or caching and
-spawns per call; on macOS the login sits in the keychain, so profile isolation in mode `auto` stays
-inherited; the ChatGPT login is a grey area of the vendor's terms.
+spawns per call; on macOS the login sits in the keychain and does not follow into the isolated profile, so the
+administrator signs in once more in Settings ([MOD-18](models-gateway.md#mod-18)); the ChatGPT login is a grey area of the vendor's terms.
 *Source: ADR 0086.*
 
 ## Embedding providers
@@ -200,8 +203,11 @@ has three bundled adapters of kind `model`: `@idaria/embeddings` (Ollama), `@ida
 `@idaria/embedding-adapter-local` (in-process, no key). Exactly one provider is active. An adapter with a
 `secret` field is not auto-installed; an unconfigured adapter activates and publishes nothing, and consumers
 use their no-embedding paths. A provider publishes a provider-qualified `modelId` and `dimensions`, never
-guessed: a known model uses its verified width, an unknown model needs the administrator's value, a contradiction
-refuses to publish; no manifest default. Known deviation: see [#2834](https://github.com/byte5ai/idaria/issues/2834). Without the Ollama overlay
+guessed: a known model uses its verified width, an unknown model the administrator's value or else the width of one
+Ollama probe embedding at activation, run as a maintenance run (none at the boot activation; without one, or when the
+probe fails or takes longer than 5 s, half the activation budget, it publishes without metadata), a contradiction
+refuses to publish;
+no manifest default. Without the Ollama overlay
 embeddings are off and nothing fails. The local adapter fetches its weights on demand at a pinned revision
 with SHA-256 digests (`paraphrase-multilingual-MiniLM-L12-v2`, 384 dimensions). Each adapter names its
 `process_dedup_threshold` (0.45 local, default 0.9) and limits concurrency with the contract's wrapper

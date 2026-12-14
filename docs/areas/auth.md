@@ -93,8 +93,8 @@ Tested by: none for HS512 and issuer `idaria`, the 4 h window, the signing key, 
 
 <a id="aut-6"></a>**AUT-6** — `evaluateSessionToken` decides validity: signature, then the allow-list gate (every
 sign-in provider except `local`), then the revocation guard. `requireAuth`, `createSessionGate` (plugin
-routes), `ctx.adminSession`, the channel WebSocket upgrade, open-socket re-checks and `POST /renew` call it; `GET
-/me` verifies the token itself and runs only the revocation check. Known deviation: see [#2837](https://github.com/byte5ai/idaria/issues/2837).
+routes), `ctx.adminSession`, the channel WebSocket upgrade, open-socket re-checks, `GET /me` and `POST /renew` call
+it, so the heartbeat never reports a session the rest of the API refuses.
 Revocation is a per-user version: `users.session_version`, minted as `sv` with `uid` and `sid`; a session stands
 only while the row exists, is `active`, is the same row and has that version; no cache. Sign-out, an admin
 password reset, disabling the account and a memory purge bump the version in the same statement; deleting the row
@@ -102,6 +102,7 @@ ends its sessions. Tokens without `sv` read as version 0; a token without `uid` 
 time. Status: missing, invalid or revoked → 401 (`auth.missing`, `auth.invalid`, `auth.revoked`); off the
 allow-list → 403 `auth.not_whitelisted`; a lookup that could not run → `503 auth.unavailable`.
 *Source: ADR 0106.*
+Tested by: `test/auth/allowListEveryProvider.test.ts` › answers 403 auth.not_whitelisted for an Entra session off the allow-list · answers 200 for a listed Entra session and for a local account
 Tested by: `test/auth/sessionRevocation.test.ts` › never consults the store for a token that fails the signature · keeps the whitelist gate ahead of the store (403, no lookup) · flips hasValidSession to false once the version moves on · vouches only for an existing, active, same-row account at the same version · refuses a session whose row is gone (401 auth.revoked) · refuses a disabled account immediately · refuses a token whose sv is behind the row · refuses a token minted for an earlier row under the same identity · accepts a legacy token (no sv) at version 0 and refuses it after a bump · answers 503 auth.unavailable when the account cannot be read · reports a failed lookup as auth.unavailable, not as an invalid cookie · treats a check implementation that throws as an outage as well
 Tested by: `test/auth/allowListEveryProvider.test.ts` › applies the same rule in evaluateSessionToken · exempts only local accounts
 Tested by: `test/auth/renewRoute.test.ts` › applies the whitelist gate (403 auth.not_whitelisted)

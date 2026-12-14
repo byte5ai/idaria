@@ -56,11 +56,13 @@ MODEL_REVISION = os.environ.get(
     "MODEL_REVISION", "2e0397a7e8a250d76c37122232b3cbde42c8d629"
 )
 MODEL_DIR = os.environ.get("MODEL_DIR", "/app/model")
-# "onnx" (default: quantized ONNX on CPU — avoids the documented AVX2
+# "onnx" (default: FP32 ONNX on CPU — avoids the documented AVX2
 # "Illegal instruction" hazard of default torch inference) or "torch"
 # (fallback; needs a torch-weights snapshot, see README).
 DETECTOR_BACKEND = os.environ.get("DETECTOR_BACKEND", "onnx")
-ONNX_MODEL_FILE = os.environ.get("ONNX_MODEL_FILE", "onnx/model_quantized.onnx")
+# #2853 — FP32, as the Dockerfile ships: the u8s8-quantized export scores
+# noise on CPUs without VNNI (see `selftest_model`).
+ONNX_MODEL_FILE = os.environ.get("ONNX_MODEL_FILE", "onnx/model.onnx")
 
 # Calibrated, fixed label set — C1 owns exactly the classes regex cannot
 # detect. Open-label flexibility is deliberately NOT exposed (false-positive
@@ -71,6 +73,27 @@ DEFAULT_LABELS = [
     if label.strip()
 ]
 DEFAULT_THRESHOLD = float(os.environ.get("DETECTOR_THRESHOLD", "0.5"))
+
+# The labels the kernel sends with every /detect (`c1Detector.ts`). Since
+# #2853 a caller may only narrow DEFAULT_LABELS, so a DETECTOR_LABELS without
+# one of these would answer every kernel request 400 while /health says ok;
+# the sidecar refuses to start instead (see `label_config_problem`).
+KERNEL_LABELS = ("person", "address")
+
+
+def label_config_problem(labels=None):
+    """Why the configured label set cannot serve the kernel, or None.
+
+    Text-free: names only label names, never request content.
+    """
+    labels = DEFAULT_LABELS if labels is None else labels
+    missing = [label for label in KERNEL_LABELS if label not in labels]
+    if missing:
+        return (
+            f"DETECTOR_LABELS={','.join(labels)} lacks {','.join(missing)}, "
+            f"which the kernel requests on every call"
+        )
+    return None
 
 # GLiNER's encoder truncates at 384 tokens; ~250 words per window with a
 # 30-word overlap keeps every entity fully inside at least one window.
@@ -292,6 +315,11 @@ def validate_request(body, default_labels=None, default_threshold=None):
         or not all(isinstance(l, str) and l.strip() for l in labels)
     ):
         raise ValueError("'labels' must be a non-empty array of non-empty strings")
+    # #2853 — the label set is calibrated and fixed (see DEFAULT_LABELS): a
+    # caller may narrow it, never add an open label. The message names only
+    # the allowed set, never what the caller sent.
+    if not {label.strip() for label in labels} <= set(default_labels):
+        raise ValueError(f"'labels' must be a subset of {sorted(default_labels)}")
     threshold = body.get("threshold", default_threshold)
     if isinstance(threshold, bool) or not isinstance(threshold, (int, float)):
         raise ValueError("'threshold' must be a number")
@@ -529,6 +557,12 @@ def build_server():
 
 
 if __name__ == "__main__":
+    _label_problem = label_config_problem()
+    if _label_problem is not None:
+        # Before the model loads and before /health can answer: a sidecar that
+        # would refuse every kernel request must not look healthy.
+        print(f"[pii-detector] CONFIG REFUSED ({_label_problem}).", flush=True)
+        raise SystemExit(4)
     print(
         f"[pii-detector] loading {MODEL_ID}@{MODEL_REVISION[:12]} "
         f"(backend={DETECTOR_BACKEND}) ...",

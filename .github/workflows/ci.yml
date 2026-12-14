@@ -19,13 +19,12 @@ on:
     branches: ['**']
   push:
     branches: [main]
-  # Merge queue (ADR 0381): `main` lands through GitHub's merge queue, which
-  # tests each merge group (main + the queued pull requests) on a temporary
-  # ref `gh-readonly-queue/main/pr-<n>-<sha>` and merges only when the
-  # required checks pass there. Without this trigger every group waits for
-  # its checks until the queue's timeout. A merge group always runs in full
-  # (`scope`), and no job of a merge group may use a secret: queued code
-  # gets repository context, also from a fork (see `admin-ui-pin`).
+  # Dormant safety net (CIP-12, ADR 0437): `main` has no merge queue; it lands
+  # by REST squash merge without "up to date". The trigger stays so that a
+  # queue switched on again does not leave every group waiting for checks
+  # until its timeout. Should one exist, a merge group runs in full (`scope`)
+  # and no job of it may use a secret: queued code gets repository context,
+  # also from a fork (see `admin-ui-pin`).
   merge_group:
     types: [checks_requested]
 
@@ -62,8 +61,8 @@ jobs:
   # (admin-ui.json, plus its fragment in docs/changelog.d/) touches no code of
   # this repository. Its suites are skipped; `admin-ui pin (build, no push)`
   # below builds the pinned commit and `audit` waits for it. Everything else
-  # runs in full, a merge group (ADR 0381) always: the queue tests the
-  # combined tree, and the pin was built in the pull request's own run.
+  # runs in full, and so would a merge group (dormant, CIP-12): a queue tests
+  # the combined tree, and the pin was built in the pull request's own run.
   #
   # The jobs below run unless this job said `full=false` in so many words:
   # when it fails or is skipped they still run, because a job skipped through
@@ -129,8 +128,8 @@ jobs:
   # for fork pull requests (they never take the pin-only path, and release CI
   # would catch a broken pin). It lives in this workflow so that `audit` can
   # wait for it: no required check is green before a moved pin has built.
-  # Never in a merge group (ADR 0381): it uses the admin deploy key, and a
-  # merge-group run has secrets even for queued fork code. A test holds the
+  # Never in a merge group (dormant, CIP-12): it uses the admin deploy key,
+  # and a merge-group run has secrets even for queued fork code. A test holds the
   # condition; the pull request's own run has built the pin already.
   # ------------------------------------------------------------------
   admin-ui-pin:
@@ -211,8 +210,9 @@ jobs:
   # its own pgvector). `middleware` keeps the name of the required check and
   # passes only when all of them succeeded; it also holds PG_TEST_FLOOR over
   # the sum of the shards. One job ran 22 minutes (median, 16 to 28): the unit
-  # suite (~10 min) and then the Postgres suites (~8 min), and branch
-  # protection is strict, so every landing paid it again.
+  # suite (~10 min) and then the Postgres suites (~8 min), and while the
+  # required checks were strict every landing paid it again (ADR 0437 ended
+  # that).
   # ------------------------------------------------------------------
   middleware-checks:
     name: middleware checks (build, lint, typecheck)
@@ -261,6 +261,11 @@ jobs:
       # map. Hub packages are not checked here; the loader only warns on them.
       - name: Manifest i18n (in-tree manifests are {en, de})
         run: npm run manifest:i18n:check
+
+      # PLG-39 (#2794) — every file reference in the reference plugin's
+      # INTEGRATION.md pattern table points to an existing file and line.
+      - name: Reference plugin INTEGRATION.md references
+        run: npm run check:integration-md
 
       # Epic #470 C8 / ADR 0066 — kernel/assets/plugin-ui/plugin-ui.css is
       # generated from assets/plugin-ui/src/ (frozen Lume tokens, Tailwind

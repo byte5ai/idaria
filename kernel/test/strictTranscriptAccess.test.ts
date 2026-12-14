@@ -14,7 +14,8 @@ import { parseSessionScope } from '../packages/harness-channel-sdk/src/scopeId.j
  * context or agent. A context turn in strict mode could still read all of it
  * through the `memory` tool, because strict granted `ro:core` and `core`
  * includes the transcript trees. Strict now grants `ro:core-notes`: the shared
- * notes stay readable, the transcripts do not. `enforce` is unchanged.
+ * notes stay readable, the transcripts do not. #2867 (owner decision
+ * 2026-12-14): `enforce` grants `ro:core-notes` too.
  */
 
 const TRANSCRIPT = '/memories/sessions/msteams__conv-kranich/2026-10-05.md';
@@ -37,7 +38,7 @@ async function bound(mode: ContextMemoryMode): Promise<{
   return { view: (path) => handler.handle({ command: 'view', path }) };
 }
 
-describe('session transcripts and enforce-strict', () => {
+describe('session transcripts and context memory modes', () => {
   it('a strict context turn cannot read or list another chat’s transcript', async () => {
     const { view } = await bound('enforce-strict');
     assert.doesNotMatch(await view(TRANSCRIPT), /4,2 Mio/);
@@ -50,8 +51,15 @@ describe('session transcripts and enforce-strict', () => {
     assert.match(await view(NOTE), /interner Projektname/);
   });
 
-  it('CONTROL: enforce (not strict) keeps reading the transcripts', async () => {
+  it('an enforce context turn cannot read another chat’s transcript either, but reads the notes (#2867)', async () => {
     const { view } = await bound('enforce');
+    assert.doesNotMatch(await view(TRANSCRIPT), /4,2 Mio/);
+    assert.doesNotMatch(await view(CHAT_SESSION), /Kranich/);
+    assert.match(await view(NOTE), /interner Projektname/);
+  });
+
+  it('CONTROL: the same turn on a shared (`off`) agent reads the transcript', async () => {
+    const { view } = await bound('off');
     assert.match(await view(TRANSCRIPT), /4,2 Mio/);
   });
 });

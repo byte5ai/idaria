@@ -21,7 +21,7 @@ A check that asserts nothing fails: the Postgres check fails on `skipped > 0` or
 evaluation and holds per-locale floors; a package with a test script and no test files is left out of the step rather
 than run with `--passWithNoTests`; `npm run test:filetimes` fails when a test file uses more than half of the file-scoped
 `--test-timeout`. Generated artifacts are drift-checked (`plugin-ui:css:check`, `manifest:i18n:check`, the compose
-overlay render, "overlay images are pullable"). Known deviation: see [#2949](https://github.com/byte5ai/idaria/issues/2949).
+overlay render, "overlay images are pullable").
 *Source: ADR 0149; ADR 0364; ADR 0369; ADR 0375.*
 
 <a id="cip-2"></a>**CIP-2** — A test that needs Postgres is named `*.pg.test.ts`; a suite with both legs is split into
@@ -89,8 +89,7 @@ desktop app's `electron` left, ADR 0481). An expired
 entry that still covers a finding fails the leg; one within 14 days of expiry is announced; an entry or `via` name that
 matches nothing is flagged for removal (a clean tree goes through the gate too); a malformed entry fails all legs.
 Dependabot runs weekly on Monday 06:00 Europe/Berlin, one npm block per audited directory, at most five open PRs each,
-dev-tooling patches and minors grouped, and named majors held with reasons in `.github/dependabot.yml`. Known deviation:
-see [#2950](https://github.com/byte5ai/idaria/issues/2950). Accepted: the production exception GHSA-mrhx-c7xc-m3w5 in `zod` 3.x via `botbuilder` 4.23.3, renewed
+dev-tooling patches and minors grouped, and named majors held with reasons in `.github/dependabot.yml`. Accepted: the production exception GHSA-mrhx-c7xc-m3w5 in `zod` 3.x via `botbuilder` 4.23.3, renewed
 2026-11-23 until 2027-02-21 (inbound Bot Framework requests never reach the affected array schemas).
 *Source: ADR 0151.*
 
@@ -106,7 +105,7 @@ for one command, and `git config engineering-standards.main-tree-discipline fals
 guard: the ruleset on `main` refuses direct pushes ([CIP-14](#cip-14)). `main` is reached only
 through PRs with Conventional Commit subjects, squash-merged, the PR title becoming the commit subject, without
 `Co-Authored-By` trailers for AI agents. `scripts/*.workflow.mjs` never push or merge on their own; opening or merging a
-PR is an explicit step of a top-level session. Known deviation: see [#2951](https://github.com/byte5ai/idaria/issues/2951). Accepted by the maintainers: the hook is
+PR is an explicit step of a top-level session. Accepted by the maintainers: the hook is
 local and opt-in, so a clone that never ran `script/setup` is held only by the ruleset on `main`; the constitution has
 drifted and still binds as written until bumped.
 *Source: ADR 0157; ADR 0451; ADR 0454.*
@@ -161,7 +160,8 @@ fails when the pinned commit has no root `Dockerfile`; both `audit` legs need it
 has built. The `web-ui` job, its `audit` leg, its Dependabot blocks and `web-ui (build, no push)` are gone from this
 repository. Pull-request image checks (`middleware (build, no push)`, `admin-ui pin (build, no push)`) read the build
 cache of `main`'s amd64 leg and write none; the kernel check builds with `INSTALL_SUBSCRIPTION_CLIS=false`, the image
-that is released ([DEP-8](deployment.md#dep-8)). Known deviation: see [#2952](https://github.com/byte5ai/idaria/issues/2952). Accepted by the owner: a fork pull
+that is released ([DEP-8](deployment.md#dep-8)). The pin is checked out through one action, used by `publish-images` and the
+`admin-ui pin` job of `ci.yml`. Accepted by the owner: a fork pull
 request never builds the pin, so a fork's pin is first built by release CI; the UI's tests and i18n checks run only in
 the admin repository's CI; a pull request's repeated pushes read `main`'s cache instead of sharing their own.
 *Source: ADR 0364; ADR 0369; ADR 0374.*
@@ -186,7 +186,7 @@ order); labels are read when a run starts, so a label set after the push needs a
 ## Landing pull requests
 
 <a id="cip-12"></a>**CIP-12** — `main` lands without "up to date": the required checks are not strict
-(`strict_required_status_checks_policy: false` in the ruleset "Protect Main", the only protection on `main`; there is no
+(`strict_required_status_checks_policy: false` in the ruleset "Main", the only protection on `main`; there is no
 classic branch protection), and the ruleset has no `merge_queue` rule; adding a queue again is a new decision. What stays: the three required checks
 (`middleware (lint + typecheck + test)`, `schema (migrations on pgvector)`,
 `audit (high+critical block) (middleware)`; the two desktop checks left with the app, ADR 0481) and the pull request rule
@@ -197,9 +197,7 @@ the required checks green on the current head, never when `mergeable_state` is `
 `update-branch` (a conflicting pull request goes back to its author, one merely behind lands as it is), about 30 s apart.
 After each batch it checks the `push` runs on `main`; when `main` turns red, landing stops and a fix goes first. Fork pull
 requests land only after review. The `merge_group` trigger, the `scope` answer for merge groups (always full) and the
-pin job's merge-group guard stay in `ci.yml` and do nothing while no queue exists. The way back to strict is the
-ruleset flag `strict_required_status_checks_policy`. Known deviation:
-see [#2953](https://github.com/byte5ai/idaria/issues/2953). Accepted by the owner: two pull requests that are each green can break `main` together; the guards are procedure of the coordinating session, not
+pin job's merge-group guard stay in `ci.yml` and do nothing while no queue exists. The way back to strict is the ruleset flag `strict_required_status_checks_policy`. Accepted by the owner: two pull requests that are each green can break `main` together; the guards are procedure of the coordinating session, not
 enforced by GitHub. The ruleset's bypass actor (the owner) stays for emergencies ([CIP-14](#cip-14)); a bypass merge is noted
 in a changelog fragment.
 *Source: ADR 0437; ADR 0158; ADR 0381.*
@@ -210,7 +208,7 @@ built on one branch and lands in one pull request: the draft opens on the first 
 weekly (merged, not rebased, when more than one person pushes to it), and it passes the same gates as any other pull
 request. A pull request into `main` needs one approval from a code owner listed in `.github/CODEOWNERS`; a push after
 an approval dismisses it, the most recent push must be approved by someone other than its pusher, and every review
-thread must be resolved. The ruleset "Protect Main" holds this as its `pull_request` rule (one approving review,
+thread must be resolved. The ruleset "Main" holds this as its `pull_request` rule (one approving review,
 `require_code_owner_review`, `dismiss_stale_reviews_on_push`, `require_last_push_approval`,
 `required_review_thread_resolution`, squash as the only allowed merge method); merge commits and rebase merges are also
 off in the repository settings, and a merged branch is deleted. The ruleset refuses deletion, direct pushes, force pushes

@@ -3,7 +3,7 @@
 # sidecar sits on the raw-prompt path and its output gates what crosses the
 # LLM wire. Pin-bump procedure: see README.md.
 #
-# onnxruntime powers the default backend (quantized ONNX on CPU — avoids the
+# onnxruntime powers the default backend (FP32 ONNX on CPU — avoids the
 # documented AVX2 "Illegal instruction" hazard of default torch inference).
 # gliner's own transitive deps (torch, transformers, huggingface_hub) come
 # with the gliner pin; the torch path stays available as a fallback backend.

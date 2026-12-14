@@ -357,6 +357,17 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
+## Next release — the Claude CLI profile is always isolated (#2835)
+
+- Every Claude CLI spawn now runs in the isolated profile, also on a macOS
+  keychain login, where `auto` used to keep the inherited home. On such a
+  machine, sign in to the subscription once more in Settings.
+- **`IDARIA_CLI_PROFILE=inherit` is gone and refuses the boot** with
+  `inherit was removed (#2835)`. Remove the setting; `auto` and `isolated`
+  still parse and mean the same. Server images set `CLAUDE_CONFIG_DIR` and
+  are unaffected.
+- No schema change and no new environment variable.
+
 ## Next release — the published image no longer bundles the Claude CLI (#2944)
 
 The `idaria-middleware` image is now built with `INSTALL_SUBSCRIPTION_CLIS=false`

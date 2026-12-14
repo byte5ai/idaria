@@ -45,11 +45,11 @@ id exactly. On `409 runtime.sql_existing_data` the grant dialog (install step an
 summary and an "adopt existing data" checkbox; unticked, the plugin gets no database access. `install.kept_data` is
 answered with a localised confirmation offering "adopt" or "delete first" (which opens the plugin's purge page), and
 `install.kept_data_unreadable` is localised and retryable. The kernel change and the UI pin bump that answers it ship
-in the same release. The plugin page shows the person-data state per table: declared, no person data, undeclared,
-contested. Copy exists for the activation code `person_data_invalid` (with the named problems), for the user-purge
+in the same release. The plugin page shows contested tables; the person-data state per table (declared, no
+person data, undeclared, contested) lives in the purge preview. Copy exists for the activation code `person_data_invalid` (with the named problems), for the user-purge
 warnings `plugin_data_undeclared`, `plugin_count_failed`, `plugin_data_busy`, `plugin_data_declarations_pending`,
 `plugin_ledger_unreadable`, `plugin_evidence_unavailable`, for `plugin_data.declarations_pending`, and for the
-`evidence` of includable entries. Known deviation: see [#2927](https://github.com/byte5ai/idaria/issues/2927).
+`evidence` of includable entries.
 *Source: ADR 0425; ADR 0426; ADR 0441.*
 
 <a id="wui-20"></a>**WUI-20** — A setup field of type `mcp_server` is a picker of connected servers, narrowed to the

@@ -32,6 +32,7 @@ import type {
 import { localizedTextProblem, resolveLocalizedText } from './localizedText.js';
 import { applyTextSlots, extractTextSlotRefs, TEXT_SLOT_PREFIX } from './textSlots.js';
 import { retiredManifestNameErrors } from './retiredNames.js';
+import { VALUE_SLOT_PREFIX } from './templateValueSlots.js';
 import { validate } from './validate.js';
 
 export { resolveLocalizedText } from './localizedText.js';
@@ -275,6 +276,10 @@ export function checkTemplateManifest(
   // ADR 0463 — `slots.roles` is a retired spelling; say so by name.
   errors.push(...retiredManifestNameErrors(manifest));
 
+  // #2892 (CON-37) — value slots are not implemented: refuse the declaration and
+  // every token, so a manifest cannot carry one that nothing would substitute.
+  errors.push(...valueSlotErrors(manifest));
+
   const graphResult = validate(manifest.graph);
   errors.push(...graphResult.errors);
   // On a shape failure the graph cannot be walked structurally — slot checks would be noise.
@@ -432,6 +437,47 @@ export function checkTemplateManifest(
   }
 
   return { ok: errors.length === 0, errors };
+}
+
+/** Every string in `value` (deep) that names a value slot token. */
+function valueSlotTokens(value: unknown): string[] {
+  // An explicit stack, not recursion: the scan runs before the shape check, and
+  // deeply nested input must not exhaust the call stack (the checker never throws).
+  const found: string[] = [];
+  const pending: unknown[] = [value];
+  while (pending.length > 0) {
+    const current = pending.pop();
+    if (typeof current === 'string') {
+      if (current.includes(VALUE_SLOT_PREFIX)) found.push(current);
+    } else if (typeof current === 'object' && current !== null) {
+      // Children in reverse, so tokens are reported in document order.
+      const children = Array.isArray(current) ? current : Object.values(current);
+      for (let i = children.length - 1; i >= 0; i--) pending.push(children[i]);
+    }
+  }
+  return found;
+}
+
+/** #2892 — `slots.values` and `slot:value:<key>` are refused until value slots are built. */
+function valueSlotErrors(manifest: TemplateManifest): ValidationError[] {
+  const errors: ValidationError[] = [];
+  const slots: unknown = (manifest as { slots?: unknown }).slots;
+  if (typeof slots === 'object' && slots !== null && (slots as Record<string, unknown>)['values'] !== undefined) {
+    errors.push({
+      code: 'template_value_slots_unsupported',
+      message: "template manifest declares 'slots.values'; value slots are not supported yet, so remove them and use a fixed value",
+      nodeIds: [],
+    });
+  }
+  const tokens = [...new Set(valueSlotTokens((manifest as { graph?: unknown }).graph))];
+  if (tokens.length > 0) {
+    errors.push({
+      code: 'template_value_slots_unsupported',
+      message: `graph names value slot token(s) (${tokens.map((t) => JSON.stringify(t.slice(0, 80))).join(', ')}); value slots are not supported yet, so use a fixed value`,
+      nodeIds: [],
+    });
+  }
+  return errors;
 }
 
 /** Slug a concrete ref value into a slot key: lowercase, `[a-z0-9]+` runs kept,

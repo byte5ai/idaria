@@ -126,6 +126,11 @@ Grenzen wie für `integration` (dort ausführlicher):
 - **`directoryPeople@1` (ADR-0416):** `optional_requires: [directoryPeople@^1]`
   plus `permissions.directory: { resolve: [email] }`; bestätigt Adressen, listet
   nichts, Antwort nur Ids. Absender des Turns über `currentTurnPerson()`.
+- **`adminDirectSend@1` (ADR-0420):** `permissions.direct_messages: { channels,
+  reason }`, Grant durch den Administrator. Empfänger und Text kommen nie aus
+  der Ausgabe eines Modells oder eines Agent-Schritts: Empfänger aus dem
+  angebundenen System und dem Verzeichnis, Text aus Vorlagen des
+  Administrators und diesen Daten.
 - **`graphPool` (ADR-0255):** nur mit `permissions.sql` und Administrator-Grant,
   und nur für die eigenen Tabellen; Kernel-Tabellen wirft `SqlTableRefusedError`.
 - **Kernel-Capabilities ohne Agent (ADR-0407):** `permissions.kernel_capabilities`

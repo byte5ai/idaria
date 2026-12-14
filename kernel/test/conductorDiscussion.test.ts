@@ -201,15 +201,30 @@ const IDENTITIES: Record<string, string> = {
   accounting: '28:bbbbbbbb-5555-6666-7777-888888888888',
 };
 
-function serviceHarness(existing?: EphemeralAttachment, identities: Record<string, string> = IDENTITIES) {
+function serviceHarness(
+  existing?: EphemeralAttachment,
+  identities: Record<string, string> = IDENTITIES,
+  presentBotKeys?: (channelType: string, chatId: string) => Promise<readonly string[]>,
+  opts: { bindTakes?: boolean; startFails?: boolean } = {},
+) {
   const created: unknown[] = [];
   const attached: unknown[] = [];
   const pending: unknown[] = [];
+  const deleted: string[] = [];
+  /** Order of side effects: the bind must precede the run start (#2880). */
+  const events: string[] = [];
   const service = new ConductorDiscussionService({
     identityFor: (slug) => (identities[slug] ? { channelKey: identities[slug] } : undefined),
+    ...(presentBotKeys ? { presentBotKeys } : {}),
     ephemeralRuns: {
-      createEphemeralRun: async (input: unknown) => {
+      createEphemeralRun: async (
+        input: unknown,
+        options?: { beforeStart?: (workflowId: string, expiresAt: Date) => Promise<void> },
+      ) => {
         created.push(input);
+        await options?.beforeStart?.('wf-1', new Date(Date.now() + 3600_000));
+        if (opts.startFails) throw new Error('drive crashed');
+        events.push('run-started');
         return {
           runId: 'run-1',
           workflowId: 'wf-1',
@@ -224,13 +239,17 @@ function serviceHarness(existing?: EphemeralAttachment, identities: Record<strin
         pending.push(input);
         return {} as EphemeralAttachment;
       },
-      attachToWorkflow: async (input: unknown) => {
+      attachToWorkflow: async (input: { workflowId: string }) => {
         attached.push(input);
-        return undefined;
+        events.push(`bound:${input.workflowId}`);
+        return opts.bindTakes === false ? undefined : ({ id: 'att-1' } as EphemeralAttachment);
+      },
+      delete: async (id: string) => {
+        deleted.push(id);
       },
     } as never,
   });
-  return { service, created, attached, pending };
+  return { service, created, attached, pending, deleted, events };
 }
 
 const start = {
@@ -265,6 +284,24 @@ describe('ConductorDiscussionService', () => {
     assert.equal(attached.length, 1);
   });
 
+  it('#2880 — binds the floor to its own workflow before the run starts', async () => {
+    const { service, events } = serviceHarness();
+    await service.start(start);
+    assert.deepEqual(events, ['bound:wf-1', 'run-started']);
+  });
+
+  it('#2880 — refuses the start when the bind does not take, and starts no run', async () => {
+    const { service, events } = serviceHarness(undefined, IDENTITIES, undefined, { bindTakes: false });
+    await assert.rejects(() => service.start(start), { name: 'DiscussionChatBusyError' });
+    assert.deepEqual(events, ['bound:wf-1']);
+  });
+
+  it('#2880 — releases the bound floor when the run fails to start', async () => {
+    const { service, deleted } = serviceHarness(undefined, IDENTITIES, undefined, { startFails: true });
+    await assert.rejects(() => service.start(start), /drive crashed/);
+    assert.deepEqual(deleted, ['att-1']);
+  });
+
   it('refuses a chat already attached to another workflow', async () => {
     const { service, created } = serviceHarness({
       id: 'a',
@@ -290,6 +327,81 @@ describe('ConductorDiscussionService', () => {
     // Refused BEFORE any side effect: no floor claimed, no run started.
     assert.deepEqual(pending, []);
     assert.deepEqual(created, []);
+  });
+
+  it('#2881 — REFUSES to start when a participant\'s bot is not in the chat', async () => {
+    const seen: string[] = [];
+    const { service, created, pending } = serviceHarness(undefined, IDENTITIES, async (channelType, chatId) => {
+      seen.push(`${channelType}/${chatId}`);
+      return [IDENTITIES.hr!];
+    });
+    await assert.rejects(() => service.start(start), (err: Error) => {
+      assert.equal(err.name, 'DiscussionAgentNotPresentError');
+      assert.match(err.message, /accounting/);
+      return true;
+    });
+    assert.deepEqual(seen, ['teams/conv-1']);
+    assert.deepEqual(pending, []);
+    assert.deepEqual(created, []);
+  });
+
+  it('#2881 — a failed presence lookup refuses the start', async () => {
+    const { service, created } = serviceHarness(undefined, IDENTITIES, async () => {
+      throw new Error('db down');
+    });
+    await assert.rejects(() => service.start(start), { name: 'DiscussionAgentNotPresentError' });
+    assert.deepEqual(created, []);
+  });
+
+  it('#2881 — starts when every participant\'s bot is in the chat', async () => {
+    const { service } = serviceHarness(undefined, IDENTITIES, async () => [
+      IDENTITIES.accounting!.toUpperCase(),
+      IDENTITIES.hr!,
+    ]);
+    assert.equal((await service.start(start)).runId, 'run-1');
+  });
+
+  it('resolves each identity for this chat, so a default bot bound to the chat speaks for its agent', async () => {
+    const DEFAULT_BOT = '28:dddddddd-0000-0000-0000-000000000000';
+    const asked: string[] = [];
+    const service = new ConductorDiscussionService({
+      // `hr` speaks through the default bot only where the chat binds it to hr.
+      identityFor: (slug, _channelType, chatId) => {
+        asked.push(`${slug}@${String(chatId)}`);
+        if (slug === 'accounting') return { channelKey: IDENTITIES.accounting! };
+        return chatId === 'conv-1' ? { channelKey: DEFAULT_BOT } : undefined;
+      },
+      presentBotKeys: async () => [DEFAULT_BOT, IDENTITIES.accounting!],
+      ephemeralRuns: {
+        createEphemeralRun: async (_input: unknown, options?: { beforeStart?: (id: string, at: Date) => Promise<void> }) => {
+          await options?.beforeStart?.('wf-1', new Date(Date.now() + 3600_000));
+          return { runId: 'run-1', workflowId: 'wf-1', workflowSlug: 'eph', expiresAt: new Date(Date.now() + 3600_000).toISOString() };
+        },
+      } as never,
+      attachments: {
+        getByChat: async () => undefined,
+        upsertPending: async () => ({}) as EphemeralAttachment,
+        attachToWorkflow: async () => ({ id: 'att-1' }) as EphemeralAttachment,
+        delete: async () => undefined,
+      } as never,
+    });
+    assert.equal((await service.start(start)).runId, 'run-1');
+    assert.ok(asked.length > 0 && asked.every((a) => a.endsWith('@conv-1')), asked.join(', '));
+  });
+
+  it('#2881 — an agent speaking through the configured default bot counts as present when that bot is', async () => {
+    const DEFAULT_BOT = '28:dddddddd-0000-0000-0000-000000000000';
+    // `hr` has no bot of its own; its speaking identity is the default bot.
+    const viaDefault = { hr: DEFAULT_BOT, accounting: IDENTITIES.accounting! };
+    const present = serviceHarness(undefined, viaDefault, async () => [DEFAULT_BOT, IDENTITIES.accounting!]);
+    assert.equal((await present.service.start(start)).runId, 'run-1');
+    // ...and is refused when the default bot is not in the chat.
+    const absent = serviceHarness(undefined, viaDefault, async () => [IDENTITIES.accounting!]);
+    await assert.rejects(() => absent.service.start(start), (err: Error) => {
+      assert.equal(err.name, 'DiscussionAgentNotPresentError');
+      assert.match(err.message, /'hr'/);
+      return true;
+    });
   });
 
   it('refuses when neither participant has a bot', async () => {
