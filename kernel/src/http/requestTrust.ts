@@ -109,13 +109,18 @@ export function parseTrustedProxies(raw: string): TrustedProxySetting {
   );
 }
 
-/** Boolean form for the zod schema, so a bad value is a config error, not a throw. */
-export function isTrustedProxyList(raw: string): boolean {
+/**
+ * Why the value is refused, or `undefined` when it is accepted. The config
+ * schema reports this text, so the boot error names the actual cause (a hop
+ * count, a /0 block, too many entries, a malformed entry) rather than one
+ * message for all of them (AUT-40, #2969).
+ */
+export function trustedProxyListProblem(raw: string): string | undefined {
   try {
     parseTrustedProxies(raw);
-    return true;
-  } catch {
-    return false;
+    return undefined;
+  } catch (err) {
+    return err instanceof Error ? err.message : String(err);
   }
 }
 
