@@ -225,6 +225,12 @@ export function createRoutineTriggerScheduler(deps: RoutineTriggerDeps): Routine
   };
 
   return {
+    checkSchedule(cron: string, opts?: { readonly timeZone?: string }): void {
+      const min = deps.limits().minIntervalSeconds;
+      const check = checkCronSchedule(cron, opts?.timeZone ?? UTC_ZONE, clock(), { minGapSeconds: min });
+      if (!check.ok) throw new RoutineScheduleRefusedError(check.code, check.message);
+    },
+
     register(_agentId: string, spec: JobSpec, handler: JobHandler, opts?: { readonly timeZone?: string }): () => void {
       const routineId = spec.name;
       const cron = 'cron' in spec.schedule ? spec.schedule.cron : undefined;

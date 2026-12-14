@@ -829,7 +829,29 @@ describe('RoutineRunner — a resume that overlaps a pause step', () => {
   });
 });
 
+describe('RoutineRunner — a resume inside a step with a refused pattern', () => {
+  it('fails the step, so the routine stays paused instead of active and never armed', async () => {
+    const h = makeHarness();
+    const r = await h.runner.createRoutine(baseInput);
+    await h.runner.pauseRoutine(r.id, OWNER_SCOPE);
+    const scheduler = h.scheduler as StubScheduler & { checkSchedule?: (cron: string) => void };
+    scheduler.checkSchedule = () => {
+      throw new Error('the pattern runs more often than allowed');
+    };
+    const paused = structuredClone(h.store.rows.get(r.id));
+    await assert.rejects(
+      inMemoryTransaction(() => () => {
+        if (paused) h.store.rows.set(r.id, paused);
+      })((tx) => h.runner.resumeRoutine(r.id, OWNER_SCOPE, tx)),
+      /more often than allowed/,
+    );
+    assert.equal(h.store.rows.get(r.id)?.status, 'paused');
+    assert.equal(h.scheduler.list().length, 0);
+  });
+});
+
 describe('RoutineRunner — run-once delivery path', () => {
+
   it('invokes the agent runtime and forwards the answer to the sender', async () => {
     const stub = makeStubAgentRuntime({ answerText: 'cron output' });
     const sender = new StubSender();

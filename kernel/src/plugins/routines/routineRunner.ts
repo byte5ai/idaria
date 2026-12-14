@@ -69,6 +69,8 @@ export interface JobSchedulerLike {
     /** #1743 — the zone the cron pattern is evaluated in (ADR 0240); absent = UTC. */
     opts?: { readonly timeZone?: string },
   ): () => void;
+  /** Throws what `register` would throw for this pattern, and changes nothing. */
+  checkSchedule?(cron: string, opts?: { readonly timeZone?: string }): void;
   stopForPlugin(agentId: string): void;
 }
 
@@ -865,6 +867,9 @@ export class RoutineRunner {
     );
     if (!updated) throw new RoutineNotFoundError(id);
     if (alreadyRunning && !(updated.until && updated.until.getTime() <= Date.now())) return updated;
+    // Arming follows the commit, where a refused pattern could only be
+    // logged: the step fails on it instead and the routine stays paused.
+    if (tx) this.scheduler.checkSchedule?.(updated.cron, updated.timezone ? { timeZone: updated.timezone } : {});
     // #2082 — resuming a routine past its deadline is its owner's choice to
     // go on: a new period starts when it is scheduled.
     if (updated.until && updated.until.getTime() <= Date.now()) {
