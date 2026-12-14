@@ -38,8 +38,13 @@ daily at 03:00 (process-local time) and on demand compares each profile's deploy
 stores a score between 0 and 1 and the diverged assets; a profile without a deploy-ready snapshot is skipped and one
 failure does not stop the others. Known deviation: see [#2870](https://github.com/byte5ai/idaria/issues/2870). The subsystem needs Postgres (both series run on
 the graph pool). Accepted: up to 50 MB per snapshot with no retention; one health row per profile per day;
-`is_deploy_ready` is a boolean.
-*Source: ADR 0122.*
+`is_deploy_ready` is a boolean. Each administrator change is one step with its audit row ([AUT-59](auth-api.md#aut-59)):
+`profile_snapshot.create` commits inside the snapshot's transaction (an existing snapshot writes none), mark-deploy-ready
+with its flag, and a rollback's `agent.md` writes, knowledge writes and deletes with `profile_snapshot.rollback`; a
+Builder draft's spec and slots (their own store) are written only after that commit. A bundle import writes `agent.md`
+and the knowledge files as one step; a draft it created is removed again when that step fails.
+*Source: ADR 0122; ADR 0481.*
+Tested by: `test/profilesSnapshotsRouter.test.ts` › rollback: a failing audit row answers 500, the live state and the draft stay as they were
 
 ## The scratch store
 

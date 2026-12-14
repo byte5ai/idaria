@@ -31,6 +31,8 @@ import {
 } from '../src/profileSnapshots/snapshotService.js';
 import type { LiveProfileStorageService } from '../src/profileStorage/liveProfileStorageService.js';
 import { signIn } from './_helpers/requestIdentity.js';
+import { inMemoryTransaction } from './_helpers/inMemoryTransaction.js';
+import type { Transaction } from '../src/platform/transaction.js';
 
 /**
  * Phase 2.2-D — HTTP routes for profile snapshots.
@@ -51,10 +53,11 @@ interface AuditCapture {
   entries: AuditEntryInput[];
 }
 
-function makeAuditStub(): { log: { record: (e: AuditEntryInput) => Promise<void>; list: () => Promise<[]> }; capture: AuditCapture } {
+function makeAuditStub(fail = false): { log: { record: (e: AuditEntryInput) => Promise<void>; list: () => Promise<[]> }; capture: AuditCapture } {
   const capture: AuditCapture = { entries: [] };
   const log = {
     record: async (e: AuditEntryInput) => {
+      if (fail) throw new Error('admin_audit is unwritable');
       capture.entries.push(e);
     },
     list: async () => [],
@@ -141,13 +144,17 @@ function makeSnapshotStub(cfg: SnapshotStubConfig): SnapshotService {
           wasExisting: true,
         };
       }
-      return {
+      const created: CreateSnapshotResult = {
         snapshotId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
         bundleHash: 'h'.repeat(64),
         bundleSizeBytes: 200,
         createdAt: new Date('2026-05-08T10:00:00Z'),
         wasExisting: false,
       };
+      // The real service calls this inside the transaction of the new rows.
+      const tx = { db: {}, afterCommit: (fn: () => void) => fn() } as unknown as Transaction;
+      await input.onCreated?.(created, tx);
+      return created;
     },
     async listSnapshots(): Promise<SnapshotSummary[]> {
       if (!cfg.detail) return [];
@@ -288,11 +295,23 @@ async function startHarness(opts: {
   rollbackKnowledge?: Array<{ filename: string; content: Buffer }>;
   draftStore?: DraftStore;
   onDraftRestored?: (userEmail: string, draftId: string) => void;
+  /** ADR 0481 — run the steps in a fake transaction; a failing audit row. */
+  inStep?: boolean;
+  failAudit?: boolean;
 }): Promise<Harness> {
   const tmpDir = mkdtempSync(join(tmpdir(), 'snap-routes-'));
   const registry = new InMemoryInstalledRegistry();
-  const audit = makeAuditStub();
+  const audit = makeAuditStub(opts.failAudit === true);
   const stor = makeStorageStub(opts.initialLiveKnowledge);
+  const transaction = inMemoryTransaction(() => {
+    const was = {
+      setAgentMd: [...stor.capture.setAgentMd],
+      setKnowledgeFile: [...stor.capture.setKnowledgeFile],
+      removed: [...stor.capture.removed],
+      liveKnowledge: [...stor.capture.liveKnowledge],
+    };
+    return () => Object.assign(stor.capture, was);
+  });
 
   const router = createProfilesRouter({
     catalog: emptyCatalog,
@@ -312,6 +331,7 @@ async function startHarness(opts: {
     ...(opts.withAudit !== false ? { auditLog: audit.log as never } : {}),
     ...(opts.draftStore ? { draftStore: opts.draftStore } : {}),
     ...(opts.onDraftRestored ? { onDraftRestored: opts.onDraftRestored } : {}),
+    ...(opts.inStep ? { transaction } : {}),
   });
 
   const app = express();
@@ -635,6 +655,88 @@ describe('/api/v1/profiles/:id/snapshot[s] routes', () => {
       await draftStore.close();
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  describe('ADR 0481 — live-state writes commit with their audit row', () => {
+    it('mark-deploy-ready: a failing audit row answers 500', async () => {
+      const detail = makeDetail();
+      const local = await startHarness({ detail, inStep: true, failAudit: true });
+      const errors = console.error;
+      console.error = () => {};
+      try {
+        const res = await fetch(
+          `${local.baseUrl}/api/v1/profiles/demo-bot/snapshots/${detail.snapshotId}/mark-deploy-ready`,
+          { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' },
+        );
+        assert.equal(res.status, 500);
+      } finally {
+        console.error = errors;
+        await local.close();
+      }
+    });
+
+    it('rollback: a failing audit row answers 500, the live state and the draft stay as they were', async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'snap-draft-'));
+      const draftStore = new DraftStore({ dbPath: join(dir, 'd.db') });
+      await draftStore.open();
+      const draft = await draftStore.create('op@example.com', 'Weather');
+      await draftStore.update('op@example.com', draft.id, {
+        spec: { ...draft.spec, description: 'after snapshot' },
+      });
+      const detail = { ...makeDetail(), profileId: draft.id };
+      const restored: string[] = [];
+      const local = await startHarness({
+        detail,
+        draftStore,
+        inStep: true,
+        failAudit: true,
+        initialLiveKnowledge: ['stale.md'],
+        onDraftRestored: (u, d) => restored.push(`${u}/${d}`),
+        rollbackKnowledge: [
+          {
+            filename: 'knowledge/spec.json',
+            content: Buffer.from(JSON.stringify({ ...draft.spec, description: 'at snapshot' })),
+          },
+          { filename: 'knowledge/style.md', content: Buffer.from('s', 'utf8') },
+        ],
+      });
+      const errors = console.error;
+      console.error = () => {};
+      try {
+        const res = await fetch(
+          `${local.baseUrl}/api/v1/profiles/${draft.id}/rollback/${detail.snapshotId}`,
+          { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' },
+        );
+        assert.equal(res.status, 500);
+        assert.deepEqual(local.storage.setAgentMd, []);
+        assert.deepEqual(local.storage.liveKnowledge, ['stale.md']);
+        const after = await draftStore.findById(draft.id);
+        assert.equal(after!.spec.description, 'after snapshot');
+        assert.deepEqual(restored, []);
+      } finally {
+        console.error = errors;
+        await local.close();
+        await draftStore.close();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it('snapshot: the audit row is written inside the service\'s transaction', async () => {
+      const local = await startHarness({ failAudit: true });
+      const errors = console.error;
+      console.error = () => {};
+      try {
+        const res = await fetch(`${local.baseUrl}/api/v1/profiles/demo-bot/snapshot`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}',
+        });
+        assert.equal(res.status, 500);
+      } finally {
+        console.error = errors;
+        await local.close();
+      }
+    });
   });
 
   it('GET /:id/diff parses live + snapshot sides via query params', async () => {

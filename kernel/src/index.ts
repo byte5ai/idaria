@@ -9200,6 +9200,8 @@ async function main(): Promise<void> {
       ...(snapshotService ? { snapshotService } : {}),
       ...(graphPool && snapshotService ? { driftSweepPool: graphPool } : {}),
       ...(adminAudit ? { auditLog: adminAudit } : {}),
+      // ADR 0481 — live-state writes commit with their audit row.
+      ...(graphPool ? { transaction: transactionRunner(graphPool) } : {}),
       // Phase 2.4 — Profile-Bundle import (OB-66). DraftStore is always
       // present; uploadedPackageStore is the catalog-of-uploads index.
       // packageUploadService is required only when bundles vendor plugins

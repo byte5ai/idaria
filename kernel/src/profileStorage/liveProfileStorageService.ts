@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { Pool } from 'pg';
 
 import type { InstalledRegistry } from '../plugins/installedRegistry.js';
+import type { Transaction } from '../platform/transaction.js';
 
 /**
  * Live (administrator-edited) state of a profile's free-form artefacts: the
@@ -105,9 +106,9 @@ export class LiveProfileStorageService {
 
   // ── agent.md ───────────────────────────────────────────────────────────
 
-  async getAgentMd(profileId: string): Promise<AgentMdRecord | null> {
+  async getAgentMd(profileId: string, tx?: Transaction): Promise<AgentMdRecord | null> {
     assertProfileId(profileId);
-    const res = await this.deps.pool.query<{
+    const res = await (tx?.db ?? this.deps.pool).query<{
       content: Buffer;
       sha256: string;
       size_bytes: number;
@@ -134,13 +135,14 @@ export class LiveProfileStorageService {
     profileId: string,
     content: Buffer,
     updatedBy: string,
+    tx?: Transaction,
   ): Promise<AgentMdRecord> {
     assertProfileId(profileId);
     assertSize(content);
     assertActor(updatedBy);
     const sha256 = sha256Hex(content);
     const sizeBytes = content.byteLength;
-    const res = await this.deps.pool.query<{ updated_at: Date }>(
+    const res = await (tx?.db ?? this.deps.pool).query<{ updated_at: Date }>(
       `INSERT INTO profile_agent_md
          (profile_id, content, sha256, size_bytes, updated_at, updated_by)
        VALUES ($1, $2, $3, $4, now(), $5)
@@ -164,9 +166,9 @@ export class LiveProfileStorageService {
 
   // ── knowledge/* ────────────────────────────────────────────────────────
 
-  async listKnowledge(profileId: string): Promise<KnowledgeFileSummary[]> {
+  async listKnowledge(profileId: string, tx?: Transaction): Promise<KnowledgeFileSummary[]> {
     assertProfileId(profileId);
-    const res = await this.deps.pool.query<{
+    const res = await (tx?.db ?? this.deps.pool).query<{
       filename: string;
       sha256: string;
       size_bytes: number;
@@ -221,6 +223,7 @@ export class LiveProfileStorageService {
     filename: string,
     content: Buffer,
     updatedBy: string,
+    tx?: Transaction,
   ): Promise<KnowledgeFileSummary> {
     assertProfileId(profileId);
     assertFilename(filename);
@@ -228,7 +231,7 @@ export class LiveProfileStorageService {
     assertActor(updatedBy);
     const sha256 = sha256Hex(content);
     const sizeBytes = content.byteLength;
-    const res = await this.deps.pool.query<{ updated_at: Date }>(
+    const res = await (tx?.db ?? this.deps.pool).query<{ updated_at: Date }>(
       `INSERT INTO profile_knowledge_file
          (profile_id, filename, content, sha256, size_bytes, updated_at, updated_by)
        VALUES ($1, $2, $3, $4, $5, now(), $6)
@@ -253,10 +256,11 @@ export class LiveProfileStorageService {
   async removeKnowledgeFile(
     profileId: string,
     filename: string,
+    tx?: Transaction,
   ): Promise<{ removed: boolean }> {
     assertProfileId(profileId);
     assertFilename(filename);
-    const res = await this.deps.pool.query(
+    const res = await (tx?.db ?? this.deps.pool).query(
       `DELETE FROM profile_knowledge_file
         WHERE profile_id = $1 AND filename = $2`,
       [profileId, filename],
