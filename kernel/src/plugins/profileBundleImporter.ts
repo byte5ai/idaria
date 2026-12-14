@@ -5,7 +5,7 @@ import path from 'node:path';
 import { parse as parseYaml } from 'yaml';
 
 import type { PluginCatalog } from './manifestLoader.js';
-import type { PackageUploadService } from './packageUploadService.js';
+import type { IngestFailure, PackageUploadService } from './packageUploadService.js';
 import {
   computeBundleHash,
   ProfileBundleManifestSchema,
@@ -87,6 +87,14 @@ export interface ImportFailure {
   code: ImportErrorCode;
   message: string;
   details?: unknown;
+  /**
+   * #2790 — the ingest pipeline refused a vendored plugin. The route answers
+   * with this refusal's own status (409/413/422) and body, the same as every
+   * other door into the ingest (ADR 0048), instead of the bundle code.
+   */
+  ingestFailure?: IngestFailure;
+  /** The bundle pin the ingest refused, so the caller knows which one to fix. */
+  refusedPin?: { readonly id: string; readonly version: string };
 }
 
 export type ImportResult = ImportSuccess | ImportFailure;
@@ -433,10 +441,17 @@ export class ProfileBundleImporter {
         allowDowngrade: true,
       });
       if (!ingestResult.ok) {
-        return fail(
-          'bundle.vendored_install_failed',
-          `ingest failed for ${pin.id}@${pin.version}: ${ingestResult.code} — ${ingestResult.message}`,
+        this.log(
+          `[bundle] vendored ${pin.id}@${pin.version} refused by ingest: ${ingestResult.code} — ${ingestResult.message}`,
         );
+        return {
+          ...fail(
+            'bundle.vendored_install_failed',
+            `ingest failed for ${pin.id}@${pin.version}: ${ingestResult.code} — ${ingestResult.message}`,
+          ),
+          ingestFailure: ingestResult,
+          refusedPin: { id: pin.id, version: pin.version },
+        };
       }
       return {
         ok: true,
