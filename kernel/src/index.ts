@@ -9531,11 +9531,16 @@ async function main(): Promise<void> {
       await builderBuildQueue.drain(1_500).catch(() => {
         // best-effort
       });
-      await previewCache.closeAll();
       // Issue #563 — terminate pooled MCP connections; for stdio servers those
-      // are child processes that would otherwise outlive the kernel.
-      await runtimeMcpManager?.closeAll();
-      await closeAdminMcpPool?.();
+      // are child processes that would otherwise outlive the kernel. #2903 —
+      // the runtime pool, the admin router's pool and the preview cache close
+      // side by side: a runtime connection still being set up must not hold
+      // the other closes past the shutdown deadline.
+      await Promise.allSettled([
+        previewCache.closeAll(),
+        runtimeMcpManager?.closeAll(),
+        closeAdminMcpPool?.(),
+      ]);
       previewSecretBuffer.clear();
       // Wake any pending ask_user_choice promises so the turns waiting
       // on them resolve before we close the DB.
