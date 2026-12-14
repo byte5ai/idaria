@@ -36,6 +36,7 @@ import type { DirectMessageGrantStore } from '../channels/adminDirectSend/grantS
 import { cleanUpBindings, type AccessScopeGrantStore } from '../accessScopes/accessScopeGrantStore.js';
 import type { AdminAuditLog } from '../auth/adminAuditLog.js';
 import type { PluginKernelCapabilityGrantStore } from '../platform/pluginKernelCapabilityGrantStore.js';
+import { MAX_DECLARED_PUBLIC_PATHS } from '../platform/publicPathGrants.js';
 import type { PluginSandboxTeardown } from '../platform/pluginSandboxTeardown.js';
 import { kernelCapabilityGrantId } from '@idaria/orchestrator';
 import { pruneMcpToolGrantsForVersion, type PluginMcpToolGrantStore } from './pluginMcpToolGrants.js';
@@ -413,6 +414,23 @@ export class PackageUploadService {
           compat_core: coreRefusal.compat_core,
           host_plugin_api: coreRefusal.host_plugin_api,
         });
+      }
+
+      // --- 5b'. At most 16 public paths (PLG-46, #2796) ---------------------
+      // The catalog keeps only the first 16 entries; refusing here means a
+      // package never loads with part of its declaration silently gone.
+      const declaredPublicPaths = (entry.manifest as { permissions?: { public_paths?: unknown } } | undefined)
+        ?.permissions?.public_paths;
+      if (Array.isArray(declaredPublicPaths) && declaredPublicPaths.length > MAX_DECLARED_PUBLIC_PATHS) {
+        log(
+          `[upload] ${plugin.id}: refused — permissions.public_paths declares ${String(declaredPublicPaths.length)} entries (max ${String(MAX_DECLARED_PUBLIC_PATHS)})`,
+        );
+        return fail(
+          'package.public_paths_too_many',
+          `permissions.public_paths declares ${String(declaredPublicPaths.length)} entries; at most ${String(MAX_DECLARED_PUBLIC_PATHS)} are allowed.`,
+          { field: 'permissions.public_paths' },
+          { count: String(declaredPublicPaths.length), max: String(MAX_DECLARED_PUBLIC_PATHS) },
+        );
       }
 
       // --- 5c. Agent/plugin boundary (spec 2042 §5.10) ---------------------

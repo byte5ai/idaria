@@ -33,10 +33,20 @@ Tested by: none for PKCE and `state`, and for the enable audit row
 for `local`, the IdP's stable id for OIDC (Entra: `oid`); the same person through two providers is two rows, with no
 linking between sign-in providers; the session carries `provider` and `sub`. `ADMIN_ALLOWED_EMAILS` (environment,
 not vault) gates every provider except `local`: at sign-in an address off the list gets `401 auth.unknown_user`, no
-`users` row and no session; on every later evaluation `403 auth.not_whitelisted`. Known deviation: see [#2839](https://github.com/byte5ai/idaria/issues/2839).
+`users` row and no session; on every later evaluation `403 auth.not_whitelisted`.
+Two address rules. A new `local` account (admin create, setup wizard, `ADMIN_BOOTSTRAP_EMAIL` seed) needs
+`isValidNewLoginEmail`: a domain of at least two dot-separated labels of letters, digits and hyphens (1 to 63
+characters, no hyphen at an edge), the last one at least two characters and not a number; a dotless domain, a bare IP
+and an IP literal get `400 admin_users.invalid_email` / `400 auth.setup_invalid_email`, and the seed falls back to the
+wizard. A stored address is read with the structural `isValidLoginEmail` (graph `ChannelIdentity`, login-failure
+audit), and sign-in checks no format, so an existing account with a dotless domain keeps signing in and keeps its
+identity.
 One role: `UserRole` is the literal `'admin'` (column default and CHECK); every signed-in account can create users,
-mint API keys, read the audit trail and use the danger zone; an unsupported role is refused (400). Guard rails are
-structural: an administrator cannot disable or delete their own row (`409 admin_users.self_lockout`). An API key never fills
+mint API keys, read the audit trail and use the danger zone; an unsupported role is refused (400), and so is a body
+field the user create or update route does not support (`400 admin_users.unknown_field`, nothing written). Guard rails are
+structural: an administrator cannot disable or delete their own row (`409 admin_users.self_lockout`). Creating a
+`local` account whose address exists answers `409 admin_users.email_in_use`, also for the request that loses a
+concurrent create on the identity indexes of `users`; any other unique violation stays an error. An API key never fills
 `req.session`. Accepted by the maintainers: no least privilege among administrators (the audit trail is the only control);
 one person with a local and an Entra account has two identities; code assuming "session ⇒ admin" must be found again
 when roles arrive.
@@ -45,7 +55,13 @@ Tested by: `test/auth/userStoreUpsert.test.ts` › treats different providers as
 Tested by: `test/auth/localPasswordProvider.test.ts` › returns success on correct credentials with normalised email
 Tested by: `test/auth/allowListEveryProvider.test.ts` › exempts only local accounts · refuses a new provider whose address is not on the allow-list (403) · keeps refusing an unlisted entra session and admitting a local one · applies the same rule in evaluateSessionToken · writes no users row and mints no session for an address off the allow-list
 Tested by: `test/auth/entraProviderRevalidate.test.ts` › denies an email that has left the whitelist
-Tested by: `test/auth/adminUsersRoute.test.ts` › PATCH /:id refuses an unsupported role with 400 · PATCH /:id still accepts role "admin" and a valid status · PATCH /:id refuses to disable yourself with 409 self_lockout · DELETE /:id refuses self-delete with 409
+Tested by: `test/auth/adminUsersRoute.test.ts` › PATCH /:id refuses an unsupported role with 400 · POST / refuses fields it does not support with 400 and creates nothing · PATCH /:id refuses an unknown status, a non-string name and unknown fields · PATCH /:id still accepts role "admin" and a valid status · PATCH /:id refuses to disable yourself with 409 self_lockout · DELETE /:id refuses self-delete with 409 · POST / rejects duplicate email with 409 · POST / answers 409 email_in_use when the insert loses a race on ${constraint} · POST / does not turn another unique violation into 409 email_in_use
+Tested by: `test/auth/loginEmail.test.ts` › refuses a dotless domain, which the rule for stored addresses keeps · refuses a bare IP address, an IP literal and characters outside letters, digits and hyphens
+Tested by: `test/auth/adminUsersRoute.test.ts` › POST / refuses an address without a valid domain with 400 admin_users.invalid_email
+Tested by: `test/auth/setupRoute.test.ts` › refuses an address without a valid domain with 400 auth.setup_invalid_email and creates no admin
+Tested by: `test/auth/bootstrap.test.ts` › refuses an address without a valid domain and leaves the wizard open
+Tested by: `test/graphIdentityEmail.test.ts` › keeps the identity of a stored address that a new account could not get
+Tested by: `test/auth/localPasswordProvider.test.ts` › signs in an existing account whose address has a dotless domain
 Tested by: none for "an API key never fills `req.session`"
 
 ## Password policy

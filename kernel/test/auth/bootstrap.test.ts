@@ -309,4 +309,35 @@ describe('runAuthBootstrap', () => {
       assert.equal(store.rows.length, 0);
     }
   });
+
+  it('refuses an address without a valid domain and leaves the wizard open', async () => {
+    for (const bootstrapEmail of ['admin@localhost', 'user@intranet', 'a@10.0.0.1']) {
+      const store = new InMemoryUserStore();
+      const lines: string[] = [];
+      const result = await seedWith({
+        userStore: store,
+        bootstrapEmail,
+        bootstrapPassword: 'long-enough-password-1',
+        bootstrapDisplayName: undefined,
+        log: (line) => lines.push(line),
+      });
+      assert.deepEqual(result, { seeded: false, setupRequired: true, totalUsers: 0 }, bootstrapEmail);
+      assert.equal(store.firstAdminCalls, 0);
+      assert.equal(lines.length, 1);
+      assert.match(lines[0] ?? '', /ADMIN_BOOTSTRAP_EMAIL .* is not a valid email .* falling back to \/setup wizard/);
+    }
+  });
+
+  it('seeds nothing and refuses nothing when an account with a dotless address exists', async () => {
+    const store = new InMemoryUserStore();
+    store.seed('admin@localhost', 'env_seed');
+    const result = await seedWith({
+      userStore: store,
+      bootstrapEmail: 'admin@localhost',
+      bootstrapPassword: 'long-enough-password-1',
+      bootstrapDisplayName: undefined,
+      log: () => {},
+    });
+    assert.deepEqual(result, { seeded: false, setupRequired: false, totalUsers: 1 });
+  });
 });

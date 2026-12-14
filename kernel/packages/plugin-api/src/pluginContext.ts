@@ -205,14 +205,18 @@ export interface PluginContext {
   /** Issue #438 follow-up — kernel-published admin-session verifier. Present
    *  iff the host wires a session-verification backend into
    *  `createPluginContext` (production always does; older kernels or narrow
-   *  test/migration contexts may not). Lets a plugin gate its OWN admin-only
-   *  HTTP surface behind the SAME administrator session cookie the kernel's own
-   *  `requireAuth` middleware checks, WITHOUT re-implementing (and risking
-   *  drifting from) that verification logic. Per {@link RoutesAccessor}'s doc
-   *  comment the kernel does NOT inject auth middleware around a contributed
-   *  router — a plugin whose admin surface needs administrator-only access MUST
-   *  check this itself, and MUST fail closed (refuse to serve, never silently
-   *  mount unauthenticated) when it is undefined. Guard with `if
+   *  test/migration contexts may not). Lets a plugin check the SAME
+   *  administrator session cookie the kernel's own `requireAuth` middleware
+   *  checks, WITHOUT re-implementing (and risking drifting from) that
+   *  verification logic.
+   *
+   *  A route registered with `auth: 'session'` (the default of
+   *  {@link RoutesAccessor}) needs none of this: the kernel gates it with the
+   *  session check itself, before the plugin's router runs. Use
+   *  `adminSession` inside a `'public'` or `'custom'` route that serves an
+   *  administrator-only part, or to name the actor (`sessionPrincipal`) and
+   *  write an audit row. There it MUST fail closed (refuse to serve, never
+   *  serve unauthenticated) when it is undefined. Guard with `if
    *  (ctx.adminSession)`. */
   readonly adminSession?: AdminSessionAccessor;
 

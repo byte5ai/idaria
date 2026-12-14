@@ -21,10 +21,11 @@ is a closed union of dotted verbs; a new event extends the type. Plugins write o
 `PLUGIN_AUDIT_POLICY` admits an action for named plugins and a target shape (`api_key.create|revoke|delete` →
 `@idaria/channel-api`, `api-key:<uuid>`), everything else resolves `false`; the kernel's per-plugin wrapper stamps the
 plugin id last into `before.plugin`/`after.plugin`; each payload is capped at 4,096 bytes of JSON; the actor comes from
-the kernel's session evaluation. Known deviation: see [#2840](https://github.com/byte5ai/idaria/issues/2840).
+the kernel's session evaluation, with the same uuid check (a non-uuid `uid` is dropped, the e-mail kept).
 *Source: ADR 0100.*
 Tested by: `test/auth/adminAuditRoute.test.ts` › takes the users.id from the uid claim and the email · never puts a non-uuid into the id — not the sub, not the KG id · is the system actor without a session · puts only a uuid into the id and keeps any other label as text
 Tested by: `test/auth/requestIdentity.test.ts` › still names the actor of finished work in the audit trail
+Tested by: `test/auth/adminSessionAudit.test.ts` › drops a uid that is not a uuid and keeps the e-mail actor (#2840)
 Tested by: `test/groupChangeAudit775.pg.test.ts` › an email-sub session lands a row (the exact case that used to throw)
 Tested by: `test/webhookChangeAudit1707.test.ts` › an email sub never lands in the uuid id slot · a session uuid is threaded to id, the sub still to email
 Tested by: `test/auth/userStoreFirstAdmin.pg.test.ts` › an env-seeded admin is audited as a system action
@@ -64,11 +65,14 @@ later, has declined; `app.listen` is not used. The terminal handler answers with
 `forbidden`, `not_found`, `method_not_allowed`, `request.unsupported_media_type`) or `request.invalid`; no route →
 `404 not_found`; a declared but ungranted plugin public prefix → `404 public_path.not_granted`; an escaped
 `AccessScopeRequiredError` → `403 access.scope_required`; anything else → `500 internal`, detail in the log only. A
-client error is one `warn` line; when headers were already sent the socket is destroyed. The session gate, the Teams SSO
-gate, the uuid guard and the Conductor routes answer the same shape; new routes use it. A route whose `:id` is a uuid
+client error is one `warn` line; when headers were already sent the socket is destroyed. The session gate, failed
+password sign-ins (one fixed message, never the provider's text), setup and `/me` refusals, the Teams SSO gate, the uuid
+guard and the Conductor routes answer the same shape; new routes use it. Rate-limited and busy sign-ins answer
+`{ code, retry_after_s }` instead. A route whose `:id` is a uuid
 column registers `requireUuidParam('<area>.not_found')` (default 404; Conductor 400). Flags in request text are read with
 `isTruthyFlag`: `1`, `true`, `yes` (trimmed, any case) are on, everything else, arrays included, off; only a route that
-opts in (`allow_downgrade`, `confirm_blueprint`) reads a bare `?flag` as on. Known deviation: see [#2841](https://github.com/byte5ai/idaria/issues/2841).
+opts in (`allow_downgrade`, `confirm_blueprint`, query string only) also reads an empty or whitespace-only value as on
+(`?flag`, `?flag=`, `?flag=%20`), on purpose: the caller still has to name the flag.
 Accepted: many older routes still send `{ error }`; the terminal callback relies on an undeclared Express argument; the
 global JSON parser reads up to 10 MB before any route.
 *Source: ADR 0104; ADR 0424.*
@@ -76,6 +80,7 @@ Tested by: `test/terminalHandler.test.ts` › lets a route mounted after boot an
 Tested by: `test/publicMcp/publicMcpKeyBindingsAdmin.test.ts` › no Cookie header → 401 auth.missing
 Tested by: `test/platform/teamsSsoRouteAuth.test.ts` › ${label} → 401 with the generic body, reason only in the server log
 Tested by: `test/auth/adminUsersRoute.test.ts` › ${method} /:id${suffix} answers 404 admin_users.not_found for a non-UUID id
+Tested by: `test/auth/loginRoute.test.ts` › a disabled account answers invalid_credentials for a wrong password, user_disabled only for the right one
 Tested by: `test/conductorRouteIdGuards.test.ts` › ${method} ${path} answers 400 without touching the store
 Tested by: `test/requestFlags.test.ts` › accepts the spellings a client actually sends · rejects everything that is not consent · rejects non-strings, including the array a repeated parameter produces · treats an empty value as consent only for a bare query flag
 Tested by: none for the `nosniff` header
@@ -86,7 +91,7 @@ Tested by: none for the `nosniff` header
 no `/api/dev` entry, so every `/api/dev/*` request passes the `/api` session gate; no configuration value may turn an
 authenticated surface public. `DEV_ENDPOINTS_ENABLED` (default `false`) decides whether the read-only graph browser
 `/api/dev/graph` is mounted, and on every boot is mirrored into the memory plugins' `dev_memory_endpoints_enabled`, which
-decides `/api/dev/memory`. Known deviation: see [#2842](https://github.com/byte5ai/idaria/issues/2842). Administrator surfaces are not dev scaffolding: KG lifecycle
+decides `/api/dev/memory`. Administrator surfaces are not dev scaffolding: KG lifecycle
 `/api/v1/admin/kg-lifecycle`, priorities `/api/v1/admin/kg-priorities` and plugin domains `/api/admin/domains` mount
 behind the session gate through `mountKnowledgeGraphAdmin`, whose dependencies cannot carry the dev flag; the security
 checklist says so. An address gate covers the whole `/api/dev` prefix ahead of the graph browser and later plugin routes:
@@ -112,9 +117,13 @@ Tested by: `test/sandboxListenGuard.test.ts` › refuses to skip on EPERM when C
 `403 auth.setup_token_invalid`, before the body is validated; no header spelling. The token is `ADMIN_SETUP_TOKEN` (16–512
 characters, empty = unset, never logged; out of range fails the boot), else a generated 24-byte base64url value stored
 set-if-absent in `platform_settings` `auth.setup_token` (shared by replicas and restarts), printed once per boot, deleted
-in the transaction that creates the first administrator; a boot that finds setup done clears a leftover. Nothing opens the
+in the transaction that creates the first administrator; a boot that finds setup done clears a leftover. The process keeps
+the token it read at boot: a generated one until the restart after the first administrator exists, a configured one on
+every boot. Until then a set-up instance answers without the valid token `403`, with it the state's `410`
+(`auth.setup_no_local_provider` without the local provider, else `auth.setup_locked`), and
+`/providers` reports `setup_token_required: true` beside `setup_required: false`. Nothing opens the
 wizard without a token: no bind address, no header, no `PUBLIC_BASE_URL` (the desktop app's exemption went with it,
-ADR 0481). Known deviation: see [#2843](https://github.com/byte5ai/idaria/issues/2843). `resolveSetupState` (`available`,
+ADR 0481). `resolveSetupState` (`available`,
 `disabled_at_boot`, `no_local_provider`, `locked`) is the one source for `setup_required` on `GET /api/v1/auth/providers`
 and for the handler's `410 auth.setup_disabled` / `auth.setup_no_local_provider` / `auth.setup_locked`.
 `createFirstAdmin` runs in one transaction: `lock_timeout` 2 s, `LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE`, count,
@@ -124,7 +133,7 @@ past 2 s is `409 auth.setup_in_progress`; a writer that won first, `410 auth.set
 a slot of the sign-in limiter's capacity (`503 auth.busy` with `Retry-After`). Accepted: a generated token stays in the
 log; log or database readers can finish setup first.
 *Source: ADR 0103; ADR 0481.*
-Tested by: `test/auth/setupRoute.test.ts` › a missing token is refused with 403 before the store is touched or the body is read · a wrong, truncated or non-string token is refused with 403 · the token travels in the body only — a header copy is not a second credential · setupAllowed=false, table emptied since boot: discovery says no setup AND the handler refuses · setupAllowed=false with a user present: 410 auth.setup_locked, not auth.setup_disabled · a user already exists: both report locked, and the fast path answers before the lock · no local provider: discovery says no setup and the handler answers 410 auth.setup_no_local_provider · a writer that won between the fast path and the lock → 410 auth.setup_locked, no session · lock_timeout (55P03) → 409 auth.setup_in_progress, no session · after setup, the right token still cannot create a second admin
+Tested by: `test/auth/setupRoute.test.ts` › a missing token is refused with 403 before the store is touched or the body is read · a wrong, truncated or non-string token is refused with 403 · the token travels in the body only — a header copy is not a second credential · setupAllowed=false, table emptied since boot: discovery says no setup AND the handler refuses · setupAllowed=false with a user present: 410 auth.setup_locked, not auth.setup_disabled · a user already exists: both report locked, and the fast path answers before the lock · no local provider: discovery says no setup and the handler answers 410 auth.setup_no_local_provider · a writer that won between the fast path and the lock → 410 auth.setup_locked, no session · lock_timeout (55P03) → 409 auth.setup_in_progress, no session · after setup, the right token still cannot create a second admin · after setup, the token gate stays: no token is 403, not 410, and discovery still asks for it
 Tested by: `test/auth/setupToken.test.ts` › accepts exactly the expected value · refuses everything else · is base64url, 32 characters, and fresh every call · generated: persists the token, logs it exactly once, and gates the wizard with it · generated: a token another replica already stored wins over this boot’s candidate · generated: a store failure still gates the wizard, with a replica-local token · env: gates with the configured token and never prints it · not needed: clears a token left over from a finished setup · an empty ADMIN_SETUP_TOKEN= line means unset instead of failing boot · a token shorter than 16 characters fails boot and names the variable · a token longer than the matcher accepts fails boot instead of never matching · every open wizard generates a token · a valid token parses through; the dropped desktop flag is ignored, not an error
 Tested by: `test/auth/userStoreFirstAdmin.test.ts` › created: BEGIN → bounded wait → lock → COUNT → INSERT user → audit → token delete → COMMIT · the lock is requested after the wait is bounded and before the emptiness check · not_empty: the COUNT sees a user → ROLLBACK, nothing written · lock timeout: rolls back, releases, and rethrows the 55P03 error
 Tested by: `test/auth/userStoreFirstAdmin.pg.test.ts` › writes the audit row and consumes a persisted setup token in the same transaction · replicas claiming concurrently all end up with the same token · a restart keeps the stored token instead of rotating it · ${N} concurrent calls with distinct emails create exactly one admin · ${N} concurrent calls with the same email: one admin, no unique violation · waits for an uncommitted OIDC first sign-in, then reports not_empty · a lock held past ${FIRST_ADMIN_LOCK_WAIT_MS}ms fails fast with 55P03

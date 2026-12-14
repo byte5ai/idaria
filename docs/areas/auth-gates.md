@@ -36,8 +36,8 @@ and the first-user wizard, bound by HMAC to the verified account and the credent
 the database (`loginAccountKey`: NFKD, combining marks dropped, lower-cased, dotless ı and final ς folded); a local
 sign-in succeeds only for an account whose stored address folds to the key the attempt was counted under. Every
 well-formed attempt that did not prove the password answers `401 auth.invalid_credentials` after one argon2 verify (a
-dummy hash on a miss); `user_disabled` only behind a correct password; a malformed body or an over-long password is
-`invalid_credentials` before the lookup and without argon2. Known deviation: see [#2844](https://github.com/byte5ai/idaria/issues/2844). The first refusal per
+dummy hash on a miss); `user_disabled` only behind a correct password; a malformed body or an over-long password is `invalid_credentials` before the provider's
+lookup and without argon2 (with a device cookie the route may already have read the account's credential epoch). The first refusal per
 scope and client per minute writes one `auth.login_rate_limited` row (without the account), the first failure per pair
 per minute one `auth.login_failed` row; neither records typed text. Accepted: counters live per process (a restart clears
 them, replicas multiply ceilings); under `socket` one sender can hold browsers without a device cookie at the 2-minute
@@ -103,8 +103,9 @@ Tested by: `test/principal.test.ts` › is exactly the two kinds `principal_kind
 statement for a TLS proxy that cannot be named; it governs the cookies and the pairing descriptor's `wss://`/`https://`
 alike. Security decisions never read `req.ip`, `req.ips` or `req.protocol`; the sign-in limiter has its own address
 policy and the dev loopback guard reads the socket peer. Accepted: `PUBLIC_SCHEME=https` (and the UI's
-`WEB_UI_PUBLIC_SCHEME`) cannot be checked, and on plain HTTP every login fails; an alias trusts its whole range; no
-shipped topology names a proxy; `X-Forwarded-Host` stays client-settable on the pairing path, bounded by
+`WEB_UI_PUBLIC_SCHEME`) cannot be checked, and on plain HTTP every login fails; an alias or block trusts its whole
+range, and a compose network block contains the bridge gateway, so it trusts every client on the Docker host (where
+`loopback` does not match a host proxy: it arrives from a bridge address); no shipped topology names a proxy; `X-Forwarded-Host` stays client-settable on the pairing path, bounded by
 `IDARIA_UI_PUBLIC_WS_URL`.
 *Source: ADR 0111.*
 Tested by: `test/http/requestTrust.test.ts` › reads an unset, empty or whitespace value as trusting no hop · accepts `none` as the spelled-out form of the same thing · takes Express's subnet aliases, lower-cased · rejects a hop count, and says why a count is not the fix · rejects `true` — the setting this replaced · rejects a /0 block — it is `trust proxy = true` wearing a netmask · rejects hostnames, junk and a malformed block · rejects a list longer than any shipped topology has hops · is false for the rejected ones, so boot reports a config error · accepts exactly the three modes, trimmed · rejects anything else, so a typo is a boot error and not a silent default

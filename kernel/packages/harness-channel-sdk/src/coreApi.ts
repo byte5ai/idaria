@@ -127,7 +127,13 @@ export interface CoreApi {
   /**
    * Register an HTTP route owned by a specific channel. The core will
    * un-mount it (return 503) when the channel is deactivated, without
-   * restarting the Express app.
+   * restarting the Express app. Needs a verified administrator
+   * session (PLG-48), except on a kernel public path and for a registration on
+   * the kernel's transition list, where the request arrives without one; a
+   * handler there authenticates protected operations itself.
+   *
+   * @deprecated Register routes through `ctx.routes.register` (plugin-api),
+   *   which chooses the auth mode per route. Removed in channel-sdk 1.0.0.
    */
   registerRoute(
     channelId: string,
@@ -140,7 +146,18 @@ export interface CoreApi {
    * Register a complete Express Router under a prefix. Useful for channels
    * that ship multiple endpoints (webhook, callback, file-proxy, …). Same
    * active-flag semantics: deactivating the channel makes all routes under
-   * this prefix return 503 until re-activated.
+   * this prefix return 503 until re-activated. Needs a verified administrator
+   * session (PLG-48), except on a kernel public path and for a registration on
+   * the kernel's transition list, where the request arrives without one; a
+   * handler there authenticates protected operations itself.
+   *
+   * @deprecated Register routers through `ctx.routes.register` (plugin-api),
+   *   which chooses the auth mode per route. Removed in channel-sdk 1.0.0.
+   *   Not yet for a router under a kernel-reserved root such as `/api/public`
+   *   that authenticates by API key: `session` would demand an administrator
+   *   session and `custom` needs a grantable prefix, which a reserved root
+   *   never is. Such a router keeps `registerRouter` until the kernel offers a
+   *   path for it.
    */
   registerRouter(channelId: string, prefix: string, router: Router): void;
 

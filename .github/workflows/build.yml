@@ -50,10 +50,10 @@ jobs:
           push: false
           load: true
           tags: idaria-middleware:ci-${{ github.sha }}
-          # The image publish-images.yml ships, so the check builds what is
-          # released and can reuse its layers.
+          # The image publish-images.yml ships (no bundled vendor CLI, MOD-12),
+          # so the check builds what is released and can reuse its layers.
           build-args: |
-            INSTALL_SUBSCRIPTION_CLIS=true
+            INSTALL_SUBSCRIPTION_CLIS=false
           # Reads the cache of main's amd64 image leg (publish-images.yml),
           # which a pull request may read. Writes none (ADR 0374): a pull
           # request's cache entries are visible to that pull request alone and

@@ -652,6 +652,10 @@ const HTTP_NOT_FOUND = 404;
  *  as (`UNRESOLVED_IDENTITY` in the kernel's `mcpSignInMode.ts`). */
 const UNRESOLVED_ACTING_IDENTITY = 'unresolved';
 
+/** #2911 — the fixed answer when the dispatch guard throws: the call is refused. */
+export const MCP_GUARD_FAILED_REFUSAL =
+  'Error: this MCP tool call was refused because its access check failed; the server log has the details.';
+
 /**
  * #1945 — the server answered HTTP 404 to a request that carried an
  * `Mcp-Session-Id`: it no longer knows the session (restart, redeploy, another
@@ -1133,11 +1137,22 @@ export const MCP_CALL_MAX_ATTEMPTS = 2;
  */
 const MCP_RETRY_MIN_REMAINING_MS = 1_000;
 
+/** `name=raw` pairs already warned about, so a bad value logs once, not per call. */
+const warnedEnvMs = new Set<string>();
+
 function envMs(name: string, fallback: number): number {
   const raw = process.env[name];
   if (raw === undefined || raw.trim() === '') return fallback;
   const parsed = Number(raw);
-  if (!Number.isFinite(parsed) || parsed <= 0) return fallback;
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    // #2827 — a mistyped timeout is named, like the dispatch timeout's.
+    const seen = `${name}=${raw}`;
+    if (!warnedEnvMs.has(seen)) {
+      warnedEnvMs.add(seen);
+      console.warn(`[mcp] ${name}="${raw}" is not a positive number — using the ${String(fallback)}ms default.`);
+    }
+    return fallback;
+  }
   return parsed;
 }
 
@@ -1618,14 +1633,20 @@ export class McpManager {
     // Dispatch-time policy gate (issue #454): checked on EVERY call, so a
     // verdict that turned risky on re-discover blocks immediately and an
     // administrator acknowledgement unblocks immediately — independent of registry rebuilds.
+    // #2911 — a guard that throws refuses the call (fail closed): a broken
+    // policy gate (scan verdicts, `plugin_only` reach) must block, not allow.
+    let denial: string | null | undefined;
     try {
-      const denial = this.options?.guard?.(cfg.id, toolName);
-      if (denial) {
-        this.emitCall(cfg, toolName, 'fail', denial, startedAt, actingIdentity);
-        return { text: denial, status: 'failed' };
-      }
-    } catch {
-      /* a broken guard must not take down tool dispatch — fall through */
+      denial = this.options?.guard?.(cfg.id, toolName);
+    } catch (err) {
+      console.warn(
+        `[mcp] call guard failed for server id=${cfg.id} tool=${toolName} — call refused: ${msg(err)}`,
+      );
+      denial = MCP_GUARD_FAILED_REFUSAL;
+    }
+    if (denial) {
+      this.emitCall(cfg, toolName, 'fail', denial, startedAt, actingIdentity);
+      return { text: denial, status: 'failed' };
     }
     // #1906 — a call the auth provider has no identity for is not sent at
     // all: no headers resolved, no connect, no request.

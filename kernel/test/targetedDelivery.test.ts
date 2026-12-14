@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
 
-import type { AggregateMemberLookup, TargetedSendProvider } from '@idaria/channel-sdk';
+import type { AggregateMemberLookup, TargetedMessage, TargetedSendProvider } from '@idaria/channel-sdk';
 
 import { createTargetedDeliveryService } from '../src/channels/targetedDeliveryService.js';
 import { TargetedSendRegistry } from '../src/channels/targetedSendRegistry.js';
@@ -91,6 +91,24 @@ describe('targeted delivery — user principal', () => {
     const { service, sent } = harness({ refs });
     await service.sendToPrincipal({ channelType: 'teams', principal: 'user:jane@co.com', message: { text: 'hi' } });
     assert.deepEqual(sent[0]!.chatRef, { convId: 'c-1' });
+  });
+
+  it('#2895 — drops a card from a direct message before the channel sees it', async () => {
+    const messages: unknown[] = [];
+    const providers = new TargetedSendRegistry();
+    providers.register('plugin-teams', {
+      channelType: 'teams',
+      sendToUser: async (_target, message) => {
+        messages.push(message);
+        return { outcome: 'delivered' };
+      },
+    });
+    const service = createTargetedDeliveryService({ providers });
+    const card = { cardId: 'c1', questions: [] } as unknown as NonNullable<TargetedMessage['card']>;
+    await service.sendToPrincipal({ channelType: 'teams', principal: 'user:jane@co.com', message: { text: 'hi', card } });
+    assert.equal(messages.length, 1);
+    assert.equal((messages[0] as Record<string, unknown>)['card'], undefined);
+    assert.equal((messages[0] as Record<string, unknown>)['text'], 'hi');
   });
 
   it("reports 'invalid_principal' for garbage — no throw", async () => {

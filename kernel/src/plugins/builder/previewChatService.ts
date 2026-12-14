@@ -197,8 +197,8 @@ export class PreviewChatService {
   private async *runTurnInScope(opts: RunTurnOptions, turnId: string): AsyncGenerator<PreviewChatEvent> {
     // #1540 — the preview's model loop has no Privacy Shield (no turn handle,
     // no interning), even while a privacy shield runs. Under the org policy it
-    // is refused before anything is stored or sent, like a CLI turn
-    // (`CliChatAgent.refusedByPolicy`). Read per turn: the policy can change
+    // is refused before anything is stored or sent, like a shielded CLI turn
+    // without a handle (`CapturedTurnContext.refused`). Read per turn: the policy can change
     // without a restart of this service.
     if (isForceShielded(this.policyEnv)) {
       yield {

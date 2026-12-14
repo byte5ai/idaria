@@ -31,8 +31,10 @@ only through `ctx.sql`; kernel tables are unreachable. Setup failure fails the a
 (`no_database`, `postgres_too_old` below PostgreSQL 16, `cannot_create_roles`, `not_isolated`,
 `login_failed`); the plugin never runs with more. A blueprint plugin never gets the shared pool:
 `graphPool` throws `SharedPoolRefusedError` whatever it declares or the administrator granted, and then it
-gets no `ctx.sql` either. An update that moves a blueprint's database needs confirmation. Known
-deviation: see [#2792](https://github.com/byte5ai/idaria/issues/2792).
+gets no `ctx.sql` either. An update that moves a blueprint's database needs confirmation. Accepted: an
+instance without `CREATEROLE` or PostgreSQL 16 cannot run a blueprint plugin with a database, and only the plugin's own prefixed tables, types and routines in `public` (not those
+under another plugin's longer prefix) move into its schema at setup, owned by the migration role and granted to the
+runtime role.
 *Source: ADR 0015; ADR 0166.*
 
 <a id="plg-25"></a>**PLG-25** — Installing a blueprint plugin needs explicit confirmation that a new
@@ -120,8 +122,7 @@ Postgres sees it. It also refuses unterminated strings, quoted identifiers or co
 into a frozen plain object. Plugin-owned kernel tables are usable only by their plugin
 (`@idaria/channel-teams` → `teams_chat_refs`, `teams_attachments`; `@idaria/dev-platform` → the
 nine `dev_*` tables); a `plg_…` name outside the plugin's own namespace is refused.
-`kernelSqlRelations.test.ts` fails when a kernel relation is missing from the list. Known deviation:
-see [#2793](https://github.com/byte5ai/idaria/issues/2793).
+`kernelSqlRelations.test.ts` fails when a kernel relation is missing from the list.
 *Source: ADR 0255; ADR 0044.*
 
 <a id="plg-32"></a>**PLG-32** — Accepted by the owner: a plugin column or alias named like a kernel table
@@ -219,15 +220,17 @@ through `ctx.tools.register`; `activate(ctx)` returns `{ close }`. No system pro
 keys or `prompt_partial` skills. Input schemas are converted by `z.toJSONSchema` (unions → `anyOf`,
 discriminated unions → `oneOf`, intersections → `allOf`, records → `additionalProperties`, tuples →
 `prefixItems`). Budgets: `activate` 10 s, `verifyConnection` 5 s, `close` 5 s. `scripts/build-zip.mjs`
-writes `out/<id>-<version>.zip`. Known deviation: see [#2794](https://github.com/byte5ai/idaria/issues/2794).
+writes `out/<id>-<version>.zip`. The contract itself imports nothing from the kernel packages, its
+examples included; it lists the conversion per Zod type, and a type `z.toJSONSchema` cannot represent
+becomes `{}`.
 *Source: ADR 0060 points 1–10.*
 
 <a id="plg-39"></a>**PLG-39** — Two reference plugins live in the repository:
 `kernel/packages/agent-reference-maximum` (kind `integration`, every plugin-API pattern,
 `INTEGRATION.md` as index, `is_reference_only: true`) and `kernel/packages/agent-seo-analyst` (kind
 `tool`, installable). A manifest with `is_reference_only: true` stays out of the catalog (detail `404
-store.plugin_not_found`), out of activation and is never a capability. `npm run check:integration-md`
-validates the file references of `INTEGRATION.md` (run by hand); `npm run manifest:i18n:check` (CI)
+store.plugin_not_found`), out of activation and is never a capability. Both run in CI: `npm run
+check:integration-md` validates the file references of `INTEGRATION.md`, and `npm run manifest:i18n:check`
 fails when an in-tree manifest text (`identity.description`, `setup.guide`, field `label`, `help`,
 `pattern_hint`, enum labels) is not an `{ en, de }` map; Hub packages only warn, once per version.
 *Source: ADR 0060; ADR 0159.*
@@ -240,7 +243,10 @@ server per locale, every field validated as untrusted), administrator-granted pu
 migrations in the ZIP, disposal of routes and services on deactivation, a plugin UI host and the
 plugin-api snapshot. The plugin owns its images, compose overlay, runner protocol and API types. The
 historical kernel migrations 0022–0030 still create the `dev_*` tables, which the kernel lists as
-plugin-owned. Known deviation: see [#2795](https://github.com/byte5ai/idaria/issues/2795). Accepted: no machine guard keeps Dev Platform code
+plugin-owned, and migration 0154 follows the glossary there: it rewrites
+`dev_job_gates.principal_kind` values `role` → `group` (with a new CHECK) and renames the column
+`dev_repos.approver_role_key` → `approver_group_key`,
+guarded by `to_regclass` so an instance without the tables is untouched. Accepted: no machine guard keeps Dev Platform code
 from returning.
 *Source: ADR 0063.*
 

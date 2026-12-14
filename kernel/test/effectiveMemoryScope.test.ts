@@ -101,7 +101,7 @@ test('a channel-context turn adds its tier and downgrades the agent tier to ro:'
 
   // Assert — §4 step 7, verbatim.
   assert.deepStrictEqual(scope, [
-    'ro:core',
+    'ro:core-notes',
     'ro:private:public:*',
     'channel:teams~c1:*',
   ]);
@@ -139,7 +139,7 @@ test('team and channel tiers keep the narrowest-first order the axes gave them',
 
   // Assert
   assert.deepStrictEqual(scope, [
-    'ro:core',
+    'ro:core-notes',
     'ro:private:hr:*',
     'channel:teams~c1:*',
     'team:teams~acme:*',
@@ -159,7 +159,7 @@ test('a personal-chat turn reaches the user tier and nothing else', () => {
 
   // Assert
   assert.deepStrictEqual(scope, [
-    'ro:core',
+    'ro:core-notes',
     'ro:private:public:*',
     'user:telegram~4711:*',
   ]);
@@ -173,15 +173,15 @@ test('core stays READABLE in every branch, but writable only context-free', () =
   // `/memories/core/notes.md`, B reads it. Writes to the shared trees stay a
   // context-FREE privilege; knowledge leaves a context via promote (decision 2).
   assert.ok(effectiveMemoryScope('public', contextFreeAxes()).includes('core'));
-  assert.ok(effectiveMemoryScope('public', channelAxes('teams~c1')).includes('ro:core'));
-  // enforce-strict keeps the shared NOTES readable but not the transcripts:
-  // every chat's transcript sits in one flat tree, so reading it from
-  // a context turn crossed the very boundary strict exists to hold.
-  assert.ok(
-    effectiveMemoryScope('public', channelAxes('teams~c1'), {
-      mode: 'enforce-strict',
-    }).includes('ro:core-notes'),
-  );
+  // Every mode keeps the shared NOTES readable but not the transcripts: every
+  // chat's transcript sits in one flat tree, so reading it from a context turn
+  // crossed the very boundary context memory exists to hold (#2867: `enforce`
+  // too, not only `enforce-strict`).
+  for (const mode of ['enforce', 'enforce-strict'] as const) {
+    const scope = effectiveMemoryScope('public', channelAxes('teams~c1'), { mode });
+    assert.ok(scope.includes('ro:core-notes'), mode);
+    assert.ok(!scope.includes('ro:core'), `${mode} must not read the transcript trees`);
+  }
   // …and the bare, writable token never appears on a context turn.
   for (const mode of ['enforce', 'enforce-strict'] as const) {
     assert.ok(
@@ -203,7 +203,7 @@ test('duplicate context patterns collapse so the scope string stays canonical', 
 
   // Assert
   assert.deepStrictEqual(scope, [
-    'ro:core',
+    'ro:core-notes',
     'ro:private:public:*',
     'channel:teams~c1:*',
     'team:teams~acme:*',
@@ -248,7 +248,7 @@ test('patterns outside the three context tiers are dropped and logged', () => {
     // That is precisely why an axis may not be trusted to name it.)
     assert.deepStrictEqual(
       scope,
-      ['ro:core', 'ro:private:public:*', 'channel:teams~c1:*'],
+      ['ro:core-notes', 'ro:private:public:*', 'channel:teams~c1:*'],
       `pattern "${bad}" must not survive`,
     );
     assert.equal(lines.length, 1, `pattern "${bad}" must be logged`);
@@ -303,7 +303,7 @@ test('malformed axes never throw on the message path', () => {
     for (const token of scope) {
       assert.ok(
         token === 'core' ||
-          token === 'ro:core' ||
+          token === 'ro:core-notes' ||
           token === 'private:public:*' ||
           token === 'ro:private:public:*' ||
           /^(?:team|channel|user):[^:]+:\*$/.test(token),
@@ -351,7 +351,7 @@ test('the returned scope is a fresh array — callers cannot mutate a shared one
 
   // Assert
   assert.deepStrictEqual(effectiveMemoryScope('public', channelAxes('teams~c1')), [
-    'ro:core',
+    'ro:core-notes',
     'ro:private:public:*',
     'channel:teams~c1:*',
   ]);
@@ -504,7 +504,7 @@ test('a frozen axes object is accepted (memoryAxesForOrigin freezes its result)'
 
   // Assert
   assert.deepStrictEqual(scope, [
-    'ro:core',
+    'ro:core-notes',
     'ro:private:public:*',
     'channel:teams~c1:*',
   ]);

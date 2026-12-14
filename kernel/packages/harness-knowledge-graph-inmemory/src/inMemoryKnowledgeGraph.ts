@@ -474,7 +474,10 @@ export class InMemoryKnowledgeGraph implements KnowledgeGraph {
     }
 
     const entityNodeIds: string[] = [];
-    for (const ref of turn.entityRefs) {
+    // #2876 — a tail-only turn is not knowledge: it anchors no entity,
+    // whatever refs the caller passed (`TurnIngest.tailOnly`).
+    const anchoredRefs = turn.tailOnly === true ? [] : turn.entityRefs;
+    for (const ref of anchoredRefs) {
       const nodeId = entityNodeId(ref);
       entityNodeIds.push(nodeId);
       this.upsertEntityNode(nodeId, ref);
