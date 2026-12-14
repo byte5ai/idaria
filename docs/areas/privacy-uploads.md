@@ -61,8 +61,8 @@ the kernel relies on them in one place (its fact check reads HR records only thr
 behind the access scope `hr.records`; the generic read tools, the accounting and CRM toolkits and the entity sync serve
 none; `odoo.client` is the full client for that plugin only and a read-only facade for every other plugin and the kernel,
 the consumer being the one the kernel names. A request for an HR model on another way is refused before anything is
-sent (generic tools and facade: `hr_model_not_available` pointing to the HR tools; toolkits: `model_not_allowed`). Known
-deviation: see [#2866](https://github.com/byte5ai/idaria/issues/2866). A model's schema (`fields_get`) stays readable without its protected fields. The accounting
+sent (`hr_model_not_available` pointing to the HR tools, also from `odoo_execute` in the accounting and CRM toolkits). A
+model's schema (`fields_get`) stays readable without its protected fields. The accounting
 scope leaves out payroll accounts and journals; every entry in a payroll journal or with a line on a payroll account,
 with all its lines, analytic lines and payments; private employee contacts on Odoo 16 and older; timesheet lines;
 totals Odoo computes over all items for a partner or cost centre; and every bank or cash entry naming an employee's
