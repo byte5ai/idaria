@@ -156,9 +156,9 @@ docker compose -f docker-compose.yaml \
 
 ## Troubleshooting
 
-**Port already in use.** The core binds `3333` for the admin UI plus the
-Postgres port. If another process holds one of them, the affected container
-exits on start. Free the port, or remap it in your own compose override, then
+**Port already in use.** The core publishes three host ports: `3333` for the
+admin UI, `8080` for the kernel API and `5432` for Postgres. If another process
+holds one of them, the affected container exits on start. Free the port, or remap it in your own compose override, then
 re-run `docker compose up -d`.
 
 **Optional overlay not found.** Optional features are overlay files added with
