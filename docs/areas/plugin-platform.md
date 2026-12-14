@@ -244,8 +244,10 @@ context and, in a shielded turn, is masked and restored through the turn's priva
 
 <a id="plg-11"></a>**PLG-11** — Raw model clients and provider pools are never granted to plugins;
 plugins reach models only through `ctx.llm`. Exceptions: model plugins, and bundled system functions,
-which build providers from `llmProviderPool@1`. Only model plugins hold model credentials. Known
-deviation: see [#2787](https://github.com/byte5ai/idaria/issues/2787).
+which build providers from `llmProviderPool@1`. Only model plugins hold model credentials: a plugin's
+`ctx.llm` on a provider other than the Anthropic default is served from the kernel's provider pool (the
+kernel credential scope), never from a key in the plugin's own vault; without a kernel key the call fails
+with `LlmServiceUnavailableError`.
 *Source: ADR 0017; ADR 0165; ADR 0215.*
 
 <a id="plg-12"></a>**PLG-12** — A non-model plugin's network permission is its manifest targets

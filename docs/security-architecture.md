@@ -8685,7 +8685,9 @@ plugin now lives in its own repository (`byte5ai/idaria-ui-support`) and is
 installed from the Hub or as a ZIP, so nothing reserves the id any more. The
 mirror therefore runs only when the installed registry holds the id: keys are
 never pre-seeded into the scope of a plugin the administrator has not installed.
-The built-in `@idaria/fast-path` target is unchanged.
+The built-in `@idaria/fast-path` target is unchanged. Since #2787 `ctx.llm` does
+not read these copies: a plugin's `ctx.llm` on a provider other than the Anthropic
+default is served from the kernel's provider pool, never from the plugin's vault.
 
 Residual: the mirror runs at boot, so a freshly installed canvas plugin gets its
 keys on the next restart, and whoever the administrator installs under that id

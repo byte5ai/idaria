@@ -22,6 +22,7 @@ import {
 import type { LlmProvider } from '@idaria/plugin-api';
 import {
   clearExternalModels,
+  createLlmProviderPool,
   isClassRef,
   LlmProviderCatalog,
   modelForClass,
@@ -423,17 +424,21 @@ describe('S4 — class-ref LLM whitelist gate', () => {
   });
 
   it('concurrent first OpenAI calls share one provider build and both succeed', async (t) => {
+    // #2787 — the key comes from the kernel's provider pool (the kernel
+    // credential scope), not from the plugin's own vault.
     let buildCalls = 0;
-    const vault = {
-      get: async (_agentId: string, key: string) => {
-        if (key === 'provider:openai/api_key') {
-          buildCalls += 1;
-          return 'sk-openai';
-        }
-        return undefined;
-      },
-      list: async () => [],
-    } as unknown as Parameters<typeof createPluginContext>[0]['vault'];
+    registry.provide(
+      'llmProviderPool',
+      createLlmProviderPool({
+        getSecret: async (key: string) => {
+          if (key === 'provider:openai/api_key') {
+            buildCalls += 1;
+            return 'sk-openai';
+          }
+          return undefined;
+        },
+      }),
+    );
     t.mock.method(globalThis, 'fetch', async () =>
       new Response(
         JSON.stringify({
@@ -460,7 +465,7 @@ describe('S4 — class-ref LLM whitelist gate', () => {
         },
       ),
     );
-    const ctx = makeCtx(['class:fast'], 'openai', registry, undefined, vault);
+    const ctx = makeCtx(['class:fast'], 'openai', registry);
 
     const [first, second] = await Promise.all([
       ctx.llm!.complete({
@@ -477,6 +482,26 @@ describe('S4 — class-ref LLM whitelist gate', () => {
     assert.equal(second.text, 'Hallo Welt');
     assert.equal(buildCalls, 1);
     assert.equal(calls.count, 0);
+  });
+
+  it('never reads a provider key from the plugin\'s own vault (#2787, PLG-11)', async (t) => {
+    t.mock.method(globalThis, 'fetch', async () => new Response('{}', { status: 500 }));
+    const vaultReads: string[] = [];
+    const pluginVault = {
+      get: async (agentId: string, key: string) => {
+        vaultReads.push(`${agentId}:${key}`);
+        return key === 'provider:openai/api_key' ? 'sk-plugin-own' : undefined;
+      },
+      list: async () => [],
+    } as unknown as Parameters<typeof createPluginContext>[0]['vault'];
+    // No kernel pool key: the call fails loud instead of using the plugin's key.
+    registry.provide('llmProviderPool', createLlmProviderPool({ getSecret: async () => undefined }));
+    const ctx = makeCtx(['class:fast'], 'openai', registry, undefined, pluginVault);
+    await assert.rejects(
+      ctx.llm!.complete({ model: 'class:fast', messages: [{ role: 'user', content: 'x' }] }),
+      LlmServiceUnavailableError,
+    );
+    assert.deepEqual(vaultReads.filter((r) => r.includes('provider:')), []);
   });
 });
 
