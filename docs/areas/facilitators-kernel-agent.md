@@ -12,8 +12,9 @@
 
 ## Engine binding
 
-<a id="fac-29"></a>**FAC-29** — The engine is the one installed, non-errored plugin of kind `blueprint` whose descriptor
-supplies `moderator` (`resolveModerationEngine`: `bound`, `none`, `ambiguous`); with none or several nothing can be
+<a id="fac-29"></a>**FAC-29** — The engine is the one installed plugin of kind `blueprint` whose descriptor supplies
+`moderator` (`resolveModerationEngine`: `bound`, `none`, `ambiguous`); healthy candidates outrank errored ones, so a
+sole errored engine still resolves `bound` and is attached, usable or not; with none or several nothing can be
 granted. A blueprint plugin is granted only to agents of its own blueprint, so the engine never to a standard agent.
 The engine grant is attached insert-if-absent when a moderator is created, when the engine is installed or replaced,
 and at boot; an existing row (also a disabled one) is the administrator's. `GET
@@ -36,7 +37,8 @@ learning, calendar tools, fast lane and the kernel's choice, follow-up, roster a
 offered only tools of the engine it is granted (no owner or grant set refuses). `moderatorAgent.ts` lets a turn reach the
 model only as an engine turn or from a group (`origin.scope.kind` `group`, or `chat` with `chatType: 'group'`; `chat`
 alone is private) while the engine is usable; a group without a usable engine gets a fixed "not set up" answer, any
-other turn a fixed refusal, without model call, log or capture. While the engine holds a subscription for a chat, the
+other turn a fixed refusal, without model call, session log or capture; a private message a running process of the
+engine answers (`privateTurn`) gets that answer instead. While the engine holds a subscription for a chat, the
 agent's channel turn there is suppressed (empty answer, no model call).
 *Source: ADR 0022.*
 Tested by: `test/moderatorOmissionsRuntime.test.ts` › memory tool: not offered, not granted, not dispatched · recall, capture and learning jobs are not wired · fast lane: never consulted; a private request gets the refusal without a model call · plugin grants: only the engine plugin tools are offered and run
@@ -47,10 +49,11 @@ Tested by: `test/moderatorOmissionsRuntime.test.ts` › memory tool: not offered
 (`receivedByChannelKey`) holds a subscription for the chat (channel keys lower-cased); `isAllMessagesSubscribed` is a
 synchronous lookup that never throws. The author comes only from the platform event: `author.principalId` =
 `user:<lower-cased channel user id>`. The kernel assigns revisions (`created` 0, each edit or delete highest + 1); the
-adapter's counter is a hint (`adapter_revision`, kept only within 0..1,000,000); reactions and card answers carry the
+adapter's counter is a hint (`adapter_revision`, kept only within 0..1,000,000) that an edit takes when higher, so
+revisions can skip; reactions and card answers carry the
 revision they refer to. One `dedupe_key` per platform event. `getEvent` gives `undefined` for other chats and for events
-before the subscription; `listSince` returns strictly after the cursor, `nextCursor` only when more exist; live delivery
-is at least once.
+before the subscription; `listSince` returns strictly after the cursor, `nextCursor` only when more exist; a failing live
+handler is logged, not retried, and catches up through `listSince`.
 *Source: ADR 0022; ADR 0026.*
 Tested by: `test/chatMessagesHub.test.ts` › drops an event when the receiving identity holds no subscription · stores the platform-stated author and derives the principal · assigns revisions itself: an adapter that restarts at 1 cannot rewind them
 
@@ -61,8 +64,8 @@ chat messages), `no_identity` (no own bot; never the default bot), `no_scope`, `
 (mode `all`, also when raising an existing subscription to it, needs a readiness provider that reports ready). The kernel
 ends a subscription when the plugin is inactive, the agent disabled or deleted, its own bot gone, or the process has no
 open scope; reconciled after boot, every `CHAT_MESSAGES_RECONCILE_INTERVAL_MS` (60 s) and on install or uninstall.
-Retention starts at the subscription's end: after `CHAT_MESSAGES_GRACE_MS` (6 h) and past `CHAT_MESSAGES_MAX_AGE_DAYS`
-(30) events go; nothing of a running process is deleted by age; the purge runs every
+Events go `CHAT_MESSAGES_GRACE_MS` (6 h) after their subscription ended, whatever their age, and separately once older
+than `CHAT_MESSAGES_MAX_AGE_DAYS` (30) unless their subscription is still active with a process; the purge runs every
 `CHAT_MESSAGES_PURGE_INTERVAL_MS` (10 min) and reloads the subscription cache.
 *Source: ADR 0022; ADR 0026.*
 Tested by: `test/chatMessagesHub.test.ts` › refuses a channel that never declared delivery of all messages
@@ -77,7 +80,7 @@ only to a person on the roster or an author of a stored message of a chat a proc
 this agent, else `not_permitted`; group principals are invalid there. Mentions (`user:<id>` or native id) are resolved by
 the kernel to the roster's `ChannelUserRef` (Teams: Entra object id), unknown people stay plain text, and without
 `supports.mentions` the text goes without mentions. A poll needs 2–6 options with unique ids (else refused, nothing
-posted; without `supports.poll` `channel_error`); `delivered` carries `messageId` and `cardMessageId`. `app_not_installed`
+posted; without `supports.poll` it goes as numbered text when the chat-messages store is wired, else `channel_error`); `delivered` carries `messageId` and `cardMessageId`. `app_not_installed`
 and `blocked` come back unchanged and are not retried.
 *Source: ADR 0022; ADR 0134.*
 Tested by: `test/ownBotSend.test.ts` › refuses with no_identity and never falls back to the default bot · resolves mentions to the channel user reference (Entra object id) · refuses an invalid poll and posts nothing
@@ -89,7 +92,7 @@ is granted the engine (else `not_bound`). The turn runs through the agent's ordi
 model policy, Privacy Shield, receipts, fact check); `engineContext` becomes the turn's `extraSystemHint` (below the
 identity, masked); the result is text, nothing is posted. Every turn is an authorized action under an execution scope of
 the process; with `inboundEventId` the kernel reads the stored event of exactly that process and its author is the caller.
-History per `sessionKey` is in memory, 20 turns; `AGENT_TURN_MAX_PER_MINUTE` (default 60) bounds the rate. `getProfile`
+History per `sessionKey` is in memory, 20 turns; `AGENT_TURN_MAX_PER_MINUTE` (default 60; 0 = no ceiling) bounds the rate. `getProfile`
 gives display name, language (`agent_identities.language`, else the installation's), own-bot channel types and blueprint
 settings.
 *Source: ADR 0022; ADR 0023 item 2.*
@@ -103,6 +106,6 @@ channel plugin and dropped on its deactivation. `channelReadiness.check` asks wi
 `not_ready` on subscribe. `repairConsent` passes through (`upgraded`, `not_needed`, `failed`); without a provider method
 `failed` / `unsupported`. `sessionCapabilities.getSnapshot` reads the meeting source's snapshot or the chat baseline on
 demand. Pushes (`emitSessionCapabilities`, `emitSessionEvent`: `session_started`, `session_ended`, `participant_joined`,
-`participant_left`) reach only the engine whose agent subscribed the chat; duplicates from several bots are dropped
-through a bounded in-memory set; nothing is stored. These services serve only a moderator bound to the calling engine.
+`participant_left`) reach only the engine whose agent subscribed the chat; duplicate session events from several bots are dropped
+through a bounded in-memory set, snapshots are not deduplicated; nothing is stored. These services serve only a moderator bound to the calling engine.
 *Source: ADR 0022; ADR 0026.*
