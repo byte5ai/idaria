@@ -261,7 +261,62 @@ export class DraftStore {
   // ── CRUD ──────────────────────────────────────────────────────────────────
 
   async create(userEmail: string, name: string): Promise<Draft> {
+    return this.insertDraftRow(this.required(), userEmail, name);
+  }
+
+  /**
+   * ADR 0481 — create a draft and fill it in one SQLite transaction (the
+   * clone from an installed plugin): a failed fill leaves no empty draft
+   * behind. `onUpdated` runs after the commit, as for `update`.
+   */
+  async createWith(userEmail: string, name: string, patch: DraftUpdate): Promise<Draft | null> {
     const db = this.required();
+    const id = db.transaction(() => {
+      const fresh = this.insertDraftRow(db, userEmail, name);
+      this.updateDraftRow(db, userEmail, fresh.id, patch, undefined);
+      return fresh.id;
+    }).immediate();
+    return this.afterUpdate(userEmail, id, patch);
+  }
+
+  /**
+   * ADR 0481 — `update` and its `builder_audit` row in one SQLite
+   * transaction. `auditOf` sees the draft before and after the write and
+   * names the audit event (or none, when nothing changed); a failed audit
+   * write rolls the update back. `onUpdated` runs after the commit.
+   */
+  async updateWithAudit(
+    userEmail: string,
+    id: string,
+    patch: DraftUpdate,
+    expectedSpec: AgentSpecSkeleton | undefined,
+    auditOf: (
+      before: Draft,
+      after: Draft,
+    ) => { action: string; details: Readonly<Record<string, unknown>> } | undefined,
+  ): Promise<Draft | null> {
+    const db = this.required();
+    const written = db.transaction(() => {
+      const before = this.loadRow(db, userEmail, id);
+      if (!before) return false;
+      if (!this.updateDraftRow(db, userEmail, id, patch, expectedSpec)) return false;
+      const after = this.loadRow(db, userEmail, id);
+      const event = after ? auditOf(before, after) : undefined;
+      if (event) this.appendAuditRow(db, { draftId: id, userEmail, ...event });
+      return true;
+    }).immediate();
+    if (!written) return null;
+    return this.afterUpdate(userEmail, id, patch);
+  }
+
+  private loadRow(db: SqliteDatabase, userEmail: string, id: string): Draft | null {
+    const row = db
+      .prepare('SELECT * FROM drafts WHERE id = ? AND user_email = ? AND deleted_at IS NULL')
+      .get(id, userEmail) as DraftRow | undefined;
+    return row ? rowToDraft(row) : null;
+  }
+
+  private insertDraftRow(db: SqliteDatabase, userEmail: string, name: string): Draft {
     const now = Date.now();
     const id = randomUUID();
     const safeName = name.trim() || 'New plugin';
@@ -411,14 +466,29 @@ export class DraftStore {
     patch: DraftUpdate,
     expectedSpec?: AgentSpecSkeleton,
   ): Promise<Draft | null> {
-    const db = this.required();
+    if (!this.updateDraftRow(this.required(), userEmail, id, patch, expectedSpec)) return null;
+    return this.afterUpdate(userEmail, id, patch);
+  }
+
+  /**
+   * The row write of `update`, synchronous so it can run inside a SQLite
+   * transaction. False when no live draft `id` of `userEmail` exists; throws
+   * `StaleDraftSpecError` when `expectedSpec` no longer matches.
+   */
+  private updateDraftRow(
+    db: SqliteDatabase,
+    userEmail: string,
+    id: string,
+    patch: DraftUpdate,
+    expectedSpec: AgentSpecSkeleton | undefined,
+  ): boolean {
     const exists = db
       .prepare(
         `SELECT ${expectedSpec ? 'spec_json' : 'NULL AS spec_json'}
          FROM drafts WHERE id = ? AND user_email = ? AND deleted_at IS NULL`,
       )
       .get(id, userEmail) as { spec_json: string } | undefined;
-    if (!exists) return null;
+    if (!exists) return false;
     if (expectedSpec && JSON.stringify(normalizeSkeletonArrays(JSON.parse(exists.spec_json))) !== JSON.stringify(expectedSpec)) {
       throw new StaleDraftSpecError('The draft specification changed while the edit was being saved.');
     }
@@ -465,9 +535,7 @@ export class DraftStore {
       params.push(patch.publishedAgentId);
     }
 
-    if (fields.length === 0) {
-      return this.load(userEmail, id);
-    }
+    if (fields.length === 0) return true;
 
     fields.push('updated_at = ?');
     params.push(Date.now());
@@ -481,7 +549,11 @@ export class DraftStore {
     if (expectedSpec && result.changes === 0) {
       throw new StaleDraftSpecError('The draft specification changed while the edit was being saved.');
     }
+    return true;
+  }
 
+  /** After a committed write: the draft as stored, then the `onUpdated` hook. */
+  private async afterUpdate(userEmail: string, id: string, patch: DraftUpdate): Promise<Draft | null> {
     const updated = await this.load(userEmail, id);
     if (updated && this.onUpdated && shouldFireOnUpdated(patch)) {
       try {
@@ -719,7 +791,21 @@ export class DraftStore {
     action: string;
     details: Readonly<Record<string, unknown>>;
   }): Promise<void> {
-    const db = this.required();
+    this.appendAuditRow(this.required(), event);
+    return Promise.resolve();
+  }
+
+  /** `appendAudit`, synchronous so it can join a SQLite transaction (a
+   *  nested `db.transaction` runs as a savepoint). */
+  private appendAuditRow(
+    db: SqliteDatabase,
+    event: {
+      draftId: string;
+      userEmail: string;
+      action: string;
+      details: Readonly<Record<string, unknown>>;
+    },
+  ): void {
     const now = Date.now();
     const insert = () => db.prepare(
       `INSERT INTO builder_audit (draft_id, user_email, action, details_json, created_at)
