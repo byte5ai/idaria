@@ -8,6 +8,7 @@ import {
   type ConductorRunErrorCode,
 } from './runError.js';
 import type { RunTriggerKind } from './runStore.js';
+import type { Transaction } from '../platform/transaction.js';
 import { parseMcpActionId } from './mcpActionId.js';
 
 /**
@@ -190,8 +191,12 @@ export class ConductorIncidentStore {
    * admin audit's actor, ADR 0100), null when the session has none. Returns
    * the incident, or null when the workflow has none.
    */
-  async acknowledge(workflowId: string, by: string | null): Promise<ConductorWorkflowIncident | null> {
-    const r = await this.pool.query<{ id: string }>(
+  async acknowledge(
+    workflowId: string,
+    by: string | null,
+    tx?: Transaction,
+  ): Promise<ConductorWorkflowIncident | null> {
+    const r = await (tx?.db ?? this.pool).query<{ id: string }>(
       `UPDATE conductor_workflow_incidents
           SET acknowledged_at = now(), acknowledged_by = $2::uuid
         WHERE workflow_id = $1 AND resolved_at IS NULL
@@ -199,11 +204,11 @@ export class ConductorIncidentStore {
       [workflowId, by],
     );
     if (!r.rows[0]) return null;
-    return this.getOpen(workflowId);
+    return this.getOpen(workflowId, tx);
   }
 
-  async getOpen(workflowId: string): Promise<ConductorWorkflowIncident | null> {
-    const r = await this.pool.query<IncidentRow>(`${SELECT_OPEN} AND i.workflow_id = $1`, [workflowId]);
+  async getOpen(workflowId: string, tx?: Transaction): Promise<ConductorWorkflowIncident | null> {
+    const r = await (tx?.db ?? this.pool).query<IncidentRow>(`${SELECT_OPEN} AND i.workflow_id = $1`, [workflowId]);
     return r.rows[0] ? toIncident(r.rows[0]) : null;
   }
 

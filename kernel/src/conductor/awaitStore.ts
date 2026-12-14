@@ -1,4 +1,5 @@
 import type { Pool } from 'pg';
+import type { Transaction } from '../platform/transaction.js';
 import type { JsonObject, JsonValue } from '@idaria/conductor-core';
 
 import { renderAwaitMessage } from './runInterpolation.js';
@@ -321,10 +322,10 @@ export class ConductorAwaitStore {
     await this.pool.query(`UPDATE conductor_awaits SET unreachable = $2 WHERE id = $1`, [awaitId, unreachable]);
   }
 
-  async recordResponse(awaitId: string, responderId: string, response: JsonValue): Promise<void> {
+  async recordResponse(awaitId: string, responderId: string, response: JsonValue, tx?: Transaction): Promise<void> {
     // Only record while the await is still open. A response arriving after close (e.g. a double-click
     // once the run already resumed) must not rewrite the audit row the decision was based on.
-    await this.pool.query(
+    await (tx?.db ?? this.pool).query(
       `INSERT INTO conductor_await_responses (await_id, responder_id, response)
        SELECT $1, $2, $3::jsonb
         WHERE EXISTS (SELECT 1 FROM conductor_awaits WHERE id = $1 AND status = 'waiting')
@@ -334,8 +335,8 @@ export class ConductorAwaitStore {
   }
 
   /** Every response recorded for an await (for quorum='all' completeness + the aggregate result). */
-  async listResponses(awaitId: string): Promise<Array<{ responderId: string; response: JsonValue }>> {
-    const r = await this.pool.query<{ responder_id: string; response: JsonValue }>(
+  async listResponses(awaitId: string, tx?: Transaction): Promise<Array<{ responderId: string; response: JsonValue }>> {
+    const r = await (tx?.db ?? this.pool).query<{ responder_id: string; response: JsonValue }>(
       `SELECT responder_id, response FROM conductor_await_responses WHERE await_id = $1 ORDER BY responded_at ASC`,
       [awaitId],
     );
@@ -345,8 +346,8 @@ export class ConductorAwaitStore {
   /** #759 — close every waiting await of a run as 'cancelled' (administrator run
    *  cancel). Returns the number of awaits closed. The first writer of the
    *  'cancelled' enum value the schema has carried since 0001. */
-  async cancelForRun(runId: string): Promise<number> {
-    const r = await this.pool.query(
+  async cancelForRun(runId: string, tx?: Transaction): Promise<number> {
+    const r = await (tx?.db ?? this.pool).query(
       `UPDATE conductor_awaits SET status = 'cancelled', resolved_at = now()
         WHERE run_id = $1 AND status = 'waiting'`,
       [runId],
@@ -354,9 +355,23 @@ export class ConductorAwaitStore {
     return r.rowCount ?? 0;
   }
 
+  /**
+   * ADR 0481 — lock the await row for the step that answers it and report whether it is
+   * still waiting. Two answers to one await then run one after the other: the second
+   * sees the first's committed response, so a quorum='all' await cannot stall because
+   * each answer counted only itself.
+   */
+  async lockWaiting(awaitId: string, tx: Transaction): Promise<boolean> {
+    const r = await tx.db.query<{ status: string }>(
+      'SELECT status FROM conductor_awaits WHERE id = $1 FOR UPDATE',
+      [awaitId],
+    );
+    return r.rows[0]?.status === 'waiting';
+  }
+
   /** Atomic transition waiting → resolved/timed_out (FR-018). Returns true iff this call won. */
-  async close(awaitId: string, status: 'resolved' | 'timed_out'): Promise<boolean> {
-    const r = await this.pool.query(
+  async close(awaitId: string, status: 'resolved' | 'timed_out', tx?: Transaction): Promise<boolean> {
+    const r = await (tx?.db ?? this.pool).query(
       `UPDATE conductor_awaits SET status = $2, resolved_at = now()
         WHERE id = $1 AND status = 'waiting'`,
       [awaitId, status],

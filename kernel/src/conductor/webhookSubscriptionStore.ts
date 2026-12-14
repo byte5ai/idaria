@@ -1,9 +1,10 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 
 import type { Pool } from 'pg';
 import type { JsonObject } from '@idaria/conductor-core';
 
 import type { SecretVault } from '../secrets/vault.js';
+import type { Transaction } from '../platform/transaction.js';
 import { CONDUCTOR_VAULT_AGENT_ID } from './webhookEndpointStore.js';
 import type { ConductorRunEndedStatus } from './webhookEvents.js';
 
@@ -108,29 +109,53 @@ export class ConductorWebhookSubscriptionStore {
     private readonly vault: SecretVault,
   ) {}
 
-  /** Create a subscription. Returns the plaintext signing secret ONCE — receivers
-   *  configure it out of band to verify the `X-idaria-Signature` header. */
-  async create(input: {
-    url: string;
-    event: string;
-    description?: string | null;
-    createdBy: string;
-    /** Issue #1707 — defaults to FALSE (no run context in the payload). */
-    includeContext?: boolean;
-  }): Promise<{
+  /**
+   * Create a subscription. Returns the plaintext signing secret ONCE — receivers
+   * configure it out of band to verify the `X-idaria-Signature` header.
+   *
+   * ADR 0481 — the id is minted here, the secret written to the vault FIRST, and the
+   * row inserted through `inStep`, which the route runs together with its audit row.
+   * When that step fails the secret is deleted again: a failed create leaves neither
+   * a row nor a secret. (The dispatcher only ever reads secrets of existing rows.)
+   */
+  async create(
+    input: {
+      url: string;
+      event: string;
+      description?: string | null;
+      createdBy: string;
+      /** Issue #1707 — defaults to FALSE (no run context in the payload). */
+      includeContext?: boolean;
+    },
+    inStep: (
+      insertRow: (tx: Transaction | undefined) => Promise<ConductorWebhookSubscription>,
+    ) => Promise<ConductorWebhookSubscription> = (insertRow) => insertRow(undefined),
+  ): Promise<{
     subscription: ConductorWebhookSubscription;
     secret: string;
   }> {
+    const id = randomUUID();
     const secret = mintSecret();
-    const r = await this.pool.query<SubscriptionRow>(
-      `INSERT INTO conductor_webhook_subscriptions (url, event, description, created_by, include_context)
-       VALUES ($1, $2, $3, $4, $5)
-       RETURNING id, url, event, description, enabled, include_context, created_by, created_at`,
-      [input.url, input.event, input.description ?? null, input.createdBy, input.includeContext ?? false],
-    );
-    const row = r.rows[0]!;
-    await this.vault.set(CONDUCTOR_VAULT_AGENT_ID, outboundSecretKey(row.id), secret);
-    return { subscription: toSubscription(row), secret };
+    await this.vault.set(CONDUCTOR_VAULT_AGENT_ID, outboundSecretKey(id), secret);
+    try {
+      const subscription = await inStep(async (tx) => {
+        const r = await (tx?.db ?? this.pool).query<SubscriptionRow>(
+          `INSERT INTO conductor_webhook_subscriptions (id, url, event, description, created_by, include_context)
+           VALUES ($1, $2, $3, $4, $5, $6)
+           RETURNING id, url, event, description, enabled, include_context, created_by, created_at`,
+          [id, input.url, input.event, input.description ?? null, input.createdBy, input.includeContext ?? false],
+        );
+        return toSubscription(r.rows[0]!);
+      });
+      return { subscription, secret };
+    } catch (err) {
+      await this.vault.deleteKey(CONDUCTOR_VAULT_AGENT_ID, outboundSecretKey(id)).catch((cleanupErr: unknown) => {
+        console.error(
+          `[conductor] webhook subscription create failed and its secret could not be removed: ${cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr)}`,
+        );
+      });
+      throw err;
+    }
   }
 
   async list(): Promise<ConductorWebhookSubscription[]> {
@@ -141,10 +166,12 @@ export class ConductorWebhookSubscriptionStore {
     return r.rows.map(toSubscription);
   }
 
-  async get(id: string): Promise<ConductorWebhookSubscription | null> {
-    const r = await this.pool.query<SubscriptionRow>(
+  /** `lockIn` (ADR 0481): read inside that step under `FOR UPDATE`, so the row the
+   *  step changes cannot change under it. */
+  async get(id: string, lockIn?: Transaction): Promise<ConductorWebhookSubscription | null> {
+    const r = await (lockIn?.db ?? this.pool).query<SubscriptionRow>(
       `SELECT id, url, event, description, enabled, include_context, created_by, created_at
-         FROM conductor_webhook_subscriptions WHERE id = $1`,
+         FROM conductor_webhook_subscriptions WHERE id = $1${lockIn ? ' FOR UPDATE' : ''}`,
       [id],
     );
     return r.rows[0] ? toSubscription(r.rows[0]) : null;
@@ -176,8 +203,8 @@ export class ConductorWebhookSubscriptionStore {
    *  subscription never backfills events from its disabled window. Disabling leaves
    *  `enabled_since` untouched — it only ever records the most recent transition
    *  INTO the enabled state. */
-  async setEnabled(id: string, enabled: boolean): Promise<void> {
-    await this.pool.query(
+  async setEnabled(id: string, enabled: boolean, tx?: Transaction): Promise<void> {
+    await (tx?.db ?? this.pool).query(
       `UPDATE conductor_webhook_subscriptions
           SET enabled = $2, updated_at = now(), enabled_since = CASE WHEN $2 THEN now() ELSE enabled_since END
         WHERE id = $1`,
@@ -188,15 +215,24 @@ export class ConductorWebhookSubscriptionStore {
   /** Issue #1707 — flip the run-context opt-in. Takes effect on the NEXT delivery
    *  created for this subscription; already-stored payloads are not rewritten (the
    *  retention sweep redacts those on its own schedule). */
-  async setIncludeContext(id: string, includeContext: boolean): Promise<void> {
-    await this.pool.query(
+  async setIncludeContext(id: string, includeContext: boolean, tx?: Transaction): Promise<void> {
+    await (tx?.db ?? this.pool).query(
       `UPDATE conductor_webhook_subscriptions SET include_context = $2, updated_at = now() WHERE id = $1`,
       [id, includeContext],
     );
   }
 
-  async delete(id: string): Promise<void> {
-    await this.pool.query(`DELETE FROM conductor_webhook_subscriptions WHERE id = $1`, [id]);
+  /**
+   * Delete the row. Without `tx` the secret goes with it at once. Handed a step's
+   * transaction (ADR 0481), only the row is deleted; the caller removes the secret
+   * with `deleteSecret` after the commit — the vault is no part of the transaction.
+   */
+  async delete(id: string, tx?: Transaction): Promise<void> {
+    await (tx?.db ?? this.pool).query(`DELETE FROM conductor_webhook_subscriptions WHERE id = $1`, [id]);
+    if (!tx) await this.deleteSecret(id);
+  }
+
+  async deleteSecret(id: string): Promise<void> {
     await this.vault.deleteKey(CONDUCTOR_VAULT_AGENT_ID, outboundSecretKey(id));
   }
 
