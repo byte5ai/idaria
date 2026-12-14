@@ -14,8 +14,7 @@ import { signIn } from './_helpers/requestIdentity.js';
 /**
  * #1829 / #1831 (ADR-0185) — `/api/v1/admin/memory/ownerless`: an administrator
  * lists and deletes memorable knowledge nobody owns; owned memory stays
- * out of reach. The delete commits with its memory_acl_audit row; the
- * admin_audit row follows a delete that went through (ADR 0481).
+ * out of reach, and the delete is audited first.
  */
 
 const SESSION = {
@@ -73,7 +72,7 @@ describe('#1829 · owner-less memory admin route', () => {
     assert.deepEqual(body.items.map((i) => [i.id, i.isRule]), [[ids.ownerless, true]]);
   });
 
-  it('deletes an owner-less entry and then writes the audit row', async () => {
+  it('deletes an owner-less entry after writing the audit row', async () => {
     const h = harness();
     const ids = await seed(h.kg);
     const res = await invoke(h.app, 'DELETE', `/o/${encodeURIComponent(ids.ownerless)}`, { json: { reason: 'stale rule' } });
@@ -93,17 +92,15 @@ describe('#1829 · owner-less memory admin route', () => {
     assert.equal((await invoke(h.app, 'DELETE', `/o/${encodeURIComponent(ids.owned)}`)).status, 409);
     assert.notEqual(await h.kg.getMemorableKnowledge(ids.owned, SESSION.idaria_user_id), null);
     assert.equal((await invoke(h.app, 'DELETE', '/o/mk%3Anope')).status, 404);
-    // ADR 0481 — a refused delete leaves no admin_audit row behind.
+    // ADR 0481 — a refused delete is checked before the audit row: no row.
     assert.equal(h.audits.length, 0);
   });
 
-  it('keeps a committed delete when the admin_audit row fails after it; refuses without a session', async () => {
+  it('does not delete when the audit row cannot be written, or without a session', async () => {
     const failing = harness({ auditFails: true });
     const ids = await seed(failing.kg);
-    assert.equal((await invoke(failing.app, 'DELETE', `/o/${encodeURIComponent(ids.ownerless)}`)).status, 204);
-    assert.equal((await failing.kg.listOwnerlessMemorableKnowledge()).length, 0);
-    // The graph's own trail row committed with the delete.
-    assert.equal((await failing.kg.listMemoryAclAudit(ids.ownerless))[0]?.action, 'delete');
+    assert.equal((await invoke(failing.app, 'DELETE', `/o/${encodeURIComponent(ids.ownerless)}`)).status, 500);
+    assert.equal((await failing.kg.listOwnerlessMemorableKnowledge()).length, 1);
 
     const anon = harness({ session: false });
     const ids2 = await seed(anon.kg);

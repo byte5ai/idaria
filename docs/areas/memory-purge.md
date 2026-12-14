@@ -18,10 +18,11 @@ exists at all, nothing is deleted. Known deviation: see [#2872](https://github.c
 entries have their own optional primitives `listOwnerlessMemorableKnowledge` and `deleteOwnerlessMemory`, kernel-only on
 the bounded graph service; the delete refuses an entry with an owner (`409 memory.has_owners`) and writes a
 `memory_acl_audit` `delete` row in the same transaction; a system delete records the nil uuid as actor. `GET
-/api/v1/admin/memory/ownerless` and `DELETE …/ownerless/:id` are session-gated; the delete commits with its
-`memory_acl_audit` row in the graph's transaction, and `admin_audit` `memory.ownerless_delete` is written after a delete
-that went through (none on 404/409); a failure of that row after the commit is logged and the delete stands, because the
-graph plugin cannot join a kernel transaction (ADR 0481; without a database it runs unrecorded). The scratch
+/api/v1/admin/memory/ownerless` and `DELETE …/ownerless/:id` are session-gated; the delete checks existence and
+owners first (`404`/`409` write no row), then writes `admin_audit` `memory.ownerless_delete` and is refused when that
+fails (without a database it runs unrecorded). Accepted until the KnowledgeGraph contract can take the step's
+transaction (ADR 0481): when the graph delete itself then fails, or the entry gained an owner in between, the audit row
+stays. The scratch
 promotion reaper never touches plugin storage (`^/memories/private/[^/]+/plugins/`). Accepted: rules change only at
 boot or purge; a deleted rule entry whose file still exists returns at the next sync.
 *Source: ADR 0185.*
@@ -83,8 +84,8 @@ drops it. The gate reads the label set the turn record persisted and runs the fl
 are the owners of a member-scoped turn, else unknown; a refusal is audited (`target: bulk-promotion`). One context label
 is the turn's own chat and passes into its own tier; with several, the readers must cover every context;
 unlabelled turns pass; a failed label lookup retires the turns. `GET /api/v1/admin/bulk-promote/retired` and `POST
-…/unretire` (audit `memory.promotion_unretire` after an unretire that went through, none on 404/409; the service cannot
-join a kernel transaction, so a failed audit write after it is logged and the lift stands, ADR 0481) let an administrator lift a retirement of a turn
+…/unretire` (audit `memory.promotion_unretire` first; a failed write refuses; accepted until the service can take the
+step's transaction, ADR 0481: a refused or failed unretire after it leaves the row) let an administrator lift a retirement of a turn
 whose `user_id` is a person (`409 bulk.unretire_no_person_owner` otherwise); a lifted `discretion` turn passes the gate
 again on the next run. Known deviation: see [#2874](https://github.com/byte5ai/idaria/issues/2874). Accepted: a turn whose own label was never stored but that
 read one foreign chat is treated as its own; any administrator can lift a `memory_deleted` retirement; a plugin granted

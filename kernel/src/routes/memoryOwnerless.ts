@@ -3,7 +3,7 @@ import type { Request, Response } from 'express';
 import { z } from 'zod';
 import type { GraphNode, KnowledgeGraph } from '@idaria/plugin-api';
 
-import { recordAdminAudit, type AdminAuditLog } from '../auth/adminAuditLog.js';
+import { auditActorFromRequest, type AdminAuditLog } from '../auth/adminAuditLog.js';
 import { sessionOf } from '../auth/requestIdentity.js';
 
 /**
@@ -17,8 +17,8 @@ import { sessionOf } from '../auth/requestIdentity.js';
  * the purge and promotion routers (cookie session, an attributable person).
  * Owned memory is never reachable here: the graph refuses an entry with an
  * owner (`409 has_owners`), so this is not a way around an owner's ACL.
- * The delete writes its `memory_acl_audit` row in its own transaction; the
- * `admin_audit` row follows a delete that went through (ADR 0481).
+ * The delete writes its `admin_audit` row first; a delete that cannot be
+ * recorded does not run.
  */
 
 const ListQuerySchema = z.object({
@@ -98,17 +98,47 @@ export function createMemoryOwnerlessRouter(deps: MemoryOwnerlessDeps): Router {
     const body = DeleteBodySchema.safeParse(req.body ?? {});
     const reason = body.success ? body.data.reason : undefined;
 
-    // ADR 0481 — the delete and its `memory_acl_audit` row commit together in
-    // the graph's own transaction (the graph plugin cannot join a kernel
-    // transaction). The `admin_audit` row follows only a delete that went
-    // through, so a refused (404/409) or failed delete leaves no record of an
-    // action that never happened; a failed write of it after the commit is
-    // logged and does not undo the delete.
+    // ADR 0481 — the refusals are checked before the audit row, so a 404/409
+    // leaves no record of a delete that never happened. The row stays first:
+    // the graph cannot take the kernel's transaction, and a delete that
+    // cannot be recorded does not run.
+    try {
+      const node = await kg.getMemorableKnowledge(id);
+      if (!node) {
+        res.status(404).json({ code: 'memory.not_found' });
+        return;
+      }
+      const owners = node.props['acl_owners'];
+      if (Array.isArray(owners) && owners.length > 0) {
+        res.status(409).json({ code: 'memory.has_owners' });
+        return;
+      }
+    } catch (err) {
+      console.error('[memory-ownerless] lookup failed:', err instanceof Error ? err.message : err);
+      res.status(500).json({ code: 'memory.internal_error' });
+      return;
+    }
+
+    if (deps.adminAudit) {
+      try {
+        await deps.adminAudit.record({
+          actor: auditActorFromRequest(req),
+          action: 'memory.ownerless_delete',
+          target: `memory:${id}`,
+          ...(reason ? { before: { reason } } : {}),
+        });
+      } catch (err) {
+        console.error('[memory-ownerless] audit write failed, delete refused:', err instanceof Error ? err.message : err);
+        res.status(500).json({ code: 'audit_write_failed' });
+        return;
+      }
+    }
     try {
       await kg.deleteOwnerlessMemory(id, {
         actorIdariaUserId: idariaUserId,
         ...(reason ? { reason } : {}),
       });
+      res.status(204).end();
     } catch (err) {
       const code = errorCode(err);
       if (code === 'memory_not_found') {
@@ -119,14 +149,7 @@ export function createMemoryOwnerlessRouter(deps: MemoryOwnerlessDeps): Router {
         console.error('[memory-ownerless] delete failed:', err instanceof Error ? err.message : err);
         res.status(500).json({ code: 'memory.internal_error' });
       }
-      return;
     }
-    await recordAdminAudit(deps.adminAudit, req, {
-      action: 'memory.ownerless_delete',
-      target: `memory:${id}`,
-      ...(reason ? { before: { reason } } : {}),
-    });
-    res.status(204).end();
   });
 
   return router;
