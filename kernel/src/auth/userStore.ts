@@ -130,18 +130,14 @@ const INSERT_USER_SQL = `INSERT INTO users
        VALUES ($1, $2, $3, $4, $5, $6)
        RETURNING *`;
 
-/** The two unique indexes of `users` (auth migration 0001) an INSERT can collide with. */
 const USERS_IDENTITY_UNIQUE_INDEXES: ReadonlySet<string> = new Set([
   'users_provider_user_unique',
   'users_provider_email_unique',
 ]);
 
 /**
- * True when `err` is Postgres' unique violation (23505) on one of the two
- * identity indexes of `users`: the account already exists for this provider.
  * A caller that checked with `findByEmail` first still gets here when a
- * concurrent create commits between its check and its INSERT. Any
- * other 23505 is not this case and stays an error.
+ * concurrent create commits between its check and its INSERT.
  */
 export function isUserAlreadyExistsError(err: unknown): boolean {
   if (typeof err !== 'object' || err === null) return false;

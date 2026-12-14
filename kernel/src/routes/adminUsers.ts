@@ -178,8 +178,6 @@ export function createAdminUsersRouter(deps: AdminUsersDeps): Router {
     } catch (err) {
       // A concurrent create for the same address committed between the
       // `findByEmail` above and this INSERT (the argon2 hash runs in between).
-      // The unique index decided; the loser gets the same answer as a
-      // request for an address that already exists.
       if (!isUserAlreadyExistsError(err)) throw err;
       res.status(409).json({ code: 'admin_users.email_in_use' });
       return;

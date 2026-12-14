@@ -307,8 +307,6 @@ describe('/api/v1/admin/users router', () => {
     assert.equal(res.status, 409);
   });
 
-  // Two concurrent creates both pass `findByEmail`; the second INSERT
-  // hits a unique index of `users`. Same answer as a known duplicate.
   for (const constraint of ['users_provider_user_unique', 'users_provider_email_unique']) {
     it(`POST / answers 409 email_in_use when the insert loses a race on ${constraint}`, async () => {
       setSession(adminSession());
