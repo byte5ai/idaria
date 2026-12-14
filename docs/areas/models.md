@@ -199,7 +199,8 @@ has three bundled adapters of kind `model`: `@idaria/embeddings` (Ollama), `@ida
 `secret` field is not auto-installed; an unconfigured adapter activates and publishes nothing, and consumers
 use their no-embedding paths. A provider publishes a provider-qualified `modelId` and `dimensions`, never
 guessed: a known model uses its verified width, an unknown model the administrator's value or else the width of one
-Ollama probe embedding at activation (a failed probe publishes without metadata), a contradiction refuses to publish;
+Ollama probe embedding at activation, run as a maintenance run (none at the boot activation; without one, or when the
+probe fails, it publishes without metadata), a contradiction refuses to publish;
 no manifest default. Without the Ollama overlay
 embeddings are off and nothing fails. The local adapter fetches its weights on demand at a pinned revision
 with SHA-256 digests (`paraphrase-multilingual-MiniLM-L12-v2`, 384 dimensions). Each adapter names its

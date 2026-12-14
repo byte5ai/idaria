@@ -1,6 +1,9 @@
+import { admitModelCall } from '@idaria/llm-provider-api';
 import {
+  MAINTENANCE_RUN_SERVICE_NAME,
   withConcurrencyLimit,
   type EmbeddingClient,
+  type MaintenanceRunService,
   type PluginContext,
 } from '@idaria/plugin-api';
 
@@ -30,8 +33,10 @@ import {
  *     (nomic-embed-text 768, mxbai-embed-large 1024, bge-m3 1024, all-minilm
  *     384) and published as provider metadata for the KG dimension gate
  *     (#440). For a model we have not verified and no configured value, the
- *     width is measured with one probe embedding at activation (#2834); only
- *     when that probe fails is the client published WITHOUT metadata, the
+ *     width is measured with one probe embedding at activation, run as a
+ *     maintenance run through the model gateway (#2834); only when no
+ *     maintenance run is available or the probe fails is the client
+ *     published WITHOUT metadata, the
  *     pre-#440 behaviour rather than a silent switch to FTS-only.
  *
  * Empty `ollama_base_url` → plugin activates without publishing a
@@ -99,10 +104,16 @@ export async function activate(
     // (sidecar not up yet, model not pulled) keeps the pre-#440 behaviour:
     // the client is published WITHOUT metadata and the KG gate reports
     // 'unknown-provider', rather than switching the deployment to FTS-only.
-    dimensions = await probeDimensions(baseUrl, model, timeoutMs);
+    // The probe is a model call outside any turn: it runs as a maintenance
+    // run (embed only, maintenance budget) and passes the gateway like every
+    // embed. Without `maintenanceRun@1` (the kernel publishes it after the boot
+    // activation) there is no context, the gateway would refuse it, and no
+    // probe is sent.
+    const maintenance = ctx.services.getOptional<MaintenanceRunService>(MAINTENANCE_RUN_SERVICE_NAME);
+    dimensions = maintenance ? await probeDimensions(maintenance, baseUrl, model, timeoutMs) : undefined;
     ctx.log(
       dimensions === undefined
-        ? `[harness-embeddings] vector size of model '${model}' is not known here and the probe embedding failed — set embedding_dimensions so the knowledge-graph dimension gate (#440) can protect the corpus; publishing without provider metadata for now`
+        ? `[harness-embeddings] vector size of model '${model}' is not known here and ${maintenance ? 'the probe embedding failed' : 'no maintenance run is available for a probe embedding'} — set embedding_dimensions so the knowledge-graph dimension gate (#440) can protect the corpus; publishing without provider metadata for now`
         : `[harness-embeddings] vector size of model '${model}' measured by a probe embedding: ${String(dimensions)}`,
     );
   }
@@ -128,10 +139,19 @@ export async function activate(
   };
 }
 
-/** #2834 — the width of one probe embedding; `undefined` when the probe fails. */
-async function probeDimensions(baseUrl: string, model: string, timeoutMs: number): Promise<number | undefined> {
+/** #2834 — the width of one probe embedding, measured in a maintenance run
+ *  through the model gateway; `undefined` when the run or the probe fails. */
+async function probeDimensions(
+  maintenance: MaintenanceRunService,
+  baseUrl: string,
+  model: string,
+  timeoutMs: number,
+): Promise<number | undefined> {
   try {
-    const vector = await createEmbeddingClient({ baseUrl, model, timeoutMs }).embed('dimension probe');
+    const vector = await maintenance.run('embedding_width_probe', () => {
+      admitModelCall('embed');
+      return createEmbeddingClient({ baseUrl, model, timeoutMs }).embed('dimension probe');
+    });
     return vector.length > 0 ? vector.length : undefined;
   } catch {
     return undefined;
