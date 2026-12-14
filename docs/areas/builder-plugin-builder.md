@@ -125,7 +125,9 @@ SQLite file binds the Builder to one instance per volume; two clones publish ind
 <a id="bld-26"></a>**BLD-26** — A preview activates the built ZIP in the kernel process with a preview
 context: registered tools stay on the preview handle and never reach the kernel registry, jobs are captured
 and not scheduled, routes are captured for the smoke and are not mounted in the kernel (a warm draft's declared
-`ui_routes` are served only through the preview endpoint, which runs the captured routers), and the package is not installed.
+`ui_routes` are served only through the preview endpoint, which runs the captured routers; the preview context has no
+`accessScopes`, so a `ui_route` with an `access_scope` is not registered, and a draft whose only routes are scoped gets
+502 `builder.preview_capture_missing`), and the package is not installed.
 Setup values come from the draft, secrets from `PreviewSecretBuffer` (vault namespace
 `core.builder-preview:<userEmail>:<draftId>`, dropped with the draft, on "clear all" and at logout); `ctx.memory`
 is a map per activation; `ctx.http` exists only with declared outbound hosts or `web_scanner`. `ctx.services`

@@ -117,8 +117,8 @@ key is added or rotated. Keyless providers declare `policy.requiresApiKey: false
 time, the newest copy wins on restart, a terminal refresh failure parks the provider in
 `reconnect_required` without retry; adapters take the bearer from `bearerProvider` per request. Rotated
 tokens are written with an `oauth_updated_at` stamp to the kernel credential scope before the refresh
-resolves (older copies per system function are folded in at boot); a persist failure is logged and the token kept in
-memory. Accepted: the legacy key has no end date (only the agent runtime's
+resolves (older copies per system function are folded in at boot); a persist failure keeps the token in
+memory and is logged only when the caller passes `oauth.log`, which no kernel caller does today, so it is silent. Accepted: the legacy key has no end date (only the agent runtime's
 manifest still declares it); two processes sharing a vault can both refresh.
 *Source: ADR 0084; ADR 0215.*
 

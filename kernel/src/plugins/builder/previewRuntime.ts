@@ -40,6 +40,8 @@ import { showToAdmin } from './previewDraftFailure.js';
  *     route-mounting plugins (admin-UI, webhooks) activate; the runtime smoke
  *     probes them, and the preview endpoint (`builderPreview.ts`) serves a
  *     warm draft's declared `ui_routes` to the preview iframe through them.
+ *     The preview context has no `accessScopes`, so a `ui_route` with an
+ *     `access_scope` is not registered here (`codegenUiRoute.ts`).
  *     Nothing is mounted in the kernel's route registry until a real Install.
  *
  * The runtime is dependency-injectable: `extractZip` and `activateModule` can

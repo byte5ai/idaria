@@ -78,7 +78,8 @@ declaration is a known id. Without Postgres, memory path declarations come from 
 `channel_user_id` (raw id, optionally narrowed by `channel`); `aad_object_id` (the person's Teams
 identities plus the Entra ids of their accounts); `principal` (`user:<channel-user-id>`);
 `routing_principal` (`user:<kind>:<id>` with the channel-user kind `teams-aad`, `slack-user`, `discord-user`,
-`whatsapp-phone` or `telegram-chat`, and `user:<e-mail>`); `email`. A key matches by equality;
+`whatsapp-phone` or `telegram-chat`; any other channel kind is used as is, e.g. `user:web:<id>`; and
+`user:<e-mail>`); `email`. A key matches by equality;
 `email`, `aad_object_id`, `principal` and `routing_principal` are compared without case. A selector `<kind>~<id>` with no known person still yields `channel_identity`,
 `channel_user_id` and `principal`. JSON paths are bound as `text[]` parameters; no plugin string is
 concatenated into SQL. Free text in a matched row goes with the row or its `set`; in other people's rows it
