@@ -211,12 +211,13 @@ older kernels; a person's text can reach an action's input through a workflow bu
 
 <a id="plg-166"></a>**PLG-166** — `directory_resolve_quota` (migration 0142) holds SHA-256 over plugin, UTC day
 and address, never the address; each call counts under a per-plugin transaction advisory lock and deletes the
-plugin's earlier days; a call that would pass the bound reads only the quota rows, no directory person.
+plugin's earlier days; a call that would pass the bound reads no directory person.
 *Source: ADR 0416.*
 Tested by: `test/directoryPeopleService.pg.test.ts`
 
-<a id="plg-167"></a>**PLG-167** — A direct send's rate per minute counts non-dry-run key-holding sends and channel answers
-(`user_not_found`, `blocked`, `app_not_installed`, `channel_error`), not refusals or dry runs; the daily limits count only key-holding sends that may have
+<a id="plg-167"></a>**PLG-167** — A direct send's rate per minute counts non-dry-run key-holding sends and `unreachable` rows
+with `user_not_found` (also the kernel's own, for a person without a channel identity), `blocked`,
+`app_not_installed` or `channel_error`, not refusals or dry runs; the daily limits count only key-holding sends that may have
 arrived. A thrown channel call is `unreachable: outcome_unknown` and keeps the key. Deleting an agent first removes
 it from every direct-message grant (a grant left with no agent is deleted, audited `plugin.grants_change`); when
 that fails nothing is deleted (`503 direct_message_grants_cleanup_failed`, audit `agent.delete` with the refusal).

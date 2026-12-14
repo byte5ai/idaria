@@ -190,7 +190,8 @@ the helper to 0.7.0 without installing `@idaria/canvas-publish` leaves canvas vi
 `node:http(s)` `request`/`get` and attributes a request by the call stack: the innermost frame that is neither
 Node's nor a kernel dependency; a frame in an installed package's directory (its code or its own `node_modules`)
 makes it that plugin's, kernel code acting for a plugin (`ctx.http`, `ctx.llm`, kernel services) stays the
-kernel's. A `node:http(s)` request with `socketPath` has no host and is neither attributed nor checked. A refusal
+kernel's. A `node:http(s)` request whose options object carries `socketPath` (no URL argument) has no host and is
+neither attributed nor checked; with a URL argument the URL's host is checked. A refusal
 is `PluginEgressRefusedError`, counted per plugin, host and reason and listed at `GET /api/v1/admin/model-gateway`;
 past 1,000 such keys a new one is still refused but neither counted nor listed. A fault of the guard itself lets
 the request through. A plugin `fetch` that would follow redirects is followed by the guard hop by hop with `ctx.http`'s helper, every hop checked first; a caller's
@@ -232,7 +233,7 @@ Tested by: `test/pluginContextToolsInvokeMemory.test.ts`
 limitSignal?, postcondition?, structured? }`; a `postcondition` reaches the run trace of both tool loops and the
 fact check; callers other than the model loop read `nativeToolResultText`. Any other value is refused on both model-loop
 dispatch paths (`nativeToolDispatchText`: a fixed notice, never passed on); `nativeToolResultText` (e.g.
-`ctx.tools.invoke`) returns its JSON text. Known gap: on the CLI path
+`ctx.tools.invoke`) returns its JSON text (`''` for `undefined`; a value JSON cannot encode throws). Known gap: on the CLI path
 (`ToolDispatchService`) no run trace exists, so a `postcondition` does not reach the fact check there.
 *Source: ADR 0014; ADR 0065.*
 Tested by: `test/nativeToolResult.test.ts`
