@@ -1,12 +1,12 @@
 /**
- * #2970 — an empty numeric env var (`FOO=`) counts as unset.
+ * An empty numeric env var (`FOO=`) counts as unset.
  *
- * `z.coerce.number()` reads `""` as 0. Before the fix that stopped the boot
+ * `z.coerce.number()` reads `""` as 0. On its own that would stop the boot
  * with "Too small" for fields with a lower bound, and silently set 0 where 0
  * has a meaning of its own (`AGENT_TURN_MAX_PER_MINUTE`: no ceiling). The
- * schema now turns a blank into "unset" for every numeric field, so the
- * field's default applies; an explicit `0` and a non-numeric value still
- * reach the field's own checks.
+ * schema turns a blank into "unset" for every numeric field, so the field's
+ * default applies; an explicit `0` and a non-numeric value still reach the
+ * field's own checks.
  */
 
 import { strict as assert } from 'node:assert';

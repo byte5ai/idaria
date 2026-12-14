@@ -37,10 +37,11 @@ const optionalNonEmpty = <T extends z.ZodTypeAny>(inner: T) =>
   );
 
 /**
- * #2970 — an *empty* numeric env var counts as unset, like an empty optional
- * string above. `z.coerce.number()` reads `""` as 0, so `FOO=` either stopped
- * the boot with "Too small" for a value nobody set, or silently became 0 where
- * 0 has a meaning of its own (`AGENT_TURN_MAX_PER_MINUTE=` lifted the ceiling).
+ * An *empty* numeric env var counts as unset, like an empty optional string
+ * above. `z.coerce.number()` reads `""` as 0, so without this `FOO=` would
+ * either stop the boot with "Too small" for a value nobody set, or silently
+ * become 0 where 0 has a meaning of its own (`AGENT_TURN_MAX_PER_MINUTE=`
+ * would lift the ceiling).
  * Applied to the whole shape instead of per field, so a numeric field added
  * later cannot miss it. Each field keeps its own constraints and default: the
  * blank becomes `undefined` BEFORE the field's schema runs, an explicit `0`
