@@ -1,0 +1,151 @@
+/**
+ * #2859 / ADR 0241 (PRV-21) — the routine-list smart card reads the RAW
+ * `manage_routine` result. Under a privacy handle the model gets the
+ * field-exempt copy without `_pendingRoutineList`; the card used to be parsed
+ * from that copy, so with a shield installed `manage_routine list` yielded no
+ * card. Pinned on both tool loops (non-streaming `runTurn`, streaming
+ * `chatStream`), and the model copy still never carries the sidecar.
+ */
+import { describe, it } from 'node:test';
+import { strict as assert } from 'node:assert';
+
+import type { LlmProvider, LlmRequest, LlmResponse, LlmStreamEvent } from '@idaria/llm-provider';
+import { NativeToolRegistry, type ChatStreamEvent } from '../../packages/harness-agent-runtime/src/index.js';
+import { createPrivacyShieldService } from '../../packages/harness-plugin-privacy-shield/src/index.js';
+import { AgentRuntime } from '../_helpers/kernelBuiltHoldersSrc.js';
+
+const PROMPT = 'Schick Erika Mustermann jeden Morgen den Bericht';
+const ROUTINE = {
+  id: 'r1',
+  name: 'Morgenbericht',
+  cron: '0 7 * * *',
+  prompt: PROMPT,
+  status: 'active',
+  lastRunAt: null,
+  lastRunStatus: null,
+};
+const LIST_RESULT = JSON.stringify({
+  action: 'list',
+  count: 1,
+  filter: 'all',
+  totals: { all: 1, active: 1, paused: 0 },
+  routines: [{ id: 'r1', name: 'Morgenbericht', cron: '0 7 * * *', status: 'active', prompt: PROMPT }],
+  _pendingRoutineList: { filter: 'all', totals: { all: 1, active: 1, paused: 0 }, routines: [ROUTINE] },
+});
+
+const usage = { inputTokens: 10, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 0 } as const;
+
+function toolCallResponse(): LlmResponse {
+  return {
+    content: [{ type: 'tool_call', id: 'use-1', name: 'manage_routine', input: { action: 'list' } }],
+    finishReason: 'tool_calls',
+    providerFinishReason: 'tool_use',
+    model: 'test',
+    usage,
+  } as unknown as LlmResponse;
+}
+
+function textResponse(): LlmResponse {
+  return {
+    content: [{ type: 'text', text: 'Hier sind deine Routinen.' }],
+    finishReason: 'stop',
+    providerFinishReason: 'end_turn',
+    model: 'test',
+    usage,
+  } as unknown as LlmResponse;
+}
+
+/** Step 1 calls `manage_routine list`, step 2 answers; every request is kept. */
+function scriptedProvider(requests: string[]): LlmProvider {
+  let step = 0;
+  const next = (req: LlmRequest): LlmResponse => {
+    requests.push(JSON.stringify(req.messages));
+    step += 1;
+    return step === 1 ? toolCallResponse() : textResponse();
+  };
+  return {
+    id: 'anthropic',
+    capabilities: {
+      tools: true,
+      vision: true,
+      streaming: true,
+      promptCaching: true,
+      forcedToolChoice: true,
+      parallelToolCalls: true,
+    },
+    complete: (req: LlmRequest) => Promise.resolve(next(req)),
+    stream: (req: LlmRequest): AsyncIterable<LlmStreamEvent> => {
+      const response = next(req);
+      return {
+        async *[Symbol.asyncIterator]() {
+          yield { type: 'final', response } as LlmStreamEvent;
+        },
+      };
+    },
+    classifyError: () => ({ retryable: false, kind: 'other' as const }),
+  } as unknown as LlmProvider;
+}
+
+function setup(withShield: boolean): { agentRuntime: AgentRuntime; requests: string[] } {
+  const registry = new NativeToolRegistry();
+  registry.register('manage_routine', {
+    handler: () => Promise.resolve(LIST_RESULT),
+    spec: {
+      name: 'manage_routine',
+      description: 'Manage routines',
+      input_schema: { type: 'object' as const, properties: { action: { type: 'string' } }, required: [] },
+    } as never,
+  });
+  const requests: string[] = [];
+  const agentRuntime = new AgentRuntime({
+    provider: scriptedProvider(requests),
+    model: 'test',
+    maxTokens: 1024,
+    maxToolIterations: 3,
+    domainTools: [],
+    nativeToolRegistry: registry,
+    ...(withShield ? { privacyShield: () => createPrivacyShieldService({ readConfig: () => undefined }) } : {}),
+  } as unknown as ConstructorParameters<typeof AgentRuntime>[0]);
+  return { agentRuntime, requests };
+}
+
+function assertModelCopyWithoutSidecar(requests: readonly string[]): void {
+  const afterTool = requests[1];
+  assert.ok(afterTool, 'the model never saw the tool result');
+  assert.ok(afterTool.includes('Morgenbericht'), 'the model copy lost the operational state');
+  assert.ok(!afterTool.includes('_pendingRoutineList'), 'the sidecar reached the model');
+  assert.ok(!afterTool.includes('Mustermann'), 'the routine prompt reached the model');
+}
+
+describe('#2859 — routine-list card under a privacy handle', () => {
+  it('runTurn: the card comes from the raw result while the model gets the copy without it', async () => {
+    const { agentRuntime, requests } = setup(true);
+
+    const result = await agentRuntime.runTurn({ userMessage: 'Zeig meine Routinen', sessionScope: 's-2859-1' });
+
+    assert.deepEqual(result.pendingRoutineList?.routines, [ROUTINE]);
+    assertModelCopyWithoutSidecar(requests);
+  });
+
+  it('chatStream: the done block carries the card from the raw result', async () => {
+    const { agentRuntime, requests } = setup(true);
+    const events: ChatStreamEvent[] = [];
+
+    for await (const event of agentRuntime.chatStream({ userMessage: 'Zeig meine Routinen', sessionScope: 's-2859-2' })) {
+      events.push(event);
+    }
+
+    const done = events.find((e) => e.type === 'done') as Extract<ChatStreamEvent, { type: 'done' }> | undefined;
+    assert.ok(done, 'no done event');
+    assert.deepEqual(done.pendingRoutineList?.routines, [ROUTINE]);
+    assertModelCopyWithoutSidecar(requests);
+  });
+
+  it('control — without a shield the card is still produced', async () => {
+    const { agentRuntime } = setup(false);
+
+    const result = await agentRuntime.runTurn({ userMessage: 'Zeig meine Routinen', sessionScope: 's-2859-3' });
+
+    assert.deepEqual(result.pendingRoutineList?.routines, [ROUTINE]);
+  });
+});

@@ -49,13 +49,15 @@ Tested by: none for "always published", floor-before-bind, a failed bind, CLI bi
 `fieldExemptModelCopy` removes them at every depth and the rest goes to the model in clear: `manage_routine` withholds
 `prompt`, `lastRunError` and `_pendingRoutineList`; `on_event`, `wake_at`, `wake_every`, `list_triggers` and
 `cancel_trigger` withhold `purpose`, `lastOutcome`, `pausedBecause` and `label`, and run on restored input; the trigger
-tool names in `triggerTools.ts` and `privacyInternPolicy.ts` are pinned equal. Known deviation: see [#2859](https://github.com/byte5ai/idaria/issues/2859). All
-three seams apply the projection after the whole-tool exemption and before bypass and interning; an `Error:` result or a
-result that is not a JSON object or array takes the normal path. Known deviation: see [#2860](https://github.com/byte5ai/idaria/issues/2860). The map is narrow and
+tool names in `triggerTools.ts` and `privacyInternPolicy.ts` are pinned equal. The routine-list smart card is captured
+from the raw `manage_routine` result in the agent runtime's dispatch, never from the model copy. All three seams (agent
+runtime, `LocalHelper`, `ToolDispatchService`) apply the projection after the whole-tool exemption and before bypass and
+interning, and re-mask echoed prompt values in the copy; an `Error:` result or a result that is not a JSON object or
+array takes the normal path. The map is narrow and
 not configurable; a new tool needs its own reviewed entry. Accepted: the routine name reaches the model in clear; the
 model cannot quote a routine's prompt or a trigger's purpose.
 *Source: ADR 0241; ADR 0297.*
-Tested by: `test/privacyInternPolicy.test.ts` › hands the operational state over in clear and drops prompt/lastRunError at every depth · lists manage_routine and the trigger tools (#2339), withholding their free text · a trigger confirmation reaches the model readable, without its purpose · does not project a non-JSON result or another tool
+Tested by: `test/privacyInternPolicy.test.ts` › hands the operational state over in clear and drops prompt/lastRunError at every depth · lists manage_routine and the trigger tools (#2339), withholding their free text · a trigger confirmation reaches the model readable, without its purpose · does not project a non-JSON result or another tool; `test/agentRuntime/routineListCardPrivacy2859.test.ts` › runTurn: the card comes from the raw result while the model gets the copy without it · chatStream: the done block carries the card from the raw result; `test/cliBridge/toolDispatchPrivacySeam.test.ts` › re-masks echoed prompt values in a FIELD-EXEMPT copy, like the agent runtime (#2860)
 Tested by: `test/agentRuntime/guardedToolErrorNotInterned1105.test.ts` › hands a PII-free `Error:` hint to the model unchanged, not as a digest — and receipts it · fails CLOSED with a provider that cannot redact — but kernel refusals still pass
 Tested by: none for the seam-level projection and the smart card
 

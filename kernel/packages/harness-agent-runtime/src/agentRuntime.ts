@@ -3060,6 +3060,11 @@ interface ToolDispatchMeta {
   /** #1920 / ADR-0272 — images the tool loop attaches to this call's
    *  `tool_result`. Only set together with `unmaskedMcpResult`. */
   modelImages?: readonly McpModelImage[];
+  /** #2859 / ADR 0241 — the routine-list smart card, parsed from the RAW
+   *  `manage_routine` result. Under a privacy handle the model copy drops the
+   *  `_pendingRoutineList` sidecar, so the card never reads the model-facing
+   *  `tool_result`. */
+  routineList?: PendingRoutineList;
 }
 
 /** The call's input asks the memory tool to read (`view`), not to write. */
@@ -3605,8 +3610,8 @@ export class AgentRuntime {
   private readonly nativeTools: NativeToolRegistry;
   /**
    * Per-turn scratchpad for the routine list smart-card emitted in-band by
-   * `manage_routine.list`. Set by `extractToolEmittedRoutineList` when a
-   * `_pendingRoutineList` marker is seen on a tool_result; drained into
+   * `manage_routine.list`. Set by `notePendingRoutineList` when a
+   * `_pendingRoutineList` marker is seen on a raw `manage_routine` result; drained into
    * the `done` block at turn end. Sidecar — does NOT short-circuit the
    * turn.
    */
@@ -4580,25 +4585,17 @@ export class AgentRuntime {
   }
 
   /**
-   * Scan tool_result content blocks for an in-band `_pendingRoutineList`
-   * sidecar payload (emitted by the routines plugin's `manage_routine.list`
-   * action). The most recent payload wins if multiple tool_results carry
-   * one (deterministic with submission order). Sidecar — never aborts the
-   * turn loop; the routine list flows out alongside the natural-language
-   * answer at done time.
+   * Keep the routine-list smart card of this batch: the in-band
+   * `_pendingRoutineList` sidecar of `manage_routine.list`, captured by the
+   * dispatch from the RAW result (#2859 — the model copy under a privacy
+   * handle no longer carries it). The most recent payload wins if several
+   * calls carry one (deterministic with submission order). Sidecar — never
+   * aborts the turn loop; the routine list flows out alongside the
+   * natural-language answer at done time.
    */
-  private extractToolEmittedRoutineList(
-    toolResults: Array<{ type: string; content?: unknown; is_error?: boolean }>,
-  ): void {
-    for (const block of toolResults) {
-      if (block.type !== 'tool_result') continue;
-      if (block.is_error) continue;
-      const content = block.content;
-      if (typeof content !== 'string') continue;
-      const parsed = parseToolEmittedRoutineList(content);
-      if (parsed) {
-        this.pendingRoutineList = parsed;
-      }
+  private notePendingRoutineList(metas: ReadonlyArray<ToolDispatchMeta | undefined>): void {
+    for (const meta of metas) {
+      if (meta?.routineList !== undefined) this.pendingRoutineList = meta.routineList;
     }
   }
 
@@ -8570,7 +8567,7 @@ export class AgentRuntime {
         // Sidecar scan: routine list smart-card may piggyback on any
         // plugin-tool result this batch. Stored on the agent runtime until
         // the done block drains it. Doesn't affect short-circuit decisions.
-        this.extractToolEmittedRoutineList(toolResults);
+        this.notePendingRoutineList(metas);
         // #361 — the choice card is user-facing AND its question is
         // persisted in the session log; restore surrogates → real values.
         // The question as the model wrote it goes into the row's masked view.
@@ -10268,7 +10265,7 @@ export class AgentRuntime {
         // Sidecar scan: routine list smart-card may piggyback on any
         // plugin-tool result this batch. Stored on the agent runtime until
         // the done block drains it. Doesn't affect short-circuit decisions.
-        this.extractToolEmittedRoutineList(toolResults);
+        this.notePendingRoutineList(slots.map((slot: ParallelSlot) => slot.meta));
         // #361 — the choice card is user-facing AND its question is
         // persisted in the session log; restore surrogates → real values.
         // The question as the model wrote it goes into the row's masked view.
@@ -11169,6 +11166,12 @@ export class AgentRuntime {
     // may install a callback that stashes the raw result keyed by tool
     // name; later template rendering uses it as the source of truth for
     // data sections. Absent callback ⇒ no capture.
+    // #2859 / ADR 0241 — the routine-list card reads the RAW result: under a
+    // privacy handle the model copy below drops `_pendingRoutineList`.
+    if (meta !== undefined && name === 'manage_routine' && typeof result === 'string') {
+      const routineList = parseToolEmittedRoutineList(result);
+      if (routineList !== undefined) meta.routineList = routineList;
+    }
     const capture = turnContext.current()?.captureRawToolResult;
     if (capture !== undefined && typeof result === 'string') {
       try {
