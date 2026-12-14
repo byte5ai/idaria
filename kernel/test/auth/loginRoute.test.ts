@@ -287,7 +287,7 @@ describe('POST /login/:id — the failure code tells nothing a password proved (
     // can compare. Two of them have to be the same body.
     const mismatch = await login(h, wrong());
     assert.equal(mismatch.status, 401);
-    assert.deepEqual(json(mismatch), { code: 'auth.invalid_credentials' });
+    assert.deepEqual(json(mismatch), { code: 'auth.invalid_credentials', message: 'sign-in failed' });
 
     const unknown = await login(h, wrong('nobody@example.com'));
     assert.equal(unknown.status, 401);
@@ -299,7 +299,7 @@ describe('POST /login/:id — the failure code tells nothing a password proved (
 
     const verified = await login(h, right());
     assert.equal(verified.status, 401);
-    assert.deepEqual(json(verified), { code: 'auth.user_disabled' });
+    assert.deepEqual(json(verified), { code: 'auth.user_disabled', message: 'sign-in failed' });
     assert.deepEqual(setCookies(verified), [], 'a disabled account gets no cookie of any kind');
   });
 });

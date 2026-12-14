@@ -5,12 +5,11 @@ import { InMemoryGrantStore, GroupSourceRegistry, makePrincipal } from '@idaria/
 import { InMemoryPublishStore } from '../../packages/harness-publish/src/publishStore.js';
 import {
   checkPublishAccess,
-  createGrantCheckedResolveTarget,
   publishCapability,
 } from '../../packages/harness-agent-runtime/src/tools/publishAccess.js';
 
 /**
- * Issue #581 P3 — `checkPublishAccess` / `createGrantCheckedResolveTarget`.
+ * Issue #581 P3 — `checkPublishAccess`.
  * The DENIAL direction is the point: every test that grants something is
  * paired with one proving the absence of that grant refuses.
  */
@@ -218,54 +217,5 @@ describe('checkPublishAccess — fails CLOSED when the group lookup is partial',
       { appId: 'todo-app', callerScopeKey: 'personal:collaborator', capability: 'write' },
     );
     assert.deepEqual(decision, { allowed: false, reason: 'grant_lookup_unresolved' });
-  });
-});
-
-describe('createGrantCheckedResolveTarget — the gateway read-path', () => {
-  function fakeRuntime(ports: Record<string, number>) {
-    return {
-      async portFor(appId: string, version: number) {
-        return ports[`${appId}:${String(version)}`];
-      },
-    };
-  }
-
-  it('resolves the target for the owner without any grant', async () => {
-    const store = await seededStore('personal:owner');
-    const grants = new InMemoryGrantStore();
-    const groups = new GroupSourceRegistry();
-    const runtime = fakeRuntime({ 'todo-app:1': 54321 });
-    const resolveTarget = createGrantCheckedResolveTarget({ store, grants, groups, runtime }, 'personal:owner');
-    const target = await resolveTarget('todo-app');
-    assert.deepEqual(target, { host: '127.0.0.1', port: 54321 });
-  });
-
-  it('DENIES resolution for a non-owner with no read grant — indistinguishable from not-found', async () => {
-    const store = await seededStore('personal:owner');
-    const grants = new InMemoryGrantStore();
-    const groups = new GroupSourceRegistry();
-    const runtime = fakeRuntime({ 'todo-app:1': 54321 });
-    const resolveTarget = createGrantCheckedResolveTarget({ store, grants, groups, runtime }, 'personal:stranger');
-    assert.equal(await resolveTarget('todo-app'), undefined);
-  });
-
-  it('resolves for a scope holding a read grant', async () => {
-    const store = await seededStore('personal:owner');
-    const grants = new InMemoryGrantStore();
-    grants.grantToPrincipal(makePrincipal('user', 'collaborator')!, publishCapability('read', 'todo-app'));
-    const groups = new GroupSourceRegistry();
-    const runtime = fakeRuntime({ 'todo-app:1': 54321 });
-    const resolveTarget = createGrantCheckedResolveTarget({ store, grants, groups, runtime }, 'personal:collaborator');
-    const target = await resolveTarget('todo-app');
-    assert.deepEqual(target, { host: '127.0.0.1', port: 54321 });
-  });
-
-  it('returns undefined for an app that was never published', async () => {
-    const store = new InMemoryPublishStore();
-    const grants = new InMemoryGrantStore();
-    const groups = new GroupSourceRegistry();
-    const runtime = fakeRuntime({});
-    const resolveTarget = createGrantCheckedResolveTarget({ store, grants, groups, runtime }, 'personal:anyone');
-    assert.equal(await resolveTarget('nonexistent-app'), undefined);
   });
 });

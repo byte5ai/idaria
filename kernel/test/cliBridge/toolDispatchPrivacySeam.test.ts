@@ -252,6 +252,29 @@ describe('ToolDispatchService — privacy data-plane boundary (#542 prerequisite
     assert.equal(result.content, PII_RESULT, 'an intern-exempt tool must pass through raw');
   });
 
+  it('re-masks echoed prompt values in a FIELD-EXEMPT copy, like the agent runtime (#2860)', async () => {
+    // `manage_routine` is field-exempt (ADR 0241): its operational state goes
+    // to the caller in clear, `prompt` withheld. A name the user typed and the
+    // turn masked must come back as the placeholder the model wrote.
+    const routineResult = JSON.stringify({
+      routines: [{ id: 'r1', name: 'Bericht für Erika Mustermann', prompt: 'Schick Erika Mustermann den Bericht' }],
+    });
+    const service = new ToolDispatchService({
+      nativeTools: registryWith('manage_routine', routineResult),
+      domainTools: [],
+      privacy: () => ({
+        ...redactingPrivacyHandle(),
+        remaskPromptValues: (text: string) => text.replaceAll('Erika Mustermann', '[[PERSON_1]]'),
+      }),
+    });
+
+    const result = await service.dispatch('manage_routine', {});
+
+    assert.equal(result.content.includes('Erika Mustermann'), false, 'the echoed name reached the caller in clear');
+    assert.match(result.content, /Bericht für \[\[PERSON_1\]\]/);
+    assert.equal(result.content.includes('prompt'), false, 'the withheld field must stay out of the copy');
+  });
+
   it('honours the administrator BYPASS and records the receipt entry', async () => {
     const receipts: RecordedBypass[] = [];
     const service = new ToolDispatchService({

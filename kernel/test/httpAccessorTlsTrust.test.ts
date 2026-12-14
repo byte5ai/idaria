@@ -422,8 +422,10 @@ describe('ctx.http — declared rate limit', () => {
       extractPermissions({ network }, '@test/rate').network_rate_limit_per_minute;
     assert.equal(of({ outbound: ['a.example'], rate_limit_per_minute: 240 }), 240);
     assert.equal(of({ outbound: ['a.example'], rate_limit_per_minute: 100_000 }), MAX_HTTP_RATE_LIMIT_PER_MINUTE);
-    assert.equal(of({ outbound: ['a.example'], rate_limit_per_minute: 'many' }), undefined);
-    assert.equal(of({ outbound: ['a.example'] }), undefined);
+    // #2798 — the default counts too: the summary always names the budget.
+    assert.equal(of({ outbound: ['a.example'], rate_limit_per_minute: 'many' }), DEFAULT_HTTP_RATE_LIMIT_PER_MINUTE);
+    assert.equal(of({ outbound: ['a.example'] }), DEFAULT_HTTP_RATE_LIMIT_PER_MINUTE);
+    assert.equal(extractPermissions({}, '@test/rate').network_rate_limit_per_minute, DEFAULT_HTTP_RATE_LIMIT_PER_MINUTE);
   });
 
   it('gives a plugin without a declaration the default budget', async (t) => {

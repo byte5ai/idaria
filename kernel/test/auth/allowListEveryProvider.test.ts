@@ -181,3 +181,46 @@ describe('OIDC callback, per provider', () => {
     assert.equal(r.body, 'auth.unknown_user');
   });
 });
+
+describe('GET /api/v1/auth/me runs the same allow-list gate (#2837)', () => {
+  const servers: Server[] = [];
+  let base = '';
+
+  after(() => {
+    for (const s of servers) s.close();
+  });
+
+  async function me(cookie: string): Promise<{ status: number; code?: string }> {
+    if (!base) {
+      const a = express();
+      a.use(cookieParser());
+      a.use(
+        '/api/v1/auth',
+        createAuthRouter({
+          registry: new ProviderRegistry(),
+          userStore: {} as UserStore,
+          signingKey: KEY,
+          whitelist: WHITELIST,
+          publicBaseUrl: 'http://localhost',
+          defaultReturnPath: '/',
+          setupAllowed: false,
+        }),
+      );
+      const server = await listenLoopback(a);
+      servers.push(server);
+      base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+    }
+    const res = await fetch(`${base}/api/v1/auth/me`, { headers: { cookie: `${SESSION_COOKIE}=${cookie}` } });
+    const body = (await res.json()) as { code?: string };
+    return { status: res.status, ...(body.code ? { code: body.code } : {}) };
+  }
+
+  it('answers 403 auth.not_whitelisted for an Entra session off the allow-list', async () => {
+    assert.deepEqual(await me(await cookieFor('entra', UNLISTED)), { status: 403, code: 'auth.not_whitelisted' });
+  });
+
+  it('answers 200 for a listed Entra session and for a local account', async () => {
+    assert.equal((await me(await cookieFor('entra', LISTED))).status, 200);
+    assert.equal((await me(await cookieFor('local', UNLISTED))).status, 200);
+  });
+});
