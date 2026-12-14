@@ -52,6 +52,7 @@ const VERDICTS: readonly FactCheckVerdict[] = [
   {
     status: 'approved_with_disclaimer',
     claims: [{ status: 'unverified', claim: CLAIM, reason: 'no evidence' }],
+    unverified: [{ status: 'unverified', claim: CLAIM, reason: 'no evidence' }],
     latencyMs: 1,
   },
 ];
