@@ -298,6 +298,21 @@ describe('#579 HttpProxyScreener', () => {
     const s = new HttpProxyScreener({ url: 'https://proxy', fetchImpl });
     await assert.rejects(() => s.screen('x'));
   });
+
+  it('aborts a request past its deadline and names the cause timeout (#2838)', async () => {
+    let signal: AbortSignal | undefined;
+    const fetchImpl: FetchLike = (_url, init) => {
+      signal = init.signal;
+      return new Promise((_resolve, reject) => {
+        init.signal?.addEventListener('abort', () => {
+          reject(init.signal?.reason as Error);
+        });
+      });
+    };
+    const s = new HttpProxyScreener({ url: 'https://proxy', fetchImpl, timeoutMs: 20 });
+    await assert.rejects(() => s.screen('x'), { name: 'ScreenerFailure', failureCause: 'timeout' });
+    assert.equal(signal?.aborted, true);
+  });
 });
 
 describe('#579 chunkString', () => {
@@ -344,6 +359,17 @@ describe('#579 screenProvenance — fail-open contract', () => {
       bundleProvenance({ userMessage: 'hi', attachments: [PDF_ATTACHMENT] }),
     );
     assert.equal(outcome.status, 'unscreenable');
+  });
+
+  it('turns a screener that never answers into unscreenable with cause timeout (#2838)', async () => {
+    const hung: SecurityScreener = { screen: () => new Promise(() => undefined) };
+    const outcome = await screenProvenance(
+      hung,
+      bundleProvenance({ userMessage: 'hi', attachments: [PDF_ATTACHMENT] }),
+      20,
+    );
+    assert.equal(outcome.status, 'unscreenable');
+    assert.equal(outcome.status === 'unscreenable' ? outcome.cause : undefined, 'timeout');
   });
 
   it('passes a quarantine verdict through', async () => {

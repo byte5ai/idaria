@@ -141,17 +141,54 @@ export function screenedSourceTags(pairs: readonly ProvenancePair[]): string[] {
 export async function screenProvenance(
   screener: SecurityScreener,
   pairs: readonly ProvenancePair[],
+  deadlineMs: number = resolveScreenDeadlineMs(),
 ): Promise<ScreenOutcome> {
   if (!hasScreenableContent(pairs)) return { status: 'allow' };
   const payload = renderScreeningPayload(pairs);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  // #2838 — a screener that never answers must not hold the turn: past the
+  // deadline the turn runs unscreened, with the marker and an audited miss.
+  const deadline = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(
+        new ScreenerFailure('timeout', `security screener gave no verdict within ${String(deadlineMs)}ms`),
+      );
+    }, deadlineMs);
+  });
   try {
-    const verdict = await screener.screen(payload);
+    const verdict = await Promise.race([screener.screen(payload), deadline]);
     return verdict.decision === 'quarantine'
       ? { status: 'quarantine', reason: verdict.reason }
       : { status: 'allow' };
   } catch (err) {
     return { status: 'unscreenable', reason: errorText(err), cause: screenFailureCause(err) };
+  } finally {
+    clearTimeout(timer);
   }
+}
+
+/** Default screening deadline: long enough for a model judge on a busy
+ *  provider, short enough that a hung screener does not stall the turn. */
+export const DEFAULT_SCREEN_DEADLINE_MS = 15_000;
+const SCREEN_DEADLINE_ENV = 'IDARIA_SECURITY_SCREEN_TIMEOUT_MS';
+
+/**
+ * The screening deadline in ms, from `IDARIA_SECURITY_SCREEN_TIMEOUT_MS`.
+ * Resolved per turn, so a change applies without a restart. Unset, empty or
+ * not a positive number → {@link DEFAULT_SCREEN_DEADLINE_MS} (with a warning
+ * for a value that does not parse); there is no "no deadline".
+ */
+export function resolveScreenDeadlineMs(): number {
+  const raw = process.env[SCREEN_DEADLINE_ENV];
+  if (raw === undefined || raw.trim() === '') return DEFAULT_SCREEN_DEADLINE_MS;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    console.warn(
+      `[security-screen] ${SCREEN_DEADLINE_ENV}="${raw}" is not a positive number — using the ${String(DEFAULT_SCREEN_DEADLINE_MS)}ms default.`,
+    );
+    return DEFAULT_SCREEN_DEADLINE_MS;
+  }
+  return parsed;
 }
 
 function errorText(err: unknown): string {
@@ -195,11 +232,14 @@ export const SCREEN_SYSTEM_PROMPT = [
  *    prompt/model problem, not a transport one.
  *  - `not-configured` — screening is on for this posture and there is non-human
  *    content, but no screener is wired. Nothing is broken; nothing is running.
+ *  - `timeout` — the screener gave no verdict within the screening deadline
+ *    (`IDARIA_SECURITY_SCREEN_TIMEOUT_MS`, #2838). Capacity or a hung backend.
  *  - `unknown` — everything else, kept explicit so an unclassified failure is
  *    visible as unclassified rather than silently folded into a real cause.
  */
 export type ScreenFailureCause =
   | 'not-configured'
+  | 'timeout'
   | 'provider-rejected'
   | 'provider-unavailable'
   | 'proxy-unreachable'
@@ -317,7 +357,7 @@ export class LlmScreener implements SecurityScreener {
 /** The `fetch` surface {@link HttpProxyScreener} needs — injectable for tests. */
 export type FetchLike = (
   url: string,
-  init: { method: string; headers: Record<string, string>; body: string },
+  init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal },
 ) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 
 /** Options for {@link HttpProxyScreener}. */
@@ -335,6 +375,10 @@ export interface HttpProxyScreenerOptions {
   readonly overlapChars?: number;
   /** Injected transport; defaults to the global `fetch`. */
   readonly fetchImpl?: FetchLike;
+  /** Per-request abort deadline in ms. Defaults to the screening deadline
+   *  ({@link resolveScreenDeadlineMs}), so a hung proxy connection is closed
+   *  rather than left open behind the deadline race. */
+  readonly timeoutMs?: number;
 }
 
 /**
@@ -352,9 +396,11 @@ export class HttpProxyScreener implements SecurityScreener {
   readonly #chunkChars: number;
   readonly #overlapChars: number;
   readonly #fetch: FetchLike;
+  readonly #timeoutMs: number;
 
   constructor(opts: HttpProxyScreenerOptions) {
     this.#url = opts.url;
+    this.#timeoutMs = opts.timeoutMs ?? resolveScreenDeadlineMs();
     this.#chunkChars = opts.chunkChars && opts.chunkChars > 0 ? opts.chunkChars : 16_000;
     // Overlap must stay strictly below the chunk size or the window never
     // advances; clamp it (a tiny chunkChars in a test still gets a valid seam).
@@ -379,11 +425,24 @@ export class HttpProxyScreener implements SecurityScreener {
   }
 
   async #screenChunk(payload: string): Promise<SecurityVerdict> {
-    const res = await this.#fetch(this.#url, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ payload }),
-    });
+    let res;
+    try {
+      res = await this.#fetch(this.#url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ payload }),
+        signal: AbortSignal.timeout(this.#timeoutMs),
+      });
+    } catch (err) {
+      if (err instanceof Error && err.name === 'TimeoutError') {
+        throw new ScreenerFailure(
+          'timeout',
+          `screen proxy gave no answer within ${String(this.#timeoutMs)}ms`,
+          { from: err },
+        );
+      }
+      throw err;
+    }
     if (!res.ok) {
       throw new ScreenerFailure('proxy-unreachable', `screen proxy HTTP ${String(res.status)}`);
     }
