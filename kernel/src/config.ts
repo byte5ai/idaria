@@ -36,8 +36,6 @@ const optionalNonEmpty = <T extends z.ZodTypeAny>(inner: T) =>
     inner.optional(),
   );
 
-/** A boolean env flag, off by default — the `'true'|'false'` string pattern used
- *  across this schema (an unset var short-circuits to `false`). */
 /**
  * #2970 — an *empty* numeric env var counts as unset, like an empty optional
  * string above. `z.coerce.number()` reads `""` as 0, so `FOO=` either stopped
@@ -71,6 +69,8 @@ function isNumberField(schema: z.ZodTypeAny): boolean {
   return def.innerType !== undefined && isNumberField(def.innerType);
 }
 
+/** A boolean env flag, off by default — the `'true'|'false'` string pattern used
+ *  across this schema (an unset var short-circuits to `false`). */
 const devFlag = () =>
   z
     .enum(['true', 'false'])
