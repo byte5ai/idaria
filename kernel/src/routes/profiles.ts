@@ -1,7 +1,7 @@
 import path from 'node:path';
 
 import { Router, raw as expressRaw } from 'express';
-import type { Request, Response } from 'express';
+import type { NextFunction, Request, Response } from 'express';
 import type { Pool } from 'pg';
 import multer from 'multer';
 import { stringify as stringifyYaml } from 'yaml';
@@ -242,6 +242,38 @@ const PROFILE_ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
 export function createProfilesRouter(deps: ProfilesDeps): Router {
   const router = Router();
   const dir = deps.profilesDir ?? builtInProfilesDir();
+
+  /**
+   * #2819 — drafts are owner-scoped (ADR-0058, BLD-25). Every `/:id` route
+   * answers another administrator's Builder draft, soft-deleted ones included,
+   * with the 404 its route family gives an unknown id, without saying the
+   * draft exists. A failed owner lookup refuses.
+   */
+  router.param('id', (req: Request, res: Response, next: NextFunction, id: unknown) => {
+    if (!deps.draftStore || typeof id !== 'string') {
+      next();
+      return;
+    }
+    deps.draftStore
+      .ownerOf(id)
+      .then((owner) => {
+        if (owner === null || owner === signedInEmail(req)) {
+          next();
+          return;
+        }
+        const family = req.path.split('/')[2] ?? '';
+        if (family === 'agent-md' || family === 'knowledge') {
+          res.status(404).json({ code: 'profile_storage.not_found', message: 'no such profile content' });
+        } else if (family === '' || family === 'apply') {
+          res.status(404).json({ code: 'profiles.not_found', message: `no profile with id '${id}'` });
+        } else {
+          res.status(404).json({ code: 'profile_snapshot.not_found', message: `no snapshots for profile ${id}` });
+        }
+      })
+      .catch((err: unknown) => {
+        answerInternalError(res, { code: 'profiles.owner_check_failed', text: failedText(res) }, err, 'profiles');
+      });
+  });
 
   router.get('/', async (_req: Request, res: Response) => {
     try {
@@ -1183,7 +1215,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
         return;
       }
       try {
-        const detail = await snapshotService!.getSnapshot(sid);
+          const detail = await snapshotService!.getSnapshot(sid);
         if (!detail || detail.profileId !== id) {
           res.status(404).json({
             code: 'profile_snapshot.not_found',

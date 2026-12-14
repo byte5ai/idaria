@@ -6,7 +6,8 @@
 `kernel/assets/boilerplate/{integration,tool}`
 **Decisions:** [ADR-0014](../adr/0014-plugins-are-only-the-delivery-form.md) plugins are only the
 delivery form, [ADR-0411](../adr/0411-plugins-run-in-the-kernel-process-until-the-hub-opens-to-third-parties.md)
-plugins run in the kernel process
+plugins run in the kernel process, [ADR-0058](../adr/0058-builder-drafts-owner-scoped-and-installed-through-the-upload-ingest.md)
+drafts are owner-scoped and installed through the upload ingest
 
 ## Specs, slots and templates
 
@@ -113,14 +114,19 @@ an HTTP-shaped message passes.
 
 <a id="bld-25"></a>**BLD-25** — Drafts live in better-sqlite3 (WAL) at `data/builder/drafts.db`, schema 4
 with in-code migrations. Every route-facing draft read and write is scoped to the session's e-mail; another
-administrator gets `404 builder.draft_not_found`, also on resume and event routes; internal cross-owner reads
-exist for profiles (which re-check the owner) and the purge. Known deviation: see [#2819](https://github.com/byte5ai/idaria/issues/2819). Deletion is
+administrator gets `404 builder.draft_not_found`, also on resume and event routes. Internal cross-owner reads exist
+only for profiles and the purge; every `/api/v1/profiles/:id` route re-checks the owner when the id is a draft,
+soft-deleted drafts included, and answers another administrator with its route family's 404
+(`profile_snapshot.not_found`, `profile_storage.not_found` for agent.md and knowledge, `profiles.not_found`); a failed
+owner lookup refuses. Accepted (ADR 0058): a draft removed from the store leaves its snapshots, agent.md and
+knowledge without an owner, and they then read like a bootstrap profile's. Deletion is
 soft (`deleted_at`). At most 50 active drafts per administrator, a warning from 40 (published count, soft-deleted
 not). Statuses `draft`, `published`, `archived`; after install a draft pins `published_agent_id`. Edit is a
 clone (`POST /drafts/from-installed/:agentId` copies the administrator's own source draft; none: `404
 source_not_found`; at the cap `409 quota_exceeded`); republishing needs a version bump. A save is mirrored
 into profile storage without failing the save. Accepted: single owner; the owner key is the e-mail; a local
 SQLite file binds the Builder to one instance per volume; two clones publish independently.
+Tested by: `test/profilesSnapshotsRouter.test.ts` › #2819: another administrator's draft id answers 404 on snapshot create, list, get, download and mark-ready · #2819: a soft-deleted draft of another administrator stays theirs, on every /:id route
 *Source: ADR 0058.*
 
 <a id="bld-26"></a>**BLD-26** — A preview activates the built ZIP in the kernel process with a preview
