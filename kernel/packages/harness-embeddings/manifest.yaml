@@ -130,3 +130,6 @@ integrations:
 provides:
   - "embeddingClient@1"
 requires: []
+# #2834 — the width probe of an unknown Ollama model runs as a maintenance run.
+optional_requires:
+  - "maintenanceRun@1"

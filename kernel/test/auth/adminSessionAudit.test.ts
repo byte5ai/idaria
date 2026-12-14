@@ -20,7 +20,7 @@ describe('#1329 — adminSession principal + plugin admin audit', () => {
   const whitelist = new EmailWhitelist('op@example.com');
   const USER_ID = '11111111-2222-4333-8444-555555555555';
 
-  async function cookie(): Promise<string> {
+  async function cookie(uid: string = USER_ID): Promise<string> {
     const token = await signSession(
       {
         sub: 'op@example.com',
@@ -28,7 +28,7 @@ describe('#1329 — adminSession principal + plugin admin audit', () => {
         display_name: 'Op',
         provider: 'local',
         role: 'admin',
-        uid: USER_ID,
+        uid,
       },
       signingKey,
     );
@@ -75,6 +75,20 @@ describe('#1329 — adminSession principal + plugin admin audit', () => {
     assert.deepEqual(rows[0]?.actor, { id: USER_ID, email: 'op@example.com' });
     assert.deepEqual(rows[0]?.before, { id: 'x', plugin: CHANNEL_API });
     assert.deepEqual(rows[0]?.after, { plugin: CHANNEL_API });
+  });
+
+  it('drops a uid that is not a uuid and keeps the e-mail actor (#2840)', async () => {
+    const { rows, audit } = setup();
+    const scoped = scopeAdminSessionToPlugin(
+      createAdminSessionAccessor({ signingKey, whitelist, audit }),
+      CHANNEL_API,
+    );
+    const ok = await scoped.recordAdminAction?.(await cookie('op@example.com'), {
+      action: 'api_key.delete',
+      target: KEY,
+    });
+    assert.equal(ok, true);
+    assert.deepEqual(rows[0]?.actor, { id: undefined, email: 'op@example.com' });
   });
 
   it('refuses kernel actions, other plugins, foreign targets, big payloads and unscoped writes', async () => {

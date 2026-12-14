@@ -148,8 +148,9 @@ const TRIGGER_WITHHELD_FIELDS: readonly string[] = ['purpose', 'lastOutcome', 'p
 
 export const INTERN_FIELD_EXEMPT_TOOLS: ReadonlyMap<string, readonly string[]> = new Map([
   // The user's own routines: `prompt` and `lastRunError` are free text; the
-  // `_pendingRoutineList` sidecar repeats prompts and is read from the raw
-  // result by the smart-card path, never by the model.
+  // `_pendingRoutineList` sidecar repeats prompts; the agent runtime's
+  // dispatch captures it from the raw result for the smart card (#2859),
+  // never from this copy, and the model never sees it.
   ['manage_routine', ['prompt', 'lastRunError', '_pendingRoutineList']],
   // #2339 — the agent's own triggers (`triggerTools.ts`): id, kind, times with
   // their zone, state, runs and cost are kernel state the model must confirm

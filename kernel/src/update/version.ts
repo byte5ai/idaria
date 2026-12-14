@@ -4,8 +4,8 @@ import { parseVersion } from './semver.js';
  * The running build's identity (#432, slice 1).
  *
  * Source of truth is the `IDARIA_VERSION` environment variable, stamped into
- * the image at build time by `publish-images.yml` and mirrored by compose onto
- * the running container. `kernel/package.json` is deliberately NOT a
+ * the image at build time by `publish-images.yml` (compose deliberately does
+ * not pass it through, so the baked stamp is what the container reports). `kernel/package.json` is deliberately NOT a
  * fallback: it has read `0.2.0` since long before the current release series
  * (v0.74.0 at the time of writing), so falling back to it does not degrade to
  * "less precise" — it degrades to *confidently wrong*, which is worse than

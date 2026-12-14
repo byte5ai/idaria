@@ -1,6 +1,9 @@
+import { admitModelCall } from '@idaria/llm-provider-api';
 import {
+  MAINTENANCE_RUN_SERVICE_NAME,
   withConcurrencyLimit,
   type EmbeddingClient,
+  type MaintenanceRunService,
   type PluginContext,
 } from '@idaria/plugin-api';
 
@@ -29,8 +32,11 @@ import {
  *   - `embedding_dimensions` NO default — derived from the known-model table
  *     (nomic-embed-text 768, mxbai-embed-large 1024, bge-m3 1024, all-minilm
  *     384) and published as provider metadata for the KG dimension gate
- *     (#440). Required only for a model we have not verified; an unverified
- *     model without it publishes a client WITHOUT metadata, which is the
+ *     (#440). For a model we have not verified and no configured value, the
+ *     width is measured with one probe embedding at activation, run as a
+ *     maintenance run through the model gateway (#2834); only when no
+ *     maintenance run is available or the probe fails is the client
+ *     published WITHOUT metadata, the
  *     pre-#440 behaviour rather than a silent switch to FTS-only.
  *
  * Empty `ollama_base_url` → plugin activates without publishing a
@@ -90,18 +96,28 @@ export async function activate(
       },
     };
   }
+  let dimensions =
+    resolution.kind === 'resolved' ? resolution.dimensions : undefined;
   if (resolution.kind === 'unknown') {
-    // Pre-#440 behaviour, deliberately: the client is published WITHOUT
-    // metadata, the KG gate reports 'unknown-provider' and leaves writes
-    // exactly as they were. Refusing outright would silently switch existing
-    // deployments running a custom Ollama model to FTS-only on upgrade.
+    // #2834 — measure the width with one probe embedding instead of guessing:
+    // the vector Ollama returns is the width this model writes. A failed probe
+    // (sidecar not up yet, model not pulled) keeps the pre-#440 behaviour:
+    // the client is published WITHOUT metadata and the KG gate reports
+    // 'unknown-provider', rather than switching the deployment to FTS-only.
+    // The probe is a model call outside any turn: it runs as a maintenance
+    // run (embed only, maintenance budget) and passes the gateway like every
+    // embed. Without `maintenanceRun@1` (the kernel publishes it after the boot
+    // activation) there is no context, the gateway would refuse it, and no
+    // probe is sent.
+    const maintenance = ctx.services.getOptional<MaintenanceRunService>(MAINTENANCE_RUN_SERVICE_NAME);
+    dimensions = maintenance ? await probeDimensions(maintenance, baseUrl, model, timeoutMs) : undefined;
     ctx.log(
-      `[harness-embeddings] vector size of model '${model}' is not known here — set embedding_dimensions so the knowledge-graph dimension gate (#440) can protect the corpus; publishing without provider metadata for now`,
+      dimensions === undefined
+        ? `[harness-embeddings] vector size of model '${model}' is not known here and ${maintenance ? 'the probe embedding failed' : 'no maintenance run is available for a probe embedding'} — set embedding_dimensions so the knowledge-graph dimension gate (#440) can protect the corpus; publishing without provider metadata for now`
+        : `[harness-embeddings] vector size of model '${model}' measured by a probe embedding: ${String(dimensions)}`,
     );
   }
 
-  const dimensions =
-    resolution.kind === 'resolved' ? resolution.dimensions : undefined;
   const raw: EmbeddingClient = createEmbeddingClient({
     baseUrl,
     model,
@@ -121,6 +137,49 @@ export async function activate(
       dispose();
     },
   };
+}
+
+/**
+ * #2834 — how long the probe may take. The kernel gives a tool plugin's
+ * `activate()` 10 s (ADR-0046) and revokes its lease after that, so a probe
+ * that waited out `ollama_timeout_ms` (30 s by default) would publish nothing
+ * at all. Half the activation budget leaves room for publishing the fallback.
+ */
+export const PROBE_DEADLINE_MS = 5_000;
+
+/** #2834 — the width of one probe embedding, measured in a maintenance run
+ *  through the model gateway; `undefined` when the run or the probe fails or
+ *  does not finish within {@link PROBE_DEADLINE_MS}. */
+async function probeDimensions(
+  maintenance: MaintenanceRunService,
+  baseUrl: string,
+  model: string,
+  timeoutMs: number,
+): Promise<number | undefined> {
+  const deadlineMs = Math.min(timeoutMs, PROBE_DEADLINE_MS);
+  // One absolute deadline for the run's admission and the request: a run that
+  // is admitted late sends nothing, and the request gets only the time left,
+  // so no probe reaches Ollama after activation has moved on.
+  const deadline = Date.now() + deadlineMs;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const vector = await Promise.race([
+      maintenance.run('embedding_width_probe', () => {
+        const remainingMs = deadline - Date.now();
+        if (remainingMs <= 0) throw new Error('probe deadline passed before the request');
+        admitModelCall('embed');
+        return createEmbeddingClient({ baseUrl, model, timeoutMs: remainingMs }).embed('dimension probe');
+      }),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('probe deadline')), deadlineMs);
+      }),
+    ]);
+    return vector.length > 0 ? vector.length : undefined;
+  } catch {
+    return undefined;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** `undefined` when absent or not a positive integer — never a guess. */

@@ -332,6 +332,20 @@ export class DraftStore {
   }
 
   /**
+   * #2819 — the owner of a draft id, soft-deleted drafts included: a
+   * tombstoned draft still belongs to its administrator, and the profile
+   * routes keep its snapshots and live storage owner-scoped. Null = no row
+   * (a bootstrap profile, an unknown id, or a draft already purged).
+   */
+  async ownerOf(id: string): Promise<string | null> {
+    const db = this.required();
+    const row = db.prepare('SELECT user_email FROM drafts WHERE id = ?').get(id) as
+      | { user_email: string }
+      | undefined;
+    return row ? row.user_email : null;
+  }
+
+  /**
    * Edit-from-Store lookup (B.6-3). Returns the most recently updated
    * non-deleted draft owned by `userEmail` whose last-successful publish
    * pinned `published_agent_id == agentId`. Returns `null` if no such

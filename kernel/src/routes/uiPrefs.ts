@@ -7,11 +7,11 @@ import { sessionOf } from '../auth/requestIdentity.js';
 import { retiredUiPrefsMover, UI_PREFS_FILE, UI_PREFS_ROOT } from './uiPrefsRetiredPath.js';
 
 /**
- * Per-user UI preferences — the server-side home for the Lume palette +
+ * Per-user UI preferences — the server-side home for the palette +
  * appearance choice (issue #287, visual-spec §2.5.4).
  *
  * §2.5.4 binds the accent palette per
- * `memory://ui-prefs/<tenantId>/<userId>/<contextKey>/accent`. The first Lume
+ * `memory://ui-prefs/<tenantId>/<userId>/<contextKey>/accent`. The first theme
  * integration (#284) parked the palette + appearance choice in localStorage —
  * per browser, no multi-device sync. This router moves it into the MemoryStore
  * so the choice follows the user across devices. The admin UI is a single

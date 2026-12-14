@@ -70,13 +70,15 @@ not publish it.
 
 <a id="plg-46"></a>**PLG-46** — A public prefix passes three gates. Declaration: slash-separated
 unreserved characters only (`[A-Za-z0-9._~-]`), no wildcard, query, percent-encoding or dot segment, at
-least two segments, at most 256 characters, at most 16 entries (the loader keeps the first 16); under
+least two segments, at most 256 characters, at most 16 entries (the ingest refuses more with `422
+package.public_paths_too_many`; a manifest that reaches the catalog otherwise keeps the first 16 and the
+dropped ones are logged); under
 `/api/plugins/` or a prefix the plugin itself registers; never overlapping a kernel-reserved root
 (`/api/auth`, `/api/chat`, `/api/hooks`, `/api/messages`, `/api/public`, `/api/v1/admin`,
 `/api/v1/auth`, `/api/v1/install`, `/api/v1/memory`, `/api/v1/operator`, `/api/v1/setup`) or a static
 public path. Ownership: claimed exclusively at activation, first wins, an overlapping second plugin fails
 to activate, a failed claim rolls back. Consent: a row in `plugin_public_path_grants`; a declared,
-ungranted prefix is reserved but not served. Known deviation: see [#2796](https://github.com/byte5ai/idaria/issues/2796).
+ungranted prefix is reserved but not served.
 *Source: ADR 0052; ADR 0063.*
 
 <a id="plg-47"></a>**PLG-47** — `createPublicPathMount` sits before the blanket `/api` gate and
@@ -141,7 +143,7 @@ restart in place the view says `restart_pending`. `ctx.net` is not covered.
 <a id="plg-51"></a>**PLG-51** — A plugin declares `permissions.network.rate_limit_per_minute` (positive
 integer, capped at 600); without a usable declaration its `ctx.http` budget is 60 requests per minute;
 neither the plugin at run time nor an administrator can raise it; a Builder-generated plugin keeps 60. The
-manifest summary shows `network_rate_limit_per_minute` when declared. Known deviation: see [#2798](https://github.com/byte5ai/idaria/issues/2798). Accepted by the owner: whoever holds an added CA's key can impersonate that host to that plugin;
+manifest summary always shows the effective budget as `network_rate_limit_per_minute` (60 included). Accepted by the owner: whoever holds an added CA's key can impersonate that host to that plugin;
 requests to a trusted host use undici's `fetch` (its `Response` class; a global `FormData` is serialised
 by the kernel); before Node 22.15 `NODE_EXTRA_CA_CERTS` does not count for such a host; the registry file
 can be edited without audit; a higher budget loads the hosts more.

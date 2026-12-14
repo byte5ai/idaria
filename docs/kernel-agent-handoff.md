@@ -7614,7 +7614,7 @@ werden verweigert; was verweigert wurde, listet
 |---|---|
 | `ADMIN_TOOLS_DAILY_MODEL_CALLS` | Tagesbudget (Modellaufrufe pro 24 h) aller Administrator-Jobs zusammen. Default `20000`. |
 | `MAINTENANCE_DAILY_MODEL_CALLS` | Tagesbudget aller Maintenance-Runs zusammen (nur `embed`). Default `200000`. |
-| `IDARIA_CLI_PROFILE` | `auto` (Default), `isolated` oder `inherit`: Profil (`HOME` + `CLAUDE_CONFIG_DIR`) jedes Claude-CLI-Spawns. `auto` isoliert, wo der Login mitkommt (im Image ist `CLAUDE_CONFIG_DIR=/data/claude-cli` das Profil); bei einem macOS-Keychain-Login bleibt die Umgebung, der Boot sagt es (`[cli-profile] …`). Eine Instruktionsdatei (`CLAUDE.md`, `.claude/CLAUDE.md`) im Profil verweigert jeden Spawn. **Lokale Entwicklung:** läuft der Kernel in einer Shell, deren `CLAUDE_CONFIG_DIR` auf ein persönliches Claude-Verzeichnis mit `CLAUDE.md` zeigt (etwa aus einer Agent-Sitzung), `IDARIA_CLI_PROFILE=inherit` setzen oder `CLAUDE_CONFIG_DIR` leeren. **Vor dem Deploy:** prüfen, dass `/data/claude-cli` keine `CLAUDE.md` enthält. |
+| `IDARIA_CLI_PROFILE` | `auto` (Default) oder `isolated`, beide gleich: das Profil (`HOME` + `CLAUDE_CONFIG_DIR`) jedes Claude-CLI-Spawns ist immer isoliert (#2835; im Image ist `CLAUDE_CONFIG_DIR=/data/claude-cli` das Profil, sonst `<Datenverzeichnis>/claude-cli-profile`, einmal aus `~/.claude/.credentials.json` befüllt). Bei einem macOS-Keychain-Login einmal neu in den Einstellungen anmelden. Der frühere Wert `inherit` ist entfernt und verweigert den Boot mit Namen. Kann der Boot das Profil nicht anlegen, wird jeder CLI-Spawn verweigert (`CliProfileUnavailableError`), nie in der geerbten Umgebung gestartet; Login und Logout in den Einstellungen ebenso. Eine Instruktionsdatei (`CLAUDE.md`, `.claude/CLAUDE.md`) im Profil verweigert jeden Spawn. **Lokale Entwicklung:** zeigt das `CLAUDE_CONFIG_DIR` der Shell auf ein persönliches Claude-Verzeichnis mit `CLAUDE.md` (etwa aus einer Agent-Sitzung), `CLAUDE_CONFIG_DIR` leeren. **Vor dem Deploy:** prüfen, dass `/data/claude-cli` keine `CLAUDE.md` enthält. |
 
 ### Answer-Faktenprüfung (`FACT_CHECK_*`)
 
@@ -11148,7 +11148,7 @@ Sonst teilen sich `{kind:'group',groupRef:'x'}` und
 ```
 scope = axes.isContextFree
   ? ['core', `private:${slug}:*`]                        // exakt heute
-  : ['ro:core', `ro:private:${slug}:*`, …axes.patterns]  // enforce
+  : ['ro:core-notes', `ro:private:${slug}:*`, …axes.patterns]  // enforce (#2867)
   : ['ro:core-notes', …axes.patterns]                         // enforce-strict
 ```
 
@@ -11252,10 +11252,12 @@ demselben Agenten gehört. Austretende behalten ihr Owner-Recht.
   unabhängig versionierten Channel-Plugin.
 - **Agent-Tier ist read-only.** Sonst wäre "notiere das global" ein permanenter Leak-Kanal
   von Team A nach Team B.
-- **`ro:core`, nicht `core`.** Die Shared-Bäume (`core`, `sessions`, `chat-sessions`,
+- **`ro:core-notes`, nicht `core`.** Die Shared-Bäume (`core`, `sessions`, `chat-sessions`,
   Top-Level `_*`) reicht der Namespacer unverändert durch — sie sind die EINE modellseitige
   Fläche, die zwei Kontexte unter demselben Pfad ansprechen. Schreibbar wäre
-  `/memories/core/notes.md` ein Einzeiler-Bypass der ganzen ACL.
+  `/memories/core/notes.md` ein Einzeiler-Bypass der ganzen ACL. Seit #2867 (2026-12-14)
+  liest auch ein `enforce`-Kontext-Turn die Transkript-Bäume nicht mehr (wie `enforce-strict`):
+  sie sind nach Chat, nicht nach Kontext geschlüsselt.
 - **Nie ein Throw auf dem Message-Pfad.** Kaputte Axes degradieren auf den Agent-Privat-Scope
   und loggen laut (`[security-audit]`) — in BEIDEN Modi, weil ein Plugin-Bug sonst unsichtbar
   bleibt.

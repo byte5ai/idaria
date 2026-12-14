@@ -39,7 +39,8 @@ kernel keeps no posted native card; only cards sent as text are stored. A card u
 own bot (`no_identity`/`not_permitted`), a message subscription the calling plugin holds, `asChannelKey` (else
 `no_identity`) and `card.update` with a real `updateCard` (else `channel_error`); an `open` update is re-validated. A
 `card_answer` event stores typed fields; an answer outside the form refuses the event. Cards go to chats only: a
-`card` in a direct message is dropped before the channel sees it. Known deviation: see [#2895](https://github.com/byte5ai/idaria/issues/2895). Accepted: the kinds
+`card` in a direct message is dropped before the channel sees it, on the shared bot's targeted send and on the own-bot
+direct send. Accepted: the kinds
 are a closed list (a new kind changes plugin-api, channel-sdk and every adapter).
 *Source: ADR 0037; ADR 0144.*
 

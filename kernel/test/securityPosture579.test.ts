@@ -9,6 +9,7 @@ import type {
   LlmResponse,
   LlmStreamEvent,
 } from '@idaria/llm-provider';
+import { ModelCallRefusedError } from '@idaria/llm-provider';
 import { NativeToolRegistry } from '@idaria/orchestrator';
 import {
   LlmScreener,
@@ -484,6 +485,17 @@ describe('#579 screenProvenance — fail-open contract', () => {
       20,
     );
     assert.equal(outcome.status === 'unscreenable' ? outcome.cause : undefined, 'timeout');
+  });
+
+  it('#2829 — rethrows a model-call gate refusal instead of masking it as unscreenable', async () => {
+    const refusal = new ModelCallRefusedError('kill_switch', 'stopped by an administrator');
+    const refusing: SecurityScreener = {
+      screen: () => Promise.reject(refusal),
+    } as unknown as SecurityScreener;
+    await assert.rejects(
+      screenProvenance(refusing, bundleProvenance({ userMessage: 'hi', attachments: [PDF_ATTACHMENT] })),
+      (err: unknown) => err === refusal,
+    );
   });
 
   it('passes a quarantine verdict through', async () => {
