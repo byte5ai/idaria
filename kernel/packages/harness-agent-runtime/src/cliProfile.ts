@@ -153,13 +153,22 @@ export class CliProfileUnavailableError extends Error {
 
 /**
  * Throws {@link CliProfileUnavailableError} when the boot could not prepare
+ * the profile. Login and logout of the subscription CLI check this, so they
+ * never change the administrator's own login while spawns are refused.
+ */
+export function assertCliProfileAvailable(failure: string | undefined = profileFailure): void {
+  if (failure !== undefined) throw new CliProfileUnavailableError(failure);
+}
+
+/**
+ * Throws {@link CliProfileUnavailableError} when the boot could not prepare
  * the profile, and {@link CliProfileNotCleanError} when it is not clean.
  */
 export function assertCliProfileClean(
   dir: string | undefined = cliProfileDir(),
   failure: string | undefined = profileFailure,
 ): void {
-  if (failure !== undefined) throw new CliProfileUnavailableError(failure);
+  assertCliProfileAvailable(failure);
   const files = cliProfileInstructionFiles(dir);
   if (files.length > 0) throw new CliProfileNotCleanError(files);
 }

@@ -47,7 +47,8 @@ holding only the login (the deployment's `CLAUDE_CONFIG_DIR`, else `<data dir>/c
 `~/.claude/.credentials.json`), and a spawn that finds an instruction file there is refused. `IDARIA_CLI_PROFILE`
 accepts `auto` (default) and `isolated`, which mean the same; the removed `inherit` refuses the boot by name. When
 the boot cannot prepare the profile (for example the login file cannot be copied), every CLI spawn is refused
-(`CliProfileUnavailableError`), never started in the inherited environment. A login
+(`CliProfileUnavailableError`), never started in the inherited environment; the Settings login and logout of the
+subscription CLI are refused the same way, so they never change the host's own login. A login
 held in the macOS keychain does not follow: the administrator signs in once more in Settings. Runaway protection, not cost metering: a CLI turn keeps its
 wall-clock deadline and idle timeout and is ended by the instance or agent kill switch (polled); one CLI run
 is one `run_loop` call; there is no per-call budget inside the loop. A CLI turn that must be shielded (an
