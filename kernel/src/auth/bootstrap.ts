@@ -1,6 +1,6 @@
 import { hashPassword } from './passwordHasher.js';
 import { describePasswordViolation, type PasswordPolicy } from './passwordPolicy.js';
-import { isValidLoginEmail } from './loginEmail.js';
+import { isValidNewLoginEmail } from './loginEmail.js';
 import { LOCAL_PROVIDER_ID } from './providers/LocalPasswordProvider.js';
 import type { UserStore } from './userStore.js';
 
@@ -73,9 +73,9 @@ export async function runAuthBootstrap(
     );
     return { seeded: false, setupRequired: true, totalUsers: 0 };
   }
-  if (!isValidLoginEmail(email)) {
+  if (!isValidNewLoginEmail(email)) {
     log(
-      `[auth] bootstrap: ADMIN_BOOTSTRAP_EMAIL "${email}" is not a valid email — falling back to /setup wizard`,
+      `[auth] bootstrap: ADMIN_BOOTSTRAP_EMAIL "${email}" is not a valid email (the domain needs a dot, as in name@example.com) — falling back to /setup wizard`,
     );
     return { seeded: false, setupRequired: true, totalUsers: 0 };
   }

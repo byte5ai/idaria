@@ -18,7 +18,7 @@ import {
 import { ENTRA_PROVIDER_ID } from '../auth/providers/EntraProvider.js';
 import type { ProviderRegistry } from '../auth/providerRegistry.js';
 import {
-  applyRevocation,
+  evaluateSessionToken,
   SESSION_COOKIE,
   sessionFailureStatus,
 } from '../auth/requireAuth.js';
@@ -81,9 +81,18 @@ interface AuthDeps {
   setupAllowed: boolean;
   /**
    * Administrator setup token `POST /setup` demands in its `setup_token` body
-   * field, checked before anything else (`auth/setupToken.ts`). Undefined =
-   * no token gate on this boot, which only a boot without a wizard has. Optional so harnesses that never set up keep
-   * compiling.
+   * field, checked before anything else (`auth/setupToken.ts`), so before the
+   * setup state too. Undefined = no token gate on this boot, which only a boot
+   * without a wizard and without `ADMIN_SETUP_TOKEN` has. The value is read
+   * once at boot and never dropped by the running process: a generated token
+   * stays set after the first admin exists (only its stored row is deleted)
+   * until the next restart, and a configured `ADMIN_SETUP_TOKEN` is set on
+   * every boot. In both cases `/providers` reports `setup_token_required:
+   * true` next to `setup_required: false`, and `/setup` without the token
+   * answers 403 `auth.setup_token_invalid`. With it the answer is the setup
+   * state's 410: `auth.setup_no_local_provider` when the local provider is
+   * not active (checked first), else `auth.setup_locked` while users exist.
+   * Optional so harnesses that never set up keep compiling.
    */
   setupToken?: string;
   /**
@@ -496,24 +505,26 @@ export function createAuthRouter(deps: AuthDeps): Router {
       res.status(401).json({ code: 'auth.missing', message: 'no session' });
       return;
     }
-    const claims = await verifyQuietly(token, deps.signingKey);
-    if (!claims) {
-      res.status(401).json({ code: 'auth.invalid' });
+    // The same evaluation every other session gate runs (signature, the
+    // allow-list for every provider but `local`, then revocation), so the
+    // UI's 60s heartbeat never reports a session the rest of the API refuses:
+    // an expired or revoked session answers 401 (`auth.revoked` → the
+    // "session ended" overlay), an address taken off the allow-list 403
+    // `auth.not_whitelisted`, and a failed lookup 503 `auth.unavailable`,
+    // which the watcher treats as a transient error instead of signing the
+    // administrator out.
+    const evaluation = await evaluateSessionToken(token, {
+      signingKey: deps.signingKey,
+      whitelist: deps.whitelist,
+      ...(deps.sessions ? { sessions: deps.sessions } : {}),
+    });
+    if (!evaluation.ok) {
+      res
+        .status(sessionFailureStatus(evaluation.code))
+        .json({ code: evaluation.code, message: evaluation.message });
       return;
     }
-    // Server-side revocation. This is what the UI's 60s heartbeat sees: a
-    // revoked session answers 401 `auth.revoked` (→ the "session ended" overlay), and
-    // a failed lookup 503 `auth.unavailable`, which the watcher treats as a
-    // transient error instead of signing the administrator out.
-    if (deps.sessions) {
-      const verdict = await applyRevocation(claims, deps.sessions);
-      if (!verdict.ok) {
-        res
-          .status(sessionFailureStatus(verdict.code))
-          .json({ code: verdict.code, message: verdict.message });
-        return;
-      }
-    }
+    const claims = evaluation.claims;
     res.json({
       user: {
         id: claims.sub,

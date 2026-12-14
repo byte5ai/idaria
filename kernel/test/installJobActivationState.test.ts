@@ -106,7 +106,10 @@ function makePathStore(rows: Map<string, PublicPathGrantRow>): PublicPathGrantSt
 
 // ── harness ────────────────────────────────────────────────────────────────
 
-function makeCatalog(declareCaps: readonly string[] = []): PluginCatalog {
+function makeCatalog(
+  declareCaps: readonly string[] = [],
+  mcpDependencies: ReadonlyArray<{ catalog_id: string; tools: string[] }> = [],
+): PluginCatalog {
   const entry = {
     plugin: {
       id: PLUGIN,
@@ -121,6 +124,7 @@ function makeCatalog(declareCaps: readonly string[] = []): PluginCatalog {
       jobs: [],
       setup_fields: [],
       setup: { fields: [] },
+      mcp_dependencies: [...mcpDependencies],
       permissions_summary: {
         sql: { ledger: LEDGER },
         public_paths: [PATH_ONE],
@@ -166,6 +170,8 @@ function makeHarness(
     activationThrows?: string;
     /** ADR-0407 — declared kernel capabilities (never granted here). */
     declareCaps?: readonly string[];
+    /** ADR-0418 — declared MCP tool dependencies (never granted here). */
+    declareMcp?: ReadonlyArray<{ catalog_id: string; tools: string[] }>;
     /** ADR-0407 — kernel-capability grant rows on record before the install. */
     capRows?: Set<string>;
     /** #2522 — collects the plugin-sandbox teardowns the install asked for. */
@@ -179,7 +185,7 @@ function makeHarness(
   const sqlStore = makeSqlStore(sqlRows);
   const pathStore = makePathStore(pathRows);
   const registry = new InMemoryInstalledRegistry();
-  const catalog = makeCatalog(opts.declareCaps);
+  const catalog = makeCatalog(opts.declareCaps, opts.declareMcp);
 
   if (opts.grantSql) {
     sqlRows.set(PLUGIN, {
@@ -570,6 +576,22 @@ void describe('#825 — errored and failed stay different answers', () => {
 
     assert.equal(job.state, 'errored');
     assert.deepEqual(job.activation_state?.missing, [{ kind: 'kernel_capability', capability: 'kernel:sandbox' }]);
+    assert.equal(job.step_code, 'installed_activation_failed');
+  });
+
+  void it('ADR-0418: a missing MCP tool grant is listed but is not why an activation failed (#2808)', async () => {
+    const h = makeHarness({
+      grantSql: true,
+      grantPath: true,
+      declareMcp: [{ catalog_id: 'pleo', tools: ['list_expenses'] }],
+      activationThrows: 'boom: the plugin threw on its own account',
+    });
+    const job = await install(h);
+
+    assert.equal(job.state, 'errored');
+    assert.deepEqual(job.activation_state?.missing, [
+      { kind: 'mcp_tools', catalog_id: 'pleo', server_id: null, tools: ['list_expenses'] },
+    ]);
     assert.equal(job.step_code, 'installed_activation_failed');
   });
 

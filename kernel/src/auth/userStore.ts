@@ -130,6 +130,25 @@ const INSERT_USER_SQL = `INSERT INTO users
        VALUES ($1, $2, $3, $4, $5, $6)
        RETURNING *`;
 
+const USERS_IDENTITY_UNIQUE_INDEXES: ReadonlySet<string> = new Set([
+  'users_provider_user_unique',
+  'users_provider_email_unique',
+]);
+
+/**
+ * A caller that checked with `findByEmail` first still gets here when a
+ * concurrent create commits between its check and its INSERT.
+ */
+export function isUserAlreadyExistsError(err: unknown): boolean {
+  if (typeof err !== 'object' || err === null) return false;
+  const e = err as { code?: unknown; constraint?: unknown };
+  return (
+    e.code === '23505' &&
+    typeof e.constraint === 'string' &&
+    USERS_IDENTITY_UNIQUE_INDEXES.has(e.constraint)
+  );
+}
+
 function firstAdminAuditEntry(user: UserRecord, via: FirstAdminVia): AuditEntryInput {
   return {
     // The wizard's caller IS the new admin. The env seed has no human actor —

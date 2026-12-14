@@ -14,6 +14,7 @@
 import { logConductorOnlyRefusal } from './conductorOnlyGate.js';
 import { fieldExemptModelCopy, internFailedNotice, isInternExemptCall } from './privacyInternPolicy.js';
 import { capToolResultText } from './toolResultCap.js';
+import { remaskEchoedValues } from './promptSurrogateToolInput.js';
 import {
   isMemoryNoteTool,
   maskMemoryNoteResult,
@@ -652,7 +653,9 @@ export class ToolDispatchService {
     const fieldExempt = isGuardedControlFlowResult(result, authPromptMint)
       ? undefined
       : fieldExemptModelCopy(name, result);
-    if (fieldExempt !== undefined) return fromTool(cap(fieldExempt));
+    // #2860 — like the agent runtime and LocalHelper: the copy goes back with
+    // this turn's masked prompt values as the placeholders the model wrote.
+    if (fieldExempt !== undefined) return fromTool(cap(remaskEchoedValues(privacy, fieldExempt)));
 
     // Administrator-owned per-plugin bypass (Slice 2.5). Raw passthrough, but the
     // receipt entry keeps it transparent.

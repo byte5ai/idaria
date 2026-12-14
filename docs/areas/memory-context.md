@@ -22,9 +22,9 @@ that and logs, never throws, never widens. `off` is a routing decision in the bi
 axes only `team|channel|user:<key>:*` are accepted; anything else is dropped and logged. `members`: `forAudience` gives
 the room's owner set one writable tier and every larger owner set including everyone present a read-only tier
 (`/memories/~g-<key>/`); owner lists live in `members-index/`, outside every grant; an unknown room gets no tier at all (`forMembers` with no members);
-a binder failure leaves the turn without a memory tool. Transcripts stay shared under `/memories/sessions`;
-`enforce-strict` and `members` context turns hold `ro:core-notes` and cannot read them, while an `enforce` context turn
-holds `ro:core` and reads them. Known deviation: see [#2867](https://github.com/byte5ai/idaria/issues/2867). Crossing a tier is an administrator act: `promoteMemory`
+a binder failure leaves the turn without a memory tool. Transcripts stay shared under `/memories/sessions`; every
+context turn (`enforce`, `enforce-strict`, `members`) holds `ro:core-notes` instead of `ro:core` and cannot read them;
+`enforce` differs from `enforce-strict` only in the read-only agent tier. Crossing a tier is an administrator act: `promoteMemory`
 copies or moves notes between tiers of one agent, never across agents, recorded as an audit JSONL line under
 `/memories/core/audit/`, provenance frontmatter and a `[security-audit]` log line.
 *Source: ADR 0116; ADR 0261; ADR 0182.*
@@ -44,9 +44,9 @@ one; other origin-less turns stay context-free); four modes multiply the test ma
 
 <a id="mem-12"></a>**MEM-12** — Turn lifecycle exists only in the Postgres graph (columns `entry_type`, `tier`
 `HOT|WARM|COLD`, `accessed_at`, `access_count`, `decay_score`, `task_status`, `significance`). The decay sweep, pure
-SQL, every 60 minutes by default, scores `min(1.0, exp(-0.05 · age_days) · (1 + ln(1 + access_count)))`, age since the
-last access or creation; HOT→WARM below 0.5 and ≥ 7 idle days, WARM→COLD below 0.1 and ≥ 30 idle days. Known deviation:
-see [#2868](https://github.com/byte5ai/idaria/issues/2868). COLD is kept but not recalled unless the caller sets `includeCold`. Access tracking is batched: reads
+SQL, every 60 minutes by default, scores `exp(-0.05 · age_days) · (1 + ln(1 + access_count))` without a cap (an accessed
+turn scores above a fresh one's 1.0), age since the last access or creation; HOT→WARM below 0.5 and ≥ 7 idle days,
+WARM→COLD below 0.1 and ≥ 30 idle days. COLD is kept but not recalled unless the caller sets `includeCold`. Access tracking is batched: reads
 mark, the sweep flushes one `UPDATE` per tick, an accessed COLD turn returns to WARM; the decay job only rotates down. A
 `task` turn with `task_status='done'` is hard-deleted 24 hours after its last access. The quota sweep, daily at 04:00 UTC,
 keeps per scope at most 50 turns and 500,000 characters, evicting tail-only turns first, then by `type_weight ×
@@ -56,6 +56,7 @@ decay_score` (process 2.0, task 1.5, memory 1.0). All thresholds are setup field
 `getSession` marks every returned turn accessed, so eviction falls back to oldest first; unflushed access counts are lost
 on restart; the in-memory graph has no lifecycle; quotas are per scope.
 *Source: ADR 0117.*
+Tested by: `test/decayJob.test.ts` › does not cap the score: an accessed turn outranks a fresh one in eviction (#2868)
 
 ## Graph tables
 
@@ -70,7 +71,7 @@ default `team`); curated memory's owners are `properties->'acl_owners'` (GIN ind
 `memory_acl_audit` (no foreign key). Bulk and structured data go to sidecar tables: `datasets` and `dataset_rows` (rows
 are never nodes; exactly one `PluginEntity` node per dataset), `processes` with append-only `process_history`, fact-check,
 token-usage, Teams attachment and chat-reference tables in the graph series. Only datasets exist in the
-in-memory graph. Known deviation: see [#2869](https://github.com/byte5ai/idaria/issues/2869). A sidecar does its own access checks; the node filter covers only the
+in-memory graph, which is a dev/test backend (no process, fact-check or usage sidecars). A sidecar does its own access checks; the node filter covers only the
 linking node. Accepted: the database enforces little about a node's shape; table-wide operations hit all tenants;
 non-graph tables exist only where the Postgres graph provider activated.
 *Source: ADR 0118; ADR 0295.*

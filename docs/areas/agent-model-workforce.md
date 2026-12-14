@@ -130,7 +130,7 @@ a model confirms nothing and a changed value needs a new token; only confirmed f
 A field empty today is filled without confirmation and listed with `before: null`, `fills_empty:
 true`, `confirmed: true`, except on the instance default, where every fill needs a token. A job (`role`)
 empty in the identity but shown from the registry description is an overwrite, unless the plan
-writes exactly that description, which counts as a fill. Known deviation: see [#2780](https://github.com/byte5ai/idaria/issues/2780). A personality is
+writes exactly that description, which counts as a fill. A personality is
 merged: stated sliders override, others stay; the plan's note is appended to the stored note (a plan
 note containing the stored note is taken as is, the new part cut to fit at 2,000 characters);
 replacing the note needs `replace_personality_notes` and its own proposal `personality_notes`. A new agent

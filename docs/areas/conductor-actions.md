@@ -58,8 +58,8 @@ is a missing slot and nothing is instantiated. `duration`, `schedule`, `number` 
 reported missing; a schedule default may omit the zone, the administrator's mapping always states one); a `person` slot has no
 default and the builder leaves it unfilled; an `optional` person slot may stay empty. `slot:person:` stays a human step's
 recipient; a `person` value slot is an action input. `checkTemplateManifest` treats value slots like the others. Until the
-implementation lands a manifest must not declare value slots; today only the declaration types exist. Known deviation:
-see [#2892](https://github.com/byte5ai/idaria/issues/2892). Without Postgres or a directory source a `person` value slot cannot be mapped.
+implementation lands only the declaration types exist, and `checkTemplateManifest` refuses a manifest that declares
+`slots.values` or names a `slot:value:` token anywhere in its graph (`template_value_slots_unsupported`). Without Postgres or a directory source a `person` value slot cannot be mapped.
 *Source: ADR 0416.*
 
 ## Other holdings

@@ -7,6 +7,10 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import { stringify as stringifyYaml } from 'yaml';
 import yazl from 'yazl';
 
+import {
+  ingestFailureBody,
+  ingestFailureStatus,
+} from '../src/plugins/ingestErrorContract.js';
 import type { PluginCatalog } from '../src/plugins/manifestLoader.js';
 import type { PackageUploadService } from '../src/plugins/packageUploadService.js';
 import {
@@ -369,6 +373,81 @@ describe('Profile-Bundle v1', () => {
       // the importer carries the downgrade consent rather than failing the
       // import on the new guard.
       assert.equal(ingestInputs[0]!.allowDowngrade, true);
+    } finally {
+      await fs.rm(freshDir, { recursive: true, force: true });
+    }
+  });
+
+  it('vendoring: an ingest refusal is passed through with its code, params and details (#2790)', async () => {
+    const pluginDir = path.join(tmpRoot, 'plugins', `${TEST_PLUGIN_ID}-${TEST_PLUGIN_VERSION}`);
+    await fs.mkdir(pluginDir, { recursive: true });
+    await fs.writeFile(
+      path.join(pluginDir, 'manifest.yaml'),
+      stringifyYaml({
+        schema_version: '1',
+        identity: { id: TEST_PLUGIN_ID, name: 'Fixture', version: TEST_PLUGIN_VERSION },
+      }),
+      'utf8',
+    );
+    await store.register(makeUploadedPackage({ path: pluginDir }));
+    const result = await zipProfileBundle(
+      { store },
+      {
+        profileId: 'test-bot',
+        profileName: 'Test Bot',
+        profileVersion: '1.0.0',
+        createdBy: 'john@example.com',
+        agentMd: FIXTURE_AGENT_MD,
+        pluginPins: [{ id: TEST_PLUGIN_ID, version: TEST_PLUGIN_VERSION }],
+        vendorPlugins: true,
+        createdAt: '2026-05-07T10:00:00.000Z',
+      },
+    );
+    const corrected = await fixVendoredManifestSha(result.buffer);
+
+    const refusal = {
+      ok: false as const,
+      code: 'package.incompatible_core',
+      message: 'plugin needs another core',
+      params: { pluginId: TEST_PLUGIN_ID, range: '^9.0.0' },
+      details: { required: '^9.0.0' },
+    };
+    const uploadService = {
+      ingest: async () => refusal,
+    } as unknown as PackageUploadService;
+
+    const freshDir = await fs.mkdtemp(path.join(os.tmpdir(), 'pb-fresh-'));
+    const freshStore = new UploadedPackageStore(
+      path.join(freshDir, 'index.json'),
+      path.join(freshDir, 'packages'),
+    );
+    await freshStore.load();
+    try {
+      const importer = new ProfileBundleImporter({
+        uploadedPackageStore: freshStore,
+        catalog: makeCatalogStub(),
+        uploadService,
+        log: () => {},
+      });
+      const importResult = await importer.import({
+        fileBuffer: corrected,
+        uploadedBy: 'm@example.com',
+        onPersist: async () => {},
+      });
+      assert.equal(importResult.ok, false);
+      if (!importResult.ok) {
+        // The route answers ingestFailureStatus(code) with ingestFailureBody(),
+        // the same 409/413/422 contract as the other ingest doors.
+        assert.deepEqual(importResult.ingestFailure, refusal);
+        assert.deepEqual(importResult.refusedPin, { id: TEST_PLUGIN_ID, version: TEST_PLUGIN_VERSION });
+        assert.equal(ingestFailureStatus(importResult.ingestFailure!.code), 409);
+        assert.deepEqual(ingestFailureBody(importResult.ingestFailure!), {
+          code: refusal.code,
+          message: refusal.message,
+          params: refusal.params,
+          details: refusal.details,
+        });
+      }
     } finally {
       await fs.rm(freshDir, { recursive: true, force: true });
     }

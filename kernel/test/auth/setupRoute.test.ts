@@ -746,6 +746,39 @@ describe('POST /api/v1/auth/setup — administrator setup token', () => {
     assert.equal(res.code, 'auth.setup_locked');
     assert.equal(h.store.rows.length, 1);
   });
+
+  it('a body with only the token probes an open wizard: 400 invalid_email, nothing created', async () => {
+    const own = await startHarness({ setupToken: TOKEN });
+    try {
+      const res = await postSetup(own, { setup_token: TOKEN });
+      assert.equal(res.status, 400);
+      assert.equal(res.code, 'auth.setup_invalid_email');
+      assert.equal(own.store.firstAdminCalls, 0);
+      assert.equal(own.store.rows.length, 0);
+    } finally {
+      await stopHarness(own);
+    }
+  });
+
+  it('after setup, the token gate stays: no token is 403, not 410, and discovery still asks for it', async () => {
+    // The process keeps the token it got at boot (AUT-36). A script must not
+    // read 410 as the only sign of a finished setup. Own harness and own
+    // first administrator, so the test does not depend on the ones above.
+    const own = await startHarness({ setupToken: TOKEN });
+    try {
+      const first = await postSetup(own, { ...VALID_SETUP, setup_token: TOKEN });
+      assert.equal(first.status, 200);
+      const res = await postSetup(own, { ...VALID_SETUP, email: 'late@example.com' });
+      assert.equal(res.status, 403);
+      assert.equal(res.code, 'auth.setup_token_invalid');
+      const providers = await getProviders(own);
+      assert.equal(providers.setup_required, false);
+      assert.equal(providers.setup_token_required, true);
+      assert.equal(own.store.rows.length, 1);
+    } finally {
+      await stopHarness(own);
+    }
+  });
 });
 
 describe('POST /api/v1/auth/setup — boot without a token gate', () => {
@@ -934,6 +967,21 @@ describe('POST /api/v1/auth/setup — the shared email rule (#1321)', () => {
     const h = await startHarness({});
     try {
       for (const email of ['a@', '@b', 'a@@b']) {
+        const res = await postSetup(h, { ...VALID_SETUP, email });
+        assert.equal(res.status, 400, email);
+        assert.equal(res.code, 'auth.setup_invalid_email');
+      }
+      assert.equal(h.store.firstAdminCalls, 0);
+      assert.equal(h.store.rows.length, 0);
+    } finally {
+      await stopHarness(h);
+    }
+  });
+
+  it('refuses an address without a valid domain with 400 auth.setup_invalid_email and creates no admin', async () => {
+    const h = await startHarness({});
+    try {
+      for (const email of ['admin@localhost', 'user@intranet', 'a@b.', 'a@10.0.0.1']) {
         const res = await postSetup(h, { ...VALID_SETUP, email });
         assert.equal(res.status, 400, email);
         assert.equal(res.code, 'auth.setup_invalid_email');

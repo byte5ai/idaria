@@ -39,7 +39,7 @@ export type SessionEvaluation =
 /** What {@link evaluateSessionToken} needs. */
 export interface SessionEvaluationDeps {
   signingKey: Uint8Array;
-  whitelist: EmailWhitelist;
+  whitelist: Pick<EmailWhitelist, 'isAllowed'>;
   /**
    * Server-side revocation (`users.session_version`, see
    * `sessionRevocation.ts`). Production always wires it; it is optional only
@@ -70,8 +70,8 @@ export function sessionFailureStatus(code: SessionFailureCode): 401 | 403 | 503 
 /**
  * The single code path that decides whether a session token is currently
  * valid — extracted so `requireAuth` (below), the kernel's `ctx.adminSession`
- * accessor (`adminSessionAccessor.ts`), the channel WebSocket upgrade and
- * `POST /renew` can never drift apart on what "a valid administrator session"
+ * accessor (`adminSessionAccessor.ts`), the channel WebSocket upgrade,
+ * `GET /me` and `POST /renew` can never drift apart on what "a valid administrator session"
  * means. In order: verify the JWT against `signingKey`, apply the
  * allow-list gate (every provider but `local` — see the doc comment below),
  * then ask the revocation guard whether the account still vouches for
@@ -112,8 +112,8 @@ async function verifyAndGate(
 }
 
 /**
- * The revocation step on its own, for callers that verified the token
- * themselves (`GET /me` skips the whitelist gate on purpose). Deliberately
+ * The revocation step on its own, after the token verified and passed the
+ * allow-list gate. Deliberately
  * NOT inside the signature try/catch above: that catch turns everything into
  * `auth.invalid`, and a store outage is not a bad credential.
  */

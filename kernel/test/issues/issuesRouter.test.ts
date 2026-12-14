@@ -319,6 +319,64 @@ describe('issuesRouter (device flow)', () => {
     }
   });
 
+  it('#2816 — redacts credentials and PII in the title and body before filing', async () => {
+    const vault = new InMemorySecretVault();
+    await vault.set(GITHUB_CONNECT_AGENT_ID, 'op-1/access_token', 'gho_seed');
+    let captured: { title: string; body: string } | null = null;
+    const h = await boot({
+      vault,
+      createIssueCreator: () => ({
+        createIssue: (input) => {
+          captured = { title: input.title, body: input.body };
+          return Promise.resolve({ ok: true as const, number: 8, url: 'https://github.com/byte5ai/idaria/issues/8' });
+        },
+      }),
+    });
+    try {
+      const res = await fetch(`${h.base}/api/v1/issues/create`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          title: 'Login fails for alice@customer.example',
+          body: 'Key sk-ant-abcdefghijklmnopqrstuv leaked, mail bob@customer.example',
+          category: 'bug',
+        }),
+      });
+      assert.equal(res.status, 200);
+      const c = captured as unknown as { title: string; body: string };
+      assert.doesNotMatch(c.title, /alice@customer/);
+      assert.doesNotMatch(c.body, /sk-ant-abcdefghijklmnopqrstuv/);
+      assert.doesNotMatch(c.body, /bob@customer/);
+      assert.match(c.body, /\[REDACTED:/);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('#2816 — the preview note reaches the model redacted', async () => {
+    const seen: string[] = [];
+    const llm = fakeLlm('{"title":"T","body":"B"}');
+    const complete = llm.complete.bind(llm);
+    (llm as unknown as { complete: (req: unknown) => unknown }).complete = (req: unknown) => {
+      seen.push(JSON.stringify(req));
+      return complete(req as never);
+    };
+    const h = await boot({ resolveLlm: () => Promise.resolve({ provider: llm, model: 'm' }) });
+    try {
+      const res = await fetch(`${h.base}/api/v1/issues/preview`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ text: 'token sk-ant-abcdefghijklmnopqrstuv for carol@customer.example', category: 'bug' }),
+      });
+      assert.equal(res.status, 200);
+      assert.equal(seen.length, 1);
+      assert.doesNotMatch(seen[0]!, /sk-ant-abcdefghijklmnopqrstuv/);
+      assert.doesNotMatch(seen[0]!, /carol@customer/);
+    } finally {
+      await h.close();
+    }
+  });
+
   it('rate-limits issue creation per admin', async () => {
     const vault = new InMemorySecretVault();
     await vault.set(GITHUB_CONNECT_AGENT_ID, 'op-1/access_token', 'gho_seed');

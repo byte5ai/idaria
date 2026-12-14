@@ -12,6 +12,7 @@
 import type { AgentGraphStore, McpServerConfig, McpServerRow } from '@idaria/orchestrator';
 
 import { substituteMcpConfig } from '../agents/helperToolHydration.js';
+import { storedStdioEnvKeyRefusal } from './mcpStdioConfigSchema.js';
 
 interface Vault {
   get(namespace: string, key: string): Promise<string | undefined>;
@@ -133,6 +134,18 @@ export class McpConfigService {
       } else {
         const v = server.config[f.key];
         if (v != null) out[f.key] = String(v);
+      }
+    }
+    // #2906 — at spawn, a stored key with a value must pass the save rule
+    // again (variable name or command-line placeholder, not reserved). The
+    // McpManager then starts no process (fail closed); the server list names
+    // the key (`refusedEnvKeys`).
+    if (server.transport === 'stdio') {
+      for (const key of Object.keys(out)) {
+        const refusal = storedStdioEnvKeyRefusal(key, server.endpoint);
+        if (refusal) {
+          throw new Error(`stdio config field "${key}" cannot be set as an environment variable (${refusal})`);
+        }
       }
     }
     return out;

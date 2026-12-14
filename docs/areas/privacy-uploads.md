@@ -20,10 +20,12 @@ has it; a consulted agent gets text, never the file. The decision is made outsid
 vision block, extracted text, transcription, OCR, dataset import or not-ingested note), on every channel and model, for
 the turn and later ones; `read_attachment` and `transcribe_recording` are not offered and refuse every key with the
 kernel's fixed sentence; every other kernel reader by key or URL reads nothing (`render_diagram` renders without its
-logo). Known deviation: see [#2864](https://github.com/byte5ai/idaria/issues/2864). Each upload becomes one kernel line `[file received: #<n>, <media type>,
+logo). Each upload becomes one kernel line `[file received: #<n>, <media type>,
 <size>]` (an invalid type reads `unknown type`, no size `size unknown`; never name, key or link); every block of the
 `[attachments-info]` builder's shape is cut at the turn's entry, before anything reads or stores the message, also in
-`priorTurns`, and files are never read out of text. Known deviation: see [#2865](https://github.com/byte5ai/idaria/issues/2865). The system-prompt rules about the
+`priorTurns`, and files are never read out of text. Gap: a subscription-CLI turn without caller `priorTurns`
+replays the stored chat-session tail, which keeps the block of an earlier `on` turn, so its file name, key and link can
+reach the CLI model on a later `off` turn. Known deviation: see [#2865](https://github.com/byte5ai/idaria/issues/2865). The system-prompt rules about the
 block and about copying `storage_key`/`signed_url` into memory are left out; the fact check's hint names the placeholder
 lines. The binding stays, marked "withheld from models", and every kernel reader for a model refuses a marked upload,
 whichever agent asks; a plugin still reads it through `turnUploads@1`; an upload without a binding (inline bytes, URL
@@ -59,8 +61,8 @@ the kernel relies on them in one place (its fact check reads HR records only thr
 behind the access scope `hr.records`; the generic read tools, the accounting and CRM toolkits and the entity sync serve
 none; `odoo.client` is the full client for that plugin only and a read-only facade for every other plugin and the kernel,
 the consumer being the one the kernel names. A request for an HR model on another way is refused before anything is
-sent (generic tools and facade: `hr_model_not_available` pointing to the HR tools; toolkits: `model_not_allowed`). Known
-deviation: see [#2866](https://github.com/byte5ai/idaria/issues/2866). A model's schema (`fields_get`) stays readable without its protected fields. The accounting
+sent (`hr_model_not_available` pointing to the HR tools, also from `odoo_execute` in the accounting and CRM toolkits). A
+model's schema (`fields_get`) stays readable without its protected fields. The accounting
 scope leaves out payroll accounts and journals; every entry in a payroll journal or with a line on a payroll account,
 with all its lines, analytic lines and payments; private employee contacts on Odoo 16 and older; timesheet lines;
 totals Odoo computes over all items for a partner or cost centre; and every bank or cash entry naming an employee's

@@ -109,13 +109,13 @@ export function parseTrustedProxies(raw: string): TrustedProxySetting {
   );
 }
 
-/** Boolean form for the zod schema, so a bad value is a config error, not a throw. */
-export function isTrustedProxyList(raw: string): boolean {
+/** Why the value is refused, or `undefined` when it is accepted (AUT-40). */
+export function trustedProxyListProblem(raw: string): string | undefined {
   try {
     parseTrustedProxies(raw);
-    return true;
-  } catch {
-    return false;
+    return undefined;
+  } catch (err) {
+    return err instanceof Error ? err.message : String(err);
   }
 }
 

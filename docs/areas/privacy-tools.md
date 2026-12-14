@@ -16,7 +16,7 @@ and code only), plus that the outcome is unknown and a changing call must not be
 under the ref (the turn's correlation id); this holds for a bypassed tool too. A thrown `ToolRefusalError` (recognised by
 `name`) becomes `Error: tool \`<name>\` refused the call: <message>` (one line, control characters stripped, at most 600
 characters; a message with line breaks is withheld) and takes the returned-error policy; a kernel `ctx.http` block the
-tool did not catch is shown readable as "was stopped by idaria" with the outcome-unknown tail. Known deviation: see [#2862](https://github.com/byte5ai/idaria/issues/2862). Returned `Error:` text goes through the provider's `redactToolErrorText` (irreversible `[masked:<type>]`,
+tool did not catch is shown readable as "was stopped by idaria" with the outcome-unknown tail. Returned `Error:` text goes through the provider's `redactToolErrorText` (irreversible `[masked:<type>]`,
 prefix kept: C0 identity types, the administrator's terms and C1; dates and amounts stay; independent of `mask_user_prompt`;
 never extends the turn's map; `withheld` when a span survives or detection fails); it is withheld whole when
 exception-shaped (record echo, stack trace, driver detail line), longer than 4,096 characters, or when the provider cannot

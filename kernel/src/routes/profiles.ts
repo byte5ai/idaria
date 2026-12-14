@@ -1,7 +1,7 @@
 import path from 'node:path';
 
 import { Router, raw as expressRaw } from 'express';
-import type { Request, Response } from 'express';
+import type { NextFunction, Request, Response } from 'express';
 import type { Pool } from 'pg';
 import multer from 'multer';
 import { stringify as stringifyYaml } from 'yaml';
@@ -24,6 +24,10 @@ import {
 } from '../plugins/builder/specFromBundle.js';
 import type { InstalledRegistry } from '../plugins/installedRegistry.js';
 import type { PluginCatalog } from '../plugins/manifestLoader.js';
+import {
+  ingestFailureBody,
+  ingestFailureStatus,
+} from '../plugins/ingestErrorContract.js';
 import type { PackageUploadService } from '../plugins/packageUploadService.js';
 import {
   ProfileBundleImporter,
@@ -243,6 +247,38 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
   const router = Router();
   const dir = deps.profilesDir ?? builtInProfilesDir();
 
+  /**
+   * #2819 — drafts are owner-scoped (ADR-0058, BLD-25). Every `/:id` route
+   * answers another administrator's Builder draft, soft-deleted ones included,
+   * with the 404 its route family gives an unknown id, without saying the
+   * draft exists. A failed owner lookup refuses.
+   */
+  router.param('id', (req: Request, res: Response, next: NextFunction, id: unknown) => {
+    if (!deps.draftStore || typeof id !== 'string') {
+      next();
+      return;
+    }
+    deps.draftStore
+      .ownerOf(id)
+      .then((owner) => {
+        if (owner === null || owner === signedInEmail(req)) {
+          next();
+          return;
+        }
+        const family = req.path.split('/')[2] ?? '';
+        if (family === 'agent-md' || family === 'knowledge') {
+          res.status(404).json({ code: 'profile_storage.not_found', message: 'no such profile content' });
+        } else if (family === '' || family === 'apply') {
+          res.status(404).json({ code: 'profiles.not_found', message: `no profile with id '${id}'` });
+        } else {
+          res.status(404).json({ code: 'profile_snapshot.not_found', message: `no snapshots for profile ${id}` });
+        }
+      })
+      .catch((err: unknown) => {
+        answerInternalError(res, { code: 'profiles.owner_check_failed', text: failedText(res) }, err, 'profiles');
+      });
+  });
+
   router.get('/', async (_req: Request, res: Response) => {
     try {
       const profiles = await listProfiles(dir);
@@ -320,6 +356,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
         profile_id: string;
         snapshot_id: string;
         latest_score: string;
+        payload_score: string | null;
         diverged_count: number;
         computed_at: Date;
       }>(
@@ -341,6 +378,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
            profile_id,
            snapshot_id,
            drift_score::text AS latest_score,
+           diverged_assets->>'score' AS payload_score,
            computed_at,
            COALESCE(jsonb_array_length(diverged_assets->'divergedAssets'), 0) AS diverged_count
          FROM ranked
@@ -351,8 +389,14 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
         profiles: result.rows.map((r) => ({
           profile_id: r.profile_id,
           snapshot_id: r.snapshot_id,
-          // Surface 0-100 integer publicly; DB column is the 0-1 fraction.
-          latest_score: Math.round(Number(r.latest_score) * 100),
+          // Surface the 0-100 health integer publicly. The worker's payload
+          // `score` is that integer in every row format, so it wins (as in the
+          // history); without it the column is the 0-1 drift fraction
+          // (#2870: 0 = no drift, the initial snapshot row).
+          latest_score:
+            r.payload_score !== null && r.payload_score !== undefined && Number.isFinite(Number(r.payload_score))
+              ? Number(r.payload_score)
+              : Math.round((1 - Number(r.latest_score)) * 100),
           diverged_count: Number(r.diverged_count),
           computed_at: r.computed_at instanceof Date
             ? r.computed_at.toISOString()
@@ -670,6 +714,16 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
           if (result.code === 'bundle.persist_failed') {
             // Its message quotes the store error of the import callback.
             answerInternalError(res, { code: result.code, text: CHANGE_FAILED_TEXT }, result.message, 'profiles');
+            return;
+          }
+          if (result.ingestFailure) {
+            // #2790 — a refused vendored plugin answers like every other
+            // ingest door (ADR 0048): 409/413/422 with code, params, details,
+            // plus the bundle pin it refused (an ingest code need not name it).
+            res.status(ingestFailureStatus(result.ingestFailure.code)).json({
+              ...ingestFailureBody(result.ingestFailure),
+              ...(result.refusedPin ? { bundle_pin: result.refusedPin } : {}),
+            });
             return;
           }
           res.status(mapImportCodeToStatus(result.code)).json({
@@ -1183,7 +1237,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
         return;
       }
       try {
-        const detail = await snapshotService!.getSnapshot(sid);
+          const detail = await snapshotService!.getSnapshot(sid);
         if (!detail || detail.profileId !== id) {
           res.status(404).json({
             code: 'profile_snapshot.not_found',
@@ -1338,7 +1392,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
             score:
               typeof payload.score === 'number'
                 ? payload.score
-                : Math.round(Number(r.drift_score) * 100),
+                : Math.round((1 - Number(r.drift_score)) * 100),
             computed_at:
               r.computed_at instanceof Date
                 ? r.computed_at.toISOString()

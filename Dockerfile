@@ -131,9 +131,12 @@ ENV MCP_STDIO_RUN_AS=idaria-mcp
 # Subscription-CLI backends (#309): optionally bundle the official Claude CLI so
 # a single-administrator self-host can run agents on a subscription (Claude Pro/Max)
 # instead of a metered API key. The CLI detector surfaces it in the admin UI.
-# Default OFF for public images — redistributing a proprietary vendor CLI needs
-# a legal review; the local/dev compose enables it via build arg. Login is still
-# per-host (`claude auth login`), never baked into the image.
+# OFF by default and in every published image (#2944, MOD-12): redistributing a
+# proprietary vendor CLI is a licence risk. No compose file sets it; a self-host
+# installs the CLI from the admin UI (npm, into CLI_TOOLS_DIR on the volume) or
+# builds a derived image with `--build-arg INSTALL_SUBSCRIPTION_CLIS=true`
+# (docs/deployment.md). Login is still per-host (`claude auth login`), never
+# baked into the image.
 ARG INSTALL_SUBSCRIPTION_CLIS=false
 # 2.1.312 (#1581): 2.1.187 sent the first model request without the loopback
 # MCP tools whenever the handshake took more than a few seconds, so the model
@@ -283,7 +286,7 @@ RUN if [ -z "$IDARIA_VERSION" ]; then \
         'WARNING: IDARIA_VERSION build arg is EMPTY (kernel image).' \
         '/health will report version "unknown".' \
         'Fine for a local build. For anything that gets deployed, pass' \
-        '--build-arg IDARIA_VERSION=sha-<8>.' \
+        '--build-arg IDARIA_VERSION=vX.Y.Z (only released images are deployed).' \
         '==============================================================' >&2; \
     fi
 
