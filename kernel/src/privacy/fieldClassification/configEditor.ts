@@ -16,6 +16,7 @@
 
 import type { InstalledRegistry } from '../../plugins/installedRegistry.js';
 import type { PluginCatalog } from '../../plugins/manifestLoader.js';
+import { createKeyedMutex } from '../../platform/keyedMutex.js';
 import { autoApproveSettingsOf, type AutoApproveSettings } from './autoApprove.js';
 import { NON_PERSONAL_FIELDS_KEY, privacyShieldInstalledId } from './shieldConfig.js';
 
@@ -42,21 +43,6 @@ export interface NonPersonalFieldsEditor {
   edit(edit: (before: string) => string | Promise<string>): Promise<ConfigChange>;
   /** The shield's auto-approval settings, read now. */
   autoApproveSettings(): AutoApproveSettings;
-}
-
-function createKeyedMutex(): <T>(key: string, fn: () => Promise<T>) => Promise<T> {
-  const tails = new Map<string, Promise<unknown>>();
-  return async <T>(key: string, fn: () => Promise<T>): Promise<T> => {
-    const previous = tails.get(key) ?? Promise.resolve();
-    const run = previous.then(fn, fn);
-    const tail = run.catch(() => undefined);
-    tails.set(key, tail);
-    try {
-      return await run;
-    } finally {
-      if (tails.get(key) === tail) tails.delete(key);
-    }
-  };
 }
 
 export function createNonPersonalFieldsEditor(deps: {

@@ -14,6 +14,7 @@ import type {
 import type { PlatformSettingsStore } from '../auth/platformSettings.js';
 import { SETTING_AUTH_ACTIVE_PROVIDERS } from '../auth/platformSettings.js';
 import { sessionOf } from '../auth/requestIdentity.js';
+import { createKeyedMutex } from '../platform/keyedMutex.js';
 import type { RunInTransaction } from '../platform/transaction.js';
 
 interface AdminAuthDeps {
@@ -68,6 +69,13 @@ interface ProviderRow {
 export function createAdminAuthRouter(deps: AdminAuthDeps): Router {
   const router = Router();
   const passwordPolicy = deps.passwordPolicy ?? defaultPasswordPolicy();
+  // The last-active check, the stored set and the registry change are one
+  // read-modify-write of the live provider set. The step awaits between the
+  // check and the registry change, so two toggles that overlapped would both
+  // decide on the same set: each could disable the other's provider, and the
+  // later write would store a set that undoes the earlier one.
+  const withToggleLock = createKeyedMutex();
+  const exclusively = <T>(work: () => Promise<T>): Promise<T> => withToggleLock('providers', work);
 
   // ── GET /admin/auth/password-policy ───────────────────────────────────────
   // ADR 0396 — the active local password policy: its mode, where the mode
@@ -107,24 +115,24 @@ export function createAdminAuthRouter(deps: AdminAuthDeps): Router {
       });
       return;
     }
-    if (deps.registry.has(id)) {
-      res.json({ ok: true, already_active: true });
-      return;
-    }
-    await deps.transaction(async (tx) => {
-      await deps.settings.set(SETTING_AUTH_ACTIVE_PROVIDERS, [...activeIds(deps), id], tx);
-      await deps.audit.record(
-        {
-          actor: auditActorFromRequest(req),
-          action: 'auth.provider_enable',
-          target: `provider:${id}`,
-          after: { id, active: true },
-        },
-        tx,
-      );
+    const outcome = await exclusively(async () => {
+      if (deps.registry.has(id)) return 'already_active' as const;
+      await deps.transaction(async (tx) => {
+        await deps.settings.set(SETTING_AUTH_ACTIVE_PROVIDERS, [...activeIds(deps), id], tx);
+        await deps.audit.record(
+          {
+            actor: auditActorFromRequest(req),
+            action: 'auth.provider_enable',
+            target: `provider:${id}`,
+            after: { id, active: true },
+          },
+          tx,
+        );
+      });
+      deps.registry.register(provider);
+      return 'enabled' as const;
     });
-    if (!deps.registry.has(id)) deps.registry.register(provider);
-    res.json({ ok: true });
+    res.json(outcome === 'already_active' ? { ok: true, already_active: true } : { ok: true });
   });
 
   // ── POST /admin/auth/providers/:id/disable ───────────────────────────────
@@ -148,8 +156,30 @@ export function createAdminAuthRouter(deps: AdminAuthDeps): Router {
       });
       return;
     }
-    if (deps.registry.has(id) && deps.registry.size() === 1) {
+    const outcome = await exclusively(async () => {
+      if (!deps.registry.has(id)) return 'already_inactive' as const;
       // Disabling the only active provider would leave no way to log in.
+      if (deps.registry.size() === 1) return 'last_active' as const;
+      await deps.transaction(async (tx) => {
+        await deps.settings.set(
+          SETTING_AUTH_ACTIVE_PROVIDERS,
+          activeIds(deps).filter((active) => active !== id),
+          tx,
+        );
+        await deps.audit.record(
+          {
+            actor: auditActorFromRequest(req),
+            action: 'auth.provider_disable',
+            target: `provider:${id}`,
+            after: { id, active: false },
+          },
+          tx,
+        );
+      });
+      deps.registry.unregister(id);
+      return 'disabled' as const;
+    });
+    if (outcome === 'last_active') {
       res.status(409).json({
         code: 'admin_auth.last_active_provider',
         message:
@@ -157,28 +187,7 @@ export function createAdminAuthRouter(deps: AdminAuthDeps): Router {
       });
       return;
     }
-    if (!deps.registry.has(id)) {
-      res.json({ ok: true, already_inactive: true });
-      return;
-    }
-    await deps.transaction(async (tx) => {
-      await deps.settings.set(
-        SETTING_AUTH_ACTIVE_PROVIDERS,
-        activeIds(deps).filter((active) => active !== id),
-        tx,
-      );
-      await deps.audit.record(
-        {
-          actor: auditActorFromRequest(req),
-          action: 'auth.provider_disable',
-          target: `provider:${id}`,
-          after: { id, active: false },
-        },
-        tx,
-      );
-    });
-    deps.registry.unregister(id);
-    res.json({ ok: true });
+    res.json(outcome === 'already_inactive' ? { ok: true, already_inactive: true } : { ok: true });
   });
 
   return router;

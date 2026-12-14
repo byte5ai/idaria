@@ -315,3 +315,89 @@ describe('/api/v1/admin/auth/providers router', () => {
     assert.equal(body.code, 'admin_auth.last_active_provider');
   });
 });
+
+describe('/api/v1/admin/auth/providers: overlapping toggles', () => {
+  /** Two administrators, each signed in through one provider, each disabling the other's. */
+  async function startTwoProviderInstance(): Promise<{
+    baseUrl: string;
+    registry: ProviderRegistry;
+    settings: InMemorySettings;
+    audit: InMemoryAuditLog;
+    releaseAudit: () => void;
+    close: () => Promise<void>;
+  }> {
+    const catalog = new ProviderCatalog();
+    catalog.add(fakeLocal);
+    catalog.add(fakeEntra);
+    const registry = new ProviderRegistry();
+    registry.replaceActive([fakeLocal, fakeEntra]);
+    const settings = new InMemorySettings();
+    const audit = new InMemoryAuditLog();
+    let releaseAudit: () => void = () => undefined;
+    const auditMayWrite = new Promise<void>((resolve) => {
+      releaseAudit = resolve;
+    });
+    const heldAudit = {
+      record: async (input: Parameters<InMemoryAuditLog['record']>[0]): Promise<void> => {
+        await auditMayWrite;
+        await audit.record(input);
+      },
+    };
+    const app = express();
+    app.use(express.json());
+    app.use((req, _res, next) => {
+      const provider = req.header('x-signed-in-through') ?? 'local';
+      signIn(req, {
+        sub: `${provider}@example.com`,
+        email: `${provider}@example.com`,
+        display_name: provider,
+        role: 'admin',
+        provider,
+      });
+      next();
+    });
+    app.use(
+      '/api/v1/admin/auth',
+      createAdminAuthRouter({
+        registry,
+        catalog,
+        settings: settings as unknown as PlatformSettingsStore,
+        audit: heldAudit as unknown as AdminAuditLog,
+        transaction: inMemoryTransaction(),
+      }),
+    );
+    const server = await listenLoopback(app);
+    const port = (server.address() as AddressInfo).port;
+    return {
+      baseUrl: `http://127.0.0.1:${String(port)}`,
+      registry,
+      settings,
+      audit,
+      releaseAudit,
+      close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+    };
+  }
+
+  it('two administrators disabling each other\'s provider leave one active, and the stored set matches', async () => {
+    const instance = await startTwoProviderInstance();
+    try {
+      const disable = (target: string, through: string): Promise<Response> =>
+        fetch(`${instance.baseUrl}/api/v1/admin/auth/providers/${target}/disable`, {
+          method: 'POST',
+          headers: { 'x-signed-in-through': through },
+        });
+      const both = Promise.all([disable('entra', 'local'), disable('local', 'entra')]);
+      // Both requests are past their checks and wait on the audit write.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      instance.releaseAudit();
+      const statuses = (await both).map((res) => res.status).sort();
+      assert.deepEqual(statuses, [200, 409]);
+      const live = instance.registry.list().map((p) => p.id);
+      assert.equal(live.length, 1, 'one provider stays active');
+      assert.deepEqual(instance.settings.store.get(SETTING_AUTH_ACTIVE_PROVIDERS), live);
+      assert.equal(instance.audit.entries.length, 1);
+    } finally {
+      await instance.close();
+    }
+  });
+});
