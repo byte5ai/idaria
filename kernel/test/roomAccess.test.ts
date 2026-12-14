@@ -29,6 +29,7 @@ import { RoomAccess } from '../src/agentTeams/roomAccess.js';
 import { RoomAccessIndex } from '../src/agentTeams/roomAccessIndex.js';
 import { sourceOf, type RoomAccessResult, type RoomAccessRow, type RoomAccessStore, type RoomAccessUncovered } from '../src/agentTeams/roomAccessStore.js';
 import { TeamCoInvite, type TeamCoInviteDeps } from '../src/agentTeams/teamCoInvite.js';
+import { inMemoryTransaction } from './_helpers/inMemoryTransaction.js';
 
 const CHANNEL = 'teams';
 const CHAT = '19:chat@thread.v2';
@@ -79,7 +80,13 @@ interface World {
 
 const BOTS: Record<string, string> = { management: 'bot:mgmt', hr: 'bot:hr' };
 
-function setup(world: World) {
+/** ADR 0481 — run the administrator's changes as one step; `auditFails` makes the audit insert throw. */
+interface StepOptions {
+  readonly transaction?: boolean;
+  readonly auditFails?: () => boolean;
+}
+
+function setup(world: World, steps: StepOptions = {}) {
   // ── the room access record ───────────────────────────────────────────
   const rows = new Map<string, RoomAccessRow>();
   let coverCalls = 0;
@@ -132,6 +139,7 @@ function setup(world: World) {
   // ── the presence of the agents' own bots ─────────────────────────────
   const presences = new Map<string, AgentRoomPresence & { result?: RoomAccessResult; uncovered: RoomAccessUncovered[] }>();
   const audits: AuditEntryInput[] = [];
+  let indexRefreshes = 0;
   const rosterAsks: Array<{ chatId: string; asChannelKey?: string; fresh?: boolean }> = [];
   const index = new RoomAccessIndex({ store });
   const access = new RoomAccess({
@@ -167,10 +175,28 @@ function setup(world: World) {
       const allowed = world.availability.get(agentId);
       return allowed === 'everyone' || (allowed?.has(sender.principal) ?? false);
     },
-    onChanged: () => index.refresh(),
+    onChanged: async () => {
+      indexRefreshes += 1;
+      await index.refresh();
+    },
     audit: async (entry) => {
+      if (steps.auditFails?.()) throw new Error('audit insert failed');
       audits.push(entry);
     },
+    ...(steps.transaction
+      ? {
+          transaction: inMemoryTransaction(() => {
+            const before = new Map(rows);
+            const presenceBefore = new Map(presences);
+            return () => {
+              rows.clear();
+              for (const [k, v] of before) rows.set(k, v);
+              presences.clear();
+              for (const [k, v] of presenceBefore) presences.set(k, v);
+            };
+          }),
+        }
+      : {}),
     rosterTimeoutMs: 30,
   });
   // ── the co-invitation, which identifies the inviter ──────────────────
@@ -285,6 +311,7 @@ function setup(world: World) {
     openPrincipals,
     outcomeOf,
     coverCalls: () => coverCalls,
+    indexRefreshes: () => indexRefreshes,
   };
 }
 
@@ -608,6 +635,46 @@ describe('room access: the administrator (ADR-0389 item 10)', () => {
     );
     assert.equal(result.outcome, 'roster_unavailable');
     assert.deepEqual(t.openPrincipals(), []);
+  });
+});
+
+describe('room access: an administrator\'s change is one step (ADR 0481)', () => {
+  it('take back: an audit row that cannot be written fails it, the access stays, the index is not reloaded', async () => {
+    let failing = false;
+    const t = setup(martasChat(), { transaction: true, auditFails: () => failing });
+    await t.coInvite.onBotAdded(botAdded());
+    const refreshes = t.indexRefreshes();
+    failing = true;
+    await assert.rejects(
+      t.access.revoke({ channelType: CHANNEL, chatId: CHAT }, { id: 'management', slug: 'management' }, { email: 'olga@example.org' }),
+      /audit insert failed/,
+    );
+    assert.deepEqual(t.openPrincipals(), [BOB, CARL, MARTA]);
+    assert.equal(t.indexRefreshes(), refreshes);
+  });
+
+  it('refresh: an audit row that cannot be written fails it and covers nobody', async () => {
+    const world = martasChat({ availability: new Map([['management', new Set<string>()]]) });
+    let failing = false;
+    const t = setup(world, { transaction: true, auditFails: () => failing });
+    await t.coInvite.onBotAdded(botAdded());
+    failing = true;
+    await assert.rejects(
+      t.access.refreshByAdmin({ channelType: CHANNEL, chatId: CHAT }, { id: 'management', slug: 'management' }, OLGA, {}),
+      /audit insert failed/,
+    );
+    assert.deepEqual(t.openPrincipals(), []);
+    assert.equal(t.outcomeOf()?.outcome, 'inviter_not_available', 'the presence note rolled back with it');
+  });
+
+  it('take back: the rows, the audit row and the index reload after the commit', async () => {
+    const t = setup(martasChat(), { transaction: true });
+    await t.coInvite.onBotAdded(botAdded());
+    const refreshes = t.indexRefreshes();
+    await t.access.revoke({ channelType: CHANNEL, chatId: CHAT }, { id: 'management', slug: 'management' }, { email: 'olga@example.org' });
+    assert.deepEqual(t.openPrincipals(), []);
+    assert.equal(t.indexRefreshes(), refreshes + 1);
+    assert.ok(t.audits.some((a) => (a.after as { event?: string }).event === 'taken_back'));
   });
 });
 

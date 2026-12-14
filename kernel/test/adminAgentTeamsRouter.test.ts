@@ -27,6 +27,7 @@ import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
 import { twoSystems } from './_helpers/twoConnectedSystems.js';
 import { createAdminAgentTeamsRouter, type AdminAgentTeamsRouterOptions } from '../src/routes/adminAgentTeams.js';
 import { signedInAs, TEST_ADMIN } from './_helpers/requestIdentity.js';
+import { inMemoryTransaction } from './_helpers/inMemoryTransaction.js';
 
 function agent(slug: string, overrides: Partial<AgentRow> = {}): AgentRow {
   return {
@@ -93,6 +94,8 @@ describe('admin teams router (ADR-0384)', () => {
   let grants: Set<string>;
   let consultationWrites: number;
   let defaultSlug: string | undefined;
+  /** ADR 0481 — makes the next audit insert fail. */
+  let auditFails = false;
 
   before(async () => {
     const app = express();
@@ -121,8 +124,14 @@ describe('admin teams router (ADR-0384)', () => {
         listEdges: async () => teams.edges,
         membersOf: (id) => teams.membersOf(id),
         leadsOf: (id) => teams.leadsOf(id),
-        addMember: (lead, member, by, opts) => teams.addMember(lead, member, by, opts),
-        removeMember: (lead, member) => teams.removeMember(lead, member),
+        addMember: (lead, member, by, opts, tx) => {
+          assert.ok(tx, 'the edge joins the step');
+          return teams.addMember(lead, member, by, opts);
+        },
+        removeMember: (lead, member, tx) => {
+          assert.ok(tx, 'the edge joins the step');
+          return teams.removeMember(lead, member);
+        },
         invitesOfLead: (id) => teams.invitesOfLead(id),
       },
       consultationStore: {
@@ -135,8 +144,19 @@ describe('admin teams router (ADR-0384)', () => {
             : undefined,
       },
       recordAudit: async (entry) => {
+        if (auditFails) throw new Error('audit insert failed');
         audits.push(entry);
       },
+      // The rollback puts the edges and the revisions back as they were.
+      transaction: inMemoryTransaction(() => {
+        const edges = [...teams.edges];
+        const revs = new Map(revisions);
+        return () => {
+          teams.edges = edges;
+          revisions.clear();
+          for (const [k, v] of revs) revisions.set(k, v);
+        };
+      }),
       reachSources: () => twoSystems(),
       listAvailabilityPrincipals: async () => [
         { agentId: 'id-hr', principal: 'user:olga@example.org' },
@@ -192,6 +212,7 @@ describe('admin teams router (ADR-0384)', () => {
     grants = new Set();
     consultationWrites = 0;
     defaultSlug = undefined;
+    auditFails = false;
   });
 
   describe('ADR-0387: `consultation` says what the broker would do when a person asks the lead', () => {
@@ -266,6 +287,25 @@ describe('admin teams router (ADR-0384)', () => {
     });
   const json = async (res: Response): Promise<Record<string, unknown>> =>
     (await res.json()) as Record<string, unknown>;
+
+  it('ADR 0481 — add: an audit row that cannot be written leaves no edge, no revision, no coupling', async () => {
+    auditFails = true;
+    const res = await put('management', 'accounting');
+    assert.equal(res.status, 500);
+    assert.deepEqual(teams.edges, []);
+    assert.equal(revisions.get('id-management:team'), undefined);
+    assert.deepEqual(joined, []);
+  });
+
+  it('ADR 0481 — remove: an audit row that cannot be written keeps the edge and the revision', async () => {
+    assert.equal((await put('management', 'accounting')).status, 200);
+    auditFails = true;
+    const res = await del('management', 'accounting');
+    assert.equal(res.status, 500);
+    assert.equal(teams.edges.length, 1);
+    assert.equal(revisions.get('id-management:team'), 1);
+    assert.deepEqual(left, []);
+  });
 
   it('adds members to a lead and lists the team from both ends', async () => {
     const first = await put('management', 'accounting');

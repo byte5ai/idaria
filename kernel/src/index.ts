@@ -6333,9 +6333,10 @@ async function main(): Promise<void> {
         installed: installedRegistry,
         graph: graphPool ? new AgentGraphStore(graphPool) : undefined,
       }),
-      recordAudit: async (entry) => {
-        await adminAudit?.record(entry);
+      recordAudit: async (entry, tx) => {
+        await adminAudit?.record(entry, tx);
       },
+      transaction: graphStepTransaction,
     }),
   );
   // ADR-0385 — prompt to workforce: a plan from a prompt, checked against the
