@@ -42,8 +42,13 @@ plugin). If `git` is missing, tell them to install Git.
 
 ## Step 2 — Get the repository, or reuse an existing checkout
 
-If an `idaria` checkout already exists (for example `~/idaria`), change into it
-and skip to Step 3. Otherwise:
+If an `idaria` checkout already exists (for example `~/idaria`), change into it.
+If its stack is already running (`docker compose ps` lists `middleware`), do not
+restart it: skip to Step 4. An existing stack may have been started with overlay
+files (`-f docker-compose.storage.yaml …`) or a `COMPOSE_FILE` entry in the
+root `.env`; a bare `docker compose up -d` would recreate `middleware` without
+those overlays' settings. Ask the user which files they use before restarting
+it, and pass the same files. Otherwise, for a fresh install:
 
 ```bash
 git clone https://github.com/byte5ai/idaria.git ~/idaria && cd ~/idaria
@@ -69,8 +74,15 @@ docker compose logs middleware | grep "setup token"
 
 A fresh install prints a one-time setup token. The first-admin wizard accepts
 only that token, so nobody else on the machine can claim the install. Show the
-token line to the user. If no token line appears, the install already has an
-admin: skip to Step 5 and let the user sign in.
+token line to the user.
+
+- The line says `requires the setup token from ADMIN_SETUP_TOKEN` and shows no
+  value: the operator configured their own token in `middleware/.env`. The
+  wizard wants that value; ask the user for it, never print it.
+- No setup-token line at all: the wizard is not open on this boot, usually
+  because an admin exists (possibly seeded from `ADMIN_BOOTSTRAP_*` in
+  `middleware/.env`). Skip to Step 5 and let the user sign in; if they have no
+  account, tell them and stop.
 
 ## Step 5 — Open the wizard and hand over
 
@@ -92,5 +104,8 @@ fallback.
 ## Stopping and updating
 
 - `docker compose down` stops the stack and keeps its data.
-- `docker compose pull && docker compose up -d` moves to the newest release.
-  Read `docs/upgrading.md` before skipping several releases.
+- `docker compose pull && docker compose up -d` moves to the newest release,
+  unless the root `.env` pins one with `IDARIA_VERSION=vX.Y.Z`: then it pulls
+  that pinned release. Change the pin only with the user's approval. Pass the
+  same `-f` files the stack was started with (see Step 2). Read
+  `docs/upgrading.md` before skipping several releases.

@@ -370,9 +370,10 @@ Render and your own host are unchanged; nothing to do there.
   install. To keep using idaria, set up a server install
   ([Getting started](getting-started.md), [Deployment](deployment.md)).
 - **`IDARIA_DESKTOP_EMBEDDED` is gone.** A leftover entry in an env file is
-  ignored. Every install now needs the setup token for the first admin, an MCP
-  OAuth callback always needs the session of the user who started the
-  connection, and the update platform reports `fly` or `unknown`.
+  ignored. The first-admin wizard always asks for the setup token (an
+  `ADMIN_BOOTSTRAP_*` env seed still creates the first admin without one), an
+  MCP OAuth callback without a signed-in session never completes a flow, and
+  the update platform reports `fly` or `unknown`.
 - **GitHub's "Latest" flag** now marks the highest published release; it was
   reserved for releases with desktop installers before.
 - No schema change and no new environment variable.

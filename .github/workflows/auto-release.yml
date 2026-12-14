@@ -208,8 +208,17 @@ jobs:
   # Failure semantics: if an image leg failed, the release STAYS A DRAFT and
   # this job fails red. A published release whose images are missing would be
   # offered by Admin -> Update and fail at the pull. Recover by re-running the
-  # failed `publish-images` leg and this job, or run `publish-images.yml` by
-  # hand for the tag and then re-run this job (it also moves the latest flag).
+  # failed `publish-images` leg ("Re-run failed jobs" re-runs this job and its
+  # dependents too). Images pushed any other way (`publish-images.yml` by hand
+  # for the tag) are invisible to this job, which reads its own run's result:
+  # then publish by hand, `gh release edit <tag> --draft=false`, and run the
+  # latest-flag step's commands from a shell.
+  #
+  # The latest flag is a separate step that cannot fail the job: a flag that
+  # did not move must not hold back `sdk-pack` for a release servers can
+  # already install. It re-reads the release list after writing and writes
+  # again until the flag sits on the highest published version, so an older
+  # run that writes late is corrected by whichever run reads last.
   #
   # Do not leave a stuck draft sitting. The changelog range comes from
   # `git tag -l` while the tag is pushed before the release is created, so the
@@ -245,12 +254,33 @@ jobs:
           fi
 
           gh release edit "$TAG" --draft=false --latest=false
-          # Releases can publish out of order (ADR 0370), so the flag goes to the
-          # highest published version rather than to this run's tag.
-          highest=$(gh release list --exclude-drafts --exclude-pre-releases --limit 100 \
-            --json tagName --jq '.[].tagName' | sort -V | tail -1)
-          gh release edit "$highest" --latest
-          echo "published $TAG (images: $IMAGES_RESULT); latest is $highest"
+          echo "published $TAG (images: $IMAGES_RESULT)"
+
+      # Releases can publish out of order (ADR 0370), so the flag goes to the
+      # highest published version rather than to this run's tag.
+      - name: Give the latest flag to the highest published version
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          highest() {
+            gh release list --exclude-drafts --exclude-pre-releases --limit 100 \
+              --json tagName --jq '.[].tagName' | sort -V | tail -1
+          }
+          target=$(highest)
+          for attempt in 1 2 3; do
+            gh release edit "$target" --latest
+            sleep 5
+            now=$(highest)
+            if [ "$now" = "$target" ]; then
+              echo "latest is $target"
+              exit 0
+            fi
+            target=$now
+          done
+          echo "::warning::the latest flag did not settle; set it by hand: gh release edit $target --latest"
 
   # ──────────────────────────────────────────────────────────────────────
   # SDK packages on npm (ADR 0405). The four packages plugin repositories build

@@ -33,8 +33,9 @@ almost nobody.
 
 idaria is a server. It runs from the published images on any container host, or from source for
 development; a single machine runs it with Compose. There is no installer, no bundled database and no
-self-updating app. The kernel knows no desktop mode: every install needs the setup token for the
-first admin, and an MCP OAuth flow completes only in the session that started it. A release is
+self-updating app. The kernel knows no desktop mode: the first-admin wizard always asks for the
+setup token (an env seed of the first admin still needs none), and an MCP OAuth callback without a
+signed-in session never completes a flow. A release is
 published with its images and carries GitHub's latest flag: the highest published version holds it.
 Features that were built for the desktop but serve any server stay: SCRAM-only database
 connections, the filesystem attachment store, a configurable model directory for the local embedding
