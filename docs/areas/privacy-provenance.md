@@ -116,7 +116,8 @@ Tested by: `test/agentRuntimeCsvDatasetIdentity.test.ts` › states the privacy 
 (`…/harness-agent-runtime-extras/src/jobPrivacy.ts`). Inside a turn the recall relevance judge and the session briefing
 mask through the turn's `maskReplayedAnswer`, booked as `maskedContextSpans`; the briefing restores its summary before
 storing it. Outside a turn (topic naming per owner set, the inconsistency detector, the topic detector, the significance
-scorer) a run opens one stored-text scope. Anything but `masked` skips the job's model call: the judge keeps every
+scorer) a run opens one stored-text scope; with no shield installed it sends the stored text as stored, or is refused
+when `IDARIA_PRIVACY_FORCE_SHIELDED` is `true`. Anything but `masked` skips the job's model call: the judge keeps every
 candidate, the briefing writes no summary, a cluster gets its numbered fallback name, the inconsistency pass leaves the
 memory unchecked, the topic detector asks the user, and the scorer throws (the turn is stored with the default
 classification, bulk promotion counts it failed, the reaper leaves the note). A provider without `openStoredTextScope`,
@@ -130,7 +131,7 @@ Tested by: none for the judge keeping every candidate and the briefing writing n
 
 <a id="prv-61"></a>**PRV-61** — Stamped `unprotected` besides turns: a session-briefing summary of an unprotected turn; a raw
 MCP result ingested while its bypass is in force; a memory the durable-rule promotion or the scratch reaper derives from
-a note carrying the unprotected marker (the marker line is stripped); every turn `transcribe_recording` writes. A transcript chunk (at most 1,300 characters) opens with
+a note carrying the unprotected marker (the marker line is stripped); every turn `transcribe_recording` writes. A transcript chunk (spoken text at most 1,300 characters, the marker line before it) opens with
 `[recording-transcript speaker="…"]`, and every replay of stored turns (context tail and recall, session resume and
 summary, subscription-CLI history) renders it as quoted recording content, never as the user's message; the session log
 labels it `**Recording:**`.
@@ -153,8 +154,8 @@ is never `approved`. A real value in the judge's evidence equal to a surrogate m
 request. Unresolved placeholders are counted verbatim, case-changed, with regrouped digits, and for dates and amounts by
 value (`valueLiterals.ts`: ISO, dotted, slashed, unpadded, written months in six locales; groupings and scale words such as
 `Tsd.`, `k`, `T€`, `Mio.`); a literal whose value cannot be read counts as a placeholder of its kind. A provider without
-`countUnresolvedSurrogates` reports none. Every `bundle.agent` caller goes through the fact-check wrapper; the
-subscription-CLI chat runtime is never wrapped.
+`countUnresolvedSurrogates` reports none. `bundle.agent` callers go through the fact-check wrapper when `factCheck@1` is
+published (else the bare runtime); the subscription-CLI chat runtime is never wrapped.
 *Source: ADR 0099.*
 Tested by: `test/privacyFactCheckProjection.test.ts` › blocks a real value that collides with a surrogate minted this turn · finds surrogates verbatim, case-changed, or with regrouped digits · finds a date placeholder the model wrote back in another format · finds an amount placeholder the model wrote back with a scale word · a value it cannot read counts as a placeholder of its kind (fail closed)
 Tested by: `test/factCheckClaimExtractor.test.ts` › keeps a claim whose span only partially covers a surrogate from the checkers, as a coverage gap

@@ -99,8 +99,8 @@ Tested by: none for "under the clamp the instance still boots"
 <a id="prv-45"></a>**PRV-45** — The disclosure setup is plugin setup of the agent runtime, not env (`resolveAiDisclosureSetup`):
 `ai_disclosure_level` (`standard` | `concise` | `off`), `ai_disclosure_level_overrides` (`"telegram=concise,web=off"`),
 `ai_disclosure_locale`, `ai_disclosure_assistant_name`, `ai_disclosure_admin_note`, `ai_disclosure_frequency`,
-`ai_disclosure_pause_minutes` (integer ≥ 1). With none set the result is the shipped default; once any is set the whole
-setup is administrator-sourced and an unset level stays `standard`. An unknown level counts as unset; an override entry
+`ai_disclosure_pause_minutes` (integer ≥ 1). With none set the result is the shipped default; once any valid value is set the
+whole setup is administrator-sourced and an unset level stays `standard`. An unknown level counts as unset; an override entry
 with an unknown channel kind or level is dropped with a warning naming it. A public API turn (user ref `key:<uuid>`) has
 channel kind `api`, so `api` overrides apply.
 *Source: ADR 0089.*

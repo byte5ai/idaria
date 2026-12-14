@@ -116,10 +116,12 @@ Tested by: none for the `turn_receipts` UPDATE trigger
 `<created_at>|<id>` (malformed → `400`); `nextCursor` only on a full page. `GET /api/v1/admin/receipts/:turnId` answers
 one row (`404 receipt_not_found`, an id over 512 characters `400 invalid_turn_id`); `fallbackUsed` appears only when true;
 a query failure is `500 receipts_query_failed` without the error text. `done.receiptId` is the row's `turn_id` (the
-per-request UUID), never the knowledge-graph turn id, and is set only when a row was written. `identityValuesOnWire`
-counts only values of PII-classified tool fields shaped like a person identifier (an e-mail address, 7–15 phone
-digits, a full name of two to five capitalised words) that occur in the user's message as whole words,
-case-insensitively; one word or an org unit never counts. `nameDetector` is `failed` when C1 failed in the turn,
+per-request UUID), never the knowledge-graph turn id; it is left out when a request ledger gives the row to another pass,
+but is set when no receipt store is wired or its write fails, so it can name no row. `identityValuesOnWire` counts only
+values of PII-classified or tool-declared PII fields shaped like a person identifier (an e-mail address, 7–15 phone
+digits, two to five capitalised words with lowercase particles such as `van der` between) that occur in the user's
+message as whole words, case-insensitively; one word never counts, a two-word org unit (`Vertrieb Nord`) in such a field
+does. `nameDetector` is `failed` when C1 failed in the turn,
 `unconfigured` when free text was masked without C1; a merged row keeps the worst state.
 *Source: ADR 0093.*
 Tested by: `test/turnReceipts.test.ts` › lists receipts newest-first with camelCase mapping and no cursor on a short page · emits a composite keyset nextCursor exactly when the page is full · threads scope + composite cursor filters into the query parameters · rejects a malformed cursor with 400 before the pool is touched · rejects an invalid limit with 400 instead of clamping silently · serves a single receipt by turn id and 404s an unknown one · maps a pool failure to 500 without leaking the error

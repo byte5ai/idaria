@@ -160,7 +160,7 @@ Tested by: `test/safetyPluginRename.test.ts` › when both ids are stored, the e
 `;` or line breaks, matched case-insensitively on Unicode word boundaries, on the main thread) and `custom_patterns` (one
 regex per line, `multiline`). Patterns are vetted when the config changes: invalid syntax, or a pattern over the 50 ms
 probe budget on both of two runs, is not active and logs `customPatternRejected`; a nested unbounded quantifier logs
-`customPatternNestedQuantifier` and stays active. Patterns run in a worker thread with a budget of 100 ms per pattern
+`customPatternNestedQuantifier` and stays active if it passes the probes. Patterns run in a worker thread with a budget of 100 ms per pattern
 per call: an overrun stops the match and blocks the request instead of sending it unmasked
 (`customPatternRuntimeExceeded`); the pattern stays active and runs again on the next turn in a fresh worker; queued
 requests are not failed with it. Spans are type `custom`, detector `custom-terms`, on the C0 fail-closed path. Independent of
@@ -173,7 +173,7 @@ Tested by: none for the empty-run failure of `--check`
 
 <a id="prv-39"></a>**PRV-39** — `/api/v1/admin/privacy/miss-reports` (session-gated, table `privacy_miss_reports`) collects values
 the detectors missed: `POST` `{ term (1–200 chars), description? (≤ 2,000), turnId? (≤ 512) }` with the session actor as
-reporter (`201`, else `400 invalid_input`); `GET` lists by `status` (`open` default, `resolved`, `all`), `limit` 1–200
+reporter (`201`; `400 invalid_input`; a database failure `500 miss_report_create_failed`); `GET` lists by `status` (`open` default, `resolved`, `all`), `limit` 1–200
 (default 50); `POST /:id/resolve` resolves an open report once (`409 miss_report_not_open`, `400 invalid_id`). An
 administrator turns a report into a `custom_terms` entry by hand. Accepted: the term is stored as typed.
 *Source: ADR 0095.*
@@ -184,8 +184,9 @@ Tested by: `test/privacyMissReports.test.ts` › files a report with the session
 <a id="prv-40"></a>**PRV-40** — The C1 client (`createC1HttpDetector`, detector id `c1-gliner`, score threshold 0.5)
 validates the sidecar answer positively and has a hard cap per call of 15 s (`DEFAULT_TIMEOUT_MS`), overridable by
 `PRIVACY_C1_TIMEOUT_MS` (a blank, non-numeric or non-positive value is ignored with a warning); the cap holds when the
-transport ignores the abort signal, and a timeout is a detector failure ([PRV-8](#prv-8)). Its error messages never
-carry prompt text or span values. The posture's `name_detector` comes from a probe of the sidecar's `GET /health`
+transport ignores the abort signal, and a timeout is a detector failure ([PRV-8](#prv-8)). Its own error messages
+carry no prompt text or span values; the `error` text of a sidecar answer `{ ok: false }` is copied into the message and
+logged. The posture's `name_detector` comes from a probe of the sidecar's `GET /health`
 (healthy only on `200` with `{ ok: true }`, 2 s timeout, cached 30 s; a turn never waits on it) and reports `state`,
 `source` (`setup` | `env` | null), `last_failure_at` and `prompt_masking`.
 *Source: ADR 0090.*
@@ -202,7 +203,7 @@ are the shield's and no reason to correct them; with nothing masked there is no 
 Tested by: `test/agentRuntime/replayedAnswerNote2341.test.ts` › buffered: the note is in the system hint, the name is not on the wire · streaming: the same note · a replayed answer with nothing masked gets no note
 
 <a id="prv-42"></a>**PRV-42** — A digest has an audience: `chat` keeps the verb-tool header; `public-api` (the public MCP
-endpoint) names no tool the caller lacks, drops the `datasetId` and keeps every value masked. `v4_render_answer` returns a
+endpoint) names no tool the caller lacks, drops the `datasetId`, withholds every `sensitive-masked` value and returns `safe-cleartext` values. `v4_render_answer` returns a
 value-free table provenance (source tool, steps with fields, operators, directions and `n`, row count, columns; never a
 value or a filter literal), and the persisted answer carries it as `<!-- agent-runtime:rendered_table … -->` so later
 turns can say how a table was built without its rows.
