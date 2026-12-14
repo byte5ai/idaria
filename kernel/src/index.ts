@@ -124,7 +124,7 @@ import { createBotPresenceStore } from './conductor/botPresenceStore.js';
 import { defaultChannelBotKeyFrom } from './conductor/channelBotOwnership.js';
 import { createChatPeerAgentsProvider, createPeerGate } from './conductor/peerPolicy.js';
 import { installConductorActionScope, installWorkflowStepTurns } from './conductor/actionScope.js';
-import { wireConductor, AwaitNotFoundError, AwaitNotPendingError, AwaitResponderNotHolderError, ConductorGroupStore, ConductorEphemeralAttachmentsStore, ambientTurnFrom, createDiscussionsCapability, bindEphemeralRunsToCaller } from './conductor/index.js';
+import { wireConductor, AwaitNotFoundError, AwaitNotPendingError, AwaitResponderNotHolderError, ConductorGroupStore, ConductorEphemeralAttachmentsStore, ambientTurnFrom, createDiscussionsCapability, bindEphemeralRunsToCaller, discussionReservationsOn } from './conductor/index.js';
 import { agentGrantedSystems } from './conductor/runDiscretion.js';
 import { createMissReportRoutes } from './privacy/missReportRoutes.js';
 import { readNonPersonalFieldsConfig } from './privacy/fieldClassification/shieldConfig.js';
@@ -7477,22 +7477,10 @@ async function main(): Promise<void> {
       // #2090 — one reservation per chat, shared by agent discussions
       // and native moderations. A reservation left by a discussion whose
       // attachment is gone is stale and is taken over.
-      chatReservations: {
-        reserve: async (channelType, chatId) => {
-          const store = executionRef.current?.store;
-          if (!store) return true;
-          const mine = { channelType, chatId, holderKind: 'agent_discussion' as const, role: 'home' as const };
-          const processId = `discussion:${randomUUID()}`;
-          const first = await store.reserve({ ...mine, processId });
-          if (first.ok) return true;
-          if (first.heldBy?.holderKind !== 'agent_discussion') return false;
-          await store.release({ ...mine, reason: 'stale discussion reservation' });
-          return (await store.reserve({ ...mine, processId })).ok;
-        },
-        release: async (channelType, chatId, reason) => {
-          await executionRef.current?.store.release({ channelType, chatId, holderKind: 'agent_discussion', reason });
-        },
-      },
+      chatReservations: discussionReservationsOn(
+        () => executionRef.current?.store,
+        () => `discussion:${randomUUID()}`,
+      ),
       onEphemeralReaped,
       app,
       requireAuth,

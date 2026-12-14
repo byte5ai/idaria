@@ -143,9 +143,61 @@ export interface DiscussionServiceDeps {
 export type DiscussionMutualGrant = (agentSlugA: string, agentSlugB: string, channelType: string) => Promise<boolean>;
 
 export interface DiscussionReservations {
-  /** `false`: another kind of process (a moderation) holds the chat. */
-  reserve(channelType: string, chatId: string): Promise<boolean>;
-  release(channelType: string, chatId: string, reason: string): Promise<void>;
+  /**
+   * `false`: another kind of process (a moderation) holds the chat. Otherwise
+   * the id of the reservation THIS start took (`null`: the instance keeps no
+   * reservations), which is what a failed start gives back.
+   */
+  reserve(channelType: string, chatId: string): Promise<string | null | false>;
+  /** Releases only the reservation `reservationId` names, never another start's. */
+  release(channelType: string, chatId: string, reservationId: string | null, reason: string): Promise<void>;
+}
+
+/** The execution store's reservation calls the discussion adapter needs. */
+export interface DiscussionReservationStore {
+  reserve(input: {
+    channelType: string;
+    chatId: string;
+    holderKind: 'agent_discussion';
+    role: 'home';
+    processId: string;
+  }): Promise<{ ok: boolean; heldBy?: { holderKind: string } | undefined }>;
+  release(input: {
+    channelType: string;
+    chatId: string;
+    holderKind: 'agent_discussion';
+    processId?: string;
+    reason: string;
+  }): Promise<number>;
+}
+
+/**
+ * #2090 — the chat reservation of a discussion start, on the execution store.
+ * Each start reserves under its own process id and releases by that id, so a
+ * start that loses a race cannot clear the reservation of the one that won.
+ * A stale discussion reservation (a crashed start) is replaced, as before.
+ */
+export function discussionReservationsOn(
+  getStore: () => DiscussionReservationStore | undefined,
+  newProcessId: () => string,
+): DiscussionReservations {
+  return {
+    reserve: async (channelType, chatId) => {
+      const store = getStore();
+      if (!store) return null;
+      const mine = { channelType, chatId, holderKind: 'agent_discussion' as const, role: 'home' as const };
+      const processId = newProcessId();
+      const first = await store.reserve({ ...mine, processId });
+      if (first.ok) return processId;
+      if (first.heldBy?.holderKind !== 'agent_discussion') return false;
+      await store.release({ channelType, chatId, holderKind: 'agent_discussion', reason: 'stale discussion reservation' });
+      return (await store.reserve({ ...mine, processId })).ok ? processId : false;
+    },
+    release: async (channelType, chatId, reservationId, reason) => {
+      if (reservationId === null) return;
+      await getStore()?.release({ channelType, chatId, holderKind: 'agent_discussion', processId: reservationId, reason });
+    },
+  };
 }
 
 function requireText(value: unknown, field: string, max = 2000): string {
@@ -196,7 +248,7 @@ export class ConductorDiscussionService {
 
     // Every voice must be able to appear as itself before anything starts.
     for (const slug of participants) {
-      if (!this.deps.identityFor?.(slug, channelType)) {
+      if (!this.deps.identityFor?.(slug, channelType, chatId)) {
         throw new DiscussionAgentHasNoIdentityError(slug, channelType);
       }
     }
@@ -227,14 +279,17 @@ export class ConductorDiscussionService {
     // The shared reservation, before the floor is claimed: a moderation in
     // this chat refuses the discussion, and a discussion that holds
     // it refuses a moderation.
-    if (this.deps.reservations && !(await this.deps.reservations.reserve(channelType, chatId))) {
+    const reservationId = this.deps.reservations ? await this.deps.reservations.reserve(channelType, chatId) : null;
+    if (reservationId === false) {
       throw new DiscussionChatBusyError('', 'a moderation is running in this chat');
     }
     try {
       return await this.claimAndStart({ input, agentA, participants, topic, guidingQuestion, channelType, chatId, maxTurns });
     } catch (err) {
+      // Only the reservation this start took: a start that lost the bind to a
+      // concurrent one must not free the chat under the discussion that won.
       await this.deps.reservations
-        ?.release(channelType, chatId, 'discussion did not start')
+        ?.release(channelType, chatId, reservationId, 'discussion did not start')
         .catch(() => undefined);
       throw err;
     }

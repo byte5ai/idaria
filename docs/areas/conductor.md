@@ -118,7 +118,8 @@ pair (`403 conductor.discussion_not_granted` / `conductor.discussion_peer_disabl
 start and the administrator route `POST /conductors/discussions` both require the bot each participant speaks as (its
 own, or the default bot when that resolves to it) to be present in the chat (`teams_chat_refs` for Teams;
 `400 conductor.discussion_agent_not_present`; a failed lookup refuses), checked in the discussion service before the
-floor is claimed. `conductorDiscussions@1` takes neither a
+floor is claimed; identity and presence are both resolved for that chat. A start that fails gives back only the chat
+reservation it took (by its process id), never a concurrent start's. `conductorDiscussions@1` takes neither a
 chat nor an opener: the kernel derives both from the inbound turn, and outside a channel turn the start is
 refused. A discussion run is marked `authorization: 'mutual_consultation_grants'`; before every contribution the
 speaker's peer gate and grants are checked again (`peer_disabled`; a missing grant ends the run). The same gate
@@ -127,5 +128,5 @@ through `ctx.participants`; a speaker ends it by declaring `converged`; `ctx.max
 lives 2 hours. Administrators see and stop running discussions in the execution view; the workflow library hides them.
 Accepted: in practice Teams only; one discussion per chat, and a stale scaffold blocks the chat until its TTL or
 an administrator stop; the transcript is continuous where the chat missed a turn.
-Tested by: `test/conductorDiscussion.test.ts` › #2881 — REFUSES to start when a participant's bot is not in the chat · #2881 — a failed presence lookup refuses the start · #2881 — an agent speaking through the configured default bot counts as present when that bot is; `test/conductorDiscussionRoutes.test.ts` › #2881 — answers 400 naming the agent whose bot is not in the chat
+Tested by: `test/conductorDiscussion.test.ts` › #2881 — REFUSES to start when a participant's bot is not in the chat · resolves each identity for this chat, so a default bot bound to the chat speaks for its agent · #2881 — a failed presence lookup refuses the start · #2881 — an agent speaking through the configured default bot counts as present when that bot is; `test/conductorDiscussionRoutes.test.ts` › #2881 — answers 400 naming the agent whose bot is not in the chat; `test/executionKernelSeams.test.ts` › a start that loses the race does not release the winner's reservation
 *Source: ADR 0126 (with errata).*

@@ -361,6 +361,34 @@ describe('ConductorDiscussionService', () => {
     assert.equal((await service.start(start)).runId, 'run-1');
   });
 
+  it('resolves each identity for this chat, so a default bot bound to the chat speaks for its agent', async () => {
+    const DEFAULT_BOT = '28:dddddddd-0000-0000-0000-000000000000';
+    const asked: string[] = [];
+    const service = new ConductorDiscussionService({
+      // `hr` speaks through the default bot only where the chat binds it to hr.
+      identityFor: (slug, _channelType, chatId) => {
+        asked.push(`${slug}@${String(chatId)}`);
+        if (slug === 'accounting') return { channelKey: IDENTITIES.accounting! };
+        return chatId === 'conv-1' ? { channelKey: DEFAULT_BOT } : undefined;
+      },
+      presentBotKeys: async () => [DEFAULT_BOT, IDENTITIES.accounting!],
+      ephemeralRuns: {
+        createEphemeralRun: async (_input: unknown, options?: { beforeStart?: (id: string, at: Date) => Promise<void> }) => {
+          await options?.beforeStart?.('wf-1', new Date(Date.now() + 3600_000));
+          return { runId: 'run-1', workflowId: 'wf-1', workflowSlug: 'eph', expiresAt: new Date(Date.now() + 3600_000).toISOString() };
+        },
+      } as never,
+      attachments: {
+        getByChat: async () => undefined,
+        upsertPending: async () => ({}) as EphemeralAttachment,
+        attachToWorkflow: async () => ({ id: 'att-1' }) as EphemeralAttachment,
+        delete: async () => undefined,
+      } as never,
+    });
+    assert.equal((await service.start(start)).runId, 'run-1');
+    assert.ok(asked.length > 0 && asked.every((a) => a.endsWith('@conv-1')), asked.join(', '));
+  });
+
   it('#2881 — an agent speaking through the configured default bot counts as present when that bot is', async () => {
     const DEFAULT_BOT = '28:dddddddd-0000-0000-0000-000000000000';
     // `hr` has no bot of its own; its speaking identity is the default bot.

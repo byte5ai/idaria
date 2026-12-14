@@ -168,6 +168,7 @@ export {
   DiscussionAgentHasNoIdentityError,
   DiscussionAgentNotPresentError,
   DiscussionChatBusyError,
+  discussionReservationsOn,
   DiscussionInvalidInputError,
   DISCUSSION_PATTERN_ID,
   DISCUSSION_DEFAULT_TTL_MS,

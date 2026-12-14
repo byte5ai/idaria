@@ -17,6 +17,8 @@ import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
 import {
   ConductorDiscussionService,
   DiscussionChatBusyError,
+  discussionReservationsOn,
+  type DiscussionReservationStore,
   type DiscussionReservations,
 } from '../src/conductor/discussionService.js';
 import type { ExecutionScopeStore, KillSwitch, ReservationRow, ScopeRow } from '../src/execution/scopeStore.js';
@@ -55,10 +57,10 @@ function discussion(opts: { reserve: boolean; runFails?: boolean }) {
   const reservations: DiscussionReservations = {
     reserve: (channelType, chatId) => {
       calls.push(`reserve(${channelType}, ${chatId})`);
-      return Promise.resolve(opts.reserve);
+      return Promise.resolve(opts.reserve ? 'res-1' : false);
     },
-    release: (channelType, chatId, reason) => {
-      calls.push(`release(${channelType}, ${chatId}, ${reason})`);
+    release: (channelType, chatId, reservationId, reason) => {
+      calls.push(`release(${channelType}, ${chatId}, ${String(reservationId)}, ${reason})`);
       return Promise.resolve();
     },
   };
@@ -104,7 +106,36 @@ describe('#2090 agent discussions share the chat reservation', () => {
   it('gives the reservation back when the discussion does not start', async () => {
     const { service, calls } = discussion({ reserve: true, runFails: true });
     await assert.rejects(() => service.start(START), /pattern missing/);
-    assert.equal(calls.at(-1), 'release(teams, conv-1, discussion did not start)');
+    // Only the reservation this start took, by its id.
+    assert.equal(calls.at(-1), 'release(teams, conv-1, res-1, discussion did not start)');
+  });
+
+  it('a start that loses the race does not release the winner\'s reservation', async () => {
+    // A fake execution store: one active discussion reservation per chat.
+    let held: string | undefined;
+    const store: DiscussionReservationStore = {
+      reserve: ({ processId }) => {
+        if (held) return Promise.resolve({ ok: false, heldBy: { holderKind: 'agent_discussion' } });
+        held = processId;
+        return Promise.resolve({ ok: true });
+      },
+      release: ({ processId }) => {
+        if (!held || (processId !== undefined && processId !== held)) return Promise.resolve(0);
+        held = undefined;
+        return Promise.resolve(1);
+      },
+    };
+    let n = 0;
+    const reservations = discussionReservationsOn(() => store, () => `discussion:${String(++n)}`);
+    const loser = await reservations.reserve('teams', 'conv-1');
+    // The second start replaces the first's reservation as stale and wins.
+    const winner = await reservations.reserve('teams', 'conv-1');
+    assert.equal(loser, 'discussion:1');
+    assert.equal(winner, 'discussion:2');
+    await reservations.release('teams', 'conv-1', loser as string, 'discussion did not start');
+    assert.equal(held, 'discussion:2');
+    await reservations.release('teams', 'conv-1', winner as string, 'discussion did not start');
+    assert.equal(held, undefined);
   });
 });
 
