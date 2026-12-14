@@ -238,22 +238,24 @@ cmd_reset() {
   cmd_seed
 }
 
-# The scripts and `next dev` want Node 22 (.nvmrc). When the node on PATH is
-# another major, put the newest nvm-installed 22.x in front of PATH.
-use_node22() {
-  if command -v node >/dev/null && [[ "$(node -v)" == v22.* ]]; then return 0; fi
-  local candidate
-  candidate="$(find "${NVM_DIR:-${HOME}/.nvm}/versions/node" -maxdepth 1 -name 'v22.*' 2>/dev/null | sort -V | tail -1 || true)"
+# The scripts and `next dev` want the Node major of the repo's .nvmrc. When the
+# node on PATH is another major, put the newest nvm-installed one in front of PATH.
+use_pinned_node() {
+  local major candidate
+  major="$(cut -d. -f1 "${SCRIPT_DIR}/../../.nvmrc" 2>/dev/null || true)"
+  major="${major:-26}"
+  if command -v node >/dev/null && [[ "$(node -v)" == "v${major}."* ]]; then return 0; fi
+  candidate="$(find "${NVM_DIR:-${HOME}/.nvm}/versions/node" -maxdepth 1 -name "v${major}.*" 2>/dev/null | sort -V | tail -1 || true)"
   if [[ -n "${candidate}" && -x "${candidate}/bin/node" ]]; then
     export PATH="${candidate}/bin:${PATH}"
     return 0
   fi
-  command -v node >/dev/null || die "node is not on PATH (Node 22, see .nvmrc)"
-  warn "using $(node -v); Node 22 is expected (nvm install 22)"
+  command -v node >/dev/null || die "node is not on PATH (Node ${major}, see .nvmrc)"
+  warn "using $(node -v); Node ${major} is expected (nvm install ${major})"
 }
 
 run_node() {
-  use_node22
+  use_pinned_node
   node "$@"
 }
 
@@ -284,7 +286,7 @@ cmd_ui() {
   load_config
   ensure_admin_login
   curl -fsS "${IDARIA_DEV_KERNEL_URL}/health" >/dev/null 2>&1 || warn "kernel is not up; run idaria-dev up first"
-  use_node22
+  use_pinned_node
   cd "${admin_dir}"
   if [[ ! -d node_modules ]]; then
     log "npm ci in ${admin_dir}"
@@ -346,7 +348,7 @@ cmd_tunnel() {
   export IDARIA_DEV_GATE_PORT="${IDARIA_DEV_GATE_PORT:-8181}"
   if [[ "${1:-}" == "setup" ]]; then tunnel_setup; return; fi
   local provider="${IDARIA_DEV_TUNNEL:-devtunnel}"
-  use_node22
+  use_pinned_node
   node "${SCRIPT_DIR}/tunnel-gate.mjs" &
   # Not `local`: the EXIT trap runs after this function has returned.
   TUNNEL_GATE_PID=$!

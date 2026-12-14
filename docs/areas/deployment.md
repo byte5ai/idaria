@@ -6,7 +6,7 @@
 `docker-entrypoint.sh`, `kernel/compose.defaults.env`, `render.yaml`, `fly/`,
 `.github/workflows/{auto-release,release,publish-images}.yml`, `.github/scripts/sdk-packages.mjs`
 **Decisions:** [ADR-0150](../adr/0150-compose-minimal-core-with-opt-in-overlays-and-prebuilt-images.md) the three-service core and overlays, [ADR-0156](../adr/0156-operator-triggered-self-update-through-an-isolated-updater.md) notify-only
-self-update, [ADR-0363](../adr/0363-byte5s-own-instance-runs-released-images-on-azure.md) byte5's own instance, [ADR-0158](../adr/0158-tag-only-automated-releases-with-two-phase-publish.md) releases from Conventional Commits, [ADR-0453](../adr/0453-releases-are-cut-by-hand-by-a-code-owner.md) releases cut by hand, [ADR-0479](../adr/0479-the-kernel-source-lives-in-the-folder-kernel-deployment-names-stay.md) the folder `kernel/` and the frozen deployment names, [ADR-0481](../adr/0481-idaria-ships-as-a-server-only.md) server only, no desktop app
+self-update, [ADR-0363](../adr/0363-byte5s-own-instance-runs-released-images-on-azure.md) byte5's own instance, [ADR-0158](../adr/0158-tag-only-automated-releases-with-two-phase-publish.md) releases from Conventional Commits, [ADR-0453](../adr/0453-releases-are-cut-by-hand-by-a-code-owner.md) releases cut by hand, [ADR-0479](../adr/0479-the-kernel-source-lives-in-the-folder-kernel-deployment-names-stay.md) the folder `kernel/` and the frozen deployment names, [ADR-0480](../adr/0480-the-images-and-toolchain-track-the-newest-release-of-one-node-major.md) one Node major, newest release, [ADR-0481](../adr/0481-idaria-ships-as-a-server-only.md) server only, no desktop app
 
 ## Version and health
 
@@ -169,6 +169,17 @@ stay visible to a stdio child (they carry no secrets; an instance may remount wi
 reachable by a non-root user on Fly is an open check, and the private Machines API needs a Fly token the child lacks.
 Known deviation: see [#2947](https://github.com/byte5ai/idaria/issues/2947).
 *Source: ADR 0270; ADR 0150.*
+
+<a id="dep-17"></a>**DEP-17** — The in-tree images build on `node:<major>` tags (`node:26-slim` in the root `Dockerfile`,
+`node:26-alpine` for the updater sidecar), the major that `.nvmrc` and `engines` name. `.nvmrc` holds only the major:
+`.agents/setup` installs that line's newest release, nvm takes the newest one installed locally, and `setup-node` takes a
+26.x cached on the runner before it downloads one. `publish-images.yml` and the kernel build in
+`docker-compose.build.yaml` build with `pull: true`, so a release and a Compose source build get the newest Node patch
+of the line; a plain `docker build` without `--pull` keeps the base image it cached. Dependabot has no `docker` entries.
+Both `npm ci` stages of the root `Dockerfile` copy `kernel/.npmrc` (`engine-strict`), so the kernel build fails
+when the base image's major leaves `engines`; the updater image installs nothing, so its `FROM` is not checked; `engines` is checked on install only, not by `npm run build` or `npm test`. A Node major bump changes `.nvmrc`, `engines` and every `FROM` in one PR. Accepted by the
+maintainers: two builds of the same commit can run different Node patch releases of that line.
+*Source: ADR 0480.*
 
 ## Compose defaults
 

@@ -47,6 +47,11 @@ updates:
       # died at `npm ci` because typescript-eslint's peer caps at <6.1.0).
       - dependency-name: 'typescript'
         update-types: ['version-update:semver-major']
+      # @types/node majors move by hand, not as a weekly bot PR. It stayed on
+      # 24 for the desktop app's Electron Node; with the app gone (ADR 0481)
+      # nothing older than the Node of .nvmrc runs the kernel.
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
 
   # GitHub Actions versions in workflow files
   - package-ecosystem: 'github-actions'
@@ -61,42 +66,7 @@ updates:
     commit-message:
       prefix: 'chore(deps,ci)'
 
-  # Docker base images (Dockerfile). The operator UI image's Dockerfile lives in
-  # byte5ai/idaria-admin and is updated there.
-  - package-ecosystem: 'docker'
-    directory: '/'
-    schedule:
-      interval: 'weekly'
-      day: 'monday'
-      time: '06:00'
-      timezone: 'Europe/Berlin'
-    open-pull-requests-limit: 3
-    labels: ['deps', 'docker']
-    commit-message:
-      prefix: 'chore(deps,docker)'
-    ignore:
-      # Stay on Node 22 LTS: the kernel ABI guard (check-node-version.mjs)
-      # hard-pins NODE_MODULE_VERSION 127 for better-sqlite3, so a major Node
-      # bump silently breaks the native binary. Major Node moves are a
-      # deliberate migration, not a weekly bot PR — 22.x patch/minor still flow.
-      - dependency-name: 'node'
-        update-types: ['version-update:semver-major']
-  # Updater sidecar (kernel/sidecars/updater/Dockerfile) — the one
-  # container that can replace every other container. Its node:http control
-  # plane needs Node security releases as fast as the main images do.
-  - package-ecosystem: 'docker'
-    directory: '/kernel/sidecars/updater'
-    schedule:
-      interval: 'weekly'
-      day: 'monday'
-      time: '06:00'
-      timezone: 'Europe/Berlin'
-    open-pull-requests-limit: 3
-    labels: ['deps', 'docker']
-    commit-message:
-      prefix: 'chore(deps,docker,updater)'
-    ignore:
-      # Same Node 22 line as the kernel image; major Node bumps are a
-      # deliberate migration, not a weekly bot PR.
-      - dependency-name: 'node'
-        update-types: ['version-update:semver-major']
+  # No `docker` entries: both in-tree Dockerfiles build on `node:<major>`
+  # tags, which every build resolves to the newest release of that line
+  # (DEP-17), so there is no patch version to bump. The admin UI image's
+  # Dockerfile lives in byte5ai/idaria-admin and is updated there.

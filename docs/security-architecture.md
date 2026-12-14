@@ -2123,11 +2123,12 @@ runtime. The admin UI's dependencies are audited in its own repository,
   the app was dropped ([ADR 0481](adr/0481-idaria-ships-as-a-server-only.md)).
   A workspace that starts packaging a runtime adds it there.
 - **One Node major runs the kernel.** The server images, development and CI run
-  the kernel on the Node major pinned in `.nvmrc`. `engines` in
+  the kernel on the Node major in `.nvmrc` (the web-ui on the Node its own
+  repository pins). `engines` in
   `kernel/package.json` (an install gate through `engine-strict` in
-  `kernel/.npmrc`) and `kernel/scripts/check-node-version.mjs` pin the
-  toolchain that installs, builds and tests the kernel to that major, so the
-  runtime the tests ran on is the runtime that ships.
+  `kernel/.npmrc`, which the image build copies too) refuses any other
+  major when the kernel's dependencies are installed; later builds and test
+  runs do not check the version (ADR 0480).
 
 ## 5. Signed artefact URLs
 

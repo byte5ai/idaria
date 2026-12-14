@@ -66,9 +66,6 @@ kernel/scripts
 # Re-include the build-asset copier — it runs as part of `npm run build`
 # inside the Docker builder stage.
 !kernel/scripts/copy-build-assets.mjs
-# Re-include the Node-version guard — preinstall hook from
-# kernel/package.json that runs before `npm ci` in both stages.
-!kernel/scripts/check-node-version.mjs
 kernel/test
 kernel/*.log
 

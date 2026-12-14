@@ -10873,8 +10873,8 @@ Ein frischer Checkout braucht diese `dist/`-Exports auch für Tests.
 
 ### Amp-Orbs (2026-11-10)
 
-`.agents/setup` bereitet den Snapshot vor: eine Toolchain, Node aus der
-Root-`.nvmrc` für den Kernel, die npm-Abhängigkeiten von `kernel/` (das
+`.agents/setup` bereitet den Snapshot vor: eine Toolchain, das neueste Release
+der Major-Version aus der Root-`.nvmrc` (verlinkt als `node-v<major>`) für den Kernel, die npm-Abhängigkeiten von `kernel/` (das
 Admin-UI liegt seit ADR 0364 in `byte5ai/idaria-admin`) mit Dev-/Optional-Paketen,
 den vollständigen Kernel-/Workspace-Build, native SQLite-/Sharp-Probes sowie
 Docker Compose und Buildx. Seit die Desktop-App entfallen ist (ADR 0481), gibt es
@@ -10894,12 +10894,12 @@ den vorhandenen Container, prüft seine Bereitschaft und stellt die Shell-
 Aktivierung wieder her, ohne Installationen.
 
 **Snapshot-Grenze:** Amp verwirft Setup-Änderungen an Shell-Profilen und behält
-nur hinzugefügte PATH-Verzeichnisse. `.agents/setup` deklariert deshalb Node 22
+nur hinzugefügte PATH-Verzeichnisse. `.agents/setup` deklariert deshalb den Kernel-Node aus `.nvmrc`
 als direkten PATH-Eintrag für den Snapshot. Den Hook für den vorbereiteten
 Selektor `~/.config/idaria/orb-env.sh` registriert erst `.agents/resume` nach
 Aktivierung und bei jedem Wake erneut (idempotent). Nur während Setup einen
 `source`-Eintrag anzulegen reicht nicht: Dann startete ein frischer Orb trotz
-installiertem Node 22 mit Node 26. `.agents/resume.test.mjs`
+installierter Toolchain-Binaries mit dem Node des Orb-Images. `.agents/resume.test.mjs`
 prüft die durch Profile-Reset und Resume laufende Aktivierung im CI-Job
 `middleware`, inklusive Wiederholung und erhaltener Profileinträge.
 
