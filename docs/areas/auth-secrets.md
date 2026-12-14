@@ -54,18 +54,6 @@ credential found in a prompt or config counts as leaked and is rotated before th
 *Source: ADR 0112.*
 Tested by: none
 
-<a id="aut-101"></a>**AUT-101** — A write to the kernel provider scope updates the process's LLM clients at once:
-`provider:<id>/api_key` (and the legacy `anthropic_api_key`) drops that pool entry and clears the provider's breaker;
-`provider:<id>/oauth_access_token` drops the entry only; a scope purge drops every entry and clears every breaker;
-other keys (`verified_at`, refresh and expiry leaves) change nothing. A write or purge of the Anthropic key there, and a
-reactivation of `@idaria/orchestrator`, re-sources the shared host `anthropicClient`/`llm` (plan-runner gate,
-LocalHelper inner calls, Teams, Builder): the vault key, else `ANTHROPIC_API_KEY`, else an unauthenticated client;
-refreshes are serialised and a failed read is logged and changes nothing. Accepted: with `ANTHROPIC_API_KEY` set, a key
-removed from the vault keeps serving host consumers through the env key (the same key on installs seeded from it).
-*Source: #1080 (no ADR).*
-Tested by: `test/providerPoolInvalidation.wiring.test.ts` › subscribes the pool listener on the scope the pool reads, before any plugin activates · a vault write in the host scope re-sources the shared Anthropic client
-Tested by: `test/sharedAnthropicClientRefresher.test.ts` › revokes to an unauthenticated client when the key is removed and no env key exists · revokes to the env key when one is set · concurrent refreshes are serialized and the last vault state wins · a failing vault read is logged and never rejects
-
 ## Agent bot credentials
 
 ## MCP client metadata
