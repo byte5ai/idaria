@@ -143,7 +143,7 @@ function fakeEndpointStore(): {
     // test-only seam
     _seedDeliveries: (endpointId: string, rows2: ConductorWebhookInboundDelivery[]) => deliveries.set(endpointId, rows2),
   } as unknown as ConductorWebhookEndpointStore & { _seedDeliveries: (id: string, rows: ConductorWebhookInboundDelivery[]) => void };
-  return { store, rotate, secrets, snapshot: () => snapshotMaps(rows, secrets) };
+  return { store, rotate, secrets, snapshot: () => snapshotMaps(rows) };
 }
 
 function fakeSubscriptionStore(): {
@@ -249,7 +249,7 @@ function fakeSubscriptionStore(): {
     // test-only seam
     _seedDeliveries: (id: string, rows2: ConductorWebhookDelivery[]) => deliveries.set(id, rows2),
   } as unknown as ConductorWebhookSubscriptionStore & { _seedDeliveries: (id: string, rows: ConductorWebhookDelivery[]) => void };
-  return { store, rotate, secrets, snapshot: () => snapshotMaps(rows, secrets) };
+  return { store, rotate, secrets, snapshot: () => snapshotMaps(rows) };
 }
 
 /** #1707 — what `deps.auditWebhookChange` was handed, so the tests can assert the
@@ -265,6 +265,8 @@ interface Harness {
   rejectUrl?: string;
   /** Make every later audit write throw (or stop throwing). */
   failAudit: (fail: boolean) => void;
+  /** Whether each audited endpoint still had its secret when its audit row was written. */
+  secretAtAudit: boolean[];
 }
 
 const servers: Server[] = [];
@@ -282,6 +284,7 @@ async function makeHarness(opts?: {
   const subscriptions = fakeSubscriptionStore();
   const urlChecks: string[] = [];
   const audits: AuditCall[] = [];
+  const secretAtAudit: boolean[] = [];
   let auditThrows = opts?.auditThrows === true;
 
   const deps = {
@@ -308,6 +311,7 @@ async function makeHarness(opts?: {
     ...(opts?.posture ? { webhookPosture: opts.posture } : {}),
     auditWebhookChange: async (entry: AuditCall) => {
       audits.push(entry);
+      secretAtAudit.push(endpoints.secrets.has(entry.id));
       if (auditThrows) throw new Error('audit sink exploded');
     },
     assertOutboundUrlAllowed: (url: string) => {
@@ -341,6 +345,7 @@ async function makeHarness(opts?: {
     subscriptions,
     urlChecks,
     audits,
+    secretAtAudit,
     failAudit: (fail) => {
       auditThrows = fail;
     },
@@ -753,6 +758,7 @@ describe('webhook admin hardening (#1707)', () => {
       endpoint: ConductorWebhookEndpoint;
     };
     assert.equal((await del(`${h.baseUrl}/webhooks/endpoints/${ep.endpoint.endpointId}`)).status, 204);
+    assert.equal(h.secretAtAudit.at(-1), true, 'the secret is still there while the step is open');
     assert.equal(h.endpoints.secrets.has(ep.endpoint.endpointId), false);
   });
 
