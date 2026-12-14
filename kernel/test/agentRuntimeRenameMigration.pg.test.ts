@@ -287,7 +287,11 @@ describe('knowledge-graph backfill and routines 0016 / 0017 — stored values', 
   });
 
   it('a failing backfill never rejects into the plugin start; it logs and waits for the next boot', async () => {
-    const broken = await freshPool(scratch('nograph'));
+    // Only the empty schema on the search path: other suites put the graph
+    // tables into `public`, and the backfill would find them there.
+    const schema = scratch('nograph');
+    await (await freshPool(schema)).end();
+    const broken = new Pool({ connectionString: PG_URL, max: 2, options: `-c search_path=${schema}` });
     try {
       const logged: string[] = [];
       const stop = startAgentRuntimeNamesBackfill(broken, { log: (m) => logged.push(m) });
