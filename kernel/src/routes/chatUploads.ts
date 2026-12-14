@@ -10,6 +10,7 @@ import type { AttachmentBindingStore, ChatSessionStore } from '@idaria/orchestra
 import { uploadContentMatches } from './chatUploadContent.js';
 import { chatSessionRefusal, chatSessionUse, type LegacyChatOwner } from './chatSessionAccess.js';
 import { sessionOf } from '../auth/requestIdentity.js';
+import type { RunInTransaction, Transaction } from '../platform/transaction.js';
 
 /**
  * #2336 (ADR-0310) — file uploads of the web chat.
@@ -143,8 +144,17 @@ export interface ChatUploadDeps {
   /** Resolved per request: the store may be absent (no bucket configured). */
   store: () => UploadObjectStore | undefined;
   bindings: AttachmentBindingStore;
-  /** Files the key in the ADR-0187 ledger under account and chat. May throw. */
-  recordUpload: (storageKey: string, owner: UploadOwner) => Promise<void>;
+  /**
+   * Files the key in the ADR-0187 ledger under account and chat. May throw.
+   * ADR 0481 — with `tx` the row joins the upload's step.
+   */
+  recordUpload: (storageKey: string, owner: UploadOwner, tx?: Transaction) => Promise<void>;
+  /**
+   * ADR 0481 — runs the binding row and the ledger row as one step. Absent
+   * without Postgres (in-memory stores): the two writes run one after the
+   * other.
+   */
+  transaction?: RunInTransaction;
   /** The keys this account uploaded into this chat (ledger rows). */
   uploadsOf: (owner: UploadOwner) => Promise<string[]>;
   /** ADR-0333 — how many uploads this account holds across all its chats (ledger rows). */
@@ -326,14 +336,21 @@ async function storeUpload(req: Request, deps: ChatUploadDeps): Promise<WebChatU
   }
   const storageKey = webChatUploadKey(sessionId, (deps.newUploadId ?? randomUUID)(), fileName);
   await store.put(storageKey, file.buffer, contentType);
-  try {
+  const writeRows = async (tx?: Transaction): Promise<void> => {
     // ADR-0178: bound at upload, to the chat, before any turn can name it.
-    await deps.bindings.bindIfAbsent(storageKey, binding);
+    await deps.bindings.bindIfAbsent(storageKey, binding, undefined, tx);
     // ADR-0187: deleted with the chat or the person.
-    await deps.recordUpload(storageKey, uploadOwner);
+    await deps.recordUpload(storageKey, uploadOwner, tx);
+  };
+  try {
+    // ADR 0481 — the binding row and the ledger row commit together: a failed
+    // ledger write leaves no binding behind for a file that is deleted below.
+    if (deps.transaction) await deps.transaction((tx) => writeRows(tx));
+    else await writeRows();
   } catch (err) {
     // Without its binding the file is unreadable, without its record it is
-    // never deleted: do not keep it.
+    // never deleted: do not keep it. The object store is outside the
+    // transaction, so the file written before the step is removed here.
     await store.delete?.(storageKey).catch(() => undefined);
     throw err;
   }
