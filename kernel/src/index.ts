@@ -125,7 +125,7 @@ import { defaultChannelBotKeyFrom } from './conductor/channelBotOwnership.js';
 import { createChatPeerAgentsProvider, createPeerGate } from './conductor/peerPolicy.js';
 import { installConductorActionScope, installWorkflowStepTurns } from './conductor/actionScope.js';
 import { wireConductor, AwaitNotFoundError, AwaitNotPendingError, AwaitResponderNotHolderError, ConductorGroupStore, ConductorEphemeralAttachmentsStore, ambientTurnFrom, createDiscussionsCapability, bindEphemeralRunsToCaller } from './conductor/index.js';
-import { agentGrantedSystems } from './conductor/runDiscretion.js';
+import { readAgentGrantedSystems } from './conductor/runDiscretion.js';
 import { createMissReportRoutes } from './privacy/missReportRoutes.js';
 import { readNonPersonalFieldsConfig } from './privacy/fieldClassification/shieldConfig.js';
 import {
@@ -7433,10 +7433,11 @@ async function main(): Promise<void> {
         grantedSystemsOf: async (agentSlug) => {
           const entry = getRegistry()?.get(agentSlug);
           if (!entry) return new Set<string>();
-          return agentGrantedSystems({
+          return readAgentGrantedSystems({
             plugins: entry.plugins,
-            toolGrants: await new AgentGraphStore(graphPool).listToolGrantsForAgent(entry.agent.id),
+            readToolGrants: () => new AgentGraphStore(graphPool).listToolGrantsForAgent(entry.agent.id),
             baseModules: baseModuleSystems(),
+            log: (m) => console.log(m),
           });
         },
         fieldClassesOf: (readers) => {

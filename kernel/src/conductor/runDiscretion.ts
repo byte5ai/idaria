@@ -109,6 +109,26 @@ export function agentGrantedSystems(input: {
   return new Set([...plugins, ...input.baseModules, ...mcpServers]);
 }
 
+/**
+ * {@link agentGrantedSystems} with the MCP tool grants read from the store. A
+ * failed read withholds only the MCP servers (fail closed for what is not
+ * known); the enabled plugins and base modules are known without it and stay.
+ */
+export async function readAgentGrantedSystems(input: {
+  readonly plugins: ReadonlyArray<{ readonly pluginId: string; readonly enabled: boolean }>;
+  readonly readToolGrants: () => Promise<ReadonlyArray<{ readonly toolKind: string; readonly mcpServerId?: string | null }>>;
+  readonly baseModules: Iterable<string>;
+  readonly log?: (msg: string) => void;
+}): Promise<Set<string>> {
+  const toolGrants = await input.readToolGrants().catch((err: unknown) => {
+    input.log?.(
+      `[conductor] reading tool grants failed — MCP servers count as not granted: ${err instanceof Error ? err.message : String(err)}`,
+    );
+    return [];
+  });
+  return agentGrantedSystems({ plugins: input.plugins, toolGrants, baseModules: input.baseModules });
+}
+
 // ── the agent egress switch ─────────────────────────────────────────────────
 
 /**

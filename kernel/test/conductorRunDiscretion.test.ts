@@ -30,6 +30,7 @@ import {
   storableRunLabels,
   UNREADABLE_RUN_LABELS,
   agentGrantedSystems,
+  readAgentGrantedSystems,
 } from '../src/conductor/runDiscretion.js';
 import { runErrorFromThrow, actionRunError, runErrorCategory } from '../src/conductor/runError.js';
 import { countUserData, purgeUserData, type UserDataCounts } from '../src/services/memoryPurgeUser.js';
@@ -137,6 +138,19 @@ describe('agentGrantedSystems', () => {
       baseModules: ['memory-plugin'],
     });
     assert.deepEqual([...systems].sort(), ['erp-reader', 'mcp:srv-1', 'memory-plugin']);
+  });
+
+  it('keeps the known plugin and base-module grants when only the MCP grant read fails', async () => {
+    const logged: string[] = [];
+    const systems = await readAgentGrantedSystems({
+      plugins: [{ pluginId: 'erp-reader', enabled: true }],
+      readToolGrants: () => Promise.reject(new Error('db down')),
+      baseModules: ['memory-plugin'],
+      log: (m) => logged.push(m),
+    });
+    // MCP servers fail closed; what is known without the read stays granted.
+    assert.deepEqual([...systems].sort(), ['erp-reader', 'memory-plugin']);
+    assert.equal(logged.length, 1);
   });
 });
 

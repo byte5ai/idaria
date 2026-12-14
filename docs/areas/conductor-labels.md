@@ -31,7 +31,7 @@ the set, and what it stores keeps the labels; a labelled run's agent step does n
 wired. The step's turn is not checked against people when it ends; its answer goes into the run and is checked where it
 leaves. An agent step is an agent egress: before the turn starts, `checkFlow(runLabels, { kind: 'agent' })` with the step
 agent's granted systems (grants must cover every `source` label, any `classification` label refuses; unreadable grants are
-none); refused, the agent does not run and the step fails `discretion_refused` and takes its fallback; an empty set passes.
+none, except that a failed MCP tool-grant read withholds only the MCP servers and keeps enabled plugins and base modules); refused, the agent does not run and the step fails `discretion_refused` and takes its fallback; an empty set passes.
 This check runs in `CONDUCTOR_AGENT_EGRESS_MODE`, default `enforce`; `audit` is the opt-out that evaluates and records the
 would-be refusal (marker `mode:audit_only`) and lets the step run; every other check of a run is enforced. An
 action step whose effect is `write` or undeclared (MCP actions always) is an integration egress before the tool is invoked
