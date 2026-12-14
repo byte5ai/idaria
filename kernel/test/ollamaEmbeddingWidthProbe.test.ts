@@ -17,12 +17,14 @@ import { activate } from '../packages/harness-embeddings/src/plugin.js';
 
 const servers: Server[] = [];
 after(async () => {
+  for (const s of servers) s.closeAllConnections();
   await Promise.all(servers.map((s) => new Promise<void>((resolve) => s.close(() => resolve()))));
 });
 
-async function fakeOllama(width: number | 'fail', hits: { count: number } = { count: 0 }): Promise<string> {
+async function fakeOllama(width: number | 'fail' | 'hang', hits: { count: number } = { count: 0 }): Promise<string> {
   const server = createServer((_req, res) => {
     hits.count += 1;
+    if (width === 'hang') return;
     if (width === 'fail') {
       res.writeHead(500).end('model not pulled');
       return;
@@ -77,6 +79,17 @@ describe('@idaria/embeddings — width probe for an unknown model (#2834)', () =
   it('publishes without metadata when the probe fails', async () => {
     const { ctx, services } = makeCtx({ ollama_base_url: await fakeOllama('fail'), ollama_model: 'custom-embed' });
     const handle = await activate(ctx);
+    assert.ok(services.get('embeddingClient'));
+    assert.equal(published(services), undefined);
+    await handle.close();
+  });
+
+  it('gives up on a probe that does not answer before the activation deadline, and publishes without metadata', { timeout: 9_000 }, async () => {
+    const { ctx, services } = makeCtx({ ollama_base_url: await fakeOllama('hang'), ollama_model: 'custom-embed' });
+    const started = Date.now();
+    const handle = await activate(ctx);
+    // The kernel revokes an activation after 10 s; the fallback must be published well before.
+    assert.ok(Date.now() - started < 7_000, `activation took ${String(Date.now() - started)} ms`);
     assert.ok(services.get('embeddingClient'));
     assert.equal(published(services), undefined);
     await handle.close();

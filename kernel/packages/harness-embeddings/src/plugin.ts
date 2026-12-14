@@ -139,22 +139,41 @@ export async function activate(
   };
 }
 
+/**
+ * #2834 — how long the probe may take. The kernel gives a tool plugin's
+ * `activate()` 10 s (ADR-0046) and revokes its lease after that, so a probe
+ * that waited out `ollama_timeout_ms` (30 s by default) would publish nothing
+ * at all. Half the activation budget leaves room for publishing the fallback.
+ */
+export const PROBE_DEADLINE_MS = 5_000;
+
 /** #2834 — the width of one probe embedding, measured in a maintenance run
- *  through the model gateway; `undefined` when the run or the probe fails. */
+ *  through the model gateway; `undefined` when the run or the probe fails or
+ *  does not finish within {@link PROBE_DEADLINE_MS}. */
 async function probeDimensions(
   maintenance: MaintenanceRunService,
   baseUrl: string,
   model: string,
   timeoutMs: number,
 ): Promise<number | undefined> {
+  const deadlineMs = Math.min(timeoutMs, PROBE_DEADLINE_MS);
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const vector = await maintenance.run('embedding_width_probe', () => {
-      admitModelCall('embed');
-      return createEmbeddingClient({ baseUrl, model, timeoutMs }).embed('dimension probe');
-    });
+    const vector = await Promise.race([
+      maintenance.run('embedding_width_probe', () => {
+        admitModelCall('embed');
+        // The request aborts at the deadline too, so a late answer is not left running.
+        return createEmbeddingClient({ baseUrl, model, timeoutMs: deadlineMs }).embed('dimension probe');
+      }),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('probe deadline')), deadlineMs);
+      }),
+    ]);
     return vector.length > 0 ? vector.length : undefined;
   } catch {
     return undefined;
+  } finally {
+    clearTimeout(timer);
   }
 }
 

@@ -8,4 +8,5 @@ and publishes the width it measured. The probe is a model call outside a turn, s
 service after the boot activation, so at boot no probe is sent and the old behaviour applies until the plugin is
 activated again (for example after a provider or setting change). A failed probe (sidecar down, model not pulled)
 also keeps the old behaviour and logs it; a configured `embedding_dimensions` still wins and no probe is sent.
-Activation can wait up to `ollama_timeout_ms` for the probe.
+The probe gives up after 5 seconds (or `ollama_timeout_ms` when that is shorter), so activation still publishes the
+fallback within the 10 seconds the kernel gives a plugin's activation.
