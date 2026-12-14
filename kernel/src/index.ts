@@ -6004,6 +6004,7 @@ async function main(): Promise<void> {
     ? createAgentBotService({
         providers: agentIdentityProviderRegistry,
         store: createAgentBotStore(graphPool),
+        transaction: graphStepTransaction,
         reload: async () => {
           await serviceRegistry.get<AgentRuntimeRegistry>('agentRuntimeRegistry')?.reload();
         },
@@ -6049,8 +6050,8 @@ async function main(): Promise<void> {
         const agent = await serviceRegistry.get<AgentConfigStore>('configStore')?.getAgentBySlug(slug);
         return agent ? { id: agent.id, slug: agent.slug, name: agent.name ?? agent.slug } : undefined;
       },
-      recordAudit: async (entry) => {
-        await adminAudit?.record(entry);
+      recordAudit: async (entry, tx) => {
+        await adminAudit?.record(entry, tx);
       },
     }),
   );
@@ -6069,9 +6070,10 @@ async function main(): Promise<void> {
       getAgent: async (slug) =>
         (await serviceRegistry.get<AgentConfigStore>('configStore')?.getAgentBySlug(slug)) ?? undefined,
       getStore: () => agentBlueprintSettingsStore,
-      recordAudit: async (entry) => {
-        await adminAudit?.record(entry);
+      recordAudit: async (entry, tx) => {
+        await adminAudit?.record(entry, tx);
       },
+      transaction: graphStepTransaction,
       log: (m) => console.warn(m),
     }),
   );

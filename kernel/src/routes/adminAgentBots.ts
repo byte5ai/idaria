@@ -18,6 +18,7 @@ import type { Request, Response } from 'express';
 
 import { auditActorFromRequest, type AuditEntryInput } from '../auth/adminAuditLog.js';
 import type { AgentBotService, IdentityAgent } from '../platform/agentBotService.js';
+import type { Transaction } from '../platform/transaction.js';
 import { isPreviewDraftAgentSlug } from '../plugins/builder/previewDraftAgents.js';
 
 const CHANNEL_TYPE_RE = /^[a-z][a-z0-9_-]{0,31}$/;
@@ -27,12 +28,23 @@ export interface AdminAgentBotsOptions {
   readonly getService: () => AgentBotService | undefined;
   /** A live agent by slug; deleted agents are not found. */
   readonly findAgent: (slug: string) => Promise<IdentityAgent | undefined>;
-  readonly recordAudit?: (entry: AuditEntryInput) => Promise<void>;
+  /**
+   * `tx` = the step of the bot's row (ADR 0481): the audit row commits with
+   * it, and a failure must throw so the row rolls back.
+   */
+  readonly recordAudit?: (entry: AuditEntryInput, tx?: Transaction) => Promise<void>;
 }
 
 export function createAdminAgentBotsRouter(options: AdminAgentBotsOptions): Router {
   const router = Router();
 
+  /** ADR 0481 — the audit row of a stored change, inside its step: never swallowed. */
+  const auditInStep = async (entry: AuditEntryInput, tx: Transaction | undefined): Promise<void> => {
+    if (options.recordAudit) await options.recordAudit(entry, tx);
+    else console.log(`[security-audit] ${entry.action} ${entry.target}`);
+  };
+
+  /** A refused attempt changes nothing: its record never fails the request. */
   const audit = async (entry: AuditEntryInput): Promise<void> => {
     try {
       if (options.recordAudit) await options.recordAudit(entry);
@@ -105,7 +117,14 @@ export function createAdminAgentBotsRouter(options: AdminAgentBotsOptions): Rout
       const ctx = await context(req, res);
       if (!ctx) return;
       const body = (req.body ?? {}) as { credentials?: unknown };
-      const result = await ctx.service.provision(ctx.agent, channelType, body.credentials);
+      const actor = auditActorFromRequest(req);
+      const result = await ctx.service.provision(ctx.agent, channelType, body.credentials, (tx, record) =>
+        auditInStep({
+          actor,
+          action: 'agent.bot.set',
+          target: `agent:${ctx.agent.id}`,
+          after: { channelType, channelKey: record.channelKey },
+        }, tx));
       if (!result.ok) {
         // A refused attempt is in the trail too (someone tried another
         // agent's bot or the default bot); the code only, no credential.
@@ -120,12 +139,6 @@ export function createAdminAgentBotsRouter(options: AdminAgentBotsOptions): Rout
         res.status(result.status).json({ error: result.error, message: result.message });
         return;
       }
-      await audit({
-        actor: auditActorFromRequest(req),
-        action: 'agent.bot.set',
-        target: `agent:${ctx.agent.id}`,
-        after: { channelType, channelKey: result.bot.channelKey },
-      });
       res.status(201).json({ ok: true, bot: result.bot });
     } catch (err) {
       fail(res, err);
@@ -138,18 +151,20 @@ export function createAdminAgentBotsRouter(options: AdminAgentBotsOptions): Rout
       if (!channelType) return;
       const ctx = await context(req, res);
       if (!ctx) return;
-      const result = await ctx.service.remove(ctx.agent, channelType);
+      // The plugin stops the bot first; the row and this audit row then
+      // commit together (ADR 0481).
+      const result = await ctx.service.remove(ctx.agent, channelType, (tx, record, released) =>
+        auditInStep({
+          actor: auditActorFromRequest(req),
+          action: 'agent.bot.delete',
+          target: `agent:${ctx.agent.id}`,
+          before: { channelType, channelKey: record.channelKey },
+          after: { released },
+        }, tx));
       if (!result.ok) {
         res.status(result.status).json({ error: result.error, message: result.message });
         return;
       }
-      await audit({
-        actor: auditActorFromRequest(req),
-        action: 'agent.bot.delete',
-        target: `agent:${ctx.agent.id}`,
-        before: { channelType, channelKey: result.removed.channelKey },
-        after: { released: result.released },
-      });
       res.json({ ok: true, released: result.released });
     } catch (err) {
       fail(res, err);
