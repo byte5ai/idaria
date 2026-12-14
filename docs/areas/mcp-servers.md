@@ -146,7 +146,8 @@ discover, headers, config, sign-in mode, verdict acknowledgement, agent and plug
 MCP sources, imports from a source or the catalog, the `plugin_only` switch, helpers, working modes, positions, skill
 import and graph edges. A Vault write cannot join the transaction: it goes first and a failed step undoes it (the old
 secret is put back, a new one removed); a secret that a change removes is deleted after the commit, and a failed
-delete is logged. Accepted by the maintainers: the source token of a new MCP source is written after the commit (it is
+delete is logged. Saves of one server's secrets, and of one issuer's OAuth client, run one at a time through that
+compensation and delete (per kernel process), so neither undoes a later save. Accepted by the maintainers: the source token of a new MCP source is written after the commit (it is
 keyed by the new id), so a failed token write leaves a source without a token; the OAuth disconnect of a deleted server
 and the self-heal of a reconciled config schema stay outside the step.
 Tests: `agentBuilderTransaction.test.ts`, `mcpCatalogRoutes.test.ts` ("ADR 0482 · a catalog write is one step"),

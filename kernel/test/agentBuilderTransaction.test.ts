@@ -308,6 +308,44 @@ describe('ADR 0482 · MCP Control Center steps', () => {
     assert.equal(h.reloads, 0);
   });
 
+  it('PUT config: the Vault delete after one save does not remove the secret a later save stored', async () => {
+    let deleteReached: () => void = () => undefined;
+    const reached = new Promise<void>((resolve) => {
+      deleteReached = resolve;
+    });
+    let finishDelete: () => void = () => undefined;
+    const deleteMayFinish = new Promise<void>((resolve) => {
+      finishDelete = resolve;
+    });
+    const vault = new Map<string, string>([[`${SERVER_ID}:api_key`, 'old-secret']]);
+    const h = await start({
+      mcpConfig: {
+        getSecret: async (id, key) => vault.get(`${id}:${key}`),
+        setSecret: async (id, key, value) => {
+          vault.set(`${id}:${key}`, value);
+        },
+        deleteSecret: async (id, key) => {
+          deleteReached();
+          await deleteMayFinish;
+          vault.delete(`${id}:${key}`);
+        },
+        secretsSet: async () => ({}),
+        secretValuesFor: async () => [],
+        getConfigHeaders: async () => ({}),
+        getConfigEnv: async () => ({}),
+      },
+    });
+    h.failAudit.value = false;
+    const dropsTheField = send(`${h.url}/mcp-servers/${SERVER_ID}/config`, 'PUT', { schema: [] });
+    await reached;
+    const storesItAgain = send(`${h.url}/mcp-servers/${SERVER_ID}/config`, 'PUT', { secrets: { api_key: 'again' } });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    finishDelete();
+    assert.equal((await dropsTheField).status, 200);
+    assert.equal((await storesItAgain).status, 200);
+    assert.equal(vault.get(`${SERVER_ID}:api_key`), 'again');
+  });
+
   it('PUT /mcp-oauth-clients: a client row that cannot be written runs the Vault compensation', async () => {
     let restored = 0;
     const h = await start({
@@ -331,6 +369,50 @@ describe('ADR 0482 · MCP Control Center steps', () => {
     });
     assert.equal(res.status, 500);
     assert.equal(restored, 1);
+  });
+
+  it('PUT /mcp-oauth-clients: a failed save does not put the old secret back over a later save of the issuer', async () => {
+    const secret: { value: string | undefined } = { value: 'old' };
+    let rowReached: () => void = () => undefined;
+    const reached = new Promise<void>((resolve) => {
+      rowReached = resolve;
+    });
+    let refuseRow: () => void = () => undefined;
+    const firstRow = new Promise<void>((_resolve, reject) => {
+      refuseRow = () => reject(new Error('client row refused'));
+    });
+    let rows = 0;
+    const h = await start({
+      mcpOAuth: {
+        stageManualClientSecret: async (_issuer: string, next: string) => {
+          const previous = secret.value;
+          secret.value = next;
+          return {
+            secretRef: 'ref',
+            restore: async () => {
+              secret.value = previous;
+            },
+          };
+        },
+        setManualClient: async () => {
+          rows += 1;
+          if (rows > 1) return;
+          rowReached();
+          await firstRow;
+        },
+      } as never,
+    });
+    h.failAudit.value = false;
+    const put = (clientSecret: string) =>
+      send(`${h.url}/mcp-oauth-clients`, 'PUT', { issuer: 'https://login.example.com', clientId: 'client-1', clientSecret });
+    const refused = put('refused');
+    await reached;
+    const accepted = put('accepted');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    refuseRow();
+    assert.equal((await refused).status, 500);
+    assert.equal((await accepted).status, 200);
+    assert.equal(secret.value, 'accepted');
   });
 
   it('PUT /mcp-oauth-clients: a failed step runs the Vault compensation', async () => {

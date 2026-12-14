@@ -166,6 +166,7 @@ import type { McpCuratedCatalog } from '../services/mcpCuratedCatalog.js';
 import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js';
 import { answerInternalError, describeInternalError, failedText, CHANGE_FAILED_TEXT } from './internalErrorAnswer.js';
 import { sessionOf } from '../auth/requestIdentity.js';
+import { createKeyedMutex } from '../platform/keyedMutex.js';
 import type { RunInTransaction, Transaction } from '../platform/transaction.js';
 import { assertSignedIn, signedInSub } from '../auth/signedInUser.js';
 
@@ -738,6 +739,26 @@ export function createAgentBuilderRouter(
     if (hasSecrets && !vault) {
       return { code: 'secrets_unavailable', message: 'no vault is configured for MCP secrets' };
     }
+    return withServerSecretsLock(row.id, () => storeServerHeaders(graph, row, plan, inStep));
+  }
+
+  /**
+   * One save of a server's secrets at a time, from its first Vault read to
+   * the Vault deletes after its commit. A secret sits under (server, key)
+   * for every save: without this, the delete that follows one save's commit
+   * would remove the value a later save stored under the same key, and the
+   * compensation of a failed save would put an old value back over it.
+   */
+  const withServerSecretsLock = createKeyedMutex();
+  const withOAuthClientLock = createKeyedMutex();
+
+  async function storeServerHeaders(
+    graph: AgentGraphStore,
+    row: McpServerRow,
+    plan: ReturnType<typeof planHeaders>,
+    inStep: ((headers: Record<string, string>, tx: Transaction | undefined) => Promise<void>) | undefined,
+  ): Promise<{ code: string; message: string } | undefined> {
+    const vault = options.mcpConfig;
     for (const key of plan.keptSecretKeys) {
       if ((await vault?.getSecret(row.id, key)) == null) {
         return { code: 'header_secret_required', message: 'a new secret header needs a value' };
@@ -2594,23 +2615,25 @@ export function createAgentBuilderRouter(
       after.secretsWritten = secretWrites.length;
       const schemaWritten = schemaToWrite !== undefined;
       const configWritten = configToWrite !== undefined;
-      const restore = await writeVaultSecrets(id, secretWrites);
-      try {
-        await step(async (tx) => {
-          if (schemaToWrite) await l.graph.setMcpServerConfigSchema(id, schemaToWrite as never, tx);
-          if (configToWrite) await l.graph.setMcpServerConfig(id, configToWrite, tx);
-          if (configWritten || schemaWritten || after.secretsWritten > 0) {
-            await auditMcpServerInStep(req, id, 'mcp_server.config_change', before,
-              { ...after, configWritten, schemaWritten }, tx);
-          }
-          // Config feeds connect-time substitution — the epoch bump rebuilds.
-          await l.graph.bumpMcpGrantEpoch(id, tx);
-        });
-      } catch (err) {
-        await restore();
-        throw err;
-      }
-      await deleteVaultSecretsAfterCommit(id, droppedSecretKeys);
+      await withServerSecretsLock(id, async () => {
+        const restore = await writeVaultSecrets(id, secretWrites);
+        try {
+          await step(async (tx) => {
+            if (schemaToWrite) await l.graph.setMcpServerConfigSchema(id, schemaToWrite as never, tx);
+            if (configToWrite) await l.graph.setMcpServerConfig(id, configToWrite, tx);
+            if (configWritten || schemaWritten || after.secretsWritten > 0) {
+              await auditMcpServerInStep(req, id, 'mcp_server.config_change', before,
+                { ...after, configWritten, schemaWritten }, tx);
+            }
+            // Config feeds connect-time substitution — the epoch bump rebuilds.
+            await l.graph.bumpMcpGrantEpoch(id, tx);
+          });
+        } catch (err) {
+          await restore();
+          throw err;
+        }
+        await deleteVaultSecretsAfterCommit(id, droppedSecretKeys);
+      });
       await refreshMcpGrantPolicy();
       // …and drop the live connection, which still holds the OLD env/headers.
       await invalidateMcpServer(id);
@@ -3039,31 +3062,36 @@ export function createAgentBuilderRouter(
       }
       const issuerHost = URL.canParse(issuer) ? new URL(issuer).hostname : null;
       const oauth = options.mcpOAuth;
-      // ADR 0482 — the client row and its audit row in one step. The secret
-      // goes to the Vault ahead of it; a failed step runs the compensation,
-      // so the Vault is as it was.
-      const staged = await oauth.stageManualClientSecret(issuer, clientSecret);
-      try {
-        await step(async (tx) => {
-          const previous = options.recordAudit ? await l.graph.getMcpOAuthClient(issuer, tx) : undefined;
-          await oauth.setManualClient(issuer, clientId, staged.secretRef, tx);
-          await auditMutationInStep(req, {
-            action: 'mcp_server.oauth_client_change',
-            target: 'mcp-oauth-client',
-            before: previous ? { issuerHost, hasSecret: Boolean(previous.clientSecretRef) } : null,
-            after: {
-              issuerHost,
-              hasSecret: Boolean(clientSecret),
-              clientChanged: previous?.clientId !== clientId,
-            },
-          }, tx);
-        });
-      } catch (err) {
-        await staged.restore().catch((restoreErr: unknown) => {
-          console.warn(`[mcp] could not restore the client secret after a failed save: ${msg(restoreErr)}`);
-        });
-        throw err;
-      }
+      // One save per issuer at a time: the secret sits under the issuer's
+      // key, and the compensation of a failed save must not put an old
+      // secret back over the one a later save stored.
+      await withOAuthClientLock(issuer, async () => {
+        // ADR 0482 — the client row and its audit row in one step. The secret
+        // goes to the Vault ahead of it; a failed step runs the compensation,
+        // so the Vault is as it was.
+        const staged = await oauth.stageManualClientSecret(issuer, clientSecret);
+        try {
+          await step(async (tx) => {
+            const previous = options.recordAudit ? await l.graph.getMcpOAuthClient(issuer, tx) : undefined;
+            await oauth.setManualClient(issuer, clientId, staged.secretRef, tx);
+            await auditMutationInStep(req, {
+              action: 'mcp_server.oauth_client_change',
+              target: 'mcp-oauth-client',
+              before: previous ? { issuerHost, hasSecret: Boolean(previous.clientSecretRef) } : null,
+              after: {
+                issuerHost,
+                hasSecret: Boolean(clientSecret),
+                clientChanged: previous?.clientId !== clientId,
+              },
+            }, tx);
+          });
+        } catch (err) {
+          await staged.restore().catch((restoreErr: unknown) => {
+            console.warn(`[mcp] could not restore the client secret after a failed save: ${msg(restoreErr)}`);
+          });
+          throw err;
+        }
+      });
       res.json({ issuer, clientId });
     } catch (err) {
       fail(res, err);
