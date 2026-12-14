@@ -20,6 +20,7 @@ import type { Request, Response, Router } from 'express';
 import type { AgentGraphStore, McpCallResult, McpServerConfig, McpServerRow } from '@idaria/orchestrator';
 
 import type { AuditEntryInput } from '../auth/adminAuditLog.js';
+import type { Transaction } from '../platform/transaction.js';
 import { MCP_CATALOG_ID_RE, MCP_TOOL_NAME_RE } from '../plugins/mcpDependencies.js';
 import type { CuratedMcpEntry, McpCuratedCatalog, VerificationResult } from '../services/mcpCuratedCatalog.js';
 
@@ -33,6 +34,8 @@ export interface McpCatalogRouteDeps {
   /** Published workflows whose active version has a step `mcp:<serverId>:*`.
    *  Absent (no Conductor on this host): none. */
   readonly workflowsUsingServer?: (serverId: string) => Promise<readonly { slug: string; name: string }[]>;
+  /** Best-effort audit row, for an action whose main effect is outside
+   *  Postgres (a test call sent to the service). */
   readonly audit: (
     req: Request,
     serverId: string,
@@ -40,8 +43,22 @@ export interface McpCatalogRouteDeps {
     before?: unknown,
     after?: unknown,
   ) => Promise<void>;
-  /** Policy refresh + epoch bumps + registry reload after a reach change. */
-  readonly afterReachChange: (serverId: string) => Promise<void>;
+  /** ADR 0481 — one business step: the rows, their audit row and the epoch
+   *  bumps commit together. */
+  readonly step: <T>(work: (tx: Transaction | undefined) => Promise<T>) => Promise<T>;
+  /** The audit row inside a step: a failed write rolls the step back. */
+  readonly auditInStep: (
+    req: Request,
+    serverId: string,
+    action: AuditEntryInput['action'],
+    before: unknown,
+    after: unknown,
+    tx: Transaction | undefined,
+  ) => Promise<void>;
+  /** A reach change inside the step: both epoch bumps. */
+  readonly bumpReachEpochs: (serverId: string, tx: Transaction | undefined) => Promise<void>;
+  /** After the commit of a reach change: policy refresh + registry reload. */
+  readonly afterReachCommit: () => Promise<void>;
   /** The router's own (administrator trust class) MCP call. */
   readonly callTool: (cfg: McpServerConfig, toolName: string, args: Record<string, unknown>) => Promise<McpCallResult>;
   readonly toConfig: (row: McpServerRow) => McpServerConfig;
@@ -178,23 +195,29 @@ export function registerMcpCatalogRoutes(router: Router, deps: McpCatalogRouteDe
         res.status(409).json({ error: 'mcp_server_exists', code: 'name_taken', name });
         return;
       }
-      const row = await graph.createMcpServer({
-        name,
-        transport: 'http',
-        endpoint: entry.endpoint,
-        status: 'enabled',
-        author: entry.vendor,
-        catalogId: entry.catalogId,
-        pluginOnly: entry.recommendedAccess === 'plugin_only',
+      // ADR 0481 — the catalog was read and verified above; the row, its
+      // audit row and (for a reserved server) the epoch bumps commit together.
+      const row = await deps.step(async (tx) => {
+        const created = await graph.createMcpServer({
+          name,
+          transport: 'http',
+          endpoint: entry.endpoint,
+          status: 'enabled',
+          author: entry.vendor,
+          catalogId: entry.catalogId,
+          pluginOnly: entry.recommendedAccess === 'plugin_only',
+        }, tx);
+        await deps.auditInStep(req, created.id, 'mcp_server.create', null, {
+          name: created.name,
+          transport: created.transport,
+          endpoint: created.endpoint,
+          catalogId: entry.catalogId,
+          pluginOnly: created.pluginOnly === true,
+        }, tx);
+        if (created.pluginOnly === true) await deps.bumpReachEpochs(created.id, tx);
+        return created;
       });
-      await deps.audit(req, row.id, 'mcp_server.create', null, {
-        name: row.name,
-        transport: row.transport,
-        endpoint: row.endpoint,
-        catalogId: entry.catalogId,
-        pluginOnly: row.pluginOnly === true,
-      });
-      if (row.pluginOnly === true) await deps.afterReachChange(row.id);
+      if (row.pluginOnly === true) await deps.afterReachCommit();
       res.status(201).json({ server: deps.node(row), entry: catalogEntryView(entry), ...verificationView(verification) });
     } catch (err) {
       deps.fail(res, err);
@@ -224,10 +247,15 @@ export function registerMcpCatalogRoutes(router: Router, deps: McpCatalogRouteDe
         }
       }
       if ((server.pluginOnly === true) !== pluginOnly) {
-        await graph.setMcpServerPluginOnly(id, pluginOnly);
-        await deps.audit(req, id, 'mcp_server.plugin_only_change',
-          { pluginOnly: server.pluginOnly === true }, { pluginOnly });
-        await deps.afterReachChange(id);
+        // ADR 0481 — the switch, its audit row and the epoch bumps in one step;
+        // policy refresh and reload after the commit.
+        await deps.step(async (tx) => {
+          await graph.setMcpServerPluginOnly(id, pluginOnly, tx);
+          await deps.auditInStep(req, id, 'mcp_server.plugin_only_change',
+            { pluginOnly: server.pluginOnly === true }, { pluginOnly }, tx);
+          await deps.bumpReachEpochs(id, tx);
+        });
+        await deps.afterReachCommit();
       }
       const updated = (await graph.listMcpServers()).find((s) => s.id === id) ?? server;
       res.json(deps.node(updated));

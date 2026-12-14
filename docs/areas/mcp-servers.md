@@ -134,3 +134,17 @@ its name", "frozen: an incident is acknowledged, and an agent reacts with acknow
 `botSignInModeAcknowledgementMigration.pg.test.ts` ("every acknowledgement survives and the store reads and writes
 the renamed columns"), `skillVerdictAcknowledgementReadPath.test.ts`.
 *Source: ADR 0473.*
+
+<a id="mcp-51"></a>**MCP-51** — Every write of the MCP Control Center and the Agent Builder is one business step
+(ADR 0481): the rows, their `admin_audit` row and the epoch bumps (`bumpMcpGrantEpoch`, `bumpSkillBindingEpoch`)
+commit together, so a failed audit write answers 500 and nothing changed. Policy refresh (`refreshMcpGrantPolicy`),
+registry reload, room access and connection drops run after the commit. This covers server create, patch, delete,
+discover, headers, config, sign-in mode, verdict acknowledgement, agent and plugin MCP grants, skill tool bindings,
+MCP sources, imports from a source or the catalog, the `plugin_only` switch, helpers, working modes, positions, skill
+import and graph edges. A Vault write cannot join the transaction: it goes first and a failed step undoes it (the old
+secret is put back, a new one removed); a secret that a change removes is deleted after the commit, and a failed
+delete is logged. Accepted by the maintainers: the source token of a new MCP source is written after the commit (it is
+keyed by the new id), so a failed token write leaves a source without a token; the OAuth disconnect of a deleted server
+and the self-heal of a reconciled config schema stay outside the step.
+Tests: `agentBuilderTransaction.test.ts`, `mcpCatalogRoutes.test.ts` ("ADR 0481 · a catalog write is one step"),
+`agentGraphStoreStep.pg.test.ts`.

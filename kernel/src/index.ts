@@ -6802,9 +6802,10 @@ async function main(): Promise<void> {
       // further down, and stays undefined without Postgres (log line only).
       mcpStdioEnabled: config.MCP_STDIO_ENABLED,
       ...(mcpStdioIsolation ? { mcpStdioIsolation } : {}),
-      auditMcpStdioServerSaved: async (entry) => {
+      auditMcpStdioServerSaved: async (entry, tx) => {
         // #775 lesson — the SUB is an email and must NEVER land in the uuid
         // actor_id column; the uuid rides separately when the session has one.
+        // ADR 0481 — with `tx` the row joins the save's step.
         await adminAudit?.record({
           actor: {
             ...(entry.actorUserId ? { id: entry.actorUserId } : {}),
@@ -6813,7 +6814,7 @@ async function main(): Promise<void> {
           action: 'mcp_server.stdio_create',
           target: `mcp-server:${entry.serverId}`,
           after: { name: entry.serverName, source: entry.source },
-        });
+        }, tx);
       },
       // Issue #1925 — one row per removed MCP OAuth authorization.
       auditMcpOAuthDisconnect: async (entry) => {
