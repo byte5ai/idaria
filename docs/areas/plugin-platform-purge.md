@@ -77,9 +77,10 @@ declaration is a known id. Without Postgres, memory path declarations come from 
 (`users.id` of the person's web identities); `channel_identity` (`<kind>:<id>` of every linked identity);
 `channel_user_id` (raw id, optionally narrowed by `channel`); `aad_object_id` (the person's Teams
 identities plus the Entra ids of their accounts); `principal` (`user:<channel-user-id>`);
-`routing_principal` (`user:<kind>-user:<id>`, `user:<e-mail>`); `email`. A key matches by equality;
-`email`, `aad_object_id`, `principal` and `routing_principal` are compared without case. Known deviation:
-see [#2811](https://github.com/byte5ai/idaria/issues/2811). A selector `<kind>~<id>` with no known person still yields `channel_identity`,
+`routing_principal` (`user:<kind>:<id>` with the channel-user kind `teams-aad`, `slack-user`, `discord-user`,
+`whatsapp-phone` or `telegram-chat`; any other channel kind is used as is, e.g. `user:web:<id>`; and
+`user:<e-mail>`); `email`. A key matches by equality;
+`email`, `aad_object_id`, `principal` and `routing_principal` are compared without case. A selector `<kind>~<id>` with no known person still yields `channel_identity`,
 `channel_user_id` and `principal`. JSON paths are bound as `text[]` parameters; no plugin string is
 concatenated into SQL. Free text in a matched row goes with the row or its `set`; in other people's rows it
 stays, and the preview names it (`plugin_free_text_not_searched`). Identifiers that are no idaria identity
@@ -112,7 +113,7 @@ lower-cased; a value that is no plain segment (empty, `.`, `..`, `/`, `\`, contr
 characters) is skipped. Matching files and subtrees are deleted (delete only); a file holding several
 people is not reachable. Only the kernel's `teams_attachments` declaration names an object key column;
 keys of matching rows are collected in the transaction and deleted after commit under the PLG-101 rules
-(the remaining rows count as references); the audit records files left as a count. Known deviation: see [#2814](https://github.com/byte5ai/idaria/issues/2814).
+(the remaining rows count as references); the audit records files left as a count.
 *Source: ADR 0426 D5.*
 
 <a id="plg-115"></a>**PLG-115** — A plugin with data by the PLG-98 inventory and no declaration for it is

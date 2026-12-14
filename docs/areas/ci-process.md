@@ -21,7 +21,7 @@ A check that asserts nothing fails: the Postgres check fails on `skipped > 0` or
 evaluation and holds per-locale floors; a package with a test script and no test files is left out of the step rather
 than run with `--passWithNoTests`; `npm run test:filetimes` fails when a test file uses more than half of the file-scoped
 `--test-timeout`. Generated artifacts are drift-checked (`plugin-ui:css:check`, `manifest:i18n:check`, the compose
-overlay render, "overlay images are pullable"). Known deviation: see [#2949](https://github.com/byte5ai/idaria/issues/2949).
+overlay render, "overlay images are pullable").
 *Source: ADR 0149; ADR 0364; ADR 0369; ADR 0375.*
 
 <a id="cip-2"></a>**CIP-2** — A test that needs Postgres is named `*.pg.test.ts`; a suite with both legs is split into
@@ -89,8 +89,7 @@ desktop app's `electron` left, ADR 0481). An expired
 entry that still covers a finding fails the leg; one within 14 days of expiry is announced; an entry or `via` name that
 matches nothing is flagged for removal (a clean tree goes through the gate too); a malformed entry fails all legs.
 Dependabot runs weekly on Monday 06:00 Europe/Berlin, one npm block per audited directory, at most five open PRs each,
-dev-tooling patches and minors grouped, and named majors held with reasons in `.github/dependabot.yml`. Known deviation:
-see [#2950](https://github.com/byte5ai/idaria/issues/2950). Accepted: the production exception GHSA-mrhx-c7xc-m3w5 in `zod` 3.x via `botbuilder` 4.23.3, renewed
+dev-tooling patches and minors grouped, and named majors held with reasons in `.github/dependabot.yml`. Accepted: the production exception GHSA-mrhx-c7xc-m3w5 in `zod` 3.x via `botbuilder` 4.23.3, renewed
 2026-11-23 until 2027-02-21 (inbound Bot Framework requests never reach the affected array schemas).
 *Source: ADR 0151.*
 
@@ -106,7 +105,7 @@ for one command, and `git config engineering-standards.main-tree-discipline fals
 guard: the ruleset on `main` refuses direct pushes ([CIP-14](#cip-14)). `main` is reached only
 through PRs with Conventional Commit subjects, squash-merged, the PR title becoming the commit subject, without
 `Co-Authored-By` trailers for AI agents. `scripts/*.workflow.mjs` never push or merge on their own; opening or merging a
-PR is an explicit step of a top-level session. Known deviation: see [#2951](https://github.com/byte5ai/idaria/issues/2951). Accepted by the maintainers: the hook is
+PR is an explicit step of a top-level session. Accepted by the maintainers: the hook is
 local and opt-in, so a clone that never ran `script/setup` is held only by the ruleset on `main`; the constitution has
 drifted and still binds as written until bumped.
 *Source: ADR 0157; ADR 0451; ADR 0454.*

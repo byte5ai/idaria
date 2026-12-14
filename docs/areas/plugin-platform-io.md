@@ -154,7 +154,7 @@ the channel plugin's bounded sentence. `delivered.messageId` is what a reply car
 message id, dry-run flag, `purpose`, key hash, content hash; run and step from the kernel's action
 context; never the text), is the source of counts, idempotency and the administrator's list (`GET
 /installed/:id/direct-sends`), is kept 90 days and is purged with the person. Without a directory:
-`unavailable`; without Postgres: `not_granted`. Known deviations: see [#2804](https://github.com/byte5ai/idaria/issues/2804), [#2806](https://github.com/byte5ai/idaria/issues/2806). `@1` sends text only.
+`unavailable`; without Postgres: `not_granted`. Known deviation: see [#2804](https://github.com/byte5ai/idaria/issues/2804). `@1` sends text only.
 *Source: ADR 0420.*
 
 <a id="plg-85"></a>**PLG-85** — Plugin-code rule: neither recipient nor text of a direct send comes from a
@@ -180,7 +180,7 @@ step settles). Every ordinary registry lookup hides it. `ctx.tools.invoke` refus
 'conductor_only'`) ahead of the grant, for the owner too and inside an action step; setup option
 resolvers and other callers refuse it. The registry never hands out the handler: a gate beside it runs
 the handler only inside the matching action scope of the declaring plugin, else `ConductorOnlyError`
-logged as an error every time. Known deviation: see [#2805](https://github.com/byte5ai/idaria/issues/2805).
+logged as an error every time.
 *Source: ADR 0423.*
 
 <a id="plg-87"></a>**PLG-87** — Every dispatcher treats a `conductor_only` tool as nonexistent: agent

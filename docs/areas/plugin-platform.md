@@ -120,7 +120,7 @@ nothing to an agent.
 (`package.retired_kind`, `package.identity_declared`); packages installed earlier keep running as
 legacy and are recorded `errored`/`kind_retired`. No plugin may register a persona, speaker, bot
 or chat endpoint answering on its own behalf; channel plugins only transport for
-kernel-managed agent identities. This boundary is checked at ingest only. Known deviation: see [#2789](https://github.com/byte5ai/idaria/issues/2789). Capability plugins hold only technical state, never chat memory; their
+kernel-managed agent identities. This boundary is checked at ingest only. Capability plugins hold only technical state, never chat memory; their
 internal model calls run in the caller's agent turn and appear in its trace and usage.
 *Source: ADR 0014; ADR 0048.*
 
@@ -350,7 +350,7 @@ messages are German.
 plugin's id; everything else to the entry's `config`. Vault invariants: namespaced by plugin id, no
 handle crosses a namespace, values are never listed (only `listKeys`), uninstall purges the namespace.
 `ctx.secrets` offers `get`, `require` (`MissingSecretError`) and `keys`; `ctx.config` offers `get` and
-`require` (`MissingConfigError`). Known deviation: see [#2791](https://github.com/byte5ai/idaria/issues/2791). Runtime writes
+`require` (`MissingConfigError`). Runtime writes
 (`ctx.secrets` writes, `ctx.config.set` for declared non-secret fields) need
 `permissions.secrets.runtime_write` and stay in the plugin's namespace. OAuth is kernel-owned: the broker
 runs the code flow and stores tokens in the plugin's namespace, and no plugin code runs in the loop.

@@ -18,7 +18,7 @@ gate unchanged; it is not a public-path entry. The exemption list `STATIC_PUBLIC
 entry for a route that authenticates itself: `/api/v1/auth/*` and `/api/auth/*`, the install OAuth callback and the MCP
 OAuth callback (signed single-use `state`), the Bot Framework messaging paths (including the multi-bot Teams spellings),
 the CIMD document, the directory connect routes `/api/v1/directory/connect/(go|mcp)/` (Teams SSO), `POST
-/api/public/v1/chat` and the public MCP endpoint (API key). Known deviation: see [#2849](https://github.com/byte5ai/idaria/issues/2849). `publicPaths()` takes no
+/api/public/v1/chat` and the public MCP endpoint (API key). `publicPaths()` takes no
 configuration; entries from a shared path constant match exactly, never by a prefix that catches siblings; plugins never
 extend it; `staticPublicPathsClosedSet.test.ts` pins the array. Every ingest route (source install, package upload,
 Builder, profile import, runtime admin) is session-gated. Accepted: a self-authenticating route under `/api` is 401 until
@@ -95,7 +95,7 @@ written-today set in memory (a restart may write a second row); a binding-covere
 how they hold it), actor `system:access-scope`, written before the tool runs, and no audit store or a failed write
 refuses the call. A refusal is one server-log line with plugin, scope, reason and a reference to the caller (routes) or
 the audience (tools: `for=readers` or `for=<run>:<ref>`); no tool input or content, and nothing of it in a response;
-the tool result is a fixed sentence. Known deviation: see [#2848](https://github.com/byte5ai/idaria/issues/2848).
+the tool result is a fixed sentence.
 *Source: ADR 0424.*
 Tested by: `test/accessScopes/consentGrants.test.ts` › binds people and groups, canonical, with the session as granted_by and one audit row each
 Tested by: `test/accessScopes/reviewFindings.test.ts` › records one row with before "unknown" when the prior state could not be read · records what an update or uninstall removed with the kernel as actor · writes once per account, scope and UTC day, again on the next day · tries a failing store a few times a day, not on every use · writes nothing without a store and does not throw

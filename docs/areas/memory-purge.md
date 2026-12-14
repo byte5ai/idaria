@@ -14,7 +14,7 @@
 prefix. `promoteRuleFileToDurable` creates the entry or updates text and embedding when the file changed (without an
 embedder the vector is cleared for the backfill). `syncDurableRules` runs at boot and after a purge of axis `all`: one
 entry per file under `/memories/_rules/` (README excluded), and the entry of a removed file is deleted; when no rule file
-exists at all, nothing is deleted. Known deviation: see [#2872](https://github.com/byte5ai/idaria/issues/2872). The sync needs the Postgres graph. Owner-less
+exists at all, nothing is deleted. The sync needs the Postgres graph. Owner-less
 entries have their own optional primitives `listOwnerlessMemorableKnowledge` and `deleteOwnerlessMemory`, kernel-only on
 the bounded graph service; the delete refuses an entry with an owner (`409 memory.has_owners`) and writes a
 `memory_acl_audit` `delete` row in the same transaction; a system delete records the nil uuid as actor. `GET

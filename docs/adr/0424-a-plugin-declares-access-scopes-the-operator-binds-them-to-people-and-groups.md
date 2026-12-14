@@ -8,7 +8,7 @@
 
 A plugin route knows a signed-in account, always an administrator
 ([ADR-0113](0113-sign-in-providers-behind-one-contract-and-a-single-admin-role.md)), or a tenant
-member on a `teams-sso` route; neither says what the person may see, and a tool cannot ask who its
+member on a `teams-sso` route; neither says what the person may see; a tool cannot ask who its
 answer reaches ([ADR-0393](0393-a-plugin-runs-a-tool-only-inside-a-grant.md)). How does a plugin
 restrict a route or tool to some people without a second role system or per-plugin lists?
 
@@ -35,7 +35,7 @@ Chosen: **B** with **AD1** (administrators hold every scope), **K2** (outside th
 administrator is a caller with an active administrator's Entra object id), **U3** (an
 unattended run uses a scoped tool only while its originator holds the scope) and **P1** (a scoped
 result carries the scope as a discretion label). B covers pages, Teams tabs and tools with one
-rule built from existing groups, audience floor and labels.
+rule from existing groups, audience floor and labels.
 
 The administrator binds each declared scope to people or groups; unbound means administrators only. A
 scoped route admits holders; a scoped tool runs only when every reader of the chat holds
@@ -58,8 +58,8 @@ again. What the kernel cannot establish is refused.
   writing back into the scope's own system trusts the plugin, to be revisited when the hub opens.
 - 🔴 **Bad (accepted residual):** labels miss channel history, plugin storage and data from before
   a declaration; a label outlives its scope, leaving administrators only.
-- 🔴 **Bad (accepted residual):** runs without a recorded originator, ownerless API keys and, without
-  an audit store, all unattended runs cannot use scoped tools.
+- 🔴 **Bad (accepted residual):** runs without a recorded originator (event firings), ownerless API
+  keys and, without an audit store, all unattended runs cannot use scoped tools.
 - 🔴 **Bad (accepted residual):** without a directory source a Teams tab admits only
   administrators; a newly added scope closes it until bound.
 - 🔴 **Bad (accepted residual):** a binding follows the address to its next holder; a person with

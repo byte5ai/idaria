@@ -39,13 +39,12 @@ a client relying on `204` for an unknown endpoint gets `404`.
 integration check gets the context-free projection whatever the flag says. Stored payloads are redacted to `{runId,
 status, redacted}` after 30 days and terminal rows deleted after 180 days; `pending` rows are neither; both windows clamp to
 at least 2 days. Nine administration actions write `admin_audit` with url, event, enabled state and payload scope, never a
-secret or payload; an unknown id is `404` and not audited, but a call setting the value it already has is audited. Known
-deviation: see [#2878](https://github.com/byte5ai/idaria/issues/2878). Outbound deliveries sign the body alone.
+secret or payload; an unknown id is `404` and not audited, but a call setting the value it already has is audited. Outbound deliveries sign the body alone.
 *Source: ADR 0041; ADR 0438.*
 
 <a id="con-4"></a>**CON-4** — Inbound: a sender may stamp `X-Webhook-Timestamp`, checked both ways (tolerance default 300 s)
 before any endpoint lookup; a timestamped request is signed over `<timestamp>.<delivery id>.<raw body>` and needs
-`X-Webhook-Delivery-Id`. Known deviation: see [#2879](https://github.com/byte5ai/idaria/issues/2879). The bare-body scheme stays open until
+`X-Webhook-Delivery-Id`. The bare-body scheme stays open until
 `CONDUCTOR_WEBHOOK_REQUIRE_TIMESTAMP=true` (default `false`). Rotation keeps the old secret valid until
 `secret_previous_until` (default grace 3,600 s); `?immediate=true` drops it; rotation and cleanup serialise on a
 per-endpoint advisory lock in their own namespace, never blocking the delivery claim. With

@@ -16,8 +16,9 @@ writes the same two fields, and both emit on one `SpecEventBus`. Templates live 
 `kernel/assets/boilerplate/<id>/` with a `template.yaml` (`slots[]`, `placeholders`, `skip_files`), the
 id equal to the directory, registered at boot; today `integration` and `tool`. The model writes only regions
 `template.yaml` declares as slots; `registerTools.ts`, `index.ts`, `types.ts`, `tsconfig.json` and
-`scripts/build-zip.mjs` have none. Known deviation: see [#2817](https://github.com/byte5ai/idaria/issues/2817). `template` picks the layout, `kind`
-the manifest kind (unset: `integration` when it reaches an external system with secrets, else `tool`);
+`scripts/build-zip.mjs` have none. `template` picks the layout, `kind`
+the manifest kind (unset: `integration` when the spec has a
+`depends_on` entry, an OAuth provider or a `secret`/`oauth` setup field, else `tool`);
 only `integration` and `tool` are allowed and `RETIRED_SPEC_KEYS` (`skill`, `persona`, `personality`, `quality`) are
 stripped; the Builder makes capability plugins only. The boilerplate `CLAUDE.md` is appended to the builder
 prompt.
@@ -123,7 +124,10 @@ SQLite file binds the Builder to one instance per volume; two clones publish ind
 
 <a id="bld-26"></a>**BLD-26** — A preview activates the built ZIP in the kernel process with a preview
 context: registered tools stay on the preview handle and never reach the kernel registry, jobs are captured
-and not scheduled, routes are captured for the smoke and never served, and the package is not installed.
+and not scheduled, routes are captured for the smoke and are not mounted in the kernel (a warm draft's declared
+`ui_routes` are served only through the preview endpoint, which runs the captured routers; the preview context has no
+`accessScopes`, so a `ui_route` with an `access_scope` is not registered, and a draft whose only routes are scoped gets
+502 `builder.preview_capture_missing`), and the package is not installed.
 Setup values come from the draft, secrets from `PreviewSecretBuffer` (vault namespace
 `core.builder-preview:<userEmail>:<draftId>`, dropped with the draft, on "clear all" and at logout); `ctx.memory`
 is a map per activation; `ctx.http` exists only with declared outbound hosts or `web_scanner`. `ctx.services`
@@ -133,7 +137,7 @@ an unreadable manifest declares nothing. An open preview's extract is an egress 
 directory gets no network. One draft agent per draft (`agents.status = draft`, slug prefix
 `builder-preview-` reserved, no grants), removed when the preview closes and swept at boot. Up to 3 previews
 per user (LRU); extracts under `data/builder/.previews/`, wiped at boot; extraction limits 5,000 entries,
-50 MB, 10 MB per file. Entry points `runTurn` and `runDirectTool`. Known deviation: see [#2820](https://github.com/byte5ai/idaria/issues/2820).
+50 MB, 10 MB per file. Entry points `runTurn` and `runDirectTool`.
 *Source: ADR 0059.*
 
 <a id="bld-27"></a>**BLD-27** — A refused preview turn stores the user's entry with `status: 'declined'` and
