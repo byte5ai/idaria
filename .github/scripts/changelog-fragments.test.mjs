@@ -97,6 +97,10 @@ test('a folded fragment links from docs/, one directory above its own', () => {
     rebaseFragmentLinks('See [ADR 0481](../adr/0481-x.md) and [code](../../kernel/src/a.ts), not [web](https://x.example/../y).'),
     'See [ADR 0481](adr/0481-x.md) and [code](../kernel/src/a.ts), not [web](https://x.example/../y).',
   );
+  assert.equal(
+    rebaseFragmentLinks('A link `](../adr/x.md)` in code, [real](../adr/y.md).\n```\n[x](../z.md)\n```\n'),
+    'A link `](../adr/x.md)` in code, [real](adr/y.md).\n```\n[x](../z.md)\n```\n',
+  );
 });
 
 test('fold files each fragment under the release that shipped it and deletes it', () => {

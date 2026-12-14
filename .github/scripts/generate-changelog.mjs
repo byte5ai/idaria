@@ -211,7 +211,11 @@ export function insertUnderHeading(content, heading, entries) {
  * @param {string} body
  */
 export function rebaseFragmentLinks(body) {
-  return body.replace(/\]\(\.\.\//g, '](');
+  // Odd parts are fenced blocks and code spans: an example `](../x)` stays as written.
+  return body
+    .split(/(```[\s\S]*?```|`[^`\n]*`)/)
+    .map((part, i) => (i % 2 ? part : part.replace(/\]\(\.\.\//g, '](')))
+    .join('');
 }
 
 function fold() {
