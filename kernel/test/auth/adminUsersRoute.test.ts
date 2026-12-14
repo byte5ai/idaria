@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { randomUUID } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
-import { after, before, describe, it } from 'node:test';
+import { after, before, beforeEach, describe, it } from 'node:test';
 
 import express from 'express';
 
@@ -382,6 +382,29 @@ describe('/api/v1/admin/users router', () => {
       body: JSON.stringify({ email: 'tiny@example.com', password: 'short' }),
     });
     assert.equal(res.status, 400);
+  });
+
+  it('POST / refuses fields it does not support with 400 and creates nothing (#2996)', async () => {
+    setSession(adminSession());
+    const auditBefore = audit.entries.length;
+    const rowsBefore = store.rows.length;
+    const res = await fetch(`${baseUrl}/api/v1/admin/users`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        email: 'extra-fields@example.com',
+        password: 'pw-newuser-1',
+        provider: 'entra',
+        role: 'viewer',
+        status: 'disabled',
+      }),
+    });
+    assert.equal(res.status, 400);
+    const body = (await res.json()) as { code: string; message: string };
+    assert.equal(body.code, 'admin_users.unknown_field');
+    assert.match(body.message, /provider, role, status/);
+    assert.equal(store.rows.length, rowsBefore, 'no account was created');
+    assert.equal(audit.entries.length, auditBefore, 'a refused create is not audited as one');
   });
 
   it('PATCH /:id updates display_name + audits', async () => {
@@ -831,6 +854,107 @@ describe('/api/v1/admin/users router', () => {
       body: JSON.stringify({ role: 'admin', display_name: 'Admin One' }),
     });
     assert.equal(res.status, 200);
+  });
+
+  // ── a save that changes nothing is not an update ─────────────────────────
+  describe('PATCH /:id and values the account already has (#3004)', () => {
+    let target: UserRecord;
+    function counters() {
+      return {
+        rows: audit.entries.length,
+        writes: store.patches.length,
+        announced: announced.length,
+        cleared: clearedAccounts.length,
+        forgotten: forgottenAccounts.length,
+        sessionVersion: store.rows.find((r) => r.id === target.id)!.sessionVersion,
+      };
+    }
+    async function patchTarget(body: Record<string, unknown>): Promise<{ status: string; display_name: string }> {
+      const res = await fetch(`${baseUrl}/api/v1/admin/users/${target.id}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      assert.equal(res.status, 200, JSON.stringify(body));
+      const { user } = (await res.json()) as { user: { id: string; status: string; display_name: string } };
+      assert.equal(user.id, target.id);
+      return user;
+    }
+    let serial = 0;
+    beforeEach(async () => {
+      setSession(adminSession());
+      serial += 1;
+      const email = `unchanged-${serial}@example.com`;
+      target = await store.create({
+        email,
+        provider: LOCAL_PROVIDER_ID,
+        providerUserId: email,
+        displayName: 'Unchanged',
+        role: 'admin',
+      });
+    });
+
+    it('an unchanged save of an active account writes nothing, audits nothing and unlocks nothing', async () => {
+      // `{}`, the admin UI's Save (always both fields), and the status alone.
+      for (const body of [{}, { display_name: 'Unchanged', status: 'active' }, { status: 'active' }, { role: 'admin' }]) {
+        const start = counters();
+        const user = await patchTarget(body);
+        assert.equal(user.display_name, 'Unchanged');
+        assert.equal(user.status, 'active');
+        assert.deepEqual(counters(), start, JSON.stringify(body));
+      }
+    });
+
+    it('a rename next to an unchanged status is one row and no status follow-up', async () => {
+      const start = counters();
+      const user = await patchTarget({ display_name: 'Unchanged II', status: 'active' });
+      assert.equal(user.display_name, 'Unchanged II');
+      assert.deepEqual(counters(), { ...start, rows: start.rows + 1, writes: start.writes + 1 });
+      assert.deepEqual(store.patches.at(-1)?.patch, { displayName: 'Unchanged II' });
+      assert.equal(audit.entries.at(-1)?.action, 'user.update');
+      assert.equal(audit.entries.at(-1)?.target, `user:${target.id}`);
+    });
+
+    it('a real disable is one row, ends the sessions and forgets the devices', async () => {
+      const start = counters();
+      const user = await patchTarget({ display_name: 'Unchanged', status: 'disabled' });
+      assert.equal(user.status, 'disabled');
+      assert.deepEqual(counters(), {
+        ...start,
+        rows: start.rows + 1,
+        writes: start.writes + 1,
+        announced: start.announced + 1,
+        forgotten: start.forgotten + 1,
+        sessionVersion: start.sessionVersion + 1,
+      });
+      assert.equal(audit.entries.at(-1)?.action, 'user.update');
+    });
+
+    it('an unchanged save of a disabled account moves no session version and audits nothing', async () => {
+      await patchTarget({ status: 'disabled' });
+      for (const body of [{ status: 'disabled' }, { display_name: 'Unchanged', status: 'disabled' }]) {
+        const start = counters();
+        const user = await patchTarget(body);
+        assert.equal(user.status, 'disabled');
+        assert.deepEqual(counters(), start, JSON.stringify(body));
+      }
+    });
+
+    it('a real re-enable is one row, clears the sign-in backoff and forgets the devices', async () => {
+      await patchTarget({ status: 'disabled' });
+      const start = counters();
+      const user = await patchTarget({ status: 'active' });
+      assert.equal(user.status, 'active');
+      assert.deepEqual(counters(), {
+        ...start,
+        rows: start.rows + 1,
+        writes: start.writes + 1,
+        cleared: start.cleared + 1,
+        forgotten: start.forgotten + 1,
+      });
+      assert.equal(clearedAccounts.at(-1), `local:${target.email}`);
+      assert.equal(audit.entries.at(-1)?.action, 'user.update');
+    });
   });
 
   // ── #1321 — one server-side email rule ───────────────────────────────────

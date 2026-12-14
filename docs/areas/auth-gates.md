@@ -103,8 +103,9 @@ Tested by: `test/principal.test.ts` › is exactly the two kinds `principal_kind
 statement for a TLS proxy that cannot be named; it governs the cookies and the pairing descriptor's `wss://`/`https://`
 alike. Security decisions never read `req.ip`, `req.ips` or `req.protocol`; the sign-in limiter has its own address
 policy and the dev loopback guard reads the socket peer. Accepted: `PUBLIC_SCHEME=https` (and the UI's
-`WEB_UI_PUBLIC_SCHEME`) cannot be checked, and on plain HTTP every login fails; an alias trusts its whole range; no
-shipped topology names a proxy; `X-Forwarded-Host` stays client-settable on the pairing path, bounded by
+`WEB_UI_PUBLIC_SCHEME`) cannot be checked, and on plain HTTP every login fails; an alias or block trusts its whole
+range, and a compose network block contains the bridge gateway, so it trusts every client on the Docker host (where
+`loopback` does not match a host proxy: it arrives from a bridge address); no shipped topology names a proxy; `X-Forwarded-Host` stays client-settable on the pairing path, bounded by
 `IDARIA_UI_PUBLIC_WS_URL`.
 *Source: ADR 0111.*
 Tested by: `test/http/requestTrust.test.ts` › reads an unset, empty or whitespace value as trusting no hop · accepts `none` as the spelled-out form of the same thing · takes Express's subnet aliases, lower-cased · rejects a hop count, and says why a count is not the fix · rejects `true` — the setting this replaced · rejects a /0 block — it is `trust proxy = true` wearing a netmask · rejects hostnames, junk and a malformed block · rejects a list longer than any shipped topology has hops · is false for the rejected ones, so boot reports a config error · accepts exactly the three modes, trimmed · rejects anything else, so a typo is a boot error and not a silent default

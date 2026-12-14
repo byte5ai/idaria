@@ -1137,11 +1137,22 @@ export const MCP_CALL_MAX_ATTEMPTS = 2;
  */
 const MCP_RETRY_MIN_REMAINING_MS = 1_000;
 
+/** `name=raw` pairs already warned about, so a bad value logs once, not per call. */
+const warnedEnvMs = new Set<string>();
+
 function envMs(name: string, fallback: number): number {
   const raw = process.env[name];
   if (raw === undefined || raw.trim() === '') return fallback;
   const parsed = Number(raw);
-  if (!Number.isFinite(parsed) || parsed <= 0) return fallback;
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    // #2827 — a mistyped timeout is named, like the dispatch timeout's.
+    const seen = `${name}=${raw}`;
+    if (!warnedEnvMs.has(seen)) {
+      warnedEnvMs.add(seen);
+      console.warn(`[mcp] ${name}="${raw}" is not a positive number — using the ${String(fallback)}ms default.`);
+    }
+    return fallback;
+  }
   return parsed;
 }
 

@@ -165,6 +165,30 @@ describe('publicPaths — the static allowlist is a closed, core-owned set (#470
     }
   });
 
+  it('exempts a single-route entry for that route only, not for what lies below it (#3001)', () => {
+    const singleRoutes = [
+      '/api/v1/install/oauth/callback',
+      '/api/messages',
+      '/api/v1/operator/mcp-oauth/callback',
+      '/api/public/v1/chat',
+      CIMD_METADATA_PATH,
+      PUBLIC_MCP_PATH,
+    ];
+    const exempt = (url: string): boolean => STATIC_PUBLIC_PATHS.some((re) => re.test(url));
+    for (const path of singleRoutes) {
+      assert.equal(exempt(`${path}?code=a&state=b`), true, `${path} with a query string stays exempt`);
+      for (const below of [`${path}/x`, `${path}/x?y=1`, `${path}/x/`, `${path}//`]) {
+        assert.equal(exempt(below), false, `${below} must reach the session gate`);
+      }
+      assert.equal(exempt(`${path}x`), false, `${path}x is a sibling, not the route`);
+    }
+    // Express routes the trailing slash to the same handler (non-strict routing).
+    for (const path of singleRoutes.filter((p) => p !== CIMD_METADATA_PATH)) {
+      assert.equal(exempt(`${path}/`), true, `${path}/ is the same route`);
+      assert.equal(exempt(`${path}/?a=1`), true, `${path}/?a=1 is the same route`);
+    }
+  });
+
   it('is what the production accessor returns', () => {
     assert.deepEqual([...publicPaths()], [...STATIC_PUBLIC_PATHS]);
   });

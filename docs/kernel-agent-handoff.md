@@ -7387,6 +7387,11 @@ echte Regressions-Bugs auftauchen, gezielt nachrüsten.
 
 ## 10. Konfiguration
 
+Ein leerer Wert einer numerischen Variable (`FOO=`) gilt als nicht gesetzt: es greift der Default,
+nicht `0` (#2970, `emptyNumbersAreUnset` in `kernel/src/config.ts`, Regel DEP-18 in
+`docs/areas/deployment.md`). Ein ausdrückliches `0` behält seine Bedeutung, ein nicht-numerischer
+Wert bricht den Boot weiter mit `Invalid configuration` ab.
+
 ### Credential-Broker (#2319)
 
 Keine neue Variable. `CREDENTIAL_KEYCHAIN_KEY` (`.env.example`) verschlüsselt den Keychain und

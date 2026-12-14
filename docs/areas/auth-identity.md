@@ -43,7 +43,8 @@ wizard. A stored address is read with the structural `isValidLoginEmail` (graph 
 audit), and sign-in checks no format, so an existing account with a dotless domain keeps signing in and keeps its
 identity.
 One role: `UserRole` is the literal `'admin'` (column default and CHECK); every signed-in account can create users,
-mint API keys, read the audit trail and use the danger zone; an unsupported role is refused (400). Guard rails are
+mint API keys, read the audit trail and use the danger zone; an unsupported role is refused (400), and so is a body
+field the user create or update route does not support (`400 admin_users.unknown_field`, nothing written). Guard rails are
 structural: an administrator cannot disable or delete their own row (`409 admin_users.self_lockout`). Creating a
 `local` account whose address exists answers `409 admin_users.email_in_use`, also for the request that loses a
 concurrent create on the identity indexes of `users`; any other unique violation stays an error. An API key never fills
@@ -55,7 +56,7 @@ Tested by: `test/auth/userStoreUpsert.test.ts` › treats different providers as
 Tested by: `test/auth/localPasswordProvider.test.ts` › returns success on correct credentials with normalised email
 Tested by: `test/auth/allowListEveryProvider.test.ts` › exempts only local accounts · refuses a new provider whose address is not on the allow-list (403) · keeps refusing an unlisted entra session and admitting a local one · applies the same rule in evaluateSessionToken · writes no users row and mints no session for an address off the allow-list
 Tested by: `test/auth/entraProviderRevalidate.test.ts` › denies an email that has left the whitelist
-Tested by: `test/auth/adminUsersRoute.test.ts` › PATCH /:id refuses an unsupported role with 400 · PATCH /:id still accepts role "admin" and a valid status · PATCH /:id refuses to disable yourself with 409 self_lockout · DELETE /:id refuses self-delete with 409 · POST / rejects duplicate email with 409 · POST / answers 409 email_in_use when the insert loses a race on ${constraint} · POST / does not turn another unique violation into 409 email_in_use
+Tested by: `test/auth/adminUsersRoute.test.ts` › PATCH /:id refuses an unsupported role with 400 · POST / refuses fields it does not support with 400 and creates nothing · PATCH /:id refuses an unknown status, a non-string name and unknown fields · PATCH /:id still accepts role "admin" and a valid status · PATCH /:id refuses to disable yourself with 409 self_lockout · DELETE /:id refuses self-delete with 409 · POST / rejects duplicate email with 409 · POST / answers 409 email_in_use when the insert loses a race on ${constraint} · POST / does not turn another unique violation into 409 email_in_use
 Tested by: `test/auth/loginEmail.test.ts` › refuses a dotless domain, which the rule for stored addresses keeps · refuses a bare IP address, an IP literal and characters outside letters, digits and hyphens
 Tested by: `test/auth/adminUsersRoute.test.ts` › POST / refuses an address without a valid domain with 400 admin_users.invalid_email
 Tested by: `test/auth/setupRoute.test.ts` › refuses an address without a valid domain with 400 auth.setup_invalid_email and creates no admin

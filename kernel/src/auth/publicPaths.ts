@@ -42,14 +42,14 @@ export const STATIC_PUBLIC_PATHS: readonly RegExp[] = [
   // browser back here after consent; the session cookie may have lapsed during
   // the round-trip, so the route self-secures via the signed, single-use
   // `state` token. `/oauth/start` is NOT listed — it stays behind the gate.
-  /^\/api\/v1\/install\/oauth\/callback(?:\/|$|\?)/,
+  pathPrefixPattern('/api/v1/install/oauth/callback', { trailingSlash: true }),
   // #2312 / ADR-0301 — a directory person (no idaria login) starts and
   // completes a per_user MCP connect from Teams. Every route under it sits
   // behind the kernel's Teams SSO gate (ADR-0114); no session is read.
   /^\/api\/v1\/directory\/connect\/(?:go|mcp)\//,
   // Bot Framework webhook for channel-teams: the adapter validates the
   // Bot-issued JWT inside the handler; Teams never sends a session cookie.
-  /^\/api\/messages(?:\/|$|\?)/,
+  pathPrefixPattern('/api/messages', { trailingSlash: true }),
   // The SAME Bot Framework webhook, reached by its slug-addressed spellings —
   // `/api/teams/messages` (default-bot alias) and `/api/teams/<botSlug>/messages`
   // (that one bot's own credentials), both shipped in channel-teams 0.20.0.
@@ -82,7 +82,7 @@ export const STATIC_PUBLIC_PATHS: readonly RegExp[] = [
   // param (see completeAuthorization in agentBuilder.ts) — it was simply
   // never added to this list when the feature shipped, so it 401'd before
   // ever reaching the handler that validates that state token.
-  /^\/api\/v1\/operator\/mcp-oauth\/callback(?:\/|$|\?)/,
+  pathPrefixPattern('/api/v1/operator/mcp-oauth/callback', { trailingSlash: true }),
   // W2-4 (issue #546) — the MCP Client ID Metadata Document. An authorization
   // server fetches this with no credential of ours (the whole point: the
   // `client_id` we hand it IS this URL, which it dereferences), so it must never
@@ -118,7 +118,7 @@ export const STATIC_PUBLIC_PATHS: readonly RegExp[] = [
   // narrowest regex that covers the one route, never a prefix that also
   // catches its siblings. The entry alone does not serve the route: mount it
   // outside `requireAuth`, or mark it `selfAuthenticated` (ADR 0449).
-  /^\/api\/public\/v1\/chat(?:\/|$|\?)/,
+  pathPrefixPattern('/api/public/v1/chat', { trailingSlash: true }),
   // W2-3 (issue #542) — the public, stateless MCP endpoint. Follows the NOTE
   // directly above to the letter: built from the SHARED `PUBLIC_MCP_PATH`
   // constant (so the express mount and this allowlist cannot drift), and via

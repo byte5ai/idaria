@@ -11,6 +11,7 @@
 #   -f docker-compose.storage.yaml     object storage (SeaweedFS) — chat attachments
 #   -f docker-compose.diagrams.yaml    Kroki diagram rendering (needs storage too)
 #   -f docker-compose.embeddings.yaml  in-tenant embeddings (Ollama)
+#   -f docker-compose.pii-detector.yaml  person-name detection for prompt masking (GLiNER)
 #   -f docker-compose.skillspector.yaml  advisory plugin code scanning (SkillSpector)
 #   -f docker-compose.update.yaml      administrator-triggered self-update (#432)
 #   -f docker-compose.build.yaml       build kernel + web-ui from source
@@ -80,9 +81,17 @@ services:
       # in front is NOT a trusted hop here, deliberately: it declares
       # WEB_UI_PUBLIC_SCHEME (default http) rather than relaying the browser's
       # header, so nothing it forwards needs trusting. Put a TLS-terminating
-      # proxy in front of the stack and you set its address here (or `loopback`
-      # when it runs on this host), plus PUBLIC_SCHEME=https if it sets no
-      # X-Forwarded-Proto. See kernel/.env.example.
+      # proxy in front of the stack and you set its address here, plus
+      # PUBLIC_SCHEME=https if it sets no X-Forwarded-Proto. `loopback` does
+      # not name a proxy that runs on this host: as noted for the /api/dev
+      # guard below, requests from the host reach this container from a Docker
+      # bridge address, not from 127.0.0.0/8, so the proxy would stay
+      # untrusted and the cookies would get no Secure. For a proxy on the host
+      # set PUBLIC_SCHEME=https (sign-in then only works through the proxy),
+      # or run the proxy inside this compose network with a fixed address and
+      # name that address. Do not name the network's block instead: it
+      # contains the bridge gateway, so every client on this host would count
+      # as the proxy. See kernel/.env.example.
       # Vault master key. The shipped image bakes `NODE_ENV=production`
       # (see Dockerfile), which would normally make the kernel refuse
       # to boot without VAULT_KEY set — by design, because the dev
