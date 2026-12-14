@@ -19,6 +19,16 @@ const TEMPLATE_NUMBER = '0000';
 const INDEX_HEADING = '## Index';
 const ADR_WORD_BUDGET = 700;
 const SPEC_WORD_BUDGET = 4000;
+/** DOC-32: files directly under docs/ and AGENTS.md, which agents load as context. */
+const DOC_WORD_BUDGET = 4000;
+const AGENTS_WORD_BUDGET = 1500;
+const DOC_BUDGET_EXEMPT = new Set([
+  'CHANGELOG.md',
+  'upgrading.md',
+  'terminology.md',
+  'creating-plugins.md',
+  'teams-multi-agent-identities.md',
+]);
 const CODE_PATH = /[\w./-]+\.(?:tsx?|mjs|sql)\b/g;
 const RULE_ANCHOR = /<a id="([a-z]+)-(\d+)"><\/a>\*\*([A-Z]+)-(\d+)\*\*/g;
 const ISSUE_LINK = /^https:\/\/github\.com\/byte5ai\/idaria\/issues\/\d+$/;
@@ -121,6 +131,15 @@ describe('docs/adr and docs/areas guard (ADR-0451)', () => {
     const all = [...specText.values()].join('\n');
     const unlinked = records.filter((name) => !all.includes(`../adr/${name}`));
     assert.deepEqual(unlinked, [], 'ADR files no area spec links to');
+  });
+
+  it('keeps the files directly under docs/ and AGENTS.md within their word budgets (DOC-32)', () => {
+    const over = readdirSync(docsDir)
+      .filter((name) => name.endsWith('.md') && !DOC_BUDGET_EXEMPT.has(name))
+      .filter((name) => words(readFileSync(path.join(docsDir, name), 'utf8')) > DOC_WORD_BUDGET);
+    assert.deepEqual(over, [], `docs/*.md over ${DOC_WORD_BUDGET} words; move the rules into an area spec`);
+    const agents = words(readFileSync(path.join(docsDir, '..', 'AGENTS.md'), 'utf8'));
+    assert.ok(agents <= AGENTS_WORD_BUDGET, `AGENTS.md has ${agents} words, budget ${AGENTS_WORD_BUDGET}`);
   });
 
   it('keeps every area spec within 4,000 words with unique rule ids that match their prefix', () => {
