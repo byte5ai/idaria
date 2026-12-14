@@ -37,8 +37,10 @@ secret, token, hash or password in a row; a failed sign-in names the account onl
 Where the row is the guarantee it comes first or in the same transaction: `auth.session_renew` before the renewed cookie
 (a failed write answers 500 and sets no cookie), `auth.first_admin_create` in the transaction that creates the user.
 Elsewhere the write is best-effort and loud (logged as an error, the action stands). `PATCH /api/v1/admin/users/<id>`
-writes `user.update` only when the account's view differs from the one before in a field other than `updated_at`; a
-patch that changes nothing answers 200 with the account and writes no row. `GET /api/v1/admin/audit` is behind
+acts only on a field whose value differs from the account read at the start of the request: when none does it answers
+200 with that account and writes nothing, no `user.update` row, and runs no follow-up; a `status` the account already
+has ends no session, forgets no device and clears no sign-in backoff. Any other patch writes one `user.update` row.
+`GET /api/v1/admin/audit` is behind
 the session gate and readable by every signed-in user; filters `action` (exact, or prefix ending in `.`, pattern
 `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*\.?$`, at most 64 characters) and `actor_id` (uuid) are validated and bound as
 parameters; `limit` 1–200 (default 50), `offset` at most 100,000; a bad query is `400 admin_audit.invalid_query`.
@@ -46,7 +48,7 @@ Accepted by the maintainers: the trail is not tamper-proof against database acce
 minted before `uid` yields no `actor_id`; no retention or export policy.
 *Source: ADR 0100.*
 Tested by: `test/auth/loginFailureAudit.test.ts` › never records the submitted text — a password in the email field included · an address with no account of its own names none, even if its fold matches one · never under the account its folded form happens to match
-Tested by: `test/auth/adminUsersRoute.test.ts` › PATCH /:id that changes no field answers 200 and writes no audit row (#3004)
+Tested by: `test/auth/adminUsersRoute.test.ts` › an unchanged save of an active account writes nothing, audits nothing and unlocks nothing · a rename next to an unchanged status is one row and no status follow-up · a real disable is one row, ends the sessions and forgets the devices · an unchanged save of a disabled account moves no session version and audits nothing · a real re-enable is one row, clears the sign-in backoff and forgets the devices
 Tested by: `test/auth/renewRoute.test.ts` › answers 500 without a cookie when the audit write fails · renews a valid local session: same auth_time, later exp, one audit row
 Tested by: `test/auth/userStoreFirstAdmin.test.ts` › a failing audit write rolls the user back with it
 Tested by: `test/auth/userStoreFirstAdmin.pg.test.ts` › writes the audit row and consumes a persisted setup token in the same transaction

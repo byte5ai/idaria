@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { randomUUID } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
-import { after, before, describe, it } from 'node:test';
+import { after, before, beforeEach, describe, it } from 'node:test';
 
 import express from 'express';
 
@@ -663,41 +663,99 @@ describe('/api/v1/admin/users router', () => {
     assert.equal(res.status, 200);
   });
 
-  it('PATCH /:id that changes no field answers 200 and writes no audit row (#3004)', async () => {
-    setSession(adminSession());
-    const target = await store.create({
-      email: 'unchanged@example.com',
-      provider: LOCAL_PROVIDER_ID,
-      providerUserId: 'unchanged@example.com',
-      displayName: 'Unchanged',
-      role: 'admin',
-    });
-    // `{}` runs no UPDATE; the admin UI's Save sends both fields, changed or
-    // not, which runs one and moves only `updated_at`.
-    for (const patch of [{}, { display_name: target.displayName, status: target.status }]) {
-      const auditBefore = audit.entries.length;
+  // ── #3004 — a save that changes nothing is not an update ─────────────────
+  describe('PATCH /:id and values the account already has (#3004)', () => {
+    let target: UserRecord;
+    function counters(): Record<string, number> {
+      return {
+        rows: audit.entries.length,
+        writes: store.patches.length,
+        announced: announced.length,
+        cleared: clearedAccounts.length,
+        forgotten: forgottenAccounts.length,
+        sessionVersion: store.rows.find((r) => r.id === target.id)!.sessionVersion,
+      };
+    }
+    async function patchTarget(body: Record<string, unknown>): Promise<{ status: string; display_name: string }> {
       const res = await fetch(`${baseUrl}/api/v1/admin/users/${target.id}`, {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(patch),
+        body: JSON.stringify(body),
       });
-      assert.equal(res.status, 200, JSON.stringify(patch));
-      const body = (await res.json()) as { user: { id: string; display_name: string; status: string } };
-      assert.equal(body.user.id, target.id);
-      assert.equal(body.user.display_name, target.displayName);
-      assert.equal(body.user.status, target.status);
-      assert.equal(audit.entries.length, auditBefore, `no row for ${JSON.stringify(patch)}`);
+      assert.equal(res.status, 200, JSON.stringify(body));
+      const { user } = (await res.json()) as { user: { id: string; status: string; display_name: string } };
+      assert.equal(user.id, target.id);
+      return user;
     }
-    // One changed field among unchanged ones is still one row, as before.
-    const auditBefore = audit.entries.length;
-    const res = await fetch(`${baseUrl}/api/v1/admin/users/${target.id}`, {
-      method: 'PATCH',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ display_name: `${target.displayName} II`, status: target.status }),
+    before(async () => {
+      target = await store.create({
+        email: 'unchanged@example.com',
+        provider: LOCAL_PROVIDER_ID,
+        providerUserId: 'unchanged@example.com',
+        displayName: 'Unchanged',
+        role: 'admin',
+      });
     });
-    assert.equal(res.status, 200);
-    assert.equal(audit.entries.length, auditBefore + 1);
-    assert.equal(audit.entries.at(-1)?.action, 'user.update');
+    beforeEach(() => setSession(adminSession()));
+
+    it('an unchanged save of an active account writes nothing, audits nothing and unlocks nothing', async () => {
+      // `{}`, the admin UI's Save (always both fields), and the status alone.
+      for (const body of [{}, { display_name: 'Unchanged', status: 'active' }, { status: 'active' }, { role: 'admin' }]) {
+        const start = counters();
+        const user = await patchTarget(body);
+        assert.equal(user.display_name, 'Unchanged');
+        assert.equal(user.status, 'active');
+        assert.deepEqual(counters(), start, JSON.stringify(body));
+      }
+    });
+
+    it('a rename next to an unchanged status is one row and no status follow-up', async () => {
+      const start = counters();
+      const user = await patchTarget({ display_name: 'Unchanged II', status: 'active' });
+      assert.equal(user.display_name, 'Unchanged II');
+      assert.deepEqual(counters(), { ...start, rows: start.rows + 1, writes: start.writes + 1 });
+      assert.equal(audit.entries.at(-1)?.action, 'user.update');
+      assert.equal(audit.entries.at(-1)?.target, `user:${target.id}`);
+    });
+
+    it('a real disable is one row, ends the sessions and forgets the devices', async () => {
+      const start = counters();
+      const user = await patchTarget({ display_name: 'Unchanged II', status: 'disabled' });
+      assert.equal(user.status, 'disabled');
+      assert.deepEqual(counters(), {
+        ...start,
+        rows: start.rows + 1,
+        writes: start.writes + 1,
+        announced: start.announced + 1,
+        forgotten: start.forgotten + 1,
+        sessionVersion: start.sessionVersion + 1,
+      });
+      assert.equal(audit.entries.at(-1)?.action, 'user.update');
+    });
+
+    it('an unchanged save of a disabled account moves no session version and audits nothing', async () => {
+      for (const body of [{ status: 'disabled' }, { display_name: 'Unchanged II', status: 'disabled' }]) {
+        const start = counters();
+        const user = await patchTarget(body);
+        assert.equal(user.status, 'disabled');
+        assert.deepEqual(counters(), start, JSON.stringify(body));
+      }
+    });
+
+    it('a real re-enable is one row, clears the sign-in backoff and forgets the devices', async () => {
+      const start = counters();
+      const user = await patchTarget({ status: 'active' });
+      assert.equal(user.status, 'active');
+      assert.deepEqual(counters(), {
+        ...start,
+        rows: start.rows + 1,
+        writes: start.writes + 1,
+        cleared: start.cleared + 1,
+        forgotten: start.forgotten + 1,
+      });
+      assert.equal(clearedAccounts.at(-1), 'local:unchanged@example.com');
+      assert.equal(audit.entries.at(-1)?.action, 'user.update');
+    });
   });
 
   // ── #1321 — one server-side email rule ───────────────────────────────────

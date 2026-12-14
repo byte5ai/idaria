@@ -213,10 +213,21 @@ export function createAdminUsersRouter(deps: AdminUsersDeps): Router {
       }
     }
 
+    // #3004 — a patch that names only values the account already has is not an
+    // update: nothing is written, no follow-up runs and no row claims one.
+    // Decided from the row read above, so this request never takes credit for
+    // a change another request made in between.
+    if (!patchChangesUser(before, patch)) {
+      res.json({ user: toPublicUser(before) });
+      return;
+    }
+    const statusChanges = patch.status !== undefined && patch.status !== before.status;
+
     // Disabling ends the user's sessions now, not at their next renewal, and
     // moves the version so a later re-enable cannot revive an old cookie.
-    // Re-enabling and renaming leave sessions alone.
-    const revokes = patch.status === 'disabled';
+    // Re-enabling and renaming leave sessions alone, and so does a status the
+    // account already has.
+    const revokes = statusChanges && patch.status === 'disabled';
     const updated = await deps.userStore.update(
       id,
       revokes ? { ...patch, revokeSessions: true } : patch,
@@ -234,23 +245,18 @@ export function createAdminUsersRouter(deps: AdminUsersDeps): Router {
     }
     // A status change moves the account's device-cookie epoch (§10m); a
     // re-enable is also the administrator unlock of its sign-in backoff.
-    if (patch.status !== undefined) forgetDevices(deps, updated);
-    if (patch.status === 'active') {
+    if (statusChanges) forgetDevices(deps, updated);
+    if (statusChanges && patch.status === 'active') {
       deps.loginLimiter?.clearAccount(loginAccountKey(updated.provider, updated.email));
     }
 
-    // #3004 — a PATCH that changed no field is not an update: no row claims one.
-    const beforeView = toPublicUser(before);
-    const afterView = toPublicUser(updated);
-    if (userViewChanged(beforeView, afterView)) {
-      await deps.audit.record({
-        actor: auditActorFromRequest(req),
-        action: 'user.update',
-        target: `user:${updated.id}`,
-        before: beforeView,
-        after: afterView,
-      });
-    }
+    await deps.audit.record({
+      actor: auditActorFromRequest(req),
+      action: 'user.update',
+      target: `user:${updated.id}`,
+      before: toPublicUser(before),
+      after: toPublicUser(updated),
+    });
 
     res.json({ user: toPublicUser(updated) });
   });
@@ -396,13 +402,14 @@ function toPublicUser(u: UserRecord): PublicUser {
 }
 
 /**
- * #3004 — whether two views of one account differ in anything but
- * `updated_at`. A trigger moves that timestamp on every UPDATE, also on one
- * that wrote the values the row already had, so it says nothing about a change.
+ * #3004 — whether the patch names a value the account does not already have.
+ * Only then does the route write, run its follow-ups and record `user.update`.
  */
-function userViewChanged(before: PublicUser, after: PublicUser): boolean {
-  return (Object.keys(after) as Array<keyof PublicUser>).some(
-    (key) => key !== 'updated_at' && before[key] !== after[key],
+function patchChangesUser(before: UserRecord, patch: UserPatch): boolean {
+  return (
+    (patch.displayName !== undefined && patch.displayName !== before.displayName) ||
+    (patch.status !== undefined && patch.status !== before.status) ||
+    (patch.role !== undefined && patch.role !== before.role)
   );
 }
 

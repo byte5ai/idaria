@@ -7494,7 +7494,8 @@ account's pair shut for every browser without a device cookie for it, such as
 a first sign-in on a new browser or one whose cookies were cleared. Nothing that runs before argon2 can tell that browser from the
 sender. The ways out are a browser that has been signed in to the account, an
 admin's password reset or re-enable (`routes/adminUsers.ts` clears every pair
-of that account), a restart, or a client address that tells clients apart
+of that account; saving an account that is already active is not a re-enable
+and clears nothing, #3004), a restart, or a client address that tells clients apart
 (`xff:<n>` or `header:<name>` below; the shipped Fly configuration sets one).
 
 The known browsers of an account share their pair too. Whoever holds a
