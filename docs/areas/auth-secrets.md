@@ -113,10 +113,9 @@ Tested by: `test/auth/adminTokenThrottle.test.ts` › brakes a client after the 
 
 ## Outbound without credentials
 
-<a id="aut-105"></a>**AUT-105** — The one kernel-initiated outbound call that is not an agent's is the cost dashboard's
-unauthenticated GET of `https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml` (no credentials, no install
-data; 4 s timeout; at most every 6 h, 10 min after a failure; the dashboard waits at most 1.5 s for it).
-`USAGE_FX_DISABLED=true` switches it off and the dashboard stays in USD ([MOD-24](models-gateway.md#mod-24)).
+<a id="aut-105"></a>**AUT-105** — The cost dashboard makes an unauthenticated GET of `https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml` (no credentials, no install
+data; 4 s timeout; at most every 6 h, 10 min after a failure; the dashboard waits at most 1.5 s for it). It is not the only non-agent outbound call (Teams SSO, for one, fetches
+Entra signing keys). `USAGE_FX_DISABLED=true` switches it off and the dashboard stays in USD ([MOD-24](models-gateway.md#mod-24)).
 *Source: #679 (no ADR).*
 Tested by: `test/usageCacheSavingsAndFx.test.ts` › caches, keeps the last good rate on failure and backs off · answers null when there never was a rate
 Tested by: none for `USAGE_FX_DISABLED`

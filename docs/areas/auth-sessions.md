@@ -17,7 +17,8 @@ no cookie cleared. For a signature-valid cookie whose row still vouches for it (
 `SessionRevocation.announce`, and for an `entra` session forgets the refresh token (`RefreshStore.forget`, a failure is
 logged). A stale cookie (row gone or not vouching) changes nothing server-side and forgets no refresh token; an expired
 or malformed cookie is `200` with nothing bumped. A row that cannot be read or written answers `503
-auth.logout_revocation_failed`, keeps the cookie and the version; a retry after recovery revokes. The route clears only
+auth.logout_revocation_failed`, keeps the cookie and the version, but for an `entra` session still forgets the refresh
+token (the kept session can no longer renew); a retry after recovery revokes. The route clears only
 cookies the request carried: `idaria_session` and the UI prefs cookie `idaria-ui-prefs`. It answers `{ ok: true,
 logout_urls }`, naming an IdP sign-out URL only for a verified session of an active OIDC provider that offers one.
 *Source: ADR 0106; #2623 (no ADR); #2621 (no ADR).*
@@ -95,7 +96,8 @@ runs late), at once when `announce` names its owner on this replica, and when `e
 the check runs right after opening and with every heartbeat (25 s). A check that fails, throws or misses its 10 s
 deadline keeps the stream open, still bounded by `exp`; a later refusal still ends it. After the end the route writes
 nothing and drops its bus subscription, heartbeat, expiry timer and revocation listener. The stream sends `retry: 3000`.
-Accepted: a revocation on another replica reaches an open stream within 25 s.
+Accepted: a revocation on another replica reaches an open stream only at the next heartbeat check that answers; a
+slow or unavailable check delays it, up to `exp`.
 *Source: ADR 0106.*
 Tested by: `test/builder/builderEventsSession.test.ts` › stays open across several heartbeats and checks the session with each · ends at exp exactly, not a millisecond earlier, and writes nothing after it · drops an event due after exp while the expiry timer runs late, and ends the stream · ends at once when the owner’s sessions are revoked here, and only then · ends at the next heartbeat’s check when the store no longer vouches for the session · ends right after opening when the revocation landed before its listener existed · keeps the stream through an outage and ends it once a check refuses the session · does not double a slow check, and a refusal after the deadline still ends the stream · drops every listener and timer when the client goes away first · refuses to open a stream it cannot bind to a session · keeps the owner scope: another user’s session cannot open the draft
 Tested by: `test/builder/builderEventsRoutes.test.ts` › rejects with 401 when the request carries no session cookie to bind the stream to · ends the open stream on the wire when the owner signs out on this replica
@@ -118,7 +120,8 @@ peer; the created administrator is logged with e-mail, id and socket peer. A gen
 valid on this replica only, and the boot log says so. Order after the token and the setup state: body validation, the
 optional `anthropic_api_key` (back-compat): not starting with `sk-ant-` → `400 auth.setup_invalid_anthropic_key`, a
 key the provider rejects → `400 auth.setup_anthropic_key_rejected`, both before any user exists; an inconclusive ping
-is logged and accepted; the key is seeded into the kernel scope after the user is created. Then the capacity slot,
+is logged and accepted; the key is seeded into the kernel scope after the user is created; a failed vault write is only logged (no consumer
+reactivated) and setup still succeeds without saying so. Then the capacity slot,
 the hash and `createFirstAdmin`; success sets the session cookie and the device cookie bound to the row and hash just
 written. `/api/v1/setup` is no public path (401) and stays a kernel-reserved root no plugin may claim.
 *Source: ADR 0103.*

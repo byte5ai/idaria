@@ -82,7 +82,7 @@ cookie's device key and the lookup lands on the row and epoch it was minted unde
 cookie whose tag checks, one lookup at a time per device key, cached 10 s; admin create, reset, status change and delete
 call `loginDevices.forget`. A failed lookup counts the browser as unknown (warned at most once a minute) and never fails
 a sign-in. Accepted: re-enabling without a reset lets earlier cookies count again; a cookie holder observes a disable as a
-budget change; another replica may honour a revoked epoch for up to 10 s.
+budget change; another replica may honour a revoked epoch for up to 10 s after a lookup completes, plus that lookup's duration when it read the old epoch before the change.
 *Source: ADR 0109.*
 Tested by: `test/auth/loginDevices.test.ts` › refuses an expired, re-pointed, foreign-key, older-format or malformed value · is null for a missing, disabled or hash-less account · mints for the verified account by its stored address, and checks the typed one by ASCII case only · never counts one account’s cookie for another the users table keeps apart · reuses a looked-up epoch for ${String(EPOCH_CACHE_TTL_MS)} ms; forget() re-reads at once · concurrent checks for one account share one lookup · a failing lookup counts the browser as unknown and warns at most once a minute
 Tested by: `test/auth/loginDeviceRevocation.test.ts` › a disabled account’s cookies do not count while it stays disabled · cookies of a deleted account are no known browsers

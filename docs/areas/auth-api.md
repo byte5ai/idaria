@@ -63,11 +63,11 @@ offset, has_more }`, newest first (`has_more` reads one row ahead); the `action`
 Consent: every change of a plugin's public paths, SQL ledger, TLS trust, kernel capabilities, direct messages or MCP
 grants writes one `plugin.grants_change` with the granted sets re-read from the stores (`before: "unknown"` when the
 prior state could not be read; the change still goes through). `plugin.install` when the install wizard ends `active`
-or `errored`, `plugin.uninstall` with the grants that left; `plugin.package_upload` with version, replaced version and
+or `errored`, `plugin.uninstall` with the grants that left (omitted when they could not be read); `plugin.package_upload` with version, replaced version and
 source (`upload`, `builder`) after an ingest. `plugin_source.create|update|delete` (target `plugin_source:<name>`) carry
 `url` and `has_token`, never the token. `plugin.config_change` carries counts and only boolean and integer values of
 typed fields (privacy settings apart); `plugin.secret_change` only the operation and count or presence. Routine rows
-name the acting administrator and the routine owner (`owner_id`) separately; a delete keeps name, cron and channel. MCP
+name the acting administrator and the routine owner (`owner_id`) separately; a delete keeps name, cron and channel (`before: "unknown"` when the routine could not be read). MCP
 OAuth connect rows take the actor saved in the pending flow. Agent instructions and arbitrary config values stay out.
 All of these are best-effort and loud ([AUT-33](#aut-33)).
 *Source: ADR 0100.*
@@ -116,8 +116,13 @@ validation, `json_file` errors) carry a stable code plus the parameters the clie
 the text from its catalog; `message` stays as fallback (in German for `current_step`). `InstallJob.step_code` stands beside `current_step`;
 `install.validation_failed` `details[]` are `{ key, code, message, params? }` (`invalid_host` → `host`); upload
 refusals carry `IngestFailure.params`; `json_file` params name path, target and expected value, never an extracted
-value. A new text on these paths gets a code and params.
+value. Exception: `POST /installed/:id/secrets/from-json` answers a `json_file` failure with `code`, `message` and
+`field` only, without params. A new text on these paths gets a code and params.
 *Source: #1401 (no ADR).*
+Tested by: `test/setupJsonFile.test.ts` › #1401 — failures carry params for the UI, and never a secret
+Tested by: `test/installJobActivationState.test.ts` › names the step with a stable code the UI can localize (#1401)
+Tested by: `test/installServiceJsonFileConfigure.test.ts` (`install.validation_failed` with `step_code`)
+Tested by: `test/installUploadErrorContract.test.ts` › keeps params and details in the body, and only when present
 
 ## Dev endpoints
 

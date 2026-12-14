@@ -14,8 +14,9 @@ a caller header value with a character outside tab, 0x20–0x7E and 0x80–0xFF,
 own check); the `injectionKey` is dropped even when allow-listed, so exactly one value, the secret, goes out under it;
 `accept-encoding` is not allow-listed. The checked, audited and sent path is one string, resolved as fetch will (an
 absolute `new URL('https://' + host + path)`), before a `once` grant is consumed; an encoded slash (`%2F`) is not refused.
-A declared prefix with a space, non-ASCII character or brace matches its percent-encoded wire form. The constructor throws
-`RangeError` unless `timeoutMs` is a positive integer ≤ 2,147,483,647 and `maxResponseBytes` a positive safe integer.
+A declared prefix with a space, non-ASCII character or brace matches its percent-encoded wire form. A supplied `timeoutMs`
+must be a positive integer ≤ 2,147,483,647 and a supplied `maxResponseBytes` a positive safe integer, else the
+constructor throws `RangeError`; omitted (as in production wiring) they default to 20 s and 1 MiB.
 The default fetch is plain `globalThis.fetch`, not the guarded outbound fetch: the host is administrator-declared and may
 be an intranet host.
 *Source: ADR 0102.*
@@ -28,9 +29,9 @@ Tested by: none for the `%2F` pass-through and the unguarded fetch
 base64), the WHATWG query form (`'` as `%27`), a long enough `basic-password` segment on its own and the trimmed form of
 a padded secret; after truncation the tail that could hold a cut secret prefix is dropped. Secrets under 8 characters
 (`MIN_SCRUBBABLE_SECRET_LENGTH`) are never scrubbed, and the broker refuses them at use ([AUT-14](auth-credentials.md#aut-14)).
-The `allow` audit event is written before dispatch; a dispatch that fails then writes `deny` with `upstream-timeout` or
+The `allow` audit event is emitted before dispatch; a dispatch that fails then emits `deny` with `upstream-timeout` or
 `upstream-unreachable` (read the pair as "the secret left, no usable answer"); the allow metric counts only a completed
-dispatch. Denials carry no `cause`. Accepted: an upstream that decodes `%2F` and normalises again can be walked out of a
+dispatch. The audit write is not awaited: a failed write is logged and the request goes on, so either row can be missing. Denials carry no `cause`. Accepted: an upstream that decodes `%2F` and normalises again can be walked out of a
 prefix with `..%2F`; JSON `\u` escapes, partial URL encodings, base64 of the password segment alone and hashes are not
 scrubbed; upstream `set-cookie` passes the broker (the agent tool drops it); the fingerprint
 (`sha256:` + 16 hex of an unsalted SHA-256) is unsalted.
@@ -61,7 +62,7 @@ Tested by: none for the CLI-path residual
 <a id="aut-112"></a>**AUT-112** — Administrator agent grants, session-gated under `/api/v1/admin`: `GET
 /agents/:slug/credential-grants` → `{ slug, capability: 'credentialBroker@1', grants: [{ credentialId, name, kind, host,
 revoked, grantedBy, grantedAt }] }`; `PUT …/:credentialId` → 201 new, 200 existing, `409 credential_revoked`; `DELETE`
-→ 204; `404 not_found` / `credential_not_found`, `400 invalid_credential_id` (also a malformed uuid),
+→ 204; `404 not_found` / `credential_not_found`, `400 invalid_credential_id` (an id outside `[A-Za-z0-9_-]{1,100}`; one that passes but is no uuid counts as unknown → 404),
 `409 preview_draft_agent` for writes to a Builder preview agent, `503 management_layer_unavailable`. A change is audited
 `agent.credential_grant_change` and refreshes the offer snapshot, which also reloads every 60 s; the call itself re-reads
 the grant. `credential.broker_use` rows have actor `system:credential-broker`, target `credential:<id>`, and at most 20
