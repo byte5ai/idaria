@@ -95,11 +95,14 @@ agent's bot with status. `PUT …/bots/:channelType` `{ credentials }` answers `
 invalid_key` (unusable key from the plugin), `503 agent_bots_unavailable`. A plugin refusal keeps only the codes
 `invalid_credentials`, `invalid_input`, `already_in_use`, `unreachable` (anything else is `unreachable`); its text is scrubbed
 of the entered credentials (also URL-encoded) and bounded ([CHN-19](channels-providers.md#chn-19)). A refused `PUT` other
-than `invalid_input` is audited `agent.bot.set` with the code only. A bot provisioned but not stored is released unless an
+than `invalid_input` is audited `agent.bot.set` with the code only; `agent.bot.set` otherwise records the routing key,
+`agent.bot.delete` the channel type, key and `released`, never a credential; a release error is logged by its class only. A bot provisioned but not stored is released unless an
 agent owns it now. `DELETE …/bots/:channelType` stops the bot first (`502 unreachable`, nothing removed, when the plugin
-cannot), then removes the row; `released: false` when the plugin was inactive; no bot `404 bot_not_found`. The purge of a
+cannot), then removes the row; `released: false` when the plugin was inactive (it may still hold the token; the administrator
+revokes it on the platform); no bot `404 bot_not_found`. The purge of a
 deleted agent (`POST …/deleted/:id/purge`) releases all its bots first; if an active plugin cannot stop one it answers
-`502 bot_release_failed` with `failed` and purges nothing.
+`502 bot_release_failed` with `failed` and purges nothing; bots of inactive plugins are named in the `agent.purge` row
+(`bots_not_released`).
 Tested by: `test/agentBotService.test.ts` › maps a plugin refusal and scrubs a credential it echoed · a plugin that throws is a 502 and its message never leaks the credential · keeps the row when the plugin cannot stop the bot · releaseAll stops every bot of an agent before a purge and reports what it could not
 Tested by: `test/adminAgentBotsRouter.test.ts` › refuses a bot for a preview draft agent before any plugin is asked
 *Source: ADR 0134.*
@@ -119,7 +122,7 @@ the trigger gate drops it before any model turn (`bot_no_longer_agents`) and at 
 turn and pauses the routine (also on "run now"). A reference without a bot (shared bot, Teams, web) is never refused
 here. A hook whose delivery reference names a bot hears only events with that `receivedByChannelKey`; an event whose author
 is the receiving bot counts as no chat activity, and an agent's hooks ignore events its own bot wrote. A turn with
-`conductorBinding: false` (groups, agent bots) binds no Conductor reminder target.
+`conductorBinding: false` (groups, agent bots) binds no Conductor reminder target. `publishProactiveSend` returns a disposer that removes only its own sender.
 Tested by: `test/triggerOwnBot.test.ts` › refuses before any model turn: the send window drops a bot that is no longer the agent's · a turn with conductorBinding false opens the scope but binds nothing for reminders · matches the author id under the channel prefix, and the key itself
 *Source: ADR 0134.*
 
