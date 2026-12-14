@@ -13,6 +13,8 @@
  *   tool:<ref> · mcp:<id> · schedule:<id>
  */
 
+import { randomUUID } from 'node:crypto';
+
 import {
   mcpOAuthCallbackLocale,
   mcpOAuthCallbackPage,
@@ -287,6 +289,8 @@ export interface AgentBuilderRouterOptions {
       /** #1908 (ADR-0175): the user key of the session finishing the flow. */
       completingUserKeyFor: (flow: { serverId: string; userKey: string }) => Promise<string | null>,
     ): Promise<{ serverId: string; actor?: AuditActor }>;
+    /** One writer of an issuer's stored client at a time, automatic registration included. */
+    withClientLock<T>(issuer: string, work: () => Promise<T>): Promise<T>;
     /** The client secret into the Vault, ahead of the step; `restore` undoes it when the step fails. */
     stageManualClientSecret(
       issuer: string,
@@ -744,13 +748,12 @@ export function createAgentBuilderRouter(
 
   /**
    * One save of a server's secrets at a time, from its first Vault read to
-   * the Vault deletes after its commit. A secret sits under (server, key)
-   * for every save: without this, the delete that follows one save's commit
-   * would remove the value a later save stored under the same key, and the
-   * compensation of a failed save would put an old value back over it.
+   * its commit or its compensation. A secret sits under (server, key) for
+   * every save: without this, the compensation of a failed save would put an
+   * old value back over the one a later save stored under the same key, or
+   * bring back a secret a later save deleted.
    */
   const withServerSecretsLock = createKeyedMutex();
-  const withOAuthClientLock = createKeyedMutex();
 
   async function storeServerHeaders(
     graph: AgentGraphStore,
@@ -765,15 +768,16 @@ export function createAgentBuilderRouter(
       }
     }
     // ADR 0482 — the Vault is outside the transaction. New secret values go
-    // first (the step's header templates point at them); a failed step puts
-    // every written key back as it was, so no secret outlives a rolled-back
-    // save. Secrets the new schema no longer names go after the commit.
+    // first (the step's header templates point at them), and so do the
+    // deletes of secrets the new schema no longer names; a failed step puts
+    // every touched key back as it was, so the Vault and the stored headers
+    // never disagree after a save that answered an error.
     const { schema, removedSecretKeys } = reconcileConfigSchema(
       row.endpoint,
       plan.headers,
       row.configSchema,
     );
-    const restore = await writeVaultSecrets(row.id, plan.secretWrites);
+    const restore = await writeVaultSecrets(row.id, plan.secretWrites, removedSecretKeys);
     try {
       await step(async (tx) => {
         await graph.setMcpServerHeaders(row.id, plan.headers, tx);
@@ -784,19 +788,23 @@ export function createAgentBuilderRouter(
       await restore();
       throw err;
     }
-    await deleteVaultSecretsAfterCommit(row.id, removedSecretKeys);
     return undefined;
   }
 
   /**
-   * ADR 0482 — write secret values to the Vault ahead of a step and return
-   * the compensation: every written key back to the value it held, or
-   * deleted when it held none. A failed write compensates the keys before
-   * it and rethrows. A failed compensation is logged.
+   * ADR 0482 — apply a save's Vault changes ahead of its step and return the
+   * compensation: every touched key back to the value it held, or deleted
+   * when it held none. `removals` are the secrets of fields the step drops.
+   * They go here and not after the commit, because the stored schema is the
+   * only record of which keys a server has: a delete that the Vault refused
+   * after the schema lost the field could not be found again. A failed write
+   * or delete compensates the keys before it and rethrows, so the save
+   * answers an error with nothing changed. A failed compensation is logged.
    */
   async function writeVaultSecrets(
     serverId: string,
     writes: Iterable<readonly [string, string]>,
+    removals: Iterable<string> = [],
   ): Promise<() => Promise<void>> {
     const vault = options.mcpConfig;
     const previous = new Map<string, string | undefined>();
@@ -812,24 +820,23 @@ export function createAgentBuilderRouter(
     };
     if (!vault) return restore;
     try {
+      // A key is remembered once, with the value it held before this save.
+      const remember = async (key: string): Promise<void> => {
+        if (!previous.has(key)) previous.set(key, (await vault.getSecret(serverId, key)) ?? undefined);
+      };
       for (const [key, value] of writes) {
-        previous.set(key, (await vault.getSecret(serverId, key)) ?? undefined);
+        await remember(key);
         await vault.setSecret(serverId, key, value);
+      }
+      for (const key of removals) {
+        await remember(key);
+        await vault.deleteSecret(serverId, key);
       }
     } catch (err) {
       await restore();
       throw err;
     }
     return restore;
-  }
-
-  /** ADR 0482 — after the commit: a failed Vault delete is logged and the change stands. */
-  async function deleteVaultSecretsAfterCommit(serverId: string, keys: Iterable<string>): Promise<void> {
-    for (const key of keys) {
-      await options.mcpConfig?.deleteSecret(serverId, key).catch((err: unknown) => {
-        console.warn(`[mcp] could not delete secret ${key} of server ${serverId}: ${msg(err)}`);
-      });
-    }
   }
 
   /**
@@ -1210,16 +1217,20 @@ export function createAgentBuilderRouter(
         const agent = await agentOr404(l, str(req.params.slug), res);
         if (!agent) return;
         const kind = str(req.query['kind']);
-        await step((tx) =>
-          deleteEdge(l, agent, str(req.params.id), kind,
-            options.recordAudit ? (entry) => auditMutationInStep(req, entry, tx) : undefined, tx));
+        // ADR-0389 item 12 — a removed binding ends its access there, in the
+        // step of the delete and for the agent the removed row named. The
+        // room-access index reload follows the commit.
+        let roomReload: (() => Promise<void>) | undefined;
+        await step((tx) => {
+          roomReload = undefined;
+          return deleteEdge(l, agent, str(req.params.id), kind,
+            options.recordAudit ? (entry) => auditMutationInStep(req, entry, tx) : undefined, tx,
+            async (unbound) => {
+              roomReload = await endBoundRoom(options.roomAccess?.(), req, unbound.channelType, unbound.channelKey, unbound.agentId, tx);
+            });
+        });
+        await roomReload?.();
         await reload(l);
-        if (kind === 'channel_bind') {
-          // ADR-0389 item 12 — the binding is gone: its access there ends.
-          const rest = str(req.params.id).slice('channel_bind:'.length);
-          const sep = rest.indexOf(':');
-          if (sep >= 0) await endBoundRoom(options.roomAccess?.(), req, rest.slice(0, sep), rest.slice(sep + 1), agent.id);
-        }
         res.status(204).end();
       } catch (err) {
         fail(res, err);
@@ -2568,10 +2579,10 @@ export function createAgentBuilderRouter(
         schemaFields: row.configSchema?.length ?? 0,
       };
       const after = { ...before, secretsWritten: 0 };
-      // ADR 0482 — plan first, then the Vault, then one step, then the Vault
-      // deletes. New secret values are written before the step and put back
-      // when it fails; secrets of fields that went are deleted after the
-      // commit (a failure there is logged, the saved config stands).
+      // ADR 0482 — plan first, then the Vault, then one step. New secret
+      // values are written and the secrets of fields that went are deleted
+      // before the step; a Vault that refuses either answers an error with
+      // nothing changed, and a failed step puts every touched key back.
       let schemaToWrite: McpConfigField[] | undefined;
       const droppedSecretKeys = new Set<string>();
       if (Array.isArray(body.schema)) {
@@ -2616,7 +2627,7 @@ export function createAgentBuilderRouter(
       const schemaWritten = schemaToWrite !== undefined;
       const configWritten = configToWrite !== undefined;
       await withServerSecretsLock(id, async () => {
-        const restore = await writeVaultSecrets(id, secretWrites);
+        const restore = await writeVaultSecrets(id, secretWrites, droppedSecretKeys);
         try {
           await step(async (tx) => {
             if (schemaToWrite) await l.graph.setMcpServerConfigSchema(id, schemaToWrite as never, tx);
@@ -2632,7 +2643,6 @@ export function createAgentBuilderRouter(
           await restore();
           throw err;
         }
-        await deleteVaultSecretsAfterCommit(id, droppedSecretKeys);
       });
       await refreshMcpGrantPolicy();
       // …and drop the live connection, which still holds the OLD env/headers.
@@ -3062,10 +3072,11 @@ export function createAgentBuilderRouter(
       }
       const issuerHost = URL.canParse(issuer) ? new URL(issuer).hostname : null;
       const oauth = options.mcpOAuth;
-      // One save per issuer at a time: the secret sits under the issuer's
-      // key, and the compensation of a failed save must not put an old
-      // secret back over the one a later save stored.
-      await withOAuthClientLock(issuer, async () => {
+      // One writer per issuer at a time, shared with the automatic
+      // registration on Connect: the secret sits under the issuer's key, and
+      // the compensation of a failed save must not put an old secret back
+      // over (or delete) the one a later save or a registration stored.
+      await oauth.withClientLock(issuer, async () => {
         // ADR 0482 — the client row and its audit row in one step. The secret
         // goes to the Vault ahead of it; a failed step runs the compensation,
         // so the Vault is as it was.
@@ -3727,20 +3738,34 @@ export function createAgentBuilderRouter(
       const authKind = b.authKind === 'bearer' ? 'bearer' : 'none';
       const token =
         authKind === 'bearer' && typeof b.token === 'string' && b.token !== '' ? b.token : null;
-      // ADR 0482 — the row and its audit row in one step; the token goes to
-      // the Vault after the commit (it is keyed by the new row's id).
-      const row = await step(async (tx) => {
-        const created = await l.graph.createMcpSource({ name, url, authKind }, tx);
-        await auditMutationInStep(req, {
-          action: 'mcp_server.source_create',
-          target: 'mcp-source:' + created.id,
-          after: { name: created.name, authKind: created.authKind },
-        }, tx);
-        return created;
-      });
-      // Secret-at-rest: the bearer token goes to the Vault, never the DB row.
-      if (token && options.mcpSourceSecrets) {
-        await options.mcpSourceSecrets.setToken(row.id, token);
+      // ADR 0482 — the row and its audit row in one step. The bearer token
+      // goes to the Vault ahead of it (never the DB row), keyed by an id
+      // chosen here, so a Vault that refuses it answers an error before
+      // anything is stored; a failed step removes the token again.
+      const secrets = token ? options.mcpSourceSecrets : undefined;
+      const stagedId = secrets ? randomUUID() : undefined;
+      if (secrets && stagedId && token) await secrets.setToken(stagedId, token);
+      let row: McpSourceRow;
+      try {
+        row = await step(async (tx) => {
+          const created = await l.graph.createMcpSource(
+            { name, url, authKind, ...(stagedId ? { id: stagedId } : {}) },
+            tx,
+          );
+          await auditMutationInStep(req, {
+            action: 'mcp_server.source_create',
+            target: 'mcp-source:' + created.id,
+            after: { name: created.name, authKind: created.authKind },
+          }, tx);
+          return created;
+        });
+      } catch (err) {
+        if (secrets && stagedId) {
+          await secrets.deleteToken(stagedId).catch((cleanupErr: unknown) => {
+            console.warn(`[mcp] could not remove the token of source ${stagedId} after a failed save: ${msg(cleanupErr)}`);
+          });
+        }
+        throw err;
       }
       res.json({
         id: row.id,
@@ -4516,6 +4541,8 @@ async function deleteEdge(
   kind: string,
   audit: ((entry: Omit<AuditEntryInput, 'actor'>) => Promise<void>) | undefined,
   tx: Transaction | undefined,
+  /** Told the binding a `channel_bind` delete removed, inside the step. */
+  onUnbound?: (removed: { channelType: string; channelKey: string; agentId: string }) => Promise<void>,
 ): Promise<void> {
   switch (kind) {
     case 'channel_bind': {
@@ -4523,15 +4550,16 @@ async function deleteEdge(
       const sep = rest.indexOf(':');
       const channelType = sep >= 0 ? rest.slice(0, sep) : rest;
       const channelKey = sep >= 0 ? rest.slice(sep + 1) : '';
-      const previous = audit ? await l.config.resolveBinding(channelType, channelKey, tx) : undefined;
-      await l.config.removeChannelBinding(channelType, channelKey, tx);
-      if (previous) {
+      // The removed row is the source of the audit row and the room cleanup.
+      const removed = await l.config.removeChannelBinding(channelType, channelKey, tx);
+      if (removed) {
         await audit?.({
           action: 'channel.binding_change',
           target: channelType + ':' + channelKey,
-          before: { agentId: previous.agentId },
+          before: { agentId: removed.agentId },
           after: null,
         });
+        await onUnbound?.({ channelType, channelKey, agentId: removed.agentId });
       }
       return;
     }

@@ -47,7 +47,8 @@ not deduplicated on replay. Stub tests assert the exact `docker` argv; real-cont
 
 <a id="bld-4"></a>**BLD-4** — With a graph pool, one `PostgresSandboxRegistry` serves the Docker backends
 of `execute` and `publish`; `provision` drops a cached handle whose row is gone (a failed registry read
-keeps it). No sweep runs on a schedule: `POST /api/v1/admin/sandboxes/reap` (`idleMinutes` 5 minutes to 30
+keeps it) or whose container `docker ps` no longer lists (a probe that could not run keeps it), and creates a
+new container. No sweep runs on a schedule: `POST /api/v1/admin/sandboxes/reap` (`idleMinutes` 5 minutes to 30
 days, optional dry run) removes idle non-persistent sandboxes; `POST /api/v1/admin/sandboxes/teardown {
 scopeKey }` removes one, persistent or not (`docker rm -f` only for a valid container name; an unknown
 container counts as removed; another failure keeps the row, `502 sandbox_admin.teardown_failed`). Both
@@ -55,11 +56,12 @@ write `sandbox.reap` / `sandbox.teardown` audit rows with scope keys only. A tea
 (not undoable), then deletes the registry row and writes `sandbox.teardown` in one transaction
 ([AUT-59](auth-api.md#aut-59)); a failure there answers 500 and keeps the row; the container is gone by then, so
 the administrator retries the teardown (a sweep removes the row only when it is non-persistent and past the idle
-threshold). The sweep's `sandbox.reap` row records a Docker action and stays best
+threshold); a provision before that retry starts a new container under the kept row. The sweep's `sandbox.reap` row records a Docker action and stays best
 effort. Without a pool the router answers 503.
 *Source: ADR 0361; ADR 0055; ADR 0482.*
 Tested by: `test/adminSandboxesRoute.test.ts` › ADR 0482 — a failing audit row answers 500 and keeps the registry row
 Tested by: `test/adminStepTransactions.pg.test.ts` › a sandbox registry delete rolls back with its audit row
+Tested by: `test/sandbox/dockerSandboxRegistry.test.ts` › re-provisions a cached scope whose container is gone while its row stayed
 
 <a id="bld-5"></a>**BLD-5** — Accepted by the maintainers: the kernel needs a `docker` CLI and daemon,
 which is host-level power; isolation is by kernel namespaces, not a VM; without an administrator idle containers

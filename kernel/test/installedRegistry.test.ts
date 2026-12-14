@@ -372,4 +372,28 @@ describe('last_activated_at (OM-16)', () => {
 
     await fs.rm(dir, { recursive: true, force: true });
   });
+
+  it('a removal whose file write fails keeps the entry, so it can be tried again', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'installed-registry-'));
+    const file = path.join(dir, 'installed.json');
+    const reg = new FileInstalledRegistry(file);
+    await reg.load();
+    await reg.register(activeAgent('stuck'));
+
+    // A directory with content in the file's place: the rename onto it fails.
+    await fs.rm(file);
+    await fs.mkdir(file);
+    await fs.writeFile(path.join(file, 'blocker'), '', 'utf8');
+    await assert.rejects(reg.remove('stuck'));
+    assert.equal(reg.has('stuck'), true, 'memory says what the file would load');
+
+    await fs.rm(file, { recursive: true });
+    await reg.remove('stuck');
+    assert.equal(reg.has('stuck'), false);
+    const reloaded = new FileInstalledRegistry(file);
+    await reloaded.load();
+    assert.equal(reloaded.has('stuck'), false);
+
+    await fs.rm(dir, { recursive: true, force: true });
+  });
 });

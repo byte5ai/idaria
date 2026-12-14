@@ -192,6 +192,7 @@ export class AgentRuntimeRegistry {
   private readonly moderatorGrants = new Map<string, string>();
   /** ADR-0366 — the inactive default grants last logged (`logInactiveDefaultGrants`). */
   private inactiveDefaultGrantsLogged: string | undefined;
+  private beforeRebuild: (() => Promise<void>) | undefined;
   /**
    * Provisioned bots from the last snapshot. Flat, not indexed
    * per agent: the lookup is always key → agent and the list is one row per
@@ -264,7 +265,22 @@ export class AgentRuntimeRegistry {
     const snap = await this.store.loadSnapshot();
     const safe = this.quarantineUnsatisfiablePlugins(snap);
     validateSnapshot(safe, this.options.pluginLookup);
-    const plan = this.withEngineGrantDrift(diffSnapshots(this.snapshot, safe), safe);
+    let plan = this.withEngineGrantDrift(diffSnapshots(this.snapshot, safe), safe);
+    if (plan.actions.length > 0 && this.beforeRebuild) {
+      // Whatever a build reads besides the snapshot is brought up to date
+      // AFTER the snapshot was loaded, so it is never older than the rows
+      // that caused the rebuild. A failure is logged and the reload goes on:
+      // the registry must keep following the database.
+      try {
+        await this.beforeRebuild();
+      } catch (err) {
+        this.log(`registry: beforeRebuild callback threw — continuing`, {
+          error: (err as Error).message,
+        });
+      }
+      // A reload that ran in the meantime may have applied this snapshot.
+      plan = this.withEngineGrantDrift(diffSnapshots(this.snapshot, safe), safe);
+    }
     if (plan.actions.length === 0) {
       // Identities are NOT part of the diff: an agent whose bot finished
       // provisioning has the same row, plugins and bindings it had a minute
@@ -877,6 +893,21 @@ export class AgentRuntimeRegistry {
     cb: AgentRuntimeRegistryOptions['onAgentBuilt'],
   ): void {
     this.options = { ...this.options, onAgentBuilt: cb };
+  }
+
+  /**
+   * Attach (or replace) the callback `reload` awaits before it applies a plan
+   * that changes anything. The post-build callback reads state that is not in
+   * the snapshot (the kernel's MCP grant policy decides which tool specs an
+   * agent gets); the row change that asks for a rebuild commits first and
+   * that state is refreshed after it, so a reload triggered in between (the
+   * notify of the commit, the periodic reconcile) would build from the new
+   * rows and the old state, and no later reload would see a difference.
+   * Refreshing here, after the snapshot was loaded, closes that order for
+   * every caller of `reload`.
+   */
+  setBeforeRebuild(cb: (() => Promise<void>) | undefined): void {
+    this.beforeRebuild = cb;
   }
 
   /**

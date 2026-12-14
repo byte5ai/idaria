@@ -665,6 +665,43 @@ describe('POST /api/v1/profiles/import-bundle', () => {
     assert.deepEqual([res.status, res.body], [400, { code: refusal.code, message: refusal.message }]);
   });
 
+  async function draftBundle(): Promise<Buffer> {
+    const bundle = await zipProfileBundle(
+      { store },
+      {
+        profileId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        profileName: 'Imported Agent',
+        profileVersion: '1.0.0',
+        createdBy: 'op@example.com',
+        agentMd: FIXTURE_AGENT_MD,
+        pluginPins: [{ id: TEST_PLUGIN_ID, version: TEST_PLUGIN_VERSION }],
+        createdAt: '2026-05-08T10:00:00.000Z',
+      },
+    );
+    return bundle.buffer;
+  }
+
+  it('a draft import whose file step fails removes the draft it created', async () => {
+    storageStub.storage.setAgentMd = () => Promise.reject(new Error('cause-marker'));
+    const res = await uploadBundle(baseUrl, await draftBundle());
+    assert.equal(res.status, 500, JSON.stringify(res.body));
+    assert.deepEqual(await draftStore.list('op@example.com'), []);
+  });
+
+  it('a draft import whose file step fails keeps a draft its owner changed meanwhile', async () => {
+    storageStub.storage.setAgentMd = async (profileId: string) => {
+      // The draft is listed in Builder while the files are written; its
+      // owner renames it before the write fails.
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      await draftStore.update('op@example.com', profileId, { name: 'Renamed in Builder' });
+      throw new Error('cause-marker');
+    };
+    const res = await uploadBundle(baseUrl, await draftBundle());
+    assert.equal(res.status, 500, JSON.stringify(res.body));
+    const drafts = await draftStore.list('op@example.com');
+    assert.deepEqual(drafts.map((d) => d.name), ['Renamed in Builder']);
+  });
+
   it('rejects upload with missing file (400 bundle.upload_no_file)', async () => {
     const form = new FormData();
     form.set('target', 'draft');

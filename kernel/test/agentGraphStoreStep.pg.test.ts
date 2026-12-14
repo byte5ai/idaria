@@ -88,6 +88,50 @@ describe('AgentGraphStore in a step (pg)', { skip: !pgAvailable }, () => {
     assert.equal(stored?.signInMode, server.signInMode);
   });
 
+  it('two steps that each revoke a grant of one server and bump its epoch both commit', async () => {
+    const graph = new AgentGraphStore(pool);
+    const config = new ConfigStore(pool);
+    const agent = await config.createAgent({ slug: 'revokes', name: 'Revokes' });
+    const server = await graph.createMcpServer({
+      name: 'two-revokes', transport: 'http', endpoint: 'https://two.example/mcp', status: 'enabled',
+    });
+    await graph.applyMcpToolAllowlist({
+      agentId: agent.id, mcpServerId: server.id, grantRefs: ['read', 'write', 'kept'], revokeIds: [],
+    });
+    const grants = (await graph.listAllToolGrants()).filter((g) => g.mcpServerId === server.id);
+    const idOf = (toolRef: string): string => grants.find((g) => g.toolRef === toolRef)!.id;
+
+    // Both steps have deleted their own grant before either bumps the epoch:
+    // without a common first lock each bump waits on the other step's row.
+    let deleted = 0;
+    let bothDeleted: () => void = () => undefined;
+    const proceed = new Promise<void>((resolve) => {
+      bothDeleted = resolve;
+    });
+    const revoke = (grantId: string) =>
+      withTransaction(pool, async (tx) => {
+        await graph.deleteToolGrant(grantId, tx);
+        deleted += 1;
+        if (deleted === 2) bothDeleted();
+        await Promise.race([proceed, new Promise((resolve) => setTimeout(resolve, 300))]);
+        await graph.bumpMcpGrantEpoch(server.id, tx);
+      });
+    const results = await Promise.allSettled([revoke(idOf('read')), revoke(idOf('write'))]);
+    assert.deepEqual(results.map((r) => r.status), ['fulfilled', 'fulfilled']);
+    const left = (await graph.listAllToolGrants()).filter((g) => g.mcpServerId === server.id);
+    assert.deepEqual(left.map((g) => g.toolRef), ['kept']);
+  });
+
+  it('a source takes the id it is handed, and one of its own without', async () => {
+    const graph = new AgentGraphStore(pool);
+    const id = '7a0c1f52-3b1e-4c58-9d55-0f1f2a3b4c5d';
+    const handed = await graph.createMcpSource({ name: 'handed', url: 'https://a.example', authKind: 'bearer', id });
+    assert.equal(handed.id, id);
+    const own = await graph.createMcpSource({ name: 'own', url: 'https://b.example' });
+    assert.match(own.id, /^[0-9a-f-]{36}$/);
+    assert.notEqual(own.id, id);
+  });
+
   it('skill resources replaced inside a failed step stay as they were', async () => {
     const graph = new AgentGraphStore(pool);
     const skill = await graph.upsertSkill({ slug: 'step-skill', name: 'Step', body: 'b', frontmatter: {} });

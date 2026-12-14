@@ -6,6 +6,7 @@ import { afterEach, describe, it } from 'node:test';
 import express from 'express';
 
 import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
+import { createKeyedMutex } from '../src/platform/keyedMutex.js';
 import { createAgentBuilderRouter, type AgentBuilderRouterOptions } from '../src/routes/agentBuilder.js';
 import { inMemoryTransaction } from './_helpers/inMemoryTransaction.js';
 
@@ -106,6 +107,11 @@ async function start(over: Partial<AgentBuilderRouterOptions> = {}): Promise<Har
     createChannelBinding: async (agentId: string, input: { channelType: string; channelKey: string }) => {
       state.bindings.push({ ...input, agentId });
       return { ...input, agentId };
+    },
+    removeChannelBinding: async (channelType: string, channelKey: string) => {
+      const removed = state.bindings.find((b) => b.channelType === channelType && b.channelKey === channelKey);
+      state.bindings = state.bindings.filter((b) => b !== removed);
+      return removed;
     },
   };
   const graph = {
@@ -240,6 +246,43 @@ describe('ADR 0482 · Agent Builder steps', () => {
   });
 });
 
+describe('ADR 0482 · removing a channel line ends its room access in the same step', () => {
+  const EDGE = 'channel_bind:teams:chat-1';
+  const unbindingRoomAccess = (calls: string[], fail = false): AgentBuilderRouterOptions['roomAccess'] => () => ({
+    onBound: async () => ({ status: 'granted', covered: 0, notCovered: 0 }),
+    onUnbound: async (_type, chatId, agentId, _actor, tx) => {
+      if (fail) throw new Error('room access audit down');
+      calls.push(`unbound ${chatId} ${agentId} ${tx === undefined ? 'outside the step' : 'in the step'}`);
+      return async () => {
+        calls.push('room index reload');
+      };
+    },
+  });
+
+  it('the access ends for the agent the removed row named, and its index reloads before the registry', async () => {
+    const calls: string[] = [];
+    const h = await start({ roomAccess: unbindingRoomAccess(calls) });
+    h.failAudit.value = false;
+    // The line is drawn on this agent's canvas; the key names another agent by now.
+    h.state.bindings.push({ channelType: 'teams', channelKey: 'chat-1', agentId: 'other-agent' });
+    const res = await send(`${h.url}/agents/sales/graph/edges/${encodeURIComponent(EDGE)}?kind=channel_bind`, 'DELETE');
+    assert.equal(res.status, 204);
+    assert.deepEqual(calls, ['unbound chat-1 other-agent in the step', 'room index reload']);
+    assert.deepEqual(h.audits.map((a) => a.before), [{ agentId: 'other-agent' }]);
+    assert.equal(h.reloads, 1);
+  });
+
+  it('a room access that cannot be ended keeps the binding and reloads nothing', async () => {
+    const h = await start({ roomAccess: unbindingRoomAccess([], true) });
+    h.failAudit.value = false;
+    h.state.bindings.push({ channelType: 'teams', channelKey: 'chat-1', agentId: AGENT_ID });
+    const res = await send(`${h.url}/agents/sales/graph/edges/${encodeURIComponent(EDGE)}?kind=channel_bind`, 'DELETE');
+    assert.equal(res.status, 500);
+    assert.equal(h.state.bindings.length, 1);
+    assert.equal(h.reloads, 0);
+  });
+});
+
 describe('ADR 0482 · reads inside an Agent Builder step', () => {
   it('removing a tool line reads the grant on the step, not on a second connection', async () => {
     const readOn: unknown[] = [];
@@ -308,7 +351,7 @@ describe('ADR 0482 · MCP Control Center steps', () => {
     assert.equal(h.reloads, 0);
   });
 
-  it('PUT config: the Vault delete after one save does not remove the secret a later save stored', async () => {
+  it('PUT config: the Vault delete of one save does not remove the secret a later save stored', async () => {
     let deleteReached: () => void = () => undefined;
     const reached = new Promise<void>((resolve) => {
       deleteReached = resolve;
@@ -346,10 +389,115 @@ describe('ADR 0482 · MCP Control Center steps', () => {
     assert.equal(vault.get(`${SERVER_ID}:api_key`), 'again');
   });
 
+  it('PUT config: a Vault that refuses to delete the secret of a dropped field answers 500 and nothing changed', async () => {
+    let refuse = true;
+    const vault = new Map<string, string>([[`${SERVER_ID}:api_key`, 'old-secret']]);
+    const refused = await start({
+      mcpConfig: {
+        getSecret: async (id, key) => vault.get(`${id}:${key}`),
+        setSecret: async (id, key, value) => {
+          vault.set(`${id}:${key}`, value);
+        },
+        deleteSecret: async (id, key) => {
+          if (refuse && key === 'api_key') throw new Error('vault refuses');
+          vault.delete(`${id}:${key}`);
+        },
+        secretsSet: async () => ({}),
+        secretValuesFor: async () => [],
+        getConfigHeaders: async () => ({}),
+        getConfigEnv: async () => ({}),
+      },
+    });
+    refused.failAudit.value = false;
+    const body = { schema: [], config: { region: 'us' }, secrets: { other_key: 'fresh' } };
+    const res = await send(`${refused.url}/mcp-servers/${SERVER_ID}/config`, 'PUT', body);
+    assert.equal(res.status, 500);
+    assert.deepEqual(refused.state.servers[0]?.['config'], { region: 'eu' }, 'the step did not run');
+    assert.deepEqual(refused.audits, []);
+    assert.equal(vault.get(`${SERVER_ID}:api_key`), 'old-secret', 'the secret is still there for the retry');
+    assert.equal(vault.has(`${SERVER_ID}:other_key`), false, 'the secret written before the refusal is removed again');
+    assert.equal(refused.reloads, 0);
+
+    // The same save again, with the Vault back: the stored schema still names the field.
+    refuse = false;
+    const retry = await send(`${refused.url}/mcp-servers/${SERVER_ID}/config`, 'PUT', body);
+    assert.equal(retry.status, 200);
+    assert.equal(vault.has(`${SERVER_ID}:api_key`), false);
+    assert.equal(vault.get(`${SERVER_ID}:other_key`), 'fresh');
+  });
+
+  it('PUT config: a failed step puts the secret of a dropped field back', async () => {
+    const h = await start();
+    const res = await send(`${h.url}/mcp-servers/${SERVER_ID}/config`, 'PUT', { schema: [] });
+    assert.equal(res.status, 500);
+    assert.equal(h.vault.get(`${SERVER_ID}:api_key`), 'old-secret');
+  });
+
+  describe('POST /mcp-sources with a token', () => {
+    const SOURCE = { name: 'private', url: 'http://10.0.0.5/', authKind: 'bearer', token: 't0ken' };
+
+    function sources(tokenStore: { refuse: boolean }) {
+      const rows: Array<Record<string, unknown>> = [];
+      const tokens = new Map<string, string>();
+      const options: Partial<AgentBuilderRouterOptions> = {
+        getGraphStore: () =>
+          ({
+            createMcpSource: async (input: Record<string, unknown>) => {
+              if (rows.some((row) => row['name'] === input['name'])) {
+                throw Object.assign(new Error('duplicate key'), { code: '23505' });
+              }
+              const row = { id: 'generated-by-the-database', ...input };
+              rows.push(row);
+              return row;
+            },
+          }) as never,
+        mcpSourceSecrets: {
+          getToken: async (id) => tokens.get(id),
+          setToken: async (id, value) => {
+            if (tokenStore.refuse) throw new Error('vault down');
+            tokens.set(id, value);
+          },
+          deleteToken: async (id) => {
+            tokens.delete(id);
+          },
+        },
+      };
+      return { rows, tokens, options };
+    }
+
+    it('a Vault that refuses the token answers 500 with no source stored, and the retry creates it', async () => {
+      const tokenStore = { refuse: true };
+      const { rows, tokens, options } = sources(tokenStore);
+      const h = await start(options);
+      h.failAudit.value = false;
+      const refused = await send(`${h.url}/mcp-sources`, 'POST', SOURCE);
+      assert.equal(refused.status, 500);
+      assert.deepEqual(rows, []);
+      assert.deepEqual(h.audits, []);
+
+      tokenStore.refuse = false;
+      const retry = await send(`${h.url}/mcp-sources`, 'POST', SOURCE);
+      assert.equal(retry.status, 200);
+      const created = (await retry.json()) as { id: string; hasToken: boolean };
+      assert.equal(created.hasToken, true);
+      assert.equal(rows.length, 1);
+      assert.equal(tokens.get(created.id), 't0ken', 'the token sits under the id the row got');
+    });
+
+    it('a failed step removes the token again', async () => {
+      const { tokens, options } = sources({ refuse: false });
+      const h = await start(options);
+      const res = await send(`${h.url}/mcp-sources`, 'POST', SOURCE);
+      assert.equal(res.status, 500);
+      assert.equal(tokens.size, 0);
+    });
+  });
+
   it('PUT /mcp-oauth-clients: a client row that cannot be written runs the Vault compensation', async () => {
     let restored = 0;
     const h = await start({
       mcpOAuth: {
+        withClientLock: createKeyedMutex(),
         stageManualClientSecret: async () => ({
           secretRef: 'ref',
           restore: async () => {
@@ -384,6 +532,7 @@ describe('ADR 0482 · MCP Control Center steps', () => {
     let rows = 0;
     const h = await start({
       mcpOAuth: {
+        withClientLock: createKeyedMutex(),
         stageManualClientSecret: async (_issuer: string, next: string) => {
           const previous = secret.value;
           secret.value = next;
@@ -419,6 +568,7 @@ describe('ADR 0482 · MCP Control Center steps', () => {
     let restored = 0;
     const h = await start({
       mcpOAuth: {
+        withClientLock: createKeyedMutex(),
         stageManualClientSecret: async () => ({
           secretRef: 'ref',
           restore: async () => {

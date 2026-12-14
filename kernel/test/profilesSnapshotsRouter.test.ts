@@ -13,6 +13,7 @@ import { DraftStore } from '../src/plugins/builder/draftStore.js';
 import { InMemoryInstalledRegistry } from '../src/plugins/installedRegistry.js';
 import type { PluginCatalog } from '../src/plugins/manifestLoader.js';
 import { createProfilesRouter } from '../src/routes/profiles.js';
+import { renderSnapshotsAdminUi } from '../src/profileSnapshots/adminUiSnapshots.js';
 import type {
   AssetDiff,
   CreateSnapshotInput,
@@ -983,4 +984,36 @@ describe('/api/v1/profiles/:id/snapshot[s] routes', () => {
   // typecheck's perspective; kept available in case follow-up tests want
   // direct instanceof checks against the route's error mapper.
   void SnapshotValidationError;
+});
+
+describe('snapshot admin page — rollback notice', () => {
+  // The page's script is inline; its notice function is taken from the
+  // rendered page and run as the browser would run it.
+  function rollbackNotice(result: Record<string, unknown>): { warning: boolean; text: string } {
+    const html = renderSnapshotsAdminUi('production');
+    const source = /function rollbackNotice\(result\) \{[\s\S]*?\n {2}\}\n/.exec(html)?.[0];
+    assert.ok(source, 'the page defines rollbackNotice');
+    const fn = new Function(`${source}; return rollbackNotice;`)() as (r: unknown) => {
+      warning: boolean;
+      text: string;
+    };
+    return fn(result);
+  }
+
+  it('reports a complete rollback as rolled back', () => {
+    const notice = rollbackNotice({ diverged_assets: ['agent.md', 'knowledge/a.md'] });
+    assert.deepEqual(notice, { warning: false, text: 'Rolled back · 2 asset(s) restored' });
+  });
+
+  it('warns when the live files were restored but the draft was not', () => {
+    const notice = rollbackNotice({ diverged_assets: ['agent.md'], draft_restore_failed: true });
+    assert.equal(notice.warning, true);
+    assert.match(notice.text, /^Partly rolled back/);
+    assert.match(notice.text, /draft was not restored/);
+  });
+
+  it('shows the notice the rollback answer asks for', () => {
+    const html = renderSnapshotsAdminUi('production');
+    assert.match(html, /const notice = rollbackNotice\(result\);\s+toast\(notice\.text, notice\.warning/);
+  });
 });

@@ -169,9 +169,29 @@ else the channel's default bot; later joiners per AGT-108; how = `bound`. The ro
 `roomAccess: { status, covered, notCovered, detail? }`. It ends when the binding is removed or names
 another agent; invitation access in the room is independent. A binding still routes only to an
 agent the sender may use; covered people count there. No backfill for existing bindings. The binding change itself
-(delete, insert and its `channel.binding_change` audit row) commits in one transaction (ADR 0482); room access and
-the registry reload run after the commit, and a failed write answers 500 with the previous binding in place.
-*Source: ADR 0389 item 12.*
+(delete, insert, its `channel.binding_change` audit row and the end of the access a removed binding gave) commits in
+one transaction (ADR 0482) on every route that removes a binding: `PUT`/`DELETE /api/v1/admin/channels/binding`,
+`PUT /api/v1/admin/agents/:slug/bindings` and the canvas line. A step that changes a channel key holds a
+transaction-scoped advisory lock on the key (`ConfigStore.lockChannelKey`), so a second change of the same key waits;
+audit row and room cleanup name the agent of the row the delete removed, and the agent's bindings route removes a key
+only while it still names that agent. The room-access index reload, the registry reload and the access a new binding
+gives run after the commit; a failed write answers 500 with the previous binding and its access in place.
+*Source: ADR 0389 item 12; ADR 0034; ADR 0482.*
+Tested by: `test/adminChannelsBindingRoomAccess.test.ts` › clear, DELETE and rebind: a room access that cannot be ended fails the request and keeps the binding · audit row and room cleanup name the agent of the removed row, not one read before the step
+Tested by: `test/channelBindingStep.pg.test.ts` › a second step on the same channel key waits for the first and removes the binding that one committed
+Tested by: `test/agentBuilderTransaction.test.ts` › the access ends for the agent the removed row named, and its index reloads before the registry
+
+<a id="agt-157"></a>**AGT-157** — A write of an agent's settings compares against the row it replaces. Inside its
+step the route takes the agent's row (`SELECT … FOR UPDATE`, or the revision claim) and then reads the agent on the
+step's connection; the audit row's `before` and the "nothing changed" check that skips the audit row use that read,
+never the row the route read before the step. This holds for `PATCH /api/v1/admin/agents/:slug` and for `PUT`
+`context-memory`, `agent-to-agent`, `fast-lane`, `upload-ingest`, `auto-memory`, `area`, `model-policy` and
+`PUT`/`DELETE peer-channels/…`; `PUT …/bindings` reads the agent's bindings after it took the row and uses that one
+read for the channel-type check, the removals and the "new for this agent" decision. Checks that answer 4xx before
+the step (blueprint limits, the shared-memory confirmation, end of service on disable) still use the earlier read.
+*Source: ADR 0277; ADR 0482.*
+Tested by: `test/adminAgentsTransaction.test.ts` › PUT fast-lane: a value a concurrent request changed in between is audited, not taken for unchanged · PATCH: name and status `before` come from the row the step replaces · clears a binding a concurrent request added after the route could have read the set
+Tested by: `test/agentAdminTransaction.pg.test.ts` › a step that takes the agent's row reads what the step before it committed
 
 ## Accepted residual risks
 

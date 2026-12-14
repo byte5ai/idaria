@@ -1193,7 +1193,10 @@ export class InstallService {
    *  `install.write_failed` before the plugin is stopped or anything outside
    *  Postgres is touched, so a retry starts from the installed plugin. The
    *  stop, the vault purge, the sandbox, the templates and the registry file
-   *  follow the commit; their failures are logged, as before. */
+   *  follow the commit. Failures of the first four are logged; a registry
+   *  entry that cannot be removed throws `install.registry_write_failed`,
+   *  because the plugin is then still installed and the uninstall can be
+   *  repeated. */
   private async removeInstalled(
     agentId: string,
     recordInStep?: (tx: Transaction | undefined) => Promise<void>,
@@ -1245,7 +1248,22 @@ export class InstallService {
     await this.deps.tearDownPluginSandbox?.(agentId, 'uninstall');
     // #478 — contributed workflow templates leave the catalog with the plugin.
     this.deps.conductorTemplates?.()?.unregisterPluginTemplates(agentId);
-    await this.deps.registry.remove(agentId);
+    try {
+      await this.deps.registry.remove(agentId);
+    } catch (err) {
+      // The purge above is committed and the plugin is stopped, but it is
+      // still installed. Said as such, so the caller neither reports an
+      // uninstall nor an unknown failure; a second uninstall finishes it.
+      console.error(
+        `[install] removing the registry entry of ${agentId} failed — its grants are removed and it is stopped, but it is still installed:`,
+        err instanceof Error ? err.message : err,
+      );
+      throw new InstallError(
+        'install.registry_write_failed',
+        `'${agentId}' was stopped and its grants were removed, but its registry entry could not be removed — it is still installed; uninstall it again to finish`,
+        500,
+      );
+    }
   }
 
   /**

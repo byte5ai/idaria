@@ -99,6 +99,7 @@ describe('admin consultation router — one step per change (ADR 0482)', () => {
   /** What the store's in-memory readership snapshot holds. */
   let snapshot: string[] = [];
   let auditFails = false;
+  let refreshFails = false;
   let brokerRefreshes = 0;
 
   before(async () => {
@@ -146,13 +147,16 @@ describe('admin consultation router — one step per change (ADR 0482)', () => {
         } as never,
         discretionStore: {
           listReaderships: async () => [],
+          readershipForChange: async () => undefined,
           upsertReadership: async (integration: string) => {
             readers = [...readers, integration];
             return { integration, declaration: { sensitivity: 'internal' } };
           },
           deleteReadership: async () => true,
           refreshReaderships: async () => {
+            if (refreshFails) return false;
             snapshot = [...readers];
+            return true;
           },
         } as never,
         refreshBroker: async () => {
@@ -218,5 +222,13 @@ describe('admin consultation router — one step per change (ADR 0482)', () => {
     const res = await send('PUT', '/discretion/readerships/odoo', { readers: { kind: 'everyone' } });
     assert.equal(res.status, 200);
     assert.deepEqual(snapshot, ['odoo']);
+  });
+
+  it('readership: a refresh that could not read does not turn the committed change into an error', async () => {
+    refreshFails = true;
+    const res = await send('PUT', '/discretion/readerships/jira', { readers: { kind: 'everyone' } });
+    refreshFails = false;
+    assert.equal(res.status, 200);
+    assert.ok(readers.includes('jira'), 'the change is committed');
   });
 });

@@ -333,6 +333,37 @@ describe('PATCH /api/v1/builder/drafts/:id/slot', () => {
     assert.equal(app.rebuilds.length, 1);
   });
 
+  it('keeps a slot another save wrote between the load and the write, and audits its own slot', async () => {
+    app = await createTestApp();
+    const store = app.draftStore;
+    const load = store.load.bind(store);
+    let raced = false;
+    // Another save of a different slot lands right after this request's load.
+    store.load = async (email, id) => {
+      const draft = await load(email, id);
+      if (draft && !raced) {
+        raced = true;
+        await store.update(email, id, { slots: { ...draft.slots, 'other-slot': 'kept();' } });
+      }
+      return draft;
+    };
+    const result = await patchJson(
+      app.baseUrl,
+      `/api/v1/builder/drafts/${app.draftId}/slot`,
+      { slotKey: 'activate-body', source: 'init();' },
+    );
+    assert.equal(result.status, 200);
+    assert.ok(raced);
+
+    const reloaded = await app.draftStore.load(app.userEmail, app.draftId);
+    assert.deepEqual(reloaded?.slots, { 'other-slot': 'kept();', 'activate-body': 'init();' });
+    const { events } = await app.draftStore.listAudit(app.userEmail, app.draftId);
+    assert.deepEqual(
+      events.filter((e) => e.action === 'slot_edited').map((e) => e.details['slotKey']),
+      ['activate-body'],
+    );
+  });
+
   it('rejects invalid slotKey', async () => {
     app = await createTestApp();
     const result = await patchJson(

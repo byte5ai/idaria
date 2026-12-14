@@ -41,7 +41,7 @@ export interface AdminConsultationRouterOptions {
   >;
   readonly discretionStore: Pick<
     DiscretionStore,
-    'listReaderships' | 'upsertReadership' | 'deleteReadership' | 'refreshReaderships'
+    'listReaderships' | 'readershipForChange' | 'upsertReadership' | 'deleteReadership' | 'refreshReaderships'
   >;
   /** Re-read the broker's offering snapshot after a change. */
   readonly refreshBroker: () => Promise<void>;
@@ -116,10 +116,18 @@ export function createAdminConsultationRouter(options: AdminConsultationRouterOp
   /**
    * ADR 0482 — a readership written in a step is not in the store's snapshot
    * yet: refresh it after the commit and before the answer (without a step
-   * the store's write refreshed it already).
+   * the store's write refreshed it already). The change is committed either
+   * way, so a refresh that could not read is not an error of the request: the
+   * store then treats the integration as not loaded (fail closed) until a
+   * read succeeds.
    */
-  const refreshReaderships = async (): Promise<void> => {
-    if (options.transaction) await options.discretionStore.refreshReaderships();
+  const refreshReaderships = async (integration: string): Promise<void> => {
+    if (!options.transaction) return;
+    if (!(await options.discretionStore.refreshReaderships(integration))) {
+      console.warn(
+        `[discretion] the readership of ${integration} was changed but could not be re-read; it fails closed until it can`,
+      );
+    }
   };
 
   const refresh = async (): Promise<void> => {
@@ -216,7 +224,8 @@ export function createAdminConsultationRouter(options: AdminConsultationRouterOp
         return;
       }
       const after = await step(async (tx) => {
-        const before = await options.consultationStore.getSwitches(agent.id, tx);
+        // The agent's row is locked before `before` is read.
+        const before = await options.consultationStore.getSwitches(agent.id, tx, true);
         const now = await options.consultationStore.setSwitches(agent.id, body, tx);
         await recordAudit({
           actor: auditActorFromRequest(req),
@@ -362,7 +371,7 @@ export function createAdminConsultationRouter(options: AdminConsultationRouterOp
       // ADR 0482 — the row and its audit row: one step; the store's
       // snapshot is refreshed after the commit, before the answer.
       const row = await step(async (tx) => {
-        const before = (await options.discretionStore.listReaderships(tx)).find((r) => r.integration === integration);
+        const before = await options.discretionStore.readershipForChange(integration, tx);
         const written = await options.discretionStore.upsertReadership(
           integration,
           body.readers.kind === 'everyone'
@@ -380,7 +389,7 @@ export function createAdminConsultationRouter(options: AdminConsultationRouterOp
         }, tx);
         return written;
       });
-      await refreshReaderships();
+      await refreshReaderships(integration);
       res.json({ integration, ...row.declaration });
     } catch (err) {
       fail(res, err);
@@ -395,7 +404,7 @@ export function createAdminConsultationRouter(options: AdminConsultationRouterOp
         return;
       }
       const found = await step(async (tx) => {
-        const before = (await options.discretionStore.listReaderships(tx)).find((r) => r.integration === integration);
+        const before = await options.discretionStore.readershipForChange(integration, tx);
         if (!before) return false;
         await options.discretionStore.deleteReadership(integration, tx);
         await recordAudit({
@@ -411,7 +420,7 @@ export function createAdminConsultationRouter(options: AdminConsultationRouterOp
         res.status(404).json({ error: 'not_found' });
         return;
       }
-      await refreshReaderships();
+      await refreshReaderships(integration);
       res.json({ ok: true });
     } catch (err) {
       fail(res, err);

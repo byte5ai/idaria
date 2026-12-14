@@ -4,9 +4,11 @@
  * flow audit. Implements the agent runtime's `DiscretionPort`.
  *
  * Declarations are read on every tool call, so they are served from a
- * snapshot refreshed every few seconds and after every administrator write; a
- * failing refresh keeps the last snapshot. The audit is fire-and-forget and
- * never receives content: label ids and violation codes only.
+ * snapshot refreshed every few seconds and after every administrator write. A
+ * failing periodic refresh keeps the last snapshot; a failing refresh after a
+ * write makes the written integration count as not loaded (fail closed) until
+ * a read succeeds. The audit is fire-and-forget and never receives content:
+ * label ids and violation codes only.
  */
 
 import type { Pool } from 'pg';
@@ -102,7 +104,7 @@ export class DiscretionStore implements DiscretionPort {
   private snapshot = new Map<string, IntegrationDeclaration>();
   private snapshotAt = 0;
   private loaded = false;
-  private refreshing: Promise<void> | undefined;
+  private refreshing: Promise<unknown> | undefined;
 
   constructor(
     private readonly poolRef: Pool | (() => Pool | undefined),
@@ -135,16 +137,19 @@ export class DiscretionStore implements DiscretionPort {
     return typeof this.poolRef === 'function' ? this.poolRef() : this.poolRef;
   }
 
-  private async refresh(): Promise<void> {
+  /** Whether a fresh snapshot was published. */
+  private async refresh(): Promise<boolean> {
     const pool = this.pool;
-    if (!pool) return;
+    if (!pool) return false;
     try {
       const rows = await this.listReaderships();
       this.snapshot = new Map(rows.map((r) => [r.integration, r.declaration]));
       this.snapshotAt = Date.now();
       this.loaded = true;
+      return true;
     } catch (err) {
       this.log(`[discretion] declaration refresh failed, keeping the last snapshot: ${String(err)}`);
+      return false;
     }
   }
 
@@ -263,6 +268,29 @@ export class DiscretionStore implements DiscretionPort {
 
   // ── administrator API ──────────────────────────────────────────────────────
 
+  /**
+   * The integration's row, for the `before` of a change. Inside a step the
+   * integration's key is locked first, until the step ends: a concurrent
+   * change of the same integration waits here and then reads what this step
+   * committed. A lock on the key rather than the row, because a first
+   * declaration has no row yet; transaction-scoped (safe behind a
+   * transaction pooler).
+   */
+  async readershipForChange(integration: string, tx?: Transaction): Promise<IntegrationReadershipRow | undefined> {
+    const pool = this.pool;
+    if (!pool) return undefined;
+    if (tx) {
+      await tx.db.query("SELECT pg_advisory_xact_lock(hashtextextended('integration-readership:' || $1, 0))", [
+        integration,
+      ]);
+    }
+    const { rows } = await (tx?.db ?? pool).query<ReadershipDbRow>(
+      'SELECT * FROM integration_readerships WHERE integration = $1',
+      [integration],
+    );
+    return rows[0] ? mapReadership(rows[0]) : undefined;
+  }
+
   async listReaderships(tx?: Transaction): Promise<IntegrationReadershipRow[]> {
     const pool = this.pool;
     if (!pool) return [];
@@ -301,7 +329,7 @@ export class DiscretionStore implements DiscretionPort {
         actor,
       ],
     );
-    if (!tx) await this.refresh();
+    if (!tx) await this.refreshReaderships(integration);
     return mapReadership(rows[0] as ReadershipDbRow);
   }
 
@@ -311,7 +339,7 @@ export class DiscretionStore implements DiscretionPort {
     const { rowCount } = await (tx?.db ?? pool).query('DELETE FROM integration_readerships WHERE integration = $1', [
       integration,
     ]);
-    if (!tx) await this.refresh();
+    if (!tx) await this.refreshReaderships(integration);
     return (rowCount ?? 0) > 0;
   }
 
@@ -320,9 +348,21 @@ export class DiscretionStore implements DiscretionPort {
    * a step (`tx` handed to upsert/delete) is not refreshed there: the caller
    * awaits this once the step has committed, before it answers, so no turn
    * after the answer reads the old readership. Without `tx` the write
-   * refreshes itself, as before.
+   * refreshes itself.
+   *
+   * Returns whether a fresh snapshot was published. When the read failed,
+   * the committed change of `integration` is not in the snapshot: that
+   * integration then counts as not loaded (restricted, readable by nobody,
+   * accepting nothing) instead of by its old declaration, and the next
+   * `declarationOf` waits for a fresh read.
    */
-  async refreshReaderships(): Promise<void> {
-    await this.refresh();
+  async refreshReaderships(integration?: string): Promise<boolean> {
+    if (await this.refresh()) return true;
+    if (integration !== undefined) {
+      this.snapshot.set(integration, NOT_LOADED);
+      this.snapshotAt = 0;
+      this.log(`[discretion] ${integration} counts as not loaded until its declaration can be read again`);
+    }
+    return false;
   }
 }

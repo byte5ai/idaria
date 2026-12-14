@@ -1873,4 +1873,111 @@ describe('McpOAuthService — a manual client secret ahead of its row', () => {
     assert.equal(none.secretRef, null);
     assert.equal(secrets.size, 0);
   });
+
+  it('the compensation of a failed save leaves the secret of a registration on Connect alone', async () => {
+    const { McpOAuthService } = await import('../src/services/mcpOAuthService.js');
+    const secrets = new Map<string, string>();
+    const vault = {
+      get: async (_ns: string, key: string) => secrets.get(key),
+      set: async (_ns: string, key: string, value: string) => {
+        secrets.set(key, value);
+      },
+      deleteKey: async (_ns: string, key: string) => {
+        secrets.delete(key);
+      },
+    } as never;
+    let stored: Record<string, unknown> | undefined;
+    const graph = {
+      getMcpOAuthClient: async () => stored,
+      upsertMcpOAuthClient: async (row: Record<string, unknown>) => {
+        stored = row;
+      },
+      createMcpOAuthFlow: async () => {},
+    } as never;
+    const dcrAs = { ...AS, registrationEndpoint: 'https://as.example/register' };
+    const svc = new McpOAuthService({
+      graph,
+      vault,
+      redirectUri: 'https://host/cb',
+      discovery: discoveryFor(dcrAs),
+      client: {
+        registerClient: async () => ({ clientId: 'dcr-cid', clientSecret: 'dcr-secret' }),
+        ...AUTHORIZE_STUB,
+      } as never,
+    });
+
+    let stagedReached: () => void = () => undefined;
+    const staged = new Promise<void>((resolve) => {
+      stagedReached = resolve;
+    });
+    let failStep: () => void = () => undefined;
+    const stepFails = new Promise<void>((resolve) => {
+      failStep = resolve;
+    });
+    // The administrator's save as the route runs it: secret, step, compensation.
+    const save = svc.withClientLock(AS.issuer, async () => {
+      const { restore } = await svc.stageManualClientSecret(AS.issuer, 'manual-secret');
+      stagedReached();
+      await stepFails;
+      await restore();
+    });
+    await staged;
+    const connect = svc.beginAuthorization(SERVER_ROW, 'u');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    failStep();
+    await save;
+    const { authorizeUrl } = await connect;
+
+    assert.ok(authorizeUrl.includes('client_id=dcr-cid'), authorizeUrl);
+    assert.equal(stored?.['registeredVia'], 'dcr');
+    assert.equal(secrets.get(String(stored?.['clientSecretRef'])), 'dcr-secret');
+  });
+
+  it('a Connect that waited for a save uses the client the save stored', async () => {
+    const { McpOAuthService } = await import('../src/services/mcpOAuthService.js');
+    let stored: Record<string, unknown> | undefined;
+    let registrations = 0;
+    const graph = {
+      getMcpOAuthClient: async () => stored,
+      upsertMcpOAuthClient: async (row: Record<string, unknown>) => {
+        stored = row;
+      },
+      createMcpOAuthFlow: async () => {},
+    } as never;
+    const svc = new McpOAuthService({
+      graph,
+      vault: { get: async () => undefined, set: async () => {}, deleteKey: async () => {} } as never,
+      redirectUri: 'https://host/cb',
+      discovery: discoveryFor({ ...AS, registrationEndpoint: 'https://as.example/register' }),
+      client: {
+        registerClient: async () => {
+          registrations += 1;
+          return { clientId: 'dcr-cid', clientSecret: null };
+        },
+        ...AUTHORIZE_STUB,
+      } as never,
+    });
+    let saveStarted: () => void = () => undefined;
+    const started = new Promise<void>((resolve) => {
+      saveStarted = resolve;
+    });
+    let commit: () => void = () => undefined;
+    const committed = new Promise<void>((resolve) => {
+      commit = resolve;
+    });
+    const save = svc.withClientLock(AS.issuer, async () => {
+      saveStarted();
+      await committed;
+      await svc.setManualClient(AS.issuer, 'manual-cid', null);
+    });
+    await started;
+    const connect = svc.beginAuthorization(SERVER_ROW, 'u');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    commit();
+    await save;
+    const { authorizeUrl } = await connect;
+    assert.ok(authorizeUrl.includes('client_id=manual-cid'), authorizeUrl);
+    assert.equal(registrations, 0);
+    assert.equal(stored?.['registeredVia'], 'manual');
+  });
 });

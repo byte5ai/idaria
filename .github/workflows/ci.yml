@@ -739,7 +739,7 @@ jobs:
           # 990 → 1218: the count a fresh run printed (ran=1218 skipped=0) with
           # the ADR 0482 step suites (admin, agent, graph-store, channel-binding,
           # Conductor, memory and public-MCP steps on real Postgres).
-          PG_TEST_FLOOR: '1218'
+          PG_TEST_FLOOR: '1232'
         run: |
           set -euo pipefail
           shopt -s nullglob

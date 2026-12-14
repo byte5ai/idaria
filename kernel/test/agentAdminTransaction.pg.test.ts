@@ -23,6 +23,8 @@ import { ConfigStore, ConfigValidationError } from '../packages/harness-agent-ru
 import { applyCoreMigrations } from '../packages/harness-agent-runtime/src/registry/migrator.js';
 import { AgentTeamStore } from '../src/agentTeams/agentTeamStore.js';
 import { PostgresDirectMessageGrantStore } from '../src/channels/adminDirectSend/grantStore.js';
+import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
+import { ConsultationStore } from '../src/consultation/consultationStore.js';
 import { DiscretionStore } from '../src/discretion/discretionStore.js';
 import { ExecutionScopeStore } from '../src/execution/scopeStore.js';
 import { createAdminConsultationRouter } from '../src/routes/adminConsultation.js';
@@ -93,6 +95,35 @@ describe('agent administration stores in one step (pg, ADR 0482)', { skip: !pgAv
     assert.equal((await config.configRevisions(lead)).availability, 0);
     assert.equal((await config.getAgentById(lead))?.availableToEveryone, false);
     assert.deepEqual(await config.routing.listAvailabilityPrincipals(), []);
+  });
+
+  it('a step that takes the agent\'s row reads what the step before it committed', async () => {
+    let commit!: () => void;
+    const mayCommit = new Promise<void>((done) => { commit = done; });
+    let written!: () => void;
+    const hasWritten = new Promise<void>((done) => { written = done; });
+    // The first write has changed the column and is still writing its audit row.
+    const first = withTransaction(pool, async (tx) => {
+      await config.claimConfigRevision(lead, 'fast_lane', undefined, tx);
+      await config.updateAgent(lead, { fastLane: false }, tx);
+      written();
+      await mayCommit;
+    });
+    await hasWritten;
+    // What a route reads before its step: the value the first write replaces.
+    assert.notEqual((await config.getAgentById(lead))?.fastLane, false);
+
+    let seen: boolean | undefined;
+    const second = withTransaction(pool, async (tx) => {
+      await config.lockAgentRows([lead], tx);
+      seen = (await config.getAgentById(lead, tx))?.fastLane;
+    });
+    await new Promise((done) => setTimeout(done, 200));
+    assert.equal(seen, undefined, 'the second step waits for the row');
+    commit();
+    await Promise.all([first, second]);
+    assert.equal(seen, false);
+    await config.updateAgent(lead, { fastLane: true });
   });
 
   it('a channel binding owned by another agent is refused without aborting the step', async () => {
@@ -185,6 +216,146 @@ describe('agent administration stores in one step (pg, ADR 0482)', { skip: !pgAv
       assert.equal(await discretion.declarationOf('odoo'), undefined);
     } finally {
       server.close();
+    }
+  });
+
+  it('a readership whose refresh cannot read fails closed instead of keeping the old declaration', async () => {
+    const discretion = new DiscretionStore(pool);
+    const list = discretion.listReaderships.bind(discretion);
+    let readFails = false;
+    // The snapshot refresh reads without a step.
+    discretion.listReaderships = async (tx) => {
+      if (!tx && readFails) throw new Error('connection lost');
+      return list(tx);
+    };
+    const app = express();
+    app.use(signedInAs());
+    app.use(express.json());
+    app.use(
+      createAdminConsultationRouter({
+        getConfigStore: () => config,
+        consultationStore: {} as never,
+        discretionStore: discretion,
+        refreshBroker: async () => undefined,
+        recordAudit: async () => undefined,
+        transaction: transactionRunner(pool),
+      }),
+    );
+    const server = app.listen(0);
+    try {
+      const url = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/discretion/readerships/crm`;
+      const put = await fetch(url, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ readers: { kind: 'everyone' }, acceptsClassifications: ['hr'] }),
+      });
+      assert.equal(put.status, 200);
+      assert.deepEqual((await discretion.declarationOf('crm'))?.readership.acceptsClassifications, ['hr']);
+
+      readFails = true;
+      assert.equal((await fetch(url, { method: 'DELETE' })).status, 200, 'the delete is committed');
+      const closed = await discretion.declarationOf('crm');
+      assert.equal(closed?.sensitivity, 'restricted');
+      assert.deepEqual(closed?.readership.acceptsClassifications, [], 'the removed classification no longer passes');
+      assert.equal(closed?.readership.readers.kind, 'unknown');
+
+      readFails = false;
+      assert.equal(await discretion.declarationOf('crm'), undefined, 'the next read is fresh');
+    } finally {
+      server.close();
+      await pool.query(`DELETE FROM integration_readerships WHERE integration = 'crm'`);
+    }
+  });
+
+  it('a concurrent change waits for the first, so its audit row names the real predecessor', async () => {
+    const audits: AuditEntryInput[] = [];
+    let firstAuditReached: () => void = () => undefined;
+    let releaseFirstAudit: () => void = () => undefined;
+    let gate: Promise<void> | undefined;
+    /** The next audit write waits until released; `reached` settles when it started. */
+    const holdNextAudit = (): Promise<void> => {
+      gate = new Promise<void>((resolve) => {
+        releaseFirstAudit = resolve;
+      });
+      return new Promise<void>((resolve) => {
+        firstAuditReached = resolve;
+      });
+    };
+    const app = express();
+    app.use(signedInAs());
+    app.use(express.json());
+    app.use(
+      createAdminConsultationRouter({
+        getConfigStore: () => config,
+        consultationStore: new ConsultationStore(pool),
+        discretionStore: new DiscretionStore(pool),
+        refreshBroker: async () => undefined,
+        recordAudit: async (entry) => {
+          const held = gate;
+          gate = undefined;
+          if (held) {
+            firstAuditReached();
+            await held;
+          }
+          audits.push(entry);
+        },
+        transaction: transactionRunner(pool),
+      }),
+    );
+    const server = app.listen(0);
+    const base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+    const put = (path: string, body: object): Promise<Response> =>
+      fetch(`${base}${path}`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    /** `first` waits at its audit row while `second` arrives; returns the audit rows in commit order. */
+    const race = async (path: string, first: object, second: object): Promise<AuditEntryInput[]> => {
+      audits.length = 0;
+      const reached = holdNextAudit();
+      const one = put(path, first);
+      await reached;
+      const two = put(path, second);
+      await new Promise((r) => setTimeout(r, 150));
+      releaseFirstAudit();
+      assert.equal((await one).status, 200);
+      assert.equal((await two).status, 200);
+      return [...audits];
+    };
+    try {
+      await pool.query('UPDATE agents SET consultable = false, may_consult = false');
+      const switches = await race('/agents/lead/consultation', { consultable: true }, { mayConsult: true });
+      assert.deepEqual(switches.map((a) => a.before), [
+        { consultable: false, mayConsult: false },
+        { consultable: true, mayConsult: false },
+      ]);
+      assert.deepEqual(switches[1]?.after, { consultable: true, mayConsult: true });
+
+      // The first grant of a pair has no row to lock.
+      const grants = await race(
+        '/agents/lead/consultation/grants/member',
+        { maxCallsPerDay: 5 },
+        { maxCallsPerTurn: 3 },
+      );
+      // Each grant change is audited on both agents.
+      assert.equal(grants.length, 4);
+      assert.equal(grants[0]?.before, null);
+      assert.equal((grants[2]?.before as { maxCallsPerDay?: number } | null)?.maxCallsPerDay, 5);
+      assert.equal((grants[2]?.after as { maxCallsPerTurn?: number }).maxCallsPerTurn, 3);
+
+      const readerships = await race(
+        '/discretion/readerships/erp',
+        { sensitivity: 'restricted', readers: { kind: 'everyone' } },
+        { sensitivity: 'internal', readers: { kind: 'everyone' } },
+      );
+      assert.equal(readerships[0]?.before, null);
+      assert.equal((readerships[1]?.before as { sensitivity?: string } | null)?.sensitivity, 'restricted');
+    } finally {
+      server.close();
+      await pool.query('DELETE FROM agent_consultation_grants');
+      await pool.query(`DELETE FROM integration_readerships WHERE integration = 'erp'`);
+      await pool.query('UPDATE agents SET consultable = false, may_consult = false');
     }
   });
 

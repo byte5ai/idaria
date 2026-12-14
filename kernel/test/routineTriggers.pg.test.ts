@@ -241,6 +241,45 @@ describe('#2082 routines as triggers (pg)', { skip: !pgAvailable }, () => {
     assert.equal(await triggerOf(routine.id), undefined, 'an expired trigger is deleted');
   });
 
+  it('a deadline cleared after the sweep read it does not pause the routine or end its trigger', async () => {
+    const routine = await create('Quartalsbericht');
+    const t = await waitFor(() => triggerOf(routine.id), 'the routine trigger');
+    clock = new Date(t.until.getTime() + 60_000);
+
+    // A resume commits between the sweep's read of the deadline and its
+    // expiry update: the row stays active and its deadline is cleared.
+    const racing = createRoutineTriggerScheduler({
+      service: () => wiring.service,
+      routines: () => ({
+        get: (id) => store.get(id),
+        setUntil: (id, until) => store.setUntil(id, until),
+        markExpired: (id, message, observedUntil) => store.markExpired(id, message, observedUntil),
+        markRenewalAsked: (id, at) => store.markRenewalAsked(id, at),
+        listActiveEndingBefore: async (before) => {
+          const rows = await store.listActiveEndingBefore(before);
+          await store.setUntil(routine.id, null);
+          return rows;
+        },
+      }),
+      resolveAgent: () => ({ ok: true, agent: { id: agentId, slug: 'erika' } }),
+      askOwner: async () => undefined,
+      limits: () => DEFAULT_TRIGGER_LIMITS,
+      now: () => clock,
+      log: () => undefined,
+    });
+    await racing.sweep();
+    const row = await store.get(routine.id);
+    assert.equal(row?.status, 'active', 'the resumed routine goes on');
+    assert.equal(row?.lastRunError ?? null, null);
+    assert.ok(await triggerOf(routine.id), 'its trigger is not ended');
+
+    // A deadline that is still the one the sweep read expires as before.
+    await store.setUntil(routine.id, t.until);
+    await scheduler.sweep();
+    assert.equal((await store.get(routine.id))?.status, 'paused');
+    assert.equal(await triggerOf(routine.id), undefined);
+  });
+
   it('an armed routine whose trigger ended gets it back on the next sweep', async () => {
     const routine = await create('Wochenplan');
     const t = await waitFor(() => triggerOf(routine.id), 'the routine trigger');

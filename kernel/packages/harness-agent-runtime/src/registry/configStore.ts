@@ -1272,6 +1272,7 @@ export class ConfigStore {
     // ADR 0482 — `ON CONFLICT DO NOTHING`, not a caught unique violation: a
     // failed statement would abort the step `tx` belongs to, and the caller's
     // look-up of the binding's owner could not run on it any more.
+    if (tx) await this.lockChannelKey(input.channelType, input.channelKey, tx);
     const { rows } = await (tx?.db ?? this.pool).query<ChannelBindingDbRow>(
       `INSERT INTO channel_bindings (channel_type, channel_key, agent_id)
        VALUES ($1, $2, $3)
@@ -1288,17 +1289,43 @@ export class ConfigStore {
     return mapBinding(row);
   }
 
-  /** With `tx` the delete joins the caller's step (ADR 0482). */
+  /**
+   * Serialize the steps that change the binding of one channel key: the
+   * second step waits here until the first has committed or rolled back, so
+   * what it reads and removes afterwards is the committed binding. Held to the
+   * end of the step. `createChannelBinding` and `removeChannelBinding` take it
+   * themselves; a step that reads the binding before it decides takes it
+   * first.
+   */
+  async lockChannelKey(channelType: string, channelKey: string, tx: StepTransaction): Promise<void> {
+    await tx.db.query(
+      `SELECT pg_advisory_xact_lock(hashtextextended('channel_binding:' || $1::text || ':' || $2::text, 0))`,
+      [channelType, channelKey],
+    );
+  }
+
+  /**
+   * With `tx` the delete joins the caller's step (ADR 0482). Returns the row
+   * it removed, or `undefined` when the key had no binding: the audit row and
+   * the room cleanup of the step name the agent of this row, not one read
+   * earlier. `only.ofAgent` removes the binding only while it names that
+   * agent; a key that names another agent by now is left alone.
+   */
   async removeChannelBinding(
     channelType: string,
     channelKey: string,
     tx?: StepTransaction,
-  ): Promise<void> {
-    await (tx?.db ?? this.pool).query(
+    only?: { readonly ofAgent: string },
+  ): Promise<ChannelBindingRow | undefined> {
+    if (tx) await this.lockChannelKey(channelType, channelKey, tx);
+    const { rows } = await (tx?.db ?? this.pool).query<ChannelBindingDbRow>(
       `DELETE FROM channel_bindings
-       WHERE channel_type = $1 AND channel_key = $2`,
-      [channelType, channelKey],
+       WHERE channel_type = $1 AND channel_key = $2
+         AND ($3::uuid IS NULL OR agent_id = $3::uuid)
+       RETURNING *`,
+      [channelType, channelKey, only?.ofAgent ?? null],
     );
+    return rows[0] ? mapBinding(rows[0]) : undefined;
   }
 
   // ── bots (provisioned)  ─────────────────────────────

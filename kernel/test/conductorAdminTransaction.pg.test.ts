@@ -111,6 +111,46 @@ describe('Conductor admin steps commit together (pg, ADR 0482)', { skip: !pgAvai
     assert.deepEqual(await groups.resolve(key), ['alice']);
   });
 
+  it('a step that waited for the group lock judges membership by the time after the lock', async () => {
+    const groups = new ConductorGroupStore(pool);
+    const key = `${MARK}-${randomUUID().slice(0, 8)}`;
+    await groups.createGroup({ key, label: 'G' });
+    await groups.addMember(key, 'alice');
+    await groups.addMember(key, 'bob');
+
+    // The step starts first; a later request removes alice and commits before the
+    // step reaches the group. Her assignment ends after the step's transaction began.
+    await withTransaction(pool, async (tx) => {
+      await tx.db.query('SELECT now()');
+      await groups.removeMember(key, 'alice');
+      await groups.removeMember(key, 'bob', tx);
+      assert.deepEqual(await groups.resolve(key, tx), [], 'alice is gone for the step too');
+    });
+    assert.deepEqual(await groups.resolve(key), []);
+
+    // The same order with a re-add: the closed assignment is not taken for an open one.
+    await groups.addMember(key, 'carol');
+    await withTransaction(pool, async (tx) => {
+      await tx.db.query('SELECT now()');
+      await groups.removeMember(key, 'carol');
+      await groups.addMember(key, 'carol', tx);
+      assert.deepEqual(await groups.resolve(key, tx), ['carol']);
+    });
+    assert.deepEqual(await groups.resolve(key), ['carol']);
+    const { rows } = await pool.query<{ ordered: boolean }>(
+      `SELECT bool_and(valid_to IS NULL OR valid_from <= valid_to) AS ordered
+         FROM conductor_group_members WHERE group_key = $1`,
+      [key],
+    );
+    assert.equal(rows[0]?.ordered, true);
+    const reopened = await pool.query<{ later: boolean }>(
+      `SELECT (SELECT valid_from FROM conductor_group_members WHERE group_key = $1 AND member_id = 'carol' AND valid_to IS NULL)
+              >= (SELECT max(valid_to) FROM conductor_group_members WHERE group_key = $1 AND member_id = 'carol') AS later`,
+      [key],
+    );
+    assert.equal(reopened.rows[0]?.later, true, 'the new assignment starts after the closed one ended');
+  });
+
   it('an endpoint create whose step fails leaves neither a row nor a secret', async () => {
     const store = new ConductorWebhookEndpointStore(pool, vault);
     let minted: string | undefined;
@@ -232,6 +272,165 @@ describe('Conductor admin steps commit together (pg, ADR 0482)', { skip: !pgAvai
       assert.equal(run?.cancelRequestedBy ?? null, null);
       assert.deepEqual(await new ConductorRunStore(pool).stepsForRun(runId), []);
       assert.deepEqual(ended, []);
+    });
+
+    /** A gate a store method waits at, so a test can hold one step open inside its transaction. */
+    function gate(): { reached: Promise<void>; arrive: () => void; open: () => void; opened: Promise<void> } {
+      let arrive!: () => void;
+      let open!: () => void;
+      const reached = new Promise<void>((r) => { arrive = r; });
+      const opened = new Promise<void>((r) => { open = r; });
+      return { reached, arrive, open, opened };
+    }
+
+    /** An open await whose deadline lies ahead, so no await worker on the same database expires it. */
+    async function openAwait(runId: string): Promise<string> {
+      const aw = await new ConductorAwaitStore(pool).create({
+        runId, stepId: 's1', principalKind: 'user', principalRef: 'alice', channelType: 'teams', message: 'm',
+        quorum: 'any', reminderIntervalMs: null, deadlineAt: new Date(Date.now() + 3_600_000),
+        fallbackTransitionId: null, notifyOnOpen: false,
+      });
+      return aw.id;
+    }
+
+    const awaitStatus = async (awaitId: string): Promise<string | undefined> =>
+      (await pool.query<{ status: string }>('SELECT status FROM conductor_awaits WHERE id = $1', [awaitId])).rows[0]?.status;
+
+    const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+    it('a cancel that holds the run wins over an expiry: the expiry writes nothing', async () => {
+      const { runId, workflowStore } = await waitingRun();
+      const awaitId = await openAwait(runId);
+      const held = gate();
+      // The cancel stops inside its step, after it flagged (and so locked) the run.
+      class HeldCancelStore extends ConductorRunStore {
+        override async acquireLease(...args: Parameters<ConductorRunStore['acquireLease']>): Promise<void> {
+          held.arrive();
+          await held.opened;
+          await super.acquireLease(...args);
+        }
+      }
+      const ended: string[] = [];
+      const cancel = executor(new HeldCancelStore(pool), workflowStore, ended).cancelRun(runId, 'op-1');
+      // A cancel that fails before the gate surfaces its error here instead of hanging the test.
+      await Promise.race([held.reached, cancel]);
+      const expiry = executor(new ConductorRunStore(pool), workflowStore, ended).expireAwait(awaitId);
+      // No query of the test itself while the cancel is held: it could queue behind
+      // another session's table lock that in turn waits for the held transaction.
+      await pause(200);
+      held.open();
+      assert.equal((await cancel).status, 'cancelled');
+      await expiry;
+
+      const store = new ConductorRunStore(pool);
+      assert.equal((await store.get(runId))?.status, 'cancelled');
+      assert.equal(await awaitStatus(awaitId), 'cancelled');
+      const steps = await store.stepsForRun(runId);
+      assert.deepEqual(steps.map((s) => (s.actor as { kind?: string } | null)?.kind), ['admin_cancel']);
+      assert.deepEqual(ended, ['cancelled']);
+    });
+
+    it('an expiry that holds the run wins over a cancel: the cancel finds the run ended', async () => {
+      const { runId, workflowStore } = await waitingRun();
+      const awaitId = await openAwait(runId);
+      const held = gate();
+      // The expiry stops inside its step, right before its step row.
+      class HeldExpiryStore extends ConductorRunStore {
+        override async recordStepAndAdvance(...args: Parameters<ConductorRunStore['recordStepAndAdvance']>): Promise<void> {
+          held.arrive();
+          await held.opened;
+          await super.recordStepAndAdvance(...args);
+        }
+      }
+      const ended: string[] = [];
+      const expiry = executor(new HeldExpiryStore(pool), workflowStore, ended).expireAwait(awaitId);
+      await Promise.race([held.reached, expiry]);
+      const cancel = executor(new ConductorRunStore(pool), workflowStore, ended).cancelRun(runId, 'op-1');
+      const cancelled = assert.rejects(cancel, /already failed/);
+      await pause(200);
+      held.open();
+      await expiry;
+      await cancelled;
+
+      const store = new ConductorRunStore(pool);
+      const run = await store.get(runId);
+      assert.equal(run?.status, 'failed');
+      assert.equal(run?.cancelRequestedBy ?? null, null);
+      assert.equal(await awaitStatus(awaitId), 'timed_out');
+      assert.equal((await store.stepsForRun(runId)).length, 1);
+      assert.deepEqual(ended, ['failed']);
+    });
+
+    it('an expiry whose step record fails leaves the await open for the next tick', async () => {
+      const { runId, workflowStore } = await waitingRun();
+      const awaitId = await openAwait(runId);
+      class FailingRunStore extends ConductorRunStore {
+        override async recordStepAndAdvance(...args: Parameters<ConductorRunStore['recordStepAndAdvance']>): Promise<void> {
+          await super.recordStepAndAdvance(...args);
+          boom();
+        }
+      }
+      const ended: string[] = [];
+      await assert.rejects(executor(new FailingRunStore(pool), workflowStore, ended).expireAwait(awaitId), /audit write failed/);
+      assert.equal(await awaitStatus(awaitId), 'waiting');
+      assert.equal((await new ConductorRunStore(pool).get(runId))?.status, 'waiting');
+      assert.deepEqual(ended, []);
+
+      await executor(new ConductorRunStore(pool), workflowStore, ended).expireAwait(awaitId);
+      assert.equal(await awaitStatus(awaitId), 'timed_out');
+      assert.deepEqual(ended, ['failed']);
+    });
+
+    it('a cancel that lands while the driver parks is one step: a failed step record keeps the await open', async () => {
+      const workflowStore = new ConductorWorkflowStore(pool);
+      const slug = `${MARK}-${randomUUID().slice(0, 8)}`;
+      const graph = {
+        entryStepId: 't1',
+        steps: [
+          { id: 't1', kind: 'timer', timer: { duration: 'PT1H' }, fallbackTransitionId: 'tr1' },
+          { id: 's2', kind: 'action', actionId: 'noop' },
+        ],
+        transitions: [{ id: 'tr1', source: 't1', target: 's2' }],
+      };
+      await workflowStore.createOrPublish({ slug, name: slug, graph: graph as never, enable: true });
+
+      // The cancel arrives after the driver's last flag check and before its park returns.
+      class CancelAtParkStore extends ConductorRunStore {
+        failCancelStep = true;
+        override async park(...args: Parameters<ConductorRunStore['park']>): Promise<void> {
+          await super.park(...args);
+          await pool.query(
+            `UPDATE conductor_runs SET cancel_requested_by = 'op-1', cancel_requested_at = now() WHERE id = $1`,
+            [args[0]],
+          );
+        }
+        override async recordStepAndAdvance(...args: Parameters<ConductorRunStore['recordStepAndAdvance']>): Promise<void> {
+          await super.recordStepAndAdvance(...args);
+          if (this.failCancelStep && args[0].status === 'cancelled') boom();
+        }
+      }
+      const runStore = new CancelAtParkStore(pool);
+      const ended: string[] = [];
+      const exec = executor(runStore, workflowStore, ended);
+      await assert.rejects(exec.startRun({ slug, payload: {}, awaitCompletion: true }), /audit write failed/);
+      const { rows } = await pool.query<{ id: string; status: string; await_status: string }>(
+        `SELECT r.id, r.status, a.status AS await_status
+           FROM conductor_runs r
+           JOIN conductor_workflow_versions v ON v.id = r.workflow_version_id
+           JOIN conductor_workflows w ON w.id = v.workflow_id
+           JOIN conductor_awaits a ON a.run_id = r.id
+          WHERE w.slug = $1`,
+        [slug],
+      );
+      assert.equal(rows.length, 1);
+      assert.equal(rows[0]?.status, 'waiting');
+      assert.equal(rows[0]?.await_status, 'waiting', 'the await closes only with the step record');
+      assert.deepEqual(ended, []);
+
+      // The run is still cancellable in one piece.
+      runStore.failCancelStep = false;
+      assert.equal((await exec.cancelRun(rows[0]!.id, 'op-1')).status, 'cancelled');
+      assert.deepEqual(ended, ['cancelled']);
     });
 
     it('a committed cancel records the step and fires run-ended once', async () => {

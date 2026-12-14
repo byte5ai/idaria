@@ -33,6 +33,8 @@ import type { SecretVault } from '../src/secrets/vault.js';
 import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
 import { signIn } from './_helpers/requestIdentity.js';
 import { inMemoryTransaction } from './_helpers/inMemoryTransaction.js';
+import type { RunInTransaction } from '../src/platform/transaction.js';
+import type { PluginMcpToolGrantStore } from '../src/plugins/pluginMcpToolGrants.js';
 
 /**
  * Epic #470 C16 (issue #817) — the administrator consent surface for the two grants
@@ -243,6 +245,11 @@ async function makeHarness(
     /** #2522 — collects the plugin-sandbox teardowns the kernel asked for. */
     sandboxTeardowns?: Array<readonly [string, string]>;
     uninstalling?: (agentId: string) => boolean;
+    /** ADR-0418 — the MCP tool-grant store the routes read. */
+    mcpToolGrantStore?: PluginMcpToolGrantStore;
+    /** Makes the step itself fail after its work ran, as a COMMIT whose
+     *  outcome is unknown does. */
+    failCommit?: boolean;
   } = {},
 ): Promise<Harness> {
   const declareSql = opts.declareSql ?? true;
@@ -366,16 +373,25 @@ async function makeHarness(
           }
         : {}),
       // ADR 0482 — the step: a throw puts every fake store back as it was.
-      transaction: inMemoryTransaction(() => {
-        const sqlRows = new Map(sqlState.rows);
-        const pathRows = new Map(pathState.rows);
-        const capRows = new Map(capState.rows);
-        return () => {
-          sqlState.rows = sqlRows;
-          pathState.rows = pathRows;
-          capState.rows = capRows;
-        };
-      }),
+      transaction: ((run: RunInTransaction): RunInTransaction =>
+        opts.failCommit
+          ? async (work) => {
+              await run(work);
+              throw new Error('connection lost during COMMIT');
+            }
+          : run)(
+        inMemoryTransaction(() => {
+          const sqlRows = new Map(sqlState.rows);
+          const pathRows = new Map(pathState.rows);
+          const capRows = new Map(capState.rows);
+          return () => {
+            sqlState.rows = sqlRows;
+            pathState.rows = pathRows;
+            capState.rows = capRows;
+          };
+        }),
+      ),
+      ...(opts.mcpToolGrantStore ? { mcpToolGrantStore: opts.mcpToolGrantStore } : {}),
       ...(opts.registryCalls
         ? {
             publicPathGrants: {
@@ -1090,10 +1106,53 @@ void describe('ADR 0482 — a consent change commits with its audit row or not a
       assert.equal(h.sqlState.rows.size, 0, 'no SQL grant');
       assert.deepEqual([...h.pathState.rows.values()].map((r) => r.pathPrefix), [P_ONE], 'the old path stays, the new one is not written');
       assert.equal(h.capState.rows.size, 1, 'the capability stays granted');
-      // Only the resync after the failure, back to what the table holds.
-      assert.deepEqual(registryCalls, [[P_ONE]]);
+      // The step rolled back and the registry was never told of the change:
+      // it is not rewritten, and no re-read can close the prefix that stays.
+      assert.deepEqual(registryCalls, []);
       assert.deepEqual(sandboxTeardowns, [], 'no sandbox removed for a revoke that did not happen');
       assert.equal(h.activations, activationsBefore, 'no re-activation');
+    } finally {
+      await h.close();
+    }
+  });
+
+  void it('a commit whose outcome is unknown re-reads the routing registry from the table', async () => {
+    const registryCalls: Array<readonly string[]> = [];
+    const h = await makeHarness({
+      declareSql: false,
+      activationNeedsSql: false,
+      grantedPaths: [P_ONE],
+      failCommit: true,
+      registryCalls,
+    });
+    try {
+      const res = await putGrants(h, { public_paths: [P_TWO] });
+      assert.equal(res.status, 500);
+      assert.deepEqual(registryCalls, [[P_TWO]], 'the registry follows what the table holds now');
+    } finally {
+      await h.close();
+    }
+  });
+
+  void it('the view reports an MCP grant change the reach policy has not taken up', async () => {
+    let pending = true;
+    const h = await makeHarness({
+      declareSql: false,
+      activationNeedsSql: false,
+      mcpToolGrantStore: {
+        listServers: () => Promise.resolve([]),
+        listForPlugin: () => Promise.resolve([]),
+        setTools: () => Promise.resolve(),
+        revoke: () => Promise.resolve(),
+        policyRefreshed: () => Promise.resolve(),
+        policyPending: (pluginId) => pending && pluginId === PLUGIN,
+      },
+    });
+    try {
+      // The consent route answers with this same view after its commit.
+      assert.equal(((await (await fetch(grantsUrl(h))).json()) as { mcp_policy_pending?: boolean }).mcp_policy_pending, true);
+      pending = false;
+      assert.equal('mcp_policy_pending' in ((await (await fetch(grantsUrl(h))).json()) as object), false);
     } finally {
       await h.close();
     }

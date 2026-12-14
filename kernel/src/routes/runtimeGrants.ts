@@ -75,7 +75,7 @@ import {
   type TlsTrustView,
 } from './runtimeGrantsTlsTrust.js';
 import { answerInternalError, CHANGE_FAILED_TEXT } from './internalErrorAnswer.js';
-import type { RunInTransaction, Transaction } from '../platform/transaction.js';
+import { TransactionAbortedError, type RunInTransaction, type Transaction } from '../platform/transaction.js';
 import { runStep } from '../platform/optionalTransaction.js';
 
 /**
@@ -258,6 +258,11 @@ export interface GrantsView {
    *  removal (TLS trust, ADR-0395): until then the running instance keeps
    *  what was removed. Omitted: false. */
   readonly restart_pending?: boolean;
+  /** ADR-0418 — an MCP tool grant change of the plugin is on record, but the
+   *  reach policy could not be refreshed since. Until a retry succeeds the
+   *  plugin's calls to servers reserved for plugins are refused, whatever
+   *  `granted.mcp_tools` lists. Omitted: false. */
+  readonly mcp_policy_pending?: boolean;
   readonly missing: readonly MissingGrant[];
   /** Consent whose declaration disappeared (plugin downgraded, manifest
    *  edited). It grants nothing today; an administrator should still see it. */
@@ -396,6 +401,7 @@ export async function buildGrantsView(
     },
     state: entry?.status ?? 'inactive',
     ...(deps.restartPending?.(id) === true ? { restart_pending: true } : {}),
+    ...(deps.mcpToolGrantStore?.policyPending?.(id) === true ? { mcp_policy_pending: true } : {}),
     missing: [...missing],
     orphaned_public_paths: [...grantedPaths].filter(
       (path) => !declaredPaths.includes(path),
@@ -1073,7 +1079,7 @@ async function commitGrantsExclusively(
       // The registry holds the entry in memory before the file write that
       // failed: without this the trust would stand, unrecorded, and an
       // identical retry would see no change to audit.
-      await restoreTlsTrust(deps, id, priorEntry);
+      await undoTlsTrust(deps, id, priorEntry);
       answerInternalError(res, { code: 'runtime.update_failed', text: CHANGE_FAILED_TEXT }, err, `runtime-grants ${JSON.stringify(id)}`);
       return null;
     }
@@ -1082,17 +1088,25 @@ async function commitGrantsExclusively(
   // ADR 0482 — every consent row and its audit rows commit together, or none
   // of them: an error means nothing changed, and a retry starts from the old
   // consent.
+  let stepWritesDone = false;
   try {
     await runStep(deps.transaction, async (tx) => {
       await applyGrants(deps, id, request, admin, tx);
       await auditGrantChange(deps, req, id, before, existing.adopted, tx);
       await auditBindingChange(deps, req, id, before === undefined ? undefined : (before.access_scopes ?? {}), tx);
+      stepWritesDone = true;
     });
   } catch (err) {
-    if (request.tlsTrust !== undefined) await restoreTlsTrust(deps, id, priorEntry);
-    // The registry was not touched before the commit; re-reading it from the
-    // table covers a write path without a transaction (no database).
-    await resyncPublicPathGrants(deps, id);
+    if (request.tlsTrust !== undefined) await undoTlsTrust(deps, id, priorEntry);
+    // A transaction that failed before its COMMIT, or whose COMMIT answered
+    // with a rollback, wrote nothing, and the routing registry was not touched
+    // before the commit: it stays as it is. Re-reading the table here could
+    // only lose prefixes, since a failed re-read closes all of them. The
+    // re-read is for writes that may stand: a path without a transaction (no
+    // database), and a COMMIT whose outcome is unknown.
+    const rolledBack =
+      deps.transaction !== undefined && (!stepWritesDone || err instanceof TransactionAbortedError);
+    if (!rolledBack) await resyncPublicPathGrants(deps, id);
     if (err instanceof LedgerAlreadyOwnedError) {
       res.status(409).json({
         code: 'runtime.ledger_already_owned',
@@ -1110,7 +1124,9 @@ async function commitGrantsExclusively(
     deps.publicPathGrants?.setGranted(id, new Set(request.publicPaths));
   }
   // The call guard answers from the refreshed tool list: the answer and the
-  // re-activation wait for it.
+  // re-activation wait for it. A refresh that failed does not undo the
+  // committed change: the store closes the plugin's tool lists and retries,
+  // and the view says so (`mcp_policy_pending`).
   if (request.mcpTools !== undefined) await deps.mcpToolGrantStore?.policyRefreshed?.();
   await tearDownRevokedPluginSandbox(deps, id, request);
 
@@ -1165,6 +1181,31 @@ async function commitGrantsExclusively(
   }
 
   return buildGrantsView(deps, id);
+}
+
+/**
+ * Take back TLS trust a failed consent change had written, in the registry
+ * and in the running plugin. The trust sits in the registry from its write
+ * until this restore, and an activation in between (a config or mode change
+ * of the same plugin) builds its HTTP client with it. Re-activating after the
+ * restore makes the running plugin trust what the registry records again; it
+ * runs after any activation still under way.
+ */
+async function undoTlsTrust(
+  deps: GrantRouteDeps,
+  id: string,
+  priorEntry: InstalledAgent | undefined,
+): Promise<void> {
+  await restoreTlsTrust(deps, id, priorEntry);
+  if (!deps.reactivate) return;
+  try {
+    await deps.reactivate(id);
+  } catch (err) {
+    console.error(
+      `[grants] re-activation after taking back the TLS trust of a failed consent change failed for '${id}':`,
+      err instanceof Error ? err.message : err,
+    );
+  }
 }
 
 /**

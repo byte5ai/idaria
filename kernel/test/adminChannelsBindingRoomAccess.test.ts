@@ -55,8 +55,11 @@ describe('a binding gives its room the agent (ADR-0389 item 12)', () => {
         bindings = [...bindings, { ...input, agentId }];
       },
       removeChannelBinding: async (channelType: string, channelKey: string) => {
-        bindings = bindings.filter((b) => !(b.channelType === channelType && b.channelKey === channelKey));
+        const removed = bindings.find((b) => b.channelType === channelType && b.channelKey === channelKey);
+        bindings = bindings.filter((b) => b !== removed);
+        return removed;
       },
+      lockChannelKey: async () => undefined,
       listBots: async () => [],
     } as unknown as ConfigStore;
     const app = express();
@@ -161,8 +164,11 @@ describe('ADR 0482 · a binding change is one step', () => {
         bindings = [...bindings, { ...input, agentId }];
       },
       removeChannelBinding: async (channelType: string, channelKey: string) => {
-        bindings = bindings.filter((b) => !(b.channelType === channelType && b.channelKey === channelKey));
+        const removed = bindings.find((b) => b.channelType === channelType && b.channelKey === channelKey);
+        bindings = bindings.filter((b) => b !== removed);
+        return removed;
       },
+      lockChannelKey: async () => undefined,
       listBots: async () => [],
     } as unknown as ConfigStore;
     const app = express();
@@ -231,8 +237,11 @@ describe('clearing a binding when the registry reload fails', () => {
       listAgents: async () => [],
       listChannelBindings: async () => bindings,
       removeChannelBinding: async (channelType: string, channelKey: string) => {
-        bindings = bindings.filter((b) => !(b.channelType === channelType && b.channelKey === channelKey));
+        const removed = bindings.find((b) => b.channelType === channelType && b.channelKey === channelKey);
+        bindings = bindings.filter((b) => b !== removed);
+        return removed;
       },
+      lockChannelKey: async () => undefined,
       listBots: async () => [],
     } as unknown as ConfigStore;
     const app = express();
@@ -272,6 +281,185 @@ describe('clearing a binding when the registry reload fails', () => {
       assert.deepEqual(calls, [`unbound ${CHAT} a-mgmt`]);
     } finally {
       server.close();
+    }
+  });
+});
+
+describe('ADR 0482 · the room access of a removed binding ends in the binding change\'s step', () => {
+  interface Harness {
+    readonly url: string;
+    readonly close: () => void;
+    readonly calls: string[];
+    readonly audits: Array<{ before: unknown; after: unknown }>;
+    bindings: Array<{ channelType: string; channelKey: string; agentId: string }>;
+  }
+
+  /**
+   * `seenBeforeTheStep` is what a read outside the step answers (the binding
+   * as it was before a concurrent request re-pointed it); the step's own
+   * reads and its delete go by `bindings`.
+   */
+  const start = async (opts: {
+    failUnbound?: boolean;
+    seenBeforeTheStep?: Array<{ channelType: string; channelKey: string; agentId: string }>;
+  } = {}): Promise<Harness> => {
+    const h: Harness = {
+      url: '',
+      close: () => undefined,
+      calls: [],
+      audits: [],
+      bindings: [{ channelType: 'teams', channelKey: CHAT, agentId: 'a-mgmt' }],
+    };
+    const find = (rows: Harness['bindings'], channelType: string, channelKey: string) =>
+      rows.find((b) => b.channelType === channelType && b.channelKey === channelKey);
+    const store = {
+      listAgents: async () => [],
+      listChannelBindings: async () => opts.seenBeforeTheStep ?? h.bindings,
+      resolveBinding: async (channelType: string, channelKey: string, tx?: unknown) =>
+        find(tx === undefined ? (opts.seenBeforeTheStep ?? h.bindings) : h.bindings, channelType, channelKey),
+      getAgentBySlug: async (slug: string) =>
+        slug === 'management' ? { id: 'a-mgmt', slug } : slug === 'hr' ? { id: 'a-hr', slug } : undefined,
+      lockChannelKey: async (channelType: string, channelKey: string) => {
+        h.calls.push(`lock ${channelType}:${channelKey}`);
+      },
+      createChannelBinding: async (agentId: string, input: { channelType: string; channelKey: string }) => {
+        h.bindings = [...h.bindings, { ...input, agentId }];
+      },
+      removeChannelBinding: async (channelType: string, channelKey: string) => {
+        const removed = find(h.bindings, channelType, channelKey);
+        h.bindings = h.bindings.filter((b) => b !== removed);
+        return removed;
+      },
+      listBots: async () => [],
+    } as unknown as ConfigStore;
+    const app = express();
+    app.use(express.json());
+    app.use((req, _res, next) => {
+      signIn(req, { email: 'marta@example.org' });
+      next();
+    });
+    app.use(
+      '/api/v1/admin/channels',
+      createAdminChannelsRouter({
+        getConfigStore: () => store,
+        getRegistry: () => ({ reload: async () => { h.calls.push('registry reload'); } }) as unknown as AgentRuntimeRegistry,
+        getDirectoryRegistry: () => new ChannelDirectoryRegistry(),
+        getAudit: () => ({
+          record: async (entry) => {
+            h.audits.push({ before: entry.before, after: entry.after });
+          },
+        }),
+        roomAccess: () => ({
+          onBound: async (place, agent) => {
+            h.calls.push(`bound ${place.chatId} ${agent.slug}`);
+            return { status: 'inviter_not_available', covered: 0, notCovered: 0 };
+          },
+          onUnbound: async (_type, chatId, agentId, _actor, tx) => {
+            if (opts.failUnbound) throw new Error('room access audit down');
+            h.calls.push(`unbound ${chatId} ${agentId} ${tx === undefined ? 'outside the step' : 'in the step'}`);
+            return async () => {
+              h.calls.push('room index reload');
+            };
+          },
+        }),
+        transaction: inMemoryTransaction(() => {
+          const saved = h.bindings;
+          return () => {
+            h.bindings = saved;
+          };
+        }),
+      }),
+    );
+    const server = await new Promise<Server>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    return Object.assign(h, {
+      url: `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/api/v1/admin/channels/binding`,
+      close: () => { server.close(); },
+    });
+  };
+
+  const send = (h: Harness, method: 'PUT' | 'DELETE', agentSlug?: string | null): Promise<Response> =>
+    fetch(h.url, {
+      method,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        channel_type: 'teams',
+        channel_key: CHAT,
+        ...(agentSlug !== undefined ? { agent_slug: agentSlug } : {}),
+      }),
+    });
+
+  it('clear, DELETE and rebind: a room access that cannot be ended fails the request and keeps the binding', async () => {
+    const h = await start({ failUnbound: true });
+    try {
+      assert.equal((await send(h, 'PUT', null)).status, 500);
+      assert.equal((await send(h, 'DELETE')).status, 500);
+      assert.equal((await send(h, 'PUT', 'hr')).status, 500);
+      assert.deepEqual(h.bindings, [{ channelType: 'teams', channelKey: CHAT, agentId: 'a-mgmt' }]);
+      assert.equal(h.calls.includes('registry reload'), false);
+      assert.equal(h.calls.some((c) => c.startsWith('bound')), false);
+    } finally {
+      h.close();
+    }
+  });
+
+  it('clear ends the access in the step and reloads the room index before the registry', async () => {
+    const h = await start();
+    try {
+      assert.equal((await send(h, 'PUT', null)).status, 200);
+      assert.deepEqual(h.calls, [`unbound ${CHAT} a-mgmt in the step`, 'room index reload', 'registry reload']);
+    } finally {
+      h.close();
+    }
+  });
+
+  it('a rebind holds the channel key, ends the old agent\'s access in the step, then gives the new one', async () => {
+    const h = await start();
+    try {
+      assert.equal((await send(h, 'PUT', 'hr')).status, 200);
+      assert.deepEqual(h.calls, [
+        `lock teams:${CHAT}`,
+        `unbound ${CHAT} a-mgmt in the step`,
+        'room index reload',
+        'registry reload',
+        `bound ${CHAT} hr`,
+      ]);
+      assert.deepEqual(h.audits, [{ before: { agentId: 'a-mgmt' }, after: { agentId: 'a-hr' } }]);
+    } finally {
+      h.close();
+    }
+  });
+
+  it('audit row and room cleanup name the agent of the removed row, not one read before the step', async () => {
+    // Another request re-pointed the chat from management to hr after this
+    // request could have read it.
+    const stale = [{ channelType: 'teams', channelKey: CHAT, agentId: 'a-mgmt' }];
+    for (const method of ['DELETE', 'PUT'] as const) {
+      const h = await start({ seenBeforeTheStep: stale });
+      h.bindings = [{ channelType: 'teams', channelKey: CHAT, agentId: 'a-hr' }];
+      try {
+        assert.equal((await send(h, method, method === 'PUT' ? null : undefined)).status, 200);
+        assert.deepEqual(h.audits, [{ before: { agentId: 'a-hr' }, after: { agentId: null } }]);
+        assert.equal(h.calls[0], `unbound ${CHAT} a-hr in the step`);
+        assert.deepEqual(h.bindings, []);
+      } finally {
+        h.close();
+      }
+    }
+  });
+
+  it('a rebind to the agent the key names by now writes nothing and still gives the roster of now', async () => {
+    const h = await start({ seenBeforeTheStep: [{ channelType: 'teams', channelKey: CHAT, agentId: 'a-mgmt' }] });
+    h.bindings = [{ channelType: 'teams', channelKey: CHAT, agentId: 'a-hr' }];
+    try {
+      const res = await send(h, 'PUT', 'hr');
+      assert.equal(res.status, 200);
+      assert.equal(((await res.json()) as { unchanged?: boolean }).unchanged, true);
+      assert.deepEqual(h.audits, []);
+      assert.deepEqual(h.calls, [`lock teams:${CHAT}`, `bound ${CHAT} hr`]);
+    } finally {
+      h.close();
     }
   });
 });

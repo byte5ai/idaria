@@ -144,11 +144,29 @@ commit together, so a failed audit write answers 500 and nothing changed. Policy
 registry reload, room access and connection drops run after the commit. This covers server create, patch, delete,
 discover, headers, config, sign-in mode, verdict acknowledgement, agent and plugin MCP grants, skill tool bindings,
 MCP sources, imports from a source or the catalog, the `plugin_only` switch, helpers, working modes, positions, skill
-import and graph edges. A Vault write cannot join the transaction: it goes first and a failed step undoes it (the old
-secret is put back, a new one removed); a secret that a change removes is deleted after the commit, and a failed
-delete is logged. Saves of one server's secrets, and of one issuer's OAuth client, run one at a time through that
-compensation and delete (per kernel process), so neither undoes a later save. Accepted by the maintainers: the source token of a new MCP source is written after the commit (it is
-keyed by the new id), so a failed token write leaves a source without a token; the OAuth disconnect of a deleted server
-and the self-heal of a reconciled config schema stay outside the step.
+import and graph edges. A Vault change cannot join the transaction: it goes first and a failed step undoes it (the old
+secret is put back, a new one removed). That holds for the secrets a config or header save writes, for the secrets of
+fields the save drops (the stored schema is the only record of a server's keys, so a delete refused after the commit
+could not be found again) and for the token of a new MCP source, which is stored under an id chosen before the insert.
+A Vault that refuses answers 500 with nothing changed. Saves of one server's secrets run one at a time through that
+compensation, and so do the writers of one issuer's OAuth client, the automatic registration on Connect included
+(`withClientLock`; per kernel process), so no compensation undoes a later write. Accepted by the maintainers: the
+secrets of a deleted server go after the commit and a failed delete is logged; the token of a deleted source goes after
+the commit and a failed delete answers 500 although the source is gone (the retry repeats only the delete); the OAuth
+disconnect of a deleted server and the self-heal of a reconciled config schema stay outside the step.
 Tests: `agentBuilderTransaction.test.ts`, `mcpCatalogRoutes.test.ts` ("ADR 0482 · a catalog write is one step"),
-`agentGraphStoreStep.pg.test.ts`.
+`agentGraphStoreStep.pg.test.ts`, `mcpOAuth.test.ts` ("a manual client secret ahead of its row").
+
+<a id="mcp-52"></a>**MCP-52** — A registry reload that changes anything refreshes the MCP grant policy after it loaded
+its snapshot and before it builds (`AgentRuntimeRegistry.setBeforeRebuild`, wired in `kernel/src/index.ts`). The epoch
+bump of MCP-51 commits before the route refreshes the policy, and the notify of that commit or the periodic reconcile
+can reload in between; without the refresh that reload would hydrate from the new epoch and the old blocklist, and the
+route's own reload would find nothing left to rebuild. A refresh that fails is logged and the reload goes on.
+Tests: `agentRuntimeRegistryHotReload.test.ts` ("a reload refreshes outside state after loading the snapshot and
+before it rebuilds").
+
+<a id="mcp-53"></a>**MCP-53** — A step that deletes an MCP tool grant locks the grant's server row first
+(`AgentGraphStore.deleteToolGrant` with a transaction), the order `applyMcpToolAllowlist` and a status change take.
+The step then bumps the epoch on every grant of that server; two revokes on one server that each deleted their own
+grant first would deadlock there. Tests: `agentGraphStoreStep.pg.test.ts` ("two steps that each revoke a grant of one
+server and bump its epoch both commit"), `agentGrantsStore.test.ts`.

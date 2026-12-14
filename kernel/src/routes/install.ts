@@ -251,10 +251,25 @@ export function createInstallRouter(deps: InstallDeps): Router {
         // ADR 0482 — the row commits with the purge of the plugin's grants
         // (and a failed write leaves the plugin installed); without a
         // database there is no step and the write stays best effort.
-        await deps.service.uninstall(agentId, async (tx) => {
-          if (tx) await deps.audit?.record(entry, tx);
-          else await recordAudit(deps, entry);
-        });
+        try {
+          await deps.service.uninstall(agentId, async (tx) => {
+            if (tx) await deps.audit?.record(entry, tx);
+            else await recordAudit(deps, entry);
+          });
+        } catch (err) {
+          // The row above committed with the purge, but the plugin is still
+          // installed: a second row says how far the uninstall got, so the
+          // trail does not read as a completed one.
+          if (err instanceof InstallError && err.code === 'install.registry_write_failed') {
+            await recordAudit(deps, {
+              actor: entry.actor,
+              action: 'plugin.uninstall',
+              target: entry.target,
+              after: { completed: false, grants_removed: true, registry_entry_removed: false },
+            });
+          }
+          throw err;
+        }
         res.status(204).end();
       });
     },

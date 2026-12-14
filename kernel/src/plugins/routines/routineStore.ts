@@ -545,12 +545,18 @@ export class RoutineStore {
     return (result.rowCount ?? 0) > 0;
   }
 
-  /** #2082 — the deadline passed: paused, with an error that says so. */
-  async markExpired(id: string, message: string): Promise<Routine | null> {
+  /**
+   * #2082 — the deadline passed: paused, with an error that says so. Given
+   * the deadline the caller read, the routine is paused only while it still
+   * has that deadline: a resume or renewal that committed after the read
+   * cleared or moved it, and that routine goes on.
+   */
+  async markExpired(id: string, message: string, observedUntil?: Date): Promise<Routine | null> {
     const result = await this.pool.query<RoutineRow>(
       `UPDATE routines SET status = 'paused', last_run_error = $2, updated_at = now()
-        WHERE id = $1 AND status = 'active' RETURNING ${SELECT_COLUMNS}`,
-      [id, message],
+        WHERE id = $1 AND status = 'active' AND ($3::timestamptz IS NULL OR until = $3::timestamptz)
+        RETURNING ${SELECT_COLUMNS}`,
+      [id, message, observedUntil ?? null],
     );
     const row = result.rows[0];
     return row ? rowToRoutine(row) : null;

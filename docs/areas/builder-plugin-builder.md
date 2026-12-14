@@ -58,7 +58,8 @@ disconnect does not cancel the turn. Frames are kept per turn (1,024 events, dro
 turn); `GET /drafts/:id/turn/:turnId/resume?since=N` replays and continues (heartbeats not recorded). The
 spec event stream (`GET /drafts/:id/events`, SSE) ends with its session and re-checks it on every heartbeat.
 Mutating tools are audited in `builder_audit`, best effort; manual saves (`PATCH /drafts/:id/spec`, `/slot`) write the
-draft and their `spec_edited` / `slot_edited` row in one SQLite transaction (`DraftStore.updateWithAudit`, ADR 0482),
+draft and their `spec_edited` / `slot_edited` row in one SQLite transaction (`DraftStore.updateWithAudit`, ADR 0482; a
+slot save merges its slot into the slot map read in that transaction, so a save of another slot in between is kept),
 coalesced into the latest event of the same owner's draft when the next edit has the same action and slot
 within two seconds of the last (counts summed or bytes replaced, no spec values or source stored; an
 intervening event starts a new burst; agent events append). A choice card offers options, a free answer

@@ -701,13 +701,23 @@ export class ConductorRunExecutor {
    * cleared, they are the load-bearing backstop for every cancel race.
    */
   private async finalizeCancelledWaitingRun(runId: string, lease?: string): Promise<ConductorRun> {
-    return this.finalizeIfEnded(await this.recordCancelledWaitingRun(runId, lease));
+    // ADR 0482 — the closed awaits and the synthetic step commit together, the run row
+    // locked first as in every step on a run and its awaits. A step record that fails
+    // (or a lost lease) rolls the closed awaits back; run-ended fires after the commit.
+    const run = await this.inStep(async (tx) => {
+      if (tx) await this.runStore.lockForStep(runId, tx);
+      return this.recordCancelledWaitingRun(runId, lease, tx);
+    });
+    return this.finalizeIfEnded(run);
   }
 
   /** The writes of a cancel of a 'waiting' run; `tx` joins them to the caller's step. */
   private async recordCancelledWaitingRun(runId: string, lease?: string, tx?: Transaction): Promise<ConductorRun> {
     const run = await this.runStore.get(runId, tx);
     if (!run) throw new WorkflowNotFoundError(`run '${runId}' not found`);
+    // A driver that parked the run finalizes only while it is still parked: an answer,
+    // an expiry or another cancel that got to the run first has taken it over.
+    if (lease && run.status !== 'waiting') throw new RunLeaseLostError(runId);
     const closed = await this.awaitStore.cancelForRun(runId, tx);
     const l = lease ?? randomUUID();
     if (!lease) await this.runStore.acquireLease(runId, l, tx);
@@ -860,13 +870,8 @@ export class ConductorRunExecutor {
   async expireAwait(awaitId: string): Promise<void> {
     const aw = await this.awaitStore.get(awaitId);
     if (!aw || aw.status !== 'waiting') return;
-    const won = await this.awaitStore.close(awaitId, 'timed_out');
-    if (!won) return;
 
     const { graph, run } = await this.loadRunGraph(aw.runId);
-    const lease = randomUUID();
-    await this.runStore.acquireLease(aw.runId, lease); // take over the parked run's lease
-    const seq = (await this.runStore.stepsForRun(aw.runId)).length;
     const fallback = aw.fallbackTransitionId ? graph.transitions.find((tr) => tr.id === aw.fallbackTransitionId) : undefined;
     // #330 C3 — a timer expiry is the step doing exactly its job, not a
     // missed deadline; the actor says so, and the trace stays honest.
@@ -889,21 +894,33 @@ export class ConductorRunExecutor {
               ...(fallback ? { fallbackTransitionId: fallback.id } : {}),
             },
           );
-    if (!fallback) {
+
+    // ADR 0482 — the closed await, the lease and the step record commit together; the
+    // fallback is driven and run-ended fires only after the commit.
+    const lease = await this.inStep(async (tx) => {
+      // The run before the await and the step row, the order a cancel and an answer take
+      // them in: whichever step gets the run first finishes, and the other one finds the
+      // await closed or the run ended instead of waiting on a row the first one holds.
+      if (tx) await this.runStore.lockForStep(aw.runId, tx);
+      const won = await this.awaitStore.close(awaitId, 'timed_out', tx);
+      if (!won) return null;
+      const l = randomUUID();
+      await this.runStore.acquireLease(aw.runId, l, tx); // take over the parked run's lease
+      const seq = (await this.runStore.stepsForRun(aw.runId, {}, tx)).length;
       await this.runStore.recordStepAndAdvance({
         runId: aw.runId, seq, stepId: aw.stepId, actor,
-        postconditionOutcome: expiredOutcome, transitionTaken: null, nextStepId: null, context: run.context, status: 'failed', claimedBy: lease,
+        postconditionOutcome: expiredOutcome, transitionTaken: fallback?.id ?? null, nextStepId: fallback?.target ?? null,
+        context: run.context, status: fallback ? 'running' : 'failed', claimedBy: l,
         startedAt: aw.createdAt, error: expiryError,
-      });
+      }, tx);
+      return l;
+    });
+    if (lease === null) return;
+    if (!fallback) {
       const ended = await this.runStore.get(aw.runId);
       if (ended) this.finalizeIfEnded(ended);
       return;
     }
-    await this.runStore.recordStepAndAdvance({
-      runId: aw.runId, seq, stepId: aw.stepId, actor,
-      postconditionOutcome: expiredOutcome, transitionTaken: fallback.id, nextStepId: fallback.target, context: run.context, status: 'running', claimedBy: lease,
-      startedAt: aw.createdAt, error: expiryError,
-    });
     this.log(`[conductor] await ${awaitId} timed out → fallback '${fallback.id}' (run ${aw.runId})`);
     await this.driveFrom(aw.runId, graph, fallback.target, run.context, lease);
   }

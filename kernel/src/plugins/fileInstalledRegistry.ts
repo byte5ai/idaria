@@ -107,8 +107,17 @@ export class FileInstalledRegistry implements InstalledRegistry {
 
   async remove(id: AgentId): Promise<void> {
     this.ensureLoaded();
+    const removed = this.agents.get(id);
     this.agents.delete(id);
-    await this.persist();
+    try {
+      await this.persist();
+    } catch (err) {
+      // The file still names the entry and the next boot would load it:
+      // memory follows the file, so the removal can be tried again instead
+      // of answering "not installed" until then.
+      if (removed && !this.agents.has(id)) this.agents.set(id, removed);
+      throw err;
+    }
   }
 
   async markActivationFailed(

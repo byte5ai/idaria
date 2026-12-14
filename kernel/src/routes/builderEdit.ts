@@ -180,12 +180,13 @@ export function registerBuilderEditRoutes(
       });
     }
 
-    const nextSlots: Record<string, string> = { ...draft.slots, [slotKey]: source };
     // ADR 0482 — the draft write and its `builder_audit` row commit together.
+    // The slot is merged into the slot map read inside that transaction, so
+    // a save of another slot since the load above is kept.
     const updated = await deps.draftStore.updateWithAudit(
       email,
       draftId,
-      { slots: nextSlots },
+      (current) => ({ slots: { ...current.slots, [slotKey]: source } }),
       undefined,
       (before, after) =>
         before.slots[slotKey] === after.slots[slotKey]

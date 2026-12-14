@@ -29,9 +29,26 @@ export interface PluginMcpToolGrantStore {
   revoke(pluginId: string, serverId: string, tx?: Transaction): Promise<void>;
   /** Settles once the reach-policy refreshes of committed steps have run
    *  (a failed one is logged and still settles). A caller that reports a
-   *  grant as in effect awaits this after its step. */
+   *  grant as in effect awaits this after its step, then asks
+   *  `policyPending`. */
   policyRefreshed?(): Promise<void>;
+  /** True while a grant change of the plugin is on record but the reach
+   *  policy could not be refreshed since: the plugin's tool lists are closed
+   *  and the refresh is retried. */
+  policyPending?(pluginId: string): boolean;
 }
+
+/** How the store reacts when the refresh after a write fails. */
+export interface PluginMcpToolGrantStoreOptions {
+  /** Called with the plugin whose change the policy does not hold yet. The
+   *  kernel closes that plugin's tool lists, so a revoked tool is refused
+   *  rather than answered from the list before the change. */
+  readonly onRefreshFailed?: (pluginId: string) => void;
+  /** Waits before each retry of a failed refresh; the last one repeats. */
+  readonly retryDelaysMs?: readonly number[];
+}
+
+const REFRESH_RETRY_DELAYS_MS: readonly number[] = [1_000, 2_000, 5_000, 15_000, 30_000];
 
 /** One requested change: the complete tool list for one server; `[]` revokes. */
 export interface McpToolGrantRequest {
@@ -299,39 +316,93 @@ export interface PluginMcpGrantGraph {
  * inside a step (ADR 0482) refreshes after the commit instead: the refresh
  * reads the table, and before the commit it would read the old rows. The
  * step's caller awaits `policyRefreshed` before it reports the grant.
+ *
+ * A refresh that fails leaves the row on record and the policy without it.
+ * The store then reports the plugin through `onRefreshFailed` and
+ * `policyPending`, and retries the refresh until one succeeds.
  */
 export function createPluginMcpToolGrantStore(
   graph: PluginMcpGrantGraph,
   onChange: () => Promise<void>,
+  options: PluginMcpToolGrantStoreOptions = {},
 ): PluginMcpToolGrantStore {
+  const delays = options.retryDelaysMs && options.retryDelaysMs.length > 0 ? options.retryDelaysMs : REFRESH_RETRY_DELAYS_MS;
   let refreshes: Promise<void> = Promise.resolve();
-  const changed = async (tx: Transaction | undefined): Promise<void> => {
+  // Plugin id → the start of the failed refresh. A refresh that started later
+  // read the rows of that change, so its success clears the entry; one that
+  // started earlier may have read older rows and clears nothing.
+  const pending = new Map<string, number>();
+  let clock = 0;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  let retryAttempt = 0;
+
+  const refresh = async (): Promise<void> => {
+    clock += 1;
+    const started = clock;
+    await onChange();
+    for (const [pluginId, failedAt] of pending) {
+      if (failedAt < started) pending.delete(pluginId);
+    }
+    if (pending.size === 0) retryAttempt = 0;
+  };
+  const scheduleRetry = (): void => {
+    if (retryTimer !== undefined || pending.size === 0) return;
+    const delay = delays[Math.min(retryAttempt, delays.length - 1)] ?? 0;
+    retryAttempt += 1;
+    retryTimer = setTimeout(() => {
+      retryTimer = undefined;
+      refresh().catch((err: unknown) => {
+        console.error(
+          '[mcp-grants] retrying the reach-policy refresh failed; the tool lists of the affected plugins stay closed:',
+          err instanceof Error ? err.message : String(err),
+        );
+      }).finally(scheduleRetry);
+    }, delay);
+    retryTimer.unref();
+  };
+  /** Refresh after a write of `pluginId`; a failure closes the plugin and starts the retries. */
+  const refreshAfterWrite = async (pluginId: string): Promise<void> => {
+    const startedBefore = clock + 1;
+    try {
+      await refresh();
+    } catch (err) {
+      pending.set(pluginId, startedBefore);
+      try {
+        options.onRefreshFailed?.(pluginId);
+      } finally {
+        scheduleRetry();
+      }
+      throw err;
+    }
+  };
+  const changed = async (pluginId: string, tx: Transaction | undefined): Promise<void> => {
     if (!tx) {
-      await onChange();
+      await refreshAfterWrite(pluginId);
       return;
     }
     tx.afterCommit(() => {
-      const refresh = onChange().catch((err: unknown) => {
+      const attempt = refreshAfterWrite(pluginId).catch((err: unknown) => {
         console.error(
-          '[mcp-grants] refreshing the reach policy after a committed grant change failed:',
+          `[mcp-grants] refreshing the reach policy after a committed grant change of '${pluginId}' failed; its tool lists are closed until a retry succeeds:`,
           err instanceof Error ? err.message : String(err),
         );
       });
-      refreshes = Promise.all([refreshes, refresh]).then(() => undefined);
+      refreshes = Promise.all([refreshes, attempt]).then(() => undefined);
     });
   };
   return {
     policyRefreshed: () => refreshes,
+    policyPending: (pluginId) => pending.has(pluginId),
     listServers: (tx) => graph.listMcpServers(tx),
     listForPlugin: (pluginId, tx) => graph.listPluginMcpGrantsForPlugins([pluginId], tx),
     setTools: async (pluginId, serverId, tools, actor, tx) => {
       if (tools.length === 0) throw new Error('a tool list grant needs at least one tool');
       await graph.upsertPluginMcpGrant(pluginId, serverId, actor, [...tools], tx);
-      await changed(tx);
+      await changed(pluginId, tx);
     },
     revoke: async (pluginId, serverId, tx) => {
       await graph.deletePluginMcpGrant(pluginId, serverId, tx);
-      await changed(tx);
+      await changed(pluginId, tx);
     },
   };
 }

@@ -33,7 +33,7 @@ describe('ConfigStore channel bindings in a step (pg)', { skip: !pgAvailable }, 
     await bootstrap.query(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`);
     await bootstrap.query(`CREATE SCHEMA ${SCHEMA}`);
     await bootstrap.end();
-    pool = new Pool({ connectionString: PG_URL, max: 2, options: `-c search_path=${SCHEMA},public` });
+    pool = new Pool({ connectionString: PG_URL, max: 4, options: `-c search_path=${SCHEMA},public` });
     await applyCoreMigrations(pool, () => undefined, MIGRATIONS_DIR);
   });
 
@@ -79,5 +79,50 @@ describe('ConfigStore channel bindings in a step (pg)', { skip: !pgAvailable }, 
       /already bound to another agent/,
     );
     assert.equal((await store.resolveBinding('teams', 'chat-2'))?.agentId, a.id);
+  });
+
+  it('a removal answers the row it removed, and `ofAgent` leaves a key that names another agent', async () => {
+    const store = new ConfigStore(pool);
+    const a = await store.createAgent({ slug: 'c-agent', name: 'C' });
+    const b = await store.createAgent({ slug: 'd-agent', name: 'D' });
+    await store.createChannelBinding(b.id, { channelType: 'teams', channelKey: 'chat-3' });
+
+    assert.equal(await store.removeChannelBinding('teams', 'chat-3', undefined, { ofAgent: a.id }), undefined);
+    assert.equal((await store.resolveBinding('teams', 'chat-3'))?.agentId, b.id);
+    assert.equal((await store.removeChannelBinding('teams', 'chat-3'))?.agentId, b.id);
+    assert.equal(await store.removeChannelBinding('teams', 'chat-3'), undefined);
+  });
+
+  it('a second step on the same channel key waits for the first and removes the binding that one committed', async () => {
+    const store = new ConfigStore(pool);
+    const first = await store.createAgent({ slug: 'e-agent', name: 'E' });
+    const second = await store.createAgent({ slug: 'f-agent', name: 'F' });
+    await store.createChannelBinding(first.id, { channelType: 'teams', channelKey: 'chat-4' });
+
+    let commit!: () => void;
+    const mayCommit = new Promise<void>((done) => { commit = done; });
+    let replaced!: () => void;
+    const hasReplaced = new Promise<void>((done) => { replaced = done; });
+    // The rebind has replaced the binding and is still writing its audit row.
+    const rebind = withTransaction(pool, async (tx) => {
+      await store.removeChannelBinding('teams', 'chat-4', tx);
+      await store.createChannelBinding(second.id, { channelType: 'teams', channelKey: 'chat-4' }, tx);
+      replaced();
+      await mayCommit;
+    });
+    await hasReplaced;
+
+    let cleared = false;
+    const clear = withTransaction(pool, (tx) => store.removeChannelBinding('teams', 'chat-4', tx)).then((row) => {
+      cleared = true;
+      return row;
+    });
+    await new Promise((done) => setTimeout(done, 200));
+    assert.equal(cleared, false, 'the clear waits for the step that holds the key');
+    commit();
+    await rebind;
+
+    assert.equal((await clear)?.agentId, second.id);
+    assert.equal(await store.resolveBinding('teams', 'chat-4'), undefined);
   });
 });

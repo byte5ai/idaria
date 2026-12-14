@@ -69,16 +69,18 @@ let boundGraph: (() => AgentGraphStore | undefined) | undefined;
  *  store; without a bound store (or before it resolves) nothing changes.
  *  Concurrent refreshes are serialized by generation: only the most recently
  *  STARTED refresh publishes, so an older read finishing late can never
- *  overwrite a newer blocklist with stale data (codex fold 2, race finding). */
-export async function refreshMcpGrantPolicy(): Promise<void> {
+ *  overwrite a newer blocklist with stale data (codex fold 2, race finding).
+ *  Resolves true when this call published the policy, false when it did not
+ *  (no store, or a newer refresh took over and has yet to finish or fail). */
+export async function refreshMcpGrantPolicy(): Promise<boolean> {
   if (boundGraph === undefined) {
     // ADR 0447 rule 6 — the boot binds the store before the first refresh; a
     // refresh before that keeps the empty policy (every MCP call refused).
     console.warn('[mcp-grant-policy] refresh before the store is bound; the policy stays empty');
-    return;
+    return false;
   }
   const graph = boundGraph();
-  if (graph === undefined) return;
+  if (graph === undefined) return false;
   refreshGeneration += 1;
   const generation = refreshGeneration;
   const [verdicts, acknowledgements, servers, pluginGrants] = await Promise.all([
@@ -89,7 +91,7 @@ export async function refreshMcpGrantPolicy(): Promise<void> {
     // tool lists", which closes every `pluginOnly` server (fail closed).
     typeof graph.listPluginMcpGrants === 'function' ? graph.listPluginMcpGrants() : Promise.resolve([]),
   ]);
-  if (generation !== refreshGeneration) return; // a newer refresh superseded us
+  if (generation !== refreshGeneration) return false; // a newer refresh superseded us
   const acknowledgementByKey = new Map(acknowledgements.map((a) => [key(a.serverId, a.toolName), a]));
   const nextBlocked = new Map<string, Severity>();
   const nextScanned = new Set<string>();
@@ -117,6 +119,7 @@ export async function refreshMcpGrantPolicy(): Promise<void> {
   // bypass set here — an administrator toggle takes effect on the next call.
   setMcpPrivacyBypassServers(servers.filter((s) => s.privacyBypass).map((s) => s.id));
   setMcpKgIngestServers(servers.filter((s) => s.kgIngest).map((s) => s.id));
+  return true;
 }
 
 /** Hydration filter: known-bad pairs only (spec stays out of model context). */
@@ -225,10 +228,23 @@ function resetMcpGrantPolicy(): void {
   setMcpKgIngestServers([]);
 }
 
+/**
+ * Drop every tool list of one plugin from the published policy, so a reserved
+ * server refuses the plugin until a refresh publishes its lists again. For a
+ * grant change that committed while the refresh after it failed: the list in
+ * memory may still name a revoked tool, and refusing is the safe reading.
+ */
+function closePluginToolLists(pluginId: string): void {
+  const suffix = ` ${pluginId}`;
+  pluginToolLists = new Map([...pluginToolLists].filter(([k]) => !k.endsWith(suffix)));
+}
+
 /** The writer of the grant policy (ADR 0447 rules 6–7). */
 export interface McpGrantPolicyWriter {
   /** Binds the store every later refresh reads (late-resolved: an accessor). */
   bindGraph(graph: () => AgentGraphStore | undefined): void;
+  /** Closes the plugin's tool lists until the next refresh that publishes. */
+  closePluginToolLists(pluginId: string): void;
   /** Empties the policy and unbinds the store (tests reach it through the handle helpers). */
   reset(): void;
 }
@@ -247,6 +263,7 @@ export function installMcpGrantPolicy(): McpGrantPolicyWriter {
     bindGraph: (graph) => {
       boundGraph = graph;
     },
+    closePluginToolLists,
     reset: resetMcpGrantPolicy,
   };
 }

@@ -647,7 +647,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
               // No mirror of a rendered agent.md here: the step below writes
               // the bundle's own bytes, and a mirror written before it would
               // outlive a failed import.
-              await deps.draftStore.update(
+              const filled = await deps.draftStore.update(
                 userEmail,
                 draft.id,
                 {
@@ -658,10 +658,14 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
                 undefined,
                 { skipOnUpdated: true },
               );
+              const importedAt = (filled ?? draft).updatedAt;
 
               // ADR 0482 — agent.md and the knowledge files commit as one
               // step. The draft (its own store) was created first; a failed
-              // step removes it again rather than leaving a half-imported draft.
+              // step removes it again rather than leaving a half-imported
+              // draft. The draft is already visible in Builder while the
+              // step runs, so the removal applies only while the draft is
+              // as this import wrote it: one its owner changed since stays.
               try {
                 await runStep(deps.transaction, async (tx) => {
                   await storing(liveStorage!.setAgentMd(draft.id, payload.agentMd, userEmail, tx));
@@ -673,7 +677,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
                   }
                 });
               } catch (err) {
-                await deps.draftStore.hardDelete(userEmail, draft.id).catch((cleanupErr: unknown) => {
+                await deps.draftStore.hardDeleteIfUnchanged(userEmail, draft.id, importedAt).catch((cleanupErr: unknown) => {
                   console.error(
                     `[profiles] could not remove the draft of a failed import: ${cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr)}`,
                   );

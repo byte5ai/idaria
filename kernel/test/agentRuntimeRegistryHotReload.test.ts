@@ -661,3 +661,81 @@ test('a rebuild hook reads the snapshot the agent is built from (#1918)', async 
   assert.equal(seen[0], next, 'the hook saw the new snapshot, not the previous one');
   assert.equal(registry.currentSnapshot(), next);
 });
+
+/**
+ * The post-build hook also reads state that is not in the snapshot (the
+ * kernel's MCP grant policy). The row change that asks for the rebuild
+ * commits before that state is refreshed, and a reload can start in between.
+ * `setBeforeRebuild` is awaited after the snapshot was loaded and before any
+ * build, so the build never sees state older than its rows.
+ */
+test('a reload refreshes outside state after loading the snapshot and before it rebuilds', async () => {
+  const store = new MutableFakeStore(baseSnapshot);
+  const registry = new AgentRuntimeRegistry(store as unknown as ConfigStore, deps(), {
+    defaultRuntimeConfig: { model: 'm', maxTokens: 100, maxToolIterations: 4 },
+  });
+  await registry.start();
+  // What the database holds, and what the last refresh published of it.
+  let stored = 'old policy';
+  let published = stored;
+  let refreshes = 0;
+  registry.setBeforeRebuild(async () => {
+    refreshes += 1;
+    await Promise.resolve();
+    published = stored;
+  });
+  const builtWith: string[] = [];
+  registry.setOnAgentBuilt(() => {
+    builtWith.push(published);
+  });
+
+  await registry.reload();
+  assert.equal(refreshes, 0, 'an unchanged snapshot refreshes nothing');
+
+  // The commit: new rows and new policy data; nobody has refreshed yet.
+  stored = 'new policy';
+  store.set({
+    ...baseSnapshot,
+    agentPlugins: [pluginRow('00000000-0000-0000-0000-000000000001', SEO_PLUGIN)],
+  });
+  await registry.reload();
+
+  assert.deepEqual(builtWith, ['new policy']);
+  assert.equal(refreshes, 1);
+});
+
+test('two reloads that overlap on one snapshot rebuild the agent once', async () => {
+  const store = new MutableFakeStore(baseSnapshot);
+  const registry = new AgentRuntimeRegistry(store as unknown as ConfigStore, deps(), {
+    defaultRuntimeConfig: { model: 'm', maxTokens: 100, maxToolIterations: 4 },
+  });
+  await registry.start();
+  registry.setBeforeRebuild(() => new Promise((resolve) => setTimeout(resolve, 5)));
+  let builds = 0;
+  registry.setOnAgentBuilt(() => {
+    builds += 1;
+  });
+  store.set({
+    ...baseSnapshot,
+    agentPlugins: [pluginRow('00000000-0000-0000-0000-000000000001', SEO_PLUGIN)],
+  });
+  await Promise.all([registry.reload(), registry.reload()]);
+  assert.equal(builds, 1);
+});
+
+test('a refresh that fails does not stop the reload', async () => {
+  const store = new MutableFakeStore(baseSnapshot);
+  const registry = new AgentRuntimeRegistry(store as unknown as ConfigStore, deps(), {
+    defaultRuntimeConfig: { model: 'm', maxTokens: 100, maxToolIterations: 4 },
+  });
+  await registry.start();
+  registry.setBeforeRebuild(() => Promise.reject(new Error('database away')));
+  const next: ConfigSnapshot = {
+    ...baseSnapshot,
+    agentPlugins: [pluginRow('00000000-0000-0000-0000-000000000001', SEO_PLUGIN)],
+  };
+  store.set(next);
+  const plan = await registry.reload();
+  assert.equal(plan.actions.length, 1);
+  assert.equal(registry.currentSnapshot(), next);
+});

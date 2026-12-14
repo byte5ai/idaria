@@ -66,7 +66,7 @@ entry (a hand-saved, corrected or `manuallyAuthored` entry always wins, a pair o
 copies the older wins); its `systemActor` changes only the audit. Deleting an entry dismisses its open contradiction and
 merge pairs (`closed_reason: 'memory_deleted'`); a resolution keeping a missing side is `409 …keeper_missing` before any
 delete. A resolution (contradiction, duplicate, excerpt duplicate) locks its pair, deletes the losing side with its ACL
-audit row and closes the pair in one graph transaction (ADR 0482), locking the entries before the pair as a direct deletion does; a pair closed meanwhile is `already_resolved`. The contradiction judge gets 500 output tokens; a lost verdict leaves the entry unchecked and counted, never-tried
+audit row and closes the pair in one graph transaction (ADR 0482), locking the entries before the pair as a direct deletion does; a pair closed meanwhile is `already_resolved`. Deleting an excerpt first locks every open excerpt pair naming it (a resolution: its own pair with them) in `external_id` order, so resolutions of overlapping pairs serialize instead of deadlocking. The contradiction judge gets 500 output tokens; a lost verdict leaves the entry unchecked and counted, never-tried
 entries go first, and after 3 lost passes it is marked `verdict_lost`. Accepted: paraphrased auto-saved duplicates below
 0.98 wait for an administrator.
 *Source: ADR 0190; ADR 0263.*

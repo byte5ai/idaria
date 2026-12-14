@@ -1984,14 +1984,17 @@ export class AgentGraphStore {
     readonly url: string;
     readonly authKind?: 'none' | 'bearer';
     readonly kind?: 'official' | 'smithery' | 'generic';
+    /** The id the row gets. A caller that stores the source's token in the
+     *  vault ahead of the insert passes the id the token is keyed by. */
+    readonly id?: string;
   }, tx?: StepTransaction): Promise<McpSourceRow> {
     // The bearer token is NOT written here — the caller persists it to the
-    // vault via McpSourceSecretService.setToken(row.id, token) after create.
+    // vault via McpSourceSecretService.setToken(id, token).
     const { rows } = await (tx?.db ?? this.pool).query<McpSourceDbRow>(
-      `INSERT INTO mcp_sources (name, url, auth_kind, kind)
-       VALUES ($1,$2,COALESCE($3,'none'),COALESCE($4,'generic'))
+      `INSERT INTO mcp_sources (id, name, url, auth_kind, kind)
+       VALUES (COALESCE($5::uuid, gen_random_uuid()),$1,$2,COALESCE($3,'none'),COALESCE($4,'generic'))
        RETURNING *`,
-      [input.name, input.url, input.authKind ?? null, input.kind ?? null],
+      [input.name, input.url, input.authKind ?? null, input.kind ?? null, input.id ?? null],
     );
     return mapMcpSource(rows[0]!);
   }
@@ -2802,6 +2805,18 @@ export class AgentGraphStore {
   }
 
   async deleteToolGrant(id: string, tx?: StepTransaction): Promise<void> {
+    // In a step, the grant's server row first: the step goes on to bump the
+    // epoch on every grant of that server, and two steps that each deleted
+    // their own grant before that would wait on each other's row. The order
+    // is the one `applyMcpToolAllowlist` and a status change take.
+    if (tx) {
+      await tx.db.query(
+        `SELECT 1 FROM mcp_servers
+          WHERE id = (SELECT mcp_server_id FROM agent_tool_grants WHERE id = $1)
+            FOR UPDATE`,
+        [id],
+      );
+    }
     await (tx?.db ?? this.pool).query('DELETE FROM agent_tool_grants WHERE id = $1', [id]);
   }
 

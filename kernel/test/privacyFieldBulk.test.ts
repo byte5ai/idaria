@@ -422,7 +422,7 @@ describe('bulk accept', () => {
     assert.equal(row?.status, 'suggested');
   });
 
-  it('ADR 0482: undo claims the batch first; a failed revert step keeps the batch undone and the entries out', async () => {
+  it('ADR 0482: a failed undo step puts the entries back and leaves the batch open for a retry', async () => {
     h = await makeHarness({ non_personal_fields: 'keep_me' });
     const team = await seed('team_id', 'crm.team');
     const batch = await json<{ batchId: string }>(await post('/bulk/confirm', { ids: [team.id] }));
@@ -430,23 +430,32 @@ describe('bulk accept', () => {
     h.auditFails = true;
     const res = await post(`/bulk/${batch.batchId}/undo`);
     assert.equal(res.status, 500);
-    // Fail safe: the entry stays out (masked); its confirm decision was not reverted.
-    assert.equal(npf(), 'keep_me');
+    // Nothing changed: the entry, its confirm decision and the open batch.
+    assert.equal(npf(), 'keep_me\nodoo_execute:sale.order/team_id');
     assert.equal((await h.store.get(team.id))?.decision?.action, 'confirm');
+    assert.equal((await h.store.latestOpenBulkBatch())?.id, batch.batchId);
     h.auditFails = false;
     const again = await post(`/bulk/${batch.batchId}/undo`);
-    assert.equal(again.status, 409);
+    assert.equal(again.status, 200);
+    assert.equal(npf(), 'keep_me');
+    assert.equal((await h.store.get(team.id))?.decision?.action, 'revert');
+    assert.equal((await post(`/bulk/${batch.batchId}/undo`)).status, 409);
   });
 
-  it('ADR 0482: undo reopens the batch when the setting cannot be changed', async () => {
+  it('ADR 0482: undo marks the batch only after the setting changed, so a stop or failure before leaves it open', async () => {
     h = await makeHarness({ non_personal_fields: 'keep_me' });
     const team = await seed('team_id', 'crm.team');
     const batch = await json<{ batchId: string }>(await post('/bulk/confirm', { ids: [team.id] }));
     const original = h.registry.updateConfig.bind(h.registry);
+    const store = h.store;
+    let undoneAtSettingWrite: string | null | undefined;
     h.registry.updateConfig = async () => {
+      // A kernel that stops here has written nothing the batch row could contradict.
+      undoneAtSettingWrite = (await store.getBulkBatch(batch.batchId))?.undoneAt;
       throw new Error('registry file not writable');
     };
     assert.equal((await post(`/bulk/${batch.batchId}/undo`)).status, 500);
+    assert.equal(undoneAtSettingWrite, null);
     h.registry.updateConfig = original;
     const latest = await json<{ batch: { id: string } | null }>(await fetch(`${h.base}/bulk/latest`));
     assert.equal(latest.batch?.id, batch.batchId);
@@ -457,7 +466,7 @@ describe('bulk accept', () => {
 });
 
 describe('bulk undo · an older batch while the latest undo is open', () => {
-  it('answers not_latest_batch for the older batch when the latest undo fails and reopens', async () => {
+  it('answers not_latest_batch for the older batch when the latest undo fails and stays open', async () => {
     h = await makeHarness({ non_personal_fields: 'keep_me' });
     const team = await seed('team_id', 'crm.team');
     const stage = await seed('stage_id', 'crm.stage');

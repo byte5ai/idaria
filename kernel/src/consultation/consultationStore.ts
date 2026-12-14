@@ -110,9 +110,16 @@ export class ConsultationStore {
     return pool;
   }
 
-  async getSwitches(agentId: string, tx?: Transaction): Promise<ConsultationSwitches | undefined> {
+  /**
+   * `forUpdate` inside a step locks the agent's row until the step ends: a
+   * concurrent change of the same agent waits here and then reads what this
+   * step committed, so the `before` of its audit row is the real predecessor.
+   */
+  async getSwitches(agentId: string, tx?: Transaction, forUpdate = false): Promise<ConsultationSwitches | undefined> {
     const { rows } = await (tx?.db ?? this.pool).query<{ consultable: boolean; may_consult: boolean }>(
-      `SELECT consultable, may_consult FROM agents a WHERE a.id = $1 AND ${liveAgentRow('a')}`,
+      `SELECT consultable, may_consult FROM agents a WHERE a.id = $1 AND ${liveAgentRow('a')}${
+        tx && forUpdate ? ' FOR UPDATE' : ''
+      }`,
       [agentId],
     );
     const row = rows[0];
@@ -160,6 +167,17 @@ export class ConsultationStore {
     actor: string,
     tx?: Transaction,
   ): Promise<{ before: ConsultationGrant | undefined; after: ConsultationGrant }> {
+    // Inside a step the pair is locked before `before` is read, so a
+    // concurrent upsert of the same pair waits and then reads this one's
+    // result. A lock on the pair's key rather than its row: the first grant
+    // of a pair has no row yet. Transaction-scoped (safe behind a
+    // transaction pooler); its key differs from the day budget's.
+    if (tx) {
+      await tx.db.query("SELECT pg_advisory_xact_lock(hashtextextended('consultation-grant:' || $1 || ':' || $2, 0))", [
+        fromAgentId,
+        toAgentId,
+      ]);
+    }
     const before = await this.getGrant(fromAgentId, toAgentId, tx);
     const { rows } = await (tx?.db ?? this.pool).query<GrantDbRow>(
       `INSERT INTO agent_consultation_grants

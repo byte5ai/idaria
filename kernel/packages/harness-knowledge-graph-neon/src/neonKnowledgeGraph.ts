@@ -3153,6 +3153,39 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
     }
   }
 
+  /**
+   * Lock every duplicate pair that deleting `excerptExternalId` closes (the
+   * open pairs that name it), together with `selectedPairExternalId`, in one
+   * statement and in `external_id` order. Deletions of different excerpts
+   * close overlapping sets of pairs; taking them in one order keeps those
+   * deletions from waiting on each other in a cycle. Returns the status of
+   * the selected pair as it is once the locks are held, `undefined` when
+   * there is no such pair.
+   */
+  private async lockExcerptPairsForDeletion(
+    client: PoolClient,
+    excerptExternalId: string,
+    selectedPairExternalId: string | null,
+  ): Promise<{ status: string | null } | undefined> {
+    // The selected pair is matched by id alone: a pair a concurrent step
+    // closed while this statement waited for it must come back with its new
+    // status, not drop out of the result.
+    const locked = await client.query<{ external_id: string; status: string | null }>(
+      `SELECT external_id, properties->>'status' AS status
+         FROM graph_nodes
+        WHERE tenant_id = $1
+          AND type = 'ExcerptMergeCandidate'
+          AND (external_id = $3::text
+               OR (properties->>'status' = 'open'
+                   AND properties->'excerpt_pair' @> jsonb_build_array($2::text)))
+        ORDER BY external_id
+        FOR UPDATE`,
+      [this.tenantId, excerptExternalId, selectedPairExternalId],
+    );
+    const selected = locked.rows.find((row) => row.external_id === selectedPairExternalId);
+    return selected ? { status: selected.status } : undefined;
+  }
+
   private async writeAclAudit(
     client: PoolClient,
     entry: {
@@ -5442,12 +5475,27 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
           [this.tenantId, loserExternalId],
         );
       }
-      await this.lockOpenPair(
-        client,
-        'ExcerptMergeCandidate',
-        externalId,
-        'excerpt_merge_candidate_not_found',
-      );
+      if (loserExternalId) {
+        // Deleting the loser closes every open pair that names it. All of
+        // them and the selected pair are locked in one order before any
+        // changes; the selected pair is then checked again.
+        const selected = await this.lockExcerptPairsForDeletion(client, loserExternalId, externalId);
+        if (!selected) {
+          throw Object.assign(new Error('excerpt_merge_candidate_not_found'), {
+            code: 'excerpt_merge_candidate_not_found',
+          });
+        }
+        if (selected.status !== 'open') {
+          throw Object.assign(new Error('already_resolved'), { code: 'already_resolved' });
+        }
+      } else {
+        await this.lockOpenPair(
+          client,
+          'ExcerptMergeCandidate',
+          externalId,
+          'excerpt_merge_candidate_not_found',
+        );
+      }
       if (loserExternalId) {
         const loserMeta = await client.query<{
           parent_external: string;
@@ -5538,6 +5586,10 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
         code: 'excerpt_not_found',
       });
     }
+
+    // The pairs this deletion closes, in the one order every deletion takes
+    // them (a resolution holds them already).
+    await this.lockExcerptPairsForDeletion(client, hit.external_id, null);
 
     // Delete the excerpt + its EXCERPT_OF edge (cascades via FK).
     await client.query(

@@ -32,6 +32,7 @@ import { redactedErrorText } from './secretRedaction.js';
 import { assertPublicHttpsUrl } from './ssrfGuard.js';
 import { substituteMcpConfig } from '../agents/helperToolHydration.js';
 import type { AuditActor } from '../auth/adminAuditLog.js';
+import { createKeyedMutex } from '../platform/keyedMutex.js';
 import type { Transaction } from '../platform/transaction.js';
 import type { McpOAuthFlowCompletion } from '@idaria/orchestrator';
 
@@ -234,6 +235,7 @@ export class McpOAuthService {
   /** #1947 — issuers whose advertised DCR declined a registration on Connect.
    *  Process-local; a restart re-learns it on the next Connect. */
   private readonly dcrDeclined = new Set<string>();
+  private readonly clientLock = createKeyedMutex();
   private readonly discovery: McpAuthDiscovery;
   private readonly client: McpOAuthClient;
 
@@ -769,6 +771,26 @@ export class McpOAuthService {
     // ── stored ────────────────────────────────────────────────────────────────
     const existing = await this.loadClient(issuer);
     if (existing) return existing;
+    // Acquiring a client writes its secret and its row; one writer per issuer
+    // at a time, and a client stored while this call waited is used as is.
+    return this.withClientLock(issuer, async () => (await this.loadClient(issuer)) ?? this.acquireClient(discovered));
+  }
+
+  /**
+   * One writer of an issuer's stored client at a time (per kernel process):
+   * an automatic registration and an administrator's save keep the secret
+   * under the same Vault reference, and the save undoes its Vault write when
+   * its step fails. Run unserialized, that compensation could delete or
+   * replace the secret a registration stored in between, and leave the
+   * registration's row pointing at it. Spellings of one issuer share a lock.
+   */
+  withClientLock<T>(issuer: string, work: () => Promise<T>): Promise<T> {
+    return this.clientLock(canonicalIssuer(issuer), work);
+  }
+
+  /** The automatic links of the chain; the caller holds the issuer's lock. */
+  private async acquireClient(discovered: DiscoveredAuth): Promise<OAuthClientCredentials> {
+    const issuer = discovered.server.issuer;
 
     // ── cimd ──────────────────────────────────────────────────────────────────
     const cimdClient = await this.tryCimdClient(discovered);
@@ -894,7 +916,8 @@ export class McpOAuthService {
    * writes its row (ADR 0482: no Vault call inside a transaction). Returns
    * the reference the row stores and the compensation the caller runs when
    * that step fails: the secret the issuer had is put back, a first one is
-   * removed.
+   * removed. The caller holds `withClientLock` from here until the step has
+   * committed or the compensation has run.
    */
   async stageManualClientSecret(
     issuer: string,

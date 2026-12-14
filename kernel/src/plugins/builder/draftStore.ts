@@ -284,11 +284,15 @@ export class DraftStore {
    * transaction. `auditOf` sees the draft before and after the write and
    * names the audit event (or none, when nothing changed); a failed audit
    * write rolls the update back. `onUpdated` runs after the commit.
+   *
+   * A `patch` function builds the patch from the row read inside the
+   * transaction: an edit of one part of a field (one slot of the slot map)
+   * then keeps what another save wrote to the rest since the caller's read.
    */
   async updateWithAudit(
     userEmail: string,
     id: string,
-    patch: DraftUpdate,
+    patch: DraftUpdate | ((current: Draft) => DraftUpdate),
     expectedSpec: AgentSpecSkeleton | undefined,
     auditOf: (
       before: Draft,
@@ -296,17 +300,18 @@ export class DraftStore {
     ) => { action: string; details: Readonly<Record<string, unknown>> } | undefined,
   ): Promise<Draft | null> {
     const db = this.required();
-    const written = db.transaction(() => {
+    const written = db.transaction((): DraftUpdate | undefined => {
       const before = this.loadRow(db, userEmail, id);
-      if (!before) return false;
-      if (!this.updateDraftRow(db, userEmail, id, patch, expectedSpec)) return false;
+      if (!before) return undefined;
+      const applied = typeof patch === 'function' ? patch(before) : patch;
+      if (!this.updateDraftRow(db, userEmail, id, applied, expectedSpec)) return undefined;
       const after = this.loadRow(db, userEmail, id);
       const event = after ? auditOf(before, after) : undefined;
       if (event) this.appendAuditRow(db, { draftId: id, userEmail, ...event });
-      return true;
+      return applied;
     }).immediate();
     if (!written) return null;
-    return this.afterUpdate(userEmail, id, patch);
+    return this.afterUpdate(userEmail, id, written);
   }
 
   private loadRow(db: SqliteDatabase, userEmail: string, id: string): Draft | null {
@@ -621,6 +626,19 @@ export class DraftStore {
     const result = db
       .prepare('DELETE FROM drafts WHERE id = ? AND user_email = ?')
       .run(id, userEmail);
+    return result.changes > 0;
+  }
+
+  /**
+   * Hard-delete the row only while it is still at the write the caller made
+   * (`updatedAt` of the draft that write returned). Every later write bumps
+   * `updated_at`, so a draft its owner changed in the meantime stays.
+   */
+  async hardDeleteIfUnchanged(userEmail: string, id: string, updatedAt: number): Promise<boolean> {
+    const db = this.required();
+    const result = db
+      .prepare('DELETE FROM drafts WHERE id = ? AND user_email = ? AND updated_at = ?')
+      .run(id, userEmail, updatedAt);
     return result.changes > 0;
   }
 

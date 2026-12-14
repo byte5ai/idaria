@@ -192,9 +192,6 @@ export interface FieldClassificationStore {
   latestOpenBulkBatch(): Promise<BulkBatch | undefined>;
   /** Mark a batch undone; false when it already was (or does not exist). */
   markBulkBatchUndone(id: string, by: string, at: Date, tx?: Transaction): Promise<boolean>;
-  /** ADR 0482 — compensation: take back this undo mark (`by` at `at`) when
-   *  the undo could not change the setting after claiming the batch. */
-  reopenBulkBatch(id: string, by: string, at: Date): Promise<void>;
 }
 
 // ---------------------------------------------------------------------------
@@ -586,14 +583,6 @@ export class PgFieldClassificationStore implements FieldClassificationStore {
     );
     return (result.rowCount ?? 0) > 0;
   }
-
-  async reopenBulkBatch(id: string, by: string, at: Date): Promise<void> {
-    await this.pool.query(
-      `UPDATE privacy_field_bulk_batches SET undone_at = NULL, undone_by = NULL
-        WHERE id = $1 AND undone_by = $2 AND undone_at = $3::timestamptz`,
-      [id, by, at.toISOString()],
-    );
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -795,11 +784,5 @@ export class InMemoryFieldClassificationStore implements FieldClassificationStor
     if (batch === undefined || batch.undoneAt !== null) return false;
     this.batches.set(id, { ...batch, undoneAt: at.toISOString(), undoneBy: by });
     return true;
-  }
-
-  async reopenBulkBatch(id: string, by: string, at: Date): Promise<void> {
-    const batch = this.batches.get(id);
-    if (batch?.undoneBy !== by || batch.undoneAt !== at.toISOString()) return;
-    this.batches.set(id, { ...batch, undoneAt: null, undoneBy: null });
   }
 }

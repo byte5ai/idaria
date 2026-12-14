@@ -40,7 +40,8 @@ export const RENEWAL_LEAD_MS = 3 * DAY_MS;
 export interface RoutineRowAccess {
   get(id: string): Promise<Routine | null>;
   setUntil(id: string, until: Date | null): Promise<Routine | null>;
-  markExpired(id: string, message: string): Promise<Routine | null>;
+  /** With `observedUntil`, only a routine that still has that deadline is paused. */
+  markExpired(id: string, message: string, observedUntil?: Date): Promise<Routine | null>;
   listActiveEndingBefore(before: Date): Promise<Routine[]>;
   markRenewalAsked(id: string, at: Date): Promise<boolean>;
 }
@@ -196,11 +197,18 @@ export function createRoutineTriggerScheduler(deps: RoutineTriggerDeps): Routine
     }
   }
 
+  /**
+   * The deadline the caller read has passed. The row is paused only if it
+   * still carries that deadline, and the trigger ends only with it: a resume
+   * or renewal that committed since the read keeps its routine and trigger.
+   */
   async function expire(routine: Routine): Promise<void> {
-    await deps.routines()?.markExpired(
+    const expired = await deps.routines()?.markExpired(
       routine.id,
       routineTexts.expired(lang()),
+      routine.until ?? undefined,
     );
+    if (!expired) return;
     const t = await triggerOf(routine.id);
     if (t) await deps.service()?.end(t.id, 'expired', { routine: routine.id });
   }

@@ -43,6 +43,13 @@ interface State {
   bindings: { channelType: string; channelKey: string; agentId: string }[];
   principals: { agentId: string; principal: string }[];
   deleted: string[];
+  /**
+   * What a read outside a step answers for `alice`, laid over the stored row:
+   * the agent as it was before a concurrent request's change committed.
+   */
+  staleRead?: Partial<Agent>;
+  /** The same for the bindings a read outside a step lists. */
+  staleBindings?: { channelType: string; channelKey: string; agentId: string }[];
 }
 
 function seed(): State {
@@ -69,10 +76,16 @@ function fakeStore(get: () => State, txSeen: string[]) {
   };
   const live = () => get().agents.filter((a) => !get().deleted.includes(a.id));
   return {
-    getAgentBySlug: async (slug: string) => live().find((a) => a.slug === slug),
-    getAgentById: async (id: string) => live().find((a) => a.id === id),
+    getAgentBySlug: async (slug: string) => {
+      const agent = live().find((a) => a.slug === slug);
+      return agent ? { ...agent, ...get().staleRead } : undefined;
+    },
+    getAgentById: async (id: string) => {
+      const agent = live().find((a) => a.id === id);
+      return agent ? { ...agent } : undefined;
+    },
     lockAgentRows: async (agentIds: readonly string[], tx?: Transaction) => {
-      if (agentIds.length > 0) note(`lockLeads(${agentIds.join(',')})`, tx);
+      if (agentIds.length > 0) note(`lock(${agentIds.join(',')})`, tx);
     },
     claimConfigRevision: async (agentId: string, resource: string, _expected?: number, tx?: Transaction) => {
       note('claim', tx);
@@ -101,10 +114,15 @@ function fakeStore(get: () => State, txSeen: string[]) {
       get().plugins = [...get().plugins.filter((p) => !(p.agentId === agentId && p.pluginId === input.pluginId)), row];
       return row;
     },
-    listChannelBindingsForAgent: async (agentId: string) => get().bindings.filter((b) => b.agentId === agentId),
-    removeChannelBinding: async (channelType: string, channelKey: string, tx?: Transaction) => {
+    listChannelBindingsForAgent: async (agentId: string, tx?: Transaction) =>
+      ((tx === undefined ? get().staleBindings : undefined) ?? get().bindings).filter((b) => b.agentId === agentId),
+    removeChannelBinding: async (channelType: string, channelKey: string, tx?: Transaction, only?: { ofAgent: string }) => {
       note('removeChannelBinding', tx);
-      get().bindings = get().bindings.filter((b) => !(b.channelType === channelType && b.channelKey === channelKey));
+      const removed = get().bindings.find(
+        (b) => b.channelType === channelType && b.channelKey === channelKey && (!only || b.agentId === only.ofAgent),
+      );
+      get().bindings = get().bindings.filter((b) => b !== removed);
+      return removed;
     },
     createChannelBinding: async (agentId: string, input: { channelType: string; channelKey: string }, tx?: Transaction) => {
       note('createChannelBinding', tx);
@@ -145,6 +163,7 @@ describe('admin agents: one step per change (ADR 0482)', () => {
   let state: State;
   let reloads: number;
   let audits: { action: string; tx: boolean }[];
+  let auditEntries: AuditEntryInput[];
   let failOn: string | undefined;
   let txSeen: string[];
   let teamEdges: { leadAgentId: string; memberAgentId: string }[];
@@ -154,6 +173,7 @@ describe('admin agents: one step per change (ADR 0482)', () => {
     state = seed();
     reloads = 0;
     audits = [];
+    auditEntries = [];
     failOn = undefined;
     txSeen = [];
     teamChanged = 0;
@@ -197,6 +217,7 @@ describe('admin agents: one step per change (ADR 0482)', () => {
         recordAudit: async (entry: AuditEntryInput, tx?: Transaction) => {
           if (failOn !== undefined && entry.action === failOn) throw new Error('audit insert failed');
           audits.push({ action: entry.action, tx: tx !== undefined });
+          auditEntries.push(entry);
         },
         transaction: inMemoryTransaction(() => {
           const before = structuredClone(state);
@@ -228,7 +249,7 @@ describe('admin agents: one step per change (ADR 0482)', () => {
     const res = await send('PUT', '/alice/fast-lane', { enabled: false });
     assert.equal(res.status, 200);
     assert.deepEqual(audits, [{ action: 'agent.fast_lane_change', tx: true }]);
-    assert.deepEqual(txSeen, ['claim:tx', 'updateAgent:tx']);
+    assert.deepEqual(txSeen, ['claim:tx', 'lock(a1):tx', 'updateAgent:tx']);
     assert.equal(reloads, 1);
   });
 
@@ -253,7 +274,7 @@ describe('admin agents: one step per change (ADR 0482)', () => {
   it('PUT bindings: every removed and created binding and its audit row in one step', async () => {
     const res = await send('PUT', '/alice/bindings', { bindings: [{ channel_type: 'slack', channel_key: 'C-new' }] });
     assert.equal(res.status, 200);
-    assert.deepEqual(txSeen, ['claim:tx', 'removeChannelBinding:tx', 'createChannelBinding:tx']);
+    assert.deepEqual(txSeen, ['lock(a1):tx', 'claim:tx', 'removeChannelBinding:tx', 'createChannelBinding:tx']);
     assert.deepEqual(audits, [
       { action: 'channel.binding_change', tx: true },
       { action: 'channel.binding_change', tx: true },
@@ -281,7 +302,7 @@ describe('admin agents: one step per change (ADR 0482)', () => {
     state.agents.push({ ...state.agents[0]!, id: 'a2', slug: 'bob', name: 'Bob' });
     const res = await send('DELETE', '/alice');
     assert.equal(res.status, 200);
-    assert.deepEqual(txSeen, ['deleteAgent:tx', 'removeTeamEdges:tx']);
+    assert.deepEqual(txSeen, ['lock(a1):tx', 'deleteAgent:tx', 'removeTeamEdges:tx']);
     assert.deepEqual(audits, [
       { action: 'agent.team_change', tx: true },
       { action: 'agent.delete', tx: true },
@@ -290,11 +311,11 @@ describe('admin agents: one step per change (ADR 0482)', () => {
     assert.equal(reloads, 1);
   });
 
-  it('DELETE of a member: its lead\'s row is locked before the edge goes and the lead\'s revision is claimed', async () => {
+  it('DELETE of a member: its row and its lead\'s row are taken in one lock before the tombstone is written', async () => {
     state.agents.push({ ...state.agents[0]!, id: 'a2', slug: 'bob', name: 'Bob' });
     const res = await send('DELETE', '/bob');
     assert.equal(res.status, 200);
-    assert.deepEqual(txSeen, ['deleteAgent:tx', 'lockLeads(a1):tx', 'removeTeamEdges:tx', 'claim:tx']);
+    assert.deepEqual(txSeen, ['lock(a2,a1):tx', 'deleteAgent:tx', 'removeTeamEdges:tx', 'claim:tx']);
   });
 
   it('DELETE: a failed audit row → 500, no tombstone, the team edges stay, no notice', async () => {
@@ -306,5 +327,74 @@ describe('admin agents: one step per change (ADR 0482)', () => {
     assert.deepEqual(teamEdges, [{ leadAgentId: 'a1', memberAgentId: 'a2' }]);
     assert.equal(teamChanged, 0);
     assert.equal(reloads, 0);
+  });
+
+  describe('the audit row compares against the row the step replaces', () => {
+    it('PUT fast-lane: a value a concurrent request changed in between is audited, not taken for unchanged', async () => {
+      // The route read `true`; another request committed `false` before this
+      // step got the row.
+      state.agents[0]!.fastLane = false;
+      state.staleRead = { fastLane: true };
+      const res = await send('PUT', '/alice/fast-lane', { enabled: true });
+      assert.equal(res.status, 200);
+      assert.deepEqual(txSeen, ['claim:tx', 'lock(a1):tx', 'updateAgent:tx']);
+      assert.deepEqual(auditEntries.map((e) => ({ action: e.action, before: e.before, after: e.after })), [
+        { action: 'agent.fast_lane_change', before: { enabled: false }, after: { enabled: true } },
+      ]);
+    });
+
+    it('PUT fast-lane: a value that is already there writes no audit row', async () => {
+      state.staleRead = { fastLane: false };
+      const res = await send('PUT', '/alice/fast-lane', { enabled: true });
+      assert.equal(res.status, 200);
+      assert.deepEqual(auditEntries, []);
+    });
+
+    it('PATCH: name and status `before` come from the row the step replaces', async () => {
+      state.agents[0]!.name = 'Alicia';
+      state.agents[0]!.status = 'disabled';
+      state.staleRead = { name: 'Alice', status: 'enabled' };
+      const res = await send('PATCH', '/alice', { name: 'Alice', status: 'enabled' });
+      assert.equal(res.status, 200);
+      assert.equal(txSeen[0], 'lock(a1):tx');
+      const update = auditEntries.find((e) => e.action === 'agent.update');
+      assert.equal((update?.before as { name: string }).name, 'Alicia');
+      assert.equal((update?.before as { status: string }).status, 'disabled');
+      const status = auditEntries.find((e) => e.action === 'agent.disable');
+      assert.deepEqual(status?.before, { status: 'disabled' });
+    });
+
+    it('PUT agent-to-agent, upload-ingest and auto-memory read the replaced value in the step', async () => {
+      Object.assign(state.agents[0]!, { agentToAgent: 'on', uploadIngest: 'on', autoMemory: true });
+      state.staleRead = { agentToAgent: 'off', uploadIngest: 'off', autoMemory: false } as Partial<Agent>;
+      assert.equal((await send('PUT', '/alice/agent-to-agent', { mode: 'off' })).status, 200);
+      assert.equal((await send('PUT', '/alice/upload-ingest', { upload_ingest: 'off' })).status, 200);
+      assert.equal((await send('PUT', '/alice/auto-memory', { enabled: false })).status, 200);
+      assert.deepEqual(auditEntries.map((e) => [e.action, e.before]), [
+        ['agent.peer_mode_change', { mode: 'on' }],
+        ['agent.upload_ingest_change', { upload_ingest: 'on' }],
+        ['agent.auto_memory_change', { enabled: true }],
+      ]);
+    });
+  });
+
+  describe('PUT bindings reads the agent\'s bindings inside the step', () => {
+    it('clears a binding a concurrent request added after the route could have read the set', async () => {
+      state.staleBindings = [];
+      const res = await send('PUT', '/alice/bindings', { bindings: [] });
+      assert.equal(res.status, 200);
+      assert.deepEqual(txSeen, ['lock(a1):tx', 'claim:tx', 'removeChannelBinding:tx']);
+      assert.deepEqual(state.bindings, []);
+      assert.deepEqual(auditEntries.map((e) => [e.action, e.target]), [['channel.binding_change', 'slack:C-old']]);
+    });
+
+    it('a set that is empty inside the step is cleared without a removal', async () => {
+      state.staleBindings = [...state.bindings];
+      state.bindings = [];
+      const res = await send('PUT', '/alice/bindings', { bindings: [] });
+      assert.equal(res.status, 200);
+      assert.deepEqual(txSeen, ['lock(a1):tx', 'claim:tx']);
+      assert.deepEqual(auditEntries, []);
+    });
   });
 });

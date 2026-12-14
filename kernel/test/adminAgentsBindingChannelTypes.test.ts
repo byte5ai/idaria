@@ -41,8 +41,9 @@ class FakeStore {
     return Promise.resolve(this.bindings.filter((b) => b.agentId === agentId));
   }
   removeChannelBinding(channelType: string, channelKey: string) {
-    this.bindings = this.bindings.filter((b) => !(b.channelType === channelType && b.channelKey === channelKey));
-    return Promise.resolve();
+    const removed = this.bindings.find((b) => b.channelType === channelType && b.channelKey === channelKey);
+    this.bindings = this.bindings.filter((b) => b !== removed);
+    return Promise.resolve(removed);
   }
   createChannelBinding(agentId: string, b: { channelType: string; channelKey: string }) {
     if (this.bindings.some((x) => x.channelType === b.channelType && x.channelKey === b.channelKey)) {

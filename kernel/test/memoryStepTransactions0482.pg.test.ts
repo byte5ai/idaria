@@ -11,8 +11,8 @@
  *    the link between them;
  *  - `PostgresMemoryStore.writeFileAndDropFile` (a chat document and its
  *    dropped delivery journal);
- *  - `PgFieldClassificationStore` joins a step (`tx`), and an undo claim can
- *    be taken back (`reopenBulkBatch`).
+ *  - `PgFieldClassificationStore` joins a step (`tx`): a batch and its undone
+ *    mark roll back with it.
  */
 
 import { strict as assert } from 'node:assert';
@@ -277,7 +277,7 @@ const MIGRATIONS_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'm
 const SCHEMA = `step0482_fields_${String(process.pid)}`;
 
 describe('ADR 0482 — field classification store joins a step', { skip: !pool }, () => {
-  it('rolls a batch back with its step and reopens an undo claim', async () => {
+  it('rolls a batch and its undone mark back with their step', async () => {
     assert.ok(PG_URL);
     const bootstrap = new Pool({ connectionString: PG_URL, max: 1 });
     await bootstrap.query(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`);
@@ -307,14 +307,19 @@ describe('ADR 0482 — field classification store joins a step', { skip: !pool }
 
       const id = await withTransaction(p, (tx) => store.createBulkBatch(batch, tx));
       const at = new Date('2026-12-14T10:00:00.123Z');
-      assert.equal(await withTransaction(p, (tx) => store.markBulkBatchUndone(id, 'admin@example.com', at, tx)), true);
-      assert.equal(await store.markBulkBatchUndone(id, 'other@example.com', new Date()), false);
-      // Only this claim (by, at) is taken back.
-      await store.reopenBulkBatch(id, 'other@example.com', at);
-      assert.notEqual((await store.getBulkBatch(id))?.undoneAt, null);
-      await store.reopenBulkBatch(id, 'admin@example.com', at);
+      // An undo whose step fails leaves the batch open.
+      await assert.rejects(
+        withTransaction(p, async (tx) => {
+          assert.equal(await store.markBulkBatchUndone(id, 'admin@example.com', at, tx), true);
+          throw new Error('audit down');
+        }),
+        /audit down/,
+      );
       assert.equal((await store.getBulkBatch(id))?.undoneAt, null);
       assert.equal((await store.latestOpenBulkBatch())?.id, id);
+      assert.equal(await withTransaction(p, (tx) => store.markBulkBatchUndone(id, 'admin@example.com', at, tx)), true);
+      assert.equal(await store.markBulkBatchUndone(id, 'other@example.com', new Date()), false);
+      assert.equal(await store.latestOpenBulkBatch(), undefined);
     } finally {
       await p.query(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`);
       await p.end();

@@ -200,6 +200,18 @@ never with content. Accepted by the owner: transitive labels make long chats pro
 stricter; administrators must declare integration readership to send restricted data out.
 *Source: ADR 0019.*
 
+<a id="agt-156"></a>**AGT-156** — A change of an agent's consultation switches, of a grant or of an integration's
+readership commits with its audit rows in one transaction ([AUT-59](auth-api.md#aut-59)). Before the audit's `before`
+is read the step locks what it changes: the agent's row for the switches, a transaction-scoped advisory lock on the pair
+for a grant and on the integration for a readership (the first write has no row to lock), so a concurrent change of
+the same target waits and its audit row names the real predecessor. After the commit and before the answer the
+readership snapshot is re-read. A re-read that fails does not fail the request, since the change is committed; the
+integration then counts as restricted, readable by nobody and accepting nothing until a read succeeds, instead of by
+its old declaration. A failed periodic refresh without a preceding write keeps the last snapshot.
+*Source: ADR 0019; ADR 0034; ADR 0482.*
+Tested by: `test/agentAdminTransaction.pg.test.ts` › a concurrent change waits for the first, so its audit row names the real predecessor · a readership whose refresh cannot read fails closed instead of keeping the old declaration · a readership written in a step is in the snapshot when the answer arrives
+Tested by: `test/consultation/adminConsultationRouter.test.ts` › readership: a refresh that could not read does not turn the committed change into an error
+
 <a id="agt-78"></a>**AGT-78** — Only in a team consultation (lead → direct member) whose member can
 write: the member starts with the lead's label set minus every `context` label whose key is not the
 current chat (`request.contextKey`); `source` and `classification` labels stay; without a

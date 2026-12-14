@@ -195,11 +195,13 @@ export class VaultBackedPluginSourceConfigStore implements PluginSourceConfigSto
   ): Promise<void> {
     if ((await this.readList()).some((r) => r.name === input.name)) throw duplicate(input.name);
     const hasToken = typeof input.token === 'string' && input.token.length > 0;
-    if (hasToken) {
-      await this.deps.vault.set(PLUGIN_SOURCE_VAULT_OWNER, input.name, input.token!);
-    }
     const row: StoredPluginSource = { name: input.name, url: input.url, has_token: hasToken };
     try {
+      // Inside the compensation: a vault may hold the value in memory before
+      // the write that then fails.
+      if (hasToken) {
+        await this.deps.vault.set(PLUGIN_SOURCE_VAULT_OWNER, input.name, input.token!);
+      }
       await runStep(this.deps.transaction, async (tx) => {
         const list = await this.readListInStep(tx);
         if (list.some((r) => r.name === input.name)) throw duplicate(input.name);
@@ -237,12 +239,13 @@ export class VaultBackedPluginSourceConfigStore implements PluginSourceConfigSto
     if (!(await this.readList()).some((r) => r.name === name)) throw notFound(name);
     const clearToken = patch.token === null || patch.token === '';
     const setToken = typeof patch.token === 'string' && patch.token.length > 0;
-    let previousToken: string | undefined;
-    if (setToken) {
-      previousToken = await this.deps.vault.get(PLUGIN_SOURCE_VAULT_OWNER, name);
-      await this.deps.vault.set(PLUGIN_SOURCE_VAULT_OWNER, name, patch.token!);
-    }
+    const previousToken = setToken ? await this.deps.vault.get(PLUGIN_SOURCE_VAULT_OWNER, name) : undefined;
     try {
+      // Inside the compensation: a vault may hold the new value in memory
+      // before the write that then fails, and the old one is put back.
+      if (setToken) {
+        await this.deps.vault.set(PLUGIN_SOURCE_VAULT_OWNER, name, patch.token!);
+      }
       await runStep(this.deps.transaction, async (tx) => {
         const list = await this.readListInStep(tx);
         const idx = list.findIndex((r) => r.name === name);

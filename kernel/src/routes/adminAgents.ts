@@ -2556,10 +2556,25 @@ export function createAdminAgentsRouter(
   ): Promise<number> => store.claimConfigRevision(agentId, resource, expected, tx);
 
   /**
+   * The agent as the step's write replaces it. The step takes the agent's
+   * row, then reads it on its own connection: a concurrent write to the same
+   * agent has committed by then and is in the answer, or waits for this step.
+   * The audit row's `before` and the "nothing changed" check compare against
+   * this row, never against the one the route read before the step. Without a
+   * transaction it is that earlier row.
+   */
+  const agentInStep = async (store: ConfigStore, agent: AgentRow, tx: Transaction | undefined): Promise<AgentRow> => {
+    if (!tx) return agent;
+    await store.lockAgentRows([agent.id], tx);
+    return (await store.getAgentById(agent.id, tx)) ?? agent;
+  };
+
+  /**
    * ADR-0384 — drop the team edges of a deleted agent and audit each on the
    * agent that stays. ADR 0482 — part of the delete's step: a failure rolls
    * the delete back. Returns whether an edge went (`onTeamChanged` is due
-   * after the commit).
+   * after the commit). The step holds the rows of the leads already
+   * (`lockForDelete`).
    */
   const endTeamsOf = async (
     agent: { id: string; slug: string },
@@ -2568,11 +2583,6 @@ export function createAdminAgentsRouter(
   ): Promise<boolean> => {
     if (!options.agentTeams) return false;
     const store = svc()?.store;
-    // A lead's row before its edges, the order the team routes take them in
-    // (revision claim, then the edge). The leads' revisions are claimed
-    // below, after the delete; taking their rows only then would deadlock
-    // against a member removal that already holds one.
-    if (tx) await store?.lockAgentRows(await options.agentTeams.leadIdsInStep(agent.id, tx), tx);
     const removed = await options.agentTeams.removeAgent(agent.id, tx);
     for (const edge of removed) {
       const otherId = edge.leadAgentId === agent.id ? edge.memberAgentId : edge.leadAgentId;
@@ -2592,6 +2602,21 @@ export function createAdminAgentsRouter(
       }, tx);
     }
     return removed.length > 0;
+  };
+
+  /**
+   * The first statement of an agent's delete step: the rows of the agent and
+   * of every lead it is a member of, in one id-ordered lock. The step writes
+   * the agent's row (the tombstone) and claims the leads' revisions later;
+   * taking the rows one after the other would let two deletes, or a delete
+   * and a member removal, each hold a row the other waits for. A lead's row
+   * comes before its edges, the order the team routes take them in (revision
+   * claim, then the edge).
+   */
+  const lockForDelete = async (store: ConfigStore, agentId: string, tx: Transaction | undefined): Promise<void> => {
+    if (!tx) return;
+    const leads = options.agentTeams ? await options.agentTeams.leadIdsInStep(agentId, tx) : [];
+    await store.lockAgentRows([agentId, ...leads], tx);
   };
 
   /**
@@ -3191,6 +3216,7 @@ export function createAdminAgentsRouter(
       // ADR 0482 — end of service (above) reaches outside Postgres and stays
       // first; the row and its audit rows are one step.
       await step(async (tx) => {
+        const replaced = await agentInStep(live.store, existing, tx);
         const updated = await live.store.updateAgent(existing.id, {
           ...(body.name !== undefined ? { name: body.name } : {}),
           ...(body.description !== undefined
@@ -3202,24 +3228,24 @@ export function createAdminAgentsRouter(
           ...(body.status ? { status: body.status } : {}),
         }, tx);
         if (updated) {
-          const before = { name: existing.name, privacyProfile: existing.privacyProfile };
+          const before = { name: replaced.name, privacyProfile: replaced.privacyProfile };
           const after = { name: updated.name, privacyProfile: updated.privacyProfile };
-          const descriptionChanged = existing.description !== updated.description;
+          const descriptionChanged = replaced.description !== updated.description;
           if (!isDeepStrictEqual(before, after) || descriptionChanged) {
             await auditAgent(req, existing.slug, 'agent.update',
-              { ...before, status: existing.status, descriptionSet: Boolean(existing.description) },
+              { ...before, status: replaced.status, descriptionSet: Boolean(replaced.description) },
               { ...after, status: updated.status, descriptionSet: Boolean(updated.description), descriptionChanged },
               tx);
           }
         }
         // Keep the existing status event for both directions. Only disabling
         // runs end of service. The audit row's before/after gives the direction.
-        if (body.status && body.status !== existing.status) {
+        if (body.status && body.status !== replaced.status) {
           await auditInStep({
             actor,
             action: 'agent.disable',
             target: `agent:${existing.id}`,
-            before: { status: existing.status },
+            before: { status: replaced.status },
             after: { status: body.status, slug: existing.slug, blueprint: blueprintOf(existing) },
           }, tx);
         }
@@ -3302,6 +3328,7 @@ export function createAdminAgentsRouter(
       // claims, their audit rows) and the delete's audit row: one step. What
       // reaches outside Postgres ran above or follows the commit.
       const { tombstone, teamsEnded } = await step(async (tx) => {
+        await lockForDelete(live.store, existing.id, tx);
         const row = await live.store.deleteAgent(existing.id, deletedBy, tx);
         // ADR-0384 — a deleted agent leads no team and belongs to none. Its
         // edges go with it, so a member is free for another lead.
@@ -3404,7 +3431,6 @@ export function createAdminAgentsRouter(
         res.status(404).json({ error: 'not_found' });
         return;
       }
-      const previous = normalizeContextMemoryMode(agent.contextMemory);
       // #2060 — every mode other than `off` scopes a memory a moderator does not have.
       if (body.mode !== 'off') assertBlueprintAllows(agent, 'memory');
       // Spec 2042 §5.11 "Defaults" — never `off` for an agent with access to
@@ -3432,8 +3458,9 @@ export function createAdminAgentsRouter(
         }
       }
       // ADR 0482 — revision, column and audit row: one step.
-      const revision = await step(async (tx) => {
+      const { revision, previous } = await step(async (tx) => {
         const claimed = await claimRevision(live.store, agent.id, 'context_memory', expected, tx);
+        const previous = normalizeContextMemoryMode((await agentInStep(live.store, agent, tx)).contextMemory);
         await live.store.updateAgent(agent.id, { contextMemory: body.mode }, tx);
         if (previous !== body.mode) {
           await auditInStep({
@@ -3444,7 +3471,7 @@ export function createAdminAgentsRouter(
             after: { mode: body.mode },
           }, tx);
         }
-        return claimed;
+        return { revision: claimed, previous };
       });
       // Same reload contract as every other write on this router: the running
       // registry rebuilds the agent's `MemoryBinder` with the new mode, so the
@@ -3505,15 +3532,15 @@ export function createAdminAgentsRouter(
         res.status(404).json({ error: 'not_found' });
         return;
       }
-      const previous = parseAgentToAgentMode(agent.agentToAgent);
       if (body.mode === 'on') assertBlueprintAllows(agent, 'agent_to_agent');
-      const revision = await step(async (tx) => {
+      const { revision, previous } = await step(async (tx) => {
         const claimed = await claimRevision(live.store, agent.id, 'agent_to_agent', expected, tx);
+        const previous = parseAgentToAgentMode((await agentInStep(live.store, agent, tx)).agentToAgent);
         await live.store.updateAgent(agent.id, { agentToAgent: body.mode }, tx);
         if (previous !== body.mode) {
           await auditAgent(req, agent.slug, 'agent.peer_mode_change', { mode: previous }, { mode: body.mode }, tx);
         }
-        return claimed;
+        return { revision: claimed, previous };
       });
       await live.registry.reload();
       if (previous !== body.mode) {
@@ -3570,14 +3597,14 @@ export function createAdminAgentsRouter(
         return;
       }
       if (body.enabled) assertBlueprintAllows(agent, 'fast_lane');
-      const previous = agent.fastLane !== false;
-      const revision = await step(async (tx) => {
+      const { revision, previous } = await step(async (tx) => {
         const claimed = await claimRevision(live.store, agent.id, 'fast_lane', expected, tx);
+        const previous = (await agentInStep(live.store, agent, tx)).fastLane !== false;
         await live.store.updateAgent(agent.id, { fastLane: body.enabled }, tx);
         if (previous !== body.enabled) {
           await auditAgent(req, agent.slug, 'agent.fast_lane_change', { enabled: previous }, { enabled: body.enabled }, tx);
         }
-        return claimed;
+        return { revision: claimed, previous };
       });
       await live.registry.reload();
       if (previous !== body.enabled) {
@@ -3629,9 +3656,9 @@ export function createAdminAgentsRouter(
         res.status(404).json({ error: 'not_found' });
         return;
       }
-      const previous = agent.uploadIngest === 'on' ? 'on' : 'off';
-      const revision = await step(async (tx) => {
+      const { revision, previous } = await step(async (tx) => {
         const claimed = await claimRevision(live.store, agent.id, 'upload_ingest', expected, tx);
+        const previous = (await agentInStep(live.store, agent, tx)).uploadIngest === 'on' ? 'on' : 'off';
         await live.store.updateAgent(agent.id, { uploadIngest: body.upload_ingest }, tx);
         if (previous !== body.upload_ingest) {
           await auditAgent(
@@ -3643,7 +3670,7 @@ export function createAdminAgentsRouter(
             tx,
           );
         }
-        return claimed;
+        return { revision: claimed, previous };
       });
       if (previous !== body.upload_ingest) {
         // Whether files reach a model is a privacy decision an incident review wants to find.
@@ -3695,14 +3722,14 @@ export function createAdminAgentsRouter(
         res.status(404).json({ error: 'not_found' });
         return;
       }
-      const previous = agent.autoMemory === true;
-      const revision = await step(async (tx) => {
+      const { revision, previous } = await step(async (tx) => {
         const claimed = await claimRevision(live.store, agent.id, 'auto_memory', expected, tx);
+        const previous = (await agentInStep(live.store, agent, tx)).autoMemory === true;
         await live.store.updateAgent(agent.id, { autoMemory: body.enabled }, tx);
         if (previous !== body.enabled) {
           await auditAgent(req, agent.slug, 'agent.auto_memory_change', { enabled: previous }, { enabled: body.enabled }, tx);
         }
-        return claimed;
+        return { revision: claimed, previous };
       });
       if (previous !== body.enabled) {
         // What an agent may keep is a privacy decision an incident review
@@ -3733,9 +3760,9 @@ export function createAdminAgentsRouter(
         res.status(404).json({ error: 'not_found' });
         return;
       }
-      const previous = agent.area ?? null;
       const revision = await step(async (tx) => {
         const claimed = await claimRevision(live.store, agent.id, 'area', expected, tx);
+        const previous = (await agentInStep(live.store, agent, tx)).area ?? null;
         await live.store.setAgentArea(agent.id, body.area, tx);
         if (previous !== body.area) {
           await auditAgent(req, agent.slug, 'agent.area_change', { area: previous }, { area: body.area }, tx);
@@ -3830,11 +3857,11 @@ export function createAdminAgentsRouter(
         return;
       }
       const vision = await validateModelPolicy(policy, ctx);
-      const previous = parseModelPolicy(agent.modelPolicy ?? DEFAULT_MODEL_POLICY);
       // ADR 0482 — revision, policy, its audit row and the recompiled
       // personality: one step.
-      const revision = await step(async (tx) => {
+      const { revision, previous } = await step(async (tx) => {
         const claimed = await claimRevision(live.store, agent.id, 'model_policy', expected, tx);
+        const previous = parseModelPolicy((await agentInStep(live.store, agent, tx)).modelPolicy ?? DEFAULT_MODEL_POLICY);
         const updated = await live.store.updateAgent(agent.id, { modelPolicy: policy }, tx);
         if (!isDeepStrictEqual(previous, policy)) {
           await auditAgent(req, agent.slug, 'agent.model_policy_change',
@@ -3864,7 +3891,7 @@ export function createAdminAgentsRouter(
             }, tx);
           }
         }
-        return claimed;
+        return { revision: claimed, previous };
       });
       await live.registry.reload();
       if (JSON.stringify(previous) !== JSON.stringify(policy)) {
@@ -3946,7 +3973,10 @@ export function createAdminAgentsRouter(
         }
         if (body.enabled) assertBlueprintAllows(agent, 'agent_to_agent');
         // ADR 0482 — the policy row and its audit row: one step.
+        // The agent's row is taken first: two writes of the same policy run
+        // one after the other, and each reads what the other committed.
         const { previous, row } = await step(async (tx) => {
+          await agentInStep(live.store, agent, tx);
           const before = await live.store.getAgentChannelPolicy(
             channelType,
             channelKey,
@@ -4000,6 +4030,7 @@ export function createAdminAgentsRouter(
         }
         // ADR 0482 — the delete and its audit row: one step.
         const removed = await step(async (tx) => {
+          await agentInStep(live.store, agent, tx);
           const previous = options.recordAudit
             ? await live.store.getAgentChannelPolicy(channelType, channelKey, agent.id, tx)
             : undefined;
@@ -5828,14 +5859,6 @@ export function createAdminAgentsRouter(
       // #2060 — a moderator speaks only as its own identity, which is not
       // a binding. An empty set stays allowed, so stale rows can be cleared.
       if (body.bindings.length > 0) assertBlueprintAllows(existing, 'channel_binding');
-      const current = await live.store.listChannelBindingsForAgent(existing.id);
-      // #1879 — a NEW binding must name a channel type an installed channel
-      // routes; one it keeps may stay (its channel may be uninstalled).
-      const unknownType = firstUnknownChannelType(body.bindings, current);
-      if (unknownType !== undefined) {
-        res.status(400).json(unknownType);
-        return;
-      }
       const desired = new Set(
         body.bindings.map((b) => `${b.channel_type}|${b.channel_key}`),
       );
@@ -5844,13 +5867,27 @@ export function createAdminAgentsRouter(
       // room access a NEW binding gives reads the roster: after the commit.
       // The room-access index reloads of removed bindings, awaited after the
       // commit and before the answer.
+      //
+      // The step takes the agent's row before it reads the agent's bindings,
+      // so a concurrent replace of the same set has committed by then or
+      // waits: what is validated, removed and counted as kept is one snapshot.
       const reloads: Array<() => Promise<void>> = [];
-      const revision = await step(async (tx) => {
+      const outcome = await step(async (tx) => {
         reloads.length = 0;
+        if (tx) await live.store.lockAgentRows([existing.id], tx);
+        const current = await live.store.listChannelBindingsForAgent(existing.id, tx);
+        // #1879 — a NEW binding must name a channel type an installed channel
+        // routes; one it keeps may stay (its channel may be uninstalled).
+        // Refused before the revision is claimed: the step writes nothing.
+        const unknownType = firstUnknownChannelType(body.bindings, current);
+        if (unknownType !== undefined) return { unknownType };
         const claimed = await claimRevision(live.store, existing.id, 'bindings', expected, tx);
         for (const b of current) {
           if (!desired.has(`${b.channelType}|${b.channelKey}`)) {
-            await live.store.removeChannelBinding(b.channelType, b.channelKey, tx);
+            // Only while it is still this agent's: another route may have
+            // pointed the key at another agent since the read above.
+            const removed = await live.store.removeChannelBinding(b.channelType, b.channelKey, tx, { ofAgent: existing.id });
+            if (!removed) continue;
             // ADR-0389 item 12 — the binding is gone: its access there ends.
             const reload = await endBoundRoom(options.roomAccess?.(), req, b.channelType, b.channelKey, existing.id, tx);
             if (reload) reloads.push(reload);
@@ -5892,8 +5929,13 @@ export function createAdminAgentsRouter(
             after: { agentId: existing.id, slug: existing.slug },
           }, tx);
         }
-        return claimed;
+        return { revision: claimed, kept: new Set(current.map((b) => `${b.channelType}|${b.channelKey}`)) };
       });
+      if ('unknownType' in outcome) {
+        res.status(400).json(outcome.unknownType);
+        return;
+      }
+      const { revision, kept } = outcome;
       for (const reload of reloads) await reload();
       await live.registry.reload();
       // ADR-0389 item 12 — a binding that is NEW for this agent in this PUT
@@ -5901,7 +5943,6 @@ export function createAdminAgentsRouter(
       // saving the set is no decision about latecomers in those rooms (item
       // 5); re-drawing one binding (`PUT /admin/channels/binding`) or the
       // administrator's refresh is. Additive in the answer.
-      const kept = new Set(current.map((b) => `${b.channelType}|${b.channelKey}`));
       const roomAccess: Array<{ channel_type: string; channel_key: string } & BindingRoomAccessResult> = [];
       for (const b of body.bindings) {
         if (kept.has(`${b.channel_type}|${b.channel_key}`)) continue;

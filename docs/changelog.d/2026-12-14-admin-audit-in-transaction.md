@@ -64,3 +64,29 @@ with `afterCommit`, `TransactionAbortedError` for a `COMMIT` Postgres turned int
 `recordAdminAuditInStep`, and `StepTransaction` exported by `@idaria/orchestrator` for package
 stores. Stores join through an optional last `tx` argument; the shared pool is not patched. No
 migration, no new environment variable.
+
+Review follow-up (same day). Lock order and atomicity: a deadline expiry of a waiting run is one
+step that takes the run row first, like cancel and answer, and the cancel that lands while a
+driver parks commits its closed awaits with its step record; conductor group membership is judged
+and stamped by `clock_timestamp()`; revoking an MCP tool grant locks the server row first;
+resolving or deleting an excerpt locks every open pair that names it in one ordered statement; an
+agent delete locks the agent and its leads together. Audit `before` values and no-op checks are
+read inside the step after the row or key is locked (agent settings and bindings, consultation
+switches, grants and readerships, channel bindings, which now audit and clean up the row actually
+removed); clearing, replacing or deleting a channel binding ends its room access in the same
+transaction. After a commit: a failed MCP reach-policy refresh closes that plugin's tool lists,
+is retried, and the grants view carries `mcp_policy_pending: true`; a failed readership refresh
+leaves the integration restricted until a read succeeds; the agent registry refreshes the MCP
+grant policy before it rebuilds; a confirmed rollback of a consent leaves the public-path
+registry alone and re-activates the plugin after taking back TLS trust. Outside the database:
+Vault secrets of dropped MCP config fields and the token of a new MCP source are written or
+deleted before the step and put back if it fails; manual OAuth client saves and the registration
+on Connect share one lock per issuer; a plugin-source token whose Vault write fails is restored;
+an uninstall whose registry file cannot be written answers `500 install.registry_write_failed`,
+records that it did not complete, and can be repeated; a sandbox whose container Docker no longer
+lists is provisioned again; a failed draft import deletes its draft only if the owner has not
+changed it; the snapshot page shows a partial rollback; a bulk undo marks its batch only after the
+setting changed; the routine expiry sweep pauses a routine only if its deadline is still the one
+it read. Rules: new AGT-156, AGT-157, MCP-52, MCP-53, PLG-139; changed AGT-84, AGT-112, AGT-148,
+BLD-4, BLD-21, CON-42, MCP-51, MEM-17, PLG-42, PLG-137, PLG-138; ADR 0482 now limits its error
+and retry guarantees to failures before the commit.

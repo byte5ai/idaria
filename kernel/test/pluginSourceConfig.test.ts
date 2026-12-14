@@ -203,6 +203,35 @@ describe('VaultBackedPluginSourceConfigStore · overlapping changes', () => {
     await assert.rejects(refused, /audit db down/);
     assert.equal((await listed)[0]!.token, 'first');
   });
+
+  it('a vault write that holds the new token and then fails leaves the old token for the live client', async () => {
+    /** Like the file vault: the value is in memory before the write that fails. */
+    class HalfWritingVault extends InMemorySecretVault {
+      failNext = false;
+      override async set(owner: string, key: string, value: string): Promise<void> {
+        await super.set(owner, key, value);
+        if (this.failNext) {
+          this.failNext = false;
+          throw new Error('vault file not writable');
+        }
+      }
+    }
+    const vault = new HalfWritingVault();
+    const store = new VaultBackedPluginSourceConfigStore({ settings: new InMemoryPluginSourceSettings(), vault });
+    await store.add({ name: 'priv', url: 'https://priv.test', token: 'first' });
+
+    vault.failNext = true;
+    await assert.rejects(store.update('priv', { token: 'refused' }), /vault file not writable/);
+    assert.equal(await vault.get(PLUGIN_SOURCE_VAULT_OWNER, 'priv'), 'first');
+    // A later change of the same source rebuilds the client from this list.
+    await store.update('priv', { url: 'https://priv2.test' });
+    assert.deepEqual(await store.list(), [{ name: 'priv', url: 'https://priv2.test', token: 'first' }]);
+
+    vault.failNext = true;
+    await assert.rejects(store.add({ name: 'other', url: 'https://other.test', token: 'refused' }), /vault file not writable/);
+    assert.equal(await vault.get(PLUGIN_SOURCE_VAULT_OWNER, 'other'), undefined);
+    assert.deepEqual((await store.listPublic()).map((r) => r.name), ['priv']);
+  });
 });
 
 describe('seedPluginSourcesOnFirstBoot', () => {

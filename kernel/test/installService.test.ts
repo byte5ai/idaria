@@ -24,6 +24,11 @@ import type {
 import type { SecretVault } from '../src/secrets/vault.js';
 import { InMemoryAccessScopeGrantStore } from '../src/accessScopes/accessScopeGrantStore.js';
 import { inMemoryTransaction } from './_helpers/inMemoryTransaction.js';
+import { signIn } from './_helpers/requestIdentity.js';
+import { createInstallRouter } from '../src/routes/install.js';
+import express from 'express';
+import type { AddressInfo } from 'node:net';
+import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
 
 /**
  * S+8.5 Sub-Commit 1 — install-time capability gate.
@@ -1163,6 +1168,64 @@ describe('InstallService — clean-up and purge are one step each (ADR 0482)', (
     });
     assert.deepEqual(steps, ['audit in step', 'teardown']);
     assert.equal(registry.has('@test/plain'), false);
+  });
+
+  it('uninstall: a registry entry that cannot be removed leaves the plugin installed, says so in the trail, and a second uninstall finishes', async (t) => {
+    t.mock.method(console, 'error', () => {});
+    const registry = makeRegistry([makeActive('@test/stuck')]);
+    const remove = registry.remove.bind(registry);
+    let fileWritable = false;
+    registry.remove = async (id) => {
+      if (!fileWritable) throw new Error('registry file not writable');
+      await remove(id);
+    };
+    const rows: AuditEntryInput[] = [];
+    const service = new InstallService({
+      catalog: makeCatalog([]),
+      registry,
+      vault: noopVault,
+      transaction: () => inMemoryTransaction(),
+    });
+    const app = express();
+    app.use((req, _res, next) => {
+      signIn(req, { email: 'admin@example.com', uid: '5e4d3c2b-1a09-48f7-a6e5-d4c3b2a19087' });
+      next();
+    });
+    app.use(
+      '/install',
+      createInstallRouter({
+        service,
+        audit: {
+          record: async (entry: AuditEntryInput) => {
+            rows.push(entry);
+          },
+        } as never,
+      }),
+    );
+    const server = app.listen(0, '127.0.0.1');
+    await new Promise((resolve) => server.once('listening', resolve));
+    const url = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/install/installed/${encodeURIComponent('@test/stuck')}`;
+    try {
+      const failed = await fetch(url, { method: 'DELETE' });
+      assert.equal(failed.status, 500);
+      assert.equal(((await failed.json()) as { code: string }).code, 'install.registry_write_failed');
+      assert.equal(registry.has('@test/stuck'), true);
+      assert.deepEqual(
+        rows.map((r) => [r.action, r.after]),
+        [
+          ['plugin.uninstall', undefined],
+          ['plugin.uninstall', { completed: false, grants_removed: true, registry_entry_removed: false }],
+        ],
+      );
+
+      fileWritable = true;
+      const retried = await fetch(url, { method: 'DELETE' });
+      assert.equal(retried.status, 204, 'not a 404: the plugin was still installed');
+      assert.equal(registry.has('@test/stuck'), false);
+      assert.equal(rows.length, 3);
+    } finally {
+      server.close();
+    }
   });
 
   it('configure: a failing clean-up audit row fails the install before the vault and the registry are written', async () => {

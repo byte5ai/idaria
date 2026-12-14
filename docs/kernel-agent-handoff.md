@@ -6915,8 +6915,10 @@ Der Audit-Eintrag gehört in dieselbe Transaktion.
   (`AdminAuditLog.record(entry, tx)`, `UserStore.create/update/deleteById(…, tx)`,
   `PlatformSettingsStore.set(key, value, tx)`), intern `(tx?.db ?? this.pool).query(…)`. Der
   gemeinsame Pool wird nicht gepatcht (kein AsyncLocalStorage): Plugin-Code auf demselben Pool
-  landet nie ungefragt in einer Kernel-Transaktion, und ein Store mit eigenem `pool.connect()`
-  wartet nicht auf eine Sperre des eigenen Schritts.
+  landet nie ungefragt in einer Kernel-Transaktion. Ein Store, den ein Schritt aufruft, muss
+  dessen `tx` benutzen: schreibt er über eine eigene Verbindung (`this.pool`, eigenes
+  `pool.connect()`) auf eine Zeile, die der Schritt gesperrt hat, wartet er auf diese Sperre,
+  während der Schritt auf ihn wartet, und der Request hängt.
 - **Seiteneffekte im Speicher erst nach dem Commit:** `tx.afterCommit(() => …)` (z. B.
   `UserStore`-Listener) oder Code nach dem `await` des Schritts (Session-Notice, Device-Cookies,
   Login-Backoff, Provider-Registry). Ein fehlschlagender Effekt wird geloggt, der Commit bleibt.

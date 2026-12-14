@@ -1279,9 +1279,18 @@ async function main(): Promise<void> {
       deletePluginMcpGrant: (pluginId, serverId, tx) => requireMcpGraph().deletePluginMcpGrant(pluginId, serverId, tx),
     },
     async () => {
-      const graph = lazyMcpGraph();
-      if (graph) await refreshMcpGrantPolicy();
+      if (!lazyMcpGraph()) return;
+      // A refresh that a newer one took over published nothing, and the newer
+      // one may fail: the write counts as applied only once a refresh that
+      // started after it has published.
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        if (await refreshMcpGrantPolicy()) return;
+      }
+      throw new Error('the reach policy was not published: concurrent refreshes kept taking over');
     },
+    // A grant change on record that the policy could not take up: refuse the
+    // plugin's reserved-server calls until a retry publishes its lists.
+    { onRefreshFailed: (pluginId) => mcpGrantPolicy.closePluginToolLists(pluginId) },
   );
   const mcpServerSettingSource: McpServerSettingSource = {
     listMcpServers: () => requireMcpGraph().listMcpServers(),
@@ -4663,6 +4672,18 @@ async function main(): Promise<void> {
       hydrateAgentRegistry(reg, {
         hydrateHelperTools: (slug, built) => hydrateHelperTools(reg, slug, built),
         log: (m: string) => console.log(`[kernel] ${m}`),
+      });
+      // The hydration filter reads the MCP grant policy. A reload that is
+      // about to rebuild refreshes it first, so an agent rebuilt because a
+      // verdict, an acknowledgement or a reservation changed is never built
+      // from the policy of before that change. A refresh that a newer one
+      // took over published nothing; it is tried again.
+      reg.setBeforeRebuild(async () => {
+        if (!graphPool) return;
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          if (await refreshMcpGrantPolicy()) return;
+        }
+        console.warn('[kernel] mcp grant policy was not published before a registry rebuild');
       });
     };
     if (registryForHydrate) hydrateRegistry(registryForHydrate);
