@@ -13,7 +13,17 @@ idaria-Worktree.
 | Tunnel (optional, für Teams) | Microsoft Dev Tunnel mit fester URL → Pfad-Filter `tunnel-gate.mjs` | 8181 (Filter) |
 
 Die Ports sind absichtlich andere als im Produkt-Stack (`docker-compose.yaml`: 8080/5432/3333),
-damit beide nebeneinander laufen.
+damit beide nebeneinander laufen. Die Anmeldungen laufen trotzdem nicht getrennt: Browser trennen
+Cookies nach Host, nicht nach Port, und jeder Stack setzt dasselbe Cookie `idaria_session` für
+`localhost`. Wer sich in einem Browser-Profil an einem zweiten Stack auf `localhost` anmeldet,
+überschreibt die Sitzung des ersten; der meldet beim nächsten Aufruf `401 auth.invalid` und
+leitet auf `/login`. Abhilfe: einen der Stacks unter einem anderen Host-Namen öffnen
+(`http://127.0.0.1:3333` neben `http://localhost:3410`) oder ein eigenes Browser-Profil
+nehmen. Der andere Host-Name reicht für die Passwort-Anmeldung; OAuth-Rückleitungen (Entra,
+MCP-OAuth) gehen weiter an `PUBLIC_BASE_URL`, also an `localhost`. Ein unter `127.0.0.1`
+gestarteter MCP-OAuth-Ablauf kommt deshalb ohne das Cookie der startenden Sitzung zurück und
+endet mit `403` (die Sitzung des Rückwegs ist nicht die des Starts). Wer OAuth braucht, öffnet
+den Stack unter `localhost` in einem eigenen Browser-Profil.
 
 ## Einrichtung (einmalig)
 
@@ -185,6 +195,10 @@ Ein anderes Verzeichnis als `~/.idaria-dev` ohne `IDARIA_DEV_PROJECT` lehnt das 
 würde sonst die geteilte Instanz `idaria-dev` neu aufbauen (`up`) oder löschen (`reset`). Zwei
 Verzeichnisse mit demselben Projektnamen teilen sich Container und Daten.
 
+Eigene Ports trennen nicht die Anmeldung: Beide Umgebungen teilen sich auf `localhost` das
+Sitzungs-Cookie (siehe oben). Die zweite unter `http://127.0.0.1:<_UI_PORT>` oder in einem
+eigenen Browser-Profil öffnen.
+
 ## Teams-Anbindung „idaria-dev“
 
 Ein eigener Bot mit eigener Entra-App, getrennt von jeder Produktivinstanz. v1 ist **ein** Bot
@@ -305,7 +319,8 @@ läuft.
 | Seed: `409 default_agent_base_only` | ein Agent mit Freigaben soll Instanz-Standard werden (ADR 0366); nur pro Kanal möglich |
 | Seed: Routine fehlt nach dem Turn | LLM-Antwort ohne Werkzeugaufruf; `seed` erneut oder Routine im Web-Chat mit Karen anlegen |
 | Routine pausiert: „web chat 'idaria-dev-seed' no longer exists“ | der Chat, in den sie liefert, fehlt; `idaria-dev seed` legt ihn an und setzt die Routine wieder aktiv |
-| UI-Login schlägt nach `reset` fehl | neue Datenbank, alte Sitzung: abmelden bzw. Cookies für `localhost:3410` löschen |
+| UI-Login schlägt nach `reset` fehl | neue Datenbank, alte Sitzung: abmelden bzw. die Cookies des Hosts löschen, unter dem die Dev-UI geöffnet war (`localhost` oder `127.0.0.1`). Das Cookie gilt für den Host, nicht für Port 3410: das Löschen meldet auch jeden anderen Stack ab, der in diesem Profil unter demselben Host läuft |
+| Nach der Anmeldung an einem zweiten Stack ist die Dev-UI abgemeldet (`401 auth.invalid`, Weiterleitung auf `/login`) | beide Stacks laufen auf `localhost` und teilen sich das Cookie `idaria_session`: einen unter `127.0.0.1` öffnen oder ein eigenes Browser-Profil nehmen (siehe oben) |
 | `kernel not healthy after 240s` | `idaria-dev logs middleware`; beim Worktree-Build meist ein Build- oder Migrationsfehler |
 | Teams: keine Antwort, im Log nichts | Tunnel aus (`idaria-dev status`), Endpunkt am Azure Bot falsch, oder Kernel ohne `TEAMS_PUBLIC_BASE_URL` (`up` nach Ändern von `dev.env`) |
 | Teams: „On it. This will take a moment.“, die Antwort kommt später | normal: ein Turn über 15 s wird als Folge-Nachricht zugestellt |

@@ -17,7 +17,7 @@
  *   5. object keys collected, then DROP / TRUNCATE / blueprint drops, then
  *      the plugin's rows of `plugin_person_data_declarations` (ADR 0426 D2:
  *      the declaration outlives the uninstall and goes only with the data)
- *      and its rows of `plugin_kept_object_key_prefixes` (ADR 0446: the
+ *      and its rows of `plugin_kept_object_key_prefixes` (PLG-101: the
  *      prefixes recorded at uninstall, read for step 5's object keys);
  *   6. COMMIT. A COMMIT that fails is `outcome_unknown`, never "nothing
  *      deleted" (S11).
@@ -143,7 +143,7 @@ export interface PurgeDeps {
   /** The attachment object store (ADR-0115); `delete` is optional on it. */
   readonly objectStore: () => ObjectDeleter | undefined;
   /** The current attachment prefix (`TEAMS_ATTACHMENT_KEY_PREFIX` once the
-   *  plugin is gone); with the prefixes recorded at its uninstall (ADR 0446),
+   *  plugin is gone); with the prefixes recorded at its uninstall (PLG-101),
    *  only keys under one of them are deleted. */
   readonly objectKeyPrefix: string;
   readonly log: (msg: string) => void;
@@ -282,7 +282,7 @@ async function runSqlPart(
   );
   await checkSelection(client, deps, req, inv);
   await writeAuditRow(client, deps, req, inv);
-  // ADR 0446 — the current prefix and those recorded at the plugin's uninstall.
+  // PLG-101 — the current prefix and those recorded at the plugin's uninstall.
   const prefixes = [deps.objectKeyPrefix, ...(await readKeptObjectKeyPrefixes(client, req.pluginId))];
   const objects = await collectObjectKeys(client, inv, prefixes);
   // The registry is not transactional and not every install path takes the

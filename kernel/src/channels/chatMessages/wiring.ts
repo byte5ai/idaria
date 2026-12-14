@@ -3,7 +3,7 @@
 // the retention job. Called once, from inside the database block.
 
 import { blueprintAdds, chatPrincipal } from '@idaria/orchestrator';
-import type { Pool } from 'pg';
+import type { Client, Pool } from 'pg';
 
 import { ReloadBus, type ConfigStore, type AgentRuntimeRegistry } from '@idaria/orchestrator';
 import {
@@ -119,6 +119,9 @@ export interface ChatMessagesWiringDeps {
   /** Where LISTEN connects: Postgres directly, never a transaction-mode
    *  pooler. Absent = one connection of `pool`. */
   readonly listenConnectionString?: string;
+  /** #2943 — the LISTEN client for `listenConnectionString` (SCRAM-only
+   *  when the process requires it). Absent = pg's client. */
+  readonly createListenClient?: (connectionString: string) => Client;
   readonly reconcileIntervalMs: number;
   /** Late-bound: the readiness registry is wired after this block. */
   readonly checkReadiness?: (
@@ -229,6 +232,7 @@ export async function wireChatMessages(
     reload: reconcileNow,
     enableListen: deps.listen,
     ...(deps.listenConnectionString ? { listenConnectionString: deps.listenConnectionString } : {}),
+    ...(deps.createListenClient ? { createListenClient: deps.createListenClient } : {}),
     reconcileIntervalMs: deps.reconcileIntervalMs,
     log: (msg, fields) => {
       // The periodic line would be the loudest thing in the log.

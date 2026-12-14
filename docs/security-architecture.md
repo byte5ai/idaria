@@ -822,7 +822,10 @@ This keeps the supply chain explicit:
   switched on only with an explicit confirmation and is written to the admin
   audit (`mcp_server.sign_in_mode_change`, ADR-0208). Reading a server's OAuth
   status never registers a client at the provider; an automatically acquired
-  client and its vault secret are removed with the last server of its issuer.
+  client and its vault secret are removed with the last server of its issuer,
+  best effort (a failed issuer lookup skips it; a failed vault delete leaves the secret);
+  an administrator-entered (manual) OAuth client and its secret are kept (MCP-28, accepted by the
+  owner on 2026-12-14). An explicit admin action to delete a manual client is follow-up work.
   Binary MCP content never reaches a model as base64 text, and a result the
   shield does not intern is capped at the shield's intern size (ADR-0207).
   Conductor human steps treat an absent or malformed response as approval
@@ -2437,7 +2440,10 @@ tool scopes and publishes `ctx.accessScopes` (the one feature test) since plugin
   `agent_triggers.originator`, `conductor_workflow_versions.published_by`, the key's account
   id), and writes `access_scope.unattended_use` before the handler; a trigger fired by an
   event carries no originator. A Teams participant is an administrator only with the tenant
-  the Teams channel verified for the activity (`TurnOrigin.entraTenantId`).
+  the Teams channel verified for the activity (`TurnOrigin.entraTenantId`). A local account
+  is an administrator as originator of work it set up in the browser, but not through its API
+  keys (#2852, owner decision 2026-12-14): a leaked local key holds only the scopes its owner
+  is bound to, never every scope.
 - **Results keep the scope.** The wrapper adds an `access_scope` discretion label to the turn.
   People and other agents get it only when every recipient holds the scope; at the destination
   an unattended run's originator fixed, the readers are not asked but the originator is, per
@@ -2478,8 +2484,11 @@ tool scopes and publishes `ctx.accessScopes` (the one feature test) since plugin
   when the Entra object id the kernel verified (Teams tab token) or the Teams channel attested
   (a participant) is the `provider_user_id` of an active Entra account that passes the standing
   check of a session, in the sign-in tenant. An e-mail or sign-in name match never makes an
-  administrator, and neither does an administrator link of a channel account (§5b-2). A
-  local-password account is an administrator in the browser only.
+  administrator, and neither does an administrator link of a channel account (§5b-2). An
+  unattended run's originator counts as one when it is an active account that passes the
+  standing check: work an account set up in the browser, and the API key of an Entra account.
+  The API key of a local-password account never does (#2852), nor does a routine created
+  through such a key, which keeps the key as its originator.
 - **What it narrows today.** Teams tab routes, tool calls in channel chats, and runs
   started by people who are not administrators. A
   `'session'` route with a scope stays open to every account, because every account is an
@@ -3115,9 +3124,6 @@ came in:
 | Chat turn (`AgentRuntime`, privacy provider installed) | The turn's handle, inherited through `turnContext` | Withheld or redacted at every seam, receipted |
 | Public MCP endpoint (`/api/v1/mcp`) | The call's fail-closed gate, as its nested handle `forNestedCalls()` | Withheld for the helper's model (the gate redacts nothing); the API caller gets a masked result, a dispatcher notice for a throw, or a refusal for a returned `Error:` text |
 | Loopback MCP for the subscription CLI | The CLI turn's own handle (ADR-0195); a CLI helper in a shielded turn inherits the caller's through `turnContext` | Withheld or redacted at every seam, receipted |
-
-| Public MCP endpoint (`/api/v1/mcp`) | The call's fail-closed gate, as its nested handle `forNestedCalls()` | Withheld for the helper's model (the gate redacts nothing); the API caller gets a masked result, a dispatcher notice for a throw, or a generic `isError` result without the tool's text for a returned `Error:` text (ADR-0212) |
-| Loopback MCP for the subscription CLI | None (§3a, #1087) | Raw — see Residuals |
 | Any path without a privacy provider | None | Raw (parity) |
 
 On the public endpoint the gate's nested handle interns a helper's inner
@@ -3261,10 +3267,10 @@ finalized.
   with the datasets the helper interned. On the interned path a Connect
   block inside a paraphrased answer does not reach the final answer the chat
   UI scans for it.
-- Two server-side sinks read the raw result before the seam:
-  `captureRawToolResult` (routine templates) and the MCP → Knowledge-Graph
-  ingest (#459), which stores a value-free byte count for a non-JSON error
-  unless the server is bypassed.
+- `captureRawToolResult` (routine templates) reads the raw result before the
+  seam, as does a bypassed tool's returned error (parity, above). The MCP →
+  Knowledge-Graph ingest (#459) stores only a delivered result: a failed call
+  or a guarded control-flow result is never stored (#1934).
 - The run-trace `error` channel for turn-level failures is outside this policy.
 - One helper failure can produce two receipt entries, one from the
   helper's seam and one from the parent's.
@@ -4028,7 +4034,7 @@ scoped entry (and tool names `^[a-z0-9_.-]+$`, never a tool literally named
 characters, `\p{Cf}`) are recorded (guard and kernel); `configEntryOf` refuses
 anything else (409 `invalid_field`) — a key like `x\n*:partner_id` can never
 add a second entry. An admin confirms on
-`/admin/privacy-fields`, which appends exactly the scoped entry under a
+`/privacy/fields`, which appends exactly the scoped entry under a
 per-plugin lock and writes an audit row; until then the field stays masked.
 A field covered only by a legacy entry shows as confirmed with the note
 "legacy, applies to all models"; revert refuses it (409 `covered_by_legacy`)
@@ -7224,6 +7230,19 @@ below. The token comes from one of two places:
   store is unreachable the token is replica-local, and the log says so. The
   wizard stays gated either way.
 
+The process reads its token once at boot and keeps it. Creating the first admin
+deletes the stored row, but the running process (and every other replica)
+still checks against the generated value until it restarts; a configured
+`ADMIN_SETUP_TOKEN` is active on every boot, also on an instance that has
+users. Because the token check comes first, such an instance answers a request
+without the valid token with 403 `auth.setup_token_invalid`. One with it gets
+the 410 of the setup state: `auth.setup_no_local_provider` when the local
+provider is not active (checked first), else `auth.setup_locked` while users
+exist. `GET /providers` then reports
+`setup_token_required: true` next to `setup_required: false`. Setup is closed
+in all of these cases; the kernel is only stricter than a caller who expects
+410 assumes.
+
 The token is transported in the body only. A header copy would be a second
 spelling of the same credential with no caller that needs it.
 
@@ -8686,7 +8705,9 @@ plugin now lives in its own repository (`byte5ai/idaria-ui-support`) and is
 installed from the Hub or as a ZIP, so nothing reserves the id any more. The
 mirror therefore runs only when the installed registry holds the id: keys are
 never pre-seeded into the scope of a plugin the administrator has not installed.
-The built-in `@idaria/fast-path` target is unchanged.
+The built-in `@idaria/fast-path` target is unchanged. Since #2787 `ctx.llm` does
+not read these copies: a plugin's `ctx.llm` on a provider other than the Anthropic
+default is served from the kernel's provider pool, never from the plugin's vault.
 
 Residual: the mirror runs at boot, so a freshly installed canvas plugin gets its
 keys on the next restart, and whoever the administrator installs under that id
@@ -9364,9 +9385,9 @@ column value (`NULL`, started before the migration) keeps the rules of ADR-0435.
   and classification labels with the flow rule (ADR-0019, egress `agent`) against the systems the
   agent holds (enabled plugins, base modules, `mcp:<serverId>` for each MCP server it holds a tool
   grant on); an unreadable label refuses. The phase is the switch `CONDUCTOR_AGENT_EGRESS_MODE` (any value other than `audit` or
-  `enforce` stops the kernel at start): `audit` (default) records the
-  decision with the marker `mode:audit_only` and runs the step; `enforce` refuses it with
-  `discretion_refused`. Inside the turn the step started (no channel origin), the agent's
+  `enforce` stops the kernel at start): `enforce` (default since #2889) refuses it with
+  `discretion_refused`; `audit` records the decision with the marker `mode:audit_only` and runs
+  the step. Inside the turn the step started (no channel origin), the agent's
   own answer guards stay off; the run's egresses are checked where they leave the run. Another
   turn of the same agent that runs in the step's context keeps its guards. A preview performs no
   egress and records no decision.

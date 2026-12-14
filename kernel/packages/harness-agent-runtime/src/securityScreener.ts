@@ -26,6 +26,7 @@
 import { SCREENER_MAX_TOKENS } from './classifierBudgets.js';
 import {
   collectText,
+  isModelCallNotCovered,
   textMessage,
   type LlmProvider,
   type LlmRequest,
@@ -50,10 +51,12 @@ export type SecurityVerdict =
  * A screening backend. `screen` resolves a verdict for a rendered provenance
  * payload. It MAY reject — a rejected/hung screen is treated by
  * {@link screenProvenance} as UNSCREENABLE (fail-open), never propagated into
- * the turn. Implementations must not throw synchronously.
+ * the turn. Implementations must not throw synchronously. `signal` aborts
+ * when {@link screenProvenance} stops waiting (the screening deadline); a
+ * screener that does outside work should stop it then.
  */
 export interface SecurityScreener {
-  screen(payload: string): Promise<SecurityVerdict>;
+  screen(payload: string, signal?: AbortSignal): Promise<SecurityVerdict>;
 }
 
 /** Whether the administrator is observing (`shadow`) or acting on (`enforce`)
@@ -135,23 +138,81 @@ export function screenedSourceTags(pairs: readonly ProvenancePair[]): string[] {
 /**
  * Run a screener over a provenance bundle, resolving a {@link ScreenOutcome}.
  * Skips the judge entirely when there is nothing but direct human input
- * ({@link hasScreenableContent}). Never throws: a rejected/hung screener
- * becomes `unscreenable` (fail-open with evidence).
+ * ({@link hasScreenableContent}). A rejected/hung screener becomes
+ * `unscreenable` (fail-open with evidence). The one exception (#2829): a
+ * model-call gate refusal (`isModelCallNotCovered`: not covered, refused,
+ * no scope) is rethrown, so a stopped or uncovered call ends the turn
+ * instead of being masked as an unscreenable one that proceeds.
  */
 export async function screenProvenance(
   screener: SecurityScreener,
   pairs: readonly ProvenancePair[],
+  deadlineMs: number = resolveScreenDeadlineMs(),
 ): Promise<ScreenOutcome> {
   if (!hasScreenableContent(pairs)) return { status: 'allow' };
   const payload = renderScreeningPayload(pairs);
+  const ms = timerMs(deadlineMs);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  // #2838 — a screener that never answers must not hold the turn: past the
+  // deadline the turn runs unscreened, with the marker and an audited miss,
+  // and the screener's outstanding work is aborted.
+  const stop = new AbortController();
+  const deadline = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      const failure = new ScreenerFailure('timeout', `security screener gave no verdict within ${String(ms)}ms`);
+      // Reject first: a screener that rejects inside its abort listener must
+      // not win the race and turn the timeout into cause `unknown`.
+      reject(failure);
+      stop.abort(failure);
+    }, ms);
+  });
   try {
-    const verdict = await screener.screen(payload);
+    const verdict = await Promise.race([screener.screen(payload, stop.signal), deadline]);
     return verdict.decision === 'quarantine'
       ? { status: 'quarantine', reason: verdict.reason }
       : { status: 'allow' };
   } catch (err) {
+    if (isModelCallNotCovered(err)) throw err;
     return { status: 'unscreenable', reason: errorText(err), cause: screenFailureCause(err) };
+  } finally {
+    clearTimeout(timer);
   }
+}
+
+/** Default screening deadline: long enough for a model judge on a busy
+ *  provider, short enough that a hung screener does not stall the turn. */
+export const DEFAULT_SCREEN_DEADLINE_MS = 15_000;
+const SCREEN_DEADLINE_ENV = 'IDARIA_SECURITY_SCREEN_TIMEOUT_MS';
+/** The largest delay `setTimeout` honours; above it the timer fires at once. */
+const MAX_TIMER_MS = 2_147_483_647;
+
+function isTimerMs(value: number): boolean {
+  return Number.isInteger(value) && value >= 1 && value <= MAX_TIMER_MS;
+}
+
+/** A deadline both `setTimeout` and `AbortSignal.timeout` accept, else the default. */
+function timerMs(value: number): number {
+  return isTimerMs(value) ? value : DEFAULT_SCREEN_DEADLINE_MS;
+}
+
+/**
+ * The screening deadline in ms, from `IDARIA_SECURITY_SCREEN_TIMEOUT_MS`.
+ * Resolved per turn, so a change applies without a restart. Unset or empty →
+ * {@link DEFAULT_SCREEN_DEADLINE_MS}; anything but a whole number from 1 to
+ * 2147483647 (the timer range) → the default with a warning. There is no
+ * "no deadline".
+ */
+export function resolveScreenDeadlineMs(): number {
+  const raw = process.env[SCREEN_DEADLINE_ENV];
+  if (raw === undefined || raw.trim() === '') return DEFAULT_SCREEN_DEADLINE_MS;
+  const parsed = Number(raw);
+  if (!isTimerMs(parsed)) {
+    console.warn(
+      `[security-screen] ${SCREEN_DEADLINE_ENV}="${raw}" is not a whole number of ms from 1 to ${String(MAX_TIMER_MS)} — using the ${String(DEFAULT_SCREEN_DEADLINE_MS)}ms default.`,
+    );
+    return DEFAULT_SCREEN_DEADLINE_MS;
+  }
+  return parsed;
 }
 
 function errorText(err: unknown): string {
@@ -195,11 +256,14 @@ export const SCREEN_SYSTEM_PROMPT = [
  *    prompt/model problem, not a transport one.
  *  - `not-configured` — screening is on for this posture and there is non-human
  *    content, but no screener is wired. Nothing is broken; nothing is running.
+ *  - `timeout` — the screener gave no verdict within the screening deadline
+ *    (`IDARIA_SECURITY_SCREEN_TIMEOUT_MS`, #2838). Capacity or a hung backend.
  *  - `unknown` — everything else, kept explicit so an unclassified failure is
  *    visible as unclassified rather than silently folded into a real cause.
  */
 export type ScreenFailureCause =
   | 'not-configured'
+  | 'timeout'
   | 'provider-rejected'
   | 'provider-unavailable'
   | 'proxy-unreachable'
@@ -284,13 +348,16 @@ export class LlmScreener implements SecurityScreener {
     this.#maxTokens = opts.maxTokens ?? SCREENER_MAX_TOKENS;
   }
 
-  async screen(payload: string): Promise<SecurityVerdict> {
+  async screen(payload: string, signal?: AbortSignal): Promise<SecurityVerdict> {
     const req: LlmRequest = {
       model: this.#model,
       system: SCREEN_SYSTEM_PROMPT,
       messages: [textMessage('user', payload)],
       maxTokens: this.#maxTokens,
       temperature: 0,
+      // The screening deadline cancels the judge call, so a late verdict
+      // stops costing provider capacity once the turn has moved on.
+      ...(signal ? { signal } : {}),
     };
     let res;
     try {
@@ -317,7 +384,7 @@ export class LlmScreener implements SecurityScreener {
 /** The `fetch` surface {@link HttpProxyScreener} needs — injectable for tests. */
 export type FetchLike = (
   url: string,
-  init: { method: string; headers: Record<string, string>; body: string },
+  init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal },
 ) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 
 /** Options for {@link HttpProxyScreener}. */
@@ -335,6 +402,10 @@ export interface HttpProxyScreenerOptions {
   readonly overlapChars?: number;
   /** Injected transport; defaults to the global `fetch`. */
   readonly fetchImpl?: FetchLike;
+  /** Deadline in ms for one `screen` call, across all its chunks and body
+   *  reads. Defaults to the screening deadline ({@link resolveScreenDeadlineMs});
+   *  a value outside the timer range falls back to the default. */
+  readonly timeoutMs?: number;
 }
 
 /**
@@ -352,9 +423,11 @@ export class HttpProxyScreener implements SecurityScreener {
   readonly #chunkChars: number;
   readonly #overlapChars: number;
   readonly #fetch: FetchLike;
+  readonly #timeoutMs: number;
 
   constructor(opts: HttpProxyScreenerOptions) {
     this.#url = opts.url;
+    this.#timeoutMs = opts.timeoutMs === undefined ? resolveScreenDeadlineMs() : timerMs(opts.timeoutMs);
     this.#chunkChars = opts.chunkChars && opts.chunkChars > 0 ? opts.chunkChars : 16_000;
     // Overlap must stay strictly below the chunk size or the window never
     // advances; clamp it (a tiny chunkChars in a test still gets a valid seam).
@@ -370,24 +443,42 @@ export class HttpProxyScreener implements SecurityScreener {
     }
   }
 
-  async screen(payload: string): Promise<SecurityVerdict> {
+  async screen(payload: string, signal?: AbortSignal): Promise<SecurityVerdict> {
+    // One deadline for the whole call: every chunk and body read shares it,
+    // and no chunk starts once it has passed or the caller stopped waiting.
+    const timeout = AbortSignal.timeout(this.#timeoutMs);
+    const deadline = signal ? AbortSignal.any([timeout, signal]) : timeout;
     for (const chunk of chunkString(payload, this.#chunkChars, this.#overlapChars)) {
-      const verdict = await this.#screenChunk(chunk);
+      if (deadline.aborted) throw this.#timedOut(deadline.reason);
+      const verdict = await this.#screenChunk(chunk, deadline);
       if (verdict.decision === 'quarantine') return verdict; // any hit blocks
     }
     return { decision: 'allow' };
   }
 
-  async #screenChunk(payload: string): Promise<SecurityVerdict> {
-    const res = await this.#fetch(this.#url, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ payload }),
-    });
-    if (!res.ok) {
-      throw new ScreenerFailure('proxy-unreachable', `screen proxy HTTP ${String(res.status)}`);
+  #timedOut(from: unknown): ScreenerFailure {
+    return new ScreenerFailure('timeout', `screen proxy gave no answer within ${String(this.#timeoutMs)}ms`, { from });
+  }
+
+  async #screenChunk(payload: string, deadline: AbortSignal): Promise<SecurityVerdict> {
+    let body: { decision?: unknown; reason?: unknown };
+    try {
+      const res = await this.#fetch(this.#url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ payload }),
+        signal: deadline,
+      });
+      if (!res.ok) {
+        throw new ScreenerFailure('proxy-unreachable', `screen proxy HTTP ${String(res.status)}`);
+      }
+      body = (await res.json()) as { decision?: unknown; reason?: unknown };
+    } catch (err) {
+      // A request or body read cut off by the deadline is a timeout; any
+      // other failure (a bad status, unparseable JSON) keeps its own cause.
+      if (deadline.aborted && !(err instanceof ScreenerFailure)) throw this.#timedOut(err);
+      throw err;
     }
-    const body = (await res.json()) as { decision?: unknown; reason?: unknown };
     if (body.decision === 'quarantine') {
       const reason = typeof body.reason === 'string' && body.reason.trim().length > 0
         ? body.reason.trim()

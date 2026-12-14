@@ -283,7 +283,15 @@ describe('ADR-0190 memorable lifecycle (real PG)', { skip: !pool }, () => {
       text: 'Release moved.',
       significance: 0.9,
     });
-    for (const [id, reason] of [[mine, 'memory_deleted'], [keyTurn, 'no_person_owner']] as const) {
+    // #2874 — a person's turn retired for hygiene stays retired.
+    const tidied = await turn(kg, pool, {
+      scope: 'palaia::talk-e',
+      userId: OWNER,
+      time: '2026-11-11T12:00:00.000Z',
+      text: 'Projekt Gnu ist abgeschlossen.',
+      significance: 0.9,
+    });
+    for (const [id, reason] of [[mine, 'memory_deleted'], [keyTurn, 'no_person_owner'], [tidied, 'hygiene']] as const) {
       await pool.query(
         `UPDATE graph_nodes
             SET properties = properties || jsonb_build_object('${PROMOTION_RETIRED_PROP}',
@@ -294,11 +302,13 @@ describe('ADR-0190 memorable lifecycle (real PG)', { skip: !pool }, () => {
     }
     const service = createBulkPromotionService({ pool, tenantId: TENANT, kg, log: () => {} });
     const listed = await service.listRetired?.({ limit: 10 });
-    assert.deepEqual(new Set(listed?.map((r) => r.turnId)), new Set([mine, keyTurn]));
+    assert.deepEqual(new Set(listed?.map((r) => r.turnId)), new Set([mine, keyTurn, tidied]));
     assert.equal(listed?.find((r) => r.turnId === mine)?.agentSlug, 'palaia');
 
     assert.equal(await service.unretire?.(keyTurn), 'no_person_owner');
     assert.equal(await service.unretire?.('turn:nope'), 'not_found');
+    assert.equal(await service.unretire?.(tidied), 'reason_not_liftable');
+    assert.ok((await propsOf(pool, tidied))?.[PROMOTION_RETIRED_PROP], 'the hygiene retirement stays');
     assert.equal(await service.unretire?.(mine), 'unretired');
     assert.equal((await propsOf(pool, mine))?.[PROMOTION_RETIRED_PROP], undefined);
     assert.equal((await service.preview(0.7)).eligibleForPromoteCount, 1, 'the turn is a candidate again');

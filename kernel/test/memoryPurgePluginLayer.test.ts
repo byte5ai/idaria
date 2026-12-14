@@ -208,6 +208,21 @@ describe('memory purge · plugin layer (ADR 0426)', () => {
       await h.close();
     }
   });
+
+  it('a deadlock Postgres broke (40P01) also answers 409 plugin_data_busy (#2812)', async () => {
+    const { h, layer } = await harness();
+    try {
+      layer.failWith = new PluginDataPurgeError('@acme/tool', 'plg_acme_tool_votes', '40P01');
+      const p = await preview(h, { axis: 'user', selector: ALICE });
+      const d = await call(h.baseUrl, 'DELETE', { axis: 'user', selector: ALICE, confirm: ALICE, previewToken: p.body['previewToken'] });
+      assert.equal(d.status, 409);
+      assert.equal(d.body['error'], 'plugin_data_busy');
+      assert.match(String(d.body['message']), /@acme\/tool.*40P01.*try again/);
+      assert.equal(await h.store.directoryExists('/memories/private/a'), true);
+    } finally {
+      await h.close();
+    }
+  });
 });
 
 describe('plugin person paths (ADR 0426 K4)', () => {

@@ -17,11 +17,12 @@ import { describe, it } from 'node:test';
 import {
   describeTrustedProxies,
   isPublicSchemeMode,
-  isTrustedProxyList,
   MAX_TRUSTED_PROXIES,
   parseTrustedProxies,
   PUBLIC_SCHEME_MODES,
+  trustedProxyListProblem,
 } from '../../src/http/requestTrust.js';
+import { ConfigSchema } from '../../src/config.js';
 
 describe('parseTrustedProxies — trust nothing by default', () => {
   it('reads an unset, empty or whitespace value as trusting no hop', () => {
@@ -105,16 +106,53 @@ describe('parseTrustedProxies — rejections', () => {
   });
 });
 
-describe('isTrustedProxyList — the config schema refinement', () => {
-  it('is true for every accepted spelling', () => {
+describe('trustedProxyListProblem — the reason the boot error carries (#2969)', () => {
+  it('is undefined for an accepted value', () => {
     for (const raw of ['', 'none', 'loopback', '10.1.2.3', '127.0.0.0/8,10.1.2.3']) {
-      assert.equal(isTrustedProxyList(raw), true, raw);
+      assert.equal(trustedProxyListProblem(raw), undefined, raw);
     }
   });
 
-  it('is false for the rejected ones, so boot reports a config error', () => {
-    for (const raw of ['1', 'true', 'proxy.internal', '10.1.2.3/33']) {
-      assert.equal(isTrustedProxyList(raw), false, raw);
+  it('is the parser text for a refused one', () => {
+    assert.match(trustedProxyListProblem('0.0.0.0/0') ?? '', /refuses a \/0 block/);
+    assert.match(trustedProxyListProblem('1') ?? '', /not a hop count/);
+    for (const raw of ['true', 'proxy.internal', '10.1.2.3/33']) {
+      assert.match(trustedProxyListProblem(raw) ?? '', /must be an IP/, raw);
+    }
+  });
+});
+
+describe('ConfigSchema — TRUSTED_PROXY_ADDRESSES fails the boot with its reason (AUT-40)', () => {
+  // `loadConfig` prints `<path>: <issue message>` for each schema issue, so
+  // the issue message is what an administrator reads in the boot log.
+  const bootMessage = (raw: string): string => {
+    const parsed = ConfigSchema.shape.TRUSTED_PROXY_ADDRESSES.safeParse(raw);
+    assert.equal(parsed.success, false, raw);
+    return parsed.error?.issues.map((issue) => issue.message).join('\n') ?? '';
+  };
+
+  it('names the /0 block and why it is refused', () => {
+    for (const raw of ['0.0.0.0/0', '::/0', '10.0.0.0/0', ' 10.0.0.0/0 ']) {
+      const message = bootMessage(raw);
+      assert.match(message, /refuses a \/0 block/, raw);
+      assert.match(message, /matches every address/, raw);
+      assert.ok(message.includes(JSON.stringify(raw.trim())), raw);
+    }
+  });
+
+  it('names a hop count, too many entries and a malformed entry each by its own reason', () => {
+    assert.match(bootMessage('1'), /not a hop count/);
+    assert.match(bootMessage('proxy.internal'), /must be an IP.*"proxy\.internal"/);
+    const tooMany = Array.from(
+      { length: MAX_TRUSTED_PROXIES + 1 },
+      (_, i) => `10.0.0.${String(i + 1)}`,
+    ).join(',');
+    assert.match(bootMessage(tooMany), /at most 16 entries \(got 17\)/);
+  });
+
+  it('accepts what the parser accepts', () => {
+    for (const raw of ['', 'none', 'loopback', '10.1.2.3,192.0.2.0/24']) {
+      assert.equal(ConfigSchema.shape.TRUSTED_PROXY_ADDRESSES.safeParse(raw).success, true, raw);
     }
   });
 });

@@ -112,9 +112,10 @@ test('the middleware check collects every kernel job and every Postgres shard', 
   assert.match(collector, /\n          PG_TEST_FLOOR: '[0-9]+'\n/);
 });
 
-// ADR 0381: main lands through a merge queue. A merge group must trigger the
-// workflow (else every group waits until the queue's timeout), always runs in
-// full, and never runs the job that holds a secret.
+// CIP-12: main has no merge queue (ADR 0437), but the merge-group handling
+// stays as a dormant safety net. Should a queue return, a merge group must
+// trigger the workflow (else every group waits until the queue's timeout),
+// always runs in full, and never runs the job that holds a secret.
 const ciYml = () =>
   fs.readFileSync(
     path.join(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..'), '.github/workflows/ci.yml'),

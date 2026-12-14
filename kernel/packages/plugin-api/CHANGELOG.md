@@ -10,6 +10,43 @@ Versioning is SemVer over the **exported type surface**. Removing or narrowing
 an exported type, or adding a required member to an interface a plugin
 implements, is a major.
 
+## 2.1.4 — 2026-12-14
+
+**Patch (#2836).** `withTranscriptionGuardrails` enforces a stream's per-call cap with a wall-clock
+timer: at the cap the provider's `opts.signal` is aborted (the guardrail passes its own signal,
+linked to the caller's), its iterator gets `return()` and the cap's minutes are billed once, also
+while a read is pending or the consumer is still busy with a piece. Caps above Node's timer limit
+are armed in steps. A consumer that breaks early ends the provider stream. The cancellation runs even when the
+`onMinutesMetered` sink throws (its error reaches the consumer), and the listener the guardrail
+adds to a caller's signal is removed when the stream ends. Before, the cap was
+checked only when the next piece arrived. The exported types are unchanged.
+
+## 2.1.3 — 2026-12-14
+
+**Patch.** Doc comments only: the `userId` identity comment in `knowledgeGraph.ts` names the
+kernel's session record instead of an `x-user-id` header (#2847). No type changes.
+
+## 2.1.2 — 2026-12-14
+
+Doc comments only: `PluginContext.adminSession` says that the kernel gates `session` routes itself
+and that `adminSession` is for administrator-only parts of `public` or `custom` routes (#2799);
+`TurnContextService.isUnattended` says it reads only the kernel's record and can be `true` outside
+a turn and in workflow steps (#2801). No type change; the declaration snapshot is unchanged.
+
+## 2.1.1 — 2026-12-14
+
+**Patch (#2876).** Doc only: `TurnIngest.tailOnly` is a MUST for every graph backend: no
+embedding, no entity anchors (none of the turn's `entityRefs`, whatever the caller passed), no
+cross-session recall. The comment used to say a backend that ignores the flag stays correct.
+
+## 2.1.0 — 2026-12-14
+
+**Minor (#2874).** `UnretireOutcome` gains `'reason_not_liftable'`: `BulkPromotionService.unretire`
+lifts only a `memory_deleted` or `discretion` retirement (ADR 0263). A turn without a person owner
+answers `no_person_owner` first, whatever its reason; for a turn a person owns, any other stored
+reason is refused with `reason_not_liftable`. A caller with an exhaustive switch over the union
+needs a branch for it.
+
 ## 2.0.0 — 2026-12-11
 
 **Major (ADR 0049, ADR 0462).** The code follows the glossary: what one agent runs inside itself

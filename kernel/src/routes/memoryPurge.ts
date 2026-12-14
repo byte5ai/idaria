@@ -156,6 +156,14 @@ export interface MemoryPurgeDeps extends PluginDataRouterDeps {
    */
   revokeAccountSessions?: (accountIds: readonly string[]) => Promise<number>;
   /**
+   * #2873 — whether {@link revokeAccountSessions} can reach any account right
+   * now. The kernel wires the revoker on every boot and binds its user store
+   * late; while that store is unset the revoker returns 0. `false` ⇒ the
+   * preview warns `sessions_not_revoked` although the revoker is wired.
+   * Absent ⇒ a wired revoker counts as able.
+   */
+  sessionsRevocable?: () => boolean;
+  /**
    * ADR 0186 / ADR 0417 — positions of typed workflow results that name the
    * person by e-mail lose their person fields with a user purge. Resolved per
    * call (the Conductor is wired after this router). Absent ⇒ not reached.
@@ -601,7 +609,11 @@ export function createMemoryPurgeRouter(deps: MemoryPurgeDeps): Router {
         warnings.push({ code: 'user_layers_unsupported', params: { layers: missing.join(', ') } });
       }
     }
-    if (plan && plan.accountIds.length > 0 && !deps.revokeAccountSessions) {
+    if (
+      plan &&
+      plan.accountIds.length > 0 &&
+      (!deps.revokeAccountSessions || deps.sessionsRevocable?.() === false)
+    ) {
       warnings.push({ code: 'sessions_not_revoked' });
     }
     if (axis === 'team' || axis === 'channel') {

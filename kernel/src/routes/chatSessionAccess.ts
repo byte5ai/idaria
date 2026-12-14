@@ -1,15 +1,17 @@
 import type { Request } from 'express';
-import type { ChatSessionStore } from '@idaria/orchestrator';
+import type { ChatSession, ChatSessionStore } from '@idaria/orchestrator';
 import { chatSessionOwnedBy, isCanonicalChatSessionId } from '@idaria/orchestrator';
 
 import { sessionOf } from '../auth/requestIdentity.js';
+import type { UserStore } from '../auth/userStore.js';
 
 /**
  * #1762 (ADR-0180) — web chats belong to the account that created them.
  *
- * The owner key is the session's `sub` (`users.id`): present on every
- * authenticated session, unlike `idaria_user_id`, and never taken from the
- * request body or a header. A request without one owns no chat.
+ * The owner key is the session's `sub`, the account's `providerUserId`
+ * (local: the lower-cased e-mail; Entra: the IdP subject), not `users.id`:
+ * present on every authenticated session, unlike `idaria_user_id`, and never
+ * taken from the request body or a header. A request without one owns no chat.
  */
 export function chatViewer(req: Request): string | undefined {
   const sub = sessionOf(req)?.sub;
@@ -28,11 +30,14 @@ export type LegacyChatOwner = () => Promise<string | undefined>;
 const SOLE_ACCOUNT_CACHE_MS = 30_000;
 
 /**
- * {@link LegacyChatOwner} from the users table: the account's id when the
- * table holds exactly one. A failed lookup resolves to nobody (fail closed).
+ * {@link LegacyChatOwner} from the users table: the account's
+ * `providerUserId` (what its sessions carry as `sub`, see {@link chatViewer})
+ * when the table holds exactly one. A failed lookup resolves to nobody (fail
+ * closed). Takes the user store itself, so the kernel's wiring is the one
+ * the tests run (#2845).
  */
 export function soleAccountLegacyOwner(
-  listAccounts: (limit: number) => Promise<readonly { id: string; status?: string }[]>,
+  users: Pick<UserStore, 'list'>,
   now: () => number = Date.now,
 ): LegacyChatOwner {
   let cached: { at: number; owner: string | undefined } | undefined;
@@ -41,8 +46,9 @@ export function soleAccountLegacyOwner(
     try {
       // Every account counts, disabled ones too: a chat must not move to
       // whoever is left active. A page of 2 tells "one" from "more".
-      const accounts = await listAccounts(2);
-      const owner = accounts.length === 1 && accounts[0]?.status !== 'disabled' ? accounts[0]?.id : undefined;
+      const accounts = await users.list({ limit: 2 });
+      const owner =
+        accounts.length === 1 && accounts[0]?.status !== 'disabled' ? accounts[0]?.providerUserId : undefined;
       cached = { at: now(), owner };
       return owner;
     } catch (err) {
@@ -60,9 +66,10 @@ export type ChatSessionUse = 'ok' | 'not_found' | 'non_canonical_id';
 
 /**
  * May `req` use the chat `sessionId` (a turn, a steer, an agent command, an
- * upload)? `ok` when the caller owns the stored chat, or when no such chat is
- * stored yet (the web client PUTs it right after) and the id is canonical. A
- * chat of another account answers `not_found`, like a missing one. A new chat
+ * upload)? `ok` when the caller owns the stored chat (an unreadable one
+ * belongs to the legacy owner), or when no such chat is stored yet (the web
+ * client PUTs it right after) and the id is canonical. A chat of another
+ * account answers `not_found`, like a missing one. A new chat
  * whose id is not lower case answers `non_canonical_id` (#2361, ADR-0330): its
  * transcripts and graph key would fold into the lower-case chat's.
  */
@@ -72,7 +79,17 @@ export async function chatSessionUse(
   sessionId: string,
   legacyOwner: LegacyChatOwner | undefined,
 ): Promise<ChatSessionUse> {
-  const session = store ? await store.get(sessionId) : null;
+  let session: ChatSession | null;
+  try {
+    session = store ? await store.get(sessionId) : null;
+  } catch (err) {
+    if (!(err instanceof SyntaxError)) throw err;
+    // An unreadable stored chat has no readable owner: it counts as a legacy
+    // chat, as `saveFromClient` treats it, so only its resolved owner may use
+    // it; everyone else gets `not_found` instead of a 500 (#2875).
+    const viewer = chatViewer(req);
+    return viewer !== undefined && viewer === (await legacyOwner?.()) ? 'ok' : 'not_found';
+  }
   if (!session) return isCanonicalChatSessionId(sessionId) ? 'ok' : 'non_canonical_id';
   return chatSessionOwnedBy(session, chatViewer(req), await legacyOwner?.()) ? 'ok' : 'not_found';
 }

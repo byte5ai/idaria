@@ -15,10 +15,10 @@ answers; routers with their own `requireAuth` are defence in depth. Only the pub
 [PLG-47](plugin-platform-access.md#plg-47)) and the `ADMIN_TOKEN` surface sit before it: `mountAdminTokenSurface`
 claims only `/api/admin` requests that present a bearer, audits first, and leaves every other request to the session
 gate unchanged; it is not a public-path entry. The exemption list `STATIC_PUBLIC_PATHS` is closed and kernel-owned, each
-entry for a route that authenticates itself: `/api/v1/auth/*` and `/api/auth/*`, the install OAuth callback and the MCP
+entry for a route that authenticates itself: `/api/v1/auth/*`, the install OAuth callback and the MCP
 OAuth callback (signed single-use `state`), the Bot Framework messaging paths (including the multi-bot Teams spellings),
 the CIMD document, the directory connect routes `/api/v1/directory/connect/(go|mcp)/` (Teams SSO), `POST
-/api/public/v1/chat` and the public MCP endpoint (API key). Known deviation: see [#2849](https://github.com/byte5ai/idaria/issues/2849). `publicPaths()` takes no
+/api/public/v1/chat` and the public MCP endpoint (API key). `publicPaths()` takes no
 configuration; entries from a shared path constant match exactly, never by a prefix that catches siblings; plugins never
 extend it; `staticPublicPathsClosedSet.test.ts` pins the array. Every ingest route (source install, package upload,
 Builder, profile import, runtime admin) is session-gated. Accepted: a self-authenticating route under `/api` is 401 until
@@ -45,23 +45,26 @@ tenant, `users` has a row `provider = 'entra'` with `provider_user_id` = the tok
 and passes the allow-list read against the stored address; a person in a chat when the turn is a web chat turn
 and the person is its account, or a Teams participant meeting the same three conditions with the tenant from the
 activity the Teams channel verified; an unattended run's originator when on record as an account that is active and
-passes the allow-list now, or as such a Teams person. So a local-password account is an administrator in the browser and
-as originator of work it set up, and nowhere else. Known deviation: see [#2852](https://github.com/byte5ai/idaria/issues/2852). Anything else is not an
-administrator (no Entra sign-in, another tenant, no row, disabled, off the allow-list, a store that cannot answer) but
-may hold a scope through a binding; a Teams participant's `oid` is trusted as far as the origin check goes.
+passes the allow-list now, or as such a Teams person; the owner of an API key when that account is active, passes the
+allow-list and is not a local account. So a local-password account is an administrator in the browser and as
+originator of work it set up there, never through its API keys: a key of a local account holds only what its owner
+is bound to. Anything else is not an administrator (no Entra sign-in, another tenant, no row, disabled, off the
+allow-list, a store that cannot answer) but may hold a scope through a binding; a Teams participant's `oid` is trusted as far as the origin check goes.
 *Source: ADR 0424.*
 Tested by: `packages/plugin-api/test/accessScopes.test.ts` › round-trips a token, also for a plugin id with a scope and a slash · builds no token for an invalid scope id and reads none from a wildcard
 Tested by: `test/accessScopes/routeAccess.test.ts` › refuses a tenant member who is not bound, with a body that names no scope · admits a member of a bound group, and refuses while the group cannot be read · states a frozen caller: the account, an administrator, every declared scope via administrator · reports a binding before administrator status, and records no use for listing · admits an administrator by Entra object id, and records the use · is not an administrator with {no Entra sign-in on the instance | another tenant | a disabled account | an address off the allow-list | a user store that cannot answer}
 Tested by: `test/accessScopes/webChatSessionAccount.test.ts` › an administrator account holds an unbound scope in its own web chat, though the cluster id differs · (the web chat reader cases and the per-route session account cases)
 Tested by: `test/accessScopes/oneMembershipSource.test.ts` › answers unknown before the first load and for a partial group, member/not_member otherwise · names the sender as routed, others by verified e-mail, else by channel user kind and id
 Tested by: `test/accessScopes/consentGrants.test.ts` › refuses an API key, an agent-like id and a malformed principal
-Tested by: `test/accessScopes/callAudienceAndAuthority.test.ts` › makes a Teams participant an administrator only with the verified activity tenant · holds for a bound reader and an administrator account, not for others · does not carry a run for an originator whose account is disabled or off the allow-list · applies the allow-list to an account of any provider but local · ignores a tenant stated on a non-Teams origin · takes a Teams tenant only in its GUID form
+Tested by: `test/accessScopes/callAudienceAndAuthority.test.ts` › makes a Teams participant an administrator only with the verified activity tenant · holds for a bound reader and an administrator account, not for others · does not carry a run for an originator whose account is disabled or off the allow-list · applies the allow-list to an account of any provider but local · makes a local account an administrator for work it set up, not for its API key · ignores a tenant stated on a non-Teams origin · takes a Teams tenant only in its GUID form
 
 <a id="aut-51"></a>**AUT-51** — What a scope narrows today: a scoped `session` route admits every account (each is an
 administrator); a scoped `teams-sso` route admits administrators and bound people and refuses every other tenant member;
 a scoped tool passes in a web chat for its account, in a channel chat only when every person present is bound or
-an administrator, in an unattended run only when the originator is (so a routine, workflow or key an account set up
-passes today), and a scoped result later only where every reader of the later answer holds it. A route caller without
+an administrator, in an unattended run only when the originator is (so a routine an account set up in the browser, or a
+key of an Entra account, passes today; a key of a local account, and a routine created through it, which keeps the key
+as originator, passes only where its owner is bound), never in a workflow step until the run state carries discretion
+labels (ADR 0424 §10), and a scoped result later only where every reader of the later answer holds it. A route caller without
 the scope gets `403 access.scope_required` (`{ code, message }`, naming no scope or group), also when a handler lets an
 `AccessScopeRequiredError` escape. A route caller's principal: `session` → `user:<session e-mail>`; `teams-sso` → the
 token's `oid` must name an active directory person of its tenant, principal their mail, else their directory sign-in
@@ -95,7 +98,7 @@ written-today set in memory (a restart may write a second row); a binding-covere
 how they hold it), actor `system:access-scope`, written before the tool runs, and no audit store or a failed write
 refuses the call. A refusal is one server-log line with plugin, scope, reason and a reference to the caller (routes) or
 the audience (tools: `for=readers` or `for=<run>:<ref>`); no tool input or content, and nothing of it in a response;
-the tool result is a fixed sentence. Known deviation: see [#2848](https://github.com/byte5ai/idaria/issues/2848).
+the tool result is a fixed sentence.
 *Source: ADR 0424.*
 Tested by: `test/accessScopes/consentGrants.test.ts` › binds people and groups, canonical, with the session as granted_by and one audit row each
 Tested by: `test/accessScopes/reviewFindings.test.ts` › records one row with before "unknown" when the prior state could not be read · records what an update or uninstall removed with the kernel as actor · writes once per account, scope and UTC day, again on the next day · tries a failing store a few times a day, not on every use · writes nothing without a store and does not throw
@@ -116,8 +119,8 @@ refused, `crm_connection_changed`); writes follow no redirect, and a redirect an
 whose entries are all local (`localhost`, `127.0.0.0/8`, `::1`, `host.docker.internal`, a dotless name; a statement
 about the name) refuses a write when the CRM host equals the main connection's host, port ignored (loopback aliases are
 one host; an unreadable main URL fails closed); a non-local entry is production. `idaria-dev` lists local hosts only.
-The plugin logs one line per executed, refused and expired write (agent, principal, operation; executed lines with
-record id and host), never field values or note text. Known deviation: see [#2850](https://github.com/byte5ai/idaria/issues/2850). Accepted: the host list is
+The plugin logs one line per executed, refused and expired write (agent, principal, operation, record id and host where
+known, `-` otherwise), never field values or note text. Accepted: the host list is
 names and pins no address or certificate.
 *Source: ADR 0421 (rules 6, 7).*
 Tested by: `idaria-integration-odoo: tests/crmScope.test.ts` › never runs a write method in the CRM scope · odoo_query (main connection) does not route into the CRM scope · schema without the CRM connection lists no CRM-only model
@@ -136,9 +139,12 @@ owner); the row carries the nil actor uuid with the job label, the reason carrie
 `resolved_by` is `null`.
 The administrator's GitHub token for issue reporting is stored in the vault under `core:github-connect`, keyed by the
 session `sub`, and never returned to the browser (status says `connected` and `login` only). `admin_audit` stays
-append-only. Known deviation: see [#2851](https://github.com/byte5ai/idaria/issues/2851).
+append-only, enforced in the database (auth migration 0005): triggers refuse UPDATE, DELETE and TRUNCATE. The table
+owner can still disable them; the one-time instance migration of ADR 0362 does so only inside its own transaction to
+rewrite old plugin ids.
 *Source: ADR 0014; ADR 0409 (item 3); ADR 0190 (rule 5); ADR 0069; ADR 0245.*
 Tested by: `test/credentialBrokerTools.test.ts` › is offered only to an agent holding a credential grant · calls the broker as the turn account and returns status, content type and a scrubbed body only · refuses outside an agent turn · refuses a turn that speaks for no account, before anything is looked up
 Tested by: `test/memorableLifecycle.test.ts` › retires the auto-saved copy of a hand-saved entry, audited as the system
 Tested by: `test/issues/issuesRouter.test.ts` › start + poll authorizes and persists the connection
-Tested by: none for "agents never see secrets", the GitHub token staying out of responses, and `admin_audit` append-only
+Tested by: `test/groupChangeAudit775.pg.test.ts` › refuses UPDATE, DELETE and TRUNCATE on admin_audit (#2851)
+Tested by: none for "agents never see secrets" and the GitHub token staying out of responses

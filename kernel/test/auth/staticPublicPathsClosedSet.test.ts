@@ -69,7 +69,6 @@ const CORE_OWNED_EXEMPTIONS: ReadonlyArray<{
       'admin sign-in and the first-user wizard (/api/v1/auth/setup, gated by the ' +
       "admin's setup token) — there is no session yet",
   },
-  { path: '/api/auth/callback', why: 'legacy auth prefix' },
   {
     path: '/api/v1/directory/connect/mcp/srv-1/start',
     why:
@@ -163,6 +162,30 @@ describe('publicPaths — the static allowlist is a closed, core-owned set (#470
         false,
         `${path} must not be a static public path`,
       );
+    }
+  });
+
+  it('exempts a single-route entry for that route only, not for what lies below it (#3001)', () => {
+    const singleRoutes = [
+      '/api/v1/install/oauth/callback',
+      '/api/messages',
+      '/api/v1/operator/mcp-oauth/callback',
+      '/api/public/v1/chat',
+      CIMD_METADATA_PATH,
+      PUBLIC_MCP_PATH,
+    ];
+    const exempt = (url: string): boolean => STATIC_PUBLIC_PATHS.some((re) => re.test(url));
+    for (const path of singleRoutes) {
+      assert.equal(exempt(`${path}?code=a&state=b`), true, `${path} with a query string stays exempt`);
+      for (const below of [`${path}/x`, `${path}/x?y=1`, `${path}/x/`, `${path}//`]) {
+        assert.equal(exempt(below), false, `${below} must reach the session gate`);
+      }
+      assert.equal(exempt(`${path}x`), false, `${path}x is a sibling, not the route`);
+    }
+    // Express routes the trailing slash to the same handler (non-strict routing).
+    for (const path of singleRoutes.filter((p) => p !== CIMD_METADATA_PATH)) {
+      assert.equal(exempt(`${path}/`), true, `${path}/ is the same route`);
+      assert.equal(exempt(`${path}/?a=1`), true, `${path}/?a=1 is the same route`);
     }
   });
 
@@ -264,6 +287,11 @@ describe('publicPaths — a path off the closed set 401s before routing (#470 C1
     // A first-run prefix no route was ever mounted under used to sit on the
     // closed set. The wizard lives at /api/v1/auth/setup; this one must 401.
     '/api/v1/setup/status',
+    // No router is mounted under the unversioned auth prefix. Sign-in lives at
+    // /api/v1/auth; these must 401.
+    '/api/auth',
+    '/api/auth/callback',
+    '/api/auth/login/local?next=%2F',
   ];
 
   for (const path of OFF_LIST) {

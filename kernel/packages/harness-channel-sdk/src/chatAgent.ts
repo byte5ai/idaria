@@ -555,7 +555,8 @@ export interface ChatTurnInput {
   /** Identifier for session-transcript bucketing — Teams chat id, 'http', … */
   sessionScope?: string;
   /**
-   * Stable per-user identifier (Teams AAD object id, HTTP `x-user-id`). Flows
+   * Stable per-user identifier (Teams AAD object id; for HTTP the session
+   * record's user, never a request header). Flows
    * straight into the graph's Session/Turn nodes so the dev UI can filter to
    * "only this user's history". Never reaches the model prompt.
    */
@@ -571,7 +572,7 @@ export interface ChatTurnInput {
    * needs to write an `ownerIdariaUserId` (dataset ingest, MK ACLs, …) must
    * resolve it first via `KnowledgeGraph.resolveOrCreateChannelIdentity`.
    * Absent for HTTP/CLI turns, where `userId` (resolved from
-   * `req.session.idaria_user_id` or a validated `x-user-id`) already IS the
+   * the kernel's session record, `idaria_user_id`) already IS the
    * canonical uuid, and for channel kinds the KG model doesn't have a
    * `ChannelKind` for yet (discord, whatsapp, canvas' `'custom'` userRef) —
    * deliberately not guessed at.

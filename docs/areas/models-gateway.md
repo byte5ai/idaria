@@ -42,10 +42,14 @@ with the agent's grants and the Privacy Shield, an exact tool-set check at start
 tool not offered this turn, loopback connected; otherwise nothing runs), an empty temp working directory, and
 the prompt masked before spawn. The CLI loop is part of the agent runtime (a system function) against the built-in
 `claude-cli` descriptor and is admitted in any execution context, also admin jobs (the Builder preview).
-Every spawn uses the profile `IDARIA_CLI_PROFILE` selects: `isolated` points `HOME` and `CLAUDE_CONFIG_DIR`
-at one kernel-managed directory holding only the login and refuses a spawn that finds an instruction file
-there; `auto` (default) keeps the inherited home while the login sits in a macOS keychain; `inherit` turns
-isolation off. Known deviation: see [#2835](https://github.com/byte5ai/idaria/issues/2835). Runaway protection, not cost metering: a CLI turn keeps its
+Every spawn runs in an isolated profile: `HOME` and `CLAUDE_CONFIG_DIR` point at one kernel-managed directory
+holding only the login (the deployment's `CLAUDE_CONFIG_DIR`, else `<data dir>/claude-cli-profile`, seeded once from
+`~/.claude/.credentials.json`), and a spawn that finds an instruction file there is refused. `IDARIA_CLI_PROFILE`
+accepts `auto` (default) and `isolated`, which mean the same; the removed `inherit` refuses the boot by name. When
+the boot cannot prepare the profile (for example the login file cannot be copied), every CLI spawn is refused
+(`CliProfileUnavailableError`), never started in the inherited environment; the Settings login and logout of the
+subscription CLI are refused the same way, so they never change the host's own login. A login
+held in the macOS keychain does not follow: the administrator signs in once more in Settings. Runaway protection, not cost metering: a CLI turn keeps its
 wall-clock deadline and idle timeout and is ended by the instance or agent kill switch (polled); one CLI run
 is one `run_loop` call; there is no per-call budget inside the loop. A CLI turn that must be shielded (an
 installed Privacy Shield, a shield that fails to answer, or `IDARIA_PRIVACY_FORCE_SHIELDED`) and has neither its own
@@ -103,8 +107,12 @@ session-log entries.
 <a id="mod-22"></a>**MOD-22** — Guardrails: per-call cap `max_call_minutes` (default 240) and per-agent quota
 `agent_quota_minutes` (default 600); an exceeded quota throws `TranscriptionQuotaExceededError` before the
 call; billed minutes go to the administrator log; the cap only tightens a caller's `maxDurationMs`; the agent key
-is read at call time. A stream is cut at the cap when the provider delivers its next piece past it; for files
-the cap is advisory and billed minutes count afterwards. Known deviation: see [#2836](https://github.com/byte5ai/idaria/issues/2836). The quota is in
+is read at call time. A stream is cut at the cap by a wall-clock timer, also when the provider sends nothing more
+or the consumer is still busy with the last piece: the timer aborts the `opts.signal` the provider got (linked to the
+caller's own signal, so a realtime session closes its socket even during a pending read), tells the provider stream to
+stop and bills the cap's minutes, once; a piece arriving past the cap is dropped. A cap longer than Node's timer limit
+is armed in steps. A consumer that stops early ends the provider stream too. For files the cap is advisory and billed
+minutes count afterwards. The quota is in
 memory per process. Live transcription (`gpt-live-transcribe`) runs only with
 `TRANSCRIPTION_REALTIME_EXPERIMENTAL` = `1`/`true` (else `TranscriptionRealtimeDisabledError`); batch is not
 gated. Accepted: the quota resets on restart and is per process, and minutes are not in `token_usage`; the

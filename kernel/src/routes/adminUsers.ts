@@ -3,7 +3,7 @@ import type { Request, Response } from 'express';
 
 import { auditActorFromRequest, type AdminAuditLog } from '../auth/adminAuditLog.js';
 import { loginAccountKey, loginDeviceAccountKey } from '../auth/loginAccount.js';
-import { isValidLoginEmail } from '../auth/loginEmail.js';
+import { isValidNewLoginEmail } from '../auth/loginEmail.js';
 import type { LoginDevices } from '../auth/loginDevices.js';
 import type { LoginRateLimiter } from '../auth/loginRateLimiter.js';
 import { hashPassword } from '../auth/passwordHasher.js';
@@ -16,6 +16,7 @@ import {
 } from '../auth/passwordPolicy.js';
 import { LOCAL_PROVIDER_ID } from '../auth/providers/LocalPasswordProvider.js';
 import type { SessionRevocation } from '../auth/sessionRevocation.js';
+import { isUserAlreadyExistsError } from '../auth/userStore.js';
 import type { UserRecord, UserRole, UserStatus, UserStore } from '../auth/userStore.js';
 import { requireUuidParam } from '../http/uuidParam.js';
 import { sessionOf } from '../auth/requestIdentity.js';
@@ -147,12 +148,20 @@ export function createAdminUsersRouter(deps: AdminUsersDeps): Router {
       password?: unknown;
       display_name?: unknown;
     };
+    const unknown = Object.keys(body).filter((k) => !CREATABLE_FIELDS.has(k));
+    if (unknown.length > 0) {
+      res.status(400).json({
+        code: 'admin_users.unknown_field',
+        message: `unsupported field(s): ${unknown.join(', ')} — POST accepts ${[...CREATABLE_FIELDS].join(', ')}`,
+      });
+      return;
+    }
     const email = typeof body.email === 'string' ? body.email.trim() : '';
     const password = typeof body.password === 'string' ? body.password : '';
     const displayName =
       typeof body.display_name === 'string' ? body.display_name.trim() : '';
 
-    if (!isValidLoginEmail(email)) {
+    if (!isValidNewLoginEmail(email)) {
       res.status(400).json({ code: 'admin_users.invalid_email' });
       return;
     }
@@ -164,14 +173,23 @@ export function createAdminUsersRouter(deps: AdminUsersDeps): Router {
     }
 
     const passwordHash = await hashPassword(password);
-    const created = await deps.userStore.create({
-      email,
-      provider: LOCAL_PROVIDER_ID,
-      providerUserId: email.toLowerCase(),
-      passwordHash,
-      displayName: displayName.length > 0 ? displayName : email,
-      role: 'admin',
-    });
+    let created: UserRecord;
+    try {
+      created = await deps.userStore.create({
+        email,
+        provider: LOCAL_PROVIDER_ID,
+        providerUserId: email.toLowerCase(),
+        passwordHash,
+        displayName: displayName.length > 0 ? displayName : email,
+        role: 'admin',
+      });
+    } catch (err) {
+      // A concurrent create for the same address committed between the
+      // `findByEmail` above and this INSERT (the argon2 hash runs in between).
+      if (!isUserAlreadyExistsError(err)) throw err;
+      res.status(409).json({ code: 'admin_users.email_in_use' });
+      return;
+    }
     // No cached "no such account" may outlive the account's creation (§10m).
     forgetDevices(deps, created);
 
@@ -411,6 +429,7 @@ function changedFields(before: UserRecord, patch: UserPatch): UserPatch {
   return changes;
 }
 
+const CREATABLE_FIELDS: ReadonlySet<string> = new Set(['email', 'password', 'display_name']);
 /** The fields PATCH accepts; anything else is refused, never dropped (#1314). */
 const PATCHABLE_FIELDS: ReadonlySet<string> = new Set(['display_name', 'status', 'role']);
 const USER_STATUSES: readonly UserStatus[] = ['active', 'disabled'];

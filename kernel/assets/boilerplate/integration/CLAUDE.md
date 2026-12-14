@@ -191,13 +191,34 @@ Capability passt, wofür nicht). Keine `skills:` mit `prompt_partial`, kein
 `system_prompt` — der Ingest lehnt das Paket sonst ab.
 
 ### 8. Zod-Support-Matrix
-Tool-Bridge versteht:
-- **OK**: Object, String (+ `.url`/`.email`/`.uuid`/`.min`/`.max`/`.regex`),
-  Number (+ `.int`/`.min`/`.max`), Boolean, Enum, Array, Optional, Nullable,
-  Default, Literal, Effects.
-- **FALLBACK** → `{}`: Union, DiscriminatedUnion, Intersection, Record, Tuple.
-  → Claude bekommt kein strukturiertes Input-Schema → deutlich schwächere
-    Tool-Use-UX. Bei den unterstützten Typen bleiben.
+`registerTools.ts` leitet das Input-Schema mit `z.toJSONSchema` aus dem
+Zod-Schema ab. So kommt jeder Typ beim Modell an:
+
+| Zod | JSON Schema |
+|---|---|
+| `z.object` | `type: object` mit `properties`, `required` |
+| `z.string` (+ `.min`/`.max`/`.regex`) | `type: string` mit `minLength`/`maxLength`, `pattern` |
+| `z.email()`, `z.uuid()`, `z.url()` | `type: string` mit `format` (`email`, `uuid`, `uri`) |
+| `z.number` (+ `.int`/`.min`/`.max`) | `type: number` bzw. `integer` mit `minimum`/`maximum` |
+| `z.boolean` | `type: boolean` |
+| `z.enum`, `z.literal` | `enum` bzw. `const` |
+| `z.array` | `type: array` mit `items` |
+| `.optional()` / `.default(v)` | Feld fehlt in `required` / `default: v` |
+| `.nullable()` | `anyOf` mit `{ type: null }` (bei einfachen Typen `type: [<typ>, 'null']`) |
+| `z.union` | `anyOf` (nur einfache Typen: `type: [...]`) |
+| `z.discriminatedUnion` | `oneOf` |
+| `z.intersection` | `allOf`, oder ein zusammengeführtes Objekt, wo Zod die Teile vereinen kann |
+| `z.record` | `type: object` mit `propertyNames` und `additionalProperties` |
+| `z.tuple` | `type: array` mit `prefixItems`, `minItems`/`maxItems` |
+| `.transform()` / Pipes | das Schema der Eingabe (`io: 'input'`) |
+
+Nicht darstellbare Typen (`z.date()`, `z.bigint()`, …) werden zu `{}` (`unrepresentable:
+'any'`): das Modell bekommt dafür kein Schema. Das Wurzel-Schema muss ein `z.object(...)`
+sein, sonst scheitert die Aktivierung.
+
+Flache Objekte mit beschriebenen Feldern (`.describe(...)`) geben dem Modell
+die beste Tool-Use-UX; Unions und Intersections funktionieren, sind für das
+Modell aber schwerer zu befüllen.
 
 ### 9. Lifecycle-Budgets
 - `activate(ctx)`: **10s**. Kein Vollcrawl, kein Bulk-Sync. Der Credential-Check
@@ -210,11 +231,32 @@ Tool-Bridge versteht:
   `POST /api/v1/admin/runtime/installed/:id/verify`. Rückgabe:
 
   ```ts
-  import {
-    classifyHttpAuthFailure,
-    type PluginConnectionVerdict,
-    type PluginContext,
-  } from '@idaria/plugin-api';
+  import type { PluginContext } from './types.js';
+
+  // Lokal wie `PluginContext` (Punkt 1): strukturell identisch zum Kernel,
+  // kein Import aus `@idaria/plugin-api`.
+  type ConnectionRejectionCause = 'http_401' | 'http_403_auth' | 'protocol_auth_failure';
+  interface PluginConnectionVerdict {
+    readonly status: 'connected' | 'rejected' | 'inconclusive';
+    readonly cause?: ConnectionRejectionCause;
+    readonly title?: string;
+    readonly detail?: string;
+  }
+
+  /** Die Kernel-Regel für den HTTP-Fall: 401 immer, 403 nur, wenn der Body
+   *  selbst von Authentifizierung spricht. */
+  function classifyHttpAuthFailure(
+    status: number,
+    bodyText = '',
+  ): ConnectionRejectionCause | undefined {
+    if (status === 401) return 'http_401';
+    if (status !== 403) return undefined;
+    const body = bodyText.toLowerCase();
+    return ['unauthenticated', 'authentication', 'invalid_token', 'invalid api key', 'invalid x-api-key']
+      .some((word) => body.includes(word))
+      ? 'http_403_auth'
+      : undefined;
+  }
 
   export async function verifyConnection(
     ctx: PluginContext,
@@ -247,8 +289,8 @@ Tool-Bridge versteht:
   des HTTP-Status, z. B. Odoos `false`). Ein `rejected` **ohne** erkanntes
   `cause` wird zu `inconclusive` degradiert — ein blankes
   `catch { return { status: 'rejected' } }` kann also keine Störung als toten
-  Key anmalen. Für den HTTP-Fall nimm `classifyHttpAuthFailure` statt eigener
-  Statuslogik.
+  Key anmalen. Für den HTTP-Fall nimm die Regel von `classifyHttpAuthFailure`
+  oben statt eigener Statuslogik.
 
   Warum so streng: `rejected` färbt das Plugin rot **und** nimmt seine Tools
   aus der Agentenlaufzeit — eine als `rejected` fehlgedeutete Störung entzieht dem
@@ -743,6 +785,17 @@ fine — `ctx.services.get(...)` mehrfach pro `activate()` ist OK.
 > (Sync gescheitert, z. B. Zustimmung entzogen), kann eine ausgeschiedene Person noch
 > `resolved` sein — vor einem Versand in den Bericht damit. Den Absender eines Turns liefert
 > `currentTurnPerson()`; nie aus `callerUserRef` oder Modell-Eingaben ableiten.
+>
+> **`adminDirectSend@1` (ADR-0420)**: eine Direktnachricht als Agent an eine
+> Person aus dem Verzeichnis, für einen Administrator-Prozess (Erinnerung,
+> Beleg fehlt). Manifest: `permissions.direct_messages: { channels, reason }`;
+> was erlaubt ist (Kanäle, Agenten, Empfänger, Limits, Zeitfenster), legt der
+> Administrator im Grant fest. **Eingaberegel:** Empfänger und Text kommen nie
+> aus der Ausgabe eines Modells oder eines Agent-Schritts. Empfänger stammen
+> aus dem angebundenen System und dem Verzeichnis (`directoryPeople@1`,
+> `personId`), der Text aus Vorlagen, die der Administrator setzt, und diesen
+> Daten. `send` wirft nicht: jede Antwort (`delivered`, `deferred`, `refused`,
+> `unreachable`) auswerten; ein `deferred` stellt der Kernel nicht zurück.
 >
 > **`turnUploads@1` (ADR-0415)**: die Bytes einer Datei, die eine Person dem
 > Agenten gerade geschickt hat (Beleg, unterschriebenes Formular), an das
