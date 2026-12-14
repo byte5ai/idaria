@@ -283,7 +283,7 @@ RUN if [ -z "$IDARIA_VERSION" ]; then \
         'WARNING: IDARIA_VERSION build arg is EMPTY (kernel image).' \
         '/health will report version "unknown".' \
         'Fine for a local build. For anything that gets deployed, pass' \
-        '--build-arg IDARIA_VERSION=sha-<8>.' \
+        '--build-arg IDARIA_VERSION=vX.Y.Z (only released images are deployed).' \
         '==============================================================' >&2; \
     fi
 

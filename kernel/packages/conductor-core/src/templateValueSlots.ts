@@ -6,7 +6,8 @@
 // This module is the declaration and mapping contract only. The substitution
 // walk, the integrity gate (`checkTemplateManifest`) and the `values` member of
 // `TemplateSlots` / `TemplateSlotMapping` follow with the implementation; until
-// then a manifest must not declare value slots.
+// then `checkTemplateManifest` refuses `slots.values` and every `slot:value:`
+// token (`template_value_slots_unsupported`, #2892).
 
 import type { LocalizedText } from './types.js';
 

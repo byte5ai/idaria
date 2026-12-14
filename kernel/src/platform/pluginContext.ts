@@ -73,9 +73,11 @@ import { MemoryToolHandler } from '@idaria/memory';
 import {
   isClassRef,
   modelForClass,
-  resolveLlmProvider,
   resolveModelRef,
   resolveModelRefStrict,
+  type LlmProvider as NeutralLlmProvider,
+  type LlmProviderCatalog,
+  type LlmProviderPool,
   type ModelClass,
   type ProviderId,
 } from '@idaria/llm-provider';
@@ -1419,7 +1421,6 @@ export function createPluginContext(
     serviceRegistry,
     serviceCaller,
     activeProvider: resolveActiveProvider(registry, agentId),
-    vault,
   });
 
   // US4 Conductor Surface — ctx.events.emit, gated on permissions.events.emit and deny-by-default
@@ -2078,10 +2079,6 @@ interface LlmAccessorOptions {
    *  anthropic). Drives both class-ref whitelist resolution AND which provider
    *  the call is built on, so gate and execution stay in lockstep. */
   activeProvider: ProviderId;
-  /** Vault for reading the active provider's API key when it is not the
-   *  Anthropic default (which keeps using the shared, env/vault-armed
-   *  `'llm'` service). */
-  vault: SecretVault;
 }
 
 function createLlmAccessor(
@@ -2094,7 +2091,6 @@ function createLlmAccessor(
     serviceRegistry,
     serviceCaller,
     activeProvider,
-    vault,
   } = opts;
   if (!permissions) return undefined;
 
@@ -2102,34 +2098,35 @@ function createLlmAccessor(
   const log = (...args: unknown[]): void =>
     console.log(`[${callerAgentId}/llm]`, ...args);
 
-  // Non-Anthropic providers are built once from the plugin's vault key and
-  // cached for this context's lifetime (a re-assignment reactivates the plugin
-  // → fresh context → fresh accessor, so the cache never goes stale). The
-  // Anthropic default keeps using the shared `'llm'` service so the existing
-  // ENV-or-vault key path stays byte-identical. Cache the in-flight build
-  // promise so concurrent first callers await the same provider construction.
-  let buildPromise: Promise<LlmProvider | undefined> | undefined;
-  const resolveServingProvider = (): Promise<LlmProvider | undefined> => {
+  // ADR-0017, ADR-0215 (PLG-11, #2787) — a plugin holds no model
+  // credentials: a non-Anthropic provider comes from the kernel's provider
+  // pool (`llmProviderPool`, the kernel credential scope the LLM access page
+  // writes), never from the plugin's own vault. The pool memoises per provider
+  // and is invalidated on every key write, so a rotation reaches this plugin
+  // on its next call. The Anthropic default keeps using the shared `'llm'`
+  // service. The bridge to the narrow plugin-facing LlmProvider is cached per
+  // pooled instance; concurrent first callers share the pool's in-flight build.
+  let bridged: { neutral: NeutralLlmProvider; provider: LlmProvider } | undefined;
+  const resolveServingProvider = async (): Promise<LlmProvider | undefined> => {
     if (activeProvider === 'anthropic') {
-      return Promise.resolve(
-        serviceRegistry.get<LlmProvider>('llm', serviceCaller),
-      );
+      return serviceRegistry.get<LlmProvider>('llm', serviceCaller);
     }
-    if (buildPromise === undefined) {
-      buildPromise = (async () => {
-        const neutral = await resolveLlmProvider({
-          providerId: activeProvider,
-          getSecret: (key) => vault.get(callerAgentId, key),
-          log,
-        });
-        // Bridge the neutral adapter to the narrow plugin-facing LlmProvider —
-        // the same translation the Anthropic 'llm' service uses.
-        return neutral !== undefined
-          ? createLlmProviderFromNeutral(neutral, log)
-          : undefined;
-      })();
+    // The subscription CLI (`claude-cli` wire format) is not a `ctx.llm`
+    // backend: it ignores the token cap and runs outside the plugin call's
+    // shielding, so it is refused like the fact check refuses it (#2787 review).
+    const catalog = serviceRegistry.get<LlmProviderCatalog>('llmProviderCatalog', serviceCaller);
+    if (activeProvider === 'claude-cli' || catalog?.get(activeProvider)?.wireFormat === 'claude-cli') {
+      log(`provider '${activeProvider}' is the subscription CLI — ctx.llm needs a key-based provider`);
+      return undefined;
     }
-    return buildPromise;
+    const pool = serviceRegistry.get<LlmProviderPool>('llmProviderPool', serviceCaller);
+    const neutral = await pool?.get(activeProvider);
+    if (neutral === undefined) return undefined;
+    if (bridged?.neutral !== neutral) {
+      // The same translation the Anthropic 'llm' service uses.
+      bridged = { neutral, provider: createLlmProviderFromNeutral(neutral, log) };
+    }
+    return bridged.provider;
   };
 
   return {

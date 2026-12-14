@@ -283,8 +283,8 @@ export interface PluginPermissionsSummary {
   network_default_audit_mode?: 'single-host' | 'allowlist' | 'public-web';
   /** ADR-0395: the per-minute request budget of `ctx.http` this plugin gets,
    *  from `permissions.network.rate_limit_per_minute`, already capped by the
-   *  kernel (600). Absent when the manifest declares none or an unusable
-   *  value; the budget is then the default of 60. */
+   *  kernel (600). The effective budget: 60 when the manifest declares none
+   *  or an unusable value (#2798). Optional only for older payloads. */
   network_rate_limit_per_minute?: number;
   /** OB-29-2: free-form system-namespace strings this plugin may use as
    *  `EntityIngest.system` when writing PluginEntity nodes via

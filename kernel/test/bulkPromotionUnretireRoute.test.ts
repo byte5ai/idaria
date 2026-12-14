@@ -95,8 +95,12 @@ describe('#2295 — bulk-promote /retired and /unretire', () => {
     }
   });
 
-  it('maps not_found to 404 and no_person_owner to 409', async () => {
-    for (const [outcome, status] of [['not_found', 404], ['no_person_owner', 409]] as const) {
+  it('maps not_found to 404, no_person_owner and reason_not_liftable (#2874) to 409', async () => {
+    for (const [outcome, status] of [
+      ['not_found', 404],
+      ['no_person_owner', 409],
+      ['reason_not_liftable', 409],
+    ] as const) {
       const h = await start(service(outcome, []));
       try {
         const res = await post(`${h.url}/unretire`, { turnId: 'turn:x' });

@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
 
 import {
+  MCP_GUARD_FAILED_REFUSAL,
   turnContext,
   type McpCallLogEntry,
   type McpServerConfig,
@@ -104,14 +105,19 @@ describe('McpManager call audit observer (#462)', () => {
     assert.ok(allowed.startsWith('Error: could not connect'));
   });
 
-  it('a throwing guard fails open to the normal call path', async () => {
+  it('#2911 — a throwing guard refuses the call with a fixed sentence (fail closed)', async () => {
+    const entries: McpCallLogEntry[] = [];
     const manager = new McpManager({
+      onToolCall: (e) => entries.push(e),
       guard: () => {
         throw new Error('guard exploded');
       },
     });
     const result = await manager.callTool(UNREACHABLE, 'ping', {});
-    assert.ok(result.startsWith('Error: could not connect'));
+    assert.equal(result, MCP_GUARD_FAILED_REFUSAL);
+    assert.ok(!result.includes('guard exploded'), 'the error text never reaches the model');
+    assert.equal(entries.length, 1);
+    assert.equal(entries[0]?.ok, false);
   });
 
   it('without an observer, behavior is unchanged', async () => {

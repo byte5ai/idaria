@@ -577,6 +577,40 @@ describe('builder preview routes', () => {
       assert.equal(failed.errors?.[0]?.code, 'TS2304');
     });
 
+    it('#2818 — says building only for a real build, and a failed frame names the build', async () => {
+      harness = await startHarness({ tmpDir: tmp });
+      harness.setSession('alice@example.com');
+      const draft = await harness.store.create('alice@example.com', 'Echo');
+      const turn = async (): Promise<NdjsonChunk[]> =>
+        readNdjson(
+          await fetch(`${harness.baseUrl}/api/v1/builder/drafts/${draft.id}/preview/chat/turn`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ message: 'hi' }),
+          }),
+        );
+      const phases = (events: NdjsonChunk[]): unknown[] =>
+        events.filter((e) => e.type === 'build_status').map((e) => e['phase']);
+      assert.deepEqual(phases(await turn()), ['building', 'ok']);
+      // The cache is warm: nothing is built, so the stream does not say so.
+      assert.deepEqual(phases(await turn()), ['ok']);
+      assert.equal(harness.buildCalls().length, 1);
+
+      await harness.close();
+      harness = await startHarness({ tmpDir: tmp, pipelineFail: 'tsc' });
+      harness.setSession('alice@example.com');
+      const bad = await harness.store.create('alice@example.com', 'Bad');
+      const events = await readNdjson(
+        await fetch(`${harness.baseUrl}/api/v1/builder/drafts/${bad.id}/preview/chat/turn`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ message: 'hi' }),
+        }),
+      );
+      const failed = events.find((e) => e.type === 'build_status' && e['phase'] === 'failed');
+      assert.equal(failed?.['buildN'], 1);
+    });
+
     it('falls back to draft.previewModel when no model is supplied', async () => {
       harness = await startHarness({
         tmpDir: tmp,
