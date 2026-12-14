@@ -288,8 +288,9 @@ rejected provider key carries a field `code` in `errors[]`: `settings.anthropic_
 (`createProviderPoolCredentialListener`, before the write settles): `provider:<id>/api_key` and the legacy
 `anthropic_api_key` invalidate the provider and reset its breaker; `provider:<id>/oauth_access_token` invalidates only;
 other leaves are ignored; a scope purge invalidates all and resets every breaker. Registering or unregistering a provider
-from a plugin invalidates its id. The shared Anthropic client is rebuilt on a key change (serialised); a removed vault
-key falls back to `ANTHROPIC_API_KEY`, else an unauthenticated client. Accepted: host consumers (Builder, Teams) keep the
+from a plugin invalidates its id. The shared host `anthropicClient`/`llm` (plan-runner gate, LocalHelper inner calls, Teams, Builder) is re-sourced on a
+change of the Anthropic key and on a reactivation of `@idaria/orchestrator` (serialised; a failed read is logged and
+changes nothing); a removed vault key falls back to `ANTHROPIC_API_KEY`, else an unauthenticated client. Accepted: host consumers (Builder, Teams) keep the
 env key after the vault key is deleted; built dynamic helpers keep their provider until rebuilt.
 *Source: #1080; ADR 0215.*
 
