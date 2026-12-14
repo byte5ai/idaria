@@ -12,7 +12,7 @@ import { describe, it } from 'node:test';
 
 import { isValidLoginEmail as graphRule } from '@idaria/knowledge-graph-neon/dist/accountEmail.js';
 import { validateNodeProps } from '../packages/harness-knowledge-graph-neon/src/schema.js';
-import { isValidLoginEmail } from '../src/auth/loginEmail.js';
+import { isValidLoginEmail, isValidNewLoginEmail } from '../src/auth/loginEmail.js';
 
 const SEEN = { firstSeenAt: '2026-12-08T10:00:00.000Z', lastSeenAt: '2026-12-08T10:00:00.000Z' };
 const identity = (email: string): Record<string, unknown> => ({
@@ -26,6 +26,13 @@ describe('graph identity email follows the account rule (#2618)', () => {
   it('accepts a dotless intranet domain and a non-ASCII local part', () => {
     for (const email of ['x-dl@localhost', 'x-é@example.com', 'jürgen.beispiel@example.de']) {
       assert.equal(isValidLoginEmail(email), true, email);
+      assert.doesNotThrow(() => validateNodeProps('ChannelIdentity', identity(email)), email);
+    }
+  });
+
+  it('keeps the identity of a stored address that a new account could not get', () => {
+    for (const email of ['admin@localhost', 'user@intranet']) {
+      assert.equal(isValidNewLoginEmail(email), false, email);
       assert.doesNotThrow(() => validateNodeProps('ChannelIdentity', identity(email)), email);
     }
   });

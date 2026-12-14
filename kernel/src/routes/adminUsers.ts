@@ -3,7 +3,7 @@ import type { Request, Response } from 'express';
 
 import { auditActorFromRequest, type AdminAuditLog } from '../auth/adminAuditLog.js';
 import { loginAccountKey, loginDeviceAccountKey } from '../auth/loginAccount.js';
-import { isValidLoginEmail } from '../auth/loginEmail.js';
+import { isValidNewLoginEmail } from '../auth/loginEmail.js';
 import type { LoginDevices } from '../auth/loginDevices.js';
 import type { LoginRateLimiter } from '../auth/loginRateLimiter.js';
 import { hashPassword } from '../auth/passwordHasher.js';
@@ -153,7 +153,7 @@ export function createAdminUsersRouter(deps: AdminUsersDeps): Router {
     const displayName =
       typeof body.display_name === 'string' ? body.display_name.trim() : '';
 
-    if (!isValidLoginEmail(email)) {
+    if (!isValidNewLoginEmail(email)) {
       res.status(400).json({ code: 'admin_users.invalid_email' });
       return;
     }

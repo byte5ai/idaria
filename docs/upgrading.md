@@ -357,6 +357,23 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
+## Next release — a new sign-in account needs an address with a real domain
+
+- A new account is refused when the domain of its address has no dot or is not
+  a domain name: `user@intranet`, `admin@localhost`, `user@10.0.0.1`,
+  `user@[10.0.0.1]`. Creating a user (Access → Users, or
+  `POST /api/v1/admin/users`) answers `400 admin_users.invalid_email`, the
+  setup wizard `400 auth.setup_invalid_email`.
+- **`ADMIN_BOOTSTRAP_EMAIL` with such an address no longer seeds the first
+  administrator.** On an empty database the boot logs
+  `ADMIN_BOOTSTRAP_EMAIL "…" is not a valid email` and leaves the setup wizard
+  open. Set an address like `admin@example.com` before the first boot of a new
+  instance. An instance that already has users is not affected: the seed only
+  runs on an empty `users` table.
+- Existing accounts are untouched: an account with a dotless address keeps
+  signing in and keeps everything it owns. No schema change, no migration and
+  no new environment variable.
+
 ## Next release — the Claude CLI profile is always isolated (#2835)
 
 - Every Claude CLI spawn now runs in the isolated profile, also on a macOS
