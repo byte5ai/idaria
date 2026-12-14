@@ -13,6 +13,8 @@ import express from 'express';
 
 import { createAdminConsultationRouter } from '../../src/routes/adminConsultation.js';
 import { listenLoopback } from '../_helpers/listenLoopback.js';
+import { inMemoryTransaction } from '../_helpers/inMemoryTransaction.js';
+import { signedInAs } from '../_helpers/requestIdentity.js';
 
 const writes: string[] = [];
 
@@ -85,5 +87,124 @@ describe('admin consultation router — preview draft agents', () => {
     const ok = await put('/agents/sales/consultation', { mayConsult: true });
     assert.equal(ok.status, 200);
     assert.deepEqual(writes, ['switches']);
+  });
+});
+
+describe('admin consultation router — one step per change (ADR 0481)', () => {
+  let server: Server;
+  let base: string;
+  let switches = { consultable: false, mayConsult: false };
+  let grant: { fromAgentId: string; toAgentId: string } | undefined;
+  let readers: string[] = [];
+  let auditFails = false;
+  let brokerRefreshes = 0;
+
+  before(async () => {
+    const app = express();
+    app.use(signedInAs());
+    app.use(express.json());
+    const grantRow = (from: string, to: string) => ({
+      fromAgentId: from,
+      toAgentId: to,
+      channelScope: null,
+      allowedCapabilities: [],
+      memoryAccess: 'none',
+      disclosure: {},
+      maxCallsPerTurn: 2,
+      maxCallsPerDay: 50,
+      createdBy: 'op',
+      createdAt: new Date(0),
+      updatedBy: null,
+      updatedAt: new Date(0),
+    });
+    app.use(
+      '/admin',
+      createAdminConsultationRouter({
+        getConfigStore: () => ({
+          getAgentBySlug: async (slug: string) => agent(slug),
+          getAgentById: async (id: string) => agent(id.replace(/^id-/, '')),
+        }) as never,
+        consultationStore: {
+          getSwitches: async () => switches,
+          setSwitches: async (_id: string, body: object) => {
+            switches = { ...switches, ...body };
+            return switches;
+          },
+          listGrantsOf: async () => [],
+          upsertGrant: async (from: string, to: string) => {
+            const before = grant ? grantRow(grant.fromAgentId, grant.toAgentId) : undefined;
+            grant = { fromAgentId: from, toAgentId: to };
+            return { before, after: grantRow(from, to) };
+          },
+          deleteGrant: async (from: string, to: string) => {
+            const had = grant;
+            grant = undefined;
+            return had ? grantRow(from, to) : undefined;
+          },
+        } as never,
+        discretionStore: {
+          listReaderships: async () => [],
+          upsertReadership: async (integration: string) => {
+            readers = [...readers, integration];
+            return { integration, declaration: { sensitivity: 'internal' } };
+          },
+          deleteReadership: async () => true,
+        } as never,
+        refreshBroker: async () => {
+          brokerRefreshes += 1;
+        },
+        recordAudit: async (_entry, tx) => {
+          assert.ok(tx, 'the audit row is written inside the step');
+          if (auditFails) throw new Error('audit insert failed');
+        },
+        transaction: inMemoryTransaction(() => {
+          const s = { ...switches };
+          const g = grant;
+          const r = [...readers];
+          return () => {
+            switches = s;
+            grant = g;
+            readers = r;
+          };
+        }),
+      }),
+    );
+    server = await listenLoopback(app);
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/admin`;
+  });
+
+  after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+
+  const send = (method: string, path: string, body: object = {}) =>
+    fetch(`${base}${path}`, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+
+  it('switches: an audit row that cannot be written → 500, the switches stay, no broker refresh', async () => {
+    auditFails = true;
+    brokerRefreshes = 0;
+    const res = await send('PUT', '/agents/sales/consultation', { mayConsult: true });
+    assert.equal(res.status, 500);
+    assert.deepEqual(switches, { consultable: false, mayConsult: false });
+    assert.equal(brokerRefreshes, 0);
+    auditFails = false;
+    assert.equal((await send('PUT', '/agents/sales/consultation', { mayConsult: true })).status, 200);
+    assert.equal(switches.mayConsult, true);
+    assert.equal(brokerRefreshes, 1);
+  });
+
+  it('grant: an audit row that cannot be written → 500, no grant', async () => {
+    auditFails = true;
+    grant = undefined;
+    const res = await send('PUT', '/agents/sales/consultation/grants/hr', {});
+    assert.equal(res.status, 500);
+    assert.equal(grant, undefined);
+    auditFails = false;
+  });
+
+  it('readership: an audit row that cannot be written → 500, nothing stored', async () => {
+    auditFails = true;
+    const res = await send('PUT', '/discretion/readerships/odoo', { readers: { kind: 'everyone' } });
+    assert.equal(res.status, 500);
+    assert.deepEqual(readers, []);
+    auditFails = false;
   });
 });

@@ -6290,9 +6290,10 @@ async function main(): Promise<void> {
       consultationStore,
       discretionStore,
       refreshBroker: () => consultationBroker.refresh(),
-      recordAudit: async (entry) => {
-        await adminAudit?.record(entry);
+      recordAudit: async (entry, tx) => {
+        await adminAudit?.record(entry, tx);
       },
+      transaction: graphStepTransaction,
     }),
   );
   // ADR-0389 — room access. Same auth gate, a router of its own.
