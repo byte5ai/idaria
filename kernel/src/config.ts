@@ -278,9 +278,6 @@ export const ConfigSchema = z.object({
     .default('')
     .transform((v) => v.trim())
     .superRefine((v, ctx) => {
-      // The parser's own reason, not one text for every refusal: a `/0` block
-      // is an "IP/bits block", so a generic message cannot say what is wrong
-      // with it (AUT-40).
       const problem = trustedProxyListProblem(v);
       if (problem !== undefined) ctx.addIssue({ code: 'custom', message: problem });
     }),
