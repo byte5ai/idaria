@@ -58,6 +58,8 @@ write `sandbox.reap` / `sandbox.teardown` audit rows with scope keys only. A tea
 removes (the container is gone by then). The sweep's `sandbox.reap` row records a Docker action and stays best
 effort. Without a pool the router answers 503.
 *Source: ADR 0361; ADR 0055; ADR 0481.*
+Tested by: `test/adminSandboxesRoute.test.ts` › ADR 0481 — a failing audit row answers 500 and keeps the registry row
+Tested by: `test/adminStepTransactions.pg.test.ts` › a sandbox registry delete rolls back with its audit row
 
 <a id="bld-5"></a>**BLD-5** — Accepted by the maintainers: the kernel needs a `docker` CLI and daemon,
 which is host-level power; isolation is by kernel namespaces, not a VM; without an administrator idle containers

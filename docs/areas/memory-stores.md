@@ -45,6 +45,7 @@ Builder draft's spec and slots (their own store) are written only after that com
 and the knowledge files as one step; a draft it created is removed again when that step fails.
 *Source: ADR 0122; ADR 0481.*
 Tested by: `test/profilesSnapshotsRouter.test.ts` › rollback: a failing audit row answers 500, the live state and the draft stay as they were
+Tested by: `test/adminStepTransactions.pg.test.ts` › a snapshot whose audit row fails is not stored; one whose row succeeds stores both
 
 ## The scratch store
 
