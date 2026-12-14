@@ -178,9 +178,9 @@ the changelog. GitHub Releases are the changelog's source of truth. The CI job `
 fails a malformed fragment and an edit of `docs/CHANGELOG.md` by a pull request that neither deletes a fragment nor
 carries `changelog-fold`, and warns when code (anything outside `docs/` that is not Markdown) changes without a fragment;
 the label `no-changelog` silences the warning. It is not a required check, so a missing fragment never blocks a merge.
-The 721 old `[Unreleased]` sections stay frozen in `docs/changelog-journal-2026-07-06-to-2026-12-03.md`. Accepted by the
-owner: recent history spans three places (fragments, the changelog, the frozen journal; AGENTS.md names the reading
-order); labels are read when a run starts, so a label set after the push needs a re-run.
+The 721 old `[Unreleased]` sections of 2026-07-06 to 2026-12-03 are only in git history (the journal file was
+removed on 2026-12-14). Accepted by the owner: recent history spans two places (fragments and the changelog; AGENTS.md
+names the reading order); labels are read when a run starts, so a label set after the push needs a re-run.
 *Source: ADR 0380; ADR 0158.*
 
 ## Landing pull requests
