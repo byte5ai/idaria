@@ -7229,8 +7229,10 @@ deletes the stored row, but the running process (and every other replica)
 still checks against the generated value until it restarts; a configured
 `ADMIN_SETUP_TOKEN` is active on every boot, also on an instance that has
 users. Because the token check comes first, such an instance answers a request
-without the valid token with 403 `auth.setup_token_invalid`, and one with it
-with 410 `auth.setup_locked`. `GET /providers` then reports
+without the valid token with 403 `auth.setup_token_invalid`. One with it gets
+the 410 of the setup state: `auth.setup_no_local_provider` when the local
+provider is not active (checked first), else `auth.setup_locked` while users
+exist. `GET /providers` then reports
 `setup_token_required: true` next to `setup_required: false`. Setup is closed
 in all of these cases; the kernel is only stricter than a caller who expects
 410 assumes.

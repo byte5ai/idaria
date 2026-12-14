@@ -2906,9 +2906,14 @@ Two behaviour changes worth knowing:
   a configured `ADMIN_SETUP_TOKEN` on every boot. In that time a request
   without the valid token gets 403 on an instance that is already set up,
   not 410, and `GET /api/v1/auth/providers` reports
-  `setup_token_required: true` next to `setup_required: false`. A script
-  that wants to know whether setup is done reads `setup_required`, or sends
-  the token and gets 410 `auth.setup_locked`.
+  `setup_token_required: true` next to `setup_required: false`.
+  `setup_required` only says whether the wizard is available: it is also
+  `false` without a local sign-in provider and on a process whose wizard was
+  disabled at boot, when no administrator exists. A script that wants to know
+  whether setup is done sends the token and reads the code of the 410:
+  `auth.setup_locked` means users exist, `auth.setup_no_local_provider`
+  (checked first, with or without users) and `auth.setup_disabled` do not
+  say that.
 - **Emptying the `users` table does not reopen the wizard on the running
   process any more.** A process that started with users answers 410
   `auth.setup_locked` while any exist, as before, and 410

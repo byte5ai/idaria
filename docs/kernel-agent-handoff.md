@@ -5538,7 +5538,8 @@ dieser Reihenfolge:
    generiertes bis zum Neustart nach dem ersten Admin (gelöscht wird nur die
    gespeicherte Zeile), ein gesetztes `ADMIN_SETUP_TOKEN` bei jedem Boot. So lange
    bekommt ein Aufruf ohne gültiges Token auch auf einer eingerichteten Instanz 403
-   statt 410, mit Token 410 `auth.setup_locked`, und `GET /providers` meldet
+   statt 410. Mit Token kommt der 410 aus Schritt 2 (`auth.setup_no_local_provider`
+   ohne lokalen Provider, sonst `auth.setup_locked`), und `GET /providers` meldet
    `setup_token_required: true` neben `setup_required: false`.
 2. **`resolveSetupState`**, dasselbe Prädikat, das `GET /providers` als
    `setup_required` meldet, in dieser Reihenfolge: 410

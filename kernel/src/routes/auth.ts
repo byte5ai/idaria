@@ -89,7 +89,9 @@ interface AuthDeps {
    * until the next restart, and a configured `ADMIN_SETUP_TOKEN` is set on
    * every boot. In both cases `/providers` reports `setup_token_required:
    * true` next to `setup_required: false`, and `/setup` without the token
-   * answers 403 `auth.setup_token_invalid`, with it 410 `auth.setup_locked`.
+   * answers 403 `auth.setup_token_invalid`. With it the answer is the setup
+   * state's 410: `auth.setup_no_local_provider` when the local provider is
+   * not active (checked first), else `auth.setup_locked` while users exist.
    * Optional so harnesses that never set up keep compiling.
    */
   setupToken?: string;

@@ -11,4 +11,6 @@ comment on `AuthDeps.setupToken` described the token as gone once the first
 admin exists (#2972). Behaviour is unchanged: AUT-36, `docs/upgrading.md`,
 `docs/security-architecture.md` and the handoff doc now describe it, and a test
 in `test/auth/setupRoute.test.ts` pins it. A script that wants to know whether
-setup is done reads `setup_required`, not the status of a call without a token.
+setup is done sends the token and reads the code of the 410
+(`auth.setup_locked`); `setup_required: false` only says that the wizard is not
+available.

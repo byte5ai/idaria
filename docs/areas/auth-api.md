@@ -114,7 +114,8 @@ characters, empty = unset, never logged; out of range fails the boot), else a ge
 set-if-absent in `platform_settings` `auth.setup_token` (shared by replicas and restarts), printed once per boot, deleted
 in the transaction that creates the first administrator; a boot that finds setup done clears a leftover. The process keeps
 the token it read at boot: a generated one until the restart after the first administrator exists, a configured one on
-every boot. Until then a set-up instance answers without the valid token `403`, with it `410 auth.setup_locked`, and
+every boot. Until then a set-up instance answers without the valid token `403`, with it the state's `410`
+(`auth.setup_no_local_provider` without the local provider, else `auth.setup_locked`), and
 `/providers` reports `setup_token_required: true` beside `setup_required: false`. Nothing opens the
 wizard without a token: no bind address, no header, no `PUBLIC_BASE_URL` (the desktop app's exemption went with it,
 ADR 0481). Known deviation: see [#2843](https://github.com/byte5ai/idaria/issues/2843). `resolveSetupState` (`available`,

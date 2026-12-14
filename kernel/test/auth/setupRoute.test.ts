@@ -749,14 +749,22 @@ describe('POST /api/v1/auth/setup — administrator setup token', () => {
 
   it('after setup, the token gate stays: no token is 403, not 410, and discovery still asks for it', async () => {
     // The process keeps the token it got at boot (AUT-36). A script must not
-    // read 410 as the only sign of a finished setup.
-    const res = await postSetup(h, { ...VALID_SETUP, email: 'late@example.com' });
-    assert.equal(res.status, 403);
-    assert.equal(res.code, 'auth.setup_token_invalid');
-    const providers = await getProviders(h);
-    assert.equal(providers.setup_required, false);
-    assert.equal(providers.setup_token_required, true);
-    assert.equal(h.store.rows.length, 1);
+    // read 410 as the only sign of a finished setup. Own harness and own
+    // first administrator, so the test does not depend on the ones above.
+    const own = await startHarness({ setupToken: TOKEN });
+    try {
+      const first = await postSetup(own, { ...VALID_SETUP, setup_token: TOKEN });
+      assert.equal(first.status, 200);
+      const res = await postSetup(own, { ...VALID_SETUP, email: 'late@example.com' });
+      assert.equal(res.status, 403);
+      assert.equal(res.code, 'auth.setup_token_invalid');
+      const providers = await getProviders(own);
+      assert.equal(providers.setup_required, false);
+      assert.equal(providers.setup_token_required, true);
+      assert.equal(own.store.rows.length, 1);
+    } finally {
+      await stopHarness(own);
+    }
   });
 });
 
