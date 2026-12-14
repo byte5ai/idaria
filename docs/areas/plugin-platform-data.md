@@ -190,9 +190,12 @@ and the hub wire format are spelled where the kernel reads them"), `sourceRename
 the provider plugin's `llm_provider.id` from `LLM_CREDENTIAL_SCOPES` (`@idaria/orchestrator`, `@idaria/fact-check`,
 `@idaria/orchestrator-extras`), matching exactly one leaf under exactly that id. Kept when the id is a built-in
 provider id (bundled or experimental) or another installed plugin declares the same `llm_provider.id`
-(`providerCredentialPurgeBlocker`). An unreadable scope is logged and the others are cleaned; the uninstall
-completes; only key names are logged. `PATCH /api/v1/admin/runtime/installed/:scope/secrets` with `delete`
-removes a `provider:<id>/<leaf>` key from the vault whenever the vault holds it, declared or not; other undeclared
-keys keep their manifest routing. Accepted: a key save racing the uninstall can outlive it.
+(`providerCredentialPurgeBlocker`). Known gap: of two plugins declaring one non-built-in id, the first uninstall
+drops the catalog entry, so the second finds none and purges nothing; the keys outlive both. A failed list or
+delete is logged and keeps that scope's remaining keys; the other scopes are cleaned; the uninstall completes;
+only key names are logged. `PATCH /api/v1/admin/runtime/installed/:scope/secrets` with `delete` removes a
+`provider:<id>/<leaf>` key whenever `:scope` is installed (else `404 runtime.not_installed`) and its vault holds
+the key, declared or not; other undeclared keys keep their manifest routing. Accepted: a key save racing the
+uninstall can outlive it.
 *Source: ADR 0215.*
 Tested by: `test/providerCredentialPurge.test.ts`

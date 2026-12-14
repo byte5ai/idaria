@@ -211,20 +211,21 @@ older kernels; a person's text can reach an action's input through a workflow bu
 
 <a id="plg-166"></a>**PLG-166** — `directory_resolve_quota` (migration 0142) holds SHA-256 over plugin, UTC day
 and address, never the address; each call counts under a per-plugin transaction advisory lock and deletes the
-plugin's earlier days; a call that would pass the bound reads nothing.
+plugin's earlier days; a call that would pass the bound reads only the quota rows, no directory person.
 *Source: ADR 0416.*
 Tested by: `test/directoryPeopleService.pg.test.ts`
 
-<a id="plg-167"></a>**PLG-167** — A direct send's rate per minute counts every decided send (also channel answers
-`blocked`, `app_not_installed`, `channel_error`); the daily limits count only key-holding sends that may have
+<a id="plg-167"></a>**PLG-167** — A direct send's rate per minute counts non-dry-run key-holding sends and channel answers
+(`user_not_found`, `blocked`, `app_not_installed`, `channel_error`), not refusals or dry runs; the daily limits count only key-holding sends that may have
 arrived. A thrown channel call is `unreachable: outcome_unknown` and keeps the key. Deleting an agent first removes
 it from every direct-message grant (a grant left with no agent is deleted, audited `plugin.grants_change`); when
 that fails nothing is deleted (`503 direct_message_grants_cleanup_failed`, audit `agent.delete` with the refusal).
+Both audits are best-effort: a failed audit write is logged and the request goes on.
 *Source: ADR 0420.*
 Tested by: `test/adminDirectSend.test.ts`, `test/adminAgentsRouter.test.ts`
 
 <a id="plg-168"></a>**PLG-168** — A server-wide plugin MCP grant ([MCP-60](mcp-catalog.md#mcp-60)) never widens a stored tool
 list. An update ingest keeps a listed tool only when both versions declare it ([PLG-89](plugin-platform-scopes.md#plg-89));
-an ingest for a plugin that is not installed keeps no tool-listed grant; a failed write fails the ingest.
+a list on a server without a catalog entry, or whose entry neither version declares, stands unpruned; an ingest for a plugin that is not installed keeps no tool-listed grant; a failed write fails the ingest.
 *Source: ADR 0418.*
 Tested by: `test/mcpPluginOnlyReach.test.ts`
