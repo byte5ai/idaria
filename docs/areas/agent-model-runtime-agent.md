@@ -36,7 +36,7 @@ notice, a resolver without `resolveAgent` ends the turn with an error; it never 
 
 <a id="agt-158"></a>**AGT-158** — The deterministic layer settles without a model an introduction by one of the
 agent's own names, matched as a whole name ("bin ich <Name>" counts like "ich bin <Name>"), and the AI disclosure
-("Ich bin eine KI", "I'm an AI assistant"), unless that sentence or the next carries a negation or a word about being
+("Ich bin eine KI", "I'm an AI assistant"), unless the text from the first-person phrase to the end of the next sentence carries a negation or a word about being
 human or real; then the judge decides, unless the deterministic layer already blocks an explicit human claim in it
 ("I am a human", "ich bin kein Bot"). The judge's verdict is the first word of its reply, markup aside; a reply that
 does not open with PASS or BLOCK is no verdict and withholds the text as `unavailable`. The administrator log line of
@@ -100,7 +100,8 @@ covers_every_system, broad, kernel_capabilities[], base_modules[], instance_defa
 installed capability plugin and enabled MCP server, granted or not; `systems` lists those the agent reaches through an
 enabled plugin grant, an MCP tool grant of the agent or a helper, or a `plugin_mcp_grants` row of a held plugin. Read/write come from manifest `side_effects` and MCP
 `readOnlyHint`; nothing declared counts as both, `declared: false`. `broad` = covers every connected system and there
-are at least two; the reach check asks for confirmation only when a change makes an agent broad (the team check of
+are at least two; the reach check asks for confirmation when a grant makes an agent broad and when a broad agent becomes a default
+(`default_agent`), whether or not its reach changes (the team check of
 [AGT-85](agent-model-teams.md#agt-85) asks separately). `GET /api/v1/admin/agents` carries the same
 object as `reach` (`null` when it cannot be computed). A failed audit write after a confirmed grant is logged; the
 grant stays.
@@ -175,7 +176,8 @@ Tested by: `test/discretion/triggerTurnDiscretion.test.ts` › what was said in 
 <a id="agt-173"></a>**AGT-173** — Another chat is a target only through an administrator's recipient grant
 (`agent_recipient_grants`; `GET|PUT /api/v1/admin/triggers/recipient-grants`, PUT body `{ agent_id, channel,
 chat_id, delivery_ref?, label? }`, `DELETE …/recipient-grants/:id`, audited `trigger.recipient_grant` / `trigger.recipient_grant_revoke`; Teams takes the
-shared bot's reference from `teams_chat_refs`). The agent names a target by grant id only; a model-built reference is
+shared bot's reference from `teams_chat_refs`, and a Teams body with a non-null `delivery_ref` is
+`400 triggers.invalid_grant`). The agent names a target by grant id only; a model-built reference is
 refused. The grant is checked at creation, before each firing and at send, and sending uses its current reference.
 *Source: ADR 0020.*
 Tested by: `test/recipientGrants.pg.test.ts` › without a grant the agent cannot name a target; list_triggers shows only its granted ones · criterion 24: an HR message granted into the sales chat is withheld at send time, as a whole

@@ -107,7 +107,7 @@ reference to that thread.
 *Source: ADR 0379.*
 
 <a id="agt-180"></a>**AGT-180** — `consult` is offered only while the broker lists a colleague (from a snapshot refreshed
-in the background once older than 30 s, a failed refresh keeping the old one, and after every administrator
+in the background once older than 30 s, a failed refresh keeping what it had not yet reloaded (new grant pairs with old team pairs when only the team read fails), and after every administrator
 consultation or team change; every call re-checks the grant fresh) and the agent is not answering a consultation
 itself. The per-turn slot is reserved before the tool's first `await` (parallel calls see each other; a refusal gives it
 back); the day count and the ledger row `agent_consultation_calls` (`from_turn_id`, status `running`) are written in one
@@ -254,7 +254,8 @@ narrowed, and its writes through a lead that recalled stay refused.
 <a id="agt-182"></a>**AGT-182** — A turn's own context label is keyed `<channelType>:<chat>` with the room as
 readers; a turn without origin that has an owner (web chat, API) is keyed `owner:<userId>` with the owner as its only
 reader. A tool result labels its system (`restricted` where the administrator declared it so). An answer the people
-egress refuses leaves a session row with the question only (`withoutAnswer`); the web chat mirror stores the
+egress refuses leaves a session row without the answer text, its masked twin and colleague contributions (`withoutAnswer`);
+other fields stay; the web chat mirror stores the
 replacement line (`transcriptAnswer`) as `assistantMessage`.
 *Source: ADR 0019.*
 Tested by: `test/discretion/answerEgress.test.ts` › a web-chat turn (no origin) keeps its owner as its one reader · an answer carrying a narrower room is refused as a whole and never stored

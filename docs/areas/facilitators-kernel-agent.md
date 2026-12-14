@@ -53,7 +53,7 @@ adapter's counter is a hint (`adapter_revision`, kept only within 0..1,000,000) 
 revisions can skip; reactions and card answers carry the
 revision they refer to. One `dedupe_key` per platform event. `getEvent` gives `undefined` for other chats and for events
 before the subscription; `listSince` returns strictly after the cursor, `nextCursor` only when more exist; a failing live
-handler is logged, not retried, and catches up through `listSince`.
+handler is logged and not retried; the consumer calls `listSince` itself to catch up.
 *Source: ADR 0022; ADR 0026.*
 Tested by: `test/chatMessagesHub.test.ts` › drops an event when the receiving identity holds no subscription · stores the platform-stated author and derives the principal · assigns revisions itself: an adapter that restarts at 1 cannot rewind them
 
@@ -65,7 +65,8 @@ chat messages), `no_identity` (no own bot; never the default bot), `no_scope`, `
 ends a subscription when the plugin is inactive, the agent disabled or deleted, its own bot gone, or the process has no
 open scope; reconciled after boot, every `CHAT_MESSAGES_RECONCILE_INTERVAL_MS` (60 s) and on install or uninstall.
 Events go `CHAT_MESSAGES_GRACE_MS` (6 h) after their subscription ended, whatever their age, and separately once older
-than `CHAT_MESSAGES_MAX_AGE_DAYS` (30) unless their subscription is still active with a process; the purge runs every
+than `CHAT_MESSAGES_MAX_AGE_DAYS` (30) unless their subscription is still active with a process, so an event older than that goes at the next purge
+after its subscription ended, before the 6 h; the purge runs every
 `CHAT_MESSAGES_PURGE_INTERVAL_MS` (10 min) and reloads the subscription cache.
 *Source: ADR 0022; ADR 0026.*
 Tested by: `test/chatMessagesHub.test.ts` › refuses a channel that never declared delivery of all messages
@@ -80,7 +81,7 @@ only to a person on the roster or an author of a stored message of a chat a proc
 this agent, else `not_permitted`; group principals are invalid there. Mentions (`user:<id>` or native id) are resolved by
 the kernel to the roster's `ChannelUserRef` (Teams: Entra object id), unknown people stay plain text, and without
 `supports.mentions` the text goes without mentions. A poll needs 2–6 options with unique ids (else refused, nothing
-posted; without `supports.poll` it goes as numbered text when the chat-messages store is wired, else `channel_error`); `delivered` carries `messageId` and `cardMessageId`. `app_not_installed`
+posted; without `supports.poll` it goes as numbered text when the chat-messages store is wired, else `channel_error`); `delivered` carries `messageId` and `cardMessageId` only when the channel reports them. `app_not_installed`
 and `blocked` come back unchanged and are not retried.
 *Source: ADR 0022; ADR 0134.*
 Tested by: `test/ownBotSend.test.ts` › refuses with no_identity and never falls back to the default bot · resolves mentions to the channel user reference (Entra object id) · refuses an invalid poll and posts nothing
