@@ -8,7 +8,7 @@ and `captureRawToolResult`. `IDARIA_INJECTIVE_SCOPE_KEYS` is documented in `kern
 and handoff §10 (no new variable, no default change). The plugin migration lock comment no longer
 claims the core migrators use a session lock, and `kernel/migrations/README.md` lists the graph
 and memory series and warns that `src/services/graph/migrations` is read by no runner. The workflow builder's prompt lets an agent step's output cross into a follow-up (it carries the run's labels; only
-null, a boolean, a finite number or a string of at most 1,000 characters crosses), and `passPathRefusal` says it applies to legacy runs only. Spec 005 FR-008 and
+null, a boolean, a finite number or a string of at most 1,000 characters crosses), and `passPathRefusal` says its agent-output refusal applies to legacy runs only (it refuses transcript paths for every run). Spec 005 FR-008 and
 FR-009 note what is met and the declared-zone rule. The `scopedCoreApi` header includes turn
 handling, the diagram and document routers name the route-prefixed signature, the `x-user-id`
 identity comments are gone, and the workforce plan comment no longer mentions limits. PLG-78

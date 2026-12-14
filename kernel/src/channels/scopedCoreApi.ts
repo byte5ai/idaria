@@ -26,7 +26,9 @@
 // routers and sockets, which register under the plugin's own id only; and
 // turn handling (ADR-0409): `handleTurnStream` refuses a sender or a stated
 // origin of a channel type another plugin holds, and an API-key sender from any
-// channel but the public API channel. The
+// channel but the public API channel. The reserved origins `http` and `api`
+// skip that ownership check: `channelDispatcher` drops such an origin from a
+// channel that may not state it and the turn runs without that context. The
 // older provider registries keep their own ownership rules.
 
 import type {
