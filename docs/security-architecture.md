@@ -2437,7 +2437,10 @@ tool scopes and publishes `ctx.accessScopes` (the one feature test) since plugin
   `agent_triggers.originator`, `conductor_workflow_versions.published_by`, the key's account
   id), and writes `access_scope.unattended_use` before the handler; a trigger fired by an
   event carries no originator. A Teams participant is an administrator only with the tenant
-  the Teams channel verified for the activity (`TurnOrigin.entraTenantId`).
+  the Teams channel verified for the activity (`TurnOrigin.entraTenantId`). A local account
+  is an administrator as originator of work it set up in the browser, but not through its API
+  keys (#2852, owner decision 2026-12-14): a leaked local key holds only the scopes its owner
+  is bound to, never every scope.
 - **Results keep the scope.** The wrapper adds an `access_scope` discretion label to the turn.
   People and other agents get it only when every recipient holds the scope; at the destination
   an unattended run's originator fixed, the readers are not asked but the originator is, per
