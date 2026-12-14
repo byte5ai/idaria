@@ -954,6 +954,16 @@ export class ConfigStore {
   }
 
   /**
+   * Lock the rows of these agents for the step, in id order. A step that
+   * will claim their revisions after it has locked other rows takes them
+   * here first, the order the routes that start with the claim use.
+   */
+  async lockAgentRows(agentIds: readonly string[], tx: StepTransaction): Promise<void> {
+    if (agentIds.length === 0) return;
+    await tx.db.query('SELECT id FROM agents WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE', [[...agentIds]]);
+  }
+
+  /**
    * Move `resource` to its next revision, but only from `expected` when one is
    * given — one statement, so of two writes based on the same revision only
    * the first passes. Called right before the write it guards. Throws

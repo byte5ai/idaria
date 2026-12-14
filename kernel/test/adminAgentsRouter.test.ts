@@ -839,6 +839,7 @@ describe('createAdminAgentsRouter', () => {
         },
         agentTeams: {
           listEdges: async () => teamEdges,
+          leadIdsInStep: async () => [],
           removeAgent: async (agentId: string) => {
             const removed = teamEdges.filter((e) => e.leadAgentId === agentId || e.memberAgentId === agentId);
             teamEdges = teamEdges.filter((e) => !removed.includes(e));

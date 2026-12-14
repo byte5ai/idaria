@@ -49,7 +49,12 @@ describe('a change and its audit row against a real Postgres', { skip: !pgAvaila
     await bootstrap.query(`CREATE SCHEMA ${SCHEMA}`);
     await bootstrap.end();
     pool = new Pool({ connectionString: PG_URL, max: 4, options: `-c search_path=${SCHEMA},public` });
-    for (const file of (await readdir(AUTH_MIGRATIONS_DIR)).filter((f) => f.endsWith('.sql')).sort()) {
+    // Without the append-only trigger: each test starts from an empty
+    // `admin_audit` and counts its rows, and the trigger refuses the TRUNCATE.
+    const migrations = (await readdir(AUTH_MIGRATIONS_DIR))
+      .filter((f) => f.endsWith('.sql') && f !== '0005_admin_audit_append_only.sql')
+      .sort();
+    for (const file of migrations) {
       await pool.query(await readFile(resolve(AUTH_MIGRATIONS_DIR, file), 'utf8'));
     }
     await pool.query(`CREATE FUNCTION block_audit() RETURNS trigger LANGUAGE plpgsql AS

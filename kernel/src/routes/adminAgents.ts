@@ -1902,7 +1902,7 @@ export interface AdminAgentsRouterOptions {
    * ADR-0384 — agent teams: listed per agent (`team`) for the org chart, and
    * ended when an agent is deleted. Absent = no agent has a team.
    */
-  agentTeams?: Pick<AgentTeamStore, 'listEdges' | 'removeAgent'> | undefined;
+  agentTeams?: Pick<AgentTeamStore, 'listEdges' | 'removeAgent' | 'leadIdsInStep'> | undefined;
   /**
    * ADR-0386 — an administrator asked for the agent's Teams app to be installed
    * into `targetId` (a team's group id or a chat id). The co-invitation takes
@@ -2567,8 +2567,13 @@ export function createAdminAgentsRouter(
     tx: Transaction | undefined,
   ): Promise<boolean> => {
     if (!options.agentTeams) return false;
-    const removed = await options.agentTeams.removeAgent(agent.id, tx);
     const store = svc()?.store;
+    // A lead's row before its edges, the order the team routes take them in
+    // (revision claim, then the edge). The leads' revisions are claimed
+    // below, after the delete; taking their rows only then would deadlock
+    // against a member removal that already holds one.
+    if (tx) await store?.lockAgentRows(await options.agentTeams.leadIdsInStep(agent.id, tx), tx);
+    const removed = await options.agentTeams.removeAgent(agent.id, tx);
     for (const edge of removed) {
       const otherId = edge.leadAgentId === agent.id ? edge.memberAgentId : edge.leadAgentId;
       const other = await store?.getAgentById(otherId, tx);

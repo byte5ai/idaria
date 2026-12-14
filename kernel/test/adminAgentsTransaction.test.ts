@@ -71,6 +71,9 @@ function fakeStore(get: () => State, txSeen: string[]) {
   return {
     getAgentBySlug: async (slug: string) => live().find((a) => a.slug === slug),
     getAgentById: async (id: string) => live().find((a) => a.id === id),
+    lockAgentRows: async (agentIds: readonly string[], tx?: Transaction) => {
+      if (agentIds.length > 0) note(`lockLeads(${agentIds.join(',')})`, tx);
+    },
     claimConfigRevision: async (agentId: string, resource: string, _expected?: number, tx?: Transaction) => {
       note('claim', tx);
       const revs = (get().revisions[agentId] ??= {});
@@ -179,6 +182,8 @@ describe('admin agents: one step per change (ADR 0482)', () => {
         getChatSessionStore: () => ({}) as unknown as ChatSessionStore,
         agentTeams: {
           listEdges: async () => teamEdges as never,
+          leadIdsInStep: async (agentId: string) =>
+            teamEdges.filter((e) => e.memberAgentId === agentId).map((e) => e.leadAgentId),
           removeAgent: async (agentId: string, tx?: Transaction) => {
             txSeen.push(`removeTeamEdges:${tx === undefined ? 'no-tx' : 'tx'}`);
             const removed = teamEdges.filter((e) => e.leadAgentId === agentId || e.memberAgentId === agentId);
@@ -283,6 +288,13 @@ describe('admin agents: one step per change (ADR 0482)', () => {
     ]);
     assert.equal(teamChanged, 1);
     assert.equal(reloads, 1);
+  });
+
+  it('DELETE of a member: its lead\'s row is locked before the edge goes and the lead\'s revision is claimed', async () => {
+    state.agents.push({ ...state.agents[0]!, id: 'a2', slug: 'bob', name: 'Bob' });
+    const res = await send('DELETE', '/bob');
+    assert.equal(res.status, 200);
+    assert.deepEqual(txSeen, ['deleteAgent:tx', 'lockLeads(a1):tx', 'removeTeamEdges:tx', 'claim:tx']);
   });
 
   it('DELETE: a failed audit row → 500, no tombstone, the team edges stay, no notice', async () => {

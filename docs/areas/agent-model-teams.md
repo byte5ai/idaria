@@ -66,7 +66,7 @@ in; reads list edges between live agents only; the next write drops an edge a
 tombstone left. Edges are keyed by agent id and the purge removes the rest.
 *Source: ADR 0384 item 6; ADR 0482.*
 Tested by: `test/adminAgentsTransaction.test.ts` › DELETE: tombstone, team edges and audit rows in one step; the team notice after the commit · DELETE: a failed audit row → 500, no tombstone, the team edges stay, no notice
-Tested by: `test/agentTeams.test.ts` › a deleted agent's step locks the rows of its leads before it deletes the edges
+Tested by: `test/adminAgentsTransaction.test.ts` › DELETE of a member: its lead's row is locked before the edge goes and the lead's revision is claimed
 
 <a id="agt-85"></a>**AGT-85** — Under a lead available to everyone, whatever a member holds beyond the
 base modules is reachable by everyone, so three writes ask for broad-reach confirmation (`409
