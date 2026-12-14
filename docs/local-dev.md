@@ -20,7 +20,10 @@ Cookies nach Host, nicht nach Port, und jeder Stack setzt dasselbe Cookie `idari
 leitet auf `/login`. Abhilfe: einen der Stacks unter einem anderen Host-Namen öffnen
 (`http://127.0.0.1:3333` neben `http://localhost:3410`) oder ein eigenes Browser-Profil
 nehmen. Der andere Host-Name reicht für die Passwort-Anmeldung; OAuth-Rückleitungen (Entra,
-MCP-OAuth) gehen weiter an `PUBLIC_BASE_URL`, also an `localhost`.
+MCP-OAuth) gehen weiter an `PUBLIC_BASE_URL`, also an `localhost`. Ein unter `127.0.0.1`
+gestarteter MCP-OAuth-Ablauf kommt deshalb ohne das Cookie der startenden Sitzung zurück und
+endet mit `403` (die Sitzung des Rückwegs ist nicht die des Starts). Wer OAuth braucht, öffnet
+den Stack unter `localhost` in einem eigenen Browser-Profil.
 
 ## Einrichtung (einmalig)
 
@@ -316,7 +319,7 @@ läuft.
 | Seed: `409 default_agent_base_only` | ein Agent mit Freigaben soll Instanz-Standard werden (ADR 0366); nur pro Kanal möglich |
 | Seed: Routine fehlt nach dem Turn | LLM-Antwort ohne Werkzeugaufruf; `seed` erneut oder Routine im Web-Chat mit Karen anlegen |
 | Routine pausiert: „web chat 'idaria-dev-seed' no longer exists“ | der Chat, in den sie liefert, fehlt; `idaria-dev seed` legt ihn an und setzt die Routine wieder aktiv |
-| UI-Login schlägt nach `reset` fehl | neue Datenbank, alte Sitzung: abmelden bzw. Cookies für `localhost` löschen (das Cookie gilt für den Host, nicht für Port 3410) |
+| UI-Login schlägt nach `reset` fehl | neue Datenbank, alte Sitzung: abmelden bzw. die Cookies des Hosts löschen, unter dem die Dev-UI geöffnet war (`localhost` oder `127.0.0.1`). Das Cookie gilt für den Host, nicht für Port 3410: das Löschen meldet auch jeden anderen Stack ab, der in diesem Profil unter demselben Host läuft |
 | Nach der Anmeldung an einem zweiten Stack ist die Dev-UI abgemeldet (`401 auth.invalid`, Weiterleitung auf `/login`) | beide Stacks laufen auf `localhost` und teilen sich das Cookie `idaria_session`: einen unter `127.0.0.1` öffnen oder ein eigenes Browser-Profil nehmen (siehe oben) |
 | `kernel not healthy after 240s` | `idaria-dev logs middleware`; beim Worktree-Build meist ein Build- oder Migrationsfehler |
 | Teams: keine Antwort, im Log nichts | Tunnel aus (`idaria-dev status`), Endpunkt am Azure Bot falsch, oder Kernel ohne `TEAMS_PUBLIC_BASE_URL` (`up` nach Ändern von `dev.env`) |
