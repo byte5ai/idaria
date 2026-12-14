@@ -7547,21 +7547,22 @@ async function main(): Promise<void> {
       // #759 — baton changes land in the admin audit trail. Closure, not the
       // instance: `adminAudit` is constructed further down this block, and the
       // route handler only dereferences it at request time.
-      auditGroupChange: async (entry) => {
+      // ADR 0481 — `tx` is the route's step: the audit row commits with the change.
+      auditGroupChange: async (entry, tx) => {
         // #775 — the mapping lives in groupChangeAuditEntry so it is testable:
         // the previous inline version put an EMAIL into the uuid actor_id
         // column and every audit write failed.
-        await adminAudit?.record(groupChangeAuditEntry(entry));
+        await adminAudit?.record(groupChangeAuditEntry(entry), tx);
       },
-      auditGovernanceChange: async (entry) => { await adminAudit?.record(entry); },
+      auditGovernanceChange: async (entry, tx) => { await adminAudit?.record(entry, tx); },
       webhooksEnabled: config.CONDUCTOR_WEBHOOKS_ENABLED,
       // #1707 — webhook administration lands in the admin trail. Closure, not the
       // instance, for the same reason as auditGroupChange: `adminAudit` is constructed
       // further down this block and the route only dereferences it at request time.
-      auditWebhookChange: async (entry) => {
+      auditWebhookChange: async (entry, tx) => {
         // #775 — the mapping (and the "an email must never reach the uuid actor_id
         // column" rule) lives in webhookChangeAuditEntry so it is testable.
-        await adminAudit?.record(webhookChangeAuditEntry(entry));
+        await adminAudit?.record(webhookChangeAuditEntry(entry), tx);
       },
       webhookTimestampToleranceMs: config.CONDUCTOR_WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS * 1000,
       webhookRequireTimestamp: config.CONDUCTOR_WEBHOOK_REQUIRE_TIMESTAMP,

@@ -27,6 +27,7 @@ import { GroupMembershipSnapshot } from './groupMembership.js';
 import { ConductorScheduleStore } from './scheduleStore.js';
 import { ConductorChannelBindingStore } from './channelBindingStore.js';
 import { ConductorRunExecutor } from './runExecutor.js';
+import { transactionRunner, type Transaction } from '../platform/transaction.js';
 import { ConductorAwaitWorker } from './awaitWorker.js';
 import type { ProactiveSenderLike } from './awaitWorker.js';
 import { ConductorRunResumeWorker } from './runResumeWorker.js';
@@ -326,7 +327,7 @@ export async function wireConductor(deps: {
     action: 'add' | 'remove';
     memberId: string;
     membersAfter: string[];
-  }) => Promise<void>;
+  }, tx?: Transaction) => Promise<void>;
   /** #330 — guardrails for agent-generated ephemeral workflows. Every field
    *  optional; defaults: TTL 24h (max 7d), 3 concurrent runs + 10 creates/hour
    *  per agent, 60s reaper poll. */
@@ -565,7 +566,13 @@ export async function wireConductor(deps: {
   // it) and read late by the terminal hook below.
   const workflowTrigger: { router?: ConductorWorkflowCompletionRouter } = {};
 
+  // ADR 0481 — one transaction per business step on the conductor's pool: an
+  // administrator's cancel, a human's answer, and the admin routes' writes with
+  // their audit row.
+  const transaction = transactionRunner(deps.pool);
+
   const executor = new ConductorRunExecutor({
+    transaction,
     workflowStore,
     runStore,
     awaitStore,
@@ -864,6 +871,7 @@ export async function wireConductor(deps: {
     '/api/v1/admin/conductors',
     deps.requireAuth,
     createConductorRouter({
+      transaction,
       workflowStore,
       runStore,
       awaitStore,

@@ -25,6 +25,7 @@ import type { ConductorRun } from '../src/conductor/runStore.js';
 import type { ConductorSchedule } from '../src/conductor/scheduleStore.js';
 import { createConductorRouter } from '../src/conductor/routes.js';
 import type { ConductorRouterDeps } from '../src/conductor/routes.js';
+import { inMemoryTransaction } from './_helpers/inMemoryTransaction.js';
 import { reservedWorkflowSlugCode } from '../src/conductor/workflowSlug.js';
 import { signedInAs } from './_helpers/requestIdentity.js';
 
@@ -499,6 +500,29 @@ describe('incident routes (ADR 0419)', () => {
     assert.equal(res.status, 200);
     assert.deepEqual(acked, [['w1', null]], 'no session user id → null, never a display subject');
     assert.equal((audited[0] as { action: string }).action, 'conductor.incident_acknowledged');
+  });
+
+  it('a failed audit write rolls the acknowledgement back and answers 500 (ADR 0481)', async () => {
+    let acknowledged: string | null = null;
+    const base = await startApp({
+      transaction: inMemoryTransaction(() => {
+        const before = acknowledged;
+        return () => { acknowledged = before; };
+      }),
+      incidentStore: {
+        acknowledge: async (_workflowId: string, by: string | null) => {
+          acknowledged = 'yes';
+          return { ...incident, acknowledgedAt: new Date(3_000), acknowledgedBy: by };
+        },
+      } as never,
+      auditGovernanceChange: async () => {
+        throw new Error('audit down');
+      },
+    });
+    const res = await fetch(`${base}/pleo-belege/incident/acknowledge`, { method: 'POST' });
+    assert.equal(res.status, 500);
+    assert.equal(((await res.json()) as { code: string }).code, 'conductor.incident_ack_failed');
+    assert.equal(acknowledged, null);
   });
 
   it('404s for an unknown workflow or one without an incident', async () => {

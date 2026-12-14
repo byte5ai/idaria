@@ -54,7 +54,8 @@ import { lockPublishedGroups, PublishGroupUnavailableError, validatePublishGraph
 import type { PublishedWorkflowGraph } from './workflowTriggerPublish.js';
 import { actionCatalogId, type ActionCatalogEntry } from './mcpActionInvoker.js';
 import type { ConductorIncidentStore } from './incidentStore.js';
-import { recordGovernanceAudit } from './governanceAudit.js';
+import { recordGovernanceAuditInStep, runConductorStep } from './governanceAudit.js';
+import type { RunInTransaction, Transaction } from '../platform/transaction.js';
 import { itemsPage, MAX_ITEMS_PAGE, pageTypedResults } from './typedResultPage.js';
 
 function isWorkflowItemStatus(value: string): value is WorkflowItemStatus {
@@ -76,6 +77,9 @@ function paramStr(v: string | string[] | undefined): string {
 }
 
 export interface ConductorRouterDeps {
+  /** ADR 0481 — runs a route's writes and its audit row as one transaction. Absent
+   *  (tests with in-memory stores): each write runs on its own. */
+  transaction?: RunInTransaction;
   workflowStore: ConductorWorkflowStore;
   runStore: ConductorRunStore;
   awaitStore: ConductorAwaitStore;
@@ -125,7 +129,8 @@ export interface ConductorRouterDeps {
   publishedWorkflowGraphs?: () => Promise<PublishedWorkflowGraph[]>;
   isAdminAccountId?: (id: string) => Promise<boolean>;
   hasOtherActiveAdmin?: (actor: AuditEntryInput['actor'], subject: string) => Promise<boolean>;
-  auditGovernanceChange?: (entry: AuditEntryInput) => Promise<void>;
+  /** Governance audit sink. `tx`: the route's step (ADR 0481) — the row commits with the change. */
+  auditGovernanceChange?: (entry: AuditEntryInput, tx?: Transaction) => Promise<void>;
   /** ADR 0419 — open workflow incidents (unattended runs that failed). Optional:
    *  absent on hosts without Postgres; the list then carries no `incident`. */
   incidentStore?: ConductorIncidentStore;
@@ -148,8 +153,8 @@ export interface ConductorRouterDeps {
    * member is a security-relevant event (any administrator can make themselves an
    * approver — a single-role system has no finer permission today), so it
    * must land in the admin audit trail. Optional so tests and hosts without
-   * an audit log keep working; best-effort at the call site (an audit-write
-   * failure must not fail the mutation, but it is logged loudly).
+   * an audit log keep working. Written inside the route's step (ADR 0481): an
+   * audit-write failure rolls the member change back and fails the request.
    */
   auditGroupChange?: (entry: {
     actor: string;
@@ -161,15 +166,16 @@ export interface ConductorRouterDeps {
     action: 'add' | 'remove';
     memberId: string;
     membersAfter: string[];
-  }) => Promise<void>;
+  }, tx?: Transaction) => Promise<void>;
   /**
    * #1707 — audit sink for webhook administration. Creating, rotating, disabling and
    * deleting an inbound endpoint or an outbound subscription decides what may start a
    * workflow run and where run data is sent; before this, `admin_audit` held no row
    * matching `%webhook%` at all. Optional like `auditGroupChange` (tests and hosts
-   * without an audit log keep working) and best-effort at the call site.
+   * without an audit log keep working). `tx`: the route's step (ADR 0481) — the row
+   * commits with the change it describes.
    */
-  auditWebhookChange?: (entry: WebhookAuditEntryInput) => Promise<void>;
+  auditWebhookChange?: (entry: WebhookAuditEntryInput, tx?: Transaction) => Promise<void>;
   /** #1707 — how long a rotated inbound endpoint secret keeps its predecessor valid
    *  (`CONDUCTOR_WEBHOOK_SECRET_GRACE_SECONDS`). 0/absent restores the pre-#1707
    *  instant cutover. */
@@ -287,17 +293,23 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
         res.status(404).json({ code: 'conductor.not_found', message: 'workflow not found' });
         return;
       }
-      // users.id, as the audit actor (ADR 0100), never the session's display subject.
-      const incident = await deps.incidentStore.acknowledge(wf.id, auditActorFromRequest(req).id ?? null);
+      const incidents = deps.incidentStore;
+      // ADR 0481 — the acknowledgement and its audit row commit together.
+      const incident = await runConductorStep(deps, async (tx) => {
+        // users.id, as the audit actor (ADR 0100), never the session's display subject.
+        const acked = await incidents.acknowledge(wf.id, auditActorFromRequest(req).id ?? null, tx);
+        if (!acked) return null;
+        await recordGovernanceAuditInStep(deps, req, {
+          action: 'conductor.incident_acknowledged',
+          target: `conductor-workflow:${wf.slug}`,
+          after: { incidentId: acked.id, errorCode: acked.error.code, failureCount: acked.failureCount },
+        }, tx);
+        return acked;
+      });
       if (!incident) {
         res.status(404).json({ code: 'conductor.incident_not_found', message: 'no open incident' });
         return;
       }
-      await recordGovernanceAudit(deps, req, {
-        action: 'conductor.incident_acknowledged',
-        target: `conductor-workflow:${wf.slug}`,
-        after: { incidentId: incident.id, errorCode: incident.error.code, failureCount: incident.failureCount },
-      });
       res.json({ incident });
     } catch (err) {
       res.status(500).json({ code: 'conductor.incident_ack_failed', message: errMsg(err) });
@@ -578,8 +590,10 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
       return;
     }
     try {
-      const group = await deps.groupStore.createGroup({ key, label, description: typeof body.description === 'string' ? body.description : null });
-      await recordGovernanceAudit(deps, req, { action: 'conductor.group_created', target: `conductor-group:${key}`, after: group });
+      await runConductorStep(deps, async (tx) => {
+        const group = await deps.groupStore.createGroup({ key, label, description: typeof body.description === 'string' ? body.description : null }, tx);
+        await recordGovernanceAuditInStep(deps, req, { action: 'conductor.group_created', target: `conductor-group:${key}`, after: group }, tx);
+      });
       res.status(201).json({ ok: true });
     } catch (err) {
       if (err instanceof ConductorGroupExistsError) {
@@ -599,8 +613,11 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
     }
     const key = paramStr(req.params.key);
     try {
-      const { before, after } = await deps.groupStore.updateLabel(key, label.trim());
-      await recordGovernanceAudit(deps, req, { action: 'conductor.group_updated', target: `conductor-group:${key}`, before, after });
+      const after = await runConductorStep(deps, async (tx) => {
+        const change = await deps.groupStore.updateLabel(key, label.trim(), tx);
+        await recordGovernanceAuditInStep(deps, req, { action: 'conductor.group_updated', target: `conductor-group:${key}`, before: change.before, after: change.after }, tx);
+        return change.after;
+      });
       res.json({ group: after });
     } catch (err) {
       if (err instanceof ConductorGroupNotFoundError) {
@@ -615,8 +632,10 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
   router.delete('/groups/:key', async (req: Request, res: Response): Promise<void> => {
     const key = paramStr(req.params.key);
     try {
-      const before = await deps.groupStore.deleteGroup(key);
-      await recordGovernanceAudit(deps, req, { action: 'conductor.group_deleted', target: `conductor-group:${key}`, before });
+      await runConductorStep(deps, async (tx) => {
+        const before = await deps.groupStore.deleteGroup(key, tx);
+        await recordGovernanceAuditInStep(deps, req, { action: 'conductor.group_deleted', target: `conductor-group:${key}`, before }, tx);
+      });
       res.sendStatus(204);
     } catch (err) {
       if (err instanceof ConductorGroupNotFoundError) {
@@ -644,26 +663,23 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
     }
     try {
       const key = paramStr(req.params.key);
-      if (action === 'remove') await deps.groupStore.removeMember(key, memberId);
-      else await deps.groupStore.addMember(key, memberId);
-      const members = await deps.groupStore.resolve(key);
       // #759 — baton moves decide who may approve; they belong in the audit
-      // trail. Best-effort: the mutation stands even if the audit write fails,
-      // but the failure is loud, never silent.
-      if (deps.auditGroupChange) {
-        try {
-          await deps.auditGroupChange({
-            actor: admin,
-            actorUserId: auditActorFromRequest(req).id,
-            groupKey: key,
-            action,
-            memberId,
-            membersAfter: members,
-          });
-        } catch (auditErr) {
-          console.error('[conductor] group-member audit write failed:', auditErr);
-        }
-      }
+      // trail. ADR 0481 — the move and its audit row commit together: a failed
+      // audit write rolls the move back and the request fails.
+      const members = await runConductorStep(deps, async (tx) => {
+        if (action === 'remove') await deps.groupStore.removeMember(key, memberId, tx);
+        else await deps.groupStore.addMember(key, memberId, tx);
+        const after = await deps.groupStore.resolve(key, tx);
+        await deps.auditGroupChange?.({
+          actor: admin,
+          actorUserId: auditActorFromRequest(req).id,
+          groupKey: key,
+          action,
+          memberId,
+          membersAfter: after,
+        }, tx);
+        return after;
+      });
       res.status(200).json({ members });
     } catch (err) {
       if (err instanceof ConductorGroupNotFoundError) {

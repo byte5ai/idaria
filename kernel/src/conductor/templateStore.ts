@@ -10,6 +10,7 @@
 // read, so the JSONB field can never drift from the row.
 
 import type { Pool, PoolClient } from 'pg';
+import type { Transaction } from '../platform/transaction.js';
 
 import { checkTemplateManifest } from '@idaria/conductor-core';
 import type { TemplateManifest, ValidationError } from '@idaria/conductor-core';
@@ -67,9 +68,11 @@ export interface ConductorTemplateStore {
   get(id: string): Promise<TemplateRecord | undefined>;
   list(): Promise<TemplateRecord[]>;
   delete(id: string): Promise<boolean>;
+  /** `tx`: the step's transaction (ADR 0481); absent, the update runs on the pool. */
   setStatus(
     id: string, status: TemplateStatus, reviewedBy?: string,
     expected?: { status: TemplateStatus; version: number },
+    tx?: Transaction,
   ): Promise<TemplateRecord | undefined>;
   listVersions(id: string): Promise<Array<{ version: number; createdAt: string }>>;
   getVersion(id: string, version: number): Promise<TemplateManifest | undefined>;
@@ -198,8 +201,8 @@ export function createTemplateStore(pool: Pool, log: (msg: string) => void = () 
       return (r.rowCount ?? 0) > 0;
     },
 
-    async setStatus(id, status, reviewedBy, expected) {
-      const r = await pool.query<TemplateRow>(
+    async setStatus(id, status, reviewedBy, expected, tx) {
+      const r = await (tx?.db ?? pool).query<TemplateRow>(
         `WITH changed AS (
            UPDATE conductor_templates
               SET status = $2, reviewed_by = $3, updated_at = now()
