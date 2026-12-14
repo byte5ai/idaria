@@ -26,6 +26,7 @@
 import { SCREENER_MAX_TOKENS } from './classifierBudgets.js';
 import {
   collectText,
+  isModelCallNotCovered,
   textMessage,
   type LlmProvider,
   type LlmRequest,
@@ -135,8 +136,11 @@ export function screenedSourceTags(pairs: readonly ProvenancePair[]): string[] {
 /**
  * Run a screener over a provenance bundle, resolving a {@link ScreenOutcome}.
  * Skips the judge entirely when there is nothing but direct human input
- * ({@link hasScreenableContent}). Never throws: a rejected/hung screener
- * becomes `unscreenable` (fail-open with evidence).
+ * ({@link hasScreenableContent}). A rejected/hung screener becomes
+ * `unscreenable` (fail-open with evidence). The one exception (#2829): a
+ * model-call gate refusal (`isModelCallNotCovered`: not covered, refused,
+ * no scope) is rethrown, so a stopped or uncovered call ends the turn
+ * instead of being masked as an unscreenable one that proceeds.
  */
 export async function screenProvenance(
   screener: SecurityScreener,
@@ -150,6 +154,7 @@ export async function screenProvenance(
       ? { status: 'quarantine', reason: verdict.reason }
       : { status: 'allow' };
   } catch (err) {
+    if (isModelCallNotCovered(err)) throw err;
     return { status: 'unscreenable', reason: errorText(err), cause: screenFailureCause(err) };
   }
 }

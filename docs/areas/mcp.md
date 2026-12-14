@@ -32,7 +32,7 @@ transport closed, or the server answered "session not found"), only under the ex
 that key still holds the connection the call used (`dropEntryIfCurrent`), never by `close(<server id>)`. JSON-RPC
 errors and `http`/`sse` timeouts leave the connection in place; a `stdio` request timeout retires the entry at once
 (`retireEntryIfCurrent`): the next call gets a new child, and the old child is closed when its in-flight requests
-settle or after `MCP_STDIO_RETIRE_GRACE_MS` (30 s). Known deviation: see [#2902](https://github.com/byte5ai/idaria/issues/2902). Accepted by the maintainers:
+settle or after `MCP_STDIO_RETIRE_GRACE_MS` (30 s). Accepted by the maintainers:
 an idle entry can outlive its TTL until the next connect attempt for any server; idle eviction closes an `sse`
 transport's long-lived stream, so a future consumer of server notifications must revisit the TTL for `sse`.
 *Source: ADR 0008; ADR 0205.*
@@ -40,8 +40,15 @@ transport's long-lived stream, so a future consumer of server notifications must
 <a id="mcp-3"></a>**MCP-3** — Explicit invalidation: `DELETE /mcp-servers/:id`, `PUT /mcp-servers/:id/config`,
 `PUT /mcp-servers/:id/headers` and `DELETE /mcp-servers/:id/token` drop the server's connections in the Builder
 router's manager and, through the `onMcpServerChanged` callback, in the runtime manager; an invalidation failure never
-fails the write. On SIGTERM and SIGINT, `shutdownBuilder` calls `closeAll()` on the runtime manager so stdio children
-do not outlive the kernel. Known deviation: see [#2903](https://github.com/byte5ai/idaria/issues/2903).
+fails the write. On SIGTERM and SIGINT, `shutdownBuilder` calls `closeAll()` on the runtime manager and on the Builder router's
+manager (handed over through `onShutdownCloseMcp`), started together with the preview cache's close so a slow one does
+not hold the others past the shutdown deadline, so established stdio children of either that end on stdin EOF or
+SIGTERM do not outlive the kernel (the MCP SDK sends SIGKILL only after 4 s, past the 3 s deadline, so a child that
+ignores both may).
+Known gaps: a connection still in its initialize handshake is closed only once that handshake settles, and the process
+exits at the shutdown deadline (3 s) without waiting for it, so a stdio child still starting then may outlive the kernel
+(whether it does depends on the server reacting to its closed stdin); requests that reach the Builder pool after its close
+are not refused during shutdown.
 *Source: ADR 0008.*
 
 ## Tool-list cache
@@ -74,7 +81,7 @@ HTTP 5xx from the transport, classified on the error itself, never on the compos
 provably not processed are sent again for every tool, also under an exactly-once scope: an HTTP 404 on a request
 that carried an `Mcp-Session-Id` (a new session is started) and a failed connect whose error looks transient on a call
 that carries a token; a token-less or non-transient connect failure is not re-sent and goes to the failure handling
-(an auth prompt or `failed`). Known deviation: see [#2904](https://github.com/byte5ai/idaria/issues/2904). Accepted by the maintainers: tools without
+(an auth prompt or `failed`). Accepted by the maintainers: tools without
 annotations lose the transparent retry (a proxy that drops answers shows "outcome unknown" for them); a server that
 lies about `idempotentHint` gets its own tool re-sent.
 *Source: ADR 0205.*

@@ -10,6 +10,7 @@ import { createConductorRouter } from '../src/conductor/routes.js';
 import type { ConductorRouterDeps } from '../src/conductor/routes.js';
 import {
   DiscussionAgentHasNoIdentityError,
+  DiscussionAgentNotPresentError,
   DiscussionChatBusyError,
   DiscussionInvalidInputError,
 } from '../src/conductor/discussionService.js';
@@ -130,6 +131,21 @@ describe('POST /discussions', () => {
     assert.equal(res.status, 400);
     const payload = (await res.json()) as { code?: string; agentSlug?: string };
     assert.equal(payload.code, 'conductor.discussion_agent_has_no_identity');
+    assert.equal(payload.agentSlug, 'accounting');
+  });
+
+  it('#2881 — answers 400 naming the agent whose bot is not in the chat', async () => {
+    const { baseUrl } = await startApp(() => {
+      throw new DiscussionAgentNotPresentError('accounting', 'teams');
+    });
+    const res = await fetch(`${baseUrl}/discussions`, {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify(body),
+    });
+    assert.equal(res.status, 400);
+    const payload = (await res.json()) as { code?: string; agentSlug?: string };
+    assert.equal(payload.code, 'conductor.discussion_agent_not_present');
     assert.equal(payload.agentSlug, 'accounting');
   });
 
