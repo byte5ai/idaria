@@ -190,8 +190,7 @@ chat and the receiving bot of an agent; web chat and `CoreApi` channels carry no
 is missing (no Postgres) to answer that discussions are not available on this deployment; `manage_routine` only with a
 routines principal (`isManageRoutineOffered`: web chat, `CoreApi.handleTurnStream` channels, Teams), so adapters that
 call `chatAgent` directly and internal turns (routine runs, Conductor) do not see it; a call that still arrives answers
-`ROUTINE_NO_CONTEXT_ERROR`; `get_chat_participants` only on turns that carry a roster provider, and a failed lookup is
-a structured non-error result, not `Error:`.
+`ROUTINE_NO_CONTEXT_ERROR`; `get_chat_participants` as [AGT-161](agent-model-runtime-agent.md#agt-161) says.
 *Source: ADR 0077.*
 
 <a id="tls-14"></a>**TLS-14** — `find_free_slots` searches the host's calendar (Graph `getSchedule`; host = caller
