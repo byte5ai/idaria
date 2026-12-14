@@ -116,8 +116,8 @@ administrator gets `404 builder.draft_not_found`, also on resume and event route
 only for profiles and the purge; every `/api/v1/profiles/:id` route re-checks the owner when the id is a draft,
 soft-deleted drafts included, and answers another administrator with its route family's 404
 (`profile_snapshot.not_found`, `profile_storage.not_found` for agent.md and knowledge, `profiles.not_found`); a failed
-owner lookup refuses. Accepted (ADR 0058): a draft removed from the store leaves its snapshots without an owner, and
-they then read like a bootstrap profile's. Deletion is
+owner lookup refuses. Accepted (ADR 0058): a draft removed from the store leaves its snapshots, agent.md and
+knowledge without an owner, and they then read like a bootstrap profile's. Deletion is
 soft (`deleted_at`). At most 50 active drafts per administrator, a warning from 40 (published count, soft-deleted
 not). Statuses `draft`, `published`, `archived`; after install a draft pins `published_agent_id`. Edit is a
 clone (`POST /drafts/from-installed/:agentId` copies the administrator's own source draft; none: `404

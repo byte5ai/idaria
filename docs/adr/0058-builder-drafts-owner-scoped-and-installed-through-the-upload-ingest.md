@@ -39,10 +39,11 @@ lookup refuses.
 
 - 🟢 **Good:** One install pipeline for upload, Hub and Builder; a running plugin is never blocked by an edit.
 - 🟢 **Good:** A deleted draft's snapshots, agent.md and knowledge stay its owner's.
-- 🔴 **Bad (accepted residual):** Once a draft is purged from the draft store, nothing records whose its snapshots
-  were. They then read like a bootstrap profile's: any administrator can list, read, download, mark deploy-ready
-  and roll back to them. Accepted because a draft leaves the store only when its owner deletes it permanently or a
-  deleted, published draft passes its grace period, every administrator already holds the instance's highest role,
+- 🔴 **Bad (accepted residual):** Once a draft is removed from the draft store, nothing records whose its snapshots,
+  agent.md and knowledge were. They then read like a bootstrap profile's: any administrator can list, read, download,
+  mark deploy-ready and roll back to the snapshots, and read and change the agent.md and knowledge. Accepted because a
+  draft leaves the store only when its owner deletes it permanently, a deleted, published draft passes its grace
+  period, or a failed self-extension install removes its temporary draft, every administrator already holds the instance's highest role,
   and option E costs a migration; revisit when administrators get separate rights.
 - 🔴 **Bad (accepted residual):** Drafts are single-owner; a colleague cannot continue them, and the owner key is
   the session e-mail, so a changed e-mail orphans drafts.
