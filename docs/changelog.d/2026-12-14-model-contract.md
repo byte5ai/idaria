@@ -8,3 +8,6 @@ no longer reports a turn `unscreenable` and lets it proceed when its model call 
 same-provider fallback, streamed and buffered, now hops only on `model_not_found`, `rate_limit` and `overloaded`, not on
 `auth` or `unreachable`, which would fail the second model on the same provider just the same (#2831). MOD-2 and MOD-6
 state the new behaviour.
+
+The package `@idaria/llm-provider-api` goes from `0.2.0` to `0.3.0` (its sources changed, ADR 0405; a breaking change
+under `0.x`).
