@@ -61,8 +61,7 @@ export async function activate(
   const llm = ctx.llm;
   // #361 — C1 transformer detector (GLiNER sidecar HTTP client). The URL is
   // resolved LIVE per detect() call: administrator setup field first, env
-  // fallback second (empty strings count as unset — see the `??` vs `||`
-  // env gotcha in the handoff doc §10).
+  // fallback second (empty strings count as unset, as for every setting: DEP-18).
   const resolveC1Source = (): { url: string; source: 'setup' | 'env' } | undefined => {
     const fromConfig = ctx.config.get('c1_detector_url');
     if (typeof fromConfig === 'string' && fromConfig.trim() !== '') {

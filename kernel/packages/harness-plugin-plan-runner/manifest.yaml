@@ -154,7 +154,7 @@ setup:
 # call per planned turn (#1502).
 #
 # `calls_per_invocation` is counted over the plugin context's lifetime, i.e.
-# since activation, not per turn (see handoff "Aufrufzähler des Accessors").
+# since activation, not per turn.
 # At 30 the gate alone used it up after about 30 turns, and planning then
 # stopped silently until the next activation. Same ceiling as the
 # @idaria/ui-orchestrator for the same reason.

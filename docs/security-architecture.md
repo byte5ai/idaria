@@ -52,8 +52,7 @@ Benefits:
   the shared host client falls back to `ANTHROPIC_API_KEY` when it is set,
   and on installs whose vault key was seeded from that env var at first boot
   it is the same key, so host consumers (plan-runner gate, Teams, builder)
-  keep using it until the env var is removed. Both limits are recorded as open items in
-  `kernel-agent-handoff.md` §13.
+  keep using it until the env var is removed. Both limits are open work.
 
 Pattern: thin proxy handler → typed client → upstream API. Document the
 proxy contract next to the handler, not in the agent prompt.
@@ -554,7 +553,7 @@ working across it:
   `false`, the #1016 turn-owner guard applies, and the target never comes
   from model or tool input. Accepted for #1071 because closing it needs an
   owner model for chat sessions, which is a separate change. Follow-up
-  (handoff §13, "Web-Routine-Zustellung"): stamp an owner on each chat
+  (open work): stamp an owner on each chat
   session and check it in `GET`/`PUT`/`DELETE` and in
   `validateChatRef`; have `validateChatRef` check that the
   chat exists. (A routine whose chat was deleted is paused on its next fire,
@@ -703,7 +702,7 @@ from a public package manager. Integrity rests on SHA-256 pinning, and there is
   is then fetched in clear with the source's bearer token attached when one
   is configured. Configure `https://` and make sure the index lists `https://`
   download URLs. Pinning the whole origin is open
-  (`kernel-agent-handoff.md` §13).
+  (open work).
 - **Uploads and Builder installs.** `PackageUploadService`
   (`src/plugins/packageUploadService.ts`) hashes the ZIP at ingest. The hash names the package and keys the scan
   verdict below; nothing compares it with a published value, and the service
@@ -723,7 +722,7 @@ from a public package manager. Integrity rests on SHA-256 pinning, and there is
   `signed_by: null` for every plugin (`manifestLoader.ts`, `routes/store.ts`),
   whatever the manifest says, and the store page shows "unsigned". What the
   administrator trusts is the registry and the ZIP they chose. Publisher-signed
-  packages are a roadmap item (`kernel-agent-handoff.md` §13).
+  packages are a roadmap item (open work).
 
 This keeps the supply chain explicit:
 
@@ -2290,7 +2289,7 @@ from the descriptor.
   through the model.
 - **No server-side engine, by decision.** HyperFormula is GPL/commercial and
   excluded. Evaluation with an MIT engine is a roadmap item
-  (`kernel-agent-handoff.md` §13). Any engine would have to match Excel's
+  (open work). Any engine would have to match Excel's
   semantics exactly, because a wrong `<v>` under idaria's name is the defect
   this section closes.
 
@@ -3260,7 +3259,7 @@ finalized.
   repeat with another input, or one after a returned failure whose outcome
   is just as unknown (an MCP request timeout). Tools carry no
   write-capability metadata; running a write at most once needs it, together
-  with an idempotency key (handoff §13).
+  with an idempotency key (open work).
 - A connect prompt produced by a helper's tool call passes the parent seam
   as control flow only when the helper's answer repeats it byte for byte.
   Any other answer takes the ordinary helper path: interned, or bridged
@@ -3325,7 +3324,7 @@ backstop, not the guarantee.
 
 `agents.privacy_profile` (`'strict' | 'default'`, CHECK since migration `0001`) is written by the administrator API (`POST` / `PATCH /api/v1/admin/agents`) and `scripts/agents-apply.ts`, and reported by `GET /api/v1/admin/agents`, `GET /api/v1/admin/agents/enabled`, `POST /api/v1/admin/agents/resolve-channel` and the Agent Builder graph (`agentNode()` in `routes/agentBuilder.ts`; contract field `AgentNode.privacyProfile` in `@idaria/plugin-api`). No runtime path reads it: `AgentRuntimeConfig` has no posture field, `buildForAgent` does not forward the value, and nothing branches on `'strict'`. What masks a turn is the `privacy.redact@1` provider, reached through the late-bound `AgentRuntimeDeps.privacyShield` lookup that the registry passes unchanged into every agent's build, plus the tool-name-only exemptions in `privacyInternPolicy.ts`; neither receives the agent's profile. `strict` therefore behaves exactly like `default`, including for the first-boot fallback agent that `registry/onboarding.ts` seeds as `strict`: a `strict` value in the table, the API or the UI is not evidence that an agent's traffic is masked.
 
-Since #978 a change to the value is a metadata `update` (registry row refreshed, live agent runtime kept), not a `rebuild`; the web UI no longer offers a toggle and labels the value "(not enforced)"; migration `0061` records the status as a column comment. Making `strict` enforce anything is a security decision that must update this section: the posture has to reach `AgentRuntimeConfig`, survive the helper boundary (`turnContext.privacyHandle` in `localHelper.ts` / `toolDispatchService.ts`), go back into `runtimeChangeReasons` in `applyDiff.ts`, and it changes behaviour for the seeded fallback agent without administrator action (open decision: `docs/kernel-agent-handoff.md` §13).
+Since #978 a change to the value is a metadata `update` (registry row refreshed, live agent runtime kept), not a `rebuild`; the web UI no longer offers a toggle and labels the value "(not enforced)"; migration `0061` records the status as a column comment. Making `strict` enforce anything is a security decision that must update this section: the posture has to reach `AgentRuntimeConfig`, survive the helper boundary (`turnContext.privacyHandle` in `localHelper.ts` / `toolDispatchService.ts`), go back into `runtimeChangeReasons` in `applyDiff.ts`, and it changes behaviour for the seeded fallback agent without administrator action (open decision: open work).
 
 ### 6e. The fact check's model requests run under the turn's privacy view
 
@@ -3458,7 +3457,7 @@ answer they check:
   written as ISO, slashed, unpadded or with a written month (six locales), or
   an amount placeholder regrouped or given a scale word ("Tsd.", "k", "T€",
   "Mio."), still counts. A date or amount literal whose value cannot be read
-  matches every placeholder of its kind (fail closed). Open (handoff §13):
+  matches every placeholder of its kind (fail closed). Open:
   spelled-out numbers and dates without a year are not read, and minting
   compares strings, so a real date or amount can get a placeholder of the
   same value in another spelling — the request then carries that value, and
@@ -4400,8 +4399,7 @@ masks text only, so it reads no image block. In-tree these are:
   checks, and the Teams topic detector the messages it compares, as stored.
   The Ollama sidecar and the local adapter embed in-tenant.
 
-Masking these calls is open, embeddings included (`kernel-agent-handoff.md`
-§13).
+Masking these calls is open, embeddings included (open work).
 
 ## 7. Conductor generic webhooks (#437)
 
@@ -5060,7 +5058,7 @@ trace does not support.
   `consent_required`, and `pendingClarifyingQuestion` when the card-router pass
   (`maybeRouteCardsFromText`, for providers without interleaved tool use)
   attaches a choice card to an answer of 40 characters or more. Narrowing
-  the card exemption is an open point (handoff §13). On the stream these
+  the card exemption is an open point (open work). On the stream these
   turns carry the text of their own `done.answer` like a released turn, and
   a bare `NO_REPLY` releases its `done` alone, without the tool traffic that
   led to it. An answer that only ends with the sentinel on its own line is
@@ -5119,7 +5117,7 @@ trace does not support.
   are held with those results. The canvas skeleton is model output as well
   (the composer model writes its headings, labels and text from the user's
   request — sent through the plugin's LLM accessor before the turn starts,
-  outside the turn's prompt masking; open, handoff §13), so the composer
+  outside the turn's prompt masking; open), so the composer
   holds it while its base declares
   `ChatAgent.holdsContentUntilVerdict` (an enabled `enforce` wrapper): it
   goes out right before a released turn's first surface, or its `done`, and
@@ -5229,7 +5227,7 @@ replayed result the shield cannot intern again is withheld, never sent raw.
   extracted text and `[dataset-imported]` blocks before masking, the image
   blocks — goes to every re-entry; the text is masked through the
   re-entry's own prompt map, the image blocks go to the provider as they
-  are, as in the first run (the shield masks text only; handoff §13). The
+  are, as in the first run (the shield masks text only; open work). The
   file is fetched and imported once, and a re-entry's model sees the dataset
   ids the replayed first-run results refer to. A re-entry that
   finds no first-run ingestion to reuse is abandoned before the model runs.
@@ -5262,7 +5260,7 @@ replayed result the shield cannot intern again is withheld, never sent raw.
   says that a claim could not be confirmed. Evidence content stays with the
   fact check: its judge model and the `fact_check_contradictions` table (administrator
   database; no route reads it). The retrieval itself stays tenant-wide
-  (handoff §13).
+  (open work).
 - **What may run, what ends the re-entry.** A call the first run did not make
   runs only when the agent runtime knows its tool cannot change data — the
   kernel's `query_knowledge_graph`, `query_dataset`, `read_attachment`,
@@ -5380,7 +5378,7 @@ replay alike:
   A lost reply then reaches the model as the MCP error. A turn without a
   request ledger — `shadow`, a disabled fact check, `enforce` with no re-entry
   allowed, a canvas stream — keeps the one retry (#542), so there an MCP
-  write whose reply was lost can still run twice (handoff §13).
+  write whose reply was lost can still run twice (open work).
 - **Interning failures fail closed.** When interning a tool result under the
   shield throws (`internToolResultV4`), every seam that interns — the
   agent runtime's dispatch, `LocalHelper`, `ToolDispatchService`, the MCP
@@ -5394,7 +5392,7 @@ replay alike:
 The correction hint is masked with the same detectors as the user's message,
 so a value no detector recognises reaches the model as it does in the
 message; with prompt masking off (the default) nothing is masked, but the
-hint still carries no fact check evidence. The open points are in handoff §13.
+hint still carries no fact check evidence. The rest is open work.
 
 Tests: `kernel/test/toolReplayLedger.test.ts`,
 `kernel/test/toolReplaySeams.test.ts` (the standalone dispatcher with and
@@ -6768,7 +6766,7 @@ and the address does not route.
   neither compares the target with the running version. They cannot pick an
   image repository, touch `postgres`, the updater or the proxy, or send any
   other Engine call. A not-older-than-running gate is on the roadmap
-  (`docs/kernel-agent-handoff.md` §13).
+  (open work).
 - Nor can they relay a request through the updater. Apart from the release
   tag, the only kernel-written input the updater acts on is the `/health`
   answer during the gate, and the health probe never follows a redirect
@@ -7504,7 +7502,7 @@ answer it, and the two paragraphs after them say what they leave open.
     because their keys are derived from it. It also ends every session. The
     key is the vault entry `core:auth/session_signing_key`; the kernel
     generates a new one at start when the entry is missing. There is no
-    tooling for that yet (handoff §13).
+    tooling for that yet (open work).
 
 *What stays open.* Clients that share a key share its pairs. Under `socket`,
 any sender that reaches the kernel through web-ui arrives on the shared
@@ -7566,7 +7564,7 @@ the cookie `Secure` flag does not move this key.
   such header, holding the sender's real address, while a made-up
   `X-Forwarded-For` arrived unchanged in the left-most place. That is
   observed behaviour, not a documented guarantee, and no idaria deployment
-  has been probed end to end yet (handoff §13). web-ui reaches the
+  has been probed end to end yet (open work). web-ui reaches the
   kernel over `.internal` without another proxy hop (`fly/deploy.sh`)
   and forwards the header, so the direct and the proxied path both carry
   it. **That holds only while web-ui's `MIDDLEWARE_URL` stays on
@@ -8019,7 +8017,7 @@ or a non-idempotent POST gets retried blindly. The default fetch is plain `globa
 match exactly, and administrators may broker to intranet hosts on purpose.
 These and the other S2/S3b preconditions (the unenforced
 `credential:broker:use` gate, the unsalted `fingerprintSecret`) are tracked
-in `docs/kernel-agent-handoff.md` §13.
+in open work.
 
 Tests: `kernel/test/credentialBrokerEgress.test.ts` (a real local HTTP
 upstream: echo in every encoding, a cross-origin 302, a trickling upstream,
@@ -8227,7 +8225,7 @@ knowledge promoted from the chat stays.
   everything = the
   tenant. Team and channel have no KG scoping yet and say so. Kept on purpose:
   the per-scope Q&A transcripts under `/memories/sessions` and the chat tabs
-  under `/memories/chat-sessions` (open point, see handoff §13); the page's
+  under `/memories/chat-sessions` (open point, see open work); the page's
   user-axis hint says so.
 - **User axis = one person (ADR-0186, #1840, #1842, #1843).** The selector may
   be the idaria user id, the account id the admin user page shows (`users.id`,
@@ -9692,7 +9690,7 @@ which holds the admin UI since ADR 0364, and to every pin bump of
       status context becomes a required check on `main` after the merge, not
       before: an admin adds it only once the PR that adds the leg is on
       `main`, because a required context that never reports blocks every open
-      PR. The PR records that admin step as an open point (handoff §13).
+      PR. The PR records that admin step as an open point (open work).
 - [ ] A sentence in the README, `docs/architecture.md`, this document or
       `CITATION.cff` that promises a security property names the control that
       enforces it and that control's default. Words like "signed", "verified",

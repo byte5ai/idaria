@@ -1,0 +1,3 @@
+### Removed — `docs/kernel-agent-handoff.md`; `docs/architecture.md` is the one-page map
+
+The 115,000-word handoff document is deleted. Its binding statements moved into the area specs first (AGT, FAC, PLG, BLD, TLS, TRN, MOD, CON, CHN, WUI, MEM, AUT, PRV, MCP, DEP and CIP rules added on 2026-12-14); the rest was build history, backlog and descriptions of code. `docs/architecture.md` now holds the components, code layout, turn flow and commands in under 1,000 words. AGENTS.md sends new routes, tools and defaults to the area specs and env vars to `kernel/.env.example`, DOC-23 and DEP-16 no longer name the handoff, and code comments that cited it point to the rule that holds the statement.
