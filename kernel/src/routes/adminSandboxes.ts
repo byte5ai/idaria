@@ -191,8 +191,8 @@ export function createAdminSandboxesRouter(deps: AdminSandboxesRouteDeps): Route
         return;
       }
       // ADR 0482 — the container is gone (that cannot be undone); the row
-      // and its audit row commit together. A failure keeps the row, and the
-      // next teardown or sweep finds no container and removes it.
+      // and its audit row commit together. A failure keeps the row; a
+      // repeated teardown finds no container and removes it.
       const audit = {
         action: 'sandbox.teardown' as const,
         target: `sandbox:${scopeKey}`,

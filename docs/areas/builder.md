@@ -53,8 +53,9 @@ scopeKey }` removes one, persistent or not (`docker rm -f` only for a valid cont
 container counts as removed; another failure keeps the row, `502 sandbox_admin.teardown_failed`). Both
 write `sandbox.reap` / `sandbox.teardown` audit rows with scope keys only. A teardown removes the container first
 (not undoable), then deletes the registry row and writes `sandbox.teardown` in one transaction
-([AUT-59](auth-api.md#aut-59)); a failure there answers 500 and keeps the row, which the next teardown or sweep
-removes (the container is gone by then). The sweep's `sandbox.reap` row records a Docker action and stays best
+([AUT-59](auth-api.md#aut-59)); a failure there answers 500 and keeps the row; the container is gone by then, so
+the administrator retries the teardown (a sweep removes the row only when it is non-persistent and past the idle
+threshold). The sweep's `sandbox.reap` row records a Docker action and stays best
 effort. Without a pool the router answers 503.
 *Source: ADR 0361; ADR 0055; ADR 0482.*
 Tested by: `test/adminSandboxesRoute.test.ts` › ADR 0482 — a failing audit row answers 500 and keeps the registry row
