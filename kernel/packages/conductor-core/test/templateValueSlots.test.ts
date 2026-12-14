@@ -40,4 +40,12 @@ describe('checkTemplateManifest — value slots are refused (#2892)', () => {
     const error = result.errors.find((e) => e.code === 'template_value_slots_unsupported');
     expect(error?.message).toContain('slot:value:mode');
   });
+
+  it('answers deeply nested input with errors instead of throwing', () => {
+    let deep: unknown = 'slot:value:deep';
+    for (let i = 0; i < 200_000; i++) deep = [deep];
+    const result = checkTemplateManifest(manifest({ input: { nested: deep } }));
+    expect(result.ok).toBe(false);
+    expect(result.errors.find((e) => e.code === 'template_value_slots_unsupported')?.message).toContain('slot:value:deep');
+  });
 });

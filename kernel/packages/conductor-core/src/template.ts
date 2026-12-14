@@ -440,13 +440,20 @@ export function checkTemplateManifest(
 }
 
 /** Every string in `value` (deep) that names a value slot token. */
-function valueSlotTokens(value: unknown, found: string[] = []): string[] {
-  if (typeof value === 'string') {
-    if (value.includes(VALUE_SLOT_PREFIX)) found.push(value);
-  } else if (Array.isArray(value)) {
-    for (const item of value) valueSlotTokens(item, found);
-  } else if (typeof value === 'object' && value !== null) {
-    for (const item of Object.values(value)) valueSlotTokens(item, found);
+function valueSlotTokens(value: unknown): string[] {
+  // An explicit stack, not recursion: the scan runs before the shape check, and
+  // deeply nested input must not exhaust the call stack (the checker never throws).
+  const found: string[] = [];
+  const pending: unknown[] = [value];
+  while (pending.length > 0) {
+    const current = pending.pop();
+    if (typeof current === 'string') {
+      if (current.includes(VALUE_SLOT_PREFIX)) found.push(current);
+    } else if (typeof current === 'object' && current !== null) {
+      // Children in reverse, so tokens are reported in document order.
+      const children = Array.isArray(current) ? current : Object.values(current);
+      for (let i = children.length - 1; i >= 0; i--) pending.push(children[i]);
+    }
   }
   return found;
 }
