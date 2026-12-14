@@ -201,6 +201,15 @@ stack runs without the PII name detector and sets no `PRIVACY_C1_DETECTOR_URL`, 
 `docker-compose.pii-detector.yaml` the kernel points at `http://pii-detector:8812` ([PRV-8](privacy-shield.md#prv-8)).
 *Source: ADR 0211; ADR 0139; ADR 0270; ADR 0112; ADR 0115; ADR 0090.*
 
+<a id="dep-18"></a>**DEP-18** — An empty or blank numeric configuration variable (`FOO=`, as an `.env` line or a Compose
+interpolation of an unset shell variable leaves it) counts as unset: the kernel uses the variable's default instead of
+reading the blank as 0. This holds for every numeric field of the config schema (`emptyNumbersAreUnset` in
+`kernel/src/config.ts` wraps the whole shape, so a new field cannot miss it). A non-numeric or out-of-range value
+still stops the boot with `Invalid configuration`. Where 0 has a meaning of its own (no grace, no budget, no ceiling),
+a blank now yields the default, so `0` must be written out; `docs/upgrading.md` lists those settings.
+Tested by: `test/configEmptyNumericEnv.test.ts`.
+*Source: #2970 (bug fix, no ADR).*
+
 ## Cloud targets
 
 <a id="dep-13"></a>**DEP-13** — Cloud targets mirror the core: `render.yaml` (one-click blueprint) and `fly/deploy.sh` (one

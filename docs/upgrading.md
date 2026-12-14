@@ -357,6 +357,55 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
+## Next release — an empty numeric setting means its default, not 0 (#2970)
+
+A numeric setting of the kernel's config schema left empty (`FOO=` in `kernel/.env`, or a Compose
+`environment:` entry that interpolates an unset shell variable) used to be read as 0. It now counts as unset and takes
+its default, as an empty optional text setting always did. Settings with a lower bound above 0
+stopped the boot on a blank (`Too small: expected number to be >=4`); they now start with the
+default. No file shipped in this repository sets a numeric setting to a blank.
+
+**Check your environment for blank numeric settings.** For the settings below 0 is allowed and
+has a meaning of its own, so a blank silently selected that meaning. After the update the same
+blank selects the default. The first ten loosen something that the blank had closed (a
+credential that stays valid longer, stored chat content kept longer, spend and messages that
+are now allowed, more model calls); the last two tighten.
+
+| Setting | A blank used to mean | A blank now means | Keep the old behaviour with |
+|---|---|---|---|
+| `CONDUCTOR_WEBHOOK_SECRET_GRACE_SECONDS` | rotating a webhook secret cut over at once | the superseded secret stays valid for 3,600 s | `=0`, or `?immediate=true` on the rotation |
+| `CHAT_MESSAGES_GRACE_MS` | events of an ended subscription went at the next cleanup run | they are kept up to six more hours (21,600,000 ms); an event older than `CHAT_MESSAGES_MAX_AGE_DAYS` still goes at the next run | `=0` |
+| `TRIGGER_MONTHLY_USD_PER_AGENT` | no firing with a budget above 0 could reserve spend | up to 25 USD per agent and month | `=0` |
+| `TRIGGER_MONTHLY_USD_PER_INSTANCE` | no firing with a budget above 0 could reserve spend | up to 200 USD per instance and month | `=0` |
+| `TRIGGER_MAX_USD_PER_FIRING` | a trigger asking for a budget above 0 per firing was refused (`budget_too_high`) | up to 1 USD per firing | `=0` |
+| `TRIGGER_MAX_USD_PER_TRIGGER` | a trigger asking for a total budget above 0 was refused (`budget_too_high`) | up to 20 USD per trigger | `=0` |
+| `PROACTIVE_MAX_PER_HOUR` | a recipient without a limit of their own got no proactive message | six per hour | `=0` |
+| `LLM_MODEL_DISCOVERY_INTERVAL_MS` | provider model lists were read at boot only | they are re-read every six hours | `=0` |
+| `FACT_CHECK_MAX_RETRIES` | no correction retry (value written when the fact check is first installed) | one retry | `=0` |
+| `FACT_CHECK_AMOUNT_TOLERANCE` | amounts had to match exactly (value written when the fact check is first installed) | a tolerance of 0.01 | `=0` |
+| `AGENT_TURN_MAX_PER_MINUTE` | no ceiling on kernel-run turns per agent | 60 per minute | `=0` |
+| `AGENT_TOMBSTONE_RETENTION_DAYS` | a deleted agent could be purged without confirmation at once | only after 30 days | `=0` |
+
+What to do: write `=0` wherever the blank was meant as 0, before you update. Three effects are
+not undone by correcting the setting afterwards:
+
+- A webhook secret rotated with the default grace keeps its superseded secret valid until the
+  stored deadline. Rotating again with `?immediate=true` ends it; that rotation issues a new
+  secret, so configure the sender with the secret it returns, or its calls get
+  `401 webhook.bad_signature`.
+- Spend a trigger has already caused stays spent.
+- `FACT_CHECK_MAX_RETRIES` and `FACT_CHECK_AMOUNT_TOLERANCE` are stored when the fact check is
+  first installed and not read again. If that first install happens after the update with the
+  setting blank, the default is what is stored; change `fact_check_max_retries` or
+  `fact_check_amount_tolerance` in the fact check's plugin settings.
+
+Not affected: `WS_SESSION_FRAME_RECHECK_MS` already treated a blank as unset, and
+`TOPIC_UPPER_THRESHOLD`, `TOPIC_LOWER_THRESHOLD` and `GRAPH_EMBEDDING_MAX_CONCURRENT` reach
+their plugin through the environment seeds, which never took a blank as a value (PLG-34).
+A blank on any other numeric setting of the config schema stopped the boot before, so nothing
+ran with it. A setting the kernel reads outside the schema is unchanged: a blank
+`MCP_RESCAN_INTERVAL_MS` is still 0 and turns the periodic MCP re-scan off.
+
 ## Next release — a new sign-in account needs an address with a real domain
 
 - A new account is refused when the domain of its address has no dot or is not

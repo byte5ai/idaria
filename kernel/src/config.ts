@@ -36,6 +36,40 @@ const optionalNonEmpty = <T extends z.ZodTypeAny>(inner: T) =>
     inner.optional(),
   );
 
+/**
+ * An *empty* numeric env var counts as unset, like an empty optional string
+ * above. `z.coerce.number()` reads `""` as 0, so without this `FOO=` would
+ * either stop the boot with "Too small" for a value nobody set, or silently
+ * become 0 where 0 has a meaning of its own (`AGENT_TURN_MAX_PER_MINUTE=`
+ * would lift the ceiling).
+ * Applied to the whole shape instead of per field, so a numeric field added
+ * later cannot miss it. Each field keeps its own constraints and default: the
+ * blank becomes `undefined` BEFORE the field's schema runs, an explicit `0`
+ * and a non-numeric value reach it unchanged.
+ *
+ * The return type stays `S`: a wrapped field parses to the same output as the
+ * field itself, and callers only `.parse()` the entries of `.shape`.
+ */
+const emptyNumbersAreUnset = <S extends z.ZodRawShape>(shape: S): S =>
+  Object.fromEntries(
+    Object.entries(shape).map(([key, field]) => [
+      key,
+      isNumberField(field as z.ZodTypeAny)
+        ? z.preprocess(
+            (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+            field as z.ZodTypeAny,
+          )
+        : field,
+    ]),
+  ) as S;
+
+/** True for a number schema behind any `.default()` / `.optional()` wrapper. */
+function isNumberField(schema: z.ZodTypeAny): boolean {
+  const def = schema.def as { type: string; innerType?: z.ZodTypeAny };
+  if (def.type === 'number') return true;
+  return def.innerType !== undefined && isNumberField(def.innerType);
+}
+
 /** A boolean env flag, off by default — the `'true'|'false'` string pattern used
  *  across this schema (an unset var short-circuits to `false`). */
 const devFlag = () =>
@@ -44,9 +78,7 @@ const devFlag = () =>
     .transform((v) => v === 'true')
     .default(false);
 
-/** Exported so tests can read a default without going through `process.env`
- *  (which the `.env` file above may override). Boot parses it via `loadConfig`. */
-export const ConfigSchema = z.object({
+const configShape = {
   PORT: z.coerce.number().int().positive().default(3979),
 
   // Interface to bind. Defaults to dual-stack `::` (all interfaces) so Fly-Edge
@@ -254,12 +286,9 @@ export const ConfigSchema = z.object({
   // older verdict is re-checked first (one users-row read) while the frame
   // waits. This bounds how long a revocation made on another replica takes to
   // stop an open socket. 0 = check before every frame; at most 60 s, the
-  // idle-socket sweep. An empty value means the default, not 0 (coercion
-  // would read "" as 0).
-  WS_SESSION_FRAME_RECHECK_MS: z.preprocess(
-    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
-    z.coerce.number().int().min(0).max(60_000).default(5_000),
-  ),
+  // idle-socket sweep. An empty value means the default, not 0, as for every
+  // numeric field (`emptyNumbersAreUnset`).
+  WS_SESSION_FRAME_RECHECK_MS: z.coerce.number().int().min(0).max(60_000).default(5_000),
   // Which hops may speak for the client (#1310, §10o). Comma-separated
   // addresses and/or `IP/bits` blocks, or `loopback`|`linklocal`|
   // `uniquelocal`. This becomes Express's `trust proxy`, so it decides whether
@@ -962,7 +991,11 @@ export const ConfigSchema = z.object({
   // ChatGPT subscription, a ToS grey area — the administrator must opt in explicitly.
   CHATGPT_SUBSCRIPTION_EXPERIMENTAL: devFlag(),
 
-});
+};
+
+/** Exported so tests can read a default without going through `process.env`
+ *  (which the `.env` file above may override). Boot parses it via `loadConfig`. */
+export const ConfigSchema = z.object(emptyNumbersAreUnset(configShape));
 
 type ParsedConfig = z.infer<typeof ConfigSchema>;
 
