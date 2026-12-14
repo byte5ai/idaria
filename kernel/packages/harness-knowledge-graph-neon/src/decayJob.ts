@@ -81,21 +81,19 @@ export async function runDecaySweep(
     await client.query('BEGIN');
 
     // ---------- Phase 1: Decay-Score recompute ----------
-    // `LEAST(1.0, ...)` clamps the ln-bonus so a heavily-revisited row
-    // can't push score above the 1.0 ceiling we use as the inception value.
+    // #2868 — no cap: the ln-bonus lifts an accessed row above 1.0, so a
+    // revisited turn outranks a fresh, never-read one in the eviction order
+    // (`gc.ts` evicts by weight × score). That order is why the bonus exists.
     const decayResult = await client.query(
       `
       UPDATE graph_nodes
-         SET decay_score = LEAST(
-               1.0,
-               EXP(
-                 -$2::float8 *
-                 GREATEST(
-                   0.0,
-                   EXTRACT(epoch FROM (NOW() - COALESCE(accessed_at, created_at))) / 86400.0
-                 )
-               ) * (1 + LN(1 + access_count))
-             )
+         SET decay_score = EXP(
+               -$2::float8 *
+               GREATEST(
+                 0.0,
+                 EXTRACT(epoch FROM (NOW() - COALESCE(accessed_at, created_at))) / 86400.0
+               )
+             ) * (1 + LN(1 + access_count))
        WHERE tenant_id = $1
          AND type = 'Turn'
       `,
