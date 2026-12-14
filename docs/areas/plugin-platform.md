@@ -254,12 +254,13 @@ deviation: see [#2787](https://github.com/byte5ai/idaria/issues/2787).
 <a id="plg-12"></a>**PLG-12** — A non-model plugin's network permission is its manifest targets
 (`permissions.network.outbound`, including `$config.*` hosts), administrator targets (`host_list` in
 allowlist mode) and, optionally, `public-web` with the private-range blocklist, minus every endpoint of
-an installed model provider except local and private hosts (a local model server shares its host with other local
+an installed model provider except `localhost` names and private IP literals (a local model server shares its host with other local
 services, so reaching it is decided by the permission alone and bypasses `ctx.llm`). It applies to `ctx.http` and to the global `fetch` and `node:http(s)` and
 is enforced from boot (`plugin.egress_refused`, reasons `model_provider`, `not_allowed`,
 `private_address`); redirects are checked hop by hop. Packages bundled in the image count as kernel
 code. Accepted: the guard is a policy, not a boundary: a bundled copy of `fetch`, `undici` and raw
-`net`/`tls` sockets bypass it. Every model call site must map to a context;
+`net`/`tls` sockets bypass it, and for `public-web` the global `fetch` and `node:http(s)` check only
+literal private addresses, not what a hostname resolves to (`ctx.http` checks that). Every model call site must map to a context;
 uncovered sites are listed at `GET /api/v1/admin/model-gateway`.
 *Source: ADR 0017.*
 

@@ -51,7 +51,7 @@ the preview and audit row every plugin and table it cannot reach. Free text is n
   Identifiers that are no idaria identity are not matched, and a file holding several people or under a per-agent tree is
   unreachable.
 - 🔴 **Bad (accepted residual):** No per-row conditions: the kernel's declaration deletes a Teams
-  conversation reference that names the person, also of a group chat; the bot relearns it.
+  conversation reference that names the person, also of a group chat; the bot relearns it on its next activity.
 - 🔴 **Bad (accepted residual):** A running plugin is not told and can write the person back from
   process memory; shared memory files and external systems are out of reach. A notification hook
   needs its own decision.

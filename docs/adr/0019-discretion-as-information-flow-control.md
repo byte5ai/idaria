@@ -9,7 +9,7 @@
 Context rules covered only memory recall, off by default. Capability results, outbound
 calls and agent-to-agent communication had none: what an agent learned in an HR one-to-one could
 reach a team channel, a colleague agent or a CRM. Model output cannot be traced token by token, so
-the rule must be deterministic and not reveal that something was withheld. Later, a
+the rule must be deterministic and not reveal withholding. Later, a
 team lead that recalls other chats locked its writing member out of every integration
 write (ADR 0431).
 
@@ -38,7 +38,7 @@ For a team member that can write (ADR 0431):
 Chosen: **A**, because it is deterministic and covers every egress with one mechanism; **A1**
 for writing team members, because a team must work through its lead.
 
-Everything an agent reads carries labels. A turn carries the union of what it read, every output
+Everything an agent reads, except instructions and skills, carries labels. A turn carries the union of what it read, every output
 carries that whole set, and labels persist into everything stored. A label is lowered
 only by a named deterministic transformation (Privacy Shield masking, a deterministic aggregate); an
 output that fails the rule is refused whole or regenerated, never redacted afterwards. The flow rule
@@ -82,4 +82,4 @@ The rules that implement this decision: [AGT-73](../areas/agent-model-consultati
 
 ## Changes
 
-- 2026-12-14, #3032 (#2777): unlabelled instructions and skills accepted; nothing asks for labels.
+- 2026-12-14, #3032 (#2777): unlabelled instructions and skills accepted; nobody asked.
