@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 import type { BulkPromotionService } from '@idaria/plugin-api';
 
-import { auditActorFromRequest, type AdminAuditLog } from '../auth/adminAuditLog.js';
+import { recordAdminAudit, type AdminAuditLog } from '../auth/adminAuditLog.js';
 import { answerInternalError, CHANGE_FAILED_TEXT, READ_FAILED_TEXT } from './internalErrorAnswer.js';
 import { sessionOf } from '../auth/requestIdentity.js';
 
@@ -75,8 +75,11 @@ export function createBulkPromotionRouter(deps: {
     }
   });
 
-  // An administrator act: the audit row is written first, and a failed write
-  // refuses the change (same rule as the memory purge).
+  // An administrator act. ADR 0481 — the audit row follows an unretire that
+  // went through, so a refused one (404/409) leaves no record of a change that
+  // never happened. The service's `unretire` cannot join a kernel transaction
+  // (plugin contract), so a failed audit write after it is logged and the
+  // lifted mark stands.
   router.post('/unretire', async (req: Request, res: Response) => {
     if (!requireSessionUserId(req, res)) return;
     const unretire = deps.service.unretire?.bind(deps.service);
@@ -90,22 +93,13 @@ export function createBulkPromotionRouter(deps: {
       return;
     }
     const { turnId } = parsed.data;
-    if (deps.adminAudit) {
-      try {
-        await deps.adminAudit.record({
-          actor: auditActorFromRequest(req),
-          action: 'memory.promotion_unretire',
-          target: `turn:${turnId}`,
-        });
-      } catch (err) {
-        console.error('[bulk-promote] audit write failed, unretire refused:', err instanceof Error ? err.message : err);
-        res.status(500).json({ code: 'audit_write_failed' });
-        return;
-      }
-    }
     try {
       const outcome = await unretire(turnId);
       if (outcome === 'unretired') {
+        await recordAdminAudit(deps.adminAudit, req, {
+          action: 'memory.promotion_unretire',
+          target: `turn:${turnId}`,
+        });
         res.json({ ok: true, turnId });
         return;
       }

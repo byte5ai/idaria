@@ -1,6 +1,6 @@
 /**
  * #2295 — the administrator path back from a retired turn: list, then un-retire
- * one turn; the audit row is written first and a failed write refuses.
+ * one turn; the audit row follows an unretire that went through (ADR 0481).
  */
 import { strict as assert } from 'node:assert';
 import type { Server } from 'node:http';
@@ -63,7 +63,7 @@ describe('#2295 — bulk-promote /retired and /unretire', () => {
     }
   });
 
-  it('un-retires after recording the audit row', async () => {
+  it('un-retires, then records the audit row', async () => {
     const calls: string[] = [];
     const audits: unknown[] = [];
     const h = await start(service('unretired', calls), {
@@ -83,25 +83,32 @@ describe('#2295 — bulk-promote /retired and /unretire', () => {
     }
   });
 
-  it('refuses when the audit row cannot be written, and changes nothing', async () => {
+  it('keeps a committed unretire when the audit row fails after it', async () => {
     const calls: string[] = [];
     const h = await start(service('unretired', calls), { record: () => Promise.reject(new Error('db down')) });
     try {
       const res = await post(`${h.url}/unretire`, { turnId: 'turn:a' });
-      assert.equal(res.status, 500);
-      assert.deepEqual(calls, []);
+      assert.equal(res.status, 200);
+      assert.deepEqual(calls, ['turn:a']);
     } finally {
       await h.close();
     }
   });
 
-  it('maps not_found to 404 and no_person_owner to 409', async () => {
+  it('maps not_found to 404 and no_person_owner to 409, without an audit row', async () => {
     for (const [outcome, status] of [['not_found', 404], ['no_person_owner', 409]] as const) {
-      const h = await start(service(outcome, []));
+      const audits: unknown[] = [];
+      const h = await start(service(outcome, []), {
+        record: (entry) => {
+          audits.push(entry);
+          return Promise.resolve();
+        },
+      });
       try {
         const res = await post(`${h.url}/unretire`, { turnId: 'turn:x' });
         assert.equal(res.status, status);
         assert.equal(((await res.json()) as { code: string }).code, `bulk.unretire_${outcome}`);
+        assert.equal(audits.length, 0);
       } finally {
         await h.close();
       }
