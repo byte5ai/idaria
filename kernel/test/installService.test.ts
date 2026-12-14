@@ -227,6 +227,33 @@ describe('InstallService — agent-plugin binding cleanup (OM-95)', () => {
     ]);
   });
 
+  it('refuses an uninstall while a consent change of the plugin is applied, and a consent sees the uninstall', async () => {
+    const registry = makeRegistry([makeActive('consenting')]);
+    let consenting = true;
+    let duringTeardown: boolean | undefined;
+    const service: InstallService = new InstallService({
+      catalog: makeCatalog([]),
+      registry,
+      vault: noopVault,
+      consentInFlight: (id) => id === 'consenting' && consenting,
+      onUninstall: async (pluginId) => {
+        duringTeardown = service.isUninstalling(pluginId);
+      },
+    });
+    await assert.rejects(
+      service.uninstall('consenting'),
+      (err: unknown) => (err as { code?: string }).code === 'install.consent_in_flight',
+    );
+    assert.equal(registry.has('consenting'), true);
+    assert.equal(service.isUninstalling('consenting'), false);
+
+    consenting = false;
+    await service.uninstall('consenting');
+    assert.equal(duringTeardown, true, 'the mark is up while the plugin is torn down');
+    assert.equal(service.isUninstalling('consenting'), false);
+    assert.equal(registry.has('consenting'), false);
+  });
+
   it('uninstall completes silently when the plugin has no bindings', async (t) => {
     const registry = makeRegistry([makeActive('unbound')]);
     const calls: string[] = [];

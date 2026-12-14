@@ -51,7 +51,9 @@ first removes, in one transaction ([AUT-59](auth-api.md#aut-59)), the plugin's `
 SQL, kernel-capability and direct-message grants, its access-scope bindings with the kernel's `access_scope.revoke`
 row, and writes the `plugin.uninstall` row; a failure answers `500 install.write_failed` and the plugin stays
 installed, running and granted. Only after the commit is the plugin stopped, its vault namespace purged, its sandbox
-torn down, its templates unregistered and its registry entry removed (failures there are logged). The kept-data
+torn down, its templates unregistered and its registry entry removed (failures there are logged). Uninstall and a
+consent change of the same plugin exclude each other: `409 install.consent_in_flight` for the uninstall,
+`409 runtime.uninstalling` for the consent. The kept-data
 record (ADR 0446) runs before the step and refuses the uninstall when it fails. `POST /install/jobs/:id/configure`
 drops the kernel-capability grants, access-scope bindings (with their `access_scope.revoke` row) and the
 direct-message grant an earlier installation left in one transaction before the sandbox, vault or registry is

@@ -176,6 +176,10 @@ export interface GrantRouteDeps extends DirectMessageGrantDeps {
    *  restart (another plugin wraps one of its services). The running instance
    *  then still has the consent it was activated with, and the view says so. */
   restartPending?: (agentId: string) => boolean;
+  /** Whether an uninstall of the plugin is running. A consent change is
+   *  refused meanwhile: the uninstall has purged the plugin's grants, or is
+   *  about to, and a grant written now would outlive the installation. */
+  uninstalling?: (agentId: string) => boolean;
   /** #2043 — runs after a consent change was written and the plugin was
    *  re-activated, for kernel state that is DERIVED from grants (which plugin
    *  is the moderation engine). Without it that state waited for a cache to
@@ -962,6 +966,11 @@ function isGrantError(value: GrantRequest | GrantError): value is GrantError {
  */
 const consentInFlight = new Set<string>();
 
+/** Whether a consent change of the plugin is being applied right now. */
+export function isConsentInFlight(id: string): boolean {
+  return consentInFlight.has(id);
+}
+
 /**
  * Run the write, the re-activation and the read-back that every consent path
  * shares. Returns the resulting view, or answers the response itself on error.
@@ -981,6 +990,13 @@ export async function commitGrants(
       message:
         `another consent change for '${id}' is still being applied — ` +
         'wait for it to finish, re-read the current grants, and try again',
+    });
+    return null;
+  }
+  if (deps.uninstalling?.(id)) {
+    res.status(409).json({
+      code: 'runtime.uninstalling',
+      message: `'${id}' is being uninstalled — its consent cannot be changed`,
     });
     return null;
   }

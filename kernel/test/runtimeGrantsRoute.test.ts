@@ -242,6 +242,7 @@ async function makeHarness(
     onGrantsWritten?: (agentId: string) => Promise<void>;
     /** #2522 — collects the plugin-sandbox teardowns the kernel asked for. */
     sandboxTeardowns?: Array<readonly [string, string]>;
+    uninstalling?: (agentId: string) => boolean;
   } = {},
 ): Promise<Harness> {
   const declareSql = opts.declareSql ?? true;
@@ -387,6 +388,7 @@ async function makeHarness(
       ...(opts.logLines ? { log: (m: string) => opts.logLines?.push(m) } : {}),
       ...(opts.onGrantsChanged ? { onGrantsChanged: opts.onGrantsChanged } : {}),
       ...(opts.onGrantsWritten ? { onGrantsWritten: opts.onGrantsWritten } : {}),
+      ...(opts.uninstalling ? { uninstalling: opts.uninstalling } : {}),
     }),
   );
 
@@ -927,6 +929,21 @@ void describe('#470 C16 / B6 — uninstall clears both grant tables', () => {
 });
 
 // ── the view ───────────────────────────────────────────────────────────────
+
+void describe('a consent change while the plugin is being uninstalled', () => {
+  void it('answers 409 runtime.uninstalling and writes nothing', async () => {
+    const sqlState: SqlStoreState = { rows: new Map() };
+    const h = await makeHarness({ sqlStore: makeSqlStore(sqlState), uninstalling: (id) => id === PLUGIN });
+    try {
+      const res = await putGrants(h, { sql: true });
+      assert.equal(res.status, 409);
+      assert.equal(((await res.json()) as { code: string }).code, 'runtime.uninstalling');
+      assert.equal(sqlState.rows.size, 0);
+    } finally {
+      await h.close();
+    }
+  });
+});
 
 void describe('#470 C16 — one consent change per plugin at a time', () => {
   void it('refuses a second overlapping PUT with 409 instead of interleaving', async () => {

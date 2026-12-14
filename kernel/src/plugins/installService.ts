@@ -189,6 +189,11 @@ export interface InstallServiceDeps {
   /** #2522 — removes the plugin's own sandbox (`plugin:<id>`, ADR-0407) on a
    *  real uninstall. Best effort; never throws. */
   tearDownPluginSandbox?: PluginSandboxTeardown;
+  /** Whether a consent change of the plugin is being applied right now. An
+   *  uninstall is refused meanwhile: its grant purge commits before the
+   *  plugin is gone, and a consent step that commits after it would leave a
+   *  grant behind the uninstall. */
+  consentInFlight?: (agentId: string) => boolean;
   /** #2574 (ADR 0425, D4) — whether an earlier installation of the plugin
    *  left SQL data. Marks a missing SQL grant in `activation_state` with
    *  `existing_data: true`, so the grant is known to need `adopt_existing_data`. */
@@ -992,6 +997,12 @@ export class InstallService {
    * installed and no uninstall of it is running. The runtimes ask right before
    * they start one, so a restart an uninstall overtook stays down.
    */
+  /** Whether an uninstall of the plugin is running: its grants are purged
+   *  or about to be, the registry entry is still there. */
+  isUninstalling(agentId: string): boolean {
+    return this.uninstalling.has(agentId);
+  }
+
   mayActivate(agentId: string): boolean {
     return this.deps.registry.has(agentId) && !this.uninstalling.has(agentId);
   }
@@ -1118,6 +1129,16 @@ export class InstallService {
           503,
         );
       }
+    }
+
+    // Checked in the same tick that sets the `uninstalling` mark below, which
+    // in turn refuses a new consent change: neither can slip past the other.
+    if (!this.uninstalling.has(agentId) && this.deps.consentInFlight?.(agentId)) {
+      throw new InstallError(
+        'install.consent_in_flight',
+        `cannot uninstall '${agentId}' while a consent change for it is being applied — try again`,
+        409,
+      );
     }
 
     // Remove from all open jobs so the re-install path is clean. Jobs that

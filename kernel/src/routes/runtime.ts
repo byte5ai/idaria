@@ -126,6 +126,8 @@ interface RuntimeDeps {
   onGrantsWritten?: (agentId: string) => Promise<void>;
   /** #1860 — did the last reactivation of `agentId` wait for a restart? */
   restartPending?: (agentId: string) => boolean;
+  /** See `GrantRouteDeps.uninstalling`. */
+  uninstalling?: (agentId: string) => boolean;
   /** Live-plugin tool invoker for dynamic setup-field options (post-install).
    *  Optional so existing test wiring keeps compiling — the setup-options
    *  endpoint 503s when absent, and PATCH /config falls back to opaque-id

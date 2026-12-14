@@ -278,7 +278,7 @@ import { createPluginUiStaticRouter } from './routes/pluginUiStatic.js';
 import { createStoreRouter, sourceEntryToPlugin } from './routes/store.js';
 import { computeReadiness } from './plugins/readiness.js';
 import { createInstallRouter } from './routes/install.js';
-import { readGrantSnapshot } from './routes/runtimeGrants.js';
+import { isConsentInFlight, readGrantSnapshot } from './routes/runtimeGrants.js';
 import { createAdminPluginSourcesRouter } from './routes/adminPluginSources.js';
 import { PluginSourceClient } from './plugins/pluginSourceClient.js';
 import { addPluginSourceCapabilityProviders } from './plugins/pluginSourceCapabilityProviders.js';
@@ -2881,6 +2881,7 @@ async function main(): Promise<void> {
     catalog: pluginCatalog,
     registry: installedRegistry,
     vault: secretVault,
+    consentInFlight: isConsentInFlight,
     // #2574 — a missing SQL grant over leftover data says so in activation_state.
     hasLeftoverSqlData: async (pluginId) =>
       pluginData.available() &&
@@ -8778,6 +8779,7 @@ async function main(): Promise<void> {
       reactivate: reactivateAgent,
       onGrantsChanged: () => attachModerationEngine(),
       restartPending: (agentId) => installService.restartPending(agentId),
+      uninstalling: (agentId) => installService.isUninstalling(agentId),
       // Spec 2042 §5.10 — setup options come from the tool the plugin
       // registered with the kernel.
       setupOptions: createSetupOptionsResolver({ tools: nativeToolRegistry }),
