@@ -61,8 +61,9 @@ Tested by: `test/accessScopes/callAudienceAndAuthority.test.ts` › makes a Team
 <a id="aut-51"></a>**AUT-51** — What a scope narrows today: a scoped `session` route admits every account (each is an
 administrator); a scoped `teams-sso` route admits administrators and bound people and refuses every other tenant member;
 a scoped tool passes in a web chat for its account, in a channel chat only when every person present is bound or
-an administrator, in an unattended run only when the originator is (so a routine, workflow or key an account set up
-passes today), and a scoped result later only where every reader of the later answer holds it. A route caller without
+an administrator, in an unattended run only when the originator is (so a routine or workflow an account set up in the browser,
+or a key of an Entra account, passes today; a key of a local account, and a routine created through it, which keeps
+the key as originator, passes only where its owner is bound), and a scoped result later only where every reader of the later answer holds it. A route caller without
 the scope gets `403 access.scope_required` (`{ code, message }`, naming no scope or group), also when a handler lets an
 `AccessScopeRequiredError` escape. A route caller's principal: `session` → `user:<session e-mail>`; `teams-sso` → the
 token's `oid` must name an active directory person of its tenant, principal their mail, else their directory sign-in

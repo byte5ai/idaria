@@ -2481,8 +2481,11 @@ tool scopes and publishes `ctx.accessScopes` (the one feature test) since plugin
   when the Entra object id the kernel verified (Teams tab token) or the Teams channel attested
   (a participant) is the `provider_user_id` of an active Entra account that passes the standing
   check of a session, in the sign-in tenant. An e-mail or sign-in name match never makes an
-  administrator, and neither does an administrator link of a channel account (§5b-2). A
-  local-password account is an administrator in the browser only.
+  administrator, and neither does an administrator link of a channel account (§5b-2). An
+  unattended run's originator counts as one when it is an active account that passes the
+  standing check: work an account set up in the browser, and the API key of an Entra account.
+  The API key of a local-password account never does (#2852), nor does a routine created
+  through such a key, which keeps the key as its originator.
 - **What it narrows today.** Teams tab routes, tool calls in channel chats, and runs
   started by people who are not administrators. A
   `'session'` route with a scope stays open to every account, because every account is an

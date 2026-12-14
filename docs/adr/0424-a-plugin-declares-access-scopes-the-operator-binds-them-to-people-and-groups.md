@@ -47,8 +47,8 @@ kernel cannot establish is refused.
 
 - 🟢 **Good:** "only these people" is a manifest entry and an administrator choice; no plugin keeps lists.
 - 🔴 **Bad (accepted residual):** administrators are always included; their audit row is no
-  control. Until non-administrator accounts exist, session routes narrow nothing and every
-  routine, workflow and Entra account's API key holds every scope.
+  control. Until non-administrator accounts exist, session routes narrow nothing and all
+  browser-made work and Entra accounts' API keys hold every scope.
 - 🔴 **Bad (accepted residual):** an unattended run delivers to its originator's fixed destination
   without checking readers there; runs without a recorded originator, ownerless API keys and,
   without an audit store, all unattended runs cannot use scoped tools.
