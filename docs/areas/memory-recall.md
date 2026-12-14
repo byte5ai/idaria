@@ -60,10 +60,10 @@ people own memorable knowledge: a turn whose user or owners are not idaria user 
 promoted and is left out of bulk candidates. Bulk promotion uses the live inputs (excerpts masked through the stored-text
 privacy scope, `origin_agent` from the turn's scope, the turn's member owners); a skipped turn counts `skipped`, never
 `failed`. Auto-merge (`kg_auto_merge_enabled`, default on; `KG_AUTO_MERGE_ENABLED` only when the config lacks the field;
-off = flag only) flags pairs from cosine 0.90 and resolves only at ≥ `kg_auto_merge_threshold` (default 0.98) with the same
-kind, summary and rationale after dropping case, whitespace and punctuation; it retires only a machine-made, uncorrected
-entry (a hand-saved, corrected or `manuallyAuthored` entry always wins, a pair of two such stays open; of two machine-made
-copies the older wins); its `systemActor` changes only the audit. Deleting an entry dismisses its open contradiction and
+off = flag only, from cosine 0.95) flags pairs from cosine `min(0.90, kg_auto_merge_threshold)` and resolves only at
+≥ `kg_auto_merge_threshold` (default 0.98) with the same kind, summary and rationale after dropping case, whitespace and
+punctuation; it retires only a machine-made, uncorrected entry (a hand-saved, corrected or `manuallyAuthored` entry
+always wins, a pair of two such stays open; of two machine-made copies the older wins); its `systemActor` changes only the audit. Deleting an entry dismisses its open contradiction and
 merge pairs (`closed_reason: 'memory_deleted'`); a resolution keeping a missing side is `409 …keeper_missing` before any
 delete. The contradiction judge gets 500 output tokens; a lost verdict leaves the entry unchecked and counted, never-tried
 entries go first, and after 3 lost passes it is marked `verdict_lost`. Accepted: paraphrased auto-saved duplicates below
@@ -140,17 +140,22 @@ Tested by: `test/turnAudience.test.ts` › a group with a complete roster is eve
 
 ## Entity lookup, memory routes, merge, backfill
 
-<a id="mem-48"></a>**MEM-48** — `findEntities({ model, id })` (plugin-api 1.21.0) addresses one record by source id
-(`props.id`): both backends compare as strings after `trim()` (`7` ≡ `'7'`); an empty id returns `[]`; with
-`nameContains` both conditions apply. `nameContains` is a substring search, never identity. Only `OdooEntity` and
-`ConfluencePage` nodes are reachable; `PluginEntity` is not.
+<a id="mem-48"></a>**MEM-48** — `findEntities({ model, id })` (plugin-api 1.21.0) returns the records with that source id
+(`props.id`) and model, of either system (no system filter): both backends compare as strings, the requested id
+`trim()`med and the stored one not (`7` ≡ `'7'`, a stored `' 7'` never matches); an empty id returns `[]`; with
+`nameContains` both conditions apply. `nameContains` is a substring search, never identity; Neon passes it to `ILIKE`
+unescaped (`_`, `%` are wildcards), in-memory matches it literally. Only `OdooEntity` and `ConfluencePage` nodes are
+reachable; `PluginEntity` is not.
 *Source: ADR 0004.*
 
 <a id="mem-49"></a>**MEM-49** — `/api/v1/memory` (session `idaria_user_id`, else `401 auth.required`): `GET /?limit=&cursor=`
 pages with `limit` 1–500 (default 50) and an opaque `cursor` (`^\d{1,9}$`); the answer carries `nextCursor`, `null`
 when nothing follows (a full page is probed with one more row). An entry the caller does not own answers `404
-memory.not_found`, as an unknown id, on every route (read, owners, audit, delete; formerly `403 memory.not_an_owner`);
-removing the last owner is `409 memory.cannot_remove_last_owner`.
+memory.not_found`, as an unknown id, on every route (read, owners, audit, delete; formerly `403 memory.not_an_owner`;
+an invalid body is `400 memory.invalid_request`, an invalid query `400 memory.invalid_query`, both before the ownership
+check),
+except that the audit trail of a deleted entry stays readable for its owners at deletion (latest row's `afterOwners`,
+else `beforeOwners`); removing the last owner is `409 memory.cannot_remove_last_owner`.
 *Source: ADR 0019; ADR 0181.*
 Tested by: `test/memoryRoutePagingAndOwner1853.test.ts` › pages through every entry with nextCursor · an exactly full last page offers no further cursor · GET /:id/audit of another user’s entry is 404, not 403 · DELETE /:id of another user’s entry is 404, not 403
 
@@ -165,7 +170,9 @@ nil uuid plus label, `resolved_by: null`) with the cosine. Deleting an excerpt c
 <a id="mem-51"></a>**MEM-51** — Transcript blocks (`SessionLogger`): `### HH:MM:SS.mmmZ`, `<!-- tail-only -->` directly under
 the heading for a tail-only turn, user message, answer, `*Telemetrie: …*`, captured entity refs as `<!-- entities: […]
 -->`. The graph backfill (`backfillGraph`) runs at boot only with `BACKFILL_AT_STARTUP=1`, as a model-gateway maintenance
-run; it never rewrites a turn the graph holds (matched by chat and time in the bare or any `<agent>::` scope) and
+run; it never rewrites a turn the graph holds (matched by chat and time in the bare or any `<agent>::` scope; its Neon
+`getSession` read of every listed session marks all its turns accessed, matched or not; a decay run, if `graph_decay_enabled`, then flushes
+`access_count`/`accessed_at` and lifts a COLD turn to WARM) and
 restores a missing turn tail-only, without entity anchors and `unprotected`, under the bare directory scope; it logs
 `scopes files turns existing skipped`. Accepted: with `IDARIA_INJECTIVE_SCOPE_KEYS=1` a lossy scope's stored turns are
 not recognised and get a restored copy.
