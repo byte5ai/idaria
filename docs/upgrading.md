@@ -2297,10 +2297,13 @@ published on `127.0.0.1` over plain HTTP, and the defaults correctly leave the
 cookies without `Secure` — a browser would discard a `Secure` cookie served
 over `http://127.0.0.1`, which looks like a login that silently does nothing.
 If you put a TLS-terminating reverse proxy in front, set
-`TRUSTED_PROXY_ADDRESSES` to its address (or `loopback` when it runs on the
-same host) **if** it sets `X-Forwarded-Proto`, and `PUBLIC_SCHEME=https` if it
-does not. Setting `https` on a stack that is still reachable over plain HTTP
-breaks sign-in silently, so check the curl above afterwards.
+`TRUSTED_PROXY_ADDRESSES` to its address **if** it sets `X-Forwarded-Proto`
+and has a fixed address inside the compose network, and `PUBLIC_SCHEME=https`
+if it does not. A proxy on the Docker host is the second case: `loopback` does
+not match it (its requests reach the container from a Docker bridge address),
+and the compose network's block would trust every client on the host (#3007).
+Setting `https` on a stack that is still reachable over plain HTTP breaks
+sign-in silently, so check the curl above afterwards.
 
 **If you had worked around the old behaviour** by injecting
 `X-Forwarded-Proto: https` at a proxy to get `Secure` cookies, that no longer
