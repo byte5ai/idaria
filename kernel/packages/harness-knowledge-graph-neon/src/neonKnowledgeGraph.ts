@@ -3108,6 +3108,23 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
    * ExcerptMergeCandidate) inside the resolving transaction and refuse it
    * when a concurrent resolution closed it in between.
    */
+  /**
+   * The entries a resolution may delete, locked before their pair. A direct
+   * deletion locks its entry first and then closes the pairs that name it; a
+   * resolution that took the pair first and the entry second would deadlock
+   * against it.
+   */
+  private async lockMemoriesBeforePair(client: PoolClient, externalIds: readonly string[]): Promise<void> {
+    await client.query(
+      `SELECT id
+         FROM graph_nodes
+        WHERE tenant_id = $1 AND type = 'MemorableKnowledge' AND external_id = ANY($2::text[])
+        ORDER BY external_id
+        FOR UPDATE`,
+      [this.tenantId, [...externalIds]],
+    );
+  }
+
   private async lockOpenPair(
     client: PoolClient,
     type: 'Inconsistency' | 'MergeCandidate' | 'ExcerptMergeCandidate',
@@ -4730,6 +4747,9 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
     // first, so a concurrent resolution of the same pair gets
     // `already_resolved` instead of deleting a second time.
     await this.inTransaction(async (client) => {
+      if (resolution === 'a_wins' || resolution === 'b_wins') {
+        await this.lockMemoriesBeforePair(client, existing.conflictsWith);
+      }
       await this.lockOpenPair(client, 'Inconsistency', externalId, 'inconsistency_not_found');
       if (resolution === 'a_wins' || resolution === 'b_wins') {
         const keeper =
@@ -5074,6 +5094,9 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
 
     // ADR 0482 — deleting the loser and closing the pair are one step.
     await this.inTransaction(async (client) => {
+      if (resolution === 'keep_a' || resolution === 'keep_b') {
+        await this.lockMemoriesBeforePair(client, existing.duplicateOf);
+      }
       await this.lockOpenPair(client, 'MergeCandidate', externalId, 'merge_candidate_not_found');
       // ADR-0190 (#1862) — never delete the other side when the keeper is gone.
       if (resolution === 'keep_a' || resolution === 'keep_b') {
@@ -5402,6 +5425,20 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
 
     // ADR 0482 — deleting the loser excerpt and closing the pair are one step.
     await this.inTransaction(async (client) => {
+      if (loserExternalId) {
+        // The loser's parent entry before the pair, as `lockMemoriesBeforePair`.
+        await client.query(
+          `SELECT mk.id
+             FROM graph_nodes ex
+             JOIN graph_edges eo ON eo.from_node = ex.id AND eo.type = 'EXCERPT_OF'
+             JOIN graph_nodes mk ON mk.id = eo.to_node AND mk.type = 'MemorableKnowledge'
+            WHERE ex.tenant_id = $1
+              AND ex.external_id = $2
+              AND ex.type = 'PalaiaExcerpt'
+            FOR UPDATE OF mk`,
+          [this.tenantId, loserExternalId],
+        );
+      }
       await this.lockOpenPair(
         client,
         'ExcerptMergeCandidate',

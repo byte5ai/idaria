@@ -145,6 +145,54 @@ describe('ADR 0482 — memory and graph steps on real Postgres', { skip: !pool }
     );
   });
 
+  it('a resolution waits for the loser entry before it locks the pair', async () => {
+    const kg = await ready;
+    assert.ok(kg && pool);
+    const mk = async (summary: string): Promise<string> =>
+      (
+        await kg.createMemorableKnowledge({
+          kind: 'reference',
+          summary,
+          createdBy: `web:${OWNER}`,
+          involvedIdariaUserIds: [OWNER],
+          aclOwners: [OWNER],
+        })
+      ).memorableKnowledgeNodeId;
+    const a = await mk('Server Heron runs in rack 4.');
+    const b = await mk('Server Heron is in rack 4.');
+    const dup = await kg.createMergeCandidate({ mkAExternalId: a, mkBExternalId: b, cosineSim: 0.97 });
+    assert.ok(dup);
+    const loser = dup.duplicateOf[1];
+
+    // A direct deletion holds its entry first; stand in for it with the entry's row lock.
+    const deleting = await pool.connect();
+    const probe = await pool.connect();
+    try {
+      await deleting.query('BEGIN');
+      await deleting.query(
+        `SELECT id FROM graph_nodes WHERE tenant_id = $1 AND external_id = $2 AND type = 'MemorableKnowledge' FOR UPDATE`,
+        [TENANT, loser],
+      );
+      const resolving = kg.resolveMergeCandidate(dup.id, 'keep_a', { actorIdariaUserId: OWNER });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      // The pair is still free: the deletion can close it without a cycle.
+      await probe.query('BEGIN');
+      await probe.query(
+        `SELECT id FROM graph_nodes WHERE tenant_id = $1 AND external_id = $2 AND type = 'MergeCandidate' FOR UPDATE NOWAIT`,
+        [TENANT, dup.id],
+      );
+      await probe.query('ROLLBACK');
+      await deleting.query('ROLLBACK');
+      assert.equal((await resolving).props.status, 'resolved');
+    } finally {
+      await deleting.query('ROLLBACK').catch(() => undefined);
+      await probe.query('ROLLBACK').catch(() => undefined);
+      deleting.release();
+      probe.release();
+    }
+    assert.equal(await kg.getMemorableKnowledge(loser), null);
+  });
+
   it('a dataset import commits its rows, its node and their link together', async () => {
     const kg = await ready;
     assert.ok(kg && pool);
