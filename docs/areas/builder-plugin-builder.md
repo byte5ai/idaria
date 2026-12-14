@@ -203,7 +203,8 @@ room for the Teams-tab entry codegen adds is refused (`ui_route_public_paths_ful
 <a id="bld-35"></a>**BLD-35** — Drafts stored before the capability-only Builder still load (`RETIRED_SPEC_KEYS` dropped on
 read, [BLD-18](#bld-18); template ids `agent-integration` / `agent-pure-llm` read as `integration` / `tool`); a patch
 that sets a retired key is refused with a pointer to the Agent Builder. A capability plugin never asks an agent: the
-retired permission for it (`retiredPluginPermissions.ts`) is refused in spec and manifest.
+retired permission for it (`retiredPluginPermissions.ts`) is dropped from a stored spec on read, refused in a patch
+and rejects the manifest.
 *Source: ADR 0014; ADR 0462.*
 
 ## Preview draft agents, turns and draft lifecycle
@@ -213,8 +214,9 @@ retired permission for it (`retiredPluginPermissions.ts`) is refused in spec and
 (`builder.preview_draft_agent_unavailable`). The slug prefix `builder-preview-` is reserved: agent creation refuses
 it, a route on such a slug allows only `GET`, `HEAD` and `DELETE`, and such agents appear in no directory, first-run
 flow, team list or grant offer; the registry never builds a draft. The row is removed when the preview closes for good
-(`PreviewCache.onClosed`: eviction, discarded draft, logout, shutdown), not on rebuild; the boot sweep (lazy when the
-agent store arrives later) removes leftovers; only rows with status `draft` are removed. The turn runs the model loop
+(`PreviewCache.onClosed`: eviction, discarded draft, logout, shutdown), not on rebuild; a failed rebuild leaves no
+cache entry, so a later discard misses the row; the boot sweep (lazy when the agent store arrives later) removes
+leftovers; only rows with status `draft` are removed. The turn runs the model loop
 in memory with only the tools the draft plugin registered and a neutral prompt marked as preview; output goes only to
 the Builder stream behind the session.
 *Source: ADR 0059.*
@@ -225,7 +227,7 @@ the Builder stream behind the session.
 else 404) aborts only that turn and waits up to 25 s: `200 { status: 'stopped' | 'stopping' | 'not_running' }`. A stop
 ends the event loop at once, waits for running tool calls up to 20 s (`STOP_TOOL_DRAIN_MS`), refuses new ones, cancels
 the draft's open choice cards, sends what was already produced, then `error builder.turn_stopped`, and writes no
-assistant entry; the helper stops at its next boundary (before a model call or tool dispatch; the CLI helper before
+assistant entry; a stop after the helper answered saves the answer and the turn ends with `turn_done`; the helper stops at its next boundary (before a model call or tool dispatch; the CLI helper before
 its re-prompt), a model call in flight runs out but cannot change the draft. Chat and AutoFix turns past the turn
 budget end the same way with `builder.turn_timeout`. The lock is always released. Accepted: the lock is in memory and
 single-process; a turn does not survive a restart.
@@ -235,7 +237,8 @@ single-process; a turn does not survive a restart.
 `core.builder-preview:<user>:<draft>`) and closes its preview. `DELETE /drafts/:id/permanent` removes an already
 deleted draft of the owner for good (else `404 builder.draft_not_found`) with its credentials. A daily purge
 (`draftPurge.ts`) removes deleted published drafts after the grace period (30 days) with their credentials; deleted
-unpublished drafts stay until deleted for good. Profile snapshots and bundles carry the slot code as
+unpublished drafts stay until deleted for good. Both drop the credentials after the row is gone: a failed drop
+answers `500 builder.delete_failed` (permanent) or is logged (purge), and the credentials stay with no retry. Profile snapshots and bundles carry the slot code as
 `knowledge/slots.json`; import restores it (the draft quota is checked before any plugin install) and rollback
 writes spec and slots into the owner's own draft only.
 *Source: ADR 0058.*

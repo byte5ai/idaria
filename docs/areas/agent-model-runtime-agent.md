@@ -36,8 +36,10 @@ notice, a resolver without `resolveAgent` ends the turn with an error; it never 
 
 <a id="agt-158"></a>**AGT-158** — The deterministic layer settles without a model an introduction by one of the
 agent's own names, matched as a whole name ("bin ich <Name>" counts like "ich bin <Name>"), and the AI disclosure
-("Ich bin eine KI", "I'm an AI assistant"), unless that sentence or the next carries a negation or a word about being
-human or real; then the judge decides. The judge's verdict is the first word of its reply, markup aside; a reply that
+("Ich bin eine KI", "I'm an AI assistant"), unless the text from the first-person phrase to the end of the next sentence
+carries a negation or a word of the suspicious list (also "actually", "really", "wirklich", whatever they qualify), or
+a capitalised word after an introduction phrase is not an own name ("Ich bin KI."); then the judge decides, unless the deterministic layer already blocks an explicit human claim in it
+("I am a human", "ich bin kein Bot"). The judge's verdict is the first word of its reply, markup aside; a reply that
 does not open with PASS or BLOCK is no verdict and withholds the text as `unavailable`. The administrator log line of
 an unavailable guard names the cause.
 *Source: ADR 0013.*
@@ -73,7 +75,8 @@ A withheld answer records nothing; a failed turn clears the entry; a fact-check 
 
 <a id="agt-163"></a>**AGT-163** — On save the Agent Builder answers `409 helper_refused` with `code`:
 `helper_grant_not_held_by_agent` (an MCP tool grant needs the agent's own grant for the same server and tool; a native
-one must pass `AgentRuntime.holdsNativeTool`), `helper_model_not_allowed` (with an explicit primary: the helper model
+one must pass `AgentRuntime.holdsNativeTool` when the agent has a built runtime, else it is saved and AGT-164 drops it
+at run time), `helper_model_not_allowed` (with an explicit primary: the helper model
 must be on the provider of the primary or fallback and of a class no stronger than the primary), `helper_name_collision`
 (`ask_<name>` equal to a sibling helper's or one of the agent's tools). A helper without a model never inherits a
 class stronger than the pinned primary.
@@ -94,11 +97,13 @@ Tested by: `test/helperEnvelope.test.ts` › a native grant the agent lacks is n
 
 <a id="agt-165"></a>**AGT-165** — `GET /api/v1/admin/agents/:slug/reach` answers `{ slug, systems[], connected_systems,
 covers_every_system, broad, kernel_capabilities[], base_modules[], instance_default, inactive_grants[] }`; each system
-`{ key: 'plugin:<id>'|'mcp:<id>', type, ref, name, read, write, declared, via[] }`. A connected system is an installed
-capability plugin or an enabled MCP server, reached through an enabled plugin grant, an MCP tool grant of the agent or a
-helper, or a `plugin_mcp_grants` row of a held plugin. Read/write come from manifest `side_effects` and MCP
+`{ key: 'plugin:<id>'|'mcp:<id>', type, ref, name, read, write, declared, via[] }`. `connected_systems` counts every
+installed capability plugin and enabled MCP server, granted or not; `systems` lists those the agent reaches through an
+enabled plugin grant, an MCP tool grant of the agent or a helper, or a `plugin_mcp_grants` row of a held plugin. Read/write come from manifest `side_effects` and MCP
 `readOnlyHint`; nothing declared counts as both, `declared: false`. `broad` = covers every connected system and there
-are at least two; confirmation asks only when a change makes an agent broad. `GET /api/v1/admin/agents` carries the same
+are at least two; the reach check asks for confirmation when a grant makes an agent broad and when a broad agent becomes a default
+(`default_agent`), whether or not its reach changes (the team check of
+[AGT-85](agent-model-teams.md#agt-85) asks separately). `GET /api/v1/admin/agents` carries the same
 object as `reach` (`null` when it cannot be computed). A failed audit write after a confirmed grant is logged; the
 grant stays.
 *Source: ADR 0016.*
@@ -170,9 +175,10 @@ channel knows the roster completely, else the creation snapshot.
 Tested by: `test/discretion/triggerTurnDiscretion.test.ts` › what was said in the room flows back to it; unseeded the room is unknown and it is refused · what only a narrower room may know is refused as a whole
 
 <a id="agt-173"></a>**AGT-173** — Another chat is a target only through an administrator's recipient grant
-(`agent_recipient_grants`; `GET|PUT|DELETE /api/v1/admin/triggers/recipient-grants`, body `{ agent_id, channel,
-chat_id, delivery_ref?, label? }`, audited `trigger.recipient_grant` / `trigger.recipient_grant_revoke`; Teams takes the
-shared bot's reference from `teams_chat_refs`). The agent names a target by grant id only; a model-built reference is
+(`agent_recipient_grants`; `GET|PUT /api/v1/admin/triggers/recipient-grants`, PUT body `{ agent_id, channel,
+chat_id, delivery_ref?, label? }`, `DELETE …/recipient-grants/:id`, audited `trigger.recipient_grant` / `trigger.recipient_grant_revoke`; Teams takes the
+shared bot's reference from `teams_chat_refs`, and a Teams body with a non-null `delivery_ref` is
+`400 triggers.invalid_grant`). The agent names a target by grant id only; a model-built reference is
 refused. The grant is checked at creation, before each firing and at send, and sending uses its current reference.
 *Source: ADR 0020.*
 Tested by: `test/recipientGrants.pg.test.ts` › without a grant the agent cannot name a target; list_triggers shows only its granted ones · criterion 24: an HR message granted into the sales chat is withheld at send time, as a whole
@@ -220,8 +226,9 @@ stored chat audits `chat.delete` (target `chat:<id>`, `after`: `kind`, `transcri
 *Source: ADR 0182; ADR 0244.*
 
 <a id="agt-179"></a>**AGT-179** — `RoutineRunner` mutations take a required `RoutineActorScope` (`{ kind: 'channel-user',
-tenant, userId }` | `{ kind: 'admin' }`); for a channel-user scope the SQL binds `tenant` and `user_id`, and a scoped
-miss raises the same `RoutineNotFoundError` as an absent id. `delete` unregisters the cron only after the scoped delete
+tenant, userId }` | `{ kind: 'admin' }`); for a channel-user scope the SQL of pause, resume and delete binds `tenant`
+and `user_id`, while trigger, manual run and renew compare the loaded row's `tenant` and `userId` in code (renew then updates by id);
+a scoped miss raises the same `RoutineNotFoundError` as an absent id. `delete` unregisters the cron only after the scoped delete
 removed a row. The smart-card handler scopes only by `actor`: an absent, blank or malformed actor is refused with
 `RoutineActorRequiredError` before any read and counted by `refusedRoutineActionMetrics`. `{ kind: 'admin' }` has one
 producer, `ADMIN_SCOPE` in `routes/routines.ts`, behind `requireAuth`.

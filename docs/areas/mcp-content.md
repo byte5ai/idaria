@@ -51,6 +51,7 @@ room's members or else the turn's user (who also form the ACL), when discretion 
 agent's automatic memory is on (ADR 0428). It stores a value-free digest (`mcpObservationDigest`: record, field or
 byte counts, no field names) unless the server's privacy bypass is in force for the tool
 ([PRV-4](privacy.md#prv-4)); then the first 8 000 characters of the raw result, stamped `unprotected`. The write is
-fire-and-forget and never changes the call.
+fire-and-forget and never changes the call. The dispatch deadline is not rechecked: a result whose checks finish after
+the deadline has answered the caller with its error is still written (a failed write stores nothing).
 Tested by: `test/agentRuntime/mcpKgIngestPrivacyClamp.test.ts` › stores only the value-free digest for a bypassed server while the clamp is set · control — without the clamp the bypassed server still stores its raw result · #1934 — a failed call is not ingested, bypassed or not · ADR-0428 — with the agent's automatic memory off nothing is stored, bypassed or not · a server that is not bypassed stores the digest with or without the clamp
 *Source: ADR 0092; ADR 0428.*

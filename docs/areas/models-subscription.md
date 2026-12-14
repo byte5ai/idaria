@@ -44,7 +44,7 @@ Tested by: `test/cliBinaryResolverGrant.test.ts` › every CLI helper spawn site
 
 <a id="mod-43"></a>**MOD-43** — `--restricted` is passed only when `claude --version` (cached 5 min per binary, a failed
 probe too) is ≥ `RESTRICTED_FLAG_MIN_CLI_VERSION` 2.1.248; an unknown version omits it and keeps the other layers. Every
-spawn sets `CLAUDE_CODE_RESTRICTED=1` and `ENABLE_TOOL_SEARCH=false`. `--system-prompt` replaces the CLI's prompt, never
+gated spawn (turns, completions, helpers) sets `CLAUDE_CODE_RESTRICTED=1` and `ENABLE_TOOL_SEARCH=false`. `--system-prompt` replaces the CLI's prompt, never
 appends. The mcp-config is written `0600`; the completion shape's declares no servers and pre-approves nothing; the chat
 shape pre-approves `mcp__idaria__*`. A non-zero exit whose stderr names an unknown option of ours is
 `CliIncompatibleError` (`cli_incompatible`) with the update instruction.
@@ -53,7 +53,8 @@ Tested by: `test/cliBridge/cliSpawnGate.test.ts` › draws the line at 2.1.248, 
 
 <a id="mod-44"></a>**MOD-44** — The child environment is `CLI_ENV_ALLOWLIST_KEYS` (`PATH`, `HOME`, `CLAUDE_CONFIG_DIR`,
 `TMPDIR`, `LANG`/`LC_*`, `TZ`, proxy and CA variables, `USER`, `LOGNAME`; plus Windows essentials on `win32`), then
-`CLI_ENV_SCRUB_KEYS` deleted as a second layer; the two lists never overlap. `CLI_BUILTIN_TOOL_DENYLIST` is a superset of
+`CLI_ENV_SCRUB_KEYS` deleted as a second layer; the two lists never overlap. Detection, login and logout spawn with
+`scrubbedEnv` instead: the host environment minus `CLI_ENV_SCRUB_KEYS`, no allowlist, gate variables not set (host values pass through). `CLI_BUILTIN_TOOL_DENYLIST` is a superset of
 the installed binary's built-ins, aliases and SDK names; the drift guard mines the binary and fails on any name not
 denied, on an unresolved name, on missing anchors (`Bash`, `Read`, `Write`, `Edit`, `Glob`, `Grep`, `WebFetch`,
 `WebSearch`) and on an installed but unreadable binary; it skips only when no CLI is installed.
@@ -86,7 +87,9 @@ Tested by: `test/cliBridge/turnOwnerGuardComposition.test.ts` › refuses a disp
 ## CLI turns
 
 <a id="mod-47"></a>**MOD-47** — A terminal `is_error` result fails the turn whatever the exit code, checked before the
-exit code; the parser emits no `done` until the exit checks pass, so `chatStream()` ends with exactly one `error`.
+exit code; the parser emits no `done` until the exit checks pass, so `chatStream()` ends with exactly one `error`,
+unless a bridge tool committed: then it ends with a `done` carrying `degraded: true` and `committedTools`, and the turn
+is recorded as degraded (run trace `error`).
 `describeCliTerminalError` names a login problem ("not logged in, or its login expired", sign in on the Subscriptions
 tab), a usage limit, else `Claude subscription CLI failed: …`; `error_max_turns` is `TurnLimitError`. The spawn timeout
 message `CLI timed out after <n>ms` is a contract read by the last-turn status.
@@ -100,8 +103,9 @@ capped at 300 characters.
 *Source: ADR 0086.*
 
 <a id="mod-49"></a>**MOD-49** — The agent runtime's setup field `cli_turn_seconds` sets the CLI turn's wall clock for the
-default agent and every registry-built agent; empty or 0 means unset. `IDARIA_CLI_SPAWN_TIMEOUT_MS` counts only as a
-positive integer; precedence explicit dependency, then env, then 600 s.
+default agent and every registry-built agent; empty or 0 means unset. `IDARIA_CLI_SPAWN_TIMEOUT_MS` is read with
+`parseInt` (leading digits: `1e6` is 1 ms) and counts only when positive; precedence explicit dependency, then env, then
+600 s.
 *Source: ADR 0086.*
 
 <a id="mod-50"></a>**MOD-50** — A CLI chat turn replays the newest completed turns of its session into stdin, as many as
@@ -111,7 +115,7 @@ answer, role markers neutralised. Only a chat turn (with `sessionScope`), never 
 on stdin, never argv; deadline 15 s (`recallTimeoutMs`), after which, or on error, the turn runs without it. A
 successful turn is recorded before `done` (`recordCliTurn`: transcript, chat mirror, graph turn and run trace with the
 `mcp__idaria__` prefix stripped, fact extraction, excerpt, auto-promotion, `onAfterTurn` with the CLI turn id;
-`onBeforeTurn` does not run); a failed turn is never recorded; a failing recall or record is logged and never fails the
+`onBeforeTurn` does not run); a failed turn is recorded only when degraded (MOD-47); a failing recall or record is logged and never fails the
 turn. Turn timers stop when the CLI exits.
 *Source: ADR 0086.*
 
@@ -133,11 +137,11 @@ and fact extraction with real text. Masking under a shield is [PRV-35](privacy-r
 
 <a id="mod-53"></a>**MOD-53** — `createCliHelper().ask(question, observer?, options?)` keeps the `Askable` contract.
 `CliObserverBridge` maps `mcp__idaria__` tool events (prefix stripped; `isError` from the flag or an `Error:` prefix) and
-text deltas (`ceil(chars/4)` tokens, phases `thinking → streaming → tool_running`, `idle` on every exit, one aggregated
-usage on the last iteration) to the observer. A foreign tool call never reaches the observer: it goes to
+text deltas (`ceil(chars/4)` tokens, phases `thinking → streaming → tool_running`, `idle` on every exit, each completed
+non-degraded spawn's usage on its last iteration, so a re-prompt can report twice; a degraded spawn reports none) to the observer. A foreign tool call never reaches the observer: it goes to
 `recordForeignToolCall` (`builder`, `builder-preview`) or is logged as `[security] FOREIGN` at error level. A missed
-`expectedTurnToolUse` gets exactly one re-prompt (question, first answer, the tool to call; read-only calls may rerun,
-state-changing ones not; `maxEscalations: 0` disables; skipped after an abort or a degraded first pass); a failing
+`expectedTurnToolUse` gets exactly one re-prompt (question, first answer, the tool to call, the tools already run with
+the instruction not to repeat state-changing ones, which nothing enforces; `maxEscalations: 0` disables; skipped after an abort or a degraded first pass); a failing
 re-prompt fails `ask()` naming the expected tool and the tools already run; an empty second answer returns the first.
 *Source: #1072 (no ADR).*
 

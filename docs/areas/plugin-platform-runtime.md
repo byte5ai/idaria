@@ -14,9 +14,10 @@
 
 ## Plugin navigation
 
-<a id="plg-189"></a>**PLG-189** — `ctx.uiRoutes.registerNav({ navId, href, cluster?, order?, label })` adds a menu entry
-with an absolute in-app `href` (unlike `register`, relative to the plugin's mount); both share the catalogue's lifecycle
-and leave with the plugin. Every field is untrusted input: `href` canonical only (leading `/`, segments of
+<a id="plg-189"></a>**PLG-189** — `ctx.uiRoutes.registerNav({ navId, href | pluginUi: true, cluster?, order?, label })` adds a menu entry
+with an absolute in-app `href` (unlike `register`, relative to the plugin's mount) or, with `pluginUi: true` (never
+both; npm-style plugin id), the kernel-built `/plugin-ui/<encodeURIComponent(pluginId)>`; both share the catalogue's lifecycle
+and leave with the plugin. Every field is untrusted input: `href` canonical only (`/`, or leading `/` with segments of
 `[A-Za-z0-9-._~]`, no empty or dot segment, no trailing `/`, query, fragment, percent-encoding or backslash; at most 256
 characters); `navId` `^[A-Za-z0-9._-]+$` (at most 64); `cluster` `^[A-Za-z][A-Za-z0-9]*$` (at most 64); `order` a finite
 integer (default 100); `label` a locale map with an `en` entry, at most 32 locales, each at most 40 characters and free
@@ -53,7 +54,8 @@ endpoint block, allow-list or the `public-web` address check) before it is sent;
 (`MAX_REDIRECT_HOPS`, then an error naming the last host); a call costs one unit of the budget. Method and body change
 as the Fetch standard says; on a change of origin `authorization`, `cookie`, `proxy-authorization` and `host` are
 dropped. A caller's own `redirect: 'manual'` or `'error'` applies unchanged; `res.redirected` and `res.url` stay
-true. 303, and POST on 301/302, become GET without body; 307/308 repeat. Accepted: a credential in a custom header reaches every allowed host a redirect leads to.
+true. 303 (HEAD stays HEAD), and POST on 301/302, become GET without body; 307/308 repeat; a body readable only once (stream, async iterable) on 301/302/307/308
+throws `TypeError` before the hop. Accepted: a credential in a custom header reaches every allowed host a redirect leads to.
 *Source: ADR 0017.*
 
 ## Canvas turns addressed to an agent
@@ -62,8 +64,10 @@ true. 303, and POST on 301/302, become GET without body; 307/308 repeat. Accepte
 
 <a id="plg-194"></a>**PLG-194** — A native plugin tool (`ctx.tools.register`) whose plugin the agent does not hold is
 neither offered, nor described in the prompt, nor run (`AgentRuntime.isToolGranted`, also in the subscription-CLI
-dispatcher `ToolDispatchService` and in `ctx.tools.invoke`); the grant is checked before readiness, and the refusal
-`Error: tool \`<name>\` is not available to this agent.` never names the plugin. A deferred helper tool registers with
+dispatcher `ToolDispatchService` and in `ctx.tools.invoke`, where a plugin's own tool passes without it,
+[PLG-54](plugin-platform-tools.md#plg-54)); the grant is checked before readiness, and the agent-runtime refusal
+`Error: tool \`<name>\` is not available to this agent.` never names the plugin; `ctx.tools.invoke` instead throws
+`ToolInvokePermissionError` naming the calling plugin and the tool (`agent_not_granted`). A deferred helper tool registers with
 `agentScope` (the agent id): only that agent sees or runs it; the registry is keyed by name, so for two agents with a
 deferred helper of the same name only the first to hydrate gets the deferred twin and its handler stays until
 restart (`LONG_RUNNING_HELPER_TOOLS`, default empty). `memory` on a turn whose memory binding was denied is refused,
@@ -77,7 +81,8 @@ Tested by: `test/nativeToolGrantEnforcement.test.ts` › an un-granted plugin na
 
 <a id="plg-195"></a>**PLG-195** — At boot the kernel copies the agent runtime's provider keys (vault to vault, only keys
 the target lacks) into the scope of `@idaria/fast-path` always and of `@idaria/ui-orchestrator` only while the
-installed registry holds that id, so keys never reach the scope of a plugin not installed; a canvas plugin installed
+installed registry holds that id, so keys never reach the canvas scope before that plugin is installed (the fast-path
+scope gets them even before its plugin registers); a canvas plugin installed
 later gets them at the next restart. `ctx.llm` does not read these copies ([PLG-11](plugin-platform.md#plg-11)).
 Accepted: whoever the administrator installs under that id receives the keys.
 *Source: ADR 0017.*

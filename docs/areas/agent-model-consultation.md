@@ -106,11 +106,13 @@ in Slack B answers in the channel, not the thread; in a Teams channel thread B's
 reference to that thread.
 *Source: ADR 0379.*
 
-<a id="agt-180"></a>**AGT-180** — `consult` is offered only while the broker lists a colleague (snapshot at most 30 s
-old, refreshed after every administrator consultation or team change) and the agent is not answering a consultation
+<a id="agt-180"></a>**AGT-180** — `consult` is offered only while the broker lists a colleague (from a snapshot refreshed
+in the background once older than 30 s, a failed refresh keeping what it had not yet reloaded (new grant pairs with old team pairs when only the team read fails), and after every administrator
+consultation or team change; every call re-checks the grant fresh) and the agent is not answering a consultation
 itself. The per-turn slot is reserved before the tool's first `await` (parallel calls see each other; a refusal gives it
-back); the day count and the ledger row `agent_consultation_calls` (`from_turn_id`, `to_turn_id`, status `delivered`,
-`withheld`, `failed`) are written in one transaction under a `pg_advisory_xact_lock` per pair. The prompt names the
+back); the day count and the ledger row `agent_consultation_calls` (`from_turn_id`, status `running`) are written in one
+transaction under a `pg_advisory_xact_lock` per pair; a later update sets `to_turn_id` and status `delivered`,
+`withheld` or `failed`, and its failure is logged and leaves the row `running`. The prompt names the
 colleagues of active pairs (moderators and disabled agents left out); a change of that list rebuilds the agent
 (`consultation_colleagues`); a grant change notifies `agents_changed`.
 *Source: ADR 0018.*
@@ -119,7 +121,9 @@ Tested by: `test/consultation/consultToolBudget.test.ts`, `test/consultation/con
 <a id="agt-181"></a>**AGT-181** — B runs inside the consultation scope: no memory writes, calendar, choice card,
 follow-up or roster tool and no `consult`; recall and the knowledge graph only with `discreet` and only when B runs
 `members` context memory, bounded by A's audience; no `sessionScope`, so nothing is logged, ingested or promoted, and no
-fast lane; B starts with A's labels; A's request reaches B with restored values; the user id passes only with
+fast lane; B starts with A's labels and gets A's request with restored values, except where
+[AGT-78](#agt-78) narrows the labels or [AGT-92](agent-model-teams.md#agt-92) sends the person's message with the chat's
+labels only; the user id passes only with
 `discreet`; B's clock reads in A's person's zone. After the deadline B gets no tool and its answer is discarded (a
 `failed` contribution). Disclosure: `existence` posts the kernel's fixed text as B's message; `none` asks B again with
 no tool and no memory, so withheld and absent look alike; `redacted` without a shield on B's run falls back to
@@ -250,8 +254,9 @@ narrowed, and its writes through a lead that recalled stay refused.
 <a id="agt-182"></a>**AGT-182** — A turn's own context label is keyed `<channelType>:<chat>` with the room as
 readers; a turn without origin that has an owner (web chat, API) is keyed `owner:<userId>` with the owner as its only
 reader. A tool result labels its system (`restricted` where the administrator declared it so). An answer the people
-egress refuses leaves a session row with the question only (`withoutAnswer`); the web chat mirror keeps the replacement
-line as `transcriptAnswer`.
+egress refuses leaves a session row without the answer text, its masked twin and colleague contributions (`withoutAnswer`);
+other fields stay; the web chat mirror stores the
+replacement line (`transcriptAnswer`) as `assistantMessage`.
 *Source: ADR 0019.*
 Tested by: `test/discretion/answerEgress.test.ts` › a web-chat turn (no origin) keeps its owner as its one reader · an answer carrying a narrower room is refused as a whole and never stored
 
