@@ -234,10 +234,13 @@ PLG-128), so the kernel log is where an administrator finds it. Tests: `retiredM
 a call without one is refused (`no_context`). Kinds: agent turn (its helpers, its capability calls,
 draft previews; charged to the agent's envelope); execution scope (a blueprint plugin's process;
 bounded by the scope's deadline and budget); inbound processing (for example transcribing a voice
-message before a turn; outside a turn charged to the channel plugin); admin job (admin-tools
+message before a turn; until routing names an agent the context names the channel plugin (transcription minutes are metered under
+`default`), so the agent's kill switch does not stop it; the instance halt refuses its next call at admission but not a call
+already running (the context has no cancel signal), and its operations are an allowlist (`transcribe`; `embed` and
+`complete` for topic detection) that refuses anything else, not the transcription itself); admin job (admin-tools
 budget, `ADMIN_TOOLS_DAILY_MODEL_CALLS` 20,000 per day); maintenance run (only `embed`,
 `MAINTENANCE_DAILY_MODEL_CALLS` 200,000). "Never posts" is declared per kind (`effects`), not checked
-at run time. Known deviation: see [#2786](https://github.com/byte5ai/idaria/issues/2786). A blueprint plugin's `ctx.llm` runs only under an
+at run time. A blueprint plugin's `ctx.llm` runs only under an
 execution scope (`LlmScopeRequiredError`); a capability plugin's `ctx.llm` runs in the calling turn's
 context and, in a shielded turn, is masked and restored through the turn's privacy handle.
 *Source: ADR 0017; ADR 0165.*
@@ -251,10 +254,13 @@ deviation: see [#2787](https://github.com/byte5ai/idaria/issues/2787).
 <a id="plg-12"></a>**PLG-12** — A non-model plugin's network permission is its manifest targets
 (`permissions.network.outbound`, including `$config.*` hosts), administrator targets (`host_list` in
 allowlist mode) and, optionally, `public-web` with the private-range blocklist, minus every endpoint of
-an installed model provider. It applies to `ctx.http` and to the global `fetch` and `node:http(s)` and
+an installed model provider except `localhost` names and private IP literals (a local model server shares its host with other local
+services, so reaching it is decided by the permission alone and bypasses `ctx.llm`). It applies to `ctx.http` and to the global `fetch` and `node:http(s)` and
 is enforced from boot (`plugin.egress_refused`, reasons `model_provider`, `not_allowed`,
 `private_address`); redirects are checked hop by hop. Packages bundled in the image count as kernel
-code. Known deviation: see [#2788](https://github.com/byte5ai/idaria/issues/2788). Accepted: every model call site must map to a context;
+code. Accepted: the guard is a policy, not a boundary: a bundled copy of `fetch`, `undici` and raw
+`net`/`tls` sockets bypass it, and for `public-web` the global `fetch` and `node:http(s)` check only
+literal private addresses, not what a hostname resolves to (`ctx.http` checks that). Every model call site must map to a context;
 uncovered sites are listed at `GET /api/v1/admin/model-gateway`.
 *Source: ADR 0017.*
 

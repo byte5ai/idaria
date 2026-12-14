@@ -31,8 +31,10 @@ only through `ctx.sql`; kernel tables are unreachable. Setup failure fails the a
 (`no_database`, `postgres_too_old` below PostgreSQL 16, `cannot_create_roles`, `not_isolated`,
 `login_failed`); the plugin never runs with more. A blueprint plugin never gets the shared pool:
 `graphPool` throws `SharedPoolRefusedError` whatever it declares or the administrator granted, and then it
-gets no `ctx.sql` either. An update that moves a blueprint's database needs confirmation. Known
-deviation: see [#2792](https://github.com/byte5ai/idaria/issues/2792).
+gets no `ctx.sql` either. An update that moves a blueprint's database needs confirmation. Accepted: an
+instance without `CREATEROLE` or PostgreSQL 16 cannot run a blueprint plugin with a database, and only the plugin's own prefixed tables, types and routines in `public` (not those
+under another plugin's longer prefix) move into its schema at setup, owned by the migration role and granted to the
+runtime role.
 *Source: ADR 0015; ADR 0166.*
 
 <a id="plg-25"></a>**PLG-25** — Installing a blueprint plugin needs explicit confirmation that a new

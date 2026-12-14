@@ -57,7 +57,8 @@ originator.
 (a recipient computed during the run, a message or mail a tool sends, a contribution to another
 agent, a write to another system) is checked as an egress against the scope. A scoped routine
 delivery is flagged `accessScoped` and never read back as context, and a turn that read a scoped tool
-is stored tail-only, without recall, embedding or entity capture. Known deviation: see [#2782](https://github.com/byte5ai/idaria/issues/2782).
+is stored tail-only, without recall, embedding or entity capture, until recall reads labels (ADR 0424:
+the label guards the live turn, storage keeps scoped results out).
 *Source: ADR 0424 points 9–10.*
 
 <a id="agt-138"></a>**AGT-138** — A scoped tool's result carries the scope as a discretion label (kind

@@ -167,7 +167,8 @@ fixed answers keep the straight-to-notice path.
 key plus the labels of their sources), capability results (source system, grant, principals, field
 classification), messages (chat and members) and contributions of other agents (their
 labels). Label kinds are `context`, `source`, `classification` and `access_scope`. Instructions and
-skills carry no label. Known deviation: see [#2777](https://github.com/byte5ai/idaria/issues/2777).
+skills carry no label. Accepted by the owner: administrator-authored configuration is unlabelled; a
+classification for instructions and skills is not built.
 *Source: ADR 0019; ADR 0424 point 10.*
 
 <a id="agt-74"></a>**AGT-74** — The turn's label set is the union of everything read in the turn;

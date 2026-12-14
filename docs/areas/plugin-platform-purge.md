@@ -108,7 +108,7 @@ unreachable at plan time is listed, skipped and audited and never blocks the era
 
 <a id="plg-114"></a>**PLG-114** — `person_paths` templates have at least two segments, exactly one
 placeholder naming a form, never in the first segment, no `.`, `..` or empty segment, at most 256
-characters; their first segment must be a declared or legacy-owned top-level tree. Known deviation: see [#2813](https://github.com/byte5ai/idaria/issues/2813). Placeholder values of `email`, `aad_object_id`, `principal` and `routing_principal` are
+characters; their first segment must be a declared or legacy-owned top-level tree (else `foreign_tree`); accepted by the owner: person files in per-agent trees stay out of reach. Placeholder values of `email`, `aad_object_id`, `principal` and `routing_principal` are
 lower-cased; a value that is no plain segment (empty, `.`, `..`, `/`, `\`, control characters, over 200
 characters) is skipped. Matching files and subtrees are deleted (delete only); a file holding several
 people is not reachable. Only the kernel's `teams_attachments` declaration names an object key column;

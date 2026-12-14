@@ -49,7 +49,7 @@ authorization server's metadata (RFC 8414) through the discovery client's guarde
 server is the issuer the entry expects and is readable, PKCE `S256` is supported, and a client can be obtained (CIMD
 advertised, or a registration endpoint). A `none` entry is `verified` only when the endpoint advertises no
 protected-resource metadata. Results: `verified`, `mismatch` (the failed checks by name), `unavailable` (metadata not
-readable; retry). Known deviation: see [#2909](https://github.com/byte5ai/idaria/issues/2909).
+readable; retry).
 *Source: ADR 0418.*
 
 <a id="mcp-45"></a>**MCP-45** — A server is created from a catalog entry only after a `verified` check:
@@ -70,8 +70,11 @@ in both `test_tools` and `tools.read`; everything else is refused before anythin
 tested only through discovery; the administrator's Control Center test call is a separate surface. The catalog routes
 (`GET /mcp-catalog`, `GET /mcp-catalog/:catalogId/verify`, `POST /mcp-servers/from-catalog`,
 `POST /mcp-servers/:id/catalog-test`, `PUT /mcp-servers/:id/plugin-only`) sit under `/api/v1/admin` behind the
-session gate and enforce every check, so an API client gets the same refusals as the connect wizard. Known deviation:
-see [#2910](https://github.com/byte5ai/idaria/issues/2910). Accepted by the owner: "reading" is the catalog's statement about a tool, so a test tool the entry
+session gate and enforce every check, so an API client gets the same refusals as the connect wizard. Accepted by the owner: these routes and the
+other admin MCP routes answer errors as `{ error }`, not `{ code, message }`, until one migration moves the whole router family; the
+session gate in front of them still answers `{ code, message }` (`auth.missing`). The public MCP bindings router
+(`/public-mcp-bindings`) mixes shapes: its 401, 500 and 503 answer `{ code, message }`, its 400, 404 and 409
+carry `error` (`invalid_request`, `not_found`, `conflict`), mostly with `code` and `message`. Accepted by the owner: "reading" is the catalog's statement about a tool, so a test tool the entry
 wrongly lists as reading would be called; with the Hub down a connected server cannot be tested through this route.
 *Source: ADR 0418.*
 
