@@ -213,7 +213,7 @@ export function createAdminUsersRouter(deps: AdminUsersDeps): Router {
       }
     }
 
-    // #3004 — a patch that names only values the account already has is not an
+    // A patch that names only values the account already has is not an
     // update: nothing is written, no follow-up runs and no row claims one.
     // Decided from the row read above, so this request never takes credit for
     // a change another request made in between.
@@ -402,7 +402,7 @@ function toPublicUser(u: UserRecord): PublicUser {
 }
 
 /**
- * #3004 — whether the patch names a value the account does not already have.
+ * Whether the patch names a value the account does not already have.
  * Only then does the route write, run its follow-ups and record `user.update`.
  */
 function patchChangesUser(before: UserRecord, patch: UserPatch): boolean {

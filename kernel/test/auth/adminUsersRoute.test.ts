@@ -663,7 +663,7 @@ describe('/api/v1/admin/users router', () => {
     assert.equal(res.status, 200);
   });
 
-  // ── #3004 — a save that changes nothing is not an update ─────────────────
+  // ── a save that changes nothing is not an update ─────────────────────────
   describe('PATCH /:id and values the account already has (#3004)', () => {
     let target: UserRecord;
     function counters() {
