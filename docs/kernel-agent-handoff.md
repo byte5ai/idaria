@@ -9037,7 +9037,7 @@ abgelehnt (Helfer kriegt `Error: hr_red_line_field — field \`wage\``
 - **Kanal-Konto-Links (W35, ADR-0280) — Reste:** (#2324 erledigt, ADR-0302: Origin-Kanaltyp pro
   Plugin geprüft, Links auf deaktivierte Konten gelten nicht); Slack, Discord
   und WhatsApp sollten `CoreApi.channelIdentityLinks` statt reiner Allow-Listen nutzen;
-  Cross-Channel-Memory (`docs/cross-channel-memory.md`) entscheidet, ob ein verknüpftes Konto die
+  Cross-Channel-Memory (RFC nie gebaut, entfernt 2026-12-14) müsste entscheiden, ob ein verknüpftes Konto die
   Memory-Tiers des Web-Kontos sieht.
 - **Agent-Config-Revisionen, Rest (#2315, ADR-0277):** Dashboard-Editoren für Plugins/Bindings
   und die Verfügbarkeits-Sektion senden noch kein `expected_revision` (Server bereit; `GET
@@ -10738,7 +10738,7 @@ Treiber: idaria-ui-Orchestrator deklariert `requires:
 crossChannelChatMemory@1`. Use-Case ist die "S-Bahn → Büro"-
 Continuity (Telegram unterwegs → idaria-ui im Büro nahtlos weiter).
 
-Spec liegt als RFC unter [docs/cross-channel-memory.md](cross-channel-memory.md).
+Das RFC wurde nie gebaut und am 2026-12-14 aus `docs/` entfernt (Git-Historie).
 Kurzfassung:
 
 - Zwei neue Capabilities: `platformIdentity@1` (ChannelUserRef → stabile
