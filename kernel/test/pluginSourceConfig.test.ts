@@ -21,6 +21,7 @@ import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
 import { pluginSourceSeedFromEnv } from '../src/config.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
 import { signIn } from './_helpers/requestIdentity.js';
+import { inMemoryTransaction } from './_helpers/inMemoryTransaction.js';
 
 function freshStore(): {
   store: VaultBackedPluginSourceConfigStore;
@@ -332,7 +333,64 @@ describe('createAdminPluginSourcesRouter', () => {
     assert.ok(!JSON.stringify(audited).includes('sek'), 'token must never be audited');
   });
 
-  it('a failing audit write does not fail the change', async () => {
+  it('ADR 0481: a failing audit write answers 500 and leaves the list, the token and the client as they were', async () => {
+    let stored: unknown = null;
+    const settings = {
+      get: async <T,>(): Promise<T | null> => (stored === null ? null : (JSON.parse(JSON.stringify(stored)) as T)),
+      set: async (_key: string, value: unknown): Promise<void> => {
+        stored = JSON.parse(JSON.stringify(value));
+      },
+    };
+    const vault = new InMemorySecretVault();
+    const own = new VaultBackedPluginSourceConfigStore({
+      settings,
+      vault,
+      transaction: inMemoryTransaction(() => {
+        const was = stored;
+        return () => {
+          stored = was;
+        };
+      }),
+    });
+    await own.add({ name: 'kept', url: 'https://kept.test' });
+    const ownClient = new PluginSourceClient({ sources: [], log: () => {} });
+    const app = express();
+    app.use(express.json());
+    app.use(
+      '/r',
+      createAdminPluginSourcesRouter({
+        store: own,
+        client: ownClient,
+        audit: {
+          record: async () => {
+            throw new Error('audit db down');
+          },
+        },
+      }),
+    );
+    const srv = await listenLoopback(app);
+    const errors = console.error;
+    console.error = () => {};
+    try {
+      const base = `http://127.0.0.1:${String((srv.address() as AddressInfo).port)}/r`;
+      const res = await fetch(base, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: 'x', url: 'https://x.test', token: 'sek' }),
+      });
+      assert.equal(res.status, 500);
+      assert.deepEqual((await own.listPublic()).map((r) => r.name), ['kept']);
+      assert.equal(await vault.get(PLUGIN_SOURCE_VAULT_OWNER, 'x'), undefined, 'the token written before the step is gone');
+      assert.equal((await fetch(`${base}/kept`, { method: 'DELETE' })).status, 500);
+      assert.deepEqual((await own.listPublic()).map((r) => r.name), ['kept']);
+      assert.deepEqual(ownClient.sourceNames(), [], 'the live client was not reloaded');
+    } finally {
+      console.error = errors;
+      await new Promise<void>((r) => srv.close(() => r()));
+    }
+  });
+
+  it('without a database, a failing audit write does not fail the change', async () => {
     const settings = new InMemoryPluginSourceSettings();
     const vault = new InMemorySecretVault();
     const own = new VaultBackedPluginSourceConfigStore({ settings, vault });

@@ -8225,6 +8225,8 @@ async function main(): Promise<void> {
   const pluginSourceConfigStore = new VaultBackedPluginSourceConfigStore({
     settings: pluginSourceSettings,
     vault: secretVault,
+    // ADR 0481 — a source list change commits with its audit row.
+    ...(graphPool ? { transaction: transactionRunner(graphPool) } : {}),
   });
   await seedPluginSourcesOnFirstBoot(
     pluginSourceConfigStore,
