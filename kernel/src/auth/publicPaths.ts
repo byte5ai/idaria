@@ -34,10 +34,10 @@ export const STATIC_PUBLIC_PATHS: readonly RegExp[] = [
   // authenticates itself; the wizard (`POST /api/v1/auth/setup`) with the
   // administrator's setup token (routes/authSetup.ts).
   /^\/api\/v1\/auth(?:\/|$|\?)/,
-  // #3000 — there is deliberately NO `/api/auth` entry any more. No router was
-  // mounted under it, so nothing behind the exemption authenticated itself; a
-  // channel route registered there later would have answered without a session.
-  // The root stays reserved for core in `platform/publicPathGrants.ts`.
+  // There is deliberately NO `/api/auth` entry. No router is mounted under it,
+  // so nothing behind an exemption would authenticate itself, and a channel
+  // route registered there would answer without a session. The root stays
+  // reserved for core in `platform/publicPathGrants.ts`.
   // Spec 005 — kernel OAuth broker callback. The IdP redirects the administrator's
   // browser back here after consent; the session cookie may have lapsed during
   // the round-trip, so the route self-secures via the signed, single-use

@@ -263,8 +263,8 @@ describe('publicPaths — a path off the closed set 401s before routing (#470 C1
     // A first-run prefix no route was ever mounted under used to sit on the
     // closed set. The wizard lives at /api/v1/auth/setup; this one must 401.
     '/api/v1/setup/status',
-    // #3000 — the unversioned auth prefix was exempt although no router is
-    // mounted under it. Sign-in lives at /api/v1/auth; these must 401.
+    // No router is mounted under the unversioned auth prefix. Sign-in lives at
+    // /api/v1/auth; these must 401.
     '/api/auth',
     '/api/auth/callback',
     '/api/auth/login/local?next=%2F',
