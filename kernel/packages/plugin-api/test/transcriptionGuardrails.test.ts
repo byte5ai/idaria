@@ -1,5 +1,6 @@
 import { describe, it, mock } from 'node:test';
 import { strict as assert } from 'node:assert';
+import { getEventListeners } from 'node:events';
 
 import {
   TranscriptionQuotaExceededError,
@@ -294,5 +295,53 @@ describe('withTranscriptionGuardrails', () => {
     for await (const d of service.transcribeStream(emptyAudio())) seen.push((d as { text: string }).text);
     assert.deepEqual(seen, ['d0', 'd1']);
     assert.ok((metered[0] ?? 1) < 1, 'not billed the cap');
+  });
+
+  it('#2836 — a throwing metering sink at the cap still stops the provider and ends the read', async () => {
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      const { provider, state } = scriptedStream([delta('d0'), 'hang']);
+      const service = withTranscriptionGuardrails(provider, {
+        maxCallMinutes: 1,
+        onMinutesMetered: () => {
+          throw new Error('sink down');
+        },
+        now: () => 0,
+      });
+      const it = service.transcribeStream(emptyAudio())[Symbol.asyncIterator]();
+      assert.equal((await it.next()).done, false);
+      const second = it.next();
+      await Promise.resolve();
+      mock.timers.tick(60_000);
+      await assert.rejects(second, /sink down/);
+      assert.equal(state.returned, 1, 'the provider is told to stop');
+      assert.equal(state.signal?.aborted, true);
+    } finally {
+      mock.timers.reset();
+    }
+  });
+
+  it('#2836 — the caller abort listener is removed when a stream ends, and on a synchronous refusal', async () => {
+    const caller = new AbortController();
+    const { provider } = scriptedStream([delta('d0')]);
+    const service = withTranscriptionGuardrails(provider, {});
+    for (let i = 0; i < 3; i++) {
+      for await (const _ of service.transcribeStream(emptyAudio(), { signal: caller.signal })) {
+        // consume
+      }
+    }
+    for await (const _ of service.transcribeStream(emptyAudio(), { signal: caller.signal })) break;
+    assert.equal(getEventListeners(caller.signal, 'abort').length, 0);
+    const refusing = withTranscriptionGuardrails(
+      {
+        ...fakeProvider({}),
+        transcribeStream: () => {
+          throw new Error('refused');
+        },
+      },
+      {},
+    );
+    assert.throws(() => refusing.transcribeStream(emptyAudio(), { signal: caller.signal }), /refused/);
+    assert.equal(getEventListeners(caller.signal, 'abort').length, 0);
   });
 });

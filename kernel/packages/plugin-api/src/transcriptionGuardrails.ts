@@ -119,9 +119,19 @@ export function withTranscriptionGuardrails(
       // `return()` cannot do.
       const controller = new AbortController();
       const callerSignal = effective.signal;
+      const forwardAbort = (): void => controller.abort(callerSignal?.reason);
+      // The forwarding listener is removed on every end of the stream, so a
+      // caller reusing one long-lived signal keeps no state per stream.
+      const detach = (): void => callerSignal?.removeEventListener('abort', forwardAbort);
       if (callerSignal?.aborted === true) controller.abort(callerSignal.reason);
-      else callerSignal?.addEventListener('abort', () => controller.abort(callerSignal.reason), { once: true });
-      const source = inner.transcribeStream(audio, { ...effective, signal: controller.signal });
+      else callerSignal?.addEventListener('abort', forwardAbort, { once: true });
+      let source: AsyncIterable<TranscriptDelta>;
+      try {
+        source = inner.transcribeStream(audio, { ...effective, signal: controller.signal });
+      } catch (err) {
+        detach();
+        throw err;
+      }
 
       async function* metered(): AsyncGenerator<TranscriptDelta> {
         const startedAt = now();
@@ -150,35 +160,56 @@ export function withTranscriptionGuardrails(
         // rather than by courtesy. Long caps are armed in steps below Node's
         // timer limit, never as one oversized delay (which Node fires at 1 ms).
         let timer: ReturnType<typeof setTimeout> | undefined;
-        let capReached: Promise<typeof CAP_REACHED> | undefined;
+        /** Releases the one outstanding read at the cap; bounded state, no reaction per delta. */
+        let wakeAtCap: (() => void) | undefined;
+        /** A metering sink that threw inside the timer, rethrown to the consumer. */
+        let meterError: unknown;
+        let meterFailed = false;
         if (capMs !== undefined) {
-          capReached = new Promise<typeof CAP_REACHED>((resolve) => {
-            const arm = (remainingMs: number): void => {
-              const stepMs = Math.min(remainingMs, MAX_TIMER_DELAY_MS);
-              timer = setTimeout(() => {
-                const left = remainingMs - stepMs;
-                if (left > 0) {
-                  arm(left);
-                  return;
-                }
-                capped = true;
+          const arm = (remainingMs: number): void => {
+            const stepMs = Math.min(remainingMs, MAX_TIMER_DELAY_MS);
+            timer = setTimeout(() => {
+              const left = remainingMs - stepMs;
+              if (left > 0) {
+                arm(left);
+                return;
+              }
+              capped = true;
+              // Cancellation and the pending read's release never depend on
+              // the metering sink: they run first, its failure is kept for
+              // the consumer instead of escaping the timer.
+              stop();
+              try {
                 meterOnce(capMs);
-                stop();
-                resolve(CAP_REACHED);
-              }, stepMs);
-              (timer as { unref?: () => void }).unref?.();
-            };
-            arm(Math.max(0, capMs));
-          });
+              } catch (err) {
+                meterFailed = true;
+                meterError = err;
+              }
+              wakeAtCap?.();
+            }, stepMs);
+            (timer as { unref?: () => void }).unref?.();
+          };
+          arm(Math.max(0, capMs));
         }
+        const endAtCap = (): void => {
+          if (meterFailed) throw meterError;
+        };
         try {
           for (;;) {
-            if (capped) return;
+            if (capped) return endAtCap();
             const pending = iterator.next();
-            const result = capReached ? await Promise.race([pending, capReached]) : await pending;
+            const result =
+              capMs === undefined
+                ? await pending
+                : await new Promise<IteratorResult<TranscriptDelta> | typeof CAP_REACHED>((resolve, reject) => {
+                    wakeAtCap = () => resolve(CAP_REACHED);
+                    pending.then(resolve, reject);
+                  }).finally(() => {
+                    wakeAtCap = undefined;
+                  });
             if (result === CAP_REACHED || capped) {
               pending.catch(() => undefined);
-              return;
+              return endAtCap();
             }
             if (result.done === true) {
               exhausted = true;
@@ -195,6 +226,7 @@ export function withTranscriptionGuardrails(
           }
         } finally {
           if (timer !== undefined) clearTimeout(timer);
+          detach();
           // A consumer that breaks or throws, a provider error: the provider
           // session ends here too, as a `for await` would have ended it.
           if (!exhausted) stop();
