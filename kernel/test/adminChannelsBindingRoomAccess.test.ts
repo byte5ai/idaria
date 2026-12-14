@@ -220,3 +220,58 @@ describe('ADR 0482 · a binding change is one step', () => {
     }
   });
 });
+
+describe('clearing a binding when the registry reload fails', () => {
+  it('ends the room access before the reload, so the failed request leaves no grants a retry cannot find', async () => {
+    let bindings: Array<{ channelType: string; channelKey: string; agentId: string }> = [
+      { channelType: 'teams', channelKey: CHAT, agentId: 'a-mgmt' },
+    ];
+    const calls: string[] = [];
+    const store = {
+      listAgents: async () => [],
+      listChannelBindings: async () => bindings,
+      removeChannelBinding: async (channelType: string, channelKey: string) => {
+        bindings = bindings.filter((b) => !(b.channelType === channelType && b.channelKey === channelKey));
+      },
+      listBots: async () => [],
+    } as unknown as ConfigStore;
+    const app = express();
+    app.use(express.json());
+    app.use((req, _res, next) => {
+      signIn(req, { email: 'marta@example.org' });
+      next();
+    });
+    app.use(
+      '/api/v1/admin/channels',
+      createAdminChannelsRouter({
+        getConfigStore: () => store,
+        getRegistry: () =>
+          ({ reload: async () => { throw new Error('snapshot read failed'); } }) as unknown as AgentRuntimeRegistry,
+        getDirectoryRegistry: () => new ChannelDirectoryRegistry(),
+        roomAccess: () => ({
+          onBound: async () => ({ status: 'granted', covered: 0, notCovered: 0 }),
+          onUnbound: async (_type, chatId, agentId) => {
+            calls.push(`unbound ${chatId} ${agentId}`);
+          },
+        }),
+        transaction: inMemoryTransaction(),
+      }),
+    );
+    const server = await new Promise<Server>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const url = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/api/v1/admin/channels/binding`;
+    try {
+      const cleared = await fetch(url, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ channel_type: 'teams', channel_key: CHAT, agent_slug: null }),
+      });
+      assert.notEqual(cleared.status, 200);
+      assert.deepEqual(bindings, []);
+      assert.deepEqual(calls, [`unbound ${CHAT} a-mgmt`]);
+    } finally {
+      server.close();
+    }
+  });
+});

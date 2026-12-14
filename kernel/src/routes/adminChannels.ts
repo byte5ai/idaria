@@ -309,8 +309,10 @@ export function createAdminChannelsRouter(
             await auditBinding(req, body, existing.agentId, null, tx);
           });
         }
-        await live.registry.reload();
+        // Before the reload: a reload that fails must not leave the room's
+        // grants behind, since a retried clear finds no binding to end them for.
         if (existing) await endBoundRoom(options.roomAccess?.(), req, body.channel_type, body.channel_key, existing.agentId);
+        await live.registry.reload();
         res.json({ ok: true, cleared: !!existing });
         return;
       }
