@@ -37,14 +37,21 @@ async function fakeOllama(width: number | 'fail' | 'hang', hits: { count: number
   return `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
 }
 
-function makeCtx(config: Record<string, unknown>, opts: { maintenance?: boolean } = {}) {
+function makeCtx(config: Record<string, unknown>, opts: { maintenance?: boolean; admissionDelayMs?: number } = {}) {
   const services = new Map<string, unknown>();
   const runs: string[] = [];
+  /** Settles once the maintenance run's work has run (or refused). */
+  const settled: Promise<unknown>[] = [];
   if (opts.maintenance !== false) {
     const maintenance: MaintenanceRunService = {
       run: (name, work) => {
         runs.push(name);
-        return work();
+        const delay = opts.admissionDelayMs ?? 0;
+        const result = delay > 0
+          ? new Promise<void>((resolve) => setTimeout(resolve, delay)).then(() => work())
+          : work();
+        settled.push(Promise.resolve(result).catch(() => undefined));
+        return result;
       },
     };
     services.set('maintenanceRun', maintenance);
@@ -61,7 +68,7 @@ function makeCtx(config: Record<string, unknown>, opts: { maintenance?: boolean 
       },
     },
   } as unknown as PluginContext;
-  return { ctx, services, runs };
+  return { ctx, services, runs, settled };
 }
 
 const published = (services: Map<string, unknown>) =>
@@ -92,6 +99,20 @@ describe('@idaria/embeddings — width probe for an unknown model (#2834)', () =
     assert.ok(Date.now() - started < 7_000, `activation took ${String(Date.now() - started)} ms`);
     assert.ok(services.get('embeddingClient'));
     assert.equal(published(services), undefined);
+    await handle.close();
+  });
+
+  it('sends no request when the maintenance run is admitted after the deadline', { timeout: 9_000 }, async () => {
+    const hits = { count: 0 };
+    const { ctx, services, settled } = makeCtx(
+      { ollama_base_url: await fakeOllama(512, hits), ollama_model: 'custom-embed' },
+      { admissionDelayMs: 5_300 },
+    );
+    const handle = await activate(ctx);
+    assert.equal(published(services), undefined);
+    // The late callback runs after activation has published the fallback.
+    await Promise.all(settled);
+    assert.equal(hits.count, 0);
     await handle.close();
   });
 

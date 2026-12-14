@@ -157,13 +157,18 @@ async function probeDimensions(
   timeoutMs: number,
 ): Promise<number | undefined> {
   const deadlineMs = Math.min(timeoutMs, PROBE_DEADLINE_MS);
+  // One absolute deadline for the run's admission and the request: a run that
+  // is admitted late sends nothing, and the request gets only the time left,
+  // so no probe reaches Ollama after activation has moved on.
+  const deadline = Date.now() + deadlineMs;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const vector = await Promise.race([
       maintenance.run('embedding_width_probe', () => {
+        const remainingMs = deadline - Date.now();
+        if (remainingMs <= 0) throw new Error('probe deadline passed before the request');
         admitModelCall('embed');
-        // The request aborts at the deadline too, so a late answer is not left running.
-        return createEmbeddingClient({ baseUrl, model, timeoutMs: deadlineMs }).embed('dimension probe');
+        return createEmbeddingClient({ baseUrl, model, timeoutMs: remainingMs }).embed('dimension probe');
       }),
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new Error('probe deadline')), deadlineMs);
