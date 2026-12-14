@@ -300,6 +300,7 @@ describe('buildKgHealth — pg pool liveness (#665)', () => {
     const h = buildKgHealth(await reg([{ id: KG_NEON }]), undefined, {
       state: 'dead',
       error: 'Cannot use a pool after calling end on the pool',
+      ended: true,
     });
     assert.equal(h.pool, 'dead');
     // First, not merely present: the capability warnings below it describe what
@@ -312,6 +313,30 @@ describe('buildKgHealth — pg pool liveness (#665)', () => {
       h.warnings[0]?.includes('Cannot use a pool after calling end on the pool'),
       'the underlying error belongs in the payload — it names the cause',
     );
+    assert.ok(
+      h.warnings[0]?.endsWith('restart the instance'),
+      'an ended pool stays broken until the process restarts',
+    );
+  });
+
+  it('does not ask for a restart when the database is only unreachable (#3005)', async () => {
+    for (const error of [
+      'getaddrinfo ENOTFOUND postgres',
+      'pool probe timed out after 1000ms',
+    ]) {
+      const h = buildKgHealth(await reg([{ id: KG_NEON }]), undefined, {
+        state: 'dead',
+        error,
+      });
+      assert.equal(h.pool, 'dead', 'still an outage: /health answers 503 on it');
+      assert.ok(h.warnings[0]?.includes('pg pool is not usable'));
+      assert.ok(h.warnings[0]?.includes(error));
+      assert.ok(
+        !h.warnings[0]?.includes('restart the instance'),
+        'pg reconnects on the next query, a restart buys nothing',
+      );
+      assert.ok(h.warnings[0]?.includes('reconnects by itself'));
+    }
   });
 
   it('reports a live pool without adding noise', async () => {
@@ -368,6 +393,26 @@ describe('probeGraphPool (#665)', () => {
     });
     assert.equal(probe.state, 'dead');
     assert.equal(probe.error, 'Cannot use a pool after calling end on the pool');
+    assert.equal(probe.ended, true);
+  });
+
+  it('marks a pool that is ending as ended even when the error text differs (#3005)', async () => {
+    const probe = await probeGraphPool({
+      ending: true,
+      query: async () => {
+        throw new Error('Connection terminated');
+      },
+    });
+    assert.deepEqual(probe, { state: 'dead', error: 'Connection terminated', ended: true });
+  });
+
+  it('does not mark an unreachable database as an ended pool (#3005)', async () => {
+    const probe = await probeGraphPool({
+      query: async () => {
+        throw new Error('getaddrinfo ENOTFOUND postgres');
+      },
+    });
+    assert.deepEqual(probe, { state: 'dead', error: 'getaddrinfo ENOTFOUND postgres' });
   });
 
   it('skips when there is no pool at all', async () => {
@@ -388,6 +433,7 @@ describe('probeGraphPool (#665)', () => {
     );
     assert.equal(probe.state, 'dead');
     assert.ok(probe.error?.includes('timed out'));
+    assert.equal(probe.ended, undefined, 'a timeout is not an ended pool');
     assert.ok(
       Date.now() - started < 2000,
       'the probe must return on its own timeout, not wait for the query',

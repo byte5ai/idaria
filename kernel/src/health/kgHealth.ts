@@ -102,12 +102,25 @@ export interface PoolProbe {
   state: 'live' | 'dead' | 'skipped';
   /** Failure text, for the warning line. Never surfaced when `live`. */
   error?: string;
+  /**
+   * #3005 — set on a `dead` probe when the pool object itself was ended. Only
+   * that case needs a restart; an unreachable database or a timed-out probe
+   * heals on the next query, because pg opens new connections by itself.
+   * Not part of the `/health` body: it only picks the warning text.
+   */
+  ended?: boolean;
 }
 
 /** Minimal structural view of a pg Pool — avoids a `pg` type import here. */
 interface QueryablePool {
   query(sql: string): Promise<unknown>;
+  /** pg-pool sets these in `end()`; absent on other pool shapes. */
+  ending?: boolean;
+  ended?: boolean;
 }
+
+/** The text pg-pool rejects every query with after `end()` (#665). */
+const POOL_ENDED_ERROR = 'Cannot use a pool after calling end on the pool';
 
 /**
  * Ask the shared pg pool whether it is still usable (#665).
@@ -154,10 +167,13 @@ export async function probeGraphPool(
     ]);
     return { state: 'live' };
   } catch (err) {
-    return {
-      state: 'dead',
-      error: err instanceof Error ? err.message : String(err),
-    };
+    const error = err instanceof Error ? err.message : String(err);
+    // #3005 — both signals, because either alone can miss: the flags are pg-pool
+    // internals a wrapper may hide, and a timeout carries no pg error text.
+    const p = pool as QueryablePool;
+    const ended =
+      p.ending === true || p.ended === true || error.includes(POOL_ENDED_ERROR);
+    return ended ? { state: 'dead', error, ended } : { state: 'dead', error };
   } finally {
     if (timer !== undefined) clearTimeout(timer);
   }
@@ -283,10 +299,16 @@ export function buildKgHealth(
   const pool: KgHealth['pool'] =
     backend === 'neon' ? (poolProbe?.state ?? 'skipped') : 'skipped';
   if (pool === 'dead') {
+    // #3005 — the advice follows the cause. An ended pool stays broken until
+    // the process restarts; an unreachable database does not, and telling an
+    // operator (or a monitoring rule) to restart then costs a restart for nothing.
+    const detail = poolProbe?.error ? ` (${poolProbe.error})` : '';
+    const outage =
+      'the process shares one pool across ~40 subsystems, so this is an outage, not a degradation';
     warnings.unshift(
-      `knowledge-graph pg pool is not usable${
-        poolProbe?.error ? ` (${poolProbe.error})` : ''
-      } — the process shares one pool across ~40 subsystems, so this is an outage, not a degradation; restart the instance`,
+      poolProbe?.ended
+        ? `knowledge-graph pg pool is not usable${detail} — ${outage}; restart the instance`
+        : `knowledge-graph pg pool is not usable: the database did not answer${detail} — ${outage}; no restart is needed, the kernel reconnects by itself once the database is reachable again`,
     );
   }
 
