@@ -147,8 +147,6 @@ export function createAdminUsersRouter(deps: AdminUsersDeps): Router {
       password?: unknown;
       display_name?: unknown;
     };
-    // Refuse what create cannot apply, as PATCH does: a body
-    // with `role` or `status` must not answer 201 for an active administrator.
     const unknown = Object.keys(body).filter((k) => !CREATABLE_FIELDS.has(k));
     if (unknown.length > 0) {
       res.status(400).json({
@@ -400,7 +398,6 @@ function toPublicUser(u: UserRecord): PublicUser {
   };
 }
 
-/** The fields POST accepts; anything else is refused, never dropped. */
 const CREATABLE_FIELDS: ReadonlySet<string> = new Set(['email', 'password', 'display_name']);
 /** The fields PATCH accepts; anything else is refused, never dropped (#1314). */
 const PATCHABLE_FIELDS: ReadonlySet<string> = new Set(['display_name', 'status', 'role']);
