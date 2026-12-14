@@ -130,6 +130,14 @@ describe('LocalPasswordProvider.verify', () => {
     }
   });
 
+  it('signs in an existing account whose address has a dotless domain', async () => {
+    const store = new InMemoryUserStore();
+    await store.addLocalUser({ email: 'admin@localhost', plainPassword: 'correct-pass-1' });
+    const r = await provider(store).verify({ email: 'admin@localhost', password: 'correct-pass-1' });
+    assert.equal(r.outcome, 'success');
+    assert.equal(store.logins, 1);
+  });
+
   it('rejects wrong password with invalid_credentials', async () => {
     const store = new InMemoryUserStore();
     await store.addLocalUser({
