@@ -365,7 +365,7 @@ export function createFieldClassificationRoutes(deps: FieldClassificationRouteDe
 
   /**
    * ADR 0481 — one business step: the store writes and the audit rows commit
-   * together. The `non_personal_fields` setting lives in the plugin registry
+   * together. The `non_personal_fields` setting lives in the installed-plugin registry
    * file and stays outside; the callers compensate it when the step fails.
    */
   const runStep: StepRunner = (work) =>
@@ -539,7 +539,7 @@ export function createFieldClassificationRoutes(deps: FieldClassificationRouteDe
       }
 
       // ADR 0481 — the decision rows and the audit row are one step. The
-      // setting (plugin registry file) changed before it; when the step fails
+      // setting (installed-plugin registry file) changed before it; when the step fails
       // the conversion is taken back, unless the setting moved on meanwhile.
       try {
         await runStep(async (tx) => {

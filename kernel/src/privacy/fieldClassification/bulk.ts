@@ -470,7 +470,7 @@ export async function applyConfirmBatch(
   try {
     // ADR 0481 — the batch row, every decision and every audit row are one
     // step: a failure rolls all of them back, and the entries this request
-    // added to the setting (a plugin registry file, outside the step) are
+    // added to the setting (the installed-plugin registry file, outside the step) are
     // taken out again below. No entry without the batch that can undo it.
     outcome = await ctx.runStep(async (tx) => {
       const batchId = await ctx.store.createBulkBatch(
