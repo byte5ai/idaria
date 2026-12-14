@@ -301,7 +301,8 @@ export function buildKgHealth(
   if (pool === 'dead') {
     // #3005 — the advice follows the cause. An ended pool stays broken until
     // the process restarts; an unreachable database does not, and telling an
-    // operator (or a monitoring rule) to restart then costs a restart for nothing.
+    // administrator (or a monitoring rule) to restart then costs a restart for
+    // nothing.
     const detail = poolProbe?.error ? ` (${poolProbe.error})` : '';
     const outage =
       'the process shares one pool across ~40 subsystems, so this is an outage, not a degradation';
