@@ -22,9 +22,9 @@ another?
   ownership; capabilities are optional and feature-detected. Independent release cycles, at the
   cost of a wide contract surface that must stay additive.
 - **B — Channel adapters compiled into the kernel,** one module per platform: no version skew, but
-  lost because every platform SDK and its credential handling would land in the core, against
+  lost because every platform SDK and its credential handling would land in the kernel, against
   [ADR-0014](0014-plugins-are-only-the-delivery-form.md).
-- **C — Channels mount their own HTTP routes and call the orchestrator directly:** least kernel
+- **C — Channels mount their own HTTP routes and call the agent runtime directly:** least kernel
   code, but lost because there is no clean deactivation, no ownership check, and platform shapes
   leak toward agents.
 

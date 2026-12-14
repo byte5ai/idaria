@@ -50,7 +50,7 @@ opening or merging a pull request is an explicit step of a top-level session.
 - 🔴 **Bad (accepted residual):** The commit hook is local and opt-in; a clone that never ran the
   setup script is held only by the server's rules on `main`.
 - 🔴 **Bad (accepted residual):** The constitution has drifted since 2026-05-21 (an old Node
-  version, a retired plugin monorepo, an i18n rule the operator UI's rules override) and still binds
+  version, a retired plugin monorepo, an i18n rule idaria Admin's rules override) and still binds
   as written until someone bumps its version.
 - 🔴 **Bad:** Spec directories mix normative text with dated handoff notes, and two specs share the
   number `005`.

@@ -1,13 +1,14 @@
 # Memory — rules (graph substrate, protected trees, shared-pool state, access verification, topics, objects)
 
 <!-- Part 1 of the memory spec; the parts are memory.md and the files memory-*.md beside it. Paths are relative to
-`middleware/` unless they name another top folder. -->
+`kernel/` unless they name another top folder. -->
 
 **Code:** `packages/harness-knowledge-graph-neon`, `packages/harness-knowledge-graph-inmemory`,
-`…/harness-orchestrator/src/registry/{scopedMemoryStore,reloadBus}.ts`, `…/harness-orchestrator/src/orchestratorMemoryNamespacer.ts`,
-`…/harness-orchestrator-extras/src/topicClustering.ts`, `src/platform/{attachmentStore,filesystemObjectStore}.ts`, `test/memoryAccess/`
+`…/harness-agent-runtime/src/registry/{scopedMemoryStore,reloadBus}.ts`, `…/harness-agent-runtime/src/agentMemoryNamespacer.ts`,
+`…/harness-agent-runtime-extras/src/topicClustering.ts`, `src/platform/{attachmentStore,filesystemObjectStore}.ts`, `test/memoryAccess/`
 **Decisions:** [ADR-0004](../adr/0004-knowledge-graph-as-memory-substrate.md) knowledge graph as memory substrate, [ADR-0034](../adr/0034-no-session-state-behind-a-transaction-pooler.md) no session
-state on the shared pool, [ADR-0115](../adr/0115-binary-objects-in-an-optional-s3-compatible-store.md) binary objects in an optional store
+state on the shared pool, [ADR-0115](../adr/0115-binary-objects-in-an-optional-s3-compatible-store.md) binary objects in an optional store,
+[ADR-0478](../adr/0478-the-code-that-runs-an-agents-turns-is-the-agent-runtime.md) agent runtime in code
 
 ## The graph substrate
 
@@ -31,7 +32,7 @@ reads. Other top-level `_*` trees (such as `_brand`) keep their grant: writable 
 *Source: ADR 0033.*
 
 <a id="mem-3"></a>**MEM-3** — The memory namespacer refuses `delete` and `rename` of a bound root (`/memories`; `~team`,
-`~agent` in context turns) and anywhere in a plugin's storage tree (`/memories/orchestrators/<slug>/plugins/…`), also as
+`~agent` in context turns) and anywhere in a plugin's storage tree (`/memories/private/<slug>/plugins/…`), also as
 rename target, with or without a shield; the model sees an ordinary `Error: …` result. Only `MEMORY_SEED_DIR` (default
 `./seed/memory`), written on the root store at boot and on a re-seed purge, creates rules; `_rules` is read-only for
 agents. The durable-rules hook no longer fires from chat (the scoped store refuses the write first); seeded rules reach
@@ -67,14 +68,14 @@ with a unique canary) and a hand-written oracle `expected(viewer, mode, item)`, 
 names its source document, and a row no document decides is tagged `pinned, not decided`. For every viewer and mode the
 store's search with a real turn's options must equal the oracle item for item, on both graph backends, re-splitting
 batches that hit the read cap. Every viewer runs one real turn per mode (`off`, `enforce`, `enforce-strict`, `members`)
-through `buildOrchestratorForAgent`, only the model scripted, touching every entry point (recall, paths, graph queries, a
+through `buildAgentRuntime`, only the model scripted, touching every entry point (recall, paths, graph queries, a
 probe plugin, process tools, and `plugin-service` in all modes and once outside a turn); a forbidden canary reaching the
 model or client fails; every entry point has a positive control. The HTTP sweep covers the topics and duplicates routes.
 *Source: ADR 0039; ADR 0044; ADR 0045.*
 
 <a id="mem-7"></a>**MEM-7** — Known leaks are `todo` tests naming their issue, listed once in `KNOWN_LEAKS`; they report
 every run and do not block CI; the same sighting elsewhere fails; a fix removes the entry. A test PR records a leak and
-fixes nothing; the oracle is updated with every access-rule change. Accepted: admin, operator and `/api/dev/*` routes,
+fixes nothing; the oracle is updated with every access-rule change. Accepted: admin (`/api/admin`, `/api/v1/admin`) and `/api/dev/*` routes,
 skill-bound tools and the purge preview and promote routes are not swept.
 *Source: ADR 0039.*
 
@@ -88,7 +89,7 @@ with one Privacy Shield run per set; ownerless entries get no topic. `list(viewe
 /api/v1/admin/topics` passes the session user (`401 auth.required` without); the detail route reads through
 `getMemorableKnowledge(id, viewer)` and must agree with `list` for every viewer. `GET /api/dev/graph/topics` takes no
 viewer; `POST /api/v1/admin/topics/recluster` is open to every signed-in account. Accepted: different owner sets never
-share a topic; one query per topic; deleting a memory hides its topic until a re-cluster; old mixed topics stay hidden by
+share a topic; one query per topic; deleting a memory entry hides its topic until a re-cluster; old mixed topics stay hidden by
 the read gate.
 *Source: ADR 0045.*
 
@@ -107,3 +108,16 @@ The filesystem fallback stores an object under the SHA-256 of its key, temp file
 outlive objects after 90 days; objects not deleted by their consumer go only at expiry, and the memory purge does not
 touch the bucket; the filesystem fallback has no expiry and is not shared between instances.
 *Source: ADR 0115; ADR 0425; ADR 0446.*
+
+## Code names
+
+<a id="mem-42"></a>**MEM-42** — An agent's private memory tree is `/memories/private/<slug>/…`, its scope
+`private:<slug>:*` (`AgentMemoryNamespacer`); the former tree `/memories/orchestrators/<slug>` is not read. Core
+migration `0162_agent_runtime_names.sql` moves `memory_files.virtual_path` and, with it,
+`discretion_labels.subject_id` of `memory_file` labels (a label is keyed by its file's path; a label left behind
+would leave the moved file unlabelled). It is a no-op without the memory table, never overwrites a file that
+already exists under the new path (it stops and names it), and is idempotent. Not rewritten: `turn_receipts`,
+`audit_checkpoints`, `audit_stream_heads`. Accepted: no rollback (an older kernel does not read the new tree; the
+way back is the statement in the migration header or the snapshot); a file-based memory store is not migrated.
+Tested by: `test/agentRuntimeRenameMigration.pg.test.ts` › is a no-op on an instance without the memory store table · moves files and their labels, keeps everything else, and is idempotent · never overwrites a file that already exists under the new path
+*Source: ADR 0478.*

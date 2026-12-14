@@ -2,20 +2,20 @@
 
 <!-- Part 6 of the memory spec; see memory.md for the parts. -->
 
-**Code:** `packages/harness-knowledge-graph-neon/src/neonKnowledgeGraph.ts`, `…/harness-orchestrator/src/{graphNodeAccess,knowledgeGraphTool,turnAudience,sessionLogger}.ts`,
-`…/harness-orchestrator/src/tools/processMemoryTool.ts`, `…/harness-orchestrator-extras/src/{contextRetriever,promotion,bulkPromotion,mergeCandidateDetector,inconsistencyDetector}.ts`,
+**Code:** `packages/harness-knowledge-graph-neon/src/neonKnowledgeGraph.ts`, `…/harness-agent-runtime/src/{graphNodeAccess,knowledgeGraphTool,turnAudience,sessionLogger}.ts`,
+`…/harness-agent-runtime/src/tools/processMemoryTool.ts`, `…/harness-agent-runtime-extras/src/{contextRetriever,promotion,bulkPromotion,mergeCandidateDetector,inconsistencyDetector}.ts`,
 `packages/harness-knowledge-graph-neon/src/gateReevaluation.ts`
 
 ## The recall boundary
 
-<a id="mem-34"></a>**MEM-34** — In every context-memory mode a turn sees its own agent's memory plus memories other agents
+<a id="mem-34"></a>**MEM-34** — In every context-memory mode a turn sees its own agent's memory plus memory entries other agents
 shared (`team` or `public`; no visibility counts as `team`), and only what the people reading may see: a private or
-`shared:<x>` memory never reaches a turn read by a non-owner, nor a context-bound `enforce-strict` turn; a restricted room
+`shared:<x>` memory entry never reaches a turn read by a non-owner, nor a context-bound `enforce-strict` turn; a restricted room
 passes `sharedOnly` on every curated-memory leg, the durable one included. In `user` mode (`off`, `enforce`) session reads
-of the turn's own conversation return it in full, elsewhere only turns the turn's user sent; turn search and semantic
+of the turn's own chat return it in full, elsewhere only turns the turn's user sent; turn search and semantic
 search stay limited to the user's turns. The graph tool and plugin search read through the boundary; sessions through
 `getSession(scope, { userId })`. `graphNodeAccess.ts` makes one admit decision per node kind (turns and sessions through
-the session read, tail-only and, under a shield, unprotected turns kept out of other conversations; memorable knowledge by
+the session read, tail-only and, under a shield, unprotected turns kept out of other chats; memorable knowledge by
 mode; entities global only in `off` and `enforce`; plans only the own agent's in `off` and `enforce`; a fact only if every
 source turn is visible; a `User` node only the viewer's; ownerless nodes dropped); `getNeighbors` inside a turn and the
 `kg_graph`/`kg_insert` walk go through it, starting from the turn's own recall hits. Process tools read only this agent's
@@ -67,7 +67,7 @@ copies the older wins); its `systemActor` changes only the audit. Deleting an en
 merge pairs (`closed_reason: 'memory_deleted'`); a resolution keeping a missing side is `409 …keeper_missing` before any
 delete. The contradiction judge gets 500 output tokens; a lost verdict leaves the entry unchecked and counted, never-tried
 entries go first, and after 3 lost passes it is marked `verdict_lost`. Accepted: paraphrased auto-saved duplicates below
-0.98 wait for an operator.
+0.98 wait for an administrator.
 *Source: ADR 0190; ADR 0263.*
 
 ## Tail-only turns
@@ -76,9 +76,9 @@ entries go first, and after 3 lost passes it is marked `verdict_lost`. Accepted:
 [PRV-28](privacy-tools.md#prv-28)) gets no embedding and no entity anchors, is left out of cross-session recall
 (`searchTurns`, `searchTurnsByEmbedding`, `findEntityCapturedTurns`) and is never picked by live or bulk promotion; every
 graph backend honours it. Known deviation: see [#2876](https://github.com/byte5ai/idaria/issues/2876). A session summary over tail-only turns is written
-tail-only; `query_knowledge_graph` leaves tail-only turns out when it reads another conversation (`session_summary`,
-`list_sessions`, `stats`), the own conversation reads in full. Bulk promotion is not gated by the current switch (an
-explicit operator act; it skips `tailOnly` turns, and turns written while on stay eligible). Outside the switch: the
+tail-only; `query_knowledge_graph` leaves tail-only turns out when it reads another chat (`session_summary`,
+`list_sessions`, `stats`), the own chat reads in full. Bulk promotion is not gated by the current switch (an
+explicit administrator act; it skips `tailOnly` turns, and turns written while on stay eligible). Outside the switch: the
 `/memories/sessions` transcript (a tail-only row is still written), save-as-memory and manual saves, the agent's `memory`
 tool, plugins writing through their bounded services. Migration 0145 adds `agents.auto_memory` idempotently.
 *Source: ADR 0428.*
@@ -88,13 +88,13 @@ tool, plugins writing through their bounded services. Migration 0145 adds `agent
 <a id="mem-39"></a>**MEM-39** — Turn records: what colleagues contributed to a turn is kept as
 `TurnIngest.colleagueContributions` (`{ speaker, text? }`) on the turn node's properties, written only when set; it is not
 in `assistantAnswer`, so not in the embedding, full-text index, fact extraction, briefing, transcript or web chat mirror;
-only the kernel's context tail of the same conversation reads it back, and bounded plugin reads return a turn without it;
-the capture filter strips `<private>` blocks from it. Accepted: operator dev graph routes return turn nodes whole.
+only the kernel's context tail of the same chat reads it back, and bounded plugin reads return a turn without it;
+the capture filter strips `<private>` blocks from it. Accepted: the administrator's dev graph routes return turn nodes whole.
 Identity links in the graph: `linkChannelIdentity` (kernel-only, both backends) moves the `ChannelIdentity` to the
 account's user cluster (that of `web:<users.id>`, with the AAD object id for an Entra account; for a directory person the
 cluster of their Teams identity) and stores `linkedUserId` or `linkedDirectoryPersonId`, `linkedBy`, `linkedAt`; unlink
 gives a fresh one-to-one cluster (`not_linked` without a link); nothing the identity wrote moves; the user purge removes
-linked identities with the cluster. Memories, chats and datasets belong to the user cluster; a directory person is an
+linked identities with the cluster. Memory entries, chats and datasets belong to the user cluster; a directory person is an
 attribute of the cluster holding their Teams identity, never an owner. Embedding gate: every read of the gate's approved
 client, verdict or epoch first checks the registry still publishes that client; if not it withdraws in one synchronous
 block (no client, new epoch, writes off, backfill stood down) and re-evaluates; an embed failing after the epoch moved

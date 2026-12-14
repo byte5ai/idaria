@@ -9,7 +9,7 @@
 
 Until 2026-12-09 every push to `main` ran the release workflow, which cut a release whenever a
 `feat` or `fix` commit had landed since the last tag. With several people and parallel agent
-sessions landing pull requests, every merge became a release: operators were offered a new version
+sessions landing pull requests, every merge became a release: administrators were offered a new version
 in the update check after nearly every merge, and the timing followed whoever merged last. When a
 release goes out is a product decision. Who makes it, and how is it triggered without giving up
 what ADR-0158 secures: tag only, version from Conventional Commits, notes by construction, no
@@ -46,7 +46,7 @@ images. The list of who may release is the same code-owner list whose approval l
 
 ## Consequences
 
-- 🟢 **Good:** A code owner decides when operators are offered a new version, and several merged
+- 🟢 **Good:** A code owner decides when administrators are offered a new version, and several merged
   changes go out together.
 - 🟢 **Good:** Nothing else in the pipeline moves; the run that tags still writes the notes and
   builds the artifacts.

@@ -5,9 +5,9 @@
 
 version: 2
 updates:
-  # Middleware (root npm + 17 workspace packages share one lockfile)
+  # Kernel (root npm + 17 workspace packages share one lockfile)
   - package-ecosystem: 'npm'
-    directory: '/middleware'
+    directory: '/kernel'
     schedule:
       interval: 'weekly'
       day: 'monday'
@@ -16,7 +16,7 @@ updates:
     open-pull-requests-limit: 5
     labels: ['deps', 'middleware']
     commit-message:
-      prefix: 'chore(deps,middleware)'
+      prefix: 'chore(deps,kernel)'
       include: 'scope'
     groups:
       # Patch+minor bumps in dev-tooling get bundled — review fatigue
@@ -25,7 +25,7 @@ updates:
         applies-to: 'version-updates'
         dependency-type: 'development'
         update-types: ['patch', 'minor']
-      # Production deps in middleware get individual PRs so the
+      # Production deps in kernel get individual PRs so the
       # blast-radius per merge is bounded.
       runtime-patches:
         applies-to: 'version-updates'
@@ -43,7 +43,7 @@ updates:
       # typescript 7.x is the Go-native compiler rewrite (tsgo), a breaking
       # architectural change, not a routine semver bump. (The operator UI,
       # now in byte5ai/idaria-admin, carries the same ignore.) Without it the bot
-      # re-raises a TS7 bump against /middleware every Monday (PR #595, which
+      # re-raises a TS7 bump against /kernel every Monday (PR #595, which
       # died at `npm ci` because typescript-eslint's peer caps at <6.1.0).
       - dependency-name: 'typescript'
         update-types: ['version-update:semver-major']
@@ -81,7 +81,7 @@ updates:
       # @types/node tracks the desktop's runtime, which is Electron's embedded
       # Node (24 for Electron 44), not the Node 22 of the server image: it moves
       # together with the Electron major that moves Node. typescript 7.x is the
-      # Go-native rewrite (see /middleware).
+      # Go-native rewrite (see /kernel).
       - dependency-name: '@types/node'
         update-types: ['version-update:semver-major']
       - dependency-name: 'typescript'
@@ -114,17 +114,17 @@ updates:
     commit-message:
       prefix: 'chore(deps,docker)'
     ignore:
-      # Stay on Node 22 LTS: the middleware ABI guard (check-node-version.mjs)
+      # Stay on Node 22 LTS: the kernel ABI guard (check-node-version.mjs)
       # hard-pins NODE_MODULE_VERSION 127 for better-sqlite3, so a major Node
       # bump silently breaks the native binary. Major Node moves are a
       # deliberate migration, not a weekly bot PR — 22.x patch/minor still flow.
       - dependency-name: 'node'
         update-types: ['version-update:semver-major']
-  # Updater sidecar (middleware/sidecars/updater/Dockerfile) — the one
+  # Updater sidecar (kernel/sidecars/updater/Dockerfile) — the one
   # container that can replace every other container. Its node:http control
   # plane needs Node security releases as fast as the main images do.
   - package-ecosystem: 'docker'
-    directory: '/middleware/sidecars/updater'
+    directory: '/kernel/sidecars/updater'
     schedule:
       interval: 'weekly'
       day: 'monday'
@@ -135,7 +135,7 @@ updates:
     commit-message:
       prefix: 'chore(deps,docker,updater)'
     ignore:
-      # Same Node 22 line as the middleware image; major Node bumps are a
+      # Same Node 22 line as the kernel image; major Node bumps are a
       # deliberate migration, not a weekly bot PR.
       - dependency-name: 'node'
         update-types: ['version-update:semver-major']

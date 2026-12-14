@@ -243,7 +243,7 @@ export function registerIpc(deps: IpcDeps): void {
       // Persist the provider key (encrypted) BEFORE writing setup, so a crash
       // between the two never leaves "configured" without a usable key. A
       // subscription setup has no key to persist: the kernel boots without one
-      // (both provider vars are optional in the middleware config schema and
+      // (both provider vars are optional in the kernel config schema and
       // `/health` never reads them), and the CLI login is connected after boot.
       if (requiresApiKey(config.provider)) {
         setProviderKey(PROVIDER_ENV[config.provider], config.apiKey.trim());
@@ -331,8 +331,8 @@ const MAX_PROBE_BODY_BYTES = 64 * 1024;
  * other outcome is surfaced as a soft error so the user can still proceed
  * offline if they insist.
  *
- * PRE-BOOT TWIN of `middleware/src/platform/providerCredentialVerifier.ts`. This
- * runs in the Electron main process before the middleware exists, so it cannot
+ * PRE-BOOT TWIN of `kernel/src/platform/providerCredentialVerifier.ts`. This
+ * runs in the Electron main process before the kernel exists, so it cannot
  * import that module (separate builds — sharing it would need a new package).
  * The two are therefore deliberately kept identical in behaviour: same
  * endpoints, same headers, same 10 s timeout, the same refusal to follow a

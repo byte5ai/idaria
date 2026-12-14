@@ -68,7 +68,7 @@ concurrent publishes can close a cycle (the run-time check stops it); the rate b
 
 <a id="con-26"></a>**CON-26** — A follow-up is an unattended run with trigger kind `workflow` and inherits nothing: it runs the
 active version of its own workflow, its agent steps as their configured agents, human steps resolve their own principals,
-action steps run in the operator trust class; the first run's starter, responders and conversation are not part of it,
+action steps run in the administrator trust class; the first run's starter, responders and chat are not part of it,
 and `sourceRun` names no person. A workflow decides what may start it (the trigger sits in the target). `triggerSource` =
 `{ sourceRunId, sourceWorkflowId, sourceWorkflowSlug, outcome, triggerId, depth, chain, origin, targetWorkflowId }`,
 written by the kernel only. Sticky channel origin: when the ending run was started by a channel event or carries an
@@ -85,10 +85,10 @@ anything else or nothing leaves its key out, logged; nothing is truncated. `tran
 refused (publish `invalid_workflow_trigger`; at run time left out and logged). A path into an agent step's result is
 allowed for a source run with a label record (the follow-up inherits its labels, [CON-30](conductor-labels.md#con-30)); for
 a source run without one it is refused at run time against the version that run ran on. A mapped value must carry no
-personal data (the operator's contract; the kernel checks shape and size); person fields of typed results are not in the
+personal data (the administrator's contract; the kernel checks shape and size); person fields of typed results are not in the
 context and cannot be mapped. `filter` may test any path, agent output included; it reads, it does not copy. Known
 deviation: see [#2891](https://github.com/byte5ai/idaria/issues/2891). Accepted: a filter leaks one bit per ending run; a `pass` value is as clean as the
-operator's mapping (reached only by retention and the user purge); the kernel does not check action output that echoes
+administrator's mapping (reached only by retention and the user purge); the kernel does not check action output that echoes
 agent output.
 *Source: ADR 0435; ADR 0438 (item 4).*
 

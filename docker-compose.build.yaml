@@ -1,4 +1,4 @@
-# Overlay: build middleware + web-ui from source instead of pulling images.
+# Overlay: build kernel + web-ui from source instead of pulling images.
 #
 # For contributors / anyone hacking on the kernel or admin UI. Compose still
 # tags the result under the GHCR image name from docker-compose.yaml, but

@@ -2,11 +2,11 @@
 
 <!-- Part 5 of the plugin-platform spec; see plugin-platform.md for the list of parts. -->
 
-**Code:** `…/harness-orchestrator/src/kernelTurnIdentity.ts`, `…/turnContext.ts`, `…/actingAgent.ts`,
-`…/kernelBuilt.ts`, `…/bootHandles.ts`, `…/unattendedWork.ts`, `middleware/src/channels/turnOriginGuard.ts`,
-`middleware/src/channels/handedTurn.ts`, `middleware/src/channels/scopedCoreApi.ts`,
-`middleware/src/platform/bootHandles.ts`, `middleware/src/platform/toolInvokeGate.ts`,
-`middleware/test/kernelStateBootHandles.test.ts`, `middleware/test/kernelBuiltRefusal.test.ts`
+**Code:** `…/harness-agent-runtime/src/kernelTurnIdentity.ts`, `…/turnContext.ts`, `…/actingAgent.ts`,
+`…/kernelBuilt.ts`, `…/bootHandles.ts`, `…/unattendedWork.ts`, `kernel/src/channels/turnOriginGuard.ts`,
+`kernel/src/channels/handedTurn.ts`, `kernel/src/channels/scopedCoreApi.ts`,
+`kernel/src/platform/bootHandles.ts`, `kernel/src/platform/toolInvokeGate.ts`,
+`kernel/test/kernelStateBootHandles.test.ts`, `kernel/test/kernelBuiltRefusal.test.ts`
 **Decisions:** [ADR-0409](../adr/0409-a-turns-identity-is-the-kernels.md) a turn's identity is the
 kernel's, [ADR-0411](../adr/0411-plugins-run-in-the-kernel-process-until-the-hub-opens-to-third-parties.md)
 plugins run in the kernel process
@@ -17,7 +17,7 @@ plugins run in the kernel process
 acting-agent identity are kernel code only, in no published package or service. A handler reached
 through `ctx.tools.invoke` runs for the agent the grant decision ran it for, in the kernel's record and
 the turn scope alike: a named agent runs as acting agent with its slug and no person; a call on the
-plugin's own account (declared dependency, operator grant, a named agent unknown or without slug) runs
+plugin's own account (declared dependency, administrator grant, a named agent unknown or without slug) runs
 outside every agent turn and acting scope with the identity fields removed (`runForNoAgent`); otherwise
 the acting agent or agent turn. Grant and identity never name two agents. `NativeToolCallContext` is not
 rebuilt there; the scope's identity fields are.
@@ -40,7 +40,7 @@ while its stream runs, the sender of the turn the kernel's dispatcher handed out
 none; a replaced or dropped user is a `[security-audit]` line. A plugin-stated turn
 (`chatAgent@1`, `CoreApi.handleTurnStream`) runs in the caller's scope minus its identity fields
 (`agentSlug`, `userId`, `resolvedIdariaUserId`, `accountUserId`, `mcpUserKey`); other fields pass.
-`agentEnvelope@1` gives a system module the guarded `chatAgent@1` facade, so these rules apply there.
+`agentEnvelope@1` gives a system function the guarded `chatAgent@1` facade, so these rules apply there.
 `fastLaneCall` is never taken from a plugin: its only producer is the kernel's fast-lane wrapper, and a
 stated one is dropped with a `[security-audit]` line.
 *Source: ADR 0409 items 4–5, 7.*
@@ -71,7 +71,7 @@ fails closed silently.
 <a id="plg-71"></a>**PLG-71** — Every writer of state a kernel decision reads is a one-time boot handle:
 the installer returns the writer once and throws on a second call, and no installer is in the package
 index (which keeps readers such as `currentConsultation`, `isConsultationRunOf`, `currentEngineTurn`,
-`currentToolCallContext`, `installedPrincipalRoles`, `getArchetype`, `cliProfileDir`). `src/index.ts`
+`currentToolCallContext`, `installedPrincipalGroups`, `getBlueprint`, `cliProfileDir`). `src/index.ts`
 takes the kernel's handles at module load through `src/platform/bootHandles.ts`, before `main()` loads
 any uploaded plugin; an earlier take fails the boot. A writer with several holders hands itself out
 through `consumerHandles`: each holder takes its named slot once when its module loads (package holders
@@ -99,12 +99,12 @@ constructible for everything that writes no kernel state. A kernel-built holder 
 behind a facade. The call-audience and upload-ingest slots held by kernel modules are not yet checked.
 *Source: ADR 0447 items 1–5.*
 
-<a id="plg-73"></a>**PLG-73** — Kernel modules under `middleware/src` follow the same rule: the
+<a id="plg-73"></a>**PLG-73** — Kernel modules under `kernel/src` follow the same rule: the
 access-scope answers (`installAccessScopeAnswers()`) and the plugin egress guard (whose installer returns
 `{ apply, reset }`) are one-time handles. No production module exports a reset or replacement of state a
 kernel decision reads (MCP grant policy, egress guard, access-scope answers, pending MCP input store,
 model gateway); such a function is a member of the handle's writer. Resets of counters, log folds and
-caches, injection seams of operator actions and resets that only remove state stay exported; every
+caches, injection seams of administrator actions and resets that only remove state stay exported; every
 `reset…`, `…ForTests`, `__set…`, `__reset…` export is sorted into one class, and an unsorted one fails
 `kernelStateBootHandles.test.ts`. That test reads which modules `src/index.ts` loads statically from the
 emitted JavaScript with the compiler's import scanner and asserts the marker handle is taken and not

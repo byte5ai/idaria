@@ -2,11 +2,11 @@
 
 <!-- Part 8 of the auth spec; see auth.md for the list of parts and the "Tested by" form. -->
 
-**Code:** `middleware/src/auth/publicPaths.ts`, `middleware/src/routes/adminTokenMount.ts`, `middleware/src/accessScopes`,
-`…/plugin-api/src/accessScopes.ts`, `…/harness-orchestrator/src/{toolAccessScope,turnCallAudience}.ts`,
-`middleware/src/issues/operatorGithubStore.ts`; CRM writes in `byte5ai/idaria-integration-odoo` (`src/crm/`)
+**Code:** `kernel/src/auth/publicPaths.ts`, `kernel/src/routes/adminTokenMount.ts`, `kernel/src/accessScopes`,
+`…/plugin-api/src/accessScopes.ts`, `…/harness-agent-runtime/src/{toolAccessScope,turnCallAudience}.ts`,
+`kernel/src/issues/adminGithubStore.ts`; CRM writes in `byte5ai/idaria-integration-odoo` (`src/crm/`)
 **Decisions:** [ADR-0424](../adr/0424-a-plugin-declares-access-scopes-the-operator-binds-them-to-people-and-groups.md) access scopes, [ADR-0421](../adr/REDIRECTS.md#0421) CRM writes,
-[ADR-0014](../adr/0014-plugins-are-only-the-delivery-form.md) credentials stay in the vault
+[ADR-0014](../adr/0014-plugins-are-only-the-delivery-form.md) secrets stay in the vault
 
 ## The /api gate
 
@@ -14,15 +14,15 @@
 answers; routers with their own `requireAuth` are defence in depth. Only the public-path mount (plugin grants,
 [PLG-47](plugin-platform-access.md#plg-47)) and the `ADMIN_TOKEN` surface sit before it: `mountAdminTokenSurface`
 claims only `/api/admin` requests that present a bearer, audits first, and leaves every other request to the session
-gate unchanged; it is not a public-path entry. The exemption list `STATIC_PUBLIC_PATHS` is closed and core-owned, each
+gate unchanged; it is not a public-path entry. The exemption list `STATIC_PUBLIC_PATHS` is closed and kernel-owned, each
 entry for a route that authenticates itself: `/api/v1/auth/*` and `/api/auth/*`, the install OAuth callback and the MCP
 OAuth callback (signed single-use `state`), the Bot Framework messaging paths (including the multi-bot Teams spellings),
 the CIMD document, the directory connect routes `/api/v1/directory/connect/(go|mcp)/` (Teams SSO), `POST
 /api/public/v1/chat` and the public MCP endpoint (API key). Known deviation: see [#2849](https://github.com/byte5ai/idaria/issues/2849). `publicPaths()` takes no
 configuration; entries from a shared path constant match exactly, never by a prefix that catches siblings; plugins never
-extend it; `staticPublicPathsClosedSet.test.ts` pins the array. Every ingest route (registry install, package upload,
+extend it; `staticPublicPathsClosedSet.test.ts` pins the array. Every ingest route (source install, package upload,
 Builder, profile import, runtime admin) is session-gated. Accepted: a self-authenticating route under `/api` is 401 until
-core lists it; paths outside `/api` (`/p/…`, `/diagrams`, `/.well-known/…`) are outside the blanket gate and each mount
+the kernel lists it; paths outside `/api` (`/p/…`, `/diagrams`, `/.well-known/…`) are outside the blanket gate and each mount
 states its own.
 *Source: ADR 0105; ADR 0301; ADR 0411.*
 Tested by: `test/auth/staticPublicPathsClosedSet.test.ts` › 401s {path} with no session · answers 401 rather than 404 — the guard runs before routing · holds exactly one entry per core-owned exemption, and no others · does not exempt plugin routes under /p/ · is what the production accessor returns · takes no configuration that could re-open a path
@@ -34,7 +34,7 @@ Tested by: none for the session gate of the other ingest mounts
 
 <a id="aut-50"></a>**AUT-50** — A scope is held as the capability `scope:<plugin id>:<id>`; no wildcard covers it (no
 `scope:*`; `tool:*` does not include it); an API key's scopes and `*` never answer an access scope. A binding names a
-person or a group, never an API key or an agent: a group is a Conductor role `role:<key>` resolved through the holder
+person or a group, never an API key or an agent: a group is a Conductor group `group:<key>` resolved through the member
 registry that awaits and availability use, from a snapshot at most 30 s old, and a partial or unavailable lookup
 confers nothing; a person is named as availability names them, `user:<e-mail>` where a sign-in provider, the directory or
 a channel vouches for the address, else `user:<channel user kind>:<id>`. An administrator holds every scope of every
@@ -42,7 +42,7 @@ plugin, bound or not (a scope the installed manifest does not declare is held by
 admits administrators only; the kernel reports `binding` before `administrator`. Administrators, by keys the kernel
 holds: a `session` route caller always; a `teams-sso` caller when the token's tenant is the instance's Entra sign-in
 tenant, `users` has a row `provider = 'entra'` with `provider_user_id` = the token's `oid`, and that account is active
-and passes the allow-list read against the stored address; a person in a conversation when the turn is a web chat turn
+and passes the allow-list read against the stored address; a person in a chat when the turn is a web chat turn
 and the person is its account, or a Teams participant meeting the same three conditions with the tenant from the
 activity the Teams channel verified; an unattended run's originator when on record as an account that is active and
 passes the allow-list now, or as such a Teams person. So a local-password account is an administrator in the browser and
@@ -53,13 +53,13 @@ may hold a scope through a binding; a Teams participant's `oid` is trusted as fa
 Tested by: `packages/plugin-api/test/accessScopes.test.ts` › round-trips a token, also for a plugin id with a scope and a slash · builds no token for an invalid scope id and reads none from a wildcard
 Tested by: `test/accessScopes/routeAccess.test.ts` › refuses a tenant member who is not bound, with a body that names no scope · admits a member of a bound group, and refuses while the group cannot be read · states a frozen caller: the account, an administrator, every declared scope via administrator · reports a binding before administrator status, and records no use for listing · admits an administrator by Entra object id, and records the use · is not an administrator with {no Entra sign-in on the instance | another tenant | a disabled account | an address off the allow-list | a user store that cannot answer}
 Tested by: `test/accessScopes/webChatSessionAccount.test.ts` › an administrator account holds an unbound scope in its own web chat, though the cluster id differs · (the web chat reader cases and the per-route session account cases)
-Tested by: `test/accessScopes/oneMembershipSource.test.ts` › answers unknown before the first load and for a partial role, member/not_member otherwise · names the sender as routed, others by verified e-mail, else by channel user kind and id
+Tested by: `test/accessScopes/oneMembershipSource.test.ts` › answers unknown before the first load and for a partial group, member/not_member otherwise · names the sender as routed, others by verified e-mail, else by channel user kind and id
 Tested by: `test/accessScopes/consentGrants.test.ts` › refuses an API key, an agent-like id and a malformed principal
 Tested by: `test/accessScopes/callAudienceAndAuthority.test.ts` › makes a Teams participant an administrator only with the verified activity tenant · holds for a bound reader and an administrator account, not for others · does not carry a run for an originator whose account is disabled or off the allow-list · applies the allow-list to an account of any provider but local · ignores a tenant stated on a non-Teams origin · takes a Teams tenant only in its GUID form
 
 <a id="aut-51"></a>**AUT-51** — What a scope narrows today: a scoped `session` route admits every account (each is an
 administrator); a scoped `teams-sso` route admits administrators and bound people and refuses every other tenant member;
-a scoped tool passes in a web chat for its account, in a channel conversation only when every person present is bound or
+a scoped tool passes in a web chat for its account, in a channel chat only when every person present is bound or
 an administrator, in an unattended run only when the originator is (so a routine, workflow or key an account set up
 passes today), and a scoped result later only where every reader of the later answer holds it. A route caller without
 the scope gets `403 access.scope_required` (`{ code, message }`, naming no scope or group), also when a handler lets an
@@ -79,7 +79,7 @@ access for up to 30 s.
 *Source: ADR 0424.*
 Tested by: `test/accessScopes/routeAccess.test.ts` › a scoped session route admits every account and records the administrator use · admits a member the scope is bound to directly, under the directory mail address · names nobody the directory lists as deprovisioned, so no binding holds · never matches a binding against the token sign-in name: no directory source, no principal
 Tested by: `test/accessScopes/toolCheckPoint.test.ts` › refuses when a reader does not hold it, and when readers cannot be established
-Tested by: `test/accessScopes/callAudienceAndAuthority.test.ts` › never treats a group conversation as one reader, whatever scope it is filed under · names the web account, the 1:1 sender and an API key run · names an API key’s owner by the account id the key records, never by address
+Tested by: `test/accessScopes/callAudienceAndAuthority.test.ts` › never treats a group chat as one reader, whatever scope it is filed under · names the web account, the 1:1 sender and an API key run · names an API key’s owner by the account id the key records, never by address
 Tested by: `test/accessScopes/kernelHeldRecords.test.ts` › does not turn a dispatch caller with an API key into an audience
 Tested by: `test/accessScopes/reviewFindings.test.ts` › answers 403 access.scope_required and names no scope · names nobody and no administrator without a session; a non-uuid uid stays out of the actor · leaves access_scopes out of /auth/me when they cannot be read
 Tested by: `packages/plugin-api/test/accessScopes.test.ts` › carries a response that names no scope · keeps scope and reason out of what a serializer of own properties sees · answers 403 and does not call the handler without the scope
@@ -128,13 +128,13 @@ Tested by: none for the write log line and the sales-only login (Odoo configurat
 
 ## Other holdings
 
-<a id="aut-54"></a>**AUT-54** — Credentials stay in the vault and agents never see secrets: the vault lists keys, never
+<a id="aut-54"></a>**AUT-54** — Secrets stay in the vault and agents never see them: the vault lists keys, never
 values, and secrets reach plugin code through `ctx.secrets`, never the model. The credential broker reads agent and
 account from `kernelTurnIdentity()`; only its offer gate may fall back to the turn scope, because it decides nothing. A
 job acting on memory is audited as a job: `systemActor` (`system:<job>`) is audit-only (authorisation still checks the
 owner); the row carries the nil actor uuid with the job label, the reason carries the cosine, and the pair's
 `resolved_by` is `null`.
-The operator's GitHub token for issue reporting is stored in the vault under `core:github-connect`, keyed by the
+The administrator's GitHub token for issue reporting is stored in the vault under `core:github-connect`, keyed by the
 session `sub`, and never returned to the browser (status says `connected` and `login` only). `admin_audit` stays
 append-only. Known deviation: see [#2851](https://github.com/byte5ai/idaria/issues/2851).
 *Source: ADR 0014; ADR 0409 (item 3); ADR 0190 (rule 5); ADR 0069; ADR 0245.*

@@ -8,12 +8,12 @@
 
 ## Context
 
-To connect an external service ("fetch the receipts from Pleo") an operator had to know its MCP
+To connect an external service ("fetch the receipts from Pleo") an administrator had to know its MCP
 server's address. Registries return unrelated hits; guessing `mcp.<domain>` invites typo domains. Once connected with a shared sign-in, a plugin's grant covered every tool, every
 workflow could call every tool of a `service` server, and any agent could be granted any tool: one
 connection made for one plugin became write access for the whole instance.
 
-Which server is the vendor's, how does an operator reach a tested connection, and what may use it?
+Which server is the vendor's, how does an administrator reach a tested connection, and what may use it?
 
 ## Considered Options
 
@@ -22,7 +22,7 @@ Which server is the vendor's, how does an operator reach a tested connection, an
 - **D2 — The service's own metadata only:** lost as the source because it needs the host first,
   and metadata proves consistency, not that the vendor operates it. Kept as the check inside D3.
 - **D3 — A curated catalog on the Hub, confirmed against the server's metadata.**
-- **D4 — D3 plus a catalog copy in the core:** lost (owner: "take nothing into the core"): every
+- **D4 — D3 plus a catalog copy in the kernel:** lost (owner: "take nothing into the core"): every
   correction needs a release and old instances keep stale addresses.
 - **D5 — Public MCP registries only:** lost because entries are self-published, say nothing about
   who operates the endpoint and carry no tool effects. They stay as a marked fallback.
@@ -30,7 +30,7 @@ Which server is the vendor's, how does an operator reach a tested connection, an
 ## Decision
 
 Chosen option: **D3**, with a per-tool plugin grant on a server closed to agents, because
-"official" needs one accountable source, the core ships nothing vendor-specific, and a connection
+"official" needs one accountable source, the kernel ships nothing vendor-specific, and a connection
 made for one plugin should serve only that plugin's declared tools.
 
 The Hub serves the curated catalog; the kernel keeps no copy. An entry is shown as the vendor's
@@ -38,7 +38,7 @@ only after the server's OAuth metadata matched it; registry hits and typed addre
 different. A connect wizard, enforced by kernel routes, tests only the entry's reading tools. A
 plugin declares the tools it needs (`mcp_dependencies`) and is granted those; a `plugin_only`
 server is refused to agents and to direct workflow actions, which reach it only through the
-plugin's code. Without the Hub, an operator still connects by URL, unlabelled.
+plugin's code. Without the Hub, an administrator still connects by URL, unlabelled.
 
 ## Consequences
 
@@ -46,7 +46,7 @@ plugin's code. Without the Hub, an operator still connects by URL, unlabelled.
   only its declared tools; the test cannot write; the catalog changes without a release.
 - 🔴 **Bad (accepted residual):** The Hub is a trust source for endpoints: whoever publishes the
   catalog decides which endpoint is shown as the vendor's. It is fetched over TLS, not signed; the
-  metadata check, the operator's sign-in and the read-only test bound a wrong entry's damage, they
+  metadata check, the administrator's sign-in and the read-only test bound a wrong entry's damage, they
   do not prevent it.
 - 🔴 **Bad (accepted residual):** The catalog is curated by hand and goes stale. A tool the vendor
   adds counts as writing and cannot be granted on a `plugin_only` server until a plugin version

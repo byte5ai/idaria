@@ -24,10 +24,10 @@ import {
 import { readJsonIfExists } from './fsutil.mjs';
 import { createIdMap, OLD_SCOPE, sanitizedSessionPrefix } from './ids.mjs';
 import { NEVER_WRITTEN_TABLES } from './locations.mjs';
-import { loadKernel, middlewareDependency, MIDDLEWARE_DIR } from './kernel.mjs';
+import { loadKernel, kernelDependency, KERNEL_DIR } from './kernel.mjs';
 import { resolveInstancePaths } from './paths.mjs';
 import { applyLedgers, findLedgers, ledgerBlocker, planLedgers, readBundledPackages, readPluginPackage } from './ledgers.mjs';
-import { newArchetypeDatabaseNames, NEW_OBJECT_PREFIX, OLD_OBJECT_PREFIX, tablePrefixPair } from './names.mjs';
+import { newBlueprintDatabaseNames, NEW_OBJECT_PREFIX, OLD_OBJECT_PREFIX, tablePrefixPair } from './names.mjs';
 import {
   applyObjects, assertObjectPrivileges, bodyReplacements, planFunctionBodies, planPrefixedObjects, planSchemasAndRoles,
 } from './objects.mjs';
@@ -49,7 +49,7 @@ const LOCK_WAIT_MS = 5_000;
 async function knownPluginIds(client, installed, extraIds) {
   const ids = new Set([...Object.keys(installed?.agents ?? {}), ...extraIds]);
   if (!client) return ids;
-  for (const [table, col] of [['plugin_sql_grants', 'plugin_id'], ['agent_plugins', 'plugin_id'], ['agent_archetypes', 'source'], ['plugin_mcp_grants', 'plugin_id']]) {
+  for (const [table, col] of [['plugin_sql_grants', 'plugin_id'], ['agent_plugins', 'plugin_id'], ['agent_archetypes', 'source'], ['agent_blueprints', 'source'], ['plugin_mcp_grants', 'plugin_id']]) {
     const present = (await client.query('SELECT to_regclass($1) IS NOT NULL AS p', [`public.${table}`])).rows[0].p;
     if (!present) continue;
     for (const r of (await client.query(`SELECT DISTINCT "${col}" AS v FROM public."${table}" WHERE "${col}" IS NOT NULL`)).rows) ids.add(r.v);
@@ -105,7 +105,7 @@ async function planDatabase(client, kernel, ctx, opts, reporter, { allIds, packa
     },
   });
   const pluginRows = await planPluginRows(client, idMap);
-  const schemaOfNewId = (newId) => newArchetypeDatabaseNames(kernel, newId).schema;
+  const schemaOfNewId = (newId) => newBlueprintDatabaseNames(kernel, newId).schema;
   const plan = { rows, registry, trees, cimd, schemas: sr.schemas, roles: sr.roles, objects, functions, ledgers, pluginRows, prefixPairs: ctx.prefixPairs, schemaOfNewId };
   const problems = [...sr.problems, ...objects.problems, ...pluginRows.flatMap((t) => t.collisions ?? [])];
   return { plan, problems };
@@ -125,7 +125,7 @@ function reportDbPlan(plan, reporter) {
   for (const t of describeRowPlan(plan.rows)) {
     reporter.plan('db.rows', `${t.table}: ${String(t.rows)} row(s) (${Object.entries(t.columns).map(([c, n]) => `${c} ${String(n)}`).join(', ')})`);
   }
-  if (plan.registry) reporter.plan('db.platform_settings', `registry.list: '${OLD_REGISTRY_NAME}' -> '${NEW_REGISTRY_NAME}', hub URL`);
+  if (plan.registry) reporter.plan('db.platform_settings', `${plan.registry.key}: '${OLD_REGISTRY_NAME}' -> '${NEW_REGISTRY_NAME}', hub URL`);
   for (const t of plan.trees) reporter.plan('db.memory_files', `plugin-tree owner record ${t.path}`);
   if (plan.cimd.clients.length > 0) {
     reporter.plan('db.mcp_oauth', `delete ${String(plan.cimd.clients.length)} CIMD client(s) and ${String(plan.cimd.tokens.length)} token(s)`);
@@ -157,7 +157,7 @@ export async function runMigration(opts) {
     dataDirFlag: opts.dataDir,
     uploadedDirFlag: opts.uploadedPackagesDir,
     env: opts.env ?? process.env,
-    middlewareDir: MIDDLEWARE_DIR,
+    kernelDir: KERNEL_DIR,
   });
   const { dataDir, uploadedDir } = resolved;
   const backupDir = path.resolve(opts.backupDir ?? path.join(dataDir, `rebrand-backup-${new Date().toISOString().replace(/[:.]/g, '-')}`));
@@ -180,7 +180,7 @@ export async function runMigration(opts) {
   let pg;
   let client;
   if (opts.databaseUrl) {
-    pg = middlewareDependency('pg');
+    pg = kernelDependency('pg');
     client = new pg.Client({ connectionString: opts.databaseUrl, application_name: 'idaria-rebrand-migration' });
     await client.connect();
     const host = (() => { try { return new URL(opts.databaseUrl).hostname; } catch { return ''; } })();
@@ -312,7 +312,7 @@ export async function runMigration(opts) {
     }
 
     // ── operator follow-ups ─────────────────────────────────────────────────
-    for (const r of uploads.remove.filter((x) => !x.keepsId)) reporter.action('reinstall', `${r.newId} (was ${r.id}@${String(r.version)}): POST /api/v1/install/registry/${encodeURIComponent(r.newId)} — config, secrets and grants are already under the new id. Do NOT uninstall it (uninstall purges vault and grants).`);
+    for (const r of uploads.remove.filter((x) => !x.keepsId)) reporter.action('reinstall', `${r.newId} (was ${r.id}@${String(r.version)}): POST /api/v1/install/source/${encodeURIComponent(r.newId)} — config, secrets and grants are already under the new id. Do NOT uninstall it (uninstall purges vault and grants).`);
     for (const r of uploads.remove.filter((x) => x.keepsId)) reporter.action('reinstall-rebuilt', `${r.id}@${String(r.version)}: keeps its id, was built against ${OLD_SCOPE}*; upload a package rebuilt against @idaria/* (POST /api/v1/install/packages/upload). Its installed.json entry, config, vault and grants stay as they are. Do NOT uninstall it.`);
     if (dbPlan?.cimd.servers.length) reporter.action('mcp', `re-consent OAuth for MCP server(s): ${dbPlan.cimd.servers.join(', ')}`);
     if (other.devReposOldTriggerLabel) reporter.info('dev_repos', `${String(other.devReposOldTriggerLabel)} repo(s) keep trigger_label 'omadia-dev' (it is also their GitHub label; change both together if wanted)`);
@@ -351,7 +351,7 @@ async function verify({ opts, kernel, ctx, dataDir, uploadedDir, vaultKey, insta
       const allIds = await knownPluginIds(client, fresh ?? installed, [...ctx.idMap.extra.keys(), ...opts.pluginIds]);
       const { plan } = await planDatabase(client, kernel, ctx, opts, reporter, { allIds, packages });
       for (const t of plan.rows.tables) left.push(`db ${t.table} (${String(t.rows.length)} row(s))`);
-      if (plan.registry) left.push('db platform_settings registry.list');
+      if (plan.registry) left.push(`db platform_settings ${plan.registry.key}`);
       left.push(...plan.trees.map((t) => `db memory_files ${t.path}`));
       left.push(...plan.cimd.clients.map((c) => `db mcp_oauth_clients ${c}`));
       left.push(...plan.roles.map((r) => `db role ${r.from}`), ...plan.schemas.map((s) => `db schema ${s.from}`));

@@ -35,8 +35,8 @@
  *     repoPath:  "/abs/path/to/checkout",
  *     baseSha:   "<sha>",
  *     epic:      470,
- *     verifyCommand: "npm run build --workspace middleware",
- *     hubFiles:  ["middleware/src/index.ts", "middleware/src/config.ts"]
+ *     verifyCommand: "npm run build --workspace kernel",
+ *     hubFiles:  ["kernel/src/index.ts", "kernel/src/config.ts"]
  *   }})
  */
 
@@ -130,7 +130,7 @@ const MANIFEST_SCHEMA = {
 const GROUPS = [
   { id: 'schema-and-core', focus: 'the migration, shared types, the store, and any single-choke-point helper' },
   { id: 'io-and-routes', focus: 'HTTP routers, external API clients, credential/vault handling, and background workers' },
-  { id: 'runner-and-ui', focus: 'anything running outside the middleware process (packages/*, sidecars, desktop/); operator UI surfaces live in byte5ai/idaria-admin (ADR 0364) and are named as follow-ups, not decomposed here' },
+  { id: 'runner-and-ui', focus: 'anything running outside the kernel process (packages/*, sidecars, desktop/); admin UI surfaces live in byte5ai/idaria-admin (ADR 0364) and are named as follow-ups, not decomposed here' },
 ];
 
 function extractPrompt(group) {
