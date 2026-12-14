@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Path gate in front of the local kernel for `idaria-dev tunnel`. The tunnel
 // points at this gate, never at the kernel: the public URL then reaches only
-// what Teams needs, and the operator API and login of the local kernel stay
+// what Teams needs, and the administrator API and login of the local kernel stay
 // private whatever tunnel provider is used.
 //
 //   IDARIA_DEV_GATE_PORT (default 8181)  → 127.0.0.1:IDARIA_DEV_KERNEL_PORT (default 8180)

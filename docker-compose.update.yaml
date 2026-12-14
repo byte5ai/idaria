@@ -1,4 +1,4 @@
-# Optional overlay — operator-triggered rolling self-update (issue #432).
+# Optional overlay — administrator-triggered rolling self-update (issue #432).
 #
 # Without this overlay idaria runs in NOTIFY-ONLY mode: Admin → Update still
 # shows the running version and flags when a newer release exists, it just
@@ -11,7 +11,7 @@
 #   # bind mount is created (Docker would otherwise create a directory).
 #   touch .env
 #
-#   # required: the shared secret between middleware and updater
+#   # required: the shared secret between kernel and updater
 #   echo "UPDATER_TOKEN=$(openssl rand -hex 24)" >> .env
 #
 #   docker compose -f docker-compose.yaml -f docker-compose.update.yaml up -d
@@ -73,14 +73,14 @@ services:
       IMAGES: 1
       # Needed only when a service is on more than one network, but kept on:
       # recreate.mjs attaches the second and later networks AFTER stop +
-      # remove, so a 403 here would strand a half-recreated middleware, and its
+      # remove, so a 403 here would strand a half-recreated kernel, and its
       # rollback, on any stack that put it on an extra (e.g. reverse-proxy)
       # network.
       NETWORKS: 1
       # Admits every non-GET method (POST, DELETE, PUT) on the sections above.
       POST: 1
       # Read-only liveness probe. The updater never calls it; it is kept for
-      # the operator check in docs/upgrading.md.
+      # the administrator check in docs/upgrading.md.
       PING: 1
       # --- off ---
       # The ALLOW_* switches only add access when CONTAINERS=0. With
@@ -120,18 +120,18 @@ services:
   # --- Updater sidecar ------------------------------------------------------
   updater:
     # Published to GHCR by the same workflow (and on the same tag) as the
-    # middleware it updates, so a self-hoster needs no source checkout.
+    # kernel it updates, so a self-hoster needs no source checkout.
     #
     # To run a locally built one instead, build it under the same name first:
     #   docker build -t ghcr.io/byte5ai/idaria-updater:latest \
-    #     middleware/sidecars/updater
+    #     kernel/sidecars/updater
     # (deliberately NOT a `build:` section here: this service is also absent
     # from docker-compose.build.yaml, so that overlay cannot accidentally
     # start an updater on a stack that never opted into one.)
     #
     # The updater never replaces ITSELF (it is on the protected list — a
     # container cannot recreate the process doing the recreating), so after an
-    # update it keeps running the old image until the operator's next
+    # update it keeps running the old image until the administrator's next
     # `docker compose up -d` picks up the new pin from .env.
     image: ghcr.io/byte5ai/idaria-updater:${IDARIA_VERSION:-latest}
     restart: unless-stopped
@@ -146,15 +146,15 @@ services:
       UPDATER_HEALTH_URL: http://middleware:8080/health
     volumes:
       # Single-file bind mount of the compose project's .env — the updater
-      # rewrites IDARIA_VERSION in place so the operator's next manual
+      # rewrites IDARIA_VERSION in place so the administrator's next manual
       # `docker compose up -d` keeps the version they chose. `touch .env`
       # first; Docker creates a DIRECTORY for a missing bind source.
       - ./.env:/workspace/.env
     depends_on:
       - docker-socket-proxy
     # No ports: — the control plane is compose-network only and bearer-authed.
-    # The only service on both networks: `idaria` so the middleware can reach
-    # it (IDARIA_UPDATER_URL) and its health gate can reach the middleware
+    # The only service on both networks: `idaria` so the kernel can reach
+    # it (IDARIA_UPDATER_URL) and its health gate can reach the kernel
     # (UPDATER_HEALTH_URL); `idaria-control` for the Engine proxy
     # (UPDATER_DOCKER_API).
     networks: [idaria, idaria-control]

@@ -84,7 +84,7 @@ test('without an exception the advisory fails the leg', () => {
 });
 
 test('an exception for another workspace or advisory does not apply', () => {
-  assert.equal(decide({ entries: [exception({ workspaces: ['middleware'] })] }).failures.length, 1);
+  assert.equal(decide({ entries: [exception({ workspaces: ['kernel'] })] }).failures.length, 1);
   assert.equal(decide({ entries: [exception({ advisory: 'GHSA-zzzz-zzzz-zzzz' })] }).failures.length, 1);
 });
 
@@ -112,12 +112,12 @@ test('an advisory in the production tree fails even with an exception', () => {
   assert.match(result.failures[0], /production tree/);
 });
 
-/** middleware-like: bot-sdk (prod, pins glob-lib 3) -> glob-lib; no release fixes 3.x. */
+/** kernel-like: bot-sdk (prod, pins glob-lib 3) -> glob-lib; no release fixes 3.x. */
 function prodLock() {
   return {
     lockfileVersion: 3,
     packages: {
-      '': { name: 'middleware', dependencies: { 'bot-sdk': '^4' } },
+      '': { name: 'kernel', dependencies: { 'bot-sdk': '^4' } },
       'node_modules/bot-sdk': { version: '4.0.0', dependencies: { 'glob-lib': '^3' } },
       'node_modules/glob-lib': { version: '3.0.3' },
     },
@@ -126,7 +126,7 @@ function prodLock() {
 
 function prodException(overrides = {}) {
   return exception({
-    workspaces: ['middleware'],
+    workspaces: ['kernel'],
     via: ['bot-sdk'],
     production: true,
     reviewed: '2026-10-04',
@@ -136,7 +136,7 @@ function prodException(overrides = {}) {
 }
 
 function decideProd(overrides = {}) {
-  return decide({ full: report(), prod: report(), lockfile: prodLock(), entries: [prodException()], workspace: 'middleware', ...overrides });
+  return decide({ full: report(), prod: report(), lockfile: prodLock(), entries: [prodException()], workspace: 'kernel', ...overrides });
 }
 
 test('a production advisory passes only with a "production": true exception naming every route', () => {
@@ -174,7 +174,7 @@ test('routes come from the lockfile, not from the report’s effects links', () 
   assert.match(result.failures[0], /next is not a devDependency/);
 });
 
-// No workspace ships a runtime in devDependencies today (ADR 0455 dropped the
+// No workspace ships a runtime in devDependencies today (ADR 0481 dropped the
 // desktop app); these cases inject one so the safeguard stays covered.
 const SHELL_RUNTIME = Object.freeze({ desktop: Object.freeze(['electron']) });
 
@@ -230,7 +230,7 @@ test('devDependencies of a workspace count as development routes, and links reso
   const lockfile = {
     lockfileVersion: 3,
     packages: {
-      '': { name: 'middleware', workspaces: ['packages/*'], dependencies: { '@app/core': '*' } },
+      '': { name: 'kernel', workspaces: ['packages/*'], dependencies: { '@app/core': '*' } },
       'node_modules/@app/core': { resolved: 'packages/core', link: true },
       'packages/core': { name: '@app/core', dependencies: { kit: '^1' }, devDependencies: { 'test-runner': '^5' } },
       'node_modules/kit': { version: '1.0.0' },
@@ -239,12 +239,12 @@ test('devDependencies of a workspace count as development routes, and links reso
       'node_modules/glob-lib': { version: '3.0.3', dev: true },
     },
   };
-  const accepted = decide({ lockfile, workspace: 'middleware', entries: [exception({ workspaces: ['middleware'], via: ['test-runner'] })] });
+  const accepted = decide({ lockfile, workspace: 'kernel', entries: [exception({ workspaces: ['kernel'], via: ['test-runner'] })] });
   assert.deepEqual(accepted.failures, []);
   assert.match(accepted.notices[0], /via packages\/core:test-runner/);
   // The same package reached through the workspace's runtime dependency is production.
   lockfile.packages['node_modules/kit'].dependencies = { matcher: '^4' };
-  const rejected = decide({ lockfile, workspace: 'middleware', entries: [exception({ workspaces: ['middleware'], via: ['test-runner', 'kit'] })] });
+  const rejected = decide({ lockfile, workspace: 'kernel', entries: [exception({ workspaces: ['kernel'], via: ['test-runner', 'kit'] })] });
   assert.match(rejected.failures[0], /packages\/core:kit is not a devDependency/);
 });
 

@@ -204,7 +204,7 @@ function checklistPrompt(issue) {
 
 ## What counts as "done" (be strict — a wrong tick is worse than an unticked box)
 - Tick a box ONLY when the code on this branch demonstrably satisfies it, with concrete evidence: a real file:symbol, a route, a migration, a passing test in the repo, or a merged commit/PR you verified in \`git log\`.
-- A box that asserts runtime/deployment/manual verification ("verified on the deployed environment", "smoke test on main", "operator confirms …") may be ticked ONLY if a test in the repo covers it; otherwise leave it unchecked.
+- A box that asserts runtime/deployment/manual verification ("verified on the deployed environment", "smoke test on main", "administrator confirms …") may be ticked ONLY if a test in the repo covers it; otherwise leave it unchecked.
 - If you are not sure, LEAVE IT UNCHECKED. Do not tick aspirational, partial, or design-decision boxes.
 
 ## Output — one edit per target you change

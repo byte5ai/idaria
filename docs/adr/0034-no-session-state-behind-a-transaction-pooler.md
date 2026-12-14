@@ -1,8 +1,8 @@
 # 0034 — No session-scoped Postgres state on the shared pool; a notification is only a hint
 
 - **Date:** 2026-11-20
-- **Deciders:** Maintainers, after the facilitator plugin's lock defect during the native
-  facilitator rollout (#2043); PRs #2106 and #2134.
+- **Deciders:** Maintainers, after the moderator plugin's lock defect during the native
+  moderator rollout (#2043); PRs #2106 and #2134.
 - **Replaces:** session-level advisory locks in the migrators and `LISTEN` on the shared pool
 
 ## Context

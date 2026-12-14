@@ -1,0 +1,72 @@
+// Boot wiring for channel readiness and session capabilities (#2043): the hub
+// over the two provider registries and the two per-plugin services. Works
+// without a database (readiness and snapshots are asked live); only the
+// pushes need message subscriptions and are delivered to nobody without them.
+
+import type { ChannelReadinessProvider, MeetingSourceProvider } from '@idaria/channel-sdk';
+import { blueprintAdds, type AgentRuntimeRegistry } from '@idaria/orchestrator';
+import {
+  CHANNEL_READINESS_SERVICE_NAME,
+  SESSION_CAPABILITIES_SERVICE_NAME,
+  perCallerService,
+} from '@idaria/plugin-api';
+
+import {
+  resolveModerationEngine,
+  type ModerationEngineSources,
+} from '../../platform/moderatorGuard.js';
+import { KERNEL_SERVICE_CALLER, type ServiceRegistry } from '../../platform/serviceRegistry.js';
+import type { ChatMessageHub } from '../chatMessages/hub.js';
+import { principalOfChannelUser } from '../chatMessages/wiring.js';
+import { SessionCapabilityHub } from './hub.js';
+import type { ChannelProviderRegistry } from './providerRegistry.js';
+import {
+  createChannelReadinessService,
+  createSessionCapabilitiesService,
+  type SessionServiceCaller,
+} from './services.js';
+
+export function wireSessionCapabilities(deps: {
+  serviceRegistry: ServiceRegistry;
+  readiness: ChannelProviderRegistry<ChannelReadinessProvider>;
+  meetingSources: ChannelProviderRegistry<MeetingSourceProvider>;
+  getRegistry: () => AgentRuntimeRegistry | undefined;
+  /** Late-bound: the message hub exists only with a database. */
+  getMessages: () => Pick<ChatMessageHub, 'subscriptionsIn'> | undefined;
+  engineSources: () => ModerationEngineSources;
+  log: (message: string) => void;
+}): SessionCapabilityHub {
+  const hub = new SessionCapabilityHub({
+    readiness: deps.readiness,
+    meetingSources: deps.meetingSources,
+    identityFor: (slug, channelType) => deps.getRegistry()?.botFor(slug, channelType),
+    subscriptionsIn: (channelType, chatId) =>
+      deps.getMessages()?.subscriptionsIn(channelType, chatId) ?? [],
+    principalOf: principalOfChannelUser,
+    log: deps.log,
+  });
+  const callerOf = (pluginId: string): SessionServiceCaller => ({
+    callerPluginId: pluginId === KERNEL_SERVICE_CALLER.pluginId ? undefined : pluginId,
+    isEngine: () => {
+      const engine = resolveModerationEngine(deps.engineSources());
+      return engine.state === 'bound' && engine.pluginId === pluginId;
+    },
+    isBoundModerator: (agentSlug) => {
+      const entry = deps.getRegistry()?.get(agentSlug);
+      return (
+        entry !== undefined &&
+        blueprintAdds(entry.agent, 'session_capabilities') &&
+        entry.plugins.some((p) => p.enabled && p.pluginId === pluginId)
+      );
+    },
+  });
+  deps.serviceRegistry.provide(
+    CHANNEL_READINESS_SERVICE_NAME,
+    perCallerService((caller) => createChannelReadinessService(hub, callerOf(caller.pluginId))),
+  );
+  deps.serviceRegistry.provide(
+    SESSION_CAPABILITIES_SERVICE_NAME,
+    perCallerService((caller) => createSessionCapabilitiesService(hub, callerOf(caller.pluginId))),
+  );
+  return hub;
+}

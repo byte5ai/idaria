@@ -27,7 +27,7 @@ bucket locally?
 
 ## Decision
 
-Chosen option: **A**, because the core boots without a bucket, the same contract serves hosted,
+Chosen option: **A**, because the kernel boots without a bucket, the same contract serves hosted,
 Compose and desktop installs with streaming reads, and expiry is enforced by the storage service
 itself.
 
@@ -43,8 +43,8 @@ Profile bundles and snapshots stay as bytes in Postgres on purpose (ADR 0122).
 
 ## Consequences
 
-- 🟢 **Good:** The core boots without a bucket; adding one is four settings.
-- 🟢 **Good:** Retention is enforced by the storage service, also while the middleware is down.
+- 🟢 **Good:** The kernel boots without a bucket; adding one is four settings.
+- 🟢 **Good:** Retention is enforced by the storage service, also while the kernel is down.
 - 🔴 **Bad (accepted residual):** Rows that point at an object outlive it: after 90 days a stored
   key in Postgres names nothing.
 - 🔴 **Bad (accepted residual):** Objects that their consumer does not delete itself go only at

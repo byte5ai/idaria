@@ -13,7 +13,7 @@ lasting trade-off, and is at least one of: cross-cutting, an externally visible 
 to reverse, a security or privacy posture, an accepted residual risk. A fix that chooses between
 real alternatives gets one; a fix with one sensible solution does not.
 No file paths, no internal function or class names, no error-code lists: those go into the area
-spec. Public contract names (capabilities, routes, settings an operator sees) are fine.
+spec. Public contract names (capabilities, routes, settings an administrator sees) are fine.
 
 When the decision changes: edit this file in the same pull request, move the old approach into
 "Considered Options" with the reason it lost, and add a line under "Changes".

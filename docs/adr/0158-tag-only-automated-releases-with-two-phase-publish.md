@@ -3,7 +3,7 @@
 - **Date:** 2026-11-25
 - **Deciders:** idaria maintainers; publication with the images and installers on request: Marcel Wege
   (owner decision, 2026-12-03), platform engineering; latest flag with publication: the repository
-  owner (2026-12-11, ADR-0455)
+  owner (2026-12-11, ADR-0481)
 - **Replaces:** —
 
 ## Context
@@ -30,7 +30,7 @@ How is a release's number decided, where are its notes, and when is it offered t
   followed merges ([ADR-0453](0453-releases-are-cut-by-hand-by-a-code-owner.md)).
 - **H — Publish without the latest flag; the flag follows desktop installers built on request:** in
   force until 2026-12-11; lost because the desktop app was dropped
-  ([ADR-0455](0455-idaria-ships-as-a-server-only.md)), so no update feed depends on the flag.
+  ([ADR-0481](0481-idaria-ships-as-a-server-only.md)), so no update feed depends on the flag.
 
 ## Decision
 
@@ -67,5 +67,5 @@ The rules that implement this decision: [CIP-11](../areas/ci-process.md#cip-11),
 ## Changes
 
 - 2026-12-09, #2749: a code owner starts each release by hand (ADR-0453).
-- 2026-12-11, #2982: the desktop app was dropped (ADR-0455); a published release now carries the
+- 2026-12-11, #2982: the desktop app was dropped (ADR-0481); a published release now carries the
   latest flag (highest version wins), and the desktop residuals went with the app.

@@ -10,7 +10,7 @@
 //     copy starts at a devDependency the exception names in `via`, and no route
 //     passes through a runtime that merely sits in devDependencies (none
 //     today; the desktop app's `electron` was one until the app was dropped,
-//     ADR 0455),
+//     ADR 0481),
 //   - the exception names the advisory, the package and this workspace, gives a
 //     reason, was reviewed by today, and has not expired (at most 90 days after
 //     its review).
@@ -25,7 +25,7 @@
 // dependent whose range also allows a fixed version is skipped).
 //
 // Usage (from a workspace directory, as the CI audit step runs it):
-//   node ../.github/scripts/audit-gate.mjs --workspace middleware \
+//   node ../.github/scripts/audit-gate.mjs --workspace kernel \
 //     --full audit-report.json --prod audit-prod.json \
 //     --lock package-lock.json --exceptions ../.github/audit-exceptions.json
 // Tests: node --test .github/scripts/audit-gate.test.mjs
@@ -36,7 +36,7 @@ import { fileURLToPath } from 'node:url';
 /**
  * devDependencies that ship as a runtime, per workspace: their advisories count
  * like production ones. Empty since the desktop app (whose `electron` was one)
- * was dropped (ADR 0455); a workspace that packages a runtime adds it here.
+ * was dropped (ADR 0481); a workspace that packages a runtime adds it here.
  */
 export const RUNTIME_DEV_DEPENDENCIES = Object.freeze({});
 

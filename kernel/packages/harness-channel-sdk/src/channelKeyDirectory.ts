@@ -1,0 +1,93 @@
+/**
+ * Channel-key directory contract — opt-in by each channel-kind plugin.
+ *
+ * The administrator dashboard's `/admin/channels` page needs to know which
+ * `(channel_type, channel_key)` pairs actually exist on the platform so it
+ * can present them as pickable entries instead of asking the administrator to
+ * memorise cryptic strings ("28:bot-app-id:guid" for Teams,
+ * "@bot_username" for Telegram, …).
+ *
+ * Each channel-kind plugin owns this knowledge: it knows its own bot
+ * registration, its installed-app chat references, its
+ * Telegram-bot-token-derived username, etc. A plugin contributes a
+ * `ChannelKeyDirectory` during activate(); the kernel's
+ * `ChannelDirectoryRegistry` aggregates them and exposes the union to the
+ * admin-channels REST surface.
+ *
+ * **No platform-level discovery via Graph / external APIs.** Discovery
+ * lives inside the plugin that owns the channel — that keeps generic
+ * platform code free of channel-specific permissions, and avoids the
+ * "M365-only" cliff that would block Telegram / Slack / Email
+ * integrations from ever using the same UX. A Teams plugin MAY use
+ * Graph internally for label enrichment; that is its choice, not the
+ * platform's.
+ */
+
+/** One concrete (channel_type, channel_key) entry the plugin recognises. */
+export interface ChannelKeyEntry {
+  /** The opaque key stored in `channel_bindings.channel_key`. Stable across
+   *  registrations. Format is channel-specific:
+   *   - Teams: `28:<bot-app-id>:<service-url-token>` or the chat id
+   *   - Telegram: `@bot_username` or the numeric chat id
+   *   - Email: the bot-inbox address
+   *
+   *  The platform never parses this — it is treated as an opaque routing
+   *  selector. The plugin that produced it is the only thing that knows
+   *  how to dispatch on it. */
+  readonly key: string;
+  /** Administrator-facing label for the picker. Should be self-describing
+   *  enough that two adjacent rows are distinguishable without consulting
+   *  the key (e.g. "idaria Production Bot · Marketing team" rather than
+   *  bare "Production Bot"). */
+  readonly label: string;
+  /** Free-form context shown beside the label — environment, tenant
+   *  hint, chat name. Optional. */
+  readonly hint?: string;
+  /** Display names of the chat's members, resolved by the plugin
+   *  (e.g. via Graph for Teams). Capped by the plugin (recommended: 8) —
+   *  `memberCount` carries the uncapped total. These are data, not UI
+   *  copy: the dashboard composes the visible sentence from its own
+   *  message catalog. Optional — omitted when the plugin cannot resolve
+   *  members (missing permissions, non-chat entries). */
+  readonly members?: readonly string[];
+  /** Total number of members in the chat, including those not
+   *  listed in `members` because of the cap. Optional. */
+  readonly memberCount?: number;
+}
+
+export interface ChannelKeyDirectory {
+  /** The channel-type string used in `channel_bindings.channel_type`. The
+   *  plugin owns the canonical spelling — the platform never derives it
+   *  from the plugin id. */
+  readonly channelType: string;
+  /** Display name of the contributing plugin, for the dashboard's
+   *  per-row "via @idaria/channel-teams" hint. */
+  readonly originPluginId: string;
+  /** Returns the keys this plugin can route. Called once per
+   *  `/admin/channels` page load — keep it synchronous-fast (read
+   *  from in-memory state set at activate()), or memoise inside the
+   *  plugin if a remote call is needed.
+   *
+   *  Errors are caught + logged by the registry; an offline plugin
+   *  degrades to "no keys" without breaking the page. */
+  listKeys(): Promise<readonly ChannelKeyEntry[]>;
+}
+
+/** ADR 0446 — the service key of the directory registry (`channelDirectoryRegistry@1`). */
+export const CHANNEL_DIRECTORY_REGISTRY_SERVICE_NAME = 'channelDirectoryRegistry';
+
+/**
+ * ADR 0446 — `channelDirectoryRegistry@1`, channel plugins only. A channel
+ * plugin contributes the directory of a channel type it holds (what it
+ * claimed, else what its manifest derives; a type nobody holds yet is claimed
+ * by the call). The kernel binds the entry to the caller: `originPluginId` is
+ * the caller's kernel-known id, whatever the directory states.
+ */
+export interface ChannelDirectoryRegistry {
+  /** Contribute `directory`. Refused (`PluginServiceRefusedError` of
+   *  `@idaria/plugin-api`) for a channel type the caller does not hold. */
+  register(directory: ChannelKeyDirectory): void;
+  /** Remove the caller's own entry for `channelType`. A no-op for a type
+   *  without an entry of the caller; never removes another plugin's entry. */
+  unregister(channelType: string): void;
+}

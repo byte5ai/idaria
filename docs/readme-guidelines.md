@@ -3,7 +3,7 @@
 The root [`README.md`](../README.md) is idaria's landing page on GitHub. It
 sells the product to a developer or decision-maker who arrives cold, and hands
 them a working install. Everything else lives in `docs/`.
-`middleware/test/readmeShape.test.ts` enforces the measurable rules below.
+`kernel/test/readmeShape.test.ts` enforces the measurable rules below.
 
 ## Why
 
@@ -38,7 +38,7 @@ it:
 - Lead with what the reader gets, as an active verb addressed to them: "Follow a
   run step by step", "Connect Microsoft 365 …", "Describe an agent in plain
   words, and the Builder …". Avoid opening with a technical subject
-  ("`create_xlsx` writes …", "An orchestrator routes …") or a bare noun list.
+  ("`create_xlsx` writes …", "An agent runtime routes …") or a bare noun list.
 - Encode a default as an action, not a qualifier: "Switch it on, and idaria
   checks …" rather than "Optional and off by default. Once switched on, it
   checks …" or a trailing "Opt-in.".
@@ -49,20 +49,20 @@ it:
   negation-reveal hook ("It's not X, it's Y").
 - Every claim stays true without its fine print. When a claim needs a limit to
   be honest, shorten the claim until it does not, and put the limit on the
-  linked page. `middleware/test/docsClaimsGuard.test.ts` lists the retired
+  linked page. `kernel/test/docsClaimsGuard.test.ts` lists the retired
   overclaims, and it scans the README too.
 
 ## Where detail goes
 
 | Content | Document |
 |---|---|
-| Defaults, scope and limits of the Privacy Shield, verifier, receipts, plugins | [`trust-and-privacy.md`](trust-and-privacy.md) |
+| Defaults, scope and limits of the Privacy Shield, fact check, receipts, plugins | [`trust-and-privacy.md`](trust-and-privacy.md) |
 | Prerequisites, install variants, first run, optional features, local troubleshooting | [`getting-started.md`](getting-started.md) |
 | Cloud targets, production secrets, deployment troubleshooting | [`deployment.md`](deployment.md) |
 | Enforcing code paths behind each security claim | [`security-architecture.md`](security-architecture.md) |
 | Plugin development | [`creating-plugins.md`](creating-plugins.md) |
 | Upgrade steps | [`upgrading.md`](upgrading.md) |
-| Operator UI visual language | [`design.md`](design.md) |
+| Admin UI visual language | [`design.md`](design.md) |
 
 A change that adds a default, a limit or a caveat to a capability updates the
 linked document, and the README only when the one-sentence claim itself

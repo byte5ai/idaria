@@ -16,7 +16,7 @@ these writers: they run outside the agent's model call. The control has to hold 
 existing agents unchanged, apply to the next write (even after the turn), and never read an
 unreadable setting as "on".
 
-How does an operator turn automatic memory off for one agent, and what holds when the setting
+How does an administrator turn automatic memory off for one agent, and what holds when the setting
 cannot be read?
 
 ## Considered Options
@@ -37,16 +37,16 @@ cannot be read?
 Chosen option: **A**, because only a fresh check at the write, closed when unreadable, holds for
 deferred writes and against any prompt.
 
-Each agent has an automatic-memory switch, on by default. Operators set it on its own endpoint
+Each agent has an automatic-memory switch, on by default. Administrators set it on its own endpoint
 (`/api/v1/operator/agents/:slug/auto-memory`, so an unrelated edit cannot carry a privacy switch
-along); changes are audited. With the switch off, a turn is kept as the conversation's tail but
+along); changes are audited. With the switch off, a turn is kept as the chat's tail but
 marked tail-only: no embedding, no entity anchors, no cross-session recall, never promoted, and the decision at write time governs that turn
 for good. Fact extraction, live auto-promotion and MCP-to-graph ingestion run only while the switch
 reads on, and every turn path writes through these gates, including fast-lane answers, transcribed
 recordings, the scratch reaper, plan-step summaries and the startup backfill. Every graph backend
 must honour the tail-only mark. The kernel reads the switch from the live agent row before each
-write, uncached; anything but an explicit "on" counts as off. Bulk promotion stays the operator's
-explicit act and skips tail-only turns. Outside the switch: the conversation transcript, a person's
+write, uncached; anything but an explicit "on" counts as off. Bulk promotion stays the administrator's
+explicit act and skips tail-only turns. Outside the switch: the chat transcript, a person's
 save-as-memory or manual save, the agent's own `memory` tool, and plugins writing through their bounded services
 ([ADR-0044](0044-plugins-read-the-graph-through-bounded-services.md)). A consulted agent writes
 nothing ([ADR-0018](0018-consultation-instead-of-delegation.md)); the consulting agent's turn
@@ -55,10 +55,10 @@ follows its own switch.
 ## Consequences
 
 - 🟢 **Good:** On sensitive tool data, no automatic kernel writer distils it into memory or recalls
-  it in another conversation, whatever the prompt says.
+  it in another chat, whatever the prompt says.
 - 🟢 **Good:** A flip holds for the very next write, including a deferred one.
 - 🔴 **Bad (accepted residual):** Off also means the agent no longer finds its earlier answers from
-  other conversations; the current conversation keeps its tail.
+  other chats; the current chat keeps its tail.
 - 🔴 **Bad (accepted residual):** One indexed read per automatic write.
 - 🔴 **Bad (accepted residual):** A host without a database remembers nothing and writes tail-only
   turns; a failing read does the same for that write (fail closed).

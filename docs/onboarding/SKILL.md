@@ -12,7 +12,7 @@ description: >-
 You are helping a person run **idaria**, a self-hosted agentic OS, on their own
 machine and open its first-admin wizard. idaria ships as a server: three
 containers (PostgreSQL, the kernel, the admin UI) started with Docker Compose
-from prebuilt release images. There is no desktop app (ADR 0455).
+from prebuilt release images. There is no desktop app (ADR 0481).
 
 Follow the steps in order. Run one command at a time and **show the user each
 command before you run it**, so they see what is happening.
@@ -77,11 +77,11 @@ only that token, so nobody else on the machine can claim the install. Show the
 token line to the user.
 
 - The line says `requires the setup token from ADMIN_SETUP_TOKEN` and shows no
-  value: the operator configured their own token in `middleware/.env`. The
+  value: the administrator configured their own token in `kernel/.env`. The
   wizard wants that value; ask the user for it, never print it.
 - No setup-token line at all: the wizard is not open on this boot, usually
   because an admin exists (possibly seeded from `ADMIN_BOOTSTRAP_*` in
-  `middleware/.env`). Skip to Step 5 and let the user sign in; if they have no
+  `kernel/.env`). Skip to Step 5 and let the user sign in; if they have no
   account, tell them and stop.
 
 ## Step 5 — Open the wizard and hand over
