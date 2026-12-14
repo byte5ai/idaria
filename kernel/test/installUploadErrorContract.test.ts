@@ -255,6 +255,22 @@ describe('ZIP upload route — non-zip, multipart and path-escape answers', () =
     });
   }
 
+  it('#2796 — more than 16 public paths answers 422 package.public_paths_too_many, stores nothing', async () => {
+    const paths = Array.from({ length: 17 }, (_, i) => `      - "/api/plugins/contract/p${String(i)}"`).join('\n');
+    const manifest = `${MANIFEST_YAML}\npermissions:\n  public_paths:\n${paths}\n`;
+    const zip = await buildZip({
+      'manifest.yaml': manifest,
+      'dist/plugin.js': 'module.exports = { activate() {} };\n',
+    });
+    const res = await upload(zip, 'contract.zip', 'application/zip');
+    assert.equal(res.status, 422);
+    const body = (await res.json()) as { code: string; params?: Record<string, string> };
+    assert.equal(body.code, 'package.public_paths_too_many');
+    assert.deepEqual(body.params, { count: '17', max: '16' });
+    assert.equal(store.list().length, 0);
+    assert.ok(logs.some((l) => l.includes('permissions.public_paths declares 17 entries')));
+  });
+
   it('#1490 — replacing a version names the replaced one; DELETE logs and leaves no empty folder', async () => {
     const v1 = await buildZip({
       'manifest.yaml': MANIFEST_YAML,
