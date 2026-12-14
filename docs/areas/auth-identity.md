@@ -35,7 +35,8 @@ linking between sign-in providers; the session carries `provider` and `sub`. `AD
 not vault) gates every provider except `local`: at sign-in an address off the list gets `401 auth.unknown_user`, no
 `users` row and no session; on every later evaluation `403 auth.not_whitelisted`. Known deviation: see [#2839](https://github.com/byte5ai/idaria/issues/2839).
 One role: `UserRole` is the literal `'admin'` (column default and CHECK); every signed-in account can create users,
-mint API keys, read the audit trail and use the danger zone; an unsupported role is refused (400). Guard rails are
+mint API keys, read the audit trail and use the danger zone; an unsupported role is refused (400), and so is a body
+field the user create or update route does not support (`400 admin_users.unknown_field`, nothing written). Guard rails are
 structural: an administrator cannot disable or delete their own row (`409 admin_users.self_lockout`). An API key never fills
 `req.session`. Accepted by the maintainers: no least privilege among administrators (the audit trail is the only control);
 one person with a local and an Entra account has two identities; code assuming "session ⇒ admin" must be found again
@@ -45,7 +46,7 @@ Tested by: `test/auth/userStoreUpsert.test.ts` › treats different providers as
 Tested by: `test/auth/localPasswordProvider.test.ts` › returns success on correct credentials with normalised email
 Tested by: `test/auth/allowListEveryProvider.test.ts` › exempts only local accounts · refuses a new provider whose address is not on the allow-list (403) · keeps refusing an unlisted entra session and admitting a local one · applies the same rule in evaluateSessionToken · writes no users row and mints no session for an address off the allow-list
 Tested by: `test/auth/entraProviderRevalidate.test.ts` › denies an email that has left the whitelist
-Tested by: `test/auth/adminUsersRoute.test.ts` › PATCH /:id refuses an unsupported role with 400 · PATCH /:id still accepts role "admin" and a valid status · PATCH /:id refuses to disable yourself with 409 self_lockout · DELETE /:id refuses self-delete with 409
+Tested by: `test/auth/adminUsersRoute.test.ts` › PATCH /:id refuses an unsupported role with 400 · POST / refuses fields it does not support with 400 and creates nothing · PATCH /:id refuses an unknown status, a non-string name and unknown fields · PATCH /:id still accepts role "admin" and a valid status · PATCH /:id refuses to disable yourself with 409 self_lockout · DELETE /:id refuses self-delete with 409
 Tested by: none for "an API key never fills `req.session`"
 
 ## Password policy
