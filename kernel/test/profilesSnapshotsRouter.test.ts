@@ -53,10 +53,15 @@ interface AuditCapture {
   entries: AuditEntryInput[];
 }
 
-function makeAuditStub(fail = false, onRecord?: () => Promise<void>): { log: { record: (e: AuditEntryInput) => Promise<void>; list: () => Promise<[]> }; capture: AuditCapture } {
+function makeAuditStub(
+  fail = false,
+  onRecord?: () => Promise<void>,
+  outsideStep: string[] = [],
+): { log: { record: (e: AuditEntryInput, tx?: Transaction) => Promise<void>; list: () => Promise<[]> }; capture: AuditCapture } {
   const capture: AuditCapture = { entries: [] };
   const log = {
-    record: async (e: AuditEntryInput) => {
+    record: async (e: AuditEntryInput, tx?: Transaction) => {
+      if (!tx) outsideStep.push(`audit ${e.action}`);
       if (fail) throw new Error('admin_audit is unwritable');
       await onRecord?.();
       capture.entries.push(e);
@@ -73,7 +78,11 @@ interface StorageCapture {
   liveKnowledge: string[];
 }
 
-function makeStorageStub(initialLiveKnowledge: string[] = []): {
+function makeStorageStub(
+  initialLiveKnowledge: string[] = [],
+  /** Names every write that was not handed the step's transaction. */
+  outsideStep: string[] = [],
+): {
   storage: LiveProfileStorageService;
   capture: StorageCapture;
 } {
@@ -84,7 +93,8 @@ function makeStorageStub(initialLiveKnowledge: string[] = []): {
     liveKnowledge: [...initialLiveKnowledge],
   };
   const storage = {
-    async setAgentMd(profileId: string, content: Buffer, updatedBy: string) {
+    async setAgentMd(profileId: string, content: Buffer, updatedBy: string, tx?: Transaction) {
+      if (!tx) outsideStep.push('setAgentMd');
       capture.setAgentMd.push({ id: profileId, content, updatedBy });
       return {
         content,
@@ -98,7 +108,10 @@ function makeStorageStub(initialLiveKnowledge: string[] = []): {
       profileId: string,
       filename: string,
       content: Buffer,
+      _updatedBy?: string,
+      tx?: Transaction,
     ) {
+      if (!tx) outsideStep.push('setKnowledgeFile');
       capture.setKnowledgeFile.push({ id: profileId, filename, content });
       if (!capture.liveKnowledge.includes(filename)) capture.liveKnowledge.push(filename);
       return {
@@ -116,7 +129,8 @@ function makeStorageStub(initialLiveKnowledge: string[] = []): {
         updatedAt: new Date(),
       }));
     },
-    async removeKnowledgeFile(profileId: string, filename: string) {
+    async removeKnowledgeFile(profileId: string, filename: string, tx?: Transaction) {
+      if (!tx) outsideStep.push('removeKnowledgeFile');
       capture.removed.push({ id: profileId, filename });
       capture.liveKnowledge = capture.liveKnowledge.filter((f) => f !== filename);
       return { removed: true };
@@ -131,6 +145,7 @@ interface SnapshotStubConfig {
   /** When set, getSnapshot returns this regardless of id. Set null to force 404. */
   override?: SnapshotDetail | null;
   diffOverride?: AssetDiff[];
+  outsideStep?: string[];
 }
 
 function makeSnapshotStub(cfg: SnapshotStubConfig): SnapshotService {
@@ -172,7 +187,8 @@ function makeSnapshotStub(cfg: SnapshotStubConfig): SnapshotService {
     async assembleBundle() {
       return Buffer.from('PK\x03\x04 stub-zip-bytes');
     },
-    async markDeployReady(input: MarkDeployReadyInput): Promise<SnapshotSummary> {
+    async markDeployReady(input: MarkDeployReadyInput, tx?: Transaction): Promise<SnapshotSummary> {
+      if (!tx) cfg.outsideStep?.push('markDeployReady');
       if (!cfg.detail || cfg.detail.snapshotId !== input.snapshotId) {
         throw new SnapshotNotFoundError(input.snapshotId);
       }
@@ -283,6 +299,10 @@ interface Harness {
   baseUrl: string;
   audit: AuditCapture;
   storage: StorageCapture;
+  /** Writes that were not handed the step's transaction. */
+  outsideStep: string[];
+  /** The snapshot the stub holds, as the last committed or rolled-back step left it. */
+  snapshot: () => SnapshotDetail | undefined;
   close: () => Promise<void>;
 }
 
@@ -304,8 +324,16 @@ async function startHarness(opts: {
 }): Promise<Harness> {
   const tmpDir = mkdtempSync(join(tmpdir(), 'snap-routes-'));
   const registry = new InMemoryInstalledRegistry();
-  const audit = makeAuditStub(opts.failAudit === true, opts.onAudit);
-  const stor = makeStorageStub(opts.initialLiveKnowledge);
+  const outsideStep: string[] = [];
+  const audit = makeAuditStub(opts.failAudit === true, opts.onAudit, outsideStep);
+  const stor = makeStorageStub(opts.initialLiveKnowledge, outsideStep);
+  const snapshotCfg: SnapshotStubConfig = {
+    detail: opts.detail,
+    ...(opts.override !== undefined ? { override: opts.override } : {}),
+    ...(opts.diffOverride !== undefined ? { diffOverride: opts.diffOverride } : {}),
+    ...(opts.rollbackKnowledge ? { rollbackKnowledge: opts.rollbackKnowledge } : {}),
+    outsideStep,
+  };
   const transaction = inMemoryTransaction(() => {
     const was = {
       setAgentMd: [...stor.capture.setAgentMd],
@@ -313,7 +341,11 @@ async function startHarness(opts: {
       removed: [...stor.capture.removed],
       liveKnowledge: [...stor.capture.liveKnowledge],
     };
-    return () => Object.assign(stor.capture, was);
+    const detailWas = snapshotCfg.detail;
+    return () => {
+      Object.assign(stor.capture, was);
+      snapshotCfg.detail = detailWas;
+    };
   });
 
   const router = createProfilesRouter({
@@ -323,12 +355,7 @@ async function startHarness(opts: {
     liveStorage: stor.storage,
     ...(opts.withSnapshot !== false
       ? {
-          snapshotService: makeSnapshotStub({
-            detail: opts.detail,
-            ...(opts.override !== undefined ? { override: opts.override } : {}),
-            ...(opts.diffOverride !== undefined ? { diffOverride: opts.diffOverride } : {}),
-            ...(opts.rollbackKnowledge ? { rollbackKnowledge: opts.rollbackKnowledge } : {}),
-          }),
+          snapshotService: makeSnapshotStub(snapshotCfg),
         }
       : {}),
     ...(opts.withAudit !== false ? { auditLog: audit.log as never } : {}),
@@ -355,6 +382,8 @@ async function startHarness(opts: {
     baseUrl,
     audit: audit.capture,
     storage: stor.capture,
+    outsideStep,
+    snapshot: () => snapshotCfg.detail,
     close: async () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
       rmSync(tmpDir, { recursive: true, force: true });
@@ -672,6 +701,8 @@ describe('/api/v1/profiles/:id/snapshot[s] routes', () => {
           { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' },
         );
         assert.equal(res.status, 500);
+        assert.equal(local.snapshot()?.isDeployReady, false, 'the flag rolls back with the step');
+        assert.deepEqual(local.outsideStep, []);
       } finally {
         console.error = errors;
         await local.close();
@@ -711,6 +742,7 @@ describe('/api/v1/profiles/:id/snapshot[s] routes', () => {
           { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' },
         );
         assert.equal(res.status, 500);
+        assert.deepEqual(local.outsideStep, [], 'every write of the step was handed its transaction');
         assert.deepEqual(local.storage.setAgentMd, []);
         assert.deepEqual(local.storage.liveKnowledge, ['stale.md']);
         const after = await draftStore.findById(draft.id);

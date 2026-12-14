@@ -1181,16 +1181,30 @@ describe('InstallService — clean-up and purge are one step each (ADR 0482)', (
       } as unknown as SecretVault,
       accessScopeGrantStore: scopes,
       audit: () => failingAudit,
-      transaction: () => inMemoryTransaction(),
+      transaction: () =>
+        inMemoryTransaction(() => {
+          const bound = scopes.listForPlugin('@test/fresh');
+          return () => {
+            void bound.then(async (rows) => {
+              for (const row of rows) await scopes.bind('@test/fresh', row.scopeId, row.principal, row.grantedBy);
+            });
+          };
+        }),
       tearDownPluginSandbox: async () => {
         steps.push('sandbox');
       },
     });
     const job = service.create('@test/fresh');
     const done = await service.configure(job.id, {});
+    await new Promise((resolve) => setImmediate(resolve));
     assert.equal(done.state, 'failed');
     assert.equal(done.error?.code, 'install.write_failed');
     assert.equal(registry.has('@test/fresh'), false);
+    assert.deepEqual(
+      (await scopes.listForPlugin('@test/fresh')).map((row) => [row.scopeId, row.principal]),
+      [['hr.absences', 'group:hr']],
+      'the earlier binding is back with the rolled-back step',
+    );
     assert.deepEqual(steps, []);
   });
 });
