@@ -366,6 +366,29 @@ describe('/api/v1/admin/users router', () => {
     assert.equal(res.status, 400);
   });
 
+  it('POST / refuses fields it does not support with 400 and creates nothing (#2996)', async () => {
+    setSession(adminSession());
+    const auditBefore = audit.entries.length;
+    const rowsBefore = store.rows.length;
+    const res = await fetch(`${baseUrl}/api/v1/admin/users`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        email: 'extra-fields@example.com',
+        password: 'pw-newuser-1',
+        provider: 'entra',
+        role: 'viewer',
+        status: 'disabled',
+      }),
+    });
+    assert.equal(res.status, 400);
+    const body = (await res.json()) as { code: string; message: string };
+    assert.equal(body.code, 'admin_users.unknown_field');
+    assert.match(body.message, /provider, role, status/);
+    assert.equal(store.rows.length, rowsBefore, 'no account was created');
+    assert.equal(audit.entries.length, auditBefore, 'a refused create is not audited as one');
+  });
+
   it('PATCH /:id updates display_name + audits', async () => {
     setSession(adminSession());
     const forgottenBefore = forgottenAccounts.length;
