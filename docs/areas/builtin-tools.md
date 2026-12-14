@@ -181,3 +181,35 @@ the format only (never a cell) and points to `query_dataset` (`list_datasets` �
 tell the user the table could not be read when no dataset exists. Link-key, encrypted-column and comparison rules are
 [PRV-14](privacy-provenance.md#prv-14), [PRV-18](privacy-exemptions.md#prv-18) and [MEM-28](memory-files.md#mem-28).
 *Source: ADR 0118; ADR 0267; ADR 0098.*
+
+## Tools offered per turn
+
+<a id="tls-13"></a>**TLS-13** — Kernel tools offered only where they can work (`isAvailable`, [TRN-17](turn-pipeline-loop.md#trn-17)):
+`discussion_start` and `discussion_partners` only when `conductorDiscussions.availableHere()` is true (the turn names a
+chat and the receiving bot of an agent; web chat and `CoreApi` channels carry none), and stay offered when the capability
+is missing (no Postgres) to answer that discussions are not available on this deployment; `manage_routine` only with a
+routines principal (`isManageRoutineOffered`: web chat, `CoreApi.handleTurnStream` channels, Teams), so adapters that
+call `chatAgent` directly and internal turns (routine runs, Conductor) do not see it; a call that still arrives answers
+`ROUTINE_NO_CONTEXT_ERROR`; `get_chat_participants` only on turns that carry a roster provider, and a failed lookup is
+a structured non-error result, not `Error:`.
+*Source: ADR 0077.*
+
+<a id="tls-14"></a>**TLS-14** — `find_free_slots` searches the host's calendar (Graph `getSchedule`; host = caller
+unless `hostEmail` names another person; attendees are only invited) with `durationMinutes` 15–480 (required) and
+`windowDays` 1–14 (default 5); `book_meeting` books a slot found before. Parameter defaults, limits and host logic live
+only in the tool description; the system prompt's calendar line carries only routing (meeting, slot and availability
+requests go to these tools), the name-to-address hop through a people agent, the one-sentence slot summary and the
+`consent_required` / `sso_unavailable` hint. A new tool follows the same split.
+*Source: #1214 (no ADR).*
+
+## Office workbooks: no caller-supplied values
+
+<a id="tls-15"></a>**TLS-15** — Whatever a formula cell shows comes from the application that computes it: idaria
+evaluates no formula (no formula engine; HyperFormula is excluded). `FormulaCellSchema` has no `result` (a sent one is
+stripped), and `renderXlsx` accepts only text, numbers, booleans, `null` and `{ formula }` rebuilt from a non-empty
+string (`cellValueOf`, own keys only); any other cell value, a non-text header or a non-text computed-column formula
+fails with `OfficeRenderError` before exceljs sees it, so no cached `<v>`, link or unchecked formula is written. A
+workbook with a formula sets `fullCalcOnLoad="1"`; a non-calculating reader shows the cell empty. Rows behind a
+`datasetId` pass `normalizeCell`, which JSON-stringifies every object and array, so a system of record cannot inject a
+formula or cached value; those rows are resolved server-side and never pass through the model.
+*Source: ADR 0140.*

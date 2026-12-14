@@ -142,7 +142,18 @@ readers cannot be established is refused, not unattended.
 
 <a id="plg-97"></a>**PLG-97** — `ctx.accessScopes` exists only on a kernel enforcing points 6–10, for a
 plugin that declares a scope; a plugin registers scoped routes or tools only when it is present. A plugin
-using scopes raises `compat.core` to the first kernel publishing `ctx.accessScopes` (the Builder writes
-`>=1.135.0 <2.0`). Accepted by the owner: a scope protects against callers, not plugin code; the
+using scopes raises `compat.core` to the first kernel publishing `ctx.accessScopes` (plugin-api 1.135.0; the Builder writes
+`>=2.0 <3.0`, `ACCESS_SCOPES_MIN_CORE`). Accepted by the owner: a scope protects against callers, not plugin code; the
 write-back case rests on the plugin's word; to be decided again when the Hub opens to third parties.
 *Source: ADR 0424 point 11.*
+
+<a id="plg-186"></a>**PLG-186** — A key prefix `@idaria/channel-teams` wrote under is recorded in
+`plugin_kept_object_key_prefixes` (migration 0150) whenever it may stop being current: at uninstall, on a config
+change that replaces or clears `teams_attachment_key_prefix` (the environment's `TEAMS_ATTACHMENT_KEY_PREFIX` when the
+field was unset), and at every boot (best effort). A failed record refuses the uninstall or the change; with a
+database configured but not reachable the record fails closed. A prefix that names no key space is not recorded.
+The plugin-data purge and the user purge delete object files under the current prefix and the recorded ones of
+that plugin only; another plugin's prefix never makes a key deletable, and a failed read of the recorded prefixes
+fails the plan.
+*Source: ADR 0446; ADR 0425; ADR 0426.*
+Tested by: `test/keptObjectKeyPrefixes.test.ts` › the uninstall records the effective prefix, the environment one for an unset field; another plugin records nothing · a config change records the previous prefix when it is replaced or cleared · fails closed without the database it is configured for; without one there is nothing to purge · a prefix recorded for another plugin never makes a key deletable · a failing read of the recorded prefixes fails the plan

@@ -120,3 +120,14 @@ the restricting entries); a bundled module holding the marker is trusted; a mark
 error in what kernel code computed; a new kernel-built holder not handed the marker fails at its first
 turn; code outside the image that constructs a holder itself stops working with a typed error.
 *Source: ADR 0447 items 5, 11; ADR 0442.*
+
+## Channel-turn attestation
+
+<a id="plg-187"></a>**PLG-187** — Only kernel code attests that a starting turn answers a person in a channel (room and
+channel user, `attestedChannelTurn.ts`, module-private store): the dispatcher for every turn it advances, and the
+`chatAgent@1` facade only for a turn a plugin of kind `channel` states for its own channel type and room. Every other
+plugin-stated turn runs with the attestation cleared, also inside a real person turn. Upload facts
+(`AgentTurnIdentity.uploadTurn`) are recorded only when the turn's input matches the attestation; without one
+`turnUploads@1` reads nothing ([PLG-75](plugin-platform-io.md#plg-75)).
+*Source: ADR 0415; ADR 0409.*
+Tested by: `test/turnUploadsAttestation.test.ts` › a channel plugin attests the turn it states for its own channel (chat and stream) · a plugin that is not the channel gets no attestation, also inside a real person turn · a channel plugin stating another channel's room attests nothing (S4) · the dispatcher helper attests every advance of the stream
