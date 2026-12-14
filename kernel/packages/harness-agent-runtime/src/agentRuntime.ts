@@ -10009,7 +10009,6 @@ export class AgentRuntime {
             this.drainFollowUps(),
           );
           const pendingSlotCard = this.drainPendingSlotCard();
-          const pendingRoutineList = await releasableRoutineList(turnRoutineList);
           const pendingOAuthConsent = this.drainConsentRequired();
           const mcpConnectRequired = drainMcpConnects();
           // Slice 4a — the excerpt rides the `done` event (the save-as-memory
@@ -10058,6 +10057,9 @@ export class AgentRuntime {
           // & guarded; emitted before `done` so it lands with the final turn.
           yield* await this.toKgInsertAnnotationEvents(autoPromotedMkId);
           const finalAgentsConsulted = deriveAgentsConsulted(runTrace);
+          // After the last wait before `done`: the room may narrow during the
+          // excerpt and promotion waits above.
+          const pendingRoutineList = await releasableRoutineList(turnRoutineList);
           yield {
             type: 'done',
             answer: restoredAnswer,

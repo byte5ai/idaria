@@ -223,4 +223,36 @@ describe('#3027 — the routine-list card stays in its own turn and its own room
 
     assert.equal(result.pendingRoutineList, undefined, 'the card was released to a room that lost the right');
   });
+
+  it('chatStream: a room that loses the personal right during the completion waits gets no card in done (#3027)', async () => {
+    // Auto-promotion is the last wait before `done`; emptying the class list
+    // there is a reader without the right joining after the answer was written.
+    const run = async (revoke: boolean, scope: string) => {
+      const fieldClasses = ['personal'];
+      const { agentRuntime } = setup(true);
+      (agentRuntime as unknown as { maybePromoteTurn: () => Promise<undefined> }).maybePromoteTurn = () => {
+        if (revoke) fieldClasses.length = 0;
+        return Promise.resolve(undefined);
+      };
+      const seed = {
+        agentSlug: 'routines-2859',
+        contextKey: `web:${scope}`,
+        readers: readersOf(['a']),
+        labels: unionLabels([]),
+        fieldClasses,
+      };
+      const events: ChatStreamEvent[] = [];
+      await runWithSeededDiscretion(seed, async () => {
+        for await (const event of agentRuntime.chatStream({ userMessage: 'Zeig meine Routinen', sessionScope: scope })) {
+          events.push(event);
+        }
+      });
+      const done = events.find((e) => e.type === 'done');
+      assert.ok(done, 'no done event');
+      return (done as { pendingRoutineList?: PendingRoutineList }).pendingRoutineList;
+    };
+
+    assert.equal(await run(true, 's-3027-6'), undefined, 'the card was released after the right was lost');
+    assert.deepEqual((await run(false, 's-3027-7'))?.routines, [ROUTINE], 'control: an unchanged room keeps the card');
+  });
 });
