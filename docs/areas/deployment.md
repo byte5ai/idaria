@@ -60,7 +60,8 @@ highest published version that is neither a draft nor a prerelease, never `relea
 `IDARIA_UPDATER_TOKEN` the kernel does not boot). Reachability is the boundary: the Docker socket is mounted into
 the proxy alone, which joins only the `internal` network `idaria-control`, whose only other member is the updater; the
 proxy's flags narrow what a compromised updater can do and are not a sandbox. The updater refuses to start without a
-bearer token of at least 16 characters, accepts semver release tags only (`v` optional, a prerelease suffix accepted; floating tags are refused) and keeps the
+bearer token of at least 16 characters, accepts version tags `X.Y.Z` only (`v` optional, an optional `-<suffix>` of letters, digits,
+dots and hyphens, so not strict SemVer: `v1.2.3-01` passes; floating tags are refused) and keeps the
 hard-coded protected list `postgres`, `updater`, `docker-socket-proxy`.
 *Source: ADR 0156; ADR 0372.*
 

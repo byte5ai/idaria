@@ -36,8 +36,8 @@ and the first-user wizard, bound by HMAC to the verified account and the credent
 the database (`loginAccountKey`: NFKD, combining marks dropped, lower-cased, dotless ı and final ς folded); a local
 sign-in succeeds only for an account whose stored address folds to the key the attempt was counted under. Every
 well-formed attempt that did not prove the password answers `401 auth.invalid_credentials` after one argon2 verify (a
-dummy hash on a miss); `user_disabled` only behind a correct password; a malformed body or an over-long password is
-`invalid_credentials` before the lookup and without argon2. The first refusal per
+dummy hash on a miss); `user_disabled` only behind a correct password; a malformed body or an over-long password is `invalid_credentials` before the provider's
+lookup and without argon2 (with a device cookie the route may already have read the account's credential epoch). The first refusal per
 scope and client per minute writes one `auth.login_rate_limited` row (without the account), the first failure per pair
 per minute one `auth.login_failed` row; neither records typed text. Accepted: counters live per process (a restart clears
 them, replicas multiply ceilings); under `socket` one sender can hold browsers without a device cookie at the 2-minute

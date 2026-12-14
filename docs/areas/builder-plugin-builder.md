@@ -17,7 +17,8 @@ writes the same two fields, and both emit on one `SpecEventBus`. Templates live 
 id equal to the directory, registered at boot; today `integration` and `tool`. The model writes only regions
 `template.yaml` declares as slots; `registerTools.ts`, `index.ts`, `types.ts`, `tsconfig.json` and
 `scripts/build-zip.mjs` have none. `template` picks the layout, `kind`
-the manifest kind (unset: `integration` when it reaches an external system with secrets, else `tool`);
+the manifest kind (unset: `integration` when the spec has a
+`depends_on` entry, an OAuth provider or a `secret`/`oauth` setup field, else `tool`);
 only `integration` and `tool` are allowed and `RETIRED_SPEC_KEYS` (`skill`, `persona`, `personality`, `quality`) are
 stripped; the Builder makes capability plugins only. The boilerplate `CLAUDE.md` is appended to the builder
 prompt.
@@ -123,7 +124,8 @@ SQLite file binds the Builder to one instance per volume; two clones publish ind
 
 <a id="bld-26"></a>**BLD-26** — A preview activates the built ZIP in the kernel process with a preview
 context: registered tools stay on the preview handle and never reach the kernel registry, jobs are captured
-and not scheduled, routes are captured for the smoke and never served, and the package is not installed.
+and not scheduled, routes are captured for the smoke and are not mounted in the kernel (a warm draft's declared
+`ui_routes` are served only through the preview endpoint, which runs the captured routers), and the package is not installed.
 Setup values come from the draft, secrets from `PreviewSecretBuffer` (vault namespace
 `core.builder-preview:<userEmail>:<draftId>`, dropped with the draft, on "clear all" and at logout); `ctx.memory`
 is a map per activation; `ctx.http` exists only with declared outbound hosts or `web_scanner`. `ctx.services`

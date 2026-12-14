@@ -43,7 +43,8 @@ execution's whole result with `personal_data_until` and `personal_data_removed_a
 messages per step and `seq` (filters `stepId`, `status`; `limit` default 200, max 500; opaque `cursor` and `nextCursor`;
 `404` for an unknown or foreign run; `400 conductor.invalid_status` / `conductor.invalid_page`; order step, `seq`, then
 positions before messages). Positions are readable only through these session-gated
-routes until removal. The kernel keeps no register of its own (a process's register is its reading step's positions in
+routes; after personal-data removal they stay as stripped positions (number, status, reason, history) until the run's
+content is removed. The kernel keeps no register of its own (a process's register is its reading step's positions in
 the latest run). A report-mode run is a real run that reads and does not send; `mode` is ordinary input.
 *Source: ADR 0417; ADR 0434.*
 

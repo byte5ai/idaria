@@ -20,8 +20,9 @@ unique across the parts. -->
 <a id="mod-1"></a>**MOD-1** — Three layers: `@idaria/llm-provider-api` is the contract (neutral DTOs,
 `LlmAdapter`/`LlmAdapterRegistry`, `LlmProviderDescriptor`, model types); `@idaria/llm-provider` is the
 runtime (adapter registry, provider catalog, factory, pool, model registry) and imports no vendor SDK;
-`@idaria/llm-adapter-*` packages hold SDKs and wire mapping. Importing `@anthropic-ai/sdk` or `openai` is a
-lint error in production sources except `packages/llm-adapter-anthropic` and `packages/llm-adapter-openai`;
+`@idaria/llm-adapter-*` packages hold SDKs and wire mapping. Importing `@anthropic-ai/sdk` or `openai` is an ESLint error except in
+`packages/llm-adapter-anthropic` and `packages/llm-adapter-openai`; `npm run lint` covers `src/` and the package
+sources it lists (not `test/`, not every package, e.g. `conductor-core`), so tests may import a vendor SDK;
 other adapters (OpenAI Responses over SSE, embeddings, transcription) write their requests by hand. Adapters are keyed by wire format (`openai-compatible`, `anthropic`,
 `claude-cli`, `openai-responses`); a provider on an existing format is a descriptor only (id, label,
 `baseURL`, `quirks`, `policy`, models, optional `discovery`) from a manifest's `llm_provider` block or the

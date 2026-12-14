@@ -23,7 +23,9 @@ kernel's fixed sentence; every other kernel reader by key or URL reads nothing (
 logo). Each upload becomes one kernel line `[file received: #<n>, <media type>,
 <size>]` (an invalid type reads `unknown type`, no size `size unknown`; never name, key or link); every block of the
 `[attachments-info]` builder's shape is cut at the turn's entry, before anything reads or stores the message, also in
-`priorTurns`, and files are never read out of text. The system-prompt rules about the
+`priorTurns`, and files are never read out of text. Gap: a subscription-CLI turn without caller `priorTurns`
+replays the stored chat-session tail, which keeps the block of an earlier `on` turn, so its file name, key and link can
+reach the CLI model on a later `off` turn. Known deviation: see [#2865](https://github.com/byte5ai/idaria/issues/2865). The system-prompt rules about the
 block and about copying `storage_key`/`signed_url` into memory are left out; the fact check's hint names the placeholder
 lines. The binding stays, marked "withheld from models", and every kernel reader for a model refuses a marked upload,
 whichever agent asks; a plugin still reads it through `turnUploads@1`; an upload without a binding (inline bytes, URL
