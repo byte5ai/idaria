@@ -37,9 +37,10 @@ at the provider boundary (`toLlmRequest`, `fromLlmResponse`). Every provider cal
 before reaching its backend, once per `complete()` and once per `stream()` (its own retries are one call);
 the function lives in the contract package and the host installs its behaviour. Gate refusals
 (`ModelCallNotCoveredError`, `ModelCallRefusedError`, `LlmScopeRequiredError`) are never retried and never
-become a helper's silent fallback. Known deviation: see [#2829](https://github.com/byte5ai/idaria/issues/2829). The contract is versioned
-(`LLM_PROVIDER_API_VERSION`): major on a breaking change to an exported type, minor on an addition. Known
-deviation: see [#2830](https://github.com/byte5ai/idaria/issues/2830). Accepted by the maintainers: every request crosses two mappings; vendor
+become a helper's silent fallback; the security screener rethrows one (`isModelCallNotCovered`) instead of
+reporting the turn `unscreenable`. The contract is versioned (`LLM_PROVIDER_API_VERSION`, `2.0.0` since the
+`ModelRole` members became `agent`, `helper`, `factCheck`): major on a breaking change to an exported type, minor on
+an addition. Accepted by the maintainers: every request crosses two mappings; vendor
 previews pass through `LlmRequest.betas`; a third-party adapter that does not call `admitModelCall` runs past
 the gateway undetected.
 *Source: ADR 0083.*
@@ -88,7 +89,8 @@ family-specific system prompt) and the stream layer decides only when; the buffe
 rule. A `fallback` event names provider, model and reason, and the ledger row carries the provider that
 ran. Fallback only for availability failures: `auth`; `rate_limit` or `overloaded` after 5 attempts;
 `unreachable`; `model_not_found`; content and tool errors never switch. A helper's same-provider fallback
-takes only `model_not_found`. Known deviation: see [#2831](https://github.com/byte5ai/idaria/issues/2831). A fallback is withheld when the turn
+takes only `model_not_found`; the agent runtime's, on the streamed and the buffered path, takes `model_not_found`,
+`rate_limit` and `overloaded`, never `auth` or `unreachable` (`acceptsSameProviderFallback`). A fallback is withheld when the turn
 carries images the fallback cannot read; a pinned primary that cannot be served raises
 `PrimaryModelUnavailableError` (`no_fallback`, `fallback_no_vision`, `fallback_unavailable`). Per-provider
 breaker (cooldown 60 s, in memory): the first provider-wide switch marks the provider; turns in the cooldown

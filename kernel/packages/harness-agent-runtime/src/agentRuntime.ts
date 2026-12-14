@@ -396,7 +396,7 @@ import type {
   AnthropicParams,
   SeamMessage,
 } from './llmProviderSeam.js';
-import { completeWithFallback, streamMessageEvents } from './streaming.js';
+import { acceptsSameProviderFallback, completeWithFallback, streamMessageEvents } from './streaming.js';
 import type { KgWalkPayload, ModelRef, SystemNotice } from '@idaria/plugin-api';
 import { SYSTEM_SPEAKER } from '@idaria/plugin-api';
 import { buildSystemNotice } from './management/systemNotices.js';
@@ -8155,6 +8155,9 @@ export class AgentRuntime {
                     fb.provider.id,
                   ),
                   ...(this.providerPool?.health ? { health: this.providerPool.health } : {}),
+                  // #2831 — on the same provider only an unknown model or a
+                  // spent rate limit / overload is worth the hop.
+                  ...(fb.provider.id === turnExec.provider.id ? { accepts: acceptsSameProviderFallback } : {}),
                 },
               }
             : {}),
@@ -9770,6 +9773,8 @@ export class AgentRuntime {
                     ...toolParamsForProvider(fb.provider),
                   },
                   ...(this.providerPool?.health ? { health: this.providerPool.health } : {}),
+                  // #2831 — as on the buffered path.
+                  ...(fb.provider.id === turnExec.provider.id ? { accepts: acceptsSameProviderFallback } : {}),
                 },
               }
             : {}),
