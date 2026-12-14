@@ -2124,6 +2124,9 @@ turn a `blocked` answer into a delivered one, so treat the range as an estimate.
 Release notes of versions before v0.210.0 are in git history and in the GitHub Releases.
 Upgrading from before v0.200.2 with the canvas: install `@idaria/ui-channel` together with
 `@idaria/ui-orchestrator`; without the channel the advertised canvas path `/idaria-ui/canvas` answers 404.
+An instance still on the old product names: before its first idaria boot, with the kernel stopped, run the instance
+migration from commit `77df970a` (`scripts/rebrand/migrate-instance.mjs` and its runbook); booting first leaves the
+old-name data unreachable.
 
 ## Keeping this guide current
 
