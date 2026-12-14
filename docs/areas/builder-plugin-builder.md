@@ -111,8 +111,10 @@ an HTTP-shaped message passes.
 
 <a id="bld-25"></a>**BLD-25** — Drafts live in better-sqlite3 (WAL) at `data/builder/drafts.db`, schema 4
 with in-code migrations. Every route-facing draft read and write is scoped to the session's e-mail; another
-administrator gets `404 builder.draft_not_found`, also on resume and event routes; internal cross-owner reads
-exist for profiles (which re-check the owner) and the purge. Known deviation: see [#2819](https://github.com/byte5ai/idaria/issues/2819). Deletion is
+administrator gets `404 builder.draft_not_found`, also on resume and event routes. Internal cross-owner reads exist
+only for profiles and the purge; the profile snapshot routes re-check the owner when the profile id is a draft
+(create, list, detail, download, mark deploy-ready and rollback answer another administrator `404
+profile_snapshot.not_found`). Deletion is
 soft (`deleted_at`). At most 50 active drafts per administrator, a warning from 40 (published count, soft-deleted
 not). Statuses `draft`, `published`, `archived`; after install a draft pins `published_agent_id`. Edit is a
 clone (`POST /drafts/from-installed/:agentId` copies the administrator's own source draft; none: `404
