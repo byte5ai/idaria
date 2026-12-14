@@ -23,6 +23,7 @@ import {
 import { createCredentialAskRouter } from '../src/routes/credentialAsks.js';
 import { createAdminCredentialGrantRouter } from '../src/routes/adminCredentialGrants.js';
 import { signedInAs, signIn } from './_helpers/requestIdentity.js';
+import { inMemoryTransaction } from './_helpers/inMemoryTransaction.js';
 
 const seal = (p: string): EncryptedSecretMaterial => ({ iv: 'iv', tag: 'tag', ciphertext: Buffer.from(p).toString('base64') });
 const unseal = (m: EncryptedSecretMaterial): string => Buffer.from(m.ciphertext, 'base64').toString('utf8');
@@ -183,6 +184,57 @@ describe('#2319 · administrator credential grant routes', () => {
     const revoked = await credentials.createCredential({ name: 'old', kind: 'service', secret: 'old-secret-value', createdBy: 'op' });
     await credentials.revokeCredential(revoked.id, 'op');
     assert.equal((await fetch(`${base}/api/v1/admin/agents/clara/credential-grants/${revoked.id}`, { method: 'PUT' })).status, 409);
+  });
+});
+
+describe('ADR 0481 · administrator credential grant routes in one step', () => {
+  it('a failed audit write answers 500, keeps the grants as they were and skips the refresh', async () => {
+    const credentials = new InMemoryCredentialStore(seal, unseal);
+    const grants = new InMemoryAgentCredentialGrantStore();
+    const credential = await credentials.createCredential({ name: 'github', kind: 'service', secret: 'svc-secret-value', createdBy: 'op' });
+    const kept = await credentials.createCredential({ name: 'kept', kind: 'service', secret: 'kept-secret-value', createdBy: 'op' });
+    await grants.put('agent-1', kept.id, 'op');
+    let refreshed = 0;
+    let failAudit = true;
+    const map = (grants as unknown as { grants: Map<string, unknown> }).grants;
+    const app = express();
+    app.use(signedInAs());
+    app.use(
+      '/api/v1/admin',
+      createAdminCredentialGrantRouter({
+        getConfigStore: () => ({
+          getAgentBySlug: async (slug: string) => (slug === 'clara' ? { id: 'agent-1', slug: 'clara' } : null) as never,
+        }),
+        credentials,
+        grants,
+        refresh: async () => {
+          refreshed += 1;
+        },
+        recordAudit: async () => {
+          if (failAudit) throw new Error('audit down');
+        },
+        transaction: inMemoryTransaction(() => {
+          const before = new Map(map);
+          return () => {
+            map.clear();
+            for (const [k, v] of before) map.set(k, v);
+          };
+        }),
+      }),
+    );
+    const { server, base } = await listen(app);
+    try {
+      const url = `${base}/api/v1/admin/agents/clara/credential-grants`;
+      assert.equal((await fetch(`${url}/${credential.id}`, { method: 'PUT' })).status, 500);
+      assert.equal((await fetch(`${url}/${kept.id}`, { method: 'DELETE' })).status, 500);
+      assert.deepEqual((await grants.list('agent-1')).map((g) => g.credentialId), [kept.id]);
+      assert.equal(refreshed, 0);
+      failAudit = false;
+      assert.equal((await fetch(`${url}/${credential.id}`, { method: 'PUT' })).status, 201, 'a retry starts from the old state');
+      assert.equal(refreshed, 1);
+    } finally {
+      server.close();
+    }
   });
 });
 

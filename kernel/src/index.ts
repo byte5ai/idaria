@@ -5647,7 +5647,7 @@ async function main(): Promise<void> {
     requireAuth,
     createAdminCredentialsRouter({
       store: credentialStoreForAsks,
-      ...(graphPool ? { adminAudit: new AdminAuditLog(graphPool) } : {}),
+      ...(graphPool ? { adminAudit: new AdminAuditLog(graphPool), transaction: transactionRunner(graphPool) } : {}),
     }),
   );
 
@@ -6422,8 +6422,8 @@ async function main(): Promise<void> {
         return typeof raw === 'string' ? raw : undefined;
       },
     },
-    recordAudit: async (entry) => {
-      await adminAudit?.record(entry);
+    recordAudit: async (entry, tx) => {
+      await adminAudit?.record(entry, tx);
     },
     log: (m) => console.log(m),
   });

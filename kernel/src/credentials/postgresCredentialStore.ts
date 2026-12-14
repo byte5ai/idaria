@@ -23,6 +23,8 @@
 
 import type { Pool } from 'pg';
 
+import type { Transaction } from '../platform/transaction.js';
+
 import {
   canonicalizePrincipalRef,
   isGrantActive,
@@ -225,8 +227,9 @@ export class PostgresCredentialStore implements CredentialStore {
     return result.rows.map(rowToCredential);
   }
 
-  async revokeCredential(id: CredentialId, revokedBy: string): Promise<boolean> {
-    const result = await this.pool.query(
+  /** With `tx` the update joins the caller's step (ADR 0481). */
+  async revokeCredential(id: CredentialId, revokedBy: string, tx?: Transaction): Promise<boolean> {
+    const result = await (tx?.db ?? this.pool).query(
       `UPDATE credentials SET revoked_at = now(), revoked_by = $2
         WHERE id = $1 AND revoked_at IS NULL`,
       [id, revokedBy],
@@ -304,8 +307,9 @@ export class PostgresCredentialStore implements CredentialStore {
     return result.rows.map(rowToGrant);
   }
 
-  async revokeGrant(id: CredentialGrantId, revokedBy: string): Promise<boolean> {
-    const result = await this.pool.query(
+  /** With `tx` the update joins the caller's step (ADR 0481). */
+  async revokeGrant(id: CredentialGrantId, revokedBy: string, tx?: Transaction): Promise<boolean> {
+    const result = await (tx?.db ?? this.pool).query(
       `UPDATE credential_grants SET revoked_at = now(), revoked_by = $2
         WHERE id = $1 AND revoked_at IS NULL`,
       [id, revokedBy],

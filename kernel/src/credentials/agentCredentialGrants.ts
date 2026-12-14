@@ -17,6 +17,8 @@
 
 import type { Pool } from 'pg';
 
+import type { Transaction } from '../platform/transaction.js';
+
 export interface AgentCredentialGrant {
   readonly agentId: string;
   readonly credentialId: string;
@@ -40,9 +42,15 @@ export interface AgentCredentialGrantStore {
    *  in-memory store has no credentials to look at and returns all. */
   listAll(): Promise<readonly AgentCredentialGrant[]>;
   /** Idempotent: `created` is false when the grant already existed. */
-  put(agentId: string, credentialId: string, grantedBy: string): Promise<{ grant: AgentCredentialGrant; created: boolean }>;
-  /** @returns whether a grant was actually removed. */
-  remove(agentId: string, credentialId: string): Promise<boolean>;
+  /** With `tx` the write joins the caller's step (ADR 0481). */
+  put(
+    agentId: string,
+    credentialId: string,
+    grantedBy: string,
+    tx?: Transaction,
+  ): Promise<{ grant: AgentCredentialGrant; created: boolean }>;
+  /** @returns whether a grant was actually removed. With `tx` the delete joins the caller's step. */
+  remove(agentId: string, credentialId: string, tx?: Transaction): Promise<boolean>;
 }
 
 interface GrantRow {
@@ -78,8 +86,14 @@ export class PostgresAgentCredentialGrantStore implements AgentCredentialGrantSt
     return rows.map(toGrant);
   }
 
-  async put(agentId: string, credentialId: string, grantedBy: string): Promise<{ grant: AgentCredentialGrant; created: boolean }> {
-    const inserted = await this.pool.query<GrantRow>(
+  async put(
+    agentId: string,
+    credentialId: string,
+    grantedBy: string,
+    tx?: Transaction,
+  ): Promise<{ grant: AgentCredentialGrant; created: boolean }> {
+    const db = tx?.db ?? this.pool;
+    const inserted = await db.query<GrantRow>(
       `INSERT INTO agent_credential_grants (agent_id, credential_id, granted_by)
        VALUES ($1, $2, $3) ON CONFLICT (agent_id, credential_id) DO NOTHING
        RETURNING agent_id, credential_id, granted_by, granted_at`,
@@ -87,7 +101,7 @@ export class PostgresAgentCredentialGrantStore implements AgentCredentialGrantSt
     );
     const row = inserted.rows[0];
     if (row) return { grant: toGrant(row), created: true };
-    const { rows } = await this.pool.query<GrantRow>(
+    const { rows } = await db.query<GrantRow>(
       `SELECT agent_id, credential_id, granted_by, granted_at FROM agent_credential_grants
         WHERE agent_id = $1 AND credential_id = $2`,
       [agentId, credentialId],
@@ -97,8 +111,8 @@ export class PostgresAgentCredentialGrantStore implements AgentCredentialGrantSt
     return { grant: toGrant(existing), created: false };
   }
 
-  async remove(agentId: string, credentialId: string): Promise<boolean> {
-    const result = await this.pool.query(
+  async remove(agentId: string, credentialId: string, tx?: Transaction): Promise<boolean> {
+    const result = await (tx?.db ?? this.pool).query(
       'DELETE FROM agent_credential_grants WHERE agent_id = $1 AND credential_id = $2',
       [agentId, credentialId],
     );

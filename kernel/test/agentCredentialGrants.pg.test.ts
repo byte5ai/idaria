@@ -18,6 +18,7 @@ import { Pool } from 'pg';
 
 import { applyChatRename } from './_helpers/chatRenamedSql.js';
 import { probePgTest } from './_helpers/pgTestDb.js';
+import { withTransaction } from '../src/platform/transaction.js';
 
 import {
   PostgresAgentCredentialGrantStore,
@@ -88,6 +89,22 @@ describe('agent credential grants (pg, migration 0125)', { skip: !pgAvailable },
     assert.equal((await grants.listAll()).length, 1);
     assert.equal(await grants.remove(agent, cred), true);
     assert.equal(await grants.remove(agent, cred), false);
+  });
+
+  it('ADR 0481 — put and remove inside a failed step roll back', async () => {
+    const agent = await insertId(`INSERT INTO agents (slug) VALUES ('clara') RETURNING id`);
+    const kept = await insertId(`INSERT INTO credentials (name) VALUES ('kept') RETURNING id`);
+    const added = await insertId(`INSERT INTO credentials (name) VALUES ('added') RETURNING id`);
+    await grants.put(agent, kept, 'op');
+    await assert.rejects(
+      withTransaction(pool, async (tx) => {
+        assert.equal((await grants.put(agent, added, 'op', tx)).created, true);
+        assert.equal(await grants.remove(agent, kept, tx), true);
+        throw new Error('audit down');
+      }),
+      /audit down/,
+    );
+    assert.deepEqual((await grants.list(agent)).map((g) => g.credentialId), [kept]);
   });
 
   it('leaves grants of revoked credentials out of the offer list', async () => {
