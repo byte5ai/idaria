@@ -373,9 +373,9 @@ export interface KnowledgeGraphAccessor {
 
   /** Read-only: full-text Turn search. Returns implementation-specific hits
    *  — the boilerplate keeps the row type opaque (`unknown`) to avoid
-   *  pulling in the whole KG type surface from `@idaria/plugin-api`.
-   *  Plugins that need the structured shape: `import type { TurnSearchHit }
-   *  from '@idaria/plugin-api'` and add the package as a peerDep. */
+   *  pulling in the whole KG type surface. A plugin that needs fields of a
+   *  hit declares the shape it reads here, locally like `PluginContext`
+   *  (CLAUDE.md point 1), and checks it at run time. */
   searchTurns(opts: Readonly<Record<string, unknown>>): Promise<readonly unknown[]>;
 
   /** Read-only: turns mentioning a given entity. */

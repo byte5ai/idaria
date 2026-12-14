@@ -220,15 +220,17 @@ through `ctx.tools.register`; `activate(ctx)` returns `{ close }`. No system pro
 keys or `prompt_partial` skills. Input schemas are converted by `z.toJSONSchema` (unions → `anyOf`,
 discriminated unions → `oneOf`, intersections → `allOf`, records → `additionalProperties`, tuples →
 `prefixItems`). Budgets: `activate` 10 s, `verifyConnection` 5 s, `close` 5 s. `scripts/build-zip.mjs`
-writes `out/<id>-<version>.zip`. Known deviation: see [#2794](https://github.com/byte5ai/idaria/issues/2794).
+writes `out/<id>-<version>.zip`. The contract itself imports nothing from the kernel packages, its
+examples included; it lists the conversion per Zod type, and a type `z.toJSONSchema` cannot represent
+becomes `{}`.
 *Source: ADR 0060 points 1–10.*
 
 <a id="plg-39"></a>**PLG-39** — Two reference plugins live in the repository:
 `kernel/packages/agent-reference-maximum` (kind `integration`, every plugin-API pattern,
 `INTEGRATION.md` as index, `is_reference_only: true`) and `kernel/packages/agent-seo-analyst` (kind
 `tool`, installable). A manifest with `is_reference_only: true` stays out of the catalog (detail `404
-store.plugin_not_found`), out of activation and is never a capability. `npm run check:integration-md`
-validates the file references of `INTEGRATION.md` (run by hand); `npm run manifest:i18n:check` (CI)
+store.plugin_not_found`), out of activation and is never a capability. Both run in CI: `npm run
+check:integration-md` validates the file references of `INTEGRATION.md`, and `npm run manifest:i18n:check`
 fails when an in-tree manifest text (`identity.description`, `setup.guide`, field `label`, `help`,
 `pattern_hint`, enum labels) is not an `{ en, de }` map; Hub packages only warn, once per version.
 *Source: ADR 0060; ADR 0159.*
