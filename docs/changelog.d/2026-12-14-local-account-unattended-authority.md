@@ -2,7 +2,7 @@
 
 **Owner decision on #2852 (AUT-50, ADR 0424).** A local-password account counts as an
 administrator for access scopes in the browser and as originator of work it set up there
-(routines, workflows), as before. Its API keys no longer do: an unattended run started through
+(routines; workflow steps run no scoped tool yet), as before. Its API keys no longer do: an unattended run started through
 the key of a local account (a key turn, the public MCP server, a routine a key turn created)
 holds only the scopes its owner is bound to, so a leaked local key cannot read every scope. A
 key of an Entra account that is active and on the allow-list keeps the administrator standing.
