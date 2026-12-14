@@ -50,12 +50,12 @@ chat answer `404 not_found`; a request without an account saves and lists nothin
 `/api/chat/stream`, `/api/chat/steer` and uploads with another account's `sessionId` answer 404 before any agent
 resolves (`chatSessionUse`); an unstored lower-case id is allowed, others `400 non_canonical_id`. Routine deliveries
 reach only the owner's chat; kernel callers keep the unfiltered list. Legacy chats without owner belong to the
-instance's only active account (cached 30 s), else to nobody (hidden, not deleted); writing one stamps the resolved
-owner. Known deviation: see [#2845](https://github.com/byte5ai/idaria/issues/2845). A deleted account's chats stay hidden on disk. A debug `scope` or the default
+instance's only active account (cached 30 s), resolved to that account's `providerUserId` so it matches its sessions'
+`sub`, else to nobody (hidden, not deleted); writing one stamps the resolved owner. A deleted account's chats stay hidden on disk. A debug `scope` or the default
 bucket is keyed `http-<account>~<scope>`, so it is shared only between session-less API callers. Accepted by the owner:
 chats from before this rule are hidden on a multi-account instance until an administrator assigns them.
 *Source: ADR 0180; ADR 0330.*
-Tested by: `test/chatSessionsOwner.test.ts` › stamps the creating account on the first PUT and lists the chat only for it · a body cannot claim or move the owner, and GET does not return it · answers 404 for every route on another account’s chat and changes nothing · a request without an account saves nothing and lists nothing · a chat turn or steer into another account’s chat answers 404 · legacy chats (no owner) belong to the only account, or to nobody · is the account when there is exactly one, else nobody; failures hide · an unreadable chat file counts as a legacy chat: only its resolved owner may delete or overwrite it · a steer under a debug scope reaches only the same account’s turn
+Tested by: `test/chatSessionsOwner.test.ts` › stamps the creating account on the first PUT and lists the chat only for it · a body cannot claim or move the owner, and GET does not return it · answers 404 for every route on another account’s chat and changes nothing · a request without an account saves nothing and lists nothing · a chat turn or steer into another account’s chat answers 404 · legacy chats (no owner) belong to the only account, or to nobody · is the account when there is exactly one, else nobody; failures hide · hands a legacy chat to the only account’s session, as the kernel wires it (#2845) · a turn or steer into an unreadable chat answers 404 for anyone but its legacy owner (#2875) · an unreadable chat file counts as a legacy chat: only its resolved owner may delete or overwrite it · a steer under a debug scope reaches only the same account’s turn
 Tested by: `test/memoryAccess/canaryHttp.test.ts` › ${who}: no forbidden canary in any response, apart from the known leaks
 Tested by: `test/chatSessionsDeleteRoutines.test.ts` › tells another account nothing about the chat's routines and pauses none
 Tested by: none running the production wiring of the legacy owner

@@ -7837,7 +7837,7 @@ async function main(): Promise<void> {
     sessionRevocation.attach(userStore);
     purgeSessionUserStore = userStore;
     linkableUsers.current = userStore;
-    resolveLegacyChatOwner = soleAccountLegacyOwner((limit) => userStore.list({ limit }));
+    resolveLegacyChatOwner = soleAccountLegacyOwner(userStore);
     // #2042 — `humanNames@1` (published before plugin activation) now reads
     // this users table; every user write reloads the snapshot.
     humanNameDirectory.attach(userStore);
