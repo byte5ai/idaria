@@ -351,8 +351,9 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
         profiles: result.rows.map((r) => ({
           profile_id: r.profile_id,
           snapshot_id: r.snapshot_id,
-          // Surface 0-100 integer publicly; DB column is the 0-1 fraction.
-          latest_score: Math.round(Number(r.latest_score) * 100),
+          // Surface the 0-100 health integer publicly; the DB column is the
+          // 0-1 drift fraction (#2870: 0 = no drift).
+          latest_score: Math.round((1 - Number(r.latest_score)) * 100),
           diverged_count: Number(r.diverged_count),
           computed_at: r.computed_at instanceof Date
             ? r.computed_at.toISOString()
@@ -1338,7 +1339,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
             score:
               typeof payload.score === 'number'
                 ? payload.score
-                : Math.round(Number(r.drift_score) * 100),
+                : Math.round((1 - Number(r.drift_score)) * 100),
             computed_at:
               r.computed_at instanceof Date
                 ? r.computed_at.toISOString()

@@ -9124,9 +9124,10 @@ async function main(): Promise<void> {
         })
       : undefined;
 
-  // Phase 2.3 — drift-detector cron-job (OB-65). Daily 03:00 UTC sweep
-  // over every profile with a deploy-ready snapshot, persists a 0-1
-  // drift-score into `profile_health_score`. Same `runDriftSweep` is
+  // Phase 2.3 — drift-detector cron-job (OB-65). Daily 03:00 process-local
+  // sweep (UTC in the shipped images) over every profile with a deploy-ready
+  // snapshot, persists a 0-1 drift score (0 = no drift, #2870) into
+  // `profile_health_score`. Same `runDriftSweep` is
   // exposed to the admin route for on-demand triggering — no public
   // `runNow` on JobScheduler needed.
   if (graphPool && snapshotService) {

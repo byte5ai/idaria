@@ -34,9 +34,10 @@ installed registry); bundles at most 50 MB; one transaction covers metadata and 
 `profile_snapshot_asset`, own series) are written atomically by `createSnapshot` through the bundle zipper, immutable
 (only `is_deploy_ready`, `deploy_ready_at`, `deploy_ready_by` change) and content-addressed (`UNIQUE (profile_id,
 bundle_hash)`; the same state returns the existing snapshot). Drift is append-only in `profile_health_score`: a worker
-daily at 03:00 (process-local time) and on demand compares each profile's deploy-ready snapshot with live state and
-stores a score between 0 and 1 and the diverged assets; a profile without a deploy-ready snapshot is skipped and one
-failure does not stop the others. Known deviation: see [#2870](https://github.com/byte5ai/idaria/issues/2870). The subsystem needs Postgres (both series run on
+daily at 03:00 process-local time (the cron has no time zone; UTC in the shipped images) and on demand compares each
+profile's deploy-ready snapshot with live state and stores a drift score between 0 and 1 (`1 − health`; 0 = no drift, as
+`createSnapshot` writes for a new snapshot), the 0–100 health score and the diverged assets; the API reports health. A
+profile without a deploy-ready snapshot is skipped and one failure does not stop the others. The subsystem needs Postgres (both series run on
 the graph pool). Accepted: up to 50 MB per snapshot with no retention; one health row per profile per day;
 `is_deploy_ready` is a boolean.
 *Source: ADR 0122.*
