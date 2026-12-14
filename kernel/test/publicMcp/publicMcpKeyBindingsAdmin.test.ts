@@ -669,7 +669,10 @@ describe('a revoked binding survives an upsert that omits `enabled`', () => {
     });
   });
 
-  it('HTTP: a failed audit snapshot read does not prevent revoke', async () => {
+  // ADR 0481 — the stored row is read inside the revoke's step (under its
+  // lock), so a failed read fails the step: nothing is revoked without the
+  // audit row that says what it was before.
+  it('HTTP: a failed read of the stored binding answers 500 and revokes nothing', async () => {
     const store = createInMemoryPublicMcpKeyBindingAdminStore();
     await store.upsert(VALID_INPUT);
     const audits: AuditEntryInput[] = [];
@@ -679,11 +682,9 @@ describe('a revoked binding survives an upsert that omits `enabled`', () => {
       audits,
     }, async (url) => {
       const res = await fetch(`${url}/key-1/revoke`, { method: 'POST' });
-      assert.equal(res.status, 200);
-      assert.equal((await store.get?.('key-1'))?.enabled, false);
-      assert.equal(audits[0]?.action, 'mcp_server.public_binding_change');
-      assert.equal(audits[0]?.before, 'unknown');
-      assert.equal(audits[0]?.target, 'public-mcp-key:key-1');
+      assert.equal(res.status, 500);
+      assert.equal((await store.get?.('key-1'))?.enabled, true);
+      assert.deepEqual(audits, []);
     });
   });
 

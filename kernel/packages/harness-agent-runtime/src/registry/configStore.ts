@@ -22,6 +22,7 @@ import {
   type DefaultAgentEntryRow,
 } from './routingTables.js';
 import { parseModelPolicy } from './modelPolicy.js';
+import type { StepTransaction } from './transaction.js';
 import type { ModelPolicy } from '@idaria/plugin-api';
 
 import {
@@ -1120,24 +1121,28 @@ export class ConfigStore {
     return mapAgent(row);
   }
 
-  /** Agent Builder — persist an agent's cosmetic canvas coordinate. */
+  /** Agent Builder — persist an agent's cosmetic canvas coordinate. With `tx`
+   *  the update joins the caller's step (ADR 0481). */
   async setCanvasPosition(
     id: string,
     pos: CanvasPosition | null,
+    tx?: StepTransaction,
   ): Promise<void> {
-    await this.pool.query(
+    await (tx?.db ?? this.pool).query(
       `UPDATE agents SET canvas_position = $2::jsonb WHERE id = $1`,
       [id, pos ? JSON.stringify(pos) : null],
     );
   }
 
-  /** Agent Builder — persist a channel binding's cosmetic canvas coordinate. */
+  /** Agent Builder — persist a channel binding's cosmetic canvas coordinate.
+   *  With `tx` the update joins the caller's step (ADR 0481). */
   async setChannelBindingPosition(
     channelType: string,
     channelKey: string,
     pos: CanvasPosition | null,
+    tx?: StepTransaction,
   ): Promise<void> {
-    await this.pool.query(
+    await (tx?.db ?? this.pool).query(
       `UPDATE channel_bindings SET canvas_position = $3::jsonb
        WHERE channel_type = $1 AND channel_key = $2`,
       [channelType, channelKey, pos ? JSON.stringify(pos) : null],
@@ -1238,12 +1243,15 @@ export class ConfigStore {
     return rows[0] ? mapBinding(rows[0]) : undefined;
   }
 
+  /** With `tx` the insert joins the caller's step (ADR 0481); a taken key
+   *  throws, which ends that step too. */
   async createChannelBinding(
     agentId: string,
     input: ChannelBindingInput,
+    tx?: StepTransaction,
   ): Promise<ChannelBindingRow> {
     try {
-      const { rows } = await this.pool.query<ChannelBindingDbRow>(
+      const { rows } = await (tx?.db ?? this.pool).query<ChannelBindingDbRow>(
         `INSERT INTO channel_bindings (channel_type, channel_key, agent_id)
          VALUES ($1, $2, $3)
          RETURNING *`,
@@ -1264,11 +1272,13 @@ export class ConfigStore {
     }
   }
 
+  /** With `tx` the delete joins the caller's step (ADR 0481). */
   async removeChannelBinding(
     channelType: string,
     channelKey: string,
+    tx?: StepTransaction,
   ): Promise<void> {
-    await this.pool.query(
+    await (tx?.db ?? this.pool).query(
       `DELETE FROM channel_bindings
        WHERE channel_type = $1 AND channel_key = $2`,
       [channelType, channelKey],

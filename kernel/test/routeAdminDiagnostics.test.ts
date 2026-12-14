@@ -12,6 +12,7 @@ import express, { type Router } from 'express';
 import { createAgentBuilderRouter } from '../src/routes/agentBuilder.js';
 import { createBuilderRouter } from '../src/routes/builder.js';
 import { CHANGE_FAILED_TEXT } from '../src/routes/internalErrorAnswer.js';
+import { inMemoryTransaction } from './_helpers/inMemoryTransaction.js';
 import { createSkillPromotionRouter } from '../src/routes/skillPromotion.js';
 import { McpAuthDiscoveryError } from '../src/services/mcpAuthDiscovery.js';
 import { McpOAuthClient, McpOAuthError } from '../src/services/mcpOAuthClient.js';
@@ -55,7 +56,7 @@ void describe('manifest preview of a draft', () => {
 void describe('skill promotion', () => {
   const promote = (error: Error) =>
     request(
-      createSkillPromotionRouter({ store: { promoteSkillOwnerScope: () => Promise.reject(error) }, signingKey: 'k' } as never),
+      createSkillPromotionRouter({ store: { promoteSkillOwnerScope: () => Promise.reject(error) }, signingKey: 'k', transaction: inMemoryTransaction() } as never),
       'POST /s1/promote',
       { targetScope: { kind: 'org', orgId: 'sample' } },
     );

@@ -15,6 +15,7 @@ import { registerMcpCatalogRoutes } from '../src/routes/mcpCatalogRoutes.js';
 import { McpCuratedCatalog } from '../src/services/mcpCuratedCatalog.js';
 import type { DiscoveredAuth } from '../src/services/mcpAuthDiscovery.js';
 import { listenLoopback } from './_helpers/listenLoopback.js';
+import { inMemoryTransaction } from './_helpers/inMemoryTransaction.js';
 
 const SERVER_ID = '00000000-0000-4000-8000-0000000000c1';
 
@@ -93,6 +94,11 @@ interface Harness {
   audits: string[];
   auditAfter: unknown[];
   pluginOnlyWrites: boolean[];
+  /** ADR 0481 — epoch bumps inside the step, and follow-ups after the commit. */
+  bumps: string[];
+  afterCommits: number;
+  /** The servers as stored (a rolled-back step puts them back). */
+  servers: () => McpServerRow[];
 }
 
 let server: Server | undefined;
@@ -109,9 +115,13 @@ async function start(opts: {
   sourceDown?: boolean;
   metadata?: DiscoveredAuth | null;
   noCatalog?: boolean;
+  failAudit?: boolean;
 }): Promise<Harness> {
-  const h: Harness = { base: '', calls: [], created: [], audits: [], auditAfter: [], pluginOnlyWrites: [] };
   let servers = opts.servers ?? [row()];
+  const h: Harness = {
+    base: '', calls: [], created: [], audits: [], auditAfter: [], pluginOnlyWrites: [],
+    bumps: [], afterCommits: 0, servers: () => servers,
+  };
   const graph = {
     listMcpServers: async () => servers,
     listAllToolGrants: async () => opts.toolGrants ?? [],
@@ -148,7 +158,25 @@ async function start(opts: {
       h.audits.push(action);
       h.auditAfter.push(after);
     },
-    afterReachChange: async () => {},
+    step: inMemoryTransaction(() => {
+      const saved = servers;
+      const bumps = h.bumps.length;
+      return () => {
+        servers = saved;
+        h.bumps.length = bumps;
+      };
+    }),
+    auditInStep: async (_req, _id, action, _before, after) => {
+      if (opts.failAudit) throw new Error('audit down');
+      h.audits.push(action);
+      h.auditAfter.push(after);
+    },
+    bumpReachEpochs: async (serverId) => {
+      h.bumps.push(serverId);
+    },
+    afterReachCommit: async () => {
+      h.afterCommits += 1;
+    },
     callTool: async (_cfg, toolName): Promise<McpCallResult> => {
       h.calls.push(toolName);
       return { text: 'ok', status: 'ok' } as McpCallResult;
@@ -265,5 +293,32 @@ describe('POST /mcp-servers/from-catalog', () => {
     const res = await fetch(`${h.base}/mcp-catalog?q=pleo`);
     assert.equal(res.status, 200);
     assert.equal(((await res.json()) as Record<string, unknown>)['status'], 'catalog_unavailable');
+  });
+});
+
+describe('ADR 0481 · a catalog write is one step', () => {
+  it('a failed audit write answers 500: no server, no switch, no refresh', async () => {
+    const created = await start({ servers: [], failAudit: true });
+    const r = await post(`${created.base}/mcp-servers/from-catalog`, { catalogId: 'pleo' });
+    assert.equal(r.status, 500);
+    assert.deepEqual(created.servers(), []);
+    assert.deepEqual(created.bumps, []);
+    assert.equal(created.afterCommits, 0);
+    await new Promise<void>((resolve) => (server ? server.close(() => resolve()) : resolve()));
+    server = undefined;
+
+    const switched = await start({ failAudit: true });
+    const p = await put(`${switched.base}/mcp-servers/${SERVER_ID}/plugin-only`, { pluginOnly: true });
+    assert.equal(p.status, 500);
+    assert.equal(switched.servers()[0]?.pluginOnly ?? false, false);
+    assert.equal(switched.afterCommits, 0);
+  });
+
+  it('a committed switch bumps the epochs in the step and refreshes after it', async () => {
+    const h = await start({});
+    const p = await put(`${h.base}/mcp-servers/${SERVER_ID}/plugin-only`, { pluginOnly: true });
+    assert.equal(p.status, 200);
+    assert.deepEqual(h.bumps, [SERVER_ID]);
+    assert.equal(h.afterCommits, 1);
   });
 });

@@ -1,0 +1,105 @@
+import { strict as assert } from 'node:assert';
+import { dirname, resolve } from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import { Pool } from 'pg';
+
+import { AgentGraphStore } from '../packages/harness-agent-runtime/src/registry/agentGraphStore.js';
+import { ConfigStore } from '../packages/harness-agent-runtime/src/registry/configStore.js';
+import { applyCoreMigrations } from '../packages/harness-agent-runtime/src/registry/migrator.js';
+import { withTransaction } from '../src/platform/transaction.js';
+import { probePgTest } from './_helpers/pgTestDb.js';
+
+/**
+ * ADR 0481 — the Agent Builder's store methods join the route's step. The
+ * methods that open their own transaction without one (allowlist replace,
+ * skill resources) run on the step's client instead, so a failure later in
+ * the step rolls their writes back too.
+ */
+
+const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
+  label: 'agentGraphStoreStep',
+  vars: ['GRAPH_PG_TEST_URL', 'MEMORY_PG_TEST_URL', 'DATABASE_URL'],
+  timeoutMs: 1_500,
+});
+
+const MIGRATIONS_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'migrations');
+const SCHEMA = `agent_graph_step_${String(process.pid)}`;
+
+describe('AgentGraphStore in a step (pg)', { skip: !pgAvailable }, () => {
+  let pool: Pool;
+
+  before(async () => {
+    const bootstrap = new Pool({ connectionString: PG_URL, max: 1 });
+    await bootstrap.query(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`);
+    await bootstrap.query(`CREATE SCHEMA ${SCHEMA}`);
+    await bootstrap.end();
+    pool = new Pool({ connectionString: PG_URL, max: 2, options: `-c search_path=${SCHEMA},public` });
+    await applyCoreMigrations(pool, () => undefined, MIGRATIONS_DIR);
+  });
+
+  after(async () => {
+    await pool?.query(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`).catch(() => undefined);
+    await pool?.end();
+  });
+
+  it('a server created with its epoch bump rolls back when the step fails', async () => {
+    const graph = new AgentGraphStore(pool);
+    await assert.rejects(
+      withTransaction(pool, async (tx) => {
+        const row = await graph.createMcpServer(
+          { name: 'rolled-back', transport: 'http', endpoint: 'https://a.example/mcp', status: 'enabled' },
+          tx,
+        );
+        await graph.bumpMcpGrantEpoch(row.id, tx);
+        throw new Error('audit down');
+      }),
+      /audit down/,
+    );
+    assert.equal((await graph.listMcpServers()).some((s) => s.name === 'rolled-back'), false);
+  });
+
+  it('an allowlist replace inside a failed step keeps the old grants', async () => {
+    const graph = new AgentGraphStore(pool);
+    const config = new ConfigStore(pool);
+    const agent = await config.createAgent({ slug: 'sales', name: 'Sales' });
+    const server = await graph.createMcpServer({
+      name: 'odoo', transport: 'http', endpoint: 'https://odoo.example/mcp', status: 'enabled',
+    });
+    await graph.applyMcpToolAllowlist({ agentId: agent.id, mcpServerId: server.id, grantRefs: ['read'], revokeIds: [] });
+    const [kept] = (await graph.listAllToolGrants()).filter((g) => g.mcpServerId === server.id);
+    assert.ok(kept);
+
+    await assert.rejects(
+      withTransaction(pool, async (tx) => {
+        await graph.applyMcpToolAllowlist(
+          { agentId: agent.id, mcpServerId: server.id, grantRefs: ['write'], revokeIds: [kept.id] },
+          tx,
+        );
+        await graph.setMcpServerSignInMode(server.id, 'per_user', tx);
+        throw new Error('audit down');
+      }),
+      /audit down/,
+    );
+    const after = (await graph.listAllToolGrants()).filter((g) => g.mcpServerId === server.id);
+    assert.deepEqual(after.map((g) => g.toolRef), ['read']);
+    const stored = (await graph.listMcpServers()).find((s) => s.id === server.id);
+    assert.equal(stored?.signInMode, server.signInMode);
+  });
+
+  it('skill resources replaced inside a failed step stay as they were', async () => {
+    const graph = new AgentGraphStore(pool);
+    const skill = await graph.upsertSkill({ slug: 'step-skill', name: 'Step', body: 'b', frontmatter: {} });
+    await graph.replaceSkillResources(skill.id, [{ name: 'a.md', content: 'old' }]);
+    await assert.rejects(
+      withTransaction(pool, async (tx) => {
+        await graph.replaceSkillResources(skill.id, [{ name: 'b.md', content: 'new' }], tx);
+        throw new Error('audit down');
+      }),
+      /audit down/,
+    );
+    const resources = await graph.listSkillResources(skill.id);
+    assert.deepEqual(resources.map((r) => [r.name, r.content]), [['a.md', 'old']]);
+  });
+});

@@ -24,8 +24,9 @@
  * has no single owner; any signed-in administrator administers it (ADR-0113: one
  * admin role).
  *
- * Every revocation is written to the admin audit trail (ADR-0100), best
- * effort: the revocation stands when the row cannot be written.
+ * Every revocation is written to the admin audit trail (ADR-0100) in the
+ * same transaction as the revocation (ADR 0481): when the row cannot be
+ * written, the revocation rolls back and the route answers 500.
  */
 
 import { Router, type Request, type Response } from 'express';
@@ -39,16 +40,20 @@ import {
   type Principal,
 } from '@idaria/channel-sdk';
 
-import { recordAdminAudit, type AdminAuditLog } from '../auth/adminAuditLog.js';
+import { recordAdminAuditInStep, type AdminAuditLog } from '../auth/adminAuditLog.js';
+import type { RunInTransaction, Transaction } from '../platform/transaction.js';
 import { sessionOf } from '../auth/requestIdentity.js';
 
 export interface AdminCredentialsRouteDeps {
   /** Metadata reads and the two revocations — never `getSecretMaterial`. */
-  readonly store: Pick<
-    CredentialStore,
-    'listCredentials' | 'getCredential' | 'listGrantsForCredential' | 'getGrant' | 'revokeCredential' | 'revokeGrant'
-  >;
+  readonly store: Pick<CredentialStore, 'listCredentials' | 'getCredential' | 'listGrantsForCredential' | 'getGrant'> & {
+    /** With `tx` the update joins the step (ADR 0481); the in-memory store ignores it. */
+    revokeCredential(id: string, revokedBy: string, tx?: Transaction): Promise<boolean>;
+    revokeGrant(id: string, revokedBy: string, tx?: Transaction): Promise<boolean>;
+  };
   readonly adminAudit?: Pick<AdminAuditLog, 'record'>;
+  /** ADR 0481 — the revocation and its audit row commit together. Absent without a pool. */
+  readonly transaction?: RunInTransaction;
 }
 
 export interface CredentialDto {
@@ -166,6 +171,20 @@ function forbidden(res: Response): void {
 export function createAdminCredentialsRouter(deps: AdminCredentialsRouteDeps): Router {
   const router = Router();
 
+  /** One step: the revocation and its audit row. Without a pool there is no transaction and no trail. */
+  const step = <T>(work: (tx: Transaction | undefined) => Promise<T>): Promise<T> =>
+    deps.transaction ? deps.transaction(work) : work(undefined);
+
+  const recordAudit = async (
+    req: Request,
+    entry: Parameters<typeof recordAdminAuditInStep>[2],
+    tx: Transaction | undefined,
+  ): Promise<void> => {
+    if (!deps.adminAudit) return;
+    if (!tx) throw new Error('admin credentials: an audit row needs the step transaction');
+    await recordAdminAuditInStep(deps.adminAudit, req, entry, tx);
+  };
+
   router.get('/', async (req: Request, res: Response): Promise<void> => {
     const caller = requireSessionCaller(req, res);
     if (!caller) return;
@@ -214,17 +233,20 @@ export function createAdminCredentialsRouter(deps: AdminCredentialsRouteDeps): R
         forbidden(res);
         return;
       }
-      const revoked = await deps.store.revokeCredential(id, caller.userId);
+      const revoked = await step(async (tx) => {
+        if (!(await deps.store.revokeCredential(id, caller.userId, tx))) return false;
+        await recordAudit(req, {
+          action: 'credential.revoke',
+          target: `credential:${id}`,
+          before: { name: credential.name, kind: credential.kind, revoked: false },
+          after: { name: credential.name, kind: credential.kind, revoked: true },
+        }, tx);
+        return true;
+      });
       if (!revoked) {
         res.status(409).json({ code: 'credential.already_revoked', message: 'the credential is already revoked' });
         return;
       }
-      await recordAdminAudit(deps.adminAudit, req, {
-        action: 'credential.revoke',
-        target: `credential:${id}`,
-        before: { name: credential.name, kind: credential.kind, revoked: false },
-        after: { name: credential.name, kind: credential.kind, revoked: true },
-      });
       const after = await deps.store.getCredential(id);
       res.json({ credential: toCredentialDto(after ?? credential, caller.principal) });
     } catch (err) {
@@ -248,17 +270,20 @@ export function createAdminCredentialsRouter(deps: AdminCredentialsRouteDeps): R
         forbidden(res);
         return;
       }
-      const revoked = await deps.store.revokeGrant(grantId, caller.userId);
+      const revoked = await step(async (tx) => {
+        if (!(await deps.store.revokeGrant(grantId, caller.userId, tx))) return false;
+        await recordAudit(req, {
+          action: 'credential.grant_revoke',
+          target: `credential-grant:${grantId}`,
+          before: { credential: credential.name, principal: principalLabel(grant.principal), mode: grant.mode, revoked: false },
+          after: { credential: credential.name, principal: principalLabel(grant.principal), mode: grant.mode, revoked: true },
+        }, tx);
+        return true;
+      });
       if (!revoked) {
         res.status(409).json({ code: 'credential.grant_already_revoked', message: 'the grant is already revoked' });
         return;
       }
-      await recordAdminAudit(deps.adminAudit, req, {
-        action: 'credential.grant_revoke',
-        target: `credential-grant:${grantId}`,
-        before: { credential: credential.name, principal: principalLabel(grant.principal), mode: grant.mode, revoked: false },
-        after: { credential: credential.name, principal: principalLabel(grant.principal), mode: grant.mode, revoked: true },
-      });
       const after = await deps.store.getGrant(grantId);
       res.json({ grant: toGrantDto(after ?? grant) });
     } catch (err) {

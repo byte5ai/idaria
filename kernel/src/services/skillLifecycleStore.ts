@@ -13,6 +13,7 @@
  */
 
 import type { Pool } from 'pg';
+import type { Transaction } from '../platform/transaction.js';
 import { computeSkillHash } from '@idaria/orchestrator';
 import { formatSessionScope, parseSessionScope, type ScopeId } from '@idaria/channel-sdk';
 
@@ -137,11 +138,16 @@ export class SkillLifecycleTransitionRejected extends Error {
 export class PgSkillOwnershipLifecycleStore {
   constructor(private readonly pool: Pool) {}
 
-  async getSkill(skillId: string): Promise<SkillOwnershipLifecycleRow | undefined> {
-    const result = await this.pool.query<SkillOwnershipLifecycleDbRow>(
+  /**
+   * One skill's ownership row. With `tx` the read joins the step (ADR 0481)
+   * and locks the row (`FOR UPDATE`), so a check made on it holds until the
+   * step commits.
+   */
+  async getSkill(skillId: string, tx?: Transaction): Promise<SkillOwnershipLifecycleRow | undefined> {
+    const result = await (tx?.db ?? this.pool).query<SkillOwnershipLifecycleDbRow>(
       `SELECT id, slug, name, frontmatter, body, owner_scope, lifecycle_status,
               manifest_signature, manifest_signed_at
-         FROM skills WHERE id = $1`,
+         FROM skills WHERE id = $1${tx ? ' FOR UPDATE' : ''}`,
       [skillId],
     );
     return result.rows[0] ? mapRow(result.rows[0]) : undefined;
@@ -271,9 +277,12 @@ export class PgSkillOwnershipLifecycleStore {
     skillId: string,
     targetScope: Extract<SkillOwnerScope, { kind: 'group' | 'org' }>,
     opts: { readonly actorScope: ScopeId; readonly signingKey: string },
+    tx?: Transaction,
   ): Promise<SkillOwnershipLifecycleRow> {
     assertHumanActor(opts.actorScope);
-    const row = await this.getSkill(skillId);
+    // With `tx` the row is locked until the step commits: the published-only
+    // check below cannot race a concurrent transition (ADR 0481).
+    const row = await this.getSkill(skillId, tx);
     if (!row) throw new SkillPromotionRefusedError('not_found', `skill ${skillId} not found`);
     if (row.ownerScope === null) {
       throw new SkillPromotionRefusedError('not_eligible', `skill ${skillId} has no owner scope yet — assign one before promoting`);
@@ -297,7 +306,7 @@ export class PgSkillOwnershipLifecycleStore {
       opts.signingKey,
     );
 
-    const updated = await this.pool.query<SkillOwnershipLifecycleDbRow>(
+    const updated = await (tx?.db ?? this.pool).query<SkillOwnershipLifecycleDbRow>(
       `UPDATE skills SET owner_scope = $2, manifest_signature = $3, manifest_signed_at = now(), updated_at = now()
          WHERE id = $1
          RETURNING id, slug, name, frontmatter, body, owner_scope, lifecycle_status,

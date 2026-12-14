@@ -178,6 +178,8 @@ layer is easy to evade; a rolling deploy can hold two verifier versions.
 legacy, unowned). Group or organisation ownership comes only by promoting a published skill that has an
 owner (`POST /api/v1/admin/skills/:skillId/promote`, mounted with a graph pool, any administrator session,
 audited `skill.promote`; else `409 skill_promotion.not_eligible`, unknown `404 skill_promotion.not_found`).
+The row is read `FOR UPDATE`, re-signed and audited in one transaction (ADR 0481); a failed audit write answers 500
+and the skill keeps its owner scope.
 The manifest is signed: `canonicalSkillManifest` fixes `slug`, `name`, `ownerScope`, `status`, `contentHash`,
 `requiredCapabilities` (deduplicated, sorted by code point, never case-folded) as `key=value` lines (a
 change breaks the signing format, locked by a byte-exact test); HMAC-SHA256 with a vault key under

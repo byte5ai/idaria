@@ -6,6 +6,7 @@ import type { StepTransaction } from './transaction.js';
 import { computeSkillHash } from './skillHash.js';
 import type { McpCallerKind } from '../mcp/mcpClient.js';
 import { normalizeDiscoveredToolOrder } from '../toolOrdering.js';
+import type { StepTransaction } from './transaction.js';
 
 /**
  * Agent Builder graph store (P0).
@@ -956,8 +957,8 @@ export class AgentGraphStore {
   constructor(private readonly pool: Pool) {}
 
   // ── helpers ───────────────────────────────────────────────────────────
-  async listAllHelpers(): Promise<readonly HelperRow[]> {
-    const { rows } = await this.pool.query<HelperDbRow>(
+  async listAllHelpers(tx?: StepTransaction): Promise<readonly HelperRow[]> {
+    const { rows } = await (tx?.db ?? this.pool).query<HelperDbRow>(
       `SELECT * FROM agent_helpers WHERE ${ofLiveAgent('parent_agent_id')} ORDER BY parent_agent_id, name`,
     );
     return rows.map(mapHelper);
@@ -966,6 +967,7 @@ export class AgentGraphStore {
   async createHelper(
     input: HelperInput,
     activeProvider?: string,
+    tx?: StepTransaction,
   ): Promise<HelperRow> {
     // Issue #296 follow-up — guard helper model writes against unknown
     // ids the same way `setModelRouting` guards the agent runtime model.
@@ -975,7 +977,7 @@ export class AgentGraphStore {
       validateModelRef('helper.model', input.model.trim(), activeProvider);
     }
     try {
-      const { rows } = await this.pool.query<HelperDbRow>(
+      const { rows } = await (tx?.db ?? this.pool).query<HelperDbRow>(
         `INSERT INTO agent_helpers
            (parent_agent_id, name, skill_id, model, max_tokens, max_iterations,
             system_prompt_override, status, position)
@@ -1013,6 +1015,7 @@ export class AgentGraphStore {
     id: string,
     patch: HelperPatch,
     activeProvider?: string,
+    tx?: StepTransaction,
   ): Promise<HelperRow> {
     // Issue #296 follow-up — see `createHelper` rationale.
     // Non-empty string  → validate + pin the model.
@@ -1027,7 +1030,7 @@ export class AgentGraphStore {
     // `null`/'' clears to NULL.
     const modelProvided = patch.model !== undefined;
     const modelValue = patch.model?.trim() || null;
-    const { rows } = await this.pool.query<HelperDbRow>(
+    const { rows } = await (tx?.db ?? this.pool).query<HelperDbRow>(
       `UPDATE agent_helpers SET
          name                   = COALESCE($2, name),
          skill_id               = COALESCE($3, skill_id),
@@ -1063,8 +1066,9 @@ export class AgentGraphStore {
   async setHelperSkill(
     id: string,
     skillId: string | null,
+    tx?: StepTransaction,
   ): Promise<HelperRow> {
-    const { rows } = await this.pool.query<HelperDbRow>(
+    const { rows } = await (tx?.db ?? this.pool).query<HelperDbRow>(
       `UPDATE agent_helpers SET skill_id = $2, updated_at = now()
        WHERE id = $1 RETURNING *`,
       [id, skillId],
@@ -1074,8 +1078,8 @@ export class AgentGraphStore {
     return mapHelper(row);
   }
 
-  async deleteHelper(id: string): Promise<void> {
-    await this.pool.query('DELETE FROM agent_helpers WHERE id = $1', [id]);
+  async deleteHelper(id: string, tx?: StepTransaction): Promise<void> {
+    await (tx?.db ?? this.pool).query('DELETE FROM agent_helpers WHERE id = $1', [id]);
   }
 
   async listSchedulesForAgent(agentId: string): Promise<readonly ScheduleRow[]> {
@@ -1112,13 +1116,14 @@ export class AgentGraphStore {
   async getSkillByContentHash(
     contentHash: string,
     source?: 'db' | 'file',
+    tx?: StepTransaction,
   ): Promise<SkillRow | undefined> {
     const { rows } = source
-      ? await this.pool.query<SkillDbRow>(
+      ? await (tx?.db ?? this.pool).query<SkillDbRow>(
           'SELECT * FROM skills WHERE content_hash = $1 AND source = $2 LIMIT 1',
           [contentHash, source],
         )
-      : await this.pool.query<SkillDbRow>(
+      : await (tx?.db ?? this.pool).query<SkillDbRow>(
           'SELECT * FROM skills WHERE content_hash = $1 LIMIT 1',
           [contentHash],
         );
@@ -1373,8 +1378,8 @@ export class AgentGraphStore {
     return row ? mapMcpToolVerdict(row) : undefined;
   }
 
-  async upsertMcpToolVerdict(row: McpToolVerdictRow): Promise<void> {
-    await this.pool.query(
+  async upsertMcpToolVerdict(row: McpToolVerdictRow, tx?: StepTransaction): Promise<void> {
+    await (tx?.db ?? this.pool).query(
       `INSERT INTO mcp_tool_verdicts
          (server_id, tool_name, verifier_version, content_hash, severity, risk_codes, computed_at)
        VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7)
@@ -1412,8 +1417,9 @@ export class AgentGraphStore {
   async pruneMcpToolVerdicts(
     serverId: string,
     keepToolNames: readonly string[],
+    tx?: StepTransaction,
   ): Promise<void> {
-    await this.pool.query(
+    await (tx?.db ?? this.pool).query(
       'DELETE FROM mcp_tool_verdicts WHERE server_id = $1 AND NOT (tool_name = ANY($2))',
       [serverId, keepToolNames],
     );
@@ -1433,8 +1439,9 @@ export class AgentGraphStore {
     serverId: string,
     toolName: string,
     verifierVersion: string,
+    tx?: StepTransaction,
   ): Promise<McpToolVerdictAcknowledgementRow | undefined> {
-    const { rows } = await this.pool.query<McpToolVerdictAcknowledgementDbRow>(
+    const { rows } = await (tx?.db ?? this.pool).query<McpToolVerdictAcknowledgementDbRow>(
       `SELECT * FROM mcp_tool_verdict_acknowledgements
        WHERE server_id = $1 AND tool_name = $2 AND verifier_version = $3`,
       [serverId, toolName, verifierVersion],
@@ -1452,8 +1459,9 @@ export class AgentGraphStore {
     verifierVersion: string,
     contentHash: string,
     acknowledgedBy: string,
+    tx?: StepTransaction,
   ): Promise<McpToolVerdictAcknowledgementRow> {
-    const { rows } = await this.pool.query<McpToolVerdictAcknowledgementDbRow>(
+    const { rows } = await (tx?.db ?? this.pool).query<McpToolVerdictAcknowledgementDbRow>(
       `INSERT INTO mcp_tool_verdict_acknowledgements (server_id, tool_name, verifier_version, content_hash, acknowledged_by)
        VALUES ($1,$2,$3,$4,$5)
        ON CONFLICT (server_id, tool_name, verifier_version) DO UPDATE SET
@@ -1468,8 +1476,8 @@ export class AgentGraphStore {
 
   // ── Skill → MCP tool bindings (epic #459 W4, issue #456) ────────────────────
 
-  async listAllSkillToolBindings(): Promise<readonly SkillToolBindingRow[]> {
-    const { rows } = await this.pool.query<{
+  async listAllSkillToolBindings(tx?: StepTransaction): Promise<readonly SkillToolBindingRow[]> {
+    const { rows } = await (tx?.db ?? this.pool).query<{
       skill_id: string;
       contract: string;
       mcp_server_id: string;
@@ -1493,9 +1501,9 @@ export class AgentGraphStore {
     readonly mcpServerId: string;
     readonly toolName: string;
     readonly boundBy: string;
-  }): Promise<void> {
-    await this.assertServerOpenToAgents(input.mcpServerId);
-    await this.pool.query(
+  }, tx?: StepTransaction): Promise<void> {
+    await this.assertServerOpenToAgents(input.mcpServerId, tx?.db);
+    await (tx?.db ?? this.pool).query(
       `INSERT INTO skill_tool_bindings (skill_id, contract, mcp_server_id, tool_name, bound_by)
        VALUES ($1,$2,$3,$4,$5)
        ON CONFLICT (skill_id, contract) DO UPDATE SET
@@ -1510,16 +1518,16 @@ export class AgentGraphStore {
   /** Touch every binding on a server (codex fold): bound_at is part of the
    *  graph signature, so discover/acknowledgement/status changes rebuild binding-only
    *  agents the same way bumpMcpGrantEpoch covers grant-holding agents. */
-  async bumpSkillBindingEpoch(serverId: string): Promise<number> {
-    const { rowCount } = await this.pool.query(
+  async bumpSkillBindingEpoch(serverId: string, tx?: StepTransaction): Promise<number> {
+    const { rowCount } = await (tx?.db ?? this.pool).query(
       'UPDATE skill_tool_bindings SET bound_at = now() WHERE mcp_server_id = $1',
       [serverId],
     );
     return rowCount ?? 0;
   }
 
-  async deleteSkillToolBinding(skillId: string, contract: string): Promise<void> {
-    await this.pool.query(
+  async deleteSkillToolBinding(skillId: string, contract: string, tx?: StepTransaction): Promise<void> {
+    await (tx?.db ?? this.pool).query(
       'DELETE FROM skill_tool_bindings WHERE skill_id = $1 AND contract = $2',
       [skillId, contract],
     );
@@ -1527,7 +1535,7 @@ export class AgentGraphStore {
 
   // ── MCP OAuth (epic #459 W9) — provider-agnostic authorization state ────────
 
-  async getMcpOAuthClient(issuer: string): Promise<
+  async getMcpOAuthClient(issuer: string, tx?: StepTransaction): Promise<
     | {
         issuer: string;
         clientId: string;
@@ -1539,7 +1547,7 @@ export class AgentGraphStore {
       }
     | undefined
   > {
-    const { rows } = await this.pool.query<{
+    const { rows } = await (tx?.db ?? this.pool).query<{
       issuer: string;
       client_id: string;
       client_secret_ref: string | null;
@@ -1571,8 +1579,8 @@ export class AgentGraphStore {
     /** W2-4: only set for `registeredVia: 'cimd'` — the self-referential
      *  metadata-document URL the authorization server dereferenced. */
     clientMetadataUrl?: string | null;
-  }): Promise<void> {
-    await this.pool.query(
+  }, tx?: StepTransaction): Promise<void> {
+    await (tx?.db ?? this.pool).query(
       `INSERT INTO mcp_oauth_clients (issuer, client_id, client_secret_ref, registered_via, client_metadata_url)
        VALUES ($1,$2,$3,$4,$5)
        ON CONFLICT (issuer) DO UPDATE SET
@@ -1703,8 +1711,9 @@ export class AgentGraphStore {
   async setMcpServerSignInMode(
     serverId: string,
     signInMode: McpSignInMode,
+    tx?: StepTransaction,
   ): Promise<McpServerRow | undefined> {
-    const { rows } = await this.pool.query<McpServerDbRow>(
+    const { rows } = await (tx?.db ?? this.pool).query<McpServerDbRow>(
       'UPDATE mcp_servers SET sign_in_mode = $2, updated_at = now() WHERE id = $1 RETURNING *',
       [serverId, signInMode],
     );
@@ -1914,8 +1923,8 @@ export class AgentGraphStore {
     return rows.map(mapPluginMcpGrant);
   }
 
-  async listGrantedServerIdsForPlugin(pluginId: string): Promise<readonly string[]> {
-    const { rows } = await this.pool.query<{ mcp_server_id: string }>(
+  async listGrantedServerIdsForPlugin(pluginId: string, tx?: StepTransaction): Promise<readonly string[]> {
+    const { rows } = await (tx?.db ?? this.pool).query<{ mcp_server_id: string }>(
       'SELECT mcp_server_id FROM plugin_mcp_grants WHERE plugin_id = $1',
       [pluginId],
     );
@@ -1945,8 +1954,8 @@ export class AgentGraphStore {
   }
 
   /** ADR-0418 — the grant row of one plugin on one server, or null. */
-  async getPluginMcpGrant(pluginId: string, mcpServerId: string): Promise<PluginMcpGrantRow | null> {
-    const { rows } = await this.pool.query<PluginMcpGrantDbRow>(
+  async getPluginMcpGrant(pluginId: string, mcpServerId: string, tx?: StepTransaction): Promise<PluginMcpGrantRow | null> {
+    const { rows } = await (tx?.db ?? this.pool).query<PluginMcpGrantDbRow>(
       'SELECT * FROM plugin_mcp_grants WHERE plugin_id = $1 AND mcp_server_id = $2',
       [pluginId, mcpServerId],
     );
@@ -1963,8 +1972,8 @@ export class AgentGraphStore {
 
   // ── MCP sources (epic #459 W3, issue #455) ──────────────────────────────
 
-  async listMcpSources(): Promise<readonly McpSourceRow[]> {
-    const { rows } = await this.pool.query<McpSourceDbRow>(
+  async listMcpSources(tx?: StepTransaction): Promise<readonly McpSourceRow[]> {
+    const { rows } = await (tx?.db ?? this.pool).query<McpSourceDbRow>(
       'SELECT * FROM mcp_sources ORDER BY created_at',
     );
     return rows.map(mapMcpSource);
@@ -1975,10 +1984,10 @@ export class AgentGraphStore {
     readonly url: string;
     readonly authKind?: 'none' | 'bearer';
     readonly kind?: 'official' | 'smithery' | 'generic';
-  }): Promise<McpSourceRow> {
+  }, tx?: StepTransaction): Promise<McpSourceRow> {
     // The bearer token is NOT written here — the caller persists it to the
     // vault via McpSourceSecretService.setToken(row.id, token) after create.
-    const { rows } = await this.pool.query<McpSourceDbRow>(
+    const { rows } = await (tx?.db ?? this.pool).query<McpSourceDbRow>(
       `INSERT INTO mcp_sources (name, url, auth_kind, kind)
        VALUES ($1,$2,COALESCE($3,'none'),COALESCE($4,'generic'))
        RETURNING *`,
@@ -1987,10 +1996,10 @@ export class AgentGraphStore {
     return mapMcpSource(rows[0]!);
   }
 
-  async deleteMcpSource(id: string): Promise<void> {
+  async deleteMcpSource(id: string, tx?: StepTransaction): Promise<void> {
     // The vault token (if any) is removed by the caller via
     // McpSourceSecretService.deleteToken(id) — the store has no vault handle.
-    await this.pool.query('DELETE FROM mcp_sources WHERE id = $1', [id]);
+    await (tx?.db ?? this.pool).query('DELETE FROM mcp_sources WHERE id = $1', [id]);
   }
 
   // ── Legacy plaintext token backfill (issue #463 item 5) ────────────────────
@@ -2014,8 +2023,8 @@ export class AgentGraphStore {
    *  so a bare reload after discover/acknowledgement rebuilds nothing. Touching the
    *  grants' config JSONB changes the signature for exactly the agents whose
    *  MCP tool surface may have changed, and the next reload rebuilds them. */
-  async bumpMcpGrantEpoch(serverId: string): Promise<number> {
-    const { rowCount } = await this.pool.query(
+  async bumpMcpGrantEpoch(serverId: string, tx?: StepTransaction): Promise<number> {
+    const { rowCount } = await (tx?.db ?? this.pool).query(
       `UPDATE agent_tool_grants
        SET config = jsonb_set(COALESCE(config, '{}'::jsonb), '{verdictEpoch}', to_jsonb(now()::text))
        WHERE mcp_server_id = $1`,
@@ -2025,16 +2034,16 @@ export class AgentGraphStore {
   }
 
   /** Enable/disable an MCP server (epic #459 W2, issue #460). */
-  async setMcpServerStatus(id: string, status: 'enabled' | 'disabled'): Promise<void> {
-    await this.pool.query(
+  async setMcpServerStatus(id: string, status: 'enabled' | 'disabled', tx?: StepTransaction): Promise<void> {
+    await (tx?.db ?? this.pool).query(
       `UPDATE mcp_servers SET status = $2, updated_at = now() WHERE id = $1`,
       [id, status],
     );
   }
 
   /** Epic #459 — toggle Privacy Shield bypass for a server. */
-  async setMcpServerPrivacyBypass(id: string, value: boolean): Promise<void> {
-    await this.pool.query(
+  async setMcpServerPrivacyBypass(id: string, value: boolean, tx?: StepTransaction): Promise<void> {
+    await (tx?.db ?? this.pool).query(
       `UPDATE mcp_servers SET privacy_bypass = $2, updated_at = now() WHERE id = $1`,
       [id, value],
     );
@@ -2042,16 +2051,16 @@ export class AgentGraphStore {
 
   /** ADR-0418 — reserve a server for plugins with a tool list (or open it).
    *  The route refuses `true` while agent grants exist; this is the write. */
-  async setMcpServerPluginOnly(id: string, value: boolean): Promise<void> {
-    await this.pool.query(
+  async setMcpServerPluginOnly(id: string, value: boolean, tx?: StepTransaction): Promise<void> {
+    await (tx?.db ?? this.pool).query(
       `UPDATE mcp_servers SET plugin_only = $2, updated_at = now() WHERE id = $1`,
       [id, value],
     );
   }
 
   /** Epic #459 — toggle Knowledge-Graph ingestion for a server. */
-  async setMcpServerKgIngest(id: string, value: boolean): Promise<void> {
-    await this.pool.query(
+  async setMcpServerKgIngest(id: string, value: boolean, tx?: StepTransaction): Promise<void> {
+    await (tx?.db ?? this.pool).query(
       `UPDATE mcp_servers SET kg_ingest = $2, updated_at = now() WHERE id = $1`,
       [id, value],
     );
@@ -2061,8 +2070,9 @@ export class AgentGraphStore {
   async setMcpServerConfigSchema(
     id: string,
     schema: readonly McpConfigField[],
+    tx?: StepTransaction,
   ): Promise<void> {
-    await this.pool.query(
+    await (tx?.db ?? this.pool).query(
       `UPDATE mcp_servers SET config_schema = $2::jsonb, updated_at = now() WHERE id = $1`,
       [id, JSON.stringify(schema)],
     );
@@ -2073,8 +2083,8 @@ export class AgentGraphStore {
    * `{header_<name>}` placeholder; the value lives in the Vault
    * (`McpConfigService`), never here.
    */
-  async setMcpServerHeaders(id: string, headers: Record<string, string>): Promise<void> {
-    await this.pool.query(
+  async setMcpServerHeaders(id: string, headers: Record<string, string>, tx?: StepTransaction): Promise<void> {
+    await (tx?.db ?? this.pool).query(
       `UPDATE mcp_servers SET headers = $2::jsonb, updated_at = now() WHERE id = $1`,
       [id, JSON.stringify(headers)],
     );
@@ -2082,8 +2092,8 @@ export class AgentGraphStore {
 
   /** Epic #459 — set the NON-SECRET config values for a server (secrets go to
    *  the Vault, never here). */
-  async setMcpServerConfig(id: string, config: Record<string, unknown>): Promise<void> {
-    await this.pool.query(
+  async setMcpServerConfig(id: string, config: Record<string, unknown>, tx?: StepTransaction): Promise<void> {
+    await (tx?.db ?? this.pool).query(
       `UPDATE mcp_servers SET config = $2::jsonb, updated_at = now() WHERE id = $1`,
       [id, JSON.stringify(config)],
     );
@@ -2170,8 +2180,8 @@ export class AgentGraphStore {
   }
 
   /** Look up a skill by its unique slug — for import update-vs-create routing. */
-  async getSkillBySlug(slug: string): Promise<SkillRow | undefined> {
-    const { rows } = await this.pool.query<SkillDbRow>(
+  async getSkillBySlug(slug: string, tx?: StepTransaction): Promise<SkillRow | undefined> {
+    const { rows } = await (tx?.db ?? this.pool).query<SkillDbRow>(
       'SELECT * FROM skills WHERE slug = $1',
       [slug],
     );
@@ -2179,7 +2189,7 @@ export class AgentGraphStore {
     return row ? mapSkill(row) : undefined;
   }
 
-  async upsertSkill(input: SkillInput): Promise<SkillRow> {
+  async upsertSkill(input: SkillInput, tx?: StepTransaction): Promise<SkillRow> {
     // content_hash is derived here (never caller-supplied) over the same
     // effective values the row stores, so it always matches the content.
     const contentHash = computeSkillHash(
@@ -2187,7 +2197,7 @@ export class AgentGraphStore {
       input.body ?? '',
       input.description,
     );
-    const { rows } = await this.pool.query<SkillDbRow>(
+    const { rows } = await (tx?.db ?? this.pool).query<SkillDbRow>(
       `INSERT INTO skills (slug, name, description, body, frontmatter, source, source_path, content_hash, forked_from)
        VALUES ($1,$2,$3,COALESCE($4,''),COALESCE($5::jsonb,'{}'::jsonb),COALESCE($6,'db'),$7,$8,$9)
        ON CONFLICT (slug) DO UPDATE SET
@@ -2219,13 +2229,13 @@ export class AgentGraphStore {
    * disambiguate + retry instead of clobbering an existing (db or file) skill —
    * the race-safe create path for import.
    */
-  async insertSkill(input: SkillInput): Promise<SkillRow | undefined> {
+  async insertSkill(input: SkillInput, tx?: StepTransaction): Promise<SkillRow | undefined> {
     const contentHash = computeSkillHash(
       input.frontmatter ?? {},
       input.body ?? '',
       input.description,
     );
-    const { rows } = await this.pool.query<SkillDbRow>(
+    const { rows } = await (tx?.db ?? this.pool).query<SkillDbRow>(
       `INSERT INTO skills (slug, name, description, body, frontmatter, source, source_path, content_hash, forked_from)
        VALUES ($1,$2,$3,COALESCE($4,''),COALESCE($5::jsonb,'{}'::jsonb),COALESCE($6,'db'),$7,$8,$9)
        ON CONFLICT (slug) DO NOTHING
@@ -2330,14 +2340,13 @@ export class AgentGraphStore {
   async replaceSkillResources(
     skillId: string,
     resources: readonly SkillResourceInput[],
+    tx?: StepTransaction,
   ): Promise<readonly SkillResourceRow[]> {
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
-      await client.query('DELETE FROM skill_resources WHERE skill_id = $1', [skillId]);
+    const write = async (db: StepTransaction['db']): Promise<readonly SkillResourceRow[]> => {
+      await db.query('DELETE FROM skill_resources WHERE skill_id = $1', [skillId]);
       const out: SkillResourceRow[] = [];
       for (const r of resources) {
-        const { rows } = await client.query<SkillResourceDbRow>(
+        const { rows } = await db.query<SkillResourceDbRow>(
           `INSERT INTO skill_resources (skill_id, name, content)
            VALUES ($1,$2,$3)
            ON CONFLICT (skill_id, name) DO UPDATE SET content = EXCLUDED.content
@@ -2346,6 +2355,15 @@ export class AgentGraphStore {
         );
         out.push(mapSkillResource(rows[0]!));
       }
+      return out;
+    };
+    // ADR 0481 — inside the caller's step the statements join its transaction;
+    // the step owns BEGIN/COMMIT.
+    if (tx) return write(tx.db);
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const out = await write(client);
       await client.query('COMMIT');
       return out;
     } catch (err) {
@@ -2454,8 +2472,8 @@ export class AgentGraphStore {
     return rows.map(mapWorkingModeLink);
   }
 
-  async listWorkingModes(agentId: string): Promise<readonly WorkingModeLinkRow[]> {
-    const { rows } = await this.pool.query<WorkingModeLinkDbRow>(
+  async listWorkingModes(agentId: string, tx?: StepTransaction): Promise<readonly WorkingModeLinkRow[]> {
+    const { rows } = await (tx?.db ?? this.pool).query<WorkingModeLinkDbRow>(
       'SELECT * FROM agent_working_modes WHERE agent_id = $1 ORDER BY position, created_at',
       [agentId],
     );
@@ -2474,8 +2492,9 @@ export class AgentGraphStore {
     agentId: string,
     skillId: string,
     position?: number,
+    tx?: StepTransaction,
   ): Promise<WorkingModeLinkRow> {
-    const { rows } = await this.pool.query<WorkingModeLinkDbRow>(
+    const { rows } = await (tx?.db ?? this.pool).query<WorkingModeLinkDbRow>(
       `INSERT INTO agent_working_modes (agent_id, skill_id, position)
        VALUES ($1,$2,COALESCE($3,0))
        ON CONFLICT (agent_id, skill_id) DO NOTHING
@@ -2483,7 +2502,7 @@ export class AgentGraphStore {
       [agentId, skillId, position ?? null],
     );
     if (rows[0]) return mapWorkingModeLink(rows[0]);
-    const { rows: existing } = await this.pool.query<WorkingModeLinkDbRow>(
+    const { rows: existing } = await (tx?.db ?? this.pool).query<WorkingModeLinkDbRow>(
       'SELECT * FROM agent_working_modes WHERE agent_id = $1 AND skill_id = $2',
       [agentId, skillId],
     );
@@ -2496,8 +2515,8 @@ export class AgentGraphStore {
     return mapWorkingModeLink(row);
   }
 
-  async removeWorkingMode(agentId: string, skillId: string): Promise<void> {
-    await this.pool.query(
+  async removeWorkingMode(agentId: string, skillId: string, tx?: StepTransaction): Promise<void> {
+    await (tx?.db ?? this.pool).query(
       'DELETE FROM agent_working_modes WHERE agent_id = $1 AND skill_id = $2',
       [agentId, skillId],
     );
@@ -2519,16 +2538,16 @@ export class AgentGraphStore {
   }
 
   // ── mcp_servers ─────────────────────────────────────────────────────────────
-  async listMcpServers(): Promise<readonly McpServerRow[]> {
-    const { rows } = await this.pool.query<McpServerDbRow>(
+  async listMcpServers(tx?: StepTransaction): Promise<readonly McpServerRow[]> {
+    const { rows } = await (tx?.db ?? this.pool).query<McpServerDbRow>(
       'SELECT * FROM mcp_servers ORDER BY name',
     );
     return rows.map(mapMcpServer);
   }
 
-  async createMcpServer(input: McpServerInput): Promise<McpServerRow> {
+  async createMcpServer(input: McpServerInput, tx?: StepTransaction): Promise<McpServerRow> {
     try {
-      const { rows } = await this.pool.query<McpServerDbRow>(
+      const { rows } = await (tx?.db ?? this.pool).query<McpServerDbRow>(
         `INSERT INTO mcp_servers
            (name, transport, endpoint, headers, secret_ref, status, source, mcp_source_id, license, author, source_url, config_schema, catalog_id, plugin_only)
          VALUES ($1,$2,$3,COALESCE($4::jsonb,'{}'::jsonb),$5,COALESCE($6,'enabled'),COALESCE($7,'manual'),$8,$9,$10,$11,COALESCE($12::jsonb,'[]'::jsonb),$13,COALESCE($14,false))
@@ -2573,6 +2592,7 @@ export class AgentGraphStore {
   async setMcpDiscoveredTools(
     id: string,
     tools: readonly unknown[],
+    tx?: StepTransaction,
   ): Promise<void> {
     // W0-3 — normalize by name before persisting. An MCP server may return
     // `tools/list` in a different order on every call; storing that raw makes
@@ -2580,7 +2600,7 @@ export class AgentGraphStore {
     // churning the row and any grant-epoch diff computed from it. It also
     // leaks the server's arbitrary ordering into the tool block that
     // `helperToolHydration` later builds from this column.
-    await this.pool.query(
+    await (tx?.db ?? this.pool).query(
       `UPDATE mcp_servers
          SET discovered_tools = $2::jsonb, last_discovered_at = now(), updated_at = now()
        WHERE id = $1`,
@@ -2593,21 +2613,21 @@ export class AgentGraphStore {
    * success; a failure message is bounded so a chatty transport error cannot
    * grow the row. Shown to administrators only (MCP Control Center).
    */
-  async recordMcpServerScan(id: string, error: string | null): Promise<void> {
+  async recordMcpServerScan(id: string, error: string | null, tx?: StepTransaction): Promise<void> {
     const bounded = error === null ? null : error.slice(0, MAX_SCAN_ERROR_CHARS);
-    await this.pool.query(
+    await (tx?.db ?? this.pool).query(
       `UPDATE mcp_servers SET last_scan_at = now(), last_scan_error = $2 WHERE id = $1`,
       [id, bounded],
     );
   }
 
-  async deleteMcpServer(id: string): Promise<void> {
-    await this.pool.query('DELETE FROM mcp_servers WHERE id = $1', [id]);
+  async deleteMcpServer(id: string, tx?: StepTransaction): Promise<void> {
+    await (tx?.db ?? this.pool).query('DELETE FROM mcp_servers WHERE id = $1', [id]);
   }
 
   // ── tool grants ───────────────────────────────────────────────────────────
-  async listAllToolGrants(): Promise<readonly ToolGrantRow[]> {
-    const { rows } = await this.pool.query<ToolGrantDbRow>(
+  async listAllToolGrants(tx?: StepTransaction): Promise<readonly ToolGrantRow[]> {
+    const { rows } = await (tx?.db ?? this.pool).query<ToolGrantDbRow>(
       `SELECT * FROM agent_tool_grants WHERE agent_id IS NULL OR ${ofLiveAgent('agent_id')} ORDER BY created_at`,
     );
     return rows.map(mapToolGrant);
@@ -2649,15 +2669,13 @@ export class AgentGraphStore {
     readonly grantRefs: readonly string[];
     /** Grant row ids to revoke (rows to DELETE). */
     readonly revokeIds: readonly string[];
-  }): Promise<void> {
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
+  }, tx?: StepTransaction): Promise<void> {
+    const write = async (db: StepTransaction['db']): Promise<void> => {
       // ADR-0418 — checked on the transaction client, so the gate and the
       // writes see the same snapshot.
-      if (input.grantRefs.length > 0) await this.assertServerOpenToAgents(input.mcpServerId, client);
+      if (input.grantRefs.length > 0) await this.assertServerOpenToAgents(input.mcpServerId, db);
       for (const toolRef of input.grantRefs) {
-        await client.query(
+        await db.query(
           `INSERT INTO agent_tool_grants
              (agent_id, helper_id, tool_kind, tool_ref, mcp_server_id, config)
            VALUES ($1,NULL,'mcp',$2,$3,'{}'::jsonb)
@@ -2668,8 +2686,19 @@ export class AgentGraphStore {
         );
       }
       for (const id of input.revokeIds) {
-        await client.query('DELETE FROM agent_tool_grants WHERE id = $1', [id]);
+        await db.query('DELETE FROM agent_tool_grants WHERE id = $1', [id]);
       }
+    };
+    // ADR 0481 — inside the caller's step the statements join its transaction;
+    // the step owns BEGIN/COMMIT.
+    if (tx) {
+      await write(tx.db);
+      return;
+    }
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await write(client);
       await client.query('COMMIT');
     } catch (err) {
       try {
@@ -2683,14 +2712,14 @@ export class AgentGraphStore {
     }
   }
 
-  async createToolGrant(input: ToolGrantInput): Promise<ToolGrantRow> {
+  async createToolGrant(input: ToolGrantInput, tx?: StepTransaction): Promise<ToolGrantRow> {
     if (!input.agentId && !input.helperId) {
       throw new ConfigValidationError(
         'tool grant must target an agent or a helper',
       );
     }
     if (input.toolKind === 'mcp' && input.mcpServerId) {
-      await this.assertServerOpenToAgents(input.mcpServerId);
+      await this.assertServerOpenToAgents(input.mcpServerId, tx?.db);
     }
     const params = [
       input.agentId ?? null,
@@ -2711,7 +2740,7 @@ export class AgentGraphStore {
       : `ON CONFLICT (agent_id, mcp_server_id, tool_ref)
            WHERE agent_id IS NOT NULL AND tool_kind = 'mcp'
            DO NOTHING`;
-    const { rows } = await this.pool.query<ToolGrantDbRow>(
+    const { rows } = await (tx?.db ?? this.pool).query<ToolGrantDbRow>(
       `INSERT INTO agent_tool_grants
          (agent_id, helper_id, tool_kind, tool_ref, mcp_server_id, config)
        VALUES ($1,$2,$3,$4,$5,COALESCE($6::jsonb,'{}'::jsonb))
@@ -2724,14 +2753,14 @@ export class AgentGraphStore {
     // statement uses are bound — an unused, untyped `$2` made Postgres reject
     // the whole query ("could not determine data type of parameter $2").
     const { rows: existing } = helperGrant
-      ? await this.pool.query<ToolGrantDbRow>(
+      ? await (tx?.db ?? this.pool).query<ToolGrantDbRow>(
           `SELECT * FROM agent_tool_grants
            WHERE helper_id = $1 AND agent_id IS NULL AND tool_kind = $2 AND tool_ref = $3
              AND mcp_server_id IS NOT DISTINCT FROM $4::uuid
            LIMIT 1`,
           [input.helperId, input.toolKind, input.toolRef, input.mcpServerId ?? null],
         )
-      : await this.pool.query<ToolGrantDbRow>(
+      : await (tx?.db ?? this.pool).query<ToolGrantDbRow>(
           `SELECT * FROM agent_tool_grants
            WHERE agent_id = $1 AND mcp_server_id = $2 AND tool_ref = $3 AND tool_kind = 'mcp'
            LIMIT 1`,
@@ -2752,7 +2781,7 @@ export class AgentGraphStore {
    */
   async assertServerOpenToAgents(
     mcpServerId: string,
-    queryable: Pick<Pool, 'query'> | PoolClient = this.pool,
+    queryable: Pick<Pool, 'query'> | Pick<PoolClient, 'query'> = this.pool,
   ): Promise<void> {
     const { rows } = await queryable.query<{ name: string; plugin_only: boolean | null }>(
       'SELECT name, plugin_only FROM mcp_servers WHERE id = $1',
@@ -2767,8 +2796,8 @@ export class AgentGraphStore {
     }
   }
 
-  async deleteToolGrant(id: string): Promise<void> {
-    await this.pool.query('DELETE FROM agent_tool_grants WHERE id = $1', [id]);
+  async deleteToolGrant(id: string, tx?: StepTransaction): Promise<void> {
+    await (tx?.db ?? this.pool).query('DELETE FROM agent_tool_grants WHERE id = $1', [id]);
   }
 
   // ── schedules ─────────────────────────────────────────────────────────────

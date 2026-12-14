@@ -5574,6 +5574,7 @@ async function main(): Promise<void> {
         store: skillLifecycleStore,
         signingKey: skillManifestSigningKey,
         adminAudit: new AdminAuditLog(graphPool),
+        transaction: transactionRunner(graphPool),
       }),
     );
     console.log(
@@ -5658,7 +5659,7 @@ async function main(): Promise<void> {
     requireAuth,
     createAdminCredentialsRouter({
       store: credentialStoreForAsks,
-      ...(graphPool ? { adminAudit: new AdminAuditLog(graphPool) } : {}),
+      ...(graphPool ? { adminAudit: new AdminAuditLog(graphPool), transaction: transactionRunner(graphPool) } : {}),
     }),
   );
 
@@ -6433,8 +6434,8 @@ async function main(): Promise<void> {
         return typeof raw === 'string' ? raw : undefined;
       },
     },
-    recordAudit: async (entry) => {
-      await adminAudit?.record(entry);
+    recordAudit: async (entry, tx) => {
+      await adminAudit?.record(entry, tx);
     },
     log: (m) => console.log(m),
   });
@@ -6587,6 +6588,8 @@ async function main(): Promise<void> {
       // ADR-0389 item 12 — a binding gives the people of the chat the agent there.
       roomAccess: () => roomAccess,
       getAudit: () => adminAudit,
+      // ADR 0481 — delete, insert and audit row of a binding change commit together.
+      ...(graphPool ? { transaction: transactionRunner(graphPool) } : {}),
       getConfigStore: () =>
         serviceRegistry.get<AgentConfigStore>('configStore'),
       getRegistry: () =>
@@ -6734,10 +6737,12 @@ async function main(): Promise<void> {
       // #2054 — the broad-reach confirmation on MCP grants sees plugins too.
       getReachPluginSources: () => ({ catalog: pluginCatalog, installed: installedRegistry }),
       // Closure: adminAudit is constructed further down (undefined = log only).
-      recordAudit: async (entry) => {
-        if (adminAudit) await adminAudit.record(entry);
+      recordAudit: async (entry, tx) => {
+        if (adminAudit) await adminAudit.record(entry, tx);
         else console.log(`[security-audit] ${entry.action} ${entry.target}`);
       },
+      // ADR 0481 — one transaction per business step on the graph pool.
+      ...(graphPool ? { transaction: transactionRunner(graphPool) } : {}),
       getGraphStore: () =>
         graphPool ? new AgentGraphStore(graphPool) : undefined,
       getRegistry: () =>
@@ -6811,9 +6816,10 @@ async function main(): Promise<void> {
       // further down, and stays undefined without Postgres (log line only).
       mcpStdioEnabled: config.MCP_STDIO_ENABLED,
       ...(mcpStdioIsolation ? { mcpStdioIsolation } : {}),
-      auditMcpStdioServerSaved: async (entry) => {
+      auditMcpStdioServerSaved: async (entry, tx) => {
         // #775 lesson — the SUB is an email and must NEVER land in the uuid
         // actor_id column; the uuid rides separately when the session has one.
+        // ADR 0481 — with `tx` the row joins the save's step.
         await adminAudit?.record({
           actor: {
             ...(entry.actorUserId ? { id: entry.actorUserId } : {}),
@@ -6822,7 +6828,7 @@ async function main(): Promise<void> {
           action: 'mcp_server.stdio_create',
           target: `mcp-server:${entry.serverId}`,
           after: { name: entry.serverName, source: entry.source },
-        });
+        }, tx);
       },
       // Issue #1925 — one row per removed MCP OAuth authorization.
       auditMcpOAuthDisconnect: async (entry) => {

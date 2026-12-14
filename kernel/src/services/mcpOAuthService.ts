@@ -32,6 +32,7 @@ import { redactedErrorText } from './secretRedaction.js';
 import { assertPublicHttpsUrl } from './ssrfGuard.js';
 import { substituteMcpConfig } from '../agents/helperToolHydration.js';
 import type { AuditActor } from '../auth/adminAuditLog.js';
+import type { Transaction } from '../platform/transaction.js';
 import type { McpOAuthFlowCompletion } from '@idaria/orchestrator';
 
 import type {
@@ -888,11 +889,30 @@ export class McpOAuthService {
     return true;
   }
 
-  async setManualClient(issuer: string, clientId: string, clientSecret: string | null): Promise<void> {
+  /**
+   * Store a manually registered client. The secret goes to the Vault first
+   * (the row points at it). With `tx` (ADR 0481) the row joins the caller's
+   * step and the method returns the compensation for the Vault write: the
+   * caller runs it when the step rolls back, putting back the secret the
+   * issuer had (or removing the new one).
+   */
+  async setManualClient(
+    issuer: string,
+    clientId: string,
+    clientSecret: string | null,
+    tx?: Transaction,
+  ): Promise<(() => Promise<void>) | undefined> {
     let secretRef: string | null = null;
+    let restore: (() => Promise<void>) | undefined;
     if (clientSecret) {
-      secretRef = this.clientSecretRef(issuer);
-      await this.deps.vault.set(VAULT_NS, secretRef, clientSecret);
+      const ref = this.clientSecretRef(issuer);
+      secretRef = ref;
+      const previous = tx ? await this.deps.vault.get(VAULT_NS, ref) : undefined;
+      await this.deps.vault.set(VAULT_NS, ref, clientSecret);
+      restore = async () => {
+        if (previous == null) await this.deps.vault.deleteKey(VAULT_NS, ref);
+        else await this.deps.vault.set(VAULT_NS, ref, previous);
+      };
     }
     await this.deps.graph.upsertMcpOAuthClient({
       issuer,
@@ -900,7 +920,8 @@ export class McpOAuthService {
       clientSecretRef: secretRef,
       registeredVia: 'manual',
       clientMetadataUrl: null,
-    });
+    }, tx);
+    return tx ? restore : undefined;
   }
 
   /**

@@ -12,6 +12,8 @@
  * anyone use it: the broker still needs the account's own credential grant
  * (ADR-0102, ADR-0355). Every change is audited as
  * `agent.credential_grant_change` with the administrator as actor (ADR-0100).
+ * The grant row and its audit row commit in one transaction (ADR 0481); the
+ * offering snapshot is refreshed after the commit.
  */
 
 import { Router, type Request, type Response } from 'express';
@@ -20,6 +22,7 @@ import type { Credential, CredentialStore } from '@idaria/channel-sdk';
 import type { ConfigStore } from '@idaria/orchestrator';
 
 import { auditActorFromRequest, type AuditEntryInput } from '../auth/adminAuditLog.js';
+import type { RunInTransaction, Transaction } from '../platform/transaction.js';
 import { signedInEmail } from '../auth/signedInUser.js';
 import { sessionAccountIdOf } from '../auth/sessionAccount.js';
 import type { AgentCredentialGrant, AgentCredentialGrantStore } from '../credentials/agentCredentialGrants.js';
@@ -32,7 +35,10 @@ export interface AdminCredentialGrantRouterOptions {
   readonly grants: AgentCredentialGrantStore;
   /** Re-read the offering snapshot after a change. */
   readonly refresh: () => Promise<void>;
-  readonly recordAudit?: (entry: AuditEntryInput) => Promise<void>;
+  /** Writes the audit row; with `tx` it joins the step and a failure rolls the grant back. */
+  readonly recordAudit?: (entry: AuditEntryInput, tx?: Transaction) => Promise<void>;
+  /** ADR 0481 — the grant change and its audit row commit together. Absent without a pool. */
+  readonly transaction?: RunInTransaction;
 }
 
 const CREDENTIAL_ID = /^[A-Za-z0-9_-]{1,100}$/;
@@ -67,16 +73,9 @@ function isInvalidId(err: unknown): boolean {
 export function createAdminCredentialGrantRouter(options: AdminCredentialGrantRouterOptions): Router {
   const router = Router();
 
-  const recordAudit = async (entry: AuditEntryInput): Promise<void> => {
-    try {
-      await options.recordAudit?.(entry);
-    } catch (err) {
-      console.error(
-        `[security-audit] ${entry.action} ${entry.target} could not be recorded:`,
-        err instanceof Error ? err.message : String(err),
-      );
-    }
-  };
+  /** One step: the store's writes and the audit row. Without a pool there is no transaction. */
+  const step = <T>(work: (tx: Transaction | undefined) => Promise<T>): Promise<T> =>
+    options.transaction ? options.transaction(work) : work(undefined);
 
   const refresh = async (): Promise<void> => {
     await options.refresh().catch((err: unknown) => {
@@ -163,18 +162,21 @@ export function createAdminCredentialGrantRouter(options: AdminCredentialGrantRo
         return;
       }
       const actor = auditActorFromRequest(req);
-      const { grant, created } = await options.grants.put(agent.id, credential.id, grantedBy);
+      const { grant, created } = await step(async (tx) => {
+        const put = await options.grants.put(agent.id, credential.id, grantedBy, tx);
+        if (put.created) {
+          await options.recordAudit?.({
+            actor,
+            action: 'agent.credential_grant_change',
+            target: `agent:${agent.slug}`,
+            before: null,
+            after: { credentialId: credential.id, name: credential.name, host: credential.broker?.host ?? null },
+          }, tx);
+        }
+        return put;
+      });
       const view = grantView(grant, credential);
-      if (created) {
-        await recordAudit({
-          actor,
-          action: 'agent.credential_grant_change',
-          target: `agent:${agent.slug}`,
-          before: null,
-          after: { credentialId: credential.id, name: credential.name, host: view.host },
-        });
-        await refresh();
-      }
+      if (created) await refresh();
       res.status(created ? 201 : 200).json(view);
     } catch (err) {
       fail(res, err);
@@ -192,21 +194,25 @@ export function createAdminCredentialGrantRouter(options: AdminCredentialGrantRo
       }
       let removed = false;
       try {
-        removed = await options.grants.remove(agent.id, id);
+        removed = await step(async (tx) => {
+          if (!(await options.grants.remove(agent.id, id, tx))) return false;
+          await options.recordAudit?.({
+            actor: auditActorFromRequest(req),
+            action: 'agent.credential_grant_change',
+            target: `agent:${agent.slug}`,
+            before: { credentialId: id },
+            after: null,
+          }, tx);
+          return true;
+        });
       } catch (err) {
+        // A malformed id aborts the step before anything changed.
         if (!isInvalidId(err)) throw err;
       }
       if (!removed) {
         res.status(404).json({ error: 'not_found' });
         return;
       }
-      await recordAudit({
-        actor: auditActorFromRequest(req),
-        action: 'agent.credential_grant_change',
-        target: `agent:${agent.slug}`,
-        before: { credentialId: id },
-        after: null,
-      });
       await refresh();
       res.status(204).end();
     } catch (err) {

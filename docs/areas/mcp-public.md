@@ -82,9 +82,11 @@ it overwrites and answers `200`; a new row is `201`; a non-boolean `replace` is 
 write tools must match the `mcp:write:<tool>` grammar (`[A-Za-z0-9_-]{1,64}`), else
 `400 invalid_request` `write_tool_name_invalid` naming the offenders, nothing stored. `BindingExistenceCheck.keyStates()`
 reports each Vault key as `active`, `revoked` or `expired`; binding warnings are `key_revoked`, `key_expired` and
-`key_id_unknown`, and only `key_id_unknown` may suggest a typo. Accepted by the maintainers: a script that relied on
-the upsert must send `replace: true`; check and write are not atomic, so two administrators binding one key in the same
-moment can race.
+`key_id_unknown`, and only `key_id_unknown` may suggest a typo. A save, revoke or restore is one transaction
+(ADR 0481): a per-key advisory lock, the stored row read `FOR UPDATE`, the write and the
+`mcp_server.public_binding_change` audit row; a second save of the same key waits and then sees the first one's row,
+and a failed read or audit write answers 500 and changes nothing. The key-state warning is read from the Vault after
+the commit. Accepted by the maintainers: a script that relied on the upsert must send `replace: true`.
 *Source: ADR 0213.*
 
 <a id="mcp-36"></a>**MCP-36** — A deleted API key takes its binding with it. The kernel publishes the service

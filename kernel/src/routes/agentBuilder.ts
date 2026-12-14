@@ -64,7 +64,7 @@ import {
 } from '@idaria/orchestrator';
 import { Router, type Request, type Response } from 'express';
 
-import { auditActorFromRequest, readAdminAuditState, type AuditActor, type AuditEntryInput } from '../auth/adminAuditLog.js';
+import { auditActorFromRequest, type AuditActor, type AuditEntryInput } from '../auth/adminAuditLog.js';
 import { endBoundRoom, giveBoundRoom, roomAccessView, type BindingRoomAccess } from './bindingRoomAccess.js';
 import {
   evaluateBroadReach,
@@ -134,7 +134,7 @@ import {
 import { persistDiscoveredTools } from '../services/mcpDiscoveryPersist.js';
 import { diffMcpToolAllowlist } from '../services/mcpToolGuard.js';
 import { scanSkillForRisks } from '../services/skillGuard.js';
-import { importSkillMarkdown } from '../services/skillImport.js';
+import { importSkillMarkdown, type SkillImportStore } from '../services/skillImport.js';
 import { serializeSkillMarkdown } from '../services/skillLoader.js';
 import {
   combineWithLlmSeverity,
@@ -166,6 +166,7 @@ import type { McpCuratedCatalog } from '../services/mcpCuratedCatalog.js';
 import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js';
 import { answerInternalError, describeInternalError, failedText, CHANGE_FAILED_TEXT } from './internalErrorAnswer.js';
 import { sessionOf } from '../auth/requestIdentity.js';
+import type { RunInTransaction, Transaction } from '../platform/transaction.js';
 import { assertSignedIn, signedInSub } from '../auth/signedInUser.js';
 
 /** #2459 2g — `confirmTokenIn` already answered 400. */
@@ -202,8 +203,13 @@ export interface AgentBuilderRouterOptions {
    *  servers are the only connected systems the check sees. */
   readonly getReachPluginSources?: () => Pick<ReachSources, 'catalog' | 'installed'>;
   /** #2054 — the admin audit for confirmed broad-reach grants; absent = the
-   *  change is logged only. */
-  readonly recordAudit?: (entry: AuditEntryInput) => Promise<void>;
+   *  change is logged only. With `tx` the row joins the step (ADR 0481) and a
+   *  failed write is thrown, rolling the step back. */
+  readonly recordAudit?: (entry: AuditEntryInput, tx?: Transaction) => Promise<void>;
+  /** ADR 0481 — one transaction per business step: the rows of a change, its
+   *  audit row and its epoch bumps commit together. Absent (no graph pool,
+   *  tests) ⇒ the steps run without a transaction. */
+  readonly transaction?: RunInTransaction;
   readonly getGraphStore: () => AgentGraphStore | undefined;
   readonly getRegistry: () => AgentRuntimeRegistry | undefined;
   /** The agent runtime's single configured LLM provider id (live-read from the
@@ -277,7 +283,13 @@ export interface AgentBuilderRouterOptions {
       /** #1908 (ADR-0175): the user key of the session finishing the flow. */
       completingUserKeyFor: (flow: { serverId: string; userKey: string }) => Promise<string | null>,
     ): Promise<{ serverId: string; actor?: AuditActor }>;
-    setManualClient(issuer: string, clientId: string, clientSecret: string | null): Promise<void>;
+    /** With `tx` the row joins the step; returns the Vault compensation to run when it rolls back. */
+    setManualClient(
+      issuer: string,
+      clientId: string,
+      clientSecret: string | null,
+      tx?: Transaction,
+    ): Promise<(() => Promise<void>) | undefined | void>;
     getValidAccessToken(server: McpServerRow, userKey: string): Promise<string | null>;
     /** #1923 — whether the stored authorization of (server, user) still counts. */
     tokenState(
@@ -373,7 +385,7 @@ export interface AgentBuilderRouterOptions {
     readonly serverId: string;
     readonly serverName: string;
     readonly source: 'manual' | 'marketplace';
-  }) => Promise<void>;
+  }, tx?: Transaction) => Promise<void>;
   /** Issue #1925 — durable trace of a removed MCP OAuth authorization: who
    *  removed whose token, why (a disconnect or the server's deletion), and
    *  whether the provider revoked the grant. Best-effort like the hook above.
@@ -464,6 +476,7 @@ export function createAgentBuilderRouter(
     createPublicMcpBindingsRouter({
       getStore: () => options.getPublicMcpBindingStore?.(),
       ...(options.recordAudit ? { audit: { record: options.recordAudit } } : {}),
+      ...(options.transaction ? { transaction: options.transaction } : {}),
       ...(options.adminSession ? { adminSession: options.adminSession } : {}),
       ...(options.publicMcpBindingExistence
         ? { existence: options.publicMcpBindingExistence }
@@ -579,42 +592,36 @@ export function createAgentBuilderRouter(
   /** Issue #1342 — a stdio server runs as a child process of the kernel,
    *  with its OS user, filesystem and network, so saving one leaves a trace:
    *  a log line always, an `admin_audit` row when the hook is wired. Id, name
-   *  and source only — the command line can carry tokens in its args. */
-  const recordStdioServerSaved = async (
+   *  and source only — the command line can carry tokens in its args.
+   *  ADR 0481 — the row joins the save's step: a failed write rolls the save
+   *  back. */
+  const recordStdioServerSavedInStep = async (
     req: Request,
     row: McpServerRow,
     source: 'manual' | 'marketplace',
+    tx: Transaction | undefined,
   ): Promise<void> => {
     const actor = sessionIdentity(req);
     console.log(
       `[mcp] stdio server saved: id=${row.id} name=${JSON.stringify(row.name)} source=${source} actor=${actor ?? 'unknown'}`,
     );
-    if (!options.auditMcpStdioServerSaved) return;
-    try {
-      await options.auditMcpStdioServerSaved({
-        ...auditActor(req),
-        serverId: row.id,
-        serverName: row.name,
-        source,
-      });
-    } catch (err) {
-      console.warn(`[mcp] stdio server audit write failed for id=${row.id}: ${msg(err)}`);
-    }
+    await options.auditMcpStdioServerSaved?.({ ...auditActor(req), serverId: row.id, serverName: row.name, source }, tx);
   };
   /** Issue #1925 — a removed OAuth authorization leaves a trace: a log line
    *  always, an `admin_audit` row when the hook is wired. One per token. */
-  /** #1933 — log + admin audit of a sign-in mode change. Best-effort: the
-   *  audit row goes through the shared administrator audit (`auditMcpServer`). */
+  /** #1933 — log + admin audit of a sign-in mode change. ADR 0481: the row
+   *  joins the caller's step, a failed write rolls the change back. */
   const recordSignInModeChange = async (
     req: Request,
     server: McpServerRow,
     to: 'per_user' | 'service',
+    tx: Transaction | undefined,
   ): Promise<void> => {
     console.log(
       `[mcp] sign-in mode change: id=${server.id} name=${JSON.stringify(server.name)} from=${server.signInMode} to=${to} actor=${sessionIdentity(req) ?? 'unknown'}`,
     );
-    await auditMcpServer(req, server.id, 'mcp_server.sign_in_mode_change',
-      { signInMode: server.signInMode }, { name: server.name, signInMode: to });
+    await auditMcpServerInStep(req, server.id, 'mcp_server.sign_in_mode_change',
+      { signInMode: server.signInMode }, { name: server.name, signInMode: to }, tx);
   };
   /** #1947 — once no remaining server resolves to `issuer`, its stored client
    *  and vault secret go too. Best-effort: a failure leaves a client row. */
@@ -718,6 +725,8 @@ export function createAgentBuilderRouter(
     graph: AgentGraphStore,
     row: McpServerRow,
     raw: unknown,
+    /** ADR 0481 — more writes of the same step (audit row, epoch bump). */
+    inStep?: (headers: Record<string, string>, tx: Transaction | undefined) => Promise<void>,
   ): Promise<{ code: string; message: string } | undefined> {
     if (row.transport === 'stdio') {
       return { code: 'headers_not_supported', message: 'a stdio server takes config fields, not headers' };
@@ -735,16 +744,72 @@ export function createAgentBuilderRouter(
         return { code: 'header_secret_required', message: 'a new secret header needs a value' };
       }
     }
-    for (const [key, value] of plan.secretWrites) await vault?.setSecret(row.id, key, value);
-    await graph.setMcpServerHeaders(row.id, plan.headers);
+    // ADR 0481 — the Vault is outside the transaction. New secret values go
+    // first (the step's header templates point at them); a failed step puts
+    // every written key back as it was, so no secret outlives a rolled-back
+    // save. Secrets the new schema no longer names go after the commit.
     const { schema, removedSecretKeys } = reconcileConfigSchema(
       row.endpoint,
       plan.headers,
       row.configSchema,
     );
-    await graph.setMcpServerConfigSchema(row.id, schema as never);
-    for (const key of removedSecretKeys) await vault?.deleteSecret(row.id, key);
+    const restore = await writeVaultSecrets(row.id, plan.secretWrites);
+    try {
+      await step(async (tx) => {
+        await graph.setMcpServerHeaders(row.id, plan.headers, tx);
+        await graph.setMcpServerConfigSchema(row.id, schema as never, tx);
+        await inStep?.(plan.headers, tx);
+      });
+    } catch (err) {
+      await restore();
+      throw err;
+    }
+    await deleteVaultSecretsAfterCommit(row.id, removedSecretKeys);
     return undefined;
+  }
+
+  /**
+   * ADR 0481 — write secret values to the Vault ahead of a step and return
+   * the compensation: every written key back to the value it held, or
+   * deleted when it held none. A failed write compensates the keys before
+   * it and rethrows. A failed compensation is logged.
+   */
+  async function writeVaultSecrets(
+    serverId: string,
+    writes: Iterable<readonly [string, string]>,
+  ): Promise<() => Promise<void>> {
+    const vault = options.mcpConfig;
+    const previous = new Map<string, string | undefined>();
+    const restore = async (): Promise<void> => {
+      for (const [key, value] of previous) {
+        try {
+          if (value === undefined) await vault?.deleteSecret(serverId, key);
+          else await vault?.setSecret(serverId, key, value);
+        } catch (err) {
+          console.warn(`[mcp] could not restore secret ${key} of server ${serverId} after a failed save: ${msg(err)}`);
+        }
+      }
+    };
+    if (!vault) return restore;
+    try {
+      for (const [key, value] of writes) {
+        previous.set(key, (await vault.getSecret(serverId, key)) ?? undefined);
+        await vault.setSecret(serverId, key, value);
+      }
+    } catch (err) {
+      await restore();
+      throw err;
+    }
+    return restore;
+  }
+
+  /** ADR 0481 — after the commit: a failed Vault delete is logged and the change stands. */
+  async function deleteVaultSecretsAfterCommit(serverId: string, keys: Iterable<string>): Promise<void> {
+    for (const key of keys) {
+      await options.mcpConfig?.deleteSecret(serverId, key).catch((err: unknown) => {
+        console.warn(`[mcp] could not delete secret ${key} of server ${serverId}: ${msg(err)}`);
+      });
+    }
   }
 
   /**
@@ -950,6 +1015,48 @@ export function createAgentBuilderRouter(
     after?: unknown,
   ) => auditMutation(req, { action, target: 'mcp-server:' + serverId, before, after });
 
+  // ── ADR 0481: one transaction per business step ────────────────────────
+  // The rows of a change, its audit row and its epoch bumps commit together
+  // or not at all. Without a pool (`options.transaction` absent) the step
+  // runs without a transaction. Effects outside Postgres (vault, MCP pool,
+  // registry reload, policy refresh, room access) run after the step.
+
+  function step<T>(work: (tx: Transaction | undefined) => Promise<T>): Promise<T> {
+    return options.transaction ? options.transaction(work) : work(undefined);
+  }
+
+  /** The audit row inside a step: a failed write throws and rolls the step back. */
+  async function auditInStep(entry: AuditEntryInput | null, tx: Transaction | undefined): Promise<void> {
+    if (!entry) return;
+    if (options.recordAudit) await options.recordAudit(entry, tx);
+    else console.log(`[security-audit] ${entry.action} ${entry.target}`);
+  }
+
+  function auditMutationInStep(
+    req: Request,
+    entry: Omit<AuditEntryInput, 'actor'>,
+    tx: Transaction | undefined,
+  ): Promise<void> {
+    return auditInStep({ ...entry, actor: auditActorFromRequest(req) }, tx);
+  }
+
+  const auditMcpServerInStep = (
+    req: Request,
+    serverId: string,
+    action: AuditEntryInput['action'],
+    before: unknown,
+    after: unknown,
+    tx: Transaction | undefined,
+  ) => auditMutationInStep(req, { action, target: 'mcp-server:' + serverId, before, after }, tx);
+
+  /** A server's reach changed: bump both epochs so the registry rebuilds the
+   *  agents that see it. In the step; the policy refresh and the reload
+   *  follow the commit (`afterReachCommit`). */
+  async function bumpReachEpochs(graph: AgentGraphStore, serverId: string, tx: Transaction | undefined): Promise<void> {
+    await graph.bumpMcpGrantEpoch(serverId, tx);
+    await graph.bumpSkillBindingEpoch(serverId, tx);
+  }
+
   async function agentOr404(
     l: Live,
     slug: string,
@@ -1055,8 +1162,13 @@ export function createAgentBuilderRouter(
         await mcpGrantOfEdge(l, req.body ?? {}),
       );
       if (audit === undefined) return;
-      const edge = await createEdge(l, agent, req.body ?? {}, (entry) => auditMutation(req, entry));
-      await recordBroadReachAudit(audit);
+      // ADR 0481 — the edge's rows and its audit rows in one step; the
+      // registry reload and the room access follow the commit.
+      const edge = await step(async (tx) => {
+        const created = await createEdge(l, agent, req.body ?? {}, (entry) => auditMutationInStep(req, entry, tx), tx);
+        await auditInStep(audit, tx);
+        return created;
+      });
       const diff = await reload(l);
       // ADR-0389 item 12 — a line from a room to the agent gives the room's people the agent.
       const bound = edge.kind === 'channel_bind' ? parseChannel(edge.source) : undefined;
@@ -1078,8 +1190,9 @@ export function createAgentBuilderRouter(
         const agent = await agentOr404(l, str(req.params.slug), res);
         if (!agent) return;
         const kind = str(req.query['kind']);
-        await deleteEdge(l, agent, str(req.params.id), kind,
-          options.recordAudit ? (entry) => auditMutation(req, entry) : undefined);
+        await step((tx) =>
+          deleteEdge(l, agent, str(req.params.id), kind,
+            options.recordAudit ? (entry) => auditMutationInStep(req, entry, tx) : undefined, tx));
         await reload(l);
         if (kind === 'channel_bind') {
           // ADR-0389 item 12 — the binding is gone: its access there ends.
@@ -1112,24 +1225,29 @@ export function createAgentBuilderRouter(
         { name, model: b.model ?? null },
         options.getActiveProvider?.(),
       );
-      const row = await l.graph.createHelper(
-        {
-          parentAgentId: agent.id,
-          name,
-          skillId: b.skillId ?? null,
-          model: b.model ?? null,
-          maxTokens: b.maxTokens ?? null,
-          maxIterations: b.maxIterations ?? null,
-          systemPromptOverride: b.systemPromptOverride ?? null,
-          status: b.status ?? 'enabled',
-          position: b.position ?? null,
-        },
-        options.getActiveProvider?.(),
-      );
-      await auditMutation(req, {
-        action: 'agent.helper_change',
-        target: 'agent:' + agent.slug,
-        after: helperAuditView(row),
+      // ADR 0481 — the helper and its audit row in one step.
+      const row = await step(async (tx) => {
+        const created = await l.graph.createHelper(
+          {
+            parentAgentId: agent.id,
+            name,
+            skillId: b.skillId ?? null,
+            model: b.model ?? null,
+            maxTokens: b.maxTokens ?? null,
+            maxIterations: b.maxIterations ?? null,
+            systemPromptOverride: b.systemPromptOverride ?? null,
+            status: b.status ?? 'enabled',
+            position: b.position ?? null,
+          },
+          options.getActiveProvider?.(),
+          tx,
+        );
+        await auditMutationInStep(req, {
+          action: 'agent.helper_change',
+          target: 'agent:' + agent.slug,
+          after: helperAuditView(created),
+        }, tx);
+        return created;
       });
       await reload(l);
       res.json(helperNode(row));
@@ -1170,19 +1288,24 @@ export function createAgentBuilderRouter(
           },
           options.getActiveProvider?.(),
         );
-        const row = await l.graph.updateHelper(
-          id,
-          req.body ?? {},
-          options.getActiveProvider?.(),
-        );
-        await auditMutation(req, {
-          action: 'agent.helper_change',
-          target: 'agent:' + agent.slug,
-          before: helperAuditView(current),
-          after: {
-            ...helperAuditView(row),
-            instructionsChanged: current.systemPromptOverride !== row.systemPromptOverride,
-          },
+        // ADR 0481 — the update and its audit row in one step.
+        const row = await step(async (tx) => {
+          const updated = await l.graph.updateHelper(
+            id,
+            req.body ?? {},
+            options.getActiveProvider?.(),
+            tx,
+          );
+          await auditMutationInStep(req, {
+            action: 'agent.helper_change',
+            target: 'agent:' + agent.slug,
+            before: helperAuditView(current),
+            after: {
+              ...helperAuditView(updated),
+              instructionsChanged: current.systemPromptOverride !== updated.systemPromptOverride,
+            },
+          }, tx);
+          return updated;
         });
         await reload(l);
         res.json(helperNode(row));
@@ -1199,18 +1322,22 @@ export function createAgentBuilderRouter(
       if (!l) return;
       try {
         const id = str(req.params.id);
-        const previous = options.recordAudit
-          ? await readAdminAuditState(async () => (await l.graph.listAllHelpers()).find((row) => row.id === id))
-          : undefined;
-        await l.graph.deleteHelper(id);
-        if (previous) {
-          await auditMutation(req, {
-            action: 'agent.helper_change',
-            target: previous === 'unknown' ? 'helper:' + id : 'agent:' + previous.parentAgentId,
-            before: previous === 'unknown' ? previous : helperAuditView(previous),
-            after: null,
-          });
-        }
+        // ADR 0481 — read, delete and audit row in one step; a failed read
+        // fails the step instead of deleting without a record.
+        await step(async (tx) => {
+          const previous = options.recordAudit
+            ? (await l.graph.listAllHelpers(tx)).find((row) => row.id === id)
+            : undefined;
+          await l.graph.deleteHelper(id, tx);
+          if (previous) {
+            await auditMutationInStep(req, {
+              action: 'agent.helper_change',
+              target: 'agent:' + previous.parentAgentId,
+              before: helperAuditView(previous),
+              after: null,
+            }, tx);
+          }
+        });
         await reload(l);
         res.status(204).end();
       } catch (err) {
@@ -1289,11 +1416,15 @@ export function createAgentBuilderRouter(
         // warn-only guard as Wave 5; the UI surfaces `risks` before the
         // administrator confirms, but the attach itself is never blocked.
         const risks = scanSkillForRisks(skill.frontmatter, skill.body, skill.description);
-        const link = await l.graph.addWorkingMode(agent.id, skillId);
-        await auditMutation(req, {
-          action: 'agent.working_mode_change',
-          target: 'agent:' + agent.slug,
-          after: { skillId: link.skillId, attached: true },
+        // ADR 0481 — the link and its audit row in one step.
+        const link = await step(async (tx) => {
+          const added = await l.graph.addWorkingMode(agent.id, skillId, undefined, tx);
+          await auditMutationInStep(req, {
+            action: 'agent.working_mode_change',
+            target: 'agent:' + agent.slug,
+            after: { skillId: added.skillId, attached: true },
+          }, tx);
+          return added;
         });
         await reload(l);
         res.json({
@@ -1317,18 +1448,21 @@ export function createAgentBuilderRouter(
         const agent = await agentOr404(l, str(req.params.slug), res);
         if (!agent) return;
         const skillId = str(req.params.skillId);
-        const previous = options.recordAudit
-          ? await readAdminAuditState(async () => (await l.graph.listWorkingModes(agent.id)).find((row) => row.skillId === skillId))
-          : undefined;
-        await l.graph.removeWorkingMode(agent.id, skillId);
-        if (previous) {
-          await auditMutation(req, {
-            action: 'agent.working_mode_change',
-            target: 'agent:' + agent.slug,
-            before: previous === 'unknown' ? previous : { skillId, attached: true },
-            after: { skillId, attached: false },
-          });
-        }
+        // ADR 0481 — read, delete and audit row in one step.
+        await step(async (tx) => {
+          const previous = options.recordAudit
+            ? (await l.graph.listWorkingModes(agent.id, tx)).find((row) => row.skillId === skillId)
+            : undefined;
+          await l.graph.removeWorkingMode(agent.id, skillId, tx);
+          if (previous) {
+            await auditMutationInStep(req, {
+              action: 'agent.working_mode_change',
+              target: 'agent:' + agent.slug,
+              before: { skillId, attached: true },
+              after: { skillId, attached: false },
+            }, tx);
+          }
+        });
         await reload(l);
         res.status(204).end();
       } catch (err) {
@@ -1344,13 +1478,16 @@ export function createAgentBuilderRouter(
       const agent = await agentOr404(l, str(req.params.slug), res);
       if (!agent) return;
       const b = req.body ?? {};
-      if (b.agent) await l.config.setCanvasPosition(agent.id, b.agent);
-      for (const s of b.helpers ?? []) {
-        await l.graph.updateHelper(s.id, { position: s.position });
-      }
-      for (const c of b.channels ?? []) {
-        await l.config.setChannelBindingPosition(c.channelType, c.channelKey, c.position);
-      }
+      // ADR 0481 — one layout save, all positions or none.
+      await step(async (tx) => {
+        if (b.agent) await l.config.setCanvasPosition(agent.id, b.agent, tx);
+        for (const s of b.helpers ?? []) {
+          await l.graph.updateHelper(s.id, { position: s.position }, undefined, tx);
+        }
+        for (const c of b.channels ?? []) {
+          await l.config.setChannelBindingPosition(c.channelType, c.channelKey, c.position, tx);
+        }
+      });
       res.status(204).end(); // positions are cosmetic — no reload needed
     } catch (err) {
       fail(res, err);
@@ -1634,7 +1771,13 @@ export function createAgentBuilderRouter(
             )
             .map((r: { name: string; content: string }) => ({ name: r.name, content: r.content }))
         : undefined;
-      const result = await importSkillMarkdown(l.graph, { raw, sourcePath, resources }, { dryRun });
+      // ADR 0481 — the skill row and its bundled resources in one step:
+      // `replaceSkillResources` joins it instead of opening its own transaction.
+      const result = dryRun
+        ? await importSkillMarkdown(l.graph, { raw, sourcePath, resources }, { dryRun })
+        : await step((tx) =>
+            importSkillMarkdown(skillImportStoreIn(l.graph, tx), { raw, sourcePath, resources }, { dryRun }),
+          );
       if (!dryRun && result.outcome !== 'unchanged') {
         await reload(l);
       }
@@ -1833,17 +1976,20 @@ export function createAgentBuilderRouter(
     },
     ...(options.workflowsUsingMcpServer ? { workflowsUsingServer: options.workflowsUsingMcpServer } : {}),
     audit: (req, serverId, action, before, after) => auditMcpServer(req, serverId, action, before, after),
-    afterReachChange: async (serverId) => {
-      const l = { graph: options.getGraphStore(), registry: options.getRegistry() };
-      if (!l.graph) return;
-      // Same recipe as a status change: the call guard (policy refresh) and
-      // the visible tool surface (epoch bumps + rebuild) both follow.
+    step,
+    auditInStep: auditMcpServerInStep,
+    // Same recipe as a status change: the visible tool surface (epoch bumps
+    // in the step + rebuild) and the call guard (policy refresh) both follow.
+    bumpReachEpochs: async (serverId, tx) => {
+      const graph = options.getGraphStore();
+      if (graph) await bumpReachEpochs(graph, serverId, tx);
+    },
+    afterReachCommit: async () => {
       await refreshMcpGrantPolicy();
-      await l.graph.bumpMcpGrantEpoch(serverId);
-      await l.graph.bumpSkillBindingEpoch(serverId);
-      if (l.registry) {
+      const registry = options.getRegistry();
+      if (registry) {
         try {
-          await l.registry.reload();
+          await registry.reload();
         } catch {
           // a failed rebuild keeps the previous registry; the call guard still bites
         }
@@ -1932,14 +2078,19 @@ export function createAgentBuilderRouter(
           return;
         }
       }
-      const row = await l.graph.createMcpServer({
-        name: valid.name,
-        transport: valid.transport,
-        endpoint: valid.endpoint,
-        status: valid.status,
+      // ADR 0481 — the row and its audit row in one step. Headers follow in
+      // their own step: their secrets go to the Vault under the new row's id.
+      const row = await step(async (tx) => {
+        const created = await l.graph.createMcpServer({
+          name: valid.name,
+          transport: valid.transport,
+          endpoint: valid.endpoint,
+          status: valid.status,
+        }, tx);
+        if (created.transport === 'stdio') await recordStdioServerSavedInStep(req, created, 'manual', tx);
+        else await auditMcpServerInStep(req, created.id, 'mcp_server.create', null, mcpServerAuditView(created), tx);
+        return created;
       });
-      if (row.transport === 'stdio') await recordStdioServerSaved(req, row, 'manual');
-      else await auditMcpServer(req, row.id, 'mcp_server.create', null, mcpServerAuditView(row));
       if (rawHeaders !== undefined) {
         const refusal = await applyServerHeaders(l.graph, row, rawHeaders);
         if (refusal) {
@@ -2012,31 +2163,34 @@ export function createAgentBuilderRouter(
           return;
         }
       }
-      if (hasStatus) {
-        await l.graph.setMcpServerStatus(id, status as 'enabled' | 'disabled');
-        if (row.status !== status) {
-          await auditMcpServer(req, id, 'mcp_server.update', { status: row.status }, { status });
+      // ADR 0481 — the three updates, their audit rows and both epoch bumps
+      // in one step; the policy refresh reads the committed rows after it.
+      await step(async (tx) => {
+        if (hasStatus) {
+          await l.graph.setMcpServerStatus(id, status as 'enabled' | 'disabled', tx);
+          if (row.status !== status) {
+            await auditMcpServerInStep(req, id, 'mcp_server.update', { status: row.status }, { status }, tx);
+          }
         }
-      }
-      // Privacy-bypass (epic #459) is read live off the rebuilt DomainTool, so a
-      // reload below is what makes the toggle take effect.
-      if (hasBypass) {
-        await l.graph.setMcpServerPrivacyBypass(id, privacyBypass as boolean);
-        if (row.privacyBypass !== privacyBypass) {
-          await auditMcpServer(req, id, 'mcp_server.update', { privacyBypass: row.privacyBypass }, { privacyBypass });
+        // Privacy-bypass (epic #459) is read live off the rebuilt DomainTool, so a
+        // reload below is what makes the toggle take effect.
+        if (hasBypass) {
+          await l.graph.setMcpServerPrivacyBypass(id, privacyBypass as boolean, tx);
+          if (row.privacyBypass !== privacyBypass) {
+            await auditMcpServerInStep(req, id, 'mcp_server.update', { privacyBypass: row.privacyBypass }, { privacyBypass }, tx);
+          }
         }
-      }
-      if (hasKg) {
-        await l.graph.setMcpServerKgIngest(id, kgIngest as boolean);
-        if (row.kgIngest !== kgIngest) {
-          await auditMcpServer(req, id, 'mcp_server.update', { kgIngest: row.kgIngest }, { kgIngest });
+        if (hasKg) {
+          await l.graph.setMcpServerKgIngest(id, kgIngest as boolean, tx);
+          if (row.kgIngest !== kgIngest) {
+            await auditMcpServerInStep(req, id, 'mcp_server.update', { kgIngest: row.kgIngest }, { kgIngest }, tx);
+          }
         }
-      }
-      // Status changes must reach both enforcement layers: the dispatch guard
-      // (policy refresh) and the visible tool surface (epoch bump + rebuild).
+        // Status changes must reach both enforcement layers: the dispatch guard
+        // (policy refresh) and the visible tool surface (epoch bump + rebuild).
+        await bumpReachEpochs(l.graph, id, tx);
+      });
       await refreshMcpGrantPolicy();
-      await l.graph.bumpMcpGrantEpoch(id);
-      await l.graph.bumpSkillBindingEpoch(id);
       await reload(l);
       const updated = (await l.graph.listMcpServers()).find((s) => s.id === id);
       const [decorated] = await withToolVerdicts(l, updated ? [updated] : []);
@@ -2072,10 +2226,15 @@ export function createAgentBuilderRouter(
           });
         }
       }
-      await l.graph.deleteMcpServer(id);
-      if (server) {
-        await auditMcpServer(req, id, 'mcp_server.delete', mcpServerAuditView(server), null);
-      }
+      // ADR 0481 — the delete and its audit row in one step. The provider
+      // revocation above is external and stays before it; the Vault and the
+      // connection pool follow the commit.
+      await step(async (tx) => {
+        await l.graph.deleteMcpServer(id, tx);
+        if (server) {
+          await auditMcpServerInStep(req, id, 'mcp_server.delete', mcpServerAuditView(server), null, tx);
+        }
+      });
       await invalidateMcpServer(id);
       if (issuer && options.mcpOAuth) {
         await forgetIssuerClientIfUnused(l, issuer);
@@ -2184,7 +2343,24 @@ export function createAgentBuilderRouter(
       // Prune verdicts for tools this server no longer exposes (codex fold):
       // a hidden/renamed tool must not keep a stale clean verdict. #1917 — an
       // empty list after a non-empty one is not stored (`persistDiscoveredTools`).
-      const persisted = await persistDiscoveredTools(l.graph, row, tools);
+      // ADR 0481 — the external `listTools` is done; verdicts, tool list,
+      // audit row and epoch bumps commit together in one step.
+      const persisted = await step(async (tx) => {
+        const outcome = await persistDiscoveredTools({
+          upsertMcpToolVerdict: (verdict) => l.graph.upsertMcpToolVerdict(verdict, tx),
+          pruneMcpToolVerdicts: (serverId, keep) => l.graph.pruneMcpToolVerdicts(serverId, keep, tx),
+          setMcpDiscoveredTools: (serverId, list) => l.graph.setMcpDiscoveredTools(serverId, list, tx),
+        }, row, tools);
+        if (outcome.emptyListIgnored) return outcome;
+        await auditMcpServerInStep(req, row.id, 'mcp_server.discover',
+          { toolCount: row.discoveredTools?.length ?? 0 }, { toolCount: tools.length }, tx);
+        // Re-discovery can change verdicts (and thus the runtime blocklist) and
+        // tool specs. Bump the server's grant epoch so the reload's diff
+        // actually rebuilds the affected agents — verdict rows alone are
+        // invisible to the graph signature (codex finding).
+        await bumpReachEpochs(l.graph, row.id, tx);
+        return outcome;
+      });
       if (persisted.emptyListIgnored) {
         res.status(409).json({
           error: 'mcp_tool_list_empty',
@@ -2194,17 +2370,9 @@ export function createAgentBuilderRouter(
         });
         return;
       }
-      await auditMcpServer(req, row.id, 'mcp_server.discover',
-        { toolCount: row.discoveredTools?.length ?? 0 }, { toolCount: tools.length });
-      // Re-discovery can change verdicts (and thus the runtime blocklist) and
-      // tool specs. Refresh the policy, then bump the server's grant epoch so
-      // the reload's diff actually rebuilds the affected agents — verdict rows
-      // alone are invisible to the graph signature (codex finding). The
-      // dispatch guard in McpManager enforces the new policy immediately
-      // either way; the rebuild re-aligns the visible tool surface.
+      // After the commit: the dispatch guard in McpManager enforces the new
+      // policy immediately; the rebuild re-aligns the visible tool surface.
       await refreshMcpGrantPolicy();
-      await l.graph.bumpMcpGrantEpoch(row.id);
-      await l.graph.bumpSkillBindingEpoch(row.id);
       await reload(l);
       const updated = (await l.graph.listMcpServers()).find((s) => s.id === row.id);
       const [decorated] = await withToolVerdicts(l, [updated ?? row]);
@@ -2323,18 +2491,19 @@ export function createAgentBuilderRouter(
         res.status(404).json({ error: 'mcp_server_not_found' });
         return;
       }
-      const refusal = await applyServerHeaders(l.graph, row, (req.body ?? {}).headers);
+      // ADR 0481 — headers, schema, audit row and epoch bump in one step.
+      const refusal = await applyServerHeaders(l.graph, row, (req.body ?? {}).headers, async (headers, tx) => {
+        // Header names only: a value can be a credential (ADR-0210).
+        await auditMcpServerInStep(req, id, 'mcp_server.config_change',
+          { headers: Object.keys(row.headers ?? {}) },
+          { headers: Object.keys(headers) }, tx);
+        await l.graph.bumpMcpGrantEpoch(id, tx);
+      });
       if (refusal) {
         res.status(400).json({ error: 'invalid_mcp_headers', ...refusal });
         return;
       }
-      // Header names only: a value can be a credential (ADR-0210).
-      const changed = (await l.graph.listMcpServers()).find((s) => s.id === id) ?? row;
-      await auditMcpServer(req, id, 'mcp_server.config_change',
-        { headers: Object.keys(row.headers ?? {}) },
-        { headers: Object.keys(changed.headers ?? {}) });
       await refreshMcpGrantPolicy();
-      await l.graph.bumpMcpGrantEpoch(id);
       // The live connection still carries the old headers.
       await invalidateMcpServer(id);
       await reload(l);
@@ -2379,66 +2548,71 @@ export function createAgentBuilderRouter(
         schemaFields: row.configSchema?.length ?? 0,
       };
       const after = { ...before, secretsWritten: 0 };
-      let configWritten = false;
-      let schemaWritten = false;
-      try {
-        if (Array.isArray(body.schema)) {
-          // #1912 — the posted schema keeps its labels/secret flags, but for
-          // http/sse it is reconciled with the endpoint/header placeholders, so
-          // a field the form still sends after its placeholder went is dropped
-          // and its Vault secret deleted.
-          const posted = body.schema as McpConfigField[];
-          if (stdioSchema) {
-            // A removed (or no longer secret) field must not leave its secret
-            // behind in the Vault; deleted first, so a failure leaves the
-            // stored schema as it was.
-            for (const key of droppedStdioSecretKeys(row.configSchema, stdioSchema)) {
-              await options.mcpConfig?.deleteSecret(id, key);
-            }
-            await l.graph.setMcpServerConfigSchema(id, stdioSchema as never);
-            after.schemaFields = stdioSchema.length;
-          } else {
-            const { schema } = reconcileConfigSchema(row.endpoint, row.headers, posted);
-            await l.graph.setMcpServerConfigSchema(id, schema as never);
-            after.schemaFields = schema.length;
-            // Against the STORED schema too: a secret field the form left out
-            // must not be orphaned in the Vault.
-            const kept = new Set(schema.map((f) => f.key));
-            const gone = [...row.configSchema, ...posted]
-              .filter((f) => f.secret && !kept.has(f.key))
-              .map((f) => f.key);
-            for (const key of new Set(gone)) await options.mcpConfig?.deleteSecret(id, key);
-          }
-          schemaWritten = true;
-        }
-        if (body.config && typeof body.config === 'object') {
-          await l.graph.setMcpServerConfig(id, body.config as Record<string, unknown>);
-          after.fields = Object.keys(body.config).length;
-          configWritten = true;
-        }
-        if (body.secrets && typeof body.secrets === 'object' && options.mcpConfig) {
-          // stdio: only a declared secret field takes a Vault value.
-          const secretKeys =
-            row.transport === 'stdio'
-              ? new Set((stdioSchema ?? row.configSchema).filter((f) => f.secret).map((f) => f.key))
-              : undefined;
-          for (const [k, v] of Object.entries(body.secrets as Record<string, unknown>)) {
-            if (secretKeys && !secretKeys.has(k)) continue;
-            if (typeof v === 'string' && v.length > 0) {
-              await options.mcpConfig.setSecret(id, k, v);
-              after.secretsWritten++;
-            }
+      // ADR 0481 — plan first, then the Vault, then one step, then the Vault
+      // deletes. New secret values are written before the step and put back
+      // when it fails; secrets of fields that went are deleted after the
+      // commit (a failure there is logged, the saved config stands).
+      let schemaToWrite: McpConfigField[] | undefined;
+      const droppedSecretKeys = new Set<string>();
+      if (Array.isArray(body.schema)) {
+        // #1912 — the posted schema keeps its labels/secret flags, but for
+        // http/sse it is reconciled with the endpoint/header placeholders, so
+        // a field the form still sends after its placeholder went is dropped
+        // and its Vault secret deleted.
+        const posted = body.schema as McpConfigField[];
+        if (stdioSchema) {
+          // A removed (or no longer secret) field must not leave its secret
+          // behind in the Vault.
+          for (const key of droppedStdioSecretKeys(row.configSchema, stdioSchema)) droppedSecretKeys.add(key);
+          schemaToWrite = stdioSchema;
+        } else {
+          const { schema } = reconcileConfigSchema(row.endpoint, row.headers, posted);
+          schemaToWrite = [...schema];
+          // Against the STORED schema too: a secret field the form left out
+          // must not be orphaned in the Vault.
+          const kept = new Set(schema.map((f) => f.key));
+          for (const f of [...row.configSchema, ...posted]) {
+            if (f.secret && !kept.has(f.key)) droppedSecretKeys.add(f.key);
           }
         }
-      } finally {
-        if (configWritten || schemaWritten || after.secretsWritten > 0) {
-          await auditMcpServer(req, id, 'mcp_server.config_change', before,
-            { ...after, configWritten, schemaWritten });
+        after.schemaFields = schemaToWrite.length;
+      }
+      const configToWrite =
+        body.config && typeof body.config === 'object' ? (body.config as Record<string, unknown>) : undefined;
+      if (configToWrite) after.fields = Object.keys(configToWrite).length;
+      const secretWrites: Array<readonly [string, string]> = [];
+      if (body.secrets && typeof body.secrets === 'object' && options.mcpConfig) {
+        // stdio: only a declared secret field takes a Vault value.
+        const secretKeys =
+          row.transport === 'stdio'
+            ? new Set((stdioSchema ?? row.configSchema).filter((f) => f.secret).map((f) => f.key))
+            : undefined;
+        for (const [k, v] of Object.entries(body.secrets as Record<string, unknown>)) {
+          if (secretKeys && !secretKeys.has(k)) continue;
+          if (typeof v === 'string' && v.length > 0) secretWrites.push([k, v]);
         }
       }
-      // Config feeds connect-time substitution — refresh + reload so it applies.
+      after.secretsWritten = secretWrites.length;
+      const schemaWritten = schemaToWrite !== undefined;
+      const configWritten = configToWrite !== undefined;
+      const restore = await writeVaultSecrets(id, secretWrites);
+      try {
+        await step(async (tx) => {
+          if (schemaToWrite) await l.graph.setMcpServerConfigSchema(id, schemaToWrite as never, tx);
+          if (configToWrite) await l.graph.setMcpServerConfig(id, configToWrite, tx);
+          if (configWritten || schemaWritten || after.secretsWritten > 0) {
+            await auditMcpServerInStep(req, id, 'mcp_server.config_change', before,
+              { ...after, configWritten, schemaWritten }, tx);
+          }
+          // Config feeds connect-time substitution — the epoch bump rebuilds.
+          await l.graph.bumpMcpGrantEpoch(id, tx);
+        });
+      } catch (err) {
+        await restore();
+        throw err;
+      }
+      await deleteVaultSecretsAfterCommit(id, droppedSecretKeys);
       await refreshMcpGrantPolicy();
-      await l.graph.bumpMcpGrantEpoch(id);
       // …and drop the live connection, which still holds the OLD env/headers.
       await invalidateMcpServer(id);
       await reload(l);
@@ -2473,26 +2647,31 @@ export function createAgentBuilderRouter(
           res.status(401).json({ error: 'unauthenticated' });
           return;
         }
-        const previous = options.recordAudit
-          ? await readAdminAuditState(() => l.graph.getMcpToolVerdictAcknowledgement(id, toolName, CURRENT_VERIFIER_VERSION))
-          : undefined;
-        const acknowledgement = await l.graph.upsertMcpToolVerdictAcknowledgement(
-          id,
-          toolName,
-          CURRENT_VERIFIER_VERSION,
-          verdict.contentHash,
-          actor,
-        );
-        await auditMcpServer(req, id, 'mcp_server.verdict_acknowledgement',
-          previous === 'unknown' ? previous : { toolName, acknowledged: previous?.contentHash === verdict.contentHash },
-          { toolName: acknowledgement.toolName, acknowledged: true, severity: verdict.severity });
-        // An acknowledgement unblocks the (server, tool) pair. Refresh the policy (the
-        // dispatch guard allows immediately), then bump the grant epoch +
-        // reload so hydration re-materializes the previously-filtered tool
-        // spec without a restart.
+        // ADR 0481 — the acknowledgement, its audit row and the epoch bumps
+        // in one step.
+        const acknowledgement = await step(async (tx) => {
+          const previous = options.recordAudit
+            ? await l.graph.getMcpToolVerdictAcknowledgement(id, toolName, CURRENT_VERIFIER_VERSION, tx)
+            : undefined;
+          const written = await l.graph.upsertMcpToolVerdictAcknowledgement(
+            id,
+            toolName,
+            CURRENT_VERIFIER_VERSION,
+            verdict.contentHash,
+            actor,
+            tx,
+          );
+          await auditMcpServerInStep(req, id, 'mcp_server.verdict_acknowledgement',
+            { toolName, acknowledged: previous?.contentHash === verdict.contentHash },
+            { toolName: written.toolName, acknowledged: true, severity: verdict.severity }, tx);
+          await bumpReachEpochs(l.graph, id, tx);
+          return written;
+        });
+        // An acknowledgement unblocks the (server, tool) pair. After the
+        // commit: refresh the policy (the dispatch guard allows immediately),
+        // then reload so hydration re-materializes the previously-filtered
+        // tool spec without a restart.
         await refreshMcpGrantPolicy();
-        await l.graph.bumpMcpGrantEpoch(id);
-        await l.graph.bumpSkillBindingEpoch(id);
         await reload(l);
         res.json({
           serverId: id,
@@ -2620,13 +2799,16 @@ export function createAgentBuilderRouter(
       // needs the confirmation, and each is audited.
       const audits = await pluginMcpGrantBroadReachGate(l, req, res, pluginId, mcpServerId);
       if (audits === undefined) return;
-      const previouslyGranted = options.recordAudit
-        ? await readAdminAuditState(async () => (await l.graph.listGrantedServerIdsForPlugin(pluginId)).includes(mcpServerId))
-        : 'unknown';
-      await l.graph.upsertPluginMcpGrant(pluginId, mcpServerId, actor);
-      await auditMcpServer(req, mcpServerId, 'mcp_server.plugin_grant_change',
-        { pluginId, granted: previouslyGranted }, { pluginId, granted: true });
-      for (const entry of audits) await recordBroadReachAudit(entry);
+      // ADR 0481 — the grant, its audit row and the broad-reach rows in one step.
+      await step(async (tx) => {
+        const previouslyGranted = options.recordAudit
+          ? (await l.graph.listGrantedServerIdsForPlugin(pluginId, tx)).includes(mcpServerId)
+          : 'unknown';
+        await l.graph.upsertPluginMcpGrant(pluginId, mcpServerId, actor, null, tx);
+        await auditMcpServerInStep(req, mcpServerId, 'mcp_server.plugin_grant_change',
+          { pluginId, granted: previouslyGranted }, { pluginId, granted: true }, tx);
+        for (const entry of audits) await auditInStep(entry, tx);
+      });
       res.json({ pluginId, serverId: mcpServerId, grantedBy: actor });
     } catch (err) {
       fail(res, err);
@@ -2643,10 +2825,13 @@ export function createAgentBuilderRouter(
         res.status(400).json({ error: 'invalid_grant' });
         return;
       }
-      if (await l.graph.deletePluginMcpGrant(pluginId, mcpServerId)) {
-        await auditMcpServer(req, mcpServerId, 'mcp_server.plugin_grant_change',
-          { pluginId, granted: true }, { pluginId, granted: false });
-      }
+      // ADR 0481 — the delete and its audit row in one step.
+      await step(async (tx) => {
+        if (await l.graph.deletePluginMcpGrant(pluginId, mcpServerId, tx)) {
+          await auditMcpServerInStep(req, mcpServerId, 'mcp_server.plugin_grant_change',
+            { pluginId, granted: true }, { pluginId, granted: false }, tx);
+        }
+      });
       res.status(204).end();
     } catch (err) {
       fail(res, err);
@@ -2853,21 +3038,33 @@ export function createAgentBuilderRouter(
         res.status(400).json({ error: 'invalid_oauth_client' });
         return;
       }
-      const previous = options.recordAudit
-        ? await readAdminAuditState(() => l.graph.getMcpOAuthClient(issuer))
-        : undefined;
-      await options.mcpOAuth.setManualClient(issuer, clientId, clientSecret);
       const issuerHost = URL.canParse(issuer) ? new URL(issuer).hostname : null;
-      await auditMutation(req, {
-        action: 'mcp_server.oauth_client_change',
-        target: 'mcp-oauth-client',
-        before: previous === 'unknown' ? previous : previous ? { issuerHost, hasSecret: Boolean(previous.clientSecretRef) } : null,
-        after: {
-          issuerHost,
-          hasSecret: Boolean(clientSecret),
-          clientChanged: previous === 'unknown' ? null : previous?.clientId !== clientId,
-        },
-      });
+      const oauth = options.mcpOAuth;
+      // ADR 0481 — the client row and its audit row in one step. The secret
+      // goes to the Vault inside `setManualClient` before the row; a failed
+      // step runs the returned compensation, so the Vault is as it was.
+      let restoreSecret: (() => Promise<void>) | undefined;
+      try {
+        await step(async (tx) => {
+          const previous = options.recordAudit ? await l.graph.getMcpOAuthClient(issuer, tx) : undefined;
+          restoreSecret = (await oauth.setManualClient(issuer, clientId, clientSecret, tx)) ?? undefined;
+          await auditMutationInStep(req, {
+            action: 'mcp_server.oauth_client_change',
+            target: 'mcp-oauth-client',
+            before: previous ? { issuerHost, hasSecret: Boolean(previous.clientSecretRef) } : null,
+            after: {
+              issuerHost,
+              hasSecret: Boolean(clientSecret),
+              clientChanged: previous?.clientId !== clientId,
+            },
+          }, tx);
+        });
+      } catch (err) {
+        await restoreSecret?.().catch((restoreErr: unknown) => {
+          console.warn(`[mcp] could not restore the client secret after a failed save: ${msg(restoreErr)}`);
+        });
+        throw err;
+      }
       res.json({ issuer, clientId });
     } catch (err) {
       fail(res, err);
@@ -2959,13 +3156,17 @@ export function createAgentBuilderRouter(
         return;
       }
       const from = before.signInMode;
-      const updated = await l.graph.setMcpServerSignInMode(id, signInMode);
+      // ADR 0481 — the mode and its audit row in one step.
+      const updated = await step(async (tx) => {
+        const changed = await l.graph.setMcpServerSignInMode(id, signInMode, tx);
+        if (changed && from !== changed.signInMode) {
+          await recordSignInModeChange(req, { ...before, signInMode: from }, changed.signInMode, tx);
+        }
+        return changed;
+      });
       if (!updated) {
         res.status(404).json({ error: 'mcp_server_not_found' });
         return;
-      }
-      if (from !== updated.signInMode) {
-        await recordSignInModeChange(req, { ...before, signInMode: from }, updated.signInMode);
       }
       res.json({ id: updated.id, signInMode: updated.signInMode });
     } catch (err) {
@@ -3215,33 +3416,36 @@ export function createAgentBuilderRouter(
       const revokeIds = toRevoke.flatMap(
         (toolName) => grantIdsByTool.get(toolName) ?? [],
       );
-      if (diff.toGrant.length > 0 || revokeIds.length > 0) {
-        // One store-level transaction for the whole edit: a partial failure
-        // rolls back, so `granted`/`revoked` in the response always describe
-        // what actually persisted.
-        await l.graph.applyMcpToolAllowlist({
-          agentId: agent.id,
-          mcpServerId,
-          grantRefs: diff.toGrant,
-          revokeIds,
-        });
-        const remaining = [...grantIdsByTool.keys()].filter((tool) => !toRevoke.includes(tool));
-        await auditMcpServer(req, mcpServerId, 'mcp_server.agent_grant_change',
-          { agentId: agent.id, tools: [...grantIdsByTool.keys()].sort() },
-          { agentId: agent.id, tools: [...remaining, ...diff.toGrant].sort() });
-        await recordBroadReachAudit(broadReachAudit);
-      }
-      if (signInMode !== undefined && signInMode !== server.signInMode) {
-        await l.graph.setMcpServerSignInMode(mcpServerId, signInMode);
-        await recordSignInModeChange(req, server, signInMode);
-      }
-      if (diff.toGrant.length > 0 || toRevoke.length > 0) {
-        // Same recipe as server status/acknowledgement changes: policy refresh + epoch
-        // bump so the reload below actually rebuilds the agents whose MCP
-        // tool surface changed.
-        await refreshMcpGrantPolicy();
-        await l.graph.bumpMcpGrantEpoch(mcpServerId);
-      }
+      const toolSurfaceChanged = diff.toGrant.length > 0 || toRevoke.length > 0;
+      // ADR 0481 — one step for the whole edit: the allowlist (whose store
+      // method joins this transaction instead of opening its own), its audit
+      // rows, the sign-in mode with its row and the epoch bump. A partial
+      // failure rolls back, so `granted`/`revoked` in the response always
+      // describe what actually persisted.
+      await step(async (tx) => {
+        if (diff.toGrant.length > 0 || revokeIds.length > 0) {
+          await l.graph.applyMcpToolAllowlist({
+            agentId: agent.id,
+            mcpServerId,
+            grantRefs: diff.toGrant,
+            revokeIds,
+          }, tx);
+          const remaining = [...grantIdsByTool.keys()].filter((tool) => !toRevoke.includes(tool));
+          await auditMcpServerInStep(req, mcpServerId, 'mcp_server.agent_grant_change',
+            { agentId: agent.id, tools: [...grantIdsByTool.keys()].sort() },
+            { agentId: agent.id, tools: [...remaining, ...diff.toGrant].sort() }, tx);
+          await auditInStep(broadReachAudit, tx);
+        }
+        if (signInMode !== undefined && signInMode !== server.signInMode) {
+          await l.graph.setMcpServerSignInMode(mcpServerId, signInMode, tx);
+          await recordSignInModeChange(req, server, signInMode, tx);
+        }
+        // Same recipe as server status/acknowledgement changes: the epoch bump
+        // makes the reload below actually rebuild the agents whose MCP tool
+        // surface changed.
+        if (toolSurfaceChanged) await l.graph.bumpMcpGrantEpoch(mcpServerId, tx);
+      });
+      if (toolSurfaceChanged) await refreshMcpGrantPolicy();
       await reload(l);
       res.json({
         agentSlug,
@@ -3282,16 +3486,17 @@ export function createAgentBuilderRouter(
         res.status(400).json({ error: 'not_an_mcp_grant' });
         return;
       }
-      await l.graph.deleteToolGrant(grantId);
-      await auditMcpServer(req, grant.mcpServerId ?? 'unknown', 'mcp_server.agent_grant_change',
-        mcpGrantAuditView(grant), null);
-      if (grant.mcpServerId) {
-        // A revoke changes the holder's tool surface: refresh the dispatch
-        // policy and bump the server's grant epoch so the reload rebuilds the
-        // affected agents (a bare reload can miss config-only deltas).
-        await refreshMcpGrantPolicy();
-        await l.graph.bumpMcpGrantEpoch(grant.mcpServerId);
-      }
+      // ADR 0481 — the delete, its audit row and the epoch bump in one step.
+      await step(async (tx) => {
+        await l.graph.deleteToolGrant(grantId, tx);
+        await auditMcpServerInStep(req, grant.mcpServerId ?? 'unknown', 'mcp_server.agent_grant_change',
+          mcpGrantAuditView(grant), null, tx);
+        // A revoke changes the holder's tool surface: bump the server's grant
+        // epoch so the reload rebuilds the affected agents (a bare reload can
+        // miss config-only deltas).
+        if (grant.mcpServerId) await l.graph.bumpMcpGrantEpoch(grant.mcpServerId, tx);
+      });
+      if (grant.mcpServerId) await refreshMcpGrantPolicy();
       await reload(l);
       res.status(204).end();
     } catch (err) {
@@ -3383,19 +3588,22 @@ export function createAgentBuilderRouter(
           return;
         }
         const toolName = await assertMcpToolAllowed(l, mcpServerId, toolRef);
-        const previous = options.recordAudit
-          ? await readAdminAuditState(async () => (await l.graph.listAllSkillToolBindings()).find((row) => row.skillId === id && row.contract === contract))
-          : undefined;
-        await l.graph.upsertSkillToolBinding({
-          skillId: id,
-          contract,
-          mcpServerId,
-          toolName,
-          boundBy: actor,
+        // ADR 0481 — read, binding and audit row in one step.
+        await step(async (tx) => {
+          const previous = options.recordAudit
+            ? (await l.graph.listAllSkillToolBindings(tx)).find((row) => row.skillId === id && row.contract === contract)
+            : undefined;
+          await l.graph.upsertSkillToolBinding({
+            skillId: id,
+            contract,
+            mcpServerId,
+            toolName,
+            boundBy: actor,
+          }, tx);
+          await auditMcpServerInStep(req, mcpServerId, 'mcp_server.skill_binding_change',
+            previous ? { skillId: id, contract, mcpServerId: previous.mcpServerId, toolName: previous.toolName } : null,
+            { skillId: id, contract, mcpServerId, toolName }, tx);
         });
-        await auditMcpServer(req, mcpServerId, 'mcp_server.skill_binding_change',
-          previous === 'unknown' ? previous : previous ? { skillId: id, contract, mcpServerId: previous.mcpServerId, toolName: previous.toolName } : null,
-          { skillId: id, contract, mcpServerId, toolName });
         await reload(l);
         res.json({ skillId: id, contract, mcpServerId, toolName, boundBy: actor });
       } catch (err) {
@@ -3412,19 +3620,17 @@ export function createAgentBuilderRouter(
       try {
         const skillId = str(req.params.id);
         const contract = str(req.params.contract);
-        const previous = options.recordAudit
-          ? await readAdminAuditState(async () => (await l.graph.listAllSkillToolBindings()).find((row) => row.skillId === skillId && row.contract === contract))
-          : undefined;
-        await l.graph.deleteSkillToolBinding(skillId, contract);
-        if (previous === 'unknown') {
-          await auditMutation(req, {
-            action: 'mcp_server.skill_binding_change', target: 'skill:' + skillId,
-            before: previous, after: { contract, bound: false },
-          });
-        } else if (previous) {
-          await auditMcpServer(req, previous.mcpServerId, 'mcp_server.skill_binding_change',
-            { skillId, contract, toolName: previous.toolName }, null);
-        }
+        // ADR 0481 — read, delete and audit row in one step.
+        await step(async (tx) => {
+          const previous = options.recordAudit
+            ? (await l.graph.listAllSkillToolBindings(tx)).find((row) => row.skillId === skillId && row.contract === contract)
+            : undefined;
+          await l.graph.deleteSkillToolBinding(skillId, contract, tx);
+          if (previous) {
+            await auditMcpServerInStep(req, previous.mcpServerId, 'mcp_server.skill_binding_change',
+              { skillId, contract, toolName: previous.toolName }, null, tx);
+          }
+        });
         await reload(l);
         res.status(204).end();
       } catch (err) {
@@ -3494,11 +3700,16 @@ export function createAgentBuilderRouter(
       const authKind = b.authKind === 'bearer' ? 'bearer' : 'none';
       const token =
         authKind === 'bearer' && typeof b.token === 'string' && b.token !== '' ? b.token : null;
-      const row = await l.graph.createMcpSource({ name, url, authKind });
-      await auditMutation(req, {
-        action: 'mcp_server.source_create',
-        target: 'mcp-source:' + row.id,
-        after: { name: row.name, authKind: row.authKind },
+      // ADR 0481 — the row and its audit row in one step; the token goes to
+      // the Vault after the commit (it is keyed by the new row's id).
+      const row = await step(async (tx) => {
+        const created = await l.graph.createMcpSource({ name, url, authKind }, tx);
+        await auditMutationInStep(req, {
+          action: 'mcp_server.source_create',
+          target: 'mcp-source:' + created.id,
+          after: { name: created.name, authKind: created.authKind },
+        }, tx);
+        return created;
       });
       // Secret-at-rest: the bearer token goes to the Vault, never the DB row.
       if (token && options.mcpSourceSecrets) {
@@ -3529,17 +3740,21 @@ export function createAgentBuilderRouter(
     if (!l) return;
     try {
       const mcpSourceId = str(req.params.id);
-      const previous = options.recordAudit
-        ? await readAdminAuditState(async () => (await l.graph.listMcpSources()).find((row) => row.id === mcpSourceId))
-        : undefined;
-      await l.graph.deleteMcpSource(mcpSourceId);
-      if (previous) {
-        await auditMutation(req, {
-          action: 'mcp_server.source_delete',
-          target: 'mcp-source:' + mcpSourceId,
-          before: previous === 'unknown' ? previous : { name: previous.name, authKind: previous.authKind },
-        });
-      }
+      // ADR 0481 — read, delete and audit row in one step; the Vault token
+      // goes after the commit.
+      await step(async (tx) => {
+        const previous = options.recordAudit
+          ? (await l.graph.listMcpSources(tx)).find((row) => row.id === mcpSourceId)
+          : undefined;
+        await l.graph.deleteMcpSource(mcpSourceId, tx);
+        if (previous) {
+          await auditMutationInStep(req, {
+            action: 'mcp_server.source_delete',
+            target: 'mcp-source:' + mcpSourceId,
+            before: { name: previous.name, authKind: previous.authKind },
+          }, tx);
+        }
+      });
       await options.mcpSourceSecrets?.deleteToken(mcpSourceId);
       mcpSourceClient.invalidate(mcpSourceId);
       res.status(204).end();
@@ -3624,20 +3839,25 @@ export function createAgentBuilderRouter(
         }
         configSchema = checked;
       }
-      const row = await l.graph.createMcpServer({
-        name: entry.name,
-        transport: entry.transport,
-        endpoint: entry.endpoint,
-        status: 'disabled',
-        source: 'marketplace',
-        mcpSourceId,
-        license: entry.license,
-        author: entry.author,
-        sourceUrl: entry.sourceUrl,
-        configSchema,
+      // ADR 0481 — the catalog entry was read above; the row and its audit
+      // row commit together.
+      const row = await step(async (tx) => {
+        const created = await l.graph.createMcpServer({
+          name: entry.name,
+          transport: entry.transport!,
+          endpoint: entry.endpoint,
+          status: 'disabled',
+          source: 'marketplace',
+          mcpSourceId,
+          license: entry.license,
+          author: entry.author,
+          sourceUrl: entry.sourceUrl,
+          configSchema,
+        }, tx);
+        if (created.transport === 'stdio') await recordStdioServerSavedInStep(req, created, 'marketplace', tx);
+        else await auditMcpServerInStep(req, created.id, 'mcp_server.create', null, mcpServerAuditView(created), tx);
+        return created;
       });
-      if (row.transport === 'stdio') await recordStdioServerSaved(req, row, 'marketplace');
-      else await auditMcpServer(req, row.id, 'mcp_server.create', null, mcpServerAuditView(row));
       res.json(mcpNode(row));
     } catch (err) {
       if (err instanceof McpSourceError) {
@@ -3973,6 +4193,17 @@ export function createAgentBuilderRouter(
  */
 /** #1948 — refuse a grant whose native tool name another granted tool of the
  *  same holder already has. */
+/** ADR 0481 — the import's store, bound to the step's transaction. */
+function skillImportStoreIn(graph: AgentGraphStore, tx: Transaction | undefined): SkillImportStore {
+  return {
+    getSkillByContentHash: (contentHash, source) => graph.getSkillByContentHash(contentHash, source, tx),
+    getSkillBySlug: (slug) => graph.getSkillBySlug(slug, tx),
+    insertSkill: (input) => graph.insertSkill(input, tx),
+    upsertSkill: (input) => graph.upsertSkill(input, tx),
+    replaceSkillResources: (skillId, resources) => graph.replaceSkillResources(skillId, resources, tx),
+  };
+}
+
 function assertNoNativeNameCollision(
   serverName: string,
   toGrant: readonly string[],
@@ -4150,6 +4381,7 @@ async function createEdge(
   agent: AgentRow,
   body: Record<string, unknown>,
   audit: (entry: Omit<AuditEntryInput, 'actor'>) => Promise<void>,
+  tx: Transaction | undefined,
 ): Promise<{ id: string; kind: string; source: string; target: string }> {
   const kind = String(body['kind'] ?? '');
   const source = String(body['source'] ?? '');
@@ -4160,7 +4392,7 @@ async function createEdge(
     case 'channel_bind': {
       assertBlueprintAllows(agent, 'channel_binding');
       const { channelType, channelKey } = parseChannel(source);
-      await l.config.createChannelBinding(agent.id, { channelType, channelKey });
+      await l.config.createChannelBinding(agent.id, { channelType, channelKey }, tx);
       await audit({
         action: 'channel.binding_change',
         target: channelType + ':' + channelKey,
@@ -4172,7 +4404,7 @@ async function createEdge(
     case 'skill': {
       const subId = idAfter(source, 'helper');
       const skillId = idAfter(target, 'skill');
-      await l.graph.setHelperSkill(subId, skillId);
+      await l.graph.setHelperSkill(subId, skillId, tx);
       return { id: `skill:${subId}`, kind, source: `helper:${subId}`, target };
     }
     case 'tool_grant': {
@@ -4225,7 +4457,7 @@ async function createEdge(
         toolKind,
         toolRef,
         mcpServerId,
-      });
+      }, tx);
       if (grant.toolKind === 'mcp' && grant.mcpServerId) {
         await audit({
           action: 'mcp_server.agent_grant_change',
@@ -4251,7 +4483,8 @@ async function deleteEdge(
   agent: AgentRow,
   id: string,
   kind: string,
-  audit?: (entry: Omit<AuditEntryInput, 'actor'>) => Promise<void>,
+  audit: ((entry: Omit<AuditEntryInput, 'actor'>) => Promise<void>) | undefined,
+  tx: Transaction | undefined,
 ): Promise<void> {
   switch (kind) {
     case 'channel_bind': {
@@ -4260,7 +4493,7 @@ async function deleteEdge(
       const channelType = sep >= 0 ? rest.slice(0, sep) : rest;
       const channelKey = sep >= 0 ? rest.slice(sep + 1) : '';
       const previous = audit ? await l.config.resolveBinding(channelType, channelKey) : undefined;
-      await l.config.removeChannelBinding(channelType, channelKey);
+      await l.config.removeChannelBinding(channelType, channelKey, tx);
       if (previous) {
         await audit?.({
           action: 'channel.binding_change',
@@ -4274,7 +4507,7 @@ async function deleteEdge(
     case 'helper': {
       const helperId = id.slice('helper:'.length);
       const previous = audit ? (await l.graph.listAllHelpers()).find((row) => row.id === helperId) : undefined;
-      await l.graph.deleteHelper(helperId);
+      await l.graph.deleteHelper(helperId, tx);
       if (previous) {
         await audit?.({
           action: 'agent.helper_change',
@@ -4286,12 +4519,12 @@ async function deleteEdge(
       return;
     }
     case 'skill':
-      await l.graph.setHelperSkill(id.slice('skill:'.length), null);
+      await l.graph.setHelperSkill(id.slice('skill:'.length), null, tx);
       return;
     case 'tool_grant': {
       const grantId = id.slice('tool_grant:'.length);
       const previous = audit ? (await l.graph.listAllToolGrants()).find((row) => row.id === grantId) : undefined;
-      await l.graph.deleteToolGrant(grantId);
+      await l.graph.deleteToolGrant(grantId, tx);
       if (previous?.toolKind === 'mcp' && previous.mcpServerId) {
         await audit?.({
           action: 'mcp_server.agent_grant_change',
@@ -4311,7 +4544,7 @@ async function deleteEdge(
       if (!id.startsWith(prefix) || !isUuid(skillId)) {
         throw new ConfigValidationError('The working mode is not attached to this agent.');
       }
-      await l.graph.removeWorkingMode(agent.id, skillId);
+      await l.graph.removeWorkingMode(agent.id, skillId, tx);
       return;
     }
     default:
