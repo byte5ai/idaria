@@ -124,7 +124,7 @@ import { createBotPresenceStore } from './conductor/botPresenceStore.js';
 import { defaultChannelBotKeyFrom } from './conductor/channelBotOwnership.js';
 import { createChatPeerAgentsProvider, createPeerGate } from './conductor/peerPolicy.js';
 import { installConductorActionScope, installWorkflowStepTurns } from './conductor/actionScope.js';
-import { wireConductor, AwaitNotFoundError, AwaitNotPendingError, AwaitResponderNotHolderError, ConductorGroupStore, ConductorEphemeralAttachmentsStore, ambientTurnFrom, createDiscussionsCapability, bindEphemeralRunsToCaller } from './conductor/index.js';
+import { wireConductor, AwaitNotFoundError, AwaitNotPendingError, AwaitResponderNotHolderError, ConductorGroupStore, ConductorEphemeralAttachmentsStore, ambientTurnFrom, createDiscussionsCapability, bindEphemeralRunsToCaller, discussionReservationsOn } from './conductor/index.js';
 import { agentGrantedSystems } from './conductor/runDiscretion.js';
 import { createMissReportRoutes } from './privacy/missReportRoutes.js';
 import { readNonPersonalFieldsConfig } from './privacy/fieldClassification/shieldConfig.js';
@@ -7333,6 +7333,21 @@ async function main(): Promise<void> {
       }
       return bots;
     };
+    // #2881 — the channel keys of every bot present in a chat, the configured
+    // default bot included: the discussion start compares each participant's
+    // speaking identity against them, so presence and delivery agree.
+    const presentBotKeys = async (channelType: string, chatId: string): Promise<readonly string[]> => {
+      if (channelType === 'teams') return (await botPresence.botAppIdsIn(chatId)).map((appId) => `28:${appId}`);
+      const provider = agentIdentityProviderRegistry.get(channelType);
+      if (!provider?.presentIn) return [];
+      let timer: NodeJS.Timeout | undefined;
+      return Promise.race([
+        provider.presentIn(chatId),
+        new Promise<readonly string[]>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('presence lookup timed out')), AGENT_BOT_PRESENCE_TIMEOUT_MS);
+        }),
+      ]).finally(() => clearTimeout(timer));
+    };
     const listenUrl = directDatabaseUrl(config.DATABASE_URL, config.DATABASE_URL_DIRECT);
     if (isPooledDatabaseUrl(config.DATABASE_URL) && config.CHAT_MESSAGES_LISTEN) {
       console.log(
@@ -7423,6 +7438,8 @@ async function main(): Promise<void> {
       conductorActions,
       workflowStepTurns,
       mutualGrant: discussionMutualGrant,
+      // #2881 — every discussion start path requires each participant's bot in the chat.
+      presentBotKeys,
       // ADR 0438 — a run carries a discretion label set; its steps are
       // checked against it. The agent egress check runs in the phase the
       // switch names (default audit).
@@ -7460,22 +7477,10 @@ async function main(): Promise<void> {
       // #2090 — one reservation per chat, shared by agent discussions
       // and native moderations. A reservation left by a discussion whose
       // attachment is gone is stale and is taken over.
-      chatReservations: {
-        reserve: async (channelType, chatId) => {
-          const store = executionRef.current?.store;
-          if (!store) return true;
-          const mine = { channelType, chatId, holderKind: 'agent_discussion' as const, role: 'home' as const };
-          const processId = `discussion:${randomUUID()}`;
-          const first = await store.reserve({ ...mine, processId });
-          if (first.ok) return true;
-          if (first.heldBy?.holderKind !== 'agent_discussion') return false;
-          await store.release({ ...mine, reason: 'stale discussion reservation' });
-          return (await store.reserve({ ...mine, processId })).ok;
-        },
-        release: async (channelType, chatId, reason) => {
-          await executionRef.current?.store.release({ channelType, chatId, holderKind: 'agent_discussion', reason });
-        },
-      },
+      chatReservations: discussionReservationsOn(
+        () => executionRef.current?.store,
+        () => `discussion:${randomUUID()}`,
+      ),
       onEphemeralReaped,
       app,
       requireAuth,
