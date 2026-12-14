@@ -4222,8 +4222,9 @@ async function assertMcpToolAllowed(
   l: Live,
   mcpServerId: string,
   toolRef: string,
+  tx?: Transaction,
 ): Promise<string> {
-  const server = (await l.graph.listMcpServers()).find((s) => s.id === mcpServerId);
+  const server = (await l.graph.listMcpServers(tx)).find((s) => s.id === mcpServerId);
   if (!server) {
     throw new ConfigValidationError(`mcp server ${mcpServerId} not found`);
   }
@@ -4242,6 +4243,7 @@ async function assertMcpToolAllowed(
     mcpServerId,
     toolName,
     CURRENT_VERIFIER_VERSION,
+    tx,
   );
   if (!verdict) {
     throw new ConfigValidationError(
@@ -4253,6 +4255,7 @@ async function assertMcpToolAllowed(
       mcpServerId,
       toolName,
       CURRENT_VERIFIER_VERSION,
+      tx,
     );
     if (!acknowledgement || acknowledgement.contentHash !== verdict.contentHash) {
       throw new ConfigValidationError(
@@ -4327,16 +4330,17 @@ async function assertHelperGrantHeldByAgent(
   agent: AgentRow,
   helperId: string,
   grant: { readonly toolKind: 'native' | 'mcp'; readonly toolRef: string; readonly mcpServerId: string | null },
+  tx?: Transaction,
 ): Promise<void> {
-  const helper = (await l.graph.listAllHelpers()).find(
+  const helper = (await l.graph.listAllHelpers(tx)).find(
     (s) => s.id === helperId && s.parentAgentId === agent.id,
   );
   if (!helper) {
     throw new ConfigValidationError(`Helper ${helperId} does not belong to agent "${agent.slug}"`);
   }
   if (grant.toolKind === 'mcp') {
-    const agentGrants = (await l.graph.listAllToolGrants()).filter((g) => g.agentId === agent.id);
-    const serverName = (await l.graph.listMcpServers()).find((s) => s.id === grant.mcpServerId)?.name;
+    const agentGrants = (await l.graph.listAllToolGrants(tx)).filter((g) => g.agentId === agent.id);
+    const serverName = (await l.graph.listMcpServers(tx)).find((s) => s.id === grant.mcpServerId)?.name;
     if (!grant.mcpServerId || !mcpGrantHeldBy(agentGrants, grant.mcpServerId, grant.toolRef, serverName)) {
       throw new HelperRefusalError(
         'helper_grant_not_held_by_agent',
@@ -4430,10 +4434,10 @@ async function createEdge(
         // ref: a '<serverName>:'-prefixed ref would land as its own row beside
         // the bare-name grant (the 0014 unique index keys on the raw ref),
         // splitting one tool across two rows (W0c review).
-        toolRef = await assertMcpToolAllowed(l, mcpServerId, toolRef);
-        const server = (await l.graph.listMcpServers()).find((s) => s.id === mcpServerId);
+        toolRef = await assertMcpToolAllowed(l, mcpServerId, toolRef, tx);
+        const server = (await l.graph.listMcpServers(tx)).find((s) => s.id === mcpServerId);
         if (server) {
-          const holderGrants = (await l.graph.listAllToolGrants()).filter(
+          const holderGrants = (await l.graph.listAllToolGrants(tx)).filter(
             (g) =>
               g.toolKind === 'mcp' &&
               g.mcpServerId === mcpServerId &&
@@ -4448,7 +4452,7 @@ async function createEdge(
       // #2050 — a helper's grant is a subset of its agent's: refused unless the
       // helper belongs to this agent and the agent holds the tool itself.
       if (helperId !== null) {
-        await assertHelperGrantHeldByAgent(l, agent, helperId, { toolKind, toolRef, mcpServerId });
+        await assertHelperGrantHeldByAgent(l, agent, helperId, { toolKind, toolRef, mcpServerId }, tx);
       }
       const grant = await l.graph.createToolGrant({
         agentId: onAgent ? agent.id : null,
@@ -4491,7 +4495,7 @@ async function deleteEdge(
       const sep = rest.indexOf(':');
       const channelType = sep >= 0 ? rest.slice(0, sep) : rest;
       const channelKey = sep >= 0 ? rest.slice(sep + 1) : '';
-      const previous = audit ? await l.config.resolveBinding(channelType, channelKey) : undefined;
+      const previous = audit ? await l.config.resolveBinding(channelType, channelKey, tx) : undefined;
       await l.config.removeChannelBinding(channelType, channelKey, tx);
       if (previous) {
         await audit?.({
@@ -4505,7 +4509,7 @@ async function deleteEdge(
     }
     case 'helper': {
       const helperId = id.slice('helper:'.length);
-      const previous = audit ? (await l.graph.listAllHelpers()).find((row) => row.id === helperId) : undefined;
+      const previous = audit ? (await l.graph.listAllHelpers(tx)).find((row) => row.id === helperId) : undefined;
       await l.graph.deleteHelper(helperId, tx);
       if (previous) {
         await audit?.({
@@ -4522,7 +4526,7 @@ async function deleteEdge(
       return;
     case 'tool_grant': {
       const grantId = id.slice('tool_grant:'.length);
-      const previous = audit ? (await l.graph.listAllToolGrants()).find((row) => row.id === grantId) : undefined;
+      const previous = audit ? (await l.graph.listAllToolGrants(tx)).find((row) => row.id === grantId) : undefined;
       await l.graph.deleteToolGrant(grantId, tx);
       if (previous?.toolKind === 'mcp' && previous.mcpServerId) {
         await audit?.({
@@ -4535,7 +4539,7 @@ async function deleteEdge(
       return;
     }
     case 'schedule':
-      await l.graph.deleteSchedule(id.slice('schedule:'.length));
+      await l.graph.deleteSchedule(id.slice('schedule:'.length), tx);
       return;
     case 'working_mode': {
       const prefix = `working_mode:${agent.id}:`;

@@ -240,6 +240,32 @@ describe('ADR 0482 · Agent Builder steps', () => {
   });
 });
 
+describe('ADR 0482 · reads inside an Agent Builder step', () => {
+  it('removing a tool line reads the grant on the step, not on a second connection', async () => {
+    const readOn: unknown[] = [];
+    const grant = {
+      id: GRANT_ID, agentId: AGENT_ID, helperId: null, toolKind: 'mcp', toolRef: 'read_ticket',
+      mcpServerId: SERVER_ID, config: {}, createdAt: new Date(0), grantEpoch: null,
+    };
+    const h = await start({
+      getGraphStore: () =>
+        ({
+          listAllToolGrants: async (tx: unknown) => {
+            readOn.push(tx);
+            return [grant];
+          },
+          deleteToolGrant: async () => undefined,
+        }) as never,
+    });
+    h.failAudit.value = false;
+    const res = await send(`${h.url}/agents/sales/graph/edges/tool_grant:${GRANT_ID}?kind=tool_grant`, 'DELETE');
+    assert.equal(res.status, 204);
+    assert.equal(readOn.length, 1);
+    assert.notEqual(readOn[0], undefined, 'the read got the step\'s transaction');
+    assert.deepEqual(h.audits.map((a) => a.action), ['mcp_server.agent_grant_change']);
+  });
+});
+
 describe('ADR 0482 · MCP Control Center steps', () => {
   it('PATCH /mcp-servers/:id: a failed audit row keeps the status and bumps no epoch', async () => {
     const h = await start();

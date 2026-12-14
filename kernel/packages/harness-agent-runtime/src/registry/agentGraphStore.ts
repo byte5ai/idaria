@@ -1367,8 +1367,9 @@ export class AgentGraphStore {
     serverId: string,
     toolName: string,
     verifierVersion: string,
+    tx?: StepTransaction,
   ): Promise<McpToolVerdictRow | undefined> {
-    const { rows } = await this.pool.query<McpToolVerdictDbRow>(
+    const { rows } = await (tx?.db ?? this.pool).query<McpToolVerdictDbRow>(
       `SELECT * FROM mcp_tool_verdicts
        WHERE server_id = $1 AND tool_name = $2 AND verifier_version = $3`,
       [serverId, toolName, verifierVersion],
@@ -2823,8 +2824,8 @@ export class AgentGraphStore {
     return mapSchedule(rows[0]!);
   }
 
-  async deleteSchedule(id: string): Promise<void> {
-    await this.pool.query('DELETE FROM agent_schedules WHERE id = $1', [id]);
+  async deleteSchedule(id: string, tx?: StepTransaction): Promise<void> {
+    await (tx?.db ?? this.pool).query('DELETE FROM agent_schedules WHERE id = $1', [id]);
   }
 
   async getSchedule(id: string): Promise<ScheduleRow | undefined> {
