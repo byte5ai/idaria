@@ -127,7 +127,7 @@ The table says where a feature needs a further step.
 | `docker-compose.storage.yaml` | Object storage (SeaweedFS) for chat attachments. |
 | `docker-compose.diagrams.yaml` | Diagram rendering (Kroki). Needs the storage overlay too. |
 | `docker-compose.embeddings.yaml` | In-tenant embeddings (Ollama). |
-| `docker-compose.pii-detector.yaml` | Person-name detection for the Privacy Shield (GLiNER sidecar). The overlay only connects the detector: masking of what a user types stays off until an administrator switches it on in the Privacy Shield setup (`mask_user_prompt`, default off, see [Trust & privacy](trust-and-privacy.md)). Without the overlay, masking runs on the regex baseline and does not mask person names. |
+| `docker-compose.pii-detector.yaml` | Person-name detection for the Privacy Shield (GLiNER sidecar). The overlay only connects the detector: masking of what a user types stays off until an administrator switches it on in the Privacy Shield setup (`mask_user_prompt`, default off, see [Trust & privacy](trust-and-privacy.md)). Without a detector (this overlay, or `PRIVACY_C1_DETECTOR_URL` set to one of your own), masking runs on the regex baseline and does not mask person names. |
 | `docker-compose.skillspector.yaml` | Advisory code scanning of plugins (SkillSpector sidecar). Without it no scan runs; installs are never blocked either way. |
 | `docker-compose.update.yaml` | Lets Admin → Update apply a new release. Without it the page only reports that one exists. Setup and risks: [Upgrading](upgrading.md#enabling-one-click-updates). |
 | `docker-compose.build.yaml` | Not a feature: builds kernel and admin UI from source instead of pulling the released images. |
