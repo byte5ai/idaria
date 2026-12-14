@@ -201,8 +201,11 @@ has three bundled adapters of kind `model`: `@idaria/embeddings` (Ollama), `@ida
 `@idaria/embedding-adapter-local` (in-process, no key). Exactly one provider is active. An adapter with a
 `secret` field is not auto-installed; an unconfigured adapter activates and publishes nothing, and consumers
 use their no-embedding paths. A provider publishes a provider-qualified `modelId` and `dimensions`, never
-guessed: a known model uses its verified width, an unknown model needs the administrator's value, a contradiction
-refuses to publish; no manifest default. Known deviation: see [#2834](https://github.com/byte5ai/idaria/issues/2834). Without the Ollama overlay
+guessed: a known model uses its verified width, an unknown model the administrator's value or else the width of one
+Ollama probe embedding at activation, run as a maintenance run (none at the boot activation; without one, or when the
+probe fails or takes longer than 5 s, half the activation budget, it publishes without metadata), a contradiction
+refuses to publish;
+no manifest default. Without the Ollama overlay
 embeddings are off and nothing fails. The local adapter fetches its weights on demand at a pinned revision
 with SHA-256 digests (`paraphrase-multilingual-MiniLM-L12-v2`, 384 dimensions). Each adapter names its
 `process_dedup_threshold` (0.45 local, default 0.9) and limits concurrency with the contract's wrapper
