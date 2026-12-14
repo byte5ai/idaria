@@ -26,8 +26,9 @@ overlay render, "overlay images are pullable").
 
 <a id="cip-16"></a>**CIP-16** — Test switches the kernel never reads, listed in `kernel/.env.example`:
 `IDARIA_EXPECT_LOOPBACK=1` (CIP-1); `IDARIA_CLI_LIVE_PROBE=1` runs `cliGateLiveProbe.test.ts` against the real `claude`
-CLI with the production argv, which must refuse a shell command (spends subscription quota, needs a signed-in CLI);
-with it, `IDARIA_CLI_NEGATIVE_CONTROL=1` adds the control run with the old argv, which reaches a built-in tool and runs a
+CLI with the production argv and a prompt to run `whoami`, and fails on any non-idaria tool call (spends subscription
+quota, needs a signed-in CLI); with it, `IDARIA_CLI_NEGATIVE_CONTROL=1` adds the control run with the old argv, which
+passes on the first non-idaria tool call in up to a few attempts (it does not check that the command ran) and can run a
 shell command on that machine. CI sets neither CLI switch; without them those tests skip.
 *Source: #991, #1017 (no ADR).*
 
@@ -100,12 +101,14 @@ dev-tooling patches and minors grouped, and named majors held with reasons in `.
 2026-11-23 until 2027-02-21 (inbound Bot Framework requests never reach the affected array schemas).
 *Source: ADR 0151.*
 
-<a id="cip-15"></a>**CIP-15** — Every audit leg runs `.github/scripts/audit-scope.test.mjs` and
-`.github/scripts/audit-gate.test.mjs` before it audits, and always archives `audit-report.json`, `audit-prod.json` and
-`audit-stderr.log` as the workflow artifact `npm-audit-<dir>`. `audit-gate.mjs` judges dates in UTC: an exception whose
-`reviewed` date is ahead of today in UTC is malformed and fails every leg. A new leg's status context becomes a required
-check only after the pull request that adds the leg is on `main`; a required context that never reports blocks every
-open pull request.
+<a id="cip-15"></a>**CIP-15** — In a run that audits (a pin-only run skips every step of the leg, upload included), each
+audit leg runs `.github/scripts/audit-scope.test.mjs` and `.github/scripts/audit-gate.test.mjs` before it audits, and
+always archives those of `audit-report.json`, `audit-stderr.log`, `audit-prod.json` and `audit-prod-stderr.log` that
+exist (the production pair only when the full tree has findings) as the workflow artifact `npm-audit-<dir>`.
+`audit-gate.mjs` judges dates in UTC: an exception whose `reviewed` date is ahead of today in UTC is malformed and fails
+every leg whose gate runs; a registry outage passed by `AUDIT_ALLOW_REGISTRY_OUTAGE=true` skips the gate. A new leg's
+status context becomes a required check only after the pull request that adds the leg is on `main`; a required context
+that never reports blocks every open pull request.
 *Source: ADR 0151.*
 
 ## Specs, worktrees and merging

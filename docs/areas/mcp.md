@@ -96,8 +96,9 @@ nothing is pruned: Discover answers `409 mcp_tool_list_empty` (with `serverId`),
 failure. The periodic re-scan covers every enabled server every `MCP_RESCAN_INTERVAL_MS` (default 21 600 000, 6 h;
 read from the process environment, not the config schema, so `0` or a blank value switches it off; only with a
 database pool) and then reloads the agent runtimes. Every re-scan stamps `lastScanAt` and `lastScanError` (secrets
-redacted) per server, best effort. `GET /api/v1/admin/mcp-servers` returns both per server and, beside `stdioIsolated`,
-`stdioEnabled` (the value of `MCP_STDIO_ENABLED`).
+redacted) per server, best effort, except for an empty list, which keeps the previous stamp.
+`GET /api/v1/admin/mcp-servers` returns both per server and, beside `stdioIsolated`, `stdioEnabled` (the value of
+`MCP_STDIO_ENABLED`).
 *Source: #1916, #1917 (no ADR).*
 
 <a id="mcp-54"></a>**MCP-54** — An MCP tool reaches a model as `mcp__<server name>__<tool name>`, every character
@@ -189,10 +190,11 @@ and answers as top-level `inputResponses`. Accepted by the maintainers: the repl
 rebuilt connection, so a stdio server holding process state sees a fresh call.
 *Source: ADR 0138.*
 
-<a id="mcp-57"></a>**MCP-57** — A stored chat never keeps what a user typed into an MCP input card. A user message
+<a id="mcp-57"></a>**MCP-57** — A chat saved now never keeps what a user typed into an MCP input card. A user message
 that is an MCP input reply envelope is replaced by the field-names-only label of the turn log
 (`scrubMcpInputEnvelopes`) when the web client saves the chat, and the chat store's one-time sweep on its first
-`list()` rewrites chats stored before; other messages stay as they are.
+`list()` rewrites chats stored before; other messages stay as they are. Until that sweep, `GET /sessions/:id`
+returns such an older chat unscrubbed to its owner.
 Tested by: `test/chatSessionsMcpInputScrub.test.ts` › replaces an envelope with the field-names label, dropping every value · leaves ordinary and assistant messages untouched (same object) · rewrites a stored envelope once and leaves other chats alone
 *Source: #1953, #2311 (no ADR).*
 
