@@ -1,4 +1,4 @@
-# Plugin platform — rules (plugin navigation, agent templates, ctx.http redirects, canvas addressing, per-agent tool grants)
+# Plugin platform — rules (plugin navigation, agent templates, ctx.http redirects, per-agent tool grants)
 
 <!-- Part 10 of the plugin-platform spec; see plugin-platform.md for the list of parts. -->
 
@@ -57,17 +57,6 @@ true.
 *Source: ADR 0017.*
 
 ## Canvas turns addressed to an agent
-
-<a id="plg-193"></a>**PLG-193** — A channel manifest may name `channel.dispatch_service` (default `chatAgent`). The
-dispatcher first resolves a turn's `metadata.agentId` with `resolveAgent`: a refusal is answered with the `system`
-notice, a platform that cannot address by id refuses the turn, and neither falls through to another agent. A bound
-agent on a channel with its own `dispatch_service` (the canvas presentation helper) goes to that service with
-`ChatTurnInput.agentId` set by the dispatcher after the check, never read from metadata, and `locale`; the service
-works in the agent's envelope (`agentEnvelope@1`, [PLG-183](plugin-platform-tools.md#plg-183)). `/agent` commands stay
-with the management layer. A structured canvas turn (`canvasRefresh`, `action`, a canvas turn without text) never
-reaches an agent as a model turn: without the service it ends with the error `canvas_helper_unavailable`. An explicit
-`dispatch_service` is never re-routed by the binding resolver.
-*Source: ADR 0016.*
 
 ## Per-agent grants of plugin tools
 
