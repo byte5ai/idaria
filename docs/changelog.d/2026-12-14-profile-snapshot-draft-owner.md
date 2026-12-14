@@ -7,3 +7,5 @@ and diff routes had the same gap. Every `/api/v1/profiles/:id` route now checks 
 and answers another administrator's draft with the 404 an unknown id gets on that route (`profile_snapshot.not_found`,
 `profile_storage.not_found`, `profiles.not_found`). The check also covers soft-deleted drafts, whose snapshots outlive
 the deletion. Bootstrap profiles (`production`, …) are unchanged.
+A draft removed from the store (deleted permanently, or purged after its grace period) leaves its snapshots without an
+owner; that residual is accepted and recorded in ADR 0058, which is restored as a current record.
