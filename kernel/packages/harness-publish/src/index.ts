@@ -21,6 +21,3 @@ export { publish, rollbackTo } from './publish.js';
 
 export type { DockerPublishRuntimeOptions } from './dockerPublishRuntime.js';
 export { DockerPublishRuntime } from './dockerPublishRuntime.js';
-
-export type { PublishGatewayOptions, PublishGatewayTarget } from './publishGateway.js';
-export { createPublishGateway } from './publishGateway.js';
