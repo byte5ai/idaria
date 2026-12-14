@@ -6,7 +6,7 @@ import { z } from 'zod';
 import type { PluginSourceConfigEntry } from './api/plugin-source-v1.js';
 import { isClientAddressPolicy } from './auth/clientAddress.js';
 import { SETUP_TOKEN_MAX_LENGTH, SETUP_TOKEN_MIN_LENGTH } from './auth/setupToken.js';
-import { isPublicSchemeMode, isTrustedProxyList } from './http/requestTrust.js';
+import { isPublicSchemeMode, trustedProxyListProblem } from './http/requestTrust.js';
 import { retiredAgentRuntimeEnvIssues } from './retiredAgentRuntimeEnv.js';
 import { retiredChatEnvIssues } from './retiredChatEnv.js';
 import { retiredAdminEnvIssues } from './retiredAdminEnv.js';
@@ -277,10 +277,10 @@ export const ConfigSchema = z.object({
     .string()
     .default('')
     .transform((v) => v.trim())
-    .refine(
-      isTrustedProxyList,
-      'must be empty/none, or up to 16 comma-separated IPs, IP/bits blocks or loopback|linklocal|uniquelocal (not a hop count)',
-    ),
+    .superRefine((v, ctx) => {
+      const problem = trustedProxyListProblem(v);
+      if (problem !== undefined) ctx.addIssue({ code: 'custom', message: problem });
+    }),
   // The scheme clients reach this deployment over (#1310, §10o). Governs every
   // scheme-shaped decision in the process: the `Secure` flag on the session,
   // login-device and PKCE cookies, and the `https`/`wss` URLs the pairing
