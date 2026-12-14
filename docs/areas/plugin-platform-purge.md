@@ -98,10 +98,9 @@ a value, pseudonym or object key. The plugin layer runs first, in one transactio
 each plugin's namespace lock then ledger lock in plugin-id order (the one path holding several plugins'
 locks). A statement failure rolls back everything with nothing deleted in any layer (`500
 plugin_data_purge_failed`, audit `failed` with plugin, table or step and SQLSTATE); a lock timeout (55P03)
-answers `409 plugin_data_busy`, naming plugin and lock. One lock cycle stays possible (accepted): two
+or a deadlock Postgres broke (40P01) answers `409 plugin_data_busy`, naming plugin and lock or table. One lock cycle stays possible (accepted): two
 plugins sharing a ledger name share its ledger lock, so another path can take them in the opposite
-order; the lock timeout or Postgres' deadlock detection ends it with nothing deleted. Known deviation:
-see [#2812](https://github.com/byte5ai/idaria/issues/2812). What is known
+order; the lock timeout or Postgres' deadlock detection ends it with nothing deleted. What is known
 unreachable at plan time is listed, skipped and audited and never blocks the erasure.
 *Source: ADR 0426 D4.*
 

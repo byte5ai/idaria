@@ -75,6 +75,8 @@ export const PLUGIN_DATA_BUSY = 'plugin_data_busy';
 
 /** SQLSTATE `lock_not_available`: `lock_timeout` ran out. */
 const LOCK_NOT_AVAILABLE = '55P03';
+/** SQLSTATE `deadlock_detected`: Postgres broke a lock cycle (PLG-113). */
+const DEADLOCK_DETECTED = '40P01';
 
 /**
  * ADR 0426 D5 — besides the kernel references of ADR 0425 D1
@@ -164,7 +166,7 @@ export class PluginDataPurgeError extends Error {
     public readonly sqlState: string,
     public readonly step: PluginDataPurgeStep = 'table',
   ) {
-    const busy = sqlState === LOCK_NOT_AVAILABLE;
+    const busy = sqlState === LOCK_NOT_AVAILABLE || sqlState === DEADLOCK_DETECTED;
     const where = PURGE_STEP_WORDING[step](table);
     super(
       busy

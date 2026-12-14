@@ -14,7 +14,10 @@ import { InMemoryDisclosureSeenStore } from '@idaria/channel-sdk';
 
 import { ChatSendRegistry } from '../src/channels/chatSendRegistry.js';
 import { createChatSendService } from '../src/channels/chatSendService.js';
-import type { DirectMessageGrantStore } from '../src/channels/adminDirectSend/grantStore.js';
+import {
+  createLazyDirectMessageGrantStore,
+  type DirectMessageGrantStore,
+} from '../src/channels/adminDirectSend/grantStore.js';
 import type { DirectMessagePolicy } from '../src/channels/adminDirectSend/policy.js';
 import {
   SENDING_STALE_MS,
@@ -319,6 +322,14 @@ describe('adminDirectSend@1 · validation and refusals', () => {
     const h = harness({ policy: 'throws' });
     const outcome = await createAdminDirectSendService(h.deps, PLUGIN).send(request());
     assert.equal('code' in outcome && outcome.code, 'unavailable');
+    assert.equal(h.sent.length, 0);
+  });
+
+  it('answers unavailable, not not_granted, without Postgres (#2804)', async () => {
+    const h = harness();
+    const deps = { ...h.deps, grants: createLazyDirectMessageGrantStore(() => undefined) };
+    const outcome = await createAdminDirectSendService(deps, PLUGIN).send(request());
+    assert.deepEqual([outcome.outcome, 'code' in outcome && outcome.code], ['refused', 'unavailable']);
     assert.equal(h.sent.length, 0);
   });
 

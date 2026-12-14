@@ -297,7 +297,7 @@ export function createAdminDirectSendService(
   async function readPolicy(): Promise<{ policy: DirectMessagePolicy | undefined } | 'unavailable'> {
     const declaration = deps.declarationOf(pluginId);
     if (!declaration) return { policy: undefined };
-    if (!deps.grants) return 'unavailable';
+    if (!deps.grants || deps.grants.available?.() === false) return 'unavailable';
     try {
       const grant = await deps.grants.get(pluginId);
       if (grant && grant.policy === undefined) {

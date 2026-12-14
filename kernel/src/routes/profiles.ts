@@ -24,6 +24,10 @@ import {
 } from '../plugins/builder/specFromBundle.js';
 import type { InstalledRegistry } from '../plugins/installedRegistry.js';
 import type { PluginCatalog } from '../plugins/manifestLoader.js';
+import {
+  ingestFailureBody,
+  ingestFailureStatus,
+} from '../plugins/ingestErrorContract.js';
 import type { PackageUploadService } from '../plugins/packageUploadService.js';
 import {
   ProfileBundleImporter,
@@ -670,6 +674,14 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
           if (result.code === 'bundle.persist_failed') {
             // Its message quotes the store error of the import callback.
             answerInternalError(res, { code: result.code, text: CHANGE_FAILED_TEXT }, result.message, 'profiles');
+            return;
+          }
+          if (result.ingestFailure) {
+            // #2790 — a refused vendored plugin answers like every other
+            // ingest door (ADR 0048): 409/413/422 with code, params, details.
+            res
+              .status(ingestFailureStatus(result.ingestFailure.code))
+              .json(ingestFailureBody(result.ingestFailure));
             return;
           }
           res.status(mapImportCodeToStatus(result.code)).json({
