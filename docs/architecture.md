@@ -5,7 +5,7 @@ rules themselves are in the area specs ([`areas/`](areas/README.md)) and the dec
 [`adr/`](adr/README.md); this page names no rule of its own.
 
 idaria is a self-hostable agentic operating system. Agents are virtual employees ([ADR-0012](adr/0012-agents-are-virtual-employees.md)),
-built from plugin packages pinned by SHA-256 and run in one kernel process. A per-run trace shows what they did. On the
+built from plugin packages pinned by SHA-256 and run in one kernel process. A per-run trace, where recorded, shows what they did. On the
 Postgres backend, a turn in which the Privacy Shield acted also appends a hash-chained receipt. That write is
 best-effort: a failed one is logged and not retried ([PRV-11](areas/privacy-receipts.md#prv-11)).
 
@@ -18,8 +18,8 @@ best-effort: a failed one is logged and not retried ([PRV-11](areas/privacy-rece
 | **Agent runtime** | Runs an agent's turn: prompt, tool loop, helpers, consultation, stream events. | [turn-pipeline](areas/turn-pipeline.md) |
 | **Plugin runtime** | Loads plugins behind one contract, [`@idaria/plugin-api`](../kernel/packages/plugin-api). Plugins ship as ZIPs pinned by SHA-256; there is no publisher signature. A ZIP can bundle its dependencies, and whatever it does not bundle resolves from the idaria image. Plugins run in the kernel process. | [plugin-platform](areas/plugin-platform.md) |
 | **Model gateway** | Every model call runs in an execution context and through a provider adapter; providers are plugins. | [models](areas/models.md) |
-| **Privacy Shield** | A plugin that masks personal data in what reaches a model, within the defaults and limits of [`trust-and-privacy.md`](trust-and-privacy.md), and restores it in the answer; records receipts. | [privacy](areas/privacy.md) |
-| **Fact check** | Checks answers its triggers match against the turn's evidence; `shadow` or `enforce`. | [turn-pipeline](areas/turn-pipeline.md) |
+| **Privacy Shield** | A plugin that masks personal data in what reaches a model and restores it in the answer; records receipts. The user's typed message is masked only with `mask_user_prompt` on (default off), and embeddings, images and plugin `ctx.llm` calls go out as they are ([PRV-7](areas/privacy-shield.md#prv-7), [`trust-and-privacy.md`](trust-and-privacy.md)). | [privacy](areas/privacy.md) |
+| **Fact check** | Checks answers its trigger patterns match (amounts, dates, percentages, hours, aggregates) against the turn's evidence; `shadow` or `enforce`. `enforce` delivers unchecked an answer no trigger matches and a turn ending in an input card or a turn-incomplete notice. | [turn-pipeline](areas/turn-pipeline.md) |
 | **Memory and knowledge graph** | Per-agent and per-context memory trees, the knowledge graph (pgvector on Postgres, in-memory for tests), datasets, object storage. | [memory](areas/memory.md) |
 | **Conductor** | Deterministic workflow engine: the engine, not the model, picks every next step; human steps, webhooks, discussions. | [conductor](areas/conductor.md) |
 | **Channels** | Where chats enter: web chat in-tree, Teams, Telegram, Slack, Discord and others as channel plugins; agents own their bots. | [channels](areas/channels.md) |
@@ -83,7 +83,7 @@ npm install
 npm run dev                    # kernel with live reload
 npm run lint && npm run typecheck
 npm run test:file -- <files>   # targeted tests; CI runs the full suite
-npm run test:pg                # Postgres suites, needs GRAPH_PG_TEST_URL / MEMORY_PG_TEST_URL
+npm run test:pg                # Postgres suites; GRAPH_PG_TEST_URL / MEMORY_PG_TEST_URL must name disposable pgvector databases (the suites truncate tables)
 npm run build                  # workspace packages, then the kernel
 ```
 
