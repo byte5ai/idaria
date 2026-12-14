@@ -201,12 +201,17 @@ const IDENTITIES: Record<string, string> = {
   accounting: '28:bbbbbbbb-5555-6666-7777-888888888888',
 };
 
-function serviceHarness(existing?: EphemeralAttachment, identities: Record<string, string> = IDENTITIES) {
+function serviceHarness(
+  existing?: EphemeralAttachment,
+  identities: Record<string, string> = IDENTITIES,
+  presentAgents?: (channelType: string, chatId: string) => Promise<readonly { slug: string }[]>,
+) {
   const created: unknown[] = [];
   const attached: unknown[] = [];
   const pending: unknown[] = [];
   const service = new ConductorDiscussionService({
     identityFor: (slug) => (identities[slug] ? { channelKey: identities[slug] } : undefined),
+    ...(presentAgents ? { presentAgents } : {}),
     ephemeralRuns: {
       createEphemeralRun: async (input: unknown) => {
         created.push(input);
@@ -290,6 +295,35 @@ describe('ConductorDiscussionService', () => {
     // Refused BEFORE any side effect: no floor claimed, no run started.
     assert.deepEqual(pending, []);
     assert.deepEqual(created, []);
+  });
+
+  it('#2881 — REFUSES to start when a participant\'s bot is not in the chat', async () => {
+    const seen: string[] = [];
+    const { service, created, pending } = serviceHarness(undefined, IDENTITIES, async (channelType, chatId) => {
+      seen.push(`${channelType}/${chatId}`);
+      return [{ slug: 'hr' }];
+    });
+    await assert.rejects(() => service.start(start), (err: Error) => {
+      assert.equal(err.name, 'DiscussionAgentNotPresentError');
+      assert.match(err.message, /accounting/);
+      return true;
+    });
+    assert.deepEqual(seen, ['teams/conv-1']);
+    assert.deepEqual(pending, []);
+    assert.deepEqual(created, []);
+  });
+
+  it('#2881 — a failed presence lookup refuses the start', async () => {
+    const { service, created } = serviceHarness(undefined, IDENTITIES, async () => {
+      throw new Error('db down');
+    });
+    await assert.rejects(() => service.start(start), { name: 'DiscussionAgentNotPresentError' });
+    assert.deepEqual(created, []);
+  });
+
+  it('#2881 — starts when every participant\'s bot is in the chat', async () => {
+    const { service } = serviceHarness(undefined, IDENTITIES, async () => [{ slug: 'accounting' }, { slug: 'hr' }]);
+    assert.equal((await service.start(start)).runId, 'run-1');
   });
 
   it('refuses when neither participant has a bot', async () => {

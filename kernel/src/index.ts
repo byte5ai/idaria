@@ -7423,6 +7423,8 @@ async function main(): Promise<void> {
       conductorActions,
       workflowStepTurns,
       mutualGrant: discussionMutualGrant,
+      // #2881 — every discussion start path requires each participant's bot in the chat.
+      presentAgents: presentBots,
       // ADR 0438 — a run carries a discretion label set; its steps are
       // checked against it. The agent egress check runs in the phase the
       // switch names (default audit).

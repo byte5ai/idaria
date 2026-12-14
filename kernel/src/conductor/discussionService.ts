@@ -58,6 +58,20 @@ export class DiscussionAgentHasNoIdentityError extends Error {
 }
 
 /**
+ * #2881 — an agent's bot holds no reference in the chat, so its turns would be
+ * generated, charged and then dropped. Refused on every start path, before a
+ * run exists, for the same reason as a missing identity.
+ */
+export class DiscussionAgentNotPresentError extends Error {
+  constructor(readonly agentSlug: string, readonly channelType: string) {
+    super(
+      `agent '${agentSlug}' has no bot in this ${channelType} chat — add its bot to the chat first, or its turns would never be heard`,
+    );
+    this.name = 'DiscussionAgentNotPresentError';
+  }
+}
+
+/**
  * Turn ceiling. NOT the expected length — the expected length is "as long as
  * each turn still moves it forward", which the speakers decide by declaring
  * convergence. This is only the answer to "what if they never do".
@@ -94,6 +108,12 @@ export interface DiscussionServiceDeps {
   /** Resolves the bot an agent speaks as — the same resolver the say service
    *  uses, so the start gate and the delivery rule cannot drift apart. */
   identityFor?: AgentBotResolver;
+  /**
+   * #2881 — the agents whose bot is present in the chat (`teams_chat_refs`
+   * for Teams). Every participant must be listed; a failed lookup refuses.
+   * Absent = no check (test harness without a store); production wires it.
+   */
+  presentAgents?: (channelType: string, chatId: string) => Promise<readonly { slug: string }[]>;
   /**
    * #2090 (spec 2043 §5.3) — the reservation a chat's one running
    * process holds, shared with native moderations. A discussion takes it
@@ -175,6 +195,14 @@ export class ConductorDiscussionService {
     for (const slug of participants) {
       if (!this.deps.identityFor?.(slug, channelType)) {
         throw new DiscussionAgentHasNoIdentityError(slug, channelType);
+      }
+    }
+
+    // ...and must be heard there: its bot is present in the chat.
+    if (this.deps.presentAgents) {
+      const present = await this.deps.presentAgents(channelType, chatId).catch(() => []);
+      for (const slug of participants) {
+        if (!present.some((p) => p.slug === slug)) throw new DiscussionAgentNotPresentError(slug, channelType);
       }
     }
 
