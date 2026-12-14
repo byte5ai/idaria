@@ -443,7 +443,7 @@ describe('ToolPluginRuntime — revocable activation (ADR 0448, #2733)', () => {
       throw new Error('sentinel: registry write failed');
     });
 
-    await assert.rejects(ref.service.uninstall(PLUGIN), /registry write failed/);
+    await assert.rejects(ref.service.uninstall(PLUGIN), { code: 'install.registry_write_failed' });
     await h.runtime.activate(PLUGIN);
     assert.equal(h.runtime.isActive(PLUGIN), true);
   });
