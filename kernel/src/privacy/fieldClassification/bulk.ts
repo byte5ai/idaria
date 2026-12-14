@@ -29,6 +29,7 @@ import { z } from 'zod';
 
 import { auditActorFromRequest, type AdminAuditLog } from '../../auth/adminAuditLog.js';
 import { assertSignedIn, signedInEmail } from '../../auth/signedInUser.js';
+import { createKeyedMutex } from '../../platform/keyedMutex.js';
 import type { Transaction } from '../../platform/transaction.js';
 import { ConfigEditConflict, type NonPersonalFieldsEditor } from './configEditor.js';
 import {
@@ -279,6 +280,12 @@ export function registerBulkRoutes(router: Router, ctx: BulkRouteContext): void 
     }
   });
 
+  // One undo at a time, from the latest-batch check to its end. An undo
+  // claims its batch before it changes the setting and reopens it when that
+  // change fails; a second undo admitted in between would see the next older
+  // batch as the latest one.
+  const withUndoLock = createKeyedMutex();
+
   router.post('/bulk/:batchId/undo', async (req: Request, res: Response) => {
     const admin = signedInEmail(req);
     const batchId = String(req.params['batchId'] ?? '');
@@ -287,21 +294,23 @@ export function registerBulkRoutes(router: Router, ctx: BulkRouteContext): void 
       return;
     }
     try {
-      const batch = await ctx.store.getBulkBatch(batchId);
-      if (batch === undefined) {
-        res.status(404).json({ error: 'not_found' });
-        return;
-      }
-      if (batch.undoneAt !== null) {
-        res.status(409).json({ error: 'already_undone' });
-        return;
-      }
-      const latest = await ctx.store.latestOpenBulkBatch();
-      if (latest?.id !== batchId) {
-        res.status(409).json({ error: 'not_latest_batch' });
-        return;
-      }
-      await undoBatch(ctx, req, res, admin, batch.id, batch.entries);
+      await withUndoLock('undo', async () => {
+        const batch = await ctx.store.getBulkBatch(batchId);
+        if (batch === undefined) {
+          res.status(404).json({ error: 'not_found' });
+          return;
+        }
+        if (batch.undoneAt !== null) {
+          res.status(409).json({ error: 'already_undone' });
+          return;
+        }
+        const latest = await ctx.store.latestOpenBulkBatch();
+        if (latest?.id !== batchId) {
+          res.status(409).json({ error: 'not_latest_batch' });
+          return;
+        }
+        await undoBatch(ctx, req, res, admin, batch.id, batch.entries);
+      });
     } catch (err) {
       sendFailure(res, err, 'bulk undo', 'field_classification_bulk_undo_failed');
     }

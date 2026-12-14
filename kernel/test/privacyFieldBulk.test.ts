@@ -451,6 +451,40 @@ describe('bulk accept', () => {
   });
 });
 
+describe('bulk undo · an older batch while the latest undo is open', () => {
+  it('answers not_latest_batch for the older batch when the latest undo fails and reopens', async () => {
+    h = await makeHarness({ non_personal_fields: 'keep_me' });
+    const team = await seed('team_id', 'crm.team');
+    const stage = await seed('stage_id', 'crm.stage');
+    const older = await json<{ batchId: string }>(await post('/bulk/confirm', { ids: [team.id] }));
+    const latest = await json<{ batchId: string }>(await post('/bulk/confirm', { ids: [stage.id] }));
+    const original = h.registry.updateConfig.bind(h.registry);
+    let reached: () => void = () => undefined;
+    const settingWriteReached = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    let refuse: () => void = () => undefined;
+    const refused = new Promise<void>((_resolve, reject) => {
+      refuse = () => reject(new Error('registry file not writable'));
+    });
+    h.registry.updateConfig = async () => {
+      reached();
+      await refused;
+    };
+    const latestUndo = post(`/bulk/${latest.batchId}/undo`);
+    await settingWriteReached;
+    h.registry.updateConfig = original;
+    const olderUndo = post(`/bulk/${older.batchId}/undo`);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    refuse();
+    assert.equal((await latestUndo).status, 500);
+    const res = await olderUndo;
+    assert.equal(res.status, 409);
+    assert.deepEqual(await res.json(), { error: 'not_latest_batch' });
+    assert.equal(npf(), 'keep_me\nodoo_execute:sale.order/team_id\nodoo_execute:sale.order/stage_id');
+  });
+});
+
 describe('admin actions on auto-approved and auto-revoked fields', () => {
   async function autoApproved(): Promise<{ id: string; fingerprint: string }> {
     assert.ok(h);
