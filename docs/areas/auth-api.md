@@ -65,9 +65,10 @@ later, has declined; `app.listen` is not used. The terminal handler answers with
 `forbidden`, `not_found`, `method_not_allowed`, `request.unsupported_media_type`) or `request.invalid`; no route →
 `404 not_found`; a declared but ungranted plugin public prefix → `404 public_path.not_granted`; an escaped
 `AccessScopeRequiredError` → `403 access.scope_required`; anything else → `500 internal`, detail in the log only. A
-client error is one `warn` line; when headers were already sent the socket is destroyed. The session gate, the sign-in,
-setup and `/me` refusals (a sign-in refusal carries one fixed message, never the provider's text), the Teams SSO gate,
-the uuid guard and the Conductor routes answer the same shape; new routes use it. A route whose `:id` is a uuid
+client error is one `warn` line; when headers were already sent the socket is destroyed. The session gate, failed
+password sign-ins (one fixed message, never the provider's text), setup and `/me` refusals, the Teams SSO gate, the uuid
+guard and the Conductor routes answer the same shape; new routes use it. Rate-limited and busy sign-ins answer
+`{ code, retry_after_s }` instead. A route whose `:id` is a uuid
 column registers `requireUuidParam('<area>.not_found')` (default 404; Conductor 400). Flags in request text are read with
 `isTruthyFlag`: `1`, `true`, `yes` (trimmed, any case) are on, everything else, arrays included, off; only a route that
 opts in (`allow_downgrade`, `confirm_blueprint`) reads a bare `?flag` as on, on purpose: the caller still has to name
