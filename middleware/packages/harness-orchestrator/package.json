@@ -38,7 +38,7 @@
     "@modelcontextprotocol/server": "^2.4.0",
     "csv-parse": "^7.0.3",
     "exceljs": "^4.4.0",
-    "mammoth": "^1.13.0",
+    "mammoth": "^1.13.1",
     "pdf-parse": "^2.4.5"
   },
   "devDependencies": {
