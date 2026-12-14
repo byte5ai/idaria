@@ -133,17 +133,19 @@ sibling key sharing a prefix does not match). `/memories/contexts/` is its own t
 reaches it and no context token reaches the agent tree. `ro:<pattern>` grants read, list and exists and is a veto on
 writes: a path any `ro:` pattern matches refuses create, write, delete and rename (`MemoryScopeViolation`) even when
 another pattern grants it; a rename across the read-only boundary is refused both ways; `ro:ro:<x>` matches nothing.
-Every `<ctxKey>` (grammar, path, purge selector, promote) comes from `memoryContextKey`: an id matching
+Every generated `<ctxKey>` (grammar, path, purge selector) comes from `memoryContextKey` (type lowercased): an id matching
 `^[a-z0-9_-]{1,64}$` and not shaped like a digest (`-<16 hex>`) passes byte-identical, any other gets stem plus digest,
-so the two output spaces are disjoint. `agents.context_memory` values other than `enforce`, `enforce-strict`, `members`
-read as `off`.
+so the two output spaces are disjoint. Promotion accepts any trimmed key matching `^[a-z0-9_-]{1,64}~[a-z0-9_-]{1,128}$`
+(case-insensitive) unchanged, so an accepted key need not name a generated tier. `agents.context_memory` values other
+than `enforce`, `enforce-strict`, `members` read as `off`.
 *Source: ADR 0116; ADR 0145.*
 Tested by: `test/scopedMemoryStore.contexts.test.ts` › context tokens are bound to the store’s own agent slug · ro: refuses every write on the legacy agent tree · rename across the read-only boundary is refused in both directions · nested ro: is not a pattern — soft-deny plus warning; `test/memoryContextKey.test.ts` › does NOT let a digest-shaped id pre-image a hashed context · never emits a `:` — `team:<ctxKey>:*` stays parseable
 
 <a id="mem-53"></a>**MEM-53** — In a context turn the model sees `/memories/…` as the turn's narrowest tier (channel or
-user, or its `members` tier), `/memories/~team/…` as the team tier (read-write, mapped only when a team axis exists),
-`/memories/~agent/…` as the agent tree (read-only through `ro:`), and `/memories/~g-<key>/…` as each larger owner set
-containing everyone present (read-only, listed under `/memories`); a context-free turn's prompt and paths are unchanged.
+user in `enforce`/`enforce-strict`, its `members` tier in `members`). `enforce` adds `/memories/~team/…` (read-write,
+only when a team axis exists) and `/memories/~agent/…` (read-only through `ro:`); `enforce-strict` the same without
+`~agent`; `members` has neither and adds `/memories/~g-<key>/…` per larger owner set containing everyone present
+(read-only, listed under `/memories`). A context-free turn's prompt and paths are unchanged.
 A `members` owner set's tier is `contexts/<slug>/members/<key>`, `key = membersTierKey(owners)` (SHA-256 of the
 canonical, sorted, de-duplicated ids, 32 hex); `members-index/<key>.json` records its owners and an entry whose owners do
 not hash to its name, or that is unreadable, is ignored (index cached 30 s). The binding is built once per turn and
@@ -153,12 +155,14 @@ Tested by: `test/membersMemoryIndex.test.ts` › ignores an index entry whose ow
 
 ## Promotion and the context browser
 
-<a id="mem-54"></a>**MEM-54** — `POST|GET /api/v1/admin/agents/:slug/memory/promotions` (session-gated `requireAuth` plus its
+<a id="mem-54"></a>**MEM-54** — `POST|GET /api/v1/admin/memory/promotions/:slug` (session-gated `requireAuth` plus its
 own session check; actor from the session, a body `actor` ignored) copies or moves a file or subtree of one agent from a
-`team`, `channel` or `user` tier (anything else, `members` included, `400 invalid_axis`) to its `agent` or a `team` tier.
-Paths that escape the agent (`..`, a `/` in a key, absolute) are refused, never clamped; a target equal to, inside or
-containing the source is `400 target_overlaps_source`; a missing source `404 source_not_found`; an existing target `409
-target_exists` unless `overwrite`; these fail before any write. `move` deletes exactly the files it copied, after all
+`team`, `channel` or `user` tier (any other axis, `members` included, fails the route schema: `400 invalid_request`) to
+its `agent` or a `team` tier. Paths that escape the agent (`..`, a `/` in a key, absolute) are refused, never clamped; a
+target equal to, inside or containing the source is `400 target_overlaps_source`; a missing source `404
+source_not_found`; conflicts are per planned target file: one that exists is `409 target_exists` unless `overwrite`, a
+directory there `409 target_is_directory` (an existing target directory alone is no conflict); these fail before any
+write. `move` deletes exactly the files it copied, after all
 writes landed (files the walk cannot list, such as dotfiles, stay); a failure after some writes is reported as partial.
 Audit: one JSONL line in `/memories/core/audit/memory-promotions.jsonl`, `promoted-from`/`-by`/`-at` frontmatter in
 promoted markdown (other payloads byte-identical), a `[security-audit]` line; a failed audit write is logged and never

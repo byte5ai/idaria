@@ -97,7 +97,8 @@ read one foreign chat is treated as its own; any administrator can lift a `memor
 `user` with an idaria user id = the person's `members` tiers and index entries in every agent. A context selector must
 be `<channelType>~<id>` (no `~`, or nothing on one side → `400 invalid_selector`); both readings are resolved, the typed
 key verbatim and `memoryContextKey` of the raw id, and the union of trees that exist is deleted. KG selection: a `Fact`
-belongs to deleted turns by its `DERIVED_FROM` edge or, without one, its `sourceTurnId`/`turnId`; the user axis also takes
+goes only when every turn it derives from goes (its `DERIVED_FROM` targets, or without an edge its `sourceTurnId`); a
+Fact with one kept source turn stays; the user axis also takes
 turns that `BELONGS_TO` the person's user cluster. `DELETE` checks first the confirmation (`DELETE ALL MEMORY` for `all`,
 else the selector exactly as typed, never the derived key; `400 confirmation_mismatch`), then a preview token of the same
 axis, selector and re-seed (`409 preview_required`), spent before the first await; re-seed applies only with `all`;
@@ -107,13 +108,15 @@ Tested by: `test/memoryPurgeRoute.test.ts` › a selector without a channel type
 
 <a id="mem-57"></a>**MEM-57** — The preview answers `scratchCount`, `kgCount`, `kgDeownedCount`, `kgExcerptCount`,
 `chatHistoryCount`, `datasetCount`, `processCount`, `identityCount`, `generatedFileCount`, `sessionAccountCount`,
-`workflowPositionCount`, `workflowMessageCount`, `resolvedUser`, the plugin block, `reseedEntries`, `warnings`,
-`previewToken`, `previewExpiresAt`; the delete answers the matching `…Deleted`/`…Cleared` counts, `sessionsRevoked`,
-`reseededFiles`, `auditId`, `warnings`. `directSendCount`/`directSendsDeleted` (rows of `admin_direct_sends` reached
+`workflowPositionCount`, `workflowMessageCount`, `resolvedUser` and `pluginData` (user axis only, and only when it
+resolved a user or planned a plugin layer), `reseedEntries`, `warnings`, `previewToken`, `previewExpiresAt`; the delete
+answers the matching `…Deleted`/`…Cleared` counts (`kgDeowned` keeps its name), `sessionsRevoked`, `pluginData` as in
+the preview, `reseededFiles` (only after a re-seed), `auditId` (only with an audit store), `warnings`. `directSendCount`/`directSendsDeleted` (rows of `admin_direct_sends` reached
 through the person's Teams identities and directory entry), `turnUploadCount` and `workflowLabelRowCount` appear only
 when counted; absent is not zero. Warnings are `{ code, params }` for the UI to translate, among them
 `user_layers_unsupported` (naming `processes`, `identity`, `direct_sends`, `turn_uploads`), `workflow_results_skipped`,
-`reseed_failed`, `audit_update_failed`. A failing layer records `failed` with the counts of the layers done and answers
+`reseed_failed`, `audit_update_failed`. A failing layer records `failed` with the counts of the layers done (only with an audit store whose start record
+landed; a failed outcome write is only logged) and answers
 `500 memory_purge_failed` (plugin layer: `500 plugin_data_purge_failed`, `409 plugin_data_busy`).
 *Source: ADR 0120; ADR 0186; ADR 0420.*
 Tested by: `test/memoryPurgeRoute.test.ts` › a failed audit write refuses the purge before anything is deleted · warn with a translatable code that the KG is not modelled

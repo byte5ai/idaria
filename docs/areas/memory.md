@@ -62,7 +62,8 @@ second change within 250 ms reaches other machines up to 250 ms later.
 
 <a id="mem-59"></a>**MEM-59** — Every role that can log in, a plugin's `idaria_plg_<id>_rt`/`_mig` included, can `NOTIFY`
 any channel with any payload; Postgres cannot restrict it. `ReloadBus` is the kernel's only `LISTEN` consumer
-(`agents_changed`, `chat_message_subscriptions_changed`); a new listener uses it, and a payload is at most a key to look
+(only `chat_message_subscriptions_changed`; the agent registry's bus does not listen and reconciles every 60 s,
+[AGT-46](agent-model.md#agt-46)); a new listener uses it, and a payload is at most a key to look
 up, never a fact. A forged notification causes a reload and nothing else; the payload's size goes only to the optional
 `debug` sink. The Conductor's `conductor_await_resolved` and `conductor_group_changed` have no listener. Accepted: up to
 four reloads a second remain possible under a flood.
@@ -119,11 +120,12 @@ touch the bucket; the filesystem fallback has no expiry and is not shared betwee
 *Source: ADR 0115; ADR 0425; ADR 0446.*
 
 <a id="mem-58"></a>**MEM-58** — The filesystem object store (`filesystemObjectStore.ts`) never puts a key into a path: an
-object lives under the SHA-256 hex of its key, so every key, traversal-shaped or not, stays inside the directory; an empty
-or oversized key reads as missing and is refused on write; an unknown key answers as the S3 store does. The directory is
-created `0700`, objects written `0600` through a temp file and rename, leaving no temp file. S3 wins when all four S3
-values are set; an unusable `ATTACHMENT_STORE_DIR` degrades to no store with the reason in the boot log, never a failed
-boot. `/health` `attachments.store` is `s3`, `filesystem` or `none` and names nothing that locates the store.
+object lives under the SHA-256 hex of its key, so no key, traversal-shaped or not, leaves the directory (the directory and
+its entries are trusted: a symlinked digest-prefix directory redirects writes); an empty or oversized key reads as missing
+and is refused on write; an unknown key answers as the S3 store does. Missing directories are created `0700` (existing
+ones keep their mode), objects written `0600` through a temp file and rename, leaving no temp file. S3 wins when all four
+S3 values are set; an `ATTACHMENT_STORE_DIR` that fails the boot create-and-read/write check degrades to no store with
+the reason in the boot log, never a failed boot (one that passes but cannot be traversed is selected and uploads fail). `/health` `attachments.store` is `s3`, `filesystem` or `none` and names nothing that locates the store.
 *Source: ADR 0115.*
 Tested by: `test/filesystemObjectStore.test.ts` › writes every key, however it is spelled, inside the store directory · cannot read a file outside the store through a traversal key · keeps the directory and every object owner-only; `test/attachmentStore.test.ts` › keeps S3 when all four S3 values are set, even with ATTACHMENT_STORE_DIR · degrades to no store, with the reason, when the directory is unusable · reports which store is live, and nothing that locates it
 
