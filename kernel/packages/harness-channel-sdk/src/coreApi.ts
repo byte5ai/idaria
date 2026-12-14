@@ -153,6 +153,11 @@ export interface CoreApi {
    *
    * @deprecated Register routers through `ctx.routes.register` (plugin-api),
    *   which chooses the auth mode per route. Removed in channel-sdk 1.0.0.
+   *   Not yet for a router under a kernel-reserved root such as `/api/public`
+   *   that authenticates by API key: `session` would demand an administrator
+   *   session and `custom` needs a grantable prefix, which a reserved root
+   *   never is. Such a router keeps `registerRouter` until the kernel offers a
+   *   path for it.
    */
   registerRouter(channelId: string, prefix: string, router: Router): void;
 
