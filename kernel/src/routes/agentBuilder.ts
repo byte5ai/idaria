@@ -166,6 +166,7 @@ import type { McpCuratedCatalog } from '../services/mcpCuratedCatalog.js';
 import type { KernelBuiltMarker } from '@idaria/orchestrator/dist/kernelBuilt.js';
 import { answerInternalError, describeInternalError, failedText, CHANGE_FAILED_TEXT } from './internalErrorAnswer.js';
 import { sessionOf } from '../auth/requestIdentity.js';
+import type { RunInTransaction, Transaction } from '../platform/transaction.js';
 import { assertSignedIn, signedInSub } from '../auth/signedInUser.js';
 
 /** #2459 2g — `confirmTokenIn` already answered 400. */
@@ -202,8 +203,13 @@ export interface AgentBuilderRouterOptions {
    *  servers are the only connected systems the check sees. */
   readonly getReachPluginSources?: () => Pick<ReachSources, 'catalog' | 'installed'>;
   /** #2054 — the admin audit for confirmed broad-reach grants; absent = the
-   *  change is logged only. */
-  readonly recordAudit?: (entry: AuditEntryInput) => Promise<void>;
+   *  change is logged only. With `tx` the row joins the step (ADR 0481) and a
+   *  failed write is thrown, rolling the step back. */
+  readonly recordAudit?: (entry: AuditEntryInput, tx?: Transaction) => Promise<void>;
+  /** ADR 0481 — one transaction per business step: the rows of a change, its
+   *  audit row and its epoch bumps commit together. Absent (no graph pool,
+   *  tests) ⇒ the steps run without a transaction. */
+  readonly transaction?: RunInTransaction;
   readonly getGraphStore: () => AgentGraphStore | undefined;
   readonly getRegistry: () => AgentRuntimeRegistry | undefined;
   /** The agent runtime's single configured LLM provider id (live-read from the
@@ -464,6 +470,7 @@ export function createAgentBuilderRouter(
     createPublicMcpBindingsRouter({
       getStore: () => options.getPublicMcpBindingStore?.(),
       ...(options.recordAudit ? { audit: { record: options.recordAudit } } : {}),
+      ...(options.transaction ? { transaction: options.transaction } : {}),
       ...(options.adminSession ? { adminSession: options.adminSession } : {}),
       ...(options.publicMcpBindingExistence
         ? { existence: options.publicMcpBindingExistence }

@@ -6721,10 +6721,12 @@ async function main(): Promise<void> {
       // #2054 — the broad-reach confirmation on MCP grants sees plugins too.
       getReachPluginSources: () => ({ catalog: pluginCatalog, installed: installedRegistry }),
       // Closure: adminAudit is constructed further down (undefined = log only).
-      recordAudit: async (entry) => {
-        if (adminAudit) await adminAudit.record(entry);
+      recordAudit: async (entry, tx) => {
+        if (adminAudit) await adminAudit.record(entry, tx);
         else console.log(`[security-audit] ${entry.action} ${entry.target}`);
       },
+      // ADR 0481 — one transaction per business step on the graph pool.
+      ...(graphPool ? { transaction: transactionRunner(graphPool) } : {}),
       getGraphStore: () =>
         graphPool ? new AgentGraphStore(graphPool) : undefined,
       getRegistry: () =>
