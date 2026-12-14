@@ -7638,8 +7638,9 @@ Setup-Felder, nicht mehr die Env.
 (`scopeGraphKey`: ein Scope, den das Bereinigen ändern würde, bekommt einen SHA-256-Suffix);
 ungesetzt (Default) bleibt der verlustbehaftete Key, bei dem sich etwa `teams::c1`, `teams:c1`
 und `teams-c1` eine Partition teilen. Gelesen in `sessionLogger.ts`, nicht im zod-Schema.
-Umschalten verwaist jede verlustbehaftete Partition (ihr Recall ist weg): auf einer laufenden
-Instanz eine Migration, kein Schalter.
+Umschalten verwaist die Partitionen der Scopes, deren Key sich ändert (ihr Recall ist weg); ein
+Scope, der schon verlustfrei war (`teams-c1`), behält seinen Key und liest weiter die geteilte Partition samt
+Einträgen anderer Scopes (`teams:c1`). Auf einer laufenden Instanz also eine Migration, kein Schalter.
 
 ### `kernel/config.ts` — alle Env-Variablen mit zod-Schema
 

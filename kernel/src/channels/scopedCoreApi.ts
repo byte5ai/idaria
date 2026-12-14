@@ -25,7 +25,8 @@
 // Scope: the moderator surfaces and the membership event; (ADR 0452) routes,
 // routers and sockets, which register under the plugin's own id only; and
 // turn handling (ADR-0409): `handleTurnStream` refuses a sender or a stated
-// origin of a channel type another plugin holds and an API-key sender. The
+// origin of a channel type another plugin holds, and an API-key sender from any
+// channel but the public API channel. The
 // older provider registries keep their own ownership rules.
 
 import type {

@@ -240,8 +240,9 @@ server per locale, every field validated as untrusted), administrator-granted pu
 migrations in the ZIP, disposal of routes and services on deactivation, a plugin UI host and the
 plugin-api snapshot. The plugin owns its images, compose overlay, runner protocol and API types. The
 historical kernel migrations 0022–0030 still create the `dev_*` tables, which the kernel lists as
-plugin-owned, and migration 0154 renames two of their columns for the glossary
-(`dev_job_gates.principal_kind` `role` → `group`, `dev_repos.approver_role_key` → `approver_group_key`),
+plugin-owned, and migration 0154 follows the glossary there: it rewrites
+`dev_job_gates.principal_kind` values `role` → `group` (with a new CHECK) and renames the column
+`dev_repos.approver_role_key` → `approver_group_key`,
 guarded by `to_regclass` so an instance without the tables is untouched. Accepted: no machine guard keeps Dev Platform code
 from returning.
 *Source: ADR 0063.*

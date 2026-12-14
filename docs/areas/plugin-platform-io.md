@@ -59,8 +59,8 @@ by default) ends every bound upload that many days after binding, also for `read
 learned from a file is memory and untouched. Each read and release writes an audit row (plugin, agent,
 chat, sender, upload id, size, media type; SHA-256 on reads only; the reason on releases; only the
 extension of the name; no bytes). A retention release writes a row only for an upload a plugin read, as
-the kernel, with chat, sender, upload id and reason but no agent, size, media type or extension; the read
-row under the same upload id carries them. Uploads, bindings and these rows
+the kernel, with chat, sender, upload id and reason but no agent, size, media type or extension; the read row under the same upload id carries
+them, unless that read's audit insert failed (the read then answered `unavailable`). Uploads, bindings and these rows
 are part of the user purge. `NativeToolCallContext.replyToMessageId` carries the same value as
 `TurnOrigin.replyToMessageId`.
 *Source: ADR 0415.*
