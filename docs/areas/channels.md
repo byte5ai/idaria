@@ -151,11 +151,9 @@ channel type, the first to activate holds it until it deactivates.
 
 <a id="chn-36"></a>**CHN-36** — A channel turn goes to the service its manifest names in `channel.dispatch_service`, a bare
 registry key (`canvasChatAgent`, never `…@1`), resolved per turn; without it the turn goes to `chatAgent` and per-binding
-routing. The dispatcher first resolves `metadata.agentId` (`resolveAgent`): a refusal is answered with the `system` notice, a
-platform that cannot address by id refuses the turn, and neither falls through to another agent. A bound agent whose
+routing. Addressing by `metadata.agentId` comes first ([AGT-157](agent-model-runtime-agent.md#agt-157)). A bound agent whose
 text is no `/agent` command goes to the named service inside that agent's `agent_turn` execution context and envelope
-(`agentEnvelope@1`), with `ChatTurnInput.agentId` set by the dispatcher after the check (never read from metadata),
-`locale`, and the sender kept for its consultations; `/agent` stays with the management layer. An explicit
+(`agentEnvelope@1`), with `locale` and the sender kept for its consultations; `/agent` stays with the management layer. An explicit
 `dispatch_service` is never re-routed by the binding resolver. A structured canvas turn (an action, no text)
 never runs as a model turn at an agent: without the channel's service it is refused (`error` `canvas_helper_unavailable`).
 `canvasSessionId`, `action`, `canvasRefresh` and `canvasState` pass from the turn metadata into `ChatTurnInput`; classic
