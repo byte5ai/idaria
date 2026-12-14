@@ -201,10 +201,11 @@ stack runs without the PII name detector and sets no `PRIVACY_C1_DETECTOR_URL`, 
 <a id="dep-18"></a>**DEP-18** — An empty or blank numeric configuration variable (`FOO=`, as an `.env` line or a Compose
 interpolation of an unset shell variable leaves it) counts as unset: the kernel uses the variable's default instead of
 reading the blank as 0. This holds for every numeric field of the config schema (`emptyNumbersAreUnset` in
-`kernel/src/config.ts` wraps the whole shape, so a new field cannot miss it). An explicit `0` keeps its meaning where
-the field allows it (`AGENT_TURN_MAX_PER_MINUTE=0`: no ceiling), and a non-numeric or out-of-range value still stops
-the boot with `Invalid configuration`.
+`kernel/src/config.ts` wraps the whole shape, so a new field cannot miss it). A non-numeric or out-of-range value
+still stops the boot with `Invalid configuration`. Where 0 has a meaning of its own (no grace, no budget, no ceiling),
+a blank now yields the default, so `0` must be written out; `docs/upgrading.md` lists those settings.
 Tested by: `test/configEmptyNumericEnv.test.ts`.
+*Source: #2970 (bug fix, no ADR).*
 
 ## Cloud targets
 
