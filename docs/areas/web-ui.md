@@ -77,7 +77,9 @@ or above a page that calls `notFound()`. A detail page answers 404 by a server-s
 as missing only on a kernel 404 whose body names a known code; a bare 404, 401, 5xx or a timeout renders the page.
 The plugin UI host `plugin-ui/[pluginId]/page.tsx` validates the id, asks the kernel whether a bundle exists and
 calls `notFound()` itself; only a 404 from the kernel (`plugin_ui_not_found`) means absent, so an outage never shows
-as a not-found page. Known deviation: see [#2917](https://github.com/byte5ai/idaria/issues/2917). Accepted by the maintainers: a detail page that can call
+as a not-found page. The plugin pages `capabilities/plugins/[id]` and its install page probe the store and count as
+missing only on `store.plugin_not_found`; `capabilities/plugin-data/[id]` has no probe, since the kernel answers an
+inventory for any id. Accepted by the maintainers: a detail page that can call
 `notFound()` shows no skeleton while it loads.
 *Source: ADR 0160.*
 
