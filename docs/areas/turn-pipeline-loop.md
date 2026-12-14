@@ -95,8 +95,8 @@ administrator cannot lower the cap below 100; a loop that varies its input runs 
 MCP total `IDARIA_MCP_CALL_MAX_TOTAL_TIMEOUT_MS` 180 s, dispatch `IDARIA_TOOL_DISPATCH_TIMEOUT_MS` 240 s (0 =
 none); the outer bound must be strictly looser than the MCP worst case with retries, and
 `assertTimeoutHierarchy()` throws at boot otherwise (such an instance does not boot). A malformed or
-negative value is replaced by the default (with a warning only for the dispatch timeout). Known deviation:
-see [#2827](https://github.com/byte5ai/idaria/issues/2827). A call past its deadline answers the model with an `Error:` result; its late result and
+negative value (for the two MCP values also `0`) is replaced by the default with a warning that names the variable
+and the value (the MCP values warn once per value). A call past its deadline answers the model with an `Error:` result; its late result and
 late helper events are discarded. `POST /chat/steer` buffers up to 8 messages of at most 4,000
 characters (longer ones cut, the ninth drops the oldest) for a live streaming turn, drained at the top of
 each iteration; the bus is per process (multi-instance needs sticky sessions).

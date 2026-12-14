@@ -45,6 +45,7 @@ export interface TranscriptionGuardrailOptions {
 }
 
 const MS_PER_MINUTE = 60_000;
+const CAP_REACHED = Symbol('transcription cap reached');
 
 /** Wrap `inner` with cap/quota/metering guardrails. The wrapper owns the
  *  in-memory per-agent tally; wrap once at provider construction. */
@@ -115,19 +116,45 @@ export function withTranscriptionGuardrails(
       async function* metered(): AsyncGenerator<TranscriptDelta> {
         const startedAt = now();
         let lastMeteredMs = 0;
+        const iterator = source[Symbol.asyncIterator]();
+        // #2836 — wall-clock backstop: a timer ends the stream at the cap even
+        // when the provider ignores it and sends nothing more, so the cap holds
+        // by construction rather than by courtesy.
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const capReached =
+          capMs === undefined
+            ? undefined
+            : new Promise<typeof CAP_REACHED>((resolve) => {
+                timer = setTimeout(() => resolve(CAP_REACHED), Math.max(0, capMs));
+                (timer as { unref?: () => void }).unref?.();
+              });
+        const stop = (): void => {
+          // Not awaited: an async generator queues `return()` behind its
+          // pending `next()`, which may never settle.
+          void Promise.resolve(iterator.return?.()).catch(() => undefined);
+        };
         try {
-          for await (const delta of source) {
+          for (;;) {
+            const pending = iterator.next();
+            const result = capReached ? await Promise.race([pending, capReached]) : await pending;
+            if (result === CAP_REACHED) {
+              pending.catch(() => undefined);
+              lastMeteredMs = capMs ?? lastMeteredMs;
+              stop();
+              return;
+            }
+            if (result.done === true) return;
             const elapsedMs = now() - startedAt;
-            // Wall-clock backstop: a provider that ignores the cap is cut off
-            // here, so the cap holds by construction rather than by courtesy.
             if (capMs !== undefined && elapsedMs > capMs) {
               lastMeteredMs = capMs;
+              stop();
               return;
             }
             lastMeteredMs = elapsedMs;
-            yield delta;
+            yield result.value;
           }
         } finally {
+          if (timer !== undefined) clearTimeout(timer);
           meter(key, lastMeteredMs / MS_PER_MINUTE);
         }
       }

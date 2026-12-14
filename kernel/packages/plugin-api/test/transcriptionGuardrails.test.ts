@@ -1,4 +1,4 @@
-import { describe, it } from 'node:test';
+import { describe, it, mock } from 'node:test';
 import { strict as assert } from 'node:assert';
 
 import {
@@ -160,5 +160,44 @@ describe('withTranscriptionGuardrails', () => {
     assert.equal(metered.length, 1);
     assert.equal(metered[0]?.[0], 'stream-agent');
     assert.ok((metered[0]?.[1] ?? 0) <= 1); // never bills past the cap
+  });
+
+  it('#2836 — stream: a wall-clock timer ends a silent provider at the cap', async () => {
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      let returned = false;
+      // A provider that sends one delta and then never answers again.
+      const silent: AsyncIterable<TranscriptDelta> = {
+        [Symbol.asyncIterator]() {
+          let sent = false;
+          return {
+            next: () => {
+              if (sent) return new Promise<IteratorResult<TranscriptDelta>>(() => undefined);
+              sent = true;
+              return Promise.resolve({ done: false, value: { kind: 'partial', itemId: 'i', text: 'd0' } as TranscriptDelta });
+            },
+            return: () => {
+              returned = true;
+              return Promise.resolve({ done: true, value: undefined });
+            },
+          };
+        },
+      };
+      const metered: number[] = [];
+      const service = withTranscriptionGuardrails(
+        { ...fakeProvider({}), transcribeStream: () => silent },
+        { maxCallMinutes: 1, onMinutesMetered: (_k, m) => metered.push(m), now: () => 0 },
+      );
+      const it = service.transcribeStream(emptyAudio())[Symbol.asyncIterator]();
+      assert.equal((await it.next()).done, false);
+      const second = it.next();
+      await Promise.resolve();
+      mock.timers.tick(60_000);
+      assert.equal((await second).done, true);
+      assert.equal(returned, true, 'the provider stream is told to stop');
+      assert.deepEqual(metered, [1]);
+    } finally {
+      mock.timers.reset();
+    }
   });
 });
