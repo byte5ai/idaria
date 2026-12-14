@@ -18,7 +18,7 @@ import {
 import { ENTRA_PROVIDER_ID } from '../auth/providers/EntraProvider.js';
 import type { ProviderRegistry } from '../auth/providerRegistry.js';
 import {
-  applyRevocation,
+  evaluateSessionToken,
   SESSION_COOKIE,
   sessionFailureStatus,
 } from '../auth/requireAuth.js';
@@ -496,24 +496,26 @@ export function createAuthRouter(deps: AuthDeps): Router {
       res.status(401).json({ code: 'auth.missing', message: 'no session' });
       return;
     }
-    const claims = await verifyQuietly(token, deps.signingKey);
-    if (!claims) {
-      res.status(401).json({ code: 'auth.invalid' });
+    // The same evaluation every other session gate runs (signature, the
+    // allow-list for every provider but `local`, then revocation), so the
+    // UI's 60s heartbeat never reports a session the rest of the API refuses:
+    // an expired or revoked session answers 401 (`auth.revoked` → the
+    // "session ended" overlay), an address taken off the allow-list 403
+    // `auth.not_whitelisted`, and a failed lookup 503 `auth.unavailable`,
+    // which the watcher treats as a transient error instead of signing the
+    // administrator out.
+    const evaluation = await evaluateSessionToken(token, {
+      signingKey: deps.signingKey,
+      whitelist: deps.whitelist,
+      ...(deps.sessions ? { sessions: deps.sessions } : {}),
+    });
+    if (!evaluation.ok) {
+      res
+        .status(sessionFailureStatus(evaluation.code))
+        .json({ code: evaluation.code, message: evaluation.message });
       return;
     }
-    // Server-side revocation. This is what the UI's 60s heartbeat sees: a
-    // revoked session answers 401 `auth.revoked` (→ the "session ended" overlay), and
-    // a failed lookup 503 `auth.unavailable`, which the watcher treats as a
-    // transient error instead of signing the administrator out.
-    if (deps.sessions) {
-      const verdict = await applyRevocation(claims, deps.sessions);
-      if (!verdict.ok) {
-        res
-          .status(sessionFailureStatus(verdict.code))
-          .json({ code: verdict.code, message: verdict.message });
-        return;
-      }
-    }
+    const claims = evaluation.claims;
     res.json({
       user: {
         id: claims.sub,

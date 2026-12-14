@@ -605,7 +605,7 @@ export class ConductorRunStore {
    * stale — i.e. older than `staleMs`, or never set (pre-migration rows). These are
    * runs orphaned by a process restart. `FOR UPDATE SKIP LOCKED` + the conditional
    * UPDATE make the claim exclusive, so concurrent workers/replicas never both grab
-   * the same run. Dry-run rows are never resumed (they have no durable effects).
+   * the same run. There is no dry-run filter: no path creates dry runs (CON-11).
    */
   async claimResumableRuns(claimerId: string, staleMs: number, limit: number): Promise<ConductorRun[]> {
     const safe = Math.min(Math.max(1, Math.trunc(limit)), 200);

@@ -221,13 +221,14 @@ test('a context turn READS the shared core namespace but cannot write it', async
   // The shared trees (`core`, `sessions`, `chat-sessions`, top-level `_*`) are
   // passed through by the namespacer untouched, so they are the ONE model-facing
   // surface two different contexts address by the same path. Writable, they
-  // would be a one-line bypass of the whole ACL — hence `ro:core`.
+  // would be a one-line bypass of the whole ACL — hence read-only
+  // (`ro:core-notes`: the notes, not the transcripts, #2867).
   const { root, binder } = fixture();
   await root.createFile('/memories/core/brand.md', 'shared');
 
   const a = binder.forOrigin(teamsChannel('19:chan-a@thread.tacv2', 'team-a'));
   assert.equal(await a.store.readFile('/memories/core/brand.md'), 'shared');
-  assert.ok(a.scope.includes('ro:core'), `expected ro:core, got ${a.scope.join(', ')}`);
+  assert.ok(a.scope.includes('ro:core-notes'), `expected ro:core-notes, got ${a.scope.join(', ')}`);
 
   await assert.rejects(
     () => a.store.createFile('/memories/core/planted.md', 'x'),
@@ -477,6 +478,21 @@ test('transcripts are readable by an agent but never written, deleted or moved',
   assert.equal(await root.readFile(transcript), '# transcript');
   assert.equal(await root.readFile('/memories/chat-sessions/c1.json'), '{}');
   assert.equal(await root.readFile('/memories/core/notes.md'), 'shared note');
+});
+
+test('an enforce context turn reads the shared notes but no chat transcript (#2867)', async () => {
+  // Every transcript lands in one flat tree keyed by chat, not by context: a
+  // Teams channel turn reading `/memories/sessions` would read another
+  // context's chat word for word. The default mode closes that like strict.
+  const { root, binder } = fixture();
+  await root.createFile('/memories/core/brand.md', 'shared');
+  await root.createFile('/memories/sessions/teams-b/2026-11-24.md', '# chat of team B');
+
+  const a = binder.forOrigin(teamsChannel('19:chan-a@thread.tacv2', 'team-a')).store;
+  assert.equal(await a.readFile('/memories/core/brand.md'), 'shared');
+  await assert.rejects(() => a.readFile('/memories/sessions/teams-b/2026-11-24.md'), MemoryScopeViolation);
+  // The context-free turn keeps reading them (the kernel's own paths).
+  assert.equal(await binder.forOrigin(undefined).store.readFile('/memories/sessions/teams-b/2026-11-24.md'), '# chat of team B');
 });
 
 test('the scoped store itself refuses transcript trees and every ancestor of them', async () => {

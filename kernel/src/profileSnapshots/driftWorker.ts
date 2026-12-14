@@ -3,16 +3,19 @@
  *
  * Background sweep that, for every profile with a deploy-ready snapshot,
  * compares the snapshot to the current live state and persists a 0-1 drift
- * score plus the diverged-asset list into `profile_health_score`. The
- * cron-job is registered in kernel bootstrap (3:00 UTC daily); the
+ * score (0 = no drift) plus the diverged-asset list into
+ * `profile_health_score`. The cron-job is registered in kernel bootstrap
+ * (daily at 03:00 process-local time, UTC in the shipped images); the
  * same `runDriftSweep` is also exported so the admin route can trigger an
  * on-demand sweep without a public `runNow` on JobScheduler.
  *
  * Design notes:
  * - Per-profile failure isolated via `Promise.allSettled`. A DB-error in
  *   one profile must not abort drift-detection for the rest.
- * - Score is normalised to 0-1 in DB (NUMERIC(5,4) cannot store 100).
- *   The 0-100 integer is the public surface; the fraction is internal.
+ * - The DB column holds the drift fraction `1 - health/100` (NUMERIC(5,4)
+ *   cannot store 100), the same scale `createSnapshot` writes (0 for an
+ *   identical state, #2870). The 0-100 health integer is the public surface
+ *   (payload `score`); the fraction is internal.
  * - Read-only against `profile_snapshot`/_asset; write-only into
  *   `profile_health_score`. SnapshotService stays audit-free per the
  *   architecture rule — drift is a read operation.
@@ -162,9 +165,10 @@ async function persistHealthScore(
   snapshotId: string,
   result: HealthScoreResult,
 ): Promise<void> {
-  // DB column is NUMERIC(5,4) so we store the fraction. The 0-100 integer
-  // is the public surface (API + UI).
-  const fraction = (result.score / 100).toFixed(4);
+  // #2870 — the column is `drift_score`: 0 = no drift, as `createSnapshot`
+  // writes it. The 0-100 health integer is the public surface (API + UI)
+  // and rides the payload as `score`.
+  const fraction = (1 - result.score / 100).toFixed(4);
   const divergedJson = JSON.stringify({
     score: result.score,
     divergedAssets: result.divergedAssets,
@@ -179,7 +183,8 @@ async function persistHealthScore(
 }
 
 /**
- * JobSpec helper — kernel-internal cron registration. Daily at 03:00 UTC,
+ * JobSpec helper — kernel-internal cron registration. Daily at 03:00
+ * process-local time (the cron has no time zone; UTC in the shipped images),
  * 5-minute timeout, skip-overlap so a long sweep doesn't get re-fired by
  * the next tick. The agentId is `@kernel/drift-detector`; this lets the
  * scheduler's `stopForPlugin` semantics work uniformly even though no

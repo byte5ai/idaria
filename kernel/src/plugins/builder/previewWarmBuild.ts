@@ -66,6 +66,9 @@ export interface WarmPreviewDeps {
 export interface WarmPreviewOptions {
   readonly userEmail: string;
   readonly draftId: string;
+  /** Called when a build actually starts (cache miss), right after the bus
+   *  `building`, so a caller's own stream says `building` only then (#2818). */
+  readonly onBuildStart?: () => void;
 }
 
 const reported = new WeakSet<object>();
@@ -120,7 +123,8 @@ export async function warmPreview(
       draftId,
       build: async () => {
         deps.bus.emit(draftId, { type: 'build_status', phase: 'building' });
-        const result = await runBuild(deps, opts);
+        opts.onBuildStart?.();
+        const result = await runBuild(deps, { userEmail, draftId });
         await deps.previewSecretBuffer.warm(userEmail, draftId);
         builtN = result.buildN;
         builtTemplate = canonicalTemplateId(result.draft.spec.template ?? 'integration');
@@ -168,7 +172,7 @@ async function runBuild(
       type: 'build_status',
       phase: 'failed',
       ...(pipelineErr?.buildN !== undefined ? { buildN: pipelineErr.buildN } : {}),
-      reason: pipelineErr ? pipelineErr.code : 'build_error',
+      reason: pipelineErr ? pipelineErr.code : 'preview_failed',
       ...codegenIssueCount(err),
     });
     throw markReported(err);
@@ -196,6 +200,7 @@ async function runBuild(
       'codegen_failed',
       `preview build failed: ${br.reason}`,
       br,
+      result.buildN,
     ),
   );
 }

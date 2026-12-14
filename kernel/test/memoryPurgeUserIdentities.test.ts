@@ -112,6 +112,24 @@ describe('#2292 — a user purge ends the person’s open web sessions', () => {
     }
   });
 
+  it('warns when the revoker is wired but cannot reach any account yet (#2873)', async () => {
+    // The kernel wires the revoker on every boot; its user store is bound late
+    // and the revoker returns 0 while it is unset.
+    for (const revocable of [false, true]) {
+      const h = await makeHarness({
+        revokeAccountSessions: () => Promise.resolve(0),
+        sessionsRevocable: () => revocable,
+      });
+      try {
+        const idariaUserId = await linkCarla(h);
+        const p = await preview(h, { axis: 'user', selector: idariaUserId });
+        assert.equal(codes(p.body).includes('sessions_not_revoked'), !revocable, JSON.stringify(p.body));
+      } finally {
+        await h.close();
+      }
+    }
+  });
+
   it('revokes nothing for a person without an account', async () => {
     let called = false;
     const h = await makeHarness({
