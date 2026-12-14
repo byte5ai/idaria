@@ -109,9 +109,12 @@ To run agents on a subscription instead of an API key, add the CLI yourself:
       image: my-idaria-middleware:${IDARIA_VERSION:?set IDARIA_VERSION in .env}
   ```
 
-  Set `IDARIA_VERSION=vX.Y.Z` in the project-root `.env`, then run
-  `docker compose up -d middleware`. Update such a stack by hand: build the new release
-  the same way, set its tag in `.env`, and run the same command. The one-click updater
+  Compose loads this file on its own only when you name no files; if you list them in
+  `COMPOSE_FILE` or with `-f`, add `docker-compose.override.yaml` to that list. Set
+  `IDARIA_VERSION=vX.Y.Z` in the project-root `.env`, then run
+  `docker compose up -d middleware web-ui`, so the admin UI runs the same release. Update
+  such a stack by hand: build the new release the same way, set its tag in `.env`, and run
+  the same command. The one-click updater
   pulls the running image's repository at the new release tag; a locally built image is
   not in any registry, so the update stops while pulling, before any container is
   replaced. It works only if you publish each derived release under that repository
