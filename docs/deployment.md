@@ -83,9 +83,10 @@ To run agents on a subscription instead of an API key, add the CLI yourself:
   subscription CLI and install it. The kernel runs `npm install` from the public npm
   registry into `CLI_TOOLS_DIR` (default `<PLATFORM_DATA_DIR>/cli-tools`). The shipped
   Compose, Render and Fly configs set `PLATFORM_DATA_DIR=/data`, so the install lands on the
-  persisted volume and survives restarts and updates; on your own host set
-  `PLATFORM_DATA_DIR=/data` or point `CLI_TOOLS_DIR` at a persistent mount, or the install
-  goes with the container. It takes the latest version unless a version is given
+  persisted volume and survives restarts and updates. On your own host, point
+  `PLATFORM_DATA_DIR` (or `CLI_TOOLS_DIR`) at a directory on a persistent volume; setting the
+  variable without mounting a volume there does not help, and the install goes with the
+  container. It takes the latest version unless a version is given
   (`POST /api/v1/admin/cli-backends/claude/install` with `{ "version": "2.1.312" }`
   pins the version the image used to bundle). Then sign in on the same page; the in-app
   sign-in supports Claude only (Codex and Gemini can be installed but not signed in there).
@@ -99,16 +100,28 @@ To run agents on a subscription instead of an API key, add the CLI yourself:
   ```
 
   With Compose, point the `middleware` service at it in a `docker-compose.override.yaml`
-  next to `docker-compose.yaml`, then run `docker compose up -d middleware`:
+  next to `docker-compose.yaml`. Take the tag from the same `IDARIA_VERSION` pin as the
+  other services, so the override never keeps an old release:
 
   ```yaml
   services:
     middleware:
-      image: my-idaria-middleware:vX.Y.Z
+      image: my-idaria-middleware:${IDARIA_VERSION:?set IDARIA_VERSION in .env}
   ```
 
-  Check the vendor's licence terms before you push such an image anywhere others
+  Set `IDARIA_VERSION=vX.Y.Z` in the project-root `.env`, then run
+  `docker compose up -d middleware`. Update such a stack by hand: build the new release
+  the same way, set its tag in `.env`, and run the same command. The one-click updater
+  pulls the running image's repository at the new release tag; a locally built image is
+  not in any registry, so the update stops while pulling, before any container is
+  replaced. It works only if you publish each derived release under that repository
+  name. Check the vendor's licence terms before you push such an image anywhere others
   can pull it.
+
+  A CLI installed earlier in the admin UI still takes precedence: the kernel runs
+  `<CLI_TOOLS_DIR>/bin/claude` when it is executable and falls back to the image's copy
+  only otherwise. To use the version pinned in the image, delete that file (with
+  Compose: `docker compose exec middleware rm /data/cli-tools/bin/claude`).
 
 Sign-ins live on the volume (`CLAUDE_CONFIG_DIR=/data/claude-cli`), never in the image.
 
