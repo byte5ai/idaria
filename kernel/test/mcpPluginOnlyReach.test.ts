@@ -20,9 +20,11 @@ import {
   mcpToolGap,
   parseMcpToolsBody,
   pruneMcpToolGrantsForVersion,
+  readMcpToolSnapshot,
   type PluginMcpToolGrantStore,
 } from '../src/plugins/pluginMcpToolGrants.js';
 import { readMcpDependencies } from '../src/plugins/mcpDependencies.js';
+import type { Transaction } from '../src/platform/transaction.js';
 import { CURRENT_VERIFIER_VERSION } from '../src/services/skillVerdict.js';
 import { refreshMcpGrantPolicyFrom, resetMcpGrantPolicyForTests } from './_helpers/kernelModuleHandles.js';
 
@@ -285,6 +287,28 @@ describe('consent to MCP tools (grants surface)', () => {
     const s = store([server()], [grant()]);
     await pruneMcpToolGrantsForVersion(s, PLUGIN, null, DEPS);
     assert.deepEqual(s.log, [`revoke ${RESERVED}`]);
+  });
+});
+
+describe('audit snapshot of a plugin\'s MCP tool grants', () => {
+  it('reads the grants and the servers on the step\'s transaction, so the step needs no second connection', async () => {
+    const step = { db: { query: async () => ({ rows: [] }) }, afterCommit: () => undefined } as unknown as Transaction;
+    const readOn: Array<Transaction | undefined> = [];
+    const s: PluginMcpToolGrantStore = {
+      listServers: async (tx) => {
+        readOn.push(tx);
+        return [server()];
+      },
+      listForPlugin: async (_id, tx) => {
+        readOn.push(tx);
+        return [grant()];
+      },
+      setTools: async () => undefined,
+      revoke: async () => undefined,
+    };
+    const snapshot = await readMcpToolSnapshot(s, PLUGIN, step);
+    assert.equal(snapshot.length, 1);
+    assert.deepEqual(readOn, [step, step]);
   });
 });
 

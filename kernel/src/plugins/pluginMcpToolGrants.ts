@@ -22,7 +22,7 @@ import { MCP_TOOL_NAME_RE } from './mcpDependencies.js';
  *  step's transaction (ADR 0482), the write joins it and the refresh runs
  *  after the commit. */
 export interface PluginMcpToolGrantStore {
-  listServers(): Promise<readonly McpServerRow[]>;
+  listServers(tx?: Transaction): Promise<readonly McpServerRow[]>;
   listForPlugin(pluginId: string, tx?: Transaction): Promise<readonly PluginMcpGrantRow[]>;
   /** Replace the tool list of the plugin's grant on the server. */
   setTools(pluginId: string, serverId: string, tools: readonly string[], actor: string, tx?: Transaction): Promise<void>;
@@ -181,7 +181,7 @@ export async function readMcpToolSnapshot(
   if (!store) return [];
   // One after the other: inside a step both share one client.
   const grants = await store.listForPlugin(pluginId, tx);
-  const servers = await store.listServers();
+  const servers = await store.listServers(tx);
   return grants
     .filter((g) => Array.isArray(g.tools) && g.tools.length > 0)
     .map((g) => ({
@@ -276,7 +276,7 @@ export async function pruneMcpToolGrantsForVersion(
 
 /** The graph-store reads and writes the tool-grant store adapts. */
 export interface PluginMcpGrantGraph {
-  listMcpServers(): Promise<readonly McpServerRow[]>;
+  listMcpServers(tx?: Transaction): Promise<readonly McpServerRow[]>;
   listPluginMcpGrantsForPlugins(pluginIds: readonly string[], tx?: Transaction): Promise<readonly PluginMcpGrantRow[]>;
   upsertPluginMcpGrant(
     pluginId: string,
@@ -314,7 +314,7 @@ export function createPluginMcpToolGrantStore(
     });
   };
   return {
-    listServers: () => graph.listMcpServers(),
+    listServers: (tx) => graph.listMcpServers(tx),
     listForPlugin: (pluginId, tx) => graph.listPluginMcpGrantsForPlugins([pluginId], tx),
     setTools: async (pluginId, serverId, tools, actor, tx) => {
       if (tools.length === 0) throw new Error('a tool list grant needs at least one tool');

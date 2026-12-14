@@ -1272,7 +1272,7 @@ async function main(): Promise<void> {
   };
   const mcpToolGrantStore = createPluginMcpToolGrantStore(
     {
-      listMcpServers: async () => (await lazyMcpGraph()?.listMcpServers()) ?? [],
+      listMcpServers: async (tx) => (await lazyMcpGraph()?.listMcpServers(tx)) ?? [],
       listPluginMcpGrantsForPlugins: async (ids, tx) => (await lazyMcpGraph()?.listPluginMcpGrantsForPlugins(ids, tx)) ?? [],
       upsertPluginMcpGrant: (pluginId, serverId, by, tools, tx) =>
         requireMcpGraph().upsertPluginMcpGrant(pluginId, serverId, by, tools, tx),
