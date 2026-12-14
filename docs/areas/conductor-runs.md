@@ -227,7 +227,7 @@ template reads `latestVersion = version`, `updateAvailable: false`.
 carry an id `plugin:<pluginId>:<name>` unique in the plugin, pass `checkTemplateManifest({ strict: true })`, and whose
 cron triggers pass `isValidCron`; nothing is executed. Any violation refuses the install (`install.template_invalid`).
 Accepted templates register as read-only source `plugin` and leave on uninstall; the boot re-registration logs and skips
-a failing template.
+a failing template. Writes to such a template answer `403 conductor.template_forbidden`; instantiation validates live refs.
 Tested by: `test/pluginTemplates.test.ts`
 *Source: ADR 0132.*
 
