@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 
 import type { SecretVault } from '../secrets/vault.js';
+import type { Transaction } from '../platform/transaction.js';
 
 /**
  * Issue #437 — inbound Conductor webhooks: `conductor_webhook_endpoints` (metadata)
@@ -196,22 +197,47 @@ export class ConductorWebhookEndpointStore {
     private readonly vault: SecretVault,
   ) {}
 
-  /** Create a new inbound endpoint. Returns the plaintext secret ONCE — the caller
-   *  (the admin route) must show it to the administrator now; it is never retrievable again. */
-  async create(input: { eventId: string; description?: string | null; createdBy: string }): Promise<{
+  /**
+   * Create a new inbound endpoint. Returns the plaintext secret ONCE — the caller
+   * (the admin route) must show it to the administrator now; it is never retrievable again.
+   *
+   * ADR 0481 — the vault is not part of a database transaction, so the secret is
+   * written FIRST and the row after it, through `inStep`: the route runs the INSERT
+   * together with its audit row in one step. When that step fails, the secret is
+   * deleted again, so a failed create leaves neither a row nor a secret. (A secret
+   * without a row is inert in any case: verification reads the row first.)
+   */
+  async create(
+    input: { eventId: string; description?: string | null; createdBy: string },
+    inStep: (
+      insertRow: (tx: Transaction | undefined) => Promise<ConductorWebhookEndpoint>,
+    ) => Promise<ConductorWebhookEndpoint> = (insertRow) => insertRow(undefined),
+  ): Promise<{
     endpoint: ConductorWebhookEndpoint;
     secret: string;
   }> {
     const endpointId = mintEndpointId();
     const secret = mintSecret();
-    const r = await this.pool.query<EndpointRow>(
-      `INSERT INTO conductor_webhook_endpoints (endpoint_id, event_id, description, created_by)
-       VALUES ($1, $2, $3, $4)
-       RETURNING endpoint_id, event_id, description, enabled, secret_previous_until, created_by, created_at`,
-      [endpointId, input.eventId, input.description ?? null, input.createdBy],
-    );
     await this.vault.set(CONDUCTOR_VAULT_AGENT_ID, inboundSecretKey(endpointId), secret);
-    return { endpoint: toEndpoint(r.rows[0]!), secret };
+    try {
+      const endpoint = await inStep(async (tx) => {
+        const r = await (tx?.db ?? this.pool).query<EndpointRow>(
+          `INSERT INTO conductor_webhook_endpoints (endpoint_id, event_id, description, created_by)
+           VALUES ($1, $2, $3, $4)
+           RETURNING endpoint_id, event_id, description, enabled, secret_previous_until, created_by, created_at`,
+          [endpointId, input.eventId, input.description ?? null, input.createdBy],
+        );
+        return toEndpoint(r.rows[0]!);
+      });
+      return { endpoint, secret };
+    } catch (err) {
+      await this.vault.deleteKey(CONDUCTOR_VAULT_AGENT_ID, inboundSecretKey(endpointId)).catch((cleanupErr: unknown) => {
+        console.error(
+          `[conductor] webhook endpoint create failed and its secret could not be removed: ${cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr)}`,
+        );
+      });
+      throw err;
+    }
   }
 
   async list(): Promise<ConductorWebhookEndpoint[]> {
@@ -222,11 +248,12 @@ export class ConductorWebhookEndpointStore {
     return r.rows.map(toEndpoint);
   }
 
-  /** Metadata only — NEVER returns the secret. */
-  async get(endpointId: string): Promise<ConductorWebhookEndpoint | null> {
-    const r = await this.pool.query<EndpointRow>(
+  /** Metadata only — NEVER returns the secret. `lockIn` (ADR 0481): read inside that
+   *  step under `FOR UPDATE`, so the row the step changes cannot change under it. */
+  async get(endpointId: string, lockIn?: Transaction): Promise<ConductorWebhookEndpoint | null> {
+    const r = await (lockIn?.db ?? this.pool).query<EndpointRow>(
       `SELECT endpoint_id, event_id, description, enabled, secret_previous_until, created_by, created_at
-         FROM conductor_webhook_endpoints WHERE endpoint_id = $1`,
+         FROM conductor_webhook_endpoints WHERE endpoint_id = $1${lockIn ? ' FOR UPDATE' : ''}`,
       [endpointId],
     );
     return r.rows[0] ? toEndpoint(r.rows[0]) : null;
@@ -253,7 +280,17 @@ export class ConductorWebhookEndpointStore {
    * The old key is then deleted rather than stored, so a leaked secret is not kept
    * around in the vault for an hour.
    */
-  async rotateSecret(endpointId: string, graceMs = 0): Promise<string> {
+  async rotateSecret(
+    endpointId: string,
+    graceMs = 0,
+    /**
+     * ADR 0481 — runs inside the lock's transaction after the deadline is written and
+     * BEFORE the current vault key is swapped (the route writes its audit row here).
+     * A failure rolls the deadline back and leaves the current secret as it was, so the
+     * sender keeps working and no secret exists that nobody was shown.
+     */
+    beforeSwap?: (tx: Transaction, previousSecretValidUntil: Date | null) => Promise<void>,
+  ): Promise<string> {
     const secret = mintSecret();
     // Under the secret-lifecycle lock (see SECRET_LIFECYCLE_LOCK_NAMESPACE): the
     // deadline and the previous vault key live in different stores, so the lock —
@@ -261,7 +298,7 @@ export class ConductorWebhookEndpointStore {
     // rotation half-done and deleting the key it just wrote. It also serialises two
     // concurrent rotations of the same endpoint, so the second one supersedes the
     // first's secret rather than both reading the same original.
-    return this.withSecretLifecycleLock(endpointId, async (client) => {
+    return this.withSecretLifecycleLock(endpointId, async (client, tx) => {
       const superseded = graceMs > 0 ? await this.vault.get(CONDUCTOR_VAULT_AGENT_ID, inboundSecretKey(endpointId)) : undefined;
       if (superseded !== undefined) {
         // ORDER IS LOAD-BEARING (review finding). The lock keeps the cleanup out, but
@@ -274,12 +311,14 @@ export class ConductorWebhookEndpointStore {
         // round, the grace promised the administrator an hour and the sender lost it for a
         // few milliseconds of every rotation.
         await this.vault.set(CONDUCTOR_VAULT_AGENT_ID, inboundPreviousSecretKey(endpointId), superseded);
-        await client.query(
+        const stamped = await client.query<{ secret_previous_until: Date | null }>(
           `UPDATE conductor_webhook_endpoints
               SET secret_previous_until = now() + make_interval(secs => $2), updated_at = now()
-            WHERE endpoint_id = $1`,
+            WHERE endpoint_id = $1
+            RETURNING secret_previous_until`,
           [endpointId, graceMs / 1000],
         );
+        await beforeSwap?.(tx, stamped.rows[0]?.secret_previous_until ?? null);
         await this.vault.set(CONDUCTOR_VAULT_AGENT_ID, inboundSecretKey(endpointId), secret);
       } else {
         // No grace: nothing this call leaves behind may still verify — otherwise a
@@ -292,6 +331,7 @@ export class ConductorWebhookEndpointStore {
             WHERE endpoint_id = $1`,
           [endpointId],
         );
+        await beforeSwap?.(tx, null);
         await this.vault.deleteKey(CONDUCTOR_VAULT_AGENT_ID, inboundPreviousSecretKey(endpointId));
         await this.vault.set(CONDUCTOR_VAULT_AGENT_ID, inboundSecretKey(endpointId), secret);
       }
@@ -361,31 +401,53 @@ export class ConductorWebhookEndpointStore {
   /** Run `fn` holding this endpoint's secret-lifecycle advisory lock. The lock is
    *  transaction-scoped, so it is released by the COMMIT/ROLLBACK and cannot leak
    *  past a thrown callback. */
-  private async withSecretLifecycleLock<T>(endpointId: string, fn: (client: PoolClient) => Promise<T>): Promise<T> {
+  private async withSecretLifecycleLock<T>(
+    endpointId: string,
+    fn: (client: PoolClient, tx: Transaction) => Promise<T>,
+  ): Promise<T> {
     const client = await this.pool.connect();
+    const effects: Array<() => void> = [];
+    let result: T;
     try {
       await client.query('BEGIN');
       await client.query('SELECT pg_advisory_xact_lock($1, hashtext($2))', [SECRET_LIFECYCLE_LOCK_NAMESPACE, endpointId]);
-      const result = await fn(client);
+      result = await fn(client, { db: client, afterCommit: (effect) => { effects.push(effect); } });
       await client.query('COMMIT');
-      return result;
     } catch (err) {
       await client.query('ROLLBACK').catch(() => undefined);
       throw err;
     } finally {
       client.release();
     }
+    for (const effect of effects) {
+      try {
+        effect();
+      } catch (err) {
+        console.error(`[conductor] an effect after the commit failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    return result;
   }
 
-  async setEnabled(endpointId: string, enabled: boolean): Promise<void> {
-    await this.pool.query(
+  async setEnabled(endpointId: string, enabled: boolean, tx?: Transaction): Promise<void> {
+    await (tx?.db ?? this.pool).query(
       `UPDATE conductor_webhook_endpoints SET enabled = $2, updated_at = now() WHERE endpoint_id = $1`,
       [endpointId, enabled],
     );
   }
 
-  async delete(endpointId: string): Promise<void> {
-    await this.pool.query(`DELETE FROM conductor_webhook_endpoints WHERE endpoint_id = $1`, [endpointId]);
+  /**
+   * Delete the row. Without `tx` the secrets go with it at once. Handed a step's
+   * transaction (ADR 0481), only the row is deleted; the caller removes the secrets
+   * with `deleteSecrets` after the commit — the vault is no part of the transaction.
+   */
+  async delete(endpointId: string, tx?: Transaction): Promise<void> {
+    await (tx?.db ?? this.pool).query(`DELETE FROM conductor_webhook_endpoints WHERE endpoint_id = $1`, [endpointId]);
+    if (!tx) await this.deleteSecrets(endpointId);
+  }
+
+  /** Remove both vault keys of an endpoint (current and, from a rotation in grace, previous). */
+  async deleteSecrets(endpointId: string): Promise<void> {
     await this.vault.deleteKey(CONDUCTOR_VAULT_AGENT_ID, inboundSecretKey(endpointId));
     // #1707 — a rotation in grace leaves a second key behind; it must die with the
     // endpoint, or a recreated endpoint id could inherit a live secret.
