@@ -87,12 +87,14 @@ dependency_fingerprint() {
     "$(sha256sum < "$workspace/package-lock.json" | cut -d' ' -f1)" "$tree_hash" "$version" "$node_version"
 }
 install_dependencies() {
-  local workspace=$1 version=$2 marker="$1/node_modules/.idaria-orb-install"
-  if [[ -f "$marker" && "$(< "$marker")" == "$(dependency_fingerprint "$workspace" "$version")" ]]; then
+  local workspace=$1 version=$2 marker="$1/node_modules/.idaria-orb-install" cached=false
+  [[ -f "$marker" && "$(< "$marker")" == "$(dependency_fingerprint "$workspace" "$version")" ]] && cached=true
+  # Only a passing probe run below recreates the marker, also on a cache hit.
+  rm -f -- "$marker"
+  if [[ "$cached" == true ]]; then
     echo "$workspace/package-lock.json and Node unchanged since the last install"
     return
   fi
-  rm -f -- "$marker"
   # Use the kernel toolchain's npm for both runtimes. Node 24's bundled npm
   # can silently skip dependency install scripts unless separately approved.
   # The local embedding adapter uses the CPU provider.
