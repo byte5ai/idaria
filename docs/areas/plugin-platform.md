@@ -247,12 +247,10 @@ context and, in a shielded turn, is masked and restored through the turn's priva
 
 <a id="plg-11"></a>**PLG-11** — Raw model clients and provider pools are never granted to plugins;
 plugins reach models only through `ctx.llm`. Exceptions: model plugins, and bundled system functions,
-which build providers from `llmProviderPool@1`. Only model plugins hold model credentials: a plugin's
-`ctx.llm` on a provider other than the Anthropic default is served from the kernel's provider pool (the
-kernel credential scope), never from a key in the plugin's own vault. When the pool returns no provider
-(no kernel key, no OAuth login, and the provider is not keyless) the call fails with
-`LlmServiceUnavailableError`; so does the subscription CLI (`claude-cli`), which is never a `ctx.llm`
-backend. A provider descriptor cannot override the model the accessor resolved or the token cap it clamped
+which build providers from `llmProviderPool@1`. Only model plugins hold model credentials: `ctx.llm` on
+a non-default provider comes from the kernel's provider pool, never the plugin's vault; no pool
+provider (no kernel key or OAuth login, not keyless) and `claude-cli` fail with
+`LlmServiceUnavailableError`. A descriptor cannot override the resolved model or clamped token cap
 ([MOD-1](models.md#mod-1)).
 Tested by: `test/llmClassRefGate.test.ts` › never reads a provider key from the plugin's own vault (#2787, PLG-11) · refuses the subscription CLI as a ctx.llm backend, even when the pool could build it · concurrent first OpenAI calls share one provider build and both succeed
 Tested by: `test/llmProviderMinimaxQuirks.test.ts` › extraBody cannot override the model or the output-token cap
