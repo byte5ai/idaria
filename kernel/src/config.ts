@@ -480,8 +480,8 @@ export const ConfigSchema = z.object({
 
   // ADR 0438 — the check of a run's labels before an agent step. `audit`
   // records what it would refuse and lets the step run; `enforce` refuses.
-  // Starts in `audit` for one release, then switches to `enforce`.
-  CONDUCTOR_AGENT_EGRESS_MODE: z.enum(['audit', 'enforce']).default('audit'),
+  // Default `enforce` since #2889; `audit` is the opt-out.
+  CONDUCTOR_AGENT_EGRESS_MODE: z.enum(['audit', 'enforce']).default('enforce'),
 
   // #757 — bounded retention for persisted per-turn privacy receipts
   // (`turn_receipts`). The payload is PII-free (counts only) but turn_id +

@@ -9363,9 +9363,9 @@ column value (`NULL`, started before the migration) keeps the rules of ADR-0435.
   and classification labels with the flow rule (ADR-0019, egress `agent`) against the systems the
   agent holds (enabled plugins, base modules, `mcp:<serverId>` for each MCP server it holds a tool
   grant on); an unreadable label refuses. The phase is the switch `CONDUCTOR_AGENT_EGRESS_MODE` (any value other than `audit` or
-  `enforce` stops the kernel at start): `audit` (default) records the
-  decision with the marker `mode:audit_only` and runs the step; `enforce` refuses it with
-  `discretion_refused`. Inside the turn the step started (no channel origin), the agent's
+  `enforce` stops the kernel at start): `enforce` (default since #2889) refuses it with
+  `discretion_refused`; `audit` records the decision with the marker `mode:audit_only` and runs
+  the step. Inside the turn the step started (no channel origin), the agent's
   own answer guards stay off; the run's egresses are checked where they leave the run. Another
   turn of the same agent that runs in the step's context keeps its guards. A preview performs no
   egress and records no decision.

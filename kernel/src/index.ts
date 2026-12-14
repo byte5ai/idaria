@@ -7425,7 +7425,7 @@ async function main(): Promise<void> {
       mutualGrant: discussionMutualGrant,
       // ADR 0438 — a run carries a discretion label set; its steps are
       // checked against it. The agent egress check runs in the phase the
-      // switch names (default audit).
+      // switch names (default enforce).
       runDiscretion: {
         port: discretionStore,
         // Enabled plugins, the base modules and the MCP servers the agent holds

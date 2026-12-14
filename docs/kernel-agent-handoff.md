@@ -4156,7 +4156,7 @@ Trigger-Seed) überspringt die People-Prüfung am Antwortende (`claimWorkflowSte
 Start-Payload und Antworten auf Human-Schritte bringen keine Labels.
 
 **Prüfungen.** Vor einem Agent-Schritt `checkAgentStep` (Schalter
-`CONDUCTOR_AGENT_EGRESS_MODE`, nur `audit`|`enforce`, sonst Startfehler; `audit` Standard;
+`CONDUCTOR_AGENT_EGRESS_MODE`, nur `audit`|`enforce`, sonst Startfehler; `enforce` Standard (seit #2889);
 gewährte Systeme: aktive Plugins, Basismodule, `mcp:<serverId>` je MCP-Tool-Grant; nur Audit mit `mode:audit_only`;
 `enforce`: `discretion_refused`). `say`: Leser der Ziel-Unterhaltung, ihre Feldrechte und
 Access-Scopes; abgelehnt ⇒ unbeaufsichtigt nichts gepostet, Schritt trägt
@@ -7714,7 +7714,7 @@ CONDUCTOR_EPHEMERAL_MAX_TTL_MS=604800000         # 7d Obergrenze (Requests werde
 CONDUCTOR_EPHEMERAL_MAX_ACTIVE_PER_AGENT=3       # concurrent ephemeral Runs pro Agent
 CONDUCTOR_EPHEMERAL_MAX_CREATES_PER_HOUR=10      # Create-Rate pro Agent
 CONDUCTOR_EPHEMERAL_REAPER_INTERVAL_MS=60000     # Reaper-Poll
-CONDUCTOR_AGENT_EGRESS_MODE=audit                # ADR 0438: Label-Prüfung vor Agent-Schritten, audit (nur Audit) | enforce
+CONDUCTOR_AGENT_EGRESS_MODE=enforce              # ADR 0438: Label-Prüfung vor Agent-Schritten, enforce (Standard seit #2889) | audit (nur Audit)
 # Tenant-Scope (auch für Diagramm-Cache-Keys genutzt)
 GRAPH_TENANT_ID=byte5
 # Prompt-PII C1-Detector (GLiNER-Sidecar, #361) — optional
