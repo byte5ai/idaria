@@ -61,7 +61,7 @@ proactively on new control-flow seams, not retrofitted after an incident.
 ## Additional Constraints
 
 - **Language**: TypeScript strict mode, no implicit `any`, `unknown` over `any`.
-- **Runtime**: Node `22.12.0` (pinned via `.nvmrc`); fresh shells run
+- **Runtime**: Node 26 (pinned via `.nvmrc`); fresh shells run
   `nvm use` before npm calls.
 - **Workspace**: npm workspace under `middleware/packages/*`.
 - **Versioning**: every plugin and shared package follows SemVer; manifests

@@ -17,6 +17,9 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      # The base image is a `node:26` tag (DEP-17): pull it anew on every
+      # build, so a rebuild picks up the newest Node 26 patch.
+      pull: true
 
   web-ui:
     build:

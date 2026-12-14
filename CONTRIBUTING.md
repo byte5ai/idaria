@@ -34,10 +34,12 @@ sprawling feature nobody asked for.
 
 Prerequisites:
 
-- Node.js **22.22.x** (pinned via `kernel/.nvmrc` — `nvm use` picks
-  it up automatically). Other Node versions break the `better-sqlite3`
-  native ABI; the `preinstall` hook will refuse to proceed if you're on
-  the wrong version.
+- Node.js **26.x** (`.nvmrc` names the major — `nvm use` picks the newest
+  26 you have installed). `engines` with `engine-strict` refuses any other
+  major on `npm install`, but nothing checks the version when you build or
+  test: run `nvm use` in the repository before `npm run build` and
+  `npm test` too. The native modules (`better-sqlite3`, `argon2`, `sharp`) are
+  N-API and no longer tie the install to a Node ABI.
 - Docker + Docker Compose (for the local Postgres + optional service
   sidecars).
 - An Anthropic API key for end-to-end testing of agent flows.
