@@ -75,13 +75,15 @@ entries go first, and after 3 lost passes it is marked `verdict_lost`. Accepted:
 <a id="mem-38"></a>**MEM-38** — A turn written `tailOnly` (the automatic memory switch off,
 [PRV-28](privacy-tools.md#prv-28)) gets no embedding and no entity anchors, is left out of cross-session recall
 (`searchTurns`, `searchTurnsByEmbedding`, `findEntityCapturedTurns`) and is never picked by live or bulk promotion; every
-graph backend honours it. Known deviation: see [#2876](https://github.com/byte5ai/idaria/issues/2876). A session summary over tail-only turns is written
+graph backend must honour it: the Neon and in-memory backends anchor none of a tail-only ingest's `entityRefs`, whatever
+the caller passed (`TurnIngest.tailOnly` is a MUST in the plugin API). A session summary over tail-only turns is written
 tail-only; `query_knowledge_graph` leaves tail-only turns out when it reads another chat (`session_summary`,
 `list_sessions`, `stats`), the own chat reads in full. Bulk promotion is not gated by the current switch (an
 explicit administrator act; it skips `tailOnly` turns, and turns written while on stay eligible). Outside the switch: the
 `/memories/sessions` transcript (a tail-only row is still written), save-as-memory and manual saves, the agent's `memory`
 tool, plugins writing through their bounded services. Migration 0145 adds `agents.auto_memory` idempotently.
 *Source: ADR 0428.*
+Tested by: `test/neonTailOnlyPredicates.test.ts` › ingestTurn anchors no entity for a tail-only Turn, whatever refs it carries (#2876); `test/contextTailIndependence.test.ts` › the in-memory backend itself anchors no entity for a tail-only ingest (#2876)
 
 ## Other holdings
 

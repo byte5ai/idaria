@@ -138,6 +138,17 @@ describe('runDecaySweep', () => {
     assert.equal(released.count, 1);
   });
 
+  it('does not cap the score: an accessed turn outranks a fresh one in eviction (#2868)', async () => {
+    const { pool, queries } = makeFakePool({});
+
+    await runDecaySweep({ pool, ...baseOpts });
+
+    // Comments stripped: only the live SQL counts.
+    const decay = (queries[1]?.sql ?? '').replace(/--.*$/gm, '');
+    assert.ok(/SET\s+decay_score\s*=\s*EXP\(/.test(decay), 'the score is the plain formula');
+    assert.ok(!/LEAST\(/.test(decay), 'no ceiling on decay_score');
+  });
+
   it('binds tenantId as $1 in every data statement', async () => {
     const { pool, queries } = makeFakePool({});
     await runDecaySweep({ pool, ...baseOpts });

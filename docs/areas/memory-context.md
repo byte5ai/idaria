@@ -44,9 +44,9 @@ one; other origin-less turns stay context-free); four modes multiply the test ma
 
 <a id="mem-12"></a>**MEM-12** — Turn lifecycle exists only in the Postgres graph (columns `entry_type`, `tier`
 `HOT|WARM|COLD`, `accessed_at`, `access_count`, `decay_score`, `task_status`, `significance`). The decay sweep, pure
-SQL, every 60 minutes by default, scores `min(1.0, exp(-0.05 · age_days) · (1 + ln(1 + access_count)))`, age since the
-last access or creation; HOT→WARM below 0.5 and ≥ 7 idle days, WARM→COLD below 0.1 and ≥ 30 idle days. Known deviation:
-see [#2868](https://github.com/byte5ai/idaria/issues/2868). COLD is kept but not recalled unless the caller sets `includeCold`. Access tracking is batched: reads
+SQL, every 60 minutes by default, scores `exp(-0.05 · age_days) · (1 + ln(1 + access_count))` without a cap (an accessed
+turn scores above a fresh one's 1.0), age since the last access or creation; HOT→WARM below 0.5 and ≥ 7 idle days,
+WARM→COLD below 0.1 and ≥ 30 idle days. COLD is kept but not recalled unless the caller sets `includeCold`. Access tracking is batched: reads
 mark, the sweep flushes one `UPDATE` per tick, an accessed COLD turn returns to WARM; the decay job only rotates down. A
 `task` turn with `task_status='done'` is hard-deleted 24 hours after its last access. The quota sweep, daily at 04:00 UTC,
 keeps per scope at most 50 turns and 500,000 characters, evicting tail-only turns first, then by `type_weight ×
@@ -56,6 +56,7 @@ decay_score` (process 2.0, task 1.5, memory 1.0). All thresholds are setup field
 `getSession` marks every returned turn accessed, so eviction falls back to oldest first; unflushed access counts are lost
 on restart; the in-memory graph has no lifecycle; quotas are per scope.
 *Source: ADR 0117.*
+Tested by: `test/decayJob.test.ts` › does not cap the score: an accessed turn outranks a fresh one in eviction (#2868)
 
 ## Graph tables
 
