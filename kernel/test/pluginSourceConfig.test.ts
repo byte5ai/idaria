@@ -119,6 +119,92 @@ describe('VaultBackedPluginSourceConfigStore', () => {
 
 // --- seeding ---------------------------------------------------------------
 
+describe('VaultBackedPluginSourceConfigStore · overlapping changes', () => {
+  /** A store over a database-like list (a failed step puts it back) and a recorder a test can hold open. */
+  function steppedStore(): {
+    store: VaultBackedPluginSourceConfigStore;
+    vault: InMemorySecretVault;
+    hold: () => { recorder: () => Promise<void>; reached: Promise<void>; fail: () => void; pass: () => void };
+  } {
+    let stored: unknown = null;
+    const settings = {
+      get: async <T,>(): Promise<T | null> => (stored === null ? null : (JSON.parse(JSON.stringify(stored)) as T)),
+      set: async (_key: string, value: unknown): Promise<void> => {
+        stored = JSON.parse(JSON.stringify(value));
+      },
+    };
+    const vault = new InMemorySecretVault();
+    const store = new VaultBackedPluginSourceConfigStore({
+      settings,
+      vault,
+      transaction: inMemoryTransaction(() => {
+        const was = stored;
+        return () => {
+          stored = was;
+        };
+      }),
+    });
+    const hold = () => {
+      let reachedNow: () => void = () => undefined;
+      const reached = new Promise<void>((resolve) => {
+        reachedNow = resolve;
+      });
+      let settle: { fail: () => void; pass: () => void } = { fail: () => undefined, pass: () => undefined };
+      const outcome = new Promise<void>((resolve, reject) => {
+        settle = { pass: resolve, fail: () => reject(new Error('audit db down')) };
+      });
+      return {
+        recorder: async () => {
+          reachedNow();
+          await outcome;
+        },
+        reached,
+        ...settle,
+      };
+    };
+    return { store, vault, hold };
+  }
+
+  it('a failed token change does not put the old token back over a later, successful one', async () => {
+    const { store, vault, hold } = steppedStore();
+    await store.add({ name: 'priv', url: 'https://priv.test', token: 'first' });
+    const failing = hold();
+    const refused = store.update('priv', { token: 'refused' }, failing.recorder);
+    await failing.reached;
+    const accepted = store.update('priv', { token: 'accepted' });
+    failing.fail();
+    await assert.rejects(refused, /audit db down/);
+    await accepted;
+    assert.equal(await vault.get(PLUGIN_SOURCE_VAULT_OWNER, 'priv'), 'accepted');
+  });
+
+  it('the clean-up of a removal does not delete the token of a source added again under its name', async () => {
+    const { store, vault, hold } = steppedStore();
+    await store.add({ name: 'priv', url: 'https://priv.test', token: 'first' });
+    const removing = hold();
+    const removed = store.remove('priv', removing.recorder);
+    await removing.reached;
+    const addedAgain = store.add({ name: 'priv', url: 'https://priv.test', token: 'second' });
+    removing.pass();
+    await removed;
+    await addedAgain;
+    assert.equal(await vault.get(PLUGIN_SOURCE_VAULT_OWNER, 'priv'), 'second');
+    assert.equal((await store.list())[0]!.token, 'second');
+  });
+
+  it('the list for the live client waits for an open token change and never carries a refused token', async () => {
+    const { store, hold } = steppedStore();
+    await store.add({ name: 'priv', url: 'https://priv.test', token: 'first' });
+    const failing = hold();
+    const refused = store.update('priv', { token: 'refused' }, failing.recorder);
+    await failing.reached;
+    const listed = store.list();
+    failing.fail();
+    await assert.rejects(refused, /audit db down/);
+    assert.equal((await listed)[0]!.token, 'first');
+  });
+});
+
 describe('seedPluginSourcesOnFirstBoot', () => {
   it('seeds the public default on first boot when PLUGIN_SOURCES is unset', async () => {
     const { store } = freshStore();

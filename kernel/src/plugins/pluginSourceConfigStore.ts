@@ -20,6 +20,7 @@
 import type { PluginSourceConfigEntry } from '../api/plugin-source-v1.js';
 import type { SecretVault } from '../secrets/vault.js';
 import type { RunInTransaction, Transaction } from '../platform/transaction.js';
+import { createKeyedMutex } from '../platform/keyedMutex.js';
 import { runStep } from '../platform/optionalTransaction.js';
 
 /** Public default source seeded when nothing else is configured. */
@@ -110,6 +111,20 @@ export interface VaultBackedPluginSourceConfigStoreDeps {
 export class VaultBackedPluginSourceConfigStore implements PluginSourceConfigStore {
   constructor(private readonly deps: VaultBackedPluginSourceConfigStoreDeps) {}
 
+  /**
+   * One change at a time, from its first read to the end of its vault
+   * clean-up. A token sits under the source's name in the vault, and the row
+   * lock of the step ends at the commit: without this, the compensation of a
+   * failed change could put back a token over the one a later change stored,
+   * and the clean-up after a removal could delete the token of a source added
+   * again under the same name. `list()` takes it too, so the live client is
+   * never built from a token whose change is still open.
+   */
+  private readonly withChangeLock = createKeyedMutex();
+  private exclusively<T>(work: () => Promise<T>): Promise<T> {
+    return this.withChangeLock('sources', work);
+  }
+
   private async readList(): Promise<StoredPluginSource[]> {
     const raw = await this.deps.settings.get<StoredPluginSource[]>(
       SETTING_PLUGIN_SOURCE_LIST,
@@ -141,17 +156,19 @@ export class VaultBackedPluginSourceConfigStore implements PluginSourceConfigSto
   }
 
   async list(): Promise<PluginSourceConfigEntry[]> {
-    const stored = await this.readList();
-    const out: PluginSourceConfigEntry[] = [];
-    for (const r of stored) {
-      const entry: PluginSourceConfigEntry = { name: r.name, url: r.url };
-      if (r.has_token) {
-        const token = await this.deps.vault.get(PLUGIN_SOURCE_VAULT_OWNER, r.name);
-        if (token) entry.token = token;
+    return this.exclusively(async () => {
+      const stored = await this.readList();
+      const out: PluginSourceConfigEntry[] = [];
+      for (const r of stored) {
+        const entry: PluginSourceConfigEntry = { name: r.name, url: r.url };
+        if (r.has_token) {
+          const token = await this.deps.vault.get(PLUGIN_SOURCE_VAULT_OWNER, r.name);
+          if (token) entry.token = token;
+        }
+        out.push(entry);
       }
-      out.push(entry);
-    }
-    return out;
+      return out;
+    });
   }
 
   /**
@@ -169,6 +186,13 @@ export class VaultBackedPluginSourceConfigStore implements PluginSourceConfigSto
   ): Promise<void> {
     assertName(input.name);
     assertUrl(input.url);
+    return this.exclusively(() => this.addExclusively(input, record));
+  }
+
+  private async addExclusively(
+    input: { name: string; url: string; token?: string },
+    record?: PluginSourceChangeRecorder,
+  ): Promise<void> {
     if ((await this.readList()).some((r) => r.name === input.name)) throw duplicate(input.name);
     const hasToken = typeof input.token === 'string' && input.token.length > 0;
     if (hasToken) {
@@ -201,8 +225,16 @@ export class VaultBackedPluginSourceConfigStore implements PluginSourceConfigSto
     patch: { url?: string; token?: string | null },
     record?: PluginSourceChangeRecorder,
   ): Promise<void> {
-    if (!(await this.readList()).some((r) => r.name === name)) throw notFound(name);
     if (patch.url !== undefined) assertUrl(patch.url);
+    return this.exclusively(() => this.updateExclusively(name, patch, record));
+  }
+
+  private async updateExclusively(
+    name: string,
+    patch: { url?: string; token?: string | null },
+    record?: PluginSourceChangeRecorder,
+  ): Promise<void> {
+    if (!(await this.readList()).some((r) => r.name === name)) throw notFound(name);
     const clearToken = patch.token === null || patch.token === '';
     const setToken = typeof patch.token === 'string' && patch.token.length > 0;
     let previousToken: string | undefined;
@@ -236,6 +268,10 @@ export class VaultBackedPluginSourceConfigStore implements PluginSourceConfigSto
   /** ADR 0482 — the list write and its record are one step; the token leaves
    *  the vault after the commit. */
   async remove(name: string, record?: PluginSourceChangeRecorder): Promise<void> {
+    return this.exclusively(() => this.removeExclusively(name, record));
+  }
+
+  private async removeExclusively(name: string, record?: PluginSourceChangeRecorder): Promise<void> {
     await runStep(this.deps.transaction, async (tx) => {
       const list = await this.readListInStep(tx);
       const before = list.find((r) => r.name === name);
