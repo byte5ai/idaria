@@ -27,7 +27,7 @@ const numericKeys = Object.keys(fields).filter((key) =>
 
 describe('config: an empty numeric variable counts as unset (#2970)', () => {
   it('covers the numeric fields of the schema', () => {
-    // 77 at the time of the fix; a lower bound so a new field does not break this.
+    // A lower bound, so a new field does not break this.
     assert.ok(numericKeys.length >= 77, `found only ${numericKeys.length} numeric fields`);
     for (const key of [
       'AUTH_SESSION_MAX_LIFETIME_HOURS',
