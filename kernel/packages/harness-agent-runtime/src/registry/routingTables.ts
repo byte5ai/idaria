@@ -12,7 +12,6 @@ import type { Pool, PoolClient } from 'pg';
 import type { StepTransaction } from './transaction.js';
 
 import { ofLiveAgent } from './tombstones.js';
-import type { StepTransaction } from './transaction.js';
 
 /** One default-agent entry. `agentId: null` is `off`. */
 export interface DefaultAgentEntryRow {

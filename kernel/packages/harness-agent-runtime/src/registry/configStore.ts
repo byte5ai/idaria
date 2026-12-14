@@ -16,7 +16,6 @@ import {
 } from './agentToAgent.js';
 import { parseBlueprint, type BlueprintId } from './blueprint.js';
 import { liveAgentRow, ofLiveAgent, tombstoneSlug, type AgentTombstone } from './tombstones.js';
-import type { StepTransaction } from './transaction.js';
 import {
   RoutingTables,
   type AgentSelectionRow,
@@ -24,7 +23,6 @@ import {
   type DefaultAgentEntryRow,
 } from './routingTables.js';
 import { parseModelPolicy } from './modelPolicy.js';
-import type { StepTransaction } from './transaction.js';
 import type { ModelPolicy } from '@idaria/plugin-api';
 
 import {

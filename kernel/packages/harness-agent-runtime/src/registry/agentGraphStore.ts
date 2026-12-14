@@ -6,7 +6,6 @@ import type { StepTransaction } from './transaction.js';
 import { computeSkillHash } from './skillHash.js';
 import type { McpCallerKind } from '../mcp/mcpClient.js';
 import { normalizeDiscoveredToolOrder } from '../toolOrdering.js';
-import type { StepTransaction } from './transaction.js';
 
 /**
  * Agent Builder graph store (P0).
