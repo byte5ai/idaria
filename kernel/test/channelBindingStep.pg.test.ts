@@ -60,7 +60,10 @@ describe('ConfigStore channel bindings in a step (pg)', { skip: !pgAvailable }, 
     );
     const bound = await store.resolveBinding('teams', 'chat-1');
     assert.equal(bound?.agentId, mgmt.id);
-    assert.equal(bound?.canvasPosition ?? null, null);
+    const { rows } = await pool.query<{ canvas_position: unknown }>(
+      `SELECT canvas_position FROM channel_bindings WHERE channel_type = 'teams' AND channel_key = 'chat-1'`,
+    );
+    assert.equal(rows[0]?.canvas_position ?? null, null);
     assert.equal((await store.getAgentBySlug('hr'))?.canvasPosition ?? null, null);
   });
 

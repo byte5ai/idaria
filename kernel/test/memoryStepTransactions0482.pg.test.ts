@@ -42,7 +42,12 @@ const { url: PG_URL, reachable: pgUp } = await probePgTest({
   vars: ['GRAPH_PG_TEST_URL', 'KG_PG_TEST_URL', 'MEMORY_PG_TEST_URL'],
   requireVector: true,
 });
-const pool = pgUp ? new Pool({ connectionString: PG_URL }) : undefined;
+// A private schema: the graph tables must not land in `public`, where other
+// suites (the agent-runtime backfill) expect them to be absent.
+const GRAPH_SCHEMA = `step0482_graph_${String(process.pid)}`;
+const pool = pgUp
+  ? new Pool({ connectionString: PG_URL, options: `-c search_path=${GRAPH_SCHEMA},public` })
+  : undefined;
 
 async function clean(p: Pool): Promise<void> {
   await p.query('DELETE FROM graph_edges WHERE tenant_id = $1', [TENANT]);
@@ -81,6 +86,13 @@ async function failing<T>(
 describe('ADR 0482 — memory and graph steps on real Postgres', { skip: !pool }, () => {
   const ready = (async () => {
     if (!pool) return undefined;
+    const bootstrap = new Pool({ connectionString: PG_URL, max: 1 });
+    await bootstrap.query(`DROP SCHEMA IF EXISTS ${GRAPH_SCHEMA} CASCADE`);
+    // The extension stays in `public`; a fresh database would otherwise put it
+    // in the private schema and drop it with the schema.
+    await bootstrap.query('CREATE EXTENSION IF NOT EXISTS vector SCHEMA public');
+    await bootstrap.query(`CREATE SCHEMA ${GRAPH_SCHEMA}`);
+    await bootstrap.end();
     await runGraphMigrations(pool);
     await runMemoryMigrations(pool);
     await clean(pool);
@@ -89,7 +101,7 @@ describe('ADR 0482 — memory and graph steps on real Postgres', { skip: !pool }
 
   after(async () => {
     if (pool) {
-      await clean(pool);
+      await pool.query(`DROP SCHEMA IF EXISTS ${GRAPH_SCHEMA} CASCADE`).catch(() => undefined);
       await pool.end();
     }
   });

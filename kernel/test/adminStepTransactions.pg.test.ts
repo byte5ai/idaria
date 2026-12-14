@@ -39,7 +39,7 @@ const { url: PG_URL, reachable: pgAvailable } = await probePgTest({
 
 const MIGRATIONS = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'migrations');
 const SCHEMA = `admin_steps_${String(process.pid)}`;
-const ACTOR = { id: null, email: 'admin@example.com' };
+const ACTOR = { email: 'admin@example.com' };
 
 describe('admin steps on Postgres (ADR 0482)', { skip: !pgAvailable }, () => {
   let pool: Pool;
@@ -82,22 +82,22 @@ describe('admin steps on Postgres (ADR 0482)', { skip: !pgAvailable }, () => {
     await assert.rejects(
       step(async (tx) => {
         await store.grant('@t/a', '/hooks', 'admin@example.com', tx);
-        await audit.record({ actor: ACTOR, action: 'plugin.grant_change', target: 'plugin:@t/a' }, tx);
+        await audit.record({ actor: ACTOR, action: 'plugin.grants_change', target: 'plugin:@t/a' }, tx);
         tx.afterCommit(() => effects.push('rolled-back step'));
         throw new Error('a later write failed');
       }),
     );
     assert.deepEqual([...(await store.listForPlugin('@t/a'))], []);
-    assert.equal(await auditCount('plugin.grant_change'), 0);
-    assert.deepEqual(effects, []);
+    assert.equal(await auditCount('plugin.grants_change'), 0);
+    assert.equal(effects.length, 0, 'no effect after a rollback');
 
     await step(async (tx) => {
       await store.grant('@t/a', '/hooks', 'admin@example.com', tx);
-      await audit.record({ actor: ACTOR, action: 'plugin.grant_change', target: 'plugin:@t/a' }, tx);
+      await audit.record({ actor: ACTOR, action: 'plugin.grants_change', target: 'plugin:@t/a' }, tx);
       tx.afterCommit(() => effects.push('committed step'));
     });
     assert.deepEqual([...(await store.listForPlugin('@t/a'))], ['/hooks']);
-    assert.equal(await auditCount('plugin.grant_change'), 1);
+    assert.equal(await auditCount('plugin.grants_change'), 1);
     assert.deepEqual(effects, ['committed step']);
   });
 

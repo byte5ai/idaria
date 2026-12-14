@@ -19,6 +19,7 @@ import {
   RunAlreadyEndedError,
   WorkflowNotFoundError,
 } from '../src/conductor/runExecutor.js';
+import type { ConductorAwait } from '../src/conductor/awaitStore.js';
 import { createConductorRouter } from '../src/conductor/routes.js';
 import { signIn } from './_helpers/requestIdentity.js';
 import { inMemoryTransaction } from './_helpers/inMemoryTransaction.js';
@@ -257,7 +258,7 @@ describe('ADR 0482 — cancel and answer are one step', () => {
     const h = makeHarness({ graph: humanGraph(false), run: { ...WAITING_RUN }, members: ['alice'], transaction: true });
     // The pre-check read 'waiting'; by the time the step holds the row lock it is not.
     const original = h.awaitRow.status;
-    h.executor['awaitStore'].get = async () => ({ ...h.awaitRow, status: original });
+    h.executor['awaitStore'].get = async () => ({ ...h.awaitRow, status: original }) as ConductorAwait;
     h.awaitRow.status = 'resolved';
     await assert.rejects(h.executor.resolveAwait('aw1', 'alice', {}), /not pending/);
     assert.deepEqual(h.recordedResponses, []);
