@@ -4039,6 +4039,9 @@ async function main(): Promise<void> {
   // changed server) and `shutdownBuilder` (which must terminate the pooled
   // stdio children) can both reach it. Stays `undefined` when chat is disabled.
   let runtimeMcpManager: McpManager | undefined;
+  // #2903 — the administrator router's own MCP pool (Discover, test-call,
+  // Re-scan), closed by `shutdownBuilder` like the runtime pool.
+  let closeAdminMcpPool: (() => Promise<void>) | undefined;
 
   // Plugin code scanning (issue #453) — SkillSpector sidecar behind the
   // PluginScanner seam. Requires the Postgres graph backend for the verdict
@@ -6701,6 +6704,9 @@ async function main(): Promise<void> {
     createAgentBuilderRouter({
       mcpOAuthCallbackRouter,
       markKernelBuilt,
+      onShutdownCloseMcp: (closeAll) => {
+        closeAdminMcpPool = closeAll;
+      },
       // ADR-0389 item 12 — a binding gives the people of the chat the agent there.
       roomAccess: () => roomAccess,
       // ADR-0384 — `agent.team` in the graph.
@@ -9530,10 +9536,16 @@ async function main(): Promise<void> {
       await builderBuildQueue.drain(1_500).catch(() => {
         // best-effort
       });
-      await previewCache.closeAll();
       // Issue #563 — terminate pooled MCP connections; for stdio servers those
-      // are child processes that would otherwise outlive the kernel.
-      await runtimeMcpManager?.closeAll();
+      // are child processes that would otherwise outlive the kernel. #2903 —
+      // the runtime pool, the admin router's pool and the preview cache close
+      // side by side: a runtime connection still being set up must not hold
+      // the other closes past the shutdown deadline.
+      await Promise.allSettled([
+        previewCache.closeAll(),
+        runtimeMcpManager?.closeAll(),
+        closeAdminMcpPool?.(),
+      ]);
       previewSecretBuffer.clear();
       // Wake any pending ask_user_choice promises so the turns waiting
       // on them resolve before we close the DB.
