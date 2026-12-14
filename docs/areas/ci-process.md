@@ -101,8 +101,8 @@ dev-tooling patches and minors grouped, and named majors held with reasons in `.
 2026-11-23 until 2027-02-21 (inbound Bot Framework requests never reach the affected array schemas).
 *Source: ADR 0151.*
 
-<a id="cip-15"></a>**CIP-15** — In a run that audits (a pin-only run skips every step of the leg, upload included), each
-audit leg runs `.github/scripts/audit-scope.test.mjs` and `.github/scripts/audit-gate.test.mjs` before it audits, and
+<a id="cip-15"></a>**CIP-15** — In a run that audits (a pin-only run skips audit and upload and fails the leg
+unless the pin build succeeded), each audit leg runs `.github/scripts/audit-scope.test.mjs` and `.github/scripts/audit-gate.test.mjs` before it audits, and
 always archives those of `audit-report.json`, `audit-stderr.log`, `audit-prod.json` and `audit-prod-stderr.log` that
 exist (the production pair only when the full tree has findings) as the workflow artifact `npm-audit-<dir>`.
 `audit-gate.mjs` judges dates in UTC: an exception whose `reviewed` date is ahead of today in UTC is malformed and fails

@@ -129,10 +129,11 @@ per stdio child.
 substituted into each argument afterwards (`stdioArgvFromRow` → `McpServerConfig.argv`): a value with spaces, quotes
 or shell characters stays one argument and cannot add, remove or split arguments, an argument only the substitution
 left empty is dropped, and the transport spawns `argv` without splitting again. A value in its own argument is still
-read by the server as what it says (a leading `-` is an option). Secret values live in the Vault and are passed only as
-environment variables; `argv` substitutes whatever the stored `config` holds, so a field turned secret by a request
-without a new `config` keeps its old plain value there, and that value still reaches `argv`. When the config environment cannot be
-resolved (a Vault or database error) no process is started (`config_env_unavailable`); a child already running keeps its environment.
+read by the server as what it says (a leading `-` is an option). Only values sent as `secrets` go to the Vault and
+are passed only as environment variables; `argv` substitutes whatever the stored `config` holds, unfiltered, so a
+secret-declared field sent in `config`, or one turned secret without a new `config`, reaches `argv`. When the config
+environment cannot be resolved (a Vault or database error) no process is started (`config_env_unavailable`); a child
+already running keeps its environment.
 *Source: ADR 0211; ADR 0402.*
 
 <a id="mcp-21"></a>**MCP-21** — A key of a stdio config field is a portable variable name `[A-Za-z_][A-Za-z0-9_]*`

@@ -34,8 +34,9 @@ is set. It changes neither `status` nor the HTTP code.
 (default `byte5ai/idaria`) and sends `IDARIA_RELEASE_TOKEN`, when set, as a bearer token. A request times out after
 8 s; a success is cached 30 minutes. A failed lookup never fails `GET /api/v1/admin/update/status`: it serves the last
 good answer (`latest: null` before the first success since start) flagged `stale` with `error`, and is not retried
-before a backoff of 1 minute doubling to 5 minutes, or the time GitHub names in `retry-after` or `x-ratelimit-reset`
-on a 403 or 429 (at most 1 hour). `?refresh=true` ("Check now") skips cache and backoff.
+before a backoff of 1 minute doubling to 5 minutes, or, if longer, the wait GitHub names on a 403 or 429 (at most
+1 hour): `retry-after`, else `x-ratelimit-reset` only with `x-ratelimit-remaining: 0`. `?refresh=true`
+("Check now") skips cache and backoff.
 *Source: ADR 0156.*
 
 ## The self-update control network

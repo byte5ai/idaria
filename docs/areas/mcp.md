@@ -96,7 +96,8 @@ nothing is pruned: Discover answers `409 mcp_tool_list_empty` (with `serverId`),
 failure. The periodic re-scan covers every enabled server every `MCP_RESCAN_INTERVAL_MS` (default 21 600 000, 6 h;
 read from the process environment, not the config schema, so `0` or a blank value switches it off; only with a
 database pool) and then reloads the agent runtimes. Every re-scan stamps `lastScanAt` and `lastScanError` (secrets
-redacted) per server, best effort, except for an empty list, which keeps the previous stamp.
+redacted) per server, best effort, except for an empty list after a non-empty one, which keeps the previous
+stamp.
 `GET /api/v1/admin/mcp-servers` returns both per server and, beside `stdioIsolated`, `stdioEnabled` (the value of
 `MCP_STDIO_ENABLED`).
 *Source: #1916, #1917 (no ADR).*
