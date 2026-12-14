@@ -22,10 +22,11 @@
 // providers while it activates, so the real owner holds its type before any
 // event flows.
 //
-// Scope, deliberately narrow: the moderator surfaces and the membership
-// event, and (ADR 0452) routes, routers and sockets, which register under the
-// plugin's own id only. Turn handling and the older provider registries keep
-// their existing contract; they have their own ownership rules.
+// Scope: the moderator surfaces and the membership event; (ADR 0452) routes,
+// routers and sockets, which register under the plugin's own id only; and
+// turn handling (ADR-0409): `handleTurnStream` refuses a sender or a stated
+// origin of a channel type another plugin holds and an API-key sender. The
+// older provider registries keep their own ownership rules.
 
 import type {
   AgentIdentityProvider,

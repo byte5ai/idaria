@@ -3901,7 +3901,7 @@ Eintrag (409 `invalid_field`, wenn er nicht genau einen Eintrag ergibt);
 Grund `legacy_entry`. `revert` hebt auch „rejected"/„kept masked" auf.
 Posture: `fields_needing_clarification` (inkl. `confirmed_conflict`),
 `fields_suggested_open`, `fields_confirmed_conflict`. Web-UI:
-`/admin/privacy-fields` (Quelle + Scope je Feld, Vorschau mit Hinweis „nur
+`/privacy/fields` (Quelle + Scope je Feld, Vorschau mit Hinweis „nur
 für Admins, wird protokolliert"), `?view=legacy` (Alt-Einträge umwandeln),
 `FieldClassificationBanner`, Nav-Badge, Audit-Filter
 `privacy.field_preview`. `parseLlmJson` liegt in plugin-api. Offen (§13):
@@ -7509,7 +7509,7 @@ oder `IDARIA_PRIVACY_FORCE_SHIELDED`) verweigern beide Memory-Namespacer
 `buildAgentRuntime` über `MemoryBinder`), weil die Transkripte echte Werte
 tragen. `privacyPolicy.ts` (`isPrivacyForceShielded`) liefert die Policy für
 den Fail-Closed-Turn (`AgentRuntime.shieldRequiredButMissing` vor dem
-Screening-Gate in `runTurnCore`/`chatStream`, `CliChatAgent.refusedByPolicy`).
+Screening-Gate in `runTurnCore`/`chatStream`; im CLI-Turn `CapturedTurnContext.refused`).
 Abgeleitetes: `excludeUnprotected` auf MK-, Excerpt- und Plan-Suche
 (plugin-api 1.39.0), in beiden Backends über Property-Stempel oder
 `DERIVED_FROM`/`PLAN_OF` auf eine `unprotected`-Turn; Stempel setzen die
@@ -7631,6 +7631,15 @@ Setup-Felder, nicht mehr die Env.
 | `FACT_CHECK_AMOUNT_TOLERANCE` / `fact_check_amount_tolerance` | Absolute Toleranz für Betrags- und Summenvergleiche in der Einheit des Felds (`0.01` = ein Cent bzw. 0,01 Urlaubstage, nicht 1 %), Default `0.01` (#1564). |
 | `FACT_CHECK_MAX_RETRIES` / `fact_check_max_retries` | Correction-Retry nach einem Widerspruch in `enforce`, auf `chat()` (`/api/chat`, Scheduler, Conductor) und im Stream (nicht bei Canvas-Turns); `0` schaltet ihn ab, und hinter dem Shield entfällt er, wenn die Maskierung den Correction-Hint verändern würde. Default `1`; jeder Wert ab `1` führt genau einen Retry aus (`2` wird angenommen, wirkt wie `1`, #1564). Der Retry führt keinen aufgezeichneten externen Call erneut aus, er spielt ihn aus dem Replay-Ledger zurück; nur ein Helfer, der hinter dem Shield Daten interniert oder ein Bypass-Tool gelesen hat, läuft neu, seine eigenen Calls wieder aus dem Ledger (§3 und Security §7c). |
 | `FACT_CHECK_RESAMPLE_ON_BORDERLINE` / `fact_check_resample_on_borderline` | `false` schaltet in `enforce` die zweite Stichprobe für Grenzfall-Antworten ab (nur `chat()`); jeder andere Wert lässt sie an. Default `true`. Die Stichprobe führt, wie der Retry, keinen aufgezeichneten externen Call erneut aus. Wie alle `FACT_CHECK_*` nur beim ersten Boot übernommen. |
+
+### Injektive Scope-Keys (`IDARIA_INJECTIVE_SCOPE_KEYS`, MEM-36)
+
+`IDARIA_INJECTIVE_SCOPE_KEYS=1` gibt jedem Chat-Scope einen injektiven Graph-Key
+(`scopeGraphKey`: ein Scope, den das Bereinigen ändern würde, bekommt einen SHA-256-Suffix);
+ungesetzt (Default) bleibt der verlustbehaftete Key, bei dem sich etwa `teams::c1`, `teams:c1`
+und `teams-c1` eine Partition teilen. Gelesen in `sessionLogger.ts`, nicht im zod-Schema.
+Umschalten verwaist jede verlustbehaftete Partition (ihr Recall ist weg): auf einer laufenden
+Instanz eine Migration, kein Schalter.
 
 ### `kernel/config.ts` — alle Env-Variablen mit zod-Schema
 

@@ -2019,8 +2019,8 @@ export interface TurnIngest {
   iterations?: number;
   entityRefs: EntityRef[];
   /**
-   * Stable identifier of the human behind the turn (Teams AAD object id,
-   * HTTP `x-user-id` header, …). Stored on the Session + Turn nodes so the
+   * Stable identifier of the human behind the turn (Teams AAD object id; for
+   * HTTP the user of the kernel's session record, never a request header). Stored on the Session + Turn nodes so the
    * dev UI and later cross-session recall can filter to one user's history.
    * Optional — legacy ingests without identity stay NULL-scoped.
    */

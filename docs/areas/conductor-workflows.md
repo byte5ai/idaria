@@ -86,8 +86,7 @@ refused (publish `invalid_workflow_trigger`; at run time left out and logged). A
 allowed for a source run with a label record (the follow-up inherits its labels, [CON-30](conductor-labels.md#con-30)); for
 a source run without one it is refused at run time against the version that run ran on. A mapped value must carry no
 personal data (the administrator's contract; the kernel checks shape and size); person fields of typed results are not in the
-context and cannot be mapped. `filter` may test any path, agent output included; it reads, it does not copy. Known
-deviation: see [#2891](https://github.com/byte5ai/idaria/issues/2891). Accepted: a filter leaks one bit per ending run; a `pass` value is as clean as the
+context and cannot be mapped. `filter` may test any path, agent output included; it reads, it does not copy. The workflow builder's prompt says the same. Accepted: a filter leaks one bit per ending run; a `pass` value is as clean as the
 administrator's mapping (reached only by retention and the user purge); the kernel does not check action output that echoes
 agent output.
 *Source: ADR 0435; ADR 0438 (item 4).*

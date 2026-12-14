@@ -45,7 +45,7 @@ tree across accounts and keys; agents created before migration 0099 stay `off` u
 every other one gaining a 16-hex SHA-256 digest of the raw string, as does a scope shaped like a digest key or literally
 `unscoped`) is used only when `IDARIA_INJECTIVE_SCOPE_KEYS=1`; switching orphans every lossy partition, so flipping the
 default is a migration. `formatSessionScope` is not injective across kinds, so every store that persists a scope keeps the
-kind beside it (attachment bindings store `scope_kind` and `scope_ref` apart). Known deviation: see [#2877](https://github.com/byte5ai/idaria/issues/2877).
+kind beside it (attachment bindings store `scope_kind` and `scope_ref` apart). The flag is documented in `.env.example`.
 Accepted: with the default key `teams::c1`, `teams:c1` and `teams-c1` share one partition, as do scopes differing only
 in case or beyond 80 characters.
 *Source: ADR 0162.*

@@ -3115,9 +3115,6 @@ came in:
 | Chat turn (`AgentRuntime`, privacy provider installed) | The turn's handle, inherited through `turnContext` | Withheld or redacted at every seam, receipted |
 | Public MCP endpoint (`/api/v1/mcp`) | The call's fail-closed gate, as its nested handle `forNestedCalls()` | Withheld for the helper's model (the gate redacts nothing); the API caller gets a masked result, a dispatcher notice for a throw, or a refusal for a returned `Error:` text |
 | Loopback MCP for the subscription CLI | The CLI turn's own handle (ADR-0195); a CLI helper in a shielded turn inherits the caller's through `turnContext` | Withheld or redacted at every seam, receipted |
-
-| Public MCP endpoint (`/api/v1/mcp`) | The call's fail-closed gate, as its nested handle `forNestedCalls()` | Withheld for the helper's model (the gate redacts nothing); the API caller gets a masked result, a dispatcher notice for a throw, or a generic `isError` result without the tool's text for a returned `Error:` text (ADR-0212) |
-| Loopback MCP for the subscription CLI | None (§3a, #1087) | Raw — see Residuals |
 | Any path without a privacy provider | None | Raw (parity) |
 
 On the public endpoint the gate's nested handle interns a helper's inner
@@ -3261,10 +3258,10 @@ finalized.
   with the datasets the helper interned. On the interned path a Connect
   block inside a paraphrased answer does not reach the final answer the chat
   UI scans for it.
-- Two server-side sinks read the raw result before the seam:
-  `captureRawToolResult` (routine templates) and the MCP → Knowledge-Graph
-  ingest (#459), which stores a value-free byte count for a non-JSON error
-  unless the server is bypassed.
+- `captureRawToolResult` (routine templates) reads the raw result before the
+  seam, as does a bypassed tool's returned error (parity, above). The MCP →
+  Knowledge-Graph ingest (#459) stores only a delivered result: a failed call
+  or a guarded control-flow result is never stored (#1934).
 - The run-trace `error` channel for turn-level failures is outside this policy.
 - One helper failure can produce two receipt entries, one from the
   helper's seam and one from the parent's.
@@ -4028,7 +4025,7 @@ scoped entry (and tool names `^[a-z0-9_.-]+$`, never a tool literally named
 characters, `\p{Cf}`) are recorded (guard and kernel); `configEntryOf` refuses
 anything else (409 `invalid_field`) — a key like `x\n*:partner_id` can never
 add a second entry. An admin confirms on
-`/admin/privacy-fields`, which appends exactly the scoped entry under a
+`/privacy/fields`, which appends exactly the scoped entry under a
 per-plugin lock and writes an audit row; until then the field stays masked.
 A field covered only by a legacy entry shows as confirmed with the note
 "legacy, applies to all models"; revert refuses it (409 `covered_by_legacy`)

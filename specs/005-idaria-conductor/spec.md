@@ -500,9 +500,14 @@ all present and ordered.
 - **FR-008**: The system MUST support, as start triggers, at minimum: manual
   (UI/API), cron (reusing `scheduleWorker`/`agent_schedules`), inbound channel message,
   an Agent-invoked `start_workflow` tool, an external webhook, and workflow→workflow.
+  *Status (CON-28):* inbound channel messages are met through `event` triggers on the
+  channel's event, and workflow→workflow is met; an agent `start_workflow` tool is not
+  built, on purpose.
 - **FR-009**: A trigger that fires for a disabled or non-existent workflow MUST start no
   run and MUST be logged — never silently dropped.
-  Conductor evaluates cron in the schedule's stored IANA zone (UTC for a new expression).
+  Conductor evaluates cron in the schedule's stored IANA zone: the trigger's declared zone,
+  UTC when it declares none; a reconcile overwrites a stored zone only when the trigger
+  declares one (CON-16).
   A missed start slot expires at the end of its minute. The next successful poll logs
   the missed interval, with matching occurrences counted within the most recent 24 hours.
   The emit response reports matching disabled workflows in `suppressed`.
