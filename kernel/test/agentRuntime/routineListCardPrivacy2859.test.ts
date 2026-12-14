@@ -14,6 +14,8 @@ import { NativeToolRegistry, type ChatStreamEvent } from '../../packages/harness
 import type { PendingRoutineList } from '../../packages/harness-channel-sdk/src/chatAgent.js';
 import { createPrivacyShieldService } from '../../packages/harness-plugin-privacy-shield/src/index.js';
 import { AgentRuntime } from '../_helpers/kernelBuiltHoldersSrc.js';
+import { runWithSeededDiscretion } from '../_helpers/kernelBootHandlesSrc.js';
+import { readersOf, unionLabels } from '../../packages/harness-agent-runtime/src/discretion/labels.js';
 
 const PROMPT = 'Schick Erika Mustermann jeden Morgen den Bericht';
 const ROUTINE = {
@@ -56,13 +58,18 @@ function textResponse(): LlmResponse {
   } as unknown as LlmResponse;
 }
 
-/** Step 1 calls `manage_routine list`, step 2 answers; every request is kept. */
-function scriptedProvider(requests: string[]): LlmProvider {
+/**
+ * Step 1 calls `manage_routine list`, step 2 answers; every request is kept.
+ * `failAt` makes that step's model call throw (a degraded turn).
+ */
+function scriptedProvider(requests: string[], script?: { failAt?: number; steps?: Array<'tool' | 'text'> }): LlmProvider {
   let step = 0;
   const next = (req: LlmRequest): LlmResponse => {
     requests.push(JSON.stringify(req.messages));
     step += 1;
-    return step === 1 ? toolCallResponse() : textResponse();
+    if (script?.failAt === step) throw new Error('model unreachable');
+    const kind = script?.steps?.[step - 1] ?? (step === 1 ? 'tool' : 'text');
+    return kind === 'tool' ? toolCallResponse() : textResponse();
   };
   return {
     id: 'anthropic',
@@ -87,7 +94,10 @@ function scriptedProvider(requests: string[]): LlmProvider {
   } as unknown as LlmProvider;
 }
 
-function setup(withShield: boolean): { agentRuntime: AgentRuntime; requests: string[] } {
+function setup(
+  withShield: boolean,
+  script?: Parameters<typeof scriptedProvider>[1],
+): { agentRuntime: AgentRuntime; requests: string[] } {
   const registry = new NativeToolRegistry();
   registry.register('manage_routine', {
     handler: () => Promise.resolve(LIST_RESULT),
@@ -99,7 +109,8 @@ function setup(withShield: boolean): { agentRuntime: AgentRuntime; requests: str
   });
   const requests: string[] = [];
   const agentRuntime = new AgentRuntime({
-    provider: scriptedProvider(requests),
+    provider: scriptedProvider(requests, script),
+    agentId: 'routines-2859',
     model: 'test',
     maxTokens: 1024,
     maxToolIterations: 3,
@@ -151,5 +162,37 @@ describe('#2859 — routine-list card under a privacy handle', () => {
     const result = await agentRuntime.runTurn({ userMessage: 'Zeig meine Routinen', sessionScope: 's-2859-3' });
 
     assert.deepEqual(result.pendingRoutineList?.routines, [ROUTINE]);
+  });
+});
+
+describe('#3027 — the routine-list card stays in its own turn and its own room', () => {
+  it('a turn that failed after listing routines leaves no card for the next turn', async () => {
+    // Turn 1: list (step 1), then the model call fails (step 2). Turn 2: text (step 3).
+    const { agentRuntime } = setup(true, { failAt: 2, steps: ['tool', 'text', 'text'] });
+
+    await agentRuntime.runTurn({ userMessage: 'Zeig meine Routinen', sessionScope: 's-3027-1' }).catch(() => undefined);
+    const next = await agentRuntime.runTurn({ userMessage: 'Danke', sessionScope: 's-3027-2' });
+
+    assert.equal(next.pendingRoutineList, undefined, "another turn received the failed turn's routine card");
+  });
+
+  it('a room where someone may not know personal fields gets no card', async () => {
+    const seed = (fieldClasses: string[]) => ({
+      agentSlug: 'routines-2859',
+      contextKey: 'web:room-3027',
+      readers: readersOf(['a']),
+      labels: unionLabels([]),
+      fieldClasses,
+    });
+
+    const withheld = await runWithSeededDiscretion(seed([]), () =>
+      setup(true).agentRuntime.runTurn({ userMessage: 'Zeig meine Routinen', sessionScope: 's-3027-3' }),
+    );
+    assert.equal(withheld.pendingRoutineList, undefined, 'the routine prompts reached a room without the right');
+
+    const entitled = await runWithSeededDiscretion(seed(['personal']), () =>
+      setup(true).agentRuntime.runTurn({ userMessage: 'Zeig meine Routinen', sessionScope: 's-3027-4' }),
+    );
+    assert.deepEqual(entitled.pendingRoutineList?.routines, [ROUTINE], 'control: an entitled room keeps the card');
   });
 });
