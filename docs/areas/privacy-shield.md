@@ -100,7 +100,7 @@ CPU, the image defaulting to the FP32 export; the model is baked in at build, pi
 `HF_HUB_OFFLINE=1`; the compose overlay publishes no ports; it is stateless and logs lengths, counts and durations, never
 text; its default ONNX file is `onnx/model.onnx`, as the image ships. The kernel always asks for the labels
 `person,address`; the sidecar accepts only a subset of its configured `DETECTOR_LABELS` (default `person,address`) and
-answers 400 to any other label. `POST /detect`
+answers 400 to any other label; a `DETECTOR_LABELS` without both kernel labels refuses to start (no `/health`). `POST /detect`
 answers scored spans or a non-200 (`{ok:false}`), never a half-result; any non-200, `ok:false`, malformed or non-JSON
 answer is a detector failure. Offsets are code points, converted to UTF-16, and a slice that does not equal the returned
 text is a failure. Inference is single-flight; `X-PII-Priority: interactive|background` picks the queue (a turn's

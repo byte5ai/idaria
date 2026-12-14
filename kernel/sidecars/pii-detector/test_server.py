@@ -199,6 +199,20 @@ class ValidateRequestTests(unittest.TestCase):
                 self.assertNotIn("organization", str(ctx.exception))
                 self.assertNotIn("email", str(ctx.exception))
 
+    def test_label_config_must_cover_the_kernel_request(self):
+        # #2853 — the kernel always sends person,address; a configured set
+        # without one of them would answer every request 400 while healthy.
+        self.assertIsNone(server.label_config_problem(["person", "address"]))
+        self.assertIsNone(server.label_config_problem(["person", "address", "location"]))
+        for labels in (["person"], ["address"], ["organization"]):
+            with self.subTest(labels=labels):
+                self.assertIsNotNone(server.label_config_problem(labels))
+
+    def test_default_label_config_serves_the_kernel(self):
+        if "DETECTOR_LABELS" in os.environ:
+            self.skipTest("DETECTOR_LABELS is set in the environment")
+        self.assertIsNone(server.label_config_problem())
+
     def test_default_onnx_model_is_the_fp32_export(self):
         # #2853 — the Dockerfile ships `onnx/model.onnx`; the quantized export
         # scores noise on CPUs without VNNI.

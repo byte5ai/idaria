@@ -36,7 +36,10 @@ counts, and durations.
   - Defaults when omitted: `labels = ["person", "address"]` (env
     `DETECTOR_LABELS`, comma-separated), `threshold = 0.5` (env
     `DETECTOR_THRESHOLD`). `labels` sent by a caller must be a subset of that
-    set; any other label answers 400.
+    set; any other label answers 400. The kernel always sends
+    `person,address`, so a `DETECTOR_LABELS` without both refuses to start
+    (exit 4, before the model loads) rather than report healthy and answer
+    every kernel request 400.
   - Any error (bad body, oversized body, model failure, overload) → non-200
     with `{"ok": false, "error": str}`. Never a 200 with a half-result.
 

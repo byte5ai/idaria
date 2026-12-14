@@ -74,6 +74,27 @@ DEFAULT_LABELS = [
 ]
 DEFAULT_THRESHOLD = float(os.environ.get("DETECTOR_THRESHOLD", "0.5"))
 
+# The labels the kernel sends with every /detect (`c1Detector.ts`). Since
+# #2853 a caller may only narrow DEFAULT_LABELS, so a DETECTOR_LABELS without
+# one of these would answer every kernel request 400 while /health says ok;
+# the sidecar refuses to start instead (see `label_config_problem`).
+KERNEL_LABELS = ("person", "address")
+
+
+def label_config_problem(labels=None):
+    """Why the configured label set cannot serve the kernel, or None.
+
+    Text-free: names only label names, never request content.
+    """
+    labels = DEFAULT_LABELS if labels is None else labels
+    missing = [label for label in KERNEL_LABELS if label not in labels]
+    if missing:
+        return (
+            f"DETECTOR_LABELS={','.join(labels)} lacks {','.join(missing)}, "
+            f"which the kernel requests on every call"
+        )
+    return None
+
 # GLiNER's encoder truncates at 384 tokens; ~250 words per window with a
 # 30-word overlap keeps every entity fully inside at least one window.
 CHUNK_MAX_WORDS = int(os.environ.get("CHUNK_MAX_WORDS", "250"))
@@ -536,6 +557,12 @@ def build_server():
 
 
 if __name__ == "__main__":
+    _label_problem = label_config_problem()
+    if _label_problem is not None:
+        # Before the model loads and before /health can answer: a sidecar that
+        # would refuse every kernel request must not look healthy.
+        print(f"[pii-detector] CONFIG REFUSED ({_label_problem}).", flush=True)
+        raise SystemExit(4)
     print(
         f"[pii-detector] loading {MODEL_ID}@{MODEL_REVISION[:12]} "
         f"(backend={DETECTOR_BACKEND}) ...",
