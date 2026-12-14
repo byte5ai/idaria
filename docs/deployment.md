@@ -81,17 +81,30 @@ To run agents on a subscription instead of an API key, add the CLI yourself:
 
 - **In the admin UI (recommended):** open **System → LLM access** (`/system/llm`), pick the
   subscription CLI and install it. The kernel runs `npm install` from the public npm
-  registry into `CLI_TOOLS_DIR` (default `<PLATFORM_DATA_DIR>/cli-tools`, on the
-  persisted `/data` volume), so the install survives restarts and updates. It
-  takes the latest version unless a version is given
-  (`POST /api/v1/admin/cli-backends/claude-cli/install` with `{ "version": "2.1.312" }`
-  pins the version the image used to bundle). Then sign in on the same page.
-- **A derived image:** build the kernel image yourself with the switch on, which
-  installs the pinned `CLAUDE_CODE_VERSION`:
+  registry into `CLI_TOOLS_DIR` (default `<PLATFORM_DATA_DIR>/cli-tools`). The shipped
+  Compose, Render and Fly configs set `PLATFORM_DATA_DIR=/data`, so the install lands on the
+  persisted volume and survives restarts and updates; on your own host set
+  `PLATFORM_DATA_DIR=/data` or point `CLI_TOOLS_DIR` at a persistent mount, or the install
+  goes with the container. It takes the latest version unless a version is given
+  (`POST /api/v1/admin/cli-backends/claude/install` with `{ "version": "2.1.312" }`
+  pins the version the image used to bundle). Then sign in on the same page; the in-app
+  sign-in supports Claude only (Codex and Gemini can be installed but not signed in there).
+- **A derived image:** check out the release you run, then build the kernel image with the
+  switch on, which installs the pinned `CLAUDE_CODE_VERSION`:
 
   ```bash
+  git checkout vX.Y.Z
   docker build --build-arg INSTALL_SUBSCRIPTION_CLIS=true \
     --build-arg IDARIA_VERSION=vX.Y.Z -t my-idaria-middleware:vX.Y.Z .
+  ```
+
+  With Compose, point the `middleware` service at it in a `docker-compose.override.yaml`
+  next to `docker-compose.yaml`, then run `docker compose up -d middleware`:
+
+  ```yaml
+  services:
+    middleware:
+      image: my-idaria-middleware:vX.Y.Z
   ```
 
   Check the vendor's licence terms before you push such an image anywhere others
