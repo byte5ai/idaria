@@ -23,7 +23,9 @@ import { ConfigStore, ConfigValidationError } from '../packages/harness-agent-ru
 import { applyCoreMigrations } from '../packages/harness-agent-runtime/src/registry/migrator.js';
 import { AgentTeamStore } from '../src/agentTeams/agentTeamStore.js';
 import { PostgresDirectMessageGrantStore } from '../src/channels/adminDirectSend/grantStore.js';
+import { DiscretionStore } from '../src/discretion/discretionStore.js';
 import { ExecutionScopeStore } from '../src/execution/scopeStore.js';
+import { createAdminConsultationRouter } from '../src/routes/adminConsultation.js';
 import { transactionRunner, withTransaction } from '../src/platform/transaction.js';
 import { createAdminTriggersRouter } from '../src/routes/adminTriggers.js';
 import { RecipientProfileStore } from '../src/triggers/proactiveGate.js';
@@ -149,6 +151,41 @@ describe('agent administration stores in one step (pg, ADR 0481)', { skip: !pgAv
       await store.setKillSwitch({ level: 'instance', reason: 'incident', setBy: 'op' }, tx);
     });
     assert.deepEqual(await store.listKillSwitches(), []);
+  });
+
+  it('a readership written in a step is in the snapshot when the answer arrives', async () => {
+    const discretion = new DiscretionStore(pool);
+    await discretion.declarationOf('odoo'); // loads the snapshot
+    const app = express();
+    app.use(signedInAs());
+    app.use(express.json());
+    app.use(
+      createAdminConsultationRouter({
+        getConfigStore: () => config,
+        consultationStore: {} as never,
+        discretionStore: discretion,
+        refreshBroker: async () => undefined,
+        recordAudit: async (_entry, tx) => {
+          assert.ok(tx, 'the audit row is written inside the step');
+        },
+        transaction: transactionRunner(pool),
+      }),
+    );
+    const server = app.listen(0);
+    try {
+      const url = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/discretion/readerships/odoo`;
+      const put = await fetch(url, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ sensitivity: 'restricted', readers: { kind: 'set', ids: ['anna'] } }),
+      });
+      assert.equal(put.status, 200);
+      assert.equal((await discretion.declarationOf('odoo'))?.sensitivity, 'restricted');
+      assert.equal((await fetch(url, { method: 'DELETE' })).status, 200);
+      assert.equal(await discretion.declarationOf('odoo'), undefined);
+    } finally {
+      server.close();
+    }
   });
 
   describe('triggers router', () => {

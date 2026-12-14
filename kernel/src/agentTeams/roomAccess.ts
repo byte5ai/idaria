@@ -185,6 +185,13 @@ function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
 const roomsOf = (place: RoomAccessPlaceRef): string[] =>
   [...new Set([place.scopeId, place.chatId].filter((id): id is string => !!id))];
 
+/**
+ * ADR 0481 — the index reload of a change made in a caller's step. It starts
+ * when that step commits (nothing when it rolls back); the caller awaits it
+ * before it answers.
+ */
+export type AfterCommitReload = () => Promise<void>;
+
 export class RoomAccess {
   constructor(private readonly deps: RoomAccessDeps) {}
 
@@ -233,7 +240,7 @@ export class RoomAccess {
   ): Promise<RoomAccessResult> {
     // Outside Postgres: before the step.
     const roster = await this.readRoster(place, agent);
-    return this.adminStep(undefined, async (tx) => {
+    return this.adminStep(async (tx) => {
       if (!roster.ok) {
         const result: RoomAccessResult = { outcome: 'roster_unavailable', detail: roster.detail, covered: 0, notCovered: 0, uncovered: [] };
         await this.deps.presence.note(place.channelType, place.chatId, agent.id, result, tx);
@@ -246,7 +253,7 @@ export class RoomAccess {
 
   /** Item 10: the administrator takes the access back for everyone in the room. */
   async revoke(place: RoomAccessPlaceRef, agent: RoomAccessAgent, actor: AuditActor): Promise<readonly RoomAccessRow[]> {
-    return this.adminStep(undefined, async (tx) => {
+    return this.adminStep(async (tx) => {
       const ended = await this.deps.store.endIn(
         { channelType: place.channelType, rooms: [place.chatId] },
         agent.id,
@@ -283,7 +290,7 @@ export class RoomAccess {
     const roster = await this.readRoster(place, agent, { orDefaultIdentity: true });
     if (!roster.ok) return refuse('roster_unavailable', roster.detail);
     // ADR 0481 — the roster was read above; covering it is one step.
-    const result = await this.adminStep(undefined, async (tx) => ({
+    const result = await this.adminStep(async (tx) => ({
       value: await this.coverRoster(place, agent, roster.people, admin, 'bound', actor, tx),
       changed: true,
     }));
@@ -295,8 +302,18 @@ export class RoomAccess {
    * `tx` = the step of the binding change it belongs to (ADR 0481): the rows
    * and their audit row commit with it, the index reload follows the commit.
    */
-  async onUnbound(channelType: string, chatId: string, agentId: string, actor: AuditActor, tx?: Transaction): Promise<void> {
-    await this.adminStep(tx, async (step) => {
+  /**
+   * With `tx` (the binding change's step) the index reloads once that step
+   * has committed; the answer lets the caller await that reload.
+   */
+  async onUnbound(
+    channelType: string,
+    chatId: string,
+    agentId: string,
+    actor: AuditActor,
+    tx?: Transaction,
+  ): Promise<AfterCommitReload | undefined> {
+    const end = async (step: Transaction | undefined): Promise<{ value: undefined; changed: boolean }> => {
       const ended = await this.deps.store.endIn({ channelType, rooms: [chatId] }, agentId, UNBOUND, undefined, 'binding', step);
       if (ended.length === 0) return { value: undefined, changed: false };
       const agent = this.deps.agentById(agentId) ?? { id: agentId, slug: agentId };
@@ -306,7 +323,19 @@ export class RoomAccess {
         ...this.principals(ended.map((row) => row.principal)),
       }, step);
       return { value: undefined, changed: true };
+    };
+    if (!tx) {
+      await this.adminStep(end);
+      return undefined;
+    }
+    // The caller's step: the reload starts at its commit; the caller awaits it.
+    const { changed } = await end(tx);
+    if (!changed) return undefined;
+    let reload: Promise<void> | undefined;
+    tx.afterCommit(() => {
+      reload = this.changed();
     });
+    return () => reload ?? Promise.resolve();
   }
 
   /** Item 8: the agent's bot left these rooms (reported, or removed by the kernel). */
@@ -599,19 +628,13 @@ export class RoomAccess {
   }
 
   /**
-   * ADR 0481 — run an administrator's change as one step: in `outer` when the
-   * caller hands its step in, else in a transaction of its own (when wired).
-   * The index reload runs after the commit, when `work` says rows changed.
+   * ADR 0481 — run an administrator's change as one step of its own (when
+   * wired). The index reload runs after the commit, when `work` says rows
+   * changed, and is awaited before the caller answers.
    */
   private async adminStep<T>(
-    outer: Transaction | undefined,
     work: (tx: Transaction | undefined) => Promise<{ value: T; changed: boolean }>,
   ): Promise<T> {
-    if (outer) {
-      const { value, changed } = await work(outer);
-      if (changed) outer.afterCommit(() => void this.changed());
-      return value;
-    }
     const run = this.deps.transaction;
     const { value, changed } = run ? await run((tx) => work(tx)) : await work(undefined);
     if (changed) await this.changed();

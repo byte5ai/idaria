@@ -39,7 +39,10 @@ export interface AdminConsultationRouterOptions {
     ConsultationStore,
     'getSwitches' | 'setSwitches' | 'listGrantsOf' | 'upsertGrant' | 'deleteGrant'
   >;
-  readonly discretionStore: Pick<DiscretionStore, 'listReaderships' | 'upsertReadership' | 'deleteReadership'>;
+  readonly discretionStore: Pick<
+    DiscretionStore,
+    'listReaderships' | 'upsertReadership' | 'deleteReadership' | 'refreshReaderships'
+  >;
   /** Re-read the broker's offering snapshot after a change. */
   readonly refreshBroker: () => Promise<void>;
   /** `tx` = the step the audit row commits with (ADR 0481); a failure must throw. */
@@ -108,6 +111,15 @@ export function createAdminConsultationRouter(options: AdminConsultationRouterOp
   const recordAudit = async (entry: AuditEntryInput, tx: Transaction | undefined): Promise<void> => {
     if (options.recordAudit) await options.recordAudit(entry, tx);
     else console.warn(`[security-audit] ${entry.action} ${entry.target}`);
+  };
+
+  /**
+   * ADR 0481 — a readership written in a step is not in the store's snapshot
+   * yet: refresh it after the commit and before the answer (without a step
+   * the store's write refreshed it already).
+   */
+  const refreshReaderships = async (): Promise<void> => {
+    if (options.transaction) await options.discretionStore.refreshReaderships();
   };
 
   const refresh = async (): Promise<void> => {
@@ -348,7 +360,7 @@ export function createAdminConsultationRouter(options: AdminConsultationRouterOp
       const body = ReadershipSchema.parse(req.body);
       const actor = auditActorFromRequest(req);
       // ADR 0481 — the row and its audit row: one step; the store's
-      // snapshot is refreshed after the commit.
+      // snapshot is refreshed after the commit, before the answer.
       const row = await step(async (tx) => {
         const before = (await options.discretionStore.listReaderships(tx)).find((r) => r.integration === integration);
         const written = await options.discretionStore.upsertReadership(
@@ -368,6 +380,7 @@ export function createAdminConsultationRouter(options: AdminConsultationRouterOp
         }, tx);
         return written;
       });
+      await refreshReaderships();
       res.json({ integration, ...row.declaration });
     } catch (err) {
       fail(res, err);
@@ -398,6 +411,7 @@ export function createAdminConsultationRouter(options: AdminConsultationRouterOp
         res.status(404).json({ error: 'not_found' });
         return;
       }
+      await refreshReaderships();
       res.json({ ok: true });
     } catch (err) {
       fail(res, err);

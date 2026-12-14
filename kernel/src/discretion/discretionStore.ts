@@ -301,7 +301,7 @@ export class DiscretionStore implements DiscretionPort {
         actor,
       ],
     );
-    await this.refreshAfter(tx);
+    if (!tx) await this.refresh();
     return mapReadership(rows[0] as ReadershipDbRow);
   }
 
@@ -311,21 +311,18 @@ export class DiscretionStore implements DiscretionPort {
     const { rowCount } = await (tx?.db ?? pool).query('DELETE FROM integration_readerships WHERE integration = $1', [
       integration,
     ]);
-    await this.refreshAfter(tx);
+    if (!tx) await this.refresh();
     return (rowCount ?? 0) > 0;
   }
 
   /**
-   * ADR 0481 — the snapshot reads the table, so inside a step it is
-   * refreshed only once the step has committed.
+   * ADR 0481 — the snapshot reads the table, so a readership written inside
+   * a step (`tx` handed to upsert/delete) is not refreshed there: the caller
+   * awaits this once the step has committed, before it answers, so no turn
+   * after the answer reads the old readership. Without `tx` the write
+   * refreshes itself, as before.
    */
-  private async refreshAfter(tx: Transaction | undefined): Promise<void> {
-    if (tx) {
-      tx.afterCommit(() => {
-        void this.refresh();
-      });
-      return;
-    }
+  async refreshReaderships(): Promise<void> {
     await this.refresh();
   }
 }

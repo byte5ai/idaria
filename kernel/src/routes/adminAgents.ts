@@ -5837,13 +5837,18 @@ export function createAdminAgentsRouter(
       // ADR 0481 — the revision, every removed and created binding, the end
       // of a removed binding's room access and the audit rows: one step. The
       // room access a NEW binding gives reads the roster: after the commit.
+      // The room-access index reloads of removed bindings, awaited after the
+      // commit and before the answer.
+      const reloads: Array<() => Promise<void>> = [];
       const revision = await step(async (tx) => {
+        reloads.length = 0;
         const claimed = await claimRevision(live.store, existing.id, 'bindings', expected, tx);
         for (const b of current) {
           if (!desired.has(`${b.channelType}|${b.channelKey}`)) {
             await live.store.removeChannelBinding(b.channelType, b.channelKey, tx);
             // ADR-0389 item 12 — the binding is gone: its access there ends.
-            await endBoundRoom(options.roomAccess?.(), req, b.channelType, b.channelKey, existing.id, tx);
+            const reload = await endBoundRoom(options.roomAccess?.(), req, b.channelType, b.channelKey, existing.id, tx);
+            if (reload) reloads.push(reload);
             await auditInStep({
               actor: auditActorFromRequest(req),
               action: 'channel.binding_change',
@@ -5884,6 +5889,7 @@ export function createAdminAgentsRouter(
         }
         return claimed;
       });
+      for (const reload of reloads) await reload();
       await live.registry.reload();
       // ADR-0389 item 12 — a binding that is NEW for this agent in this PUT
       // gives its people the agent. One the set merely keeps is not touched:

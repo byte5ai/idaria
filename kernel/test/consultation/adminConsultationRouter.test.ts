@@ -96,6 +96,8 @@ describe('admin consultation router — one step per change (ADR 0481)', () => {
   let switches = { consultable: false, mayConsult: false };
   let grant: { fromAgentId: string; toAgentId: string } | undefined;
   let readers: string[] = [];
+  /** What the store's in-memory readership snapshot holds. */
+  let snapshot: string[] = [];
   let auditFails = false;
   let brokerRefreshes = 0;
 
@@ -149,6 +151,9 @@ describe('admin consultation router — one step per change (ADR 0481)', () => {
             return { integration, declaration: { sensitivity: 'internal' } };
           },
           deleteReadership: async () => true,
+          refreshReaderships: async () => {
+            snapshot = [...readers];
+          },
         } as never,
         refreshBroker: async () => {
           brokerRefreshes += 1;
@@ -205,6 +210,13 @@ describe('admin consultation router — one step per change (ADR 0481)', () => {
     const res = await send('PUT', '/discretion/readerships/odoo', { readers: { kind: 'everyone' } });
     assert.equal(res.status, 500);
     assert.deepEqual(readers, []);
+    assert.deepEqual(snapshot, [], 'a rolled-back step refreshes nothing');
     auditFails = false;
+  });
+
+  it('readership: the snapshot holds the change when the answer arrives', async () => {
+    const res = await send('PUT', '/discretion/readerships/odoo', { readers: { kind: 'everyone' } });
+    assert.equal(res.status, 200);
+    assert.deepEqual(snapshot, ['odoo']);
   });
 });

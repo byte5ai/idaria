@@ -733,6 +733,36 @@ describe('room access: binding a chat (ADR-0389 item 12)', () => {
     assert.deepEqual(t.openPrincipals(), []);
   });
 
+  it('ADR 0481 — unbound in the binding change\'s step: the index reloads at its commit, and the caller can await it', async () => {
+    const world = boundChat();
+    const t = setup(world, { transaction: true });
+    await t.access.onBound(PLACE, MGMT, MARTA, OP);
+    world.bindings!.delete(CHAT);
+    const refreshes = t.indexRefreshes();
+    const reload = await inMemoryTransaction()(async (tx) => {
+      const pending = await t.access.onUnbound(CHANNEL, CHAT, 'management', OP, tx);
+      assert.equal(t.indexRefreshes(), refreshes, 'no reload inside the step');
+      return pending;
+    });
+    assert.ok(reload, 'rows ended: the caller gets the reload to await');
+    await reload();
+    assert.equal(t.indexRefreshes(), refreshes + 1);
+    assert.deepEqual(t.openPrincipals(), []);
+    // A rolled-back step reloads nothing.
+    await t.access.onBound(PLACE, MGMT, MARTA, OP);
+    const before = t.indexRefreshes();
+    let rolledBackReload: (() => Promise<void>) | undefined | void;
+    await assert.rejects(
+      inMemoryTransaction()(async (tx) => {
+        rolledBackReload = await t.access.onUnbound(CHANNEL, CHAT, 'management', OP, tx);
+        throw new Error('audit insert failed');
+      }),
+      /audit insert failed/,
+    );
+    await rolledBackReload?.();
+    assert.equal(t.indexRefreshes(), before);
+  });
+
   it('both ways at once: each ends on its own, the other holds', async () => {
     const world = martasChat({ bindings: new Map([[CHAT, 'management']]) });
     const t = setup(world);
