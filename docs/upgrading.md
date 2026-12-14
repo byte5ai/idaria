@@ -2257,8 +2257,9 @@ If you put a TLS-terminating reverse proxy in front, set
 and has a fixed address inside the compose network, and `PUBLIC_SCHEME=https`
 if it does not. A proxy on the Docker host is the second case: `loopback` does
 not match it (its requests reach the container from a Docker bridge address),
-and the compose network's block would trust every client on the host (#3007). Setting `https` on a stack that is still reachable over plain HTTP
-breaks sign-in silently, so check the curl above afterwards.
+and the compose network's block would trust every client on the host (#3007).
+Setting `https` on a stack that is still reachable over plain HTTP breaks
+sign-in silently, so check the curl above afterwards.
 
 **If you had worked around the old behaviour** by injecting
 `X-Forwarded-Proto: https` at a proxy to get `Secure` cookies, that no longer
