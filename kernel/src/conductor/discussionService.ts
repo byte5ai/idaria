@@ -161,7 +161,7 @@ export interface DiscussionReservationStore {
     holderKind: 'agent_discussion';
     role: 'home';
     processId: string;
-  }): Promise<{ ok: boolean; heldBy?: { holderKind: string } | undefined }>;
+  }): Promise<{ ok: boolean; heldBy?: { holderKind: string; processId: string; reservedAt: string } | undefined }>;
   release(input: {
     channelType: string;
     chatId: string;
@@ -172,14 +172,25 @@ export interface DiscussionReservationStore {
 }
 
 /**
+ * How long a discussion start may hold the chat reservation before it binds
+ * its floor. A running discussion holds an attached floor and refuses every
+ * start before the reservation is touched, so a discussion reservation older
+ * than this with no attached floor belongs to a start that died.
+ */
+export const DISCUSSION_START_RESERVATION_GRACE_MS = 120_000;
+
+/**
  * #2090 — the chat reservation of a discussion start, on the execution store.
  * Each start reserves under its own process id and releases by that id, so a
  * start that loses a race cannot clear the reservation of the one that won.
- * A stale discussion reservation (a crashed start) is replaced, as before.
+ * Another discussion's reservation is replaced only when it is stale (older
+ * than {@link DISCUSSION_START_RESERVATION_GRACE_MS}); a younger one belongs
+ * to a start still in flight, and this start is refused.
  */
 export function discussionReservationsOn(
   getStore: () => DiscussionReservationStore | undefined,
   newProcessId: () => string,
+  now: () => number = Date.now,
 ): DiscussionReservations {
   return {
     reserve: async (channelType, chatId) => {
@@ -189,8 +200,18 @@ export function discussionReservationsOn(
       const processId = newProcessId();
       const first = await store.reserve({ ...mine, processId });
       if (first.ok) return processId;
-      if (first.heldBy?.holderKind !== 'agent_discussion') return false;
-      await store.release({ channelType, chatId, holderKind: 'agent_discussion', reason: 'stale discussion reservation' });
+      const held = first.heldBy;
+      if (held?.holderKind !== 'agent_discussion') return false;
+      const age = now() - Date.parse(held.reservedAt);
+      if (!(age > DISCUSSION_START_RESERVATION_GRACE_MS)) return false;
+      // Only that stale holder's reservation, by its process id.
+      await store.release({
+        channelType,
+        chatId,
+        holderKind: 'agent_discussion',
+        processId: held.processId,
+        reason: 'stale discussion reservation',
+      });
       return (await store.reserve({ ...mine, processId })).ok ? processId : false;
     },
     release: async (channelType, chatId, reservationId, reason) => {
@@ -281,7 +302,7 @@ export class ConductorDiscussionService {
     // it refuses a moderation.
     const reservationId = this.deps.reservations ? await this.deps.reservations.reserve(channelType, chatId) : null;
     if (reservationId === false) {
-      throw new DiscussionChatBusyError('', 'a moderation is running in this chat');
+      throw new DiscussionChatBusyError('', 'a moderation or another discussion start holds this chat');
     }
     try {
       return await this.claimAndStart({ input, agentA, participants, topic, guidingQuestion, channelType, chatId, maxTurns });

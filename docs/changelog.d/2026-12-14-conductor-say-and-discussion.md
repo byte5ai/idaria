@@ -6,7 +6,8 @@ row to its own workflow after creating the workflow and before starting its run,
 `pending` row with `said: false` and reason `foreign_pending` (CON-8); a cast that names the right agents is no proof of
 being the claiming run. A bind that does not take refuses the start, and a run that fails to start releases the row; a
 failed start gives back only the chat reservation it took itself, so a start that loses the bind to a concurrent one
-cannot free the chat under the discussion that won. The administrator route
+cannot free the chat under the discussion that won. A second start no longer replaces the reservation of a start still
+in flight; it is refused, and only a discussion reservation older than 2 minutes counts as stale. The administrator route
 `POST /api/v1/admin/conductors/discussions` also skipped the bot-presence check that the chat start made, so a
 discussion could start with a participant whose bot was not in the chat and whose turns were then dropped (#2881). The
 presence check now lives in the discussion service and compares each participant's speaking identity (its own bot, or
