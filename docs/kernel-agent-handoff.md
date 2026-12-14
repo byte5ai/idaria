@@ -4156,7 +4156,7 @@ Trigger-Seed) überspringt die People-Prüfung am Antwortende (`claimWorkflowSte
 Start-Payload und Antworten auf Human-Schritte bringen keine Labels.
 
 **Prüfungen.** Vor einem Agent-Schritt `checkAgentStep` (Schalter
-`CONDUCTOR_AGENT_EGRESS_MODE`, nur `audit`|`enforce`, sonst Startfehler; `audit` Standard;
+`CONDUCTOR_AGENT_EGRESS_MODE`, nur `audit`|`enforce`, sonst Startfehler; `enforce` Standard (seit #2889);
 gewährte Systeme: aktive Plugins, Basismodule, `mcp:<serverId>` je MCP-Tool-Grant; nur Audit mit `mode:audit_only`;
 `enforce`: `discretion_refused`). `say`: Leser der Ziel-Unterhaltung, ihre Feldrechte und
 Access-Scopes; abgelehnt ⇒ unbeaufsichtigt nichts gepostet, Schritt trägt
@@ -7414,7 +7414,7 @@ Siehe §3 „Ersteinrichtung `POST /api/v1/auth/setup`“ und `docs/security-arc
 | `ADMIN_SETUP_TOKEN` | Setup-Token, das der Wizard im Body-Feld `setup_token` verlangt. 16 bis 512 Zeichen (sonst bricht der Boot mit Config-Fehler ab), ein leerer Wert gilt als nicht gesetzt (`optionalNonEmpty`). Nicht gesetzt: Der Kernel generiert beim Start ein Token, speichert es in `platform_settings` (gleich auf allen Replicas und über Neustarts, bis der erste Admin existiert) und loggt es einmal pro Start (`setup token: …`). Ein gesetzter Wert wird nie geloggt. Wer den Wert vor dem ersten Start kennen will (etwa für ein Deploy-Skript), setzt ihn selbst (`openssl rand -base64 24`). |
 | `IDARIA_DESKTOP_EMBEDDED` | **Entfallen** mit der Desktop-App (ADR 0481). Ein übrig gebliebener Eintrag in einer Env-Datei wird ignoriert; der Wizard braucht auf jeder Installation das Setup-Token. |
 | `HOST` | Bind-Adresse des Kernels, Default `::`. Auch eine Loopback-Bindung öffnet den Setup-Wizard nicht ohne Setup-Token. |
-| `ADMIN_BOOTSTRAP_EMAIL`, `ADMIN_BOOTSTRAP_PASSWORD`, `ADMIN_BOOTSTRAP_DISPLAY_NAME` | Deklarativer Seed statt Wizard: Ist die `users`-Tabelle beim Boot leer und sind E-Mail und Passwort gesetzt, legt der Boot diesen Admin über `createFirstAdmin` an. Der Wizard bleibt dann zu. Das Passwort folgt der Passwort-Policy (`AUTH_PASSWORD_POLICY`). Ungültige Werte loggen den Grund (nie den Wert) und fallen auf den Wizard zurück. Ein Passwort über 1024 Zeichen stoppt dagegen den Boot, bevor ein Konto entsteht, weil die Anmeldung es ablehnen würde. |
+| `ADMIN_BOOTSTRAP_EMAIL`, `ADMIN_BOOTSTRAP_PASSWORD`, `ADMIN_BOOTSTRAP_DISPLAY_NAME` | Deklarativer Seed statt Wizard: Ist die `users`-Tabelle beim Boot leer und sind E-Mail und Passwort gesetzt, legt der Boot diesen Admin über `createFirstAdmin` an. Der Wizard bleibt dann zu. Das Passwort folgt der Passwort-Policy (`AUTH_PASSWORD_POLICY`). Die E-Mail braucht eine Domain mit Punkt (`admin@example.com`; `admin@localhost` gilt als ungültig, AUT-25). Ungültige Werte loggen den Grund (nie den Wert) und fallen auf den Wizard zurück. Ein Passwort über 1024 Zeichen stoppt dagegen den Boot, bevor ein Konto entsteht, weil die Anmeldung es ablehnen würde. |
 | `AUTH_PASSWORD_POLICY` | `strict` oder `relaxed`, Passwort-Policy für lokale Konten (ADR 0396), angewendet von Wizard, Admin-Anlage, Admin-Reset und `ADMIN_BOOTSTRAP_PASSWORD`. `strict`: mindestens 15 Zeichen, kein häufig benutztes Passwort, kein Wiederholungsmuster; E-Mail, Name, `idaria` und Hostname zählen nicht zur Länge. `relaxed`: mindestens 8 Zeichen, nur für Entwicklungs-Stacks. Nicht gesetzt: `relaxed` unter `NODE_ENV=development`, sonst `strict` (das ausgelieferte Image ist `strict`). `relaxed` schreibt bei jedem Start eine Warnung ins Log, die Admin-UI zeigt sie an. Bestandskonten melden sich weiter an und werden beim nächsten Sign-in markiert, wenn ihr Passwort die Policy nicht erfüllt. |
 
 ### Anmelde-Rate-Limit
@@ -7714,7 +7714,7 @@ CONDUCTOR_EPHEMERAL_MAX_TTL_MS=604800000         # 7d Obergrenze (Requests werde
 CONDUCTOR_EPHEMERAL_MAX_ACTIVE_PER_AGENT=3       # concurrent ephemeral Runs pro Agent
 CONDUCTOR_EPHEMERAL_MAX_CREATES_PER_HOUR=10      # Create-Rate pro Agent
 CONDUCTOR_EPHEMERAL_REAPER_INTERVAL_MS=60000     # Reaper-Poll
-CONDUCTOR_AGENT_EGRESS_MODE=audit                # ADR 0438: Label-Prüfung vor Agent-Schritten, audit (nur Audit) | enforce
+CONDUCTOR_AGENT_EGRESS_MODE=enforce              # ADR 0438: Label-Prüfung vor Agent-Schritten, enforce (Standard seit #2889) | audit (nur Audit)
 # Tenant-Scope (auch für Diagramm-Cache-Keys genutzt)
 GRAPH_TENANT_ID=byte5
 # Prompt-PII C1-Detector (GLiNER-Sidecar, #361) — optional
@@ -7761,6 +7761,9 @@ IDARIA_MCP_CALL_TIMEOUT_MS=60000            # Idle-Budget pro MCP-Request (W0-2)
 IDARIA_MCP_CALL_MAX_TOTAL_TIMEOUT_MS=180000 # absolute Decke inkl. Retry (W0-2)
 IDARIA_MCP_TOOLLIST_TTL_MS=60000            # Default-TTL Tool-List-Cache (#545,
                                             # ADR-0009); 0 = spec-strikt aus
+IDARIA_SECURITY_SCREEN_TIMEOUT_MS=15000     # Deadline des Security-Screeners pro Turn
+                                            # (#2838, AUT-9); danach `unscreenable`
+                                            # mit cause `timeout`, Proxy-Request abgebrochen
 ```
 
 `@idaria/embedding-adapter-local` (keyloser Embedder) liest ebenfalls ohne zod:

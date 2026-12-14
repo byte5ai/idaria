@@ -159,7 +159,7 @@ fails when the pinned commit has no root `Dockerfile`; both `audit` legs need it
 `success`, except that in a full run it may be `skipped`. No required check of a pin bump is green before the pinned UI
 has built. The `web-ui` job, its `audit` leg, its Dependabot blocks and `web-ui (build, no push)` are gone from this
 repository. Pull-request image checks (`middleware (build, no push)`, `admin-ui pin (build, no push)`) read the build
-cache of `main`'s amd64 leg and write none; the kernel check builds with `INSTALL_SUBSCRIPTION_CLIS=true`, the image
+cache of `main`'s amd64 leg and write none; the kernel check builds with `INSTALL_SUBSCRIPTION_CLIS=false`, the image
 that is released ([DEP-8](deployment.md#dep-8)). The pin is checked out through one action, used by `publish-images` and the
 `admin-ui pin` job of `ci.yml`. Accepted by the owner: a fork pull
 request never builds the pin, so a fork's pin is first built by release CI; the UI's tests and i18n checks run only in

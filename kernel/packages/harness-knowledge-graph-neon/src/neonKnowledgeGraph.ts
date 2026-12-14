@@ -645,7 +645,10 @@ export class NeonKnowledgeGraph implements KnowledgeGraph {
       });
 
       const entityNodeIds: string[] = [];
-      for (const ref of turn.entityRefs) {
+      // #2876 — a tail-only turn is not knowledge: it anchors no entity,
+      // whatever refs the caller passed (`TurnIngest.tailOnly`).
+      const anchoredRefs = turn.tailOnly === true ? [] : turn.entityRefs;
+      for (const ref of anchoredRefs) {
         const extId = entityNodeId(ref);
         const nodeType: GraphNodeType =
           ref.system === 'confluence' ? 'ConfluencePage' : 'OdooEntity';

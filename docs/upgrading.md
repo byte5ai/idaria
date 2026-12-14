@@ -357,6 +357,23 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
+## Next release — a new sign-in account needs an address with a real domain
+
+- A new account is refused when the domain of its address has no dot or is not
+  a domain name: `user@intranet`, `admin@localhost`, `user@10.0.0.1`,
+  `user@[10.0.0.1]`. Creating a user (Access → Users, or
+  `POST /api/v1/admin/users`) answers `400 admin_users.invalid_email`, the
+  setup wizard `400 auth.setup_invalid_email`.
+- **`ADMIN_BOOTSTRAP_EMAIL` with such an address no longer seeds the first
+  administrator.** On an empty database the boot logs
+  `ADMIN_BOOTSTRAP_EMAIL "…" is not a valid email` and leaves the setup wizard
+  open. Set an address like `admin@example.com` before the first boot of a new
+  instance. An instance that already has users is not affected: the seed only
+  runs on an empty `users` table.
+- Existing accounts are untouched: an account with a dotless address keeps
+  signing in and keeps everything it owns. No schema change, no migration and
+  no new environment variable.
+
 ## Next release — the Claude CLI profile is always isolated (#2835)
 
 - Every Claude CLI spawn now runs in the isolated profile, also on a macOS
@@ -367,6 +384,22 @@ bump: it holds the data volume, exactly as with the compose stack.
   still parse and mean the same. Server images set `CLAUDE_CONFIG_DIR` and
   are unaffected.
 - No schema change and no new environment variable.
+
+## Next release — the published image no longer bundles the Claude CLI (#2944)
+
+The `idaria-middleware` image is now built with `INSTALL_SUBSCRIPTION_CLIS=false`
+([MOD-12](areas/models.md#mod-12)): redistributing the proprietary CLI in a public
+image is a licence risk.
+
+- **Agents on the Claude subscription (`claude-cli`) stop answering after the
+  update** until the CLI is installed again. Open **System → LLM access** in the admin UI and install it (it goes into `CLI_TOOLS_DIR` on the volume and survives
+  later updates), or build a derived image; both ways are in
+  [Deployment](deployment.md#subscription-clis-claude-promax-and-others). An
+  install made earlier through the admin UI is already on the volume and keeps
+  working.
+- **The sign-in stays.** It lives in `/data/claude-cli`, not in the image, so you
+  do not sign in again.
+- API-key agents are not affected. No schema change and no new environment variable.
 
 ## Next release — the desktop app is gone (ADR 0481)
 

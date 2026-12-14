@@ -2440,7 +2440,10 @@ tool scopes and publishes `ctx.accessScopes` (the one feature test) since plugin
   `agent_triggers.originator`, `conductor_workflow_versions.published_by`, the key's account
   id), and writes `access_scope.unattended_use` before the handler; a trigger fired by an
   event carries no originator. A Teams participant is an administrator only with the tenant
-  the Teams channel verified for the activity (`TurnOrigin.entraTenantId`).
+  the Teams channel verified for the activity (`TurnOrigin.entraTenantId`). A local account
+  is an administrator as originator of work it set up in the browser, but not through its API
+  keys (#2852, owner decision 2026-12-14): a leaked local key holds only the scopes its owner
+  is bound to, never every scope.
 - **Results keep the scope.** The wrapper adds an `access_scope` discretion label to the turn.
   People and other agents get it only when every recipient holds the scope; at the destination
   an unattended run's originator fixed, the readers are not asked but the originator is, per
@@ -2481,8 +2484,11 @@ tool scopes and publishes `ctx.accessScopes` (the one feature test) since plugin
   when the Entra object id the kernel verified (Teams tab token) or the Teams channel attested
   (a participant) is the `provider_user_id` of an active Entra account that passes the standing
   check of a session, in the sign-in tenant. An e-mail or sign-in name match never makes an
-  administrator, and neither does an administrator link of a channel account (§5b-2). A
-  local-password account is an administrator in the browser only.
+  administrator, and neither does an administrator link of a channel account (§5b-2). An
+  unattended run's originator counts as one when it is an active account that passes the
+  standing check: work an account set up in the browser, and the API key of an Entra account.
+  The API key of a local-password account never does (#2852), nor does a routine created
+  through such a key, which keeps the key as its originator.
 - **What it narrows today.** Teams tab routes, tool calls in channel chats, and runs
   started by people who are not administrators. A
   `'session'` route with a scope stays open to every account, because every account is an
@@ -9368,9 +9374,9 @@ column value (`NULL`, started before the migration) keeps the rules of ADR-0435.
   and classification labels with the flow rule (ADR-0019, egress `agent`) against the systems the
   agent holds (enabled plugins, base modules, `mcp:<serverId>` for each MCP server it holds a tool
   grant on); an unreadable label refuses. The phase is the switch `CONDUCTOR_AGENT_EGRESS_MODE` (any value other than `audit` or
-  `enforce` stops the kernel at start): `audit` (default) records the
-  decision with the marker `mode:audit_only` and runs the step; `enforce` refuses it with
-  `discretion_refused`. Inside the turn the step started (no channel origin), the agent's
+  `enforce` stops the kernel at start): `enforce` (default since #2889) refuses it with
+  `discretion_refused`; `audit` records the decision with the marker `mode:audit_only` and runs
+  the step. Inside the turn the step started (no channel origin), the agent's
   own answer guards stay off; the run's egresses are checked where they leave the run. Another
   turn of the same agent that runs in the step's context keeps its guards. A preview performs no
   egress and records no decision.

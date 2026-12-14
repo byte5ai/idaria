@@ -150,9 +150,8 @@ and builds `./web-ui/Dockerfile` with the same `IDARIA_VERSION` stamp and the sa
 UI's `/health` reports the kernel's version; a pinned commit without a `Dockerfile` fails the web-ui leg and is never
 skipped (a tag cut before the split builds its own in-tree `web-ui/`). The image name `ghcr.io/byte5ai/idaria-web-ui`, the
 Compose service `web-ui`, `UPDATER_SERVICES` (`middleware,web-ui`), `fly/web-ui.fly.toml` and `render.yaml` stay. The
-Dockerfile's `INSTALL_SUBSCRIPTION_CLIS` (default `false`) decides whether the subscription CLI is built in, at a pinned
-version; the release pipeline builds the published kernel image with it `true`
-([MOD-12](models.md#mod-12)). Known deviation: see [#2944](https://github.com/byte5ai/idaria/issues/2944).
+Dockerfile's `INSTALL_SUBSCRIPTION_CLIS` (default `false`) decides whether the subscription CLI is built in, at a pinned version; the release pipeline builds the published kernel
+image with it `false`, so no released image bundles a vendor CLI ([MOD-12](models.md#mod-12)).
 *Source: ADR 0364; ADR 0086.*
 
 ## The image and the entrypoint

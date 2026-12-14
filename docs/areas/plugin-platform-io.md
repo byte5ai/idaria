@@ -154,7 +154,7 @@ the channel plugin's bounded sentence. `delivered.messageId` is what a reply car
 message id, dry-run flag, `purpose`, key hash, content hash; run and step from the kernel's action
 context; never the text), is the source of counts, idempotency and the administrator's list (`GET
 /installed/:id/direct-sends`), is kept 90 days and is purged with the person. Without a directory:
-`unavailable`; without Postgres: `not_granted`. Known deviation: see [#2804](https://github.com/byte5ai/idaria/issues/2804). `@1` sends text only.
+`unavailable`; without Postgres: `unavailable` too. `@1` sends text only.
 *Source: ADR 0420.*
 
 <a id="plg-85"></a>**PLG-85** — Plugin-code rule: neither recipient nor text of a direct send comes from a

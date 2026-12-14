@@ -1,5 +1,8 @@
 import { describe, it } from 'node:test';
 import { strict as assert } from 'node:assert';
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { ConfigSchema } from '../src/config.js';
 
@@ -27,6 +30,7 @@ import {
   storableRunLabels,
   UNREADABLE_RUN_LABELS,
   agentGrantedSystems,
+  readAgentGrantedSystems,
 } from '../src/conductor/runDiscretion.js';
 import { runErrorFromThrow, actionRunError, runErrorCategory } from '../src/conductor/runError.js';
 import { countUserData, purgeUserData, type UserDataCounts } from '../src/services/memoryPurgeUser.js';
@@ -108,10 +112,11 @@ describe('run labels — stored form (ADR 0438 §6)', () => {
 });
 
 describe('agent egress switch (owner decision 2c)', () => {
-  it('defaults to audit; the config accepts audit or enforce and refuses anything else at start', () => {
-    assert.equal(new RunDiscretion().agentEgressMode, 'audit');
+  it('#2889 — defaults to enforce; the config accepts audit or enforce and refuses anything else at start', () => {
+    assert.equal(new RunDiscretion().agentEgressMode, 'enforce');
     const mode = ConfigSchema.shape.CONDUCTOR_AGENT_EGRESS_MODE;
-    assert.equal(mode.parse(undefined), 'audit');
+    assert.equal(mode.parse(undefined), 'enforce');
+    assert.equal(mode.parse('audit'), 'audit');
     assert.equal(mode.parse('enforce'), 'enforce');
     for (const raw of ['', 'ENFORCE', 'on', 'true']) assert.equal(mode.safeParse(raw).success, false);
   });
@@ -133,6 +138,19 @@ describe('agentGrantedSystems', () => {
       baseModules: ['memory-plugin'],
     });
     assert.deepEqual([...systems].sort(), ['erp-reader', 'mcp:srv-1', 'memory-plugin']);
+  });
+
+  it('keeps the known plugin and base-module grants when only the MCP grant read fails', async () => {
+    const logged: string[] = [];
+    const systems = await readAgentGrantedSystems({
+      plugins: [{ pluginId: 'erp-reader', enabled: true }],
+      readToolGrants: () => Promise.reject(new Error('db down')),
+      baseModules: ['memory-plugin'],
+      log: (m) => logged.push(m),
+    });
+    // MCP servers fail closed; what is known without the read stays granted.
+    assert.deepEqual([...systems].sort(), ['erp-reader', 'memory-plugin']);
+    assert.equal(logged.length, 1);
   });
 });
 
@@ -159,6 +177,18 @@ describe('RunDiscretion.checkAgentStep (ADR 0438 §3)', () => {
     assert.equal((await rd.checkAgentStep(ROOM, REF)).verdict, 'allowed');
   });
 
+  it('#2890 — audits an allowed flow that crosses a context, with no violations', async () => {
+    const { port, audits } = fakePort();
+    const rd = new RunDiscretion({ port, agentEgressMode: 'enforce', grantedSystemsOf: () => new Set(['odoo']) });
+    assert.equal((await rd.checkAgentStep(growRunLabels(SOURCE_ODOO, ROOM), REF)).verdict, 'allowed');
+    assert.equal(audits.length, 1);
+    const row = audits[0]!;
+    assert.equal(row.egress, 'agent');
+    assert.equal(row.target, 'belegbert');
+    assert.equal(row.allowed, true);
+    assert.deepEqual(row.violations, []);
+  });
+
   it('enforce: refuses a source without a grant and a classification, auditing label ids only', async () => {
     const { port, audits } = fakePort();
     const rd = new RunDiscretion({ port, agentEgressMode: 'enforce', grantedSystemsOf: () => new Set(['odoo']) });
@@ -181,7 +211,7 @@ describe('RunDiscretion.checkAgentStep (ADR 0438 §3)', () => {
 
   it('audit: the same refusal lets the step run and records the audit-only marker', async () => {
     const { port, audits } = fakePort();
-    const rd = new RunDiscretion({ port, grantedSystemsOf: () => new Set() });
+    const rd = new RunDiscretion({ port, agentEgressMode: 'audit', grantedSystemsOf: () => new Set() });
     const verdict = await rd.checkAgentStep(SOURCE_HR_RESTRICTED, REF);
     assert.equal(verdict.verdict, 'audit_only');
     assert.deepEqual(verdict.violations, ['source:personio:agent_lacks_grant']);
@@ -303,6 +333,37 @@ describe('RunDiscretion — tool effect and result labels (ADR 0438 §2)', () =>
     assert.deepEqual(await rd.actionResultLabels('odoo'), SOURCE_ODOO);
     const failing = new RunDiscretion({ port: { ...port, declarationOf: async () => { throw new Error('db'); } } });
     assert.deepEqual(await failing.actionResultLabels('odoo'), SOURCE_ODOO);
+  });
+});
+
+/** Every `.ts` file under `dir`, build output and dependencies left out. */
+function sourceFiles(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    if (entry.name === 'node_modules' || entry.name === 'dist') return [];
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) return sourceFiles(full);
+    return entry.name.endsWith('.ts') ? [full] : [];
+  });
+}
+
+describe('#2888 — scoped tools in workflows need the access_scope label (CON-30)', () => {
+  it('no wiring opens scoped tools in workflows while an action result carries no access_scope label', async () => {
+    const kernel = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+    // The option's own declaration and its read are not wiring; anything else naming it is.
+    const wiring = sourceFiles(path.join(kernel, 'src')).flatMap((file) =>
+      readFileSync(file, 'utf8')
+        .split('\n')
+        .filter((line) => /scopedToolsInWorkflows/.test(line))
+        .filter((line) => !/scopedToolsInWorkflows\?: boolean;|this\.deps\.scopedToolsInWorkflows !== true/.test(line))
+        .map((line) => `${path.relative(kernel, file)}: ${line.trim()}`),
+    );
+    const labels = await new RunDiscretion().actionResultLabels('personio');
+    const carriesScope = labels.labels.some((label) => label.kind === 'access_scope');
+    assert.ok(
+      wiring.length === 0 || carriesScope,
+      `scopedToolsInWorkflows is wired (${wiring.join('; ')}) but an action step's result carries no access_scope label: ` +
+        'plumb the registered scope into actionResultLabels first (CON-30, #2888)',
+    );
   });
 });
 

@@ -307,8 +307,6 @@ describe('/api/v1/admin/users router', () => {
     assert.equal(res.status, 409);
   });
 
-  // #2995: two concurrent creates both pass `findByEmail`; the second INSERT
-  // hits a unique index of `users`. Same answer as a known duplicate.
   for (const constraint of ['users_provider_user_unique', 'users_provider_email_unique']) {
     it(`POST / answers 409 email_in_use when the insert loses a race on ${constraint}`, async () => {
       setSession(adminSession());
@@ -750,6 +748,21 @@ describe('/api/v1/admin/users router', () => {
       assert.equal(((await res.json()) as { code: string }).code, 'admin_users.invalid_email');
     }
     assert.equal(store.rows.some((r) => r.email === 'a@' || r.email === '@b'), false);
+  });
+
+  it('POST / refuses an address without a valid domain with 400 admin_users.invalid_email', async () => {
+    setSession(adminSession());
+    const refused = ['user@intranet', 'admin@localhost', 'a@b.', 'a@10.0.0.1'];
+    for (const email of refused) {
+      const res = await fetch(`${baseUrl}/api/v1/admin/users`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email, password: 'pw-invalid-mail-1' }),
+      });
+      assert.equal(res.status, 400, email);
+      assert.equal(((await res.json()) as { code: string }).code, 'admin_users.invalid_email');
+    }
+    assert.equal(store.rows.some((r) => refused.includes(r.email)), false);
   });
 
   // ── #1315 — every user.* row carries the actor's users.id ────────────────
