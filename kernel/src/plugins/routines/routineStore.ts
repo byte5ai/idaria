@@ -1,6 +1,8 @@
 import { parseStoredOriginator, type RunOriginator } from '@idaria/orchestrator';
 import type { Pool } from 'pg';
 
+import type { Transaction } from '../../platform/transaction.js';
+
 import {
   parseRoutineOutputTemplate,
   type RoutineOutputTemplate,
@@ -326,9 +328,10 @@ export class RoutineStore {
     }
   }
 
-  async get(id: string): Promise<Routine | null> {
-    const result = await this.pool.query<RoutineRow>(
-      `SELECT ${SELECT_COLUMNS} FROM routines WHERE id = $1`,
+  /** `forUpdate` inside a step (ADR 0481) locks the row until it ends. */
+  async get(id: string, tx?: Transaction, forUpdate = false): Promise<Routine | null> {
+    const result = await (tx?.db ?? this.pool).query<RoutineRow>(
+      `SELECT ${SELECT_COLUMNS} FROM routines WHERE id = $1${tx && forUpdate ? ' FOR UPDATE' : ''}`,
       [id],
     );
     const row = result.rows[0];
@@ -431,8 +434,9 @@ export class RoutineStore {
   async setOutputTemplate(
     id: string,
     template: RoutineOutputTemplate | null,
+    tx?: Transaction,
   ): Promise<Routine | null> {
-    const result = await this.pool.query<RoutineRow>(
+    const result = await (tx?.db ?? this.pool).query<RoutineRow>(
       `UPDATE routines
           SET output_template = $2::jsonb,
               updated_at      = now()
@@ -479,7 +483,9 @@ export class RoutineStore {
     id: string,
     status: RoutineStatus,
     owner?: RoutineOwner,
+    tx?: Transaction,
   ): Promise<Routine | null> {
+    const db = tx?.db ?? this.pool;
     // #1025 — an `owner` narrows the WHERE clause to that (tenant, user_id),
     // so a row belonging to someone else returns null exactly like a
     // non-existent id. The predicate lives HERE rather than as a
@@ -487,14 +493,14 @@ export class RoutineStore {
     // raced, and a caller that forgets the check cannot bypass a scope it
     // never supplied.
     const result = owner
-      ? await this.pool.query<RoutineRow>(
+      ? await db.query<RoutineRow>(
           `UPDATE routines
               SET status = $2, updated_at = now()
             WHERE id = $1 AND tenant = $3 AND user_id = $4
             RETURNING ${SELECT_COLUMNS}`,
           [id, status, owner.tenant, owner.userId],
         )
-      : await this.pool.query<RoutineRow>(
+      : await db.query<RoutineRow>(
           `UPDATE routines
               SET status = $2, updated_at = now()
             WHERE id = $1
@@ -509,8 +515,8 @@ export class RoutineStore {
    * #2082 — set the deadline of a routine's trigger. A new deadline clears
    * the renewal question, so the owner is asked again before it ends.
    */
-  async setUntil(id: string, until: Date | null): Promise<Routine | null> {
-    const result = await this.pool.query<RoutineRow>(
+  async setUntil(id: string, until: Date | null, tx?: Transaction): Promise<Routine | null> {
+    const result = await (tx?.db ?? this.pool).query<RoutineRow>(
       `UPDATE routines SET until = $2, renewal_asked_at = NULL, updated_at = now()
         WHERE id = $1 RETURNING ${SELECT_COLUMNS}`,
       [id, until],
@@ -602,13 +608,14 @@ export class RoutineStore {
    * #1025 — see `setStatus`: an `owner` scopes the delete, so another
    * tenant's id reports false instead of removing the row.
    */
-  async delete(id: string, owner?: RoutineOwner): Promise<boolean> {
+  async delete(id: string, owner?: RoutineOwner, tx?: Transaction): Promise<boolean> {
+    const db = tx?.db ?? this.pool;
     const result = owner
-      ? await this.pool.query(
+      ? await db.query(
           'DELETE FROM routines WHERE id = $1 AND tenant = $2 AND user_id = $3',
           [id, owner.tenant, owner.userId],
         )
-      : await this.pool.query('DELETE FROM routines WHERE id = $1', [id]);
+      : await db.query('DELETE FROM routines WHERE id = $1', [id]);
     return (result.rowCount ?? 0) > 0;
   }
 

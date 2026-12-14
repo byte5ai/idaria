@@ -9,6 +9,7 @@ import {
 } from '../auth/adminAuditLog.js';
 import type { PluginSourceClient } from '../plugins/pluginSourceClient.js';
 import type {
+  PluginSourceChangeRecorder,
   PluginSourceConfigStore,
   StoredPluginSource,
 } from '../plugins/pluginSourceConfigStore.js';
@@ -42,9 +43,10 @@ export interface PluginSourceListItem extends StoredPluginSource {
  *   DELETE /:name       remove
  *
  * The bearer `token` is write-only: it is stored in the encrypted vault and is
- * never echoed back — the listing only reports `has_token`. After each
- * mutation the live `PluginSourceClient` is reloaded from the store, and an
- * admin_audit row records who changed which source (#1487).
+ * never echoed back — the listing only reports `has_token`. An admin_audit row
+ * records who changed which source (#1487); it commits with the stored list
+ * in one step (ADR 0481), so a failed row leaves the list as it was. After
+ * the commit the live `PluginSourceClient` is reloaded from the store.
  */
 export function createAdminPluginSourcesRouter(deps: AdminPluginSourcesDeps): Router {
   const router = Router();
@@ -54,18 +56,32 @@ export function createAdminPluginSourcesRouter(deps: AdminPluginSourcesDeps): Ro
     deps.client.setSources(await deps.store.list());
   };
 
-  const audit = async (entry: AuditEntryInput): Promise<void> => {
-    if (!deps.audit) return;
-    try {
-      await deps.audit.record(entry);
-    } catch (err) {
-      // Best-effort, loud: the change stands even if the row fails.
-      console.error(
-        `[plugin-source] audit write failed for ${entry.action} ${JSON.stringify(entry.target)}:`,
-        err instanceof Error ? err.message : err,
-      );
-    }
-  };
+  /** The audit row of a change, written in the list's step. Without a
+   *  database (no step) it stays best effort, as before ADR 0481. */
+  const recordWith =
+    (req: Request, action: AuditEntryInput['action'], name: string): PluginSourceChangeRecorder =>
+    async ({ before, after }, tx) => {
+      if (!deps.audit) return;
+      const entry: AuditEntryInput = {
+        actor: auditActorFromRequest(req),
+        action,
+        target: `plugin_source:${name}`,
+        ...(before ? { before: auditView(before) } : {}),
+        ...(after ? { after: auditView(after) } : {}),
+      };
+      if (tx) {
+        await deps.audit.record(entry, tx);
+        return;
+      }
+      try {
+        await deps.audit.record(entry);
+      } catch (err) {
+        console.error(
+          `[plugin-source] audit write failed for ${entry.action} ${JSON.stringify(entry.target)}:`,
+          err instanceof Error ? err.message : err,
+        );
+      }
+    };
 
   router.get('/', async (_req: Request, res: Response) => {
     await withStore(res, async () => {
@@ -95,15 +111,12 @@ export function createAdminPluginSourcesRouter(deps: AdminPluginSourcesDeps): Ro
         return;
       }
       const token = asString(body['token']);
-      await deps.store.add(token ? { name, url, token } : { name, url });
+      await deps.store.add(
+        token ? { name, url, token } : { name, url },
+        recordWith(req, 'plugin_source.create', name),
+      );
       await refresh();
       log(`[plugin-source] admin added source '${name}' (${url})`);
-      await audit({
-        actor: auditActorFromRequest(req),
-        action: 'plugin_source.create',
-        target: `plugin_source:${name}`,
-        after: { url, has_token: Boolean(token) },
-      });
       res.status(201).json({ ok: true });
     });
   });
@@ -129,18 +142,9 @@ export function createAdminPluginSourcesRouter(deps: AdminPluginSourcesDeps): Ro
         });
         return;
       }
-      const before = await findStored(deps.store, name);
-      await deps.store.update(name, patch);
+      await deps.store.update(name, patch, recordWith(req, 'plugin_source.update', name));
       await refresh();
       log(`[plugin-source] admin updated source '${name}'`);
-      const after = await findStored(deps.store, name);
-      await audit({
-        actor: auditActorFromRequest(req),
-        action: 'plugin_source.update',
-        target: `plugin_source:${name}`,
-        ...(before ? { before: auditView(before) } : {}),
-        ...(after ? { after: auditView(after) } : {}),
-      });
       res.json({ ok: true });
     });
   });
@@ -152,28 +156,14 @@ export function createAdminPluginSourcesRouter(deps: AdminPluginSourcesDeps): Ro
         res.status(400).json({ code: 'source_config.missing_name' });
         return;
       }
-      const before = await findStored(deps.store, name);
-      await deps.store.remove(name);
+      await deps.store.remove(name, recordWith(req, 'plugin_source.delete', name));
       await refresh();
       log(`[plugin-source] admin removed source '${name}'`);
-      await audit({
-        actor: auditActorFromRequest(req),
-        action: 'plugin_source.delete',
-        target: `plugin_source:${name}`,
-        ...(before ? { before: auditView(before) } : {}),
-      });
       res.json({ ok: true });
     });
   });
 
   return router;
-}
-
-async function findStored(
-  store: PluginSourceConfigStore,
-  name: string,
-): Promise<StoredPluginSource | undefined> {
-  return (await store.listPublic()).find((r) => r.name === name);
 }
 
 /** What an audit row may say about a source: never the token itself. */

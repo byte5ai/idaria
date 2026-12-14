@@ -22,6 +22,8 @@ import type {
   PluginCatalogEntry,
 } from '../src/plugins/manifestLoader.js';
 import type { SecretVault } from '../src/secrets/vault.js';
+import { InMemoryAccessScopeGrantStore } from '../src/accessScopes/accessScopeGrantStore.js';
+import { inMemoryTransaction } from './_helpers/inMemoryTransaction.js';
 
 /**
  * S+8.5 Sub-Commit 1 — install-time capability gate.
@@ -1040,5 +1042,128 @@ describe('InstallService.create — the plugin boundary (spec 2042 criterion 15)
     );
     // Packages shipped in the image are kernel code, not checked here.
     assert.doesNotThrow(create(catalogOf({ kind: 'tool', manifest: { skills: [{ id: 's', kind: 'prompt_partial' }] }, origin: 'bundled' })));
+  });
+});
+
+describe('InstallService — clean-up and purge are one step each (ADR 0481)', () => {
+  const failingAudit = {
+    record: async (): Promise<void> => {
+      throw new Error('admin_audit is unwritable');
+    },
+  };
+
+  it('uninstall: a failing audit row leaves the grants, the bindings and the plugin as they were', async (t) => {
+    t.mock.method(console, 'error', () => {});
+    const registry = makeRegistry([makeActive('@test/scoped')]);
+    const scopes = new InMemoryAccessScopeGrantStore();
+    await scopes.bind('@test/scoped', 'hr.absences', 'group:hr', 'admin@example.com');
+    let pathRows = new Set(['/api/plugins/test-scoped/hook']);
+    let bindings = 1;
+    const steps: string[] = [];
+    const service = new InstallService({
+      catalog: makeCatalog([]),
+      registry,
+      vault: {
+        ...noopVault,
+        purge: async () => {
+          steps.push('vault purge');
+        },
+      } as unknown as SecretVault,
+      accessScopeGrantStore: scopes,
+      publicPathGrantStore: {
+        listForPlugin: async () => new Set(pathRows),
+        listAll: async () => [],
+        grant: async () => undefined,
+        revoke: async () => false,
+        revokeAllForPlugin: async () => {
+          const n = pathRows.size;
+          pathRows = new Set();
+          return n;
+        },
+      },
+      agentPluginBindingStore: () => ({
+        deleteAgentPluginsForPlugin: async () => {
+          const n = bindings;
+          bindings = 0;
+          return n;
+        },
+      }),
+      audit: () => failingAudit,
+      transaction: () =>
+        inMemoryTransaction(() => {
+          const paths = new Set(pathRows);
+          const bound = bindings;
+          const scopeRows = scopes.listForPlugin('@test/scoped');
+          return () => {
+            pathRows = paths;
+            bindings = bound;
+            void scopeRows.then(async (rows) => {
+              for (const row of rows) await scopes.bind('@test/scoped', row.scopeId, row.principal, row.grantedBy);
+            });
+          };
+        }),
+      onUninstall: async () => {
+        steps.push('teardown');
+      },
+    });
+
+    await assert.rejects(
+      service.uninstall('@test/scoped'),
+      (err: unknown) => err instanceof InstallError && err.code === 'install.write_failed' && err.status === 500,
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(registry.has('@test/scoped'), true, 'still installed');
+    assert.deepEqual([...pathRows], ['/api/plugins/test-scoped/hook']);
+    assert.equal(bindings, 1);
+    assert.equal((await scopes.listForPlugin('@test/scoped')).length, 1);
+    assert.deepEqual(steps, [], 'neither stopped nor its secrets purged');
+  });
+
+  it('uninstall: the caller\'s row is written in the step, before the plugin is stopped', async () => {
+    const registry = makeRegistry([makeActive('@test/plain')]);
+    const steps: string[] = [];
+    const service = new InstallService({
+      catalog: makeCatalog([]),
+      registry,
+      vault: noopVault,
+      transaction: () => inMemoryTransaction(),
+      onUninstall: async () => {
+        steps.push('teardown');
+      },
+    });
+    await service.uninstall('@test/plain', async (tx) => {
+      steps.push(tx ? 'audit in step' : 'audit without step');
+    });
+    assert.deepEqual(steps, ['audit in step', 'teardown']);
+    assert.equal(registry.has('@test/plain'), false);
+  });
+
+  it('configure: a failing clean-up audit row fails the install before the vault and the registry are written', async () => {
+    const registry = makeRegistry();
+    const scopes = new InMemoryAccessScopeGrantStore();
+    await scopes.bind('@test/fresh', 'hr.absences', 'group:hr', 'earlier@example.com');
+    const steps: string[] = [];
+    const service = new InstallService({
+      catalog: makeCatalog([{ id: '@test/fresh', provides: [], requires: [], depends_on: [] }]),
+      registry,
+      vault: {
+        ...noopVault,
+        setMany: async () => {
+          steps.push('vault');
+        },
+      } as unknown as SecretVault,
+      accessScopeGrantStore: scopes,
+      audit: () => failingAudit,
+      transaction: () => inMemoryTransaction(),
+      tearDownPluginSandbox: async () => {
+        steps.push('sandbox');
+      },
+    });
+    const job = service.create('@test/fresh');
+    const done = await service.configure(job.id, {});
+    assert.equal(done.state, 'failed');
+    assert.equal(done.error?.code, 'install.write_failed');
+    assert.equal(registry.has('@test/fresh'), false);
+    assert.deepEqual(steps, []);
   });
 });

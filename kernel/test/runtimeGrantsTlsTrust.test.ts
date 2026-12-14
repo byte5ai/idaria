@@ -24,6 +24,7 @@ import {
 } from './_helpers/tlsFixtures.js';
 import { createPluginContext } from './_helpers/kernelBuiltFactories.js';
 import { signIn } from './_helpers/requestIdentity.js';
+import { inMemoryTransaction } from './_helpers/inMemoryTransaction.js';
 
 /**
  * ADR-0395 — the administrator sets TLS trust for one host of one plugin through
@@ -75,6 +76,8 @@ interface Harness {
 async function makeHarness(opts: {
   network?: Record<string, unknown>;
   config?: Record<string, unknown>;
+  /** ADR 0481 — the audit write rejects, so the consent step rolls back. */
+  failAudit?: boolean;
 } = {}): Promise<Harness> {
   const registry = new InMemoryInstalledRegistry();
   await registry.register({
@@ -111,10 +114,12 @@ async function makeHarness(opts: {
       restartPending: () => harness.restartPending === true,
       audit: {
         record: (entry: AuditEntryInput) => {
+          if (opts.failAudit) return Promise.reject(new Error('admin_audit is unwritable'));
           harness.auditRows?.push(entry);
           return Promise.resolve();
         },
       },
+      transaction: inMemoryTransaction(),
       // `log` is read by the grants routes; RuntimeDeps does not name it.
       ...{ log: (m: string) => harness.logLines?.push(m) },
     }),
@@ -237,6 +242,18 @@ describe('grants route — TLS trust', { skip: skipWithoutOpenssl() }, () => {
       });
       assert.ok(h.logLines.some((l) => l.includes('set TLS trust for ["erp.internal.example"]')));
       assert.equal(JSON.stringify(h.auditRows).includes('BEGIN CERTIFICATE'), false);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('ADR 0481 — a failing audit write answers 500 and takes the trust it wrote back out of the registry', async () => {
+    const h = await makeHarness({ failAudit: true });
+    try {
+      const res = await putGrants(h, { tls_trust: [{ host: 'erp.internal.example', ca_pem: ca.caPem }] });
+      assert.equal(res.status, 500);
+      assert.equal(h.registry.get(PLUGIN)!.http_tls_trust, undefined, 'no trust without its audit row');
+      assert.equal(h.reactivations, 0);
     } finally {
       await h.close();
     }

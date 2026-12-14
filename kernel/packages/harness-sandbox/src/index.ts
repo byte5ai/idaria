@@ -37,6 +37,7 @@ export type {
 export { hasProcessSessions, hasBackup, hasBlobStaging } from './sandbox.js';
 
 export type { DockerExec, DockerExecContext, DockerExecResult } from './dockerExec.js';
+export type { StepTransaction } from './transaction.js';
 export { execDockerViaSpawn } from './dockerExec.js';
 
 export type { DockerSandboxBackendOptions } from './dockerSandbox.js';

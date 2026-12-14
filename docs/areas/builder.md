@@ -52,9 +52,14 @@ keeps it). No sweep runs on a schedule: `POST /api/v1/admin/sandboxes/reap` (`id
 days, optional dry run) removes idle non-persistent sandboxes; `POST /api/v1/admin/sandboxes/teardown {
 scopeKey }` removes one, persistent or not (`docker rm -f` only for a valid container name; an unknown
 container counts as removed; another failure keeps the row, `502 sandbox_admin.teardown_failed`). Both
-write `sandbox.reap` / `sandbox.teardown` audit rows with scope keys only. Without a pool the router
-answers 503.
-*Source: ADR 0361; ADR 0055.*
+write `sandbox.reap` / `sandbox.teardown` audit rows with scope keys only. A teardown removes the container first
+(not undoable), then deletes the registry row and writes `sandbox.teardown` in one transaction
+([AUT-59](auth-api.md#aut-59)); a failure there answers 500 and keeps the row, which the next teardown or sweep
+removes (the container is gone by then). The sweep's `sandbox.reap` row records a Docker action and stays best
+effort. Without a pool the router answers 503.
+*Source: ADR 0361; ADR 0055; ADR 0481.*
+Tested by: `test/adminSandboxesRoute.test.ts` › ADR 0481 — a failing audit row answers 500 and keeps the registry row
+Tested by: `test/adminStepTransactions.pg.test.ts` › a sandbox registry delete rolls back with its audit row
 
 <a id="bld-5"></a>**BLD-5** — Accepted by the maintainers: the kernel needs a `docker` CLI and daemon,
 which is host-level power; isolation is by kernel namespaces, not a VM; without an administrator idle containers

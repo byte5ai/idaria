@@ -53,6 +53,7 @@ import type {
   RoutineStatus,
   RoutineStore,
 } from '../src/plugins/routines/routineStore.js';
+import { inMemoryTransaction } from './_helpers/inMemoryTransaction.js';
 
 /**
  * Stub scheduler that satisfies the runner's `JobSchedulerLike` surface.
@@ -779,6 +780,28 @@ describe('RoutineRunner — pause / resume / delete', () => {
     const ok = await h.runner.deleteRoutine(r.id, OWNER_SCOPE);
     assert.equal(ok, true);
     assert.equal(h.store.rows.size, 0);
+    assert.equal(h.scheduler.list().length, 0);
+  });
+});
+
+describe('RoutineRunner — pause / delete inside a step (ADR 0481)', () => {
+  it('touches the scheduler only after the commit, never for a rolled-back step', async () => {
+    const h = makeHarness();
+    const r = await h.runner.createRoutine(baseInput);
+    const failing = inMemoryTransaction();
+    await assert.rejects(
+      failing(async (tx) => {
+        await h.runner.pauseRoutine(r.id, OWNER_SCOPE, tx);
+        assert.equal(h.scheduler.list().length, 1, 'still armed inside the step');
+        throw new Error('the audit row failed');
+      }),
+    );
+    assert.equal(h.scheduler.list().length, 1, 'a rolled-back pause leaves it armed');
+
+    await inMemoryTransaction()(async (tx) => {
+      assert.equal(await h.runner.deleteRoutine(r.id, OWNER_SCOPE, tx), true);
+      assert.equal(h.scheduler.list().length, 1, 'still armed until the commit');
+    });
     assert.equal(h.scheduler.list().length, 0);
   });
 });

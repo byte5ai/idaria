@@ -14,6 +14,7 @@ import {
 } from './agentToAgent.js';
 import { parseBlueprint, type BlueprintId } from './blueprint.js';
 import { liveAgentRow, ofLiveAgent, tombstoneSlug, type AgentTombstone } from './tombstones.js';
+import type { StepTransaction } from './transaction.js';
 import {
   RoutingTables,
   type AgentSelectionRow,
@@ -1197,8 +1198,8 @@ export class ConfigStore {
    * Uninstall revokes the plugin's bindings across every agent, including
    * disabled grants. Reinstalling the same id must require fresh consent.
    */
-  async deleteAgentPluginsForPlugin(pluginId: string): Promise<number> {
-    const result = await this.pool.query(
+  async deleteAgentPluginsForPlugin(pluginId: string, tx?: StepTransaction): Promise<number> {
+    const result = await (tx?.db ?? this.pool).query(
       'DELETE FROM agent_plugins WHERE plugin_id = $1',
       [pluginId],
     );

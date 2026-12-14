@@ -6,6 +6,7 @@ import type {
   SandboxRegistryEntry,
   SandboxRegistryUpsertInput,
 } from './sandboxRegistry.js';
+import type { StepTransaction } from './transaction.js';
 
 /**
  * Postgres-backed `SandboxRegistry` — migration `0044_sandbox_registry.sql`.
@@ -58,8 +59,8 @@ export class PostgresSandboxRegistry implements SandboxRegistry {
     ]);
   }
 
-  async delete(scopeKey: string): Promise<void> {
-    await this.pool.query(`DELETE FROM sandbox_registry WHERE scope_key = $1`, [scopeKey]);
+  async delete(scopeKey: string, tx?: StepTransaction): Promise<void> {
+    await (tx?.db ?? this.pool).query(`DELETE FROM sandbox_registry WHERE scope_key = $1`, [scopeKey]);
   }
 
   async listAll(): Promise<readonly SandboxRegistryEntry[]> {

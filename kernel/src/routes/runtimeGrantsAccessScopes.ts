@@ -30,6 +30,7 @@ import {
 } from '../accessScopes/bindingPrincipal.js';
 import { declaredAccessScopesOf, type AccessScopeCatalogLike } from '../accessScopes/declaration.js';
 import { auditActorFromRequest, type AdminAuditLog } from '../auth/adminAuditLog.js';
+import type { Transaction } from '../platform/transaction.js';
 
 /** The bindings of one scope as the view shows them. */
 export interface AccessScopeBindingView {
@@ -217,17 +218,18 @@ export async function applyAccessScopeBindings(
   pluginId: string,
   request: AccessScopeBindingRequest,
   actor: string,
+  tx?: Transaction,
 ): Promise<void> {
-  const current = await store.listForPlugin(pluginId);
+  const current = await store.listForPlugin(pluginId, tx);
   for (const binding of current) {
     if (!request.get(binding.scopeId)?.includes(binding.principal)) {
-      await store.unbind(pluginId, binding.scopeId, binding.principal);
+      await store.unbind(pluginId, binding.scopeId, binding.principal, tx);
     }
   }
   for (const [scope, principals] of request) {
     for (const principal of principals) {
       if (!current.some((b) => b.scopeId === scope && b.principal === principal)) {
-        await store.bind(pluginId, scope, principal, actor);
+        await store.bind(pluginId, scope, principal, actor, tx);
       }
     }
   }
@@ -268,6 +270,7 @@ export async function auditAccessScopeChanges(
   before: Readonly<Record<string, readonly string[]>>,
   after: Readonly<Record<string, readonly string[]>>,
   log: (line: string) => void,
+  tx?: Transaction,
 ): Promise<void> {
   const { added, removed } = diffBindings(before, after);
   if (added.length === 0 && removed.length === 0) return;
@@ -290,6 +293,12 @@ export async function auditAccessScopeChanges(
     })),
   ];
   for (const row of rows) {
+    // Inside a step (ADR 0481) the row commits with the bindings, and a failed
+    // write rolls them back.
+    if (tx) {
+      await audit.record({ actor, target: `plugin:${pluginId}`, ...row }, tx);
+      continue;
+    }
     try {
       await audit.record({ actor, target: `plugin:${pluginId}`, ...row });
     } catch (err) {
@@ -319,13 +328,17 @@ export async function auditBindingChange(
   req: Request,
   pluginId: string,
   before: Readonly<Record<string, readonly string[]>> | undefined,
+  tx?: Transaction,
 ): Promise<void> {
   if (!deps.accessScopeGrantStore) return;
   const log = deps.log ?? ((m: string) => console.log(m));
   let after: Record<string, string[]>;
   try {
-    after = bindingsByScope(await deps.accessScopeGrantStore.listForPlugin(pluginId));
+    after = bindingsByScope(await deps.accessScopeGrantStore.listForPlugin(pluginId, tx));
   } catch (err) {
+    // Inside a step an unreadable result fails the step: nothing is changed
+    // without its record.
+    if (tx) throw err;
     console.error(
       `[access-scopes] could not re-read the bindings of ${JSON.stringify(pluginId)} to audit them:`,
       err instanceof Error ? err.message : String(err),
@@ -333,18 +346,23 @@ export async function auditBindingChange(
     return;
   }
   if (before !== undefined) {
-    await auditAccessScopeChanges(deps.audit, req, pluginId, before, after, log);
+    await auditAccessScopeChanges(deps.audit, req, pluginId, before, after, log, tx);
     return;
   }
   log(`[access-scopes] bindings of ${JSON.stringify(pluginId)} changed from an unknown prior state`);
+  const entry = {
+    actor: auditActorFromRequest(req),
+    action: 'access_scope.grant' as const,
+    target: `plugin:${pluginId}`,
+    before: 'unknown',
+    after: { plugin: pluginId, bindings: after },
+  };
+  if (tx) {
+    await deps.audit?.record(entry, tx);
+    return;
+  }
   try {
-    await deps.audit?.record({
-      actor: auditActorFromRequest(req),
-      action: 'access_scope.grant',
-      target: `plugin:${pluginId}`,
-      before: 'unknown',
-      after: { plugin: pluginId, bindings: after },
-    });
+    await deps.audit?.record(entry);
   } catch (err) {
     console.error(
       `[access-scopes] audit write failed for ${JSON.stringify(pluginId)}:`,

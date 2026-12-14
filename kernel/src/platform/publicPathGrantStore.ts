@@ -1,5 +1,7 @@
 import type { Pool } from 'pg';
 
+import type { Transaction } from './transaction.js';
+
 /**
  * Epic #470 C4 / H1 — durable administrator consent for plugin public paths.
  *
@@ -27,20 +29,20 @@ export interface PublicPathGrantRow {
 
 export interface PublicPathGrantStore {
   /** Prefixes the administrator has consented to for one plugin. */
-  listForPlugin(pluginId: string): Promise<ReadonlySet<string>>;
+  listForPlugin(pluginId: string, tx?: Transaction): Promise<ReadonlySet<string>>;
   /** Every grant, for the admin surface. */
   listAll(): Promise<readonly PublicPathGrantRow[]>;
   /** Idempotent by primary key — re-granting refreshes who and when. */
-  grant(pluginId: string, pathPrefix: string, grantedBy: string): Promise<void>;
+  grant(pluginId: string, pathPrefix: string, grantedBy: string, tx?: Transaction): Promise<void>;
   /** Returns true when a row was actually removed. */
-  revoke(pluginId: string, pathPrefix: string): Promise<boolean>;
+  revoke(pluginId: string, pathPrefix: string, tx?: Transaction): Promise<boolean>;
   /** Uninstall hook. Returns how many rows went away.
    *
    *  B6 in the epic's design notes: the existing per-plugin grant tables are
    *  never cleaned on uninstall, so a plugin that re-claims a used id silently
    *  inherits the previous one's consent. Repeating that here would mean
    *  inheriting an UNAUTHENTICATED surface, so this table does not. */
-  revokeAllForPlugin(pluginId: string): Promise<number>;
+  revokeAllForPlugin(pluginId: string, tx?: Transaction): Promise<number>;
 }
 
 /** The store used when no database is configured: consents to nothing, ever. */
@@ -58,9 +60,9 @@ export const NULL_PUBLIC_PATH_GRANT_STORE: PublicPathGrantStore = {
 export class PostgresPublicPathGrantStore implements PublicPathGrantStore {
   constructor(private readonly pool: Pool) {}
 
-  async listForPlugin(pluginId: string): Promise<ReadonlySet<string>> {
+  async listForPlugin(pluginId: string, tx?: Transaction): Promise<ReadonlySet<string>> {
     try {
-      const result = await this.pool.query<{ path_prefix: string }>(
+      const result = await (tx?.db ?? this.pool).query<{ path_prefix: string }>(
         `SELECT path_prefix FROM plugin_public_path_grants WHERE plugin_id = $1`,
         [pluginId],
       );
@@ -109,10 +111,11 @@ export class PostgresPublicPathGrantStore implements PublicPathGrantStore {
     pluginId: string,
     pathPrefix: string,
     grantedBy: string,
+    tx?: Transaction,
   ): Promise<void> {
     // The write path does NOT swallow: an administrator clicking "grant" and getting
     // a silent no-op is the one failure mode worse than a 500 here.
-    await this.pool.query(
+    await (tx?.db ?? this.pool).query(
       `INSERT INTO plugin_public_path_grants (plugin_id, path_prefix, granted_by)
        VALUES ($1, $2, $3)
        ON CONFLICT (plugin_id, path_prefix)
@@ -121,8 +124,8 @@ export class PostgresPublicPathGrantStore implements PublicPathGrantStore {
     );
   }
 
-  async revoke(pluginId: string, pathPrefix: string): Promise<boolean> {
-    const result = await this.pool.query(
+  async revoke(pluginId: string, pathPrefix: string, tx?: Transaction): Promise<boolean> {
+    const result = await (tx?.db ?? this.pool).query(
       `DELETE FROM plugin_public_path_grants
         WHERE plugin_id = $1 AND path_prefix = $2`,
       [pluginId, pathPrefix],
@@ -130,8 +133,8 @@ export class PostgresPublicPathGrantStore implements PublicPathGrantStore {
     return (result.rowCount ?? 0) > 0;
   }
 
-  async revokeAllForPlugin(pluginId: string): Promise<number> {
-    const result = await this.pool.query(
+  async revokeAllForPlugin(pluginId: string, tx?: Transaction): Promise<number> {
+    const result = await (tx?.db ?? this.pool).query(
       `DELETE FROM plugin_public_path_grants WHERE plugin_id = $1`,
       [pluginId],
     );
@@ -163,11 +166,11 @@ export function createLazyPublicPathGrantStore(
       : NULL_PUBLIC_PATH_GRANT_STORE;
   };
   return {
-    listForPlugin: (pluginId) => resolve().listForPlugin(pluginId),
+    listForPlugin: (pluginId, tx) => resolve().listForPlugin(pluginId, tx),
     listAll: () => resolve().listAll(),
-    grant: (pluginId, pathPrefix, grantedBy) =>
-      resolve().grant(pluginId, pathPrefix, grantedBy),
-    revoke: (pluginId, pathPrefix) => resolve().revoke(pluginId, pathPrefix),
-    revokeAllForPlugin: (pluginId) => resolve().revokeAllForPlugin(pluginId),
+    grant: (pluginId, pathPrefix, grantedBy, tx) =>
+      resolve().grant(pluginId, pathPrefix, grantedBy, tx),
+    revoke: (pluginId, pathPrefix, tx) => resolve().revoke(pluginId, pathPrefix, tx),
+    revokeAllForPlugin: (pluginId, tx) => resolve().revokeAllForPlugin(pluginId, tx),
   };
 }

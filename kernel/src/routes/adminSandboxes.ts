@@ -34,13 +34,18 @@ import {
   type SandboxRegistryEntry,
 } from '@idaria/sandbox';
 
-import { recordAdminAudit, type AdminAuditLog } from '../auth/adminAuditLog.js';
+import { recordAdminAudit, recordAdminAuditInStep, type AdminAuditLog } from '../auth/adminAuditLog.js';
+import type { RunInTransaction } from '../platform/transaction.js';
+import { runStep } from '../platform/optionalTransaction.js';
 
 export interface AdminSandboxesRouteDeps {
   /** Absent without a graph pool — every route then answers 503. */
   readonly registry?: SandboxRegistry;
   readonly execDocker?: DockerExec;
   readonly adminAudit?: Pick<AdminAuditLog, 'record'>;
+  /** ADR 0481 — a teardown's registry delete and its audit row commit
+   *  together. Absent: written one after the other, the row best effort. */
+  readonly transaction?: RunInTransaction;
   readonly now?: () => Date;
 }
 
@@ -185,11 +190,18 @@ export function createAdminSandboxesRouter(deps: AdminSandboxesRouteDeps): Route
         });
         return;
       }
-      await registry.delete(scopeKey);
-      await recordAdminAudit(deps.adminAudit, req, {
-        action: 'sandbox.teardown',
+      // ADR 0481 — the container is gone (that cannot be undone); the row
+      // and its audit row commit together. A failure keeps the row, and the
+      // next teardown or sweep finds no container and removes it.
+      const audit = {
+        action: 'sandbox.teardown' as const,
         target: `sandbox:${scopeKey}`,
         before: { backend: entry.backend, persistent: entry.profile.persistent === true },
+      };
+      await runStep(deps.transaction, async (tx) => {
+        await registry.delete(scopeKey, tx);
+        if (tx) await recordAdminAuditInStep(deps.adminAudit, req, audit, tx);
+        else await recordAdminAudit(deps.adminAudit, req, audit);
       });
       res.json({ ok: true });
     } catch (err) {

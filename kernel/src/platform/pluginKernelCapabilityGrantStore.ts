@@ -1,5 +1,7 @@
 import type { Pool } from 'pg';
 
+import type { Transaction } from './transaction.js';
+
 /**
  * ADR-0407 — durable administrator grants of kernel capabilities to a plugin.
  *
@@ -26,20 +28,20 @@ export interface PluginKernelCapabilityGrantRow {
 export interface PluginKernelCapabilityGrantStore {
   /** Capabilities on record for one plugin, including ones its manifest no
    *  longer declares; the caller decides what is in effect. */
-  listForPlugin(pluginId: string): Promise<ReadonlySet<string>>;
+  listForPlugin(pluginId: string, tx?: Transaction): Promise<ReadonlySet<string>>;
   /** Idempotent by primary key; re-granting refreshes who and when. */
-  grant(pluginId: string, capability: string, grantedBy: string): Promise<void>;
+  grant(pluginId: string, capability: string, grantedBy: string, tx?: Transaction): Promise<void>;
   /** True when a row was removed. */
-  revoke(pluginId: string, capability: string): Promise<boolean>;
+  revoke(pluginId: string, capability: string, tx?: Transaction): Promise<boolean>;
   /** Uninstall: drop every row of the plugin. Returns how many went. */
-  revokeAllForPlugin(pluginId: string): Promise<number>;
+  revokeAllForPlugin(pluginId: string, tx?: Transaction): Promise<number>;
   /**
    * Drop every row of the plugin whose capability is not in `keep`, in one
    * statement, and return the removed capabilities. THROWS on failure: a
    * revoke or a clean-up that silently did nothing would leave a grant in
    * effect that the caller believes gone.
    */
-  revokeAllExcept(pluginId: string, keep: readonly string[]): Promise<string[]>;
+  revokeAllExcept(pluginId: string, keep: readonly string[], tx?: Transaction): Promise<string[]>;
 }
 
 /** Used without a database: grants nothing, ever. */
@@ -55,9 +57,9 @@ export const NULL_KERNEL_CAPABILITY_GRANT_STORE: PluginKernelCapabilityGrantStor
 export class PostgresPluginKernelCapabilityGrantStore implements PluginKernelCapabilityGrantStore {
   constructor(private readonly pool: Pool) {}
 
-  async listForPlugin(pluginId: string): Promise<ReadonlySet<string>> {
+  async listForPlugin(pluginId: string, tx?: Transaction): Promise<ReadonlySet<string>> {
     try {
-      const result = await this.pool.query<{ capability: string }>(
+      const result = await (tx?.db ?? this.pool).query<{ capability: string }>(
         `SELECT capability FROM plugin_kernel_capability_grants WHERE plugin_id = $1`,
         [pluginId],
       );
@@ -71,8 +73,8 @@ export class PostgresPluginKernelCapabilityGrantStore implements PluginKernelCap
     }
   }
 
-  async grant(pluginId: string, capability: string, grantedBy: string): Promise<void> {
-    await this.pool.query(
+  async grant(pluginId: string, capability: string, grantedBy: string, tx?: Transaction): Promise<void> {
+    await (tx?.db ?? this.pool).query(
       `INSERT INTO plugin_kernel_capability_grants (plugin_id, capability, granted_by)
        VALUES ($1, $2, $3)
        ON CONFLICT (plugin_id, capability)
@@ -81,16 +83,16 @@ export class PostgresPluginKernelCapabilityGrantStore implements PluginKernelCap
     );
   }
 
-  async revoke(pluginId: string, capability: string): Promise<boolean> {
-    const result = await this.pool.query(
+  async revoke(pluginId: string, capability: string, tx?: Transaction): Promise<boolean> {
+    const result = await (tx?.db ?? this.pool).query(
       `DELETE FROM plugin_kernel_capability_grants WHERE plugin_id = $1 AND capability = $2`,
       [pluginId, capability],
     );
     return (result.rowCount ?? 0) > 0;
   }
 
-  async revokeAllExcept(pluginId: string, keep: readonly string[]): Promise<string[]> {
-    const result = await this.pool.query<{ capability: string }>(
+  async revokeAllExcept(pluginId: string, keep: readonly string[], tx?: Transaction): Promise<string[]> {
+    const result = await (tx?.db ?? this.pool).query<{ capability: string }>(
       `DELETE FROM plugin_kernel_capability_grants
         WHERE plugin_id = $1 AND NOT (capability = ANY($2::text[]))
         RETURNING capability`,
@@ -99,8 +101,8 @@ export class PostgresPluginKernelCapabilityGrantStore implements PluginKernelCap
     return result.rows.map((row) => row.capability).sort();
   }
 
-  async revokeAllForPlugin(pluginId: string): Promise<number> {
-    const result = await this.pool.query(
+  async revokeAllForPlugin(pluginId: string, tx?: Transaction): Promise<number> {
+    const result = await (tx?.db ?? this.pool).query(
       `DELETE FROM plugin_kernel_capability_grants WHERE plugin_id = $1`,
       [pluginId],
     );
@@ -121,10 +123,10 @@ export function createLazyKernelCapabilityGrantStore(
     return pool ? new PostgresPluginKernelCapabilityGrantStore(pool) : NULL_KERNEL_CAPABILITY_GRANT_STORE;
   };
   return {
-    listForPlugin: (pluginId) => resolve().listForPlugin(pluginId),
-    grant: (pluginId, capability, grantedBy) => resolve().grant(pluginId, capability, grantedBy),
-    revoke: (pluginId, capability) => resolve().revoke(pluginId, capability),
-    revokeAllForPlugin: (pluginId) => resolve().revokeAllForPlugin(pluginId),
-    revokeAllExcept: (pluginId, keep) => resolve().revokeAllExcept(pluginId, keep),
+    listForPlugin: (pluginId, tx) => resolve().listForPlugin(pluginId, tx),
+    grant: (pluginId, capability, grantedBy, tx) => resolve().grant(pluginId, capability, grantedBy, tx),
+    revoke: (pluginId, capability, tx) => resolve().revoke(pluginId, capability, tx),
+    revokeAllForPlugin: (pluginId, tx) => resolve().revokeAllForPlugin(pluginId, tx),
+    revokeAllExcept: (pluginId, keep, tx) => resolve().revokeAllExcept(pluginId, keep, tx),
   };
 }

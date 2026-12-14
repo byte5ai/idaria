@@ -28,7 +28,7 @@ import type { RequestHandler } from 'express';
 import cookieParser from 'cookie-parser';
 import { config, pluginSourceSeedFromEnv } from './config.js';
 import { LLM_SETUP_HINT } from './llmSetupHint.js';
-import { transactionRunner } from './platform/transaction.js';
+import { transactionRunner, type Transaction } from './platform/transaction.js';
 import { attachmentStoreHealth, selectAttachmentStore } from './platform/attachmentStore.js';
 import type { MemoryStore } from '@idaria/plugin-api';
 import type { AttachmentBindingStore, AttachmentStoreUrls } from '@idaria/orchestrator';
@@ -1272,10 +1272,10 @@ async function main(): Promise<void> {
   const mcpToolGrantStore = createPluginMcpToolGrantStore(
     {
       listMcpServers: async () => (await lazyMcpGraph()?.listMcpServers()) ?? [],
-      listPluginMcpGrantsForPlugins: async (ids) => (await lazyMcpGraph()?.listPluginMcpGrantsForPlugins(ids)) ?? [],
-      upsertPluginMcpGrant: (pluginId, serverId, by, tools) =>
-        requireMcpGraph().upsertPluginMcpGrant(pluginId, serverId, by, tools),
-      deletePluginMcpGrant: (pluginId, serverId) => requireMcpGraph().deletePluginMcpGrant(pluginId, serverId),
+      listPluginMcpGrantsForPlugins: async (ids, tx) => (await lazyMcpGraph()?.listPluginMcpGrantsForPlugins(ids, tx)) ?? [],
+      upsertPluginMcpGrant: (pluginId, serverId, by, tools, tx) =>
+        requireMcpGraph().upsertPluginMcpGrant(pluginId, serverId, by, tools, tx),
+      deletePluginMcpGrant: (pluginId, serverId, tx) => requireMcpGraph().deletePluginMcpGrant(pluginId, serverId, tx),
     },
     async () => {
       const graph = lazyMcpGraph();
@@ -2886,6 +2886,11 @@ async function main(): Promise<void> {
     kernelCapabilityGrantStore,
     accessScopeGrantStore,
     audit: () => pluginAdminAudit.current,
+    // ADR 0481 — install clean-up and uninstall purge, each one step.
+    transaction: () => {
+      const pool = serviceRegistry.get<Pool>('graphPool');
+      return pool ? transactionRunner(pool) : undefined;
+    },
     directMessageGrantStore,
     // ADR-0418 — `missing[]` of declared MCP tools; `mcp_server` settings.
     mcpToolGrantStore,
@@ -5588,7 +5593,12 @@ async function main(): Promise<void> {
     requireAuth,
     createAdminSandboxesRouter(
       graphPool
-        ? { registry: new PostgresSandboxRegistry(graphPool), adminAudit: new AdminAuditLog(graphPool) }
+        ? {
+            registry: new PostgresSandboxRegistry(graphPool),
+            adminAudit: new AdminAuditLog(graphPool),
+            // ADR 0481 — the registry row and the audit row of a teardown.
+            transaction: transactionRunner(graphPool),
+          }
         : {},
     ),
   );
@@ -6598,9 +6608,11 @@ async function main(): Promise<void> {
       installed: installedRegistry,
       graph: graphPool ? new AgentGraphStore(graphPool) : undefined,
     }),
-    audit: async (entry: AuditEntryInput) => {
-      await adminAudit?.record(entry);
+    audit: async (entry: AuditEntryInput, tx?: Transaction) => {
+      await adminAudit?.record(entry, tx);
     },
+    // ADR 0481 — a default-agent entry commits with its audit rows.
+    ...(graphPool ? { transaction: transactionRunner(graphPool) } : {}),
   };
   app.use(
     '/api/v1/admin/default-agents',
@@ -8223,6 +8235,8 @@ async function main(): Promise<void> {
   const pluginSourceConfigStore = new VaultBackedPluginSourceConfigStore({
     settings: pluginSourceSettings,
     vault: secretVault,
+    // ADR 0481 — a source list change commits with its audit row.
+    ...(graphPool ? { transaction: transactionRunner(graphPool) } : {}),
   });
   await seedPluginSourcesOnFirstBoot(
     pluginSourceConfigStore,
@@ -8391,6 +8405,8 @@ async function main(): Promise<void> {
         runsStore: routinesHandle.runsStore,
         runner: routinesHandle.runner,
         ...(adminAudit ? { audit: adminAudit } : {}),
+        // ADR 0481 — a routine change commits with its audit row.
+        ...(graphPool ? { transaction: transactionRunner(graphPool) } : {}),
         log: (msg) => console.log(msg),
       }),
     );
@@ -8760,6 +8776,8 @@ async function main(): Promise<void> {
       tearDownPluginSandbox,
       // #1347 — who opened or closed which path lands in admin_audit.
       ...(adminAudit ? { audit: adminAudit } : {}),
+      // ADR 0481 — a consent change and its audit rows commit together.
+      ...(graphPool ? { transaction: transactionRunner(graphPool) } : {}),
       // #2574 (ADR 0425) — plugin data inventory, preview and purge.
       pluginData,
       pluginDataPreviewTokens,
@@ -9187,6 +9205,8 @@ async function main(): Promise<void> {
       ...(snapshotService ? { snapshotService } : {}),
       ...(graphPool && snapshotService ? { driftSweepPool: graphPool } : {}),
       ...(adminAudit ? { auditLog: adminAudit } : {}),
+      // ADR 0481 — live-state writes commit with their audit row.
+      ...(graphPool ? { transaction: transactionRunner(graphPool) } : {}),
       // Phase 2.4 — Profile-Bundle import (OB-66). DraftStore is always
       // present; uploadedPackageStore is the catalog-of-uploads index.
       // packageUploadService is required only when bundles vendor plugins

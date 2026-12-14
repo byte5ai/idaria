@@ -9,6 +9,7 @@
 
 import type { Pool } from 'pg';
 
+import type { Transaction } from '../../platform/transaction.js';
 import { readStoredPolicy, type DirectMessagePolicy } from './policy.js';
 
 export interface DirectMessageGrant {
@@ -22,11 +23,11 @@ export interface DirectMessageGrant {
 
 export interface DirectMessageGrantStore {
   /** The grant on record; `undefined` = none. Throws when the read fails. */
-  get(pluginId: string): Promise<DirectMessageGrant | undefined>;
+  get(pluginId: string, tx?: Transaction): Promise<DirectMessageGrant | undefined>;
   /** Create or replace the plugin's grant. */
-  put(pluginId: string, policy: DirectMessagePolicy, grantedBy: string): Promise<void>;
+  put(pluginId: string, policy: DirectMessagePolicy, grantedBy: string, tx?: Transaction): Promise<void>;
   /** True when a row was removed. */
-  revoke(pluginId: string): Promise<boolean>;
+  revoke(pluginId: string, tx?: Transaction): Promise<boolean>;
   /**
    * Keep only `keep` of the granted channel types (a version change, an
    * activation). Returns the channel types removed. THROWS on failure: a
@@ -62,8 +63,8 @@ interface GrantRow {
 export class PostgresDirectMessageGrantStore implements DirectMessageGrantStore {
   constructor(private readonly pool: Pool) {}
 
-  async get(pluginId: string): Promise<DirectMessageGrant | undefined> {
-    const result = await this.pool.query<GrantRow>(
+  async get(pluginId: string, tx?: Transaction): Promise<DirectMessageGrant | undefined> {
+    const result = await (tx?.db ?? this.pool).query<GrantRow>(
       `SELECT plugin_id, channel_types, policy, granted_by, granted_at
          FROM plugin_direct_message_grants WHERE plugin_id = $1`,
       [pluginId],
@@ -78,8 +79,8 @@ export class PostgresDirectMessageGrantStore implements DirectMessageGrantStore 
     return { pluginId: row.plugin_id, policy, grantedBy: row.granted_by, grantedAt: row.granted_at };
   }
 
-  async put(pluginId: string, policy: DirectMessagePolicy, grantedBy: string): Promise<void> {
-    await this.pool.query(
+  async put(pluginId: string, policy: DirectMessagePolicy, grantedBy: string, tx?: Transaction): Promise<void> {
+    await (tx?.db ?? this.pool).query(
       `INSERT INTO plugin_direct_message_grants (plugin_id, channel_types, policy, granted_by)
        VALUES ($1, $2::text[], $3::jsonb, $4)
        ON CONFLICT (plugin_id) DO UPDATE
@@ -89,8 +90,8 @@ export class PostgresDirectMessageGrantStore implements DirectMessageGrantStore 
     );
   }
 
-  async revoke(pluginId: string): Promise<boolean> {
-    const result = await this.pool.query(`DELETE FROM plugin_direct_message_grants WHERE plugin_id = $1`, [pluginId]);
+  async revoke(pluginId: string, tx?: Transaction): Promise<boolean> {
+    const result = await (tx?.db ?? this.pool).query(`DELETE FROM plugin_direct_message_grants WHERE plugin_id = $1`, [pluginId]);
     return (result.rowCount ?? 0) > 0;
   }
 
@@ -150,9 +151,9 @@ export function createLazyDirectMessageGrantStore(getPool: () => Pool | undefine
     return pool ? new PostgresDirectMessageGrantStore(pool) : NULL_DIRECT_MESSAGE_GRANT_STORE;
   };
   return {
-    get: (pluginId) => resolve().get(pluginId),
-    put: (pluginId, policy, grantedBy) => resolve().put(pluginId, policy, grantedBy),
-    revoke: (pluginId) => resolve().revoke(pluginId),
+    get: (pluginId, tx) => resolve().get(pluginId, tx),
+    put: (pluginId, policy, grantedBy, tx) => resolve().put(pluginId, policy, grantedBy, tx),
+    revoke: (pluginId, tx) => resolve().revoke(pluginId, tx),
     narrowChannels: (pluginId, keep) => resolve().narrowChannels(pluginId, keep),
     removeAgent: (agentSlug) => resolve().removeAgent?.(agentSlug) ?? Promise.resolve([]),
   };

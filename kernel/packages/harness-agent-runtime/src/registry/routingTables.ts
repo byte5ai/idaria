@@ -10,6 +10,7 @@
 import type { Pool } from 'pg';
 
 import { ofLiveAgent } from './tombstones.js';
+import type { StepTransaction } from './transaction.js';
 
 /** One default-agent entry. `agentId: null` is `off`. */
 export interface DefaultAgentEntryRow {
@@ -108,9 +109,10 @@ export class RoutingTables {
     }
   }
 
-  /** Creates or replaces the entry for exactly this (principal, channel) scope. */
-  async upsertDefaultEntry(input: DefaultAgentEntryInput): Promise<DefaultAgentEntryRow> {
-    const { rows } = await this.pool.query<DefaultEntryDbRow>(
+  /** Creates or replaces the entry for exactly this (principal, channel) scope.
+   *  Handed a step's `tx` (ADR 0481), it commits or rolls back with the step. */
+  async upsertDefaultEntry(input: DefaultAgentEntryInput, tx?: StepTransaction): Promise<DefaultAgentEntryRow> {
+    const { rows } = await (tx?.db ?? this.pool).query<DefaultEntryDbRow>(
       `INSERT INTO agent_default_entries (principal, channel_type, agent_id, updated_by, updated_at)
        VALUES ($1, $2, $3, $4, now())
        ON CONFLICT (COALESCE(principal, ''), COALESCE(channel_type, ''))
@@ -126,8 +128,8 @@ export class RoutingTables {
   }
 
   /** Removes one entry. The instance entry cannot be removed, only set to `off`. */
-  async deleteDefaultEntry(id: string): Promise<boolean> {
-    const { rowCount } = await this.pool.query(
+  async deleteDefaultEntry(id: string, tx?: StepTransaction): Promise<boolean> {
+    const { rowCount } = await (tx?.db ?? this.pool).query(
       `DELETE FROM agent_default_entries
         WHERE id = $1 AND NOT (principal IS NULL AND channel_type IS NULL)`,
       [id],
