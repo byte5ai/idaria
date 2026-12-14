@@ -112,15 +112,18 @@ an HTTP-shaped message passes.
 <a id="bld-25"></a>**BLD-25** — Drafts live in better-sqlite3 (WAL) at `data/builder/drafts.db`, schema 4
 with in-code migrations. Every route-facing draft read and write is scoped to the session's e-mail; another
 administrator gets `404 builder.draft_not_found`, also on resume and event routes. Internal cross-owner reads exist
-only for profiles and the purge; the profile snapshot routes re-check the owner when the profile id is a draft
-(create, list, detail, download, mark deploy-ready and rollback answer another administrator `404
-profile_snapshot.not_found`). Deletion is
+only for profiles and the purge; every `/api/v1/profiles/:id` route re-checks the owner when the id is a draft,
+soft-deleted drafts included, and answers another administrator with its route family's 404
+(`profile_snapshot.not_found`, `profile_storage.not_found` for agent.md and knowledge, `profiles.not_found`); a failed
+owner lookup refuses. Accepted: a draft purged from the store leaves its snapshots without an owner, and they then
+read like a bootstrap profile's. Deletion is
 soft (`deleted_at`). At most 50 active drafts per administrator, a warning from 40 (published count, soft-deleted
 not). Statuses `draft`, `published`, `archived`; after install a draft pins `published_agent_id`. Edit is a
 clone (`POST /drafts/from-installed/:agentId` copies the administrator's own source draft; none: `404
 source_not_found`; at the cap `409 quota_exceeded`); republishing needs a version bump. A save is mirrored
 into profile storage without failing the save. Accepted: single owner; the owner key is the e-mail; a local
 SQLite file binds the Builder to one instance per volume; two clones publish independently.
+Tested by: `test/profilesSnapshotsRouter.test.ts` › #2819: another administrator's draft id answers 404 on snapshot create, list, get, download and mark-ready · #2819: a soft-deleted draft of another administrator stays theirs, on every /:id route
 *Source: ADR 0058.*
 
 <a id="bld-26"></a>**BLD-26** — A preview activates the built ZIP in the kernel process with a preview

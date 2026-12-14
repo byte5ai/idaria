@@ -1,7 +1,7 @@
 import path from 'node:path';
 
 import { Router, raw as expressRaw } from 'express';
-import type { Request, Response } from 'express';
+import type { NextFunction, Request, Response } from 'express';
 import type { Pool } from 'pg';
 import multer from 'multer';
 import { stringify as stringifyYaml } from 'yaml';
@@ -242,6 +242,38 @@ const PROFILE_ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
 export function createProfilesRouter(deps: ProfilesDeps): Router {
   const router = Router();
   const dir = deps.profilesDir ?? builtInProfilesDir();
+
+  /**
+   * #2819 — drafts are owner-scoped (ADR-0058, BLD-25). Every `/:id` route
+   * answers another administrator's Builder draft, soft-deleted ones included,
+   * with the 404 its route family gives an unknown id, without saying the
+   * draft exists. A failed owner lookup refuses.
+   */
+  router.param('id', (req: Request, res: Response, next: NextFunction, id: unknown) => {
+    if (!deps.draftStore || typeof id !== 'string') {
+      next();
+      return;
+    }
+    deps.draftStore
+      .ownerOf(id)
+      .then((owner) => {
+        if (owner === null || owner === signedInEmail(req)) {
+          next();
+          return;
+        }
+        const family = req.path.split('/')[2] ?? '';
+        if (family === 'agent-md' || family === 'knowledge') {
+          res.status(404).json({ code: 'profile_storage.not_found', message: 'no such profile content' });
+        } else if (family === '' || family === 'apply') {
+          res.status(404).json({ code: 'profiles.not_found', message: `no profile with id '${id}'` });
+        } else {
+          res.status(404).json({ code: 'profile_snapshot.not_found', message: `no snapshots for profile ${id}` });
+        }
+      })
+      .catch((err: unknown) => {
+        answerInternalError(res, { code: 'profiles.owner_check_failed', text: failedText(res) }, err, 'profiles');
+      });
+  });
 
   router.get('/', async (_req: Request, res: Response) => {
     try {
@@ -953,18 +985,6 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
     return true;
   };
 
-  /**
-   * #2819 — drafts are owner-scoped (ADR-0058, BLD-25). A profile id that is
-   * another administrator's Builder draft answers like an unknown snapshot:
-   * `404`, without saying the draft exists. Writes the answer; true = stop.
-   */
-  const refuseForeignDraft = async (req: Request, res: Response, id: string): Promise<boolean> => {
-    const draft = deps.draftStore ? await deps.draftStore.findById(id) : null;
-    if (!draft || draft.userEmail === signedInEmail(req)) return false;
-    res.status(404).json({ code: 'profile_snapshot.not_found', message: `no snapshots for profile ${id}` });
-    return true;
-  };
-
   const handleSnapshotError = (err: unknown, res: Response): void => {
     if (err instanceof SnapshotNotFoundError) {
       res.status(404).json({ code: err.code, message: err.message });
@@ -1030,7 +1050,6 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
         : undefined;
     const vendor = body.vendor === true;
     try {
-      if (await refuseForeignDraft(req, res, id)) return;
       const result = await snapshotService!.createSnapshot({
         profileId: id,
         createdBy: admin,
@@ -1070,7 +1089,6 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
       return;
     }
     try {
-      if (await refuseForeignDraft(req, res, id)) return;
       const summaries = await snapshotService!.listSnapshots(id);
       res.json({ snapshots: summaries.map(serializeSummary) });
     } catch (err) {
@@ -1088,7 +1106,6 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
       return;
     }
     try {
-      if (await refuseForeignDraft(req, res, id)) return;
       const detail = await snapshotService!.getSnapshot(sid);
       if (!detail || detail.profileId !== id) {
         res.status(404).json({
@@ -1130,7 +1147,6 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
     const requestedFormat = req.query['format'];
     const wantBundle = requestedFormat === 'bundle';
     try {
-      if (await refuseForeignDraft(req, res, id)) return;
       const detail = await snapshotService!.getSnapshot(sid);
       if (!detail || detail.profileId !== id) {
         res.status(404).json({
@@ -1199,8 +1215,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
         return;
       }
       try {
-        if (await refuseForeignDraft(req, res, id)) return;
-        const detail = await snapshotService!.getSnapshot(sid);
+          const detail = await snapshotService!.getSnapshot(sid);
         if (!detail || detail.profileId !== id) {
           res.status(404).json({
             code: 'profile_snapshot.not_found',

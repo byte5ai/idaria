@@ -2,6 +2,8 @@
 
 The profile snapshot routes resolve a Builder draft by id without its owner, so any administrator could snapshot,
 list, read and download another administrator's draft (spec, slot code, built plugin ZIP) through
-`/api/v1/profiles/<draftId>/snapshot[s]`; only rollback checked the owner (#2819, BLD-25). Snapshot create, list,
-detail, download and mark deploy-ready now answer `404 profile_snapshot.not_found` when the profile id is a draft of
-another administrator, like rollback. Bootstrap profiles (`production`, …) are unchanged.
+`/api/v1/profiles/<draftId>/snapshot[s]`; only rollback checked the owner (#2819, BLD-25). The agent.md, knowledge
+and diff routes had the same gap. Every `/api/v1/profiles/:id` route now checks the owner once, before the route runs,
+and answers another administrator's draft with the 404 an unknown id gets on that route (`profile_snapshot.not_found`,
+`profile_storage.not_found`, `profiles.not_found`). The check also covers soft-deleted drafts, whose snapshots outlive
+the deletion. Bootstrap profiles (`production`, …) are unchanged.
