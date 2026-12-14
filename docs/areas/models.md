@@ -179,8 +179,10 @@ wall clock and 60 s idle (`cli_turn_seconds`, then `IDARIA_CLI_SPAWN_TIMEOUT_MS`
 kernel tool exists for the CLI only with a spec and handler in the dispatch service; `memory` and
 `get_chat_participants` are marker-only in the shared registry, and a CLI turn gets `memory` from a
 turn-bound handler. The Dockerfile's build switch
-`INSTALL_SUBSCRIPTION_CLIS` defaults to `false`, but the release pipeline builds the published kernel image with it
-`true`, so that image contains the CLI; when built in, its version is pinned. Known deviation: see [#2944](https://github.com/byte5ai/idaria/issues/2944).
+`INSTALL_SUBSCRIPTION_CLIS` defaults to `false`, and the published kernel image and its pull-request check are
+built with it `false`, so no released image contains a vendor CLI (redistributing it is a licence risk). A
+self-host adds the CLI through the in-app install (npm into `CLI_TOOLS_DIR` on the volume; latest unless a
+version is given) or a derived image built with the switch `true`, which pins `CLAUDE_CODE_VERSION`.
 *Source: ADR 0086.*
 
 <a id="mod-13"></a>**MOD-13** — Accepted by the maintainers: a consumer plan (Claude Pro/Max, ChatGPT

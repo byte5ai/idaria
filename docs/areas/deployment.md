@@ -25,7 +25,11 @@ unauthenticated callers on `/health` (release tags are public); an unstamped bui
 `503` with `status: 'error'` when the graph pool is dead. The body holds `status`, `version`, `checks` (the database
 verdict), `kg` (capability states), `disclosure` (the AI-Act marking posture: levels and booleans only) and
 `attachments` (backend kind only); new fields are additive only. The updater's health gate keys on the HTTP code and
-`version`, not on the body's `status` (a dead pool answers `503`). Where the master keys come from is not on `/health`
+`version`, not on the body's `status` (a dead pool answers `503`). The first `kg.warnings` line of a dead pool asks
+for a restart only when the pool itself was ended. For a failure the probe identifies as transient (its own timeout, a
+network error code, Postgres starting up or shutting down) it says that the kernel reconnects by itself. For any other
+error, such as rejected credentials or a missing database, it promises neither and points to the database and its
+connection settings. Where the master keys come from is not on `/health`
 ([AUT-23](auth-secrets.md#aut-23)). The UI's `/health` is static liveness JSON `{ status, service, version }`, rendered
 per request and independent of the kernel ([WUI-1](web-ui.md#wui-1)).
 *Source: ADR 0148.*
@@ -150,9 +154,8 @@ and builds `./web-ui/Dockerfile` with the same `IDARIA_VERSION` stamp and the sa
 UI's `/health` reports the kernel's version; a pinned commit without a `Dockerfile` fails the web-ui leg and is never
 skipped (a tag cut before the split builds its own in-tree `web-ui/`). The image name `ghcr.io/byte5ai/idaria-web-ui`, the
 Compose service `web-ui`, `UPDATER_SERVICES` (`middleware,web-ui`), `fly/web-ui.fly.toml` and `render.yaml` stay. The
-Dockerfile's `INSTALL_SUBSCRIPTION_CLIS` (default `false`) decides whether the subscription CLI is built in, at a pinned
-version; the release pipeline builds the published kernel image with it `true`
-([MOD-12](models.md#mod-12)). Known deviation: see [#2944](https://github.com/byte5ai/idaria/issues/2944).
+Dockerfile's `INSTALL_SUBSCRIPTION_CLIS` (default `false`) decides whether the subscription CLI is built in, at a pinned version; the release pipeline builds the published kernel
+image with it `false`, so no released image bundles a vendor CLI ([MOD-12](models.md#mod-12)).
 *Source: ADR 0364; ADR 0086.*
 
 ## The image and the entrypoint

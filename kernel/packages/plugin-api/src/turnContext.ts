@@ -9,10 +9,12 @@
  *
  * Read-only. The service opens no turn, changes none and answers only about
  * the turn the calling code runs in: there is no member that takes a turn id,
- * a chat or an agent. Outside an agent turn every member answers
- * "none" (`undefined`, and `false` for {@link TurnContextService.isUnattended}).
- * Code that decides by a turn therefore asks {@link TurnContextService.turnId}
- * first and refuses without one.
+ * a chat or an agent. Outside an agent turn {@link TurnContextService.turnId}
+ * and {@link TurnContextService.toolCall} answer `undefined`;
+ * {@link TurnContextService.isUnattended} reads only the kernel's record and
+ * can be `true` there too, when unattended work runs. Code that decides by a
+ * turn therefore asks {@link TurnContextService.turnId} first and refuses
+ * without one.
  *
  * The kernel publishes the service; no plugin provides or replaces it.
  * Declare it as `optional_requires: ["turnContext@1"]`.
@@ -58,12 +60,13 @@ export interface TurnContextService {
    */
   turnId(): string | undefined;
   /**
-   * `true` when the kernel marked the work in progress as unattended: nobody
-   * reads an answer or can confirm anything. The kernel marks routine runs
-   * and trigger firings. `false` does not mean a person is there: outside a
-   * turn it is `false` too, and other turns without a person (a workflow
-   * step) are not marked. Pair it with {@link turnId} and, for anything bound
-   * to a person, with `toolCall().callerPrincipalId`.
+   * `true` when the kernel's record says nobody reads an answer or can confirm
+   * anything: the turn's identity carries the unattended mark, or unattended
+   * work (a routine run, a trigger firing, a workflow step) is running, so
+   * also outside a turn. The answer comes only from the kernel's record; the
+   * mark only restricts. `false` does not prove a person is there. Code that
+   * decides by a turn asks {@link turnId} first and, for anything bound to a
+   * person, pairs it with `toolCall().callerPrincipalId`.
    */
   isUnattended(): boolean;
   /**

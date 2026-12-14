@@ -350,7 +350,10 @@ a blueprint, adds kernel capabilities or removes conductor-only marks needs conf
 `package.migration_timeout`); its vault and memory writes are not rolled back. Status: 409 when the
 package is fine but this host says no (the conflict codes, `package.incompatible_core`,
 `package.install_review_stale`, `package.grant_cleanup_failed`); 413 for size caps; 422 for everything
-else. Body `{ code, message, params?, details? }`, `message` in one fixed language. Known deviation: see [#2790](https://github.com/byte5ai/idaria/issues/2790). `activated: true` appears only when this ingest started the plugin; `activation_error`
+else. Body `{ code, message, params?, details? }`, `message` in one fixed language. Every door answers
+so, the profile-bundle import of a vendored plugin too: the bundle's version pin counts as
+`allowDowngrade` (the administrator chose that bundle), the body adds the refused plugin's `bundle_pin`
+(`id`, `version`), and 502 `bundle.vendored_install_failed` remains only for a host that cannot ingest. `activated: true` appears only when this ingest started the plugin; `activation_error`
 and `activation` only when it tried and failed. Accepted: no publisher signature or import scan; some
 messages are German.
 *Source: ADR 0048.*

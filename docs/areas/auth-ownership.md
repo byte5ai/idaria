@@ -153,8 +153,8 @@ caller's record and run scope check, body parser and router from inside that che
 `req.teamsSsoUser` as fixed, read-only views (assignment is a `TypeError`); a request that does not take them is not
 served. `req.next` ends a request: an error passes on, no error is a 404. Tests that stand in for a gate state the caller
 with `test/_helpers/requestIdentity.ts`. Accepted by the owner: a plugin assigning `req.session` must use another name;
-`x-user-id` clients lose their user; the mount rule is not visible at the mount; this is a control, not isolation.
-Known deviation: see [#2847](https://github.com/byte5ai/idaria/issues/2847).
+`x-user-id` clients lose their user; the mount rule is not visible at the mount; this is a control, not isolation. No code reads `x-user-id`; the identity comments in
+channel-sdk and plugin-api name the kernel's session record.
 *Source: ADR 0449.*
 Tested by: `test/auth/requestIdentity.test.ts` › read no identity from a field of the request · a route outside the gates reads nobody, whatever the request came with · names the caller the gate verified, and the writer is taken once · does not change with the request or with what a gate was handed · is withdrawn when a later gate refuses, and reading it then fails · still names the actor of finished work in the audit trail · read a withdrawn session for the audit trail only, and mount through the app only · wire the rule before the first mount and hand the writer to gates only · run only for a request with a verified session · let a public path through to its own route · keep settings, error handlers and mounts without the gate as they are · serve the two OAuth callbacks from their own routers, without a session · is not stated on a request with a foreign fixed view · a plugin route reads the verified session on req.session and serves nobody else · req.next ends a request and does not continue it
 Tested by: `test/webAccountOrigin.test.ts` › a turn without a session user has none, whatever headers it carries

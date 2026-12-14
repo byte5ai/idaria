@@ -195,6 +195,25 @@ describe('#1096 Neon embeddings skip tail-only Turns', () => {
     }
   });
 
+  it('ingestTurn anchors no entity for a tail-only Turn, whatever refs it carries (#2876)', async () => {
+    const ref = { system: 'odoo', model: 'res.partner', id: '42', op: 'read', displayName: 'Lilium GmbH' } as const;
+    for (const tailOnly of [true, false]) {
+      const { kg, queries } = ingestingKg();
+      const result = await kg.ingestTurn({ ...ingest(tailOnly), entityRefs: [ref] });
+      await settle();
+      const entityUpserts = queries.filter(
+        (q) => /INSERT INTO graph_nodes/.test(q.sql) && q.params[1] === 'OdooEntity',
+      );
+      if (tailOnly) {
+        assert.deepEqual(entityUpserts, [], 'a tail-only turn wrote an entity node');
+        assert.deepEqual(result.entityNodeIds, []);
+      } else {
+        assert.equal(entityUpserts.length, 1, 'control: an ordinary turn anchors its ref');
+        assert.equal(result.entityNodeIds.length, 1);
+      }
+    }
+  });
+
   it('the backfill sweep does not pick tail-only Turns up', async () => {
     const { pool, queries } = recordingPool();
     const handle = startEmbeddingBackfill({

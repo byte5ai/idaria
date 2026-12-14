@@ -30,4 +30,8 @@ The Docker image gets the directory via `COPY kernel/migrations ./migrations`
 Other subsystems keep their own independent series with their own runners and
 bookkeeping tables (`auth/migrations`, `conductor/migrations`,
 `plugins/routines/migrations`, `profileStorage/migrations`,
-`profileSnapshots/migrations`), so numbering here is independent of theirs.
+`profileSnapshots/migrations`, the graph series in
+`packages/harness-knowledge-graph-neon/src/migrations` with `_graph_migrations`, and
+`packages/harness-memory-postgres/src/migrations` with `_memory_migrations`), so numbering
+here is independent of theirs. `src/services/graph/migrations` is read by no runner; never add
+a file there.

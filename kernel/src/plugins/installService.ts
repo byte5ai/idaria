@@ -748,8 +748,12 @@ export class InstallService {
       return;
     }
     // ADR-0407 — an ungranted kernel capability never stops an activation,
-    // so it is not why one failed: granting it would not help.
-    const blocking = activation.missing.filter((grant) => grant.kind !== 'kernel_capability');
+    // so it is not why one failed: granting it would not help. ADR-0418
+    // (PLG-89) — nor does a missing MCP tool grant: the tool is refused when
+    // used, the activation goes on.
+    const blocking = activation.missing.filter(
+      (grant) => grant.kind !== 'kernel_capability' && grant.kind !== 'mcp_tools',
+    );
     if (blocking.length > 0) {
       this.transition(
         job,

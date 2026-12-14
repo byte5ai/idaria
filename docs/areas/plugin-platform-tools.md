@@ -175,7 +175,7 @@ answers exactly where `turnId()` does. The caller principal is in chat form; a C
 slug reads `default`. `isUnattended()` reads only the kernel's record: true when the turn's identity
 carries the mark or unattended work runs, so also outside a turn; the mark only restricts; a reader that
 decides by a turn asks `turnId()` first. Plugins get frozen closures and frozen copies; the name is
-decorated with no provider. Known deviation: see [#2801](https://github.com/byte5ai/idaria/issues/2801). Accepted: fewer places have a turn id
+decorated with no provider. Accepted: fewer places have a turn id
 than a scope (fast lane, invoked handlers, after the end), so a reader needing one refuses.
 *Source: ADR 0427 rules 1, 3–6; ADR 0442 rules 4–7.*
 

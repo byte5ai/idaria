@@ -43,6 +43,12 @@ export interface DirectMessageGrantStore {
    * the statements join it instead of running in a transaction of their own.
    */
   removeAgent?(agentSlug: string, tx?: Transaction): Promise<string[]>;
+  /**
+   * #2804 — false when no database backs the store (no Postgres): the send
+   * path answers `unavailable` then, not `not_granted` (a missing database is
+   * not a fact about the plugin). Absent = available.
+   */
+  available?(): boolean;
 }
 
 /** Used without a database: grants nothing, refuses to write. */
@@ -52,6 +58,7 @@ export const NULL_DIRECT_MESSAGE_GRANT_STORE: DirectMessageGrantStore = {
   revoke: () => Promise.resolve(false),
   narrowChannels: () => Promise.resolve([]),
   removeAgent: () => Promise.resolve([]),
+  available: () => false,
 };
 
 interface GrantRow {
@@ -165,6 +172,7 @@ export function createLazyDirectMessageGrantStore(getPool: () => Pool | undefine
     revoke: (pluginId, tx) => resolve().revoke(pluginId, tx),
     narrowChannels: (pluginId, keep) => resolve().narrowChannels(pluginId, keep),
     removeAgent: (agentSlug, tx) => resolve().removeAgent?.(agentSlug, tx) ?? Promise.resolve([]),
+    available: () => getPool() !== undefined,
   };
 }
 

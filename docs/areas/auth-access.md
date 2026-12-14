@@ -45,23 +45,26 @@ tenant, `users` has a row `provider = 'entra'` with `provider_user_id` = the tok
 and passes the allow-list read against the stored address; a person in a chat when the turn is a web chat turn
 and the person is its account, or a Teams participant meeting the same three conditions with the tenant from the
 activity the Teams channel verified; an unattended run's originator when on record as an account that is active and
-passes the allow-list now, or as such a Teams person. So a local-password account is an administrator in the browser and
-as originator of work it set up, and nowhere else. Known deviation: see [#2852](https://github.com/byte5ai/idaria/issues/2852). Anything else is not an
-administrator (no Entra sign-in, another tenant, no row, disabled, off the allow-list, a store that cannot answer) but
-may hold a scope through a binding; a Teams participant's `oid` is trusted as far as the origin check goes.
+passes the allow-list now, or as such a Teams person; the owner of an API key when that account is active, passes the
+allow-list and is not a local account. So a local-password account is an administrator in the browser and as
+originator of work it set up there, never through its API keys: a key of a local account holds only what its owner
+is bound to. Anything else is not an administrator (no Entra sign-in, another tenant, no row, disabled, off the
+allow-list, a store that cannot answer) but may hold a scope through a binding; a Teams participant's `oid` is trusted as far as the origin check goes.
 *Source: ADR 0424.*
 Tested by: `packages/plugin-api/test/accessScopes.test.ts` › round-trips a token, also for a plugin id with a scope and a slash · builds no token for an invalid scope id and reads none from a wildcard
 Tested by: `test/accessScopes/routeAccess.test.ts` › refuses a tenant member who is not bound, with a body that names no scope · admits a member of a bound group, and refuses while the group cannot be read · states a frozen caller: the account, an administrator, every declared scope via administrator · reports a binding before administrator status, and records no use for listing · admits an administrator by Entra object id, and records the use · is not an administrator with {no Entra sign-in on the instance | another tenant | a disabled account | an address off the allow-list | a user store that cannot answer}
 Tested by: `test/accessScopes/webChatSessionAccount.test.ts` › an administrator account holds an unbound scope in its own web chat, though the cluster id differs · (the web chat reader cases and the per-route session account cases)
 Tested by: `test/accessScopes/oneMembershipSource.test.ts` › answers unknown before the first load and for a partial group, member/not_member otherwise · names the sender as routed, others by verified e-mail, else by channel user kind and id
 Tested by: `test/accessScopes/consentGrants.test.ts` › refuses an API key, an agent-like id and a malformed principal
-Tested by: `test/accessScopes/callAudienceAndAuthority.test.ts` › makes a Teams participant an administrator only with the verified activity tenant · holds for a bound reader and an administrator account, not for others · does not carry a run for an originator whose account is disabled or off the allow-list · applies the allow-list to an account of any provider but local · ignores a tenant stated on a non-Teams origin · takes a Teams tenant only in its GUID form
+Tested by: `test/accessScopes/callAudienceAndAuthority.test.ts` › makes a Teams participant an administrator only with the verified activity tenant · holds for a bound reader and an administrator account, not for others · does not carry a run for an originator whose account is disabled or off the allow-list · applies the allow-list to an account of any provider but local · makes a local account an administrator for work it set up, not for its API key · ignores a tenant stated on a non-Teams origin · takes a Teams tenant only in its GUID form
 
 <a id="aut-51"></a>**AUT-51** — What a scope narrows today: a scoped `session` route admits every account (each is an
 administrator); a scoped `teams-sso` route admits administrators and bound people and refuses every other tenant member;
 a scoped tool passes in a web chat for its account, in a channel chat only when every person present is bound or
-an administrator, in an unattended run only when the originator is (so a routine, workflow or key an account set up
-passes today), and a scoped result later only where every reader of the later answer holds it. A route caller without
+an administrator, in an unattended run only when the originator is (so a routine an account set up in the browser, or a
+key of an Entra account, passes today; a key of a local account, and a routine created through it, which keeps the key
+as originator, passes only where its owner is bound), never in a workflow step until the run state carries discretion
+labels (ADR 0424 §10), and a scoped result later only where every reader of the later answer holds it. A route caller without
 the scope gets `403 access.scope_required` (`{ code, message }`, naming no scope or group), also when a handler lets an
 `AccessScopeRequiredError` escape. A route caller's principal: `session` → `user:<session e-mail>`; `teams-sso` → the
 token's `oid` must name an active directory person of its tenant, principal their mail, else their directory sign-in

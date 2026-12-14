@@ -2019,8 +2019,8 @@ export interface TurnIngest {
   iterations?: number;
   entityRefs: EntityRef[];
   /**
-   * Stable identifier of the human behind the turn (Teams AAD object id,
-   * HTTP `x-user-id` header, …). Stored on the Session + Turn nodes so the
+   * Stable identifier of the human behind the turn (Teams AAD object id; for
+   * HTTP the user of the kernel's session record, never a request header). Stored on the Session + Turn nodes so the
    * dev UI and later cross-session recall can filter to one user's history.
    * Optional — legacy ingests without identity stay NULL-scoped.
    */
@@ -2048,15 +2048,17 @@ export interface TurnIngest {
    * turn whose significance fell below the capture threshold: the turn is
    * still part of the chat, so it MUST remain visible to
    * `getSession()` (and thus to the agent runtime's context tail), but it is
-   * NOT knowledge. Backends that honour the flag:
+   * NOT knowledge. Every backend MUST honour the flag (#2876, ADR 0428):
    *   - write no embedding for the turn,
+   *   - anchor none of its `entityRefs` (no entity node, no `CAPTURED`
+   *     edge), whatever the caller passed,
    *   - exclude it from cross-session recall (`searchTurns`,
    *     `searchTurnsByEmbedding`, `findEntityCapturedTurns`).
    * A re-ingest of the same turn WITHOUT the flag clears it: the capture and
    * promotion thresholds are configured independently, so "sub-threshold"
    * cannot be assumed to mean "below the promotion threshold" — the promotion
-   * paths check this flag rather than inferring it from the score. Backends
-   * that ignore the flag stay correct, just less economical.
+   * paths check this flag rather than inferring it from the score. A backend
+   * that ignores the flag turns a turn kept out of memory into knowledge.
    */
   tailOnly?: boolean;
   /**

@@ -7,7 +7,7 @@
 // one.
 //
 // The agent fields are those of an agent template (`agentTemplateManifest.ts`)
-// plus the area; personality and limits are the same schemas the identity route
+// plus the area; personality is the same schema the identity route
 // validates with, so a compiled step always passes its route unchanged.
 
 import { z } from 'zod';

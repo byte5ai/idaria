@@ -40,9 +40,11 @@ export function workflowTriggerOutcomes(trigger: Trigger): readonly WorkflowTrig
  * Why a `pass` path may not cross into a follow-up, or null when it may.
  *
  * `transcript` — the path reads the agent dialogue (`transcript`, `transcriptText`).
- * `agent_output` — the path reads `steps.<id>` of an AGENT step of `sourceGraph`: an
- * agent's answer was produced under a turn label set the run context does not record
- * (ADR 0019), so it stays in its run. Without a graph only the transcript rule applies.
+ * `agent_output` — the path reads `steps.<id>` of an AGENT step of `sourceGraph`. The
+ * router applies this only to a legacy source run without a label record: such a run's
+ * context does not carry the agent's turn labels (ADR 0019), so its answer stays in its
+ * run. A labelled run passes it, and the follow-up inherits the labels (CON-30). Without
+ * a graph only the transcript rule applies.
  */
 export function passPathRefusal(path: string, sourceGraph?: WorkflowGraph): 'transcript' | 'agent_output' | null {
   const [root, stepId] = path.split('.');

@@ -28,9 +28,12 @@ catch an exception return the same notice through `toolErrorFromException`. Both
 prefix (`TOOL_ERROR_PREFIX`; the helper loop also on a failed postcondition); a policy refusal (audience floor,
 dispatch deadline, replay miss) is such a result, not an exception. Every handled error writes a PII-free
 `toolErrors` entry in the privacy evidence; a failing write never fails the dispatch. With no privacy provider a thrown message flows
-raw. Accepted: the model explains thrown errors vaguer; long or record-shaped hints are withheld; without a provider the
-raw behaviour remains; without C1 a name in prose survives redaction; a bypassed tool's returned error and the routine
-template capture read the raw result; a successful result whose data begins with `Error:` is treated as an error. Known deviation: see [#2863](https://github.com/byte5ai/idaria/issues/2863).
+raw. The subscription-CLI loopback dispatch runs under the CLI turn's handle, and the MCP-to-graph ingest
+stores no failed or control-flow result. Accepted: the model explains thrown errors vaguer; long or
+record-shaped hints are withheld; without a provider the raw behaviour remains; without C1 a name in prose
+survives redaction; a bypassed tool's returned error and the routine template capture
+(`captureRawToolResult`) read the raw result; a successful result whose data begins with `Error:` is
+treated as an error.
 *Source: ADR 0078.*
 Tested by: `test/agentRuntime/exemptToolErrorRedaction.test.ts` › redacts a returned `Error:` text of an exempt tool · withholds a thrown message of an exempt tool · control — the normal result of an exempt tool still passes raw
 Tested by: `test/agentRuntime/toolErrorRedaction.test.ts` › never contains the message, keeps the prefix, class name, code and ref · withholds under a privacy handle, logs the full error, records the entry · uses the turn id as the ref inside a turn · drops a class name or code that is not a plain token · passes a refusal through the returned-error redactor, not the withheld notice · keeps a kernel ctx.http block readable but outcome-unknown · passes a refusal unmasked without a privacy provider (parity) · redacts through the provider and keeps the hint and the prefix · re-adds the `Error:` prefix even if a detector swallowed part of it · WITHHOLDS an exception-shaped text whole · WITHHOLDS a util.inspect / %o record echo · withholds a text too long to check · fails CLOSED when the provider predates redaction, naming the capability, logging once · fails CLOSED for a stub handle that lacks the member entirely · fails CLOSED when the redactor throws or answers `withheld` · fails CLOSED on a malformed redaction answer instead of throwing · flags row dumps, stack traces and driver detail lines · flags a JavaScript record the way util.inspect, console.log and %o print it · leaves ordinary hints alone · withholds an intern-exempt self tool too · never fails the dispatch because the receipt write failed · keeps the raw message without a privacy provider (parity), formatted by the caller

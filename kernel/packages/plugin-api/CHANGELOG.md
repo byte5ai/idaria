@@ -10,6 +10,24 @@ Versioning is SemVer over the **exported type surface**. Removing or narrowing
 an exported type, or adding a required member to an interface a plugin
 implements, is a major.
 
+## 2.1.3 — 2026-12-14
+
+**Patch.** Doc comments only: the `userId` identity comment in `knowledgeGraph.ts` names the
+kernel's session record instead of an `x-user-id` header (#2847). No type changes.
+
+## 2.1.2 — 2026-12-14
+
+Doc comments only: `PluginContext.adminSession` says that the kernel gates `session` routes itself
+and that `adminSession` is for administrator-only parts of `public` or `custom` routes (#2799);
+`TurnContextService.isUnattended` says it reads only the kernel's record and can be `true` outside
+a turn and in workflow steps (#2801). No type change; the declaration snapshot is unchanged.
+
+## 2.1.1 — 2026-12-14
+
+**Patch (#2876).** Doc only: `TurnIngest.tailOnly` is a MUST for every graph backend: no
+embedding, no entity anchors (none of the turn's `entityRefs`, whatever the caller passed), no
+cross-session recall. The comment used to say a backend that ignores the flag stays correct.
+
 ## 2.1.0 — 2026-12-14
 
 **Minor (#2874).** `UnretireOutcome` gains `'reason_not_liftable'`: `BulkPromotionService.unretire`

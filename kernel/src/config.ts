@@ -6,7 +6,7 @@ import { z } from 'zod';
 import type { PluginSourceConfigEntry } from './api/plugin-source-v1.js';
 import { isClientAddressPolicy } from './auth/clientAddress.js';
 import { SETUP_TOKEN_MAX_LENGTH, SETUP_TOKEN_MIN_LENGTH } from './auth/setupToken.js';
-import { isPublicSchemeMode, isTrustedProxyList } from './http/requestTrust.js';
+import { isPublicSchemeMode, trustedProxyListProblem } from './http/requestTrust.js';
 import { retiredAgentRuntimeEnvIssues } from './retiredAgentRuntimeEnv.js';
 import { retiredChatEnvIssues } from './retiredChatEnv.js';
 import { retiredAdminEnvIssues } from './retiredAdminEnv.js';
@@ -277,10 +277,10 @@ export const ConfigSchema = z.object({
     .string()
     .default('')
     .transform((v) => v.trim())
-    .refine(
-      isTrustedProxyList,
-      'must be empty/none, or up to 16 comma-separated IPs, IP/bits blocks or loopback|linklocal|uniquelocal (not a hop count)',
-    ),
+    .superRefine((v, ctx) => {
+      const problem = trustedProxyListProblem(v);
+      if (problem !== undefined) ctx.addIssue({ code: 'custom', message: problem });
+    }),
   // The scheme clients reach this deployment over (#1310, §10o). Governs every
   // scheme-shaped decision in the process: the `Secure` flag on the session,
   // login-device and PKCE cookies, and the `https`/`wss` URLs the pairing
@@ -480,8 +480,8 @@ export const ConfigSchema = z.object({
 
   // ADR 0438 — the check of a run's labels before an agent step. `audit`
   // records what it would refuse and lets the step run; `enforce` refuses.
-  // Starts in `audit` for one release, then switches to `enforce`.
-  CONDUCTOR_AGENT_EGRESS_MODE: z.enum(['audit', 'enforce']).default('audit'),
+  // Default `enforce` since #2889; `audit` is the opt-out.
+  CONDUCTOR_AGENT_EGRESS_MODE: z.enum(['audit', 'enforce']).default('enforce'),
 
   // #757 — bounded retention for persisted per-turn privacy receipts
   // (`turn_receipts`). The payload is PII-free (counts only) but turn_id +

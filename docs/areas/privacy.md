@@ -75,8 +75,7 @@ skip the run when no shield runs or the lookup throws. A subscription-CLI turn t
 or the clamp) and has neither its own privacy handle nor a calling turn's is refused before the child is spawned
 (logged as clamp or as guard; a throwing shield check counts as active); with a handle it runs masked. Exception: an
 admin job's CLI helper (Builder agent, preview chat) is refused only under the clamp; with only a shield installed
-it runs unmasked ([BLD-27](builder-plugin-builder.md#bld-27)). Known deviation:
-see [#2855](https://github.com/byte5ai/idaria/issues/2855). Under the clamp the instance still boots and idaria Admin works, so the shield can be repaired. The
+it runs unmasked ([BLD-27](builder-plugin-builder.md#bld-27)). Under the clamp the instance still boots and idaria Admin works, so the shield can be repaired. The
 posture is reported on the session-gated `GET /api/v1/admin/runtime/privacy-posture` (`force_shielded`, `shield_active`,
 `name_detector`, null while the shield is off), not on `/health`. The public MCP endpoint applies no bypass and serves no
 intern-exempt tool, no tool with exempt operations and no field-exempt tool, except the file producers (`render_diagram`,

@@ -74,7 +74,7 @@ one more refusal.
 <a id="agt-123"></a>**AGT-123** — A workforce plan (version 1) is inactive data: agents (slug, name,
 role, description, instructions, language, area, personality, capabilities, `available_to_everyone`;
 at most 12), teams, directed consultations and open points. The personality (`personality`) uses the identity route's
-schema; the plan has no limits field. Known deviation: see [#2779](https://github.com/byte5ai/idaria/issues/2779). `capabilities` are capability
+schema; the plan has no limits field. `capabilities` are capability
 plugin ids and `kernel:<id>`; an unknown id is the error `unknown_capability`; what neither the
 instance nor its store has becomes an `open_point`, never a grant. A plan only adds: an existing
 slug changes only the fields stated, grants and relations are only added, nothing is removed or
