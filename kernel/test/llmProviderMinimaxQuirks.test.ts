@@ -94,6 +94,30 @@ test('quirks: max_completion_tokens replaces max_tokens, tool_choice dropped, ex
   assert.ok(Array.isArray(p['tools']) && (p['tools'] as unknown[]).length === 1);
 });
 
+test('extraBody cannot override the model or the output-token cap', async () => {
+  const captured: Captured = {};
+  const provider = createOpenAiProvider({
+    client: mockClient(captured, okCompletion()),
+    id: 'minimax',
+    extraBody: {
+      model: 'other-model',
+      messages: [],
+      max_tokens: 999_999,
+      max_completion_tokens: 999_999,
+      reasoning_split: true,
+    },
+  });
+
+  await provider.complete(toolReq);
+
+  const p = captured.params ?? {};
+  assert.equal(p['model'], 'MiniMax-M3');
+  assert.equal(p['max_tokens'], 4096);
+  assert.equal(p['max_completion_tokens'], undefined);
+  assert.ok(Array.isArray(p['messages']) && (p['messages'] as unknown[]).length === 1);
+  assert.equal(p['reasoning_split'], true);
+});
+
 test('#1211 dropToolChoice is reported as capabilities.toolChoiceNone === false', () => {
   // The quirk strips `tool_choice` from the body, so a caller asking for
   // `{ type: 'none' }` gets no suppression at all. Callers that rely on

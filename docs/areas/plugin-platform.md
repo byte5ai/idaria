@@ -249,7 +249,10 @@ which build providers from `llmProviderPool@1`. Only model plugins hold model cr
 kernel credential scope), never from a key in the plugin's own vault. When the pool returns no provider
 (no kernel key, no OAuth login, and the provider is not keyless) the call fails with
 `LlmServiceUnavailableError`; so does the subscription CLI (`claude-cli`), which is never a `ctx.llm`
-backend.
+backend. A provider descriptor cannot override the model or the token cap the accessor admitted
+([MOD-1](models.md#mod-1)).
+Tested by: `test/llmClassRefGate.test.ts` › never reads a provider key from the plugin's own vault (#2787, PLG-11) · refuses the subscription CLI as a ctx.llm backend, even when the pool could build it · concurrent first OpenAI calls share one provider build and both succeed
+Tested by: `test/llmProviderMinimaxQuirks.test.ts` › extraBody cannot override the model or the output-token cap
 *Source: ADR 0017; ADR 0165; ADR 0215.*
 
 <a id="plg-12"></a>**PLG-12** — A non-model plugin's network permission is its manifest targets

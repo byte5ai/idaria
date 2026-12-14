@@ -8,5 +8,7 @@ picks up key rotations; keyless providers and OAuth logins work as they do for t
 key that exists only in a plugin's own scope is no longer used: such a call fails with
 `LlmServiceUnavailableError` until the administrator enters the key under LLM access. The
 subscription CLI (`claude-cli`) is refused as a `ctx.llm` backend, because it does not apply the
-token cap (PLG-11, #2787). The Anthropic default still goes through the shared `llm` service. No
+token cap. A provider descriptor's `extraBody` no longer overrides `model`, `messages` or the
+output-token cap of a request in the OpenAI-compatible adapter, so the model and cap the accessor
+admitted are the ones sent (PLG-11, MOD-1, #2787). The Anthropic default still goes through the shared `llm` service. No
 environment variable or migration changes.

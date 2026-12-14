@@ -27,7 +27,8 @@ deviation: see [#2828](https://github.com/byte5ai/idaria/issues/2828). Adapters 
 `claude-cli`, `openai-responses`); a provider on an existing format is a descriptor only (id, label,
 `baseURL`, `quirks`, `policy`, models, optional `discovery`) from a manifest's `llm_provider` block or the
 built-ins; vendor deviations are `ProviderQuirks` (`maxTokensField`, `dropToolChoice`, `checkBaseResp`,
-`extraBody`). `resolveLlmProvider` looks up the adapter for the descriptor's format (a missing adapter
+`extraBody`; it never sets `model`, `messages`, `max_tokens` or `max_completion_tokens`, which stay the
+caller's). `resolveLlmProvider` looks up the adapter for the descriptor's format (a missing adapter
 throws) and calls `build()`, returning the raw provider or `undefined` when a needed credential is missing;
 usage tracking is layered by the caller.
 *Source: ADR 0083.*
