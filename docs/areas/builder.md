@@ -189,8 +189,9 @@ callback or client secret: GitHub device authorization with the public client id
 overrides), scope `public_repo`; the `device_code` stays on the server, one flow per administrator, polling at
 GitHub's interval. `POST /preview` lets the model rewrite the note into an English title and body; `POST
 /create` files it under the administrator's account. A diagnostics excerpt never reaches the model; it is
-redacted in full, tail-cut to 8 KB and appended collapsed. The administrator's note and the model's text get
-only mention, reference and HTML defanging. Known deviation: see [#2816](https://github.com/byte5ai/idaria/issues/2816).
+redacted in full, tail-cut to 8 KB and appended collapsed. The administrator's note is redacted (credentials, e-mail
+addresses and other PII, internal URLs, home paths) before it reaches the model, and the filed title and body get the
+same redaction, then mention, reference and HTML defanging.
 *Source: ADR 0069.*
 
 <a id="bld-16"></a>**BLD-16** — The Builder's `idaria_report_core_bug` drops what is the draft's own
