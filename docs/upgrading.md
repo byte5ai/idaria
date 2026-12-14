@@ -372,7 +372,8 @@ Render and your own host are unchanged; nothing to do there.
 - **`IDARIA_DESKTOP_EMBEDDED` is gone.** A leftover entry in an env file is
   ignored. The first-admin wizard always asks for the setup token (an
   `ADMIN_BOOTSTRAP_*` env seed still creates the first admin without one), an
-  MCP OAuth callback without a signed-in session never completes a flow, and
+  MCP OAuth flow started from a session never completes in a browser without a
+  signed-in session, and
   the update platform reports `fly` or `unknown`.
 - **GitHub's "Latest" flag** now marks the highest published release; it was
   reserved for releases with desktop installers before.

@@ -25,8 +25,9 @@ that finishes the flow for the flow's server (`resolveMcpUserKey(server, session
 no session, throws `McpOAuthCompleterMismatchError` before the code is exchanged: the flow is consumed, nothing is
 stored, and the callback page answers 403. A flow completes only through the path it was started on (session or
 `teams-sso`, [AUT-46](auth-ownership.md#aut-46)); a mismatch is the same error. Service-delegated servers resolve every
-session to the shared service key, so any signed-in session may finish their flow. A browser without a session never
-completes a flow (the desktop kernel's exception went with the app, ADR 0455). The public callback path
+session to the shared service key, so any signed-in session may finish their flow. A flow started from a session never
+completes in a browser without a session (the desktop kernel's exception went with the app, ADR 0455); a `teams-sso`
+flow completes through its Teams-gated route instead (AUT-46). The public callback path
 (`/api/v1/operator/mcp-oauth/callback`) gets valid session claims through `createOptionalSession`, which never answers
 401 itself. Accepted by the maintainers: a user who finishes a flow in a browser not signed in to idaria gets "nothing
 stored" and must sign in and connect again; a channel user without an idaria login connects a `per_user` server from

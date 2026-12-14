@@ -34,9 +34,10 @@ almost nobody.
 idaria is a server. It runs from the published images on any container host, or from source for
 development; a single machine runs it with Compose. There is no installer, no bundled database and no
 self-updating app. The kernel knows no desktop mode: the first-admin wizard always asks for the
-setup token (an env seed of the first admin still needs none), and an MCP OAuth callback without a
-signed-in session never completes a flow. A release is
-published with its images and carries GitHub's latest flag: the highest published version holds it.
+setup token (an env seed of the first admin still needs none), and an MCP OAuth flow started from a
+session never completes in a browser without a signed-in session. A release is published with its
+images; the release workflow then moves GitHub's latest flag to the highest published version, on a
+best-effort basis that never blocks the release.
 Features that were built for the desktop but serve any server stay: SCRAM-only database
 connections, the filesystem attachment store, a configurable model directory for the local embedding
 adapter, mDNS advertising and a loopback-only listener.
@@ -51,6 +52,9 @@ adapter, mDNS advertising and a loopback-only listener.
   their user to the releases page, which offers no installer. Their users move to a server install.
 - 🔴 **Bad (accepted residual):** Someone who wants idaria on a laptop without Docker runs it from
   source; there is no one-click path.
+- 🔴 **Bad (accepted residual):** If moving the latest flag fails, or several releases publish at
+  the same moment, the flag can stay on an older release until the next release or a manual fix.
+  Servers are not affected: their update check reads the release list, not the flag.
 
 ## Rules
 

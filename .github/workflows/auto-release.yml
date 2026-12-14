@@ -249,7 +249,9 @@ jobs:
           if [ "$IMAGES_RESULT" != "success" ]; then
             echo "::error::$TAG stays a DRAFT: publish-images finished $IMAGES_RESULT, so not every" >&2
             echo "         image of this version is in the registry and an update to it would" >&2
-            echo "         fail at the pull. Re-run the failed image leg, then this job." >&2
+            echo "         fail at the pull. Re-run the failed image leg (it re-runs this job), or" >&2
+            echo "         once the images are pushed some other way:" >&2
+            echo "           gh release edit $TAG --draft=false" >&2
             exit 1
           fi
 
@@ -270,7 +272,7 @@ jobs:
               --json tagName --jq '.[].tagName' | sort -V | tail -1
           }
           target=$(highest)
-          for attempt in 1 2 3; do
+          for attempt in 1 2 3 4 5; do
             gh release edit "$target" --latest
             sleep 5
             now=$(highest)
@@ -280,7 +282,9 @@ jobs:
             fi
             target=$now
           done
-          echo "::warning::the latest flag did not settle; set it by hand: gh release edit $target --latest"
+          # Best effort (DEP-6): servers read the release list, not the flag, and
+          # the next release or this command repairs it.
+          echo "::warning::the latest flag did not settle on the highest published version; set it by hand: gh release edit \"\$(gh release list --exclude-drafts --exclude-pre-releases --limit 100 --json tagName --jq '.[].tagName' | sort -V | tail -1)\" --latest"
 
   # ──────────────────────────────────────────────────────────────────────
   # SDK packages on npm (ADR 0405). The four packages plugin repositories build

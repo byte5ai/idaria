@@ -93,9 +93,14 @@ major is 0, anything else no release. The tag is the version of record: no `pack
 Added/Changed/Fixed notes from the commit subjects (`.github/scripts/generate-changelog.mjs`) before the tag is pushed,
 so nothing is tagged without notes; GitHub Releases are the changelog's source of truth. A release made with
 `GITHUB_TOKEN` fires no `release` event, so `publish-images.yml` runs as a job of the same workflow. The release is
-created as a draft and `publish-release` publishes it once `publish-images` succeeded, then gives GitHub's latest
-flag to the highest published version (releases can publish out of order); if an image leg failed, it stays a draft
-and the job fails red. Known deviation: see [#2946](https://github.com/byte5ai/idaria/issues/2946). Accepted: a merged fix reaches nobody until
+created as a draft and `publish-release` publishes it once `publish-images` succeeded; if an image leg failed, it
+stays a draft and the job fails red. A separate step then gives GitHub's latest flag to the highest published version
+(releases can publish out of order): it re-reads the release list after each write and writes again, up to five
+times. The step is best effort (`continue-on-error`), so a failed `gh` call or a release that keeps changing leaves
+the flag on an older release with a warning in the run while the job and `sdk-pack` go on; the next release or
+`gh release edit "$(gh release list --exclude-drafts --exclude-pre-releases --limit 100 --json tagName --jq '.[].tagName' | sort -V | tail -1)" --latest` repairs it. The kernel's update check never reads the flag
+([DEP-4](#dep-4)); only readers of `releases/latest`, such as kernels older than the release-list lookup, see the
+older release meanwhile. Known deviation: see [#2946](https://github.com/byte5ai/idaria/issues/2946). Accepted: a merged fix reaches nobody until
 a code owner releases it; the CODEOWNERS check lives in the workflow file, so it stops mistakes, not a writer who can
 already run workflow code (a tag ruleset would close that); a wrong commit type
 releases too much or nothing, and `chore`, `docs`, `test` and `ci` never appear in release notes; a stuck draft's commits
