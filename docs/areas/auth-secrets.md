@@ -1,14 +1,13 @@
-# Authentication and secrets — rules (secrets at rest, bot credentials, MCP client metadata, API-key internals, ADMIN_TOKEN)
+# Authentication and secrets — rules (secrets at rest, MCP client metadata, API-key internals, ADMIN_TOKEN)
 
 <!-- Part 3 of the auth spec; see auth.md for the list of parts and the "Tested by" form. -->
 
 **Code:** `kernel/src/secrets` (`fileVault.ts`, `vault.ts`, `vaultWriteEvents.ts`, `vaultBackup.ts`),
 `kernel/src/credentials/crypto.ts`, `kernel/src/auth/coreAuthScope.ts`, `kernel/src/routes/vaultStatus.ts`,
-`kernel/src/services/mcpCimd.ts`, `kernel/src/platform/{providerPoolInvalidation,sharedAnthropicClientRefresher,agentBotService}.ts`,
+`kernel/src/services/mcpCimd.ts`, `kernel/src/platform/{providerPoolInvalidation,sharedAnthropicClientRefresher}.ts`,
 `kernel/src/routes/{admin,adminTokenMount,adminTokenThrottle}.ts`, `kernel/src/mcp/wirePublicMcp.ts`
 **Decisions:** [ADR-0112](../adr/0112-secret-vault-and-credential-keychain-two-master-keys.md) secrets at rest,
 [ADR-0007](../adr/0007-mcp-client-id-metadata-documents.md) client ID metadata documents,
-[ADR-0134](../adr/0134-agents-own-bots-on-channels.md) agents' own bots,
 [ADR-0101](../adr/0101-api-keys-as-second-authentication-method.md) API keys
 
 ## Secrets at rest
@@ -68,28 +67,6 @@ Tested by: `test/providerPoolInvalidation.wiring.test.ts` › subscribes the poo
 Tested by: `test/sharedAnthropicClientRefresher.test.ts` › revokes to an unauthenticated client when the key is removed and no env key exists · revokes to the env key when one is set · concurrent refreshes are serialized and the last vault state wins · a failing vault read is logged and never rejects
 
 ## Agent bot credentials
-
-<a id="aut-102"></a>**AUT-102** — An agent bot's credentials stay in its channel plugin's vault ([CHN-3](channels.md#chn-3)).
-`DELETE /api/v1/admin/agents/:slug/bots/:channelType` (`404 bot_not_found` without one) first asks the plugin to
-`release` the bot (stop it, delete its credentials): a plugin that throws is `502 unreachable` and nothing is removed;
-with the plugin not active the row goes and the answer says `released: false` (the plugin may still hold the token; the
-administrator revokes it on the platform). `agent.bot.set` records the routing key or the refusal code,
-`agent.bot.delete` the channel type, key and `released`, never a credential; a release error is logged by its class
-only. A provision that lost a race stops the bot unless an agent owns it now. Purging a deleted agent first runs
-`releaseAll`: a bot an active plugin cannot stop is `502 bot_release_failed` and nothing is purged; bots of inactive
-plugins are named in the `agent.purge` row (`bots_not_released`).
-*Source: ADR 0134.*
-Tested by: `test/agentBotService.test.ts` › stops the bot first, then removes the row and reloads · keeps the row when the plugin cannot stop the bot · a release error is not logged with the plugin’s text (it may carry a credential) · releaseAll stops every bot of an agent before a purge and reports what it could not · removes the row of an uninstalled plugin (nothing to stop) · a race the database caught: the bot is kept when an agent owns it now, stopped when nobody does
-
-<a id="aut-106"></a>**AUT-106** — A delivery ref that names an agent bot (`asChannelKey`) is delivered only while that bot is
-still the agent's own (`ownBotRefusal`): the trigger gate refuses it before the model turn (`bot_no_longer_agents`) and
-again before sending, and the routine runner refuses it before the turn (the routine pauses and says why, also for a
-manual run). A ref without a bot (shared bot, Teams, web) is never refused here. A hook set on an own bot hears only
-messages that bot received (`receivedByChannelKey`). A turn through a group or an own bot passes `conductorBinding:
-false` and never becomes the person's Conductor binding. `publishProactiveSend` returns a disposer that removes only its
-own sender.
-*Source: ADR 0134.*
-Tested by: `test/triggerOwnBot.test.ts` › refuses when the bot is no longer the agent's (removed, or given to another agent) · refuses before any model turn: the send window drops a bot that is no longer the agent's · a chat of the shared bot is delivered as before · a turn with conductorBinding false opens the scope but binds nothing for reminders · publishProactiveSend returns a disposer that removes only its own sender · a hook set on an agent's own bot hears only what that bot received (a Telegram DM has one chat id for every bot)
 
 ## MCP client metadata
 
