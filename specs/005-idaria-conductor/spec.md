@@ -171,8 +171,8 @@ correct step with its accumulated context intact and no step re-executed.
 ### User Story 3 - Triggers Start a Run (Priority: P1)
 
 An operator (or another system) starts a workflow run. All entry paths — an inbound
-channel message, a cron schedule, a manual UI/API start, an Agent calling a
-`start_workflow` tool, an external webhook, or another workflow — funnel into one
+channel message, a cron schedule, a manual UI/API start, an external webhook, or another
+workflow — funnel into one
 `startRun(workflowId, payload)` entry point, and the trigger payload becomes the run's
 initial context.
 
@@ -498,11 +498,15 @@ all present and ordered.
 - **FR-007**: All trigger types MUST funnel into a single `startRun(workflowId,
   payload)` entry point, and the trigger payload MUST become the run's initial context.
 - **FR-008**: The system MUST support, as start triggers, at minimum: manual
-  (UI/API), cron (reusing `scheduleWorker`/`agent_schedules`), inbound channel message,
-  an Agent-invoked `start_workflow` tool, an external webhook, and workflow→workflow.
+  (UI/API), cron (reusing `scheduleWorker`/`agent_schedules`), inbound channel message
+  (through `event` triggers on the channel's event), an external webhook, and
+  workflow→workflow. An agent-invoked `start_workflow` tool is not a trigger, on purpose
+  (CON-28).
 - **FR-009**: A trigger that fires for a disabled or non-existent workflow MUST start no
   run and MUST be logged — never silently dropped.
-  Conductor evaluates cron in the schedule's stored IANA zone (UTC for a new expression).
+  Conductor evaluates cron in the schedule's stored IANA zone: the trigger's declared zone;
+  a new schedule row without one gets UTC, and a reconcile keeps a row's stored zone unless
+  the trigger declares one (CON-16).
   A missed start slot expires at the end of its minute. The next successful poll logs
   the missed interval, with matching occurrences counted within the most recent 24 hours.
   The emit response reports matching disabled workflows in `suppressed`.

@@ -57,8 +57,11 @@ keeps it for its own lifecycle; failed deletes are retried by the sweep). An upl
 not release ends 14 days after the first read (hourly sweep). `chat_upload_retention_days` (1–365, unset
 by default) ends every bound upload that many days after binding, also for `read_attachment`. What a turn
 learned from a file is memory and untouched. Each read and release writes an audit row (plugin, agent,
-chat, sender, upload id, size, media type; SHA-256 on reads; the reason on releases; only the
-extension of the name; no bytes). Known deviation: see [#2803](https://github.com/byte5ai/idaria/issues/2803). Uploads, bindings and these rows
+chat, sender, upload id, size, media type; SHA-256 on reads only; the reason on releases; only the
+extension of the name; no bytes). A retention release writes a row only for an upload a plugin read, as
+the kernel, with chat, sender, upload id and reason but no agent, size, media type or extension; the read row under the same upload id carries
+them, unless that read's audit insert failed (the read then answered `unavailable`). A failed release audit insert, direct or
+by retention, is logged and not retried; the release stands. Uploads, bindings and these rows
 are part of the user purge. `NativeToolCallContext.replyToMessageId` carries the same value as
 `TurnOrigin.replyToMessageId`.
 *Source: ADR 0415.*

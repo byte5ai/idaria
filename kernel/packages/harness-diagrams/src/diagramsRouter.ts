@@ -23,7 +23,8 @@ export function isDiagramKey(key: string): boolean {
  * HMAC-signed proxy that serves diagram PNGs from Tigris/SeaweedFS to Teams.
  *
  * The URL format is `/diagrams/dl/<url-encoded-key>?exp=<unix-seconds>&sig=<hex>`
- * where the signature covers `<decoded-key>.<exp>`. Expired or tampered
+ * where the signature covers `<route prefix><decoded-key>.<exp>` (ADR-0176,
+ * `SIGNED_ROUTE_PREFIX` in `signing.ts`). Expired or tampered
  * URLs return 403; unknown keys return 404; everything else returns 200 with
  * the raw PNG body streamed from object-storage.
  *

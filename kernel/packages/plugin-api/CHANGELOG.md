@@ -10,6 +10,11 @@ Versioning is SemVer over the **exported type surface**. Removing or narrowing
 an exported type, or adding a required member to an interface a plugin
 implements, is a major.
 
+## 2.1.3 — 2026-12-14
+
+**Patch.** Doc comments only: the `userId` identity comment in `knowledgeGraph.ts` names the
+kernel's session record instead of an `x-user-id` header (#2847). No type changes.
+
 ## 2.1.2 — 2026-12-14
 
 Doc comments only: `PluginContext.adminSession` says that the kernel gates `session` routes itself
