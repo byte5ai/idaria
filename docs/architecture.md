@@ -9,7 +9,7 @@ built from plugin packages pinned by SHA-256 and run in one kernel process. A pe
 Postgres backend, a turn in which the Privacy Shield acted also appends a hash-chained receipt. That write is
 best-effort: a failed one is logged and not retried ([PRV-11](areas/privacy-receipts.md#prv-11)).
 
-## Components
+## Component map
 
 | Component | What it does | Rules |
 |---|---|---|
