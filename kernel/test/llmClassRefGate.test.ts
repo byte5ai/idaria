@@ -503,6 +503,22 @@ describe('S4 — class-ref LLM whitelist gate', () => {
     );
     assert.deepEqual(vaultReads.filter((r) => r.includes('provider:')), []);
   });
+
+  it('refuses the subscription CLI as a ctx.llm backend, even when the pool could build it', async () => {
+    let poolAsked = false;
+    registry.provide('llmProviderPool', {
+      get: async () => {
+        poolAsked = true;
+        return { complete: async () => ({}) } as never;
+      },
+    } as never);
+    const ctx = makeCtx(['*'], 'claude-cli', registry);
+    await assert.rejects(
+      ctx.llm!.complete({ model: 'claude-haiku-4-5', messages: [{ role: 'user', content: 'x' }] }),
+      LlmServiceUnavailableError,
+    );
+    assert.equal(poolAsked, false);
+  });
 });
 
 // #1079 — a class ref a plugin REQUESTS must never reach the provider raw, even

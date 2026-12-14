@@ -76,6 +76,7 @@ import {
   resolveModelRef,
   resolveModelRefStrict,
   type LlmProvider as NeutralLlmProvider,
+  type LlmProviderCatalog,
   type LlmProviderPool,
   type ModelClass,
   type ProviderId,
@@ -2109,6 +2110,14 @@ function createLlmAccessor(
   const resolveServingProvider = async (): Promise<LlmProvider | undefined> => {
     if (activeProvider === 'anthropic') {
       return serviceRegistry.get<LlmProvider>('llm', serviceCaller);
+    }
+    // The subscription CLI (`claude-cli` wire format) is not a `ctx.llm`
+    // backend: it ignores the token cap and runs outside the plugin call's
+    // shielding, so it is refused like the fact check refuses it (#2787 review).
+    const catalog = serviceRegistry.get<LlmProviderCatalog>('llmProviderCatalog', serviceCaller);
+    if (activeProvider === 'claude-cli' || catalog?.get(activeProvider)?.wireFormat === 'claude-cli') {
+      log(`provider '${activeProvider}' is the subscription CLI — ctx.llm needs a key-based provider`);
+      return undefined;
     }
     const pool = serviceRegistry.get<LlmProviderPool>('llmProviderPool', serviceCaller);
     const neutral = await pool?.get(activeProvider);

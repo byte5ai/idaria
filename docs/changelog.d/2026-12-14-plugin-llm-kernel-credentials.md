@@ -4,7 +4,9 @@ When a non-model plugin's `ctx.llm` ran on a provider other than the Anthropic d
 plugin or set globally), it read that provider's API key from the plugin's own vault scope, against
 ADR 0017 and ADR 0215. It now gets the provider from the kernel's provider pool
 (`llmProviderPool`), which reads the kernel credential scope that the LLM access page writes and
-picks up key rotations. A key that exists only in a plugin's own scope is no longer used: such a
-call fails with `LlmServiceUnavailableError` until the administrator enters the key under LLM
-access (PLG-11, #2787). The Anthropic default still goes through the shared `llm` service. No
+picks up key rotations; keyless providers and OAuth logins work as they do for the agent runtime. A
+key that exists only in a plugin's own scope is no longer used: such a call fails with
+`LlmServiceUnavailableError` until the administrator enters the key under LLM access. The
+subscription CLI (`claude-cli`) is refused as a `ctx.llm` backend, because it does not apply the
+token cap (PLG-11, #2787). The Anthropic default still goes through the shared `llm` service. No
 environment variable or migration changes.

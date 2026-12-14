@@ -246,8 +246,10 @@ context and, in a shielded turn, is masked and restored through the turn's priva
 plugins reach models only through `ctx.llm`. Exceptions: model plugins, and bundled system functions,
 which build providers from `llmProviderPool@1`. Only model plugins hold model credentials: a plugin's
 `ctx.llm` on a provider other than the Anthropic default is served from the kernel's provider pool (the
-kernel credential scope), never from a key in the plugin's own vault; without a kernel key the call fails
-with `LlmServiceUnavailableError`.
+kernel credential scope), never from a key in the plugin's own vault. When the pool returns no provider
+(no kernel key, no OAuth login, and the provider is not keyless) the call fails with
+`LlmServiceUnavailableError`; so does the subscription CLI (`claude-cli`), which is never a `ctx.llm`
+backend.
 *Source: ADR 0017; ADR 0165; ADR 0215.*
 
 <a id="plg-12"></a>**PLG-12** — A non-model plugin's network permission is its manifest targets
