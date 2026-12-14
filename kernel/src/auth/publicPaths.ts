@@ -39,12 +39,6 @@ export const STATIC_PUBLIC_PATHS: readonly RegExp[] = [
   // browser back here after consent; the session cookie may have lapsed during
   // the round-trip, so the route self-secures via the signed, single-use
   // `state` token. `/oauth/start` is NOT listed — it stays behind the gate.
-  //
-  // This entry, `/api/messages`, the MCP OAuth callback and
-  // `/api/public/v1/chat` each serve ONE route, so each is built with
-  // `pathPrefixPattern`: the path, one optional trailing slash (Express routes
-  // both spellings to the same handler) and a query string. A pattern ending in
-  // `(?:\/|$|\?)` would also wave every subpath past the session gate.
   pathPrefixPattern('/api/v1/install/oauth/callback', { trailingSlash: true }),
   // #2312 / ADR-0301 — a directory person (no idaria login) starts and
   // completes a per_user MCP connect from Teams. Every route under it sits

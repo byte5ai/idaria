@@ -167,9 +167,6 @@ describe('publicPaths — the static allowlist is a closed, core-owned set (#470
   });
 
   it('exempts a single-route entry for that route only, not for what lies below it (#3001)', () => {
-    // Each of these serves one handler. A tail of `(?:\/|$|\?)` also let every
-    // subpath past the session gate, so a route mounted below one of them later
-    // would have been reachable without a session.
     const singleRoutes = [
       '/api/v1/install/oauth/callback',
       '/api/messages',
