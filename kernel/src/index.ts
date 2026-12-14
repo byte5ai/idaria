@@ -1061,7 +1061,6 @@ async function main(): Promise<void> {
   // (HOME and CLAUDE_CONFIG_DIR = a directory holding only the login).
   try {
     const cliProfile = decideCliProfile({
-      mode: config.IDARIA_CLI_PROFILE,
       configuredDir: process.env['CLAUDE_CONFIG_DIR'],
       home: process.env['HOME'],
       dataDir: DATA_DIR,
@@ -1069,10 +1068,10 @@ async function main(): Promise<void> {
     setCliProfileDir(cliProfile.dir);
     console.log(`[cli-profile] ${cliProfile.reason}`);
   } catch (err) {
-    setCliProfileDir(undefined);
-    console.warn(
-      `[cli-profile] the isolated CLI profile could not be prepared, spawns inherit the environment: ${err instanceof Error ? err.message : String(err)}`,
-    );
+    // #2835 — always isolated: without a profile no CLI is started at all.
+    const reason = err instanceof Error ? err.message : String(err);
+    setCliProfileDir(undefined, reason);
+    console.warn(`[cli-profile] the isolated CLI profile could not be prepared, every CLI spawn is refused: ${reason}`);
   }
   onUncoveredModelCall((report) => {
     console.warn(

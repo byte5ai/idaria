@@ -808,13 +808,14 @@ export {
 export {
   CLI_PROFILE_INSTRUCTION_FILES,
   CliProfileNotCleanError,
+  CliProfileUnavailableError,
   applyCliProfile,
+  assertCliProfileAvailable,
   assertCliProfileClean,
   cliProfileDir,
   cliProfileInstructionFiles,
   decideCliProfile,
   type CliProfileDecision,
-  type CliProfileMode,
 } from './cliProfile.js';
 export type {
   CliChatAgentDeps,

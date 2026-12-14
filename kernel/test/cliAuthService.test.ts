@@ -43,10 +43,15 @@ import {
   extractLoginUrl,
   getActiveLogin,
   setCliLoginAuthorizedHook,
+  cliLogout,
   startCliLogin,
   submitCliCode,
 } from '../src/platform/cliAuthService.js';
 import type { CliBackendsSnapshot } from '../src/platform/cliBackendDetector.js';
+import { installCliProfile } from '@idaria/orchestrator/dist/cliProfile.js';
+
+// #2696 — the profile setter is a boot handle; this test process takes it.
+const setCliProfileDir = installCliProfile();
 
 class FakeChild extends EventEmitter {
   readonly stdout = new PassThrough();
@@ -348,5 +353,28 @@ describe('cliAuthService — OM-73 exit-code handling + flow detection', () => {
     const late = await submitCliCode(res.sessionId, 'late');
     assert.equal(late.status, 'error');
     assert.match(late.error ?? '', /token exchange failed/);
+  });
+});
+
+describe('#2835 — login and logout without a prepared CLI profile', () => {
+  afterEach(() => {
+    setCliProfileDir(undefined);
+    __resetCliAuthState();
+  });
+
+  it('refuses both before any CLI process starts, so the host login is never touched', async () => {
+    let spawned = 0;
+    __setCliAuthDepsForTests({
+      spawn: (() => {
+        spawned += 1;
+        return new FakeChild();
+      }) as unknown as typeof spawn,
+      resolveCliBin: (bin: string) => bin,
+      detectCliBackends: async () => snapshot('yes'),
+    });
+    setCliProfileDir(undefined, 'EACCES: permission denied');
+    await assert.rejects(startCliLogin('claude'), /isolated Claude CLI profile could not be prepared/);
+    await assert.rejects(cliLogout('claude'), /isolated Claude CLI profile could not be prepared/);
+    assert.equal(spawned, 0);
   });
 });
