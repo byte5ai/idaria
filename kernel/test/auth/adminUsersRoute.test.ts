@@ -307,6 +307,55 @@ describe('/api/v1/admin/users router', () => {
     assert.equal(res.status, 409);
   });
 
+  for (const constraint of ['users_provider_user_unique', 'users_provider_email_unique']) {
+    it(`POST / answers 409 email_in_use when the insert loses a race on ${constraint}`, async () => {
+      setSession(adminSession());
+      const auditBefore = audit.entries.length;
+      const rowsBefore = store.rows.length;
+      const realCreate = store.create;
+      store.create = async () => {
+        throw Object.assign(
+          new Error(`duplicate key value violates unique constraint "${constraint}"`),
+          { code: '23505', constraint },
+        );
+      };
+      try {
+        const res = await fetch(`${baseUrl}/api/v1/admin/users`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ email: 'race@example.com', password: 'pw-newuser-1' }),
+        });
+        assert.equal(res.status, 409);
+        assert.deepEqual(await res.json(), { code: 'admin_users.email_in_use' });
+      } finally {
+        store.create = realCreate;
+      }
+      assert.equal(store.rows.length, rowsBefore);
+      assert.equal(audit.entries.length, auditBefore, 'no audit row for a create that did not happen');
+    });
+  }
+
+  it('POST / does not turn another unique violation into 409 email_in_use', async () => {
+    setSession(adminSession());
+    const realCreate = store.create;
+    store.create = async () => {
+      throw Object.assign(new Error('duplicate key value violates unique constraint "other_idx"'), {
+        code: '23505',
+        constraint: 'other_idx',
+      });
+    };
+    try {
+      const res = await fetch(`${baseUrl}/api/v1/admin/users`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email: 'race-other@example.com', password: 'pw-newuser-1' }),
+      });
+      assert.equal(res.status, 500);
+    } finally {
+      store.create = realCreate;
+    }
+  });
+
   it('POST / rejects short password with 400', async () => {
     setSession(adminSession());
     const res = await fetch(`${baseUrl}/api/v1/admin/users`, {
@@ -676,6 +725,21 @@ describe('/api/v1/admin/users router', () => {
       assert.equal(((await res.json()) as { code: string }).code, 'admin_users.invalid_email');
     }
     assert.equal(store.rows.some((r) => r.email === 'a@' || r.email === '@b'), false);
+  });
+
+  it('POST / refuses an address without a valid domain with 400 admin_users.invalid_email', async () => {
+    setSession(adminSession());
+    const refused = ['user@intranet', 'admin@localhost', 'a@b.', 'a@10.0.0.1'];
+    for (const email of refused) {
+      const res = await fetch(`${baseUrl}/api/v1/admin/users`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email, password: 'pw-invalid-mail-1' }),
+      });
+      assert.equal(res.status, 400, email);
+      assert.equal(((await res.json()) as { code: string }).code, 'admin_users.invalid_email');
+    }
+    assert.equal(store.rows.some((r) => refused.includes(r.email)), false);
   });
 
   // ── #1315 — every user.* row carries the actor's users.id ────────────────

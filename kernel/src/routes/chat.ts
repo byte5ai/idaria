@@ -561,7 +561,14 @@ async function handleWebAgentCommand(
   const sessionStore = options.getChatSessionStore?.() ?? options.chatSessionStore;
   const changed = notice.code === 'agent_selected' || notice.code === 'agent_selection_cleared';
   if (changed && sessionId && sessionStore) {
-    await sessionStore.clearSnapshot(sessionId);
+    try {
+      await sessionStore.clearSnapshot(sessionId);
+    } catch (err) {
+      // #2875 — the selection has already changed; an unreadable stored chat
+      // has no readable pin to release, so the confirmation still stands.
+      // The client's next PUT rewrites the document without one.
+      if (!(err instanceof SyntaxError)) throw err;
+    }
   }
   return notice;
 }

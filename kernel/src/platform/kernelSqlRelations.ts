@@ -22,6 +22,7 @@ export const KERNEL_SQL_RELATIONS: ReadonlySet<string> = new Set([
   '_profile_storage_migrations',
   '_routine_migrations',
   'admin_audit',
+  'admin_audit_forbid_change',
   'admin_direct_sends',
   'agent_archetypes',
   'agent_blueprints',

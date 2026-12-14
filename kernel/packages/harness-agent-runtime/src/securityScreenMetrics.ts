@@ -68,6 +68,7 @@ export const UNSCREENABLE_STREAK_ALERT = 5;
 
 const ZERO_BY_CAUSE: Record<ScreenFailureCause, number> = {
   'not-configured': 0,
+  timeout: 0,
   'provider-rejected': 0,
   'provider-unavailable': 0,
   'proxy-unreachable': 0,

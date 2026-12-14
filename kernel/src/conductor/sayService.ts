@@ -17,9 +17,10 @@
 // AUTHORITY. This is not a bypass of the agent-ownership check — it replaces it
 // with a STRICTER, run-derived one: the target chat's attachment must
 // belong to THIS run's workflow. Every participant of this run may speak;
-// nobody else may. A `pending` attachment (no workflow yet) is accepted because
-// `createEphemeralRun` creates and starts the run atomically — the first `say`
-// can legitimately fire before `attachToWorkflow` has run.
+// nobody else may. A `pending` attachment (no workflow yet) is refused: the
+// discussion service binds the floor to its own workflow before that
+// workflow's run starts, so the run it created never sees a pending row, and
+// any other run must not speak into a floor it did not claim (#2880).
 
 import type { TargetedDeliveryOutcome } from '@idaria/channel-sdk';
 
@@ -76,6 +77,8 @@ export type ConductorSayOutcome =
         | 'empty_text'
         | 'no_attachment'
         | 'foreign_workflow'
+        /** #2880 — a floor that is claimed but not bound to this run's workflow. */
+        | 'foreign_pending'
         | 'no_provider'
         | 'no_identity'
         | 'peer_disabled'
@@ -253,6 +256,17 @@ export class ConductorSayService {
         said: false,
         reason: 'foreign_workflow',
         message: `${input.channelType}/${chatId} is bound to another workflow — refusing to speak into a foreign moderation`,
+      };
+    }
+    // #2880 — a `pending` row carries no workflow, so the comparison above
+    // cannot tell whose it is. The discussion service binds the floor to its
+    // workflow before the run starts; a run that still finds it pending is
+    // not the one that claimed it.
+    if (attachment.workflowId === null) {
+      return {
+        said: false,
+        reason: 'foreign_pending',
+        message: `${input.channelType}/${chatId} is claimed by a discussion that has not bound it to this run — refusing to speak into it`,
       };
     }
 

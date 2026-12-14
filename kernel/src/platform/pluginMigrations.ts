@@ -24,12 +24,11 @@
  *
  *   - **Transaction-scoped, not session-scoped.** The lock is released by
  *     COMMIT or ROLLBACK, including the rollback the server performs when a
- *     connection dies. The session-scoped variant the core migrators use needs
- *     a careful release-or-destroy dance (see `conductor/migrator.ts`) exactly
- *     because a leaked session lock outlives the failure that caused it and
- *     blocks every later replica for the connection's lifetime. Nothing here
- *     needs the lock to outlive the transaction, so it does not take one that
- *     can.
+ *     connection dies, like the lock every core migrator takes (see
+ *     `conductor/migrator.ts`). A session-scoped lock would outlive the
+ *     failure that caused it and block every later replica for the
+ *     connection's lifetime; nothing here needs the lock to outlive the
+ *     transaction.
  *
  *   - **One transaction for the whole batch, not one per file.** A plugin's
  *     migrations are a unit: a batch that half-applies leaves the plugin's

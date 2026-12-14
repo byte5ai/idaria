@@ -82,7 +82,8 @@ export type { MemoryAxes, MemoryAxis } from '@idaria/channel-sdk';
  *
  *  - `'enforce'` — the default. A context turn READS the agent tier
  *    (`ro:private:<slug>:*`) so existing knowledge stays quotable, but
- *    cannot write to it.
+ *    cannot write to it. Of the shared trees it reads the notes, never the
+ *    transcript trees (`ro:core-notes`, #2867).
  *  - `'enforce-strict'` — design §10 Q3: full quarantine of legacy knowledge.
  *    A context turn cannot even read the agent tier.
  *
@@ -128,7 +129,7 @@ const CONTEXT_AXIS_PATTERN = /^(?:team|channel|user):[^:]+:\*$/;
  * ```
  * scope = axes.isContextFree
  *   ? ['core',    `private:${slug}:*`]                       // exactly today
- *   : ['ro:core', `ro:private:${slug}:*`, …axes.patterns]    // enforce
+ *   : ['ro:core-notes', `ro:private:${slug}:*`, …axes.patterns] // enforce
  *   : ['ro:core-notes',                        …axes.patterns]    // enforce-strict
  * ```
  *
@@ -146,14 +147,15 @@ const CONTEXT_AXIS_PATTERN = /^(?:team|channel|user):[^:]+:\*$/;
  *     modifier, "note this globally" in team A would be a permanent leak
  *     channel into team B — the exact hole this design closes. New knowledge
  *     leaves a context only through the administrator promote action.
- *  3. **The shared trees are read-only from context turns.** `ro:core`, not
- *     `core`: the namespacer passes `/memories/core`, `sessions`,
+ *  3. **The shared trees are read-only from context turns.** `ro:core-notes`,
+ *     not `core`: the namespacer passes `/memories/core`, `sessions`,
  *     `chat-sessions` and top-level `_*` through untouched, so they are the ONE
  *     model-facing surface that two different chat contexts address by the same
  *     path. Writable, `/memories/core/notes.md` would be a one-line bypass of
  *     every tier boundary below it. They stay writable from a context-FREE turn
  *     (administrator, CLI, pre-W5 plugin) — except the transcript trees, the audit
  *     log and `_rules`, which no agent writes (`AGENT_UNWRITABLE_PREFIXES`).
+ *     A context turn does not even READ the transcript trees (#2867).
  *  4. **Never a throw on the message path.** A malformed `axes` is a bug in a
  *     channel plugin, not a reason to drop a user's turn; it degrades to the
  *     agent-private scope and says so in the log. Never a throw, never a wider
@@ -227,7 +229,7 @@ export function effectiveMemoryScope(
   // named no tier at all. Both take row 1.
   if (patterns.length === 0) return contextFree('no-usable-context-pattern');
 
-  // `ro:core`, NOT `core`. The shared trees (`/memories/core`, `sessions`,
+  // Read-only, NEVER `core`. The shared trees (`/memories/core`, `sessions`,
   // `chat-sessions`, top-level `_*`) are passed through untouched by the
   // namespacer, so they are the ONE model-facing surface that two different
   // chat contexts address by the same path. Leaving them writable would make
@@ -237,16 +239,18 @@ export function effectiveMemoryScope(
   // plugin); new knowledge leaves a context only through the administrator promote
   // action (coordinator decision 2).
   //
-  // `enforce-strict` narrows further to `ro:core-notes`: the shared notes and
+  // Every mode grants `ro:core-notes`, not `ro:core`: the shared notes and
   // `_*` trees stay readable, the transcript trees (`sessions`,
   // `chat-sessions`) do not. Every session transcript lands in one flat tree,
   // keyed by chat and not by context or even agent (decision A3a), so
-  // `ro:core` let a Telegram turn read a Teams chat word for word —
-  // the opposite of what strict promises. The turn's own chat still
-  // reaches the model through recall, which strict restricts to it.
+  // `ro:core` let a Telegram turn read a Teams chat word for word. #2867
+  // (owner decision 2026-12-14): `enforce` closes that too; a mode named
+  // "enforce" must not read transcripts across contexts. The turn's own chat
+  // still reaches the model through the session tail and recall.
+  // `enforce-strict` differs only in dropping the agent tier.
   return strict
     ? ['ro:core-notes', ...patterns]
-    : ['ro:core', `ro:private:${agentSlug}:*`, ...patterns];
+    : ['ro:core-notes', `ro:private:${agentSlug}:*`, ...patterns];
 }
 
 export class MemoryScopeViolation extends Error {
@@ -270,7 +274,7 @@ const CORE_PREFIXES = [
   '/memories/chat-sessions/',
 ];
 
-/** `core` without the chat transcripts — the `enforce-strict` grant. */
+/** `core` without the chat transcripts — the grant of every context turn (#2867). */
 const CORE_NOTES_PREFIXES = ['/memories/core/'];
 
 /**
@@ -423,8 +427,8 @@ function compileAccessPattern(
   agentSlug: string,
 ): CompiledPattern | undefined {
   if (pattern === 'core' || pattern === 'core-notes') {
-    // `core-notes` is `core` without the transcript trees — see the strict
-    // branch of `effectiveMemoryScope`.
+    // `core-notes` is `core` without the transcript trees — the grant of
+    // every context turn, see `effectiveMemoryScope`.
     const prefixes = pattern === 'core' ? CORE_PREFIXES : CORE_NOTES_PREFIXES;
     return {
       source: pattern,

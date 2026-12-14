@@ -3901,7 +3901,7 @@ Eintrag (409 `invalid_field`, wenn er nicht genau einen Eintrag ergibt);
 Grund `legacy_entry`. `revert` hebt auch „rejected"/„kept masked" auf.
 Posture: `fields_needing_clarification` (inkl. `confirmed_conflict`),
 `fields_suggested_open`, `fields_confirmed_conflict`. Web-UI:
-`/admin/privacy-fields` (Quelle + Scope je Feld, Vorschau mit Hinweis „nur
+`/privacy/fields` (Quelle + Scope je Feld, Vorschau mit Hinweis „nur
 für Admins, wird protokolliert"), `?view=legacy` (Alt-Einträge umwandeln),
 `FieldClassificationBanner`, Nav-Badge, Audit-Filter
 `privacy.field_preview`. `parseLlmJson` liegt in plugin-api. Offen (§13):
@@ -4156,7 +4156,7 @@ Trigger-Seed) überspringt die People-Prüfung am Antwortende (`claimWorkflowSte
 Start-Payload und Antworten auf Human-Schritte bringen keine Labels.
 
 **Prüfungen.** Vor einem Agent-Schritt `checkAgentStep` (Schalter
-`CONDUCTOR_AGENT_EGRESS_MODE`, nur `audit`|`enforce`, sonst Startfehler; `audit` Standard;
+`CONDUCTOR_AGENT_EGRESS_MODE`, nur `audit`|`enforce`, sonst Startfehler; `enforce` Standard (seit #2889);
 gewährte Systeme: aktive Plugins, Basismodule, `mcp:<serverId>` je MCP-Tool-Grant; nur Audit mit `mode:audit_only`;
 `enforce`: `discretion_refused`). `say`: Leser der Ziel-Unterhaltung, ihre Feldrechte und
 Access-Scopes; abgelehnt ⇒ unbeaufsichtigt nichts gepostet, Schritt trägt
@@ -5534,7 +5534,13 @@ dieser Reihenfolge:
    `setup_token`, konstant-zeitlicher Vergleich. Fehlt es oder ist es falsch, gibt es
    403 `auth.setup_token_invalid`. Ein Aufrufer ohne Token bringt den Server damit
    weder zum Body-Validieren noch zu argon2 noch zum Tabellen-Lock. Einen Header gibt
-   es nicht.
+   es nicht. Der Prozess behält das Token, das er beim Boot gelesen hat: ein
+   generiertes bis zum Neustart nach dem ersten Admin (gelöscht wird nur die
+   gespeicherte Zeile), ein gesetztes `ADMIN_SETUP_TOKEN` bei jedem Boot. So lange
+   bekommt ein Aufruf ohne gültiges Token auch auf einer eingerichteten Instanz 403
+   statt 410. Mit Token kommt der 410 aus Schritt 2 (`auth.setup_no_local_provider`
+   ohne lokalen Provider, sonst `auth.setup_locked`), und `GET /providers` meldet
+   `setup_token_required: true` neben `setup_required: false`.
 2. **`resolveSetupState`**, dasselbe Prädikat, das `GET /providers` als
    `setup_required` meldet, in dieser Reihenfolge: 410
    `auth.setup_no_local_provider`, 410 `auth.setup_locked` (es gibt Nutzer, egal was
@@ -7414,7 +7420,7 @@ Siehe §3 „Ersteinrichtung `POST /api/v1/auth/setup`“ und `docs/security-arc
 | `ADMIN_SETUP_TOKEN` | Setup-Token, das der Wizard im Body-Feld `setup_token` verlangt. 16 bis 512 Zeichen (sonst bricht der Boot mit Config-Fehler ab), ein leerer Wert gilt als nicht gesetzt (`optionalNonEmpty`). Nicht gesetzt: Der Kernel generiert beim Start ein Token, speichert es in `platform_settings` (gleich auf allen Replicas und über Neustarts, bis der erste Admin existiert) und loggt es einmal pro Start (`setup token: …`). Ein gesetzter Wert wird nie geloggt. Wer den Wert vor dem ersten Start kennen will (etwa für ein Deploy-Skript), setzt ihn selbst (`openssl rand -base64 24`). |
 | `IDARIA_DESKTOP_EMBEDDED` | **Entfallen** mit der Desktop-App (ADR 0481). Ein übrig gebliebener Eintrag in einer Env-Datei wird ignoriert; der Wizard braucht auf jeder Installation das Setup-Token. |
 | `HOST` | Bind-Adresse des Kernels, Default `::`. Auch eine Loopback-Bindung öffnet den Setup-Wizard nicht ohne Setup-Token. |
-| `ADMIN_BOOTSTRAP_EMAIL`, `ADMIN_BOOTSTRAP_PASSWORD`, `ADMIN_BOOTSTRAP_DISPLAY_NAME` | Deklarativer Seed statt Wizard: Ist die `users`-Tabelle beim Boot leer und sind E-Mail und Passwort gesetzt, legt der Boot diesen Admin über `createFirstAdmin` an. Der Wizard bleibt dann zu. Das Passwort folgt der Passwort-Policy (`AUTH_PASSWORD_POLICY`). Ungültige Werte loggen den Grund (nie den Wert) und fallen auf den Wizard zurück. Ein Passwort über 1024 Zeichen stoppt dagegen den Boot, bevor ein Konto entsteht, weil die Anmeldung es ablehnen würde. |
+| `ADMIN_BOOTSTRAP_EMAIL`, `ADMIN_BOOTSTRAP_PASSWORD`, `ADMIN_BOOTSTRAP_DISPLAY_NAME` | Deklarativer Seed statt Wizard: Ist die `users`-Tabelle beim Boot leer und sind E-Mail und Passwort gesetzt, legt der Boot diesen Admin über `createFirstAdmin` an. Der Wizard bleibt dann zu. Das Passwort folgt der Passwort-Policy (`AUTH_PASSWORD_POLICY`). Die E-Mail braucht eine Domain mit Punkt (`admin@example.com`; `admin@localhost` gilt als ungültig, AUT-25). Ungültige Werte loggen den Grund (nie den Wert) und fallen auf den Wizard zurück. Ein Passwort über 1024 Zeichen stoppt dagegen den Boot, bevor ein Konto entsteht, weil die Anmeldung es ablehnen würde. |
 | `AUTH_PASSWORD_POLICY` | `strict` oder `relaxed`, Passwort-Policy für lokale Konten (ADR 0396), angewendet von Wizard, Admin-Anlage, Admin-Reset und `ADMIN_BOOTSTRAP_PASSWORD`. `strict`: mindestens 15 Zeichen, kein häufig benutztes Passwort, kein Wiederholungsmuster; E-Mail, Name, `idaria` und Hostname zählen nicht zur Länge. `relaxed`: mindestens 8 Zeichen, nur für Entwicklungs-Stacks. Nicht gesetzt: `relaxed` unter `NODE_ENV=development`, sonst `strict` (das ausgelieferte Image ist `strict`). `relaxed` schreibt bei jedem Start eine Warnung ins Log, die Admin-UI zeigt sie an. Bestandskonten melden sich weiter an und werden beim nächsten Sign-in markiert, wenn ihr Passwort die Policy nicht erfüllt. |
 
 ### Anmelde-Rate-Limit
@@ -7509,7 +7515,7 @@ oder `IDARIA_PRIVACY_FORCE_SHIELDED`) verweigern beide Memory-Namespacer
 `buildAgentRuntime` über `MemoryBinder`), weil die Transkripte echte Werte
 tragen. `privacyPolicy.ts` (`isPrivacyForceShielded`) liefert die Policy für
 den Fail-Closed-Turn (`AgentRuntime.shieldRequiredButMissing` vor dem
-Screening-Gate in `runTurnCore`/`chatStream`, `CliChatAgent.refusedByPolicy`).
+Screening-Gate in `runTurnCore`/`chatStream`; im CLI-Turn `CapturedTurnContext.refused`).
 Abgeleitetes: `excludeUnprotected` auf MK-, Excerpt- und Plan-Suche
 (plugin-api 1.39.0), in beiden Backends über Property-Stempel oder
 `DERIVED_FROM`/`PLAN_OF` auf eine `unprotected`-Turn; Stempel setzen die
@@ -7614,7 +7620,7 @@ werden verweigert; was verweigert wurde, listet
 |---|---|
 | `ADMIN_TOOLS_DAILY_MODEL_CALLS` | Tagesbudget (Modellaufrufe pro 24 h) aller Administrator-Jobs zusammen. Default `20000`. |
 | `MAINTENANCE_DAILY_MODEL_CALLS` | Tagesbudget aller Maintenance-Runs zusammen (nur `embed`). Default `200000`. |
-| `IDARIA_CLI_PROFILE` | `auto` (Default), `isolated` oder `inherit`: Profil (`HOME` + `CLAUDE_CONFIG_DIR`) jedes Claude-CLI-Spawns. `auto` isoliert, wo der Login mitkommt (im Image ist `CLAUDE_CONFIG_DIR=/data/claude-cli` das Profil); bei einem macOS-Keychain-Login bleibt die Umgebung, der Boot sagt es (`[cli-profile] …`). Eine Instruktionsdatei (`CLAUDE.md`, `.claude/CLAUDE.md`) im Profil verweigert jeden Spawn. **Lokale Entwicklung:** läuft der Kernel in einer Shell, deren `CLAUDE_CONFIG_DIR` auf ein persönliches Claude-Verzeichnis mit `CLAUDE.md` zeigt (etwa aus einer Agent-Sitzung), `IDARIA_CLI_PROFILE=inherit` setzen oder `CLAUDE_CONFIG_DIR` leeren. **Vor dem Deploy:** prüfen, dass `/data/claude-cli` keine `CLAUDE.md` enthält. |
+| `IDARIA_CLI_PROFILE` | `auto` (Default) oder `isolated`, beide gleich: das Profil (`HOME` + `CLAUDE_CONFIG_DIR`) jedes Claude-CLI-Spawns ist immer isoliert (#2835; im Image ist `CLAUDE_CONFIG_DIR=/data/claude-cli` das Profil, sonst `<Datenverzeichnis>/claude-cli-profile`, einmal aus `~/.claude/.credentials.json` befüllt). Bei einem macOS-Keychain-Login einmal neu in den Einstellungen anmelden. Der frühere Wert `inherit` ist entfernt und verweigert den Boot mit Namen. Kann der Boot das Profil nicht anlegen, wird jeder CLI-Spawn verweigert (`CliProfileUnavailableError`), nie in der geerbten Umgebung gestartet; Login und Logout in den Einstellungen ebenso. Eine Instruktionsdatei (`CLAUDE.md`, `.claude/CLAUDE.md`) im Profil verweigert jeden Spawn. **Lokale Entwicklung:** zeigt das `CLAUDE_CONFIG_DIR` der Shell auf ein persönliches Claude-Verzeichnis mit `CLAUDE.md` (etwa aus einer Agent-Sitzung), `CLAUDE_CONFIG_DIR` leeren. **Vor dem Deploy:** prüfen, dass `/data/claude-cli` keine `CLAUDE.md` enthält. |
 
 ### Answer-Faktenprüfung (`FACT_CHECK_*`)
 
@@ -7631,6 +7637,16 @@ Setup-Felder, nicht mehr die Env.
 | `FACT_CHECK_AMOUNT_TOLERANCE` / `fact_check_amount_tolerance` | Absolute Toleranz für Betrags- und Summenvergleiche in der Einheit des Felds (`0.01` = ein Cent bzw. 0,01 Urlaubstage, nicht 1 %), Default `0.01` (#1564). |
 | `FACT_CHECK_MAX_RETRIES` / `fact_check_max_retries` | Correction-Retry nach einem Widerspruch in `enforce`, auf `chat()` (`/api/chat`, Scheduler, Conductor) und im Stream (nicht bei Canvas-Turns); `0` schaltet ihn ab, und hinter dem Shield entfällt er, wenn die Maskierung den Correction-Hint verändern würde. Default `1`; jeder Wert ab `1` führt genau einen Retry aus (`2` wird angenommen, wirkt wie `1`, #1564). Der Retry führt keinen aufgezeichneten externen Call erneut aus, er spielt ihn aus dem Replay-Ledger zurück; nur ein Helfer, der hinter dem Shield Daten interniert oder ein Bypass-Tool gelesen hat, läuft neu, seine eigenen Calls wieder aus dem Ledger (§3 und Security §7c). |
 | `FACT_CHECK_RESAMPLE_ON_BORDERLINE` / `fact_check_resample_on_borderline` | `false` schaltet in `enforce` die zweite Stichprobe für Grenzfall-Antworten ab (nur `chat()`); jeder andere Wert lässt sie an. Default `true`. Die Stichprobe führt, wie der Retry, keinen aufgezeichneten externen Call erneut aus. Wie alle `FACT_CHECK_*` nur beim ersten Boot übernommen. |
+
+### Injektive Scope-Keys (`IDARIA_INJECTIVE_SCOPE_KEYS`, MEM-36)
+
+`IDARIA_INJECTIVE_SCOPE_KEYS=1` gibt jedem Chat-Scope einen injektiven Graph-Key
+(`scopeGraphKey`: ein Scope, den das Bereinigen ändern würde, bekommt einen SHA-256-Suffix);
+ungesetzt (Default) bleibt der verlustbehaftete Key, bei dem sich etwa `teams::c1`, `teams:c1`
+und `teams-c1` eine Partition teilen. Gelesen in `sessionLogger.ts`, nicht im zod-Schema.
+Umschalten verwaist die Partitionen der Scopes, deren Key sich ändert (ihr Recall ist weg); ein
+Scope, der schon verlustfrei war (`teams-c1`), behält seinen Key und liest weiter die geteilte Partition samt
+Einträgen anderer Scopes (`teams:c1`). Auf einer laufenden Instanz also eine Migration, kein Schalter.
 
 ### `kernel/config.ts` — alle Env-Variablen mit zod-Schema
 
@@ -7714,7 +7730,7 @@ CONDUCTOR_EPHEMERAL_MAX_TTL_MS=604800000         # 7d Obergrenze (Requests werde
 CONDUCTOR_EPHEMERAL_MAX_ACTIVE_PER_AGENT=3       # concurrent ephemeral Runs pro Agent
 CONDUCTOR_EPHEMERAL_MAX_CREATES_PER_HOUR=10      # Create-Rate pro Agent
 CONDUCTOR_EPHEMERAL_REAPER_INTERVAL_MS=60000     # Reaper-Poll
-CONDUCTOR_AGENT_EGRESS_MODE=audit                # ADR 0438: Label-Prüfung vor Agent-Schritten, audit (nur Audit) | enforce
+CONDUCTOR_AGENT_EGRESS_MODE=enforce              # ADR 0438: Label-Prüfung vor Agent-Schritten, enforce (Standard seit #2889) | audit (nur Audit)
 # Tenant-Scope (auch für Diagramm-Cache-Keys genutzt)
 GRAPH_TENANT_ID=byte5
 # Prompt-PII C1-Detector (GLiNER-Sidecar, #361) — optional
@@ -7761,6 +7777,9 @@ IDARIA_MCP_CALL_TIMEOUT_MS=60000            # Idle-Budget pro MCP-Request (W0-2)
 IDARIA_MCP_CALL_MAX_TOTAL_TIMEOUT_MS=180000 # absolute Decke inkl. Retry (W0-2)
 IDARIA_MCP_TOOLLIST_TTL_MS=60000            # Default-TTL Tool-List-Cache (#545,
                                             # ADR-0009); 0 = spec-strikt aus
+IDARIA_SECURITY_SCREEN_TIMEOUT_MS=15000     # Deadline des Security-Screeners pro Turn
+                                            # (#2838, AUT-9); danach `unscreenable`
+                                            # mit cause `timeout`, Proxy-Request abgebrochen
 ```
 
 `@idaria/embedding-adapter-local` (keyloser Embedder) liest ebenfalls ohne zod:
@@ -11145,7 +11164,7 @@ Sonst teilen sich `{kind:'group',groupRef:'x'}` und
 ```
 scope = axes.isContextFree
   ? ['core', `private:${slug}:*`]                        // exakt heute
-  : ['ro:core', `ro:private:${slug}:*`, …axes.patterns]  // enforce
+  : ['ro:core-notes', `ro:private:${slug}:*`, …axes.patterns]  // enforce (#2867)
   : ['ro:core-notes', …axes.patterns]                         // enforce-strict
 ```
 
@@ -11249,10 +11268,12 @@ demselben Agenten gehört. Austretende behalten ihr Owner-Recht.
   unabhängig versionierten Channel-Plugin.
 - **Agent-Tier ist read-only.** Sonst wäre "notiere das global" ein permanenter Leak-Kanal
   von Team A nach Team B.
-- **`ro:core`, nicht `core`.** Die Shared-Bäume (`core`, `sessions`, `chat-sessions`,
+- **`ro:core-notes`, nicht `core`.** Die Shared-Bäume (`core`, `sessions`, `chat-sessions`,
   Top-Level `_*`) reicht der Namespacer unverändert durch — sie sind die EINE modellseitige
   Fläche, die zwei Kontexte unter demselben Pfad ansprechen. Schreibbar wäre
-  `/memories/core/notes.md` ein Einzeiler-Bypass der ganzen ACL.
+  `/memories/core/notes.md` ein Einzeiler-Bypass der ganzen ACL. Seit #2867 (2026-12-14)
+  liest auch ein `enforce`-Kontext-Turn die Transkript-Bäume nicht mehr (wie `enforce-strict`):
+  sie sind nach Chat, nicht nach Kontext geschlüsselt.
 - **Nie ein Throw auf dem Message-Pfad.** Kaputte Axes degradieren auf den Agent-Privat-Scope
   und loggen laut (`[security-audit]`) — in BEIDEN Modi, weil ein Plugin-Bug sonst unsichtbar
   bleibt.

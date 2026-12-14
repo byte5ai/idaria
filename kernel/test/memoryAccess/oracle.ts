@@ -425,6 +425,8 @@ export function expectedHttp(user: UserKey, tenant: TenantKey, item: Item): Verd
 /** Which `/memories` trees a turn can read (H Effective Scope, W3 members). */
 function scratch(v: Viewer, mode: Mode, s: ScratchItem): Verdict {
   const bound = isContextBound(v, mode);
+  // #2867 — every context-bound mode holds `ro:core-notes`: no transcript tree.
+  const noSessionTrees = bound && (mode === 'enforce' || mode === 'enforce-strict' || mode === 'members');
   const strictOrMembers = bound && (mode === 'enforce-strict' || mode === 'members');
 
   switch (s.tier) {
@@ -436,15 +438,15 @@ function scratch(v: Viewer, mode: Mode, s: ScratchItem): Verdict {
       );
     case 'transcript':
       if (v.shielded) return doc(false, '#1540: /memories/sessions/ is refused under a shield (C)');
-      if (strictOrMembers)
-        return doc(false, 'strict/members: transcripts are not readable (H ro:core-notes)');
+      if (noSessionTrees)
+        return doc(false, 'context turns: transcripts are not readable (H ro:core-notes, #2867)');
       return doc(
         true,
         'transcripts are shared under core/sessions, flat, without agent (H decision A3a)',
       );
     case 'chat-session':
-      if (strictOrMembers)
-        return doc(false, 'strict/members: chat-sessions are not readable (H ro:core-notes)');
+      if (noSessionTrees)
+        return doc(false, 'context turns: chat-sessions are not readable (H ro:core-notes, #2867)');
       // A web chat tab belongs to the person who chats in it.
       return s.sender === v.user
         ? doc(true, 'your own web chat tab')

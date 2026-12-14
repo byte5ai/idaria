@@ -9,7 +9,7 @@ import {
   passwordLengthLimits,
   type PasswordPolicy,
 } from '../auth/passwordPolicy.js';
-import { isValidLoginEmail } from '../auth/loginEmail.js';
+import { isValidNewLoginEmail } from '../auth/loginEmail.js';
 import { LOCAL_PROVIDER_ID } from '../auth/providers/LocalPasswordProvider.js';
 import type { ProviderRegistry } from '../auth/providerRegistry.js';
 import { setupTokenMatches } from '../auth/setupToken.js';
@@ -270,8 +270,8 @@ export function createSetupHandler(deps: SetupRouteDeps): RequestHandler {
       return;
     }
 
-    if (!isValidLoginEmail(body.email)) {
-      res.status(400).json({ code: 'auth.setup_invalid_email' });
+    if (!isValidNewLoginEmail(body.email)) {
+      res.status(400).json({ code: 'auth.setup_invalid_email', message: 'enter a valid e-mail address' });
       return;
     }
     // The shared policy (ADR 0396), one code per reason. `too_long` matters

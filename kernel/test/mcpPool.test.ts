@@ -404,3 +404,31 @@ describe('MCP server mutations invalidate the pooled connection (#563)', { concu
     assert.deepEqual(changed, [SERVER_ID]);
   });
 });
+
+describe('#2903 — the router hands its own MCP pool to the kernel shutdown', () => {
+  it('the handed close runs closeAll on the router manager', async () => {
+    const proto = Object.getPrototypeOf(McpManager.prototype) as { closeAll: () => Promise<void> };
+    const original = proto.closeAll;
+    const closed: unknown[] = [];
+    proto.closeAll = async function (this: unknown): Promise<void> {
+      closed.push(this);
+      return original.call(this);
+    };
+    try {
+      let close: (() => Promise<void>) | undefined;
+      createAgentBuilderRouter({
+        getConfigStore: () => ({}) as never,
+        getGraphStore: () => undefined,
+        getRegistry: () => undefined,
+        onShutdownCloseMcp: (closeAll) => {
+          close = closeAll;
+        },
+      });
+      assert.ok(close, 'the router hands a close function');
+      await close();
+      assert.equal(closed.length, 1);
+    } finally {
+      proto.closeAll = original;
+    }
+  });
+});

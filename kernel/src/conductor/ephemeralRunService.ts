@@ -315,7 +315,16 @@ export class ConductorEphemeralRunService {
     return { cancelled: true };
   }
 
-  async createEphemeralRun(input: CreateEphemeralRunInput): Promise<EphemeralRunHandle> {
+  /**
+   * `options.beforeStart` — kernel callers only (#2880): runs once the workflow
+   * exists and before its run starts, so a caller can bind state to the
+   * workflow the run's first step will see. A throw aborts the start and
+   * reaps the scaffold like a failed start.
+   */
+  async createEphemeralRun(
+    input: CreateEphemeralRunInput,
+    options: { beforeStart?: (workflowId: string, expiresAt: Date) => Promise<void> } = {},
+  ): Promise<EphemeralRunHandle> {
     // Boundary validation — callers are plugins, the input is untrusted.
     if (typeof input.agentId !== 'string' || input.agentId.trim().length === 0) {
       throw new EphemeralInvalidInputError('agentId is required');
@@ -375,6 +384,7 @@ export class ConductorEphemeralRunService {
     });
 
     try {
+      await options.beforeStart?.(published.workflow.id, expiresAt);
       // startRun is the gate that strips the executor-owned keys (runContext.ts).
       // Sanitizing here too keeps THIS service's contract self-evident: the
       // payload handed to startRun is the same one listOwnRuns reports back.

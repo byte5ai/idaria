@@ -357,6 +357,50 @@ forward-only-migration caveat applies, so snapshot the Postgres volume first
 Do **not** redeploy the `idaria-postgres-<suffix>` app as part of a version
 bump: it holds the data volume, exactly as with the compose stack.
 
+## Next release — a new sign-in account needs an address with a real domain
+
+- A new account is refused when the domain of its address has no dot or is not
+  a domain name: `user@intranet`, `admin@localhost`, `user@10.0.0.1`,
+  `user@[10.0.0.1]`. Creating a user (Access → Users, or
+  `POST /api/v1/admin/users`) answers `400 admin_users.invalid_email`, the
+  setup wizard `400 auth.setup_invalid_email`.
+- **`ADMIN_BOOTSTRAP_EMAIL` with such an address no longer seeds the first
+  administrator.** On an empty database the boot logs
+  `ADMIN_BOOTSTRAP_EMAIL "…" is not a valid email` and leaves the setup wizard
+  open. Set an address like `admin@example.com` before the first boot of a new
+  instance. An instance that already has users is not affected: the seed only
+  runs on an empty `users` table.
+- Existing accounts are untouched: an account with a dotless address keeps
+  signing in and keeps everything it owns. No schema change, no migration and
+  no new environment variable.
+
+## Next release — the Claude CLI profile is always isolated (#2835)
+
+- Every Claude CLI spawn now runs in the isolated profile, also on a macOS
+  keychain login, where `auto` used to keep the inherited home. On such a
+  machine, sign in to the subscription once more in Settings.
+- **`IDARIA_CLI_PROFILE=inherit` is gone and refuses the boot** with
+  `inherit was removed (#2835)`. Remove the setting; `auto` and `isolated`
+  still parse and mean the same. Server images set `CLAUDE_CONFIG_DIR` and
+  are unaffected.
+- No schema change and no new environment variable.
+
+## Next release — the published image no longer bundles the Claude CLI (#2944)
+
+The `idaria-middleware` image is now built with `INSTALL_SUBSCRIPTION_CLIS=false`
+([MOD-12](areas/models.md#mod-12)): redistributing the proprietary CLI in a public
+image is a licence risk.
+
+- **Agents on the Claude subscription (`claude-cli`) stop answering after the
+  update** until the CLI is installed again. Open **System → LLM access** in the admin UI and install it (it goes into `CLI_TOOLS_DIR` on the volume and survives
+  later updates), or build a derived image; both ways are in
+  [Deployment](deployment.md#subscription-clis-claude-promax-and-others). An
+  install made earlier through the admin UI is already on the volume and keeps
+  working.
+- **The sign-in stays.** It lives in `/data/claude-cli`, not in the image, so you
+  do not sign in again.
+- API-key agents are not affected. No schema change and no new environment variable.
+
 ## Next release — the desktop app is gone (ADR 0481)
 
 idaria ships as a server only
@@ -2900,12 +2944,29 @@ Two behaviour changes worth knowing:
 
 - **Scripted setup** (`curl … /api/v1/auth/setup`) must send the token as the
   `setup_token` JSON field. Without it the answer is 403
-  `auth.setup_token_invalid`. There is no header variant.
+  `auth.setup_token_invalid`. There is no header variant. The token is
+  checked before the setup state, and the running process keeps its token:
+  a generated one until the next restart after the first admin was created,
+  a configured `ADMIN_SETUP_TOKEN` on every boot. In that time a request
+  without the valid token gets 403 on an instance that is already set up,
+  not 410, and `GET /api/v1/auth/providers` reports
+  `setup_token_required: true` next to `setup_required: false`.
+  `setup_required` only says whether the wizard is available: it is also
+  `false` without a local sign-in provider and on a process whose wizard was
+  disabled at boot, when no administrator exists. A script that wants to know
+  whether setup is done sends a body with only `setup_token` (with an email
+  and password an open wizard would create the first administrator) and
+  reads the answer: 410 `auth.setup_locked` means users exist; 400
+  `auth.setup_invalid_email` means the wizard is open and nothing was
+  created; 410 `auth.setup_no_local_provider` (checked first, with or
+  without users) and 410 `auth.setup_disabled` say neither.
 - **Emptying the `users` table does not reopen the wizard on the running
   process any more.** A process that started with users answers 410
   `auth.setup_locked` while any exist, as before, and 410
   `auth.setup_disabled` once the table is empty, until the middleware
-  restarts. It used to create an admin anyway. Restart, then open the wizard.
+  restarts. With `ADMIN_SETUP_TOKEN` set, both 410 answers need the token in
+  the request; without it the answer is 403, as above. It used to create an
+  admin anyway. Restart, then open the wizard.
 
 Parallel wizard submissions now create exactly one admin. A late one gets 410
 `auth.setup_locked`, and one that collides with a slow database gets 409
