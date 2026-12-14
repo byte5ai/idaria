@@ -335,12 +335,6 @@ export function buildKgHealth(
   const pool: KgHealth['pool'] =
     backend === 'neon' ? (poolProbe?.state ?? 'skipped') : 'skipped';
   if (pool === 'dead') {
-    // The advice follows the cause. An ended pool stays broken until
-    // the process restarts; a database that is not answering does not, and
-    // telling an administrator (or a monitoring rule) to restart then costs a
-    // restart for nothing. Any other failure (rejected credentials, a missing
-    // database) heals neither by restarting nor by waiting, so it gets neither
-    // promise.
     const detail = poolProbe?.error ? ` (${poolProbe.error})` : '';
     const outage =
       'the process shares one pool across ~40 subsystems, so this is an outage, not a degradation';
