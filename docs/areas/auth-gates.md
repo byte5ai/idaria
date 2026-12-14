@@ -54,6 +54,40 @@ Tested by: `test/auth/loginRateLimiter.test.ts` › flags the first refusal per 
 Tested by: `test/auth/loginFailureAudit.test.ts` › writes one row and one log line per (account, client) per minute — never the password
 Tested by: none for "the device cookie survives logout"
 
+<a id="aut-66"></a>**AUT-66** — An unknown or non-password provider is `404 auth.unknown_provider` before the limiter, with no
+budget and no argon2. Every refusal carries `Retry-After` and `retry_after_s`, sets no cookie and calls no `verify`;
+anything but a successful sign-in, a throwing `verify` included, is a failure, and the global slot is released in a
+`finally`. A refusal episode logs `[auth] login refused (<scope> limit) client=<key> retry_after_s=<n>` and audits
+target `login-client:<key>`, or `login:capacity` for the global scope. Failure audit tracks at most 10,000 pairs a
+minute; beyond them the minute's further failures share one `auth.login_failed` row with target
+`login:failures-overflow`. The client address of `xff:<n>` / `header:<name>` must parse as an IP once a port, IPv6
+brackets and `::ffff:` are stripped; a missing header, fewer than n entries or junk fall back to the socket peer (a
+`shared` key). The boot logs `[auth] login rate limiter armed (client address=…, IPv6 prefix=/…, max in-flight=…)`.
+Admin reset and re-enable clear every pair of the account under its folded key (`clearAccount`); a save that leaves an
+active account active clears nothing. Accepted: a restart is the out-of-band unlock; accounts whose addresses fold
+together share every pair.
+*Source: ADR 0109.*
+Tested by: `test/auth/loginRoute.test.ts` › an unknown provider stays 404 and consumes no budget · a verify that throws still releases its slot · audits the first refusal of an episode, without the account
+Tested by: `test/auth/loginFailureAudit.test.ts` › folds a spray past the tracking cap into one overflow row per minute
+Tested by: `test/auth/clientAddress.test.ts` › falls back to the socket peer when the header is missing or shorter than n · falls back to the socket peer when the entry is not an IP address · strips a port and IPv6 brackets before validating · normalises the IPv4-mapped IPv6 form a dual-stack listener reports · describes a policy in its own env spelling (boot log line)
+Tested by: `test/auth/adminUsersRoute.test.ts` › POST /:id/reset-password clears the backoff under the folded (lower-cased) account key · a real re-enable is one row, clears the sign-in backoff and forgets the devices · an unchanged save of an active account writes nothing, audits nothing and unlocks nothing
+
+<a id="aut-67"></a>**AUT-67** — The device cookie value is `v3.<id>.<exp>.<ep>.<tag>`: `ep` fingerprints the credential
+epoch (SHA-256 over the `users` row id and password hash of an active row; none for a disabled, missing or hash-less
+row), `tag` is an HMAC-SHA256 over the device key (the stored address, ASCII letters lower-cased:
+`loginDeviceAccountKey`, not the limiter's fold), id, expiry and `ep`; both keys derive from the session signing key,
+so rotating it voids every device cookie. The cookie is HttpOnly, `SameSite=Lax`, `Path=/`, `Secure` by
+`requestIsSecure`; `v2` cookies no longer read. A request is a known browser only when its typed address has the
+cookie's device key and the lookup lands on the row and epoch it was minted under. The epoch is looked up only for a
+cookie whose tag checks, one lookup at a time per device key, cached 10 s; admin create, reset, status change and delete
+call `loginDevices.forget`. A failed lookup counts the browser as unknown (warned at most once a minute) and never fails
+a sign-in. Accepted: re-enabling without a reset lets earlier cookies count again; a cookie holder observes a disable as a
+budget change; another replica may honour a revoked epoch for up to 10 s.
+*Source: ADR 0109.*
+Tested by: `test/auth/loginDevices.test.ts` › refuses an expired, re-pointed, foreign-key, older-format or malformed value · is null for a missing, disabled or hash-less account · mints for the verified account by its stored address, and checks the typed one by ASCII case only · never counts one account’s cookie for another the users table keeps apart · reuses a looked-up epoch for ${String(EPOCH_CACHE_TTL_MS)} ms; forget() re-reads at once · concurrent checks for one account share one lookup · a failing lookup counts the browser as unknown and warns at most once a minute
+Tested by: `test/auth/loginDeviceRevocation.test.ts` › a disabled account’s cookies do not count while it stays disabled · cookies of a deleted account are no known browsers
+Tested by: none for "rotating the signing key voids every device cookie"
+
 ## Principals
 
 <a id="aut-39"></a>**AUT-39** — `Principal` (channel SDK) is `{ kind: 'user', userId } | { kind: 'group', groupKey }`;
