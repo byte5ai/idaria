@@ -124,7 +124,8 @@ turn; code outside the image that constructs a holder itself stops working with 
 ## Channel-turn attestation
 
 <a id="plg-187"></a>**PLG-187** — Only kernel code attests that a starting turn answers a person in a channel (room and
-channel user, `attestedChannelTurn.ts`, module-private store): the dispatcher for every turn it advances, and the
+channel user, `attestedChannelTurn.ts`, module-private store): the dispatcher for every turn it advances that has a room and a channel identity (a `custom` user id without `key:`
+has none, so its turn is not attested), and the
 `chatAgent@1` facade only for a turn a plugin of kind `channel` states for its own channel type and room. Every other
 plugin-stated turn runs with the attestation cleared, also inside a real person turn. Upload facts
 (`AgentTurnIdentity.uploadTurn`) are recorded only when the turn's input matches the attestation; without one
