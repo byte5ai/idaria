@@ -1,7 +1,8 @@
 # Authentication and secrets — rules (API keys, sessions, postures, outbound)
 
 <!-- Part 1 of the auth spec; parts: auth.md, auth-credentials.md, auth-secrets.md, auth-identity.md,
-auth-api.md, auth-gates.md, auth-ownership.md, auth-access.md. "Tested by:" lists the tests that check a rule (`<file> › <test>`,
+auth-api.md, auth-gates.md, auth-ownership.md, auth-access.md, auth-sessions.md,
+auth-credentials-agents.md. "Tested by:" lists the tests that check a rule (`<file> › <test>`,
 several tests of one file separated by " · "); "none" is the backlog of #2768. -->
 
 **Code:** `kernel/src/auth`, `kernel/packages/harness-api-key-auth`, `kernel/src/routes/auth*.ts`,
