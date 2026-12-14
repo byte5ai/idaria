@@ -47,8 +47,9 @@ pass. A domain tool whose helper interned datasets or ran a bypassed tool behind
 replayed at `helper:<name>`. Abandoned, with a named reason (`REENTRY_ABANDONED`, `describeAbandonment`): a miss on a
 write, an MCP input-card answer or recorded MCP input sentinel/connect prompt, a prompt that cannot be masked, a pass
 with no first-run upload ingestion to reuse (ingestion is single-flight). An abandoned resample keeps the first
-answer; an abandoned retry withholds it with badge `failed`. A re-entry that throws logs run id, error class and
-`reentry_turn_failed` (`reentryFailureLine`), never the message. A long-running task's runner starts under
+answer; an abandoned retry withholds it with badge `failed`. An abandonment (`ToolReplayAbortError`) logs `<kind>
+abandoned run=…` with its reason; any other re-entry that throws logs run id, error class and `reentry_turn_failed`
+(`reentryFailureLine`), never the message. A long-running task's runner starts under
 `runDetachedFromRequestLedger`.
 *Source: ADR 0075.*
 
@@ -58,7 +59,9 @@ written inside its pass's turn scope, then fact extraction and auto-promotion, t
 first run's hook context; `onFactCheckBlocked` waits for the commit; `done.turnId` names the committed row; without a
 delivery the first run is committed. The request has one `turn_receipts` row, written once with the merged receipt
 under the turn id of the earliest pass (by pass number) that had a receipt; a pass that threw, was abandoned or was left
-by the client before `done` is closed by the agent runtime (`closeUndeliveredPass`) and its receipt merged. The
+by the client before `done` is closed by the agent runtime (`closeUndeliveredPass`) and its receipt merged. Best
+effort: a finalize that throws drops that pass's receipt, and without a receipt store or on a failed write the answer
+completes without a row (throw and failed write are logged). The
 correction hint (`buildCorrectionPrompt`) names only the contradicted claims in the answer's words, call ids of the
 turn's own trace and fixed instructions, never `truth`, `detail` or postcondition issues: the checks fetch evidence with
 the fact check's own tenant-wide access, not the user's grants.
@@ -92,8 +95,9 @@ wrong step until the record is corrected; a planned turn costs extra small-model
 recall with its wire mask (`startPriorContextRecall`) before `onBeforeTurn` and awaits it after; a blocked recall mask
 still refuses the turn where it did when sequential. A stream that ends early awaits a running recall before
 `closeUndeliveredPass` drops the turn's prompt map. `TurnHookPayload` carries the fast lane's `routeHint` and
-`planHint`; after reuse of a learned process the plan runner skips gate and materialisation on `routeHint: 'simple'`
-or `planHint: 'direct'`, and materialises without its gate on `planHint: 'plan'`. A missing `/memories` root is an
+`planHint`; when no learned process is reused the plan runner skips gate and materialisation on `routeHint: 'simple'`
+(checked first, so it wins over `planHint: 'plan'`) or `planHint: 'direct'`, and materialises without its gate on
+`planHint: 'plan'`. A missing `/memories` root is an
 empty memory index (`EMPTY_MEMORY_INDEX`) in the per-turn hint, not a skipped prefetch.
 *Source: ADR 0076; ADR 0221.*
 
@@ -201,8 +205,9 @@ to `standard`. `agent_identities.verbosity` (same values, `NULL` = the installat
 as one slot, so exactly one block is in the prompt; a change is a rebuild reason (`identity_verbosity`).
 `ChatTurnInput.answerVerbosity` (the kernel ignores an unknown value; the `POST /api/chat[/stream]` body accepts the
 five values only) replaces it for one turn through a block in the uncached per-turn hint, never empty, also for `standard`. The user's own wording in a
-message wins for that turn. Every answer carries `answerVerbosity { effective, source: 'turn' | 'configured' }` on
-`ChatTurnResult`, `SemanticAnswer` and `done`, also on a withheld `done`. The personality axis `conciseness` is tone,
+message wins for that turn. Every agent-runtime answer carries `answerVerbosity { effective, source: 'turn' |
+'configured' }` on `ChatTurnResult`, `SemanticAnswer` and `done`, also on a withheld `done`; a fast-lane answer
+carries none (a turn with `answerVerbosity` never takes the fast lane). The personality axis `conciseness` is tone,
 not size.
 *Source: #1369, #1370 (no ADR).*
 

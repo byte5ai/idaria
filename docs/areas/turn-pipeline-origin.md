@@ -72,7 +72,7 @@ lower-cased, else `channelTypeFor`, the dispatcher's resolution); chat ref `{ ki
 (`captureRoutineTurn`/`beginRoutineTurn`); without one `manage_routine` answers `ROUTINE_NO_CONTEXT_ERROR`. Routines are
 keyed on `(tenant, userId)` with the channel-native id, so one person has one routine list per channel and a channel
 must use ids that cannot collide with another channel's (a `key:` or `telegram:` prefix); on the public API the owner
-is the API key (`key:<uuid>`).
+is the API key (`key:<uuid>`), so each key has its own list, even for one person.
 *Source: #1086 (no ADR).*
 
 ## The turn's clock and language
@@ -137,16 +137,19 @@ answers `kill_switches`, open `scopes`, `discussions` (every unreaped ephemeral 
 `opened_by`, `participants`, `topic`, `chat`, `status`, `started_at`, `stop_requested_at`, `expires_at`,
 `incomplete`), `discussions_failed` and `reservations`. A failed discussion listing sets `discussions_failed: true`
 and leaves the rest; a failed per-row lookup sets `incomplete: true`, never an invented value. `POST
-…/discussions/:workflowId/stop` cancels the active runs and disposes the workflow by the reaper's path
-(`disposeEphemeralWorkflow`, binding and chat reservation included); if any cancel fails nothing is disposed (`502
-execution.discussion_stop_failed`); unknown or not ephemeral is `404 execution.unknown_discussion`; a stop is audited
-`conductor.discussion_stop`. Discussions hold no execution scope: kill switches do not reach them, and a stop is
-final. `POST …/kill-switches { level, agent_slug?, process_id?, reason? }`: `level` `instance`, `agent` (needs
-`agent_slug`) or `process` (needs `process_id`; without `agent_slug` the agent comes from the process's scopes: none
+…/discussions/:workflowId/stop` flags the active runs for cancel (a waiting run ends at once, a running step finishes
+and the run stops at the next step boundary) and disposes the workflow by the reaper's path
+(`disposeEphemeralWorkflow`, binding and chat reservation included; a failed reservation release is only logged, the
+stop still succeeds); if any cancel fails nothing is disposed (`502 execution.discussion_stop_failed`); unknown or not
+ephemeral is `404 execution.unknown_discussion`; a stop is audited `conductor.discussion_stop`. Discussions hold no
+execution scope: kill switches do not reach them, and the disposal is final. `POST …/kill-switches { level,
+agent_slug?, process_id?, reason? }`: `level` `instance`, `agent` (needs `agent_slug`) or `process` (needs
+`process_id`; without `agent_slug` the agent comes from the process's scopes: none
 `404 execution.unknown_process`, a deleted agent `404 execution.unknown_agent`, several `400
 execution.ambiguous_process`); invalid input `400 execution.invalid`; reason cut at 500 characters; audited
 `execution.kill_switch_set`. `DELETE …/kill-switches/:id` (`404 execution.unknown_kill_switch`) is audited
-`execution.kill_switch_clear`.
+`execution.kill_switch_clear`. The three audit writes are best effort: a rejected write is swallowed after the action
+and the route still answers success.
 *Source: ADR 0018; ADR 0030.*
 Tested by: `test/executionKernelSeams.test.ts` › answers 503 without a database · a process switch without agent_slug says why it cannot name the agent · clears a switch once, with an audit entry; `test/conductorDiscussionAdmin.test.ts` › disposes of nothing when a cancel fails, so the discussion stays listed · keeps the row and marks it incomplete when a lookup fails
 
@@ -205,9 +208,10 @@ committed once its loopback dispatch returned without error (`committingDispatch
 result; a bridge call still running at abort is awaited up to `FORCE_KILL_DELAY_MS` (2 s) and then counts as
 committed. A failure after a commit ends in a degraded `done` (the notice; the marker row via
 `recordCliDegradedTurn`, session log `cli emergency done`, no facts, excerpt or hooks; `runTrace.error` the first line,
-at most 300 characters); otherwise `chat()` throws `ChatTurnError` with the CLI turn id as reference. Stages: idle or
-total timeout and `error_max_turns` are `limit`, another `is_error` result `model`, else `internal`; stderr and CLI
-text only reach the log. A `v4_render_answer` already rendered stays the answer with the degraded fields. A degraded
+at most 300 characters, which for a nonzero exit is `CLI exited with code N: ` plus stderr's first line); otherwise
+`chat()` throws `ChatTurnError` with the CLI turn id as reference. Stages: idle or total timeout and `error_max_turns`
+are `limit`, another `is_error` result `model`, else `internal`; apart from that line, stderr and CLI text only reach
+the log. A `v4_render_answer` already rendered stays the answer with the degraded fields. A degraded
 turn of a CLI helper reaches the calling model as a tool result saying it did not finish and what already ran, not
 an `Error:` result.
 *Source: ADR 0404.*
