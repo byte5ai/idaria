@@ -54,10 +54,13 @@ export function createTargetedDeliveryService(deps: {
 }): TargetedDeliveryService {
   const log = deps.log ?? (() => undefined);
 
+  // A question card (#2089) is a chat send. A direct message carries no card:
+  // one slipped in by an untyped caller is dropped in the parameter below, as
+  // on the own-bot path, never handed to the channel unvalidated.
   async function deliverAll(
     channelType: string,
     principalIds: readonly string[],
-    message: TargetedMessage,
+    { card: _card, ...message }: TargetedMessage,
   ): Promise<{
     deliveries: { principalId: string; outcome: TargetedDeliveryOutcome }[];
     diagnostics: TargetedSendDiagnostic[];
@@ -88,10 +91,6 @@ export function createTargetedDeliveryService(deps: {
           })
         : new Map<string, unknown>();
 
-    // A question card (#2089) is a chat send. A direct message carries no
-    // card: one slipped in by an untyped caller is dropped here, as on the
-    // own-bot path, never handed to the channel unvalidated.
-    const { card: _card, ...withoutCard } = message;
     const deliveries: { principalId: string; outcome: TargetedDeliveryOutcome }[] = [];
     const diagnostics: TargetedSendDiagnostic[] = [];
     for (const principalId of principalIds) {
@@ -103,7 +102,7 @@ export function createTargetedDeliveryService(deps: {
         outcome = boundUnreachableOutcome(
           await provider.sendToUser(
             { principalId, ...(chatRef !== undefined ? { chatRef } : {}) },
-            { ...withoutCard, speaker: SYSTEM_SPEAKER },
+            { ...message, speaker: SYSTEM_SPEAKER },
           ),
           { channelType, operation: 'targeted send' },
           log,
