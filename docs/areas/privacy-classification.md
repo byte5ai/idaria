@@ -51,7 +51,8 @@ only with the override, [PRV-30](privacy-tools.md#prv-30)); `confirmed`, `reject
 revert (removes the entry; never auto-approved again); `auto_revoked` → confirm (writes the entry; while personal only
 with the override), reject, keep_masked. Anything else is `409 action_not_allowed`; `override` without `confirm` is `400`; a malformed id
 `400 invalid_id`. Reject and keep_masked never touch the setting. A field covered only by a legacy entry shows
-`confirmed` with reason `legacy_entry` (`confirmed_conflict` when personal without a matching confirm), and revert answers `409 covered_by_legacy`. Every decision write is
+`confirmed` with reason `legacy_entry` (`confirmed_conflict` when personal without a matching confirm, `auto_revoked` after
+a revoked auto-approval, which has no revert), and revert answers `409 covered_by_legacy`. Every decision write is
 compare-and-set over the decision and fingerprint read (`409 stale_decision`); on a lost or failed write the request
 removes only an entry it added, and a revert never adds one back (fail closed).
 *Source: ADR 0091; ADR 0430.*
@@ -61,8 +62,9 @@ Tested by: `test/privacyFieldAutoApprove.test.ts` › an admin revert is final: 
 
 <a id="prv-53"></a>**PRV-53** — `GET …/legacy` lists legacy entries with the fields they cover. `POST …/legacy/convert { entry }`
 replaces exactly that line by scoped entries for the fields seen so far, under the plugin lock; fields it covered that were
-never seen, and fields whose base status is `personal` (returned as `skippedPersonal`), are masked afterwards unless
-another entry (e.g. `*:<field>`) still covers them; one audit row holds the setting before and after; an unknown line is
+never seen, and fields whose base status is `personal` (returned as `skippedPersonal`), lose the clearance unless another
+entry (e.g. `*:<field>`) still covers them; the shield's shape rules then decide, so a number stays cleartext unless the
+tool declares it PII or a detector hits; one audit row holds the setting before and after; an unknown line is
 `409 legacy_entry_not_found`. Every answer of the router is `Cache-Control: no-store`. Audit rows of this router and of
 the auto-approval pass are best effort: none without an audit log; a failed write is logged and the change stands.
 *Source: ADR 0091.*
@@ -93,8 +95,8 @@ status?, tool?, scope? } }` or `{}` (every open suggestion); both together are `
 status (exactly `suggested`), applies at most 500 in one config write (rest as `remaining`), and skips with `not_suggested`,
 `person_model`, `detector_hit`, `conflict`, `no_scope`, `invalid_field`, `already_covered` or `stale`; no field to add
 means `batchId: null` and no write. Each applied field gets decision `confirm` with the batch id and one audit row
-([PRV-53](#prv-53)); a field whose decision write fails or loses is `stale` and its entry removed again, so when all fail
-the answer has a `batchId` and no `applied`. The batch is a `privacy_field_bulk_batches` row. `GET …/bulk/latest` names the newest batch. `POST …/bulk/:batchId/undo`
+([PRV-53](#prv-53)); a field whose decision write fails or loses is `stale` and its entry removed again (a failed
+removal is logged and the entry stays, unowned, so undo skips it), so when all fail the answer has a `batchId` and no `applied`. The batch is a `privacy_field_bulk_batches` row. `GET …/bulk/latest` names the newest batch. `POST …/bulk/:batchId/undo`
 undoes only the latest open batch (`409 not_latest_batch` / `already_undone`, `404 not_found`), removes only entries the
 batch still owns (skips `not_present`, `not_owned`, `stale`) and records `revert` with the batch id.
 *Source: ADR 0091.*
@@ -113,7 +115,8 @@ the time of the write. Re-vet: an identity hit, C1 hit or near-miss revokes at a
 values or a C1 outage is inconclusive and keeps a stored clean vet of at least 10 (else basis (b) fails). A field that is
 no longer eligible for any reason, or whose fingerprint changed without a fresh clean vet for (b), loses exactly its entry
 (`auto_revoke`, status `auto_revoked`, best-effort audit `privacy.field_auto_revoke` with `legacyStillCovers` when a legacy entry
-still clears it). `POST …/recompute?dryRun=1` writes nothing and reports eligible fields by basis, tool and source plus
+still clears it; if the `auto_revoke` decision write fails the entry stays removed with no decision, status or audit row).
+`POST …/recompute?dryRun=1` writes nothing and reports eligible fields by basis, tool and source plus
 `wouldRevoke` from the stored vets (never `no_fresh_vet`). Log lines carry counts only.
 *Source: ADR 0091.*
 Tested by: `test/privacyFieldAutoApprove.test.ts` › H2: a many2one field without resolved targets is never approved on the source verdict · P4: basis (b) on an Odoo model scope needs its schema read; datasets keep the source verdict · P3: the person-scope allow-list covers hr.*, res.partner*, res.users* and HR reports · M1: a decision made before the pass takes the lock is re-read there and never overwritten · M1: a decision made after the lock check wins the compare-and-set; the entry is rolled back · L2: one failing field neither stops the pass nor leaves its entry without a decision row · L4: an auto-approval is decided at the time of the write, not at the start of the pass · P1: an auto-approval survives a small clean re-vet and a C1 outage; a hit at any size revokes · P1: without a full stored clean vet an inconclusive re-vet fails basis (b) · M2: a threshold raised above the approval revokes it (not only the safeguards do) · L3: a revoked field a legacy entry still clears says so in the audit row and the status reasons · minor: the dry run does not count no_fresh_vet (it vets nothing) as a revoke

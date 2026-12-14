@@ -103,6 +103,7 @@ message (term extraction, query embedding and full-text query must match stored 
 gets the wire variant and the recalled block is masked before the model reads it); what the inconsistency and topic
 detectors embed; images attached to a turn, sent as image blocks (the shield masks text only); the `onBeforeTurn` payload,
 the user's message as written once its mask passed (the plan-runner's gate and planner send it through `ctx.llm`,
-masked inside a shielded turn, [PRV-7](privacy-shield.md#prv-7)); and `ctx.llm` outside a turn. Local embedding adapters embed in-tenant.
+inside a shielded turn the turn's masked values always, detector hits only with `mask_user_prompt`,
+[PRV-7](privacy-shield.md#prv-7)); and `ctx.llm` outside a turn. Local embedding adapters embed in-tenant.
 *Source: ADR 0095.*
 Tested by: none

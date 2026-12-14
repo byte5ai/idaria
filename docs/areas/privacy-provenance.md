@@ -155,7 +155,7 @@ request. Unresolved placeholders are counted verbatim, case-changed, with regrou
 value (`valueLiterals.ts`: ISO, dotted, slashed, unpadded, written months in six locales; groupings and scale words such as
 `Tsd.`, `k`, `T€`, `Mio.`); a literal whose value cannot be read counts as a placeholder of its kind. A provider without
 `countUnresolvedSurrogates` reports none. `bundle.agent` callers go through the fact-check wrapper when `factCheck@1` is
-published (else the bare runtime); the subscription-CLI chat runtime is never wrapped.
+published at the agent runtime's activation (else the bare runtime; reactivating only the fact check adds no wrapper); the subscription-CLI chat runtime is never wrapped.
 *Source: ADR 0099.*
 Tested by: `test/privacyFactCheckProjection.test.ts` › blocks a real value that collides with a surrogate minted this turn · finds surrogates verbatim, case-changed, or with regrouped digits · finds a date placeholder the model wrote back in another format · finds an amount placeholder the model wrote back with a scale word · a value it cannot read counts as a placeholder of its kind (fail closed)
 Tested by: `test/factCheckClaimExtractor.test.ts` › keeps a claim whose span only partially covers a surrogate from the checkers, as a coverage gap

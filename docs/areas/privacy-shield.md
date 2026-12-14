@@ -160,8 +160,8 @@ Tested by: `test/safetyPluginRename.test.ts` › when both ids are stored, the e
 `;` or line breaks, matched case-insensitively on Unicode word boundaries, on the main thread) and `custom_patterns` (one
 regex per line, `multiline`). Patterns are vetted when the config changes: invalid syntax, or a pattern over the 50 ms
 probe budget on both of two runs, is not active and logs `customPatternRejected`; a nested unbounded quantifier logs
-`customPatternNestedQuantifier` and stays active if it passes the probes. Patterns run in a worker thread with a budget of 100 ms per pattern
-per call: an overrun stops the match and blocks the request instead of sending it unmasked
+`customPatternNestedQuantifier` and stays active if it passes the probes. Patterns run in a worker thread; a call's worker stops after 100 ms × the
+pattern count, and a pattern whose own time exceeded 100 ms is caught after the call returns; either overrun blocks the request instead of sending it unmasked
 (`customPatternRuntimeExceeded`); the pattern stays active and runs again on the next turn in a fresh worker; queued
 requests are not failed with it. Spans are type `custom`, detector `custom-terms`, on the C0 fail-closed path. Independent of
 `mask_user_prompt` the list applies to tool-error text, replayed answers and every fact-check judge request. C0 `idnum`
@@ -203,7 +203,8 @@ are the shield's and no reason to correct them; with nothing masked there is no 
 Tested by: `test/agentRuntime/replayedAnswerNote2341.test.ts` › buffered: the note is in the system hint, the name is not on the wire · streaming: the same note · a replayed answer with nothing masked gets no note
 
 <a id="prv-42"></a>**PRV-42** — A digest has an audience: `chat` keeps the verb-tool header; `public-api` (the public MCP
-endpoint) names no tool the caller lacks, drops the `datasetId`, withholds every `sensitive-masked` value and returns `safe-cleartext` values. `v4_render_answer` returns a
+endpoint) names no tool the caller lacks, drops the `datasetId`, withholds every `sensitive-masked` value and returns `safe-cleartext` values (row-aligned
+up to 25 rows, above that a summary such as min/max). `v4_render_answer` returns a
 value-free table provenance (source tool, steps with fields, operators, directions and `n`, row count, columns; never a
 value or a filter literal), and the persisted answer carries it as `<!-- agent-runtime:rendered_table … -->` so later
 turns can say how a table was built without its rows.
