@@ -255,7 +255,8 @@ no model for a class ref, nor a neighbour class) and `model_provider_mismatch` (
 400. A class ref is stored verbatim; a qualified id or alias is stored as the bare `modelId`; an unknown id passes
 through. A non-`anthropic` provider on the agent runtime also writes `model_routing: 'false'`. After the write: 500
 `providers.dependent_rebuild_failed` (`dependentId`, `primaryApplied`), `providers.rebuild_failed` (`primaryApplied:
-false`, the plugin itself stayed `errored`) or `providers.apply_failed`; the config stays persisted in all three. `GET
+false`, the plugin itself stayed `errored`), with the config persisted, or `providers.apply_failed` for any other throw,
+including a failed config write, so the old config may remain. `GET
 /api/v1/admin/providers` gives per assignment `model` (stored ref), `resolvedModel` (resolved against the current
 catalog, `null` when unset or unresolvable), `requiresTools`, `rejectsSubscriptionCli`, and per provider
 `classDefaults`.
@@ -265,14 +266,16 @@ catalog, `null` when unset or unresolvable), `requiresTools`, `rejectsSubscripti
 /api/v1/admin/runtime/installed/:id/config`, the config branch of `PATCH …/secrets`) runs
 `reactivateAfterProviderWrite`. An effective change (`?? 'anthropic'` before vs after; unset → `anthropic` is none)
 rebuilds the installed dependents (`inheritsProviderFrom`: agent-runtime-extras) first, then the plugin, then its
-`capturedBy` plugin (the agent runtime); a same-provider re-save rebuilds only dependents still `errored`; a provider key
+`capturedBy` plugin (the agent runtime); a same-provider re-save still rebuilds the plugin and its capturer,
+but of the dependents only those still `errored`; a provider key
 written to the kernel scope rebuilds every installed LLM plugin (`llmPluginsToRebuild`). A config or secret write to a
 provider plugin (manifest `llm_provider` block) rebuilds it first, then `llmPluginsUsingProvider` (the agent runtime
 always; the fact check when its provider matches, default `anthropic`; extras when its own, inherited or `anthropic`
 matches); a provider plugin left `errored` gets nothing rebuilt onto it (`runtime.dependent_rebuild_failed` with
 `dependentId` = the provider plugin, `primaryApplied: false`). A rebuild failed when `reactivate` throws or leaves the
 plugin `errored`; a failing dependent does not stop the primary, the first failure is thrown, the rest logged.
-`autoAssignSubscriptionCli` handles plugins with dependents last.
+`autoAssignSubscriptionCli` handles plugins with dependents last and assigns with `deferCapturerRebuild`: a capturer
+its own step did not rebuild is rebuilt once at the end, and that failure is only logged.
 *Source: #1076; #1891 (no ADR).*
 
 <a id="mod-34"></a>**MOD-34** — The kernel reads no request locale: error `message`s are English and the UI renders by
@@ -280,7 +283,7 @@ plugin `errored`; a failing dependent does not stop the primary, the first failu
 `verifyErrorCode` on the provider row, absent otherwise. `PATCH /api/v1/admin/settings` with nothing written answers
 `settings.invalid_values` when a value of a known setting failed validation, else `settings.no_valid_changes`; a
 rejected provider key carries a field `code` in `errors[]`: `settings.anthropic_key_format` (not `sk-ant-…`),
-`settings.openai_key_format` (not `sk-…` or `sk-ant-…`), `settings.api_key_format` (whitespace, or shorter than
+`settings.openai_key_format` (not `sk-…` or `sk-ant-…`), `settings.api_key_format` (other providers only: whitespace, or shorter than
 `MIN_PROVIDER_KEY_LENGTH` 6, Mistral 20).
 *Source: #604; #1331 (no ADR).*
 
@@ -290,7 +293,9 @@ rejected provider key carries a field `code` in `errors[]`: `settings.anthropic_
 other leaves are ignored; a scope purge invalidates all and resets every breaker. Registering or unregistering a provider
 from a plugin invalidates its id. The shared host `anthropicClient`/`llm` (plan-runner gate, LocalHelper inner calls, Teams, Builder) is re-sourced on a
 change of the Anthropic key and on a reactivation of `@idaria/orchestrator` (serialised; a failed read is logged and
-changes nothing); a removed vault key falls back to `ANTHROPIC_API_KEY`, else an unauthenticated client. Accepted: host consumers (Builder, Teams) keep the
+changes nothing); the vault read takes `provider:anthropic/api_key`, then the legacy `anthropic_api_key` (kept after the
+migration), so deleting only the canonical key keeps the legacy one; with neither it falls back to `ANTHROPIC_API_KEY`,
+else an unauthenticated client. Accepted: host consumers (Builder, Teams) keep the
 env key after the vault key is deleted; built dynamic helpers keep their provider until rebuilt.
 *Source: #1080; ADR 0215.*
 
@@ -304,8 +309,10 @@ now. A turn whose primary the pool cannot serve starts on the policy's fallback 
 
 <a id="mod-37"></a>**MOD-37** — When a request replays `ReasoningPart`s the Anthropic adapter sends
 `thinking.block_binding.prefix_mismatch_behavior: 'drop_block'` with the beta `thinking-binding-controls-2026-08-01`, so an
-edited prefix drops the block instead of failing; each drop is logged as `prefix_binding_mismatch` (the kernel edited
-the turn) or `model_binding_mismatch` (provider fallback). Earlier turns are replayed as text
+edited prefix drops the block instead of failing; a drop is logged as `prefix_binding_mismatch` (the kernel edited
+the turn) or `model_binding_mismatch` (provider fallback) only when the adapter got a `log`; the kernel builds it
+without one for the host `llm` (`createAnthropicLlmProvider`), the Builder and helper hydration, so their drops go
+unlogged. Earlier turns are replayed as text
 (`maskPriorTurnsForWire`), so no reasoning block crosses a turn.
 *Source: ADR 0085.*
 
