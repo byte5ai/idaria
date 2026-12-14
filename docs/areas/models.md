@@ -274,7 +274,8 @@ always; the fact check when its provider matches, default `anthropic`; extras wh
 matches); a provider plugin left `errored` gets nothing rebuilt onto it (`runtime.dependent_rebuild_failed` with
 `dependentId` = the provider plugin, `primaryApplied: false`). A rebuild failed when `reactivate` throws or leaves the
 plugin `errored`; a failing dependent does not stop the primary, the first failure is thrown, the rest logged.
-`autoAssignSubscriptionCli` handles plugins with dependents last.
+`autoAssignSubscriptionCli` handles plugins with dependents last and assigns with `deferCapturerRebuild`: a capturer
+its own step did not rebuild is rebuilt once at the end, and that failure is only logged.
 *Source: #1076; #1891 (no ADR).*
 
 <a id="mod-34"></a>**MOD-34** — The kernel reads no request locale: error `message`s are English and the UI renders by
@@ -282,7 +283,7 @@ plugin `errored`; a failing dependent does not stop the primary, the first failu
 `verifyErrorCode` on the provider row, absent otherwise. `PATCH /api/v1/admin/settings` with nothing written answers
 `settings.invalid_values` when a value of a known setting failed validation, else `settings.no_valid_changes`; a
 rejected provider key carries a field `code` in `errors[]`: `settings.anthropic_key_format` (not `sk-ant-…`),
-`settings.openai_key_format` (not `sk-…` or `sk-ant-…`), `settings.api_key_format` (whitespace, or shorter than
+`settings.openai_key_format` (not `sk-…` or `sk-ant-…`), `settings.api_key_format` (other providers only: whitespace, or shorter than
 `MIN_PROVIDER_KEY_LENGTH` 6, Mistral 20).
 *Source: #604; #1331 (no ADR).*
 

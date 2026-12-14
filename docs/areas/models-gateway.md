@@ -222,8 +222,8 @@ counts an active adapter without a published client as embeddings off.
 <a id="mod-57"></a>**MOD-57** — `POST /api/v1/admin/embedding-provider/reactivate` (no body) shares `/switch`'s
 serialisation (`409 embeddingProvider.switch_in_progress`) and never discards vectors: `409 no_active_provider`; `409
 corpus_not_empty` when the current tenant's count is above 0 (`vectorsToDiscard`, `columnDimensions`; the switch with
-`confirmDiscardVectors` is the way; another tenant's vectors or an uncountable corpus pass here and are refused by the
-rebuild's table-wide check, MOD-59); otherwise
+`confirmDiscardVectors` is the way; another tenant's vectors or an uncountable corpus pass here, and the gate refuses
+only when a width mismatch needs the rebuild and its table-wide check finds vectors or cannot tell, MOD-59); otherwise
 deactivate, activate, then re-evaluate the gate with `allowEmptyColumnMigration: true`, `allowDestructiveMigration:
 false`. An activation that throws is retried once: `500 reactivate_failed` (`capabilityPublished`, `gateReevaluated:
 false`); a throwing re-evaluation is `500 gate_reevaluation_failed` and the graph keeps the previous verdict. Success
@@ -257,7 +257,8 @@ Tested by: `test/embeddingModelGateMigrationGuards.pg.test.ts` › refuses the n
 `needs_action` "Nicht konfiguriert"; its `verifyConnection` probes `GET /v1/models` and is `inconclusive` without a key or
 for an undeclared host. A switch whose target publishes nothing answers `409 transcriptionProvider.target_unavailable`
 with `previousProviderId` (`null` when none was active) and `restoredProviderId` (`null` when nothing was restored,
-including a failed rollback of an active provider).
+including a failed rollback of an active provider); a rollback that throws (e.g. a registry write) is `500
+transcriptionProvider.switch_failed` with empty `details`.
 *Source: ADR 0087.*
 
 ## Usage dashboard

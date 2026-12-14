@@ -54,7 +54,7 @@ Tested by: `test/cliBridge/cliSpawnGate.test.ts` › draws the line at 2.1.248, 
 <a id="mod-44"></a>**MOD-44** — The child environment is `CLI_ENV_ALLOWLIST_KEYS` (`PATH`, `HOME`, `CLAUDE_CONFIG_DIR`,
 `TMPDIR`, `LANG`/`LC_*`, `TZ`, proxy and CA variables, `USER`, `LOGNAME`; plus Windows essentials on `win32`), then
 `CLI_ENV_SCRUB_KEYS` deleted as a second layer; the two lists never overlap. Detection, login and logout spawn with
-`scrubbedEnv` instead: the host environment minus `CLI_ENV_SCRUB_KEYS`, no allowlist, no gate variables. `CLI_BUILTIN_TOOL_DENYLIST` is a superset of
+`scrubbedEnv` instead: the host environment minus `CLI_ENV_SCRUB_KEYS`, no allowlist, gate variables not set (host values pass through). `CLI_BUILTIN_TOOL_DENYLIST` is a superset of
 the installed binary's built-ins, aliases and SDK names; the drift guard mines the binary and fails on any name not
 denied, on an unresolved name, on missing anchors (`Bash`, `Read`, `Write`, `Edit`, `Glob`, `Grep`, `WebFetch`,
 `WebSearch`) and on an installed but unreadable binary; it skips only when no CLI is installed.
@@ -138,7 +138,7 @@ and fact extraction with real text. Masking under a shield is [PRV-35](privacy-r
 <a id="mod-53"></a>**MOD-53** — `createCliHelper().ask(question, observer?, options?)` keeps the `Askable` contract.
 `CliObserverBridge` maps `mcp__idaria__` tool events (prefix stripped; `isError` from the flag or an `Error:` prefix) and
 text deltas (`ceil(chars/4)` tokens, phases `thinking → streaming → tool_running`, `idle` on every exit, each completed
-spawn's usage on its last iteration, so a re-prompt reports twice) to the observer. A foreign tool call never reaches the observer: it goes to
+non-degraded spawn's usage on its last iteration, so a re-prompt can report twice; a degraded spawn reports none) to the observer. A foreign tool call never reaches the observer: it goes to
 `recordForeignToolCall` (`builder`, `builder-preview`) or is logged as `[security] FOREIGN` at error level. A missed
 `expectedTurnToolUse` gets exactly one re-prompt (question, first answer, the tool to call, the tools already run with
 the instruction not to repeat state-changing ones, which nothing enforces; `maxEscalations: 0` disables; skipped after an abort or a degraded first pass); a failing
