@@ -1,9 +1,9 @@
 /**
- * The embeddings overlay (#2968): the `ollama-init` wait loop, run for real.
+ * The embeddings overlay: the `ollama-init` wait loop, run for real.
  *
- * The loop probed the server with `wget`, which the Ollama image does not
- * ship. The "not found" was discarded, so the loop always slept its full
- * budget and then pulled without knowing whether the server was up. This
+ * A probe command the Ollama image does not ship fails with a "not found"
+ * that a quiet loop discards; such a loop sleeps its full budget and then
+ * pulls without knowing whether the server is up. This
  * suite takes the script out of the compose file and runs it in `sh` with a
  * stub `ollama` (and a stub `sleep`) first on PATH, so it pins the behaviour:
  * the only probe is the `ollama` CLI, the pull starts as soon as the server

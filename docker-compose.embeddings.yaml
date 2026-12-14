@@ -46,7 +46,7 @@ services:
         set -eu
         export OLLAMA_HOST=http://ollama:11434
         # Wait until the Ollama server answers. The probe is the image's own
-        # CLI: the image ships neither wget nor curl (#2968).
+        # CLI, so the wait does not depend on wget or curl being in the image.
         # One probe with a 3 s deadline, in plain sh (no `timeout` needed): a
         # server that accepts the connection and never answers must not hold
         # the loop. The timer that ends a hung probe is also the pause before
