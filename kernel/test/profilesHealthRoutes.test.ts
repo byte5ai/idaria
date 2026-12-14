@@ -37,6 +37,7 @@ interface FakeRow {
   diverged_assets?: unknown;
   computed_at?: Date;
   latest_score?: string;
+  payload_score?: string | null;
   diverged_count?: number;
 }
 
@@ -253,6 +254,29 @@ describe('GET /api/v1/profiles/:id/health', () => {
       // (regression catch if either side is renamed without the other).
       assert.ok(body.includes('/api/v1/profiles/health'));
       assert.ok(body.includes('Profile Drift'));
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('prefers the payload score in the list, so a row of either scale reads right (#2870)', async () => {
+    const h = await startHarness({});
+    h.pool.aggregatedRows = [
+      // A worker row written before #2870: drift_score holds health (1.0).
+      { profile_id: 'legacy', snapshot_id: 's-l', latest_score: '1.0000', payload_score: '100', diverged_count: 0, computed_at: new Date('2026-05-08T10:00:00Z') },
+      // A worker row written after: drift_score holds drift (0.0).
+      { profile_id: 'current', snapshot_id: 's-c', latest_score: '0.0000', payload_score: '100', diverged_count: 0, computed_at: new Date('2026-05-08T10:00:00Z') },
+      // The initial snapshot row: drift 0, no payload score.
+      { profile_id: 'fresh', snapshot_id: 's-f', latest_score: '0.0000', payload_score: null, diverged_count: 0, computed_at: new Date('2026-05-08T10:00:00Z') },
+    ];
+    try {
+      const body = (await (await fetch(`${h.baseUrl}/api/v1/profiles/health`)).json()) as {
+        profiles: Array<{ profile_id: string; latest_score: number }>;
+      };
+      const score = (id: string) => body.profiles.find((p) => p.profile_id === id)?.latest_score;
+      assert.equal(score('legacy'), 100);
+      assert.equal(score('current'), 100);
+      assert.equal(score('fresh'), 100);
     } finally {
       await h.close();
     }

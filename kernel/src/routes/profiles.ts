@@ -320,6 +320,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
         profile_id: string;
         snapshot_id: string;
         latest_score: string;
+        payload_score: string | null;
         diverged_count: number;
         computed_at: Date;
       }>(
@@ -341,6 +342,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
            profile_id,
            snapshot_id,
            drift_score::text AS latest_score,
+           diverged_assets->>'score' AS payload_score,
            computed_at,
            COALESCE(jsonb_array_length(diverged_assets->'divergedAssets'), 0) AS diverged_count
          FROM ranked
@@ -351,9 +353,14 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
         profiles: result.rows.map((r) => ({
           profile_id: r.profile_id,
           snapshot_id: r.snapshot_id,
-          // Surface the 0-100 health integer publicly; the DB column is the
-          // 0-1 drift fraction (#2870: 0 = no drift).
-          latest_score: Math.round((1 - Number(r.latest_score)) * 100),
+          // Surface the 0-100 health integer publicly. The worker's payload
+          // `score` is that integer in every row format, so it wins (as in the
+          // history); without it the column is the 0-1 drift fraction
+          // (#2870: 0 = no drift, the initial snapshot row).
+          latest_score:
+            r.payload_score !== null && r.payload_score !== undefined && Number.isFinite(Number(r.payload_score))
+              ? Number(r.payload_score)
+              : Math.round((1 - Number(r.latest_score)) * 100),
           diverged_count: Number(r.diverged_count),
           computed_at: r.computed_at instanceof Date
             ? r.computed_at.toISOString()

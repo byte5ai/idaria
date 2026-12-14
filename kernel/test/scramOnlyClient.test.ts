@@ -276,6 +276,7 @@ describe("the reload bus' own LISTEN session takes the requirement (#2943)", () 
   it('a bus with the SCRAM-only factory sends no password to a listener that asks for cleartext', async () => {
     const fake = await listener({ kind: 'cleartext' });
     const made: string[] = [];
+    let reloads = 0;
     const bus = new ReloadBus({
       pool: {} as pg.Pool,
       listenConnectionString: dsn(fake),
@@ -284,12 +285,18 @@ describe("the reload bus' own LISTEN session takes the requirement (#2943)", () 
         return new ScramOnlyClient({ connectionString, connectionTimeoutMillis: 5_000 });
       },
       enableListen: true,
-      reconcileIntervalMs: 0,
-      reload: () => Promise.resolve(),
+      reconcileIntervalMs: 20,
+      reload: () => {
+        reloads += 1;
+        return Promise.resolve();
+      },
       log: () => {},
     });
     try {
       await assert.rejects(bus.start(), refusal(/./));
+      // The caller relies on the periodic reconcile after a refused LISTEN.
+      await new Promise((resolve) => setTimeout(resolve, 120));
+      assert.ok(reloads > 0, 'the periodic reconcile runs although LISTEN was refused');
     } finally {
       await bus.stop();
     }

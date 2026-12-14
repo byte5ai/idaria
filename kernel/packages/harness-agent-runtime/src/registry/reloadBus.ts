@@ -163,6 +163,10 @@ export class ReloadBus {
    */
   async start(): Promise<void> {
     if (this.stopped) throw new Error('ReloadBus.start: already stopped');
+    // Before the LISTEN connect: a refused or failed connect (a SCRAM-only
+    // client against a non-SCRAM server, #2943) rejects `start()`, and the
+    // caller then relies on the periodic reconcile, which must already run.
+    this.scheduleReconcile();
     if (this.options.enableListen === true) {
       await this.connect();
     } else {
@@ -171,7 +175,6 @@ export class ReloadBus {
         { reconcileIntervalMs: this.options.reconcileIntervalMs ?? DEFAULT_RECONCILE_MS },
       );
     }
-    this.scheduleReconcile();
   }
 
   /** Tear down both the LISTEN connection and the reconcile timer. */
