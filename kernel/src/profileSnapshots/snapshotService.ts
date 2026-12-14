@@ -145,7 +145,11 @@ export interface RollbackInput {
    * does NOT install plugins (drift in plugin versions is Phase-2.3 worker
    * territory).
    */
-  onPersist: (payload: PersistedBundlePayload) => Promise<void>;
+  onPersist: (
+    payload: PersistedBundlePayload,
+    /** What differed between the live state and the snapshot before the write, for the caller's audit row. */
+    context: { divergedAssets: readonly string[] },
+  ) => Promise<void>;
 }
 
 export interface RollbackResult {
@@ -502,12 +506,15 @@ export class SnapshotService {
       }),
     );
 
-    await input.onPersist({
-      manifest,
-      agentMd,
-      knowledge,
-      plugins: persistedPlugins,
-    });
+    await input.onPersist(
+      {
+        manifest,
+        agentMd,
+        knowledge,
+        plugins: persistedPlugins,
+      },
+      { divergedAssets },
+    );
 
     const appliedAt = new Date();
     this.log(

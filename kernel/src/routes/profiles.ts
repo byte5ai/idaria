@@ -157,16 +157,26 @@ function draftSourceFromSnapshot(
   return { spec, slots: parseBundleSlots(byName(BUNDLE_SLOTS_FILE)) };
 }
 
+/** `null` when the draft no longer exists: nothing was written into it. */
 async function restoreDraftFromSnapshot(
   draftStore: DraftStore,
   draft: { id: string; userEmail: string },
   { spec, slots }: DraftSource,
-): Promise<{ spec: boolean; slots: boolean }> {
+): Promise<{ spec: boolean; slots: boolean } | null> {
   if (spec === null && slots === null) return { spec: false, slots: false };
-  await draftStore.update(draft.userEmail, draft.id, {
-    ...(spec !== null ? { spec } : {}),
-    ...(slots !== null ? { slots } : {}),
-  });
+  // The rollback wrote the snapshot's own agent.md; the draft's mirror hook
+  // would replace it with a rendering of the spec.
+  const written = await draftStore.update(
+    draft.userEmail,
+    draft.id,
+    {
+      ...(spec !== null ? { spec } : {}),
+      ...(slots !== null ? { slots } : {}),
+    },
+    undefined,
+    { skipOnUpdated: true },
+  );
+  if (!written) return null;
   return { spec: spec !== null, slots: slots !== null };
 }
 
@@ -630,11 +640,20 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
               );
               // #1787 — the slot code travels as knowledge/slots.json; a
               // bundle from before that keeps the empty slots of a new draft.
-              await deps.draftStore.update(userEmail, draft.id, {
-                spec: reconstructed.spec,
-                name: reconstructed.name,
-                ...(bundleSlots !== null ? { slots: bundleSlots } : {}),
-              });
+              // No mirror of a rendered agent.md here: the step below writes
+              // the bundle's own bytes, and a mirror written before it would
+              // outlive a failed import.
+              await deps.draftStore.update(
+                userEmail,
+                draft.id,
+                {
+                  spec: reconstructed.spec,
+                  name: reconstructed.name,
+                  ...(bundleSlots !== null ? { slots: bundleSlots } : {}),
+                },
+                undefined,
+                { skipOnUpdated: true },
+              );
 
               // ADR 0482 — agent.md and the knowledge files commit as one
               // step. The draft (its own store) was created first; a failed
@@ -1326,62 +1345,65 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
         });
         return;
       }
-      // The service reconstructs the snapshot's bytes; the writes follow.
-      const captured: { payload: PersistedBundlePayload | null; draftSource: DraftSource | null } = {
-        payload: null,
-        draftSource: null,
-      };
+      const captured: { draftSource: DraftSource | null } = { draftSource: null };
+      // ADR 0482 — agent.md, the knowledge files and the audit row commit
+      // together, inside the service's persistence step: it reports the
+      // rollback as applied only once they have. Strategy: write each
+      // captured file, then delete any live file not present in the snapshot,
+      // so the knowledge dir matches the snapshot exactly once the step commits.
       const result = await snapshotService!.rollback({
         snapshotId: sid,
         admin,
-        onPersist: async (payload) => {
+        onPersist: async (payload, { divergedAssets }) => {
           // An unusable spec.json refuses the rollback (422) before anything is written.
           if (draft && deps.draftStore) captured.draftSource = draftSourceFromSnapshot(payload.knowledge);
-          captured.payload = payload;
+          await runStep(deps.transaction, async (tx) => {
+            await liveStorage!.setAgentMd(id, payload.agentMd, admin, tx);
+            const wantedFilenames = new Set<string>();
+            for (const k of payload.knowledge) {
+              const baseName = bundleKnowledgeBaseName(k.filename);
+              // A draft's spec.json / slots.json go into the draft below.
+              if (draft && isDraftSourceFile(baseName)) continue;
+              await liveStorage!.setKnowledgeFile(id, baseName, k.content, admin, tx);
+              wantedFilenames.add(baseName);
+            }
+            const live = await liveStorage!.listKnowledge(id, tx);
+            for (const f of live) {
+              if (!wantedFilenames.has(f.filename)) {
+                await liveStorage!.removeKnowledgeFile(id, f.filename, tx);
+              }
+            }
+            await writeAudit(
+              'profile_snapshot.rollback',
+              req,
+              `profile:${id}:snapshot:${sid}`,
+              {
+                snapshot_id: sid,
+                profile_id: id,
+                bundle_hash: detail.bundleHash,
+                diverged_assets: divergedAssets,
+              },
+              tx,
+            );
+          });
         },
-      });
-      const payload = captured.payload;
-      if (!payload) throw new Error('snapshot rollback produced no payload');
-      // ADR 0482 — agent.md, the knowledge files and the audit row commit
-      // together. Strategy: write each captured file, then delete any live
-      // file not present in the snapshot, so the knowledge dir matches the
-      // snapshot exactly once the step commits.
-      await runStep(deps.transaction, async (tx) => {
-        await liveStorage!.setAgentMd(id, payload.agentMd, admin, tx);
-        const wantedFilenames = new Set<string>();
-        for (const k of payload.knowledge) {
-          const baseName = bundleKnowledgeBaseName(k.filename);
-          // A draft's spec.json / slots.json go into the draft below.
-          if (draft && isDraftSourceFile(baseName)) continue;
-          await liveStorage!.setKnowledgeFile(id, baseName, k.content, admin, tx);
-          wantedFilenames.add(baseName);
-        }
-        const live = await liveStorage!.listKnowledge(id, tx);
-        for (const f of live) {
-          if (!wantedFilenames.has(f.filename)) {
-            await liveStorage!.removeKnowledgeFile(id, f.filename, tx);
-          }
-        }
-        await writeAudit(
-          'profile_snapshot.rollback',
-          req,
-          `profile:${id}:snapshot:${sid}`,
-          {
-            snapshot_id: sid,
-            profile_id: id,
-            bundle_hash: result.rolledBackTo.bundleHash,
-            diverged_assets: result.divergedAssets,
-          },
-          tx,
-        );
       });
       // The Builder draft lives in its own store (SQLite), outside the step:
       // written only once the live state has committed, so a failed step
-      // leaves the draft as it was.
-      const draftRestored =
-        draft && deps.draftStore && captured.draftSource
-          ? await restoreDraftFromSnapshot(deps.draftStore, draft, captured.draftSource)
-          : null;
+      // leaves the draft as it was. The live state stands when this write
+      // fails or the draft is gone; the answer says the draft was not restored.
+      let draftRestored: { spec: boolean; slots: boolean } | null = null;
+      let draftRestoreFailed = false;
+      if (draft && deps.draftStore && captured.draftSource) {
+        try {
+          draftRestored = await restoreDraftFromSnapshot(deps.draftStore, draft, captured.draftSource);
+        } catch (err) {
+          console.error(
+            `[profiles] rollback of ${id} to ${sid} committed, but its draft could not be written: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+        draftRestoreFailed = draftRestored === null;
+      }
       res.json({
         rolled_back_to: {
           snapshot_id: result.rolledBackTo.snapshotId,
@@ -1390,6 +1412,7 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
         applied_at: result.appliedAt.toISOString(),
         diverged_assets: result.divergedAssets,
         ...(draftRestored ? { draft_restored: draftRestored } : {}),
+        ...(draftRestoreFailed ? { draft_restore_failed: true } : {}),
       });
       if (draft && draftRestored) deps.onDraftRestored?.(draft.userEmail, draft.id);
     } catch (err) {

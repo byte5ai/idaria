@@ -474,13 +474,20 @@ export class DraftStore {
     return row.n;
   }
 
+  /**
+   * `skipOnUpdated`: for a caller that writes the profile's `agent.md` itself
+   * from bytes of its own (a bundle import, a snapshot rollback). The hook
+   * would render the spec over those bytes, outside the caller's step.
+   */
   async update(
     userEmail: string,
     id: string,
     patch: DraftUpdate,
     expectedSpec?: AgentSpecSkeleton,
+    options: { skipOnUpdated?: boolean } = {},
   ): Promise<Draft | null> {
     if (!this.updateDraftRow(this.required(), userEmail, id, patch, expectedSpec)) return null;
+    if (options.skipOnUpdated === true) return this.load(userEmail, id);
     return this.afterUpdate(userEmail, id, patch);
   }
 

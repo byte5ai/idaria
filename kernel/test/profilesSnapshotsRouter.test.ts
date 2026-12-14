@@ -53,11 +53,12 @@ interface AuditCapture {
   entries: AuditEntryInput[];
 }
 
-function makeAuditStub(fail = false): { log: { record: (e: AuditEntryInput) => Promise<void>; list: () => Promise<[]> }; capture: AuditCapture } {
+function makeAuditStub(fail = false, onRecord?: () => Promise<void>): { log: { record: (e: AuditEntryInput) => Promise<void>; list: () => Promise<[]> }; capture: AuditCapture } {
   const capture: AuditCapture = { entries: [] };
   const log = {
     record: async (e: AuditEntryInput) => {
       if (fail) throw new Error('admin_audit is unwritable');
+      await onRecord?.();
       capture.entries.push(e);
     },
     list: async () => [],
@@ -209,7 +210,7 @@ function makeSnapshotStub(cfg: SnapshotStubConfig): SnapshotService {
           { filename: 'knowledge/style.md', content: Buffer.from('s', 'utf8') },
         ],
         plugins: [],
-      });
+      }, { divergedAssets: ['agent.md'] });
       return {
         rolledBackTo: {
           snapshotId: input.snapshotId,
@@ -298,10 +299,12 @@ async function startHarness(opts: {
   /** ADR 0482 — run the steps in a fake transaction; a failing audit row. */
   inStep?: boolean;
   failAudit?: boolean;
+  /** Runs while the step writes its audit row. */
+  onAudit?: () => Promise<void>;
 }): Promise<Harness> {
   const tmpDir = mkdtempSync(join(tmpdir(), 'snap-routes-'));
   const registry = new InMemoryInstalledRegistry();
-  const audit = makeAuditStub(opts.failAudit === true);
+  const audit = makeAuditStub(opts.failAudit === true, opts.onAudit);
   const stor = makeStorageStub(opts.initialLiveKnowledge);
   const transaction = inMemoryTransaction(() => {
     const was = {
@@ -715,6 +718,84 @@ describe('/api/v1/profiles/:id/snapshot[s] routes', () => {
         assert.deepEqual(restored, []);
       } finally {
         console.error = errors;
+        await local.close();
+        await draftStore.close();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it('rollback of a draft keeps the snapshot\'s agent.md: the draft write does not mirror a rendering over it', async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'snap-draft-'));
+      const mirrored: string[] = [];
+      const draftStore = new DraftStore({
+        dbPath: join(dir, 'd.db'),
+        onUpdated: async ({ draft }) => {
+          mirrored.push(draft.id);
+        },
+      });
+      await draftStore.open();
+      const draft = await draftStore.create('op@example.com', 'Weather');
+      const detail = { ...makeDetail(), profileId: draft.id };
+      const local = await startHarness({
+        detail,
+        draftStore,
+        inStep: true,
+        rollbackKnowledge: [
+          {
+            filename: 'knowledge/spec.json',
+            content: Buffer.from(JSON.stringify({ ...draft.spec, description: 'at snapshot' })),
+          },
+        ],
+      });
+      try {
+        const res = await fetch(
+          `${local.baseUrl}/api/v1/profiles/${draft.id}/rollback/${detail.snapshotId}`,
+          { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' },
+        );
+        assert.equal(res.status, 200);
+        assert.equal((await draftStore.findById(draft.id))!.spec.description, 'at snapshot');
+        assert.deepEqual(mirrored, []);
+        assert.equal(local.storage.setAgentMd.length, 1);
+      } finally {
+        await local.close();
+        await draftStore.close();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it('rollback: a draft deleted meanwhile is reported as not restored, and no rebuild is scheduled', async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'snap-draft-'));
+      const draftStore = new DraftStore({ dbPath: join(dir, 'd.db') });
+      await draftStore.open();
+      const draft = await draftStore.create('op@example.com', 'Weather');
+      const detail = { ...makeDetail(), profileId: draft.id };
+      const restored: string[] = [];
+      const local = await startHarness({
+        detail,
+        draftStore,
+        inStep: true,
+        onDraftRestored: (u, d) => restored.push(`${u}/${d}`),
+        rollbackKnowledge: [
+          {
+            filename: 'knowledge/spec.json',
+            content: Buffer.from(JSON.stringify({ ...draft.spec, description: 'at snapshot' })),
+          },
+        ],
+        // The draft goes while the live state is being written.
+        onAudit: () => draftStore.hardDelete('op@example.com', draft.id).then(() => undefined),
+      });
+      try {
+        const res = await fetch(
+          `${local.baseUrl}/api/v1/profiles/${draft.id}/rollback/${detail.snapshotId}`,
+          { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' },
+        );
+        assert.equal(res.status, 200);
+        const body = (await res.json()) as { draft_restored?: unknown; draft_restore_failed?: boolean };
+        assert.equal(body.draft_restored, undefined);
+        assert.equal(body.draft_restore_failed, true);
+        assert.deepEqual(restored, []);
+        assert.equal(local.storage.setAgentMd.length, 1, 'the live state was rolled back');
+      } finally {
         await local.close();
         await draftStore.close();
         rmSync(dir, { recursive: true, force: true });
