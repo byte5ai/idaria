@@ -44,7 +44,8 @@ change (`agent.broad_reach_grant`, `agent.broad_reach_default` with `target` in 
 <a id="agt-120"></a>**AGT-120** — Every caller passes `confirmToken` to the gate: the agents router's
 plugin grant and availability routes, the team member route, the default-agent table, and the Agent
 Builder grant paths; a new caller does the same, and a caller that aggregates several gate results
-answers with `unconfirmedRefusal` over all of them. Every route that runs a check runs its handler
+answers with `unconfirmedRefusal` over all of them; the Agent Builder answers a `confirmToken` that is not a string
+of at most 200 characters `400 invalid_confirm_token`. Every route that runs a check runs its handler
 inside one in-process lock (`withBroadReachLock`) from before the check until the handler settles;
 a hanging handler releases it after 60 s, logged. Database-wide serialisation is a precondition of
 running several kernel processes on one database.
@@ -84,7 +85,8 @@ main model plus at most one correction round, as no agent, without tools, writin
 is read as data against the schema; a follow-up returns the whole changed plan. Before the check the
 kernel sets `available_to_everyone` to `false` and turns capabilities the instance lacks into open
 points. The audit entry `workforce.plan_generate` records actor, model, agents, and the prompt's
-length and SHA-256, never its text. The usage ledger records the call by source `workforce-plan`.
+length and SHA-256, never its text, also for aborted and failed runs (`outcome` `generated`, `aborted` or `failed`,
+`error_code`, `attempts`). The usage ledger records the call by source `workforce-plan`.
 *Source: ADR 0385 item 4.*
 
 <a id="agt-125"></a>**AGT-125** — The planning call is aborted when the client closes the connection,
