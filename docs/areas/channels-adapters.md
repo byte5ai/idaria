@@ -47,7 +47,9 @@ is a security input). A channel plugin keeps only its pairing token and DM allow
 says "allowed to chat", never "connected as". The Teams plugin implements the `entra` directory source with Graph `GET
 /users/delta` (`id, displayName, mail, userPrincipalName, accountEnabled, userType`), members only; it serves the MCP
 connect page and puts a Connect action on the answer for each server in `mcpConnectRequired` (`[{ serverId, serverName }]`,
-the servers of kernel-minted connect prompts, never server text). Known deviation: see [#2900](https://github.com/byte5ai/idaria/issues/2900). Accepted: a plugin
+the servers of kernel-minted connect prompts, never server text). The carrying message's id and reply id reach the
+turn's upload facts on both paths, the `chatAgent@1` facade and `CoreApi.handleTurnStream` (through `readTurnOrigin`,
+CHN-10). Accepted: a plugin
 writing only the text block gets no auto-ingest.
 *Source: ADR 0030; ADR 0350; ADR 0409; ADR 0415; ADR 0178; ADR 0433; ADR 0116; ADR 0225; ADR 0300; ADR 0301.*
 
