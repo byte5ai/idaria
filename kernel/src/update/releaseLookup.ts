@@ -4,9 +4,8 @@ import { compareVersions, isNewerVersion, parseVersion } from './semver.js';
  * "Is there a newer idaria release?" — GitHub Releases lookup (#432, slice 2).
  *
  * The answer is the HIGHEST published release, read from the release list
- * (ADR 0372), not `releases/latest`. The latest flag belongs to the desktop
- * installers: it stays on the newest release that carries them, and those are
- * built on request. A release is published the moment its images are in the
+ * (ADR 0372), not `releases/latest`: releases publish out of order (ADR 0370),
+ * and the list never lags behind the latest flag. A release is published the moment its images are in the
  * registry, so the list names what a server can install. Drafts are not in
  * the list an anonymous reader gets; prereleases are passed over.
  *

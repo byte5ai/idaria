@@ -47,7 +47,7 @@ transport or upstream error; only the re-scan redacts the server's stored secret
 
 <a id="mcp-17"></a>**MCP-17** — Which hosts an administrator-configured MCP server may reach is
 [AUT-11](auth.md#aut-11); catalog endpoints keep the stricter rule of [AUT-10](auth.md#aut-10). The stdio switch
-`MCP_STDIO_ENABLED` has the built-in default `true` (from-source runs, the desktop app and non-Compose instances; the
+`MCP_STDIO_ENABLED` has the built-in default `true` (from-source runs and non-Compose instances; the
 Compose default is in the deployment spec). With `false`, creating a stdio server by hand or by catalog import answers
 `400 { error: 'mcp_stdio_disabled', code: 'stdio_disabled' }`, and an existing stdio row is refused at connect time
 with no process started. Catalog imports only ever write `npx -y -- <package>`, the name checked against a strict npm
@@ -58,7 +58,7 @@ transports' same-origin default is not an idaria control).
 
 ## stdio servers
 
-<a id="mcp-18"></a>**MCP-18** — Trust: with `MCP_STDIO_RUN_AS` unset (from-source run, desktop app, or an administrator who
+<a id="mcp-18"></a>**MCP-18** — Trust: with `MCP_STDIO_RUN_AS` unset (from-source run, or an administrator who
 unsets it) a stdio server runs as the kernel's OS user and is inside the kernel's trust domain: it can read the
 kernel's data directory and so every stored secret; saving or importing one is a decision to trust that code with
 all of it. With `MCP_STDIO_RUN_AS` set, MCP-19 applies. On every install a stdio child gets only the MCP SDK's curated
@@ -66,7 +66,7 @@ base (`HOME`, `LOGNAME`, `PATH`, `SHELL`, `TERM`, `USER`), the locale variables 
 (copied from the kernel when set) and the row's config env (administrator values and Vault secrets), never the
 kernel's process environment; the env is passed through `execve`, never on a command line. Accepted by the owner
 (named in `docs/security-architecture.md`): with stdio on and `MCP_STDIO_RUN_AS` unset, a stdio server and a catalog
-package can read every stored secret; on the desktop app and from-source runs isolation is the env scrub only unless
+package can read every stored secret; on from-source runs isolation is the env scrub only unless
 the administrator creates a user and a sudo rule and sets `MCP_STDIO_RUN_AS`.
 *Source: ADR 0211; ADR 0270.*
 

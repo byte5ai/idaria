@@ -6,7 +6,7 @@
 `docker-entrypoint.sh`, `kernel/compose.defaults.env`, `render.yaml`, `fly/`,
 `.github/workflows/{auto-release,release,publish-images}.yml`, `.github/scripts/sdk-packages.mjs`
 **Decisions:** [ADR-0150](../adr/0150-compose-minimal-core-with-opt-in-overlays-and-prebuilt-images.md) the three-service core and overlays, [ADR-0156](../adr/0156-operator-triggered-self-update-through-an-isolated-updater.md) notify-only
-self-update, [ADR-0363](../adr/0363-byte5s-own-instance-runs-released-images-on-azure.md) byte5's own instance, [ADR-0158](../adr/0158-tag-only-automated-releases-with-two-phase-publish.md) releases from Conventional Commits, [ADR-0453](../adr/0453-releases-are-cut-by-hand-by-a-code-owner.md) releases cut by hand, [ADR-0479](../adr/0479-the-kernel-source-lives-in-the-folder-kernel-deployment-names-stay.md) the folder `kernel/` and the frozen deployment names, [ADR-0480](../adr/0480-the-images-and-toolchain-track-the-newest-release-of-one-node-major.md) one Node major, newest release
+self-update, [ADR-0363](../adr/0363-byte5s-own-instance-runs-released-images-on-azure.md) byte5's own instance, [ADR-0158](../adr/0158-tag-only-automated-releases-with-two-phase-publish.md) releases from Conventional Commits, [ADR-0453](../adr/0453-releases-are-cut-by-hand-by-a-code-owner.md) releases cut by hand, [ADR-0479](../adr/0479-the-kernel-source-lives-in-the-folder-kernel-deployment-names-stay.md) the folder `kernel/` and the frozen deployment names, [ADR-0480](../adr/0480-the-images-and-toolchain-track-the-newest-release-of-one-node-major.md) one Node major, newest release, [ADR-0481](../adr/0481-idaria-ships-as-a-server-only.md) server only, no desktop app
 
 ## Version and health
 
@@ -24,8 +24,8 @@ unauthenticated callers on `/health` (release tags are public); an unstamped bui
 <a id="dep-2"></a>**DEP-2** — The kernel's `GET /health` needs no session. It answers `200` with `status: 'ok'`, or
 `503` with `status: 'error'` when the graph pool is dead. The body holds `status`, `version`, `checks` (the database
 verdict), `kg` (capability states), `disclosure` (the AI-Act marking posture: levels and booleans only) and
-`attachments` (backend kind only); new fields are additive only, because the updater's health gate and the desktop
-supervisor key on `status`, the HTTP code and `version`. Where the master keys come from is not on `/health`
+`attachments` (backend kind only); new fields are additive only. The updater's health gate keys on the HTTP code and
+`version`, not on the body's `status` (a dead pool answers `503`). Where the master keys come from is not on `/health`
 ([AUT-23](auth-secrets.md#aut-23)). The UI's `/health` is static liveness JSON `{ status, service, version }`, rendered
 per request and independent of the kernel ([WUI-1](web-ui.md#wui-1)).
 *Source: ADR 0148.*
@@ -61,8 +61,7 @@ highest published version that is neither a draft nor a prerelease, never `relea
 the proxy alone, which joins only the `internal` network `idaria-control`, whose only other member is the updater; the
 proxy's flags narrow what a compromised updater can do and are not a sandbox. The updater refuses to start without a
 bearer token of at least 16 characters, accepts semver release tags only (floating tags are refused) and keeps the
-hard-coded protected list `postgres`, `updater`, `docker-socket-proxy`. Known deviation: see [#2945](https://github.com/byte5ai/idaria/issues/2945). The desktop
-app reports platform `desktop` and updates itself ([DSK-8](desktop.md#dsk-8)).
+hard-coded protected list `postgres`, `updater`, `docker-socket-proxy`. Known deviation: see [#2945](https://github.com/byte5ai/idaria/issues/2945).
 *Source: ADR 0156; ADR 0372.*
 
 <a id="dep-5"></a>**DEP-5** — `POST /api/v1/admin/update` sits behind `requireAuth`; the administrator retypes the exact target
@@ -94,9 +93,14 @@ major is 0, anything else no release. The tag is the version of record: no `pack
 Added/Changed/Fixed notes from the commit subjects (`.github/scripts/generate-changelog.mjs`) before the tag is pushed,
 so nothing is tagged without notes; GitHub Releases are the changelog's source of truth. A release made with
 `GITHUB_TOKEN` fires no `release` event, so `publish-images.yml` runs as a job of the same workflow. The release is
-created as a draft (never `--latest`) and `publish-release` publishes it, without the latest flag, once
-`publish-images` succeeded; if an image leg failed, it stays a draft and the job fails red. The latest flag belongs to
-the desktop installers ([DSK-6](desktop.md#dsk-6)). Known deviation: see [#2946](https://github.com/byte5ai/idaria/issues/2946). Accepted: a merged fix reaches nobody until
+created as a draft and `publish-release` publishes it once `publish-images` succeeded; if an image leg failed, it
+stays a draft and the job fails red. A separate step then gives GitHub's latest flag to the highest published version
+(releases can publish out of order): it re-reads the release list after each write and writes again, up to five
+times. The step is best effort (`continue-on-error`), so a failed `gh` call or a release that keeps changing leaves
+the flag on an older release with a warning in the run while the job and `sdk-pack` go on; the next release or
+`gh release edit "$(gh release list --exclude-drafts --exclude-pre-releases --limit 100 --json tagName --jq '.[].tagName' | sort -V | tail -1)" --latest` repairs it. The kernel's update check never reads the flag
+([DEP-4](#dep-4)); only readers of `releases/latest`, such as kernels older than the release-list lookup, see the
+older release meanwhile. Known deviation: see [#2946](https://github.com/byte5ai/idaria/issues/2946). Accepted: a merged fix reaches nobody until
 a code owner releases it; the CODEOWNERS check lives in the workflow file, so it stops mistakes, not a writer who can
 already run workflow code (a tag ruleset would close that); a wrong commit type
 releases too much or nothing, and `chore`, `docs`, `test` and `ci` never appear in release notes; a stuck draft's commits
@@ -200,12 +204,12 @@ stack runs without the PII name detector and sets no `PRIVACY_C1_DETECTOR_URL`, 
 command, three apps, a private pgvector Postgres) provision the same three services from the same GHCR images and
 generate both master keys; overlays are not part of either, except that `fly/deploy.sh` provisions the updater app with
 `IDARIA_WITH_UPDATER=1`. Fly stays a deployment target of the product (`fly/deploy.sh`, the `fly/*.fly.toml` templates,
-the updater's Fly engine). `update/platform.ts` reports `desktop` when `IDARIA_DESKTOP_EMBEDDED=true`, else `fly` when
-`FLY_APP_NAME` is set, else `unknown`. Shipped targets run one kernel process per database (one `middleware` service in
+the updater's Fly engine). `update/platform.ts` reports `fly` when `FLY_APP_NAME` is set, else `unknown`;
+`IDARIA_DESKTOP_EMBEDDED` is ignored (ADR 0481). Shipped targets run one kernel process per database (one `middleware` service in
 Compose, `fly deploy --ha=false`, no `numInstances` in `render.yaml`, and the Compose updater stops the old container
 before it starts the new one); several kernel processes on one database are not supported until the broad-reach gate is
 serialised database-wide ([AGT-120](agent-model-workforce.md#agt-120)).
-*Source: ADR 0150; ADR 0154; ADR 0156; ADR 0363; ADR 0410.*
+*Source: ADR 0150; ADR 0156; ADR 0363; ADR 0410; ADR 0481.*
 
 ## byte5's own instance
 
@@ -235,8 +239,7 @@ Compose service `middleware` with its DNS name (`http://middleware:8080`), the v
 `ghcr.io/byte5ai/idaria-middleware` (with the local tags `idaria-middleware:ci-<sha>` and `idaria-dev/middleware`), the
 Render service `idaria-middleware`, the Fly apps `idaria-middleware-<suffix>` with `fly/middleware.fly.toml` and
 `IDARIA_FLY_MIDDLEWARE_TOML`, `UPDATER_SERVICES` and the `UPDATER_FLY_APP_MIDDLEWARE` / `UPDATER_FLY_TOKEN_MIDDLEWARE`
-derived from it, `MIDDLEWARE_URL` of idaria Admin, the Teams app template placeholder `MIDDLEWARE_HOST`, the bundle
-folder `idaria/middleware` of the desktop app (staged from `desktop/runtime/middleware`), the CI job ids and check names
+derived from it, `MIDDLEWARE_URL` of idaria Admin, the Teams app template placeholder `MIDDLEWARE_HOST`, the CI job ids and check names
 of [CIP-8](ci-process.md#cip-8) and [CIP-5](ci-process.md#cip-5), the build cache scope `publish-middleware-amd64` and
 the Dependabot label `middleware`. "Middleware" as a function in a request handler chain is not the product word and
 stays. Not rewritten: applied migrations, package changelogs, `docs/CHANGELOG.md`, the changelog journal, earlier

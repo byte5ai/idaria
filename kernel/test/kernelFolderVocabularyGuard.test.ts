@@ -55,7 +55,8 @@ const FROZEN_NAMES: readonly RegExp[] = [
   // CI: job ids and check names (CIP-5, CIP-8).
   /middleware-(?:checks|unit|pg|image)\b/g,
   /middleware \((?:lint|build)|middleware (?:checks|unit|postgres) \(|\(middleware\)|`middleware` job/g,
-  // The folder inside the desktop app bundle and the staging folder it is copied from.
+  // The folder inside the former desktop app's bundle, named where comments explain why model
+  // weights never go next to the code (the app was dropped, ADR 0481).
   /idaria\/middleware|runtime\/middleware/g,
   // File names of earlier decision records.
   /\d{4}-[a-z0-9-]*middleware[a-z0-9-]*\.md/g,
@@ -224,19 +225,10 @@ describe('frozen deployment names of the kernel (ADR 0479)', () => {
       ci,
       /\n {4}name: audit \(high\+critical block\) \(\$\{\{ matrix\.workspace == 'kernel' && 'middleware' \|\| matrix\.workspace \}\}\)\n/,
     );
-    assert.match(ci, /\n {8}workspace: \[kernel, desktop\]\n/);
+    assert.match(ci, /\n {8}workspace: \[kernel\]\n/);
     assert.doesNotMatch(ci, /working-directory: middleware\b/);
-    for (const workflow of ['adversarial-eval', 'golden-eval', 'memory-acl-mutation', 'auto-release', 'desktop-apps']) {
+    for (const workflow of ['adversarial-eval', 'golden-eval', 'memory-acl-mutation', 'auto-release']) {
       assert.doesNotMatch(repoFile(`.github/workflows/${workflow}.yml`), /working-directory: middleware\b|middleware\/package-lock/, workflow);
     }
-  });
-
-  it('the desktop app stages the repository folder kernel/ into the bundle folder idaria/middleware', () => {
-    assert.match(repoFile('desktop/scripts/stage-runtime.mjs'), /const mwSrc = path\.join\(repo, 'kernel'\);/);
-    assert.match(repoFile('desktop/scripts/stage-runtime.mjs'), /const mwDest = path\.join\(runtime, 'middleware'\);/);
-    assert.match(repoFile('desktop/electron-builder.yml'), /- from: runtime\/middleware\n\s+to: idaria\/middleware\n/);
-    const paths = repoFile('desktop/src/paths.ts');
-    assert.match(paths, /path\.join\(devRuntimeRoot\(\), 'kernel'\)/);
-    assert.match(paths, /path\.join\(runtimeRoot\(\), 'middleware'\)/);
   });
 });

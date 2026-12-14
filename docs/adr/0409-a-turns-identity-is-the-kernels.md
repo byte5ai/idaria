@@ -78,7 +78,6 @@ The rules that implement this decision: [PLG-54](../areas/plugin-platform-tools.
 [MEM-34](../areas/memory-recall.md#mem-34), [CHN-6](../areas/channels.md#chn-6),
 [CHN-13](../areas/channels-turns.md#chn-13), [CHN-21](../areas/channels-adapters.md#chn-21),
 [MCP-38](../areas/mcp.md#mcp-38), [MCP-39](../areas/mcp.md#mcp-39),
-[MOD-29](../areas/models-gateway.md#mod-29), [CON-35](../areas/conductor-actions.md#con-35),
-[DSK-1](../areas/desktop.md#dsk-1).
+[MOD-29](../areas/models-gateway.md#mod-29), [CON-35](../areas/conductor-actions.md#con-35).
 
 ## Changes

@@ -130,7 +130,7 @@ const MANIFEST_SCHEMA = {
 const GROUPS = [
   { id: 'schema-and-core', focus: 'the migration, shared types, the store, and any single-choke-point helper' },
   { id: 'io-and-routes', focus: 'HTTP routers, external API clients, credential/vault handling, and background workers' },
-  { id: 'runner-and-ui', focus: 'anything running outside the kernel process (packages/*, sidecars, desktop/); admin UI surfaces live in byte5ai/idaria-admin (ADR 0364) and are named as follow-ups, not decomposed here' },
+  { id: 'runner-and-ui', focus: 'anything running outside the kernel process (packages/*, sidecars); admin UI surfaces live in byte5ai/idaria-admin (ADR 0364) and are named as follow-ups, not decomposed here' },
 ];
 
 function extractPrompt(group) {

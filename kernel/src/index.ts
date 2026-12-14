@@ -497,7 +497,7 @@ import {
   PlatformSettingsStore,
   SETTING_AUTH_ACTIVE_PROVIDERS,
 } from './auth/platformSettings.js';
-import { initSetupToken, isDesktopLoopbackKernel, PgSetupTokenStore } from './auth/setupToken.js';
+import { initSetupToken, PgSetupTokenStore } from './auth/setupToken.js';
 import {
   describeTrustedProxies,
   parseTrustedProxies,
@@ -6781,12 +6781,6 @@ async function main(): Promise<void> {
         ? {
             mcpOAuth: mcpOAuthService,
             mcpOAuthUserKey,
-            // #1908 (ADR-0175) — desktop only: the OS browser that finishes the
-            // flow has no session; the loopback kernel's caller is its user.
-            mcpOAuthSessionlessCallback: isDesktopLoopbackKernel({
-              desktopEmbedded: config.IDARIA_DESKTOP_EMBEDDED,
-              host: config.HOST,
-            }),
           }
         : {}),
       ...(mcpConfigService ? { mcpConfig: mcpConfigService } : {}),
@@ -7869,13 +7863,10 @@ async function main(): Promise<void> {
     });
     // Administrator authorisation for the /setup wizard (auth/setupToken.ts):
     // ADMIN_SETUP_TOKEN, else a generated token shared via platform_settings
-    // and printed once per boot. Only the desktop kernel on a loopback bind is
-    // exempt.
+    // and printed once per boot. No boot is exempt.
     const setupToken = await initSetupToken({
       configured: config.ADMIN_SETUP_TOKEN,
       setupRequired: bootstrapResult.setupRequired,
-      desktopEmbedded: config.IDARIA_DESKTOP_EMBEDDED,
-      host: config.HOST,
       store: new PgSetupTokenStore(graphPool),
       log: (m) => console.log(m),
     });
