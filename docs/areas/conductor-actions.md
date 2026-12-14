@@ -106,8 +106,8 @@ Tested by: `test/conductorPeopleRoute.test.ts`, `test/peopleDirectoryRegistry.te
 *Source: ADR 0252.*
 
 <a id="con-61"></a>**CON-61** — The builder searches names in a `human` step with `principal.kind: user`, and names the model
-lists under a proposal's `people` (slot key → name), after the model turn, never in the prompt: at most 5 step names plus 5 proposal names, 5
-candidates each, names over 120 characters skipped. Without a hit for the whole name it searches per part (at most 3
+lists under a proposal's `people` (slot key → name), after the model turn, never in the prompt: per attempt (at most 2) at most 5 step names plus 5 proposal
+names, 5 candidates each; the answer carries the kept attempt's suggestions; names over 120 characters skipped. Without a hit for the whole name it searches per part (at most 3
 parts, 20 hits each; a one-word name by its first 3 letters) and keeps hits whose order-independent word similarity
 (brackets and commas ignored) is at least 0.7: at most 3, nearest first, `similar: true`. Each query (text and limit) runs once per turn
 (retry included; a 3-letter name with no whole-name hit is searched twice) and counts against the administrator's `/people` limit; a refused query counts as unanswered. Answers:

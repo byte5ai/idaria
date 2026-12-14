@@ -55,7 +55,8 @@ stored context is cleared by the 30-day window, not backfilled.
 *Source: ADR 0041.*
 
 <a id="con-42"></a>**CON-42** — `POST /api/hooks/:endpointId` has no session auth: the per-endpoint HMAC
-(`X-Webhook-Signature: sha256=<hex>` over the raw body, `crypto.timingSafeEqual`) is the authentication. The body is
+(`X-Webhook-Signature: sha256=<hex>` over the raw body, or for a timestamped request the scheme in [CON-4](#con-4),
+`crypto.timingSafeEqual`) is the authentication. The body is
 read by `express.raw` with a function type matcher (any or no `Content-Type` verifies; limit 256 KB). Order: kill switch,
 timestamp checks ([CON-44](#con-44)), endpoint and secrets read, then signature; an unknown endpoint and a wrong secret
 answer the same `401 webhook.bad_signature`. One transaction then claims the delivery id (`X-Webhook-Delivery-Id`, else a server-minted
@@ -101,8 +102,8 @@ Tested by: `test/conductorWebhookEndpointStore.test.ts`, `test/conductorWebhookR
 contextOmitted, errorCode, errorMessage }`, signed in `x-idaria-signature`. The first attempt runs inline after claiming
 the row; `ConductorWebhookRetryWorker` retries due rows across restarts: 6 attempts by default, backoff 30 s doubling,
 capped at 30 min. `last_error` is one line of at most 500 characters including the error's cause chain; each failed
-attempt logs a line; a delivery whose subscription is disabled or lost its secret is abandoned at once (row `exhausted`,
-`attempts` + 1, log line `abandoned`); deleting a subscription cascades to its delivery rows. A partial unique index on (`subscription_id`, `run_id`) allows one delivery per run; payload redaction
+attempt logs a line; a delivery whose subscription is disabled or lost its secret when the attempt is due is abandoned (row `exhausted`,
+`attempts` + 1, log line `abandoned`; re-enabled before that, it is sent); deleting a subscription cascades to its delivery rows. A partial unique index on (`subscription_id`, `run_id`) allows one delivery per run; payload redaction
 keeps `runId` for it.
 *Source: ADR 0041.*
 
@@ -111,15 +112,16 @@ keeps `runId` for it.
 undici `Agent` re-checks the resolved address at connect. A subscription URL is checked at create (`400`); a hostname
 resolving to a private address passes there and fails at connect. Redirects are followed by the kernel hop by hop
 (`MAX_REDIRECT_HOPS` 10, one timeout for the chain), each hop checked before anything is sent to it; 307/308 repeat the
-signed POST, 301/302/303 turn it into a GET without body. The response body is read in full; only its first 64 KiB are kept.
+signed POST, 301/302/303 turn it into a GET without body. The response body is read in full; only its first 65,536 UTF-16 code units are kept.
 Tested by: `test/conductorWebhookRedirect.test.ts`, `test/ssrfGuard.test.ts`, `test/conductorWebhookPostAction.test.ts`
 *Source: ADR 0041.*
 
 <a id="con-48"></a>**CON-48** — `GET /api/v1/admin/conductors/webhooks/posture` reports the kill switch and the windows from the values
-handed to the inbound router and the retention sweep, and answers 200 also unwired (`{ inboundEnabled: false,
-configured: false }`); without Postgres the Conductor administrator router is not mounted and the route is 404. The boot
+handed to the inbound router and the retention sweep, and answers 200 also unwired (`{ posture: { inboundEnabled: false,
+configured: false } }`); without Postgres the Conductor administrator router is not mounted and the route is 404. The boot
 log states whether inbound webhooks are enabled. Endpoint and subscription mutations read the row first; a failed read is
-`500` before anything changes, and the delete's audit row carries the row as read. The audit write is best effort: a
+`500` before anything changes, and the delete's audit row carries fields of the row as read (endpoint: `eventId`, `enabled`;
+subscription: `url`, `event`, `enabled`). The audit write is best effort: a
 failure is logged and the mutation stands.
 Tested by: `test/conductorWebhookRoutes.test.ts`, `test/webhookChangeAudit1707.test.ts`
 *Source: ADR 0041.*

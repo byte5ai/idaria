@@ -190,8 +190,9 @@ administrator may add any member, themselves included; the control is the audit:
 `conductor.group_updated`, `conductor.group_deleted` (target `conductor-group:<key>`, the stored group), and
 `conductor.group_members_change` per member move with actor, action, member and the resulting member set (best effort: a
 failed write is logged, the move stands). `targetedSend` resolves `group:<key>` through the same `GroupMemberRegistry` as
-approvals, so a member also receives every report addressed to the group; a partial member list delivers to the known
-members only, with diagnostic `group_resolution_partial`. Accepted: no second person for a member move.
+approvals, so delivery to a group is attempted for each resolved member (no receipt guarantee): a partial member list
+delivers to the known members only (`group_resolution_partial`), no provider for the channel delivers to nobody
+(`no_targeted_send_provider`), and a provider may report a member unreachable. Accepted: no second person for a member move.
 Tested by: `test/groupChangeAudit775.test.ts`, `test/groupChangeAudit775.pg.test.ts`
 *Source: ADR 0130; ADR 0100.*
 
@@ -256,7 +257,7 @@ is `403 conductor.await_forbidden`. `previewRun` normalises human answers as `re
 <a id="con-56"></a>**CON-56** — An agent step's last fenced `json` block, up to 16 KiB, becomes `stepResult.data`
 (unparsable or larger: none). `conductorEphemeralRuns.poke(runId)` expires a run's open timer await at once. Timer awaits
 never appear in `GET /conductors/awaits/pending` (waiting human awaits with `resolvedHolders` and `unreachable`); only the
-deadline poll and `poke` move them.
+deadline poll and `poke` expire them; a run cancel closes them `cancelled`.
 *Source: ADR 0130; ADR 0129.*
 
 <a id="con-57"></a>**CON-57** — The bundled patterns (`src/conductor/patterns/`, today `discussion`) shape output by audience
