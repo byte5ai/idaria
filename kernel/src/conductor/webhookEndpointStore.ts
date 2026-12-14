@@ -218,8 +218,8 @@ export class ConductorWebhookEndpointStore {
   }> {
     const endpointId = mintEndpointId();
     const secret = mintSecret();
-    await this.vault.set(CONDUCTOR_VAULT_AGENT_ID, inboundSecretKey(endpointId), secret);
     try {
+      await this.vault.set(CONDUCTOR_VAULT_AGENT_ID, inboundSecretKey(endpointId), secret);
       const endpoint = await inStep(async (tx) => {
         const r = await (tx?.db ?? this.pool).query<EndpointRow>(
           `INSERT INTO conductor_webhook_endpoints (endpoint_id, event_id, description, created_by)
@@ -299,44 +299,79 @@ export class ConductorWebhookEndpointStore {
     // concurrent rotations of the same endpoint, so the second one supersedes the
     // first's secret rather than both reading the same original.
     return this.withSecretLifecycleLock(endpointId, async (client, tx) => {
-      const superseded = graceMs > 0 ? await this.vault.get(CONDUCTOR_VAULT_AGENT_ID, inboundSecretKey(endpointId)) : undefined;
-      if (superseded !== undefined) {
-        // ORDER IS LOAD-BEARING (review finding). The lock keeps the cleanup out, but
-        // `getVerificationSecrets` READS without it, so every intermediate state here
-        // is observable by a delivery in flight. Park the superseded secret and stamp
-        // its deadline BEFORE swapping the current key: that way no instant exists in
-        // which the deadline still says "no grace" while the current key already holds
-        // the new secret — which is precisely the window where the old secret would
-        // answer 401 despite the grace that was just granted. Written the other way
-        // round, the grace promised the administrator an hour and the sender lost it for a
-        // few milliseconds of every rotation.
-        await this.vault.set(CONDUCTOR_VAULT_AGENT_ID, inboundPreviousSecretKey(endpointId), superseded);
-        const stamped = await client.query<{ secret_previous_until: Date | null }>(
-          `UPDATE conductor_webhook_endpoints
-              SET secret_previous_until = now() + make_interval(secs => $2), updated_at = now()
-            WHERE endpoint_id = $1
-            RETURNING secret_previous_until`,
-          [endpointId, graceMs / 1000],
-        );
-        await beforeSwap?.(tx, stamped.rows[0]?.secret_previous_until ?? null);
-        await this.vault.set(CONDUCTOR_VAULT_AGENT_ID, inboundSecretKey(endpointId), secret);
-      } else {
-        // No grace: nothing this call leaves behind may still verify — otherwise a
-        // zero-grace "the secret leaked" rotation would leave an EARLIER rotation's
-        // secret live. Here the order is the mirror image, for the mirror reason: kill
-        // the deadline FIRST, so no delivery in flight can still be handed a previous
-        // secret while we are tearing it down.
-        await client.query(
-          `UPDATE conductor_webhook_endpoints SET secret_previous_until = NULL, updated_at = now()
-            WHERE endpoint_id = $1`,
-          [endpointId],
-        );
-        await beforeSwap?.(tx, null);
-        await this.vault.deleteKey(CONDUCTOR_VAULT_AGENT_ID, inboundPreviousSecretKey(endpointId));
-        await this.vault.set(CONDUCTOR_VAULT_AGENT_ID, inboundSecretKey(endpointId), secret);
+      const currentKey = inboundSecretKey(endpointId);
+      const previousKey = inboundPreviousSecretKey(endpointId);
+      const current = await this.vault.get(CONDUCTOR_VAULT_AGENT_ID, currentKey);
+      const parked = await this.vault.get(CONDUCTOR_VAULT_AGENT_ID, previousKey);
+      const superseded = graceMs > 0 ? current : undefined;
+      try {
+        if (superseded !== undefined) {
+          // ORDER IS LOAD-BEARING (review finding). The lock keeps the cleanup out, but
+          // `getVerificationSecrets` READS without it, so every intermediate state here
+          // is observable by a delivery in flight. Park the superseded secret and stamp
+          // its deadline BEFORE swapping the current key: that way no instant exists in
+          // which the deadline still says "no grace" while the current key already holds
+          // the new secret — which is precisely the window where the old secret would
+          // answer 401 despite the grace that was just granted. Written the other way
+          // round, the grace promised the administrator an hour and the sender lost it for a
+          // few milliseconds of every rotation.
+          await this.vault.set(CONDUCTOR_VAULT_AGENT_ID, previousKey, superseded);
+          const stamped = await client.query<{ secret_previous_until: Date | null }>(
+            `UPDATE conductor_webhook_endpoints
+                SET secret_previous_until = now() + make_interval(secs => $2), updated_at = now()
+              WHERE endpoint_id = $1
+              RETURNING secret_previous_until`,
+            [endpointId, graceMs / 1000],
+          );
+          await beforeSwap?.(tx, stamped.rows[0]?.secret_previous_until ?? null);
+          await this.vault.set(CONDUCTOR_VAULT_AGENT_ID, currentKey, secret);
+        } else {
+          // No grace: nothing this call leaves behind may still verify — otherwise a
+          // zero-grace "the secret leaked" rotation would leave an EARLIER rotation's
+          // secret live. Here the order is the mirror image, for the mirror reason: kill
+          // the deadline FIRST, so no delivery in flight can still be handed a previous
+          // secret while we are tearing it down.
+          await client.query(
+            `UPDATE conductor_webhook_endpoints SET secret_previous_until = NULL, updated_at = now()
+              WHERE endpoint_id = $1`,
+            [endpointId],
+          );
+          await beforeSwap?.(tx, null);
+          await this.vault.deleteKey(CONDUCTOR_VAULT_AGENT_ID, previousKey);
+          await this.vault.set(CONDUCTOR_VAULT_AGENT_ID, currentKey, secret);
+        }
+      } catch (err) {
+        // The throw rolls the deadline back; the vault is not in that transaction.
+        // Both keys go back to what they held, still under the lock, so the secrets
+        // that verified before the refused rotation verify after it: a sender inside
+        // an earlier rotation's grace keeps its window.
+        await this.restoreSecretKeys(endpointId, { current, parked });
+        throw err;
       }
       return secret;
     });
+  }
+
+  /** Put the current and the previous vault key back to `before`, best effort. */
+  private async restoreSecretKeys(
+    endpointId: string,
+    before: { current: string | undefined; parked: string | undefined },
+  ): Promise<void> {
+    const restore = async (key: string, value: string | undefined): Promise<void> => {
+      if ((await this.vault.get(CONDUCTOR_VAULT_AGENT_ID, key)) === value) return;
+      if (value === undefined) await this.vault.deleteKey(CONDUCTOR_VAULT_AGENT_ID, key);
+      else await this.vault.set(CONDUCTOR_VAULT_AGENT_ID, key, value);
+    };
+    for (const [key, value] of [
+      [inboundSecretKey(endpointId), before.current],
+      [inboundPreviousSecretKey(endpointId), before.parked],
+    ] as const) {
+      await restore(key, value).catch((restoreErr: unknown) => {
+        console.error(
+          `[conductor] webhook secret rotation failed and a signing key could not be put back: ${restoreErr instanceof Error ? restoreErr.message : String(restoreErr)}`,
+        );
+      });
+    }
   }
 
   /**

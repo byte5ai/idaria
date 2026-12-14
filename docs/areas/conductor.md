@@ -40,8 +40,8 @@ row locked first, so two answers to a `quorum: 'all'` await see each other) are 
 driving of the following steps run only after the commit. Group-change listeners fire after the commit. Vault keys are
 outside the transaction: a new secret is written before the step and deleted again when it fails; a deleted object's
 keys are removed after the commit (a failure there is logged and the delete stands); an endpoint rotation writes its
-audit row inside its lock transaction before the current key is swapped, so a failed write leaves the sender's secret
-working. A subscription rotation changes only the vault: its audit row follows it and a failure is only logged.
+audit row inside its lock transaction before the current key is swapped, and a refused rotation puts both vault keys
+back under that lock, so a failed write leaves the sender's secret and an earlier rotation's grace secret working. A subscription rotation changes only the vault: its audit row follows it and a failure is only logged.
 Accepted: a discussion start (`POST /conductors/discussions`) creates and starts its run in one call and is not one step.
 *Source: ADR 0482.*
 

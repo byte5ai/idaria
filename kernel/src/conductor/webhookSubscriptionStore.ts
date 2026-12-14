@@ -136,8 +136,8 @@ export class ConductorWebhookSubscriptionStore {
   }> {
     const id = randomUUID();
     const secret = mintSecret();
-    await this.vault.set(CONDUCTOR_VAULT_AGENT_ID, outboundSecretKey(id), secret);
     try {
+      await this.vault.set(CONDUCTOR_VAULT_AGENT_ID, outboundSecretKey(id), secret);
       const subscription = await inStep(async (tx) => {
         const r = await (tx?.db ?? this.pool).query<SubscriptionRow>(
           `INSERT INTO conductor_webhook_subscriptions (id, url, event, description, created_by, include_context)

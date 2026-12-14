@@ -147,6 +147,48 @@ describe('ConductorWebhookEndpointStore', () => {
     assert.equal(await store.getSecret(endpoint.endpointId), rotated);
   });
 
+  it('a refused rotation leaves both signing keys as they were, an earlier grace secret included', async () => {
+    const { pool } = fakePool();
+    const { vault, written } = fakeVault();
+    const store = new ConductorWebhookEndpointStore(pool, vault);
+    const { endpoint, secret: first } = await store.create({ eventId: 'orders.created', createdBy: 'admin' });
+    const second = await store.rotateSecret(endpoint.endpointId, 60_000);
+    const keys = (): { current: string | undefined; previous: string | undefined } => ({
+      current: written.get(`${CONDUCTOR_VAULT_AGENT_ID}::webhook-endpoint/${endpoint.endpointId}/secret`),
+      previous: written.get(`${CONDUCTOR_VAULT_AGENT_ID}::webhook-endpoint/${endpoint.endpointId}/secret.previous`),
+    });
+    assert.deepEqual(keys(), { current: second, previous: first });
+
+    for (const graceMs of [60_000, 0]) {
+      await assert.rejects(
+        store.rotateSecret(endpoint.endpointId, graceMs, async () => {
+          throw new Error('admin_audit insert blocked');
+        }),
+        /admin_audit insert blocked/,
+      );
+      assert.deepEqual(keys(), { current: second, previous: first }, `grace ${String(graceMs)}`);
+    }
+  });
+
+  it('create() leaves no secret behind when the vault rejects the write', async () => {
+    const { pool, queries } = fakePool();
+    const { vault, written } = fakeVault();
+    // As the file vault does: the key is in memory before the persist that fails.
+    const rejecting: SecretVault = {
+      ...vault,
+      set: async (agentId, key, value) => {
+        await vault.set(agentId, key, value);
+        throw new Error('vault file not writable');
+      },
+    };
+    const store = new ConductorWebhookEndpointStore(pool, rejecting);
+
+    await assert.rejects(store.create({ eventId: 'orders.created', createdBy: 'admin' }), /vault file not writable/);
+
+    assert.equal(written.size, 0);
+    assert.equal(queries.some((q) => q.sql.includes('INSERT INTO conductor_webhook_endpoints')), false);
+  });
+
   it('claim() dedupes a redelivered id (second claim on the same id is a duplicate)', async () => {
     const { pool } = fakePool();
     const { vault } = fakeVault();
