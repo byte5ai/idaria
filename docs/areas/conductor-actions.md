@@ -87,9 +87,9 @@ too). Builder drafts validate with event ids only as known refs, so an unknown a
 <a id="con-59"></a>**CON-59** — The workflow builder (`POST /conductors/builder/turn`) prompts with the viewer's template
 catalog as a digest (at most 30 templates: id, `en` name and use case, version, slots) and the known action ids and agent
 slugs (at most 60, sanitised). It may answer `templateProposals` (`{ templateId, version, reason, prefill, personNames? }`;
-the field is absent without proposals): unknown or invisible ids are dropped, duplicates merged, at most 3, `version`
+the field is absent without proposals): unknown or invisible ids are dropped, duplicates keep the first, at most 3, `version`
 taken from the catalog, `prefill` kept only for declared slots and refs that resolve against live known refs (`channels`
-structurally). It also answers `missingCapabilities` (at most 20). A failing catalog or ref read gives a turn without
+and `events` structurally: any non-empty string stays). It also answers `missingCapabilities` (at most 20). A failing catalog or ref read gives a turn without
 templates. The chat proposes and prefills only; instantiating stays on the `resolve`/`instantiate` routes.
 *Source: ADR 0132.*
 
@@ -106,11 +106,11 @@ Tested by: `test/conductorPeopleRoute.test.ts`, `test/peopleDirectoryRegistry.te
 *Source: ADR 0252.*
 
 <a id="con-61"></a>**CON-61** — The builder searches names in a `human` step with `principal.kind: user`, and names the model
-lists under a proposal's `people` (slot key → name), after the model turn, never in the prompt: at most 5 names and 5
-candidates each, names over 120 characters skipped. Without a hit for the whole name it searches per part (at most 3
+lists under a proposal's `people` (slot key → name), after the model turn, never in the prompt: per attempt (at most 2) at most 5 step names plus 5 proposal
+names, 5 candidates each; the answer carries the kept attempt's suggestions; names over 120 characters skipped. Without a hit for the whole name it searches per part (at most 3
 parts, 20 hits each; a one-word name by its first 3 letters) and keeps hits whose order-independent word similarity
-(brackets and commas ignored) is at least 0.7: at most 3, nearest first, `similar: true`. Each query runs once per turn
-(retry included) and counts against the administrator's `/people` limit; a refused query counts as unanswered. Answers:
+(brackets and commas ignored) is at least 0.7: at most 3, nearest first, `similar: true`. Each query (text and limit) runs once per turn
+(retry included; a 3-letter name with no whole-name hit is searched twice) and counts against the administrator's `/people` limit; a refused query counts as unanswered. Answers:
 `personSuggestions` per step, `templatePersonSuggestions` (`templateId`, `slotKey`, `query`, `candidates`, `partial`),
 `personQuestions` (`query`, `similar`, `text` in `body.locale` or the guessed language) for names with only similar hits or,
 with a complete directory, none. Questions and directory data never enter `reply` or the model; the kernel never writes
@@ -121,8 +121,8 @@ Tested by: `test/conductorBuilderPeopleSimilar.test.ts`, `test/conductorBuilder.
 ## Bots, ephemeral runs, boot order
 
 <a id="con-62"></a>**CON-62** — The default channel bot is read per call (`defaultChannelBotKeyFrom`): the channel plugin's
-`AgentIdentityProvider.defaultChannelKey?()`, else `DefaultChannelKeyProvider.defaultChannelKey()`; a throw or an empty
-answer means no default bot (only provisioned bots route; the turn does not fail). The kernel holds no plugin id or env
+`AgentIdentityProvider.defaultChannelKey?()`, else `DefaultChannelKeyProvider.defaultChannelKey()`; a source that throws or
+answers empty passes to the next, and only when all do is there no default bot (only provisioned bots route; the turn does not fail). The kernel holds no plugin id or env
 var for it. Bot keys compare trimmed and lower-cased (`28:<appId>`).
 Tested by: `test/conductorDefaultBot.test.ts`
 *Source: ADR 0028; ADR 0127.*

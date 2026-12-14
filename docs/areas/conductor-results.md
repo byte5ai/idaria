@@ -131,7 +131,7 @@ before its effect (a human step's is the await's `created_at`). A drive or previ
 `max_steps_exceeded`; a preview answers `{ status: 'completed' }` or `{ status: 'failed', error }`.
 *Source: ADR 0128.*
 
-<a id="con-68"></a>**CON-68** — The executor-owned keys `steps`, `stepAttempts`, `transcript`, `transcriptText` are listed
+<a id="con-68"></a>**CON-68** — The executor-owned keys `steps`, `stepAttempts`, `stepFailures`, `transcript`, `transcriptText` are listed
 once (`runContext.ts`); `sanitizeRunContext` strips them at the top level in `ConductorRunExecutor.startRun` and
 `previewRun` (every trigger kind), and `ConductorEventRouter.emit` strips them before a trigger `filter` is evaluated.
 `bumpStepAttempt` counts on only from a non-negative integer and restarts at 0 on anything else. The resume paths
@@ -155,12 +155,12 @@ entry by its status in that step; a cursor holds only for the same filters. `GET
 *Source: ADR 0128; ADR 0417.*
 
 <a id="con-70"></a>**CON-70** — `DELETE /conductors/:slug` removes a manual workflow: `404 conductor.not_found` for an
-unknown, ephemeral or removed one; `409 conductor.has_active_runs` while a run of any version is running or waiting; hard
+unknown, non-manual or removed one (`eph-` slugs: [CON-69](#con-69)); `409 conductor.has_active_runs` while a run of any version is running or waiting; hard
 (physical delete; versions, drafts and schedules cascade) when no run references a version, else soft (`status =
 'disabled'`, `reaped_at`, schedules deleted in the same statement), a FK race (`23503`) falling back to soft; answers `{
-deleted: true, mode: 'hard'|'soft' }`. A removed workflow is gone for every reader: `list()` (library and event router)
+deleted: true, mode: 'hard'|'soft' }`. A soft-removed workflow is hidden: `list()` (library and event router)
 filters `reaped_at`, `GET /:slug` is 404, `setStatus` skips it, and publishing its slug is `409 conductor.slug_exists`.
-Runs and versions of a soft-removed workflow stay.
+Its runs and versions stay and `GET /:slug/runs` and `/runs/:runId` still return them. A hard-deleted slug is free again.
 *Source: ADR 0128.*
 
 ## Purge of typed results
