@@ -10,6 +10,13 @@ Versioning is SemVer over the **exported type surface**. Removing or narrowing
 an exported type, or adding a required member to an interface a plugin
 implements, is a major.
 
+## 2.0.1 — 2026-12-14
+
+**Patch (#2836).** `withTranscriptionGuardrails` enforces a stream's per-call cap with a wall-clock
+timer: a provider that sends nothing more is stopped at the cap (`return()` on its iterator) and
+billed the cap's minutes. Before, the cap was checked only when the next piece arrived. The
+exported types are unchanged.
+
 ## 2.0.0 — 2026-12-11
 
 **Major (ADR 0049, ADR 0462).** The code follows the glossary: what one agent runs inside itself
