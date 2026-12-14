@@ -54,9 +54,15 @@ export interface CliProfileDecision {
 // that no kernel spawn reads.
 let profileDir: string | undefined;
 let profileInstalled = false;
+/** #2835 — why the boot could not prepare the profile; set, every spawn is refused. */
+let profileFailure: string | undefined;
 
-/** Sets the profile every spawn uses. Held by the kernel's boot code only. */
-export type CliProfileSetter = (dir: string | undefined) => void;
+/**
+ * Sets the profile every spawn uses. Held by the kernel's boot code only.
+ * With `failure`, the profile could not be prepared: every spawn is refused
+ * instead of inheriting the administrator's environment.
+ */
+export type CliProfileSetter = (dir: string | undefined, failure?: string) => void;
 
 /**
  * The one setter of the CLI profile. The kernel takes it when its module
@@ -66,8 +72,9 @@ export type CliProfileSetter = (dir: string | undefined) => void;
 export function installCliProfile(): CliProfileSetter {
   if (profileInstalled) throw new Error('the CLI profile setter is already installed');
   profileInstalled = true;
-  return (dir) => {
+  return (dir, failure) => {
     profileDir = dir;
+    profileFailure = failure;
   };
 }
 
@@ -133,8 +140,26 @@ export class CliProfileNotCleanError extends Error {
   }
 }
 
-/** Throws {@link CliProfileNotCleanError} when the profile is not clean. */
-export function assertCliProfileClean(dir: string | undefined = cliProfileDir()): void {
+/** Thrown before a spawn when the boot could not prepare the isolated profile (#2835). */
+export class CliProfileUnavailableError extends Error {
+  constructor(reason: string) {
+    super(
+      `the isolated Claude CLI profile could not be prepared (${reason}); no CLI is started rather than one in ` +
+        "the administrator's own environment (spec 2042 §5.10)",
+    );
+    this.name = 'CliProfileUnavailableError';
+  }
+}
+
+/**
+ * Throws {@link CliProfileUnavailableError} when the boot could not prepare
+ * the profile, and {@link CliProfileNotCleanError} when it is not clean.
+ */
+export function assertCliProfileClean(
+  dir: string | undefined = cliProfileDir(),
+  failure: string | undefined = profileFailure,
+): void {
+  if (failure !== undefined) throw new CliProfileUnavailableError(failure);
   const files = cliProfileInstructionFiles(dir);
   if (files.length > 0) throw new CliProfileNotCleanError(files);
 }

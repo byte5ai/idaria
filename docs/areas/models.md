@@ -187,8 +187,8 @@ true` (set on `claude-cli` and `openai-chatgpt`, with `requiresAvvDisclosure: fa
 warning replaces the ordinary one), the system does not block such routing, and the administrator decides whether
 to route personal data through such an agent. Also accepted: every CLI release can change flags, login prompt
 or tools, and only the bundled build is pinned; the completion shape has no streaming, vision or caching and
-spawns per call; on macOS the login sits in the keychain, so profile isolation in mode `auto` stays
-inherited; the ChatGPT login is a grey area of the vendor's terms.
+spawns per call; on macOS the login sits in the keychain and does not follow into the isolated profile, so the
+administrator signs in once more in Settings ([MOD-18](models-gateway.md#mod-18)); the ChatGPT login is a grey area of the vendor's terms.
 *Source: ADR 0086.*
 
 ## Embedding providers

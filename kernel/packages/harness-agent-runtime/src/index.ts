@@ -806,6 +806,7 @@ export {
 export {
   CLI_PROFILE_INSTRUCTION_FILES,
   CliProfileNotCleanError,
+  CliProfileUnavailableError,
   applyCliProfile,
   assertCliProfileClean,
   cliProfileDir,

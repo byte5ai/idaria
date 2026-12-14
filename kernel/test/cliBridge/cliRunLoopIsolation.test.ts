@@ -19,6 +19,7 @@ import { checkCliInit } from '../../packages/harness-agent-runtime/src/cliChatAg
 import type { CliChatAgentDeps } from '../../packages/harness-agent-runtime/src/cliChatAgent.js';
 import {
   CliProfileNotCleanError,
+  CliProfileUnavailableError,
   applyCliProfile,
   assertCliProfileClean,
   decideCliProfile,
@@ -79,6 +80,13 @@ describe('CLI profile', () => {
     assert.match(JSON.stringify(parsed.error?.issues), /inherit was removed/);
     assert.equal(ConfigSchema.parse({ IDARIA_CLI_PROFILE: 'isolated' }).IDARIA_CLI_PROFILE, 'isolated');
     assert.equal(ConfigSchema.parse({}).IDARIA_CLI_PROFILE, 'auto');
+  });
+
+  it('#2835 — a profile the boot could not prepare refuses every spawn instead of inheriting', () => {
+    setCliProfileDir(undefined, 'EACCES: permission denied');
+    assert.throws(() => assertCliProfileClean(), CliProfileUnavailableError);
+    setCliProfileDir(undefined);
+    assert.doesNotThrow(() => assertCliProfileClean());
   });
 
   it('refuses a spawn whose profile holds an instruction file', () => {
