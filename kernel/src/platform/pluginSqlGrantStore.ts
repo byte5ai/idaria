@@ -1,5 +1,7 @@
 import type { Pool } from 'pg';
 
+import type { Transaction } from './transaction.js';
+
 /**
  * Epic #470 C7 / G4 — durable administrator consent for plugin-owned SQL schema.
  *
@@ -40,12 +42,12 @@ export interface PluginSqlGrantRow {
 
 export interface PluginSqlGrantStore {
   /** The grant on record for one plugin, or undefined when there is none. */
-  get(pluginId: string): Promise<PluginSqlGrantRow | undefined>;
+  get(pluginId: string, tx?: Transaction): Promise<PluginSqlGrantRow | undefined>;
   /** Every grant, for the admin surface. */
   listAll(): Promise<readonly PluginSqlGrantRow[]>;
   /** Idempotent for the same (plugin, ledger) — re-granting refreshes who and
    *  when. Rejects when another plugin already owns `ledger`. */
-  grant(pluginId: string, ledger: string, grantedBy: string): Promise<void>;
+  grant(pluginId: string, ledger: string, grantedBy: string, tx?: Transaction): Promise<void>;
   /**
    * Returns true when a row was actually removed.
    *
@@ -64,7 +66,7 @@ export interface PluginSqlGrantStore {
    * where an administrator-facing caller meets it. `pluginSqlPermission.test.ts`
    * pins the behaviour so a change to it has to be deliberate.
    */
-  revoke(pluginId: string): Promise<boolean>;
+  revoke(pluginId: string, tx?: Transaction): Promise<boolean>;
 }
 
 /** Thrown when a plugin asks for a ledger another plugin already owns. Typed
@@ -96,9 +98,9 @@ export const NULL_PLUGIN_SQL_GRANT_STORE: PluginSqlGrantStore = {
 export class PostgresPluginSqlGrantStore implements PluginSqlGrantStore {
   constructor(private readonly pool: Pool) {}
 
-  async get(pluginId: string): Promise<PluginSqlGrantRow | undefined> {
+  async get(pluginId: string, tx?: Transaction): Promise<PluginSqlGrantRow | undefined> {
     try {
-      const result = await this.pool.query<GrantRowShape>(
+      const result = await (tx?.db ?? this.pool).query<GrantRowShape>(
         `SELECT plugin_id, ledger, granted_by, granted_at
            FROM plugin_sql_grants
           WHERE plugin_id = $1`,
@@ -136,9 +138,12 @@ export class PostgresPluginSqlGrantStore implements PluginSqlGrantStore {
     pluginId: string,
     ledger: string,
     grantedBy: string,
+    tx?: Transaction,
   ): Promise<void> {
     try {
-      await this.pool.query(
+      // Inside a step the 23505 below aborts the transaction; it is rethrown,
+      // never continued past, so the step rolls back as a whole.
+      await (tx?.db ?? this.pool).query(
         `INSERT INTO plugin_sql_grants (plugin_id, ledger, granted_by)
          VALUES ($1, $2, $3)
          ON CONFLICT (plugin_id)
@@ -158,8 +163,8 @@ export class PostgresPluginSqlGrantStore implements PluginSqlGrantStore {
     }
   }
 
-  async revoke(pluginId: string): Promise<boolean> {
-    const result = await this.pool.query(
+  async revoke(pluginId: string, tx?: Transaction): Promise<boolean> {
+    const result = await (tx?.db ?? this.pool).query(
       `DELETE FROM plugin_sql_grants WHERE plugin_id = $1`,
       [pluginId],
     );
@@ -191,11 +196,11 @@ export function createServiceRegistryBackedSqlGrantStore(
       : NULL_PLUGIN_SQL_GRANT_STORE;
   };
   return {
-    get: (pluginId) => delegate().get(pluginId),
+    get: (pluginId, tx) => delegate().get(pluginId, tx),
     listAll: () => delegate().listAll(),
-    grant: (pluginId, ledger, grantedBy) =>
-      delegate().grant(pluginId, ledger, grantedBy),
-    revoke: (pluginId) => delegate().revoke(pluginId),
+    grant: (pluginId, ledger, grantedBy, tx) =>
+      delegate().grant(pluginId, ledger, grantedBy, tx),
+    revoke: (pluginId, tx) => delegate().revoke(pluginId, tx),
   };
 }
 

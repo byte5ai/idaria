@@ -2,6 +2,7 @@ import type { Pool, PoolClient } from 'pg';
 
 import { ConfigValidationError, validateModelRef } from './configStore.js';
 import { ofLiveAgent } from './tombstones.js';
+import type { StepTransaction } from './transaction.js';
 import { computeSkillHash } from './skillHash.js';
 import type { McpCallerKind } from '../mcp/mcpClient.js';
 import { normalizeDiscoveredToolOrder } from '../toolOrdering.js';
@@ -1901,9 +1902,10 @@ export class AgentGraphStore {
    *  by construction (no DDL, no writes). */
   async listPluginMcpGrantsForPlugins(
     pluginIds: readonly string[],
+    tx?: StepTransaction,
   ): Promise<readonly PluginMcpGrantRow[]> {
     if (pluginIds.length === 0) return [];
-    const { rows } = await this.pool.query<PluginMcpGrantDbRow>(
+    const { rows } = await (tx?.db ?? this.pool).query<PluginMcpGrantDbRow>(
       `SELECT * FROM plugin_mcp_grants
        WHERE plugin_id = ANY($1::text[])
        ORDER BY plugin_id, granted_at`,
@@ -1929,8 +1931,9 @@ export class AgentGraphStore {
     mcpServerId: string,
     grantedBy: string,
     tools: readonly string[] | null = null,
+    tx?: StepTransaction,
   ): Promise<void> {
-    await this.pool.query(
+    await (tx?.db ?? this.pool).query(
       `INSERT INTO plugin_mcp_grants (plugin_id, mcp_server_id, granted_by, tools)
        VALUES ($1,$2,$3,$4::text[])
        ON CONFLICT (plugin_id, mcp_server_id) DO UPDATE SET
@@ -1950,8 +1953,8 @@ export class AgentGraphStore {
     return rows[0] ? mapPluginMcpGrant(rows[0]) : null;
   }
 
-  async deletePluginMcpGrant(pluginId: string, mcpServerId: string): Promise<boolean> {
-    const result = await this.pool.query(
+  async deletePluginMcpGrant(pluginId: string, mcpServerId: string, tx?: StepTransaction): Promise<boolean> {
+    const result = await (tx?.db ?? this.pool).query(
       'DELETE FROM plugin_mcp_grants WHERE plugin_id = $1 AND mcp_server_id = $2',
       [pluginId, mcpServerId],
     );

@@ -68,12 +68,15 @@ import {
   tlsTrustChanges,
   tlsTrustSnapshotOf,
   tlsTrustViewOf,
+  restoreTlsTrust,
   writeTlsTrust,
   type TlsTrustRequestEntry,
   type TlsTrustSnapshotEntry,
   type TlsTrustView,
 } from './runtimeGrantsTlsTrust.js';
 import { answerInternalError, CHANGE_FAILED_TEXT } from './internalErrorAnswer.js';
+import type { RunInTransaction, Transaction } from '../platform/transaction.js';
+import { runStep } from '../platform/optionalTransaction.js';
 
 /**
  * Epic #470 C16 (issue #817) — ONE administrator consent surface for the two grants
@@ -189,6 +192,10 @@ export interface GrantRouteDeps extends DirectMessageGrantDeps {
    *  the granted set before and after, so the record of who opened an
    *  unauthenticated path survives the revoke that DELETEs its grant row. */
   audit?: Pick<AdminAuditLog, 'record'>;
+  /** ADR 0481 — every consent row of one PUT and its audit rows commit
+   *  together. Absent (no database): the stores are the null ones and the
+   *  writes run as before. */
+  transaction?: RunInTransaction;
   /** #2574 (ADR 0425, D4) — a first SQL grant over data an earlier
    *  installation left is refused unless the administrator adopts it. Absent (no
    *  database): not checked. */
@@ -534,88 +541,74 @@ function checkGrantRequest(
 }
 
 /**
- * Write the requested consent, then re-activate so it takes effect now.
+ * Write the requested consent rows inside one step (ADR 0481, AUT-59).
  *
- * WRITE ORDER IS NOT ARBITRARY. Revocations go first, and within the public-path
- * revocation the in-memory registry is narrowed BEFORE the table row is deleted
- * — that registry, not the table, is what the terminating mount consults on
- * every request, so a revoke that reaches the table but not the registry is a
- * prefix still answering WITHOUT A SESSION. Closing the registry first means the
- * surface is already shut no matter which write below fails, and the worst case
- * is a row that outlives its routing effect: the restrictive direction.
+ * Every Postgres row of the change — public paths, kernel capabilities, MCP
+ * tool lists, the direct-message policy, access-scope bindings and the SQL
+ * grant — is written on `tx`, so they commit together with the audit rows or
+ * not at all. Nothing here touches the in-memory routing registry: the caller
+ * applies the committed set to it after the commit. A rolled-back step leaves
+ * the registry as it was, which is what the table then still says.
  *
- * Grants go last for the mirror-image reason — a half-applied widening should
- * widen nothing.
+ * Revocations still go before grants within each grant kind, so a write path
+ * without a transaction (no database: the null stores) narrows first.
  *
- * The two tables are not written in one transaction, and this does not pretend
- * otherwise: they live behind two stores, one of which may be the null store.
- * What IS guaranteed is that a failure anywhere leaves the routing registry
- * re-synced from the table (see the catch in the route) and the caller told, so
- * the administrator never sees a green result over a half-written consent.
+ * TLS trust is not written here: it lives in the installed-registry file,
+ * outside the transaction (see {@link commitGrantsExclusively}).
  */
 export async function applyGrants(
   deps: GrantRouteDeps,
   id: string,
   request: GrantRequest,
   actor: string,
+  tx?: Transaction,
 ): Promise<void> {
   if (request.publicPaths !== undefined) {
     const next = new Set(request.publicPaths);
     const current =
-      (await deps.publicPathGrantStore?.listForPlugin(id)) ??
+      (await deps.publicPathGrantStore?.listForPlugin(id, tx)) ??
       new Set<string>();
-    const revoked = [...current].filter((path) => !next.has(path));
-    if (revoked.length > 0) {
-      deps.publicPathGrants?.setGranted(
-        id,
-        new Set([...current].filter((path) => next.has(path))),
-      );
-      for (const path of revoked) {
-        await deps.publicPathGrantStore?.revoke(id, path);
-      }
+    for (const path of current) {
+      if (!next.has(path)) await deps.publicPathGrantStore?.revoke(id, path, tx);
     }
     for (const path of next) {
-      await deps.publicPathGrantStore?.grant(id, path, actor);
+      await deps.publicPathGrantStore?.grant(id, path, actor, tx);
     }
-    deps.publicPathGrants?.setGranted(id, next);
   }
 
-  if (request.tlsTrust !== undefined) {
-    await writeTlsTrust(deps, id, request.tlsTrust, actor);
-  }
   if (request.kernelCapabilities !== undefined && deps.kernelCapabilityGrantStore) {
     // Revocations first, grants last: a half-applied change narrows. The
     // revoke is one statement that throws on failure — a read that failed
     // closed must never turn a revoke into a silent no-op. Only capabilities
     // not on record are written, so a re-sent set keeps who granted them.
     const store = deps.kernelCapabilityGrantStore;
-    await store.revokeAllExcept(id, request.kernelCapabilities);
-    const current = await store.listForPlugin(id);
+    await store.revokeAllExcept(id, request.kernelCapabilities, tx);
+    const current = await store.listForPlugin(id, tx);
     for (const capability of request.kernelCapabilities) {
-      if (!current.has(capability)) await store.grant(id, capability, actor);
+      if (!current.has(capability)) await store.grant(id, capability, actor, tx);
     }
   }
   if (request.mcpTools !== undefined && deps.mcpToolGrantStore) {
     // ADR-0418 — checked by `checkMcpToolRequest` before this runs.
-    await applyMcpToolRequest(deps.mcpToolGrantStore, id, request.mcpTools, actor);
+    await applyMcpToolRequest(deps.mcpToolGrantStore, id, request.mcpTools, actor, tx);
   }
 
   if (request.directMessages !== undefined) {
-    await writeDirectMessages(deps, id, request.directMessages, actor);
+    await writeDirectMessages(deps, id, request.directMessages, actor, tx);
   }
 
   if (request.accessScopes !== undefined && deps.accessScopeGrantStore) {
-    await applyAccessScopeBindings(deps.accessScopeGrantStore, id, request.accessScopes, actor);
+    await applyAccessScopeBindings(deps.accessScopeGrantStore, id, request.accessScopes, actor, tx);
   }
 
   if (request.sql === false) {
-    await deps.sqlGrantStore?.revoke(id);
+    await deps.sqlGrantStore?.revoke(id, tx);
   } else if (request.sql === true) {
     const declaredSql = declaredSqlOf(deps, id);
     // `checkGrantRequest` already refused a `true` with no declaration; this is
     // the type-level restatement, not a second gate.
     if (declaredSql) {
-      await deps.sqlGrantStore?.grant(id, declaredSql.ledger, actor);
+      await deps.sqlGrantStore?.grant(id, declaredSql.ledger, actor, tx);
     }
   }
 }
@@ -677,17 +670,18 @@ export async function readGrantSnapshot(
       >
     >,
   pluginId: string,
+  tx?: Transaction,
 ): Promise<GrantSnapshot> {
-  const paths = (await deps.publicPathGrantStore?.listForPlugin(pluginId)) ?? new Set<string>();
-  const sql = await deps.sqlGrantStore?.get(pluginId);
+  const paths = (await deps.publicPathGrantStore?.listForPlugin(pluginId, tx)) ?? new Set<string>();
+  const sql = await deps.sqlGrantStore?.get(pluginId, tx);
   const tlsTrust = tlsTrustSnapshotOf(deps.installedRegistry?.get(pluginId));
   const capabilities =
-    (await deps.kernelCapabilityGrantStore?.listForPlugin(pluginId)) ?? new Set<string>();
+    (await deps.kernelCapabilityGrantStore?.listForPlugin(pluginId, tx)) ?? new Set<string>();
   // Throws when unreadable: a snapshot without its bindings would give a
   // revision that matches a different consent.
-  const bindings = bindingsByScope((await deps.accessScopeGrantStore?.listForPlugin(pluginId)) ?? []);
-  const directMessages = await directMessagesSnapshotOf(deps, pluginId);
-  const mcpTools = await readMcpToolSnapshot(deps.mcpToolGrantStore, pluginId);
+  const bindings = bindingsByScope((await deps.accessScopeGrantStore?.listForPlugin(pluginId, tx)) ?? []);
+  const directMessages = await directMessagesSnapshotOf(deps, pluginId, tx);
+  const mcpTools = await readMcpToolSnapshot(deps.mcpToolGrantStore, pluginId, tx);
   return {
     public_paths: [...paths].sort(),
     sql: sql ? { ledger: sql.ledger } : null,
@@ -702,29 +696,25 @@ export async function readGrantSnapshot(
 /**
  * #1347 — one audit row and one log line per consent change that changed
  * something. Re-reads the stores rather than trusting the request, so the
- * row says what is on record, not what was asked for. Best-effort and loud:
- * the consent stands even when the audit write fails, as with the conductor's
- * role batons (#759).
+ * row says what is on record, not what was asked for.
+ *
+ * ADR 0481 — runs inside the consent step: the re-read sees the step's own
+ * writes, and the row commits with them. A failed re-read or audit write
+ * throws and rolls the whole change back; nothing changes without its record.
+ * The log line is written only once the step committed.
  */
 async function auditGrantChange(
   deps: GrantRouteDeps,
   req: Request,
   pluginId: string,
   before: GrantSnapshot | undefined,
-  adoptedExistingData = false,
+  adoptedExistingData: boolean,
+  tx: Transaction | undefined,
 ): Promise<void> {
   const log = deps.log ?? ((m: string) => console.log(m));
-  let after: GrantSnapshot;
-  try {
-    const read = await readGrantSnapshot(deps, pluginId);
-    after = adoptedExistingData && read.sql ? { ...read, sql: { ...read.sql, adopted_existing_data: true } } : read;
-  } catch (err) {
-    console.error(
-      `[grants] could not re-read consent for ${JSON.stringify(pluginId)} to audit it:`,
-      err instanceof Error ? err.message : err,
-    );
-    return;
-  }
+  const read = await readGrantSnapshot(deps, pluginId, tx);
+  const after: GrantSnapshot =
+    adoptedExistingData && read.sql ? { ...read, sql: { ...read.sql, adopted_existing_data: true } } : read;
   const prior: GrantSnapshot = before ?? { public_paths: [], sql: null };
   const opened = after.public_paths.filter((p) => !prior.public_paths.includes(p));
   const closed = prior.public_paths.filter((p) => !after.public_paths.includes(p));
@@ -770,24 +760,19 @@ async function auditGrantChange(
     ...directMessageChanges,
     ...mcpChanges,
   ];
-  log(
-    `[grants] ${actor.email ?? 'unknown actor'} changed consent for ${JSON.stringify(pluginId)}: ${changes.join('; ')}`,
-  );
-  if (!deps.audit) return;
-  try {
-    await deps.audit.record({
+  const line = `[grants] ${actor.email ?? 'unknown actor'} changed consent for ${JSON.stringify(pluginId)}: ${changes.join('; ')}`;
+  if (tx) tx.afterCommit(() => log(line));
+  else log(line);
+  await deps.audit?.record(
+    {
       actor,
       action: 'plugin.grants_change',
       target: `plugin:${pluginId}`,
       before: before ?? 'unknown',
       after,
-    });
-  } catch (err) {
-    console.error(
-      `[grants] audit write failed for ${JSON.stringify(pluginId)}:`,
-      err instanceof Error ? err.message : err,
-    );
-  }
+    },
+    tx,
+  );
 }
 
 /** Whether a request speaks to access-scope bindings and nothing else. */
@@ -959,8 +944,9 @@ function isGrantError(value: GrantRequest | GrantError): value is GrantError {
  * ONE CONSENT CHANGE PER PLUGIN AT A TIME, and a second one is REFUSED rather
  * than queued.
  *
- * {@link applyGrants} is a read-modify-write across two stores and the in-memory
- * routing registry, and it is not a transaction. Two overlapping PUTs for the
+ * {@link applyGrants} is one transaction (ADR 0481), but the change around it
+ * is a read-modify-write across the stores, the TLS trust file and the
+ * in-memory routing registry. Two overlapping PUTs for the
  * same plugin can interleave so that one request's `revoke` deletes a row while
  * the other's `setGranted` puts that same prefix back into the registry — which
  * is the exact state the write-order comment above exists to prevent: a prefix
@@ -1059,14 +1045,34 @@ async function commitGrantsExclusively(
   const existing = await checkExistingSqlData(deps, id, request, before, res);
   if (existing === null) return null;
 
+  // ADR-0395 — TLS trust lives in the installed-registry file, which no
+  // transaction covers. It is written before the step, so the audit row's
+  // re-read sees it, and put back when the step fails: a failed change leaves
+  // no trust the audit trail does not record.
+  const priorEntry = deps.installedRegistry.get(id);
+  if (request.tlsTrust !== undefined) {
+    try {
+      await writeTlsTrust(deps, id, request.tlsTrust, admin);
+    } catch (err) {
+      answerInternalError(res, { code: 'runtime.update_failed', text: CHANGE_FAILED_TEXT }, err, `runtime-grants ${JSON.stringify(id)}`);
+      return null;
+    }
+  }
+
+  // ADR 0481 — every consent row and its audit rows commit together, or none
+  // of them: an error means nothing changed, and a retry starts from the old
+  // consent.
   try {
-    await applyGrants(deps, id, request, admin);
+    await runStep(deps.transaction, async (tx) => {
+      await applyGrants(deps, id, request, admin, tx);
+      await auditGrantChange(deps, req, id, before, existing.adopted, tx);
+      await auditBindingChange(deps, req, id, before === undefined ? undefined : (before.access_scopes ?? {}), tx);
+    });
   } catch (err) {
+    if (request.tlsTrust !== undefined) await restoreTlsTrust(deps, id, priorEntry);
+    // The registry was not touched before the commit; re-reading it from the
+    // table covers a write path without a transaction (no database).
     await resyncPublicPathGrants(deps, id);
-    // A failed write can still have changed something (the two tables are not
-    // one transaction) — whatever did change is recorded like any other change.
-    await auditGrantChange(deps, req, id, before, existing.adopted);
-    await auditBindingChange(deps, req, id, before === undefined ? undefined : (before.access_scopes ?? {}));
     if (err instanceof LedgerAlreadyOwnedError) {
       res.status(409).json({
         code: 'runtime.ledger_already_owned',
@@ -1078,8 +1084,11 @@ async function commitGrantsExclusively(
     return null;
   }
 
-  await auditGrantChange(deps, req, id, before, existing.adopted);
-  await auditBindingChange(deps, req, id, before === undefined ? undefined : (before.access_scopes ?? {}));
+  // The routing registry decides whether a URL skips authentication; it
+  // follows the committed consent, never a consent that may still roll back.
+  if (request.publicPaths !== undefined) {
+    deps.publicPathGrants?.setGranted(id, new Set(request.publicPaths));
+  }
   await tearDownRevokedPluginSandbox(deps, id, request);
 
   // ADR 0424 — bindings are read per check; nothing the running plugin was

@@ -1272,10 +1272,10 @@ async function main(): Promise<void> {
   const mcpToolGrantStore = createPluginMcpToolGrantStore(
     {
       listMcpServers: async () => (await lazyMcpGraph()?.listMcpServers()) ?? [],
-      listPluginMcpGrantsForPlugins: async (ids) => (await lazyMcpGraph()?.listPluginMcpGrantsForPlugins(ids)) ?? [],
-      upsertPluginMcpGrant: (pluginId, serverId, by, tools) =>
-        requireMcpGraph().upsertPluginMcpGrant(pluginId, serverId, by, tools),
-      deletePluginMcpGrant: (pluginId, serverId) => requireMcpGraph().deletePluginMcpGrant(pluginId, serverId),
+      listPluginMcpGrantsForPlugins: async (ids, tx) => (await lazyMcpGraph()?.listPluginMcpGrantsForPlugins(ids, tx)) ?? [],
+      upsertPluginMcpGrant: (pluginId, serverId, by, tools, tx) =>
+        requireMcpGraph().upsertPluginMcpGrant(pluginId, serverId, by, tools, tx),
+      deletePluginMcpGrant: (pluginId, serverId, tx) => requireMcpGraph().deletePluginMcpGrant(pluginId, serverId, tx),
     },
     async () => {
       const graph = lazyMcpGraph();
@@ -8755,6 +8755,8 @@ async function main(): Promise<void> {
       tearDownPluginSandbox,
       // #1347 — who opened or closed which path lands in admin_audit.
       ...(adminAudit ? { audit: adminAudit } : {}),
+      // ADR 0481 — a consent change and its audit rows commit together.
+      ...(graphPool ? { transaction: transactionRunner(graphPool) } : {}),
       // #2574 (ADR 0425) — plugin data inventory, preview and purge.
       pluginData,
       pluginDataPreviewTokens,

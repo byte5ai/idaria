@@ -32,7 +32,18 @@ without a restart; one change per plugin at a time (`409 runtime.grants_in_fligh
 `PUT` answers 503 (`runtime.sql_grants_unavailable`, `runtime.public_paths_unavailable`) and nothing can
 be granted; `GET` answers with the view. The ledger name is the only plugin string that reaches SQL as
 an identifier: `^[a-z][a-z0-9_]{2,62}$`, inside `plg_<folded plugin id>_…`, unique in the grant table.
-*Source: ADR 0050; ADR 0052.*
+A `PUT` (and its alias `PUT /installed/:id/public-paths`) writes every consent row it names (public paths,
+SQL, kernel capabilities, MCP tool lists, direct messages, access-scope bindings) with its
+`plugin.grants_change` and `access_scope.*` rows in one transaction ([AUT-59](auth-api.md#aut-59)): a failed
+write, re-read or audit row answers `500 runtime.update_failed` (a taken ledger `409
+runtime.ledger_already_owned`) and nothing changed. TLS trust lives in the registry file: written before the
+transaction and put back when it fails (a failed restore is logged). After the commit, in order: the public-path
+routing registry takes the committed set, the MCP reach policy is refreshed, a revoked `kernel:sandbox` tears
+the plugin's sandbox down, then the grant views refresh and the plugin re-activates; none of them runs for a
+rolled-back change.
+*Source: ADR 0050; ADR 0052; ADR 0481.*
+Tested by: `test/runtimeGrantsRoute.test.ts` › a failing audit write answers 500 and leaves every grant, the routing registry and the plugin as they were · a ledger owned by another plugin rolls back the paths written in the same request · the routing registry learns the committed set only after the commit
+Tested by: `test/runtimeGrantsTlsTrust.test.ts` › ADR 0481 — a failing audit write answers 500 and takes the trust it wrote back out of the registry
 
 <a id="plg-43"></a>**PLG-43** — The kernel runs a plugin's migrations before `activate()`: the whole batch
 in one transaction under a namespace lock and then `pg_advisory_xact_lock` in namespace 4420 (kernel

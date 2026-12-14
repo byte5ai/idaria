@@ -32,6 +32,7 @@ import type { PluginKernelCapabilityGrantStore } from '../src/platform/pluginKer
 import type { SecretVault } from '../src/secrets/vault.js';
 import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
 import { signIn } from './_helpers/requestIdentity.js';
+import { inMemoryTransaction } from './_helpers/inMemoryTransaction.js';
 
 /**
  * Epic #470 C16 (issue #817) — the administrator consent surface for the two grants
@@ -231,6 +232,10 @@ async function makeHarness(
     capStore?: null;
     /** #1347 — collects `plugin.grants_change` rows when given. */
     auditRows?: AuditEntryInput[];
+    /** ADR 0481 — the audit write rejects; the step must roll back. */
+    failAudit?: boolean;
+    /** ADR 0481 — collects what the routing registry was told, per call. */
+    registryCalls?: Array<readonly string[]>;
     logLines?: string[];
     /** #2043 — the kernel follow-up for state derived from grants. */
     onGrantsChanged?: (agentId: string) => Promise<void>;
@@ -348,14 +353,35 @@ async function makeHarness(
       reactivate: async (agentId) => {
         await installService.reactivate(agentId);
       },
-      ...(opts.auditRows
+      ...(opts.auditRows || opts.failAudit
         ? {
             audit: {
               record: (entry: AuditEntryInput) => {
+                if (opts.failAudit) return Promise.reject(new Error('admin_audit is unwritable'));
                 opts.auditRows?.push(entry);
                 return Promise.resolve();
               },
             },
+          }
+        : {}),
+      // ADR 0481 — the step: a throw puts every fake store back as it was.
+      transaction: inMemoryTransaction(() => {
+        const sqlRows = new Map(sqlState.rows);
+        const pathRows = new Map(pathState.rows);
+        const capRows = new Map(capState.rows);
+        return () => {
+          sqlState.rows = sqlRows;
+          pathState.rows = pathRows;
+          capState.rows = capRows;
+        };
+      }),
+      ...(opts.registryCalls
+        ? {
+            publicPathGrants: {
+              setGranted: (_id: string, prefixes: ReadonlySet<string>) => {
+                opts.registryCalls?.push([...prefixes].sort());
+              },
+            } as never,
           }
         : {}),
       ...(opts.logLines ? { log: (m: string) => opts.logLines?.push(m) } : {}),
@@ -1019,6 +1045,68 @@ void describe('#470 C16 — GET /grants describes the whole ask', () => {
         `${h.baseUrl}/api/v1/admin/runtime/installed/@test%2Fnope/grants`,
       );
       assert.equal(res.status, 404);
+    } finally {
+      await h.close();
+    }
+  });
+});
+
+// ── ADR 0481 — one step: the consent rows and their audit row ─────────────────
+
+void describe('ADR 0481 — a consent change commits with its audit row or not at all', () => {
+  void it('a failing audit write answers 500 and leaves every grant, the routing registry and the plugin as they were', async () => {
+    const registryCalls: Array<readonly string[]> = [];
+    const sandboxTeardowns: Array<readonly [string, string]> = [];
+    const h = await makeHarness({
+      grantedPaths: [P_ONE],
+      declareCaps: ['kernel:sandbox'],
+      grantedCaps: ['kernel:sandbox'],
+      failAudit: true,
+      registryCalls,
+      sandboxTeardowns,
+    });
+    try {
+      const activationsBefore = h.activations;
+      const res = await putGrants(h, { sql: true, public_paths: [P_TWO], kernel_capabilities: [] });
+      assert.equal(res.status, 500);
+      assert.equal(((await res.json()) as { code: string }).code, 'runtime.update_failed');
+      assert.equal(h.sqlState.rows.size, 0, 'no SQL grant');
+      assert.deepEqual([...h.pathState.rows.values()].map((r) => r.pathPrefix), [P_ONE], 'the old path stays, the new one is not written');
+      assert.equal(h.capState.rows.size, 1, 'the capability stays granted');
+      // Only the resync after the failure, back to what the table holds.
+      assert.deepEqual(registryCalls, [[P_ONE]]);
+      assert.deepEqual(sandboxTeardowns, [], 'no sandbox removed for a revoke that did not happen');
+      assert.equal(h.activations, activationsBefore, 'no re-activation');
+    } finally {
+      await h.close();
+    }
+  });
+
+  void it('a ledger owned by another plugin rolls back the paths written in the same request', async () => {
+    const h = await makeHarness({ declarePaths: [P_ONE] });
+    try {
+      h.sqlState.rows.set('@other/plugin', {
+        pluginId: '@other/plugin',
+        ledger: LEDGER,
+        grantedBy: 'x@example.com',
+        grantedAt: new Date(),
+      });
+      const res = await putGrants(h, { sql: true, public_paths: [P_ONE] });
+      assert.equal(res.status, 409);
+      assert.equal(h.pathState.rows.size, 0, 'the path grant rolled back with the refused ledger');
+    } finally {
+      await h.close();
+    }
+  });
+
+  void it('the routing registry learns the committed set only after the commit', async () => {
+    const registryCalls: Array<readonly string[]> = [];
+    const auditRows: AuditEntryInput[] = [];
+    const h = await makeHarness({ declareSql: false, activationNeedsSql: false, grantedPaths: [P_ONE], registryCalls, auditRows });
+    try {
+      assert.equal((await putGrants(h, { public_paths: [P_TWO] })).status, 200);
+      assert.deepEqual(registryCalls, [[P_TWO]], 'one call, with the committed set');
+      assert.equal(auditRows.length, 1);
     } finally {
       await h.close();
     }
