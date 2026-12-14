@@ -9,7 +9,8 @@ import {
   SkillPromotionRefusedError,
 } from '../services/skillLifecycleStore.js';
 import { SkillAutomationWriteBlocked, SkillManifestError } from '../services/skillLifecycle.js';
-import { recordAdminAudit, type AdminAuditLog } from '../auth/adminAuditLog.js';
+import { recordAdminAuditInStep, type AdminAuditLog } from '../auth/adminAuditLog.js';
+import type { RunInTransaction } from '../platform/transaction.js';
 import { answerInternalError, CHANGE_FAILED_TEXT } from './internalErrorAnswer.js';
 import { sessionOf } from '../auth/requestIdentity.js';
 
@@ -73,6 +74,8 @@ export interface SkillPromotionRouteDeps {
   readonly signingKey: string;
   /** #2320 — ADR-0100 trail for promotions; absent in tests and without a pool. */
   readonly adminAudit?: Pick<AdminAuditLog, 'record'>;
+  /** ADR 0481 — the locked read, the promotion and its audit row commit together. */
+  readonly transaction: RunInTransaction;
 }
 
 export function createSkillPromotionRouter(deps: SkillPromotionRouteDeps): Router {
@@ -113,20 +116,27 @@ export function createSkillPromotionRouter(deps: SkillPromotionRouteDeps): Route
     }
 
     try {
-      // #2320 — the owner scope before the move, for the audit row only;
-      // `promoteSkillOwnerScope` does its own reads and checks.
-      const previousOwnerScope = deps.adminAudit
-        ? ((await deps.store.getSkill(skillId))?.ownerScope ?? null)
-        : null;
-      const updated = await deps.store.promoteSkillOwnerScope(skillId, parsed.data.targetScope, {
-        actorScope: { kind: 'personal', userId: sessionUserId },
-        signingKey: deps.signingKey,
-      });
-      await recordAdminAudit(deps.adminAudit, req, {
-        action: 'skill.promote',
-        target: `skill:${updated.id}`,
-        before: { slug: updated.slug, ownerScope: previousOwnerScope },
-        after: { slug: updated.slug, ownerScope: updated.ownerScope },
+      // ADR 0481 — one step: the row is read under `FOR UPDATE`, re-signed and
+      // audited together; a failed audit write rolls the promotion back.
+      const updated = await deps.transaction(async (tx) => {
+        // #2320 — the owner scope before the move, for the audit row only;
+        // `promoteSkillOwnerScope` does its own checks on the locked row.
+        const previousOwnerScope = deps.adminAudit
+          ? ((await deps.store.getSkill(skillId, tx))?.ownerScope ?? null)
+          : null;
+        const promoted = await deps.store.promoteSkillOwnerScope(
+          skillId,
+          parsed.data.targetScope,
+          { actorScope: { kind: 'personal', userId: sessionUserId }, signingKey: deps.signingKey },
+          tx,
+        );
+        await recordAdminAuditInStep(deps.adminAudit, req, {
+          action: 'skill.promote',
+          target: `skill:${promoted.id}`,
+          before: { slug: promoted.slug, ownerScope: previousOwnerScope },
+          after: { slug: promoted.slug, ownerScope: promoted.ownerScope },
+        }, tx);
+        return promoted;
       });
       res.json(toSkillBody(updated));
     } catch (err) {

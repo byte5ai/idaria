@@ -5567,6 +5567,7 @@ async function main(): Promise<void> {
         store: skillLifecycleStore,
         signingKey: skillManifestSigningKey,
         adminAudit: new AdminAuditLog(graphPool),
+        transaction: transactionRunner(graphPool),
       }),
     );
     console.log(

@@ -8,6 +8,7 @@ import { Pool } from 'pg';
 import { AgentGraphStore, applyCoreMigrations } from '@idaria/orchestrator';
 
 import { probePgTest } from './_helpers/pgTestDb.js';
+import { withTransaction } from '../src/platform/transaction.js';
 import {
   PgSkillOwnershipLifecycleStore,
   SkillLifecycleTransitionRejected,
@@ -253,5 +254,28 @@ describe('PgSkillOwnershipLifecycleStore (pg)', { skip: !pgAvailable }, () => {
       { actorScope: { kind: 'personal', userId: 'u-admin' }, signingKey: KEY },
     );
     assert.equal(promoted.ownerScope, 'group:team-a');
+  });
+
+  it('ADR 0481 — a promotion inside a step that fails afterwards rolls back', async () => {
+    const id = await seedDraftSkill('promote-rollback');
+    await store.assignPersonalOwner(id, { kind: 'personal', userId: 'u-1' }, { kind: 'personal', userId: 'u-actor' });
+    await store.transition(id, 'reviewed', { granted: new Set(), signingKey: KEY, actorScope: { kind: 'personal', userId: 'u-actor' } });
+    await store.transition(id, 'published', { granted: new Set(), signingKey: KEY, actorScope: { kind: 'personal', userId: 'u-actor' } });
+
+    await assert.rejects(
+      withTransaction(pool, async (tx) => {
+        const locked = await store.getSkill(id, tx);
+        assert.equal(locked?.ownerScope, 'personal:u-1');
+        await store.promoteSkillOwnerScope(
+          id,
+          { kind: 'org', orgId: 'byte5' },
+          { actorScope: { kind: 'personal', userId: 'u-admin' }, signingKey: KEY },
+          tx,
+        );
+        throw new Error('audit down');
+      }),
+      /audit down/,
+    );
+    assert.equal((await store.getSkill(id))?.ownerScope, 'personal:u-1');
   });
 });
