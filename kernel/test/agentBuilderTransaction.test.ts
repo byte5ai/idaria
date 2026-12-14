@@ -308,13 +308,42 @@ describe('ADR 0482 · MCP Control Center steps', () => {
     assert.equal(h.reloads, 0);
   });
 
+  it('PUT /mcp-oauth-clients: a client row that cannot be written runs the Vault compensation', async () => {
+    let restored = 0;
+    const h = await start({
+      mcpOAuth: {
+        stageManualClientSecret: async () => ({
+          secretRef: 'ref',
+          restore: async () => {
+            restored += 1;
+          },
+        }),
+        setManualClient: async () => {
+          throw new Error('client row refused');
+        },
+      } as never,
+    });
+    h.failAudit.value = false;
+    const res = await send(`${h.url}/mcp-oauth-clients`, 'PUT', {
+      issuer: 'https://login.example.com',
+      clientId: 'client-1',
+      clientSecret: 's3cret',
+    });
+    assert.equal(res.status, 500);
+    assert.equal(restored, 1);
+  });
+
   it('PUT /mcp-oauth-clients: a failed step runs the Vault compensation', async () => {
     let restored = 0;
     const h = await start({
       mcpOAuth: {
-        setManualClient: async () => async () => {
-          restored += 1;
-        },
+        stageManualClientSecret: async () => ({
+          secretRef: 'ref',
+          restore: async () => {
+            restored += 1;
+          },
+        }),
+        setManualClient: async () => undefined,
       } as never,
     });
     const res = await send(`${h.url}/mcp-oauth-clients`, 'PUT', {

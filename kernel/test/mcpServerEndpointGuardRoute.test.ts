@@ -111,6 +111,7 @@ async function makeHarness(
       describeAuth: refuseOauth('describeAuth'),
       beginAuthorization: refuseOauth('beginAuthorization'),
       completeAuthorization: refuseOauth('completeAuthorization'),
+      stageManualClientSecret: refuseOauth('stageManualClientSecret'),
       setManualClient: refuseOauth('setManualClient'),
       getValidAccessToken: () => Promise.resolve(null),
       tokenState: refuseOauth('tokenState'),

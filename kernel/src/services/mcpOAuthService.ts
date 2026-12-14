@@ -890,30 +890,37 @@ export class McpOAuthService {
   }
 
   /**
-   * Store a manually registered client. The secret goes to the Vault first
-   * (the row points at it). With `tx` (ADR 0482) the row joins the caller's
-   * step and the method returns the compensation for the Vault write: the
-   * caller runs it when the step rolls back, putting back the secret the
-   * issuer had (or removing the new one).
+   * The Vault half of a manually registered client, ahead of the step that
+   * writes its row (ADR 0482: no Vault call inside a transaction). Returns
+   * the reference the row stores and the compensation the caller runs when
+   * that step fails: the secret the issuer had is put back, a first one is
+   * removed.
    */
+  async stageManualClientSecret(
+    issuer: string,
+    clientSecret: string | null,
+  ): Promise<{ secretRef: string | null; restore: () => Promise<void> }> {
+    if (!clientSecret) return { secretRef: null, restore: async () => undefined };
+    const ref = this.clientSecretRef(issuer);
+    const previous = await this.deps.vault.get(VAULT_NS, ref);
+    await this.deps.vault.set(VAULT_NS, ref, clientSecret);
+    return {
+      secretRef: ref,
+      restore: async () => {
+        if (previous == null) await this.deps.vault.deleteKey(VAULT_NS, ref);
+        else await this.deps.vault.set(VAULT_NS, ref, previous);
+      },
+    };
+  }
+
+  /** The row of a manually registered client; `secretRef` comes from
+   *  `stageManualClientSecret`. With `tx` the row joins the caller's step. */
   async setManualClient(
     issuer: string,
     clientId: string,
-    clientSecret: string | null,
+    secretRef: string | null,
     tx?: Transaction,
-  ): Promise<(() => Promise<void>) | undefined> {
-    let secretRef: string | null = null;
-    let restore: (() => Promise<void>) | undefined;
-    if (clientSecret) {
-      const ref = this.clientSecretRef(issuer);
-      secretRef = ref;
-      const previous = tx ? await this.deps.vault.get(VAULT_NS, ref) : undefined;
-      await this.deps.vault.set(VAULT_NS, ref, clientSecret);
-      restore = async () => {
-        if (previous == null) await this.deps.vault.deleteKey(VAULT_NS, ref);
-        else await this.deps.vault.set(VAULT_NS, ref, previous);
-      };
-    }
+  ): Promise<void> {
     await this.deps.graph.upsertMcpOAuthClient({
       issuer,
       clientId,
@@ -921,7 +928,6 @@ export class McpOAuthService {
       registeredVia: 'manual',
       clientMetadataUrl: null,
     }, tx);
-    return tx ? restore : undefined;
   }
 
   /**

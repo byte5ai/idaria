@@ -286,13 +286,13 @@ export interface AgentBuilderRouterOptions {
       /** #1908 (ADR-0175): the user key of the session finishing the flow. */
       completingUserKeyFor: (flow: { serverId: string; userKey: string }) => Promise<string | null>,
     ): Promise<{ serverId: string; actor?: AuditActor }>;
-    /** With `tx` the row joins the step; returns the Vault compensation to run when it rolls back. */
-    setManualClient(
+    /** The client secret into the Vault, ahead of the step; `restore` undoes it when the step fails. */
+    stageManualClientSecret(
       issuer: string,
-      clientId: string,
       clientSecret: string | null,
-      tx?: Transaction,
-    ): Promise<(() => Promise<void>) | undefined | void>;
+    ): Promise<{ secretRef: string | null; restore: () => Promise<void> }>;
+    /** The client row; with `tx` it joins the step. */
+    setManualClient(issuer: string, clientId: string, secretRef: string | null, tx?: Transaction): Promise<void>;
     getValidAccessToken(server: McpServerRow, userKey: string): Promise<string | null>;
     /** #1923 — whether the stored authorization of (server, user) still counts. */
     tokenState(
@@ -3040,13 +3040,13 @@ export function createAgentBuilderRouter(
       const issuerHost = URL.canParse(issuer) ? new URL(issuer).hostname : null;
       const oauth = options.mcpOAuth;
       // ADR 0482 — the client row and its audit row in one step. The secret
-      // goes to the Vault inside `setManualClient` before the row; a failed
-      // step runs the returned compensation, so the Vault is as it was.
-      let restoreSecret: (() => Promise<void>) | undefined;
+      // goes to the Vault ahead of it; a failed step runs the compensation,
+      // so the Vault is as it was.
+      const staged = await oauth.stageManualClientSecret(issuer, clientSecret);
       try {
         await step(async (tx) => {
           const previous = options.recordAudit ? await l.graph.getMcpOAuthClient(issuer, tx) : undefined;
-          restoreSecret = (await oauth.setManualClient(issuer, clientId, clientSecret, tx)) ?? undefined;
+          await oauth.setManualClient(issuer, clientId, staged.secretRef, tx);
           await auditMutationInStep(req, {
             action: 'mcp_server.oauth_client_change',
             target: 'mcp-oauth-client',
@@ -3059,7 +3059,7 @@ export function createAgentBuilderRouter(
           }, tx);
         });
       } catch (err) {
-        await restoreSecret?.().catch((restoreErr: unknown) => {
+        await staged.restore().catch((restoreErr: unknown) => {
           console.warn(`[mcp] could not restore the client secret after a failed save: ${msg(restoreErr)}`);
         });
         throw err;

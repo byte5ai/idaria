@@ -1837,3 +1837,40 @@ describe('RFC 8707 resource indicator on token requests', () => {
     assert.equal(bodies[0]?.has('resource'), false);
   });
 });
+
+describe('McpOAuthService — a manual client secret ahead of its row', () => {
+  it('the compensation puts the earlier secret back, and removes a first one', async () => {
+    const { McpOAuthService } = await import('../src/services/mcpOAuthService.js');
+    const secrets = new Map<string, string>();
+    const vault = {
+      get: async (_ns: string, key: string) => secrets.get(key),
+      set: async (_ns: string, key: string, value: string) => {
+        secrets.set(key, value);
+      },
+      deleteKey: async (_ns: string, key: string) => {
+        secrets.delete(key);
+      },
+    } as never;
+    const rows: unknown[] = [];
+    const graph = {
+      upsertMcpOAuthClient: async (row: unknown) => {
+        rows.push(row);
+      },
+    } as never;
+    const svc = new McpOAuthService({ graph, vault, redirectUri: 'https://host/cb' });
+
+    const first = await svc.stageManualClientSecret('https://as.example', 'one');
+    assert.equal(rows.length, 0, 'staging writes no row');
+    assert.deepEqual([...secrets.values()], ['one']);
+    const second = await svc.stageManualClientSecret('https://as.example', 'two');
+    assert.equal(second.secretRef, first.secretRef);
+    await second.restore();
+    assert.deepEqual([...secrets.values()], ['one']);
+    await first.restore();
+    assert.equal(secrets.size, 0);
+
+    const none = await svc.stageManualClientSecret('https://as.example', null);
+    assert.equal(none.secretRef, null);
+    assert.equal(secrets.size, 0);
+  });
+});

@@ -315,6 +315,7 @@ describe('MCP administrator routes on discovery failures', () => {
         describeAuth: (s) => service.describeAuth(s),
         beginAuthorization: (s, u) => service.beginAuthorization(s, u),
         completeAuthorization: () => Promise.reject(new Error('unused')),
+        stageManualClientSecret: () => Promise.reject(new Error('unused')),
         setManualClient: () => Promise.reject(new Error('unused')),
         getValidAccessToken: () => Promise.resolve(null),
         tokenState: (id, u) => service.tokenState(id, u),
