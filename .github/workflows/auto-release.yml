@@ -266,22 +266,29 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          set -euo pipefail
+          # No `set -e`: a failed `gh` call has to reach the warning below
+          # instead of ending the step without the repair command.
+          set -uo pipefail
           highest() {
             gh release list --exclude-drafts --exclude-pre-releases --limit 100 \
               --json tagName --jq '.[].tagName' | sort -V | tail -1
           }
-          target=$(highest)
-          for attempt in 1 2 3 4 5; do
-            gh release edit "$target" --latest
-            sleep 5
-            now=$(highest)
-            if [ "$now" = "$target" ]; then
-              echo "latest is $target"
-              exit 0
-            fi
-            target=$now
-          done
+          settle() {
+            local target now attempt
+            target=$(highest) && [ -n "$target" ] || return 1
+            for attempt in 1 2 3 4 5; do
+              gh release edit "$target" --latest || return 1
+              sleep 5
+              now=$(highest) || return 1
+              if [ "$now" = "$target" ]; then
+                echo "latest is $target"
+                return 0
+              fi
+              target=$now
+            done
+            return 1
+          }
+          settle && exit 0
           # Best effort (DEP-6): servers read the release list, not the flag, and
           # the next release or this command repairs it.
           echo "::warning::the latest flag did not settle on the highest published version; set it by hand: gh release edit \"\$(gh release list --exclude-drafts --exclude-pre-releases --limit 100 --json tagName --jq '.[].tagName' | sort -V | tail -1)\" --latest"
