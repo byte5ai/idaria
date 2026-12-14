@@ -28,7 +28,7 @@ import type { RequestHandler } from 'express';
 import cookieParser from 'cookie-parser';
 import { config, pluginSourceSeedFromEnv } from './config.js';
 import { LLM_SETUP_HINT } from './llmSetupHint.js';
-import { transactionRunner } from './platform/transaction.js';
+import { transactionRunner, type Transaction } from './platform/transaction.js';
 import { attachmentStoreHealth, selectAttachmentStore } from './platform/attachmentStore.js';
 import type { MemoryStore } from '@idaria/plugin-api';
 import type { AttachmentBindingStore, AttachmentStoreUrls } from '@idaria/orchestrator';
@@ -6601,9 +6601,11 @@ async function main(): Promise<void> {
       installed: installedRegistry,
       graph: graphPool ? new AgentGraphStore(graphPool) : undefined,
     }),
-    audit: async (entry: AuditEntryInput) => {
-      await adminAudit?.record(entry);
+    audit: async (entry: AuditEntryInput, tx?: Transaction) => {
+      await adminAudit?.record(entry, tx);
     },
+    // ADR 0481 — a default-agent entry commits with its audit rows.
+    ...(graphPool ? { transaction: transactionRunner(graphPool) } : {}),
   };
   app.use(
     '/api/v1/admin/default-agents',

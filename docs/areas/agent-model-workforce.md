@@ -38,8 +38,11 @@ another default entry) → 409 again with the current `changes`, the current tok
 `staleConfirmation: true`, nothing written; no check left → the write goes on. `confirmBroadReach:
 true` without a token confirms whatever applies at that moment. The audit entry of a confirmed
 change (`agent.broad_reach_grant`, `agent.broad_reach_default` with `target` in `after`,
-`agent.broad_reach_team`) carries every check it covered.
-*Source: ADR 0388 items 5–7; ADR 0410 items 2–3.*
+`agent.broad_reach_team`) carries every check it covered. The default-agent table (`PUT|DELETE
+/api/v1/admin/default-agents`) writes its entry, `agent.default_entry.set|delete` and `agent.broad_reach_default` in one
+transaction ([AUT-59](auth-api.md#aut-59)): a failed row answers 500 with no entry written, and the routing registry
+reloads only after the commit.
+*Source: ADR 0388 items 5–7; ADR 0410 items 2–3; ADR 0481.*
 
 <a id="agt-120"></a>**AGT-120** — Every caller passes `confirmToken` to the gate: the agents router's
 plugin grant and availability routes, the team member route, the default-agent table, and the Agent
