@@ -109,17 +109,37 @@ export function agentGrantedSystems(input: {
   return new Set([...plugins, ...input.baseModules, ...mcpServers]);
 }
 
+/**
+ * {@link agentGrantedSystems} with the MCP tool grants read from the store. A
+ * failed read withholds only the MCP servers (fail closed for what is not
+ * known); the enabled plugins and base modules are known without it and stay.
+ */
+export async function readAgentGrantedSystems(input: {
+  readonly plugins: ReadonlyArray<{ readonly pluginId: string; readonly enabled: boolean }>;
+  readonly readToolGrants: () => Promise<ReadonlyArray<{ readonly toolKind: string; readonly mcpServerId?: string | null }>>;
+  readonly baseModules: Iterable<string>;
+  readonly log?: (msg: string) => void;
+}): Promise<Set<string>> {
+  const toolGrants = await input.readToolGrants().catch((err: unknown) => {
+    input.log?.(
+      `[conductor] reading tool grants failed — MCP servers count as not granted: ${err instanceof Error ? err.message : String(err)}`,
+    );
+    return [];
+  });
+  return agentGrantedSystems({ plugins: input.plugins, toolGrants, baseModules: input.baseModules });
+}
+
 // ── the agent egress switch ─────────────────────────────────────────────────
 
 /**
- * ADR 0438 §3 / owner decision 2c — the agent egress between steps is
- * evaluated and audited in the first release (`audit`) and enforced in the
- * next (`enforce`). Read from `CONDUCTOR_AGENT_EGRESS_MODE` (config schema:
- * `audit` or `enforce`; any other value stops the kernel at start).
+ * ADR 0438 §3 / owner decision 2c — the agent egress between steps was
+ * evaluated and audited only in its first release (`audit`); it is enforced
+ * by default since (#2889). Read from `CONDUCTOR_AGENT_EGRESS_MODE` (config
+ * schema: `audit` or `enforce`; any other value stops the kernel at start).
  */
 export type AgentEgressMode = 'audit' | 'enforce';
 
-export const DEFAULT_AGENT_EGRESS_MODE: AgentEgressMode = 'audit';
+export const DEFAULT_AGENT_EGRESS_MODE: AgentEgressMode = 'enforce';
 
 /** The violation an audit-only refusal is recorded with, beside the real ones. */
 export const AUDIT_ONLY_MARKER = 'mode:audit_only';
@@ -213,7 +233,11 @@ export class RunDiscretion {
       readers: UNKNOWN_READERS,
     });
     const violations = [...violationSummary(decision), ...(holdsUnreadable(labels) ? [`context:${UNREADABLE_KEY}:unreadable`] : [])];
-    if (violations.length === 0) return AGENT_EGRESS_ALLOWED;
+    if (violations.length === 0) {
+      // #2890 — an allowed flow that crosses a context is audited too, like the other egresses.
+      if (crossesContext(labels, undefined)) this.audit(ref, 'agent', ref.agentSlug, true, labels, []);
+      return AGENT_EGRESS_ALLOWED;
+    }
     const enforced = this.agentEgressMode === 'enforce';
     this.audit(ref, 'agent', ref.agentSlug, false, labels, enforced ? violations : [...violations, AUDIT_ONLY_MARKER]);
     return { verdict: enforced ? 'refused' : 'audit_only', violations };

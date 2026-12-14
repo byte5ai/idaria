@@ -22,6 +22,7 @@ import type { ConductorRunStore } from './runStore.js';
 import { resolveAwaitHolders } from './awaitStore.js';
 import {
   DiscussionAgentHasNoIdentityError,
+  DiscussionAgentNotPresentError,
   DiscussionChatBusyError,
   DiscussionInvalidInputError,
 } from './discussionService.js';
@@ -737,6 +738,14 @@ export function createConductorRouter(deps: ConductorRouterDeps): Router {
       if (err instanceof DiscussionAgentHasNoIdentityError) {
         res.status(400).json({
           code: 'conductor.discussion_agent_has_no_identity',
+          message: err.message,
+          agentSlug: err.agentSlug,
+        });
+        return;
+      }
+      if (err instanceof DiscussionAgentNotPresentError) {
+        res.status(400).json({
+          code: 'conductor.discussion_agent_not_present',
           message: err.message,
           agentSlug: err.agentSlug,
         });

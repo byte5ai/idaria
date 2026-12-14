@@ -39,6 +39,18 @@ function commandPlaceholders(endpoint: string | null): Set<string> {
   return keys;
 }
 
+/**
+ * #2906 — why a STORED stdio config key cannot be handed to the child, or
+ * `null`: a key must be a variable name ({@link STDIO_ENV_KEY_PATTERN}) or a
+ * `{placeholder}` of the row's command line, as on save, and not be refused by
+ * `stdioEnvKeyRefusal`. A row saved before the save check can hold others.
+ */
+export function storedStdioEnvKeyRefusal(key: string, endpoint: string | null): 'invalid' | 'reserved' | null {
+  const named = STDIO_ENV_KEY_PATTERN.test(key) || commandPlaceholders(endpoint).has(key);
+  if (!named) return 'invalid';
+  return stdioEnvKeyRefusal(key);
+}
+
 function fieldOf(raw: unknown): McpConfigField | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   const f = raw as Record<string, unknown>;

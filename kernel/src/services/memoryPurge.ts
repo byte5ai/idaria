@@ -56,7 +56,7 @@ export const PROTECTED_SEED_ENTRIES: readonly string[] = [
   'core',
   'sessions',
   'chat-sessions',
-  // Per-user UI preferences (Lume palette/appearance, issue #287). Not seed
+  // Per-user UI preferences (palette/appearance, issue #287). Not seed
   // data, but a durable cross-device user setting — a Danger-Zone scratch
   // purge should not silently reset every administrator's palette. Not part of the
   // bundled seed either, so a re-seed purge keeps it too (#1335).

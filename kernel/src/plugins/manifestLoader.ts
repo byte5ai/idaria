@@ -1385,7 +1385,9 @@ export function extractPermissions(
       rawAuditMode === 'public-web'
         ? rawAuditMode
         : undefined,
-    ...(httpRateLimit !== undefined ? { network_rate_limit_per_minute: httpRateLimit } : {}),
+    // #2798 — the effective budget, the default of 60 included, so the
+    // administrator always sees what the plugin gets (PLG-51).
+    network_rate_limit_per_minute: httpRateLimit ?? DEFAULT_HTTP_RATE_LIMIT_PER_MINUTE,
     graph_entity_systems: entitySystems,
     llm_models_allowed: llmModelsAllowed,
     llm_calls_per_invocation: llmCallsPerInvocation,
@@ -1578,6 +1580,15 @@ function extractPublicPaths(raw: unknown, pluginId: string): string[] {
       `[catalog] plugin '${pluginId}': permissions.public_paths entry ${JSON.stringify(entry)} rejected — ${
         one.error.issues[0]?.message ?? 'invalid'
       }`,
+    );
+  }
+  if (kept.length > MAX_DECLARED_PUBLIC_PATHS) {
+    // #2796 — the ingest refuses such a package (`package.public_paths_too_many`);
+    // a manifest that reaches the catalog another way keeps the first 16, and
+    // the dropped entries are named rather than lost silently.
+    console.warn(
+      `[catalog] plugin '${pluginId}': permissions.public_paths declares ${String(kept.length)} entries, ` +
+        `at most ${String(MAX_DECLARED_PUBLIC_PATHS)} are kept — dropped: ${kept.slice(MAX_DECLARED_PUBLIC_PATHS).join(', ')}`,
     );
   }
   return kept.slice(0, MAX_DECLARED_PUBLIC_PATHS);

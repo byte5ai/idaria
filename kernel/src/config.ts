@@ -480,8 +480,8 @@ export const ConfigSchema = z.object({
 
   // ADR 0438 — the check of a run's labels before an agent step. `audit`
   // records what it would refuse and lets the step run; `enforce` refuses.
-  // Starts in `audit` for one release, then switches to `enforce`.
-  CONDUCTOR_AGENT_EGRESS_MODE: z.enum(['audit', 'enforce']).default('audit'),
+  // Default `enforce` since #2889; `audit` is the opt-out.
+  CONDUCTOR_AGENT_EGRESS_MODE: z.enum(['audit', 'enforce']).default('enforce'),
 
   // #757 — bounded retention for persisted per-turn privacy receipts
   // (`turn_receipts`). The payload is PII-free (counts only) but turn_id +
@@ -820,11 +820,18 @@ export const ConfigSchema = z.object({
   MAINTENANCE_DAILY_MODEL_CALLS: z.coerce.number().int().positive().default(200_000),
   // Spec 2042 §5.10 — the isolated profile of every Claude CLI spawn: HOME
   // and CLAUDE_CONFIG_DIR point to a directory holding only the subscription
-  // login, so no ~/.claude/CLAUDE.md reaches the model. `auto` isolates where
-  // the login can follow (CLAUDE_CONFIG_DIR set, or a login file to take
-  // over); `isolated` always (on a macOS keychain login: sign in once more);
-  // `inherit` keeps the environment as it is.
-  IDARIA_CLI_PROFILE: z.enum(['auto', 'isolated', 'inherit']).default('auto'),
+  // login, so no ~/.claude/CLAUDE.md reaches the model. Always isolated
+  // (#2835): `auto` and `isolated` mean the same, and the removed `inherit`
+  // refuses the boot by name instead of silently isolating (on a macOS
+  // keychain login: sign in once more).
+  IDARIA_CLI_PROFILE: z
+    .string()
+    .default('auto')
+    .refine(
+      (v) => v.trim() !== 'inherit',
+      'inherit was removed (#2835): every Claude CLI spawn runs in an isolated profile; remove the setting',
+    )
+    .pipe(z.enum(['auto', 'isolated'])),
   FACT_CHECK_MODEL: z.string().min(1).default('claude-haiku-4-5-20251001'),
   FACT_CHECK_MAX_CLAIMS: z.coerce.number().int().positive().default(20),
   FACT_CHECK_AMOUNT_TOLERANCE: z.coerce.number().nonnegative().default(0.01),

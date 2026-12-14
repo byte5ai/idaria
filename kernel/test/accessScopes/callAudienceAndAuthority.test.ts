@@ -194,6 +194,19 @@ void describe('ADR 0424 — the kernel’s answers', () => {
     assert.equal((await local.authority.forOriginator(PLUGIN, 'hr.absences', { accountUserId: ACCOUNT })).outcome, 'held');
   });
 
+  void it('makes a local account an administrator for work it set up, not for its API key (#2852)', async () => {
+    const local: AccountRecord = { ...admin, provider: 'local' };
+    const { store, authority } = kernel({ accounts: { [ACCOUNT]: local }, owners: { k1: { userId: ACCOUNT, email: local.email } }, allow: [] });
+    assert.deepEqual(await authority.forOriginator(PLUGIN, 'hr.absences', { accountUserId: ACCOUNT }), { outcome: 'held', via: 'administrator' });
+    assert.equal((await authority.forOriginator(PLUGIN, 'hr.absences', { apiKeyId: 'k1' })).outcome, 'refused');
+    // A binding of the key's owner still carries the key's run.
+    await store.bind(PLUGIN, 'hr.absences', 'user:admin@example.com', 'op');
+    assert.deepEqual(await authority.forOriginator(PLUGIN, 'hr.absences', { apiKeyId: 'k1' }), { outcome: 'held', via: 'binding' });
+    // An Entra account's key keeps the administrator standing.
+    const entra = kernel({ accounts: { [ACCOUNT]: admin }, owners: { k1: { userId: ACCOUNT, email: admin.email } } });
+    assert.deepEqual(await entra.authority.forOriginator(PLUGIN, 'hr.absences', { apiKeyId: 'k1' }), { outcome: 'held', via: 'administrator' });
+  });
+
   void it('lets no binding carry a run for an originator who no longer stands (§9)', async () => {
     const bound = 'user:erika.musterfrau@example.com';
     const erika: AccountRecord = { id: ACCOUNT, email: 'erika.musterfrau@example.com', provider: 'local', status: 'active' };

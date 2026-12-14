@@ -13,7 +13,9 @@
  *    §4 (sign-in tenant, active allow-listed account), with the tenant the
  *    Teams channel verified for the activity — absent, not an administrator;
  *  - the owner of an API key, by the account id the key record names (keys
- *    minted without one have no originator).
+ *    minted without one have no originator); an administrator only when that
+ *    account is not a local one (#2852): a local account's authority is the
+ *    browser's and what it set up there, not its keys'.
  *
  * Anything that cannot be resolved names no one: no binding counts, and no
  * administrator.
@@ -25,7 +27,7 @@ import type { ReaderIdentity, RunOriginator, ToolAccessAuthority, UnattendedUse 
 import type { AccessScopeResolver, ScopeAnswer, ScopePerson } from './accessScopeResolver.js';
 import { entraAdministratorAccount, userPrincipalOf, type AccessScopeIdentityDeps } from './callerIdentity.js';
 import { systemAuditActor, type AdminAuditLog, type AuditActor } from '../auth/adminAuditLog.js';
-import { passesAllowList } from '../auth/whitelist.js';
+import { ALLOW_LIST_EXEMPT_PROVIDER, passesAllowList } from '../auth/whitelist.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -101,7 +103,14 @@ export function createToolAccessAuthority(deps: ToolAuthorityDeps): ToolAccessAu
       // By the account id the key record names, never by its address: an
       // address can belong to accounts of two sign-in providers (§4, K3).
       const account = owner.userId && UUID.test(owner.userId) ? ((await deps.findAccount?.(owner.userId)) ?? null) : null;
-      if (!(await standingAccount(account))) return undefined;
+      if (!account || !(await standingAccount(account))) return undefined;
+      // #2852 — a local account is an administrator for work it set up in a
+      // browser session, not for what its API key does: a leaked local key
+      // holds only the scopes its owner is bound to, never every scope.
+      if (account.provider === ALLOW_LIST_EXEMPT_PROVIDER) {
+        const principal = userPrincipalOf(account.email);
+        return { ...(principal ? { principal } : {}), administrator: false };
+      }
       return personOfAccount(account, undefined);
     }
     if (originator.accountUserId) {

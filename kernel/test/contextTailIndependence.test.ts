@@ -175,6 +175,20 @@ describe('#1096 session tail vs. capture filter', () => {
     assert.deepEqual(hits, []);
   });
 
+  it('the in-memory backend itself anchors no entity for a tail-only ingest (#2876)', async () => {
+    // Straight to the backend, past the capture filter: the contract is the
+    // backend's, not only the filter's.
+    const kg = new InMemoryKnowledgeGraph();
+    const result = await kg.ingestTurn({
+      ...turn('s-entity-direct', 1, 'und Lilium?', 'ja'),
+      tailOnly: true,
+      entityRefs: [{ system: 'odoo', model: 'res.partner', id: '42', op: 'read', displayName: 'Lilium GmbH' }],
+    });
+
+    assert.deepEqual(result.entityNodeIds, []);
+    assert.deepEqual(await kg.findEntityCapturedTurns({ terms: ['lilium'], excludeScope: 's-other' }), []);
+  });
+
   it('clears the flag when the same turn is re-ingested as knowledge', async () => {
     // Props are MERGED on upsert in both backends, so a write-only-when-true
     // flag would be one-way: a replay at capture_level=off, or a backfill,
