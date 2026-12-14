@@ -62,11 +62,15 @@ function textResponse(): LlmResponse {
  * Step 1 calls `manage_routine list`, step 2 answers; every request is kept.
  * `failAt` makes that step's model call throw (a degraded turn).
  */
-function scriptedProvider(requests: string[], script?: { failAt?: number; steps?: Array<'tool' | 'text'> }): LlmProvider {
+function scriptedProvider(
+  requests: string[],
+  script?: { failAt?: number; steps?: Array<'tool' | 'text'>; onStep?: (step: number) => void },
+): LlmProvider {
   let step = 0;
   const next = (req: LlmRequest): LlmResponse => {
     requests.push(JSON.stringify(req.messages));
     step += 1;
+    script?.onStep?.(step);
     if (script?.failAt === step) throw new Error('model unreachable');
     const kind = script?.steps?.[step - 1] ?? (step === 1 ? 'tool' : 'text');
     return kind === 'tool' ? toolCallResponse() : textResponse();
@@ -194,5 +198,29 @@ describe('#3027 — the routine-list card stays in its own turn and its own room
       setup(true).agentRuntime.runTurn({ userMessage: 'Zeig meine Routinen', sessionScope: 's-3027-4' }),
     );
     assert.deepEqual(entitled.pendingRoutineList?.routines, [ROUTINE], 'control: an entitled room keeps the card');
+  });
+
+  it('a room that loses the personal right after the list was taken gets no card at release (#3027)', async () => {
+    // The seed's class list is read on every check; emptying it before the
+    // second model call is a reader without the right joining mid-turn.
+    const fieldClasses = ['personal'];
+    const { agentRuntime } = setup(true, {
+      onStep: (step) => {
+        if (step === 2) fieldClasses.length = 0;
+      },
+    });
+    const seed = {
+      agentSlug: 'routines-2859',
+      contextKey: 'web:room-3027b',
+      readers: readersOf(['a']),
+      labels: unionLabels([]),
+      fieldClasses,
+    };
+
+    const result = await runWithSeededDiscretion(seed, () =>
+      agentRuntime.runTurn({ userMessage: 'Zeig meine Routinen', sessionScope: 's-3027-5' }),
+    );
+
+    assert.equal(result.pendingRoutineList, undefined, 'the card was released to a room that lost the right');
   });
 });
