@@ -107,8 +107,12 @@ session-log entries.
 <a id="mod-22"></a>**MOD-22** — Guardrails: per-call cap `max_call_minutes` (default 240) and per-agent quota
 `agent_quota_minutes` (default 600); an exceeded quota throws `TranscriptionQuotaExceededError` before the
 call; billed minutes go to the administrator log; the cap only tightens a caller's `maxDurationMs`; the agent key
-is read at call time. A stream is cut at the cap when the provider delivers its next piece past it; for files
-the cap is advisory and billed minutes count afterwards. Known deviation: see [#2836](https://github.com/byte5ai/idaria/issues/2836). The quota is in
+is read at call time. A stream is cut at the cap by a wall-clock timer, also when the provider sends nothing more
+or the consumer is still busy with the last piece: the timer aborts the `opts.signal` the provider got (linked to the
+caller's own signal, so a realtime session closes its socket even during a pending read), tells the provider stream to
+stop and bills the cap's minutes, once; a piece arriving past the cap is dropped. A cap longer than Node's timer limit
+is armed in steps. A consumer that stops early ends the provider stream too. For files the cap is advisory and billed
+minutes count afterwards. The quota is in
 memory per process. Live transcription (`gpt-live-transcribe`) runs only with
 `TRANSCRIPTION_REALTIME_EXPERIMENTAL` = `1`/`true` (else `TranscriptionRealtimeDisabledError`); batch is not
 gated. Accepted: the quota resets on restart and is per process, and minutes are not in `token_usage`; the

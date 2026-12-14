@@ -10,6 +10,17 @@ Versioning is SemVer over the **exported type surface**. Removing or narrowing
 an exported type, or adding a required member to an interface a plugin
 implements, is a major.
 
+## 2.1.4 — 2026-12-14
+
+**Patch (#2836).** `withTranscriptionGuardrails` enforces a stream's per-call cap with a wall-clock
+timer: at the cap the provider's `opts.signal` is aborted (the guardrail passes its own signal,
+linked to the caller's), its iterator gets `return()` and the cap's minutes are billed once, also
+while a read is pending or the consumer is still busy with a piece. Caps above Node's timer limit
+are armed in steps. A consumer that breaks early ends the provider stream. The cancellation runs even when the
+`onMinutesMetered` sink throws (its error reaches the consumer), and the listener the guardrail
+adds to a caller's signal is removed when the stream ends. Before, the cap was
+checked only when the next piece arrived. The exported types are unchanged.
+
 ## 2.1.3 — 2026-12-14
 
 **Patch.** Doc comments only: the `userId` identity comment in `knowledgeGraph.ts` names the

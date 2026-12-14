@@ -153,3 +153,23 @@ describe('tool-timeout hierarchy (W3-A / W4)', () => {
     assertTimeoutHierarchy();
   });
 });
+
+describe('#2827 — an invalid MCP timeout value is named, not silently replaced', () => {
+  it('warns once per value and falls back to the default', () => {
+    const warnings: string[] = [];
+    const original = console.warn;
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args.map(String).join(' '));
+    };
+    try {
+      process.env[MCP_REQUEST_ENV] = '-5';
+      process.env[MCP_TOTAL_ENV] = 'abc';
+      assert.equal(resolveMcpCallTimeouts().timeoutMs, 60_000);
+      assert.equal(resolveMcpCallTimeouts().maxTotalTimeoutMs, 180_000);
+    } finally {
+      console.warn = original;
+    }
+    assert.equal(warnings.filter((w) => w.includes(`${MCP_REQUEST_ENV}="-5"`)).length, 1);
+    assert.equal(warnings.filter((w) => w.includes(`${MCP_TOTAL_ENV}="abc"`)).length, 1);
+  });
+});
