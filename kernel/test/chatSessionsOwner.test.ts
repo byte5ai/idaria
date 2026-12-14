@@ -14,7 +14,7 @@ import type { Server } from 'node:http';
 import express from 'express';
 import type { Pool } from 'pg';
 import { InMemoryMemoryStore } from '@idaria/memory';
-import { ChatSessionStore, steeringBus } from '@idaria/orchestrator';
+import { buildSystemNotice, ChatSessionStore, steeringBus } from '@idaria/orchestrator';
 import type { ChatAgent, ChatSession, ChatTurnResult } from '@idaria/orchestrator';
 
 import { UserStore } from '../src/auth/userStore.js';
@@ -200,6 +200,49 @@ describe('#1762 — web chats are owned by the account that created them', () =>
     assert.equal((await call(BEN, 'POST', '', { message: 'hi', sessionId: 'broken' })).status, 404);
     // The owner passes the check: the steer reaches the bus, which has no live turn.
     assert.equal((await call(ANNA, 'POST', '/steer', { message: 'stop', sessionId: 'broken' })).status, 409);
+  });
+});
+
+describe('#2875 — /agent in an unreadable chat', () => {
+  it('returns the confirmation of a selection that already changed', async () => {
+    const memory = new InMemoryMemoryStore();
+    const store = new ChatSessionStore(memory);
+    await memory.writeFile('/memories/chat-sessions/broken.json', '{not json');
+    let selected = 0;
+    const app = express();
+    app.use(express.json());
+    app.use((req, _res, next) => {
+      signIn(req, { sub: ANNA });
+      next();
+    });
+    app.use(
+      '/api',
+      createChatRouter({
+        getChatSessionStore: () => store,
+        legacyChatOwner: () => Promise.resolve(ANNA),
+        routeTurn: routeTurnFrom(
+          () => agent,
+          () => 'general',
+        ),
+        handleAgentCommand: async () => {
+          selected += 1;
+          return buildSystemNotice('agent_selected', { agent: { slug: 'mira', displayName: 'Mira' }, locale: 'en' });
+        },
+      }),
+    );
+    const server = await listenLoopback(app);
+    try {
+      const res = await fetch(`http://127.0.0.1:${String((server.address() as AddressInfo).port)}/api/chat`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ message: '/agent Mira', sessionId: 'broken' }),
+      });
+      assert.equal(res.status, 200);
+      assert.equal(((await res.json()) as { systemNotice?: { code: string } }).systemNotice?.code, 'agent_selected');
+      assert.equal(selected, 1);
+    } finally {
+      await new Promise<void>((r) => server.close(() => r()));
+    }
   });
 });
 

@@ -71,8 +71,11 @@ count); promoted knowledge stays; older turns without the owner's id stay; the m
 that id is stored (an unreadable stored file counts as stored), answered `400 non_canonical_id` on `PUT
 /api/chat/sessions/:id`; a stored upper-case chat stays readable and writable by its owner, with no data migration.
 `chatSessionUse` (turns, steering, agent commands, uploads) treats an unreadable stored chat the same way: it counts as a
-legacy chat, so only the resolved legacy owner passes and everyone else gets `404 not_found`, never a 500. Accepted: a
-new lower-case id can still fold onto a stored upper-case chat; a lower-case id equal to another surface's sanitized scope shares its graph key unless `IDARIA_INJECTIVE_SCOPE_KEYS=1`.
+legacy chat, so only the resolved legacy owner passes and everyone else gets `404 not_found`, never a 500; the
+owner's `/agent` command still confirms (there is no readable pin to release). Accepted: the owner's chat turn can still
+fail until the client's next PUT rewrites the document; a new lower-case id can still fold onto a stored upper-case
+chat; a lower-case id equal to another surface's sanitized scope shares its graph key unless
+`IDARIA_INJECTIVE_SCOPE_KEYS=1`.
 *Source: ADR 0330; ADR 0162.*
 
 ## Plugin memory labels

@@ -4,7 +4,8 @@ Chats stored before owners existed belong to the instance's only account, but th
 returned that account's `users.id` while chats compare the session `sub` (its `providerUserId`),
 so on a single-account instance those chats stayed hidden. The resolver now takes the user store
 and returns the sole account's `providerUserId`; the test runs that wiring through a real
-`UserStore` (#2845). A turn, steer, agent command or upload into a chat whose stored document
-cannot be parsed no longer ends in a 500: the access check treats it as a legacy chat, like
-`saveFromClient` does, so only the resolved legacy owner passes and everyone else gets
-`404 not_found` (#2875). No configuration changes.
+`UserStore` (#2845). For a chat whose stored document cannot be parsed, the access check of
+turns, steering, agent commands and uploads treats it as a legacy chat, like `saveFromClient`
+does: everyone but the resolved legacy owner gets `404 not_found` instead of a 500, and the
+owner's `/agent` command returns its confirmation. The owner's own chat turn can still fail
+until the web client's next PUT rewrites the document (#2875). No configuration changes.
