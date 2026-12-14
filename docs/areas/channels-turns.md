@@ -78,7 +78,8 @@ chat does not pass through `handleTurnStream`, so behaviour added there must be 
 <a id="chn-44"></a>**CHN-44** — The session logger mirrors a finished turn into a web chat session only for a web session scope
 the client created (not `http-*`, `teams-*`, `routine:<id>` or a canvas scope; nothing without a chat store). The mirrored
 answer is the user-facing one: `stripRuntimeNotes` removes every `<!-- <writer>:rendered_table|rendered_attachments … -->`
-note, recognised by shape, not writer name; the session log keeps them for recall. A `NO_REPLY` turn is mirrored silent
+note, recognised by shape, not writer name; the session log keeps them for recall, within its 6,000-character answer cut
+(a note behind a longer answer is lost). A `NO_REPLY` turn is mirrored silent
 and empty.
 *Source: ADR 0146.*
 

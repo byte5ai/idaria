@@ -103,7 +103,7 @@ direct (`isGroupChat` is true only for `group`). A `ChatRoster` absent member pr
 answer. `registerRosterProvider`, `registerTargetedSendProvider` and `emitChatEvent` exist on `CoreApi` only when the kernel
 wired their registry. A `TargetedSendProvider` delivers to one resolved user. The kernel's `targetedSend` resolves the
 principal and never throws or drops silently: not `user:<id>` or `group:<key>` → diagnostic `invalid_principal`, nothing
-sent; `user:` → one delivery; `group:` → a late-bound fan-out, one delivery per current member, no quorum, with
+sent; reaching delivery without a provider for the channel type → no delivery, diagnostic `no_targeted_send_provider`; `user:` → one delivery; `group:` → a late-bound fan-out, one delivery per current member, no quorum, with
 `group_resolution_unavailable` when no resolver is wired (no Postgres) or the resolver throws (logged, not quoted),
 `group_resolution_partial` (the known members are still served) and `group_has_no_members` for a complete empty group;
 per-member failures are diagnostics.
