@@ -43,10 +43,8 @@ read and an emptied list stays empty; a seed where every entry failed is not wri
 retries. `hub.idaria.ai` stays a valid URL: the website forwards `/registry/*` to the Hub service, which
 (`HUB_ALIAS_URLS`) lists `registry.url` and every `download_url` on the hub host, so an older instance's host pin
 matches without a redirect; no migration rewrites stored lists. Without a database
-the list is in memory. A change on `/api/v1/admin/plugin-sources` commits the list with its
-`plugin_source.*` audit row ([AUT-59](auth-api.md#aut-59)). A new token is stored first, undone on failure; a
-dropped one leaves the vault after commit; changes and the client's token read run serially.
-*Source: ADR 0051; ADR 0365; ADR 0482.*
+the list is in memory.
+*Source: ADR 0051; ADR 0365.*
 
 <a id="plg-3"></a>**PLG-3** — `listAll` fetches all plugin sources in parallel; on an id collision the
 earlier source in the configured order wins and the other entry is dropped with a log line. A

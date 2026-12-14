@@ -61,6 +61,18 @@ touched; a failure fails the job with `install.write_failed`. Without a database
 best effort. The `plugin.install` row records the activation outcome in the registry file and stays best effort.
 *Source: ADR 0050; ADR 0482.*
 Tested by: `test/installService.test.ts` › uninstall: a failing audit row leaves the grants, the bindings and the plugin as they were · uninstall: the caller's row is written in the step, before the plugin is stopped · configure: a failing clean-up audit row fails the install before the vault and the registry are written
+Tested by: `test/installService.test.ts` › refuses an uninstall while a consent change of the plugin is applied, and a consent sees the uninstall
+Tested by: `test/runtimeGrantsRoute.test.ts` › answers 409 runtime.uninstalling and writes nothing
+
+<a id="plg-138"></a>**PLG-138** — A `POST`, `PATCH` or `DELETE` on `/api/v1/admin/plugin-sources`
+([PLG-2](plugin-platform.md#plg-2)) writes the source list and its `plugin_source.*` audit row in one transaction
+([AUT-59](auth-api.md#aut-59)); a failed audit row answers 500 and the list is as it was. A new token goes to the
+vault before the step and is taken back when it fails; a dropped token leaves the vault after the commit. Changes,
+with their vault clean-up, and the token read for the live client run one at a time (per kernel process), so a
+failed change never puts an old token back over a later one and the client never holds a refused token. The live
+client is reloaded after the commit. Without a database the list write and the audit row run one after the other.
+*Source: ADR 0051; ADR 0482.*
+Tested by: `test/pluginSourceConfig.test.ts` › ADR 0482: a failing audit write answers 500 and leaves the list, the token and the client as they were · a failed token change does not put the old token back over a later, successful one · the clean-up of a removal does not delete the token of a source added again under its name · the list for the live client waits for an open token change and never carries a refused token
 
 <a id="plg-43"></a>**PLG-43** — The kernel runs a plugin's migrations before `activate()`: the whole batch
 in one transaction under a namespace lock and then `pg_advisory_xact_lock` in namespace 4420 (kernel

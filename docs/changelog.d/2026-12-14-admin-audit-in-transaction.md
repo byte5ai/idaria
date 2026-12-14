@@ -18,7 +18,7 @@ grants, sources, OAuth clients, skill bindings, MCP catalog, skill promotion, cr
 credential grants, channel bindings, public MCP key bindings (MCP-51, MCP-35, AUT-17, AUT-47,
 BLD-14); plugin consent grants across all grant tables, install configure and uninstall, plugin
 sources, default agents, routines, profile snapshots and rollback, sandbox teardown (PLG-137,
-PLG-2, PLG-42, AGT-119, AGT-148, BLD-4, MEM-17); the Conductor's groups, templates, incidents,
+PLG-138, PLG-42, AGT-119, AGT-148, BLD-4, MEM-17); the Conductor's groups, templates, incidents,
 run cancel, human-step answers and webhooks (CON-42); knowledge-graph merge and inconsistency
 resolution, dataset import, chat uploads, chat-session saves, privacy field decisions and bulk
 confirm/undo, builder drafts in SQLite (MEM-8, MEM-13, MEM-30, MEM-37, PRV-10, PRV-20, BLD-21,
@@ -36,6 +36,28 @@ Left as before, with the reason in the area rule: the memory purge saga, the inb
 ledger, the start of a discussion, topic reclustering (needs a knowledge-graph contract method),
 the ownerless memory delete and unretire (audit row first; MEM-23, MEM-24), directory unlink,
 orphaned chat assignment.
+
+Review follow-up. A step holds its row locks until the commit and touches memory, the vault and
+the registry file around it, so requests that used to interleave harmlessly could now collide.
+Fixed: sign-in provider toggles run one at a time (two overlapping disables could switch off
+every provider); a refused webhook grace rotation puts both signing keys back; plugin source
+changes, a server's MCP secret saves and an issuer's OAuth client saves run one at a time through
+their vault clean-up, so a failed or finished change no longer undoes a later one; the OAuth
+client secret is staged before the step instead of inside it; a routine's resume waits for an
+open pause step and fails on a schedule the scheduler refuses, instead of answering `active` for
+a routine that is not armed; a failed legacy conversion of `non_personal_fields` is taken back
+whole, and only one bulk undo is admitted at a time; a consent change and an uninstall of the
+same plugin exclude each other (`409 install.consent_in_flight`, `409 runtime.uninstalling`) and
+a consent waits for the MCP reach-policy refresh; TLS trust is also put back when the registry
+write fails, never onto a reinstalled plugin; a cleared channel binding ends its room access
+before the registry reload. Lock order is now the same on both sides for run cancel and
+human-step answer, agent delete and team change, MCP allowlist and server status, graph
+resolution and direct deletion, which could deadlock into a `500`. Reads inside a step run on
+the step's connection (MCP servers for the consent audit, the empty user `PATCH`, Agent Builder
+edge checks), so a pool of one no longer stalls them. A profile rollback keeps the snapshot's
+exact `agent.md`, writes its live state before it reports success, and answers
+`draft_restore_failed: true` instead of `draft_restored` when the Builder draft could not be
+put back.
 
 New building block: `withTransaction` / `transactionRunner` (`kernel/src/platform/transaction.ts`)
 with `afterCommit`, `TransactionAbortedError` for a `COMMIT` Postgres turned into a rollback,
