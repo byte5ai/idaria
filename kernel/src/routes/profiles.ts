@@ -678,10 +678,12 @@ export function createProfilesRouter(deps: ProfilesDeps): Router {
           }
           if (result.ingestFailure) {
             // #2790 — a refused vendored plugin answers like every other
-            // ingest door (ADR 0048): 409/413/422 with code, params, details.
-            res
-              .status(ingestFailureStatus(result.ingestFailure.code))
-              .json(ingestFailureBody(result.ingestFailure));
+            // ingest door (ADR 0048): 409/413/422 with code, params, details,
+            // plus the bundle pin it refused (an ingest code need not name it).
+            res.status(ingestFailureStatus(result.ingestFailure.code)).json({
+              ...ingestFailureBody(result.ingestFailure),
+              ...(result.refusedPin ? { bundle_pin: result.refusedPin } : {}),
+            });
             return;
           }
           res.status(mapImportCodeToStatus(result.code)).json({

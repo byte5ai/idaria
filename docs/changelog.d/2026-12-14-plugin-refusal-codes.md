@@ -2,7 +2,7 @@
 
 Four plugin-platform answers now say what happened. A profile-bundle import whose vendored
 plugin the ingest refuses answers that refusal's own 409/413/422 with `code`, `message`,
-`params` and `details`, like every other ingest door, instead of 502
+`params` and `details`, like every other ingest door, plus `bundle_pin` naming the refused plugin, instead of 502
 `bundle.vendored_install_failed`; the bundle's version pin still counts as `allowDowngrade`
 (PLG-20, #2790). `adminDirectSend` answers `unavailable` instead of `not_granted` when the
 kernel runs without Postgres (PLG-84, #2804). An install whose activation failed while only MCP

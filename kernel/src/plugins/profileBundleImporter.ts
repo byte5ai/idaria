@@ -93,6 +93,8 @@ export interface ImportFailure {
    * other door into the ingest (ADR 0048), instead of the bundle code.
    */
   ingestFailure?: IngestFailure;
+  /** The bundle pin the ingest refused, so the caller knows which one to fix. */
+  refusedPin?: { readonly id: string; readonly version: string };
 }
 
 export type ImportResult = ImportSuccess | ImportFailure;
@@ -448,6 +450,7 @@ export class ProfileBundleImporter {
             `ingest failed for ${pin.id}@${pin.version}: ${ingestResult.code} — ${ingestResult.message}`,
           ),
           ingestFailure: ingestResult,
+          refusedPin: { id: pin.id, version: pin.version },
         };
       }
       return {

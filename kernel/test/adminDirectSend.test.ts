@@ -331,6 +331,15 @@ describe('adminDirectSend@1 · validation and refusals', () => {
     const outcome = await createAdminDirectSendService(deps, PLUGIN).send(request());
     assert.deepEqual([outcome.outcome, 'code' in outcome && outcome.code], ['refused', 'unavailable']);
     assert.equal(h.sent.length, 0);
+    // A pool lookup that throws answers unavailable too, it does not reject the send.
+    const throwing = {
+      ...h.deps,
+      grants: createLazyDirectMessageGrantStore(() => {
+        throw new Error('graphPool factory failed');
+      }),
+    };
+    const thrown = await createAdminDirectSendService(throwing, PLUGIN).send(request());
+    assert.deepEqual([thrown.outcome, 'code' in thrown && thrown.code], ['refused', 'unavailable']);
   });
 
   it('refuses an agent the grant does not name, and one without its own identity', async () => {

@@ -439,6 +439,7 @@ describe('Profile-Bundle v1', () => {
         // The route answers ingestFailureStatus(code) with ingestFailureBody(),
         // the same 409/413/422 contract as the other ingest doors.
         assert.deepEqual(importResult.ingestFailure, refusal);
+        assert.deepEqual(importResult.refusedPin, { id: TEST_PLUGIN_ID, version: TEST_PLUGIN_VERSION });
         assert.equal(ingestFailureStatus(importResult.ingestFailure!.code), 409);
         assert.deepEqual(ingestFailureBody(importResult.ingestFailure!), {
           code: refusal.code,

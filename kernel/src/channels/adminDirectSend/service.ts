@@ -297,8 +297,10 @@ export function createAdminDirectSendService(
   async function readPolicy(): Promise<{ policy: DirectMessagePolicy | undefined } | 'unavailable'> {
     const declaration = deps.declarationOf(pluginId);
     if (!declaration) return { policy: undefined };
-    if (!deps.grants || deps.grants.available?.() === false) return 'unavailable';
+    if (!deps.grants) return 'unavailable';
     try {
+      // #2804 — no database is `unavailable`; a throwing pool lookup is too.
+      if (deps.grants.available?.() === false) return 'unavailable';
       const grant = await deps.grants.get(pluginId);
       if (grant && grant.policy === undefined) {
         // A grant exists but its stored policy is not valid: the administrator meant
