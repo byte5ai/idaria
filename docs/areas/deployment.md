@@ -166,8 +166,7 @@ every start, sets the Fly Machines API socket `/.fly/api` to 0600 when it is a s
 the boot), and drops to `node` through `gosu`. The web-ui image mounts nothing and runs as `USER node`. Accepted by the
 owner: the image grows by `sudo` (about 2 MB); `/proc` is not mounted with `hidepid`, so other processes' command lines
 stay visible to a stdio child (they carry no secrets; an instance may remount with `hidepid=2`); whether `/.fly/api` is
-reachable by a non-root user on Fly is an open check, and the private Machines API needs a Fly token the child lacks.
-Known deviation: see [#2947](https://github.com/byte5ai/idaria/issues/2947).
+reachable by a non-root user on Fly is an open check, and the private Machines API needs a Fly token the child lacks. The entrypoint creates no `/data/memory`: memory is Postgres- or RAM-backed.
 *Source: ADR 0270; ADR 0150.*
 
 <a id="dep-17"></a>**DEP-17** — The in-tree images build on `node:<major>` tags (`node:26-slim` in the root `Dockerfile`,
