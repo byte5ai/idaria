@@ -117,9 +117,20 @@ admin audit trail under **Access → Audit log** (`/access/audit`).
 
 ## Optional features
 
-The minimal core is postgres + kernel + admin UI. Diagrams, embeddings, and
-object storage are off by default. Each is an overlay file you add with `-f`,
-which starts the sidecar and switches on the matching plugin.
+The minimal core is postgres + kernel + admin UI. Everything else is off by
+default. Each optional feature is an overlay file you add with `-f`, which
+starts the sidecar and sets the environment that connects the kernel to it.
+The table says where a feature needs a further step.
+
+| Overlay | What it adds |
+|---|---|
+| `docker-compose.storage.yaml` | Object storage (SeaweedFS) for chat attachments. |
+| `docker-compose.diagrams.yaml` | Diagram rendering (Kroki). Needs the storage overlay too. |
+| `docker-compose.embeddings.yaml` | In-tenant embeddings (Ollama). |
+| `docker-compose.pii-detector.yaml` | Person-name detection for the Privacy Shield (GLiNER sidecar). The overlay only connects the detector: masking of what a user types stays off until an administrator switches it on in the Privacy Shield setup (`mask_user_prompt`, default off, see [Trust & privacy](trust-and-privacy.md)). Without a detector (this overlay, or `PRIVACY_C1_DETECTOR_URL` set to one of your own), masking runs on the regex baseline and does not mask person names. A detector URL entered in the Privacy Shield setup (`c1_detector_url`) takes precedence over the overlay's: clear that field, or point it at `http://pii-detector:8812`, so the kernel uses the new sidecar. |
+| `docker-compose.skillspector.yaml` | Advisory code scanning of plugins (SkillSpector sidecar). Scans run when a scanner URL is configured (this overlay, or `SKILLSPECTOR_URL` in `kernel/.env`) and Postgres holds the verdicts; without a scanner URL no scan runs. Installs are never blocked either way. |
+| `docker-compose.update.yaml` | Lets Admin → Update apply a new release. Without it the page only reports that one exists. Setup and risks: [Upgrading](upgrading.md#enabling-one-click-updates). |
+| `docker-compose.build.yaml` | Not a feature: builds kernel and admin UI from source instead of pulling the released images. Run it with `up -d --build`, as in the build command above; without `--build` Compose can pull the released images instead. |
 
 ```bash
 # Object storage (SeaweedFS, S3 API on localhost:9000): chat attachments
@@ -133,11 +144,24 @@ docker compose -f docker-compose.yaml \
 # so it needs network access the first time it starts.
 docker compose -f docker-compose.yaml -f docker-compose.embeddings.yaml up -d
 
-# Everything at once
+# Person-name detection for the Privacy Shield. The sidecar image is built on your
+# machine from kernel/sidecars/pii-detector, so this needs the repository checkout.
+# Masking of user prompts is a separate setting (mask_user_prompt, default off).
+docker compose -f docker-compose.yaml -f docker-compose.pii-detector.yaml up -d
+
+# Plugin code scanning. Also built locally, from kernel/sidecars/skillspector.
+docker compose -f docker-compose.yaml -f docker-compose.skillspector.yaml up -d
+
+# Storage, diagrams and embeddings at once
 docker compose -f docker-compose.yaml \
   -f docker-compose.storage.yaml -f docker-compose.diagrams.yaml \
   -f docker-compose.embeddings.yaml up -d
 ```
+
+The update overlay needs a token and a `.env` file before its first start;
+follow [Upgrading](upgrading.md#enabling-one-click-updates) instead of adding it by hand. Whichever overlays
+you run, pass the same `-f` files on every later `docker compose up -d`: a plain
+`up` recreates the kernel without their environment.
 
 > **Diagrams and Office files** need a signing secret. Generate one and add it to
 > `kernel/.env` as `DIAGRAM_URL_SECRET` before starting the storage and
