@@ -51,8 +51,8 @@ Tested by: `test/docsClaimsGuard.test.ts` › the docs name the results that rea
 
 ## Free-text masking
 
-<a id="prv-7"></a>**PRV-7** — Always, whatever the settings, the shield masks assistant answers a channel replays in
-`priorTurns`, recalled context (graph recall, session tail), memory jobs' stored text and the fact check's
+<a id="prv-7"></a>**PRV-7** — Always, whatever `mask_user_prompt` and the other settings say, the shield masks assistant answers a channel
+replays in `priorTurns` (`maskReplayedAnswer`), recalled context (graph recall, session tail), memory jobs' stored text and the fact check's
 excerpts: C0 identity shapes (e-mail, IBAN, phone, address, id number), the administrator's terms and patterns, and names when
 the name detector is wired; dates and amounts stay. A job outside a turn opens its own stored-text scope (surrogates
 stable within a run, separate between runs; each call logs `storedTextMask job=… spans=…`). Only with

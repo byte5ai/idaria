@@ -9,7 +9,7 @@ Dieser Ordner ist das kollektive Gedächtnis des idaria-Projekts. Mehrere Agents
 3. [`architecture.md`](architecture.md): System-Überblick (Component-Map, Request-Flow), Einstieg vor dem Deep-Dive
 4. [`areas/`](areas/README.md) — die Area-Spec des Tasks und ihre ADRs (bindend)
 5. [`changelog.d/`](changelog.d/README.md) (neueste Fragmente) und [`CHANGELOG.md`](CHANGELOG.md) — Was ist zuletzt passiert
-6. [`security-architecture.md`](security-architecture.md) — Security-Design-Patterns
+6. [`security-architecture.md`](security-architecture.md) — nur Index: alte Security-§-Nummern → Regel-Ids
 
 ## Dokument-Verzeichnis
 
@@ -20,7 +20,7 @@ Dieser Ordner ist das kollektive Gedächtnis des idaria-Projekts. Mehrere Agents
 | [`upgrading.md`](upgrading.md) | Upgrade- und Migrations-Pfade pro Minor-Version (Env-Vars, Schema, Plugin-API) | Bei jedem Release mit Breaking Changes | Release-Thread |
 | [`changelog.d/`](changelog.d/README.md) | Changelog-Fragmente: ein File pro PR (`<YYYY-MM-DD>-<slug>.md`), die laufende Chronik aller signifikanten Änderungen (ADR 0380) | Nach jeder Aufgabe | Der Agent, der die Änderung macht |
 | [`CHANGELOG.md`](CHANGELOG.md) | Spiegel der Releases; Fragmente werden per `generate-changelog.mjs fold` hineingefaltet. **Nie direkt schreiben** | Beim Fold-PR (Label `changelog-fold`) | Wer foldet |
-| [`security-architecture.md`](security-architecture.md) | Security-Design-Patterns (Vault-Credentials, Proxy-Routes, Scope-Locked Helfer, signed URLs) | Bei Security-Architektur-Änderungen | Security-Thread |
+| [`security-architecture.md`](security-architecture.md) | Index: alte Security-§-Nummern (`§10m`) → Regel-Ids der Area-Specs; die Regeln selbst stehen in `areas/` | Nie für neue Regeln | — |
 | [`model-gateway-call-sites.md`](model-gateway-call-sites.md) | Jede Modell-Aufrufstelle mit ihrem Ausführungskontext (Spec 2042 §5.10, #2053) und die Lücken bis zum `enforce`-Schritt | Bei jeder neuen Modell-Aufrufstelle | Wer die Aufrufstelle einführt |
 | [`creating-plugins.md`](creating-plugins.md) | HowTo: Plugin bauen (Scaffold → Manifest → ZIP) + Publish auf den Hub | Bei Änderungen am Package-Contract / Publish-Flow | Plugin-/Registry-Thread |
 | [`teams-multi-agent-identities.md`](teams-multi-agent-identities.md) | HowTo: mehrere idaria-Agenten als eigene benannte Bots in Microsoft Teams (Provisionierung, Team-Zuordnung, Rechte, Persönlichkeit, Kontext-Memory-ACL) | Bei Änderungen an der Teams-Identitäts-Provisionierung oder an `teamsProvisioner@1` | Epic-#860-Thread |

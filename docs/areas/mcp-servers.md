@@ -90,8 +90,8 @@ kernel's data directory and so every stored secret; saving or importing one is a
 all of it. With `MCP_STDIO_RUN_AS` set, MCP-19 applies. On every install a stdio child gets only the MCP SDK's curated
 base (`HOME`, `LOGNAME`, `PATH`, `SHELL`, `TERM`, `USER`), the locale variables `LANG`, `LC_ALL`, `LC_CTYPE` and `TZ`
 (copied from the kernel when set) and the row's config env (administrator values and Vault secrets), never the
-kernel's process environment; the env is passed through `execve`, never on a command line. Accepted by the owner
-(named in `docs/security-architecture.md`): with stdio on and `MCP_STDIO_RUN_AS` unset, a stdio server and a catalog
+kernel's process environment; the env is passed through `execve`, never on a command line. Accepted by the owner:
+with stdio on and `MCP_STDIO_RUN_AS` unset, a stdio server and a catalog
 package can read every stored secret; on from-source runs isolation is the env scrub only unless
 the administrator creates a user and a sudo rule and sets `MCP_STDIO_RUN_AS`.
 *Source: ADR 0211; ADR 0270.*

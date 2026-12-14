@@ -29,7 +29,7 @@ date, a percentage with 1–3 integer digits, a number with an hour or day unit 
 `Urlaubstag(e)`, `Arbeitstag(e)`), or an aggregate keyword (`summe`, `gesamt`, `total`, `saldo`, `offen`,
 `fällig`/`faellig`, `ausstehend`, `durchschnitt`, `anzahl`, `insgesamt`) together with any number of three or more
 digits. Otherwise only the checks that need no extraction run (failure replay, tool postconditions, missing
-knowledge-graph citations); any of them blocks, else the verdict is `skipped`/`no_trigger`, which `enforce` releases.
+knowledge-graph citations); any of them blocks, else the verdict is `skipped`/`no_trigger`, which `enforce` releases unchecked.
 Accepted: other currencies, English-format dates and small counts go unchecked.
 *Source: ADR 0070.*
 
