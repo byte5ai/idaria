@@ -270,8 +270,9 @@ export class UserStore {
     return Number.parseInt(res.rows[0]?.count ?? '0', 10);
   }
 
-  async findById(id: string): Promise<UserRecord | null> {
-    const res = await this.pool.query<UserRow>(
+  /** Handed a step's `tx`, the read runs on its client instead of a second one from the pool. */
+  async findById(id: string, tx?: Transaction): Promise<UserRecord | null> {
+    const res = await (tx?.db ?? this.pool).query<UserRow>(
       'SELECT * FROM users WHERE id = $1 LIMIT 1',
       [id],
     );
@@ -520,7 +521,7 @@ export class UserStore {
       sets.push('session_version = session_version + 1');
     }
     if (sets.length === 0) {
-      return this.findById(id);
+      return this.findById(id, tx);
     }
     values.push(id);
     const res = await (tx?.db ?? this.pool).query<UserRow>(

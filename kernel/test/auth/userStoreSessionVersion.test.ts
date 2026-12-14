@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import type { Pool } from 'pg';
 
 import { UserStore } from '../../src/auth/userStore.js';
+import type { Transaction } from '../../src/platform/transaction.js';
 
 /**
  * Server-side session revocation at the SQL layer, without a database: the
@@ -99,5 +100,25 @@ describe('UserStore — session_version', () => {
       sql,
       /ALTER TABLE users ADD COLUMN IF NOT EXISTS session_version INTEGER NOT NULL DEFAULT 0;/,
     );
+  });
+});
+
+describe('UserStore.update inside a step', () => {
+  it('an empty patch reads the row on the step\'s client, not on a second one from the pool', async () => {
+    const { pool, queries } = fakePool();
+    const onStep: Captured[] = [];
+    const tx = {
+      db: {
+        query: async (text: string, values: unknown[] = []) => {
+          onStep.push({ text, values });
+          return { rows: [ROW], rowCount: 1 };
+        },
+      },
+      afterCommit: () => undefined,
+    } as unknown as Transaction;
+    const row = await new UserStore(pool).update('row-uuid-1', {}, tx);
+    assert.equal(row?.id, 'row-uuid-1');
+    assert.equal(onStep.length, 1);
+    assert.deepEqual(queries, []);
   });
 });
