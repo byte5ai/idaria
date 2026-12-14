@@ -1,3 +1,0 @@
-### Docs — prompt masking names its locale gate, the update setup keeps active overlays (2026-12-14)
-
-The PII detector row in `docs/getting-started.md` told administrators to switch on `mask_user_prompt` without the prerequisite from PRV-8: a locale may enable it only after a green run of the committed harness on `c0+c1`. The row now says so. The first-time setup command for one-click updates in `docs/upgrading.md` listed only the base and update files, so on a stack with, for example, the storage overlay it recreated the middleware without that overlay's settings; the command now tells the operator to add every overlay already in use. Follow-up to #3060; no behaviour changes.

@@ -1,3 +1,0 @@
-### Graph: tail-only turns anchor no entities; decay score uncapped (#2876, #2868)
-
-`TurnIngest.tailOnly` is now a MUST in the plugin API: a backend that ignored it would turn a turn kept out of memory into knowledge. The Neon and in-memory graph backends now anchor none of a tail-only ingest's `entityRefs` themselves, so the guarantee no longer rests on every kernel writer passing an empty list (MEM-38). The decay sweep drops the `LEAST(1.0, …)` cap on `decay_score` (owner decision): an accessed turn now scores above a fresh, never-read one, so the quota sweep's `type_weight × decay_score` eviction order keeps revisited turns longer, which is why the access bonus exists (MEM-12). Existing rows pick up the new score on the next hourly sweep; no migration.
