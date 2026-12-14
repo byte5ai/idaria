@@ -76,6 +76,8 @@ export interface BulkPromotionDeps {
 const HARD_CAP = 1000;
 /** #2874 / ADR-0263 — the retirement reasons an administrator may lift. */
 const LIFTABLE_RETIRED_REASONS: ReadonlySet<string> = new Set<PromotionRetiredReason>(['memory_deleted', 'discretion']);
+/** #3035 — read-and-remove rounds before `unretire` gives up on a changing marker. */
+const UNRETIRE_ATTEMPTS = 3;
 const DEFAULT_LIMIT = 100;
 const DEFAULT_THRESHOLD = 0.7;
 
@@ -429,25 +431,36 @@ export function createBulkPromotionService(
    * caller sends.
    */
   async function unretire(turnId: string): Promise<UnretireOutcome> {
-    const found = await deps.pool.query<{ person: boolean; reason: string | null }>(
-      `SELECT (t.user_id ${IDARIA_USER_ID_SQL}) AS person,
-              t.properties->'${PROMOTION_RETIRED_PROP}'->>'reason' AS reason
-         FROM graph_nodes t
-        WHERE t.tenant_id = $1 AND t.external_id = $2 AND t.type = 'Turn'
-          AND t.properties ? '${PROMOTION_RETIRED_PROP}'`,
-      [deps.tenantId, turnId],
-    );
-    const row = found.rows[0];
-    if (!row) return 'not_found';
-    if (!row.person) return 'no_person_owner';
-    if (row.reason === null || !LIFTABLE_RETIRED_REASONS.has(row.reason)) return 'reason_not_liftable';
-    await deps.pool.query(
-      `UPDATE graph_nodes
-          SET properties = properties - '${PROMOTION_RETIRED_PROP}'
-        WHERE tenant_id = $1 AND external_id = $2 AND type = 'Turn'`,
-      [deps.tenantId, turnId],
-    );
-    return 'unretired';
+    // #3035 — check and removal are one conditional UPDATE on the marker that
+    // was read: a promotion run may retire the turn anew (`hygiene`) between
+    // the two, and that newer marker must stay. A changed marker is read and
+    // judged again; a few rounds cover any realistic interleaving.
+    for (let attempt = 0; attempt < UNRETIRE_ATTEMPTS; attempt += 1) {
+      const found = await deps.pool.query<{ person: boolean; reason: string | null; marker: unknown }>(
+        `SELECT (t.user_id ${IDARIA_USER_ID_SQL}) AS person,
+                t.properties->'${PROMOTION_RETIRED_PROP}'->>'reason' AS reason,
+                t.properties->'${PROMOTION_RETIRED_PROP}' AS marker
+           FROM graph_nodes t
+          WHERE t.tenant_id = $1 AND t.external_id = $2 AND t.type = 'Turn'
+            AND t.properties ? '${PROMOTION_RETIRED_PROP}'`,
+        [deps.tenantId, turnId],
+      );
+      const row = found.rows[0];
+      if (!row) return 'not_found';
+      if (!row.person) return 'no_person_owner';
+      if (row.reason === null || !LIFTABLE_RETIRED_REASONS.has(row.reason)) return 'reason_not_liftable';
+      const removed = await deps.pool.query(
+        `UPDATE graph_nodes
+            SET properties = properties - '${PROMOTION_RETIRED_PROP}'
+          WHERE tenant_id = $1 AND external_id = $2 AND type = 'Turn'
+            AND properties->'${PROMOTION_RETIRED_PROP}' = $3::jsonb
+            AND properties->'${PROMOTION_RETIRED_PROP}'->>'reason' = ANY($4::text[])`,
+        [deps.tenantId, turnId, JSON.stringify(row.marker), [...LIFTABLE_RETIRED_REASONS]],
+      );
+      if ((removed.rowCount ?? 0) > 0) return 'unretired';
+    }
+    // The marker kept changing under us: leave whatever is there.
+    return 'reason_not_liftable';
   }
 
   return { preview, run, listRetired, unretire };

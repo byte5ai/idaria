@@ -84,7 +84,8 @@ unlabelled turns pass; a failed label lookup retires the turns. `GET /api/v1/adm
 …/unretire` (audit `memory.promotion_unretire` first; a failed write refuses) let an administrator lift a retirement of a turn
 whose `user_id` is a person (`409 bulk.unretire_no_person_owner` otherwise) and whose stored reason is `memory_deleted` or
 `discretion` (`409 bulk.unretire_reason_not_liftable` for `hygiene`, a missing or any other reason; the kernel checks it,
-not only the UI); a lifted `discretion` turn passes the gate again on the next run. Accepted: a turn whose own label was never stored but that
+not only the UI, and removes only the marker it checked in one conditional update, so a retirement written in between
+stays); a lifted `discretion` turn passes the gate again on the next run. Accepted: a turn whose own label was never stored but that
 read one foreign chat is treated as its own; any administrator can lift a `memory_deleted` retirement; a plugin granted
 `bulkPromotion@1` can `replace()` the service without the decorator.
 *Source: ADR 0263; ADR 0190.*
