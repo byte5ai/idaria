@@ -687,16 +687,19 @@ describe('/api/v1/admin/users router', () => {
       assert.equal(user.id, target.id);
       return user;
     }
-    before(async () => {
+    let serial = 0;
+    beforeEach(async () => {
+      setSession(adminSession());
+      serial += 1;
+      const email = `unchanged-${serial}@example.com`;
       target = await store.create({
-        email: 'unchanged@example.com',
+        email,
         provider: LOCAL_PROVIDER_ID,
-        providerUserId: 'unchanged@example.com',
+        providerUserId: email,
         displayName: 'Unchanged',
         role: 'admin',
       });
     });
-    beforeEach(() => setSession(adminSession()));
 
     it('an unchanged save of an active account writes nothing, audits nothing and unlocks nothing', async () => {
       // `{}`, the admin UI's Save (always both fields), and the status alone.
@@ -714,13 +717,14 @@ describe('/api/v1/admin/users router', () => {
       const user = await patchTarget({ display_name: 'Unchanged II', status: 'active' });
       assert.equal(user.display_name, 'Unchanged II');
       assert.deepEqual(counters(), { ...start, rows: start.rows + 1, writes: start.writes + 1 });
+      assert.deepEqual(store.patches.at(-1)?.patch, { displayName: 'Unchanged II' });
       assert.equal(audit.entries.at(-1)?.action, 'user.update');
       assert.equal(audit.entries.at(-1)?.target, `user:${target.id}`);
     });
 
     it('a real disable is one row, ends the sessions and forgets the devices', async () => {
       const start = counters();
-      const user = await patchTarget({ display_name: 'Unchanged II', status: 'disabled' });
+      const user = await patchTarget({ display_name: 'Unchanged', status: 'disabled' });
       assert.equal(user.status, 'disabled');
       assert.deepEqual(counters(), {
         ...start,
@@ -734,7 +738,8 @@ describe('/api/v1/admin/users router', () => {
     });
 
     it('an unchanged save of a disabled account moves no session version and audits nothing', async () => {
-      for (const body of [{ status: 'disabled' }, { display_name: 'Unchanged II', status: 'disabled' }]) {
+      await patchTarget({ status: 'disabled' });
+      for (const body of [{ status: 'disabled' }, { display_name: 'Unchanged', status: 'disabled' }]) {
         const start = counters();
         const user = await patchTarget(body);
         assert.equal(user.status, 'disabled');
@@ -743,6 +748,7 @@ describe('/api/v1/admin/users router', () => {
     });
 
     it('a real re-enable is one row, clears the sign-in backoff and forgets the devices', async () => {
+      await patchTarget({ status: 'disabled' });
       const start = counters();
       const user = await patchTarget({ status: 'active' });
       assert.equal(user.status, 'active');
@@ -753,7 +759,7 @@ describe('/api/v1/admin/users router', () => {
         cleared: start.cleared + 1,
         forgotten: start.forgotten + 1,
       });
-      assert.equal(clearedAccounts.at(-1), 'local:unchanged@example.com');
+      assert.equal(clearedAccounts.at(-1), `local:${target.email}`);
       assert.equal(audit.entries.at(-1)?.action, 'user.update');
     });
   });

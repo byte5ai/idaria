@@ -39,7 +39,8 @@ Where the row is the guarantee it comes first or in the same transaction: `auth.
 Elsewhere the write is best-effort and loud (logged as an error, the action stands). `PATCH /api/v1/admin/users/<id>`
 acts only on a field whose value differs from the account read at the start of the request: when none does it answers
 200 with that account and writes nothing, no `user.update` row, and runs no follow-up; a `status` the account already
-has ends no session, forgets no device and clears no sign-in backoff. Any other patch writes one `user.update` row.
+has ends no session, forgets no device and clears no sign-in backoff. Any other patch writes only the fields that
+differ and one `user.update` row.
 `GET /api/v1/admin/audit` is behind
 the session gate and readable by every signed-in user; filters `action` (exact, or prefix ending in `.`, pattern
 `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*\.?$`, at most 64 characters) and `actor_id` (uuid) are validated and bound as

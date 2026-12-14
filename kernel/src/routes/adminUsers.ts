@@ -214,20 +214,23 @@ export function createAdminUsersRouter(deps: AdminUsersDeps): Router {
     }
 
     // Decided from the row read above, so this request never takes credit for
-    // a change another request made in between.
-    if (!patchChangesUser(before, patch)) {
+    // a change another request made in between. Only the changed fields are
+    // written: a status equal to the row read is not sent, so it cannot
+    // overwrite a concurrent change without the follow-ups of a status change.
+    const changes = changedFields(before, patch);
+    if (Object.keys(changes).length === 0) {
       res.json({ user: toPublicUser(before) });
       return;
     }
-    const statusChanges = patch.status !== undefined && patch.status !== before.status;
+    const statusChanges = changes.status !== undefined;
 
     // Disabling ends the user's sessions now, not at their next renewal, and
     // moves the version so a later re-enable cannot revive an old cookie.
     // Re-enabling and renaming leave sessions alone.
-    const revokes = statusChanges && patch.status === 'disabled';
+    const revokes = changes.status === 'disabled';
     const updated = await deps.userStore.update(
       id,
-      revokes ? { ...patch, revokeSessions: true } : patch,
+      revokes ? { ...changes, revokeSessions: true } : changes,
     );
     if (!updated) {
       // Race: row vanished between findById and update.
@@ -243,7 +246,7 @@ export function createAdminUsersRouter(deps: AdminUsersDeps): Router {
     // A status change moves the account's device-cookie epoch (§10m); a
     // re-enable is also the administrator unlock of its sign-in backoff.
     if (statusChanges) forgetDevices(deps, updated);
-    if (statusChanges && patch.status === 'active') {
+    if (changes.status === 'active') {
       deps.loginLimiter?.clearAccount(loginAccountKey(updated.provider, updated.email));
     }
 
@@ -398,12 +401,14 @@ function toPublicUser(u: UserRecord): PublicUser {
   };
 }
 
-function patchChangesUser(before: UserRecord, patch: UserPatch): boolean {
-  return (
-    (patch.displayName !== undefined && patch.displayName !== before.displayName) ||
-    (patch.status !== undefined && patch.status !== before.status) ||
-    (patch.role !== undefined && patch.role !== before.role)
-  );
+function changedFields(before: UserRecord, patch: UserPatch): UserPatch {
+  const changes: UserPatch = {};
+  if (patch.displayName !== undefined && patch.displayName !== before.displayName) {
+    changes.displayName = patch.displayName;
+  }
+  if (patch.status !== undefined && patch.status !== before.status) changes.status = patch.status;
+  if (patch.role !== undefined && patch.role !== before.role) changes.role = patch.role;
+  return changes;
 }
 
 /** The fields PATCH accepts; anything else is refused, never dropped (#1314). */
