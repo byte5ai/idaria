@@ -183,3 +183,54 @@ that cannot name its tools is not gated. Any plugin requiring `canvasPublish@1` 
 resolved into a canvas sentinel in a turn; restricting `privacyRedact` means restricting it too. Accepted: updating
 the helper to 0.7.0 without installing `@idaria/canvas-publish` leaves canvas views unfilled, shown as a hint.
 *Source: ADR 0299; ADR 0413 items 1–7.*
+
+## Egress guard and `ctx.http` redirects
+
+<a id="plg-155"></a>**PLG-155** — The egress guard (`pluginEgressGuard.ts`) patches the global `fetch` and
+`node:http(s)` `request`/`get` and attributes a request by the call stack: the innermost frame that is neither
+Node's nor a kernel dependency; a frame in an installed package's directory (its code or its own `node_modules`)
+makes it that plugin's, kernel code acting for a plugin (`ctx.http`, `ctx.llm`, kernel services) stays the
+kernel's. A refusal is `PluginEgressRefusedError`, counted once per plugin, host and reason and listed at `GET
+/api/v1/admin/model-gateway`. A fault of the guard itself lets the request through. A plugin `fetch` that would
+follow redirects is followed by the guard hop by hop with `ctx.http`'s helper, every hop checked first; a caller's
+own `redirect: 'manual'` or `'error'` stands; `node:http(s)` follows none.
+*Source: ADR 0017.*
+Tested by: `test/pluginEgressGuard.test.ts`, `test/pluginEgressGuardRedirect.test.ts`
+
+## Services for system functions and channels
+
+<a id="plg-160"></a>**PLG-160** — `routinesIntegration@1` is minted per calling plugin
+(`scopedRoutinesIntegration.ts`): `captureRoutineTurn`, `beginRoutineTurn`, `publishProactiveSend`,
+`updateRoutineChatRef` and `handleRoutineAction` run only for a channel plugin that holds the routine's channel;
+`web` and `http` are nobody's. A refusal is `RoutineChannelRefusedError` (`routines.channel_not_held`) with a
+`[security-audit]` line. A holding channel plugin still states `canTargetOthers` itself.
+*Source: ADR 0409; ADR 0302.*
+Tested by: `test/scopedRoutinesIntegration.test.ts`
+
+<a id="plg-161"></a>**PLG-161** — The kernel calls its own services as `@idaria/core` (`KERNEL_CALLER_PLUGIN_ID`);
+a manifest with that id is rejected, and the Builder linter refuses it and every bundled id as a draft id (an
+installed plugin's id stays editable). A Builder preview asks per-caller services as
+`builder-preview:<draft id>` (`previewServiceCaller`), never under the draft's plugin id.
+*Source: ADR 0446.*
+Tested by: `test/kernelCallerIdReserved.test.ts`, `test/builder/manifestLinter.test.ts`
+
+## Tool names and tool results
+
+<a id="plg-163"></a>**PLG-163** — `ctx.tools.invoke('memory', …)` never reaches the registry handler. Without
+`permissions.memory` (non-empty `reads`/`writes`) it is `ToolInvokePermissionError`; with no memory store it throws
+unavailable; otherwise the kernel's `MemoryToolHandler` runs over `createPluginMemoryToolStore`, where `/memories`
+is `/memories/private/<agentSlug>/plugins/<pluginId>/` (slug per call, `default` outside a turn; the same scope
+as `ctx.memory`). Paths outside `/memories`, `..` and NUL are refused before any store call, store entries outside
+the scope throw; `/memories/agents/<pluginId>/` is a read-only fallback for slug `default` only. Stores treat the
+scope literally (`PostgresMemoryStore` escapes `%`, `_`, `\` in `LIKE`). A new native tool bound to shared state is
+routed or denied the same way before it is registered.
+*Source: ADR 0393.*
+Tested by: `test/pluginContextToolsInvokeMemory.test.ts`
+
+<a id="plg-164"></a>**PLG-164** — A native tool handler returns text or a `NativeToolResult` `{ output,
+limitSignal?, postcondition?, structured? }`; a `postcondition` reaches the run trace of both tool loops and the
+fact check; callers other than the model loop read `nativeToolResultText`. Any other value is refused on every
+dispatch path (`nativeToolDispatchText`: a fixed notice, never passed on). Known gap: on the CLI path
+(`ToolDispatchService`) no run trace exists, so a `postcondition` does not reach the fact check there.
+*Source: ADR 0014; ADR 0065.*
+Tested by: `test/nativeToolResult.test.ts`
