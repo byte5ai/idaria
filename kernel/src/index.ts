@@ -901,8 +901,9 @@ import type {
   EntityRefBus,
   KnowledgeGraph,
 } from '@idaria/plugin-api';
+import pg from 'pg';
 import type { Pool } from 'pg';
-import { scramOnlyPoolOptions } from '@idaria/knowledge-graph-neon';
+import { ScramOnlyClient, scramOnlyPoolOptions } from '@idaria/knowledge-graph-neon';
 import type {
   ChatAgent,
   ChatAgentBundle,
@@ -7351,6 +7352,16 @@ async function main(): Promise<void> {
       // LISTEN needs one server session; a transaction-mode pooler (Neon's
       // `-pooler` host) accepts the statement and never delivers.
       ...(listenUrl ? { listenConnectionString: listenUrl } : {}),
+      // #2943 / MEM-41 — the bus' own LISTEN session takes the SCRAM-only
+      // rule of every kernel pool (`IDARIA_DB_REQUIRE_SCRAM=1`).
+      createListenClient: (connectionString) => {
+        const scram = scramOnlyPoolOptions();
+        if (scram.Client === undefined) return new pg.Client({ connectionString });
+        return new ScramOnlyClient({
+          connectionString,
+          ...(scram.connectionTimeoutMillis !== undefined ? { connectionTimeoutMillis: scram.connectionTimeoutMillis } : {}),
+        });
+      },
       reconcileIntervalMs: config.CHAT_MESSAGES_RECONCILE_INTERVAL_MS,
       checkReadiness: (channelType, chatId, channelKey) =>
         sessionCapabilityHub.checkIdentity(channelType, chatId, channelKey),

@@ -1,11 +1,12 @@
 /**
  * The kernel's pools authenticate with SCRAM-SHA-256 or not at all when the
- * process requires it (`IDARIA_DB_REQUIRE_SCRAM=1`, set by the desktop shell
- * for the kernel it spawns): `scramOnlyClient.ts` in the graph package, used by
- * `createNeonPool` and by core's migration pool.
+ * process requires it (`IDARIA_DB_REQUIRE_SCRAM=1`, an administrator option,
+ * MEM-41): `scramOnlyClient.ts` in the graph package, used by
+ * `createNeonPool`, by core's migration pool and by the chat-messages reload
+ * bus' own LISTEN client.
  *
- * What this pins: on Windows the desktop's embedded Postgres listens on
- * loopback TCP. If it stops while the kernel runs, another local user's
+ * What this pins: a Postgres on loopback TCP that stops while the kernel
+ * runs leaves its port free. Then another local user's
  * process can take the port, and a stock pg client answers whatever that
  * listener asks: the kernel password in cleartext or as an MD5 hash, or a
  * session with no authentication at all, into which the kernel would send its
@@ -28,6 +29,7 @@ import {
   scramOnlyPoolOptions,
 } from '@idaria/knowledge-graph-neon';
 
+import { ReloadBus } from '../packages/harness-agent-runtime/src/registry/reloadBus.js';
 import { runCoreMigrations } from '../src/platform/coreMigrations.js';
 import { startFakePgWire, type FakeAuthScript, type FakePgWire } from './_helpers/fakePgWire.js';
 
@@ -52,7 +54,7 @@ function dsn(fake: FakePgWire, password = PASSWORD): string {
   return `postgresql://idaria_kernel:${password}@127.0.0.1:${String(fake.port)}/idaria`;
 }
 
-/** A pool the way the kernel builds one, with the desktop's requirement switched on. */
+/** A pool the way the kernel builds one, with the requirement switched on. */
 function kernelPool(fake: FakePgWire, password = PASSWORD): pg.Pool {
   const pool = new pg.Pool({
     connectionString: dsn(fake, password),
@@ -79,7 +81,7 @@ function assertNoQuery(fake: FakePgWire): void {
 const refusal = (pattern: RegExp) => (err: unknown): boolean =>
   isScramRefusal(err) && pattern.test((err as Error).message);
 
-/** Run `fn` with the process requiring SCRAM, the way the desktop starts the kernel. */
+/** Run `fn` with the process requiring SCRAM (`IDARIA_DB_REQUIRE_SCRAM=1`). */
 async function withScramRequired<T>(fn: () => Promise<T>): Promise<T> {
   const before = process.env[DB_REQUIRE_SCRAM_ENV];
   process.env[DB_REQUIRE_SCRAM_ENV] = '1';
@@ -266,6 +268,33 @@ describe("the kernel's pools take the requirement from the environment", () => {
         refusal(/without a SCRAM exchange/),
       );
     });
+    assertNoQuery(fake);
+  });
+});
+
+describe("the reload bus' own LISTEN session takes the requirement (#2943)", () => {
+  it('a bus with the SCRAM-only factory sends no password to a listener that asks for cleartext', async () => {
+    const fake = await listener({ kind: 'cleartext' });
+    const made: string[] = [];
+    const bus = new ReloadBus({
+      pool: {} as pg.Pool,
+      listenConnectionString: dsn(fake),
+      createListenClient: (connectionString) => {
+        made.push(connectionString);
+        return new ScramOnlyClient({ connectionString, connectionTimeoutMillis: 5_000 });
+      },
+      enableListen: true,
+      reconcileIntervalMs: 0,
+      reload: () => Promise.resolve(),
+      log: () => {},
+    });
+    try {
+      await assert.rejects(bus.start(), refusal(/./));
+    } finally {
+      await bus.stop();
+    }
+    assert.deepEqual(made, [dsn(fake)], 'the bus built its LISTEN client through the factory');
+    assertNoPasswordSent(fake);
     assertNoQuery(fake);
   });
 });

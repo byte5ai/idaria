@@ -76,6 +76,13 @@ export interface ReloadBusOptions {
    * transaction-mode pooler); see {@link directDatabaseUrl}.
    */
   readonly listenConnectionString?: string;
+  /**
+   * #2943 — builds the bus' own LISTEN client for `listenConnectionString`.
+   * The kernel passes one that honours its SCRAM-only rule
+   * (`IDARIA_DB_REQUIRE_SCRAM=1`, MEM-41), as its pools do; the runtime does
+   * not depend on the graph package that implements it. Absent: pg's client.
+   */
+  readonly createListenClient?: (connectionString: string) => pg.Client;
   /** Called once per coalesced trigger. Should return the diff plan that
    *  was executed (for logging). */
   /** What a notification (or the periodic reconcile) runs. The registry's
@@ -272,7 +279,7 @@ export class ReloadBus {
   private async openListenConnection(): Promise<ListenConnection> {
     const connectionString = this.options.listenConnectionString;
     if (connectionString) {
-      const own = new pg.Client({ connectionString });
+      const own = this.options.createListenClient?.(connectionString) ?? new pg.Client({ connectionString });
       await own.connect();
       return {
         on: (event: 'error' | 'notification', listener: never) => own.on(event as 'error', listener),

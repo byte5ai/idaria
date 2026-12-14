@@ -113,5 +113,6 @@ chats.audit_unavailable`). Accepted by the owner: all orphans go to one account.
 <a id="mem-41"></a>**MEM-41** — With `IDARIA_DB_REQUIRE_SCRAM=1` (an operator option; the dropped desktop app set it) every Postgres connection the
 kernel opens authenticates with SCRAM-SHA-256 or fails: the core pools, migrations, the knowledge-graph pool and
 blueprint plugin pools use `scramOnlyPoolOptions()` (`ScramOnlyClient`, refusal code `IDARIA_SCRAM_REQUIRED`, bounded
-connect timeout). Known deviation: see [#2943](https://github.com/byte5ai/idaria/issues/2943).
+connect timeout); a reload bus' own LISTEN session (`listenConnectionString`) gets its client from the kernel's
+`createListenClient` factory, `ScramOnlyClient` under the requirement.
 *Source: ADR 0153.*
