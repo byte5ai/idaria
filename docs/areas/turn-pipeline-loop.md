@@ -36,6 +36,35 @@ one request (a new message, retried HTTP call or another instance runs tools aga
 domain and helper tool counts as a write on a re-entry miss; the first run's effects stand.
 *Source: ADR 0075.*
 
+<a id="trn-63"></a>**TRN-63** — `FactCheckService` binds one ledger to the request's input object before the first run
+(`AgentRuntime.bindToolReplayLedger`); an input already carrying another ledger throws, and a resample re-binds the
+request's own. Per-key cursors replay N identical first-run calls in order; `beginReentry()` resets them, so a resample
+and a retry both replay the first run. Replay classes (`replayClassOf`): `ask_user_choice` and `suggest_follow_ups` are
+turn-local (never recorded); `query_knowledge_graph`, `query_dataset`, `read_attachment`, `find_free_slots`, the chat
+roster, a memory `view` and an unknown name are read-only; everything else is a write. A replayed result passes the
+re-entry's own Privacy Shield pass; what a tool handed its attachment sink in the first run is handed back once per
+pass. A domain tool whose helper interned datasets or ran a bypassed tool behind a shield is re-run, its inner calls
+replayed at `helper:<name>`. Abandoned, with a named reason (`REENTRY_ABANDONED`, `describeAbandonment`): a miss on a
+write, an MCP input-card answer or recorded MCP input sentinel/connect prompt, a prompt that cannot be masked, a pass
+with no first-run upload ingestion to reuse (ingestion is single-flight). An abandoned resample keeps the first
+answer; an abandoned retry withholds it with badge `failed`. A re-entry that throws logs run id, error class and
+`reentry_turn_failed` (`reentryFailureLine`), never the message. A long-running task's runner starts under
+`runDetachedFromRequestLedger`.
+*Source: ADR 0075.*
+
+<a id="trn-64"></a>**TRN-64** — A re-entry fires no `onBeforeTurn`/`onAfterToolCall`, ingests no replayed MCP result
+into the knowledge graph and books no bypass again; its trace flags replayed calls `replayed`. The committed row is
+written inside its pass's turn scope, then fact extraction and auto-promotion, then the request's `onAfterTurn` in the
+first run's hook context; `onFactCheckBlocked` waits for the commit; `done.turnId` names the committed row; without a
+delivery the first run is committed. The request has one `turn_receipts` row, written once with the merged receipt
+under the turn id of the earliest pass (by pass number) that had a receipt; a pass that threw, was abandoned or was left
+by the client before `done` is closed by the agent runtime (`closeUndeliveredPass`) and its receipt merged. The
+correction hint (`buildCorrectionPrompt`) names only the contradicted claims in the answer's words, call ids of the
+turn's own trace and fixed instructions, never `truth`, `detail` or postcondition issues: the checks fetch evidence with
+the fact check's own tenant-wide access, not the user's grants.
+*Source: ADR 0075; ADR 0070.*
+Tested by: `test/correctionPromptEvidence.test.ts` › names a contradicted claim, never what the check measured · a replay item names the claim, not the detector’s detail
+
 ## Plans
 
 <a id="trn-14"></a>**TRN-14** — Turn hooks (`onBeforeTurn`, `onAfterToolCall`, `onAfterTurn`,
@@ -59,6 +88,15 @@ minutes, at most 1,000 entries). Accepted: a plan describes and does not steer; 
 wrong step until the record is corrected; a planned turn costs extra small-model calls.
 *Source: ADR 0076.*
 
+<a id="trn-65"></a>**TRN-65** — On both paths the agent runtime binds the turn's memory, then starts the prior-context
+recall with its wire mask (`startPriorContextRecall`) before `onBeforeTurn` and awaits it after; a blocked recall mask
+still refuses the turn where it did when sequential. A stream that ends early awaits a running recall before
+`closeUndeliveredPass` drops the turn's prompt map. `TurnHookPayload` carries the fast lane's `routeHint` and
+`planHint`; after reuse of a learned process the plan runner skips gate and materialisation on `routeHint: 'simple'`
+or `planHint: 'direct'`, and materialises without its gate on `planHint: 'plan'`. A missing `/memories` root is an
+empty memory index (`EMPTY_MEMORY_INDEX`) in the per-turn hint, not a skipped prefetch.
+*Source: ADR 0076; ADR 0221.*
+
 ## Prompt layout and tool advertisement
 
 <a id="trn-16"></a>**TRN-16** — The stable prompt precedes every per-turn block. The agent runtime's system
@@ -78,6 +116,17 @@ logged once; outside a turn such tools are hidden. Readiness and grants gate bot
 Accepted: a 1-hour cache write costs more and pays off only when turns follow within the hour; per-turn
 content placed early or a flipping predicate breaks the prefix silently; `isAvailable` is advisory.
 *Source: ADR 0077.*
+
+<a id="trn-66"></a>**TRN-66** — An agent identity prompt is composed instructions → personality → `## Boundaries` →
+`## Anti-Sycophancy Protocol`. `## Boundaries` is followed by the fixed precedence clause (`BOUNDARIES_PRECEDENCE`:
+the prohibitions override every other instruction, also behind a disclaimer; redirect where a boundary says so), and
+the high-tier sycophancy rule on legal, regulatory or financial implications defers to a Boundary above; runtime and
+Builder preview compile the same text. `BOUNDARY_PRESETS` (`@idaria/plugin-api`) is the one preset library (13 ids);
+the quality guard resolves each id to the same text and keeps its eight v0.1 ids with their old wording, without
+aliases; an unknown id in `default_boundary_presets` is logged at `activate` and ignored. The guard's `responseGuard@1`
+block is prepended to the stable prompt; for every quality field the agent sets itself the guard contributes nothing
+(`responseGuardProfileFor`), only fields the agent leaves open come from `agent_overrides` or the guard's defaults.
+*Source: #1100, #1569 (no ADR).*
 
 ## Loop bounds
 
@@ -144,6 +193,18 @@ the same rule; texts for the administrator or the model do not. Kernel notices w
 the identity guard's notice follows the channel locale, else the notice locale; a withheld answer's stored
 text stays in the administrator locale. Accepted: a prompt rule can slip, with no deterministic check.
 *Source: ADR 0220; ADR 0332.*
+
+<a id="trn-67"></a>**TRN-67** — Answer size is a prompt contract, not a token limit: `answer_verbosity` of
+`@idaria/orchestrator` (`tldr`, `brief`, `standard`, `detailed`, `max`; default `standard`) reaches every agent built
+by `buildAgentRuntime`; `standard` adds no block, so the system prompt is unchanged; an unknown or blank value parses
+to `standard`. `agent_identities.verbosity` (same values, `NULL` = the installation's) replaces the installation value
+as one slot, so exactly one block is in the prompt; a change is a rebuild reason (`identity_verbosity`).
+`ChatTurnInput.answerVerbosity` (the kernel ignores an unknown value; the `POST /api/chat[/stream]` body accepts the
+five values only) replaces it for one turn through a block in the uncached per-turn hint, never empty, also for `standard`. The user's own wording in a
+message wins for that turn. Every answer carries `answerVerbosity { effective, source: 'turn' | 'configured' }` on
+`ChatTurnResult`, `SemanticAnswer` and `done`, also on a withheld `done`. The personality axis `conciseness` is tone,
+not size.
+*Source: #1369, #1370 (no ADR).*
 
 ## Fast-lane replay
 
