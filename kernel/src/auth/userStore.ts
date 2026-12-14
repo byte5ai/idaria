@@ -140,7 +140,7 @@ const USERS_IDENTITY_UNIQUE_INDEXES: ReadonlySet<string> = new Set([
  * True when `err` is Postgres' unique violation (23505) on one of the two
  * identity indexes of `users`: the account already exists for this provider.
  * A caller that checked with `findByEmail` first still gets here when a
- * concurrent create commits between its check and its INSERT (#2995). Any
+ * concurrent create commits between its check and its INSERT. Any
  * other 23505 is not this case and stays an error.
  */
 export function isUserAlreadyExistsError(err: unknown): boolean {
