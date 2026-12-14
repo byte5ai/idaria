@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-25
 - **Deciders:** idaria maintainers (recorded retroactively from the code on main; connect-time
-  guard #91, MCP OAuth guard #459, operator outbound rule #1341 / #1342, Conductor webhooks #437)
+  guard #91, MCP OAuth guard #459, administrator outbound rule #1341 / #1342, Conductor webhooks #437)
 - **Replaces:** —
 
 ## Context
@@ -26,13 +26,13 @@ Which rule applies to which outbound request, and when is the address checked?
   server and the Compose service name.
 - **C — A hostname check before the request only:** lost because two lookups give two answers,
   public for the check and `169.254.169.254` for the fetch.
-- **D — No in-process rule, rely on the deployment's network policy:** lost because the desktop app
+- **D — No in-process rule, rely on the instance's network policy:** lost because the desktop app
   and a default Compose install have none.
 
 ## Decision
 
 Chosen option: **A**, because tokens, codes and secrets must never reach an address a third party
-steered inward, while an operator's own intranet targets must keep working, and each trust class
+steered inward, while an administrator's own intranet targets must keep working, and each trust class
 gets one shared predicate.
 
 - **A URL a stranger chose** (plugin `ctx.http` in `public-web` mode, Conductor webhooks and
@@ -41,11 +41,11 @@ gets one shared predicate.
   fails closed on a lookup error and connects to exactly the address it checked. A cheaper https
   pre-check stays at these call sites for a better error; it is not what enforces the boundary.
   Endpoints from a registry catalog keep the stricter public-https rule.
-- **A URL the operator configured** (an MCP registry, a manual `http`/`sse` MCP endpoint) is
+- **A URL the administrator configured** (an MCP registry, a manual `http`/`sse` MCP endpoint) is
   refused only for the cloud metadata pivot (link-local ranges and the metadata addresses and
   hostnames); private ranges, Compose names and loopback stay allowed. It is checked on save and on
   every connect, so a row saved before the rule existed is refused there.
-- **Plugins are confined first** to their declared and operator-listed hosts, with any public host
+- **Plugins are confined first** to their declared and administrator-listed hosts, with any public host
   only for web-scanner plugins; the process-wide egress guard of
   [ADR-0017](0017-model-gateway-and-execution-contexts.md) applies the same permission to global
   network calls.
@@ -59,10 +59,10 @@ gets one shared predicate.
 - 🟢 **Good:** OAuth codes, PKCE verifiers and refresh tokens cannot be steered to an internal
   address by a rebinding name.
 - 🟢 **Good:** Intranet MCP servers and registries work without an escape hatch.
-- 🔴 **Bad (accepted residual):** The operator rule has a rebinding gap: the MCP SDK transports and
+- 🔴 **Bad (accepted residual):** The administrator rule has a rebinding gap: the MCP SDK transports and
   the registry fetch resolve the name again when they connect and expose no way to pin the checked
   address. Redirect handling there is the SDK's default, not an idaria control.
-- 🔴 **Bad (accepted residual):** The operator rule is a meaningful control only with stdio MCP
+- 🔴 **Bad (accepted residual):** The administrator rule is a meaningful control only with stdio MCP
   servers switched off; with stdio on, the same administrator can start any process anyway.
 - 🔴 **Bad (accepted residual):** Two guard modules carry separately written address-range
   predicates.

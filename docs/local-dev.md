@@ -7,7 +7,7 @@ idaria-Worktree.
 
 | Teil | Wo | Port (nur 127.0.0.1) |
 |---|---|---|
-| Kernel (Middleware, Vault im Volume) | Docker, Compose-Projekt `idaria-dev` | 8180 |
+| Kernel (Vault im Volume) | Docker, Compose-Projekt `idaria-dev` | 8180 |
 | Postgres + pgvector | Docker, gleiches Projekt | 5442 |
 | Admin-UI | `next dev` aus einem beliebigen `idaria-admin`-Worktree | 3410 |
 | Tunnel (optional, für Teams) | Microsoft Dev Tunnel mit fester URL → Pfad-Filter `tunnel-gate.mjs` | 8181 (Filter) |
@@ -33,13 +33,13 @@ nie in einem Repository. `IDARIA_DEV_HOME` verlegt das Verzeichnis.
 
 | Datei | Inhalt |
 |---|---|
-| `dev.env` | deine Einstellungen; Zeilen `IDARIA_DEV_*` steuern die Skripte, alles andere geht als Umgebung an den Kernel (wie `middleware/.env`). Vorlage: `scripts/dev-env/dev.env.example` |
+| `dev.env` | deine Einstellungen; Zeilen `IDARIA_DEV_*` steuern die Skripte, alles andere geht als Umgebung an den Kernel (wie `kernel/.env`). Vorlage: `scripts/dev-env/dev.env.example` |
 | `admin.env` | generierter lokaler Admin (`admin@idaria-dev.local` + Passwort) |
 | `runtime.env` | bei jedem `up` erzeugt, nicht bearbeiten |
 | `kernel` | zuletzt gewählte Kernel-Quelle |
 | `teams-app-id`, `teams-app/` | feste Teams-App-ID und gerendertes App-Paket |
 
-`middleware/.env` eines Worktrees wird bewusst **nicht** gelesen: Dort steht oft eine echte
+`kernel/.env` eines Worktrees wird bewusst **nicht** gelesen: Dort steht oft eine echte
 Datenbank-URL.
 
 ## Alltag
@@ -55,7 +55,7 @@ Datenbank-URL.
 | `idaria-dev scenario [--skip-odoo] [--refresh-avatars] [--only-for <slug>=<principal>] [--lead-for-everyone] [--teams]` | Szenario „Geschäftsführung mit Team“ anlegen (idempotent), siehe unten |
 | `idaria-dev scenario --sales [--check] [--crm-read-only] [--teams] …` | Szenario „Sales-Funnel-Team“ (Vertrieb + Chancenbert) anlegen, siehe „Sales-Szenario“ |
 | `idaria-dev ui <idaria-admin-worktree>` | Admin-UI per `next dev` gegen den lokalen Kernel |
-| `idaria-dev status` / `logs [middleware]` / `psql` | Zustand, Logs, SQL-Konsole zum Lesen |
+| `idaria-dev status` / `logs [kernel]` / `psql` | Zustand, Logs, SQL-Konsole zum Lesen |
 
 Die zuletzt gewählte Kernel-Quelle merkt sich das Skript; ein späteres `up` ohne `--kernel`
 nimmt sie wieder.
@@ -73,7 +73,7 @@ Worktree `next dev`, stören sie sich am gemeinsamen `.next`; dann einen eigenen
 
 ## Schwere Läufe auf diesem Rechner
 
-`npm test`, `npm run test:pg` und `npm run build` in `middleware/` teilen sich zwei Plätze über alle
+`npm test`, `npm run test:pg` und `npm run build` in `kernel/` teilen sich zwei Plätze über alle
 Worktrees (`scripts/heavy-run.mjs`, Lock-Dateien in `~/.cache/idaria-heavy-run/`). Ein dritter Lauf
 meldet „warte auf Slot“ und startet, sobald ein Platz frei ist; Plätze toter Prozesse und solche
 älter als zwei Stunden werden übernommen. In der CI (`CI=true`) gibt es keine Sperre, und der
@@ -86,7 +86,7 @@ Docker-Build ruft `npm run build:unlocked` auf (das Sperr-Skript liegt nicht im 
 
 ## Seed „Belegschaft“
 
-`scripts/dev-env/seed.mjs` legt alles über die Operator-API an (kein SQL) und ist idempotent.
+`scripts/dev-env/seed.mjs` legt alles über die Administrator-API an (kein SQL) und ist idempotent.
 Die Daten stehen oben in der Datei (`WORKFORCE`).
 
 | Agent | Rolle | Verfügbarkeit | Besonderheit |
@@ -96,12 +96,12 @@ Die Daten stehen oben in der Datei (`WORKFORCE`).
 | Jonas | Buchhaltung | Rolle `buchhaltung`, alle Kanäle | wird gefragt, fragt selbst nicht |
 | Lea | Kundenservice | alle, Teams + Telegram | |
 | Paul | Recherche | niemand | nur über Rückfragen erreichbar |
-| Runde | Facilitator | alle, Teams | Archetyp `facilitator` |
+| Runde | Moderator | alle, Teams | Blueprint `moderator` |
 | Otto | IT-Betrieb | Rolle `it`, Teams | deaktiviert |
 
 Die drei Rollen sind Gruppen (ADR 0424): der Seed legt `vertrieb`, `buchhaltung` und `it` über die
-Conductor-Rollenrouten an (`seed-roles.mjs`), je mit fiktiven Mitgliedern (`…@example.com`) und
-dem lokalen Admin aus `dev.env`. Ohne Gruppe erreicht `role:<key>` niemanden.
+Conductor-Gruppenrouten an (`seed-groups.mjs`), je mit fiktiven Mitgliedern (`…@example.com`) und
+dem lokalen Admin aus `dev.env`. Ohne Gruppe erreicht `group:<key>` niemanden.
 
 Rückfrage-Freigaben: Karen → Paul (`full`), Karen → Jonas (`aggregate`, Kontext nur `existence`),
 Mira → Jonas (`redacted`, nur Teams, 20/Tag), Mira → Paul (`full`), Lea → Karen (`redacted`,
@@ -125,14 +125,14 @@ dann über die Admin-Einstellungen.
 
 ## Szenario „Geschäftsführung mit Team“
 
-`scripts/dev-env/scenario.mjs` (`idaria-dev scenario`) legt drei Agenten über die Operator-API
+`scripts/dev-env/scenario.mjs` (`idaria-dev scenario`) legt drei Agenten über die Administrator-API
 an und ist idempotent. Die Daten stehen oben in der Datei (`SCENARIO`).
 
 | Agent | Bereich | Persönlichkeit | Odoo |
 |---|---|---|---|
 | Geschäftsführung (`geschaeftsfuehrung`) | Geschäftsführung | knapp, entscheidungsorientiert, fragt ihr Team | keins |
 | Buchhalter (`buchhalter`) | Finanzen | genau, zahlenorientiert, nennt nichts ohne Beleg | `@idaria/agent-odoo-accounting` |
-| HR (`hr`) | Personal | zugewandt, diskret bei Personaldaten | `@idaria/agent-odoo-hr`, dazu der Privacy Guard |
+| HR (`hr`) | Personal | zugewandt, diskret bei Personaldaten | `@idaria/agent-odoo-hr`, dazu der Privacy Shield |
 
 Die Geschäftsführung leitet das Team Buchhalter und HR (ADR 0384). Die Team-Zuordnung ist die
 Rückfrage-Freigabe (ADR 0387): Das Skript setzt für die beiden Kanten weder Schalter noch
@@ -163,7 +163,7 @@ serverseitig. Ohne diese Werte, oder mit `--skip-odoo`, entstehen die Agenten oh
 Der Connector lässt sich ohne Verbindung nicht installieren, und die Tool-Pakete hängen an ihm.
 Sind die Werte später da, zieht ein erneuter Lauf Installation und Freigaben nach.
 
-Das Skript gibt jeden schreibenden Operator-Aufruf nummeriert aus (`[api] 01 POST …`). Die
+Das Skript gibt jeden schreibenden Administrator-Aufruf nummeriert aus (`[api] 01 POST …`). Die
 Reihenfolge ist: Plugins installieren, dann je Agent anlegen → Identität → Plugin-Freigaben →
 Erreichbarkeit, danach die Team-Beziehung Geschäftsführung → Buchhalter, HR
 (`PUT …/agents/<leitung>/team/members/<mitglied>`), sofern der Kernel sie kennt; sonst meldet
@@ -223,7 +223,7 @@ idaria-dev status            # „tunnel …: 200“
 `https://idaria-dev-8181.<region>.devtunnels.ms`; ungenutzt verfällt er nach 30 Tagen, dann
 erneut `tunnel setup` und `azure-bot` (Endpunkt). Der Tunnel zeigt nicht auf den Kernel, sondern
 auf `scripts/dev-env/tunnel-gate.mjs` (Port 8181). Das lässt nur `/api/teams/*`,
-`/api/messages`, `/p/channel-teams/*` und `/health` durch; Operator-API und Login des lokalen
+`/api/messages`, `/p/channel-teams/*` und `/health` durch; Administrator-API und Login des lokalen
 Kernels bleiben privat, auch bei Pfad-Tricks wie `%2e%2e`.
 
 ### Tunnel am Leben halten (macOS, optional)
@@ -301,10 +301,10 @@ läuft.
 | Symptom | Ursache und Abhilfe |
 |---|---|
 | `port 8180 … is taken by another process` | anderer Dienst auf dem Port: `IDARIA_DEV_KERNEL_PORT` (bzw. `_PG_PORT`, `_UI_PORT`) in `dev.env` ändern |
-| Seed: `503 multi_orchestrator_unavailable` / `no_llm_access` | kein LLM-Key: `ANTHROPIC_API_KEY` in `dev.env`, dann `seed` erneut |
+| Seed: `503 management_layer_unavailable` / `no_llm_access` | kein LLM-Key: `ANTHROPIC_API_KEY` in `dev.env`, dann `seed` erneut |
 | Seed: `409 default_agent_base_only` | ein Agent mit Freigaben soll Instanz-Standard werden (ADR 0366); nur pro Kanal möglich |
 | Seed: Routine fehlt nach dem Turn | LLM-Antwort ohne Werkzeugaufruf; `seed` erneut oder Routine im Web-Chat mit Karen anlegen |
-| Routine pausiert: „web chat conversation 'idaria-dev-seed' no longer exists“ | der Chat, in den sie liefert, fehlt; `idaria-dev seed` legt ihn an und setzt die Routine wieder aktiv |
+| Routine pausiert: „web chat 'idaria-dev-seed' no longer exists“ | der Chat, in den sie liefert, fehlt; `idaria-dev seed` legt ihn an und setzt die Routine wieder aktiv |
 | UI-Login schlägt nach `reset` fehl | neue Datenbank, alte Sitzung: abmelden bzw. Cookies für `localhost:3410` löschen |
 | `kernel not healthy after 240s` | `idaria-dev logs middleware`; beim Worktree-Build meist ein Build- oder Migrationsfehler |
 | Teams: keine Antwort, im Log nichts | Tunnel aus (`idaria-dev status`), Endpunkt am Azure Bot falsch, oder Kernel ohne `TEAMS_PUBLIC_BASE_URL` (`up` nach Ändern von `dev.env`) |
@@ -313,7 +313,7 @@ läuft.
 | ngrok: `ERR_NGROK_121` (agent too old) | `brew upgrade --cask ngrok` |
 | Teams: `401` / `Invalid AppId passed on token` | Bot-ID/Secret im Connector passen nicht zur Azure-Bot-Ressource, oder `MICROSOFT_APP_TYPE` nicht SingleTenant: `idaria-dev up && idaria-dev teams` |
 | Teams: App-Upload abgelehnt | Sideloading im Tenant aus, oder Version nicht erhöht (`IDARIA_DEV_APP_REVISION`) |
-| Teams: Rückfrage endet mit `not_connected`, Tab-Dialog zeigt `public_path.not_granted`, Log „declares `permissions.sql` but the operator has not granted it“ | dem Plugin `@idaria/channel-teams` fehlen die Freigaben für Datenbank und `/p/channel-teams`. Eine Installation oder ein Paket-Upload erteilt sie nicht: `idaria-dev teams` holt sie nach (`ensureDeclaredGrants`), sonst Store → Plugin → Permissions. Nach jedem Plugin-Upload prüfen: `GET /api/v1/admin/runtime/installed/<id>/grants`, Feld `missing` |
+| Teams: Rückfrage endet mit `not_connected`, Tab-Dialog zeigt `public_path.not_granted`, Log „declares `permissions.sql` but the administrator has not granted it“ | dem Plugin `@idaria/channel-teams` fehlen die Freigaben für Datenbank und `/p/channel-teams`. Eine Installation oder ein Paket-Upload erteilt sie nicht: `idaria-dev teams` holt sie nach (`ensureDeclaredGrants`), sonst Store → Plugin → Permissions. Nach jedem Plugin-Upload prüfen: `GET /api/v1/admin/runtime/installed/<id>/grants`, Feld `missing` |
 | Teams: Bot antwortet „nicht verfügbar“ | Standard-Agent für `teams` fehlt oder ist nicht für dich verfügbar: `idaria-dev seed` |
 | `next dev` startet mit falscher Node-Version | Node 22 per nvm installieren (`nvm install 22`); das Skript nimmt die neueste 22.x |
 
@@ -329,12 +329,12 @@ löschen und die Azure-Ressourcen (Ressourcengruppe, App-Registrierung) im Porta
 `idaria-dev scenario --sales` legt das Sales-Funnel-Team an (ADR 0384–0390,
 0421). Es nutzt dasselbe Skript und dieselben Schalter wie das Management-Szenario
 (`--refresh-avatars`, `--only-for`, `--lead-for-everyone`, `--teams`); die Daten stehen im Objekt
-`SALES` in `scenario.mjs`. Die `[api]`-Ausgabe ist wieder der Bauplan für die Anlage auf Azure.
+`SALES` in `scenario.mjs`. Die `[api]`-Ausgabe ist wieder der Ablauf für die Anlage auf Azure.
 
 | Agent | Rolle | Plugins | Erreichbar |
 |---|---|---|---|
 | Vertrieb (`vertrieb`) | Leitung: spricht mit Menschen, plant, schreibt Nachfass-Texte; fragt jede Kunden- und Chancenfrage neu ans Team, sagt nie, was der Kollege tun würde, setzt keine Kundennamen selbst ein (Platzhalter `[Ansprechpartner]`, die Leitung sieht Antworten maskiert, ADR 0387) | keine | nur benannte Personen (lokaler Admin + `IDARIA_DEV_SCENARIO_LEAD_PEOPLE`), Teams und Web |
-| Chancenbert (`chancenbert`) | Mitglied, einziger mit CRM-Zugriff: liest Kunden und Chancen, legt Chancen an und hängt Log-Notizen an, nie ohne Vorschau, die die fragende Person bestätigt | `@idaria/agent-odoo-crm`, `@idaria/plugin-privacy-guard` (`confirmBroadReach`) | wie die Leitung |
+| Chancenbert (`chancenbert`) | Mitglied, einziger mit CRM-Zugriff: liest Kunden und Chancen, legt Chancen an und hängt Log-Notizen an, nie ohne Vorschau, die die fragende Person bestätigt | `@idaria/agent-odoo-crm`, `@idaria/plugin-privacy-shield` (`confirmBroadReach`) | wie die Leitung |
 
 Beide sind `standard`-Agenten; die Team-Kante `vertrieb → chancenbert` ist die Rückfrage-Freigabe
 (`PUT …/agents/vertrieb/team/members/chancenbert`). Odoo ist die Quelle der Wahrheit, das Memory

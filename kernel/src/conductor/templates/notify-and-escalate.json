@@ -1,0 +1,147 @@
+{
+  "id": "notify-and-escalate",
+  "version": 2,
+  "name": {
+    "en": "Notify and escalate on incident",
+    "de": "Benachrichtigen und eskalieren bei Vorfall"
+  },
+  "description": {
+    "en": "React to an incident event: a triage agent assesses it, the on-duty group is asked to acknowledge with hourly reminders, and an unacknowledged incident escalates to a second group after 4 hours. The final status is announced.",
+    "de": "Reagiert auf ein Vorfall-Event: Ein Triage-Agent bewertet es, die Bereitschaftsgruppe wird mit stündlichen Erinnerungen um Bestätigung gebeten, und ein unbestätigter Vorfall eskaliert nach 4 Stunden an eine zweite Gruppe. Der finale Status wird verkündet."
+  },
+  "useCase": {
+    "en": "escalation",
+    "de": "Eskalation"
+  },
+  "defaultSlug": "notify-and-escalate",
+  "graph": {
+    "entryStepId": "triage",
+    "steps": [
+      {
+        "id": "triage",
+        "kind": "agent",
+        "agentId": "slot:agent:triage",
+        "prompt": "An incident event arrived. Assess its impact and urgency from the event payload: {{ctx.summary}}. Produce a short triage note with a recommended first action.",
+        "position": { "x": 80, "y": 160 }
+      },
+      {
+        "id": "acknowledge",
+        "kind": "human",
+        "human": {
+          "principal": { "kind": "group", "ref": "slot:group:on-duty" },
+          "channel": "slot:channel:delivery",
+          "message": "Incident reported: {{ctx.summary}}. Triage note: {{steps.triage.text}}. Please acknowledge that you are handling it.",
+          "reminderInterval": "PT1H",
+          "deadline": "PT4H"
+        },
+        "fallbackTransitionId": "t-ack-timeout",
+        "position": { "x": 340, "y": 160 }
+      },
+      {
+        "id": "escalate",
+        "kind": "human",
+        "human": {
+          "principal": { "kind": "group", "ref": "slot:group:escalation" },
+          "channel": "slot:channel:delivery",
+          "message": "Escalation: the incident ({{ctx.summary}}) was not acknowledged by the on-duty group within 4 hours. Please take over. Triage note: {{steps.triage.text}}"
+        },
+        "position": { "x": 340, "y": 320 }
+      },
+      {
+        "id": "announce",
+        "kind": "agent",
+        "agentId": "slot:agent:notifier",
+        "prompt": "Announce the incident handling status: who acknowledged or took over the incident ({{ctx.summary}}) and what happens next.",
+        "position": { "x": 600, "y": 160 }
+      }
+    ],
+    "transitions": [
+      { "id": "t-triaged", "source": "triage", "target": "acknowledge" },
+      {
+        "id": "t-acknowledged",
+        "source": "acknowledge",
+        "target": "announce",
+        "guard": { "op": "eq", "path": "stepResult.approved", "value": true }
+      },
+      { "id": "t-ack-timeout", "source": "acknowledge", "target": "escalate" },
+      { "id": "t-escalated", "source": "escalate", "target": "announce", "guard": { "op": "always" } }
+    ],
+    "triggers": [{ "id": "trigger-incident", "kind": "event", "eventId": "slot:event:incident" }]
+  },
+  "slots": {
+    "agents": [
+      {
+        "key": "triage",
+        "label": {
+          "en": "Triage agent",
+          "de": "Triage-Agent"
+        },
+        "description": {
+          "en": "Agent that assesses the incoming incident and writes the triage note.",
+          "de": "Agent, der den eingehenden Vorfall bewertet und die Triage-Notiz schreibt."
+        }
+      },
+      {
+        "key": "notifier",
+        "label": {
+          "en": "Notifying agent",
+          "de": "Benachrichtigungs-Agent"
+        },
+        "description": {
+          "en": "Agent that announces the final incident handling status.",
+          "de": "Agent, der den finalen Bearbeitungsstatus des Vorfalls verkündet."
+        }
+      }
+    ],
+    "groups": [
+      {
+        "key": "on-duty",
+        "label": {
+          "en": "On-duty group",
+          "de": "Bereitschaftsgruppe"
+        },
+        "description": {
+          "en": "Group asked to acknowledge the incident first.",
+          "de": "Gruppe, die den Vorfall zuerst bestätigen soll."
+        }
+      },
+      {
+        "key": "escalation",
+        "label": {
+          "en": "Escalation group",
+          "de": "Eskalationsgruppe"
+        },
+        "description": {
+          "en": "Group that takes over when the on-duty group misses the 4-hour deadline.",
+          "de": "Gruppe, die übernimmt, wenn die Bereitschaftsgruppe die 4-Stunden-Frist verpasst."
+        }
+      }
+    ],
+    "events": [
+      {
+        "key": "incident",
+        "label": {
+          "en": "Incident event",
+          "de": "Vorfall-Event"
+        },
+        "description": {
+          "en": "Event id that starts a run of this workflow \u2014 pick a declared one or type the id senders will post (an inbound webhook endpoint, or POST /conductors/emit).",
+          "de": "Event-ID, die einen Lauf dieses Workflows startet \u2014 w\u00e4hle eine deklarierte oder gib die ID ein, die Sender senden werden (eingehender Webhook-Endpoint oder POST /conductors/emit)."
+        }
+      }
+    ],
+    "channels": [
+      {
+        "key": "delivery",
+        "label": {
+          "en": "Delivery channel",
+          "de": "Zustellkanal"
+        },
+        "description": {
+          "en": "Channel used to reach the on-duty and escalation groups.",
+          "de": "Kanal, über den Bereitschafts- und Eskalationsgruppe erreicht werden."
+        }
+      }
+    ]
+  }
+}

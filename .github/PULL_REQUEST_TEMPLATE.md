@@ -8,7 +8,7 @@
 
 ## Test plan
 <!-- Checklist of what you actually ran. Be specific:
-     - [ ] `npm run lint && npm run typecheck && npm run test` in middleware
+     - [ ] `npm run lint && npm run typecheck && npm run test` in kernel
      - [ ] `docker compose -f infra/docker-compose.yml up postgres` + 9 migrations
      - [ ] manual: ___                                                            -->
 

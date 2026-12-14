@@ -1,0 +1,141 @@
+/**
+ * Rollout defect D35 — an `agentTurn@2` that answers a stored message.
+ *
+ * A process reads its chat through a subscription of its own
+ * (`chatMessages@2`). The turn service looked the inbound event up
+ * only among subscriptions WITHOUT a process, so every such turn of a
+ * process-bound engine was refused ("the inbound event is not a stored
+ * message of this chat for this agent"). Nothing tested the two
+ * services together; this does, with the real hub.
+ */
+
+import { strict as assert } from 'node:assert';
+import { describe, it } from 'node:test';
+
+import type { ChatAgent, ChatTurnInput } from '@idaria/channel-sdk';
+import type { ExecutionAuthorizationService, ScopedAgentTurnRequest } from '@idaria/plugin-api';
+
+import { meterModelCalls } from '../packages/harness-usage-telemetry/src/index.js';
+import { admitModelCall } from '../packages/llm-provider-api/src/index.js';
+import { wrapModeratorAgent } from '@idaria/orchestrator/dist/moderatorAgent.js';
+import { AgentTurnBudget, AgentTurnHistory, createScopedAgentTurnService } from '../src/agents/agentTurnService.js';
+import { ChatMessageHub, type ProcessAccess } from '../src/channels/chatMessages/hub.js';
+import { createProcessChatMessagesService } from '../src/channels/chatMessages/service.js';
+import { InMemoryChatMessageStore } from '../src/channels/chatMessages/store.js';
+import { CHAT, ENGINE, MARA_KEY, messageEvent } from './_helpers/chatMessagesFixture.js';
+import { runAsEngineTurn } from './_helpers/kernelBootHandles.js';
+
+const OTHER_PLUGIN = '@acme/other-blueprint';
+
+function setup() {
+  const access = new Map<string, ProcessAccess>();
+  const hub = new ChatMessageHub({
+    store: new InMemoryChatMessageStore(),
+    resolveAgent: (slug) => (slug === 'mara' ? { id: 'id-mara', slug, blueprint: 'moderator' } : undefined),
+    identityFor: (slug) => (slug === 'mara' ? { channelKey: MARA_KEY } : undefined),
+    isBotPresent: () => Promise.resolve(true),
+    checkReadiness: () => Promise.resolve({ ready: true, installed: true, canReadAllMessages: true, canPost: true, missing: [] } as never),
+    processAccess: ({ pluginId, processId }) =>
+      Promise.resolve(access.get(`${pluginId}|${processId}`) ?? { reserved: false, everReserved: false, openScope: false }),
+    groundFor: () => Promise.resolve(undefined),
+  });
+  const grant = (processId: string, pluginId = ENGINE): void => {
+    access.set(`${pluginId}|${processId}`, { reserved: true, everReserved: true, openScope: true });
+  };
+  const turns: ChatTurnInput[] = [];
+  const inner: ChatAgent = {
+    chat: (input) => {
+      admitModelCall();
+      turns.push(input);
+      return Promise.resolve({ text: 'Noted.' });
+    },
+    chatStream: (() => undefined) as never,
+  };
+  const entry = {
+    agent: { id: 'id-mara', slug: 'mara', name: 'mara', status: 'enabled', blueprint: 'moderator' },
+    plugins: [{ pluginId: ENGINE, enabled: true }],
+    built: { bundle: { agent: wrapModeratorAgent(inner, { agentSlug: 'mara' }) } },
+  };
+  const execution = {
+    listScopes: (processId: string) =>
+      Promise.resolve([{ id: `scope-${processId}`, agentSlug: 'mara', processId, kind: 'active', state: 'open' }]),
+    authorize: (request: { scopeId: string }) =>
+      Promise.resolve({ outcome: 'authorized', authorizationId: 'auth-1', scopeId: request.scopeId, remaining: { actions: 9, modelCalls: 5 } }),
+    settle: () => Promise.resolve(),
+  } as unknown as ExecutionAuthorizationService;
+  const turnService = (callerPluginId = ENGINE) =>
+    createScopedAgentTurnService({
+      engineTurns: runAsEngineTurn,
+      getRegistry: () => ({ get: (slug: string) => (slug === 'mara' ? entry : undefined), channelTypesWithBot: () => ['teams'] }) as never,
+      callerPluginId,
+      isEngine: () => true,
+      history: new AgentTurnHistory(),
+      budget: new AgentTurnBudget(60),
+      execution: () => execution,
+      meter: meterModelCalls,
+      messages: hub,
+    });
+  const request = (processId: string, inboundEventId: string): ScopedAgentTurnRequest => ({
+    agentSlug: 'mara',
+    sessionKey: processId,
+    channelType: 'teams',
+    chatId: CHAT,
+    input: 'Option A for me.',
+    inboundEventId,
+    scopeId: `scope-${processId}`,
+    processId,
+    phase: 'active',
+    purpose: 'moderation',
+    emission: 'prose',
+    budget: { modelCalls: 5 },
+  });
+  const processes = (pluginId = ENGINE) => createProcessChatMessagesService({ hub, callerPluginId: pluginId });
+  const scope = (processId: string) => ({ agentSlug: 'mara', channelType: 'teams', chatId: CHAT, processId });
+  return { hub, grant, turns, turnService, request, processes, scope };
+}
+
+describe('D35 — agentTurn@2 answers a message a process received through its own subscription', () => {
+  it('runs the turn for an event of the process, as the author the platform stated', async () => {
+    const h = setup();
+    h.grant('f1');
+    assert.equal((await h.processes().subscribe(h.scope('f1'), { mode: 'all' })).outcome, 'subscribed');
+    await h.hub.ingest(messageEvent({ messageId: 'u1', text: 'Option A for me.' }));
+    const stored = await h.processes().getEvent(h.scope('f1'), 'u1');
+    assert.ok(stored, 'the process received the message');
+
+    const outcome = await h.turnService().runTurn(h.request('f1', stored.eventId));
+    assert.equal(outcome.outcome, 'completed', JSON.stringify(outcome));
+    assert.equal(h.turns.length, 1);
+    assert.equal(h.turns[0]?.userId, stored.author.id);
+    assert.equal(h.turns[0]?.origin?.principal?.kind, 'user');
+  });
+
+  it('refuses an event another process of the same plugin received, and one of another plugin', async () => {
+    const h = setup();
+    h.grant('f1');
+    h.grant('f2');
+    await h.processes().subscribe(h.scope('f1'), { mode: 'addressed' });
+    await h.processes().subscribe(h.scope('f2'), { mode: 'all' });
+    await h.processes().bindMessage(h.scope('f1'), { messageId: 'reminder-1' });
+    // A reply bound to F1 is stored for F1 alone.
+    await h.hub.ingest(messageEvent({ messageId: 'u2', text: 'done', replyToMessageId: 'reminder-1' }));
+    const ofF1 = await h.processes().getEvent(h.scope('f1'), 'u2');
+    assert.ok(ofF1);
+
+    const asF2 = await h.turnService().runTurn(h.request('f2', ofF1.eventId));
+    assert.equal(asF2.outcome, 'refused');
+    assert.match((asF2 as { message: string }).message, /not a stored message of this chat/);
+
+    const asOther = await h.turnService(OTHER_PLUGIN).runTurn(h.request('f1', ofF1.eventId));
+    assert.equal(asOther.outcome, 'refused');
+    assert.deepEqual(h.turns, []);
+  });
+
+  it('refuses an event id that is stored nowhere', async () => {
+    const h = setup();
+    h.grant('f1');
+    await h.processes().subscribe(h.scope('f1'), { mode: 'all' });
+    const outcome = await h.turnService().runTurn(h.request('f1', '999999'));
+    assert.equal(outcome.outcome, 'refused');
+  });
+});

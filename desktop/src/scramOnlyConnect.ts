@@ -26,7 +26,7 @@ import { Client, type ClientConfig, type Connection } from 'pg';
  * server's final SCRAM signature was checked and matched.
  *
  * The kernel's pools use the same guard
- * (`middleware/packages/harness-knowledge-graph-neon/src/scramOnlyClient.ts`);
+ * (`kernel/packages/harness-knowledge-graph-neon/src/scramOnlyClient.ts`);
  * a test keeps the two copies in step.
  */
 

@@ -1,6 +1,6 @@
 # Deterministic Agent UI — instant, LLM-free canvas from any plugin
 
-> Status: **shipped** (kernel + orchestrator), verified live 2026-06-12.
+> Status: **shipped** (kernel + agent runtime), verified live 2026-06-12.
 > Scope: a generic contract so *any* agent plugin can ship deterministic UI
 > (instant, no model turn) **or** stay data-driven and use the compose path.
 
@@ -11,7 +11,7 @@ An agent's canvas interaction splits into two fundamentally different modes:
 1. **Generative** — the model must *create* the view from data it just fetched
    or reasoned about (the variant cards, a one-off summary table). The shape is
    not known ahead of time. This is the compose/skeleton path — *the real magic
-   of idaria UI*: the orchestrator composes a skeleton, the agent fills it, the
+   of idaria UI*: the agent runtime composes a skeleton, the agent fills it, the
    model decides the layout.
 
 2. **Deterministic** — the result is **fully determined by the plugin**. A
@@ -20,14 +20,14 @@ An agent's canvas interaction splits into two fundamentally different modes:
    application layer. Routing these through an LLM turn is pure latency + cost.
 
 This contract makes mode (2) a first-class, declarative capability. An agent
-opts a tool into the deterministic fast-path; the orchestrator then dispatches
+opts a tool into the deterministic fast-lane; the agent runtime then dispatches
 that tool **directly** when a canvas action names it — no skeleton, no
-sub-agent, no model turn. Measured dispatch on the first consumer
+helper, no model turn. Measured dispatch on the first consumer
 (`x_studio_load_page`): **~4 ms**.
 
 ## How an agent declares it
 
-Two manifest flags on a capability, both autodiscovered (no operator config):
+Two manifest flags on a capability, both autodiscovered (no administrator config):
 
 ```yaml
 capabilities:
@@ -38,13 +38,13 @@ capabilities:
 
 - `canvas_output: true` → `CanvasOutputRegistry` authorises the tool's sentinel.
 - `deterministic_action: true` → `DeterministicActionRegistry` marks it
-  fast-path eligible.
+  fast-lane eligible.
 
 Both are **deny-by-default** and **declare → resolve → derive**: the plugin
-declares, the kernel resolves on (de)activation, the orchestrator derives its
-allow-set lazily per check. A tool reaches the fast-path only when it declares
-**both** (emit a surface *and* be deterministic). The orchestrator's
-`deterministic_action_tools` config field remains an operator override on top.
+declares, the kernel resolves on (de)activation, the agent runtime derives its
+allow-set lazily per check. A tool reaches the fast-lane only when it declares
+**both** (emit a surface *and* be deterministic). The agent runtime's
+`deterministic_action_tools` config field remains an administrator override on top.
 
 Data-driven agents simply omit `deterministic_action` — they keep using the
 compose path. Same plugin can mix: some tools generative, some deterministic.
@@ -58,7 +58,7 @@ A primitive carries an action, e.g. a nav button:
   action: { type: 'x_studio_load_page', payload: { page: 'drafts' }, effect: 'internal' } }
 ```
 
-When the client sends that action turn, the orchestrator's `canvasTurnStream`
+When the client sends that action turn, the agent runtime's `canvasTurnStream`
 checks, *before* the in-place/skeleton paths:
 
 ```
@@ -73,14 +73,14 @@ action.type ∈ deterministicActionTools?
 Tools live in two places, so dispatch tries both in order:
 
 1. **Native registry** (`ctx.tools.invoke`) — integration tools
-   (`dynamics_fetchxml`, …) and the orchestrator's own producer tools. Top-level.
+   (`dynamics_fetchxml`, …) and the agent runtime's own producer tools. Top-level.
 2. **`agentToolInvoker` service** (retired with #2508; the name is reserved) — originally for **agent-plugin**
-   tools, which lived *inside* the `query_<domain>` sub-agent, not the native
+   tools, which lived *inside* the `query_<domain>` helper, not the native
    registry. Since S3c (spec 2042 §5.10) there are no agent plugins: the
    service runs one tool a capability plugin registered with the kernel
    (`src/platform/pluginToolInvoker.ts`), after checking that the plugin is
    granted to the instance's default agent — **invoke-only**, it adds nothing
-   to an orchestrator's offered-tool list. `hasStream` is always `false`.
+   to an agent runtime's offered-tool list. `hasStream` is always `false`.
 
 > This two-source design is *why* the first naïve implementation failed live:
 > the unit test faked `ctx.tools.invoke` and resolved the tool; only the live
@@ -91,11 +91,11 @@ Tools live in two places, so dispatch tries both in order:
 
 | Layer | File | Role |
 |------|------|------|
-| Registry | `middleware/src/platform/deterministicActionRegistry.ts` | autodiscover `deterministic_action: true` (sibling of `canvasOutputRegistry`) |
-| Runtime | `middleware/src/plugins/toolPluginRuntime.ts` | register ids on activate (S3c; before, the retired agent runtime) |
-| Invoker | `middleware/src/platform/pluginToolInvoker.ts` | `invokePluginTool(tools, toolId, input)` runs one plugin-registered tool directly |
-| Wiring | `middleware/src/index.ts` | provide `deterministicActionRegistry` + `agentToolInvoker` services |
-| Orchestrator | `packages/idaria-ui-orchestrator/src/plugin.ts` | deterministic branch: native invoke → `agentToolInvoker` fallback |
+| Registry | `kernel/src/platform/deterministicActionRegistry.ts` | autodiscover `deterministic_action: true` (sibling of `canvasOutputRegistry`) |
+| Runtime | `kernel/src/plugins/toolPluginRuntime.ts` | register ids on activate (S3c; before, the retired agent runtime) |
+| Invoker | `kernel/src/platform/pluginToolInvoker.ts` | `invokePluginTool(tools, toolId, input)` runs one plugin-registered tool directly |
+| Wiring | `kernel/src/index.ts` | provide `deterministicActionRegistry` + `agentToolInvoker` services |
+| AgentRuntime | `packages/@idaria/ui-orchestrator/src/plugin.ts` | deterministic branch: native invoke → `agentToolInvoker` fallback |
 | Consumer | `idaria-x-studio` (`load_page`, nav shell) | first agent shipping a deterministic UI |
 
 ## Authoring a deterministic UI in a new agent (recipe)
@@ -112,7 +112,7 @@ stay on the compose path.
 
 ## Verified
 
-- Unit: orchestrator dispatches deterministic actions LLM-free; deny-by-default
+- Unit: agent runtime dispatches deterministic actions LLM-free; deny-by-default
   fall-through; **native-miss → `agentToolInvoker` fallback** (21/21).
 - Live (CDP, real authenticated socket): nav click → `tool:load_page` runs →
   `[deterministic-action] x_studio_load_page dispatched LLM-free in 4ms (no
@@ -125,4 +125,4 @@ stay on the compose path.
   full snapshot (status chips already do this; generalise for nav where only a
   sub-tree changes).
 - User-saved pages (phase 2): persist arbitrary canvas states per user; nav
-  lists them. Same fast-path, a `DraftStore`-style page store behind it.
+  lists them. Same fast-lane, a `DraftStore`-style page store behind it.

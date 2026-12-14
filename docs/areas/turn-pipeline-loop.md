@@ -2,20 +2,21 @@
 
 <!-- Part 2 of the turn-pipeline spec; see turn-pipeline.md for the list of parts. -->
 
-**Code:** `…/harness-orchestrator/src` (`toolReplayLedger.ts`, `requestTurnRecord.ts`, `turnHooks.ts`,
+**Code:** `…/harness-agent-runtime/src` (`toolReplayLedger.ts`, `requestTurnRecord.ts`, `turnHooks.ts`,
 `toolOrdering.ts`, `loopGuard.ts`, `steeringBus.ts`, `tasks/`, `answerLanguage.ts`, `fastLaneHandoff.ts`),
-`middleware/packages/harness-plugin-plan-runner`, `middleware/src/tasks/durableTaskStore.ts`
+`kernel/packages/harness-plugin-plan-runner`, `kernel/src/tasks/durableTaskStore.ts`
 **Decisions:** [ADR-0070](../adr/0070-answer-verifier-evidence-bound-verdicts-and-enforce-delivery-gate.md)
-the answer verifier, [ADR-0072](../adr/0072-chat-stream-events-done-is-authoritative.md) chat stream events
+the fact check, [ADR-0072](../adr/0072-chat-stream-events-done-is-authoritative.md) chat stream events,
+[ADR-0471](../adr/0471-an-agents-question-to-a-person-is-a-clarifying-question-in-code.md) clarifying question in code, [ADR-0478](../adr/0478-the-code-that-runs-an-agents-turns-is-the-agent-runtime.md) agent runtime in code
 
 ## Each tool call once per request
 
 <a id="trn-12"></a>**TRN-12** — A tool replay ledger is created per user request and carried on
-`turnContext.toolReplayLedger` to every seam that runs a handler (`Orchestrator.dispatchToolDeadlined`,
-`LocalSubAgent.dispatch`, `ToolDispatchService.invoke`); the first run records each outcome under (seam,
+`turnContext.toolReplayLedger` to every seam that runs a handler (`AgentRuntime.dispatchToolDeadlined`,
+`LocalHelper.dispatch`, `ToolDispatchService.invoke`); the first run records each outcome under (seam,
 tool name, stable-JSON input fingerprint), matched exactly. After `beginReentry` a recorded call returns its
 recorded outcome, a recorded exception included, without running the handler. A miss on re-entry runs only
-when the seam knows the tool is read-only (the orchestrator's own kernel reads); any other miss abandons the
+when the seam knows the tool is read-only (the agent runtime's own kernel reads); any other miss abandons the
 re-entry (`ToolReplayAbortError`) and the first answer stands. A call whose handler threw, or whose wrapper
 returned the withheld-exception notice, is not run again with identical input in the same request unless
 read-only (`refuse-repeat`), by a turn-local ledger every turn carries. The transport does not re-send a
@@ -24,21 +25,21 @@ ledger of its own. Turn hooks do not fire on a re-entry pass.
 *Source: ADR 0075.*
 
 <a id="trn-13"></a>**TRN-13** — Commit on delivery: every pass of a re-enterable request offers its
-session-log row and `onAfterTurn` answer to the ledger instead of writing them; the verifier commits the row
+session-log row and `onAfterTurn` answer to the ledger instead of writing them; the fact check commits the row
 of the pass it delivers (for a withheld answer, the pass its final verdict was about), once, with the
-entities of every pass and one merged privacy receipt row. The session log stores the raw model answer; the
+entities of every pass and one merged privacy evidence row. The session log stores the raw model answer; the
 AI disclosure is not part of the stored row. A withheld answer does not enter memory: the identity guard
 decides last, outside the turn; rows written inside the turn are reported to its gate
 (`identityGuard/answerRecordGate.ts`); a withheld answer's row loses its text while the user's message
 stays, and fact extraction runs only for a kept answer. Accepted by the maintainers: the ledger lives in one process for
 one request (a new message, retried HTTP call or another instance runs tools again); every plugin, MCP,
-domain and sub-agent tool counts as a write on a re-entry miss; the first run's effects stand.
+domain and helper tool counts as a write on a re-entry miss; the first run's effects stand.
 *Source: ADR 0075.*
 
 ## Plans
 
 <a id="trn-14"></a>**TRN-14** — Turn hooks (`onBeforeTurn`, `onAfterToolCall`, `onAfterTurn`,
-`onVerifierBlocked`) observe and never gate: a thrown hook is swallowed and logged, and the orchestrator
+`onFactCheckBlocked`) observe and never gate: a thrown hook is swallowed and logged, and the agent runtime
 defends with its own try/catch; a hook may return a `TurnAnnotation { channel, payload }` forwarded opaquely
 on the stream. Canvas turns do not fire `onBeforeTurn`. A cheap classifier decides per turn whether a plan
 is warranted and errs to no plan on failure (the fast lane's gate may supply the verdict); a matching learned
@@ -52,7 +53,7 @@ changing the live card or delaying the answer; when that pass fails, the in-turn
 <a id="trn-15"></a>**TRN-15** — A step is done for recall and resume only when its status is `done` and
 `resultSummary` holds a work tool's evidence or `PLAN_STEP_ANSWER_EVIDENCE` (`isEvidencedPlanStepDone`);
 bookkeeping tools (`memory`, `v4_render_answer`, `suggest_follow_ups`, `ask_user_choice`) never prove work
-(the orchestrator flags `toolIsBookkeeping`; a sub-agent call whose every inner call failed is
+(the agent runtime flags `toolIsBookkeeping`; a helper call whose every inner call failed is
 `toolFailed`). Plans are stored under `<agentSlug>::<sessionScope>`. Per-turn plan state is in memory (30
 minutes, at most 1,000 entries). Accepted: a plan describes and does not steer; the live card can credit the
 wrong step until the record is corrected; a planned turn costs extra small-model calls.
@@ -60,10 +61,10 @@ wrong step until the record is corrected; a planned turn costs extra small-model
 
 ## Prompt layout and tool advertisement
 
-<a id="trn-16"></a>**TRN-16** — The stable prompt precedes every per-turn block. The orchestrator's system
+<a id="trn-16"></a>**TRN-16** — The stable prompt precedes every per-turn block. The agent runtime's system
 blocks, in order: stable domain prompt (cached, with any `responseGuard@1` rules prepended inside it),
-prior context when present (cached), per-turn date header (not cached), per-turn hint such as a verifier
-correction (not cached). Known deviation: see [#2826](https://github.com/byte5ai/idaria/issues/2826). Every orchestrator breakpoint is `{ type:
+prior context when present (cached), per-turn date header (not cached), per-turn hint such as a fact-check
+correction (not cached). Known deviation: see [#2826](https://github.com/byte5ai/idaria/issues/2826). Every agent-runtime breakpoint is `{ type:
 'ephemeral', ttl: '1h' }`. Dynamic tool specs are sorted by name with a locale-pinned comparison (`'en'`),
 and the last carries the breakpoint; ordering is advertisement only (dispatch resolves by name). One spec per
 name: the survivor is the spec whose handler dispatch runs (v4, then kernel `memory`, native, kernel,
@@ -87,16 +88,16 @@ signal: at 3 repeats the model gets one steer per signature, at 5 tool use stops
 trip it. When the cap is reached, the guard stops or the wall-clock budget (`max_turn_seconds`, default 0 =
 off) is exceeded, the last request must end in text: a provider with `toolChoiceNone` keeps the tool list
 with `tool_choice: none`, others get `tools: []`; the directive rides in the per-turn hint. Accepted: an
-operator cannot lower the cap below 100; a loop that varies its input runs to the cap.
+administrator cannot lower the cap below 100; a loop that varies its input runs to the cap.
 *Source: ADR 0079.*
 
 <a id="trn-19"></a>**TRN-19** — Timeout hierarchy: MCP idle per request `IDARIA_MCP_CALL_TIMEOUT_MS` 60 s,
 MCP total `IDARIA_MCP_CALL_MAX_TOTAL_TIMEOUT_MS` 180 s, dispatch `IDARIA_TOOL_DISPATCH_TIMEOUT_MS` 240 s (0 =
 none); the outer bound must be strictly looser than the MCP worst case with retries, and
-`assertTimeoutHierarchy()` throws at boot otherwise (such a deployment does not boot). A malformed or
+`assertTimeoutHierarchy()` throws at boot otherwise (such an instance does not boot). A malformed or
 negative value is replaced by the default (with a warning only for the dispatch timeout). Known deviation:
 see [#2827](https://github.com/byte5ai/idaria/issues/2827). A call past its deadline answers the model with an `Error:` result; its late result and
-late sub-agent events are discarded. `POST /chat/steer` buffers up to 8 messages of at most 4,000
+late helper events are discarded. `POST /chat/steer` buffers up to 8 messages of at most 4,000
 characters (longer ones cut, the ninth drops the oldest) for a live streaming turn, drained at the top of
 each iteration; the bus is per process (multi-instance needs sticky sessions).
 *Source: ADR 0079.*
@@ -121,7 +122,7 @@ minutes, at most 100 per source per sweep) claims only `working` tasks without a
 stale one. The reaper force-fails a task orphaned mid-execution after 15 minutes (`LONG_RUNNING_TASK_STALE_MS`)
 and purges terminal rows after 1 hour (`LONG_RUNNING_TASK_RETAIN_MS`); a parked task has no heartbeat and
 expires only under `parkedStaleAfterMs`. Results reach the model only through `_status` in a later live turn
-(so its privacy pass applies); a task card carries no result or input; nothing pushes into a conversation.
+(so its privacy pass applies); a task card carries no result or input; nothing pushes into a chat.
 The starting turn's execution context travels with the task, and the runner executes inside it from a fresh
 root: its model calls stay the starting agent's, but the turn's deadline, abort signal and budget end with the
 turn and do not bind the runner; a task started outside an agent turn carries none. Accepted: the model must poll; orphaned work is
@@ -133,29 +134,72 @@ Postgres tasks die with the process.
 ## Answer language
 
 <a id="trn-22"></a>**TRN-22** — The agent answers in the language of the user's latest message; when it shows
-none (a name, number, link, emoji) it keeps the conversation's language; without one it uses
+none (a name, number, link, emoji) it keeps the chat's language; without one it uses
 `answer_language` of `@idaria/orchestrator` (`de`, `en`, `fr`, `es`, `it`, `nl`, `pl`; default and fallback
 `de`). The rule is fixed kernel prompt text per fallback language (`buildAnswerLanguageRule`), so one
 installation has one system prompt; tool results, documents and the prompt's language do not decide it;
 `ChatTurnInput.locale` never overrides the user's language. Other model texts that speak to the user follow
-the same rule; texts for the operator or the model do not. Kernel notices written into a turn follow
+the same rule; texts for the administrator or the model do not. Kernel notices written into a turn follow
 `turnLocale(input)` (the detected answer locale, else `ai_disclosure_locale`; composers default to German);
 the identity guard's notice follows the channel locale, else the notice locale; a withheld answer's stored
-text stays in the operator locale. Accepted: a prompt rule can slip, with no deterministic check.
+text stays in the administrator locale. Accepted: a prompt rule can slip, with no deterministic check.
 *Source: ADR 0220; ADR 0332.*
 
 ## Fast-lane replay
 
 <a id="trn-23"></a>**TRN-23** — `ChatTurnInput.fastLaneCall { tool, input, output, reason, rows?, truncated?
-}` is set only by the trusted fast-path wrapper (output shortened to 12,000 characters or replaced by an
+}` is set only by the trusted fast-lane wrapper (output shortened to 12,000 characters or replaced by an
 omission marker), never from channel input; no raw output goes into a system hint. The service's
-`ChatTriageOutcome.executed` carries the call for the post-fetch misses. `Orchestrator.fastLaneToolRound`
+`ChatTriageOutcome.executed` carries the call for the post-fetch misses. `AgentRuntime.fastLaneToolRound`
 runs in buffered and streaming turns after the user message and before the first model call: the input is
 masked leaf by leaf through the turn's prompt map, the output goes through `dispatchTool` with
 `prefetchedOutput` (guards, shield interning or bypass, error redaction, echo re-masking, ledger, labels
-apply; the handler does not run), and the call is traced as an orchestrator tool call. A data-free kernel
+apply; the handler does not run), and the call is traced as an agent-runtime tool call. A data-free kernel
 note follows: do not repeat the call; after `tool-error` a corrected retry is allowed; with zero rows say so
 or ask. The subscription CLI gets only a data-free hint and may call the tool itself. Misses before any call
 pass the very same input object. Accepted: the model sees a `tool_use` it did not emit; refs published during
-the fast lane are not in the turn's collection, so record-level verifier checks still re-query; the CLI duplicate call remains.
+the fast lane are not in the turn's collection, so record-level fact checks still re-query; the CLI duplicate call remains.
 *Source: ADR 0265; ADR 0221.*
+
+## Code names
+
+<a id="trn-42"></a>**TRN-42** — An agent's open question to a person is a pending clarifying question in code:
+`PendingClarifyingQuestion` and `pendingClarifyingQuestion` on the turn result and on `done` (channel SDK), the key
+`_pendingClarifyingQuestion` a tool result carries to raise one, `ClarifyingQuestionTool`,
+`CLARIFYING_QUESTION_TOOL_NAME`, the Builder's `ClarifyingQuestionCoordinator`, `POST
+/drafts/:id/clarifying-question/:choiceId`, codes and events `clarifying_question_*`. The model-facing tool name
+stays `ask_user_choice` (also `mcp__idaria__ask_user_choice` and the Builder's tool id): the tool offers two to four
+buttons, and a tool named for an open question would invite questions it cannot express. A tool result under the
+retired key `_pendingUserChoice` raises no card; the kernel logs it with its successor. Kept: `OutgoingChoiceCard`
+and `choice_card_*` (a rendering shape), `credential_ask`, a helper's ask. No stored data changed. Tests:
+`clarifyingQuestionVocabularyGuard.test.ts` ("frozen: the model-facing tool is still called ask_user_choice",
+"frozen: the choice card keeps its name as a rendering shape"), `retiredClarifyingQuestionKey.test.ts`.
+*Source: ADR 0471.*
+
+<a id="trn-44"></a>**TRN-44** — The code that runs one agent's turns is the agent runtime; registry, configuration
+store and core migrations are the management layer. Packages `kernel/packages/harness-agent-runtime` and
+`harness-agent-runtime-extras`; `AgentRuntime`, `buildAgentRuntime`, `AgentRuntimeRegistry` (service
+`agentRuntimeRegistry@1`), `AgentConfigStore`, `applyCoreMigrations` (ledger `_core_migrations`),
+`createChannelDispatcher`, `AgentMemoryNamespacer`; manifest domains `core.agent-runtime`,
+`core.agent-runtime-extras`, `agent-runtime.plan-runner`. `ModelRole` has `'agent'`; the usage source and the
+ToolCall `agentContext` are `'agent-runtime'`; a routine target carries `agentProfile` (`RoutineAgentProfile`), a
+run trace `agentToolCalls`. Administrator wire names: `/mcp-agents` with `{ agents }`, errors `agent_not_found`,
+`management_layer_unavailable`, `agent_runtime_failure`. Stored names move: the migrator adopts the ledger
+`_multi_orchestrator_migrations` as `_core_migrations` before it reads it and refuses when both exist in the current
+schema; `0162_agent_runtime_names.sql` moves the private memory tree ([MEM-42](memory.md#mem-42)); the knowledge
+graph's `token_usage.source`, `agentContext` values and memory paths in node properties are rewritten by a step of
+the knowledge-graph plugin that is safe for large graphs; routines `0016_routine_target_agent_profile.sql` and
+`0017_routine_run_trace_agent_names.sql` rename the keys in stored targets and run traces; the kernel-seeded config
+keys `orchestrator_model|max_tokens|model_routing` become `model|max_tokens|model_routing` before activation (new
+key wins). Refused by name: `ORCHESTRATOR_MODEL`, `ORCHESTRATOR_MAX_TOKENS`, `ORCHESTRATOR_MODEL_ROUTING` (now
+`AGENT_RUNTIME_*`) and `MULTI_ORCH_MIGRATIONS_DIR` (now `CORE_MIGRATIONS_DIR`) stop `loadConfig`
+(`src/retiredAgentRuntimeEnv.ts`); an old config key blocks the runtime's activation (`config_key_retired`,
+[PLG-134](plugin-platform-services.md#plg-134)). Frozen: the plugin ids and npm names `@idaria/orchestrator`,
+`@idaria/orchestrator-extras`, `@idaria/ui-orchestrator` and the vault scopes keyed by them (installed records,
+secrets and manifests of other repositories key on them); migration file `0001_multi_orchestrator.sql` and the
+relation `multi_orchestrator_settings` in `kernelSqlRelations.ts`. The render-note reader accepts any prefix, so
+notes stored before are still stripped. Accepted: no rollback. Tests: `agentRuntimeVocabularyGuard.test.ts` ("the
+agent runtime: plugin id, npm name, and the constants the kernel keys stored data by", "the directories around the
+frozen ids are renamed: the id is all that is left of the word"), `agentRuntimeRetiredNames.test.ts`,
+`agentRuntimeConfigKeyMove.test.ts`, `agentRuntimeRenameMigration.pg.test.ts`, `migratorConcurrentBoot.test.ts`.
+*Source: ADR 0478.*

@@ -2,21 +2,21 @@
 
 <!-- Part 8 of the privacy spec; see privacy.md for the parts and the "Tested by" form. -->
 
-**Code:** `…/harness-orchestrator/src/{uploadIngest,attachmentReaderFactory}.ts`, `…/harness-channel-sdk/src/attachmentsInfo.ts`,
-`middleware/src/routes/operatorAgents.ts`; the Odoo rules in `byte5ai/idaria-integration-odoo` (`src/hrServiceAccess.ts`,
+**Code:** `…/harness-agent-runtime/src/{uploadIngest,attachmentReaderFactory}.ts`, `…/harness-channel-sdk/src/attachmentsInfo.ts`,
+`kernel/src/routes/adminAgents.ts`; the Odoo rules in `byte5ai/idaria-integration-odoo` (`src/hrServiceAccess.ts`,
 `src/accountingExclusions.ts`, `src/requestPolicy.ts`, `src/odooEntitySync.ts`), whose tests are the evidence
 
 ## Upload ingest
 
-<a id="prv-31"></a>**PRV-31** — `agents.upload_ingest` (`on` default | `off`) is an orchestrator setting for every
-archetype, read and written at `GET`/`PUT /api/v1/operator/agents/:slug/upload-ingest` with its own revision resource;
+<a id="prv-31"></a>**PRV-31** — `agents.upload_ingest` (`on` default | `off`) is an agent runtime setting for every
+blueprint, read and written at `GET`/`PUT /api/v1/admin/agents/:slug/upload-ingest` with its own revision resource;
 a change is audited `agent.upload_ingest_change` with a `[security-audit]` line. The decision fails closed: `on` only
 without a database; else the stored value; `off` when the read fails, finds no live row or an unknown value, or a chat
 agent lost its decider (logged); GET reports anything but `on` as `off`. A turn decides once when its message arrives and
 records it; everything later in the turn (`turnUploads@1` included, a routine's direct `runTurn`, a public MCP tool call)
 follows the record. "The agent" is the kernel's turn agent; when a lead hands a turn to a member, `off` holds when either
 has it; a consulted agent gets text, never the file. The decision is made outside everything that reads the message
-(fast lane, decision model, verifier, identity guard, helpers, runtime). With `off`: no content reaches any model (no
+(fast lane, decision model, fact check, identity guard, helpers, runtime). With `off`: no content reaches any model (no
 vision block, extracted text, transcription, OCR, dataset import or not-ingested note), on every channel and model, for
 the turn and later ones; `read_attachment` and `transcribe_recording` are not offered and refuse every key with the
 kernel's fixed sentence; every other kernel reader by key or URL reads nothing (`render_diagram` renders without its
@@ -24,7 +24,7 @@ logo). Known deviation: see [#2864](https://github.com/byte5ai/idaria/issues/286
 <size>]` (an invalid type reads `unknown type`, no size `size unknown`; never name, key or link); every block of the
 `[attachments-info]` builder's shape is cut at the turn's entry, before anything reads or stores the message, also in
 `priorTurns`, and files are never read out of text. Known deviation: see [#2865](https://github.com/byte5ai/idaria/issues/2865). The system-prompt rules about the
-block and about copying `storage_key`/`signed_url` into memory are left out; the verifier's hint names the placeholder
+block and about copying `storage_key`/`signed_url` into memory are left out; the fact check's hint names the placeholder
 lines. The binding stays, marked "withheld from models", and every kernel reader for a model refuses a marked upload,
 whichever agent asks; a plugin still reads it through `turnUploads@1`; an upload without a binding (inline bytes, URL
 only) gives no content and a placeholder and is not available there. The kernel replaces exact occurrences of the turn's
@@ -33,7 +33,7 @@ NFC/NFD; a name of an earlier message handed out this turn becomes `[file]`), th
 gets the kernel's instruction that the agent cannot see file content and must not guess it. The turn record states how
 many uploads were withheld. Not covered: what the person types; images in MCP results; what a plugin does with bytes;
 what was ingested while `on`; a workflow carrying a name or link. It is not a shield mode: the shield's posture and the
-org clamp (`IDARIA_PRIVACY_FORCE_GUARDED`) never move it, and it does not change how the shield treats the rest of the
+org clamp (`IDARIA_PRIVACY_FORCE_SHIELDED`) never move it, and it does not change how the shield treats the rest of the
 turn. An exported agent template carries it (`upload_ingest: off`; `on` is the default and left out). Accepted by the owner: such an
 agent cannot help with a file, transcribe or import tables; content a channel derives itself is covered only by the
 channel reading the setting; a file name in a plugin's result is kept out by a rule and a net.
@@ -41,9 +41,9 @@ channel reading the setting; a file name in a plugin's result is kept out by a r
 Tested by: `test/agentUploadIngest.pg.test.ts` › defaults on, switches off, survives an unrelated patch, refuses other values · the live read has no answer for an unknown or deleted agent · a binding is marked withheld from models, and the mark is read back
 Tested by: `test/uploadIngest.test.ts` › the decider: on without a database, the stored value, off when the read fails or finds nothing · off: the turn runs on the withheld input, with the decision recorded · a member's turn inside a lead's off turn stays off, without a second placeholder · binds and marks on an off turn; reads nothing there; the mark refuses every later model read · read_attachment and transcribe_recording answer the fixed sentence on an off turn, for every key · the placeholder names type and size, never name, key or link · a media type that is not one is not quoted in the placeholder · a file in both lists is one placeholder · builds the input of a turn with ingest off · removes the block only when it names files the adapter stated · off: a block in the message is cut by its shape, also without stated files · a file name that contains `· storage_key=` does not keep the block · a storage key with spaces (web chat) still removes the block · every off turn gets the instruction as kernel prose, also without files
 Tested by: `test/uploadIngestRest.test.ts` › a chat agent that lost the decider answers off, logged · runs under the agent’s decision: the instruction, recorded off · off: transcribe_recording refuses a call that is no turn, for every key · an off turn reads no upload by key, also a live binding of its own room · the diagram renders without the logo instead of asking for a new upload · every block of the builder’s shape is cut, not only the last · a line break in a file name cannot forge a line of the block · points at the placeholder lines, not at a block · replaces exact names by their placeholder number, also JSON-escaped · a name shorter than three characters is not replaced; a longer name wins over one it contains · replaces whole names only · matches case-insensitively and in URL-encoded and NFC/NFD forms · masks a file of an earlier message a kernel service handed out on this turn as [file] · applies only on a turn that keeps uploads from its model, with that turn’s names · masks a name in the text of a thrown tool error too · passes on and off, answers off for anything else and for a failing read
-Tested by: `test/operatorAgentsRouter.test.ts` › ADR-0433: the upload ingest setting reads as a turn does and writes the column
-Tested by: `test/publicMcp/publicMcpSubAgentPrivacy.test.ts` › ADR-0433 — a call for an agent with upload_ingest off runs under that decision
-Tested by: `test/orchestrator/uploadIngestTurn.test.ts` › carries the placeholder and the instruction, and nothing of the files
+Tested by: `test/adminAgentsRouter.test.ts` › ADR-0433: the upload ingest setting reads as a turn does and writes the column
+Tested by: `test/publicMcp/publicMcpHelperPrivacy.test.ts` › ADR-0433 — a call for an agent with upload_ingest off runs under that decision
+Tested by: `test/agentRuntime/uploadIngestTurn.test.ts` › carries the placeholder and the instruction, and nothing of the files
 Tested by: `test/kernelBuiltRefusal.test.ts` › wrapChatAgentWithUploadIngest: the wrapper refuses its turn before anything is decided
 Tested by: `test/turnUploadStore.pg.test.ts` › ADR-0433: an upload withheld from models is still the plugin’s to read
 Tested by: `test/turnUploadsService.test.ts` › reads as usual in a turn that keeps uploads from the model · the name net knows what turnUploads@1 handed out
@@ -54,7 +54,7 @@ Tested by: none for the consulted agent, the CLI loopback refusal, the run-trace
 ## The Odoo personnel line
 
 <a id="prv-32"></a>**PRV-32** — These rules bind `byte5ai/idaria-integration-odoo`; the kernel contract does not change and
-the kernel relies on them in one place (its verifier reads HR records only through `odoo_hr_execute` with `hr.records`,
+the kernel relies on them in one place (its fact check reads HR records only through `odoo_hr_execute` with `hr.records`,
 [TRN-36](turn-pipeline-origin.md#trn-36)). Personnel data (HR models, payroll) is served only by `@idaria/agent-odoo-hr`
 behind the access scope `hr.records`; the generic read tools, the accounting and CRM toolkits and the entity sync serve
 none; `odoo.client` is the full client for that plugin only and a read-only facade for every other plugin and the kernel,

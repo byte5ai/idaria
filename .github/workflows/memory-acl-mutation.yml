@@ -2,7 +2,7 @@
 #
 # Stryker mutates the files that hold only memory access rules and runs the
 # in-memory memory-access suites against every mutant
-# (middleware/scripts/mutation/stryker.memory-acl.config.mjs). A surviving
+# (kernel/scripts/mutation/stryker.memory-acl.config.mjs). A surviving
 # mutant is an access rule no test checks. Too slow for every PR (one build,
 # then one suite run per mutant), so it runs weekly and on demand. No tokens,
 # no database. The hand-run proof over the Neon SQL and the in-memory graph is
@@ -42,7 +42,7 @@ jobs:
     timeout-minutes: 120
     defaults:
       run:
-        working-directory: middleware
+        working-directory: kernel
     steps:
       - uses: actions/checkout@v7
 
@@ -50,9 +50,9 @@ jobs:
         with:
           node-version: '22'
           cache: 'npm'
-          cache-dependency-path: middleware/package-lock.json
+          cache-dependency-path: kernel/package-lock.json
 
-      - name: npm ci (middleware + workspaces)
+      - name: npm ci (kernel + workspaces)
         run: npm ci --include=optional --no-audit --no-fund
 
       # Mirrors ci.yml: the lockfile has no linux-x64 sharp entry.
@@ -73,5 +73,5 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: memory-acl-mutation-report
-          path: middleware/reports/mutation/
+          path: kernel/reports/mutation/
           if-no-files-found: ignore

@@ -1,6 +1,6 @@
 # PR + main-branch quality gate.
 #
-# Runs lint + typecheck + test on middleware and desktop, plus a schema smoke
+# Runs lint + typecheck + test on kernel and desktop, plus a schema smoke
 # that applies every migration in the repo against a real pgvector
 # container. Audit enforces a high-severity ceiling so a CVE-bumping
 # dep can't slip in unnoticed.
@@ -203,7 +203,7 @@ jobs:
           docker history --no-trunc idaria-web-ui:ci-${{ github.sha }} | head -10
 
   # ------------------------------------------------------------------
-  # Middleware: lint + typecheck + node:test against tsx (ADR 0375).
+  # Kernel: lint + typecheck + node:test against tsx (ADR 0375).
   #
   # Four jobs side by side instead of one: `middleware-checks` (build, lint,
   # typecheck and the gates), `middleware-unit` (the unit suite in three
@@ -222,7 +222,7 @@ jobs:
     timeout-minutes: 20
     defaults:
       run:
-        working-directory: middleware
+        working-directory: kernel
     steps:
       - uses: actions/checkout@v7
         with:
@@ -230,7 +230,7 @@ jobs:
           # version rule below (ADR 0405).
           fetch-depth: 2
 
-      - uses: ./.github/actions/middleware-setup
+      - uses: ./.github/actions/kernel-setup
 
       - name: Orb resume regression
         run: node --test ../.agents/resume.test.mjs
@@ -262,7 +262,7 @@ jobs:
       - name: Manifest i18n (in-tree manifests are {en, de})
         run: npm run manifest:i18n:check
 
-      # Epic #470 C8 / ADR 0066 — middleware/assets/plugin-ui/plugin-ui.css is
+      # Epic #470 C8 / ADR 0066 — kernel/assets/plugin-ui/plugin-ui.css is
       # generated from assets/plugin-ui/src/ (frozen Lume tokens, Tailwind
       # bridge, vocabulary) and committed so the runtime image needs no Tailwind
       # toolchain. Regenerate and diff so an edit that was not regenerated fails
@@ -277,11 +277,11 @@ jobs:
       # The check FAILS on an empty evaluation, so a broken fixture load can
       # never report green (the #640 permanently-green-no-op failure mode).
       - name: Prompt-PII C0 eval gate (per-locale floors)
-        run: npx tsx packages/harness-plugin-privacy-guard/src/validation/promptDetectorEval.ts --check
+        run: npx tsx packages/harness-plugin-privacy-shield/src/validation/promptDetectorEval.ts --check
 
       # #764 — the workspace packages carry their own test suites, and until
       # this step NO workflow ran them: `npm run test` above globs only
-      # `middleware/test/**`. That was found the expensive way — #759 broke two
+      # `kernel/test/**`. That was found the expensive way — #759 broke two
       # conductor-core tests (a fixture warning plus a published-schema drift
       # that would make consumers REJECT valid graphs) while every required
       # check stayed green; a reviewer caught it by hand.
@@ -370,7 +370,7 @@ jobs:
       # chunking, span merging, request validation, the dual-stack bind, and
       # the startup selftest's rejection logic all run in milliseconds.
       - name: Test — PII-detector sidecar (python unittest)
-        working-directory: middleware
+        working-directory: kernel
         run: python3 -m unittest sidecars/pii-detector/test_server.py -v
 
       # The step below runs only `*.pg.test.ts`, and `npm run test` sets no
@@ -396,11 +396,11 @@ jobs:
         shard: [1, 2, 3]
     defaults:
       run:
-        working-directory: middleware
+        working-directory: kernel
     steps:
       - uses: actions/checkout@v7
 
-      - uses: ./.github/actions/middleware-setup
+      - uses: ./.github/actions/kernel-setup
 
       # Non-Postgres suites, run in parallel as before. No pg DSN is set for
       # this step, so the *.pg.test.ts files probe the unreachable default
@@ -461,7 +461,7 @@ jobs:
         shard: [1, 2]
     defaults:
       run:
-        working-directory: middleware
+        working-directory: kernel
     # Postgres for the *.pg.test.ts suites. Without this the whole
     # Postgres-backed layer (migration backfills, embedding-gate suites,
     # job/webhook/memory stores, ~25 files) self-skips on an unreachable
@@ -485,7 +485,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: ./.github/actions/middleware-setup
+      - uses: ./.github/actions/kernel-setup
 
       # Anti-silent-skip guard (#565). The pg suites self-skip when the DB
       # is unreachable, so a broken/renamed service would once again pass
@@ -583,7 +583,7 @@ jobs:
   # ------------------------------------------------------------------
   # The required check `middleware (lint + typecheck + test)`. It runs unless
   # `scope` said `full=false` (ADR 0369) and is green only when every
-  # middleware job above succeeded: a failed, cancelled or skipped one is red
+  # kernel job above succeeded: a failed, cancelled or skipped one is red
   # here, so a job that never ran cannot pass as a skipped required check.
   # ------------------------------------------------------------------
   middleware:
@@ -593,7 +593,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Every middleware job succeeded
+      - name: Every kernel job succeeded
         env:
           CHECKS: ${{ needs.middleware-checks.result }}
           UNIT: ${{ needs.middleware-unit.result }}
@@ -601,7 +601,7 @@ jobs:
         run: |
           echo "checks=$CHECKS unit=$UNIT postgres=$PG"
           if [ "$CHECKS" != success ] || [ "$UNIT" != success ] || [ "$PG" != success ]; then
-            echo "::error::a middleware job did not succeed: checks=$CHECKS unit=$UNIT postgres=$PG"
+            echo "::error::a kernel job did not succeed: checks=$CHECKS unit=$UNIT postgres=$PG"
             exit 1
           fi
 
@@ -627,9 +627,9 @@ jobs:
           # d5bb0b61), i.e. 78 tests of slack; #1077 adds 6 (usageDashboard
           # 4, cliTurnBudgetRegistry 2). Re-pinned to the measured total.
           # 365 → 372 with #778 S1 (7 credential-ask askability/owner tests).
-          # 372 → 409 with the session, setup, sign-in and verifier hardening
+          # 372 → 409 with the session, setup, sign-in and fact check hardening
           # (#1262, #1263, #1267: session-version migration, first-admin race,
-          # sign-in account fold, verifier verdict reason); measured ran=409.
+          # sign-in account fold, fact check verdict reason); measured ran=409.
           # 409 → 411 with the API-key run-trace readback (apiKeyRunTrace.pg,
           # 2 tests); measured ran=411.
           # 411 → 414 with the enforce-strict graph-tool view on Neon
@@ -640,14 +640,14 @@ jobs:
           # receiptChainOrder.pg, 2 tests).
           # 423 → 427 with the agent kind constraints (#2060, agentKind.pg,
           # 4 tests).
-          # 427 → 433 with stored conversation messages (#2043,
-          # conversationMessages.pg, 6 tests).
+          # 427 → 433 with stored chat messages (#2043,
+          # chatMessages.pg, 6 tests).
           # 433 → 434 with the agent language column (#2043,
           # agentIdentityStore.pg, 1 test).
-          # 434 → 444 with the facilitator kernel contract suite (#2068,
-          # facilitatorContract.pg, 10 tests).
+          # 434 → 444 with the moderator kernel contract suite (#2068,
+          # moderatorContract.pg, 10 tests).
           # 444 → 447 with the kernel-side end of subscriptions and NOTIFY
-          # (facilitatorContract.pg, 3 tests).
+          # (moderatorContract.pg, 3 tests).
           # 448 → 721: main had drifted to ran=694 (CI run on 7c4a3fc), 246
           # tests of slack; the Postgres legs moved into *.pg.test.ts files
           # (memoryPurgeKg, kgWalkSubgraph, scratchPromotionReaper,
@@ -723,7 +723,7 @@ jobs:
           # declarations in migration 0149 and the purge's plugin layer)
           # 978 → 983: ADR 0426 review — +3 pluginPersonDataPurge.pg.test.ts
           # (refused shapes, failed count, busy lock), +2
-          # pluginPersonDataArchetype.pg.test.ts (own schema, non-superuser kernel)
+          # pluginPersonDataBlueprint.pg.test.ts (own schema, non-superuser kernel)
           # 983 → 986: ADR 0426 K5 — +2 pluginDataPurge.pg.test.ts (a stored
           # declaration is evidence e; the purge deletes the declaration rows),
           # +1 pluginPersonDataPurge.pg.test.ts (D6 from ADR 0425 evidence b)
@@ -764,7 +764,7 @@ jobs:
   # Node 24, unlike the other jobs: this code runs in Electron's main process
   # on Electron's embedded Node (24 since Electron 44), and the desktop's
   # @types/node follows that Node. The kernel's suite stays on Node 22 in the
-  # middleware job (docs/security-architecture.md §4a).
+  # kernel job (docs/security-architecture.md §4a).
   # ------------------------------------------------------------------
   desktop:
     name: desktop (typecheck + test)
@@ -791,7 +791,7 @@ jobs:
         run: npm run typecheck
 
       # The build tsconfig has rootDir: src and emits to dist/, so it cannot
-      # also cover test/. A separate config does, the way middleware/test does,
+      # also cover test/. A separate config does, the way kernel/test does,
       # otherwise a test that type-lies still passes CI.
       - name: Typecheck (test tree)
         run: npm run typecheck:test
@@ -836,39 +836,39 @@ jobs:
       # migration convention. Newline-separated so the shell loop can
       # iterate cleanly.
       #
-      # `middleware/migrations` is the core runtime domain — the shared
+      # `kernel/migrations` is the core runtime domain — the shared
       # schema for the main app's features. It is self-contained: no
       # cross-domain FKs and no extension dependencies, so its position
       # in this list is not load-bearing.
       #
       # Every series a runtime migrator applies is listed here (2026-09-29).
-      # `middleware/src/conductor/migrations` (`_conductor_migrations` ledger)
+      # `kernel/src/conductor/migrations` (`_conductor_migrations` ledger)
       # and `harness-memory-postgres/src/migrations` (`_memory_migrations`)
       # are self-contained: no cross-domain FKs, no extensions.
       #
-      # `middleware/src/services/graph/migrations` is deliberately NOT listed:
+      # `kernel/src/services/graph/migrations` is deliberately NOT listed:
       # no runtime migrator reads it (graph migrations live in the
       # knowledge-graph-neon series), so applying it here would turn a file
       # nobody runs in production green. The step below instead fails if that
       # directory holds anything but its four byte-identical copies of neon
       # 0002/0004/0012/0013 (handoff §13 tracks deleting it).
       MIGRATION_DOMAINS: |
-        middleware/migrations
-        middleware/src/conductor/migrations
-        middleware/packages/harness-knowledge-graph-neon/src/migrations
-        middleware/packages/harness-memory-postgres/src/migrations
-        middleware/src/auth/migrations
-        middleware/src/plugins/routines/migrations
-        middleware/src/profileSnapshots/migrations
-        middleware/src/profileStorage/migrations
+        kernel/migrations
+        kernel/src/conductor/migrations
+        kernel/packages/harness-knowledge-graph-neon/src/migrations
+        kernel/packages/harness-memory-postgres/src/migrations
+        kernel/src/auth/migrations
+        kernel/src/plugins/routines/migrations
+        kernel/src/profileSnapshots/migrations
+        kernel/src/profileStorage/migrations
     steps:
       - uses: actions/checkout@v7
 
       - name: Inert legacy graph migrations stay inert
         run: |
           set -euo pipefail
-          legacy=middleware/src/services/graph/migrations
-          neon=middleware/packages/harness-knowledge-graph-neon/src/migrations
+          legacy=kernel/src/services/graph/migrations
+          neon=kernel/packages/harness-knowledge-graph-neon/src/migrations
           for f in "$legacy"/*.sql; do
             match=""
             for g in "$neon"/*.sql; do
@@ -910,7 +910,7 @@ jobs:
           set -euo pipefail
           while IFS= read -r dir; do
             [ -z "$dir" ] && continue
-            skip=$(node middleware/scripts/migration-reapply-skips.mjs "$dir")
+            skip=$(node kernel/scripts/migration-reapply-skips.mjs "$dir")
             for f in "$dir"/*.sql; do
               if [ -n "$skip" ] && grep -qxF "$f" <<< "$skip"; then
                 echo "- skipped (a later migration renamed its columns): $(basename "$f")"
@@ -929,7 +929,7 @@ jobs:
   # transitive deps.
   #
   # The matrix names every directory git tracks with its own package.json
-  # AND package-lock.json (desktop, middleware); a step before the
+  # AND package-lock.json (desktop, kernel); a step before the
   # audit fails every leg when one is missing. A new package directory also
   # needs an npm block in .github/dependabot.yml and its
   # `audit (high+critical block) (<dir>)` context among main's required
@@ -946,13 +946,17 @@ jobs:
   # Electron 42 the binary is fetched on first run, not in postinstall.
   # ------------------------------------------------------------------
   audit:
-    name: audit (high+critical block)
+    # The kernel leg keeps the check name it had while the folder was called
+    # middleware: `audit (high+critical block) (middleware)` is a required
+    # status check (ADR 0479). A name with a matrix expression is used as
+    # written, so nothing is appended to it.
+    name: audit (high+critical block) (${{ matrix.workspace == 'kernel' && 'middleware' || matrix.workspace }})
     # A matrix job skipped as a whole never reports its legs, and the two legs
     # are required checks. So the job always runs and its steps are gated.
     needs: [scope, admin-ui-pin]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    # 5 minutes was too tight for the middleware workspace. A `timeout-minutes`
+    # 5 minutes was too tight for the kernel workspace. A `timeout-minutes`
     # kill is reported as "cancelled", not "failure" — so it read as the upstream
     # registry outage the step comment below genuinely describes, and every
     # re-run looked like the reasonable response. It was the budget: five
@@ -966,7 +970,7 @@ jobs:
       matrix:
         # The operator UI (formerly the web-ui leg) is audited in its own
         # repository, byte5ai/idaria-admin.
-        workspace: [middleware, desktop]
+        workspace: [kernel, desktop]
     defaults:
       run:
         working-directory: ${{ matrix.workspace }}

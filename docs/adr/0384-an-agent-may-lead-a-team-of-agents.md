@@ -7,7 +7,7 @@
 
 ## Context
 
-Operators want management with an accountant around it, shown in the org chart. Agents are peers
+Administrators want management with an accountant around it, shown in the org chart. Agents are peers
 ([ADR-0012](0012-agents-are-virtual-employees.md)), and an asked agent used only what the asker
 holds, so management had to hold the ERP itself. The owner: rights sit on the agent that needs
 them; the assignment gives access. What does a team permit without becoming a data back door?

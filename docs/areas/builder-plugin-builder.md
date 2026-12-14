@@ -2,8 +2,8 @@
 
 <!-- Part 2 of the builder spec; see builder.md for the list of parts. -->
 
-**Code:** `middleware/src/plugins/builder`, `middleware/src/routes/builder*.ts`,
-`middleware/assets/boilerplate/{integration,tool}`
+**Code:** `kernel/src/plugins/builder`, `kernel/src/routes/builder*.ts`,
+`kernel/assets/boilerplate/{integration,tool}`
 **Decisions:** [ADR-0014](../adr/0014-plugins-are-only-the-delivery-form.md) plugins are only the
 delivery form, [ADR-0411](../adr/0411-plugins-run-in-the-kernel-process-until-the-hub-opens-to-third-parties.md)
 plugins run in the kernel process
@@ -11,14 +11,14 @@ plugins run in the kernel process
 ## Specs, slots and templates
 
 <a id="bld-18"></a>**BLD-18** — A draft is data: an `AgentSpec` (Zod, JSON) and a map of slots; the model
-changes them only through `patch_spec` (RFC 6902 add, replace, remove) and `fill_slot`, the operator's editor
+changes them only through `patch_spec` (RFC 6902 add, replace, remove) and `fill_slot`, the administrator's editor
 writes the same two fields, and both emit on one `SpecEventBus`. Templates live in
-`middleware/assets/boilerplate/<id>/` with a `template.yaml` (`slots[]`, `placeholders`, `skip_files`), the
+`kernel/assets/boilerplate/<id>/` with a `template.yaml` (`slots[]`, `placeholders`, `skip_files`), the
 id equal to the directory, registered at boot; today `integration` and `tool`. The model writes only regions
 `template.yaml` declares as slots; `registerTools.ts`, `index.ts`, `types.ts`, `tsconfig.json` and
 `scripts/build-zip.mjs` have none. Known deviation: see [#2817](https://github.com/byte5ai/idaria/issues/2817). `template` picks the layout, `kind`
-the manifest kind (unset: `integration` when it reaches an external system with credentials, else `tool`);
-only `integration` and `tool` are allowed and `RETIRED_SPEC_KEYS` (`skill`, `persona`, `quality`) are
+the manifest kind (unset: `integration` when it reaches an external system with secrets, else `tool`);
+only `integration` and `tool` are allowed and `RETIRED_SPEC_KEYS` (`skill`, `persona`, `personality`, `quality`) are
 stripped; the Builder makes capability plugins only. The boilerplate `CLAUDE.md` is appended to the builder
 prompt.
 *Source: ADR 0064.*
@@ -42,7 +42,7 @@ be generated; historical names (`AgentSpec`, `@idaria/agent-<slug>`) stay.
 <a id="bld-20"></a>**BLD-20** — `fill_slot` saves the slot, then runs codegen → import check → `tsc --noEmit`
 under one mutex per draft and returns the errors in the same result; `workspaceImportResolver` refuses
 unresolvable and forbidden imports first. A `patch_spec` that removes entries from `tools`, `setup_fields`,
-`depends_on` or `network.outbound` is rejected unless the operator's latest message names the removed id
+`depends_on` or `network.outbound` is rejected unless the administrator's latest message names the removed id
 (case-insensitive substring). The manifest linter rejects unknown or self-referencing `depends_on`, duplicate
 or non-snake_case tool ids, wildcard or URL-shaped hosts, duplicate setup keys and reserved ids. Caps: 20
 model iterations, 8 consecutive slot type-check failures, 15 minutes per turn. AutoFix is opt-in
@@ -60,8 +60,8 @@ coalesced into the latest event of the same owner's draft when the next edit has
 within two seconds of the last (counts summed or bytes replaced, no spec values or source stored; an
 intervening event starts a new burst; agent events append). A choice card offers options, a free answer
 and dismissal, only to the draft owner (others 404), who sends `{ value }`, `{ answer }` (1–2,000 characters
-after trimming) or `{ cancel: true }` to `POST /drafts/:id/user-choice/:choiceId` (else `400
-builder.user_choice_invalid_value`); the tool gets free text as `answer`, apart from a button's `value`. It expires after
+after trimming) or `{ cancel: true }` to `POST /drafts/:id/clarifying-question/:choiceId` (else `400
+builder.clarifying_question_invalid_value`); the tool gets free text as `answer`, apart from a button's `value`. It expires after
 five minutes, and a timeout, dismissal or Stop wakes the tool and closes the card in other tabs; actions that
 need confirmation keep their own step. Accepted: the intent check is a substring match; ring buffer, choices,
 AutoFix state and last build status are in memory and single-process.
@@ -81,24 +81,24 @@ and manual rebuild use `<draftId>:install`, so the 2 s debounced preview rebuild
 `drain(timeoutMs)` ends builds on shutdown; the first preview build waits for the template. Failure codes:
 `tsc`, `zip_missing`, `package_json_missing`, `timeout`, `abort`, `spawn`, `unknown`; pipeline errors
 `draft_not_found`, `spec_invalid`, `codegen_failed`, `template_not_ready`, `staging_failed`. Accepted: the
-build child inherits the middleware's environment and file system (acceptable only because it runs the fixed
+build child inherits the kernel's environment and file system (acceptable only because it runs the fixed
 script and `tsc`, never slot code); one shared dependency set; queue state in memory.
 *Source: ADR 0057.*
 
 <a id="bld-23"></a>**BLD-23** — `warmPreview()` is the one code path that builds, activates and emits
 `build_status` for a preview on the bus. `building` is emitted only when a build starts; every `failed` once,
 with `buildN` when one exists and a stable `reason` (a build failure, a pipeline code, `preview_failed`,
-`activate_failed:<code>`); the activation message stays server-side. A missing test credential
+`activate_failed:<code>`); the activation message stays server-side. A missing test secret
 (`PreviewSetupValueMissingError`) keeps the build `ok` with `missingSetupKey`; chat and refresh then answer
 `409 builder.preview_secret_missing`. A stale result is neither recorded nor emitted; a green last build on a
-cold cache reads `{ phase: 'ok', warm: false }`; saving or clearing test credentials schedules a rebuild.
-Known deviation: see [#2818](https://github.com/byte5ai/idaria/issues/2818). Accepted: the operator sees `activate_failed:unknown` without the
+cold cache reads `{ phase: 'ok', warm: false }`; saving or clearing test secrets schedules a rebuild.
+Known deviation: see [#2818](https://github.com/byte5ai/idaria/issues/2818). Accepted: the administrator sees `activate_failed:unknown` without the
 message; after a restart the status is `idle` until the next build.
 *Source: ADR 0230.*
 
 <a id="bld-24"></a>**BLD-24** — Runtime smoke after a successful build, on its own stub activation of the
 fresh ZIP (every setup value `'smoke-test'`, `ctx.smokeMode === true`, directory `<draft>-<rev>-smoke`,
-closed after; the warm preview and its credentials are never used): per tool 10 s, input built from the
+closed after; the warm preview and its secrets are never used): per tool 10 s, input built from the
 schema the plugin registered; `ok`, `auth_rejected` (the handler ran and upstream refused: 401/403 on the
 error, its `response` or `cause`, else an HTTP-shaped message) and `skipped` pass; `validation_failed`,
 `threw` and `timeout` fail; admin routes are probed. A tool with `side_effects: 'write'` is skipped; all
@@ -111,11 +111,11 @@ an HTTP-shaped message passes.
 
 <a id="bld-25"></a>**BLD-25** — Drafts live in better-sqlite3 (WAL) at `data/builder/drafts.db`, schema 4
 with in-code migrations. Every route-facing draft read and write is scoped to the session's e-mail; another
-operator gets `404 builder.draft_not_found`, also on resume and event routes; internal cross-owner reads
+administrator gets `404 builder.draft_not_found`, also on resume and event routes; internal cross-owner reads
 exist for profiles (which re-check the owner) and the purge. Known deviation: see [#2819](https://github.com/byte5ai/idaria/issues/2819). Deletion is
-soft (`deleted_at`). At most 50 active drafts per operator, a warning from 40 (published count, soft-deleted
+soft (`deleted_at`). At most 50 active drafts per administrator, a warning from 40 (published count, soft-deleted
 not). Statuses `draft`, `published`, `archived`; after install a draft pins `published_agent_id`. Edit is a
-clone (`POST /drafts/from-installed/:agentId` copies the operator's own source draft; none: `404
+clone (`POST /drafts/from-installed/:agentId` copies the administrator's own source draft; none: `404
 source_not_found`; at the cap `409 quota_exceeded`); republishing needs a version bump. A save is mirrored
 into profile storage without failing the save. Accepted: single owner; the owner key is the e-mail; a local
 SQLite file binds the Builder to one instance per volume; two clones publish independently.
@@ -140,14 +140,14 @@ per user (LRU); extracts under `data/builder/.previews/`, wiped at boot; extract
 streams `turn_declined` before completion; later turns leave declined entries out of the model input; entries
 without a status stay readable and eligible for context. Each
 preview turn runs with session scope `builder-preview:<draftId>`; telemetry counts each draft once across its
-build and preview calls. The Builder agent and preview chat are operator jobs whose sub-agents run outside
-the Privacy Shield; under `IDARIA_PRIVACY_FORCE_GUARDED` the preview chat is refused before anything runs
-(`builder.privacy_shield_required`) and a CLI sub-agent before its spawn. Known deviation: see [#2821](https://github.com/byte5ai/idaria/issues/2821).
-Accepted by the owner: draft and tool content reach the model unmasked on a guarded instance unless the org
+build and preview calls. The Builder agent and preview chat are admin jobs whose helpers run outside
+the Privacy Shield; under `IDARIA_PRIVACY_FORCE_SHIELDED` the preview chat is refused before anything runs
+(`builder.privacy_shield_required`) and a CLI helper before its spawn. Known deviation: see [#2821](https://github.com/byte5ai/idaria/issues/2821).
+Accepted by the owner: draft and tool content reach the model unmasked on a shielded instance unless the org
 policy is set. Accepted: draft code runs inside the kernel process with the kernel's privileges, and the
 context is a contract for well-behaved code, not a boundary against hostile code (acceptable only because the
-Builder is an admin tool running the operator's own draft); the preview context is a second
-`PluginContext` that needs every new accessor; test credentials survive restarts.
+Builder is an admin tool running the administrator's own draft); the preview context is a second
+`PluginContext` that needs every new accessor; test secrets survive restarts.
 *Source: ADR 0236; ADR 0196; ADR 0059.*
 
 <a id="bld-28"></a>**BLD-28** — Install is an upload: `installDraft` builds under its own key and hands the

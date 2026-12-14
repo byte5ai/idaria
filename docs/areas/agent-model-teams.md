@@ -2,9 +2,9 @@
 
 <!-- Part 3 of the agent-model spec; see agent-model.md for the list of parts. -->
 
-**Code:** `middleware/src/agentTeams`, `middleware/src/consultation/teamConsultation.ts`,
-`middleware/src/consultation/consultationBroker.ts`, `middleware/src/routes/operatorAgentTeams.ts`,
-`middleware/src/agents/broadReachGate.ts`, `middleware/test/agentTeams.test.ts`
+**Code:** `kernel/src/agentTeams`, `kernel/src/consultation/teamConsultation.ts`,
+`kernel/src/consultation/consultationBroker.ts`, `kernel/src/routes/adminAgentTeams.ts`,
+`kernel/src/agents/broadReachGate.ts`, `kernel/test/agentTeams.test.ts`
 **Decisions:** [ADR-0384](../adr/0384-an-agent-may-lead-a-team-of-agents.md) an agent may lead a team
 of agents, [ADR-0018](../adr/0018-consultation-instead-of-delegation.md) consultation instead of
 delegation, [ADR-0019](../adr/0019-discretion-as-information-flow-control.md) discretion
@@ -24,7 +24,7 @@ member, but as a lead it gets no team consultation.
 <a id="agt-81"></a>**AGT-81** — The relation has exactly these effects: (a) the org chart reads it;
 (b) co-invitation ([AGT-99](agent-model-rooms.md#agt-99)); (c) a lead may ask its direct members
 (AGT-86). It is not a reporting line (the lead cannot instruct a member, start its turn, read its
-memory or conversations, or see more than any other agent), not delegation (a member never acts for
+memory or chats, or see more than any other agent), not delegation (a member never acts for
 the lead, and the lead never answers for a member), not a grant of systems (the lead gains no tool
 or module of a member; a member cannot ask its lead, members cannot ask each other, a lead does not
 reach members of a member, unless a consultation grant says so), and not availability outside the
@@ -33,26 +33,26 @@ model gateway do not read it; discretion and the prompt only as AGT-93 and AGT-9
 rebuilds no agent and reloads no registry. A team is not an area: neither reads the other.
 *Source: ADR 0384 items 2–4; ADR 0377.*
 
-<a id="agt-82"></a>**AGT-82** — `middleware/test/agentTeams.test.ts` holds AGT-81 with a source guard:
-only the store, the co-invitation and coupled rooms, room access and presence, the operator routes,
+<a id="agt-82"></a>**AGT-82** — `kernel/test/agentTeams.test.ts` holds AGT-81 with a source guard:
+only the store, the co-invitation and coupled rooms, room access and presence, the administrator routes,
 the kernel SQL relation list, the workforce inventory and the bootstrap touch the tables or the
 store; the bootstrap hands the broker two questions ("does A lead B?", "which lead → member pairs
 exist?"), and the broker is the one run-time reader. Extending the list changes ADR 0384.
 *Source: ADR 0384 item 4; ADR 0387; ADR 0385; ADR 0386; ADR 0389.*
 
-<a id="agt-83"></a>**AGT-83** — `PUT /api/v1/operator/agents/:slug/team/members/:member` adds a member,
+<a id="agt-83"></a>**AGT-83** — `PUT /api/v1/admin/agents/:slug/team/members/:member` adds a member,
 `DELETE` on the path removes it. Adding an existing member changes nothing, moves no revision and is
 not audited. `team` is a config resource of the lead: a stale `expected_revision` is `409
 config_revision_conflict`; a refused add moves no revision; deleting a member moves the revision of
-the lead that stays. Refusals: `400 self_member`, `409 team_cycle`, `409 archetype_omits`, `409
+the lead that stays. Refusals: `400 self_member`, `409 team_cycle`, `409 blueprint_omits`, `409
 preview_draft_agent`; adding a member that has another lead is allowed and detaches nothing.
 `team` on an agent is `{ lead, leads, members }` (`leads` oldest edge first, `lead` the first);
 `GET …/agents/:slug/team` lists `leads` with status and availability; `GET
-/api/v1/operator/agent-teams` lists the pairs. Each change is audited `agent.team_change` on both
+/api/v1/admin/agent-teams` lists the pairs. Each change is audited `agent.team_change` on both
 agents. Adding a member and the team GET answer `consultation: { ready, by, reason,
 lead_may_consult, member_consultable, granted }` by the broker's rule: `by: 'team'` when the
 assignment suffices; otherwise `reason` ∈ `lead_is_default_agent`, `lead_not_active`,
-`member_not_active`, `archetype`; only for the default agent as lead do a grant and both switches
+`member_not_active`, `blueprint`; only for the default agent as lead do a grant and both switches
 make it ready (`by: 'grant'`). It cannot know the turn's person or room.
 *Source: ADR 0384 items 2c, 5.*
 
@@ -82,7 +82,7 @@ turn is not unattended, and that person may use the lead (availability or room a
 room every person on the roster may use the lead, so a roster the channel cannot give, an empty
 one, or a person without e-mail while the lead is not available to everyone means no team
 consultation; a turn without an origin counts as one person's own only on a channel without rooms
-(web chat, API); the lead is not the instance default; neither is a facilitator. Otherwise the
+(web chat, API); the lead is not the instance default; neither is a moderator. Otherwise the
 ordinary rules apply. The assignment is the permission: no switch and no grant row is needed or
 written, and removing the member ends it with the next call. `consult` is offered to the lead for
 its direct members under the same conditions. A member of several teams is decided per edge: each
@@ -141,8 +141,8 @@ messages stand on their own.
 
 <a id="agt-92"></a>**AGT-92** — In a team consultation, when the only obstacle of the inbound check is
 a source the member does not hold (`agent_lacks_grant`), the member is asked with the person's own
-message of this turn instead of the lead's wording and starts with the conversation's labels only;
-what was held back is audited. Knowledge from another conversation whose readers do not cover the
+message of this turn instead of the lead's wording and starts with the chat's labels only;
+what was held back is audited. Knowledge from another chat whose readers do not cover the
 room, a classified field, every case outside a team, and a turn without a person's message are
 refused as before.
 *Source: ADR 0387 item 7.*

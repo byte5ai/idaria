@@ -4,7 +4,9 @@
 // The SDK packages (@idaria/plugin-api, @idaria/channel-sdk, ...) are on no
 // registry (npm publishing is gated off, ADR 0158), so a plugin repository
 // resolves them from a sibling directory, in most repositories
-// `../odoo-bot/middleware/packages/*`. This script clones byte5ai/idaria into
+// `../odoo-bot/kernel/packages/*` (before ADR 0479 the kernel was the folder
+// `middleware/` there; a ref older than the move has no `kernel/` and this
+// script cannot build it). This script clones byte5ai/idaria into
 // one permanent directory, builds it there, and links it as that sibling.
 // Rerun it to update the SDK. The directory must survive a reboot, so a
 // location under a temp directory is refused.
@@ -74,9 +76,9 @@ function checkoutSdk(sdkDir, ref) {
 }
 
 function buildSdk(sdkDir) {
-  const middleware = path.join(sdkDir, 'middleware');
-  run('npm', ['ci', '--no-audit', '--no-fund'], middleware);
-  run('npm', ['run', 'build'], middleware);
+  const kernel = path.join(sdkDir, 'kernel');
+  run('npm', ['ci', '--no-audit', '--no-fund'], kernel);
+  run('npm', ['run', 'build'], kernel);
 }
 
 function checkLink(link, sdkDir, replace) {

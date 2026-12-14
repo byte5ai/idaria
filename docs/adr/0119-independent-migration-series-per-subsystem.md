@@ -2,12 +2,12 @@
 
 - **Date:** 2026-11-25
 - **Deciders:** idaria maintainers (recorded retroactively); plugin runner in #787 (epic #470
-  C7/G4), core schema applied by core in #796, legacy graph directory pinned in #875.
+  C7/G4), kernel schema applied by the kernel in #796, legacy graph directory pinned in #875.
 - **Replaces:** —
 
 ## Context
 
-The middleware has no migration framework and no operator-run migration step: a version bump must
+The kernel has no migration framework and no administrator-run migration step: a version bump must
 also migrate, on one machine or on several booting at once, and a one-click update or a deploy must
 leave no manual step. Subsystems (auth, conductor, knowledge graph, memory store, routines,
 profiles) are developed and extracted independently, and plugins bring tables of their own. Plugin
@@ -23,8 +23,8 @@ Where does a schema change go, who applies it, and what must every migration fil
 - **B — One global series and one ledger for the whole repository:** one ledger and one order;
   lost because extracting a subsystem into a plugin would split its history, and parallel pull
   requests across all subsystems would collide on numbers.
-- **C — A migration tool (Prisma, Knex, Flyway) with generated or operator-applied migrations:**
-  checksums, tooling and down migrations; lost because it adds a build or operator step, and raw
+- **C — A migration tool (Prisma, Knex, Flyway) with generated or administrator-applied migrations:**
+  checksums, tooling and down migrations; lost because it adds a build or administrator step, and raw
   SQL with pgvector and guarded DDL is what the files need.
 
 ## Decision
@@ -39,7 +39,7 @@ and applied in name order, and must be safe to apply twice; CI applies every ser
 pgvector database and then again. Each owner applies its pending files at boot, one transaction per
 file under a transaction-scoped lock ([ADR-0034](0034-no-session-state-behind-a-transaction-pooler.md)),
 so two replicas booting together apply each file once; a lock timeout with work still owed fails the
-boot. The core schema is applied before any plugin activates. Plugins do not write a migrator: the
+boot. The kernel schema is applied before any plugin activates. Plugins do not write a migrator: the
 kernel's runner gives them locking, a ledger named in their manifest, ordering and checksums, and
 moving a series into a plugin seeds the plugin's ledger only from objects found in the live catalog.
 A directory no migrator reads stays inert and may hold only identical copies.

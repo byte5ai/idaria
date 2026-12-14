@@ -1,7 +1,7 @@
 ### Changed — orb setup keeps node_modules when the lockfile is unchanged (2026-12-11)
 
 `.agents/setup` reruns on every stale Amp orb snapshot, and `npm ci` deleted and
-reinstalled `middleware` and `desktop` dependencies each time, about 20 s even with
+reinstalled `kernel` and `desktop` dependencies each time, about 20 s even with
 nothing to change. Once the SQLite and Sharp probes pass, setup records the
 lockfile hash, the hash of npm's installed-tree record
 (`node_modules/.package-lock.json`) and the Node versions in
