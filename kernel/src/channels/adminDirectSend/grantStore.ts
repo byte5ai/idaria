@@ -9,6 +9,8 @@
 
 import type { Pool } from 'pg';
 
+import type { Queryable, Transaction } from '../../platform/transaction.js';
+
 import { readStoredPolicy, type DirectMessagePolicy } from './policy.js';
 
 export interface DirectMessageGrant {
@@ -37,9 +39,10 @@ export interface DirectMessageGrantStore {
   /**
    * A deleted agent leaves every grant that names it; a grant left with no
    * agent is deleted (it could send for nobody). Returns the plugin ids whose
-   * grant changed. Throws on failure.
+   * grant changed. Throws on failure. ADR 0481 — `tx` = the caller's step:
+   * the statements join it instead of running in a transaction of their own.
    */
-  removeAgent?(agentSlug: string): Promise<string[]>;
+  removeAgent?(agentSlug: string, tx?: Transaction): Promise<string[]>;
 }
 
 /** Used without a database: grants nothing, refuses to write. */
@@ -110,27 +113,14 @@ export class PostgresDirectMessageGrantStore implements DirectMessageGrantStore 
     return before.filter((type) => !keep.includes(type)).sort();
   }
 
-  async removeAgent(agentSlug: string): Promise<string[]> {
+  async removeAgent(agentSlug: string, tx?: Transaction): Promise<string[]> {
+    if (tx) return removeAgentOn(tx.db, agentSlug);
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
-      const changed = await client.query<{ plugin_id: string }>(
-        `UPDATE plugin_direct_message_grants
-            SET policy = jsonb_set(
-                  policy, '{agentSlugs}',
-                  COALESCE((SELECT jsonb_agg(a) FROM jsonb_array_elements(policy->'agentSlugs') AS a
-                             WHERE a <> to_jsonb($1::text)), '[]'::jsonb))
-          WHERE policy->'agentSlugs' ? $1
-          RETURNING plugin_id`,
-        [agentSlug],
-      );
-      await client.query(
-        `DELETE FROM plugin_direct_message_grants
-          WHERE plugin_id = ANY($1::text[]) AND jsonb_array_length(policy->'agentSlugs') = 0`,
-        [changed.rows.map((row) => row.plugin_id)],
-      );
+      const removed = await removeAgentOn(client, agentSlug);
       await client.query('COMMIT');
-      return changed.rows.map((row) => row.plugin_id).sort();
+      return removed;
     } catch (err) {
       await client.query('ROLLBACK').catch(() => undefined);
       throw err;
@@ -138,6 +128,26 @@ export class PostgresDirectMessageGrantStore implements DirectMessageGrantStore 
       client.release();
     }
   }
+}
+
+/** The statements of `removeAgent` on an open transaction. */
+async function removeAgentOn(db: Queryable, agentSlug: string): Promise<string[]> {
+  const changed = await db.query<{ plugin_id: string }>(
+    `UPDATE plugin_direct_message_grants
+        SET policy = jsonb_set(
+              policy, '{agentSlugs}',
+              COALESCE((SELECT jsonb_agg(a) FROM jsonb_array_elements(policy->'agentSlugs') AS a
+                         WHERE a <> to_jsonb($1::text)), '[]'::jsonb))
+      WHERE policy->'agentSlugs' ? $1
+      RETURNING plugin_id`,
+    [agentSlug],
+  );
+  await db.query(
+    `DELETE FROM plugin_direct_message_grants
+      WHERE plugin_id = ANY($1::text[]) AND jsonb_array_length(policy->'agentSlugs') = 0`,
+    [changed.rows.map((row) => row.plugin_id)],
+  );
+  return changed.rows.map((row) => row.plugin_id).sort();
 }
 
 /**
@@ -154,7 +164,7 @@ export function createLazyDirectMessageGrantStore(getPool: () => Pool | undefine
     put: (pluginId, policy, grantedBy) => resolve().put(pluginId, policy, grantedBy),
     revoke: (pluginId) => resolve().revoke(pluginId),
     narrowChannels: (pluginId, keep) => resolve().narrowChannels(pluginId, keep),
-    removeAgent: (agentSlug) => resolve().removeAgent?.(agentSlug) ?? Promise.resolve([]),
+    removeAgent: (agentSlug, tx) => resolve().removeAgent?.(agentSlug, tx) ?? Promise.resolve([]),
   };
 }
 

@@ -207,7 +207,7 @@ describe('agent teams: who reads the relation', () => {
       // presence row and the people who joined later without being covered.
       // None of it reaches a turn: routing reads room access through its own
       // index (`roomAccessIndex.ts`).
-      'agentTeamStore.noteRoomAccess(channelType, chatId, agentId, result),',
+      'agentTeamStore.noteRoomAccess(channelType, chatId, agentId, result, tx),',
       'agentTeamStore.noteRoomAccessUncovered(channelType, rooms, agentId, people),',
       // the administrator agents router (list, delete) and the agent graph
       'agentTeams: agentTeamStore,',

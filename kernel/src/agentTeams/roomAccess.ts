@@ -35,6 +35,7 @@ import {
 } from '@idaria/channel-sdk';
 
 import { systemAuditActor, type AuditActor, type AuditEntryInput } from '../auth/adminAuditLog.js';
+import type { RunInTransaction, Transaction } from '../platform/transaction.js';
 import { normalizeRoomPrincipal } from './roomAccessIndex.js';
 import {
   sourceOf,
@@ -96,7 +97,13 @@ export interface RoomAccessDeps {
   readonly store: Pick<RoomAccessStore, 'openIn' | 'cover' | 'endIn' | 'endOfAgent'>;
   /** The agent's presence row: what an invitation came to (it gives nobody anything). */
   readonly presence: {
-    readonly note: (channelType: string, chatId: string, agentId: string, result: RoomAccessResult) => Promise<void>;
+    readonly note: (
+      channelType: string,
+      chatId: string,
+      agentId: string,
+      result: RoomAccessResult,
+      tx?: Transaction,
+    ) => Promise<void>;
     readonly noteUncovered: (
       channelType: string,
       rooms: readonly string[],
@@ -123,7 +130,15 @@ export interface RoomAccessDeps {
   readonly mayGive: (agentId: string, sender: { channelType: string; principal: string }) => boolean;
   /** The index routing reads changed; reload it. */
   readonly onChanged?: () => Promise<void>;
-  readonly audit?: (entry: AuditEntryInput) => Promise<void>;
+  /** `tx` = the step the audit row belongs to (ADR 0481); it then must not be swallowed. */
+  readonly audit?: (entry: AuditEntryInput, tx?: Transaction) => Promise<void>;
+  /**
+   * ADR 0481 — what an administrator changes (refresh, take back, binding)
+   * is one step: the access rows, the presence note and the audit row commit
+   * together. The roster is read before the step; the index reload follows
+   * the commit. Absent = the writes run one after another, as before.
+   */
+  readonly transaction?: RunInTransaction;
   readonly log?: (message: string) => void;
   readonly rosterTimeoutMs?: number;
 }
@@ -200,7 +215,9 @@ export class RoomAccess {
     }
     const roster = await this.readRoster(place, agent);
     if (!roster.ok) return refuse('roster_unavailable', roster.detail);
-    return this.coverRoster(place, agent, roster.people, giver, 'invited', systemAuditActor(ROOM_ACCESS_ACTOR));
+    const result = await this.coverRoster(place, agent, roster.people, giver, 'invited', systemAuditActor(ROOM_ACCESS_ACTOR));
+    await this.changed();
+    return result;
   }
 
   /**
@@ -214,26 +231,33 @@ export class RoomAccess {
     admin: string,
     actor: AuditActor,
   ): Promise<RoomAccessResult> {
+    // Outside Postgres: before the step.
     const roster = await this.readRoster(place, agent);
-    if (!roster.ok) {
-      const result: RoomAccessResult = { outcome: 'roster_unavailable', detail: roster.detail, covered: 0, notCovered: 0, uncovered: [] };
-      await this.deps.presence.note(place.channelType, place.chatId, agent.id, result);
-      await this.audit(agent, place, actor, { event: 'refused', given_by: admin, outcome: result.outcome, reason: roster.detail });
-      return result;
-    }
-    return this.coverRoster(place, agent, roster.people, admin, 'admin', actor);
+    return this.adminStep(undefined, async (tx) => {
+      if (!roster.ok) {
+        const result: RoomAccessResult = { outcome: 'roster_unavailable', detail: roster.detail, covered: 0, notCovered: 0, uncovered: [] };
+        await this.deps.presence.note(place.channelType, place.chatId, agent.id, result, tx);
+        await this.audit(agent, place, actor, { event: 'refused', given_by: admin, outcome: result.outcome, reason: roster.detail }, tx);
+        return { value: result, changed: false };
+      }
+      return { value: await this.coverRoster(place, agent, roster.people, admin, 'admin', actor, tx), changed: true };
+    });
   }
 
   /** Item 10: the administrator takes the access back for everyone in the room. */
   async revoke(place: RoomAccessPlaceRef, agent: RoomAccessAgent, actor: AuditActor): Promise<readonly RoomAccessRow[]> {
-    const ended = await this.deps.store.endIn(
-      { channelType: place.channelType, rooms: [place.chatId] },
-      agent.id,
-      TAKEN_BACK,
-    );
-    await this.changed();
-    await this.audit(agent, place, actor, { event: 'taken_back', ...this.principals(ended.map((row) => row.principal)) });
-    return ended;
+    return this.adminStep(undefined, async (tx) => {
+      const ended = await this.deps.store.endIn(
+        { channelType: place.channelType, rooms: [place.chatId] },
+        agent.id,
+        TAKEN_BACK,
+        undefined,
+        undefined,
+        tx,
+      );
+      await this.audit(agent, place, actor, { event: 'taken_back', ...this.principals(ended.map((row) => row.principal)) }, tx);
+      return { value: ended, changed: true };
+    });
   }
 
   /**
@@ -258,20 +282,30 @@ export class RoomAccess {
     }
     const roster = await this.readRoster(place, agent, { orDefaultIdentity: true });
     if (!roster.ok) return refuse('roster_unavailable', roster.detail);
-    const result = await this.coverRoster(place, agent, roster.people, admin, 'bound', actor);
+    // ADR 0481 — the roster was read above; covering it is one step.
+    const result = await this.adminStep(undefined, async (tx) => ({
+      value: await this.coverRoster(place, agent, roster.people, admin, 'bound', actor, tx),
+      changed: true,
+    }));
     return { status: result.outcome, covered: result.covered, notCovered: result.notCovered };
   }
 
-  /** Item 12: the binding of this chat was removed or names another agent now. */
-  async onUnbound(channelType: string, chatId: string, agentId: string, actor: AuditActor): Promise<void> {
-    const ended = await this.deps.store.endIn({ channelType, rooms: [chatId] }, agentId, UNBOUND, undefined, 'binding');
-    if (ended.length === 0) return;
-    await this.changed();
-    const agent = this.deps.agentById(agentId) ?? { id: agentId, slug: agentId };
-    await this.audit(agent, { channelType, chatId }, actor, {
-      event: 'ended',
-      reason: UNBOUND,
-      ...this.principals(ended.map((row) => row.principal)),
+  /**
+   * Item 12: the binding of this chat was removed or names another agent now.
+   * `tx` = the step of the binding change it belongs to (ADR 0481): the rows
+   * and their audit row commit with it, the index reload follows the commit.
+   */
+  async onUnbound(channelType: string, chatId: string, agentId: string, actor: AuditActor, tx?: Transaction): Promise<void> {
+    await this.adminStep(tx, async (step) => {
+      const ended = await this.deps.store.endIn({ channelType, rooms: [chatId] }, agentId, UNBOUND, undefined, 'binding', step);
+      if (ended.length === 0) return { value: undefined, changed: false };
+      const agent = this.deps.agentById(agentId) ?? { id: agentId, slug: agentId };
+      await this.audit(agent, { channelType, chatId }, actor, {
+        event: 'ended',
+        reason: UNBOUND,
+        ...this.principals(ended.map((row) => row.principal)),
+      }, step);
+      return { value: undefined, changed: true };
     });
   }
 
@@ -427,15 +461,16 @@ export class RoomAccess {
     giver: string,
     how: RoomAccessHow,
     actor: AuditActor,
+    tx?: Transaction,
   ): Promise<RoomAccessResult> {
     const principals = [...new Set(people.map((person) => person.principal).filter((p): p is string => p !== null))];
     const uncovered: RoomAccessUncovered[] = people
       .filter((person) => person.principal === null)
       .map((person) => ({ principal: null, name: nameOf(person.participant.userRef), reason: 'no_email' }));
-    await this.deps.store.cover(principals.map((principal) => this.input(place, agent, principal, giver, how)));
+    await this.deps.store.cover(principals.map((principal) => this.input(place, agent, principal, giver, how)), tx);
     const coveredNow = new Set(principals);
     const source = sourceOf(how);
-    const open = await this.deps.store.openIn({ channelType: place.channelType, rooms: [place.chatId] }, agent.id);
+    const open = await this.deps.store.openIn({ channelType: place.channelType, rooms: [place.chatId] }, agent.id, tx);
     const stale = [
       ...new Set(
         open
@@ -451,6 +486,7 @@ export class RoomAccess {
         NOT_ON_NEW_ROSTER,
         stale,
         source,
+        tx,
       );
     }
     const result: RoomAccessResult = {
@@ -461,8 +497,8 @@ export class RoomAccess {
       uncovered,
     };
     // The presence row records invitations of the bot; a binding answers its route.
-    if (source === 'invitation') await this.deps.presence.note(place.channelType, place.chatId, agent.id, result);
-    await this.changed();
+    if (source === 'invitation') await this.deps.presence.note(place.channelType, place.chatId, agent.id, result, tx);
+    // The caller reloads the index (after the commit, inside a step).
     await this.audit(agent, place, actor, {
       event: 'given',
       how,
@@ -471,7 +507,7 @@ export class RoomAccess {
       not_covered_count: uncovered.length,
       ...(stale.length > 0 ? { ended_count: stale.length } : {}),
       ...this.principals(principals),
-    });
+    }, tx);
     return result;
   }
 
@@ -562,6 +598,26 @@ export class RoomAccess {
     }
   }
 
+  /**
+   * ADR 0481 — run an administrator's change as one step: in `outer` when the
+   * caller hands its step in, else in a transaction of its own (when wired).
+   * The index reload runs after the commit, when `work` says rows changed.
+   */
+  private async adminStep<T>(
+    outer: Transaction | undefined,
+    work: (tx: Transaction | undefined) => Promise<{ value: T; changed: boolean }>,
+  ): Promise<T> {
+    if (outer) {
+      const { value, changed } = await work(outer);
+      if (changed) outer.afterCommit(() => void this.changed());
+      return value;
+    }
+    const run = this.deps.transaction;
+    const { value, changed } = run ? await run((tx) => work(tx)) : await work(undefined);
+    if (changed) await this.changed();
+    return value;
+  }
+
   private async changed(): Promise<void> {
     try {
       await this.deps.onChanged?.();
@@ -576,6 +632,7 @@ export class RoomAccess {
     place: RoomAccessPlaceRef,
     actor: AuditActor,
     after: Record<string, unknown>,
+    tx?: Transaction,
   ): Promise<void> {
     const entry: AuditEntryInput = {
       actor,
@@ -589,6 +646,13 @@ export class RoomAccess {
         ...after,
       },
     };
+    // ADR 0481 — inside a step the row commits with the change: a failed
+    // write fails the step instead of being logged.
+    if (tx) {
+      if (this.deps.audit) await this.deps.audit(entry, tx);
+      else this.deps.log?.(`[security-audit] ${entry.action} ${entry.target}`);
+      return;
+    }
     try {
       if (this.deps.audit) await this.deps.audit(entry);
       else this.deps.log?.(`[security-audit] ${entry.action} ${entry.target}`);

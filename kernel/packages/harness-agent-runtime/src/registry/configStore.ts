@@ -1,5 +1,7 @@
 import type { Pool, QueryResult, QueryResultRow } from 'pg';
 
+import type { StepTransaction } from './transaction.js';
+
 import { resolveModelRef } from '@idaria/llm-provider';
 import type { ProfileQualityConfig } from '@idaria/plugin-api';
 
@@ -784,8 +786,8 @@ export class ConfigStore {
     return rows.map(mapAgent);
   }
 
-  async getAgentBySlug(slug: string): Promise<AgentRow | undefined> {
-    const { rows } = await this.pool.query<AgentDbRow>(
+  async getAgentBySlug(slug: string, tx?: StepTransaction): Promise<AgentRow | undefined> {
+    const { rows } = await (tx?.db ?? this.pool).query<AgentDbRow>(
       `${AGENT_SELECT} AND a.slug = $1`,
       [slug],
     );
@@ -823,15 +825,15 @@ export class ConfigStore {
     return typeof value === 'boolean' ? value : undefined;
   }
 
-  async getAgentById(id: string): Promise<AgentRow | undefined> {
-    const { rows } = await this.pool.query<AgentDbRow>(
+  async getAgentById(id: string, tx?: StepTransaction): Promise<AgentRow | undefined> {
+    const { rows } = await (tx?.db ?? this.pool).query<AgentDbRow>(
       `${AGENT_SELECT} AND a.id = $1`,
       [id],
     );
     return rows[0] ? mapAgent(rows[0]) : undefined;
   }
 
-  async createAgent(input: AgentInput): Promise<AgentRow> {
+  async createAgent(input: AgentInput, tx?: StepTransaction): Promise<AgentRow> {
     if (!SLUG_RE.test(input.slug)) {
       throw new ConfigValidationError(
         `agent slug "${input.slug}" is not URL-safe (lowercase, digits, hyphens; 1..64 chars)`,
@@ -841,7 +843,7 @@ export class ConfigStore {
       // ADR-0377 — `area` is named only when set, so an insert without one
       // runs on a table that predates migration 0129 as it did before.
       const area = input.area ?? null;
-      const { rows } = await this.pool.query<AgentDbRow>(
+      const { rows } = await (tx?.db ?? this.pool).query<AgentDbRow>(
         `INSERT INTO agents (slug, name, description, privacy_profile, status, blueprint${area !== null ? ', area' : ''})
          VALUES ($1, $2, $3, COALESCE($4, 'default'), COALESCE($5, 'enabled'), COALESCE($6, 'standard')${area !== null ? ', $7' : ''})
          RETURNING *`,
@@ -872,8 +874,8 @@ export class ConfigStore {
     }
   }
 
-  async updateAgent(id: string, patch: AgentPatch): Promise<AgentRow> {
-    const { rows } = await this.pool.query<AgentDbRow>(
+  async updateAgent(id: string, patch: AgentPatch, tx?: StepTransaction): Promise<AgentRow> {
+    const { rows } = await (tx?.db ?? this.pool).query<AgentDbRow>(
       `UPDATE agents SET
          name            = COALESCE($2, name),
          description     = COALESCE($3, description),
@@ -922,8 +924,8 @@ export class ConfigStore {
    * caller normalised the value and claimed the `area` revision. Nothing at
    * run time reads the column, so no registry reload follows.
    */
-  async setAgentArea(id: string, area: string | null): Promise<AgentRow> {
-    const { rows } = await this.pool.query<AgentDbRow>(
+  async setAgentArea(id: string, area: string | null, tx?: StepTransaction): Promise<AgentRow> {
+    const { rows } = await (tx?.db ?? this.pool).query<AgentDbRow>(
       `UPDATE agents SET area = $2, updated_at = now() WHERE id = $1 RETURNING *`,
       [id, area],
     );
@@ -962,14 +964,15 @@ export class ConfigStore {
     agentId: string,
     resource: AgentConfigResource,
     expected?: number,
+    tx?: StepTransaction,
   ): Promise<number> {
-    return claimConfigRevisionWith(this.pool, agentId, resource, expected);
+    return claimConfigRevisionWith(tx?.db ?? this.pool, agentId, resource, expected);
   }
 
   // ── #1018 — per-(channel, agent) peer policies (migration 0058) ──────
 
-  async listAgentChannelPolicies(agentId: string): Promise<AgentChannelPolicyRow[]> {
-    const { rows } = await this.pool.query<AgentChannelPolicyDbRow>(
+  async listAgentChannelPolicies(agentId: string, tx?: StepTransaction): Promise<AgentChannelPolicyRow[]> {
+    const { rows } = await (tx?.db ?? this.pool).query<AgentChannelPolicyDbRow>(
       `SELECT channel_type, channel_key, agent_id, agent_to_agent, created_at, updated_at
          FROM agent_channel_policies
         WHERE agent_id = $1
@@ -997,8 +1000,9 @@ export class ConfigStore {
     channelType: string,
     channelKey: string,
     agentId: string,
+    tx?: StepTransaction,
   ): Promise<AgentChannelPolicyRow | undefined> {
-    const { rows } = await this.pool.query<AgentChannelPolicyDbRow>(
+    const { rows } = await (tx?.db ?? this.pool).query<AgentChannelPolicyDbRow>(
       `SELECT channel_type, channel_key, agent_id, agent_to_agent, created_at, updated_at
          FROM agent_channel_policies
         WHERE channel_type = $1 AND channel_key = $2 AND agent_id = $3`,
@@ -1010,8 +1014,9 @@ export class ConfigStore {
 
   async upsertAgentChannelPolicy(
     input: AgentChannelPolicyInput,
+    tx?: StepTransaction,
   ): Promise<AgentChannelPolicyRow> {
-    const { rows } = await this.pool.query<AgentChannelPolicyDbRow>(
+    const { rows } = await (tx?.db ?? this.pool).query<AgentChannelPolicyDbRow>(
       `INSERT INTO agent_channel_policies
          (channel_type, channel_key, agent_id, agent_to_agent)
        VALUES ($1, $2, $3, $4)
@@ -1031,8 +1036,9 @@ export class ConfigStore {
     channelType: string,
     channelKey: string,
     agentId: string,
+    tx?: StepTransaction,
   ): Promise<boolean> {
-    const result = await this.pool.query(
+    const result = await (tx?.db ?? this.pool).query(
       `DELETE FROM agent_channel_policies
         WHERE channel_type = $1 AND channel_key = $2 AND agent_id = $3`,
       [channelType, channelKey, agentId],
@@ -1050,8 +1056,8 @@ export class ConfigStore {
    * blueprint) is the caller's job and comes BEFORE this: see
    * `platform/agentEndOfService.ts`.
    */
-  async deleteAgent(id: string, deletedBy?: string): Promise<AgentTombstone | undefined> {
-    const { rows } = await this.pool.query<TombstoneDbRow>(
+  async deleteAgent(id: string, deletedBy?: string, tx?: StepTransaction): Promise<AgentTombstone | undefined> {
+    const { rows } = await (tx?.db ?? this.pool).query<TombstoneDbRow>(
       `UPDATE agents
           SET deleted_at = now(), deleted_by = $2, deleted_slug = slug, slug = $3,
               status = 'disabled', updated_at = now()
@@ -1079,9 +1085,9 @@ export class ConfigStore {
    * that references it (ON DELETE CASCADE). Only a tombstone can be purged;
    * a live agent is deleted first. Returns whether a row was removed.
    */
-  async purgeAgent(id: string): Promise<boolean> {
+  async purgeAgent(id: string, tx?: StepTransaction): Promise<boolean> {
     try {
-      const result = await this.pool.query('DELETE FROM agents WHERE id = $1 AND deleted_at IS NOT NULL', [id]);
+      const result = await (tx?.db ?? this.pool).query('DELETE FROM agents WHERE id = $1 AND deleted_at IS NOT NULL', [id]);
       return (result.rowCount ?? 0) > 0;
     } catch (err) {
       // #2055 — a default-agent entry or a user's selection still names the
@@ -1146,8 +1152,9 @@ export class ConfigStore {
   // ── agent_plugins ─────────────────────────────────────────────────────
   async listAgentPlugins(
     agentId: string,
+    tx?: StepTransaction,
   ): Promise<readonly AgentPluginRow[]> {
-    const { rows } = await this.pool.query<AgentPluginDbRow>(
+    const { rows } = await (tx?.db ?? this.pool).query<AgentPluginDbRow>(
       'SELECT * FROM agent_plugins WHERE agent_id = $1 ORDER BY plugin_id',
       [agentId],
     );
@@ -1164,8 +1171,9 @@ export class ConfigStore {
   async upsertAgentPlugin(
     agentId: string,
     input: AgentPluginInput,
+    tx?: StepTransaction,
   ): Promise<AgentPluginRow> {
-    const { rows } = await this.pool.query<AgentPluginDbRow>(
+    const { rows } = await (tx?.db ?? this.pool).query<AgentPluginDbRow>(
       `INSERT INTO agent_plugins (agent_id, plugin_id, config, enabled)
        VALUES ($1, $2, COALESCE($3::jsonb, '{}'::jsonb), COALESCE($4, true))
        ON CONFLICT (agent_id, plugin_id) DO UPDATE SET
@@ -1186,8 +1194,8 @@ export class ConfigStore {
     return mapAgentPlugin(row);
   }
 
-  async removeAgentPlugin(agentId: string, pluginId: string): Promise<void> {
-    await this.pool.query(
+  async removeAgentPlugin(agentId: string, pluginId: string, tx?: StepTransaction): Promise<void> {
+    await (tx?.db ?? this.pool).query(
       'DELETE FROM agent_plugins WHERE agent_id = $1 AND plugin_id = $2',
       [agentId, pluginId],
     );
@@ -1215,8 +1223,9 @@ export class ConfigStore {
 
   async listChannelBindingsForAgent(
     agentId: string,
+    tx?: StepTransaction,
   ): Promise<readonly ChannelBindingRow[]> {
-    const { rows } = await this.pool.query<ChannelBindingDbRow>(
+    const { rows } = await (tx?.db ?? this.pool).query<ChannelBindingDbRow>(
       `SELECT * FROM channel_bindings
        WHERE agent_id = $1
        ORDER BY channel_type, channel_key`,
@@ -1228,8 +1237,9 @@ export class ConfigStore {
   async resolveBinding(
     channelType: string,
     channelKey: string,
+    tx?: StepTransaction,
   ): Promise<ChannelBindingRow | undefined> {
-    const { rows } = await this.pool.query<ChannelBindingDbRow>(
+    const { rows } = await (tx?.db ?? this.pool).query<ChannelBindingDbRow>(
       `SELECT * FROM channel_bindings
        WHERE channel_type = $1 AND channel_key = $2`,
       [channelType, channelKey],
@@ -1240,34 +1250,33 @@ export class ConfigStore {
   async createChannelBinding(
     agentId: string,
     input: ChannelBindingInput,
+    tx?: StepTransaction,
   ): Promise<ChannelBindingRow> {
-    try {
-      const { rows } = await this.pool.query<ChannelBindingDbRow>(
-        `INSERT INTO channel_bindings (channel_type, channel_key, agent_id)
-         VALUES ($1, $2, $3)
-         RETURNING *`,
-        [input.channelType, input.channelKey, agentId],
+    // ADR 0481 — `ON CONFLICT DO NOTHING`, not a caught unique violation: a
+    // failed statement would abort the step `tx` belongs to, and the caller's
+    // look-up of the binding's owner could not run on it any more.
+    const { rows } = await (tx?.db ?? this.pool).query<ChannelBindingDbRow>(
+      `INSERT INTO channel_bindings (channel_type, channel_key, agent_id)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (channel_type, channel_key) DO NOTHING
+       RETURNING *`,
+      [input.channelType, input.channelKey, agentId],
+    );
+    const row = rows[0];
+    if (!row) {
+      throw new ConfigValidationError(
+        `channel binding (${input.channelType}, ${input.channelKey}) already bound to another agent`,
       );
-      const row = rows[0];
-      if (!row) {
-        throw new Error('createChannelBinding: RETURNING produced no row');
-      }
-      return mapBinding(row);
-    } catch (err) {
-      if (isUniqueViolation(err, 'channel_bindings_pkey')) {
-        throw new ConfigValidationError(
-          `channel binding (${input.channelType}, ${input.channelKey}) already bound to another agent`,
-        );
-      }
-      throw err;
     }
+    return mapBinding(row);
   }
 
   async removeChannelBinding(
     channelType: string,
     channelKey: string,
+    tx?: StepTransaction,
   ): Promise<void> {
-    await this.pool.query(
+    await (tx?.db ?? this.pool).query(
       `DELETE FROM channel_bindings
        WHERE channel_type = $1 AND channel_key = $2`,
       [channelType, channelKey],

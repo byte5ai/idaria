@@ -8,6 +8,7 @@
 import type { Request } from 'express';
 
 import { auditActorFromRequest, type AuditActor } from '../auth/adminAuditLog.js';
+import type { Transaction } from '../platform/transaction.js';
 import { requestPrincipal } from './managementLayer.js';
 
 /** What a binding came to, as the route answers it (`roomAccess`). */
@@ -25,7 +26,8 @@ export interface BindingRoomAccess {
     admin: string | undefined,
     actor: AuditActor,
   ): Promise<BindingRoomAccessResult>;
-  onUnbound(channelType: string, chatId: string, agentId: string, actor: AuditActor): Promise<void>;
+  /** `tx` = the step of the binding change (ADR 0481). */
+  onUnbound(channelType: string, chatId: string, agentId: string, actor: AuditActor, tx?: Transaction): Promise<void>;
 }
 
 /**
@@ -50,15 +52,24 @@ export async function giveBoundRoom(
   }
 }
 
-/** The binding of (channelType, channelKey) no longer names `agentId`. Logged on failure. */
+/**
+ * The binding of (channelType, channelKey) no longer names `agentId`. Logged
+ * on failure. ADR 0481 — with `tx` it is part of the binding change's step:
+ * a failure fails the step (a swallowed error would leave the step aborted).
+ */
 export async function endBoundRoom(
   access: BindingRoomAccess | undefined,
   req: Request,
   channelType: string,
   channelKey: string,
   agentId: string,
+  tx?: Transaction,
 ): Promise<void> {
   if (!access) return;
+  if (tx) {
+    await access.onUnbound(channelType, channelKey, agentId, auditActorFromRequest(req), tx);
+    return;
+  }
   try {
     await access.onUnbound(channelType, channelKey, agentId, auditActorFromRequest(req));
   } catch (err) {

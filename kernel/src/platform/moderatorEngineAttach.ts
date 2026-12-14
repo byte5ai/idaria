@@ -14,6 +14,8 @@
 import type { ConfigStore } from '@idaria/orchestrator';
 import { MODERATOR_BLUEPRINT, blueprintOf, isBlueprint, type BlueprintBearer } from '@idaria/orchestrator';
 
+import type { Transaction } from './transaction.js';
+
 import {
   foreignBlueprintGrants,
   resolveModerationEngine,
@@ -23,18 +25,20 @@ import {
 type AttachStore = Pick<ConfigStore, 'listAgents' | 'listAgentPlugins' | 'upsertAgentPlugin'>;
 
 /** Attach the bound engine to one moderator. Returns the plugin id that was
- *  attached, or `undefined` when nothing changed. */
+ *  attached, or `undefined` when nothing changed. `tx` = the step the grant
+ *  belongs to (ADR 0481). */
 export async function attachEngineToModerator(
   store: Pick<ConfigStore, 'listAgentPlugins' | 'upsertAgentPlugin'>,
   agent: { readonly id: string; readonly slug: string } & BlueprintBearer,
   sources: ModerationEngineSources,
+  tx?: Transaction,
 ): Promise<string | undefined> {
   if (!isBlueprint(agent, MODERATOR_BLUEPRINT)) return undefined;
   const engine = resolveModerationEngine(sources);
   if (engine.state !== 'bound') return undefined;
-  const rows = await store.listAgentPlugins(agent.id);
+  const rows = await store.listAgentPlugins(agent.id, tx);
   if (rows.some((row) => row.pluginId === engine.pluginId)) return undefined;
-  await store.upsertAgentPlugin(agent.id, { pluginId: engine.pluginId, enabled: true });
+  await store.upsertAgentPlugin(agent.id, { pluginId: engine.pluginId, enabled: true }, tx);
   return engine.pluginId;
 }
 

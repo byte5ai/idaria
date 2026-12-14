@@ -73,6 +73,7 @@ import {
   type ModerationEngineSources,
 } from '../platform/moderatorGuard.js';
 import { attachEngineToModerator } from '../platform/moderatorEngineAttach.js';
+import type { RunInTransaction, Transaction } from '../platform/transaction.js';
 import { erroredBlueprintPlugin } from '../platform/blueprintRegistrySync.js';
 import {
   PREVIEW_DRAFT_AGENT_SLUG_PREFIX,
@@ -1647,22 +1648,26 @@ function deriveBotSlug(agentSlug: string): string {
 
 /** Structural subset of `AgentIdentityStore` — the router never learns `pg`. */
 export interface AdminAgentIdentityStore {
-  getByAgentId(agentId: string): Promise<AgentIdentityRecord | undefined>;
+  /** ADR 0481 — `tx` on these methods = the step the statement belongs to. */
+  getByAgentId(agentId: string, tx?: Transaction): Promise<AgentIdentityRecord | undefined>;
   /** Every identity row (metadata, no avatar bytes), for the agent list. */
   listAll?(): Promise<readonly AgentIdentityRecord[]>;
   save(
     agentId: string,
     input: AgentIdentitySaveInput,
+    tx?: Transaction,
   ): Promise<AgentIdentityRecord>;
   recompose(
     agentId: string,
     composed: AgentIdentityComposedPrompt,
+    tx?: Transaction,
   ): Promise<AgentIdentityRecord | undefined>;
   /** #967 — adopt the provisioned Teams name, ONLY when none is authored.
    *  The refusal lives in the store's SQL; see `adoptDisplayName`. */
   adoptDisplayName(
     agentId: string,
     displayName: string,
+    tx?: Transaction,
   ): Promise<AgentIdentityRecord | undefined>;
   setAvatar(
     agentId: string,
@@ -1972,9 +1977,20 @@ export interface AdminAgentsRouterOptions {
   readonly slugState?: AgentSlugState;
   /** ADR-0420 — a deleted agent leaves every direct-message grant that names
    *  it; returns the plugin ids whose grant changed. Absent = nothing to do. */
-  readonly removeAgentFromDirectMessageGrants?: (agentSlug: string) => Promise<string[]>;
-  /** The admin audit; absent = no database for it, the change is logged only. */
-  readonly recordAudit?: (entry: AuditEntryInput) => Promise<void>;
+  readonly removeAgentFromDirectMessageGrants?: (agentSlug: string, tx?: Transaction) => Promise<string[]>;
+  /**
+   * The admin audit; absent = no database for it, the change is logged only.
+   * ADR 0481 — `tx` is the step the row belongs to: it commits with the
+   * change, and a failed write rolls the step back.
+   */
+  readonly recordAudit?: (entry: AuditEntryInput, tx?: Transaction) => Promise<void>;
+  /**
+   * ADR 0481 (AUT-59) — one business step: the rows of a change, its
+   * revision claim and its audit row commit together or not at all. Absent
+   * (unit seams without a database) = the writes run one after another, as
+   * before.
+   */
+  readonly transaction?: RunInTransaction;
   /** A tombstone younger than this needs a typed confirmation to be purged. Default 30. */
   readonly tombstoneRetentionDays?: number;
   readonly getChatSessionStore: () => ChatSessionStore | undefined;
@@ -2264,7 +2280,25 @@ export function createAdminAgentsRouter(
     next();
   });
   const retentionDays = (): number => options.tombstoneRetentionDays ?? 30;
-  /** The audit never fails a request: without it the change is logged. */
+  /**
+   * ADR 0481 — run `work` as one transaction when the router has one; the
+   * stores join through `tx`. Reloads and other follow-ups run after it
+   * returns, i.e. after the commit.
+   */
+  const step = <T>(work: (tx: Transaction | undefined) => Promise<T>): Promise<T> =>
+    options.transaction ? options.transaction(work) : work(undefined);
+  /**
+   * ADR 0481 — the audit row of a Postgres change, inside its step. Does not
+   * swallow: a failed write fails the step, and nothing of it commits.
+   */
+  const auditInStep = async (entry: AuditEntryInput, tx: Transaction | undefined): Promise<void> => {
+    if (options.recordAudit) await options.recordAudit(entry, tx);
+    else console.log(`[security-audit] ${entry.action} ${entry.target}`);
+  };
+  /**
+   * The audit of a change outside Postgres (or one that stands already):
+   * never fails a request, without it the change is logged.
+   */
   const recordAudit = async (entry: AuditEntryInput): Promise<void> => {
     try {
       if (options.recordAudit) await options.recordAudit(entry);
@@ -2313,15 +2347,16 @@ export function createAdminAgentsRouter(
     req: Request,
     slug: string,
     action: AuditEntryInput['action'],
-    before?: unknown,
-    after?: unknown,
-  ): Promise<void> => recordAudit({
+    before: unknown,
+    after: unknown,
+    tx: Transaction | undefined,
+  ): Promise<void> => auditInStep({
     actor: auditActorFromRequest(req),
     action,
     target: 'agent:' + slug,
     before,
     after,
-  });
+  }, tx);
 
   /** #2054 — what an agent's reach is computed from; every source optional. */
   const reachSources = (): ReachSources => ({
@@ -2517,41 +2552,41 @@ export function createAdminAgentsRouter(
     agentId: string,
     resource: AgentConfigResource,
     expected: number | undefined,
-  ): Promise<number> => store.claimConfigRevision(agentId, resource, expected);
+    tx: Transaction | undefined,
+  ): Promise<number> => store.claimConfigRevision(agentId, resource, expected, tx);
 
   /**
    * ADR-0384 — drop the team edges of a deleted agent and audit each on the
-   * agent that stays. Never throws: the delete has happened.
+   * agent that stays. ADR 0481 — part of the delete's step: a failure rolls
+   * the delete back. Returns whether an edge went (`onTeamChanged` is due
+   * after the commit).
    */
   const endTeamsOf = async (
     agent: { id: string; slug: string },
     actor: ReturnType<typeof auditActorFromRequest>,
-  ): Promise<void> => {
-    if (!options.agentTeams) return;
-    try {
-      const removed = await options.agentTeams.removeAgent(agent.id);
-      const store = svc()?.store;
-      for (const edge of removed) {
-        const otherId = edge.leadAgentId === agent.id ? edge.memberAgentId : edge.leadAgentId;
-        const other = await store?.getAgentById(otherId);
-        if (!other) continue;
-        const lead = edge.leadAgentId === agent.id ? agent.slug : other.slug;
-        const member = edge.leadAgentId === agent.id ? other.slug : agent.slug;
-        // The team of a lead that stays has changed: an editor opened before
-        // the delete must conflict (ADR-0277).
-        if (edge.leadAgentId === other.id) await store?.claimConfigRevision(other.id, 'team');
-        await recordAudit({
-          actor,
-          action: 'agent.team_change',
-          target: `agent:${other.slug}`,
-          before: { lead, member },
-          after: null,
-        });
-      }
-      if (removed.length > 0) await options.onTeamChanged?.();
-    } catch (err) {
-      console.error('[agent-teams] could not end the teams of a deleted agent:', err instanceof Error ? err.message : err);
+    tx: Transaction | undefined,
+  ): Promise<boolean> => {
+    if (!options.agentTeams) return false;
+    const removed = await options.agentTeams.removeAgent(agent.id, tx);
+    const store = svc()?.store;
+    for (const edge of removed) {
+      const otherId = edge.leadAgentId === agent.id ? edge.memberAgentId : edge.leadAgentId;
+      const other = await store?.getAgentById(otherId, tx);
+      if (!other) continue;
+      const lead = edge.leadAgentId === agent.id ? agent.slug : other.slug;
+      const member = edge.leadAgentId === agent.id ? other.slug : agent.slug;
+      // The team of a lead that stays has changed: an editor opened before
+      // the delete must conflict (ADR-0277).
+      if (edge.leadAgentId === other.id) await store?.claimConfigRevision(other.id, 'team', undefined, tx);
+      await auditInStep({
+        actor,
+        action: 'agent.team_change',
+        target: `agent:${other.slug}`,
+        before: { lead, member },
+        after: null,
+      }, tx);
     }
+    return removed.length > 0;
   };
 
   /**
@@ -2773,23 +2808,27 @@ export function createAdminAgentsRouter(
       });
       if (refusedBroadReach(res, gate)) return;
       if (await refuseSlugWithState(res, agentRef.slug)) return;
-      const agent = await live.store.createAgent({
-        slug: agentRef.slug,
-        name: body.name,
-        ...(body.description !== undefined ? { description: body.description } : {}),
-        status: 'enabled',
-        blueprint: STANDARD_BLUEPRINT,
+      // ADR 0481 — the agent, its grants and their audit rows: one step.
+      const agent = await step(async (tx) => {
+        const created = await live.store.createAgent({
+          slug: agentRef.slug,
+          name: body.name,
+          ...(body.description !== undefined ? { description: body.description } : {}),
+          status: 'enabled',
+          blueprint: STANDARD_BLUEPRINT,
+        }, tx);
+        await auditAgent(req, created.slug, 'agent.create', undefined, {
+          id: created.id, status: created.status, blueprint: blueprintOf(created),
+        }, tx);
+        for (const pluginId of pluginIds) {
+          await live.store.upsertAgentPlugin(created.id, { pluginId, config: {}, enabled: true }, tx);
+          await auditAgent(req, created.slug, 'agent.plugin_change', null, { pluginId, enabled: true }, tx);
+        }
+        if (gate.ok && gate.audit) {
+          await auditInStep({ ...gate.audit, target: `agent:${created.id}` }, tx);
+        }
+        return created;
       });
-      await auditAgent(req, agent.slug, 'agent.create', undefined, {
-        id: agent.id, status: agent.status, blueprint: blueprintOf(agent),
-      });
-      for (const pluginId of pluginIds) {
-        await live.store.upsertAgentPlugin(agent.id, { pluginId, config: {}, enabled: true });
-        await auditAgent(req, agent.slug, 'agent.plugin_change', null, { pluginId, enabled: true });
-      }
-      if (gate.ok && gate.audit) {
-        await recordAudit({ ...gate.audit, target: `agent:${agent.id}` });
-      }
       await live.registry.reload();
       res.status(201).json({
         slug: agent.slug,
@@ -3014,13 +3053,18 @@ export function createAdminAgentsRouter(
         });
         return;
       }
-      const purged = await live.store.purgeAgent(tombstone.id);
-      await recordAudit({
-        actor: auditActorFromRequest(req),
-        action: 'agent.purge',
-        target: `agent:${tombstone.id}`,
-        before: { slug: tombstone.slug, name: tombstone.name, blueprint: tombstone.blueprint, deleted_at: tombstone.deletedAt },
-        after: { purged, ...(bots.notReleased.length > 0 ? { bots_not_released: bots.notReleased } : {}) },
+      // ADR 0481 — the bots are released above (outside Postgres, first);
+      // the purge and its audit row commit together.
+      const purged = await step(async (tx) => {
+        const removed = await live.store.purgeAgent(tombstone.id, tx);
+        await auditInStep({
+          actor: auditActorFromRequest(req),
+          action: 'agent.purge',
+          target: `agent:${tombstone.id}`,
+          before: { slug: tombstone.slug, name: tombstone.name, blueprint: tombstone.blueprint, deleted_at: tombstone.deletedAt },
+          after: { purged: removed, ...(bots.notReleased.length > 0 ? { bots_not_released: bots.notReleased } : {}) },
+        }, tx);
+        return removed;
       });
       await live.registry.reload();
       res.json({ ok: purged, ...(bots.notReleased.length > 0 ? { bots_not_released: bots.notReleased } : {}) });
@@ -3070,32 +3114,37 @@ export function createAdminAgentsRouter(
         return;
       }
       if (await refuseSlugWithState(res, body.slug)) return;
-      const created = await live.store.createAgent({
-        slug: body.slug,
-        name: body.name,
-        ...(body.description !== undefined
-          ? { description: body.description }
-          : {}),
-        ...(body.privacy_profile
-          ? { privacyProfile: body.privacy_profile }
-          : {}),
-        ...(body.status ? { status: body.status } : {}),
-        blueprint,
-        ...(body.area ? { area: body.area } : {}),
+      // ADR 0481 — the row, its memory mode, the engine grant and the audit
+      // row: one step.
+      const created = await step(async (tx) => {
+        const row = await live.store.createAgent({
+          slug: body.slug,
+          name: body.name,
+          ...(body.description !== undefined
+            ? { description: body.description }
+            : {}),
+          ...(body.privacy_profile
+            ? { privacyProfile: body.privacy_profile }
+            : {}),
+          ...(body.status ? { status: body.status } : {}),
+          blueprint,
+          ...(body.area ? { area: body.area } : {}),
+        }, tx);
+        await auditAgent(req, row.slug, 'agent.create', undefined, {
+          id: row.id, status: row.status, blueprint: blueprintOf(row),
+        }, tx);
+        // Spec 2042 §5.11 — new agents start in `members` (migration 0099). An
+        // blueprint without memory (a moderator) has no memory to scope, and
+        // the context-memory route refuses every mode but `off` for it: keep
+        // the stored mode consistent with that.
+        if (blueprintOmits(row, 'memory') && normalizeContextMemoryMode(row.contextMemory) !== 'off') {
+          await live.store.updateAgent(row.id, { contextMemory: 'off' }, tx);
+        }
+        // #2043 — a moderator gets the engine with its creation; nobody has
+        // to grant it by hand. No engine bound yet: it is attached on install.
+        await attachEngineToModerator(live.store, row, engineSources(), tx);
+        return row;
       });
-      await auditAgent(req, created.slug, 'agent.create', undefined, {
-        id: created.id, status: created.status, blueprint: blueprintOf(created),
-      });
-      // Spec 2042 §5.11 — new agents start in `members` (migration 0099). An
-      // blueprint without memory (a moderator) has no memory to scope, and
-      // the context-memory route refuses every mode but `off` for it: keep
-      // the stored mode consistent with that.
-      if (blueprintOmits(created, 'memory') && normalizeContextMemoryMode(created.contextMemory) !== 'off') {
-        await live.store.updateAgent(created.id, { contextMemory: 'off' });
-      }
-      // #2043 — a moderator gets the engine with its creation; nobody has
-      // to grant it by hand. No engine bound yet: it is attached on install.
-      await attachEngineToModerator(live.store, created, engineSources());
       await live.registry.reload();
       res.status(201).json({
         id: created.id,
@@ -3134,37 +3183,42 @@ export function createAdminAgentsRouter(
       const endOfService = disabling
         ? await options.endOfService?.run(existing, 'agent_disabled', actor)
         : undefined;
-      const updated = await live.store.updateAgent(existing.id, {
-        ...(body.name !== undefined ? { name: body.name } : {}),
-        ...(body.description !== undefined
-          ? { description: body.description }
-          : {}),
-        ...(body.privacy_profile
-          ? { privacyProfile: body.privacy_profile }
-          : {}),
-        ...(body.status ? { status: body.status } : {}),
-      });
-      if (updated) {
-        const before = { name: existing.name, privacyProfile: existing.privacyProfile };
-        const after = { name: updated.name, privacyProfile: updated.privacyProfile };
-        const descriptionChanged = existing.description !== updated.description;
-        if (!isDeepStrictEqual(before, after) || descriptionChanged) {
-          await auditAgent(req, existing.slug, 'agent.update',
-            { ...before, status: existing.status, descriptionSet: Boolean(existing.description) },
-            { ...after, status: updated.status, descriptionSet: Boolean(updated.description), descriptionChanged });
+      // ADR 0481 — end of service (above) reaches outside Postgres and stays
+      // first; the row and its audit rows are one step.
+      await step(async (tx) => {
+        const updated = await live.store.updateAgent(existing.id, {
+          ...(body.name !== undefined ? { name: body.name } : {}),
+          ...(body.description !== undefined
+            ? { description: body.description }
+            : {}),
+          ...(body.privacy_profile
+            ? { privacyProfile: body.privacy_profile }
+            : {}),
+          ...(body.status ? { status: body.status } : {}),
+        }, tx);
+        if (updated) {
+          const before = { name: existing.name, privacyProfile: existing.privacyProfile };
+          const after = { name: updated.name, privacyProfile: updated.privacyProfile };
+          const descriptionChanged = existing.description !== updated.description;
+          if (!isDeepStrictEqual(before, after) || descriptionChanged) {
+            await auditAgent(req, existing.slug, 'agent.update',
+              { ...before, status: existing.status, descriptionSet: Boolean(existing.description) },
+              { ...after, status: updated.status, descriptionSet: Boolean(updated.description), descriptionChanged },
+              tx);
+          }
         }
-      }
-      // Keep the existing status event for both directions. Only disabling
-      // runs end of service. The audit row's before/after gives the direction.
-      if (body.status && body.status !== existing.status) {
-        await recordAudit({
-          actor,
-          action: 'agent.disable',
-          target: `agent:${existing.id}`,
-          before: { status: existing.status },
-          after: { status: body.status, slug: existing.slug, blueprint: blueprintOf(existing) },
-        });
-      }
+        // Keep the existing status event for both directions. Only disabling
+        // runs end of service. The audit row's before/after gives the direction.
+        if (body.status && body.status !== existing.status) {
+          await auditInStep({
+            actor,
+            action: 'agent.disable',
+            target: `agent:${existing.id}`,
+            before: { status: existing.status },
+            after: { status: body.status, slug: existing.slug, blueprint: blueprintOf(existing) },
+          }, tx);
+        }
+      });
       await live.registry.reload();
       res.json({ ok: true, ...(endOfService ? { end_of_service: endOfServiceDto(endOfService) } : {}) });
     } catch (err) {
@@ -3197,9 +3251,22 @@ export function createAdminAgentsRouter(
       // naming the agent (a later agent under the same slug would inherit
       // it). When that cannot be done, nothing is deleted.
       if (options.removeAgentFromDirectMessageGrants) {
-        let changed: string[];
+        const removeFromGrants = options.removeAgentFromDirectMessageGrants;
         try {
-          changed = await options.removeAgentFromDirectMessageGrants(existing.slug);
+          // ADR 0481 — the grants and their audit row: one step of its own,
+          // committed before end of service reaches outside Postgres.
+          await step(async (tx) => {
+            const changed = await removeFromGrants(existing.slug, tx);
+            if (changed.length > 0) {
+              await auditInStep({
+                actor,
+                action: 'plugin.grants_change',
+                target: `agent:${existing.id}`,
+                before: { direct_messages_agent: existing.slug, plugins: changed },
+                after: { direct_messages_agent: null },
+              }, tx);
+            }
+          });
         } catch (err) {
           const cause = err instanceof Error ? err.message : String(err);
           console.error(`[admin-agents] could not remove '${existing.slug}' from direct-message grants:`, cause);
@@ -3217,15 +3284,6 @@ export function createAdminAgentsRouter(
           });
           return;
         }
-        if (changed.length > 0) {
-          await recordAudit({
-            actor,
-            action: 'plugin.grants_change',
-            target: `agent:${existing.id}`,
-            before: { direct_messages_agent: existing.slug, plugins: changed },
-            after: { direct_messages_agent: null },
-          });
-        }
       }
       // ADR-0386 — while its bots are still known: the rooms it led a team
       // into, or came along into, end, and the bots the kernel brought go.
@@ -3235,17 +3293,30 @@ export function createAdminAgentsRouter(
         console.error('[agent-teams] could not end the coupled rooms of a deleted agent:', err instanceof Error ? err.message : err);
       }
       const endOfService = await options.endOfService?.run(existing, 'agent_deleted', actor);
-      const tombstone = await live.store.deleteAgent(existing.id, deletedBy);
-      // ADR-0384 — a deleted agent leads no team and belongs to none. Its
-      // edges go with it, so a member is free for another lead.
-      await endTeamsOf(existing, actor);
-      await recordAudit({
-        actor,
-        action: 'agent.delete',
-        target: `agent:${existing.id}`,
-        before: { slug: existing.slug, name: existing.name, status: existing.status, blueprint: blueprintOf(existing) },
-        after: { tombstone: true, deleted_at: tombstone?.deletedAt ?? null },
+      // ADR 0481 — the tombstone, the end of its teams (edges, revision
+      // claims, their audit rows) and the delete's audit row: one step. What
+      // reaches outside Postgres ran above or follows the commit.
+      const { tombstone, teamsEnded } = await step(async (tx) => {
+        const row = await live.store.deleteAgent(existing.id, deletedBy, tx);
+        // ADR-0384 — a deleted agent leads no team and belongs to none. Its
+        // edges go with it, so a member is free for another lead.
+        const ended = await endTeamsOf(existing, actor, tx);
+        await auditInStep({
+          actor,
+          action: 'agent.delete',
+          target: `agent:${existing.id}`,
+          before: { slug: existing.slug, name: existing.name, status: existing.status, blueprint: blueprintOf(existing) },
+          after: { tombstone: true, deleted_at: row?.deletedAt ?? null },
+        }, tx);
+        return { tombstone: row, teamsEnded: ended };
       });
+      if (teamsEnded) {
+        try {
+          await options.onTeamChanged?.();
+        } catch (err) {
+          console.error('[agent-teams] could not announce the teams of a deleted agent:', err instanceof Error ? err.message : err);
+        }
+      }
       await live.registry.reload();
       // #1881 (ADR-0218) — after the reload, so no runtime of the agent
       // writes under the old slug any more: its memory moves under the
@@ -3355,8 +3426,21 @@ export function createAdminAgentsRouter(
           return;
         }
       }
-      const revision = await claimRevision(live.store, agent.id, 'context_memory', expected);
-      await live.store.updateAgent(agent.id, { contextMemory: body.mode });
+      // ADR 0481 — revision, column and audit row: one step.
+      const revision = await step(async (tx) => {
+        const claimed = await claimRevision(live.store, agent.id, 'context_memory', expected, tx);
+        await live.store.updateAgent(agent.id, { contextMemory: body.mode }, tx);
+        if (previous !== body.mode) {
+          await auditInStep({
+            actor: auditActorFromRequest(req),
+            action: 'agent.context_memory_change',
+            target: `agent:${agent.slug}`,
+            before: { mode: previous },
+            after: { mode: body.mode },
+          }, tx);
+        }
+        return claimed;
+      });
       // Same reload contract as every other write on this router: the running
       // registry rebuilds the agent's `MemoryBinder` with the new mode, so the
       // next turn is already scoped. Without it the switch would only take
@@ -3368,13 +3452,6 @@ export function createAdminAgentsRouter(
         console.warn(
           `[security-audit] context_memory ${previous} -> ${body.mode} for agent ${agent.slug}`,
         );
-        await recordAudit({
-          actor: auditActorFromRequest(req),
-          action: 'agent.context_memory_change',
-          target: `agent:${agent.slug}`,
-          before: { mode: previous },
-          after: { mode: body.mode },
-        });
       }
       res.json({ ok: true, mode: body.mode, revision });
     } catch (err) {
@@ -3425,11 +3502,14 @@ export function createAdminAgentsRouter(
       }
       const previous = parseAgentToAgentMode(agent.agentToAgent);
       if (body.mode === 'on') assertBlueprintAllows(agent, 'agent_to_agent');
-      const revision = await claimRevision(live.store, agent.id, 'agent_to_agent', expected);
-      await live.store.updateAgent(agent.id, { agentToAgent: body.mode });
-      if (previous !== body.mode) {
-        await auditAgent(req, agent.slug, 'agent.peer_mode_change', { mode: previous }, { mode: body.mode });
-      }
+      const revision = await step(async (tx) => {
+        const claimed = await claimRevision(live.store, agent.id, 'agent_to_agent', expected, tx);
+        await live.store.updateAgent(agent.id, { agentToAgent: body.mode }, tx);
+        if (previous !== body.mode) {
+          await auditAgent(req, agent.slug, 'agent.peer_mode_change', { mode: previous }, { mode: body.mode }, tx);
+        }
+        return claimed;
+      });
       await live.registry.reload();
       if (previous !== body.mode) {
         // Whether an agent may talk to peers is a reach decision an incident
@@ -3486,11 +3566,14 @@ export function createAdminAgentsRouter(
       }
       if (body.enabled) assertBlueprintAllows(agent, 'fast_lane');
       const previous = agent.fastLane !== false;
-      const revision = await claimRevision(live.store, agent.id, 'fast_lane', expected);
-      await live.store.updateAgent(agent.id, { fastLane: body.enabled });
-      if (previous !== body.enabled) {
-        await auditAgent(req, agent.slug, 'agent.fast_lane_change', { enabled: previous }, { enabled: body.enabled });
-      }
+      const revision = await step(async (tx) => {
+        const claimed = await claimRevision(live.store, agent.id, 'fast_lane', expected, tx);
+        await live.store.updateAgent(agent.id, { fastLane: body.enabled }, tx);
+        if (previous !== body.enabled) {
+          await auditAgent(req, agent.slug, 'agent.fast_lane_change', { enabled: previous }, { enabled: body.enabled }, tx);
+        }
+        return claimed;
+      });
       await live.registry.reload();
       if (previous !== body.enabled) {
         console.warn(`[security-audit] fast_lane ${String(previous)} -> ${String(body.enabled)} for agent ${agent.slug}`);
@@ -3542,16 +3625,22 @@ export function createAdminAgentsRouter(
         return;
       }
       const previous = agent.uploadIngest === 'on' ? 'on' : 'off';
-      const revision = await claimRevision(live.store, agent.id, 'upload_ingest', expected);
-      await live.store.updateAgent(agent.id, { uploadIngest: body.upload_ingest });
+      const revision = await step(async (tx) => {
+        const claimed = await claimRevision(live.store, agent.id, 'upload_ingest', expected, tx);
+        await live.store.updateAgent(agent.id, { uploadIngest: body.upload_ingest }, tx);
+        if (previous !== body.upload_ingest) {
+          await auditAgent(
+            req,
+            agent.slug,
+            'agent.upload_ingest_change',
+            { upload_ingest: previous },
+            { upload_ingest: body.upload_ingest },
+            tx,
+          );
+        }
+        return claimed;
+      });
       if (previous !== body.upload_ingest) {
-        await auditAgent(
-          req,
-          agent.slug,
-          'agent.upload_ingest_change',
-          { upload_ingest: previous },
-          { upload_ingest: body.upload_ingest },
-        );
         // Whether files reach a model is a privacy decision an incident review wants to find.
         console.warn(`[security-audit] upload_ingest ${previous} -> ${body.upload_ingest} for agent ${agent.slug}`);
       }
@@ -3602,10 +3691,15 @@ export function createAdminAgentsRouter(
         return;
       }
       const previous = agent.autoMemory === true;
-      const revision = await claimRevision(live.store, agent.id, 'auto_memory', expected);
-      await live.store.updateAgent(agent.id, { autoMemory: body.enabled });
+      const revision = await step(async (tx) => {
+        const claimed = await claimRevision(live.store, agent.id, 'auto_memory', expected, tx);
+        await live.store.updateAgent(agent.id, { autoMemory: body.enabled }, tx);
+        if (previous !== body.enabled) {
+          await auditAgent(req, agent.slug, 'agent.auto_memory_change', { enabled: previous }, { enabled: body.enabled }, tx);
+        }
+        return claimed;
+      });
       if (previous !== body.enabled) {
-        await auditAgent(req, agent.slug, 'agent.auto_memory_change', { enabled: previous }, { enabled: body.enabled });
         // What an agent may keep is a privacy decision an incident review
         // wants to find — same audit prefix as context_memory.
         console.warn(`[security-audit] auto_memory ${String(previous)} -> ${String(body.enabled)} for agent ${agent.slug}`);
@@ -3635,11 +3729,14 @@ export function createAdminAgentsRouter(
         return;
       }
       const previous = agent.area ?? null;
-      const revision = await claimRevision(live.store, agent.id, 'area', expected);
-      await live.store.setAgentArea(agent.id, body.area);
-      if (previous !== body.area) {
-        await auditAgent(req, agent.slug, 'agent.area_change', { area: previous }, { area: body.area });
-      }
+      const revision = await step(async (tx) => {
+        const claimed = await claimRevision(live.store, agent.id, 'area', expected, tx);
+        await live.store.setAgentArea(agent.id, body.area, tx);
+        if (previous !== body.area) {
+          await auditAgent(req, agent.slug, 'agent.area_change', { area: previous }, { area: body.area }, tx);
+        }
+        return claimed;
+      });
       res.json({ ok: true, area: body.area, revision });
     } catch (err) {
       badRequest(res, err);
@@ -3729,36 +3826,41 @@ export function createAdminAgentsRouter(
       }
       const vision = await validateModelPolicy(policy, ctx);
       const previous = parseModelPolicy(agent.modelPolicy ?? DEFAULT_MODEL_POLICY);
-      const revision = await claimRevision(live.store, agent.id, 'model_policy', expected);
-      const updated = await live.store.updateAgent(agent.id, { modelPolicy: policy });
-      if (!isDeepStrictEqual(previous, policy)) {
-        await auditAgent(req, agent.slug, 'agent.model_policy_change',
-          { policy: previous }, { policy: parseModelPolicy(updated.modelPolicy ?? policy) });
-      }
-      // The families the agent may speak with may have changed: recompile the
-      // personality for each of them so a fallback never runs on the wrong prompt.
-      // Deliberately does not bump the identity revision (nothing authored
-      // changed); absent identity store / row = nothing to recompose.
-      const identityDeps = options.getAgentIdentity?.();
-      if (identityDeps) {
-        const identity = await identityDeps.store.getByAgentId(agent.id);
-        if (identity) {
-          const compiled = composeForFamilies(
-            {
-              instructions: identity.instructions,
-              personality: identity.personality,
-              quality: identity.quality,
-              blueprint: blueprintOf(updated),
-            },
-            agentPersonalityFamilies(updated, live.registry.runModelFor(updated)),
-          );
-          await identityDeps.store.recompose(agent.id, {
-            text: compiled.primary.text,
-            family: compiled.family,
-            byFamily: compiled.byFamily,
-          });
+      // ADR 0481 — revision, policy, its audit row and the recompiled
+      // personality: one step.
+      const revision = await step(async (tx) => {
+        const claimed = await claimRevision(live.store, agent.id, 'model_policy', expected, tx);
+        const updated = await live.store.updateAgent(agent.id, { modelPolicy: policy }, tx);
+        if (!isDeepStrictEqual(previous, policy)) {
+          await auditAgent(req, agent.slug, 'agent.model_policy_change',
+            { policy: previous }, { policy: parseModelPolicy(updated.modelPolicy ?? policy) }, tx);
         }
-      }
+        // The families the agent may speak with may have changed: recompile the
+        // personality for each of them so a fallback never runs on the wrong prompt.
+        // Deliberately does not bump the identity revision (nothing authored
+        // changed); absent identity store / row = nothing to recompose.
+        const identityDeps = options.getAgentIdentity?.();
+        if (identityDeps) {
+          const identity = await identityDeps.store.getByAgentId(agent.id, tx);
+          if (identity) {
+            const compiled = composeForFamilies(
+              {
+                instructions: identity.instructions,
+                personality: identity.personality,
+                quality: identity.quality,
+                blueprint: blueprintOf(updated),
+              },
+              agentPersonalityFamilies(updated, live.registry.runModelFor(updated)),
+            );
+            await identityDeps.store.recompose(agent.id, {
+              text: compiled.primary.text,
+              family: compiled.family,
+              byFamily: compiled.byFamily,
+            }, tx);
+          }
+        }
+        return claimed;
+      });
       await live.registry.reload();
       if (JSON.stringify(previous) !== JSON.stringify(policy)) {
         console.warn(
@@ -3837,23 +3939,28 @@ export function createAdminAgentsRouter(
           res.status(404).json({ error: 'not_found' });
           return;
         }
-        const previous = await live.store.getAgentChannelPolicy(
-          channelType,
-          channelKey,
-          agent.id,
-        );
         if (body.enabled) assertBlueprintAllows(agent, 'agent_to_agent');
-        const row = await live.store.upsertAgentChannelPolicy({
-          channelType,
-          channelKey,
-          agentId: agent.id,
-          agentToAgent: body.enabled,
+        // ADR 0481 — the policy row and its audit row: one step.
+        const { previous, row } = await step(async (tx) => {
+          const before = await live.store.getAgentChannelPolicy(
+            channelType,
+            channelKey,
+            agent.id,
+            tx,
+          );
+          const after = await live.store.upsertAgentChannelPolicy({
+            channelType,
+            channelKey,
+            agentId: agent.id,
+            agentToAgent: body.enabled,
+          }, tx);
+          if (before?.agentToAgent !== after.agentToAgent) {
+            await auditAgent(req, agent.slug, 'agent.channel_policy_change',
+              { channelType, channelKey, enabled: before?.agentToAgent ?? null },
+              { channelType, channelKey, enabled: after.agentToAgent }, tx);
+          }
+          return { previous: before, row: after };
         });
-        if (previous?.agentToAgent !== row.agentToAgent) {
-          await auditAgent(req, agent.slug, 'agent.channel_policy_change',
-            { channelType, channelKey, enabled: previous?.agentToAgent ?? null },
-            { channelType, channelKey, enabled: row.agentToAgent });
-        }
         if ((previous?.agentToAgent ?? false) !== body.enabled) {
           console.warn(
             `[security-audit] agent_channel_policy ${channelType}/${channelKey} ${previous?.agentToAgent ?? 'unset'} -> ${body.enabled} for agent ${agent.slug}`,
@@ -3886,21 +3993,27 @@ export function createAdminAgentsRouter(
           res.status(404).json({ error: 'not_found' });
           return;
         }
-        const previous = options.recordAudit
-          ? await live.store.getAgentChannelPolicy(channelType, channelKey, agent.id)
-          : undefined;
-        const removed = await live.store.deleteAgentChannelPolicy(
-          channelType,
-          channelKey,
-          agent.id,
-        );
+        // ADR 0481 — the delete and its audit row: one step.
+        const removed = await step(async (tx) => {
+          const previous = options.recordAudit
+            ? await live.store.getAgentChannelPolicy(channelType, channelKey, agent.id, tx)
+            : undefined;
+          const gone = await live.store.deleteAgentChannelPolicy(
+            channelType,
+            channelKey,
+            agent.id,
+            tx,
+          );
+          if (!gone) return false;
+          await auditAgent(req, agent.slug, 'agent.channel_policy_change',
+            { channelType, channelKey, enabled: previous?.agentToAgent ?? null },
+            { channelType, channelKey, enabled: null }, tx);
+          return true;
+        });
         if (!removed) {
           res.status(404).json({ error: 'not_found' });
           return;
         }
-        await auditAgent(req, agent.slug, 'agent.channel_policy_change',
-          { channelType, channelKey, enabled: previous?.agentToAgent ?? null },
-          { channelType, channelKey, enabled: null });
         console.warn(
           `[security-audit] agent_channel_policy ${channelType}/${channelKey} removed for agent ${agent.slug}`,
         );
@@ -4042,57 +4155,77 @@ export function createAdminAgentsRouter(
         res.status(404).json({ error: 'not_found' });
         return;
       }
-      const before = await deps.store.getByAgentId(agent.id);
-      const personality = (body.personality ?? null) as PersonalityConfig | null;
-      const quality = (body.quality ?? null) as QualityConfig | null;
-      // Compile HERE, on the write path: the agent runtime package cannot
-      // import the kernel's compilers, so the prompt an agent speaks
-      // with is stored alongside the settings it was built from. The family
-      // comes from the agent's own model routing — personality axes are deltas
-      // against it, so composing against the wrong one would emit the wrong
-      // traits.
-      // #1033 — one compile per family the policy names (primary first).
-      // #2043 — `language` is newer than most clients of this route. Absent
-      // leaves the stored value alone, so a client that does not know the
-      // field cannot wipe it; an explicit null clears it.
-      const language =
-        body.language === undefined ? (before?.language ?? null) : (body.language ?? null);
-      // #2060 — a moderator's identity is checked against the neutrality
-      // contract before anything is stored (personality bounds, instructions).
-      if (isBlueprint(agent, MODERATOR_BLUEPRINT)) {
-        assertModeratorIdentity({ instructions: body.instructions, personality, quality });
-      }
-      const compiled = composeForFamilies(
-        {
+      // ADR 0481 — the read it builds on, the save, its audit row and the
+      // recompiled prompt: one step. The reload and the Teams re-publish
+      // follow the commit.
+      const { before, language, quality, composed, current } = await step(async (tx) => {
+        const before = await deps.store.getByAgentId(agent.id, tx);
+        const personality = (body.personality ?? null) as PersonalityConfig | null;
+        const quality = (body.quality ?? null) as QualityConfig | null;
+        // Compile HERE, on the write path: the agent runtime package cannot
+        // import the kernel's compilers, so the prompt an agent speaks
+        // with is stored alongside the settings it was built from. The family
+        // comes from the agent's own model routing — personality axes are deltas
+        // against it, so composing against the wrong one would emit the wrong
+        // traits.
+        // #1033 — one compile per family the policy names (primary first).
+        // #2043 — `language` is newer than most clients of this route. Absent
+        // leaves the stored value alone, so a client that does not know the
+        // field cannot wipe it; an explicit null clears it.
+        const language =
+          body.language === undefined ? (before?.language ?? null) : (body.language ?? null);
+        // #2060 — a moderator's identity is checked against the neutrality
+        // contract before anything is stored (personality bounds, instructions).
+        if (isBlueprint(agent, MODERATOR_BLUEPRINT)) {
+          assertModeratorIdentity({ instructions: body.instructions, personality, quality });
+        }
+        const compiled = composeForFamilies(
+          {
+            instructions: body.instructions ?? null,
+            personality,
+            quality,
+            blueprint: blueprintOf(agent),
+          },
+          agentPersonalityFamilies(agent, live.registry.runModelFor(agent)),
+        );
+        const family = compiled.family;
+        const composed = compiled.primary;
+        const identity = await deps.store.save(agent.id, {
+          displayName: body.display_name ?? null,
+          shortDescription: body.short_description ?? null,
+          longDescription: body.long_description ?? null,
           instructions: body.instructions ?? null,
+          accentColor: body.accent_color ?? null,
+          verbosity: body.verbosity ?? null,
+          language,
           personality,
           quality,
-          blueprint: blueprintOf(agent),
-        },
-        agentPersonalityFamilies(agent, live.registry.runModelFor(agent)),
-      );
-      const family = compiled.family;
-      const composed = compiled.primary;
-      const identity = await deps.store.save(agent.id, {
-        displayName: body.display_name ?? null,
-        shortDescription: body.short_description ?? null,
-        longDescription: body.long_description ?? null,
-        instructions: body.instructions ?? null,
-        accentColor: body.accent_color ?? null,
-        verbosity: body.verbosity ?? null,
-        language,
-        personality,
-        quality,
-        composed: { text: composed.text, family, byFamily: compiled.byFamily },
-        ...(body.expected_revision !== undefined
-          ? { expectedRevision: body.expected_revision }
-          : {}),
+          composed: { text: composed.text, family, byFamily: compiled.byFamily },
+          ...(body.expected_revision !== undefined
+            ? { expectedRevision: body.expected_revision }
+            : {}),
+        }, tx);
+        if (before?.revision !== identity.revision) {
+          await auditAgent(req, agent.slug, 'agent.identity_change',
+            { revision: before?.revision ?? null },
+            { revision: identity.revision }, tx);
+        }
+        // A save whose CONTENT did not change returns the stored row
+        // untouched — including a prompt that may have been compiled against a
+        // model family the agent has since moved off. Recompose covers exactly
+        // that case, and deliberately does not bump the revision: nothing the
+        // administrator authored changed.
+        const current =
+          identity.composed.text === composed.text &&
+          identity.composed.family === family
+            ? identity
+            : ((await deps.store.recompose(agent.id, {
+                text: composed.text,
+                family,
+                byFamily: compiled.byFamily,
+              }, tx)) ?? identity);
+        return { before, language, quality, composed, current };
       });
-      if (before?.revision !== identity.revision) {
-        await auditAgent(req, agent.slug, 'agent.identity_change',
-          { revision: before?.revision ?? null },
-          { revision: identity.revision });
-      }
       // `instructions` is the opening section of this agent's system prompt,
       // so a saved edit that never reaches the running registry would be a
       // change the administrator can see and the agent never speaks. Same reload
@@ -4144,20 +4277,6 @@ export function createAdminAgentsRouter(
       ) {
         await live.registry.reload();
       }
-      // A save whose CONTENT did not change returns the stored row
-      // untouched — including a prompt that may have been compiled against a
-      // model family the agent has since moved off. Recompose covers exactly
-      // that case, and deliberately does not bump the revision: nothing the
-      // administrator authored changed.
-      const current =
-        identity.composed.text === composed.text &&
-        identity.composed.family === family
-          ? identity
-          : ((await deps.store.recompose(agent.id, {
-              text: composed.text,
-              family,
-              byFamily: compiled.byFamily,
-            })) ?? identity);
       const republish = await republishTeamsPackage(
         options.getTeamsIdentity?.(),
         agent,
@@ -4392,18 +4511,21 @@ export function createAdminAgentsRouter(
       if (refusedBroadReach(res, gate)) return;
       // #2315 — a single-plugin flip changes the set a replace-style editor
       // holds: it moves the revision (unchecked — the flip is not stale-prone).
-      await claimRevision(live.store, existing.id, 'plugins', undefined);
-      await live.store.upsertAgentPlugin(existing.id, {
-        pluginId: body.id,
-        config,
-        enabled: body.enabled,
+      // ADR 0481 — revision, grant row and the audit rows: one step.
+      await step(async (tx) => {
+        await claimRevision(live.store, existing.id, 'plugins', undefined, tx);
+        await live.store.upsertAgentPlugin(existing.id, {
+          pluginId: body.id,
+          config,
+          enabled: body.enabled,
+        }, tx);
+        if (row?.enabled !== body.enabled) {
+          await auditAgent(req, existing.slug, 'agent.plugin_change',
+            row ? { pluginId: row.pluginId, enabled: row.enabled } : null,
+            { pluginId: body.id, enabled: body.enabled }, tx);
+        }
+        if (gate.ok && gate.audit) await auditInStep(gate.audit, tx);
       });
-      if (row?.enabled !== body.enabled) {
-        await auditAgent(req, existing.slug, 'agent.plugin_change',
-          row ? { pluginId: row.pluginId, enabled: row.enabled } : null,
-          { pluginId: body.id, enabled: body.enabled });
-      }
-      if (gate.ok && gate.audit) await recordAudit(gate.audit);
       await live.registry.reload();
       res.json({
         ok: true,
@@ -5621,43 +5743,52 @@ export function createAdminAgentsRouter(
         instanceDefault: live.registry.instanceDefaultSlug() === existing.slug,
       });
       if (refusedBroadReach(res, gate)) return;
-      const revision = await claimRevision(live.store, existing.id, 'plugins', expected);
+      // ADR 0481 — the revision, every removed and written grant and their
+      // audit rows: one step. A failure leaves the old set as it was.
       const desired = new Set(plugins.map((p) => p.id));
-      for (const p of current) {
-        if (!desired.has(p.pluginId)) {
-          await live.store.removeAgentPlugin(existing.id, p.pluginId);
-          await auditAgent(req, existing.slug, 'agent.plugin_change',
-            { pluginId: p.pluginId, enabled: p.enabled }, null);
-          if (invalidHeld.has(p.pluginId)) {
-            console.warn(
-              `[admin-agents] removed the invalid grant of blueprint plugin '${p.pluginId}' from agent '${existing.slug}' with the replace of its grants`,
-            );
-            await recordAudit({
-              actor: auditActorFromRequest(req),
-              action: 'agent.plugin_grant_revoked',
-              target: `agent:${existing.id}`,
-              before: { plugin_id: p.pluginId, reason: 'foreign_blueprint' },
-            });
+      const revision = await step(async (tx) => {
+        const claimed = await claimRevision(live.store, existing.id, 'plugins', expected, tx);
+        for (const p of current) {
+          if (!desired.has(p.pluginId)) {
+            await live.store.removeAgentPlugin(existing.id, p.pluginId, tx);
+            await auditAgent(req, existing.slug, 'agent.plugin_change',
+              { pluginId: p.pluginId, enabled: p.enabled }, null, tx);
+            if (invalidHeld.has(p.pluginId)) {
+              await auditInStep({
+                actor: auditActorFromRequest(req),
+                action: 'agent.plugin_grant_revoked',
+                target: `agent:${existing.id}`,
+                before: { plugin_id: p.pluginId, reason: 'foreign_blueprint' },
+              }, tx);
+            }
           }
         }
-      }
-      for (const p of plugins) {
-        const config = p.config;
-        const updated = await live.store.upsertAgentPlugin(existing.id, {
-          pluginId: p.id,
-          ...(config ? { config } : {}),
-          ...(p.enabled !== undefined ? { enabled: p.enabled } : {}),
-        });
-        const previous = current.find((row) => row.pluginId === p.id);
-        const enabled = updated?.enabled ?? p.enabled ?? true;
-        const configChanged = !isDeepStrictEqual(previous?.config ?? {}, updated?.config ?? config ?? {});
-        if (previous?.enabled !== enabled || configChanged) {
-          await auditAgent(req, existing.slug, 'agent.plugin_change',
-            previous ? { pluginId: p.id, enabled: previous.enabled } : null,
-            { pluginId: p.id, enabled, configChanged });
+        for (const p of plugins) {
+          const config = p.config;
+          const updated = await live.store.upsertAgentPlugin(existing.id, {
+            pluginId: p.id,
+            ...(config ? { config } : {}),
+            ...(p.enabled !== undefined ? { enabled: p.enabled } : {}),
+          }, tx);
+          const previous = current.find((row) => row.pluginId === p.id);
+          const enabled = updated?.enabled ?? p.enabled ?? true;
+          const configChanged = !isDeepStrictEqual(previous?.config ?? {}, updated?.config ?? config ?? {});
+          if (previous?.enabled !== enabled || configChanged) {
+            await auditAgent(req, existing.slug, 'agent.plugin_change',
+              previous ? { pluginId: p.id, enabled: previous.enabled } : null,
+              { pluginId: p.id, enabled, configChanged }, tx);
+          }
+        }
+        if (gate.ok && gate.audit) await auditInStep(gate.audit, tx);
+        return claimed;
+      });
+      for (const p of current) {
+        if (!desired.has(p.pluginId) && invalidHeld.has(p.pluginId)) {
+          console.warn(
+            `[admin-agents] removed the invalid grant of blueprint plugin '${p.pluginId}' from agent '${existing.slug}' with the replace of its grants`,
+          );
         }
       }
-      if (gate.ok && gate.audit) await recordAudit(gate.audit);
       await live.registry.reload();
       // #1873 — the stored set, so the editor reseeds from what the server
       // kept rather than from page props a refresh has not replaced yet.
@@ -5700,50 +5831,59 @@ export function createAdminAgentsRouter(
         res.status(400).json(unknownType);
         return;
       }
-      const revision = await claimRevision(live.store, existing.id, 'bindings', expected);
       const desired = new Set(
         body.bindings.map((b) => `${b.channel_type}|${b.channel_key}`),
       );
-      for (const b of current) {
-        if (!desired.has(`${b.channelType}|${b.channelKey}`)) {
-          await live.store.removeChannelBinding(b.channelType, b.channelKey);
-          // ADR-0389 item 12 — the binding is gone: its access there ends.
-          await endBoundRoom(options.roomAccess?.(), req, b.channelType, b.channelKey, existing.id);
-          await recordAudit({
-            actor: auditActorFromRequest(req),
-            action: 'channel.binding_change',
-            target: b.channelType + ':' + b.channelKey,
-            before: { agentId: existing.id, slug: existing.slug },
-            after: null,
-          });
+      // ADR 0481 — the revision, every removed and created binding, the end
+      // of a removed binding's room access and the audit rows: one step. The
+      // room access a NEW binding gives reads the roster: after the commit.
+      const revision = await step(async (tx) => {
+        const claimed = await claimRevision(live.store, existing.id, 'bindings', expected, tx);
+        for (const b of current) {
+          if (!desired.has(`${b.channelType}|${b.channelKey}`)) {
+            await live.store.removeChannelBinding(b.channelType, b.channelKey, tx);
+            // ADR-0389 item 12 — the binding is gone: its access there ends.
+            await endBoundRoom(options.roomAccess?.(), req, b.channelType, b.channelKey, existing.id, tx);
+            await auditInStep({
+              actor: auditActorFromRequest(req),
+              action: 'channel.binding_change',
+              target: b.channelType + ':' + b.channelKey,
+              before: { agentId: existing.id, slug: existing.slug },
+              after: null,
+            }, tx);
+          }
         }
-      }
-      for (const b of body.bindings) {
-        // createChannelBinding throws ConfigValidationError on PK collision
-        // (binding already owned by another agent) — let badRequest surface it.
-        try {
-          await live.store.createChannelBinding(existing.id, {
-            channelType: b.channel_type,
-            channelKey: b.channel_key,
-          });
-          await recordAudit({
+        for (const b of body.bindings) {
+          // createChannelBinding throws ConfigValidationError on PK collision
+          // (binding already owned by another agent) — let badRequest surface
+          // it. It inserts with ON CONFLICT DO NOTHING, so the step is still
+          // usable for the owner look-up.
+          try {
+            await live.store.createChannelBinding(existing.id, {
+              channelType: b.channel_type,
+              channelKey: b.channel_key,
+            }, tx);
+          } catch (err) {
+            if (err instanceof ConfigValidationError) {
+              const own = await live.store.resolveBinding(
+                b.channel_type,
+                b.channel_key,
+                tx,
+              );
+              if (own?.agentId === existing.id) continue;
+            }
+            throw err;
+          }
+          await auditInStep({
             actor: auditActorFromRequest(req),
             action: 'channel.binding_change',
             target: b.channel_type + ':' + b.channel_key,
             before: null,
             after: { agentId: existing.id, slug: existing.slug },
-          });
-        } catch (err) {
-          if (err instanceof ConfigValidationError) {
-            const own = await live.store.resolveBinding(
-              b.channel_type,
-              b.channel_key,
-            );
-            if (own?.agentId === existing.id) continue;
-          }
-          throw err;
+          }, tx);
         }
-      }
+        return claimed;
+      });
       await live.registry.reload();
       // ADR-0389 item 12 — a binding that is NEW for this agent in this PUT
       // gives its people the agent. One the set merely keeps is not touched:
@@ -5802,7 +5942,14 @@ export function createAdminAgentsRouter(
           return;
         }
         const affected = await live.registry.forceInvalidate(slug, mode, sessionStore);
-        await auditAgent(req, slug, `agent.sessions_${mode}`, undefined, { affected });
+        // The sessions are dropped by the registry, outside one step: the
+        // audit stays best-effort, as before.
+        await recordAudit({
+          actor: auditActorFromRequest(req),
+          action: `agent.sessions_${mode}`,
+          target: 'agent:' + slug,
+          after: { affected },
+        });
         res.json({ ok: true, affected });
       } catch (err) {
         badRequest(res, err);
@@ -5964,26 +6111,31 @@ export function createAdminAgentsRouter(
         res.status(teamGate.status).json(teamGate.body);
         return;
       }
-      const revision = await claimRevision(live.store, existing.id, 'availability', expected);
-      await live.store.routing.setAvailability(existing.id, {
-        everyone: body.everyone,
-        channels: body.channels,
-        principals: body.principals.map(canonicalAvailabilityPrincipal),
+      // ADR 0481 — revision, availability rows and both audit rows: one
+      // step; the registry reloads after the commit.
+      const { revision, after } = await step(async (tx) => {
+        const claimed = await claimRevision(live.store, existing.id, 'availability', expected, tx);
+        await live.store.routing.setAvailability(existing.id, {
+          everyone: body.everyone,
+          channels: body.channels,
+          principals: body.principals.map(canonicalAvailabilityPrincipal),
+        }, tx);
+        const principals = (await live.store.routing.listAvailabilityPrincipals(tx)).filter(
+          (p) => p.agentId === existing.id,
+        );
+        const updated = (await live.store.getAgentBySlug(slug, tx)) ?? existing;
+        const now = availabilityDto(updated, principals);
+        if (teamGate.audit) await auditInStep(teamGate.audit, tx);
+        await auditInStep({
+          actor: auditActorFromRequest(req),
+          action: 'agent.availability_change',
+          target: `agent:${existing.id}`,
+          before,
+          after: now,
+        }, tx);
+        return { revision: claimed, after: now };
       });
       await live.registry.reload();
-      const principals = (await live.store.routing.listAvailabilityPrincipals()).filter(
-        (p) => p.agentId === existing.id,
-      );
-      const updated = (await live.store.getAgentBySlug(slug)) ?? existing;
-      const after = availabilityDto(updated, principals);
-      if (teamGate.audit) await recordAudit(teamGate.audit);
-      await recordAudit({
-        actor: auditActorFromRequest(req),
-        action: 'agent.availability_change',
-        target: `agent:${existing.id}`,
-        before,
-        after,
-      });
       res.json({ ok: true, availability: after, revision });
     } catch (err) {
       badRequest(res, err);

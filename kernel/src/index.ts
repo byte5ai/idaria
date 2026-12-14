@@ -28,7 +28,7 @@ import type { RequestHandler } from 'express';
 import cookieParser from 'cookie-parser';
 import { config, pluginSourceSeedFromEnv } from './config.js';
 import { LLM_SETUP_HINT } from './llmSetupHint.js';
-import { transactionRunner } from './platform/transaction.js';
+import { transactionRunner, withTransaction, type RunInTransaction, type Transaction } from './platform/transaction.js';
 import { attachmentStoreHealth, selectAttachmentStore } from './platform/attachmentStore.js';
 import type { MemoryStore } from '@idaria/plugin-api';
 import type { AttachmentBindingStore, AttachmentStoreUrls } from '@idaria/orchestrator';
@@ -886,6 +886,7 @@ import { TeamCoInvite } from './agentTeams/teamCoInvite.js';
 import { RoomAccess } from './agentTeams/roomAccess.js';
 import { RoomAccessIndex } from './agentTeams/roomAccessIndex.js';
 import { RoomAccessStore } from './agentTeams/roomAccessStore.js';
+import { StoreNotReadyError } from './agentTeams/storeNotReady.js';
 import { createAdminAgentRoomAccessRouter } from './routes/adminAgentRoomAccess.js';
 import {
   KERNEL_TEAMS_CO_INVITE_OWNER,
@@ -2207,6 +2208,15 @@ async function main(): Promise<void> {
   // questions: does the asking agent lead the asked one, and which pairs is
   // `consult` offered for.
   const agentTeamStore = new AgentTeamStore(() => serviceRegistry.get<Pool>('graphPool'));
+  // ADR 0481 — the step transaction of the agent administration routes and
+  // the services behind them, on the pool their stores, the config store and
+  // the audit log use. Late-bound like those stores: without a database a
+  // step fails like the store it would have run.
+  const graphStepTransaction: RunInTransaction = (work) => {
+    const pool = serviceRegistry.get<Pool>('graphPool');
+    if (!pool) return Promise.reject(new StoreNotReadyError('admin step transaction'));
+    return withTransaction(pool, work);
+  };
   const leadPairsBySlug = (edges: Parameters<typeof teamPairsOf>[0]): ReturnType<typeof teamPairsOf> => {
     const view = serviceRegistry.get<AgentRuntimeRegistry>('agentRuntimeRegistry')?.routingView();
     return teamPairsOf(edges, (id) => {
@@ -2255,8 +2265,8 @@ async function main(): Promise<void> {
     store: roomAccessStore,
     // The presence row takes what an invitation came to; it gives nobody anything.
     presence: {
-      note: (channelType, chatId, agentId, result) =>
-        agentTeamStore.noteRoomAccess(channelType, chatId, agentId, result),
+      note: (channelType, chatId, agentId, result, tx) =>
+        agentTeamStore.noteRoomAccess(channelType, chatId, agentId, result, tx),
       noteUncovered: (channelType, rooms, agentId, people) =>
         agentTeamStore.noteRoomAccessUncovered(channelType, rooms, agentId, people),
       presentIn: (channelType, rooms) => agentTeamStore.presentIn(channelType, rooms),
@@ -2277,9 +2287,10 @@ async function main(): Promise<void> {
     // Own availability only: what was handed on cannot be handed on again.
     mayGive: (agentId, sender) => isAgentAvailableTo(agentId, sender),
     onChanged: () => roomAccessIndex.refresh(),
-    audit: async (entry) => {
-      await adminAudit?.record(entry);
+    audit: async (entry, tx) => {
+      await adminAudit?.record(entry, tx);
     },
+    transaction: graphStepTransaction,
     log: (m) => console.log(m),
   });
   // ADR-0386 — the co-invitation of a team when its lead's own bot is added
@@ -6102,11 +6113,12 @@ async function main(): Promise<void> {
       // #1881 (ADR-0218) — see `agentSlugState` above.
       slugState: agentSlugState,
       // ADR-0420 — see the delete route.
-      removeAgentFromDirectMessageGrants: async (agentSlug: string) =>
-        (await directMessageGrantStore.removeAgent?.(agentSlug)) ?? [],
-      recordAudit: async (entry) => {
-        await adminAudit?.record(entry);
+      removeAgentFromDirectMessageGrants: async (agentSlug: string, tx?: Transaction) =>
+        (await directMessageGrantStore.removeAgent?.(agentSlug, tx)) ?? [],
+      recordAudit: async (entry, tx) => {
+        await adminAudit?.record(entry, tx);
       },
+      transaction: graphStepTransaction,
       tombstoneRetentionDays: config.AGENT_TOMBSTONE_RETENTION_DAYS,
       getPeerChatDirectory: peerChatDirectoryFor,
       // …and how those chats get a name: the plugin's directory (topic /
