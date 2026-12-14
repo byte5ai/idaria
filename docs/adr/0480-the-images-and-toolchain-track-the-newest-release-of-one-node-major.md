@@ -29,11 +29,13 @@ every image build or every patch release a manual step.
 Chosen option: **A**, because it needs no bump for a patch release and no extra step in any build.
 
 The Node version file and the engine range name one major, and the Dockerfiles build on that
-major's image tags. CI, development and the images each run the newest release of that line when
-they install or build; the release build always pulls the base image anew, so a release ships the
-newest patch. A move to the next major changes the version file, the engine range and every base
-image in one pull request; the image build fails when its base image's major is outside the engine
-range, so a missed base image does not ship.
+major's image tags. The release build always pulls the base image anew, so a release ships the
+newest patch of that line. Elsewhere the patch is whatever 26.x is at hand: the newest one a
+developer has installed, the one cached on a CI runner, or the base image a local build cached
+unless it pulls. A move to the next major changes the version file, the engine range and every base
+image in one pull request. The kernel image's build fails when its base image's major is outside
+the engine range; the updater image installs no dependencies, so its base image is not checked
+and has to be found by searching for the old major.
 
 ## Consequences
 
@@ -45,6 +47,8 @@ range, so a missed base image does not ship.
   does not pull keeps the patch it cached.
 - 🔴 **Bad (accepted residual):** the engine range is checked when dependencies are installed, not
   when tests or builds run; a developer who switches Node after installing runs on another major.
+- 🔴 **Bad (accepted residual):** nothing checks the updater image's base major; a missed one ships
+  the updater on the old major until the next bump.
 
 ## Rules
 

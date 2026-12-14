@@ -167,12 +167,13 @@ Known deviation: see [#2947](https://github.com/byte5ai/idaria/issues/2947).
 *Source: ADR 0270; ADR 0150.*
 
 <a id="dep-16"></a>**DEP-16** — The in-tree images build on `node:<major>` tags (`node:26-slim` in the root `Dockerfile`,
-`node:26-alpine` for the updater sidecar), the major that `.nvmrc` and `engines` name. `.nvmrc` holds only the major;
-`setup-node`, nvm and `.agents/setup` resolve it to that line's newest release. `publish-images.yml` and the
-middleware build in `docker-compose.build.yaml` build with `pull: true`, so every release and every local source build
-gets the newest Node patch of the line, and Dependabot has no `docker` entries. Both
-`npm ci` stages of the root `Dockerfile` copy `middleware/.npmrc` (`engine-strict`), so the build fails when the base
-image's major leaves `engines`; `engines` is checked on install only, not by `npm run build` or `npm test`. A Node major bump changes `.nvmrc`, `engines` and every `FROM` in one PR. Accepted by the
+`node:26-alpine` for the updater sidecar), the major that `.nvmrc` and `engines` name. `.nvmrc` holds only the major:
+`.agents/setup` installs that line's newest release, nvm takes the newest one installed locally, and `setup-node` takes a
+26.x cached on the runner before it downloads one. `publish-images.yml` and the middleware build in
+`docker-compose.build.yaml` build with `pull: true`, so a release and a Compose source build get the newest Node patch
+of the line; a plain `docker build` without `--pull` keeps the base image it cached. Dependabot has no `docker` entries.
+Both `npm ci` stages of the root `Dockerfile` copy `middleware/.npmrc` (`engine-strict`), so the middleware build fails
+when the base image's major leaves `engines`; the updater image installs nothing, so its `FROM` is not checked; `engines` is checked on install only, not by `npm run build` or `npm test`. A Node major bump changes `.nvmrc`, `engines` and every `FROM` in one PR. Accepted by the
 maintainers: two builds of the same commit can run different Node patch releases of that line.
 *Source: ADR 0480.*
 
