@@ -52,7 +52,9 @@ keine Persona und keinen System-Prompt; Persona-Vorlagen liefert es als
 
 ## 0. Voraussetzungen
 
-- Node `>=20` (das Repo nennt die Major-Version in `.nvmrc` → `nvm use`).
+- Node `>=20` für ein Plugin, das die veröffentlichten `@idaria/*`-Pakete nutzt. Wer das SDK aus
+  einem Core-Checkout baut (`scripts/plugin-sdk-setup.mjs`), braucht Node 26: `npm ci` im Core
+  verweigert jede andere Major-Version (`.nvmrc` → `nvm use`).
 - Zugang zur Admin-UI (lokal `http://localhost:3333`, sonst der Host der eigenen
   idaria-Instanz) für den lokalen Upload.
 - Zum **Publishen** auf den Hub: das `HUB_PUBLISH_TOKEN` (Bearer-Token; liegt im

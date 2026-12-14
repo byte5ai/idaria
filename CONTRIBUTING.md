@@ -36,8 +36,9 @@ Prerequisites:
 
 - Node.js **26.x** (`.nvmrc` names the major — `nvm use` picks the newest
   26 you have installed). `engines` with `engine-strict` refuses any other
-  major on `npm install`, so the kernel is installed, built and tested on
-  one Node line. The native modules (`better-sqlite3`, `argon2`, `sharp`) are
+  major on `npm install`, but nothing checks the version when you build or
+  test: run `nvm use` in the repository before `npm run build` and
+  `npm test` too. The native modules (`better-sqlite3`, `argon2`, `sharp`) are
   N-API and no longer tie the install to a Node ABI.
 - Docker + Docker Compose (for the local Postgres + optional service
   sidecars).

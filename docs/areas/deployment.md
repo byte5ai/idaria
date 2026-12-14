@@ -6,7 +6,7 @@
 `docker-entrypoint.sh`, `middleware/compose.defaults.env`, `render.yaml`, `fly/`,
 `.github/workflows/{auto-release,release,publish-images}.yml`, `.github/scripts/sdk-packages.mjs`
 **Decisions:** [ADR-0150](../adr/0150-compose-minimal-core-with-opt-in-overlays-and-prebuilt-images.md) the three-service core and overlays, [ADR-0156](../adr/0156-operator-triggered-self-update-through-an-isolated-updater.md) notify-only
-self-update, [ADR-0363](../adr/0363-byte5s-own-instance-runs-released-images-on-azure.md) byte5's own instance, [ADR-0158](../adr/0158-tag-only-automated-releases-with-two-phase-publish.md) releases from Conventional Commits, [ADR-0453](../adr/0453-releases-are-cut-by-hand-by-a-code-owner.md) releases cut by hand
+self-update, [ADR-0363](../adr/0363-byte5s-own-instance-runs-released-images-on-azure.md) byte5's own instance, [ADR-0158](../adr/0158-tag-only-automated-releases-with-two-phase-publish.md) releases from Conventional Commits, [ADR-0453](../adr/0453-releases-are-cut-by-hand-by-a-code-owner.md) releases cut by hand, [ADR-0480](../adr/0480-the-images-and-toolchain-track-the-newest-release-of-one-node-major.md) one Node major, newest release
 
 ## Version and health
 
@@ -168,11 +168,13 @@ Known deviation: see [#2947](https://github.com/byte5ai/idaria/issues/2947).
 
 <a id="dep-16"></a>**DEP-16** — The in-tree images build on `node:<major>` tags (`node:26-slim` in the root `Dockerfile`,
 `node:26-alpine` for the updater sidecar), the major that `.nvmrc` and `engines` name. `.nvmrc` holds only the major;
-`setup-node`, nvm and `.agents/setup` resolve it to that line's newest release. `publish-images.yml` builds with
-`pull: true`, so every release ships the newest Node patch of the line, and Dependabot has no `docker` entries. Both
+`setup-node`, nvm and `.agents/setup` resolve it to that line's newest release. `publish-images.yml` and the
+middleware build in `docker-compose.build.yaml` build with `pull: true`, so every release and every local source build
+gets the newest Node patch of the line, and Dependabot has no `docker` entries. Both
 `npm ci` stages of the root `Dockerfile` copy `middleware/.npmrc` (`engine-strict`), so the build fails when the base
-image's major leaves `engines`. A Node major bump changes `.nvmrc`, `engines` and every `FROM` in one PR. Accepted by the
+image's major leaves `engines`; `engines` is checked on install only, not by `npm run build` or `npm test`. A Node major bump changes `.nvmrc`, `engines` and every `FROM` in one PR. Accepted by the
 maintainers: two builds of the same commit can run different Node patch releases of that line.
+*Source: ADR 0480.*
 
 ## Compose defaults
 

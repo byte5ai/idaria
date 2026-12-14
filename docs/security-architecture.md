@@ -2123,13 +2123,14 @@ one rule about what counts as a runtime.
   pins); the desktop app runs the same builds on Electron's embedded Node,
   Node 24 since Electron 44. `engines` in
   `middleware/package.json` (an install gate through `engine-strict` in
-  `middleware/.npmrc`, which the image build copies too) pins the
-  toolchain that installs, builds and tests the kernel to Node 26, the desktop
-  release build included. The desktop runtime never passes through npm, so
+  `middleware/.npmrc`, which the image build copies too) refuses any other
+  major when the kernel's dependencies are installed, the desktop release
+  build included; later builds and test runs do not check the version. The desktop runtime never passes through npm, so
   `engines` does not list Node 24. Because the older major is the one the
   kernel must still run on, the kernel compiles against `@types/node` 24: an
-  API that only Node 26 has fails the typecheck instead of the desktop app at
-  runtime. Plain Node 24 does not stand in for it
+  API that only Node 26 has fails the typecheck of the kernel's TypeScript
+  source instead of the desktop app at runtime. The JavaScript of shipped
+  dependencies is not typechecked, so a Node-26-only call there is not caught. Plain Node 24 does not stand in for it
   either: Electron's Node is built against BoringSSL, and its `node:crypto`
   offers a fraction of Node's ciphers, hashes and curves. On Electron's Node
   the kernel is checked only by that native-module step and by starting a
