@@ -42,7 +42,9 @@ transport's long-lived stream, so a future consumer of server notifications must
 router's manager and, through the `onMcpServerChanged` callback, in the runtime manager; an invalidation failure never
 fails the write. On SIGTERM and SIGINT, `shutdownBuilder` calls `closeAll()` on the runtime manager and on the Builder router's
 manager (handed over through `onShutdownCloseMcp`), started together with the preview cache's close so a slow one does
-not hold the others past the shutdown deadline, so established stdio children of either do not outlive the kernel.
+not hold the others past the shutdown deadline, so established stdio children of either that end on stdin EOF or
+SIGTERM do not outlive the kernel (the MCP SDK sends SIGKILL only after 4 s, past the 3 s deadline, so a child that
+ignores both may).
 Known gaps: a connection still in its initialize handshake is closed only once that handshake settles, and the process
 exits at the shutdown deadline (3 s) without waiting for it, so a stdio child still starting then may outlive the kernel
 (whether it does depends on the server reacting to its closed stdin); requests that reach the Builder pool after its close
