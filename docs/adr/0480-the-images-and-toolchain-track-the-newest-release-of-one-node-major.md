@@ -52,4 +52,4 @@ and has to be found by searching for the old major.
 
 ## Rules
 
-The rules that implement this decision: [DEP-16](../areas/deployment.md#dep-16).
+The rules that implement this decision: [DEP-17](../areas/deployment.md#dep-17).

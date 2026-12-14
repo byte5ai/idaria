@@ -49,28 +49,28 @@ Bootstrap:
 ```bash
 git clone https://github.com/byte5ai/idaria.git
 cd idaria
-cp middleware/.env.example middleware/.env   # set ANTHROPIC_API_KEY
+cp kernel/.env.example kernel/.env   # set ANTHROPIC_API_KEY
 docker compose up -d postgres
 
-# Middleware (Express + plugin runtime + builder)
-cd middleware
+# Kernel (Express + plugin runtime + builder)
+cd kernel
 nvm use
 npm install
 npm run dev                                  # starts on :3979
 
-# Operator UI (optional): it lives in byte5ai/idaria-admin. This checks out
+# Admin UI (optional): it lives in byte5ai/idaria-admin. This checks out
 # the commit this core commit pins (admin-ui.json) into ./web-ui (gitignored).
 cd ..
 node scripts/admin-ui-checkout.mjs
 cd web-ui && npm ci && npm run dev           # see that repository's README
 ```
 
-Changes to the operator UI are made and reviewed in
+Changes to the admin UI are made and reviewed in
 [`byte5ai/idaria-admin`](https://github.com/byte5ai/idaria-admin). This
 repository ships the UI commit pinned in `admin-ui.json`; bumping that pin is
 an ordinary pull request here (ADR 0364).
 
-The middleware re-builds and re-types every workspace package on `npm run
+The kernel re-builds and re-types every workspace package on `npm run
 dev`; the first cold start takes ~30 seconds, subsequent restarts are
 incremental.
 
@@ -89,7 +89,7 @@ bypass by the owner, recorded in a changelog fragment.
 ## Verification before pushing
 
 ```bash
-# In middleware/
+# In kernel/
 npm run typecheck    # TypeScript --noEmit, runs across all workspaces
 npm run lint         # ESLint flat-config + autofix; CI runs the same set
 npm test             # Node test runner against the workspace test suite
@@ -202,8 +202,8 @@ Three rules keep that from turning into a surprise at the end:
   should be auto-fixed (`npm run lint`); fail-build issues should be
   resolved before pushing rather than disabled per-line.
 - **Testing**: every new public function or API surface needs at least
-  one test. Use the Node test runner (`node:test`) for middleware; Vitest
-  is **not** a dependency in middleware.
+  one test. Use the Node test runner (`node:test`) for kernel; Vitest
+  is **not** a dependency in kernel.
 - **Comments** explain non-obvious *intent* — what's surprising about this
   code, what trade-off was made, what alternative was considered and ruled
   out. Auto-generated boilerplate (param descriptions that just restate
@@ -211,18 +211,18 @@ Three rules keep that from turning into a surprise at the end:
 - **Terminology**: [`docs/terminology.md`](docs/terminology.md) is binding
   for code, docs, specs, UI texts, API descriptions, issues, pull requests
   and plugin manifests in this repo and every `idaria-*` sister repo. Use
-  its terms with exactly its meanings (agent, archetype, capability plugin,
-  archetype plugin, skill, channel, management layer, …); retired terms such
+  its terms with exactly its meanings (agent, blueprint, capability plugin,
+  blueprint plugin, skill, channel, management layer, …); retired terms such
   as "orchestrator" as a product concept are not used.
 
 ## Security guidelines
 
-The middleware runs plugin code and custodies operator secrets, so a few rules
+The kernel runs plugin code and custodies administrator secrets, so a few rules
 are non-negotiable in any contribution:
 
 - Never interpolate untrusted input into a shell command. Use argument arrays
   or `execFile`, never string concatenation into `exec`.
-- Unwrap symlinks before any path operation on an operator-supplied path, so a
+- Unwrap symlinks before any path operation on an administrator-supplied path, so a
   crafted link cannot escape the directory it is meant to stay in.
 - No `eval` or `new Function()` on untrusted content in plugin code.
 - Validate cron strings before they reach the scheduler.

@@ -1,6 +1,6 @@
 /**
  * Postgres objects named after a plugin id: the schema and the two login
- * roles of an archetype plugin, and every object under the reserved prefix
+ * roles of a blueprint plugin, and every object under the reserved prefix
  * `plg_<sanitised id>_` (tables, indexes, sequences, views, constraints,
  * triggers, functions, types), in `public` and in the plugin's schema.
  *
@@ -9,7 +9,7 @@
  * only `SET LOCAL ROLE` to act as an object's owner.
  */
 import {
-  IMPLICIT_LABELS, looksDigestShortened, makeObjectName, MAX_IDENTIFIER_LENGTH, newArchetypeDatabaseNames, oldArchetypeDatabaseNames,
+  IMPLICIT_LABELS, looksDigestShortened, makeObjectName, MAX_IDENTIFIER_LENGTH, newBlueprintDatabaseNames, oldBlueprintDatabaseNames,
 } from './names.mjs';
 import { PreconditionError } from './report.mjs';
 import { mapObjectName, q } from './rows.mjs';
@@ -34,8 +34,8 @@ export async function planSchemasAndRoles(client, kernel, { allIds, mapId }) {
 
   for (const oldId of [...allIds].sort()) {
     const newId = mapId(oldId);
-    const before = oldArchetypeDatabaseNames(kernel, oldId);
-    const after = newArchetypeDatabaseNames(kernel, newId);
+    const before = oldBlueprintDatabaseNames(kernel, oldId);
+    const after = newBlueprintDatabaseNames(kernel, newId);
     if (before.schema !== after.schema && plgSchemas.has(before.schema)) {
       schemas.push({ pluginId: oldId, newPluginId: newId, from: before.schema, to: after.schema });
       claimedSchemas.add(before.schema);

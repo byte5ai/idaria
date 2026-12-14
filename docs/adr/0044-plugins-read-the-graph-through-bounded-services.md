@@ -19,7 +19,7 @@ outside a turn?
 - **A — A bounded form of each service at the grant seam;** only bundled providers and boundary
   implementers keep it raw.
 - **B — Withdraw the grants, offer only `ctx.knowledgeGraph`:** lost; breaks the Odoo
-  integration, Telegram pairings and the verifier.
+  integration, Telegram pairings and the fact check.
 - **C — Keep the grants as reviewed capabilities:** lost; a manifest line is no review.
 - For `graphPool`: a kernel-table deny list on the borrowed pool (chosen); own schema and role
   per plugin (lost for now: a data migration and release in both holder plugins; stays the
@@ -28,7 +28,7 @@ outside a turn?
   upload declares another's tree); one tree per plugin id (lost: breaks stored pairings). Ended:
   every non-private tree writable by every plugin.
 - For recall and curation services: boundary implementers only, a publish-only entity-ref bus
-  (chosen); kernel-only for all (lost: the orchestrator needs new wiring); bounded forms per
+  (chosen); kernel-only for all (lost: the agent runtime needs rewiring); bounded forms per
   service (lost: no caller).
 
 ## Decision
@@ -36,11 +36,11 @@ outside a turn?
 Chosen option: **A**, because services then follow the graph tool's boundary and no shipped
 plugin breaks.
 
-Only the bundled graph and memory providers and orchestrator modules hold raw services; an upload
+Only the bundled graph and memory providers and agent-runtime modules hold raw services; an upload
 claiming their id gets nothing more. Others get bounded forms: turn, session, plan and process
 reads go through the turn's boundary, cross-user methods are kernel-only, and with no boundary
 reads fail closed. Outside a turn a plugin gets no tenant read; a need comes with an
-operator-visible permission and an ADR. A plugin reads `core`, the operator-seeded trees and the
+administrator-visible permission and an ADR. A plugin reads `core`, the administrator-seeded trees and the
 memory trees it declares and owns, and writes only its own. Plugins
 only publish entity refs; recall services are the boundary implementers'. A non-bundled plugin's
 SQL on its granted `graphPool` may not name a kernel table, and unreadable SQL is refused.
@@ -49,8 +49,8 @@ SQL on its granted `graphPool` may not name a kernel table, and unreadable SQL i
 
 - 🟢 **Good:** A `requires:` line buys no read past the boundary; the canary sweep probes it.
 - 🔴 **Bad (accepted residual):** In a context-bound `enforce-strict`/`members` room the plan
-  runner finds no earlier plans (duplicate clean-up and verifier-blocked marker skipped) and
-  entity lookups drop entities only another conversation captured. A plugin job searching turns
+  runner finds no earlier plans (duplicate clean-up and fact-check-blocked marker skipped) and
+  entity lookups drop entities only another chat captured. A plugin job searching turns
   gets an error.
 - 🔴 **Bad (accepted residual):** `provide` stays ungated: on a host with no provider a plugin
   may register such a service itself.

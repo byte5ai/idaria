@@ -3,7 +3,7 @@
 # Release of the tag it is started with.
 #
 # This is the no-Docker, one-click installer in `desktop/`: an Electron shell
-# that bundles + supervises the existing middleware kernel and web-ui (the
+# that bundles + supervises the existing kernel and web-ui (the
 # operator UI from byte5ai/idaria-admin at the commit admin-ui.json pins) plus a
 # bundled native PostgreSQL 17 + pgvector. See desktop/README.md and
 # docs/plans/native-installer-plan.md.
@@ -232,10 +232,10 @@ jobs:
       # Visual Studio node-gyp can find, so it fails outright and the Windows
       # installer silently stopped shipping (last `.exe`: v0.63.0). Skipping
       # scripts lets the bundled prebuild be used. argon2 + esbuild are the only
-      # middleware packages with a real install script, so rebuild those two by
+      # kernel packages with a real install script, so rebuild those two by
       # hand (fsevents is macOS-only and resolves as an optional dependency).
-      - name: Build middleware kernel
-        working-directory: middleware
+      - name: Build kernel
+        working-directory: kernel
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           npm rebuild argon2 esbuild
@@ -286,7 +286,7 @@ jobs:
           fi
           echo "✓ desktop/package.json version = $got"
 
-      # Verify the middleware's native modules load under Electron's Node (the
+      # Verify the kernel's native modules load under Electron's Node (the
       # kernel runs via ELECTRON_RUN_AS_NODE). All three are N-API → ABI-stable
       # across node/electron, so their shipped binaries already work and NONE of
       # them needs an Electron-ABI rebuild.
@@ -307,7 +307,7 @@ jobs:
         shell: bash
         run: |
           ELECTRON_RUN_AS_NODE=1 ./desktop/node_modules/.bin/electron -e \
-            "require('./middleware/node_modules/better-sqlite3'); require('./middleware/node_modules/argon2'); require('./middleware/node_modules/sharp'); console.log('better-sqlite3 + argon2 + sharp load under Electron ABI OK')"
+            "require('./kernel/node_modules/better-sqlite3'); require('./kernel/node_modules/argon2'); require('./kernel/node_modules/sharp'); console.log('better-sqlite3 + argon2 + sharp load under Electron ABI OK')"
 
       - name: Build desktop (main + preload + renderer)
         working-directory: desktop
@@ -464,7 +464,7 @@ jobs:
           IDARIA_EMBEDDED_PG_IT: require
         run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./test/helpers/stub-electron.mjs --test test/embeddedDb.integration.test.mts
 
-      - name: Stage runtime (middleware + web-ui + Postgres → desktop/runtime)
+      - name: Stage runtime (kernel + web-ui + Postgres → desktop/runtime)
         working-directory: desktop
         run: npm run stage
 
@@ -938,7 +938,7 @@ jobs:
               echo "FAIL: $app is ad-hoc signed — the Developer ID did not apply" >&2
               exit 1
             fi
-            # Every staged Mach-O (middleware native modules AND the bundled
+            # Every staged Mach-O (kernel native modules AND the bundled
             # Postgres binaries/dylibs, which are extensionless) must be signed
             # with the Developer ID (not ad-hoc) — afterPack.js does this. Detect
             # Mach-O via `file` so extensionless executables are covered.

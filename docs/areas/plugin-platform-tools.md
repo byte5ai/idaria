@@ -2,11 +2,11 @@
 
 <!-- Part 4 of the plugin-platform spec; see plugin-platform.md for the list of parts. -->
 
-**Code:** `middleware/src/platform/toolInvokeGate.ts`, `…/toolInvokeGrant.ts`,
+**Code:** `kernel/src/platform/toolInvokeGate.ts`, `…/toolInvokeGrant.ts`,
 `…/pluginKernelCapabilityGrants.ts`, `…/pluginServiceGrants.ts`, `…/kernelServiceNames.ts`,
-`…/turnContextService.ts`, `middleware/src/channels/pluginServiceFacades.ts`,
-`middleware/src/plugins/activationLease.ts`, `middleware/src/plugins/toolPluginRuntime.ts`,
-`middleware/src/channels/channelRegistry.ts`, `middleware/packages/plugin-api/src/turnContext.ts`
+`…/turnContextService.ts`, `kernel/src/channels/pluginServiceFacades.ts`,
+`kernel/src/plugins/activationLease.ts`, `kernel/src/plugins/toolPluginRuntime.ts`,
+`kernel/src/channels/channelRegistry.ts`, `kernel/packages/plugin-api/src/turnContext.ts`
 **Decisions:** [ADR-0393](../adr/0393-a-plugin-runs-a-tool-only-inside-a-grant.md) a plugin runs a tool
 only inside a grant, [ADR-0411](../adr/0411-plugins-run-in-the-kernel-process-until-the-hub-opens-to-third-parties.md)
 plugins run in the kernel process
@@ -22,29 +22,30 @@ Order of refusals: the naming check (PLG-55); `memory` only in the caller's own 
 ([PLG-86](plugin-platform-io.md#plg-86)); then the grant; then the access-scope egress check.
 Which agent a call runs for: a named agent, else the acting agent, else the agent turn, else none; a gate
 the kernel did not build acts for no agent. For an agent, that agent's grant alone decides
-([AGT-132](agent-model-access.md#agt-132)). With no agent, no kernel tool runs, base modules included
-(`kernel_tool_needs_an_agent`), except under an operator grant (PLG-56); another plugin's tool runs only
+([AGT-132](agent-model-access.md#agt-132)). With no agent, no kernel tool runs, the base set's tools included
+(`kernel_tool_needs_an_agent`), except under an administrator's grant (PLG-56); another plugin's tool runs only
 when the caller lists its plugin in `depends_on`, directly or transitively (`plugin_not_a_dependency`);
-no plugin kind is exempt (a system module naming no agent: `system_module_names_no_agent`, one log line
+no plugin kind is exempt (a system function plugin naming no agent: `system_function_names_no_agent`, one log line
 per activation, no transition). A refusal is a kernel-local `ToolInvokePermissionError` naming the
 calling plugin, the tool and the rule, and never reaches the handler.
 *Source: ADR 0393 items 1–2, 4–6, T2; ADR 0423; ADR 0424; ADR 0447.*
 
-<a id="plg-55"></a>**PLG-55** — Only a plugin whose installed catalogue entry says `kind: system-module`
-(a legacy `extension` counts) may name an agent: `ctx.tools.invoke(name, input, { agentId })`
+<a id="plg-55"></a>**PLG-55** — Only a plugin whose installed catalogue entry says `kind: system-function`
+may name an agent (the removed kind `extension` does not count,
+[PLG-125](plugin-platform.md#plg-125)): `ctx.tools.invoke(name, input, { agentId })`
 (`ToolInvokeOptions`, plugin-api 1.118.0) with the `agents.id` from `AgentEnvelope.agentId`. The kind
 is read when the context is built, never from the call; any other plugin passing `agentId` is refused on
 every call before any tool is looked at (`naming_an_agent_not_allowed`). The kernel serves the call only
-for an enabled registry agent (`named_agent_unavailable` otherwise). A system module enters only on the
-operator's confirmation (`install.system_module_confirmation_required`, update reason
-`becomes_system_module`). `agentToolInvoker@1` is retired: no plugin may publish it and `get` answers
+for an enabled registry agent (`named_agent_unavailable` otherwise). A system function plugin enters only on the
+administrator's confirmation (`install.system_function_confirmation_required`, update reason
+`becomes_system_function`). `agentToolInvoker@1` is retired: no plugin may publish it and `get` answers
 `undefined`. The rule binds the plugin API, not code that bypasses it. Accepted by the owner: a system
-module chooses the agent it names (bounded by that agent's grants); `depends_on` is the plugin's own
+function plugin chooses the agent it names (bounded by that agent's grants); `depends_on` is the plugin's own
 declaration and an update may add to it without confirmation; a refusal reveals that a tool exists and
 whether the agent holds it.
-*Source: ADR 0393 items 3, N1.*
+*Source: ADR 0393 items 3, N1; ADR 0458.*
 
-<a id="plg-56"></a>**PLG-56** — A plugin runs a kernel capability without an agent only on an operator
+<a id="plg-56"></a>**PLG-56** — A plugin runs a kernel capability without an agent only on an administrator's
 grant. It declares `permissions.kernel_capabilities` with grant ids (`kernel:<capability>`); the loader
 keeps valid entries (at most 32) in `permissions_summary.kernel_capabilities` and drops others with a
 warning. Grantable is the hand-kept `AGENTLESS_GRANTABLE_KERNEL_CAPABILITIES`, today only `sandbox`
@@ -52,7 +53,7 @@ warning. Grantable is the hand-kept `AGENTLESS_GRANTABLE_KERNEL_CAPABILITIES`, t
 capability is never grantable by default. The gate reads the grant at exactly one point (a call for no
 agent, for a kernel tool of a capability the caller holds a grant for), on every such call
 (`readKernelCapabilityGrant`, 2,000 ms, fail closed), so a grant or revoke counts from the next call.
-Agent-bound and `modelDispatchOnly` tools are refused before; base modules are no capabilities. Plugin
+Agent-bound and `modelDispatchOnly` tools are refused before; the base set's tools are no capabilities. Plugin
 code inside the turn of an agent that does not hold the plugin acts on its own account. Bundled modules
 are not exempt; `onMigrate` runs without the grant.
 *Source: ADR 0407.*
@@ -90,7 +91,7 @@ own.
 is bundled-only (`BUNDLED_ONLY_SERVICE_NAMES`): only a module the image ships may resolve, replace or
 publish it, whatever a manifest declares, also while the name is free; `get`, `getOptional` and
 `replace` answer as undeclared (`ServiceNotDeclaredError`) and `provide` refuses. The set holds
-`nativeToolRegistry`, `orchestratorRegistry`, `consultation`, `discretion`, `configStore`,
+`nativeToolRegistry`, `agentRuntimeRegistry`, `consultation`, `discretion`, `configStore`,
 `agentIdentityStore`, `agentTeamsIdentityStore`, `agentTeamsInstallStore`, `teamsDelegatedTokenStore`,
 `teamsDelegatedSignInService`, `teamsProvisioningJobRunner`, `teamsProvisioningEventStore`,
 `teamsAppPackageAssetLoader`, `installedPluginConfigReader`, `audienceGrants`, `attachmentBindings`,
@@ -105,9 +106,9 @@ follow-up review against this rule (#2707, see [PLG-60](#plg-60)).
 *Source: ADR 0393; ADR 0444.*
 
 <a id="plg-60"></a>**PLG-60** — `KERNEL_PUBLISHED_SERVICE_NAMES` lists every name the kernel registers
-with `provide`, and the prefix family `subAgent:<agentId>` counts the same; a plugin that is not bundled
+with `provide`; a plugin that is not bundled
 may neither `provide` nor `replace` such a name. `kernelServiceNames.test.ts` parses every `.provide(…)`
-in `middleware/src/`, resolves each name (string literal or exported constant), and fails on a missing,
+in `kernel/src/`, resolves each name (string literal or exported constant), and fails on a missing,
 stale or unresolvable name; exemptions are listed with a reason. Known deviation: see [#2800](https://github.com/byte5ai/idaria/issues/2800).
 `provide` and `replace` judge a versioned key by its capability name, and `replace` must name the
 declared major. Reading is unchanged (grant gate and facades).
@@ -162,13 +163,13 @@ lease guards honest code only.
 
 <a id="plg-64"></a>**PLG-64** — `turnContext@1` (`TurnContextService`, plugin-api 1.128.0, declared under
 `optional_requires`) has `turnId()`, `isUnattended()` and `toolCall(): { agentSlug, channelType?,
-conversationId?, callerPrincipalId? }`; no member selects a turn, opens or changes a scope, or writes.
+chatId?, callerPrincipalId? }`; no member selects a turn, opens or changes a scope, or writes.
 `turnId()` and `toolCall()` answer for the agent turn the calling code runs in, from the kernel's record,
 while it is open, and `undefined` outside every agent turn, after it ended (also for work started in
 it), on a plugin's own account, where kernel code acts for another agent, for an acting agent without a
 turn, and in every handler started through `ctx.tools.invoke` (a turn started inside answers for
 itself). A placeholder id (`http-chat-<scope>`, an empty outer id) is never answered; `toolCall()`
-answers exactly where `turnId()` does. The caller principal is in conversation form; a CLI agent without a
+answers exactly where `turnId()` does. The caller principal is in chat form; a CLI agent without a
 slug reads `default`. `isUnattended()` reads only the kernel's record: true when the turn's identity
 carries the mark or unattended work runs, so also outside a turn; the mark only restricts; a reader that
 decides by a turn asks `turnId()` first. Plugins get frozen closures and frozen copies; the name is

@@ -131,7 +131,7 @@ export function createIdMap(extra = new Map()) {
 
 /**
  * The scope sanitiser of the session logger (`sanitizeScope` in
- * harness-orchestrator/src/sessionLogger.ts, not exported there): the first
+ * harness-agent-runtime/src/sessionLogger.ts, not exported there): the first
  * path segment of `/memories/sessions/<scope>/`. Only the leading part that
  * comes from the plugin id matters here, and the rule maps an id prefix
  * `@omadia/x::` to `omadia-x-`.

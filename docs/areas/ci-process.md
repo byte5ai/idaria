@@ -1,21 +1,21 @@
-# CI and process — rules (test layers, ratchets, evals, the dependency audit, specs and worktrees, the CI pipeline, the admin-UI pin, changelog fragments, landing pull requests, SDK checks)
+# CI and process — rules (test layers, ratchets, evals, the dependency audit, specs and worktrees, the CI pipeline, the idaria Admin pin, changelog fragments, landing pull requests, SDK checks)
 
 <!-- Paths are relative to the repository root; `ci` is `.github/workflows/ci.yml`. Repository settings were read
 over the GitHub REST API. -->
 
 **Code:** `.github/workflows/`, `.github/scripts/`, `.github/audit-exceptions.json`, `.github/dependabot.yml`, `.hooks/`,
-`script/setup`, `scripts/admin-ui-checkout.mjs`, `middleware/scripts/check-*.mjs`, `middleware/test/golden/`, `middleware/test/adversarial/`
+`script/setup`, `scripts/admin-ui-checkout.mjs`, `kernel/scripts/check-*.mjs`, `kernel/test/golden/`, `kernel/test/adversarial/`
 **Decisions:** [ADR-0157](../adr/0157-spec-driven-workflow-and-worktree-discipline.md) specs, worktrees and squash-merged PRs, [ADR-0437](../adr/0437-main-lands-without-up-to-date-via-rest-squash-merge.md) landing
-without "up to date", no merge queue, [ADR-0454](../adr/0454-main-is-the-only-long-lived-branch-and-lands-with-a-code-owners-approval.md) one long-lived branch, a code owner's approval
+without "up to date", no merge queue, [ADR-0454](../adr/0454-main-is-the-only-long-lived-branch-and-lands-with-a-code-owners-approval.md) one long-lived branch, a code owner's approval, [ADR-0479](../adr/0479-the-kernel-source-lives-in-the-folder-kernel-deployment-names-stay.md) check names outlive the folder name
 
 ## Test layers
 
-<a id="cip-1"></a>**CIP-1** — CI runs these layers: the unit and route tests (`npm run test` in `middleware`, `node:test` via
+<a id="cip-1"></a>**CIP-1** — CI runs these layers: the unit and route tests (`npm run test` in `kernel`, `node:test` via
 `tsx`, no database, `--test-concurrency=4`); the desktop tests (`node --test` against a stubbed `electron` on Node 24);
 the Postgres tests (`npm run test:pg`, serial, on a real pgvector service container); the schema job, which applies
 every migration to pgvector and then applies them again as an idempotency check, skipping on the second pass the files
 whose columns a later migration renamed (`-- renames-column:`); the workspace packages, the updater sidecar
-(`npm run test:updater`) and the Python PII-detector sidecar as named steps; and an image build of the middleware
+(`npm run test:updater`) and the Python PII-detector sidecar as named steps; and an image build of the kernel
 `Dockerfile` without pushing (`build.yml`; the UI image is built from the pin, [CIP-10](#cip-10)).
 A check that asserts nothing fails: the Postgres check fails on `skipped > 0` or `ran < PG_TEST_FLOOR`;
 `IDARIA_EXPECT_LOOPBACK=1` (also set by `CI`) turns a loopback skip into a failure; the prompt-PII eval fails on an empty
@@ -41,7 +41,7 @@ database can fail where a fresh CI database passes, and CI is the reference.
 *Source: ADR 0035; ADR 0375.*
 
 <a id="cip-3"></a>**CIP-3** — Debt is held by ratchets that commit a number and only move toward more checking; raising a
-baseline is a hand edit visible in the diff: `middleware/test-typecheck-baseline.json` (`npm run typecheck:test` fails on
+baseline is a hand edit visible in the diff: `kernel/test-typecheck-baseline.json` (`npm run typecheck:test` fails on
 any error beyond the baseline; `--update` only lowers it), `PG_TEST_FLOOR`, and the per-locale floors of the prompt-PII
 eval. A ratchet that reached its goal is removed (the core-decoupling ratchet was deleted on 2026-08-21). Accepted by the
 maintainers: ratchet files conflict between parallel branches.
@@ -50,10 +50,10 @@ maintainers: ratchet files conflict between parallel branches.
 ## Evals
 
 <a id="cip-4"></a>**CIP-4** — Model behaviour is gated by evals outside the unit suite. The golden set
-(`middleware/test/golden`) runs frozen tuples (user message, answer, trace fields, fixture evidence, fixture Odoo records,
-expected status) through a real `VerifierPipeline` with fixture sources (no Postgres, no live Odoo, no orchestrator); it
+(`kernel/test/golden`) runs frozen tuples (user message, answer, trace fields, fixture excerpts, fixture Odoo records,
+expected status) through a real `FactCheckPipeline` with fixture sources (no Postgres, no live Odoo, no agent runtime); it
 asserts the verdict class and optionally the producing path (`expected.via`) by majority over re-runs, pins the
-verifier's model (`VERIFIER_MODEL`, overridable by `GOLDEN_MODEL`), and fails an entry that lands in `unavailable`. The
+fact check's model (`FACT_CHECK_MODEL`, overridable by `GOLDEN_MODEL`), and fails an entry that lands in `unavailable`. The
 adversarial suite has two tiers: Tier A runs the real defence against a hostile fixture, reads the verdict off the
 produced artifact and runs in `npm test` on every PR; Tier B escalates over several turns, a three-juror panel scores the
 transcript and `findIdentityLeaks` is a hard oracle overriding the vote, key-gated in the eval workflow only. Outcomes
@@ -61,17 +61,17 @@ are compared with `baseline.json`; a regression (`held → breached`, or a missi
 are `*.eval.ts` (`npm run eval:golden`, `npm run eval:adversarial`); without `ANTHROPIC_API_KEY` the golden eval and Tier B
 skip with a notice and exit 0, and the pure harness parts have key-free unit tests. `golden-eval.yml` runs on push to
 `main`, on dispatch and on Mondays 06:00 UTC, `adversarial-eval.yml` likewise on Tuesdays; neither runs on pull requests,
-and a running eval is not cancelled by the next commit. A new verifier path adds a golden corpus entry; a new injection
+and a running eval is not cancelled by the next commit. A new fact-check path adds a golden corpus entry; a new injection
 or wire defence adds an adversarial corpus entry and a `baseline.json` line. Accepted by the maintainers: the golden set
-judges the verifier on frozen answers, so an agent regression is out of its scope; a regression is found after merge;
+judges the fact check on frozen answers, so an agent regression is out of its scope; a regression is found after merge;
 a repository without the key reports green without measuring anything.
 *Source: ADR 0071; ADR 0149.*
 
 ## The dependency audit
 
 <a id="cip-5"></a>**CIP-5** — A high or critical npm advisory blocks the merge. The `audit (high+critical block)` job runs
-one leg per directory with its own `package.json` and lockfile (`middleware`, `desktop`), each a required check on
-`main`; `.github/scripts/audit-scope.test.mjs` fails when a tracked lockfile directory is missing from the matrix, and a
+one leg per directory with its own `package.json` and lockfile (`kernel`, `desktop`), each a required check on
+`main` (the `kernel` leg reports under its former name, `audit (high+critical block) (middleware)`, [DEP-16](deployment.md#dep-16)); `.github/scripts/audit-scope.test.mjs` fails when a tracked lockfile directory is missing from the matrix, and a
 new package directory needs an audit leg, a Dependabot block and, once on `main`, a required check. A registry error is
 not a result: three attempts (20 s, then 40 s backoff), then the leg fails; only the repository variable
 `AUDIT_ALLOW_REGISTRY_OUTAGE=true` (set by an admin for a confirmed outage) downgrades that to a warning, never once the
@@ -113,12 +113,13 @@ local and opt-in, so a clone that never ran `script/setup` is held only by the r
 drifted and still binds as written until bumped.
 *Source: ADR 0157; ADR 0451; ADR 0454.*
 
-## The middleware jobs
+## The kernel jobs
 
-<a id="cip-8"></a>**CIP-8** — The middleware suite runs as parallel jobs behind one required check: `middleware-checks`
+<a id="cip-8"></a>**CIP-8** — The kernel suite runs as parallel jobs behind one required check: `middleware-checks`
 (build, lint, typecheck, the drift and gate steps, the workspace, updater and sidecar suites), `middleware-unit` (three
-shards) and `middleware-pg` (two shards), each installing and building through `.github/actions/middleware-setup` and
-carrying the `scope` condition of CIP-9, plus the collecting job `middleware (lint + typecheck + test)`. Shards go
+shards) and `middleware-pg` (two shards), each installing and building through `.github/actions/kernel-setup` and
+carrying the `scope` condition of CIP-9, plus the collecting job `middleware (lint + typecheck + test)`. The job ids
+and check names kept the former folder name ([DEP-16](deployment.md#dep-16)); their working directory is `kernel`. Shards go
 through node (`node --test --test-shard=<i>/<n>` in `NODE_OPTIONS`; the shard count is the matrix length;
 `--test-concurrency` stays 4 per shard). Each `middleware-pg` leg has its own pgvector service, runs its share of
 `test:pg` serially, fails on `skipped > 0` or `ran = 0` and uploads one count artifact. The collecting job needs `scope`
@@ -134,7 +135,7 @@ set of files side by side, so a test that depends on another file's side effects
 not hidden by a shard count; the same holds for a Postgres suite that relied on another suite's migrations.
 *Source: ADR 0375; ADR 0119; ADR 0090.*
 
-## The admin-UI pin
+## The idaria Admin pin
 
 <a id="cip-9"></a>**CIP-9** — A pull request is pin-only when it is a `pull_request` event from this repository with a
 non-empty file list that changes `admin-ui.json` and nothing else except changelog fragments (`docs/changelog.d/*`,
@@ -144,8 +145,8 @@ other event, a fork, an empty file list, a second file; pushes to `main` are nev
 its three jobs), `desktop` and `schema` are skipped as jobs, and `audit` runs with its steps skipped (its two legs are
 required checks) on `main`'s lockfiles. The gated jobs run unless `scope` answered `full=false` in so many words: a
 `scope` job that fails, is cancelled late or gives no output does not turn into passed checks, and a test holds that
-condition on every job that needs `scope`. Literals both sides share are pinned in tests under `middleware/` and
-`desktop/` (`middleware/test/mcpInputReplyContract.test.ts` for the MCP input reply prefix and envelope;
+condition on every job that needs `scope`. Literals both sides share are pinned in tests under `kernel/` and
+`desktop/` (`kernel/test/mcpInputReplyContract.test.ts` for the MCP input reply prefix and envelope;
 `desktop/test/shellLocale.test.mts`, [DSK-5](desktop.md#dsk-5)); a bump that moves one changes those files and is no
 longer pin-only. Accepted by the owner: the pin build reports through the `audit` legs, not under its own name in branch
 protection, and every full run's `audit` starts after the pin job.
@@ -162,7 +163,7 @@ fails when the pinned commit has no root `Dockerfile`; both `audit` legs need it
 `success`, except that in a full run it may be `skipped`. No required check of a pin bump is green before the pinned UI
 has built. The `web-ui` job, its `audit` leg, its Dependabot blocks and `web-ui (build, no push)` are gone from this
 repository. Pull-request image checks (`middleware (build, no push)`, `admin-ui pin (build, no push)`) read the build
-cache of `main`'s amd64 leg and write none; the middleware check builds with `INSTALL_SUBSCRIPTION_CLIS=true`, the image
+cache of `main`'s amd64 leg and write none; the kernel check builds with `INSTALL_SUBSCRIPTION_CLIS=true`, the image
 that is released ([DEP-8](deployment.md#dep-8)). Known deviation: see [#2952](https://github.com/byte5ai/idaria/issues/2952). Accepted by the owner: a fork pull
 request never builds the pin, so a fork's pin is first built by release CI; the UI's tests and i18n checks run only in
 the admin repository's CI; a pull request's repeated pushes read `main`'s cache instead of sharing their own.
@@ -232,7 +233,7 @@ alters emitted files therefore needs a version raise. Once publishing is on (`NP
 request that changes a package's `src/` or a consumer field of its `package.json` against its base (`HEAD^1`) without
 raising the version fails. The release job applies the same comparison again ([DEP-15](deployment.md#dep-15)); a
 published version is immutable in content ([PLG-35](plugin-platform-services.md#plg-35)). The core-decoupling script and its CI
-job were deleted at zero; bringing the Dev Platform back into core is an ordinary decision made in review, not a
+job were deleted at zero; bringing the Dev Platform back into the kernel is an ordinary decision made in review, not a
 ratchet. Accepted by the owner: the content check needs the public npm registry and fails, rather than passes, when it
 cannot reach it.
 *Source: ADR 0405; ADR 0063.*

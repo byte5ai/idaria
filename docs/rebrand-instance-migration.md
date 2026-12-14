@@ -1,8 +1,8 @@
 # Instanz-Migration omadia → idaria (Runbook)
 
-Einmalig pro bestehender Instanz, **vor dem ersten Boot des idaria-Images**, mit **gestopptem Kernel**. Grundlage: [ADR-0362](adr/0362-product-name-is-idaria.md) (harter Schnitt, keine Kompatibilitätsschicht im Kernel). Das Werkzeug ist ein Operator-Skript, kein Boot-Code: [`scripts/rebrand/migrate-instance.mjs`](../scripts/rebrand/migrate-instance.mjs) (Module in `scripts/rebrand/instance/`, Tests in `middleware/test/rebrand/`).
+Einmalig pro bestehender Instanz, **vor dem ersten Boot des idaria-Images**, mit **gestopptem Kernel**. Grundlage: [ADR-0362](adr/0362-product-name-is-idaria.md) (harter Schnitt, keine Kompatibilitätsschicht im Kernel). Das Werkzeug ist ein Operator-Skript, kein Boot-Code: [`scripts/rebrand/migrate-instance.mjs`](../scripts/rebrand/migrate-instance.mjs) (Module in `scripts/rebrand/instance/`, Tests in `kernel/test/rebrand/`).
 
-Ohne die Migration lässt der neue Kernel alle Zeilen unter `@omadia/<x>` verwaist liegen und legt `@idaria/<x>` mit Defaults neu an: LLM-Keys, Tokens, Grants, Agent-Bindungen und die Daten des Facilitators wären weg (nicht gelöscht, aber unerreichbar).
+Ohne die Migration lässt der neue Kernel alle Zeilen unter `@omadia/<x>` verwaist liegen und legt `@idaria/<x>` mit Defaults neu an: LLM-Keys, Tokens, Grants, Agent-Bindungen und die Daten des Moderators wären weg (nicht gelöscht, aber unerreichbar).
 
 ## Eigenschaften
 
@@ -20,7 +20,7 @@ Ohne die Migration lässt der neue Kernel alle Zeilen unter `@omadia/<x>` verwai
 
 | Option | Bedeutung |
 |---|---|
-| `--data-dir <dir>` | Datenverzeichnis; ohne Flag wie der Kernel: Env `PLATFORM_DATA_DIR`, sonst `<middleware>/data`. Muss `installed.json` enthalten, sonst Abbruch (ein falsches Verzeichnis darf nicht wie „nichts zu tun“ aussehen) |
+| `--data-dir <dir>` | Datenverzeichnis; ohne Flag wie der Kernel: Env `PLATFORM_DATA_DIR`, sonst `<kernel>/data`. Muss `installed.json` enthalten, sonst Abbruch (ein falsches Verzeichnis darf nicht wie „nichts zu tun“ aussehen) |
 | `--database-url <url>` | Postgres der Instanz (oder Env `DATABASE_URL`); `--no-database` für eine Instanz ohne Postgres |
 | `--uploaded-packages-dir <dir>` | ohne Flag wie der Kernel: Env `UPLOADED_PACKAGES_DIR`, sonst `<Datenverzeichnis>/.uploaded-packages` |
 | `--apply` | schreiben; ohne nur Plan |
@@ -29,14 +29,14 @@ Ohne die Migration lässt der neue Kernel alle Zeilen unter `@omadia/<x>` verwai
 | `--skip-ledger-checksums <id>` | Checksums dieses Plugins unverändert lassen, wiederholbar |
 | `--map <alt>=<neu>` | zusätzliches Id-Paar, z. B. `de.byte5.agent.geo-analyst=@idaria/agent-geo-analyst` |
 | `--plugin-id <alte id>` | Plugin-Id, die nirgends mehr gelistet ist, deren Rollen/Schema aber existieren |
-| `--middleware-dir <dir>` | gebaute idaria-Middleware, aus der die Kernel-Funktionen kommen (Default `middleware/` des Checkouts, im Image `/app`) |
+| `--kernel-dir <dir>` | gebauter idaria-Kernel, aus dem die Kernel-Funktionen kommen (Default `kernel/` des Checkouts, im Image `/app`) |
 | `--docker` | auf einem Compose-Host: Volumes veröffentlichter Apps kopieren |
 | `--strict-residue` | Exit `2`, wenn irgendeine Text-Spalte einer nicht ausgenommenen Tabelle noch einen Wert hat, der exakt eine alte Id ist (sonst nur gelistet) |
 | `--report <file>` | JSON-Report (ohne Secret-Werte) |
 
 Zu Beginn druckt das Skript die aufgelösten Pfade und woher sie kommen (Flag, Env oder Default).
 
-Namen leitet das Skript mit den Funktionen des neuen Kernels ab (`sanitizedPluginPrefix`, `archetypeDatabaseNames`, `migrationChecksum`, `listMigrationFiles`, `extractZipToDir` aus `middleware/dist`). Die **alte** Regel für Schema- und Rollennamen (Rollen-Stamm `omadia_plg_`, HMAC-Schlüssel `omadia-identifier` für Namen über 63 Zeichen) ist in `scripts/rebrand/instance/names.mjs` ausgeschrieben, weil sie im Kernel nicht mehr existiert; die Tests prüfen sie gegen Werte des Kernels vor der Umbenennung (Commit `f35435669`).
+Namen leitet das Skript mit den Funktionen des neuen Kernels ab (`sanitizedPluginPrefix`, `blueprintDatabaseNames`, `migrationChecksum`, `listMigrationFiles`, `extractZipToDir` aus `kernel/dist`). Die **alte** Regel für Schema- und Rollennamen (Rollen-Stamm `omadia_plg_`, HMAC-Schlüssel `omadia-identifier` für Namen über 63 Zeichen) ist in `scripts/rebrand/instance/names.mjs` ausgeschrieben, weil sie im Kernel nicht mehr existiert; die Tests prüfen sie gegen Werte des Kernels vor der Umbenennung (Commit `f35435669`).
 
 ## Was migriert wird
 
@@ -46,15 +46,15 @@ Id-Regel: jede `@omadia/<name>` wird `@idaria/<name>`, dazu die `--map`-Paare. E
 |---|---|---|
 | `agent_plugins.plugin_id` (+ Ids in `config`) | Id / JSON | pg-Test |
 | `plugin_sql_grants` (`plugin_id`, `ledger`), `plugin_mcp_grants`, `plugin_public_path_grants`, `plugin_verdicts`, `dev_repo_plugin_grants` | Id (+ Ledger-Name) | pg-Test, über `PostgresPluginSqlGrantStore` / `PostgresPublicPathGrantStore` |
-| `channel_type` in `channel_bindings`, `agent_default_entries`, `agent_selections`, `agent_channel_identities`, `agent_channel_policies`, `observed_conversation_invites`, `conversation_message_subscriptions`, `conversation_reservations`, `conversation_process_messages`, `conversation_link_requests`, `open_card_questions`, `system_notice_outbox`, `agent_consultation_calls`, `conductor_awaits`, `conductor_channel_bindings`, `conductor_ephemeral_attachments` | Id | pg-Test (`channel_bindings`); übrige gleiche Regel |
-| `plugin_id` in `conversation_*`, `execution_scopes` | Id | gleiche Regel |
+| `channel_type` in `channel_bindings`, `agent_default_entries`, `agent_selections`, `agent_bots`, `agent_channel_policies`, `observed_chat_invites`, `chat_message_subscriptions`, `chat_reservations`, `chat_process_messages`, `chat_link_requests`, `open_card_questions`, `system_notice_outbox`, `agent_consultation_calls`, `conductor_awaits`, `conductor_channel_bindings`, `conductor_ephemeral_attachments` | Id | pg-Test (`channel_bindings`); übrige gleiche Regel |
+| `plugin_id` in `chat_*`, `execution_scopes` | Id | gleiche Regel |
 | `agents.available_channels`, `agent_consultation_grants.channel_scope` (text[]) | Id je Element | Unit-Test (Spaltenart) |
-| `routines.channel/agent_id/origin_scope/conversation_ref`, `agent_recipient_grants.channel`, `credential_ask_deliveries.channel`, `agent_triggers.delivery_channel/target`, `directory_people.source`, `directory_sync_state.source`, `credentials.owner_ref`, `credential_asks.owner_ref`, `nudge_state`, `nudge_emissions`, `agent_priorities`, `public_mcp_key_bindings`, `conductor_ephemeral_run_state` (`agent_id`) | Id / Token / JSON | gleiche Regeln; nur exakte alte Ids ändern sich |
-| `agent_archetypes.source`, `generated_objects.producer/scope` | Id / Token | gleiche Regel |
+| `routines.channel/agent_id/origin_scope/chat_ref`, `agent_recipient_grants.channel`, `credential_ask_deliveries.channel`, `agent_triggers.delivery_channel/target`, `directory_people.source`, `directory_sync_state.source`, `credentials.owner_ref`, `credential_asks.owner_ref`, `nudge_state`, `nudge_emissions`, `agent_priorities`, `public_mcp_key_bindings`, `conductor_ephemeral_run_state` (`agent_id`) | Id / Token / JSON | gleiche Regeln; nur exakte alte Ids ändern sich |
+| `agent_blueprints.source`, `generated_objects.producer/scope` | Id / Token | gleiche Regel |
 | `token_usage.source` (`plugin @omadia/x`) | Token | pg-Test |
 | `admin_audit.target/before/after` (nicht verkettet) | Token / JSON | pg-Test |
 | `mcp_call_log.caller_agent`, `server_name` (`omadia-public-mcp` → `idaria-public-mcp`) | Id / exakt | Unit-Test |
-| `platform_settings` `registry.list`: Name `omadia-public` → `idaria-public`, URL `https://hub.omadia.ai` → `https://hub.idaria.ai`; dazu der Vault-Schlüssel in `__registries__` | Sonderfall | pg-Test |
+| `platform_settings` `plugin_source.list`: Name `omadia-public` → `idaria-public`, URL `https://hub.omadia.ai` → `https://hub.idaria.ai`; dazu der Vault-Schlüssel in `__registries__` | Sonderfall | pg-Test |
 | `conductor_templates.id`, `conductor_template_versions.template_id/manifest`, `conductor_template_instantiations.template_id`, `conductor_workflows.template_id/created_by_agent`, `conductor_workflow_versions.graph`, `conductor_runs.trigger_source` | Token / JSON; der FK `conductor_template_versions_template_id_fkey` wird für die Transaktion entfernt und validierend neu angelegt | pg-Test |
 | `graph_nodes.external_id/scope/properties`, `processes.scope`, `sandbox_registry.scope_key`, `publish_versions.source_scope_key`, `attachment_scope_bindings.scope_ref`, `agent_trigger_spend.scope`, `privacy_field_candidates.scope` | Token / JSON | pg-Test (`graph_nodes`) |
 | `memory_files.virtual_path` (`…/plugins/@omadia/x/…`, `/memories/agents/@omadia/x`, `/memories/sessions/omadia-channel-api-…`) und Inhalt von `/memories/_plugin-trees/*.json` | Pfad / JSON | pg-Test |
@@ -62,16 +62,16 @@ Id-Regel: jede `@omadia/<name>` wird `@idaria/<name>`, dazu die `--map`-Paare. E
 | `discretion_flow_audit.target` (nicht verkettet), `execution_grant_uses.asked_by` | Id | Unit- und pg-Test |
 | `tasks.input`: Schlüssel `__omadia_execution_context` → `__idaria_execution_context` | JSON | pg-Test |
 | `mcp_oauth_clients` mit `registered_via='cimd'` und Client-Id-URL `/.well-known/omadia-mcp-client`: Client, seine Tokens (`mcp_oauth_tokens` gleicher Issuer) und deren Vault-Refs werden **gelöscht**; der Report nennt die Server zum Neu-Autorisieren. Manuelle Clients bleiben. | löschen | pg-Test |
-| Archetyp-Plugin mit eigener Datenbank: Schema `plg_omadia_<x>` → `plg_idaria_<x>`, Rollen `omadia_plg_<x>_rt/_mig` → `idaria_plg_<x>_rt/_mig` (auch für Ids, die bleiben: der Rollen-Stamm änderte sich für **jedes** Plugin), `search_path` der Rollen | umbenennen | pg-Test, danach `createArchetypeDatabase().ensure(<neue id>)` findet Schema und Zeilen |
+| Blueprint-Plugin mit eigener Datenbank: Schema `plg_omadia_<x>` → `plg_idaria_<x>`, Rollen `omadia_plg_<x>_rt/_mig` → `idaria_plg_<x>_rt/_mig` (auch für Ids, die bleiben: der Rollen-Stamm änderte sich für **jedes** Plugin), `search_path` der Rollen | umbenennen | pg-Test, danach `createBlueprintDatabase().ensure(<neue id>)` findet Schema und Zeilen |
 | Objekte `plg_<alt>_*` in `public` und in Plugin-Schemas: Tabellen, Indizes, Sequenzen, Views, Constraints, Trigger, Funktionen, Typen | umbenennen, als Eigentümer (`SET LOCAL ROLE`) | pg-Test |
 | Implizite Namen (Index, Constraint, Sequenz einer umbenannten Tabelle, von Postgres aus Tabelle, Spalten und Label erzeugt): neuer Name nach Postgres' `makeObjectName` aus dem **neuen** Tabellennamen, nicht Präfix-Tausch. Ein 63-Zeichen-Name, der weder implizit noch unter dem alten Präfix ist, stoppt den Lauf mit Objektnamen | Postgres-Regel | pg-Test: Namen gleich einer frischen Installation, auch bei `--map`-Paar mit ungleich langem Präfix und gekürzten Namen |
 | Funktionsrümpfe, die alte Namen nennen (z. B. `plg_omadia_agent_facilitator_events_append_only()`, dessen Rumpf den Tabellennamen in der Fehlermeldung trägt; eine SQL-Funktion, die eine Tabelle liest) | per `pg_get_functiondef` neu angelegt | pg-Test (Trigger feuert mit neuem Namen, SQL-Funktion liest umbenannte Tabelle) |
 | Plugin-Ledger `plg_<x>_migrations`: Checksums aus dem neuen Paket | neu berechnet | pg-Test, danach `runPluginMigrations` ohne Drift |
-| Sweep über alle übrigen Tabellen jedes Schemas (Plugin-Tabellen `plg_*`, die Kernel-Tabellen aus `PLUGIN_OWNED_KERNEL_RELATIONS`, und Tabellen, die ein Plugin ohne Präfix in `public` anlegt, z. B. `notion_pages`, `notion_chunks`, `notion_index_meta` von `@omadia/integration-notion`): Text-Spalten `agent_id`, `plugin_id`, `*_plugin_id`, `channel_type`, deren Wert **exakt** eine alte Id ist (nie Teilstring), z. B. `facilitations.channel_type`, `notion_*.agent_id` (Teil des Primärschlüssels) | Id, als Eigentümer; vorher Kollisionsprüfung über jeden Unique-Index; Tabellen mit `BEFORE UPDATE`-Trigger (append-only) bleiben und werden gemeldet | pg-Test (inkl. Kollision in `notion_index_meta`) |
-| `teams_conversation_refs.ref` (Knowledge-Graph 0031): Top-Level-Schlüssel `omadiaTeamAadGroupId` → `idariaTeamAadGroupId`, Wert bleibt (wie `(ref - 'omadiaTeamAadGroupId') \|\| jsonb_build_object('idariaTeamAadGroupId', ref -> 'omadiaTeamAadGroupId')`) | JSON-Schlüssel | Unit- und pg-Test |
+| Sweep über alle übrigen Tabellen jedes Schemas (Plugin-Tabellen `plg_*`, die Kernel-Tabellen aus `PLUGIN_OWNED_KERNEL_RELATIONS`, und Tabellen, die ein Plugin ohne Präfix in `public` anlegt, z. B. `notion_pages`, `notion_chunks`, `notion_index_meta` von `@omadia/integration-notion`): Text-Spalten `agent_id`, `plugin_id`, `*_plugin_id`, `channel_type`, deren Wert **exakt** eine alte Id ist (nie Teilstring), z. B. `moderations.channel_type`, `notion_*.agent_id` (Teil des Primärschlüssels) | Id, als Eigentümer; vorher Kollisionsprüfung über jeden Unique-Index; Tabellen mit `BEFORE UPDATE`-Trigger (append-only) bleiben und werden gemeldet | pg-Test (inkl. Kollision in `notion_index_meta`) |
+| `teams_chat_refs.ref` (Knowledge-Graph 0031): Top-Level-Schlüssel `omadiaTeamAadGroupId` → `idariaTeamAadGroupId`, Wert bleibt (wie `(ref - 'omadiaTeamAadGroupId') \|\| jsonb_build_object('idariaTeamAadGroupId', ref -> 'omadiaTeamAadGroupId')`) | JSON-Schlüssel | Unit- und pg-Test |
 | `installed.json` (Schlüssel, `.id`, Ids in `config`), `builtin-uninstalls.json`, `self-extensions.json` (`byPlugin`) | Schlüssel | Unit-Test |
 | `scratch/_omadia_<x>/` → `_idaria_<x>/` | `rename` | Unit-Test |
-| `vault.enc.json`: Namespaces `@omadia/<x>` (auch die kernelweiten: `orchestrator`, `verifier`, `orchestrator-extras`, `channel-api`, `teams-delegated`, `mcp-config`, `mcp-oauth`, `mcp-registry`), Schlüssel in `__registries__` | entschlüsseln, umbenennen, mit demselben Schlüssel neu verschlüsseln | Unit- und pg-Test mit `FileSecretVault` |
+| `vault.enc.json`: Namespaces `@omadia/<x>` (auch die kernelweiten: `agentRuntime`, `verifier`, `agent-runtime-extras`, `channel-api`, `teams-delegated`, `mcp-config`, `mcp-oauth`, `mcp-registry`), Schlüssel in `__registries__` | entschlüsseln, umbenennen, mit demselben Schlüssel neu verschlüsseln | Unit- und pg-Test mit `FileSecretVault` |
 | `.uploaded-packages/`: Pakete alter Ids | Verzeichnis ins Backup, `index.json`-Eintrag weg, Report nennt Id + Version zum Neuinstallieren | Unit-Test |
 | `builder/drafts.db` (`drafts.published_agent_id`, `spec_json`, `agent_workaround_state.installed_agent_id`, `builder_audit.details_json`) | eine SQLite-Transaktion, vorher Online-Backup | Unit-Test |
 | `sandbox_registry.sandbox_ref` (`omadia-sbx-<hash>` → `idaria-sbx-<hash>`) | Präfix | pg-Test |
@@ -94,9 +94,9 @@ Brand-Spalten und der JSON-Schlüssel `omadiaUserId` gehören den regulären Mig
 
 ## Ledger und `--plugin-package`
 
-Der Migrations-Runner (`middleware/src/platform/pluginMigrations.ts`) verweigert ein Plugin, dessen angewendete Dateien sich geändert haben. Das umbenannte Plugin liefert dieselben Dateien mit neuen Tabellennamen, also ändert sich jede Checksum. Für jedes Ledger `plg_<alt>_migrations` mit Zeilen braucht `--apply` deshalb:
+Der Migrations-Runner (`kernel/src/platform/pluginMigrations.ts`) verweigert ein Plugin, dessen angewendete Dateien sich geändert haben. Das umbenannte Plugin liefert dieselben Dateien mit neuen Tabellennamen, also ändert sich jede Checksum. Für jedes Ledger `plg_<alt>_migrations` mit Zeilen braucht `--apply` deshalb:
 
-- das umbenannte Paket (`--plugin-package <zip|dir>`): Das Skript liest `manifest.yaml`, nimmt das Paket, dessen `permissions.sql.ledger` dem neuen Ledger-Namen entspricht, prüft, dass **jede angewendete Datei im Paket liegt** (sonst Abbruch: falsches Paket), und schreibt die Checksums mit `migrationChecksum` neu. Dateien, die das Paket zusätzlich liefert, wendet der Kernel beim Boot an; der Report nennt sie. Gebündelte Pakete (`middleware/packages/*`) liest das Skript selbst.
+- das umbenannte Paket (`--plugin-package <zip|dir>`): Das Skript liest `manifest.yaml`, nimmt das Paket, dessen `permissions.sql.ledger` dem neuen Ledger-Namen entspricht, prüft, dass **jede angewendete Datei im Paket liegt** (sonst Abbruch: falsches Paket), und schreibt die Checksums mit `migrationChecksum` neu. Dateien, die das Paket zusätzlich liefert, wendet der Kernel beim Boot an; der Report nennt sie. Gebündelte Pakete (`kernel/packages/*`) liest das Skript selbst.
 - oder `--skip-ledger-checksums <id>`: Checksums bleiben, der Kernel verweigert das Plugin, falls dessen Dateien sich geändert haben.
 
 Ohne beides lehnt `--apply` ab. Das Paket vom Hub: `GET https://hub.idaria.ai/registry/index.json`, Eintrag des Plugins, `download_url` der Version, die die Instanz nach der Migration installiert.
@@ -105,10 +105,10 @@ Ohne beides lehnt `--apply` ab. Das Paket vom Hub: `GET https://hub.idaria.ai/re
 
 Ob ein hochgeladenes Paket weg muss, entscheidet, was es **importiert**, nicht seine Id: Ein Paket, dessen `package.json` (`dependencies`, `peerDependencies`, `optionalDependencies`) oder dessen gebautes JavaScript `@omadia/` nennt, lädt unter dem neuen Kernel nicht. Das Skript verschiebt sein Verzeichnis ins Backup und entfernt den `index.json`-Eintrag. Zwei Fälle:
 
-- **Alte Id** (`@omadia/<x>`): Config, Secrets und Grants liegen nach der Migration unter `@idaria/<x>`. Neu holen vom Hub: `POST /api/v1/install/registry/<id url-kodiert>` (oder der Install-Knopf im Store).
+- **Alte Id** (`@omadia/<x>`): Config, Secrets und Grants liegen nach der Migration unter `@idaria/<x>`. Neu holen vom Hub: `POST /api/v1/install/source/<id url-kodiert>` (oder der Install-Knopf im Store).
 - **Id bleibt** (`de.byte5.agent.monty-python`, `de.byte5.agent.seo-dashboard`, `de.byte5.agent.x` auf der Azure-Instanz): `installed.json`-Eintrag, Config, Vault und Grants bleiben **unverändert**; der Report listet sie unter `reinstall-rebuilt` mit Id und Version. Ein gegen `@idaria/*` neu gebautes Paket hochladen: `POST /api/v1/install/packages/upload`.
 
-Was der Kernel beim Boot mit einem solchen Eintrag ohne Paket tut (`middleware/src/plugins/packagelessEntries.ts`): Er bleibt gelistet, läuft nicht, und es wird **nichts** entfernt oder gelöscht; der Kernel schreibt eine Warnzeile pro Boot („… no package and … not running … Nothing is removed automatically“). Kein Laufzeitpfad besucht den Eintrag, weil die Runtimes über die Pakete laufen, nicht über die Registry.
+Was der Kernel beim Boot mit einem solchen Eintrag ohne Paket tut (`kernel/src/plugins/packagelessEntries.ts`): Er bleibt gelistet, läuft nicht, und es wird **nichts** entfernt oder gelöscht; der Kernel schreibt eine Warnzeile pro Boot („… no package and … not running … Nothing is removed automatically“). Kein Laufzeitpfad besucht den Eintrag, weil die Runtimes über die Pakete laufen, nicht über die Registry.
 
 Der Ingest (`packageUploadService.ts`) vergleicht nur mit dem Paket-Speicher, nicht mit `installed_version`, schreibt keine Config und aktiviert das Plugin mit der vorhandenen Config, weil der Registry-Eintrag `active` ist. Der Store-Knopf ruft danach noch `createInstallJob`, der mit **409 `install.already_installed` „uninstall first“** antwortet (`installService.ts:241`). Das ist erwartet; das Plugin läuft dann schon.
 
@@ -122,23 +122,23 @@ Voraussetzung: `index.json` hat **keinen** Eintrag unter der neuen Id (ein veral
 
 - **Dev-Platform-Jobs auslaufen lassen.** Laufende Job-Container und Fly-Maschinen tragen Labels `ai.omadia.dev.*`, die das umbenannte Plugin nicht mehr erkennt. Keine neuen Jobs starten, bis alle laufenden fertig sind; `dev_jobs.branch` wird nicht umgeschrieben (Owner-Entscheidung: auslaufen lassen statt umschreiben).
 - **Pakete bereitlegen** (umbenannte Plugins mit Ledger), Stand 2026-11-29:
-  - Facilitator: `--plugin-package idaria-agent-facilitator-1.9.0.zip`
+  - Moderator: `--plugin-package idaria-agent-facilitator-1.9.0.zip`
   - Dev Platform: `--plugin-package idaria-dev-platform-0.5.0.zip` (Checksums bleiben gleich, nur der Name der Ledger-Tabelle ändert sich)
   - Channel Teams: `--plugin-package idaria-channel-teams-0.49.0.zip`
 - **Id-Paar** für den Geo-Analysten (alte Id außerhalb des Scopes): `--map de.byte5.agent.geo-analyst=@idaria/agent-geo-analyst`.
 - **Secrets/Env:** Auf Fly tragen nur `OMADIA_UPDATER_TOKEN` und `OMADIA_UPDATER_URL` den alten Namen. Vor dem ersten idaria-Boot `IDARIA_UPDATER_TOKEN` / `IDARIA_UPDATER_URL` mit denselben Werten setzen, die alten nach dem erfolgreichen Boot entfernen (`fly secrets unset`).
-- **Erwartete Logzeile beim ersten Boot:** für jede umbenannte Plugin-Rolle `[archetype-db] <id>: password of <rolle> refused, setting the derived one again`. Das ist die Selbstheilung, kein Fehler.
+- **Erwartete Logzeile beim ersten Boot:** für jede umbenannte Plugin-Rolle `[blueprint-db] <id>: password of <rolle> refused, setting the derived one again`. Das ist die Selbstheilung, kein Fehler.
 
 ## Was auf den beiden Instanzen zu erwarten ist (Erkundung 2026-11-29)
 
-- **Fly** (`odoo-bot-middleware`): drei Ledger mit Zeilen (Facilitator 12, Dev Platform 9, Channel Teams 2 Dateien), deshalb sind die drei `--plugin-package`-Zips **Pflicht**. Keine CIMD-Clients, keine Sandboxes, keine veröffentlichten Apps, keine Dev-Jobs: `--docker` ist auf keiner der beiden Instanzen nötig. 8 Profil-Snapshots werden nicht mehr importierbar. Neon: der User ist Owner mit `CREATEROLE` auf PostgreSQL 17 über einen `-pooler`-Host; der direkte Host heißt gleich ohne `-pooler` (ungetestet).
+- **Fly** (`odoo-bot-middleware`): drei Ledger mit Zeilen (Moderator 12, Dev Platform 9, Channel Teams 2 Dateien), deshalb sind die drei `--plugin-package`-Zips **Pflicht**. Keine CIMD-Clients, keine Sandboxes, keine veröffentlichten Apps, keine Dev-Jobs: `--docker` ist auf keiner der beiden Instanzen nötig. 8 Profil-Snapshots werden nicht mehr importierbar. Neon: der User ist Owner mit `CREATEROLE` auf PostgreSQL 17 über einen `-pooler`-Host; der direkte Host heißt gleich ohne `-pooler` (ungetestet).
 - **Azure-Host**: Kernel v0.195.0, also ein Monat Core-Migrationen hinter `main`. Das Skript läuft **vor** diesem ersten idaria-Boot gegen das **alte** Schema; Tabellen und Spalten, die es dort noch nicht gibt, überspringt es mit einer `[info] db: skipped, not in this schema …`-Zeile (getestet gegen ein Schema nur mit den Core-Migrationen vor 0100, `migrateInstanceOldSchema.pg.test.ts`). Die Boot-Migrationen danach legen sie an.
 
 ## Ablauf Fly (Neon hinter dem Pooler, Volume `/data`)
 
 > **Stand 2026-11-30:** byte5s Fly-Instanz `odoo-bot-middleware` wurde mit diesem Ablauf migriert und danach abgeschaltet (ADR-0363). Der Abschnitt bleibt als Vorlage für andere Fly-Instanzen stehen; der App-Name ist ein Beispiel.
 
-Das Skript braucht die **neue** Middleware (`/app` im idaria-Image) und das Volume. Der Kernel darf dabei nicht laufen. Deshalb: neues Image bauen, die Maschine mit diesem Image und einem Schlaf-Entrypoint starten, migrieren, dann regulär deployen.
+Das Skript braucht den **neuen** Kernel (`/app` im idaria-Image) und das Volume. Der Kernel darf dabei nicht laufen. Deshalb: neues Image bauen, die Maschine mit diesem Image und einem Schlaf-Entrypoint starten, migrieren, dann regulär deployen.
 
 Pfade auf der Maschine: ein 1-GB-Volume unter `/data` (rund 382 MB frei), `PLATFORM_DATA_DIR=/data/vault` (dort liegen `installed.json`, `vault.enc.json`, `builder/drafts.db`), `UPLOADED_PACKAGES_DIR=/data/uploaded-packages`. Das Skript liest beide aus der Maschinen-Env; `--data-dir /data/vault` steht trotzdem explizit da. Backups des Skripts bleiben unter 100 MB und liegen auf dem Volume unter `/data/_backups/` (nur die Dateien, die es ändert, keine anderen Verzeichnisse). Die Datenbank-Sicherung ist der Neon-Branch.
 
@@ -169,14 +169,14 @@ fly ssh console -a odoo-bot-middleware -C "tar xzf /tmp/rebrand.tgz -C /tmp"
 
 # 5. Dry run, dann apply (DATABASE_URL, VAULT_KEY und PLATFORM_DATA_DIR stehen in der Maschinen-Env).
 fly ssh console -a odoo-bot-middleware -C "node /tmp/scripts/rebrand/migrate-instance.mjs \
-  --middleware-dir /app --data-dir /data/vault \
+  --kernel-dir /app --data-dir /data/vault \
   --plugin-package /tmp/idaria-agent-facilitator-1.9.0.zip \
   --plugin-package /tmp/idaria-dev-platform-0.5.0.zip \
   --plugin-package /tmp/idaria-channel-teams-0.49.0.zip \
   --map de.byte5.agent.geo-analyst=@idaria/agent-geo-analyst \
   --report /tmp/rebrand-report-dry.json"
 fly ssh console -a odoo-bot-middleware -C "node /tmp/scripts/rebrand/migrate-instance.mjs \
-  --middleware-dir /app --data-dir /data/vault \
+  --kernel-dir /app --data-dir /data/vault \
   --backup-dir /data/_backups/rebrand-$(date +%Y%m%d) \
   --plugin-package /tmp/idaria-agent-facilitator-1.9.0.zip \
   --plugin-package /tmp/idaria-dev-platform-0.5.0.zip \
@@ -184,7 +184,7 @@ fly ssh console -a odoo-bot-middleware -C "node /tmp/scripts/rebrand/migrate-ins
   --map de.byte5.agent.geo-analyst=@idaria/agent-geo-analyst \
   --apply --strict-residue --report /data/_backups/rebrand-report.json"
 # Zweiter Lauf muss "already migrated" melden:
-fly ssh console -a odoo-bot-middleware -C "node /tmp/scripts/rebrand/migrate-instance.mjs --middleware-dir /app --data-dir /data/vault"
+fly ssh console -a odoo-bot-middleware -C "node /tmp/scripts/rebrand/migrate-instance.mjs --kernel-dir /app --data-dir /data/vault"
 
 # 6. Regulär deployen (setzt Entrypoint und Command aus fly.toml zurück) und /health prüfen.
 fly deploy -a odoo-bot-middleware --build-arg IDARIA_VERSION=sha-<8>
@@ -192,7 +192,7 @@ fly deploy -a odoo-bot-middleware --build-arg IDARIA_VERSION=sha-<8>
 fly secrets unset -a odoo-bot-middleware OMADIA_UPDATER_TOKEN OMADIA_UPDATER_URL
 
 # 7. Nacharbeiten aus dem Report ([operator]-Zeilen): Pakete per
-#    POST /api/v1/install/registry/<id> neu holen, MCP-Server neu autorisieren.
+#    POST /api/v1/install/source/<id> neu holen, MCP-Server neu autorisieren.
 ```
 
 Der `--map`-Eintrag gilt nur, wenn die Instanz dieses Plugin hat; der Dry run zeigt es.
@@ -201,7 +201,7 @@ Der `--map`-Eintrag gilt nur, wenn die Instanz dieses Plugin hat; der Dry run ze
 
 Rechte: Der Kernel-User braucht `CREATEROLE` und `ADMIN OPTION` auf den Plugin-Rollen (hat er, er hat sie angelegt), `SET` auf die Migrationsrollen (`GRANT … WITH SET TRUE`, ebenfalls vom Kernel gesetzt) und für das Umbenennen eines Schemas `CREATE … WITH GRANT OPTION` auf der Datenbank: Das Skript gibt der Migrationsrolle `CREATE ON DATABASE` nur innerhalb der Transaktion und nimmt es vor dem `COMMIT` zurück. Fehlt eines, nennt der Abbruch das `GRANT`.
 
-Passwörter der umbenannten Rollen: Beim Boot meldet sich der Kernel mit dem aus dem **neuen** Rollennamen abgeleiteten Passwort an. Lehnt der Server ab (`28P01`), setzt `verifyLogin` das Passwort neu (`archetypeDatabase.ts`, `verifyLogin`); `ensureRole` setzt den `search_path`, falls er fehlt (das Skript setzt ihn schon in der Transaktion). Beides prüft der pg-Test: `ensure()` mit der neuen Id meldet sich an und liest die alten Zeilen.
+Passwörter der umbenannten Rollen: Beim Boot meldet sich der Kernel mit dem aus dem **neuen** Rollennamen abgeleiteten Passwort an. Lehnt der Server ab (`28P01`), setzt `verifyLogin` das Passwort neu (`blueprintDatabase.ts`, `verifyLogin`); `ensureRole` setzt den `search_path`, falls er fehlt (das Skript setzt ihn schon in der Transaktion). Beides prüft der pg-Test: `ensure()` mit der neuen Id meldet sich an und liest die alten Zeilen.
 
 ## Ablauf Compose-Host (z. B. Azure-VM)
 
@@ -226,10 +226,10 @@ docker compose pull middleware web-ui
 # Dry run und apply im neuen Image, ohne den Kernel zu starten:
 docker compose run --rm --no-deps -v "$PWD/scripts/rebrand:/rebrand:ro" -v /tmp/pkgs:/pkgs:ro \
   --entrypoint node middleware /rebrand/migrate-instance.mjs \
-  --middleware-dir /app --data-dir /data --plugin-package /pkgs/<paket>.zip --docker
+  --kernel-dir /app --data-dir /data --plugin-package /pkgs/<paket>.zip --docker
 docker compose run --rm --no-deps -v "$PWD/scripts/rebrand:/rebrand:ro" -v /tmp/pkgs:/pkgs:ro \
   --entrypoint node middleware /rebrand/migrate-instance.mjs \
-  --middleware-dir /app --data-dir /data --plugin-package /pkgs/<paket>.zip --apply --report /data/rebrand-report.json
+  --kernel-dir /app --data-dir /data --plugin-package /pkgs/<paket>.zip --apply --report /data/rebrand-report.json
 
 docker compose up -d
 ```
@@ -267,10 +267,10 @@ docker compose pull
 
 # 3. Dry run und apply im neuen Image, ohne den Kernel zu starten (VAULT_KEY und DATABASE_URL aus der .env).
 docker compose run --rm --no-deps -v "$PWD/scripts/rebrand:/rebrand:ro" -v /tmp/pkgs:/pkgs:ro \
-  --entrypoint node middleware /rebrand/migrate-instance.mjs --middleware-dir /app \
+  --entrypoint node middleware /rebrand/migrate-instance.mjs --kernel-dir /app \
   --plugin-package /pkgs/<paket>.zip
 docker compose run --rm --no-deps -v "$PWD/scripts/rebrand:/rebrand:ro" -v /tmp/pkgs:/pkgs:ro \
-  --entrypoint node middleware /rebrand/migrate-instance.mjs --middleware-dir /app \
+  --entrypoint node middleware /rebrand/migrate-instance.mjs --kernel-dir /app \
   --plugin-package /pkgs/<paket>.zip --apply --strict-residue --report /data/rebrand-report.json
 
 # 4. Updater-Container aus der neuen Compose-Datei neu anlegen: der alte zieht weiter die alten Image-Namen.

@@ -4,10 +4,10 @@
 mcp-content.md (what a result carries to a model), mcp-servers.md (server configuration, headers, stdio servers),
 mcp-oauth.md (OAuth connections), mcp-public.md (the public MCP endpoint and its key bindings) and mcp-catalog.md
 (the curated catalog and servers reserved for plugins). Paths are relative
-to `middleware/` unless they name another top folder; `orch` is `packages/harness-orchestrator/src`. -->
+to `kernel/` unless they name another top folder; `orch` is `packages/harness-agent-runtime/src`. -->
 
 **Code:** `orch/mcp/mcpClient.ts` (`McpManager`), `orch/mcp/pendingMcpInput.ts`, `src/routes/agentBuilder.ts` (MCP
-routes), `src/services/mcpRescan.ts`, `src/services/mcpDelegation.ts`
+routes), `src/services/mcpRescan.ts`, `src/services/mcpSignInMode.ts`
 **Decisions:** [ADR-0143](../adr/0143-public-mcp-endpoint-is-stateless-and-default-deny.md) the public MCP endpoint, [ADR-0211](../adr/0211-stdio-mcp-servers-share-the-middleware-trust-domain.md) stdio servers and trust
 
 ## Connection pool
@@ -41,7 +41,7 @@ transport's long-lived stream, so a future consumer of server notifications must
 `PUT /mcp-servers/:id/headers` and `DELETE /mcp-servers/:id/token` drop the server's connections in the Builder
 router's manager and, through the `onMcpServerChanged` callback, in the runtime manager; an invalidation failure never
 fails the write. On SIGTERM and SIGINT, `shutdownBuilder` calls `closeAll()` on the runtime manager so stdio children
-do not outlive the middleware. Known deviation: see [#2903](https://github.com/byte5ai/idaria/issues/2903).
+do not outlive the kernel. Known deviation: see [#2903](https://github.com/byte5ai/idaria/issues/2903).
 *Source: ADR 0008.*
 
 ## Tool-list cache
@@ -122,9 +122,9 @@ plugin's `ctx.mcp` is [PLG-67](plugin-platform-identity.md#plg-67).
 *Source: ADR 0409.*
 
 <a id="mcp-9"></a>**MCP-9** — The audit row's caller is derived in this order: an explicit skill or plugin override, the
-sub-agent named by `LocalSubAgent` (`mcpSubAgentName`), an API-key dispatch (`ToolDispatchCallerContext.principalKind =
-'api_key'`, set by the public MCP endpoint), the orchestrator turn, the dispatching agent. A turn id marked
-`turnIdIsPlaceholder` is recorded as no turn. Accepted by the maintainers: the fast path's own turn id is not visible to
+helper named by `LocalHelper` (`mcpHelperName`), an API-key dispatch (`ToolDispatchCallerContext.principalKind =
+'api_key'`, set by the public MCP endpoint), the agent runtime's turn, the dispatching agent. A turn id marked
+`turnIdIsPlaceholder` is recorded as no turn. Accepted by the maintainers: the fast lane's own turn id is not visible to
 the audit, so its rows carry no turn.
 *Source: ADR 0206.*
 
@@ -159,7 +159,7 @@ MCP calls are refused until boot has bound the store and refreshed once.
 *Source: ADR 0447.*
 
 <a id="mcp-47"></a>**MCP-47** — An agent's MCP grant names one tool and one server. The graph route
-`POST /api/v1/operator/agents/:slug/graph/edges` refuses a `tool_grant` whose target is an `mcp:` server node, or a
+`POST /api/v1/admin/agents/:slug/graph/edges` refuses a `tool_grant` whose target is an `mcp:` server node, or a
 `tool:mcp:` target without `toolKind: 'mcp'`, with `409 config_validation`, code `config.mcp_tool_required`. Removing an
 MCP tool grant is audited `mcp_server.agent_grant_change`.
 *Source: ADR 0238.*

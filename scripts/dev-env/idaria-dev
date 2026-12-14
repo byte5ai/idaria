@@ -143,11 +143,11 @@ resolve_kernel_image() {
     local root sha tag
     root="$(cd "${spec}" && git rev-parse --show-toplevel 2>/dev/null)" \
       || die "${spec} is not inside a git checkout"
-    [[ -f "${root}/Dockerfile" && -d "${root}/middleware" ]] \
-      || die "${root} does not look like an idaria checkout (no Dockerfile/middleware)"
+    [[ -f "${root}/Dockerfile" && -d "${root}/kernel" ]] \
+      || die "${root} does not look like an idaria checkout (no Dockerfile/kernel)"
     sha="$(git -C "${root}" rev-parse --short=8 HEAD)"
     tag="${LOCAL_IMAGE_REPO}:${sha}"
-    if ! git -C "${root}" diff --quiet HEAD -- middleware Dockerfile 2>/dev/null; then
+    if ! git -C "${root}" diff --quiet HEAD -- kernel Dockerfile 2>/dev/null; then
       tag="${LOCAL_IMAGE_REPO}:${sha}-dirty"
     fi
     log "building the kernel from ${root} as ${tag} (first build takes several minutes)" >&2

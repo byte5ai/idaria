@@ -7,7 +7,7 @@
 ## Context
 
 The user purge erased one person everywhere except in plugin data: plugin tables, plugin-owned
-kernel tables and their files, archetype schemas, plugin memory. Plugins store the person in many
+kernel tables and their files, blueprint schemas, plugin memory. Plugins store the person in many
 forms (principals, user ids, AAD object ids inside JSON, e-mails); only the author knows the columns. Plugin data
 outlives the uninstall ([ADR-0425](0425-plugin-data-outlives-the-uninstall-deleting-it-is-a-separate-audited-action.md)),
 where no plugin code runs.
@@ -51,7 +51,7 @@ the preview and audit row every plugin and table it cannot reach. Free text is n
   Identifiers that are no idaria identity are not matched, and a file holding several people is not
   reachable.
 - 🔴 **Bad (accepted residual):** No per-row conditions: the kernel's declaration deletes a Teams
-  conversation reference that names the person, also of a group conversation; the bot learns it
+  conversation reference that names the person, also of a group chat; the bot learns it
   again with the next message.
 - 🔴 **Bad (accepted residual):** A running plugin is not told and can write the person back from
   process memory; shared memory files and external systems are out of reach. A notification hook

@@ -1,4 +1,4 @@
-# 0050 — Plugin database access is declared, granted by the operator, and migrated by the kernel's one runner
+# 0050 — Plugin database access is declared, granted by the administrator, and migrated by the kernel's one runner
 
 - **Date:** 2026-11-25
 - **Deciders:** idaria maintainers (recorded retroactively from the code)
@@ -7,7 +7,7 @@
 ## Context
 
 Some plugins own tables. They reached Postgres through `graphPool`, which is not a service
-another plugin offers but the operator's own pool, the one the kernel writes user data through,
+another plugin offers but the administrator's own pool, the one the kernel writes user data through,
 and a `requires:` line, the author's own statement, was enough to get it. Each plugin also carried
 its own migration loop; the kernel's migrators had already shown the cost when two replicas
 booting together both applied the same files. Moving a subsystem out of the kernel must not re-run
@@ -16,23 +16,23 @@ plugin touch the database, and who runs its schema changes?
 
 ## Considered Options
 
-- **A — Declaration plus operator grant, a borrowed pool, one migration runner run by the kernel.**
+- **A — Declaration plus administrator grant, a borrowed pool, one migration runner run by the kernel.**
 - **B — `requires: graphPool` is enough, each plugin migrates itself:** lost; the author consents
-  on the operator's behalf, and every plugin re-creates the boot race.
+  on the administrator's behalf, and every plugin re-creates the boot race.
 - **C — An own schema and role for every plugin:** real isolation at the database, but existing
   plugins keep their tables in `public` and moving them is a data migration per plugin. Chosen
-  only where a plugin opts in (archetype plugins,
+  only where a plugin opts in (blueprint plugins,
   [ADR-0015](0015-agent-archetypes-and-archetype-plugins.md)).
 
 ## Decision
 
-Chosen option: **A** (and C for archetype plugins that opt in), because consent stays with the
-operator and the replica race is fixed once for all plugins without plugin code.
+Chosen option: **A** (and C for blueprint plugins that opt in), because consent stays with the
+administrator and the replica race is fixed once for all plugins without plugin code.
 
 A plugin gets the pool only with three things: it requires `graphPool`, declares a SQL permission
-block in its manifest, and an operator granted it. A missing piece says whose fix it is: the
-author's or the operator's. Consent has one admin route, shared with the public-path grant; the
-operator's identity comes from the session, never from the request. The plugin's migration ledger
+block in its manifest, and an administrator granted it. A missing piece says whose fix it is: the
+author's or the administrator's. Consent has one admin route, shared with the public-path grant; the
+administrator's identity comes from the session, never from the request. The plugin's migration ledger
 name is the only plugin string that reaches SQL as an identifier, inside a kernel-owned namespace
 and owned by one plugin. The pool is borrowed: the plugin cannot close it for everyone. The kernel
 runs a plugin's migrations before activation, all-or-nothing under a transaction-scoped lock
@@ -44,9 +44,9 @@ before any plugin activates. Bundled plugins pass on a dated ramp.
 ## Consequences
 
 - 🟢 **Good:** The install dialog shows that a plugin wants schema, and the grant is a recorded
-  decision of a named operator.
+  decision of a named administrator.
 - 🟢 **Good:** Plugin migrations are serialized and all-or-nothing without plugin code.
-- 🔴 **Bad (accepted residual):** A granted plugin holds the shared pool; only archetype plugins
+- 🔴 **Bad (accepted residual):** A granted plugin holds the shared pool; only blueprint plugins
   are confined to a schema at the database. Plugin code runs in the kernel's process, so this is a
   rule for the connection the kernel hands out, not a boundary against hostile code (the kernel
   table guard of [ADR-0044](0044-plugins-read-the-graph-through-bounded-services.md) narrows what

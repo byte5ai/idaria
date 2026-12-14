@@ -1,7 +1,7 @@
 # Optional overlay — GLiNER PII-detector sidecar for prompt masking (#361).
 #
 # Adds the C1 transformer PII-detection sidecar (built from
-# middleware/sidecars/pii-detector) and points the middleware at it via
+# kernel/sidecars/pii-detector) and points the kernel at it via
 # PRIVACY_C1_DETECTOR_URL. Advisory overlay: without it the default stack
 # runs unchanged — the (default-off) `mask_user_prompt` feature then runs on
 # the C0 regex baseline only, and no C1 calls are attempted. Sidecar down at
@@ -16,7 +16,7 @@ services:
       PRIVACY_C1_DETECTOR_URL: http://pii-detector:8812
 
   pii-detector:
-    build: middleware/sidecars/pii-detector
+    build: kernel/sidecars/pii-detector
     restart: unless-stopped
     # No ports: the detector receives raw user-prompt PII and is only
     # reachable from inside the compose network — it must never be public.

@@ -1,0 +1,177 @@
+/**
+ * #1507 follow-ups.
+ *
+ *  - Uninstalling the LAST Privacy Shield provider is refused while the org
+ *    policy `IDARIA_PRIVACY_FORCE_SHIELDED=true` is on: without a provider the
+ *    agent runtime runs every turn unmasked, which voids the policy.
+ *  - The bypass resolver: a tool that already has an owner is decided by that
+ *    owner alone. A helper owner's `bypass` / `per_tool` setting reaches its
+ *    helper's toolkit tools, never an ownerless kernel tool or another
+ *    agent's domain tool (security review of #1516).
+ */
+
+import { strict as assert } from 'node:assert';
+import { describe, it } from 'node:test';
+
+import { createPrivacyBypassResolver } from '../packages/harness-agent-runtime/src/privacyBypassResolver.js';
+import { InstallError, InstallService } from '../src/plugins/installService.js';
+import { InMemoryInstalledRegistry } from '../src/plugins/installedRegistry.js';
+import type { PluginCatalog } from '../src/plugins/manifestLoader.js';
+import { uninstallVoidsForceShielded } from '../src/plugins/privacyPosture.js';
+import type { SecretVault } from '../src/secrets/vault.js';
+
+const GUARD = '@idaria/plugin-privacy-shield';
+const OTHER_GUARD = '@acme/other-shield';
+const AGENT = '@idaria/agent-confluence';
+
+function catalogOf(provides: Record<string, string[]>): PluginCatalog {
+  return {
+    get: (id: string) =>
+      id in provides
+        ? { plugin: { provides: provides[id], depends_on: [] } }
+        : undefined,
+    list: () => [],
+  } as unknown as PluginCatalog;
+}
+
+async function registryWith(ids: string[]): Promise<InMemoryInstalledRegistry> {
+  const registry = new InMemoryInstalledRegistry();
+  for (const id of ids) {
+    await registry.register({
+      id,
+      installed_version: '1.0.0',
+      installed_at: '2026-10-28T08:00:00.000Z',
+      status: 'active',
+      config: {},
+    });
+  }
+  return registry;
+}
+
+const FORCED = { IDARIA_PRIVACY_FORCE_SHIELDED: 'true' } as NodeJS.ProcessEnv;
+
+describe('#1507 — uninstalling the last shield under the org policy', () => {
+  it('refuses with 409 install.privacy_shield_required and keeps the plugin', async () => {
+    const registry = await registryWith([GUARD, AGENT]);
+    const service = new InstallService({
+      catalog: catalogOf({ [GUARD]: ['privacy.redact@1'], [AGENT]: [] }),
+      registry,
+      vault: {} as SecretVault,
+      env: FORCED,
+    });
+    await assert.rejects(
+      () => service.uninstall(GUARD),
+      (err: unknown) =>
+        err instanceof InstallError &&
+        err.code === 'install.privacy_shield_required' &&
+        err.status === 409,
+    );
+    assert.ok(registry.get(GUARD), 'the guard is still installed');
+  });
+
+  it('allows it without the policy, for a second provider, and for other plugins', async () => {
+    const registry = await registryWith([GUARD, OTHER_GUARD, AGENT]);
+    const one = catalogOf({ [GUARD]: ['privacy.redact@1'], [AGENT]: [] });
+    const two = catalogOf({
+      [GUARD]: ['privacy.redact@1'],
+      [OTHER_GUARD]: ['privacy.redact@1'],
+      [AGENT]: [],
+    });
+    const base = { pluginId: GUARD, installedRegistry: registry };
+    assert.equal(uninstallVoidsForceShielded({ ...base, catalog: one, env: {} }), false);
+    assert.equal(
+      uninstallVoidsForceShielded({ ...base, catalog: one, env: { IDARIA_PRIVACY_FORCE_SHIELDED: '1' } }),
+      false,
+      'only exactly "true" is the policy',
+    );
+    assert.equal(uninstallVoidsForceShielded({ ...base, catalog: two, env: FORCED }), false);
+    assert.equal(
+      uninstallVoidsForceShielded({ ...base, pluginId: AGENT, catalog: one, env: FORCED }),
+      false,
+    );
+    // A second provider that is not running does not keep the shield up.
+    const withDead = await registryWith([GUARD, AGENT]);
+    await withDead.register({
+      id: OTHER_GUARD,
+      installed_version: '1.0.0',
+      installed_at: '2026-10-28T08:00:00.000Z',
+      status: 'errored',
+      config: {},
+    });
+    assert.equal(
+      uninstallVoidsForceShielded({ pluginId: GUARD, installedRegistry: withDead, catalog: two, env: FORCED }),
+      true,
+      'an errored second provider does not count',
+    );
+    // Sanity: the same inputs with the policy and one provider DO block.
+    const single = await registryWith([GUARD, AGENT]);
+    assert.equal(
+      uninstallVoidsForceShielded({ pluginId: GUARD, installedRegistry: single, catalog: one, env: FORCED }),
+      true,
+    );
+  });
+});
+
+describe('privacy bypass resolver — an owned tool never falls through', () => {
+  const configs: Record<string, Record<string, unknown>> = {
+    // The helper owner: bypass for everything.
+    '@idaria/agent-a': { _privacy_mode: 'bypass' },
+    // An agent that names foreign tools in its per-tool list.
+    '@idaria/agent-b': {
+      _privacy_mode: 'per_tool',
+      _privacy_bypass_scopes: ['memory', 'query_other', 'confluence_search'],
+    },
+    // Another agent that stays guarded (default).
+    '@idaria/agent-other': {},
+  };
+
+  function resolver(owner: string | undefined, env: NodeJS.ProcessEnv = {}) {
+    return createPrivacyBypassResolver({
+      mcpBypassInForce: () => undefined,
+      nativeTool: (name) =>
+        name === 'memory'
+          ? {} // ownerless kernel registration
+          : name === 'odoo_read'
+            ? {
+                agentId: '@idaria/integration-odoo',
+                readConfig: () => undefined, // guarded
+              }
+            : undefined,
+      isDomainTool: (name) => name === 'query_other',
+      domainToolAgentId: (name) =>
+        name === 'query_other' ? '@idaria/agent-other' : undefined,
+      pluginConfigGet: (agentId, key) => configs[agentId]?.[key],
+      helperOwner: () => owner,
+      env,
+    });
+  }
+
+  it("bypasses the owner's helper toolkit tools", () => {
+    assert.deepEqual(resolver('@idaria/agent-a')('confluence_search'), {
+      pluginId: '@idaria/agent-a',
+    });
+    assert.deepEqual(resolver('@idaria/agent-b')('confluence_search'), {
+      pluginId: '@idaria/agent-b',
+    });
+    assert.equal(resolver('@idaria/agent-b')('confluence_get_page'), undefined);
+  });
+
+  it('keeps an ownerless kernel tool guarded whatever the helper owner says', () => {
+    assert.equal(resolver('@idaria/agent-a')('memory'), undefined);
+    assert.equal(resolver('@idaria/agent-b')('memory'), undefined);
+  });
+
+  it("keeps another agent's domain tool on that agent's own setting", () => {
+    assert.equal(resolver('@idaria/agent-a')('query_other'), undefined);
+    assert.equal(resolver('@idaria/agent-b')('query_other'), undefined);
+  });
+
+  it("keeps a plugin-registered kernel tool on its plugin's setting", () => {
+    assert.equal(resolver('@idaria/agent-a')('odoo_read'), undefined);
+  });
+
+  it('honours the org clamp on every path', () => {
+    const forced = resolver('@idaria/agent-a', FORCED);
+    assert.equal(forced('confluence_search'), undefined);
+  });
+});

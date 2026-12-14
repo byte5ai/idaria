@@ -12,7 +12,7 @@
 //
 // Requirements for regeneration (not for building or running the app):
 //   * `sharp` — resolved from any sibling workspace that already has it
-//     (middleware/web-ui). Deliberately NOT a desktop dependency: it is a
+//     (kernel/web-ui). Deliberately NOT a desktop dependency: it is a
 //     ~30MB native module for a script that runs when the logo changes.
 //   * `iconutil` — macOS only, and the canonical way to build an .icns.
 //     On Linux/Windows the script writes the .iconset and skips the .icns.
@@ -56,7 +56,7 @@ function loadSharp() {
   const require = createRequire(import.meta.url);
   const candidates = [
     path.join(desktop, 'node_modules'),
-    path.join(repo, 'middleware', 'node_modules'),
+    path.join(repo, 'kernel', 'node_modules'),
     path.join(repo, 'web-ui', 'node_modules'),
   ];
   try {
@@ -64,7 +64,7 @@ function loadSharp() {
   } catch {
     throw new Error(
       'make-icons needs `sharp` to rasterise the SVGs. It is not a desktop\n' +
-        'dependency on purpose — install the middleware or web-ui workspace\n' +
+        'dependency on purpose — install the kernel or web-ui workspace\n' +
         '(`npm install` in either) and run this again. The committed PNG/ICNS/ICO\n' +
         'files mean the normal build never needs it.',
     );

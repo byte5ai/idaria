@@ -5,9 +5,9 @@
 
 version: 2
 updates:
-  # Middleware (root npm + 17 workspace packages share one lockfile)
+  # Kernel (root npm + 17 workspace packages share one lockfile)
   - package-ecosystem: 'npm'
-    directory: '/middleware'
+    directory: '/kernel'
     schedule:
       interval: 'weekly'
       day: 'monday'
@@ -16,7 +16,7 @@ updates:
     open-pull-requests-limit: 5
     labels: ['deps', 'middleware']
     commit-message:
-      prefix: 'chore(deps,middleware)'
+      prefix: 'chore(deps,kernel)'
       include: 'scope'
     groups:
       # Patch+minor bumps in dev-tooling get bundled — review fatigue
@@ -25,7 +25,7 @@ updates:
         applies-to: 'version-updates'
         dependency-type: 'development'
         update-types: ['patch', 'minor']
-      # Production deps in middleware get individual PRs so the
+      # Production deps in kernel get individual PRs so the
       # blast-radius per merge is bounded.
       runtime-patches:
         applies-to: 'version-updates'
@@ -43,7 +43,7 @@ updates:
       # typescript 7.x is the Go-native compiler rewrite (tsgo), a breaking
       # architectural change, not a routine semver bump. (The operator UI,
       # now in byte5ai/idaria-admin, carries the same ignore.) Without it the bot
-      # re-raises a TS7 bump against /middleware every Monday (PR #595, which
+      # re-raises a TS7 bump against /kernel every Monday (PR #595, which
       # died at `npm ci` because typescript-eslint's peer caps at <6.1.0).
       - dependency-name: 'typescript'
         update-types: ['version-update:semver-major']
@@ -88,7 +88,7 @@ updates:
       # @types/node tracks the desktop's runtime, which is Electron's embedded
       # Node (24 for Electron 45), not the Node 26 of the server image: it moves
       # together with the Electron major that moves Node. typescript 7.x is the
-      # Go-native rewrite (see /middleware).
+      # Go-native rewrite (see /kernel).
       - dependency-name: '@types/node'
         update-types: ['version-update:semver-major']
       - dependency-name: 'typescript'
@@ -109,5 +109,5 @@ updates:
 
   # No `docker` entries: both in-tree Dockerfiles build on `node:<major>`
   # tags, which every build resolves to the newest release of that line
-  # (DEP-16), so there is no patch version to bump. The operator UI image's
+  # (DEP-17), so there is no patch version to bump. The admin UI image's
   # Dockerfile lives in byte5ai/idaria-admin and is updated there.

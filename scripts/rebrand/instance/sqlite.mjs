@@ -1,13 +1,13 @@
 /**
  * Builder drafts (`builder/drafts.db`, better-sqlite3, WAL mode;
- * middleware/src/plugins/builder/draftStore.ts). One SQLite transaction; the
+ * kernel/src/plugins/builder/draftStore.ts). One SQLite transaction; the
  * original is copied first with SQLite's online backup (which includes the
  * WAL content).
  */
 import path from 'node:path';
 
 import { exists } from './fsutil.mjs';
-import { middlewareDependency } from './kernel.mjs';
+import { kernelDependency } from './kernel.mjs';
 import { PreconditionError } from './report.mjs';
 
 export const DRAFTS_DB = path.join('builder', 'drafts.db');
@@ -20,7 +20,7 @@ const LOCATIONS = [
 ];
 
 function open(file, readonly) {
-  const Database = middlewareDependency('better-sqlite3');
+  const Database = kernelDependency('better-sqlite3');
   return new Database(file, { readonly, fileMustExist: true });
 }
 

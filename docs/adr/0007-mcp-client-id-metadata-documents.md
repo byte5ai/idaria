@@ -7,7 +7,7 @@
 ## Context
 
 idaria's MCP OAuth 2.1 + PKCE stack obtained the OAuth client it presents to an authorization
-server in two ways: RFC 7591 Dynamic Client Registration (DCR), or a client an operator registers
+server in two ways: RFC 7591 Dynamic Client Registration (DCR), or a client an administrator registers
 once per issuer by hand. The MCP authorization spec now deprecates DCR, on a 12-month clock, in
 favour of Client ID Metadata Documents (CIMD): the `client_id` is an https URL the authorization
 server itself fetches. Issue #546 framed CIMD as "the enterprise answer" and the manual client as a
@@ -18,7 +18,7 @@ stopgap. Should CIMD become the default and the manual path be sunset?
 - **A — CIMD as one link in an explicit, ordered chain; the manual client stays permanently.**
 - **B — CIMD as the default, manual deprecated behind a compatibility flag:** lost because it
   deprecates the only mode Microsoft Entra ID and Okta can use. Those IdPs, the real ones in
-  enterprise deployments, do not support CIMD and work with pre-registered app registrations, so
+  enterprise instances, do not support CIMD and work with pre-registered app registrations, so
   for them the manual client is the protocol-correct path, not a workaround.
 - **C — A vendor-hosted (byte5) metadata relay, so every install gets a working `client_id`
   regardless of inbound reachability:** rejected outright. Every customer's `client_id` would be a
@@ -35,7 +35,7 @@ URL on idaria's own host. Many installs are on-premises or behind a firewall wit
 route at all, so a design that needs one cannot be the only path.
 
 The client is acquired by one ordered chain: a stored client, then CIMD, then DCR (still working,
-with a deprecation notice), then the manual per-issuer client, otherwise the operator is asked to
+with a deprecation notice), then the manual per-issuer client, otherwise the administrator is asked to
 register one. CIMD is tried only when the authorization server advertises support, a public origin
 is configured, and the document is verifiably reachable; any failing condition makes the chain
 fall through, never fail. The metadata URL comes from explicit configuration of a public https

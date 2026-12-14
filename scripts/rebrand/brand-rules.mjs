@@ -2,7 +2,7 @@
  * Shared rules of the omadia -> idaria rebrand (ADR-0362).
  *
  * Used by `rebrand-idaria.mjs` (the codemod) and by
- * `middleware/scripts/check-no-old-brand.mjs` (the CI gate), so both agree on
+ * `kernel/scripts/check-no-old-brand.mjs` (the CI gate), so both agree on
  * what the old brand is, how it maps, and what is allowed to keep it.
  * Dependency-free on purpose: the codemod also runs against plugin repos that
  * have no node_modules.
