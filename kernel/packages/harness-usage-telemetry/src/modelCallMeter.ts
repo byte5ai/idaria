@@ -54,8 +54,9 @@ export type ExecutionContextKind =
 
 export interface ModelExecutionContext {
   readonly kind: ExecutionContextKind;
-  /** Whose it is: the agent slug (agent turn, inbound processing), the scope
-   *  id, the administrator job id, the maintenance run id. */
+  /** Whose it is: the agent slug (agent turn), the channel plugin's id
+   *  (inbound processing: before routing, no agent is addressed yet), the
+   *  scope id, the administrator job id, the maintenance run id. */
   readonly ownerId: string;
   /** The agent the call is charged to, where there is one. */
   readonly agentSlug?: string;
