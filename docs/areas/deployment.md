@@ -25,7 +25,11 @@ unauthenticated callers on `/health` (release tags are public); an unstamped bui
 `503` with `status: 'error'` when the graph pool is dead. The body holds `status`, `version`, `checks` (the database
 verdict), `kg` (capability states), `disclosure` (the AI-Act marking posture: levels and booleans only) and
 `attachments` (backend kind only); new fields are additive only. The updater's health gate keys on the HTTP code and
-`version`, not on the body's `status` (a dead pool answers `503`). Where the master keys come from is not on `/health`
+`version`, not on the body's `status` (a dead pool answers `503`). The first `kg.warnings` line of a dead pool asks
+for a restart only when the pool itself was ended. For a failure the probe identifies as transient (its own timeout, a
+network error code, Postgres starting up or shutting down) it says that the kernel reconnects by itself. For any other
+error, such as rejected credentials or a missing database, it promises neither and points to the database and its
+connection settings. Where the master keys come from is not on `/health`
 ([AUT-23](auth-secrets.md#aut-23)). The UI's `/health` is static liveness JSON `{ status, service, version }`, rendered
 per request and independent of the kernel ([WUI-1](web-ui.md#wui-1)).
 *Source: ADR 0148.*

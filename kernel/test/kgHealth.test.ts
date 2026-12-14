@@ -300,6 +300,7 @@ describe('buildKgHealth — pg pool liveness (#665)', () => {
     const h = buildKgHealth(await reg([{ id: KG_NEON }]), undefined, {
       state: 'dead',
       error: 'Cannot use a pool after calling end on the pool',
+      cause: 'ended',
     });
     assert.equal(h.pool, 'dead');
     // First, not merely present: the capability warnings below it describe what
@@ -312,6 +313,48 @@ describe('buildKgHealth — pg pool liveness (#665)', () => {
       h.warnings[0]?.includes('Cannot use a pool after calling end on the pool'),
       'the underlying error belongs in the payload — it names the cause',
     );
+    assert.ok(
+      h.warnings[0]?.endsWith('restart the instance'),
+      'an ended pool stays broken until the process restarts',
+    );
+  });
+
+  it('does not ask for a restart when the database is only unreachable (#3005)', async () => {
+    for (const error of [
+      'getaddrinfo ENOTFOUND postgres',
+      'pool probe timed out after 1000ms',
+    ]) {
+      const h = buildKgHealth(await reg([{ id: KG_NEON }]), undefined, {
+        state: 'dead',
+        error,
+        cause: 'transient',
+      });
+      assert.equal(h.pool, 'dead', 'still an outage: /health answers 503 on it');
+      assert.ok(h.warnings[0]?.includes('pg pool is not usable'));
+      assert.ok(h.warnings[0]?.includes(error));
+      assert.ok(
+        !h.warnings[0]?.includes('restart the instance'),
+        'pg reconnects on the next query, a restart buys nothing',
+      );
+      assert.ok(h.warnings[0]?.includes('reconnects by itself'));
+    }
+  });
+
+  it('promises neither a restart nor self-recovery for an unclassified failure (#3005)', async () => {
+    const error = 'password authentication failed for user "idaria"';
+    const h = buildKgHealth(await reg([{ id: KG_NEON }]), undefined, {
+      state: 'dead',
+      error,
+    });
+    assert.equal(h.pool, 'dead');
+    assert.ok(h.warnings[0]?.includes('pg pool is not usable'));
+    assert.ok(h.warnings[0]?.includes(error));
+    assert.ok(!h.warnings[0]?.includes('restart the instance'));
+    assert.ok(
+      !h.warnings[0]?.includes('reconnects by itself'),
+      'waiting does not repair rejected credentials',
+    );
+    assert.ok(h.warnings[0]?.endsWith('check the database and its connection settings'));
   });
 
   it('reports a live pool without adding noise', async () => {
@@ -368,6 +411,61 @@ describe('probeGraphPool (#665)', () => {
     });
     assert.equal(probe.state, 'dead');
     assert.equal(probe.error, 'Cannot use a pool after calling end on the pool');
+    assert.equal(probe.cause, 'ended');
+  });
+
+  it('marks a pool that is ending as ended even when the error text differs (#3005)', async () => {
+    const probe = await probeGraphPool({
+      ending: true,
+      query: async () => {
+        throw new Error('Connection terminated');
+      },
+    });
+    assert.deepEqual(probe, { state: 'dead', error: 'Connection terminated', cause: 'ended' });
+  });
+
+  const failing = (message: string, code?: string) => ({
+    query: async () => {
+      throw Object.assign(new Error(message), code === undefined ? {} : { code });
+    },
+  });
+
+  it('reads network errors and Postgres shutdown states as transient, by code (#3005)', async () => {
+    for (const code of [
+      'ECONNREFUSED',
+      'ENOTFOUND',
+      'EAI_AGAIN',
+      'ETIMEDOUT',
+      'ECONNRESET',
+      'EHOSTUNREACH',
+      'ENETUNREACH',
+      '57P01',
+      '57P02',
+      '57P03',
+    ]) {
+      assert.deepEqual(
+        await probeGraphPool(failing(`failed with ${code}`, code)),
+        { state: 'dead', error: `failed with ${code}`, cause: 'transient' },
+        code,
+      );
+    }
+  });
+
+  it('gives no cause to errors that waiting does not repair (#3005)', async () => {
+    for (const [message, code] of [
+      ['password authentication failed for user "idaria"', '28P01'],
+      ['role "idaria" is not permitted to log in', '28000'],
+      ['database "idaria" does not exist', '3D000'],
+      ['database "idaria" was dropped', '57P04'],
+      // The message names a transient code, the error carries none: text is not evidence.
+      ['something mentioning ECONNREFUSED', undefined],
+    ] as const) {
+      assert.deepEqual(
+        await probeGraphPool(failing(message, code)),
+        { state: 'dead', error: message },
+        message,
+      );
+    }
   });
 
   it('skips when there is no pool at all', async () => {
@@ -388,6 +486,7 @@ describe('probeGraphPool (#665)', () => {
     );
     assert.equal(probe.state, 'dead');
     assert.ok(probe.error?.includes('timed out'));
+    assert.equal(probe.cause, 'transient', 'a timeout is not an ended pool');
     assert.ok(
       Date.now() - started < 2000,
       'the probe must return on its own timeout, not wait for the query',
