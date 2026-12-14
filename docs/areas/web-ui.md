@@ -52,7 +52,8 @@ semantics right by hand; a second upgrade path would need its own relay.
 stale or malformed cookie. The public allowlist is closed: `/login`, `/setup`, `/bot-api/v1/auth/*`, `/_next/*`,
 `/health`, `/favicon.ico`, `/icon.svg`, `/fonts/*` (no `..` or `%` in the path), the pairing descriptor
 `/.well-known/idaria-ui` and its handler path (exact match), `/p/*` (Teams tabs frame it without an idaria cookie), and,
-outside production, `/design-kit/*`. Known deviation: see [#2915](https://github.com/byte5ai/idaria/issues/2915). Accepted by the maintainers: the gate proves
+outside production, `/design-kit/*`. Accepted by the owner: `/icon.svg`, `/fonts/*` and `/design-kit/*` are static,
+data-free assets, so serving them without a session reveals nothing. Accepted by the maintainers: the gate proves
 only that the browser holds something shaped like a live session; a forged cookie renders the page shell and then
 fails on every API call.
 *Source: ADR 0161.*

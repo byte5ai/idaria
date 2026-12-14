@@ -19,23 +19,23 @@ How does an agent always know whom it may tell what, and how much?
 
 - **A — Labels at entry, a turn label set, a flow rule at every egress, disclosure levels:**
   deterministic and complete; a broad kernel change.
-- **B — Output filtering:** lost because paraphrases escape filters and redacting afterwards still
-  reveals that something existed.
-- **C — Memory rules only, on by default:** lost because capabilities, agent-to-agent and outbound
+- **B — Output filtering:** lost: paraphrases escape filters;
+  redacting afterwards reveals that something existed.
+- **C — Memory rules only, on by default:** lost: capabilities, agent-to-agent and outbound
   calls stay uncovered.
 
 For a team member that can write (ADR 0431):
 
 - **A1 — It starts without other chats' context labels and gets the lead's wording.**
-- **A2 — It always gets the person's own message:** lost because the confirm turn arrives as a bare
-  "yes" and the lead's work (which partner, which opportunity) is lost.
-- **A3 — Keep it:** lost because writing through a lead that recalled never works.
-- **A4 — A wider declared readership:** lost because the integration's readers must lie within the
-  other chat's; wider makes it worse.
+- **A2 — It always gets the person's own message:** lost: the confirm turn arrives as a bare
+  "yes" and the lead's work is lost.
+- **A3 — Keep it:** lost: writing through a lead that recalled never works.
+- **A4 — A wider declared readership:** lost: the integration's readers must lie within the
+  other chat's; wider is worse.
 
 ## Decision
 
-Chosen option: **A**, because it is deterministic and covers every egress with one mechanism; **A1**
+Chosen: **A**, because it is deterministic and covers every egress with one mechanism; **A1**
 for writing team members, because a team must work through its lead.
 
 Everything an agent reads carries labels. A turn carries the union of what it read, every output
@@ -57,14 +57,14 @@ consultations ([ADR-0018](0018-consultation-instead-of-delegation.md)) are not d
 ## Consequences
 
 - 🟢 **Good:** Sharing between agents and systems is safe enough to enable; writing through a lead works.
-- 🔴 **Bad (accepted residual):** Transitive labels make long chats progressively stricter.
-- 🔴 **Bad (accepted residual):** Administrators must declare integration readership to send restricted
-  data out.
+- 🔴 **Bad (accepted residual):** Transitive labels make long chats stricter.
+- 🔴 **Bad (accepted residual):** Administrators must declare integration readership to send restricted data.
 - 🔴 **Bad (accepted residual):** Recalled knowledge in the lead's wording can be written into an
   integration with wider readers than its chat, which the flow rule used to refuse. Bounded
   by the room check, the kept source and classification labels, and the human confirmation: word
   for word for CRM writes, otherwise only as strong as the integration made it under
   [ADR-0005](0005-two-phase-confirmation-for-writes.md), which the kernel does not enforce.
+- 🔴 **Bad (accepted residual):** Administrator-written instructions and skills are unlabelled.
 - 🔴 **Bad (accepted residual):** The audit names the dropped labels, not what reached the integration.
 - 🔴 **Bad (accepted residual):** A member whose plugin declares no tool effects, or writes only at
   runtime, is not narrowed: its writes through a lead that recalled stay refused until the manifest
@@ -82,3 +82,5 @@ The rules that implement this decision: [AGT-73](../areas/agent-model-consultati
 [AGT-145](../areas/agent-model-access.md#agt-145), [PRV-34](../areas/privacy-runtime.md#prv-34).
 
 ## Changes
+
+- 2026-12-14, #2777: unlabelled configuration accepted.

@@ -234,10 +234,11 @@ PLG-128), so the kernel log is where an administrator finds it. Tests: `retiredM
 a call without one is refused (`no_context`). Kinds: agent turn (its helpers, its capability calls,
 draft previews; charged to the agent's envelope); execution scope (a blueprint plugin's process;
 bounded by the scope's deadline and budget); inbound processing (for example transcribing a voice
-message before a turn; outside a turn charged to the channel plugin); admin job (admin-tools
+message before a turn; until routing names an agent charged to the channel plugin, so the agent's kill
+switch does not stop it, the instance halt and the operation limit do); admin job (admin-tools
 budget, `ADMIN_TOOLS_DAILY_MODEL_CALLS` 20,000 per day); maintenance run (only `embed`,
 `MAINTENANCE_DAILY_MODEL_CALLS` 200,000). "Never posts" is declared per kind (`effects`), not checked
-at run time. Known deviation: see [#2786](https://github.com/byte5ai/idaria/issues/2786). A blueprint plugin's `ctx.llm` runs only under an
+at run time. A blueprint plugin's `ctx.llm` runs only under an
 execution scope (`LlmScopeRequiredError`); a capability plugin's `ctx.llm` runs in the calling turn's
 context and, in a shielded turn, is masked and restored through the turn's privacy handle.
 *Source: ADR 0017; ADR 0165.*
@@ -254,7 +255,8 @@ allowlist mode) and, optionally, `public-web` with the private-range blocklist, 
 an installed model provider. It applies to `ctx.http` and to the global `fetch` and `node:http(s)` and
 is enforced from boot (`plugin.egress_refused`, reasons `model_provider`, `not_allowed`,
 `private_address`); redirects are checked hop by hop. Packages bundled in the image count as kernel
-code. Known deviation: see [#2788](https://github.com/byte5ai/idaria/issues/2788). Accepted: every model call site must map to a context;
+code. Accepted: the guard is a policy, not a boundary: a bundled copy of `fetch`, `undici` and raw
+`net`/`tls` sockets bypass it. Every model call site must map to a context;
 uncovered sites are listed at `GET /api/v1/admin/model-gateway`.
 *Source: ADR 0017.*
 

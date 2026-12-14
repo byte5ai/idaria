@@ -822,7 +822,9 @@ This keeps the supply chain explicit:
   switched on only with an explicit confirmation and is written to the admin
   audit (`mcp_server.sign_in_mode_change`, ADR-0208). Reading a server's OAuth
   status never registers a client at the provider; an automatically acquired
-  client and its vault secret are removed with the last server of its issuer.
+  client and its vault secret are removed with the last server of its issuer;
+  an administrator-entered (manual) OAuth client and its secret are kept (MCP-28, accepted by the
+  owner on 2026-12-14). An explicit admin action to delete a manual client is follow-up work.
   Binary MCP content never reaches a model as base64 text, and a result the
   shield does not intern is capped at the shield's intern size (ADR-0207).
   Conductor human steps treat an absent or malformed response as approval

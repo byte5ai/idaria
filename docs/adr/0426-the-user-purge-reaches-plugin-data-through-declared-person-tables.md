@@ -18,17 +18,17 @@ uninstalled?
 ## Considered Options
 
 - **A — Declaration in the manifest, executed by the kernel.**
-- **B — A plugin hook that deletes its own data:** lost because it does not run for an
+- **B — A plugin hook that deletes its own data:** lost: it does not run for an
   uninstalled or inactive plugin, the kernel cannot preview or roll back what it does, and every
   plugin re-implements identity matching.
-- **C — Both:** lost for now: two paths to test and explain, and the hook's result is outside the
-  transaction. Better added when a plugin needs it.
-- **D — No contract:** lost because an erasure request would mean deleting a plugin's whole data,
+- **C — Both:** lost for now: two paths to test and explain; the hook's result is outside the
+  transaction. Added when a plugin needs it.
+- **D — No contract:** lost: an erasure request would mean deleting a plugin's whole data,
   for everyone, or nothing.
 
 ## Decision
 
-Chosen option: **A**, because a declaration works for an uninstalled plugin, gives preview and
+Chosen: **A**, because a declaration works for an uninstalled plugin, gives preview and
 delete the same selection, and keeps the transaction and the audit row in the kernel.
 
 A plugin with database access lists every table it owns in its manifest (`sql.tables`, also
@@ -45,10 +45,9 @@ the preview and audit row every plugin and table it cannot reach. Free text is n
 - 🟢 **Good:** One purge reaches plugin data of installed and removed plugins with one selection
   for preview, delete and audit; group data keeps its shape.
 - 🔴 **Bad (accepted residual):** A declaration is the author's statement: a wrong or missing
-  column leaves data the preview reports as reached. Until each Hub plugin declares, the purge only
-  warns for it. A table whose `set` a column or unique index cannot take is skipped and reported.
+  column leaves data the preview reports as reached. Until each Hub plugin declares, the purge warns for it. A table whose `set` a column or unique index cannot take is skipped and reported.
 - 🔴 **Bad (accepted residual):** Free text naming the person in other people's rows stays.
-  Identifiers that are no idaria identity are not matched, and a file holding several people is not
+  Identifiers that are no idaria identity are not matched, and a file holding several people or under a per-agent tree is not
   reachable.
 - 🔴 **Bad (accepted residual):** No per-row conditions: the kernel's declaration deletes a Teams
   conversation reference that names the person, also of a group chat; the bot learns it
@@ -64,7 +63,7 @@ the preview and audit row every plugin and table it cannot reach. Free text is n
 - 🔴 **Bad (accepted residual):** Every stored declaration claims its table for ADR-0425's purge, so
   a plugin can make another plugin's outside-prefix table contested; it then stays (fails closed).
 - 🔴 **Bad (accepted residual):** The plugin layer is the one path holding several plugins' locks.
-  Two plugins sharing a ledger name can still meet another path in opposite order; the lock timeout
+  Two plugins sharing a ledger name can meet another path in opposite order; the lock timeout
   ends it with `plugin_data_busy` and nothing deleted.
 
 ## Rules
@@ -78,3 +77,5 @@ The rules that implement this decision: [PLG-108](../areas/plugin-platform-purge
 [WUI-19](../areas/web-ui-plugins.md#wui-19).
 
 ## Changes
+
+- 2026-12-14, #2813: per-agent trees out of reach.

@@ -42,7 +42,8 @@ the tool named in that binding by exact name and advertised by that agent; and t
 scope and the binding live in different stores with different write paths, so one mistake is not
 enough. `tools/list` returns exactly what the key can call, never a catalogue. Bodies, call time,
 concurrency and writes per binding are budgeted; an idempotency key gives retry safety, not
-exactly-once. Every call and refusal is audited under the key, without arguments or results.
+exactly-once. Every call and refusal is audited under the key, without arguments or results; a scope
+refusal of `tools/list` is recorded in the key's usage log only, not the call log.
 
 ## Consequences
 
@@ -62,3 +63,5 @@ The rules that implement this decision: [MCP-29](../areas/mcp-public.md#mcp-29),
 [MCP-30](../areas/mcp-public.md#mcp-30), [MCP-31](../areas/mcp-public.md#mcp-31).
 
 ## Changes
+
+- 2026-12-14, #2908: the `tools/list` refusal is logged per key only.

@@ -87,7 +87,7 @@ readable to everyone) and asks for an acknowledgement before it sends `shared: t
 *Source: ADR 0092; ADR 0261; ADR 0428; ADR 0433.*
 
 <a id="wui-27"></a>**WUI-27** — The canvas reads running turns by polling `GET /api/v1/admin/turns` every few seconds,
-within the kernel's 15 s linger, and draws each running turn from its input (channel, web chat, trigger, routine,
-workflow) to the agent, and from the asking turn to the asked turn, using `origin` and `asked_by_turn`. Administrators see
-and stop running agent discussions in the execution view ([CON-9](conductor.md#con-9)). Known deviation: see [#2933](https://github.com/byte5ai/idaria/issues/2933).
+within the kernel's 15 s linger, and draws a line to the agent for channel, trigger and routine turns from `origin`; a consultation lights
+the edge between the two agents (matched by agent pair, `asked_by_turn` is not read). Administrators see
+and stop running agent discussions in the execution view ([CON-9](conductor.md#con-9)).
 *Source: ADR 0368; ADR 0376; ADR 0126.*
