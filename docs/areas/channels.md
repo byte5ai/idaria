@@ -5,7 +5,8 @@ to `kernel/` unless they name another top folder. Channel adapters live in their
 (`byte5ai/idaria-channel-*`); rules about them bind those repositories. -->
 
 **Code:** `src/channels/` (`chatSendService`, `scopedSendService`, `questionCard`, `routeRegistry`, `scopedCoreApi`,
-`webSocketRegistry`, `channelSessionLifetime`, `dynamicChannelResolver`), `src/platform/agentBotService.ts`,
+`webSocketRegistry`, `channelSessionLifetime`, `dynamicChannelResolver`, `dispatchService`), `src/platform/agentBotService.ts`,
+`src/routes/{adminAgentBots,registeredChannelTypes}.ts`, `src/triggers/ownBot.ts`,
 `packages/harness-channel-sdk`, `packages/harness-channel-api`
 **Decisions:** [ADR-0134](../adr/0134-agents-own-bots-on-channels.md) one bot per agent per channel, [ADR-0135](../adr/0135-channel-plugin-contract-and-channel-type-ownership.md) channels are plugins,
 [ADR-0470](../adr/0470-an-agents-account-on-a-channel-is-its-bot-in-code.md) bot in code
@@ -68,6 +69,60 @@ account per agent identity (Teams needs Graph application permissions and admin 
 Teams never see each other, so coordination stays server-side.
 *Source: ADR 0134.*
 
+<a id="chn-30"></a>**CHN-30** — A bot key is lower case and names the platform account: Telegram `tg:<botId>`, Discord
+`discord-app:<appId>`, Slack `slack-bot:<member id>`, Teams `28:<appId>`; the same string is routing key, `asChannelKey`
+and `receivedByChannelKey`. `agent_bots` checks `channel_key = lower(channel_key)` (1–200 characters) and `channel_type <>
+'teams'`; registering an `AgentIdentityProvider` for `teams` throws (Teams bots are provisioned by the kernel,
+[CHN-42](channels-providers.md#chn-42)). `isOwnBotAuthor(key, authorId)` holds when the key equals the author id or ends in
+`:<authorId>`, case-insensitively. `/agent` sent to an agent's own bot answers the `system` notice `agent_own_bot` and
+stores no selection. An adapter routes a message to an agent bot only under that bot's key and answers only an
+`exclusive` hit, else a `system` notice, never another agent.
+*Source: ADR 0134.*
+
+<a id="chn-31"></a>**CHN-31** — `CoreApi.registerAgentIdentityProvider(channelId, provider)` (optional, claimed and dropped
+like every provider, [CHN-6](#chn-6)) offers `fields`, `identify` (checks the credentials and names the key, no side effect),
+`provision(input, key)` (only for a free bot, after the kernel's checks, [CHN-3](#chn-3)), `release`, and optional
+`status`, `defaultChannelKey` and `presentIn(chatId)`. The kernel bounds `presentIn` to 3 s: for
+`get_chat_participants` a throw or timeout means no bots, for the discussion start's bot keys a timeout fails. Outside
+Teams the Conductor's default bot key and the present bots come from this provider. A channel whose default bot has no
+identity provider (Teams) registers `registerDefaultChannelKeyProvider(channelId, { channelType, defaultChannelKey() })`.
+*Source: ADR 0134.*
+
+<a id="chn-32"></a>**CHN-32** — `GET /api/v1/admin/agents/:slug/bots` lists the channels, the plugin's fields and the
+agent's bot with status. `PUT …/bots/:channelType` `{ credentials }` answers `201 { ok, bot }`, or: `400 invalid_input`,
+`404 channel_not_available` (no active plugin runs agent bots there), `409 agent_has_bot`/`bot_taken`/`already_in_use`,
+`409 preview_draft_agent` (the draft agent of a builder preview), `422 invalid_credentials`, `502 unreachable`, `502
+invalid_key` (unusable key from the plugin), `503 agent_bots_unavailable`. A plugin refusal keeps only the codes
+`invalid_credentials`, `invalid_input`, `already_in_use`, `unreachable` (anything else is `unreachable`); its text is scrubbed
+of the entered credentials (also URL-encoded) and bounded ([CHN-19](channels-providers.md#chn-19)). A refused `PUT` other
+than `invalid_input` is audited `agent.bot.set` with the code only. A bot provisioned but not stored is released unless an
+agent owns it now. `DELETE …/bots/:channelType` stops the bot first (`502 unreachable`, nothing removed, when the plugin
+cannot), then removes the row; `released: false` when the plugin was inactive; no bot `404 bot_not_found`. The purge of a
+deleted agent (`POST …/deleted/:id/purge`) releases all its bots first; if an active plugin cannot stop one it answers
+`502 bot_release_failed` with `failed` and purges nothing.
+Tested by: `test/agentBotService.test.ts` › maps a plugin refusal and scrubs a credential it echoed · a plugin that throws is a 502 and its message never leaks the credential · keeps the row when the plugin cannot stop the bot · releaseAll stops every bot of an agent before a purge and reports what it could not
+Tested by: `test/adminAgentBotsRouter.test.ts` › refuses a bot for a preview draft agent before any plugin is asked
+*Source: ADR 0134.*
+
+<a id="chn-33"></a>**CHN-33** — The routed channel types are those of the installed, non-reference channel plugins (the types
+the active plugin claimed, else `deriveChannelType` of its id) plus the kernel's `web`; `GET
+/api/v1/admin/agents/plugin-catalog` names them per channel plugin as `channel_types`, and the UI offers only these.
+`PUT /api/v1/admin/agents/:slug/bindings` refuses a new binding under another type with `400 unknown_channel_type`
+(`channel_type`, `known_channel_types`); a binding the agent already has may stay. `POST …/resolve-channel` answers an
+unknown type with the same 400. Without the catalog wiring nothing is checked.
+*Source: #1879 (no ADR).*
+
+<a id="chn-34"></a>**CHN-34** — Proactive deliveries keep the bot of their chat. A channel names the bot a turn came
+through as `asChannelKey` on the routine delivery reference and posts a proactive send through that bot, with
+`speaker`. `ownBotRefusal`: a reference naming a bot is delivered only while that bot is the agent's own on that channel;
+the trigger gate drops it before any model turn (`bot_no_longer_agents`) and at send; the routine runner refuses before the
+turn and pauses the routine (also on "run now"). A reference without a bot (shared bot, Teams, web) is never refused
+here. A hook whose delivery reference names a bot hears only events with that `receivedByChannelKey`; an event whose author
+is the receiving bot counts as no chat activity, and an agent's hooks ignore events its own bot wrote. A turn with
+`conductorBinding: false` (groups, agent bots) binds no Conductor reminder target.
+Tested by: `test/triggerOwnBot.test.ts` › refuses before any model turn: the send window drops a bot that is no longer the agent's · a turn with conductorBinding false opens the scope but binds nothing for reminders · matches the author id under the channel prefix, and the key itself
+*Source: ADR 0134.*
+
 ## The channel contract
 
 <a id="chn-5"></a>**CHN-5** — A channel package exports `ChannelPlugin.activate(ctx, core)` returning a `ChannelHandle` whose
@@ -91,6 +146,16 @@ sender outside the API channel and a foreign origin ([CHN-13](channels-turns.md#
 channel type, the first to activate holds it until it deactivates.
 *Source: ADR 0135; ADR 0452; ADR 0300; ADR 0302; ADR 0409.*
 
+<a id="chn-36"></a>**CHN-36** — A channel turn goes to the service its manifest names in `channel.dispatch_service`, a bare
+registry key (`canvasChatAgent`, never `…@1`), resolved per turn; without it the turn goes to `chatAgent` and per-binding
+routing. When the management layer binds the addressed agent (`metadata.agentId`) and the text is no `/agent` command, the
+named service takes the turn inside that agent's `agent_turn` execution context, with the sender kept for its
+consultations; a refusal or `/agent` is the management layer's own answer. A structured canvas turn (an action, no text)
+never runs as a model turn at an agent: without the channel's service it is refused (`error` `canvas_helper_unavailable`).
+`canvasSessionId`, `action`, `canvasRefresh` and `canvasState` pass from the turn metadata into `ChatTurnInput`; classic
+channels set none.
+*Source: ADR 0135.*
+
 ## WebSockets
 
 <a id="chn-7"></a>**CHN-7** — One registry is the only `upgrade` listener in the process. Channel routes
@@ -109,6 +174,20 @@ socket on a replica that missed a revocation receives pushes for up to 60 s; the
 3-byte UTF-8 frame.
 *Source: ADR 0136.*
 
+<a id="chn-35"></a>**CHN-35** — A WebSocket path has one owner: a second channel, a channel on a kernel path, a kernel route on
+any taken path, or a second kernel registration throws; the same channel re-registering replaces its handler. A kernel
+route's `maxPayload` must be a positive integer ≤ 2^31−1 and its `authTimeoutMs` a positive integer within `setTimeout`'s
+range (else `registerKernel` throws). `deactivateChannel` refuses new upgrades (503) and closes the channel's live sockets;
+kernel sockets stay. The active flag is checked again after the asynchronous session check (deactivated meanwhile:
+503). A session of any provider but `local` whose e-mail is not on the allow-list gets 403 before the handshake, and a
+socket whose e-mail leaves it closes 4403 `session forbidden` at its next check. A frame withheld for lack of a verdict
+goes to the handler's `onRefusedMessage`. After a close no frame reaches the handler, its sends are dropped and its
+`onClose` fires at once. Every accepted socket has an `error` listener. Kernel routes get none of the session lifetime:
+each enforces its credential's expiry and revocation itself.
+Tested by: `test/webSocketRegistry.test.ts` › kernel and channel routes cannot share a path · deactivateChannel does not close kernel sockets or gate kernel upgrades · rejects an entra session whose email is no longer whitelisted with 403 (handler never runs)
+Tested by: `test/webSocketRegistryHardening.test.ts` › maxPayload must be a positive integer that ws can represent · a channel deactivated during cookie verification answers 503
+*Source: ADR 0136.*
+
 ## The public chat API
 
 <a id="chn-8"></a>**CHN-8** — The public chat API is the channel plugin `@idaria/channel-api`. `POST /api/public/v1/chat` is its
@@ -121,6 +200,13 @@ namespaced per key: `chatId` continues a chat for that key only, and `key:<uuid>
 channel key. The manifest declares `transport.kind: webhook` with `verify_signature: false` (the router authenticates).
 Keys, scopes, administration and limits follow [AUT-1](auth.md#aut-1)…[AUT-4](auth.md#aut-4). Accepted: keys and the usage
 log live in the vault, not a table (no SQL over keys; the plugin needs `secrets.runtime_write`).
+*Source: ADR 0141.*
+
+<a id="chn-37"></a>**CHN-37** — The API channel lists one channel-directory row per active key (`isApiKeyActive`; revoked or
+expired keys are not bindable), keyed `key:<uuid>` with the key's label, else `API key <first 8 of id>`, under channel type
+`@idaria/channel-api`. It gets the registry through `optional_requires: channelDirectoryRegistry@1`, registers it on
+activation and removes it on `close()`; without the registry it still activates, only the list is missing. `chatId`
+stays per chat (the memory scope); two chats of one key hit the same binding.
 *Source: ADR 0141.*
 
 ## Code names

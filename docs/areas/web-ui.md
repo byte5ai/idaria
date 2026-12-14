@@ -58,6 +58,28 @@ only that the browser holds something shaped like a live session; a forged cooki
 fails on every API call.
 *Source: ADR 0161.*
 
+<a id="wui-36"></a>**WUI-36** — Every administrator page answers with `Content-Security-Policy: frame-ancestors 'none';
+object-src 'none'; base-uri 'none'`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` and `Referrer-Policy:
+strict-origin-when-cross-origin`, set by `proxy.ts` from `security-headers.ts` per request (never in `next.config.ts`).
+`UI_FRAME_ANCESTORS` (read per request) replaces `'none'` with a space-separated list of CSP sources (`'self'`, scheme or
+host sources) and then drops `X-Frame-Options`; an unset, empty or lone `'none'` value is the default; a value with any
+other token (`;`, `,`, another keyword, a control character, `'none'` beside others) is ignored with one warning per value
+and the default stays. `/p`, `/p/*`, `/bot-api` and `/bot-api/*` (segment-exact) get none of these: the kernel sets the
+headers of what is framed there. There is no `script-src` or `style-src`.
+Tested by: idaria-admin `src/lib/core/security-headers.test.ts` › defaults to no framing at all, nosniff and a cross-origin-safe referrer policy · uses the override as the frame-ancestors source list and drops X-Frame-Options · falls back to the default for an invalid override and warns once per value · never touches a framed proxy response, even one that already carries its own policy
+*Source: ADR 0161.*
+
+<a id="wui-37"></a>**WUI-37** — The pairing descriptor (`/.well-known/idaria-ui` and `/pairing-discovery`, exempt from the
+login gate by exact match, defined once in `pairing-discovery-paths.ts`) carries no secret, token, key or per-user data;
+it names the instance (`IDARIA_UI_INSTANCE_NAME`, else the host), `wsUrl` (`IDARIA_UI_PUBLIC_WS_URL`, else the request host
+plus the canvas path) and the sign-in providers. Every answer is `Cache-Control: no-store`. The provider list is read from
+the kernel with a 5 s deadline; when it cannot be read (unreachable, late, error status, no list) the answer is `503 {
+code: 'pairing.auth_unavailable' }` with `Retry-After: 5`, never `auth.mode: 'none'`, which is answered only for a list the
+kernel returned empty. A login-gate exemption lifts only that gate: a path proxied to `/api` still needs its own kernel
+public-path entry, and each exemption has a case in `src/proxy.test.ts`.
+Tested by: idaria-admin `src/app/pairing-discovery/route.test.ts` › marks the descriptor no-store, because it echoes the caller host · reports auth.mode none only when the middleware lists no providers · answers 503, not auth.mode none, when the middleware is unreachable · stops waiting for a middleware that accepts the connection and never answers
+*Source: ADR 0161.*
+
 ## Design
 
 <a id="wui-4"></a>**WUI-4** — The idaria Admin theme has one token source of truth in the admin repository:
