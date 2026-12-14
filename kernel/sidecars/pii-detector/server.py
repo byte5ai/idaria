@@ -56,11 +56,13 @@ MODEL_REVISION = os.environ.get(
     "MODEL_REVISION", "2e0397a7e8a250d76c37122232b3cbde42c8d629"
 )
 MODEL_DIR = os.environ.get("MODEL_DIR", "/app/model")
-# "onnx" (default: quantized ONNX on CPU — avoids the documented AVX2
+# "onnx" (default: FP32 ONNX on CPU — avoids the documented AVX2
 # "Illegal instruction" hazard of default torch inference) or "torch"
 # (fallback; needs a torch-weights snapshot, see README).
 DETECTOR_BACKEND = os.environ.get("DETECTOR_BACKEND", "onnx")
-ONNX_MODEL_FILE = os.environ.get("ONNX_MODEL_FILE", "onnx/model_quantized.onnx")
+# #2853 — FP32, as the Dockerfile ships: the u8s8-quantized export scores
+# noise on CPUs without VNNI (see `selftest_model`).
+ONNX_MODEL_FILE = os.environ.get("ONNX_MODEL_FILE", "onnx/model.onnx")
 
 # Calibrated, fixed label set — C1 owns exactly the classes regex cannot
 # detect. Open-label flexibility is deliberately NOT exposed (false-positive
@@ -292,6 +294,11 @@ def validate_request(body, default_labels=None, default_threshold=None):
         or not all(isinstance(l, str) and l.strip() for l in labels)
     ):
         raise ValueError("'labels' must be a non-empty array of non-empty strings")
+    # #2853 — the label set is calibrated and fixed (see DEFAULT_LABELS): a
+    # caller may narrow it, never add an open label. The message names only
+    # the allowed set, never what the caller sent.
+    if not {label.strip() for label in labels} <= set(default_labels):
+        raise ValueError(f"'labels' must be a subset of {sorted(default_labels)}")
     threshold = body.get("threshold", default_threshold)
     if isinstance(threshold, bool) or not isinstance(threshold, (int, float)):
         raise ValueError("'threshold' must be a number")

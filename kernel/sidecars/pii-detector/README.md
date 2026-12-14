@@ -35,7 +35,8 @@ counts, and durations.
   "text": str, "label": str, "score": float}]}`.
   - Defaults when omitted: `labels = ["person", "address"]` (env
     `DETECTOR_LABELS`, comma-separated), `threshold = 0.5` (env
-    `DETECTOR_THRESHOLD`).
+    `DETECTOR_THRESHOLD`). `labels` sent by a caller must be a subset of that
+    set; any other label answers 400.
   - Any error (bad body, oversized body, model failure, overload) → non-200
     with `{"ok": false, "error": str}`. Never a 200 with a half-result.
 
@@ -122,8 +123,8 @@ mismatch is treated as a detector failure (a mis-anchored span is a leak).
 | `BACKGROUND_AGING_S` | `5` | A `background` request queued longer than this is served next, ahead of queued `interactive` work (anti-starvation) |
 | `DETECTOR_LABELS` | `person,address` | Default label set — fixed and calibrated; open-label mode is deliberately not exposed (false-positive cascade class, see #242) |
 | `DETECTOR_THRESHOLD` | `0.5` | Default score threshold |
-| `DETECTOR_BACKEND` | `onnx` | `onnx` (quantized, CPU-friendly, avoids the documented AVX2 "Illegal instruction" hazard of default torch inference) or `torch` (fallback) |
-| `ONNX_MODEL_FILE` | `onnx/model_quantized.onnx` | ONNX file inside the model snapshot |
+| `DETECTOR_BACKEND` | `onnx` | `onnx` (FP32 ONNX on CPU, avoids the documented AVX2 "Illegal instruction" hazard of default torch inference) or `torch` (fallback) |
+| `ONNX_MODEL_FILE` | `onnx/model.onnx` | ONNX file inside the model snapshot (FP32; the quantized export scores noise on CPUs without VNNI, see `Dockerfile`) |
 | `CHUNK_MAX_WORDS` / `CHUNK_OVERLAP_WORDS` | `250` / `30` | Word-window chunking (GLiNER's encoder truncates at 384 tokens); overlapping windows are offset-remapped and deduped (higher score wins) |
 
 ## Model pin & bump procedure

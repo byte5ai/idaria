@@ -98,7 +98,9 @@ a URL resolves, live per call (the shield's `c1_detector_url`, else `PRIVACY_C1_
 sidecar `kernel/sidecars/pii-detector` is an HTTP shim around GLiNER `gliner_multi_pii-v1` (Apache-2.0), ONNX on
 CPU, the image defaulting to the FP32 export; the model is baked in at build, pinned to an exact revision, run with
 `HF_HUB_OFFLINE=1`; the compose overlay publishes no ports; it is stateless and logs lengths, counts and durations, never
-text. The kernel always asks for the labels `person,address`. Known deviation: see [#2853](https://github.com/byte5ai/idaria/issues/2853). `POST /detect`
+text; its default ONNX file is `onnx/model.onnx`, as the image ships. The kernel always asks for the labels
+`person,address`; the sidecar accepts only a subset of its configured `DETECTOR_LABELS` (default `person,address`) and
+answers 400 to any other label. `POST /detect`
 answers scored spans or a non-200 (`{ok:false}`), never a half-result; any non-200, `ok:false`, malformed or non-JSON
 answer is a detector failure. Offsets are code points, converted to UTF-16, and a slice that does not equal the returned
 text is a failure. Inference is single-flight; `X-PII-Priority: interactive|background` picks the queue (a turn's

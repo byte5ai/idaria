@@ -182,6 +182,30 @@ class ValidateRequestTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 server.validate_request({"text": "t", "labels": labels})
 
+    def test_accepts_a_subset_of_the_default_labels(self):
+        _, labels, _ = server.validate_request(
+            {"text": "t", "labels": [" address "]}, default_labels=["person", "address"]
+        )
+        self.assertEqual(labels, ["address"])
+
+    def test_rejects_labels_outside_the_default_set(self):
+        # #2853 — open labels are the false-positive cascade class.
+        for labels in (["organization"], ["person", "email"], ["Person"]):
+            with self.subTest(labels=labels):
+                with self.assertRaises(ValueError) as ctx:
+                    server.validate_request(
+                        {"text": "t", "labels": labels}, default_labels=["person", "address"]
+                    )
+                self.assertNotIn("organization", str(ctx.exception))
+                self.assertNotIn("email", str(ctx.exception))
+
+    def test_default_onnx_model_is_the_fp32_export(self):
+        # #2853 — the Dockerfile ships `onnx/model.onnx`; the quantized export
+        # scores noise on CPUs without VNNI.
+        if "ONNX_MODEL_FILE" in os.environ:
+            self.skipTest("ONNX_MODEL_FILE is set in the environment")
+        self.assertEqual(server.ONNX_MODEL_FILE, "onnx/model.onnx")
+
     def test_rejects_bad_threshold(self):
         for threshold in (0, 0.0, 1.5, -0.1, "0.5", True, None):
             with self.assertRaises(ValueError):
