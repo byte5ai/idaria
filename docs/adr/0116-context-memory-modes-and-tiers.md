@@ -8,9 +8,9 @@
 ## Context
 
 An agent used to get one memory stack at build time: a note from one Teams team was quotable in
-another on the next turn, and once web and API turns carried an account or key origin, every account
-and key read what the others had asked it to remember. A turn's context comes from an independently
-versioned channel plugin that must not widen a scope; an unknown context must never read as
+another, and once web and API turns carried an account or key origin, every account and key read
+what the others had asked it to remember. A turn's context comes from an independently
+versioned channel plugin that must not widen scope; an unknown context must never read as
 "everything"; deliberate sharing has to stay possible.
 
 How is an agent's memory partitioned by chat context, and what happens when the context is not
@@ -22,13 +22,15 @@ known?
   context tiers in a separate top-level tree.
 - **B — One agent-wide tree with per-file owner metadata, filtered on read:** lost because the
   store has no per-file metadata, so every read path would have to filter itself.
-- **C — One agent per context:** lost because administrators would maintain copies of one agent and
-  there would be no shared agent tier.
+- **C — One agent per context:** lost: administrators would maintain copies of one agent,
+  without a shared agent tier.
 - **D — Leave existing agents on `off`, at most with a warning:** the original no-flag-day rollout
   kept them unchanged; lost because it keeps cross-account reading on every older agent, against
   the owner decision that private knowledge stays private.
 - **E — Remove `off` entirely:** lost because it allows no shared agent (such
   as a team-wide FAQ bot) and leaves old notes unreachable for good.
+- **F — `enforce` context turns read the transcripts:** lost: the tree is keyed by chat, so one
+  context read another's chats.
 
 ## Decision
 
@@ -43,8 +45,7 @@ writes its own tier and reads the agent tier read-only), `enforce-strict` (no ag
 administrator. Choosing `off` requires confirming the agent is shared, and never applies to an agent with
 capability grants. A missing or unresolvable context falls back to the shared core and the agent's
 own tree, never more. A channel plugin can only name team, channel or user tiers. Transcripts stay
-in one shared tree: `enforce-strict` and `members` context turns cannot read them, an `enforce`
-context turn can. Known deviation: see [#2867](https://github.com/byte5ai/idaria/issues/2867). Moving notes between tiers of one agent is an
+in one shared tree that no context turn reads. Moving notes between tiers of one agent is an
 audited administrator act. Related: [ADR-0019](0019-discretion-as-information-flow-control.md),
 [ADR-0040](0040-one-graph-read-boundary-per-turn.md).
 
@@ -58,12 +59,12 @@ audited administrator act. Related: [ADR-0019](0019-discretion-as-information-fl
 - 🔴 **Bad (accepted residual):** `members` gives a group tier only when the channel reports a
   complete roster; groups on other channels lost shared memory after the switch. A channel that
   marks its roster complete must refresh it on membership events.
-- 🔴 **Bad (accepted residual):** Only turns that carry an origin are context-bound; web chat, web
-  routines and the public API carry one, other origin-less turns stay context-free.
+- 🔴 **Bad (accepted residual):** Only turns that carry an origin are context-bound (web chat, web
+  routines and the public API do); others stay context-free.
 - 🔴 **Bad (accepted residual):** API clients that set `off` must send `shared: true`.
 - 🔴 **Bad (accepted residual):** Four modes multiply every read path's test matrix.
-- 🔴 **Bad (accepted residual):** Keeping the context tiers apart from the agent's tree is a layout
-  convention a refactor can break.
+- 🔴 **Bad (accepted residual):** Keeping context tiers apart from the agent's tree is a convention a
+  refactor can break.
 
 ## Rules
 
@@ -72,3 +73,5 @@ The rules that implement this decision: [CHN-21](../areas/channels-adapters.md#c
 [WUI-26](../areas/web-ui-agents.md#wui-26).
 
 ## Changes
+
+- 2026-12-14 (#2867, owner decision): `enforce` stops reading transcripts.

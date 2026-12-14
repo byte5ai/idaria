@@ -11,7 +11,7 @@
 <a id="prv-13"></a>**PRV-13** — Content stored without a shield is stamped `unprotected` and kept out of shielded turns;
 unknown provenance (no turn context) counts as unprotected. The session log stores a turn `unprotected` when it had no
 privacy handle or a tool bypassed the shield; a subscription-CLI turn is stamped only when it ran without a handle or wire
-view. Known deviation: see [#2857](https://github.com/byte5ai/idaria/issues/2857). Every turn search under a shield passes `excludeUnprotected`; the same chat's
+view (ADR-0195: under its own handle with a wire view it is stored protected, with the masked view). Every turn search under a shield passes `excludeUnprotected`; the same chat's
 session tail keeps unprotected turns. Derived memory: a `MemorableKnowledge` stamped unprotected or `DERIVED_FROM` an
 unprotected turn is skipped by the memory, excerpt and durable recall legs; a plan whose turn is unknown or unprotected is
 dropped; a memory derived from an unprotected turn is stamped at write time, so the mark survives the turn's deletion. A
@@ -29,6 +29,7 @@ history from cross-session recall; one unshielded edit hides a shared note; the 
 `docs/security-architecture.md` §6f (the same chat's tail and briefing; typed text with `mask_user_prompt` off; names in
 legacy content the detector misses; directory listings show file names).
 *Source: ADR 0097; ADR 0195; ADR 0315.*
+Tested by: `test/agentRuntime/cliTurnStamping2857.test.ts` › a CLI turn under its own handle with a wire view is stored protected, with the masked view · a CLI turn without a handle is stored unprotected, without a masked view · a CLI turn with a handle but no wire view is stored unprotected, without a masked view
 Tested by: `test/recallDerivedUnprotected1536.test.ts` › no turn context at all: stamped (fail closed) · plan, memory, excerpt and durable legs get excludeUnprotected under a shield
 Tested by: `test/recallDerivedUnprotected1536Contract.ts` (in `recallDerivedUnprotected1536.test.ts` and `.pg.test.ts`) › memory search under a shield skips MK derived from or stamped unprotected · excerpt search follows its parent MK · a memory derived from an unprotected turn stays skipped after the turn is purged · plan recall under a shield keeps only plans of a known, protected turn
 Tested by: `test/recallUnprotectedTurns1507.test.ts` › is true after a recorded bypass · ingest writes the flag only when set · full-text recall under a shield skips unprotected turns · hybrid recall under a shield skips unprotected turns · entity recall under a shield skips unprotected turns · searchTurns (excludeUnprotected=…) · drops unprotected turns from the related-turns legs, keeps the tail · adds excludeUnprotected only under a shield · keeps unprotected turns in the session tail

@@ -21,10 +21,11 @@ is a closed union of dotted verbs; a new event extends the type. Plugins write o
 `PLUGIN_AUDIT_POLICY` admits an action for named plugins and a target shape (`api_key.create|revoke|delete` →
 `@idaria/channel-api`, `api-key:<uuid>`), everything else resolves `false`; the kernel's per-plugin wrapper stamps the
 plugin id last into `before.plugin`/`after.plugin`; each payload is capped at 4,096 bytes of JSON; the actor comes from
-the kernel's session evaluation. Known deviation: see [#2840](https://github.com/byte5ai/idaria/issues/2840).
+the kernel's session evaluation, with the same uuid check (a non-uuid `uid` is dropped, the e-mail kept).
 *Source: ADR 0100.*
 Tested by: `test/auth/adminAuditRoute.test.ts` › takes the users.id from the uid claim and the email · never puts a non-uuid into the id — not the sub, not the KG id · is the system actor without a session · puts only a uuid into the id and keeps any other label as text
 Tested by: `test/auth/requestIdentity.test.ts` › still names the actor of finished work in the audit trail
+Tested by: `test/auth/adminSessionAudit.test.ts` › drops a uid that is not a uuid and keeps the e-mail actor (#2840)
 Tested by: `test/groupChangeAudit775.pg.test.ts` › an email-sub session lands a row (the exact case that used to throw)
 Tested by: `test/webhookChangeAudit1707.test.ts` › an email sub never lands in the uuid id slot · a session uuid is threaded to id, the sub still to email
 Tested by: `test/auth/userStoreFirstAdmin.pg.test.ts` › an env-seeded admin is audited as a system action
@@ -64,11 +65,14 @@ later, has declined; `app.listen` is not used. The terminal handler answers with
 `forbidden`, `not_found`, `method_not_allowed`, `request.unsupported_media_type`) or `request.invalid`; no route →
 `404 not_found`; a declared but ungranted plugin public prefix → `404 public_path.not_granted`; an escaped
 `AccessScopeRequiredError` → `403 access.scope_required`; anything else → `500 internal`, detail in the log only. A
-client error is one `warn` line; when headers were already sent the socket is destroyed. The session gate, the Teams SSO
-gate, the uuid guard and the Conductor routes answer the same shape; new routes use it. A route whose `:id` is a uuid
+client error is one `warn` line; when headers were already sent the socket is destroyed. The session gate, failed
+password sign-ins (one fixed message, never the provider's text), setup and `/me` refusals, the Teams SSO gate, the uuid
+guard and the Conductor routes answer the same shape; new routes use it. Rate-limited and busy sign-ins answer
+`{ code, retry_after_s }` instead. A route whose `:id` is a uuid
 column registers `requireUuidParam('<area>.not_found')` (default 404; Conductor 400). Flags in request text are read with
 `isTruthyFlag`: `1`, `true`, `yes` (trimmed, any case) are on, everything else, arrays included, off; only a route that
-opts in (`allow_downgrade`, `confirm_blueprint`) reads a bare `?flag` as on. Known deviation: see [#2841](https://github.com/byte5ai/idaria/issues/2841).
+opts in (`allow_downgrade`, `confirm_blueprint`, query string only) also reads an empty or whitespace-only value as on
+(`?flag`, `?flag=`, `?flag=%20`), on purpose: the caller still has to name the flag.
 Accepted: many older routes still send `{ error }`; the terminal callback relies on an undeclared Express argument; the
 global JSON parser reads up to 10 MB before any route.
 *Source: ADR 0104; ADR 0424.*
@@ -76,6 +80,7 @@ Tested by: `test/terminalHandler.test.ts` › lets a route mounted after boot an
 Tested by: `test/publicMcp/publicMcpKeyBindingsAdmin.test.ts` › no Cookie header → 401 auth.missing
 Tested by: `test/platform/teamsSsoRouteAuth.test.ts` › ${label} → 401 with the generic body, reason only in the server log
 Tested by: `test/auth/adminUsersRoute.test.ts` › ${method} /:id${suffix} answers 404 admin_users.not_found for a non-UUID id
+Tested by: `test/auth/loginRoute.test.ts` › a disabled account answers invalid_credentials for a wrong password, user_disabled only for the right one
 Tested by: `test/conductorRouteIdGuards.test.ts` › ${method} ${path} answers 400 without touching the store
 Tested by: `test/requestFlags.test.ts` › accepts the spellings a client actually sends · rejects everything that is not consent · rejects non-strings, including the array a repeated parameter produces · treats an empty value as consent only for a bare query flag
 Tested by: none for the `nosniff` header
@@ -86,7 +91,7 @@ Tested by: none for the `nosniff` header
 no `/api/dev` entry, so every `/api/dev/*` request passes the `/api` session gate; no configuration value may turn an
 authenticated surface public. `DEV_ENDPOINTS_ENABLED` (default `false`) decides whether the read-only graph browser
 `/api/dev/graph` is mounted, and on every boot is mirrored into the memory plugins' `dev_memory_endpoints_enabled`, which
-decides `/api/dev/memory`. Known deviation: see [#2842](https://github.com/byte5ai/idaria/issues/2842). Administrator surfaces are not dev scaffolding: KG lifecycle
+decides `/api/dev/memory`. Administrator surfaces are not dev scaffolding: KG lifecycle
 `/api/v1/admin/kg-lifecycle`, priorities `/api/v1/admin/kg-priorities` and plugin domains `/api/admin/domains` mount
 behind the session gate through `mountKnowledgeGraphAdmin`, whose dependencies cannot carry the dev flag; the security
 checklist says so. An address gate covers the whole `/api/dev` prefix ahead of the graph browser and later plugin routes:
@@ -114,7 +119,7 @@ characters, empty = unset, never logged; out of range fails the boot), else a ge
 set-if-absent in `platform_settings` `auth.setup_token` (shared by replicas and restarts), printed once per boot, deleted
 in the transaction that creates the first administrator; a boot that finds setup done clears a leftover. Nothing opens the
 wizard without a token: no bind address, no header, no `PUBLIC_BASE_URL` (the desktop app's exemption went with it,
-ADR 0481). Known deviation: see [#2843](https://github.com/byte5ai/idaria/issues/2843). `resolveSetupState` (`available`,
+ADR 0481). `resolveSetupState` (`available`,
 `disabled_at_boot`, `no_local_provider`, `locked`) is the one source for `setup_required` on `GET /api/v1/auth/providers`
 and for the handler's `410 auth.setup_disabled` / `auth.setup_no_local_provider` / `auth.setup_locked`.
 `createFirstAdmin` runs in one transaction: `lock_timeout` 2 s, `LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE`, count,

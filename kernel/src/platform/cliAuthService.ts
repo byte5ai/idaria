@@ -40,6 +40,8 @@
  */
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 
+import { assertCliProfileAvailable } from '@idaria/orchestrator';
+
 import {
   scrubbedEnv,
   detectCliBackends,
@@ -183,6 +185,9 @@ function assertSupported(cliId: string): void {
   if (cliId !== 'claude') {
     throw new Error(`Login is not supported for "${cliId}" yet.`);
   }
+  // #2835 — login and logout act on the isolated profile only. Without one
+  // they would change the host's own login while every spawn is refused.
+  assertCliProfileAvailable();
 }
 
 function disposeActive(): void {

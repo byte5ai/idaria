@@ -105,6 +105,7 @@ interface Harness {
     buildHelper?: (
       opts: BuilderHelperBuildOptions,
     ) => { ask: (q: string, observer?: AskObserver) => Promise<string> };
+    policyEnv?: NodeJS.ProcessEnv;
   }) => BuilderAgent;
   dispose: () => Promise<void>;
 }
@@ -157,6 +158,7 @@ async function createHarness(): Promise<Harness> {
           fillSlotTool as unknown as BuilderTool<unknown, unknown>,
           lintSpecTool as unknown as BuilderTool<unknown, unknown>,
         ],
+        policyEnv: overrides?.policyEnv ?? {},
       });
     },
     async dispose() {
@@ -219,6 +221,31 @@ describe('BuilderAgent.runTurn', () => {
       assert.equal(assistantEv.role, 'assistant');
       assert.equal(assistantEv.text, 'Got it.');
     }
+  });
+
+  it('#2821 — refuses the turn under IDARIA_PRIVACY_FORCE_SHIELDED before anything is stored or a helper is built', async () => {
+    let built = 0;
+    const agent = harness.agentFor({
+      policyEnv: { IDARIA_PRIVACY_FORCE_SHIELDED: 'true' },
+      buildHelper: () => {
+        built += 1;
+        return { ask: async () => 'should not run' };
+      },
+    });
+    const events = await collect(
+      agent.runTurn({
+        draftId: harness.draftId,
+        userEmail: harness.userEmail,
+        userMessage: 'Build me a weather agent.',
+        modelChoice: 'claude-haiku-4-5-20251001',
+      }),
+    );
+    assert.deepEqual(events.map((e) => e.type), ['turn_started', 'error']);
+    const err = events[1];
+    assert.equal(err?.type === 'error' && err.code, 'builder.privacy_shield_required');
+    assert.equal(built, 0);
+    const draft = await harness.draftStore.load(harness.userEmail, harness.draftId);
+    assert.deepEqual(draft?.transcript, []);
   });
 
   // Regression: customer-reported builder.ask_failed ("Could not resolve

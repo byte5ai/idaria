@@ -5,7 +5,8 @@
  * `actor_id` column made every `conductor.group_members_change` insert throw,
  * so the unit-level mapper tests alone cannot prove the fix — this suite runs
  * `groupChangeAuditEntry` output through the real `AdminAuditLog.record`
- * against the real `admin_audit` DDL (migration 0002, applied verbatim).
+ * against the real `admin_audit` DDL (the auth series, applied verbatim),
+ * and pins the append-only guard of auth migration 0005 (#2851).
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -36,11 +37,10 @@ describe('#775 group-members audit against real Postgres', { skip: !pgAvailable 
   });
 
   after(async () => {
-    try {
-      await pool.query('DELETE FROM admin_audit WHERE action = $1 AND target = $2', [action, target]);
-    } finally {
-      await pool.end();
-    }
+    // No cleanup DELETE: `admin_audit` refuses it since auth migration 0005
+    // (#2851). The target carries a fresh uuid, so a later run never sees
+    // this run's row.
+    await pool.end();
   });
 
   it('an email-sub session lands a row (the exact case that used to throw)', async () => {
@@ -80,5 +80,27 @@ describe('#775 group-members audit against real Postgres', { skip: !pgAvailable 
         }),
       /invalid input syntax for type uuid/,
     );
+  });
+
+  it('refuses UPDATE, DELETE and TRUNCATE on admin_audit (#2851)', async () => {
+    await new AdminAuditLog(pool).record({ actor: { email: 'demo@byte5.de' }, action, target });
+    await assert.rejects(
+      () => pool.query('UPDATE admin_audit SET actor_email = NULL WHERE target = $1', [target]),
+      /admin_audit is append-only: UPDATE/,
+    );
+    await assert.rejects(
+      () => pool.query('DELETE FROM admin_audit WHERE target = $1', [target]),
+      /admin_audit is append-only: DELETE/,
+    );
+    // In a transaction that is rolled back, so a missing guard cannot empty
+    // the shared table.
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await assert.rejects(() => client.query('TRUNCATE admin_audit'), /admin_audit is append-only: TRUNCATE/);
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
   });
 });

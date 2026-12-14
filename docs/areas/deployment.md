@@ -64,8 +64,9 @@ highest published version that is neither a draft nor a prerelease, never `relea
 `IDARIA_UPDATER_TOKEN` the kernel does not boot). Reachability is the boundary: the Docker socket is mounted into
 the proxy alone, which joins only the `internal` network `idaria-control`, whose only other member is the updater; the
 proxy's flags narrow what a compromised updater can do and are not a sandbox. The updater refuses to start without a
-bearer token of at least 16 characters, accepts semver release tags only (floating tags are refused) and keeps the
-hard-coded protected list `postgres`, `updater`, `docker-socket-proxy`. Known deviation: see [#2945](https://github.com/byte5ai/idaria/issues/2945).
+bearer token of at least 16 characters, accepts version tags `X.Y.Z` only (`v` optional, an optional `-<suffix>` of letters, digits,
+dots and hyphens, so not strict SemVer: `v1.2.3-01` passes; floating tags are refused) and keeps the
+hard-coded protected list `postgres`, `updater`, `docker-socket-proxy`.
 *Source: ADR 0156; ADR 0372.*
 
 <a id="dep-5"></a>**DEP-5** — `POST /api/v1/admin/update` sits behind `requireAuth`; the administrator retypes the exact target
@@ -93,7 +94,7 @@ fails the gate as `never_reachable` and rolls back.
 the `release` job fails unless `GITHUB_REF` is `refs/heads/main` and the actor is listed as an `@login` in
 `.github/CODEOWNERS` (case-insensitive), so a refused run leaves no tag. The file keeps its name because npm's trusted
 publishers are bound to it. The run reads the commit subjects and bodies since the last `vX.Y.Z` tag: `fix:` gives a patch, `feat:` a minor, any type with `!` or a `BREAKING CHANGE` a minor while the
-major is 0, anything else no release. The tag is the version of record: no `package.json` is bumped. The same job writes
+major is 0 (there is no path to a major; a 1.0 release is a new decision), anything else no release. The tag is the version of record: no `package.json` is bumped. The same job writes
 Added/Changed/Fixed notes from the commit subjects (`.github/scripts/generate-changelog.mjs`) before the tag is pushed,
 so nothing is tagged without notes; GitHub Releases are the changelog's source of truth. A release made with
 `GITHUB_TOKEN` fires no `release` event, so `publish-images.yml` runs as a job of the same workflow. The release is
@@ -104,7 +105,7 @@ times. The step is best effort (`continue-on-error`), so a failed `gh` call or a
 the flag on an older release with a warning in the run while the job and `sdk-pack` go on; the next release or
 `gh release edit "$(gh release list --exclude-drafts --exclude-pre-releases --limit 100 --json tagName --jq '.[].tagName' | sort -V | tail -1)" --latest` repairs it. The kernel's update check never reads the flag
 ([DEP-4](#dep-4)); only readers of `releases/latest`, such as kernels older than the release-list lookup, see the
-older release meanwhile. Known deviation: see [#2946](https://github.com/byte5ai/idaria/issues/2946). Accepted: a merged fix reaches nobody until
+older release meanwhile. Accepted: a merged fix reaches nobody until
 a code owner releases it; the CODEOWNERS check lives in the workflow file, so it stops mistakes, not a writer who can
 already run workflow code (a tag ruleset would close that); a wrong commit type
 releases too much or nothing, and `chore`, `docs`, `test` and `ci` never appear in release notes; a stuck draft's commits
@@ -170,8 +171,7 @@ every start, sets the Fly Machines API socket `/.fly/api` to 0600 when it is a s
 the boot), and drops to `node` through `gosu`. The web-ui image mounts nothing and runs as `USER node`. Accepted by the
 owner: the image grows by `sudo` (about 2 MB); `/proc` is not mounted with `hidepid`, so other processes' command lines
 stay visible to a stdio child (they carry no secrets; an instance may remount with `hidepid=2`); whether `/.fly/api` is
-reachable by a non-root user on Fly is an open check, and the private Machines API needs a Fly token the child lacks.
-Known deviation: see [#2947](https://github.com/byte5ai/idaria/issues/2947).
+reachable by a non-root user on Fly is an open check, and the private Machines API needs a Fly token the child lacks. The entrypoint creates no `/data/memory`: memory is Postgres- or RAM-backed.
 *Source: ADR 0270; ADR 0150.*
 
 <a id="dep-17"></a>**DEP-17** — The in-tree images build on `node:<major>` tags (`node:26-slim` in the root `Dockerfile`,

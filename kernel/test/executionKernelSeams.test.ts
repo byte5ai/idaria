@@ -17,6 +17,8 @@ import type { AuditEntryInput } from '../src/auth/adminAuditLog.js';
 import {
   ConductorDiscussionService,
   DiscussionChatBusyError,
+  discussionReservationsOn,
+  type DiscussionReservationStore,
   type DiscussionReservations,
 } from '../src/conductor/discussionService.js';
 import type { ExecutionScopeStore, KillSwitch, ReservationRow, ScopeRow } from '../src/execution/scopeStore.js';
@@ -55,10 +57,10 @@ function discussion(opts: { reserve: boolean; runFails?: boolean }) {
   const reservations: DiscussionReservations = {
     reserve: (channelType, chatId) => {
       calls.push(`reserve(${channelType}, ${chatId})`);
-      return Promise.resolve(opts.reserve);
+      return Promise.resolve(opts.reserve ? 'res-1' : false);
     },
-    release: (channelType, chatId, reason) => {
-      calls.push(`release(${channelType}, ${chatId}, ${reason})`);
+    release: (channelType, chatId, reservationId, reason) => {
+      calls.push(`release(${channelType}, ${chatId}, ${String(reservationId)}, ${reason})`);
       return Promise.resolve();
     },
   };
@@ -96,7 +98,7 @@ describe('#2090 agent discussions share the chat reservation', () => {
     const { service, calls } = discussion({ reserve: false });
     await assert.rejects(
       () => service.start(START),
-      (err: unknown) => err instanceof DiscussionChatBusyError && /a moderation is running/.test(err.message),
+      (err: unknown) => err instanceof DiscussionChatBusyError && /a moderation or another discussion start holds this chat/.test(err.message),
     );
     assert.deepEqual(calls, ['reserve(teams, conv-1)']);
   });
@@ -104,7 +106,89 @@ describe('#2090 agent discussions share the chat reservation', () => {
   it('gives the reservation back when the discussion does not start', async () => {
     const { service, calls } = discussion({ reserve: true, runFails: true });
     await assert.rejects(() => service.start(START), /pattern missing/);
-    assert.equal(calls.at(-1), 'release(teams, conv-1, discussion did not start)');
+    // Only the reservation this start took, by its id.
+    assert.equal(calls.at(-1), 'release(teams, conv-1, res-1, discussion did not start)');
+  });
+
+  it('an in-flight start keeps its reservation: the second start is refused, and the first binds and holds it', async () => {
+    // A fake execution store: one active discussion reservation per chat.
+    let held: { processId: string; reservedAt: string } | undefined;
+    const store: DiscussionReservationStore = {
+      reserve: ({ processId }) => {
+        if (held) return Promise.resolve({ ok: false, heldBy: { holderKind: 'agent_discussion', ...held } });
+        held = { processId, reservedAt: new Date().toISOString() };
+        return Promise.resolve({ ok: true });
+      },
+      release: ({ processId }) => {
+        if (!held || (processId !== undefined && processId !== held.processId)) return Promise.resolve(0);
+        held = undefined;
+        return Promise.resolve(1);
+      },
+    };
+    let n = 0;
+    const reservations = discussionReservationsOn(() => store, () => `discussion:${String(++n)}`);
+    let bound: string | undefined;
+    const attachments = {
+      getByChat: () => Promise.resolve(undefined),
+      upsertPending: () => Promise.resolve({}),
+      attachToWorkflow: ({ workflowId }: { workflowId: string }) => {
+        if (bound) return Promise.resolve(undefined);
+        bound = workflowId;
+        return Promise.resolve({ id: `att-${workflowId}` });
+      },
+      delete: () => Promise.resolve(),
+    } as never;
+    let bOutcome: unknown;
+    const serviceB = new ConductorDiscussionService({
+      identityFor: () => ({ channelKey: 'bot' }),
+      reservations,
+      ephemeralRuns: {
+        createEphemeralRun: () => Promise.reject(new Error('B must not reach its run')),
+      },
+      attachments,
+    });
+    const serviceA = new ConductorDiscussionService({
+      identityFor: () => ({ channelKey: 'bot' }),
+      reservations,
+      ephemeralRuns: {
+        // A has reserved; B attempts while A is in flight; then A binds.
+        createEphemeralRun: async (_input: unknown, options?: { beforeStart?: (id: string, at: Date) => Promise<void> }) => {
+          bOutcome = await serviceB.start(START).then(() => 'started', (err: unknown) => err);
+          await options?.beforeStart?.('wf-a', new Date(Date.now() + 60_000));
+          return { runId: 'run-a', workflowId: 'wf-a', workflowSlug: 'eph', expiresAt: new Date(Date.now() + 60_000).toISOString() };
+        },
+      } as never,
+      attachments,
+    });
+    assert.equal((await serviceA.start(START)).runId, 'run-a');
+    assert.ok(bOutcome instanceof DiscussionChatBusyError, String(bOutcome));
+    assert.equal(bound, 'wf-a');
+    // The winner still holds its own reservation.
+    assert.equal(held?.processId, 'discussion:1');
+  });
+
+  it('replaces only a stale discussion reservation, releasing it by its own process id', async () => {
+    const released: Array<string | undefined> = [];
+    let held: { processId: string; reservedAt: string } | undefined = {
+      processId: 'discussion:crashed',
+      reservedAt: new Date(Date.now() - 10 * 60_000).toISOString(),
+    };
+    const store: DiscussionReservationStore = {
+      reserve: ({ processId }) => {
+        if (held) return Promise.resolve({ ok: false, heldBy: { holderKind: 'agent_discussion', ...held } });
+        held = { processId, reservedAt: new Date().toISOString() };
+        return Promise.resolve({ ok: true });
+      },
+      release: ({ processId }) => {
+        released.push(processId);
+        if (held && processId === held.processId) held = undefined;
+        return Promise.resolve(1);
+      },
+    };
+    const reservations = discussionReservationsOn(() => store, () => 'discussion:new');
+    assert.equal(await reservations.reserve('teams', 'conv-1'), 'discussion:new');
+    assert.deepEqual(released, ['discussion:crashed']);
+    assert.equal(held?.processId, 'discussion:new');
   });
 });
 

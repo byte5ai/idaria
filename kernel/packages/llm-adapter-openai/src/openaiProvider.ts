@@ -332,9 +332,24 @@ function buildParams(
     ...(req.effort !== undefined && reasoningModel
       ? { reasoning_effort: req.effort }
       : {}),
-    // Vendor-only request fields (e.g. MiniMax `reasoning_split`). Merged last.
-    ...(quirks?.extraBody ?? {}),
+    // Vendor-only request fields (e.g. MiniMax `reasoning_split`). Merged last,
+    // but never over a field the caller's admission decided: the model, the
+    // messages and the output-token cap stay what the caller asked for.
+    ...withoutAdmissionFields(quirks?.extraBody),
   };
+}
+
+/** Request fields a provider descriptor's `extraBody` may not set (#2787 review). */
+const ADMISSION_FIELDS: ReadonlySet<string> = new Set([
+  'model',
+  'messages',
+  'max_tokens',
+  'max_completion_tokens',
+]);
+
+function withoutAdmissionFields(extraBody: Record<string, unknown> | undefined): Record<string, unknown> {
+  if (extraBody === undefined) return {};
+  return Object.fromEntries(Object.entries(extraBody).filter(([key]) => !ADMISSION_FIELDS.has(key)));
 }
 
 const effortIgnoredWarned = new Set<string>();
