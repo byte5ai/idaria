@@ -239,13 +239,18 @@ export function createAdminUsersRouter(deps: AdminUsersDeps): Router {
       deps.loginLimiter?.clearAccount(loginAccountKey(updated.provider, updated.email));
     }
 
-    await deps.audit.record({
-      actor: auditActorFromRequest(req),
-      action: 'user.update',
-      target: `user:${updated.id}`,
-      before: toPublicUser(before),
-      after: toPublicUser(updated),
-    });
+    // #3004 — a PATCH that changed no field is not an update: no row claims one.
+    const beforeView = toPublicUser(before);
+    const afterView = toPublicUser(updated);
+    if (userViewChanged(beforeView, afterView)) {
+      await deps.audit.record({
+        actor: auditActorFromRequest(req),
+        action: 'user.update',
+        target: `user:${updated.id}`,
+        before: beforeView,
+        after: afterView,
+      });
+    }
 
     res.json({ user: toPublicUser(updated) });
   });
@@ -388,6 +393,17 @@ function toPublicUser(u: UserRecord): PublicUser {
       ? u.passwordBelowPolicyAt.toISOString()
       : null,
   };
+}
+
+/**
+ * #3004 — whether two views of one account differ in anything but
+ * `updated_at`. A trigger moves that timestamp on every UPDATE, also on one
+ * that wrote the values the row already had, so it says nothing about a change.
+ */
+function userViewChanged(before: PublicUser, after: PublicUser): boolean {
+  return (Object.keys(after) as Array<keyof PublicUser>).some(
+    (key) => key !== 'updated_at' && before[key] !== after[key],
+  );
 }
 
 /** The fields PATCH accepts; anything else is refused, never dropped (#1314). */

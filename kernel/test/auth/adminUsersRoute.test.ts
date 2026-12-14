@@ -663,6 +663,43 @@ describe('/api/v1/admin/users router', () => {
     assert.equal(res.status, 200);
   });
 
+  it('PATCH /:id that changes no field answers 200 and writes no audit row (#3004)', async () => {
+    setSession(adminSession());
+    const target = await store.create({
+      email: 'unchanged@example.com',
+      provider: LOCAL_PROVIDER_ID,
+      providerUserId: 'unchanged@example.com',
+      displayName: 'Unchanged',
+      role: 'admin',
+    });
+    // `{}` runs no UPDATE; the admin UI's Save sends both fields, changed or
+    // not, which runs one and moves only `updated_at`.
+    for (const patch of [{}, { display_name: target.displayName, status: target.status }]) {
+      const auditBefore = audit.entries.length;
+      const res = await fetch(`${baseUrl}/api/v1/admin/users/${target.id}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(patch),
+      });
+      assert.equal(res.status, 200, JSON.stringify(patch));
+      const body = (await res.json()) as { user: { id: string; display_name: string; status: string } };
+      assert.equal(body.user.id, target.id);
+      assert.equal(body.user.display_name, target.displayName);
+      assert.equal(body.user.status, target.status);
+      assert.equal(audit.entries.length, auditBefore, `no row for ${JSON.stringify(patch)}`);
+    }
+    // One changed field among unchanged ones is still one row, as before.
+    const auditBefore = audit.entries.length;
+    const res = await fetch(`${baseUrl}/api/v1/admin/users/${target.id}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ display_name: `${target.displayName} II`, status: target.status }),
+    });
+    assert.equal(res.status, 200);
+    assert.equal(audit.entries.length, auditBefore + 1);
+    assert.equal(audit.entries.at(-1)?.action, 'user.update');
+  });
+
   // ── #1321 — one server-side email rule ───────────────────────────────────
   it('POST / refuses addresses with an empty local part or domain (#1321)', async () => {
     setSession(adminSession());
