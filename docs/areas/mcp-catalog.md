@@ -84,7 +84,8 @@ writing an agent, helper or skill grant on such a server is refused (`config.mcp
 possible), hydration leaves its tools out of every agent's and helper's model context, and the runtime call guard
 refuses every call that is not a plugin's call for a tool on that plugin's granted list (an unattributed call is
 refused). The admin router's own manager (Control Center test call) keeps only the scan and disable policy. The guard
-readers are written never to throw; `McpManager` lets a call through when its guard throws. Known deviation: see [#2911](https://github.com/byte5ai/idaria/issues/2911). Switching a server to `plugin_only` is refused `409 mcp_server_has_other_holders` while anyone else
+readers are written never to throw; if a guard throws anyway, `McpManager` refuses the call (fail closed) with the fixed
+sentence `MCP_GUARD_FAILED_REFUSAL`, records it as a failed call and logs the error with server and tool. Switching a server to `plugin_only` is refused `409 mcp_server_has_other_holders` while anyone else
 holds it, naming them: agents with grants on the server, helper grants, skill bindings, server-wide plugin grants, and
 published (active-version) workflows with a step `mcp:<serverId>:*` (without a database pool no workflows are checked).
 Every effective switch is audited `mcp_server.plugin_only_change` with before and after and refreshes the call guard and

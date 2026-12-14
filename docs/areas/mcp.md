@@ -40,8 +40,8 @@ transport's long-lived stream, so a future consumer of server notifications must
 <a id="mcp-3"></a>**MCP-3** — Explicit invalidation: `DELETE /mcp-servers/:id`, `PUT /mcp-servers/:id/config`,
 `PUT /mcp-servers/:id/headers` and `DELETE /mcp-servers/:id/token` drop the server's connections in the Builder
 router's manager and, through the `onMcpServerChanged` callback, in the runtime manager; an invalidation failure never
-fails the write. On SIGTERM and SIGINT, `shutdownBuilder` calls `closeAll()` on the runtime manager so stdio children
-do not outlive the kernel. Known deviation: see [#2903](https://github.com/byte5ai/idaria/issues/2903).
+fails the write. On SIGTERM and SIGINT, `shutdownBuilder` calls `closeAll()` on the runtime manager and on the Builder router's
+manager (handed over through `onShutdownCloseMcp`) so stdio children of either do not outlive the kernel.
 *Source: ADR 0008.*
 
 ## Tool-list cache
