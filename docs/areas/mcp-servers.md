@@ -16,9 +16,10 @@
 `sse`), `invalid_status` (not `enabled` or `disabled`; default `enabled`), `endpoint_required`, `endpoint_invalid` (an
 `http`/`sse` endpoint that is no http(s) URL with a host once its `{placeholder}` segments are filled). An MCP source
 takes the same name check (`invalid_mcp_source`) and needs an http(s) URL (`400 invalid_source`, `url_invalid`). A
-taken name is `409` with `code: name_taken` (`mcp_server_exists` for a server, also on import from a source or the
-catalog; `invalid_source` for a source). Under `/mcp-servers/…` and `/mcp-sources/…` a first path segment that is
-neither a UUID nor a literal route (`rescan-all`, `from-source`, `from-catalog`) is
+taken name is `409`: for a server created by hand or imported from a source `config_validation` with
+`code: config.mcp_server_name_exists` (the store maps the unique violation first), from the catalog's pre-check
+`mcp_server_exists` with `code: name_taken`, for a source `invalid_source` with `code: name_taken`. Under
+`/mcp-servers/…` and `/mcp-sources/…` a first path segment that is neither a UUID nor a literal route (`rescan-all`, `from-source`, `from-catalog`) is
 `404 { error: 'mcp_not_found', code: 'not_found' }` before any handler.
 *Source: #1955 (no ADR).*
 
@@ -77,9 +78,10 @@ at connect. The connect guard runs before anything is dialled or spawned on Disc
 re-scan, runtime tool calls and plugin `ctx.mcp` calls. Discover answers its refusals as
 `502 { error: 'mcp_discover_failed', code }` (`blocked_host`, `stdio_disabled`, `stdio_isolation_unavailable`,
 `config_env_unavailable`) without the OAuth fallback; `GET …/auth-status` and `POST …/authorize` refuse a blocked host
-with `502 mcp_endpoint_refused` (`blocked_host`) before fetching OAuth metadata; a failed source fetch answers
-`502 mcp_source_unreachable` with the source error's `code`. A re-scan records a refusal as that server's failure and
-goes on with the others.
+with `502 mcp_endpoint_refused` (`blocked_host`) before fetching OAuth metadata; a failed catalog fetch
+(`GET /mcp-sources/:id/catalog`) answers `502 mcp_source_unreachable` with the source error's `code`; a failed fetch
+on `POST /mcp-servers/from-source` answers that code as `error` (`404` for `catalog_entry_not_found`, else `502`). A re-scan
+records a refusal as that server's failure and goes on with the others.
 *Source: ADR 0108; ADR 0139.*
 
 ## stdio servers
@@ -127,9 +129,11 @@ per stdio child.
 substituted into each argument afterwards (`stdioArgvFromRow` → `McpServerConfig.argv`): a value with spaces, quotes
 or shell characters stays one argument and cannot add, remove or split arguments, an argument only the substitution
 left empty is dropped, and the transport spawns `argv` without splitting again. A value in its own argument is still
-read by the server as what it says (a leading `-` is an option). Secret values are passed only as environment
-variables, never in `argv`. When the config environment cannot be resolved (a Vault or database error) no process is
-started (`config_env_unavailable`); a child already running keeps its environment.
+read by the server as what it says (a leading `-` is an option). Only values sent as `secrets` go to the Vault and
+are passed only as environment variables; `argv` substitutes whatever the stored `config` holds, unfiltered, so a
+secret-declared field sent in `config`, or one turned secret without a new `config`, reaches `argv`. When the config
+environment cannot be resolved (a Vault or database error) no process is started (`config_env_unavailable`); a child
+already running keeps its environment.
 *Source: ADR 0211; ADR 0402.*
 
 <a id="mcp-21"></a>**MCP-21** — A key of a stdio config field is a portable variable name `[A-Za-z_][A-Za-z0-9_]*`
