@@ -13,9 +13,11 @@ implements, is a major.
 ## 2.0.1 — 2026-12-14
 
 **Patch (#2836).** `withTranscriptionGuardrails` enforces a stream's per-call cap with a wall-clock
-timer: a provider that sends nothing more is stopped at the cap (`return()` on its iterator) and
-billed the cap's minutes. Before, the cap was checked only when the next piece arrived. The
-exported types are unchanged.
+timer: at the cap the provider's `opts.signal` is aborted (the guardrail passes its own signal,
+linked to the caller's), its iterator gets `return()` and the cap's minutes are billed once, also
+while a read is pending or the consumer is still busy with a piece. Caps above Node's timer limit
+are armed in steps. A consumer that breaks early ends the provider stream. Before, the cap was
+checked only when the next piece arrived. The exported types are unchanged.
 
 ## 2.0.0 — 2026-12-11
 

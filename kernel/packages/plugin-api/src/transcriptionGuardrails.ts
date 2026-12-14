@@ -46,6 +46,8 @@ export interface TranscriptionGuardrailOptions {
 
 const MS_PER_MINUTE = 60_000;
 const CAP_REACHED = Symbol('transcription cap reached');
+/** The longest delay Node's `setTimeout` honours; a longer one fires at 1 ms. */
+const MAX_TIMER_DELAY_MS = 2_147_483_647;
 
 /** Wrap `inner` with cap/quota/metering guardrails. The wrapper owns the
  *  in-memory per-agent tally; wrap once at provider construction. */
@@ -111,42 +113,80 @@ export function withTranscriptionGuardrails(
       assertQuota(key);
       const effective = cappedOpts(opts);
       const capMs = effective.maxDurationMs;
-      const source = inner.transcribeStream(audio, effective);
+      // #2836 — the guardrail's own cancellation, linked to the caller's: the
+      // cap stops the provider session (socket, audio feeder) through
+      // `opts.signal` even while one of its reads is pending, which a queued
+      // `return()` cannot do.
+      const controller = new AbortController();
+      const callerSignal = effective.signal;
+      if (callerSignal?.aborted === true) controller.abort(callerSignal.reason);
+      else callerSignal?.addEventListener('abort', () => controller.abort(callerSignal.reason), { once: true });
+      const source = inner.transcribeStream(audio, { ...effective, signal: controller.signal });
 
       async function* metered(): AsyncGenerator<TranscriptDelta> {
         const startedAt = now();
         let lastMeteredMs = 0;
         const iterator = source[Symbol.asyncIterator]();
-        // #2836 — wall-clock backstop: a timer ends the stream at the cap even
-        // when the provider ignores it and sends nothing more, so the cap holds
-        // by construction rather than by courtesy.
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        const capReached =
-          capMs === undefined
-            ? undefined
-            : new Promise<typeof CAP_REACHED>((resolve) => {
-                timer = setTimeout(() => resolve(CAP_REACHED), Math.max(0, capMs));
-                (timer as { unref?: () => void }).unref?.();
-              });
+        let exhausted = false;
+        let stopped = false;
+        let meteredOnce = false;
+        let capped = false;
         const stop = (): void => {
+          if (stopped) return;
+          stopped = true;
+          controller.abort(new Error('transcription stream stopped'));
           // Not awaited: an async generator queues `return()` behind its
           // pending `next()`, which may never settle.
           void Promise.resolve(iterator.return?.()).catch(() => undefined);
         };
+        const meterOnce = (ms: number): void => {
+          if (meteredOnce) return;
+          meteredOnce = true;
+          meter(key, ms / MS_PER_MINUTE);
+        };
+        // #2836 — wall-clock backstop: when the cap elapses the timer itself
+        // stops the provider and meters the cap, also while the consumer is
+        // still busy with the last delta, so the cap holds by construction
+        // rather than by courtesy. Long caps are armed in steps below Node's
+        // timer limit, never as one oversized delay (which Node fires at 1 ms).
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        let capReached: Promise<typeof CAP_REACHED> | undefined;
+        if (capMs !== undefined) {
+          capReached = new Promise<typeof CAP_REACHED>((resolve) => {
+            const arm = (remainingMs: number): void => {
+              const stepMs = Math.min(remainingMs, MAX_TIMER_DELAY_MS);
+              timer = setTimeout(() => {
+                const left = remainingMs - stepMs;
+                if (left > 0) {
+                  arm(left);
+                  return;
+                }
+                capped = true;
+                meterOnce(capMs);
+                stop();
+                resolve(CAP_REACHED);
+              }, stepMs);
+              (timer as { unref?: () => void }).unref?.();
+            };
+            arm(Math.max(0, capMs));
+          });
+        }
         try {
           for (;;) {
+            if (capped) return;
             const pending = iterator.next();
             const result = capReached ? await Promise.race([pending, capReached]) : await pending;
-            if (result === CAP_REACHED) {
+            if (result === CAP_REACHED || capped) {
               pending.catch(() => undefined);
-              lastMeteredMs = capMs ?? lastMeteredMs;
-              stop();
               return;
             }
-            if (result.done === true) return;
+            if (result.done === true) {
+              exhausted = true;
+              return;
+            }
             const elapsedMs = now() - startedAt;
             if (capMs !== undefined && elapsedMs > capMs) {
-              lastMeteredMs = capMs;
+              meterOnce(capMs);
               stop();
               return;
             }
@@ -155,7 +195,10 @@ export function withTranscriptionGuardrails(
           }
         } finally {
           if (timer !== undefined) clearTimeout(timer);
-          meter(key, lastMeteredMs / MS_PER_MINUTE);
+          // A consumer that breaks or throws, a provider error: the provider
+          // session ends here too, as a `for await` would have ended it.
+          if (!exhausted) stop();
+          meterOnce(lastMeteredMs);
         }
       }
       return metered();

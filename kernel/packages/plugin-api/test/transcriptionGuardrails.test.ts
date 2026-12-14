@@ -200,4 +200,99 @@ describe('withTranscriptionGuardrails', () => {
       mock.timers.reset();
     }
   });
+
+  /** A provider that yields `values` as scripted, records its opts and whether it was told to stop. */
+  function scriptedStream(script: Array<TranscriptDelta | 'hang' | number>) {
+    const state = { returned: 0, signal: undefined as AbortSignal | undefined };
+    const provider: TranscriptionService = {
+      ...fakeProvider({}),
+      transcribeStream(_audio, o) {
+        state.signal = o?.signal;
+        let i = 0;
+        return {
+          [Symbol.asyncIterator]() {
+            return {
+              async next(): Promise<IteratorResult<TranscriptDelta>> {
+                for (;;) {
+                  const step = script[i++];
+                  if (step === undefined) return { done: true, value: undefined };
+                  if (step === 'hang') return new Promise<IteratorResult<TranscriptDelta>>(() => undefined);
+                  if (typeof step === 'number') {
+                    await new Promise((r) => setTimeout(r, step));
+                    continue;
+                  }
+                  return { done: false, value: step };
+                }
+              },
+              return: () => {
+                state.returned += 1;
+                return Promise.resolve({ done: true, value: undefined });
+              },
+            };
+          },
+        };
+      },
+    };
+    return { provider, state };
+  }
+  const delta = (text: string): TranscriptDelta => ({ kind: 'partial', itemId: 'i', text });
+
+  it('#2836 — the cap stops the provider and meters once while the consumer still holds a delta', async () => {
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      const { provider, state } = scriptedStream([delta('d0'), delta('d1')]);
+      const metered: number[] = [];
+      const service = withTranscriptionGuardrails(provider, {
+        maxCallMinutes: 1,
+        onMinutesMetered: (_k, m) => metered.push(m),
+        now: () => 0,
+      });
+      const it = service.transcribeStream(emptyAudio())[Symbol.asyncIterator]();
+      assert.equal((await it.next()).done, false);
+      // The consumer is busy with d0; the cap passes before it pulls again.
+      mock.timers.tick(60_000);
+      assert.deepEqual(metered, [1], 'metered at the cap without another pull');
+      assert.equal(state.returned, 1, 'the provider is told to stop without another pull');
+      assert.equal(state.signal?.aborted, true, 'the provider session is aborted');
+      assert.equal((await it.next()).done, true, 'no delta after the cap');
+      assert.deepEqual(metered, [1], 'metered once');
+      assert.equal(state.returned, 1, 'stopped once');
+    } finally {
+      mock.timers.reset();
+    }
+  });
+
+  it('#2836 — a consumer that breaks early closes the provider stream', async () => {
+    const { provider, state } = scriptedStream([delta('d0'), delta('d1'), delta('d2')]);
+    const service = withTranscriptionGuardrails(provider, { maxCallMinutes: 1 });
+    for await (const _ of service.transcribeStream(emptyAudio())) break;
+    assert.equal(state.returned, 1);
+    assert.equal(state.signal?.aborted, true);
+  });
+
+  it('#2836 — the caller signal reaches the provider', async () => {
+    const { provider, state } = scriptedStream([delta('d0')]);
+    const caller = new AbortController();
+    const service = withTranscriptionGuardrails(provider, {});
+    const it = service.transcribeStream(emptyAudio(), { signal: caller.signal })[Symbol.asyncIterator]();
+    await it.next();
+    assert.equal(state.signal?.aborted, false);
+    caller.abort();
+    assert.equal(state.signal?.aborted, true);
+    await it.return?.(undefined);
+  });
+
+  it('#2836 — a cap above the timer limit does not fire early', async () => {
+    // 40,000 minutes = 2.4e9 ms, above setTimeout's 2^31-1 ms (which Node fires at 1 ms).
+    const { provider } = scriptedStream([delta('d0'), 30, delta('d1')]);
+    const metered: number[] = [];
+    const service = withTranscriptionGuardrails(provider, {
+      maxCallMinutes: 40_000,
+      onMinutesMetered: (_k, m) => metered.push(m),
+    });
+    const seen: string[] = [];
+    for await (const d of service.transcribeStream(emptyAudio())) seen.push((d as { text: string }).text);
+    assert.deepEqual(seen, ['d0', 'd1']);
+    assert.ok((metered[0] ?? 1) < 1, 'not billed the cap');
+  });
 });
