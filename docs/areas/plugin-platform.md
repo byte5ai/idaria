@@ -349,10 +349,9 @@ a blueprint, adds kernel capabilities or removes conductor-only marks needs conf
 package is fine but this host says no (the conflict codes, `package.incompatible_core`,
 `package.install_review_stale`, `package.grant_cleanup_failed`); 413 for size caps; 422 for everything
 else. Body `{ code, message, params?, details? }`, `message` in one fixed language. Every door answers
-this way, the profile-bundle import of a vendored plugin too; there the bundle's version pin counts as
-`allowDowngrade` (the administrator chose that bundle), the body adds `bundle_pin` (`id`, `version`) of the
-refused plugin, and 502 `bundle.vendored_install_failed` remains
-only for a host that cannot ingest at all. `activated: true` appears only when this ingest started the plugin; `activation_error`
+so, the profile-bundle import of a vendored plugin too: the bundle's version pin counts as
+`allowDowngrade` (the administrator chose that bundle), the body adds the refused plugin's `bundle_pin`
+(`id`, `version`), and 502 `bundle.vendored_install_failed` remains only for a host that cannot ingest. `activated: true` appears only when this ingest started the plugin; `activation_error`
 and `activation` only when it tried and failed. Accepted: no publisher signature or import scan; some
 messages are German.
 *Source: ADR 0048.*
