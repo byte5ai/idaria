@@ -127,8 +127,10 @@ export interface CoreApi {
   /**
    * Register an HTTP route owned by a specific channel. The core will
    * un-mount it (return 503) when the channel is deactivated, without
-   * restarting the Express app. Runs only with a verified administrator
-   * session (PLG-48).
+   * restarting the Express app. Needs a verified administrator
+   * session (PLG-48), except on a kernel public path and for a registration on
+   * the kernel's transition list, where the request arrives without one; a
+   * handler there authenticates protected operations itself.
    *
    * @deprecated Register routes through `ctx.routes.register` (plugin-api),
    *   which chooses the auth mode per route. Removed in channel-sdk 1.0.0.
@@ -144,8 +146,10 @@ export interface CoreApi {
    * Register a complete Express Router under a prefix. Useful for channels
    * that ship multiple endpoints (webhook, callback, file-proxy, …). Same
    * active-flag semantics: deactivating the channel makes all routes under
-   * this prefix return 503 until re-activated. Runs only with a verified
-   * administrator session (PLG-48).
+   * this prefix return 503 until re-activated. Needs a verified administrator
+   * session (PLG-48), except on a kernel public path and for a registration on
+   * the kernel's transition list, where the request arrives without one; a
+   * handler there authenticates protected operations itself.
    *
    * @deprecated Register routers through `ctx.routes.register` (plugin-api),
    *   which chooses the auth mode per route. Removed in channel-sdk 1.0.0.
