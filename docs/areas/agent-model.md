@@ -283,8 +283,7 @@ schedule is stored and refuses with a typed code: unknown zone (`invalid_timezon
 (`unsupported_syntax`; no `@daily`, `L`, `W`, `#`), unparsable (`invalid_pattern`), fewer than two
 upcoming runs (`fires_at_most_once`), shortest gap below the minimum interval (`too_frequent`). On
 success it returns the next run. Stored rows keep the legacy `?` meaning (`cronerCompat.ts`). Agent
-`wake_every` triggers are checked by the trigger policy instead (`invalid`,
-`interval_too_short`). Known deviation: see [#2775](https://github.com/byte5ai/idaria/issues/2775).
+`wake_every` crons take the same check (`too_frequent` → `interval_too_short`, else `invalid`).
 *Source: ADR 0240.*
 
 <a id="agt-38"></a>**AGT-38** — Patterns croner accepts but the plain matcher does not are refused for

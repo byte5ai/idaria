@@ -77,6 +77,13 @@ describe('#2082 trigger policy (criterion 20)', () => {
     assert.equal(daily.ok, true);
   });
 
+  it('#2775 — checks a cron with the shared checkCronSchedule: no ?, L/W/# or nicknames', () => {
+    for (const cron of ['0 8 ? * 1', '0 8 * * 5L', '0 8 * * 1#2', '@daily']) {
+      const refused = validate('wake_every', { purpose: 'x', until: inDays(20), cron, max_runs: 20, actions: post });
+      assert.equal(!refused.ok && refused.code, 'invalid', cron);
+    }
+  });
+
   it('caps the deadline: one-shot 90 days, recurring and hooks 30 days', () => {
     const far = validate('wake_at', { purpose: 'x', time: inDays(80), until: inDays(91), actions: post });
     assert.equal(!far.ok && far.code, 'deadline_too_far');
