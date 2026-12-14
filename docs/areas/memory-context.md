@@ -70,7 +70,7 @@ default `team`); curated memory's owners are `properties->'acl_owners'` (GIN ind
 `memory_acl_audit` (no foreign key). Bulk and structured data go to sidecar tables: `datasets` and `dataset_rows` (rows
 are never nodes; exactly one `PluginEntity` node per dataset), `processes` with append-only `process_history`, fact-check,
 token-usage, Teams attachment and chat-reference tables in the graph series. Only datasets exist in the
-in-memory graph. Known deviation: see [#2869](https://github.com/byte5ai/idaria/issues/2869). A sidecar does its own access checks; the node filter covers only the
+in-memory graph, which is a dev/test backend (no process, fact-check or usage sidecars). A sidecar does its own access checks; the node filter covers only the
 linking node. Accepted: the database enforces little about a node's shape; table-wide operations hit all tenants;
 non-graph tables exist only where the Postgres graph provider activated.
 *Source: ADR 0118; ADR 0295.*

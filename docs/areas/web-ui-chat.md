@@ -18,7 +18,7 @@ record; the unread marker clears on select only, and select forgets only a `done
 running records stay, because the recovery banner and the inline error read them and a running record drives the stop
 button and the composer lock), so a background error re-flags its tab after a view-and-leave. The marker states
 differ without colour: running shows the agent dot, done the word "ready", error a danger dot with a title and
-screen-reader text. Known deviation: see [#2919](https://github.com/byte5ai/idaria/issues/2919). Accepted by the maintainers: background-stream state is
+screen-reader text. Accepted by the maintainers: background-stream state is
 visible only on the chat page (the floating chat bubble shows only the active session's running state); stopping a
 background stream takes an extra click (open the tab, then stop).
 *Source: ADR 0006.*

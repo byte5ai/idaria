@@ -22,8 +22,7 @@ unique across the parts. -->
 runtime (adapter registry, provider catalog, factory, pool, model registry) and imports no vendor SDK;
 `@idaria/llm-adapter-*` packages hold SDKs and wire mapping. Importing `@anthropic-ai/sdk` or `openai` is a
 lint error in production sources except `packages/llm-adapter-anthropic` and `packages/llm-adapter-openai`;
-other adapters (OpenAI Responses over SSE, embeddings, transcription) write their requests by hand. Known
-deviation: see [#2828](https://github.com/byte5ai/idaria/issues/2828). Adapters are keyed by wire format (`openai-compatible`, `anthropic`,
+other adapters (OpenAI Responses over SSE, embeddings, transcription) write their requests by hand. Adapters are keyed by wire format (`openai-compatible`, `anthropic`,
 `claude-cli`, `openai-responses`); a provider on an existing format is a descriptor only (id, label,
 `baseURL`, `quirks`, `policy`, models, optional `discovery`) from a manifest's `llm_provider` block or the
 built-ins; vendor deviations are `ProviderQuirks` (`maxTokensField`, `dropToolChoice`, `checkBaseResp`,
@@ -118,7 +117,7 @@ time, the newest copy wins on restart, a terminal refresh failure parks the prov
 `reconnect_required` without retry; adapters take the bearer from `bearerProvider` per request. Rotated
 tokens are written with an `oauth_updated_at` stamp to the kernel credential scope before the refresh
 resolves (older copies per system function are folded in at boot); a persist failure is logged and the token kept in
-memory. Known deviation: see [#2832](https://github.com/byte5ai/idaria/issues/2832). Accepted: the legacy key has no end date (only the agent runtime's
+memory. Accepted: the legacy key has no end date (only the agent runtime's
 manifest still declares it); two processes sharing a vault can both refresh.
 *Source: ADR 0084; ADR 0215.*
 
@@ -175,7 +174,7 @@ figure in `reference_cost_usd`, recorded once (`SELF_RECORDING_PROVIDER_IDS`). A
 wall clock and 60 s idle (`cli_turn_seconds`, then `IDARIA_CLI_SPAWN_TIMEOUT_MS`, then the default). A
 kernel tool exists for the CLI only with a spec and handler in the dispatch service; `memory` and
 `get_chat_participants` are marker-only in the shared registry, and a CLI turn gets `memory` from a
-turn-bound handler. Known deviation: see [#2833](https://github.com/byte5ai/idaria/issues/2833). The Dockerfile's build switch
+turn-bound handler. The Dockerfile's build switch
 `INSTALL_SUBSCRIPTION_CLIS` defaults to `false`, but the release pipeline builds the published kernel image with it
 `true`, so that image contains the CLI; when built in, its version is pinned. Known deviation: see [#2944](https://github.com/byte5ai/idaria/issues/2944).
 *Source: ADR 0086.*

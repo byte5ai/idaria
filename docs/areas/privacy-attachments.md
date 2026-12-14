@@ -67,7 +67,7 @@ stale entries, which are left out and counted ("n entries withheld: placeholders
 `query_processes` in a `withheld` field; a failing count marks the entry stale); the rest is masked in one more call;
 one note or process is one entry. It applies to the prefetched index and to `memory` and stored-process results in all
 seams. A blocked or failing mask, or one that breaks the JSON of `query_processes`, withholds the whole text. Each read
-that withholds logs `[privacy] <tool>: n stored entries withheld …`. Known deviation: see [#2861](https://github.com/byte5ai/idaria/issues/2861). Accepted: the
+that withholds logs `[privacy] <tool>: n stored entries withheld …`. Accepted: the
 per-entry cost lasts while a stale entry exists; pool person names in old notes are not detected.
 *Source: ADR 0296.*
 Tested by: `test/agentRuntime/storedTextSurrogates2296.test.ts` › finds both reserved shapes, not look-alikes · counts them only when asked, also without a map · a note with a placeholder this turn never minted is withheld · drops only the listing line of the stale note · drops only the stale process hit of query_processes · still withholds one stale note as a whole (it is one entry) · handles the four process tools like memory · refuses a write that carries an earlier turn's reserved placeholder

@@ -120,8 +120,7 @@ Postgres sees it. It also refuses unterminated strings, quoted identifiers or co
 into a frozen plain object. Plugin-owned kernel tables are usable only by their plugin
 (`@idaria/channel-teams` → `teams_chat_refs`, `teams_attachments`; `@idaria/dev-platform` → the
 nine `dev_*` tables); a `plg_…` name outside the plugin's own namespace is refused.
-`kernelSqlRelations.test.ts` fails when a kernel relation is missing from the list. Known deviation:
-see [#2793](https://github.com/byte5ai/idaria/issues/2793).
+`kernelSqlRelations.test.ts` fails when a kernel relation is missing from the list.
 *Source: ADR 0255; ADR 0044.*
 
 <a id="plg-32"></a>**PLG-32** — Accepted by the owner: a plugin column or alias named like a kernel table

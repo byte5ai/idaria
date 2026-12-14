@@ -39,7 +39,7 @@ turn and linked to A's turn; `agentsConsulted` stays as the trace summary.
 *Source: ADR 0018; ADR 0387.*
 
 <a id="agt-59"></a>**AGT-59** — A consultation needs an active audience floor; without one it is
-refused with the typed `consult` result `no_audience_floor`. Known deviation: see [#2776](https://github.com/byte5ai/idaria/issues/2776).
+refused with the typed `consult` result `no_audience_floor`.
 *Source: ADR 0018.*
 
 <a id="agt-60"></a>**AGT-60** — Two views of B's answer: the user view (Privacy Shield restored,

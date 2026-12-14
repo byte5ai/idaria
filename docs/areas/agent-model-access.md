@@ -42,7 +42,7 @@ from the kernel's record of the asking turn, never from the request; no record m
 chat and every channel alike; the originator is the routine's creator on record, from the kernel's
 record of the creating turn. Unattended kind `trigger`: started by the trigger executor; the
 originator recorded at creation is the person in whose turn the agent created it. An `on_event`
-firing carries no originator and no readers and runs no scoped tool. Known deviation: see [#2781](https://github.com/byte5ai/idaria/issues/2781).
+firing carries no originator and no readers and runs no scoped tool.
 *Source: ADR 0424 points 8–9.*
 
 <a id="agt-136"></a>**AGT-136** — In an unattended run a scoped tool runs only when the originator holds
@@ -72,8 +72,7 @@ administrators only.
 <a id="agt-139"></a>**AGT-139** — In a turn or run whose label set holds a scope, every tool call that
 leaves the kernel (every plugin and MCP tool; purpose and input are not judged) is an egress. It
 passes only back into the scope's own system: a tool of the declaring plugin registered with that
-same scope. A system whose administrator-declared readership holds the scope does not pass. Known
-deviation: see [#2783](https://github.com/byte5ai/idaria/issues/2783). Delivery to people always goes through the kernel's send services with
+same scope. A system whose administrator-declared readership holds the scope does not pass. Delivery to people always goes through the kernel's send services with
 recipients checked.
 *Source: ADR 0424 point 10.*
 

@@ -217,7 +217,7 @@ checks the chat's readiness for every message itself. Read table: `scheduled` �
 `live`/`confirming` → all, `closed`/`cancelled` → none; the reservation is released at
 `closed`/`cancelled`. A released session chat takes messages only from a `closing` scope; in
 `confirming` the kernel admits consent, status, stop, essential and protocol messages, and also
-readiness and roster checks. Known deviation: see [#2784](https://github.com/byte5ai/idaria/issues/2784).
+readiness and roster checks (checks send nothing).
 *Source: ADR 0026.*
 
 <a id="fac-21"></a>**FAC-21** — A mention in a chat no process of the agent reads goes to the

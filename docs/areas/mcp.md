@@ -32,7 +32,7 @@ transport closed, or the server answered "session not found"), only under the ex
 that key still holds the connection the call used (`dropEntryIfCurrent`), never by `close(<server id>)`. JSON-RPC
 errors and `http`/`sse` timeouts leave the connection in place; a `stdio` request timeout retires the entry at once
 (`retireEntryIfCurrent`): the next call gets a new child, and the old child is closed when its in-flight requests
-settle or after `MCP_STDIO_RETIRE_GRACE_MS` (30 s). Known deviation: see [#2902](https://github.com/byte5ai/idaria/issues/2902). Accepted by the maintainers:
+settle or after `MCP_STDIO_RETIRE_GRACE_MS` (30 s). Accepted by the maintainers:
 an idle entry can outlive its TTL until the next connect attempt for any server; idle eviction closes an `sse`
 transport's long-lived stream, so a future consumer of server notifications must revisit the TTL for `sse`.
 *Source: ADR 0008; ADR 0205.*
@@ -74,7 +74,7 @@ HTTP 5xx from the transport, classified on the error itself, never on the compos
 provably not processed are sent again for every tool, also under an exactly-once scope: an HTTP 404 on a request
 that carried an `Mcp-Session-Id` (a new session is started) and a failed connect whose error looks transient on a call
 that carries a token; a token-less or non-transient connect failure is not re-sent and goes to the failure handling
-(an auth prompt or `failed`). Known deviation: see [#2904](https://github.com/byte5ai/idaria/issues/2904). Accepted by the maintainers: tools without
+(an auth prompt or `failed`). Accepted by the maintainers: tools without
 annotations lose the transparent retry (a proxy that drops answers shows "outcome unknown" for them); a server that
 lies about `idempotentHint` gets its own tool re-sent.
 *Source: ADR 0205.*

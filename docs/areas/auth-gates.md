@@ -37,7 +37,7 @@ the database (`loginAccountKey`: NFKD, combining marks dropped, lower-cased, dot
 sign-in succeeds only for an account whose stored address folds to the key the attempt was counted under. Every
 well-formed attempt that did not prove the password answers `401 auth.invalid_credentials` after one argon2 verify (a
 dummy hash on a miss); `user_disabled` only behind a correct password; a malformed body or an over-long password is
-`invalid_credentials` before the lookup and without argon2. Known deviation: see [#2844](https://github.com/byte5ai/idaria/issues/2844). The first refusal per
+`invalid_credentials` before the lookup and without argon2. The first refusal per
 scope and client per minute writes one `auth.login_rate_limited` row (without the account), the first failure per pair
 per minute one `auth.login_failed` row; neither records typed text. Accepted: counters live per process (a restart clears
 them, replicas multiply ceilings); under `socket` one sender can hold browsers without a device cookie at the 2-minute

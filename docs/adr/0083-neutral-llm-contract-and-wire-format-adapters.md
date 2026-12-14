@@ -36,8 +36,8 @@ Chosen option: **A**, because it confines vendor code to a few packages, turns a
 provider into data, and leaves the agent runtime loop untouched.
 
 There are three layers: a neutral contract package, a runtime that imports no vendor SDK, and
-adapter packages that hold the SDKs and the wire mapping. Importing a vendor SDK anywhere else is
-a lint error. Adapters are keyed by wire format (OpenAI-compatible, Anthropic, Claude CLI, OpenAI
+adapter packages that hold the SDKs and the wire mapping. Importing a vendor SDK anywhere else in
+production sources is a lint error. Adapters are keyed by wire format (OpenAI-compatible, Anthropic, Claude CLI, OpenAI
 Responses); a provider that speaks an existing format is only a descriptor, from a plugin
 manifest's `llm_provider` block or the built-ins, and its deviations from plain OpenAI are quirk
 flags. Only a new protocol needs a new adapter. The agent runtime keeps its Anthropic-shaped
@@ -68,3 +68,5 @@ The rules that implement this decision: [MOD-1](../areas/models.md#mod-1),
 [MOD-2](../areas/models.md#mod-2).
 
 ## Changes
+
+- 2026-12-14, #2828: the lint rule covers production sources only; tests may import vendor SDKs.

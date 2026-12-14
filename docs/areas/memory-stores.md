@@ -52,7 +52,7 @@ one table `memory_files` (`virtual_path` primary key, `text_pattern_ops` prefix 
 `_brand` shared, `/memories/sessions/<scope>/YYYY-MM-DD.md` transcripts, `/memories/chat-sessions/<id>.json` web chat
 tabs, `/memories/ui-prefs` per-user settings. The model never sees the physical tree: a namespacer maps `/memories` to
 the agent's root, and `ScopedMemoryStore` filters by grant: `list` and `*Exists` hide what is out of scope, `readFile`
-out of scope throws `MemoryScopeViolation`, writes throw. Known deviation: see [#2871](https://github.com/byte5ai/idaria/issues/2871). Administrator code (purge,
+out of scope throws `MemoryScopeViolation`, writes throw. Administrator code (purge,
 promote) runs on the root store through the port, so it works on both backends.
 *Source: ADR 0123; ADR 0322.*
 

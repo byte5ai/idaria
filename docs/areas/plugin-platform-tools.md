@@ -109,7 +109,7 @@ follow-up review against this rule (#2707, see [PLG-60](#plg-60)).
 with `provide`; a plugin that is not bundled
 may neither `provide` nor `replace` such a name. `kernelServiceNames.test.ts` parses every `.provide(…)`
 in `kernel/src/`, resolves each name (string literal or exported constant), and fails on a missing,
-stale or unresolvable name; exemptions are listed with a reason. Known deviation: see [#2800](https://github.com/byte5ai/idaria/issues/2800).
+stale or unresolvable name; exemptions are listed with a reason.
 `provide` and `replace` judge a versioned key by its capability name, and `replace` must name the
 declared major. Reading is unchanged (grant gate and facades).
 *Source: ADR 0445.*
@@ -153,7 +153,7 @@ for a running activation, `activate()` for a running deactivation; a deactivatio
 it found. An uninstall wins over a restart: from its start until the entry is gone the plugin is marked,
 `mayActivate` is false for it and for one not installed (`ActivationNotAllowedError`, `code:
 'activation_not_allowed'`), a running activation is taken down, a failed uninstall lifts the mark, and a
-second uninstall joins the first. Known deviation: see [#2802](https://github.com/byte5ai/idaria/issues/2802). Accepted: a revoked activation's
+second uninstall joins the first. Accepted: a revoked activation's
 actions still run as the plugin, and services are bound to the plugin id, not the activation; a timed-out
 `selfExtend.apply` stays live; a timed-out `close()` may meet the next activation on shared state; the
 lease guards honest code only.

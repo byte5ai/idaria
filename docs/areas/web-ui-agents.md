@@ -15,7 +15,7 @@ Stored grants of the instance default agent that have no effect are named on the
 to a named agent. The room-access list (`GET …/agents/:slug/room-access`) is shown on the agent's page. Per-agent
 blueprint settings (`GET|PUT …/blueprint-settings`, fields from `blueprint.agent_settings`) are rendered generically
 from the declared field types (`enum`, `number_list`), without plugin-specific UI; today they are mounted in the
-moderator body only. Known deviation: see [#2921](https://github.com/byte5ai/idaria/issues/2921).
+moderator body only.
 *Source: ADR 0016; ADR 0366; ADR 0401; ADR 0389; ADR 0023.*
 
 <a id="wui-12"></a>**WUI-12** — Saves send the revision the form was read at. The identity save

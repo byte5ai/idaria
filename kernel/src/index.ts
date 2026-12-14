@@ -8382,7 +8382,7 @@ async function main(): Promise<void> {
     );
   }
 
-  // Per-user UI preferences (issue #287) — server-side home for the Lume
+  // Per-user UI preferences (issue #287) — server-side home for the
   // palette + appearance choice, backed by the MemoryStore. Replaces the
   // per-browser localStorage from #284 with a cross-device store.
   app.use(

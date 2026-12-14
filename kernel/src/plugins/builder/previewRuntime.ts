@@ -36,10 +36,11 @@ import { showToAdmin } from './previewDraftFailure.js';
  *   - Preview plugins do NOT consume the SecretVault; setup-field values come
  *     from the draft (workspace-UI-supplied), in-memory only.
  *   - Jobs are captured, never scheduled.
- *   - `ctx.routes.register()` exists as a NO-OP stub: route-mounting plugins
- *     (admin-UI, webhooks) do not crash on activate, but their routes are
- *     not served from the preview iframe — admin UIs only become reachable
- *     after a real Install via the Kernel's route-registry.
+ *   - `ctx.routes.register()` captures the routes for the smoke run
+ *     (`PreviewRouteCapture`) so route-mounting plugins (admin-UI, webhooks)
+ *     activate, but the routes are never served from the preview iframe —
+ *     admin UIs only become reachable after a real Install via the Kernel's
+ *     route-registry.
  *
  * The runtime is dependency-injectable: `extractZip` and `activateModule` can
  * be replaced for tests without spinning up a real boilerplate build.

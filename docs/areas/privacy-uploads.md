@@ -20,10 +20,10 @@ has it; a consulted agent gets text, never the file. The decision is made outsid
 vision block, extracted text, transcription, OCR, dataset import or not-ingested note), on every channel and model, for
 the turn and later ones; `read_attachment` and `transcribe_recording` are not offered and refuse every key with the
 kernel's fixed sentence; every other kernel reader by key or URL reads nothing (`render_diagram` renders without its
-logo). Known deviation: see [#2864](https://github.com/byte5ai/idaria/issues/2864). Each upload becomes one kernel line `[file received: #<n>, <media type>,
+logo). Each upload becomes one kernel line `[file received: #<n>, <media type>,
 <size>]` (an invalid type reads `unknown type`, no size `size unknown`; never name, key or link); every block of the
 `[attachments-info]` builder's shape is cut at the turn's entry, before anything reads or stores the message, also in
-`priorTurns`, and files are never read out of text. Known deviation: see [#2865](https://github.com/byte5ai/idaria/issues/2865). The system-prompt rules about the
+`priorTurns`, and files are never read out of text. The system-prompt rules about the
 block and about copying `storage_key`/`signed_url` into memory are left out; the fact check's hint names the placeholder
 lines. The binding stays, marked "withheld from models", and every kernel reader for a model refuses a marked upload,
 whichever agent asks; a plugin still reads it through `turnUploads@1`; an upload without a binding (inline bytes, URL

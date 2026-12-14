@@ -29,8 +29,7 @@ fallback and opens an incident; nothing of an invalid result is stored; unknown 
 snake case, unique; `tone` `success|warning|danger|neutral`); `items` ≤ 2,000; `messages` ≤ 2,000 (each `itemIds` ≤ 200);
 whole result ≤ 256 KiB as JSON; strings `id` 200, `subject` 300, every `label` 120, `fields[].value` 500, `history[].text`
 1,000, `messages[].text` 8,000, `person.name`/`person.email` 320, `link.url` 2,000 and http(s) only, keys, `reason`, `code`
-64; per item `fields` ≤ 20 (`kind` `date|money|text`) and `history` ≤ 50; `reason` required for `unreachable`. Known
-deviation: see [#2884](https://github.com/byte5ai/idaria/issues/2884). Every result `label` is a plain string or a locale map with a non-empty `en` (≤ 16 language
+64; per item `fields` ≤ 20 (`kind` `date|money|text`) and `history` ≤ 50; `reason` required for `unreachable`. Every result `label` is a plain string or a locale map with a non-empty `en` (≤ 16 language
 keys, each text ≤ 120), stored and returned unresolved. A locale key matches
 `/^[a-z]{2,3}(?:-[A-Z][a-z]{3})?(?:-(?:[A-Z]{2}|\d{3}))?$/` (at most 12 characters): summary labels outlive the
 retention, so a key must not carry data. A problem text never repeats a locale key, a label text or a summary key (it
@@ -43,7 +42,7 @@ execution's whole result with `personal_data_until` and `personal_data_removed_a
 `itemCount`, `messageCount`, `personalDataUntil`, `personalDataRemovedAt`); `GET …/runs/:runId/items` pages positions and
 messages per step and `seq` (filters `stepId`, `status`; `limit` default 200, max 500; opaque `cursor` and `nextCursor`;
 `404` for an unknown or foreign run; `400 conductor.invalid_status` / `conductor.invalid_page`; order step, `seq`, then
-positions before messages). Known deviation: see [#2885](https://github.com/byte5ai/idaria/issues/2885). Positions are readable only through these session-gated
+positions before messages). Positions are readable only through these session-gated
 routes until removal. The kernel keeps no register of its own (a process's register is its reading step's positions in
 the latest run). A report-mode run is a real run that reads and does not send; `mode` is ordinary input.
 *Source: ADR 0417; ADR 0434.*

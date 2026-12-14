@@ -66,7 +66,7 @@ consume. Day and night are forced with `data-theme="day|night"` plus `color-sche
 reach; surfaces that must follow the live theme read custom properties through `getComputedStyle`. The kernel route
 `ui-prefs` still stores `palette` (`lagoon`, `petrol`, `atelier`) and `appearance` (`system`, `light`, `dark`) per
 user, and the UI maps temperature to palette only for plugin frames. Plugin UIs follow the host theme
-([BLD-10](builder.md#bld-10)). Known deviation: see [#2916](https://github.com/byte5ai/idaria/issues/2916).
+([BLD-10](builder.md#bld-10)).
 *Source: ADR 0155; ADR 0364.*
 
 ## Not-found pages
@@ -111,7 +111,6 @@ section) the UI shows one "Connect Microsoft Teams" card instead, reading the ex
 card when the summary failed). The card is a link, not an action: it says Teams needs `@idaria/channel-teams` and
 `@idaria/integration-microsoft365` and links to their store entries (`/capabilities/plugins/<id>`): the channel
 plugin while `teamsChannel` is false, the integration always (the flags cannot tell an inactive integration from a missing
-one). It installs nothing, its texts are en/de, and it covers Teams only (Entra keeps the not-set-up state). Known
-deviation: see [#2918](https://github.com/byte5ai/idaria/issues/2918). Accepted by the owner: hidden features are less discoverable on a fresh install; the
+one). It installs nothing, its texts are en/de, and it covers Teams only (Entra keeps the not-set-up state). Accepted by the owner: hidden features are less discoverable on a fresh install; the
 core UI keeps Microsoft-specific screens and a Microsoft-specific card, and vendor neutrality is postponed.
 *Source: ADR 0398; ADR 0412.*

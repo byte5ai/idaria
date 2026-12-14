@@ -125,8 +125,7 @@ Tested by: none for "no bearer link", the 4 KB bound, the page CSP and the outsi
 `user:<idaria_user_id>` from the session (nothing from the body); anyone else gets `403 credential.forbidden`. A
 `service` credential is revoked by any administrator session. Every administrator session lists every credential's metadata (name,
 kind, owner, broker declaration, created, revoked) and its grants (principal, mode, purpose, expiry, use, revocation),
-with `can_revoke` / `can_revoke_grants`; the reads need `idaria_user_id` in the session (`401 auth.required` without).
-Known deviation: see [#2846](https://github.com/byte5ai/idaria/issues/2846). No body carries the secret, sealed material or fingerprint (the route cannot read
+with `can_revoke` / `can_revoke_grants`; the reads need `idaria_user_id` in the session (`401 auth.required` without). No body carries the secret, sealed material or fingerprint (the route cannot read
 secret material). Revocations are audited `credential.revoke` and `credential.grant_revoke`, names and principals only.
 Other answers: `404 credential.not_found` / `credential.grant_not_found`, `409 credential.already_revoked` /
 `credential.grant_already_revoked`, `500 credential.list_failed` / `credential.revoke_failed`. Accepted: a grant's

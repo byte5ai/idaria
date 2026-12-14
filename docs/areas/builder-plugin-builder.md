@@ -16,7 +16,7 @@ writes the same two fields, and both emit on one `SpecEventBus`. Templates live 
 `kernel/assets/boilerplate/<id>/` with a `template.yaml` (`slots[]`, `placeholders`, `skip_files`), the
 id equal to the directory, registered at boot; today `integration` and `tool`. The model writes only regions
 `template.yaml` declares as slots; `registerTools.ts`, `index.ts`, `types.ts`, `tsconfig.json` and
-`scripts/build-zip.mjs` have none. Known deviation: see [#2817](https://github.com/byte5ai/idaria/issues/2817). `template` picks the layout, `kind`
+`scripts/build-zip.mjs` have none. `template` picks the layout, `kind`
 the manifest kind (unset: `integration` when it reaches an external system with secrets, else `tool`);
 only `integration` and `tool` are allowed and `RETIRED_SPEC_KEYS` (`skill`, `persona`, `personality`, `quality`) are
 stripped; the Builder makes capability plugins only. The boilerplate `CLAUDE.md` is appended to the builder
@@ -133,7 +133,7 @@ an unreadable manifest declares nothing. An open preview's extract is an egress 
 directory gets no network. One draft agent per draft (`agents.status = draft`, slug prefix
 `builder-preview-` reserved, no grants), removed when the preview closes and swept at boot. Up to 3 previews
 per user (LRU); extracts under `data/builder/.previews/`, wiped at boot; extraction limits 5,000 entries,
-50 MB, 10 MB per file. Entry points `runTurn` and `runDirectTool`. Known deviation: see [#2820](https://github.com/byte5ai/idaria/issues/2820).
+50 MB, 10 MB per file. Entry points `runTurn` and `runDirectTool`.
 *Source: ADR 0059.*
 
 <a id="bld-27"></a>**BLD-27** — A refused preview turn stores the user's entry with `status: 'declined'` and
