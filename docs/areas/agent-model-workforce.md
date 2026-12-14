@@ -178,11 +178,12 @@ routines.not_found` / `404 routines.run_not_found` (`requireUuidParam`) before a
 `PUT /routines/:id/template` and `DELETE /routines/:id` write the routine row (status and deadline, template, delete;
 the row locked `FOR UPDATE` for the audit's `before`) and its `routine.*` audit row in one transaction
 ([AUT-59](auth-api.md#aut-59)): a failed row answers 500 and the routine is as it was. The scheduler, a run in flight
-and the transcript purge follow only after the commit. `POST /routines/:id/trigger` starts a run, not a row change; its
+and the transcript purge follow only after the commit; a pause or resume of one routine, by an administrator or its
+owner, waits for another one's step and scheduler change (per kernel process), so a resumed routine ends armed. `POST /routines/:id/trigger` starts a run, not a row change; its
 `routine.trigger` row stays best effort.
 *Source: ADR 0038; ADR 0482.*
 Tested by: `test/routinesAuditStep.test.ts` › pause: a failing audit row answers 500, the routine stays active and armed · delete: a failing audit row answers 500, the routine stays and stays armed
-Tested by: `test/routineRunner.test.ts` › touches the scheduler only after the commit, never for a rolled-back step
+Tested by: `test/routineRunner.test.ts` › touches the scheduler only after the commit, never for a rolled-back step · waits for the step and its scheduler change, so the resumed routine ends armed
 
 <a id="agt-149"></a>**AGT-149** — A web routine (`channel = 'web'`) runs its turns with the account origin built from
 `routine.userId`; routines of other channels run without an origin. `routines.origin_scope` (routines migration 0013): a

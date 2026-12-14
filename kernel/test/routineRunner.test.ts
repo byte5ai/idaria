@@ -806,6 +806,29 @@ describe('RoutineRunner — pause / delete inside a step (ADR 0482)', () => {
   });
 });
 
+describe('RoutineRunner — a resume that overlaps a pause step', () => {
+  it('waits for the step and its scheduler change, so the resumed routine ends armed', async () => {
+    const h = makeHarness();
+    const r = await h.runner.createRoutine(baseInput);
+    let writeAudit: () => void = () => undefined;
+    const auditWritten = new Promise<void>((resolve) => {
+      writeAudit = resolve;
+    });
+    const paused = h.runner.changingStatus(r.id, () =>
+      inMemoryTransaction()(async (tx) => {
+        await h.runner.pauseRoutine(r.id, OWNER_SCOPE, tx);
+        await auditWritten;
+      }),
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+    const resumed = h.runner.resumeRoutine(r.id, OWNER_SCOPE);
+    writeAudit();
+    await paused;
+    assert.equal((await resumed).status, 'active');
+    assert.equal(h.scheduler.list().length, 1, 'active and armed');
+  });
+});
+
 describe('RoutineRunner — run-once delivery path', () => {
   it('invokes the agent runtime and forwards the answer to the sender', async () => {
     const stub = makeStubAgentRuntime({ answerText: 'cron output' });

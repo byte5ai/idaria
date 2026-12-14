@@ -52,6 +52,7 @@ import {
   timeoutSignal,
 } from './routineRunControl.js';
 import { WEB_ROUTINE_CHANNEL } from './webChatProactiveSender.js';
+import { createKeyedMutex } from '../../platform/keyedMutex.js';
 import type { Transaction } from '../../platform/transaction.js';
 
 /**
@@ -802,9 +803,29 @@ export class RoutineRunner {
     return this.store.listForUser(tenant, userId);
   }
 
+  private readonly withStatusLock = createKeyedMutex();
+
+  /**
+   * One pause or resume of a routine at a time, from its read of the row to
+   * the scheduler change. A step holds the row lock until its commit and
+   * touches the scheduler only after it; a resume that read "active and
+   * armed" meanwhile would skip arming, and the pause would then disarm a
+   * routine whose row says active. A caller that brings its own step runs the
+   * whole step in here; without a step, pause and resume take the lock
+   * themselves.
+   */
+  changingStatus<T>(id: string, work: () => Promise<T>): Promise<T> {
+    return this.withStatusLock(id, work);
+  }
+
   /** Handed a step's `tx` (ADR 0482), the row joins it and the scheduler
-   *  and the run in flight are touched only after the commit. */
+   *  and the run in flight are touched only after the commit; the caller
+   *  holds `changingStatus` around that step. */
   async pauseRoutine(id: string, scope: RoutineActorScope, tx?: Transaction): Promise<Routine> {
+    return tx ? this.pause(id, scope, tx) : this.changingStatus(id, () => this.pause(id, scope, undefined));
+  }
+
+  private async pause(id: string, scope: RoutineActorScope, tx: Transaction | undefined): Promise<Routine> {
     const updated = await this.store.setStatus(
       id,
       'paused',
@@ -824,8 +845,13 @@ export class RoutineRunner {
   }
 
   /** Handed a step's `tx` (ADR 0482), status and deadline join it and the
-   *  routine is scheduled only after the commit. */
+   *  routine is scheduled only after the commit; the caller holds
+   *  `changingStatus` around that step. */
   async resumeRoutine(id: string, scope: RoutineActorScope, tx?: Transaction): Promise<Routine> {
+    return tx ? this.resume(id, scope, tx) : this.changingStatus(id, () => this.resume(id, scope, undefined));
+  }
+
+  private async resume(id: string, scope: RoutineActorScope, tx: Transaction | undefined): Promise<Routine> {
     // #1746 — resuming a routine that is already active and armed changes
     // nothing: re-registering would settle and re-create its trigger under a
     // run that is in flight.

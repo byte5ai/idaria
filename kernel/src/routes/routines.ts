@@ -297,20 +297,24 @@ export function createRoutinesRouter(deps: RoutinesRouterDeps): Router {
         // scope is stated rather than omitted so it reads as a decision.
         // ADR 0482 — status, deadline and the audit row commit together;
         // the scheduler and a run in flight follow after the commit.
-        const updated = await runStep(deps.transaction, async (tx) => {
-          const previous = deps.audit ? await readAdminAuditState(() => deps.store.get(id, tx, true)) : undefined;
-          const changed =
-            status === 'paused'
-              ? await deps.runner.pauseRoutine(id, ADMIN_SCOPE, tx)
-              : await deps.runner.resumeRoutine(id, ADMIN_SCOPE, tx);
-          await auditRoutineChange(deps, req, {
-            action: status === 'paused' ? 'routine.pause' : 'routine.resume',
-            target: `routine:${id}`,
-            before: previous === 'unknown' ? previous : previous && routineAuditStatus(previous),
-            after: routineAuditStatus(changed),
-          }, tx);
-          return changed;
-        });
+        const change = (): Promise<Routine> =>
+          runStep(deps.transaction, async (tx) => {
+            const previous = deps.audit ? await readAdminAuditState(() => deps.store.get(id, tx, true)) : undefined;
+            const changed =
+              status === 'paused'
+                ? await deps.runner.pauseRoutine(id, ADMIN_SCOPE, tx)
+                : await deps.runner.resumeRoutine(id, ADMIN_SCOPE, tx);
+            await auditRoutineChange(deps, req, {
+              action: status === 'paused' ? 'routine.pause' : 'routine.resume',
+              target: `routine:${id}`,
+              before: previous === 'unknown' ? previous : previous && routineAuditStatus(previous),
+              after: routineAuditStatus(changed),
+            }, tx);
+            return changed;
+          });
+        // The step holds the routine's status lock through its commit and
+        // the scheduler change after it; without a step the runner takes it.
+        const updated = deps.transaction ? await deps.runner.changingStatus(id, change) : await change();
         const body: RoutineResponse = { routine: toDto(updated, deps.runner.isRunning(updated.id), deps.runner.agentProblemOf(updated)) };
         res.json(body);
       } catch (err) {

@@ -71,6 +71,7 @@ async function harness(failAudit: boolean): Promise<Harness> {
   const runner = {
     isRunning: () => false,
     agentProblemOf: () => undefined,
+    changingStatus: <T,>(_id: string, work: () => Promise<T>) => work(),
     pauseRoutine: async (id: string, _scope: unknown, tx?: Transaction) => {
       const row = rows.get(id);
       if (!row) throw new RoutineNotFoundError(id);
