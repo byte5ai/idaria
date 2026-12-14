@@ -93,9 +93,8 @@ export function teamsBotMessagingPath(botSlug: string): string {
  *
  * The optional trailing slash is Express's own non-strict routing (`/messages`
  * and `/messages/` are one route), so it admits no additional handler. It does
- * NOT admit a subpath: unlike the legacy `/api/messages` entry, which carries
- * `(?:\/|$|\?)` and therefore exempts anything beneath it, `/messages/anything`
- * is not matched here.
+ * NOT admit a subpath: like the legacy `/api/messages` entry (narrowed in
+ * #3001), `/messages/anything` is not matched here.
  */
 export const TEAMS_MESSAGING_PATH_RE = new RegExp(
   `^${TEAMS_MESSAGING_ROOT}/(?:${TEAMS_BOT_SLUG_SOURCE}/)?${TEAMS_MESSAGING_SEGMENT}/?(?:$|\\?)`,
